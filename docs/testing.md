@@ -51,7 +51,7 @@ Each run uses fast-check's 100 cases and a fresh seed, so the gate keeps explori
 
 ```sh
 FC_SEED=<seed> FC_PATH=<path> bunx jest --ci --watchman=false src/utils/timezone.property.test.ts
-FC_NUM_RUNS=5000 bunx jest --ci --watchman=false --testPathPattern '\.(property|chaos)\.test'
+FC_NUM_RUNS=5000 bunx jest --ci --watchman=false --testPathPatterns '\.(property|chaos)\.test'
 ```
 
 A model-based test (`fc.commands`, as in `src/lib/saved-sessions-outbox.chaos.test.ts`) shrinks by which of its commands ran, so a shrunk counterexample (a path with a `:`) also needs the `replayPath="..."` printed at its end: `FC_SEED=<seed> FC_PATH=<path> FC_REPLAY_PATH=<replayPath> bunx jest ...`. Without it the replay builds a different case and passes.
