@@ -60,8 +60,8 @@ const MAX_ADDRESS_LINE_LENGTH = 60;
 
 const VENUE_PLACES: ReadonlyMap<string, string> = new Map([['valley forge resort & casino', 'Valley Forge, PA']]);
 
-const PAGE_LINK = /\b(?:live ?stream|loader|schedules?|start ?lists?|sign[ -]?up|web ?site|event (?:page|site)|hotel (?:link|block|map|reservations?)|cancellations?|policy|policies|gallery|(?:non-?)?refund(?:s|able)?|(?:non-?)?transfer(?:s|able)?|hosted by)\b|\bresults?(?:$|\s+(?:here|pdf|page|link|day|men|women)\b)|^(?:host )?hotels?$|^photos?$/i;
-const NOTE = /[$:@!?*]|\bwww\.|\w\.(?:com|net|org)\b|\b(?:add[ -]on|entry|entries|registration|register|fees?|qualif\w*|deadlines?|info|information|rules?|singlets?|medals?|tickets?|technical officials?|supertotal|click|book (?:a |your )?(?:hotel|room)s?|fly|flights?|shuttles?|travel (?:info\w*|advice|guide|to|from)|bring|pickup|open to|near|coming soon|this is|selection process|to be (?:announced|determined))\b|\bairport\s*,|^(?:wo)?men\s*,|^(?:location )?(?:tba|tbd)$/i;
+const PAGE_LINK = /\b(?:live ?stream|loader|schedules?|start ?lists?|sign[ -]?up|web ?site|event (?:page|site)|hotel (?:link|block|map|reservations?)|cancellations?|policy|policies|gallery|directions|parking|deadlift event|team scores|weigh[ -]?in(?: times)?|(?:non-?)?refund(?:s|able)?|(?:non-?)?transfer(?:s|able)?|hosted by)\b|\bresults?(?:$|\s*\(|\s+(?:here|pdf|page|link|day|men|women)\b)|^(?:host )?hotels?$|^photos?$/i;
+const NOTE = /[$:@!?*]|\bwww\.|\w\.(?:com|net|org)\b|\b(?:add[ -]on|entry|entries|registration|register|fees?|qualif\w*|deadlines?|info|information|rules?|singlets?|medals?|tickets?|technical officials?|supertotal|click|book (?:a |your )?(?:hotel|room)s?|fly|flights?|shuttles?|travel (?:info\w*|advice|guide|to|from)|bring|pickup|open to|near|coming soon|this is|selection process|to be (?:announced|determined))\b|\bairport\s*,|^(?:wo)?men\s*,|^(?:(?:location|venue) )?(?:tba|tbd)$/i;
 const YEAR = /\b(?:19|20)\d{2}\b/;
 const STREET = /^\d+\s.*\b(?:st|street|rd|road|ave|avenue|blvd|boulevard|dr|drive|ln|lane|way|pkwy|parkway|hwy|highway|ct|court|cir|circle|pl|place|sq|square|pike)\b/i;
 const VENUE_WORD = /\b(?:hall(?! in )|gym|gymnasium|arena|cent(?:er|re)|palace|resort|casino|hotel|expo|stadium|facility|plaza|club|school|university|college|fitness)\b/i;
@@ -76,7 +76,8 @@ const PLACE_AND_COUNTRY = /^([^,]+)\s[-–—]\s([A-Za-z ]+)$/;
 type Place = { venueCity: string; venueState: string };
 type LocatedPlace = { place: Place; text: string; lines: string[] };
 
-const VENUE_WORD_LAST = new RegExp(`${VENUE_WORD.source}$`, 'i');
+const VENUE_IN_CITY = new RegExp(`${VENUE_WORD.source}$|\\S\\s+${VENUE_WORD.source}\\s+\\S`, 'i');
+const LONG_NUMBER = /\d{4}/;
 
 const isTown = (line: string) => CITY.test(line) && !VENUE_WORD.test(line);
 const isKnownCountry = (name: string) => countryTimeZone([name]) !== null;
@@ -98,7 +99,7 @@ export function parseLocation(text: string): Place | null {
   const region = parts[hasState ? stateAt : 1];
   if (venueCity === undefined || region === undefined || !CITY.test(venueCity)) return null;
   const state = stateCode(region);
-  if (state !== null) return VENUE_WORD_LAST.test(venueCity) ? null : { venueCity, venueState: state };
+  if (state !== null) return VENUE_IN_CITY.test(venueCity) ? null : { venueCity, venueState: state };
   if (VENUE_WORD.test(venueCity)) return null;
   return isCountryCode || parts.slice(1).some(isKnownCountry) ? { venueCity, venueState: region } : null;
 }
@@ -170,11 +171,16 @@ function locateByZip(line: string): LocatedPlace | null {
   return ZIP.test(line) ? locateByRegion(line) : null;
 }
 
+function isAbroadBelowTown({ place, text }: LocatedPlace, address: string[]): boolean {
+  return stateCode(place.venueState) === null && address.slice(0, address.indexOf(text)).some(isTown);
+}
+
 function locateInAddress(address: string[]): LocatedPlace | null {
   const [firstLine = ''] = address;
   const listedFirst = locateByRegion(firstLine);
   if (listedFirst) return listedFirst;
   const listedLater = firstLocated(address, locateByRegion);
+  if (listedLater && isAbroadBelowTown(listedLater, address)) return null;
   const unlistedFirst = locate(firstLine, parseUnlistedRegion(firstLine));
   if (listedLater && unlistedFirst) return null;
   return (
@@ -209,9 +215,9 @@ function venueBeforeCity(line: string): string | undefined {
   return rest.length > 1 && VENUE_WORD.test(venue) && parseLocation(line) !== null ? venue : undefined;
 }
 
-function chooseVenue(candidates: string[], isCityFirst: boolean): string | undefined {
+function chooseVenue(candidates: string[], isCityFirst: boolean, isPlaceKnown: boolean): string | undefined {
   const [first, ...others] = candidates;
-  if (isCityFirst || others.length === 0) return first;
+  if (isCityFirst || (isPlaceKnown && others.length === 0)) return first;
   return candidates.find((line) => VENUE_WORD.test(line));
 }
 
@@ -219,9 +225,9 @@ function readVenueName(address: string[], located: LocatedPlace | null): string 
   const isLocated = (line: string) => located !== null && (located.lines.includes(line) || line === located.place.venueCity);
   const isPlace = (line: string) => isLocated(line) || parseLocation(line) !== null || isKnownCountry(line) || countryOfArea(line) !== null;
   const isUnreadPlace = (line: string) => located === null && (line.includes(',') || endsWithStateOrCountry(line));
-  const candidates = address.filter((line) => !isPlace(line) && !isUnreadPlace(line) && !STREET.test(line));
+  const candidates = address.filter((line) => !isPlace(line) && !isUnreadPlace(line) && !STREET.test(line) && !LONG_NUMBER.test(line));
   const isCityFirst = isLocated(address[0] ?? '');
-  const venueLine = chooseVenue(candidates, isCityFirst);
+  const venueLine = chooseVenue(candidates, isCityFirst, located !== null);
   if (venueLine !== undefined) return isKnownVenue(venueLine) ? nameBeforeComma(venueLine) : venueLine;
   return address.map(venueBeforeCity).find((venue) => venue !== undefined) ?? UNKNOWN;
 }
