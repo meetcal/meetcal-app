@@ -185,7 +185,7 @@ function firstRunWithoutNotes(lines: string[]): string[] {
 
 function venueBeforeCity(line: string): string | undefined {
   const [venue = '', ...rest] = placeParts(line);
-  return rest.length > 1 && VENUE_WORD.test(venue) ? venue : undefined;
+  return rest.length > 1 && VENUE_WORD.test(venue) && parseLocation(line) !== null ? venue : undefined;
 }
 
 function readVenueName(address: string[], located: LocatedPlace | null): string {
