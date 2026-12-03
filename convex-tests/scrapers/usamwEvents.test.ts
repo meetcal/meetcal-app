@@ -1,7 +1,11 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { parseDates, parseLocation, parseUsamwEvents, timeZoneFor } from '../../convex/scrapers/parse/usamwEvents';
 import { usamwEventFailures } from '../../convex/scrapers/usamwEvents';
 import { afterRun, describeFailure, sourcesFailed } from '../../convex/lib/cronAlerts';
 import { itemAt } from '../../convex/lib/json';
+
+const AMERICAN_MASTERS_20261202 = readFileSync(join(__dirname, 'fixtures/usamw-american-masters-20261202.html'), 'utf8');
 
 const block = (venue: string, location: string) =>
   `<div class="kv-ee-row kv-ee-event"><div class="kv-ee-venue"><p>${venue}<span style="display:none;"></span></p></div><div class="kv-ee-location"><p>${location}</p></div></div>`;
@@ -20,12 +24,15 @@ describe('USA Masters events (usamasters.net)', () => {
     expect(parseLocation('Valley Forge, PA')).toEqual({ venueCity: 'Valley Forge', venueState: 'PA' });
     expect(parseLocation('Little Rock, Arkansas')).toEqual({ venueCity: 'Little Rock', venueState: 'AR' });
     expect(parseLocation('Kansai, Japan')).toEqual({ venueCity: 'Kansai', venueState: 'Japan' });
+    expect(parseLocation('Memphis, TN 38120')).toEqual({ venueCity: 'Memphis', venueState: 'TN' });
+    expect(parseLocation('Agricenter, 7777 Walnut Grove Rd, Memphis, TN 38120')).toEqual({ venueCity: 'Memphis', venueState: 'TN' });
+    expect(parseLocation("Coeur d'Alene, ID")).toEqual({ venueCity: "Coeur d'Alene", venueState: 'ID' });
+    expect(parseLocation('Las Palmas, Canary Islands, Spain')).toEqual({ venueCity: 'Las Palmas', venueState: 'Canary Islands' });
     expect(timeZoneFor('TN')).toBe('America/Chicago');
     expect(timeZoneFor('Greece')).toBe('Europe/Athens');
     expect(timeZoneFor('PA')).toBe('America/New_York');
     expect(timeZoneFor('TN', 'Knoxville')).toBe('America/New_York');
     expect(timeZoneFor('Barcelona', 'Barcelona', 'Barcelona - SPAIN')).toBe('Europe/Madrid');
-    // Neither a state nor a known country: no zone, rather than Eastern.
     expect(timeZoneFor('TBD', 'TBD', 'TBD')).toBeUndefined();
   });
 
@@ -43,9 +50,63 @@ describe('USA Masters events (usamasters.net)', () => {
       { name: '2026 Howard Cohen American Masters', startDate: '2026-12-02', endDate: '2026-12-06', venueName: 'Valley Forge Resort & Casino', venueCity: 'Valley Forge', venueState: 'PA', timeZone: 'America/New_York' },
       { name: '2027 Elite Masters', startDate: '2027-08-18', endDate: '2027-08-22', venueName: 'Olympic Legacy Facility', venueCity: 'Savannah', venueState: 'GA', timeZone: 'America/New_York' },
       { name: '2028 IMWA World Masters', startDate: '2028-07-31', endDate: '2028-08-08', venueName: 'TBD', venueCity: 'Corbera de Llobregat', venueState: 'Spain', timeZone: 'Europe/Madrid' },
-      // No location yet: no zone (the sync keeps a stored one), not Eastern.
       { name: '2027 Masters Open', startDate: '2027-03-03', endDate: '2027-03-03', venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' },
     ]);
+  });
+
+  it('reads no city or state from a line that is not a place', () => {
+    for (const line of ['Valley Forge Resort & Casino', 'NO REFUNDS or Entry transfers!', 'Qualifying Period Jan 15-Dec 15, 2026.', 'Fly into Philadelphia, PA', 'RESULTS', '']) {
+      expect([line, parseLocation(line)]).toEqual([line, null]);
+    }
+  });
+
+  it('reads the American Masters from the page of December 2, 2026, whose location is a venue followed by policies and links', () => {
+    expect(parseUsamwEvents(AMERICAN_MASTERS_20261202)).toEqual([
+      {
+        name: '2026 Howard Cohen American Masters',
+        startDate: '2026-12-02',
+        endDate: '2026-12-06',
+        venueName: 'Valley Forge Resort & Casino',
+        venueCity: 'Valley Forge',
+        venueState: 'PA',
+        timeZone: 'America/New_York',
+      },
+    ]);
+  });
+
+  it('reads a venue, street and city in that order, followed by a website link', () => {
+    const html = block('2027 National Masters<br><br>April 21-25, 2027<br><br><a>Hotels</a>', 'Agricenter Int. Expo<br>7777 Walnut Grove Rd<br>Memphis, TN 38120<br><br><a>AgriCenter Website</a>');
+    expect(parseUsamwEvents(html)).toEqual([
+      { name: '2027 National Masters', startDate: '2027-04-21', endDate: '2027-04-25', venueName: 'Agricenter Int. Expo', venueCity: 'Memphis', venueState: 'TN', timeZone: 'America/Chicago' },
+    ]);
+  });
+
+  it('reads no place from qualifying notes', () => {
+    const html = block(
+      'IMWA World and World Masters Games<br><br>May 17-26, 2027<br><br>Qualifying Totals',
+      'Qualifying Period Jan 15-Dec 15, 2026.<br>Qualifying Events for USAMW athletes:2026 USA Masters Nationals (Little Rock), 2026 Pan Am Masters (El Salvador), 2026 Worlds (Athens)<br><br>USAM Singlets Rule: Athletes from the USA are required to wear an appropriate singlet.',
+    );
+    expect(parseUsamwEvents(html)).toEqual([
+      { name: 'IMWA World and World Masters Games', startDate: '2027-05-17', endDate: '2027-05-26', venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' },
+    ]);
+  });
+
+  it.each([
+    ['a venue with no city', 'Crowne Plaza<br>RESULTS', { venueName: 'Crowne Plaza', venueCity: 'TBD', venueState: 'TBD' }],
+    ['a city with only notes after it', 'Baton Rouge, LA<br>Registration fees per lifter<br>Bring a towel', { venueName: 'TBD', venueCity: 'Baton Rouge', venueState: 'LA', timeZone: 'America/Chicago' }],
+    ['notes before the address', 'NO REFUNDS or Entry transfers!<br>Crowne Plaza<br>Baton Rouge, LA', { venueName: 'Crowne Plaza', venueCity: 'Baton Rouge', venueState: 'LA', timeZone: 'America/Chicago' }],
+    ['a note between the venue and the city', 'Crowne Plaza<br>RESULTS<br>Baton Rouge, LA', { venueName: 'Crowne Plaza', venueCity: 'Baton Rouge', venueState: 'LA', timeZone: 'America/Chicago' }],
+    ['a known venue with travel advice', 'Valley Forge Resort &amp; Casino<br>RESULTS<br>Fly into Newark, NJ', { venueName: 'Valley Forge Resort & Casino', venueCity: 'Valley Forge', venueState: 'PA', timeZone: 'America/New_York' }],
+    ['a region no table lists', 'Toronto, Ontario<br>Olympium', { venueName: 'Olympium', venueCity: 'Toronto', venueState: 'Ontario' }],
+    ['a US territory', 'Moca, Puerto Rico', { venueName: 'TBD', venueCity: 'Moca', venueState: 'Puerto Rico', timeZone: 'America/Puerto_Rico' }],
+    ['only links and policies', 'RESULTS<br>LIVESTREAM<br>NO REFUNDS', { venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' }],
+  ])('reads %s', (_case, location, venue) => {
+    expect(parseUsamwEvents(block('2027 Masters Open<br>Mar 3, 2027', location))).toEqual([{ name: '2027 Masters Open', startDate: '2027-03-03', endDate: '2027-03-03', ...venue }]);
+  });
+
+  it('leaves links above the dates out of the name', () => {
+    const html = block('2026 Howard Cohen<br>American Masters<br>LIVESTREAM<br>FINAL Schedule<br>Dec 2-6, 2026', 'Baton Rouge, LA');
+    expect(parseUsamwEvents(html)).toMatchObject([{ name: '2026 Howard Cohen American Masters', startDate: '2026-12-02', endDate: '2026-12-06' }]);
   });
 
   describe('problems that need a person (#254)', () => {
