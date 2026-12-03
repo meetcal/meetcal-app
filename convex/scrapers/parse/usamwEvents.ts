@@ -60,8 +60,8 @@ const MAX_ADDRESS_LINE_LENGTH = 60;
 
 const VENUE_PLACES: ReadonlyMap<string, string> = new Map([['valley forge resort & casino', 'Valley Forge, PA']]);
 
-const PAGE_LINK = /\b(?:live ?stream|loader|schedule|start ?list|sign[ -]?up|website|refunds?|transfers?)\b|\bresults?$|^hotels?$/i;
-const NOTE = /[$:@!?*]|\bwww\.|\b(?:add[ -]on|entry|entries|registration|register|fees?|qualif\w*|deadlines?|info|information|rules?|singlets?|medals?|tickets?|technical officials?|supertotal|click|book (?:a |your )?(?:hotel|room)s?|fly|flights?|shuttles?|travel (?:info\w*|advice|guide|to|from)|bring|pickup|open to|near|hosted by|coming soon|this is|selection process|to be (?:announced|determined))\b|\bairport\s*,|^(?:wo)?men\s*,|^(?:location )?(?:tba|tbd)$/i;
+const PAGE_LINK = /\b(?:live ?stream|loader|schedule|start ?list|sign[ -]?up|website|(?:non-?)?refund(?:s|able)?|(?:non-?)?transfer(?:s|able)?|hosted by)\b|\bresults?(?:$|\s+(?:here|pdf|page|link)\b)|^(?:host )?hotels?$|^photos?$/i;
+const NOTE = /[$:@!?*]|\bwww\.|\w\.(?:com|net|org)\b|\b(?:add[ -]on|entry|entries|registration|register|fees?|qualif\w*|deadlines?|info|information|rules?|singlets?|medals?|tickets?|technical officials?|supertotal|click|book (?:a |your )?(?:hotel|room)s?|fly|flights?|shuttles?|travel (?:info\w*|advice|guide|to|from)|bring|pickup|open to|near|coming soon|this is|selection process|to be (?:announced|determined))\b|\bairport\s*,|^(?:wo)?men\s*,|^(?:location )?(?:tba|tbd)$/i;
 const YEAR = /\b(?:19|20)\d{2}\b/;
 const STREET = /^\d+\s.*\b(?:st|street|rd|road|ave|avenue|blvd|boulevard|dr|drive|ln|lane|way|pkwy|parkway|hwy|highway|ct|court|cir|circle|pl|place|sq|square|pike)\b/i;
 const VENUE_WORD = /\b(?:hall(?! in )|gym|gymnasium|arena|cent(?:er|re)|palace|resort|casino|hotel|expo|stadium|facility|plaza|club|school|university|college|fitness)\b/i;
@@ -71,10 +71,12 @@ const CITY = /^[^\d,]+$/;
 const POSTAL_CODE_FIRST = /^\d{5}\s+/;
 const TRAILING_ASIDE = /\s*\([^)]*\)$/;
 const COMMA_PLACE = /^\p{Lu}[\p{L}.' -]+,\s*\p{Lu}[\p{L}.' -]+$/u;
-const PLACE_AND_COUNTRY = /^([^,]+)\s-\s([A-Za-z ]+)$/;
+const PLACE_AND_COUNTRY = /^([^,]+)\s[-–—]\s([A-Za-z ]+)$/;
 
 type Place = { venueCity: string; venueState: string };
 type LocatedPlace = { place: Place; text: string; lines: string[] };
+
+const VENUE_WORD_LAST = new RegExp(`${VENUE_WORD.source}$`, 'i');
 
 const isTown = (line: string) => CITY.test(line) && !VENUE_WORD.test(line);
 const isKnownCountry = (name: string) => countryTimeZone([name]) !== null;
@@ -96,7 +98,7 @@ export function parseLocation(text: string): Place | null {
   const region = parts[hasState ? stateAt : 1];
   if (venueCity === undefined || region === undefined || !CITY.test(venueCity)) return null;
   const state = stateCode(region);
-  if (state !== null) return { venueCity, venueState: state };
+  if (state !== null) return VENUE_WORD_LAST.test(venueCity) ? null : { venueCity, venueState: state };
   if (VENUE_WORD.test(venueCity)) return null;
   return isCountryCode || parts.slice(1).some(isKnownCountry) ? { venueCity, venueState: region } : null;
 }
@@ -123,8 +125,11 @@ function firstLocated(lines: string[], locateLine: (line: string, linesAbove: st
   return null;
 }
 
+const nameBeforeComma = (line: string) => (line.split(',')[0] ?? '').trim();
+const isKnownVenue = (line: string) => VENUE_PLACES.has(nameBeforeComma(line).toLowerCase());
+
 function locateByVenue(line: string): LocatedPlace | null {
-  const text = VENUE_PLACES.get(line.toLowerCase());
+  const text = VENUE_PLACES.get(nameBeforeComma(line).toLowerCase());
   return text === undefined ? null : locate(text, parseLocation(text));
 }
 
@@ -152,7 +157,9 @@ function locateByAreaAndCountry(line: string, linesAbove: string[]): LocatedPlac
   const found = countryOfArea(line);
   const { town, isAmbiguous } = onlyTown(linesAbove);
   if (!found || isAmbiguous) return null;
-  return { place: { venueCity: town ?? found.area, venueState: found.country }, text: line, lines: town === undefined ? [line] : [town, line] };
+  const venueCity = town ?? found.area;
+  if (VENUE_WORD.test(venueCity)) return null;
+  return { place: { venueCity, venueState: found.country }, text: line, lines: town === undefined ? [line] : [town, line] };
 }
 
 function locateByCountryBelow(address: string[]): LocatedPlace | null {
@@ -163,6 +170,13 @@ function locateByZip(line: string): LocatedPlace | null {
   return ZIP.test(line) ? locateByRegion(line) : null;
 }
 
+function locateByLaterRegion(address: string[]): LocatedPlace | null {
+  const [firstLine = ''] = address;
+  const listed = firstLocated(address, locateByRegion);
+  const first = locateOnOneLine(firstLine);
+  return listed && first ? null : (listed ?? first ?? locateByCountryBelow(address));
+}
+
 function locateInAddress(address: string[]): LocatedPlace | null {
   const [firstLine = ''] = address;
   return (
@@ -170,9 +184,7 @@ function locateInAddress(address: string[]): LocatedPlace | null {
     firstLocated(address, locateByZip) ??
     firstLocated(address, locateByVenue) ??
     (COMMA_PLACE.test(firstLine) ? null : locateByCountryBelow(address.slice(0, 2))) ??
-    firstLocated(address, locateByRegion) ??
-    locateOnOneLine(firstLine) ??
-    locateByCountryBelow(address)
+    locateByLaterRegion(address)
   );
 }
 
@@ -188,7 +200,7 @@ function firstRunWithoutNotes(lines: string[]): string[] {
 }
 
 function endsWithStateOrCountry(line: string): boolean {
-  const words = line.split(' ');
+  const words = line.replace(ZIP, '').split(' ');
   const endings = [words.slice(-1), words.slice(-2)].map((ending) => ending.join(' '));
   return endings.some((ending) => isKnownCountry(ending) || (stateCode(ending) !== null && /^[A-Z]/.test(ending)));
 }
@@ -198,11 +210,21 @@ function venueBeforeCity(line: string): string | undefined {
   return rest.length > 1 && VENUE_WORD.test(venue) && parseLocation(line) !== null ? venue : undefined;
 }
 
+function chooseVenue(candidates: string[], isCityFirst: boolean): string | undefined {
+  const [first, ...others] = candidates;
+  const named = candidates.find((line) => VENUE_WORD.test(line));
+  return named ?? (isCityFirst || others.length === 0 ? first : undefined);
+}
+
 function readVenueName(address: string[], located: LocatedPlace | null): string {
-  const isPlace = (line: string) => located?.lines.includes(line) || parseLocation(line) !== null || isKnownCountry(line) || countryOfArea(line) !== null;
+  const knownVenue = address.find(isKnownVenue);
+  if (knownVenue !== undefined) return nameBeforeComma(knownVenue);
+  const isLocated = (line: string) => located !== null && (located.lines.includes(line) || line === located.place.venueCity);
+  const isPlace = (line: string) => isLocated(line) || parseLocation(line) !== null || isKnownCountry(line) || countryOfArea(line) !== null;
   const isUnreadPlace = (line: string) => located === null && (line.includes(',') || endsWithStateOrCountry(line));
-  const venueLine = address.find((line) => !isPlace(line) && !isUnreadPlace(line) && !STREET.test(line));
-  return venueLine ?? address.map(venueBeforeCity).find((venue) => venue !== undefined) ?? UNKNOWN;
+  const candidates = address.filter((line) => !isPlace(line) && !isUnreadPlace(line) && !STREET.test(line));
+  const isCityFirst = isLocated(address[0] ?? '');
+  return chooseVenue(candidates, isCityFirst) ?? address.map(venueBeforeCity).find((venue) => venue !== undefined) ?? UNKNOWN;
 }
 
 function readVenue(location: string[], placeBesideName: LocatedPlace | null): Place & { venueName: string; timeZone?: string } {
@@ -231,7 +253,7 @@ export function parseUsamwEvents(html: string): UsamwEvent[] {
     const dateAt = venue.findIndex((line) => DATE.test(line));
     if (dateAt <= 0) continue;
     const head = venue.slice(0, dateAt).filter((line, i) => i === 0 || !PAGE_LINK.test(line));
-    const placeAt = head.findIndex((line, i) => i > 0 && locateOnOneLine(line) !== null);
+    const placeAt = head.findIndex((line, i) => i > 0 && !isNote(line) && locateOnOneLine(line) !== null);
     const name = (placeAt === -1 ? head : head.slice(0, placeAt)).join(' ');
     if (/training camp|cruise/i.test(name)) continue;
     const dates = parseDates(venue[dateAt] ?? '', Number(/^(\d{4})\b/.exec(name)?.[1]) || null);

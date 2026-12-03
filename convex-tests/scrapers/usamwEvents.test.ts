@@ -139,12 +139,26 @@ describe('USA Masters events (usamasters.net)', () => {
     ['a venue, city and country on one line', 'Himeji Arena, Himeji, Japan', { venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' }],
     ['a venue with a room above its city', 'Agricenter Int. Expo, Hall B<br>7777 Walnut Grove Rd<br>Memphis, TN 38120', { venueName: 'Agricenter Int. Expo, Hall B', venueCity: 'Memphis', venueState: 'TN', timeZone: 'America/Chicago' }],
     ['a postal address below a known venue', 'Valley Forge Resort &amp; Casino<br>1160 First Ave<br>King of Prussia, PA 19406', { ...VALLEY_FORGE, venueCity: 'King of Prussia' }],
-    ['two possible towns above a country', 'OAKA<br>Athens<br>Greece', { venueName: 'OAKA', venueCity: 'TBD', venueState: 'TBD' }],
+    ['two possible towns above a country', 'OAKA<br>Athens<br>Greece', { venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' }],
     ['a city and description', 'Niagara Falls, NY<br><br>This is a combined event', { venueName: 'TBD', venueCity: 'Niagara Falls', venueState: 'NY', timeZone: 'America/New_York' }],
     ['a city and state with no comma', 'Little Rock Arkansas<br>Statehouse Convention Center', { venueName: 'Statehouse Convention Center', venueCity: 'TBD', venueState: 'TBD' }],
     ['a place to be announced', 'To Be Announced', { venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' }],
     ['a venue on the line of its city', 'Crowne Plaza, Baton Rouge, LA', { venueName: 'Crowne Plaza', venueCity: 'Baton Rouge', venueState: 'LA', timeZone: 'America/Chicago' }],
     ['a town named like a venue', 'Hall in Tirol<br>Tirol - AUSTRIA', { venueName: 'TBD', venueCity: 'Hall in Tirol', venueState: 'Austria', timeZone: 'Europe/Vienna' }],
+    ['a town above a known venue', 'Valley Forge<br>Valley Forge Resort &amp; Casino', VALLEY_FORGE],
+    ['a town above a venue, with no state', 'Baton Rouge<br>Crowne Plaza', { venueName: 'Crowne Plaza', venueCity: 'TBD', venueState: 'TBD' }],
+    ['a town repeated below its venue', 'Savannah<br>Olympic Hall<br>Savannah, GA 31401', { venueName: 'Olympic Hall', venueCity: 'Savannah', venueState: 'GA', timeZone: 'America/New_York' }],
+    ['a town above an unlisted venue and a country', 'Athens<br>OAKA<br>Greece', { venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' }],
+    ['an area and country joined by an en dash', 'Corbera de Llobregat<br>Barcelona \u2013 SPAIN', { venueName: 'TBD', venueCity: 'Corbera de Llobregat', venueState: 'Spain', timeZone: 'Europe/Madrid' }],
+    ['a city and ZIP with no comma', 'Memphis TN 38120<br>Agricenter', { venueName: 'Agricenter', venueCity: 'TBD', venueState: 'TBD' }],
+    ['two places that disagree', 'Toronto, Ontario<br>Bay Area Barbell, CA', { venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' }],
+    ['a known venue and its state', 'Valley Forge Resort &amp; Casino, PA', VALLEY_FORGE],
+    ['a venue and its state', 'Crowne Plaza, LA', { venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' }],
+    ['a venue and its country', 'Olympic Stadium - Greece', { venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' }],
+    ['a city that contains a venue word', 'College Station, TX', { venueName: 'TBD', venueCity: 'College Station', venueState: 'TX', timeZone: 'America/Chicago' }],
+    ...['Results Here', 'RESULTS PDF', 'Non-Refundable', 'usamasters.net', 'PHOTOS', 'Host Hotel'].map(
+      (note): VenueCase => [`"${note}" as a note`, `Baton Rouge, LA<br>${note}`, { venueName: 'TBD', venueCity: 'Baton Rouge', venueState: 'LA', timeZone: 'America/Chicago' }],
+    ),
     ['a city whose name has a slash', 'Dallas/Fort Worth, TX<br>Hall', { venueName: 'Hall', venueCity: 'Dallas/Fort Worth', venueState: 'TX', timeZone: 'America/Chicago' }],
     ['a region no table lists', 'Toronto, Ontario<br>Olympium', { venueName: 'Olympium', venueCity: 'Toronto', venueState: 'Ontario' }],
     ['a US territory', 'Moca, Puerto Rico', { venueName: 'TBD', venueCity: 'Moca', venueState: 'Puerto Rico', timeZone: 'America/Puerto_Rico' }],
@@ -162,6 +176,13 @@ describe('USA Masters events (usamasters.net)', () => {
     const html = block('World Masters<br>Kansai, Hyogo<br>May 17-26, 2027', 'Himeji Gym<br>Japan');
     expect(parseUsamwEvents(html)).toEqual([
       { name: 'World Masters', startDate: '2027-05-17', endDate: '2027-05-26', venueName: 'Himeji Gym', venueCity: 'Kansai', venueState: 'Hyogo', timeZone: 'Asia/Tokyo' },
+    ]);
+  });
+
+  it('reads no place or name from a host above the dates', () => {
+    const html = block('2027 Masters<br>Hosted by Bay Barbell, CA<br>Mar 3, 2027', 'Savannah, GA<br>Hall');
+    expect(parseUsamwEvents(html)).toEqual([
+      { name: '2027 Masters', startDate: '2027-03-03', endDate: '2027-03-03', venueName: 'Hall', venueCity: 'Savannah', venueState: 'GA', timeZone: 'America/New_York' },
     ]);
   });
 
