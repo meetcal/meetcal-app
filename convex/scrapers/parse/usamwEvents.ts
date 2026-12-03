@@ -61,12 +61,15 @@ const MAX_ADDRESS_LINE_LENGTH = 60;
 const VENUE_PLACES: ReadonlyMap<string, string> = new Map([['valley forge resort & casino', 'Valley Forge, PA']]);
 
 const PAGE_LINK = /\b(?:live ?stream|loader|schedule|start ?list|sign[ -]?up|website|refunds?|transfers?)\b|\bresults?$|^hotels?$/i;
-const NOTE = /[$:@!?*]|\bwww\.|\b(?:19|20)\d{2}\b|\b(?:add[ -]on|entry|entries|registration|register|fees?|qualif\w*|deadlines?|info|information|rules?|singlets?|medals?|tickets?|technical officials?|supertotal|click|book (?:a |your )?(?:hotel|room)s?|fly|flights?|shuttles?|travel (?:info\w*|advice|guide|to|from)|bring|pickup|open to|men|women)\b|\bairport\s*(?:,|$)/i;
+const NOTE = /[$:@!?*]|\bwww\.|\b(?:add[ -]on|entry|entries|registration|register|fees?|qualif\w*|deadlines?|info|information|rules?|singlets?|medals?|tickets?|technical officials?|supertotal|click|book (?:a |your )?(?:hotel|room)s?|fly|flights?|shuttles?|travel (?:info\w*|advice|guide|to|from)|bring|pickup|open to|near|hosted by|coming soon)\b|\bairport\s*,|^(?:wo)?men\s*,|^(?:location )?(?:tba|tbd)$/i;
+const YEAR = /\b(?:19|20)\d{2}\b/;
 const STREET = /^\d+\s.*\b(?:st|street|rd|road|ave|avenue|blvd|boulevard|dr|drive|ln|lane|way|pkwy|parkway|hwy|highway|ct|court|cir|circle|pl|place|sq|square|pike)\b/i;
-const VENUE_WORD = /\b(?:hall|gym|gymnasium|arena|cent(?:er|re)|palace|resort|casino|hotel|expo|stadium|facility|plaza|club|school|university|college|fitness)\b/i;
+const VENUE_WORD = /\b(?:hall(?! in )|gym|gymnasium|arena|cent(?:er|re)|palace|resort|casino|hotel|expo|stadium|facility|plaza|club|school|university|college|fitness)\b/i;
 const ZIP = /\s+\d{5}(?:-\d{4})?$/;
 const CITY = /^[^\d,]+$/;
-const COMMA_PLACE = /^[A-Z][\p{L}.' -]+,\s*[A-Z][\p{L}.' -]+$/u;
+const POSTAL_CODE_FIRST = /^\d{5}\s+/;
+const TRAILING_ASIDE = /\s*\([^)]*\)$/;
+const COMMA_PLACE = /^\p{Lu}[\p{L}.' -]+,\s*\p{Lu}[\p{L}.' -]+$/u;
 const PLACE_AND_COUNTRY = /^([^,]+)\s-\s([A-Za-z ]+)$/;
 
 type Place = { venueCity: string; venueState: string };
@@ -74,16 +77,27 @@ type LocatedPlace = { place: Place; text: string; lines: string[] };
 
 const isKnownCountry = (name: string) => countryTimeZone([name]) !== null;
 
+function placeParts(text: string): string[] {
+  return text
+    .split(',')
+    .map((part, i) => (i === 0 ? part.trim().replace(POSTAL_CODE_FIRST, '') : part.trim().replace(TRAILING_ASIDE, '').replace(ZIP, '')))
+    .filter(Boolean);
+}
+
+const isVenueOrStreet = (part: string) => VENUE_WORD.test(part) || STREET.test(part);
+
 export function parseLocation(text: string): Place | null {
-  const parts = text.split(',').map((part) => part.trim().replace(ZIP, '')).filter(Boolean);
+  const parts = placeParts(text);
   const stateAt = parts.map((part) => stateCode(part) !== null).lastIndexOf(true);
-  const hasState = stateAt > 0;
+  const beforeCity = parts.slice(0, Math.max(0, stateAt - 1));
+  const isCountryCode = beforeCity.length > 0 && !ZIP.test(text) && !beforeCity.some(isVenueOrStreet);
+  const hasState = stateAt > 0 && !isCountryCode;
   const venueCity = parts[hasState ? stateAt - 1 : 0];
   const region = parts[hasState ? stateAt : 1];
   if (venueCity === undefined || region === undefined || !CITY.test(venueCity)) return null;
   const state = stateCode(region);
   if (state !== null) return { venueCity, venueState: state };
-  return parts.slice(1).some(isKnownCountry) ? { venueCity, venueState: region } : null;
+  return isCountryCode || parts.slice(1).some(isKnownCountry) ? { venueCity, venueState: region } : null;
 }
 
 function parseUnlistedRegion(text: string): Place | null {
@@ -137,19 +151,29 @@ function locateByAreaAndCountry(line: string, linesAbove: string[]): LocatedPlac
   return { place: { venueCity: town ?? found.area, venueState: found.country }, text: line, lines: town === undefined ? [line] : [town, line] };
 }
 
+function locateByCountryBelow(address: string[]): LocatedPlace | null {
+  return firstLocated(address, locateByCountryLine) ?? firstLocated(address, locateByAreaAndCountry);
+}
+
+function locateByCountryAlone(line: string): LocatedPlace | null {
+  return isKnownCountry(line) ? locate(line, { venueCity: UNKNOWN, venueState: line }) : null;
+}
+
 function locateInAddress(address: string[]): LocatedPlace | null {
   const [firstLine = ''] = address;
   return (
     locateByRegion(firstLine) ??
     firstLocated(address, locateByVenue) ??
-    firstLocated(address, locateByRegion) ??
     locateOnOneLine(firstLine) ??
-    firstLocated(address, locateByCountryLine) ??
-    firstLocated(address, locateByAreaAndCountry)
+    locateByCountryBelow(address.slice(0, 2)) ??
+    firstLocated(address, locateByRegion) ??
+    locateByCountryBelow(address) ??
+    locateByCountryAlone(firstLine)
   );
 }
 
-const isNote = (line: string) => line.length > MAX_ADDRESS_LINE_LENGTH || PAGE_LINK.test(line) || NOTE.test(line);
+const hasYear = (line: string) => YEAR.test(line) && !STREET.test(line) && !ZIP.test(line);
+const isNote = (line: string) => line.length > MAX_ADDRESS_LINE_LENGTH || PAGE_LINK.test(line) || NOTE.test(line) || hasYear(line);
 
 function firstRunWithoutNotes(lines: string[]): string[] {
   const start = lines.findIndex((line) => !isNote(line));
@@ -159,11 +183,22 @@ function firstRunWithoutNotes(lines: string[]): string[] {
   return end === -1 ? rest : rest.slice(0, end);
 }
 
+function venueBeforeCity(line: string): string | undefined {
+  const [venue = '', ...rest] = placeParts(line);
+  return rest.length > 1 && VENUE_WORD.test(venue) ? venue : undefined;
+}
+
+function readVenueName(address: string[], located: LocatedPlace | null): string {
+  const isPlace = (line: string) => located?.lines.includes(line) || parseLocation(line) !== null || isKnownCountry(line) || countryOfArea(line) !== null;
+  const isUnreadPlace = (line: string) => located === null && line.includes(',');
+  const venueLine = address.find((line) => !isPlace(line) && !isUnreadPlace(line) && !STREET.test(line));
+  return venueLine ?? address.map(venueBeforeCity).find((venue) => venue !== undefined) ?? UNKNOWN;
+}
+
 function readVenue(location: string[], placeBesideName: LocatedPlace | null): Place & { venueName: string; timeZone?: string } {
   const address = firstRunWithoutNotes(location);
   const located = placeBesideName ?? locateInAddress(address);
-  const isPlace = (line: string) => located?.lines.includes(line) || parseLocation(line) !== null || isKnownCountry(line) || countryOfArea(line) !== null;
-  const venueName = address.find((line) => !isPlace(line) && !STREET.test(line)) ?? UNKNOWN;
+  const venueName = readVenueName(address, located);
   if (!located) return { venueName, venueCity: UNKNOWN, venueState: UNKNOWN };
   const { place, text } = located;
   const timeZone = timeZoneFor(place.venueState, place.venueCity, [text, ...address].join('\n'));
