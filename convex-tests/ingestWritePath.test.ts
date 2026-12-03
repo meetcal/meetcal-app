@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { fakeMutationCtx, handlerOf } from './fakeDb';
 import {
   deleteLiftingResults,
@@ -19,6 +21,7 @@ import {
   upsertStandards,
 } from '../convex/ingest';
 import { itemAt } from '../convex/lib/json';
+import { parseUsamwEvents } from '../convex/scrapers/parse/usamwEvents';
 
 // The whole write path runs here, history documents, versions, hints and the
 // scheduled refresh included: only the database is fake.
@@ -425,6 +428,30 @@ describe('meet writes', () => {
         ['Moved Abroad', 'Mexico', '', 'ongoing'],
         ['Canadian Masters Open', 'Canada', '', 'ongoing'],
       ]);
+    });
+
+    describe('the American Masters as the page showed it on December 2, 2026', () => {
+      const page = readFileSync(join(__dirname, 'scrapers/fixtures/usamw-american-masters-20261202.html'), 'utf8');
+      const stored = (extra: Row): Row => ({ ...meetRow('2026 HC American Masters', { federation: 'USAMW', startDate: '2026-12-02', endDate: '2026-12-06', status: 'ongoing', ...extra }), updatedAt: 1 });
+      const corrected = { venueName: 'Valley Forge Resort & Casino', venueStreet: '', venueCity: 'Valley Forge', venueState: 'PA', venueZip: 'Unknown', timeZone: 'America/New_York' };
+      const misread = { venueName: 'NO REFUNDS or Entry transfers!', venueStreet: 'TBD', venueCity: 'Valley Forge Resort & Casino', venueState: 'Valley Forge Resort & Casino', venueZip: 'TBD', timeZone: '' };
+      beforeEach(() => {
+        jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 4, 5, 35));
+      });
+
+      it('leaves the corrected meet as it is', async () => {
+        const { ctx, rows } = fakeMutationCtx({ meets: [stored(corrected)] });
+        expect(await sync(ctx, { events: parseUsamwEvents(page) })).toMatchObject({ unchanged: ['2026 HC American Masters'], updated: [], inserted: [] });
+        expect(rows('meets')).toEqual([expect.objectContaining({ name: '2026 HC American Masters', ...corrected, status: 'ongoing' })]);
+      });
+
+      it('repairs the misread meet, keeps its name and invents no street', async () => {
+        const { ctx, rows } = fakeMutationCtx({ meets: [stored(misread)] });
+        expect((await sync(ctx, { events: parseUsamwEvents(page) })).updated).toHaveLength(1);
+        expect(rows('meets')).toEqual([
+          expect.objectContaining({ name: '2026 HC American Masters', startDate: '2026-12-02', endDate: '2026-12-06', ...corrected, venueStreet: 'TBD', venueZip: 'TBD', status: 'ongoing' }),
+        ]);
+      });
     });
 
     it('falls back to the one overlapping meet, and reports two as ambiguous', async () => {
