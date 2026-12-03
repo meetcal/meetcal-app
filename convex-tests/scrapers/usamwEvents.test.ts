@@ -7,6 +7,9 @@ import { itemAt } from '../../convex/lib/json';
 
 const AMERICAN_MASTERS_20261202 = readFileSync(join(__dirname, 'fixtures/usamw-american-masters-20261202.html'), 'utf8');
 
+type VenueCase = [name: string, location: string, venue: { venueName: string; venueCity: string; venueState: string; timeZone?: string }];
+const VALLEY_FORGE = { venueName: 'Valley Forge Resort & Casino', venueCity: 'Valley Forge', venueState: 'PA', timeZone: 'America/New_York' };
+
 const block = (venue: string, location: string) =>
   `<div class="kv-ee-row kv-ee-event"><div class="kv-ee-venue"><p>${venue}<span style="display:none;"></span></p></div><div class="kv-ee-location"><p>${location}</p></div></div>`;
 
@@ -28,6 +31,9 @@ describe('USA Masters events (usamasters.net)', () => {
     expect(parseLocation('Agricenter, 7777 Walnut Grove Rd, Memphis, TN 38120')).toEqual({ venueCity: 'Memphis', venueState: 'TN' });
     expect(parseLocation("Coeur d'Alene, ID")).toEqual({ venueCity: "Coeur d'Alene", venueState: 'ID' });
     expect(parseLocation('Las Palmas, Canary Islands, Spain')).toEqual({ venueCity: 'Las Palmas', venueState: 'Canary Islands' });
+    expect(parseLocation('Athletic Hall, Washington, DC')).toEqual({ venueCity: 'Washington', venueState: 'DC' });
+    expect(parseLocation('Javits Center, New York, NY')).toEqual({ venueCity: 'New York', venueState: 'NY' });
+    expect(parseLocation('Dallas/Fort Worth, TX')).toEqual({ venueCity: 'Dallas/Fort Worth', venueState: 'TX' });
     expect(timeZoneFor('TN')).toBe('America/Chicago');
     expect(timeZoneFor('Greece')).toBe('Europe/Athens');
     expect(timeZoneFor('PA')).toBe('America/New_York');
@@ -91,12 +97,22 @@ describe('USA Masters events (usamasters.net)', () => {
     ]);
   });
 
-  it.each([
+  it.each<VenueCase>([
     ['a venue with no city', 'Crowne Plaza<br>RESULTS', { venueName: 'Crowne Plaza', venueCity: 'TBD', venueState: 'TBD' }],
     ['a city with only notes after it', 'Baton Rouge, LA<br>Registration fees per lifter<br>Bring a towel', { venueName: 'TBD', venueCity: 'Baton Rouge', venueState: 'LA', timeZone: 'America/Chicago' }],
     ['notes before the address', 'NO REFUNDS or Entry transfers!<br>Crowne Plaza<br>Baton Rouge, LA', { venueName: 'Crowne Plaza', venueCity: 'Baton Rouge', venueState: 'LA', timeZone: 'America/Chicago' }],
-    ['a note between the venue and the city', 'Crowne Plaza<br>RESULTS<br>Baton Rouge, LA', { venueName: 'Crowne Plaza', venueCity: 'Baton Rouge', venueState: 'LA', timeZone: 'America/Chicago' }],
-    ['a known venue with travel advice', 'Valley Forge Resort &amp; Casino<br>RESULTS<br>Fly into Newark, NJ', { venueName: 'Valley Forge Resort & Casino', venueCity: 'Valley Forge', venueState: 'PA', timeZone: 'America/New_York' }],
+    ['nothing after a note as part of the address', 'Crowne Plaza<br>RESULTS<br>Baton Rouge, LA', { venueName: 'Crowne Plaza', venueCity: 'TBD', venueState: 'TBD' }],
+    ...['Fly Into Newark, NJ', 'Philadelphia Airport, PA', 'Bring Photo, ID'].flatMap((advice): VenueCase[] => [
+      [`a known venue followed by "${advice}"`, `Valley Forge Resort &amp; Casino<br>${advice}`, VALLEY_FORGE],
+      [`a known venue followed by results and "${advice}"`, `Valley Forge Resort &amp; Casino<br>RESULTS<br>${advice}`, VALLEY_FORGE],
+    ]),
+    ['only travel advice', 'Fly into Philadelphia, PA', { venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' }],
+    ['a list of words that is not a place', 'Open to Men, Women', { venueName: 'Open to Men, Women', venueCity: 'TBD', venueState: 'TBD' }],
+    ['a city and country before an area and country', 'Kansai, Japan<br>Himeji Gym<br>Hyogo - Japan', { venueName: 'Himeji Gym', venueCity: 'Kansai', venueState: 'Japan', timeZone: 'Asia/Tokyo' }],
+    ['a street above an area and country', 'Sports Palace<br>12 Main Street<br>Barcelona - Spain', { venueName: 'Sports Palace', venueCity: 'Barcelona', venueState: 'Spain', timeZone: 'Europe/Madrid' }],
+    ['a country on its own line', 'Athens<br>Greece', { venueName: 'TBD', venueCity: 'Athens', venueState: 'Greece', timeZone: 'Europe/Athens' }],
+    ['a country below a city and region', 'Kansai, Osaka<br>Japan', { venueName: 'TBD', venueCity: 'Kansai', venueState: 'Osaka', timeZone: 'Asia/Tokyo' }],
+    ['a city whose name has a slash', 'Dallas/Fort Worth, TX<br>Hall', { venueName: 'Hall', venueCity: 'Dallas/Fort Worth', venueState: 'TX', timeZone: 'America/Chicago' }],
     ['a region no table lists', 'Toronto, Ontario<br>Olympium', { venueName: 'Olympium', venueCity: 'Toronto', venueState: 'Ontario' }],
     ['a US territory', 'Moca, Puerto Rico', { venueName: 'TBD', venueCity: 'Moca', venueState: 'Puerto Rico', timeZone: 'America/Puerto_Rico' }],
     ['only links and policies', 'RESULTS<br>LIVESTREAM<br>NO REFUNDS', { venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' }],
@@ -105,7 +121,7 @@ describe('USA Masters events (usamasters.net)', () => {
   });
 
   it('leaves links above the dates out of the name', () => {
-    const html = block('2026 Howard Cohen<br>American Masters<br>LIVESTREAM<br>FINAL Schedule<br>Dec 2-6, 2026', 'Baton Rouge, LA');
+    const html = block('2026 Howard Cohen<br>American Masters<br>LIVESTREAM<br>FINAL Schedule<br>Hotels<br>Dec 2-6, 2026', 'Baton Rouge, LA');
     expect(parseUsamwEvents(html)).toMatchObject([{ name: '2026 Howard Cohen American Masters', startDate: '2026-12-02', endDate: '2026-12-06' }]);
   });
 
