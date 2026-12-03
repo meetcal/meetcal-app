@@ -61,7 +61,7 @@ describe('USA Masters events (usamasters.net)', () => {
   });
 
   it('reads no city or state from a line that is not a place', () => {
-    for (const line of ['Valley Forge Resort & Casino', 'NO REFUNDS or Entry transfers!', 'Qualifying Period Jan 15-Dec 15, 2026.', 'Fly into Philadelphia, PA', 'RESULTS', '']) {
+    for (const line of ['Valley Forge Resort & Casino', 'NO REFUNDS or Entry transfers!', 'Qualifying Period Jan 15-Dec 15, 2026.', 'RESULTS', '']) {
       expect([line, parseLocation(line)]).toEqual([line, null]);
     }
   });
@@ -107,11 +107,22 @@ describe('USA Masters events (usamasters.net)', () => {
       [`a known venue followed by results and "${advice}"`, `Valley Forge Resort &amp; Casino<br>RESULTS<br>${advice}`, VALLEY_FORGE],
     ]),
     ['only travel advice', 'Fly into Philadelphia, PA', { venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' }],
-    ['a list of words that is not a place', 'Open to Men, Women', { venueName: 'Open to Men, Women', venueCity: 'TBD', venueState: 'TBD' }],
+    ['a list of words that is not a place', 'Open to Men, Women', { venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' }],
     ['a city and country before an area and country', 'Kansai, Japan<br>Himeji Gym<br>Hyogo - Japan', { venueName: 'Himeji Gym', venueCity: 'Kansai', venueState: 'Japan', timeZone: 'Asia/Tokyo' }],
     ['a street above an area and country', 'Sports Palace<br>12 Main Street<br>Barcelona - Spain', { venueName: 'Sports Palace', venueCity: 'Barcelona', venueState: 'Spain', timeZone: 'Europe/Madrid' }],
     ['a country on its own line', 'Athens<br>Greece', { venueName: 'TBD', venueCity: 'Athens', venueState: 'Greece', timeZone: 'Europe/Athens' }],
     ['a country below a city and region', 'Kansai, Osaka<br>Japan', { venueName: 'TBD', venueCity: 'Kansai', venueState: 'Osaka', timeZone: 'Asia/Tokyo' }],
+    ['a city in lower case', 'savannah, GA<br>Civic Center', { venueName: 'Civic Center', venueCity: 'savannah', venueState: 'GA', timeZone: 'America/New_York' }],
+    ['a city with a lower-case word', 'Frankfurt am Main, Germany<br>Festhalle', { venueName: 'Festhalle', venueCity: 'Frankfurt am Main', venueState: 'Germany', timeZone: 'Europe/Berlin' }],
+    ['a city with parentheses', 'Himeji (Hyogo), Japan<br>Gym', { venueName: 'Gym', venueCity: 'Himeji (Hyogo)', venueState: 'Japan', timeZone: 'Asia/Tokyo' }],
+    ['the listed city before the one its venue is known for', 'King of Prussia, PA<br>Valley Forge Resort &amp; Casino', { ...VALLEY_FORGE, venueCity: 'King of Prussia' }],
+    ['a venue between a town and its area and country', 'Corbera de Llobregat<br>Olympic Hall<br>Barcelona - SPAIN', { venueName: 'Olympic Hall', venueCity: 'Corbera de Llobregat', venueState: 'Spain', timeZone: 'Europe/Madrid' }],
+    ['a venue between a city and its country', 'Kansai, Hyogo<br>Himeji Gym<br>Japan', { venueName: 'Himeji Gym', venueCity: 'Kansai', venueState: 'Hyogo', timeZone: 'Asia/Tokyo' }],
+    ['a venue above a city and its country', 'Olympic Stadium<br>Athens<br>Greece', { venueName: 'Olympic Stadium', venueCity: 'Athens', venueState: 'Greece', timeZone: 'Europe/Athens' }],
+    ['a venue below a list of who may enter', 'Open to Men, Women<br>Crowne Plaza', { venueName: 'Crowne Plaza', venueCity: 'TBD', venueState: 'TBD' }],
+    ['an unknown venue above an airport', 'Crowne Plaza<br>Philadelphia Airport, PA', { venueName: 'Crowne Plaza', venueCity: 'TBD', venueState: 'TBD' }],
+    ['a venue that starts with a number', 'Las Vegas, NV<br>24 Hour Fitness', { venueName: '24 Hour Fitness', venueCity: 'Las Vegas', venueState: 'NV', timeZone: 'America/Los_Angeles' }],
+    ['a venue named with a note word', 'Las Vegas, NV<br>Results Fitness', { venueName: 'Results Fitness', venueCity: 'Las Vegas', venueState: 'NV', timeZone: 'America/Los_Angeles' }],
     ['a city whose name has a slash', 'Dallas/Fort Worth, TX<br>Hall', { venueName: 'Hall', venueCity: 'Dallas/Fort Worth', venueState: 'TX', timeZone: 'America/Chicago' }],
     ['a region no table lists', 'Toronto, Ontario<br>Olympium', { venueName: 'Olympium', venueCity: 'Toronto', venueState: 'Ontario' }],
     ['a US territory', 'Moca, Puerto Rico', { venueName: 'TBD', venueCity: 'Moca', venueState: 'Puerto Rico', timeZone: 'America/Puerto_Rico' }],
@@ -123,6 +134,13 @@ describe('USA Masters events (usamasters.net)', () => {
   it('leaves links above the dates out of the name', () => {
     const html = block('2026 Howard Cohen<br>American Masters<br>LIVESTREAM<br>FINAL Schedule<br>Hotels<br>Dec 2-6, 2026', 'Baton Rouge, LA');
     expect(parseUsamwEvents(html)).toMatchObject([{ name: '2026 Howard Cohen American Masters', startDate: '2026-12-02', endDate: '2026-12-06' }]);
+  });
+
+  it('takes the time zone of a place beside the name from the country in the address', () => {
+    const html = block('World Masters<br>Kansai, Hyogo<br>May 17-26, 2027', 'Himeji Gym<br>Japan');
+    expect(parseUsamwEvents(html)).toEqual([
+      { name: 'World Masters', startDate: '2027-05-17', endDate: '2027-05-26', venueName: 'Himeji Gym', venueCity: 'Kansai', venueState: 'Hyogo', timeZone: 'Asia/Tokyo' },
+    ]);
   });
 
   describe('problems that need a person (#254)', () => {
