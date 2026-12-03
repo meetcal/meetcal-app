@@ -156,9 +156,12 @@ describe('USA Masters events (usamasters.net)', () => {
     ['a venue and its state', 'Crowne Plaza, LA', { venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' }],
     ['a venue and its country', 'Olympic Stadium - Greece', { venueName: 'TBD', venueCity: 'TBD', venueState: 'TBD' }],
     ['a city that contains a venue word', 'College Station, TX', { venueName: 'TBD', venueCity: 'College Station', venueState: 'TX', timeZone: 'America/Chicago' }],
-    ...['Results Here', 'RESULTS PDF', 'Non-Refundable', 'usamasters.net', 'PHOTOS', 'Host Hotel'].map(
+    ...['Results Here', 'RESULTS PDF', 'Results Day 1', 'Start Lists', 'Schedules', 'Event Page', 'AgriCenter Web Site', 'Cancellation Policy', 'Photo Gallery', 'Hotel Reservations', 'Non-Refundable', 'usamasters.net', 'PHOTOS', 'Host Hotel'].map(
       (note): VenueCase => [`"${note}" as a note`, `Baton Rouge, LA<br>${note}`, { venueName: 'TBD', venueCity: 'Baton Rouge', venueState: 'LA', timeZone: 'America/Chicago' }],
     ),
+    ['the first venue before a hotel', 'Savannah, GA<br>Savannah Coliseum<br>Marriott Hotel', { venueName: 'Savannah Coliseum', venueCity: 'Savannah', venueState: 'GA', timeZone: 'America/New_York' }],
+    ['the first venue before a known one', 'Philadelphia, PA<br>Liacouras Pavilion<br>Valley Forge Resort &amp; Casino', { venueName: 'Liacouras Pavilion', venueCity: 'Philadelphia', venueState: 'PA', timeZone: 'America/New_York' }],
+    ['a city abroad and a ZIP that disagrees', 'Toronto, Ontario<br>Olympium<br>Buffalo, NY 14201', { venueName: 'Olympium', venueCity: 'TBD', venueState: 'TBD' }],
     ['a city whose name has a slash', 'Dallas/Fort Worth, TX<br>Hall', { venueName: 'Hall', venueCity: 'Dallas/Fort Worth', venueState: 'TX', timeZone: 'America/Chicago' }],
     ['a region no table lists', 'Toronto, Ontario<br>Olympium', { venueName: 'Olympium', venueCity: 'Toronto', venueState: 'Ontario' }],
     ['a US territory', 'Moca, Puerto Rico', { venueName: 'TBD', venueCity: 'Moca', venueState: 'Puerto Rico', timeZone: 'America/Puerto_Rico' }],
@@ -177,6 +180,11 @@ describe('USA Masters events (usamasters.net)', () => {
     expect(parseUsamwEvents(html)).toEqual([
       { name: 'World Masters', startDate: '2027-05-17', endDate: '2027-05-26', venueName: 'Himeji Gym', venueCity: 'Kansai', venueState: 'Hyogo', timeZone: 'Asia/Tokyo' },
     ]);
+  });
+
+  it('keeps a town named like a venue, and a name with commas, out of each other', () => {
+    expect(parseUsamwEvents(block('2027 Masters Open<br>Brooklyn Center, MN<br>Mar 3, 2027', ''))).toMatchObject([{ name: '2027 Masters Open', venueCity: 'TBD', venueState: 'TBD' }]);
+    expect(parseUsamwEvents(block('2027 World Masters<br>Championships, Athens, Greece<br>Mar 3, 2027', ''))).toMatchObject([{ name: '2027 World Masters Championships, Athens, Greece', venueCity: 'TBD' }]);
   });
 
   it('reads no place or name from a host above the dates', () => {
