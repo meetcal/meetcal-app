@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { act, create, type ReactTestInstance } from "react-test-renderer";
 
 import type { LiftResult } from "@/data/types/athletes";
-import { getChevronIcon } from "@/lib/start-list-utils";
+import { getChevronIcon, startListAthleteKey } from "@/lib/start-list-utils";
 import { ExpandedIdProvider } from "@/contexts/ExpandedIdContext";
 import { getLastYearBests } from "@/lib/start-list-api";
 import { ActivityIndicator } from "react-native";
@@ -72,7 +72,6 @@ function makeProps(overrides: Partial<AthleteRowProps> = {}): AthleteRowProps {
     router: { push: jest.fn() } as unknown as AthleteRowProps["router"],
     getSessionDetails: () => null,
     onExpand: undefined,
-    index: 0,
     currentTheme: "light",
     validMeet: "Test Meet",
     meetZone: { timeZoneIdentifier: "America/Denver", abbreviation: "MDT" },
@@ -139,6 +138,30 @@ describe("AthleteItem", () => {
     act(() => {
       tree.unmount();
     });
+  });
+
+  it("reports its athlete, not a list position, when it expands", () => {
+    jest.useFakeTimers();
+    const onExpand = jest.fn();
+    let tree!: ReturnType<typeof create>;
+    try {
+      act(() => {
+        tree = create(<Parent props={makeProps({ onExpand })} />);
+      });
+      act(() => {
+        itemAt(findPressables(tree), 0).props.onPress();
+      });
+      act(() => {
+        jest.advanceTimersByTime(50);
+      });
+      expect(onExpand).toHaveBeenCalledTimes(1);
+      expect(onExpand).toHaveBeenCalledWith(startListAthleteKey(ATHLETE));
+    } finally {
+      act(() => {
+        tree.unmount();
+      });
+      jest.useRealTimers();
+    }
   });
 
   it("labels the session time with the meet's zone at the session's own date", async () => {

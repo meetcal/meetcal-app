@@ -7,6 +7,7 @@ import type { PillFilterConfig } from "@/components/ui/filters";
 import type { LiftResult } from "@/data/types/athletes";
 import { getMeetData } from "@/lib/database/meet-data-reads";
 import { getLastYearBestsBatch } from "@/lib/start-list-api";
+import { startListAthleteKey } from "@/lib/start-list-utils";
 import { showToast } from "@/components/ui/Toast";
 import { itemAt } from "@/test-support/checked-access";
 
@@ -37,7 +38,9 @@ type FlashListProps = {
   keyboardDismissMode?: string;
   renderItem: (info: { item: LiftResult; index: number }) => React.ReactElement<{
     onSeeAllResults: (request: { name: string; membership?: string }) => void;
+    onExpand: (athleteKey: string) => void;
   }>;
+  ref?: { current: { scrollToIndex: (params: { index: number }) => Promise<void> } | null };
 };
 const mockFlashList = jest.fn((_props: FlashListProps) => null);
 const mockRequireAuth = jest.fn((_options: { feature: string }) => true as boolean | null);
@@ -442,6 +445,50 @@ describe("Start List premium actions", () => {
       type: "info",
       message: "There are no sessions to add to calendar.",
     });
+  });
+});
+
+describe("Start List row expansion", () => {
+  const rowRenderedFor = (name: string) => {
+    const { data, renderItem } = lastCall(mockFlashList);
+    const index = data.findIndex((a) => a.name === name);
+    return renderItem({ item: itemAt(data, index), index });
+  };
+  const scrollToIndex = jest.fn(async (_params: { index: number }) => {});
+  const expand = (row: ReturnType<typeof rowRenderedFor>, name: string) => {
+    const { data, ref } = lastCall(mockFlashList);
+    const athlete = data.find((a) => a.name === name) ?? lifter({ name });
+    if (ref) ref.current = { scrollToIndex };
+    jest.useFakeTimers();
+    try {
+      row.props.onExpand(startListAthleteKey(athlete));
+      jest.advanceTimersByTime(100);
+    } finally {
+      jest.useRealTimers();
+    }
+  };
+
+  it("scrolls to the row's position after a filter moved it, from a row FlashList kept from before the filter", async () => {
+    await mount();
+    expect(shownNames()).toEqual(["Alex Moore", "Jane Doe", "John Smith"]);
+    const rowFromBeforeFilter = rowRenderedFor("John Smith");
+
+    act(() => pillBar().onSelect("weightClass", "110kg"));
+    expect(shownNames()).toEqual(["Jane Doe", "John Smith"]);
+    expand(rowFromBeforeFilter, "John Smith");
+
+    expect(scrollToIndex).toHaveBeenCalledTimes(1);
+    expect(itemAt(scrollToIndex.mock.calls, 0)[0]).toMatchObject({ index: 1 });
+  });
+
+  it("does not scroll for an athlete the filters no longer show", async () => {
+    await mount();
+    const rowFromBeforeFilter = rowRenderedFor("Alex Moore");
+
+    act(() => pillBar().onSelect("weightClass", "110kg"));
+    expand(rowFromBeforeFilter, "Alex Moore");
+
+    expect(scrollToIndex).not.toHaveBeenCalled();
   });
 });
 

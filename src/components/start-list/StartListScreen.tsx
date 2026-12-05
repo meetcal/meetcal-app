@@ -56,10 +56,11 @@ import {
   isPremiumStartListPill,
   normalizeStartListAthletes,
   STARRED_CLUBS_FILTER,
+  startListAthleteKey,
 } from "@/lib/start-list-utils";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, RefreshControl, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -144,20 +145,28 @@ export default function StartListScreen() {
     [requirePremium, router],
   );
 
-  const handleItemExpand = useCallback((index: number) => {
+  const shownAthletesRef = useRef(filteredAthletes);
+  useEffect(() => {
+    shownAthletesRef.current = filteredAthletes;
+  }, [filteredAthletes]);
+
+  const handleItemExpand = useCallback((athleteKey: string) => {
     setTimeout(() => {
+      const index = shownAthletesRef.current.findIndex(
+        (athlete) => startListAthleteKey(athlete) === athleteKey,
+      );
+      if (index < 0) return;
       void listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.1 });
     }, 100);
   }, []);
 
   const renderListItem = useCallback(
-    ({ item, index }: { item: LiftResult; index: number }) => (
+    ({ item }: { item: LiftResult }) => (
       <AthleteItem
         athlete={item}
         router={router}
         getSessionDetails={getSessionDetails}
         onExpand={handleItemExpand}
-        index={index}
         currentTheme={currentTheme}
         validMeet={selectedMeetName}
         meetZone={meetZone}
@@ -175,11 +184,6 @@ export default function StartListScreen() {
       isSubscribed,
       handleSeeAllResults,
     ],
-  );
-
-  const keyExtractor = useCallback(
-    (item: LiftResult) => `${item.memberId}_${item.name}`,
-    [],
   );
 
   const weightClassOptions = useMemo(
@@ -407,7 +411,7 @@ export default function StartListScreen() {
           <FlashList
             ref={listRef}
             data={filteredAthletes}
-            keyExtractor={keyExtractor}
+            keyExtractor={startListAthleteKey}
             renderItem={renderListItem}
             removeClippedSubviews={false}
             drawDistance={350}
