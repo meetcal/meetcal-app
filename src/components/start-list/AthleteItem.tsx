@@ -9,6 +9,7 @@ import {
   athleteSessionTimes,
   formatSessionDisplayDate,
   getChevronIcon,
+  startListAthleteKey,
 } from "@/lib/start-list-utils";
 import { meetTimeZoneLabel, type MeetZone } from "@/utils/timezone";
 import { AthleteItemProps } from "@/types/start-list";
@@ -54,21 +55,20 @@ export const AthleteItem = React.memo(function AthleteItem({
   router,
   getSessionDetails,
   onExpand,
-  index,
   currentTheme,
   validMeet,
   meetZone,
   isSubscribed,
   onSeeAllResults,
 }: AthleteRowProps) {
-  const expandKey = `${athlete.memberId}_${athlete.name}`;
+  const expandKey = startListAthleteKey(athlete);
   const { isExpanded, toggle } = useExpandedRow(expandKey);
   const onPress = useCallback(() => {
     const willExpand = toggle();
-    if (willExpand && onExpand && index != null) {
-      setTimeout(() => onExpand(index), 50);
+    if (willExpand && onExpand) {
+      setTimeout(() => onExpand(expandKey), 50);
     }
-  }, [toggle, onExpand, index]);
+  }, [toggle, onExpand, expandKey]);
   // FlashList recycles this component for another athlete without resetting
   // its state. The bests were two plain `useState`s, reset only from inside
   // the idle callback (up to 500 ms later), so a recycled row expanded for
