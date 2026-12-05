@@ -77,7 +77,6 @@ function makeProps(overrides: Partial<AthleteRowProps> = {}): AthleteRowProps {
     router: { push: jest.fn() } as unknown as AthleteRowProps["router"],
     getSessionDetails: () => null,
     onExpand: undefined,
-    index: 0,
     currentTheme: "light",
     validMeet: "Test Meet",
     meetZone: { timeZoneIdentifier: "America/Denver", abbreviation: "MDT" },

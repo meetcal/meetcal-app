@@ -105,6 +105,10 @@ export { requestCalendarPermissions } from '@/utils/calendar';
 
 export const STARRED_CLUBS_FILTER = 'Favorites';
 
+export function startListAthleteKey(athlete: Pick<LiftResult, 'memberId' | 'name'>): string {
+  return `${athlete.memberId}_${athlete.name}`;
+}
+
 export function getChevronIcon(direction: 'down' | 'right'): string {
   return Platform.select({
     ios: `chevron.${direction}`,
