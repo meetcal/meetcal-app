@@ -1,19 +1,13 @@
 import { chunks } from './concurrency';
 import { groupOfAge } from './elite';
 import { athleteGenderLabel, normalizeGender } from './normalize';
-import { normalizeName } from './names';
-import { hasNoMemberId } from './memberIds';
-import { foldedNameAndGender, hasSession } from './roster';
+import { hasSession } from './roster';
 import { platformLabel, rowsOf, writesRows } from './schedulePublishing';
 import { compareBytes, compareCollated, sortByWeightClass } from './sort';
 import { bareWeightClass } from './weightClass';
 import {
-  BUILDER_LIMITS,
-  MAX_BUILDER_DAYS,
-  MAX_BUILDER_PLATFORMS,
   MINUTES_PER_DAY,
   WEIGH_IN_MINUTES,
-  defaultBuilderOptions,
   minutesOfClock,
   minutesOfStoredClock,
   storedClockOf,
@@ -21,55 +15,23 @@ import {
   type BuilderOptions,
   type BuilderOrder,
 } from './scheduleBuilderOptions';
-
-export type BuilderEntrant = {
-  memberId: string;
-  name: string;
-  age: number;
-  club: string;
-  gender: string;
-  weightClass: string;
-  entryTotal: number;
-  rosterId?: string;
-};
-
-export type AgePool = 'youth' | 'open' | 'masters' | '';
-
-export type BuiltAthlete = BuilderEntrant & { key: string; withdrawn?: true; seat?: { session: number; platform: string } };
-
-export type RowTimes = { date: string; startTime: string; weighInTime: string };
-
-export type PublishedPart = RowTimes & { weightClass: string; platform?: string };
-
-export type BuiltGroup = {
-  platform: string;
-  gender: string;
-  ageGroup: AgePool;
-  split: string;
-  weightClasses: string[];
-  athletes: BuiltAthlete[];
-  times?: RowTimes;
-  publishedRows?: PublishedPart[];
-  storedPlatform?: string;
-  locked?: boolean;
-};
-
-export type BuiltSession = {
-  id: number;
-  number: number;
-  date: string;
-  startTime: string;
-  weighInTime: string;
-  groups: BuiltGroup[];
-  locked?: boolean;
-  lockedPlatforms?: string[];
-};
-
-export type BuilderWarningCode = 'noEntrants' | 'unscheduled' | 'overCapacity' | 'mixedGroup' | 'overlap' | 'skippedEdit' | 'lockedEdit' | 'lockedWithdrawn' | 'noPublishedTimes';
-
-export type BuilderWarning = { code: BuilderWarningCode; message: string };
-
-export type BuiltSchedule = { athletes: number; sessions: BuiltSession[]; warnings: BuilderWarning[] };
+import { addTo, rosterEntrant, type Sport80Diff } from './scheduleRosterDiff';
+import { interleave, layoutSlots } from './scheduleLayout';
+import {
+  athleteKey,
+  type AgePool,
+  type BuilderEntrant,
+  type BuilderWarning,
+  type BuiltAthlete,
+  type BuiltGroup,
+  type BuiltSchedule,
+  type BuiltSession,
+  type LockedPlace,
+  type PublishedBase,
+  type PublishedBuild,
+  type PublishedPart,
+  type RowTimes,
+} from './scheduleBuilderTypes';
 
 type Group = { gender: string; ageGroup: AgePool; split: string; splitOf: string; athletes: BuiltAthlete[]; edited: boolean; moved?: boolean; origin?: number; loaded?: number; published?: { slot: number; rows: PublishedPart[] } };
 
@@ -84,14 +46,6 @@ const timesOfPart = ({ date, startTime, weighInTime }: RowTimes): RowTimes => ({
 
 const GENDER_ORDER = ['Women', 'Men'];
 const POOL_ORDER: readonly AgePool[] = ['youth', '', 'open', 'masters'];
-
-export function athleteKeyOf(memberId: string, foldedName: string): string {
-  return `${memberId}|${foldedName}`;
-}
-
-export function athleteKey(entrant: Pick<BuilderEntrant, 'memberId' | 'name'>): string {
-  return athleteKeyOf(entrant.memberId, normalizeName(entrant.name));
-}
 
 export function ageGroupOf(age: number, separate: boolean): AgePool {
   if (!separate) return '';
@@ -183,76 +137,10 @@ function genderSequences(entrants: readonly BuilderEntrant[], options: BuilderOp
   return [...sequences.values()];
 }
 
-export function interleave<T>(lists: readonly T[][]): T[] {
-  const out: T[] = [];
-  const longest = Math.max(0, ...lists.map((list) => list.length));
-  for (let i = 0; i < longest; i++) {
-    for (const list of lists) {
-      const item = list[i];
-      if (item !== undefined) out.push(item);
-    }
-  }
-  return out;
-}
-
 function segmentsFor(order: BuilderOrder, sequences: Group[][]): Group[][] {
   if (order === 'alternate') return [interleave(sequences)];
   if (order === 'womenDayMenDay') return sequences.filter((s) => s.length > 0);
   return [sequences.flat()];
-}
-
-export function slotsThatFit(firstStart: number, options: Pick<BuilderOptions, 'sessionMinutes' | 'breakMinutes'>): number {
-  const last = MINUTES_PER_DAY - options.sessionMinutes;
-  if (firstStart > last) return 0;
-  return Math.floor((last - firstStart) / (options.sessionMinutes + options.breakMinutes)) + 1;
-}
-
-export type Placement = { day: number; index: number } | null;
-
-function placeSlots(segmentSlots: readonly number[], capacityOfDay: (day: number) => number, dayCount: number): Placement[] {
-  const placements: Placement[] = [];
-  let day = 0;
-  let used = 0;
-  segmentSlots.forEach((slots, segment) => {
-    if (segment > 0 && used > 0) {
-      day++;
-      used = 0;
-    }
-    for (let i = 0; i < slots; i++) {
-      while (day < dayCount && used >= capacityOfDay(day)) {
-        day++;
-        used = 0;
-      }
-      if (day >= dayCount) {
-        placements.push(null);
-        continue;
-      }
-      placements.push({ day, index: used });
-      used++;
-    }
-  });
-  return placements;
-}
-
-export function layoutSlots(segmentSlots: readonly number[], options: BuilderOptions): Placement[] {
-  const fits = options.days.map((day) => slotsThatFit(minutesOfClock(day.firstStart) ?? 0, options));
-  const total = segmentSlots.reduce((sum, n) => sum + n, 0);
-  if (options.maxSessionsPerDay !== null) {
-    const cap = options.maxSessionsPerDay;
-    return placeSlots(segmentSlots, (day) => Math.min(cap, fits[day] ?? 0), options.days.length);
-  }
-  const placeWithCap = (cap: number) => placeSlots(segmentSlots, (day) => Math.min(cap, fits[day] ?? 0), options.days.length);
-  const placesAll = (placements: readonly Placement[]) => placements.every((p) => p !== null);
-  let low = Math.max(1, Math.ceil(total / options.days.length));
-  let high = Math.max(low, ...fits);
-  const widest = placeWithCap(high);
-  if (!placesAll(widest)) return widest;
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2);
-    if (placesAll(placeWithCap(middle))) high = middle;
-    else low = middle + 1;
-  }
-  return placeWithCap(low);
 }
 
 function initialSlots(entrants: readonly BuilderEntrant[], options: BuilderOptions): Slot[] {
@@ -574,18 +462,6 @@ export function buildSchedule(entrants: readonly BuilderEntrant[], options: Buil
   return finish(slots, options, entrants.length, skipped);
 }
 
-export type RosterAthlete = BuilderEntrant & { _id: string; sessionNumber?: number; sessionPlatform?: string; adaptive: boolean };
-
-export type PublishedRow = RowTimes & { sessionId: number; platform: string; weightClass: string };
-
-export type Sport80Entrant = BuilderEntrant & { wso?: string };
-
-export type PublishedBase = { rows: readonly PublishedRow[]; roster: readonly RosterAthlete[]; sport80: readonly Sport80Entrant[] | null };
-
-export type LockedPlace = { session: number; platform: string };
-
-export type PublishedBuild = BuiltSchedule & { unplaced: BuiltAthlete[]; removed: BuiltAthlete[]; locked: LockedPlace[] };
-
 const samePlatform = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 function lockedName(slot: Slot | undefined, platform: string): string | undefined {
@@ -642,53 +518,6 @@ function lockedWarning(count: number): BuilderWarning {
   };
 }
 
-export type Sport80Diff = { added: Sport80Entrant[]; withdrawnIds: ReadonlySet<string> };
-
-const NO_SPORT80_DIFF: Sport80Diff = { added: [], withdrawnIds: new Set() };
-
-function addTo<Value>(map: Map<string, Value[]>, key: string, value: Value): void {
-  const list = map.get(key);
-  if (list) list.push(value);
-  else map.set(key, [value]);
-}
-
-export function sport80Diff(base: PublishedBase): Sport80Diff {
-  if (base.sport80 === null) return NO_SPORT80_DIFF;
-  const scheduled = base.roster.filter(hasSession);
-  const byIdentity = new Map<string, RosterAthlete[]>();
-  const byNameAndGender = new Map<string, RosterAthlete[]>();
-  for (const athlete of scheduled) {
-    const folded = normalizeName(athlete.name);
-    addTo(byIdentity, athleteKeyOf(athlete.memberId, folded), athlete);
-    addTo(byNameAndGender, foldedNameAndGender(folded, athlete.gender), athlete);
-  }
-  const listed = new Set<string>();
-  const notByIdentity: { entrant: Sport80Entrant; folded: string }[] = [];
-  for (const entrant of base.sport80) {
-    const folded = normalizeName(entrant.name);
-    const same = byIdentity.get(athleteKeyOf(entrant.memberId, folded)) ?? [];
-    for (const athlete of same) listed.add(athlete._id);
-    if (same.length === 0) notByIdentity.push({ entrant, folded });
-  }
-  const added = notByIdentity
-    .filter(({ entrant, folded }) => {
-      const same = (byNameAndGender.get(foldedNameAndGender(folded, entrant.gender)) ?? []).filter(
-        (athlete) => !listed.has(athlete._id) && (hasNoMemberId(athlete.memberId) || hasNoMemberId(entrant.memberId)),
-      );
-      for (const athlete of same) listed.add(athlete._id);
-      return same.length === 0;
-    })
-    .map(({ entrant }) => entrant);
-  return { added, withdrawnIds: new Set(scheduled.filter((athlete) => !listed.has(athlete._id) && !athlete.adaptive).map((athlete) => athlete._id)) };
-}
-
-export const rosterEntrant = (athlete: RosterAthlete): BuilderEntrant => ({ ...athlete, rosterId: athlete._id });
-
-export function scratchEntrants(base: PublishedBase, diff: Sport80Diff): BuilderEntrant[] {
-  const startList = base.roster.filter((athlete) => hasSession(athlete) && !diff.withdrawnIds.has(athlete._id));
-  return [...startList.map(rosterEntrant), ...diff.added];
-}
-
 const SPLIT_LETTERS = Array.from({ length: 26 }, (_, i) => String.fromCharCode('A'.charCodeAt(0) + i));
 
 function poolsToTry(separate: boolean): AgePool[] {
@@ -708,11 +537,6 @@ function publishedGroupLabels(group: Group, label: string, separate: boolean): P
   const pools = [...new Set(group.athletes.map((a) => ageGroupOf(a.age, separate)))];
   const [pool] = pools;
   return { ageGroup: pools.length === 1 && pool !== undefined ? pool : '', split: '', splitOf: '' };
-}
-
-export function publishedPlatforms(base: Pick<PublishedBase, 'rows' | 'roster'>): Set<string> {
-  const fromRoster = base.roster.filter(hasSession).map((athlete) => (athlete.sessionPlatform ?? '').trim());
-  return new Set([...base.rows.map((row) => row.platform.trim()), ...fromRoster].filter((platform) => platform !== ''));
 }
 
 function keepStoredPlatform(slot: Slot, stored: string): void {
@@ -789,65 +613,4 @@ export function buildFromPublished(base: PublishedBase, diff: Sport80Diff, optio
     removed: bench.removed.map(outsideTheBoard),
     locked,
   };
-}
-
-export type RosterRemoval = { id: string; name: string };
-
-export type RosterChanges = { add: readonly Sport80Entrant[]; remove: readonly RosterRemoval[] };
-
-export const NO_ROSTER_CHANGES: RosterChanges = { add: [], remove: [] };
-
-export function rosterChangesOf(diff: Sport80Diff, build: PublishedBuild): RosterChanges {
-  const unplaced = new Set(build.unplaced.map((athlete) => athlete.key));
-  return {
-    add: diff.added.filter((entrant) => !unplaced.has(athleteKey(entrant))),
-    remove: build.removed.flatMap((athlete) => (athlete.rosterId === undefined ? [] : [{ id: athlete.rosterId, name: athlete.name }])),
-  };
-}
-
-export function scratchRosterChanges(base: PublishedBase, diff: Sport80Diff): RosterChanges {
-  return { add: diff.added, remove: base.roster.filter((athlete) => diff.withdrawnIds.has(athlete._id)).map((athlete) => ({ id: athlete._id, name: athlete.name })) };
-}
-
-export function unlistedRemovals(build: PublishedBuild): string[] {
-  return build.removed.filter((athlete) => !athlete.withdrawn).map((athlete) => athlete.name);
-}
-
-function publishedSessionMinutes(rows: readonly PublishedRow[], fallback: number): number {
-  const firstStarts = new Map<string, { lane: string; start: number }>();
-  for (const row of rows) {
-    const start = minutesOfStoredClock(row.startTime);
-    if (row.date === '' || start === null) continue;
-    const lane = `${row.date}|${row.platform.trim().toLowerCase()}`;
-    const key = `${lane}|${row.sessionId}`;
-    const first = firstStarts.get(key);
-    if (!first || start < first.start) firstStarts.set(key, { lane, start });
-  }
-  const starts = new Map<string, number[]>();
-  for (const { lane, start } of firstStarts.values()) addTo(starts, lane, start);
-  const gaps = [...starts.values()].flatMap((list) => {
-    const sorted = [...new Set(list)].sort((a, b) => a - b);
-    return sorted.slice(1).map((start, i) => start - (sorted[i] ?? start));
-  });
-  if (gaps.length === 0) return fallback;
-  const { min, max } = BUILDER_LIMITS.sessionMinutes;
-  return Math.min(max, Math.max(min, Math.min(...gaps)));
-}
-
-export function publishedOptions(rows: readonly PublishedRow[], meet: { startDate: string; endDate: string }): BuilderOptions {
-  const defaults = defaultBuilderOptions(meet);
-  const sessionMinutes = publishedSessionMinutes(rows, defaults.sessionMinutes);
-  const firstStarts = new Map<string, number>();
-  for (const row of rows) {
-    const start = minutesOfStoredClock(row.startTime);
-    if (row.date === '' || start === null) continue;
-    firstStarts.set(row.date, Math.min(start, firstStarts.get(row.date) ?? start));
-  }
-  const latestFirstStart = MINUTES_PER_DAY - sessionMinutes;
-  const days = [...firstStarts]
-    .sort(([a], [b]) => compareBytes(a, b))
-    .slice(0, MAX_BUILDER_DAYS)
-    .map(([date, start]) => ({ date, firstStart: storedClockOf(Math.min(latestFirstStart, Math.max(WEIGH_IN_MINUTES, start))).slice(0, 5) }));
-  const platforms = [...new Set([...rows].sort((a, b) => a.sessionId - b.sessionId).map((row) => row.platform.trim()))].filter((p) => p !== '').slice(0, MAX_BUILDER_PLATFORMS);
-  return { ...defaults, sessionMinutes, days: days.length > 0 ? days : defaults.days, platforms: platforms.length > 0 ? platforms : defaults.platforms };
 }

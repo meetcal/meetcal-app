@@ -1,4 +1,5 @@
-import { ageGroupOf, type BuiltAthlete, type BuiltGroup, type BuiltSession, type PublishedBuild } from './scheduleBuilder';
+import { ageGroupOf } from './scheduleBuilder';
+import type { BuiltAthlete, BuiltGroup, BuiltSession, PublishedBuild } from './scheduleBuilderTypes';
 import { classLimit } from './weightClass';
 
 export type BoardPlace = { session: number; number: number; platform: string };

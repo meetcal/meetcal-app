@@ -1,5 +1,7 @@
 import { ConvexError } from 'convex/values';
-import { athleteKey, balancedChunks, buildSchedule, interleave, layoutSlots, slotsThatFit, splitLabel, type BuilderEntrant, type BuiltSchedule } from '../convex/lib/scheduleBuilder';
+import { balancedChunks, buildSchedule, splitLabel } from '../convex/lib/scheduleBuilder';
+import { athleteKey, type BuilderEntrant, type BuiltSchedule } from '../convex/lib/scheduleBuilderTypes';
+import { interleave, layoutSlots, slotsThatFit } from '../convex/lib/scheduleLayout';
 import { checkBuilderEdits, checkBuilderOptions, defaultBuilderOptions, meetDays, minutesOfClock, storedClockOf, WEIGH_IN_MINUTES, type BuilderOptions } from '../convex/lib/scheduleBuilderOptions';
 
 let nextId = 1;

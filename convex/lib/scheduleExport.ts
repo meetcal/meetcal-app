@@ -1,6 +1,6 @@
 import { labelOf, rowsOf } from './schedulePublishing';
 import { liftersAtRows } from './startList';
-import type { BuiltSchedule } from './scheduleBuilder';
+import type { BuiltSchedule } from './scheduleBuilderTypes';
 import { clockLabel } from './scheduleBuilderOptions';
 import { workbook, type Cell } from './xlsx';
 import { hasNoMemberId } from './memberIds';
