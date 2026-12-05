@@ -49,7 +49,6 @@ impl Method {
         }
     }
 
-    /// A score as the tables show it: a percentage to one decimal, points to two.
     fn score(self, value: f64) -> String {
         match self {
             Method::PercentA => format!("{value:.1}%"),
@@ -166,8 +165,6 @@ impl Methods {
     }
 }
 
-/// The action's arguments: without `methods`, its `lists` take each list's
-/// default, and the page reads `rankings`, which holds every method.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 struct EliteQuery {
     wso: String,
@@ -194,7 +191,6 @@ struct EliteRow {
     standard_a: Option<f64>,
 }
 
-/// One list ranked by one method.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 struct EliteRanking {
     men: Vec<EliteRow>,
@@ -253,7 +249,6 @@ fn this_year() -> (String, String) {
     calendar_year(js_sys::Date::new_0().get_full_year())
 }
 
-/// Ages each group covers, as the server's `groupOfAge` splits them.
 const GROUP_HELP: &str = "Youth 17 and under, Junior 18–20, Senior 21–34, Masters 35 and over, by weightlifting age in the result’s year.";
 
 #[component]
@@ -532,7 +527,6 @@ fn elite_table(rows: &[EliteRow], method: Method) -> AnyView {
     .into_any()
 }
 
-/// A WSO name as a file name: letters and digits, runs of anything else as one dash.
 fn file_slug(value: &str) -> String {
     let lower = value.to_lowercase();
     let words: Vec<&str> = lower
@@ -546,7 +540,6 @@ fn file_slug(value: &str) -> String {
     }
 }
 
-/// One CSV cell: quoted when it holds a comma, quote or line break.
 fn csv_cell(value: &str) -> String {
     if value.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", value.replace('"', "\"\""))

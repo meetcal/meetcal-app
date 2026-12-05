@@ -6,20 +6,14 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use std::time::Duration;
 
-/// Quiet period after the last keystroke before athlete suggestions are requested.
 pub(crate) const SUGGESTION_DEBOUNCE: Duration = Duration::from_millis(250);
-/// Shortest trimmed input that triggers a suggestion search.
 const MIN_SUGGESTION_CHARS: usize = 3;
 
-/// The trimmed text to search for, or `None` when the input is too short.
 fn suggestion_query(input: &str) -> Option<String> {
     let trimmed = input.trim();
     (trimmed.chars().count() >= MIN_SUGGESTION_CHARS).then(|| trimmed.to_owned())
 }
 
-/// The suggestions to offer for the field's current text. Suggestions answer
-/// the query they were searched for; once the text no longer matches it, as
-/// when a Wrapped choice replaces the name without typing, there are none.
 fn suggestions_for(input: &str, searched: Option<&str>, suggestions: Suggestions) -> Suggestions {
     if suggestion_query(input).as_deref() == searched {
         suggestions
@@ -28,14 +22,12 @@ fn suggestions_for(input: &str, searched: Option<&str>, suggestions: Suggestions
     }
 }
 
-/// Numbers suggestion requests so only the newest one may publish results.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct RequestSequence {
     latest: u64,
 }
 
 impl RequestSequence {
-    /// Starts a new request, making every earlier one stale.
     fn next(&mut self) -> u64 {
         self.latest += 1;
         self.latest
@@ -54,7 +46,6 @@ pub(crate) fn AthleteAutocomplete(
     #[prop(default = "")] wrapper_class: &'static str,
 ) -> impl IntoView {
     let (suggestions, set_suggestions) = signal(Suggestions::Idle);
-    // The query `suggestions` answers (or is searching for).
     let (searched, set_searched) = signal(None::<String>);
     let sequence = StoredValue::new(RequestSequence::default());
     let pending_search = StoredValue::new(None::<TimeoutHandle>);
@@ -66,8 +57,6 @@ pub(crate) fn AthleteAutocomplete(
     };
     on_cleanup(cancel_pending_search);
 
-    // Every input change starts a new request number, so a response for an
-    // older query is discarded even if it arrives after a newer one.
     let schedule_search = move |input: &str| {
         cancel_pending_search();
         let Some(request) = sequence.try_update_value(RequestSequence::next) else {
@@ -104,8 +93,6 @@ pub(crate) fn AthleteAutocomplete(
         }
     };
 
-    // Stops the pending search and discards the one in flight, keeping
-    // suggestions already shown, so Down can bring them back.
     let stop_search = move || {
         cancel_pending_search();
         if sequence.try_update_value(RequestSequence::next).is_some()
@@ -145,8 +132,6 @@ pub(crate) fn AthleteAutocomplete(
                 schedule_search("");
                 set_value.set(name);
             }
-            // Submitting, Escape, or leaving the field: stop the pending
-            // search, so its answer can't reopen the list over the results.
             on_dismiss=move |()| stop_search()
         />
     }
@@ -183,7 +168,6 @@ mod tests {
             suggestions_for("  Smith ", Some("Smith"), ready.clone()),
             ready
         );
-        // The name changed without typing (a Wrapped choice): stale.
         assert_eq!(
             suggestions_for("Ann Smith", Some("Smith"), ready.clone()),
             Suggestions::Idle
@@ -205,7 +189,6 @@ mod tests {
         assert!(!sequence.is_current(first));
         assert!(sequence.is_current(second));
 
-        // Clearing the input also starts a request, so earlier responses stay stale.
         let cleared = sequence.next();
         assert!(!sequence.is_current(second));
         assert!(sequence.is_current(cleared));

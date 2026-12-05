@@ -1,5 +1,3 @@
-//! Athletes' full result histories.
-
 use std::collections::HashMap;
 
 use anyhow::{Context, Result, anyhow};
@@ -19,11 +17,11 @@ pub(crate) const NAMES_PER_READ: usize = 50;
 
 #[derive(Clone, Debug, Default, clap::Args)]
 pub struct LifterPick {
-    /// One lifter's results, by the id a shared name lists
+    #[arg(help = "One lifter's results, by the id a shared name lists")]
     #[arg(long, value_name = "ID", conflicts_with = "other")]
     pub lifter: Option<String>,
 
-    /// The name's results no one lifter holds
+    #[arg(help = "The name's results no one lifter holds")]
     #[arg(long)]
     pub other: bool,
 }
@@ -121,8 +119,6 @@ pub(crate) fn shared_name(name: &str, lifters: &[LifterChoice], other_results: f
     lines.join("\n")
 }
 
-/// The error for an athlete with no results, with the names MeetCal has that are closest to
-/// `name`.
 pub(crate) async fn unknown_athlete(name: &str) -> anyhow::Error {
     let message = format!("No results found for athlete \"{name}\"");
     let candidates = athlete_candidates(name).await;
@@ -135,9 +131,6 @@ pub(crate) async fn unknown_athlete(name: &str) -> anyhow::Error {
     }
 }
 
-/// Searches a misspelled name is still likely to match: the whole name, the name up to the last
-/// word's first three letters, and its first and last words alone. MeetCal's name search matches
-/// substrings, so a typo anywhere defeats the whole name but rarely all of these.
 pub(crate) fn search_pieces(name: &str) -> Vec<String> {
     let words: Vec<&str> = name.split_whitespace().collect();
     let mut pieces = vec![words.join(" ")];

@@ -40,39 +40,12 @@ import { MEET_NAMES_VIEW, meetKey, meetSessionKey } from './lib/viewKeys';
 import { readFreshView, readViewJsonAnyAge } from './lib/views';
 import { apiError, requireIsoDate, requireNonEmpty, requireTextList } from './lib/validation';
 
-// `GET /meets*`: each query answers the JSON of the Rust route of the same
-// name in `meetcal-backend/app/src/routes/meets`, from the meet's views when
-// they are fresh (`convex/views.ts`) and computed live otherwise. Large
-// answers travel as JSON text (`{ json }`, or `{ etag, json }` when
-// conditional); see `convex/lib/views.ts`.
-
 const UPCOMING_WINDOW_MONTHS = 3;
 
-/**
- * `GET /meets`: meets that are not completed and start within three months of
- * today in the meet's own time zone, soonest first.
- *
- * `now` comes from the client, rounded to the hour: a query that read the
- * clock itself would stay cached past the moment the window moves (Convex
- * re-runs a query when its data changes, never when time passes).
- */
-/**
- * How far the client's `now` may be from the server's before it is ignored.
- * The app sends its hour, corrected by a server clock sample once it has one;
- * the first request of a process has none, and a device clock months off
- * would otherwise get a short or empty list (Rust always used its own clock).
- */
 const MAX_CLIENT_CLOCK_SKEW_MS = 24 * 60 * 60 * 1000;
 
 const HOUR_MS = 60 * 60 * 1000;
 
-/**
- * The instant the upcoming window is measured from. `now` must be a whole
- * hour, as every client rounds it: it is the cache key, and a caller varying
- * it by the millisecond would otherwise miss the cache on every call. The
- * 400 costs no read. A `now` further than a day from the server's clock gives
- * way to the server's hour.
- */
 export function upcomingWindowNow(clientNow: number, serverNow: number): number {
   if (!Number.isFinite(clientNow) || clientNow % HOUR_MS !== 0) {
     throw apiError(400, 'now must be a whole hour in milliseconds (rounded down)');
@@ -134,9 +107,7 @@ async function completedMeetsStartingIn(ctx: QueryCtx, sinceInclusive: string | 
   );
 }
 
-/** Meet names per `meets:namesPage` call, unless the caller asks for fewer. */
 export const MEET_NAMES_PAGE_SIZE = 500;
-/** The most meets `meets:attendance` counts in one call. */
 export const MAX_ATTENDANCE_MEETS = 8;
 
 export const namesPage = query({
@@ -238,7 +209,6 @@ export const namesMatching = query({
   },
 });
 
-/** `GET /meets/details`; a missing meet is the Rust API's 404. */
 export const details = query({
   args: { meet: v.string(), ifNoneMatch: v.optional(v.string()) },
   handler: async (ctx, { meet, ifNoneMatch }) => {
@@ -249,7 +219,6 @@ export const details = query({
   },
 });
 
-/** `GET /meets/schedule`: ordered by date, session, platform. */
 export const schedule = query({
   args: { meet: v.string(), ifNoneMatch: v.optional(v.string()) },
   handler: async (ctx, { meet, ifNoneMatch }) => {
@@ -308,7 +277,6 @@ export async function liveSessionsJson(
   if (sessionNumber === undefined) {
     return JSON.stringify(athletesWithSessions(await computeRoster(ctx, meet), undefined, platform));
   }
-  // Narrowed to one session: read that session's athletes only.
   const [sessionAthletes, scheduleRows] = await Promise.all([
     readAll(
       ctx.db
@@ -322,27 +290,10 @@ export async function liveSessionsJson(
   return JSON.stringify(athletesWithSessions(joinRoster(sessionAthletes, scheduleRows), sessionNumber, platform));
 }
 
-// ---------------------------------------------------------------------------
-// `GET /meets/package`
-// ---------------------------------------------------------------------------
-
-/** Closes a `packageStaticText` with the year bests section when asked for. */
 function closePackage(staticText: string, yearBests: unknown | undefined): string {
   return yearBests === undefined ? `${staticText}}` : `${staticText},"year_bests":${JSON.stringify(yearBests)}}`;
 }
 
-/**
- * `GET /meets/package`: meet, schedule, roster (with each athlete's session
- * times), the meet's results, and optionally each athlete's bests over the
- * year after `historyCutoffDate` (as `year_bests`, see `NamedBests`). Asking
- * for `year_bests` (the default) without `historyCutoffDate` is a 400; pass
- * `include: []` for the package without them.
- *
- * From views, the package is concatenated from the sections' stored text.
- * Without a fresh view for every section it is computed live
- * (`livePackageJson`). Either way the tag is the hash of the whole text, so
- * a client's tag survives the views going stale and being rebuilt.
- */
 export const packageForMeet = premiumQuery('meets:packageForMeet', {
   args: {
     meet: v.string(),
@@ -353,17 +304,12 @@ export const packageForMeet = premiumQuery('meets:packageForMeet', {
   handler: async (ctx, { meet, historyCutoffDate, include, ifNoneMatch }) => {
     requireNonEmpty('meet', meet);
     requireIsoDate('history_cutoff_date', historyCutoffDate);
-    // Without `include`, the one section this port serves.
     const sections = new Set(include ?? ['year_bests']);
     for (const section of sections) {
-      // The app asks for `year_bests` only; the attempt estimator and the
-      // two-year history were never ported, so asking is a client bug.
       if (section !== 'year_bests') throw apiError(400, `include section '${section}' is not supported`);
     }
 
     const wantBests = sections.has('year_bests');
-    // Without a cutoff there is no window to take bests over, and `[]` would
-    // read as "nobody has bests".
     if (wantBests && historyCutoffDate === undefined) {
       throw apiError(400, 'history_cutoff_date is required for year_bests');
     }
@@ -376,10 +322,6 @@ export const packageForMeet = premiumQuery('meets:packageForMeet', {
     const timelinesUsable =
       timelinesView !== null && timelinesView.meta !== undefined && bestsSince !== undefined && timelinesView.meta <= bestsSince;
 
-    // A fresh static view implies the meet row exists (the view embeds it).
-    // The tag is the hash of the text served, as on the live path below: a
-    // tag derived from the views' own would change every time the views go
-    // stale and come back, sending every client the unchanged package twice.
     if (staticView && (bestsSince === undefined || timelinesUsable)) {
       const [staticText, timelineItems] = await Promise.all([
         staticView.text(),
@@ -397,8 +339,6 @@ export const packageForMeet = premiumQuery('meets:packageForMeet', {
       return revalidatedJson(closePackage(staticText, yearBests), ifNoneMatch);
     }
 
-    // Only the year bests are stale (a roster athlete's results changed): the
-    // static part still serves, and only the bests are computed (#216).
     if (staticView && bestsSince !== undefined) {
       const names = await rosterNames(ctx, meet);
       const [staticText, timelines] = await Promise.all([
@@ -417,7 +357,6 @@ export const packageForMeet = premiumQuery('meets:packageForMeet', {
   },
 });
 
-/** The package computed from the tables, without any view. */
 export async function livePackageJson(
   ctx: QueryCtx,
   meet: string,

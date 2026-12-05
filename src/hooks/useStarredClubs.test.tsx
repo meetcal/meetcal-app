@@ -96,7 +96,6 @@ describe("useStarredClubs", () => {
     expect(hook.starredClubs).toEqual(["A", "B"]);
     expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["A","B"]');
 
-    // Toggles after the read build on the merged list.
     act(() => {
       hook.toggleStarredClub("A");
     });
@@ -106,7 +105,6 @@ describe("useStarredClubs", () => {
 
   it("does not write storage before the read settles", async () => {
     await AsyncStorage.setItem(STARRED_CLUBS_KEY, '["A"]');
-    // The AsyncStorage mock's functions are already `jest.fn`s.
     const setItem = jest.mocked(AsyncStorage.setItem);
     setItem.mockClear();
     act(() => {
@@ -144,7 +142,6 @@ describe("useStarredClubs", () => {
     act(() => tree.unmount());
     await flush();
     expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["A","B"]');
-    // afterEach unmounts again; give it a fresh tree.
     act(() => {
       tree = create(<Harness />);
     });

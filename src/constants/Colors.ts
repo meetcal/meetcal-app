@@ -1,8 +1,3 @@
-/**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://reactnativeunistyles.vercel.app), etc.
- */
-
 import { PlatformPalette } from './Palette';
 import { normalizePlatformKey } from '@/lib/athletes';
 
@@ -22,8 +17,6 @@ export const Colors = {
     secondaryText: '#6B6B6B',
     placeholder: '#999999', 
     pressed: '#F5F5F5',
-    // Translucent highlight for rows on glass/blur surfaces, where the
-    // opaque `pressed` would paint a solid slab over the material.
     pressedTranslucent: 'rgba(120,120,128,0.16)',
     link: '#007AFF',
     modalBackground: "rgba(0,0,0,0.4)",
@@ -34,21 +27,16 @@ export const Colors = {
     gold: "#FFD700",
     silver: "#C0C0C0",
     bronze: "#CD7F32",
-    // Text versions of the PR and medal colors. The bright fills above are
-    // 1.3–2.2:1 on white; these clear 4.5:1 on a card and on the medal tints.
     prText: "#B25000",
     goldText: "#7A5F00",
     silverText: "#636366",
     bronzeText: "#8B4A1C",
-    // Fill behind white "PR" badge text (5.2:1).
     prBadge: "#B25000",
     danger: '#FF3B30',
     wrappedPrimary: '#1DB954',
     wrappedAccent: '#FF6B6B',
-    // Stack headers: the screen background, with a black title.
     headerBackground: '#F5F5F5',
     headerTitle: '#000000',
-    // The Schedule day-dots pill floats over content, so it is translucent.
     pageIndicatorFill: 'rgba(0,0,0,0.08)',
     pageIndicatorBorder: 'rgba(0,0,0,0.06)',
     pageIndicatorDotShadow: 'rgba(0,0,0,0.2)',
@@ -78,12 +66,10 @@ export const Colors = {
     gold: "#FFD700",
     silver: "#C0C0C0",
     bronze: "#CD7F32",
-    // The bright colors already read on dark surfaces.
     prText: "#FF9500",
     goldText: "#FFD700",
     silverText: "#C0C0C0",
     bronzeText: "#CD7F32",
-    // White text on #FF9500 is 2.2:1 in either theme.
     prBadge: "#B25000",
     danger: '#FF3B30',
     wrappedPrimary: '#1DB954',
@@ -96,10 +82,6 @@ export const Colors = {
   },
 };
 
-/**
- * Badge color by platform name. Keys are `normalizePlatformKey` form
- * (lowercase, whitespace collapsed); aliases share a token.
- */
 const PLATFORM_COLOR_BY_KEY: Readonly<Record<string, string>> = {
   red: PlatformPalette.red,
   white: PlatformPalette.white,
@@ -124,15 +106,6 @@ const PLATFORM_COLOR_BY_KEY: Readonly<Record<string, string>> = {
   maroon: PlatformPalette.maroon,
 };
 
-/**
- * The one badge color for a session platform, used by every screen that
- * shows one so they all agree.
- *
- * Matches case-insensitively on the whole name (`"RED "` → red) and then on
- * the first word, so compound names like `"Red 2"` or `"Blue B"` keep their
- * color. Anything else (`"Gold Coast"`, `"Platform 3"`, an unknown name) gets
- * the one neutral color; the badge still shows the name.
- */
 export function platformColor(platform: string | null | undefined): string {
   const key = normalizePlatformKey(platform);
   if (key.length === 0) return PlatformPalette.neutral;

@@ -94,8 +94,6 @@ const athletes = [
 describe("buildSessionExportRows", () => {
   it("places athletes the schedule knows, with the platform's own start time", () => {
     const { rows, unscheduled } = buildSessionExportRows(athletes, lookup);
-    // Entered in a session the schedule has no row for: left out, but kept
-    // so the exports can say so. An athlete with no session is neither.
     expect(unscheduled.map((a) => a.name)).toEqual(["Unknown Session"]);
     expect(rows.map((r) => r.athlete.name)).toEqual([
       "Zed Sunday",
@@ -108,16 +106,12 @@ describe("buildSessionExportRows", () => {
       platform: "Blue",
       date: "2026-06-20",
       startTime: "11:00",
-      // The session's published 7:00 AM is the Red row's; Blue starts at
-      // 11:00, so its weigh-in is 9:00 AM (#281).
       weighInTime: "9:00 AM",
       weightClass: "96",
     });
     expect(itemAt(rows, 2).startTime).toBe("9:00 AM");
   });
 
-  // #281: Red at 9:00 and Blue at 9:30 with the session's published weigh-in
-  // 7:00 (Red's row). Blue's event said 7:00 here and 7:30 everywhere else.
   it("resolves each platform's weigh-in by the shared rule", () => {
     const schedule: Schedule = [
       {
@@ -170,12 +164,10 @@ describe("describeIncompleteShare", () => {
   });
 });
 
-// The Start List's Add to Calendar: its rows grouped by `groupCalendarSessions`.
 describe("calendar events from the export rows", () => {
   it("makes one event per session and platform naming every weight class", () => {
     const { rows, unscheduled } = buildSessionExportRows(athletes, lookup);
     const { sessions, skipped } = groupCalendarSessions(rows, "Nationals", unscheduled);
-    // Session 9 / Red has no schedule row: counted, so the toast says 3 of 4.
     expect(skipped).toBe(1);
     expect(sessions).toEqual([
       {

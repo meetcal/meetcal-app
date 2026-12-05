@@ -109,10 +109,8 @@ function makeMeet(name: string): Meet {
   };
 }
 
-/** Before `makeMeet`'s dates, so its meets are upcoming. */
 const BEFORE_MEETS = new Date("2026-06-01T18:00:00Z");
 
-/** A meet that ended (in Denver) the day before `BEFORE_MEETS`. */
 function makeEndedMeet(name: string): Meet {
   return { ...makeMeet(name), dates: { start: "2026-05-29", end: "2026-05-31" } };
 }
@@ -125,9 +123,6 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-// Enough turns for one `loadMeets` run to finish against resolved mocks
-// before the re-render it causes starts the next one (a by-name lookup also
-// waits for the server clock, `awaitServerClock`).
 const flush = async () => {
   await act(async () => {
     for (let i = 0; i < 16; i += 1) await Promise.resolve();
@@ -138,15 +133,12 @@ let captured: ReturnType<typeof useSelectedMeet> | null = null;
 
 function Harness() {
   const value = useSelectedMeet();
-  // Assigned after commit, not during render, so the test double stays
-  // within the rules of hooks; every read below happens after `act`.
   React.useEffect(() => {
     captured = value;
   });
   return null;
 }
 
-/** Fires any reconnect refetch parked behind its random jitter. */
 const passReconnectJitter = () => {
   act(() => {
     jest.advanceTimersByTime(RECONNECT_REFETCH_JITTER_MAX_MS);
@@ -174,10 +166,6 @@ describe("SelectedMeetProvider", () => {
     jest.useRealTimers();
   });
 
-  // Regression: the 5-minute interval, the reconnect handler and the mount
-  // effect all call `loadMeets`, and nothing cancelled an earlier run. A slow
-  // first run could resolve *after* a later one had already chosen a meet and
-  // overwrite the selection with its own, older answer.
   it("does not let a superseded loadMeets run overwrite a newer selection", async () => {
     const slow = deferred<Meet[]>();
     mockFetchMeetsFresh
@@ -194,10 +182,8 @@ describe("SelectedMeetProvider", () => {
     });
     await flush();
 
-    // Run 1 is parked on fetchMeetsFresh; nothing selected yet.
     expect(captured!.selectedMeet).toBeNull();
 
-    // A reconnect starts run 2, which finishes first and selects a meet.
     act(() => {
       mockNetworkListener?.(false);
       mockNetworkListener?.(true);
@@ -206,7 +192,6 @@ describe("SelectedMeetProvider", () => {
     await flush();
     expect(captured!.selectedMeet).toBe("Newer Meet");
 
-    // Run 1 finally answers with a different, older meet list.
     await act(async () => {
       slow.resolve([makeMeet("Stale Meet")]);
       await Promise.resolve();
@@ -223,9 +208,6 @@ describe("SelectedMeetProvider", () => {
     });
   });
 
-  // Regression: SyncManager used to start its 5-minute interval in the
-  // constructor, and the constructor ran inside a setState updater. Anything
-  // that re-ran the updater (StrictMode) leaked a timer nobody could stop.
   it("starts exactly one SyncManager per selected meet and stops it on unmount", async () => {
     mockFetchMeetsFresh.mockResolvedValue([makeMeet("Meet A")]);
 
@@ -242,8 +224,6 @@ describe("SelectedMeetProvider", () => {
     await flush();
 
     expect(captured!.selectedMeet).toBe("Meet A");
-    // One manager exists, it was started, and no extra instance was built and
-    // then dropped on the floor with its timer running.
     expect(mockSyncManagerBuilds).toEqual(["Meet A"]);
     expect(mockSyncManagerStarts).toEqual(["Meet A"]);
     expect(mockSyncManagerStops).toEqual([]);
@@ -254,9 +234,6 @@ describe("SelectedMeetProvider", () => {
     expect(mockSyncManagerStops).toEqual(["Meet A"]);
   });
 
-  // Regression: with the selected meet still in the fresh list, only
-  // `availableMeets` was replaced, so a corrected time zone never reached
-  // the tabs until a cold start.
   it("refreshes the selected meet's details from a fresh list without restarting its sync", async () => {
     const cached = makeMeet("Meet A");
     const corrected: Meet = {
@@ -288,7 +265,6 @@ describe("SelectedMeetProvider", () => {
     expect(mockSyncManagerBuilds).toEqual(["Meet A"]);
     expect(mockWarmMeetData).toHaveBeenCalledTimes(1);
 
-    // The 5-minute refresh picks up a later change the same way.
     const moved: Meet = { ...corrected, dates: { start: "2026-06-21", end: "2026-06-23" } };
     mockFetchMeetsFresh.mockResolvedValue([moved]);
     await act(async () => {
@@ -314,10 +290,6 @@ describe("SelectedMeetProvider", () => {
     expect(refreshedMeetDetails(meet, [changed])).toBe(changed);
   });
 
-  // Regression: the provider value was an object literal and the three
-  // actions were plain closures, so every consumer re-rendered whenever the
-  // tree above the provider did, and anything keyed on `setSelectedMeet`
-  // (effect deps, memoised rows) never settled.
   it("keeps the context value identity across unrelated re-renders", async () => {
     mockFetchMeetsFresh.mockResolvedValue([makeMeet("Meet A")]);
 
@@ -359,8 +331,6 @@ describe("SelectedMeetProvider", () => {
     });
   });
 
-  // Regression: every reconnect edge refetched `/meets` immediately, so a
-  // flapping connection produced a burst of identical requests.
   it("coalesces flapping reconnect edges into one jittered refetch", async () => {
     mockFetchMeetsFresh.mockResolvedValue([makeMeet("Meet A")]);
 
@@ -374,9 +344,6 @@ describe("SelectedMeetProvider", () => {
     });
     await flush();
     expect(captured!.selectedMeet).toBe("Meet A");
-    // Mount runs `loadMeets` once, and selecting the meet re-creates it and
-    // runs it once more (see the comment on `meetDetailsRef`). Everything
-    // below is relative to that settled baseline.
     const baseline = mockFetchMeetsFresh.mock.calls.length;
 
     act(() => {
@@ -385,14 +352,12 @@ describe("SelectedMeetProvider", () => {
         mockNetworkListener?.(true);
       }
     });
-    // Nothing fires on the edge itself.
     expect(mockFetchMeetsFresh).toHaveBeenCalledTimes(baseline);
 
     passReconnectJitter();
     await flush();
     expect(mockFetchMeetsFresh).toHaveBeenCalledTimes(baseline + 1);
 
-    // Once that refetch has finished, the next reconnect schedules another.
     act(() => {
       mockNetworkListener?.(false);
       mockNetworkListener?.(true);
@@ -470,10 +435,8 @@ describe("SelectedMeetProvider persisted selection", () => {
 
     const tree = await mount();
 
-    // Falls back to a meet it can render...
     expect(captured!.selectedMeet).toBe("Window Meet");
     expect(captured!.meetDetails?.name).toBe("Window Meet");
-    // ...but a failed lookup is not proof the stored choice is gone.
     await expect(AsyncStorage.getItem(SELECTED_MEET_KEY)).resolves.toBe("Archived Meet");
     act(() => tree.unmount());
   });
@@ -522,8 +485,6 @@ describe("SelectedMeetProvider persisted selection", () => {
 
     expect((failure as Error).message).toContain("not found");
     await expect(AsyncStorage.getItem(SELECTED_MEET_KEY)).resolves.toBeNull();
-    // The cleared selection is refilled from the meets list, never with the
-    // name that failed to resolve.
     expect(captured!.selectedMeet).toBe("Window Meet");
     act(() => tree.unmount());
   });
@@ -562,8 +523,6 @@ describe("SelectedMeetProvider persisted selection", () => {
   });
 
   describe("when the selected meet is missing from a fresh /meets list", () => {
-    // The stored meet is in the cached window (so it is painted first) but
-    // the fresh list no longer has it: it may have moved out of the window.
     beforeEach(async () => {
       await AsyncStorage.setItem(SELECTED_MEET_KEY, "Old Meet");
       mockGetCachedMeets.mockResolvedValue([makeMeet("Old Meet"), makeMeet("Window Meet")]);
@@ -582,7 +541,6 @@ describe("SelectedMeetProvider persisted selection", () => {
     });
 
     it("keeps the selection and persists its details when the lookup finds it", async () => {
-      // Postponed past the window: still upcoming.
       const resolved: Meet = { ...makeMeet("Old Meet"), dates: { start: "2026-12-04", end: "2026-12-06" } };
       mockFetchApiMeetByName.mockResolvedValue(resolved);
       const tree = await mount();
@@ -640,7 +598,6 @@ describe("SelectedMeetProvider persisted selection", () => {
 
       expect(captured!.selectedMeet).toBe("Window Meet");
       expect(captured!.isLoading).toBe(false);
-      // Never painted the ended meet first.
       expect(mockSyncManagerBuilds).not.toContain("Ended Meet");
       await act(async () => {
         fresh.resolve([makeMeet("Window Meet"), makeMeet("Later Meet")]);
@@ -685,7 +642,6 @@ describe("SelectedMeetProvider persisted selection", () => {
       const tree = await mount();
 
       expect(captured!.selectedMeet).toBe("Window Meet");
-      // Read on the device clock: an online start makes the call.
       await expect(AsyncStorage.getItem(SELECTED_MEET_KEY)).resolves.toBe("Archived Meet");
       act(() => tree.unmount());
     });
@@ -723,8 +679,6 @@ describe("SelectedMeetProvider persisted selection", () => {
   it("restores the previous meet and rethrows when saving a new selection fails", async () => {
     mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet"), makeMeet("Other Meet")]);
     const tree = await mount();
-    // The previous meet is one a list refresh would not pick again by
-    // itself: out of the window, selected by name.
     mockFetchApiMeetByName.mockResolvedValueOnce(makeMeet("Deep Link Meet"));
     await act(async () => {
       await captured!.setSelectedMeet("Deep Link Meet" as MeetName);
@@ -743,12 +697,10 @@ describe("SelectedMeetProvider persisted selection", () => {
     expect(failure).toBe(diskFull);
     expect(captured!.selectedMeet).toBe("Deep Link Meet");
     expect(captured!.meetDetails?.name).toBe("Deep Link Meet");
-    // The failed selection never warmed.
     expect(mockWarmMeetData).not.toHaveBeenCalledWith("Other Meet");
     act(() => tree.unmount());
   });
 
-  // The profile screen's Clear Cache reports success only when both resolve.
   it("refreshAvailableMeets rejects when the fresh list cannot be fetched, keeping the list", async () => {
     mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
     const tree = await mount();
@@ -765,8 +717,6 @@ describe("SelectedMeetProvider persisted selection", () => {
     act(() => tree.unmount());
   });
 
-  // The sweep ran before the fresh list, so a meet postponed while the app
-  // was closed expired on its old end date before the new one arrived.
   it("runs the expiry sweep only once the fresh meets list has settled", async () => {
     let answer!: (meets: Meet[]) => void;
     mockFetchMeetsFresh.mockImplementation(
@@ -805,8 +755,6 @@ describe("SelectedMeetProvider persisted selection", () => {
     act(() => tree.unmount());
   });
 
-  // Requests no longer wait for the clock sample they start, and the sweep
-  // skips without one: it waits for the sample instead.
   it("runs the expiry sweep once the server clock sample is in", async () => {
     const clock = deferred<null>();
     mockAwaitServerClock.mockImplementation(() => clock.promise);
@@ -857,9 +805,6 @@ describe("SelectedMeetProvider persisted selection", () => {
     act(() => tree.unmount());
   });
 
-  // The cached list is shown before the stored meet's by-name lookup
-  // answers. That moment used to read as "no meet": the launch splash came
-  // down on it and the startup report recorded `no-meet`.
   it("reports a launch on an out-of-window meet as pending until its lookup settles", async () => {
     await AsyncStorage.setItem(SELECTED_MEET_KEY, "Archived Meet");
     mockGetCachedMeets.mockResolvedValue([makeMeet("Window Meet")]);
@@ -916,7 +861,6 @@ describe("SelectedMeetProvider persisted selection", () => {
     expect(mockPrimeScheduleFetch).toHaveBeenCalledTimes(1);
     expect(mockPrimeScheduleFetch).toHaveBeenCalledWith("Window Meet");
 
-    // The 5-minute refresh reads the list again, but not the schedule.
     await act(async () => {
       jest.advanceTimersByTime(5 * 60 * 1000);
     });

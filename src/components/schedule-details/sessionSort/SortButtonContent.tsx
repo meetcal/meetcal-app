@@ -9,10 +9,6 @@ interface SortButtonContentProps {
   sortLabel: string;
 }
 
-/**
- * The visible sort button (icon + label). Shared between the iOS native menu
- * and the Android custom modal.
- */
 export const SortButtonContent: React.FC<SortButtonContentProps> = ({
   isSubscribed,
   sortLabel,

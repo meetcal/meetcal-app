@@ -215,8 +215,6 @@ describe('USA Masters events (usamasters.net)', () => {
     });
 
     it('names the event, not a longer event a meet name happens to complete', () => {
-      // Events "Open" and "Open: Spring" both exist; "Open" overlaps meets
-      // whose names start with "Spring". The source is still "event Open".
       const failures = usamwEventFailures({ ambiguousEvents: [ambiguous('Open', 'Spring Classic', 'Spring Open')], renamedEvents: [] });
       expect(failures.map((f) => f.source)).toEqual(['event Open']);
     });
@@ -233,7 +231,6 @@ describe('USA Masters events (usamasters.net)', () => {
       );
       const second = afterRun('usamw-events', first.alerting, { ok: false, ...day2 }, first.failedSources);
       expect(second.notice?.detail).toContain('now also failing: meet 2027 Masters Open');
-      // The same problems again send nothing more.
       expect(afterRun('usamw-events', second.alerting, { ok: false, ...day2 }, second.failedSources).notice).toBeUndefined();
     });
   });

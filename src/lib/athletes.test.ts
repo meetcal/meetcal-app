@@ -174,8 +174,6 @@ describe("isLiftResult", () => {
 
 describe("normalizeLiftResult", () => {
   it("defaults nullable columns that older caches stored", () => {
-    // Written by builds whose API mapper passed `club`/`entry_total` through
-    // raw; these must survive the stricter guard rather than vanish offline.
     const legacy = {
       ...athlete("Jane", { number: 1, platform: "Red" }),
       memberId: null,

@@ -1,6 +1,4 @@
 #![cfg(test)]
-//! `meetcal upgrade`, run as a binary against a local HTTP server that plays GitHub's release
-//! list and downloads (`MEETCAL_RELEASES_URL`). Nothing here calls GitHub.
 
 use std::collections::HashMap;
 use std::fs;
@@ -16,8 +14,6 @@ use serde_json::json;
 
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
-/// Serves the files `files` builds from the server's base URL, by path (`/releases`,
-/// `/linux-x64.tar.gz`, …), 404 for anything else, until the test ends. Returns the base URL.
 fn serve_with(files: impl FnOnce(&str) -> HashMap<String, (u16, Vec<u8>)>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind local test server");
     let base_url = format!("http://{}", listener.local_addr().unwrap());
@@ -50,7 +46,6 @@ fn serve_with(files: impl FnOnce(&str) -> HashMap<String, (u16, Vec<u8>)>) -> St
     base_url
 }
 
-/// The GitHub release list naming `version`, with this machine's archive and the checksums.
 fn release_list(base_url: &str, version: &str, archive: &str) -> Vec<u8> {
     json!([
         { "tag_name": "v6.2.0", "draft": false, "prerelease": false, "assets": [] },
@@ -116,7 +111,6 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
-/// This machine's archive name, or `None` where no release binary is built.
 fn this_archive() -> Option<String> {
     artifact(std::env::consts::OS, std::env::consts::ARCH).map(archive_name)
 }

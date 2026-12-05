@@ -6,37 +6,10 @@ import { isRecord } from './lib/json';
 import { apiError } from './lib/validation';
 import { constantTimeEqual } from './lib/webhookSignature';
 
-/**
- * Who holds the `Subscriptions` entitlement, for the premium queries' gate
- * (`convex/lib/access.ts`). RevenueCat knows; this keeps the `entitlements`
- * table in step with it. RevenueCat's app user id is the Clerk user id (the
- * app and website log in to RevenueCat with it).
- *
- * Every update asks RevenueCat's REST API for the user's current state rather
- * than reading it off an event, so events arriving out of order or twice
- * cannot leave a stale answer. Two things trigger one:
- *
- * - RevenueCat's webhook (`/revenuecat/webhook`), on every purchase,
- *   renewal, cancellation, expiry and transfer;
- * - the app and website (`refresh`), when they see an active entitlement:
- *   right after a purchase, before the webhook lands, and for lifetime
- *   purchases made before the webhook existed, which never renew.
- *
- * Needs `REVENUECAT_SECRET_API_KEY` (a v1 secret key) and
- * `REVENUECAT_WEBHOOK_AUTH` (the Authorization header value configured on the
- * webhook in RevenueCat). A sandbox purchase (TestFlight, a test card) counts
- * only where `REVENUECAT_COUNT_SANDBOX` is `true`: set it on dev, never on
- * prod. See `docs/backend.md`.
- */
-
 const REVENUECAT_SUBSCRIBERS_URL = 'https://api.revenuecat.com/v1/subscribers/';
-/** How long one RevenueCat request may take. */
 export const REVENUECAT_TIMEOUT_MS = 10_000;
-/** The least time between two `refresh` calls that reach RevenueCat for one user. */
 export const ENTITLEMENT_REFRESH_INTERVAL_MS = 60_000;
-/** The most user ids one webhook event updates (a transfer names both sides). */
 export const MAX_WEBHOOK_USER_IDS = 20;
-/** The longest user id taken from a webhook event. Clerk's are about 32 characters. */
 export const MAX_USER_ID_LENGTH = 256;
 
 export type EntitlementState = { active: boolean; expiresAt: number | null; productId: string | null };
@@ -56,7 +29,6 @@ function isSandboxPurchase(subscriber: Record<string, unknown>, productId: strin
   return Array.isArray(purchases) && purchases.length > 0 && purchases.every((p) => isRecord(p) && p.is_sandbox === true);
 }
 
-/** The prefix of RevenueCat's ids for promotional grants of the `Subscriptions` entitlement (`rc_promo_Subscriptions_lifetime`). */
 const PROMOTIONAL_PREFIX = `rc_promo_${SUBSCRIPTION_ENTITLEMENT_ID}_`;
 
 function promotionalGrant(subscriber: Record<string, unknown>, now: number): EntitlementState | null {
@@ -110,7 +82,6 @@ export function webhookUserIds(body: unknown): string[] {
   return [...ids];
 }
 
-/** The user's entitlement, asked of RevenueCat now. Throws when RevenueCat cannot answer. */
 async function fetchEntitlement(userId: string): Promise<EntitlementState> {
   const key = process.env.REVENUECAT_SECRET_API_KEY;
   if (!key) throw new Error('REVENUECAT_SECRET_API_KEY is not set');
@@ -128,10 +99,6 @@ async function fetchEntitlement(userId: string): Promise<EntitlementState> {
   }
 }
 
-/**
- * Asks RevenueCat for the user's entitlement and stores it, dated to when it
- * asked: an answer that arrives after a newer one is stored is dropped.
- */
 async function syncEntitlement(ctx: Pick<ActionCtx, 'runMutation'>, userId: string): Promise<EntitlementState> {
   const askedAt = Date.now();
   const state = await fetchEntitlement(userId);
@@ -151,10 +118,6 @@ const entitlementRow = (ctx: MutationCtx, userId: string) =>
     .withIndex('by_userId', (q) => q.eq('userId', userId))
     .unique();
 
-/**
- * Stores a user's entitlement, unless their account was deleted or a newer
- * answer (one RevenueCat was asked for later) is already stored.
- */
 export const store = internalMutation({
   args: {
     userId: v.string(),
@@ -208,19 +171,11 @@ export const releaseRefresh = internalMutation({
   },
 });
 
-/**
- * The signed-in user's entitlement, asked of RevenueCat and stored, for a
- * client to call when `accessPass:pass` answers 403 for a user who may have
- * just subscribed. Answers `{ active }`. Needs a Clerk session or a
- * MeetCal-issued token (the CLI): either way it only re-checks the caller's
- * own subscription.
- */
 export const refresh = action({
   args: {},
   handler: async (ctx): Promise<{ active: boolean }> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw apiError(401, 'unauthorized');
-    // A MeetCal-issued token counts only while it is not revoked, as for the pass.
     if (isMeetCalToken(identity)) {
       const tokenId = identity.tid;
       if (typeof tokenId !== 'string' || !(await ctx.runQuery(internal.apiTokens.isLive, { tokenId, userId: identity.subject }))) {
@@ -240,25 +195,11 @@ export const refresh = action({
   },
 });
 
-/**
- * One user's entitlement, asked of RevenueCat and stored. For backfills and
- * support:
- *
- *   npx convex run entitlements:sync '{"userId":"user_…"}'
- */
 export const sync = internalAction({
   args: { userId: v.string() },
   handler: async (ctx, { userId }) => await syncEntitlement(ctx, userId),
 });
 
-/**
- * RevenueCat's webhook. Checks the Authorization header against
- * `REVENUECAT_WEBHOOK_AUTH`, then updates every user the event names. Any
- * failure answers 500, so RevenueCat retries the event. Configure in
- * RevenueCat: endpoint `https://<deployment>.convex.site/revenuecat/webhook`,
- * every event type, and an Authorization header value; then
- * `npx convex env set REVENUECAT_WEBHOOK_AUTH '<that value>'`.
- */
 export const revenuecatWebhook = httpAction(async (ctx, request) => {
   const expected = process.env.REVENUECAT_WEBHOOK_AUTH;
   if (!expected) {
@@ -281,19 +222,12 @@ export const revenuecatWebhook = httpAction(async (ctx, request) => {
   return new Response(null, { status: 200 });
 });
 
-/** Users one backfill run asks RevenueCat about, one at a time; the next run is scheduled. */
 export const BACKFILL_BATCH = 50;
-/** Pause between backfill runs, so RevenueCat's rate limit is never near. */
 export const BACKFILL_PAUSE_MS = 2_000;
-/** The tables whose rows name users, scanned in turn for a backfill. */
 const knownUserTables = ['saved_sessions', 'user_preferences', 'api_tokens'] as const;
 type KnownUserTable = (typeof knownUserTables)[number];
 const knownUserTable = v.union(v.literal('saved_sessions'), v.literal('user_preferences'), v.literal('api_tokens'));
 
-/**
- * The next `limit` distinct user ids in `table` after `after`, by its
- * `by_userId` index: one read per user, however many rows each has.
- */
 export const knownUserIds = internalQuery({
   args: { table: knownUserTable, after: v.string(), limit: v.number() },
   handler: async (ctx, { table, after, limit }): Promise<string[]> => {
@@ -313,7 +247,6 @@ export const knownUserIds = internalQuery({
   },
 });
 
-/** The users among `userIds` RevenueCat was asked about at or after `since`: done already. */
 export const syncedSince = internalQuery({
   args: { userIds: v.array(v.string()), since: v.number() },
   handler: async (ctx, { userIds, since }): Promise<string[]> => {
@@ -331,10 +264,6 @@ export const syncedSince = internalQuery({
 
 type BackfillCounts = { synced: number; active: number; failed: number; skipped: number };
 
-/**
- * Asks RevenueCat about each user not asked since `since` and stores the
- * answer; a failure is counted (and logged with the user), not thrown.
- */
 async function syncEach(ctx: Pick<ActionCtx, 'runMutation' | 'runQuery'>, userIds: readonly string[], since: number): Promise<BackfillCounts> {
   const done = new Set<string>(await ctx.runQuery(internal.entitlements.syncedSince, { userIds: [...userIds], since }));
   const counts: BackfillCounts = { synced: 0, active: 0, failed: 0, skipped: done.size };
@@ -352,20 +281,8 @@ async function syncEach(ctx: Pick<ActionCtx, 'runMutation' | 'runQuery'>, userId
   return counts;
 }
 
-/** A batch where every user asked about failed: RevenueCat or the key is down, so the backfill stops. */
 const everyAskFailed = (counts: BackfillCounts) => counts.failed > 0 && counts.synced === 0;
 
-/**
- * Before enforcement: asks RevenueCat about every user Convex knows (anyone
- * with saved sessions, preferences or a MeetCal-issued token),
- * `BACKFILL_BATCH` at a time, so subscribers who have not opened a
- * pass-sending app yet (lifetime purchases send no renewals) already have
- * their entitlement. Schedules itself until done, skipping users already
- * asked during the run; stops, logged, if a whole batch fails. Each run logs
- * its counts.
- *
- *   npx convex run entitlements:backfillKnownUsers
- */
 export const backfillKnownUsers = internalAction({
   args: { table: v.optional(knownUserTable), after: v.optional(v.string()), since: v.optional(v.number()) },
   handler: async (ctx, args): Promise<{ table: KnownUserTable; users: number; stopped: boolean } & BackfillCounts> => {
@@ -387,13 +304,6 @@ export const backfillKnownUsers = internalAction({
   },
 });
 
-/**
- * Asks RevenueCat about the given users, for subscribers Convex has no row
- * for, e.g. from RevenueCat's customer export. Any number of ids:
- * `BACKFILL_BATCH` a run, scheduling the rest; stops if a whole batch fails.
- *
- *   npx convex run entitlements:backfillUsers '{"userIds":["user_…", …]}'
- */
 export const backfillUsers = internalAction({
   args: { userIds: v.array(v.string()), since: v.optional(v.number()) },
   handler: async (ctx, args): Promise<{ remaining: number; stopped: boolean } & BackfillCounts> => {

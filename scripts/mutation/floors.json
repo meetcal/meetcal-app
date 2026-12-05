@@ -1,0 +1,17 @@
+{
+  "convex/accessPass.ts": 62.5,
+  "convex/apiTokens.ts": 69.7,
+  "convex/entitlements.ts": 81.2,
+  "convex/lib/access.ts": 91.7,
+  "convex/lib/etag.ts": 93.7,
+  "convex/lib/names.ts": 97.7,
+  "convex/lib/normalize.ts": 80.2,
+  "convex/lib/plausible.ts": 75.9,
+  "src/lib/api/api-athlete-mappers.ts": 76.3,
+  "src/lib/api/api-meet-mappers.ts": 79.6,
+  "src/lib/api/transport.ts": 76.3,
+  "src/lib/next-session.ts": 78.3,
+  "src/utils/dateTime.ts": 88.6,
+  "src/utils/time.ts": 85.7,
+  "src/utils/timezone.ts": 81.6
+}

@@ -6,7 +6,6 @@ export function HapticTab(props: PressableProps) {
     <Pressable
       {...props}
       onPressIn={(ev) => {
-        // Add a soft haptic feedback when pressing down on the tabs.
         lightImpact();
         props.onPressIn?.(ev);
       }}

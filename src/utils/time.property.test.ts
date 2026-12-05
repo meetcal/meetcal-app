@@ -22,7 +22,6 @@ function tryParse(text: string): { hour: number; minute: number } | null {
   }
 }
 
-/** Valid, out-of-range and arbitrary clock-ish strings. */
 const anyClockTextArb: fc.Arbitrary<string> = fc.oneof(
   parsedClockArb.map(({ text }) => text),
   outOfRangeClockArb,
@@ -55,7 +54,6 @@ describe('formatTo12Hour', () => {
   });
 
   it('does not render out-of-range seconds as a valid time (shrunk counterexample)', () => {
-    // The 12-hour pattern took any two digits of seconds and stripped them.
     expect(formatTo12Hour('1:00:99 PM')).toBe('1:00:99 PM');
   });
 });
@@ -63,7 +61,6 @@ describe('formatTo12Hour', () => {
 describe('calculateWeighInTime', () => {
   let warn: jest.SpyInstance;
   beforeEach(() => {
-    // Unparseable start times warn by design; keep thousands of cases quiet.
     warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
   });
   afterEach(() => {

@@ -1,8 +1,3 @@
-/**
- * Session reminders switch on the profile screen. The auto-enable default must
- * never override a choice the user already made, and "unknown" subscription
- * status must fail closed (no auto-enable, no OS permission prompt).
- */
 import React from "react";
 import { Alert, AppState, Platform, Switch } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -66,8 +61,6 @@ describe("NotificationSettings", () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     await AsyncStorage.clear();
-    // Treat the first-run prompt as already shown so a toggle goes straight
-    // to the permission check.
     await AsyncStorage.setItem("hasCheckedNotifications", "true");
     setItemSpy = jest.spyOn(AsyncStorage, "setItem");
     jest.spyOn(Alert, "alert").mockImplementation(() => {});
@@ -98,7 +91,6 @@ describe("NotificationSettings", () => {
     setItemSpy.mockClear();
     const renderer = await mount("lifetime");
     expect(theSwitch(renderer).props.value).toBe(true);
-    // The reminder sync listens for the change and cancels the reminders.
     const onPreferenceChange = jest.fn();
     const unsubscribe = subscribeToReminderPreference(onPreferenceChange);
 
@@ -173,14 +165,11 @@ describe("NotificationSettings", () => {
     const renderer = await mount("quarterly");
 
     expect(failed).toBe(true);
-    // Never written, so the reminder policy is still "on" for a subscriber.
     expect(theSwitch(renderer).props.value).toBe(true);
     expect(showToast).not.toHaveBeenCalled();
   });
 
   it("auto-enables while the sign-in check is still resolving, without a toast", async () => {
-    // `useAuthGuard` answers null until its cache and network reads land,
-    // which can be after this screen's own storage read.
     requireAuth.mockReturnValue(null as never);
     try {
       const renderer = await mount("quarterly");
@@ -194,7 +183,6 @@ describe("NotificationSettings", () => {
   });
 
   it("shows reminders on for a subscriber who never chose, and a tap meanwhile cannot be overwritten", async () => {
-    // The auto-enable is still waiting on the OS.
     let answer!: (value: { status: string }) => void;
     mockGetPermissions.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -204,11 +192,9 @@ describe("NotificationSettings", () => {
     const renderer = await mount("quarterly");
 
     expect(reminderWrites()).toEqual([]);
-    // The sync schedules reminders for this user, so the switch says so.
     expect(theSwitch(renderer).props.value).toBe(true);
     expect(theSwitch(renderer).props.disabled).toBe(true);
 
-    // A tap while it runs is dropped, not raced against it.
     await act(async () => {
       theSwitch(renderer).props.onValueChange(false);
     });
@@ -220,7 +206,6 @@ describe("NotificationSettings", () => {
     expect(reminderWrites()).toEqual(["true"]);
     expect(theSwitch(renderer).props.disabled).toBe(false);
 
-    // Then one tap turns them off.
     await act(async () => {
       theSwitch(renderer).props.onValueChange(false);
     });

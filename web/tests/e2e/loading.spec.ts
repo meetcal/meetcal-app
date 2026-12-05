@@ -33,7 +33,6 @@ test("a new meet loads at once and never shows the previous meet's answer or a f
   await routeQuery(page, "meets:list", (route) => route.fulfill(textAnswer([])));
   await routeQuery(page, "meets:completed", (route) => route.fulfill(textAnswer([meet("Meet Alpha"), meet("Meet Bravo")])));
 
-  // Meet Alpha's answers wait until released; Meet Bravo's come at once.
   let releaseAlpha = () => {};
   const alphaReleased = new Promise<void>((resolve) => {
     releaseAlpha = resolve;
@@ -63,7 +62,6 @@ test("a new meet loads at once and never shows the previous meet's answer or a f
   await expect(page.getByText("No start list has been published for this meet.")).toHaveCount(0);
   await page.getByRole("button", { name: "Schedule", exact: true }).click();
 
-  // Meet Bravo's answer arrives while Meet Alpha's requests are still pending.
   await meetSearch.fill("Meet Bravo");
   await page.getByRole("option", { name: "Meet Bravo" }).click();
   await expect(page.locator("tbody").first()).toContainText("Bravo Platform");
@@ -71,7 +69,6 @@ test("a new meet loads at once and never shows the previous meet's answer or a f
   await expect(page.getByText("No start list has been published for this meet.")).toBeVisible();
   await page.getByRole("button", { name: "Schedule", exact: true }).click();
 
-  // Meet Alpha's late answer is never shown under Meet Bravo.
   releaseAlpha();
   await Promise.all(held);
   await page.waitForTimeout(200);
@@ -210,7 +207,6 @@ test("a request that never answers times out with a clear error", async ({ page 
   test.setTimeout(60_000);
   await mockSubscribedUser(page);
   await routeQuery(page, "reference:standards", () => {
-    // Never answers.
   });
 
   await page.goto("/standards");
@@ -234,7 +230,6 @@ test("filters a page clears show their cleared choice", async ({ page }) => {
   await expect(page.locator("tbody tr")).toHaveCount(2);
   await expect(page.getByLabel("Gender")).toHaveValue("");
 
-  // Picking the shown value again is a change, so it filters.
   await page.getByLabel("Gender").selectOption("Women");
   await expect(page.locator("tbody tr")).toHaveCount(1);
 });
@@ -294,7 +289,6 @@ test("results search shows the new athlete's answer, never the previous one's", 
 
   await page.goto("/results");
   const athleteSearch = page.getByLabel("Athlete", { exact: true });
-  // Enter submits without reaching past the suggestion list, which can cover the button on a phone.
   await athleteSearch.fill("Ann Lee");
   await athleteSearch.press("Enter");
   await expect(page.getByLabel("Loading data")).toBeVisible();
@@ -334,7 +328,6 @@ test("searching again for the same athlete searches again", async ({ page }) => 
   await athleteSearch.press("Enter");
   await expect(page.getByRole("alert")).toContainText("Could not load results");
 
-  // The same search again is sent again, not answered with the earlier error.
   await athleteSearch.press("Enter");
   await expect(page.locator("tbody")).toContainText("Ann Lee Meet");
   await expect(page.getByRole("alert")).toHaveCount(0);
@@ -352,7 +345,6 @@ test("an unreadable answer is explained without naming the Convex function", asy
   await expect(page.getByRole("alert")).not.toContainText("reference:standards");
 });
 
-// The page shell, before the app has loaded.
 test("a page shows a loading shell, then the app replaces it", async ({ page }) => {
   let releaseWasm: () => void = () => {};
   const wasmHeld = new Promise<void>((resolve) => {
@@ -391,14 +383,11 @@ for (const [name, pattern] of [
 }
 
 test("a bootstrap that never loads still offers a reload", async ({ page }) => {
-  // No script is left to report this failure, so the shell's CSS reveals a
-  // plain reload link after a while.
   await page.route("**/app-bootstrap-*.js", (route) => route.abort("internetdisconnected"));
   await page.goto("/standards");
   const reload = page.getByRole("link", { name: "Reload the page" });
   await expect(reload).toBeHidden();
   await expect(reload).toBeVisible({ timeout: 15_000 });
-  // Readable on the dark background too (the accent ink stays dark there).
   await expect(reload).toHaveCSS("color", await page.evaluate(() => {
     const probe = document.createElement("span");
     probe.style.color = "var(--text)";

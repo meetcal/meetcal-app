@@ -17,7 +17,6 @@ use anyhow::{Result, bail};
 use clap::Parser;
 use comfy_table::Table;
 
-/// Search for entries for a meet.
 #[derive(Parser)]
 #[command(
     name = "meet",
@@ -25,21 +24,23 @@ use comfy_table::Table;
   meetcal meet "2026 VIRUS Weightlifting Series 1" --session-number 1 --session-platform red
   meetcal meet "2026 Virus Weightlifting Series 2, Powered by Rogue Fitness""#
 )]
+#[command(about = "Search for entries for a meet")]
 pub struct MeetArgs {
-    /// Meet to search for
+    #[arg(help = "Meet to search for")]
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub name: String,
 
-    /// Session number to search for
+    #[arg(help = "Session number to search for")]
     #[arg(long, short = 's', value_parser = clap::value_parser!(u32))]
     pub session_number: Option<u32>,
 
-    /// Session platform, as the meet names it, e.g. Red, White, Blue, Stars, Stripes, Rogue or
-    /// Gold (case-insensitive)
+    #[arg(
+        help = "Session platform, as the meet names it, e.g. Red, White, Blue, Stars, Stripes, Rogue or Gold (case-insensitive)"
+    )]
     #[arg(long, short = 'p')]
     pub session_platform: Option<String>,
 
-    /// Leave out each athlete's past-year bests (one fewer lookup per 100 athletes)
+    #[arg(help = "Leave out each athlete's past-year bests (one fewer lookup per 100 athletes)")]
     #[arg(long)]
     pub no_bests: bool,
 }
@@ -61,8 +62,6 @@ pub async fn run(args: MeetArgs) -> Result<()> {
 
     let response: Vec<Athletes> = query(queries::MEET_ATHLETES_SESSIONS, &query_args).await?;
     if response.is_empty() {
-        // An empty session and a misspelled meet both answer nothing: the whole start list
-        // tells them apart.
         let roster: Vec<Athletes> = if narrowed {
             query(
                 queries::MEET_ATHLETES_SESSIONS,
@@ -104,9 +103,6 @@ pub async fn run(args: MeetArgs) -> Result<()> {
     Ok(())
 }
 
-/// The platform filter to send, trimmed. Platforms are the meet's own names (Red, Gold,
-/// Platform A); the server matches them ignoring case. A blank one is an error: dropping it
-/// would print the whole roster as though it matched.
 pub(crate) fn session_platform(platform: Option<&str>) -> Result<Option<String>> {
     let Some(platform) = platform else {
         return Ok(None);
@@ -152,7 +148,6 @@ pub(crate) fn report(athletes: &[Athletes], bests: Option<&HashMap<String, Named
         "Date",
         "Weigh-in",
         "Start",
-        // Always exported, null with --no-bests, so the keys don't depend on the flag.
         "Past-Year Best Snatch",
         "Past-Year Best CJ",
         "Past-Year Best Total",
@@ -210,8 +205,6 @@ pub(crate) fn report(athletes: &[Athletes], bests: Option<&HashMap<String, Named
     Report::new().table_with_data("start_list", table, data)
 }
 
-/// Why a session filter found no one at a meet that has a start list: the sessions it does have,
-/// one line per session number with its platforms.
 pub(crate) fn empty_session_message(meet: &str, roster: &[Athletes]) -> String {
     let mut sessions: std::collections::BTreeMap<u64, Vec<String>> = Default::default();
     for athlete in roster {
@@ -246,7 +239,6 @@ pub(crate) fn empty_session_message(meet: &str, roster: &[Athletes]) -> String {
     )
 }
 
-/// `1 · Red`, whichever part the athlete has, or `Not set`.
 pub(crate) fn session_label(number: Option<f64>, platform: Option<&str>) -> String {
     match (number, platform) {
         (Some(number), Some(platform)) => format!("{number} · {platform}"),
@@ -410,7 +402,6 @@ mod tests {
         assert!(text.contains("10:00 AM"));
         assert!(text.contains("Not set"));
 
-        // --no-bests keeps the keys, with nulls, so the schema doesn't change with the flag.
         let without = super::report(&athletes, None).to_json();
         let keys = |row: &serde_json::Value| -> Vec<String> {
             row.as_object().unwrap().keys().cloned().collect()

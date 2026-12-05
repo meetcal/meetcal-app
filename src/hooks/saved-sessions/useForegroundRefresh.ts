@@ -1,14 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
-/**
- * Call `refresh` each time the app comes back to the foreground (`active`
- * after `background` or `inactive`), while `enabled`. The process can stay
- * suspended for days during a meet, and nothing else reloads data the user
- * changed on another device while it slept; the caller throttles.
- *
- * `refresh` is read through a ref, so a new identity does not resubscribe.
- */
 export function useForegroundRefresh(enabled: boolean, refresh: () => Promise<unknown>): void {
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;

@@ -39,8 +39,6 @@ test("production CSP allows the Wasm app and authentication bootstrap", async ({
     const response = await route.fetch();
     const headers = { ...response.headers() };
     if (route.request().resourceType() === "document") {
-      // The local fixture is HTTP; production is already HTTPS, where this
-      // directive has no URLs left to upgrade.
       headers["content-security-policy"] = contentSecurityPolicy.replace(
         "; upgrade-insecure-requests",
         "",
@@ -63,8 +61,6 @@ test("production CSP allows the Wasm app and authentication bootstrap", async ({
 test("an auth SDK file that fails its integrity check never runs", async ({ page }) => {
   await page.addInitScript(() => {
     const violations: string[] = [];
-    // The bridge removes a script element that failed, so record each SDK
-    // script's attributes as it is added.
     const scripts: Array<{ src: string; integrity: string | null; crossorigin: string | null }> = [];
     Object.assign(window, { __meetcalCspViolations: violations, __meetcalScripts: scripts });
     document.addEventListener("securitypolicyviolation", (event) => {
@@ -81,7 +77,6 @@ test("an auth SDK file that fails its integrity check never runs", async ({ page
   await page.route("**/*", async (route) => {
     const url = route.request().url();
     if (/cdn\.jsdelivr\.net\/npm\/@clerk\//.test(url)) {
-      // Served from the pinned URL, which the CSP allows, but not the pinned file.
       await route.fulfill({
         contentType: "application/javascript",
         headers: { "access-control-allow-origin": "*" },
@@ -115,7 +110,6 @@ test("an auth SDK file that fails its integrity check never runs", async ({ page
   const clerkUi = scripts.find(({ src }) => src?.includes("cdn.jsdelivr.net/npm/@clerk/ui@"));
   expect(clerkUi?.integrity).toMatch(/^sha384-/);
   expect(clerkUi?.crossorigin).toBe("anonymous");
-  // The refused element is gone, so a later load starts afresh.
   await expect(page.locator('script[src*="cdn.jsdelivr.net/npm/@clerk/ui@"]')).toHaveCount(0);
   expect(await page.evaluate(() => "__tampered" in window)).toBe(false);
   const violations = await page.evaluate(

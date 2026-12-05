@@ -1,30 +1,18 @@
-//! The CLI's releases on GitHub: which is the newest, and where its archives are. Releases are
-//! tagged `cli-vX.Y.Z` on `meetcal/meetcal-app` and are not marked the repository's latest
-//! (`.github/workflows/cli-release.yml`), so the newest is picked from the release list rather
-//! than GitHub's "latest" answer.
-
 use std::cmp::Ordering;
 use std::fmt;
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
-/// The release list, newest first. 100 releases reach back far past any CLI release worth
-/// upgrading to, even if the app's releases share the list.
 pub(crate) const RELEASES_URL: &str =
     "https://api.github.com/repos/meetcal/meetcal-app/releases?per_page=100";
 
-/// Points the release lookup at another list (tests).
 pub(crate) const RELEASES_URL_ENV: &str = "MEETCAL_RELEASES_URL";
 
-/// A CLI release's tag is this prefix and its version.
 pub(crate) const TAG_PREFIX: &str = "cli-v";
 
-/// The checksum file each release carries since 3.0.0: `sha256sum` lines for its archives.
 pub(crate) const CHECKSUMS_ASSET: &str = "SHA256SUMS";
 
-/// A `MAJOR.MINOR.PATCH` version. Pre-release and build suffixes are not versions the CLI
-/// offers, so they do not parse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Version {
     pub(crate) major: u64,
@@ -73,7 +61,6 @@ impl fmt::Display for Version {
     }
 }
 
-/// One release as GitHub lists it, with only the fields the CLI reads.
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct GithubRelease {
     pub(crate) tag_name: String,
@@ -91,7 +78,6 @@ pub(crate) struct Asset {
     pub(crate) browser_download_url: String,
 }
 
-/// A published CLI release.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Release {
     pub(crate) version: Version,
@@ -99,7 +85,6 @@ pub(crate) struct Release {
 }
 
 impl Release {
-    /// The download URL of the asset named `name`, if the release has one.
     pub(crate) fn asset_url(&self, name: &str) -> Option<&str> {
         self.assets
             .iter()
@@ -108,8 +93,6 @@ impl Release {
     }
 }
 
-/// The newest published CLI release in `releases`: tagged `cli-vX.Y.Z`, neither a draft nor a
-/// pre-release. Other releases of the repository are ignored.
 pub(crate) fn newest(releases: Vec<GithubRelease>) -> Option<Release> {
     releases
         .into_iter()
@@ -124,12 +107,10 @@ pub(crate) fn newest(releases: Vec<GithubRelease>) -> Option<Release> {
         .max_by(|a, b| a.version.cmp(&b.version))
 }
 
-/// Whether `newest` is a newer version than `current`.
 pub(crate) fn is_newer(newest: Version, current: Version) -> bool {
     newest.cmp(&current) == Ordering::Greater
 }
 
-/// The release list's URL: `MEETCAL_RELEASES_URL` when set, GitHub otherwise.
 pub(crate) fn releases_url() -> String {
     std::env::var(RELEASES_URL_ENV)
         .ok()
@@ -137,7 +118,6 @@ pub(crate) fn releases_url() -> String {
         .unwrap_or_else(|| RELEASES_URL.to_string())
 }
 
-/// Asks GitHub for the newest published CLI release. `None` when there is none.
 pub(crate) async fn fetch_newest(client: &reqwest::Client) -> Result<Option<Release>> {
     let url = releases_url();
     let response = client
@@ -222,5 +202,70 @@ mod tests {
     #[test]
     fn tags_carry_the_prefix() {
         assert_eq!(Version::parse("3.0.0").unwrap().tag(), "cli-v3.0.0");
+    }
+}
+
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use crate::fuzz_config::fuzz_config;
+    use proptest::prelude::*;
+
+    fn version() -> impl Strategy<Value = Version> {
+        (any::<u64>(), any::<u64>(), any::<u64>()).prop_map(|(major, minor, patch)| Version {
+            major,
+            minor,
+            patch,
+        })
+    }
+
+    fn release(version: Version, draft: bool, prerelease: bool) -> GithubRelease {
+        GithubRelease {
+            tag_name: version.tag(),
+            draft,
+            prerelease,
+            assets: Vec::new(),
+        }
+    }
+
+    proptest! {
+        #![proptest_config(fuzz_config())]
+
+        #[test]
+        fn a_version_reads_back_from_how_it_is_written(version in version()) {
+            prop_assert_eq!(Version::parse(&version.to_string()), Some(version));
+            prop_assert_eq!(
+                version.tag().strip_prefix(TAG_PREFIX).and_then(Version::parse),
+                Some(version)
+            );
+        }
+
+        #[test]
+        fn any_text_reads_as_a_version_only_when_it_writes_back_alike(text in "[0-9. a-z+-]{0,16}") {
+            if let Some(version) = Version::parse(&text) {
+                prop_assert_eq!(Version::parse(&version.to_string()), Some(version));
+            }
+        }
+
+        #[test]
+        fn the_newest_release_is_the_highest_published_version_in_any_order(
+            (listed, shuffled) in prop::collection::vec((version(), any::<bool>(), any::<bool>()), 0..10)
+                .prop_flat_map(|listed| (Just(listed.clone()), Just(listed).prop_shuffle())),
+        ) {
+            let releases = |listed: Vec<(Version, bool, bool)>| {
+                listed
+                    .into_iter()
+                    .map(|(version, draft, prerelease)| release(version, draft, prerelease))
+                    .collect::<Vec<_>>()
+            };
+            let published = listed
+                .iter()
+                .filter(|(_, draft, prerelease)| !draft && !prerelease)
+                .map(|(version, _, _)| *version)
+                .max();
+            let newest_version = |listed| newest(releases(listed)).map(|release| release.version);
+            prop_assert_eq!(newest_version(listed), published);
+            prop_assert_eq!(newest_version(shuffled), published);
+        }
     }
 }

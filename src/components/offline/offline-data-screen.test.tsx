@@ -1,10 +1,3 @@
-/**
- * The offline screen wired end to end: the real `useOfflineData` hook, the
- * real screen and the real `DownloadRow`. Only the network / storage layer
- * below the hook is stubbed. `utils/offline.test.tsx` proves the hook's busy
- * guards; this proves the screen hands them to every row and header action,
- * and that each row's closure acts on its own meet or table.
- */
 import React from "react";
 import { Alert } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -63,8 +56,6 @@ jest.mock("@/contexts/SubscriptionContext", () => ({
   }),
 }));
 
-// "Today" where the download window is anchored (UTC-12), so the window does
-// not depend on the day the suite runs.
 jest.mock("@/utils/dateTime", () => ({
   ...jest.requireActual("@/utils/dateTime"),
   getAnywhereOnEarthDate: () => "2099-06-15",
@@ -73,10 +64,8 @@ jest.mock("@/utils/dateTime", () => ({
 const MEETS = [
   { name: "Meet A", dates: { start: "2099-06-20", end: "2099-06-22" } },
   { name: "Meet B", dates: { start: "2099-07-01", end: "2099-07-02" } },
-  // Outside the 21-day window: never offered.
   { name: "Meet Far", dates: { start: "2099-09-01", end: "2099-09-02" } },
 ];
-// Replaced by a test that grows the list after the first read.
 let mockMeets = MEETS;
 jest.mock("@/contexts/SelectedMeetContext", () => ({
   useSelectedMeet: () => ({ availableMeets: mockMeets, isLoading: false }),
@@ -172,7 +161,6 @@ function row(tree: ReactTestRenderer, title: string) {
   );
 }
 
-/** What the user can tap: the row's own Pressable, not the prop passed in. */
 function rowPressable(tree: ReactTestRenderer, title: string) {
   return pressableIn(row(tree, title));
 }
@@ -226,8 +214,6 @@ afterEach(() => {
 });
 
 describe("OfflineDataScreen", () => {
-  // A meet the refreshed list adds after a read has no status until the
-  // next read lands; its row offered Download for a meet already downloaded.
   it("holds a row the meets list added until its status is read", async () => {
     const tree = await mount();
     const gate = deferred();
@@ -252,8 +238,6 @@ describe("OfflineDataScreen", () => {
     act(() => tree.unmount());
   });
 
-  // Until the statuses landed every row read "Not downloaded yet", so tapping
-  // a downloaded meet re-downloaded it instead of offering Remove.
   it("holds row taps and Refresh All until it knows what is downloaded", async () => {
     const gate = deferred();
     mockGetExplicitlyDownloadedMeetIds.mockImplementationOnce(async () => {
@@ -305,7 +289,6 @@ describe("OfflineDataScreen", () => {
       await new Promise((r) => setTimeout(r, 0));
     });
 
-    // Mid-refresh: a row tap would race the refresh that already listed it.
     expect(mockPrefetchMeetData).toHaveBeenCalledWith("Meet A", { forceHistoryRefresh: true });
     for (const r of rows(tree)) {
       const pressable = pressableIn(r);
@@ -339,7 +322,6 @@ describe("OfflineDataScreen", () => {
 
     await pressRow(tree, "Meet B");
 
-    // A first download is not a forced history refresh.
     expect(mockPrefetchMeetData.mock.calls).toEqual([["Meet B", undefined]]);
     expect(mockMarkMeetExplicitlyDownloaded).toHaveBeenCalledWith("Meet B", true, {
       endDate: "2099-07-02",
@@ -387,8 +369,6 @@ describe("OfflineDataScreen", () => {
     const tree = await mount();
     expect(rows(tree)).toHaveLength(0);
     expect(JSON.stringify(tree.toJSON())).toContain("Paywall");
-    // Rendered inline, so it must be told where "back" is: without `from`
-    // the paywall (and a sign-in it starts) returned to the schedule tab.
     expect(mockPaywallProps.at(-1)).toEqual({
       from: "/schedule-toolbar/offline-data",
       feature: "offline-data",
@@ -417,7 +397,6 @@ describe("OfflineDataScreen", () => {
       tree.update(<OfflineDataScreen />);
     });
 
-    // The same instance, not a spinner and a remount.
     expect(rows(tree)[0]).toBe(before);
     act(() => tree.unmount());
   });

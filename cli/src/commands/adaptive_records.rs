@@ -9,15 +9,15 @@ use crate::utils::output::{self, Report};
 use crate::utils::stats::Gender;
 use serde_json::json;
 
-/// Search for Adaptive American Records for a gender.
 #[derive(Parser)]
 #[command(
     name = "adaptive-records",
     after_help = r#"Examples:
   meetcal adaptive-records Women"#
 )]
+#[command(about = "Search for Adaptive American Records for a gender")]
 pub struct AdaptiveArgs {
-    /// Gender: Men or Women (m, f, male and female work too)
+    #[arg(help = "Gender: Men or Women (m, f, male and female work too)")]
     #[arg(value_parser = crate::utils::filters::parse_gender)]
     pub gender: Gender,
 }

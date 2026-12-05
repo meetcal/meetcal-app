@@ -10,42 +10,14 @@ import { devLog, devWarn } from '@/lib/logger';
 import { SUBSCRIPTION_ENTITLEMENT_ID } from '@/lib/premium-intent';
 import type { ConfirmedEntitlement } from '@/lib/confirmed-entitlement';
 
-/**
- * `setSubscribed` is a provider internal, not part of this contract:
- * entitlement is server truth (RevenueCat), so a screen that could write it
- * locally is a bug waiting to happen. The provider keeps itself in sync via
- * its own RevenueCat listener and reconnect effect; `recheckSubscription`
- * only asks RevenueCat again.
- */
 type SubscriptionContextType = {
   isSubscribed: boolean | null;
   subscriptionType: 'free' | 'quarterly' | 'lifetime' | 'unknown' | null;
   isLoading: boolean;
-  /**
-   * Manual restore. No screen calls this today — the paywall uses
-   * RevenueCatUI's own restore button and only handles `onRestoreCompleted` —
-   * but a first-party "Restore Purchases" row is a store requirement the
-   * moment the app ships a non-RevenueCatUI purchase surface, so the working
-   * implementation stays exposed rather than being deleted and rewritten.
-   */
   restorePurchases: () => Promise<boolean>;
-  /**
-   * Ask RevenueCat again (falling back to the cache offline). For the
-   * "can't confirm your subscription" state's Retry; it never writes an
-   * entitlement the server did not report.
-   */
   recheckSubscription: () => void;
   isUsingStaleCache: boolean;
   lastSyncTimestamp: number | null;
-  /**
-   * The entitlement as RevenueCat (or a restore, or the dev simulation)
-   * reported it in this process, with the RevenueCat user it was about;
-   * `null` until it has answered. Never the SecureStore cache, which
-   * `isSubscribed` starts from. For destructive writes that a subscription
-   * gates (the auto-remove prune): read it through `confirmedSubscriptionFor`
-   * with the signed-in user, so neither a stale "subscribed" nor the previous
-   * account's answer after a switch can authorize them.
-   */
   confirmedEntitlement: ConfirmedEntitlement | null;
 };
 
@@ -53,12 +25,6 @@ interface SubscriptionCacheData {
   isSubscribed: boolean;
   subscriptionType: 'free' | 'quarterly' | 'lifetime' | 'unknown';
   timestamp: number;
-  /**
-   * RevenueCat app user id the entry was written for. Keychain items survive
-   * an uninstall and are not per account, while RevenueCat's id lives in app
-   * storage; an entry for a different id is someone else's (or a previous
-   * install's) entitlement and is ignored.
-   */
   appUserId?: string;
 }
 
@@ -66,17 +32,9 @@ type SubscriptionCacheEntry = SubscriptionCacheData & {
   isExpired: boolean;
 };
 
-/**
- * The entitlement hint lives in SecureStore (keychain / keystore), like the
- * auth cache. In plain AsyncStorage it was a world-readable JSON file that a
- * rooted device could flip to `isSubscribed: true`; gating is client-only,
- * so that flag was the whole gate. This does not make the client a source of
- * truth — RevenueCat is — it just stops the cache being a trivial edit.
- */
 const SUBSCRIPTION_CACHE_KEY = 'subscription_cache_v3';
-/** Pre-SecureStore AsyncStorage key; read once, migrated, then removed. */
 const LEGACY_SUBSCRIPTION_CACHE_KEY = 'subscription_cache_v2';
-const SUBSCRIPTION_CACHE_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const SUBSCRIPTION_CACHE_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
 
 function parseSubscriptionCache(raw: string | null): SubscriptionCacheData | null {
   if (!raw) return null;
@@ -103,7 +61,6 @@ function parseSubscriptionCache(raw: string | null): SubscriptionCacheData | nul
   };
 }
 
-/** The current RevenueCat app user id, or null when the SDK cannot say. */
 async function currentAppUserId(): Promise<string | null> {
   try {
     const id = await Purchases.getAppUserID();
@@ -113,23 +70,14 @@ async function currentAppUserId(): Promise<string | null> {
   }
 }
 
-/**
- * Read the cached entitlement, moving a pre-SecureStore entry across on
- * first sight so an existing subscriber does not open the app offline to a
- * paywall after updating.
- */
-export async function readSubscriptionCache(): Promise<SubscriptionCacheData | null> {
+async function readSubscriptionCache(): Promise<SubscriptionCacheData | null> {
   const appUserId = await currentAppUserId();
   const secure = parseSubscriptionCache(await SecureStore.getItemAsync(SUBSCRIPTION_CACHE_KEY));
   if (secure) {
-    // Written for another RevenueCat user, or unstamped: a previous install's
-    // or another account's entitlement. The next online check replaces it.
     if (appUserId !== null && secure.appUserId !== appUserId) return null;
     return secure;
   }
 
-  // AsyncStorage does not survive a reinstall, so a legacy entry belongs to
-  // this install; stamp it with the current user as it moves across.
   const legacyRaw = await AsyncStorage.getItem(LEGACY_SUBSCRIPTION_CACHE_KEY).catch(() => null);
   if (legacyRaw === null) return null;
   const parsedLegacy = parseSubscriptionCache(legacyRaw);
@@ -143,7 +91,7 @@ export async function readSubscriptionCache(): Promise<SubscriptionCacheData | n
   return legacy;
 }
 
-export async function writeSubscriptionCache(data: SubscriptionCacheData): Promise<void> {
+async function writeSubscriptionCache(data: SubscriptionCacheData): Promise<void> {
   const appUserId = data.appUserId ?? (await currentAppUserId());
   await SecureStore.setItemAsync(
     SUBSCRIPTION_CACHE_KEY,
@@ -151,19 +99,8 @@ export async function writeSubscriptionCache(data: SubscriptionCacheData): Promi
   );
 }
 
-/**
- * How long the cache-first render holds before the first RevenueCat round
- * trip. Long enough that the network check never competes with first paint or
- * the paywall's own fetch.
- */
 const INITIAL_REFRESH_DELAY_MS = 8000;
 
-/**
- * How many times a check re-asks RevenueCat when its app user id changed
- * while the request was out (Clerk signing in, or out, mid-check). Past this
- * the check fails into the cache fallback rather than chasing a flapping
- * identity.
- */
 const MAX_IDENTITY_ATTEMPTS = 3;
 
 async function checkEntitlementStatus(customerInfo: CustomerInfo): Promise<[boolean, 'free' | 'quarterly' | 'lifetime']> {
@@ -204,13 +141,6 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     type: 'free' | 'quarterly' | 'lifetime';
   } | null>(null);
 
-  // Entitlement answers come from three places that race: a check
-  // (`getCustomerInfo`), RevenueCat's CustomerInfo listener, and a restore.
-  // On a fresh install the first check starts as the anonymous user while the
-  // root layout's `Purchases.logIn` runs, so the anonymous "free" answer could
-  // land after the listener published the signed-in user's purchase and take
-  // it away. Each answer takes a generation when it starts and is dropped,
-  // state and cache alike, if a newer one has started since.
   const generationRef = useRef(0);
   const beginAnswer = useCallback(() => {
     generationRef.current += 1;
@@ -220,12 +150,8 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     (generation: number) => generation === generationRef.current,
     [],
   );
-  // SecureStore writes are serialized so the last write is the newest answer.
   const cacheWriteRef = useRef<Promise<void>>(Promise.resolve());
 
-  // These are app-owned tags. RevenueCat's native OneSignal integration covers
-  // auto-renewing subscription events; this entitlement-based tag also covers
-  // non-renewing lifetime purchases.
   const syncOneSignalMembershipTags = useCallback(async (
     subscribed: boolean,
     type: 'free' | 'quarterly' | 'lifetime'
@@ -236,8 +162,6 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
         Purchases.getAppUserID(),
       ]);
 
-      // CustomerInfo can update while the auth providers are switching users.
-      // Only tag OneSignal when both SDKs are confirmed to represent the same user.
       if (!oneSignalExternalId || oneSignalExternalId !== revenueCatAppUserId) {
         return;
       }
@@ -251,14 +175,7 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     }
   }, []);
 
-  // Each confirmation takes a number; only the newest may publish.
   const confirmationRef = useRef(0);
-  /**
-   * Re-derive `confirmedEntitlement` the way a check does, reading the app
-   * user id on both sides of `getCustomerInfo`, without touching what the
-   * screens show (`isSubscribed`, `isLoading`, the cache). Unknown on a
-   * failure or an identity change mid-request.
-   */
   const confirmEntitlement = useCallback(async () => {
     const confirmation = ++confirmationRef.current;
     const simulatedStatus = getSimulatedSubscriptionStatus();
@@ -279,15 +196,6 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     }
   }, []);
 
-  /**
-   * `confirmedFor`: the RevenueCat user the answer is known to describe,
-   * which only a check can say (it reads the app user id on both sides of
-   * `getCustomerInfo`). A pushed CustomerInfo or a restore can't: a sign-in
-   * between the answer and reading the id would stamp one account's
-   * entitlement on the other. Those clear the confirmation instead and
-   * re-confirm it with a bracketed request, so a destructive write gated on
-   * it waits a moment rather than trusting the wrong account.
-   */
   const recordConfirmedMembership = useCallback((
     subscribed: boolean,
     type: 'free' | 'quarterly' | 'lifetime',
@@ -295,7 +203,6 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
   ) => {
     confirmedMembershipRef.current = { subscribed, type };
     if (confirmedFor) {
-      // Supersedes any re-confirmation still in flight.
       confirmationRef.current += 1;
       setConfirmedEntitlement({ appUserId: confirmedFor, isSubscribed: subscribed });
     } else {
@@ -305,8 +212,6 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     void syncOneSignalMembershipTags(subscribed, type);
   }, [confirmEntitlement, syncOneSignalMembershipTags]);
 
-  // A CustomerInfo refresh can finish before OneSignal finishes switching to the
-  // signed-in user. Retry the latest confirmed status when that identity arrives.
   useEffect(() => {
     const retryMembershipTagSync = () => {
       const membership = confirmedMembershipRef.current;
@@ -324,9 +229,6 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     };
   }, [syncOneSignalMembershipTags]);
 
-  // Save an answer to the cache, after any earlier write and only while it
-  // is still the newest answer. `appUserId` is who the answer is about when
-  // the caller knows; otherwise the id at write time.
   const saveSubscriptionCache = useCallback((
     generation: number,
     subscribed: boolean,
@@ -355,7 +257,6 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     return write;
   }, [isCurrentAnswer]);
 
-  // Helper function to get subscription from cache
   const getSubscriptionCache = async (
     markStaleCache = false
   ): Promise<SubscriptionCacheEntry | null> => {
@@ -381,16 +282,12 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     }
   };
 
-  // An Effect Event: only the effects below call it (the delayed refresh and
-  // the reconnect listener), always at its latest version, without making it
-  // a dependency that would re-run the initialization or re-subscribe.
   const checkSubscriptionStatus = useEffectEvent(async () => {
     const generation = beginAnswer();
     try {
       devLog('Checking subscription status...');
       setIsLoading(true);
 
-      // Check for simulated subscription first
       const simulatedStatus = getSimulatedSubscriptionStatus();
       if (simulatedStatus !== null) {
         devLog('Using simulated subscription status:', simulatedStatus);
@@ -403,7 +300,6 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
         return;
       }
 
-      // Check network availability before attempting RevenueCat call
       const hasNetwork = await isNetworkAvailable();
       if (!isCurrentAnswer(generation)) return;
 
@@ -423,10 +319,6 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
         return;
       }
 
-      // Network available, check real subscription. CustomerInfo is for the
-      // app user id current when the request went out; if that changed by
-      // the time it answered, it describes the previous identity, so ask
-      // again for the new one.
       for (let attempt = 0; attempt < MAX_IDENTITY_ATTEMPTS; attempt += 1) {
         const requestedFor = await currentAppUserId();
         const customerInfo = await Purchases.getCustomerInfo();
@@ -452,16 +344,11 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     } catch (error) {
       if (!isCurrentAnswer(generation)) return;
       console.error('Failed to check subscription status:', error);
-      // On error, try to get status from cache
       const cached = await getSubscriptionCache(false);
       if (!isCurrentAnswer(generation)) return;
       if (cached) {
         setIsSubscribed(cached.isSubscribed);
         setSubscriptionType(cached.subscriptionType);
-        // Keep the stale flag honest: forcing it to false when the entry is
-        // past its 7-day expiry stops the reconnect effect from ever
-        // re-checking, so an expired entitlement stays "subscribed" for the
-        // rest of the session. The offline path already does this.
         setIsUsingStaleCache(cached.isExpired);
       } else {
         devWarn('Error checking subscription and no cache available, setting unknown state');
@@ -473,14 +360,11 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     }
   });
 
-  // Initialize subscription status - cache-first, no blocking network check
   useEffect(() => {
     let refreshTimeout: ReturnType<typeof setTimeout> | null = null;
     let cancelled = false;
 
     const initializeStatus = async () => {
-      // The cache is the oldest answer there is: if RevenueCat answered
-      // (the listener) during the SecureStore read, it must not be replaced.
       const startGeneration = generationRef.current;
       setIsLoading(true);
       try {
@@ -495,13 +379,9 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
         }
 
         const cached = await getSubscriptionCache(false);
-        // `cancelled` guarded only the timeout below, so a provider that
-        // unmounted (or re-mounted on sign-out) during the SecureStore read
-        // still published the old user's entitlement.
         if (cancelled) return;
         const superseded = generationRef.current !== startGeneration;
         if (superseded) {
-          // Already answered; just keep the delayed refresh below.
         } else if (cached) {
           setIsSubscribed(cached.isSubscribed);
           setSubscriptionType(cached.subscriptionType);
@@ -514,11 +394,6 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
           setIsUsingStaleCache(true);
         }
 
-        // With nothing cached there is nothing to paint first, and waiting
-        // out the delay published "unknown" (not loading) for 8 s, so every
-        // premium surface told a subscriber on a fresh install that it could
-        // not confirm the subscription. Check now; `isLoading` stays true
-        // until it answers.
         if (!cached && !superseded) {
           void checkSubscriptionStatus();
           return;
@@ -546,18 +421,13 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     };
   }, []);
 
-  // Listen for RevenueCat updates
   useEffect(() => {
     let customerInfoUpdateListener: (() => void) | undefined;
 
     const setupListener = async () => {
       try {
         const publishCustomerInfo = async (info: CustomerInfo) => {
-          // RevenueCat pushes this for the current user (after `logIn`, a
-          // purchase, a renewal), so it supersedes any check still in flight.
           const generation = beginAnswer();
-          // Never log the whole CustomerInfo: it carries the RevenueCat app
-          // user id, purchase dates, and store transaction ids.
           devLog('Customer info updated. Active entitlements:', Object.keys(info.entitlements.active));
           setIsLoading(true);
           const [hasActiveSubscription, type] = await checkEntitlementStatus(info);
@@ -593,12 +463,6 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     };
   }, [recordConfirmedMembership, beginAnswer, isCurrentAnswer, saveSubscriptionCache]);
 
-  // Refresh when coming back online. Subscribed once, reading the latest
-  // state through an Effect Event: NetInfo calls a listener with the current
-  // state as soon as it subscribes, so an effect re-subscribing on every
-  // `isLoading` flip re-ran the check each time one finished, and a check
-  // that failed while online looped forever. Only a change to "connected"
-  // counts, and never while a check is already in flight.
   const lastConnectedRef = useRef<boolean | null>(null);
   const onNetworkChange = useEffectEvent(async (isConnected: boolean) => {
     devLog('Network state changed:', isConnected);
@@ -606,8 +470,6 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     lastConnectedRef.current = isConnected;
     if (!isConnected || wasConnected === true || isLoading) return;
 
-    // Unknown (offline with no cache, or a failed check) recovers the same
-    // way a stale cache does.
     if (isUsingStaleCache || isSubscribed === null) {
       devLog('Network restored with a stale or unknown entitlement, refreshing subscription...');
       await checkSubscriptionStatus();
@@ -623,8 +485,6 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     };
   }, []);
 
-  // `checkSubscriptionStatus` is an Effect Event, callable only from effects,
-  // so a Retry tap requests a check and this effect runs it.
   const [recheckRequest, setRecheckRequest] = useState(0);
   useEffect(() => {
     if (recheckRequest === 0) return;

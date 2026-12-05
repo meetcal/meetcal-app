@@ -3,18 +3,11 @@ import { meetKey } from '../convex/lib/viewKeys';
 import { textChunks, writeView } from '../convex/lib/views';
 import { ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
 
-// Premium queries may log their caller (`convex/lib/access.ts`).
 beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
 
 const STAMP = [{ table: 'lifting_results', version: 1 }];
 const STATIC = '{"meet":{"name":"Open"},"schedule":[],"athletes":[{"name":"Ann Lee"}],"meet_results":[]';
 
-/**
- * `meets:packageForMeet` while only a roster athlete's results changed
- * (#216): the static part is still fresh, so it is served as built and only
- * the year bests are computed, without reading the schedule, roster join or
- * meet results again.
- */
 describe('packageForMeet with stale year bests only (#216)', () => {
   it('serves the static view and computes the bests alone', async () => {
     const fake = fakeDb({

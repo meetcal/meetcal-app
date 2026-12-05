@@ -24,14 +24,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 
-/**
- * Shorter queries match most of the federation, so `/search` comes back
- * truncated and arbitrary-looking. The empty state quotes this same threshold,
- * so both read it from here rather than each spelling out "3".
- */
 const MIN_SEARCH_QUERY_LENGTH = 3;
 
-/** How long typing has to pause before a search request goes out. */
 const SEARCH_DEBOUNCE_MS = 500;
 
 export default function AllMeetResultsScreen() {
@@ -55,18 +49,14 @@ function AllMeetResultsScreenContent() {
   const [isOffline, setIsOffline] = useIsOffline();
   const searchRequestVersion = useRef(0);
 
-  // Track screen view on mount
   useEffect(() => {
     posthog.capture("screen_viewed", {
       screen_name: "All Meet Results",
     });
   }, []);
 
-  // An Effect Event: the debounce timer below always calls the latest
-  // version, and the effect re-arms only when `searchText` changes.
   const performSearch = useEffectEvent(async (query: string) => {
     const requestVersion = ++searchRequestVersion.current;
-    // Drop the previous query's list so the spinner shows, not stale names.
     setSearchResults([]);
     setIsLoading(true);
     setError(null);
@@ -85,7 +75,6 @@ function AllMeetResultsScreenContent() {
       if (requestVersion !== searchRequestVersion.current) return;
       setSearchResults(results);
 
-      // Track the search
       posthog.capture("athlete_history_searched", {
         query: query,
         results_count: results.length,
@@ -101,9 +90,6 @@ function AllMeetResultsScreenContent() {
     }
   });
 
-  // Every edit invalidates the previous query at once, so neither its list nor
-  // a late response for it shows under the new text during the debounce. A
-  // searchable query shows the spinner until its request settles.
   const handleSearchTextChange = useCallback((text: string) => {
     searchRequestVersion.current += 1;
     setSearchText(text);
@@ -112,7 +98,6 @@ function AllMeetResultsScreenContent() {
     setIsLoading(text.trim().length >= MIN_SEARCH_QUERY_LENGTH);
   }, []);
 
-  // Debounced search effect: only the request waits for typing to pause.
   useEffect(() => {
     const query = searchText.trim();
     if (query.length < MIN_SEARCH_QUERY_LENGTH) return;
@@ -125,7 +110,6 @@ function AllMeetResultsScreenContent() {
 
   const handleAthletePress = useCallback(
     (athleteName: string) => {
-      // Track athlete selection
       posthog.capture("athlete_history_viewed", {
         athlete_name: athleteName,
       });
@@ -280,7 +264,6 @@ function AllMeetResultsScreenContent() {
         }}
       />
 
-      {/* Search Bar */}
       <View
         style={[
           styles.searchContainer,
@@ -337,8 +320,6 @@ function AllMeetResultsScreenContent() {
           data={searchResults}
           renderItem={renderAthleteItem}
           keyExtractor={(item) => item}
-          // The first tap on a result opens it instead of only hiding the
-          // keyboard; scrolling hides the keyboard.
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           contentContainerStyle={{

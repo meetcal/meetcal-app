@@ -9,32 +9,16 @@ import { pdfLines } from './lib/pdf';
 import { previewPrune, writeThenPrune } from './lib/prune';
 import { tally, type RowOutcome } from './lib/recordRows';
 
-/**
- * USA Weightlifting A/B standards (port of `usaw/standards_scraper`): finds
- * the "Standards" PDF on the selection procedures page, reads each section
- * ("Senior Women's A Standards", then a `Category` line of weight classes and
- * a `Total` line of values) and syncs the standards in force today as an
- * exact set: a PDF that lists the classes before and after a class change
- * (one half "through July 31, 2026", the other "take effect August 1,
- * 2026") is stored as the half in force, and the classes it no longer lists
- * are deleted (`ingest.pruneStandards`, which refuses to delete many at once,
- * or a whole age group, without `allowShrink`; checked before anything is
- * written). "Today" is Colorado Springs' date, as USAW dates its changes.
- */
 const PAGE_URL = 'https://www.usaweightlifting.org/resources/athlete-information-and-programs/selection-procedures';
 
 
 type RunResult = { pdfUrl: string; standards: Standard[]; inserted: number; updated: number; deleted: string[]; pruneRefused?: string };
 
-/** Today in Colorado Springs, where USA Weightlifting dates its class changes ("take effect August 1, 2026"). */
 export function usawToday(now: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
 
 export const run = internalAction({
-  // `allowShrink`: let the sync delete more classes than it otherwise may
-  // (a class change retired them), after checking the PDF by hand. `dryRun`
-  // lists what it would delete.
   args: { dryRun: v.optional(v.boolean()), allowShrink: v.optional(v.boolean()) },
   handler: async (ctx, { dryRun, allowShrink }): Promise<RunResult> => {
     const pdfUrl = findStandardsPdfUrl(await fetchText(PAGE_URL), PAGE_URL);

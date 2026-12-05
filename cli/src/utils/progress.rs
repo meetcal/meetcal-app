@@ -1,15 +1,9 @@
-//! A progress counter on stderr for the long reads (`Reading results… 12000`), shown only when
-//! stderr is a terminal.
-
 use std::io::{IsTerminal, Write};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
-/// Clears the line on a terminal.
 const CLEAR_LINE: &str = "\r\x1b[2K";
 
-/// A counter rewritten in place on one line. Dropping it clears the line, however the read
-/// ends: an error returned with `?` then prints on a clean line, not glued to the counter.
 pub(crate) struct Progress {
     label: &'static str,
     out: Option<Box<dyn Write>>,
@@ -17,8 +11,6 @@ pub(crate) struct Progress {
 }
 
 impl Progress {
-    /// A counter on stderr, or one that prints nothing when stderr is not a terminal (piped,
-    /// redirected, or a script's).
     pub(crate) fn new(label: &'static str) -> Self {
         let out: Option<Box<dyn Write>> = std::io::stderr()
             .is_terminal()
@@ -26,7 +18,6 @@ impl Progress {
         Self::to(label, out)
     }
 
-    /// A counter writing to `out` (`None` prints nothing).
     pub(crate) fn to(label: &'static str, out: Option<Box<dyn Write>>) -> Self {
         Self {
             label,

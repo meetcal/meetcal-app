@@ -63,9 +63,6 @@ describe('record holders', () => {
     expect(row.total_by).toBeNull();
   });
 
-  // A UMWF or USAMW class with one blank lift used to vanish whole, its
-  // claimed lifts and their holders with it. The unset lift answers 0, not
-  // null: released CLIs read every lift as a number.
   it('answers a class with an unset lift, with 0 for that lift', async () => {
     const ctx = fakeCtx({
       records: [
@@ -122,7 +119,6 @@ describe('record holders', () => {
 describe('WSO records offered', () => {
   const row = (wso: string, weightClass: string) => ({ wso, ageCategory: 'Senior', gender: 'Men', weightClass, _creationTime: 1, snatchRecord: 100 });
 
-  // Michigan's and Wisconsin's rows were loaded once, with retired classes and no holders, and no job updates them.
   it('lists and answers only the WSOs a job keeps current', async () => {
     const ctx = fakeCtx({ wso_records: [row('Carolina', '89'), row('Michigan', '89'), row('Wisconsin', '+109'), row('Georgia', '94')] });
     expect(await computeWsoList(ctx)).toEqual(['Carolina', 'Georgia']);
@@ -171,7 +167,6 @@ describe('computeNationalRankingsForYear', () => {
     const age = "Men's 14-15 Age Group 79+kg";
     const ctx = fakeCtx({
       lifting_results: [
-        // 2026 Texas Barbell Spring Showdown: a `633` typed for `63`.
         { ...result('Gunner Guillory', '2026-04-04', 723, age), ...lifts([-63, 633, 65], [83, 86, 90], 723) },
         { ...result('Gunner Guillory', '2026-05-02', 166, age), ...lifts([65, 68, 71], [88, 92, 95], 166) },
         { ...result('Sidney Porter', '2026-03-01', 253, age), ...lifts([105, 110, -113], [135, 140, 143], 253) },
@@ -190,7 +185,6 @@ describe('weight classes for checking a start list (#388)', () => {
   it('hold every class of both eras of each gender, from the ranking class data', () => {
     const men = currentWeightClasses('Men');
     const women = currentWeightClasses('Women');
-    // Since Aug 1, 2026, and before it.
     expect(['75', '85', '95', '110+', '89'].filter((c) => men.has(c))).toEqual(['75', '85', '95', '110+']);
     expect(['79', '88', '94', '65+'].every((c) => men.has(c))).toBe(true);
     expect(['49', '57', '61', '86+', '48', '58', '63', '30'].every((c) => women.has(c))).toBe(true);

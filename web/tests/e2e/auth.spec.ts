@@ -8,7 +8,6 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.goto("/");
     await expect(page.locator(".clerk-user-button")).toHaveText("Test User");
 
-    // Clerk renders the name with the color the bridge passes it.
     const color = await page.evaluate(() => {
       const options = (window as typeof window & {
         __userButtonOptions?: { appearance?: { elements?: Record<string, { color?: string }> } };

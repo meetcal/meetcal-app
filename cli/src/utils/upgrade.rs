@@ -1,8 +1,3 @@
-//! How `meetcal upgrade` installs a newer release: through Homebrew or Cargo when it was installed
-//! by one of them, so their records stay right, or by replacing its own binary with the release
-//! archive's after checking the archive against the release's `SHA256SUMS`. No I/O here but the
-//! file system; `commands::upgrade` fetches and runs.
-
 use std::fmt;
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
@@ -15,32 +10,21 @@ use sha2::{Digest, Sha256};
 
 use crate::utils::releases::Version;
 
-/// The Homebrew formula, in the tap it is published from (`cli/docs/releasing.md`).
 pub(crate) const HOMEBREW_FORMULA: &str = "meetcal/tap/meetcal";
 
-/// The repository `cargo install --git` builds from.
 pub(crate) const GIT_URL: &str = "https://github.com/meetcal/meetcal-app.git";
 
-/// The binary's name, in the release archives and on disk.
 pub(crate) const BINARY_NAME: &str = "meetcal";
 
-/// Largest archive or binary `upgrade` accepts. A release binary is a few megabytes; anything
-/// near this is not one.
 pub(crate) const MAX_DOWNLOAD_BYTES: u64 = 100 * 1024 * 1024;
 
-/// How this copy of the CLI was installed, judged by where its binary is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Install {
-    /// Under a Homebrew prefix's `Cellar/meetcal/`. `prefix` holds `bin/brew`.
     Homebrew { prefix: PathBuf },
-    /// In Cargo's `bin` directory (`cargo install`).
     Cargo,
-    /// Anywhere else: an archive unpacked by hand. `path` is the binary to replace.
     Binary { path: PathBuf },
 }
 
-/// How the binary at `exe` (with symlinks resolved) was installed. `cargo_bin` is Cargo's `bin`
-/// directory (`$CARGO_HOME/bin`, or `~/.cargo/bin`), symlinks resolved, when known.
 pub(crate) fn detect(exe: &Path, cargo_bin: Option<&Path>) -> Install {
     let components: Vec<Component> = exe.components().collect();
     let cellar = components.windows(2).position(|pair| {
@@ -59,7 +43,6 @@ pub(crate) fn detect(exe: &Path, cargo_bin: Option<&Path>) -> Install {
     }
 }
 
-/// Cargo's `bin` directory from the environment's `CARGO_HOME` and `HOME`.
 pub(crate) fn cargo_bin(cargo_home: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
     cargo_home
         .filter(|dir| dir.is_absolute())
@@ -71,7 +54,6 @@ pub(crate) fn cargo_bin(cargo_home: Option<&Path>, home: Option<&Path>) -> Optio
         .map(|dir| dir.join("bin"))
 }
 
-/// The release archive built for `os` and `arch` (`std::env::consts`), if there is one.
 pub fn artifact(os: &str, arch: &str) -> Option<&'static str> {
     match (os, arch) {
         ("macos", "aarch64") => Some("darwin-arm64"),
@@ -82,12 +64,10 @@ pub fn artifact(os: &str, arch: &str) -> Option<&'static str> {
     }
 }
 
-/// The archive file name for `artifact`.
 pub fn archive_name(artifact: &str) -> String {
     format!("{artifact}.tar.gz")
 }
 
-/// The commands `upgrade` runs for a Homebrew install, in order: refresh the taps, then upgrade.
 pub(crate) fn homebrew_commands(prefix: &Path) -> (PathBuf, Vec<Vec<String>>) {
     let brew = prefix.join("bin").join("brew");
     let program = if brew.is_file() {
@@ -104,7 +84,6 @@ pub(crate) fn homebrew_commands(prefix: &Path) -> (PathBuf, Vec<Vec<String>>) {
     )
 }
 
-/// The command `upgrade` runs for a Cargo install: the release's tag, with its lockfile.
 pub(crate) fn cargo_command(version: Version) -> (PathBuf, Vec<String>) {
     let args = [
         "install",
@@ -122,8 +101,6 @@ pub(crate) fn cargo_command(version: Version) -> (PathBuf, Vec<String>) {
     )
 }
 
-/// The SHA-256 `sums` (a `SHA256SUMS` file: `<hex>  <name>` lines, `*<name>` for binary mode)
-/// gives for `file`, lowercase.
 pub(crate) fn expected_sha256(sums: &str, file: &str) -> Option<String> {
     sums.lines().find_map(|line| {
         let (hash, name) = line.trim().split_once(char::is_whitespace)?;
@@ -134,7 +111,6 @@ pub(crate) fn expected_sha256(sums: &str, file: &str) -> Option<String> {
     })
 }
 
-/// The SHA-256 of `bytes`, lowercase hex.
 pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
@@ -142,7 +118,6 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// Fails unless `archive` hashes to what `sums` lists for `name`.
 pub(crate) fn verify_archive(archive: &[u8], sums: &str, name: &str) -> Result<()> {
     let Some(expected) = expected_sha256(sums, name) else {
         bail!(
@@ -159,7 +134,6 @@ pub(crate) fn verify_archive(archive: &[u8], sums: &str, name: &str) -> Result<(
     Ok(())
 }
 
-/// The `meetcal` binary inside a release archive (a gzipped tar holding it at its root).
 pub(crate) fn extract_binary(archive: &[u8]) -> Result<Vec<u8>> {
     let mut tar = tar::Archive::new(GzDecoder::new(archive));
     for entry in tar
@@ -188,7 +162,6 @@ pub(crate) fn extract_binary(archive: &[u8]) -> Result<Vec<u8>> {
     bail!("The release archive holds no {BINARY_NAME} binary")
 }
 
-/// `upgrade` cannot write the directory the binary is in (a root-owned `/usr/local/bin`, say).
 #[derive(Debug)]
 pub(crate) struct NotWritable {
     pub(crate) dir: PathBuf,
@@ -202,10 +175,6 @@ impl fmt::Display for NotWritable {
 
 impl std::error::Error for NotWritable {}
 
-/// Replaces the binary at `exe` with `binary`, which must report `expected` as its version:
-/// writes it next to `exe`, runs its `--version`, then renames it over `exe`, so a failure at any
-/// step leaves the installed binary as it was. A directory it cannot write fails with
-/// [`NotWritable`].
 pub(crate) fn replace_binary(exe: &Path, binary: &[u8], expected: Version) -> Result<()> {
     let dir = exe
         .parent()
@@ -249,7 +218,6 @@ fn write_executable(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     file.sync_all()
 }
 
-/// The version the binary at `path` prints for `--version` (`meetcal X.Y.Z`), if it runs.
 pub(crate) fn reported_version(path: &Path) -> Option<Version> {
     let output = run_version(path).ok()?;
     if !output.status.success() {
@@ -259,7 +227,6 @@ pub(crate) fn reported_version(path: &Path) -> Option<Version> {
     Version::parse(printed.trim().strip_prefix(BINARY_NAME)?.trim_start())
 }
 
-/// Fails unless the binary at `path` runs and prints `meetcal <expected>` for `--version`.
 fn check_version(path: &Path, expected: Version) -> Result<()> {
     let output = run_version(path)
         .context("The downloaded binary does not run on this machine: not installed")?;
@@ -274,8 +241,6 @@ fn check_version(path: &Path, expected: Version) -> Result<()> {
     Ok(())
 }
 
-/// Runs `path --version`. A file just written can briefly refuse to run ("text file busy") while
-/// a process forked elsewhere in this one still holds it open, so that is retried.
 fn run_version(path: &Path) -> std::io::Result<std::process::Output> {
     const TEXT_FILE_BUSY: i32 = 26;
     let mut attempts = 0;
@@ -543,7 +508,6 @@ mod tests {
             let exe = dir.join("meetcal");
             fs::write(&exe, "old").unwrap();
             fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
-            // Root writes anywhere, so the check only means something for another user.
             let writable = fs::write(dir.join("probe"), "").is_ok();
 
             let result = replace_binary(&exe, &script("3.1.0"), version("3.1.0"));

@@ -13,10 +13,6 @@ jest.mock("react-native-safe-area-context", () => ({
 jest.mock("@/lib/haptics", () => ({ lightImpact: jest.fn() }));
 jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 
-/**
- * The Records shape: Age Group options depend on the federation, and the
- * first option in display order is not the applied one.
- */
 const AGE_GROUPS: Record<string, string[]> = {
   USAW: ["U13", "U15", "Youth", "Junior", "Senior"],
   IWF: ["Youth", "Junior", "Senior"],
@@ -94,8 +90,6 @@ describe("GenericFilterModal", () => {
     const sheet = setup();
     sheet.rerender({ visible: true });
 
-    // The dependency pass used to compare the seeded filters with the stale
-    // `{}` of the first open and replace Age Group with "U13".
     expect(sheet.valueOf("Age Group")).toBe("Senior");
   });
 
@@ -104,7 +98,6 @@ describe("GenericFilterModal", () => {
     sheet.rerender({ visible: true });
     sheet.choose("Gender", "Women");
 
-    // `handleApply` hands the sheet's values to the screen.
     const applyButton = sheet.tree.root.findAll(
       (node) =>
         typeof node.props.onPress === "function" &&

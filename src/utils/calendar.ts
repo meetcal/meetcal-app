@@ -44,10 +44,6 @@ export type CalendarDestination = {
   sourceName?: string | null;
 };
 
-/**
- * How one export went. `created` and `updated` were written; `failed` were
- * not (the rest of the batch still was). `total` is the sessions passed in.
- */
 export type CalendarWriteResult = {
   total: number;
   created: number;
@@ -57,7 +53,6 @@ export type CalendarWriteResult = {
 
 const MAX_ANDROID_INT = 2_147_483_647;
 const PREFERRED_ANDROID_CALENDAR_ID_KEY = "@preferred_android_calendar_id";
-/** `calendarEventKey` → id of the event MeetCal created for that session. */
 const CALENDAR_EVENT_IDS_KEY = "@calendar_event_ids_v1";
 type WritableCalendar = Awaited<
   ReturnType<typeof Calendar.getCalendarsAsync>
@@ -152,15 +147,10 @@ async function getIosDefaultCalendarId(): Promise<string> {
 
 async function buildCalendarEventInput(session: CalendarSession) {
   const meetConfig = await getMeetConfig(session.meet);
-  // Not the mapper's New York fallback: a Los Angeles meet with no known
-  // zone was written three hours early. The session is not written.
   const timeZone = resolvedMeetTimeZone(meetConfig);
   if (timeZone === null) throw new Error("unknown_meet_time_zone");
   const startDate = convertToUTC(session.startTime, session.date, timeZone);
   const endDate = new Date(startDate.getTime() + 2 * 60 * 60 * 1000);
-  // The one builder for this route. A hand-built `meetcal://schedule-details`
-  // pointed at a route that does not exist, so tapping the event opened the
-  // app on nothing.
   const deepLinkUrl = createSessionDetailsDeepLink({
     meet: session.meet,
     sessionNumber: session.sessionNumber,
@@ -182,13 +172,6 @@ async function buildCalendarEventInput(session: CalendarSession) {
   };
 }
 
-/**
- * The event's location and notes. A meet with no real address gets an empty
- * location (it was "Meet, , Unknown, Unknown Unknown"), and an unknown
- * weigh-in leaves its line out (it read "Weigh-in Time:  EDT"). The weigh-in
- * is labelled with the zone at the session's own date. Needs
- * `getMeetConfig(session.meet)` first.
- */
 export function calendarEventDetails(
   session: CalendarSession,
 ): { location: string; notes: string } {
@@ -197,8 +180,6 @@ export function calendarEventDetails(
   if (session.weighInTime.trim()) {
     notes.push(`Weigh-in Time: ${formatTimeWithZone(session.weighInTime, session.meet, session.date)}`);
   }
-  // "" rather than absent, so re-exporting clears the old bad location from
-  // an event MeetCal wrote before.
   return { location, notes: notes.join("\n") };
 }
 
@@ -240,11 +221,6 @@ function mapCalendarError(error: unknown): Error {
     default: "Could not add events to calendar. Please try again.",
   });
 
-  // Every expo-calendar rejection is an Error with a non-empty message, so
-  // returning `error.message` here made the copy above unreachable and toasted
-  // raw SDK text ("Cannot find calendar with id 17") at the user. Callers show
-  // `error.message` verbatim, so hand them the mapped copy and keep the
-  // original for the log.
   if (error instanceof Error) {
     console.error("Calendar operation failed:", error);
   }
@@ -321,12 +297,6 @@ export async function resolvePreferredAndroidCalendar(): Promise<CalendarDestina
   return selectedCalendar;
 }
 
-/**
- * One calendar event per destination calendar, meet, session and platform.
- * The calendar is part of the key: exporting to Home after Work must add the
- * session to Home, not update the Work copy, and switching back updates the
- * Work copy again.
- */
 export function calendarEventKey(
   session: Pick<CalendarSession, "meet" | "sessionNumber" | "platform">,
   calendarId: string,
@@ -334,15 +304,8 @@ export function calendarEventKey(
   return `${calendarId}|${session.meet}|${makeLookupKey(session.sessionNumber, session.platform)}`;
 }
 
-/**
- * Event ids the last store write failed to persist (a full AsyncStorage, say),
- * kept for this app session so a repeat export still updates those events
- * instead of adding them again. Cleared once a write succeeds, since that
- * write carried them.
- */
 let unpersistedEventIds: Record<string, string> = {};
 
-/** Test seam: forget event ids kept only in memory. */
 export function clearUnpersistedCalendarEventIds(): void {
   unpersistedEventIds = {};
 }
@@ -371,14 +334,11 @@ async function writeCalendarEventIds(ids: Record<string, string>): Promise<void>
     await AsyncStorage.setItem(CALENDAR_EVENT_IDS_KEY, JSON.stringify(ids));
     unpersistedEventIds = {};
   } catch (error) {
-    // The event exists; without its id a later export would add it again.
-    // Keep the ids in memory so this app session still updates it.
     unpersistedEventIds = { ...ids };
     console.warn("Calendar: could not store event ids; keeping them for this session", error);
   }
 }
 
-/** Whether the event MeetCal created earlier is still in a calendar. */
 async function calendarEventExists(eventId: string): Promise<boolean> {
   try {
     const event = await Calendar.getEventAsync(eventId);
@@ -390,19 +350,6 @@ async function calendarEventExists(eventId: string): Promise<boolean> {
 
 const calendarWritesOneAtATime = createWriteChain();
 
-/**
- * Write one event per session into `calendarId`. A session MeetCal already
- * added to that calendar, whose event the calendar can still find by the id it returned, has
- * that event updated instead, so exporting again after saving one more
- * session, or retrying after a partial failure, does not duplicate what is
- * already there, and a session whose time moved is corrected. (An event the
- * user moved to another calendar may get a new id on iOS, and an event saved
- * through Android's calendar editor has no stored id; those can still be
- * added again.)
- *
- * A failed session does not stop the batch. Throws (with the mapped copy)
- * only when nothing could be written.
- */
 export function createCalendarEventsToCalendar(
   sessions: CalendarSession[],
   calendarId: string,
@@ -440,9 +387,6 @@ async function writeCalendarEvents(
           await Calendar.updateEventAsync(existingId, eventInput);
           updated = true;
         } catch (updateError) {
-          // Its calendar became read-only, or it went between the two
-          // calls. Write a new event rather than failing this session on
-          // every export from now on.
           console.warn("Calendar: could not update the earlier event; adding it again", updateError);
         }
       }
@@ -450,8 +394,6 @@ async function writeCalendarEvents(
         result.updated += 1;
       } else {
         eventIds[key] = await Calendar.createEventAsync(calendarId, eventInput);
-        // Stored after every event, so a crash mid-batch cannot leave
-        // written events the next export would add again.
         await writeCalendarEventIds(eventIds);
         result.created += 1;
       }
@@ -473,11 +415,6 @@ async function writeCalendarEvents(
   return result;
 }
 
-/**
- * The toast for an export. `skipped` sessions never reached the calendar
- * (no schedule details), so they count against "Added N of M" like a failed
- * write does.
- */
 export function describeCalendarWrite(
   result: CalendarWriteResult,
   { skipped = 0, calendarTitle }: { skipped?: number; calendarTitle?: string } = {},

@@ -12,19 +12,19 @@ use crate::utils::names::{NameKind, not_found};
 use crate::utils::output;
 use crate::utils::stats::fold;
 
-/// Get full meet results for a given WSO.
 #[derive(Parser)]
 #[command(
     name = "wso",
     after_help = r#"Examples:
   meetcal wso "2026 Masters National Championships & National University Championships" --wso Carolina"#
 )]
+#[command(about = "Get full meet results for a given WSO")]
 pub struct WsoResultsArgs {
-    /// Meet to search for
+    #[arg(help = "Meet to search for")]
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub meet: String,
 
-    /// WSO to search for
+    #[arg(help = "WSO to search for")]
     #[arg(long, short = 'w', value_parser = crate::utils::filters::parse_name)]
     pub wso: String,
 }

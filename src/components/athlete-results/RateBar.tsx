@@ -7,10 +7,6 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
-/**
- * A slim rounded progress bar that animates once, on mount, to `rate` (0-100).
- * Used for the snatch / C&J make-rate summary. SVG-free so it stays cheap.
- */
 export function RateBar({ rate, color }: { rate: number; color: string }) {
   const colors = useAppColors();
   const progress = useSharedValue(0);
@@ -19,8 +15,6 @@ export function RateBar({ rate, color }: { rate: number; color: string }) {
   useEffect(() => {
     const clamped = Math.max(0, Math.min(100, rate));
     if (hasAnimatedRef.current) {
-      // Data refresh (e.g. cached results replaced by full history):
-      // update without replaying the fill animation.
       progress.value = clamped;
     } else {
       hasAnimatedRef.current = true;

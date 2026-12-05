@@ -189,3 +189,100 @@ mod tests {
         assert_eq!(sorted[0].name, "Alpha");
     }
 }
+
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use crate::fuzz_config::fuzz_config;
+    use proptest::prelude::*;
+
+    fn class() -> impl Strategy<Value = String> {
+        prop_oneof![
+            (1_u32..400, prop::sample::select(vec!["", "+", "kg", "+kg"]))
+                .prop_map(|(weight, suffix)| format!("{weight}{suffix}")),
+            (1_u32..400).prop_map(|weight| format!("+{weight}kg")),
+            ".{0,8}",
+        ]
+    }
+
+    fn shuffled<T: Clone + std::fmt::Debug>(
+        items: impl Strategy<Value = Vec<T>>,
+    ) -> impl Strategy<Value = (Vec<T>, Vec<T>)> {
+        items.prop_flat_map(|items| (Just(items.clone()), Just(items).prop_shuffle()))
+    }
+
+    proptest! {
+        #![proptest_config(fuzz_config())]
+
+        #[test]
+        fn filter_options_are_trimmed_sorted_and_unique_in_any_order(
+            (values, reordered) in shuffled(prop::collection::vec(".{0,8}", 0..16)),
+        ) {
+            let options = filter_options(values.iter().map(String::as_str));
+            prop_assert!(options.windows(2).all(|pair| pair[0] < pair[1]));
+            prop_assert!(options.iter().all(|option| !option.is_empty() && option.trim() == option));
+            for value in values.iter().map(|value| value.trim()).filter(|value| !value.is_empty()) {
+                prop_assert!(options.iter().any(|option| option == value));
+            }
+            prop_assert_eq!(filter_options(reordered.iter().map(String::as_str)), options);
+        }
+
+        #[test]
+        fn weight_class_options_are_ordered_and_unique_in_any_order(
+            (values, reordered) in shuffled(prop::collection::vec(class(), 0..16)),
+        ) {
+            let options = weight_class_options(values.iter().map(String::as_str));
+            let strictly_ordered = options
+                .windows(2)
+                .all(|pair| compare_weight_classes(&pair[0], &pair[1]) == Ordering::Less);
+            prop_assert!(strictly_ordered, "{options:?}");
+            prop_assert_eq!(weight_class_options(reordered.iter().map(String::as_str)), options);
+        }
+
+        #[test]
+        fn weight_classes_compare_as_a_total_order(left in class(), middle in class(), right in class()) {
+            prop_assert_eq!(compare_weight_classes(&left, &left), Ordering::Equal);
+            prop_assert_eq!(
+                compare_weight_classes(&left, &middle),
+                compare_weight_classes(&middle, &left).reverse()
+            );
+            prop_assert_eq!(compare_weight_classes(&left, &middle) == Ordering::Equal, left == middle);
+            if compare_weight_classes(&left, &middle) != Ordering::Greater
+                && compare_weight_classes(&middle, &right) != Ordering::Greater
+            {
+                prop_assert_ne!(compare_weight_classes(&left, &right), Ordering::Greater);
+            }
+        }
+
+        #[test]
+        fn sorting_rows_gives_the_same_order_of_values_from_any_starting_order(
+            (values, reordered) in shuffled(prop::collection::vec(
+                prop_oneof![any::<f64>(), -500.0_f64..500.0, Just(0.0), Just(-0.0)],
+                0..16,
+            )),
+            descending in any::<bool>(),
+        ) {
+            let direction = if descending { SortDirection::Descending } else { SortDirection::Ascending };
+            let sorted = |values: &[f64]| {
+                let mut rows: Vec<&f64> = values.iter().collect();
+                sort_numeric(&mut rows, |value| *value, direction);
+                rows.into_iter().map(|value| value.to_bits()).collect::<Vec<_>>()
+            };
+            let first = sorted(&values);
+            prop_assert_eq!(sorted(&reordered), first.clone());
+            let ordered = first.windows(2).all(|pair| {
+                let ordering = f64::from_bits(pair[0]).total_cmp(&f64::from_bits(pair[1]));
+                if descending { ordering != Ordering::Less } else { ordering != Ordering::Greater }
+            });
+            prop_assert!(ordered);
+            let texts: Vec<String> = values.iter().map(f64::to_string).collect();
+            let reordered_texts: Vec<String> = reordered.iter().map(f64::to_string).collect();
+            let sorted_text = |texts: &[String]| {
+                let mut rows: Vec<&String> = texts.iter().collect();
+                sort_text(&mut rows, String::as_str, direction);
+                rows.into_iter().cloned().collect::<Vec<_>>()
+            };
+            prop_assert_eq!(sorted_text(&texts), sorted_text(&reordered_texts));
+        }
+    }
+}

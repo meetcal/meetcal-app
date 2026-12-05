@@ -1,13 +1,3 @@
-//! `/submit-meet`: send MeetCal the schedule and start lists of a meet it
-//! does not cover yet.
-//!
-//! A signed-in user names the meet, gives its dates and picks 1 to 10 files.
-//! Each file is uploaded in turn to a one-time URL, then the meet is
-//! submitted with the files' storage ids (`convex/meetSubmissions.ts`), and
-//! the owner gets an email with a link to each file. The checks below are
-//! the server's (`convex/lib/meetSubmissions.ts`), made before anything is
-//! uploaded. The page needs a signed-in user but no subscription.
-
 use crate::components::signed_in::SignedInOnly;
 use crate::utils::api::{self, MeetSubmission, MeetSubmissionFile, MeetSubmissionOutcome};
 use futures::future::{AbortHandle, abortable};
@@ -16,40 +6,29 @@ use leptos::task::spawn_local;
 use std::collections::HashMap;
 use wasm_bindgen_futures::JsFuture;
 
-/// Files one submission may carry.
 pub const MAX_FILES: usize = 10;
-/// Largest file, in bytes (`File.size` is a float).
 pub const MAX_FILE_BYTES: f64 = 20.0 * 1024.0 * 1024.0;
-/// Longest meet name and file name, in characters, once trimmed.
 pub const MAX_MEET_NAME_CHARS: usize = 200;
 pub const MAX_FILE_NAME_CHARS: usize = 200;
-/// Schedules and start lists come as PDFs, photos, spreadsheets and Word
-/// documents: the server's `MEET_SUBMISSION_FILE_EXTENSIONS`.
 pub const FILE_EXTENSIONS: [&str; 12] = [
     "pdf", "jpg", "jpeg", "png", "heic", "heif", "webp", "xlsx", "xls", "csv", "doc", "docx",
 ];
-/// The file picker's `accept`: `FILE_EXTENSIONS`, each with its dot.
 pub const ACCEPT: &str = ".pdf,.jpg,.jpeg,.png,.heic,.heif,.webp,.xlsx,.xls,.csv,.doc,.docx";
 
-/// A picked file's name and size, all the checks need.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileInfo {
     pub name: String,
     pub size: f64,
 }
 
-/// A submission that passed the checks, trimmed as the server trims it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CheckedSubmission {
     pub meet_name: String,
     pub start_date: String,
     pub end_date: Option<String>,
-    /// Each file's trimmed name, in the order picked.
     pub file_names: Vec<String>,
 }
 
-/// A file name's extension, lowercase, or "" for none (also for a name that
-/// starts or ends with its only dot), as the server reads it.
 pub fn file_extension(name: &str) -> String {
     match name.rfind('.') {
         Some(dot) if dot > 0 && dot < name.len() - 1 => name[dot + 1..].to_lowercase(),
@@ -57,7 +36,6 @@ pub fn file_extension(name: &str) -> String {
     }
 }
 
-/// Why a picked file cannot be sent, if it cannot.
 pub fn file_problem(file: &FileInfo) -> Option<&'static str> {
     let name = file.name.trim();
     if name.is_empty() {
@@ -73,7 +51,6 @@ pub fn file_problem(file: &FileInfo) -> Option<&'static str> {
     }
 }
 
-/// Whether `value` is a real calendar date written `YYYY-MM-DD`.
 pub fn is_iso_date(value: &str) -> bool {
     let bytes = value.as_bytes();
     if bytes.len() != 10 || bytes.get(4) != Some(&b'-') || bytes.get(7) != Some(&b'-') {
@@ -100,8 +77,6 @@ pub fn is_iso_date(value: &str) -> bool {
     (1..=days).contains(&day)
 }
 
-/// Checks a submission before anything is uploaded: the server's checks, in
-/// its order, with messages for the form. `end_date` may be blank.
 pub fn check_submission(
     meet_name: &str,
     start_date: &str,
@@ -159,9 +134,6 @@ pub fn check_submission(
     })
 }
 
-/// The Content-Type a file is uploaded as: the browser's, or, when it has
-/// none (some browsers give HEIC photos or CSV files none), one from the
-/// file's extension.
 pub fn upload_content_type(name: &str, browser_type: &str) -> String {
     let browser_type = browser_type.trim();
     if !browser_type.is_empty() {
@@ -184,12 +156,10 @@ pub fn upload_content_type(name: &str, browser_type: &str) -> String {
     .to_owned()
 }
 
-/// What the page says while it uploads file `number` (from 1) of `total`.
 pub fn upload_progress(number: usize, total: usize) -> String {
     format!("Uploading {number} of {total}…")
 }
 
-/// A file's size for the list: "512 B", "340 KB", "1.2 MB".
 pub fn format_size(bytes: f64) -> String {
     if bytes < 1024.0 {
         format!("{} B", bytes.max(0.0).round())
@@ -216,7 +186,6 @@ pub fn SubmitMeetPage() -> impl IntoView {
     }
 }
 
-/// A file the user picked, with an id for its Remove button.
 #[derive(Clone)]
 struct PickedFile {
     id: u64,
@@ -224,11 +193,9 @@ struct PickedFile {
     info: FileInfo,
 }
 
-/// Where the form stands.
 #[derive(Clone, Debug, PartialEq)]
 enum Phase {
     Editing,
-    /// Uploading or submitting; what it is doing, for the status line.
     Working(String),
     Sent,
 }
@@ -269,8 +236,6 @@ fn SubmitMeetForm() -> impl IntoView {
                 }
             });
         }
-        // Cleared, so picking the same file again (after removing it) fires
-        // another change.
         input.set_value("");
         error.set(None);
     };
@@ -605,7 +570,6 @@ mod tests {
             .collect::<Vec<_>>()
             .join(",");
         assert_eq!(ACCEPT, accept);
-        // `convex/lib/meetSubmissions.ts` is the source of truth.
         let server = include_str!("../../../convex/lib/meetSubmissions.ts");
         let listed = FILE_EXTENSIONS
             .iter()
@@ -677,7 +641,6 @@ mod tests {
             check("   ", "2026-11-14", "", &files).unwrap_err(),
             "Enter the meet’s name."
         );
-        // Characters, not bytes: 200 accented letters are fine.
         assert!(check(&"é".repeat(200), "2026-11-14", "", &files).is_ok());
         assert_eq!(
             check(&"x".repeat(201), "2026-11-14", "", &files).unwrap_err(),
@@ -764,7 +727,6 @@ mod tests {
         );
         assert_eq!(file_problem(&file(&long[1..], 1.0)), None);
 
-        // The first file with a problem is named in the form's error.
         assert_eq!(
             check(
                 "Meet",

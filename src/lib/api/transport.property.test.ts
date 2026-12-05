@@ -2,12 +2,6 @@ import * as fc from 'fast-check';
 
 import { CONVEX_TRANSIENT_MESSAGE, convexTransport, TransportRequestError, type ApiCall } from './transport';
 
-/**
- * `toTransportError`'s rules (the doc comment in transport.ts), checked
- * through `convexTransport` against generated HTTP answers: the
- * `ConvexHttpClient` calls global `fetch`, stubbed here per case.
- */
-
 type StubResponse = { ok: boolean; status: number; text: () => Promise<string>; json: () => Promise<unknown> };
 
 const realFetch = global.fetch;
@@ -20,7 +14,6 @@ afterEach(() => {
   global.fetch = realFetch;
 });
 
-/** Messages a body can carry. None names `ArgumentValidationError`; that rule has its own property. */
 const MESSAGES = [
   '[Request ID: 1] Server Error',
   'Uncaught Error: boom',
@@ -33,7 +26,6 @@ const MESSAGES = [
 
 const messageArb = fc.oneof(fc.constantFrom(...MESSAGES), fc.string({ maxLength: 20 }));
 
-/** A 4xx/5xx body: Convex's `{ code, message }`, other JSON, or a page that is not JSON. */
 type Body = { kind: 'convex'; code: string } | { kind: 'json' } | { kind: 'text' };
 
 const bodyArb = fc.oneof(
@@ -96,8 +88,6 @@ describe('convexTransport error classification (properties)', () => {
   });
 
   it('leaves every other HTTP failure as the network error, carrying the body', async () => {
-    // A public call's 4xx, a 4xx whose body is not Convex's JSON (a proxy or
-    // captive portal), 408/429 and gateway errors are retried, not refusals.
     await fc.assert(
       fc.asyncProperty(
         callArb,

@@ -1,5 +1,4 @@
 #![cfg(test)]
-//! Date options are parsed before any request, so a bad value names the option and the format.
 
 use clap::Parser;
 use meetcal::parser::{Cli, Commands};
@@ -61,6 +60,5 @@ fn schedule_takes_the_date_as_its_table_shows_it() {
 
 #[test]
 fn the_results_export_is_gone() {
-    // `results` exported every result in a range; MeetCal no longer offers that.
     assert!(Cli::try_parse_from(["meetcal", "results", "--year", "2025"]).is_err());
 }

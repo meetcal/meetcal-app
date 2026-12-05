@@ -23,16 +23,6 @@ import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 
 const OFFLINE_DATA_ROUTE = "/schedule-toolbar/offline-data";
 
-/**
- * Gated by the shared `SubscriptionGate`, like every other premium screen.
- * This screen used to gate itself: an unknown entitlement showed the paywall
- * to a subscriber offline, and every background refresh (`isLoading` on the
- * post-launch check, each reconnect and CustomerInfo update) blanked it
- * behind a full-screen spinner, losing the scroll position mid-use. The
- * paywall renders inline, so it cannot read `from` from the route; without
- * it a signed-out user signing in (or closing the paywall) lands on the
- * schedule tab instead of back here.
- */
 export default function OfflineDataScreen() {
   return (
     <SubscriptionGate from={OFFLINE_DATA_ROUTE} feature="offline-data">
@@ -60,8 +50,6 @@ function OfflineDataContent() {
     confirmRefreshAll,
     confirmDeleteAll,
   } = useOfflineData();
-  // A row cannot say whether it is downloaded until the statuses are read,
-  // so its tap (download or remove) waits for them, and so does Refresh All.
   const rowsDisabled = isRefreshingAll || isDeletingAll || statusesLoad !== "loaded";
 
   if (isMeetLoading) {
@@ -76,8 +64,6 @@ function OfflineDataContent() {
           },
         ]}
       >
-        {/* The full header below is not rendered yet: without this the
-            spinner had no Back button. */}
         <FallbackHeader title="Offline Data" />
         <ActivityIndicator size="large" color={colors.link} />
       </ThemedView>
@@ -93,9 +79,6 @@ function OfflineDataContent() {
           ...stackHeaderOptions(colors),
           ...SLIDE_IN_FROM_RIGHT,
           title: "Offline Data",
-          // Native UIBarButtonItems on iOS so they move into iPhone Duo's
-          // vertical bar. Native items can't host a spinner, so in-flight state
-          // is the standard dimmed/disabled treatment instead.
           ...(Platform.OS === "ios"
             ? {
                 unstable_headerRightItems: () => [

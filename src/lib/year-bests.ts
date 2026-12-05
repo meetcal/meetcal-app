@@ -17,12 +17,6 @@ export function emptyBests(): AthleteBests {
   return { snatch_best: null, cj_best: null, total: null };
 }
 
-/**
- * The bests one result row shows. A recorded total is used as-is: 0 is how a
- * bomb-out is recorded, so it means "no total", never snatch + C&J (that made
- * an 80 kg snatch with three missed C&Js read as an 80 kg total). Only a row
- * with no total at all gets one summed, and only from two made lifts.
- */
 export function deriveRowBests(row: Partial<ResultRowLifts>): AthleteBests {
   const snatch = maxSuccessfulAttempt([row.snatch_best, row.snatch1, row.snatch2, row.snatch3]);
   const cj = maxSuccessfulAttempt([row.cj_best, row.cj1, row.cj2, row.cj3]);
@@ -41,7 +35,6 @@ function maxNullable(a: number | null, b: number | null): number | null {
   return Math.max(a, b);
 }
 
-/** Each lift's best across the rows (all-null for none). */
 export function deriveBestsFromResults(rows: readonly Partial<ResultRowLifts>[]): AthleteBests {
   let bests = emptyBests();
   for (const row of rows) {
@@ -55,7 +48,6 @@ export function deriveBestsFromResults(rows: readonly Partial<ResultRowLifts>[])
   return bests;
 }
 
-/** Bests from the athlete's most recent meet only (the newest date's rows of that meet). */
 export function deriveMostRecentMeetBests(rows: readonly AthleteMeetResult[]): AthleteBests {
   if (rows.length === 0) return emptyBests();
   const latest = rows.reduce((newest, r) => ((r.date ?? "") > (newest.date ?? "") ? r : newest));
@@ -64,12 +56,6 @@ export function deriveMostRecentMeetBests(rows: readonly AthleteMeetResult[]): A
   );
 }
 
-/**
- * Bests from downloaded results with the same meaning as an online answer:
- * the rows inside the year-bests window (an undated row counts as inside),
- * else the most recent meet. Result dates are calendar dates, compared as
- * `YYYY-MM-DD` strings, never through `new Date`.
- */
 export function deriveDownloadedBests(
   rows: readonly AthleteMeetResult[],
   cutoffDate: string = getHistoryCutoffDate(YEAR_BESTS_YEARS),
@@ -81,7 +67,6 @@ export function deriveDownloadedBests(
   return recent.length > 0 ? deriveBestsFromResults(recent) : deriveMostRecentMeetBests(rows);
 }
 
-/** API bests (0 for none) in the stored, nullable form. */
 function fromApiBests(row: { bestSnatch: number; bestCJ: number; bestTotal: number }): AthleteBests {
   return {
     snatch_best: row.bestSnatch > 0 ? row.bestSnatch : null,
@@ -95,13 +80,6 @@ export type AthleteBestsLookup = {
   unanswered: string[];
 };
 
-/**
- * Looks the names up and stores the answers. The one writer of looked-up
- * bests (the meet package stores window bests with real numbers only, which
- * is the first step of this rule). Rejects, storing nothing, when the window
- * lookup fails. A failed write is logged, not thrown: it only costs the next
- * view a lookup.
- */
 export async function lookUpAthleteBests(names: readonly string[]): Promise<AthleteBestsLookup> {
   const uniqueNames = Array.from(new Set(names.filter(Boolean)));
   const answered: Record<string, AthleteBests> = {};

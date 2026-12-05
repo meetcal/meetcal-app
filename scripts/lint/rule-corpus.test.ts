@@ -1,0 +1,108 @@
+import { lintProbes, type LintFinding, type LintProbe } from './oxlint-probe';
+
+const LINT_TIMEOUT_MS = 120_000;
+
+type CorpusEntry = { rule: string; file: string; violation: string; clean: string };
+
+const CORPUS: CorpusEntry[] = [
+  {
+    rule: 'meetcal-comments/no-comments',
+    file: 'src/lib/corpus/comments.ts',
+    violation: '// explains the next line\nexport const answer = 42;\n',
+    clean:
+      '/**\n * @jest-environment-options {"deviceTimeZone": "America/Los_Angeles"}\n */\n/// <reference types="node" />\n// oxlint-disable-next-line no-var -- probing a suppression that carries its reason\nexport const answer = 42;\n',
+  },
+  {
+    rule: 'meetcal-casts/no-cast-through-unknown',
+    file: 'src/lib/corpus/doubleCast.ts',
+    violation: 'declare const value: string;\nexport const count = value as unknown as number;\n',
+    clean: 'declare const value: string;\nexport const count = Number(value);\n',
+  },
+  {
+    rule: 'meetcal-casts/no-json-parse-cast',
+    file: 'convex/lib/corpus/jsonCast.ts',
+    violation: 'export const parsed = JSON.parse("{}") as { a: number };\n',
+    clean: 'export const parsed: unknown = JSON.parse("{}");\n',
+  },
+  {
+    rule: 'meetcal-network/no-whole-request-timeout',
+    file: 'src/lib/corpus/timeout.ts',
+    violation: 'export const signal = AbortSignal.timeout(5000);\n',
+    clean: 'export const controller = new AbortController();\n',
+  },
+  {
+    rule: 'meetcal-network/no-whole-request-timeout',
+    file: 'src/lib/corpus/timerAbort.ts',
+    violation: 'const controller = new AbortController();\nsetTimeout(() => controller.abort(), 5000);\nexport { controller };\n',
+    clean: 'const controller = new AbortController();\nsetTimeout(() => console.log(controller.signal.aborted), 5000);\nexport { controller };\n',
+  },
+  {
+    rule: 'eslint/no-restricted-properties',
+    file: 'convex/corpus/collect.ts',
+    violation: 'declare const query: { collect(): Promise<unknown[]>; take(n: number): Promise<unknown[]> };\nexport const rows = query.collect();\n',
+    clean: 'declare const query: { collect(): Promise<unknown[]>; take(n: number): Promise<unknown[]> };\nexport const rows = query.take(10);\n',
+  },
+  {
+    rule: 'meetcal-layers/lib-below-ui',
+    file: 'src/utils/corpus/layer.ts',
+    violation: "import { Button } from '@/components/ui/Button';\nexport { Button };\n",
+    clean: "export { formatDate } from '@/utils/dateTime';\n",
+  },
+  {
+    rule: 'convex/require-args-validator',
+    file: 'convex/corpus/argsValidator.ts',
+    violation: "import { mutation } from '../_generated/server';\nexport const f = mutation({ handler: async (ctx, args: { a: string }) => args.a });\n",
+    clean: "import { v } from 'convex/values';\nimport { mutation } from '../_generated/server';\nexport const f = mutation({ args: { a: v.string() }, handler: async (ctx, args) => args.a });\n",
+  },
+  {
+    rule: 'convex/no-filter-in-query',
+    file: 'convex/corpus/filterInQuery.ts',
+    violation: "declare const ctx: { db: { query(table: string): { filter(f: (q: unknown) => unknown): { first(): unknown } } } };\nexport const row = ctx.db.query('meets').filter(() => true).first();\n",
+    clean: "declare const ctx: { db: { query(table: string): { take(n: number): unknown } } };\nexport const rows = ctx.db.query('meets').take(1);\n",
+  },
+  {
+    rule: 'react-jsx-layout/jsx-max-props-per-line',
+    file: 'src/components/corpus/Props.tsx',
+    violation: 'declare const X: (props: Record<string, number>) => null;\nexport const y = <X a={1} b={2} c={3} d={4} />;\n',
+    clean: 'declare const X: (props: Record<string, number>) => null;\nexport const y = (\n  <X\n    a={1}\n    b={2}\n    c={3}\n    d={4}\n  />\n);\n',
+  },
+  {
+    rule: 'react-native/no-color-literals',
+    file: 'src/components/corpus/Colors.tsx',
+    violation: "import { StyleSheet } from 'react-native';\nexport const styles = StyleSheet.create({ box: { color: '#fff' } });\n",
+    clean: "import { StyleSheet } from 'react-native';\nconst WHITE = '#fff';\nexport const styles = StyleSheet.create({ box: { color: WHITE } });\n",
+  },
+];
+
+const probesOf = (entry: CorpusEntry, index: number): [LintProbe, LintProbe] => {
+  const cleanFile = entry.file.replace(/(\.[a-z]+)$/, `Clean${index}$1`);
+  return [
+    { file: entry.file.replace(/(\.[a-z]+)$/, `${index}$1`), source: entry.violation },
+    { file: cleanFile, source: entry.clean },
+  ];
+};
+
+const ruleFindings = (findings: readonly LintFinding[], file: string, rule: string) =>
+  findings.filter((finding) => finding.file === file && finding.ruleId === rule);
+
+describe('the lint rule corpus', () => {
+  const pairs = CORPUS.map(probesOf);
+  let findings: LintFinding[] = [];
+
+  beforeAll(async () => {
+    findings = await lintProbes(pairs.flat());
+  }, LINT_TIMEOUT_MS);
+
+  it('parses every probe', () => {
+    expect(findings.filter((finding) => finding.ruleId === 'parse')).toEqual([]);
+  });
+
+  it.each(CORPUS.map((entry, index) => [entry.rule, entry.file, index] as const))(
+    '%s reports its planted violation in %s and passes its clean twin',
+    (rule, _file, index) => {
+      const [violation, clean] = pairs[index]!;
+      expect(ruleFindings(findings, violation.file, rule)).not.toEqual([]);
+      expect(ruleFindings(findings, clean.file, rule)).toEqual([]);
+    },
+  );
+});

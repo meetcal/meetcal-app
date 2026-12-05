@@ -84,7 +84,6 @@ describe("useScheduleTimedSessions follows the background schedule sync (#397)",
     await flush();
     expect(itemAt(captured, 0).startTime).toBe("9:00 AM");
 
-    // The meet director moves session 12; the 5-minute sync picks it up.
     mockFetchSchedule.mockResolvedValue(scheduleAt("11:00 AM"));
     await act(async () => {
       await new SyncManager(MEET).syncIfNeeded();

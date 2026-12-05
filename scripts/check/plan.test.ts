@@ -27,7 +27,20 @@ describe('planChecks', () => {
       '.gitignore',
     ]);
     expect(plan.suites).toEqual([]);
+    expect(checkSteps(plan).map((step) => step.name)).toEqual(['Comments']);
+  });
+
+  it('runs nothing at all for documentation alone', () => {
+    const plan = planChecks(['README.md', 'docs/testing.md']);
     expect(checkSteps(plan)).toEqual([]);
+  });
+
+  it('audits the dependencies of each manifest that changes', () => {
+    expect(planChecks(['bun.lock']).audits).toEqual(['js']);
+    expect(planChecks(['web/Cargo.lock', 'cli/Cargo.toml']).audits).toEqual(['web', 'cli']);
+    expect(planChecks(['src/utils/time.ts']).audits).toEqual([]);
+    const audit = checkSteps(planChecks(['package.json'])).find((step) => step.name === 'JS dependency audit');
+    expect(audit?.command).toEqual(expect.arrayContaining(['bun', 'audit', '--audit-level=high', '--ignore', 'GHSA-37g9-w4hg-h9qr']));
   });
 
   it('runs the app suite for app, backend and shared config changes', () => {
@@ -37,15 +50,18 @@ describe('planChecks', () => {
       'convex-tests/views.property.test.ts',
       'widget/build.gradle',
       'plugins/ios-app-intents/MeetCalAPI.swift',
-      'jest/fast-check-config.js',
       'package.json',
       'bun.lock',
       'app.config.js',
       'fingerprint.config.js',
       'jest.setup.js',
-      'eslint.config.js',
+      'oxlint.config.ts',
+      'lint-casts.cjs',
+      'comment-policy.cjs',
+      'knip.json',
       'scripts/usamw-results.ts',
       '.codex/skills/review-code-performance-tests/scripts/report-coverage-gaps.ts',
+      '.codex/skills/merge-and-deploy/scripts/function-spec-diff.ts',
     ]) {
       expect(suites([path])).toEqual(['app']);
     }
@@ -55,6 +71,8 @@ describe('planChecks', () => {
     expect(suites(['web/src/utils/api/mod.rs'])).toEqual(['web']);
     expect(suites(['cli/src/commands/meets.rs'])).toEqual(['cli']);
     expect(suites(['web/src/main.rs', 'cli/Cargo.toml', 'src/utils/time.ts'])).toEqual(['app', 'web', 'cli']);
+    expect(suites(['cli/src/fuzz_config.rs'])).toEqual(['web', 'cli']);
+    expect(suites(['jest/fast-check-config.js'])).toEqual(['app', 'web', 'cli']);
   });
 
   it('runs the app, website and CLI suites for a wire fixture, which all three read', () => {
@@ -87,18 +105,22 @@ describe('planChecks', () => {
 
 describe('checkSteps', () => {
   it('runs the app gate in its documented order', () => {
-    expect(names({ suites: ['app'], reason: '' })).toEqual([
+    expect(names({ suites: ['app'], audits: [], comments: true, reason: '' })).toEqual([
+      'Comments',
       'App lint',
       'App typecheck',
       'Convex typecheck',
+      'Unused exports',
+      'Chaos coverage',
       'App tests and coverage',
+      'Convex simulation',
       'Coverage gaps',
       'Duplicate code',
     ]);
   });
 
   it('gives app tests a longer default timeout on the shared machine than CI gives them', () => {
-    const tests = checkSteps({ suites: ['app'], reason: '' }).find((step) => step.name === 'App tests and coverage');
+    const tests = checkSteps({ suites: ['app'], audits: [], comments: false, reason: '' }).find((step) => step.name === 'App tests and coverage');
     expect(tests?.command).toEqual(['bun', 'run', 'test:coverage', '--testTimeout=20000']);
     expect(LOCAL_GATE_TEST_TIMEOUT_MS).toBeGreaterThan(5_000);
   });
@@ -111,7 +133,7 @@ describe('checkSteps', () => {
   });
 
   it("runs the website's and CLI's Cargo gates in their own folders, as CI does", () => {
-    const steps = checkSteps({ suites: ['web', 'cli'], reason: '' });
+    const steps = checkSteps({ suites: ['web', 'cli'], audits: [], comments: false, reason: '' });
     expect(steps.map((step) => [step.name, step.cwd])).toEqual([
       ['Website format', 'web'],
       ['Website clippy', 'web'],
@@ -121,12 +143,11 @@ describe('checkSteps', () => {
       ['CLI tests', 'cli'],
       ['Duplicate code', undefined],
     ]);
-    // Through mise in the folder, so its pinned Rust and mbx apply.
     expect(itemAt(steps, 1).command).toEqual(['mise', 'exec', '--', 'cargo', 'clippy', '--all-targets', '--locked', '--', '-D', 'warnings']);
   });
 
   it('reports duplicated code across all four surfaces whenever any suite runs, failing above the ceiling', () => {
-    const step = checkSteps({ suites: ['cli'], reason: '' }).at(-1);
+    const step = checkSteps({ suites: ['cli'], audits: [], comments: false, reason: '' }).at(-1);
     expect(step?.name).toBe('Duplicate code');
     expect(step?.command).toEqual(expect.arrayContaining(['--threshold', '1', 'src', 'convex', 'web/src', 'cli/src']));
   });

@@ -57,22 +57,10 @@ export type DataWidgetPayload = {
 
 export const WIDGET_SETTINGS_STORAGE_KEY = "meetcal.widgetSettings";
 
-/**
- * `maxRows` is display-only metadata the native widget honours
- * (`SavedWidget.swift` renders `min(maxRows, 3)` on medium, `maxRows`
- * otherwise). It is *not* a bound on what we serialize.
- */
 export const QUALIFYING_TOTALS_WIDGET_MAX_ROWS = 10;
 export const STANDARDS_WIDGET_MAX_ROWS = 10;
 export const INTL_RANKINGS_WIDGET_MAX_ROWS = 7;
 
-/**
- * The bound on rows actually serialized across the bridge, so a widget refresh
- * costs the same whether the selected age group has eight weight classes or
- * the whole federation's. International rankings already capped here; the
- * qualifying-totals and standards payloads did not, and shipped every matching
- * row into a widget that can render ten.
- */
 export const WIDGET_PAYLOAD_ROW_LIMIT = 20;
 
 export const defaultWidgetSettings: WidgetSettings = {
@@ -135,13 +123,6 @@ function readEnum<T extends string>(
   return allowed.find((option) => option === value) ?? fallback;
 }
 
-/**
- * Narrows stored widget settings instead of `as Partial<WidgetSettings>`-ing
- * them past `JSON.parse`. The old spread copied whatever was on disk straight
- * into the payload, so a hand-edited or migrated value ("M" for a gender, a
- * string where a section object belongs) reached the native widget as a lookup
- * key that matches nothing and rendered an empty widget with no explanation.
- */
 export function mergeWidgetSettings(value: unknown): WidgetSettings {
   const qualifyingTotals = readSection(value, "qualifyingTotals");
   const standards = readSection(value, "standards");
@@ -312,7 +293,6 @@ export type DataWidgetSourceData = {
   intlRankings: IntlRanking[];
 };
 
-/** All three payloads for one set of settings, keyed as the native side reads them. */
 export function buildDataWidgetPayloads(
   data: DataWidgetSourceData,
   settings: WidgetSettings,
@@ -330,7 +310,6 @@ export function buildDataWidgetPayloads(
   };
 }
 
-/** Subtitle the data widgets show a user without the premium entitlement. */
 export const LOCKED_DATA_WIDGET_SUBTITLE = "Subscription required";
 
 function lockedPayload(
@@ -343,20 +322,12 @@ function lockedPayload(
     title,
     subtitle: LOCKED_DATA_WIDGET_SUBTITLE,
     emptyMessage: `Subscribe in MeetCal to see ${noun}.`,
-    // The premium screen itself: its `SubscriptionGate` shows the paywall and,
-    // after a purchase, the data the widget was asking for.
     linkURL: createAppDeepLink(path),
     maxRows,
     rows: [],
   };
 }
 
-/**
- * What the data widgets show a user without the premium entitlement: the
- * tables are premium in the app (each screen is behind `SubscriptionGate`),
- * so the home screen must not show them either. No rows, and a tap opens the
- * premium screen, which shows the paywall.
- */
 export function buildLockedDataWidgetPayloads(): DataWidgetPayloads {
   return {
     qualifyingTotals: lockedPayload(
@@ -382,26 +353,14 @@ export function buildLockedDataWidgetPayloads(): DataWidgetPayloads {
 
 let dataWidgetWriteCount = 0;
 
-/**
- * Bumped by every `syncDataWidgets` write and by `markDataWidgetCommitStarted`.
- * A background refresh records it before its fetches and skips its settings
- * save and widget write when it changed, so a refresh that started before the
- * user applied new filters cannot overwrite them.
- */
 export function getDataWidgetWriteCount(): number {
   return dataWidgetWriteCount;
 }
 
-/**
- * The settings screen calls this before it persists new filters (it syncs the
- * widget only after the save resolves), so a background refresh that is about
- * to save healed filters yields instead of racing the user's save.
- */
 export function markDataWidgetCommitStarted(): void {
   dataWidgetWriteCount += 1;
 }
 
-/** True when the platform has the native data-widget writer. */
 export function isDataWidgetModuleAvailable(): boolean {
   if (Platform.OS !== "ios" && Platform.OS !== "android") return false;
   return typeof NativeModules.SavedWidget?.updateDataWidgets === "function";
@@ -420,15 +379,6 @@ export function syncDataWidgets(payloads: DataWidgetPayloads) {
   module.updateDataWidgets(JSON.stringify(payloads));
 }
 
-/**
- * Mirrors the app's premium entitlement next to the widget payloads
- * (`WIDGET_STORAGE_KEYS.entitlementHint`), where Siri reads it: the App
- * Intents run without the JS app, so this is how they apply the same soft
- * gate. Unknown (`null`) writes nothing and keeps the last known answer, as
- * the in-app gate does; the native side reads an absent key as not
- * subscribed. A binary without the method (an OTA ahead of the native build)
- * skips the write.
- */
 export function syncPremiumEntitlementHint(isSubscribed: boolean | null): void {
   if (isSubscribed === null) return;
   if (Platform.OS !== "ios" && Platform.OS !== "android") return;
@@ -457,17 +407,6 @@ function formatGender(gender: string) {
   return gender === "men" ? "Men" : "Women";
 }
 
-/**
- * Filter policy for the widget settings screen.
- *
- * This used to live in closures declared after `WidgetSettingsScreen`'s
- * `return`, reading component state directly. That put the widget's option and
- * healing policy in a screen with no way to test it, and made the settings
- * screen the second owner of rules the payload builders above already imply.
- * Everything below is a pure function of the fetched data plus the stored
- * settings.
- */
-
 const OPTION_COLLATOR_OPTIONS: Intl.CollatorOptions = { sensitivity: "base" };
 
 function compareOptionLabels(left: string, right: string): number {
@@ -481,11 +420,8 @@ function sortedUnique<T extends string>(values: readonly (T | undefined | null)[
 }
 
 export type WidgetFilterOptions = {
-  /** Qualifying-total events, e.g. "Nationals". */
   events: string[];
-  /** Meets that international rankings exist for. */
   rankingMeets: string[];
-  /** Genders that international rankings exist for. */
   rankingGenders: IntlRanking["gender"][];
 };
 
@@ -540,17 +476,6 @@ function pickOption<T extends string>(
   return options[0] ?? current;
 }
 
-/**
- * Heals stored settings against the options the freshly fetched data actually
- * offers, and returns `settings` itself when nothing needed healing so callers
- * can use referential equality.
- *
- * A stored meet that is no longer offered is defaulted the same way a stored
- * event is. Only defaulting when the value is *empty* left last season's meet
- * in place forever, and `hasResolvedWidgetFilters` then refused to sync — so
- * the rankings widget silently stopped updating with no way back except
- * re-picking the filter by hand.
- */
 export function normalizeWidgetSettings(
   settings: WidgetSettings,
   totalsData: QualifyingTotalsData,
@@ -561,8 +486,6 @@ export function normalizeWidgetSettings(
     intlRankings,
   );
 
-  // A stored event that is gone (a season's set renamed or retired) heals to
-  // the newest season's Nationals, as the screen opens on, not the oldest set.
   const event = pickOption(
     settings.qualifyingTotals.event,
     events,
@@ -594,12 +517,6 @@ export function normalizeWidgetSettings(
   return areWidgetSettingsEqual(settings, normalized) ? settings : normalized;
 }
 
-/**
- * True when every stored filter resolves against the fetched data, i.e. the
- * payloads built from these settings describe something real. The auto-sync
- * path uses this so a half-loaded screen never overwrites a good widget with
- * an empty one.
- */
 export function hasResolvedWidgetFilters(
   settings: WidgetSettings,
   totalsData: QualifyingTotalsData,
@@ -628,13 +545,6 @@ export function hasResolvedWidgetFilters(
   );
 }
 
-/**
- * Whether the Widget Settings screen may write payloads built from what it
- * loaded. Every commit, the background one and the ones a tap starts, goes
- * through this: a screen whose data is still loading, failed (the resource
- * then holds its empty initial value), or does not resolve the filters would
- * otherwise overwrite good widgets with empty ones.
- */
 export function canSyncDataWidgets(state: {
   loading: boolean;
   error: unknown;

@@ -1,13 +1,10 @@
-# dependencies
 node_modules/
 REFACTORING_PLAN.md
-# Expo
 .expo/
 dist/
 web-build/
 expo-env.d.ts
 
-# Native
 *.orig.*
 ios/
 android/
@@ -35,25 +32,19 @@ android/
 .agents/
 
 playstore.json
-# Metro
 .metro-health-check*
 
-# debug
 npm-debug.*
 yarn-debug.*
 yarn-error.*
 
-# macOS
 .DS_Store
 *.pem
 
-# local env files
 .env*.local
 
-# typescript
 *.tsbuildinfo
 
-# jest
 coverage/
 
 app-example
@@ -61,9 +52,10 @@ app-example
 .env
 steps.md
 
-# Credentials
 credentials.json
 
 push-notification-send.md
 .env.local
 .direnv/
+.mutation/
+reports/

@@ -82,7 +82,6 @@ describe('accessPassFor', () => {
     const first = accessPassFor('results:byNames');
     jest.advanceTimersByTime(ACCESS_PASS_TIMEOUT_MS);
     await expect(first).resolves.toBeUndefined();
-    // A read while the slow fetch still runs does not wait out a new timeout.
     await expect(accessPassFor('results:byNames')).resolves.toBeUndefined();
     resolve(pass('late'));
     await Promise.resolve();
@@ -154,7 +153,6 @@ describe('a source that is not ready yet (Clerk loading)', () => {
     const first = accessPassFor('results:byNames');
     jest.advanceTimersByTime(ACCESS_PASS_TIMEOUT_MS);
     await expect(first).resolves.toBeUndefined();
-    // The server refused the read sent without a pass: its retry waits again.
     const retry = accessPassFor('results:byNames', {}, { retry: true });
     await flush();
     resolve(pass('late'));

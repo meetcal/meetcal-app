@@ -17,11 +17,6 @@ describe("timezone utilities", () => {
     });
 
     it("parses 12-hour times that carry seconds", () => {
-      // Regression: the 24-hour branch already allowed optional seconds and
-      // `formatTo12Hour` in data/meets/config.ts has an explicit branch for
-      // this shape, but the AM/PM branch rejected it. `formatApiTime` swallows
-      // the throw and returns "", so a session with `start_time: "9:00:00 AM"`
-      // rendered a blank start time and was skipped by lib/next-session.
       expect(parseClockTime("9:00:00 AM")).toEqual({ hour: 9, minute: 0 });
       expect(parseClockTime("12:30:45 PM")).toEqual({ hour: 12, minute: 30 });
       expect(parseClockTime("12:00:00 AM")).toEqual({ hour: 0, minute: 0 });
@@ -88,10 +83,6 @@ describe("timezone utilities", () => {
     });
 
     it("rejects calendar dates that do not exist instead of rolling them into another day", () => {
-      // `Date.UTC` silently normalises these (Feb 29 2026 -> Mar 1, month 0 ->
-      // the previous December). A session carrying one would get a reminder on
-      // the wrong day, and a month-0 date lands in the past, which the
-      // auto-unsave prune treats as "already started" and deletes.
       for (const date of ["2026-02-29", "2026-02-30", "2026-04-31", "2026-13-01", "2026-00-10", "2026-06-00"]) {
         expect(() => convertZonedLocalToUTC(date, "10:00 AM", "America/New_York")).toThrow(
           `Invalid date: ${date}`,
@@ -136,19 +127,12 @@ describe("timezone utilities", () => {
     });
 
     it("returns a whole-minute offset for an instant between minutes", () => {
-      // Also found by the meetcal-api mapper property: a meet with no start date
-      // is read at "now", and a UTC offset of 5.00504 hours came back.
       expect(
         getOffsetMinutesAtInstant("America/Chicago", new Date("2026-06-20T15:00:18.144Z")),
       ).toBe(-300);
     });
   });
 
-  // Regression: `hour12: false` is not a promise of a 0-23 clock. Pre-2021
-  // ECMA-402 resolved it to `h24` for en-US, which prints midnight as hour 24
-  // on the same calendar day, and the app runs on whatever ICU the device
-  // ships rather than on V8. Node uses `h23`, so the only way to exercise the
-  // other branch is to stand in an h24 formatter.
   describe("on an ICU build that resolves hour12:false to h24", () => {
     const RealDateTimeFormat = Intl.DateTimeFormat;
 
@@ -189,8 +173,6 @@ describe("timezone utilities", () => {
     it("still reports the real offset at meet-local midnight", () => {
       const tz = loadWithH24Formatter();
 
-      // 2026-06-20T06:00Z is exactly 00:00 in Denver (MDT, UTC-6). Reading
-      // that as hour 24 makes the offset come back +1080 instead of -360.
       expect(
         tz.getOffsetMinutesAtInstant(
           "America/Denver",
@@ -202,9 +184,6 @@ describe("timezone utilities", () => {
     it("still resolves a midnight session on a DST fall-back day", () => {
       const tz = loadWithH24Formatter();
 
-      // 2026-11-01 is New York's fall-back day, so midnight is still EDT
-      // (UTC-4). With hour 24 the correct candidate fails the exact-match
-      // check and the nearest-wall-clock fallback picks 01:00 EDT instead.
       expect(
         tz
           .convertZonedLocalToUTC("2026-11-01", "12:00 AM", "America/New_York")
@@ -275,7 +254,6 @@ describe("parts formatter cache", () => {
     for (const zone of zones.slice(1)) tz.getOffsetMinutesAtInstant(zone, instant);
     expect(constructed).toBe(zones.length);
 
-    // The first zone was the oldest entry and has been evicted; the newest is still held.
     tz.getOffsetMinutesAtInstant(itemAt(zones, -1), instant);
     expect(constructed).toBe(zones.length);
     tz.getOffsetMinutesAtInstant(itemAt(zones, 0), instant);
@@ -283,9 +261,6 @@ describe("parts formatter cache", () => {
   });
 });
 
-// Meets outside the US carry their own IANA zone. This file runs on the
-// default Pacific/Auckland device zone (jest/device-timezone-environment.js),
-// so none of these can pass by reading the device's offset.
 describe("zones outside the US", () => {
   const at = (date: string, time: string, zone: string) =>
     convertZonedLocalToUTC(date, time, zone).toISOString();
@@ -303,7 +278,6 @@ describe("zones outside the US", () => {
     expect(at("2026-06-20", "9:00 AM", "Asia/Tokyo")).toBe("2026-06-20T00:00:00.000Z");
     expect(at("2026-06-20", "10:00 AM", "Asia/Kolkata")).toBe("2026-06-20T04:30:00.000Z");
     expect(at("2026-06-20", "10:00 AM", "Asia/Kathmandu")).toBe("2026-06-20T04:15:00.000Z");
-    // UTC+14: the wall clock is the day before in UTC.
     expect(at("2026-06-20", "9:00 AM", "Pacific/Kiritimati")).toBe("2026-06-19T19:00:00.000Z");
     expect(at("2026-06-20", "9:00 AM", "Europe/London")).toBe("2026-06-20T08:00:00.000Z");
   });
@@ -315,7 +289,6 @@ describe("zones outside the US", () => {
   });
 
   it("keeps southern-hemisphere daylight time the right way round", () => {
-    // Sydney is UTC+11 (AEDT) in January and UTC+10 (AEST) in July.
     expect(at("2026-01-15", "10:00 AM", "Australia/Sydney")).toBe("2026-01-14T23:00:00.000Z");
     expect(at("2026-07-15", "10:00 AM", "Australia/Sydney")).toBe("2026-07-15T00:00:00.000Z");
     expect(getOffsetMinutesAtInstant("Australia/Sydney", new Date("2026-01-15T00:00:00Z"))).toBe(660);
@@ -323,11 +296,7 @@ describe("zones outside the US", () => {
   });
 
   it("resolves Sydney's DST changes like New York's", () => {
-    // Clocks go back from 3:00 to 2:00 on 5 April 2026: 2:30 happens twice,
-    // and the earlier (daylight) instant wins.
     expect(at("2026-04-05", "2:30 AM", "Australia/Sydney")).toBe("2026-04-04T15:30:00.000Z");
-    // Clocks go forward from 2:00 to 3:00 on 4 October 2026: 2:30 does not
-    // exist and becomes the next valid local time.
     const missing = convertZonedLocalToUTC("2026-10-04", "2:30 AM", "Australia/Sydney");
     expect(
       missing.toLocaleString("en-US", { timeZone: "Australia/Sydney", hour: "numeric", minute: "2-digit" }),
@@ -335,17 +304,11 @@ describe("zones outside the US", () => {
   });
 
   it("finds both offsets of a repeated hour 13 hours east of UTC", () => {
-    // Auckland's clocks go back from 3:00 NZDT (UTC+13) to 2:00 NZST on 5
-    // April 2026. 2:30 NZDT is 13:30 UTC on the 4th, more than 12 hours
-    // before 2:30 read as UTC, so a 12-hour probe saw only NZST and gave the
-    // later 2:30.
     expect(at("2026-04-05", "2:30 AM", "Pacific/Auckland")).toBe("2026-04-04T13:30:00.000Z");
     expect(at("2026-04-05", "3:30 AM", "Pacific/Auckland")).toBe("2026-04-04T15:30:00.000Z");
   });
 });
 
-// #284: one label per meet, read at its start date, mislabelled every day
-// after a DST change.
 describe("meetTimeZoneLabel", () => {
   const newYork = { timeZoneIdentifier: "America/New_York", abbreviation: "EDT" };
   const chicago = { timeZoneIdentifier: "America/Chicago", abbreviation: "CST" };
@@ -400,7 +363,6 @@ describe("resolvedMeetTimeZone", () => {
     expect(
       resolvedMeetTimeZone({ time: time("Mars/Olympus", "America/New_York"), timeZoneUnknown: true }),
     ).toBeNull();
-    // A meet cached without the flag still has its blank raw zone.
     expect(resolvedMeetTimeZone({ time: time(" ", "America/New_York") })).toBeNull();
   });
 

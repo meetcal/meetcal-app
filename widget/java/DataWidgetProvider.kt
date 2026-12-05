@@ -93,8 +93,6 @@ abstract class DataWidgetProvider : AppWidgetProvider() {
     val linkUrl = payload?.optString("linkURL")?.takeUnless { it.isBlank() }
     val rows = parseRows(payload)
 
-    // No arbitrary cap: bind every data row into the available slots and let the
-    // widget's height clip whatever doesn't fit.
     val rowLimit = ROW_IDS.size
 
     deepLinkPendingIntent(context, linkUrl, appWidgetId)?.let {
@@ -149,7 +147,6 @@ abstract class DataWidgetProvider : AppWidgetProvider() {
     const val KEY_QUALIFYING = "qualifyingTotalsWidgetData"
     const val KEY_STANDARDS = "standardsWidgetData"
     const val KEY_INTL = "intlRankingsWidgetData"
-    /** Written by `SavedWidgetModule.updateEntitlementHint`; see there. */
     const val KEY_ENTITLEMENT_HINT = "premiumEntitlementHint"
 
     val ROW_IDS = intArrayOf(

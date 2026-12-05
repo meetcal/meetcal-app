@@ -51,8 +51,6 @@ function NationalRankingsScreenContent() {
       ageGroup: "Senior",
       weightClass: "Open Men's 60kg",
     },
-    // Reset clears the weight class so the effect below re-picks the first
-    // class of the reset age group rather than keeping the initial default.
     onReset: () => ({
       gender: "Men" as Gender,
       ageGroup: "Senior",
@@ -109,13 +107,10 @@ function NationalRankingsScreenContent() {
         if (!isCancelled) setFetchError(error);
       });
     return () => {
-      // The probe re-runs on every `error` change; without this an older probe
-      // resolving late overwrites the newer error message.
       isCancelled = true;
     };
   }, [error, setIsOffline]);
 
-  // Build filter sections dynamically based on tempFilters
   const buildFilterSections = (
     tempFilters: Record<string, string>,
   ): FilterSection[] => {
@@ -170,9 +165,6 @@ function NationalRankingsScreenContent() {
           { label: "Total", width: 80 },
         ]}
         data={rankings}
-        // A weight class is every ranked USAW athlete in it, not a fixed
-        // table: `Open Men's 88kg` is 732 rows today and several others are
-        // 400-650. Mounting them all is ~3k native views in one pass.
         virtualized
         keyExtractor={(athlete, index) => `${athlete.id}-${index}`}
         loading={loading}
@@ -213,8 +205,6 @@ function NationalRankingsScreenContent() {
       <GenericFilterModal
         {...filterModalProps}
         sections={buildFilterSections}
-        // Rankings are fetched one weight class at a time, so the count is only
-        // known while the sheet's weight class is the one on screen.
         resultCount={(modalTempFilters) =>
           !loading && modalTempFilters.weightClass === filters.weightClass
             ? rankings.length

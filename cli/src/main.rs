@@ -9,7 +9,6 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
     meetcal::utils::output::set_format(cli.format);
 
-    // `upgrade` checks for itself, and would otherwise announce the release it just installed.
     let notice = if matches!(cli.command, Commands::Upgrade(_)) {
         None
     } else {

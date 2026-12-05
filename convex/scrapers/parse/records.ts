@@ -3,8 +3,6 @@ import { pyInt } from '../lib/numbers';
 import { parseHtml, type HTMLElement } from '../lib/html';
 import { absoluteUrl } from '../lib/http';
 
-// Pure parsing for `scrapers/records.ts` (port of `usaw/records_scraper`).
-
 export type UsawRecord = {
   recordType: 'USAW';
   ageCategory: string;
@@ -22,11 +20,6 @@ function isCurrentRecordsText(text: string): boolean {
   return text.includes('American Records') && !text.includes('Former') && !text.includes('Prior');
 }
 
-/**
- * The current American Records PDF: a "View…" link under a heading that says
- * "American Records" but not "Former"/"Prior" (checked up five ancestors, then
- * three previous siblings), else any PDF link with such text around it.
- */
 export function findRecordsPdfUrl(html: string, pageUrl: string): string | null {
   const root = parseHtml(html);
   const links = root.querySelectorAll('a[href]');
@@ -67,7 +60,6 @@ export function findRecordsPdfUrl(html: string, pageUrl: string): string | null 
   return null;
 }
 
-/** `format_weight_class`: '48' -> '48kg'; '>86', '109+', '+109kg' -> '86+kg' style. */
 export function formatWeightClass(raw: string): string | null {
   let value = raw.replaceAll('$', '').trim();
   if (!value) return null;
@@ -79,13 +71,6 @@ export function formatWeightClass(raw: string): string | null {
   return /^\d+$/.test(value) ? `${value}kg` : null;
 }
 
-/**
- * The PDF's age group to the label the sync sends (`normalizeAgeCategory`
- * then capitalizes it). Since the August 2026 class change the PDF writes
- * the youth groups by age (`11 & Under`, `12-13yo`, `14-15yo`, `16-17yo`)
- * and spells out `University`; before, it wrote `U13`, `U15`, `U17`, `UNI`.
- * Anything else is null: an age group this does not know.
- */
 export function ageCategory(code: string): string | null {
   const upper = code.trim().replace(/\s+/g, ' ').toUpperCase();
   const fixed: Record<string, string> = {
@@ -115,12 +100,6 @@ function genderOf(code: string): string | null {
 
 const DATE = /^(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2}\/\d{2,4})$/;
 
-/**
- * Who set a row's lift, from the words after its value: `Name Date Place
- * Event` ("HOWARD, Rayya 2026-06-20 Colorado Springs, CO 2026 National Youth
- * Championships"). The event starts at its year, so the place is what comes
- * before; without a year the two stay together, as written.
- */
 function rowHolder(value: number, words: string[]): RecordHolder | undefined {
   const at = words.findIndex((word) => DATE.test(word));
   if (at < 0) return recordHolder(value, words.join(' '));
@@ -131,26 +110,14 @@ function rowHolder(value: number, words: string[]): RecordHolder | undefined {
     : recordHolder(value, words.slice(0, at).join(' '), words[at], rest);
 }
 
-/**
- * A record row: `age gender bodyweight lift record [name date place event]`,
- * found by its gender and lift columns, so an age group of any wording
- * (`11 & Under`, `12-13 yo`, one this does not know) is still a record row
- * and is reported when unknown rather than skipped unseen. Adaptive rows
- * (`ADAP - Physical - OPEN F 49 …`) are another table's.
- */
 const RECORD_ROW = /^(.+?) ([MF]) (\S+) (\S*(?:SNATCH|CLEAN|JERK|TOTAL)\S*) (\S+)(?: (.*))?$/i;
 const ADAPTIVE = /^ADAP\b/i;
 
 export type ParsedRecords = {
   records: UsawRecord[];
-  /** Age groups of rows that look like records but that `ageCategory` does not know: those rows are not read. */
   unknownAgeGroups: string[];
 };
 
-/**
- * Records from the PDF's text lines, and the age groups it skipped. Each
- * lift's holder comes from the row that set its value.
- */
 export function parseRecordsReport(pages: string[][]): ParsedRecords {
   const byKey = new Map<string, UsawRecord>();
   const unknown = new Set<string>();
@@ -200,7 +167,6 @@ export function parseRecordsReport(pages: string[][]): ParsedRecords {
   return { records: [...byKey.values()], unknownAgeGroups: [...unknown].sort() };
 }
 
-/** The records in the PDF's text lines (`parseRecordsReport` without the skipped age groups). */
 export function parseRecords(pages: string[][]): UsawRecord[] {
   return parseRecordsReport(pages).records;
 }

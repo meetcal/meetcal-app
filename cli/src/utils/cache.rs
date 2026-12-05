@@ -434,3 +434,34 @@ mod tests {
         fs::remove_dir_all(&cache.dir).unwrap();
     }
 }
+
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use crate::fuzz_config::{fuzz_config, json_value};
+    use proptest::prelude::*;
+
+    proptest! {
+        #![proptest_config(fuzz_config())]
+
+        #[test]
+        fn an_answer_is_kept_under_its_own_arguments_whatever_pass_or_tag_it_carried(
+            fields in prop::collection::vec(("[a-z]{1,8}", json_value()), 0..6),
+            pass in ".{0,12}",
+            tag in ".{0,12}",
+            slash in "/{0,2}",
+        ) {
+            let args = Value::Object(fields.into_iter().collect());
+            let key = answer_key("https://example.convex.cloud", "results:search", &args);
+            let mut carried = args.clone();
+            if let Some(object) = carried.as_object_mut() {
+                object.insert(PASS_ARGUMENT.to_string(), Value::from(pass));
+                object.insert(TAG_ARGUMENT.to_string(), Value::from(tag));
+            }
+            let deployment = format!(" https://example.convex.cloud{slash} ");
+            prop_assert_eq!(answer_key(&deployment, "results:search", &carried), key.clone());
+            prop_assert_ne!(answer_key("https://example.convex.cloud", "results:byMeet", &args), key.clone());
+            prop_assert_eq!(key.len(), 64);
+        }
+    }
+}

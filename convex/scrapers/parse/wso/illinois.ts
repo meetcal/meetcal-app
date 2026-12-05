@@ -2,24 +2,6 @@ import { isOwnKey } from '../../../lib/json';
 import { recordHolder } from '../holder';
 import type { WsoRecord } from './common';
 
-// Illinois (port of `manual_scrapers/scraper_pdf_illinois.py` and its auto
-// wrapper): one PDF, one line per lift. Since October 2026 a line reads
-// "JR F 61 Snatch 42 kg BAKER, Sophie Oct 3, 2026 2026 Mid American
-// Championships": the record in kg, its holder or STANDARD, the date, and the
-// meet as the place (blank for older records). The earlier PDFs read
-// "U13 F 37 Snatch 10 STANDARD 2026-08-01", with no unit and no place; both
-// are read. A holder's name can run into the date ("CarmenOct 3, 2026").
-//
-// The set is synced exactly (rows gone from the PDF are deleted), and the PDF
-// decides which youth groups exist (the October 2026 one added U11 and
-// dropped U13 and U15), so an age group gone from both genders is taken as
-// the source's choice. What fails instead, as a parse that lost part of the
-// PDF: too few classes or lifts, an adult group missing (Junior, Senior,
-// Masters 35-90), a gap in the pages' footers ("4 of 15"), or an age group
-// with a different number of classes for women than for men.
-
-// Whole month words only, so a first name run into the date ("BINDER,
-// MarkOct 4, 2026") isn't read as March.
 const MONTH = String.raw`(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)`;
 const MONTH_DATE = String.raw`${MONTH}\.?\s+\d{1,2},?\s+\d{4}`;
 const ROW = new RegExp(
@@ -27,14 +9,9 @@ const ROW = new RegExp(
   'i',
 );
 const RECORD_ROW_PREFIX = /^(?:U\d+|JR|Open|[WM]\d{2})\s+[FM]\s+/i;
-// The October 2026 PDF has 256 classes (768 lifts), 128 a gender; the
-// September one had 282. Low enough that Illinois can drop more youth groups;
-// a partial parse is caught by the checks in `validate`, not by this floor.
 const MIN_RECORD_ROWS = 150;
 const MIN_LIFT_VALUES = 3 * MIN_RECORD_ROWS;
 const ADULT_AGE_GROUPS = ['Junior', 'Senior', ...Array.from({ length: 12 }, (_, i) => `Masters ${35 + i * 5}`)];
-// Each page's footer: "1 of 15 IL WSO Records 20261004.xlsx" since October
-// 2026, "Page 1 of 27" before. The notes pages at the end have none.
 const PAGE_FOOTER = /^(?:Page\s+)?(\d{1,3})\s+of\s+\d{1,3}(?:\s|$)/i;
 const LIFT_FIELDS = { snatch: 'snatchRecord', 'clean&jerk': 'cjRecord', total: 'totalRecord' } as const;
 type LiftField = (typeof LIFT_FIELDS)[keyof typeof LIFT_FIELDS];
@@ -45,15 +22,6 @@ const VIEW_RECORDS_LINK = /<a[^>]+href="([^"]+\.pdf)"[^>]*>\s*View(?:\s+the)?\s+
 const RECORDS_HEADING = /<h[1-6][^>]*>\s*Illinois State Records\s*<\/h[1-6]>/i;
 const FILE_DATE = /(20\d{6})[^/]*\.pdf$/i;
 
-/**
- * The records PDF: the "View (the) Records" button in the page section (the
- * `<section>`, or the rest of the page after the heading if there is none)
- * that holds the "Illinois State Records" heading; the newest by the date in
- * its file name if there are several. The same words open a banner in
- * another section ("Illinois State Records are updated!"), so the heading is
- * the heading element, or else the words' last mention. No button there
- * fails rather than guessing at the page's other PDFs.
- */
 export function illinoisPdfHref(pageHtml: string): string {
   const heading = RECORDS_HEADING.exec(pageHtml)?.index ?? pageHtml.lastIndexOf('Illinois State Records');
   if (heading === -1) throw new Error('Could not find the Illinois State Records section on the page');
@@ -83,7 +51,6 @@ function ageCategory(rawAge: string, rawGender: string): string {
   return `Masters ${masters[2]}`;
 }
 
-/** Records from the PDF's lines, and warnings about rows that look wrong in the source. */
 export function parseIllinois(lines: readonly string[], wso: string): { records: WsoRecord[]; warnings: string[] } {
   const warnings: string[] = [];
   const grouped = new Map<string, Parsed>();
@@ -112,7 +79,6 @@ export function parseIllinois(lines: readonly string[], wso: string): { records:
     const field = LIFT_FIELDS[liftName];
     const parsed = Number(value);
     const existing = entry[field];
-    // A lift listed twice must agree, except that a real value beats a 0.
     if (existing === undefined || (existing === 0 && parsed > 0)) {
       if (existing === 0) warnings.push(`Preferred non-zero duplicate (${parsed}) over zero: ${line}`);
       entry[field] = parsed;
@@ -131,7 +97,6 @@ export function parseIllinois(lines: readonly string[], wso: string): { records:
 }
 
 function validate(records: Parsed[], pages: readonly number[], warnings: string[]) {
-  // A page the extraction lost leaves a gap in the footers' page numbers.
   const seen = new Set(pages);
   const gaps = Array.from({ length: Math.max(0, ...pages) }, (_, i) => i + 1).filter((page) => !seen.has(page));
   if (gaps.length) throw new Error(`Illinois PDF is missing pages ${gaps.join(', ')} (by its page footers)`);
@@ -144,8 +109,6 @@ function validate(records: Parsed[], pages: readonly number[], warnings: string[
     const missing = ADULT_AGE_GROUPS.filter((age) => !actual.has(age));
     if (missing.length) throw new Error(`Illinois PDF is missing ${gender} age groups: ${missing.join(', ')}`);
   }
-  // Illinois lists as many classes for women as for men in every age group
-  // (both PDFs so far), so a group short for one gender lost rows.
   const classes = new Map<string, { Women: number; Men: number }>();
   for (const r of records) {
     const counts = classes.get(r.ageCategory) ?? { Women: 0, Men: 0 };

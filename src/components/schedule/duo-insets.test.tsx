@@ -1,8 +1,3 @@
-/**
- * Content that replaces a screen (skeletons) or sits above every screen
- * (modals) does not inherit a screen's padding, so it clears the iPhone Duo
- * side band itself. The Duo reports the band as an 84pt left or right inset.
- */
 import React from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -142,7 +137,6 @@ describe("iPhone Duo side band", () => {
   });
 
   it("insets the session sort picker (the Modal one; iOS uses a native UIMenu)", () => {
-    // Jest resolves `.ios.tsx` first; load the Modal implementation directly.
     const { default: SessionSortControl } = jest.requireActual<{
       default: React.FC<SessionSortControlProps>;
     }>("@/components/schedule-details/sessionSort/SessionSortControl.tsx");

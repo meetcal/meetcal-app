@@ -9,7 +9,7 @@ Expo / React Native app for USA Weightlifting meet schedules, start lists, resul
 - Start Metro and drive the simulator only through the package scripts (`bun run start|dev|ios|android|web|maestro:test`) or their `mise run app:*` tasks, never a bare `bunx expo start` / `expo run:*` / `maestro test`: the scripts run through [simgate](#simulator-lock).
 - Do not edit generated `ios/` or `android/` trees as a lasting source change.
 - Never patch a dependency: no `bun patch`, no new `patchedDependencies` entries, no edits under `node_modules`. Work around the problem in app code, upgrade or replace the package, or report it upstream. The one existing patch (`patches/@react-native-menu%2Fmenu@2.0.0.patch`) is a temporary exception; do not extend it.
-- Never write code comments. Code that seems to need one is rewritten to explain itself, through a clearer name, a smaller function, or a test that states the behavior. The only comments allowed are the ones a tool requires: a lint suppression or `@ts-expect-error` that carries its reason, a `// SAFETY:` justification above Rust `unsafe` code, a `/// <reference …/>`, a shebang, and the headers generators write. A change that edits commented code deletes the comments it touches, moving what they said into names and tests.
+- Never write code comments. Code that seems to need one is rewritten to explain itself, through a clearer name, a smaller function, or a test that states the behavior. The only comments allowed are the ones a tool requires: an Oxlint suppression or `@ts-expect-error` that carries its reason (`// oxlint-disable-next-line rule -- why`), a `// SAFETY:` justification above Rust `unsafe` code, a `/// <reference …/>`, a shebang, a Jest `@jest-environment` docblock, and the headers generators write. The Oxlint rule `meetcal-comments/no-comments` and `scripts/comments/run-comment-check.ts` (every other language) enforce it in the gate, CI and the pre-commit hook ([docs/testing.md](docs/testing.md#lint)).
 - Never commit a plan file: no plans, proposals, audits, roadmaps, review rounds, task lists or handoff notes, in `docs/` or anywhere else. A plan lives in the thread, the pull request body or a GitHub issue, where it cannot go stale in a file the next agent loads. Docs describe what `master` does now; when a change lands, the doc it changes says what it does, not what was planned.
 - Work in the session's dedicated worktree. If the session starts in a primary checkout, create a worktree before editing. Preserve unrelated user changes. Never push directly to `master`; changes land through pull requests.
 
@@ -87,22 +87,27 @@ Package manager is **bun**, pinned in `mise.toml`. Do not use npm.
 | Task | Command |
 |---|---|
 | Install | `bun install` |
-| Install from lockfile | `mise run setup` |
+| Install from lockfile and the git hooks | `mise run setup` |
 | Full local PR gate | `mise run check` (`-- --plan` to see what it will run, `-- --all` for every suite) |
 | Dev client | `bun run start` / `bun run dev` |
-| Lint | `bun run lint` |
+| Lint | `bun run lint` (Oxlint, `oxlint.config.ts`) |
+| Unused exports | `bun run test:exports` (knip) |
+| Comment check (non-JS files) | `bun scripts/comments/run-comment-check.ts` |
 | Typecheck | `bun run typecheck` (or `bunx tsrs --noEmit`) |
 | Unit tests | `bunx jest --ci --watchman=false` |
 | Watch tests | `bun run test` |
 | Coverage | `bun run test:coverage` |
 | Coverage gaps | `bun .codex/skills/review-code-performance-tests/scripts/report-coverage-gaps.ts` |
+| Convex simulation | `bun run test:simulation` (gate seed) / `mise run chaos` (random seed) |
+| Deep property search | `mise run fuzz` (random seed, 5,000 cases; `FC_SEED` replays one) |
+| Mutation testing | `mise run mutation` (floors in `scripts/mutation/floors.json`; name an area to run one) |
 | iOS bundle budget | `mise run app:bundle` (exports iOS and checks `scripts/bundle/budget.ts`: the Hermes bundle's size and the packages it must not carry; the App Bundle workflow (`.github/workflows/app-bundle.yml`) runs it when an input of the bundle changes, `mise run check` does not, since an export takes minutes) |
 | Maestro | `bun run maestro:test` (needs a booted simulator; starts its own E2E Metro; see `docs/maestro.md`) |
 | iOS / Android | `bun run ios` / `bun run android` |
 | iOS for iPhone Duo | `DEVELOPER_DIR="/Applications/Xcode copy.app/Contents/Developer" bun run ios --device <duo-udid>` (needs the iOS 27.1 SDK; see `docs/iphone-duo.md`) |
 | Prod OTA | `bun run update:prod` (production only) |
 
-Type checking uses [tsrs](https://github.com/oxc-project/tsrs), the Rust port of the TypeScript 7 compiler, here and in `web/`. The Convex CLI's own typecheck (on `convex dev` and deploy) can only run `tsc` or `tsgo`, so it uses TypeScript 7, installed as `@typescript/native` (an alias of `typescript@7`), which the CLI looks for before `typescript`. The `typescript` package is TypeScript 6 and stays only for ESLint, which does not support TypeScript 7; do not use it for type checking.
+Type checking uses [tsrs](https://github.com/oxc-project/tsrs), the Rust port of the TypeScript 7 compiler, here and in `web/`. The Convex CLI's own typecheck (on `convex dev` and deploy) can only run `tsc` or `tsgo`, so it uses TypeScript 7, installed as `@typescript/native` (an alias of `typescript@7`), which the CLI looks for before `typescript`. The `typescript` package is TypeScript 6 and stays only for the tools that load its compiler API (the comment check's scanner, knip, Stryker); do not use it for type checking.
 
 `mise tasks ls` lists the app, Convex, build, submit, update, and compatibility tasks. Build, submit, deploy, and update tasks have external side effects; run them only when authorized. The EAS iOS build task uses the cloud image; use the local Xcode 27.1 path in `docs/iphone-duo.md` for a Duo-optimized store build.
 
@@ -114,9 +119,12 @@ Run `mise run check` before opening or updating a PR. It runs only the suites th
 
 | Gate | Command | Pass when |
 |---|---|---|
+| Comments | `bun scripts/comments/run-comment-check.ts` | Exit 0 |
 | Lint | `bun run lint` | Exit 0 |
+| Unused exports | `bun run test:exports` | Exit 0 |
 | Typecheck | `bun run typecheck` | Exit 0 |
 | Unit tests | `bunx jest --ci --watchman=false` | Exit 0 |
+| Convex simulation | `bun run test:simulation` | Exit 0 |
 | Coverage inventory | `bun run test:coverage` then the gaps script | Report printed; no new untested auth/API/timezone holes in files you touched |
 
 Jest includes `convex-tests/`, but its coverage report does not measure `convex/` production functions or native widget binaries. Follow `docs/backend.md` for Convex write verification and `docs/testing.md` for test placement and device-timezone behavior. A green local gate does not prove iOS/Android rendering, push delivery, RevenueCat purchases, or production data migrations.
@@ -175,7 +183,7 @@ A change that affects app behavior is done when it has run on a device and, for 
 7. **Check return values of calls.** Timeouts, 404 vs network error, and Clerk `getToken()` failure are distinct.
 8. **Limit preprocessor / magic.** One API base URL, one mapper family.
 9. **Limit pointers / aliases.** Don't keep a second copy of meet time policy in a screen.
-10. **Compile with warnings; test the edges.** Lint + `tsrs --noEmit` + Jest, including malformed payloads.
+10. **Compile with warnings; test the edges.** Oxlint + `tsrs --noEmit` + Jest, including malformed payloads.
 
 ### TigerStyle (adapted)
 

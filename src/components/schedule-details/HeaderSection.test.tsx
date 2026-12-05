@@ -1,8 +1,3 @@
-/**
- * The session summary's time-zone label must describe the meet the screen is
- * showing (the `meet` route param), not whichever meet is selected in the
- * picker. The selection is app state, so it is stubbed at the hook.
- */
 import React from "react";
 import { Text } from "react-native";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
@@ -18,7 +13,6 @@ jest.mock("react-native-reanimated", () => ({
   withSequence: () => 1,
   withSpring: () => 1,
 }));
-// The calendar picker pads for the iPhone Duo side band (`useScreenHorizontalInsets`).
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
@@ -131,7 +125,6 @@ describe("HeaderSection time-zone label", () => {
   });
 });
 
-// #284: the label is read at the session's own date, not the meet's first day.
 describe("HeaderSection time-zone label across a DST change", () => {
   const newYork = meetIn("Fall Open", "EDT", "America/New_York");
 
@@ -142,7 +135,6 @@ describe("HeaderSection time-zone label across a DST change", () => {
   });
 });
 
-// #340: the same sign-in and subscription gate as the Saved tab and Start List.
 describe("HeaderSection Add to Calendar", () => {
   const meet = meetIn("Selected Open", "EDT", "America/New_York");
 
@@ -192,7 +184,6 @@ describe("HeaderSection Add to Calendar", () => {
   });
 });
 
-// #309: the Qualifying Totals screen reads only event / gender / age group.
 describe("HeaderSection Qualifying Totals", () => {
   it("opens the screen without parameters it would ignore", async () => {
     jest.clearAllMocks();

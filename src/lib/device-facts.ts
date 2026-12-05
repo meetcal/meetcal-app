@@ -1,5 +1,5 @@
 import * as Device from 'expo-device';
-import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
+import { fetch as fetchNetInfo, type NetInfoState } from '@react-native-community/netinfo';
 import { isRecord } from '@/lib/is-record';
 
 const BYTES_PER_MB = 1024 * 1024;
@@ -29,7 +29,7 @@ export function networkTypeOf(state: Pick<NetInfoState, 'type' | 'isConnected' |
 
 export async function currentNetworkType(): Promise<string> {
   try {
-    return networkTypeOf(await NetInfo.fetch());
+    return networkTypeOf(await fetchNetInfo());
   } catch {
     return 'unknown';
   }

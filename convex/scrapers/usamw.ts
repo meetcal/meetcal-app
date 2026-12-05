@@ -10,19 +10,9 @@ import { previewPrune, writeThenPrune } from './lib/prune';
 import { recordRow, type RowOutcome, tally } from './lib/recordRows';
 import { discoverRecordPdfs, PAGE_URL, parseRecordPages, PDF_OPTIONS, type UsamwRecord } from './parse/usamw';
 
-/**
- * USA Masters Weightlifting national records (port of
- * `usamw/records/national_records.py`): the current men's and women's
- * national records PDFs from the records page, upserted as record type
- * USAMW, then the classes they no longer list deleted (`ingest.pruneRecords`,
- * which refuses to delete many at once without `allowShrink`).
- */
 type RunResult = { urls: { Men: string; Women: string }; records: UsamwRecord[]; inserted: number; updated: number; unchanged: number; deleted: string[]; pruneRefused?: string; corrections: string[] };
 
 export const run = internalAction({
-  // `allowShrink`: let the sync clear more stored lifts, or delete more
-  // classes, than it otherwise may (`ingest.upsertRecords`,
-  // `ingest.pruneRecords`), after checking the source by hand.
   args: { dryRun: v.optional(v.boolean()), allowShrink: v.optional(v.boolean()) },
   handler: async (ctx, { dryRun, allowShrink }): Promise<RunResult> => {
     const urls = discoverRecordPdfs(await fetchPageText(PAGE_URL, 45_000));

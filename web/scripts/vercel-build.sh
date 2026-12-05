@@ -5,8 +5,6 @@ set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 unset NO_COLOR
 
-# The Rust in web/mise.toml, so the deployed site is built with the release
-# the checks ran on.
 rust_toolchain="1.99.1"
 
 if ! command -v rustup >/dev/null 2>&1; then

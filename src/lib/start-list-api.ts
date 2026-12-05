@@ -9,27 +9,11 @@ import {
 
 export type YearBests = { bestSnatch: number; bestCJ: number; bestTotal: number };
 
-/**
- * The in-memory bests cache is keyed by athlete name and was never evicted, so
- * it grew with every roster the session ever touched — browsing a dozen large
- * meets left thousands of entries pinned for the life of the process. Bounded
- * to the most recent `YEAR_BESTS_CACHE_LIMIT` names (a couple of full start
- * lists' worth); a miss just re-reads AsyncStorage.
- */
 export const YEAR_BESTS_CACHE_LIMIT = 2000;
 
-/**
- * Each entry keeps when its answer was fetched, so it expires on the same
- * rule as the stored copy (`isAthleteBestsFresh`). Without it a running app
- * kept a "no results" or last week's bests for as long as it stayed open.
- */
 const cache = new Map<string, { bests: YearBests; fetchedAt: number }>();
 const inFlight = new Map<string, Promise<YearBests>>();
 
-/**
- * Insertion-ordered eviction: `Map` keys iterate oldest-first. `fetchedAt`
- * is when the answer came from the API: now, or a stored entry's own time.
- */
 function cacheBests(name: string, bests: YearBests, fetchedAt: number = Date.now()): void {
   cache.delete(name);
   cache.set(name, { bests, fetchedAt });
@@ -40,7 +24,6 @@ function cacheBests(name: string, bests: YearBests, fetchedAt: number = Date.now
   }
 }
 
-/** The memoized answer while it is fresh; an expired one is dropped. */
 function getCachedBests(name: string): YearBests | null {
   const entry = cache.get(name);
   if (!entry) return null;
@@ -73,10 +56,6 @@ function fromStoredBests(bests: AthleteBests): YearBests {
   };
 }
 
-/**
- * What the downloaded meets say, with the same meaning as an online answer
- * (`deriveDownloadedBests`). Shown offline, never stored.
- */
 async function getOfflineFallback(athleteName: string): Promise<YearBests> {
   try {
     const results = await getAllCachedLiftingResultsForAthlete(athleteName);
@@ -86,37 +65,19 @@ async function getOfflineFallback(athleteName: string): Promise<YearBests> {
   }
 }
 
-/** A stale stored answer with real numbers: shown when a lookup cannot run. */
 function staleRealBests(stored: StoredAthleteBests | undefined): YearBests | null {
   if (!stored) return null;
   const bests = fromStoredBests(stored.bests);
   return hasRealBests(bests) ? bests : null;
 }
 
-/**
- * Batch lookups still running, by name, with the stored entry each name had.
- * A row expanded while the warm-up (or a sort) is looking its athlete up
- * waits for that answer instead of sending its own two requests.
- */
 const lookupsInFlight = new Map<
   string,
   { lookup: Promise<AthleteBestsLookup>; stored: StoredAthleteBests | undefined }
 >();
 
-/**
- * The largest batch a row joins: one `results:bests` request (the warm-up's
- * size). A best-lift sort looks the whole roster up, which for a national
- * meet is 16 sequential requests plus the store write; a row joining that
- * waited for all of it, so it sends its own lookup instead.
- */
-const JOINABLE_LOOKUP_MAX_NAMES = 100; // `SMALL_ROWS_NAMES_CHUNK_SIZE` in meetcal-api
+const JOINABLE_LOOKUP_MAX_NAMES = 100;
 
-/**
- * One name's bests from a lookup (`lookUpAthleteBests` already stored the
- * answer). Neither the stale copy nor the downloaded meets are an answer, so
- * when the lookup failed nothing is memoized: memoizing it used to turn one
- * offline view into "—" for good.
- */
 async function settleFromLookup(
   athleteName: string,
   stored: StoredAthleteBests | undefined,
@@ -126,7 +87,6 @@ async function settleFromLookup(
   try {
     result = await lookup;
   } catch {
-    // Offline or the request failed.
     return staleRealBests(stored) ?? (await getOfflineFallback(athleteName));
   }
   const answer = result.answered[athleteName];
@@ -163,11 +123,6 @@ async function getLastYearBestsUncached(athleteName: string): Promise<YearBests>
   return settleFromLookup(athleteName, stored, lookUpAthleteBests([athleteName]));
 }
 
-/**
- * Bests for each name. When the lookup fails, names with a stale stored
- * answer get it and names without one are left out of the result (it
- * rejects when no name has one).
- */
 export async function getLastYearBestsBatch(names: string[]): Promise<Record<string, YearBests>> {
   const uniqueNames = Array.from(new Set(names.filter(Boolean)));
   const byName: Record<string, YearBests> = {};
@@ -182,14 +137,10 @@ export async function getLastYearBestsBatch(names: string[]): Promise<Record<str
   const missingMemory = uniqueNames.filter((name) => byName[name] == null);
   const stored: Record<string, StoredAthleteBests> =
     missingMemory.length > 0 ? await getStoredAthleteBestsForNames(missingMemory) : {};
-  // Stale stored answers with real numbers, shown when no lookup answers.
   const staleByName: Record<string, YearBests> = {};
   missingMemory.forEach((name) => {
     const entry = stored[name];
     if (!entry) return;
-    // A fresh entry is final, "no results" included (it expires sooner).
-    // A stale one is looked up again, which is also what gives rows
-    // stored before entries carried a time another chance.
     if (entry.isFresh) {
       const result = fromStoredBests(entry.bests);
       cacheBests(name, result, entry.fetchedAt);
@@ -200,9 +151,6 @@ export async function getLastYearBestsBatch(names: string[]): Promise<Record<str
     if (stale) staleByName[name] = stale;
   });
 
-  // Names a row (or another batch) is already looking up join that lookup
-  // instead of asking again. Checked after the storage read, with no await
-  // before this batch registers its own names below.
   const joined = new Map<string, Promise<YearBests>>();
   const missing = uniqueNames.filter((name) => {
     if (byName[name] != null) return false;
@@ -223,7 +171,6 @@ export async function getLastYearBestsBatch(names: string[]): Promise<Record<str
       try {
         byName[name] = await pending;
       } catch {
-        // That lookup's own caller hears about it; this one leaves it out.
       }
     }
   };
@@ -240,7 +187,6 @@ export async function getLastYearBestsBatch(names: string[]): Promise<Record<str
         if (lookupsInFlight.get(name)?.lookup === lookup) lookupsInFlight.delete(name);
       });
     };
-    // Both branches, so a failed lookup is not also an unhandled rejection here.
     lookup.then(forget, forget);
   }
 
@@ -249,10 +195,6 @@ export async function getLastYearBestsBatch(names: string[]): Promise<Record<str
     result = await lookup;
   } catch (error) {
     await settleJoined();
-    // Offline or failed. The stale copies are better than nothing; with
-    // none at all the caller still gets the failure. A name with no stale
-    // copy is left out rather than given zeros: nothing answered that it
-    // has no results.
     if (!missing.some((name) => staleByName[name])) throw error;
     missing.forEach((name) => {
       const stale = staleByName[name];

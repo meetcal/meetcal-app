@@ -51,9 +51,7 @@ describe('New Jersey WSO sheet (port of scraper_newjersey.py)', () => {
     expect(records[0]).toMatchObject({ weightClass: '48', snatchBy: julie, cjBy: julie, totalBy: julie });
     expect(records[1]).toMatchObject({ weightClass: '71', snatchRecord: 90, cjRecord: null });
     expect(records[1]).not.toHaveProperty('cjBy');
-    // A vacant class has no lifts, so no holders.
     expect(records[2]).toEqual({ wso: 'New Jersey', ageCategory: 'Senior', gender: 'Women', weightClass: '53', snatchRecord: null, cjRecord: null, totalRecord: null });
-    // A value with no athlete written is a standard.
     expect(itemAt(records, 4).snatchBy).toEqual({ name: 'Standard' });
 
     const men71 = consolidateRecords(records).find((r) => r.gender === 'Men' && r.weightClass === '71');
@@ -66,7 +64,6 @@ describe('New Jersey WSO sheet (port of scraper_newjersey.py)', () => {
       cjRecord: 124,
       totalRecord: 214,
       snatchBy: { name: 'Justin Bongcaron', date: '2025-06-24', location: 'USAW National U23 Championships' },
-      // 124 tied: the first listed keeps it.
       cjBy: { name: 'Joshua Williams', date: '2025-10-25', location: 'NJ WSO Championships' },
       totalBy: { name: 'Joshua Williams', date: '2025-10-25', location: 'NJ WSO Championships' },
     });

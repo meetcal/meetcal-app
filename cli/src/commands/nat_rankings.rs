@@ -13,19 +13,20 @@ pub(crate) struct NatRanking {
     pub(crate) total: f64,
 }
 
-/// Show a division's national rankings: each lifter's best total (see nat-ranking-year for one
-/// calendar year).
 #[derive(Parser)]
 #[command(
     name = "nat-rankings",
     after_help = r#"Examples:
   meetcal nat-rankings "Junior Women's 77kg" --federation USAW"#
 )]
+#[command(
+    about = "Show a division's national rankings: each lifter's best total (see nat-ranking-year for one calendar year)"
+)]
 pub struct NatRankingsArgs {
-    /// Division to rank, e.g. "Junior Women's 77kg" or "Open Men's 89kg"
+    #[arg(help = "Division to rank, e.g. \"Junior Women's 77kg\" or \"Open Men's 89kg\"")]
     pub weight_class: String,
 
-    /// Federation: USAW or USAMW
+    #[arg(help = "Federation: USAW or USAMW")]
     #[arg(long, short = 'f')]
     pub federation: String,
 }

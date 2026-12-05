@@ -39,9 +39,6 @@ pub fn WsoDashboard() -> impl IntoView {
                         wide=true
                         on_select=move |meet: String| page.show(&[("meet", &meet)], HistoryEntry::Push)
                     />
-                    // The WSOs the meet's athletes registered under, spelled as
-                    // the roster spells them: every one can be chosen, and each
-                    // matches its athletes.
                     {move || if meet.with(String::is_empty) { ().into_any() } else {
                         athletes.with(|state| match state {
                             LoadState::Ready(rows) => {
@@ -62,7 +59,6 @@ pub fn WsoDashboard() -> impl IntoView {
     </DataPage> }
 }
 
-/// The WSOs a meet's athletes registered under, as the roster spells them.
 fn roster_wsos(athletes: &[Athlete]) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut wsos = athletes
@@ -76,8 +72,6 @@ fn roster_wsos(athletes: &[Athlete]) -> Vec<String> {
     wsos
 }
 
-/// A make rate, or a dash when there were no attempts: a meet with no
-/// results yet has no 0% make rate.
 fn make_rate(makes: usize, attempts: usize) -> String {
     if attempts == 0 {
         NO_VALUE.to_owned()
@@ -86,13 +80,10 @@ fn make_rate(makes: usize, attempts: usize) -> String {
     }
 }
 
-/// A lift or total, or a dash for an athlete with no result at the meet.
 fn lift(value: Option<f64>) -> String {
     value.map_or_else(|| NO_VALUE.to_owned(), |value| value.to_string())
 }
 
-/// How much of a meet's roster names a WSO: synced entries carry none, and
-/// a roster can mix them with a hand-loaded start list's rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WsoCoverage {
     None,
@@ -100,9 +91,6 @@ enum WsoCoverage {
     Full,
 }
 
-/// The WSO athlete count: a number only when every roster row names a WSO;
-/// otherwise the athletes found and a `+` (some unlabeled ones may be this
-/// WSO's too), or a dash when none was found.
 fn wso_count(count: usize, coverage: WsoCoverage) -> String {
     match coverage {
         WsoCoverage::Full => count.to_string(),
@@ -111,8 +99,6 @@ fn wso_count(count: usize, coverage: WsoCoverage) -> String {
     }
 }
 
-/// Why no WSO athlete is listed: the roster carries no WSOs at all, only
-/// some (an unlabeled athlete may be this WSO's), or none of them is this one.
 fn empty_message(coverage: WsoCoverage) -> &'static str {
     match coverage {
         WsoCoverage::Full => "No athletes from this WSO were found at the meet.",
@@ -164,22 +150,16 @@ struct WsoAthleteRow {
     weight_class: String,
     club: String,
     entry_total: f64,
-    /// None for an athlete with no result at the meet (yet).
     snatch_best: Option<f64>,
     cj_best: Option<f64>,
     total: Option<f64>,
 }
 
 struct WsoDashboardData {
-    /// Distinct athletes on the roster (by folded name): an athlete entered
-    /// in two divisions is one athlete, as the Club Dashboard counts them.
     meet_athletes: usize,
     wso_athletes: usize,
-    /// How many roster rows name a WSO (synced entries carry none).
     wso_coverage: WsoCoverage,
     attempts: AttemptSummary,
-    /// The sum of each WSO athlete's best total, as the Club Dashboard's
-    /// "Weight lifted" (`total_weight_lifted`) is a sum of totals.
     weight_lifted: f64,
     rows: Vec<WsoAthleteRow>,
 }
@@ -194,7 +174,6 @@ fn build_dashboard_data(
         .map(|athlete| normalize(&athlete.name))
         .collect::<HashSet<_>>()
         .len();
-    // Each WSO athlete once, as first listed.
     let mut names = HashSet::new();
     let members = athletes
         .iter()
@@ -253,7 +232,6 @@ fn build_dashboard_data(
                         .is_some_and(|wso| !wso.trim().is_empty())
                 })
                 .count();
-            // An empty roster (no start list yet) lacks no WSOs: nobody is on it.
             if labeled == athletes.len() {
                 WsoCoverage::Full
             } else if labeled == 0 {
@@ -481,7 +459,6 @@ mod tests {
 
     #[test]
     fn athletes_count_once_and_weight_lifted_sums_best_totals() {
-        // Alex is entered in two divisions; Casey has no result yet.
         let athletes = [
             entrant("Alex", Some("Florida")),
             entrant("alex", Some("Florida")),
@@ -499,7 +476,6 @@ mod tests {
         assert_eq!(data.meet_athletes, 3);
         assert_eq!(data.wso_athletes, 2);
         assert_eq!(data.rows.len(), 2);
-        // Alex's best total only, as the Club Dashboard sums totals.
         assert_eq!(data.weight_lifted, 215.0);
     }
 

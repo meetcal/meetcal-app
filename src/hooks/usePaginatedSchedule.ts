@@ -18,7 +18,6 @@ interface UsePaginatedScheduleParams {
 
 interface UsePaginatedScheduleReturn {
   currentPage: number;
-  /** Width of one day page: the window minus the horizontal safe-area band. */
   pageWidth: number;
   flatListRef: RefObject<FlatListInstance | null>;
   handlePageChange: (index: number) => void;
@@ -28,12 +27,6 @@ interface UsePaginatedScheduleReturn {
   }) => void;
   onMomentumScrollEnd: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   viewabilityConfig: { itemVisiblePercentThreshold: number };
-  /**
-   * Set the header title from outside the day list (the meet's start date
-   * while it has no schedule). The one way to set it besides scrolling, so
-   * the list knows what the header shows: a title set behind its back left
-   * the header on another meet's date after switching back (#286).
-   */
   setHeaderTitle: (title: string) => void;
 }
 
@@ -44,9 +37,6 @@ export function usePaginatedSchedule({
 }: UsePaginatedScheduleParams): UsePaginatedScheduleReturn {
   const { width: windowWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  // The screen container is padded by the horizontal safe-area insets, so a
-  // page is narrower than the window on devices that reserve a side band
-  // (iPhone Duo). Paging off the raw window width lands between days.
   const pageWidth = Math.max(1, windowWidth - insets.left - insets.right);
   const lastPage = Math.max(0, schedule.length - 1);
   const [currentPage, setCurrentPage] = useState(0);
@@ -62,9 +52,6 @@ export function usePaginatedSchedule({
     [onTitleChange],
   );
 
-  // A new `onTitleChange` (the Schedule screen switching between the native
-  // and the iPhone Duo custom header on fold/unfold) re-applies the title
-  // the header already shows, in the new style.
   const appliedOnTitleChangeRef = useRef(onTitleChange);
   useEffect(() => {
     if (appliedOnTitleChangeRef.current === onTitleChange) return;
@@ -106,8 +93,6 @@ export function usePaginatedSchedule({
     [currentPage, lastPage, schedule.length],
   );
 
-  // Refreshing a schedule can remove days while the user is on its final
-  // page. Keep later width changes from re-anchoring beyond the new data.
   useEffect(() => {
     if (currentPage <= lastPage) return;
     setCurrentPage(lastPage);
@@ -117,9 +102,6 @@ export function usePaginatedSchedule({
     });
   }, [currentPage, lastPage, pageWidth]);
 
-  // Folding/unfolding (iPhone Duo) or entering Split View changes the page
-  // width and leaves the horizontal offset pointing between pages. Re-anchor
-  // on the page the user was already reading whenever it changes.
   const lastPageWidthRef = useRef(pageWidth);
   useEffect(() => {
     if (lastPageWidthRef.current === pageWidth) return;

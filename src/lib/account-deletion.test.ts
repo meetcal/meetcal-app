@@ -28,7 +28,6 @@ describe("account deletion", () => {
       ["@saved_sessions_user_1", "[]"],
       ["@saved_sessions_outbox_user_1", "[]"],
       ["@saved_sessions_outbox_seeded_user_1", "1"],
-      // Keys older builds stored saved sessions under.
       ["savedSessions_user_1", "[]"],
       ["@savedSessions_user_1", "[]"],
       ["sessions_user_1", "[]"],
@@ -53,12 +52,10 @@ describe("account deletion", () => {
     const store = { cache: createSavedSessionsCache(), isActive: () => true, publish: () => {} };
     await AsyncStorage.clear();
     await clearLocalUserData("user_9");
-    // A save and an outbox update that were already past their signed-in check.
     await commitStoredSessions(store as never, "user_9", [session]);
     await markSessionPut("user_9", session);
     expect(await AsyncStorage.getAllKeys()).toEqual([]);
 
-    // Only signed out: signing in as the same user stores again.
     clearAccountDeleted("user_9");
     await commitStoredSessions(store as never, "user_9", [session]);
     expect(await AsyncStorage.getItem("@saved_sessions_user_9")).toContain("private");
@@ -73,12 +70,10 @@ describe("account deletion", () => {
     await commitStoredSessions(store as never, "user_8", [session]);
     expect(await readStoredSessions(store as never, "user_8")).toHaveLength(1);
 
-    // Deleted while a write is in flight: the write is undone, and nothing is cached or published.
     const setItem = AsyncStorage.setItem;
     let active = true;
     store.isActive = () => active;
     jest.spyOn(AsyncStorage, "setItem").mockImplementationOnce(async (key, value) => {
-      // Deleted (and so signed out) while the write is in flight.
       markAccountDeleted("user_8");
       active = false;
       await setItem(key, value);
@@ -86,7 +81,6 @@ describe("account deletion", () => {
     await commitStoredSessions(store as never, "user_8", [session, { ...session, id: "s2" }]);
     expect(published).toHaveLength(1);
     expect(await AsyncStorage.getItem("@saved_sessions_user_8")).toBeNull();
-    // And the cached list from before is not served.
     active = true;
     expect(await readStoredSessions(store as never, "user_8")).toEqual([]);
     expect(store.cache.owner).toBeNull();

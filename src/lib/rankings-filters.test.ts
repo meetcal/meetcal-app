@@ -17,8 +17,6 @@ function ranking(overrides: Partial<IntlRanking>): IntlRanking {
 
 describe('computeDefaultRankingFilters', () => {
   it('takes the first meet in data order, not alphabetical order', () => {
-    // Reset used `meetOptions[0]` (sorted: "Asian Games") while the first
-    // load used the first row ("World Championships").
     const filters = computeDefaultRankingFilters([
       ranking({ meet: 'World Championships' }),
       ranking({ meet: 'Asian Games' }),
@@ -43,8 +41,6 @@ describe('computeDefaultRankingFilters', () => {
   });
 
   it("picks the age category and gender from the default meet's rows", () => {
-    // Senior and Men exist elsewhere, but not at the default meet: choosing
-    // them would open on an empty table.
     const filters = computeDefaultRankingFilters([
       ranking({ meet: 'Youth Worlds', ageCategory: 'Youth', gender: 'Women' }),
       ranking({ meet: 'Youth Worlds', ageCategory: 'U17', gender: 'Women' }),
@@ -59,8 +55,6 @@ describe('computeDefaultRankingFilters', () => {
   });
 
   it('picks a gender that exists for the chosen age category', () => {
-    // The meet has Senior and it has Men, but no Senior men. Senior/Men
-    // matches no row.
     const filters = computeDefaultRankingFilters([
       ranking({ ageCategory: 'Senior', gender: 'Women' }),
       ranking({ ageCategory: 'Junior', gender: 'Men' }),
@@ -112,7 +106,6 @@ describe('filterIntlRankings', () => {
   });
 
   it('gives a different count when only the gender changes', () => {
-    // The filter sheet counts the edited values with this, not the applied ones.
     const base = { meet: 'World Championships', age_category: 'Senior' };
     expect(filterIntlRankings(rows, { ...base, gender: 'Men' })).toHaveLength(2);
     expect(filterIntlRankings(rows, { ...base, gender: 'Women' })).toHaveLength(1);

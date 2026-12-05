@@ -1,23 +1,8 @@
 import { isRecord } from '../../lib/json';
 import { HttpStatusError } from './http';
 
-/**
- * Pages behind a bot challenge (iwf.sport's Cloudflare one), loaded in a
- * real browser by Browserless's `/unblock` API, which answers with the page's
- * HTML once the challenge has passed. The token (`BROWSERLESS_TOKEN`, a
- * Convex environment variable) goes in the Authorization header, never the
- * URL, so it stays out of errors, logs and alert emails.
- */
 export const UNBLOCK_URL = 'https://production-sfo.browserless.io/unblock';
 
-/**
- * Browserless turned the request down for the account's plan: no units left
- * (the free tier has 1,000 a month), a payment problem (402), or 429, which
- * it answers when the plan's browsers are all busy (tried again first,
- * `IWF_RETRY`). Its documentation names no quota status, so a 401 or 403
- * counts only when the body says it is about the plan; an invalid key is
- * not.
- */
 export class BrowserlessQuotaError extends HttpStatusError {
   constructor(
     status: number,
@@ -29,11 +14,6 @@ export class BrowserlessQuotaError extends HttpStatusError {
   }
 }
 
-/**
- * Browserless refused the token (401 or 403 not about the plan): it is wrong,
- * revoked or rotated, and needs fixing by hand, so the IWF run reports it
- * (`scrapers/iwfRecords.ts`).
- */
 export class BrowserlessKeyError extends HttpStatusError {
   constructor(
     status: number,
@@ -47,13 +27,11 @@ export class BrowserlessKeyError extends HttpStatusError {
 
 const QUOTA_TEXT = /quota|units?\b|usage|limit|exceed|payment|billing|plan\b|subscription|credit|upgrade/i;
 
-/** Whether a refusal with `status` and `body` is about the account's plan rather than the request. */
 export function isQuotaRefusal(status: number, body: string): boolean {
   if (status === 402 || status === 429) return true;
   return (status === 401 || status === 403) && QUOTA_TEXT.test(body);
 }
 
-/** The HTML still is the challenge ("Just a moment..."), not the page. */
 export class ChallengeError extends Error {
   constructor(readonly url: string) {
     super(`${url} still showed the bot challenge`);

@@ -25,7 +25,6 @@ jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
 }));
 
-// The real API client runs, so its boundary validators see these payloads.
 beforeAll(() => {
   setApiTransportForTests(
     jsonTransportStub((path, query) => {
@@ -42,17 +41,14 @@ afterAll(() => {
 const WSO_KEY = OFFLINE_CACHE_KEYS.wsoRecords;
 const FILTERED_KEY = OFFLINE_CACHE_KEYS.wsoRecordsFiltered;
 
-/** Writes a raw offline-cache entry, as an earlier app version may have. */
 async function seed(key: string, data: unknown, lastSynced: number) {
   await AsyncStorage.setItem(key, JSON.stringify({ data, lastSynced }));
 }
 
-// The real offline cache runs over the AsyncStorage mock from jest.setup.js.
 beforeEach(async () => {
   await AsyncStorage.clear();
 });
 
-/** One WSO's records, unfiltered, as the offline download stores them. */
 async function fetchWSORecords(wso: string): Promise<RecordsData> {
   mockFetchApiWsoList.mockResolvedValueOnce([wso]);
   await downloadWSORecordsForOffline();
@@ -89,8 +85,6 @@ describe("WSO records mapping and list", () => {
 
     const records = await fetchWSORecords("Carolina");
 
-    // A null age category used to become a literal "null" bucket the user
-    // could select.
     expect(Object.keys(records)).toEqual(["Senior"]);
     expect(records.Senior?.Men?.map((record) => record.weightClass)).toEqual(["67kg", "89kg"]);
     expect(records.Senior?.Men?.[0]).toEqual({
@@ -161,7 +155,6 @@ describe("wsoRecordsResource offline cache", () => {
 
   it("prefers a filtered copy written after the download over the derived view", async () => {
     const filtered = { Senior: { Men: [{ weightClass: "96kg", snatchRecord: 9, cjRecord: 9, totalRecord: 18 }], Women: [] } };
-    // The shape the filtered cache held before it was bounded.
     await seed(FILTERED_KEY, { "Carolina:Senior:Men": filtered }, 15);
     await expect(wsoRecordsResource.loadCached("Carolina", "Senior", "Men")).resolves.toEqual({
       data: filtered,
@@ -170,7 +163,6 @@ describe("wsoRecordsResource offline cache", () => {
   });
 
   it("prefers a download written after the filtered copy", async () => {
-    // Browsed in January, Refresh All in March: offline shows March.
     const january = { Senior: { Men: [{ weightClass: "96kg", snatchRecord: 9, cjRecord: 9, totalRecord: 18 }], Women: [] } };
     await seed(FILTERED_KEY, [{ key: "Carolina:Senior:Men", data: january, lastSynced: 5 }], 5);
     await expect(wsoRecordsResource.loadCached("Carolina", "Senior", "Men")).resolves.toEqual({
@@ -195,8 +187,6 @@ describe("wsoRecordsResource offline cache", () => {
 
     await wsoRecordsResource.revalidate("Carolina", "Senior", "Men");
 
-    // The full copy is what every other filter falls back to offline; a
-    // one-age-group subset written over it would hide the rest.
     await expect(getOfflineCache(WSO_KEY, readUnknown)).resolves.toEqual({ data: full, lastSynced: 10 });
     const stored = { Senior: { Men: [{ weightClass: "102kg", snatchRecord: 150, cjRecord: 180, totalRecord: 400 }], Women: [] } };
     await expect(wsoRecordsResource.loadCached("Carolina", "Senior", "Men")).resolves.toEqual({
@@ -210,10 +200,8 @@ describe("wsoRecordsResource offline cache", () => {
     for (let i = 0; i <= MAX_CACHED_WSO_RECORD_VIEWS; i += 1) {
       await wsoRecordsResource.revalidate(`WSO ${i}`, "Senior", "Men");
     }
-    // Nothing cached for the evicted filter: not the view, and no full copy.
     await expect(wsoRecordsResource.loadCached("WSO 0", "Senior", "Men")).resolves.toBeNull();
     await expect(wsoRecordsResource.loadCached("WSO 1", "Senior", "Men")).resolves.not.toBeNull();
-    // The downloaded full copy is not part of the cap.
     await expect(getOfflineCache(WSO_KEY, readUnknown)).resolves.toEqual({ data: full, lastSynced: 10 });
   });
 });

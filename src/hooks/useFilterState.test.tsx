@@ -9,7 +9,6 @@ type Filters = { gender: string; ageGroup: string };
 
 const latest: { current: ReturnType<typeof useFilterState<Filters>> | null } = { current: null };
 
-/** A screen like Standards: defaults from route params, reset by their key. */
 function Screen({ gender, ageGroup }: { gender?: string; ageGroup?: string }) {
   const defaultFilters = React.useMemo(
     () => ({ gender: gender || "men", ageGroup: ageGroup || "senior" }),
@@ -46,7 +45,6 @@ describe("useFilterState with route filters (#358)", () => {
     });
     expect(latest.current!.filters).toEqual({ gender: "men", ageGroup: "senior" });
 
-    // The router reuses the open screen and swaps its params.
     act(() => {
       tree.update(<Screen gender="women" ageGroup="junior" />);
     });
@@ -69,7 +67,6 @@ describe("useFilterState with route filters (#358)", () => {
     });
     expect(latest.current!.filters).toEqual({ gender: "women", ageGroup: "junior" });
 
-    // A link to another screen leaves this one alone.
     act(() => {
       latest.current!.applyFilters({ gender: "men", ageGroup: "youth" });
     });

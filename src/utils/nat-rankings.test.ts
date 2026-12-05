@@ -15,7 +15,6 @@ import { itemAt } from "@/test-support/checked-access";
 
 const GENDERS = ["Men", "Women"] as const;
 
-/** Every division the picker offers, and the ones under its first (current) heading. */
 function offered() {
   const all = new Set<string>();
   const current = new Set<string>();
@@ -119,8 +118,6 @@ describe("National Rankings divisions", () => {
   });
 
   it("match the file the website's picker is tested against", () => {
-    // Out of date? Run `mise exec -- bun scripts/write-ranking-divisions.ts`,
-    // then `cargo test` in web/ to bring `division_groups` along.
     const path = join(__dirname, "..", "..", "web", "src", "pages", "comp_data", "ranking_divisions.json");
     const website: unknown = JSON.parse(readFileSync(path, "utf8"));
     expect(website).toEqual(rankingDivisionGroups());

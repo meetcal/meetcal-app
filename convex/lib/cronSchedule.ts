@@ -1,9 +1,3 @@
-/**
- * The schedules `cronJobs.ts` uses: five-field UTC crontab lines whose minute
- * is a number and whose hour is a number or `*` (daily and hourly jobs), the
- * other fields `*`. Anything else is rejected, so a new kind of schedule
- * gets a real implementation here rather than a wrong answer.
- */
 export function parseSchedule(schedule: string): { minute: number; hour: number | null } {
   const fields = schedule.trim().split(/\s+/);
   const [minute = '', hour = '', ...rest] = fields;
@@ -16,7 +10,6 @@ export function parseSchedule(schedule: string): { minute: number; hour: number 
   return { minute: m, hour: h };
 }
 
-/** The latest time at or before `now` (ms) the schedule fired. */
 export function lastScheduled(schedule: string, now: number): number {
   const { minute, hour } = parseSchedule(schedule);
   const at = new Date(now);

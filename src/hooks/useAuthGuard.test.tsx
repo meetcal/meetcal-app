@@ -111,8 +111,6 @@ describe("useAuthGuard offline behavior", () => {
   });
 
   it("prompts sign in when Clerk is loaded and online, even with a cached sign-in", async () => {
-    // Session revoked elsewhere: Clerk has loaded and says "no user", and the
-    // device is online, so the SecureStore hint must not open the gate.
     mockUseUser.mockReturnValue({ user: null, isLoaded: true } as any);
     mockGetCachedAuthState.mockResolvedValue({
       isSignedIn: true,
@@ -152,8 +150,6 @@ describe("useAuthGuard offline behavior", () => {
     expect(alertSpy).toHaveBeenCalledTimes(1);
   });
   it("fails closed when the SecureStore read and the network probe both throw", async () => {
-    // The probe fails open to "online", so Clerk's "no user" is authoritative
-    // and a lost cache read cannot let the caller through.
     mockUseUser.mockReturnValue({ user: null, isLoaded: true } as any);
     mockGetCachedAuthState.mockRejectedValue(new Error("keychain unavailable"));
     mockIsNetworkAvailable.mockRejectedValue(new Error("netinfo crashed"));
@@ -165,13 +161,10 @@ describe("useAuthGuard offline behavior", () => {
 
     expect(captured?.requireAuth({ feature: "saved-sessions" })).toBe(false);
     expect(alertSpy).toHaveBeenCalledTimes(1);
-    // Nothing verified, so nothing is written over the cache.
     expect(mockCacheAuthState).not.toHaveBeenCalled();
   });
 
   it("does not overwrite a cached sign-in with signed-out while Clerk answers offline", async () => {
-    // Clerk can report loaded-with-no-user offline. Persisting that would lock
-    // the user out of their saved sessions the next time they open offline.
     mockUseUser.mockReturnValue({ user: null, isLoaded: true } as any);
     mockGetCachedAuthState.mockResolvedValue({
       isSignedIn: true,
@@ -233,7 +226,6 @@ describe("useAuthGuard offline behavior", () => {
       params: { from: "/shared-screens/schedule-details", feature: "attempt-estimator" },
     });
 
-    // No return path: back to the tabs, with the default message.
     const [, defaultMessage, defaultButtons] = alertSpy.mock.calls[1];
     expect(defaultMessage).toBe("You need to sign in to use this feature.");
     (defaultButtons as { text: string; onPress?: () => void }[])
@@ -247,7 +239,6 @@ describe("useAuthGuard offline behavior", () => {
 
   describe("when sign-in cannot be decided", () => {
     it("offline with no cached sign-in, says to connect instead of doing nothing", async () => {
-      // Offline, Clerk never loads: this used to return `null` silently.
       mockUseUser.mockReturnValue({ user: null, isLoaded: false } as any);
       mockGetCachedAuthState.mockResolvedValue(null);
       mockIsNetworkAvailable.mockResolvedValue(false);

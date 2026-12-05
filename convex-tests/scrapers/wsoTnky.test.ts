@@ -18,7 +18,6 @@ describe('Tennessee-Kentucky WSO sheet (a tab per group)', () => {
     expect(tnkyTabGroup('Masters Women 50-55')).toEqual(['Masters 50', 'Women']);
     expect(tnkyTabGroup('Masters  Men 80-84')).toEqual(['Masters 80', 'Men']);
     expect(tnkyTabGroup('Masters Women 85+')).toEqual(['Masters 85', 'Women']);
-    // The old sheet's youth ranges are not this sheet's age groups.
     expect(tnkyTabGroup('Youth Men 14-17')).toBeNull();
     expect(tnkyTabGroup('TN-KY WSO Records through May 31, 2025')).toBeNull();
     expect(tnkyTabGroup('Youth Men')).toBeNull();
@@ -55,7 +54,6 @@ describe('Tennessee-Kentucky WSO sheet (a tab per group)', () => {
     });
   });
 
-  // The old sheet's tabs, laid out the same way.
   it('reads a class row, then a row per lift: name, weight, date and meet', () => {
     jest.useFakeTimers({ now: new Date('2027-01-15T12:00:00Z') });
     const records = parseTnkyTab(fixture('tnky-youth-men-14-17-20261012.csv'), 'Tennessee-Kentucky', 'U17', 'Men');
@@ -73,7 +71,6 @@ describe('Tennessee-Kentucky WSO sheet (a tab per group)', () => {
       cjBy: { name: 'Gideon Hayhoe', date: '2026-03-05', location: '2026 Virus Series 1' },
       totalBy: { name: 'Gideon Hayhoe', date: '2026-03-05', location: '2026 Virus Series 1' },
     });
-    // "12/7/2026" at the 2025 Virus Series Finals, read as 2025 after December 2026 too.
     const whitlock = records.find((r) => r.snatchBy?.name === 'Xander Whitlock');
     expect(whitlock).toMatchObject({ snatchRecord: 93, cjRecord: 120, totalRecord: 213, snatchBy: { date: '2025-12-07' }, totalBy: { date: '2025-12-07' } });
   });

@@ -15,7 +15,6 @@ async function getJson(url: string): Promise<EntriesTable> {
   return readEntriesTable(await fetchJson(url, { timeoutMs: 60_000 }));
 }
 
-/** A target's entries table's title, as the page's heading reads (one request). */
 export async function fetchEntriesMeet(pageUrl: string): Promise<string> {
   const endpoint = entriesEndpoint(pageUrl);
   const table = await getJson(endpoint);
@@ -23,7 +22,6 @@ export async function fetchEntriesMeet(pageUrl: string): Promise<string> {
   return meetFromTitle(table.title);
 }
 
-/** Every entry of a target's list, all pages, checked against the list's total. */
 export async function fetchEntries(pageUrl: string, meet: string): Promise<Entry[]> {
   const endpoint = entriesEndpoint(pageUrl);
   const rows: EntryRow[] = [];
@@ -39,7 +37,6 @@ export async function fetchEntries(pageUrl: string, meet: string): Promise<Entry
   return rows.map((row) => entryFromRow(row, meet));
 }
 
-/** Days a completed meet's target is kept (and skipped) after the meet ends, before it is removed. */
 export const TARGET_RETENTION_DAYS = 14;
 
 export function targetExpired(endDate: string, now: number, days = TARGET_RETENTION_DAYS): boolean {
@@ -47,11 +44,6 @@ export function targetExpired(endDate: string, now: number, days = TARGET_RETENT
   return endDate < isoDateOf(now - days * DAY_MS);
 }
 
-/**
- * Entries with each member's WSO from their other registrations, where one
- * names it (`queries.memberWsos`, #345): Sport80's entries list has none, so
- * without it the WSO dashboard and WSO registrations miss synced meets.
- */
 async function withKnownWsos(ctx: ActionCtx, entries: Entry[]): Promise<Entry[]> {
   const ids = entries.map((entry) => entry.memberId);
   const wsos: Record<string, string> = {};
@@ -95,8 +87,6 @@ type MeetResult = {
 };
 
 export const run = internalAction({
-  // `allowShrink`: let a meet's entrants no longer on its list be deleted
-  // past the share `ingest.upsertEntryAthletes` allows, after checking by hand.
   args: { dryRun: v.optional(v.boolean()), only: v.optional(v.array(v.string())), allowShrink: v.optional(v.boolean()) },
   handler: async (ctx, { dryRun, only, allowShrink }): Promise<MeetResult[]> => {
     const targets = (await ctx.runQuery(internal.scrapers.entryTargets.list, {})).filter((t) => !only || only.includes(t.label) || only.includes(t.url));

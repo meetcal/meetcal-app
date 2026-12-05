@@ -15,7 +15,6 @@ jest.mock("@/lib/database/offline-cache", () => ({
   setOfflineCache: (...args: unknown[]) => mockSetOfflineCache(...args),
 }));
 
-// The real API client runs, so its boundary validators see these payloads.
 beforeAll(() => {
   setApiTransportForTests(jsonTransportStub((path, query) => mockGetJsonArray(path, query)));
 });
@@ -79,8 +78,6 @@ describe("qualifyingTotalsResource", () => {
   });
 
   it("shows an empty fresh answer but leaves the stored download untouched", async () => {
-    // The browse path shares the download's key; an empty table used to be
-    // persisted over a real download, which then read as "downloaded" offline.
     mockGetOfflineCache.mockResolvedValue({ data: { Nationals: { Senior: { Men: { "89kg": 300 }, Women: {} } } }, lastSynced: 5 });
     mockGetJsonArray.mockResolvedValue([]);
 

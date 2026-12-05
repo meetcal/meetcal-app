@@ -23,7 +23,6 @@ describe("jsTabBarLayout", () => {
   it("grows by the inset so Android's 3-button navigation bar doesn't cover the icons", () => {
     const bar = jsTabBarLayout(48);
     expect(bar.paddingBottom).toBe(48);
-    // The icon row above the system bar keeps its full height.
     expect(bar.height - bar.paddingBottom).toBe(55);
   });
 

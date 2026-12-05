@@ -14,14 +14,7 @@ import {
 import { stateCode, usTimeZone } from '../../convex/scrapers/lib/states';
 import { isMeetTimeZone } from '../../convex/lib/validation';
 
-// The WSO search's first page as the widget sent it on 2026-10-11 (contact
-// details and descriptions dropped).
 const WSO_PAGE: unknown = JSON.parse(readFileSync(join(__dirname, 'fixtures/sport80-meet-widget-wso-20261011.json'), 'utf8'));
-// Meets abroad in the widget's shape. No meet abroad was listed when this was
-// written (October 2026), so the rows are built on the widget's address
-// template, "Venue, Street, City, Region, Country, Postcode", with US
-// addresses whose city or state reads like a country, and the live online
-// qualifier row, whose address is the country alone.
 const ABROAD_PAGE: unknown = JSON.parse(readFileSync(join(__dirname, 'fixtures/sport80-meet-widget-abroad.json'), 'utf8'));
 const TURKEY_CUP_PAGE: unknown = JSON.parse(readFileSync(join(__dirname, 'fixtures/sport80-meet-widget-turkey-cup-20261112.json'), 'utf8'));
 
@@ -39,20 +32,16 @@ describe('meet sync (port of sync-meets.js / sync-nat-meets.js / sync-virus-meet
   });
 
   it('reads a US city back from the state, whatever comes between it and the venue (#403)', () => {
-    // A street first, then a suite: the suite is no city.
     expect(parseAddress('17630 Juniper Path, Suite F, Lakeville, Minnesota, United States of America, 55044')).toEqual({
       venueName: '', street: '17630 Juniper Path, Suite F', city: 'Lakeville', state: 'Minnesota', zip: '55044',
     });
     expect(parseAddress('1540 W Park Ave, #4, Titon Falls, New Jersey, United States of America, 07712')).toMatchObject({
       street: '1540 W Park Ave, #4', city: 'Titon Falls', state: 'New Jersey',
     });
-    // A building between the venue and the street belongs to the venue.
     expect(parseAddress('Wayne State University, Mort Harris Fitness & Recreation Center, 5210 Gullen Mall, Detroit, Michigan, United States of America, 48202')).toEqual({
       venueName: 'Wayne State University, Mort Harris Fitness & Recreation Center', street: '5210 Gullen Mall', city: 'Detroit', state: 'Michigan', zip: '48202',
     });
-    // No street at all.
     expect(parseAddress('Gym, Reno, Nevada, United States of America, 89501')).toEqual({ venueName: 'Gym', street: '', city: 'Reno', state: 'Nevada', zip: '89501' });
-    // No country, but a US state before the zip.
     expect(parseAddress('12 Oak Rd, Suite 2, Reno, Nevada, 89501')).toMatchObject({ street: '12 Oak Rd, Suite 2', city: 'Reno', state: 'Nevada' });
   });
 
@@ -94,11 +83,9 @@ describe('meet sync (port of sync-meets.js / sync-nat-meets.js / sync-virus-meet
     expect(transformMeets(rows)).toEqual({
       meets: [
         { name: 'Hawaii Open', venueName: 'Hawaii Open', venueStreet: '1 Beach Rd', venueCity: 'Honolulu', venueState: 'HI', venueZip: '96815', timeZone: 'Pacific/Honolulu', startDate: '2026-10-01', endDate: '2026-10-02', status: 'upcoming', federation: 'USAW' },
-        // No zone for a state that is not a US state: the sync keeps what is stored.
         { name: 'Unknown Land', venueName: 'Hall', venueStreet: '1 A St', venueCity: 'Town', venueState: 'Atlantis', venueZip: '00000', startDate: '2026-11-01', endDate: '2026-11-01', status: 'upcoming', federation: 'USAW' },
         { name: 'Knoxville Open', venueName: 'Gym', venueStreet: '1 Main St', venueCity: 'Knoxville', venueState: 'TN', venueZip: '37902', timeZone: 'America/New_York', startDate: '2026-09-05', endDate: '2026-09-05', status: 'upcoming', federation: 'USAW' },
       ],
-      // Dates not set yet wait without failing the run; dates it cannot read fail it.
       undated: ['Someday Open', 'Blank Open'],
       rejected: ['Typo Open: unreadable dates "10/1/26"'],
       unknownZone: ['Unknown Land: state "Atlantis"'],
@@ -125,18 +112,14 @@ describe('meet sync (port of sync-meets.js / sync-nat-meets.js / sync-virus-meet
     expect(Object.fromEntries(meets.map((m) => [m.name, m.timeZone ?? null]))).toEqual({
       '2026 October Online Qualifier (NUQ)': null,
       'Tokyo Masters Invitational': 'Asia/Tokyo',
-      // Several zones: reported, not guessed.
       'Sydney Open': null,
       'Barcelona Cup': 'Europe/Madrid',
-      // Spain's Canary Islands keep their own clock.
       'Tenerife Classic': 'Atlantic/Canary',
       'Kolkata International': 'Asia/Kolkata',
       'Auckland Open': 'Pacific/Auckland',
       'London Classic': 'Europe/London',
       'Mexico City Cup': null,
-      // A territory listed as a US state.
       'Puerto Rico Open': 'America/Puerto_Rico',
-      // A US town named like a country, and the state named like one, stay US.
       'Lebanon Valley Open': 'America/New_York',
       'Peach State Open': 'America/New_York',
     });
@@ -153,7 +136,6 @@ describe('meet sync (port of sync-meets.js / sync-nat-meets.js / sync-virus-meet
     expect(() => readWidgetPage({ data: [] })).toThrow('no match count');
     expect(() => readWidgetPage({ total: '1' })).toThrow('no data array');
     expect(() => readWidgetPage({ total: 1, data: [{ subtitle: '10/01/2026' }] })).toThrow('row 0 has no name');
-    // A missing address or date is told apart from a blank one.
     expect(readWidgetPage({ total: 1, data: [{ id: 7, name: ' A ' }] }).rows).toEqual([{ id: '7', name: 'A', address: null, subtitle: null, isEvent: true, entriesUrl: null }]);
     expect(readWidgetPage({ total: 1, data: [{ id: 7, name: 'A', address: '', subtitle: '' }] }).rows).toEqual([{ id: '7', name: 'A', address: '', subtitle: '', isEvent: true, entriesUrl: null }]);
   });
@@ -222,7 +204,6 @@ describe('meet sync (port of sync-meets.js / sync-nat-meets.js / sync-virus-meet
 
   describe('paging', () => {
     const meet = (i: number) => ({ id: String(i), name: `Meet ${i}`, address: '', subtitle: '10/01/2026' });
-    /** A widget with `total` meets, served `WIDGET_PAGE_SIZE` at a time. */
     const widget = (total: number, count = total) => {
       const pages: number[] = [];
       const fetchPage = async (page: number) => {
@@ -264,7 +245,6 @@ describe('meet sync (port of sync-meets.js / sync-nat-meets.js / sync-virus-meet
     });
 
     it('keeps a meet once when the listing shifts between pages', async () => {
-      // Page 0 has meets 1-20; by page 1 the listing moved, so it has 16-25.
       const fetchPage = async (page: number) => ({ total: 25, data: Array.from({ length: page === 0 ? 20 : 10 }, (_, i) => meet(page === 0 ? i + 1 : i + 16)) });
       const rows = await readAllWidgetPages(fetchPage);
       expect(rows.map((r) => r.id)).toEqual(Array.from({ length: 25 }, (_, i) => String(i + 1)));

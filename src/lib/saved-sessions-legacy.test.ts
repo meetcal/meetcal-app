@@ -97,7 +97,6 @@ describe("resetLegacySavedSessions", () => {
     await resetLegacySavedSessions(USER, MEET);
 
     expect(JSON.parse((await AsyncStorage.getItem(a)) ?? "[]")).toEqual([row({ meet: "Other" })]);
-    // Emptied entirely: the key goes rather than a stale `[]`.
     await expect(AsyncStorage.getItem(b)).resolves.toBeNull();
     expect(JSON.parse((await AsyncStorage.getItem(PRIMARY)) ?? "[]")).toHaveLength(1);
   });

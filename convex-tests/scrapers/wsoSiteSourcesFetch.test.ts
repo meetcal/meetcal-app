@@ -1,8 +1,6 @@
 import { fetchJson, fetchPdf, fetchText, HttpStatusError, postJson } from '../../convex/scrapers/lib/http';
 import { WSO_SOURCES } from '../../convex/scrapers/wsoRecords';
 
-// The WSOs read from their own sites, with the fetches and parsers stubbed:
-// these tests are about which requests are tried again, not about layouts.
 jest.mock('../../convex/scrapers/lib/http', () => ({
   ...jest.requireActual('../../convex/scrapers/lib/http'),
   fetchText: jest.fn(),
@@ -51,7 +49,6 @@ const source = (wso: string) => {
   return found;
 };
 
-/** A source's scrape, run with fake timers until it settles. */
 async function scrape(wso: string) {
   const settled = source(wso).scrape().then((value) => ({ value }), (error: unknown) => ({ error }));
   await jest.runAllTimersAsync();
@@ -75,7 +72,6 @@ describe('WSO site sources retry transient fetch failures', () => {
   it.each(PAGES)('%s: retries its records page after a connection reset and a timeout', async (wso, page, pdfs) => {
     textMock.mockRejectedValueOnce(reset()).mockRejectedValueOnce(timeout());
     const result = await scrape(wso);
-    // A record per PDF, Illinois' one PDF included.
     expect(result).toEqual({ value: Array.from({ length: pdfs }, () => expect.objectContaining({ wso })) });
     expect(textMock).toHaveBeenCalledTimes(3);
     expect(textMock.mock.calls.every(([url]) => url === page)).toBe(true);

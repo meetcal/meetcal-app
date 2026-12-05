@@ -13,15 +13,10 @@ import { useLocalSearchParams, usePathname } from "expo-router";
 
 interface SubscriptionGateProps {
   children: React.ReactNode;
-  /**
-   * Return path and analytics feature for the inline paywall. Default to the
-   * current route and its trailing segment.
-   */
   from?: string;
   feature?: string;
 }
 
-/** The trailing path segment, used as the analytics feature name. */
 export function featureNameFromPathname(pathname: string): string {
   const [path = ""] = pathname.split("?");
   const segments = path.split("/").filter(Boolean);
@@ -30,13 +25,6 @@ export function featureNameFromPathname(pathname: string): string {
 
 type RouteParams = Record<string, string | string[] | undefined>;
 
-/**
- * The gated route as an in-app href, query included. `usePathname` drops the
- * query, so a gated screen opened with params (a deep link to an athlete's
- * results or a session's estimator) came back from sign-in without them, as
- * "No athlete selected". Non-string values are not URL params and are left
- * out.
- */
 export function gateOrigin(pathname: string, params: RouteParams): string {
   const query = Object.entries(params)
     .flatMap(([key, value]) =>
@@ -59,11 +47,6 @@ export function SubscriptionGate({
     isLoading: isSubscriptionLoading,
     recheckSubscription,
   } = useSubscription();
-  // The paywall is rendered here, not navigated to, so it cannot read `from` /
-  // `feature` from the route — `useLocalSearchParams` inside it would resolve
-  // against the *gated* route. Without this, a signed-out user who taps
-  // Records is sent to sign-in with `from: "/(tabs)"` and, once signed in,
-  // lands on the schedule tab instead of the screen they asked for.
   const pathname = usePathname();
   const params: RouteParams = useLocalSearchParams();
   const from = fromProp ?? gateOrigin(pathname, params);
@@ -72,20 +55,11 @@ export function SubscriptionGate({
     return <>{children}</>;
   }
 
-  // A known answer wins, even while the provider flags `isLoading` for a
-  // background refresh (the post-launch RevenueCat check, a reconnect
-  // re-check, every CustomerInfo listener update): swapping the children out
-  // then unmounted the gated screen mid-use, dropping its filters and scroll
-  // and refetching. Unknown never shows the paywall: a spinner while a check
-  // is in flight, a retryable message otherwise.
   const access = resolvePremiumAccess({
     isSubscribed,
     isLoading: Boolean(isSubscriptionLoading),
   });
 
-  // The gated screen turns its header on from inside its content, which the
-  // spinner and the "Can't confirm" state replace: without a header of their
-  // own there was no Back button (the paywall brings its own).
   if (access === "checking") {
     return (
       <ThemedView

@@ -1,5 +1,3 @@
-//! `club-trends` and `wso-trends`: a club's or WSO's results year by year, and its top lifters.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::Result;
@@ -25,43 +23,42 @@ use crate::utils::stats::{
     row_sinclair, valid_total,
 };
 
-/// Lifters in the all-time table.
 pub(crate) const TOP_LIFTERS: usize = 15;
 
-/// Show a club's results year by year: athletes, meets, make rate, weight lifted, best total, PRs
-/// and medals; then its top lifters of all time. Counts results at meets where the athlete was
-/// registered with the club.
 #[derive(Parser)]
 #[command(
     name = "club-trends",
     after_help = r#"Examples:
   meetcal club-trends "Texas Barbell Club""#
 )]
+#[command(
+    about = "Show a club's results year by year: athletes, meets, make rate, weight lifted, best total, PRs and medals; then its top lifters of all time. Counts results at meets where the athlete was registered with the club"
+)]
 pub struct ClubTrendsArgs {
-    /// Exact club name (see `meetcal clubs`)
+    #[arg(help = "Exact club name (see `meetcal clubs`)")]
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub club: String,
 
-    /// Skip medals (one lookup per meet)
+    #[arg(help = "Skip medals (one lookup per meet)")]
     #[arg(long)]
     pub no_medals: bool,
 }
 
-/// Show a WSO's results year by year: athletes, meets, make rate, weight lifted, best total, PRs
-/// and medals; then its top lifters of all time. Counts results at meets where the athlete was
-/// registered with the WSO.
 #[derive(Parser)]
 #[command(
     name = "wso-trends",
     after_help = r#"Examples:
   meetcal wso-trends Florida"#
 )]
+#[command(
+    about = "Show a WSO's results year by year: athletes, meets, make rate, weight lifted, best total, PRs and medals; then its top lifters of all time. Counts results at meets where the athlete was registered with the WSO"
+)]
 pub struct WsoTrendsArgs {
-    /// Exact WSO name (see `meetcal wsos`)
+    #[arg(help = "Exact WSO name (see `meetcal wsos`)")]
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub wso: String,
 
-    /// Skip medals (one lookup per meet)
+    #[arg(help = "Skip medals (one lookup per meet)")]
     #[arg(long)]
     pub no_medals: bool,
 }
@@ -211,9 +208,6 @@ pub(crate) fn members_at(
         .collect()
 }
 
-/// The meets the group's rows come from, one entry per meet whatever its case or spacing: every
-/// raw spelling of its name, and the years the group lifted there. A meet name held every year is
-/// a separate meet each year, and one meet's name can be spelled differently between years.
 pub(crate) fn meet_editions(group_rows: &[LiftingResults]) -> Vec<(Vec<String>, Vec<String>)> {
     let mut meets: BTreeMap<String, (Vec<String>, Vec<String>)> = BTreeMap::new();
     for row in group_rows {
@@ -229,8 +223,6 @@ pub(crate) fn meet_editions(group_rows: &[LiftingResults]) -> Vec<(Vec<String>, 
     meets.into_values().collect()
 }
 
-/// An athlete's best-total row (none while every row is a source error), best Sinclair, results,
-/// and first and latest dates.
 type LifterEntry<'a> = (
     Option<&'a LiftingResults>,
     Option<f64>,
@@ -334,8 +326,6 @@ pub(crate) fn report(
             row.date.clone(),
             row.date.clone(),
         ));
-        // Source errors never count; of tied bests, the first, when it was set (rows arrive
-        // newest first).
         if let Some(total) = valid_total(row)
             && entry.0.is_none_or(|kept| {
                 total > kept.total || (total == kept.total && row.date < kept.date)
@@ -385,7 +375,6 @@ pub(crate) fn report(
         "First",
         "Latest",
     ];
-    // Shown with US dates, exported with ISO ones.
     let mut top = Table::new();
     top.set_header(top_header.clone());
     let mut top_data = Table::new();
@@ -547,7 +536,6 @@ mod tests {
                 [115.0, 0.0, 0.0],
             )
         };
-        // Newest first, as `results:byNames` answers.
         let rows = vec![lift("2026-01-31"), lift("2025-03-08"), lift("2025-02-01")];
         let json = report("CLUB — Test", &rows, &HashSet::new(), None).to_json();
         assert_eq!(json["top_lifters"][0]["date"], "2025-02-01");

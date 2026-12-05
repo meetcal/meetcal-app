@@ -2,37 +2,18 @@ import { withTransportFaults, type TransportFault } from '@/lib/api/chaos-transp
 import type { ApiCall, Transport } from '@/lib/api/transport';
 import { devLog } from '@/lib/logger';
 
-/**
- * `DEV_CONFIG.CHAOS`: random transport faults in a development build, so a
- * developer can watch the real app degrade on a simulator (stale cache
- * banners, retry queues, error states) without pulling the network cable.
- * The faults are the ones the Jest chaos tests inject
- * (`lib/api/chaos-transport.ts`); this module only decides which call gets
- * which, at random. `lib/api/transport.ts` applies it, in `__DEV__` only.
- */
-
 export type ChaosFaultKind = Exclude<TransportFault['kind'], 'pass'>;
 
 export type ChaosConfig = {
-  /** Share of calls that fail, in [0, 1]. */
   rate: number;
-  /** Bounds, in ms and inclusive, of a `delay` fault's wait. */
   latencyMs: { min: number; max: number };
-  /**
-   * Faults to draw from, equally likely; `DEFAULT_CHAOS_KINDS` when absent.
-   * `hang` (no answer until the caller's timeout) and `garbage` (a captive
-   * portal's page instead of the answer) are opt-in: each makes the app look
-   * broken in ways that hide the failures the other faults show.
-   */
   kinds?: readonly ChaosFaultKind[];
 };
 
 export const DEFAULT_CHAOS_KINDS: readonly ChaosFaultKind[] = ['network', 'status', 'transient', 'delay', 'truncate'];
 
-/** A `status` fault's refusals: the server down, failing, and rate limiting. */
 export const CHAOS_STATUSES: readonly number[] = [503, 500, 429];
 
-/** A `garbage` fault's answer: what a captive portal sends instead of JSON. */
 export const CHAOS_GARBAGE = '<html><body>Sign in to Wi-Fi</body></html>';
 
 const ALL_KINDS: ReadonlySet<string> = new Set<ChaosFaultKind>([
@@ -51,14 +32,8 @@ function invalid(problem: string): Error {
   return new Error(`DEV_CONFIG.CHAOS: ${problem}`);
 }
 
-/**
- * Throws, naming the field, unless `config` is usable; returns it otherwise.
- * A typo here should stop the developer, not quietly test nothing.
- */
 export function validateChaosConfig(config: ChaosConfig): ChaosConfig {
   if (typeof config !== 'object' || config === null) throw invalid('must be an object, or null to turn chaos off');
-  // `as ChaosConfig | null` in development.ts skips TypeScript's excess-key
-  // check, so a misspelt `kinds` would otherwise run the defaults unnoticed.
   for (const key of Object.keys(config)) {
     if (!CONFIG_KEYS.has(key)) throw invalid(`unknown key ${JSON.stringify(key)} (expected rate, latencyMs, kinds)`);
   }
@@ -86,10 +61,6 @@ function pickOne<T>(items: readonly T[], random: () => number): T | undefined {
   return items[Math.min(items.length - 1, Math.floor(random() * items.length))];
 }
 
-/**
- * The fault for one call. `random` returns [0, 1), as `Math.random` does;
- * tests pass a seeded one. `config` must already be valid.
- */
 export function pickChaosFault(config: ChaosConfig, call: ApiCall, random: () => number): TransportFault {
   if (call.kind === 'clock') return { kind: 'pass' };
   if (random() >= config.rate) return { kind: 'pass' };
@@ -120,10 +91,6 @@ function describeFault(fault: TransportFault): string {
   return fault.kind;
 }
 
-/**
- * `inner` behind `config`'s faults, each logged with the call it hit so the
- * developer can match a broken screen to its cause. Validates `config` first.
- */
 export function withDevChaos(inner: Transport, config: ChaosConfig, random: () => number = Math.random): Transport {
   validateChaosConfig(config);
   return withTransportFaults(inner, (call) => {

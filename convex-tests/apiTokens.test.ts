@@ -5,12 +5,6 @@ import { parseSigningJwk, publicJwk, signJwt, type SigningJwk } from '../convex/
 import { fakeMutationCtx, handlerOf } from './fakeDb';
 import { itemAt } from '../convex/lib/json';
 
-/**
- * MeetCal-issued tokens (`convex/apiTokens.ts`): signed so Convex can verify
- * them against the published key, issued only to a Clerk session, and
- * revocable by deleting their row.
- */
-
 const SITE = 'https://example.convex.site';
 const A = 'user_a';
 const clerk = (subject: string) => ({ subject, issuer: 'https://clerk.example.com' });
@@ -24,7 +18,6 @@ async function newSigningKey(kid = 'k1'): Promise<SigningJwk> {
 const fromBase64Url = (text: string) => Buffer.from(text.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
 const decode = (part: string) => JSON.parse(fromBase64Url(part).toString('utf8')) as Record<string, unknown>;
 
-/** Verifies `token` against the public JWK as Convex would. */
 async function verify(token: string, key: SigningJwk): Promise<boolean> {
   const [header, payload] = token.split('.');
   const { kty, crv, x, y } = publicJwk(key);
@@ -142,7 +135,6 @@ describe('issuing and revoking', () => {
       statusOf(handlerOf(revoke)({ ...db.ctx, auth: { getUserIdentity: async () => identity } }, args));
     expect(await as(null, { tokenId: 't1' })).toBe(401);
     expect(await as(clerk(A), {})).toBe(400);
-    // A MeetCal-issued token ends itself whatever it names.
     expect(await as(meetcal(A, 't1'), { tokenId: 't2' })).toBe('ok');
     expect(await as(clerk(A), { tokenId: 'tb' })).toBe('ok');
     expect(await as(clerk(A), { tokenId: 't2' })).toBe('ok');
@@ -164,7 +156,6 @@ describe('issuing and revoking', () => {
     expect(await statusOf(as(meetcal(A, 'c1')))).toBe(401);
     expect(await as(clerk(A))).toEqual({ ended: 2 });
     expect(db.rows('api_tokens').map((r) => r.tokenId)).toEqual(['s1', 'b1']);
-    // An approved login the CLI has not collected is turned down too.
     expect(db.rows('device_logins').map((r) => r.status)).toEqual(['denied', 'collected']);
   });
 

@@ -26,7 +26,7 @@ const sponsors: Sponsor[] = [
     website:
       "https://nikkijeanphotography.pixieset.com/contact-form/cf_ZnYPcTFnBcJEyiV6tpsKab7NbOdQ",
     discount: "Use code MEETCAL for 20% off!",
-    image: require("@/assets/images/theartofbarbell.png"), // Use your image
+    image: require("@/assets/images/theartofbarbell.png"),
   },
   {
     id: "2",
@@ -34,7 +34,7 @@ const sponsors: Sponsor[] = [
     description: "Better Coaches, Better Athletes",
     website: "https://wl-wargames.com",
     discount: "Use code MEETCAL20 for 20% off!",
-    image: require("@/assets/images/wg-ad.png"), // Use your image
+    image: require("@/assets/images/wg-ad.png"),
   },
   {
     id: "3",
@@ -42,7 +42,7 @@ const sponsors: Sponsor[] = [
     description: "Data Driven Programming, Nation Wide",
     website: "https://powerandgraceperformance.com/programming-2/",
     discount: "Team Support, and Coaching Education",
-    image: require("@/assets/images/powergrace.png"), // Use your image
+    image: require("@/assets/images/powergrace.png"),
   },
 ];
 

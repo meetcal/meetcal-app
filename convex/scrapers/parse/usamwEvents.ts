@@ -12,20 +12,9 @@ export type UsamwEvent = {
   venueName: string;
   venueCity: string;
   venueState: string;
-  /** Absent when neither the state nor the location names a zone. */
   timeZone?: string;
 };
 
-/**
- * The meet's time zone from its state and city (`lib/states.ts`), or the
- * country (or US territory) its state field or a part of its location names,
- * when that country keeps one clock (`lib/countries.ts`). Parts are split at
- * commas, line breaks and " - " ("Barcelona - SPAIN") and matched whole, so a
- * place merely containing a country's name ("Panama City Beach") is not read
- * as it. Undefined when nothing tells, including a country with several zones
- * (Canada, Mexico): the sync then keeps the zone stored, a new meet gets a
- * blank one, and the run warns.
- */
 export function timeZoneFor(state: string, city = '', locationText = state): string | undefined {
   const zone = usTimeZone(state, city) ?? usTerritoryTimeZone(state);
   if (zone) return zone;
@@ -35,10 +24,6 @@ export function timeZoneFor(state: string, city = '', locationText = state): str
 
 const DATE = /^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:\s*-\s*(?:([A-Za-z]{3,9})\.?\s+)?(\d{1,2}))?(?:,\s*(\d{4}))?$/;
 
-/**
- * "Sep 17-26, 2026", "July 31-Aug 08, 2028", "Dec 2, 2026", or "August 18-22"
- * with the year taken from the event's name ("2027 Elite Masters").
- */
 export function parseDates(text: string, fallbackYear: number | null): { startDate: string; endDate: string } | null {
   const match = DATE.exec(text.trim());
   if (!match) return null;
@@ -47,7 +32,6 @@ export function parseDates(text: string, fallbackYear: number | null): { startDa
   const endMonth = endMonthName ? MONTHS[endMonthName.slice(0, 3).toLowerCase()] : startMonth;
   const year = yearText ? Number(yearText) : fallbackYear;
   if (!startMonth || !endMonth || !year) return null;
-  // A range that runs into January ends the next year.
   const endYear = endMonth < startMonth ? year + 1 : year;
   return {
     startDate: `${year}-${pad(startMonth)}-${pad(Number(startDay))}`,

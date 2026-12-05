@@ -36,8 +36,6 @@ describe("useWSOAgeGroups", () => {
   });
 
   it("loads the current WSO's full, sorted age-group list", async () => {
-    // The records payload is narrowed to the selected age group; the options
-    // must come from the unfiltered list (#267).
     mockFetch.mockResolvedValue(["Senior", "Masters 35", "Junior", "Youth"]);
     act(() => {
       tree = create(<Harness wso="Carolina" />);

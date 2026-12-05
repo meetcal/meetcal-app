@@ -47,9 +47,6 @@ describe("createMutableResource", () => {
   });
 
   it("serves the fresh data when the cache write fails", async () => {
-    // A cache-write throw (storage full, a validator rejecting one row) used
-    // to reject the whole refresh, so data that had already arrived never
-    // reached the screen.
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     const resource = createMutableResource({
       getKey: () => "unpersistable",
@@ -138,7 +135,6 @@ describe("reconnectRefetchDelayMs", () => {
     expect(reconnectRefetchDelayMs(() => 0.5)).toBe(
       Math.floor(RECONNECT_REFETCH_JITTER_MAX_MS / 2),
     );
-    // `Math.random` is in [0, 1); guard the edge anyway.
     expect(reconnectRefetchDelayMs(() => 1)).toBe(RECONNECT_REFETCH_JITTER_MAX_MS - 1);
     for (let i = 0; i < 50; i += 1) {
       const delay = reconnectRefetchDelayMs();

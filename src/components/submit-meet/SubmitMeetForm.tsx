@@ -28,12 +28,6 @@ function formatSize(bytes: number | null): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/**
- * The form for sending a meet MeetCal does not cover yet: its name, dates
- * and schedule or start-list files (`lib/meet-submission.ts`). The screen
- * that hosts it has already made sure the user is signed in; the token is
- * asked of Clerk when sending, never taken from the cached sign-in hint.
- */
 export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bottomInset: number }) {
   const colors = useAppColors();
   const { getToken } = useAuth();
@@ -44,10 +38,7 @@ export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bo
   const [files, setFiles] = useState<PickedFile[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "editing" });
-  // Blocks a second tap before the re-render disables the button.
   const sendingRef = useRef(false);
-  // Files already uploaded (URI to storage id), reused when sending again
-  // after a failure (`sendMeetSubmission`).
   const uploadedRef = useRef(new Map<string, string>());
 
   const isSending = status.kind === "sending";

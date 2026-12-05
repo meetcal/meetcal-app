@@ -7,17 +7,12 @@ import { Pressable, StyleSheet, View } from "react-native";
 import type { PillFilterConfig } from "./FilterPillTypes";
 import { Palette } from "@/constants/Palette";
 
-export function getPillLabel(config: PillFilterConfig) {
+function getPillLabel(config: PillFilterConfig) {
   if (!config.value) return config.label;
   const option = config.options.find((opt) => opt.value === config.value);
   return option?.label ?? config.value;
 }
 
-/**
- * What a screen reader announces for a pill: the filter and its current
- * value ("Filter by Gender, Women", or "..., All" when nothing is chosen),
- * since the visible text alone says only one of the two.
- */
 export function getPillAccessibilityLabel(config: PillFilterConfig) {
   const current = config.value
     ? getPillLabel(config)
@@ -29,7 +24,6 @@ interface PillContentProps {
   config: PillFilterConfig;
 }
 
-/** Visual-only pill (label + chevron). */
 export const PillContent: React.FC<PillContentProps> = ({ config }) => {
   const colors = useAppColors();
   const isActive = Boolean(config.value);

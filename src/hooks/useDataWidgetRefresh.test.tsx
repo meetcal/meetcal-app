@@ -62,8 +62,6 @@ it('mirrors the entitlement and refreshes the widgets as soon as RevenueCat answ
   act(() => {
     tree = create(<Harness />);
   });
-  // Still loading: unknown is passed through, so the hint keeps its last
-  // value and the refresher leaves the widgets alone.
   expect(syncPremiumEntitlementHint).toHaveBeenLastCalledWith(null);
   expect(refreshDataWidgets).toHaveBeenLastCalledWith(null);
   mockIsLoading = false;
@@ -73,21 +71,17 @@ it('mirrors the entitlement and refreshes the widgets as soon as RevenueCat answ
   expect(syncPremiumEntitlementHint).toHaveBeenLastCalledWith(false);
   expect(refreshDataWidgets).toHaveBeenLastCalledWith(false);
 
-  // A purchase: written at once, not at the next foreground.
   mockIsSubscribed = true;
   act(() => tree.update(<Harness />));
   expect(syncPremiumEntitlementHint).toHaveBeenLastCalledWith(true);
   expect(refreshDataWidgets).toHaveBeenLastCalledWith(true);
 
-  // The foreground refresh uses the latest answer.
   act(() => listener?.('active'));
   expect(refreshDataWidgets).toHaveBeenLastCalledWith(true);
   act(() => tree.unmount());
 });
 
 it('locks the widgets and Siri when the entitlement stays unknown after loading', () => {
-  // Offline with no cache, or a failed check with none: the premium screens
-  // don't open on that, so the native surfaces don't show the data either.
   mockIsSubscribed = null;
   mockIsLoading = false;
   let tree!: ReturnType<typeof create>;

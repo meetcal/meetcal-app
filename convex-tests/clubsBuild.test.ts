@@ -1,7 +1,6 @@
 import { clubNamesPage, distinctCollated } from '../convex/lib/referenceData';
 import { buildClubs } from '../convex/views';
 
-// Convex attaches the handler at runtime but omits it from its public types.
 function runBuild(ctx: { runQuery: jest.Mock; runMutation: jest.Mock }): Promise<unknown> {
   const registered: unknown = buildClubs;
   if (typeof registered !== 'function' || !('_handler' in registered) || typeof registered._handler !== 'function') {

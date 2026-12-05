@@ -1,16 +1,7 @@
-// USA Masters meet results from result PDFs (port of
-// `usamw/results/usamw_results.py`, run by hand with `scripts/usamw-results.ts`).
-// The PDFs come as words with positions and colour: a missed attempt is
-// printed in red and stored negative. Three layouts are tried in turn, as the
-// Python did: per-class tables ("Age Group W70 Weight Category 69"), the
-// QMasters attempt table (age group only; the class is inferred from body
-// weight), and a looser word-by-word reading.
-
 import { itemAt } from '../../lib/json';
 import { resultProblems } from '../../lib/plausible';
 import { pyInt } from '../lib/numbers';
 
-/** One word on a page: its text, left edge and top (points), and whether any of it is red. */
 export type PdfWord = { text: string; x: number; y: number; isRed: boolean };
 
 export type UsamwResult = {
@@ -33,7 +24,6 @@ export type UsamwResult = {
   name: string;
 };
 
-/** "M40" -> "Men's Masters (40-44)", with the class appended when given. */
 function masters(ageCode: string, weightCategory?: string): string | null {
   const match = /^([MW])(\d+)$/.exec(ageCode);
   if (!match) return null;
@@ -42,7 +32,6 @@ function masters(ageCode: string, weightCategory?: string): string | null {
   return `${gender} Masters (${start}-${start + 4})${weightCategory === undefined ? '' : ` ${weightCategory}kg`}`;
 }
 
-/** The class a body weight falls in, on the classes in force on the meet's date. */
 export function inferWeightCategory(ageCode: string, bodyWeight: number, date: string): string | null {
   const match = /^([MW])\d+$/.exec(ageCode);
   if (!match) return null;
@@ -52,14 +41,9 @@ export function inferWeightCategory(ageCode: string, bodyWeight: number, date: s
   return fits === undefined ? `${classes[classes.length - 1]}+` : String(fits);
 }
 
-/**
- * Adaptive markers: in brackets (`(ADT2)`, `[ADT]`, `(adaptive)`, any case),
- * or a bare capitalised word (`FARROW Jason ADT2`, #404).
- */
 const ADAPTIVE_MARKER = /\s*\(ADT\d*\)\s*|\s*\[ADT\d*\]\s*|\s*\(adaptive\)\s*/gi;
 const BARE_ADAPTIVE_MARKER = /(^|\s)ADT\d*(?=\s|$)/g;
 
-/** "GUNTHER Susan" -> "Susan Gunther" (surname in capitals first); adaptive markers dropped. */
 export function normalizeResultName(raw: string): string | null {
   const clean = raw.replace(ADAPTIVE_MARKER, ' ').replace(BARE_ADAPTIVE_MARKER, ' ').trim();
   const parts = clean.split(/\s+/).filter(Boolean);
@@ -73,7 +57,6 @@ export function normalizeResultName(raw: string): string | null {
   return `${parts.slice(firstNameIndex).join(' ')} ${lastName}`.trim();
 }
 
-/** Python's `int(float(text))`; throws where that raises. */
 function whole(text: string): number {
   const value = pyInt(text);
   if (value === null) throw new Error(`not a number: ${text}`);
@@ -91,7 +74,6 @@ export const slugEventId = (meet: string, date: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')}-${date}`;
 
-/** Words grouped into lines: sorted top then left, a new line where the top moves 2pt or more. */
 export function groupLines(words: readonly PdfWord[]): PdfWord[][] {
   const lines: PdfWord[][] = [];
   for (const word of [...words].sort((a, b) => a.y - b.y || a.x - b.x)) {
@@ -105,21 +87,12 @@ export function groupLines(words: readonly PdfWord[]): PdfWord[][] {
 
 type Context = { meet: string; date: string; adaptive: boolean };
 
-/** A parsed row and the PDF line it was read from, to report a row that fails `usamwRowProblems`. */
 export type ParsedRow = { row: UsamwResult; line: string };
 
 const wordsText = (words: readonly PdfWord[]) => words.map((word) => (word.isRed ? `${word.text}*` : word.text)).join(' ');
 
-/** A body weight cell: a number with a decimal point (`74.50`), as every layout prints it. */
 const BODY_WEIGHT = /^\d+\.\d+$/;
 
-/**
- * Where the body weight is among a line's numbers: the first, unless that is
- * a whole number (a lot or club number, `12`, `5150`) right before one with a
- * decimal point (#385). Read by position, the stray number shifted every
- * later column: the age taken as the first snatch, the last clean & jerk as
- * the total.
- */
 function bodyWeightIndex(texts: readonly string[]): number {
   return !BODY_WEIGHT.test(texts[0] ?? '') && /^\d+$/.test(texts[0] ?? '') && BODY_WEIGHT.test(texts[1] ?? '') ? 1 : 0;
 }
@@ -147,7 +120,6 @@ function result(ctx: Context, age: string, name: string, bodyWeight: number, lif
   };
 }
 
-/** Per-class tables: "Age Group W70 Weight Category 69", then rank, lot, name, NAT, body weight, age, six attempts, total. */
 function parseClassTables(pages: readonly PdfWord[][], ctx: Context): ParsedRow[] {
   const results: ParsedRow[] = [];
   for (const words of pages) {
@@ -160,9 +132,6 @@ function parseClassTables(pages: readonly PdfWord[][], ctx: Context): ParsedRow[
         continue;
       }
       if (!age || line.length < 12 || !/^\d{1,4}$/.test(texts[0] ?? '') || !/^\d{1,4}$/.test(texts[1] ?? '')) continue;
-      // The nationality is the word right before the row's first number: a
-      // three-letter surname (`LEE`) or a bare `ADT` marker in the name has
-      // the same shape, and taken first, skipped the row.
       const firstNumber = texts.findIndex((text, index) => index >= 3 && /^\d/.test(text));
       const natIndex = firstNumber - 1;
       if (natIndex <= 2 || !/^[A-Z]{3}$/.test(texts[natIndex] ?? '') || /^ADT/.test(texts[natIndex] ?? '')) continue;
@@ -180,7 +149,6 @@ function parseClassTables(pages: readonly PdfWord[][], ctx: Context): ParsedRow[
   return results;
 }
 
-/** The QMasters attempt table: "Age Group W70" headings, body weight right of x=275, the class inferred from it. */
 function parseQMasters(pages: readonly PdfWord[][], ctx: Context): ParsedRow[] {
   const results: ParsedRow[] = [];
   for (const words of pages) {
@@ -222,11 +190,6 @@ function parseQMasters(pages: readonly PdfWord[][], ctx: Context): ParsedRow[] {
   return results;
 }
 
-/**
- * The loose reading: a number then a capitalised name, then up to twelve
- * numbers until the next lifter or heading. Only words that are a number
- * whole are values: digits inside a word (a club, `5150Barbell`) are not.
- */
 function parseLoose(pages: readonly PdfWord[][], ctx: Context): ParsedRow[] {
   const results: ParsedRow[] = [];
   for (const unsorted of pages) {
@@ -277,7 +240,6 @@ function parseLoose(pages: readonly PdfWord[][], ctx: Context): ParsedRow[] {
   return results;
 }
 
-/** Every row read from one PDF's pages, with its line: the first layout that yields rows wins. */
 export function parseUsamwRows(pages: readonly PdfWord[][], meet: string, date: string, adaptive = false): ParsedRow[] {
   const ctx = { meet, date, adaptive };
   const tables = parseClassTables(pages, ctx);
@@ -287,21 +249,12 @@ export function parseUsamwRows(pages: readonly PdfWord[][], meet: string, date: 
   return parseLoose(pages, ctx);
 }
 
-/** Results from one PDF's pages, unchecked (`checkUsamwRows` checks them). */
 export function parseUsamwResults(pages: readonly PdfWord[][], meet: string, date: string, adaptive = false): UsamwResult[] {
   return parseUsamwRows(pages, meet, date, adaptive).map(({ row }) => row);
 }
 
-/** A body weight no lifter weighs in at: a column read out of place. */
 export const BODY_WEIGHT_RANGE = { min: 20, max: 250 } as const;
 
-/**
- * What makes a parsed row impossible (#385): a body weight out of range, a
- * total that is not the bests' sum (`total` is read from the PDF, the bests
- * from the attempts, so a shifted column or a miss read as a make disagrees),
- * an attempt lighter than the one before it in the same lift (the bar never
- * goes down), and the checks every ranking makes (`resultProblems`).
- */
 export function usamwRowProblems(row: UsamwResult): string[] {
   const problems: string[] = [];
   if (!(row.bodyWeight >= BODY_WEIGHT_RANGE.min && row.bodyWeight <= BODY_WEIGHT_RANGE.max)) problems.push(`body weight ${row.bodyWeight}`);
@@ -318,15 +271,9 @@ export function usamwRowProblems(row: UsamwResult): string[] {
 export type UsamwCheck = {
   rows: UsamwResult[];
   rejected: { line: string; name: string; problems: string[] }[];
-  /**
-   * No attempt in the file is a miss, yet most totals disagree with the
-   * bests: the PDF marks misses some way other than red text, so every
-   * attempt was read as made. Nothing from such a file is right to store.
-   */
   missesUndetected: boolean;
 };
 
-/** Splits parsed rows into those that pass `usamwRowProblems` and those that do not, with their PDF lines. */
 export function checkUsamwRows(parsed: readonly ParsedRow[]): UsamwCheck {
   const rows: UsamwResult[] = [];
   const rejected: UsamwCheck['rejected'] = [];

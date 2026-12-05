@@ -119,7 +119,6 @@ describe("data widget payloads", () => {
       trailing: "300kg",
     });
 
-    // U15 has no B standard; the table answers 0 for it.
     expect(
       buildStandardsWidgetPayload(
         {
@@ -148,13 +147,10 @@ describe("data widget payloads", () => {
       })),
       { meet: "Worlds", ageCategory: "Senior", gender: "Men" },
     );
-    // maxRows is display-only metadata consumed by the native widget; the
-    // payload itself carries up to 20 rows regardless of maxRows.
     expect(rankingsPayload.maxRows).toBe(7);
     expect(rankingsPayload.rows).toHaveLength(8);
     expect(itemAt(rankingsPayload.rows, 0).trailing).toBe("99.95%");
 
-    // The payload caps the underlying data at 20 rows even when more match.
     const cappedPayload = buildIntlRankingsWidgetPayload(
       Array.from({ length: 25 }, (_, index) => ({
         ranking: index + 1,
@@ -233,8 +229,6 @@ describe("mergeWidgetSettings", () => {
   });
 
   it("rejects a gender outside the allowed set", () => {
-    // "M" is not a key in the standards data, so before narrowing it produced
-    // an empty widget with no way to tell why.
     expect(mergeWidgetSettings({ standards: { gender: "M" } }).standards.gender)
       .toBe(defaultWidgetSettings.standards.gender);
     expect(
@@ -372,7 +366,6 @@ describe("widget filter policy", () => {
           ageGroup: "Junior",
         },
       };
-      // With no Nationals to heal to, the first event, which only carries Senior.
       const healed = normalizeWidgetSettings(
         settings,
         { "American Open": totalsData["American Open"] },

@@ -8,19 +8,6 @@ import { MAX_SEARCH_RESULT_ROWS, WRAPPED_FALLBACK_NAMES, wrapped } from '../conv
 import { fakeMutationCtx, handlerOf } from './fakeDb';
 import { itemAt } from '../convex/lib/json';
 
-/**
- * Weightlifting Wrapped is scored on the server (`convex/lib/wrapped.ts`,
- * `results:wrapped`). These are the rules the app's own scoring was held to
- * (`src/lib/wrapped-stats.test.ts`, `src/lib/wrapped-search.test.ts`), so
- * moving it changed no answer.
- */
-
-/** A result row; an attempt of 0 was not taken, a negative one was missed. */
-/**
- * A result row, consistent like real data: a total without its lifts gets a
- * snatch and clean & jerk that add up to it (`lib/plausible.ts` leaves out a
- * row whose numbers cannot be real), and lifts without a total get theirs.
- */
 function row(overrides: Partial<ApiLiftingResult> = {}): ApiLiftingResult {
   const lifts: Partial<ApiLiftingResult> = {};
   if (overrides.total && overrides.snatch_best === undefined && overrides.cj_best === undefined) {
@@ -83,7 +70,6 @@ describe('wrappedStats', () => {
   });
 
   it('crosses the ELITE threshold at the real make rate', () => {
-    // 8 makes / 10 taken attempts = 80%.
     const stats = wrappedStats([
       row({ snatch1: 100, snatch2: 105, snatch3: 110, cj1: 120, cj2: 125, cj3: 130 }),
       row({ snatch1: 100, snatch2: -105, snatch3: 110, cj1: -120 }),
@@ -185,7 +171,6 @@ describe('wrappedStats', () => {
       row({ meet: 'Winter Open', snatch1: 100, snatch2: 105, snatch3: -110, cj1: 120, cj2: -125, cj3: -125 }),
       row({ meet: 'Spring Open', date: '2026-04-01', snatch1: 100, snatch2: -105, snatch3: -105, cj1: 120, cj2: 125, cj3: -130 }),
     ]);
-    // 1st: 4 makes, 2nd: 2 makes.
     expect(stats.favoriteAttempt).toBe(1);
     expect(wrappedStats([row({ snatch1: 100, snatch2: 105, cj1: -120, cj2: -125 })]).favoriteAttempt).toBe(1);
     expect(wrappedStats([row({ snatch2: 105, snatch3: 110, cj2: -125, cj3: -130 })]).favoriteAttempt).toBe(2);
@@ -311,7 +296,6 @@ describe('wrappedStats', () => {
 });
 
 let nextId = 1;
-/** A one-athlete search row: a 2-for-2 lift at that date's meet. */
 function searchRow(name: string, date: string, total = 200): ApiLiftingResult {
   const id = nextId++;
   return row({
@@ -405,11 +389,6 @@ describe('selectWrapped', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// `results:wrapped`
-// ---------------------------------------------------------------------------
-
-/** A newest-first history, as the history documents hold it. */
 const historyOf = (rows: ApiLiftingResult[]) => [...rows].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 
 const HISTORIES = {
@@ -469,7 +448,6 @@ describe('results:wrapped', () => {
 
   it('falls back to the name-contains search without a pick', async () => {
     expect(await ask({ query: 'smith', year: 2026 })).toEqual({ kind: 'ambiguous', names: ['Ann Smithers', 'Bob Smith'], truncated: false });
-    // Ann Smith is an athlete who did not lift in 2026: no Wrapped, rather than someone else's.
     expect(await ask({ query: 'Ann Smith', year: 2026 })).toEqual({ kind: 'none', suggestions: ['Ann Smith', 'Ann Smithers'] });
   });
 
@@ -481,7 +459,6 @@ describe('results:wrapped', () => {
     const answer = await handlerOf<Record<string, unknown>, WrappedAnswer>(wrapped)({ ...fake.ctx, auth: { getUserIdentity } }, { query: 'lifter', year: 2026 });
     expect(answer).toEqual({ kind: 'narrow' });
     expect(fake.docs('athlete_history')).toEqual([]);
-    // The name directory, not a thousand histories.
     expect(fake.reads.count - before).toBeLessThan(20);
   });
 

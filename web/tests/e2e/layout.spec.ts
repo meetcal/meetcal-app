@@ -107,8 +107,6 @@ test("competition loading and error states stay contained", async ({ page, isMob
   await mockSubscribedUser(page);
   await routeQuery(page, "reference:qualifyingTotals", async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 1_500));
-    // A failed query fails without retries; throttled and overloaded
-    // responses are retried and covered in competition.spec.ts.
     await route.fulfill(errorAnswer("unavailable"));
   });
   await page.goto("/qualifying-totals");

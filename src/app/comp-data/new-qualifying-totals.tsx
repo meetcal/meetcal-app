@@ -49,7 +49,6 @@ function QualifyingTotalsScreenContent() {
   }>();
   const defaultFilters = useMemo<QualifyingTotalsFilters>(
     () => ({
-      // Empty until the totals load; then the newest season's Nationals.
       event: routeParams.event || "",
       gender: routeParams.gender || "Men",
       ageGroup: routeParams.ageGroup || "Senior",

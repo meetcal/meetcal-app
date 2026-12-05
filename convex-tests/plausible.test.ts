@@ -6,9 +6,7 @@ describe('resultProblems', () => {
     expect(resultProblems({ snatch1: -100, snatch2: -100, snatch3: -100, snatchBest: 0, cj1: 130, cjBest: 130, total: 0 })).toEqual([]);
     expect(resultProblems({ total: 300 })).toEqual([]);
     expect(resultProblems({})).toEqual([]);
-    // A big real jump at light weights: under JUMP_MIN_KG.
     expect(isPlausibleResult({ snatch1: 10, snatch2: 16, snatchBest: 16, cj1: 14, cjBest: 14, total: 30 })).toBe(true);
-    // Rounding in a decimal total.
     expect(isPlausibleResult({ snatchBest: 52.5, cjBest: 70, total: 122.5 })).toBe(true);
   });
 

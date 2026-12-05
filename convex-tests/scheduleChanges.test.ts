@@ -4,7 +4,9 @@ import { approve, BASE_GONE, decideByToken, emailContent, publish, reviewByToken
 import { forgetSport80Entrants, recordSport80Entrants, replaceMeetAthletes, replaceMeetSchedule } from '../convex/ingest';
 import { platformLabel, renderPublicationEmail, renderReviewPage, type PublicationEmailContent, type ReviewPageContent } from '../convex/lib/schedulePublishing';
 import { sha256Hex } from '../convex/lib/tokens';
-import { buildFromPublished, buildSchedule, sport80Diff, type PublishedBase } from '../convex/lib/scheduleBuilder';
+import { buildFromPublished, buildSchedule } from '../convex/lib/scheduleBuilder';
+import type { PublishedBase } from '../convex/lib/scheduleBuilderTypes';
+import { sport80Diff } from '../convex/lib/scheduleRosterDiff';
 import { suggestedPlace } from '../convex/lib/scheduleChanges';
 import { clockLabel, defaultBuilderOptions, HALF_SOURCE, type BuilderEdit, type BuilderOptions } from '../convex/lib/scheduleBuilderOptions';
 import { sessionRows, startListRows } from '../convex/lib/scheduleExport';

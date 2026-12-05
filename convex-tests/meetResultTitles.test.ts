@@ -5,13 +5,8 @@ import { attendance, attendanceRows } from '../convex/meets';
 import { meetDataProblems } from '../convex/scrapers/queries';
 import { fakeMutationCtx, handlerOf } from './fakeDb';
 
-// Premium queries may log their caller (`convex/lib/access.ts`).
 beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
 
-/**
- * A combined national event (#362): one entries event, listed as the meet,
- * whose results Sport80 publishes under several titles.
- */
 const NATIONALS = '2026 USA Weightlifting National Championships';
 const JUNIOR = 'The 2026 National Junior Championships';
 const YOUTH = 'The 2026 National Youth Championships';
@@ -60,14 +55,12 @@ describe('results titles of a meet (#362)', () => {
     const after = JSON.parse((await handlerOf<{ meet: string }, { json: string }>(byMeet)(store.ctx, { meet: NATIONALS })).json) as { name: string }[];
     expect(after.map((row) => row.name).sort()).toEqual(['Ann Senior', 'Bo Junior', 'Cy Youth']);
 
-    // Club stats see the junior and youth lifters' results too.
     const stats = await computeStatsRows(store.ctx as never, NATIONALS);
     expect(stats.map((row) => [row.name, row.club, row.total]).sort()).toEqual([
       ['Ann Senior', 'Club A', 200],
       ['Bo Junior', 'Club A', 180],
       ['Cy Youth', 'Club B', 150],
     ]);
-    // The meet's views are rebuilt.
     expect(store.rows('view_hints').map((h) => `${h.kind}:${h.key}`)).toContain(`meet:${NATIONALS}`);
   });
 

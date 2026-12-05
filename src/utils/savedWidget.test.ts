@@ -39,7 +39,6 @@ describe("capWidgetSessions", () => {
   });
 
   it("orders by date and start time, not save order", () => {
-    // Saved in this order: session 12 first, then the earlier session 2.
     const sessions = [
       session({ id: "s12", date: "2026-06-21", startTime: "9:00 AM", sessionNumber: 12 }),
       session({ id: "s2-late", date: "2026-06-20", startTime: "2:00 PM", sessionNumber: 3 }),
@@ -75,8 +74,6 @@ describe("capWidgetSessions", () => {
   });
 
   it("puts an untimed row after timed rows on later dates", () => {
-    // Untimed rows have no start instant, so the widget never drops them; an
-    // earlier-dated one must not sit above the next real session.
     const sessions = [
       session({ id: "untimed-19", date: "2026-06-19", startTime: "" }),
       session({ id: "bad-time-18", date: "2026-06-18", startTime: "TBD" }),
@@ -106,7 +103,6 @@ describe("capWidgetSessions", () => {
     const sessions = Array.from({ length: MAX_WIDGET_SESSIONS + 5 }, (_, i) =>
       session({
         id: `s${i}`,
-        // Reverse chronological input, so a naive slice would keep the latest.
         date: `2026-06-${String(30 - (i % 30)).padStart(2, "0")}`,
         sessionNumber: MAX_WIDGET_SESSIONS + 5 - i,
       }),
@@ -123,7 +119,6 @@ describe("capWidgetSessions", () => {
 
 describe("widgetSessionStartAtMs", () => {
   it("reads the wall-clock time in the meet's zone, not the device's", () => {
-    // 9:00 AM in Los Angeles (PDT, UTC-7) is 16:00 UTC, whatever the device zone.
     expect(widgetSessionStartAtMs(session({ id: "a" }), "America/Los_Angeles")).toBe(
       Date.UTC(2026, 5, 20, 16, 0),
     );
@@ -148,7 +143,6 @@ describe("widgetSessionStartAtMs", () => {
 
 describe("formatWidgetDayLabel", () => {
   it("formats the calendar date without shifting it through the device zone", () => {
-    // 2026-06-20 is a Saturday. Parsed as local time west of UTC it would read Friday.
     expect(formatWidgetDayLabel("2026-06-20")).toBe("Sat, Jun 20");
   });
 
@@ -157,7 +151,6 @@ describe("formatWidgetDayLabel", () => {
     expect(formatWidgetDayLabel("")).toBeUndefined();
     expect(formatWidgetDayLabel("June 20")).toBeUndefined();
     expect(formatWidgetDayLabel("2026-13-01")).toBeUndefined();
-    // Rejected, not rolled over to "Mon, Mar 2".
     expect(formatWidgetDayLabel("2026-02-30")).toBeUndefined();
     expect(formatWidgetDayLabel("2028-02-29")).toBe("Tue, Feb 29");
   });
@@ -184,7 +177,6 @@ describe("buildSavedWidgetRows", () => {
       const [row] = buildSavedWidgetRows([session({ id: "a" })], zone);
       expect(row).not.toHaveProperty("start_at_ms");
       expect(row).not.toHaveProperty("time_zone");
-      // The display fields still go through.
       expect(row).toMatchObject({ start_time: "9:00 AM", day_label: "Sat, Jun 20" });
     }
   });
@@ -229,7 +221,6 @@ describe("syncSavedWidget", () => {
       session_number: 4,
       date: "2026-06-20",
       start_time: "9:00 AM",
-      // 9:00 AM MDT (UTC-6).
       start_at_ms: Date.UTC(2026, 5, 20, 15, 0),
       time_zone: "America/Denver",
     });

@@ -62,7 +62,6 @@ describe("refreshOfflineDownloads", () => {
       connectionLost: false,
     });
     expect(mockPrefetchMeetData).toHaveBeenCalledWith("Meet A", { forceHistoryRefresh: true });
-    // Only a meet that refreshed is re-marked; a failed one keeps its old mark.
     expect(mockMark.mock.calls).toEqual([["Meet A", true, { endDate: "2099-06-22" }]]);
   });
 

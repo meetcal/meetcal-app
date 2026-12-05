@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Prints the Homebrew formula (meetcal/homebrew-tap's Formula/meetcal.rb) for a release, from its
-# version and its SHA256SUMS file. The release workflow writes the tap's formula with it.
-#
-#   cli/scripts/homebrew-formula.sh 3.0.0 dist/SHA256SUMS > Formula/meetcal.rb
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then

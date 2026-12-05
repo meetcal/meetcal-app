@@ -41,14 +41,9 @@ pub const MEET_SEARCH: SearchField = SearchField {
 
 pub const MEET_SEARCH_PROMPT: &str = "Search for and select a meet to load its competition data.";
 
-/// Who can open a data page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
-    /// Subscribers: the route sits behind `SubscriptionGate`, and its
-    /// metadata keeps it out of search results.
     Subscription,
-    /// Everyone, signed out included: the route has no gate, search engines
-    /// may index it, and a shared link previews with `seo_description`.
     Free { seo_description: &'static str },
 }
 

@@ -52,7 +52,6 @@ function ShareResultsByClubScreenContent() {
     initialData: [] as string[],
   });
 
-  // Track screen view on mount
   useEffect(() => {
     posthog.capture("screen_viewed", {
       screen_name: "Share Results By Club",
@@ -63,8 +62,6 @@ function ShareResultsByClubScreenContent() {
     await refresh();
   }, [refresh]);
 
-  // Every word of the query, trimmed, so a keyboard's trailing space still
-  // matches (the Start List and meets list do the same).
   const clubQuery = searchText.trim();
   const queryWords = searchWords(clubQuery);
   const filteredClubs =
@@ -74,7 +71,6 @@ function ShareResultsByClubScreenContent() {
 
   const handleClubPress = useCallback(
     (club: string) => {
-      // Track club selection
       posthog.capture("club_selected_for_results", {
         club_name: club,
       });

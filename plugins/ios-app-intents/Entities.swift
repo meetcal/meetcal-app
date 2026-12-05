@@ -1,21 +1,5 @@
-//
-//  Entities.swift
-//  MeetCal App Intents
-//
-//  AppEntity types surfaced to Siri / Shortcuts / Spotlight. Deep-link URLs
-//  come from `MeetCalDeepLinks` (targets/SavedWidget/MeetCalSharedModels.swift),
-//  the same builder the widget uses.
-//
-
 import Foundation
 import AppIntents
-
-// MARK: - Deep links
-
-// `MeetCalDeepLinks` lives in MeetCalSharedModels.swift, compiled into both
-// this target and the widget extension, so the two cannot drift.
-
-// MARK: - CompDataDestination
 
 enum CompDataDestination: String, AppEnum {
     case qualifyingTotals
@@ -59,10 +43,6 @@ enum CompDataDestination: String, AppEnum {
     }
 }
 
-// MARK: - Competition data filters
-
-/// Gender filter for competition-data intents. Fixed set so Siri / the
-/// Shortcuts action can offer a picker. `apiValue` matches the API's strings.
 enum IntentGender: String, AppEnum {
     case men
     case women
@@ -82,8 +62,6 @@ enum IntentGender: String, AppEnum {
     }
 }
 
-/// Age-category filter. Curated to the common USAW categories; `apiValue`
-/// matches the API's strings (compared case-insensitively at filter time).
 enum IntentAgeCategory: String, AppEnum {
     case youth
     case junior
@@ -124,7 +102,6 @@ enum IntentAgeCategory: String, AppEnum {
     }
 }
 
-/// Applied competition-data filters. Any `nil` field means "don't constrain".
 struct CompDataFilters {
     var gender: String? = nil
     var ageCategory: String? = nil
@@ -138,8 +115,6 @@ struct CompDataFilters {
             && event == nil && recordType == nil && meet == nil
     }
 
-    /// Free-text parameter input, trimmed; blank is "not given", so an empty
-    /// answer to a Shortcuts field does not count as a filter.
     static func clean(_ value: String?) -> String? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
             return nil
@@ -147,8 +122,6 @@ struct CompDataFilters {
         return trimmed
     }
 }
-
-// MARK: - MeetEntity
 
 struct MeetEntity: AppEntity, Identifiable {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Meet")
@@ -180,8 +153,6 @@ struct MeetEntity: AppEntity, Identifiable {
         self.location = meet.locationLine
     }
 }
-
-// MARK: - AthleteEntity
 
 struct AthleteEntity: AppEntity, Identifiable {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Athlete")
@@ -226,8 +197,6 @@ struct AthleteEntity: AppEntity, Identifiable {
     }
 }
 
-// MARK: - SessionEntity
-
 struct SessionEntity: AppEntity, Identifiable {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Session")
     static var defaultQuery = SessionQuery()
@@ -254,8 +223,6 @@ struct SessionEntity: AppEntity, Identifiable {
         )
     }
 
-    /// "Sat, Jun 20 2:00 PM": the meet-local day and start time. Without the
-    /// day, a multi-day meet's sessions read as one day.
     var whenLine: String {
         [APIDayFormat.short(date), startTime]
             .compactMap { $0 }
@@ -263,8 +230,6 @@ struct SessionEntity: AppEntity, Identifiable {
             .joined(separator: " ")
     }
 
-    /// "Red • Sat, Jun 20 2:00 PM • 89kg, 96kg": the Session subtitle and
-    /// Spotlight description.
     var scheduleLine: String {
         [platform, whenLine, weightClass ?? ""]
             .filter { !$0.isEmpty }
@@ -278,8 +243,6 @@ struct SessionEntity: AppEntity, Identifiable {
         )
     }
 }
-
-// MARK: - SavedSessionEntity
 
 struct SavedSessionEntity: AppEntity, Identifiable {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Saved Session")
@@ -330,8 +293,6 @@ struct SavedSessionEntity: AppEntity, Identifiable {
         self.url = session.url
     }
 }
-
-// MARK: - CompDataRowEntity
 
 struct CompDataRowEntity: AppEntity, Identifiable {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Competition Data Row")

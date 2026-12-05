@@ -53,7 +53,6 @@ const mockFetchYearBests = mockWindowBests as unknown as jest.MockedFunction<
 const mockFetchResultsByNames = fetchApiResultsByNames as jest.MockedFunction<
   typeof fetchApiResultsByNames
 >;
-/** The window lookup's answer, in the API's shape (0 for none). */
 const windowed = (bestSnatch: number, bestCJ: number, bestTotal: number) => ({
   bestSnatch,
   bestCJ,
@@ -139,7 +138,6 @@ describe("getAthleteBestsBatch", () => {
     );
 
     expect(mockFetchYearBests).not.toHaveBeenCalled();
-    // One pass over the cached meets for the whole session, not one per athlete.
     expect(mockGetAllCachedLiftingResultsForAthletes).toHaveBeenCalledTimes(1);
     expect(mockGetAllCachedLiftingResultsForAthletes).toHaveBeenCalledWith([
       "Athlete A",
@@ -155,8 +153,6 @@ describe("getAthleteBestsBatch", () => {
       cj_best: null,
       total: null,
     });
-    // An offline fallback is not an answer: stored, it read as "no results"
-    // for good, even once the device was back online.
     expect(mockSaveAthleteBestsBatch).not.toHaveBeenCalled();
   });
 
@@ -215,8 +211,6 @@ describe("getAthleteBestsBatch", () => {
   });
 
   it("falls back to the most recent meet for nothing in the window, as the start list does", async () => {
-    // #320: this used to store bests from any downloaded meet (or all-null),
-    // while the start list stored the most recent meet under the same entry.
     mockIsNetworkAvailable.mockResolvedValue(true);
     mockFetchYearBests.mockResolvedValue({
       "Athlete A": windowed(90, 110, 200),
@@ -264,8 +258,6 @@ describe("getAthleteBestsBatch", () => {
   });
 
   it("shows no total for a downloaded bomb-out", async () => {
-    // #275: total 0 is a bomb-out. It only gets a summed total when the row
-    // has none at all.
     mockIsNetworkAvailable.mockResolvedValue(false);
     mockGetAllCachedLiftingResultsForAthletes.mockResolvedValue({
       "Athlete A": [

@@ -11,13 +11,6 @@ import {
   type WidgetSettings,
 } from '@/utils/dataWidgets';
 
-/**
- * Widget settings come back from AsyncStorage as whatever an older build, a
- * migration or a corrupt write left there. `mergeWidgetSettings` must turn any
- * value into settings the native widget can look up: every field present, every
- * enum one of its values, and every field that was already valid kept.
- */
-
 const GENDERS = ['Men', 'Women'] as const;
 const STANDARDS_GENDERS = ['men', 'women'] as const;
 const RANKING_GENDERS = ['Men', 'Women', ''] as const;
@@ -131,7 +124,6 @@ describe('loadWidgetSettings', () => {
         const chaos = installStorageChaos(plan);
         let settings: WidgetSettings | 'rejected';
         try {
-          // The settings screen catches a rejection and shows the defaults.
           settings = await loadWidgetSettings().catch(() => 'rejected' as const);
         } finally {
           chaos.restore();

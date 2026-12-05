@@ -23,11 +23,6 @@ const decodeActionId = (id: string): [SessionAthleteSortKey, SessionAthleteSortD
   return sortKey && sortDirection ? [sortKey, sortDirection] : null;
 };
 
-/**
- * iOS session sort control. Renders the native UIMenu, which automatically
- * adopts the iOS 26 liquid glass styling on supported devices (matching the
- * start list filter pills).
- */
 const SessionSortControl: React.FC<SessionSortControlProps> = ({
   isSubscribed,
   sortLabel,
@@ -48,7 +43,6 @@ const SessionSortControl: React.FC<SessionSortControlProps> = ({
     }));
   }, [sortOptions, sortKey, sortDirection]);
 
-  // Non-subscribers tap straight through to the paywall instead of a menu.
   if (!isSubscribed) {
     return (
       <Pressable

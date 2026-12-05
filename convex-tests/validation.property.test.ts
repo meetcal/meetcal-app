@@ -5,11 +5,6 @@ import { hostileStringArb, isoCalendarDateArb } from '@/test-support/arbitraries
 import { isValidIsoDate, MAX_NAME_LEN, MAX_NAME_LIST_LEN, requireNameList } from '../convex/lib/validation';
 import { itemAt } from '../convex/lib/json';
 
-/**
- * The reference: four, two and two ASCII digits, and the proleptic Gregorian
- * calendar (through `Date`, with `setUTCFullYear` so years 0-99 are not read
- * as 1900-1999) has that day.
- */
 function referenceIsValid(value: string): boolean {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) return false;
@@ -22,7 +17,6 @@ function referenceIsValid(value: string): boolean {
 const digits = (count: number) =>
   fc.array(fc.constantFrom(...'0123456789'), { minLength: count, maxLength: count }).map((d) => d.join(''));
 
-/** `YYYY-MM-DD`-shaped strings, mostly out of range: month 00-19, day 00-39, any year. */
 const dateShapedArb = fc
   .tuple(
     fc.oneof(digits(4), fc.constantFrom('0000', '1900', '2000', '2024', '2026', '2100', '9999')),
@@ -31,7 +25,6 @@ const dateShapedArb = fc
   )
   .map(([year, month, day]) => `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
 
-/** A valid date nudged: a trailing newline, a non-ASCII digit, a sign, a space. */
 const nearMissArb = fc
   .tuple(isoCalendarDateArb, fc.constantFrom('\n', ' ', '٠', '+', 'T00:00', 'Z'), fc.boolean())
   .map(([date, extra, before]) => (before ? extra + date : date + extra));
@@ -67,7 +60,6 @@ describe('isValidIsoDate (property)', () => {
 
 const encoder = new TextEncoder();
 
-/** Names of around the byte limit, in characters of one to four UTF-8 bytes. */
 const nameArb = fc.oneof(
   { weight: 3, arbitrary: fc.oneof(hostileStringArb, fc.string({ unit: 'grapheme', maxLength: 30 })) },
   {
@@ -85,7 +77,6 @@ const nameListArb = fc.oneof(
     .map(([count, name]) => Array.from({ length: count }, () => name)),
 );
 
-/** Whether `requireNameList` should refuse: the documented rule. */
 function shouldRefuse(names: readonly string[]): boolean {
   return (
     names.length === 0 ||
@@ -116,10 +107,8 @@ describe('requireNameList (property)', () => {
     expect(() => requireNameList(Array.from({ length: MAX_NAME_LIST_LEN + 1 }, () => 'a'))).toThrow();
     expect(() => requireNameList(['é'.repeat(MAX_NAME_LEN / 2)])).not.toThrow();
     expect(() => requireNameList(['é'.repeat(MAX_NAME_LEN / 2 + 1)])).toThrow();
-    // A lone surrogate encodes as U+FFFD, three bytes.
     expect(() => requireNameList(['a', '\uD800'.repeat(134)])).toThrow();
     expect(() => requireNameList(['a', '\uD800'.repeat(133)])).not.toThrow();
-    // Only the first name has to be present.
     expect(() => requireNameList(['a', ' '])).not.toThrow();
     expect(() => requireNameList([' ', 'a'])).toThrow();
   });

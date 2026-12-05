@@ -30,7 +30,6 @@ const callArb: fc.Arbitrary<ApiCall> = fc.record({
   args: fc.constant({}),
 });
 
-/** Draws for a random source; `randomFrom` replays them in a cycle. */
 const drawsArb = fc.array(fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true }), { minLength: 1, maxLength: 6 });
 
 function randomFrom(draws: readonly number[]): () => number {

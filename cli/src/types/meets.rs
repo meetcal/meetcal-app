@@ -1,6 +1,5 @@
 use serde::Deserialize;
 
-/// A meet, as `meets:list`, `meets:completed` and `meets:details` answer it.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub(crate) struct Meet {
     pub(crate) name: String,
@@ -19,7 +18,6 @@ pub(crate) struct Meet {
     pub(crate) venue_map_apple_url: Option<String>,
 }
 
-/// One session's weight class on a meet's schedule (`meets:schedule`), in the meet's time zone.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub(crate) struct ScheduleRow {
     pub(crate) date: String,
@@ -30,7 +28,6 @@ pub(crate) struct ScheduleRow {
     pub(crate) weight_class: String,
 }
 
-/// An athlete's best lifts since a cutoff (`results:bests`); zero where they have none.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub(crate) struct NamedBests {
     pub(crate) name: String,

@@ -1,12 +1,3 @@
-/**
- * The Wrapped search box wired to `useNameSuggestions`: the hook's guards
- * only help if the screen calls `dismissSuggestions` on pick and on submit.
- * The suggestion request is the real `fetchNameSuggestions` → `searchApi`.
- * Also: the screen acts on `fetchWrapped`'s server answer (several athletes
- * → ask which one; the server's selection rules are in
- * `convex-tests/wrapped.test.ts`), and the slide pager re-anchors when the
- * window width changes.
- */
 import React from "react";
 import {
   FlatList,
@@ -39,7 +30,6 @@ function setWidth(width: number) {
 
 jest.mock("react-native-reanimated", () => {
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
-  // `FadeInDown.duration(600).delay(100)` and friends: any chain is inert.
   const chain: Record<string, unknown> = {};
   for (const key of ["duration", "delay", "springify", "easing"]) chain[key] = () => chain;
   const identity = (value: unknown) => value;
@@ -95,7 +85,6 @@ function input() {
   return tree.root.findByType(TextInput);
 }
 
-/** Names in the dropdown (not the search box's own value). */
 function shownNames(): string[] {
   return ["John Smith", "Johnny Smithers"].filter(
     (name) =>
@@ -364,7 +353,6 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
     wrappedAnswers(athleteAnswer("John Smith", wrappedStats({ topMeet: "Spring Open", yearRank: "Top 5%" })));
     await submit("john smith");
     expect(tree.root.findAllByType(FlatList)).toHaveLength(1);
-    // The title slide upper-cases the name.
     expect(texts()).toContain("JOHN SMITH");
     expect(texts()).toEqual(expect.arrayContaining(["Spring Open", "Top 5%"]));
   });
@@ -404,7 +392,6 @@ describe("WeightliftingWrappedScreen search submit", () => {
     await act(async () => {
       finish({ kind: "none", suggestions: [] });
     });
-    // Once it lands, the next submit goes through again (and stays pending).
     await act(async () => {
       void input().props.onSubmitEditing();
     });
@@ -416,7 +403,6 @@ describe("WeightliftingWrappedScreen share", () => {
   it("shows a toast when both the image share and the text fallback fail", async () => {
     wrappedAnswers(athleteAnswer("John Smith"));
     await submit("John Smith");
-    // The share button sits on the last slide.
     act(() => {
       tree.root.findByType(FlatList).props.onMomentumScrollEnd({
         nativeEvent: { contentOffset: { x: 6 * 466, y: 0 } },
@@ -426,8 +412,6 @@ describe("WeightliftingWrappedScreen share", () => {
     const share = jest.spyOn(Share, "share").mockRejectedValueOnce(new Error("share failed"));
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
-    // `LinearGradient` is mocked to render nothing, so the label is only in
-    // the gradient's (unrendered) children.
     const isShareLabel = (child: unknown) =>
       React.isValidElement<{ children?: unknown }>(child) &&
       child.props.children === "SHARE YOUR WRAPPED";
@@ -477,9 +461,6 @@ describe("WeightliftingWrappedScreen slide pager", () => {
 
 describe("WeightliftingWrappedScreen search page padding", () => {
   it("keeps its side padding when the side insets are zero", () => {
-    // Regression (#280): `paddingLeft: insets.left` overrode the 28pt
-    // `paddingHorizontal`, so on a regular phone the page sat flush with the
-    // screen edges.
     const page = tree.root
       .findAllByType(ScrollView)
       .find((n) => n.props.keyboardShouldPersistTaps === "handled");
@@ -498,9 +479,6 @@ function yearPill(year: number) {
 
 describe("WeightliftingWrappedScreen search year", () => {
   it("labels the Wrapped with the year it searched, even if the year changes mid-search", async () => {
-    // Regression (#303): the slides and share caption read the live year
-    // pill, so tapping another year while the search ran labelled one year's
-    // results with the other year.
     const thisYear = new Date().getFullYear();
     const lastYear = thisYear - 1;
     let finish!: (answer: WrappedAnswer) => void;
@@ -515,8 +493,6 @@ describe("WeightliftingWrappedScreen search year", () => {
     });
     expect(jest.mocked(fetchWrapped)).toHaveBeenCalledWith("John Smith", thisYear, false);
 
-    // The pills are disabled while the search runs; a press that still gets
-    // through must not relabel the result.
     expect(yearPill(lastYear).props.disabled).toBe(true);
     act(() => {
       yearPill(lastYear).props.onPress();
@@ -560,18 +536,14 @@ describe("WeightliftingWrappedScreen tap to advance", () => {
   }
 
   it("reads the tap's screen position, not its position inside the touched element", async () => {
-    // Regression (#304): `locationX` is relative to the touched element, so
-    // the right half of a narrow centred card went back a slide.
     await openWrapped();
     const pager = tree.root.findByType(FlatList).instance as FlatList;
     jest.spyOn(pager, "scrollToIndex").mockImplementation(() => {});
     expect(selectedDot()).toBe("Slide 1 of 7");
 
-    // Width 466: the right zone starts past 326.
     tapSlide(0, 400, 20);
     expect(selectedDot()).toBe("Slide 2 of 7");
 
-    // Middle of the screen, left edge of a card: no change.
     tapSlide(1, 233, 5);
     expect(selectedDot()).toBe("Slide 2 of 7");
 

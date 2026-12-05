@@ -1,7 +1,6 @@
 import { correctRecordDate, recordHolder } from '../../convex/scrapers/parse/holder';
 
 const today = new Date('2026-09-27T12:00:00Z');
-// After the slipped December 2026 dates have passed: the corrections must not depend on the run date.
 const nextYear = new Date('2027-01-15T12:00:00Z');
 
 describe('correctRecordDate', () => {
@@ -24,7 +23,6 @@ describe('correctRecordDate', () => {
   it('fails on a date that has not happened yet rather than guessing its year', () => {
     expect(() => correctRecordDate('Someone Else', '2026-12-07', today)).toThrow('record date 2026-12-07 for "Someone Else" is in the future');
     expect(() => correctRecordDate('Leap Lifter', '2028-02-29', today)).toThrow('in the future');
-    // Once the day has come it is a date like any other.
     expect(correctRecordDate('Someone Else', '2026-12-07', nextYear)).toBe('2026-12-07');
   });
 

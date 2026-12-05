@@ -1,28 +1,12 @@
-//
-//  MeetCalSharedModels.swift
-//  Shared by the MeetCal app target and SavedWidget extension.
-//
-//  These models mirror the App Group payloads written by SavedWidgetModule.
-//  The JS side of the contract is src/utils/widgetContract.ts, and
-//  src/utils/widgetContract.test.ts reads this file: a field or key changed
-//  here must change there too.
-//
-
 import Foundation
 
-// MARK: - App Group contract
-
 enum MeetCalShared {
-    /// `WIDGET_APP_GROUP_ID` in src/utils/widgetContract.ts. Also a literal in
-    /// SavedWidgetModule.m and the entitlements (Obj-C and plists cannot read
-    /// this constant); the contract test checks they agree.
     static let appGroupIdentifier = "group.com.memohnsen.meetcal"
 
     static var defaults: UserDefaults {
         UserDefaults(suiteName: appGroupIdentifier) ?? .standard
     }
 
-    /// `WIDGET_STORAGE_KEYS` in src/utils/widgetContract.ts.
     enum Key {
         static let selectedMeet = "selectedMeet"
         static let savedSessions = "savedSessions"
@@ -32,10 +16,6 @@ enum MeetCalShared {
         static let entitlementHint = "premiumEntitlementHint"
     }
 
-    /// The app's last known premium entitlement (`updateEntitlementHint`).
-    /// A hint for a client-side soft gate, never a source of truth. Fails
-    /// closed: absent (the app has not run since updating, or RevenueCat has
-    /// never answered) reads as not subscribed.
     static func hasPremiumEntitlementHint(in defaults: UserDefaults = MeetCalShared.defaults) -> Bool {
         defaults.bool(forKey: Key.entitlementHint)
     }
@@ -44,8 +24,6 @@ enum MeetCalShared {
         defaults.string(forKey: Key.selectedMeet) ?? ""
     }
 
-    /// Every mirrored saved session, in the order the app sent them
-    /// (chronological), including ones that have already started.
     static func allSavedSessions(in defaults: UserDefaults = MeetCalShared.defaults) -> [MeetCalSharedSavedSession] {
         guard let data = defaults.data(forKey: Key.savedSessions),
               let rows = try? JSONDecoder().decode([MeetCalSharedSavedSessionRow].self, from: data) else {
@@ -54,8 +32,6 @@ enum MeetCalShared {
         return rows.map { MeetCalSharedSavedSession(row: $0) }
     }
 
-    /// Saved sessions that have not started at `now`. The widget and the
-    /// intents both read through this, so they always agree.
     static func upcomingSavedSessions(
         in defaults: UserDefaults = MeetCalShared.defaults,
         at now: Date = Date()
@@ -69,10 +45,6 @@ enum MeetCalShared {
     }
 }
 
-// MARK: - Deep links
-
-/// meetcal:// links shared by the widget and the App Intents. They match
-/// src/utils/deepLinks.ts.
 enum MeetCalDeepLinks {
     static let scheme = "meetcal"
 
@@ -82,8 +54,6 @@ enum MeetCalDeepLinks {
     static let rankings = URL(string: "meetcal:///comp-data/rankings")!
     static let records = URL(string: "meetcal:///comp-data/records")!
 
-    /// `meetcal:///shared-screens/schedule-details?...`, used when a row has
-    /// no `url` of its own.
     static func sessionDetails(
         id: String?,
         meet: String?,
@@ -115,12 +85,6 @@ enum MeetCalDeepLinks {
     }
 }
 
-// MARK: - Saved sessions
-
-/// One row as JS writes it (`SAVED_WIDGET_ROW_FIELDS` in
-/// src/utils/widgetContract.ts). `start_time` is the meet-local display time
-/// ("9:00 AM"); `start_at_ms` is the start instant, absent when the app could
-/// not resolve the meet's zone.
 struct MeetCalSharedSavedSessionRow: Codable {
     let id: String?
     let meet: String?
@@ -195,22 +159,16 @@ struct MeetCalSharedSavedSession: Codable {
         id ?? "\(meet ?? "")|\(sessionNumber)|\(platform)|\(date)"
     }
 
-    /// The meet-local time exactly as the app shows it. Never re-parsed or
-    /// re-zoned on device: the meet's wall clock is what the athlete needs.
     var formattedStartTime: String {
         startTime
     }
 
-    /// "Sat, Jun 20 • 89kg": the meet-local day (multi-day meets) and the
-    /// weight classes. Just the weight classes when the app sent no day.
     var detailLine: String {
         [dayLabel ?? "", weightClass]
             .filter { !$0.isEmpty }
             .joined(separator: " • ")
     }
 
-    /// True once the start instant has passed. A row without one (unknown
-    /// meet zone) is kept rather than guessed at.
     func hasStarted(at now: Date) -> Bool {
         guard let startAt else { return false }
         return startAt <= now
@@ -220,8 +178,6 @@ struct MeetCalSharedSavedSession: Codable {
         hasStarted(at: Date())
     }
 }
-
-// MARK: - Data widgets
 
 struct MeetCalSharedDataRow: Codable, Hashable {
     let leading: String

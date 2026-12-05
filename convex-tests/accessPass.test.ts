@@ -4,11 +4,6 @@ import { ACCESS_PASS_ROTATION_MS, partnerPass, pass, rotate, store } from '../co
 import { checkPass, setPremiumModeForTests } from '../convex/lib/access';
 import { fakeMutationCtx, handlerOf } from './fakeDb';
 
-/**
- * The shared access pass (`convex/accessPass.ts`): only subscribers get it,
- * and a rotation keeps the pass it replaced.
- */
-
 const NOW = Date.UTC(2026, 9, 13, 9);
 const A = 'user_a';
 const clerk = (subject: string) => ({ subject, issuer: 'https://clerk.example.com' });

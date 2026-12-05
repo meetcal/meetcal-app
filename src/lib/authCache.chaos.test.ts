@@ -4,15 +4,6 @@ import { cacheAuthState, clearAuthCache, getCachedAuthState } from '@/lib/authCa
 import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
 import { createChaosSecureStore, faultPlanArb, storageFaultArb, type StorageFault } from '@/test-support/chaos';
 
-/**
- * The auth cache (`authCache.ts`) is a seven-day hint that a user was signed
- * in, trusted for offline *reads* only. Whatever SecureStore holds or does, a
- * read is a well-formed hint inside its window or no hint: never a throw,
- * never an expired or implausible entry, never a sign-in nobody made.
- */
-
-// The factory runs when `authCache` imports SecureStore, before this file's
-// own statements, so the store is built inside it and read back below.
 jest.mock('expo-secure-store', () =>
   (jest.requireActual('@/test-support/chaos') as typeof import('@/test-support/chaos')).createChaosSecureStore(),
 );
@@ -23,10 +14,8 @@ const DAY = 24 * 60 * 60 * 1000;
 const EXPIRY = 7 * DAY;
 const T0 = Date.UTC(2026, 5, 20, 12);
 
-/** Honest failures: a locked Keychain rejects, a full disk rejects. */
 const honestFaultArb = fc.constantFrom<StorageFault>({ kind: 'pass' }, { kind: 'reject' }, { kind: 'quota' });
 
-/** Offsets from a write, biased to the edges of the seven-day window and its skew allowance. */
 const offsetArb = fc.oneof(
   fc.constantFrom(0, EXPIRY, EXPIRY + 1, EXPIRY - 1, -EXPIRY, -EXPIRY - 1, -EXPIRY + 1, DAY, -DAY),
   fc.integer({ min: -3 * EXPIRY, max: 3 * EXPIRY }),
@@ -39,8 +28,6 @@ function assertUsableHint(hint: unknown, now: number): void {
   expect(Number.isFinite(value.timestamp)).toBe(true);
   expect(value.timestamp).toBeGreaterThanOrEqual(0);
   expect(value.userId === undefined || typeof value.userId === 'string').toBe(true);
-  // Inside the window: not older than seven days, not further ahead than the
-  // clock-skew allowance.
   expect(now - value.timestamp).toBeLessThanOrEqual(EXPIRY);
   expect(value.timestamp - now).toBeLessThanOrEqual(EXPIRY);
 }
@@ -84,8 +71,6 @@ describe('auth cache reads', () => {
         const hint = await getCachedAuthState();
         if (hint === null) return;
         assertUsableHint(hint, T0 + offset);
-        // Exactly what was stored: a well-formed corruption (another user id,
-        // `isSignedIn` flipped) cannot be told apart, but nothing is half-read.
         expect(hint).toEqual(JSON.parse(bytes));
       }),
     );
@@ -120,7 +105,6 @@ describe('auth cache reads', () => {
           await cacheAuthState(true, 'user_1');
           jest.setSystemTime(T0 + expiredAt);
           expect(await getCachedAuthState()).toBeNull();
-          // The device clock is corrected back into the original window.
           jest.setSystemTime(T0 + rewind);
           expect(await getCachedAuthState()).toBeNull();
         },
@@ -170,8 +154,6 @@ describe('auth cache under SecureStore chaos', () => {
             const hint = await getCachedAuthState();
             if (hint === null) continue;
             assertUsableHint(hint, now);
-            // A corrupt read can hand back any bytes; with honest storage a
-            // signed-in hint is always one this app wrote.
             if (hint.isSignedIn && !corrupting) expect(signedInUsers.has(hint.userId)).toBe(true);
           }
         }
@@ -179,12 +161,6 @@ describe('auth cache under SecureStore chaos', () => {
     );
   });
 
-  // Regression: `clearAuthCache` used to log a failed Keychain delete and
-  // resolve, leaving the signed-in hint that `useStorageUser` trusts whenever
-  // Clerk has no user, so a signed-out user's saved sessions stayed on screen
-  // (seed 943584651: a `quota` on the delete, then a healthy read returned
-  // `user_1`). A *lost* delete (`lose-write`) is out of scope: the app cannot
-  // know about it.
   it('after a sign-out, the hint never reads as signed in, even when the delete fails', async () => {
     await fc.assert(
       fc.asyncProperty(faultPlanArb(honestFaultArb, 3), async (plan) => {
@@ -199,7 +175,6 @@ describe('auth cache under SecureStore chaos', () => {
     );
   });
 
-  // The shrunk counterexample of the regression above.
   it('does not read a signed-in hint after a sign-out whose delete failed', async () => {
     await cacheAuthState(true, 'user_1');
     secureStore.setFaults([{ kind: 'quota' }]);
@@ -219,7 +194,6 @@ describe('auth cache under SecureStore chaos', () => {
     await cacheAuthState(true, 'user_1');
     secureStore.setFaults([{ kind: 'reject' }, { kind: 'quota' }]);
     await clearAuthCache();
-    // Still on disk: only a fresh process could read it (the residual case).
     expect(JSON.parse(secureStore.data.get(KEY) ?? 'null')).toMatchObject({ isSignedIn: true });
     expect(await getCachedAuthState()).toBeNull();
   });
@@ -228,7 +202,6 @@ describe('auth cache under SecureStore chaos', () => {
     await cacheAuthState(true, 'user_1');
     secureStore.setFaults([{ kind: 'reject' }, { kind: 'reject' }]);
     await clearAuthCache();
-    // The same user signs back in: the write is not deduplicated away.
     await cacheAuthState(true, 'user_1');
     expect(await getCachedAuthState()).toMatchObject({ isSignedIn: true, userId: 'user_1' });
   });
@@ -249,7 +222,6 @@ describe('auth cache under SecureStore chaos', () => {
         await expect(cacheAuthState(true, 'user_1')).resolves.toBeUndefined();
         secureStore.setFaults([]);
         const hint = await getCachedAuthState();
-        // Either the write landed (and the hint is the user's) or there is none.
         if (hint !== null) expect(hint).toMatchObject({ isSignedIn: true, userId: 'user_1' });
         if (plan[0]?.kind === 'reject' || plan[0]?.kind === 'quota') expect(hint).toBeNull();
       }),

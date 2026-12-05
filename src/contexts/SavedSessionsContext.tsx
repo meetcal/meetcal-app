@@ -9,12 +9,9 @@ import type { Schedule as ScheduleType } from '@/types/schedule';
 interface SavedSessionsContextType {
   savedSessions: SavedSession[];
   isLoading: boolean;
-  /** A `/users/me/*` call answered 401: saved sessions are not syncing. */
   authExpired: boolean;
-  /** The last load could not reach the server: the list is the device's copy. */
   syncFailed: boolean;
   loadSavedSessions: () => Promise<void>;
-  /** Saves every athlete's session in one write; reports how many were saved. */
   saveAllFromAthletes: (athletes: LiftResult[], meet: MeetName, scheduleOverride?: ScheduleType) => Promise<SaveSessionsResult>;
   saveSession: (session: SavedSession) => Promise<boolean>;
   removeSession: (sessionId: string) => Promise<boolean>;
@@ -41,9 +38,6 @@ const fallbackContext: SavedSessionsContextType = {
 };
 
 export function SavedSessionsProvider({ children }: { children: React.ReactNode }) {
-  // `useHook` returns a memoised object (its actions are `useCallback`s), so
-  // the provider value only changes when hook state does. Passing a fresh
-  // object each render re-rendered every consumer on every provider render.
   const hook = useHook();
 
   return (
@@ -56,8 +50,6 @@ export function SavedSessionsProvider({ children }: { children: React.ReactNode 
 export function useSavedSessions() {
   const context = useContext(SavedSessionsContext);
   const isMissingProvider = context === undefined;
-  // Warn once per app run; from an effect, since flipping a module flag
-  // during render is a side effect the render may repeat or discard.
   useEffect(() => {
     if (isMissingProvider && !hasWarnedMissingProvider) {
       console.error('[SavedSessionsContext] useSavedSessions called outside SavedSessionsProvider');

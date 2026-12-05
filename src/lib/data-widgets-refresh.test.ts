@@ -42,7 +42,6 @@ const source: DataWidgetSourceData = {
   ] as unknown as DataWidgetSourceData["intlRankings"],
 };
 
-/** Stored settings whose rankings meet matches the source. */
 const storedSettings: WidgetSettings = {
   ...defaultWidgetSettings,
   intlRankings: { meet: "Worlds", ageCategory: "Senior", gender: "Men" },
@@ -102,7 +101,6 @@ describe("createDataWidgetRefresher", () => {
       { leading: "89", title: "", trailing: "300kg" },
     ]);
     expect(payloads.intlRankings.rows[0]).toMatchObject({ title: "A Lifter" });
-    // Nothing needed healing, so the stored settings are not rewritten.
     expect(deps.saveSettings).not.toHaveBeenCalled();
   });
 
@@ -145,7 +143,6 @@ describe("createDataWidgetRefresher", () => {
     advance(1);
     await expect(refresher.refresh(true)).resolves.toBe("unchanged");
     expect(deps.loadSource).toHaveBeenCalledTimes(2);
-    // Identical payloads are not rewritten.
     expect(deps.sync).toHaveBeenCalledTimes(1);
   });
 
@@ -177,7 +174,6 @@ describe("createDataWidgetRefresher", () => {
   it("persists healed filters before writing the widget", async () => {
     const order: string[] = [];
     const { deps, refresher } = setup({
-      // Last season's meet is no longer offered; it heals to "Worlds".
       loadSettings: jest.fn(async () => ({
         ...storedSettings,
         intlRankings: { meet: "Old Meet", ageCategory: "Senior", gender: "Men" as const },
@@ -220,8 +216,6 @@ describe("createDataWidgetRefresher", () => {
   });
 
   it("does not hold back the next refresh after the settings screen superseded one", async () => {
-    // The screen started a commit while its data was loading, then closed
-    // before writing: the next foreground must still write the widgets.
     let release: (value: DataWidgetSourceData) => void = () => {};
     const { deps, refresher, simulateScreenWrite } = setup({
       loadSource: jest
@@ -261,8 +255,6 @@ describe("createDataWidgetRefresher", () => {
     });
 
     const pending = refresher.refresh(true);
-    // `markDataWidgetCommitStarted`: the screen's save is still in flight and
-    // it has not synced the widget yet.
     simulateScreenWrite();
     await untilSourceRequested();
     release(source);
@@ -334,7 +326,6 @@ describe("createDataWidgetRefresher", () => {
       await expect(refresher.refresh(null)).resolves.toBe("entitlement-unknown");
       expect(deps.loadSource).not.toHaveBeenCalled();
       expect(deps.sync).not.toHaveBeenCalled();
-      // Unknown does not count as a run: the known answer refreshes at once.
       await expect(refresher.refresh(true)).resolves.toBe("synced");
     });
 
@@ -374,7 +365,6 @@ describe("createDataWidgetRefresher", () => {
 
       await expect(subscribed).resolves.toBe("synced");
       await expect(expired).resolves.toBe("locked");
-      // The locked payloads land last.
       expect(jest.mocked(deps.sync).mock.calls.at(-1)?.[0]).toEqual(
         buildLockedDataWidgetPayloads(),
       );
@@ -400,7 +390,6 @@ describe("createDataWidgetRefresher", () => {
       await expect(first).resolves.toBe("synced");
       await expect(back).resolves.toBe("synced");
       await expect(lapsed).resolves.toBe("superseded");
-      // The subscriber's data is what the widgets end on.
       expect(deps.sync).toHaveBeenCalledTimes(1);
       expect(jest.mocked(deps.sync).mock.calls.at(-1)?.[0]).not.toEqual(buildLockedDataWidgetPayloads());
     });
@@ -453,8 +442,6 @@ describe("readWidgetSource", () => {
   });
 
   it("does not refetch an unchanged table on every refresh once its stamp is old", async () => {
-    // An unchanged revalidation leaves the cache stamp where it was (the
-    // resource only persists, and re-stamps, data that changed).
     const stale = { data: "same", lastUpdatedAt: now - 2 * DATA_WIDGET_SOURCE_MAX_AGE_MS };
     const r = resource(stale, async () => "same");
     const log = new Map<string, number>();
@@ -463,7 +450,6 @@ describe("readWidgetSource", () => {
     await expect(readWidgetSource(r, now + 60_000, log)).resolves.toBe("same");
     expect(r.revalidateWithCached).toHaveBeenCalledTimes(1);
 
-    // Six hours after the last check it is confirmed again.
     await expect(readWidgetSource(r, now + DATA_WIDGET_SOURCE_MAX_AGE_MS, log)).resolves.toBe("same");
     expect(r.revalidateWithCached).toHaveBeenCalledTimes(2);
   });

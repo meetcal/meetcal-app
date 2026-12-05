@@ -5,7 +5,6 @@ import { fetchAthletesWithSession, fetchRecentAthleteHistoryForNames } from "@/l
 import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
 
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
-// Gating is covered by premium-screens-gated.test.tsx; this file tests the content.
 jest.mock("@/components/ui/SubscriptionGate", () => ({
   SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
 }));

@@ -1,12 +1,3 @@
-//
-//  AppShortcuts.swift
-//  MeetCal App Intents
-//
-//  Registers natural-language phrases so intents are invokable by Siri /
-//  Spotlight / the Shortcuts app on iOS 18+ and discoverable by Siri AI on 27.
-//  Phrases MUST include \(.applicationName).
-//
-
 import AppIntents
 
 struct MeetCalAppShortcuts: AppShortcutsProvider {

@@ -5,9 +5,6 @@ pub(crate) fn yes_no(value: bool) -> &'static str {
     if value { "Yes" } else { "No" }
 }
 
-/// A weight class as every table shows it: `69` → `69kg`, and the open class
-/// written either way round (`+110`, `110+`, `+110kg`) → `110+kg`, the app's
-/// form (`src/lib/start-list-utils.ts`). Anything else is left as given.
 pub(crate) fn display_weight_class(value: &str) -> String {
     let trimmed = value.trim();
     let number = trimmed
@@ -36,8 +33,6 @@ pub(crate) fn display_weight_class(value: &str) -> String {
     }
 }
 
-/// A gender as every table shows it: the roster's `Female` / `Male` read
-/// `Women` / `Men`, as on every other data page.
 pub(crate) fn display_gender(value: &str) -> String {
     let trimmed = value.trim();
     if trimmed.eq_ignore_ascii_case("female") {
@@ -194,5 +189,81 @@ mod tests {
     fn booleans_display_as_yes_or_no() {
         assert_eq!(yes_no(true), "Yes");
         assert_eq!(yes_no(false), "No");
+    }
+}
+
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use crate::fuzz_config::fuzz_config;
+    use proptest::prelude::*;
+
+    proptest! {
+        #![proptest_config(fuzz_config())]
+
+        #[test]
+        fn a_weight_class_shows_the_same_however_often_it_is_shown(
+            class in "[+ ]{0,2}[0-9.]{0,4}[+ ]{0,2}(kg|KG|Kg)?[ ]?|.{0,8}",
+        ) {
+            let shown = display_weight_class(&class);
+            prop_assert_eq!(display_weight_class(&shown), shown);
+        }
+
+        #[test]
+        fn a_class_written_any_way_round_shows_as_the_apps_form(
+            whole in 1_u32..400,
+            open in any::<bool>(),
+            leading in any::<bool>(),
+            unit in prop::sample::select(vec!["", "kg", "KG", "Kg", " kg"]),
+        ) {
+            let written = match (open, leading) {
+                (true, true) => format!("+{whole}{unit}"),
+                (true, false) => format!("{whole}+{unit}"),
+                (false, _) => format!("{whole}{unit}"),
+            };
+            let plus = if open { "+" } else { "" };
+            prop_assert_eq!(display_weight_class(&written), format!("{whole}{plus}kg"));
+        }
+
+        #[test]
+        fn a_gender_shows_the_same_however_often_it_is_shown(gender in "[ ]{0,2}(female|FEMALE|Male|men|Women)[ ]{0,2}|.{0,8}") {
+            let shown = display_gender(&gender);
+            prop_assert_eq!(display_gender(&shown), shown);
+        }
+
+        #[test]
+        fn a_date_shows_its_month_name_day_and_year(
+            year in 1000_u32..=9999,
+            month in 1_usize..=12,
+            day in 1_u32..=31,
+        ) {
+            let shown = format_us_date(&format!("{year}-{month:02}-{day:02}"));
+            let (month_day, shown_year) = shown.split_once(", ").unwrap();
+            prop_assert_eq!(shown_year, year.to_string());
+            prop_assert!(month_day.ends_with(&format!(" {day}")), "{}", shown);
+        }
+
+        #[test]
+        fn a_time_shows_on_a_twelve_hour_clock(hour in 0_u32..24, minute in 0_u32..60, seconds in prop::option::of(0_u32..60)) {
+            let written = match seconds {
+                Some(seconds) => format!("{hour:02}:{minute:02}:{seconds:02}"),
+                None => format!("{hour:02}:{minute:02}"),
+            };
+            let shown = format_us_time(&written);
+            let (clock, suffix) = shown.split_once(' ').unwrap();
+            let (shown_hour, shown_minute) = clock.split_once(':').unwrap();
+            let shown_hour: u32 = shown_hour.parse().unwrap();
+            prop_assert!((1..=12).contains(&shown_hour));
+            prop_assert_eq!(shown_hour % 12 + if suffix == "PM" { 12 } else { 0 }, hour);
+            prop_assert_eq!(shown_minute, format!("{minute:02}"));
+        }
+
+        #[test]
+        fn text_that_is_not_a_date_or_time_shows_as_written(text in ".{0,20}") {
+            let dated = format_us_date(&text);
+            prop_assert!(dated == text || dated.contains(", "));
+            let timed = format_us_time(&text);
+            prop_assert!(timed == text || timed.ends_with(" AM") || timed.ends_with(" PM"));
+        }
     }
 }

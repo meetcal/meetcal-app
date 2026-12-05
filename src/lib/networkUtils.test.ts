@@ -1,6 +1,3 @@
-// networkUtils holds module-level cached connectivity state and registers a
-// NetInfo listener on import, so each test loads a fresh copy of the module.
-
 type NetInfoMock = {
   fetch: jest.Mock;
   addEventListener: jest.Mock;
@@ -56,10 +53,6 @@ describe("isNetworkAvailable", () => {
     await expect(networkUtils.isNetworkAvailable()).resolves.toBe(true);
   });
 
-  // Regression: airplane mode on a cold start. The OS already knows the
-  // interface is down (`isConnected: false`) while the reachability probe has
-  // not reported yet (`isInternetReachable: null`). Reading only reachability
-  // answered "online" and every launch fetch blocked until its timeout.
   it("returns false when the interface is down even if reachability is unknown", async () => {
     NetInfo.fetch.mockResolvedValue({
       isConnected: false,
@@ -80,7 +73,7 @@ describe("isNetworkAvailable", () => {
     const nowSpy = jest.spyOn(Date, "now");
     nowSpy.mockReturnValue(0);
     await networkUtils.isNetworkAvailable();
-    nowSpy.mockReturnValue(5000); // > 3000ms cache window
+    nowSpy.mockReturnValue(5000);
     await networkUtils.isNetworkAvailable();
     expect(NetInfo.fetch).toHaveBeenCalledTimes(2);
   });
@@ -112,7 +105,7 @@ describe("isNetworkAvailable", () => {
     NetInfo.fetch.mockResolvedValue({ isInternetReachable: false });
     await expect(networkUtils.isNetworkAvailable()).resolves.toBe(false);
 
-    nowSpy.mockReturnValue(5000); // expire cache so it fetches again
+    nowSpy.mockReturnValue(5000);
     NetInfo.fetch.mockRejectedValue(new Error("boom"));
     await expect(networkUtils.isNetworkAvailable()).resolves.toBe(false);
   });
@@ -126,7 +119,6 @@ describe("subscribeToNetworkChanges", () => {
     const callback = jest.fn();
     const returned = networkUtils.subscribeToNetworkChanges(callback);
 
-    // Drive the listener registered by subscribeToNetworkChanges.
     const listener =
       NetInfo.addEventListener.mock.calls[
         NetInfo.addEventListener.mock.calls.length - 1

@@ -58,9 +58,7 @@ describe('club meet stats placings', () => {
     const ctx = fakeCtx({
       athletes: [athlete('Ann', 'North', '58'), athlete('Bea', 'North'), athlete('Cat', 'South')],
       lifting_results: [
-        // Alone in her group, bombed out of the clean & jerk.
         result('Ann', 80, 0),
-        // Two in a group: Bea bombs out of the snatch, Cat makes everything.
         result('Bea', 0, 110),
         result('Cat', 90, 100),
       ],
@@ -82,7 +80,6 @@ describe('club meet stats placings', () => {
   });
 
   it('award no medal for a zero lift a stale stats view still placed', () => {
-    // A view built before bomb-outs went unplaced: placing 1 on a total of 0.
     const stale: StatsRow = {
       key: 'ann',
       name: 'Ann',
@@ -113,7 +110,6 @@ describe('club meet stats placings', () => {
   });
 });
 
-/** A result in a division, with its attempts (negative = missed) and body weight. */
 function lifted(name: string, age: string | undefined, snatches: number[], cjs: number[], bodyWeight?: number): Row {
   created += 1;
   const best = (attempts: number[]) => Math.max(0, ...attempts);
@@ -152,7 +148,6 @@ describe('club meet stats tie-breaks', () => {
     const placings = await placingsOf({
       athletes: [athlete('Ann', 'North'), athlete('Bea', 'South')],
       lifting_results: [
-        // 100 + 127 = 227: the 127 came before Bea's 130 in the session.
         lifted('Ann', W71, [95, 100, -103], [120, 124, 127], 70),
         lifted('Bea', W71, [90, 97, -100], [130, -135, -135], 69),
       ],
@@ -164,14 +159,11 @@ describe('club meet stats tie-breaks', () => {
     const placings = await placingsOf({
       athletes: [athlete('Ann', 'North'), athlete('Bea', 'South'), athlete('Cat', 'South')],
       lifting_results: [
-        // All lift 98 and 129. Ann makes 129 on her first attempt, Bea and Cat on their second.
         lifted('Ann', W71, [-98, 98, -102], [129, -133, -134], 70.5),
         lifted('Bea', W71, [94, 98, -101], [124, 129, -133], 70.9),
         lifted('Cat', W71, [94, 98, -101], [124, 129, -133], 70.1),
       ],
     });
-    // Snatch: all on attempt 2, so all share first. C&J and total: Ann's attempt 1
-    // came first; Bea and Cat share second, whatever their body weights.
     expect(placings).toEqual({ Ann: [1, 1, 1], Bea: [1, 2, 2], Cat: [1, 2, 2] });
   });
 
@@ -180,7 +172,6 @@ describe('club meet stats tie-breaks', () => {
       fakeCtx({
         athletes: [athlete('Ann', 'North'), athlete('Bea', 'South'), athlete('Cat', 'South')],
         lifting_results: [
-          // Ann and Bea make the same weights on the same attempts; Bea is lighter.
           lifted('Ann', W71, [80, -85, -85], [100, -105, -105], 70.8),
           lifted('Bea', W71, [80, -85, -85], [100, -105, -105], 68.2),
           lifted('Cat', W71, [75, -80, -80], [95, -100, -100], 69),
@@ -226,7 +217,6 @@ describe('club meet stats tie-breaks', () => {
   });
 
   it('not use body weight to break a tie from 2017 on', () => {
-    // The same 80 on the same attempt: Bea is lighter, but who lifted first is not published.
     const ann = { date: '2017-01-01', snatchBest: 80, snatch1: 80, bodyWeight: 70.8 };
     const bea = { ...ann, bodyWeight: 68.2 };
     const keys = [liftKey(ann, 'snatch'), liftKey(bea, 'snatch')];
@@ -234,7 +224,6 @@ describe('club meet stats tie-breaks', () => {
   });
 
   it('break a tie by the lighter body weight first before 2017', () => {
-    // 200 each: Ann's 115 came before Bea's 118, but Bea is lighter.
     const ann = { snatchBest: 85, cjBest: 115, cj1: 115, total: 200, bodyWeight: 68 };
     const bea = { snatchBest: 82, cjBest: 118, cj1: 118, total: 200, bodyWeight: 66.5 };
     const placings = (date: string) => {
@@ -255,9 +244,7 @@ describe('club meet stats ranking groups', () => {
         lifting_results: [
           lifted('Ann', W71, [80, 85, 88], [100, 105, 110], 70),
           lifted('Bea', W71, [70, 75, -78], [90, 95, -98], 70),
-          // A late entry, beating both on every lift.
           lifted('Dee Late', W71, [90, 93, 95], [115, 118, 120], 70),
-          // Bombed out of the snatch: she places on the clean & jerk only, not the total.
           lifted('Eve Gone', W71, [-60, -60, -60], [130, -135, -135], 70),
         ],
       }),
@@ -270,7 +257,6 @@ describe('club meet stats ranking groups', () => {
 
   it("group by the result's division, not the roster's weight class", async () => {
     const placings = await placingsOf({
-      // Bea entered at 64 and lifted in 71; Cat lifted in another division.
       athletes: [athlete('Ann', 'North', '71'), athlete('Bea', 'South', '64'), athlete('Cat', 'South', '71')],
       lifting_results: [
         lifted('Ann', W71, [80, -85, -85], [100, -105, -105], 70),
@@ -287,7 +273,6 @@ describe('club meet stats ranking groups', () => {
       lifting_results: [
         lifted('Ann', W71, [80, -85, -85], [100, -105, -105], 70),
         lifted('Bea', W71, [85, -90, -90], [105, -110, -110], 70),
-        // A second row for Bea with a better snatch and no total: her 190 total row is the one ranked.
         lifted('Bea', W71, [90, -95, -95], [-110, -110, -110], 70),
       ],
     });
@@ -298,8 +283,6 @@ describe('club meet stats ranking groups', () => {
     const placings = await placingsOf({
       athletes: [athlete('Ann', 'North'), athlete('Bea', 'South'), athlete('Cat', 'South')],
       lifting_results: [
-        // Ann's reported row is her better total, in the Open, behind Bea;
-        // her Junior row is not reported but still places ahead of Cat.
         lifted('Ann', W71, [82, -85, -85], [102, -105, -105], 70),
         lifted('Ann', "Junior Women's 71kg", [80, -85, -85], [100, -105, -105], 70),
         lifted('Bea', W71, [85, -90, -90], [105, -110, -110], 70),
@@ -314,20 +297,17 @@ describe('club meet stats ranking groups', () => {
     expect(rankingGroup("Women's Masters (35-39) 86 kg", undefined)).toBe("Women's Masters (35-39) 86 kg");
     expect(rankingGroup('Open Women', { gender: 'F', weightClass: '58' })).toBe('Women\u000058\u0000Open Women');
     expect(rankingGroup(undefined, { gender: 'F', weightClass: '58' })).toBe('Women\u000058\u0000');
-    // Neither a class in the division nor a roster entry: not ranked.
     expect(rankingGroup('Open Women', undefined)).toBeNull();
     expect(rankingGroup(undefined, undefined)).toBeNull();
   });
 });
 
 describe('club meet stats from Sport80 rows', () => {
-  /** The 95kg divisions of the 2026 DMV WSO Championships (Sport80 event 7507), as its results table returned them. */
   const DMV_95: { data: Record<string, unknown>[] } = JSON.parse(
     readFileSync(join(__dirname, 'scrapers/fixtures/sport80-results-7507-95kg.json'), 'utf8'),
   );
 
   it('rank by division and attempts, as the table carries no placing', async () => {
-    // No placing, lot number or lifting-order column to take placings from.
     expect(Object.keys(itemAt(DMV_95.data, 0)).sort()).toEqual(
       [
         'age_category', 'best_c&j', 'best_snatch', 'body_weight_(kg)', 'c&j_lift_1', 'c&j_lift_2', 'c&j_lift_3',
@@ -340,8 +320,6 @@ describe('club meet stats from Sport80 rows', () => {
     });
     const rows = await computeStatsRows(
       fakeCtx({
-        // Caleb Goodman, who won the Open 95kg, and Ronald Combs, who won the
-        // Masters (35-39) 95kg, are missing from the roster.
         athletes: [
           athlete('Grant Miller', 'North', '95'),
           athlete('Alfred Westley', 'North', '95'),
@@ -354,12 +332,8 @@ describe('club meet stats from Sport80 rows', () => {
     );
     expect(Object.fromEntries(rows.map((row) => [row.name, row.placings]))).toEqual({
       'Grant Miller': [2, 2, 2],
-      // Both total 227 from 98 and 129, both snatching 98 on attempt 2, so
-      // they share the snatch placing. Westley made 129 on his first clean &
-      // jerk, Pidaparti on his second.
       'Alfred Westley': [3, 3, 3],
       'Ashvin Pidaparti': [3, 4, 4],
-      // Ranked in the Masters (35-39) 95kg, not the Open.
       'Keith Wright': [2, 2, 2],
     });
     expect(clubStats(rows, 'North', 2)).toMatchObject({ gold_medals: 0, silver_medals: 3, bronze_medals: 3 });
@@ -390,7 +364,6 @@ describe('club meet stats for two lifters of one name (#247)', () => {
     const [x] = lifter('Club X', '61', "Open Men's 61kg", 0, 0);
     const [y, yResult] = lifter('ONG Weightlifting', '89', "Open Men's 89kg", 130, 170);
     const yAgain = { ...y, club: 'Ong  Weightlifting' };
-    // Club X's row sorts first; the 89 kg rows are one club under two spellings.
     const rows = await computeStatsRows(fakeCtx({ athletes: [x, y, yAgain], lifting_results: [yResult] }), 'Open');
     expect(rows.map((r) => [r.weight_class, r.total])).toEqual([['89', 300]]);
     expect(clubKey(itemAt(rows, 0).club)).toBe(clubKey('Ong Weightlifting'));

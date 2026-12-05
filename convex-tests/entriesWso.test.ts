@@ -2,11 +2,6 @@ import { upsertEntryAthletes } from '../convex/ingest';
 import { memberWsos } from '../convex/scrapers/queries';
 import { fakeDb, fakeMutationCtx, handlerOf } from './fakeDb';
 
-/**
- * Synced entries and WSOs (#345): Sport80's entries list has none, so the
- * sync takes each member's WSO from their other registrations, and never
- * clears one a start list loaded by hand stored.
- */
 const registration = (memberId: string, meet: string, wso: string | undefined) => ({
   memberId,
   name: `Member ${memberId}`,
@@ -52,13 +47,10 @@ describe('WSOs for synced entries (#345)', () => {
     const { db } = fakeDb({
       meets: [meetRow('Nationals 2026', '2026-06-01'), meetRow('Open 2024', '2024-03-01'), meetRow('Same Day A', '2025-05-05'), meetRow('Same Day B', '2025-05-05')],
       athletes: [
-        // Member 42 lifted for California in 2026, then their 2024 list was reloaded.
         registration('42', 'Nationals 2026', 'California'),
         registration('42', 'Open 2024', 'Florida'),
-        // A meet with no stored date ranks below a dated one.
         registration('43', 'Open 2024', 'Florida'),
         registration('43', 'Undated Meet', 'Texas'),
-        // Equal dates: the row stored last.
         registration('44', 'Same Day A', 'Ohio'),
         registration('44', 'Same Day B', 'Iowa'),
       ],

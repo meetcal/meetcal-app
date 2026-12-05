@@ -27,19 +27,7 @@ export type MutableResourceConfig<T, TParams extends readonly unknown[]> = {
     ...params: TParams
   ) => Promise<ResourceCacheEntry<T> | null | void>;
   isEqual?: (left: T, right: T) => boolean;
-  /**
-   * Whether a fresh answer is handed to every subscriber of its key (see
-   * `subscribe`). Default: always. The schedule says no for an empty one, so
-   * a background refresh that catches a schedule briefly unpublished does
-   * not blank every screen showing it; the caller that asked still gets it.
-   */
   isPublishable?: (data: T) => boolean;
-  /**
-   * True when a fresh answer must not replace the cached data (for a roster,
-   * an empty answer over cached athletes). The cached data is then the
-   * result, and the fresh answer is neither persisted nor shown. Only asked
-   * when there is a cache entry.
-   */
   keepCached?: (cached: T, fresh: T) => boolean;
   tagged?: TaggedResourceSource<T, TParams>;
 };
@@ -49,7 +37,6 @@ export type ResourceRevalidation<T> = {
   changed: boolean;
   lastUpdatedAt: number | null;
   source: "network";
-  /** False when the answer changed and could not be stored. */
   stored?: boolean;
   tag?: string | null;
 };
@@ -62,29 +49,12 @@ export type MutableResource<T, TParams extends readonly unknown[]> = {
     cached: ResourceCacheEntry<T> | null,
     ...params: TParams
   ): Promise<ResourceRevalidation<T>>;
-  /**
-   * Hear every successful revalidate of `key`, whoever started it (a screen,
-   * a pull to refresh, the background `SyncManager`), so every mounted copy
-   * of the data moves together. Returns the unsubscribe.
-   */
   subscribe: (key: string, listener: (result: ResourceRevalidation<T>) => void) => () => void;
-  /**
-   * The resource's own equality, for a subscriber to skip an unchanged
-   * answer. Method syntax on purpose: it keeps the type usable where a hook
-   * widens `T` (a `MutableResource<Stats>` read as `Stats | null`).
-   */
   isEqual(left: T, right: T): boolean;
 };
 
-/**
- * Upper bound of the random delay a reconnect-triggered refetch waits before
- * hitting the API. Every mounted resource sees the same "back online" edge at
- * the same instant, and the backend's request ceiling is 15 s, so a burst of
- * simultaneous refetches from every screen is exactly what times out.
- */
 export const RECONNECT_REFETCH_JITTER_MAX_MS = 1500;
 
-/** A delay in `[0, RECONNECT_REFETCH_JITTER_MAX_MS)` for one reconnect refetch. */
 export function reconnectRefetchDelayMs(random: () => number = Math.random): number {
   const value = Math.floor(random() * RECONNECT_REFETCH_JITTER_MAX_MS);
   return Math.min(Math.max(value, 0), RECONNECT_REFETCH_JITTER_MAX_MS - 1);

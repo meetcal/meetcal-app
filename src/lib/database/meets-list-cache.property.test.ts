@@ -11,12 +11,6 @@ import {
 import { corruptedArb, hostileStringArb, timeZoneArb } from '@/test-support/arbitraries';
 import { faultPlanArb, installStorageChaos, storageFaultArb } from '@/test-support/chaos';
 
-/**
- * The cached `/meets` list is the offline source for the meet picker and
- * every meet-local time conversion. Whatever is on disk, a read is a list of
- * meets a screen can render, or an empty list; never a throw.
- */
-
 const meet = (name: string, timeZoneIdentifier = 'America/New_York'): Meet =>
   ({
     id: name,
@@ -35,7 +29,6 @@ const storedBytesArb: fc.Arbitrary<string> = fc.oneof(
   corruptedArb(VALID_LIST).map((value) => JSON.stringify(value) ?? ''),
 );
 
-/** What every screen dereferences on a cached meet without a guard. */
 function assertRenderable(value: Meet): void {
   expect(typeof value.name).toBe('string');
   expect(value.name.length).toBeGreaterThan(0);
@@ -78,13 +71,11 @@ describe('cached meets list', () => {
         try {
           parsed = JSON.parse(bytes);
         } catch {
-          // Unparseable: must read as empty, checked below.
         }
         if (!Array.isArray(parsed)) {
           expect(meets).toEqual([]);
           return;
         }
-        // The meets returned are stored rows, unchanged, in their order.
         let cursor = 0;
         for (const row of meets) {
           while (cursor < parsed.length && JSON.stringify(parsed[cursor]) !== JSON.stringify(row)) cursor += 1;
@@ -127,11 +118,6 @@ describe('cached meets list', () => {
     );
   });
 
-  // Regression: `isCachedMeet` used to accept any string zone, so a corrupted
-  // row reached `components/saved/SessionCard.tsx`, whose
-  // `toLocaleDateString({ timeZone })` throws a RangeError mid-render for an
-  // unknown id (`"__proto__"`). The API mapper never writes one (`mapApiMeet`
-  // falls back to a known zone), so such a row now reads as a miss.
   it('only returns meets whose time zone the runtime can format in', async () => {
     const zoneArb = fc.oneof(timeZoneArb, hostileStringArb);
     await fc.assert(
@@ -146,7 +132,6 @@ describe('cached meets list', () => {
     );
   });
 
-  // The counterexamples of the regression above (seed 1047305090 shrank to `""`).
   it('drops a cached meet whose time zone is not a zone', async () => {
     await AsyncStorage.setItem(
       MEETS_LIST_CACHE_KEY,

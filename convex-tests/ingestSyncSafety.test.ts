@@ -15,8 +15,6 @@ import {
 import { writeHistories } from '../convex/lib/history';
 import { itemAt } from '../convex/lib/json';
 
-// The derived-data side of each write (versions, history documents, the
-// scheduled refresh) has its own tests; here only which rows are written.
 jest.mock('../convex/lib/history', () => ({ writeHistories: jest.fn() }));
 jest.mock('../convex/lib/views', () => ({ bumpVersion: jest.fn() }));
 jest.mock('../convex/views', () => ({ scheduleRefresh: jest.fn() }));
@@ -394,7 +392,6 @@ describe('records and standards a source stops listing are deleted (#255)', () =
       record('IWF', 'Senior', 'Men', '71kg'),
     ];
     const { db, rows } = fakeDb({ records: stored });
-    // The scraper sends lowercase ages and genders; stored rows are normalized.
     const keep = [{ ageCategory: 'senior', gender: 'men', weightClass: '70kg' }, { ageCategory: 'u17', gender: 'women', weightClass: '45kg' }];
     expect(await prune({ db }, { recordType: 'USAW', keep })).toEqual({ deleted: ['Senior Men 71kg'] });
     expect(names(rows('records'))).toEqual(['USAW Senior Men 70kg', 'USAW U17 Women 45kg', 'IWF Senior Men 71kg']);
@@ -438,7 +435,6 @@ describe('records and standards a source stops listing are deleted (#255)', () =
     const keep = stored.filter((r) => r.ageCategory === 'Senior').map(key);
     await expect(prune({ db }, { recordType: 'USAW', keep })).rejects.toThrow('refusing to delete every stored USAW record class of U17 Men');
     expect(rows('records')).toHaveLength(32);
-    // A class change keeps the group: the old classes go, the group stays.
     const changed = [...keep, key({ ageCategory: 'U17', gender: 'Men', weightClass: '55kg' })];
     expect((await prune({ db }, { recordType: 'USAW', keep: changed })).deleted).toEqual(['U17 Men 56kg', 'U17 Men 60kg']);
   });

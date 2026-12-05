@@ -1,9 +1,3 @@
-/**
- * The first-launch tour on the Schedule tab keeps its page in local state.
- * It must stay mounted while the screen passes through its loading
- * skeletons: a meet list or schedule arriving mid-tour (a reconnect) used to
- * unmount it and restart the tour at page 1.
- */
 import React from "react";
 import { Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -127,7 +121,6 @@ describe("Schedule onboarding", () => {
   });
 
   it("stays mounted while a meet and its schedule load under it", async () => {
-    // First launch offline: no meet, the tour opens.
     let renderer!: ReactTestRenderer;
     await act(async () => {
       renderer = create(<ScheduleScreen />);
@@ -135,12 +128,10 @@ describe("Schedule onboarding", () => {
     await flush();
     expect(texts(renderer)).toContain("Onboarding");
 
-    // The connection returns: the meet list reloads...
     mockMeet = { ...mockMeet, isLoading: true };
     await rerender(renderer);
     expect(texts(renderer)).toContain("Loading meets...");
 
-    // ...a meet is selected and its schedule loads...
     mockMeet = {
       isLoading: false,
       selectedMeet: "Nationals",
@@ -150,7 +141,6 @@ describe("Schedule onboarding", () => {
     await rerender(renderer);
     expect(texts(renderer)).toContain("Loading schedule...");
 
-    // ...and arrives.
     mockSchedule = { schedule: [], isLoading: false };
     await rerender(renderer);
 

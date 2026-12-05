@@ -35,7 +35,6 @@ import {
 import { fakeDb, handlerOf } from './fakeDb';
 import { itemAt } from '../convex/lib/json';
 
-/** A USAW result with a made snatch and clean & jerk, its total their sum. */
 function result(date: string, division: string, bw: number, snatch: number, cj: number, extra: Partial<RankedFields> = {}): RankedFields {
   return {
     federation: 'USAW',
@@ -105,7 +104,6 @@ describe('A standards', () => {
     expect(standardFor(STANDARDS, 'senior', 'Women', 99)).toEqual({ weightClass: '+86kg', standardA: 240 });
     expect(standardFor(STANDARDS, 'masters', 'Women', 62)).toEqual({ weightClass: '63kg', standardA: 200 });
     expect(standardFor(STANDARDS, 'youth', 'Women', 62)).toEqual({ weightClass: '63kg', standardA: 150 });
-    // No open class in the Junior table: a heavier junior has no standard.
     expect(standardFor(STANDARDS, 'junior', 'Women', 70)).toBeNull();
     expect(standardFor(STANDARDS, 'junior', 'Men', 70)).toBeNull();
   });
@@ -118,7 +116,6 @@ describe('members', () => {
     expect(latestRegistration([reg('Carolina', '2026-03-01', 2), reg('Florida', '2026-03-01', 1)])?.wso).toBe('Carolina');
     expect(latestRegistration([reg('Carolina', '', 5), reg('Florida', '2020-01-01', 1)])?.wso).toBe('Florida');
     expect(latestRegistration([reg('Carolina', '', 1)])?.birthYear).toBeNull();
-    // A meet that is not stored still dates the registration by the year in its name.
     expect(latestRegistration([reg('Carolina', '', 1, 40, '2026 USA Weightlifting National Championships')])?.birthYear).toBe(1986);
     expect(latestRegistration([reg('Carolina', '2025-06-01', 1, 0)])?.birthYear).toBeNull();
   });
@@ -168,9 +165,7 @@ describe('scores', () => {
     expect(scoreResult(at(result('2026-04-01', division, 62, 90, 0, { total: 0 })), 'senior', 'sinclair', STANDARDS)).toBeNull();
     expect(scoreResult({ row: result('2026-04-01', division, 62, 90, 110), member: member(null) }, 'senior', 'sinclair', STANDARDS)).toBeNull();
     expect(scoreResult(at(result('2026-04-01', 'Open 63kg', 62, 90, 110), 2000, null), 'senior', 'sinclair', STANDARDS)).toBeNull();
-    // A division without a gender falls back to the registration's.
     expect(scoreResult(at(result('2026-04-01', 'Open 63kg', 62, 90, 110), 2000, 'Women'), 'senior', 'sinclair', STANDARDS)?.gender).toBe('Women');
-    // Adaptive results count.
     expect(scoreResult(at(result('2026-04-01', division, 62, 90, 110, { adaptive: true })), 'senior', 'percentA', STANDARDS)?.score).toBe(100);
   });
 });
@@ -322,7 +317,6 @@ describe('results:wsoElite', () => {
       athletes: [
         registration('1', 'Ada', 'Carolina', 'Nationals 2025', 25),
         registration('2', 'Bea', 'Carolina', 'Nationals 2025', 46),
-        // Cy moved to Florida at their latest meet.
         registration('3', 'Cy', 'Carolina', 'Nationals 2025', 30),
         registration('3', 'Cy', 'Florida', 'Open 2026', 31),
         registration('4', 'Bo', 'Carolina', 'Nationals 2025', 19, 'Men'),
@@ -424,7 +418,6 @@ describe('results:wsoElite at scale', () => {
   afterEach(() => log.mockRestore());
 
   it('reads every page of registrations and every batch of members and histories', async () => {
-    // More registrations than a page, members than a member batch, names than a history batch.
     const MEMBERS = ELITE_MEMBER_BATCH + 30;
     const PER_MEMBER = Math.ceil((ELITE_REGISTRATION_PAGE_SIZE + 1) / MEMBERS);
     const athletes = [];
@@ -473,7 +466,6 @@ describe('results:wsoElite at scale', () => {
     expect(calls('results:eliteMembers').map(([, args]) => (args as { memberIds: string[] }).memberIds.length)).toEqual([ELITE_MEMBER_BATCH, MEMBERS - ELITE_MEMBER_BATCH]);
     expect(calls('results:eliteResults').length).toBe(Math.ceil(MEMBERS / ELITE_HISTORY_BATCH));
     expect(answer.members).toBe(MEMBERS);
-    // Every member was read: the strongest is the last one, and the list is full.
     expect(answer.lists.senior.women).toHaveLength(20);
     expect(itemAt(answer.lists.senior.women, 0).name).toBe(`Lifter ${MEMBERS - 1}`);
   });

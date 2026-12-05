@@ -17,12 +17,6 @@ type CompleteStandardsRow = Readonly<ApiStandardRow> & {
   weight_class: string;
 };
 
-/**
- * `age_category`/`gender`/`weight_class` are nullable in the source table.
- * `.toLowerCase()` on a null row threw and took the *whole* standards payload
- * down, offline cache included — the same one-bad-row failure the qualifying
- * totals fetcher already guards against.
- */
 function isCompleteStandardsRow(row: Readonly<ApiStandardRow>): row is CompleteStandardsRow {
   return Boolean(row.age_category && row.gender && row.weight_class);
 }
@@ -69,13 +63,7 @@ function fetchStandardsFresh(): Promise<StandardsData> {
   return untagged(fetchStandardsTagged(null), '/data/standards');
 }
 
-/**
- * No standard in any age group or gender. Neither the explicit download nor
- * the browse path (which writes to the download's key) stores such an
- * answer: it would replace a real download with nothing. The screen still
- * shows the empty answer; the stored copy stays.
- */
-export function isStandardsDataEmpty(data: StandardsData): boolean {
+function isStandardsDataEmpty(data: StandardsData): boolean {
   return Object.values(data).every((group) => (group.men?.length ?? 0) + (group.women?.length ?? 0) === 0);
 }
 
@@ -84,11 +72,6 @@ async function persistStandards(data: StandardsData, tag: string | null) {
   return resourceEntry(await setOfflineCache(OFFLINE_CACHE_KEYS.standards, data, tag));
 }
 
-/**
- * Explicit offline download / refresh: fresh from the API and stored, or a
- * rejection. Never the cached copy (the browse path's fallback), which would
- * let a failed refresh report success. On failure the stored copy is untouched.
- */
 export async function downloadStandardsForOffline(): Promise<void> {
   const data = await fetchStandardsFresh();
   if (isStandardsDataEmpty(data)) {

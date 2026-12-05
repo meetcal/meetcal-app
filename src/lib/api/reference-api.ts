@@ -274,7 +274,7 @@ export async function fetchApiWsoRecords(
   return freshValue(await fetchApiWsoRecordsTagged(null, wso, ageCategory, gender), '/data/wso/records');
 }
 
-export function fetchApiAdaptiveRecordsTagged(
+function fetchApiAdaptiveRecordsTagged(
   knownTag: string | null,
   gender: string,
   excludeFederation: string,

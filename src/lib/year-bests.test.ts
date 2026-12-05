@@ -18,10 +18,6 @@ jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
 }));
 
-/**
- * The per-name bests store both screens share, in memory, with the real
- * freshness rule and the real key fold.
- */
 const mockStore = new Map<string, { bests: AthleteBests; fetchedAt: number }>();
 
 jest.mock("@/lib/database/athlete-history-store", () => ({
@@ -108,7 +104,6 @@ describe("deriveRowBests", () => {
 });
 
 describe("one stored meaning for both screens (#320)", () => {
-  // X last lifted 18 months ago: nothing inside the window.
   const LAST_MEET = { snatch_best: 95, cj_best: 115, total: 210 };
 
   beforeEach(() => {
@@ -137,7 +132,6 @@ describe("one stored meaning for both screens (#320)", () => {
     expect(shown.session).toEqual(LAST_MEET);
     expect(shown.startList).toEqual({ bestSnatch: 95, bestCJ: 115, bestTotal: 210 });
     expect(mockStore.get("athlete x")?.bests).toEqual(LAST_MEET);
-    // The second screen read the first one's fresh entry.
     expect(mockFetchApiYearBestsByNames).toHaveBeenCalledTimes(1);
     expect(mockRequestedOptions.at(-1)).toEqual({ latestWhenEmpty: true });
   });

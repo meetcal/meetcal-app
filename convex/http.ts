@@ -23,9 +23,6 @@ export const clerkWebhook = httpAction(async (ctx, request) => {
     Date.now(),
   );
   if (!verdict.ok) {
-    // A secret that is set but unreadable is this deployment's fault, not
-    // the request's: 500, so Clerk retries the event once it is fixed rather
-    // than dropping it (a 400 is not retried).
     if (verdict.reason === UNREADABLE_SECRET) {
       console.error('clerk webhook: CLERK_WEBHOOK_SECRET is not a valid whsec_ secret');
       return new Response('webhook not configured', { status: 500 });

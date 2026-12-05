@@ -2,8 +2,6 @@ use crate::pages::comp_data::catalog::{Access, DATA_HOME, DATA_PAGES};
 use leptos::prelude::*;
 use leptos_router::hooks::use_location;
 
-/// The site's one public host. The apex, meetcal.app, redirects here, so every
-/// canonical URL, og:url and sitemap entry names www (#206).
 const SITE_URL: &str = "https://www.meetcal.app";
 const SOCIAL_IMAGE: &str = "https://www.meetcal.app/web-app-manifest-512x512.png";
 
@@ -12,8 +10,6 @@ pub struct PageMetadata {
     pub title: &'static str,
     pub description: &'static str,
     pub indexable: bool,
-    /// False for a path the router does not know (the Not Found page), which
-    /// has no canonical URL.
     pub canonical: bool,
 }
 
@@ -149,9 +145,6 @@ pub fn RouteMetadata() -> impl IntoView {
         set_content(&document, "meta-twitter-image", SOCIAL_IMAGE);
 
         let canonical = format!("{SITE_URL}{path}");
-        // The 404 shell has no canonical link and the router keeps the
-        // document across navigations, so create the link on a known route
-        // and remove it on an unknown one, whichever way the visitor goes.
         set_canonical_link(&document, metadata.canonical.then_some(canonical.as_str()));
         set_content(&document, "meta-og-url", &canonical);
     });

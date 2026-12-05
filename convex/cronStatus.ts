@@ -10,7 +10,6 @@ async function statusOf(ctx: Pick<QueryCtx, 'db'>, job: string) {
     .first();
 }
 
-/** A run starts: recorded as running, keeping any outstanding alert. */
 export const start = internalMutation({
   args: { job: v.string() },
   handler: async (ctx, { job }) => {
@@ -21,14 +20,6 @@ export const start = internalMutation({
   },
 });
 
-/**
- * A run ends: records the outcome, queues its alert (if it earns one) with
- * any still unsent, and returns them all to send.
- */
-/**
- * Stored error text is cut to this: a scraper's joined failures can run long,
- * and the row (with its queued alerts) must stay far below a document's 1 MiB.
- */
 const MAX_ERROR_CHARS = 4000;
 
 export const finish = internalMutation({
@@ -46,13 +37,6 @@ export const finish = internalMutation({
   },
 });
 
-/**
- * The watchdog's check of one job whose latest run was due at `due`: judged
- * (`watch`) against the row as it is now, not an earlier read, so a run that
- * started or finished meanwhile raises nothing. An incident (missed or stuck)
- * is marked and its notice queued in one write, so it is never recorded
- * without the email that reports it. Returns the notice raised, if any.
- */
 export const raiseAlert = internalMutation({
   args: { job: v.string(), due: v.number() },
   handler: async (ctx, { job, due }): Promise<Notice | null> => {
@@ -67,7 +51,6 @@ export const raiseAlert = internalMutation({
   },
 });
 
-/** Drops alerts that were emailed (matched by kind and detail; alerts queued since stay). */
 export const markSent = internalMutation({
   args: { job: v.string(), sent: v.array(v.object({ kind: v.string(), detail: v.string() })) },
   handler: async (ctx, { job, sent }) => {
@@ -82,11 +65,6 @@ export const markSent = internalMutation({
   },
 });
 
-/**
- * A job's queued alerts while it is in an incident. For the watchdog: when
- * it is the one that stopped or fails, it cannot send its own queue, so
- * every job's run sends it.
- */
 export const queuedWhileAlerting = internalQuery({
   args: { job: v.string() },
   handler: async (ctx, { job }): Promise<Notice[]> => {

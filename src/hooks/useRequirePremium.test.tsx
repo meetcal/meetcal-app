@@ -1,7 +1,3 @@
-/**
- * The premium gate for actions: sign-in first, then the entitlement, and an
- * unknown entitlement never opens the paywall.
- */
 import React from "react";
 import { act, create } from "react-test-renderer";
 import { useRequirePremium } from "@/hooks/useRequirePremium";
@@ -102,8 +98,6 @@ describe("useRequirePremium", () => {
   );
 });
 
-// #340: one gate for "Add to Calendar" on the Saved tab, the Start List and
-// session details.
 describe("requireCalendarExport", () => {
   beforeEach(() => {
     jest.clearAllMocks();

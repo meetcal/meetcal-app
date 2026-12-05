@@ -49,45 +49,20 @@ import { sourcesFailed } from '../lib/cronAlerts';
 import { recordRow } from './lib/recordRows';
 import { NOT_REACHED, runBudget, type RunBudget } from './lib/budget';
 
-/**
- * WSO records (port of the `wso-records` job: one scraper per WSO in
- * `usaw/wso_sheets_scraper/auto_scrapers`). Every WSO runs even when an
- * earlier one failed; the run fails at the end if any did, as the shell loop
- * reported it.
- *
- * Each WSO's records are synced as an exact set: a class or age group its
- * file no longer lists (the weight classes it replaced, an age group it
- * renamed) is deleted, not left beside the new ones. A source that parses to
- * nothing fails instead, so a broken sheet never empties a WSO.
- */
 export type WsoSource = {
   wso: string;
   scrape: () => Promise<WsoRecord[]>;
 };
 
-/**
- * Google answers a burst of sheet requests with 429 (Tennessee-Kentucky's
- * 21 tabs, fetched at once, failed so in October 2026): a Google request is
- * tried again after 2, 4 and 8 seconds, and a WSO's tabs are fetched
- * `SHEET_CONCURRENCY` at a time.
- */
 export const SHEET_RETRY: RetryPolicy = { attempts: 4, delayMs: (attempt) => 2 ** attempt * 1000, retryIf: throttledOrTransient };
 export const SHEET_CONCURRENCY = 4;
 const SHEET_TIMEOUT_MS = 60_000;
 
-/**
- * The WSO sites' pages and PDFs are fetched with `fetchTextRetrying` and
- * `fetchPdfRetrying` (`TRANSIENT_RETRY`): their small hosts now and then
- * reset a connection. A records PDF is a few megabytes, and Missouri
- * Valley's origin is slow to serve its page.
- */
 const PDF_TIMEOUT_MS = 60_000;
 const MISSOURI_VALLEY_TIMEOUT_MS = 45_000;
 
-/** A Google Sheets page or CSV, retried when Google throttles it (`SHEET_RETRY`). */
 export const fetchSheetText = (url: string) => withRetries(() => fetchText(url, SHEET_TIMEOUT_MS), SHEET_RETRY);
 
-/** The sheet's visible tabs, from its HTML view. */
 async function fetchTabList(sheetId: string): Promise<SheetTab[]> {
   return sheetTabList(await fetchSheetText(sheetHtmlViewUrl(sheetId)));
 }
@@ -100,14 +75,6 @@ async function fetchTabs(sheetId: string, refs: readonly TabRef[], options: TabF
   return await mapLimited(gids, SHEET_CONCURRENCY, (gid) => fetchSheetText(csvUrl(gid)));
 }
 
-/**
- * A flat sheet's tab: `tab` by name, else the tab the URL points at (its
- * `gid`). The Python scraper asked Google for the tab named "Current
- * Records", and California North's tab of that name switched to a
- * human-readable layout the parser cannot read: 0 records a night. A name
- * Google does not know serves the first tab, so names are only looked up
- * in the sheet's tab list, and a URL without a gid or `tab` is refused.
- */
 const flat = (
   wso: string,
   sheetUrl: string,
@@ -123,7 +90,6 @@ const flat = (
   },
 });
 
-/** California South: the sheet's first tab, the value in "WSO record". */
 const californiaSouth = (sheetUrl: string): WsoSource => ({
   wso: 'California South',
   scrape: async () =>
@@ -135,11 +101,6 @@ const californiaSouth = (sheetUrl: string): WsoSource => ({
 
 type TabParser = (csv: string, wso: string) => WsoRecord[];
 
-/**
- * The records of a source read in parts (a tab or PDF each), refusing a part
- * that parsed to nothing: the sync is an exact set, so one broken part would
- * otherwise delete its age groups while the rest looked fine.
- */
 function everyPart(wso: string, parts: WsoRecord[][], label: (i: number) => string): WsoRecord[] {
   const empty = parts.map((records, i) => (records.length === 0 ? label(i) : null)).filter((part) => part !== null);
   if (empty.length) throw new Error(`${wso}: parsed 0 records from ${empty.join(', ')} (layout changed?)`);
@@ -148,7 +109,6 @@ function everyPart(wso: string, parts: WsoRecord[][], label: (i: number) => stri
 
 const tabLabel = (ref: TabRef) => ('gid' in ref ? `tab gid ${ref.gid}` : `tab ${JSON.stringify(ref.name)}`);
 
-/** Sheets with a tab per age group (or stack of them), fetched together. */
 const tabbed = (
   wso: string,
   sheetUrl: string,
@@ -172,7 +132,6 @@ const newJersey =
   (csv, wso) =>
     parseNewJerseyTab(csv, wso, age);
 
-/** A sheet in USAW's record template, its warnings logged. */
 function usawTemplate(csv: string, wso: string): WsoRecord[] {
   const { records, warnings } = parseUsawTemplate(csv, wso);
   for (const warning of warnings) console.log(`wso records (${wso}): ${warning}`);
@@ -195,9 +154,6 @@ const DMV_COLUMNS: FlatColumns = { age: 'Age Group', gender: 'Gender', min: 'bod
 export const WSO_SOURCES: WsoSource[] = [
   flat('Georgia', 'https://docs.google.com/spreadsheets/d/1HM1H51pUmhoWDdSUp2RT-mCaUX2a8NB7aUSYVwWT0AU/edit?gid=908416148#gid=908416148'),
   flat('Pacific Northwest', 'https://docs.google.com/spreadsheets/d/1pmZ1j3KJyms0Dlk3xz_VVf6mWq6tqdZj/edit?gid=1648178012#gid=1648178012'),
-  // The tab of the classes in force since 1 August 2026, by name. The gid
-  // read before (35344992) is a hidden tab of the classes retired then.
-  // Google guesses a header for this tab that drops some column names.
   flat('California North', 'https://docs.google.com/spreadsheets/d/1ZAs27jQCPYTVgLuQ-feBHSO-BgGjGCewUs0djG23pXQ/edit', { tab: 'Post-Aug2026', headers: 1 }),
   flat('DMV', 'https://docs.google.com/spreadsheets/d/1vYD2H6si9FyEO-Tc24DoFZOmST0r5hCn/edit?gid=799684986#gid=799684986', { columns: DMV_COLUMNS }),
   tabbed('Florida', 'https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/view?gid=490899077#gid=490899077', [
@@ -231,7 +187,6 @@ export const WSO_SOURCES: WsoSource[] = [
     NEW_JERSEY_TABS.map(([name, age]) => [{ name }, newJersey(age)]),
     { finish: consolidateRecords },
   ),
-  // A tab per group, found by its title (`tnkyTabs`), read with one header row.
   {
     wso: 'Tennessee-Kentucky',
     scrape: async () => {
@@ -297,16 +252,11 @@ export const WSO_SOURCES: WsoSource[] = [
     scrape: async () => parseMissouriValley(missouriValleyLines(await fetchTextRetrying(MISSOURI_VALLEY_URL, MISSOURI_VALLEY_TIMEOUT_MS))),
   },
   californiaSouth('https://docs.google.com/spreadsheets/d/1PHYJ-lhkXYMrQIIo6YaipePFxruSfbRw1TEUtIoknR0/edit?usp=sharing'),
-  // An uploaded Excel file with one dated tab ("20260627 MN-DAK"): its first sheet.
   {
     wso: 'Minnesota-Dakotas',
     scrape: async () =>
       usawTemplate(await fetchSheetText('https://docs.google.com/spreadsheets/d/1tVJuneaIrPigqz5V9dLH9kKMbtU3sQC9/export?format=csv'), 'Minnesota-Dakotas'),
   },
-  // The "Detailed" tab (gid 1649080864) is the current set, read by gid: the
-  // Python asked for the name. It is read through `/export`, not gviz: gviz
-  // serves only the rows a filter left on the sheet shows, and in November
-  // 2026 a filter on Age Group = M50 served 16 of the 298 classes.
   {
     wso: 'Texas-Oklahoma',
     scrape: async () => {
@@ -329,7 +279,6 @@ function lastPerClass(records: WsoRecord[]): WsoRecord[] {
   return [...byClass.values()];
 }
 
-/** Syncs the WSO's records to exactly the scraped set. */
 async function replaceWso(
   ctx: ActionCtx,
   wso: string,

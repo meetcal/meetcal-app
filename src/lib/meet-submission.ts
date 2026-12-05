@@ -4,12 +4,6 @@ import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { startInactivityTimer, type InactivityTimer } from '@/lib/api/network-policy';
 import { isRecord } from '@/lib/is-record';
 
-// Sending a schedule or start list for a meet MeetCal does not cover yet
-// (`convex/meetSubmissions.ts`): the form's checks, the uploads and the
-// submit, apart from the screen. The limits mirror the server's
-// (`convex/lib/meetSubmissions.ts`); a test keeps them equal.
-
-/** The form's screen, opened from Settings (the profile screen). */
 export const SUBMIT_MEET_ROUTE = '/schedule-toolbar/submit-meet';
 
 export const MAX_MEET_SUBMISSION_FILES = 10;
@@ -20,7 +14,6 @@ export const MAX_MEET_SUBMISSION_NAME_LEN = 200;
 export const MAX_MEET_SUBMISSION_FILE_NAME_LEN = 200;
 export const MEET_SUBMISSION_FILE_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'heic', 'heif', 'webp', 'xlsx', 'xls', 'csv', 'doc', 'docx'] as const;
 
-/** The document picker's filter: the types above. */
 export const MEET_SUBMISSION_PICKER_TYPES = [
   'application/pdf',
   'image/*',
@@ -49,20 +42,16 @@ const CONTENT_TYPES: Record<string, string> = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 };
 
-/** A file the user picked: the document picker's asset, as far as the upload needs it. */
 export interface PickedFile {
   uri: string;
   name: string;
   mimeType: string | null;
-  /** Bytes; null when the picker could not tell. */
   size: number | null;
 }
 
 export interface MeetSubmissionForm {
   meetName: string;
-  /** As typed, `MM/DD/YYYY`. */
   startDate: string;
-  /** As typed, `MM/DD/YYYY`; blank for a one-day meet. */
   endDate: string;
   files: PickedFile[];
 }
@@ -74,7 +63,6 @@ export interface CheckedMeetSubmissionForm {
   files: PickedFile[];
 }
 
-/** A file name's extension, lower case, or '' for none. */
 export function fileExtension(name: string): string {
   const dot = name.lastIndexOf('.');
   return dot <= 0 || dot === name.length - 1 ? '' : name.slice(dot + 1).toLowerCase();
@@ -84,12 +72,10 @@ export function isAcceptedFileName(name: string): boolean {
   return (MEET_SUBMISSION_FILE_EXTENSIONS as readonly string[]).includes(fileExtension(name));
 }
 
-/** The Content-Type a file is uploaded with: the picker's, else its extension's. */
 export function contentTypeFor(file: PickedFile): string {
   return file.mimeType || CONTENT_TYPES[fileExtension(file.name)] || 'application/octet-stream';
 }
 
-/** What the user typed in a date field, as `MM/DD/YYYY` while typing: digits only, slashes added. */
 export function formatDateEntry(text: string): string {
   const digits = text.replace(/\D/g, '').slice(0, 8);
   if (digits.length <= 2) return digits;
@@ -97,11 +83,6 @@ export function formatDateEntry(text: string): string {
   return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
 }
 
-/**
- * A typed `MM/DD/YYYY` as the calendar date `YYYY-MM-DD`, or null when it is
- * not a real date. Text only: a meet's date is a calendar date, never read
- * through the device's time zone.
- */
 export function parseUsDate(text: string): string | null {
   const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text.trim());
   if (!match) return null;
@@ -119,7 +100,6 @@ function formatMegabytes(bytes: number): string {
   return `${Math.round(bytes / (1024 * 1024))} MB`;
 }
 
-/** The form checked as the server will check it, or the first thing to fix. */
 export function checkMeetSubmissionForm(
   form: MeetSubmissionForm,
 ): { ok: true; value: CheckedMeetSubmissionForm } | { ok: false; error: string } {
@@ -155,7 +135,6 @@ export function checkMeetSubmissionForm(
   return { ok: true, value: { meetName, startDate, endDate, files: form.files.map((file) => ({ ...file, name: file.name.trim() })) } };
 }
 
-/** Thrown when a file could not be read off the device or Convex refused its upload. */
 export class MeetSubmissionUploadError extends Error {
   constructor(message: string) {
     super(message);
@@ -163,13 +142,11 @@ export class MeetSubmissionUploadError extends Error {
   }
 }
 
-/** A finished upload's HTTP answer. */
 export interface UploadAnswer {
   status: number;
   body: string;
 }
 
-/** Reads a local file and sends its bytes; the native side streams it from disk. */
 export type FileSender = (file: PickedFile, uploadUrl: string, contentType: string) => Promise<UploadAnswer>;
 
 export const sendFileFromDisk: FileSender = async (file, uploadUrl, contentType) => {
@@ -199,7 +176,6 @@ export const sendFileFromDisk: FileSender = async (file, uploadUrl, contentType)
   }
 };
 
-/** Uploads one file to an upload URL and answers its storage id. */
 export async function uploadMeetSubmissionFile(
   uploadUrl: string,
   file: PickedFile,
@@ -240,18 +216,6 @@ const DEFAULT_DEPS: MeetSubmissionDeps = {
   submit: submitMeet,
 };
 
-/**
- * Uploads a checked form's files one at a time (never all at once), then
- * submits the meet. `onProgress` hears each file as its upload starts
- * (1-based).
- *
- * `uploaded` maps a picked file's URI to the storage id it was uploaded as,
- * and lives as long as the form: a retry after a failure reuses those
- * instead of uploading again, so retries on a poor connection do not use up
- * the day's uploads. A retry whose submit is refused because its files are
- * already in a submission found the earlier attempt's submit stored after
- * all (only this form had those ids), so it counts as sent.
- */
 export async function sendMeetSubmission(
   token: string,
   form: CheckedMeetSubmissionForm,
@@ -287,13 +251,11 @@ export async function sendMeetSubmission(
   }
 }
 
-/** What to tell the user when sending failed. */
 export function meetSubmissionErrorMessage(error: unknown): string {
   if (error instanceof MeetSubmissionUploadError) return error.message;
   if (error instanceof MeetCalApiTimeoutError) return "Couldn't reach MeetCal. Check your connection and try again.";
   if (error instanceof MeetCalApiError) {
     if (error.status === 429) {
-      // Two limits answer 429: the day's submissions and the day's uploads.
       const reason = serverReason(error.body);
       return reason ? `${sentence(reason)} Try again tomorrow.` : `You can send ${MAX_MEET_SUBMISSIONS_PER_DAY} meets a day. Try again tomorrow.`;
     }
@@ -308,7 +270,6 @@ export function meetSubmissionErrorMessage(error: unknown): string {
   return "Couldn't send the meet. Check your connection and try again.";
 }
 
-/** The server's lower-case reason as a sentence. */
 function sentence(reason: string): string {
   return `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`;
 }

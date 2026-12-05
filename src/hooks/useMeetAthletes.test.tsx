@@ -31,13 +31,10 @@ it('does not decode the full meet again after the session cache reader returns e
   expect(fetchAthletesWithSession).toHaveBeenCalledTimes(1);
   expect(current.athletes).toEqual([]);
   expect(current.isLoading).toBe(false);
-  // An empty answer is "no athletes", not a failure.
   expect(current.loadError).toBeNull();
   act(() => { tree.unmount(); });
 });
 
-// Regression: after an empty answer, a failed refresh was filed as a
-// refresh error only, and the card kept treating the session as empty.
 it('reports a failed refresh as a load failure after an empty answer', async () => {
   jest.spyOn(console, 'error').mockImplementation(() => {});
   let current!: ReturnType<typeof useSessionAthletes>;
@@ -59,8 +56,6 @@ it('reports a failed refresh as a load failure after an empty answer', async () 
   jest.restoreAllMocks();
 });
 
-// Regression: the hook dropped `error`, so a failed load made the whole
-// "Session Athletes" card disappear as if the session had no one in it.
 it('reports a failed load when nothing is cached', async () => {
   jest.spyOn(console, 'error').mockImplementation(() => {});
   (fetchAthletesWithSession as jest.Mock).mockRejectedValueOnce(new Error('Offline'));
@@ -77,8 +72,6 @@ it('reports a failed load when nothing is cached', async () => {
   jest.restoreAllMocks();
 });
 
-// Regression (#313): an empty answer replaced the cached roster and was
-// written over the session key, and the card vanished.
 it('keeps the cached session athletes when the fresh answer is empty, and does not save it', async () => {
   const cached = [{ name: 'Cached Lifter', session: { number: 4, platform: 'Red' } }] as unknown as LiftResult[];
   (getSessionAthletesFromMeetCache as jest.Mock).mockResolvedValue(cached);

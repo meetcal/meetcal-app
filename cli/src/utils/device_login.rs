@@ -1,7 +1,3 @@
-//! The device-code login `meetcal login` runs (`convex/deviceLogin.ts`), free of I/O: the answers
-//! of `deviceLogin:start` and `deviceLogin:poll`, the polling policy, the device's name, the
-//! approval link and its QR code.
-
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
@@ -11,45 +7,31 @@ use serde::Deserialize;
 
 use crate::utils::backend::whole_number;
 
-/// Longest device name the server keeps.
 pub(crate) const MAX_DEVICE_NAME_CHARS: usize = 64;
 
-/// Shortest wait between polls, whatever `interval` the server sends.
 pub(crate) const MIN_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Longest wait between polls, so a bad `interval` cannot stall the login.
 pub(crate) const MAX_POLL_INTERVAL: Duration = Duration::from_secs(60);
 
-/// What `slow_down` adds to the interval (RFC 8628's five seconds).
 pub(crate) const SLOW_DOWN_STEP: Duration = Duration::from_secs(5);
 
-/// How long past the code's expiry the CLI keeps polling, for clocks that disagree, before it
-/// gives up on its own.
 pub(crate) const EXPIRY_GRACE_MS: i64 = 30_000;
 
-/// Polls in a row that may fail (a dropped connection, a timeout) before the login gives up.
 pub(crate) const MAX_POLL_FAILURES: u32 = 5;
 
-/// `deviceLogin:start`'s answer.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Started {
-    /// The CLI's secret: polls send it, nothing shows it.
     pub(crate) device_code: String,
-    /// What the user approves: `ABCD-EFGH`.
     pub(crate) user_code: String,
-    /// Where the user approves it (`https://meetcal.app/link` on production).
     pub(crate) verification_url: String,
-    /// When the code expires (epoch ms).
     #[serde(deserialize_with = "whole_number")]
     pub(crate) expires_at: i64,
-    /// Seconds between polls.
     #[serde(deserialize_with = "whole_number")]
     pub(crate) interval: i64,
 }
 
 impl Started {
-    /// Checks the answer is usable: a code to show and to poll with, and a link that parses.
     pub(crate) fn validate(&self) -> Result<()> {
         ensure!(
             !self.device_code.trim().is_empty() && !self.user_code.trim().is_empty(),
@@ -60,18 +42,15 @@ impl Started {
     }
 }
 
-/// The token an approved login issues.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Issued {
     pub(crate) token: String,
     pub(crate) token_id: String,
-    /// When the token expires (epoch ms).
     #[serde(deserialize_with = "whole_number")]
     pub(crate) expires_at: i64,
 }
 
-/// `deviceLogin:poll`'s answer.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub(crate) enum PollAnswer {
@@ -79,19 +58,15 @@ pub(crate) enum PollAnswer {
     SlowDown,
     Denied,
     Expired,
-    /// Approved, and the token already handed out to a poll whose answer never arrived.
     Collected,
     Approved(Issued),
 }
 
-/// Why a login ended without a token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum LoginFailure {
     Denied,
     Expired,
-    /// Approved, but the answer carrying the token was lost.
     Lost,
-    /// Polling failed `MAX_POLL_FAILURES` times in a row; the last error.
     Unreachable(String),
 }
 
@@ -115,17 +90,13 @@ impl LoginFailure {
     }
 }
 
-/// What the login does after a poll.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Step {
-    /// Wait this long, then poll again.
     Wait(Duration),
     Approved(Issued),
     Failed(LoginFailure),
 }
 
-/// The polling policy for one login: the interval (grown by `slow_down`), the deadline, and the
-/// failures in a row.
 #[derive(Clone, Debug)]
 pub(crate) struct Poller {
     interval: Duration,
@@ -143,12 +114,10 @@ impl Poller {
         }
     }
 
-    /// The wait before the first poll.
     pub(crate) fn interval(&self) -> Duration {
         self.interval
     }
 
-    /// The step after a poll that answered `answer` (or failed with its error) at `now_ms`.
     pub(crate) fn after(&mut self, answer: Result<PollAnswer, String>, now_ms: i64) -> Step {
         match answer {
             Ok(PollAnswer::Approved(issued)) => return Step::Approved(issued),
@@ -174,8 +143,6 @@ impl Poller {
     }
 }
 
-/// The name the approval page shows for this device: `meetcal CLI on <host> (<os>)`, at most
-/// `MAX_DEVICE_NAME_CHARS` characters.
 pub(crate) fn device_name(host: Option<&str>, os: &str) -> String {
     let os = match os {
         "macos" => "macOS",
@@ -191,7 +158,6 @@ pub(crate) fn device_name(host: Option<&str>, os: &str) -> String {
     name.chars().take(MAX_DEVICE_NAME_CHARS).collect::<String>()
 }
 
-/// The link the user opens: `verification_url` with `code=<user_code>` added to its query.
 pub(crate) fn approval_url(verification_url: &str, user_code: &str) -> Result<Url> {
     let mut url = Url::parse(verification_url)
         .with_context(|| format!("MeetCal sent an unusable login link: {verification_url}"))?;
@@ -203,12 +169,8 @@ pub(crate) fn approval_url(verification_url: &str, user_code: &str) -> Result<Ur
     Ok(url)
 }
 
-/// Modules of light margin around the QR code. The spec asks for four; two scan fine on a screen
-/// and keep the code short.
 const QR_QUIET_ZONE: usize = 2;
 
-/// `text` as a QR code drawn with half blocks, two module rows per line, in black on white
-/// (ANSI colours), so it scans on light and dark terminals alike.
 pub(crate) fn qr_code(text: &str) -> Result<String> {
     let code = QrCode::new(text.as_bytes()).context("Failed to draw the QR code")?;
     let width = code.width();
@@ -237,8 +199,6 @@ pub(crate) fn qr_code(text: &str) -> Result<String> {
     Ok(drawn)
 }
 
-/// This machine's name, for [`device_name`]: the kernel's on Linux, else `hostname`'s, else the
-/// environment's. `None` when none is known.
 pub(crate) fn host_name() -> Option<String> {
     let non_empty = |name: String| {
         let name = name.trim().to_string();
@@ -293,7 +253,6 @@ mod tests {
         assert_eq!(answer.interval, 5);
         answer.validate().unwrap();
 
-        // Convex's HTTP API writes numbers as floats.
         let floats: Started = serde_json::from_value(json!({
             "deviceCode": "abc123",
             "userCode": "BCDF-GHJK",
@@ -423,7 +382,6 @@ mod tests {
             poller.after(Ok(PollAnswer::Expired), 0),
             Step::Failed(LoginFailure::Expired)
         );
-        // A token handed out to a lost answer ends the login; it is not an expired code.
         assert_eq!(
             poller.after(Ok(PollAnswer::Collected), 0),
             Step::Failed(LoginFailure::Lost)
@@ -432,7 +390,6 @@ mod tests {
             LoginFailure::Lost.message(),
             "This login was approved, but its answer was lost on the way. Run `meetcal login` again."
         );
-        // A server that keeps answering pending past the code's expiry is given up on.
         let deadline = started(5).expires_at + EXPIRY_GRACE_MS;
         assert_eq!(
             poller.after(Ok(PollAnswer::Pending), deadline - 1),
@@ -453,7 +410,6 @@ mod tests {
                 Step::Wait(Duration::from_secs(5))
             );
         }
-        // An answer resets the count.
         assert_eq!(
             poller.after(Ok(PollAnswer::Pending), 0),
             Step::Wait(Duration::from_secs(5))
@@ -526,8 +482,54 @@ mod tests {
             assert_eq!(cells.chars().count(), size);
             assert!(cells.chars().all(|cell| " ▀▄█".contains(cell)));
         }
-        // The quiet zone is light; the next line starts with the top finder pattern's upper edge.
         assert!(lines[0].contains(&" ".repeat(size)));
         assert!(lines[1].contains("  █▀▀▀▀▀█"), "{:?}", lines[1]);
+    }
+}
+
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use crate::fuzz_config::fuzz_config;
+    use proptest::prelude::*;
+
+    proptest! {
+        #![proptest_config(fuzz_config())]
+
+        #[test]
+        fn the_approval_link_carries_the_code_exactly_once(
+            user_code in ".{0,24}",
+            query in "[a-z]{0,6}(=[a-z0-9]{0,6})?",
+        ) {
+            let base = if query.is_empty() {
+                "https://meetcal.app/link".to_string()
+            } else {
+                format!("https://meetcal.app/link?{query}")
+            };
+            let url = approval_url(&base, &user_code).unwrap();
+            let codes: Vec<String> = url
+                .query_pairs()
+                .filter(|(name, _)| name == "code")
+                .map(|(_, value)| value.into_owned())
+                .collect();
+            let earlier = Url::parse(&base).unwrap().query_pairs().filter(|(name, _)| name == "code").count();
+            prop_assert_eq!(codes.last(), Some(&user_code));
+            prop_assert_eq!(codes.len(), earlier + 1);
+            prop_assert_eq!(url.host_str(), Some("meetcal.app"));
+        }
+
+        #[test]
+        fn any_login_link_is_used_only_when_it_is_web_address(link in ".{0,40}", user_code in "[A-Z0-9-]{0,12}") {
+            if let Ok(url) = approval_url(&link, &user_code) {
+                prop_assert!(matches!(url.scheme(), "https" | "http"));
+            }
+        }
+
+        #[test]
+        fn a_device_name_is_capped_and_names_the_cli(host in prop::option::of(".{0,200}"), os in ".{0,20}") {
+            let name = device_name(host.as_deref(), &os);
+            prop_assert!(name.chars().count() <= MAX_DEVICE_NAME_CHARS);
+            prop_assert!(name.starts_with("meetcal CLI"));
+        }
     }
 }

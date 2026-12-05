@@ -2,24 +2,12 @@ import { itemAt } from '../../../lib/json';
 import { parseCsv } from '../../lib/csv';
 import { columnDLift, liftsRecord, NO_LIFT, type Lift, type WsoRecord } from './common';
 
-// Ohio (port of `auto_scrapers/scraper_ohio.py`, its public-sheet path): a
-// tab per age group and gender ("Masters Women"), read down column A:
-// age subdivision rows ("35 - 39"), class rows ("49 kg"), then Snatch, C&J
-// and Total rows with the weight in column D. The first row is a merged
-// title that can carry the first subdivision and class. A lift row names
-// its holder: Athlete (B, "WSO Standard" or blank for a standard), Date (E),
-// Meet (F) and Location (G).
-
 export const OHIO_SHEET_ID = '1fX-Ft3PuLn8BCE2thhwPEXFTEUTN7yJGxWi7LMajAD8';
 
 export const OHIO_TABS = ['Youth Women', 'Youth Men', 'Junior Women', 'Junior Men', 'Senior Women', 'Senior Men', 'Masters Women', 'Masters Men'] as const;
 
 type OhioTab = (typeof OHIO_TABS)[number];
 
-/**
- * Each tab's gid (looked up October 2026). The Python fetched the tabs by
- * name, which Google answers with the first tab when the name is gone.
- */
 export const OHIO_TAB_GIDS: Record<OhioTab, string> = {
   'Youth Women': '0',
   'Youth Men': '746965671',
@@ -34,7 +22,6 @@ export const OHIO_TAB_GIDS: Record<OhioTab, string> = {
 const HEADER_WORDS = new Set(['lift', 'athlete', 'team', 'weight', 'date', 'meet', 'location']);
 const LIFTS = new Set(['snatch', 'clean & jerk', 'clean and jerk', 'c&j', 'total']);
 
-/** "13 and Under" -> U13; "35 - 39" -> Masters 35 on Masters tabs, "14-15" -> U15 elsewhere. */
 function ageSubdivision(raw: string, category: string): string {
   const text = raw.trim();
   if (text.toLowerCase().includes('and under')) return `U${text.split(/\s+/)[0]}`;

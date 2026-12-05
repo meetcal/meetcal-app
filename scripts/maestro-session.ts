@@ -1,12 +1,3 @@
-/**
- * One Maestro run as its own device session: starts Metro with the E2E switch
- * (`docs/maestro.md`), waits until it serves, opens the development client,
- * runs the flows, then stops Metro. `bun run maestro:test` runs it as a simgate
- * session (see AGENTS.md, Simulator lock), so the run owns its simulator
- * (`SIMGATE_UDID`) and Metro port (`SIMGATE_PORT`) from start to finish:
- *
- *   bun scripts/maestro-session.ts <maestro test args...>
- */
 import { spawn, type ChildProcess } from 'node:child_process';
 
 import { processTree, signalProcesses } from './check/process-tree';
@@ -36,7 +27,6 @@ const exited = (child: ChildProcess) =>
 async function main(maestroArgs: string[]): Promise<never> {
   const appId = process.env.APP_ID || DEFAULT_APP_ID;
   const port = sessionPort(process.env);
-  // CI turns off Expo's interactive prompts; nothing reads this Metro's stdin.
   const metro = spawn('expo', ['start', '--port', String(port)], {
     stdio: ['ignore', 'inherit', 'inherit'],
     env: { ...process.env, EXPO_PUBLIC_MAESTRO_E2E: '1', CI: '1' },

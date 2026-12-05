@@ -28,21 +28,6 @@ import {
 import { calendarDateParts, MS_PER_HOUR, readWallClock, wallClockExists } from '@/test-support/time-arbitraries';
 import { itemAt } from '@/test-support/checked-access';
 
-/**
- * The API boundary under generated payloads. A valid payload must map without
- * losing its key fields; a payload with one node broken (`corruptedArb`) must
- * either be rejected with an `Error` the caller can handle, or map to a value
- * that satisfies the app type. What must never happen is a half-mapped value:
- * `NaN`, a missing required field or a wrong type reaching a screen or
- * AsyncStorage.
- */
-
-/**
- * Whether `Intl` itself formats in `zone`: the oracle for "a real zone", kept
- * apart from the app's `isValidTimeZone`. A meet's zone is any IANA zone, not
- * only a US one, so a meet abroad keeps its own zone and only a blank or
- * unknown id falls back.
- */
 function intlAcceptsZone(zone: unknown): boolean {
   if (typeof zone !== 'string' || zone.trim().length === 0) return false;
   try {
@@ -58,14 +43,10 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ] as const;
 
-/** Zone ids the API could send that no device can read: these fall back. */
 const UNREADABLE_ZONES = ['', '   ', 'Not/AZone', '__proto__', 'Eastern'] as const;
-
-// --- valid wire payloads -----------------------------------------------------
 
 const nonBlankArb = fc.string({ minLength: 1, maxLength: 24 }).filter((value) => value.trim().length > 0);
 
-/** `HH:MM`, `H:MM AM` and the API's `HH:MM:SS`. */
 const apiClockArb = fc.oneof(
   clockTimeArb,
   fc
@@ -166,7 +147,6 @@ const savedSessionArb = fc.record({
   updated_at: fc.nat(),
 });
 
-/** A package as `meets:packageForMeet` sends it: the schedule nested by day and session. */
 const apiPackageArb = fc.record({
   meet: apiMeetArb,
   schedule: fc.array(
@@ -192,8 +172,6 @@ const apiPackageArb = fc.record({
   year_bests: namedBestsArb,
 });
 
-// --- app-type shape checks ---------------------------------------------------
-
 const isString = (value: unknown): value is string => typeof value === 'string';
 const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const isNullableFinite = (value: unknown) => value === null || isFiniteNumber(value);
@@ -203,8 +181,6 @@ const isDisplayTime = (value: unknown) => value === '' || (isString(value) && DI
 function expectMappedMeet(meet: unknown): void {
   const m = meet as ReturnType<typeof mapApiMeet>;
   expect(isString(m.name)).toBe(true);
-  // A package's meet may arrive without a name (its fetch only checks it is an
-  // object); the id falls back to the name, so it is blank only then.
   expect(isString(m.id) && (m.id.length > 0 || m.name === '')).toBe(true);
   for (const field of [m.venue.name, m.venue.address.street, m.venue.address.city, m.venue.address.state, m.venue.address.zip]) {
     expect(isString(field)).toBe(true);
@@ -254,10 +230,6 @@ function expectBests(bests: unknown): void {
   expect(isFiniteNumber(b.bestSnatch) && isFiniteNumber(b.bestCJ) && isFiniteNumber(b.bestTotal)).toBe(true);
 }
 
-/**
- * Runs `invoke`; a rejection must be an `Error`, a resolution must pass
- * `check`. The stub answers at once, so a timeout would mean the fetch hung.
- */
 async function rejectsOrSatisfies<T>(invoke: () => Promise<T>, check: (value: T) => void): Promise<void> {
   let value: T;
   try {
@@ -272,12 +244,6 @@ async function rejectsOrSatisfies<T>(invoke: () => Promise<T>, check: (value: T)
 
 type AnswerForm = 'text' | 'structured';
 
-/**
- * `text` is what `convex/` sends (`{ etag, json }`, row lists as `{ json }`);
- * `structured` is the older `{ etag, body }` / bare value, which the client
- * still accepts and which can carry what JSON text cannot (`undefined`,
- * `NaN`, `Infinity`; Convex values include the last two).
- */
 function serve(respond: JsonResponder, form: AnswerForm = 'text'): void {
   if (form === 'text') {
     setApiTransportForTests(jsonTransportStub(respond));
@@ -303,7 +269,6 @@ function deepFreeze<T>(value: T): T {
 beforeEach(() => {
   resetServerClockForTests();
   clearHttpValidatorCache();
-  // Unknown zones and dropped roster rows are reported by design.
   jest.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
@@ -328,8 +293,6 @@ describe('meetcal API mappers (properties)', () => {
         const known = intlAcceptsZone(row.time_zone);
         expect(meet.timeZoneUnknown).toBe(!known);
         expect(meet.time.timeZoneIdentifier).toBe(known ? row.time_zone : 'America/New_York');
-        // The offset is the zone's own at noon on the start date, never the
-        // device's: noon there, shifted by the offset, is that instant in UTC.
         const zone = meet.time.timeZoneIdentifier;
         const noon = { date: row.start_date, hour: 12, minute: 0 };
         if (wallClockExists(zone, noon)) {
@@ -346,8 +309,6 @@ describe('meetcal API mappers (properties)', () => {
       fc.property(fc.array(apiScheduleRowArb, { maxLength: 12 }), (rows) => {
         const schedule = mapApiSchedule(rows);
         expectSchedule(schedule);
-        // A day's title is its calendar date, whatever the meet's zone: read
-        // in a zone east of UTC+12 it used to name the next day.
         for (const day of schedule) {
           const { year, month, day: date } = calendarDateParts(day.fullDate);
           expect(day.date).toBe(`${MONTH_NAMES[month - 1]} ${date}, ${year}`);
@@ -417,10 +378,6 @@ describe('meetcal API mappers (properties)', () => {
           expect(canonical.trim()).toBe(canonical);
           expect(canonical.length).toBeGreaterThan(0);
           expect(normalizePlatform(canonical)).toBe(canonical);
-          // Case-insensitivity is only claimed for ASCII, which is what platform
-          // names are. Beyond it, case maps are not char for char: "ß"
-          // uppercases to "SS", a final sigma lowercases by context, and
-          // `charAt` splits a non-BMP letter ("𐐀") into surrogates.
           if ([...platform].every((char) => char.charCodeAt(0) < 128)) {
             expect(normalizePlatform(platform.toUpperCase())).toBe(normalizePlatform(platform.toLowerCase()));
           }
@@ -432,7 +389,6 @@ describe('meetcal API mappers (properties)', () => {
 
 describe('meetcal API mappers are pure (properties)', () => {
   it('maps the same row to the same value twice and never writes to it', () => {
-    // Rows are frozen: a mapper that wrote to its input would throw here.
     fc.assert(
       fc.property(
         fc.oneof(apiMeetArb, corruptedArb({ name: 'Meet', start_date: '2026-06-20', end_date: '2026-06-21', time_zone: 'America/Chicago', status: 'upcoming' })),
@@ -458,7 +414,6 @@ describe('meetcal API mappers are pure (properties)', () => {
   });
 });
 
-/** A mapper's answer or the class of what it threw, for comparing two runs. */
 function settle(map: () => unknown): unknown {
   try {
     return { value: map() };
@@ -469,7 +424,6 @@ function settle(map: () => unknown): unknown {
 }
 
 describe('meetcal API boundary under corrupted payloads (properties)', () => {
-  // Each property builds one valid payload, then breaks one node of it.
   const corrupt = <T>(arb: fc.Arbitrary<T>) => arb.chain((valid) => corruptedArb(valid));
 
   it('rejects a corrupted meets list or maps every meet completely', async () => {
@@ -578,8 +532,6 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
     await fc.assert(
       fc.asyncProperty(corrupt(apiPackageArb), answerFormArb, async (payload, form) => {
         serve(() => payload, form);
-        // What `meet-manager`'s `ingestMeetPackage` builds before writing to
-        // storage; a throw from any step fails the download, which is handled.
         await rejectsOrSatisfies(
           async () => {
             const fetched = await fetchApiMeetPackageConditional('Meet');
@@ -704,8 +656,6 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
 });
 
 describe('meetcal API boundary counterexamples', () => {
-  // Shrunk counterexamples the properties above found; each one used to reach
-  // the app half-mapped.
   const MEET = {
     name: 'Meet',
     start_date: '2026-06-20',
@@ -756,7 +706,6 @@ describe('meetcal API boundary counterexamples', () => {
 });
 
 describe('JSON text answers (properties)', () => {
-  /** Text the server never sends whole: empty, cut short, or not JSON at all. */
   const brokenTextArb = (validText: string) =>
     fc.oneof(
       fc.constant(''),

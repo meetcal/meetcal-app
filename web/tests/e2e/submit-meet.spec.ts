@@ -2,21 +2,11 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { errorAnswer, mockAuth, routeMutation, valueAnswer } from "./support/api";
 
-// `/submit-meet` sends a meet's schedule and start lists
-// (convex/meetSubmissions.ts): a signed-in user, no subscription, one upload
-// URL per file, each file posted to its URL, then the submission.
-
 type Call = { args: Record<string, unknown>; authorization: string | undefined };
 type Upload = { token: string; contentType: string | undefined; body: string };
 
 const UPLOAD_URL = "https://disciplined-hare-790.convex.cloud/api/storage/upload";
 
-/**
- * Mocks the two mutations and the upload URL. `submit` is the status
- * `meetSubmissions:submit` answers (200 or a function error's, with
- * `submitError` as its text); `holdUpload` makes the upload with that token
- * wait until `release()`. Returns every call.
- */
 async function mockSubmissions(
   page: Page,
   { submit = 200, submitError = "", holdUpload = "" } = {},
@@ -104,7 +94,6 @@ test("a meet uploads each file in turn, then submits", async ({ page }) => {
   await expect(list).toContainText("start list.csv");
 
   await page.getByRole("button", { name: "Submit meet" }).click();
-  // The second upload waits: the page says where it is and takes no second tap.
   await expect(page.getByRole("status")).toHaveText("Uploading 2 of 2…");
   await expect(page.getByRole("button", { name: "Sending…" })).toBeDisabled();
   expect(calls.uploadUrls).toHaveLength(2);
@@ -132,7 +121,6 @@ test("a meet uploads each file in turn, then submits", async ({ page }) => {
     },
   ]);
 
-  // Another meet starts from an empty form.
   await page.getByRole("button", { name: "Send another meet" }).click();
   await expect(heading(page)).toBeVisible();
   await expect(page.getByLabel("Meet name")).toHaveValue("");
@@ -219,7 +207,6 @@ test("the form is checked before anything uploads", async ({ page }) => {
   await submit.click();
   await expect(alert).toHaveText("Add at least one schedule or start list.");
 
-  // A file the server would refuse is marked in the list and named in the error.
   await files(page).setInputFiles([pdf, { name: "results.zip", mimeType: "application/zip", buffer: Buffer.from("zip") }]);
   const zip = page.getByRole("listitem").filter({ hasText: "results.zip" });
   await expect(zip).toContainText("Only PDFs, photos, spreadsheets and Word documents can be sent");
@@ -227,7 +214,6 @@ test("the form is checked before anything uploads", async ({ page }) => {
   await expect(alert).toHaveText("results.zip: Only PDFs, photos, spreadsheets and Word documents can be sent.");
   expect(calls.uploadUrls).toEqual([]);
 
-  // Removing it clears the way.
   await page.getByRole("button", { name: "Remove results.zip" }).click();
   await expect(page.getByRole("listitem")).toHaveCount(1);
   await submit.click();

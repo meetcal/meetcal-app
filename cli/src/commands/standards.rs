@@ -18,19 +18,19 @@ pub(crate) struct Standards {
     pub(crate) gender: String,
 }
 
-/// Search for A/B USAW Standards for a given age and gender group.
 #[derive(Parser)]
 #[command(
     name = "standards",
     after_help = r#"Examples:
   meetcal standards --age Senior --gender Men"#
 )]
+#[command(about = "Search for A/B USAW Standards for a given age and gender group")]
 pub struct StandardsArgs {
-    /// Age group: U15, Youth, Junior, or Senior
+    #[arg(help = "Age group: U15, Youth, Junior, or Senior")]
     #[arg(long, short = 'a')]
     pub age: String,
 
-    /// Gender: Men or Women (m, f, male and female work too)
+    #[arg(help = "Gender: Men or Women (m, f, male and female work too)")]
     #[arg(long, short = 'g', value_parser = crate::utils::filters::parse_gender)]
     pub gender: Gender,
 }
@@ -77,8 +77,6 @@ pub(crate) fn selected(
     Ok(lightest_first(filtered))
 }
 
-/// Standards lightest class first (then by A total, so the 2025 and Aug-2026 class sets
-/// interleave by weight).
 fn lightest_first(mut standards: Vec<Standards>) -> Vec<Standards> {
     standards.sort_by(|a, b| {
         class_key(&a.weight_class)
@@ -89,8 +87,6 @@ fn lightest_first(mut standards: Vec<Standards>) -> Vec<Standards> {
     standards
 }
 
-/// How a class sorts: classes that hold no weight last, then by weight, a `+` class after the
-/// class of its number.
 fn class_key(class: &str) -> (bool, f64, bool) {
     match weight_class(class) {
         Some(class) => {
@@ -174,7 +170,6 @@ mod tests {
 
     #[test]
     fn sorting() {
-        // 56kg has a lower A than 55kg (two class sets), and +94/+95 tie on A.
         let standards = vec![
             standard("+95kg", 310.0, 0.0),
             standard("60kg", 197.0, 0.0),

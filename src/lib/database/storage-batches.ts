@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export const STORAGE_REMOVE_BATCH_SIZE = 500;
+const STORAGE_REMOVE_BATCH_SIZE = 500;
 
 export const STORAGE_READ_BATCH_SIZE = 500;
 

@@ -17,8 +17,6 @@ pub(crate) struct Record {
     pub(crate) total_by: Option<RecordHolder>,
 }
 
-/// Who set a record lift ("Standard" while nobody has claimed it), and when and where when the
-/// source says.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub(crate) struct RecordHolder {
     pub(crate) name: String,

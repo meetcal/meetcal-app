@@ -13,14 +13,9 @@ export interface StartListPillInputs {
   weightClasses: readonly string[];
   wsos: readonly string[];
   hasAdaptiveAthletes: boolean;
-  /** Club opens its own searchable sheet instead of a menu. */
   onOpenClubs: () => void;
 }
 
-/**
- * The Start List's filter pills, in display order. The Adaptive pill shows
- * only when the roster has adaptive athletes, and WSO only when it has WSOs.
- */
 export function buildStartListPillConfigs({
   filters,
   ageGroups,

@@ -1,10 +1,3 @@
-/**
- * The `download*ForOffline` writers behind "Download" and "Refresh All".
- *
- * Unlike the browse fetchers they must never fall back to the cached copy:
- * a refresh that could not reach the API has to *fail*, so the refresh can
- * report it, and must leave the stored copy exactly as it was.
- */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { downloadQualifyingTotalsForOffline } from "@/lib/database/fetch-qualifying-totals";
 import { downloadAdaptiveRecordsForOffline } from "@/lib/database/fetch-adaptive-records";
@@ -80,9 +73,6 @@ describe("downloadStandardsForOffline", () => {
     expect(stored.senior.men).toEqual([{ weightClass: "89kg", a: 330, b: 310 }]);
   });
 
-  // An empty answer (a backend reload in progress, or every row missing its
-  // keys) mapped to four empty groups and was written over a real download;
-  // Refresh All then said "Refresh Complete".
   it("rejects an empty or all-malformed table and keeps the stored copy", async () => {
     await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.standards, oldEntry);
     mockRespond.mockResolvedValueOnce([]);
@@ -96,8 +86,6 @@ describe("downloadStandardsForOffline", () => {
     await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.standards, oldEntry);
     mockRespond.mockRejectedValue(new Error("Network request failed"));
 
-    // Never the cached copy: a refresh that reached nothing must fail, not
-    // report "Refresh Complete".
     await expect(downloadStandardsForOffline()).rejects.toThrow();
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.standards)).resolves.toBe(oldEntry);
   });
@@ -259,10 +247,6 @@ describe("downloadAdaptiveRecordsForOffline", () => {
   });
 });
 
-// Every downloader writes through replaceOfflineCache, which rejects on a
-// failed write. Only standards had a test for it, so switching any of the
-// other five back to the swallowing setOfflineCache went unnoticed, and
-// Refresh All would say "Refresh Complete" over a write that never landed.
 describe("a failed storage write", () => {
   const validAnswer = async (path: string, query: Record<string, string>): Promise<unknown> => {
     if (path === "/data/wso/") return ["Carolina"];
@@ -290,7 +274,6 @@ describe("a failed storage write", () => {
   ] as const)("%s: rejects and keeps the stored copy", async (_name, download, key) => {
     await AsyncStorage.setItem(key, oldEntry);
     mockRespond.mockImplementation(validAnswer);
-    // The answer is usable: without the write failure the download succeeds.
     await download();
     await AsyncStorage.setItem(key, oldEntry);
 

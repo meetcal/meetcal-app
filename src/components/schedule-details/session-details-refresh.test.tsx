@@ -1,4 +1,3 @@
-// Lives outside app/: Expo Router turns every file under app/ into a route.
 import React from "react";
 import { RefreshControl } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -60,8 +59,6 @@ describe("session details pull-to-refresh", () => {
     mockRefreshAthletes.mockResolvedValue(true);
   });
 
-  // Regression (#315): the spinner stopped once the schedule refreshed,
-  // while the athletes refresh (started from an effect) was still running.
   it("keeps the spinner up until the athletes refresh finishes", async () => {
     const athletes = deferred<boolean>();
     mockRefreshAthletes.mockReturnValue(athletes.promise);
@@ -84,7 +81,6 @@ describe("session details pull-to-refresh", () => {
     act(() => tree.unmount());
   });
 
-  // Regression (#315): a failed athletes refresh was never shown.
   it("tells the user when the athletes refresh failed", async () => {
     mockRefreshAthletes.mockResolvedValue(false);
     const tree = await render();

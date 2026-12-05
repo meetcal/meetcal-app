@@ -73,7 +73,6 @@ describe("calculateEstimates", () => {
 
     expect(estimate.bestSnatch).toBe(108);
     expect(estimate.bestCJ).toBe(130);
-    // opener = round(108 * 0.93) = 100, then +4 (1->2), +4 (2->3)
     expect(estimate.snatchEstimates[0]).toBe(Math.round(108 * 0.93));
     expect(estimate.snatchEstimates).toHaveLength(3);
     expect(estimate.averageSnatchIncrease.first).toBe(4);
@@ -88,7 +87,6 @@ describe("calculateEstimates", () => {
 
     expect(estimate.bestSnatch).toBeNull();
     expect(estimate.bestCJ).toBeNull();
-    // estimatedTotal = round(200 * 0.93) = 186; snatch opener = round(186 * 0.43)
     const estimatedTotal = Math.round(200 * 0.93);
     expect(estimate.snatchEstimates[0]).toBe(Math.round(estimatedTotal * 0.43));
     expect(estimate.cjEstimates[0]).toBe(Math.round(estimatedTotal * 0.57));
@@ -119,8 +117,6 @@ describe("calculateEstimates", () => {
   });
 
   it("matches a roster name and result rows written in different Unicode forms (#268)", () => {
-    // The server matches names across NFC and NFD and returns each row with
-    // its stored spelling; the roster can carry the other form.
     const nfc = "José Núñez".normalize("NFC");
     const history = [result({ name: nfc, snatch_best: 100, cj_best: 120 })];
     const estimate = onlyEstimate(
@@ -142,16 +138,12 @@ describe("calculateEstimates", () => {
     );
     const light = estimates.find((e) => e.athleteName === "Light")!;
     const heavy = estimates.find((e) => e.athleteName === "Heavy")!;
-    // Lighter opener lifts first -> zero attempts out before them.
     expect(light.snatchAttemptsOut).toBe(0);
-    // Heavier athlete has the lighter athlete's three attempts ahead.
     expect(heavy.snatchAttemptsOut).toBeGreaterThan(0);
   });
 });
 
 describe("attempts out", () => {
-  // One history row with every attempt made: the opener estimate is
-  // round(best * 0.93) and the jumps are that row's own jumps.
   const planned = (name: string, opener: number, second: number, third: number) =>
     result({
       name,
@@ -165,9 +157,6 @@ describe("attempts out", () => {
     estimates.find((estimate) => estimate.athleteName === name)!;
 
   it("lifts a lower attempt number first at the same weight", () => {
-    // A plans 80 / 83 / 86 and B opens at 83. On the platform B's opener goes
-    // before A's second attempt, so only A's opener is ahead of B. Sorting by
-    // weight alone put A2 first and counted A1, A2 and a follow-on: 3.
     const estimates = calculateEstimates(
       [athlete({ name: "A" }), athlete({ name: "B" })],
       [planned("A", 80, 83, 86), planned("B", 83, 86, 89)],
@@ -196,8 +185,6 @@ describe("attempts out", () => {
   });
 
   it("counts an athlete following themselves as two attempts", () => {
-    // Light's 80 / 83 / 86 all come before Heavy's 100 opener, back to back:
-    // 1 + 2 + 2.
     const estimates = calculateEstimates(
       [athlete({ name: "Light" }), athlete({ name: "Heavy" })],
       [planned("Light", 80, 83, 86), planned("Heavy", 100, 103, 106)],
@@ -213,7 +200,6 @@ describe("attempts out", () => {
     expect(byName(estimates, "Unknown").snatchAttemptsOut).toBeNull();
     expect(byName(estimates, "Unknown").cjAttemptsOut).toBeNull();
     expect(byName(estimates, "Known").snatchAttemptsOut).toBe(0);
-    // No C&J history and no entry total: unknown for the C&J only.
     expect(byName(estimates, "Known").cjAttemptsOut).toBeNull();
   });
 
@@ -225,9 +211,6 @@ describe("attempts out", () => {
       ],
       [],
     );
-    // Keyed by name, both would find the lighter Sam's opener and show 0.
-    // The heavier Sam has the lighter one's three attempts ahead, back to
-    // back: 1 + 2 + 2.
     expect(estimates.map((estimate) => estimate.snatchAttemptsOut)).toEqual([0, 5]);
   });
 });
@@ -267,8 +250,6 @@ describe("formatAttemptsOut", () => {
 
 describe("opener make rates", () => {
   it("counts missed openers in the denominator", () => {
-    // Misses are stored as negative kilos. Two made openers out of four taken
-    // is 50%, not 100%.
     const history = [
       result({ snatch1: -100, cj1: -120 }),
       result({ snatch1: 102, cj1: 122 }),
@@ -369,9 +350,6 @@ describe("history window", () => {
   });
 
   it("reads a timestamped date as its own calendar day, not the device's", () => {
-    // A bare `new Date("...T00:00:00")` parses device-local, so west of UTC
-    // `toISOString()` would hand back the previous day and push a result that
-    // lands exactly on the cutoff out of the window.
     const cutoff = getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS);
     expect(
       bestsFor([lifted(`${cutoff}T00:00:00`)]).snatchEstimates.length,

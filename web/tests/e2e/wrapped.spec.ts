@@ -1,9 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mockAuth, mockSubscribedUser, routeQuery, valueAnswer } from "./support/api";
 
-// Athlete Wrapped shows the server's answer (`results:wrapped`, a public
-// query), so it is free: no gate, no access pass, signed out included.
-
 const stats = {
   totalWeightLifted: 1250,
   totalMeets: 3,
@@ -19,14 +16,12 @@ const stats = {
   yearRank: "Meet Regular",
 };
 
-/** Answers the athlete autocomplete (`results:search` without dates) with `names`. */
 async function routeSuggestions(page: Page, names: string[] = []) {
   await routeQuery(page, "results:search", (route) =>
     route.fulfill(valueAnswer({ matched_name: null, suggestions: names, results: [], truncated: false })),
   );
 }
 
-/** Answers `results:wrapped` with `answer(args)` and records each call's arguments. */
 async function routeWrapped(page: Page, answer: (args: Record<string, unknown>) => unknown) {
   const calls: Array<Record<string, unknown>> = [];
   await routeQuery(page, "results:wrapped", (route, args) => {
@@ -62,7 +57,6 @@ test("wrapped shows the server's recap for one athlete", async ({ page }) => {
   await expect(metrics).toContainText("212.5kg");
   await expect(metrics).toContainText("+12kg");
   await expect(page.locator(".wrapped-top-meet")).toContainText("Athletic Lab Weightlifting Club 2026 March Madness Weightlifting Meet");
-  // One request, the query and year only: no dates, no pass, not picked.
   expect(calls).toEqual([{ query: "Test Athlete", year: 2026 }]);
 });
 
@@ -91,7 +85,6 @@ test("picking one of several matching athletes asks again for that exact name", 
     { query: "Ann Smith", year: 2026, picked: true },
   ]);
 
-  // The choice replaced the name without typing: its old suggestions are gone.
   await expect(athlete).toHaveValue("Ann Smith");
   await athlete.focus();
   await athlete.press("ArrowDown");

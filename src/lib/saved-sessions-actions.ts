@@ -26,22 +26,8 @@ import type { SerialQueue } from '@/lib/saved-sessions-queue';
 import type { SavedSession } from '@/lib/saved-sessions-store';
 import type { Schedule as ScheduleType } from '@/types/schedule';
 
-/**
- * The user-facing saved-session mutations. Each one records its outbox entry
- * before the local write (so a crash in between cannot leave a local change
- * with no pending server write), then syncs through the one per-user runner.
- * Every read-modify-write of the list runs on `queue`. Session reminders
- * follow the published list (`lib/saved-sessions-reminders`), so no action
- * schedules or cancels one itself.
- */
 export interface SavedSessionsActionDeps {
-  /** The active user; every action fails (returns false) without one. */
   userId: string | null;
-  /**
-   * Every local mutation runs through this queue, so two concurrent saves
-   * cannot both read the same list and have the later commit drop the
-   * earlier row. Not re-entrant: batch callers loop over the leaf mutations.
-   */
   queue: SerialQueue;
   readStoredSessions: () => Promise<SavedSession[]>;
   commitSessions: (nextSessions: SavedSession[]) => Promise<void>;
@@ -49,14 +35,9 @@ export interface SavedSessionsActionDeps {
 }
 
 export interface SaveSessionOptions {
-  /**
-   * Skip the analytics event; used when re-homing rows the user saved long
-   * ago (legacy migration).
-   */
   silent?: boolean;
 }
 
-/** A recorded save: the row as stored, the row it replaced, its outbox rev. */
 interface RecordedSave {
   updatedSession: SavedSession;
   previousSession: SavedSession | undefined;
@@ -74,12 +55,6 @@ function captureSessionSaved(session: SavedSession, isUpdate: boolean): void {
   });
 }
 
-/**
- * Undo the saves among `saves` that the server refused in `flush` (e.g. the
- * per-user session cap), so the rows do not show as saved and then vanish.
- * A row with a newer queued save or removal is left alone: that write owns
- * it now. Returns the refused saves.
- */
 async function revertRefusedSaves(
   deps: SavedSessionsActionDeps,
   userId: string,
@@ -110,13 +85,6 @@ async function revertRefusedSaves(
   return refused;
 }
 
-/**
- * Record and sync.
- *
- * @returns false when the save failed locally or the server refused it
- * (e.g. the per-user session cap); true once it is stored and either sent
- * or queued for the next sync.
- */
 export async function saveSession(
   deps: SavedSessionsActionDeps,
   session: SavedSession,
@@ -130,12 +98,9 @@ export async function saveSession(
   if (!userId) return false;
 
   try {
-    // 1. Update local state and AsyncStorage, and record the pending PUT.
     const { isUpdate, ...save } = await queue.run(async () => {
       const storedSessions = await deps.readStoredSessions();
       const upsert = upsertSession(storedSessions, session);
-      // Outbox first: a crash before the local write still leaves the PUT
-      // (with its body) queued, and the next reconcile restores the row.
       const rev = await markSessionPut(userId, upsert.updatedSession);
       await deps.commitSessions(upsert.nextSessions);
       return {
@@ -148,9 +113,6 @@ export async function saveSession(
 
     if (!options?.silent) captureSessionSaved(save.updatedSession, isUpdate);
 
-    // 2. Upsert to the API when online/authenticated. The outbox entry
-    // survives a network failure and is sent on the next load or reconnect.
-    // A refusal (e.g. the server's per-user cap) is reported and undone.
     const flush = await deps.syncOutbox();
     const refused = await revertRefusedSaves(deps, userId, [save], flush);
     return refused.length === 0;
@@ -160,7 +122,6 @@ export async function saveSession(
   }
 }
 
-/** Remove one session locally and sync the removal. */
 export async function removeSession(
   deps: SavedSessionsActionDeps,
   sessionId: string,
@@ -169,11 +130,6 @@ export async function removeSession(
   if (!userId) return false;
 
   try {
-    // 1. Update local state and AsyncStorage. The list is read from
-    // storage, not `savedSessions` state: `pruneStartedSessions` runs from
-    // the load effect, whose closure over state is the empty initial array.
-    // The outbox entry is recorded before the local write, so a crash in
-    // between cannot leave a local removal with no pending DELETE.
     await deps.queue.run(async () => {
       const currentSessions = await deps.readStoredSessions();
       const found = currentSessions.find(session => session.id === sessionId);
@@ -182,33 +138,20 @@ export async function removeSession(
       await deps.commitSessions(currentSessions.filter(session => session.id !== sessionId));
     });
 
-    // 2. Delete from the API when online/authenticated.
     await deps.syncOutbox();
 
-    return true; // Indicate success
+    return true;
   } catch (error) {
     console.error('Error removing session:', error);
     return false;
   }
 }
 
-/** How a batch save went: `saved` of the `total` sessions it tried to save. */
 export interface SaveSessionsResult {
   total: number;
   saved: number;
 }
 
-/**
- * Save one session per (session, platform) the athletes are entered in,
- * merged over any stored row. The meet's schedule is resolved once for the
- * whole batch: `scheduleOverride`, else a fetch, else the offline copy.
- *
- * Every row is recorded (list and outbox) in one step, then the outbox is
- * sent once. Each row used to await its own full sync and reminder, so a
- * club's dozen sessions on venue Wi-Fi could take minutes with no feedback,
- * and one refused row reported the whole batch as failed. Rows queued
- * offline count as saved: they are on the device and sent on the next sync.
- */
 export async function saveAllFromAthletes(
   deps: SavedSessionsActionDeps,
   athletes: LiftResult[],
@@ -236,9 +179,6 @@ export async function saveAllFromAthletes(
     total = rows.length;
     if (total === 0) return { total, saved: 0 };
 
-    // Merged against the list as it is inside the queue, so a save or
-    // removal the user made while the schedule loaded is not undone (nor a
-    // removed row's notes brought back).
     const recorded = await deps.queue.run(async () => {
       let sessions = await deps.readStoredSessions();
       const saves: (RecordedSave & { isUpdate: boolean })[] = [];
@@ -267,7 +207,6 @@ export async function saveAllFromAthletes(
   }
 }
 
-/** What to tell the user about a batch save, or null when every row was saved. */
 export function describeSaveSessionsFailure(result: SaveSessionsResult): string | null {
   if (result.total > 0 && result.saved === result.total) return null;
   if (result.total === 0) return 'There are no sessions to save.';
@@ -275,11 +214,6 @@ export function describeSaveSessionsFailure(result: SaveSessionsResult): string 
   return `Saved ${result.saved} of ${result.total} sessions. The rest could not be saved.`;
 }
 
-/**
- * Remove every saved session for `meet`, or every session when no meet is
- * given. Sweeps the legacy storage keys too; the Saved screen used to do
- * that itself, behind the hook's back.
- */
 export async function resetAllSessions(
   deps: SavedSessionsActionDeps,
   meet?: MeetName,
@@ -302,12 +236,6 @@ export async function resetAllSessions(
   }
 }
 
-/**
- * Fold sessions stored before they were namespaced by meet into the
- * current list, assigning them to `currentMeet`. Each row goes through
- * `saveSession`, so the writes are serialised and the PUTs are queued like
- * any other save; a legacy key is dropped once its rows are in.
- */
 export async function migrateLegacySessions(
   deps: SavedSessionsActionDeps,
   currentMeet: MeetName,
@@ -324,8 +252,6 @@ export async function migrateLegacySessions(
     for (const batch of batches) {
       let batchSaved = true;
       for (const session of batch.sessions) {
-        // A row already on the current list is newer than its legacy copy;
-        // merging the legacy row over it would roll back notes and names.
         if (storedIds.has(session.id)) continue;
         if (await saveSession(deps, session, { silent: true })) {
           storedIds.add(session.id);

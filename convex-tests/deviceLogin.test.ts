@@ -22,11 +22,6 @@ import { type SigningJwk } from '../convex/lib/jwt';
 import { fakeMutationCtx, handlerOf } from './fakeDb';
 import { itemAt } from '../convex/lib/json';
 
-/**
- * Device-code login for the CLI (`convex/deviceLogin.ts`): start, approve on
- * another device, poll for the token once.
- */
-
 const A = 'user_a';
 const SITE = 'https://example.convex.site';
 const clerk = (subject: string) => ({ subject, issuer: 'https://clerk.example.com' });
@@ -106,7 +101,6 @@ describe('a device login', () => {
     const login = await startLogin(db);
     expect(login).toMatchObject({ verificationUrl: 'https://meetcal.app/link', interval: DEVICE_LOGIN_POLL_INTERVAL_S, expiresAt: Date.now() + DEVICE_LOGIN_TTL_MS });
     expect(login.userCode).toMatch(/^[A-Z]{4}-[A-Z]{4}$/);
-    // Only the device code's hash is stored.
     expect(JSON.stringify(db.rows('device_logins'))).not.toContain(login.deviceCode);
 
     expect(await pollLogin(db, login.deviceCode)).toEqual({ status: 'pending' });
@@ -121,11 +115,9 @@ describe('a device login', () => {
     const approved = await pollLogin(db, login.deviceCode);
     expect(approved).toMatchObject({ status: 'approved', token: expect.any(String), tokenId: expect.any(String) });
     expect(db.rows('api_tokens')).toEqual([expect.objectContaining({ userId: A, client: 'cli', tokenId: approved.tokenId })]);
-    // Handed over once; a later poll (its answer was lost) is told so, not "expired".
     jest.advanceTimersByTime(DEVICE_LOGIN_POLL_INTERVAL_S * 1000);
     expect(await pollLogin(db, login.deviceCode)).toEqual({ status: 'collected' });
     expect(db.rows('api_tokens')).toHaveLength(1);
-    // Nothing left to turn down once the CLI has its token.
     expect(await statusOf(handlerOf(deny)(as(db, clerk(A)), { userCode: login.userCode }))).toBe(404);
   });
 
@@ -133,7 +125,6 @@ describe('a device login', () => {
     const db = fakeMutationCtx();
     const { userCode, deviceCode } = await startLogin(db);
     await handlerOf(approve)(as(db, clerk(A)), { userCode });
-    // Another user cannot turn down A's approval.
     expect(await statusOf(handlerOf(deny)(as(db, clerk('user_b')), { userCode }))).toBe(404);
     expect(await handlerOf(deny)(as(db, clerk(A)), { userCode })).toEqual({ ok: true });
     expect(await pollLogin(db, deviceCode)).toEqual({ status: 'denied' });

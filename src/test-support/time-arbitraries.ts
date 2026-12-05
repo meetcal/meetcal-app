@@ -2,26 +2,14 @@ import * as fc from 'fast-check';
 
 import { isoCalendarDateArb, timeZoneArb } from '@/test-support/arbitraries';
 
-/**
- * Generators and oracles for the time and date property tests. Test-only.
- *
- * The oracles read a zone's wall clock through their own `Intl` formatter
- * (`hourCycle: 'h23'`, seconds included) rather than through
- * `utils/timezone`, so a property compares the app's answer with an
- * independent reading instead of with itself. Every oracle names its zone;
- * none reads the device zone.
- */
-
 export const MS_PER_MINUTE = 60_000;
 export const MS_PER_HOUR = 60 * MS_PER_MINUTE;
-export const MS_PER_DAY = 24 * MS_PER_HOUR;
+const MS_PER_DAY = 24 * MS_PER_HOUR;
 
-/** The window the shared date generator covers (1990-2040). */
 const MIN_INSTANT_MS = Date.UTC(1990, 0, 1);
 const MAX_INSTANT_MS = Date.UTC(2040, 11, 31, 23, 59, 59, 999);
 
-/** Zones USA Weightlifting meets run in: the zones a session time is read in. */
-export const US_MEET_TIME_ZONES = [
+const US_MEET_TIME_ZONES = [
   'America/New_York',
   'America/Chicago',
   'America/Denver',
@@ -32,11 +20,6 @@ export const US_MEET_TIME_ZONES = [
   'America/Puerto_Rico',
 ] as const;
 
-/**
- * UTC instants of US DST changes (2am local, so 06:00-10:00Z across the US
- * zones) and of the Lord Howe and Chatham changes, whose 30-minute and
- * 2:45am shifts break code that assumes whole hours at 2am.
- */
 const DST_CHANGE_INSTANTS_MS = [
   Date.UTC(2025, 2, 9, 7),
   Date.UTC(2025, 10, 2, 6),
@@ -46,27 +29,23 @@ const DST_CHANGE_INSTANTS_MS = [
   Date.UTC(2026, 10, 1, 9),
   Date.UTC(2027, 2, 14, 7),
   Date.UTC(2027, 10, 7, 6),
-  Date.UTC(2026, 3, 4, 15), // Lord Howe, 2am +11 -> 1:30am +10:30
-  Date.UTC(2026, 3, 4, 14), // Chatham, 3:45am +13:45 -> 2:45am +12:45
+  Date.UTC(2026, 3, 4, 15),
+  Date.UTC(2026, 3, 4, 14),
 ] as const;
 
-/** Any instant 1990-2040, to the millisecond. */
 const uniformInstantArb = fc
   .integer({ min: MIN_INSTANT_MS, max: MAX_INSTANT_MS })
   .map((ms) => new Date(ms));
 
-/** An instant within two days of a DST change. */
 const nearDstChangeArb = fc
   .tuple(fc.constantFrom(...DST_CHANGE_INSTANTS_MS), fc.integer({ min: -2 * MS_PER_DAY, max: 2 * MS_PER_DAY }))
   .map(([change, delta]) => new Date(change + delta));
 
-/** A UTC instant, biased to the days around DST changes. */
 export const instantArb: fc.Arbitrary<Date> = fc.oneof(
   { weight: 2, arbitrary: uniformInstantArb },
   { weight: 1, arbitrary: nearDstChangeArb },
 );
 
-/** A zone a meet runs in, plus the shared edge and random zones. */
 export const meetTimeZoneArb: fc.Arbitrary<string> = fc.oneof(
   { weight: 2, arbitrary: fc.constantFrom(...US_MEET_TIME_ZONES) },
   { weight: 1, arbitrary: timeZoneArb },
@@ -78,10 +57,6 @@ function pad(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-/**
- * A wall clock that lands in DST gaps and overlaps often: a DST-change date
- * in a zone that changes then, at an hour around the change.
- */
 const nearDstWallClockArb: fc.Arbitrary<{ timeZone: string } & WallClock> = fc
   .record({
     pick: fc.constantFrom(
@@ -106,7 +81,6 @@ const nearDstWallClockArb: fc.Arbitrary<{ timeZone: string } & WallClock> = fc
   })
   .map(({ pick, hour, minute }) => ({ ...pick, hour, minute }));
 
-/** A meet-local wall clock in some zone: any date and time, or one near a DST change. */
 export const zonedWallClockArb: fc.Arbitrary<{ timeZone: string } & WallClock> = fc.oneof(
   {
     weight: 2,
@@ -120,11 +94,6 @@ export const zonedWallClockArb: fc.Arbitrary<{ timeZone: string } & WallClock> =
   { weight: 1, arbitrary: nearDstWallClockArb },
 );
 
-/**
- * Renders `hour:minute` the ways meets and stored sessions spell it: `HH:MM`
- * or `H:MM`, optional seconds, `h:mm AM`/`h:mm:ss pm`, with or without the
- * space, padded with whitespace.
- */
 export function clockStringArb(hour: number, minute: number): fc.Arbitrary<string> {
   const twelveHour = hour % 12 || 12;
   const meridiem = hour >= 12 ? 'PM' : 'AM';
@@ -147,16 +116,10 @@ export function clockStringArb(hour: number, minute: number): fc.Arbitrary<strin
     });
 }
 
-/** A valid clock string together with the 24-hour time it names. */
 export const parsedClockArb: fc.Arbitrary<{ text: string; hour: number; minute: number }> = fc
   .record({ hour: fc.integer({ min: 0, max: 23 }), minute: fc.integer({ min: 0, max: 59 }) })
   .chain(({ hour, minute }) => clockStringArb(hour, minute).map((text) => ({ text, hour, minute })));
 
-/**
- * A clock string shaped like a valid one with exactly one field out of range:
- * a 12-hour hour of 0 or 13+, a 24-hour hour of 24+, a minute or a second of
- * 60+.
- */
 export const outOfRangeClockArb: fc.Arbitrary<string> = fc.oneof(
   fc
     .record({ hour: fc.oneof(fc.constant(0), fc.integer({ min: 13, max: 99 })), minute: fc.integer({ min: 0, max: 59 }) })
@@ -207,7 +170,6 @@ function oracleFormatter(timeZone: string): Intl.DateTimeFormat {
   return formatter;
 }
 
-/** The wall clock `instant` shows in `timeZone`. */
 export function readWallClock(timeZone: string, instant: Date | number): ZonedReading {
   const parts = oracleFormatter(timeZone).formatToParts(instant);
   const read = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((part) => part.type === type)?.value);
@@ -219,7 +181,6 @@ export function readWallClock(timeZone: string, instant: Date | number): ZonedRe
   };
 }
 
-/** The meet-local calendar date at `instant`. */
 export function meetLocalDate(timeZone: string, instant: Date | number): string {
   return readWallClock(timeZone, instant).date;
 }
@@ -232,13 +193,11 @@ export function calendarDateParts(date: string): { year: number; month: number; 
   return { year, month, day };
 }
 
-/** A wall clock as minutes on a naive (zone-free) UTC axis, for differences. */
 export function naiveMinutes({ date, hour, minute }: WallClock): number {
   const { year, month, day } = calendarDateParts(date);
   return Date.UTC(year, month - 1, day, hour, minute) / MS_PER_MINUTE;
 }
 
-/** The zone's offset in minutes at `instant`, read from the oracle formatter. */
 export function oracleOffsetMinutes(timeZone: string, instant: Date | number): number {
   const ms = typeof instant === 'number' ? instant : instant.getTime();
   const wholeSecond = Math.floor(ms / 1000) * 1000;
@@ -247,7 +206,6 @@ export function oracleOffsetMinutes(timeZone: string, instant: Date | number): n
   return (localMs - wholeSecond) / MS_PER_MINUTE;
 }
 
-/** `YYYY-MM-DD` shifted by whole days, on the calendar (no zone involved). */
 export function addCalendarDays(date: string, days: number): string {
   const { year, month, day } = calendarDateParts(date);
   return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
@@ -257,11 +215,6 @@ function sameWallClock(a: WallClock, b: WallClock): boolean {
   return a.date === b.date && a.hour === b.hour && a.minute === b.minute;
 }
 
-/**
- * Whether any instant reads `wall` in `timeZone` (false in a spring-forward
- * gap): the candidates are the naive instant less each offset in force within
- * a day of it, read off the oracle (no zone changes offset twice in a day).
- */
 export function wallClockExists(timeZone: string, wall: WallClock): boolean {
   const naiveMs = naiveMinutes(wall) * MS_PER_MINUTE;
   const offsets = new Set<number>();
@@ -276,28 +229,17 @@ export function wallClockExists(timeZone: string, wall: WallClock): boolean {
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/**
- * The schedule title for a `YYYY-MM-DD` ("Saturday, Jun 20"), from calendar
- * arithmetic alone: day-of-week counted from the epoch, no formatter, no zone.
- */
 export function calendarDateTitle(date: string): string {
   const { year, month, day } = calendarDateParts(date);
   const daysSinceEpoch = Date.UTC(year, month - 1, day) / MS_PER_DAY;
-  // 1970-01-01 was a Thursday.
   const weekday = WEEKDAYS[(((daysSinceEpoch + 4) % 7) + 7) % 7];
   return `${weekday}, ${MONTHS[month - 1]} ${day}`;
 }
 
-/** The UTC calendar date of `instant`, from its components. */
 export function oracleUtcCalendarDate(instant: Date | number): string {
   return new Date(instant).toISOString().slice(0, 10);
 }
 
-/**
- * Suffixes a meet date field can carry after `YYYY-MM-DD`: none, a zone-free
- * time (read as device-local by `new Date`), UTC, and a US offset late enough
- * to be the next day in UTC.
- */
 export const isoDateSuffixArb: fc.Arbitrary<string> = fc.constantFrom(
   '',
   'T00:00:00',

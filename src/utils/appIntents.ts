@@ -30,13 +30,6 @@ const performReindex = () => {
   }
 };
 
-/**
- * Ask the native App Intents bridge to re-donate/re-index app entities to the
- * iOS 27 Spotlight semantic index. No-ops on non-iOS platforms and when the
- * native module is unavailable (Expo Go / Android / older builds). Errors are
- * caught and logged, never thrown. Rapid calls are debounced since this is
- * triggered from sync paths.
- */
 export const reindexAppEntities = (): Promise<void> => {
   if (debounceTimer) {
     clearTimeout(debounceTimer);

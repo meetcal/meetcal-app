@@ -30,14 +30,12 @@ jest.mock("@/lib/database/athlete-bests-store", () => ({
     jest.requireActual("@/lib/database/athlete-bests-store").isAthleteBestsFresh(...args),
 }));
 
-/** The window lookup answers every requested name with `bests`. */
 function answerWindow(bests: { bestSnatch: number; bestCJ: number; bestTotal: number }) {
   mockFetchApiYearBestsByNames.mockImplementation(async (names: string[]) =>
     Object.fromEntries(names.map((name) => [name, bests])),
   );
 }
 
-/** A stored bests entry as `getStoredAthleteBestsForNames` reports it. */
 function storedBests(
   bests: { snatch_best: number | null; cj_best: number | null; total: number | null },
   isFresh: boolean,
@@ -66,13 +64,11 @@ function liftRow(overrides: Partial<AthleteMeetResult>): AthleteMeetResult {
   };
 }
 
-// Fresh module (and its module-level in-memory cache) per test.
 let startListApi: typeof import("@/lib/start-list-api");
 
 beforeEach(() => {
   jest.clearAllMocks();
   jest.resetModules();
-  // Sensible defaults; individual tests override as needed.
   mockGetStoredAthleteBestsForNames.mockResolvedValue({});
   mockGetAllCachedLiftingResultsForAthlete.mockResolvedValue([]);
   mockSaveAthleteBestsBatch.mockResolvedValue(undefined);
@@ -94,9 +90,7 @@ describe("getLastYearBests", () => {
   });
 
   it("falls back to the MOST RECENT meet only (not career bests) for a stale athlete", async () => {
-    // Nothing inside the year window.
     answerWindow({ bestSnatch: 0, bestCJ: 0, bestTotal: 0 });
-    // Full history: an OLDER meet has bigger numbers than the most recent one.
     mockFetchApiResultsByNames.mockResolvedValue([
       liftRow({
         name: "Stale Athlete",
@@ -118,7 +112,6 @@ describe("getLastYearBests", () => {
 
     const result = await startListApi.getLastYearBests("Stale Athlete");
 
-    // Derived from the recent meet only, NOT the career-best older meet.
     expect(result).toEqual({ bestSnatch: 100, bestCJ: 120, bestTotal: 220 });
     expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(1);
     expect(mockFetchApiResultsByNames).toHaveBeenCalledWith(["Stale Athlete"], {
@@ -136,7 +129,6 @@ describe("getLastYearBests", () => {
     const result = await startListApi.getLastYearBests("Never Competed");
 
     expect(result).toEqual({ bestSnatch: 0, bestCJ: 0, bestTotal: 0 });
-    // Both lookups answered, so it is stored (under the short empty TTL).
     expect(mockSaveAthleteBestsBatch).toHaveBeenCalledWith({
       "Never Competed": { snatch_best: null, cj_best: null, total: null },
     });
@@ -162,7 +154,6 @@ describe("getLastYearBests", () => {
     const result = await startListApi.getLastYearBests("Null Row Athlete");
 
     expect(result).toEqual({ bestSnatch: 90, bestCJ: 110, bestTotal: 200 });
-    // Proves the stored null row did not short-circuit the resolution.
     expect(mockFetchApiYearBestsByNames).toHaveBeenCalledTimes(1);
   });
 
@@ -214,10 +205,6 @@ describe("getLastYearBests", () => {
 
 describe("offline fallback date window", () => {
   it("compares result dates as calendar dates, keeping a result on the cutoff day", async () => {
-    // `new Date("2025-09-23")` is UTC midnight; comparing via `toISOString`
-    // still worked, but the pattern is the same one that drifts a day for
-    // anything else and it is the only place that did not go through
-    // `toMeetCalendarDate`.
     const { getHistoryCutoffDate, YEAR_BESTS_YEARS } = jest.requireActual<
       typeof import("@/utils/dateTime")
     >("@/utils/dateTime");
@@ -231,8 +218,6 @@ describe("offline fallback date window", () => {
 
     const bests = await startListApi.getLastYearBests("Athlete");
 
-    // The cutoff-day row and the undated row are inside the window; the 2010
-    // career bests are not.
     expect(bests).toEqual({ bestSnatch: 100, bestCJ: 120, bestTotal: 220 });
   });
 });
@@ -244,7 +229,6 @@ describe("getLastYearBestsBatch", () => {
       Stale: { bestSnatch: 0, bestCJ: 0, bestTotal: 0 },
       Never: { bestSnatch: 0, bestCJ: 0, bestTotal: 0 },
     });
-    // Full history returned only for the stale athlete; never-competed has none.
     mockFetchApiResultsByNames.mockResolvedValue([
       liftRow({
         name: "Stale",
@@ -271,18 +255,14 @@ describe("getLastYearBestsBatch", () => {
     ]);
 
     expect(result.Fresh).toEqual({ bestSnatch: 100, bestCJ: 120, bestTotal: 220 });
-    // Recent meet only.
     expect(result.Stale).toEqual({ bestSnatch: 90, bestCJ: 110, bestTotal: 200 });
     expect(result.Never).toEqual({ bestSnatch: 0, bestCJ: 0, bestTotal: 0 });
 
-    // A single batched fetch for the two empty-window names.
     expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(1);
     expect(mockFetchApiResultsByNames).toHaveBeenCalledWith(["Stale", "Never"], {
       latestOnly: true,
     });
 
-    // Every answered name is stored; never-competed as the API's "no
-    // results", which expires under the short empty TTL.
     expect(mockSaveAthleteBestsBatch).toHaveBeenCalledTimes(1);
     const persisted = mockSaveAthleteBestsBatch.mock.calls[0][0];
     expect(persisted).toEqual({
@@ -330,8 +310,6 @@ describe("getLastYearBestsBatch", () => {
 
     const result = await startListApi.getLastYearBestsBatch(["Stale", "Unknown"]);
 
-    // "Unknown" has no stored answer and no lookup answered for it, so it is
-    // left out rather than shown as a genuine "no results".
     expect(result).toEqual({
       Stale: { bestSnatch: 50, bestCJ: 60, bestTotal: 110 },
     });
@@ -349,7 +327,6 @@ describe("getLastYearBestsBatch", () => {
       Stale: { bestSnatch: 0, bestCJ: 0, bestTotal: 0 },
     });
     const latestRows = [
-      // Two rows on the latest date (e.g. a re-weigh listing), same meet.
       liftRow({ name: "Stale", meet: "Recent Meet", date: "2021-01-01", snatch_best: 90, cj_best: 110, total: 200 }),
       liftRow({ name: "Stale", meet: "Recent Meet", date: "2021-01-01", snatch_best: 95, cj_best: 105, total: 200 }),
     ];
@@ -374,8 +351,6 @@ describe("getLastYearBestsBatch", () => {
     mockFetchApiYearBestsByNames.mockResolvedValue({
       "Jane  Doe": { bestSnatch: 0, bestCJ: 0, bestTotal: 0 },
     });
-    // The API bounds by folded name, so the latest rows may carry another
-    // spelling of the same lifter than the start list asked for.
     mockFetchApiResultsByNames.mockResolvedValue([
       liftRow({ name: "jane doe", meet: "Recent Meet", date: "2022-03-01", snatch_best: 70, cj_best: 90, total: 160 }),
     ]);
@@ -401,8 +376,6 @@ describe("getLastYearBestsBatch", () => {
   });
 
   it("does not invent a total from a bomb-out at the fallback meet", async () => {
-    // #275: a total of 0 is how a bomb-out is recorded. 80 + 0 used to show
-    // (and sort) as an 80 kg total.
     mockFetchApiYearBestsByNames.mockResolvedValue({
       Bombed: { bestSnatch: 0, bestCJ: 0, bestTotal: 0 },
     });
@@ -444,8 +417,6 @@ describe("preloadYearBests", () => {
   const flush = () => new Promise((resolve) => setImmediate(resolve));
 
   it("fetches the warmed names in one batched request, so expanded rows send none", async () => {
-    // #321: the warm-up only read storage, so on a device with nothing stored
-    // every expanded row sent its own requests.
     const names = Array.from({ length: 80 }, (_, i) => `Athlete ${i}`);
     answerWindow({ bestSnatch: 100, bestCJ: 120, bestTotal: 220 });
 
@@ -479,8 +450,6 @@ describe("preloadYearBests", () => {
     expect(mockFetchApiYearBestsByNames).toHaveBeenCalledTimes(1);
   });
 
-  // A row expanded just before the warm-up started its own lookup; the
-  // warm-up then asked for that athlete again.
   it("joins a row's lookup already running instead of asking for that athlete again", async () => {
     let answerRow!: (value: unknown) => void;
     mockFetchApiYearBestsByNames
@@ -504,8 +473,6 @@ describe("preloadYearBests", () => {
     });
   });
 
-  // A best-lift sort looks the whole roster up (16 sequential requests at a
-  // national meet); a row expanded meanwhile waited for all of them.
   it("lets a row look itself up rather than wait for a roster-sized batch", async () => {
     const names = Array.from({ length: 101 }, (_, i) => `Athlete ${i}`);
     let answerBatch!: (value: unknown) => void;
@@ -553,8 +520,6 @@ describe("in-memory bests cache bound", () => {
     expect(mockFetchApiYearBestsByNames).toHaveBeenCalledTimes(1);
   });
 
-  // The memory cache had no expiry, so a running app kept an answer past
-  // the TTL its stored copy has.
   it("looks a memoized \"no results\" up again once a day has passed", async () => {
     const start = Date.UTC(2026, 9, 12, 12);
     const now = jest.spyOn(Date, "now").mockReturnValue(start);
@@ -595,7 +560,6 @@ describe("in-memory bests cache bound", () => {
         bestCJ: 120,
         bestTotal: 220,
       });
-      // A day and a half later the stored answer is 7.5 days old.
       now.mockReturnValue(start + 36 * 60 * 60 * 1000);
       await expect(startListApi.getLastYearBests("A")).resolves.toEqual({
         bestSnatch: 105,
@@ -610,7 +574,6 @@ describe("in-memory bests cache bound", () => {
 
   it("evicts the oldest names once the cap is exceeded", async () => {
     const limit = startListApi.YEAR_BESTS_CACHE_LIMIT;
-    // One name over the cap. Every name resolves, so every one is cached.
     const names = Array.from({ length: limit + 1 }, (_, i) => `Athlete ${i}`);
     mockFetchApiYearBestsByNames.mockImplementation(
       async (requested: string[]) =>
@@ -625,11 +588,9 @@ describe("in-memory bests cache bound", () => {
     await startListApi.getLastYearBestsBatch(names);
     mockFetchApiYearBestsByNames.mockClear();
 
-    // The most recent name is still memoized...
     await startListApi.getLastYearBestsBatch([itemAt(names, -1)]);
     expect(mockFetchApiYearBestsByNames).not.toHaveBeenCalled();
 
-    // ...while the oldest has been evicted and has to be re-resolved.
     await startListApi.getLastYearBestsBatch([itemAt(names, 0)]);
     expect(mockFetchApiYearBestsByNames).toHaveBeenCalledWith(
       [names[0]],

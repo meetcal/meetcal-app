@@ -8,7 +8,6 @@ import {
 } from "@/lib/startup-timing";
 import { itemAt } from '@/test-support/checked-access';
 
-/** A clock and timer queue the test moves by hand. */
 function fakeDeps(start = 1000) {
   let now = start;
   const timers = new Map<number, { at: number; callback: () => void }>();
@@ -92,10 +91,8 @@ describe("startup timing", () => {
       device_memory_mb: null,
       network_type: null,
     });
-    // The give-up timer is cleared.
     expect(clock.pendingTimers()).toBe(0);
 
-    // Nothing after the send changes or resends it.
     timing.mark("firstScheduleContent");
     timing.firstScreen("no-meet");
     clock.advance(STARTUP_TIMING_MAX_WAIT_MS);

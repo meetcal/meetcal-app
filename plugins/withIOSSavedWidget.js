@@ -8,8 +8,6 @@ const {
 } = require('@expo/config-plugins/build/ios');
 
 const TEMPLATE_DIR = path.join(__dirname, 'ios-saved-widget');
-// The Obj-C bridge module plus the Swift WidgetCenter helper it calls after
-// every write (WidgetCenter has no Obj-C API).
 const FILES = ['SavedWidgetModule.m', 'MeetCalWidgetReloader.swift'];
 
 const withIOSSavedWidget = (config) => {
@@ -42,14 +40,12 @@ const withIOSSavedWidget = (config) => {
 
       const productName = XcodeUtils.getProductName(project);
       
-      // Add WidgetKit framework with weak linking (optional)
       const frameworkOptions = {
         project,
         projectName: productName,
         framework: 'WidgetKit.framework',
       };
       
-      // Add the framework
       XcodeUtils.addFramework(frameworkOptions);
       
       const firstTarget = project.getFirstTarget();

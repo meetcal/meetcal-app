@@ -32,7 +32,6 @@ jest.mock("@/config/dev-mock-meet", () => ({
   getMockAthletesWithSession: jest.fn(() => []),
 }));
 
-// The facades await the dev mock-meet check before reaching the API.
 const tick = async () => {
   for (let i = 0; i < 4; i += 1) await Promise.resolve();
 };
@@ -111,8 +110,6 @@ describe("fetchAthletesWithSession", () => {
     ]);
     expect(mockFetchApiAthletes).toHaveBeenCalledWith("Test Meet");
 
-    // A session-scoped request has no equivalent fallback; the caller must
-    // see the failure rather than a roster filtered by nothing.
     await expect(fetchAthletesWithSession("Test Meet", 1, "Red")).rejects.toThrow(
       "sessions down",
     );

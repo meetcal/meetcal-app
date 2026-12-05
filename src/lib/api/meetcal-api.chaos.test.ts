@@ -22,14 +22,6 @@ import {
 } from '@/test-support/chaos';
 import { itemAt } from '@/test-support/checked-access';
 
-/**
- * `request()` and the validator cache under transport faults. A call ends in
- * exactly one of: a valid answer, `MeetCalApiError` with the refused status,
- * `MeetCalApiTimeoutError`, or the transport's own error (the network's
- * `TypeError`, Convex's "try again later", a validator's `Error`); which one
- * follows from the fault the deciding call got.
- */
-
 
 const MEET_ROW = {
   name: 'Meet',
@@ -60,7 +52,6 @@ const ATHLETE_ROW = {
 
 const PACKAGE = { meet: MEET_ROW, schedule: [], athletes: [ATHLETE_ROW], meet_results: [] };
 
-/** A healthy backend for every fetcher below, in the production wire shape. */
 const healthy: Transport = jsonTransportStub((path) => {
   switch (path) {
     case '/meets':
@@ -88,9 +79,7 @@ type Fetcher = {
   name: string;
   run: () => Promise<unknown>;
   timeoutMs: number;
-  /** Whether the value has the app type's shape (the healthy answer passes). */
   valid: (value: unknown) => boolean;
-  /** `fetchApiMeetByName` answers a 404 with `null`. */
   notFoundIsNull?: boolean;
 };
 
@@ -163,7 +152,6 @@ function dataCalls(chaos: ChaosTransport) {
   return chaos.calls.filter(({ call }) => !isClockCall(call));
 }
 
-/** The transport's own failure: not a status, not a timeout. */
 function expectPlainError(outcome: Outcome) {
   expect(outcome.ok).toBe(false);
   if (outcome.ok) return;
@@ -172,7 +160,6 @@ function expectPlainError(outcome: Outcome) {
   expect(outcome.error).not.toBeInstanceOf(MeetCalApiTimeoutError);
 }
 
-/** What the call that decided the outcome got determines how it ends. */
 function expectClassified(fetcher: Fetcher, fault: TransportFault, outcome: Outcome) {
   switch (fault.kind) {
     case 'pass':
@@ -195,7 +182,6 @@ function expectClassified(fetcher: Fetcher, fault: TransportFault, outcome: Outc
       expect((outcome as { error: Error }).error.message).toMatch(CONVEX_TRANSIENT_MESSAGE);
       return;
     case 'garbage':
-      // A garbage answer can happen to be well formed (`[]` for a list).
       if (outcome.ok) expect(fetcher.valid(outcome.value)).toBe(true);
       else expectPlainError(outcome);
       return;
@@ -241,7 +227,6 @@ describe('request() under settling transport faults (chaos)', () => {
         const run = install(healthy, plan);
         const outcome = await outcomeOf(fetcher.run());
         const calls = dataCalls(run);
-        // One call, plus at most one retry without a tag after a bodiless answer.
         expect(calls.length).toBeGreaterThanOrEqual(1);
         expect(calls.length).toBeLessThanOrEqual(2);
         expectClassified(fetcher, itemAt(calls, -1).fault, outcome);
@@ -318,14 +303,6 @@ describe('request() timeouts under hanging and slow transports (chaos)', () => {
   });
 });
 
-// --- validator cache ----------------------------------------------------------
-
-/**
- * A backend for `reference:wsoRecords` whose answer for each argument set
- * names that set (`wso` holds its key) and its version (`total_record`), so a
- * body served for the wrong key or a stale version is visible in the result.
- * The tag is a hash of the body, as `convex/lib/etag.ts` makes it.
- */
 type WsoKey = { wso: string; ageCategory?: string; gender?: string };
 
 function keyId(args: Record<string, unknown>): string {
@@ -357,8 +334,6 @@ function createServer() {
     if (call.args.ifNoneMatch === etag) return { etag };
     return { etag, json: JSON.stringify(rowsFor(id, version(id))) };
   };
-  // A `Transport` returns a promise: the client chains on it (the clock
-  // sample calls `.then`), so the synchronous `answer` is wrapped.
   const transport: Transport = async (call) => answer(call);
   return { version, bump: (id: string) => versions.set(id, version(id) + 1), answer, transport };
 }
@@ -379,12 +354,6 @@ const wsoKeysArb = fc.uniqueArray(
   { minLength: 1, maxLength: 4, selector: (key) => keyId(key) },
 );
 
-/**
- * Faults for the cache properties, leaning on bodiless answers: the one
- * answer the client resolves from the cache. A garbage answer that is a
- * well-formed envelope with a body is indistinguishable from the server's
- * own, so it is left out: the client is right to believe it.
- */
 const cacheFaultArb: fc.Arbitrary<TransportFault> = fc.oneof(
   settlingTransportFaultArb.filter(
     (fault) => fault.kind !== 'garbage' || !(isObject(fault.value) && ('body' in fault.value || 'json' in fault.value)),
@@ -410,7 +379,6 @@ function cacheOpArb(keyCount: number): fc.Arbitrary<CacheOp> {
   );
 }
 
-/** The rows came from `id`'s own answers, at a version it has had. */
 function expectFromKey(rows: readonly ApiWsoRecordRow[], id: string, newest: number) {
   expect(rows).toHaveLength(1);
   expect(itemAt(rows, 0).wso).toBe(id);
@@ -443,14 +411,11 @@ describe('validator cache under transport faults (chaos)', () => {
             if (healthyRun) {
               expect(outcome).toEqual({ ok: true, value: rowsFor(id, server.version(id)) });
             } else if (outcome.ok) {
-              // A bodiless garbage answer (`{}`) is read as "unchanged": the
-              // remembered body, possibly older, but this key's.
               expectFromKey(outcome.value as ApiWsoRecordRow[], id, server.version(id));
             } else {
               expect(outcome.error).toBeInstanceOf(Error);
             }
           }
-          // No fault left anything behind that a healthy call would serve.
           install(server.transport, []);
           for (const [index, key] of keys.entries()) {
             await expect(fetchKey(key)).resolves.toEqual(rowsFor(itemAt(ids, index), server.version(itemAt(ids, index))));
@@ -477,14 +442,10 @@ describe('validator cache under transport faults (chaos)', () => {
           ),
         ),
         async (s, [keys, ops]) => {
-          // Each run starts cold: whether the clock sample is taken (and its
-          // `.then` chained) must not depend on what an earlier run did.
           resetServerClockForTests();
           clearHttpValidatorCache();
           const server = createServer();
           const ids = keys.map(keyId);
-          // The server reads its data when the call arrives; the answer lands
-          // whenever the scheduler lets it.
           setApiTransportForTests(async (call) => {
             const answer = server.answer(call);
             return isClockCall(call) ? answer : s.schedule(Promise.resolve(answer), call.fn);
@@ -502,9 +463,6 @@ describe('validator cache under transport faults (chaos)', () => {
               resolved.set(id, [...(resolved.get(id) ?? []), itemAt(rows, 0).total_record ?? -1]);
             }),
           );
-          // Wait for every operation, not just the first to fail, and then
-          // release anything still scheduled: an answer left unreleased would
-          // let its request's 10s timeout fire after the run, uncaught.
           const settled = await s.waitFor(Promise.allSettled(work));
           await s.waitAll();
           const failed = settled.find((result) => result.status === 'rejected');

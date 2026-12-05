@@ -4,11 +4,9 @@ import { hostileStringArb } from '@/test-support/arbitraries';
 
 import { cleanNameList, distinctNameKeys, normalizeName, requestedNamesByKey } from '../convex/lib/names';
 
-/** Whitespace `\s` matches, ASCII and not. */
 const SPACES = [' ', '\t', '\n', '\r', '\v', '\f', ' ', ' ', ' ', '　', '﻿'] as const;
 const spaceRunArb = fc.array(fc.constantFrom(...SPACES), { minLength: 1, maxLength: 4 }).map((run) => run.join(''));
 
-/** Names as scraped: words with letters of several scripts and cases, padded with odd whitespace. */
 const wordArb = fc.string({
   unit: fc.constantFrom('a', 'B', 'é', 'Á', 'ß', 'İ', 'ı', 'Σ', 'ς', 'Ж', '-', "'", '.', '😀', 'ǅ', 'K'),
   minLength: 1,
@@ -19,7 +17,6 @@ const nameArb = fc.oneof(
   { weight: 1, arbitrary: hostileStringArb },
 );
 
-/** `name` with every space between words widened to a run of whitespace, and padded. */
 const respacedArb = (name: string) =>
   fc
     .tuple(spaceRunArb, spaceRunArb, fc.array(spaceRunArb, { minLength: 8, maxLength: 8 }))
@@ -62,9 +59,6 @@ describe('normalizeName (property)', () => {
     );
   });
 
-  // Case-insensitive as Postgres `lower()` is: two spellings match when they
-  // lower-case alike. Upper-casing is not undone in general ('ß' upper-cases
-  // to 'SS'), so that direction is only claimed for ASCII.
   it('ignores case: any spelling that lower-cases alike, and any ASCII casing', () => {
     fc.assert(
       fc.property(nameArb, (name) => {

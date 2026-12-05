@@ -56,7 +56,6 @@ export function MeetSelectionModal({
           styles.modalOverlay,
           {
             backgroundColor: colors.modalBackground,
-            // A modal is above every screen's padding: clear the Duo band here.
             paddingLeft: OVERLAY_PADDING + screenInsets.paddingLeft,
             paddingRight: OVERLAY_PADDING + screenInsets.paddingRight,
           },

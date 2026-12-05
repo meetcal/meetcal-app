@@ -1,4 +1,3 @@
-// Lives outside app/: Expo Router turns every file under app/ into a route.
 import React from "react";
 import { FlatList, Text, TextInput } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";

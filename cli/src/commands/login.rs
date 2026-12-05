@@ -1,9 +1,3 @@
-//! `meetcal login` and `meetcal logout`: a device-code login (`convex/deviceLogin.ts`). The CLI
-//! shows a code and a link; the user approves it on any signed-in device (a phone will do), so it
-//! works over SSH, on a server and for agents, with no browser and no prompt on this machine. The
-//! token it gets is saved by `utils::credentials`, and premium reads trade it for the access pass
-//! (`utils::access`).
-
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
@@ -17,28 +11,25 @@ use crate::utils::cache::{self, Cache};
 use crate::utils::credentials::{self, Credentials};
 use crate::utils::device_login::{self, PollAnswer, Poller, Started, Step};
 
-/// Log in to MeetCal, so commands can read subscriber data.
-///
-/// Prints a link, a code and a QR code: open the link on any device signed in to MeetCal (your
-/// phone, say), check the code, and approve. Nothing opens or asks on this machine, so it works
-/// over SSH, on a server, or for an AI agent. The login lasts 90 days and is saved in
-/// ~/.config/meetcal/credentials.json ($XDG_CONFIG_HOME/meetcal/ when that is set), readable by
-/// you alone. Commands with subscriber data need an active MeetCal subscription.
 #[derive(Parser)]
 #[command(
     name = "login",
     after_help = r#"Examples:
   meetcal login"#
 )]
+#[command(
+    about = "Log in to MeetCal, so commands can read subscriber data",
+    long_about = "Log in to MeetCal, so commands can read subscriber data.\n\nPrints a link, a code and a QR code: open the link on any device signed in to MeetCal (your phone, say), check the code, and approve. Nothing opens or asks on this machine, so it works over SSH, on a server, or for an AI agent. The login lasts 90 days and is saved in ~/.config/meetcal/credentials.json ($XDG_CONFIG_HOME/meetcal/ when that is set), readable by you alone. Commands with subscriber data need an active MeetCal subscription."
+)]
 pub struct LoginArgs {}
 
-/// Log out of MeetCal on this machine: ends the saved login and deletes it.
 #[derive(Parser)]
 #[command(
     name = "logout",
     after_help = r#"Examples:
   meetcal logout"#
 )]
+#[command(about = "Log out of MeetCal on this machine: ends the saved login and deletes it")]
 pub struct LogoutArgs {}
 
 pub async fn run_login(_args: LoginArgs) -> Result<()> {
@@ -68,9 +59,6 @@ fn credentials_path() -> Result<PathBuf> {
     )
 }
 
-/// Logs in on the deployment at `base_url` as `device`, saving the login at `path`. Writes what
-/// the user needs to `out` (stderr), with a QR code of the link when `show_qr`. Replaces a login
-/// already saved there, and ends its token (best effort).
 pub async fn login<W: Write>(
     base_url: &str,
     path: &Path,
@@ -175,8 +163,6 @@ pub async fn login<W: Write>(
     Ok(saved)
 }
 
-/// What to tell the user when `deviceLogin:start` fails: sign-in switched off on the server
-/// (503), or busy (429), are said plainly; anything else keeps its cause.
 fn start_failure(error: anyhow::Error) -> anyhow::Error {
     let failed = error
         .chain()
@@ -193,7 +179,6 @@ fn start_failure(error: anyhow::Error) -> anyhow::Error {
     }
 }
 
-/// Polls the started login until it is approved, denied or expired.
 async fn wait_for_approval(base_url: &str, started: &Started) -> Result<device_login::Issued> {
     let mut poller = Poller::new(started);
     let mut wait = poller.interval();
@@ -216,7 +201,6 @@ async fn wait_for_approval(base_url: &str, started: &Started) -> Result<device_l
     }
 }
 
-/// Ends `login`'s token on the deployment that issued it.
 async fn revoke(login: &Credentials) -> Result<()> {
     backend::call_function::<serde_json::Value>(
         &login.deployment,
@@ -263,7 +247,6 @@ pub async fn logout<W: Write>(path: &Path, cache: Option<&Cache>, out: &mut W) -
     Ok(())
 }
 
-/// An epoch-ms instant as a local date, `2027-01-11`.
 fn local_date(epoch_ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(epoch_ms)
         .map(|at| {
@@ -274,7 +257,6 @@ fn local_date(epoch_ms: i64) -> String {
         .unwrap_or_else(|| "an unknown date".to_string())
 }
 
-/// When a code expiring at `expires_at` does, from `now_ms`: `in 10 minutes, at 14:32`.
 fn expiry(expires_at: i64, now_ms: i64) -> String {
     let minutes = ((expires_at - now_ms).max(0) as u64).div_ceil(60_000);
     let at = chrono::DateTime::from_timestamp_millis(expires_at)

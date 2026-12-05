@@ -1,13 +1,3 @@
-/**
- * The outbox against the real API client, with only the transport stubbed.
- *
- * `saved-sessions-outbox.test.ts` mocks the API module (and its error
- * classes) to exercise ordering and bookkeeping. These cases keep
- * `lib/api/meetcal-api.ts` in the path, so what is asserted is the Convex
- * call the backend actually receives and how real rejections and answers are
- * classified. Shapes and argument validators follow `convex/users.ts`, which
- * answers what meetcal-backend `app/src/routes/users/saved_sessions.rs` did.
- */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { resetServerClockForTests } from "@/lib/api/server-clock";
 import { isClockCall } from "@/lib/api/json-transport-stub";
@@ -31,11 +21,6 @@ function jwtFor(sub: string): string {
 }
 const TOKEN = jwtFor(USER);
 
-/**
- * `users:putSavedSession`'s argument validator besides `sessionId`. Convex
- * rejects a call carrying any other key, and a `null` where the validator
- * says `v.optional(...)`.
- */
 const PUT_ARG_TYPES: Record<string, "string" | "number" | "string[]"> = {
   meet: "string",
   session_number: "number",
@@ -63,7 +48,6 @@ function session(id: string, overrides: Partial<SavedSession> = {}): SavedSessio
   };
 }
 
-/** What a Convex function's `ConvexError({ status, error })` reaches the client as. */
 function rejection(status: number, data: Record<string, unknown>): TransportRequestError {
   return new TransportRequestError(
     `mutation failed with ${status}`,
@@ -83,11 +67,9 @@ beforeEach(async () => {
   resetServerClockForTests();
   jest.spyOn(console, "error").mockImplementation(() => {});
   jest.spyOn(console, "warn").mockImplementation(() => {});
-  // The `__DEV__` slow-request log fires on the timeout case.
   jest.spyOn(console, "info").mockImplementation(() => {});
   await AsyncStorage.clear();
   transport = jest.fn(async (call: ApiCall): Promise<unknown> => {
-    // The client samples the server clock alongside its first call.
     if (isClockCall(call)) return Date.now();
     sent.push(call);
     return respond(call);
@@ -102,7 +84,6 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-/** The backend's success answer for each write. */
 function backendOk(call: ApiCall): unknown {
   switch (call.fn) {
     case "users:putSavedSession":
@@ -133,20 +114,16 @@ describe("outbox replay over the real API client", () => {
       ["mutation", "users:deleteSavedSession"],
       ["mutation", "users:putSavedSession"],
     ]);
-    // Each write carries the outbox's install id and the entry's rev, so the
-    // server can ignore one that lands after a newer write from this install.
     const { device } = await readOutbox(USER);
     expect(device).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
     expect(itemAt(sent, 0).args).toEqual({ meet: "Other Meet", device, rev: resetRev });
     expect(itemAt(sent, 1).args).toEqual({ sessionId: "Test Meet-2-Red", device, rev: deleteRev });
     expect(itemAt(sent, 2).args).toMatchObject({ device, rev: putRev });
-    // A `/` in the meet name is part of the id argument, not a path segment.
     expect(itemAt(sent, 2).args.sessionId).toBe("Test Meet/Finals-1-Red");
     expect(sent.every((call) => call.token === TOKEN)).toBe(true);
 
     const { sessionId: _id, ...putArgs } = itemAt(sent, 2).args;
     const violations = Object.entries(putArgs)
-      // An undefined member is dropped before it reaches Convex.
       .filter(([, value]) => value !== undefined)
       .filter(([key, value]) => {
         const type = PUT_ARG_TYPES[key];
@@ -180,7 +157,6 @@ describe("outbox replay over the real API client", () => {
     });
 
     expect(sent).toEqual([]);
-    // Not even the clock sample: nothing reached the backend.
     expect(transport).not.toHaveBeenCalled();
     expect(result).toMatchObject({ delivered: 0, remaining: 2, authExpired: false });
     expect(Object.keys((await readOutbox(USER)).sessions).sort()).toEqual(["a", "b"]);
@@ -199,8 +175,6 @@ describe("outbox replay over the real API client", () => {
   });
 
   it("retries after a dropped connection instead of dropping the write as a refusal", async () => {
-    // Anything other than a status-carrying rejection means the backend was
-    // not reached; the write must stay queued.
     await markSessionPut(USER, session("a"));
     respond = () => {
       throw new Error("Connection lost while action was in flight");
@@ -219,7 +193,6 @@ describe("outbox replay over the real API client", () => {
     respond = () => new Promise(() => {});
 
     const flushing = flushOutbox(USER, async () => TOKEN);
-    // The default per-call timeout (`DEFAULT_TIMEOUT_MS`).
     await jest.advanceTimersByTimeAsync(10_000);
     const result = await flushing;
 

@@ -17,8 +17,6 @@ describe("formatTo12Hour", () => {
 
   it("drops seconds from both input formats", () => {
     expect(formatTo12Hour("13:05:00")).toBe("1:05 PM");
-    // The API emits both "9:00 AM" and "9:00:00 AM"; the share image used to
-    // render the second one verbatim, seconds and all.
     expect(formatTo12Hour("9:00:00 AM")).toBe("9:00 AM");
     expect(formatTo12Hour("9:00AM")).toBe("9:00 AM");
   });
@@ -67,16 +65,11 @@ describe("calculateWeighInTime", () => {
   });
 
   it("reports an unknown weigh-in rather than inventing one", () => {
-    // Regression: this used to return a hard-coded "6:00 AM", which then got
-    // persisted onto the saved session, pushed to the API and shipped in the
-    // reminder notification's deep-link params.
     expect(calculateWeighInTime("garbage")).toBe("");
     expect(calculateWeighInTime("99:99 AM")).toBe("");
   });
 
   it("treats a missing start time as unknown, without warning", () => {
-    // `formatApiTime` maps a null `start_time` to "", and that reaches every
-    // unguarded call site in useSavedSessions / schedule-details.
     const warn = jest.spyOn(console, "warn");
     expect(calculateWeighInTime("")).toBe("");
     expect(calculateWeighInTime("   ")).toBe("");

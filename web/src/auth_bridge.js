@@ -15,7 +15,6 @@ function loadScript(src, label, attributes = {}) {
     const fail = () => {
       clearTimeout(timer);
       script.remove();
-      // Only this load: a later call may already have started a fresh one.
       if (scriptLoads.get(src) === load) scriptLoads.delete(src);
       reject(new Error(`The ${label} service could not be loaded. Check your connection and try again.`));
     };
@@ -30,10 +29,6 @@ function loadScript(src, label, attributes = {}) {
       resolve();
     }, { once: true });
     script.addEventListener("error", () => {
-      // A script element runs once: a failed one (offline, or refused by its
-      // integrity check) would never fire again, so a later call, such as the
-      // next data page's subscription check, would wait forever. Remove it and
-      // forget the load so that call loads afresh and fails or succeeds on its own.
       fail();
     }, { once: true });
     document.head.appendChild(script);
@@ -109,11 +104,6 @@ async function startClerk(publishableKey, onAuthChanged) {
   onAuthChanged(clerkUserId());
 }
 
-// The signed-in user's Clerk session token (Clerk's default token, no
-// template, as the app sends), or null when signed out. Convex reads the
-// caller from it on `accessPass:pass`, `entitlements:refresh` and the
-// `deviceLogin:*` calls of /link only; the premium reads carry the access
-// pass instead.
 export async function clerk_session_token() {
   const session = window.Clerk?.isSignedIn ? window.Clerk.session : null;
   if (!session) return null;
@@ -124,10 +114,6 @@ export async function clerk_session_token() {
   );
 }
 
-// The signed-in user's primary email address, or null when signed out or
-// when the user has none. /submit-meet sends it as the submission's
-// `contactEmail`, so a reply reaches the user; Convex never trusts it for
-// who the user is (that comes from the session token).
 export function clerk_primary_email() {
   const user = window.Clerk?.isSignedIn ? window.Clerk.user : null;
   const address = user?.primaryEmailAddress?.emailAddress;
@@ -143,9 +129,6 @@ export function mount_clerk_user_button(element) {
     appearance: {
       elements: {
         userButtonBox: { flexDirection: "row-reverse" },
-        // The name sits on the page header, not on one of Clerk's white
-        // surfaces, so it takes the page's text color, which is light in dark
-        // mode (#324).
         userButtonOuterIdentifier: { fontWeight: "700", color: "var(--text)" },
       },
     },
@@ -166,8 +149,6 @@ export function unmount_clerk_user_button(element) {
 
 export function mount_clerk_sign_in(element) {
   element.replaceChildren();
-  // A mounted sign-in returns to "/" by default; return to the gated page
-  // (with its query, such as `/results?athlete=…`) instead.
   const here = window.location.href;
   window.Clerk.mountSignIn(element, {
     fallbackRedirectUrl: here,

@@ -1,24 +1,9 @@
 import * as fc from 'fast-check';
 import { itemAt } from '@/test-support/checked-access';
 
-/**
- * Shared fast-check generators for property tests. Test-only: nothing in the
- * app imports `test-support/`.
- *
- * Generators lean towards the inputs that have broken MeetCal before: DST
- * transition days, zones far from UTC, leap days, and strings that are not
- * what a mapper expects.
- */
+const ALL_TIME_ZONES: readonly string[] = Intl.supportedValuesOf('timeZone');
 
-/** Every zone the runtime knows. */
-export const ALL_TIME_ZONES: readonly string[] = Intl.supportedValuesOf('timeZone');
-
-/**
- * Zones USA Weightlifting meets run in, plus the awkward ones: no DST
- * (Phoenix, Honolulu), half-hour and 45-minute offsets, and both sides of the
- * date line.
- */
-export const EDGE_TIME_ZONES = [
+const EDGE_TIME_ZONES = [
   'America/New_York',
   'America/Chicago',
   'America/Denver',
@@ -47,12 +32,10 @@ function pad(value: number, width = 2): string {
   return String(value).padStart(width, '0');
 }
 
-/** `YYYY-MM-DD` for a UTC instant. */
-export function isoDateOf(date: Date): string {
+function isoDateOf(date: Date): string {
   return `${pad(date.getUTCFullYear(), 4)}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
 }
 
-/** US DST changes and leap days, where calendar arithmetic goes wrong first. */
 const EDGE_DATES = [
   '2024-02-29',
   '2028-02-29',
@@ -70,7 +53,6 @@ const DAY_MS = 86_400_000;
 const MIN_DATE_MS = Date.UTC(1990, 0, 1);
 const MAX_DATE_MS = Date.UTC(2040, 11, 31);
 
-/** A calendar date, `YYYY-MM-DD`, between 1990 and 2040. */
 export const isoCalendarDateArb: fc.Arbitrary<string> = fc.oneof(
   { weight: 1, arbitrary: fc.constantFrom(...EDGE_DATES) },
   {
@@ -81,7 +63,6 @@ export const isoCalendarDateArb: fc.Arbitrary<string> = fc.oneof(
   },
 );
 
-/** A wall-clock time as meets publish it: `HH:MM` (24h) or `H:MM AM`. */
 export const clockTimeArb: fc.Arbitrary<string> = fc.oneof(
   fc
     .record({ hour: fc.integer({ min: 0, max: 23 }), minute: fc.integer({ min: 0, max: 59 }) })
@@ -95,10 +76,6 @@ export const clockTimeArb: fc.Arbitrary<string> = fc.oneof(
     .map(({ hour, minute, meridiem }) => `${hour}:${pad(minute)} ${meridiem}`),
 );
 
-/**
- * Strings a parser should survive: empty and whitespace, lone surrogates,
- * prototype keys, numeric lookalikes, URL schemes and path traversal.
- */
 export const HOSTILE_STRINGS = [
   '',
   ' ',
@@ -135,7 +112,6 @@ export const hostileStringArb: fc.Arbitrary<string> = fc.oneof(
   { weight: 1, arbitrary: fc.string({ unit: 'binary' }) },
 );
 
-/** A value of the wrong kind for whatever field it lands in. */
 export const hostileValueArb: fc.Arbitrary<unknown> = fc.oneof(
   fc.constantFrom(null, undefined, true, false, 0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, [], {}),
   hostileStringArb,
@@ -175,12 +151,6 @@ function mutateAt(value: unknown, path: Path, mutation: Mutation): unknown {
   return copy;
 }
 
-/**
- * `valid` with one node broken: a field replaced by a value of the wrong
- * kind, a field or array item removed, or a value wrapped in an array. Feed
- * it to a mapper or validator to check that a malformed payload is rejected
- * (or tolerated by design), never half-mapped.
- */
 export function corruptedArb(valid: unknown): fc.Arbitrary<unknown> {
   const paths = pathsOf(valid);
   const mutationArb: fc.Arbitrary<Mutation> = fc.oneof(

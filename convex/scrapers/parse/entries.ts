@@ -1,9 +1,4 @@
 import { placeholderMemberId } from '../../lib/memberIds';
-// Meet entries from Sport80 (replaces `usaw/entry_scraper/csv_scraper.js`).
-// The Node scraper drove a headless browser through the public entries page;
-// the table on that page is filled from a public JSON endpoint, which this
-// reads directly: `/api/public/events/datatable/{event}/entries/{stage}`,
-// 100 rows a page, the meet's name in the table's title.
 import { isRecord, kindOf, rowCount } from '../../lib/json';
 
 export const SPORT80 = 'https://usaweightlifting.sport80.com';
@@ -16,7 +11,6 @@ function entriesPage(pageUrl: string): { event: string; stage: string } {
   return { event: match[1] ?? '', stage: match[2] ?? '' };
 }
 
-/** The entries data endpoint behind a public entries page URL. */
 export function entriesEndpoint(pageUrl: string): string {
   const { event, stage } = entriesPage(pageUrl);
   return `${SPORT80}/api/public/events/datatable/${event}/entries/${stage}`;
@@ -31,7 +25,6 @@ export function canonicalEntriesUrl(pageUrl: string): string {
   return `${SPORT80}/public/events/${event}/entries/${stage}`;
 }
 
-/** The Sport80 event id of a public entries page URL: the id the meet sync stores as the meet's `sourceId`. */
 export function entriesEventId(pageUrl: string): string {
   return entriesPage(pageUrl).event;
 }
@@ -58,11 +51,6 @@ export function sport80EntriesUrlOf(link: string, eventId: string): string | nul
   return match?.[1] === eventId ? canonicalEntriesUrl(parsed.pathname) : null;
 }
 
-/**
- * Why an entries list was not stored: no stored meet is its event (by id) or
- * has its title. Usually the meet was stored before Sport80 retitled it, or
- * the target is for a meet MeetCal does not list.
- */
 export function unstoredEntriesMessage(title: string, eventId: string, url: string): string {
   return (
     `the entries list ${JSON.stringify(title)} (Sport80 event ${eventId}) is no stored meet, so it was not stored. ` +
@@ -71,7 +59,6 @@ export function unstoredEntriesMessage(title: string, eventId: string, url: stri
   );
 }
 
-/** The table title without its " - Members" suffix, as the page's heading read. */
 export function meetFromTitle(title: string): string {
   const trimmed = title.trim();
   return trimmed.endsWith(' - Members') ? trimmed.slice(0, -' - Members'.length) : trimmed;
@@ -100,7 +87,6 @@ export type Entry = {
   weightClass: string;
   entryTotal: number;
   meet: string;
-  /** Filled by the sync from the member's other registrations (#345). */
   wso?: string;
 };
 
@@ -146,24 +132,15 @@ export function readEntriesTable(body: unknown): EntriesTable {
   return { ...(typeof title === 'string' ? { title } : {}), ...(count === null ? {} : { total: count }), ...(data ? { data: rows } : {}) };
 }
 
-/** JavaScript's `parseInt`, with the writer's default of 0 where it gives NaN. */
 function whole(value: number | string | null | undefined): number {
   const parsed = parseInt(String(value ?? '').trim(), 10);
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
-/**
- * The last name without the pronouns some entrants append in parentheses
- * ("Mullen (She/her)" -> "Mullen"), every word of it kept ("De La Cruz").
- * The Node scraper cut the name at its first space, which cut every
- * multi-word surname too ("De La Cruz" -> "De"), so those entries never
- * matched the athlete's results.
- */
 export function lastNameOf(raw: string | null | undefined): string {
   return (raw ?? '').replace(/\([^)]*\)?/g, '').split(/\s+/).filter(Boolean).join(' ');
 }
 
-/** One entry: pronouns dropped from the last name, a missing membership number replaced by its placeholder. */
 export function entryFromRow(row: EntryRow, meet: string): Entry {
   const first = (row.first_name ?? '').trim();
   const last = lastNameOf(row.last_name);

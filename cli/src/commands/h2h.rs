@@ -14,28 +14,29 @@ use crate::utils::stats::{
     valid_lift, valid_total,
 };
 
-/// Compare two athletes head to head: the meets they both entered, who totalled more at each, and
-/// their best lifts all time and over the past year.
 #[derive(Parser)]
 #[command(
     name = "h2h",
     after_help = r#"Examples:
   meetcal h2h "Brandon Victorian" "Edward Ginnan""#
 )]
+#[command(
+    about = "Compare two athletes head to head: the meets they both entered, who totalled more at each, and their best lifts all time and over the past year"
+)]
 pub struct H2hArgs {
-    /// First athlete (exact name)
+    #[arg(help = "First athlete (exact name)")]
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub first: String,
 
-    /// Second athlete (exact name)
+    #[arg(help = "Second athlete (exact name)")]
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub second: String,
 
-    /// The first athlete's lifter id, when their name is shared
+    #[arg(help = "The first athlete's lifter id, when their name is shared")]
     #[arg(long, value_name = "ID")]
     pub first_lifter: Option<String>,
 
-    /// The second athlete's lifter id, when their name is shared
+    #[arg(help = "The second athlete's lifter id, when their name is shared")]
     #[arg(long, value_name = "ID")]
     pub second_lifter: Option<String>,
 }
@@ -54,24 +55,17 @@ pub async fn run(args: H2hArgs) -> Result<()> {
         history(&args.second, &second_pick)
     );
     let (first, second) = (first?.rows, second?.rows);
-    // UTC, as the past-year bests in `meet` and `qualify` (and the app's start list) count it,
-    // so the three agree.
     let cutoff = cutoff_date(Utc::now().date_naive(), YEAR_BESTS_YEARS);
     output::emit(report(&first, &second, &cutoff));
     Ok(())
 }
 
-/// One meet both athletes entered.
 #[derive(Debug)]
 pub(crate) struct Meeting<'a> {
     pub(crate) first: &'a LiftingResults,
     pub(crate) second: &'a LiftingResults,
 }
 
-/// The meets both athletes entered, oldest first: the same meet name in the same year. A results
-/// row's date is the day that athlete lifted, so at a multi-day meet the two dates can differ;
-/// the year keeps apart the editions of a meet held under one name every year. An athlete with
-/// two rows at one meet (two divisions) is represented by the higher total.
 pub(crate) fn meetings<'a>(
     first: &'a [LiftingResults],
     second: &'a [LiftingResults],
@@ -95,7 +89,6 @@ fn meet_key(row: &LiftingResults) -> (String, String) {
     (fold(&row.meet), result_year(row))
 }
 
-/// Each meet's row with the highest total, oldest first.
 fn best_per_meet(rows: &[LiftingResults]) -> Vec<&LiftingResults> {
     let mut best: Vec<&LiftingResults> = Vec::new();
     for row in chronological(rows) {
@@ -124,8 +117,6 @@ pub(crate) fn report(first: &[LiftingResults], second: &[LiftingResults], cutoff
         "Higher Total",
         "Margin",
     ]);
-    // The table names its columns after the athletes and packs each total with its division;
-    // the export has fixed keys and one value a column.
     let mut data = Table::new();
     data.set_header(vec![
         "Date",
@@ -142,7 +133,6 @@ pub(crate) fn report(first: &[LiftingResults], second: &[LiftingResults], cutoff
     let (mut first_wins, mut second_wins) = (0, 0);
     for meeting in &meetings {
         let (a, b) = (meeting.first.total, meeting.second.total);
-        // A source error's total decides nothing (`stats::plausible`).
         let winner = match (valid_total(meeting.first), valid_total(meeting.second)) {
             (None, _) if a > 0.0 => "Unknown (source error)".into(),
             (_, None) if b > 0.0 => "Unknown (source error)".into(),
@@ -354,7 +344,6 @@ mod tests {
         ];
         let b = vec![
             lift("Bo", "2025-06-27", nationals, "Open Men's 89kg", 185.0),
-            // The same meet name a year later is another edition.
             lift(
                 "Bo",
                 "2025-03-15",

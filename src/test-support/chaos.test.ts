@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
+import { addEventListener, fetch as fetchNetInfo, type NetInfoState } from '@react-native-community/netinfo';
 import * as fc from 'fast-check';
 
 import { SERVER_CLOCK_CALL } from '@/lib/api/server-clock';
@@ -140,10 +140,10 @@ describe('chaosGetToken', () => {
 describe('setNetInfoState', () => {
   it('answers fetch and notifies listeners', async () => {
     const listener = jest.fn();
-    NetInfo.addEventListener(listener);
+    addEventListener(listener);
     const offline = { isConnected: false, isInternetReachable: null, type: 'none', details: null } as unknown as NetInfoState;
     setNetInfoState(offline);
     expect(listener).toHaveBeenCalledWith(offline);
-    await expect(NetInfo.fetch()).resolves.toBe(offline);
+    await expect(fetchNetInfo()).resolves.toBe(offline);
   });
 });

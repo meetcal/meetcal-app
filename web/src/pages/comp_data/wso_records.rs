@@ -217,7 +217,6 @@ mod tests {
     #[test]
     fn missing_and_unset_lifts_use_an_em_dash() {
         assert_eq!(reference_value(None), "—");
-        // About 196 WSO classes answer 0/0/0 for "no record set".
         assert_eq!(reference_value(Some(0.0)), "—");
         assert_eq!(reference_value(Some(112.5)), "112.5");
     }

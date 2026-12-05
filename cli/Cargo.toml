@@ -25,6 +25,9 @@ sha2 = "0.11.1"
 flate2 = "1.1.10"
 tar = "0.4.46"
 
+[dev-dependencies]
+proptest = { version = "1.11.0", default-features = false, features = ["std"] }
+
 [lints.rust]
 unreachable_pub = "deny"
 dead_code = "deny"

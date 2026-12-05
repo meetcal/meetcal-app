@@ -15,7 +15,6 @@ jest.mock("@/lib/database/offline-cache", () => ({
   setOfflineCache: (...args: unknown[]) => mockSetOfflineCache(...args),
 }));
 
-// The real API client runs, so its boundary validators see these payloads.
 beforeAll(() => {
   setApiTransportForTests(jsonTransportStub((path, query) => mockGetJsonArray(path, query)));
 });
@@ -66,8 +65,6 @@ describe("standardsResource", () => {
     expect(mockSetOfflineCache).toHaveBeenCalledWith("@offline_cache/standards", standards, null);
   });
 
-  // U15 has no B standard; the table answers 0, which the screen, widget and
-  // Siri show as "—" rather than "0kg".
   it("keeps a U15 row whose B standard is 0", async () => {
     mockGetJsonArray.mockResolvedValue([
       row({ age_category: "U15", weight_class: "55kg", standard_a: 184, standard_b: 0 }),
@@ -85,8 +82,6 @@ describe("standardsResource", () => {
   });
 
   it("shows an empty fresh answer but leaves the stored download untouched", async () => {
-    // The browse path shares the download's key; rows that all fail the per-row checks used to be
-    // persisted over a real download, which then read as "downloaded" offline.
     mockGetOfflineCache.mockResolvedValue({ data: { u15: { men: [], women: [] }, youth: { men: [], women: [] }, junior: { men: [], women: [] }, senior: { men: [{ weightClass: "89kg", a: 300, b: 280 }], women: [] } }, lastSynced: 5 });
     mockGetJsonArray.mockResolvedValue([row({ age_category: "Masters" })]);
 

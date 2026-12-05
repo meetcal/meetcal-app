@@ -4,8 +4,6 @@ import { parseHtml } from '../../convex/scrapers/lib/html';
 import { iwfSiteUrl, parseIwfSiteHtml } from '../../convex/scrapers/parse/iwfSite';
 import { itemAt } from '../../convex/lib/json';
 
-// iwf.sport's senior women's page as Browserless loaded it on 28 October
-// 2026, cut to its records list.
 const page = readFileSync(join(__dirname, 'fixtures/iwf-world-records-senior-women-20261028.html'), 'utf8');
 
 describe('IWF world records from iwf.sport', () => {
@@ -23,7 +21,6 @@ describe('IWF world records from iwf.sport', () => {
       cjBy: { name: 'RI Song Gum', date: '2026-09-23', location: 'Aichi-Nagoya' },
       totalBy: { name: 'RI Song Gum', date: '2026-09-23', location: 'Aichi-Nagoya' },
     });
-    // Lifts of one class held by different athletes.
     expect(records[3]).toMatchObject({ snatchBy: { name: 'YANG Liuyue' }, cjBy: { name: 'PAK Jin Hae' }, totalBy: { name: 'YANG Liuyue' } });
   });
 
@@ -53,7 +50,6 @@ describe('IWF world records from iwf.sport', () => {
       return root.toString();
     };
     expect(() => parseIwfSiteHtml(without('.results__title', '.cards'), 'Senior', 'Women')).toThrow('7 weight classes, expected 8');
-    // A heading lost on its own leaves its lifts under the class before.
     expect(() => parseIwfSiteHtml(without('.results__title'), 'Senior', 'Women')).toThrow('86kg: Snatch listed twice');
     expect(() => parseIwfSiteHtml(without('.cards > .card'), 'Senior', 'Women')).toThrow('+86kg: missing a lift');
   });

@@ -1,7 +1,3 @@
-//! The MeetCal login `meetcal login` saves: a MeetCal-issued token (`convex/apiTokens.ts`) and the
-//! deployment that issued it, in `credentials.json` under the user's config directory. Only the
-//! access pass fetch (`utils::access`) and `meetcal logout` send the token; data reads never do.
-
 use std::ffi::OsString;
 use std::fs;
 use std::io::ErrorKind;
@@ -12,51 +8,36 @@ use serde::{Deserialize, Serialize};
 
 use crate::utils::dirs::{self, Flush};
 
-/// The file's name inside `<config dir>/meetcal/`.
 pub(crate) const CREDENTIALS_FILE: &str = "credentials.json";
 
-/// A saved login.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Credentials {
-    /// The MeetCal-issued JWT, sent as `Authorization: Bearer` to `accessPass:pass` and
-    /// `apiTokens:revoke` only.
     pub token: String,
     pub token_id: String,
-    /// When the token stops working (epoch milliseconds).
     #[serde(deserialize_with = "crate::utils::backend::whole_number")]
     pub expires_at: i64,
-    /// The Convex deployment that issued the token (`backend::convex_url()` at login). Another
-    /// deployment would not accept it, so it is used only there.
     pub deployment: String,
 }
 
 impl Credentials {
-    /// Whether the token has expired at `now_ms`.
     pub(crate) fn is_expired(&self, now_ms: i64) -> bool {
         now_ms >= self.expires_at
     }
 
-    /// Whether the token was issued by the deployment at `base_url`.
     pub(crate) fn is_for(&self, base_url: &str) -> bool {
         same_deployment(&self.deployment, base_url)
     }
 }
 
-/// Whether two deployment URLs name the same deployment (a trailing `/` aside).
 pub(crate) fn same_deployment(a: &str, b: &str) -> bool {
     a.trim().trim_end_matches('/') == b.trim().trim_end_matches('/')
 }
 
-/// Where the login is saved: `$XDG_CONFIG_HOME/meetcal/credentials.json` when `XDG_CONFIG_HOME`
-/// is set, else `~/.config/meetcal/credentials.json` (on macOS too, like most CLIs), or
-/// `%APPDATA%\meetcal\credentials.json` on Windows. `None` when no home directory is known.
 pub(crate) fn default_path() -> Option<PathBuf> {
     meetcal_dir().map(|dir| dir.join(CREDENTIALS_FILE))
 }
 
-/// The CLI's own directory under the user's config directory (see [`default_path`]), which also
-/// holds the update check's cache (`utils::update_notice`).
 pub(crate) fn meetcal_dir() -> Option<PathBuf> {
     config_dir(
         std::env::var_os("XDG_CONFIG_HOME"),
@@ -74,7 +55,6 @@ fn config_dir(
     dirs::user_dir(xdg_config_home, home, appdata, ".config")
 }
 
-/// The login saved at `path`, or `None` when there is none.
 pub fn load(path: &Path) -> Result<Option<Credentials>> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
@@ -102,7 +82,6 @@ pub fn save(path: &Path, credentials: &Credentials) -> Result<()> {
         .with_context(|| format!("Failed to save your MeetCal login to {}", path.display()))
 }
 
-/// Deletes the login at `path`; `false` when there was none.
 pub(crate) fn delete(path: &Path) -> Result<bool> {
     match fs::remove_file(path) {
         Ok(()) => Ok(true),
@@ -139,7 +118,6 @@ mod tests {
             config_dir(os("/xdg"), os("/home/u"), None),
             Some(PathBuf::from("/xdg"))
         );
-        // A relative or empty XDG_CONFIG_HOME is ignored.
         for xdg in [os("relative/dir"), os(""), None] {
             assert_eq!(
                 config_dir(xdg, os("/home/u"), None),
@@ -180,7 +158,6 @@ mod tests {
                 "deployment": "https://example.convex.cloud",
             })
         );
-        // No temporary file is left behind.
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
 
         assert!(delete(&path).unwrap());
@@ -200,7 +177,6 @@ mod tests {
         assert_eq!(mode(&path), 0o600);
         assert_eq!(mode(path.parent().unwrap()), 0o700);
 
-        // A file someone widened is replaced by a private one.
         fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
         save(&path, &credentials("secret")).unwrap();
         assert_eq!(mode(&path), 0o600);

@@ -12,7 +12,6 @@ describe('formatVenueLocation', () => {
     );
   });
 
-  // #282: the backend's NO_VENUE, with the meet's own name as the venue.
   it('is empty for a meet scraped without an address', () => {
     expect(formatVenueLocation(venue('Fall Open', '', 'Unknown', 'Unknown', 'Unknown'), 'Fall Open')).toBe('');
     expect(formatVenueLocation(venue('', '', '', '', ''), 'Fall Open')).toBe('');

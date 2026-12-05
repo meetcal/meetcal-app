@@ -29,10 +29,6 @@ type AnchoredMenu = {
 const MENU_MAX_HEIGHT_RATIO = 0.45;
 const MENU_WIDTH = 240;
 
-/**
- * Default / Android filter pill bar. Uses a custom anchored dropdown menu.
- * iOS uses FilterPillBar.ios.tsx which renders the native UIMenu (liquid glass).
- */
 const FilterPillBar: React.FC<FilterPillBarProps> = ({
   configs,
   onSelect,
@@ -73,8 +69,6 @@ const FilterPillBar: React.FC<FilterPillBarProps> = ({
     if (!activeMenu) return null;
     const { anchor } = activeMenu;
     const top = anchor.y + anchor.height + 6;
-    // Clamp inside the safe area, not the raw window: on iPhone Duo the system
-    // band on one edge would otherwise swallow the menu.
     const maxLeft = windowWidth - insets.right - 12 - MENU_WIDTH;
     const minLeft = insets.left + 12;
     let left = anchor.x;

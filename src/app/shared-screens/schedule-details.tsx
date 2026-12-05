@@ -36,7 +36,6 @@ export default function SessionDetailsScreen() {
     meet?: MeetName;
   }>();
 
-  // Ensure required params have values
   const params = {
     id: rawParams.id || "",
     sessionNumber: rawParams.sessionNumber || "",
@@ -56,7 +55,6 @@ export default function SessionDetailsScreen() {
     schedule: currentSchedule,
     refreshSchedule,
   } = useScheduleData((params.meet || null) as MeetName | null);
-  // Owned here, not in the card, so pull-to-refresh can await it.
   const athletesState = useSessionAthletes(
     (params.meet || null) as MeetName | null,
     parsedSessionNumber,
@@ -64,8 +62,6 @@ export default function SessionDetailsScreen() {
   );
   const { refreshAthletes } = athletesState;
 
-  // This session's day and platform row in the current schedule, looked up
-  // once for the weight class, date and start time below.
   const sessionMatch = useMemo(
     () => findSessionPlatform(currentSchedule, parsedSessionNumber, params.platform),
     [currentSchedule, parsedSessionNumber, params.platform],
@@ -74,11 +70,6 @@ export default function SessionDetailsScreen() {
   const sessionWeightClass =
     sessionMatch?.platform?.weightClass || params.weightClass;
   const sessionDate = sessionMatch?.day.date || `Session ${params.sessionNumber}`;
-  // The schedule's row for this platform wins over the times passed in, even
-  // when it has no start (the schedule stopped timing it: untimed, not the
-  // link's older time); the weigh-in is the platform's published one, else
-  // start minus 2 h. Without a row (schedule not loaded), the link's own
-  // pair, resolved the same way.
   const { startTime: platformStartTime, weighInTime: platformWeighInTime } = useMemo(() => {
     if (sessionMatch) {
       return platformSessionTimes(sessionMatch.session, sessionMatch.platform);
@@ -88,12 +79,8 @@ export default function SessionDetailsScreen() {
       weighInTime: resolveWeighInTime(params.startTime, params.weighInTime),
     };
   }, [sessionMatch, params.startTime, params.weighInTime]);
-  // The session's meet calendar date: its zone label and calendar event.
   const sessionFullDate = sessionMatch?.day.fullDate || params.date;
 
-  // Both refreshes are awaited, so the spinner covers the athletes too, and
-  // a failed athletes refresh is said out loud: it used to run from an effect
-  // nobody awaited, and its failure was never shown. Neither rejects.
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {

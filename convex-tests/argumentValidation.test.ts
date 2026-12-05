@@ -9,23 +9,19 @@ import { requireSavedSessionWhen } from '../convex/users';
 import { toSavedSessionBody } from '../src/lib/saved-sessions-outbox';
 import type { SavedSession } from '../src/lib/saved-sessions-store';
 
-// Premium queries may log their caller (`convex/lib/access.ts`).
 beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
 
 type Row = Record<string, unknown>;
 
-/** A registered function's handler (`_handler` is how Convex keeps it). */
 function handlerOf(fn: unknown): (ctx: unknown, args: Record<string, unknown>) => Promise<unknown> {
   return (fn as { _handler: (ctx: unknown, args: Record<string, unknown>) => Promise<unknown> })._handler;
 }
 
-/** `ctx.db` over `tables`: index equality and `first()` only. Counts reads. */
 function fakeCtx(tables: Record<string, Row[]> = {}) {
   const reads = { count: 0 };
   const ctx = {
     db: {
       query: (table: string) => ({
-        // The premium gate's pass row (`lib/access.ts`): none here.
         first: async () => null,
         withIndex: (_index: string, build: (q: unknown) => unknown) => {
           const filters: ((row: Row) => boolean)[] = [];
@@ -49,11 +45,6 @@ function fakeCtx(tables: Record<string, Row[]> = {}) {
   return { ctx: { ...ctx, auth: ANONYMOUS_AUTH } as never, reads };
 }
 
-/**
- * A ctx whose database must not be touched beyond the premium gate's pass
- * row (`lib/access.ts`, here none): validation comes first. The caller is
- * anonymous.
- */
 const NO_DB = {
   db: {
     query: (table: string) => {
@@ -179,7 +170,6 @@ describe('users:putSavedSession session timing', () => {
     [3, '2026-06-20', '12:30:00 pm'],
     [3, '', ''],
     [3, undefined, undefined],
-    // A schedule row's own placeholder, which the app forwards as the date.
     [3, 'TBD', ''],
   ])('accepts session %p on %p at %p', async (session, date, startTime) => {
     expect(await statusOf(() => requireSavedSessionWhen(session, date, startTime))).toBe('ok');
@@ -247,7 +237,6 @@ describe('placeholder meets (#405)', () => {
   it('leaves out test entries with a one-letter venue and no IANA zone, never a real meet', () => {
     expect(isPlaceholderMeet({ timeZone: 'q', venueName: 'q', venueCity: 'q' })).toBe(true);
     expect(isPlaceholderMeet({ timeZone: 'America_New_York', venueName: 'q', venueCity: 'q' })).toBe(true);
-    // A real meet whose zone is not known yet, or whose venue is TBD.
     expect(isPlaceholderMeet({ timeZone: '', venueName: 'TBD', venueCity: 'TBD' })).toBe(false);
     expect(isPlaceholderMeet({ timeZone: '', venueName: 'Gym', venueCity: 'Reno' })).toBe(false);
     expect(isPlaceholderMeet({ timeZone: 'America/New_York', venueName: 'q', venueCity: 'q' })).toBe(false);

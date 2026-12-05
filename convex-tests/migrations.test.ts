@@ -20,7 +20,6 @@ type Paged = { cursor?: string | null; [key: string]: unknown };
 beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => undefined));
 afterEach(() => jest.restoreAllMocks());
 
-/** Runs a self-scheduling migration to the end, following its scheduled continuations. */
 async function runPaged(name: string, handler: (ctx: unknown, args: Paged) => Promise<unknown>, store: ReturnType<typeof fakeMutationCtx>) {
   let args: Paged = {};
   for (let calls = 1; ; calls++) {
@@ -57,9 +56,6 @@ describe('backfillNameKeys (#166)', () => {
 describe('dedupeLiftingResults (#132, #369)', () => {
   it('keeps the newest row of each identity across pages, events read once, and rewrites histories', async () => {
     const seed: Row[] = [];
-    // 600 events of one athlete each; an event of copies sorting across the
-    // first page's end (e498, then e498a); an event with one athlete in two
-    // age categories (not copies).
     for (let i = 0; i < 600; i++) seed.push(result(`Athlete ${i}`, `e${String(i).padStart(3, '0')}`));
     seed.push(result('John Smith', 'e498a', { total: 220 }), result('JOHN  SMITH', 'e498a', { total: 220 }), result('john smith', 'e498a', { total: 220 }));
     seed.push(result('Ann Lee', 'x2', { age: 'Open' }), result('Ann Lee', 'x2', { age: 'Masters 35' }));
@@ -71,7 +67,6 @@ describe('dedupeLiftingResults (#132, #369)', () => {
     expect(remaining.filter((r) => r.eventId === 'e498a')).toEqual([expect.objectContaining({ name: 'john smith', total: 220 })]);
     expect(remaining.filter((r) => r.eventId === 'x2')).toHaveLength(2);
     expect(JSON.parse(store.rows('athlete_history').find((h) => h.nameKey === 'john smith')!.json as string)).toHaveLength(1);
-    // A second run finds nothing.
     const before = store.rows('lifting_results').length;
     await runPaged('migrations:dedupeLiftingResults', handlerOf<Paged, void>(dedupeLiftingResults), store);
     expect(store.rows('lifting_results')).toHaveLength(before);
@@ -81,14 +76,11 @@ describe('dedupeLiftingResults (#132, #369)', () => {
     const lifts = { bodyWeight: 80.4, snatchBest: 120, cjBest: 155, total: 275 };
     const store = fakeMutationCtx({
       lifting_results: [
-        // Event 4598: the 2020 Dallas result stored twice, and the 2021 one.
         result('Brandon Victorian', '4598', { meet: 'Dallas', date: '2020-10-31', legacyId: 108136, ...lifts }),
         result('Brandon Victorian', '4598', { meet: 'Dallas', date: '2020-10-31', ...lifts }),
         result('Brandon Victorian', '4598', { meet: 'Dallas', date: '2021-10-24', bodyWeight: 80.9, total: 310 }),
-        // Two sets of values for one result: left for a person.
         result('Antonio Quinones', '4600', { total: 153 }),
         result('Antonio Quinones', '4600', { total: 160 }),
-        // One edition stamped a day apart, the same lifts: copies.
         result('Matthew Tung', '7000', { date: '2026-05-16', ...lifts }),
         result('Matthew Tung', '7000', { date: '2026-05-17', ...lifts }),
       ],
@@ -102,7 +94,6 @@ describe('dedupeLiftingResults (#132, #369)', () => {
     expect(remaining.filter((r) => r.eventId === '4600').map((r) => r.total)).toEqual([153, 160]);
     expect(remaining.filter((r) => r.eventId === '7000').map((r) => r.date)).toEqual(['2026-05-17']);
     const logged = jest.mocked(console.log).mock.calls.map(([line]) => String(line));
-    // Both on one line: a page's unresolved identities are logged together.
     const left = logged.filter((line) => line.startsWith('dedupeLiftingResults: left'));
     expect(left).toHaveLength(1);
     expect(itemAt(left, 0).split('\n').slice(1)).toEqual([expect.stringContaining('event 4598 "Dallas" "Brandon Victorian"'), expect.stringContaining('event 4600')]);
@@ -237,7 +228,6 @@ describe('dedupeSavedSessions (#319)', () => {
 
   it('counts a duplicate group split across two pages once on a dry run', async () => {
     const seed: Row[] = [];
-    // 499 singles sort before the pair, so the pair straddles the 500-row page.
     for (let i = 0; i < 499; i++) seed.push(saved('u1', `a${String(i).padStart(4, '0')}`, 1, 'single'));
     seed.push(saved('u1', 'b', 1, 'older'), saved('u1', 'b', 2, 'newer'));
     const store = fakeMutationCtx({ saved_sessions: seed });
@@ -272,28 +262,21 @@ describe('cleanupRosterRows (#384, #386)', () => {
   const seed = () => ({
     meets: [{ name: 'Nationals' }, { name: 'Finals' }, { name: 'Iowa WSO' }],
     athletes: [
-      // Start list out: the unscheduled copy under the real number goes.
       entrant('Aarynn Crawley', '4225', 'Nationals', { sessionNumber: 36, sessionPlatform: 'White' }),
       entrant('AARYNN  CRAWLEY', '1078562', 'Nationals'),
       entrant('Scratched Sam', '1000001', 'Nationals'),
-      // An old one-off id beside the real number.
       entrant('Kimberly Wiese', '140203020', 'Finals'),
       entrant('Kimberly Wiese', '1027360', 'Finals', { weightClass: '77' }),
       entrant('Lone Oneoff', '140203021', 'Finals'),
-      // Not copies: another athlete of the same name in another class, and an
-      // old id beside a same-name athlete of another age.
       entrant('John Smith', '111', 'Nationals', { gender: 'Men', weightClass: '89', sessionNumber: 2, sessionPlatform: 'Red' }),
       entrant('John Smith', '222', 'Nationals', { gender: 'Men', weightClass: '61' }),
       entrant('Alex Lee', '123456789', 'Finals', { age: 18 }),
       entrant('Alex Lee', '7654321', 'Finals', { age: 35 }),
-      // A nine-digit id another meet holds too: a real number, kept.
       entrant('Pat Real', '234567891', 'Finals'),
       entrant('Pat Real', '1000009', 'Finals'),
       entrant('Pat Real', '234567891', 'Iowa WSO'),
-      // Sport80's empty-table placeholder.
       entrant('undefined undefined', 'No Member Entries', 'Iowa WSO', { gender: '', weightClass: '', age: 0 }),
       entrant('Real Lifter', '1000002', 'Iowa WSO'),
-      // Page chrome as a meet name.
       entrant('Aleigh Moore', '1000003', 'Your choice regarding cookies on this site'),
     ],
   });
@@ -334,8 +317,6 @@ describe('cleanupRosterRows (#384, #386)', () => {
 });
 
 describe('redateEventResults and resultDateProblems (#402)', () => {
-  // Event 6959: the lifters' birth dates as result dates; another edition's
-  // rows under the same id and another title are left alone.
   const seed = () => [
     result('Ann Lee', '6959', { meet: 'Summer Open', date: '1963-05-25', total: 150 }),
     result('Bo Kim', '6959', { meet: 'Summer Open', date: '2001-02-03', total: 160 }),
@@ -366,8 +347,6 @@ describe('redateEventResults and resultDateProblems (#402)', () => {
   });
 
   it("never moves another edition's results under a reused event id and title unasked", async () => {
-    // Event 4598: the Dallas meet in 2020 and 2021 under one id and title,
-    // and two 2020 rows stored under birth dates.
     const dallas = (name: string, date: string) => result(name, '4598', { meet: 'Dallas', date, total: 150 });
     const seed2 = () => [
       ...['A', 'B', 'C', 'D'].map((n) => dallas(`2020 ${n}`, '2020-10-31')),
@@ -387,7 +366,6 @@ describe('redateEventResults and resultDateProblems (#402)', () => {
     for (const row of store.rows('lifting_results')) byDate[row.date as string] = (byDate[row.date as string] ?? 0) + 1;
     expect(byDate).toEqual({ '2020-10-31': 6, '2021-10-24': 5 });
 
-    // `moveDates` moves a crowded date when that is what is wanted.
     const forced = fakeMutationCtx({ lifting_results: seed2() });
     expect(await redate(forced.ctx, { eventId: '4598', meet: 'Dallas', date: '2020-10-31', dryRun: false, moveDates: ['2021-10-24'] })).toMatchObject({ redated: 7 });
   });
@@ -427,7 +405,6 @@ describe('deleteUnmaintainedWsoRecords (#412)', () => {
     expect(store.scheduled).toEqual([]);
     expect(await run(store.ctx, {})).toEqual({ Michigan: 1, Wisconsin: 2 });
     expect(store.rows('wso_records').map((r) => r.wso)).toEqual(['Carolina']);
-    // The WSO views are told to rebuild.
     expect(store.rows('view_hints')).toEqual([expect.objectContaining({ kind: 'table', key: 'wso_records' })]);
     expect(await run(store.ctx, {})).toEqual({});
   });

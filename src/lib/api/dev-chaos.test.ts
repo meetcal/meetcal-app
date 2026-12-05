@@ -115,8 +115,6 @@ describe('callApi under DEV_CONFIG.CHAOS', () => {
   });
 
   it('never faults the server-clock sample', async () => {
-    // The stubbed answer has no `Date` header, so the transport falls back
-    // from the clock query to the clock mutation: two requests, both unfaulted.
     await expect(callApi(SERVER_CLOCK_CALL)).resolves.toBe(42);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(log).not.toHaveBeenCalled();

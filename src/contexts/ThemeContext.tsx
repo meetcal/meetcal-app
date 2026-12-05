@@ -3,11 +3,6 @@ import { useColorScheme } from 'react-native';
 
 type ThemeType = 'light' | 'dark';
 
-/**
- * The theme follows the system scheme; there is deliberately no setter. One
- * used to be exposed as a no-op "to preserve API shape", but no consumer ever
- * called it.
- */
 type ThemeContextType = {
   currentTheme: ThemeType;
 };

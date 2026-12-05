@@ -51,8 +51,6 @@ test("unknown routes render the not-found page", async ({ page }) => {
 });
 
 test("the canonical link follows navigation into and out of the Not Found page", async ({ page }) => {
-  // Vercel answers a missing path with dist/404.html, whose shell has no
-  // canonical link; the static test server would answer with index.html.
   await page.route("**/does-not-exist", (route) =>
     route.fulfill({ status: 404, contentType: "text/html", path: "dist/404.html" }),
   );
@@ -81,7 +79,6 @@ test("subscription page only offers mobile-store handoffs", async ({ page }) => 
   await expect(page.getByText(/created and managed only in the mobile app/i)).toBeVisible();
   await expect(page.getByRole("button", { name: /choose plan|checkout|purchase/i })).toHaveCount(0);
   await expect(page.getByText(/secure checkout/i)).toHaveCount(0);
-  // The app has no Settings screen: subscriptions are managed from My Profile.
   await expect(page.getByText(/open My Profile, then Customer Support/i)).toBeVisible();
   await expect(page.getByText(/open Settings/i)).toHaveCount(0);
 });
@@ -98,7 +95,6 @@ test("every app download link offers both the App Store and Google Play", async 
 
 test("the CLI card's Cargo command installs a release from this repository", async ({ page }) => {
   await page.goto("/");
-  // The tag moves with each CLI release; the Rust test in `pages/home.rs` keeps it equal to `cli/README.md`.
   await expect(page.locator(".cli-command code").filter({ hasText: "cargo install" })).toHaveText(
     /^cargo install --locked --git https:\/\/github\.com\/meetcal\/meetcal-app\.git --tag cli-v\d+\.\d+\.\d+ meetcal$/,
   );

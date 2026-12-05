@@ -4,15 +4,15 @@ use clap::Parser;
 use crate::commands::group_wrapped::{Group, run_compare};
 use crate::commands::wrapped::current_year;
 
-/// Compare a WSO's current calendar year with the previous calendar year.
 #[derive(Parser)]
 #[command(
     name = "wso-compare",
     after_help = r#"Examples:
   meetcal wso-compare Carolina"#
 )]
+#[command(about = "Compare a WSO's current calendar year with the previous calendar year")]
 pub struct WsoCompareArgs {
-    /// Weightlifting State Organization
+    #[arg(help = "Weightlifting State Organization")]
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub wso: String,
 }

@@ -11,18 +11,12 @@ use crate::utils::cache::{self, Cache, Shelf, TaggedAnswer};
 use crate::utils::credentials;
 use crate::utils::transport::{self, Sending};
 
-/// The production Convex deployment, which the app and the website read too.
 pub(crate) const CONVEX_URL: &str = "https://disciplined-hare-790.convex.cloud";
 
-/// Environment variable that points the CLI at another deployment (a dev one).
 pub(crate) const CONVEX_URL_ENV: &str = "MEETCAL_CONVEX_URL";
 
-/// User-Agent sent with every request.
 pub const USER_AGENT: &str = concat!("meetcal-cli/", env!("CARGO_PKG_VERSION"));
 
-/// Most pages [`query_all_pages`] reads before giving up. A club's or WSO's entries arrive 2,000
-/// rows a page, so this allows 200,000 rows; an answer that never reports `isDone` fails here
-/// instead of looping forever.
 pub(crate) const MAX_PAGES: usize = 100;
 
 static ACCESS: OnceLock<Access> = OnceLock::new();
@@ -40,7 +34,6 @@ pub(crate) fn default_access() -> &'static Access {
     })
 }
 
-/// The deployment to read: `MEETCAL_CONVEX_URL` when set, production otherwise.
 pub(crate) fn convex_url() -> String {
     std::env::var(CONVEX_URL_ENV)
         .ok()
@@ -55,10 +48,8 @@ pub(crate) enum Body {
     Revalidated,
 }
 
-/// A Convex query the CLI reads.
 #[derive(Clone, Copy, Debug)]
 pub struct Query {
-    /// `module:function`, e.g. `reference:records` for `convex/reference.ts`.
     pub(crate) function: &'static str,
     pub(crate) body: Body,
 }
@@ -86,8 +77,6 @@ impl Query {
     }
 }
 
-/// Every Convex query the CLI reads, each named for the Rust API route it replaced. Arguments
-/// are the queries' own, in camelCase.
 pub mod queries {
     use super::Query;
 
@@ -95,32 +84,19 @@ pub mod queries {
     pub(crate) const COMPLETED_MEETS: Query = Query::revalidated("meets:completed");
     pub(crate) const MEET_DETAILS: Query = Query::revalidated("meets:details");
     pub const MEET_SCHEDULE: Query = Query::revalidated("meets:schedule");
-    /// Distinct meet names in the results or the registrations, a page at a time; takes `source`
-    /// (`results` or `registrations`), `after` (null to start) and optionally `before`. Answers
-    /// `{ json, next }`.
     pub(crate) const MEET_NAMES_PAGE: Query = Query::value("meets:namesPage");
     pub(crate) const MEET_ATTENDANCE: Query = Query::text("meets:attendance");
     pub(crate) const MEET_NAMES_MATCHING: Query = Query::value("meets:namesMatching");
     pub(crate) const MEET_ATHLETES: Query = Query::revalidated("meets:athletes");
     pub(crate) const MEET_ATHLETES_SESSIONS: Query = Query::revalidated("meets:athletesSessions");
     pub(crate) const MEET_RESULTS: Query = Query::revalidated("results:byMeet");
-    /// `GET /lifting-results/by-names`; takes `names` (at most 100).
     pub(crate) const RESULTS_BY_NAMES: Query = Query::text("results:byNames");
-    /// `GET /lifting-results/recent`; takes `names` (at most 100) and `cutoffDate`.
     pub(crate) const RECENT_RESULTS: Query = Query::text("results:recent");
-    /// `GET /lifting-results/bests`: each name's best snatch, clean & jerk and total since
-    /// `cutoffDate`; takes `names` (at most 100) and `cutoffDate`.
     pub(crate) const BESTS: Query = Query::value("results:bests");
     pub(crate) const GROUP_MEDALS: Query = Query::value("results:groupMedals");
     pub(crate) const MEET_SUMMARIES: Query = Query::value("results:meetSummaries");
-    /// `GET /search`; takes `query`, and optionally `startDate` and `endDate` (both included).
-    /// Answers at most 600 results, the most recent, with `truncated` set when it cut some.
     pub const SEARCH: Query = Query::value("results:search");
     pub(crate) const ATHLETE: Query = Query::value("results:athlete");
-    /// An athlete's Weightlifting Wrapped for a calendar year, scored on the server: public, no
-    /// pass. Takes `query`, `year` and optionally `picked` (true: the exact name only). Answers
-    /// `{ kind }`: `athlete` with `name` and `stats`, `ambiguous`, `narrow`, `tooManyResults`, or
-    /// `none` with name `suggestions`.
     pub(crate) const WRAPPED: Query = Query::value("results:wrapped");
     pub const RECORDS: Query = Query::revalidated("reference:records");
     pub(crate) const RECORD_CATEGORIES: Query = Query::revalidated("reference:recordCategories");
@@ -136,22 +112,12 @@ pub mod queries {
     pub(crate) const ADAPTIVE_RECORDS: Query = Query::revalidated("reference:adaptiveRecords");
     pub(crate) const CLUBS: Query = Query::revalidated("reference:clubs");
     pub(crate) const WSO_LIST: Query = Query::revalidated("reference:wsoList");
-    /// Every WSO name on registrations: the names `reference:wsoAthletes` matches, which differ
-    /// from the record sheets' (`reference:wsoList`).
     pub(crate) const REGISTRATION_WSOS: Query = Query::value("reference:registrationWsos");
     pub(crate) const WSO_AGE_GROUPS: Query = Query::revalidated("reference:wsoAgeGroups");
-    /// `GET /clubs/athletes`; takes `club`, and `cursor` (null to start) to page. Read it with
-    /// [`super::query_all_pages`]: a page answers `{ json, cursor, isDone }`.
     pub const CLUB_ATHLETES: Query = Query::value("reference:clubAthletes");
-    /// `GET /clubs/meet-stats`; takes `club` and `meet`.
     pub(crate) const CLUB_MEET_STATS: Query = Query::value("reference:clubMeetStats");
     pub(crate) const WSO_MEET_STATS: Query = Query::value("reference:wsoMeetStats");
-    /// `GET /wsos/athletes`; takes `wso`, and `cursor` (null to start) to page. Read it with
-    /// [`super::query_all_pages`]: a page answers `{ json, cursor, isDone }`.
     pub(crate) const WSO_ATHLETES: Query = Query::value("reference:wsoAthletes");
-    /// The access pass for a subscriber, called with the saved login's token as the bearer
-    /// (`utils::access`): `{ pass, rotatesAt }`, or status 401 (token not accepted), 403 (no active
-    /// subscription) or 503 (no pass yet).
     pub(crate) const ACCESS_PASS: Query = Query::value("accessPass:pass");
 }
 
@@ -161,9 +127,6 @@ pub struct PremiumAction {
     pub(crate) answer_within: Duration,
 }
 
-/// The actions and mutations the CLI calls: the premium leaderboard and WSO elite lists, `meetcal
-/// login` and `logout` (`convex/deviceLogin.ts`, `convex/apiTokens.ts`) and the access pass
-/// (`convex/entitlements.ts`).
 pub mod functions {
     use super::{Duration, PremiumAction};
 
@@ -175,29 +138,18 @@ pub mod functions {
         function: "results:wsoElite",
         answer_within: Duration::from_secs(120),
     };
-    /// Action. Starts a device login; takes `deviceName` (at most 64 characters). Answers
-    /// `{ deviceCode, userCode, verificationUrl, expiresAt, interval }`.
     pub(crate) const START_DEVICE_LOGIN: &str = "deviceLogin:start";
-    /// Action. Where a device login stands; takes `deviceCode`. Answers `{ status }`, with the
-    /// token (`{ token, tokenId, expiresAt }`) once approved.
     pub(crate) const POLL_DEVICE_LOGIN: &str = "deviceLogin:poll";
-    /// Mutation. Ends the MeetCal-issued token it is called with (as the bearer); takes `{}`.
     pub(crate) const REVOKE_TOKEN: &str = "apiTokens:revoke";
-    /// Action. Asks RevenueCat for the caller's (the bearer's) subscription and records it;
-    /// takes `{}`, answers `{ active }`. Called when `accessPass:pass` answers 403, for a
-    /// subscriber Convex does not know yet (a lifetime purchase never sends a renewal).
     pub(crate) const REFRESH_ENTITLEMENT: &str = "entitlements:refresh";
 }
 
-/// Reads a JSON number as a whole `i64`, whether Convex wrote it as an integer (`5`) or a float
-/// (`5.0`, `1791948423574.0`); a fraction is rounded. For every numeric field of an answer the
-/// CLI reads outside the data rows (epoch-ms times, intervals).
 pub(crate) fn whole_number<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<i64, D::Error> {
     let number = f64::deserialize(deserializer)?;
     let rounded = number.round();
-    if !rounded.is_finite() || rounded < i64::MIN as f64 || rounded > i64::MAX as f64 {
+    if !(i64::MIN as f64..i64::MAX as f64).contains(&rounded) {
         return Err(serde::de::Error::custom(format!(
             "{number} is not a whole number"
         )));
@@ -205,7 +157,6 @@ pub(crate) fn whole_number<'de, D: serde::Deserializer<'de>>(
     Ok(rounded as i64)
 }
 
-/// The kind of Convex function a call runs, which names its HTTP endpoint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Endpoint {
     Query,
@@ -227,9 +178,6 @@ impl Endpoint {
     }
 }
 
-/// A Convex function that ran and failed: its `errorData` status (our functions throw
-/// `{ status, error }`), and the reason. Reaches callers inside `anyhow::Error`; read the status
-/// with [`FunctionError::status_of`].
 #[derive(Debug)]
 pub(crate) struct FunctionError {
     pub(crate) function: String,
@@ -250,7 +198,6 @@ impl std::fmt::Display for FunctionError {
 impl std::error::Error for FunctionError {}
 
 impl FunctionError {
-    /// The status of the function error `error` carries, if it carries one.
     pub(crate) fn status_of(error: &anyhow::Error) -> Option<u16> {
         error
             .chain()
@@ -266,7 +213,6 @@ struct QueryRequest<'a, A: Serialize + ?Sized> {
     format: &'static str,
 }
 
-/// Convex's answer to `POST /api/query`.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "status", rename_all = "lowercase")]
 enum QueryResponse {
@@ -276,15 +222,12 @@ enum QueryResponse {
     Error {
         #[serde(rename = "errorMessage")]
         error_message: String,
-        /// A `ConvexError`'s data: our functions throw `{ status, error }`.
         #[serde(rename = "errorData", default)]
         error_data: Option<Value>,
     },
 }
 
 impl QueryResponse {
-    /// The status a function error carries in its `errorData`, if the answer is one. A value
-    /// answer writes its numbers as floats (`403.0`).
     fn function_error_status(&self) -> Option<u16> {
         let QueryResponse::Error {
             error_data: Some(data),
@@ -300,11 +243,9 @@ impl QueryResponse {
     }
 }
 
-/// The arguments of a query that takes none.
 #[derive(Serialize)]
 pub struct NoArgs {}
 
-/// A paged query's own arguments plus `cursor`: `None` (sent as `null`) asks for the first page.
 #[derive(Serialize)]
 struct PagedArgs<'a, A: Serialize + ?Sized> {
     #[serde(flatten)]
@@ -312,7 +253,6 @@ struct PagedArgs<'a, A: Serialize + ?Sized> {
     cursor: Option<&'a str>,
 }
 
-/// One page of a paged query: its rows as JSON text, and where the next page starts.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Page {
@@ -321,8 +261,6 @@ pub(crate) struct Page {
     pub(crate) is_done: bool,
 }
 
-/// Runs `query` with `args` on the production deployment (or `MEETCAL_CONVEX_URL`), with the
-/// saved login's access pass when it is a premium read.
 pub(crate) async fn query<T, A>(query: Query, args: &A) -> Result<T>
 where
     T: DeserializeOwned,
@@ -455,8 +393,6 @@ fn revalidated_text(
     }
 }
 
-/// Runs the premium `action` with `args` on the production deployment (or
-/// `MEETCAL_CONVEX_URL`), with the saved login's access pass.
 pub(crate) async fn premium_action<T, A>(action: PremiumAction, args: &A) -> Result<T>
 where
     T: DeserializeOwned,
@@ -549,9 +485,6 @@ async fn premium_answer(
     Ok(answer)
 }
 
-/// A premium read Convex refused for want of a current access pass, with what to tell the user.
-/// A command that can do without the premium part (`meet`'s past-year bests) checks for it with
-/// [`PassRefused::is`].
 #[derive(Debug)]
 pub struct PassRefused(pub String);
 
@@ -564,7 +497,6 @@ impl std::fmt::Display for PassRefused {
 impl std::error::Error for PassRefused {}
 
 impl PassRefused {
-    /// Whether `error` is a premium read refused for its pass.
     pub fn is(error: &anyhow::Error) -> bool {
         error
             .chain()
@@ -572,9 +504,6 @@ impl PassRefused {
     }
 }
 
-/// Runs the Convex `function` (a query, mutation or action, by `endpoint`) with `args` on the
-/// deployment at `base_url`, with `token` as the bearer when given, and parses its value answer.
-/// A function that failed is a [`FunctionError`].
 pub async fn call_function<T: DeserializeOwned>(
     base_url: &str,
     endpoint: Endpoint,
@@ -627,8 +556,6 @@ async fn call(
         .with_context(|| format!("Failed to parse MeetCal's answer to {function}"))
 }
 
-/// Every row of the paged `query` with `args`, on the production deployment (or
-/// `MEETCAL_CONVEX_URL`). See [`query_all_pages_from`].
 pub(crate) async fn query_all_pages<T, A>(query: Query, args: &A) -> Result<Vec<T>>
 where
     T: DeserializeOwned,
@@ -637,10 +564,6 @@ where
     query_all_pages_from(&convex_url(), default_access(), query, args).await
 }
 
-/// Every row of the paged `query` with `args`, on the deployment at `base_url`: the first call
-/// sends `cursor: null`, each later one the cursor the previous page returned, until a page
-/// reports `isDone`. Rows come in page order; the server sorts within a page only, and a list
-/// replaced while paging can repeat a row, so callers must not rely on order or uniqueness.
 pub async fn query_all_pages_from<T, A>(
     base_url: &str,
     access: &Access,
@@ -746,16 +669,13 @@ where
     Ok(PagesRead::CutShort(rows))
 }
 
-/// Convex's HTTP API writes every number of a value answer as a float (`2.0`), which an integer
-/// field will not accept; whole numbers become integers again. (JSON text answers are the
-/// server's own `JSON.stringify`, which already writes `2`.)
 fn whole_numbers_as_integers(value: Value) -> Value {
     match value {
         Value::Number(number) => match number.as_f64() {
             Some(float)
                 if number.is_f64()
                     && float.fract() == 0.0
-                    && (i64::MIN as f64..=i64::MAX as f64).contains(&float) =>
+                    && (i64::MIN as f64..i64::MAX as f64).contains(&float) =>
             {
                 Value::from(float as i64)
             }
@@ -770,7 +690,6 @@ fn whole_numbers_as_integers(value: Value) -> Value {
     }
 }
 
-/// The value a function answered, or a [`FunctionError`] saying why it has none.
 fn answer_value(function: &str, answer: QueryResponse) -> Result<Value> {
     let status = answer.function_error_status();
     match answer {
@@ -795,7 +714,6 @@ fn answer_value(function: &str, answer: QueryResponse) -> Result<Value> {
     }
 }
 
-/// The body a query answered, or why it has none.
 fn read_answer<T: DeserializeOwned>(query: Query, answer: QueryResponse) -> Result<T> {
     let value = answer_value(query.function, answer)?;
     match query.body {
@@ -1268,5 +1186,115 @@ mod tests {
                 "{value}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use crate::fuzz_config::{fuzz_config, json_value, powers_of_two, same_numbers};
+    use proptest::prelude::*;
+    use serde_json::json;
+
+    const READ: Query = Query::value("properties:read");
+    const READ_TEXT: Query = Query::text("properties:readText");
+
+    fn holds_no_whole_float_an_integer_holds(value: &Value) -> bool {
+        match value {
+            Value::Number(number) => number.as_f64().is_none_or(|float| {
+                !number.is_f64()
+                    || float.fract() != 0.0
+                    || !(i64::MIN as f64..i64::MAX as f64).contains(&float)
+            }),
+            Value::Array(items) => items.iter().all(holds_no_whole_float_an_integer_holds),
+            Value::Object(fields) => fields.values().all(holds_no_whole_float_an_integer_holds),
+            Value::Null | Value::Bool(_) | Value::String(_) => true,
+        }
+    }
+
+    proptest! {
+        #![proptest_config(fuzz_config())]
+
+        #[test]
+        fn whole_floats_become_the_same_integers_and_nothing_else_changes(value in json_value()) {
+            let read = whole_numbers_as_integers(value.clone());
+            prop_assert!(same_numbers(&value, &read), "{value} read as {read}");
+            prop_assert!(holds_no_whole_float_an_integer_holds(&read), "{read}");
+            prop_assert_eq!(whole_numbers_as_integers(read.clone()), read);
+        }
+
+        #[test]
+        fn a_whole_number_field_reads_its_rounded_value_or_refuses_it(
+            float in prop_oneof![any::<f64>(), powers_of_two()],
+        ) {
+            match whole_number(json!(float)) {
+                Ok(whole) => prop_assert_eq!(i128::from(whole), float.round() as i128),
+                Err(_) => prop_assert!(
+                    !float.is_finite() || float.round().abs() >= i64::MAX as f64,
+                    "{float} refused"
+                ),
+            }
+        }
+
+        #[test]
+        fn any_answer_either_reads_or_fails_without_panicking(
+            envelope in json_value(),
+            value in json_value(),
+            message in ".{0,40}",
+            data in json_value(),
+        ) {
+            if let Ok(answer) = serde_json::from_value::<QueryResponse>(envelope) {
+                let _ = read_answer::<Value>(READ, answer);
+            }
+            let success = || answer(json!({ "status": "success", "value": value }));
+            prop_assert_eq!(
+                read_answer::<Value>(READ, success()).unwrap(),
+                whole_numbers_as_integers(value.clone())
+            );
+            let text = answer(json!({ "status": "success", "value": { "json": value.to_string() } }));
+            prop_assert_eq!(
+                read_answer::<Value>(READ_TEXT, text).unwrap(),
+                serde_json::from_str::<Value>(&value.to_string()).unwrap()
+            );
+            let without_body = answer(json!({ "status": "success", "value": value }));
+            if value.get("json").and_then(Value::as_str).is_none() {
+                prop_assert!(read_answer::<Value>(READ_TEXT, without_body).is_err());
+            }
+            let failed = answer(json!({
+                "status": "error",
+                "errorMessage": message,
+                "errorData": data,
+            }));
+            let expected_status = data
+                .get("status")
+                .and_then(Value::as_f64)
+                .filter(|status| status.fract() == 0.0 && (0.0..=65_535.0).contains(status))
+                .map(|status| status as u16);
+            let error = read_answer::<Value>(READ, failed).unwrap_err();
+            prop_assert_eq!(FunctionError::status_of(&error), expected_status);
+            let reason = data.get("error").and_then(Value::as_str).unwrap_or(&message);
+            prop_assert!(error.to_string().ends_with(reason), "{error}");
+        }
+
+        #[test]
+        fn a_page_reads_back_the_rows_it_carries(
+            rows in prop::collection::vec(any::<u32>(), 0..20),
+            cursor in ".{0,20}",
+            is_done in any::<bool>(),
+        ) {
+            let page: Page = serde_json::from_value(json!({
+                "json": serde_json::to_string(&rows).unwrap(),
+                "cursor": cursor,
+                "isDone": is_done,
+            }))
+            .unwrap();
+            prop_assert_eq!(serde_json::from_str::<Vec<u32>>(&page.json).unwrap(), rows);
+            prop_assert_eq!(page.cursor, cursor);
+            prop_assert_eq!(page.is_done, is_done);
+        }
+    }
+
+    fn answer(value: Value) -> QueryResponse {
+        serde_json::from_value(value).unwrap()
     }
 }

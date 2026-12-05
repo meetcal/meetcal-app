@@ -19,30 +19,12 @@ import { sourcesFailed, type SourceFailure } from '../lib/cronAlerts';
 import { previewPrune, writeThenPrune } from './lib/prune';
 import { recordRow, type RowOutcome, tally } from './lib/recordRows';
 
-/**
- * UMWF masters world records (port of `umwf_records.py`): one published
- * Google Sheet per gender, one tab per masters age group, read as CSV and
- * upserted as record type UMWF. A lift still at 0 ("Standard") is sent as
- * missing, as the Python scraper sent `None`.
- *
- * Each tab read is an exact set: its classes the tab no longer lists (a
- * retired class) are deleted (`ingest.pruneRecords`, for the tabs read only).
- * A tab that fails to download or parse, or parses to no records (its
- * layout changed), is skipped: its age group keeps its stored records.
- * Every other tab is still stored, then the run fails naming the skipped
- * tabs, so the alert fires instead of that age group silently going stale.
- */
-
 type RunResult = { records: UmwfRecord[]; failedTabs: string[]; inserted: number; updated: number; deleted: string[]; pruneRefused?: string };
 
 export const run = internalAction({
-  // `allowShrink`: let the sync clear more stored lifts, or delete more
-  // classes, than it otherwise may (`ingest.upsertRecords`,
-  // `ingest.pruneRecords`), after checking the source by hand.
   args: { dryRun: v.optional(v.boolean()), allowShrink: v.optional(v.boolean()) },
   handler: async (ctx, { dryRun, allowShrink }): Promise<RunResult> => {
     const records: UmwfRecord[] = [];
-    // The tabs read, as the (age, gender) groups whose classes are pruned.
     const groups: { ageCategory: string; gender: string }[] = [];
     const failures: SourceFailure[] = [];
     for (const [baseUrl, sheets, gender] of [
@@ -82,8 +64,6 @@ export const run = internalAction({
         }),
       );
     } catch (error) {
-      // A refused write fails the run with the skipped tabs still named, so
-      // a tab failing alongside it still alerts.
       throw sourcesFailed('umwf: nothing stored', [...failures, { source: 'sync', error: errorMessage(error) }]);
     }
     const { inserted, updated } = tally(result.written);

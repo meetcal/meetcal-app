@@ -10,7 +10,6 @@ import { itemAt } from "@/test-support/checked-access";
 
 const mockGetJson = jest.fn();
 
-// The real API client runs, so its boundary validators see these payloads.
 beforeAll(() => {
   setApiTransportForTests(jsonTransportStub((path, query) => mockGetJson(path, query)));
 });
@@ -18,14 +17,10 @@ afterAll(() => {
   setApiTransportForTests(null);
 });
 
-// The real offline cache runs over the AsyncStorage mock from jest.setup.js.
 beforeEach(async () => {
   await AsyncStorage.clear();
 });
 
-// `nationalRankingsResource` is the only path the screen uses. The removed
-// `fetchNationalRankings` wrapper re-implemented its network-then-cache policy
-// with no caller outside this file.
 describe("nationalRankingsResource", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -61,7 +56,6 @@ describe("nationalRankingsResource", () => {
   });
 
   it("serves the cached rankings for one class and rejects a failed refresh", async () => {
-    // The shape the cache held before it was bounded.
     await AsyncStorage.setItem(
       OFFLINE_CACHE_KEYS.nationalRankings,
       JSON.stringify({

@@ -1,11 +1,3 @@
-//
-//  SnippetViews.swift
-//  MeetCal App Intents
-//
-//  Small SwiftUI snippet views shown by intents via `ShowsSnippetView`.
-//  Styling intentionally mirrors the widget's list rows.
-//
-
 import SwiftUI
 import AppIntents
 
@@ -34,8 +26,6 @@ struct SnippetPlatformChip: View {
     }
 }
 
-/// A generic snippet list: a header + up to N rows of leading chip / title /
-/// subtitle / trailing text.
 struct SnippetRow: Identifiable {
     let id = UUID()
     let leading: String
@@ -57,8 +47,6 @@ struct SnippetListView: View {
     let rows: [SnippetRow]
     let emptyMessage: String
     var systemImage: String = "calendar"
-    /// Set on a premium answer for a user without the entitlement: shows a
-    /// Subscribe button that opens MeetCal on the paywall.
     var subscribeFeature: PremiumFeature? = nil
 
     var body: some View {

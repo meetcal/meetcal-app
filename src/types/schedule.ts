@@ -3,12 +3,7 @@ import type { Platform as PlatformName } from '@/data/types/athletes';
 export type PlatformSlot = {
   platform: PlatformName;
   weightClass: string;
-  platformStartTime?: string; // Optional field for platform-specific start time
-  /**
-   * The weigh-in the meet published for this platform's row ("" when none).
-   * Absent on schedules cached before it was kept per platform; read it
-   * through `platformSessionTimes`.
-   */
+  platformStartTime?: string;
   platformWeighInTime?: string;
 };
 
@@ -16,14 +11,13 @@ export type Session = {
   id: string;
   number: number;
   startTime: string;
-  /** The first platform row's published weigh-in; prefer the platform's own. */
   weighInTime: string;
   platforms: PlatformSlot[];
 };
 
 export type DaySchedule = {
-  date: string;      // Display date (e.g., "Today", "Tomorrow")
-  fullDate: string;  // Actual date (e.g., "2024-03-03")
+  date: string;
+  fullDate: string;
   sessions: Session[];
 };
 

@@ -1,7 +1,3 @@
-/**
- * Sending a meet MeetCal does not cover (from Settings): the form checks
- * what it can, uploads, and says how it went.
- */
 import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import * as DocumentPicker from "expo-document-picker";

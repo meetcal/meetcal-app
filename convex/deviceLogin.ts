@@ -6,51 +6,23 @@ import { isMeetCalToken } from './lib/access';
 import { apiError } from './lib/validation';
 import { recordTokenEvictingTheOldest, signApiToken, tokenRow, tokensConfigured, type IssuedToken } from './apiTokens';
 
-/**
- * Device-code login for the `meetcal` CLI, so it signs in without a browser
- * on its machine: over SSH, on a server, inside an agent's sandbox.
- *
- * 1. `start`: the CLI gets a secret device code and a short user code, and
- *    shows the code with a link to meetcal.app/link (and a QR code of it).
- * 2. The user opens the link on any device, signs in with Clerk, sees which
- *    device is asking (`describe`) and approves or denies it.
- * 3. `poll`: the CLI, polling every `interval` seconds with its device code,
- *    gets a MeetCal-issued token once approved (`apiTokens.ts`), once.
- *
- * Only the device code's hash is stored, so the table alone cannot claim a
- * login. Approving needs a Clerk session; a MeetCal-issued token cannot
- * approve another device. A code lives `DEVICE_LOGIN_TTL_MS`. A collected
- * login stays `collected` until it expires, so a CLI whose answer was lost is
- * told so instead of "expired".
- */
-
 export const DEVICE_LOGIN_TTL_MS = 10 * 60 * 1000;
-/** How often the CLI polls, in seconds. Polling sooner answers `slow_down`. */
 export const DEVICE_LOGIN_POLL_INTERVAL_S = 5;
 const POLL_TIMER_JITTER_MS = 1000;
 export const MAX_DEVICE_NAME_LENGTH = 64;
-/** Expired logins one `start` deletes. */
 export const DEVICE_LOGIN_PRUNE_BATCH = 20;
-/** Where the user approves a login; `DEVICE_LOGIN_URL` points dev elsewhere. */
 export const DEFAULT_VERIFICATION_URL = 'https://meetcal.app/link';
-/**
- * User-code letters: consonants only, so a code spells no words and has no
- * 0/O or 1/I to confuse. Eight of them: 20^8 codes.
- */
 export const USER_CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
 export const USER_CODE_LENGTH = 8;
 
-/** A user code as typed (any case, spaces, the dash), as stored: `WXYZBCDF`. */
 export function normalizeUserCode(code: string): string {
   return code.toUpperCase().replace(/[^A-Z]/g, '');
 }
 
-/** A stored user code as shown: `WXYZ-BCDF`. */
 export function formatUserCode(code: string): string {
   return `${code.slice(0, 4)}-${code.slice(4)}`;
 }
 
-/** A user code from random bytes, without modulo bias (bytes past the last whole multiple are skipped). */
 export function userCodeFrom(bytes: Uint8Array): string | null {
   const limit = 256 - (256 % USER_CODE_ALPHABET.length);
   let code = '';
@@ -62,14 +34,12 @@ export function userCodeFrom(bytes: Uint8Array): string | null {
   return null;
 }
 
-/** The Clerk user, refusing anonymous callers and MeetCal-issued tokens (401). */
 async function requireClerkUser(ctx: Pick<QueryCtx, 'auth'>): Promise<string> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity || isMeetCalToken(identity)) throw apiError(401, 'unauthorized');
   return identity.subject;
 }
 
-/** The unexpired login on `userCode`, in any state. An expired one not yet pruned may hold the same code. */
 const openLogin = async (ctx: QueryCtx, userCode: string, now: number) => {
   const code = normalizeUserCode(userCode);
   if (code.length !== USER_CODE_LENGTH) return null;
@@ -85,7 +55,6 @@ const pendingLogin = async (ctx: QueryCtx, userCode: string, now: number) => {
   return row?.status === 'pending' ? row : null;
 };
 
-/** Records a new login; false when its user code is taken by one in progress (the caller draws again). */
 export const create = internalMutation({
   args: { deviceCodeHash: v.string(), userCode: v.string(), deviceName: v.string(), now: v.number() },
   handler: async (ctx, { deviceCodeHash, userCode, deviceName, now }): Promise<boolean> => {
@@ -111,11 +80,6 @@ export const create = internalMutation({
   },
 });
 
-/**
- * Starts a login for the device named `deviceName` (shown to the user when
- * they approve). Answers `{ deviceCode, userCode, verificationUrl, expiresAt,
- * interval }`; `deviceCode` is the CLI's secret, `userCode` is for the user.
- */
 export const start = action({
   args: { deviceName: v.string() },
   handler: async (
@@ -124,7 +88,6 @@ export const start = action({
   ): Promise<{ deviceCode: string; userCode: string; verificationUrl: string; expiresAt: number; interval: number }> => {
     const deviceName = args.deviceName.trim().slice(0, MAX_DEVICE_NAME_LENGTH);
     if (deviceName === '') throw apiError(400, 'deviceName is required');
-    // Fails before the user approves anything, not after.
     if (!tokensConfigured()) throw apiError(503, 'sign-in tokens are not configured');
     const deviceCode = randomHex(32);
     const deviceCodeHash = await sha256Hex(deviceCode);
@@ -208,7 +171,6 @@ export const poll = action({
   },
 });
 
-/** The login waiting on `userCode`, for the approve page: `{ deviceName, createdAt, expiresAt }`, or null. */
 export const describe = query({
   args: { userCode: v.string() },
   handler: async (ctx, { userCode }) => {
@@ -218,7 +180,6 @@ export const describe = query({
   },
 });
 
-/** Approves the login waiting on `userCode` for the signed-in user. 404 when none is waiting. */
 export const approve = mutation({
   args: { userCode: v.string() },
   handler: async (ctx, { userCode }) => {
@@ -235,12 +196,6 @@ export const approve = mutation({
   },
 });
 
-/**
- * Turns down the login on `userCode`: one still waiting, or one this user
- * approved whose token the CLI has not collected yet (second thoughts in
- * another tab). The CLI is told. 404 when there is nothing left to turn down:
- * the code expired, or the CLI already has its token.
- */
 export const deny = mutation({
   args: { userCode: v.string() },
   handler: async (ctx, { userCode }) => {

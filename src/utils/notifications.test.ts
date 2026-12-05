@@ -17,8 +17,6 @@ jest.mock("expo-notifications", () => ({
 }));
 
 
-// Required, not imported: the module registers its handler at load, and an
-// import would be hoisted above the mock functions it calls.
 const {
   ANDROID_NOTIFICATION_CHANNEL_ID,
   cancelNotification,
@@ -82,9 +80,6 @@ describe("scheduleNotification", () => {
   });
 
   it("delivers on the Android channel the settings screens create", async () => {
-    // expo-notifications routes a channel-less trigger to its fallback
-    // "Miscellaneous" channel, so the MAX-importance "default" channel the
-    // app registers (vibration, light, heads-up) would never carry a reminder.
     await scheduleNotification("t", "b", new Date(NOW + 60_000), "sess-4");
     expect(ANDROID_NOTIFICATION_CHANNEL_ID).toBe("default");
     expect(lastRequest().trigger.channelId).toBe(ANDROID_NOTIFICATION_CHANNEL_ID);
@@ -109,7 +104,6 @@ describe("scheduleNotification", () => {
       date: "2026-06-20",
     });
 
-    // What a tap on the notification hands the router.
     const link = getNotificationDeepLink(lastRequest().content.data);
     expect(link).not.toBeNull();
     const href = normalizeDeepLinkHref(link!);

@@ -258,3 +258,84 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use crate::fuzz_config::fuzz_config;
+    use proptest::prelude::*;
+
+    fn decoded(encoded: &str) -> Option<String> {
+        let mut bytes = Vec::new();
+        let mut rest = encoded.as_bytes();
+        while let [first, tail @ ..] = rest {
+            if *first == b'%' {
+                let hex = std::str::from_utf8(tail.get(..2)?).ok()?;
+                bytes.push(u8::from_str_radix(hex, 16).ok()?);
+                rest = tail.get(2..)?;
+            } else {
+                bytes.push(*first);
+                rest = tail;
+            }
+        }
+        String::from_utf8(bytes).ok()
+    }
+
+    proptest! {
+        #![proptest_config(fuzz_config())]
+
+        #[test]
+        fn every_choice_set_survives_the_address_and_blank_ones_are_left_out(
+            choices in prop::collection::vec(("[a-z]{1,8}", ".{0,16}"), 0..5),
+        ) {
+            let params: Vec<(&str, &str)> =
+                choices.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
+            let written = address("/rankings", &params);
+            let expected: Vec<(String, String)> = choices
+                .iter()
+                .filter(|(_, value)| !value.trim().is_empty())
+                .map(|(name, value)| (name.clone(), value.trim().to_owned()))
+                .collect();
+            let Some((path, query)) = written.split_once('?') else {
+                prop_assert_eq!(written, "/rankings");
+                prop_assert!(expected.is_empty());
+                return Ok(());
+            };
+            prop_assert_eq!(path, "/rankings");
+            let read: Vec<(String, String)> = query
+                .split('&')
+                .map(|pair| {
+                    let (name, value) = pair.split_once('=').unwrap();
+                    (name.to_owned(), decoded(value).unwrap())
+                })
+                .collect();
+            prop_assert_eq!(read, expected);
+            let unreserved = query
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-_.~%=&".contains(&byte));
+            prop_assert!(unreserved, "{}", query);
+        }
+
+        #[test]
+        fn a_change_keeps_every_other_choice_and_sets_its_own(
+            current in prop::collection::btree_map("[a-c]{1,2}", "[a-z]{0,4}", 0..5),
+            changes in prop::collection::btree_map("[a-d]{1,2}", "[a-z]{0,4}", 0..4),
+        ) {
+            let current: Vec<(String, String)> = current.into_iter().collect();
+            let changes: Vec<(&str, &str)> =
+                changes.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
+            let changed = with_changes(&current, &changes);
+            for (name, value) in &changed {
+                let from_change = changes.iter().find(|(changed, _)| changed == name).map(|(_, new)| *new);
+                let from_current = current.iter().find(|(kept, _)| kept == name).map(|(_, old)| old.as_str());
+                prop_assert_eq!(Some(value.as_str()), from_change.or(from_current));
+            }
+            for (name, _) in current.iter() {
+                prop_assert_eq!(changed.iter().filter(|(kept, _)| kept == name).count(), 1);
+            }
+            for (name, _) in &changes {
+                prop_assert_eq!(changed.iter().filter(|(set, _)| set == name).count(), 1);
+            }
+        }
+    }
+}

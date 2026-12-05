@@ -1,7 +1,3 @@
-/**
- * Filter and sort options say which one is selected to VoiceOver/TalkBack,
- * not only with blue text and a checkmark.
- */
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import FilterModalOptions from "@/components/ui/filters/FilterModalOptions";

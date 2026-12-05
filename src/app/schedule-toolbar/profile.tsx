@@ -101,7 +101,6 @@ export default function ProfileScreen() {
   const accountSheet = useAccountSheetCleanup();
   const [isClearingCache, setIsClearingCache] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
-  // State lags a fast double tap; the ref doesn't.
   const signOutInFlight = useRef(false);
   const insets = useSafeAreaInsets();
   const {
@@ -128,10 +127,7 @@ export default function ProfileScreen() {
     signOutInFlight.current = true;
     setIsSigningOut(true);
     try {
-      // Clerk first: a failed sign-out must leave the offline sign-in hint.
       await signOutThenForgetHint(signOut, clearAuthCache);
-      // Pop back to the running tabs; `replace` stacked a second tabs
-      // navigator over the first.
       router.dismissTo("/(tabs)/(index)");
     } catch (err) {
       console.error("Error signing out:", err);
@@ -163,11 +159,6 @@ export default function ProfileScreen() {
       },
     ]);
   };
-  // Signed out from inside Clerk's account screen: Clerk already ended the
-  // session, so only the app's own auth cache and route are left to reset.
-  // The sign-out may be an account deletion (from the warning or from Edit
-  // Profile, which opens the same screen): the device's copy of that user's
-  // saved sessions and queued writes goes too (#250).
   const { signedOut: clearAccountSheetUser } = accountSheet;
   const handleSignedOutInAccount = useCallback(() => {
     void clearAccountSheetUser()
@@ -185,8 +176,6 @@ export default function ProfileScreen() {
       user,
     });
 
-    // No mail app (or none configured) rejects: say where to write instead
-    // of leaving the button looking dead.
     Linking.openURL(url).catch((err) => {
       console.warn("[Profile] Could not open the feedback email", err);
       Alert.alert(NO_MAIL_APP_ALERT.title, NO_MAIL_APP_ALERT.message);
@@ -247,8 +236,6 @@ export default function ProfileScreen() {
 
         <View style={[styles.card, { backgroundColor: colors.card }]}>
           <NotificationSettings
-            // Not "free": before the first answer `subscriptionType` is null,
-            // and a subscriber was shown the upgrade prompt.
             subscriptionStatus={subscriptionType ?? "unknown"}
             requireAuth={requireAuth}
             router={router}

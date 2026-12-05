@@ -11,10 +11,6 @@ import {
 } from "@/lib/database/offline-cache";
 
 const mockMemory = new Map<string, string>();
-/**
- * While set, a read takes its value when it is issued but resolves only once
- * the gate opens: a read-modify-write still parsing an old copy.
- */
 let mockReadGate: Promise<void> | null = null;
 
 jest.mock("@react-native-async-storage/async-storage", () => ({
@@ -171,8 +167,6 @@ describe("bounded browse caches", () => {
   });
 
   it("overlapping writes to one cache keep both entries", async () => {
-    // Switching class A -> class B while A's request is still running: both
-    // persist into the same blob, and the second must read the first's entry.
     await Promise.all([
       writeBoundedCacheEntry(KEY, "a", "A", 5),
       writeBoundedCacheEntry(KEY, "b", "B", 5),
@@ -192,7 +186,6 @@ describe("bounded browse caches", () => {
     });
     const write = writeBoundedCacheEntry(cacheKey, "new", "in flight", 5);
     const clear = clearBrowseCaches();
-    // Let the clear run as far as it can before the write's read returns.
     await new Promise((resolve) => setImmediate(resolve));
     openGate();
     await Promise.all([write, clear]);

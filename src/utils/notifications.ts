@@ -1,57 +1,21 @@
 import { isRecord } from '@/lib/is-record';
 import * as Notifications from 'expo-notifications';
-// Named import: eslint-plugin-import cannot see enums re-exported through
-// expo-notifications' nested `export *` chain on the namespace object.
 import { AndroidImportance } from 'expo-notifications';
 import { Platform } from 'react-native';
 
 import { createSessionDetailsDeepLink } from '@/utils/deepLinks';
 import { devLog } from '@/lib/logger';
 
-/**
- * AsyncStorage key for the "notify me about saved sessions" preference.
- * Onboarding, profile settings and `useSavedSessions` all read/write it, so it
- * lives here rather than as a literal in each of them.
- */
 export const NOTIFICATION_ENABLED_KEY = '@notification_enabled';
 
-/**
- * AsyncStorage key set once the OS notification permission prompt has been
- * shown (onboarding or the Profile switch). Whether the user allowed it is
- * the OS's to say; whether reminders are on is `NOTIFICATION_ENABLED_KEY`.
- */
 export const NOTIFICATION_PROMPT_SHOWN_KEY = 'hasCheckedNotifications';
 
-/**
- * The Android channel every reminder is delivered on, created by
- * `ensureReminderChannel` with `AndroidImportance.MAX`, vibration and a light.
- * A trigger that names a channel that does not exist lands on
- * expo-notifications' fallback "Miscellaneous" channel instead, which is
- * created at default importance and so shows no heads-up banner. Ignored on
- * iOS.
- *
- * The id stays `default`: installs that already have it (created by earlier
- * builds at the same importance) keep the user's choices for it, and only its
- * name changes. Android lets an app rename a channel, never raise its
- * importance, so a new id would gain nothing.
- */
 export const ANDROID_NOTIFICATION_CHANNEL_ID = 'default';
 
-/** The channel's name in Android's notification settings. */
-export const ANDROID_NOTIFICATION_CHANNEL_NAME = 'Session reminders';
+const ANDROID_NOTIFICATION_CHANNEL_NAME = 'Session reminders';
 
 let reminderChannelReady: Promise<void> | null = null;
 
-/**
- * Create (or rename) the reminders channel. Run once at startup and awaited
- * before every reminder and permission prompt, so it exists however the user
- * reached reminders. It used to be created only by onboarding's Done button
- * and the Profile switch, so a subscriber who backed out of onboarding and
- * never opened Profile had reminders posted to the fallback channel. On
- * Android 13+ a channel must also exist before the permission prompt shows.
- * Calling it for an existing channel only updates its name. A failure is
- * logged and retried on the next call; it never fails a caller.
- */
 export function ensureReminderChannel(): Promise<void> {
   if (Platform.OS !== 'android') return Promise.resolve();
   reminderChannelReady ??= Notifications.setNotificationChannelAsync(
@@ -72,7 +36,6 @@ export function ensureReminderChannel(): Promise<void> {
   return reminderChannelReady;
 }
 
-/** Forget the created channel. For tests. */
 export function resetReminderChannelForTests(): void {
   reminderChannelReady = null;
 }
@@ -100,21 +63,6 @@ type SessionNotificationData = {
   date?: string;
 };
 
-/**
- * Schedule a local notification for `trigger`, an instant on the device's
- * clock (the OS fires by it).
- *
- * A wall-clock (`DATE`) trigger at that instant, since the caller already
- * has one (`fireAtMs`), rather than a delay worked out from it.
- *
- * The trigger type does not decide exactness. On Android either type
- * becomes one RTC alarm, and expo-notifications makes it exact
- * (`setExactAndAllowWhileIdle`, which fires on time in Doze) only while the
- * app holds `SCHEDULE_EXACT_ALARM` (declared in app.config.js). Without the
- * permission, which is denied by default for new installs on Android 14+,
- * the alarm is inexact (`setAndAllowWhileIdle`) and Android may defer it,
- * by longer in Doze. See `lib/exact-alarms.ts`.
- */
 export async function scheduleNotification(
   title: string,
   body: string,
@@ -163,13 +111,11 @@ export async function cancelNotification(identifier: string) {
   }
 }
 
-/** A pending local notification: its identifier and its content's `data`. */
 export interface ScheduledNotificationSummary {
   identifier: string;
   data: Record<string, unknown>;
 }
 
-/** Every local notification still waiting to fire. */
 export async function listScheduledNotifications(): Promise<ScheduledNotificationSummary[]> {
   const requests = await Notifications.getAllScheduledNotificationsAsync();
   return requests.map((request) => {

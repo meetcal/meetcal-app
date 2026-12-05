@@ -10,9 +10,9 @@ bun run test:coverage
 bun .codex/skills/review-code-performance-tests/scripts/report-coverage-gaps.ts
 ```
 
-CI (`.github/workflows/ci.yml`) runs lint, typecheck, Jest coverage, and the coverage-gap inventory with the Bun version pinned in `mise.toml`. The `test` script is watch mode and is not the CI gate.
+CI (`.github/workflows/ci.yml`) runs the comment check, lint, both typechecks, unused exports, chaos coverage, Jest coverage, the Convex simulation and the coverage-gap inventory with the Bun version pinned in `mise.toml`. The `test` script is watch mode and is not the CI gate.
 
-For local PR verification, run `mise run check`. It uses the pinned Bun and Node versions and runs the suites the branch changes need (`scripts/check/plan.ts`): the app suite (lint, typecheck, Jest coverage, and the coverage-gap report) for app and `convex/` changes, and the website's and CLI's Cargo format, clippy and tests for `web/` and `cli/`. Documentation, workflows and skills alone run nothing; the gate's own files, `mise.toml`, and any path it cannot classify run everything. `mise run check -- --plan` prints the selection; `-- --all` runs every suite. The gate holds a lock in the git common directory (`scripts/check-lock.ts`, ported from Atlas), so gates in several worktrees queue instead of exhausting memory; a lock left by a process that died is reclaimed. The report is an inventory to inspect for changed auth, API, and timezone code; it is not a percentage target. `mise run app:test` runs the faster Jest CI suite while iterating, under the same lock. Maestro is a separate device smoke check.
+For local PR verification, run `mise run check`. It uses the pinned Bun and Node versions and runs the suites the branch changes need (`scripts/check/plan.ts`): the comment check for any change but documentation; a dependency audit for each manifest that changes (`bun audit` with the exceptions named in `JS_AUDIT_EXCEPTIONS`, and `cargo audit` in `web/` and `cli/`); the app suite (lint, typecheck, unused exports, chaos coverage, Jest coverage, the Convex simulation and the coverage-gap report) for app and `convex/` changes; and the website's and CLI's Cargo format, clippy and tests for `web/` and `cli/`. Documentation alone runs nothing; workflows and skills run only the comment check; the gate's own files, `mise.toml`, and any path it cannot classify run everything. `mise run check -- --plan` prints the selection; `-- --all` runs every suite. The gate holds a lock in the git common directory (`scripts/check-lock.ts`, ported from Atlas), so gates in several worktrees queue instead of exhausting memory; a lock left by a process that died is reclaimed. The report is an inventory to inspect for changed auth, API, and timezone code; it is not a percentage target. `mise run app:test` runs the faster Jest CI suite while iterating, under the same lock. Maestro is a separate device smoke check.
 
 ### Device time zone
 
@@ -47,16 +47,24 @@ Name them `<module>.property.test.ts` and `<module>.chaos.test.ts`, next to the 
 
 To watch the real app degrade under the same transport faults on a simulator, set `DEV_CONFIG.CHAOS` in `src/config/development.ts` (documented there): a development build then fails a share of backend calls at random and logs each fault as `[chaos]`. It never touches a release build, Maestro runs, the server-clock sample or a transport installed with `setApiTransportForTests`.
 
-Each run uses fast-check's 100 cases and a fresh seed, so the gate keeps exploring. A failure prints the shrunk counterexample with its seed and path; replay it exactly, then keep the counterexample as an example test next to the property:
+The gate runs every property on one fixed seed and 100 cases (`GATE_SEED` and `GATE_RUNS` in `jest/fast-check-config.js`), so a rerun checks the same cases and a red gate is always reproducible. Exploration runs apart from the gate: `FC_SEED=random` draws a fresh seed, and `mise run fuzz` runs the property and chaos suites at 5,000 cases on one, then the Convex simulation (`mise run chaos`). A failure prints the shrunk counterexample with its seed and path; replay it exactly, then keep the counterexample as an example test next to the property:
 
 ```sh
 FC_SEED=<seed> FC_PATH=<path> bunx jest --ci --watchman=false src/utils/timezone.property.test.ts
-FC_NUM_RUNS=5000 bunx jest --ci --watchman=false --testPathPatterns '\.(property|chaos)\.test'
+FC_SEED=random FC_NUM_RUNS=5000 bunx jest --ci --watchman=false --testPathPatterns '\.(property|chaos)\.test'
 ```
+
+The CLI and the website run the same policy in Rust with [proptest](https://proptest-rs.github.io/proptest/). Their properties are `mod properties` blocks beside the code they check (`web/src/utils/api/properties.rs` for the website's API decoding), and each takes its config from `fuzz_config()` in `cli/src/fuzz_config.rs`, which the website's tests compile through `#[path]`, so both crates read the same seed and case count. `cargo test` runs each property on the gate seed with 100 cases; `FC_SEED=random` draws one fresh seed per test binary and `FC_NUM_RUNS` sets the depth, and `mise run fuzz` runs both crates at 5,000 cases in release mode after the Jest and Convex suites. A failure prints `FC_SEED=<n>` with proptest's shrunk input; the seed alone replays it (`FC_SEED=<n> mise exec -- cargo test --lib properties` from `cli/` or `web/`).
 
 A model-based test (`fc.commands`, as in `src/lib/saved-sessions-outbox.chaos.test.ts`) shrinks by which of its commands ran, so a shrunk counterexample (a path with a `:`) also needs the `replayPath="..."` printed at its end: `FC_SEED=<seed> FC_PATH=<path> FC_REPLAY_PATH=<replayPath> bunx jest ...`. Without it the replay builds a different case and passes.
 
-`FC_NUM_RUNS` above 100 also raises Jest's per-test timeout in proportion (`jest.setup.js`), so a deep local run is not cut off at 5s. `.github/workflows/fuzz-nightly.yml` runs the property and chaos suites at 2,000 cases each every night and opens an issue when one fails.
+`FC_NUM_RUNS` above 100 also raises Jest's per-test timeout in proportion (`jest.setup.js`), so a deep local run is not cut off at 5s. `.github/workflows/fuzz-nightly.yml` runs the property and chaos suites at 2,000 cases on a random seed every night and opens an issue when one fails.
+
+### Convex simulation
+
+`convex-tests/chaos/` runs real Convex functions in convex-test's in-memory backend under Vitest (edge-runtime) with a fake clock: `bun run test:simulation`. Each suite has fast-check choose the order in which writes, scheduled jobs, clock jumps, injected failures and a second concurrent action happen, including between the steps of a running action (`withActionSteps` in `world.ts`), and checks invariants after every step. `viewsRefresh.chaos.integration.test.ts` checks that every view `readFreshView` would serve equals what `views:rebuildAll` builds from the same rows, that histories and summaries match `lifting_results` after every step, and that everything converges once jobs drain. `entitlements.chaos.integration.test.ts` checks that a stored entitlement is RevenueCat's answer at its newest completed ask and that a deleted user is never brought back. The gate runs 30 cases on the fixed seed; `mise run chaos` runs 200 on a random one, and `.github/workflows/chaos-nightly.yml` runs 300 every night and opens an issue with the seed and path to replay (`FC_SEED=<seed> FC_PATH=<path> bun run test:simulation <suite>`). Jest ignores the folder.
+
+`scripts/chaos-coverage.ts` fails when a Convex mutation is neither driven by a simulation suite nor listed in `scripts/chaos-coverage-exemptions.json` with a reason, or when an entry there is stale. Cover a mutation by driving it from a suite and deleting its entry; never add one to get green.
 
 Risk cases that belong in unit tests:
 
@@ -64,6 +72,22 @@ Risk cases that belong in unit tests:
 - Auth cache and saved-session payloads
 - Meet timezone conversion (DST, invalid clock strings)
 - Error propagation from `MeetCalApiError` vs timeout vs 404
+
+## Lint
+
+Oxlint lints the app, `convex/`, the tests and the scripts (`oxlint.config.ts`, with `--type-aware` for the promise and exhaustiveness rules); the `lint` script names every path it reads, and `comment-policy.cjs` keeps that list. MeetCal's own rules are ESLint-style rule modules loaded as Oxlint JS plugins: `comment-policy.cjs` (no comments), `lint-casts.cjs` (no cast through `unknown`, no cast of `JSON.parse`), `lint-layers.cjs` (`src/lib` and `src/utils` import no UI layer) and `lint-request-timeouts.cjs` (no whole-request timeout). Write a new rule as a named rule with node visitors in the module that owns its topic, never as a selector string, and give it a planted violation and a clean twin in `scripts/lint/rule-corpus.test.ts`, which lints probe files through the real config. A suppression names the Oxlint rule id with its reason: `// oxlint-disable-next-line react/exhaustive-deps -- why`.
+
+The comment rule covers what Oxlint lints; `scripts/comments/run-comment-check.ts` covers every other tracked file (Rust, Swift, Kotlin, YAML, TOML, shell, CSS, markup, ignore files and the JavaScript and TypeScript Oxlint does not read). Allowed: a suppression with a reason, `@ts-expect-error` with a reason, `/// <reference>`, a shebang, a Jest `@jest-environment` docblock, a Rust `// SAFETY:` directly above `unsafe`, and the generated files in `commentPolicyExemptPaths`.
+
+knip (`bun run test:exports`, `knip.json`) fails on an export nothing imports. A test that reaches a module through `require()` is invisible to it; those modules are listed under `ignoreIssues`.
+
+## Git hooks
+
+`mise run setup` installs a pre-commit and a pre-push hook (`scripts/hooks/install-git-hooks.ts`) ahead of Entire's hooks in the shared hooks directory. Both run `scripts/hooks/run-git-hook.ts`, which takes its checks from the gate's own plan (`HOOK_GATE_STEPS` in `scripts/hooks/git-hooks.ts` names which), so they fail where `mise run check` would: pre-commit lints the staged JavaScript and TypeScript and runs the comment check and Rust formatting; pre-push adds lint, both typechecks, unused exports and chaos coverage. Tests and builds stay in the gate. Never pass `--no-verify` to get past a failing hook: fix what it reports.
+
+## Mutation testing
+
+`mise run mutation` mutates the high-risk modules listed in `scripts/mutation/targets.ts` (areas: access, time, api, backend) with Stryker, running only each module's listed Jest tests, and fails when a module scores below its floor in `scripts/mutation/floors.json`. Name an area (`mise run mutation -- access`) or one module (`bun scripts/mutation/run.ts --module convex/lib/access.ts`) to run less; `MUTATION_CONCURRENCY` sets the workers (default 2). Every run judges each mutant afresh (no incremental cache, which kept stale survivors). Floors only rise: after adding tests, run with `--write-floors` and commit the new floors; never lower one. Reports land in `reports/mutation/` (HTML and JSON). The weekly Mutation workflow (`.github/workflows/mutation.yml`) runs every area and opens one `mutation` issue per module below its floor, listing its surviving mutants.
 
 ## Wire fixtures
 

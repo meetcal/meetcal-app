@@ -36,8 +36,6 @@ beforeEach(() => {
 });
 
 describe("ExpandedIdProvider", () => {
-  // Before: every mounted row read the expanded id from context and
-  // re-rendered on every tap (20 of 20 here, both to open and to switch).
   it("re-renders only the rows whose expanded state changes", () => {
     const tree = mountRows();
 

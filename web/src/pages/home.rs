@@ -92,10 +92,6 @@ pub fn InteractionSection() -> impl IntoView {
     }
 }
 
-/// The CLI's install commands, as `cli/README.md` gives them. The CLI lives in
-/// this repository's `cli/`; the old meetcal-cli repository is archived (#240).
-/// The Cargo command pins the latest release, so each CLI release bumps its
-/// tag here too (`cli/docs/releasing.md`).
 const HOMEBREW_INSTALL: &str = "brew tap meetcal/tap && brew install meetcal";
 const CARGO_INSTALL: &str = "cargo install --locked --git https://github.com/meetcal/meetcal-app.git --tag cli-v4.0.1 meetcal";
 
@@ -211,8 +207,6 @@ pub fn ReviewsSection() -> impl IntoView {
     }
 }
 
-/// The marquee's screenshots: 440 px wide WebP exports, twice the 220 px they
-/// are shown at.
 const SCREENSHOTS: [&str; 10] = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"];
 const SCREENSHOT_WIDTH: u32 = 220;
 const SCREENSHOT_HEIGHT: u32 = 478;
@@ -279,7 +273,6 @@ mod tests {
     #[test]
     fn cli_install_commands_match_the_cli_readme() {
         let readme = include_str!("../../../cli/README.md");
-        // The README gives the Homebrew command as two lines; the page joins them.
         for command in HOMEBREW_INSTALL.split(" && ").chain([CARGO_INSTALL]) {
             assert!(
                 readme.lines().any(|line| line == command),
@@ -299,14 +292,12 @@ mod tests {
             assert!(src.ends_with(".webp"), "{src}");
             let path = format!("{}/public{src}", env!("CARGO_MANIFEST_DIR"));
             let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
-            // A thumbnail export, not a full-size screenshot (#204).
             assert!(bytes.len() < 60_000, "{path} is {} bytes", bytes.len());
         }
     }
 
     #[test]
     fn screenshot_size_keeps_the_exports_aspect_ratio() {
-        // The exports are 440 x 957: twice the displayed 220 x 478.
         assert_eq!(SCREENSHOT_WIDTH * 2, 440);
         assert!((SCREENSHOT_HEIGHT * 2).abs_diff(957) <= 1);
     }

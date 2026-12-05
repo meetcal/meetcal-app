@@ -14,7 +14,6 @@ import { adaptiveKey, ADAPTIVE_VIEW_ARGS, MEET_PART_SOURCES, meetKey, meetSessio
 import { deleteView, deleteViewsWithPrefix, jsonChunks, snapshotVersions, textChunks, writeView, type SourceTable, type SourceVersion, viewKeysWithPrefix as keysWithPrefix } from '../lib/views';
 import { clubLabels, clubSpellingGroups } from '../lib/clubs';
 
-/** Timelines keep this many years of results; year bests look back one. */
 const TIMELINE_YEARS = 3;
 
 const natArgs = { federation: v.string(), ageCategory: v.string() };
@@ -49,7 +48,6 @@ async function readNat(ctx: ActionCtx, args: { federation: string; ageCategory: 
   }
 }
 
-/** Live reference computation for parity, paged independently of stored views. */
 export const computeNat = internalAction({
   args: natArgs,
   returns: v.object({ chunks: v.array(v.string()), sources: sourceVersions }),
@@ -77,7 +75,6 @@ export const buildNat = internalAction({
   },
 });
 
-/** Schedule, start lists, package sections and roster keys of one meet. */
 export const buildMeet = internalMutation({
   args: { meet: v.string() },
   handler: async (ctx, { meet }) => {
@@ -98,11 +95,8 @@ export const buildMeet = internalMutation({
       const staticText = packageStaticText(toApiMeet(meetRow), schedule, roster.map(packageAthlete), results);
       await writeView(ctx, meetKey(meet, 'package_static'), textChunks(staticText), pick('package_static'), { text: true });
     } else {
-      // No meet row, no package (a 404): nothing to serve.
       await deleteViewsWithPrefix(ctx, meetKey(meet, 'package_static'));
     }
-    // Per-session start lists: cleared first, so a session that no longer
-    // exists leaves no view behind to be served.
     await deleteViewsWithPrefix(ctx, meetSessionPrefix(meet));
     const bySession = new Map<number, ReturnType<typeof athletesWithSessions>>();
     for (const row of athletesWithSessions(roster)) {
@@ -124,10 +118,6 @@ function yearsAgo(years: number): string {
   return isoDateOf(now.getTime());
 }
 
-/**
- * Each roster athlete's results since the horizon (the view's `meta`), for
- * year bests; a query asking about an earlier window computes live instead.
- */
 export const buildMeetTimelines = internalMutation({
   args: { meet: v.string() },
   handler: async (ctx, { meet }) => {
@@ -148,20 +138,6 @@ export const buildMeetTimelines = internalMutation({
   },
 });
 
-/**
- * Every result's club-stats row, and each club's distinct athlete count
- * (`statsViewItems`: the counts, then one item per row, so a national meet's
- * rows can span chunks), so one meet serves every club's summary. Its `meta`
- * is the latest finisher date, which tells a refresh which result changes
- * cannot reach it.
- *
- * Built by `buildStats`: each finisher's previous best reads their earlier
- * results, which for a national meet is more documents than one transaction
- * may read, so those are read in batches first (`statsPreviousBests`) and
- * this mutation only assembles and writes. `sources` is the snapshot taken
- * before the first of those reads, so data written meanwhile leaves the view
- * stale for the next refresh rather than silently mixed in.
- */
 export const buildMeetStats = internalMutation({
   args: {
     meet: v.string(),
@@ -183,7 +159,6 @@ export const buildMeetStats = internalMutation({
   },
 });
 
-/** The stats view's source snapshot, then the previous bests it needs. */
 export const statsBuildPlan = internalQuery({
   args: { meet: v.string() },
   handler: async (ctx, { meet }) => {
@@ -192,17 +167,11 @@ export const statsBuildPlan = internalQuery({
   },
 });
 
-/** Previous bests of up to STATS_PREVIOUS_BEST_BATCH athletes. */
 export const statsPreviousBests = internalQuery({
   args: { wanted: v.array(v.object({ key: v.string(), before: v.string(), lifter: v.optional(v.union(v.string(), v.null())) })) },
   handler: async (ctx, { wanted }) => await previousBests(ctx, wanted),
 });
 
-/**
- * Athletes per `statsPreviousBests` call. A veteran has a few dozen earlier
- * results and most finishers a handful, so a batch stays well under Convex's
- * per-transaction document read limit.
- */
 const STATS_PREVIOUS_BEST_BATCH = 200;
 
 export async function buildStats(ctx: ActionCtx, meet: string): Promise<void> {
@@ -256,19 +225,12 @@ export const storeClubs = internalMutation({
   args: { clubs: v.array(v.string()), sources: v.array(v.object({ table: v.string(), version: v.number() })) },
   returns: v.null(),
   handler: async (ctx, { clubs, sources }) => {
-    // One label per club, and every spelling of each (#363).
     await writeView(ctx, REF_VIEWS.clubs, jsonChunks(clubLabels(clubs)), sources);
     await writeView(ctx, REF_VIEWS.club_spellings, jsonChunks(clubSpellingGroups(clubs)), sources);
     return null;
   },
 });
 
-/**
- * One index seek per distinct club exceeded the system-operation timeout in
- * a single mutation. Read bounded pages, then publish once all succeeded.
- * Keep the first page's version: a roster write during the scan must leave
- * this view stale so the next refresh rebuilds it.
- */
 export const buildClubs = internalAction({
   args: {},
   returns: v.null(),
@@ -293,7 +255,6 @@ async function readClubs(ctx: ActionCtx): Promise<{ clubs: string[]; sources: So
   return { clubs, sources };
 }
 
-/** `GET /clubs` computed live, paged like the builder, for parity. JSON text: the list is unbounded. */
 export const computeClubs = internalAction({
   args: {},
   returns: v.string(),
@@ -309,7 +270,6 @@ export const buildWso = internalMutation({
     for (const wso of wsos) {
       await writeView(ctx, wsoKey(wso), jsonChunks(await computeWsoRows(ctx, wso)), sources);
     }
-    // A WSO gone from the table leaves no view to be served as fresh.
     const current = new Set(wsos.map(wsoKey));
     for (const key of await keysWithPrefix(ctx, 'wso|')) {
       if (!current.has(key)) await deleteView(ctx, key);

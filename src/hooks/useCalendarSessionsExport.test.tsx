@@ -57,7 +57,6 @@ async function settle() {
   });
 }
 
-/** Runs the export and presses "Add" on the confirmation. */
 async function confirmExport(sessions: CalendarSession[], skipped?: number) {
   act(() => hook.exportSessions(sessions, { skipped }));
   const buttons = itemAt(jest.mocked(Alert.alert).mock.calls, 0)[2] ?? [];

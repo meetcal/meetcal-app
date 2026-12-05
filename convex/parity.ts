@@ -38,18 +38,6 @@ import { compareBytes } from './lib/sort';
 import { liveAthletesJson, livePackageJson, liveSessionsJson } from './meets';
 import { answerBests, answerByNames, answerRecent } from './results';
 
-/**
- * Parity between the fast paths (views, history documents) and the live
- * computations they replace, on the deployment's own data:
- *
- *   npx convex run parity:run '{"meets": 60, "classes": 60}'
- *
- * Each check runs the public query as a client would and the live
- * computation (the port of the Rust route's SQL) directly, and compares the
- * parsed answers. Run it after a rebuild; it reads a lot, so not on a timer.
- */
-
-/** The live answer of one endpoint, as JSON text. */
 export const live = internalQuery({
   args: { endpoint: v.string(), args: v.any() },
   handler: async (ctx, { endpoint, args }): Promise<string> => {
@@ -58,7 +46,6 @@ export const live = internalQuery({
       case 'schedule':
         return JSON.stringify(await computeScheduleRows(ctx, a.meet));
       case 'searchSuggestions': {
-        // The whole directory, the answer the shards must reproduce.
         const text = (await readViewTextAnyAge(ctx, RESULT_NAMES_VIEW)) ?? '';
         return JSON.stringify({ matched_name: null, suggestions: searchDirectory(text, a.query, 8), results: [], truncated: false });
       }
@@ -99,7 +86,6 @@ export const live = internalQuery({
       case 'adaptive':
         return JSON.stringify(await computeAdaptiveRecords(ctx, requireAdaptiveGender(a.gender), a.excludeFederation, ADAPTIVE_RECORDS_SEASON_START));
       case 'clubMeetStats': {
-        // The whole roster: the count is of every spelling of the club (`clubKey`).
         const roster = await readAll(
           ctx.db
             .query('athletes')
@@ -116,7 +102,6 @@ export const live = internalQuery({
         const histories = new Map(await Promise.all(keys.map(async (k) => [k, await computeHistory(ctx, k)] as const)));
         if (endpoint === 'byNames') return answerByNames(histories, a.latestOnly ?? false, a.limitPerName);
         if (endpoint === 'recent') return answerRecent(histories, a.cutoffDate);
-        // Summaries derived from the live histories: an independent check of the stored ones.
         const summaries = new Map(
           [...histories].map(([key, rows]) => {
             const s = summaryOf(rows);
@@ -199,13 +184,11 @@ export const run = internalAction({
   handler: async (ctx, args): Promise<{ checks: number; mismatches: string[] }> => {
     const mismatches: string[] = [];
     let checks = 0;
-    // The premium queries are read with the current access pass, as a subscriber would.
     const pass = (await ctx.runQuery(internal.accessPass.currentPass, {})) ?? undefined;
     const withPass = <T extends object>(queryArgs: T) => ({ ...queryArgs, pass });
     const compare = async (label: string, fast: Promise<unknown>, endpoint: string, liveArgs: Record<string, unknown>) => {
       checks += 1;
       try {
-        // Rankings and the club list are more than one query may read: paged, as their builders read them.
         const live = endpoint === 'nat' && typeof liveArgs.federation === 'string' && typeof liveArgs.ageCategory === 'string'
           ? ctx.runAction(internal.views.computeNat, { federation: liveArgs.federation, ageCategory: liveArgs.ageCategory }).then(({ chunks }) => joinJsonChunks(chunks))
           : endpoint === 'clubs'
@@ -296,8 +279,6 @@ export const run = internalAction({
         await compare(`wsoRecords ${wso} ${ages[0]} Men`, ctx.runQuery(api.reference.wsoRecords, withPass({ wso, ageCategory: ages[0], gender: 'Men' })), 'wsoRecords', { wso, ageCategory: ages[0], gender: 'Men' });
       }
     }
-    // Search suggestions (two-letter shards) against the whole directory:
-    // fixed queries, then pieces of names spread through it.
     const directory: string[] = directoryNames((await ctx.runQuery(internal.views.textViewAnyAge, { key: RESULT_NAMES_VIEW })) ?? '');
     const queries = new Set(['john', 'ann', 'ez', 'mc', "o'", 'van ', 'jr', 'zzqx', 'Ab', 'SMI', 'jos\u00e9', 'x']);
     for (let i = 0; i < directory.length; i += Math.max(1, Math.floor(directory.length / 25))) {
@@ -315,14 +296,8 @@ export const run = internalAction({
   },
 });
 
-/** Hints `viewFreshness` reads; with more pending, it counts every view stale. */
 const MAX_HINTS_READ = 4000;
 
-/**
- * How many views are fresh (servable) and which families have stale ones; a
- * quick health check. A meet's timelines and stats count as stale while any
- * athlete change is pending, whoever's roster it is on.
- */
 export const viewFreshness = internalQuery({
   args: {},
   handler: async (ctx) => {

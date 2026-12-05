@@ -1,11 +1,3 @@
-//! `/link`: approve (or deny) a `meetcal login` on a phone.
-//!
-//! The CLI shows a code and a link to `/link?code=…` (also as a QR code) and
-//! waits. Here the signed-in user sees which device asked, and approves or
-//! denies it; Convex then hands the CLI its token (`convex/deviceLogin.ts`).
-//! The page needs a signed-in user but no subscription. The URL holds the
-//! code, so Clerk's sign-in, a reload and the back button all return to it.
-
 use crate::auth::{AuthContext, AuthState};
 use crate::components::signed_in::SignedInOnly;
 use crate::utils::api::{self, DeviceLoginOutcome, PendingDeviceLogin};
@@ -14,19 +6,11 @@ use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_query_map};
 
-/// Letters in a code; the CLI shows them as two groups of four. Codes are
-/// letters only (`USER_CODE_ALPHABET` in `convex/deviceLogin.ts`), and the
-/// server drops anything else, so the field does too.
 pub const USER_CODE_LENGTH: usize = 8;
 const USER_CODE_GROUP: usize = 4;
 
-/// Longest device name shown, in characters. The name is the CLI's to
-/// choose, so a long one cannot push the warning off the screen.
 const MAX_DEVICE_NAME_CHARS: usize = 60;
 
-/// A code as the user types it: ASCII letters only, uppercase, at most
-/// `USER_CODE_LENGTH` of them, with a dash after the first group
-/// (`wxyz bc` becomes `WXYZ-BC`). The server ignores case, spaces and the dash.
 pub fn format_user_code(input: &str) -> String {
     let mut code = String::with_capacity(USER_CODE_LENGTH + 1);
     let characters = input
@@ -43,14 +27,11 @@ pub fn format_user_code(input: &str) -> String {
     code
 }
 
-/// The formatted code, if `input` holds a whole one (and nothing more).
 pub fn complete_user_code(input: &str) -> Option<String> {
     let characters = input.chars().filter(char::is_ascii_alphabetic).count();
     (characters == USER_CODE_LENGTH).then(|| format_user_code(input))
 }
 
-/// Where the caret goes once `typed` is formatted, when it stood at UTF-16
-/// offset `caret` (as the browser counts): after the same letter.
 fn formatted_caret(typed: &str, caret: usize) -> usize {
     let before = char::decode_utf16(typed.encode_utf16().take(caret))
         .filter_map(Result::ok)
@@ -64,13 +45,10 @@ fn formatted_caret(typed: &str, caret: usize) -> usize {
     }
 }
 
-/// The page's address for a formatted code (letters and a dash, so
-/// nothing to escape).
 pub fn link_url(code: &str) -> String {
     format!("/link?code={code}")
 }
 
-/// How long ago a login was requested, for "Requested 2 minutes ago".
 fn requested_ago(created_at: f64, now: f64) -> String {
     let minutes = ((now - created_at) / 60_000.0).floor();
     if minutes < 1.0 {
@@ -87,7 +65,6 @@ fn requested_ago(created_at: f64, now: f64) -> String {
     format!("{count} {unit}{plural} ago")
 }
 
-/// The device name to show: one line, at most `MAX_DEVICE_NAME_CHARS`.
 fn display_device_name(name: &str) -> String {
     let name = name
         .split(|character: char| character.is_whitespace() || character.is_control())
@@ -130,14 +107,11 @@ pub fn LinkPage() -> impl IntoView {
                     }}
                 </SignedInOnly>
             </section>
-            // Recovery, in every signed-in state: a login approved by mistake
-            // (or by a phished tap) is ended here.
             {move || matches!(auth.state.get(), AuthState::SignedIn(_)).then(|| view! { <RevokeCliLogins /> })}
         </div>
     }
 }
 
-/// What "Signed out N CLI logins" says for `ended` logins.
 fn revoked_message(ended: u64) -> String {
     match ended {
         0 => "No computers were signed in with meetcal login.".to_owned(),
@@ -146,7 +120,6 @@ fn revoked_message(ended: u64) -> String {
     }
 }
 
-/// Where "Sign out all CLI logins" stands.
 #[derive(Clone, Debug, PartialEq)]
 enum Revoke {
     Idle,
@@ -156,9 +129,6 @@ enum Revoke {
     Failed(String),
 }
 
-/// Ends every token `meetcal login` holds for this user
-/// (`apiTokens:revokeAllCli`), after the user confirms. Never sent again
-/// without a tap.
 #[component]
 fn RevokeCliLogins() -> impl IntoView {
     let state = RwSignal::new(Revoke::Idle);
@@ -209,8 +179,6 @@ fn RevokeCliLogins() -> impl IntoView {
     }
 }
 
-/// Asks for the code when the link had none (or only part of one), then
-/// moves to the code's address.
 #[component]
 fn CodeEntry(initial: String) -> impl IntoView {
     let navigate = use_navigate();
@@ -251,9 +219,6 @@ fn CodeEntry(initial: String) -> impl IntoView {
                     let typed = input.value();
                     let formatted = format_user_code(&typed);
                     if formatted != typed {
-                        // Set the field itself (a ninth character formats to
-                        // the value already held, which would not update it),
-                        // keeping the caret after the same character.
                         let caret = input
                             .selection_start()
                             .ok()
@@ -283,28 +248,18 @@ fn CodeEntry(initial: String) -> impl IntoView {
     }
 }
 
-/// Where the approval of one code stands.
 #[derive(Clone, Debug, PartialEq)]
 enum Step {
     Looking,
-    /// Waiting for the user's answer (the login is in `login`).
     Pending,
     Approving,
     Denying,
     Approved,
     Denied,
-    /// Expired, already used, or never issued. `after_deny`: the user tapped
-    /// Deny too late (the CLI already has its token, or the code expired).
-    Gone {
-        after_deny: bool,
-    },
-    Failed {
-        message: String,
-        retry: Action,
-    },
+    Gone { after_deny: bool },
+    Failed { message: String, retry: Action },
 }
 
-/// A call to Convex the page makes, and makes again on Try again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
     Describe,
@@ -312,7 +267,6 @@ enum Action {
     Deny,
 }
 
-/// What a finished call leaves the page showing.
 fn step_after(action: Action, result: Result<DeviceLoginOutcome, String>) -> Step {
     match (action, result) {
         (_, Err(message)) => Step::Failed {
@@ -322,16 +276,12 @@ fn step_after(action: Action, result: Result<DeviceLoginOutcome, String>) -> Ste
         (Action::Approve, Ok(DeviceLoginOutcome::Done)) => Step::Approved,
         (Action::Deny, Ok(DeviceLoginOutcome::Done)) => Step::Denied,
         (Action::Describe, Ok(DeviceLoginOutcome::Done)) => Step::Pending,
-        // A deny the server turned down (404) denied nothing: the CLI may
-        // already be signed in, so the page must not say it is not.
         (_, Ok(DeviceLoginOutcome::Gone)) => Step::Gone {
             after_deny: action == Action::Deny,
         },
     }
 }
 
-/// Looks up `code`, then approves or denies it. A new code builds a new one;
-/// a call still running for the old one finds its signals gone and is dropped.
 #[component]
 fn ApproveCode(code: String) -> impl IntoView {
     let step = RwSignal::new(Step::Looking);
@@ -476,8 +426,6 @@ mod tests {
         assert_eq!(format_user_code(" wx yz - bc df "), "WXYZ-BCDF");
         assert_eq!(format_user_code("WXYZ-BCDF"), "WXYZ-BCDF");
         assert_eq!(format_user_code("wxyz--bc.df"), "WXYZ-BCDF");
-        // A ninth letter is dropped; so is anything but ASCII letters,
-        // digits included (codes have none, and the server drops them).
         assert_eq!(format_user_code("WXYZ-BCDFG"), "WXYZ-BCDF");
         assert_eq!(format_user_code("ÄWXYZBCDF"), "WXYZ-BCDF");
         assert_eq!(format_user_code("WXYZ-4821"), "WXYZ");
@@ -502,18 +450,12 @@ mod tests {
 
     #[test]
     fn the_caret_stays_after_the_character_it_followed() {
-        // Typed at the end.
         assert_eq!(formatted_caret("wxyzb", 5), 6);
         assert_eq!(formatted_caret("wxyz", 4), 4);
-        // A typo fixed in the middle: `WXqYZ-BCDF` has q after X.
         assert_eq!(formatted_caret("WXqYZ-BCDF", 3), 3);
-        // After the dash's own group, the dash counts.
         assert_eq!(formatted_caret("WXYZ-BCqDF", 8), 8);
-        // A space or dash typed moves nothing.
         assert_eq!(formatted_caret("WX YZ", 3), 2);
-        // Never past the code.
         assert_eq!(formatted_caret("WXYZ-BCDFG", 10), 9);
-        // A digit typed moves nothing either.
         assert_eq!(formatted_caret("WX4YZ", 3), 2);
         assert_eq!(formatted_caret("ÄWXYZ", 2), 1);
         assert_eq!(formatted_caret("", 0), 0);
@@ -539,7 +481,6 @@ mod tests {
         let now = 1_800_000_000_000.0;
         assert_eq!(requested_ago(now, now), "just now");
         assert_eq!(requested_ago(now - 59_000.0, now), "just now");
-        // A device clock behind the server's is still "just now".
         assert_eq!(requested_ago(now + 5.0 * MINUTE, now), "just now");
         assert_eq!(requested_ago(now - MINUTE, now), "1 minute ago");
         assert_eq!(requested_ago(now - 2.5 * MINUTE, now), "2 minutes ago");
@@ -582,7 +523,6 @@ mod tests {
             Step::Gone { after_deny: false }
         );
         assert_eq!(step_after(Action::Deny, Ok(Done)), Step::Denied);
-        // Deny after the CLI collected its token (or after expiry): not denied.
         assert_eq!(
             step_after(Action::Deny, Ok(Gone)),
             Step::Gone { after_deny: true }

@@ -5,7 +5,6 @@ describe('ValidatorCache', () => {
     const cache = new ValidatorCache(2);
     cache.set('a', { etag: '"a"', body: 1 });
     cache.set('b', { etag: '"b"', body: 2 });
-    // Re-storing refreshes recency, so `b` becomes the oldest.
     cache.set('a', { etag: '"a"', body: 1 });
     cache.set('c', { etag: '"c"', body: 3 });
 

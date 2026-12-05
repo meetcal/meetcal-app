@@ -4,11 +4,8 @@ import { MONTH_NUMBERS, pad2 } from '../../lib/dates';
 import { unescapeHtml } from '../lib/html';
 import type { PdfLine, PdfLineOptions } from '../lib/pdf';
 
-// Pure parsing for `scrapers/usamw.ts` (port of `usamw/records/national_records.py`).
-
 export const PAGE_URL = 'https://usamasters.net/masters-records-grand-slam';
 
-/** How the sync reads the PDFs (`pdfRunLines`): pages as displayed, since the September 2026 PDFs rotate them. */
 export const PDF_OPTIONS = { xTolerance: 2, yTolerance: 2, asDisplayed: true } as const satisfies PdfLineOptions;
 
 export type UsamwRecord = {
@@ -63,20 +60,12 @@ function recordsDate(text: string): string {
 
 const DATE_WORD = /^(?:\d{1,2}-[A-Za-z]{3,}-\d{2,4}|\d{1,2}\/\d{1,2}\/\d{2,4})$/;
 
-/** Runs closer than this (points) are one table cell; a cell's own words are drawn closer. */
 const CELL_GAP = 6;
 
 const letters = (text: string) => text.replace(/\s/g, '');
 
-/** A date drawn in two runs far enough apart to get a space ("12-Sep- 25"), made one word again. */
 const joinDate = (text: string) => text.replace(/\b(\d{1,2}-[A-Za-z]{3,}-)\s+(\d{2,4})\b/, '$1$2');
 
-/**
- * A line's table cells: its runs, those drawn next to each other joined, cut
- * from the line's own text (so touching runs read as `pdfRunLines` joined
- * them: "12-Sep-" and "25" are one date). Undefined when the runs do not
- * spell the text.
- */
 function lineCells(line: PdfLine): string[] | undefined {
   const sizes: number[] = [];
   let end = -Infinity;
@@ -99,22 +88,11 @@ function lineCells(line: PdfLine): string[] | undefined {
 
 const hasDate = (cell: string) => cell.split(' ').some((word) => DATE_WORD.test(word));
 
-/**
- * Site and competition from what follows the date. The line's cells say
- * where the site ends: it is the first cell after the date (or the rest of
- * the date's cell, which the September 2026 PDFs draw as one run: "29-May-26
- * San Salvador, ES"), and the competition the cells after it, so a site
- * abroad ("Athens, Greece") splits right. From the text alone the site ends
- * at its two-letter state or country code; without one it is all kept as the
- * location.
- */
 function siteAndCompetition(tail: string, cells: string[] | undefined): [site: string | undefined, competition: string] {
   const at = cells?.findIndex(hasDate) ?? -1;
   if (cells && at >= 0) {
     const words = itemAt(cells, at).split(' ');
     const after = [words.slice(words.findIndex((word) => DATE_WORD.test(word)) + 1).join(' '), ...cells.slice(at + 1)].filter(Boolean);
-    // Only a first cell that reads as a whole site ("City, Region", as every site in the PDFs is), not one
-    // that runs on past a state code ("Las Vegas, NV World"), and cells that say what the text says.
     const site = after[0] ?? '';
     if (after.length >= 2 && /,\s*\S/.test(site) && !/,\s*[A-Z]{2}\s+\S/.test(site) && letters(after.join('')) === letters(tail)) {
       return [site, after.slice(1).join(' ')];
@@ -124,22 +102,10 @@ function siteAndCompetition(tail: string, cells: string[] | undefined): [site: s
   return site ? [site[1], (site[2] ?? '')] : [undefined, tail];
 }
 
-/**
- * Names the PDFs run together, family name into given name, and how they are
- * spaced. Where one run ends and the next begins cannot be told from the
- * letters ("SMITHDEAnne"), so each is listed once it is seen.
- */
 const NAME_CORRECTIONS: Readonly<Record<string, string>> = {
-  // The September 27, 2026 men's PDF, M40-44 75kg.
   'TAN CASTELLANOSYicay': 'TAN CASTELLANOS Yicay',
 };
 
-/**
- * Who set a line's lift, from what follows its value: `Family Given Date Site
- * Competition` ("MURRAY George 12-Sep-25 Las Vegas, NV World Masters"). The
- * name is kept as the PDF lays it out, except the ones it runs together
- * (`NAME_CORRECTIONS`).
- */
 function lineHolder(value: number, rest: string, cells: string[] | undefined): RecordHolder | undefined {
   const words = joinDate(rest.trim()).split(/\s+/).filter(Boolean);
   const at = words.findIndex((word) => DATE_WORD.test(word));
@@ -152,13 +118,6 @@ function lineHolder(value: number, rest: string, cells: string[] | undefined): R
 
 type Lift = 'snatchRecord' | 'cjRecord' | 'totalRecord';
 
-/**
- * Lifts the PDFs print wrong, and what they are, applied only while the PDF
- * still prints the wrong value beside the same holder and date. Each was
- * checked against the class's other lifts, which the same lifter set the
- * same day: snatch + C&J = total only with the correction. Any other value
- * is stored as printed.
- */
 const LIFT_CORRECTIONS: readonly {
   gender: string;
   ageCategory: string;
@@ -168,15 +127,12 @@ const LIFT_CORRECTIONS: readonly {
   printed: number;
   value: number;
 }[] = [
-  // The September 27, 2026 women's PDF: "1744" beside snatch 79 and C&J 95.
   { gender: 'Women', ageCategory: 'Masters 40', weightClass: '86kg', lift: 'totalRecord', holder: { name: 'ONG Jaquelin', date: '2026-09-24' }, printed: 1744, value: 174 },
-  // The same PDF: "488" beside C&J 65 and total 113.
   { gender: 'Women', ageCategory: 'Masters 55', weightClass: '69kg', lift: 'snatchRecord', holder: { name: 'NICHOLS Stacy', date: '2026-09-19' }, printed: 488, value: 48 },
 ];
 
 const HOLDER_OF: Record<Lift, 'snatchBy' | 'cjBy' | 'totalBy'> = { snatchRecord: 'snatchBy', cjRecord: 'cjBy', totalRecord: 'totalBy' };
 
-/** Puts right a record's lifts listed in `LIFT_CORRECTIONS`; returns what it changed, for the sync to log. */
 function correctLifts(record: UsamwRecord): string[] {
   return LIFT_CORRECTIONS.filter(
     (c) =>
@@ -196,13 +152,6 @@ function weightOrder(weightClass: string): number {
   return Number(weightClass.replace('+kg', '.5').replace('kg', ''));
 }
 
-/**
- * Records from one PDF (one gender): each page names its age group in its
- * first eight lines ("M35-39"), then `class lift record` lines, each naming
- * who set it, when and where. Lines are text, or text with its runs
- * (`pdfRunLines`), which tell a site abroad from the competition after it.
- * Sorted by gender, age, then class, as before.
- */
 export function parseRecordPages(pages: (string | PdfLine)[][], gender: string, corrections: string[] = []): UsamwRecord[] {
   const byKey = new Map<string, UsamwRecord>();
   for (const page of pages) {

@@ -34,7 +34,6 @@ describe("meets list cache", () => {
     await expect(getCachedMeetByName("Nationals 2")).resolves.toMatchObject({
       name: "Nationals 2",
     });
-    // No prefix or case-insensitive match: the name is the meet's key everywhere.
     await expect(getCachedMeetByName("nationals")).resolves.toBeNull();
     await expect(getCachedMeetByName("National")).resolves.toBeNull();
   });
@@ -58,7 +57,6 @@ describe("meets list cache", () => {
     );
     const meets = await getCachedMeets();
     expect(meets.map((m) => m.name)).toEqual(["Good Meet"]);
-    // A dropped row is a cache miss, so the caller goes to the network.
     await expect(getCachedMeetByName("No Zone")).resolves.toBeNull();
   });
 

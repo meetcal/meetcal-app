@@ -31,24 +31,16 @@ type Dict = Record<string, unknown>;
 const READ_SHARE = 0.5;
 const READ_DEADLINE_SHARE = 0.75;
 
-/** Rows per ingest call: each writes its rows and rewrites their athletes' history documents. */
 const INGEST_BATCH = 200;
 
-/**
- * A meet with more than this share of its rows unreadable fails (its readable
- * rows still stored): that is a payload Sport80 changed, not a stray cell.
- */
 export const MAX_UNREADABLE_SHARE = 0.2;
 
-/** Whether a meet's unreadable rows are more than the stray cells a sync skips quietly. */
 export function tooManyUnreadable(unreadable: number, rows: number): boolean {
   return rows > 0 && unreadable > rows * MAX_UNREADABLE_SHARE;
 }
 
-/** Prune calls (of `ingest.RESULT_PRUNE_BATCH` rows each) one meet gets in a run. */
 const MAX_PRUNE_CALLS = 25;
 
-/** A row the sync can store: it has a name, and its age category is text. */
 const readable = (row: ResultRow) => typeof row.name === 'string' && row.name !== '' && (row.age === null || typeof row.age === 'string');
 
 type MeetOutcome = { meet: string; eventId: string; rows: number; inserted: number; updated: number; unchanged: number; failed: number; deleted: number };
@@ -149,10 +141,6 @@ export const run = internalAction({
       }
       const outcome: MeetOutcome = { meet, eventId, rows: rows.length, inserted: 0, updated: 0, unchanged: 0, failed: 0, deleted: 0 };
       outcomes.push(outcome);
-      // Rows with no name or an unreadable value are not stored, and are
-      // logged (and returned in `outcomes`). A stray one does not fail the
-      // run: a cell Sport80 keeps sending wrong would keep the job failing.
-      // Many of a meet's rows unreadable is a changed payload, and does.
       const valid = rows.filter(readable);
       outcome.failed = rows.length - valid.length;
       if (outcome.failed > 0) console.warn(`sport80: ${source}: ${outcome.failed} unreadable row(s) not stored`);
@@ -196,7 +184,6 @@ export const run = internalAction({
         continue;
       }
       if (valid.length > 0) storedCount += 1;
-      // Only a meet read in full is a safe basis for deleting what it lacks.
       if (outcome.failed > 0 || valid.length === 0) continue;
       if (notWhole) {
         failures.push({ source, error: `stale results not deleted: ${notWhole}` });

@@ -1,5 +1,6 @@
 import { normalizeName } from '../convex/lib/names';
-import { sport80Diff, type PublishedBase } from '../convex/lib/scheduleBuilder';
+import type { PublishedBase } from '../convex/lib/scheduleBuilderTypes';
+import { sport80Diff } from '../convex/lib/scheduleRosterDiff';
 
 jest.mock('../convex/lib/names', () => {
   const actual = jest.requireActual('../convex/lib/names');

@@ -1,7 +1,6 @@
 import { v } from 'convex/values';
 import { internalMutation, internalQuery } from '../_generated/server';
 
-/** The last text seen on each watched page (urlwatch's cache.db). */
 export const get = internalQuery({
   args: { url: v.string() },
   handler: async (ctx, { url }) =>

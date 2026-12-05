@@ -9,11 +9,11 @@ import type { LifterChoice } from "@/data/types/athletes";
 import React from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 
-export function resultsCount(count: number): string {
+function resultsCount(count: number): string {
   return `${count} ${count === 1 ? "Result" : "Results"}`;
 }
 
-export function lifterChoiceDetail(lifter: LifterChoice): string {
+function lifterChoiceDetail(lifter: LifterChoice): string {
   const latest = formatResultDate(lifter.latestDate);
   return latest ? `${resultsCount(lifter.results)} · Latest ${latest}` : resultsCount(lifter.results);
 }

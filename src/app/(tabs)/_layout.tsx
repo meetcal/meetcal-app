@@ -11,8 +11,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 export default function TabLayout() {
   const colors = useAppColors();
   const insets = useSafeAreaInsets();
-  // Sized from the bottom inset, so Android's navigation bar and the iOS home
-  // indicator sit below the icons rather than over them.
   const tabBar = jsTabBarLayout(insets.bottom);
 
   if (usesNativeTabs(Platform.OS, Platform.Version, isMaestroE2E())) {

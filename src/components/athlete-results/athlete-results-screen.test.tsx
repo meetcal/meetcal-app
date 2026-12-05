@@ -8,7 +8,6 @@ import { readBrowsedAthleteResults } from "@/lib/database/browsed-athlete-result
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 
 let mockName = "First Athlete";
-// Gating is covered by premium-screens-gated.test.tsx; this file tests the content.
 jest.mock("@/components/ui/SubscriptionGate", () => ({
   SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -24,8 +23,6 @@ jest.mock("react-native-reanimated", () => ({
   __esModule: true, default: { View: require("react-native").View },
   FadeIn: { duration: () => ({}) },
 }));
-// Renders the header and every row, so what a row shows (PR badges) and the
-// header (status note, success rates) can be asserted.
 jest.mock("@shopify/flash-list", () => {
   const { View } = require("react-native");
   return {
@@ -92,8 +89,6 @@ jest.mock("@/components/ui/EmptyState", () => {
   };
 });
 
-// Regression: a failed load (offline) said "No meet results found for …",
-// which reads as "this athlete has never competed", with no way to retry.
 it("does not display the previous athlete's history when the next athlete fails to load", async () => {
   const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
   jest.mocked(mockFetchRows)
@@ -127,7 +122,6 @@ it("retries a failed load and shows the results once it succeeds", async () => {
     tree.root.findByProps({ testID: "empty-state-action" }).props.onPress();
   });
 
-  // The API answered this time: an empty answer really is "no results".
   expect(mockFetchRows).toHaveBeenLastCalledWith("Retry Athlete");
   expect(JSON.stringify(tree.toJSON())).toContain("No meet results found for");
   await act(async () => { tree.unmount(); });
@@ -153,9 +147,6 @@ it("ignores a previous athlete's response after changing the route", async () =>
   await act(async () => { tree.unmount(); });
 });
 
-// Regression (#312): offline, with the request failed, one cached meet was
-// shown as the whole career: PR badges on every lift, success rates from one
-// meet, and nothing saying the history was partial.
 it("marks an on-device history as partial and hides PRs and success rates", async () => {
   mockIsOffline = true;
   mockName = "Cached Athlete";
@@ -216,7 +207,6 @@ it("loads the full history from the partial note's Retry, keeping the on-device 
   await act(async () => {
     tree.root.findByProps({ testID: "athlete-results-partial-retry" }).props.onPress();
   });
-  // Still on screen while the retry runs: no blank list behind a spinner.
   expect(JSON.stringify(tree.toJSON())).toContain("Cached Open");
 
   await act(async () => { resolveFull(apiRows(mockName)); });
@@ -231,9 +221,6 @@ it("loads the full history from the partial note's Retry, keeping the on-device 
   mockIsOffline = true;
 });
 
-// The Retry used to re-read the device: with the download removed meanwhile
-// it found nothing, so a failed request dropped the Retry (and an empty
-// answer would have cleared the rows still on screen).
 it("keeps the on-device rows and the Retry when a retry fails after the download is gone", async () => {
   mockIsOffline = false;
   mockName = "Retry Removed Athlete";

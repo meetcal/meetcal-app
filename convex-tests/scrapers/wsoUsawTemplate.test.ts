@@ -67,13 +67,11 @@ describe('WSO sheets in the USAW record template (Minnesota-Dakotas, Texas-Oklah
   it("names a class by the sheet's weight ladder where its rows disagree on the maximum", () => {
     const header = 'federation,recordName,ageGroup,gender,ageMin,ageMax,bodyWeightMin,bodyWeightMax,lift,record,name,date,place,event,,,';
     const row = (min: string, max: string, lift: string, record: string) => `Minnesota-Dakotas,Minnesota-Dakotas,JR,F,15,20,${min},${max},${lift},${record},STANDARD,2025-06-01,,,,,`;
-    // The sheet's Junior Women 69-77, its snatch written 69-65 and its total 69-140.
     const lines = [header, row('63', '69', 'Total', '150'), row('69', '65', 'Snatch', '71'), row('69', '77', 'Clean & Jerk', '86'), row('69', '140', 'Total', '157'), row('77', '86', 'Total', '170'), row('86', '>86', 'Total', '180')];
     const { records, warnings } = parseUsawTemplate(lines.join('\n'), 'Minnesota-Dakotas');
     expect(records.map((r) => r.weightClass)).toEqual(['69', '77', '86', '86+']);
     expect(records[1]).toMatchObject({ weightClass: '77', snatchRecord: 71, cjRecord: 86, totalRecord: 157 });
     expect(warnings).toEqual(['Minnesota-Dakotas Junior Women from 69 kg: the sheet names it 65, 77, 140; stored as 77']);
-    // Rows that agree on a maximum at or below their minimum; at the top of the ladder, the open class.
     const agreeingWrong = parseUsawTemplate([header, row('69', '65', 'Snatch', '71'), row('69', '65', 'Total', '157'), row('77', '86', 'Total', '170')].join('\n'), 'Minnesota-Dakotas');
     expect(agreeingWrong.records.map((r) => r.weightClass)).toEqual(['77', '86']);
     const top = parseUsawTemplate([header, row('77', '86', 'Total', '170'), row('86', '80', 'Total', '180')].join('\n'), 'Minnesota-Dakotas');

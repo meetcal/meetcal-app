@@ -109,8 +109,6 @@ function PlatformRow({
             style={[styles.platformTimeText, { color: colors.secondaryText }]}
           >
             Start:{" "}
-            {/* The platform's own start (untimed: TBD), not the session's
-                first-row clock; the same rule as `platformSessionTimes`. */}
             {(platform.platformStartTime ?? session.startTime) || "TBD"}
             {(platform.platformStartTime ?? session.startTime) && timeZone ? ` ${timeZone}` : ""}
           </ThemedText>

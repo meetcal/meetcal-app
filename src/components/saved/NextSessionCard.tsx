@@ -18,7 +18,6 @@ import Animated, { FadeInDown } from "react-native-reanimated";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { meetTimeZoneLabel } from "@/utils/timezone";
 
-/** Only called with a positive remainder; the caller owns the "in progress" case. */
 function formatCountdown(msRemaining: number): string {
   const totalMinutes = Math.floor(msRemaining / 60000);
   if (totalMinutes === 0) return "in <1m";
@@ -34,7 +33,6 @@ type NextSessionCardProps = {
   selectedMeet: MeetName | null;
   meetDetails: Meet | null;
   savedSessions: SavedSession[];
-  /** Extra spacing applied to the outer wrapper. Collapses when nothing renders. */
   style?: StyleProp<ViewStyle>;
 };
 
@@ -48,7 +46,6 @@ export function NextSessionCard({
   const router = useRouter();
   const [now, setNow] = useState(() => Date.now());
 
-  // Tick once per minute while the screen is focused; cleared on blur/unmount.
   useFocusEffect(
     useCallback(() => {
       setNow(Date.now());
@@ -57,9 +54,6 @@ export function NextSessionCard({
     }, []),
   );
 
-  // Find the soonest saved session for this meet that is still upcoming (or
-  // started within the grace window). Uses the shared convertToUTC timezone
-  // math rather than re-deriving instants.
   const nextSession = useMemo(
     () => selectNextSession(savedSessions, selectedMeet, meetDetails, new Date(now)),
     [savedSessions, selectedMeet, meetDetails, now],
@@ -69,7 +63,6 @@ export function NextSessionCard({
 
   const { session, startMs } = nextSession;
   const msRemaining = startMs - now;
-  // The zone at the session's own date, not the meet's first day.
   const timeZoneAbbr = meetTimeZoneLabel(meetDetails?.time, session.date);
   const countdownLabel =
     msRemaining <= 0 ? "in progress" : `starts ${formatCountdown(msRemaining)}`;

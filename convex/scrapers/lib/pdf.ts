@@ -1,35 +1,17 @@
 import { getDocumentProxy } from 'unpdf';
 
 export type PdfLineOptions = {
-  /** Baselines this close (points) are one line; pdfplumber's `y_tolerance`, default 3. */
   yTolerance?: number;
-  /** Runs further apart than this (points) get a space between them; pdfplumber's `x_tolerance`, default 3. */
   xTolerance?: number;
-  /**
-   * Place text where a rotated page (`/Rotate`) displays it, rather than in
-   * the page's own coordinates. The September 2026 USAMW national records
-   * PDFs rotate their pages and draw the text turned, so read in the page's
-   * coordinates each table column comes out as a line. Off by default: the
-   * other sources were checked against the page's own coordinates.
-   */
   asDisplayed?: boolean;
 };
 
-/** A piece of text the PDF drew, with where it starts and ends across the page (points). */
 export type PdfRun = { text: string; x: number; end: number };
 
-/** One line of a page: its runs left to right, and their text joined as `pdfLines` joins it. */
 export type PdfLine = { text: string; runs: PdfRun[] };
 
 type PdfPage = Awaited<ReturnType<Awaited<ReturnType<typeof getDocumentProxy>>['getPage']>>;
 
-/**
- * Where a run lies on the page (x rightward, y upward), from its text
- * transform and width: as the page is displayed when `asDisplayed` and the
- * page is rotated, through its display transform; in the page's own
- * coordinates otherwise. Turned, a run is placed by both its ends, since its
- * text may now run right to left.
- */
 function runPlacer(page: PdfPage, asDisplayed: boolean): (transform: number[], width: number) => { x: number; y: number; end: number } {
   const placed = ([scaleX = 1, skewY = 0, , , x = 0, y = 0]: number[]) => ({ scaleX, skewY, x, y });
   if (!asDisplayed || page.rotate % 360 === 0) {
@@ -39,7 +21,6 @@ function runPlacer(page: PdfPage, asDisplayed: boolean): (transform: number[], w
     };
   }
   const [a = 1, b = 0, c = 0, d = 1, e = 0, f = 0] = page.getViewport({ scale: 1 }).transform;
-  // The display transform's y runs downward; negate it so lines still sort top first by descending y.
   const display = (x: number, y: number) => ({ x: a * x + c * y + e, y: -(b * x + d * y + f) });
   return (t, width) => {
     const run = placed(t);
@@ -50,13 +31,6 @@ function runPlacer(page: PdfPage, asDisplayed: boolean): (transform: number[], w
   };
 }
 
-/**
- * A PDF's lines, page by page, laid out like pdfplumber's `extract_text`:
- * text runs grouped by baseline (top to bottom), each line left to right,
- * runs joined with a space only where there is a gap wider than
- * `xTolerance`, so a number the PDF drew in two runs stays one word. Runs
- * keep their positions, for reading a table by its columns.
- */
 export async function pdfRunLines(bytes: Uint8Array, options: PdfLineOptions = {}): Promise<PdfLine[][]> {
   const yTolerance = options.yTolerance ?? 3;
   const xTolerance = options.xTolerance ?? 3;
@@ -96,7 +70,6 @@ export async function pdfRunLines(bytes: Uint8Array, options: PdfLineOptions = {
   return pages;
 }
 
-/** A PDF's text, page by page, line by line (see `pdfRunLines`). */
 export async function pdfLines(bytes: Uint8Array, options: PdfLineOptions = {}): Promise<string[][]> {
   return (await pdfRunLines(bytes, options)).map((page) => page.map((line) => line.text));
 }

@@ -9,9 +9,6 @@ import { deleteMeetSubmission } from './lib/meetSubmissions';
 import { compareCollated } from './lib/sort';
 import { apiError, isValidIsoDate, requireNonEmpty } from './lib/validation';
 
-// `/users/me/*`. The Clerk subject is the user id, as in the Rust API; every
-// read and write is scoped to it here instead of by row-level security.
-
 export const MAX_SAVED_SESSION_ID_LEN = 256;
 export const MAX_SAVED_SESSION_MEET_LEN = 256;
 export const MAX_SAVED_SESSION_FIELD_LEN = 64;
@@ -21,26 +18,11 @@ export const MAX_SAVED_SESSION_ATHLETE_NAMES = 64;
 export const MAX_SAVED_SESSIONS_PER_USER = 500;
 export const USER_SAVED_SESSIONS_MAX = 2 * MAX_SAVED_SESSIONS_PER_USER;
 export const MAX_SAVED_SESSION_DEVICE_LEN = 64;
-/**
- * How long a write's revision and a reset's marker are kept. They only have
- * to outlive a request delayed in flight (minutes at most); a week leaves room
- * for a phone that sent a request and then slept.
- */
 export const SAVED_SESSION_WRITE_ORDER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-/** Expired revisions and markers one write deletes per table. */
 export const SAVED_SESSION_WRITE_ORDER_PRUNE_BATCH = 32;
 
 export { requireUserId };
 
-/**
- * The mutations the app's outbox replays check their arguments here, not with
- * an `args` validator. A production deployment reports a validator's
- * rejection as a bare "Server Error", which the app cannot tell from a
- * passing fault, so a write the server will never accept would be retried
- * forever and block the writes queued behind it. Thrown from here it is the
- * Rust API's 400, and the outbox drops it. Unknown fields are ignored, so an
- * app newer than the deployment still saves; `null` reads as absent.
- */
 type RawArgs = Record<string, unknown>;
 
 function optionalString(args: RawArgs, key: string): string | undefined {
@@ -69,12 +51,6 @@ function optionalStringArray(args: RawArgs, key: string): string[] | undefined {
   return value;
 }
 
-/**
- * A write's place in its install's order: the app's outbox sends its install
- * id (`device`) and the outbox entry's revision (`rev`, which only grows on
- * that install). Both or neither: an app from before the ordering sends
- * neither, and its writes apply as they arrive.
- */
 export interface WriteRevision {
   device: string;
   rev: number;
@@ -93,20 +69,8 @@ export function optionalWriteRevision(args: RawArgs): WriteRevision | undefined 
   return { device, rev };
 }
 
-/**
- * A start time as schedules and the app spell it (`src/utils/time.ts`):
- * `9:00 AM`, `9:00:00 AM`, `9:00AM`, or 24-hour `09:00` / `09:00:00`.
- */
 const START_TIME = /^(?:(?:0?[1-9]|1[0-2]):[0-5]\d(?::[0-5]\d)?\s*(?:AM|PM)|(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)$/i;
 
-/**
- * The saved session's when, which the app counts down to and auto-unsaves
- * by: a whole session number from 1, and a `YYYY-MM-DD` date and a clock
- * start time when given. Text that is not a date at all is "not known" and
- * stays allowed: the app sends `''` for a session without a schedule row, and
- * forwards a schedule's own placeholder (`TBD`) as the date. A date with
- * digits in it must be a real `YYYY-MM-DD` one.
- */
 export function requireSavedSessionWhen(sessionNumber: number, date: string | undefined, startTime: string | undefined): void {
   if (!Number.isInteger(sessionNumber) || sessionNumber < 1) {
     throw apiError(400, 'session_number must be a whole number from 1');
@@ -125,31 +89,12 @@ function requireMaxLen(what: string, value: string | undefined, max: number): vo
   }
 }
 
-/**
- * The user's rows for a session. Normally one, but the pre-port upsert
- * enforced uniqueness in code, so a stray duplicate can exist: a save keeps
- * one and deletes the rest, an unsave deletes them all (as Rust's
- * `DELETE ... WHERE user_id AND session_id` did), so an unsaved session
- * cannot come back through its twin.
- */
 async function savedSessionRows(ctx: QueryCtx, userId: string, sessionId: string) {
   return await ctx.db
     .query('saved_sessions')
     .withIndex('by_sessionId_and_userId', (q) => q.eq('sessionId', sessionId).eq('userId', userId))
     .take(MAX_SAVED_SESSIONS_PER_USER);
 }
-
-// Write ordering. Aborting a request that timed out cannot recall bytes
-// already sent, so a save can reach the server after a later unsave (or meet
-// reset) from the same install and undo it. Each install's writes carry a
-// growing `rev`, and the server keeps, per install, the last rev applied to
-// each session (`saved_session_revisions`, which outlives a delete, so it is
-// the tombstone) and to each reset (`saved_session_resets`). A write from an
-// install that has already applied a newer one to the session is stale: it
-// is ignored but answered as a success, because the outbox must clear it
-// (it is superseded, not refused). Only one install's writes are compared
-// with each other: another install's write, or one with no revision, applies
-// as it arrives, as before.
 
 async function sessionRevision(ctx: QueryCtx, userId: string, sessionId: string, device: string) {
   return await ctx.db
@@ -167,11 +112,6 @@ async function resetMarker(ctx: QueryCtx, userId: string, device: string, meet: 
     .first();
 }
 
-/**
- * Whether the same install has already applied a newer write to the session:
- * a save or unsave of it with a rev at least this one's, or a later reset of
- * `meets` (the session's meet, when known) or of every meet.
- */
 async function isSuperseded(
   ctx: QueryCtx,
   userId: string,
@@ -212,14 +152,6 @@ async function rememberReset(
   else await ctx.db.insert('saved_session_resets', { userId, meet, ...revision, updatedAt: now });
 }
 
-/**
- * Deletes up to a batch of the user's revisions and markers older than
- * `SAVED_SESSION_WRITE_ORDER_TTL_MS`, on each of the user's ordered writes.
- * Pruning here rather than in a cron keeps it to one indexed range per table
- * (the user's oldest records), with no scan over every user. Each write adds
- * at most one record and removes up to a batch, so a user's backlog drains;
- * a user who stops writing keeps at most what they wrote in their last week.
- */
 async function pruneWriteOrder(ctx: MutationCtx, userId: string, now: number): Promise<void> {
   const cutoff = now - SAVED_SESSION_WRITE_ORDER_TTL_MS;
   const revisions = await ctx.db
@@ -249,12 +181,6 @@ function toApiSavedSession(row: Doc<'saved_sessions'>) {
   };
 }
 
-/**
- * One row per session id: the newest by `updatedAt` (the first on a tie). A
- * legacy duplicate (see `savedSessionRows`) stays in the table until the
- * user's next save or unsave of that session, but the list never shows a
- * session twice.
- */
 export function newestRowPerSession<T extends { sessionId: string; updatedAt: number }>(rows: T[]): T[] {
   const newest = new Map<string, T>();
   for (const row of rows) {
@@ -264,7 +190,6 @@ export function newestRowPerSession<T extends { sessionId: string; updatedAt: nu
   return [...newest.values()];
 }
 
-/** `GET /users/me/saved-sessions`, ordered by meet, date, session, platform. */
 export const savedSessions = query({
   args: {},
   handler: async (ctx) => {
@@ -281,7 +206,6 @@ export const savedSessions = query({
     rows.sort(
       (a, b) =>
         compareCollated(a.meet, b.meet) ||
-        // SQL sorts NULL dates last.
         (a.date === undefined ? (b.date === undefined ? 0 : 1) : b.date === undefined ? -1 : compareCollated(a.date, b.date)) ||
         a.sessionNumber - b.sessionNumber ||
         compareCollated(a.platform, b.platform),
@@ -290,7 +214,7 @@ export const savedSessions = query({
   },
 });
 
-/** `PUT /users/me/saved-sessions/{session_id}`: upsert, stamped with server time. */
+// oxlint-disable-next-line convex/require-args-validator -- the outbox drops a write this handler refuses, but a validator's refusal reaches the app as a bare Server Error it would retry forever
 export const putSavedSession = mutation({
   handler: async (ctx, args: RawArgs) => {
     const sessionId = requiredString(args, 'sessionId');
@@ -366,11 +290,7 @@ export const putSavedSession = mutation({
   },
 });
 
-/**
- * `DELETE /users/me/saved-sessions/{session_id}`. With a revision, the
- * session's revision for the install stays behind as its tombstone, so a save
- * from before the delete that lands after it is ignored.
- */
+// oxlint-disable-next-line convex/require-args-validator -- the outbox drops a write this handler refuses, but a validator's refusal reaches the app as a bare Server Error it would retry forever
 export const deleteSavedSession = mutation({
   handler: async (ctx, args: RawArgs) => {
     const sessionId = requiredString(args, 'sessionId');
@@ -391,22 +311,12 @@ export const deleteSavedSession = mutation({
   },
 });
 
-/**
- * `DELETE /users/me/saved-sessions[?meet=]`. With a revision, it covers only
- * what its install wrote before it: a session the same install saved since
- * (a higher rev) stays, so a reset that lands late cannot delete it. The
- * reset is remembered, so a save from before it that lands later is ignored.
- */
+// oxlint-disable-next-line convex/require-args-validator -- the outbox drops a write this handler refuses, but a validator's refusal reaches the app as a bare Server Error it would retry forever
 export const deleteSavedSessions = mutation({
   handler: async (ctx, args: RawArgs) => {
     const meet = optionalString(args, 'meet');
     const revision = optionalWriteRevision(args);
     const userId = await requireUserId(ctx);
-    // This install's resets, by meet (`null`: every meet). A reset it already
-    // applied, or one older than a reset it applied since, is a resend whose
-    // reply was lost: its deletes landed the first time, and running it again
-    // would delete what another install saved in between. A reset of every
-    // meet also leaves the meets this install has reset since.
     const newerResets = new Map<string | null, number>();
     if (revision) {
       const markers = await ctx.db
@@ -443,7 +353,6 @@ export const deleteSavedSessions = mutation({
   },
 });
 
-/** `GET /users/me/preferences` */
 export const preferences = query({
   args: {},
   handler: async (ctx) => {
@@ -456,7 +365,7 @@ export const preferences = query({
   },
 });
 
-/** `PATCH /users/me/preferences/auto-unsave` */
+// oxlint-disable-next-line convex/require-args-validator -- the outbox drops a write this handler refuses, but a validator's refusal reaches the app as a bare Server Error it would retry forever
 export const setAutoUnsave = mutation({
   handler: async (ctx, args: RawArgs) => {
     const enabled = args.enabled;
@@ -473,9 +382,7 @@ export const setAutoUnsave = mutation({
   },
 });
 
-/** A user's rows one `deleteUserData` call deletes per table at most; it reschedules itself for the rest. */
 export const USER_DATA_DELETE_BATCH = 500;
-/** A user's meet submissions one `deleteUserData` call deletes, each with up to 10 files. */
 export const MEET_SUBMISSION_DELETE_BATCH = 50;
 
 export const deleteUserData = internalMutation({

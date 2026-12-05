@@ -5,7 +5,6 @@ import { hostileStringArb } from '@/test-support/arbitraries';
 import { compareBytes, compareCollated, sortByWeightClass } from '../convex/lib/sort';
 import { itemAt } from '../convex/lib/json';
 
-/** Weight classes as published, the forms the sort key reads, and junk. */
 const weightClassArb = fc.oneof(
   { weight: 3, arbitrary: fc.constantFrom('55', '61', '87', '109', '+109', '109+', '87+', '87kg', '87+kg', '87kgkg', '87++', '-1', '0', '-0', '0087', '87.5', '', '+', 'kg', 'Open') },
   {
@@ -29,7 +28,6 @@ const itemsArb = fc
 
 const sortClasses = (classes: string[]) => sortByWeightClass(classes, (c) => c);
 
-/** The order sortByWeightClass gives two classes: -1, 0 (a tie, left in input order) or 1. */
 function order(a: string, b: string): number {
   const ab = sortByWeightClass([{ c: a, i: 0 }, { c: b, i: 1 }], (x) => x.c);
   const ba = sortByWeightClass([{ c: b, i: 0 }, { c: a, i: 1 }], (x) => x.c);
@@ -72,8 +70,6 @@ describe('sortByWeightClass (property)', () => {
             expect(o).toBeLessThanOrEqual(0);
             if (o === 0) expect(itemAt(sorted, i - 1).id).toBeLessThan(itemAt(sorted, i).id);
           }
-          // Tied classes may be different strings ('87', '87kg'), so compare
-          // the sequence of tie classes, not the strings.
           const resorted = sortByWeightClass(shuffled, (item) => item.weightClass);
           for (let i = 0; i < sorted.length; i++) {
             expect(order(itemAt(sorted, i).weightClass, itemAt(resorted, i).weightClass)).toBe(0);
@@ -84,7 +80,6 @@ describe('sortByWeightClass (property)', () => {
   });
 
   it('puts numbers in numeric order, the + class right after its number, and non-numbers last', () => {
-    // A class with no digit at all can never parse as a number.
     const junkArb = fc.oneof(fc.string(), hostileStringArb).filter((text) => !/\d/.test(text));
     fc.assert(
       fc.property(fc.integer({ min: -500, max: 500 }), fc.integer({ min: -500, max: 500 }), junkArb, (n, m, junk) => {
@@ -102,8 +97,6 @@ describe('sortByWeightClass (property)', () => {
     expect(sortClasses(['109+', 'Open', '+109', '87', '109', '87+', '61kg'])).toEqual(['61kg', '87', '87+', '+109', '109', '109+', 'Open']);
   });
 
-  // Fixed: the bound accepted 2147483648, which `str::parse::<i32>` rejects,
-  // so the class sorted as a number instead of last as the Rust API did.
   it('example (shrunk): only i32 values are numbers, as in the Rust API', () => {
     expect(order('2147483647', 'Open')).toBe(-1);
     expect(order('-2147483648', '0')).toBe(-1);
@@ -112,7 +105,6 @@ describe('sortByWeightClass (property)', () => {
   });
 });
 
-/** Characters where collation and code-unit order disagree, or collation ties. */
 const collationTextArb = fc.string({
   unit: fc.constantFrom('a', 'A', 'á', 'b', 'B', 'z', 'ß', 's', 'æ', 'e', '-', ' ', "'", '\u0000', '́', '\uD800', '\uDC00', '😀', 'ǅ', '1', '١', 'Ж'),
   maxLength: 5,

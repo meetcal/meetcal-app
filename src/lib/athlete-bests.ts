@@ -1,13 +1,3 @@
-/**
- * Athlete bests for session details, resolved for a whole session at once.
- * What they mean (the year window, else the most recent meet) and the lookup
- * that stores them are `lib/year-bests`, shared with the start list.
- *
- * This is a data-access module — in-flight dedupe, a stored-bests cache layer,
- * and an offline fallback that derives bests from downloaded meet results. It lives next to
- * `lib/athlete-prs` rather than under `components/` because it imports
- * `lib/database/*` and holds policy, not UI.
- */
 import { AthleteBests, AthleteMeetResult } from "@/data/types/athletes";
 import { MeetName } from "@/data/types/meet";
 import { normalizeAthleteName } from "@/lib/athletes";
@@ -27,19 +17,11 @@ async function loadCachedBestsForNames(
 ): Promise<Record<string, AthleteBests>> {
   const bestsByName: Record<string, AthleteBests> = {};
 
-  // One pass over the cached meets for the whole batch. Resolving athletes one
-  // at a time re-inflated every cached meet's results blob per athlete, so a
-  // 15-athlete session against three downloaded meets did 45 decompressions
-  // instead of three. The scan inside is still sequential — it holds one
-  // inflated meet at a time — so peak memory is unchanged and there is still
-  // no Promise.all fan-out for the iOS watchdog to punish.
   let cachedResultsByName: Record<string, AthleteMeetResult[]> = {};
   try {
     cachedResultsByName = await getAllCachedLiftingResultsForAthletes(names);
   } catch {}
 
-  // The same meaning as an online answer (`lib/year-bests`): the year
-  // window, else the most recent meet. It used to be every downloaded meet.
   for (const name of names) {
     bestsByName[name] = deriveDownloadedBests(cachedResultsByName[name] ?? []);
   }
@@ -78,12 +60,6 @@ async function loadStoredBests(names: string[]): Promise<{
   };
 }
 
-/**
- * Bests for names the API could not answer (offline, or the request failed):
- * a stale stored answer with real numbers if there is one, else what the
- * downloaded meets' results say. Never persisted. Storing this fallback is
- * what turned one offline session view into a permanent "—" for the athlete.
- */
 async function loadFallbackBests(
   names: string[],
   storedByName: Record<string, StoredAthleteBests>,
@@ -118,7 +94,6 @@ export async function getAthleteBestsBatch(
   return request;
 }
 
-/** Stored bests only — never touches the network. */
 export async function getCachedAthleteBestsBatch(
   names: string[],
 ): Promise<Record<string, AthleteBests>> {
@@ -140,14 +115,10 @@ async function getAthleteBestsBatchUncached(
     return bestsByName;
   }
 
-  // `lookUpAthleteBests` is the start list's lookup too, so both screens
-  // store one meaning under the athlete's entry: the year window, else the
-  // most recent meet. It stores what the API answered.
   let lookup: Awaited<ReturnType<typeof lookUpAthleteBests>>;
   try {
     lookup = await lookUpAthleteBests(namesNeedingLookup);
   } catch {
-    // A network error or timeout is not an answer either.
     Object.assign(bestsByName, await loadFallbackBests(namesNeedingLookup, storedByName));
     return bestsByName;
   }

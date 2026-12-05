@@ -1,21 +1,7 @@
-//
-//  Intents.swift
-//  MeetCal App Intents
-//
-//  Read-only intents. Data comes either from the App Group mirror (saved
-//  sessions, comp-data payloads) or live from MeetCalAPI. "Open" behaviours
-//  route through existing meetcal:// deep links.
-//
-
 import Foundation
 import AppIntents
 import SwiftUI
 
-// MARK: - Failure answers
-
-/// What an intent answers when MeetCal's server could not be reached
-/// (offline, a timeout, a server error). Kept distinct from "nothing
-/// matched", which is what swallowing the error used to make Siri say.
 enum IntentFailure {
     static func dialog() -> IntentDialog {
         "MeetCal couldn't reach the server. Check your connection and try again."
@@ -32,12 +18,6 @@ enum IntentFailure {
     }
 }
 
-// MARK: - Premium gate
-
-/// The premium answers. In the app each is behind `SubscriptionGate` (the
-/// comp-data screens) or `requirePremium` (athlete results); Siri applies the
-/// same soft gate from the entitlement hint the app mirrors into the App
-/// Group (`SharedStore.hasPremiumEntitlement`).
 enum PremiumFeature: String, AppEnum {
     case qualifyingTotals
     case standards
@@ -65,7 +45,6 @@ enum PremiumFeature: String, AppEnum {
         }
     }
 
-    /// What the answer would have shown, for "Subscribe in MeetCal to see …".
     var noun: String {
         switch self {
         case .qualifyingTotals: return "qualifying totals"
@@ -86,9 +65,6 @@ enum PremiumFeature: String, AppEnum {
         }
     }
 
-    /// Where "Subscribe" goes. A comp-data screen shows the paywall inline
-    /// (its `SubscriptionGate`) and the data after a purchase; athlete results
-    /// have no screen of their own to land on, so they open the paywall.
     var url: URL {
         switch self {
         case .qualifyingTotals: return MeetCalDeepLinks.qualifyingTotals
@@ -101,15 +77,10 @@ enum PremiumFeature: String, AppEnum {
 }
 
 enum PremiumGate {
-    /// False unless the app last saw the premium entitlement: an absent hint
-    /// (the app has not run since updating, or RevenueCat never answered)
-    /// fails closed.
     static var isUnlocked: Bool {
         SharedStore.hasPremiumEntitlement
     }
 
-    /// The answer a user without the entitlement gets: no data, and a
-    /// Subscribe button that opens MeetCal on the paywall.
     static func lockedAnswer(_ feature: PremiumFeature) -> (IntentDialog, SnippetListView) {
         let message = "Subscribe in MeetCal to see \(feature.noun)."
         let view = SnippetListView(
@@ -124,8 +95,6 @@ enum PremiumGate {
     }
 }
 
-/// Opens MeetCal where a premium feature's paywall is. Run from the
-/// Subscribe button of a locked answer; not offered on its own.
 struct OpenPremiumFeatureIntent: AppIntent {
     static var title: LocalizedStringResource = "Subscribe in MeetCal"
     static var description = IntentDescription("Open MeetCal's subscription screen for a premium feature.")
@@ -145,8 +114,6 @@ struct OpenPremiumFeatureIntent: AppIntent {
         .result(opensIntent: OpenURLIntent(feature.url))
     }
 }
-
-// MARK: - FindMeetsIntent
 
 struct FindMeetsIntent: AppIntent {
     static var title: LocalizedStringResource = "Find Meets"
@@ -200,8 +167,6 @@ struct FindMeetsIntent: AppIntent {
         )
     }
 }
-
-// MARK: - SearchAthleteIntent
 
 struct SearchAthleteIntent: AppIntent {
     static var title: LocalizedStringResource = "Search Athlete"
@@ -262,8 +227,6 @@ struct SearchAthleteIntent: AppIntent {
     }
 }
 
-// MARK: - GetSessionScheduleIntent
-
 struct GetSessionScheduleIntent: AppIntent {
     static var title: LocalizedStringResource = "Get Session Schedule"
     static var description = IntentDescription("Show the session schedule for a meet.")
@@ -293,7 +256,6 @@ struct GetSessionScheduleIntent: AppIntent {
         }
         let limited = Array(sessions.prefix(12))
         let rows = limited.map { session -> SnippetRow in
-            // The day first: a multi-day meet's sessions otherwise read as one day.
             let subtitleParts = [APIDayFormat.short(session.date), session.weightClass]
                 .compactMap { $0 }
                 .filter { !$0.isEmpty }
@@ -323,8 +285,6 @@ struct GetSessionScheduleIntent: AppIntent {
     }
 }
 
-// MARK: - ShowSavedSessionsIntent
-
 struct ShowSavedSessionsIntent: AppIntent {
     static var title: LocalizedStringResource = "Show Saved Sessions"
     static var description = IntentDescription("Show the sessions you've saved in MeetCal.")
@@ -346,8 +306,6 @@ struct ShowSavedSessionsIntent: AppIntent {
             )
         }
 
-        // Only the meet selected in the app is mirrored, so an empty answer
-        // names that meet instead of claiming nothing is saved anywhere.
         let dialog: IntentDialog
         if saved.count == 1 {
             dialog = "You have 1 upcoming saved session."
@@ -373,8 +331,6 @@ struct ShowSavedSessionsIntent: AppIntent {
     }
 }
 
-// MARK: - GetAthleteResultsIntent
-
 struct GetAthleteResultsIntent: AppIntent {
     static var title: LocalizedStringResource = "Get Athlete Results"
     static var description = IntentDescription("Get an athlete's best lifts and recent competition results.")
@@ -382,11 +338,8 @@ struct GetAthleteResultsIntent: AppIntent {
     @Parameter(title: "Athlete Name", requestValueDialog: "Whose results do you want?")
     var name: String
 
-    /// Recent meets shown in the snippet; also the per-name fetch bound.
     private static let recentResultCount = 5
 
-    /// The bests cover `HistoryCutoff.yearBestsYears` of results, not a
-    /// career, so they are labelled with that window, never as records.
     private static var bestsWindow: String {
         let years = HistoryCutoff.yearBestsYears
         return years == 1 ? "the past year" : "the past \(years) years"
@@ -491,18 +444,11 @@ struct GetAthleteResultsIntent: AppIntent {
     }
 }
 
-// MARK: - Comp-data intents (App Group payloads)
-
-/// A lift or total in whole kilograms, or nil when missing or not positive:
-/// the API sends 0 for "no lift", which is never a real 0 kg best.
 private func positiveKg(_ value: Double?) -> Int? {
     guard let value, value > 0 else { return nil }
     return Int(value)
 }
 
-/// A weight in kg, or "—" for none. The reference tables answer `0` for "no
-/// record set / no standard" (every U15 B standard), so `<= 0` is none too,
-/// as in the app's `formatReferenceKg` (src/lib/reference-values.ts).
 private func kgString(_ value: Double?) -> String {
     guard let value, value.isFinite, value > 0 else { return "—" }
     if value.rounded() == value {
@@ -556,26 +502,18 @@ private func compDataResult(
     return (dialog, view, compDataEntities(category: payload.title, rows: rows))
 }
 
-// MARK: - Comp data filter helpers
-
-/// Case-insensitive equality; a `nil`/empty filter matches everything.
 private func matchEq(_ value: String?, _ filter: String?) -> Bool {
     guard let filter, !filter.isEmpty else { return true }
     return (value ?? "").caseInsensitiveCompare(filter) == .orderedSame
 }
 
-/// Case-insensitive substring match; a `nil`/empty filter matches everything.
 private func matchContains(_ value: String?, _ filter: String?) -> Bool {
     guard let filter, !filter.isEmpty else { return true }
     return (value ?? "").range(of: filter, options: .caseInsensitive) != nil
 }
 
-/// Weight classes as the tables spell them ("89", "89kg", "+109kg", "109+kg",
-/// ">86") and as Siri hears them ("89 kg", "109 plus"), reduced to one key:
-/// the number, marked when it is a plus class. "109" and "+109" stay apart.
 func weightClassKey(_ value: String) -> String {
     var compact = value.lowercased().filter { !$0.isWhitespace }
-    // A trailing unit ("109 plus kg", "89kg") says nothing about plus or not.
     if compact.hasSuffix("kg") { compact.removeLast(2) }
     let number = compact.filter { $0.isASCII && ($0.isNumber || $0 == ".") }
     guard !number.isEmpty else { return compact }
@@ -583,25 +521,15 @@ func weightClassKey(_ value: String) -> String {
     return isPlus ? "+\(number)" : number
 }
 
-/// Weight-class match through `weightClassKey`; a `nil`/empty filter matches
-/// everything.
 private func matchWeightClass(_ value: String?, _ filter: String?) -> Bool {
     guard let filter, !filter.isEmpty else { return true }
     return weightClassKey(value ?? "") == weightClassKey(filter)
 }
 
-/// The rows an answer shows. The table's own rows only when the user gave no
-/// filters at all (the Nationals / Men / Senior defaults found nothing);
-/// filters the user gave that match nothing answer nothing, never another
-/// category's rows.
 private func rowsToShow<Row>(filtered: [Row], all: [Row], filters: CompDataFilters) -> [Row] {
     filtered.isEmpty && filters.isEmpty ? all : filtered
 }
 
-/// "I couldn't find standards for Women U17. Standards exist for Junior,
-/// Senior and Youth." The second sentence only when the asked-for age
-/// category is not in the table at all (the Siri picker offers categories
-/// some tables do not have).
 private func missDialog(
     noun: String,
     filterLabels: [String?],
@@ -624,14 +552,11 @@ private func missDialog(
     return "\(text)"
 }
 
-/// Builds a " • "-joined subtitle from the non-empty applied filter labels.
 private func filterSubtitle(_ parts: [String?]) -> String {
     let joined = parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " • ")
     return joined.isEmpty ? "Latest data" : joined
 }
 
-/// Runs a live comp-data lookup, answering the unreachable-server result when
-/// it throws.
 private func liveOrUnreachable(
     title: String,
     systemImage: String,
@@ -646,7 +571,6 @@ private func liveOrUnreachable(
 
 private func liveQualifyingTotalsResult(filters: CompDataFilters) async throws -> (IntentDialog, SnippetListView, [CompDataRowEntity]) {
     let apiRows = try await MeetCalAPI.shared.qualifyingTotals()
-    // With no filters, fall back to the previous Nationals / Men / Senior default.
     let gender = filters.gender ?? (filters.isEmpty ? "Men" : nil)
     let age = filters.ageCategory ?? (filters.isEmpty ? "Senior" : nil)
     let event = filters.event ?? (filters.isEmpty ? "Nationals" : nil)
@@ -721,7 +645,6 @@ private func liveStandardsResult(filters: CompDataFilters) async throws -> (Inte
 
 private func liveRankingsResult(filters: CompDataFilters) async throws -> (IntentDialog, SnippetListView, [CompDataRowEntity]) {
     let apiRows = try await MeetCalAPI.shared.intlRankings()
-    // With no meet filter, default to the first meet in the feed.
     let meet = filters.meet ?? (filters.isEmpty ? apiRows.first?.meet : nil)
     let gender = filters.gender ?? (filters.isEmpty ? "Men" : nil)
     let age = filters.ageCategory ?? (filters.isEmpty ? "Senior" : nil)
@@ -732,7 +655,6 @@ private func liveRankingsResult(filters: CompDataFilters) async throws -> (Inten
             && matchWeightClass($0.weight_class, filters.weightClass)
     }
     let unsorted = rowsToShow(filtered: filtered, all: apiRows, filters: filters)
-    // Sort by ranking ascending; rows without a ranking go last.
     let selected = unsorted.sorted { ($0.ranking ?? Int.max) < ($1.ranking ?? Int.max) }
     let rows = selected.prefix(8).map {
         SnippetRow(
@@ -825,7 +747,6 @@ struct GetQualifyingTotalsIntent: AppIntent {
             weightClass: CompDataFilters.clean(weightClass),
             event: CompDataFilters.clean(event)
         )
-        // No filters given: prefer the app's last-used selection, then live default.
         if filters.isEmpty {
             var (dialog, view, rows) = compDataResult(
                 payload: SharedStore.qualifyingTotalsPayload(),
@@ -970,8 +891,6 @@ struct GetRecordsIntent: AppIntent {
     }
 }
 
-// MARK: - OpenSessionDetailsIntent
-
 struct OpenSessionDetailsIntent: AppIntent {
     static var title: LocalizedStringResource = "Open Session Details"
     static var description = IntentDescription("Open a saved session's details in MeetCal.")
@@ -986,8 +905,6 @@ struct OpenSessionDetailsIntent: AppIntent {
     }
 }
 
-// MARK: - OpenSavedSessionsIntent
-
 struct OpenSavedSessionsIntent: AppIntent {
     static var title: LocalizedStringResource = "Open Saved Sessions"
     static var description = IntentDescription("Open saved sessions in MeetCal.")
@@ -997,8 +914,6 @@ struct OpenSavedSessionsIntent: AppIntent {
         .result(opensIntent: OpenURLIntent(MeetCalDeepLinks.saved))
     }
 }
-
-// MARK: - OpenCompDataIntent
 
 struct OpenCompDataIntent: AppIntent {
     static var title: LocalizedStringResource = "Open Competition Data"

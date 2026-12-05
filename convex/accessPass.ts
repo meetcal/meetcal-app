@@ -6,20 +6,6 @@ import { callerOf, currentPasses, type Passes } from './lib/access';
 import { apiError } from './lib/validation';
 import { secretsMatch } from './lib/webhookSignature';
 
-/**
- * The access pass premium queries are read with (`lib/access.ts`). Every
- * subscriber gets the same pass, so premium answers stay in Convex's shared
- * query cache. A daily job (`rotate-access-pass` in `cronJobs.ts`) replaces
- * it; the one it replaced stays good until the next rotation, so a client's
- * pass works for at least a day. A rotation clears every premium query's
- * cache once, since each reads the pass row.
- *
- * Before the first rotation there is no pass: run
- * `npx convex run accessPass:rotate` once after deploying. Run it again to
- * shut out a pass that leaked, twice to shut out the previous one too.
- */
-
-/** How long after a rotation clients should ask for the new pass. */
 export const ACCESS_PASS_ROTATION_MS = 24 * 60 * 60 * 1000;
 
 type PassAnswer = { pass: string; rotatesAt: number };
@@ -50,7 +36,6 @@ export const partnerPass = query({
   },
 });
 
-/** The passes a premium action's read may carry (`checkPass` in `lib/access.ts`); null before the first rotation. */
 export const passes = internalQuery({
   args: {},
   handler: async (ctx): Promise<Passes> => {
@@ -59,7 +44,6 @@ export const passes = internalQuery({
   },
 });
 
-/** Makes `pass` current and keeps the one it replaces. */
 export const store = internalMutation({
   args: { pass: v.string(), now: v.number() },
   handler: async (ctx, { pass, now }) => {
@@ -78,7 +62,6 @@ export const rotate = internalAction({
   },
 });
 
-/** The current pass, or null before the first rotation. For server code that reads premium queries (`parity:run`). */
 export const currentPass = internalQuery({
   args: {},
   handler: async (ctx) => (await currentPasses(ctx))?.current ?? null,

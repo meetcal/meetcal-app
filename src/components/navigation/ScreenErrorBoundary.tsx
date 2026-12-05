@@ -7,12 +7,6 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useAppColors } from "@/hooks/useAppColors";
 
-/**
- * What a crashed route shows instead of closing the app. Without a boundary
- * React unmounts the whole tree on a render exception and a release build
- * treats it as fatal: the user lost every tab, including the offline
- * schedule, over one bad row on one screen.
- */
 function ErrorFallback({
   error,
   retry,
@@ -51,12 +45,6 @@ function ErrorFallback({
   );
 }
 
-/**
- * Per-route boundary, given to the root `Stack` as
- * `unstable_screenErrorBoundary`. expo-router wraps every route below it
- * (comp-data, shared screens, each tab's screens), so a failing screen keeps
- * the tabs and the rest of the stack working.
- */
 export function ScreenErrorBoundary(props: ErrorBoundaryProps) {
   const router = useRouter();
   return (
@@ -68,10 +56,6 @@ export function ScreenErrorBoundary(props: ErrorBoundaryProps) {
   );
 }
 
-/**
- * Last-resort boundary for the root layout itself (its providers and the
- * navigator). There may be no navigator to go back with, so it only retries.
- */
 export function RootErrorBoundary(props: ErrorBoundaryProps) {
   return <ErrorFallback {...props} scope="root" />;
 }
@@ -81,7 +65,6 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
   },
-  // EmptyState fills its parent by default; here it shares it with Go Back.
   message: {
     flex: 0,
   },

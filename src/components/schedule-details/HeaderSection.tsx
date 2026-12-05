@@ -43,12 +43,6 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
   const isSubscribed = access === "granted";
   const calendarExport = useCalendarSessionsExport();
 
-  // `meetDetails` is the *selected* meet, not necessarily this one: the saved
-  // tab, the next-session card and calendar / reminder deep links all open
-  // sessions from other meets. Match by name, falling back to the same mapped
-  // list the picker uses. No label (details not loaded yet) beats a
-  // confidently wrong one; it is read at this session's own date, so a meet
-  // that spans a DST change labels each day with its own zone.
   const timeZoneAbbr = useMemo(() => {
     const details =
       meetDetails?.name === meet
@@ -57,7 +51,6 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
     return meetTimeZoneLabel(details?.time, sessionFullDate);
   }, [meetDetails, availableMeets, meet, sessionFullDate]);
 
-  // Use the generated sessionId instead of params.id
   const isSaved = isSessionSaved(sessionId);
 
   const showSaveAlert = (action: "save" | "remove") => {
@@ -69,9 +62,6 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
     showToast({ type: "success", message });
   };
 
-  // Where sign-in and the paywall send the user back to. The bare route path
-  // used to be passed, so the return landed on a details screen with no
-  // meet, session or platform and rendered blank.
   const returnPath = useMemo(() => {
     const href = normalizeDeepLinkHref(
       createSessionDetailsDeepLink({
@@ -84,7 +74,6 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
   }, [meet, sessionNumber, platform]);
 
   const handleSavePress = async () => {
-    // Check authentication first
     const authResult = requireAuth({
       feature: "save-session",
       message: "Sign in to save sessions and sync them across your devices.",
@@ -105,7 +94,6 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
       }
       showSaveAlert("remove");
     } else {
-      // Find the session day in the current schedule
       const sessionDay = currentSchedule.find((day: DaySchedule) =>
         day.sessions.some((s: Session) => s.number === parseInt(sessionNumber)),
       );
@@ -143,8 +131,6 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
   };
 
   const addToCalendar = () => {
-    // The same sign-in and subscription gate as the Saved tab and the Start
-    // List; this button used to write the event with no gate at all.
     if (!requireCalendarExport(returnPath)) return;
 
     if (!hasCalendarTimes(sessionFullDate, platformStartTime)) {
@@ -155,9 +141,6 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
       return;
     }
 
-    // On Android a single session opens the calendar app's editor, so the
-    // user reviews it there; elsewhere it is written (or updated, if MeetCal
-    // added it before) in the default calendar.
     calendarExport.exportSessions(
       [
         {
@@ -182,7 +165,6 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
           {sessionNumber}
           {" "}
           •{" "}
-          {/* An untimed row reads TBD, as on the Saved card, not a bare zone. */}
           {platformStartTime || "TBD"}
           {platformStartTime && timeZoneAbbr ? ` ${timeZoneAbbr}` : ""}
         </ThemedText>
@@ -248,9 +230,6 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
               ) {
                 return;
               }
-              // The screen reads only event / gender / age group, and
-              // neither a meet name nor a (mixed) session maps reliably onto
-              // its event options, so it opens on its defaults.
               router.push("/comp-data/new-qualifying-totals");
             }}
           >
@@ -375,7 +354,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   calendarButton: {
-    backgroundColor: Palette.systemGreen, // iOS green
+    backgroundColor: Palette.systemGreen,
     borderRadius: 10,
     paddingVertical: 12,
     alignItems: "center",

@@ -65,8 +65,6 @@ export default function SavedScreen() {
   const colors = useAppColors();
   const { exportSessions: exportToCalendar, picker: calendarPicker } =
     useCalendarSessionsExport();
-  // Only until the first load has finished: a focus refresh of a list that
-  // is legitimately empty must not flash a spinner every time.
   const [hasLoadedOnce, setHasLoadedOnce] = useState(!isLoading);
   useEffect(() => {
     if (!isLoading) setHasLoadedOnce(true);
@@ -84,7 +82,6 @@ export default function SavedScreen() {
   );
 
   const handleResetSessions = useCallback(() => {
-    // Check authentication first
     const authResult = requireAuth({
       feature: "delete-sessions",
       message: "Sign in to manage your saved sessions.",
@@ -93,12 +90,7 @@ export default function SavedScreen() {
     if (authResult === null || authResult === false) {
       return;
     }
-    // No Clerk `user` check here: offline Clerk never loads, while
-    // `requireAuth` trusts the cached sign-in and the reset runs for the
-    // hook's cached user, queued through the outbox.
 
-    // The hook clears the selected meet only (legacy storage keys included),
-    // or everything when no meet is selected. Say which one is about to happen.
     const scope = selectedMeet ? `for ${selectedMeet}` : "for every meet";
     Alert.alert(
       "Reset Saved Sessions",
@@ -126,26 +118,17 @@ export default function SavedScreen() {
     );
   }, [requireAuth, resetAllSessions, selectedMeet]);
 
-  // Each card labels its times with the zone at its own session date
-  // (`meetTimeZoneLabel`), not the meet's first day.
   const meetZone = useMeetZone(meetDetails?.time);
 
-  // Only the selected meet's schedule: it is the only meet this tab lists.
   const { sessionLookupByMeet, isLoading: isSchedulesLoading } =
     useSavedScheduleLookup(savedSessions, selectedMeet, allowedMeetNames);
 
-  // Pre-meet rows are folded into the current list by the hook, which owns
-  // the storage keys; this screen only decides when to ask.
-  // Runs for the hook's user (Clerk's, or the cached one offline), and is
-  // marked done only once it has: with no user yet the hook answers false,
-  // and the new `migrateLegacySessions` a resolved user brings retries it.
   const migrateSessions = useCallback(async () => {
     if (!selectedMeet) return;
     devLog("Starting session migration");
     if (await migrateLegacySessions(selectedMeet)) setHasMigrated(true);
   }, [selectedMeet, migrateLegacySessions]);
 
-  // Only the selected meet's sessions are listed.
   const filteredSessions = useMemo(
     () =>
       savedSessions
@@ -159,16 +142,12 @@ export default function SavedScreen() {
   );
 
   const handleSaveToCalendar = useCallback(() => {
-    // Sign-in, then the subscription: the same gate as the Start List and
-    // session details. Unknown says so; it never opens the paywall in front
-    // of a subscriber whose entitlement can't be confirmed.
     if (!requireCalendarExport("/(tabs)/(saved)")) return;
 
     if (filteredSessions.length === 0) {
       showToast({ type: "info", message: "There are no sessions to add to calendar." });
       return;
     }
-    // Check if schedules are still loading
     if (isSchedulesLoading) {
       showToast({
         type: "info",
@@ -198,12 +177,6 @@ export default function SavedScreen() {
     }
   }, [refreshing, loadSavedSessions]);
 
-  // Built once for the whole list instead of once per row. `SessionCard` is
-  // `React.memo`, and every other prop it takes is already stable, so a
-  // per-row `onPress` closure was the single reason the memo never once
-  // short-circuited: each of this screen's re-renders (pull-to-refresh, the
-  // calendar picker, and each commit of a Save All) re-rendered every visible
-  // card instead of none of them.
   const handleSessionPress = useCallback(
     (session: LegacySavedSession) => {
       router.push({
@@ -254,7 +227,6 @@ export default function SavedScreen() {
         ? colors.text
         : colors.secondaryText;
 
-    // Native UIBarButtonItems on iOS so they move into iPhone Duo's vertical bar.
     if (Platform.OS === "ios") {
       navigation.setOptions({
         unstable_headerRightItems: () => [

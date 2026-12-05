@@ -1,28 +1,14 @@
 import { v } from 'convex/values';
 import { internalMutation, mutation, query, type QueryCtx } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
-import type { PublishedRow, RosterAthlete, RosterChanges } from './lib/scheduleBuilder';
 import { MEET_ROSTER_MAX, MEET_SESSIONS_MAX, readAll } from './lib/boundedRead';
 import { requireUserId } from './lib/access';
 import { meetByName } from './lib/meetData';
 import { hasSession } from './lib/roster';
 import { apiError, requireNonEmpty } from './lib/validation';
-import {
-  buildFromPublished,
-  buildSchedule,
-  NO_ROSTER_CHANGES,
-  publishedOptions,
-  publishedPlatforms,
-  rosterChangesOf,
-  rosterEntrant,
-  scratchEntrants,
-  scratchRosterChanges,
-  sport80Diff,
-  type BuiltSchedule,
-  type Sport80Diff,
-  type PublishedBase,
-  type PublishedBuild,
-} from './lib/scheduleBuilder';
+import { buildFromPublished, buildSchedule } from './lib/scheduleBuilder';
+import type { BuiltSchedule, PublishedBase, PublishedBuild, PublishedRow, RosterAthlete } from './lib/scheduleBuilderTypes';
+import { NO_ROSTER_CHANGES, publishedOptions, publishedPlatforms, rosterChangesOf, rosterEntrant, scratchEntrants, scratchRosterChanges, sport80Diff, type Sport80Diff, type RosterChanges } from './lib/scheduleRosterDiff';
 import { addedNote, sport80Changes, withdrawnNote } from './lib/scheduleChanges';
 import { labelOf, ownTimesLabel } from './lib/schedulePublishing';
 import { meetPageUrl } from './scrapers/parse/entries';

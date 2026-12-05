@@ -11,7 +11,6 @@ type State = { routes: { name: string; state?: State }[] };
 
 const Screen = () => null;
 
-/** The app's route tree shape (enough of it), with the root layout's settings. */
 function appContext(rootSettings: Settings) {
   return inMemoryContext({
     _layout: rootSettings ? { default: Screen, unstable_settings: rootSettings } : Screen,
@@ -28,14 +27,12 @@ function appContext(rootSettings: Settings) {
   });
 }
 
-/** The root stack's route names when `url` cold-starts the app. */
 function coldStartRoot(rootSettings: Settings, url: string): string[] {
   const context = appContext(rootSettings);
   const routes = getRoutes(context, { platform: "ios" } as never)!;
   const linking = getLinkingConfig(routes, context, {} as never);
   const parsed = linking.getStateFromPath!(url, linking.config);
   const state = createSeededRootState(parsed as never, routes) as unknown as State;
-  // The router's own root (`__root`) holds the root layout's stack.
   const rootStack = itemAt(state.routes, 0).state ?? state;
   return rootStack.routes.map((route) => route.name);
 }

@@ -9,10 +9,8 @@ use crate::utils::backend::{convex_url, default_access, queries, query_from};
 use crate::utils::output::{self, Report};
 use crate::utils::stats::{fold, number, signed_kg};
 
-/// The earliest and latest years `results:wrapped` answers for.
 pub(crate) const WRAPPED_YEARS: std::ops::RangeInclusive<i64> = 1900..=2100;
 
-/// Show an athlete's calendar year in lifting.
 #[derive(Parser)]
 #[command(
     name = "wrapped",
@@ -20,12 +18,13 @@ pub(crate) const WRAPPED_YEARS: std::ops::RangeInclusive<i64> = 1900..=2100;
   meetcal wrapped "Maddisen Mohnsen"
   meetcal wrapped "Maddisen Mohnsen" --year 2024"#
 )]
+#[command(about = "Show an athlete's calendar year in lifting")]
 pub struct WrappedArgs {
-    /// Exact athlete name
+    #[arg(help = "Exact athlete name")]
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub name: String,
 
-    /// Calendar year to summarize (defaults to the current year)
+    #[arg(help = "Calendar year to summarize (defaults to the current year)")]
     #[arg(long, short = 'y', value_parser = clap::value_parser!(i32).range(WRAPPED_YEARS))]
     pub year: Option<i32>,
 }
@@ -38,20 +37,14 @@ pub async fn run(args: WrappedArgs) -> Result<()> {
     Ok(())
 }
 
-/// The year on the user's clock, the default for every "this year" report. Not UTC's: from
-/// 7 pm Eastern on December 31 UTC is already in the next year.
 pub(crate) fn current_year() -> i32 {
     Local::now().year()
 }
 
-/// `name`'s Wrapped for `year` from the server (`results:wrapped`). Free and public: it carries
-/// no pass and no login.
 pub(crate) async fn get_wrapped(name: &str, year: i32) -> Result<WrappedAnswer> {
     get_wrapped_from(&convex_url(), default_access(), name, year).await
 }
 
-/// [`get_wrapped`] from the deployment at `base_url`. `picked` asks for the exact (folded) name
-/// only, as these commands take one: no name-contains fallback, just suggestions.
 pub async fn get_wrapped_from(
     base_url: &str,
     access: &Access,
@@ -62,9 +55,6 @@ pub async fn get_wrapped_from(
     query_from(base_url, access, queries::WRAPPED, &args).await
 }
 
-/// The athlete's display name and stats from `answer`, or why there are none: a year with more
-/// results than the server scores, no results (with suggestions other than the typed name), or a
-/// name that matches several athletes.
 pub fn athlete_year(
     name: &str,
     year: i32,
@@ -88,7 +78,6 @@ pub fn athlete_year(
     }
 }
 
-/// Why an answer that is neither an athlete's year nor "no results" has no stats.
 pub(crate) fn unscored(name: &str, year: i32, answer: WrappedAnswer) -> anyhow::Error {
     match answer {
         WrappedAnswer::TooManyResults { name: athlete } => anyhow::anyhow!(
@@ -112,8 +101,6 @@ pub(crate) fn unscored(name: &str, year: i32, answer: WrappedAnswer) -> anyhow::
     }
 }
 
-/// Suggestions other than the typed name itself: the server suggests the athlete's own name when
-/// they have no results in the year, which is no suggestion.
 pub(crate) fn other_names(name: &str, suggestions: Vec<String>) -> Vec<String> {
     let typed = fold(name);
     suggestions
@@ -206,7 +193,6 @@ mod tests {
         }
     }
 
-    /// An answer as Convex's HTTP API writes it: every number a float.
     fn parse(value: serde_json::Value) -> WrappedAnswer {
         serde_json::from_value(value).unwrap()
     }

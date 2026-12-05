@@ -13,18 +13,8 @@ import { rebuildMeet, startRebuild } from './rebuild';
 import { applyPendingShardChanges } from './searchDirectory';
 import { HINT_DELETE_BATCH, type Hint, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RefreshBegin, STAGE_BUDGET_MS } from './shared';
 
-/** Refresh runs this long after the first write of a burst. */
 const REFRESH_DELAY_MS = 5000;
 
-/**
- * More pending hints of the kinds that each cost a view build (a meet, a
- * ranking class, a table) than this and a refresh rebuilds everything
- * instead. Athlete and name hints are cheap (checked in batches), so a
- * national meet's two per new lifter do not count against it. A refresh
- * reads at most MAX_REFRESH_HINTS hints; past that it handles those and
- * queues another refresh at once for the rest (#215), rather than rebuild
- * everything for a backlog of cheap hints.
- */
 const MAX_TARGETED_HINTS = 2000;
 
 const MAX_REFRESH_HINTS = 3500;
@@ -33,13 +23,8 @@ const CHEAP_HINT_KINDS: ReadonlySet<string> = new Set(['athlete', 'name']);
 
 const RESULT_NAMES_SYNC_BATCH = 500;
 
-/** Meets checked per `meetsWithViews` query (two index seeks each at most). */
 const MEETS_PER_EXISTENCE_CHECK = 200;
 
-/**
- * A refresh holds the lease for at most this long: longer than an action can
- * run, so a refresh that died without releasing it is taken over after this.
- */
 const REFRESH_LEASE_MS = 11 * 60 * 1000;
 
 export async function refreshState(ctx: QueryCtx) {
@@ -49,7 +34,6 @@ export async function refreshState(ctx: QueryCtx) {
     .unique();
 }
 
-/** Schedules a refresh unless one is already waiting (called by every write). */
 export async function scheduleRefresh(ctx: MutationCtx, delayMs: number = REFRESH_DELAY_MS): Promise<void> {
   const state = await refreshState(ctx);
   if (state?.scheduled) return;
@@ -64,19 +48,7 @@ function storedPosition(position: { stage: string; offset: number; after?: strin
   return stage === undefined ? null : { ...position, stage, startedAt: position.startedAt };
 }
 
-/**
- * Starts a refresh: clears the "scheduled" flag (so writes from here on
- * schedule another run), and returns the pending hints and the state of the
- * full rebuild.
- *
- * With `lease`, the refresh also takes the refresh lease, so two never run
- * at once (they would redo the same builds and conflict on the same views).
- * If another holds it, this one is `busy`: it schedules itself again after
- * REFRESH_BUSY_RETRY_MS and returns without the hints.
- */
 export const beginRefresh = internalMutation({
-  // `retry: false`: a caller that retries itself when busy (rebuildAll), so
-  // no refresh is queued for it.
   args: { lease: v.optional(v.boolean()), retry: v.optional(v.boolean()), after: v.optional(v.number()) },
   handler: async (ctx, args): Promise<RefreshBegin> => {
     const state = await refreshState(ctx);
@@ -101,8 +73,6 @@ export const beginRefresh = internalMutation({
             .withIndex('by_creation_time', (q) => q.gt('_creationTime', after))
             .take(MAX_REFRESH_HINTS + 1);
     const rows = all.slice(0, MAX_REFRESH_HINTS);
-    // A rebuild's failed targets are retried here, never by another rebuild:
-    // a build that fails everywhere would otherwise loop full rebuilds.
     const costly = rows.filter((h) => !CHEAP_HINT_KINDS.has(h.kind) && !h.retry).length;
     return {
       hints: rows.map((h) => ({ id: h._id, kind: h.kind, key: h.key, seq: h.seq ?? 0, since: h.since })),
@@ -118,7 +88,6 @@ export const beginRefresh = internalMutation({
   },
 });
 
-/** Releases the refresh lease, if it is still this refresh's. */
 export const releaseRefresh = internalMutation({
   args: { lease: v.number() },
   handler: async (ctx, { lease }) => {
@@ -127,16 +96,10 @@ export const releaseRefresh = internalMutation({
   },
 });
 
-/** Meets checked per query when a refresh looks for rosters listing written athletes. */
 const MEETS_PER_KEY_CHECK = 100;
 
-/** A meet whose roster lists some written athletes, and its stats view's `meta`. */
 type RosterListing = { meet: string; keys: string[]; statsMeta: string | null };
 
-/**
- * Of `meets`, those whose roster (the `keys` view) lists any of `keys`, with
- * the keys listed. One query per batch of meets, not one per meet.
- */
 export const meetsListingAny = internalQuery({
   args: { meets: v.array(v.string()), keys: v.array(v.string()) },
   handler: async (ctx, { meets, keys }): Promise<RosterListing[]> => {
@@ -154,11 +117,6 @@ export const meetsListingAny = internalQuery({
   },
 });
 
-/**
- * Deletes the hints a refresh handled, each only if no write named it again
- * since the refresh read it (a newer write's hint stays for the next one).
- * One read per hint, never a scan of the table.
- */
 export const deleteHints = internalMutation({
   args: { hints: v.array(v.object({ id: v.string(), seq: v.number() })) },
   handler: async (ctx, { hints }) => {
@@ -175,11 +133,6 @@ export const deleteHints = internalMutation({
   },
 });
 
-/**
- * Leaves (or renews) hints for views a full rebuild failed to build, so they
- * stay stale, survive the rebuild's sweeps, and the next (targeted) refresh
- * retries them; counted in `rebuildFailures`, which the hourly job alerts on.
- */
 export const requeueHints = internalMutation({
   args: { hints: v.array(v.object({ kind: v.string(), key: v.string() })) },
   handler: async (ctx, { hints }) => {
@@ -197,7 +150,6 @@ export const requeueHints = internalMutation({
   },
 });
 
-/** Clears the rebuild failure count once a refresh has rebuilt everything pending without a failure. */
 export const clearRebuildFailures = internalMutation({
   args: {},
   handler: async (ctx) => {
@@ -214,38 +166,18 @@ async function deleteHandled(ctx: ActionCtx, hints: readonly Hint[]): Promise<nu
   return deleted;
 }
 
-/**
- * Rebuilds the views the pending writes can have changed (see `refreshTargets`).
- *
- * Hint kinds (written by `ingest.recordWrite`):
- * - `nat` `[fed, age]`: a result in that ranking class changed.
- * - `meet` name: a roster, schedule or result row of that meet changed.
- * - `athlete` folded name (and `since`, the earliest result date changed):
- *   that athlete's results changed (their bests, PR baseline and timeline, in
- *   every meet whose roster lists them).
- * - `table` name: a reference table, or `athletes` (the club list), changed.
- * - `adaptive`: an adaptive result changed.
- * - `name` raw name: a result row carries this name (search directory).
- */
 export const refresh = internalAction({
-  // `after`: read only hints written after this creation time (the last
-  // one the previous page held), so a backlog is paged past hints whose
-  // builds keep failing (#215). A scheduled refresh reads from the start.
   args: { after: v.optional(v.number()) },
   handler: async (ctx, { after }): Promise<Record<string, number>> => await runRefresh(ctx, after),
 });
 
-/** A refresh has failed to keep up once a write has waited this long. */
 const HINT_BACKLOG_ALERT_MS = 2 * 60 * 60 * 1000;
 
-/** A rebuild restarted this many times is failing, not unlucky. */
 const REBUILD_RESTART_ALERT = 2;
 
-/** The oldest pending write and how often the running rebuild was restarted. */
 export const refreshHealth = internalQuery({
   args: {},
   handler: async (ctx) => {
-    // Hints from before `updatedAt` existed have none; their creation stands in.
     const legacy = await ctx.db
       .query('view_hints')
       .withIndex('by_updatedAt', (q) => q.eq('updatedAt', undefined))
@@ -264,20 +196,10 @@ export const refreshHealth = internalQuery({
   },
 });
 
-/**
- * The hourly `views-refresh` job (`cronJobs.ts`): runs a refresh whether or
- * not one is scheduled, so views catch up even when a refresh failed or was
- * lost with nothing written since, then fails (and so emails an alert) when
- * one of its builds failed, writes have been waiting for hours, or the full
- * rebuild keeps stopping.
- */
 export const refreshJob = internalAction({
   args: {},
   handler: async (ctx): Promise<Record<string, number>> => {
     const result = await runRefresh(ctx);
-    // After a deploy that changed the shard fold (a new size table key), the
-    // shards are built here on their own; search reads the whole directory
-    // until then.
     if ((await ctx.runQuery(internal.views.jsonViewAnyAge, { key: SEARCH_SHARD_SIZES_VIEW })) === null) {
       result.searchShards = await ctx.runAction(internal.views.buildSearchShards, {});
     }
@@ -314,11 +236,8 @@ async function runRefresh(ctx: ActionCtx, after?: number): Promise<Record<string
 }
 
 async function refreshWith(ctx: ActionCtx, begin: RefreshBegin): Promise<Record<string, number>> {
-  // Checked before the no-change return: a rebuild whose stage failed
-  // must be resumed even when nothing else was written.
   const rebuildAlive = begin.rebuildHeartbeat !== null && Date.now() - begin.rebuildHeartbeat < REBUILD_STALE_MS;
   if (begin.rebuilding && rebuildAlive) {
-    // Keeps checking until the rebuild ends (and refreshes after it).
     await ctx.runMutation(internal.views.queueRefresh, { delayMs: REBUILD_WAIT_MS });
     return { waiting: 1 };
   }
@@ -333,17 +252,10 @@ async function refreshWith(ctx: ActionCtx, begin: RefreshBegin): Promise<Record<
   }
   if (begin.hints.length === 0) return { hints: 0 };
   if (begin.overflow) {
-    // Too many changes to target: rebuild everything, then refresh again for
-    // whatever arrived meanwhile.
     await startRebuild(ctx, { again: true });
     return { full: 1 };
   }
   const result = await refreshTargets(ctx, begin.hints);
-  // More hints than one refresh reads: the next page at once, from after the
-  // last hint read, unless this one already queued itself (deferred). Paged
-  // by creation time, so hints whose builds failed again (kept, and read
-  // first by every refresh) cannot keep the rest from being reached; they
-  // are retried by the next refresh from the start.
   if (begin.more && result.deferred === 0 && begin.lastRead != null) {
     await ctx.scheduler.runAfter(0, internal.views.refresh, { after: begin.lastRead });
     return { ...result, more: 1 };
@@ -353,15 +265,6 @@ async function refreshWith(ctx: ActionCtx, begin: RefreshBegin): Promise<Record<
 
 const REFERENCE_TABLES: ReadonlySet<string> = new Set(['records', 'standards', 'qualifying_totals', 'intl_rankings']);
 
-/**
- * Rebuilds what `hints` name, a group at a time (ranking classes, meets,
- * athletes' meets, reference tables, the search directory), deleting each
- * group's hints as soon as its builds succeed. A build that throws is logged
- * and keeps its hints: with freshness per key only the views it names stay
- * stale, and the next refresh retries it. Past STAGE_BUDGET_MS the remaining
- * groups keep their hints for a refresh queued at once, so no refresh nears
- * the action time limit.
- */
 async function refreshTargets(ctx: ActionCtx, hints: readonly Hint[]): Promise<Record<string, number>> {
   const started = Date.now();
   const overBudget = () => Date.now() - started > STAGE_BUDGET_MS;
@@ -383,7 +286,6 @@ async function refreshTargets(ctx: ActionCtx, hints: readonly Hint[]): Promise<R
   const done = async (covered: readonly Hint[]) => {
     handled += await deleteHandled(ctx, covered);
   };
-  /** False, and the rest deferred, once the budget is spent. */
   const inBudget = () => {
     if (!deferred && overBudget()) deferred = true;
     return !deferred;
@@ -412,9 +314,6 @@ async function refreshTargets(ctx: ActionCtx, hints: readonly Hint[]): Promise<R
       const found: string[] = await ctx.runQuery(internal.views.meetsWithViews, { meets: hinted.slice(i, i + MEETS_PER_EXISTENCE_CHECK) });
       for (const meet of found) known.add(meet);
     }
-    // A meet with results but neither a meet row nor a roster (most of what
-    // the nightly results sync writes) has nothing for its views to hold;
-    // its answers are computed live, and any views it had are dropped.
     const unlisted = hinted.filter((meet) => !known.has(meet));
     const indexed = new Set(index);
     const add = [...known].filter((meet) => !indexed.has(meet));
@@ -446,11 +345,9 @@ async function refreshTargets(ctx: ActionCtx, hints: readonly Hint[]): Promise<R
       listings.push(...(await ctx.runQuery(internal.views.meetsListingAny, { meets: index.slice(i, i + MEETS_PER_KEY_CHECK), keys })));
     }
     if (!deferred) {
-      // Athletes listed by a meet whose views were not rebuilt keep their hints.
       const blocked = new Set<string>();
       for (const listing of listings) {
         if (hintedMeets.has(listing.meet)) {
-          // Rebuilt in full above, or left pending there.
           if (failedMeets.has(listing.meet) || deferred) listing.keys.forEach((key) => blocked.add(key));
           continue;
         }
@@ -458,8 +355,6 @@ async function refreshTargets(ctx: ActionCtx, hints: readonly Hint[]): Promise<R
           listing.keys.forEach((key) => blocked.add(key));
           continue;
         }
-        // Stats change only for results dated before the meet's finishers'
-        // (`athleteChangeAffects`); timelines for any.
         const stats = listing.keys.some((key) => athleteChangeAffects('stats', since.get(key), listing.statsMeta ?? undefined));
         const ok = await build(`${stats ? 'timelines and stats' : 'timelines'} of ${listing.meet}`, async () => {
           await ctx.runMutation(internal.views.buildMeetTimelines, { meet: listing.meet });
@@ -497,7 +392,6 @@ async function refreshTargets(ctx: ActionCtx, hints: readonly Hint[]): Promise<R
     if (ok) await done(nameHints);
   }
 
-  // Hints nothing reads (a table no view is built from, a retired kind).
   const readKinds = new Set(['nat', 'meet', 'athlete', 'adaptive', 'name']);
   const builtTables = new Set([...REFERENCE_TABLES, 'athletes', 'wso_records']);
   await done(hints.filter((h) => (h.kind === 'table' ? !builtTables.has(h.key) : !readKinds.has(h.kind))));

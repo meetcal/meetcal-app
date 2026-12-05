@@ -41,15 +41,11 @@ jest.mock("react-native-onesignal", () => ({
   },
 }));
 
-// `__DEV__` is true under Jest and `DEV_CONFIG.SIMULATE_SUBSCRIPTION` is on,
-// which would short-circuit every path this file is about.
 jest.mock("@/config/development", () => ({
   getSimulatedSubscriptionStatus: () => null,
 }));
 
 let mockNetworkListener: ((isConnected: boolean) => void) | null = null;
-// Real NetInfo calls a new listener with the current state at once; `null`
-// keeps the mock quiet on subscribe.
 let mockConnectedOnSubscribe: boolean | null = null;
 let mockNetworkSubscriptions = 0;
 jest.mock("@/lib/networkUtils", () => ({
@@ -153,7 +149,6 @@ describe("SubscriptionProvider", () => {
   });
 
   it("ignores a cached entitlement written for another RevenueCat user", async () => {
-    // Keychain entries survive a reinstall and are not per account.
     mockSecureStore.set(
       SECURE_KEY,
       JSON.stringify({ appUserId: "someone_else", isSubscribed: true, subscriptionType: "lifetime", timestamp: Date.now() }),
@@ -185,7 +180,6 @@ describe("SubscriptionProvider", () => {
     "treats a malformed cache %s as no cache",
     async (raw) => {
       mockSecureStore.set(SECURE_KEY, raw);
-      // RevenueCat has not answered yet: unknown, and still loading.
       mockGetCustomerInfo.mockReturnValue(new Promise(() => {}));
       const value = await mountProvider();
       expect(value.current.isSubscribed).toBeNull();
@@ -212,7 +206,6 @@ describe("SubscriptionProvider", () => {
 
     await runInitialRefresh();
 
-    // Offline: the entitlement is still the stale hint, not "free".
     expect(mockGetCustomerInfo).not.toHaveBeenCalled();
     expect(value.current.isSubscribed).toBe(true);
     expect(value.current.isUsingStaleCache).toBe(true);
@@ -224,12 +217,9 @@ describe("SubscriptionProvider", () => {
 
     const value = await mountProvider();
 
-    // No 8 s hold: with nothing cached, "unknown, not loading" would tell a
-    // subscriber every premium surface could not confirm the subscription.
     expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
     expect(value.current.isLoading).toBe(false);
 
-    // And no second, delayed check on top of it.
     await runInitialRefresh();
 
     expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
@@ -317,11 +307,7 @@ describe("SubscriptionProvider", () => {
   });
 
   it("does not loop checks when RevenueCat fails while online", async () => {
-    // A listener that fires on subscribe plus an effect that re-subscribed on
-    // every `isLoading` flip re-ran a failing check forever.
     mockConnectedOnSubscribe = true;
-    // Fails, and after a few calls stops answering, so a regression fails
-    // the assertion below instead of spinning the test forever.
     mockGetCustomerInfo.mockImplementation(() =>
       mockGetCustomerInfo.mock.calls.length > 5
         ? new Promise(() => {})
@@ -384,7 +370,6 @@ describe("SubscriptionProvider", () => {
     expect(value.current.isUsingStaleCache).toBe(false);
     expect(value.current.isSubscribed).toBe(true);
 
-    // Fresh now, so another reconnect does not fire a second check.
     await act(async () => {
       mockNetworkListener?.(true);
     });
@@ -453,8 +438,6 @@ describe("SubscriptionProvider", () => {
     });
 
     it("never stamps a pushed answer on an account; it asks for a check instead", async () => {
-      // A subscriber's CustomerInfo arrives while RevenueCat has already
-      // switched to another (free) account.
       mockGetCustomerInfo.mockReturnValue(new Promise(() => {}));
       const value = await mountProvider();
       const getAppUserID = Purchases.getAppUserID as jest.Mock;
@@ -466,7 +449,6 @@ describe("SubscriptionProvider", () => {
       });
       await flush();
 
-      // The check that followed answered for the account now signed in.
       expect(value.current.confirmedEntitlement).toEqual({ appUserId: "free_user", isSubscribed: false });
       getAppUserID.mockResolvedValue("rc_user");
     });
@@ -496,15 +478,11 @@ describe("SubscriptionProvider", () => {
     });
 
     it("keeps a signed-in purchase when an anonymous check started before logIn answers last", async () => {
-      // Fresh install: no cache, so the provider checks at once, as the
-      // anonymous user, while the root layout signs in to RevenueCat.
       const anonymousCheck = deferred<unknown>();
       mockGetCustomerInfo.mockReturnValueOnce(anonymousCheck.promise as never);
       const value = await mountProvider();
       expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
 
-      // `Purchases.logIn("user_a")` switches identity and RevenueCat pushes
-      // user A's lifetime purchase through the listener.
       appUserId = "user_a";
       await act(async () => {
         await listener()(customerInfo("meetcal_lifetime"));
@@ -512,7 +490,6 @@ describe("SubscriptionProvider", () => {
       await flush();
       expect(value.current.subscriptionType).toBe("lifetime");
 
-      // The anonymous check now answers "free".
       await act(async () => {
         anonymousCheck.resolve(customerInfo(null));
       });
@@ -541,7 +518,6 @@ describe("SubscriptionProvider", () => {
       });
       await flush();
 
-      // The anonymous "free" is never published or cached for user A.
       expect(mockGetCustomerInfo).toHaveBeenCalledTimes(2);
       expect(value.current.isSubscribed).toBe(true);
       expect(value.current.subscriptionType).toBe("quarterly");
@@ -557,8 +533,6 @@ describe("SubscriptionProvider", () => {
       mockGetCustomerInfo.mockReturnValueOnce(olderCheck.promise as never);
       const value = await mountProvider();
 
-      // Retry while the first check is still out; RevenueCat now says
-      // quarterly (a purchase just landed).
       mockGetCustomerInfo.mockResolvedValueOnce(customerInfo("meetcal_quarterly"));
       await act(async () => {
         value.current.recheckSubscription();
@@ -626,7 +600,6 @@ describe("SubscriptionProvider", () => {
     await flush();
 
     await runInitialRefresh();
-    // The refresh's own state updates re-render the provider too.
     await act(async () => {
       await jest.advanceTimersByTimeAsync(REFRESH_DELAY_MS * 3);
     });
@@ -716,7 +689,6 @@ describe("SubscriptionProvider", () => {
 
   it("reports a failed restore as not subscribed and keeps the current state", async () => {
     (Purchases.restorePurchases as jest.Mock).mockRejectedValue(new Error("store down"));
-    // Offline with no cache: the state to keep is "unknown".
     mockIsNetworkAvailable.mockResolvedValue(false);
     const value = await mountProvider();
 

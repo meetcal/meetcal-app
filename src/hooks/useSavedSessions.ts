@@ -52,79 +52,34 @@ import { useScheduleTimedSessions } from '@/hooks/saved-sessions/useScheduleTime
 
 export type { SavedSession } from '@/lib/saved-sessions-store';
 
-/**
- * The signed-in user's saved sessions: the list on screen, kept in
- * AsyncStorage per user and synced with `/users/me/saved-sessions` through
- * the pending-writes outbox.
- *
- * This hook only wires React state and the per-user refs to the plain
- * functions that do the work:
- * - `lib/saved-sessions-store` — the stored list, its parsing and cache;
- * - `lib/saved-sessions-actions` — save / remove / reset / migrate;
- * - `lib/saved-sessions-load` — hydrate, reconcile with the server;
- * - `lib/saved-sessions-prune` — the auto-unsave preference;
- * - `lib/saved-sessions-reminders` — the session reminder notifications;
- * - `lib/saved-schedule-lookup` — the selected meet's current start times.
- */
 export function useSavedSessions() {
   const { user, isLoaded: isClerkLoaded } = useUser();
   const { getToken } = useAuth();
   const { selectedMeet } = useSelectedMeet();
   const { isSubscribed, confirmedEntitlement } = useSubscription();
   const [storedSessions, setSavedSessions] = useState<SavedSession[]>([]);
-  // What every consumer reads (the screens, the widget, the reminders): the
-  // stored rows, with the selected meet's on its current schedule times.
   const savedSessions = useScheduleTimedSessions(storedSessions, selectedMeet);
   const [isLoading, setIsLoading] = useState(true);
   const clerkUserId = user?.id;
   const { storageUserId, hasResolvedUser } = useStorageUser(clerkUserId, Boolean(isClerkLoaded));
-  // Signed in as this user: an account this device cleared as deleted was
-  // only signed out of, and its saves are stored again (`deleted-accounts.ts`).
   useEffect(() => {
     if (clerkUserId) clearAccountDeleted(clerkUserId);
   }, [clerkUserId]);
-  /**
-   * The API answered 401 to a `/users/me/*` call. The Clerk session Clerk
-   * still reports as signed in no longer authorises writes, so nothing is
-   * syncing; surfaced in state so a screen can say so instead of the failure
-   * living only in the console.
-   */
   const [authExpired, setAuthExpired] = useState(false);
-  /**
-   * The last load could not reach the server (timeout, 5xx, offline): the
-   * list is the device's copy, which a screen can say rather than looking
-   * identical to "nothing saved".
-   */
   const [syncFailed, setSyncFailed] = useState(false);
   const syncFailedRef = useRef(syncFailed);
   syncFailedRef.current = syncFailed;
-  /** Writes recorded in the outbox that have not yet reached the server. */
   const pendingWriteCountRef = useRef(0);
-  // Clerk's `getToken` identity is not something the effects below should
-  // re-run on; they read the latest one through this ref instead.
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
-  // Read by the prune at the moment it would delete, not when it was built.
-  // RevenueCat's own answer for *this* Clerk user, not the cached hint
-  // `isSubscribed` starts from, and not the previous account's answer right
-  // after a switch: the prune deletes on the server.
   const confirmedIsSubscribed = confirmedSubscriptionFor(confirmedEntitlement, clerkUserId);
   const confirmedIsSubscribedRef = useRef(confirmedIsSubscribed);
   confirmedIsSubscribedRef.current = confirmedIsSubscribed;
-  // Every local mutation runs through this queue, so two concurrent saves
-  // cannot both read the same list and have the later commit drop the
-  // earlier row. Not re-entrant: batch callers loop over the leaf mutations.
   const mutationQueue = useRef(createSerialQueue()).current;
   const activeUserId = clerkUserId ?? storageUserId;
-  // Another account's failed sync is not this one's.
   useEffect(() => setSyncFailed(false), [activeUserId]);
-  // Async work started for one user checks this before touching state, so a
-  // load still in flight at sign-out or an account switch cannot repaint the
-  // previous user's sessions.
   const activeUserIdRef = useRef(activeUserId);
   activeUserIdRef.current = activeUserId;
-  // The cached list, tagged with the user it was read for. A cached list
-  // must never be handed to a different user's write.
   const storeRef = useRef<SavedSessionsStore | null>(null);
   if (storeRef.current === null) {
     storeRef.current = {
@@ -135,9 +90,6 @@ export function useSavedSessions() {
   }
   const store = storeRef.current;
 
-  // The active account was deleted on this device (`clearLocalUserData`):
-  // blank its list and widget now, as a sign-out does; offline, the cached
-  // user can stay active, so the effect below would not.
   useEffect(
     () =>
       onAccountDeleted((userId) => {
@@ -167,15 +119,8 @@ export function useSavedSessions() {
       void reindexAppEntities();
       return;
     }
-    // `getMeetConfig` may hit the network (cache miss or expired TTL) while a
-    // later run for a newer meet or list resolves from cache. Without this
-    // flag the slower, older run landed last and repainted the widget with a
-    // meet or a session the user had already moved away from.
     let cancelled = false;
     getMeetConfig(selectedMeet)
-      // No UTC fallback: when the config cannot be read, or the meet's zone
-      // is unknown, the widget gets no start instants rather than hiding
-      // sessions hours early (see utils/savedWidget.ts).
       .then(config => resolvedMeetTimeZone(config) ?? undefined, () => undefined)
       .then(timeZone => {
         if (cancelled) return;
@@ -206,25 +151,15 @@ export function useSavedSessions() {
       const count = countPendingWrites(await readOutbox(activeUserId));
       if (activeUserIdRef.current === activeUserId) pendingWriteCountRef.current = count;
     } catch (error) {
-      // Only a hint for the reconnect trigger; keep the last known count.
       console.error('Saved sessions: could not read the outbox', error);
     }
   }, [activeUserId]);
 
-  /**
-   * Send everything the outbox holds, through the one per-user sync runner.
-   * Immediate writes and replays share it, so requests reach the server in
-   * the order the user made them. Entries are cleared only on a 2xx;
-   * offline, timeout, 5xx and a missing token leave them queued for the next
-   * load or reconnect. A 401 flips `authExpired`.
-   */
   const syncOutbox = useCallback(async (): Promise<FlushResult | null> => {
     if (!clerkUserId || activeUserId !== clerkUserId) {
       await refreshPendingCount();
       return null;
     }
-    // Only hand the flush a token while the user it is flushing for is still
-    // the signed-in one; `flushOutbox` also checks the token's subject.
     const flushingUserId = clerkUserId;
     const result = await flushOutbox(flushingUserId, async () => {
       if (activeUserIdRef.current !== flushingUserId) return null;
@@ -252,9 +187,6 @@ export function useSavedSessions() {
     [actionDeps],
   );
 
-  // Removes saved sessions that started more than 2 hours ago, but only when the
-  // user has the "auto-remove started sessions" preference enabled and
-  // RevenueCat has confirmed the subscription. Runs on load.
   const pruneStartedSessions = useCallback(() => pruneStartedSessionsFor({
     clerkUserId,
     isSubscribed: () => confirmedIsSubscribedRef.current,
@@ -291,15 +223,8 @@ export function useSavedSessions() {
     syncOutbox,
   ]);
 
-  /**
-   * Single-flight per load mode: a focus refresh while a load for the same
-   * user and auth state is running shares it instead of running a second
-   * replay, fetch and prune in parallel. A load for a new mode (Clerk
-   * confirming the cached user) queues behind the running one.
-   */
   const loadChain = useRef(createLoadChain()).current;
   const refreshThrottle = useRef(createRefreshThrottle()).current;
-  // Loads started and not yet settled, joined calls included.
   const loadsInFlightRef = useRef(0);
   const trackLoad = useCallback((load: Promise<void>): Promise<void> => {
     loadsInFlightRef.current += 1;
@@ -316,14 +241,6 @@ export function useSavedSessions() {
     );
   }, [activeUserId, clerkUserId, loadChain, refreshThrottle, runLoad, trackLoad]);
 
-  /**
-   * A load nobody asked for: the app returning to the foreground, or the
-   * network coming back. The list, and through it the reminders, the widget,
-   * Siri and Spotlight, then follow saves and unsaves made on another device
-   * without a visit to the Saved tab. Throttled, except after a load that
-   * could not reach the server (a foreground while offline must not hold
-   * off the reload when the network returns); skipped with no user.
-   */
   const refreshSavedSessions = useCallback(async (): Promise<void> => {
     if (!activeUserId) return;
     if (!syncFailedRef.current && !refreshThrottle.shouldRun()) return;
@@ -331,12 +248,6 @@ export function useSavedSessions() {
   }, [activeUserId, loadSavedSessions, refreshThrottle]);
   useForegroundRefresh(Boolean(activeUserId), refreshSavedSessions);
 
-  // Load on every step of user resolution that changes what a load can do:
-  // the cached id (local only) and then Clerk's id (server reconcile). Keyed
-  // so that `hasResolvedUser` flipping, or Clerk confirming the id the cache
-  // already gave, runs the load once and not twice — but Clerk resolving the
-  // *same* id after a cache-only load still triggers the reconcile that the
-  // cache-only pass could not do.
   const lastLoadKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (!activeUserId) {
@@ -353,15 +264,6 @@ export function useSavedSessions() {
     void loadSavedSessions();
   }, [activeUserId, clerkUserId, hasResolvedUser, loadSavedSessions]);
 
-  // The prune waits for RevenueCat's own answer, which reaches a subscriber
-  // whose entitlement was cached only seconds after the first load (the
-  // provider's delayed refresh). Load again once it confirms, so that load's
-  // prune runs instead of waiting for the next focus.
-  // A fresh load, never joining one already running: that load's prune may
-  // have read the subscription before it confirmed and skipped.
-  // Only a confirmation for the same signed-in user: a new user (Clerk
-  // resolving, an account switch) gets its own identity load above, whose
-  // prune reads the answer then.
   const lastConfirmedRef = useRef({ userId: clerkUserId, confirmed: confirmedIsSubscribed });
   useEffect(() => {
     const last = lastConfirmedRef.current;
@@ -372,11 +274,6 @@ export function useSavedSessions() {
     }
   }, [activeUserId, clerkUserId, confirmedIsSubscribed, loadChain, runLoad, trackLoad]);
 
-  // Back online. A load still running may be one that is about to fail
-  // offline, past its outbox flush and counted against the throttle, so a
-  // fresh load queues behind it (it sends any queued writes first).
-  // Otherwise queued writes go out at once (the load sends the outbox
-  // before it fetches), and with nothing queued it is a throttled refresh.
   const reconnect = useCallback(
     (hasPendingWrites: boolean): Promise<void> => {
       if (loadsInFlightRef.current > 0 && activeUserId) {
@@ -394,18 +291,12 @@ export function useSavedSessions() {
   );
   useReconnectReplay(clerkUserId, pendingWriteCountRef, reconnect);
 
-  // Once the list for the resolved user has loaded. "No user" is only an
-  // answer once Clerk has loaded: with an expired auth hint and Clerk still
-  // loading (or offline, where it may never load) the empty list would
-  // cancel every reminder. On sign-out the list is empty, which cancels the
-  // previous user's reminders.
   useReminderSync(
     savedSessions,
     isSubscribed,
     hasResolvedUser && !isLoading && (activeUserId !== null || Boolean(isClerkLoaded)),
   );
 
-  /** See `SaveSessionOptions` in `lib/saved-sessions-actions`. */
   const saveSession = useCallback(
     (session: SavedSession, options?: SaveSessionOptions) =>
       saveSessionFor(actionDeps, session, options),

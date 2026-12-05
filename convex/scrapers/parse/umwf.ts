@@ -2,8 +2,6 @@ import { itemAt } from '../../lib/json';
 import { recordHolder, recordLift, setHolder, type RecordHolder } from './holder';
 import { parseCsv } from '../lib/csv';
 
-// Pure parsing for `scrapers/umwf.ts` (port of `usaw/records_scraper/umwf_records.py`).
-
 export const MEN_BASE_URL =
   'https://docs.google.com/spreadsheets/d/e/2PACX-1vSwEmZokL7Cv1aL8fHYLymDHR6NeEDpWqpViZnaQC8MuoIKVhugHf4uusZIAzY6jwYG5x1knY4ALqwG/pub';
 export const MEN_SHEETS: [string, number][] = [
@@ -51,13 +49,11 @@ export type UmwfRecord = {
   totalBy?: RecordHolder;
 };
 
-/** "110+ kg Category" -> "110+kg". */
 export function formatWeightClass(text: string): string | null {
   const match = /(\d+)(\+)?\s*kg/i.exec(text);
   return match ? `${match[1]}${match[2] ?? ''}kg` : null;
 }
 
-/** Where a tab keeps a lift's holder; its header row ("… kg Category, Weight, Name, Year Born, Nation, Date, Where, Age") says. */
 type HolderColumns = { name: number; date: number; where: number };
 
 const DEFAULT_COLUMNS: HolderColumns = { name: 3, date: 6, where: 7 };
@@ -71,20 +67,11 @@ function holderColumns(row: string[], fallback: HolderColumns): HolderColumns {
   return { name, date: date < 0 ? fallback.date : date, where: where < 0 ? fallback.where : where };
 }
 
-/** The sheets write dates "07-December-2025" (once "10-June_2026"); read as "07 December 2025" when the year is a real one. */
 function sheetDate(text: string): string {
   const match = /^(\d{1,2})[-_ ]([A-Za-z]{3,})[-_ ]((?:19|20)\d{2})$/.exec(text.trim());
   return match ? `${match[1]} ${match[2]} ${match[3]}` : text;
 }
 
-/**
- * One tab: a `… kg Category` row opens a weight class (unless it says the
- * class is retired), then `Snatch`,
- * `Clean & Jerk` and `Total` rows fill it (a blank or `Standard` value
- * leaves a lift at 0; any other value that is not a number throws). A
- * lift's holder is its row's Name ("Standard" when unclaimed), Date and
- * Where; the sheets name no meet.
- */
 export function parseUmwfSheet(csv: string, ageCategory: string, gender: string): UmwfRecord[] {
   const records: UmwfRecord[] = [];
   let current: UmwfRecord | null = null;
@@ -103,8 +90,6 @@ export function parseUmwfSheet(csv: string, ageCategory: string, gender: string)
     if (!current) continue;
     const lift = itemAt(row, 1).trim();
     if (lift !== 'Snatch' && lift !== 'Clean & Jerk' && lift !== 'Total') continue;
-    // Blank or "Standard" leaves the lift at 0; a value it cannot read
-    // ("125*") throws, failing the tab rather than clearing the record.
     const weight = recordLift(row[2] ?? '');
     if (weight === null) continue;
     const cell = (index: number) => row[index] ?? '';

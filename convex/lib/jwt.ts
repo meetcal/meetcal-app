@@ -1,14 +1,6 @@
 import { isRecord } from './json';
 import { bytesToBase64 } from './base64';
 
-/**
- * ES256 JWTs for MeetCal-issued tokens (`convex/apiTokens.ts`), signed with
- * Web Crypto. The signing key is a P-256 private JWK with a `kid`, kept in the
- * `MEETCAL_TOKEN_SIGNING_KEY` environment variable
- * (`scripts/generate-token-signing-key.ts` makes one); Convex verifies the
- * tokens against the public half, served at `/.well-known/jwks.json`.
- */
-
 export type SigningJwk = JsonWebKey & { kid: string; kty: 'EC'; crv: 'P-256'; d: string; x: string; y: string };
 export type PublicJwk = { kty: 'EC'; crv: 'P-256'; x: string; y: string; kid: string; alg: 'ES256'; use: 'sig' };
 
@@ -27,7 +19,6 @@ export function parseSigningJwk(raw: string | undefined): SigningJwk | null {
   return { ...value, kty, crv, d, x, y, kid };
 }
 
-/** The key's public half, as a JWKS entry. */
 export function publicJwk(key: SigningJwk): PublicJwk {
   return { kty: 'EC', crv: 'P-256', x: key.x, y: key.y, kid: key.kid, alg: 'ES256', use: 'sig' };
 }
@@ -38,7 +29,6 @@ function base64Url(bytes: Uint8Array): string {
 
 const encodeJson = (value: unknown) => base64Url(new TextEncoder().encode(JSON.stringify(value)));
 
-/** A compact JWS of `claims`, signed with `key` (ES256: the raw r‖s signature Web Crypto makes). */
 export async function signJwt(key: SigningJwk, claims: Record<string, unknown>): Promise<string> {
   const { kty, crv, x, y, d } = key;
   const privateKey = await crypto.subtle.importKey('jwk', { kty, crv, x, y, d }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);

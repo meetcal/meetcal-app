@@ -1,8 +1,3 @@
-/**
- * Profile "Clear Cache" policy, against the real offline store (AsyncStorage
- * mock) and the real Offline Data activity lock. Only the network probe and
- * the two refresh callbacks (context functions) are stubbed.
- */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { isNetworkAvailable } from "@/lib/networkUtils";
 import {
@@ -17,11 +12,8 @@ import { BROWSE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import * as meetDataClears from "@/lib/database/meet-data-clears";
 import { getExplicitMeetDownloadEntries, markMeetExplicitlyDownloaded } from "@/lib/database/meet-downloads-registry";
 
-// The meet download itself (network + ingest) is meet-manager's; here only
-// what Clear Cache asks of it matters.
 const mockPrefetchMeetData = jest.fn(async (_meet: string, _options?: unknown) => {});
 let mockTrustedNow: Date | null = null;
-// The server clock sample the clear waits for; none arrives by default.
 const mockAwaitServerClock = jest.fn(async (): Promise<unknown> => null);
 jest.mock("@/lib/api/server-clock", () => ({
   ...jest.requireActual("@/lib/api/server-clock"),
@@ -98,7 +90,6 @@ describe("clearCachedMeetData", () => {
 
     expect(outcome).toEqual({ status: "busy" });
     await expect(AsyncStorage.getItem(HISTORY_KEY)).resolves.toBe("blob");
-    // The other action's claim is untouched.
     expect(getOfflineActivity()).toBe(before);
   });
 
@@ -138,7 +129,6 @@ describe("clearCachedMeetData", () => {
     expect(outcome).toEqual({ status: "cleared" });
     await expect(AsyncStorage.getItem(HISTORY_KEY)).resolves.toBeNull();
     await expect(AsyncStorage.getItem(MEETS_LIST_CACHE_KEY)).resolves.toBeNull();
-    // Rankings, club and WSO browse caches go too; Clear Cache used to leave them.
     for (const key of BROWSE_CACHE_KEYS) {
       await expect(AsyncStorage.getItem(key)).resolves.toBeNull();
     }
@@ -146,9 +136,6 @@ describe("clearCachedMeetData", () => {
     expect(clearCacheToast(outcome).type).toBe("success");
   });
 
-  // Clear Cache wiped every offline download and re-synced only the selected
-  // meet, which came back unmarked: no expiry date, no background refresh,
-  // open to LRU eviction. A second meet downloaded for a trip was just gone.
   it("re-downloads every downloaded meet and keeps it marked downloaded, before the selected meet", async () => {
     await markMeetExplicitlyDownloaded("Meet A" as never, true, { endDate: "2099-06-20" });
     await markMeetExplicitlyDownloaded("Meet B" as never, true, { endDate: "2099-07-01" });
@@ -183,8 +170,6 @@ describe("clearCachedMeetData", () => {
     expect(mockPrefetchMeetData.mock.calls.map(([meet]) => meet)).toEqual(["Upcoming"]);
   });
 
-  // Early in a process no request has left a clock sample yet (they no
-  // longer wait for one): the clear waits for it before judging what ended.
   it("waits for the server clock sample before deciding which downloads have ended", async () => {
     mockAwaitServerClock.mockImplementation(async () => {
       mockTrustedNow = new Date();
@@ -219,8 +204,6 @@ describe("clearCachedMeetData", () => {
     ]);
   });
 
-  // A timed-out /meets request used to skip every re-download after the
-  // downloads had been deleted, though each is fetched by name.
   it("still re-downloads the offline downloads when the meets list refresh fails", async () => {
     await markMeetExplicitlyDownloaded("Meet A" as never, true, { endDate: "2099-06-20" });
     const error = new Error("timeout");

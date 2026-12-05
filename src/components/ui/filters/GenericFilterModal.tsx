@@ -30,11 +30,6 @@ interface GenericFilterModalProps {
   filters: Record<string, string>;
   onApplyFilters: (filters: Record<string, string>) => void;
   onResetFilters: () => void;
-  /**
-   * The footer count. A function gets the sheet's edited values, so the count
-   * follows edits before Apply; return `undefined` when the screen cannot know
-   * it for those values, and the footer shows none.
-   */
   resultCount?:
     | number
     | ((tempFilters: Record<string, string>) => number | undefined);
@@ -42,15 +37,6 @@ interface GenericFilterModalProps {
   footerBottomInset?: number;
 }
 
-/**
- * The sheet's edited values live in `GenericFilterModalBody`, which is
- * remounted on every open so it starts from the applied `filters`. Seeding an
- * existing body from an effect left the dependency pass below one render
- * behind: it saw the previous open's values (or `{}`) next to the new ones,
- * took that for a dependency change and replaced the dependent section with
- * its first option (#270). The body stays mounted while the sheet closes, so
- * it slides out unchanged.
- */
 const GenericFilterModal: React.FC<GenericFilterModalProps> = (props) => {
   const { visible, onClose } = props;
   const [openCount, setOpenCount] = useState(0);
@@ -177,7 +163,6 @@ const GenericFilterModalBody: React.FC<GenericFilterModalProps> = ({
     onClose();
   };
 
-  // The next open remounts the body from the screen's reset filters.
   const handleReset = () => {
     lightImpact();
     setExpandedSection(null);

@@ -12,10 +12,6 @@ import type { FilterPillBarProps, PillFilterConfig } from "./FilterPillTypes";
 
 const ALL_ACTION_ID = "__all__";
 
-/**
- * iOS filter pill bar. Renders the native UIMenu, which automatically adopts
- * the iOS 26 liquid glass styling on supported devices.
- */
 const FilterPillBar: React.FC<FilterPillBarProps> = ({
   configs,
   onSelect,
@@ -61,8 +57,6 @@ const FilterPillBar: React.FC<FilterPillBarProps> = ({
         />
       )}
       {configs.map((config) => {
-        // Club (and any pill with a custom onPress) opens its own modal
-        // instead of a native menu.
         if (config.onPress) {
           return (
             <Pressable

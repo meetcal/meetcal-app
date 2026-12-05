@@ -12,9 +12,6 @@ import { compareBytes, compareCollated } from './sort';
 import { liftersAtRows } from './startList';
 import { isMeetTimeZone } from './validation';
 
-// Per-meet answers. Queries serve them from the meet's views when fresh and
-// compute them here otherwise; the view builders compute them here too.
-
 export type ApiMeet = {
   id: string;
   name: string;
@@ -69,7 +66,6 @@ export async function meetByName(ctx: QueryCtx, name: string): Promise<Doc<'meet
   return oldestMeetNamed(name, await meetsNamed(ctx, name));
 }
 
-/** The first-created of `rows`, or null. Index order already ties by creation time; this does not rely on it. */
 export function oldestMeet<T extends { _creationTime: number }>(rows: readonly T[]): T | null {
   return rows.reduce<T | null>((oldest, row) => (oldest === null || row._creationTime < oldest._creationTime ? row : oldest), null);
 }
@@ -78,26 +74,12 @@ export function isPlaceholderMeet(meet: { timeZone: string; venueName: string; v
   return !isMeetTimeZone(meet.timeZone) && [meet.venueName, meet.venueCity].every((field) => field.trim().length === 1);
 }
 
-/** Disambiguated names tried for one meet before a write gives up. */
 export const MAX_DISAMBIGUATED_NAMES = 10;
 
-/**
- * A name a meet may be stored under when another meet already has its
- * display name ("2027 Masters Nationals (USAMW)", then "... (USAMW 2)" if a
- * meet holds that too): names identify meets in every table and in saved
- * sessions, so a second meet must never take an existing one's name, and a
- * stored name never changes. The meet keeps the source's name in
- * `sourceName`, so a meet the source really calls "Open (USAMW)" is never
- * taken for a disambiguated "Open".
- */
 export function disambiguatedMeetName(name: string, federation: string, attempt = 1): string {
   return attempt === 1 ? `${name} (${federation})` : `${name} (${federation} ${attempt})`;
 }
 
-/**
- * One `Intl.DateTimeFormat` per zone, shared across a function's meets:
- * building one costs more than everything else a meets pass does.
- */
 export type ZoneFormatters = Map<string, Intl.DateTimeFormat | null>;
 
 export function meetLocalDate(instant: number, timeZone: string, formatters: ZoneFormatters = new Map()): string {
@@ -108,10 +90,6 @@ export function meetLocalDate(instant: number, timeZone: string, formatters: Zon
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
-/**
- * The `YYYY-MM-DD` formatter for `timeZone`, built once per `formatters`:
- * null for a blank zone or one this runtime cannot read.
- */
 export function zoneFormatter(timeZone: string, formatters: ZoneFormatters): Intl.DateTimeFormat | null {
   if (!formatters.has(timeZone)) {
     let formatter: Intl.DateTimeFormat | null;
@@ -127,7 +105,6 @@ export function zoneFormatter(timeZone: string, formatters: ZoneFormatters): Int
   return formatters.get(timeZone) ?? null;
 }
 
-/** Postgres `date + INTERVAL 'n months'`: same day, clamped to the month's end. */
 export function addMonths(date: string, months: number): string {
   const [year = Number.NaN, month = Number.NaN, day = Number.NaN] = date.split('-').map(Number);
   const target = new Date(Date.UTC(year, month - 1 + months, 1));
@@ -168,7 +145,6 @@ function toApiScheduleRow(row: Doc<'session_schedule'>): ApiScheduleRow {
   };
 }
 
-/** `GET /meets/schedule`: ordered by date, session, platform. */
 export async function computeScheduleRows(ctx: QueryCtx, meet: string): Promise<ApiScheduleRow[]> {
   return (await scheduleDocs(ctx, meet))
     .map(toApiScheduleRow)
@@ -181,16 +157,10 @@ export type PackageScheduleDay = {
     session_id: number;
     start_time: string;
     weigh_in_time: string;
-    /**
-     * Each platform's own times: platforms of one session can start at
-     * different times. The session's `start_time` / `weigh_in_time` are its
-     * first platform's, kept for older clients.
-     */
     platforms: { platform: string; weight_class: string; start_time: string; weigh_in_time: string }[];
   }[];
 };
 
-/** The package's schedule: rows grouped by day, then session, in SQL text order. */
 export function packageSchedule(rows: readonly ApiScheduleRow[]): PackageScheduleDay[] {
   const ordered = [...rows].sort(
     (a, b) =>
@@ -218,13 +188,6 @@ export function packageSchedule(rows: readonly ApiScheduleRow[]): PackageSchedul
   return days;
 }
 
-/**
- * One athlete joined with one matching schedule row, in the package's shape.
- * `j` numbers the matches of one athlete (0 for the first, or for an athlete
- * with none): SQL joins repeat an athlete per matching row, and the plain
- * roster keeps only `j === 0`. `session.date === null` means no schedule row
- * matched (a left-join miss).
- */
 export type RosterItem = {
   member_id: string;
   name: string;
@@ -255,7 +218,6 @@ export async function rosterDocs(ctx: QueryCtx, meet: string): Promise<Doc<'athl
   );
 }
 
-/** Every roster athlete's name as stored (the names a package's year bests are for). */
 export async function rosterNames(ctx: QueryCtx, meet: string): Promise<string[]> {
   return (await rosterDocs(ctx, meet)).map((athlete) => athlete.name);
 }
@@ -305,12 +267,10 @@ export async function computeRoster(ctx: QueryCtx, meet: string, schedule?: read
   return joinRoster(athletes, rows);
 }
 
-/** A roster item as the package sends it (without the join ordinal). */
 export function packageAthlete({ j: _j, ...athlete }: RosterItem) {
   return athlete;
 }
 
-/** `GET /meets/athletes`: the plain roster (one row per athlete), by name in byte order. */
 export function plainRoster(items: readonly RosterItem[], meet: string) {
   return items
     .filter((item) => item.j === 0)
@@ -331,11 +291,6 @@ export function plainRoster(items: readonly RosterItem[], meet: string) {
     }));
 }
 
-/**
- * `GET /meets/athletes-sessions`. Narrowed by session and/or platform
- * (case-folded) it is an inner join, so athletes without a matching schedule
- * row drop out; unfiltered it is the left join.
- */
 export function athletesWithSessions(items: readonly RosterItem[], sessionNumber?: number, platform?: string): SessionRow[] {
   const rows = items.map(sessionRow);
   return sessionNumber === undefined && platform === undefined ? rows : narrowSessions(rows, sessionNumber, platform);
@@ -360,18 +315,11 @@ function sessionRow(item: RosterItem) {
   };
 }
 
-/** One row of `/meets/athletes-sessions`. */
 export type SessionRow = ReturnType<typeof sessionRow>;
 
 export const isSessionRow = (item: unknown): item is SessionRow =>
   isRecord(item) && typeof item.name === 'string' && 'date' in item && 'session_number' in item && 'session_platform' in item;
 
-/**
- * The inner-join narrowing of the (left-joined) start list: rows of a
- * scheduled session (a matching schedule row, so a date) in `sessionNumber`
- * and on `platform` (case-folded), each when given. The query narrows a
- * stored view with it, and `athletesWithSessions` a computed list.
- */
 export function narrowSessions(rows: readonly SessionRow[], sessionNumber?: number, platform?: string): SessionRow[] {
   const platformKey = platform === undefined ? undefined : normalizeName(platform);
   return rows.filter(
@@ -428,7 +376,6 @@ export async function meetResultTitles(ctx: QueryCtx, meet: string): Promise<str
   return resultTitlesOf(meet, await readAll(linkedResultTitles(ctx, meet), MEET_RESULT_TITLES_MAX, 'results titles linked to one meet'));
 }
 
-/** A meet's results under its own name and every results title linked to it. */
 export async function meetResultDocs(ctx: QueryCtx, meet: string): Promise<Doc<'lifting_results'>[]> {
   const titles = await meetResultTitles(ctx, meet);
   const groups = await Promise.all(
@@ -453,19 +400,10 @@ export async function computeMeetResults(ctx: QueryCtx, meet: string): Promise<A
   return (await meetResultDocs(ctx, meet)).sort(byNameThenNewest).map(toApiLiftingResult);
 }
 
-/**
- * One result reduced to what year bests need: `[date, snatch, cj, total]`,
- * the lifts being the best of the recorded best and every attempt.
- */
 export type TimelinePoint = [string, number, number, number];
 
-/** An athlete's points since the horizon, keyed by folded name. */
 export type Timeline = [string, TimelinePoint[]];
 
-/**
- * The timelines view: the roster's distinct spellings (the keys of the year
- * bests answer), then one timeline per folded name.
- */
 export type TimelinesView = [['names', string[]], ...Timeline[]];
 
 const isTimelinePoint = (point: unknown): point is TimelinePoint =>
@@ -484,10 +422,6 @@ function timelinePoint(row: Doc<'lifting_results'>): TimelinePoint {
   return [row.date, bests.best_snatch, bests.best_cj, bests.best_total];
 }
 
-/**
- * Reads in flight at once: a national meet's roster runs past a thousand
- * athletes, above the concurrent reads one Convex function may have open.
- */
 export const TIMELINE_READ_BATCH = 250;
 
 export async function computeTimelines(ctx: QueryCtx, names: readonly string[], horizon: string): Promise<Timeline[]> {
@@ -504,11 +438,6 @@ export async function computeTimelines(ctx: QueryCtx, names: readonly string[], 
   });
 }
 
-/**
- * Bests since `sinceDate` for each distinct spelling in `names`, in byte
- * order; athletes with no results in the window get zeros
- * (`year_bests_from_rows`). `timelines` must cover `sinceDate`.
- */
 export function yearBestsFromTimelines(
   names: readonly string[],
   timelines: readonly Timeline[],
@@ -522,12 +451,6 @@ export function yearBestsFromTimelines(
   return namedBests(names, byKey);
 }
 
-/**
- * The package up to (not including) its year bests and closing brace:
- * `{"meet":…,"schedule":…,"athletes":…,"meet_results":…`. Stored as one view
- * so a package is two reads (this and the timelines), and closed by the query
- * with `,"year_bests":[…]}` or `}`.
- */
 export function packageStaticText(
   meet: ApiMeet,
   schedule: readonly ApiScheduleRow[],

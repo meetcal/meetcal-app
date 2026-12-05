@@ -49,9 +49,6 @@ function mapQualifyingTotals(rows: readonly Readonly<ApiQualifyingTotalRow>[]): 
     const g = row.gender;
     const w = row.weight_class;
     if (typeof e !== 'string' || typeof a !== 'string' || typeof w !== 'string') return;
-    // Only 'Men' and 'Women' buckets exist. Indexing with anything else
-    // ("M", null, "Mixed") would blow up the whole payload on one bad row —
-    // the same guard `fetch-wso-records` already applies.
     if (g !== 'Men' && g !== 'Women') return;
     if (typeof row.qualifying_total !== 'number') return;
     if (!result[e]) result[e] = {};
@@ -62,16 +59,9 @@ function mapQualifyingTotals(rows: readonly Readonly<ApiQualifyingTotalRow>[]): 
   return result;
 }
 
-/**
- * No qualifying total in any event (an event is only added with a row in it,
- * so no events means no rows). Neither the explicit download nor the browse
- * path (which writes to the download's key) stores such an answer: it would
- * replace a real download with nothing. The screen still shows the empty
- * answer; the stored copy stays.
- */
 export const EMPTY_QUALIFYING_TOTALS: QualifyingTotalsData = {};
 
-export function isQualifyingTotalsDataEmpty(data: QualifyingTotalsData): boolean {
+function isQualifyingTotalsDataEmpty(data: QualifyingTotalsData): boolean {
   return Object.keys(data).length === 0;
 }
 
@@ -80,10 +70,6 @@ async function persistQualifyingTotals(data: QualifyingTotalsData, tag: string |
   return resourceEntry(await setOfflineCache(OFFLINE_CACHE_KEYS.qualifyingTotals, data, tag));
 }
 
-/**
- * Explicit offline download / refresh: fresh from the API and stored, or a
- * rejection that leaves the stored copy untouched. Never the cached fallback.
- */
 export async function downloadQualifyingTotalsForOffline(): Promise<void> {
   const data = await fetchQualifyingTotalsFresh();
   if (isQualifyingTotalsDataEmpty(data)) {
@@ -106,7 +92,7 @@ export const qualifyingTotalsResource = createMutableResource<
   },
 });
 
-export const MAX_BROWSED_QUALIFYING_EVENTS = 8;
+const MAX_BROWSED_QUALIFYING_EVENTS = 8;
 
 export type QualifyingTotalCategories = {
   events: string[];

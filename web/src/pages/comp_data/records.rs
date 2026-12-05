@@ -249,8 +249,6 @@ mod tests {
         assert_eq!(FILTERS[0].options(&listed(&records)), ["86+kg"]);
     }
 
-    // A class with one unset lift used to be missing from the answer; it now answers that lift
-    // as 0 (or null), shown as "—".
     #[test]
     fn record_with_an_unset_lift_deserializes_and_shows_none() {
         let record: Record = serde_json::from_str(

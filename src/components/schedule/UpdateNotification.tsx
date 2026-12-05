@@ -15,7 +15,6 @@ import {
 import { BlackAlpha, Palette } from "@/constants/Palette";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 
-/** Space between the dialog and the screen edge (or the Duo side band). */
 const BACKDROP_PADDING = 24;
 
 export function UpdateNotification() {
@@ -31,7 +30,6 @@ export function UpdateNotification() {
 
   const visible = isUpdateAvailable || !!error;
 
-  // A launch's splash must not sit on top of this dialog.
   useEffect(() => {
     if (visible) splashGate.showOverlay();
   }, [visible]);
@@ -54,8 +52,6 @@ export function UpdateNotification() {
         style={[
           styles.backdrop,
           {
-            // Mounted in the root layout, above every screen's padding:
-            // clear the iPhone Duo side band here.
             paddingLeft: BACKDROP_PADDING + screenInsets.paddingLeft,
             paddingRight: BACKDROP_PADDING + screenInsets.paddingRight,
           },

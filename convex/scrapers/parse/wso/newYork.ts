@@ -1,27 +1,12 @@
 import { recordHolder, type RecordHolder } from '../holder';
 import { blankRecord, intOrNull, plusLast, setLift, type WsoRecord } from './common';
 
-// New York (port of `manual_scrapers/scraper_pdf_newyork.py` and its auto
-// wrapper): five PDFs (Youth, Junior, Senior, Masters Men, Masters Women), a
-// table per page under a heading ("Youth Men", "Masters Men: 35-39"), three
-// rows per class (Snatch, Clean and Jerk, Total; the value as "46 kg").
-//
-// The Python read pdfplumber's table cells; this reads the same pages' text
-// lines, where the class (a cell spanning its three rows) prints on the
-// middle one: "Snatch 46 kg ...", "55 Clean and Jerk 57 kg ...", "Total ...".
-// After the value come Name, Date and Event ("Aaron Li 5/2/2026 Hudson
-// Valley Regional Open", "Record Standard - -"); the date (or the dash left
-// where there is none) is what separates the name from the event.
-
-/** The first five record PDFs in the page's Current Records section (before State Meet Records). */
 export function newYorkPdfUrls(html: string): string[] {
   let start = html.indexOf('id="current-records"');
   if (start === -1) start = html.indexOf('Current Records');
   const end = html.indexOf('State Meet Records');
   const section = start === -1 ? html.slice(0, end === -1 ? undefined : end) : end > start ? html.slice(start, end) : html.slice(start, start + 10_000);
   const urls = [...new Set([...section.matchAll(/href="(https:\/\/www\.nywso\.com\/_files\/ugd\/[a-zA-Z0-9_/]+\.pdf)"/g)].map((m) => m[1] ?? ''))];
-  // The Python kept the ones it could label from nearby text, topping up from
-  // the rest when that left fewer than five.
   const labelled = urls.filter((url) => {
     const at = section.indexOf(url);
     const near = section.slice(Math.max(0, at - 1500), at + 200);
@@ -32,7 +17,6 @@ export function newYorkPdfUrls(html: string): string[] {
   return picked;
 }
 
-/** "Youth Men" -> ["Youth", "Men"], "Masters Women: 35-39" -> ["Masters 35", "Women"]. */
 export function newYorkSection(header: string): [age: string, gender: 'Men' | 'Women'] | null {
   const text = header.trim();
   const gender = text.includes('Men') ? 'Men' : text.includes('Women') ? 'Women' : null;
@@ -49,7 +33,6 @@ export function newYorkSection(header: string): [age: string, gender: 'Men' | 'W
 
 const LIFT_LINE = /^(?:(\+?\d+\+?)\s+)?(Snatch|Clean and Jerk|Clean & Jerk|C&J|Total)\b\s*(.*)$/;
 
-/** "46 kg ..." -> 46; no value, a dash or 0 -> null. */
 function liftValue(rest: string): number | null {
   const value = /^(\S+?)\s*kg\b/.exec(rest)?.[1];
   if (!value) return null;
@@ -60,7 +43,6 @@ function liftValue(rest: string): number | null {
 const DATE = /^\d{1,2}\/\d{1,2}\/\d{2}(?:\d{2})?$/;
 const DASH = /^[-–—]+$/;
 
-/** Who set a lift of `value`, from the words after it: name, date, event (there is no place column). */
 function liftHolder(value: number | null, rest: string): RecordHolder | undefined {
   if (value === null) return undefined;
   const words = rest.replace(/^\S+?\s*kg\b/, '').trim().split(/\s+/).filter(Boolean);
@@ -70,12 +52,10 @@ function liftHolder(value: number | null, rest: string): RecordHolder | undefine
   return recordHolder(value, words.slice(0, at).join(' '), words[at], words.slice(at + 1).join(' '));
 }
 
-/** One PDF's records, page by page, in the order the Python wrote them (a class listed twice appears twice). */
 export function parseNewYork(pages: readonly (readonly string[])[], wso: string): WsoRecord[] {
   const records: WsoRecord[] = [];
   for (const page of pages) {
     let section: [string, 'Men' | 'Women'] | null = null;
-    // The class being read, from its Snatch row to the next class's.
     let block: WsoRecord | null = null;
     const blocks: WsoRecord[] = [];
     for (const raw of page) {

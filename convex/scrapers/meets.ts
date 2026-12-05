@@ -12,49 +12,27 @@ import { sourcesFailed, type SourceFailure } from '../lib/cronAlerts';
 import type { ZoneFormatters } from '../lib/meetData';
 import { meetStatusAt } from '../lib/meetStatus';
 
-/**
- * Upcoming USAW meets (port of meet-sync: `sync-meets.js`,
- * `sync-nat-meets.js`, `sync-virus-meets.js`): the whole listing of Sport80's
- * public events widget, read once, and of it the meets MeetCal lists
- * (`listedMeetTitle`: WSO, national and Virus series meets) and every meet
- * stored under its Sport80 event id, whatever its title now. Each meet's
- * venue, dates and time zone are upserted, matched on the event id, then on
- * name (`ingest.upsertMeets`), so a meet Sport80 retitles stays one meet
- * under its stored name (#252, #413). A meet already completed is skipped, as
- * the WSO search did before, unless its scraped dates have moved into the
- * future: `upsertMeets` then takes the new dates and venue but keeps it
- * completed (`nextMeetStatus`, `lib/meetStatus.ts`).
- */
 export const fetchWidgetPage = (url: string): Promise<unknown> =>
   withRetries(() => fetchJson(url, { timeoutMs: 30_000 }), { attempts: 3, delayMs: (attempt) => 2 ** attempt * 1000 });
 
-/** The failing source for the listing itself: stable from run to run, as the problem text is not. */
 const LISTING = 'widget';
 
 export { renamedMeetMessage };
 
-/**
- * Why a run reports a retitled meet: the meet, its schedule, roster and saved
- * sessions stay under the stored name, and the entries sync writes there too,
- * but Sport80's results come under the event's results title.
- */
 export function retitledMeetMessage(from: string, to: string, storedAs: string): string {
   return `Sport80 retitled ${JSON.stringify(from)} to ${JSON.stringify(to)}; the meet is kept as ${JSON.stringify(storedAs)}, and its entries follow it. Results Sport80 publishes under the new title are stored under that title`;
 }
 
-/** Why a run reports a stored meet the listing lost: Sport80 deleted or cancelled the event. */
 export function unlistedMeetMessage(sourceId: string, startDate: string): string {
   return `Sport80 no longer lists event ${sourceId} (starting ${startDate}): check whether it was cancelled, and remove the meet by hand if so`;
 }
 
 type SyncResult = Omit<TransformedMeets, 'meets'> & {
   fetched: number;
-  /** Listed meets, and stored ones by event id, of the listing. */
   meets: ScrapedMeet[];
   skippedCompleted: string[];
   inserted: string[];
   updated: number;
-  /** Stored upcoming meets whose event the listing no longer has. */
   unlisted: string[];
   error?: string;
 };
@@ -86,7 +64,6 @@ export const run = internalAction({
     Object.assign(result, transformMeets(picked));
     for (const problem of result.rejected) console.error(`meets: not synced: ${problem}`);
     if (result.undated.length) console.log(`meets: dates not set yet, not synced: ${result.undated.join('; ')}`);
-    // Synced without a zone: a new meet gets a blank one, a stored one keeps its own.
     for (const problem of result.unknownZone) console.warn(`meets: no time zone for ${problem}`);
     const failed: SourceFailure[] = result.rejected.map((problem) => ({ source: LISTING, error: problem }));
     for (const meet of unlisted) {
@@ -103,9 +80,6 @@ export const run = internalAction({
         rows: toIngest,
       });
       result.inserted = toIngest.filter((_, i) => itemAt(outcomes, i).wasInsert).map((m) => m.name);
-      // Stored, then the run fails once so a person hears: a new meet stored
-      // under another name because another federation's meet has its name,
-      // and a meet Sport80 retitled.
       toIngest.forEach((m, i) => {
         const { wasInsert, storedAs, retitledFrom } = itemAt(outcomes, i);
         if (wasInsert && storedAs) failed.push({ source: `meet ${m.name}`, error: renamedMeetMessage(m.name, storedAs) });

@@ -1,5 +1,3 @@
-// Lives outside app/: Expo Router turns every file under app/ into a route,
-// so a test there would be bundled into the app (react-test-renderer, jest.mock).
 import React from "react";
 import { Alert, Animated, Pressable, ScrollView, TextInput } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -13,7 +11,6 @@ import { startListAthleteKey } from "@/lib/start-list-utils";
 import { showToast } from "@/components/ui/Toast";
 import { itemAt } from "@/test-support/checked-access";
 
-// Charge react-native's lazy-getter cost to the file, not the first test.
 void [Animated, Pressable, ScrollView, TextInput];
 
 type PillBarProps = {
@@ -68,7 +65,6 @@ jest.mock("@/components/start-list/ActionModal", () => ({
 jest.mock("@shopify/flash-list", () => ({
   FlashList: (props: FlashListProps) => mockFlashList(props),
 }));
-// Rows are covered by AthleteItem.test.tsx; the list mock renders none.
 jest.mock("@/components/start-list/AthleteItem", () => ({ AthleteItem: () => null }));
 jest.mock("@/components/start-list/StartListSkeleton", () => ({
   StartListSkeleton: () => null,
@@ -86,8 +82,6 @@ jest.mock("@/components/share/ShareScheduleView", () => ({
 }));
 jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/components/ui/EmptyState", () => ({ EmptyState: () => null }));
-// The screen raises toasts through `components/ui/Toast`; `useRequirePremium`
-// through `lib/toast`, which the former re-exports. One mock for both.
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/components/ui/Toast", () => ({
   showToast: jest.requireMock("@/lib/toast").showToast,
@@ -223,7 +217,6 @@ beforeEach(() => {
     athletesSyncedAt: 0,
   }) as unknown as Awaited<ReturnType<typeof getMeetData>>);
   jest.spyOn(Alert, "alert").mockImplementation(() => {});
-  // `[perf] start list ready` (devInfo) on every load.
   jest.spyOn(console, "info").mockImplementation(() => {});
 });
 
@@ -279,7 +272,6 @@ describe("Start List search", () => {
   it("lets the first tap on a result reach the row while the keyboard is up", async () => {
     await mount();
     search("smith");
-    // The default "never" spends the first tap dismissing the keyboard.
     expect(lastCall(mockFlashList).keyboardShouldPersistTaps).toBe("handled");
     expect(lastCall(mockFlashList).keyboardDismissMode).toBe("on-drag");
   });
@@ -420,8 +412,6 @@ describe("Start List premium actions", () => {
     expect(Alert.alert).not.toHaveBeenCalled();
   });
 
-  // An unknown entitlement says so (lib/premium-access) instead of doing
-  // nothing silently, and never opens the paywall.
   it("tells the user, and never opens the paywall, while the subscription is unknown", async () => {
     mockSubscription.isSubscribed = null;
     await mount();

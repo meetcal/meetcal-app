@@ -8,7 +8,6 @@ jest.mock("@clerk/expo", () => ({
   useAuth: () => ({ isSignedIn: mockIsSignedIn }),
 }));
 
-// Clerk's native account screen, stubbed at the native boundary.
 jest.mock("@clerk/expo/native-components", () => ({
   UserProfileView: jest.fn(() => null),
 }));

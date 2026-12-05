@@ -35,43 +35,21 @@ type SelectedMeetContextType = {
   availableMeets: Meet[];
   setSelectedMeet: (meet: MeetName) => Promise<void>;
   isLoading: boolean;
-  /**
-   * The cached meets list is shown, but the stored meet was not in it and
-   * is still being looked up by name: no meet is chosen yet, and one may
-   * arrive. Not the same as "no meet".
-   */
   isResolvingStoredMeet: boolean;
   forceSync: () => Promise<void>;
   refreshAvailableMeets: () => Promise<void>;
 };
 
 const SELECTED_MEET_KEY = '@selected_meet';
-/**
- * How often the meet list is re-checked while the app is foregrounded. Matches
- * `SYNC_INTERVAL_MS` in `lib/database/sync-manager.ts`, which is the per-meet
- * schedule refresh this provider starts alongside it.
- */
 const MEET_LIST_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
-/**
- * A reconnect used to refetch `/meets` on the very edge, and every open
- * screen's provider did the same, so a flapping connection (train, stadium
- * wifi) hit the API in lockstep from every device that came back at once.
- * The refetch now waits a random slice of this window, and further edges
- * while one is pending or in flight are dropped.
- */
 export { RECONNECT_REFETCH_JITTER_MAX_MS };
 const SELECTED_MEET_DETAILS_KEY = '@selected_meet_details';
 
-/**
- * The clock a launch choice reads: the server's once this process has a
- * sample, else the device's. The cached list is painted before any request
- * answers, and waiting for one would show the ended meet first.
- */
 function launchNow(): Date {
   return getTrustedNow() ?? new Date();
 }
 
-export async function lookUpMeetForLaunch(name: string): Promise<Meet | null> {
+async function lookUpMeetForLaunch(name: string): Promise<Meet | null> {
   const meet = await fetchApiMeetByName(name);
   if (meet && getTrustedNow() === null && isMeetCompleted(meet, launchNow())) await awaitServerClock();
   return meet;
@@ -87,7 +65,6 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
   const [isResolvingStoredMeet, setIsResolvingStoredMeet] = useState(false);
   const [syncManager, setSyncManager] = useState<SyncManager | null>(null);
   const lastNetworkStateRef = useRef<boolean | null>(null);
-  // The reconnect-triggered refetch that is scheduled or running, if any.
   const reconnectRefetchRef = useRef<{
     timer: ReturnType<typeof setTimeout> | null;
     inFlight: boolean;
@@ -105,11 +82,6 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
     meetDetailsRef.current = meetDetails;
   }, [meetDetails]);
 
-  // `rosterAfterFirstScreen`: the meet the app opens on. Its roster (~0.5 MB
-  // to fetch, parse and store) waits until the first screen has drawn, so it
-  // does not compete with it; the schedule warms at once. Once the first
-  // screen is up the wait is over, so a later automatic switch (the meet
-  // ended) is not held back. A meet the user picks is never deferred.
   const beginMeetWarmup = useCallback(
     (meet: MeetName, label: string, rosterAfterFirstScreen = false) => {
       const options = rosterAfterFirstScreen
@@ -122,14 +94,6 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
     [],
   );
 
-  // A SyncManager owns a 5-minute timer, so exactly one has to exist per
-  // selected meet and it has to be stopped when that meet changes or the
-  // provider unmounts. That is an effect's job. It used to be constructed
-  // inside a `setSyncManager` updater, which is a side effect in a function
-  // React is free to re-run: under StrictMode the updater runs twice with the
-  // same pre-update `current`, so the first instance was never handed back to
-  // anyone and its interval kept re-fetching and re-writing a meet's schedule
-  // for the rest of the session.
   useEffect(() => {
     if (!selectedMeet) {
       setSyncManager(null);
@@ -149,28 +113,14 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
     void reindexAppEntities();
   }, []);
 
-  // Enhanced setSelectedMeet function with optimistic updates
   const setSelectedMeet = useCallback(async (meet: MeetName) => {
-    // Capture the current selection so a transient lookup failure can restore
-    // it instead of discarding a previously valid meet.
     const previousMeet = selectedMeet;
     const previousMeetDetails = meetDetails;
 
-    // An explicit selection outranks any refresh already in flight: bump the
-    // run token so a `loadMeets` that is mid-await cannot commit its older
-    // choice on top of this one. Only when the selection actually changes and
-    // only once it is about to be committed — the change is what re-creates
-    // `loadMeets` and starts the run that replaces the one aborted here. A
-    // bump on a failed lookup or a re-selection of the same meet aborted the
-    // in-flight refresh with nothing to take over, losing its commit (and,
-    // before first paint, leaving `isLoading` stuck).
     const supersedeInFlightLoad = (next: MeetName | null) => {
       if (next !== previousMeet) loadRunRef.current += 1;
     };
 
-    // Find meet details from available meets; fall back to fetching by name so
-    // programmatic selection (deep links, dev tools) works for meets outside
-    // the upcoming-meets window.
     let meetData = availableMeets.find(m => m.name === meet);
     let resolvedOutOfWindow = false;
     if (!meetData) {
@@ -178,9 +128,6 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
       try {
         fetched = await fetchApiMeetByName(meet);
       } catch (error) {
-        // Lookup failed (network error, not a definitive "not found"). Keep
-        // the previous valid selection and surface the error so the UI can
-        // toast — do not clear storage or null the state.
         console.error('Error looking up selected meet:', error);
         throw error;
       }
@@ -191,7 +138,6 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
     }
 
     if (!meetData) {
-      // Definitively invalid: the lookup returned no meet. Clear selection.
       console.error('Selected meet not found in available meets');
       supersedeInFlightLoad(null);
       setSelectedMeetState(null);
@@ -204,8 +150,6 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
       supersedeInFlightLoad(meet);
       activateMeet(meet, meetData);
 
-      // Save to storage. Persist the resolved Meet object for out-of-window
-      // selections so an offline cold start can rehydrate it.
       await AsyncStorage.setItem(SELECTED_MEET_KEY, meet);
       if (resolvedOutOfWindow) {
         await AsyncStorage.setItem(SELECTED_MEET_DETAILS_KEY, JSON.stringify(meetData));
@@ -215,8 +159,6 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
 
       beginMeetWarmup(meet, 'preloading meet data');
     } catch (error) {
-      // Persisting failed after activation; restore the prior selection rather
-      // than leaving inconsistent state.
       console.error('Error saving selected meet:', error);
       if (previousMeet && previousMeetDetails) {
         activateMeet(previousMeet, previousMeetDetails);
@@ -228,7 +170,6 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
     }
   }, [selectedMeet, meetDetails, availableMeets, activateMeet, beginMeetWarmup]);
 
-  // Initialize meet data
   const initializeMeetData = useCallback(async (meet: MeetName, meetData: Meet) => {
     activateMeet(meet, meetData);
     beginMeetWarmup(meet, 'initializing meet data', true);
@@ -389,7 +330,6 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
     }
   }, [applyLaunchDecision, selectedMeet]);
 
-    // Initial load
   useEffect(() => {
     void loadMeets();
 
@@ -398,14 +338,10 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
       MEET_LIST_REFRESH_INTERVAL_MS,
     );
 
-    // Cleanup interval on unmount
     return () => clearInterval(refreshInterval);
   }, [loadMeets]);
 
   useEffect(() => {
-    // Same object for the listener and the cleanup: the ref's contents never
-    // change identity, and the cleanup must clear the timer this
-    // subscription scheduled.
     const pending = reconnectRefetchRef.current;
     const unsubscribe = subscribeToNetworkChanges((isConnected) => {
       const wasConnected = lastNetworkStateRef.current;
@@ -431,15 +367,10 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
     };
   }, [loadMeets]);
 
-  // Force sync function
   const forceSync = useCallback(async () => {
     if (!syncManager || !selectedMeet) return;
 
     try {
-      // A full package and roster-wide history pass only for a meet the user
-      // downloaded; any other meet re-syncs what opening it fetches. The full
-      // ingest on a browsed meet is the memory-heavy path `warmMeetData`
-      // keeps off, and it left the meet counted as browse cache anyway.
       if (await isMeetExplicitlyDownloaded(selectedMeet)) {
         await prefetchMeetData(selectedMeet);
       } else {
@@ -447,24 +378,16 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
       }
     } catch (error) {
       console.error('Error forcing sync:', error);
-      // Rethrown: "Clear Cache" reported success after a failed re-download.
       throw error;
     }
   }, [syncManager, selectedMeet]);
 
-  // Refresh available meets function. Always goes to the network: the
-  // profile screen's "clear cached meet data" has just emptied the cache this
-  // would otherwise read. Rejects on failure so that caller can tell a
-  // refreshed list from an empty one; the meet picker catches it.
   const refreshAvailableMeets = useCallback(async () => {
     try {
-      // The list first, so the sweep reads current end dates.
       let fresh: Meet[];
       try {
         fresh = await fetchMeetsFresh();
       } finally {
-        // The sweep skips without a server clock sample, which the request
-        // above no longer waits for.
         await awaitServerClock()
           .then(() => clearExpiredDownloadedMeets())
           .catch((error) => {
@@ -480,10 +403,6 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
     }
   }, []);
 
-  // Every screen reads this context. A value literal here handed each of them
-  // a new object on every provider render — and the provider re-renders for
-  // its own async loads — so `React.memo` children and effect deps keyed on
-  // the context never settled.
   const value = useMemo<SelectedMeetContextType>(
     () => ({
       selectedMeet,

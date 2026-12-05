@@ -87,7 +87,6 @@ describe("useServerDataAccess", () => {
     render();
     await act(async () => {});
     const pending = accessPassFor("results:byNames");
-    // Clerk has not loaded: the pass is not asked for yet.
     expect(loadAccessPass).not.toHaveBeenCalled();
     mockAuth.isLoaded = true;
     mockAuth.isSignedIn = true;
@@ -152,7 +151,6 @@ describe("useServerDataAccess", () => {
     render();
     await expect(stale).resolves.toBeUndefined();
     await expect(accessPassFor("results:byNames")).resolves.toBe("p1");
-    // One fetch, for user_b's source: user_a's never ran.
     expect(loadAccessPass).toHaveBeenCalledTimes(1);
   });
 

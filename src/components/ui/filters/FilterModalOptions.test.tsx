@@ -3,7 +3,6 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import FilterModalOptions from "@/components/ui/filters/FilterModalOptions";
 
-// Touch react-native's lazy getters at module load (see ClubFilterModal.test.tsx).
 void [Pressable, ScrollView, StyleSheet, Text, View];
 
 function render(options: React.ComponentProps<typeof FilterModalOptions>["options"]) {

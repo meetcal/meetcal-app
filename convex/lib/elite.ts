@@ -11,22 +11,6 @@ import { classLimit } from './weightClass';
 import { apiError, isValidIsoDate, requireNonEmpty } from './validation';
 
 
-/**
- * A WSO's elite lists (`results:wsoElite`): the WSO's top men and women
- * Overall and in each age group (Youth, Junior, Senior, Masters), each list
- * scored the way the WSO's elite program asks.
- *
- * - An athlete is the WSO's when their most recent registration naming a
- *   WSO names it (`latestRegistration`); every USAW result of theirs in the range counts,
- *   adaptive included, at any meet.
- * - A result's age group is the athlete's weightlifting age in the result's
- *   year (the year less their birth year, as USAW counts it): Youth up to 17,
- *   Junior 18 to 20, Senior 21 to 34, Masters 35 and over.
- * - Each list is scored by its own method (`EliteMethods`), and holds each
- *   athlete once, by their best-scoring result: highest first, ties to the
- *   earlier result, then the name.
- */
-
 export type EliteGroup = 'youth' | 'junior' | 'senior' | 'masters';
 export type EliteList = 'overall' | EliteGroup;
 export type EliteMethod = 'percentA' | 'qpoints' | 'qmasters' | 'sinclair';
@@ -34,12 +18,6 @@ export type EliteMethods = Record<EliteList, EliteMethod>;
 
 export const ELITE_LISTS: readonly EliteList[] = ['overall', 'youth', 'junior', 'senior', 'masters'];
 
-/**
- * What each list may be scored by, its default first. Overall's `qpoints`
- * scores Juniors and Seniors by Q-points and Masters by Q-masters, and leaves
- * Youth out (Q-points do not score youth); its `percentA` scores Masters
- * against the Senior A standard, as there is no Masters one.
- */
 export const ELITE_METHOD_CHOICES: Readonly<Record<EliteList, readonly EliteMethod[]>> = {
   overall: ['percentA', 'sinclair', 'qpoints'],
   youth: ['percentA', 'sinclair'],
@@ -48,17 +26,13 @@ export const ELITE_METHOD_CHOICES: Readonly<Record<EliteList, readonly EliteMeth
   masters: ['qmasters', 'percentA', 'sinclair'],
 };
 
-/** Athletes per gender in each list. */
 export const ELITE_LIST_SIZE = 20;
 
-/** The oldest Youth and Junior, and the youngest Master (weightlifting age). */
 export const YOUTH_MAX_AGE = 17;
 export const JUNIOR_MAX_AGE = 20;
 export const MASTERS_MIN_AGE = 35;
-/** Ages outside this range are a registration's error: the result is in no group. */
 export const PLAUSIBLE_AGE = { min: 5, max: 100 } as const;
 
-/** The age group of a weightlifting age, or null for an implausible one. */
 export function groupOfAge(age: number): EliteGroup | null {
   if (!Number.isInteger(age) || age < PLAUSIBLE_AGE.min || age > PLAUSIBLE_AGE.max) return null;
   if (age <= YOUTH_MAX_AGE) return 'youth';
@@ -67,15 +41,6 @@ export function groupOfAge(age: number): EliteGroup | null {
   return 'masters';
 }
 
-// ---------------------------------------------------------------------------
-// Q-masters
-// ---------------------------------------------------------------------------
-
-/**
- * Huebner's Masters age factors (2025), from age 30: index 0 is 30
- * (`Agefactors2025.docx`, https://osf.io/8x3nb/). Women's run to 90 and
- * men's to 95; an older athlete gets the last factor.
- */
 export const AGE_FACTORS_FIRST_AGE = 30;
 export const AGE_FACTORS_WOMEN = [
   1.0, 1.01, 1.021, 1.031, 1.042, 1.052, 1.063, 1.073, 1.084, 1.096, 1.108, 1.122, 1.138, 1.155, 1.173, 1.194, 1.216, 1.24, 1.265, 1.292, 1.321, 1.352,
@@ -88,33 +53,23 @@ export const AGE_FACTORS_MEN = [
   2.031, 2.083, 2.139, 2.202, 2.271, 2.348, 2.43, 2.524, 2.635, 2.755, 2.877, 3.008, 3.168, 3.356, 3.545, 3.709, 3.88, 4.059, 4.247, 4.443, 4.648, 4.863,
 ] as const;
 
-/** The age factor at `age`: 1 below 30, the last one past the table's end. */
 export function ageFactor(age: number, gender: Gender): number {
   const factors = gender === 'Men' ? AGE_FACTORS_MEN : AGE_FACTORS_WOMEN;
   if (age < AGE_FACTORS_FIRST_AGE) return 1;
   return itemAt(factors, Math.min(age - AGE_FACTORS_FIRST_AGE, factors.length - 1));
 }
 
-/** A total's Q-masters: its Q-points times the age factor; null where Q-points are. */
 export function qmasters(total: number, bodyWeight: number, gender: Gender, age: number): number | null {
   const points = qpoints(total, bodyWeight, gender);
   return points === null ? null : points * ageFactor(age, gender);
 }
 
-// ---------------------------------------------------------------------------
-// A standards
-// ---------------------------------------------------------------------------
-
-/** A stored A standard (`standards`), as the action reads it. */
 export type EliteStandard = { ageCategory: string; gender: string; weightClass: string; standardA: number };
 
-/** The standards category a group is held to: Masters to Senior's. */
 const STANDARD_CATEGORY: Record<EliteGroup, string> = { youth: 'Youth', junior: 'Junior', senior: 'Senior', masters: 'Senior' };
 
-/** One category and gender's classes, lightest first, the open class last. */
 type ClassTable = { limit: number; open: boolean; weightClass: string; standardA: number }[];
 
-/** The standards by `category|gender`, each table lightest first. */
 export function standardTables(standards: readonly EliteStandard[]): Map<string, ClassTable> {
   const tables = new Map<string, ClassTable>();
   for (const standard of standards) {
@@ -129,11 +84,6 @@ export function standardTables(standards: readonly EliteStandard[]): Map<string,
   return tables;
 }
 
-/**
- * The A standard a result is held to: its group's category, in the class
- * today's classes put its bodyweight in (the lightest whose limit it is
- * within, else the open class). Null without a table or a class.
- */
 export function standardFor(tables: ReadonlyMap<string, ClassTable>, group: EliteGroup, gender: Gender, bodyWeight: number) {
   const table = tables.get(`${STANDARD_CATEGORY[group]}|${gender}`);
   if (!table || !(bodyWeight > 0)) return null;
@@ -142,37 +92,20 @@ export function standardFor(tables: ReadonlyMap<string, ClassTable>, group: Elit
   return chosen && { weightClass: chosen.weightClass, standardA: chosen.standardA };
 }
 
-// ---------------------------------------------------------------------------
-// Members
-// ---------------------------------------------------------------------------
-
-/** One registration (`athletes`), with its meet's name and start date ('' when the meet is not stored). */
 export type EliteRegistration = { name: string; wso: string; gender: string; age: number; meet: string; meetDate: string; created: number };
 
-/** A member as the lists read them: their WSO, name, gender and birth year from their registrations. */
 export type EliteMember = { name: string; wso: string; gender: Gender | null; birthYear: number | null };
 
 export const isEliteMember = (value: unknown): value is EliteMember => isRecord(value) && typeof value.name === 'string' && typeof value.wso === 'string';
 
 export const registrationGender = (value: string): Gender | null => genderOfWord(value.trim().toLowerCase(), 'registration');
 
-/** Whether `next` is a more recent registration than `current`: a later meet start date, then written later. */
 const newer = (next: EliteRegistration, current: EliteRegistration | null) =>
   current === null || next.meetDate > current.meetDate || (next.meetDate === current.meetDate && next.created > current.created);
 
-/** A registration's meet year: its start date's, else the year its name gives; NaN for neither. */
 const meetYear = (registration: EliteRegistration) =>
   registration.meetDate !== '' ? Number(registration.meetDate.slice(0, 4)) : Number(/\b(?:19|20)\d{2}\b/.exec(registration.meet)?.[0] ?? NaN);
 
-/**
- * A member from their registrations, by the most recent of each kind (the
- * latest meet start date, then the latest written; a registration whose meet
- * is not stored counts as oldest): the WSO of the latest that names one (an
- * entries row may name none, as the entries sync fills it from the member's
- * other rows), the name and gender of the latest, and the birth year of the
- * latest that gives an age (a missing age is stored as 0): its meet's year
- * less that weightlifting age.
- */
 export function latestRegistration(registrations: readonly EliteRegistration[]): EliteMember | null {
   let latest: EliteRegistration | null = null;
   let named: EliteRegistration | null = null;
@@ -189,55 +122,38 @@ export function latestRegistration(registrations: readonly EliteRegistration[]):
   return { name: latest.name, wso: named?.wso ?? '', gender: registrationGender(latest.gender), birthYear };
 }
 
-/** Whether a member's latest registration naming a WSO is under `wso` (case and spacing ignored). */
 export const isMemberOf = (member: EliteMember, wso: string) => normalizeName(member.wso) === normalizeName(wso);
 
-// ---------------------------------------------------------------------------
-// Scoring and ranking
-// ---------------------------------------------------------------------------
-
-/** A result scored for one list. */
 export type EliteRow = {
   name: string;
   date: string;
   meet: string;
-  /** The division. */
   division: string;
   gender: Gender;
   group: EliteGroup;
-  /** Weightlifting age in the result's year. */
   age: number;
   body_weight: number;
   snatch_best: number;
   cj_best: number;
   total: number;
-  /** What the list ranks by: a percentage for `percentA`. */
   score: number;
-  /** The class and A standard a `percentA` score is against; null otherwise. */
   weight_class: string | null;
   standard_a: number | null;
 };
 
 export type EliteListAnswer = { method: EliteMethod; men: EliteRow[]; women: EliteRow[] };
 
-/** One list ranked by one method. */
 export type EliteRanking = { men: EliteRow[]; women: EliteRow[] };
 
 export type EliteAnswer = {
   wso: string;
   from: string;
   to: string;
-  /** Athletes whose latest registration is under the WSO. */
   members: number;
   lists: Record<EliteList, EliteListAnswer>;
-  /**
-   * Every list ranked by every method it offers (`ELITE_METHOD_CHOICES`), so
-   * a page can switch a list's method without asking again.
-   */
   rankings: Record<EliteList, Partial<Record<EliteMethod, EliteRanking>>>;
 };
 
-/** A result of a member's, with what its scores need. */
 export type MemberResult = { row: RankedFields; member: EliteMember };
 
 export type LinkedMember = { memberKey: string; member: EliteMember; lifter: string | null };
@@ -253,7 +169,6 @@ export const ownerOfResult = (
 ): LinkedMember | null =>
   entriesOfLifter(members, countedLifterOf(row), soleLifter, (member) => member.lifter, !nameHasLinkedResults && members.length === 1)[0] ?? null;
 
-/** What a result scores by `method` in `list`, or null when it scores nothing there. */
 export function scoreResult(
   { row, member }: MemberResult,
   list: EliteList,
@@ -305,10 +220,8 @@ export function scoreResult(
   };
 }
 
-/** Whether `next` replaces `current` as an athlete's best: higher, or as high and earlier. */
 const beats = (next: EliteRow, current: EliteRow) => next.score > current.score || (next.score === current.score && next.date < current.date);
 
-/** One list: each member once (by `memberKey`) by their best result, best first, `size` per gender. */
 export function rankList(
   results: readonly (MemberResult & { memberKey: string })[],
   list: EliteList,
@@ -328,7 +241,6 @@ export function rankList(
   return { method, men: ranked(best.Men), women: ranked(best.Women) };
 }
 
-/** Every list by its asked method (`lists`), and by each method it offers (`rankings`). */
 export function rankAll(
   results: readonly (MemberResult & { memberKey: string })[],
   methods: EliteMethods,
@@ -350,14 +262,9 @@ export function rankAll(
   return { lists, rankings };
 }
 
-// ---------------------------------------------------------------------------
-// Arguments
-// ---------------------------------------------------------------------------
-
 export type EliteArgs = { wso: string; from: string; to: string; methods?: Partial<Record<EliteList, string>> };
 export type CheckedEliteArgs = { wso: string; from: string; to: string; methods: EliteMethods };
 
-/** The arguments checked, each list's method defaulted: 400 for a blank WSO, a bad range, or a method a list does not offer. */
 export function checkEliteArgs(args: EliteArgs): CheckedEliteArgs {
   const wso = requireNonEmpty('wso', args.wso).trim();
   if (!isValidIsoDate(args.from)) throw apiError(400, 'from must be a valid YYYY-MM-DD date');

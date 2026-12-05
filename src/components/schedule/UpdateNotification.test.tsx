@@ -1,8 +1,3 @@
-/**
- * The update prompt is a root-level dialog that can be raised during a
- * launch, while the splash is held for the first screen: it takes the
- * splash down so the prompt is not hidden behind it.
- */
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 

@@ -16,12 +16,7 @@ import { pageIndicatorBottom, usesNativeTabs } from "@/lib/tab-bar-layout";
 
 const INACTIVE_COLOR = "#5A9AD4";
 const ACTIVE_COLOR = "#007AFF";
-/**
- * Each dot's real touch height. hitSlop cannot supply it: Android ignores
- * slop that reaches past the parent's bounds, and the pill is only 22pt tall.
- */
 const DOT_TOUCH_HEIGHT = 44;
-/** The visible pill: a 6pt dot with 8pt above and below. */
 const PILL_HEIGHT = 22;
 
 function Dot({ active, activeShadow }: { active: boolean; activeShadow: string }) {
@@ -67,9 +62,6 @@ export function PageIndicator({
   const containerBorder = colors.pageIndicatorBorder;
   const activeDotShadow = colors.pageIndicatorDotShadow;
 
-  // Screen readers get one adjustable control, like a native page control:
-  // "Page 2 of 5", swipe up or down to change day. The dots are too small
-  // and too close together to be useful targets one by one.
   const goTo = (page: number) => {
     if (page >= 0 && page < count) onPageChange?.(page);
   };
@@ -79,8 +71,6 @@ export function PageIndicator({
       style={[
         styles.container,
         {
-          // Above the tab bar on both paths: the JS bar (Android, iOS
-          // 18-25) is not part of the inset, UIKit's native one is.
           bottom: pageIndicatorBottom(
             insets.bottom,
             usesNativeTabs(Platform.OS, Platform.Version, isMaestroE2E()),
@@ -112,9 +102,6 @@ export function PageIndicator({
             testID={`page-dot-${index}`}
             onPress={() => onPageChange?.(index)}
             style={styles.dotTarget}
-            // Sideways the dots are 13pt apart, so a wider slop would steal
-            // taps from the neighbouring dot. 3pt stays inside the pill's
-            // horizontal padding.
             hitSlop={{ left: 3, right: 3 }}
           >
             <Dot active={index === currentPage} activeShadow={activeDotShadow} />
@@ -154,11 +141,6 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   dotTarget: {
-    // A real 44pt target that overhangs the 22pt pill by 11pt above and
-    // below. The negative margin keeps the pill at its drawn size, and the
-    // overhang stays inside the container's 12pt padding. Touches outside a
-    // parent's bounds reach a child that is laid out there (overflow is
-    // visible), unlike hitSlop.
     height: DOT_TOUCH_HEIGHT,
     marginVertical: -(DOT_TOUCH_HEIGHT - PILL_HEIGHT) / 2,
     justifyContent: "center",

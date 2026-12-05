@@ -1,8 +1,3 @@
-/**
- * The Saved tab's schedule requests, counted at `fetch` through the real
- * schedule resource, `fetchSchedule` and API client. Only the offline store is
- * mocked (its compression is not what is under test).
- */
 import React from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { act, create } from "react-test-renderer";
@@ -62,7 +57,6 @@ const SCHEDULE_ROWS = [
   },
 ];
 
-// One saved session in each of six meets: a full season.
 const SAVED = MEETS.map((meet, index) => ({ meet, sessionNumber: index + 1 }));
 
 let requests: string[] = [];
@@ -76,8 +70,6 @@ function Harness({
   selectedMeet: MeetName | null;
 }) {
   const value = useSavedScheduleLookup(saved, selectedMeet, ALLOWED);
-  // Assigned after commit, not during render, so the test double stays
-  // within the rules of hooks; every read below happens after `act`.
   React.useEffect(() => {
     captured = value;
   });
@@ -107,8 +99,6 @@ beforeEach(async () => {
 });
 
 describe("useSavedScheduleLookup", () => {
-  // Before: one /meets/details + one /meets/schedule per saved meet (12 here),
-  // committed one meet at a time, for a tab that shows one meet.
   it("fetches only the selected meet's schedule, with no details request", async () => {
     let tree!: ReturnType<typeof create>;
     act(() => {

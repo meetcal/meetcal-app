@@ -1,22 +1,9 @@
-//
-//  SemanticIndex.swift
-//  MeetCal App Intents
-//
-//  Donates entities to the Spotlight index so Siri AI (iOS 27) can answer from
-//  them. `IndexedEntity` + `CSSearchableIndex.indexAppEntities` exist since
-//  iOS 18; richer Spotlight key mapping with `@Property(indexingKey:)` is
-//  available starting in iOS 18.4, so semantic wrapper entities are gated there
-//  while the app keeps its iOS 18.0 deployment target.
-//
-
 import Foundation
 import AppIntents
 
 #if canImport(CoreSpotlight)
 import CoreSpotlight
 import UniformTypeIdentifiers
-
-// MARK: - IndexedEntity conformances (iOS 18+)
 
 extension SavedSessionEntity: IndexedEntity {
     var attributeSet: CSSearchableItemAttributeSet {
@@ -50,8 +37,6 @@ extension SessionEntity: IndexedEntity {
         return attributes
     }
 }
-
-// MARK: - Semantic IndexedEntity wrappers (iOS 18.4+)
 
 @available(iOS 18.4, *)
 struct SemanticSavedSessionEntity: IndexedEntity, Identifiable {
@@ -205,32 +190,14 @@ struct SemanticSessionEntity: IndexedEntity, Identifiable {
 @available(iOS 18.4, *)
 struct SemanticSessionQuery: EntityQuery {
     func entities(for identifiers: [SemanticSessionEntity.ID]) async throws -> [SemanticSessionEntity] {
-        // Each id names its meet: an item indexed before the user switched
-        // meets (kept while offline) must still open.
         try await SessionQuery.sessions(withIDs: identifiers)
             .map(SemanticSessionEntity.init)
     }
 }
 
-// MARK: - Donation
-
 enum SemanticIndexDonator {
-    /// Upcoming meets donated per reindex.
     static let maxDonatedMeets = 25
 
-    /// Reads the App Group mirror + upcoming meets and (re)donates them to the
-    /// Spotlight index. Safe no-op on failure.
-    ///
-    /// The server-backed entities are fetched *before* anything is deleted.
-    /// This runs on every saved-sessions change, and deleting first meant a
-    /// reindex while offline wiped the indexed meets and schedule and put
-    /// nothing back. When the fetch fails, the existing index is kept and only
-    /// the (local) saved sessions are re-donated; an unsaved session may then
-    /// linger until the next successful reindex.
-    ///
-    /// Reindexes run one at a time through `DonationQueue`, so one that read
-    /// the saved sessions earlier can never finish last and put back a session
-    /// the user has since unsaved.
     static func donateAll() async {
         await DonationQueue.shared.enqueue().value
     }
@@ -239,13 +206,11 @@ enum SemanticIndexDonator {
         guard CSSearchableIndex.isIndexingAvailable() else { return }
         let index = CSSearchableIndex.default()
 
-        // Saved sessions (personal, offline).
         let selectedMeet = SharedStore.selectedMeet
         let savedSessions = SharedStore.savedSessions().map {
             SavedSessionEntity(shared: $0, fallbackMeet: selectedMeet)
         }
 
-        // Selected-meet schedule sessions and upcoming meets (public).
         var sessions: [SessionEntity] = []
         let meets: [MeetEntity]
         do {
@@ -259,10 +224,6 @@ enum SemanticIndexDonator {
             return
         }
 
-        // Everything needed is in hand: replace the index so unsaved sessions
-        // and past meets don't linger. The app registers no other CoreSpotlight
-        // items, so clearing the default index is safe and avoids depending on
-        // the newer per-type delete APIs.
         try? await index.deleteAllSearchableItems()
 
         await donate(savedSessions: savedSessions, to: index)
@@ -294,10 +255,6 @@ enum SemanticIndexDonator {
     }
 }
 
-/// Serializes Spotlight reindexes in request order. Each run reads the saved
-/// sessions when it starts, after the previous run has finished, and a run
-/// with a newer request queued behind it is skipped, since that newer run
-/// will index a fresher snapshot. The last request always runs.
 private actor DonationQueue {
     static let shared = DonationQueue()
 

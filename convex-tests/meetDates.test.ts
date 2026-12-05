@@ -6,7 +6,6 @@ import { meetDataProblems } from '../convex/scrapers/queries';
 import type { Doc, Id } from '../convex/_generated/dataModel';
 import { itemAt } from '../convex/lib/json';
 
-// Convex attaches the handler at runtime but omits it from its public types.
 function handlerOf(registered: unknown): (ctx: unknown, args: unknown) => Promise<unknown> {
   if (typeof registered !== 'function' || !('_handler' in registered) || typeof registered._handler !== 'function') {
     throw new Error('Missing Convex handler');
@@ -81,7 +80,6 @@ describe('stored meet dates', () => {
     const meetPatches = patch.mock.calls.filter(([id]) => id === 'unpadded');
     expect(meetPatches).toEqual([['unpadded', expect.objectContaining({ startDate: '2026-09-05', endDate: '2026-09-06' })]]);
     expect(patch.mock.calls.some(([id]) => id === 'fine' || id === 'tbd')).toBe(false);
-    // The write leaves a hint for the meet's views and schedules a refresh.
     expect(insert).toHaveBeenCalledWith('view_hints', expect.objectContaining({ kind: 'meet', key: 'Unpadded' }));
     expect(runAfter).toHaveBeenCalledTimes(1);
   });
@@ -108,7 +106,6 @@ describe('scraped meet values', () => {
     expect('timeZone' in scrapedMeetValues(noZone, meet())).toBe(false);
   });
 
-  /** The names of `meets` the hourly status job leaves completed at `now`. */
   async function completedAt(now: number, meets: Doc<'meets'>[]): Promise<string[]> {
     const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
     const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -129,10 +126,7 @@ describe('scraped meet values', () => {
       meet({ _id: 'auckland' as Id<'meets'>, name: 'Auckland meet', timeZone: 'Pacific/Auckland', startDate: '2026-10-11', endDate: '2026-10-11' }),
       meet({ _id: 'kolkata' as Id<'meets'>, name: 'Kolkata meet', timeZone: 'Asia/Kolkata', startDate: '2026-10-11', endDate: '2026-10-11' }),
     ];
-    // 11:00 UTC Oct 11: midnight Oct 12 in Auckland (UTC+13), 8pm Oct 11 in
-    // Tokyo, 4:30pm in Kolkata, 7am in New York.
     expect(await completedAt(Date.UTC(2026, 9, 11, 11), meets)).toEqual(['Auckland meet']);
-    // 18:30 UTC: midnight Oct 12 in Kolkata (UTC+5:30); Tokyo ended at 15:00.
     expect(await completedAt(Date.UTC(2026, 9, 11, 18, 30), meets)).toEqual(['Tokyo meet', 'Auckland meet', 'Kolkata meet']);
   });
 
@@ -142,19 +136,12 @@ describe('scraped meet values', () => {
       meet({ _id: 'blank' as Id<'meets'>, name: 'No zone', timeZone: '', startDate: '2026-10-11', endDate: '2026-10-11' }),
       meet({ _id: 'bad' as Id<'meets'>, name: 'Bad zone', timeZone: 'Not/AZone', startDate: '2026-10-11', endDate: '2026-10-11' }),
     ];
-    // 10:30 UTC Oct 12: 11:30pm Oct 11 in American Samoa (UTC-11), a day a
-    // Honolulu (UTC-10) cutoff had already ended.
     expect(await completedAt(Date.UTC(2026, 9, 12, 10, 30), meets)).toEqual(['New York meet']);
-    // Noon UTC: midnight at UTC-12, the last place the day ends.
     expect(await completedAt(Date.UTC(2026, 9, 12, 12), meets)).toEqual(['New York meet', 'No zone', 'Bad zone']);
   });
 
-  // A completed meet stays completed whatever its dates (`nextMeetStatus`);
-  // ingestWritePath covers the syncs and the hourly job.
-
   describe('a meet scraped without an address', () => {
     const { venueName: _n, venueStreet: _s, venueCity: _c, venueState: _st, venueZip: _z, timeZone: _tz, ...noVenue } = scraped;
-    /** `upsertMeets` over `stored` (null for none), with the db calls it made, on Oct 1 2026. */
     async function upsert(stored: Doc<'meets'> | null, row: object) {
       const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 9, 1));
       try {
@@ -193,8 +180,6 @@ describe('setting a meet time zone by hand', () => {
     for (const zone of ['America/New_York', 'Pacific/Honolulu', 'Asia/Tokyo', 'Australia/Sydney', 'Asia/Kolkata', 'Pacific/Auckland', 'Europe/Madrid', 'America/Argentina/Buenos_Aires', 'America/Port-au-Prince', 'Etc/GMT+12', 'UTC']) {
       expect([zone, isMeetTimeZone(zone)]).toEqual([zone, true]);
     }
-    // Names only some runtimes take (V8 takes all but the last two, Hermes on
-    // iOS and java.time on Android do not), and garbage.
     for (const zone of ['EST', '+05:30', 'asia/tokyo', 'America/new_york', '', ' ', 'Not/AZone', 'Asia/Atlantis', 'America/New_York ']) {
       expect([zone, isMeetTimeZone(zone)]).toEqual([zone, false]);
     }
@@ -248,7 +233,6 @@ describe('setting a meet status by hand', () => {
       expect(rows('meets')).toEqual([expect.objectContaining({ status: 'completed' })]);
       expect(rows('view_hints')).toEqual([expect.objectContaining({ kind: 'meet', key: 'Meet' })]);
       expect(await handlerOf(setMeetStatus)(ctx, { name: 'Meet', status: 'completed' })).toEqual({ changed: false });
-      // The hourly job leaves it alone.
       await handlerOf(updateMeetStatuses)(ctx, {});
       expect(rows('meets')).toEqual([expect.objectContaining({ status: 'completed' })]);
     } finally {
@@ -263,7 +247,6 @@ describe('setting a meet status by hand', () => {
     try {
       const { ctx, rows } = fakeMutationCtx({ meets: [(({ _id: _i, _creationTime: _c, ...doc }) => doc)(meet({ status: 'completed' }))] });
       expect(await handlerOf(setMeetStatus)(ctx, { name: 'Meet', status: 'upcoming' })).toEqual({ changed: true });
-      // Oct 17 in Chicago: the job moves it on as the days pass.
       clock.mockReturnValue(Date.UTC(2026, 9, 17, 16));
       await handlerOf(updateMeetStatuses)(ctx, {});
       expect(rows('meets')).toEqual([expect.objectContaining({ status: 'ongoing' })]);
@@ -305,8 +288,6 @@ describe('scraped data problems', () => {
         { name: 'No zone', status: 'upcoming', timeZone: '', venueCity: 'Nashville', venueState: 'TN' },
         { name: 'Abbreviation', status: 'upcoming', timeZone: 'EST', venueCity: 'Nashville', venueState: 'TN' },
       ],
-      // A country with several zones, or with islands on their own clock,
-      // derives nothing, so neither a stored guess nor an island is listed.
       zoneDiffers: [
         { name: 'Knoxville', status: 'upcoming', timeZone: 'America/Chicago', derived: 'America/New_York', venueCity: 'Knoxville', venueState: 'TN' },
         { name: 'Abroad guessed', status: 'upcoming', timeZone: 'America/New_York', derived: 'Asia/Tokyo', venueCity: 'Tokyo', venueState: 'Japan' },

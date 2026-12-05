@@ -4,12 +4,6 @@ import { Alert, AppState, Platform } from 'react-native';
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { devLog } from '@/lib/logger';
 
-/**
- * `UpdateNotification` is the only consumer and reads exactly these five
- * values. An `isChecking` flag and a `progress` number were also published:
- * both were written and never read, and `progress` could only ever be 0 or
- * 100 because expo-updates has no download-progress callback to drive it.
- */
 export interface OTAUpdateState {
   isDownloading: boolean;
   isUpdateAvailable: boolean;
@@ -23,30 +17,12 @@ export interface OTAUpdateActions {
 
 const FOREGROUND_CHECK_THROTTLE_MS = 5 * 60 * 1000;
 
-/**
- * The update the user said "Later" to this session. `null` id: the check
- * reported no manifest id, so the dismissal covers any update. Module state,
- * so a remount of the root (sign-out) does not forget it.
- */
 let dismissedUpdate: { id: string | null } | null = null;
 
-/** Test seam: module state outlives a test otherwise. */
 export function resetOTADismissalForTests(): void {
   dismissedUpdate = null;
 }
 
-/**
- * Whether a check result should put the update prompt on screen.
- *
- * `app.config.js` checks `ON_LOAD` with `fallbackToCacheTimeout: 0`, so
- * expo-updates already downloads a new update in the background and applies
- * it on the next launch; the prompt only offers to apply it sooner. It used
- * to reappear on every foreground more than five minutes apart, all through a
- * meet day, because `checkForUpdateAsync` keeps reporting the update until
- * the app restarts. Not once the update is downloaded (it applies on the next
- * launch anyway), and not again for an update the user put off. A different
- * update than the downloaded one is still a new question.
- */
 export function shouldPromptForUpdate({
   isAvailable,
   updateId,
@@ -57,7 +33,6 @@ export function shouldPromptForUpdate({
   isAvailable: boolean;
   updateId: string | null;
   isUpdatePending: boolean;
-  /** `useUpdates().downloadedUpdate?.updateId`; `null` when unknown. */
   downloadedUpdateId?: string | null;
   dismissed: { id: string | null } | null;
 }): boolean {
@@ -67,11 +42,6 @@ export function shouldPromptForUpdate({
   return true;
 }
 
-/**
- * Whether `updateId` is the update expo-updates has already downloaded. An
- * unidentified download (or an unidentified update) counts as a match, so
- * the prompt errs towards staying quiet.
- */
 function isPendingUpdate({
   updateId,
   isUpdatePending,
@@ -91,20 +61,14 @@ export function useOTAUpdates(): OTAUpdateState & OTAUpdateActions {
     isUpdateAvailable: false,
     error: null,
   });
-  // Read from the check callback without re-creating it on every native
-  // state change.
   const { isUpdatePending, downloadedUpdate } = Updates.useUpdates();
   const downloadedUpdateId = downloadedUpdate?.updateId ?? null;
   const pendingRef = useRef({ isUpdatePending, downloadedUpdateId });
   useEffect(() => {
     pendingRef.current = { isUpdatePending, downloadedUpdateId };
   }, [isUpdatePending, downloadedUpdateId]);
-  // The id of the update the prompt is showing, for "Later".
   const promptedUpdateIdRef = useRef<string | null>(null);
 
-  // The launch check and every foreground check await the network probe and
-  // then expo-updates. Without this the resolution lands on an unmounted
-  // provider during a sign-out remount.
   const isMountedRef = useRef(true);
   useEffect(() => {
     isMountedRef.current = true;
@@ -113,9 +77,6 @@ export function useOTAUpdates(): OTAUpdateState & OTAUpdateActions {
     };
   }, []);
 
-  // Take the prompt down once the update it offers is downloaded. Skipped
-  // while the user's own download is running: that path ends in the restart
-  // alert, whose buttons clear the modal.
   const withdrawPrompt = useCallback(() => {
     if (!isMountedRef.current) return;
     setState(prev =>
@@ -135,23 +96,20 @@ export function useOTAUpdates(): OTAUpdateState & OTAUpdateActions {
   }, []);
 
   const checkForUpdate = useCallback(async () => {
-    // Don't check for updates in development mode
     if (__DEV__) {
       devLog('[OTA] Skipping update check in development mode');
       return;
     }
 
-    // Only check for updates if the app was loaded from a bundle
     if (!Updates.isEnabled) {
       devLog('[OTA] Updates are not enabled');
       return;
     }
 
-    // Check network connectivity before attempting update check
     const hasNetwork = await isNetworkAvailable();
     if (!hasNetwork) {
       devLog('[OTA] Skipping update check - no network available');
-      return; // Silently skip, don't show error to user
+      return;
     }
 
     try {
@@ -172,8 +130,6 @@ export function useOTAUpdates(): OTAUpdateState & OTAUpdateActions {
         promptedUpdateIdRef.current = updateId;
         setState(prev => ({ ...prev, isUpdateAvailable: true }));
       } else if (update.isAvailable) {
-        // A prompt raised before expo-updates finished its background
-        // download would otherwise stay up offering a finished download.
         devLog('[OTA] Update available but already downloaded or put off');
         withdrawPrompt();
       } else {
@@ -181,18 +137,11 @@ export function useOTAUpdates(): OTAUpdateState & OTAUpdateActions {
         resetState();
       }
     } catch (error) {
-      // A background check the user never asked for must not surface anything:
-      // `error` renders a blocking full-screen "Update Error" modal with the
-      // raw SDK string, and this runs on launch plus every foreground. The
-      // no-network branch above already decided this is silent; a captive
-      // portal or a 5xx from the update server is the same situation.
       console.error('[OTA] Error checking for updates:', error);
       resetState();
     }
   }, [resetState, withdrawPrompt]);
 
-  // The background download can finish while the prompt is up, with no
-  // foreground check to notice.
   useEffect(() => {
     if (
       isPendingUpdate({
@@ -205,8 +154,6 @@ export function useOTAUpdates(): OTAUpdateState & OTAUpdateActions {
     }
   }, [isUpdatePending, downloadedUpdateId, withdrawPrompt]);
 
-  // "Later", from the prompt or from the restart alert: take the prompt down
-  // and do not raise it again this session for the same update.
   const dismissUpdate = useCallback(() => {
     dismissedUpdate = { id: promptedUpdateIdRef.current };
     if (!isMountedRef.current) return;
@@ -226,15 +173,11 @@ export function useOTAUpdates(): OTAUpdateState & OTAUpdateActions {
 
       await Updates.fetchUpdateAsync();
 
-      // Show confirmation before restarting
       Alert.alert(
         'Update Downloaded',
         'The app needs to restart to apply the update. Continue?',
         [
           {
-            // `resetState` left `isUpdateAvailable` true, so the update
-            // modal stayed up behind the alert and needed a second dismiss.
-            // The downloaded update applies on the next launch.
             text: 'Later',
             style: 'cancel',
             onPress: () => dismissUpdate(),

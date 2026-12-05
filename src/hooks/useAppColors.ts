@@ -1,4 +1,3 @@
-// hooks/useAppColors.ts
 import { Colors, type AppColors } from '@/constants/Colors';
 import { useColorScheme } from '@/hooks/useColorScheme';
 

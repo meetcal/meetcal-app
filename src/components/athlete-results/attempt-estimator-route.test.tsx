@@ -1,5 +1,3 @@
-// Lives outside app/: Expo Router turns every file under app/ into a route,
-// so a test there was bundled into the app (react-test-renderer, jest.mock).
 import React from "react";
 import { Animated, Pressable, ScrollView } from "react-native";
 import { act, create } from "react-test-renderer";
@@ -13,15 +11,9 @@ import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { saveSessionAthletes } from "@/lib/database/session-roster-cache";
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from "@/utils/dateTime";
 
-// react-native's exports are lazy getters. On a cold transform cache (every CI
-// run) the first access to `Animated` costs ~2.3s and `ScrollView`/`Pressable`
-// ~0.7s more, all inside the first test's render, which pushed that test past
-// its 5s budget on CI. Touching them here, at module load, charges the one-time
-// cost to the file instead of to whichever test renders first.
 void [Animated, Pressable, ScrollView];
 
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
-// Gating is covered by premium-screens-gated.test.tsx; this file tests the content.
 jest.mock("@/components/ui/SubscriptionGate", () => ({
   SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -59,9 +51,6 @@ const athlete = (name: string, number: number, platform: "Red" | "Blue") => ({
   session: { number, platform },
 });
 
-// Drain whole macrotask turns, not a fixed count of microtasks: the load
-// chain's await depth changes with the code, and a microtask count that is
-// one short fails intermittently rather than loudly.
 const flush = async () => {
   await act(async () => {
     for (let i = 0; i < 5; i += 1) {
@@ -91,9 +80,6 @@ describe("attempt estimator history fetch", () => {
     });
     await flush();
 
-    // One request for this session and platform, never the whole roster
-    // (~457KB at a national meet), and only this session's cache is written:
-    // the roster blob is not re-read, merged and rewritten.
     expect(fetchAthletesWithSession).toHaveBeenCalledTimes(1);
     expect(fetchAthletesWithSession).toHaveBeenCalledWith("test-meet", 1, "Red");
     expect(saveMeetAthletes).not.toHaveBeenCalled();
@@ -110,8 +96,6 @@ describe("attempt estimator history fetch", () => {
       getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS),
     );
 
-    // The per-athlete history keys belong to explicit downloads (they mark a
-    // download complete and are never evicted); a session window is not one.
     expect(saveAthleteHistoryBatch).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -132,7 +116,6 @@ describe("attempt estimator history fetch", () => {
 
     expect(fetchRecentAthleteHistoryForNames).not.toHaveBeenCalled();
     expect(saveAthleteHistoryBatch).not.toHaveBeenCalled();
-    // An empty answer never overwrites the cached session.
     expect(saveSessionAthletes).not.toHaveBeenCalled();
 
     await act(async () => {

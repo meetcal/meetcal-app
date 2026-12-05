@@ -3,25 +3,10 @@ import { parseCsv } from '../../lib/csv';
 import { recordHolder } from '../holder';
 import { blankRecord, intOrNull, plusLast, setLift, type LiftName, type SheetTab, type WsoRecord } from './common';
 
-// Tennessee-Kentucky: a tab per age group and gender, titled for it
-// ("Youth Men <11", "Masters Women 50-55", "Masters  Men 80-84"). Each lists
-// its classes in turn: a class row (",40KG"; "77KG*" is footnoted
-// unsubmitted, kept as written), then a row per lift laid out as the header
-// says: Lift, Name, Weight, Date, Meet.
-//
-// The sheet was replaced in October 2026 by one for the new weight classes
-// and youth age groups (11 and under, 12-13, 14-15, 16-17), with Masters
-// through 85+. The old one (11uUA0t05sEvHRjvDksC0VP1Yr2p_rC0JjHgVPEuYzhU)
-// had youth tabs for 13 and under and 14-17 only.
-
 export const TNKY_SHEET_ID = '1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r';
 
 type Group = [age: string, gender: 'Men' | 'Women'];
 
-/**
- * The groups the sheet has a tab for (October 2026). A tab for one of them
- * going missing fails the source rather than deleting its records.
- */
 export const TNKY_GROUPS: readonly Group[] = ['U11', 'U13', 'U15', 'U17', 'Junior', 'Senior', ...[35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85].map((age) => `Masters ${age}`)].flatMap(
   (age): Group[] => [
     [age, 'Men'],
@@ -29,7 +14,6 @@ export const TNKY_GROUPS: readonly Group[] = ['U11', 'U13', 'U15', 'U17', 'Junio
   ],
 );
 
-/** The youth tabs' age ranges, "<11" aside. */
 const YOUTH: Record<string, string> = { '12-13': 'U13', '14-15': 'U15', '16-17': 'U17' };
 
 const MEN = genderWordPattern('Men', 'label');
@@ -54,11 +38,6 @@ export function tnkyTabGroup(title: string): Group | null {
 
 export type TnkyTab = SheetTab & { age: string; gender: 'Men' | 'Women' };
 
-/**
- * The sheet's group tabs, from its visible tabs (`sheetTabList`). Two tabs
- * for one group (an old period's beside the new) or a group in
- * `TNKY_GROUPS` with none throws: which is current is for a person to say.
- */
 export function tnkyTabs(list: readonly SheetTab[]): TnkyTab[] {
   const tabs: TnkyTab[] = [];
   const problems: string[] = [];
@@ -78,16 +57,11 @@ export function tnkyTabs(list: readonly SheetTab[]): TnkyTab[] {
 
 const LIFTS: Record<string, LiftName> = { snatch: 'snatch', 'c&j': 'cj', cleanandjerk: 'cj', 'clean&jerk': 'cj', total: 'total' };
 
-/** "40KG", "65+KG", "77KG*" -> the class ("65+"); null for any other cell. */
 const classOf = (cell: string) => {
   const match = /^(\+?\d+\+?)\s*kg\b/i.exec(cell.trim());
   return match ? plusLast(match[1] ?? '') : null;
 };
 
-/**
- * One group tab's records, a class per class row, its lifts from the rows
- * below it. A class listed twice keeps the later listing.
- */
 export function parseTnkyTab(csv: string, wso: string, age: string, gender: 'Men' | 'Women'): WsoRecord[] {
   const byClass = new Map<string, WsoRecord>();
   let current: WsoRecord | null = null;

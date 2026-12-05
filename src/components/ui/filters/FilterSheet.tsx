@@ -16,16 +16,10 @@ import { BlackAlpha } from "@/constants/Palette";
 export interface FilterSheetProps {
   visible: boolean;
   onClose: () => void;
-  /** Chrome above the body. It drags the sheet along with the grabber. */
   header?: React.ReactNode;
   children: React.ReactNode;
 }
 
-/**
- * Android bottom sheet for the filter modals. There is no native page sheet
- * here, so the grabber (and `header`) drag the sheet down and dismiss it past
- * a distance or velocity threshold. iOS uses `FilterSheet.ios.tsx`.
- */
 const FilterSheet: React.FC<FilterSheetProps> = ({
   visible,
   onClose,
@@ -42,8 +36,6 @@ const FilterSheet: React.FC<FilterSheetProps> = ({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  // A drag-dismissed sheet is left where the finger released it while the
-  // modal slides out; put it back before the next open.
   useEffect(() => {
     if (visible) translateY.setValue(0);
   }, [visible, translateY]);
@@ -128,7 +120,6 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 16,
     overflow: "hidden",
   },
-  // Taller than the visible grabber so the drag target is thumb-sized.
   handleContainer: {
     alignItems: "center",
     paddingTop: 10,

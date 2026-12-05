@@ -1,10 +1,3 @@
-/**
- * The premium soft gate on every surface that shows premium data. The app's
- * screens sit behind `SubscriptionGate`; Siri (App Intents) and the home
- * screen data widgets run outside the React tree and used to answer anyone
- * (#396). Siri's gate is Swift and cannot run under Jest, so this reads the
- * sources and fails when a premium answer skips its gate.
- */
 import fs from "fs";
 import path from "path";
 
@@ -14,7 +7,6 @@ function read(relativePath: string): string {
   return fs.readFileSync(path.join(ROOT, relativePath), "utf8");
 }
 
-/** Screens whose data Siri or the data widgets also show, plus their settings. */
 const PREMIUM_SCREENS = [
   "src/app/comp-data/new-qualifying-totals.tsx",
   "src/app/comp-data/new-standards.tsx",
@@ -23,11 +15,6 @@ const PREMIUM_SCREENS = [
   "src/app/schedule-toolbar/widget-settings.tsx",
 ];
 
-/**
- * What a Siri answer reads premium data through: the live comp-data lookups,
- * the comp-data payloads mirrored for the widgets, and the athlete bests and
- * results queries.
- */
 const PREMIUM_SOURCES = [
   "liveQualifyingTotalsResult(",
   "liveStandardsResult(",
@@ -46,7 +33,6 @@ const PREMIUM_ENDPOINTS = [
   "MeetCalAPI.shared.intlRankings()",
 ];
 
-/** Top-level Swift declarations, each with its body, keyed by name. */
 function topLevelDeclarations(source: string): Map<string, string> {
   const declarations = new Map<string, string>();
   const chunks = source.split(/^(?=(?:private |fileprivate )?(?:struct|enum|func|actor|class) )/m);
@@ -115,7 +101,6 @@ describe("premium surfaces", () => {
         expect({ name, fetches: body.includes(endpoint) }).toEqual({ name, fetches: false });
       }
     }
-    // Nothing else in the intents target reads them either.
     for (const file of ["Queries.swift", "SemanticIndex.swift", "Entities.swift"]) {
       const source = read(`plugins/ios-app-intents/${file}`);
       for (const endpoint of [...PREMIUM_ENDPOINTS, ...PREMIUM_SOURCES]) {
@@ -135,9 +120,6 @@ describe("premium surfaces", () => {
   });
 
   it("the data widgets refresh with the app's entitlement answer", () => {
-    // The root hook passes `useSubscription().isSubscribed`; the refresher
-    // writes the subscribe payloads for anything but `true`
-    // (lib/data-widgets-refresh.test.ts).
     const hook = read("src/hooks/useDataWidgetRefresh.ts");
     expect(hook).toContain("useSubscription()");
     expect(hook).toContain("refreshDataWidgets(isSubscribed)");

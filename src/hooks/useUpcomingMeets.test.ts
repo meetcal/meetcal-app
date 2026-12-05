@@ -8,7 +8,6 @@ import {
 const meet = (name: string, start: string, end = start): Meet =>
   ({ id: name, name, dates: { start, end } }) as unknown as Meet;
 
-// Local midnight on 2026-09-20, the way getDateInTimeZone returns "today".
 const today = new Date(2026, 8, 20);
 
 describe("getUpcomingMeetsWindow", () => {
@@ -41,8 +40,6 @@ describe("toMeetCalendarDate", () => {
 
 describe("selectUpcomingMeets", () => {
   it("keeps a meet that ends on the very first day of the window", () => {
-    // Regression: comparing `new Date("2026-06-01")` (UTC midnight) against a
-    // locally-built range start dropped this meet on every US device.
     const boundary = meet("Boundary", "2026-05-29", "2026-06-01");
     expect(selectUpcomingMeets([boundary], today, 3)).toEqual([boundary]);
   });

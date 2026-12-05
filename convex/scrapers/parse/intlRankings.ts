@@ -1,9 +1,6 @@
 import { itemAt } from '../../lib/json';
 import { unescapeHtml } from '../lib/html';
 
-// Pure parsing for `scrapers/intlRankings.ts` (port of
-// `usaw/rankings_scraper/intl_rankings_scraper.py`).
-
 export const RANKINGS_PAGE_URL =
   'https://www.usaweightlifting.org/resources/athlete-information-and-programs/international-squad-standings';
 
@@ -25,11 +22,6 @@ function fileName(url: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
 }
 
-/**
- * Every PDF behind a "View" button on the standings page (the page embeds
- * its cards as JSON), titled by the nearest preceding card title within
- * 3,000 characters.
- */
 export function discoverRankingPdfs(page: string): RankingPdf[] {
   const html = unescapeHtml(page);
   const button = /"button_options":\{"button_text":"View","url":"(https:\/\/[^"]+?\.pdf)"/g;
@@ -52,7 +44,6 @@ export function inferMeetInfo(title: string, url = ''): MeetInfo {
   const combined = `${title} ${url}`.replaceAll('_', ' ');
   const lower = combined.toLowerCase();
   let meet_name = '';
-  // Olympic qualification standings (from 2026): their own meet, always Senior.
   const olympicQualifier = lower.includes('olympic qualifier');
   if (olympicQualifier) meet_name = 'Olympic Qualifier';
   else if (lower.includes('fisu') || lower.includes('university')) meet_name = 'Worlds';
@@ -73,7 +64,6 @@ export function inferMeetInfo(title: string, url = ''): MeetInfo {
   return { meet_name, gender, age_category };
 }
 
-/** `parse_meet_info`: the card title first, then the first title-like line of the PDF's first 15. */
 export function parseMeetInfo(lines: string[], title: string, url: string): MeetInfo {
   const info = inferMeetInfo(title, url);
   for (const raw of lines.slice(0, 15)) {
@@ -114,11 +104,6 @@ function cleanPercent(value: string): number | null {
   return Number.isFinite(number) && /^[-+]?(\d+\.?\d*|\.\d+)$/.test(text) ? number : null;
 }
 
-/**
- * Rows after the table header (`Athlete Name`, or `Body Weight … Total … %`)
- * shaped `rank name bodyweight total percent%`, stopping at the standards
- * table that follows.
- */
 export function parseRankingsTable(lines: string[], info: MeetInfo): IntlRanking[] {
   const header = lines.findIndex((line) => /Athlete\s+Name/i.test(line) || /Body\s+Weight.*Total.*%/i.test(line));
   if (header === -1) return [];

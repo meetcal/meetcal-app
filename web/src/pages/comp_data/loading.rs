@@ -1,12 +1,3 @@
-//! How a data page loads its answers: one skeleton, one error line with a
-//! retry, one empty state.
-//!
-//! A page reads each answer through a [`Load`], which ties the answer to the
-//! request it answers. A new choice (another meet, division, athlete) sends
-//! its request at once, drops the one before it, and shows the loading state
-//! until its own answer arrives: never the previous choice's answer, and never
-//! a "nothing chosen" placeholder as if it were the answer.
-
 use super::models::MeetQuery;
 use super::ui::TableSkeleton;
 use crate::utils::api::{Query, query_with};
@@ -16,22 +7,13 @@ use leptos::task::spawn_local;
 use std::fmt::Display;
 use std::future::Future;
 
-/// What a page shows for one answer.
 #[derive(Debug, PartialEq)]
 pub(crate) enum LoadState<'a, T> {
-    /// The answer for the current request has not arrived.
     Loading,
     Failed(&'a str),
     Ready(&'a T),
 }
 
-/// One answer a page loads for the request `key` describes.
-///
-/// Each change of the key (or a retry) starts a request at once and aborts
-/// the request before it, whose answer can then never be shown. Only the
-/// answer whose key matches the current one is ever read, so a page never
-/// shows an answer for a request it no longer makes. When the browser comes
-/// back online, a failed load runs again by itself.
 pub(crate) struct Load<K: Send + Sync + 'static, T: Send + Sync + 'static> {
     key: Memo<K>,
     answer: RwSignal<Option<(K, Result<T, String>)>>,
@@ -51,7 +33,6 @@ where
     K: Clone + PartialEq + Send + Sync + 'static,
     T: Send + Sync + 'static,
 {
-    /// Loads `fetch(key())`, again whenever `key()` changes.
     pub(crate) fn new<Fut>(
         key: impl Fn() -> K + Send + Sync + 'static,
         fetch: impl Fn(K) -> Fut + 'static,
@@ -83,19 +64,16 @@ where
         load
     }
 
-    /// Reads the answer for the current request (reactively).
     pub(crate) fn with<R>(&self, read: impl FnOnce(LoadState<'_, T>) -> R) -> R {
         let key = self.key.get();
         self.answer
             .with(|answer| read(current_state(answer.as_ref(), &key)))
     }
 
-    /// Sends the current request again.
     pub(crate) fn retry(&self) {
         self.attempts.try_update(|count| *count += 1);
     }
 
-    /// Sends the current request again if its answer was an error.
     pub(crate) fn retry_failed(&self) {
         let failed = self
             .answer
@@ -141,8 +119,6 @@ fn run_each_request(
     });
 }
 
-/// The state of `answer` for the request `key`: an answer to another
-/// request, or none yet, is still loading.
 fn current_state<'a, K: PartialEq, T>(
     answer: Option<&'a (K, Result<T, String>)>,
     key: &K,
@@ -156,7 +132,6 @@ fn current_state<'a, K: PartialEq, T>(
     }
 }
 
-/// The answer of `query`, which takes no arguments.
 pub(crate) fn load_query<T>(query: Query) -> Load<(), T>
 where
     T: serde::de::DeserializeOwned + Send + Sync + 'static,
@@ -171,7 +146,6 @@ where
     )
 }
 
-/// The rows of `query`, which takes no arguments, each as `shown` makes it.
 pub(crate) fn load_rows<T>(query: Query, shown: fn(T) -> T) -> Load<(), Vec<T>>
 where
     T: serde::de::DeserializeOwned + Send + Sync + 'static,
@@ -187,7 +161,6 @@ where
     )
 }
 
-/// One meet's rows from `query`, which takes `meet`; none when no meet is chosen.
 pub(crate) async fn load_meet_data<T: serde::de::DeserializeOwned>(
     meet: String,
     query: Query,
@@ -200,7 +173,6 @@ pub(crate) async fn load_meet_data<T: serde::de::DeserializeOwned>(
         .map_err(|error| error.to_string())
 }
 
-/// Why `label` did not load, with a button that loads it again.
 pub(crate) fn load_error(
     label: &str,
     error: impl Display,
@@ -217,7 +189,6 @@ pub(crate) fn load_error(
     .into_any()
 }
 
-/// A table's answer: a skeleton while it loads, the error, or `render`.
 pub(crate) fn table_response<K, T>(
     load: Load<K, Vec<T>>,
     columns: usize,
@@ -235,7 +206,6 @@ where
     })
 }
 
-/// A picker's answer: `loading_message` while it loads, the error, or `render`.
 pub(crate) fn select_response<K, T>(
     load: Load<K, Vec<T>>,
     loading_message: &'static str,
@@ -264,12 +234,10 @@ mod tests {
             current_state(Some(&meet_a), &"Meet A".to_owned()),
             LoadState::Ready(&vec![1, 2])
         );
-        // Meet B is chosen while meet A's answer is still the latest one.
         assert_eq!(
             current_state(Some(&meet_a), &"Meet B".to_owned()),
             LoadState::Loading
         );
-        // The placeholder for "nothing chosen" is not an answer for a meet.
         let nothing: (String, Result<Vec<i32>, String>) = (String::new(), Ok(Vec::new()));
         assert_eq!(
             current_state(Some(&nothing), &"Meet A".to_owned()),

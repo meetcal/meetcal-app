@@ -14,12 +14,6 @@ export type NationalRanking = {
   total: number;
 };
 
-/**
- * Weight classes whose rankings stay cached for offline browsing. One class
- * is ~14KB; 24 covers every class of one gender across a couple of age
- * groups (what one lifter or coach flips between) in ~350KB, where the
- * uncapped cache reached 1.7MB at 120 classes.
- */
 export const MAX_CACHED_RANKING_CLASSES = 24;
 
 function mapRankings(rows: readonly Readonly<ApiNationalRankingRow>[]): NationalRanking[] {

@@ -1,8 +1,3 @@
-/**
- * The OTA prompt: once put off, it stays off for that update for the
- * session, "Later" in the restart alert takes the modal down, and an update
- * already downloaded in the background is not offered again.
- */
 import React from "react";
 import { Alert, AppState } from "react-native";
 import { act, create } from "react-test-renderer";
@@ -58,8 +53,6 @@ async function mount() {
   });
   await flush();
   let tick = 0;
-  // `useUpdates()` re-renders its host when expo-updates' native state
-  // changes; this stands in for that.
   rerender = async () => {
     tick += 1;
     await act(async () => {
@@ -70,7 +63,6 @@ async function mount() {
   return ref;
 }
 
-/** expo-updates finished downloading `id` in the background. */
 async function finishBackgroundDownload(id: string): Promise<void> {
   mockIsUpdatePending = true;
   mockDownloadedUpdateId = id;
@@ -102,7 +94,6 @@ describe("useOTAUpdates", () => {
       appStateListener = listener;
       return { remove: () => {} };
     }) as never);
-    // Every foreground passes the 5-minute throttle.
     let now = 0;
     jest.spyOn(Date, "now").mockImplementation(() => {
       now += 10 * 60 * 1000;
@@ -127,7 +118,6 @@ describe("useOTAUpdates", () => {
     expect(mockCheckForUpdate).toHaveBeenCalledTimes(2);
     expect(ota.current.isUpdateAvailable).toBe(false);
 
-    // A newer update is a new question.
     mockCheckForUpdate.mockResolvedValue(available("update-2"));
     await foreground();
     expect(ota.current.isUpdateAvailable).toBe(true);
@@ -167,7 +157,6 @@ describe("useOTAUpdates", () => {
     await finishBackgroundDownload("update-1");
     expect(ota.current.isUpdateAvailable).toBe(false);
 
-    // A later foreground check still reports it; it stays down.
     await foreground();
     expect(ota.current.isUpdateAvailable).toBe(false);
   });
@@ -178,7 +167,6 @@ describe("useOTAUpdates", () => {
     await finishBackgroundDownload("update-1");
     expect(ota.current.isUpdateAvailable).toBe(true);
 
-    // And still offers it on a later check.
     await foreground();
     expect(ota.current.isUpdateAvailable).toBe(true);
   });

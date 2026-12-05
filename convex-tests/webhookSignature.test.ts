@@ -17,7 +17,6 @@ describe('Svix webhook verification (#250)', () => {
   });
 
   it('matches the signature Svix documents for its example', async () => {
-    // https://docs.svix.com/receiving/verifying-payloads/how-manual
     const secret = 'whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw';
     const payload = '{"test": 2432232314}';
     expect(await webhookSignature(secret, 'msg_p5jXN8AQM9LWM0D4loKWxJek', '1614265330', payload)).toBe('g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=');
@@ -34,7 +33,6 @@ describe('Svix webhook verification (#250)', () => {
 });
 
 describe('Clerk webhook endpoint (#250)', () => {
-  // Imported here so the module reads the env var set below.
   const { clerkWebhook } = jest.requireActual('../convex/http') as typeof import('../convex/http');
   const call = async (request: Request) => {
     const runMutation = jest.fn().mockResolvedValue({});
@@ -74,7 +72,6 @@ describe('Clerk webhook endpoint (#250)', () => {
     const forged = await call(await post(body, `whsec_${Buffer.from('forged').toString('base64')}`));
     expect(forged.response.status).toBe(400);
     expect(forged.runMutation).not.toHaveBeenCalled();
-    // A secret set but unreadable is the deployment's fault: 500, so Clerk retries.
     process.env.CLERK_WEBHOOK_SECRET = 'whsec_not base64!';
     const misconfigured = await call(await post(body));
     expect(misconfigured.response.status).toBe(500);

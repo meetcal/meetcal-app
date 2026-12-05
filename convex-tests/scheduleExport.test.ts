@@ -1,4 +1,5 @@
-import { buildSchedule, type BuilderEntrant } from '../convex/lib/scheduleBuilder';
+import { buildSchedule } from '../convex/lib/scheduleBuilder';
+import type { BuilderEntrant } from '../convex/lib/scheduleBuilderTypes';
 import { clockLabel, defaultBuilderOptions } from '../convex/lib/scheduleBuilderOptions';
 import { inflateRaw } from 'pako';
 import { csvCell, exportFileName, scheduleCsv, scheduleWorkbook, sessionRows, startListRows } from '../convex/lib/scheduleExport';

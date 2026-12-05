@@ -1,9 +1,3 @@
-/**
- * The real paywall screen with RevenueCat, Clerk and the router stubbed.
- * It must show an error with Try Again instead of spinning forever, use
- * RevenueCat's current offering, leave navigation alone inline after a
- * purchase, and say so when a restore finds nothing.
- */
 import React from "react";
 import { Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -24,7 +18,6 @@ jest.mock("react-native-reanimated", () => ({
   useAnimatedStyle: () => ({}),
   withSpring: () => 1,
 }));
-// `__DEV__` is true under Jest and the dev config may simulate a subscription.
 jest.mock("@/config/development", () => ({
   getSimulatedSubscriptionStatus: () => null,
 }));
@@ -191,9 +184,6 @@ describe("PaywallScreen", () => {
     );
     const renderer = await mount(element);
 
-    // Spinner: the root Stack hides headers by default, so the paywall must
-    // turn one on, as `title` (a `headerTitle` outranked the gated screen's
-    // own title after a purchase).
     expect(mockScreenOptions.at(-1)).toMatchObject({
       headerShown: true,
       title: "Premium Features",
@@ -222,8 +212,6 @@ describe("PaywallScreen", () => {
     );
     expect(texts(renderer)).toContain("Couldn't load plans");
 
-    // `setOptions` merges into what the subscribed screen already set and
-    // never resets it, and `headerTitle` outranks `title`.
     const merged: Record<string, unknown> = Object.assign(
       { headerShown: true, headerTitle: "Jane Doe" },
       ...mockScreenOptions,
@@ -244,7 +232,6 @@ describe("PaywallScreen", () => {
 
     expect(mockRouter.replace).toHaveBeenCalledWith({
       pathname: "/(auth)/sign-in",
-      // `%` escaped: `useLocalSearchParams` decodes the param a second time.
       params: { from: "/shared-screens/athlete-results?name=Jane%2520Doe", feature: "subscription" },
     });
     expect(isPremiumFeature("subscription")).toBe(false);
@@ -265,7 +252,6 @@ describe("PaywallScreen", () => {
     expect(mockGetOfferings).not.toHaveBeenCalled();
     expect(mockRouter.replace).not.toHaveBeenCalled();
 
-    // Try Again cannot load anything until Clerk can; it says so.
     await pressTryAgain(renderer);
     expect(mockShowToast).toHaveBeenCalledWith(
       expect.objectContaining({ message: expect.stringMatching(/Connect to the internet/) }),
@@ -284,7 +270,6 @@ describe("PaywallScreen", () => {
     expect(mockRouter.dismissTo).not.toHaveBeenCalled();
     expect(mockRouter.back).not.toHaveBeenCalled();
     expect(mockRouter.replace).not.toHaveBeenCalled();
-    // In case the listener never fires (the gate's "denied" came from cache).
     expect(mockRecheck).toHaveBeenCalledTimes(1);
   });
 

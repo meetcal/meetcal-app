@@ -19,8 +19,6 @@ import {
 } from "@/lib/onboarding";
 import { BlackAlpha, Palette } from "@/constants/Palette";
 
-// Moved to `lib/onboarding.ts` so the root layout can read them without
-// loading this view; re-exported for the screens that import them here.
 export { checkOnboardingComplete, resetOnboarding } from "@/lib/onboarding";
 
 function OnboardingPage({ pageCounter }: { pageCounter: number }) {
@@ -157,7 +155,6 @@ function OnboardingPage({ pageCounter }: { pageCounter: number }) {
 
 export function OnboardingView({ visible, onComplete }: OnboardingViewProps) {
   const colors = useAppColors();
-  // A modal is above every screen's padding: clear the Duo band here.
   const screenInsets = useScreenHorizontalInsets();
   const [pageCounter, setPageCounter] = useState(1);
 
@@ -178,7 +175,6 @@ export function OnboardingView({ visible, onComplete }: OnboardingViewProps) {
 
   const requestNotificationAccess = async () => {
     try {
-      // Android 13+ shows the prompt only once a channel exists.
       await ensureReminderChannel();
 
       const { status } = await Notifications.requestPermissionsAsync();
@@ -186,10 +182,6 @@ export function OnboardingView({ visible, onComplete }: OnboardingViewProps) {
       devLog(
         granted ? "Notification access granted" : "Notification access denied",
       );
-      // Only that the prompt was shown. Turning reminders on is the Profile
-      // switch's job: reminders are a premium feature, and writing the flag
-      // here for every user gave free users reminders that Profile showed as
-      // off and locked. Subscribers who never choose get them by default.
       await AsyncStorage.setItem(NOTIFICATION_PROMPT_SHOWN_KEY, "true");
     } catch (error) {
       if (__DEV__) {
@@ -216,8 +208,6 @@ export function OnboardingView({ visible, onComplete }: OnboardingViewProps) {
     await finish();
   };
 
-  // Skip and Android back: there was no way out of nine pages, and back was
-  // swallowed.
   const skip = () => {
     const action = onboardingSkipAction(pageCounter);
     if (action.kind === "page") {

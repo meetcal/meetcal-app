@@ -1,6 +1,4 @@
 #![cfg(test)]
-//! `meetcal login` and `logout` against a local HTTP server that plays Convex's device login
-//! (`convex/deviceLogin.ts`). Nothing here calls the live API.
 
 mod support {
     pub(crate) mod bodies;
@@ -107,7 +105,6 @@ async fn login_shows_the_code_polls_and_saves_the_token() {
             "missing {expected:?} in:\n{printed}"
         );
     }
-    // No QR code without a terminal, and the device code is never shown.
     assert!(!printed.contains('\x1b'));
     assert!(!printed.contains("secret-device-code"));
 
@@ -233,7 +230,6 @@ async fn an_approval_whose_answer_was_lost_says_so() {
         error.to_string(),
         "This login was approved, but its answer was lost on the way. Run `meetcal login` again."
     );
-    // The login stops at once rather than polling on into "expired".
     assert_eq!(requests.lock().unwrap().len(), 2);
     assert_eq!(credentials::load(&path).unwrap(), None);
 }

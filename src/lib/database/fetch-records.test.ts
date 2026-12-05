@@ -16,8 +16,6 @@ const mockMemory = new Map<string, string>();
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
 }));
-// The real offline cache runs over an in-memory AsyncStorage, so the test
-// sees which entry each path writes and with what `lastSynced`.
 jest.mock("@react-native-async-storage/async-storage", () => ({
   __esModule: true,
   default: {
@@ -31,7 +29,6 @@ jest.mock("@react-native-async-storage/async-storage", () => ({
   },
 }));
 
-// The real API client runs, so its boundary validators see these payloads.
 beforeAll(() => {
   setApiTransportForTests(jsonTransportStub((path, query) => mockGetJsonArray(path, query)));
 });
@@ -94,8 +91,6 @@ describe("federationRecordsResource and fetchAgeGroups", () => {
     });
   });
 
-  // A class with one unset lift used to vanish, its claimed lifts with it;
-  // the screen shows the unset lift (null or 0) as "—".
   it("keeps a class with an unset lift, and an all-zero masters class", async () => {
     mockGetJsonArray.mockResolvedValue([
       row({ age_category: "Masters 60", weight_class: "58kg", snatch_record: 40, cj_record: null, total_record: null }),
@@ -112,8 +107,6 @@ describe("federationRecordsResource and fetchAgeGroups", () => {
     ]);
   });
 
-  // Browsing used to merge into the download's entry and reset its
-  // `lastSynced`, so Offline Data showed the records as downloaded "just now".
   it("browsing never writes the offline download's entry", async () => {
     mockGetJsonArray.mockResolvedValue([row({})]);
 
@@ -137,7 +130,6 @@ describe("federationRecordsResource and fetchAgeGroups", () => {
       data: { USAW: seniorMen(1), IWF: seniorMen(2) },
       lastSynced: monthAgo,
     });
-    // The newer browsed copy is what USAW shows; IWF still reads the download.
     await expect(federationRecordsResource.loadCached("USAW")).resolves.toMatchObject({
       data: { Senior: { Men: [expect.objectContaining({ snatchRecord: 175 })] } },
     });
@@ -191,8 +183,6 @@ describe("federationRecordsResource and fetchAgeGroups", () => {
     });
     mockMemory.set(OFFLINE_CACHE_KEYS.records, downloaded);
 
-    // Age groups fall back to the cached federation; the records fetch
-    // rejects, leaving the cached copy to the screen.
     await expect(fetchAgeGroups("USAW")).resolves.toEqual(["Junior", "Senior"]);
     await expect(fetchRecords("USAW")).rejects.toThrow("down");
     expect(mockMemory.get(OFFLINE_CACHE_KEYS.records)).toBe(downloaded);

@@ -6,10 +6,6 @@ import { STARRED_CLUBS_FILTER } from "@/lib/start-list-utils";
 import type { LiftResult } from "@/data/types/athletes";
 import { itemAt } from "@/test-support/checked-access";
 
-// react-native's exports are lazy getters. On a cold transform cache (every CI
-// run) the first access transforms the component tree behind each one, inside
-// whichever test renders first; that pushed this file's first test to ~5s, its
-// whole budget. Touching them at module load charges the cost to the file.
 void [Modal, Platform, Pressable, StyleSheet, Text, TextInput, View];
 
 type FlashListCall = {
@@ -22,8 +18,6 @@ type FlashListCall = {
 const flashListCalls: FlashListCall[] = [];
 
 jest.mock("@shopify/flash-list", () => ({
-  // Mirrors `DataTable.test.tsx`: the mock records its props and renders
-  // nothing, so a test can prove the club rows are not mounted eagerly.
   FlashList: (props: FlashListCall) => {
     flashListCalls.push(props);
     return null;
@@ -61,7 +55,6 @@ function renderModal(props: Partial<React.ComponentProps<typeof ClubFilterModal>
   return tree;
 }
 
-/** Render a detached fragment (a row, or the list header) to JSON. */
 function renderToJson(node: React.ReactNode): string {
   let tree!: ReturnType<typeof create>;
   act(() => {
@@ -78,8 +71,6 @@ describe("ClubFilterModal", () => {
   it("hands every club to the list without mounting a row per club", () => {
     renderModal();
 
-    // A national meet's roster produces hundreds of distinct clubs. They must
-    // reach the list as data, not as mounted `Pressable` + native icon views.
     expect(flashListCalls).toHaveLength(1);
     expect(itemAt(flashListCalls, 0).data).toHaveLength(500);
   });
@@ -99,8 +90,6 @@ describe("ClubFilterModal", () => {
     renderModal({ starredClubs: ["Club 001"] });
 
     const { data, ListHeaderComponent } = itemAt(flashListCalls, 0);
-    // "All Clubs" and "Favorites" are chrome; they must not become rows the
-    // club search can filter away.
     expect(data).not.toContain(STARRED_CLUBS_FILTER);
     const headerJson = renderToJson(ListHeaderComponent);
     expect(headerJson).toContain("All Clubs");
@@ -124,7 +113,6 @@ describe("ClubFilterModal", () => {
       button.props.onAccessibilityAction({ nativeEvent: { actionName: "toggleStar" } });
     });
     expect(onToggleStarredClub).toHaveBeenCalledWith("Club 001");
-    // The visible star button is labelled too, for TalkBack and Switch Control.
     expect(row.root.findAllByProps({ accessibilityLabel: "Unstar Club 001" }).length)
       .toBeGreaterThan(0);
   });

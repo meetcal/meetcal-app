@@ -7,25 +7,10 @@ import {
   type YearBests,
 } from "@/lib/start-list-api";
 
-/**
- * The start list opens on the "A" letter filter, so the names the user is
- * about to see get their year bests fetched first, so expanding a row reads
- * them from memory instead of sending its own requests. The cap bounds it: a
- * federation-scale roster has hundreds of A-names, and the cap keeps the warm
- * inside one `SMALL_ROWS_NAMES_CHUNK_SIZE` request (plus one `latest_only`
- * request for the names with nothing in the window) rather than a dozen
- * against the screen the user is actively scrolling.
- */
 export const YEAR_BESTS_PREFETCH_NAME_CAP = 80;
 
-/** Let the list paint and settle before spending bandwidth on the warm. */
 export const YEAR_BESTS_PREFETCH_DELAY_MS = 500;
 
-/**
- * Warms the year bests of the roster's first names starting with "A", while
- * `enabled`: bests are premium, so only a subscriber's start list asks the
- * server for them.
- */
 export function usePreloadYearBests(athletes: readonly LiftResult[], enabled: boolean): void {
   useEffect(() => {
     if (!enabled || athletes.length === 0) return;
@@ -43,10 +28,6 @@ export function usePreloadYearBests(athletes: readonly LiftResult[], enabled: bo
   }, [athletes, enabled]);
 }
 
-/**
- * Every athlete's bests from the last year, keyed by name, while `enabled`
- * (a best-lift sort is applied). Kept from the last load when disabled.
- */
 export function useYearBestsForSort(
   athletes: readonly LiftResult[],
   enabled: boolean,

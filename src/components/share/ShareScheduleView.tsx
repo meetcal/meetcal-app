@@ -61,8 +61,6 @@ export default function ShareScheduleView({
 }: ShareScheduleViewProps) {
   const presetVisual = getPresetVisual(backgroundPreset);
 
-  // The rows the CSV and the calendar export use, so the image, the CSV and
-  // the "won't be included" warning before sharing agree on who is in it.
   const athletesByDate = React.useMemo(() => {
     const grouped = new Map<string, { athlete: LiftResult; startTime: string }[]>();
     for (const row of buildSessionExportRows(filteredAthletes, getSessionDetails).rows) {

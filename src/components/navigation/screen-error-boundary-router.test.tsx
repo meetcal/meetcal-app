@@ -1,15 +1,3 @@
-/**
- * Root-layout navigation in a real expo-router tree shaped like the app's:
- * root Stack > `(tabs)` Tabs > one Stack per tab.
- *
- * - `unstable_screenErrorBoundary`: expo-router passes the boundary down by
- *   context and wraps leaf routes only, never the `(tabs)` layout, so a tab
- *   screen that throws keeps the tab bar and the other tabs.
- * - The `/open/saved` widget link (`useRedirectIntoTabs`, which
- *   `DismissToRedirect` wraps): a link pushed over the running tabs pops
- *   back to them instead of stacking a second tabs navigator, and a cold
- *   start into the link still lands on one.
- */
 import React from "react";
 import { Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -41,7 +29,6 @@ describe("unstable_screenErrorBoundary on the root Stack", () => {
   beforeEach(() => {
     jest.useFakeTimers();
     process.env.EXPO_ROUTER_IMPORT_MODE = "sync";
-    // React logs caught render errors.
     jest.spyOn(console, "error").mockImplementation(() => {});
   });
 
@@ -80,7 +67,6 @@ describe("unstable_screenErrorBoundary on the root Stack", () => {
 
     const shown = texts(renderer);
     expect(shown).toContain("Something went wrong");
-    // The tab navigator still renders its bar: the boundary sits inside it.
     expect(shown).toEqual(expect.arrayContaining(["Schedule tab", "Saved tab"]));
     act(() => renderer.unmount());
   });
@@ -124,9 +110,7 @@ describe("redirecting into the running tabs", () => {
     });
   }
 
-  /** The root stack's route names and the focused tab. */
   function rootShape(): { stack: string[]; tab: string | undefined } {
-    // expo-router nests the root layout's stack under a `__root` route.
     const state = navigationRef.getRootState().routes[0]?.state;
     if (!state) throw new Error("root stack not mounted");
     const tabs = state.routes.find((route) => route.name === "(tabs)")?.state;

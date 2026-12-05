@@ -19,7 +19,6 @@ function DownloadRow({
   isDownloading: boolean;
   onDownload: () => void;
   onDelete: () => void;
-  /** Refresh All / Delete All is running; the row's own action waits. */
   disabled?: boolean;
   colors: {
     card: string;

@@ -26,13 +26,8 @@ export type ButtonProps = Omit<PressableProps, "style"> & {
   size?: ButtonSize;
   loading?: boolean;
   disabled?: boolean;
-  /** Optional element rendered before the title (e.g. an IconSymbol). */
   icon?: React.ReactNode;
   fullWidth?: boolean;
-  /**
-   * Opt-in light impact haptic on press (iOS only). Reserve for meaningful
-   * actions — leaving every button buzzing cheapens the signal.
-   */
   haptic?: boolean;
   style?: ViewStyle;
 };

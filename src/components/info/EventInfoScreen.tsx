@@ -18,7 +18,6 @@ import {
 import { Palette } from "@/constants/Palette";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 
-/** Space between the venue map card and the screen edge (or the Duo band). */
 const OVERLAY_PADDING = 20;
 
 export default function EventInfoScreen() {
@@ -57,15 +56,11 @@ export default function EventInfoScreen() {
 
   const venueMapLabel = venueMapPdfUrl && !venueMapAppleUrl ? "Venue Map (PDF)" : "Venue Map";
 
-  // Blank and "Unknown" placeholder parts left out (`lib/venue-address`, the
-  // same formatter as the calendar event location).
   const venueLines = venueAddressLines(meetDetails?.venue);
   const venueLocation = formatVenueLocation(meetDetails?.venue, meetDetails?.name);
   const addressLines = [venueLines.name, venueLines.street, venueLines.locality].filter(
     (line): line is string => Boolean(line),
   );
-  // Without a findable location, what is left is shown as text, minus the
-  // stand-in venue name that only repeats the meet's title.
   const plainVenueLines = venueLocation
     ? []
     : addressLines.filter((line) => line !== meetDetails?.name?.trim());
@@ -142,8 +137,6 @@ export default function EventInfoScreen() {
             </View>
           </Pressable>
         ) : plainVenueLines.length > 0 ? (
-          // Only the backend's stand-in venue (the meet's own name): nothing
-          // Maps can find, so plain text with no chevron.
           <View testID="info-venue-name" style={[styles.section, styles.lastSection]}>
             {plainVenueLines.map((line, index) => (
               <ThemedText key={`${index}-${line}`} style={{ color: colors.secondaryText }}>
@@ -153,7 +146,6 @@ export default function EventInfoScreen() {
           </View>
         ) : null}
 
-        {/* Only after a venue row: with none, the divider above already separates. */}
         {(venueLocation || plainVenueLines.length > 0) && (
           <View testID="info-venue-divider" style={[styles.divider, { backgroundColor: colors.border }]} />
         )}
@@ -192,8 +184,6 @@ export default function EventInfoScreen() {
             styles.modalOverlay,
             {
               backgroundColor: colors.modalBackground,
-              // A modal is above the Info tab's padding: clear the iPhone
-              // Duo side band here.
               paddingLeft: OVERLAY_PADDING + screenInsets.paddingLeft,
               paddingRight: OVERLAY_PADDING + screenInsets.paddingRight,
             },
@@ -314,8 +304,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginTop: 2,
   },
-  // Shrinks so long lines wrap short of the chevron instead of pushing it
-  // past the card's padding.
   addressLines: {
     flex: 1,
     marginRight: 12,

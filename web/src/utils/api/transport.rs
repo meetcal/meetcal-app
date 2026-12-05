@@ -168,7 +168,7 @@ pub(super) fn whole_numbers_as_integers(value: Value) -> Value {
             Some(float)
                 if number.is_f64()
                     && float.fract() == 0.0
-                    && (i64::MIN as f64..=i64::MAX as f64).contains(&float) =>
+                    && (i64::MIN as f64..i64::MAX as f64).contains(&float) =>
             {
                 Value::from(float as i64)
             }

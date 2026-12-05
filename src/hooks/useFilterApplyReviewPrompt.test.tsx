@@ -46,11 +46,11 @@ describe("useFilterApplyReviewPrompt", () => {
     });
     await flush();
 
-    act(() => track()); // 4
+    act(() => track());
     await flush();
     expect(StoreReview.requestReview).not.toHaveBeenCalled();
 
-    act(() => track()); // 5
+    act(() => track());
     await flush();
     expect(StoreReview.requestReview).toHaveBeenCalledTimes(1);
     expect(await AsyncStorage.getItem(REVIEW_COUNT_KEY)).toBe("5");

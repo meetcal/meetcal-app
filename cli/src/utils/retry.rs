@@ -1,32 +1,16 @@
-//! Retry policy for MeetCal API requests.
-//!
-//! The policy applies to reads only, so replaying one is safe: queries, and the premium actions
-//! (`results:leaderboard`), which only read. Other actions and mutations (`meetcal login`'s
-//! `deviceLogin:start` and `deviceLogin:poll`, `apiTokens:revoke`, `entitlements:refresh`) are sent
-//! once: one may have done its work before its answer was lost, and the login's poll loop already
-//! tolerates a failed poll (`backend::Endpoint::retries`). The
-//! policy is kept free of I/O so it can be unit tested; `utils::backend` applies it to real
-//! requests.
-
 use std::time::Duration;
 
 use reqwest::StatusCode;
 
-/// Number of times a request is retried after the first attempt before giving up.
 pub(crate) const MAX_RETRIES: usize = 2;
 
-/// Delays used when a retryable response carries no usable `Retry-After` header.
-/// Entry `n` is the wait before retry `n + 1`.
 pub(crate) const RETRY_BACKOFF: [Duration; MAX_RETRIES] =
     [Duration::from_secs(1), Duration::from_secs(2)];
 
-/// Shortest wait honored from a `Retry-After` header, in seconds.
 pub(crate) const MIN_RETRY_AFTER_SECS: u64 = 1;
 
-/// Longest wait honored from a `Retry-After` header, in seconds.
 pub(crate) const MAX_RETRY_AFTER_SECS: u64 = 30;
 
-/// Whether a response status is worth retrying: rate limited (429) or overloaded (503).
 pub(crate) fn is_retryable(status: StatusCode) -> bool {
     matches!(
         status,
@@ -34,25 +18,15 @@ pub(crate) fn is_retryable(status: StatusCode) -> bool {
     )
 }
 
-/// Parses a `Retry-After` value given as whole seconds.
-///
-/// Returns `None` for anything that is not a non-negative integer, including the HTTP-date form,
-/// which the MeetCal API does not send.
 pub(crate) fn parse_retry_after_secs(value: &str) -> Option<u64> {
     value.trim().parse().ok()
 }
 
-/// The wait requested by a `Retry-After` header, clamped to
-/// `MIN_RETRY_AFTER_SECS..=MAX_RETRY_AFTER_SECS`.
 pub(crate) fn retry_after_delay(value: &str) -> Option<Duration> {
     parse_retry_after_secs(value)
         .map(|secs| Duration::from_secs(secs.clamp(MIN_RETRY_AFTER_SECS, MAX_RETRY_AFTER_SECS)))
 }
 
-/// Decides what to do after a failed attempt.
-///
-/// `retries_done` is how many retries have already been made for this request. Returns the time
-/// to wait before retrying, or `None` when the request should not be retried.
 pub(crate) fn next_retry_delay(
     status: StatusCode,
     retry_after: Option<&str>,
@@ -263,5 +237,40 @@ mod tests {
             next_retry_delay(StatusCode::INTERNAL_SERVER_ERROR, None, 0),
             None
         );
+    }
+}
+
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use crate::fuzz_config::fuzz_config;
+    use proptest::prelude::*;
+
+    proptest! {
+        #![proptest_config(fuzz_config())]
+
+        #[test]
+        fn a_retry_after_header_never_waits_beyond_the_limit(
+            header in prop_oneof![any::<u64>().prop_map(|seconds| seconds.to_string()), ".{0,16}"],
+            status in 100_u16..600,
+            retries_done in 0_usize..5,
+        ) {
+            let status = StatusCode::from_u16(status).unwrap();
+            if let Some(delay) = next_retry_delay(status, Some(&header), retries_done) {
+                prop_assert!(is_retryable(status));
+                prop_assert!(retries_done < MAX_RETRIES);
+                prop_assert!(delay >= Duration::from_secs(MIN_RETRY_AFTER_SECS));
+                prop_assert!(
+                    delay <= Duration::from_secs(MAX_RETRY_AFTER_SECS).max(RETRY_BACKOFF[MAX_RETRIES - 1])
+                );
+            }
+            if let Ok(seconds) = header.trim().parse::<u64>() {
+                prop_assert_eq!(parse_retry_after_secs(&header), Some(seconds));
+                prop_assert_eq!(
+                    retry_after_delay(&header),
+                    Some(Duration::from_secs(seconds.clamp(MIN_RETRY_AFTER_SECS, MAX_RETRY_AFTER_SECS)))
+                );
+            }
+        }
     }
 }

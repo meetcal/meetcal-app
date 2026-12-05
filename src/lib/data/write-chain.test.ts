@@ -5,8 +5,6 @@ describe("createWriteChain", () => {
     const chain = createWriteChain();
     let value = 0;
     const order: string[] = [];
-    // Each task reads, yields, then writes: overlapping, the second would
-    // read the first one's starting value and its write would win.
     const increment = (label: string) =>
       chain(async () => {
         const read = value;

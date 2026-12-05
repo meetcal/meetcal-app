@@ -7,7 +7,9 @@ import { requireUserId } from './lib/access';
 import { DAY_MS } from './lib/dates';
 import { EMAIL_RETRY_DELAYS_MS, sendEmail } from './lib/email';
 import { checkContactEmail } from './lib/meetSubmissions';
-import { buildFromPublished, unlistedRemovals, type BuiltSchedule, type RosterChanges } from './lib/scheduleBuilder';
+import { buildFromPublished } from './lib/scheduleBuilder';
+import type { BuiltSchedule } from './lib/scheduleBuilderTypes';
+import { unlistedRemovals, type RosterChanges } from './lib/scheduleRosterDiff';
 import { baseVersionValidator, builderEditValidator, builderOptionsValidator, scheduleBaseValidator } from './lib/scheduleBuilderOptions';
 import { meetByName } from './lib/meetData';
 import {

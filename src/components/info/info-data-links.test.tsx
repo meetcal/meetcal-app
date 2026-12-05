@@ -1,10 +1,3 @@
-/**
- * The Info tab's links into premium data screens. A signed-out tap goes
- * through sign-in, which must come back to the screen that was tapped (whose
- * `SubscriptionGate` shows the paywall), not to the Info tab. The feature
- * names must stay out of the premium-intent list, or sign-in also pushes a
- * routed paywall over it.
- */
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import InfoScreen from "@/app/(tabs)/(info)/index";

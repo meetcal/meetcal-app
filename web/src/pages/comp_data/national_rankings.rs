@@ -47,8 +47,6 @@ const AGE_GROUPS: &[&str] = &[
     "Masters 90+",
 ];
 
-/// A USAW class set, by family: senior (Open, Junior and every Masters band),
-/// 16-17, 14-15, and 13 & Under / 11 & Under, each as (men, women).
 struct ClassEra {
     label: &'static str,
     senior: (&'static [&'static str], &'static [&'static str]),
@@ -57,9 +55,6 @@ struct ClassEra {
     under_13: (&'static [&'static str], &'static [&'static str]),
 }
 
-/// USAW's weight classes, newest first: the app's `WEIGHT_CLASS_ERAS`
-/// (`src/constants/weight-classes.ts`), which has the dates and sources.
-/// `ranking_divisions.json`, written from the app, holds this to it.
 const CLASS_ERAS: &[ClassEra] = &[
     ClassEra {
         label: "Current classes",
@@ -101,7 +96,6 @@ const CLASS_ERAS: &[ClassEra] = &[
     },
 ];
 
-/// One era's divisions in the picker, under its heading.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(test, derive(Deserialize))]
 struct DivisionGroup {
@@ -109,8 +103,6 @@ struct DivisionGroup {
     divisions: Vec<String>,
 }
 
-/// The division name before the class (`Open Men's`, `Women's Masters
-/// (40-44)`), or `None` for an age group the picker does not know.
 fn division_prefix(gender: &str, age_group: &str) -> Option<String> {
     let prefix = match age_group {
         "U11" => format!("{gender}'s 11 Under Age Group"),
@@ -136,9 +128,6 @@ fn division_prefix(gender: &str, age_group: &str) -> Option<String> {
     Some(prefix)
 }
 
-/// An age group's divisions by era, current classes first; a retired era
-/// lists only the classes the newer ones do not (`Open Men's 60kg` is one
-/// ranking, listed once). The same groups as the app's `getWeightClassGroups`.
 fn division_groups(gender: &str, age_group: &str) -> Vec<DivisionGroup> {
     let Some(prefix) = division_prefix(gender, age_group) else {
         return Vec::new();
@@ -173,7 +162,6 @@ fn division_groups(gender: &str, age_group: &str) -> Vec<DivisionGroup> {
     groups
 }
 
-/// Every division the picker offers for an age group, current classes first.
 fn division_options(gender: &str, age_group: &str) -> Vec<String> {
     division_groups(gender, age_group)
         .into_iter()
@@ -397,8 +385,6 @@ fn NationalRankingsForm(
     }
 }
 
-/// Competition ranks for totals sorted highest first: a tie shares the rank
-/// and the next total skips past it (250, 250, 240 rank 1, 1, 3).
 fn competition_ranks(totals: &[f64]) -> Vec<usize> {
     let mut ranks = Vec::with_capacity(totals.len());
     let mut total_and_rank_before = None::<(f64, usize)>;
@@ -541,10 +527,6 @@ mod tests {
         assert_eq!(query["year"], "2026");
     }
 
-    /// `ranking_divisions.json` is the app's picker (`rankingDivisionGroups`
-    /// in `src/utils/nat-rankings.ts`, written by
-    /// `scripts/write-ranking-divisions.ts`); the app's Jest suite holds the
-    /// file to the app.
     #[test]
     fn division_options_match_the_mobile_app() {
         let app: std::collections::BTreeMap<

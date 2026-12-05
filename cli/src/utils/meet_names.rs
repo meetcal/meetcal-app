@@ -9,11 +9,6 @@ enum NationalEvent {
     MastersAndUniversity,
 }
 
-/// Returns true when a registration/start-list meet and a results meet describe the same event.
-///
-/// USA Weightlifting publishes some national-week start lists under a combined event name while
-/// publishing results under the individual championships. Keep that intentionally narrow so a
-/// registration at one national event is never attributed to a different national event.
 pub(crate) fn equivalent_meets(registration_meet: &str, result_meet: &str) -> bool {
     let registration = folded_words(registration_meet);
     let result = folded_words(result_meet);
@@ -36,7 +31,6 @@ pub(crate) fn equivalent_meets(registration_meet: &str, result_meet: &str) -> bo
     }
 }
 
-/// Exact result-meet names to request for a registration/start-list event.
 pub(crate) fn result_meet_aliases(meet: &str) -> Vec<String> {
     let mut aliases = vec![meet.to_string()];
     let normalized = folded_words(meet);
@@ -65,15 +59,8 @@ pub(crate) fn result_meet_aliases(meet: &str) -> Vec<String> {
     aliases
 }
 
-/// Words sponsors add to a meet's name one year and drop the next ("The 2024 Nike USA
-/// Weightlifting National Championships").
 pub(crate) const SPONSOR_WORDS: &[&str] = &["nike"];
 
-/// What stays the same across a meet's editions: its name's words, lowercase, without the year,
-/// "The", punctuation, sponsor words, or a trailing "powered by …", "presented by …" or
-/// "sponsored by …". `The 2025 DMV WSO Championships` and `2024 DMV WSO Championships` share
-/// one; so do `2025 USA Weightlifting National Championships, Powered by Rogue Fitness` and
-/// `The 2024 Nike USA Weightlifting National Championships, powered by Rogue`.
 pub(crate) fn series_name(meet: &str) -> String {
     let normalized = folded_words(meet);
     let words: Vec<&str> = normalized.split_whitespace().collect();
@@ -100,9 +87,6 @@ pub(crate) fn result_year(row: &LiftingResults) -> String {
     year_of(&row.date).to_string()
 }
 
-/// A meet's results split into editions by year, oldest first. Many meets keep one name every
-/// year (`Testify Leprechaun Lift-off`), and `results:byMeet` answers every edition's rows for
-/// it, so a meet name alone is not one event.
 pub(crate) fn editions_by_year(rows: Vec<LiftingResults>) -> BTreeMap<String, Vec<LiftingResults>> {
     let mut years: BTreeMap<String, Vec<LiftingResults>> = BTreeMap::new();
     for row in rows {

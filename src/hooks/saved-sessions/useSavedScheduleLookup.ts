@@ -8,14 +8,6 @@ import {
   type SessionLookupByMeet,
 } from '@/lib/saved-schedule-lookup';
 
-/**
- * Schedule rows for the Saved tab's cards and calendar export.
- *
- * Reads the selected meet's schedule through the same resource as the
- * Schedule tab (`useScheduleData`): the offline copy paints first, the
- * revalidation joins any request already in flight for that meet, and the
- * fetch reuses the cached meet instead of a `/meets/details` round trip.
- */
 export function useSavedScheduleLookup(
   savedSessions: readonly { meet?: string | null }[],
   selectedMeet: MeetName | null,
@@ -26,8 +18,6 @@ export function useSavedScheduleLookup(
 
   const sessionLookupByMeet = useMemo<SessionLookupByMeet>(() => {
     const byMeet: SessionLookupByMeet = new Map();
-    // No entry for an empty schedule: the calendar export then reports the
-    // sessions as missing schedule details instead of exporting nothing.
     if (meet && schedule.length > 0) {
       byMeet.set(meet, buildSessionScheduleLookup(schedule));
     }

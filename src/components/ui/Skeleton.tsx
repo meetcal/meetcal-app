@@ -11,11 +11,6 @@ const PULSE_MIN = 0.4;
 const PULSE_MAX = 0.9;
 const PULSE_DURATION = 900;
 
-/**
- * Owns the shared opacity-pulse loop (0.4 <-> 0.9) used by the app's
- * skeleton loaders. Returns an Animated.Value that can be shared across many
- * SkeletonBlock instances so they pulse in sync.
- */
 export function useSkeletonPulse(): Animated.Value {
   const pulse = useRef(new Animated.Value(PULSE_MIN)).current;
 
@@ -43,13 +38,7 @@ export function useSkeletonPulse(): Animated.Value {
 
 export type SkeletonBlockProps = {
   style?: StyleProp<ViewStyle>;
-  /** Fill color of the block. Defaults to the themed card color. */
   color?: string;
-  /**
-   * The pulse value to share. Required so every block in one skeleton pulses
-   * in sync off a single `useSkeletonPulse()` loop; a per-block fallback loop
-   * used to exist here but no call site ever omitted `pulse`.
-   */
   pulse: Animated.Value;
 };
 

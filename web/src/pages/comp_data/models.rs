@@ -111,8 +111,6 @@ impl AthleteSearchQuery {
 pub(crate) struct AthleteSearchResponse {
     pub matched_name: Option<String>,
     pub suggestions: Vec<String>,
-    /// Without an exact name match these are every matching athlete's rows,
-    /// so each carries its athlete's name.
     pub results: Vec<LiftingResult>,
     pub truncated: bool,
 }
@@ -170,8 +168,6 @@ pub(crate) struct MeetQuery {
 
 const HOUR_MS: f64 = 60.0 * 60.0 * 1000.0;
 
-/// `meets:list` reads the meets starting within three months of `now`. The
-/// hour is enough, and every visitor within it shares one cached answer.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub(crate) struct UpcomingMeetsQuery {
     pub now: f64,
@@ -189,7 +185,6 @@ impl UpcomingMeetsQuery {
     }
 }
 
-/// Who set a record lift, and when and where when the source says.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub(crate) struct RecordHolder {
     pub name: String,
@@ -198,8 +193,6 @@ pub(crate) struct RecordHolder {
 }
 
 impl RecordHolder {
-    /// When and where, e.g. "June 1, 2025 · Columbus, OH"; `None` when the
-    /// source gave neither.
     pub(crate) fn detail(&self) -> Option<String> {
         let parts = [
             self.date.as_deref().map(format_us_date),
@@ -213,10 +206,6 @@ impl RecordHolder {
     }
 }
 
-/// A name folded for matching, as the server folds it (`normalizeName` in
-/// `convex/lib/names.ts`): composed to Unicode NFC, so "José" typed as `é` or
-/// as `e` + U+0301 is one name, with runs of whitespace as one space and
-/// lowercased.
 pub(crate) fn normalize(value: &str) -> String {
     icu_normalizer::ComposingNormalizerBorrowed::new_nfc()
         .normalize(value)
@@ -226,8 +215,6 @@ pub(crate) fn normalize(value: &str) -> String {
         .to_lowercase()
 }
 
-/// Most athletes offered to pick from when a name search matches several;
-/// the list renders under the search, so it is capped (as the app's is).
 pub(crate) const MAX_ATHLETE_CHOICES: usize = 8;
 
 pub(crate) fn distinct_athletes(rows: &[LiftingResult]) -> BTreeMap<String, String> {
@@ -434,5 +421,80 @@ mod tests {
             .map(|answer| (answer.matched_name.is_some(), answer.results.len()))
             .collect();
         assert_eq!(shapes, [(true, 1), (false, 2), (false, 0)]);
+    }
+}
+
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use crate::fuzz_config::fuzz_config;
+    use proptest::prelude::*;
+
+    fn named(name: &str, date: &str) -> LiftingResult {
+        serde_json::from_value(serde_json::json!({
+            "name": name, "meet": "Meet", "date": date, "age": "Senior", "body_weight": 70.0,
+            "snatch1": 0.0, "snatch2": 0.0, "snatch3": 0.0, "snatch_best": 0.0,
+            "cj1": 0.0, "cj2": 0.0, "cj3": 0.0, "cj_best": 0.0, "total": 0.0, "adaptive": false
+        }))
+        .unwrap()
+    }
+
+    fn spelling() -> impl Strategy<Value = String> {
+        prop_oneof![
+            "[ ]{0,2}(Ann|ANN|ann|Jos\u{e9}|Jose\u{301}|JOS\u{c9})[ ]{1,2}(Lee|LEE|lee)[ ]{0,2}",
+            ".{0,10}",
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(fuzz_config())]
+
+        #[test]
+        fn a_normalized_name_normalizes_to_itself(name in ".{0,24}") {
+            let normalized = normalize(&name);
+            prop_assert_eq!(normalize(&normalized), normalized.clone());
+            prop_assert_eq!(normalized.trim(), normalized.as_str());
+            prop_assert!(!normalized.contains("  "));
+        }
+
+        #[test]
+        fn each_athlete_is_listed_once_under_a_spelling_from_their_newest_row(
+            rows in prop::collection::vec((spelling(), "2026-0[1-9]-[12][0-9]"), 0..12),
+        ) {
+            let results: Vec<LiftingResult> =
+                rows.iter().map(|(name, date)| named(name, date)).collect();
+            let athletes = distinct_athletes(&results);
+            let mut expected: Vec<String> = rows
+                .iter()
+                .map(|(name, _)| normalize(name))
+                .filter(|key| !key.is_empty())
+                .collect();
+            expected.sort();
+            expected.dedup();
+            prop_assert_eq!(athletes.keys().cloned().collect::<Vec<_>>(), expected);
+            for (key, shown) in athletes {
+                let newest = rows
+                    .iter()
+                    .filter(|(name, _)| normalize(name) == key)
+                    .map(|(_, date)| date.as_str())
+                    .max();
+                let from_newest = rows.iter().any(|(name, date)| {
+                    normalize(name) == key && Some(date.as_str()) == newest && name.trim() == shown
+                });
+                prop_assert!(from_newest, "{shown:?} for {key:?}");
+            }
+        }
+
+        #[test]
+        fn an_attempt_shows_a_dash_a_miss_or_its_weight(value in -500.0_f64..500.0) {
+            let shown = attempt(value);
+            if value == 0.0 {
+                prop_assert_eq!(shown, NO_VALUE);
+            } else if value < 0.0 {
+                prop_assert_eq!(shown.trim_end_matches('×').parse::<f64>().ok(), Some(-value));
+            } else {
+                prop_assert_eq!(shown.parse::<f64>().ok(), Some(value));
+            }
+        }
     }
 }

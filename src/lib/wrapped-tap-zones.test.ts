@@ -14,12 +14,9 @@ describe('wrappedTapDirection', () => {
   });
 
   it('measures the zones on the usable width between the side insets', () => {
-    // iPhone Duo: an 84pt band on the left. Usable width 316, starting at 84.
     const duo = { windowWidth: 400, insetLeft: 84, insetRight: 0 };
-    // 84 + 0.3 * 316 = 178.8
     expect(wrappedTapDirection({ ...duo, pageX: 170 })).toBe(-1);
     expect(wrappedTapDirection({ ...duo, pageX: 180 })).toBe(0);
-    // 84 + 0.7 * 316 = 305.2
     expect(wrappedTapDirection({ ...duo, pageX: 300 })).toBe(0);
     expect(wrappedTapDirection({ ...duo, pageX: 310 })).toBe(1);
   });
