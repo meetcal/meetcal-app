@@ -97,6 +97,20 @@ describe('WSO site sources retry transient fetch failures', () => {
     expect(textMock).toHaveBeenLastCalledWith('https://missourivalleyweightlifting.org/records/', 45_000);
   });
 
+  it.each(PAGES)('%s: retries its records page after a 429 and a 503', async (wso, page, pdfs) => {
+    textMock.mockRejectedValueOnce(new HttpStatusError(page, 429)).mockRejectedValueOnce(new HttpStatusError(page, 503));
+    const result = await scrape(wso);
+    expect(result).toEqual({ value: Array.from({ length: pdfs }, () => expect.objectContaining({ wso })) });
+    expect(textMock).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(PAGES)('%s: retries a records PDF after a 429', async (wso, _, pdfs) => {
+    pdfMock.mockRejectedValueOnce(new HttpStatusError('https://example.org/records.pdf', 429));
+    const result = await scrape(wso);
+    expect(result).not.toHaveProperty('error');
+    expect(pdfMock).toHaveBeenCalledTimes(pdfs + 1);
+  });
+
   it.each(PAGES)('%s: fails at once on a 404 page', async (wso, page) => {
     textMock.mockRejectedValue(new HttpStatusError(page, 404));
     const result = await scrape(wso);
