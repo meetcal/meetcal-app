@@ -104,7 +104,7 @@ The app leverages several native device capabilities through Expo modules:
 ## iPhone Duo
 
 The app targets the iOS 27.1 SDK so it runs in full compatibility mode on iPhone Duo's
-inner display. Building it requires Xcode 27.1 locally — see [docs/iphone-duo.md](docs/iphone-duo.md).
+inner display. Building it requires Xcode 27.1 or later locally — see [docs/iphone-duo.md](docs/iphone-duo.md).
 
 # The website (`web/`)
 
