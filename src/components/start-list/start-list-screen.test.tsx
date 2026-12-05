@@ -9,6 +9,7 @@ import type { PillFilterConfig } from "@/components/ui/filters";
 import type { LiftResult } from "@/data/types/athletes";
 import { getMeetData } from "@/lib/database/meet-data-reads";
 import { getLastYearBestsBatch } from "@/lib/start-list-api";
+import { startListAthleteKey } from "@/lib/start-list-utils";
 import { showToast } from "@/components/ui/Toast";
 import { itemAt } from "@/test-support/checked-access";
 
@@ -470,7 +471,7 @@ describe("Start List row expansion", () => {
     if (ref) ref.current = { scrollToIndex };
     jest.useFakeTimers();
     try {
-      row.props.onExpand(`${athlete.memberId}_${athlete.name}`);
+      row.props.onExpand(startListAthleteKey(athlete));
       jest.advanceTimersByTime(100);
     } finally {
       jest.useRealTimers();
