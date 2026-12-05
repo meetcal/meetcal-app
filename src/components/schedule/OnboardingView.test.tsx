@@ -1,8 +1,3 @@
-/**
- * Onboarding has a way out: Skip jumps to the permissions page, Android back
- * does the same and then leaves, and finishing marks this version's
- * "What's New" seen so it does not stack on top of onboarding.
- */
 import React from "react";
 import { Modal, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -12,7 +7,6 @@ import { OnboardingView } from "@/components/schedule/OnboardingView";
 import { CURRENT_VERSION, VERSION_ANNOUNCEMENT_KEY } from "@/config/version-announcements";
 import { checkOnboardingComplete } from "@/lib/onboarding";
 
-// The screen pads for the iPhone Duo side band (`useScreenHorizontalInsets`).
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
@@ -44,7 +38,6 @@ function texts(renderer: ReactTestRenderer): string[] {
   return renderer.root.findAllByType(Text).map((node) => [].concat(node.props.children).join(""));
 }
 
-/** The innermost pressable holding `label`; the sheet itself is one too. */
 function pressable(renderer: ReactTestRenderer, label: string) {
   return renderer.root
     .findAll(
@@ -77,7 +70,6 @@ describe("OnboardingView", () => {
     }
     const copy = seen.join(" ");
     expect(copy).not.toMatch(/\d main features/);
-    // Tabs are icon-only, and a side rail on iPhone Duo.
     expect(copy).not.toMatch(/bottom right/);
     expect(copy).toMatch(/Start List tab/);
   });

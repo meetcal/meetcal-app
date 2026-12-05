@@ -13,14 +13,8 @@ use crate::utils::lifters::counted_key;
 use crate::utils::meet_names::{editions_by_year, equivalent_meets};
 use crate::utils::output::{self, Report};
 
-/// Meets `meets:attendance` counts per call (its limit).
 pub(crate) const ATTENDANCE_BATCH: usize = 8;
-/// The most meets one run counts; more means the words are too broad.
 pub(crate) const MAX_MATCHES: usize = 80;
-/// Show how many took part in a meet year after year. Its name can change between years, so give
-/// the words it always has: every meet whose name contains all of them (ignoring the year, "The"
-/// and punctuation) counts as an edition. Both registrations and results are counted, so a meet
-/// whose results are not in yet still shows its entries.
 #[derive(Parser)]
 #[command(
     name = "attendance",
@@ -29,17 +23,19 @@ pub(crate) const MAX_MATCHES: usize = 80;
   meetcal attendance virus finals
   meetcal attendance national championships --exclude junior --exclude youth --exclude masters"#
 )]
+#[command(
+    about = "Show how many took part in a meet year after year. Its name can change between years, so give the words it always has: every meet whose name contains all of them (ignoring the year, \"The\" and punctuation) counts as an edition. Both registrations and results are counted, so a meet whose results are not in yet still shows its entries"
+)]
 pub struct AttendanceArgs {
-    /// Words every edition's name contains
+    #[arg(help = "Words every edition's name contains")]
     #[arg(required = true)]
     pub words: Vec<String>,
 
-    /// Leave out meets whose name contains this text (repeatable)
+    #[arg(help = "Leave out meets whose name contains this text (repeatable)")]
     #[arg(long, short = 'x')]
     pub exclude: Vec<String>,
 }
 
-/// One edition's numbers (`meets:attendance`).
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub(crate) struct Edition {
     pub(crate) meet: String,
@@ -50,14 +46,11 @@ pub(crate) struct Edition {
     pub(crate) start_date: Option<String>,
     pub(crate) end_date: Option<String>,
     pub(crate) status: Option<String>,
-    /// Results titles linked to this meet, whose lifters `lifters` counts
-    /// (a combined national event); older servers send none.
     #[serde(default)]
     pub(crate) results_titles: Vec<String>,
 }
 
 impl Edition {
-    /// The edition's year: from its results, else its meet dates, else its name.
     pub(crate) fn year(&self) -> Option<String> {
         self.first_date
             .as_deref()
@@ -179,7 +172,6 @@ fn halves(batch: &[String]) -> (&[String], &[String]) {
 }
 
 impl Edition {
-    /// Whether the name's results come from more than one year, so it is several editions.
     fn spans_years(&self) -> bool {
         match (&self.first_date, &self.last_date) {
             (Some(first), Some(last)) => first.get(..4) != last.get(..4),
@@ -188,10 +180,6 @@ impl Edition {
     }
 }
 
-/// `edition` (a meet name held in several years) as one edition per year of its results `rows`:
-/// each year's distinct lifters and dates. Its registrations and meet dates, which MeetCal keeps
-/// for one meet per name, go to the year of the meet's start date, else the latest. A start date
-/// in a year with no results yet (the next edition) is a registrations-only edition of its own.
 pub(crate) fn split_by_year(edition: &Edition, rows: Vec<LiftingResults>) -> Vec<Edition> {
     let years = editions_by_year(rows);
     let registered_year = edition
@@ -231,7 +219,6 @@ pub(crate) fn split_by_year(edition: &Edition, rows: Vec<LiftingResults>) -> Vec
                 start_date: edition.start_date.clone().filter(|_| registered),
                 end_date: edition.end_date.clone().filter(|_| registered),
                 status: edition.status.clone().filter(|_| registered),
-                // The linked titles' rows came with the name's results, by year.
                 results_titles: edition.results_titles.clone(),
             }
         })
@@ -239,11 +226,6 @@ pub(crate) fn split_by_year(edition: &Edition, rows: Vec<LiftingResults>) -> Vec
         .collect()
 }
 
-/// Editions with each registrations-only name folded into the results edition of the same
-/// event: the same name in another case or punctuation, or a combined national-week
-/// registration whose results are published under the separate championships
-/// ([`equivalent_meets`]). Its registrations show in that edition's "Registered" column, and the
-/// year counts the results. A registrations-only edition with no such twin stays as it is.
 pub(crate) fn merge_registrations(editions: &[Edition]) -> Vec<Edition> {
     let mut merged: Vec<Edition> = editions
         .iter()
@@ -293,7 +275,6 @@ pub(crate) fn report(search: &str, editions: &[Edition]) -> Report {
         "Lifters With Results",
         "Status",
     ]);
-    // Exported with the first and last day in columns of their own, `YYYY-MM-DD`.
     let mut meets_data = Table::new();
     meets_data.set_header(vec![
         "Year",
@@ -346,10 +327,7 @@ pub(crate) fn report(search: &str, editions: &[Edition]) -> Report {
         ]);
     }
 
-    // By year: an edition counts its lifters with results, or its registrations when it has no
-    // results yet.
     let mut years: BTreeMap<String, (usize, usize, usize, bool)> = BTreeMap::new();
-    // A results title linked to a listed meet is counted with it already.
     let counted_with_meet: HashSet<&str> = sorted
         .iter()
         .flat_map(|edition| edition.results_titles.iter().map(String::as_str))
@@ -678,7 +656,6 @@ mod tests {
         assert_eq!(editions[2].registrations, 100);
         assert_eq!(editions[2].status.as_deref(), Some("upcoming"));
 
-        // Without a start date, the registrations stay with the latest results.
         let undated = Edition {
             start_date: None,
             end_date: None,
@@ -741,7 +718,6 @@ mod tests {
         let json = report("virus", &editions).to_json();
         let by_year = json["by_year"].as_array().unwrap();
         assert_eq!(by_year[0]["meets"], 4);
-        // 1291 + 573 + 504 with results, and 160 registered where no results exist yet.
         assert_eq!(by_year[0]["athletes"], 2528);
         let rows = json["editions"].as_array().unwrap();
         assert_eq!(rows.len(), 4);

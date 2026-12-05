@@ -3,18 +3,6 @@ import { parseCsv } from '../../lib/csv';
 import { recordHolder } from '../holder';
 import { intOrNull, type WsoRecord } from './common';
 
-// New Jersey (port of `auto_scrapers/scraper_newjersey.py`): a tab per age
-// group (`NEW_JERSEY_TABS`), one row per class, women in columns 1-6 and men
-// in 8-13 (class, athlete, date and meet, snatch, C&J, total). A blank
-// class is the open class above the last one read. The row's athlete and
-// date hold whichever of its lifts have a value ("Vacant" rows have none).
-
-/**
- * Each tab the source reads, by name, and the age group it holds. Read by
- * name: the gids of the Junior and 16-17 tabs were once swapped here, filing
- * each age group's records under the other. "80-85 Master Records" is left
- * out: a vacant copy of "80-84" (October 2026).
- */
 export const NEW_JERSEY_TABS: readonly [name: string, age: string][] = [
   ['Open Records (all ages)', 'Senior'],
   ['Junior Records (15-20)', 'Junior'],
@@ -38,7 +26,6 @@ export const NEW_JERSEY_TABS: readonly [name: string, age: string][] = [
 
 const cell = (row: readonly string[], column: number) => (row.length > column ? itemAt(row, column).trim() : '');
 
-/** A lift, with 0 meaning no record. */
 function lift(row: readonly string[], column: number): number | null {
   const text = cell(row, column);
   if (!text) return null;
@@ -49,12 +36,6 @@ function lift(row: readonly string[], column: number): number | null {
 const NUMERIC_DATE = /\d{1,2}\/\d{1,2}\/\d{2,4}/;
 const WORDY_DATE = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}/i;
 
-/**
- * The "Date/ Location" cell split into its date and the meet around it:
- * "10/25/2025 NJ WSO Championships", "Dog Days Open, August 17, 2025",
- * "Virus Weightlifting Series 2, Dallas, TX 8/28/2025". No date found: all
- * of it is the location.
- */
 export function splitDateLocation(raw: string): { date?: string; location?: string } {
   const text = raw.replace(/\s+/g, ' ').trim();
   const match = NUMERIC_DATE.exec(text) ?? WORDY_DATE.exec(text);
@@ -108,11 +89,6 @@ const LIFTS = [
   ['totalRecord', 'totalBy'],
 ] as const;
 
-/**
- * One record per (age, gender, class), a class listed on several rows (split
- * records, the rows under an open class) keeping each lift's best value and
- * whoever set it (the first listed on a tie).
- */
 export function consolidateRecords(records: readonly WsoRecord[]): WsoRecord[] {
   const grouped = new Map<string, WsoRecord>();
   for (const record of records) {

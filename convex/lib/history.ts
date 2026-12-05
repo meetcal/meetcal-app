@@ -5,20 +5,6 @@ import type { Doc } from '../_generated/dataModel';
 import { mapInBatches } from './concurrency';
 import { bestsSince, compareNewestFirst, toApiLiftingResult, type ApiLiftingResult, isApiLiftingResults, type YearBests } from './results';
 
-/**
- * One document per athlete (folded name) holding their whole result history
- * as JSON text, newest first, in the API's row shape.
- *
- * The name-list reads (`results:*`) ask about up to 100 athletes at once;
- * reading their history rows one by one is thousands of documents, reading
- * these is one per athlete. Unlike the views, histories are never stale:
- * every write to `lifting_results` rewrites the touched athletes' documents in
- * the same transaction (`convex/ingest.ts`).
- *
- * Until the first full build has finished (`HISTORY_READY`), readers compute
- * from `lifting_results` instead, since a missing document would otherwise
- * read as "no results".
- */
 export const HISTORY_READY = 'athlete_history_ready';
 
 export async function historiesReady(ctx: QueryCtx): Promise<boolean> {
@@ -39,15 +25,10 @@ async function historyRows(ctx: QueryCtx, key: string): Promise<Doc<'lifting_res
   );
 }
 
-/** The athlete's history from `lifting_results`, newest first. */
 export async function computeHistory(ctx: QueryCtx, key: string): Promise<ApiLiftingResult[]> {
   return (await historyRows(ctx, key)).sort(compareNewestFirst).map(toApiLiftingResult);
 }
 
-/**
- * One result's bests, `[date, snatch, clean & jerk, total]`: the same maxima
- * `results:bests` takes over full rows (a row's best and its attempts).
- */
 export type Mark = [date: string, snatch: number, cj: number, total: number];
 
 const isMark = (mark: unknown): mark is Mark =>
@@ -55,7 +36,6 @@ const isMark = (mark: unknown): mark is Mark =>
 
 export type Summary = { latest: ApiLiftingResult[]; marks: Mark[] };
 
-/** What the summary document holds for a newest-first history. */
 export function summaryOf(rows: readonly ApiLiftingResult[]): { latest: string; marks: string } {
   const latestDate = rows[0]?.date;
   return {

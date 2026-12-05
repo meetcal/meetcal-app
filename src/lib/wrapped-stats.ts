@@ -1,19 +1,10 @@
 import type { ApiWrappedStats } from '@/lib/api/wrapped-api';
 import type { WrappedStats } from '@/types/wrapped';
 
-/**
- * How the Weightlifting Wrapped screen shows a year. The year is scored on
- * the server (`results:wrapped`, `convex/lib/wrapped.ts`), so Wrapped stays
- * free without the app reading the results behind it; this maps its answer
- * into the screen's terms and words it for sharing.
- */
-
-/** `favoriteAttempt` for a year with no made attempt. */
 export const NO_FAVORITE_ATTEMPT = '—';
 
 const ORDINALS = { 1: '1st', 2: '2nd', 3: '3rd' } as const;
 
-/** The server's stats as the screen shows them. */
 export function toWrappedStats(stats: ApiWrappedStats): WrappedStats {
   return {
     totalWeightLifted: stats.totalWeightLifted,
@@ -31,11 +22,6 @@ export function toWrappedStats(stats: ApiWrappedStats): WrappedStats {
   };
 }
 
-/**
- * The improvement stat as shown: "+12kg", "-5kg", "Steady" for no change, or
- * `null` when the year has fewer than two meets with a total and there is
- * nothing to compare.
- */
 export function formatImprovement(improvement: number | null): string | null {
   if (improvement === null) return null;
   if (improvement > 0) return `+${improvement}kg`;
@@ -43,12 +29,6 @@ export function formatImprovement(improvement: number | null): string | null {
   return 'Steady';
 }
 
-/**
- * The plain-text Wrapped, shared when the image share fails.
- *
- * The bests are the best of the selected calendar year, not lifetime records,
- * so they are labelled as such: a down year must not share "PRs" that aren't.
- */
 export function buildWrappedShareText(stats: WrappedStats, year: number): string {
   return [
     `My ${year} Weightlifting Wrapped!`,

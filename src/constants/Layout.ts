@@ -1,9 +1,3 @@
-/**
- * Design tokens for the app. These codify the de-facto spacing, radius,
- * shadow and typography conventions already used across screens so that new
- * components can reference named tokens instead of hardcoding literals.
- */
-
 import { TextStyle } from "react-native";
 
 export const Spacing = {
@@ -22,10 +16,6 @@ export const Radius = {
   pill: 9999,
 } as const;
 
-/**
- * The de-facto card shadow used across the app (ScheduleSkeleton,
- * VersionAnnouncement, UpdateNotification). Includes the Android `elevation`.
- */
 export const Shadows = {
   card: {
     shadowColor: "#000",
@@ -39,10 +29,6 @@ export const Shadows = {
   },
 } as const;
 
-/**
- * Typography scale consistent with the sizes defined in
- * `components/ui/ThemedText.tsx`.
- */
 export const Type = {
   title: {
     fontSize: 32,

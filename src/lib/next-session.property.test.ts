@@ -20,8 +20,6 @@ function makeMeet(timeZone: string, status: Meet['status'], start: string, end: 
     id: 'meet',
     name: SELECTED,
     venue: { name: 'Venue', address: { street: '1 St', city: 'City', state: 'ST', zip: '00000' } },
-    // Typed as a US zone; the generator also sends the edge zones, which the
-    // selection must handle the same way.
     time: {
       timeZone: 'Zone',
       timeZoneIdentifier: timeZone as Meet['time']['timeZoneIdentifier'],
@@ -33,7 +31,6 @@ function makeMeet(timeZone: string, status: Meet['status'], start: string, end: 
   };
 }
 
-/** A saved session's start, the way stored rows spell it, or broken. */
 const sessionStartArb: fc.Arbitrary<string> = fc.oneof(
   { weight: 6, arbitrary: fc.tuple(fc.integer({ min: 0, max: 23 }), fc.integer({ min: 0, max: 59 })).chain(([h, m]) => clockStringArb(h, m)) },
   { weight: 1, arbitrary: fc.constant('') },
@@ -42,10 +39,6 @@ const sessionStartArb: fc.Arbitrary<string> = fc.oneof(
 
 type Scenario = { timeZone: string; now: Date; sessions: SavedSession[] };
 
-/**
- * Saved sessions within a day either side of `now` at the meet, some for
- * another meet, some with a blank or broken date or start.
- */
 const scenarioArb: fc.Arbitrary<Scenario> = fc
   .record({ timeZone: meetTimeZoneArb, now: instantArb })
   .chain(({ timeZone, now }) => {
@@ -74,7 +67,6 @@ const scenarioArb: fc.Arbitrary<Scenario> = fc
     }));
   });
 
-/** When the session starts, or null when its date or start cannot be read. */
 function startOf(session: SavedSession, timeZone: string): number | null {
   try {
     return convertZonedLocalToUTC(session.date, session.startTime, timeZone).getTime();
@@ -127,9 +119,6 @@ describe('selectNextSession', () => {
           const original = select(scenario);
           const reordered = select({ ...scenario, sessions: shuffled });
           expect(reordered?.startMs).toBe(original?.startMs);
-          // Two saved sessions starting at the same instant (two platforms)
-          // are equally "next"; the first saved wins, so only the start is
-          // order-free, and the pick is one of the tied sessions.
           if (reordered) {
             expect(startOf(reordered.session, scenario.timeZone)).toBe(original!.startMs);
           }

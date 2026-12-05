@@ -23,23 +23,23 @@ pub(crate) struct Rankings {
     pub(crate) age_category: String,
 }
 
-/// Search for International Rankings for a given age, meet, and gender.
 #[derive(Parser)]
 #[command(
     name = "intl-rankings",
     after_help = r#"Examples:
   meetcal intl-rankings --age Senior --gender Men --meet Worlds"#
 )]
+#[command(about = "Search for International Rankings for a given age, meet, and gender")]
 pub struct IntlRankingsArgs {
-    /// Age group: U15, U17, Youth, Junior, University, or Senior
+    #[arg(help = "Age group: U15, U17, Youth, Junior, University, or Senior")]
     #[arg(long, short = 'a')]
     pub age: String,
 
-    /// Gender: Men or Women (m, f, male and female work too)
+    #[arg(help = "Gender: Men or Women (m, f, male and female work too)")]
     #[arg(long, short = 'g', value_parser = crate::utils::filters::parse_gender)]
     pub gender: Gender,
 
-    /// Meet to search for
+    #[arg(help = "Meet to search for")]
     #[arg(long, short = 'm', value_parser = crate::utils::filters::parse_name)]
     pub meet: String,
 }

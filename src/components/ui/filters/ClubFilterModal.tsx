@@ -53,17 +53,10 @@ const ClubFilterModal: React.FC<ClubFilterModalProps> = ({
     [sortedClubOptions, searchQuery],
   );
 
-  // The sheet stays mounted (`Modal visible=`), so a query typed and then
-  // abandoned via the backdrop, the close button or hardware back survived and
-  // reopened the sheet pre-filtered — sometimes to zero rows. Selecting a club
-  // cleared it; its sibling dismissal paths did not.
   useEffect(() => {
     if (!visible) setSearchQuery("");
   }, [visible]);
 
-  // `starredClubs.includes(club)` was evaluated twice per row. It is a user's
-  // own favourites list (small), but the set makes the row render O(1) and is
-  // built once per open rather than once per row.
   const starredClubSet = useMemo(() => new Set(starredClubs), [starredClubs]);
 
   const handleSelect = useCallback(
@@ -90,9 +83,6 @@ const ClubFilterModal: React.FC<ClubFilterModalProps> = ({
             pressed && { opacity: 0.8 },
           ]}
           onPress={() => handleSelect(club)}
-          // The star is a button inside this one. VoiceOver focuses the row
-          // as a single element, so starring is also offered as an action
-          // on the row (swipe up/down to reach it).
           accessibilityRole="button"
           accessibilityLabel={isStarred ? `${club}, starred` : club}
           accessibilityState={{ selected: isSelected }}
@@ -152,8 +142,6 @@ const ClubFilterModal: React.FC<ClubFilterModalProps> = ({
     ],
   );
 
-  // The two fixed rows above the club list. They scroll with it, exactly as
-  // they did when everything lived in one `ScrollView`.
   const listHeader = (
     <>
       <Pressable
@@ -299,16 +287,6 @@ const ClubFilterModal: React.FC<ClubFilterModalProps> = ({
         </View>
       </View>
 
-      {/*
-        A national meet's roster is ~1562 athletes across roughly 550
-        distinct clubs (88 clubs for the largest meet currently in the
-        window, at 2.8 athletes per club). The previous `ScrollView` +
-        `filteredClubs.map(...)` mounted a `Pressable`, a nested star
-        `Pressable` and up to two native `IconSymbol` views for every one
-        of them in a single synchronous pass when the sheet opened. This
-        is the same size of list — and the same fix — as the 732-row
-        national-rankings table.
-      */}
       <FlashList
         data={filteredClubs}
         keyExtractor={clubKeyExtractor}

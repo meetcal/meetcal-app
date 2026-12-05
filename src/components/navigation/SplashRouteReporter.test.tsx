@@ -1,10 +1,3 @@
-/**
- * The launch splash's route check in a real expo-router tree shaped like the
- * app's: root Stack > `(tabs)` > one Stack per tab, every tab screen an
- * `index` in its group folder (so all four have the pathname "/"). The root
- * layout renders `SplashRouteReporter` beside its Stack, as `app/_layout.tsx`
- * does.
- */
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { ExpoRoot, Stack, Tabs } from "expo-router";
@@ -73,8 +66,6 @@ function launch(location: string) {
   act(() => {
     jest.runOnlyPendingTimers();
   });
-  // Armed once the router has settled, so its timers above do not fire the
-  // cap; what the reporter said before counts (the app arms first).
   gate.arm(hide);
   return { timing, gate, hide, renderer, setRoute };
 }

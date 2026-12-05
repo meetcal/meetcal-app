@@ -80,7 +80,6 @@ describe("schedule resource priming", () => {
     const cached = scheduleResource.loadCached(MEET);
     read.resolve(stored);
     await expect(cached).resolves.toEqual({ data: stored, lastUpdatedAt: null });
-    // No second disk read.
     expect(mockGetMeetSchedule).toHaveBeenCalledTimes(1);
   });
 
@@ -120,7 +119,6 @@ describe("schedule resource priming", () => {
     primeScheduleCache(MEET);
 
     const cached = scheduleResource.loadCached(MEET);
-    // A save is queued while the primed read is still running.
     bumpWrites(MEET);
     mockGetMeetSchedule.mockResolvedValueOnce(day("After the write"));
     read.resolve(day("Before the write"));

@@ -8,19 +8,6 @@ import { checkMeetSubmission, DAY_MS, deleteMeetSubmission, FILE_ALREADY_SUBMITT
 import { requireUserId } from './lib/access';
 import { apiError } from './lib/validation';
 
-// Schedules and start lists users send for meets MeetCal does not cover yet,
-// from the app's Settings (Submit a Meet) and meetcal.app/submit-meet. A
-// signed-in user uploads each file to an upload URL (`generateUploadUrl`),
-// then submits the meet with the files' storage ids (`submit`). The submission is stored
-// first and emailed to `MEET_SUBMISSION_EMAIL` in the background (`email`),
-// with a link to each file (OneSignal email has no attachments), so a failed
-// send is retried rather than shown to the user. `cleanup` (daily, in
-// `cronJobs.ts`) deletes submissions and their files after 30 days, and
-// uploads that never became part of a submission after a day.
-//
-// Every file in this deployment's storage is a submission's: the cleanup
-// deletes any stored file older than a day that no submission lists.
-
 async function countSince(
   ctx: MutationCtx,
   table: 'meet_submissions' | 'meet_submission_upload_urls',
@@ -41,12 +28,6 @@ async function requireSubmissionsLeft(ctx: MutationCtx, userId: string, now: num
   }
 }
 
-/**
- * A one-time URL to upload one file of a submission to: POST the file's
- * bytes with its Content-Type, and Convex answers `{ storageId }`. Refused
- * (429) once the user has sent the day's submissions or asked for the day's
- * upload URLs.
- */
 export const generateUploadUrl = mutation({
   args: {},
   handler: async (ctx): Promise<{ uploadUrl: string }> => {
@@ -62,14 +43,6 @@ export const generateUploadUrl = mutation({
   },
 });
 
-/**
- * Submits a meet: its name, dates (`YYYY-MM-DD`; `endDate` optional) and the
- * files uploaded for it (`{ storageId, name }`, 1 to 10, each at most 20 MB,
- * a PDF, image, spreadsheet or Word document by name). `contactEmail` is the
- * address the client has for the user, for the email's Reply-To. At most 5
- * a day per user. Answers `{ submitted: true }` once it is stored; the email
- * follows.
- */
 export const submit = mutation({
   args: {
     meetName: v.string(),
@@ -112,7 +85,6 @@ export const submit = mutation({
   },
 });
 
-/** What the email needs: the submission and a link to each file. Null once deleted. */
 export const emailContent = internalQuery({
   args: { submissionId: v.id('meet_submissions') },
   handler: async (ctx, { submissionId }): Promise<(MeetSubmissionEmailContent & { emailedAt?: number }) | null> => {
@@ -163,13 +135,6 @@ export const email = internalAction({
   },
 });
 
-/**
- * One pass of the cleanup: submissions past MEET_SUBMISSION_RETENTION_MS with
- * their files, upload-URL records past a day, and stored files older than a
- * day that no submission lists, from `after` (a stored file's creation time)
- * on. Each kind at most MEET_SUBMISSION_CLEANUP_BATCH; a full batch schedules
- * the next pass.
- */
 async function cleanupPass(ctx: MutationCtx, now: number, after: number | null) {
   const expired = await ctx.db
     .query('meet_submissions')
@@ -205,13 +170,11 @@ async function cleanupPass(ctx: MutationCtx, now: number, after: number | null) 
   return { submissions: expired.length, uploadUrls: urls.length, orphans, more };
 }
 
-/** The daily cleanup (`cronJobs.ts`). */
 export const cleanup = internalMutation({
   args: {},
   handler: async (ctx) => await cleanupPass(ctx, Date.now(), null),
 });
 
-/** The cleanup's next pass, after one that hit its batch limit. */
 export const cleanupFrom = internalMutation({
   args: { now: v.number(), after: v.union(v.number(), v.null()) },
   handler: async (ctx, { now, after }) => await cleanupPass(ctx, now, after),

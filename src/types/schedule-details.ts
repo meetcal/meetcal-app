@@ -25,12 +25,10 @@ export interface HeaderSectionProps {
   sessionWeightClass: string;
   platformStartTime: string;
   platformWeighInTime: string;
-  /** The meet calendar date (`YYYY-MM-DD`), "" when the schedule has no row. */
   sessionFullDate: string;
   athleteName?: string;
 }
 
-// Type for just the athlete data we need
 export interface SessionAthlete {
   memberId: string;
   name: string;

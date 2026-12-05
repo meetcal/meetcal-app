@@ -60,15 +60,11 @@ describe('paged national ranking computation', () => {
 
   it('leaves out rows whose numbers cannot be real (#400)', async () => {
     const rows = [
-      // Missouri Valley Championships 2018: a `223` typed for `22`.
       { name: 'Danielle King', snatch1: 19, snatch2: 21, snatch3: -23, snatchBest: 21, cj1: 223, cj2: 27, cj3: -30, cjBest: 223, total: 244 },
       { name: 'Danielle King', snatch1: 18, snatch2: 20, snatch3: 21, snatchBest: 21, cj1: 20, cj2: 22, cj3: -24, cjBest: 22, total: 43 },
-      // Stored twice, once with `201` for `20`.
       { name: 'McKynzie Chuna', snatch1: 16, snatch2: 18, snatch3: -19, snatchBest: 18, cj1: 201, cj2: 21, cj3: 23, cjBest: 201, total: 219 },
       { name: 'Mia Rhodes', snatch1: 60, snatch2: 63, snatch3: -65, snatchBest: 63, cj1: 75, cj2: 78, cj3: -80, cjBest: 78, total: 141 },
-      // Total not the sum of the bests (a shifted column).
       { name: 'Shifted', snatchBest: 69, cjBest: 48, total: 51 },
-      // Over any world record.
       { name: 'Christian Green', total: 1184 },
     ];
     const { ctx } = pageCtx(rows as Row[]);

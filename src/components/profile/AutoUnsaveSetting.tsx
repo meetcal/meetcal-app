@@ -23,15 +23,7 @@ export function AutoUnsaveSetting({
   const { getToken } = useAuth();
   const [isEnabled, setIsEnabled] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  // "We could not read the server's answer" is not the same as "the preference
-  // is off". Rendering a failed load as OFF told a user whose sessions *are*
-  // being auto-removed that they are not, and made the switch interactive in
-  // that wrong state, so one tap wrote a value they never actually saw.
   const [loadFailed, setLoadFailed] = useState(false);
-  // One PATCH at a time. The row and the switch both toggle; two quick taps
-  // sent PATCH(true) then PATCH(false), and whichever answered last set the
-  // switch, which could then disagree with the server (and so the prune).
-  // The ref blocks a second tap before the re-render disables the switch.
   const [isSaving, setIsSaving] = useState(false);
   const savingRef = useRef(false);
 
@@ -92,12 +84,7 @@ export function AutoUnsaveSetting({
     }
 
     const nextValue = !isEnabled;
-    // Only turning it on is premium. Turning it off is always allowed: the
-    // setting outlives a lapsed subscription on the server, and a user must
-    // never have to pay to stop a destructive feature.
     if (nextValue) {
-      // An entitlement that can't be confirmed (offline, no cache) says so
-      // instead of sending a subscriber to the paywall.
       const premium = premiumActionFor(premiumAccess);
       if (premium.kind === "notify") {
         showToast(premium.toast);
@@ -121,10 +108,6 @@ export function AutoUnsaveSetting({
     try {
       const token = await getToken();
       if (!token) throw new Error("Missing Clerk token");
-      // The server stores the flag and echoes what it persisted, so take its
-      // answer rather than leaving the optimistic value standing. It does not
-      // re-check the RevenueCat entitlement; the prune does
-      // (`pruneStartedSessions` skips unless subscribed).
       const result = await patchAutoUnsavePreference(token, nextValue);
       setIsEnabled(result.auto_unsave_started_sessions);
     } catch (error) {
@@ -140,9 +123,6 @@ export function AutoUnsaveSetting({
     }
   };
 
-  // The stored value, subscribed or not: a lapsed user whose setting is
-  // still on sees it on (with the crown) and can turn it off. While off, a
-  // non-subscriber's switch stays disabled and the row opens the paywall.
   const isPaused = isEnabled && premiumAccess === "denied" && !loadFailed;
 
   return (

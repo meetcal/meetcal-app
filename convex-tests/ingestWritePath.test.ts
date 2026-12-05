@@ -23,9 +23,6 @@ import {
 import { itemAt } from '../convex/lib/json';
 import { parseUsamwEvents } from '../convex/scrapers/parse/usamwEvents';
 
-// The whole write path runs here, history documents, versions, hints and the
-// scheduled refresh included: only the database is fake.
-
 type Row = Record<string, unknown>;
 
 beforeEach(() => {
@@ -58,7 +55,6 @@ describe('result identity: event, meet, folded name, age category (#132)', () =>
     expect(itemAt(history, 0).nameKey).toBe('john smith');
     expect(JSON.parse(itemAt(history, 0).json as string)).toHaveLength(1);
     expect(rows('athlete_summary')).toHaveLength(1);
-    // Each write bumps the version, leaves its hints and schedules one refresh.
     expect(rows('data_versions')).toEqual([{ table: 'lifting_results', version: 2 }]);
     expect(rows('view_hints').map((h) => `${h.kind}:${h.key}`).sort()).toEqual(
       ['athlete:john smith', 'meet:Open', 'name:JOHN  smith', 'name:John Smith'].sort(),
@@ -76,7 +72,6 @@ describe('result identity: event, meet, folded name, age category (#132)', () =>
       ['Open', 151],
     ]);
     expect(rows('data_versions')).toEqual([{ table: 'lifting_results', version: 1 }]);
-    // Two classes, both hinted.
     expect(rows('view_hints').filter((h) => h.kind === 'nat').map((h) => h.key).sort()).toEqual(['["USAW","Masters 35"]', '["USAW","Open"]']);
   });
 
@@ -123,7 +118,6 @@ describe('result identity: event, meet, folded name, age category (#132)', () =>
       lifting_results: [...names.map((name) => result(name, { age: 'Open' })), result('John  Smith', { age: 'Open' }), result('Ann Lee', { age: 'Junior' })],
     });
     const keep = [...names, 'John Smith'].map((name) => ({ meet: 'Open', name, age: 'Open', date: '2026-09-01' })).concat([{ meet: 'Open', name: 'Ann Lee', age: 'Open', date: '2026-09-01' }]);
-    // Ann Lee's Junior row is stale (she is Open now) but retitled, not dropped.
     expect(await prune(ctx, { eventId: '100', keep })).toEqual({ deleted: 1, remaining: 0 });
     expect(rows('lifting_results').some((r) => r.name === 'John  Smith')).toBe(true);
     expect(rows('lifting_results').some((r) => r.name === 'Ann Lee')).toBe(false);
@@ -140,7 +134,6 @@ describe("an event id holding two of a meet's editions (#369)", () => {
       ['2020-10-31', 275],
       ['2021-10-24', 312],
     ]);
-    // A year with no row is a new result, not the other edition's.
     expect(await upsertResults(ctx, { rows: [dallas('2022-10-22', 300)] })).toMatchObject({ inserted: 1, updated: 0 });
     expect(rows('lifting_results')).toHaveLength(3);
   });
@@ -208,7 +201,6 @@ describe('meet writes', () => {
     const { ctx, rows } = fakeMutationCtx({ meets: [{ ...meetRow('Fall Open', { startDate: '2026-01-07', endDate: '2026-01-08', status: 'completed' }), updatedAt: 1 }] });
     expect(await upsert(ctx, { rows: [meetRow('Fall Open')] })).toEqual([{ wasInsert: false, wasChanged: true }]);
     expect(rows('meets')).toEqual([expect.objectContaining({ status: 'completed', startDate: '2026-11-07', updatedAt: NOW })]);
-    // Marked completed by hand before its dates: the next sync changes nothing.
     expect(await upsert(ctx, { rows: [meetRow('Fall Open')] })).toEqual([{ wasInsert: false, wasChanged: false }]);
   });
 
@@ -229,7 +221,6 @@ describe('meet writes', () => {
     expect(await upsert(ctx, { rows: [meetRow('2027 Masters Nationals')] })).toEqual([
       { wasInsert: true, wasChanged: true, storedAs: '2027 Masters Nationals (USAW)' },
     ]);
-    // The next sync finds its own meet under the stored name.
     expect(await upsert(ctx, { rows: [meetRow('2027 Masters Nationals', { venueName: 'Arena' })] })).toEqual([
       { wasInsert: false, wasChanged: true, storedAs: '2027 Masters Nationals (USAW)' },
     ]);
@@ -248,7 +239,6 @@ describe('meet writes', () => {
     });
     const usamwOpen = meetRow('Open', { federation: 'USAMW', venueCity: 'Tampa' });
     expect(await upsert(ctx, { rows: [usamwOpen] })).toEqual([{ wasInsert: true, wasChanged: true, storedAs: 'Open (USAMW 2)' }]);
-    // The next sync finds it again, and the source's "Open (USAMW)" still finds its own meet.
     expect(await upsert(ctx, { rows: [usamwOpen] })).toEqual([{ wasInsert: false, wasChanged: false, storedAs: 'Open (USAMW 2)' }]);
     expect(await upsert(ctx, { rows: [meetRow('Open (USAMW)', { federation: 'USAMW', venueCity: 'Reno' })] })).toEqual([{ wasInsert: false, wasChanged: false }]);
     expect(rows('meets').map((m) => [m.name, m.federation, m.venueCity, m.sourceName])).toEqual([
@@ -276,7 +266,6 @@ describe('meet writes', () => {
   });
 
   it('keeps the stored zone for a row without one, stores a new one blank, and never completes it early', async () => {
-    // 09:00 UTC on Oct 13: 02:00 on the 13th in Los Angeles, still the 12th in UTC-12.
     jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 9, 13, 9));
     const withoutZone = (name: string): Row => {
       const { timeZone: _zone, ...row } = meetRow(name, { startDate: '2026-10-11', endDate: '2026-10-12' });
@@ -301,11 +290,9 @@ describe('meet writes', () => {
       expect(await upsert(ctx, { rows: [meetRow(NJ_NEW, { sourceId: '14836' })] })).toEqual([
         { wasInsert: false, wasChanged: true, storedAs: NJ, retitledFrom: NJ },
       ]);
-      // The next sync finds it the same way, and reports nothing new.
       expect(await upsert(ctx, { rows: [meetRow(NJ_NEW, { sourceId: '14836' })] })).toEqual([{ wasInsert: false, wasChanged: false, storedAs: NJ }]);
       expect(rows('meets').map((m) => [m.name, m.sourceName, m.sourceId])).toEqual([[NJ, NJ_NEW, '14836']]);
       expect(rows('view_hints').map((h) => `${h.kind}:${h.key}`)).toEqual([`meet:${NJ}`]);
-      // Retitled back: the source's name is the stored one again.
       expect(await upsert(ctx, { rows: [meetRow(NJ, { sourceId: '14836' })] })).toEqual([{ wasInsert: false, wasChanged: true, retitledFrom: NJ_NEW }]);
       expect(rows('meets').map((m) => [m.name, m.sourceName])).toEqual([[NJ, undefined]]);
     });
@@ -344,7 +331,6 @@ describe('meet writes', () => {
       await expect(setSourceId(ctx, { name: NJ, sourceId: '7' })).rejects.toThrow('already the meet "Other"');
       expect(await setSourceId(ctx, { name: NJ, sourceId: '14836' })).toEqual({ changed: true });
       expect(await setSourceId(ctx, { name: NJ, sourceId: '14836' })).toEqual({ changed: false });
-      // The next sync follows the retitle.
       await upsert(ctx, { rows: [meetRow(NJ_NEW, { sourceId: '14836' })] });
       expect(rows('meets').map((m) => [m.name, m.sourceName])).toEqual([
         [NJ, NJ_NEW],
@@ -379,7 +365,6 @@ describe('meet writes', () => {
       const outcome = await sync(ctx, { events: [event('2027 USA Masters Nationals')] });
       expect(outcome.inserted).toEqual([]);
       expect(outcome.updated).toHaveLength(1);
-      // Its new dates are taken, but a completed meet stays completed.
       expect(rows('meets')).toEqual([expect.objectContaining({ name: '2027 USA Masters Nationals', startDate: '2027-04-10', status: 'completed', venueCity: 'Reno' })]);
     });
 
@@ -390,7 +375,6 @@ describe('meet writes', () => {
         renamed: ['Spring Classic (USAMW)'],
         renamedEvents: [{ event: 'Spring Classic', storedAs: 'Spring Classic (USAMW)' }],
       });
-      // Reported once, when stored: the next sync just finds it.
       expect(await sync(ctx, { events: [event('Spring Classic')] })).toMatchObject({ unchanged: ['Spring Classic (USAMW)'], renamed: [] });
       expect(rows('meets').map((m) => [m.name, m.federation, m.sourceName])).toEqual([
         ['Spring Classic', 'USAW', undefined],
@@ -407,8 +391,6 @@ describe('meet writes', () => {
     });
 
     it('stores a new event without a zone blank, and keeps or clears a stored zone by where the event is', async () => {
-      // 03:00 UTC on Apr 13: the UTC date is past the end, but it is still
-      // the 12th west of UTC, so the zoneless meet is not completed early.
       jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2027, 3, 13, 3));
       const { timeZone: _zone, ...toronto } = event('Canadian Masters Open', { venueCity: 'Toronto', venueState: 'Canada' });
       const masters = (name: string) => ({ ...meetRow(name, { federation: 'USAMW', startDate: '2027-04-10', endDate: '2027-04-12', venueCity: 'Reno', venueState: 'NV', timeZone: 'America/Los_Angeles' }), updatedAt: 1 });
@@ -416,9 +398,7 @@ describe('meet writes', () => {
       const outcome = await sync(ctx, {
         events: [
           toronto,
-          // Still in Nevada, no zone given (blank): the stored one is kept.
           event('Same State', { venueCity: 'Las Vegas', timeZone: '' }),
-          // Moved to Mexico, which has several zones: Pacific would be wrong there.
           { ...toronto, name: 'Moved Abroad', venueCity: 'Monterrey', venueState: 'Mexico' },
         ],
       });
@@ -470,18 +450,15 @@ describe('meet writes', () => {
     const update = handlerOf<Record<string, never>, number>(updateMeetStatuses);
 
     it("moves meets to ongoing and completed on each meet's own calendar, and never reopens a completed one", async () => {
-      // 03:00 UTC on Oct 13: still Oct 12 in New York and Los Angeles.
       jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 9, 13, 3));
       const { ctx, rows } = fakeMutationCtx({
         meets: [
           { ...meetRow('LA ends today', { timeZone: 'America/Los_Angeles', startDate: '2026-10-11', endDate: '2026-10-12', status: 'ongoing' }), updatedAt: 1 },
           { ...meetRow('London ended', { timeZone: 'Europe/London', startDate: '2026-10-11', endDate: '2026-10-12', status: 'ongoing' }), updatedAt: 1 },
           { ...meetRow('Starts today', { startDate: '2026-10-12', endDate: '2026-10-13' }), updatedAt: 1 },
-          // Completed by hand before its dates: stays completed.
           { ...meetRow('Completed by hand', { status: 'completed' }), updatedAt: 1 },
           { ...meetRow('Ongoing, moved later', { status: 'ongoing' }), updatedAt: 1 },
           { ...meetRow('Long done', { startDate: '2025-01-01', endDate: '2025-01-02', status: 'completed' }), updatedAt: 1 },
-          // Stored unpadded by the old meet scraper: ended Sep 25.
           { ...meetRow('Unpadded', { startDate: '2026-9-24', endDate: '2026-9-25' }), updatedAt: 1 },
         ],
       });
@@ -508,11 +485,8 @@ describe('meet writes', () => {
           zoneless('Blank starts', '', { startDate: '2026-10-13', endDate: '2026-10-14' }),
         ],
       });
-      // 03:00 UTC on Oct 13: the UTC date has passed the end of the first two
-      // and reached the start of the third, but UTC-12 is still on the 12th.
       jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 9, 13, 3));
       expect(await update(ctx, {})).toBe(0);
-      // 12:00 UTC on Oct 13: the 13th everywhere.
       jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 9, 13, 12));
       expect(await update(ctx, {})).toBe(3);
       expect(rows('meets').map((m) => [m.name, m.status])).toEqual([

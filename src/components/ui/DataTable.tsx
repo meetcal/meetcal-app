@@ -24,16 +24,6 @@ interface DataTableProps<T> {
   loadingContent?: React.ReactNode;
   scrollViewProps?: object;
   testID?: string;
-  /**
-   * Render rows through a virtualized list instead of mounting every row.
-   *
-   * Opt-in, because most comp-data tables are a fixed ~8-10 weight-class rows
-   * where the list machinery costs more than the mount it saves. Turn it on
-   * only where the row count is driven by how many athletes exist: a single
-   * national-rankings weight class is 732 rows today (Open Men's 88kg), and
-   * the plain `data.map()` path mounts all of them — roughly four native
-   * views each — in one synchronous pass.
-   */
   virtualized?: boolean;
 }
 
@@ -53,12 +43,6 @@ export function DataTable<T>({
   const colors = useAppColors();
   const hasRows = !loading && !error && data.length > 0;
 
-  // FlashList recycles cells and memoises them on `item` and `extraData`. A
-  // row's colours come from the caller's `renderRow` closure, so the theme
-  // has to be part of what the list compares or a light/dark flip leaves the
-  // recycled, off-screen cells painted in the old palette. `useAppColors`
-  // returns the palette object for the active scheme, so its identity is the
-  // theme.
   const renderItem = useCallback(
     ({ item, index }: { item: T; index: number }) => (
       <>{renderRow(item, index)}</>
@@ -158,7 +142,7 @@ export function DataTable<T>({
   );
 }
 
-/* eslint-disable react-native/no-unused-styles */
+/* oxlint-disable react-native/no-unused-styles -- callers outside this file read dataTableStyles */
 export const dataTableStyles = StyleSheet.create({
   row: {
     flexDirection: "row" as const,
@@ -169,7 +153,7 @@ export const dataTableStyles = StyleSheet.create({
     fontSize: 17,
   },
 });
-/* eslint-enable react-native/no-unused-styles */
+/* oxlint-enable react-native/no-unused-styles -- the rest of the file uses its own styles */
 
 const styles = StyleSheet.create({
   scrollView: {

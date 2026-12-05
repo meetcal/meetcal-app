@@ -71,7 +71,7 @@ describe("parseStartTimeToMinutes", () => {
   });
 
   it("returns null for malformed or out-of-range input", () => {
-    expect(parseStartTimeToMinutes("13:00 PM")).toBeNull(); // 13 invalid for 12h
+    expect(parseStartTimeToMinutes("13:00 PM")).toBeNull();
     expect(parseStartTimeToMinutes("9:60 AM")).toBeNull();
     expect(parseStartTimeToMinutes("25:00")).toBeNull();
     expect(parseStartTimeToMinutes("noon")).toBeNull();
@@ -101,8 +101,6 @@ describe("compareCalendarDates", () => {
   });
 
   it("stays a consistent comparator for values Date cannot parse", () => {
-    // `new Date("TBD").getTime()` is NaN, which made the old comparator
-    // return NaN and leave the order arbitrary.
     expect(Number.isNaN(compareCalendarDates("TBD", "2026-06-20"))).toBe(false);
     expect(compareCalendarDates("TBD", "2026-06-20")).toBeGreaterThan(0);
     expect(compareCalendarDates("2026-06-20", "TBD")).toBeLessThan(0);
@@ -329,9 +327,6 @@ describe("formatSessionDisplayDate", () => {
     expect(formatSessionDisplayDate("Tomorrow")).toBe("Tomorrow");
   });
 
-  // The docblock pins this file to Pacific/Auckland, east of every meet
-  // (jest/device-timezone-environment.js). The Los
-  // Angeles cases live in start-list-utils.us-device.test.ts.
   it("runs on a device far east of Greenwich", () => {
     expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe("Pacific/Auckland");
   });
@@ -339,7 +334,6 @@ describe("formatSessionDisplayDate", () => {
   it("shows a calendar date as that date whatever the device zone", () => {
     expect(formatSessionDisplayDate(undefined, "2026-01-15")).toBe("Thu, Jan 15");
     expect(formatSessionDisplayDate(undefined, "2026-01-15T00:00:00")).toBe("Thu, Jan 15");
-    // Not a calendar date: shown as given rather than "Invalid Date".
     expect(formatSessionDisplayDate("TBD", "TBD")).toBe("TBD");
   });
 
@@ -351,9 +345,6 @@ describe("formatSessionDisplayDate", () => {
   });
 
   it("never re-parses a non-ISO date as device-local midnight", () => {
-    // Regression: with no ISO full date, the mapped day title went through
-    // `new Date("January 15, 2026")` (device midnight, Jan 14 11:00 UTC here)
-    // and was read back in UTC: "Wed, Jan 14".
     expect(formatSessionDisplayDate("January 15, 2026")).toBe("January 15, 2026");
     expect(formatSessionDisplayDate("January 15, 2026", "")).toBe("January 15, 2026");
     expect(formatSessionDisplayDate(undefined, "01/15/2026")).toBe("01/15/2026");

@@ -54,9 +54,6 @@ describe("useMutableResource", () => {
     captured = null;
   });
 
-  // A reconnect or pull-to-refresh re-read and re-parsed the stored copy to
-  // compare (for the schedule, the whole meet) and handed every consumer a
-  // new object even when nothing changed.
   it("compares a refresh with what is on screen and keeps its identity when unchanged", async () => {
     const loadCached = jest.fn(async () => ({ data: [{ id: "same" }], lastUpdatedAt: 1 }));
     const resource = createMutableResource<Row[], [string]>({
@@ -79,9 +76,6 @@ describe("useMutableResource", () => {
     expect(captured!.data).toBe(shown);
   });
 
-  // After a failed write the screen no longer matched storage, and every
-  // later refresh with the same answer compared equal to the screen and
-  // skipped the write: the stale stored copy came back offline.
   it("writes an answer again after its earlier write failed", async () => {
     const persistFresh = jest
       .fn<Promise<ResourceCacheEntry<Row[]>>, [Row[]]>()
@@ -108,9 +102,6 @@ describe("useMutableResource", () => {
     jest.restoreAllMocks();
   });
 
-  // The same, for an answer another caller (the background sync) fetched and
-  // could not store: it is published onto this screen, which then no longer
-  // matches storage either.
   it("writes an answer again after a published revalidate could not store it", async () => {
     const persistFresh = jest
       .fn<Promise<ResourceCacheEntry<Row[]>>, [Row[]]>()
@@ -163,9 +154,7 @@ describe("useMutableResource", () => {
     harness(resource, "a");
     await flush();
 
-    // The whole point of the offline cache: the rows stay.
     expect(captured!.data).toEqual([{ id: "cached" }]);
-    // `error` blanks the table in DataTable, so it must stay clear here.
     expect(captured!.error).toBeNull();
     expect(captured!.refreshError).toBe("Offline");
     expect(captured!.isInitialLoading).toBe(false);
@@ -185,7 +174,6 @@ describe("useMutableResource", () => {
     const first = captured!.data;
     expect(first).toEqual([{ id: "v1" }]);
 
-    // Same rows, new array: nothing downstream should re-render for it.
     fresh = [{ id: "v1" }];
     await act(async () => {
       await resource.revalidate("a");
@@ -198,7 +186,6 @@ describe("useMutableResource", () => {
     });
     expect(captured!.data).toEqual([{ id: "v2" }]);
 
-    // Another key's answer is not this screen's.
     fresh = [{ id: "other" }];
     await act(async () => {
       await resource.revalidate("b");
@@ -212,18 +199,15 @@ describe("useMutableResource", () => {
       getKey: (param) => `race:${param}`,
       loadCached: jest
         .fn()
-        // The hook's own slow disk read...
         .mockImplementationOnce(
           () => new Promise<ResourceCacheEntry<Row[]>>((resolve) => {
             releaseCache = resolve;
           }),
         )
-        // ...and the background revalidate's.
         .mockResolvedValue(null),
       fetchFresh: jest
         .fn()
         .mockResolvedValueOnce([{ id: "fresh" }])
-        // Any later revalidate stays out, so a stale repaint would show.
         .mockImplementation(() => new Promise(() => {})),
       persistFresh: async () => null,
     });
@@ -276,7 +260,6 @@ describe("useMutableResource", () => {
     const { update } = harness(resource, "men");
     await flush();
 
-    // Switch to the women filter while the men request is still in flight.
     update("women");
     await flush();
 
@@ -287,7 +270,6 @@ describe("useMutableResource", () => {
     await flush();
     expect(captured!.data).toEqual([{ id: "women" }]);
 
-    // The stale men response lands last and must be dropped.
     await act(async () => {
       resolvers.get("men")!([{ id: "men" }]);
       await Promise.resolve();
@@ -321,7 +303,6 @@ describe("useMutableResource", () => {
     });
     await flush();
 
-    // Nothing to fetch yet: no request, and no spinner that would never end.
     expect(fetchFresh).not.toHaveBeenCalled();
     expect(captured!.isInitialLoading).toBe(false);
 
@@ -363,8 +344,6 @@ describe("useMutableResource", () => {
     expect(captured!.error).toBeNull();
   });
 
-  // A pull-to-refresh awaits `refresh` and has to know it failed: the
-  // failure only lands in state, which its closure cannot see.
   it("resolves false from a refresh that failed, without rejecting", async () => {
     const resource = createMutableResource<Row[], [string]>({
       getKey: (param) => `refresh-outcome:${param}`,
@@ -429,10 +408,6 @@ describe("useMutableResource", () => {
     expect(captured!.refreshError).toBeNull();
   });
 
-  // Between a render with new params and the effect that starts their load,
-  // the hook used to report the previous key's `isInitialLoading` (false), so
-  // a consumer read "loaded, nothing there" for a frame: the Schedule tab
-  // drew "No schedule yet" and rankings/clubs lists their empty state.
   describe("the render where the key changes", () => {
     function recordingHarness(
       resource: ReturnType<typeof createMutableResource<Row[], [string]>>,
@@ -480,7 +455,6 @@ describe("useMutableResource", () => {
 
       const before = renders.length;
       show("A");
-      // Every render for A before its rows arrive says it is loading.
       const forA = renders.slice(before).filter((render) => render.ids.length === 0);
       expect(forA.length).toBeGreaterThan(0);
       expect(forA.every((render) => render.isInitialLoading)).toBe(true);

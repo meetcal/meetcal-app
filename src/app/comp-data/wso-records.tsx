@@ -105,8 +105,6 @@ function WSORecordsScreenContent() {
     if (filters.wso) void rememberWso(filters.wso);
   }, [filters.wso]);
 
-  // The records are fetched for one age group, so the age-group options come
-  // from the WSO's unfiltered list.
   const { ageGroupsByWSO, requestAgeGroups } = useWSOAgeGroups(filters.wso);
   const loadedAgeGroups: string[] | undefined = ageGroupsByWSO[filters.wso];
 
@@ -135,8 +133,6 @@ function WSORecordsScreenContent() {
       const selectedWSO = modalTempFilters.wso || filters.wso || "";
       requestAgeGroups(selectedWSO);
 
-      // Until (or if offline, unless) the current WSO's list loads, offer the
-      // age group on screen rather than nothing.
       const modalAgeGroups =
         ageGroupsByWSO[selectedWSO] ??
         (selectedWSO === filters.wso

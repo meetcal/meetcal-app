@@ -190,7 +190,6 @@ describe("Siri's reader (plugins/ios-app-intents/MeetCalAPI.swift)", () => {
   });
 
   it("matches where expo-secure-store puts an item without biometric protection", () => {
-    // A change here (an expo-secure-store upgrade) moves the item Siri reads.
     const module = fs.readFileSync(path.join(ROOT, "node_modules", "expo-secure-store", "ios", "SecureStoreModule.swift"), "utf8");
     expect(module).toContain('var service = options.keychainService ?? "app"');
     expect(module).toContain('service.append(":\\(requireAuthentication ? "auth" : "no-auth")")');

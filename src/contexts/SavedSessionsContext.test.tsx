@@ -5,12 +5,6 @@ import {
   useSavedSessions,
 } from "@/contexts/SavedSessionsContext";
 
-/**
- * The provider's whole job is to hand the hook's value down unchanged, so
- * the hook is stubbed with a stable object and the assertions are about
- * identity: does a consumer see one object per hook value, and does a
- * consumer outside the provider get the fallback without throwing.
- */
 const mockHookValue = {
   savedSessions: [],
   isLoading: false,
@@ -68,8 +62,6 @@ describe("SavedSessionsProvider", () => {
 
     expect(seen.length).toBeGreaterThanOrEqual(2);
     expect(seen[0]).toBe(mockHookValue);
-    // A provider render with no new hook value must not hand consumers a new
-    // object — that is what re-rendered every subscriber on every render.
     expect(new Set(seen).size).toBe(1);
   });
 

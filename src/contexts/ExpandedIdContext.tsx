@@ -1,14 +1,5 @@
 import React, { createContext, useCallback, useContext, useState, useSyncExternalStore } from 'react';
 
-/**
- * Which start-list row is expanded, as a tiny external store.
- *
- * Every row used to read `{ expandedId, setExpandedId }` from context, so one
- * tap re-rendered every mounted `AthleteItem` through `React.memo` (20 of 20
- * in the regression test) to change two of them. Rows now subscribe to a
- * boolean — "am I the expanded one?" — so a tap re-renders only the row that
- * opens and the row that closes.
- */
 type ExpandedStore = {
   get: () => string | null;
   set: (next: string | null) => void;
@@ -37,8 +28,6 @@ function createExpandedStore(): ExpandedStore {
 const ExpandedIdContext = createContext<ExpandedStore | undefined>(undefined);
 
 export function ExpandedIdProvider({ children }: { children: React.ReactNode }) {
-  // One store per provider, stable for its lifetime: the context value never
-  // changes, so no row re-renders because the provider did.
   const [store] = useState(createExpandedStore);
 
   return (
@@ -48,11 +37,6 @@ export function ExpandedIdProvider({ children }: { children: React.ReactNode }) 
   );
 }
 
-/**
- * Whether the row `key` is expanded, and a toggle for it. `toggle` returns
- * `true` when it expanded the row. Re-renders the caller only when its own
- * expanded state flips.
- */
 export function useExpandedRow(key: string): {
   isExpanded: boolean;
   toggle: () => boolean;

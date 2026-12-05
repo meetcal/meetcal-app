@@ -1,9 +1,3 @@
-/**
- * The route error boundaries and the PostHog screen tracker mounted by the
- * root layout. A render error must stay inside its screen (reported to
- * Sentry, with Try Again and Go Back), and screen views must come from the
- * router's pathname.
- */
 import React from "react";
 import { Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -64,7 +58,6 @@ describe("ScreenErrorBoundary", () => {
     jest.clearAllMocks();
     shouldThrow = true;
     mockRouter.canGoBack.mockReturnValue(true);
-    // React logs caught render errors.
     jest.spyOn(console, "error").mockImplementation(() => {});
   });
 

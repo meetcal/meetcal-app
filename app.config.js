@@ -1,9 +1,3 @@
-/**
- * The iOS calendar permission prompt (iOS 17+ shows the full-access string;
- * the expo-calendar plugin sets it and the pre-17 key from this one value).
- * Accurate about reading: the export looks up the events MeetCal created so
- * it can update them instead of adding duplicates (`src/utils/calendar.ts`).
- */
 const CALENDAR_PERMISSION =
   "MeetCal adds the sessions you choose to your calendar, with a reminder before each one, and updates those events when a session's time changes. MeetCal only reads back the events it created; it does not read your other events.";
 
@@ -39,7 +33,6 @@ export default ({ config }) => ({
     infoPlist: {
       NSLocationWhenInUseUsageDescription: "MeetCal does not use your location, but frameworks we use have location-related things so I have to include this.",
       UIBackgroundModes: ["remote-notification"],
-      // Read by the Siri / App Intents client (plugins/ios-app-intents/MeetCalAPI.swift).
       MeetCalConvexURL: process.env.EXPO_PUBLIC_CONVEX_URL ?? '',
     },
     icon: './assets/images/liquid-glass.icon',
@@ -54,11 +47,6 @@ export default ({ config }) => ({
     permissions: [
       "READ_CALENDAR",
       "WRITE_CALENDAR",
-      // Lets session reminders be exact alarms (src/utils/notifications.ts).
-      // Without it Android 12+ schedules them inexactly and may deliver them
-      // late, later still in Doze. Granted at install on Android 12-13;
-      // denied by default for new installs on 14+, where the user allows it
-      // under "Alarms & reminders".
       "android.permission.SCHEDULE_EXACT_ALARM",
     ]
   },
@@ -66,23 +54,15 @@ export default ({ config }) => ({
     favicon: './assets/favicon.png'
   },
   plugins: [
-    // Must be first: mods run in reverse plugin order, and this one has to run
-    // after @bacons/apple-targets has created the extension targets.
     './plugins/withVersionSync',
     [
       'onesignal-expo-plugin',
       { mode: 'production', iPhoneDeploymentTarget: '18.0' }
     ],
-    // Listed so its prompt uses CALENDAR_PERMISSION. Unlisted, prebuild still
-    // applied it with Expo's generic "Allow MeetCal to access your calendars"
-    // full-access string and added Reminders strings the app never uses
-    // (`false` removes them).
     [
       'expo-calendar',
       { calendarPermission: CALENDAR_PERMISSION, remindersPermission: false },
     ],
-    // The app's click listener opens a push's launch URL; OneSignal must not
-    // open it a second time.
     './plugins/withOneSignalSuppressLaunchURLs',
     'expo-font',
     'expo-localization',
@@ -106,7 +86,7 @@ export default ({ config }) => ({
           targetSdkVersion: 36,
           buildToolsVersion: '37.0.0',
           minSdkVersion: 24,
-          ndkVersion: '27.1.12297006',  // NDK version matching EAS Build
+          ndkVersion: '27.1.12297006',
         },
       },
     ],

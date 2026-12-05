@@ -27,14 +27,6 @@ import {
 } from '@/utils/dateTime';
 import { convertZonedLocalToUTC } from '@/utils/timezone';
 
-/**
- * The calendar-date properties that depend on the *device* zone not leaking
- * in: AGENTS.md's first recurring lesson (`new Date("2026-06-20")` read back
- * as local is Jun 19 in the US; local midnight read back as UTC is the day
- * before east of Greenwich). One copy, run by one small file per pinned
- * device zone (`dateTime.*device.property.test.ts`); each file's docblock
- * pins the zone and this asserts it took.
- */
 export function describeDeviceZoneProperties(deviceTimeZone: string): void {
   describe(`calendar dates on a ${deviceTimeZone} device`, () => {
     afterEach(() => {
@@ -42,8 +34,6 @@ export function describeDeviceZoneProperties(deviceTimeZone: string): void {
     });
 
     it('runs on the pinned device zone', () => {
-      // Compared through Intl so an alias matches (ICU reports Asia/Kolkata
-      // as Asia/Calcutta).
       expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(
         new Intl.DateTimeFormat('en-US', { timeZone: deviceTimeZone }).resolvedOptions().timeZone,
       );
@@ -65,9 +55,6 @@ export function describeDeviceZoneProperties(deviceTimeZone: string): void {
       );
     });
 
-    // The anchor is read back in UTC, not in a US meet zone: meets abroad
-    // keep their own zone, and noon UTC is already the next day from UTC+12
-    // (Auckland) eastward, so every caller formats it with `timeZone: 'UTC'`.
     it('anchors a meet date to an instant that reads as that date in UTC', () => {
       fc.assert(
         fc.property(isoCalendarDateArb, (date) => {
@@ -116,9 +103,6 @@ export function describeDeviceZoneProperties(deviceTimeZone: string): void {
           const { year, month, day } = calendarDateParts(oracleUtcCalendarDate(now));
           const isLeap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
           const cutoffYear = String(year - years).padStart(4, '0');
-          // Feb 29 into a non-leap year is Mar 1, as `Date.UTC` rolls it and
-          // as `HistoryCutoff` in plugins/ios-app-intents/MeetCalAPI.swift
-          // mirrors it.
           const expected =
             month === 2 && day === 29 && !isLeap(year - years)
               ? `${cutoffYear}-03-01`

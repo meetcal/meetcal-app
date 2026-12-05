@@ -1,14 +1,11 @@
 name: CLI CI
 
-# The CLI in `cli/` reads the Convex functions in `convex/`, so a change to
-# either runs it.
 on:
   push:
     branches: [main, master]
     paths: ["cli/**", "convex/**", "fixtures/wire/**", ".github/workflows/cli.yml"]
   pull_request:
     paths: ["cli/**", "convex/**", "fixtures/wire/**", ".github/workflows/cli.yml"]
-  # Advisories are published without any change here, so audit the lockfile weekly too.
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:
@@ -33,7 +30,6 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@master
         with:
-          # The Rust in cli/ and web/ mise.toml: CI lints and builds with the same release.
           toolchain: "1.99.1"
           components: rustfmt, clippy
 
@@ -58,14 +54,11 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@master
         with:
-          # The Rust in cli/ and web/ mise.toml: CI lints and builds with the same release.
           toolchain: "1.99.1"
 
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-audit
 
-      # Unsound and yanked crates fail too, not only vulnerabilities: the release binaries carry
-      # whatever this lockfile holds. (Unmaintained crates only warn.)
       - name: Audit Rust dependencies
         run: cargo audit --deny unsound --deny yanked

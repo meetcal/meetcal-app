@@ -12,7 +12,9 @@
     "test:coverage": "jest --ci --watchman=false --coverage --coverageDirectory=coverage --coverageReporters=text-summary --coverageReporters=lcov",
     "typecheck": "tsrs --noEmit",
     "typecheck:convex": "tsrs --noEmit -p convex/tsconfig.json",
-    "lint": "expo lint --max-warnings 0",
+    "test:exports": "knip --no-progress",
+    "test:simulation": "vitest run --config convex-tests/chaos/vitest.config.mts",
+    "lint": "NODE_OPTIONS=--disable-warning=MODULE_TYPELESS_PACKAGE_JSON oxlint --type-aware .codex .prettierrc.js app.config.js babel.config.js comment-policy.cjs convex convex-tests fingerprint.config.js jest jest.setup.js lint-ast.cjs lint-casts.cjs lint-layers.cjs lint-request-timeouts.cjs metro metro.config.js oxlint.config.ts plugins scripts src stryker.config.mjs targets --max-warnings=0 --report-unused-disable-directives-severity=error",
     "maestro:bootstrap": "xcrun simctl terminate ${SIMGATE_UDID:-booted} ${APP_ID:-com.memohnsen.meetcal} || true; xcrun simctl openurl ${SIMGATE_UDID:-booted} \"${DEV_CLIENT_URL:-exp+meetcal://expo-development-client/?url=http%3A%2F%2F192.168.0.114%3A${SIMGATE_PORT:-8081}}\"",
     "maestro:test": "simgate run --platform ios --bundle-id com.memohnsen.meetcal -- bun scripts/maestro-session.ts .maestro",
     "maestro:test:flow": "simgate run --platform ios --bundle-id com.memohnsen.meetcal -- bun scripts/maestro-session.ts",
@@ -37,7 +39,10 @@
     ],
     "testPathIgnorePatterns": [
       "/node_modules/",
-      "<rootDir>/web/"
+      "<rootDir>/web/",
+      "<rootDir>/convex-tests/chaos/",
+      "<rootDir>/.mutation/",
+      "<rootDir>/.stryker-tmp/"
     ],
     "modulePathIgnorePatterns": [
       "<rootDir>/web/"
@@ -119,36 +124,47 @@
   },
   "devDependencies": {
     "@babel/core": "^7.29.0",
+    "@convex-dev/eslint-plugin": "5.0.0",
+    "@edge-runtime/vm": "5.0.0",
     "@react-native/jest-preset": "0.88.1",
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/jest-runner": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/jest": "30.0.0",
     "@types/lodash": "^4.17.27",
     "@types/react": "~19.3.0",
     "@types/react-test-renderer": "^19.3.1",
     "@typescript/native": "npm:typescript@7.0.2",
-    "eslint-config-expo": "~58.0.4",
+    "convex-test": "0.0.62",
+    "eslint-plugin-expo": "1.2.1",
+    "eslint-plugin-react": "7.37.5",
     "eslint-plugin-react-native": "^5.0.0",
     "estraverse": "^4.3.0",
     "fast-check": "^4.10.2",
     "jest": "~30.5.2",
     "jest-expo": "~58.0.14",
     "jest-worker": "^27.5.1",
+    "knip": "6.44.2",
     "mupdf": "^1.28.1",
+    "oxlint": "1.93.0",
+    "oxlint-tsgolint": "7.0.2007",
     "react-test-renderer": "19.3.1",
     "supports-color": "^11.0.0",
     "tsrs": "0.25.0-ts7.1.0-beta",
     "typescript": "~6.0.3",
+    "vitest": "5.1.0",
     "webpack": "^5.112.2"
   },
   "overrides": {
     "@tootallnate/once": "3.0.1",
     "glob": "9.3.5",
-    "lodash": "4.17.23",
+    "lodash": "4.18.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-test-renderer": "19.3.1",
     "react-server-dom-webpack": "19.3.1",
     "serialize-javascript": "7.0.3",
-    "undici": "6.24.0"
+    "undici": "6.29.1"
   },
   "private": true,
   "patchedDependencies": {

@@ -10,11 +10,6 @@ import { itemAt } from '../convex/lib/json';
 const STAMP = [{ table: 'lifting_results', version: 1 }];
 type Stub = (args: Record<string, unknown>) => unknown;
 
-/**
- * Runs `views` functions for real against an in-memory database: each
- * `runQuery` / `runMutation` / `runAction` calls the registered handler,
- * except the builders a test stubs (by function name, e.g. `buildNat`).
- */
 function harness(initial: Record<string, Record<string, unknown>[]> = {}, stubs: Record<string, Stub> = {}) {
   const fake = fakeDb(initial);
   const calls: { name: string; args: Record<string, unknown> }[] = [];
@@ -42,7 +37,6 @@ function harness(initial: Record<string, Record<string, unknown>[]> = {}, stubs:
 const hint = (kind: string, key: string, since?: string) => ({ kind, key, seq: 0, updatedAt: 1, ...(since ? { since } : {}) });
 const nat = (age: string) => JSON.stringify(['USAW', age]);
 
-/** Builders that would read whole meets and classes: recorded, not run. */
 const builders = (overrides: Record<string, Stub> = {}): Record<string, Stub> => ({
   buildNat: () => 1,
   buildMeet: () => ({}),
@@ -69,9 +63,6 @@ async function seedMeets(h: ReturnType<typeof harness>, rosters: Record<string, 
 }
 
 describe('targeted refresh', () => {
-  // A hint is deleted once its group's builds succeed, and a view with no
-  // pending hint is served as fresh: a hint that reached no builder would
-  // leave a stale view served as fresh (#139).
   it('sends every hint kind to the builder of each view it can change, and only then consumes it', async () => {
     const h = harness(
       {
@@ -93,7 +84,6 @@ describe('targeted refresh', () => {
     expect(await refresh(h)).toMatchObject({ failed: 0, deferred: 0 });
     expect(h.called('buildNat')).toEqual([{ federation: 'USAW', ageCategory: 'Open' }]);
     expect(h.called('buildMeet')).toEqual([{ meet: 'Known Meet' }]);
-    // The athlete's results feed the year bests and stats of every meet whose roster lists them.
     expect(h.called('buildMeetTimelines').map((a) => a.meet).sort()).toEqual(['Known Meet', 'Roster Meet']);
     expect(h.called('statsBuildPlan').map((a) => a.meet).sort()).toEqual(['Known Meet', 'Roster Meet']);
     expect(h.called('buildReferenceTables')).toHaveLength(1);
@@ -112,7 +102,6 @@ describe('targeted refresh', () => {
   });
 
   it('handles a backlog of cheap hints a page per refresh, never with a full rebuild (#215)', async () => {
-    // 2,000 athletes' results: an athlete and a name hint each.
     const backlog = Array.from({ length: 2000 }, (_, i) => [hint('athlete', `lifter ${i}`), hint('name', `Lifter ${i}`)]).flat();
     const h = harness({ view_hints: backlog }, builders({ syncResultNames: () => null, pendingShardChanges: () => [] }));
     await seedMeets(h, { 'Roster Meet': { keys: ['lifter 1', 'lifter 3999'] } });
@@ -171,7 +160,6 @@ describe('targeted refresh', () => {
     const result = await refresh(h);
     error.mockRestore();
     expect(result).toMatchObject({ failed: 1, deferred: 0 });
-    // The failed class only; the unread `table|meets` hint is dropped too.
     expect(h.hints()).toEqual([`nat:${nat('Youth')}`]);
     expect(h.called('buildReferenceTables')).toHaveLength(1);
     expect(itemAt(h.fake.rows('view_state'), 0).refreshLease).toBeUndefined();
@@ -190,7 +178,6 @@ describe('targeted refresh', () => {
     await refresh(h);
     expect(h.called('buildMeet').map((a) => a.meet).sort()).toEqual(['New Meet', 'Spring Open']);
     expect(await readViewJsonAnyAge(h.ctx as never, meetKey('Ghost Meet', 'schedule'))).toBeNull();
-    // Built from the tables on first use, then patched from the hints.
     expect(JSON.parse((await readViewJsonAnyAge(h.ctx as never, MEET_INDEX_VIEW)) ?? 'null')).toEqual(['New Meet', 'Roster Only', 'Spring Open']);
     expect(h.hints()).toEqual([]);
   });
@@ -250,7 +237,6 @@ describe('targeted refresh', () => {
     const h: ReturnType<typeof harness> = harness(
       { view_hints: [hint('nat', nat('Open')), hint('nat', nat('Youth'))] },
       builders({
-        // A result written mid-build: the write bumps the hint's `seq`.
         buildNat: async ({ ageCategory }) => {
           const row = h.fake.docs('view_hints').find((r) => r.key === nat('Open'));
           if (ageCategory === 'Open' && row) await h.fake.db.patch(row._id, { seq: 1, updatedAt: 2 });
@@ -273,7 +259,6 @@ describe('targeted refresh', () => {
     expect(h.called('buildNat')).toHaveLength(2001);
     expect(h.scheduled.some((s) => s.name === 'views:rebuildStage')).toBe(false);
     expect(h.hints()).toEqual([`nat:${nat('Class 0')}`]);
-    // Once it builds, the alert clears.
     const ok = harness({ view_hints: h.fake.rows('view_hints'), view_state: h.fake.rows('view_state') }, builders());
     await handlerOf(views.refreshJob)(ok.ctx, {});
     error.mockRestore();
@@ -320,7 +305,6 @@ describe('full rebuild', () => {
     expect(h.called('buildNat')).toHaveLength(2);
     expect(h.hints()).toEqual([`nat:${nat('Open')}`]);
     expect(h.scheduled).toEqual([{ name: 'views:rebuildStage', args: expect.objectContaining({ stage: 'meets', offset: 0, startedAt: 5 }) }]);
-    // Where this stage began, for a restart.
     expect(itemAt(h.fake.rows('view_state'), 0).rebuildPosition).toEqual({ stage: 'nat', offset: 0, startedAt: 5, again: false });
   });
 
@@ -395,7 +379,6 @@ describe('full rebuild', () => {
       [natKey('USAW', 'Failed'), natKey('USAW', 'Rebuilt'), MEET_INDEX_VIEW, meetKey('Written Meanwhile', 'schedule'), 'rebuild|classes', 'search|names'].sort(),
     );
     expect(h.fake.rows('view_chunks')).toEqual([]);
-    // Hints from before the rebuild are consumed; later ones stay.
     expect(h.hints()).toEqual([`meet:Written Meanwhile`, `nat:${JSON.stringify(['USAW', 'Failed'])}`]);
     expect(itemAt(h.fake.rows('view_state'), 0).rebuilding).toBe(false);
   });
@@ -404,7 +387,6 @@ describe('full rebuild', () => {
 describe('search shards after a change to the fold (#348)', () => {
   const NAMES = ["Brandyn O'Neal", 'Colin O\u2019Neal', 'Nick  Eudy'];
 
-  /** The directory, with shards and a size table built under the old fold (curly apostrophes not folded). */
   async function oldShards(h: ReturnType<typeof harness>) {
     const ctx = h.ctx as never;
     await writeView(ctx, RESULT_NAMES_VIEW, textChunks(NAMES.join('\n')), [], { text: true });

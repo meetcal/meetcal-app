@@ -189,7 +189,6 @@ mod tests {
 
     #[test]
     fn adaptive_record_deserializes_from_the_api_shape() {
-        // The server sends the class without its unit.
         let record: AdaptiveRecord =
             serde_json::from_str(r#"{"weight_class":"71","snatch":84.0,"cj":106.0,"total":190.0}"#)
                 .unwrap();

@@ -50,7 +50,6 @@ export function CalendarDestinationPickerModal({
           styles.overlay,
           {
             backgroundColor: colors.modalBackground,
-            // A modal is above every screen's padding: clear the Duo band here.
             paddingLeft: OVERLAY_PADDING + screenInsets.paddingLeft,
             paddingRight: OVERLAY_PADDING + screenInsets.paddingRight,
           },
@@ -161,8 +160,6 @@ export function CalendarDestinationPickerModal({
           )}
         </Pressable>
       </Pressable>
-      {/* A modal is its own native window above the root toast host: errors
-          raised while it is open must show here to be seen. */}
       <ToastHost />
     </Modal>
   );

@@ -67,9 +67,7 @@ describe('UMWF sheet parser (port of umwf_records.py)', () => {
     const [light, heavy] = [itemAt(classes, 0), itemAt(classes, 1)];
     expect(light.snatchBy).toEqual({ name: 'PUFF, Derick', date: '2025-12-07', location: 'Daytona Beach, FL' });
     expect(light.cjBy).toEqual({ name: 'Standard' });
-    // "10-June_2026" is still a readable date.
     expect(light.totalBy).toEqual({ name: 'YATES, Leora', date: '2026-06-10', location: 'Adelaide, SA' });
-    // No value (blank or "Standard"): no holder; the sheet's "0206" is corrected (`correctRecordDate`).
     expect(heavy).not.toHaveProperty('snatchBy');
     expect(heavy).not.toHaveProperty('cjBy');
     expect(heavy.totalBy).toEqual({ name: 'CASSIDY, Wes', date: '2026-06-10', location: 'Adelaide, SA' });

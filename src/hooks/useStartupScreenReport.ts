@@ -8,14 +8,6 @@ import {
   type StartupTiming,
 } from "@/lib/startup-timing";
 
-/**
- * Reports the Schedule tab's first settled state to the startup timing (and
- * through it to the splash, `lib/startup-splash.ts`). Only the process's
- * first screen counts; later renders, meet switches and remounts are ignored.
- *
- * Returns the `onLayout` for the day list: a schedule counts as shown once
- * the list has laid out, not when its data arrives.
- */
 export function useStartupScreenReport(
   state: ScheduleScreenState,
   scheduleSource: ResourceSource | null,

@@ -1,6 +1,4 @@
 #![cfg(test)]
-//! Exercises the retry policy, and paging, against a local HTTP server; nothing here calls the
-//! live API.
 
 mod support {
     pub(crate) mod bodies;
@@ -205,7 +203,6 @@ async fn pages_through_a_paged_query_with_its_cursor() {
     .expect("paging should succeed");
 
     assert_eq!(rows, [json!({"meet": "Meet B"}), json!({"meet": "Meet A"})]);
-    // The throttled second page is retried with the same cursor.
     assert_eq!(
         request_bodies(&requests)
             .iter()
@@ -255,7 +252,6 @@ async fn port_probes_take_no_scripted_reply() {
         r#"{"status":"success","value":[{"meet":"Test Meet"}],"logLines":[]}"#,
     )]);
     let address = base_url.trim_start_matches("http://");
-    // A probe that connects and sends nothing, and one that asks for `GET /`.
     let idle = TcpStream::connect(address).unwrap();
     let mut get = TcpStream::connect(address).unwrap();
     get.write_all(b"GET / HTTP/1.1\r\nHost: probe\r\n\r\n")

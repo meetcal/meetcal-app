@@ -31,8 +31,6 @@ export const OFFLINE_CACHE_KEYS = {
   adaptiveRecords: '@offline_cache/adaptive_records',
   nationalRankings: '@offline_cache/national_rankings',
   clubs: '@offline_cache/clubs',
-  // Club athlete lists cached before #209: read for their meets until a club
-  // is browsed again (`fetch-club-stats`), and cleared with the browse caches.
   clubAthletes: '@offline_cache/club_athletes',
   clubMeets: '@offline_cache/club_meets',
   clubMeetStats: '@offline_cache/club_meet_stats',
@@ -92,15 +90,6 @@ export async function setOfflineCache<T>(key: string, data: T, tag: string | nul
   return entry;
 }
 
-/**
- * `setOfflineCache` for an explicit download or refresh: a failed write
- * rejects instead of being logged and reported as stored.
- *
- * The browse path deliberately swallows a failed write (fresh data is still
- * shown). A download is different: "Downloaded" / "Refresh Complete" is a
- * promise the data is on the device, and the write is the only thing that
- * keeps it. A rejected write leaves the previous entry in place.
- */
 export async function replaceOfflineCache<T>(key: string, data: T, tag: string | null = null): Promise<OfflineCacheEntry<T>> {
   const entry: OfflineCacheEntry<T> = withTag({ data, lastSynced: Date.now() }, tag);
   await AsyncStorage.setItem(key, JSON.stringify(storedEntry(entry)));
@@ -115,14 +104,8 @@ export async function clearOfflineCache(key: string): Promise<void> {
   }
 }
 
-/**
- * Serializes every write to a browse cache (`writeBoundedCacheEntry`,
- * `clearBrowseCaches`) per cache key, so each read-modify-write sees the
- * previous one's result and a clear waits for writes already queued.
- */
 const browseCacheWrites = createKeyedWriteChain();
 
-/** One entry of a bounded browse cache, with its own write time. */
 type BoundedCacheRecord = { key: string; data: unknown; lastSynced: number; tag?: string };
 
 function isBoundedCacheRecord(value: unknown): value is BoundedCacheRecord {
@@ -135,13 +118,6 @@ function isBoundedCacheRecord(value: unknown): value is BoundedCacheRecord {
   );
 }
 
-/**
- * The records of a bounded cache, oldest write first.
- *
- * Also reads the unbounded shape these keys used to hold (a plain
- * `Record<entryKey, data>` under one blob-wide `lastSynced`), so an update
- * does not throw away what a user browsed before it.
- */
 function readBoundedRecords(entry: OfflineCacheEntry<unknown> | null): BoundedCacheRecord[] {
   if (!entry) return [];
   const { data, lastSynced } = entry;
@@ -152,10 +128,6 @@ function readBoundedRecords(entry: OfflineCacheEntry<unknown> | null): BoundedCa
   return [];
 }
 
-/**
- * One entry of a browse cache written by `writeBoundedCacheEntry`, with the
- * time that entry was written (not the last write of any entry).
- */
 export async function readBoundedCacheEntry<T>(
   cacheKey: string,
   entryKey: string,
@@ -169,26 +141,10 @@ export async function readBoundedCacheEntry<T>(
   return withTag({ data, lastUpdatedAt: record.lastSynced }, decodePersistedTag(record.tag));
 }
 
-/** The entry keys a browse cache written by `writeBoundedCacheEntry` holds. */
 export async function readBoundedCacheKeys(cacheKey: string): Promise<string[]> {
   return readBoundedRecords(await readStoredEntry(cacheKey)).map((r) => r.key);
 }
 
-/**
- * Stores one browsed entry (a weight class, a club, a filter) in a cache that
- * keeps only the `maxEntries` most recently written ones.
- *
- * Browse caches used to keep every entry ever viewed in one AsyncStorage blob,
- * so the blob, and the parse + stringify on every switch, only grew (120
- * ranking classes measured 1.7MB and ~30ms per switch). Writing an entry
- * again makes it the newest. Like `setOfflineCache`, a failed write is logged,
- * not thrown: the fresh data is still shown.
- *
- * The read-modify-write runs on `browseCacheWrites` under `cacheKey`: a
- * browse request persists after the screen may have moved to another entry,
- * so two writes to one blob can overlap, and the second used to drop the
- * first one's entry.
- */
 export async function writeBoundedCacheEntry<T>(
   cacheKey: string,
   entryKey: string,
@@ -213,10 +169,6 @@ export async function writeBoundedCacheEntry<T>(
   });
 }
 
-/**
- * Removes one entry from a cache written by `writeBoundedCacheEntry`, and the
- * cache itself once it holds none, on the same write chain.
- */
 export async function removeBoundedCacheEntry(cacheKey: string, entryKey: string): Promise<void> {
   await browseCacheWrites(cacheKey, async () => {
     const entry = await readStoredEntry(cacheKey);
@@ -229,11 +181,6 @@ export async function removeBoundedCacheEntry(cacheKey: string, entryKey: string
   });
 }
 
-/**
- * Caches filled by browsing (not by an explicit download), which the offline
- * screen's per-item rows do not list. "Delete All" and "Clear Cache" must
- * still remove them.
- */
 export const BROWSE_CACHE_KEYS = [
   OFFLINE_CACHE_KEYS.recordsBrowse,
   OFFLINE_CACHE_KEYS.nationalRankings,
@@ -248,11 +195,6 @@ export const BROWSE_CACHE_KEYS = [
   OFFLINE_CACHE_KEYS.qualifyingTotalCategories,
 ] as const;
 
-/**
- * Removes every browse cache (`BROWSE_CACHE_KEYS`). Each removal waits for
- * that key's queued writes: one that read the blob just before the clear
- * used to write the whole old blob back after it.
- */
 export async function clearBrowseCaches(): Promise<void> {
   for (const key of BROWSE_CACHE_KEYS) {
     await browseCacheWrites(key, () => clearOfflineCache(key));

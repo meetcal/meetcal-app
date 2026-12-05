@@ -15,23 +15,10 @@ import { isNetworkAvailable } from '@/lib/networkUtils';
 import { fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
 import { mapTagged, requireNetwork, resourceEntry, untagged } from './tagged-read';
 
-/**
- * Clubs whose meet lists stay cached for offline browsing. A list is one
- * short row per meet, a few KB for a big club; 20 covers a coach's own club
- * and the rivals they look up.
- */
 export const MAX_CACHED_CLUB_MEET_LISTS = 20;
 
-/**
- * Club + meet stat cards kept for offline browsing. A card is ten numbers
- * (~300 bytes), so 50 is a season of a club's meets for a few clubs in ~15KB.
- */
 export const MAX_CACHED_CLUB_MEET_STATS = 50;
 
-/**
- * `/clubs/meet-stats`. The API also sends a per-athlete `athlete_results`
- * list; no screen shows it, so it is neither mapped nor stored.
- */
 type ApiClubMeetStats = {
   total_athletes: number;
   gold_medals: number;
@@ -110,11 +97,6 @@ async function readClubsCache() {
   return resourceEntry(await getOfflineCache(OFFLINE_CACHE_KEYS.clubs, readStringList));
 }
 
-/**
- * A club's cached meets; without them, the meets of the club's athlete list
- * an app version before #209 cached, so an update keeps what was browsed
- * offline.
- */
 async function readClubMeetsCache(club: string) {
   const cached = await readBoundedCacheEntry(OFFLINE_CACHE_KEYS.clubMeets, club, readClubMeets);
   if (cached) return cached;
@@ -162,7 +144,6 @@ async function persistClubs(clubs: string[], tag: string | null) {
   return resourceEntry(await setOfflineCache(OFFLINE_CACHE_KEYS.clubs, clubs, tag));
 }
 
-/** Stores a club's meets, and drops the club from the athlete lists an earlier version cached. */
 async function persistClubMeets(club: string, meets: ClubMeet[]) {
   const stored = await writeBoundedCacheEntry(OFFLINE_CACHE_KEYS.clubMeets, club, meets, MAX_CACHED_CLUB_MEET_LISTS);
   await removeBoundedCacheEntry(OFFLINE_CACHE_KEYS.clubAthletes, club);
@@ -189,7 +170,6 @@ export const clubsResource = createMutableResource<string[], []>({
   },
 });
 
-/** A club's meets, newest first (`reference:clubMeets`). */
 export const clubMeetsResource = createMutableResource<ClubMeet[], [string]>({
   getKey: (club) => `${OFFLINE_CACHE_KEYS.clubMeets}:${club}`,
   loadCached: (club) => readClubMeetsCache(club),

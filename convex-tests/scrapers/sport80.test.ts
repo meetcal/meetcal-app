@@ -3,8 +3,6 @@ import { join } from 'path';
 import { eventDate, eventIdOf, eventSource, formatResults, isSourceOfEvent, nested, failingEventIds, newestEvents, pickNewestEvents, pickNightlyEvents, pickRequestedEvents, ROLLING_NIGHTS, unreadableEventDate } from '../../convex/scrapers/parse/sport80';
 import { itemAt } from '../../convex/lib/json';
 
-// The first events of the 2026 index as Sport80 sent them on 2026-10-11 (every
-// event of 2025 and 2026 had an ISO date).
 const INDEX_BODY: unknown = JSON.parse(readFileSync(join(__dirname, 'fixtures/sport80-event-index-20261011.json'), 'utf8'));
 const INDEX_DATA: unknown = typeof INDEX_BODY === 'object' && INDEX_BODY !== null && 'data' in INDEX_BODY ? INDEX_BODY.data : null;
 if (!Array.isArray(INDEX_DATA)) throw new Error('fixture has no data array');
@@ -37,7 +35,6 @@ describe('Sport80 results sync (port of update_supabase_from_sport80.py)', () =>
   });
 
   it('does not guess at slash dates, which could swap month and day', () => {
-    // 05/09/2026 is 9 May in the site's US format; the Python read 5 September.
     for (const date of ['05/09/2026', '13/09/2026', '09/13/2026', 'soon']) {
       expect(eventDate({ date })).toBeNull();
       expect(unreadableEventDate({ date })).toBe(date);
@@ -58,7 +55,6 @@ describe('Sport80 results sync (port of update_supabase_from_sport80.py)', () =>
       ['7300', '05/09/2025', false],
       ['7510', '10/04/2026', true],
     ]);
-    // Fewer readable events than wanted: any unreadable one could be among them.
     expect(itemAt(pickNewestEvents([event('7300', '05/09/2025')], 2).unreadable, 0).recent).toBe(true);
   });
 
@@ -139,12 +135,10 @@ describe('Sport80 results sync (port of update_supabase_from_sport80.py)', () =>
   });
 
   it('finds events asked for by id however many newer events there are, and names the ids the index lacks (#265)', () => {
-    // 7400 is far older than the newest 2: the override must still reach it.
     const events = [event('7400', '2026-03-01'), event('7498', '2026-09-13'), event('7507', '2026-09-27'), event('7401', '03/08/2026'), event('7402', null), event('7400', '2026-03-01')];
     expect(pickNewestEvents(events, 2).newest.map(eventIdOf)).not.toContain('7400');
     const { picked, unreadable, missing } = pickRequestedEvents(events, ['7400', '7401', '7402', '9999']);
     expect(picked.map(eventIdOf)).toEqual(['7400']);
-    // An unreadable date, or none at all (its rows would be stored undated).
     expect(unreadable.map(({ event: e, date, recent }) => [eventIdOf(e), date, recent])).toEqual([
       ['7401', '03/08/2026', true],
       ['7402', '', true],
@@ -164,7 +158,6 @@ describe('Sport80 results sync (port of update_supabase_from_sport80.py)', () =>
     });
     expect(rows[1]).toMatchObject({ name: 'No Lifts', age: 'Youth', snatch1: null, total: null });
     expect(formatResults('1', 'M', null, [])).toEqual([]);
-    // A value that is not a number invalidates its row (no name: not stored), not the meet.
     const mixed = formatResults('1', 'M', null, [{ lifter: 'X', total: 'DNF' }, { lifter: 'Y', total: '100' }]);
     const [bad, good] = [itemAt(mixed, 0), itemAt(mixed, 1)];
     expect(bad.name).toBeNull();

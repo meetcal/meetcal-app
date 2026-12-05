@@ -76,7 +76,6 @@ describe("revertRefusedSave", () => {
   });
 
   it("matches the refused row regardless of key order", () => {
-    // Same fields, different key order (e.g. re-read from storage).
     const reordered = Object.fromEntries(Object.entries(refused).reverse()) as typeof refused;
     expect(revertRefusedSave([reordered], refused, undefined)).toEqual([]);
   });
@@ -135,7 +134,6 @@ describe("sessionsFromAthletes", () => {
         date: "2099-06-20",
         athleteNames: ["A", "B"],
       }),
-      // No platform start time: the session's start time applies.
       expect.objectContaining({
         id: "Test-Meet-1-Blue",
         weightClass: "76kg",

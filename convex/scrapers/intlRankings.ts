@@ -17,28 +17,14 @@ import {
 } from './parse/intlRankings';
 import { sourcesFailed, type SourceFailure } from '../lib/cronAlerts';
 
-/**
- * USAW international squad standings (port of `intl_rankings_scraper.py
- * --all`): every rankings PDF behind a "View" button on the standings page,
- * each synced as one (meet, gender, age) group. A PDF that fails to
- * download or parse, or whose group cannot be named (no age category in its
- * title or text), is skipped and the rest stored; the run then fails naming
- * it. Groups no longer on the page are pruned, but only when every PDF was
- * stored, as before, and only so many at once (`deleteMissingIntlRankingGroups`):
- * a card whose wording changed drops off the page like a retired group.
- */
 type GroupResult = { meet: string; gender: string; ageCategory: string; inserted: number; updated: number; unchanged: number; deleted: number; pruned: boolean };
 type ParsedPdf = { title: string; url: string; info: MeetInfo; rankings: IntlRanking[] };
 type RunResult = { pdfs: ParsedPdf[]; groups: GroupResult[]; failed: string[] };
 
 export const run = internalAction({
-  // `allowShrink`: let the prune delete more groups than it otherwise may
-  // (the standings page really retired them), after checking the page by hand.
   args: { dryRun: v.optional(v.boolean()), allowShrink: v.optional(v.boolean()) },
   handler: async (ctx, { dryRun, allowShrink }): Promise<RunResult> => {
     const pdfs: ParsedPdf[] = [];
-    // Everything not stored, by PDF title. The rest is still stored, then the
-    // run fails naming these, so the alert fires and the next run retries.
     const failures: SourceFailure[] = [];
     const listed = discoverRankingPdfs(await fetchText(RANKINGS_PAGE_URL, 60_000));
     if (listed.length === 0) throw new Error('intl rankings: no PDFs on the standings page');
@@ -61,9 +47,6 @@ export const run = internalAction({
         failures.push({ source: pdf.title, error: `${pdf.rankings.length} rows; meet=${meet} gender=${gender} age=${ageCategory}` });
         continue;
       }
-      // One group's write failing (a row repeated across a page break, a
-      // transient error) leaves the others to be stored; the prune below
-      // then waits, and the run fails naming the PDF.
       try {
         const counts: Omit<GroupResult, 'meet' | 'gender' | 'ageCategory' | 'pruned'> = await ctx.runMutation(
           internal.ingest.replaceIntlRankingsGroup,
@@ -93,14 +76,11 @@ export const run = internalAction({
           allowShrink: allowShrink ?? false,
         });
       } catch (error) {
-        // A refused prune is a source failure too, so the alert tracks it as one.
         throw sourcesFailed('intl rankings: stale groups not pruned', [{ source: 'prune', error: errorMessage(error) }]);
       }
       for (const g of pruned.deletedGroups) groups.push({ ...g, inserted: 0, updated: 0, unchanged: 0, pruned: true });
     }
     if (failures.length) {
-      // Everything storable is stored; failing the run (the VPS job exited 1)
-      // is what surfaces the skipped PDFs, and alerts.
       throw sourcesFailed(`intl rankings: ${failures.length} PDF(s) not stored, stale groups not pruned`, failures);
     }
     return { pdfs, groups, failed: failed() };

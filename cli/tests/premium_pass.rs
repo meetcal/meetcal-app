@@ -1,7 +1,4 @@
 #![cfg(test)]
-//! Premium reads and the access pass, against a local HTTP server: a saved login is traded for
-//! the pass once, the pass rides in premium reads' arguments, and a refused read renews it once
-//! or tells the user to log in or subscribe. Nothing here calls the live API.
 
 mod support {
     pub(crate) mod bodies;
@@ -37,7 +34,6 @@ fn refused(status: u16, error: &str) -> String {
     )
 }
 
-/// A login saved in a fresh directory, issued by `deployment` and expiring at `expires_at`.
 fn saved_login(test: &str, deployment: &str, expires_at: i64) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("meetcal-premium-{test}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -79,7 +75,6 @@ async fn a_logged_in_read_fetches_the_pass_once_and_carries_it() {
 
     read_club(&base_url, &access).await.unwrap();
     read_club(&base_url, &access).await.unwrap();
-    // A public read carries neither the pass nor the token.
     let _: Value = query_from(
         &base_url,
         &access,
@@ -97,7 +92,6 @@ async fn a_logged_in_read_fetches_the_pass_once_and_carries_it() {
         assert_eq!(body["args"], json!({"club": "Test Barbell", "pass": "p1"}));
     }
     assert_eq!(bodies[3]["args"], json!({"meet": "Test Meet"}));
-    // Only the pass fetch carries the token.
     assert_eq!(
         authorizations(&requests),
         [Some("Bearer jwt-1".to_string()), None, None, None]
@@ -345,7 +339,6 @@ async fn a_premium_action_carries_the_pass_and_renews_it_like_a_query() {
         request_paths(&requests),
         ["/api/query", "/api/action", "/api/query", "/api/action"]
     );
-    // The token goes only to the pass fetches, never to the action.
     assert_eq!(authorizations(&requests)[1], None);
     assert_eq!(authorizations(&requests)[3], None);
 }

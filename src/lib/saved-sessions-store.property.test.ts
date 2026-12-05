@@ -14,13 +14,6 @@ import { faultPlanArb, installStorageChaos, storageFaultArb } from '@/test-suppo
 import { getSavedSessionsKey } from '@/utils/session';
 import { itemAt } from '@/test-support/checked-access';
 
-/**
- * The read path of the saved-sessions list (`saved-sessions-store.ts`). The
- * list is what the Saved tab, reminders and widgets render, so whatever is on
- * disk, a read yields only sessions with every field the type promises, or
- * nothing. Writes are out of scope here.
- */
-
 const nonBlank = fc.string({ minLength: 1, maxLength: 16 }).filter((value) => value.trim().length > 0);
 
 const sessionArb: fc.Arbitrary<SavedSession> = fc
@@ -75,7 +68,6 @@ const storedBytesArb: fc.Arbitrary<string | null> = fc.oneof(
   fc.array(fc.oneof(sessionArb, hostileValueArb), { maxLength: 4 }).map((rows) => JSON.stringify(rows)),
 );
 
-/** Every field the `SavedSession` type promises, as screens dereference them. */
 function assertWellFormed(session: SavedSession): void {
   expect(typeof session.id).toBe('string');
   expect(session.id.trim()).not.toBe('');
@@ -137,7 +129,6 @@ describe('parseStoredSessions', () => {
 
   it('reads back a stored list of valid sessions unchanged', () => {
     fc.assert(
-      // Unique ids: a repeated id is a legacy duplicate the read drops.
       fc.property(fc.uniqueArray(sessionArb, { selector: (session) => session.id, maxLength: 6 }), (sessions) => {
         expect(parseStoredSessions(JSON.stringify(sessions))).toEqual(sessions);
       }),
@@ -152,7 +143,6 @@ describe('reading the stored list under storage chaos', () => {
   it('a read returns well-formed sessions of the user asked for, or fails for the caller to fall back', async () => {
     await fc.assert(
       fc.asyncProperty(
-        // Unique ids, as the app stores them: a read drops a repeated id.
         fc.uniqueArray(sessionArb, { selector: (session) => session.id, minLength: 1, maxLength: 3 }),
         fc.uniqueArray(sessionArb, { selector: (session) => session.id, minLength: 1, maxLength: 3 }),
         faultPlanArb(storageFaultArb, 4),
@@ -166,8 +156,6 @@ describe('reading the stored list under storage chaos', () => {
           const chaos = installStorageChaos(plan);
           let read: SavedSession[] | 'failed';
           try {
-            // The other user's list passes through the same cache first, as
-            // on an account switch.
             await readStoredSessions(store, OTHER, force).catch(() => []);
             read = await readStoredSessions(store, USER, force).catch(() => 'failed' as const);
           } finally {
@@ -175,7 +163,6 @@ describe('reading the stored list under storage chaos', () => {
           }
 
           if (read === 'failed') {
-            // Only a storage rejection may surface; the hook then falls back.
             expect(plan.some((fault) => fault.kind === 'reject' || fault.kind === 'quota')).toBe(true);
             return;
           }
@@ -185,7 +172,6 @@ describe('reading the stored list under storage chaos', () => {
           if (JSON.stringify(theirs) !== JSON.stringify(mine) && !corrupted) {
             expect(read).not.toEqual(theirs);
           }
-          // Never the other user's list from the cache.
           if (store.cache.owner !== null) expect(store.cache.owner).toBe(USER);
         },
       ),

@@ -10,13 +10,6 @@ import {
 } from '../convex/users';
 import { fakeDb, handlerOf } from './fakeDb';
 
-/**
- * Write ordering for saved sessions (`convex/users.ts`, issue #191): a write
- * from an install that has already applied a newer one to the session is
- * ignored and answered as a success; another install's write, or one with no
- * revision (an older app), applies as it arrives.
- */
-
 const USER = 'user_1';
 const MEET = 'Spring Open';
 const OTHER_MEET = 'Fall Classic';
@@ -70,7 +63,6 @@ describe('saved-session write ordering', () => {
     const s = server();
     await s.put('a', 'v1', at(PHONE, 1));
     await s.unsave('a', at(PHONE, 3));
-    // The save of rev 2 timed out on the client and reaches the server now.
     const late = await s.put('a', 'v2', at(PHONE, 2));
 
     expect(late).toMatchObject({ session_id: 'a', superseded: true });
@@ -99,7 +91,6 @@ describe('saved-session write ordering', () => {
     const s = server();
     await s.reset(MEET, at(PHONE, 5));
     expect(await s.put('a', 'old', at(PHONE, 4))).toMatchObject({ superseded: true });
-    // The reset was of one meet: a save in another meet from before it applies.
     await s.put('b', 'other meet', at(PHONE, 3), OTHER_MEET);
     expect(await s.list()).toEqual(['b:other meet']);
 
@@ -112,7 +103,6 @@ describe('saved-session write ordering', () => {
     const s = server();
     await s.reset(MEET, at(PHONE, 5));
     await s.put('a', 'from the tablet', at(TABLET, 1));
-    // The phone's reset already did what its earlier unsave asked.
     expect(await s.unsave('a', at(PHONE, 4))).toEqual({ deleted: false, superseded: true });
     expect(await s.list()).toEqual(['a:from the tablet']);
   });
@@ -128,8 +118,6 @@ describe('saved-session write ordering', () => {
     const s = server();
     await s.put('a', 'v1', at(PHONE, 1));
     await s.reset(MEET, at(PHONE, 5));
-    // The unsave from before the reset lands after it; the row is gone, and
-    // with no row its meet is unknown, so only a reset-all could cover it.
     expect(await s.unsave('a', at(PHONE, 4))).toEqual({ deleted: false });
     expect(s.rows('saved_session_revisions')).toEqual([expect.objectContaining({ sessionId: 'a', rev: 4 })]);
     expect(await s.put('a', 'older', at(PHONE, 3))).toMatchObject({ superseded: true });
@@ -139,9 +127,7 @@ describe('saved-session write ordering', () => {
   it("does not re-run a reset whose reply was lost, so another install's save in between stays", async () => {
     const s = server();
     await s.reset(MEET, at(PHONE, 5));
-    // The phone never heard back; meanwhile the tablet saves a session.
     await s.put('a', 'tablet', at(TABLET, 1));
-    // The phone resends the same reset.
     expect(await s.reset(MEET, at(PHONE, 5))).toEqual({ deleted_count: 0 });
     expect(await s.list()).toEqual(['a:tablet']);
   });
@@ -154,7 +140,6 @@ describe('saved-session write ordering', () => {
 
     expect(await s.list()).toEqual(['a:tablet']);
 
-    // A newer reset of every meet does remove it; an older meet reset after that does nothing.
     await s.reset(undefined, at(PHONE, 9));
     await s.put('b', 'tablet', at(TABLET, 2), OTHER_MEET);
     expect(await s.reset(OTHER_MEET, at(PHONE, 8))).toEqual({ deleted_count: 0 });
@@ -166,7 +151,6 @@ describe('saved-session write ordering', () => {
     await s.reset(MEET, at(PHONE, 6));
     await s.put('a', 'tablet', at(TABLET, 1));
     await s.put('b', 'tablet', at(TABLET, 2), OTHER_MEET);
-    // A reset of every meet from before the meet reset lands late.
     expect(await s.reset(undefined, at(PHONE, 3))).toEqual({ deleted_count: 1 });
     expect(await s.list()).toEqual(['a:tablet']);
   });
@@ -193,7 +177,6 @@ describe('saved-session write ordering', () => {
 
     const result = await s.reset(MEET, at(PHONE, 6));
 
-    // Rows another install or an older app wrote go, as the reset arrived after them.
     expect(result).toEqual({ deleted_count: 3 });
     expect(await s.list()).toEqual(['new:v1']);
   });
@@ -219,7 +202,6 @@ describe('saved-session write ordering', () => {
     await s.put('a', 'old app again');
     await s.reset(MEET);
     expect(await s.list()).toEqual([]);
-    // Unordered writes leave no revisions or markers behind.
     expect(s.rows('saved_session_revisions')).toEqual([expect.objectContaining({ sessionId: 'a', device: PHONE, rev: 9 })]);
     expect(s.rows('saved_session_resets')).toEqual([]);
   });
@@ -288,8 +270,6 @@ describe('saved-session write ordering', () => {
 
     expect(s.rows('saved_session_revisions').map((row) => row.sessionId).sort()).toEqual(['a', 'recent']);
     expect(s.rows('saved_session_resets')).toEqual([]);
-    // With its record gone, a write that old applies again: the retention
-    // only has to outlive a delayed request.
     await s.put('stale', 'resurrected after a week', at(PHONE, 1));
     expect(await s.list()).toContain('stale:resurrected after a week');
   });

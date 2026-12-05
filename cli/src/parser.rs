@@ -8,7 +8,7 @@ pub struct Cli {
     #[command(subcommand)]
     pub command: Commands,
 
-    /// Output format: table (default), json, or csv
+    #[arg(help = "Output format: table (default), json, or csv")]
     #[arg(long, global = true, value_enum, default_value_t = Format::Table)]
     pub format: Format,
 }

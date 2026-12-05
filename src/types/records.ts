@@ -1,6 +1,5 @@
 export interface WeightClassRecord {
   weightClass: string;
-  /** `null` (or `0`, as some tables answer) for a lift with no record set. */
   snatchRecord: number | null;
   cjRecord: number | null;
   totalRecord: number | null;
@@ -17,7 +16,7 @@ export type RecordsData = {
 
 export type Federation = string;
 export type Gender = "Men" | "Women";
-export type AgeGroup = string; // Changed from specific union
+export type AgeGroup = string;
 
 export interface RecordsFilters {
   [key: string]: string;

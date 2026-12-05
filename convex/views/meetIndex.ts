@@ -7,8 +7,6 @@ import { compareBytes } from '../lib/sort';
 import { MEET_INDEX_VIEW, meetViewsPrefix } from '../lib/viewKeys';
 import { deleteViewsWithPrefix, jsonChunks, readViewJsonAnyAge, writeView, viewKeysWithPrefix as keysWithPrefix } from '../lib/views';
 
-// The meet index (`MEET_INDEX_VIEW`): every meet that has views, kept so a
-// refresh never rediscovers it from the tables.
 const DISTINCT_MEETS_PER_PAGE = 500;
 
 export const distinctMeetsPage = internalQuery({
@@ -60,7 +58,6 @@ export const storeMeetIndex = internalMutation({
   },
 });
 
-/** Adds and removes meets in the index; never creates it (a partial index would hide meets). */
 export const patchMeetIndex = internalMutation({
   args: { add: v.array(v.string()), remove: v.array(v.string()) },
   handler: async (ctx, { add, remove }) => {
@@ -73,7 +70,6 @@ export const patchMeetIndex = internalMutation({
   },
 });
 
-/** The meet index, built from the tables the first time it is needed. */
 export async function loadMeetIndex(ctx: ActionCtx): Promise<string[]> {
   const text: string | null = await ctx.runQuery(internal.views.jsonViewAnyAge, { key: MEET_INDEX_VIEW });
   if (text !== null) return parsedAs(text, isStringList, 'the meet index');
@@ -82,7 +78,6 @@ export async function loadMeetIndex(ctx: ActionCtx): Promise<string[]> {
   return meets;
 }
 
-/** Of `meets`, those with a meet row or a roster: the ones that have views. */
 export const meetsWithViews = internalQuery({
   args: { meets: v.array(v.string()) },
   handler: async (ctx, { meets }) => {
@@ -104,11 +99,6 @@ export const meetsWithViews = internalQuery({
   },
 });
 
-/**
- * Deletes every view of these meets. For meets with results but no meet row
- * or roster: their views are not rebuilt, and one left behind would be served
- * as fresh once the meet's hint was gone, while its results changed.
- */
 export const deleteMeetViews = internalMutation({
   args: { meets: v.array(v.string()) },
   handler: async (ctx, { meets }) => {

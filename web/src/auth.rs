@@ -140,7 +140,6 @@ pub fn signed_in_user() -> Option<String> {
     clerk_signed_in_user()
 }
 
-/// The auth state for the user id Clerk reports (`None` when signed out).
 fn auth_state_for(user_id: Option<String>) -> AuthState {
     match user_id {
         Some(user_id) => AuthState::SignedIn(user_id),
@@ -164,11 +163,6 @@ pub fn unmount_sign_in(element: &web_sys::HtmlElement) {
     unmount_clerk_sign_in(element);
 }
 
-/// The signed-in user's Clerk session token, for the Convex calls that read
-/// the caller: `accessPass:pass`, `entitlements:refresh`, and the
-/// `deviceLogin:*` calls of `/link`. `None` when
-/// signed out, or when Clerk could not hand one over (logged): premium reads
-/// then go out without an access pass.
 pub async fn session_token() -> Option<String> {
     match JsFuture::from(clerk_session_token()).await {
         Ok(token) => token.as_string().filter(|token| !token.is_empty()),
@@ -179,9 +173,6 @@ pub async fn session_token() -> Option<String> {
     }
 }
 
-/// The signed-in user's primary email address in Clerk, for the reply-to of
-/// a meet submission (`/submit-meet`). `None` when signed out or when the
-/// user has none.
 pub fn primary_email() -> Option<String> {
     clerk_primary_email()
 }

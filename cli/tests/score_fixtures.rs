@@ -1,10 +1,4 @@
 #![cfg(test)]
-//! The scores and guards `leaderboard` ranks by, checked against `tests/fixtures/scores.json`, which
-//! the server's port (`convex/lib/leaderboard.ts`) is checked against too
-//! (`convex-tests/leaderboard.test.ts`): a rule changed on one side fails the other side's test.
-//!
-//! After changing a rule in `stats.rs` (and the server's), regenerate the expected values with
-//! `MEETCAL_UPDATE_FIXTURES=1 cargo test --test score_fixtures`.
 
 use meetcal::types::lifting_results::LiftingResults;
 use meetcal::utils::stats::{Division, plausible, row_qpoints, row_sinclair};
@@ -12,9 +6,6 @@ use serde_json::{Value, json};
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/scores.json");
 
-/// What `stats.rs` says of a row. Scores are written as text, the shortest form that reads back
-/// as the same `f64` (`{:?}`): serde_json's default parser can be a bit off on 17-digit numbers,
-/// and the comparison must be exact.
 fn expected(row: &LiftingResults) -> Value {
     let division = Division::parse(&row.age);
     let score = |value: Option<f64>| value.map(|value| format!("{value:?}"));

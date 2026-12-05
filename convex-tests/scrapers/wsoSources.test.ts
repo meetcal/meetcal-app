@@ -2,7 +2,6 @@ import { MAINTAINED_WSOS } from '../../convex/lib/wsoSources';
 import { fetchSheetText, SHEET_RETRY, WSO_SOURCES } from '../../convex/scrapers/wsoRecords';
 
 describe('maintained WSOs', () => {
-  // The WSO records answers offer only these, so a WSO with a source must be listed, and none without.
   it('lists exactly the WSOs the wso-records job scrapes', () => {
     expect([...MAINTAINED_WSOS].sort()).toEqual(WSO_SOURCES.map((source) => source.wso).sort());
     expect(new Set(MAINTAINED_WSOS).size).toBe(MAINTAINED_WSOS.length);
@@ -16,7 +15,6 @@ describe('Google Sheets requests', () => {
     jest.useRealTimers();
   });
 
-  // Google throttled Tennessee-Kentucky's tabs, fetched at once, with 429 (October 2026).
   it('tries a throttled tab again after 2, 4 and 8 seconds', async () => {
     jest.useFakeTimers();
     const fetchMock = jest

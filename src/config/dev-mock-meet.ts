@@ -4,14 +4,6 @@ import { MeetName } from '@/data/types/meet';
 import type { Schedule } from '@/types/schedule';
 import { meetCalendarDateAnchor } from '@/utils/dateTime';
 
-/**
- * Dev-only client-side mock data for the selected meet. When enabled for a
- * meet, fetchSchedule/fetchAthletesWithSession (lib/database/queries) return
- * generated sessions and athletes instead of hitting the API, so meets with
- * no published data can be used to exercise the schedule, start list,
- * session details, and countdown card. Never active outside __DEV__.
- */
-
 const DEV_MOCK_MEET_KEY = '@dev_mock_meet';
 
 let mockedMeet: string | null = null;
@@ -98,11 +90,6 @@ function toDateString(date: Date): string {
 }
 
 function displayDate(fullDate: string): string {
-  // TigerStyle "explicit vs implicit": `new Date(`${d}T12:00:00`)` is *device*
-  // local noon, so formatting it renders the wrong weekday once the device and
-  // the meet are far enough apart. `meetCalendarDateAnchor` pins noon UTC and
-  // the formatter reads it back in UTC, which is what every shipped screen
-  // does. Dev-only, but the mock should not teach the pattern the app bans.
   const anchor = meetCalendarDateAnchor(fullDate);
   if (!anchor) return fullDate;
   return anchor.toLocaleDateString('en-US', {
@@ -113,7 +100,6 @@ function displayDate(fullDate: string): string {
   });
 }
 
-/** Three days of sessions starting today, deterministic for a given day. */
 export function getMockSchedule(_meet: MeetName): Schedule {
   const schedule: Schedule = [];
   let sessionNumber = 0;

@@ -29,8 +29,6 @@ jest.mock("@/utils/dataWidgets", () => {
     loadWidgetSettings: jest.fn(async () => actual.defaultWidgetSettings),
     saveWidgetSettings: jest.fn(async () => {}),
     syncDataWidgets: jest.fn(),
-    // False while the screen mounts, so the background commit stays out of
-    // the way; true once a test applies filters, as with loaded data.
     canSyncDataWidgets: () => mockSyncable,
   };
 });
@@ -49,8 +47,6 @@ describe("widget settings commits", () => {
     mockSyncable = true;
     const apply = () => itemAt(tree.root.findAllByType(GenericFilterModal), 1).props.onApplyFilters;
     await act(async () => { apply()({ gender: "women", ageGroup: "senior" }); });
-    // The rejected save wrote no widget; the background commit (the data is
-    // loaded) then saves the same filters again and writes them.
     expect(saveWidgetSettings).toHaveBeenCalledTimes(2);
     expect(syncDataWidgets).toHaveBeenCalledTimes(1);
     await act(async () => { apply()({ gender: "men", ageGroup: "junior" }); });

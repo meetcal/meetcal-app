@@ -137,8 +137,6 @@ fn version_is_the_crates() {
     );
 }
 
-/// A help example's words, as a shell would split them: quotes group words, and a redirect or a
-/// pipe ends the command.
 fn shell_words(line: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
@@ -172,7 +170,6 @@ fn shell_words(line: &str) -> Vec<String> {
     words
 }
 
-/// Every subcommand's help examples, one command per line.
 fn examples() -> Vec<(String, Vec<String>)> {
     Cli::command()
         .get_subcommands()

@@ -64,8 +64,6 @@ function RecordsScreenContent() {
     filterModalProps,
   } = useFilterState<RecordsFilters>({
     defaultFilters: { federation: "", gender: "Men", ageGroup: "" },
-    // Reset lands on a usable table rather than the empty initial state, which
-    // only exists until the federation defaults effect below runs.
     onReset: () => ({
       federation: DEFAULT_RECORD_FEDERATION,
       gender: "Men" as Gender,

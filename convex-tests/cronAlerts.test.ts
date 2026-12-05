@@ -52,7 +52,6 @@ describe('alerts for a job that reads many sources (#92)', () => {
         { source: 'Florida', error: 'parsed 0 records', notReached: false },
       ],
     });
-    // runAction rethrows a ConvexError with the message it was given and the data.
     const rethrown = new ConvexError('Uncaught ConvexError: wso records: …');
     rethrown.data = JSON.parse(JSON.stringify(error.data)) as never;
     expect(describeFailure(rethrown).failedSources).toEqual(['Florida', 'Ohio']);
@@ -113,15 +112,12 @@ describe('watching the watchdog (#168)', () => {
     Object.assign(process.env, { ALERT_EMAIL: 'ops@example.com', ONESIGNAL_APP_ID: 'app', ONESIGNAL_REST_API_KEY: 'os_key' });
     jest.spyOn(console, 'warn').mockImplementation(() => {});
     jest.spyOn(console, 'error').mockImplementation(() => {});
-    // The email provider rejects the send; the heartbeat would answer OK.
     const fetchSpy = jest
       .spyOn(globalThis, 'fetch')
       .mockImplementation(async (input) => new Response('', { status: String(input).includes('hc-ping') ? 200 : 500 }));
     const ctx = watchdogCtx(async () => []);
     const fallback = ctx.runMutation.getMockImplementation()!;
-    // Its clean sweep finishes with a queued "is running again" of its own.
     ctx.runMutation.mockImplementation(async (fn, args) =>
-      // The fake's results are typed as its defaults; this queued notice is what `finish` returns.
       'error' in args ? ([{ job: WATCHDOG_JOB, kind: 'recovered', detail: 'ran at …' }] as never[]) : fallback(fn, args),
     );
     try {
@@ -142,7 +138,6 @@ describe('watching the watchdog (#168)', () => {
     await handlerOf<{ job: string }, unknown>(run)(ctx, { job: 'complete-ended-meets' });
     const check = ctx.runMutation.mock.calls.find(([, args]) => 'due' in args)?.[1];
     expect(check).toMatchObject({ job: WATCHDOG_JOB });
-    // Judged against the watchdog's own schedule (":45 every hour").
     expect(new Date(check?.due as number).getUTCMinutes()).toBe(45);
   });
 
@@ -204,7 +199,6 @@ describe('cron alerts', () => {
   });
 
   it('does not call a run missed before its margin has passed', () => {
-    // 06:50: the 06:40 run is inside its 30 minute margin, so yesterday's is the one due.
     const now = at('2026-09-27T06:50:00Z');
     const due = lastScheduled('40 6 * * *', now - START_MARGIN_MS);
     expect(watch('wso-records', { startedAt: at('2026-09-26T06:40:00Z'), status: 'ok' }, due, now)).toBeUndefined();

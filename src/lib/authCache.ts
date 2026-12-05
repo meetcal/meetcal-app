@@ -4,20 +4,8 @@ import * as SecureStore from 'expo-secure-store';
 import { devLog } from './logger';
 
 const AUTH_CACHE_KEY = 'auth_state_cache';
-const CACHE_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000; // 7 days in milliseconds
+const CACHE_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
 
-/**
- * How often a still-correct entry is rewritten purely to slide its expiry.
- *
- * The 7 days mean "auth was verified within the last week", not "first signed
- * in a week ago", so re-verification has to move the timestamp. Deduplicating
- * on the signature alone froze it: `getCachedAuthState` seeds
- * `lastPersistedSignature` from what it read, so every later
- * `cacheAuthState(true, sameUser)` early-returned and the entry aged out on
- * day 7 no matter how many times the user had been verified online since.
- * Rewriting on every call would mean a SecureStore write from every mounted
- * `useAuthGuard`, so refresh at most once a day.
- */
 const CACHE_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 let inFlightRead: Promise<AuthCacheData | null> | null = null;
@@ -25,13 +13,6 @@ let lastPersistedSignature: string | null = null;
 let lastPersistedAt = 0;
 let mutationRevision = 0;
 const writesAndClearsInOrder = createWriteChain();
-/**
- * Set when a sign-out's Keychain delete failed, until the next successful
- * `cacheAuthState`. The entry may still say signed in, and `useStorageUser`
- * trusts it whenever Clerk has no user, so reads answer "no hint" (what a
- * delete leaves) instead of reading it. In memory only: a fresh process
- * relies on the signed-out entry `clearAuthCache` writes over it.
- */
 let clearFailed = false;
 
 interface AuthCacheData {
@@ -40,22 +21,8 @@ interface AuthCacheData {
   userId?: string;
 }
 
-/**
- * How far in the future a stored timestamp may sit and still be used.
- *
- * A timestamp ahead of `Date.now()` is not corruption: it is what a write made
- * while the device clock ran fast looks like after the clock is corrected
- * backwards. Anything further out than one full expiry window is implausible
- * and is not used, so a bogus timestamp cannot pin the entry alive — but it is
- * not deleted either. A dead RTC that boots to 2020 makes every real entry
- * look eight days "in the future"; deleting it then locked the user out once
- * the clock corrected itself offline at the venue, until an online sign-in.
- * The entry is unusable *now*; when the clock is right again it is a valid
- * seven-day hint like any other. Only structural invalidity clears.
- */
 const MAX_CLOCK_SKEW_MS = CACHE_EXPIRY_MS;
 
-// Runtime validator for cached auth data: shape only, never the clock.
 function isAuthCacheData(obj: unknown): obj is AuthCacheData {
   if (!isRecord(obj)) {
     return false;
@@ -108,16 +75,6 @@ export async function cacheAuthState(
   });
 }
 
-/**
- * Slide the cache's seven-day window for a user Clerk has just verified.
- *
- * `useAuthGuard` also does this, but only screens with a gated action mount
- * it — the schedule tab does not — so a user who spent a week on the schedule
- * aged out on day 7 and opened the app offline to an empty Saved tab and
- * widget. The root layout calls this on every verified session instead.
- * Online only: the write means "verified against Clerk", and
- * `cacheAuthState` already limits it to one SecureStore write a day.
- */
 export async function refreshAuthCacheForVerifiedUser(
   userId: string,
   isOnline: () => Promise<boolean>,
@@ -139,13 +96,11 @@ export async function getCachedAuthState(): Promise<AuthCacheData | null> {
     if (clearFailed) return null;
     const readRevision = mutationRevision;
     const cachedData = await SecureStore.getItemAsync(AUTH_CACHE_KEY);
-    // A read started before sign-out must not restore its old signed-in hint.
     if (readRevision !== mutationRevision) return null;
     if (!cachedData) return null;
 
     const parsed: unknown = JSON.parse(cachedData);
 
-    // Validate the parsed data structure
     if (!isAuthCacheData(parsed)) {
       console.warn('Invalid auth cache data structure, clearing cache');
       await clearAuthCache();
@@ -159,7 +114,6 @@ export async function getCachedAuthState(): Promise<AuthCacheData | null> {
       return null;
     }
 
-    // Check if cache is expired
     const isExpired = now - parsed.timestamp > CACHE_EXPIRY_MS;
 
     if (isExpired) {
@@ -185,16 +139,6 @@ export async function getCachedAuthState(): Promise<AuthCacheData | null> {
   return inFlightRead;
 }
 
-/**
- * Forget the auth hint (sign-out, or an unusable entry). Never rejects: the
- * sign-out goes on to Clerk either way. A failed delete is covered twice: a
- * signed-out entry is written over the old one, so a later process does not
- * read it as signed in, and `clearFailed` keeps this process from reading it
- * meanwhile. If the Keychain refuses both, a cold start before the next
- * `cacheAuthState` can still read the old signed-in hint (for reads only,
- * within its seven days); the first `useAuthGuard` that mounts online with no
- * Clerk user overwrites it.
- */
 export async function clearAuthCache() {
   await writesAndClearsInOrder(async () => {
     mutationRevision += 1;

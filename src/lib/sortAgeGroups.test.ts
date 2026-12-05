@@ -16,9 +16,7 @@ describe("sortAgeGroups", () => {
 
   it("includes extended groups only when requested", () => {
     const groups = ["senior", "u23", "junior"];
-    // Without extended order, u23 is unknown and sorts after known groups.
     expect(sortAgeGroups(groups)).toEqual(["junior", "senior", "u23"]);
-    // With extended order, u23 slots between junior and senior.
     expect(sortAgeGroups(groups, { includeExtended: true })).toEqual([
       "junior",
       "u23",

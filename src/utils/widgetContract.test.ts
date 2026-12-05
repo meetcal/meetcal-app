@@ -1,10 +1,3 @@
-/**
- * Pins the JS <-> native widget contract. The Swift (widget extension, App
- * Intents) and Kotlin (Android widgets) sources cannot import
- * `widgetContract.ts`, so this reads them as text and fails when a field or
- * key exists on one side only. That is how the time-zone bug shipped: JS
- * added `time_zone` and no native side read it.
- */
 import fs from "fs";
 import path from "path";
 
@@ -36,19 +29,16 @@ const KOTLIN_SAVED = read("widget/java/SavedWidgetProvider.kt");
 const KOTLIN_DATA = read("widget/java/DataWidgetProvider.kt");
 const KOTLIN_MODULE = read("widget/java/SavedWidgetModule.kt");
 
-/** The body of `struct <name> ... { ... }` (no nested braces in these models). */
 function swiftStructBody(source: string, name: string): string {
   const match = new RegExp(`struct ${name}\\b[^{]*\\{([^}]*)\\}`).exec(source);
   if (!match) throw new Error(`struct ${name} not found`);
   return itemAt(match, 1);
 }
 
-/** Stored `let` property names declared in a Swift struct body. */
 function swiftLetNames(body: string): string[] {
   return Array.from(body.matchAll(/^\s*let\s+(\w+)\s*:/gm), (m) => itemAt(m, 1));
 }
 
-/** JSON keys a Kotlin source reads with `opt*("key"`. */
 function kotlinReadKeys(source: string): string[] {
   return Array.from(
     source.matchAll(/\.opt(?:String|Int|Long|Double|Boolean|JSONArray|JSONObject)\(\s*"(\w+)"/g),
@@ -98,8 +88,6 @@ describe("saved-session row contract", () => {
   });
 
   it("no native side parses the display time as a 24-hour clock", () => {
-    // `start_time` is "9:00 AM"; parsing it as HH:mm:ss failed silently and
-    // kept every session on the widget forever.
     for (const source of [SWIFT_SHARED, SWIFT_WIDGET, KOTLIN_SAVED]) {
       expect(source).not.toContain("HH:mm:ss");
     }
@@ -187,7 +175,6 @@ describe("storage keys and App Group", () => {
     expect(OBJC_MODULE).toContain(`@"${WIDGET_APP_GROUP_ID}"`);
     expect(read("targets/SavedWidget/expo-target.config.js")).toContain(`'${WIDGET_APP_GROUP_ID}'`);
     expect(read("app.config.js")).toContain(`'${WIDGET_APP_GROUP_ID}'`);
-    // The widget and the intents read through the shared constant, not their own literal.
     expect(SWIFT_WIDGET).not.toContain("group.com.");
     expect(SWIFT_SHARED_STORE).not.toContain("group.com.");
   });
@@ -198,7 +185,6 @@ describe("storage keys and App Group", () => {
     expect(OBJC_MODULE).toContain("forKey:MeetCalEntitlementHintKey");
     expect(KOTLIN_MODULE).toMatch(/fun updateEntitlementHint\(isSubscribed: Boolean\)/);
     expect(KOTLIN_MODULE).toContain("KEY_ENTITLEMENT_HINT");
-    // Siri fails closed: `bool(forKey:)` is false for an absent key.
     expect(SWIFT_SHARED).toContain("defaults.bool(forKey: Key.entitlementHint)");
   });
 

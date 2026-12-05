@@ -2,10 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { illinoisPdfHref, parseIllinois } from '../../convex/scrapers/parse/wso/illinois';
 
-/** The lines of IL-WSO-Records-20261004.pdf (revised October 4, 2026) as `pdfLines` reads them. */
 const OCTOBER_2026 = readFileSync(join(__dirname, 'fixtures/illinois-records-20261004.txt'), 'utf8').split('\n');
 
-/** The fixture without page `n`: its lines up to and including its footer ("n of 15 ..."). */
 function withoutPage(n: number): string[] {
   const footer = (page: number) => OCTOBER_2026.findIndex((line) => line.startsWith(`${page} of 15 `));
   const start = n === 1 ? 0 : footer(n - 1) + 1;
@@ -14,7 +12,6 @@ function withoutPage(n: number): string[] {
 
 const AGES = ['U13', 'U15', 'U17', 'JR', 'Open', ...Array.from({ length: 12 }, (_, i) => String(35 + i * 5))];
 
-/** A PDF's worth of lines: every age group for both genders, enough classes to pass the size checks. */
 function fullPdf(extra: string[] = []): string[] {
   const lines = ['Age Group Gender Category Lift Record Record Holder Name Date'];
   for (const gender of ['F', 'M']) {
@@ -34,7 +31,6 @@ describe('Illinois WSO PDF (port of scraper_pdf_illinois.py)', () => {
     expect(records).toHaveLength(256);
     const ages = new Map<string, number>();
     for (const r of records) ages.set(`${r.gender} ${r.ageCategory}`, (ages.get(`${r.gender} ${r.ageCategory}`) ?? 0) + 1);
-    // 16 age groups a gender, 8 classes each.
     expect(ages.size).toBe(32);
     expect([...ages.values()].every((count) => count === 8)).toBe(true);
     expect(ages.get('Women U11')).toBe(8);
@@ -62,20 +58,16 @@ describe('Illinois WSO PDF (port of scraper_pdf_illinois.py)', () => {
       totalRecord: 96,
       totalBy: { name: 'BAKER, Sophie', date: '2026-10-03', location: `20267 ${midAm}` },
     });
-    // No place for older records; STANDARD is a Standard holder.
     expect(find('Junior', 'Women', '53')).toMatchObject({ snatchRecord: 54, snatchBy: { name: 'Mila Skibinski', date: '2025-10-26' } });
     expect(find('Junior', 'Women', '53')?.snatchBy).not.toHaveProperty('location');
     expect(find('Junior', 'Women', '49')).toMatchObject({ snatchRecord: 43, snatchBy: { name: 'Standard', date: '2026-08-01' }, totalRecord: 97 });
-    // "LLOP KASSINGER, CarmenOct 3, 2026"
     expect(find('Masters 55', 'Women', '61')).toMatchObject({ totalRecord: 94, totalBy: { name: 'LLOP KASSINGER, Carmen', date: '2026-10-03', location: '2026 Mid American CHampionships' } });
-    // A first name that starts like a month, run into the date.
     const binder = parseIllinois(
       OCTOBER_2026.map((line) => line.replace(/^M50 M 85 Snatch \d+ kg .*$/, 'M50 M 85 Snatch 79 kg BINDER, MarkOct 4, 2026 2026 Mid American Championships')),
       'Illinois',
     ).records.find((r) => r.ageCategory === 'Masters 50' && r.gender === 'Men' && r.weightClass === '85');
     expect(binder?.snatchBy).toEqual({ name: 'BINDER, Mark', date: '2026-10-04', location: '2026 Mid American Championships' });
     expect(find('Junior', 'Women', '86+')).toMatchObject({ snatchRecord: 83, cjRecord: 106, totalRecord: 189 });
-    // 0 kg: a class nobody holds, with no holder.
     expect(find('Junior', 'Women', '86')).toEqual({ wso: 'Illinois', ageCategory: 'Junior', gender: 'Women', weightClass: '86', snatchRecord: 0, cjRecord: 0, totalRecord: 0 });
     expect(find('U11', 'Men', '65+')).toMatchObject({ snatchRecord: 0, cjRecord: 0, totalRecord: 0 });
     expect(find('Masters 90', 'Men', '110+')).toBeTruthy();
@@ -84,9 +76,7 @@ describe('Illinois WSO PDF (port of scraper_pdf_illinois.py)', () => {
   it('corrects only a total checked against results, and logs any other total over the lifts as written', () => {
     const { records, warnings } = parseIllinois(OCTOBER_2026, 'Illinois');
     const find = (age: string, gender: string, weight: string) => records.find((r) => r.ageCategory === age && r.gender === gender && r.weightClass === weight);
-    // Written 1580; she made 66 + 84 = 150 at the 2026 Mid American Championships.
     expect(find('Masters 40', 'Women', '69')).toMatchObject({ snatchRecord: 66, cjRecord: 84, totalRecord: 150, totalBy: { name: 'ROSARIO, Stephanie', date: '2026-10-03' } });
-    // Kept: the PDF doesn't say whether the total or a lift is the slip (Lund's lift is; Wegrzyn's total is).
     expect(find('Masters 50', 'Men', '110+')).toMatchObject({ snatchRecord: 62, cjRecord: 84, totalRecord: 147 });
     expect(find('U17', 'Women', '61')).toMatchObject({ snatchRecord: 35, cjRecord: 51, totalRecord: 104 });
     expect(warnings).toEqual([
@@ -151,7 +141,6 @@ describe('Illinois WSO PDF (port of scraper_pdf_illinois.py)', () => {
     const lines = OCTOBER_2026.map((line) => line.replace(/^(M50 M >110 Clean & Jerk) 84 kg/, '$1 8 kg'));
     const lund = parseIllinois(lines, 'Illinois').records.find((r) => r.ageCategory === 'Masters 50' && r.gender === 'Men' && r.weightClass === '110+');
     expect(lund).toMatchObject({ snatchRecord: 62, cjRecord: 8, totalRecord: 147 });
-    // 170 with a digit dropped is 62 + 8: still kept.
     const jr = OCTOBER_2026.map((line) =>
       line.replace(/^(JR F 77 Snatch) 92 kg/, '$1 62 kg').replace(/^(JR F 77 Clean & Jerk) 115 kg/, '$1 8 kg').replace(/^(JR F 77 Total) 207 kg/, '$1 170 kg'),
     );
@@ -165,21 +154,18 @@ describe('Illinois WSO PDF (port of scraper_pdf_illinois.py)', () => {
   it('refuses a PDF with a page missing, by its footers', () => {
     expect(() => parseIllinois(withoutPage(1), 'Illinois')).toThrow('Illinois PDF is missing pages 1 (by its page footers)');
     expect(() => parseIllinois(withoutPage(4), 'Illinois')).toThrow('Illinois PDF is missing pages 4 (by its page footers)');
-    // The last records page (the end of Men U11, all of Men U17): its footer is the last, so the classes don't match.
     expect(() => parseIllinois(withoutPage(14), 'Illinois')).toThrow('Illinois PDF has 8 Women and 2 Men U11 classes (part of the PDF not read?)');
     expect(() => parseIllinois(withoutPage(14).filter((line) => !/^\d+ of 15 /.test(line)), 'Illinois')).toThrow('Men U11 classes');
   });
 
   it('refuses an age group read for one gender only, but takes one gone from both as the source dropping it', () => {
     expect(() => parseIllinois(OCTOBER_2026.filter((line) => !line.startsWith('U11 F ')), 'Illinois')).toThrow('Illinois PDF has 0 Women and 8 Men U11 classes');
-    // How the October PDF dropped U13 and U15.
     const { records } = parseIllinois(OCTOBER_2026.filter((line) => !line.startsWith('U11 ')), 'Illinois');
     expect(records).toHaveLength(240);
   });
 
   it('refuses a PDF that looks incomplete, since the set is synced exactly', () => {
     expect(() => parseIllinois(fullPdf().slice(0, 300), 'Illinois')).toThrow(/only \d+ record rows/);
-    // One gender's classes alone.
     expect(() => parseIllinois(OCTOBER_2026.filter((line) => !/^\S+ M /.test(line)), 'Illinois')).toThrow('Illinois PDF yielded only 128 record rows; expected at least 150');
   });
 
@@ -190,19 +176,16 @@ describe('Illinois WSO PDF (port of scraper_pdf_illinois.py)', () => {
   });
 
   it('finds the link past a banner that mentions the records far above it', () => {
-    // The page since October 2026: a banner at the top, the section ~60 KB further down.
     const page = (href: string) =>
       '<p>Illinois State Records are updated! Scroll down to see where you stand!</p>' +
       '<div>'.padEnd(60_000, '.') +
       '<h2>Illinois State Records</h2><a href="/s/guide.pdf">USAW Guide</a>' +
       `<a href="${href}" class="sqs-block-button-element" data-sqsp-button target="_blank" > View the Records </a>`;
     expect(illinoisPdfHref(page('/s/IL-WSO-Records-20261004.pdf'))).toBe('/s/IL-WSO-Records-20261004.pdf');
-    // A renamed file: the button after the heading.
     expect(illinoisPdfHref(page('/s/records-oct.pdf'))).toBe('/s/records-oct.pdf');
   });
 
   it("reads the records section's buttons only, the newest by its file's date", () => {
-    // Squarespace's page: the banner and each block in its own <section>.
     const sections = (...bodies: string[]) => bodies.map((body) => `<section class="page-section">${body}</section>`).join('');
     const banner = '<p>Illinois State Records are updated!</p><a href="/s/club.pdf">View Records</a>';
     const heading = '<h2>Illinois State Records</h2><h3>Records are updated to reflect the new IWF Categories!</h3>';
@@ -210,7 +193,6 @@ describe('Illinois WSO PDF (port of scraper_pdf_illinois.py)', () => {
     expect(illinoisPdfHref(sections(banner, heading + button('/s/records-oct.pdf')))).toBe('/s/records-oct.pdf');
     expect(illinoisPdfHref(sections(button('/s/IL-WSO-Records-20260913.pdf'), heading + button('/s/records-oct.pdf')))).toBe('/s/records-oct.pdf');
     expect(illinoisPdfHref(sections(heading + button('/s/IL-WSO-Records-20260913.pdf') + button('/s/IL-WSO-Records-20261004.pdf')))).toBe('/s/IL-WSO-Records-20261004.pdf');
-    // Without sections: from the heading on, so a button above it is not taken.
     expect(illinoisPdfHref(`${banner}${heading}${button('/s/records-oct.pdf')}`)).toBe('/s/records-oct.pdf');
     expect(() => illinoisPdfHref(sections(banner, heading))).toThrow('Could not find the Illinois records PDF URL');
   });

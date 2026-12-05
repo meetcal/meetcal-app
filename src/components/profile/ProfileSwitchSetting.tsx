@@ -8,7 +8,6 @@ interface ProfileSwitchSettingProps {
   label: string;
   description: string;
   value: boolean;
-  /** Fired by both the row press and the switch itself. */
   onToggle: () => void;
   showPremiumBadge?: boolean;
   switchDisabled?: boolean;

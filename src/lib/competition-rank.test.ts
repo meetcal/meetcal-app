@@ -10,7 +10,6 @@ describe('competitionRanks', () => {
   });
 
   it('gives tied totals the same rank and skips the places they share', () => {
-    // Two athletes on 250 kg used to be ranks 5 and 6, decided by name.
     expect(competitionRanks([300, 280, 280, 250])).toEqual([1, 2, 2, 4]);
     expect(competitionRanks([320, 300, 290, 270, 250, 250, 240])).toEqual([
       1, 2, 3, 4, 5, 5, 7,

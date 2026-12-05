@@ -26,14 +26,6 @@ import { LEADERBOARD_MAX_PAGES, LEADERBOARD_PAGE_SIZE, leaderboard, leaderboardP
 import { fakeDb, handlerOf } from './fakeDb';
 import { itemAt } from '../convex/lib/json';
 
-/**
- * `results:leaderboard` (`convex/lib/leaderboard.ts`): the CLI's
- * leaderboard ranking (`cli/src/commands/leaderboard.rs`) and guards
- * (`cli/src/utils/stats.rs`), moved to the server. The numbers are the CLI's
- * own unit tests', so the port changed no answer.
- */
-
-/** A result row with its bests and total computed from its attempts, typos and all, like the CLI's `row`. */
 function row(name: string, date: string, meet: string, age: string, bw: number, snatch: number[], cj: number[]): RankedFields {
   const best = (lifts: number[]) => lifts.reduce((max, lift) => Math.max(max, lift), 0);
   const [sb, cb] = [best(snatch), best(cj)];
@@ -167,7 +159,6 @@ describe('the guards and scores (the CLI’s `stats.rs`)', () => {
     expect(plausible(raw([-60, 60, 66], [80, 85, -90]))).toBe(true);
     expect(plausible(raw([20, 25, 30], [25, 30, 0]))).toBe(true);
     expect(plausible(raw([225, 0, 0], [267, 0, 0]))).toBe(true);
-    // The CLI's rules, not `lib/plausible.ts`'s: a total that is one lift adds up.
     expect(plausible({ ...raw([0, 0, 0], [90, 0, 0]), total: 90 })).toBe(true);
   });
 
@@ -207,9 +198,7 @@ describe('the guards and scores (the CLI’s `stats.rs`)', () => {
     };
     const fixture = JSON.parse(readFileSync(join(__dirname, '..', 'cli', 'tests', 'fixtures', 'scores.json'), 'utf8')) as { rows: Entry[] };
     expect(fixture.rows.length).toBeGreaterThan(200);
-    // Scores travel as the shortest text that reads back as the same double.
     const score = (value: string | null) => (value === null ? null : Number(value));
-    /** How many doubles apart `a` and `b` are (both positive). */
     const ulps = (a: number, b: number) => {
       const view = new DataView(new ArrayBuffer(16));
       view.setFloat64(0, a);
@@ -221,8 +210,6 @@ describe('the guards and scores (the CLI’s `stats.rs`)', () => {
       const division = parseDivision(row.age);
       const sinclair = rowSinclair(row);
       const wanted = score(expected.sinclair);
-      // Q-points are + − × ÷ alone, so they are bit-for-bit. Sinclair goes through log10 and pow,
-      // whose last bit V8 (Convex, Node) and the C library the CLI links can round differently.
       const close = sinclair !== null && wanted !== null && Math.abs(ulps(sinclair, wanted)) <= 2;
       if (close && sinclair !== wanted) sinclairOff += 1;
       expect([row.name, division.gender, division.category, plausible(row), close ? wanted : sinclair, rowQpoints(row)]).toEqual([
@@ -234,7 +221,6 @@ describe('the guards and scores (the CLI’s `stats.rs`)', () => {
         score(expected.qpoints),
       ]);
     }
-    // Most agree to the last bit; the rest only in it.
     expect(sinclairOff).toBeLessThanOrEqual(10);
   });
 
@@ -335,7 +321,6 @@ describe('results:leaderboard', () => {
     log.mockRestore();
   });
 
-  /** A stored result (`lifting_results`), its total the sum of its lifts. */
   const stored = (name: string, date: string, snatch: number, cj: number, extra: Record<string, unknown> = {}) => ({
     eventId: 'e1',
     meet: `Meet ${date}`,
@@ -502,14 +487,12 @@ describe('results:leaderboard', () => {
   });
 
   it('answers as ranking every row at once would, while holding about `limit` athletes', async () => {
-    // A seeded generator: many athletes over many pages and months, with ties of value and date.
     let seed = 7;
     const random = (n: number) => {
       seed = (seed * 1103515245 + 12345) % 2147483648;
       return seed % n;
     };
     const months = ['01', '03', '05'];
-    // About 2,300 rows a month: two pages each.
     const docs = Array.from({ length: 7000 }, () => {
       const month = months[random(months.length)];
       const date = `2026-${month}-${String(1 + random(3)).padStart(2, '0')}`;

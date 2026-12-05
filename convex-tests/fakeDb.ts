@@ -2,23 +2,9 @@ import { getFunctionName } from 'convex/server';
 import schema from '../convex/schema';
 import { itemAt } from '../convex/lib/json';
 
-/**
- * An in-memory stand-in for a mutation's `ctx.db`, enough for the ingest
- * write paths, the migrations and the refresh bookkeeping:
- * `query(table).withIndex(name, q => q.eq(...).gt(...))` (a schema index
- * orders its rows by its fields, then creation, as Convex does; ranges are
- * filters on those fields), `.order`, `.filter` with
- * `q.field`/`q.eq`/`q.neq`, `collect`/`first`/`unique`/`take`/`paginate`, and
- * `get`, `normalizeId`, `insert`, `patch`, `replace`, `delete`. `reads`
- * counts the documents queries and `get` returned, for tests of how much a
- * function reads. Call a
- * registered function's handler with it through `handlerOf`; `fakeMutationCtx`
- * adds a scheduler that records what was scheduled.
- */
 type Doc = Record<string, unknown> & { _id: string; _creationTime: number };
 type Predicate = (doc: Doc) => boolean;
 
-/** Convex's order of values across types (undefined first), then within one. */
 function compareValues(a: unknown, b: unknown): number {
   const rank = (value: unknown) =>
     value === undefined ? 0 : value === null ? 1 : typeof value === 'number' ? 3 : typeof value === 'boolean' ? 4 : typeof value === 'string' ? 5 : 6;
@@ -127,7 +113,6 @@ export function fakeDb(seed: Record<string, Record<string, unknown>[]> = {}) {
         if (rows.length > 1) throw new Error(`unique() matched ${rows.length} ${name} documents`);
         return rows[0] ? copy(rows[0]) : null;
       },
-      /** Cursors are the last row's index key, so rows deleted between pages do not shift the next one. */
       paginate: async ({ cursor, numItems }: { cursor: string | null; numItems: number }) => {
         const after = cursor === null ? null : (JSON.parse(cursor) as unknown[]);
         const rows = results().filter((doc) => after === null || compareTuples(keyOf(doc), after) * (descending ? -1 : 1) > 0);
@@ -170,25 +155,15 @@ export function fakeDb(seed: Record<string, Record<string, unknown>[]> = {}) {
       docs.splice(at, 1);
     },
   };
-  /** A table's documents without their system fields. */
   const rows = (name: string) => table(name).map(({ _id: _i, _creationTime: _c, ...doc }) => doc);
-  /** A table's documents with their system fields. */
   const docs = (name: string) => table(name).map((doc) => ({ ...doc }));
   return { db, rows, docs, reads };
 }
 
-/** `ctx.auth` for a caller who sent no token. */
 export const ANONYMOUS_AUTH = { getUserIdentity: async () => null };
 
-/** A file in the fake `_storage` system table. */
 export type StoredFile = { _id: string; _creationTime: number; size: number; contentType?: string };
 
-/**
- * Convex file storage: the `_storage` system table as `ctx.db.system` reads
- * it (`get`, `normalizeId`, and `query('_storage').withIndex('by_creation_time',
- * q => q.gt/lt('_creationTime', …)).take(n)`), and `ctx.storage`. Ids start
- * with `_storage:`.
- */
 export function fakeStorage(files: StoredFile[] = []) {
   const stored = new Map(files.map((file) => [file._id, { ...file }]));
   let uploads = 0;
@@ -227,10 +202,6 @@ export function fakeStorage(files: StoredFile[] = []) {
   return { system, storage, storedIds: () => [...stored.keys()] };
 }
 
-/**
- * A mutation context over `fakeDb`, whose scheduler records each call by
- * function name, with `files` in a fake file storage. The caller is anonymous.
- */
 export function fakeMutationCtx(seed: Record<string, Record<string, unknown>[]> = {}, files: StoredFile[] = []) {
   const store = fakeDb(seed);
   const { system, storage, storedIds } = fakeStorage(files);
@@ -243,7 +214,6 @@ export function fakeMutationCtx(seed: Record<string, Record<string, unknown>[]> 
   return { ...store, ctx: { db: { ...store.db, system }, storage, scheduler, auth: ANONYMOUS_AUTH }, scheduled, storedIds };
 }
 
-/** The handler Convex attaches to a registered function (left out of its public types). */
 export function handlerOf<Args, Result = unknown>(registered: unknown): (ctx: unknown, args: Args) => Promise<Result> {
   const handler =
     (typeof registered === 'function' || (typeof registered === 'object' && registered !== null)) && '_handler' in registered

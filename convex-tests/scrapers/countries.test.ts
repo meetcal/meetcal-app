@@ -25,7 +25,6 @@ describe('countries and US territories', () => {
       expect(countryTimeZone([country])).toEqual({ country, zone: null });
     }
     expect(countryTimeZone(['Atlantis'])).toBeNull();
-    // Not the US state either: Georgia is read as the state first.
     expect(countryTimeZone(['Georgia'])).toBeNull();
     expect(countryTimeZone(['constructor', 'toString'])).toBeNull();
   });
@@ -42,7 +41,6 @@ describe('countries and US territories', () => {
     expect(countryTimeZone(['New Zealand'], 'Chatham Islands')?.zone).toBe('Pacific/Chatham');
     expect(countryTimeZone(['Ecuador'], 'Puerto Ayora, Galápagos')?.zone).toBe('Pacific/Galapagos');
     expect(countryTimeZone(['Ecuador'], 'Quito')?.zone).toBe('America/Guayaquil');
-    // Whole words only: "Hortaleza" (Madrid) is not Horta (Azores), and Spain has no Horta.
     expect(countryTimeZone(['Portugal'], 'Hortaleza')?.zone).toBe('Europe/Lisbon');
   });
 
@@ -67,13 +65,10 @@ describe('countries and US territories', () => {
 describe('a widget address', () => {
   it('reads the country abroad and the state at home', () => {
     expect(addressTimeZone('Hall, 1 St, Seoul, South Korea, 04524', 'South Korea', 'Seoul')).toEqual({ zone: 'Asia/Seoul' });
-    // No postcode: the country is the last part.
     expect(addressTimeZone('Hall, 1 St, Athens, Greece', 'Athens', '1 St')).toEqual({ zone: 'Europe/Athens' });
     expect(addressTimeZone('Hall, 1 St, Toronto, Ontario, Canada, M5V 1J1', 'Canada', 'Toronto')).toEqual({ problem: 'Canada spans several time zones' });
-    // A US address never reads a town named like a country as one.
     expect(addressTimeZone('Gym, 1 St, Peru, Indiana, United States of America, 46970', 'Indiana', 'Peru')).toEqual({ zone: 'America/New_York' });
     expect(addressTimeZone('Gym, 1 St, Hagatna, Guam, United States of America, 96910', 'Guam', 'Hagatna')).toEqual({ zone: 'Pacific/Guam' });
-    // No postcode and no country: the last part is a state, not Lebanon's town read as the country.
     expect(addressTimeZone('Gym, 1 Main St, Lebanon, Ohio', 'Lebanon', '1 Main St')).toEqual({ problem: 'state "Lebanon"' });
   });
 
@@ -88,10 +83,8 @@ describe('USA Masters event zones', () => {
   it('reads one-clock countries and leaves several-zone ones to a person', () => {
     expect(timeZoneFor('Japan', 'Kansai', 'Kansai, Japan')).toBe('Asia/Tokyo');
     expect(timeZoneFor('Puerto Rico', 'San Juan', 'San Juan, Puerto Rico')).toBe('America/Puerto_Rico');
-    // The old table guessed Toronto and Mexico City for the whole country.
     expect(timeZoneFor('Canada', 'Vancouver', 'Vancouver, Canada')).toBeUndefined();
     expect(timeZoneFor('Mexico', 'Tijuana', 'Tijuana, Mexico')).toBeUndefined();
-    // Parts are matched whole: a place containing a country's name is not it.
     expect(timeZoneFor('Panama City Beach', 'Panama City Beach', 'Panama City Beach\nBeach Resort')).toBeUndefined();
     expect(timeZoneFor('Oman Hall', 'Romania Street', 'Romania Street')).toBeUndefined();
   });

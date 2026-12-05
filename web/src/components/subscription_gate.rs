@@ -12,14 +12,10 @@ use crate::{
 };
 use leptos::prelude::*;
 
-/// How long a granted subscription is trusted before a data page checks it
-/// again (in the background, keeping the page).
 const ACCESS_RECHECK_AFTER_MS: f64 = 10.0 * 60.0 * 1000.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum AccessState {
-    /// Signed in, and not checked: no data page has opened since the user
-    /// signed in. The first gate to open checks.
     Unchecked,
     Checking,
     SignedOut,
@@ -28,26 +24,15 @@ enum AccessState {
     Error(String),
 }
 
-/// The signed-in user's access to the data pages, shared by every route's
-/// gate, so moving between data pages neither re-checks it nor rebuilds the
-/// page. It is checked only while a data page is open: when the user changes,
-/// when a page opens after a failed or unpaid answer, in the background once
-/// a granted answer is older than `ACCESS_RECHECK_AFTER_MS`, and in the
-/// background when the tab is shown again over an unpaid answer (the user
-/// may have subscribed in the app meanwhile). Public pages never check.
 #[derive(Clone, Copy)]
 pub struct AccessContext {
     auth: AuthContext,
     state: RwSignal<AccessState>,
-    /// The user and time (ms) of the last finished check.
     checked: StoredValue<Option<(String, f64)>>,
-    /// Numbers checks, so only the newest may publish its answer.
     latest_check: StoredValue<u64>,
-    /// Gates mounted now (more than one while a route change swaps them).
     open_gates: StoredValue<usize>,
 }
 
-/// Provides the shared access state; call once, after `provide_auth`.
 pub fn provide_access() {
     let auth = expect_context::<AuthContext>();
     let access = AccessContext {
@@ -59,7 +44,6 @@ pub fn provide_access() {
     };
     provide_context(access);
 
-    // `auth.state` changes only when the user does (see `provide_auth`).
     Effect::new(move |_| match auth.state.get() {
         AuthState::Loading => access.show(AccessState::Checking),
         AuthState::SignedOut => {
@@ -77,16 +61,12 @@ impl AccessContext {
         self.open_gates.try_get_value().is_some_and(|open| open > 0)
     }
 
-    /// Drops any check and answer for a user no data page is showing; the
-    /// next gate to open checks.
     fn forget(self) {
         self.latest_check.update_value(|latest| *latest += 1);
         self.checked.set_value(None);
         self.show(AccessState::Unchecked);
     }
 
-    /// The tab was shown again: check an unpaid answer in the background,
-    /// keeping the page unless access is granted.
     fn recheck_unpaid(self) {
         let visible = web_sys::window()
             .and_then(|window| window.document())
@@ -99,8 +79,6 @@ impl AccessContext {
         }
     }
 
-    /// Shows `next`, notifying only on a change: the gate rebuilds its page
-    /// for every notification.
     fn show(&self, next: AccessState) {
         if self.state.get_untracked() != next {
             self.state.set(next);
@@ -141,8 +119,6 @@ impl AccessContext {
         });
     }
 
-    /// A data page opened: check again unless a check is running or the user
-    /// was granted access recently.
     fn refresh(self) {
         let AuthState::SignedIn(user_id) = self.auth.state.get_untracked() else {
             return;
@@ -160,8 +136,6 @@ impl AccessContext {
         }
     }
 
-    /// The error card's Try again: check again, or reload when the page
-    /// itself could not set up sign-in.
     fn retry(self) {
         match self.auth.state.get_untracked() {
             AuthState::SignedIn(user_id) => self.check(user_id, true),
@@ -278,7 +252,6 @@ fn AccessShell(children: Children) -> impl IntoView {
     }
 }
 
-/// Clerk's sign-in, which returns to this page, query included, when done.
 #[component]
 pub fn ClerkSignIn() -> impl IntoView {
     let container = NodeRef::<leptos::html::Div>::new();

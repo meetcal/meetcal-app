@@ -81,7 +81,6 @@ afterEach(() => {
 
 const OTHER = "Other Meet";
 
-/** An unsigned JWT with `sub`; the outbox only reads the subject. */
 function jwtFor(sub: string): string {
   const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
   return `${part({ alg: "RS256" })}.${part({ sub })}.sig`;
@@ -127,7 +126,6 @@ describe("outbox bookkeeping", () => {
     const rev = await markSessionPut(USER, session("a"));
     expect(countPendingWrites(await readOutbox(USER))).toBe(1);
 
-    // A newer op on the same id supersedes; the old rev can no longer clear it.
     const newer = await markSessionDelete(USER, "a", "Test Meet");
     await clearSessionPending(USER, "a", rev);
     expect((await readOutbox(USER)).sessions.a).toEqual({ op: "delete", rev: newer, meet: "Test Meet" });
@@ -221,7 +219,6 @@ describe("install id for the server's write ordering", () => {
     await clearSessionPending(USER, "a", rev);
     await markResetPending(USER, null);
     expect((await readOutbox(USER)).device).toBe(device);
-    // Another user's outbox has its own.
     await markSessionPut("user_2", session("b"));
     expect((await readOutbox("user_2")).device).not.toBe(device);
   });
@@ -260,18 +257,15 @@ describe("install id for the server's write ordering", () => {
     const first = await markSessionPut(USER, session("a"));
     expect(first).toBe(1_800_000_000_000);
     const backup = await AsyncStorage.getItem(getSavedSessionsOutboxKey(USER));
-    // Same millisecond: still one past the last.
     expect(await markSessionPut(USER, session("b"))).toBe(first + 1);
     now.mockReturnValue(1_800_000_060_000);
     const later = await markSessionDelete(USER, "a", "Test Meet");
 
-    // The device restores the older store, same id and all, an hour on.
     await AsyncStorage.setItem(getSavedSessionsOutboxKey(USER), backup as string);
     now.mockReturnValue(1_800_003_600_000);
     const afterRestore = await markSessionPut(USER, session("a"));
     expect(afterRestore).toBeGreaterThan(later);
 
-    // A clock set back never takes revs back.
     now.mockReturnValue(1_000);
     expect(await markSessionPut(USER, session("c"))).toBe(afterRestore + 1);
   });
@@ -382,7 +376,6 @@ describe("persisted PUT bodies", () => {
     );
 
     const outbox = await readOutbox(USER);
-    // A body with no usable identity cannot be replayed.
     expect(Object.keys(outbox.sessions)).toEqual(["legacy"]);
     const body = valueAt(outbox.sessions, "legacy").session!;
     expect(body).toMatchObject({
@@ -542,12 +535,10 @@ describe("flushOutbox", () => {
 
     const result = await flushOutbox(USER, getToken);
 
-    // The other meet is independent and goes through; the held PUT waits.
     expect(mockPut).toHaveBeenCalledTimes(1);
     expect(mockPut).toHaveBeenCalledWith(TOKEN, "other-meet", expect.anything(), expect.anything());
     expect(result.remaining).toBe(2);
 
-    // Next flush: reset first, then the PUT, which therefore survives.
     await flushOutbox(USER, getToken);
     expect(mockDeleteAll.mock.invocationCallOrder[1]).toBeLessThan(
       itemAt(mockPut.mock.invocationCallOrder, 1),
@@ -558,12 +549,10 @@ describe("flushOutbox", () => {
   it("holds every meet's writes behind a reset-all whose clear was lost, then sends them after it", async () => {
     await markResetPending(USER, null);
     await markSessionPut(USER, session("saved-after"));
-    // The reset lands, but storage loses the write that clears it.
     (AsyncStorage.setItem as jest.Mock).mockImplementationOnce(async () => undefined);
 
     await flushOutbox(USER, getToken);
 
-    // Still stored, so it will be sent again: the save must not go before it.
     expect(mockDeleteAll).toHaveBeenCalledTimes(1);
     expect(mockPut).not.toHaveBeenCalled();
     expect(Object.keys((await readOutbox(USER)).resets)).toEqual([RESET_ALL_MEETS]);
@@ -575,9 +564,6 @@ describe("flushOutbox", () => {
   });
 
   it("sends a write older than its meet's reset before the reset, not after it", async () => {
-    // No current writer stores this (a reset drops its meet's older entries),
-    // but if one did, holding the write until after the reset would let it
-    // undo the reset on the server.
     await AsyncStorage.setItem(
       getSavedSessionsOutboxKey(USER),
       JSON.stringify({
@@ -600,7 +586,6 @@ describe("flushOutbox", () => {
 
     const result = await flushOutbox(USER, getToken);
 
-    // The refused reset is dropped, so nothing holds the save any more.
     expect(mockPut).toHaveBeenCalledWith(TOKEN, "saved-after", expect.anything(), expect.anything());
     expect(result.remaining).toBe(0);
   });
@@ -640,7 +625,6 @@ describe("flushOutbox", () => {
     const flushing = flushOutbox(USER, getToken);
     await new Promise((r) => setTimeout(r, 0));
     await markSessionPut(USER, session("resaved"));
-    // A save during the flush joins it rather than racing it.
     const joined = flushOutbox(USER, getToken);
     release();
     await Promise.all([flushing, joined]);

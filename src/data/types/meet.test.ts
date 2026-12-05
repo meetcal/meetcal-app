@@ -13,8 +13,6 @@ describe("isMeetName", () => {
   it("narrows to the allow-list when one is given", () => {
     const allowed = new Set(["2026 Nationals"]);
     expect(isMeetName("2026 Nationals", allowed)).toBe(true);
-    // A meet that has since dropped out of the upcoming window must not pass:
-    // saved sessions key off this before routing to a start list.
     expect(isMeetName("2019 Nationals", allowed)).toBe(false);
   });
 });

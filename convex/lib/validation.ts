@@ -25,12 +25,6 @@ export function isValidIsoDate(value: string): boolean {
   return days !== undefined && day >= 1 && day <= days;
 }
 
-/**
- * A stored meet date as a real, zero-padded `YYYY-MM-DD`, or null. The meet
- * scraper once stored some unpadded ("2026-9-5") and some that were not dates
- * at all ("undefined-TBD-undefined"); meet dates are compared as text, so
- * those sort in the wrong place (`migrations:padMeetDates` repairs them).
- */
 export function canonicalMeetDate(value: string): string | null {
   const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(value.trim());
   if (!match) return null;
@@ -38,7 +32,6 @@ export function canonicalMeetDate(value: string): string | null {
   return isValidIsoDate(date) ? date : null;
 }
 
-/** Whether `timeZone` is an IANA zone this runtime knows (a blank one is not). */
 export function isKnownTimeZone(timeZone: string): boolean {
   if (!timeZone.trim()) return false;
   try {
@@ -49,17 +42,8 @@ export function isKnownTimeZone(timeZone: string): boolean {
   }
 }
 
-/** "UTC" or an IANA Area/Location name as the database spells it ("Asia/Tokyo", "America/Argentina/Buenos_Aires"). */
 const IANA_ZONE_NAME = /^(?:UTC|[A-Z][A-Za-z]*(?:\/[A-Z][A-Za-z0-9_+-]*)+)$/;
 
-/**
- * Whether `timeZone` can be a meet's zone: an IANA zone name, spelled as the
- * database spells it, that this runtime's time zone database knows. Every
- * client reads it in its own database (the app through `Intl` on Hermes, the
- * widgets through Foundation and java.time), so names only V8 accepts are
- * refused: abbreviations ("EST"), offsets ("+05:30") and other casings
- * ("asia/tokyo", which `java.time` rejects).
- */
 export function isMeetTimeZone(timeZone: string): boolean {
   return IANA_ZONE_NAME.test(timeZone) && isKnownTimeZone(timeZone);
 }
@@ -70,7 +54,6 @@ export function requireIsoDate(field: string, value: string | undefined): void {
   }
 }
 
-/** Clients on 6.2.0+ always send the cutoff; the Convex API only serves them. */
 export function requirePresentIsoDate(field: string, value: string | undefined): string {
   if (value === undefined) throw apiError(400, `${field} is required`);
   requireIsoDate(field, value);

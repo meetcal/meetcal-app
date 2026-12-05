@@ -1,22 +1,6 @@
 /**
  * @jest-environment-options {"deviceTimeZone": "America/Los_Angeles"}
  */
-/**
- * Contract fixtures: the bodies below are the literal JSON `serde_json` emits
- * for the backend's response structs (meetcal-backend `app/src/routes/...`),
- * with the values its integration tests insert (`app/tests/meets.rs`,
- * `users.rs`, `results.rs`). The Convex functions in `convex/` answer the
- * same shapes, with one exception: name-keyed bests (the Rust `BTreeMap`)
- * travel as a byte-ordered list of `{ name, best_snatch, best_cj, best_total }`
- * because Convex object keys must be ASCII and athlete names are not; the
- * client turns the list back into the map the app reads. They are fed through the real client
- * with only the transport stubbed: each answer is `JSON.parse` of the literal
- * string, never a JS object built by a helper, so a serde quirk the mappers
- * must tolerate — `45.0` for an `f64` session number, `null` for an `Option`,
- * an `i64` millisecond timestamp, a name-keyed bests list, a section left
- * out by `skip_serializing_if` — reaches the client as the wire would deliver
- * it.
- */
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { fetchApiAthletesWithSession, fetchApiMeets, fetchApiSchedule } from '@/lib/api/meets-api';
 import { fetchApiMeetPackageConditional } from '@/lib/api/meet-package-api';
@@ -32,27 +16,18 @@ import { itemAt, valueAt } from '@/test-support/checked-access';
 
 const MEET = '2026 USA Weightlifting National Championships, Powered by Rogue Fitness' as MeetName;
 
-// --- serde output, verbatim -------------------------------------------------
-
-/** `Vec<Meets>` (`routes/meets/types.rs`), the row `tests/meets.rs` inserts. */
 const MEETS_JSON =
   '[{"id":"test-meet-freshness","federation":"USAW","end_date":"2026-10-02",' +
   '"name":"Freshness Test Meet","start_date":"2026-10-01","time_zone":"America/New_York",' +
   '"venue_city":"c","venue_name":"v","venue_state":"OH","venue_street":"s","venue_zip":"43215",' +
   '"status":"upcoming","venue_map_pdf_url":null,"venue_map_apple_url":null}]';
 
-/** `Vec<MeetSchedule>`: `session_id` is an `f64`, so serde writes `45.0`. */
 const SCHEDULE_JSON =
   `[{"date":"2026-06-20","meet":"${MEET}","platform":"Red","session_id":45.0,` +
   '"start_time":"08:00:00","weigh_in_time":"06:00:00","weight_class":"+110"},' +
   `{"date":"2026-06-20","meet":"${MEET}","platform":"Blue","session_id":45.0,` +
   '"start_time":"08:00:00","weigh_in_time":"06:00:00","weight_class":"110"}]';
 
-/**
- * `Vec<SessionsAthletes>` (`get_sessions_for_athletes.rs`). The second row is
- * the LEFT JOIN case `tests/meets.rs` covers: registered before sessions were
- * assigned, so every session field is `None`.
- */
 const ATHLETES_SESSIONS_JSON =
   '[{"member_id":"1","name":"Package Test Lifter","age":30.0,"club":"Test Club","wso":null,' +
   '"gender":"Male","weight_class":"89","entry_total":250.0,"adaptive":false,' +
@@ -63,7 +38,6 @@ const ATHLETES_SESSIONS_JSON =
   '"session_number":null,"session_platform":null,"date":null,"start_time":null,' +
   '"weigh_in_time":null}]';
 
-/** One `LiftingResults` row (`routes/results/types.rs`): `id` is an `i64`, lifts are `f64`. */
 function liftingResultJson(id: number, eventId: string, meet: string, date: string): string {
   return (
     `{"id":${id},"event_id":"${eventId}","federation":"USAW","meet":"${meet}","date":"${date}",` +
@@ -73,13 +47,6 @@ function liftingResultJson(id: number, eventId: string, meet: string, date: stri
   );
 }
 
-/**
- * `MeetPackage` for `include=year_bests` (`get_meet_package.rs`): the two
- * sections not asked for are `None` and `skip_serializing_if` drops the keys
- * entirely rather than writing `null`. The bests are `year_bests`, a list
- * (`convex/meets.ts` `yearBestsForNames`), where the Rust API sent the
- * `year_bests_by_name` map.
- */
 function packageJson(yearBests: string): string {
   return PACKAGE_JSON_HEAD + `"year_bests":${yearBests}}`;
 }
@@ -101,29 +68,15 @@ const PACKAGE_JSON = packageJson(
   '[{"name":"Package Test Lifter","best_snatch":95.0,"best_cj":110.0,"best_total":205.0}]',
 );
 
-/**
- * `results:bests` (`convex/results.ts`): one row per requested spelling in
- * byte order of name, unknown names with zeros; values are `f64`-shaped.
- */
 const YEAR_BESTS_JSON =
   '[{"name":"Another Lifter","best_snatch":0.0,"best_cj":0.0,"best_total":0.0},' +
   '{"name":"Package Test Lifter","best_snatch":95.0,"best_cj":110.0,"best_total":205.0}]';
 
-/**
- * Names outside ASCII, which a Convex object could not have carried as keys.
- * The first arrives JSON-escaped (`\u00e9`), the others as raw UTF-8.
- */
 const NON_ASCII_BESTS_JSON =
   '[{"name":"Andr\\u00e9s \\u00c1lvarez","best_snatch":88.0,"best_cj":112.0,"best_total":200.0},' +
   '{"name":"Zoë Ørsted","best_snatch":70.0,"best_cj":90.0,"best_total":160.0},' +
   '{"name":"李娜","best_snatch":0.0,"best_cj":0.0,"best_total":0.0}]';
 
-/**
- * `SavedSessionsResponse` (`routes/users/saved_sessions.rs`). The first row is
- * the lifecycle test's PUT read back; the second is the bulk test's, saved
- * with only the three required fields, so every `Option` is `null` and the
- * `COALESCE`d `athlete_names` is `[]`. `updated_at` is `i64` milliseconds.
- */
 const SAVED_SESSIONS_JSON =
   `{"sessions":[{"session_id":"2026-Nationals-45-Red","meet":"${MEET}",` +
   '"session_number":45.0,"platform":"Red","weight_class":"+110","start_time":"08:00:00",' +
@@ -133,9 +86,6 @@ const SAVED_SESSIONS_JSON =
   '"session_number":45.0,"platform":"Red","weight_class":null,"start_time":null,' +
   '"date":null,"notes":null,"athlete_names":[],"updated_at":1718880000456}]}';
 
-// --- harness ----------------------------------------------------------------
-
-/** The unconditional queries that answer their rows as JSON text (`{ json }`). */
 const JSON_TEXT_FNS = new Set([
   'meets:athletes',
   'meets:athletesSessions',
@@ -145,20 +95,6 @@ const JSON_TEXT_FNS = new Set([
 
 type AnswerForm = 'text' | 'structured';
 
-/**
- * A transport that answers each Convex function from `routes`. Nothing here
- * re-serialises: what the client decodes is the string this file declares.
- *
- * - `text` (the default, what `convex/` sends): a conditional query answers
- *   `{ etag, json }` and the four row lists `{ json }`, with the literal
- *   string as `json`. Every other function gets the parsed value, as Convex
- *   delivers a structured answer.
- * - `structured`: the older shape, `{ etag, body }` / the bare value, which
- *   the client still accepts.
- *
- * The clock sample is answered here and never recorded. An unrouted function
- * fails the test. What was answered is kept in `stubAnswers`.
- */
 let stubAnswers: unknown[] = [];
 
 function stubTransport(
@@ -223,9 +159,6 @@ describe('meetcal API contract (serde output through the real client)', () => {
       dates: { start: '2026-10-01', end: '2026-10-02' },
       timeZoneUnknown: false,
     });
-    // Every time field derives from the same zone, read at the meet's date
-    // (October 1st is still daylight time in New York). `utcOffset` is the
-    // app's convention: hours behind UTC, positive west of Greenwich.
     expect(meet.time).toEqual({
       timeZone: 'America/New_York',
       timeZoneIdentifier: 'America/New_York',
@@ -239,10 +172,8 @@ describe('meetcal API contract (serde output through the real client)', () => {
 
     const schedule = await fetchApiSchedule(MEET);
 
-    // Only the schedule round trip happens: day titles need no meet details.
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ path: '/meets/schedule', fn: 'meets:schedule', conditional: true });
-    // The meet name, commas and all, is one argument.
     expect(itemAt(calls, 0).args).toEqual({ meet: MEET });
     expect(schedule).toEqual([
       {
@@ -334,7 +265,6 @@ describe('meetcal API contract (serde output through the real client)', () => {
     expect(result.etag).toBe('"pkg-v1"');
 
     const pkg = result.package;
-    // `skip_serializing_if = "Option::is_none"`: the keys are missing, not null.
     expect('recent_results_by_name' in pkg).toBe(false);
     expect('attempt_estimates' in pkg).toBe(false);
     expect(pkg.meet_results).toEqual([]);
@@ -379,8 +309,6 @@ describe('meetcal API contract (serde output through the real client)', () => {
       },
     ]);
 
-    // The wire list arrives as the map the app has always read, and the list
-    // itself is not handed on.
     expect('year_bests' in pkg).toBe(false);
     expect(pkg.year_bests_by_name).toEqual({
       'Package Test Lifter': { best_snatch: 95, best_cj: 110, best_total: 205 },

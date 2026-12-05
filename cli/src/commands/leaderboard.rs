@@ -24,7 +24,6 @@ use crate::utils::stats::{
     points, row_qpoints, row_sinclair,
 };
 
-/// What a leaderboard ranks by.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum Metric {
     #[default]
@@ -32,7 +31,7 @@ pub enum Metric {
     Snatch,
     Cj,
     Sinclair,
-    /// Q-points (juniors, seniors and Masters; youth divisions have none)
+    #[value(help = "Q-points (juniors, seniors and Masters; youth divisions have none)")]
     Qpoints,
 }
 
@@ -51,7 +50,6 @@ impl Metric {
         (value > 0.0).then_some(value)
     }
 
-    /// The name `results:leaderboard` takes it by (its `by` argument).
     pub(crate) fn server_name(self) -> &'static str {
         match self {
             Metric::Total => "total",
@@ -63,16 +61,10 @@ impl Metric {
     }
 }
 
-/// The most rows a leaderboard of every athlete shows (`results:leaderboard`'s limit,
-/// `MAX_LEADERBOARD_LIMIT` in `convex/lib/leaderboard.ts`). `--club` and `--wso` have none.
 pub(crate) const MAX_LIMIT: u32 = 500;
 
-/// A leaderboard of every athlete covers less than this many years (`MAX_LEADERBOARD_YEARS` in
-/// `convex/lib/leaderboard.ts`): `--to` before `--from` plus this many years.
 pub(crate) const MAX_YEARS: i32 = 5;
 
-/// Why `results:leaderboard` would refuse a leaderboard of every athlete from `from` to `to` with
-/// `limit` rows, checked before any request; `None` when it would not.
 pub(crate) fn server_scope_problem(from: &str, to: &str, limit: u32) -> Option<String> {
     if to >= plus_years(from, MAX_YEARS).as_str() {
         return Some(format!(
@@ -88,18 +80,6 @@ pub(crate) fn server_scope_problem(from: &str, to: &str, limit: u32) -> Option<S
     })
 }
 
-/// Rank athletes by their best total, snatch, clean & jerk, Sinclair or Q-points over a year or
-/// date range,
-/// across every class, filtered by gender, age category, division, federation, WSO or club.
-///
-/// Without --club or --wso, MeetCal ranks every athlete on its servers (a range of under five
-/// years) and answers the top rows. Source errors are left out: totals that are not the snatch
-/// plus clean & jerk, typo'd attempts (633 for 63) and lifts over the world records. Sinclair is
-/// not computed for impossible bodyweights.
-///
-/// Sinclair and Q-points score men and women on separate scales, so --by sinclair and --by
-/// qpoints need --gender. British Weightlifting (BWL) results are left out unless --federation
-/// BWL asks for them.
 #[derive(Parser)]
 #[command(
     name = "leaderboard",
@@ -108,58 +88,64 @@ pub(crate) fn server_scope_problem(from: &str, to: &str, limit: u32) -> Option<S
   meetcal leaderboard --year 2025 --by snatch --category "Masters 45"
   meetcal leaderboard --wso Florida --by total --limit 10"#
 )]
+#[command(
+    about = "Rank athletes by their best total, snatch, clean & jerk, Sinclair or Q-points over a year or date range, across every class, filtered by gender, age category, division, federation, WSO or club",
+    long_about = "Rank athletes by their best total, snatch, clean & jerk, Sinclair or Q-points over a year or date range, across every class, filtered by gender, age category, division, federation, WSO or club.\n\nWithout --club or --wso, MeetCal ranks every athlete on its servers (a range of under five years) and answers the top rows. Source errors are left out: totals that are not the snatch plus clean & jerk, typo'd attempts (633 for 63) and lifts over the world records. Sinclair is not computed for impossible bodyweights.\n\nSinclair and Q-points score men and women on separate scales, so --by sinclair and --by qpoints need --gender. British Weightlifting (BWL) results are left out unless --federation BWL asks for them."
+)]
 pub struct LeaderboardArgs {
-    /// What to rank by
+    #[arg(help = "What to rank by")]
     #[arg(long, short = 'b', value_enum, default_value_t = Metric::Total)]
     pub by: Metric,
 
-    /// Calendar year (defaults to the current year; ignored with --from)
+    #[arg(help = "Calendar year (defaults to the current year; ignored with --from)")]
     #[arg(long, short = 'y', value_parser = crate::utils::filters::parse_year)]
     pub year: Option<i32>,
 
-    /// Start of the range, YYYY-MM-DD (with --to)
+    #[arg(help = "Start of the range, YYYY-MM-DD (with --to)")]
     #[arg(long, requires = "to", value_parser = parse_date)]
     pub from: Option<String>,
 
-    /// End of the range, YYYY-MM-DD (with --from); less than five years after --from without
-    /// --club or --wso
+    #[arg(
+        help = "End of the range, YYYY-MM-DD (with --from); less than five years after --from without --club or --wso"
+    )]
     #[arg(long, requires = "from", value_parser = parse_date)]
     pub to: Option<String>,
 
-    /// Men or Women
+    #[arg(help = "Men or Women")]
     #[arg(long, short = 'g', value_parser = crate::utils::filters::parse_gender)]
     pub gender: Option<Gender>,
 
-    /// Age category: Senior, Junior, U17, U15, U13, U11, or Masters 35 … Masters 90
+    #[arg(help = "Age category: Senior, Junior, U17, U15, U13, U11, or Masters 35 … Masters 90")]
     #[arg(long, short = 'a', short_alias = 'c')]
     pub category: Option<String>,
 
-    /// Only divisions containing this text, e.g. "89kg" or "Masters (45-49)"
+    #[arg(help = "Only divisions containing this text, e.g. \"89kg\" or \"Masters (45-49)\"")]
     #[arg(long, short = 'd')]
     pub division: Option<String>,
 
-    /// Only this federation, e.g. USAW, USAMW or BWL (default: every federation but BWL)
+    #[arg(
+        help = "Only this federation, e.g. USAW, USAMW or BWL (default: every federation but BWL)"
+    )]
     #[arg(long, short = 'f')]
     pub federation: Option<String>,
 
-    /// Only athletes registered with this WSO at the meet
+    #[arg(help = "Only athletes registered with this WSO at the meet")]
     #[arg(long, short = 'w', conflicts_with = "club", value_parser = crate::utils::filters::parse_name)]
     pub wso: Option<String>,
 
-    /// Only athletes registered with this club at the meet
+    #[arg(help = "Only athletes registered with this club at the meet")]
     #[arg(long, value_parser = crate::utils::filters::parse_name)]
     pub club: Option<String>,
 
-    /// Include adaptive results
+    #[arg(help = "Include adaptive results")]
     #[arg(long)]
     pub adaptive: bool,
 
-    /// Rows to show (at most 500 without --club or --wso)
+    #[arg(help = "Rows to show (at most 500 without --club or --wso)")]
     #[arg(long, short = 'n', default_value_t = 25, value_parser = clap::value_parser!(u32).range(1..))]
     pub limit: u32,
 }
 
-/// The range a year or --from/--to covers.
 pub(crate) fn range(year: Option<i32>, from: Option<&str>, to: Option<&str>) -> (String, String) {
     match (from, to) {
         (Some(from), Some(to)) => (from.trim().to_string(), to.trim().to_string()),
@@ -167,8 +153,6 @@ pub(crate) fn range(year: Option<i32>, from: Option<&str>, to: Option<&str>) -> 
     }
 }
 
-/// The filters rows must pass. `results:leaderboard` applies the same ones on the server
-/// (`convex/lib/leaderboard.ts`); these rank a club's or WSO's rows.
 #[derive(Debug, Default)]
 pub(crate) struct Filters {
     pub(crate) gender: Option<Gender>,
@@ -201,7 +185,6 @@ impl Filters {
             }
     }
 
-    /// The filters as `results:leaderboard`'s arguments (absent ones left out).
     fn arguments(&self, fields: &mut Map<String, Value>) {
         if let Some(gender) = self.gender {
             fields.insert("gender".into(), gender.label().into());
@@ -221,12 +204,8 @@ impl Filters {
     }
 }
 
-/// The federation left out unless asked for: British Weightlifting, outside USA comparisons (the
-/// adaptive records and the server's club stats leave it out too).
 pub(crate) const EXCLUDED_FEDERATION: &str = "BWL";
 
-/// Each athlete's best row by `metric` among `rows` that pass `filters`, best first (ties: the
-/// earlier result), at most `limit`.
 pub(crate) fn rank<'a>(
     rows: &'a [LiftingResults],
     metric: Metric,
@@ -256,14 +235,11 @@ pub(crate) fn rank<'a>(
     ranked
 }
 
-/// A ranked row as the table prints it: one of `results:leaderboard`'s rows, or a club's or WSO's
-/// row ranked here.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub(crate) struct LeaderboardRow {
     pub(crate) name: String,
     pub(crate) date: String,
     pub(crate) meet: String,
-    /// The division.
     pub(crate) age: String,
     pub(crate) federation: String,
     pub(crate) body_weight: f64,
@@ -272,7 +248,6 @@ pub(crate) struct LeaderboardRow {
     pub(crate) total: f64,
     pub(crate) sinclair: Option<f64>,
     pub(crate) qpoints: Option<f64>,
-    /// What the row was ranked by.
     pub(crate) value: f64,
 }
 
@@ -295,14 +270,12 @@ impl LeaderboardRow {
     }
 }
 
-/// `results:leaderboard`'s answer: the ranked rows, and every federation in the range.
 #[derive(Debug, Deserialize)]
 pub(crate) struct LeaderboardAnswer {
     pub(crate) rows: Vec<LeaderboardRow>,
     pub(crate) federations: Vec<String>,
 }
 
-/// `results:leaderboard`'s arguments.
 pub(crate) fn leaderboard_arguments(
     from: &str,
     to: &str,
@@ -423,7 +396,6 @@ pub(crate) fn report(ranked: &[LeaderboardRow]) -> Report {
     )
 }
 
-/// A group's members' results in the range, at meets where they registered with the group.
 async fn group_rows(
     memberships: &[ClubMembership],
     from: &str,
@@ -437,7 +409,6 @@ async fn group_rows(
         .collect())
 }
 
-/// The ranked rows, with dates written by `date` (US dates to show, ISO ones to export).
 pub(crate) fn table(ranked: &[LeaderboardRow], date: fn(&str) -> String) -> Table {
     let mut table = Table::new();
     table.set_header(vec![
@@ -699,7 +670,6 @@ mod tests {
 
     #[test]
     fn reads_the_servers_rows_and_ranks_a_groups_rows_into_the_same_shape() {
-        // Convex writes numbers as floats; a youth row has no Q-points.
         let answer: LeaderboardAnswer = serde_json::from_value(serde_json::json!({
             "rows": [{
                 "name": "Bo", "date": "2026-02-01", "meet": "M1", "age": "Open Men's 89kg",

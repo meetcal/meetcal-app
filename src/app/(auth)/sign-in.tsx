@@ -21,12 +21,6 @@ export default function SignInScreen() {
     if (!isLoaded || !isSignedIn || hasHandledAuth.current) return;
     hasHandledAuth.current = true;
 
-    // Never decide the paywall from the subscription context here: it still
-    // describes the RevenueCat user from *before* sign-in (`Purchases.logIn`
-    // runs in `app/_layout.tsx` after Clerk flips), so a subscriber on a
-    // fresh install read as "free" and was sent to buy what they already
-    // own. The premium intent is recorded instead and decided once
-    // RevenueCat confirms this user; see `lib/premium-intent.ts`.
     void cacheAuthState(true, userId ?? undefined).finally(() => {
       returnToOrigin(router, from);
 

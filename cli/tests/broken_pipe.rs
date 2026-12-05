@@ -1,13 +1,10 @@
 #![cfg(test)]
-//! A reader that stops early (`meetcal clubs | head -1`) must end the run quietly, not with a
-//! panic. Runs the binary against a local HTTP server; nothing here calls the live API.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::process::{Command, Stdio};
 use std::thread;
 
-/// A server answering every query with `clubs` club names, as `reference:clubs` does.
 fn serve(clubs: usize) -> String {
     let names: Vec<String> = (0..clubs)
         .map(|n| format!("Test Barbell Club Number {n}"))
@@ -45,7 +42,6 @@ fn serve(clubs: usize) -> String {
 
 #[test]
 fn a_reader_closing_the_pipe_ends_the_run_quietly() {
-    // Far more than a pipe holds, so the binary is still writing when the reader leaves.
     let base_url = serve(20_000);
     let mut child = Command::new(env!("CARGO_BIN_EXE_meetcal"))
         .args(["clubs", "--format", "csv"])
@@ -63,7 +59,6 @@ fn a_reader_closing_the_pipe_ends_the_run_quietly() {
     BufReader::new(child.stdout.take().unwrap())
         .read_line(&mut first)
         .expect("read the first line");
-    // The reader (and with it the pipe) is dropped here.
     assert_eq!(first, "club\n");
 
     let status = child.wait().expect("wait for meetcal");

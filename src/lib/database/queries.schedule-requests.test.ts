@@ -1,8 +1,3 @@
-/**
- * Request counts for `fetchSchedule` through the real API client, with only
- * `fetch` stubbed. `queries.test.ts` mocks the API module and so cannot see
- * how many HTTP requests one schedule costs.
- */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { clearHttpValidatorCache } from "@/lib/api/revalidated-reads";
@@ -44,8 +39,6 @@ beforeEach(async () => {
 
 describe("fetchSchedule request count", () => {
   it("costs one /meets/schedule request, with no /meets/details companion", async () => {
-    // Day titles are calendar dates read in UTC; the meet's zone, and the
-    // /meets/details request that used to fetch it, is not needed.
     const schedule = await fetchSchedule("Cached Meet");
 
     expect(requests).toEqual(["/meets/schedule"]);

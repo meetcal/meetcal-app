@@ -38,7 +38,6 @@ describe("buildSessionScheduleLookup", () => {
           weighInTime: "7:00 AM",
           platforms: [
             { platform: "Red", weightClass: "71kg", platformStartTime: "10:00 AM" },
-            // No start field: a schedule cached in an older shape.
             { platform: "Blue Team", weightClass: "76kg" },
           ],
         },
@@ -62,8 +61,6 @@ describe("buildSessionScheduleLookup", () => {
       weighInTime: "8:00 AM",
       weightClass: "71kg",
     });
-    // Falls back to the session time; whitespace in a platform name is folded
-    // the way `makeLookupKey` folds it for the saved row.
     expect(lookup.get("1-Blue-Team")?.startTime).toBe("9:00 AM");
   });
 

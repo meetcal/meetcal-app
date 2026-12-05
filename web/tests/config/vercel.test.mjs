@@ -95,7 +95,6 @@ test("production rewrites serve route-specific metadata shells", async () => {
     assert.match(html, new RegExp(`href="https:\\/\\/www\\.meetcal\\.app\\/${route}"`));
   }
 
-  // Athlete Wrapped is free: its shell is indexable and describes the page.
   assert.equal(config.rewrites.find(({ source }) => source === "/wrapped").destination, "/seo/wrapped.html");
   const wrappedHtml = await readFile(new URL("../../dist/seo/wrapped.html", import.meta.url), "utf8");
   assert.match(wrappedHtml, /<title>Weightlifting Athlete Wrapped<\/title>/);
@@ -120,8 +119,6 @@ test("the site loads no RevenueCat: Convex's access pass decides who sees data",
 });
 
 test("every deployment reads Convex directly, with no API proxy", () => {
-  // Convex answers any origin, so previews need no same-origin rewrite (see
-  // src/utils/api/), and the retired Rust API is not reachable.
   assert.equal(config.rewrites.find(({ source }) => source.startsWith("/api")), undefined);
   assert.ok(
     !globalHeaders["content-security-policy"].includes("api.meetcal.app"),
@@ -151,7 +148,6 @@ test("script-src allows only the pinned SDK versions, which load with SRI", asyn
   }
   assert.equal((bridge.match(/integrity: [A-Z_]+_INTEGRITY/g) ?? []).length, pinned.length);
 
-  // No whole CDN host: anything published there could otherwise run here.
   for (const host of ["https://cdn.jsdelivr.net", "https://unpkg.com"]) {
     assert.ok(!scriptSrc.includes(host) && !scriptSrc.includes(`${host}/`), `script-src allows all of ${host}`);
   }

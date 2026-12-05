@@ -1,22 +1,3 @@
-/**
- * Latency of the Convex API against the Rust API, one case per app call.
- *
- *   nice -n 19 bun scripts/bench/convex-vs-rust.ts [--rust http://127.0.0.1:3000] [--only name,...]
- *
- * Requests are strictly sequential (no concurrency): the Rust side is the
- * production API, so this must stay at the load of one person using the app.
- *
- * Per case it reports:
- * - rust: steady-state latency of the Rust route.
- * - convex hit: identical arguments repeated, i.e. served from Convex's query
- *   cache, which is what nearly every request is between data changes.
- * - convex miss: arguments varied so the query really runs (a random
- *   `ifNoneMatch`, or reordered names): the cost right after a data change.
- * - rtt: a constant Convex query, the network floor to the deployment, so
- *   `miss - rtt` is roughly server time (plus the transfer of a large body).
- *
- * Both sides include parsing the answer's JSON, as the app does.
- */
 import { ConvexClient, ConvexHttpClient } from 'convex/browser';
 import { anyApi } from 'convex/server';
 import { readFileSync } from 'node:fs';
@@ -25,7 +6,6 @@ type Case = {
   name: string;
   rust: { method: 'GET' | 'POST'; path: string; query?: Record<string, string>; body?: unknown };
   convex: { fn: string; args: Record<string, unknown> };
-  /** Varies the Convex arguments so the query cannot come from the cache. */
   bust?: (args: Record<string, unknown>, i: number) => Record<string, unknown>;
 };
 
@@ -49,19 +29,12 @@ const TWO_YEARS_AGO = isoDaysAgo(730);
 const ONE_YEAR_AGO = isoDaysAgo(365);
 
 const bustEtag = (args: Record<string, unknown>, i: number) => ({ ...args, ifNoneMatch: `"bust-${Date.now()}-${i}"` });
-/**
- * Swaps the last name for one nobody has, unique per run, so the arguments
- * are new to Convex's query cache every time (rotating the list repeated
- * across runs and came back cached). One of the names costs a lookup that
- * finds nothing; the rest is the same work.
- */
 const rotateNames = (args: Record<string, unknown>, i: number) => {
   const names = [...(args.names as string[])];
   names[names.length - 1] = `zz bench ${Date.now().toString(36)} ${i}`;
   return { ...args, names };
 };
 
-/** Answers carrying `json` text are parsed, as the app client does. */
 function decode(result: unknown): unknown {
   if (result && typeof result === 'object' && typeof (result as { json?: unknown }).json === 'string') {
     return JSON.parse((result as { json: string }).json);
@@ -128,11 +101,6 @@ async function timeRust(c: Case): Promise<{ ms: number; bytes: number; status: n
   return { ms: performance.now() - started, bytes: text.length, status: response.status };
 }
 
-/**
- * Timed over HTTP (kept-alive connection), not the WebSocket client: the
- * WebSocket client answers a repeat of a query it still holds from its own
- * local copy, which would time the client rather than the server.
- */
 async function timeConvex(client: ConvexHttpClient, fn: string, args: Record<string, unknown>) {
   const started = performance.now();
   const result = await client.query(fnRef(fn), args);
@@ -185,8 +153,6 @@ async function main() {
         misses.push((await timeConvex(client, c.convex.fn, c.bust(c.convex.args, i))).ms);
       }
     }
-    // Without a way to bust the cache, the first call (a miss unless this
-    // case ran moments ago) is the only miss sample.
     const miss = misses.length ? pct(misses, 50) : first;
     console.log(
       `${c.name.padEnd(32)} ${fmt(pct(rust, 50))} ${fmt(pct(hits, 50))} ${fmt(miss)}${misses.length ? ' ' : '*'}${fmt(miss - rtt)}  ${kb(rustBytes)} ${kb(convexBytes)}${rustStatus !== 200 ? `  (rust ${rustStatus})` : ''}`,

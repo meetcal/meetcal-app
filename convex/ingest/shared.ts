@@ -4,20 +4,8 @@ import type { Id, TableNames } from '../_generated/dataModel';
 import { classKey, normalizeAgeCategory, normalizeGender, storedGenderSpellings } from '../lib/normalize';
 import { exceedsShrink } from '../lib/shrinkGuard';
 
-/**
- * Per-row outcome of an upsert, as the Python writers reported it.
- * `storedAs`: the name a meet is stored under when it is not the one sent
- * (`upsertMeets`). `retitledFrom`: what the source called that stored meet
- * before it retitled it to the name sent.
- */
 export type UpsertOutcome = { wasInsert: boolean; wasChanged: boolean; storedAs?: string; retitledFrom?: string };
 
-/**
- * An index lookup run for every spelling a stored row of `gender` may still
- * hold (`storedGenderSpellings`), canonical first: until the gender
- * migrations have run, a row stored as `Male` is the `Men` row. The writers
- * below rewrite such a row's gender when they match it.
- */
 export async function bySpellingOf<T>(gender: string, read: (spelling: string) => Promise<T[]>): Promise<T[]> {
   const rows: T[] = [];
   for (const spelling of storedGenderSpellings(gender)) rows.push(...(await read(spelling)));
@@ -28,14 +16,6 @@ export const groupKey = (r: { ageCategory: string; gender: string }) => JSON.str
 
 export const classArg = v.object({ ageCategory: v.string(), gender: v.string(), weightClass: v.string() });
 
-/**
- * The stored rows a source no longer lists, of `stored` (the rows in the
- * sync's scope). Without `allowShrink` it refuses to delete more than
- * `exceedsShrink` allows, or every class of an (age, gender) group: a
- * source that partly broke (an age group relabelled, a table the parser
- * stopped finding) looks the same as classes that went away, while a class
- * change keeps every group with classes.
- */
 export function droppedClasses<T extends { ageCategory: string; gender: string; weightClass: string }>(
   what: string,
   stored: readonly T[],

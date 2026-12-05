@@ -5,12 +5,10 @@ import { calculateEstimates, generateAthleteNotes, type AthleteAttemptEstimate }
 import { addCalendarDays } from '@/test-support/time-arbitraries';
 import { itemAt } from '@/test-support/checked-access';
 
-/** A fixed clock, so the two-year history cutoff is the same for every case. */
 const NOW = new Date('2026-10-12T12:00:00Z');
 const TODAY = '2026-10-12';
 const NAMES = ['Ada Lane', 'Bo Kim', 'Cy Ortiz', 'Di Park'];
 
-/** A taken lift is a non-zero number of kg; negative is a miss. */
 const attemptArb = fc.oneof(
   { weight: 1, arbitrary: fc.constant(null) },
   { weight: 1, arbitrary: fc.constant(0) },
@@ -19,7 +17,6 @@ const attemptArb = fc.oneof(
 );
 const bestArb = fc.oneof(fc.constant(null), fc.constant(0), fc.integer({ min: 20, max: 250 }));
 
-/** A result row: name spelled with stray case and spaces, dated within three years. */
 const resultArb: fc.Arbitrary<AthleteMeetResult> = fc
   .record({
     name: fc.tuple(fc.constantFrom(...NAMES, 'Not Entered'), fc.boolean(), fc.boolean()).map(
@@ -83,7 +80,6 @@ function expectSaneKg(values: number[]): void {
   values.slice(1).forEach((kg, i) => expect(kg).toBeGreaterThanOrEqual(itemAt(values, i)));
 }
 
-/** An estimate without the attempts-out counts (see the athlete-order property). */
 function withoutAttemptsOut(estimate: AthleteAttemptEstimate) {
   return { ...estimate, snatchAttemptsOut: undefined, cjAttemptsOut: undefined };
 }
@@ -109,9 +105,6 @@ describe('calculateEstimates', () => {
             expect(rate).toBeGreaterThanOrEqual(0);
             expect(rate).toBeLessThanOrEqual(1);
           }
-          // Attempts out is a whole, non-negative count when the lift has an
-          // estimated opener, and `null` ("unknown", never a made-up 0) when
-          // it has none.
           for (const [out, estimates] of [
             [estimate.snatchAttemptsOut, estimate.snatchEstimates],
             [estimate.cjAttemptsOut, estimate.cjEstimates],
@@ -145,9 +138,6 @@ describe('calculateEstimates', () => {
       fc.property(inputArb, ({ athletes, results, shuffled }) => {
         const byId = (list: AthleteAttemptEstimate[]) =>
           Object.fromEntries(list.map((estimate) => [estimate.id, withoutAttemptsOut(estimate)]));
-        // Attempts out are left out: openers of equal weight keep start-list
-        // order (a stable sort), and "follows themselves" counts depend on
-        // that adjacency, so they legitimately move with the list's order.
         expect(byId(calculateEstimates(shuffled.athletes, results))).toEqual(
           byId(calculateEstimates(athletes, results)),
         );

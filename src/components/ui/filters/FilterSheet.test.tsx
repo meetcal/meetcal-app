@@ -17,11 +17,8 @@ describe("FilterSheet (iOS)", () => {
 
     const modal = tree.root.findByType(Modal);
     expect(modal.props.presentationStyle).toBe("pageSheet");
-    // A transparent modal cannot be a page sheet; UIKit would fall back to a
-    // full-screen overlay with no swipe gesture.
     expect(modal.props.transparent).toBeFalsy();
 
-    // UIKit reports the swipe dismissal through `onRequestClose`.
     act(() => {
       modal.props.onRequestClose();
     });

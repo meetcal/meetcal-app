@@ -1,11 +1,5 @@
 name: Fuzz (nightly)
 
-# The property and chaos suites (`*.property.test.ts`, `*.chaos.test.ts`) run
-# 100 cases each in the PR gate. Here they run thousands, with a fresh seed,
-# to find what the gate's sample misses. A failure opens an issue linking
-# the run; the log holds the seed and shrink path to replay it (see
-# docs/testing.md).
-
 on:
   schedule:
     - cron: "17 8 * * *"
@@ -41,6 +35,7 @@ jobs:
 
       - name: Run property and chaos suites
         env:
+          FC_SEED: random
           FC_NUM_RUNS: ${{ inputs.num_runs || '2000' }}
         run: bunx jest --ci --watchman=false --testPathPatterns '\.(property|chaos)\.test\.tsx?$'
 

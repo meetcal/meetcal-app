@@ -15,7 +15,6 @@ import { type WriteHint, recordWrite } from './hints';
 
 type ResultFields = Pick<Doc<'lifting_results'>, 'federation' | 'age' | 'meet' | 'name' | 'adaptive' | 'date'>;
 
-/** Everything a result row feeds: its ranking class, meet, athlete, name. */
 export function resultHints(row: ResultFields): WriteHint[] {
   const hints: WriteHint[] = [
     { kind: 'meet', key: row.meet },
@@ -29,37 +28,20 @@ export function resultHints(row: ResultFields): WriteHint[] {
   return hints;
 }
 
-/** The athletes a batch of result hints touched; their histories are rewritten in the same transaction. */
 export function athleteKeys(hints: WriteHint[]): string[] {
   return hints.filter((h) => h.kind === 'athlete').map((h) => h.key);
 }
 
 const liftingResult = v.object(liftingResultsFields);
 
-/**
- * A result row's identity within its event: the meet, the athlete's folded
- * name (`normalizeName`, so "John  Smith" and "john smith" are one athlete,
- * as their history is) and the age category (a lifter entered in Masters and
- * Open at one meet has a result in each). The one definition every result
- * writer matches on: the upsert, the delete and the Sport80 prune. Computed
- * from the name, never from a stored `nameKey`, so a row keyed by an older
- * rule still matches.
- */
 export type ResultIdentity = { meet: string; name: string; age?: string | null };
 
 export const resultKey = (row: ResultIdentity) => JSON.stringify([row.meet, normalizeName(row.name), row.age ?? null]);
 
-/** The values of a result: the body weight, every attempt, the bests and the total. */
 type ResultValues = Pick<Doc<'lifting_results'>, (typeof RESULT_COLUMNS)[number]>;
 
-/** Whether two results hold the same values (absent and `undefined` are the same). */
 export const sameResultValues = (a: ResultValues, b: ResultValues) => RESULT_COLUMNS.every((field) => a[field] === b[field]);
 
-/**
- * How far apart two results' dates may be and still be one edition of a
- * meet: rows of one edition are days apart at most (a multi-day meet, a
- * re-sync that restamped the date), editions a year.
- */
 export const SAME_EDITION_DAYS = 180;
 
 export function sameEditionDates(a: string, b: string): boolean {
@@ -67,21 +49,10 @@ export function sameEditionDates(a: string, b: string): boolean {
   return daysBetween(a, b) <= SAME_EDITION_DAYS;
 }
 
-/**
- * Of the stored rows under an incoming row's identity (`resultKey`), the
- * ones that are that result: those dated within SAME_EDITION_DAYS of it.
- * The pre-Convex import stored some meets' editions under one event id
- * (event 4598 holds the 2020 and the 2021 Dallas Weightlifting
- * Championships, #369), so the identity alone can name another edition's
- * real result, which is neither updated nor deleted. Not even one holding
- * the same values: two editions can, so a copy stored under a wrong date
- * (#402) stays a duplicate rather than risk deleting a real result.
- */
 export function sameEditionRows(stored: readonly Doc<'lifting_results'>[], incoming: { date: string }): Doc<'lifting_results'>[] {
   return stored.filter((row) => sameEditionDates(row.date, incoming.date));
 }
 
-/** One event's stored results by `resultKey`, oldest first within a key; read once per mutation. */
 export async function eventResultsByKey(ctx: MutationCtx, eventId: string): Promise<Map<string, Doc<'lifting_results'>[]>> {
   const byKey = new Map<string, Doc<'lifting_results'>[]>();
   const rows = await readAll(
@@ -100,11 +71,6 @@ export async function eventResultsByKey(ctx: MutationCtx, eventId: string): Prom
   return byKey;
 }
 
-/**
- * Of several stored rows under one identity (written before names were
- * matched folded), the one an incoming row updates: the same exact name if
- * there is one, else the oldest.
- */
 function pickStored(rows: readonly Doc<'lifting_results'>[], name: string): Doc<'lifting_results'> {
   return rows.find((row) => row.name === name) ?? itemAt(rows, 0);
 }
@@ -183,7 +149,6 @@ export const upsertLiftingResults = internalMutation({
   },
 });
 
-/** Field-by-field equality of two documents' values (absent and `undefined` are the same). */
 function sameValues(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const key of keys) {
@@ -193,10 +158,6 @@ function sameValues(a: Record<string, unknown>, b: Record<string, unknown>): boo
   return true;
 }
 
-/**
- * Deletes result rows, rewriting their athletes' histories and leaving the
- * hints that update views and search, like every result write.
- */
 export async function deleteResultRows(ctx: MutationCtx, rows: readonly Doc<'lifting_results'>[]): Promise<number> {
   const hints: WriteHint[] = [];
   for (const row of rows) {
@@ -210,13 +171,6 @@ export async function deleteResultRows(ctx: MutationCtx, rows: readonly Doc<'lif
   return rows.length;
 }
 
-/**
- * Deletes results by the identity `upsertLiftingResults` writes them under
- * (eventId, `resultKey`): every stored spelling of the name, in every year
- * the event id holds (a person names the rows to delete). A key without
- * `age` deletes the athlete's rows in every age category of that meet; `age:
- * null` only a row stored without one.
- */
 export const deleteLiftingResults = internalMutation({
   args: {
     keys: v.array(v.object({ eventId: v.string(), meet: v.string(), name: v.string(), age: v.optional(v.union(v.string(), v.null())) })),
@@ -240,37 +194,10 @@ export const deleteLiftingResults = internalMutation({
   },
 });
 
-/**
- * An event may lose at most this share of its stored results (and always
- * this many) in one prune without `allowShrink`: a corrected name or a
- * withdrawn result is a row or two, not a fifth of a meet.
- */
 const RESULT_PRUNE_LIMIT = { share: 0.1, min: 5 };
 
-/**
- * Rows one prune call deletes at most: each deletion rewrites its athlete's
- * history, as a batch of upserts does (`INGEST_BATCH` in the Sport80 sync),
- * so a retitled meet is pruned over several calls.
- */
 export const RESULT_PRUNE_BATCH = 200;
 
-/**
- * After a complete payload of an event's results was upserted: deletes the
- * event's stored rows that payload no longer has (a name Sport80 corrected,
- * a result withdrawn, rows under the meet's old title), through the same
- * path as every result write, so histories, summaries, views and search
- * follow. `keep` is the payload's rows, matched on the upsert's identity
- * (`resultKey`: meet, folded name, age category; `age` is required, so a
- * caller cannot leave it out and have every row with one deleted). Only
- * stored rows dated within SAME_EDITION_DAYS of the payload's are judged: a
- * row of another edition under the event id (#369) is not one this payload
- * dropped. A row
- * whose athlete is still in the payload under another meet title or age
- * category was only retitled; the rest count against RESULT_PRUNE_LIMIT,
- * past which nothing is deleted unless `allowShrink`. Deletes at most
- * RESULT_PRUNE_BATCH rows, dropped ones first (so a later call's guard sees
- * no larger share), and returns how many stale rows remain for the next call.
- */
 export const pruneEventResults = internalMutation({
   args: {
     eventId: v.string(),
@@ -283,9 +210,6 @@ export const pruneEventResults = internalMutation({
     const kept = new Set(keep.map(resultKey));
     const names = new Set(keep.map((row) => normalizeName(row.name)));
     const dates = [...new Set(keep.map((row) => row.date))];
-    // Only rows the Sport80 sync writes (USAW, not adaptive) of this
-    // edition: an imported row of another source, or of another edition, under
-    // the same event id is not its to delete.
     const stored = (
       await readAll(
         ctx.db
@@ -298,8 +222,6 @@ export const pruneEventResults = internalMutation({
     const stale = stored.filter((row) => !kept.has(resultKey(row)));
     const dropped = stale.filter((row) => !names.has(normalizeName(row.name)));
     const retitled = stale.filter((row) => names.has(normalizeName(row.name)));
-    // Judged against the event's rows less the retitled copies, which are
-    // its athletes counted twice.
     if (!allowShrink && exceedsShrink(dropped.length, stored.length - retitled.length, RESULT_PRUNE_LIMIT)) {
       throw new Error(
         `refusing to delete ${dropped.length} of event ${eventId}'s ${stored.length - retitled.length} stored results no longer in its Sport80 table ` +

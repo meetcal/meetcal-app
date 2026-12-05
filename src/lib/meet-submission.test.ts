@@ -107,7 +107,6 @@ describe('checkMeetSubmissionForm', () => {
     expect(error({ files: Array.from({ length: MAX_MEET_SUBMISSION_FILES + 1 }, (_, i) => pdf(`${i}.pdf`)) })).toBe('Add at most 10 files.');
     expect(error({ files: [pdf('notes.txt')] })).toMatch(/isn't a PDF/);
     expect(error({ files: [pdf('big.pdf', MAX_MEET_SUBMISSION_FILE_BYTES + 1)] })).toBe('big.pdf is larger than 20 MB.');
-    // Size unknown: the upload checks it.
     expect(error({ files: [pdf('big.pdf', null)] })).toBe('ok');
   });
 });
@@ -263,7 +262,6 @@ describe('sendMeetSubmission', () => {
     expect(deps.submit).not.toHaveBeenCalled();
     events.length = 0;
     await sendMeetSubmission('token', form([pdf('a.pdf'), pdf('b.pdf')]), null, uploaded, undefined, deps);
-    // Only the file that failed is uploaded again.
     expect(events).toEqual(['url', 'upload b.pdf', 'submit']);
   });
 
@@ -281,9 +279,7 @@ describe('sendMeetSubmission', () => {
     const { deps } = fakeDeps();
     const stored = new MeetCalApiError('failed', 400, JSON.stringify({ status: 400, error: 'file already submitted: a.pdf' }));
     deps.submit.mockRejectedValue(stored);
-    // Nothing reused: a real refusal.
     await expect(sendMeetSubmission('token', form([pdf('a.pdf')]), null, new Map(), undefined, deps)).rejects.toBe(stored);
-    // Reused from the attempt whose submit timed out: it was stored.
     await expect(sendMeetSubmission('token', form([pdf('a.pdf')]), null, new Map([[pdf('a.pdf').uri, 'id-a.pdf']]), undefined, deps)).resolves.toBeUndefined();
   });
 

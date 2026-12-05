@@ -68,9 +68,6 @@ const withAndroidSavedWidget = config => {
 
     application.receiver = application.receiver || [];
 
-    // The saved widget hides sessions once they start, so it also redraws when
-    // the clock or zone changes. Both broadcasts are exempt from Android 8's
-    // implicit-broadcast limits for manifest receivers.
     const clockChangeActions = [
       'android.intent.action.TIME_SET',
       'android.intent.action.TIMEZONE_CHANGED',
@@ -101,7 +98,6 @@ const withAndroidSavedWidget = config => {
       ];
       const existing = application.receiver.find(r => r?.$?.['android:name'] === receiverName);
       if (existing) {
-        // Keep a non-clean prebuild's receiver in step with the action list.
         existing['intent-filter'] = intentFilter;
         continue;
       }

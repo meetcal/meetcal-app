@@ -10,7 +10,6 @@ import {
 } from '../../convex/scrapers/parse/usamwResults';
 import { itemAt } from '../../convex/lib/json';
 
-/** A line of words at `y`, spaced out left to right; `*` marks a red (missed) attempt. */
 function line(y: number, texts: string[], xs?: number[]): PdfWord[] {
   return texts.map((text, i) => ({ text: text.replace(/\*$/, ''), x: xs ? itemAt(xs, i) : 20 + i * 40, y, isRed: text.endsWith('*') }));
 }
@@ -20,7 +19,6 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
     expect(normalizeResultName('GUNTHER Susan')).toBe('Susan Gunther');
     expect(normalizeResultName("O'NEIL MARY Anne (ADT2)")).toBe("Anne O'neil Mary");
     expect(normalizeResultName('SOLO')).toBeNull();
-    // A bare adaptive marker, before or after the name (#404).
     expect(normalizeResultName('FARROW Jason ADT2')).toBe('Jason Farrow');
     expect(normalizeResultName('ADT2 FARROW Jason')).toBe('Jason Farrow');
     expect(normalizeResultName('GILLSON Susan ADT')).toBe('Susan Gillson');
@@ -59,7 +57,6 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
   it('anchors the class table on the body weight past a stray lot or club number (#385)', () => {
     const page = [
       ...line(10, ['Age', 'Group', 'W65', 'Weight', 'Category', '77']),
-      // `5150` before the body weight: read by position, the age became the first snatch.
       ...line(20, ['1', '9', 'TRIVIZ', 'Dolores', 'USA', '5150', '74.50', '69', '40', '43', '46*', '48', '51*', '51*', '91']),
     ];
     const rows = parseUsamwResults([page], '2026 USA Masters Nationals', '2026-03-29');
@@ -72,7 +69,6 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
   it('rejects impossible rows with their PDF line, and refuses a PDF whose misses were not read (#385)', () => {
     const page = [
       ...line(10, ['Age', 'Group', 'M45', 'Weight', 'Category', '88']),
-      // A whole-number body weight with nothing to anchor on: every column read one place out.
       ...line(20, ['1', '3', 'MACARAEG', 'Frederick', 'USA', '12', '84', '48', '50', '53', '55', '65', '68', '70', '117']),
       ...line(30, ['2', '4', 'SMITH', 'John', 'USA', '87.5', '41', '100', '105*', '105', '130', '135', '140*', '240']),
     ];
@@ -87,7 +83,6 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
     ]);
     expect(anchored.missesUndetected).toBe(false);
 
-    // 2026 Pan American Masters: misses not printed red, so every attempt reads as made.
     const panAm = [
       ...line(10, ['Age', 'Group', 'M35', 'Weight', 'Category', '94']),
       ...line(20, ['1', '5', 'DIROCHE', 'Neiky', 'DOM', '93.20', '36', '125', '130', '137', '160', '170', '176', '307']),

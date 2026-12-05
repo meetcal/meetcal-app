@@ -65,7 +65,6 @@ describe('findSessionPlatform', () => {
   });
 });
 
-// #281: one weigh-in rule for every screen.
 describe('platformSessionTimes', () => {
   const session = { startTime: '9:00 AM', weighInTime: '7:00 AM' };
 
@@ -94,7 +93,6 @@ describe('platformSessionTimes', () => {
   });
 
   it("keeps a platform untimed rather than giving it the first platform's start", () => {
-    // Red published 9:00 (the session's start comes from its row); Blue has none.
     expect(
       platformSessionTimes(session, { platformStartTime: '', platformWeighInTime: '' }),
     ).toEqual({ startTime: '', weighInTime: '' });

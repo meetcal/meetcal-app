@@ -20,8 +20,6 @@ const fetchNames = jest.fn(
 let hook!: ReturnType<typeof useNameSuggestions>;
 function Harness() {
   const value = useNameSuggestions(fetchNames);
-  // Assigned after commit, not during render, so the test double stays
-  // within the rules of hooks; every read below happens after `act`.
   React.useEffect(() => {
     hook = value;
   });
@@ -81,8 +79,6 @@ describe('useNameSuggestions', () => {
     expect(fetchNames).not.toHaveBeenCalled();
   });
 
-  // Out-of-order answers: the older, slower request must not paint over the
-  // newer one.
   it('ignores an answer for a query the user has typed past', async () => {
     type('john');
     pauseTyping();
@@ -121,7 +117,6 @@ describe('useNameSuggestions', () => {
     });
     pauseTyping();
     expect(fetchNames).not.toHaveBeenCalled();
-    // afterEach unmounts again; give it a fresh tree.
     act(() => {
       tree = create(<Harness />);
     });
@@ -140,8 +135,6 @@ describe('useNameSuggestions', () => {
     expect(hook.loadingSuggestions).toBe(false);
   });
 
-  // A stale failure is as out of order as a stale success: it must not wipe
-  // the newer query's names or stop its spinner early.
   it('ignores a failure for a query the user has typed past', async () => {
     type('john');
     pauseTyping();
@@ -151,7 +144,6 @@ describe('useNameSuggestions', () => {
     pauseTyping();
     expect(fetchNames).toHaveBeenCalledTimes(3);
 
-    // Older request fails while the newest is still in flight: spinner stays.
     await act(async () => {
       pending.find((p) => p.query === 'john')!.reject(new Error('timeout'));
     });
@@ -160,7 +152,6 @@ describe('useNameSuggestions', () => {
     await answer('john smit', ['John Smith']);
     expect(hook.suggestions).toEqual(['John Smith']);
 
-    // Older request fails after the newest painted: its names stay.
     await act(async () => {
       pending.find((p) => p.query === 'john smi')!.reject(new Error('late'));
     });

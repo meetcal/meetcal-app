@@ -1,4 +1,3 @@
-// Lives outside app/: Expo Router turns every file under app/ into a route.
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
@@ -124,7 +123,6 @@ async function render(): Promise<ReactTestRenderer> {
 }
 
 function updateButton(tree: ReactTestRenderer) {
-  // The filter rows are pressable too; only the update button sets `disabled`.
   return itemAt(
     tree.root.findAll(
       (node) => typeof node.props.onPress === "function" && typeof node.props.disabled === "boolean",
@@ -133,7 +131,6 @@ function updateButton(tree: ReactTestRenderer) {
   );
 }
 
-/** The qualifying-totals filter modal's apply, as the user would tap it. */
 async function applyQualifyingTotals(filters: Record<string, string>) {
   await act(async () => {
     itemAt(mockModals, -3).onApplyFilters(filters);
@@ -160,7 +157,6 @@ it("is behind the subscription gate, returning here after the paywall", async ()
 
 it("writes the widgets when the data loaded", async () => {
   const tree = await render();
-  // The background commit writes the stored filters once.
   expect(syncDataWidgets).toHaveBeenCalledTimes(1);
 
   await applyQualifyingTotals({ event: "Nationals", gender: "Men", ageGroup: "Senior" });
@@ -170,8 +166,6 @@ it("writes the widgets when the data loaded", async () => {
 
 describe("when the widget data failed to load", () => {
   beforeEach(() => {
-    // `useMutableResource` sets `error` only with nothing cached, leaving the
-    // data at its empty initial value.
     mockResources = {
       ...mockLoaded,
       totals: { data: {}, isInitialLoading: false, error: "Couldn't load qualifying totals" },

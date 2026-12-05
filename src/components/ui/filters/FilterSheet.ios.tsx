@@ -3,12 +3,6 @@ import React from "react";
 import { Modal, StyleSheet, View } from "react-native";
 import type { FilterSheetProps } from "./FilterSheet";
 
-/**
- * iOS filter sheet: a native `pageSheet`, so UIKit owns swipe-to-dismiss
- * (including pulling down from the top of the scroll body) and reports it
- * through `onRequestClose`. On iPhone Duo's wide inner display UIKit shows it
- * as a centered form sheet instead of a full-width slab.
- */
 const FilterSheet: React.FC<FilterSheetProps> = ({
   visible,
   onClose,

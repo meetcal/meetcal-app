@@ -1,8 +1,3 @@
-/**
- * What the attempt estimator shows while and after it loads: cached estimates
- * straight away with the network refresh behind them, and an empty or error
- * state with Retry instead of a bare disclaimer card.
- */
 import React from "react";
 import { Animated, Pressable, ScrollView, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -15,12 +10,10 @@ import { getAllCachedLiftingResultsForAthletes } from "@/lib/database/athlete-hi
 import { getSessionAthletesFromMeetCache } from "@/lib/database/session-roster-cache";
 import { isNetworkAvailable } from "@/lib/networkUtils";
 
-// See attempt-estimator-route.test.tsx: charge the lazy getters to the file.
 void [Animated, Pressable, ScrollView];
 
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 let mockParams = { meet: "test-meet", sessionNumber: "1", platform: "Red" };
-// Gating is covered by premium-screens-gated.test.tsx; this file tests the content.
 jest.mock("@/components/ui/SubscriptionGate", () => ({
   SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -152,9 +145,6 @@ describe("attempt estimator states", () => {
     act(() => tree.unmount());
   });
 
-  // Regression (#313): an empty answer replaced estimates painted from the
-  // downloaded session with "No athletes in this session", while the Start
-  // List kept the same roster.
   it("keeps cached estimates when the refresh answers with no athletes", async () => {
     jest.mocked(getSessionAthletesFromMeetCache).mockResolvedValue([athlete("Cached Lifter")]);
     jest.mocked(fetchAthletesWithSession).mockResolvedValue([]);
@@ -180,8 +170,6 @@ describe("attempt estimator states", () => {
   });
 
   it("never lets the previous session's refresh land after a session change", async () => {
-    // Session 1 paints from cache and its refresh hangs; the user moves to
-    // session 2 before it answers.
     jest.mocked(getSessionAthletesFromMeetCache).mockImplementation(async (_meet, session) =>
       session === 1 ? [athlete("Session One Cached")] : [],
     );

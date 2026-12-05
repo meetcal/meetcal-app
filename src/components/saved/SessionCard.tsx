@@ -22,7 +22,6 @@ const SessionCard = React.memo<SessionCardProps>(
   }) => {
     const colors = useAppColors();
 
-    // Ensure meet is defined before using it
     const meet = item.meet || selectedMeet;
     if (!meet || !isMeetName(meet, allowedMeetNames)) {
       console.warn(
@@ -39,14 +38,8 @@ const SessionCard = React.memo<SessionCardProps>(
       ?.get(makeLookupKey(sessionNumber, platform));
     const weightClass = lookup?.weightClass || item.weightClass || "";
     const startTime = lookup?.startTime || item.startTime || "";
-    // The schedule's weigh-in (published, else start minus 2 h); without a
-    // timed row, the saved pair, which was resolved by the same rule.
     const weighInTime =
       lookup?.weighInTime || resolveWeighInTime(item.startTime, item.weighInTime);
-    // `new Date(`${date}T12:00:00`)` is *device*-local noon; rendering that in
-    // the meet's timezone flips the calendar day whenever the two zones are
-    // more than 12 hours apart. Anchor at noon UTC and read it back in UTC:
-    // in the meet's zone it is the next day from UTC+12 (Auckland) eastward.
     const dateAnchor = meetCalendarDateAnchor(item.date);
     const displayDate =
       lookup?.displayDate ||
@@ -59,7 +52,6 @@ const SessionCard = React.memo<SessionCardProps>(
           })
         : "Date TBD");
 
-    // Labelled with the zone at this session's own date.
     const timeZoneAbbr = meetTimeZoneLabel(meetZone, lookup?.fullDate || item.date);
     const formatTime = (time: string) => {
       if (!time) return "TBD";
@@ -77,7 +69,6 @@ const SessionCard = React.memo<SessionCardProps>(
         onPress={() => onPress(item)}
       >
         <ThemedText style={[styles.sessionTitle, { color: colors.text }]}>
-          {/* Use displayDate derived from schedule map */}
           Session 
 {' '}
 {sessionNumber}
@@ -143,7 +134,6 @@ const SessionCard = React.memo<SessionCardProps>(
           </ThemedText>
         </View>
 
-        {/* Display athlete names if available (saved from start list) */}
         {item.athleteNames &&
           Array.isArray(item.athleteNames) &&
           item.athleteNames.length > 0 && (
@@ -187,7 +177,6 @@ more
             </View>
           )}
 
-        {/* For backward compatibility with old saved sessions */}
         {!item.athleteNames && item.athleteName && (
           <View
             style={[styles.athleteContainer, { borderTopColor: colors.border }]}
@@ -205,7 +194,6 @@ more
           </View>
         )}
 
-        {/* Display notes if available */}
         {item.notes && item.notes.length > 0 && (
           <View
             style={[styles.notesContainer, { borderTopColor: colors.border }]}

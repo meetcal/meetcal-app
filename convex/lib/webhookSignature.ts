@@ -1,24 +1,12 @@
 import { bytesToBase64 } from './base64';
 import { sha256Hex } from './tokens';
 
-/**
- * Verifies a Svix-signed webhook, as Clerk sends them
- * (https://docs.svix.com/receiving/verifying-payloads/how-manual): the
- * `svix-signature` header holds space-separated `v1,<base64>` signatures,
- * each an HMAC-SHA256 of `${svix-id}.${svix-timestamp}.${body}` keyed with
- * the base64 secret after `whsec_`. A timestamp further than
- * WEBHOOK_TOLERANCE_S from now is refused, so a captured request cannot be
- * replayed later. Web Crypto only, so it runs in Convex's default runtime.
- */
-
-/** How far a webhook's timestamp may be from the server's clock. */
 export const WEBHOOK_TOLERANCE_S = 5 * 60;
 
 export type WebhookHeaders = { id: string | null; timestamp: string | null; signature: string | null };
 
 export type WebhookVerdict = { ok: true } | { ok: false; reason: string };
 
-/** The verdict's reason when the configured secret cannot be decoded (a deployment fault, not the request's). */
 export const UNREADABLE_SECRET = 'unreadable webhook secret';
 
 function base64ToBytes(text: string): Uint8Array<ArrayBuffer> {
@@ -28,7 +16,6 @@ function base64ToBytes(text: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-/** Equal strings, compared in time that does not depend on where they differ. */
 export function constantTimeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;

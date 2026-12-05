@@ -7,7 +7,6 @@ import {
 
 const ONBOARDING_COMPLETED_KEY = "@onboarding_completed";
 
-/** Pages in `OnboardingView`; the last asks for calendar and notification access. */
 export const ONBOARDING_PAGE_COUNT = 9;
 
 export async function checkOnboardingComplete(): Promise<boolean> {
@@ -28,7 +27,6 @@ export async function resetOnboarding(): Promise<void> {
   }
 }
 
-/** Record `version`'s "What's New" announcement as seen. */
 export async function markVersionAnnouncementSeen(
   version: string = CURRENT_VERSION,
 ): Promise<void> {
@@ -42,12 +40,6 @@ export async function markVersionAnnouncementSeen(
   }
 }
 
-/**
- * Onboarding is finished (Done, or backed out of on the last page). The
- * current version's "What's New" is marked seen with it: on a fresh install
- * it described changes to an app the user had never used, and it stacked a
- * second modal on top of onboarding.
- */
 export async function completeOnboarding(): Promise<void> {
   await AsyncStorage.setItem(ONBOARDING_COMPLETED_KEY, "true");
   try {
@@ -57,11 +49,6 @@ export async function completeOnboarding(): Promise<void> {
   }
 }
 
-/**
- * Where Skip (and Android back) goes from `page`: the tour jumps to the last
- * page, which explains the permission prompts; back on the last page leaves
- * onboarding without prompting.
- */
 export function onboardingSkipAction(page: number): { kind: "page"; page: number } | { kind: "finish" } {
   return page < ONBOARDING_PAGE_COUNT
     ? { kind: "page", page: ONBOARDING_PAGE_COUNT }

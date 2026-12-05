@@ -3,6 +3,8 @@ mod device_login;
 mod kept_answers;
 mod meet_submissions;
 mod pass;
+#[cfg(test)]
+mod properties;
 mod schedule_builder;
 #[cfg(test)]
 mod tests;

@@ -1,34 +1,21 @@
-//! A search field with a suggestion list, following the WAI-ARIA combobox
-//! pattern (<https://www.w3.org/WAI/ARIA/apg/patterns/combobox/>): the input
-//! keeps focus, Up and Down move through the suggestions, Enter picks the
-//! highlighted one (or submits the form when none is), and Escape closes the
-//! list. The athlete and meet searches both use it (#212).
-
 use leptos::ev::KeyboardEvent;
 use leptos::prelude::*;
 
-/// What the suggestion list has to show.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Suggestions {
-    /// Nothing to suggest yet (the input is too short); the list is closed.
     Idle,
     Searching,
     Ready(Vec<String>),
     Failed,
 }
 
-/// The words the combobox uses for its suggestions.
 #[derive(Clone, Copy)]
 pub(crate) struct SuggestionCopy {
-    /// The listbox's accessible name, such as "Athlete suggestions".
     pub list_label: &'static str,
-    /// Shown when a search found nothing, such as "No matching athletes".
     pub no_matches: &'static str,
-    /// Shown when the suggestions couldn't load.
     pub failed: &'static str,
 }
 
-/// A key the combobox acts on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Key {
     Down,
@@ -49,9 +36,6 @@ impl Key {
     }
 }
 
-/// The highlighted option after `key`, out of `count` options. Up and Down
-/// wrap around; with nothing highlighted, Down starts at the first option and
-/// Up at the last.
 fn next_active(active: Option<usize>, count: usize, key: Key) -> Option<usize> {
     if count == 0 {
         return None;
@@ -65,7 +49,6 @@ fn next_active(active: Option<usize>, count: usize, key: Key) -> Option<usize> {
     }
 }
 
-/// The live-region announcement for `suggestions`.
 fn announcement(suggestions: &Suggestions, copy: SuggestionCopy) -> String {
     match suggestions {
         Suggestions::Idle => String::new(),
@@ -89,23 +72,14 @@ pub(crate) fn Combobox(
     placeholder: &'static str,
     #[prop(into)] input_class: String,
     #[prop(into)] wrapper_class: String,
-    /// The class of the dropdown under the input.
     list_class: &'static str,
     #[prop(default = false)] required: bool,
     #[prop(into)] value: Signal<String>,
     #[prop(into)] suggestions: Signal<Suggestions>,
     copy: SuggestionCopy,
-    /// Called with the input's text after every edit.
-    #[prop(into)]
-    on_input: Callback<String>,
-    /// Called with the suggestion the user picked.
-    #[prop(into)]
-    on_select: Callback<String>,
-    /// Called when the list closes without a pick (Escape, Enter, or focus
-    /// leaving the field). An owner that searches should stop any pending
-    /// search here, so a late answer can't reopen the list.
-    #[prop(into)]
-    on_dismiss: Callback<()>,
+    #[prop(into)] on_input: Callback<String>,
+    #[prop(into)] on_select: Callback<String>,
+    #[prop(into)] on_dismiss: Callback<()>,
 ) -> impl IntoView {
     let listbox_id = format!("{input_id}-suggestions");
     let option_id = move |index: usize| format!("{input_id}-option-{index}");
@@ -121,7 +95,6 @@ pub(crate) fn Combobox(
     let popup_shown = move || open.get() && suggestions.with(|state| *state != Suggestions::Idle);
     let list_shown = move || popup_shown() && !options().is_empty();
 
-    // A new answer starts with nothing highlighted.
     Effect::new(move |_| {
         suggestions.track();
         set_active.set(None);
@@ -165,7 +138,6 @@ pub(crate) fn Combobox(
                         event.prevent_default();
                         select(option);
                     }
-                    // Nothing highlighted: the form submits as usual.
                     None => dismiss(),
                 }
             }
@@ -227,7 +199,6 @@ pub(crate) fn Combobox(
                                         aria-selected=move || {
                                             if active.get() == Some(index) { "true" } else { "false" }
                                         }
-                                        // Keep focus in the input, so picking doesn't blur it.
                                         on:mousedown=|event| event.prevent_default()
                                         on:click=move |_| select(picked.clone())
                                     >

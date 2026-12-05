@@ -77,7 +77,6 @@ describe("splash gate", () => {
       splash_hidden_ms: 400,
       splash_hide_reason: "screen",
     });
-    // The cap timer is gone, and nothing hides it again.
     expect(pendingTimers()).toBe(0);
     gate.showOverlay();
     gate.setRoute(false);
@@ -116,7 +115,6 @@ describe("splash gate", () => {
     deepLink.gate.arm(deepLink.hide);
     deepLink.gate.setRoute(false);
     expect(deepLink.hide).toHaveBeenCalledTimes(1);
-    // The linked route is the launch's first screen.
     expect(deepLink.timing.properties()).toMatchObject({
       outcome: "other-route",
       first_screen_ms: 0,
@@ -147,7 +145,6 @@ describe("splash gate", () => {
     gate.setRoute(false);
     gate.showOverlay();
     expect(gate.isHidden()).toBe(false);
-    // Armed later, it sees what already happened.
     gate.arm(hide);
     expect(hide).toHaveBeenCalledTimes(1);
   });

@@ -5,25 +5,8 @@ import { isMeetCalToken, meetcalTokenIssuer } from './lib/access';
 import { parseSigningJwk, publicJwk, signJwt } from './lib/jwt';
 import { apiError } from './lib/validation';
 
-/**
- * MeetCal-issued sign-in tokens, for the clients that cannot hold a Clerk
- * session: the CLI (`meetcal login`) and Siri's App Intents. A signed-in
- * Clerk user asks for one (`issue`); it is an ES256 JWT this deployment
- * signs, with the user's Clerk id as `sub`, and Convex accepts it as a second
- * auth provider (`convex/auth.config.ts`). Premium queries honour it only
- * while its `api_tokens` row exists (`convex/lib/access.ts`), so `revoke` and
- * account deletion end it before it expires. It reads premium data and
- * nothing else: saved sessions and preferences still need a Clerk session
- * (`convex/users.ts`).
- *
- * Needs `MEETCAL_TOKEN_SIGNING_KEY`: `bun scripts/generate-token-signing-key.ts`.
- */
-
-/** How long a token lasts. The client signs in again after this. */
 export const API_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
-/** The audience every MeetCal-issued token carries; `auth.config.ts` requires it. */
 export const API_TOKEN_AUDIENCE = 'meetcal';
-/** Tokens one user may hold at once; issuing another deletes the oldest. */
 export const MAX_API_TOKENS_PER_USER = 20;
 
 const client = v.union(v.literal('cli'), v.literal('siri'));
@@ -53,7 +36,6 @@ export const record = internalMutation({
 
 export type IssuedToken = { token: string; tokenId: string; expiresAt: number };
 
-/** Whether this deployment can sign tokens: its signing key and issuer are set. */
 export function tokensConfigured(): boolean {
   return parseSigningJwk(process.env.MEETCAL_TOKEN_SIGNING_KEY) !== null && meetcalTokenIssuer() !== undefined;
 }
@@ -87,11 +69,6 @@ export async function mintApiToken(ctx: Pick<ActionCtx, 'runMutation'>, userId: 
   return issued;
 }
 
-/**
- * A new token for the signed-in Clerk user. Answers `{ token, tokenId,
- * expiresAt }`. A MeetCal-issued token cannot issue another, so a leaked one
- * cannot keep itself alive.
- */
 export const issue = action({
   args: { client },
   handler: async (ctx, args): Promise<IssuedToken> => {
@@ -101,12 +78,6 @@ export const issue = action({
   },
 });
 
-/**
- * Ends a token. Called with a MeetCal-issued token, ends that token (the
- * CLI's `logout`) whatever `tokenId` says; with a Clerk session, ends the
- * user's token `tokenId` (Siri's, on sign-out). Ending a token that is
- * already gone is not an error.
- */
 export const revoke = mutation({
   args: { tokenId: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -123,12 +94,6 @@ export const revoke = mutation({
   },
 });
 
-/**
- * Ends every CLI token of the signed-in Clerk user, and turns down any login
- * they approved whose token the CLI has not collected yet: the way back after
- * approving a login by mistake. Siri's token is left alone. Answers how many
- * tokens were ended.
- */
 export const revokeAllCli = mutation({
   args: {},
   handler: async (ctx) => {
@@ -153,7 +118,6 @@ export const revokeAllCli = mutation({
   },
 });
 
-/** Whether the token `tokenId` is still `userId`'s: not revoked, not replaced. */
 export const isLive = internalQuery({
   args: { tokenId: v.string(), userId: v.string() },
   handler: async (ctx, { tokenId, userId }) => {
@@ -165,10 +129,8 @@ export const isLive = internalQuery({
   },
 });
 
-/** `GET /.well-known/jwks.json`: the public key Convex verifies MeetCal-issued tokens with. */
 export const jwks = httpAction(async () => {
   const key = parseSigningJwk(process.env.MEETCAL_TOKEN_SIGNING_KEY);
-  // An empty set is not cached, so tokens verify as soon as the key is set.
   return new Response(JSON.stringify({ keys: key ? [publicJwk(key)] : [] }), {
     status: 200,
     headers: { 'Content-Type': 'application/json', 'Cache-Control': key ? 'public, max-age=3600' : 'no-store' },

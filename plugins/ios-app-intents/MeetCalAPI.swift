@@ -1,24 +1,6 @@
-//
-//  MeetCalAPI.swift
-//  MeetCal App Intents
-//
-//  Minimal async URLSession client for MeetCal's Convex queries, called through
-//  Convex's HTTP API (`POST <deployment>/api/query`). The queries are the ones
-//  lib/api/meetcal-api.ts calls and answer the same JSON the old REST routes
-//  did, so the response models are unchanged. Only the fields the intents use
-//  are decoded; unknown fields are ignored so server additions never break it.
-//
-//  Premium queries carry the shared access pass (docs/backend.md, "Premium
-//  data"), fetched with the MeetCal-issued token the app stores for Siri
-//  (`SiriToken`, lib/siri-token.ts). `PremiumGate` in Intents.swift still
-//  decides what the intents show.
-//
-
 import Foundation
 import CryptoKit
 import Security
-
-// MARK: - Response models (decode-what-you-need)
 
 struct APIMeet: Decodable {
     let id: String?
@@ -120,9 +102,6 @@ struct APIYearBests: Decodable {
     let best_cj: Double?
     let best_total: Double?
 
-    /// `results:bests` answers every requested name, with zeros for a name it
-    /// has no results for in the window (a typo, a lifter who has not
-    /// competed lately). Zeros are "no bests", never a 0 kg best.
     var hasAnyBest: Bool {
         [best_snatch, best_cj, best_total].contains { ($0 ?? 0) > 0 }
     }
@@ -179,14 +158,9 @@ enum APIDateFormat {
     }
 }
 
-/// Calendar-day labels for the schedule. A `YYYY-MM-DD` meet date is a
-/// calendar date, so it is parsed and formatted in UTC on both sides: the
-/// device zone never moves it to the day before.
 enum APIDayFormat {
     private static let utc = TimeZone(identifier: "UTC") ?? TimeZone(secondsFromGMT: 0) ?? .current
 
-    /// "Sat, Jun 20" for `2026-06-20`; nil for anything that is not a date
-    /// ("TBD", empty).
     static func short(_ iso: String?) -> String? {
         guard let iso, iso.count >= 10 else { return nil }
         let input = DateFormatter()
@@ -202,13 +176,7 @@ enum APIDayFormat {
     }
 }
 
-/// Session clock times as the app shows them. `meets:schedule` sends times
-/// as stored ("14:00:00"); the app formats them through `formatApiTime`
-/// (lib/api/meetcal-api.ts) and `parseClockTime` (utils/timezone.ts), and
-/// this accepts the same shapes: `H:MM`, `H:MM:SS`, `h:mm AM` and
-/// `h:mm:ss PM`. Wall-clock text only, never a `Date`, so no zone applies.
 enum APITimeFormat {
-    /// "2:00 PM" for "14:00:00"; anything unreadable as sent.
     static func display(_ raw: String) -> String {
         let input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let (hour, minute) = parse(input) else { return input }
@@ -217,7 +185,6 @@ enum APITimeFormat {
         return "\(displayHour):\(minute < 10 ? "0" : "")\(minute) \(period)"
     }
 
-    /// Hour (0-23) and minute, or nil when `input` is not a clock time.
     static func parse(_ input: String) -> (hour: Int, minute: Int)? {
         var text = input.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         var period: String?
@@ -244,42 +211,23 @@ enum APITimeFormat {
     }
 }
 
-// MARK: - Request bodies
-
-/// `accessPass:pass`'s answer: the pass, and when to ask for the next (ms).
 struct APIAccessPass: Decodable {
     let pass: String
     let rotatesAt: Double
 }
 
-/// `entitlements:refresh`'s answer: whether the server found a subscription.
 struct APIEntitlement: Decodable {
     let active: Bool
 }
 
-// MARK: - Siri's sign-in token
-
-/// The MeetCal-issued token (`apiTokens:issue`, 90 days) the app keeps in the
-/// keychain for Siri while a subscriber is signed in, and deletes when they
-/// sign out (lib/siri-token.ts). Used only to fetch the access pass: it is
-/// never sent with a data query.
 struct SiriToken: Decodable {
     let token: String
     let tokenId: String
-    /// Milliseconds since 1970.
     let expiresAt: Double
 
-    /// Where expo-secure-store saves the item: an item without biometric
-    /// protection goes under the service `<keychainService>:no-auth`, with
-    /// the key, as UTF-8 data, for its account. `SIRI_TOKEN_KEYCHAIN_SERVICE`
-    /// and `SIRI_TOKEN_KEY` in lib/siri-token.ts; a test keeps them equal.
     static let service = "meetcal.siri:no-auth"
     static let account = "siri_api_token"
 
-    /// The stored token; nil when there is none (signed out, not a
-    /// subscriber, the app has not run since updating) or it has expired.
-    /// The intents run in the app's process, so the item is the app's own;
-    /// it is readable once the phone has been unlocked after starting.
     static func stored(now: Date = Date()) -> SiriToken? {
         var query = itemQuery
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -294,10 +242,6 @@ struct SiriToken: Decodable {
         return stored
     }
 
-    /// Deletes the stored token if it is still `tokenId`. For a token the
-    /// server no longer accepts (revoked, or signed with a replaced key): the
-    /// app issues a new one the next time it opens, as it does when none is
-    /// stored. A token the app has replaced meanwhile is left alone.
     static func discard(tokenId: String) {
         guard stored()?.tokenId == tokenId else { return }
         _ = SecItemDelete(itemQuery as CFDictionary)
@@ -312,23 +256,13 @@ struct SiriToken: Decodable {
     }
 }
 
-// MARK: - History cutoff
-
-/// History-window cutoff dates. Mirrors `getHistoryCutoffDate(years)` and the
-/// `YEAR_BESTS_YEARS` constant in utils/dateTime.ts; change them together so
-/// Siri and the app ask the API for the same window.
 enum HistoryCutoff {
-    /// `YEAR_BESTS_YEARS` in utils/dateTime.ts.
     static let yearBestsYears = 1
 
-    /// The `YYYY-MM-DD` cutoff `years` before `now`: today's UTC calendar date
-    /// with the year reduced, exactly as the JS
-    /// `Date.UTC(y - years, m, d).toISOString().split("T")[0]` computes it.
     static func date(yearsAgo years: Int, now: Date = Date()) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC") ?? TimeZone(secondsFromGMT: 0) ?? .current
         let today = calendar.dateComponents([.year, .month, .day], from: now)
-        // A Gregorian calendar always fills the components it was asked for.
         return format(
             year: (today.year ?? 1970) - years,
             month: today.month ?? 1,
@@ -336,10 +270,6 @@ enum HistoryCutoff {
         )
     }
 
-    /// Formats a calendar date the way JS `Date.UTC` normalizes it. The only
-    /// out-of-range input a real "today" can produce is Feb 29 in a non-leap
-    /// target year, which `Date.UTC` rolls forward to Mar 1 (not back to
-    /// Feb 28, as `Calendar.date(byAdding:)` would).
     static func format(year: Int, month: Int, day: Int) -> String {
         var month = month
         var day = day
@@ -357,23 +287,16 @@ enum HistoryCutoff {
     }
 }
 
-// MARK: - Client
-
 enum MeetCalAPIError: Error {
     case badStatus(Int)
     case invalidURL
-    /// Convex's answer could not be read.
     case queryFailed
-    /// The function ran and failed: the status our functions put in its
-    /// `errorData` (`{ status, error }`), when there is one.
     case functionFailed(status: Int?)
 }
 
 actor MeetCalAPI {
     static let shared = MeetCalAPI()
 
-    /// The Convex deployment, from the `MeetCalConvexURL` Info.plist key that
-    /// app.config.js fills from `EXPO_PUBLIC_CONVEX_URL`; production otherwise.
     private let convexURL: URL = {
         let configured = (Bundle.main.infoDictionary?["MeetCalConvexURL"] as? String ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -381,14 +304,10 @@ actor MeetCalAPI {
             ?? URL(string: "https://disciplined-hare-790.convex.cloud")!
     }()
     private let session: URLSession
-    private let ttl: TimeInterval = 300 // ~5 minutes
+    private let ttl: TimeInterval = 300
 
-    // In-memory cache: request key -> (timestamp, raw data)
     private var memoryCache: [String: (Date, Data)] = [:]
 
-    /// The Convex functions that answer premium data: `PREMIUM_FUNCTIONS` in
-    /// convex/lib/access.ts (a test in convex-tests/access.test.ts keeps the
-    /// lists equal). Calls to these carry the shared access pass.
     static let premiumFunctions: Set<String> = [
         "reference:records",
         "reference:standards",
@@ -417,24 +336,14 @@ actor MeetCalAPI {
         "meets:packageForMeet",
     ]
 
-    /// A pass, the token it was fetched with, and until when to use it before
-    /// asking for the next (seconds since 1970).
     private struct HeldPass: Codable {
         let pass: String
         let until: TimeInterval
         let tokenId: String
     }
 
-    /// The least time a pass is held, whatever its `rotatesAt` says: a clock
-    /// running ahead must not turn every read into a pass fetch. The server
-    /// accepts a pass for a day after it rotates. `ACCESS_PASS_MIN_HOLD_MS`
-    /// in lib/api/premium-queries.ts.
     private static let passMinHold: TimeInterval = 300
-    /// After a pass could not be had, how long premium reads go without
-    /// asking again. `ACCESS_PASS_RETRY_AFTER_MS` in lib/api/premium-queries.ts.
     private static let passRetryAfter: TimeInterval = 30
-    /// The held pass, kept across the launches between Siri invocations in
-    /// the app's own defaults (the widgets never need it).
     private static let heldPassKey = "meetcalAccessPass"
 
     private var heldPass: HeldPass?
@@ -442,7 +351,6 @@ actor MeetCalAPI {
     private var passFetch: Task<HeldPass?, Never>?
     private var skipPassUntil = Date.distantPast
 
-    /// Persisted answers, one file per request (see "TTL cache" below).
     private let cacheDirectory: URL?
 
     private init() {
@@ -453,11 +361,7 @@ actor MeetCalAPI {
         self.cacheDirectory = Self.makeCacheDirectory()
     }
 
-    // MARK: Public endpoints
-
     func meets() async throws -> [APIMeet] {
-        // `meets:list` takes the time its upcoming window is measured from,
-        // rounded down to the hour as the app sends it, so answers share a cache.
         let hourMs = 3_600_000.0
         let now = (Date().timeIntervalSince1970 * 1000 / hourMs).rounded(.down) * hourMs
         return try await query("meets:list", args: ["now": now])
@@ -498,15 +402,7 @@ actor MeetCalAPI {
         try await query("reference:intlRankings")
     }
 
-    // MARK: Core request
-
-    /// Runs a Convex query and decodes its answer. Large answers arrive as
-    /// JSON text (`{ "json": "…" }`, or `{ "etag": …, "json": "…" }` from the
-    /// revalidating queries); that text is the payload. Any other value is
-    /// re-encoded and decoded directly.
     private func query<T: Decodable>(_ path: String, args: [String: Any] = [:]) async throws -> T {
-        // Sorted keys: the same request always hits the same cache key. The
-        // pass is not part of it: every pass gets the same answer.
         let bodyData = try Self.requestBody(path, args: args)
         let cacheKey = "convex \(String(decoding: bodyData, as: UTF8.self))"
         let data: Data
@@ -524,14 +420,11 @@ actor MeetCalAPI {
         return try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
     }
 
-    /// Whether a call reads premium data. `results:search` does only with
-    /// dates: name suggestions are public.
     static func isPremiumCall(_ path: String, args: [String: Any]) -> Bool {
         guard premiumFunctions.contains(path) else { return false }
         return path != "results:search" || (args["startDate"] != nil && args["endDate"] != nil)
     }
 
-    /// `args` with the access pass added, when there is one.
     private static func adding(pass: String?, to args: [String: Any]) -> [String: Any] {
         guard let pass else { return args }
         var withPass = args
@@ -539,10 +432,6 @@ actor MeetCalAPI {
         return withPass
     }
 
-    /// Runs a query. A premium one carries the access pass when Siri can get
-    /// one, and goes without it otherwise (answered while the server only
-    /// logs such reads). Refused for its pass (status 401 or 403), it is sent
-    /// once more with a new pass, as the app does.
     private func fetch(_ path: String, args: [String: Any], bodyData: Data) async throws -> Data {
         guard Self.isPremiumCall(path, args: args) else { return try await post(bodyData) }
         guard let token = SiriToken.stored() else {
@@ -560,15 +449,6 @@ actor MeetCalAPI {
         }
     }
 
-    // MARK: Access pass
-
-    /// The pass a premium read should carry, for `token`'s user. The held one
-    /// is used until it is due for renewal, and past that (the server still
-    /// accepts it for a day) while a new one cannot be had; otherwise one is
-    /// fetched, once for all the reads waiting on it. `retry` is a read the
-    /// server refused for its pass (`refused`, or none): a refused pass is
-    /// dropped, unless another read already replaced it, and a new one
-    /// fetched. As `accessPassFor` in lib/api/premium-queries.ts.
     private func accessPass(for token: SiriToken, refused: String? = nil, retry: Bool = false) async -> String? {
         if !loadedHeldPass {
             loadedHeldPass = true
@@ -594,7 +474,6 @@ actor MeetCalAPI {
         return fetched?.pass ?? heldPass?.pass
     }
 
-    /// Fetches a pass and holds it, or waits `passRetryAfter` before the next try.
     private func fetchPass(with token: SiriToken) async -> HeldPass? {
         let fetched = await requestPass(with: token)
         if let fetched {
@@ -607,23 +486,13 @@ actor MeetCalAPI {
         return fetched
     }
 
-    /// `accessPass:pass` with Siri's token. The server answers 403 when it
-    /// knows of no active subscription (RevenueCat's webhook lands after a
-    /// purchase, and never came for lifetime purchases made before it
-    /// existed); then it is asked to check RevenueCat now
-    /// (`entitlements:refresh`) and, if it finds the subscription, asked once
-    /// more. A 401 means the server no longer accepts the token (revoked, or
-    /// its signing key replaced): it is deleted, so the app issues a new one.
-    /// Nil when there is no pass to be had.
     private func requestPass(with token: SiriToken) async -> HeldPass? {
         do {
             return try await passAnswer(with: token)
         } catch MeetCalAPIError.functionFailed(let status) where status == 401 {
-            // Revoked: the token verifies, but its `api_tokens` row is gone.
             SiriToken.discard(tokenId: token.tokenId)
             return nil
         } catch MeetCalAPIError.badStatus(401) {
-            // Convex could not verify the token at all (a replaced signing key).
             SiriToken.discard(tokenId: token.tokenId)
             return nil
         } catch MeetCalAPIError.functionFailed(let status) where status == 403 {
@@ -650,7 +519,6 @@ actor MeetCalAPI {
         return HeldPass(pass: answer.pass, until: until, tokenId: token.tokenId)
     }
 
-    /// Drops the held pass: signed out, another user's, or refused.
     private func forgetPass() {
         if heldPass != nil || !loadedHeldPass { Self.persist(nil) }
         heldPass = nil
@@ -670,13 +538,6 @@ actor MeetCalAPI {
         }
     }
 
-    // MARK: HTTP
-
-    /// POSTs a function call to Convex (`api/query`, or `api/action`) and
-    /// returns the answer's JSON payload. `token` signs the call: only the
-    /// pass and entitlement calls carry one, never a data query. A function
-    /// that ran and failed (Convex answers 560, or 200) throws
-    /// `functionFailed` with the status in its `errorData`.
     private func post(_ bodyData: Data, endpoint: String = "api/query", token: String? = nil) async throws -> Data {
         var request = URLRequest(url: convexURL.appendingPathComponent(endpoint))
         request.httpMethod = "POST"
@@ -706,13 +567,6 @@ actor MeetCalAPI {
         return try JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed])
     }
 
-    // MARK: TTL cache (memory + files)
-
-    /// The persisted layer lives in files under the App Group's
-    /// `Library/Caches`, not in its `UserDefaults`. Every widget timeline
-    /// loads that suite whole into a memory-limited extension, and one roster
-    /// answer for a national meet is about 0.5 MB. Caches is also purgeable
-    /// by the system, which suits a five-minute cache.
     private static func makeCacheDirectory() -> URL? {
         let fileManager = FileManager.default
         let base = fileManager
@@ -730,7 +584,6 @@ actor MeetCalAPI {
         }
     }
 
-    /// A request key's file: its SHA-256, so any key is a safe file name.
     private func cacheFileURL(for key: String) -> URL? {
         guard let cacheDirectory else { return nil }
         let digest = SHA256.hash(data: Data(key.utf8))
@@ -742,8 +595,6 @@ actor MeetCalAPI {
         if let (ts, data) = memoryCache[key], Date().timeIntervalSince(ts) < ttl {
             return data
         }
-        // Fall back to the persisted layer (survives process relaunch between
-        // Siri invocations). The file's modification date is the timestamp.
         guard let url = cacheFileURL(for: key),
               let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
               let modified = attributes[.modificationDate] as? Date,
@@ -766,8 +617,6 @@ actor MeetCalAPI {
 
     private var pruned = false
 
-    /// Every distinct request leaves a file (each search, each hour of
-    /// `meets:list`), so expired files are dropped, once per process.
     private func pruneExpiredOnce(now: Date) {
         guard !pruned, let cacheDirectory else { return }
         pruned = true
@@ -788,9 +637,6 @@ actor MeetCalAPI {
     private static let legacyCacheMigratedKey = "apiCacheMovedToFiles"
     private var checkedLegacyCache = false
 
-    /// Earlier builds kept this cache in the App Group `UserDefaults`
-    /// (`apiCacheData::…` / `apiCacheTS::…`). Remove those entries once, so
-    /// the widget extension stops loading them.
     private func migrateLegacyDefaultsCacheOnce() {
         guard !checkedLegacyCache else { return }
         checkedLegacyCache = true

@@ -7,8 +7,25 @@ java = "17"
 ruby = "3.3"
 
 [tasks.setup]
-description = "Install dependencies from the lockfile"
-run = "bun install --frozen-lockfile"
+description = "Install dependencies from the lockfile and the pre-commit and pre-push checks"
+run = ["bun install --frozen-lockfile", "bun scripts/hooks/install-git-hooks.ts"]
+
+[tasks.fuzz]
+description = "Search the property, chaos and simulation suites and the CLI and website Rust properties with a random seed and many cases (FC_NUM_RUNS overrides 5000; FC_SEED replays one)"
+run = [
+  "FC_SEED=${FC_SEED:-random} FC_NUM_RUNS=${FC_NUM_RUNS:-5000} bun scripts/check-lock.ts bunx jest --ci --watchman=false --testPathPatterns '\\.(property|chaos)\\.test\\.tsx?$' --testTimeout=600000",
+  "mise run chaos",
+  "cd cli && FC_SEED=${FC_SEED:-random} FC_NUM_RUNS=${FC_NUM_RUNS:-5000} mise exec -- cargo test --locked --release --lib properties",
+  "cd web && FC_SEED=${FC_SEED:-random} FC_NUM_RUNS=${FC_NUM_RUNS:-5000} mise exec -- cargo test --locked --release --lib properties",
+]
+
+[tasks.chaos]
+description = "Run the Convex simulation suites with a random seed (FC_NUM_RUNS overrides 200; FC_SEED replays one)"
+run = "FC_SEED=${FC_SEED:-random} FC_NUM_RUNS=${FC_NUM_RUNS:-200} bun scripts/check-lock.ts bun run test:simulation"
+
+[tasks.mutation]
+description = "Mutate the access, time, API and backend modules and fail on any score below its floor in scripts/mutation/floors.json (name an area to run one)"
+run = "bun scripts/check-lock.ts bun scripts/mutation/run.ts"
 
 [tasks.check]
 description = "Run the checks this branch's changes need, one worktree at a time (--all for every suite; --plan to inspect)"

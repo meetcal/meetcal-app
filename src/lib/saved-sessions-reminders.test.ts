@@ -32,7 +32,6 @@ jest.mock("@/utils/notifications", () => ({
   listScheduledNotifications: jest.fn(async () => []),
 }));
 
-// Exactness is not tracked here unless a test passes `exactAlarms`.
 jest.mock("@/lib/exact-alarms", () => ({
   readExactAlarmStatus: jest.fn(async () => "not-needed"),
   exactAlarmsFromStatus: jest.fn(() => null),
@@ -40,7 +39,6 @@ jest.mock("@/lib/exact-alarms", () => ({
 
 jest.mock("@/lib/database/meet-data-reads", () => ({ getMeetSchedule: jest.fn(async () => []) }));
 
-// Wall clock read as UTC: "11:00 AM" on 2099-06-20 is 2099-06-20T11:00Z.
 jest.mock("@/data/meets/config", () => ({
   getMeetConfig: jest.fn(),
   convertToUTC: jest.fn((time: string, date: string) => {
@@ -77,7 +75,6 @@ function saved(id: string, overrides: Partial<SavedSession> = {}): SavedSession 
   };
 }
 
-/** Session 1 on Red, moved to 2:00 PM. */
 const MOVED_SCHEDULE = [
   {
     date: "June 20, 2099",
@@ -333,7 +330,6 @@ describe("syncSessionReminders", () => {
 
   describe("on the server's clock", () => {
     const HOUR_MS = 60 * 60 * 1000;
-    // The device clock reads two hours ahead of the server's.
     const fastDevice = (overrides: Partial<ReminderSyncDeps> = {}) =>
       deps({
         now: () => new Date(NOW.getTime() + 2 * HOUR_MS),
@@ -345,7 +341,6 @@ describe("syncSessionReminders", () => {
       await syncSessionReminders([saved("a")], true, fastDevice());
 
       const triggerAtMs = Date.parse("2099-06-20T10:00:00.000Z");
-      // The OS fires by the device clock: 12:00 on it is 10:00 on the server's.
       expect(itemAt(mockScheduleNotification.mock.calls, 0)[2]).toEqual(new Date(triggerAtMs + 2 * HOUR_MS));
       expect(itemAt(mockScheduleNotification.mock.calls, 0)[5]).toEqual({
         kind: SESSION_REMINDER_KIND,
@@ -355,8 +350,6 @@ describe("syncSessionReminders", () => {
     });
 
     it("still reminds a session within the skew of the device's now", async () => {
-      // Server 9:00, device 11:00. The 10:30 reminder is still ahead on the
-      // server's clock but already past on the device's.
       const { desired } = await resolveDesiredReminders(
         [saved("a", { startTime: "11:30 AM" })],
         deps({ now: () => new Date(Date.parse("2099-06-20T09:00:00.000Z") + 2 * HOUR_MS), clockSkewMs: () => -2 * HOUR_MS }),
@@ -378,8 +371,6 @@ describe("syncSessionReminders", () => {
 
     describe("before the first clock sample (a cold start offline)", () => {
       const triggerAtMs = Date.parse("2099-06-20T10:00:00.000Z");
-      // Scheduled by an earlier run that had a sample: the device is two
-      // hours fast, so it fires at 12:00 on the device's clock.
       const corrected = {
         identifier: "a",
         data: { kind: SESSION_REMINDER_KIND, triggerAtMs, fireAtMs: triggerAtMs + 2 * HOUR_MS },
@@ -399,7 +390,6 @@ describe("syncSessionReminders", () => {
       it("keeps a reminder that looks past only by the device's clock", async () => {
         mockListScheduled.mockResolvedValue([corrected]);
 
-        // 11:00 on the device, 9:00 on the server: the 10:00 reminder is ahead.
         await syncSessionReminders([saved("a")], true, noSample(triggerAtMs + HOUR_MS));
 
         expect(mockCancelNotification).not.toHaveBeenCalled();
@@ -420,8 +410,6 @@ describe("syncSessionReminders", () => {
       it("keeps a reminder whose meet looks days past only by the device's clock", async () => {
         mockListScheduled.mockResolvedValue([corrected]);
 
-        // The device reads June 22 08:00; the server June 20 08:00. The
-        // meet's date is before the device's past-date cutoff.
         await syncSessionReminders([saved("a")], true, noSample(NOW.getTime() + 2 * 24 * HOUR_MS));
 
         expect(mockCancelNotification).not.toHaveBeenCalled();
@@ -460,7 +448,6 @@ describe("syncSessionReminders", () => {
   });
 
   it("schedules nothing for a meet with no known zone (the default dependency)", async () => {
-    // `getMeetConfig` hands back the mapper's New York fallback, flagged.
     const { getMeetConfig } = jest.requireMock("@/data/meets/config") as {
       getMeetConfig: jest.Mock;
     };

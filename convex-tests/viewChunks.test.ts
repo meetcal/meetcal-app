@@ -24,7 +24,6 @@ describe('view chunks', () => {
     const chunks = jsonChunks(items);
     expect(chunks.length).toBeGreaterThan(1);
     expect(JSON.parse(joinJsonChunks(chunks))).toEqual(items);
-    // What a plain join would have produced: not JSON.
     expect(() => JSON.parse(chunks.join(''))).toThrow();
   });
 
@@ -41,7 +40,6 @@ describe('view chunks', () => {
 
   it('never split a surrogate pair across chunks', () => {
     const size = itemAt(textChunks('a'.repeat(3_000_000)), 0).length;
-    // An astral character straddling the first boundary.
     const text = `${'a'.repeat(size - 1)}😀${'b'.repeat(10)}`;
     const chunks = textChunks(text);
     expect(chunks.join('')).toBe(text);
@@ -57,7 +55,6 @@ describe('view chunks', () => {
     const chunks = jsonChunks(statsViewItems(rows, clubCounts));
     expect(chunks.join('').length).toBeGreaterThan(1024 * 1024);
     expect(chunks.length).toBeGreaterThan(1);
-    // Every chunk fits in a document with room to spare.
     for (const chunk of chunks) expect(chunk.length).toBeLessThan(800 * 1024);
     expect(readStatsViewItems(JSON.parse(joinJsonChunks(chunks)) as unknown[])).toEqual({ rows, club_counts: clubCounts });
   });

@@ -97,7 +97,6 @@ describe('readFreshView, per key', () => {
     const on = await world([{ kind: 'athlete', key: 'ada lovelace', since: '2020-01-01' }]);
     expect(await readFreshView(on.ctx, meetKey('Spring Open', 'timelines'))).toBeNull();
     expect(await readFreshView(on.ctx, meetKey('Spring Open', 'stats'))).toBeNull();
-    // The meet's other views do not read athletes' other results.
     expect(await readFreshView(on.ctx, meetKey('Spring Open', 'schedule'))).not.toBeNull();
   });
 
@@ -115,7 +114,6 @@ describe('readFreshView, per key', () => {
     const { ctx, fake } = await world(others);
     const before = fake.reads.count;
     expect(await readFreshView(ctx, meetKey('Spring Open', 'timelines'))).not.toBeNull();
-    // The header, the keys view and one lookup per roster key: no range of others' hints.
     expect(fake.reads.count - before).toBeLessThan(10);
     await fake.db.insert('view_hints', { kind: 'athlete', key: 'bo diddley', since: '2024-01-01', seq: 0, updatedAt: 2 });
     expect(await readFreshView(ctx, meetKey('Spring Open', 'timelines'))).toBeNull();

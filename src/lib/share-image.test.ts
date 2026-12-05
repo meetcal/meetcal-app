@@ -37,8 +37,6 @@ describe("captureViewAsPng", () => {
       quality: 1,
       result: "tmpfile",
     });
-    // view-shot checks `"width" in options`; an explicit undefined key makes
-    // it warn "bad options" on every capture.
     const options = itemAt(mockCaptureRef.mock.calls, 0)[1] as object;
     expect("width" in options).toBe(false);
     expect("height" in options).toBe(false);

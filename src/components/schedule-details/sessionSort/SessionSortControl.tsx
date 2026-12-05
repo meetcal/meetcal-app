@@ -8,14 +8,8 @@ import type { SessionSortControlProps } from "./types";
 import { BlackAlpha } from "@/constants/Palette";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 
-/** Space between the sort card and the screen edge (or the Duo side band). */
 const BACKDROP_PADDING = 20;
 
-/**
- * Default / Android session sort control. Uses a custom modal so the Android
- * experience is unchanged. iOS uses SessionSortControl.ios.tsx which renders
- * the native UIMenu (liquid glass).
- */
 const SessionSortControl: React.FC<SessionSortControlProps> = ({
   isSubscribed,
   sortLabel,
@@ -67,8 +61,6 @@ const SessionSortControl: React.FC<SessionSortControlProps> = ({
           style={[
             styles.modalBackdrop,
             {
-              // A modal is above every screen's padding: clear the iPhone
-              // Duo side band here.
               paddingLeft: BACKDROP_PADDING + screenInsets.paddingLeft,
               paddingRight: BACKDROP_PADDING + screenInsets.paddingRight,
             },
@@ -79,8 +71,6 @@ const SessionSortControl: React.FC<SessionSortControlProps> = ({
             <ThemedText style={[styles.modalTitle, { color: colors.text }]}>
               Sort Athletes
             </ThemedText>
-            {/* One choice of several: a radio group, so VoiceOver/TalkBack
-                say which order is current. */}
             {sortOptions.map((option) => {
               const isSelected =
                 option.key === sortKey && option.direction === sortDirection;

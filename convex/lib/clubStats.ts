@@ -12,12 +12,6 @@ import { normalizeGender } from './normalize';
 import { compareBytes, compareCollated } from './sort';
 import { TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetData';
 
-/**
- * One athlete's result at a meet with everything a club summary needs:
- * their roster entry (DISTINCT ON the folded name), their best row at the
- * meet, placings within its ranking group (`rankingGroup`), and their best
- * non-BWL total before the meet.
- */
 export type StatsRow = {
   key: string;
   name: string;
@@ -28,21 +22,12 @@ export type StatsRow = {
   snatch_best: number;
   cj_best: number;
   total: number;
-  /** Snatch, clean & jerk and total placings; null for a lift of 0 (a bomb-out), which places nowhere. */
   placings: [Placing, Placing, Placing];
   previous_best: number | null;
 };
 
 export type Placing = number | null;
 
-/**
- * The group a result is placed in at its meet. Sport80 and USAMW results
- * carry their division in `age` ("Open Men's 95kg"): gender, age group and
- * weight class, so every finisher in it is ranked, on the roster or not. A
- * result whose `age` names no weight class falls back to its roster entry's
- * gender and weight class with that label; with no roster entry either, it
- * cannot be grouped and is left out (null).
- */
 export function rankingGroup(
   age: string | undefined,
   athlete: Pick<Doc<'athletes'>, 'gender' | 'weightClass'> | undefined,
@@ -51,7 +36,6 @@ export function rankingGroup(
   return athlete ? `${normalizeGender(athlete.gender)}\u0000${athlete.weightClass}\u0000${age ?? ''}` : null;
 }
 
-/** What placing a lift reads from a result. */
 export type RankedResult = Pick<
   Doc<'lifting_results'>,
   'date' | 'bodyWeight' | 'snatch1' | 'snatch2' | 'snatch3' | 'snatchBest' | 'cj1' | 'cj2' | 'cj3' | 'cjBest' | 'total'
@@ -59,25 +43,10 @@ export type RankedResult = Pick<
 
 export type RankedLift = 'snatch' | 'cj' | 'total';
 
-/** Results dated before this were tie-broken by body weight first (the IWF rules before 2017). */
 const BODY_WEIGHT_TIE_BREAK_BEFORE = '2017-01-01';
 
-/**
- * How a lift ranks: the heavier lift first, then the tie-breaks in order,
- * lower first. Ties go to whoever lifted first; before 2017, to the lighter
- * body weight and then whoever lifted first. Sport80 publishes no placing and
- * no lifting order, so "first" is read from the attempts: within a session
- * the bar only goes up, so the lighter deciding bar (for a total, the clean &
- * jerk that made it) came first, and at the same weight the lower attempt
- * number lifts first. Since 2017, lifters still tied after that (the same
- * weight on the same attempt) share the placing: who lifted first then
- * depends on the order of the lifts, which is not published, and body weight
- * is not the rule. An unknown attempt, or before 2017 an unknown body weight,
- * counts last.
- */
 export type LiftKey = readonly [lift: number, ...tieBreaks: number[]];
 
-/** The 1-based attempt that made `best`, or 4 when no attempt did (none recorded). */
 function attemptOf(best: number, attempts: readonly (number | undefined)[]): number {
   const index = best > 0 ? attempts.indexOf(best) : -1;
   return index === -1 ? 4 : index + 1;
@@ -104,11 +73,6 @@ function ranksAhead(a: LiftKey, b: LiftKey): boolean {
   return false;
 }
 
-/**
- * One more than the number of the group's results that rank ahead
- * (`ranksAhead`); results equal on every field share the placing. A lift or
- * total of 0 or less is a bomb-out, not a result, so it gets no placing.
- */
 export function rankOf(value: LiftKey, group: readonly LiftKey[]): Placing {
   if (!(value[0] > 0)) return null;
   let better = 0;
@@ -128,7 +92,6 @@ function previousBestId({ key, before, lifter }: PreviousBestWanted): string {
   return `${key}\u0000${before}\u0000${lifter ?? ''}`;
 }
 
-/** `DISTINCT ON (key) ORDER BY key, total DESC, date DESC, id DESC`: whether `row` comes before `current`. */
 function isBetterResult(row: Doc<'lifting_results'>, current: Doc<'lifting_results'> | undefined): boolean {
   if (!current) return true;
   const total = row.total ?? 0;
@@ -242,16 +205,6 @@ async function previousBest(ctx: QueryCtx, key: string, before: string, lifter: 
   return best;
 }
 
-/**
- * Stats rows for the meet, previous bests filled in only for athletes of
- * `onlyClub` when given (the live path for one club), for everyone otherwise
- * (the view, shared by every club).
- *
- * Every finisher's earlier results are far more documents than one Convex
- * transaction may read for a national meet, so the view builder reads them
- * beforehand in separate transactions and hands them in as `known`; only an
- * athlete missing from it (the meet changed meanwhile) is read here.
- */
 export async function computeStatsRows(
   ctx: QueryCtx,
   meet: string,
@@ -276,11 +229,6 @@ export async function computeStats(
   return { rows: wanted.map((entry) => statsRow(entry, groups, found.get(previousBestId(wantedOf(entry))) ?? null)), latest };
 }
 
-/**
- * The stats view's items: each club's athlete count as the first item, then
- * one item per row, so `jsonChunks` can cut a national meet's rows across
- * documents instead of holding them in one item over 1 MiB.
- */
 export type StatsViewItem = ['club_counts', [string, number][]] | StatsRow;
 
 export function statsViewItems(rows: readonly StatsRow[], clubCounts: [string, number][]): StatsViewItem[] {
@@ -291,10 +239,6 @@ const isStatsRow = (row: unknown): row is StatsRow => isRecord(row) && typeof ro
 
 const isClubCounts = isListOf(isPairOf(isString, isNumber));
 
-/**
- * The rows and club counts back from the stats view's items; also reads the
- * single `{ rows, club_counts }` item views were built as before.
- */
 export function readStatsViewItems(items: readonly unknown[]): { rows: StatsRow[]; club_counts: [string, number][] } {
   const [first, ...rest] = items;
   if (Array.isArray(first) && first[0] === 'club_counts' && Array.isArray(first[1])) {
@@ -326,11 +270,6 @@ function statsRow({ key, row, athlete, group }: StatsEntry, groups: StatsGroups,
 
 type Medal = 'gold' | 'silver' | 'bronze';
 
-/**
- * The medal a placing earns. The lift is checked as well as the placing: a
- * stats view built before bomb-outs went unplaced still holds a placing for a
- * lift of 0, and a bomb-out never medals.
- */
 export function medalFor(placing: Placing, lift: number): Medal | null {
   if (!(lift > 0)) return null;
   return placing === 1 ? 'gold' : placing === 2 ? 'silver' : placing === 3 ? 'bronze' : null;
@@ -342,7 +281,6 @@ function makeRatePercent(attempts: number[]): number {
   return Math.round((made / taken) * 100);
 }
 
-/** `GET /clubs/meet-stats` from the meet's stats rows and the club's roster count. */
 export function clubStats(rows: readonly StatsRow[], club: string, totalAthletes: number) {
   const clubRows = rows.filter((r) => sameClub(r.club, club)).sort((a, b) => compareCollated(a.name, b.name));
   let gold = 0;

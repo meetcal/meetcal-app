@@ -58,8 +58,6 @@ describe("normalizeStoredSession", () => {
     expect(normalizeStoredSession({ ...session(), platform: null })).toBeNull();
     expect(normalizeStoredSession({ ...session(), sessionNumber: 1.5 })).toBeNull();
     expect(normalizeStoredSession({ ...session(), sessionNumber: -1 })).toBeNull();
-    // 0 is "no session assigned" to the API and to `isLiftResult`; a stored
-    // row with it has nothing to open.
     expect(normalizeStoredSession({ ...session(), sessionNumber: 0 })).toBeNull();
     expect(normalizeStoredSession({ ...session(), sessionNumber: "0" })).toBeNull();
     expect(normalizeStoredSession({ ...session(), sessionNumber: 1 })).not.toBeNull();
@@ -130,7 +128,6 @@ describe("readStoredSessions / commitStoredSessions", () => {
     getItem.mockClear();
     expect(await readStoredSessions(store, USER)).toBe(first);
     expect(getItem).not.toHaveBeenCalled();
-    // An unchanged raw value reuses the parsed list.
     expect(await readStoredSessions(store, USER, true)).toBe(first);
     expect(getItem).toHaveBeenCalledTimes(1);
   });
@@ -161,9 +158,6 @@ describe("readStoredSessions / commitStoredSessions", () => {
     expect(published).toHaveLength(2);
   });
 
-  // Each load commits a freshly built list; a new identity for the same
-  // content re-ran the widget write, the Spotlight reindex and the reminder
-  // sync on every Saved tab focus.
   it("republishes the list already published when the content is unchanged", async () => {
     const { store, published } = makeStore();
     await commitStoredSessions(store, USER, [session()]);

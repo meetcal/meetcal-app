@@ -1,7 +1,6 @@
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { wasAttemptMade, wasAttemptTaken } from '@/lib/athletes';
 
-/** Makes out of attempts taken, and the share as a percentage (0 when none). */
 export interface AttemptTally {
   makes: number;
   total: number;
@@ -14,9 +13,7 @@ export interface AttemptRates {
   attempt3: AttemptTally;
 }
 
-/** The athlete results screen's "Success Rates" card. */
 export interface AthleteMakeRates {
-  /** Percent of all taken snatch attempts that were made. */
   snatchMakeRate: number;
   cjMakeRate: number;
   totalSnatchAttempts: number;
@@ -57,16 +54,6 @@ function rateLift(attemptsPerResult: (number | null | undefined)[][]): {
   };
 }
 
-/**
- * Make rates over an athlete's whole result history, overall and by attempt
- * number, per lift.
- *
- * Attempts are classified by `wasAttemptTaken` / `wasAttemptMade`, the
- * convention every make rate in the app shares: an untaken attempt (`null`,
- * `undefined` or `0`) is neither a make nor a miss. The screen used to count
- * by hand with `attempt !== null && attempt !== 0`, which scored a missing
- * (`undefined`) attempt as a miss.
- */
 export function calculateAthleteMakeRates(
   results: readonly AthleteMeetResult[],
 ): AthleteMakeRates {

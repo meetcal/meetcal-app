@@ -10,7 +10,6 @@ export async function sendEmail(to: string, subject: string, html: string, optio
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      // Current keys use `Key`; keys from before OneSignal's 2024 change use `Basic`.
       Authorization: key.startsWith('os_') ? `Key ${key}` : `Basic ${key}`,
     },
     body: JSON.stringify({
@@ -29,7 +28,6 @@ export async function sendEmail(to: string, subject: string, html: string, optio
   return id;
 }
 
-/** Text for an HTML email body. */
 export function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }

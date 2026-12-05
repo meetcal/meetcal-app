@@ -14,7 +14,6 @@ type Lifts = { snatchRecord?: number; cjRecord?: number; totalRecord?: number; s
 
 const holderKey = (holder: Holder | undefined) => (holder ? JSON.stringify([holder.name, holder.date ?? null, holder.location ?? null]) : '');
 
-/** Whether a record's lifts or their holders differ from what is stored. */
 function liftsChanged(stored: Lifts, next: Lifts): boolean {
   return (
     stored.snatchRecord !== next.snatchRecord ||
@@ -90,19 +89,12 @@ export const upsertRecords = internalMutation({
   },
 });
 
-/**
- * Deletes the classes of `recordType` its source no longer lists (`keep` is
- * every class the sync just wrote), within `groups` (age and gender) when
- * given: a source read in parts (UMWF's tabs) prunes only the parts it read,
- * so a tab that failed keeps its classes.
- */
 export const pruneRecords = internalMutation({
   args: {
     recordType: v.string(),
     keep: v.array(classArg),
     groups: v.optional(v.array(v.object({ ageCategory: v.string(), gender: v.string() }))),
     allowShrink: v.optional(v.boolean()),
-    // Check the guard and list what would be deleted, deleting nothing.
     dryRun: v.optional(v.boolean()),
   },
   handler: async (ctx, { recordType, keep, groups, allowShrink, dryRun }) => {

@@ -7,14 +7,8 @@ import { recordWrite } from './hints';
 import { replaceExactSet } from './records';
 import { type UpsertOutcome, bySpellingOf, classArg, droppedClasses, onePerKey } from './shared';
 
-/** A stored, possibly absent, gender compared as `normalizeGender` writes it. */
 const storedGender = (gender: string | undefined) => (gender === undefined ? null : normalizeGender(gender));
 
-/**
- * Inserts or updates standards matched on (age category, gender, weight
- * class), normalized like `upsert_standard`. Deletes nothing: the standards
- * sync then deletes the classes the PDF no longer lists (`pruneStandards`).
- */
 export const upsertStandards = internalMutation({
   args: {
     rows: v.array(
@@ -57,13 +51,7 @@ export const upsertStandards = internalMutation({
   },
 });
 
-/**
- * Deletes the standards classes the PDF no longer lists (`keep` is every
- * class the sync just wrote), so retired classes are not listed beside the
- * current ones. The standards sync is one PDF for every class: an exact set.
- */
 export const pruneStandards = internalMutation({
-  // `dryRun`: check the guard and list what would be deleted, deleting nothing.
   args: { keep: v.array(classArg), allowShrink: v.optional(v.boolean()), dryRun: v.optional(v.boolean()) },
   handler: async (ctx, { keep, allowShrink, dryRun }) => {
     const dropped = droppedClasses('standards', await readAll(ctx.db.query('standards'), STANDARDS_MAX, 'standards'), keep, allowShrink);
@@ -113,13 +101,6 @@ export const replaceQualifyingTotalSet = internalMutation({
   },
 });
 
-/**
- * Renames one event's qualifying totals, as when a season's sets gain their
- * year ("Virus Series" -> "2026 Virus Series"). Refuses a missing source or
- * a name already in use, so two sets never merge.
- *
- *   npx convex run ingest:renameQualifyingTotalSet '{"from":"…","to":"…"}'
- */
 export const renameQualifyingTotalSet = internalMutation({
   args: { from: v.string(), to: v.string() },
   handler: async (ctx, { from, to }) => {
@@ -144,13 +125,6 @@ export const renameQualifyingTotalSet = internalMutation({
   },
 });
 
-/**
- * Deletes one event's qualifying totals, for a set that no longer qualifies
- * anyone (its classes retired, its events over). Refuses an unknown event, so
- * a misspelled name is an error rather than a no-op.
- *
- *   npx convex run ingest:deleteQualifyingTotalSet '{"eventName":"…"}'
- */
 export const deleteQualifyingTotalSet = internalMutation({
   args: { eventName: v.string() },
   handler: async (ctx, { eventName }) => {
@@ -178,14 +152,6 @@ const intlRankingRow = v.object({
 
 type SyncCounts = { inserted: number; updated: number; unchanged: number; deleted: number };
 
-/**
- * Exact-set sync of one international rankings group (meet, gender, age),
- * `replace_intl_rankings_group` in the Python writer: rows are keyed by
- * (rank, name); a row missing from the payload is deleted, an unchanged one
- * left alone. The whole payload is checked before anything is written, so a
- * duplicate key aborts with no change, and an empty payload (a failed scrape,
- * not an empty group) is refused.
- */
 export const replaceIntlRankingsGroup = internalMutation({
   args: { meet: v.string(), gender: v.string(), ageCategory: v.string(), rankings: v.array(intlRankingRow) },
   handler: async (ctx, args): Promise<SyncCounts> => {
@@ -212,7 +178,6 @@ export const replaceIntlRankingsGroup = internalMutation({
     const keyOf = (ranking: number | undefined, name: string | undefined) => JSON.stringify([ranking, name]);
     const incoming = new Set<string>();
     const writes: { id: (typeof existing)[number]['_id'] | null; doc: Omit<(typeof existing)[number], '_id' | '_creationTime'> }[] = [];
-    // Checked before any write: a duplicate key in the payload aborts cleanly.
     for (const row of args.rankings) {
       const key = keyOf(row.ranking, row.name);
       if (incoming.has(key)) throw new Error(`Duplicate intl ranking in payload: ${meet}/${gender}/${ageCategory}/${row.ranking}/${row.name}`);
@@ -254,21 +219,8 @@ export const replaceIntlRankingsGroup = internalMutation({
   },
 });
 
-/**
- * At most this share of the stored groups (and always this many) may be
- * pruned in one run without `allowShrink`. The standings page lists a few
- * dozen groups, so the WSO limits (20 classes) would never apply here.
- */
 const INTL_GROUP_PRUNE_LIMIT = { share: 0.25, min: 2 };
 
-/**
- * Deletes every international rankings group not in `groups` (the ones the
- * page still links), `delete_missing_intl_ranking_groups` in the Python
- * writer. An empty list deletes nothing. Without `allowShrink`, more than
- * INTL_GROUP_PRUNE_LIMIT of the stored groups is refused (nothing deleted):
- * groups vanish from the page when its cards change wording, not only when
- * they retire.
- */
 export const deleteMissingIntlRankingGroups = internalMutation({
   args: { groups: v.array(v.object({ meet: v.string(), gender: v.string(), ageCategory: v.string() })), allowShrink: v.optional(v.boolean()) },
   handler: async (ctx, { groups, allowShrink }) => {

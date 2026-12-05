@@ -4,20 +4,7 @@ import { request } from 'node:https';
 import { rootCertificates } from 'node:tls';
 import { fetchText, HttpStatusError, USER_AGENT } from './http';
 
-/**
- * Pages on sites that send an incomplete certificate chain. A browser
- * downloads the missing intermediate itself (from the certificate's AIA
- * URL), so the site looks fine there, but Node's fetch fails with "fetch
- * failed" (UNABLE_TO_VERIFY_LEAF_SIGNATURE). These requests add the
- * intermediate the site leaves out to Node's roots: the chain must still end
- * at a root Node trusts, so nothing new is trusted. Node-only (`node:https`),
- * so it is kept out of `http.ts`, which the default runtime bundles too.
- */
 const MISSING_INTERMEDIATES: Record<string, string> = {
-  // RapidSSL TLS RSA CA G1, issued by DigiCert Global Root G2, valid until
-  // 2027-11-02 (http://cacerts.rapidssl.com/RapidSSLTLSRSACAG1.crt). Since
-  // its October 2026 renewal usamasters.net sends its RapidSSL certificate
-  // with its old Network Solutions chain instead.
   'usamasters.net': `-----BEGIN CERTIFICATE-----
 MIIEszCCA5ugAwIBAgIQCyWUIs7ZgSoVoE6ZUooO+jANBgkqhkiG9w0BAQsFADBh
 MQswCQYDVQQGEwJVUzEVMBMGA1UEChMMRGlnaUNlcnQgSW5jMRkwFwYDVQQLExB3
@@ -49,16 +36,10 @@ zP3pGJ9FCbMHmMLLyuBd+uCWvVcF2ogYAawufChS/PT61D9rqzPRS5I2uqa3tmIT
 `,
 };
 
-/** The intermediate `url`'s site leaves out of its chain, if it is listed. */
 export function missingIntermediate(url: string): string | undefined {
   return MISSING_INTERMEDIATES[new URL(url).hostname.replace(/^www\./, '')];
 }
 
-/**
- * `fetchText`, but for a listed site with the intermediate it leaves out.
- * A listed site's redirects are not followed: a 3xx fails like any other
- * status that is not 2xx.
- */
 export async function fetchPageText(url: string, timeoutMs: number): Promise<string> {
   const intermediate = missingIntermediate(url);
   if (!intermediate) return await fetchText(url, timeoutMs);

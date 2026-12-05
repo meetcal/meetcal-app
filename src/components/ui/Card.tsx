@@ -4,9 +4,7 @@ import React from "react";
 import { StyleSheet, View, type ViewProps } from "react-native";
 
 export type CardProps = ViewProps & {
-  /** Apply the de-facto card drop shadow. Defaults to true. */
   elevated?: boolean;
-  /** Apply default interior padding (Spacing.lg). Defaults to true. */
   padded?: boolean;
 };
 

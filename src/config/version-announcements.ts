@@ -8,15 +8,10 @@ export interface VersionAnnouncement {
   title: string;
   message: string;
   features?: string[];
-  /**
-   * Platforms the announcement is written for. Omitted means every platform.
-   * Both platforms share one app version, so content about one of them
-   * (iPhone Duo, iOS 27) must say so or Android users see it too.
-   */
   platforms?: AnnouncementPlatform[];
 }
 
-export const VERSION_ANNOUNCEMENTS: Record<string, Omit<VersionAnnouncement, 'version'>> = {
+const VERSION_ANNOUNCEMENTS: Record<string, Omit<VersionAnnouncement, 'version'>> = {
   '6.3.0': {
     title: 'What\'s New',
     message: 'Better results for athletes with the same name\n\nBug fixes and performance improvements',
@@ -54,17 +49,6 @@ export function getAnnouncementForVersion(
 export const VERSION_ANNOUNCEMENT_KEY = "@version_announcement_seen";
 export const CURRENT_VERSION = Constants.expoConfig?.version || "6.1.0";
 
-/**
- * The list of announcement versions the user has already dismissed.
- *
- * The stored blob is whatever was last written to AsyncStorage, so it is
- * `unknown` until proven otherwise. The callers used to `JSON.parse` it and go
- * straight to `.includes` / `.push`: a non-array blob made `.push` throw inside
- * the dismiss handler, the catch swallowed it, the version was never recorded,
- * and the modal re-appeared on every launch with no way for the user to get rid
- * of it. An unreadable list is treated as "nothing seen yet" and is overwritten
- * by the next dismiss.
- */
 export function parseSeenVersions(stored: string | null | undefined): string[] {
   if (!stored) return [];
   let parsed: unknown;

@@ -163,7 +163,6 @@ pub(crate) fn DataMetric(label: &'static str, value: String) -> impl IntoView {
     view! { <div class="data-metric"><span>{label}</span><strong>{value}</strong></div> }
 }
 
-/// A record lift's cell: the weight, then who set it, when and where.
 #[component]
 pub(crate) fn RecordLift(value: String, holder: Option<RecordHolder>) -> impl IntoView {
     let holder = holder.map(|holder| {

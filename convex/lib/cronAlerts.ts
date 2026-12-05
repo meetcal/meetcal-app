@@ -2,13 +2,6 @@ import { isListOf, isRecord, isStringList } from './json';
 import { ConvexError } from 'convex/values';
 import { errorMessage } from './errors';
 
-/**
- * When a scheduled job's state is worth an email. One incident sends one
- * alert and its recovery one more: a job failing every hour does not email
- * every hour. A job that reads many sources (a WSO each, a meet each) names
- * the ones that failed, and a source failing that was not failing before is
- * a new incident, emailed even while the job is already failing.
- */
 export type Alerting = 'failed' | 'missed' | 'stuck';
 export type Notice = { kind: Alerting | 'recovered'; job: string; detail: string };
 const NOTICE_KINDS: readonly Notice['kind'][] = ['failed', 'missed', 'stuck', 'recovered'];
@@ -23,11 +16,6 @@ export function queuedNotices(job: string, unsent: readonly { kind: string; deta
 
 export type RunOutcome = { ok: true } | { ok: false; error: string; failedSources?: readonly string[] };
 
-/**
- * After a run ends: alert on the first failure, on a failure of a source
- * that was not failing in the run before (`failingBefore`), and on the
- * first success after any alert. Returns the sources to remember as failing.
- */
 export function afterRun(
   job: string,
   alerting: Alerting | undefined,
@@ -35,11 +23,6 @@ export function afterRun(
   failingBefore?: readonly string[],
 ): { alerting: Alerting | undefined; failedSources?: string[]; notice?: Notice } {
   if (!outcome.ok) {
-    // A new incident starts the list (none failing yet when the whole job
-    // failed, so a source failing next run still emails). A failure that
-    // names no sources while the job already is failing says nothing about
-    // which recovered, so the ones known to be failing are kept. Only a row
-    // from before sources were tracked has no list, and stays quiet once.
     if (alerting !== 'failed') {
       return { alerting: 'failed', failedSources: [...(outcome.failedSources ?? [])], notice: { kind: 'failed', job, detail: outcome.error } };
     }
@@ -114,26 +97,17 @@ export function chainOutcome(
   return { error: `${failure.error}\n\n${named.error}`, failedSources: named.failedSources };
 }
 
-// A run should have started within this long of its scheduled time.
 export const START_MARGIN_MS = 30 * 60_000;
-// Convex stops an action after 10 minutes; a run still "running" after this is stuck.
 export const STUCK_AFTER_MS = 20 * 60_000;
 
 type Status = { startedAt: number; status: 'running' | 'ok' | 'error'; alerting?: Alerting };
 
-/**
- * The watchdog's view of one job: missed when the run that was due at least
- * START_MARGIN_MS ago never started, stuck when the latest run has been
- * running for over STUCK_AFTER_MS. A job that has never run is not judged
- * (a fresh deployment would otherwise report every job missed).
- */
 export function watch(job: string, status: Status | null, due: number, now: number): (Notice & { kind: 'missed' | 'stuck' }) | undefined {
   if (!status) return undefined;
   if (status.status === 'running' && now - status.startedAt > STUCK_AFTER_MS) {
     if (status.alerting === 'stuck') return undefined;
     return { kind: 'stuck', job, detail: `started ${new Date(status.startedAt).toISOString()} and has not finished` };
   }
-  // Cron starts can land a moment before the minute; allow a minute of slack.
   if (status.startedAt < due - 60_000) {
     if (status.alerting === 'missed') return undefined;
     return { kind: 'missed', job, detail: `was due at ${new Date(due).toISOString()} and has not run since ${new Date(status.startedAt).toISOString()}` };

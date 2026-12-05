@@ -24,7 +24,6 @@ jest.mock("@/contexts/SelectedMeetContext", () => ({
   useSelectedMeet: () => ({ availableMeets: MEETS, isLoading: false }),
 }));
 
-// Network downloads: each would hit the API and then rewrite its cache.
 const mockFetchStandards = jest.fn(async () => {});
 const mockFetchQualifyingTotals = jest.fn(async () => {});
 jest.mock("@/lib/database/fetch-standards", () => ({
@@ -74,8 +73,6 @@ let captured: Hook | null = null;
 
 function Harness() {
   const value = useOfflineData();
-  // Assigned after commit, not during render, so the test double stays
-  // within the rules of hooks; every read below happens after `act`.
   React.useEffect(() => {
     captured = value;
   });
@@ -91,12 +88,9 @@ const flush = async () => {
 type AlertButton = { text: string; onPress?: () => unknown };
 let alertSpy: jest.SpyInstance;
 
-/** Taps the named button of the most recent alert and waits for its work. */
 async function tap(text: string) {
   const buttons = alertSpy.mock.calls.at(-1)?.[2] as AlertButton[];
   const button = buttons?.find((b) => b.text === text);
-  // A missing button would make every "was not called" assertion after it
-  // pass without the tap ever happening.
   if (!button?.onPress) throw new Error(`no "${text}" button on the last alert`);
   await act(async () => {
     await button.onPress?.();
@@ -123,7 +117,6 @@ beforeEach(async () => {
   captured = null;
   mockIsNetworkAvailable.mockReset();
   mockIsNetworkAvailable.mockResolvedValue(true);
-  // A successful download writes over the stored copy.
   mockFetchStandards.mockImplementation(async () => {
     await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.standards, freshEntry);
   });
@@ -131,7 +124,6 @@ beforeEach(async () => {
   jest.spyOn(console, "error").mockImplementation(() => {});
   alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
   await AsyncStorage.clear();
-  // Standards are downloaded; qualifying totals are not.
   await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.standards, cacheEntry);
 });
 
@@ -154,8 +146,6 @@ describe("useOfflineData download statuses", () => {
     act(() => tree.unmount());
   });
 
-  // The read failing used to be logged only: every row said "Not downloaded
-  // yet" for good, and Refresh All said there was nothing to refresh.
   it("reports a failed read and does not offer Refresh All on it", async () => {
     mockGetExplicitlyDownloadedMeetIds.mockRejectedValueOnce(new Error("I/O error"));
     const tree = await mount();
@@ -168,8 +158,6 @@ describe("useOfflineData download statuses", () => {
     act(() => tree.unmount());
   });
 
-  // Refresh All filtered on the statuses of the render that opened its
-  // confirmation, so an item whose status changed meanwhile was skipped.
   it("refreshes what is downloaded when it runs, not when its confirmation opened", async () => {
     const tree = await mount();
     act(() => captured!.confirmRefreshAll());
@@ -190,7 +178,6 @@ describe("describeDownloadStatus", () => {
     expect(
       describeDownloadStatus("loaded", { isDownloaded: true, lastSynced: Date.now() - 60_000 }),
     ).toMatch(/^Last synced /);
-    // A row the meets list added after the last read: not known yet.
     expect(describeDownloadStatus("loaded", undefined)).toBe("Checking…");
     expect(isRowStatusKnown("loaded", undefined)).toBe(false);
     expect(isRowStatusKnown("loaded", { isDownloaded: true, lastSynced: 1 })).toBe(true);
@@ -207,8 +194,6 @@ describe("useOfflineData refresh all", () => {
     act(() => captured!.confirmRefreshAll());
     await tap("Refresh All");
 
-    // Refresh used to delete first and re-download second; offline, the
-    // second half cannot happen and the user was left with nothing.
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.standards)).resolves.toBe(cacheEntry);
     expect(mockClearMeetData).not.toHaveBeenCalled();
     expect(mockFetchStandards).not.toHaveBeenCalled();
@@ -226,11 +211,9 @@ describe("useOfflineData refresh all", () => {
 
     expect(mockFetchStandards).toHaveBeenCalledTimes(1);
     expect(mockFetchQualifyingTotals).not.toHaveBeenCalled();
-    // A user refresh re-fetches history even when the package answers 304.
     expect(mockPrefetchMeetData.mock.calls).toEqual([
       ["Meet A", { forceHistoryRefresh: true }],
     ]);
-    // Written over in place: nothing is cleared first.
     expect(mockClearMeetData).not.toHaveBeenCalled();
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.standards)).resolves.toBe(freshEntry);
     expect(mockMarkMeetExplicitlyDownloaded).toHaveBeenCalledWith("Meet A", true, {
@@ -250,9 +233,7 @@ describe("useOfflineData refresh all, partial failure", () => {
     act(() => captured!.confirmRefreshAll());
     await tap("Refresh All");
 
-    // Standards failed: the old download is still on disk.
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.standards)).resolves.toBe(cacheEntry);
-    // The meet after it still refreshed, and was never cleared or unmarked.
     expect(mockPrefetchMeetData).toHaveBeenCalledWith("Meet A", { forceHistoryRefresh: true });
     expect(mockClearMeetData).not.toHaveBeenCalled();
     expect(mockMarkMeetExplicitlyDownloaded).toHaveBeenCalledWith("Meet A", true, {
@@ -277,11 +258,8 @@ describe("useOfflineData refresh all, partial failure", () => {
     act(() => captured!.confirmRefreshAll());
     await tap("Refresh All");
 
-    // Old refresh: clearMeetData wiped the roster/schedule and the
-    // "downloaded" mark before the failed re-download.
     expect(mockClearMeetData).not.toHaveBeenCalled();
     expect(mockMarkMeetExplicitlyDownloaded).not.toHaveBeenCalled();
-    // The standards before it were replaced.
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.standards)).resolves.toBe(freshEntry);
 
     const [title, message] = alertSpy.mock.calls.at(-1) ?? [];
@@ -293,7 +271,6 @@ describe("useOfflineData refresh all, partial failure", () => {
 
   it("stops when the connection drops mid-refresh and reports every item not refreshed", async () => {
     const tree = await mount();
-    // Up for the pre-check, gone by the time standards fails.
     mockIsNetworkAvailable.mockResolvedValueOnce(true).mockResolvedValue(false);
     mockFetchStandards.mockRejectedValueOnce(new Error("Network request failed"));
 
@@ -322,8 +299,6 @@ describe("useOfflineData delete all", () => {
 
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.standards)).resolves.toBeNull();
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.qualifyingTotals)).resolves.toBeNull();
-    // The same clear-all as Clear Cache (no per-meet history prune), not a
-    // second loop that re-read every roster per meet.
     expect(mockClearAllMeetData).toHaveBeenCalledTimes(1);
     expect(mockClearMeetData).not.toHaveBeenCalled();
     expect(mockClearAllAthleteHistory).toHaveBeenCalledTimes(1);
@@ -359,8 +334,6 @@ describe("useOfflineData delete all", () => {
     act(() => captured!.confirmDeleteAll());
     await tap("Delete All");
 
-    // Only the end of the action (`settled`) triggers the re-read; nothing
-    // else about the rows changed.
     expect(captured!.isDeletingAll).toBe(false);
     expect(captured!.downloadStatuses.standards).toEqual({ isDownloaded: false, lastSynced: null });
     expect(captured!.downloadStatuses.qualifyingTotals).toEqual({
@@ -400,8 +373,6 @@ describe("useOfflineData single download", () => {
     });
     await flush();
 
-    // A meet marked downloaded is kept past its end date and shown as
-    // available offline; a failed download must not claim that.
     expect(mockMarkMeetExplicitlyDownloaded).not.toHaveBeenCalled();
     expect(alertSpy.mock.calls.at(-1)?.[0]).toBe("Download Failed");
     expect(captured!.downloadingItems.size).toBe(0);
@@ -423,7 +394,6 @@ describe("useOfflineData single download", () => {
 });
 
 describe("useOfflineData single actions vs bulk actions", () => {
-  /** A download the test finishes by hand. */
   function deferred() {
     let resolve!: () => void;
     const promise = new Promise<void>((r) => {
@@ -437,14 +407,12 @@ describe("useOfflineData single actions vs bulk actions", () => {
     mockPrefetchMeetData.mockImplementation(() => gate.promise);
     const tree = await mount();
 
-    // The row's confirmation opens before the refresh starts.
     const removeStandards = jest.fn(async () => {});
     await act(async () => {
       await captured!.handleDelete("A/B Standards", "standards", removeStandards);
     });
     expect(alertSpy.mock.calls.at(-1)?.[0]).toBe("Remove Download");
     const removeButtons = alertSpy.mock.calls.at(-1)?.[2] as AlertButton[];
-    // Otherwise "not removed" below would hold without the tap happening.
     expect(removeButtons.find((b) => b.text === "Remove")?.onPress).toBeInstanceOf(Function);
 
     act(() => captured!.confirmRefreshAll());
@@ -455,8 +423,6 @@ describe("useOfflineData single actions vs bulk actions", () => {
       await new Promise((r) => setTimeout(r, 0));
     });
 
-    // Confirmed mid-refresh: the refresh listed standards before this tap
-    // and would write them back after the removal.
     await act(async () => {
       await removeButtons.find((b) => b.text === "Remove")?.onPress?.();
     });
@@ -503,7 +469,6 @@ describe("useOfflineData single actions vs bulk actions", () => {
     mockPrefetchMeetData.mockImplementation(() => gate.promise);
     const tree = await mount();
 
-    // Both alerts open from the same render, before either press.
     act(() => captured!.confirmRefreshAll());
     const first = alertSpy.mock.calls.at(-1)?.[2] as AlertButton[];
     act(() => captured!.confirmRefreshAll());
@@ -606,13 +571,10 @@ describe("useOfflineData across a remount of the screen", () => {
     });
     expect(mockPrefetchMeetData).toHaveBeenCalledTimes(1);
 
-    // Swipe back mid-refresh, then open the screen again.
     act(() => first.unmount());
     const second = await mount();
     expect(captured!.isRefreshingAll).toBe(true);
 
-    // Mounted flags used to say "idle": Delete All cleared storage and the
-    // orphaned refresh wrote Meet A back; a second Refresh All re-ran it.
     act(() => captured!.confirmDeleteAll());
     await act(async () => {
       await (alertSpy.mock.calls.at(-1)?.[2] as AlertButton[])
@@ -637,7 +599,6 @@ describe("useOfflineData across a remount of the screen", () => {
     });
     await flush();
 
-    // The reopened screen sees the refresh end and is usable again.
     expect(captured!.isRefreshingAll).toBe(false);
     expect(captured!.downloadingItems.size).toBe(0);
     expect(mockPrefetchMeetData).toHaveBeenCalledTimes(1);
@@ -675,9 +636,6 @@ describe("useOfflineData across a remount of the screen", () => {
 });
 
 describe("useOfflineData failure paths release their claim", () => {
-  // The busy flags outlive the screen (offline-activity), so a claim a
-  // failure path forgot to release would lock every row and both header
-  // actions until the app process restarts.
 
   it("Delete All that fails part-way reports it, and the screen is usable again", async () => {
     mockClearAllAthleteHistory.mockRejectedValueOnce(new Error("disk full"));
@@ -733,7 +691,6 @@ describe("useOfflineData failure paths release their claim", () => {
     const { clearMeetData } = jest.requireMock("@/lib/database/meet-data-clears");
     mockClearMeetData.mockRejectedValueOnce(new Error("SQLITE_BUSY"));
 
-    // Wired the way the offline-data screen does it.
     await act(async () => {
       await captured!.handleDelete("Meet A", "meet:Meet A", () => clearMeetData("Meet A"));
     });

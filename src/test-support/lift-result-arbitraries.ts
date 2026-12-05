@@ -3,23 +3,13 @@ import * as fc from 'fast-check';
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { hostileStringArb } from '@/test-support/arbitraries';
 
-/**
- * Cached lifting-result rows for the offline store's property and chaos
- * tests. Test-only.
- *
- * Every number survives a JSON round trip (no NaN, no infinities, no `-0`,
- * which JSON writes as `0`), so a test can compare what it wrote with what it
- * read using `toEqual`.
- */
-
 const jsonSafeDouble = fc
   .double({ noNaN: true, noDefaultInfinity: true })
   .map((value) => (Object.is(value, -0) ? 0 : value));
 
 const liftArb = fc.option(jsonSafeDouble, { nil: null });
 
-/** Names as the federation spells them, plus the ones a parser trips on. */
-export const athleteNameArb: fc.Arbitrary<string> = fc.oneof(
+const athleteNameArb: fc.Arbitrary<string> = fc.oneof(
   { weight: 2, arbitrary: fc.string({ unit: 'grapheme', maxLength: 24 }) },
   { weight: 1, arbitrary: fc.constantFrom('Zoë Ørsted', 'Andrés Álvarez', '李娜', "D'Angelo O'Neil", ' Spaced  Name ') },
   { weight: 1, arbitrary: hostileStringArb },
@@ -43,7 +33,6 @@ export const liftResultArb: fc.Arbitrary<AthleteMeetResult> = fc.record({
   total: liftArb,
 });
 
-/** xorshift32: a cheap, deterministic stream of incompressible text. */
 function noise(seed: number): () => string {
   let state = seed | 0 || 1;
   return () => {
@@ -54,12 +43,6 @@ function noise(seed: number): () => string {
   };
 }
 
-/**
- * `count` rows whose names are random hex, so the deflated blob does not
- * shrink below the store's 180 KB chunk size: 700 rows or more make at least
- * two chunks. Built from a seed rather than generated field by field, which
- * would cost seconds per case.
- */
 export function bulkyLiftResults(seed: number, count: number): AthleteMeetResult[] {
   const next = noise(seed);
   return Array.from({ length: count }, (_, index) => {
@@ -85,7 +68,6 @@ export function bulkyLiftResults(seed: number, count: number): AthleteMeetResult
   });
 }
 
-/** A meet's results: usually a handful of rows, sometimes none, sometimes several chunks' worth. */
 export const liftResultsArb: fc.Arbitrary<AthleteMeetResult[]> = fc.oneof(
   { weight: 1, arbitrary: fc.constant<AthleteMeetResult[]>([]) },
   { weight: 8, arbitrary: fc.array(liftResultArb, { minLength: 1, maxLength: 12 }) },

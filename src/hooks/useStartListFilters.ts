@@ -8,17 +8,6 @@ import {
 
 type FiltersState = { meet: string | null; filters: StartListFilters };
 
-/**
- * The Start List's search and filter pills, scoped to the selected meet.
- *
- * These were eight `useState`s in the screen and nothing cleared them when
- * the selected meet changed, so a club or weight class picked at one meet
- * filtered the next meet's roster too, usually down to "No athletes match
- * your filters". The filters are stored with the meet they belong to and
- * reset during the render that sees a different meet (React's "adjust state
- * on prop change" pattern), so no frame ever filters a roster with another
- * meet's pills, and going back to a meet starts it clean as well.
- */
 export function useStartListFilters(meet: string | null) {
   const [state, setState] = useState<FiltersState>(() => ({
     meet,

@@ -39,8 +39,6 @@ describe("groupCalendarSessions", () => {
     expect(groupCalendarSessions([], MEET)).toEqual({ sessions: [], skipped: 0 });
   });
 
-  // #283: an untimed schedule row reached the writer, which threw, and the
-  // toast said to try again, which could never succeed.
   it("leaves out and counts sessions the schedule has not timed yet", () => {
     const { sessions, skipped } = groupCalendarSessions(
       [
@@ -49,8 +47,6 @@ describe("groupCalendarSessions", () => {
         { ...row(2, "Red", "81kg"), startTime: "", weighInTime: "" },
         { ...row(3, "Blue", "87kg"), startTime: "soon" },
         { ...row(4, "Blue", "96kg"), date: "" },
-        // A scraped placeholder, and a day that doesn't exist: the writer
-        // rejects both, so they are skipped, not failed.
         { ...row(5, "Blue", "102kg"), date: "TBD" },
         { ...row(6, "Blue", "109kg"), date: "2099-02-30" },
       ],
@@ -140,8 +136,6 @@ describe("calendarSessionsFromSaved", () => {
         meet: MEET,
       },
     ]);
-    // Session 9 has no schedule row (no date); Meet B has no schedule loaded;
-    // the unknown meet is not one the app lists.
     expect(result.skipped).toBe(3);
   });
 

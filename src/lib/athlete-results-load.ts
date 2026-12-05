@@ -8,25 +8,7 @@ export type ApiDetails = { lifter: LifterCard | null; prs: PRIndexes };
 
 export type SavedResults = { rows: AthleteMeetResult[]; details: ApiDetails | null };
 
-/**
- * One load of an athlete's results screen: the on-device copy as a fast first
- * paint, then the full history from the API, which replaces it.
- *
- * The API request goes out *before* the on-device read. That read is not
- * cheap for an athlete with no stored history (anyone opened from search):
- * `getAllCachedLiftingResultsForAthlete` then inflates and parses the stored
- * results of every downloaded meet to look for the name. Measured in Jest with
- * two 1,600-row meets, 4 storage reads and ~26 ms under Node's JIT (roughly
- * 5x that on an interpreter such as Hermes) sat in front of the request, which
- * only started once the scan found nothing. Now the scan runs while the
- * request is in flight.
- *
- * What gets painted is unchanged: the on-device rows (when there are any and
- * nothing was shown yet), then the API rows, which never replace shown rows
- * with an empty answer.
- */
 export type AthleteResultsLoad = {
-  /** Rows this screen already holds for the athlete (its in-memory copy). */
   shown: readonly AthleteMeetResult[] | undefined;
   shownSource?: ShownResultsSource;
   readOffline: () => Promise<AthleteMeetResult[]>;
@@ -77,8 +59,6 @@ function keptOutcome(source: ShownResultsSource | null): AthleteResultsOutcome {
 export async function loadAthleteResults(
   load: AthleteResultsLoad,
 ): Promise<AthleteResultsOutcome> {
-  // Started first and settled into a value, so a rejection while the
-  // on-device read is still running is never unhandled.
   const full: Promise<FullOutcome> = load.fetchFull().then(
     (answer) => ({ ok: true, answer }),
     (error: unknown) => ({ ok: false, error }),

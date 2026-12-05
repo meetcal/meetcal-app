@@ -14,12 +14,9 @@ import {
 export type EmptyStateProps = {
   title: string;
   message?: string;
-  /** An icon element (e.g. an IconSymbol). Ignored when `image` is provided. */
   icon?: React.ReactNode;
-  /** An image source, e.g. the MeetCal logo. Takes precedence over `icon`. */
   image?: ImageSourcePropType;
   imageSize?: number;
-  /** Renders a primary Button below the message. Both or neither. */
   actionLabel?: string;
   onActionPress?: () => void;
   style?: ViewStyle;

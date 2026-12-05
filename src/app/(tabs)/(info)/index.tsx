@@ -35,10 +35,6 @@ export default function InfoScreen() {
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [versionAnnouncementKey, setVersionAnnouncementKey] = useState(0);
 
-  // Sign-in returns to the screen that was tapped, not to this tab, and that
-  // screen's `SubscriptionGate` shows the paywall to a non-subscriber. So the
-  // feature names here must stay out of `PREMIUM_FEATURES`
-  // (`lib/premium-intent.ts`), or sign-in pushes a second, routed paywall.
   const openCompDataScreen = useCallback(
     (pathname: Href & string, feature: string) => {
       const authResult = requireAuth({

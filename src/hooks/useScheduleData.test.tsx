@@ -58,8 +58,6 @@ let captured: ReturnType<typeof useScheduleData> | null = null;
 
 function Harness({ meet }: { meet: string }) {
   const value = useScheduleData(meet);
-  // Assigned after commit, not during render, so the test double stays
-  // within the rules of hooks; every read below happens after `act`.
   React.useEffect(() => {
     captured = value;
   });
@@ -119,7 +117,6 @@ describe("useScheduleData", () => {
     act(() => {
       tree = create(<Harness meet="Racing Meet" />);
     });
-    // Another screen's request answers while the disk read is still running.
     await act(async () => {
       await scheduleResource.revalidateWithCached(null, "Racing Meet" as never);
     });
@@ -134,9 +131,6 @@ describe("useScheduleData", () => {
     });
   });
 
-  // The Schedule tab mounts before a meet is chosen. The render where the
-  // meet arrives used to report "not loading, no days", which reads as
-  // "No schedule yet": the launch splash came down on that frame.
   it("reports loading, not an empty schedule, on the render where a meet first arrives", async () => {
     mockGetMeetSchedule.mockResolvedValue([DAY]);
     const fresh = deferred<Schedule>();
@@ -149,7 +143,6 @@ describe("useScheduleData", () => {
       const { schedule, isLoading, loadError, source } = useScheduleData(meet as never);
       const state = {
         onboardingShowing: false,
-        // As at launch: the meet arrives with the cached meets list.
         meetsLoading: meet === null,
         resolvingStoredMeet: false,
         hasMeet: meet !== null,
@@ -206,9 +199,6 @@ describe("useScheduleData", () => {
     });
   });
 
-  // Regression: `persistFresh` used to call `clearMeetSchedule` for an empty
-  // payload, so a single `200 []` from /meets/schedule permanently deleted a
-  // schedule the user had downloaded for offline use.
   it("keeps the downloaded schedule when the API returns an empty list", async () => {
     mockGetMeetSchedule.mockResolvedValue([DAY]);
     mockFetchSchedule.mockResolvedValue([]);
@@ -246,8 +236,6 @@ describe("useScheduleData", () => {
     });
   });
 
-  // Regression: the hook dropped `error`, so a failed first load with
-  // nothing cached rendered "No schedule yet … Check back soon!".
   it("reports a failed load when nothing is cached", async () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     mockGetMeetSchedule.mockResolvedValue([]);
@@ -269,8 +257,6 @@ describe("useScheduleData", () => {
     jest.restoreAllMocks();
   });
 
-  // Regression: after an empty `200 []`, a failed retry was filed as a
-  // refresh error only, so the screen kept saying "No schedule yet".
   it("reports a failed retry as a load failure after an empty answer", async () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     mockGetMeetSchedule.mockResolvedValue([]);

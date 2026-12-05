@@ -1,23 +1,3 @@
-/**
- * Loads a USA Masters meet's results from its result PDFs into Convex
- * (replaces `usamw/results/usamw_results.py`, which the /usamw-results Slack
- * command queued). Run it by hand:
- *
- *   bun scripts/usamw-results.ts --meet "2026 Elite Invitational" --date 2026-07-09 \
- *     --pdf https://drive.google.com/file/d/…/view --pdf https://… [--adaptive] [--dry-run] [--prod]
- *
- * PDFs may be Google Drive links. `--dry-run` prints what would be written,
- * and the rows that fail the checks; `--prod` writes to the production
- * deployment (otherwise the dev one). Rows are upserted on (event, meet,
- * folded name, age category), so a re-run updates in place.
- *
- * Every row is checked first (`usamwRowProblems`: a body weight out of range,
- * a total that is not the bests' sum, attempts going down, a typo). A row
- * that fails is printed with its PDF line, and nothing is written unless
- * `--skip-invalid` is passed, which writes only the rows that pass. A PDF
- * whose misses were not read (none red, most totals off) is refused either
- * way: every attempt in it would be stored as made.
- */
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import * as mupdf from 'mupdf';
@@ -25,7 +5,6 @@ import { checkUsamwRows, parseUsamwRows, type PdfWord, type UsamwCheck, type Usa
 
 const TIMEOUT_MS = 45_000;
 
-/** A Drive share link's file id, if it is one. */
 function driveFileId(url: string): string | null {
   return /\/file\/d\/([a-zA-Z0-9_-]+)/.exec(url)?.[1] ?? new URL(url).searchParams.get('id');
 }
@@ -34,7 +13,6 @@ export async function fetchPdf(url: string): Promise<Uint8Array> {
   const id = driveFileId(url);
   const download = id ? `https://drive.google.com/uc?export=download&id=${id}` : url;
   let response = await fetch(download, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-  // Large Drive files answer with a "can't scan for viruses" page first.
   if (id && (response.headers.get('content-type') ?? '').includes('text/html')) {
     const confirm = /confirm=([^&"']+)/.exec(await response.text())?.[1];
     if (!confirm) throw new Error(`Google Drive did not return a PDF for ${url}`);
@@ -52,11 +30,6 @@ const isRed = (color: number[] | undefined) => {
 
 type Char = { c: string; x0: number; x1: number; top: number; red: boolean };
 
-/**
- * Each page's words the way pdfplumber's `extract_words(x_tolerance=2,
- * y_tolerance=2)` built them: characters clustered into lines by their top,
- * each line left to right, a new word at whitespace or a gap wider than 2pt.
- */
 export function pdfWords(bytes: Uint8Array): PdfWord[][] {
   const doc = mupdf.Document.openDocument(bytes, 'application/pdf');
   const pages: PdfWord[][] = [];
@@ -70,7 +43,6 @@ export function pdfWords(bytes: Uint8Array): PdfWord[][] {
           chars.push({ c, x0: Math.min(quad[0], quad[4]), x1: Math.max(quad[2], quad[6]), top: Math.min(quad[1], quad[3]), red: isRed(color as number[]) });
         },
       });
-    // Lines: tops within 2pt of the previous one in top order (pdfplumber's cluster_objects).
     const byTop = [...chars].sort((a, b) => a.top - b.top);
     const lines: Char[][] = [];
     for (const char of byTop) {
@@ -106,7 +78,6 @@ export function pdfWords(bytes: Uint8Array): PdfWord[][] {
 
 export type ScrapeResult = { rows: UsamwResult[]; rejected: UsamwCheck['rejected']; undetectedMisses: string[] };
 
-/** Every PDF's rows, checked one PDF at a time (each PDF marks misses its own way). */
 export async function scrape(meet: string, date: string, urls: string[], adaptive: boolean): Promise<ScrapeResult> {
   const out: ScrapeResult = { rows: [], rejected: [], undetectedMisses: [] };
   for (const url of urls) {
@@ -120,14 +91,12 @@ export async function scrape(meet: string, date: string, urls: string[], adaptiv
   return out;
 }
 
-/** Prints the rows that fail the checks, each with its PDF line (`*` marks a red attempt). */
 function reportRejected(rejected: ScrapeResult['rejected']) {
   for (const { name, line, problems } of rejected) console.error(`  ${name}: ${problems.join('; ')}\n    ${line}`);
 }
 
 function ingest(rows: UsamwResult[], prod: boolean) {
   const totals = { inserted: 0, updated: 0, unchanged: 0 };
-  // One CLI argument stays well under Linux's 128 KB per-argument limit.
   for (let start = 0; start < rows.length; start += 150) {
     const args = ['convex', 'run', 'ingest:upsertLiftingResults', JSON.stringify({ rows: rows.slice(start, start + 150) }), ...(prod ? ['--prod'] : [])];
     const run = spawnSync('bunx', args, { encoding: 'utf8' });

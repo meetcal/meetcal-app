@@ -9,8 +9,6 @@ import {
   resetPremiumIntentState,
 } from "@/lib/premium-intent";
 
-// The dev config simulates a subscription in `__DEV__`; tests use real
-// CustomerInfo unless they opt in.
 const mockSimulated = { value: null as boolean | null };
 jest.mock("@/config/development", () => ({
   getSimulatedSubscriptionStatus: () => mockSimulated.value,
@@ -36,7 +34,6 @@ describe("premium intent across sign-in", () => {
       feature: "qualifying-totals",
       from: "/shared-screens/schedule-details",
     });
-    // Consumed: a later CustomerInfo for the same user does not reopen it.
     expect(confirmRevenueCatIdentity("user_1", false, T0 + 600)).toBeNull();
   });
 
@@ -53,7 +50,6 @@ describe("premium intent across sign-in", () => {
     recordPremiumIntent(QT, T0);
 
     expect(confirmRevenueCatIdentity("user_1", true, T0 + 500)).toBeNull();
-    // Dropped, not parked: a later "free" answer does not revive it.
     expect(confirmRevenueCatIdentity("user_1", false, T0 + 600)).toBeNull();
   });
 
@@ -63,7 +59,6 @@ describe("premium intent across sign-in", () => {
     "save-session",
     "profile",
     ["qualifying-totals"],
-    // Screen-level gates render their own paywall at `from`.
     "subscription",
     "offline-data",
     "records",
@@ -85,16 +80,13 @@ describe("premium intent across sign-in", () => {
   });
 
   it("ignores a stale pre-logIn 'free' entitlement for another RevenueCat user", () => {
-    // Anonymous RevenueCat user from before sign-in, reported as free.
     confirmRevenueCatIdentity("$RCAnonymousID:abc", false, T0);
 
     expect(recordPremiumIntent(QT, T0 + 1)).toBeNull();
 
-    // The switch starts: nothing is known about the new user yet.
     forgetRevenueCatIdentity();
     expect(recordPremiumIntent(QT, T0 + 2)).toBeNull();
 
-    // logIn resolves: this user is a subscriber.
     expect(confirmRevenueCatIdentity("user_1", true, T0 + 3)).toBeNull();
   });
 

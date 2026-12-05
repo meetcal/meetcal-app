@@ -17,7 +17,6 @@ jest.mock("@/hooks/useRequirePremium", () => ({
 }));
 jest.mock("@/components/schedule-details/sessionSort/SessionSortControl", () => () => null);
 jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
-// The real Button pulls in reanimated, whose native worklets do not load in Jest.
 jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
 jest.mock("@/lib/athlete-bests", () => ({
   getAthleteBestsBatch: jest.fn(async () => ({})),
@@ -52,8 +51,6 @@ async function render(athletesState: UseMeetAthletesReturn): Promise<ReactTestRe
 }
 
 describe("SessionAthletes card", () => {
-  // Regression (#313): with no athletes and no error the card returned
-  // null, so it vanished as if the session did not exist.
   it("keeps the card with an empty-state message when the session has no athletes", async () => {
     const tree = await render(state());
     expect(tree.root.findAllByProps({ testID: "session-athletes-empty" })).not.toHaveLength(0);

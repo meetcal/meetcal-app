@@ -1,15 +1,9 @@
-/**
- * The Attempt Estimator and Athlete Results are premium screens. The buttons
- * that open them check the subscription, but a `meetcal://` deep link reaches
- * the route directly, so each screen must sit behind `SubscriptionGate`.
- */
 import React from "react";
 import { Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import AttemptEstimatorScreen from "@/app/shared-screens/attempt-estimator";
 import AthleteResultsScreen from "@/app/shared-screens/athlete-results";
 
-// A gate that never lets the screen through, as for a free user.
 jest.mock("@/components/ui/SubscriptionGate", () => {
   const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native");
   return {

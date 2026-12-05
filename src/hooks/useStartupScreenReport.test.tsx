@@ -28,7 +28,6 @@ function Probe({
   timing: StartupTiming;
 }) {
   const handler = useStartupScreenReport(state, source, timing);
-  // After commit, not during render (see `SelectedMeetContext.test.tsx`).
   React.useEffect(() => {
     onLayout = handler;
   });
@@ -72,7 +71,6 @@ describe("useStartupScreenReport", () => {
       { ...loadingMeets, meetsLoading: false, hasMeet: true, scheduleDays: 4, scheduleLoading: false },
       "cache",
     );
-    // Rendered, but not laid out yet.
     expect(timing.outcome()).toBeNull();
     expect(timing.properties().schedule_cached_ms).toBe(150);
 

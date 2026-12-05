@@ -11,42 +11,17 @@ import { useScreenTiming } from "@/hooks/useScreenTiming";
 
 export type MutableResourceState<T> = {
   data: T;
-  /**
-   * Set only when there is nothing to show. Consumers (`DataTable`) render
-   * `error` *instead of* `data`, so a revalidate that fails on top of a warm
-   * cache must not land here — see `refreshError`.
-   */
   error: string | null;
-  /**
-   * Set when a revalidate failed while `data` still holds usable (cached)
-   * rows. The rows stay on screen; this is for anything that wants to show a
-   * "couldn't refresh" hint next to them.
-   */
   refreshError: string | null;
   isInitialLoading: boolean;
   isRefreshing: boolean;
   lastUpdatedAt: number | null;
   source: ResourceSource | null;
-  /**
-   * Revalidate. Never rejects: resolves `false` when the request failed (the
-   * failure is in `error` or `refreshError`), so a pull-to-refresh can say
-   * so; `true` otherwise, a request the screen moved on from included.
-   */
   refresh: () => Promise<boolean>;
 };
 
 type UseMutableResourceOptions<T, TParams extends readonly unknown[]> = {
   resource: MutableResource<T, TParams>;
-  /**
-   * `null` when the screen does not yet know what to fetch — no WSO picked, no
-   * meet selected, a route param still resolving. The hook stays idle, reports
-   * `isInitialLoading: false`, and starts as soon as real params arrive.
-   *
-   * This used to be non-optional alongside a separate `enabled` flag, so every
-   * conditional call site invented a sentinel tuple (`[""] as const as
-   * [string]`) purely to satisfy the type and then re-derived the same
-   * condition as `enabled: Boolean(params)`. One nullable value says it once.
-   */
   params: TParams | null;
   initialData: T;
   screen?: string;
@@ -68,7 +43,6 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
   const previousKeyRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
   const initialDataRef = useRef(initialData);
-  /** Revalidates published to this hook; a cache read started before one must not paint over it. */
   const publishedCountRef = useRef(0);
   paramsRef.current = params;
   initialDataRef.current = initialData;
@@ -77,20 +51,11 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
   const [error, setError] = useState<string | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [isInitialLoading, setIsInitialLoading] = useState(enabled);
-  // The key the load effect last started for. Between a render with a new
-  // key and that effect, `isInitialLoading` still holds the old key's value
-  // (false after params go from null to real): consumers read "loaded,
-  // nothing there" for one frame. The Schedule tab drew "No schedule yet"
-  // then, and the launch splash came down on it.
   const [loadStartedForKey, setLoadStartedForKey] = useState<string | null>(key);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [source, setSource] = useState<ResourceSource | null>(null);
   sourceRef.current = source;
-  // What is on screen, for a refresh to compare the fresh answer with, and
-  // whether it is also what storage holds. After a failed write it is not:
-  // comparing with the screen would then skip every later write of the same
-  // answer and leave the stored copy stale for good.
   const shownTagRef = useRef<string | null | undefined>(undefined);
   const shownRef = useRef<ResourceCacheEntry<T>>({ data, lastUpdatedAt });
   shownRef.current = { data, lastUpdatedAt, tag: shownTagRef.current };
@@ -104,8 +69,6 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
       const activeParams = paramsRef.current;
       if (activeParams === null) return true;
 
-      // Data is already on screen when a source has been rendered, or when we
-      // are revalidating on top of a cache entry that was just painted.
       const hasDataOnScreen =
         sourceRef.current !== null || preloadedCache != null;
       if (hasDataOnScreen || forceBackground) {
@@ -114,9 +77,6 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
         setIsInitialLoading(true);
       }
 
-      // The params can change under us (the user switches WSO/gender) while
-      // this request is in flight. Anything that resolves for a key we are no
-      // longer showing must not touch state.
       const requestKey = resource.getKey(...activeParams);
       const isStale = () => {
         if (!mountedRef.current) return true;
@@ -124,10 +84,6 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
         return current === null || resource.getKey(...current) !== requestKey;
       };
 
-      // Compared with what is on screen when something is: re-reading the
-      // stored copy cost a disk read and parse (for the schedule, the whole
-      // meet), and handed back a new object even when nothing changed, so
-      // every consumer re-rendered on each reconnect and pull-to-refresh.
       const compareWith =
         preloadedCache !== undefined
           ? preloadedCache
@@ -153,8 +109,6 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
           caughtError instanceof Error
             ? caughtError.message
             : "An error occurred";
-        // A failed revalidate must never blank out rows we are already
-        // showing: offline, the cached table is the whole point.
         if (hasDataOnScreen) {
           setRefreshError(message);
         } else {
@@ -223,8 +177,6 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
       const publishedBefore = publishedCountRef.current;
       const cached = await resource.loadCached(...activeParams);
       if (cancelled) return;
-      // A revalidate published for this key while the disk read ran: what
-      // is on screen is newer than the disk copy, which must not repaint it.
       if (publishedCountRef.current !== publishedBefore) {
         setIsInitialLoading(false);
         return;
@@ -258,16 +210,11 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
     };
   }, [enabled, key, refresh, resource]);
 
-  // A revalidate of this key started anywhere else (another screen, the
-  // background schedule sync) lands here too, so this copy does not keep
-  // showing what it last fetched itself. An unchanged answer keeps the
-  // current value, so nothing downstream re-renders for it.
   useEffect(() => {
     if (!enabled || key === null) return;
     return resource.subscribe(key, (result) => {
       if (!mountedRef.current || previousKeyRef.current !== key) return;
       publishedCountRef.current += 1;
-      // What is shown is now this answer, stored or not (see `shownIsStoredRef`).
       shownIsStoredRef.current = result.stored !== false;
       shownTagRef.current = result.tag;
       setData((current) => (resource.isEqual(current, result.data) ? current : result.data));
@@ -281,8 +228,6 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
   useEffect(() => {
     if (!enabled) return;
 
-    // Jitter reconnect refetches so a venue-wide connectivity flap does not
-    // hit the API with every subscriber at the same instant.
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     const unsubscribe = subscribeToNetworkChanges((isConnected) => {
       const previous = lastReconnectStateRef.current;

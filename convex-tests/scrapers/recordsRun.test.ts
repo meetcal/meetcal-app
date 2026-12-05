@@ -13,7 +13,6 @@ jest.mock('../../convex/scrapers/lib/pdf', () => ({ pdfLines: () => mockPdfLines
 
 type Result = { deleted: string[]; unknownAgeGroups: string[]; pruneRefused?: string };
 
-/** The mutations: a prune (it has a `recordType`) refuses without `allowShrink` when `refuse` is set. */
 function mutations(refuse = false) {
   return jest.fn(async (_ref: unknown, args: Record<string, unknown>) => {
     if ('recordType' in args) {
@@ -40,7 +39,6 @@ describe('records run (#406, #255)', () => {
     const runMutation = mutations();
     const result = await handlerOf<Record<string, never>, Result>(run)({ runMutation }, {});
     expect(result.deleted).toEqual(['U17 Men 56kg']);
-    // The prune's guard is checked before anything is written.
     expect(calls(runMutation)).toEqual(['prune (dry run)', 'upsert', 'prune']);
     const prune = runMutation.mock.calls.find(([, args]) => 'recordType' in args)?.[1];
     expect(prune).toMatchObject({ recordType: 'USAW', allowShrink: false });

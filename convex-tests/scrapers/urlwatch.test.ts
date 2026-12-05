@@ -19,10 +19,8 @@ describe('urlwatch', () => {
       <a href="https://cdn.test/a&amp;b.PDF?v=2">Other</a></div>`;
     const lines = pageText(html, '.content-tile-block', { pdfLinks: true }).split('\n');
     expect(lines.slice(0, 2)).toEqual(['2027 Qualifying Totals', 'Click here to view qualifying totals.']);
-    // After the text, once each, the selection's PDFs only (not the nav's, not other links).
     expect(lines.slice(-2)).toEqual(['PDF: https://cdn.test/2027_-_Qualifying_Totals.pdf', 'PDF: https://cdn.test/a&b.PDF?v=2']);
     expect(lines.filter((line) => line.startsWith('PDF:'))).toHaveLength(2);
-    // Pages watched without it read as before.
     expect(pageText(html, '.content-tile-block')).not.toContain('PDF:');
     expect(WATCHED_PAGES.filter((page) => page.url.includes('usaweightlifting.org')).map((page) => page.pdfLinks)).toEqual([true, true]);
   });
@@ -30,7 +28,6 @@ describe('urlwatch', () => {
   it('diffs line by line with three lines of context, removals first', () => {
     const before = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'].join('\n');
     const after = ['a', 'b', 'c', 'D', 'e', 'f', 'g', 'h', 'i', 'j', 'k'].join('\n');
-    // Six unchanged lines between the changes still make one hunk, as in diff(1).
     expect(unifiedDiff(before, after)).toBe(['@@ -1,10 +1,11 @@', ' a', ' b', ' c', '-d', '+D', ' e', ' f', ' g', ' h', ' i', ' j', '+k'].join('\n'));
     const far = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'l', 'm'].join('\n');
     expect(unifiedDiff(far, far.replace('a', 'A').replace('m', 'M'))).toBe(['@@ -1,4 +1,4 @@', '-a', '+A', ' b', ' c', ' d', '@@ -9,4 +9,4 @@', ' i', ' j', ' l', '-m', '+M'].join('\n'));

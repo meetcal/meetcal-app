@@ -11,15 +11,15 @@ use anyhow::Result;
 use clap::Parser;
 use comfy_table::Table;
 
-/// Search for an athlete's name to see their Comp PRs and Results.
 #[derive(Parser)]
 #[command(
     name = "search",
     after_help = r#"Examples:
   meetcal search "Maddisen Mohnsen""#
 )]
+#[command(about = "Search for an athlete's name to see their Comp PRs and Results")]
 pub struct SearchArgs {
-    /// Athlete name to search for
+    #[arg(help = "Athlete name to search for")]
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub name: String,
 

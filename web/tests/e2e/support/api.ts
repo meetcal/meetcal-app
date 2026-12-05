@@ -128,7 +128,6 @@ export const NAME_WITHOUT_LIFTERS = {
   year_bests: null,
 };
 
-/** A signed-in user with the app's subscription entitlement. */
 export async function mockSubscribedUser(page: Page) {
   await mockAuth(page);
 }
@@ -154,28 +153,17 @@ export function retryableResponse(status: 429 | 503, retryAfter?: string) {
   };
 }
 
-/** Every read is a `POST` of `{ path, args }` here (see src/utils/api/). */
 const CONVEX_QUERY_URL = "https://disciplined-hare-790.convex.cloud/api/query";
-/** The mutations the site calls: `deviceLogin:approve` and `deviceLogin:deny` (`/link`), `meetSubmissions:*` (`/submit-meet`). */
 const CONVEX_MUTATION_URL = "https://disciplined-hare-790.convex.cloud/api/mutation";
-/** The one action the site calls, `entitlements:refresh`. */
 const CONVEX_ACTION_URL = "https://disciplined-hare-790.convex.cloud/api/action";
-/** Every Convex call: queries, mutations and actions. */
 const CONVEX_API_URL = "https://disciplined-hare-790.convex.cloud/api/**";
 
-/** `accessPass:pass`, `entitlements:refresh` and the `deviceLogin` calls carry `Authorization`, so the preflight must allow it. */
 const CORS_HEADERS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "POST, OPTIONS",
   "access-control-allow-headers": "authorization, content-type",
 };
 
-/**
- * Answers the Convex query `fn` (such as `reference:records`) with
- * `handler`; other queries fall through to routes registered before this one.
- * The JSON body makes each read a CORS preflighted request, which every such
- * route answers.
- */
 export async function routeQuery(
   page: Page,
   fn: string,
@@ -184,7 +172,6 @@ export async function routeQuery(
   await routeFunction(page, CONVEX_QUERY_URL, fn, handler);
 }
 
-/** Answers the Convex mutation `fn` (such as `deviceLogin:approve`), as `routeQuery` answers a query. */
 export async function routeMutation(
   page: Page,
   fn: string,
@@ -193,7 +180,6 @@ export async function routeMutation(
   await routeFunction(page, CONVEX_MUTATION_URL, fn, handler);
 }
 
-/** Answers the Convex action `fn` (such as `results:wsoElite`), as `routeQuery` answers a query. */
 export async function routeAction(
   page: Page,
   fn: string,
@@ -250,12 +236,10 @@ export async function routeNarrowedTable(page: Page, table: NarrowedTable, rows:
   return asked;
 }
 
-/** Convex's answer to a query whose value is the body. */
 export function valueAnswer(value: unknown) {
   return jsonResponse({ status: "success", value, logLines: [] });
 }
 
-/** Convex's answer to a query that sends its body as JSON text (`{ etag, json }`). */
 export function textAnswer(body: unknown) {
   return valueAnswer({ etag: '"test"', json: JSON.stringify(body) });
 }

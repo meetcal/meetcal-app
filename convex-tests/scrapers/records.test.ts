@@ -42,9 +42,7 @@ describe('records parser (port of usaw/records_scraper)', () => {
       date: '2025-12-06',
       location: '2025 Virus Weightlifting Finals & UMWF World Championships, Daytona Beach, FL',
     });
-    // No year to split at: place and event stay together, as written.
     expect(men60.cjBy).toEqual({ name: 'ROE, Rick', date: '2026-05-01', location: 'Local Open' });
-    // A "Standard" value is no lift, and a 0 kg standard holds nothing.
     expect(men60).not.toHaveProperty('totalBy');
     expect(women80).toEqual({ recordType: 'USAW', ageCategory: 'Masters 80', gender: 'women', weightClass: '49kg', snatchRecord: 0, cjRecord: 0, totalRecord: 0 });
   });
@@ -67,7 +65,6 @@ describe('records parser (port of usaw/records_scraper)', () => {
     expect(ageCategory('14-15yo')).toBe('u15');
     expect(ageCategory('16-17yo')).toBe('u17');
     expect(ageCategory('University')).toBe('university');
-    // Lines as the "Post August 1, 2026" PDF (updated Oct 8, 2026) has them.
     const lines = [
       '11 & Under F 37 SNATCH 34 AOKI BLANCHARD, Charlotte 2026-09-12 Fort Worth, TX 2026 Virus Weightlifting Series 2',
       '11 & Under F 37 CLEANJERK 40 AOKI BLANCHARD, Charlotte 2026-09-12',
@@ -76,7 +73,6 @@ describe('records parser (port of usaw/records_scraper)', () => {
       '14-15yo M 70 TOTAL 225 BUJANDA, Liam 2026-09-12',
       '16-17yo M 85 SNATCH 130 WHITLOCK, Robert 2026-08-29 Guayaquil, Ecuador 2026 Pan American Youth Championships',
       'University M 110 TOTAL 369 UPMEYER, George 2026-09-12 Doha, QAT 2026 FISU World University Championships',
-      // Adaptive records are another table's: never read as these.
       'ADAP - Physical - 11 & Under F 30 SNATCH 0 Standard 2026-08-01',
       'ADAP - Visual Impairment - OPEN M 60 TOTAL 100 Standard 2026-08-01',
     ];

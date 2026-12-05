@@ -4,7 +4,6 @@ import { describeFailure } from '../../convex/lib/cronAlerts';
 import { handlerOf } from '../fakeDb';
 import { itemAt } from '../../convex/lib/json';
 
-// The parsers have their own tests; here each page's text names the record it stands for.
 jest.mock('../../convex/scrapers/parse/iwfRecords', () => ({
   ...jest.requireActual('../../convex/scrapers/parse/iwfRecords'),
   parseIwfWikitext: (text: string, ageCategory: string) => [{ ageCategory, gender: 'Men', weightClass: '60kg', snatchRecord: 1, cjRecord: 2, totalRecord: 3, from: text }],
@@ -22,7 +21,6 @@ const TOKEN = 'browserless-test-token';
 const json = (body: unknown, status = 200) => () => new Response(JSON.stringify(body), { status });
 const wikipedia = (answers: Answer[], last: Answer = json({ parse: { wikitext: 'wiki' } })) => ({ answers, last });
 
-/** Answers Wikipedia with `wiki`'s answers in turn (its `last` after them), Browserless with `iwf`'s. */
 function serve({ wiki = wikipedia([]), iwf = json({ content: 'iwf page' }) }: { wiki?: { answers: Answer[]; last: Answer }; iwf?: Answer } = {}) {
   const fetchMock = jest.fn(async (url: string, _init?: RequestInit) => (url === UNBLOCK_URL ? iwf() : (wiki.answers.shift() ?? wiki.last)()));
   global.fetch = fetchMock as unknown as typeof fetch;
@@ -35,7 +33,6 @@ const calls = (fetchMock: ReturnType<typeof serve>, host: 'wikipedia' | 'browser
 const runMutation = jest.fn(async (_ref: unknown, _args: { rows: unknown[] }) => ({ inserted: 0, updated: 0, deleted: 0, unchanged: 3, changes: [] }));
 const runQuery = jest.fn(async (): Promise<unknown[]> => []);
 
-/** The run, its retry waits passed on fake timers. */
 async function runJob(args: Args = {}): Promise<Result> {
   const outcome = handlerOf<Args, Result>(run)({ runMutation, runQuery }, args);
   outcome.catch(() => undefined);
@@ -66,7 +63,6 @@ describe('iwf-world-records run', () => {
       const result = await runJob();
       expect(result.source).toBe('wikipedia');
       expect(result.records).toHaveLength(3);
-      // Two failures and three pages read.
       expect(calls(fetchMock, 'wikipedia')).toHaveLength(5);
       const headers = itemAt(fetchMock.mock.calls, 0)[1]?.headers as Record<string, string>;
       expect(headers['User-Agent']).toMatch(/^MeetCal\/\d+\.\d+ \(https:\/\/meetcal\.app; .+\) iwf-world-records$/);
@@ -78,7 +74,6 @@ describe('iwf-world-records run', () => {
       const fetchMock = serve({ wiki: wikipedia([], json({}, 503)) });
       const result = await runJob();
       expect(result).toEqual({ source: 'skipped', records: [], inserted: 0, updated: 0, deleted: 0, unchanged: 0, changes: [] });
-      // The first page, tried four times; the others are not asked.
       expect(calls(fetchMock, 'wikipedia')).toHaveLength(4);
       expect(runMutation).not.toHaveBeenCalled();
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('Wikipedia unavailable, run skipped and stored records kept'));
@@ -118,7 +113,6 @@ describe('iwf-world-records run', () => {
       expect(result.records).toHaveLength(6);
       expect(calls(fetchMock, 'wikipedia')).toHaveLength(0);
       const [url, init] = itemAt(calls(fetchMock, 'browserless'), 0);
-      // The token goes in the header, never the URL, which errors repeat.
       expect(url).not.toContain(TOKEN);
       expect(init?.headers).toMatchObject({ Authorization: `Bearer ${TOKEN}` });
       expect(JSON.parse(String(init?.body))).toMatchObject({ url: expect.stringContaining('ranking_agegroup=Senior&ranking_gender=m'), content: true });
@@ -130,7 +124,6 @@ describe('iwf-world-records run', () => {
       const result = await runJob();
       expect(result.source).toBe('wikipedia');
       expect(result.records.every((r) => r.from === 'wiki')).toBe(true);
-      // The first page, tried twice, then no more of IWF's.
       expect(calls(fetchMock, 'browserless')).toHaveLength(2);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('iwf.sport failed, using Wikipedia'));
       expect(warn.mock.calls.flat().join(' ')).not.toContain(TOKEN);
@@ -146,7 +139,6 @@ describe('iwf-world-records run', () => {
         },
       });
       expect((await runJob()).source).toBe('wikipedia');
-      // Two pages, then no time left for a third.
       expect(calls(slow, 'browserless')).toHaveLength(2);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('iwf.sport took over 5 minutes'));
     });
@@ -164,7 +156,6 @@ describe('iwf-world-records run', () => {
       const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
       try {
         const text = (body: string, status: number) => () => new Response(body, { status });
-        // A 429 is tried again (the plan's browsers may only be busy); 402 and a plan 403 are not.
         for (const [answer, tries] of [
           [text('Too Many Requests', 429), 2],
           [text('Payment required', 402), 1],
@@ -188,9 +179,7 @@ describe('iwf-world-records run', () => {
         runMutation.mockClear();
         const fetchMock = serve({ iwf: () => new Response('Invalid API key. Please check your API key and try again. (requestId: 1)', { status }) });
         const failure = await runJob().catch((error: unknown) => error);
-        // Wikipedia's records were stored before the run failed.
         expect(runMutation).toHaveBeenCalledTimes(1);
-        // A refused key is not tried again.
         expect(calls(fetchMock, 'browserless')).toHaveLength(1);
         const described = describeFailure(failure);
         expect(described.failedSources).toEqual(['browserless']);
@@ -235,7 +224,6 @@ describe('keepStoredHolders', () => {
   it('keeps the stored holder of an unchanged lift and takes the new one where the record moved', () => {
     const kept = itemAt(keepStoredHolders([record], [{ ageCategory: 'Senior', gender: 'Women', weightClass: '49kg', snatchRecord: 94, cjRecord: 121, totalRecord: 215, snatchBy: stored, totalBy: stored }]), 0);
     expect(kept).toMatchObject({ snatchBy: stored, totalBy: fresh, totalRecord: 216 });
-    // No stored holder to keep.
     expect(kept.cjBy).toEqual(fresh);
   });
 

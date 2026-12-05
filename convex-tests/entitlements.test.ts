@@ -21,12 +21,6 @@ import { isLive } from '../convex/apiTokens';
 import { fakeMutationCtx, handlerOf } from './fakeDb';
 import { itemAt } from '../convex/lib/json';
 
-/**
- * The `entitlements` table follows RevenueCat (`convex/entitlements.ts`):
- * parsing its subscriber answer and webhook events, the refresh throttle,
- * and the webhook's checks.
- */
-
 const NOW = Date.UTC(2026, 9, 13, 12);
 const A = 'user_a';
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -65,7 +59,6 @@ describe("RevenueCat's subscriber answer", () => {
   });
 
   it('counts a promotional grant that a sandbox purchase hides from the entitlement', () => {
-    // RevenueCat names the never-expiring sandbox lifetime for the entitlement; the grant is only under `subscriptions`.
     const lifetime = { expires_date: null, product_identifier: 'lifetime_meetcal_pro' };
     const answer = (subscriptions: Record<string, unknown>) => ({
       subscriber: { entitlements: { Subscriptions: lifetime }, non_subscriptions: { lifetime_meetcal_pro: [{ is_sandbox: true }] }, subscriptions },
@@ -82,25 +75,20 @@ describe("RevenueCat's subscriber answer", () => {
       expiresAt: forever,
       productId: 'rc_promo_Subscriptions_lifetime',
     });
-    // The longest-lasting grant wins.
     const both = answer({ rc_promo_Subscriptions_monthly: promo(NOW + 1000), rc_promo_Subscriptions_lifetime: promo(forever) });
     expect(entitlementFromSubscriber(both, NOW).productId).toBe('rc_promo_Subscriptions_lifetime');
-    // Not counted: an expired grant, a sandbox grant, a grant of another entitlement, a paid sandbox subscription.
     const sandboxOnly = { active: false, expiresAt: null, productId: 'lifetime_meetcal_pro' };
     expect(entitlementFromSubscriber(answer({ rc_promo_Subscriptions_monthly: promo(NOW - 1000) }), NOW)).toEqual(sandboxOnly);
     expect(entitlementFromSubscriber(answer({ rc_promo_Subscriptions_lifetime: promo(forever, { is_sandbox: true }) }), NOW)).toEqual(sandboxOnly);
     expect(entitlementFromSubscriber(answer({ rc_promo_Other_lifetime: promo(forever) }), NOW)).toEqual(sandboxOnly);
     expect(entitlementFromSubscriber(answer({ quarterly: promo(forever) }), NOW)).toEqual(sandboxOnly);
-    // Not counted either: a grant from another store, or one without an expiry date.
     expect(entitlementFromSubscriber(answer({ rc_promo_Subscriptions_lifetime: promo(forever, { store: 'app_store' }) }), NOW)).toEqual(sandboxOnly);
     expect(entitlementFromSubscriber(answer({ rc_promo_Subscriptions_lifetime: promo(null) }), NOW)).toEqual(sandboxOnly);
-    // A sandbox subscription named for the entitlement falls back the same way.
     const quarterly = { expires_date: iso(NOW + 1000), product_identifier: 'quarterly' };
     const sandboxSub = {
       subscriber: { entitlements: { Subscriptions: quarterly }, subscriptions: { quarterly: { is_sandbox: true }, rc_promo_Subscriptions_lifetime: promo(forever) } },
     };
     expect(entitlementFromSubscriber(sandboxSub, NOW)).toMatchObject({ active: true, productId: 'rc_promo_Subscriptions_lifetime' });
-    // An unreadable grant date is refused, as an unreadable entitlement date is.
     expect(() => entitlementFromSubscriber(answer({ rc_promo_Subscriptions_lifetime: promo(forever, { expires_date: 'soon' }) }), NOW)).toThrow('not a date');
   });
 
@@ -281,7 +269,6 @@ describe('RevenueCat calls', () => {
     const status = (error: unknown) => (error instanceof ConvexError ? (error.data as { status: number }).status : error);
     expect(await handlerOf(refresh)(actionCtx(fakeMutationCtx(), null), {}).catch(status)).toBe(401);
     const cli = { subject: A, issuer: 'https://example.convex.site', tid: 't1' };
-    // Revoked (no row): refused before RevenueCat is asked.
     expect(await handlerOf(refresh)(actionCtx(fakeMutationCtx(), cli), {}).catch(status)).toBe(401);
     expect(fetchMock).not.toHaveBeenCalled();
     const db = fakeMutationCtx({ api_tokens: [{ tokenId: 't1', userId: A, client: 'cli', createdAt: 1, expiresAt: 1e15 }] });

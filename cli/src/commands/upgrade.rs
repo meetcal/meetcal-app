@@ -1,6 +1,3 @@
-//! `meetcal upgrade`: installs the newest release the way this copy was installed
-//! (`utils::upgrade`), or with `--check` only says whether one is out.
-
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -13,22 +10,10 @@ use crate::utils::releases::{self, CHECKSUMS_ASSET, Release, Version};
 use crate::utils::transport;
 use crate::utils::upgrade::{self, Install, MAX_DOWNLOAD_BYTES, NotWritable};
 
-/// Time allowed for each release download, longer than a data read's: an archive is megabytes.
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 
-/// `--check`'s exit code when it could not find out (offline, GitHub refused): 1 means a newer
-/// release is out, so a failure must not look like one.
 pub(crate) const CHECK_FAILED: i32 = 2;
 
-/// Upgrade meetcal to its newest release.
-///
-/// Installed with Homebrew, it runs `brew update` and `brew upgrade meetcal/tap/meetcal`; with Cargo, `cargo
-/// install` of the release's tag. Otherwise it downloads the release for this machine from GitHub,
-/// checks it against the release's SHA256SUMS, and replaces this binary. It never asks for more
-/// rights: where it cannot write, it says what to run.
-///
-/// Other commands say once a day when a newer release is out, on a terminal only. Set
-/// MEETCAL_NO_UPDATE_CHECK=1 to turn that off.
 #[derive(Parser)]
 #[command(
     name = "upgrade",
@@ -36,9 +21,14 @@ pub(crate) const CHECK_FAILED: i32 = 2;
   meetcal upgrade
   meetcal upgrade --check"#
 )]
+#[command(
+    about = "Upgrade meetcal to its newest release",
+    long_about = "Upgrade meetcal to its newest release.\n\nInstalled with Homebrew, it runs `brew update` and `brew upgrade meetcal/tap/meetcal`; with Cargo, `cargo install` of the release's tag. Otherwise it downloads the release for this machine from GitHub, checks it against the release's SHA256SUMS, and replaces this binary. It never asks for more rights: where it cannot write, it says what to run.\n\nOther commands say once a day when a newer release is out, on a terminal only. Set MEETCAL_NO_UPDATE_CHECK=1 to turn that off."
+)]
 pub struct UpgradeArgs {
-    /// Only say whether a newer release is out: exits 0 when this is the newest, 1 when not, 2
-    /// when it cannot tell
+    #[arg(
+        help = "Only say whether a newer release is out: exits 0 when this is the newest, 1 when not, 2 when it cannot tell"
+    )]
     #[arg(long)]
     pub check: bool,
 }
@@ -84,8 +74,6 @@ pub async fn run(args: UpgradeArgs) -> Result<()> {
 
     match upgrade::detect(&exe, cargo_bin.as_deref()) {
         Install::Homebrew { prefix } => {
-            // Homebrew refreshes its taps at most once a day on its own: without the update,
-            // `brew upgrade` can answer "already installed" while the tap has the release.
             let (program, commands) = upgrade::homebrew_commands(&prefix);
             for args in &commands {
                 run_installer(&program, args, "Homebrew", &mut err)?;
@@ -102,7 +90,6 @@ pub async fn run(args: UpgradeArgs) -> Result<()> {
     }
 }
 
-/// Runs the package manager that installed meetcal, its output going straight to the terminal.
 fn run_installer(
     program: &Path,
     args: &[String],
@@ -127,8 +114,6 @@ fn run_installer(
     Ok(())
 }
 
-/// Fails unless the binary a package manager just installed at `path` is `expected`: a manager
-/// that found nothing newer still exits 0.
 fn confirm_installed(
     path: &Path,
     expected: Version,
@@ -150,7 +135,6 @@ fn confirm_installed(
     }
 }
 
-/// Replaces the binary at `exe` with the release's build for this machine.
 async fn install_release(
     client: &reqwest::Client,
     release: &Release,
@@ -207,7 +191,6 @@ async fn install_release(
     }
 }
 
-/// The body at `url`, at most [`MAX_DOWNLOAD_BYTES`].
 #[expect(
     clippy::disallowed_methods,
     reason = "a release archive comes from GitHub, not Convex, and is megabytes long, so it keeps a ceiling of its own"
@@ -229,7 +212,6 @@ async fn download(client: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
     {
         bail!("{url} is too large to be a CLI release");
     }
-    // Read a chunk at a time, so a body with no length stops at the cap rather than after it.
     let mut body = Vec::new();
     while let Some(chunk) = response
         .chunk()

@@ -17,7 +17,6 @@ use js_sys::Date;
 use leptos::prelude::*;
 use leptos_router::components::A;
 
-/// The last twenty years, through today: `results:search` includes both ends of the range.
 fn search_date_range() -> (String, String) {
     let start = Date::new_0();
     start.set_full_year(start.get_full_year() - 20);
@@ -82,18 +81,13 @@ fn lifter_choice_text(choice: &LifterChoice) -> String {
     parts.join(" · ")
 }
 
-/// What one Results search answered, ready to show.
 #[derive(Debug)]
 enum ResultsAnswer {
-    /// Nothing matched `query`; `suggestions` are names to try. With `cut`,
-    /// the server stopped before reading every matching name, so a name it
-    /// did not reach may have results: the query needs narrowing.
     Empty {
         query: String,
         suggestions: Vec<String>,
         cut: bool,
     },
-    /// One athlete's history, under the athlete's stored spelling.
     Athlete {
         name: String,
         label: String,
@@ -107,9 +101,6 @@ enum ResultsAnswer {
         lifters: Vec<LifterChoice>,
         other_results: f64,
     },
-    /// No athlete is named `query` exactly and several names contain it; each
-    /// name searches that athlete. With `more_than_shown`, the athlete meant
-    /// may not be among them.
     Choose {
         query: String,
         names: Vec<String>,
@@ -117,7 +108,6 @@ enum ResultsAnswer {
     },
 }
 
-/// What an empty answer says: a cut one was not a full search.
 fn empty_message(query: &str, cut: bool) -> String {
     if cut {
         format!(
@@ -284,7 +274,6 @@ pub fn Results() -> impl IntoView {
         <DataPage page=catalog::RESULTS>
             <ResultsSearchForm name set_name current=athlete narrowed search_again=Callback::new(move |()| results.retry()) />
 
-            // Nothing asked yet is the prompt at once, never a loading skeleton.
             {move || if request.with(Option::is_none) {
                 view! { <DataStatus message="Enter an athlete name to search." /> }.into_any()
             } else { results.with(|state| match state {
@@ -343,9 +332,6 @@ pub fn Results() -> impl IntoView {
 }
 
 #[component]
-/// Searches by moving to the athlete's URL; searching again for the athlete
-/// the URL already names sends the search again (`search_again`), since the
-/// URL, and so the request, does not change.
 fn ResultsSearchForm(
     name: ReadSignal<String>,
     set_name: WriteSignal<String>,
@@ -373,7 +359,6 @@ fn ResultsSearchForm(
     }
 }
 
-/// Names to try, each searching that athlete.
 #[component]
 fn Suggestions(names: Vec<String>) -> impl IntoView {
     (!names.is_empty()).then(move || {

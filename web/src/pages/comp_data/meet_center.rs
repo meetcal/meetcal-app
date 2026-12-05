@@ -27,16 +27,10 @@ fn session(value: Option<f64>) -> String {
         .unwrap_or_else(|| NO_VALUE.to_owned())
 }
 
-/// Apostrophes meet names are written with (typewriter, curly, modifier
-/// letter, accents used in their place): dropped by `fold_meet_search`.
 const APOSTROPHES: [char; 7] = [
     '\'', '\u{2019}', '\u{2018}', '\u{02bc}', '\u{00b4}', '`', '\u{2032}',
 ];
 
-/// A meet name or query folded for matching: lowercase, apostrophes dropped
-/// (so "masters" finds "Master's"), and each run of whitespace, a
-/// non-breaking space included, one space (so "2026 IMWA" finds
-/// "2026\u{a0}IMWA").
 fn fold_meet_search(value: &str) -> String {
     value
         .chars()
@@ -143,9 +137,6 @@ pub fn MeetCenter() -> impl IntoView {
     );
     let athletes = Load::new(
         move || meet.get(),
-        // The plain roster, one row per athlete: the session join repeats an
-        // athlete once per schedule row of their session, and this table
-        // shows none of the joined fields.
         |meet| load_meet_data::<Athlete>(meet, queries::MEET_ATHLETES),
     );
     let results = Load::new(

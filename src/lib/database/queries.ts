@@ -13,10 +13,6 @@ import { fetchApiRecentResultsByNames, fetchAthlete, searchApi, type AthleteRequ
 const scheduleInFlight = new Map<MeetName, Promise<Schedule>>();
 const athletesWithSessionInFlight = new Map<string, Promise<LiftResult[]>>();
 
-/**
- * A meet's schedule, one request at a time per meet. It needs nothing from
- * the meet's details: day titles are calendar dates, read in UTC.
- */
 export async function fetchSchedule(meet: MeetName): Promise<Schedule> {
   if (__DEV__ && (await isMockedMeet(meet))) {
     return getMockSchedule(meet);
@@ -90,7 +86,7 @@ export function fetchRosterTagged(meet: MeetName, knownTag: string | null): Prom
   return request;
 }
 
-export async function fetchAthletes(meet: MeetName): Promise<LiftResult[]> {
+async function fetchAthletes(meet: MeetName): Promise<LiftResult[]> {
   return fetchApiAthletes(meet);
 }
 

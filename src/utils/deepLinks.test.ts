@@ -13,9 +13,6 @@ import {
 
 describe("deep link helpers", () => {
   it("runs against expo's URL, the one the app ships with", () => {
-    // jest-expo installs expo's winter `URL` and marks it with this symbol.
-    // Without it these tests would silently exercise Node's `URL`, whose
-    // handling of a `meetcal:///` scheme is not what the device runs.
     const marker = (globalThis.URL as unknown as Record<symbol, unknown>)[
       Symbol.for("expo.builtin")
     ];
@@ -101,7 +98,6 @@ describe("deep link helpers", () => {
   });
 
   it("keeps the session return path when the meet name has a backslash or a tab", () => {
-    // `createAppDeepLink` percent-encodes them in the query.
     const link = createSessionDetailsDeepLink({ meet: "A\\B\tMeet", sessionNumber: 3, platform: "Red" });
     expect(normalizeDeepLinkHref(link)).toBe(
       "/shared-screens/schedule-details?meet=A%5CB%09Meet&sessionNumber=3&platform=Red",

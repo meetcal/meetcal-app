@@ -19,14 +19,6 @@ use crate::utils::stats::{
     weight_class,
 };
 
-/// Show how far an athlete's best lifts over the past year are from the USAW A/B standards and
-/// each event's qualifying total in their class.
-///
-/// The athlete's gender, age category and weight class come from their latest result; override
-/// them with --category and --class. A class retired when USA Weightlifting adopted the IWF's
-/// classes on Aug 1, 2026 is checked as the lightest current class holding the result's
-/// bodyweight. Only lifts made at or under the class's bodyweight limit count: a total made in a
-/// heavier class does not qualify for a lighter one.
 #[derive(Parser)]
 #[command(
     name = "qualify",
@@ -34,17 +26,22 @@ use crate::utils::stats::{
   meetcal qualify "Brandon Victorian"
   meetcal qualify "Brandon Victorian" --class 94"#
 )]
+#[command(
+    about = "Show how far an athlete's best lifts over the past year are from the USAW A/B standards and each event's qualifying total in their class",
+    long_about = "Show how far an athlete's best lifts over the past year are from the USAW A/B standards and each event's qualifying total in their class.\n\nThe athlete's gender, age category and weight class come from their latest result; override them with --category and --class. A class retired when USA Weightlifting adopted the IWF's classes on Aug 1, 2026 is checked as the lightest current class holding the result's bodyweight. Only lifts made at or under the class's bodyweight limit count: a total made in a heavier class does not qualify for a lighter one."
+)]
 pub struct QualifyArgs {
-    /// Exact athlete name
+    #[arg(help = "Exact athlete name")]
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub name: String,
 
-    /// Weight class to check, e.g. 89 or 110+ (defaults to the latest result's)
+    #[arg(help = "Weight class to check, e.g. 89 or 110+ (defaults to the latest result's)")]
     #[arg(long, short = 'c')]
     pub class: Option<String>,
 
-    /// Age category to check, e.g. Senior, Junior, U17, U15 or Masters 40 (defaults to the latest
-    /// result's; Senior standards are always shown too)
+    #[arg(
+        help = "Age category to check, e.g. Senior, Junior, U17, U15 or Masters 40 (defaults to the latest result's; Senior standards are always shown too)"
+    )]
     #[arg(long, short = 'a')]
     pub category: Option<String>,
 
@@ -52,16 +49,12 @@ pub struct QualifyArgs {
     pub pick: LifterPick,
 }
 
-/// The day USA Weightlifting replaced its bodyweight classes with the IWF's new set.
 pub(crate) const CLASS_CHANGE: &str = "2026-08-01";
-/// The classes since [`CLASS_CHANGE`]: juniors, seniors and Masters, then youth (U17 and U15).
 const SENIOR_MEN: &[&str] = &["60", "65", "70", "75", "85", "95", "110", "110+"];
 const SENIOR_WOMEN: &[&str] = &["49", "53", "57", "61", "69", "77", "86", "86+"];
 const YOUTH_MEN: &[&str] = &["55", "60", "65", "70", "75", "85", "95", "95+"];
 const YOUTH_WOMEN: &[&str] = &["45", "49", "53", "57", "61", "69", "77", "77+"];
 
-/// The current classes for a gender and age category; `None` where we don't know them (U13 and
-/// younger).
 fn current_classes(gender: Gender, category: Option<&str>) -> Option<&'static [&'static str]> {
     let youth = match category {
         Some(category)
@@ -84,7 +77,6 @@ fn current_classes(gender: Gender, category: Option<&str>) -> Option<&'static [&
     })
 }
 
-/// The lightest of `classes` whose limit holds `body_weight`.
 fn class_for(body_weight: f64, classes: &[&str]) -> Option<String> {
     classes
         .iter()
@@ -92,7 +84,6 @@ fn class_for(body_weight: f64, classes: &[&str]) -> Option<String> {
         .map(|class| class.to_string())
 }
 
-/// A class's bodyweight limit: `75` for `75`, none for `110+`.
 pub(crate) fn class_limit(class: &str) -> f64 {
     if class.ends_with('+') {
         f64::INFINITY
@@ -101,11 +92,6 @@ pub(crate) fn class_limit(class: &str) -> f64 {
     }
 }
 
-/// The best snatch, clean & jerk and total among results dated on or after `cutoff` and made at
-/// or under the class's bodyweight `limit`. USA Weightlifting counts a total toward a class only
-/// when it was made at or under that class's limit, so a class with a limit needs a plausible
-/// bodyweight ([`PLAUSIBLE_BODY_WEIGHT`]: not a 0.9 kg source error). Source errors and British
-/// results ([`EXCLUDED_FEDERATION`]) are left out: these are USA Weightlifting's totals.
 pub(crate) fn bests_within(rows: &[LiftingResults], cutoff: &str, limit: f64) -> (f64, f64, f64) {
     rows.iter()
         .filter(|row| !row.federation.eq_ignore_ascii_case(EXCLUDED_FEDERATION))
@@ -123,13 +109,11 @@ pub(crate) fn bests_within(rows: &[LiftingResults], cutoff: &str, limit: f64) ->
         })
 }
 
-/// Who is being checked: gender, the age categories, and the class.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Target {
     pub(crate) gender: Gender,
     pub(crate) categories: Vec<String>,
     pub(crate) class: String,
-    /// The latest result's class when it was retired on [`CLASS_CHANGE`] and `class` replaced it.
     pub(crate) retired: Option<String>,
 }
 
@@ -230,8 +214,6 @@ pub(crate) fn report(
         )
 }
 
-/// The categories and class to check: the overrides, or what `division` says. A class no longer
-/// current is replaced by the lightest current class holding `body_weight`, the latest result's.
 pub(crate) fn target(
     division: &Division,
     body_weight: f64,
@@ -280,7 +262,6 @@ pub(crate) fn target(
     })
 }
 
-/// The standards tables name the 16-17 category "Youth".
 fn standards_category(category: &str) -> &str {
     if category.eq_ignore_ascii_case("U17") {
         "Youth"
@@ -385,7 +366,6 @@ mod tests {
 
     #[test]
     fn a_retired_class_is_checked_as_the_current_class_holding_the_bodyweight() {
-        // Luc Spalding: 287 at 78.3 kg in the 79 kg class, retired on Aug 1, 2026.
         let division = Division::parse("Open Men's 79kg");
         let target = target(&division, 78.3, None, None).unwrap();
         assert_eq!(target.class, "85");
@@ -398,10 +378,8 @@ mod tests {
         assert_eq!(youth.class, "60");
         let youth = target_for("Women's 16-17 Age Group 44kg", 43.0);
         assert_eq!(youth.class, "45");
-        // U13 classes are not ours to remap.
         let u13 = target_for("Men's 13 Under Age Group 44kg", 43.0);
         assert_eq!((u13.class.as_str(), u13.retired), ("44", None));
-        // A source-error bodyweight maps nowhere: the class stays as the division names it.
         for body_weight in [0.9, 12.0] {
             let error = target_for("Open Men's 79kg", body_weight);
             assert_eq!((error.class.as_str(), error.retired), ("79", None));
@@ -415,7 +393,6 @@ mod tests {
     #[test]
     fn totals_made_in_a_heavier_class_do_not_count() {
         use crate::utils::stats::tests::row;
-        // Roy Maher: every past-year total was made over 75 kg; his 75 kg result bombed out.
         let lift = |date: &str, bw: f64, snatch: f64, cj: f64| {
             row(
                 "Roy",
@@ -470,7 +447,6 @@ mod tests {
             bests_within(&rows, "2025-10-12", 75.0),
             (90.0, 110.0, 200.0)
         );
-        // A plus class has no limit, so a missing or wrong bodyweight does not matter there.
         assert_eq!(
             bests_within(&rows, "2025-10-12", f64::INFINITY),
             (105.0, 125.0, 230.0)

@@ -20,8 +20,6 @@ describe("parseSeenVersions", () => {
   });
 
   it("treats a non-array blob as nothing seen", () => {
-    // The old code called `.push` on this and threw inside the dismiss
-    // handler, so the announcement could never be dismissed for good.
     expect(parseSeenVersions('{"6.1.0":true}')).toEqual([]);
     expect(parseSeenVersions('"6.1.0"')).toEqual([]);
     expect(parseSeenVersions("null")).toEqual([]);

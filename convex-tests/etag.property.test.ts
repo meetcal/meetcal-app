@@ -5,15 +5,10 @@ import { hostileStringArb } from '@/test-support/arbitraries';
 import { etagOf, revalidated, revalidatedText } from '../convex/lib/etag';
 import { joinJsonChunks, jsonChunks } from '../convex/lib/views';
 
-/** Any text, including lone surrogates and control characters. */
 const textArb = fc.oneof(fc.string({ unit: 'binary' }), fc.string({ unit: 'grapheme' }), hostileStringArb);
 
 const TAG = /^"[0-9a-f]{28}"$/;
 
-// The tag hashes the JSON *text* (`JSON.stringify` order), not the value, so
-// the same object with its keys in another order is another answer: the code
-// does not claim key-order insensitivity, and the properties below do not
-// assume it.
 describe('etagOf (property)', () => {
   it('is a quoted 28-digit hex tag, the same every time for the same text', () => {
     fc.assert(
@@ -86,8 +81,6 @@ describe('revalidated (property)', () => {
     expect(revalidated([], `W/W/${etag}`)).toEqual({ etag, json: '[]' });
   });
 
-  // `writeView` tags a JSON view with the hash of its joined chunks; a client
-  // must hold the same tag whether it was answered from the view or live.
   it('gives a view built from the same items the same tag as the live answer', () => {
     fc.assert(
       fc.property(fc.array(fc.jsonValue({ maxDepth: 2 }), { maxLength: 20 }), (items) => {

@@ -1,12 +1,7 @@
-//! Statistics over lifting results: divisions, Sinclair, attempt habits and PRs.
-
 use unicode_normalization::UnicodeNormalization;
 
 use crate::types::lifting_results::{LiftingResults, PrMarks};
 
-/// Sinclair coefficients (IWF, 2021–2024 cycle; the latest set the IWF has published that we could
-/// confirm). A total `t` at bodyweight `bw` scores `t × 10^(A·log10(bw/b)²)` below `b` kg and `t`
-/// at or above it.
 pub(crate) const SINCLAIR_MEN: (f64, f64) = (0.722_762_521, 193.609);
 pub(crate) const SINCLAIR_WOMEN: (f64, f64) = (0.787_004_341, 153.757);
 macro_rules! sinclair_coefficient_years {
@@ -35,7 +30,6 @@ impl Gender {
         }
     }
 
-    /// `Men`/`M`/`male`… or `Women`/`W`/`F`/`female`…
     pub fn parse(value: &str) -> Option<Gender> {
         match value.trim().to_ascii_lowercase().as_str() {
             "men" | "man" | "m" | "male" | "males" => Some(Gender::Men),
@@ -45,16 +39,10 @@ impl Gender {
     }
 }
 
-/// A result's division (`Open Men's 89kg`, `Women's Masters (40-44) 69kg`,
-/// `Men's 16-17 Age Group 81kg`), parsed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Division {
-    /// `None` when the division names no gender, or both (`Men's/Women's Youth Under 12`).
     pub gender: Option<Gender>,
-    /// The age category standards and qualifying totals use: `Senior`, `Junior`, `U23`, `U17`,
-    /// `U15`, `U13`, `U11` or `Masters 40`; `None` when the division names none we know.
     pub category: Option<String>,
-    /// The weight class, `89` or `110+`, without `kg`.
     pub(crate) weight_class: Option<String>,
 }
 
@@ -69,8 +57,6 @@ impl Division {
     }
 }
 
-/// The gender a division names by its words (`Women's`, `Female`, `Girl's`; `Men's`, `Male`,
-/// `Boy's`), or `None` when it names neither or both.
 fn gender(lower: &str) -> Option<Gender> {
     let words: Vec<&str> = lower
         .split(|c: char| !c.is_ascii_alphabetic())
@@ -144,12 +130,8 @@ pub(crate) fn weight_class(value: &str) -> Option<String> {
     }
 }
 
-/// Bodyweights outside this range are source errors (a handful of rows say 0.9 or 12 kg), not
-/// lifters: Sinclair is not computed for them.
 pub(crate) const PLAUSIBLE_BODY_WEIGHT: std::ops::RangeInclusive<f64> = 15.0..=250.0;
 
-/// A total's Sinclair score at `body_weight`, or `None` without a total or a plausible
-/// bodyweight.
 pub(crate) fn sinclair(total: f64, body_weight: f64, gender: Gender) -> Option<f64> {
     if total <= 0.0 || !total.is_finite() || !PLAUSIBLE_BODY_WEIGHT.contains(&body_weight) {
         return None;
@@ -166,19 +148,12 @@ pub(crate) fn sinclair(total: f64, body_weight: f64, gender: Gender) -> Option<f
     Some(total * coefficient)
 }
 
-/// Q-points (Huebner, Meltzer, Bjarnason and Perperoglou, Med Sci Sports Exerc 2023; the
-/// authors' formula file at https://osf.io/8x3nb/): a total `t` at bodyweight `bw` scores
-/// `t × Tmax / (β0 + β1·(bw/100)^-2 + β2·(bw/100)^2)`, as `(Tmax, β0, β1, β2)`. USA
-/// Weightlifting has used it for best lifters since 2025.
 pub(crate) const QPOINTS_MEN: (f64, f64, f64, f64) = (463.26, 416.7, -47.87, 18.93);
 pub(crate) const QPOINTS_WOMEN: (f64, f64, f64, f64) = (306.54, 266.5, -19.44, 18.61);
-/// Lighter lifters are scored at these bodyweights: the formula's `(bw/100)^-2` term inflates
-/// scores below them (the rule since November 2025, per the Nordic Weightlifting Federation).
 pub(crate) const QPOINTS_MIN_BODY_WEIGHT_MEN: f64 = 50.0;
 pub(crate) const QPOINTS_MIN_BODY_WEIGHT_WOMEN: f64 = 41.0;
 pub(crate) const QPOINTS_LABEL: &str = "Q-points";
 
-/// A total's Q-points at `body_weight`, or `None` without a total or a plausible bodyweight.
 pub(crate) fn qpoints(total: f64, body_weight: f64, gender: Gender) -> Option<f64> {
     if total <= 0.0 || !total.is_finite() || !PLAUSIBLE_BODY_WEIGHT.contains(&body_weight) {
         return None;
@@ -191,8 +166,6 @@ pub(crate) fn qpoints(total: f64, body_weight: f64, gender: Gender) -> Option<f6
     Some(total * t_max / (b0 + b1 * scaled.powi(-2) + b2 * scaled.powi(2)))
 }
 
-/// Whether Q-points apply to a division: juniors, seniors and Masters, not youth (the authors'
-/// scope; youth have their own Q-Youth scale).
 pub(crate) fn qpoints_apply(division: &Division) -> bool {
     !matches!(
         division.category.as_deref(),
@@ -200,7 +173,6 @@ pub(crate) fn qpoints_apply(division: &Division) -> bool {
     )
 }
 
-/// A result row's Q-points; `None` for youth divisions and source errors ([`plausible`]).
 pub fn row_qpoints(row: &LiftingResults) -> Option<f64> {
     let division = Division::parse(&row.age);
     if !plausible(row) || !qpoints_apply(&division) {
@@ -209,8 +181,6 @@ pub fn row_qpoints(row: &LiftingResults) -> Option<f64> {
     qpoints(row.total, row.body_weight, division.gender?)
 }
 
-/// A result row's Sinclair score, from its division's gender; `None` for a division with no
-/// gender, or for source errors ([`plausible`]).
 pub fn row_sinclair(row: &LiftingResults) -> Option<f64> {
     if !plausible(row) {
         return None;
@@ -222,27 +192,15 @@ pub fn row_sinclair(row: &LiftingResults) -> Option<f64> {
     )
 }
 
-/// Whether a row's total is its best snatch plus best clean & jerk (or it has no total). A few
-/// source rows have their columns shifted; leaderboards leave them out.
 pub(crate) fn consistent_total(row: &LiftingResults) -> bool {
     row.total <= 0.0 || (row.total - (row.snatch_best + row.cj_best)).abs() <= 0.5
 }
 
-/// The heaviest best snatch, best clean & jerk and total a result can plausibly hold: a little
-/// over the senior world records (225, 267 and 492 kg). Heavier ones are source errors, such as a
-/// placeholder row of `[100, 200, 300]`.
 pub(crate) const MAX_SNATCH: f64 = 230.0;
 pub(crate) const MAX_CJ: f64 = 275.0;
 pub(crate) const MAX_TOTAL: f64 = 500.0;
-/// A made attempt more than this many times the heaviest other attempt taken in the same lift is
-/// a typo (`633` for `63` between `-63` and `65`), not a jump a lifter makes.
 pub(crate) const MAX_ATTEMPT_JUMP: f64 = 1.5;
 
-/// Whether a row can be trusted for a best, a ranking or a score: its total is its snatch plus
-/// clean & jerk ([`consistent_total`]), no lift is over the [`MAX_SNATCH`] / [`MAX_CJ`] /
-/// [`MAX_TOTAL`] ceilings, and no made attempt is more than [`MAX_ATTEMPT_JUMP`] times the
-/// heaviest other attempt in its lift. The total check alone passes a typo'd attempt, since the
-/// source computes the best and the total from the typo.
 pub fn plausible(row: &LiftingResults) -> bool {
     consistent_total(row)
         && row.total <= MAX_TOTAL
@@ -275,18 +233,15 @@ fn plausible_lift(row: &LiftingResults, lift: Lift) -> bool {
         })
 }
 
-/// A row's total when it has one and the row is [`plausible`]: what to maximize, average or rank.
 pub(crate) fn valid_total(row: &LiftingResults) -> Option<f64> {
     (row.total > 0.0 && plausible(row)).then_some(row.total)
 }
 
-/// A row's best `lift` when it made one and the row is [`plausible`].
 pub(crate) fn valid_lift(row: &LiftingResults, lift: Lift) -> Option<f64> {
     let best = lift.best(row);
     (best > 0.0 && plausible(row)).then_some(best)
 }
 
-/// A score to two decimals.
 pub(crate) fn points(value: Option<f64>) -> String {
     value.map(|value| format!("{value:.2}")).unwrap_or_default()
 }
@@ -320,22 +275,16 @@ impl Lift {
     }
 }
 
-/// Whether a result has no total: every attempt in a lift missed (or never taken).
 pub(crate) fn bombed_out(row: &LiftingResults) -> bool {
     row.snatch_best <= 0.0 || row.cj_best <= 0.0 || row.total <= 0.0
 }
 
-/// How a set of results went, attempt by attempt, for one lift.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct AttemptHabits {
-    /// Attempts taken and made, by attempt number.
     pub(crate) taken: [usize; 3],
     pub(crate) made: [usize; 3],
-    /// Average kilograms added from the first to the second attempt, and the second to the third,
-    /// over results where both were taken.
     pub(crate) jump_1_2: Option<f64>,
     pub(crate) jump_2_3: Option<f64>,
-    /// The average opener as a share of the best made lift, over results with a made lift.
     pub(crate) opener_share: Option<f64>,
 }
 
@@ -347,8 +296,6 @@ impl AttemptHabits {
     }
 }
 
-/// Attempt habits for `lift` over `rows`. A missed attempt is recorded as its negative weight
-/// and one not taken as 0.
 pub(crate) fn attempt_habits(rows: &[&LiftingResults], lift: Lift) -> AttemptHabits {
     let mut habits = AttemptHabits::default();
     let (mut jumps_1_2, mut jumps_2_3, mut shares) = (Vec::new(), Vec::new(), Vec::new());
@@ -388,7 +335,6 @@ pub(crate) fn average(values: &[f64]) -> Option<f64> {
     (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
 }
 
-/// Which lifts of a result were personal records when it was set.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PrFlags {
     pub(crate) snatch: bool,
@@ -397,7 +343,6 @@ pub(crate) struct PrFlags {
 }
 
 impl PrFlags {
-    /// `S C T` style marks for the lifts that were PRs.
     pub(crate) fn marks(self) -> String {
         [(self.snatch, "S"), (self.cj, "CJ"), (self.total, "T")]
             .into_iter()
@@ -407,9 +352,6 @@ impl PrFlags {
     }
 }
 
-/// For each result, oldest first, which lifts beat everything before it. An athlete's first
-/// result sets their marks but is not a PR. A source error ([`plausible`]) is never a PR and sets
-/// no marks, so a typo'd lift does not hide every later real PR.
 pub(crate) fn pr_flags(rows: &[&LiftingResults]) -> Vec<PrFlags> {
     let mut best = (0.0f64, 0.0f64, 0.0f64);
     let mut seen = false;
@@ -438,7 +380,6 @@ fn oldest_first(a: &LiftingResults, b: &LiftingResults) -> std::cmp::Ordering {
     a.date.cmp(&b.date).then_with(|| a.meet.cmp(&b.meet))
 }
 
-/// Results oldest first (by date, then meet name).
 pub(crate) fn chronological(rows: &[LiftingResults]) -> Vec<&LiftingResults> {
     let mut sorted: Vec<&LiftingResults> = rows.iter().collect();
     sorted.sort_by(|a, b| oldest_first(a, b));
@@ -495,10 +436,8 @@ pub(crate) fn folded_words(value: &str) -> String {
         .join(" ")
 }
 
-/// A number without a trailing `.0`.
 pub(crate) fn number(value: f64) -> String {
     if value == 0.0 {
-        // Not `-0`.
         return "0".to_string();
     }
     if value.fract() == 0.0 {
@@ -519,14 +458,12 @@ pub(crate) fn percentage(part: usize, whole: usize) -> f64 {
     }
 }
 
-/// A percentage to one decimal, or `N/A`.
 pub(crate) fn percent(value: Option<f64>) -> String {
     value
         .map(|value| format!("{value:.1}%"))
         .unwrap_or_else(|| "N/A".into())
 }
 
-/// Kilograms with a sign, or `N/A`.
 pub(crate) fn signed_kg(value: Option<f64>) -> String {
     value
         .map(|value| {
@@ -659,7 +596,6 @@ pub(crate) mod tests {
             Division::parse("Men's 13 Under Age Group 44kg").gender,
             Some(Gender::Men)
         );
-        // No Sinclair without a gender.
         let mut row = tests::row(
             "A",
             "2025-06-01",
@@ -676,16 +612,13 @@ pub(crate) mod tests {
 
     #[test]
     fn sinclair_matches_the_formula() {
-        // 300 kg at 89 kg bodyweight, men: 300 × 10^(0.722762521 × log10(89/193.609)²).
         let score = sinclair(300.0, 89.0, Gender::Men).unwrap();
         assert!((score - 362.63).abs() < 0.01, "{score}");
-        // 200 kg at 64 kg, women.
         let score = sinclair(200.0, 64.0, Gender::Women).unwrap();
         assert!((score - 260.06).abs() < 0.01, "{score}");
         assert_eq!(sinclair(300.0, 200.0, Gender::Men), Some(300.0));
         assert_eq!(sinclair(0.0, 89.0, Gender::Men), None);
         assert_eq!(sinclair(200.0, 0.0, Gender::Women), None);
-        // Source errors: impossible bodyweights, and a total that is not the sum of the lifts.
         assert_eq!(sinclair(34.0, 0.9, Gender::Women), None);
         assert_eq!(sinclair(148.0, 12.0, Gender::Men), None);
         let mut shifted = tests::row(
@@ -704,13 +637,10 @@ pub(crate) mod tests {
 
     #[test]
     fn qpoints_match_the_published_formula() {
-        // Men, 300 kg at 89 kg: 300 × 463.26 / (416.7 − 47.87·0.89⁻² + 18.93·0.89²).
         let score = qpoints(300.0, 89.0, Gender::Men).unwrap();
         assert!((score - 374.34).abs() < 0.01, "{score}");
-        // Women, 200 kg at 64 kg.
         let score = qpoints(200.0, 64.0, Gender::Women).unwrap();
         assert!((score - 270.48).abs() < 0.01, "{score}");
-        // Below the floor, the floor's coefficient.
         assert_eq!(
             qpoints(100.0, 45.0, Gender::Men),
             qpoints(100.0, 50.0, Gender::Men)
@@ -841,8 +771,6 @@ pub(crate) mod tests {
         assert_eq!(flags[2].marks(), "CJ T");
     }
 
-    /// A row with its attempts as given and its bests and total computed from them, typos and
-    /// all, the way the source does.
     pub(crate) fn raw_row(snatch: [f64; 3], cj: [f64; 3]) -> LiftingResults {
         row(
             "A",
@@ -857,7 +785,6 @@ pub(crate) mod tests {
 
     #[test]
     fn typo_attempts_and_lifts_over_the_world_records_are_source_errors() {
-        // 2026 Texas Barbell Spring Showdown: snatch [-63, 633, 65] gives 633 + 90 = 723.
         let typo = raw_row([-63.0, 633.0, 65.0], [85.0, 90.0, -95.0]);
         assert!(consistent_total(&typo));
         assert!(!plausible(&typo));
@@ -871,13 +798,11 @@ pub(crate) mod tests {
             [136.0, 0.0, 0.0],
             [136.0, 1411.0, 145.0]
         )));
-        // Placeholder rows.
         assert!(!plausible(&raw_row(
             [100.0, 200.0, 300.0],
             [100.0, 0.0, 0.0]
         )));
         assert!(!plausible(&raw_row([200.0, 0.0, 0.0], [300.0, 0.0, 0.0])));
-        // Real lifts, including a big jump after a missed opener and a lone attempt.
         assert!(plausible(&raw_row(
             [-60.0, 60.0, 66.0],
             [80.0, 85.0, -90.0]
@@ -905,7 +830,6 @@ pub(crate) mod tests {
 
     #[test]
     fn fold_composes_accents_like_the_server() {
-        // "José" written with a combining acute accent (NFD) and with "é" (NFC).
         assert_eq!(fold("Jose\u{301}  Garci\u{301}a"), fold("JOSÉ García"));
         assert_eq!(fold(" Jane   Doe "), "jane doe");
         assert_eq!(fold("\tJANE\x0bDoe\r\n"), "jane doe");
@@ -920,5 +844,122 @@ pub(crate) mod tests {
         assert_eq!(signed_kg(Some(4.5)), "+4.5kg");
         assert_eq!(percent(None), "N/A");
         assert_eq!(Gender::parse("F"), Some(Gender::Women));
+    }
+}
+
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use crate::fuzz_config::fuzz_config;
+    use proptest::prelude::*;
+
+    fn gender() -> impl Strategy<Value = Gender> {
+        prop::sample::select(vec![Gender::Men, Gender::Women])
+    }
+
+    proptest! {
+        #![proptest_config(fuzz_config())]
+
+        #[test]
+        fn a_folded_name_folds_to_itself_with_single_spaces(name in ".{0,24}") {
+            let folded = fold(&name);
+            prop_assert_eq!(fold(&folded), folded.clone());
+            prop_assert_eq!(folded.trim(), folded.as_str());
+            prop_assert!(!folded.contains("  "));
+            let words = folded_words(&name);
+            prop_assert_eq!(folded_words(&words), words);
+        }
+
+        #[test]
+        fn names_differing_only_in_case_and_spacing_fold_alike(
+            words in prop::collection::vec("[A-Za-zÀ-ÖØ-Þà-öø-þ'-]{1,8}", 1..4),
+            spaces in prop::collection::vec("[ \t\n]{1,3}", 0..5),
+        ) {
+            let plain = words.join(" ");
+            let mut spaced = spaces.first().cloned().unwrap_or_default();
+            for (index, word) in words.iter().enumerate() {
+                spaced.push_str(&word.to_uppercase());
+                spaced.push_str(spaces.get(index + 1).map_or(" ", String::as_str));
+            }
+            prop_assert_eq!(fold(&spaced), fold(&plain));
+        }
+
+        #[test]
+        fn a_gender_reads_back_from_its_label(gender in gender()) {
+            prop_assert_eq!(Gender::parse(gender.label()), Some(gender));
+            prop_assert_eq!(Gender::parse(&format!("  {}  ", gender.label().to_uppercase())), Some(gender));
+        }
+
+        #[test]
+        fn any_division_parses_without_failing(division in ".{0,40}") {
+            let parsed = Division::parse(&division);
+            if let Some(class) = parsed.weight_class {
+                prop_assert_eq!(weight_class(&class), Some(class));
+            }
+        }
+
+        #[test]
+        fn a_division_reads_its_gender_category_and_class(
+            gender in gender(),
+            age in prop::sample::select(vec![
+                ("Open", "Senior"), ("Junior", "Junior"), ("16-17 Age Group", "U17"),
+                ("Youth", "U17"), ("14-15 Age Group", "U15"), ("Masters (40-44)", "Masters 40"),
+            ]),
+            class in 30_u32..200,
+            plus in any::<bool>(),
+        ) {
+            let plus = if plus { "+" } else { "" };
+            let label = match gender {
+                Gender::Men => "Men's",
+                Gender::Women => "Women's",
+            };
+            let parsed = Division::parse(&format!("{} {label} {class}{plus}kg", age.0));
+            prop_assert_eq!(parsed.gender, Some(gender));
+            prop_assert_eq!(parsed.category.as_deref(), Some(age.1));
+            prop_assert_eq!(parsed.weight_class, Some(format!("{class}{plus}")));
+        }
+
+        #[test]
+        fn a_number_shows_its_value_to_two_places_without_trailing_zeros(value in -1e6_f64..1e6) {
+            let shown = number(value);
+            prop_assert_ne!(shown.as_str(), "-0");
+            prop_assert!(!shown.ends_with('.'));
+            if shown.contains('.') {
+                prop_assert!(!shown.ends_with('0'), "{}", shown);
+            }
+            let read: f64 = shown.parse().unwrap();
+            prop_assert!((read - value).abs() <= 0.005 + 1e-9, "{value} shown as {shown}");
+            prop_assert_eq!(crate::utils::output::value(&shown).as_f64(), Some(read));
+        }
+
+        #[test]
+        fn signed_kilograms_carry_a_plus_only_above_zero(value in -1e4_f64..1e4) {
+            let shown = signed_kg(Some(value));
+            let rounded = (value * 100.0).round() / 100.0;
+            prop_assert_eq!(shown.starts_with('+'), rounded > 0.0, "{}", shown);
+            prop_assert!(shown.ends_with("kg"));
+            prop_assert!(!shown.starts_with("-0kg"));
+        }
+
+        #[test]
+        fn scores_grow_with_the_total_and_need_a_plausible_bodyweight(
+            gender in gender(),
+            total in 1.0_f64..500.0,
+            more in 0.0_f64..100.0,
+            body_weight in 0.0_f64..400.0,
+        ) {
+            let plausible = PLAUSIBLE_BODY_WEIGHT.contains(&body_weight);
+            for score in [sinclair, qpoints] {
+                let lower = score(total, body_weight, gender);
+                prop_assert_eq!(lower.is_some(), plausible);
+                if let (Some(lower), Some(higher)) = (lower, score(total + more, body_weight, gender)) {
+                    prop_assert!(lower.is_finite() && lower > 0.0);
+                    prop_assert!(higher >= lower);
+                }
+            }
+            if let Some(sinclair) = sinclair(total, body_weight, gender) {
+                prop_assert!(sinclair >= total);
+            }
+        }
     }
 }

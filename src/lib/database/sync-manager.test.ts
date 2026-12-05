@@ -106,18 +106,15 @@ describe("SyncManager", () => {
     const manager = new SyncManager("Test Meet");
     manager.start();
     try {
-      // Four minutes in, the app comes back and syncs.
       await jest.advanceTimersByTimeAsync(4 * 60 * 1000);
       listener!("active");
       await jest.advanceTimersByTimeAsync(0);
       expect(mockFetchSchedule).toHaveBeenCalledTimes(1);
 
-      // The tick a minute later is not due; the one after it is.
       await jest.advanceTimersByTimeAsync(60 * 1000);
       expect(mockFetchSchedule).toHaveBeenCalledTimes(1);
       await jest.advanceTimersByTimeAsync(SYNC_INTERVAL_MS);
       expect(mockFetchSchedule).toHaveBeenCalledTimes(2);
-      // Back-to-back ticks keep firing every interval.
       await jest.advanceTimersByTimeAsync(SYNC_INTERVAL_MS);
       expect(mockFetchSchedule).toHaveBeenCalledTimes(3);
     } finally {
@@ -141,7 +138,6 @@ describe("SyncManager", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(mockFetchSchedule).toHaveBeenCalledTimes(1);
 
-      // A minute later, back from the background: the failure did not count.
       now += 60_000;
       listener!("background");
       listener!("active");
@@ -165,7 +161,6 @@ describe("SyncManager", () => {
     const manager = new SyncManager("Test Meet");
     manager.start();
 
-    // Never synced yet: the first foreground syncs.
     listener!("active");
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(mockFetchSchedule).toHaveBeenCalledTimes(1);

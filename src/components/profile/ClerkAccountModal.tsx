@@ -8,22 +8,9 @@ import { useAppColors } from "@/hooks/useAppColors";
 interface ClerkAccountModalProps {
   visible: boolean;
   onClose: () => void;
-  /**
-   * The user signed out from inside Clerk's view. Clerk syncs the sign-out
-   * to the JS SDK; the app still has to clear its own auth cache and leave
-   * the signed-in screen, as the profile's Sign Out button does.
-   */
   onSignedOut: () => void;
 }
 
-/**
- * Clerk's native account screen (email addresses, verification, password,
- * connected accounts, sign-out), shown in a sheet.
- *
- * Email changes go through here rather than an in-app form. The old form
- * added the new address and sent a code, but had no step to enter it, so the
- * address was left unverified on the account and never became primary.
- */
 export function ClerkAccountModal({ visible, onClose, onSignedOut }: ClerkAccountModalProps) {
   const colors = useAppColors();
   const insets = useSafeAreaInsets();

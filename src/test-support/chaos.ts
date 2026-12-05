@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
+import { addEventListener, fetch as fetchNetInfo, type NetInfoState } from '@react-native-community/netinfo';
 import * as fc from 'fast-check';
 
 import { withTransportFaults, type TransportFault } from '@/lib/api/chaos-transport';
@@ -7,23 +7,10 @@ import { isClockCall } from '@/lib/api/json-transport-stub';
 import { setApiTransportForTests, type ApiCall, type Transport } from '@/lib/api/transport';
 import { hostileStringArb } from '@/test-support/arbitraries';
 
-/**
- * Fault injection for Jest: the transport, AsyncStorage, SecureStore, Clerk's
- * `getToken()` and NetInfo, each driven by a plan fast-check generates. A
- * chaos test runs a flow under a random plan and asserts how the app
- * degrades (falls back to an expiring cache, reports a typed error, keeps the
- * write queued), never that it succeeds. Test-only.
- *
- * A plan is a list of faults consumed in order, one per call; once it runs
- * out every call passes through, so a flow always gets a healthy tail to
- * recover on.
- */
-
 export type { TransportFault } from '@/lib/api/chaos-transport';
 
 export const HTTP_FAULT_STATUSES = [400, 401, 403, 404, 408, 409, 413, 429, 500, 502, 503, 504, 560] as const;
 
-/** A fault that settles without timers (no `hang`, no `delay`). */
 export const settlingTransportFaultArb: fc.Arbitrary<TransportFault> = fc.oneof(
   { weight: 4, arbitrary: fc.constant<TransportFault>({ kind: 'pass' }) },
   { weight: 2, arbitrary: fc.constant<TransportFault>({ kind: 'network' }) },
@@ -41,7 +28,6 @@ export const settlingTransportFaultArb: fc.Arbitrary<TransportFault> = fc.oneof(
   { weight: 1, arbitrary: fc.constant<TransportFault>({ kind: 'truncate' }) },
 );
 
-/** Any fault, including ones that need fake timers to settle. */
 export const transportFaultArb: fc.Arbitrary<TransportFault> = fc.oneof(
   { weight: 8, arbitrary: settlingTransportFaultArb },
   { weight: 1, arbitrary: fc.constant<TransportFault>({ kind: 'hang' }) },
@@ -55,7 +41,6 @@ export function faultPlanArb<T>(fault: fc.Arbitrary<T>, maxLength = 8): fc.Arbit
   return fc.array(fault, { maxLength });
 }
 
-/** Pops the next fault, or `healthy` once the plan has run out. */
 function planCursor<T>(plan: readonly T[], healthy: T): () => T {
   let next = 0;
   return () => {
@@ -67,16 +52,10 @@ function planCursor<T>(plan: readonly T[], healthy: T): () => T {
 }
 
 export type ChaosTransport = {
-  /** Every call that reached the transport, with the fault it got. */
   calls: { call: ApiCall; fault: TransportFault }[];
   restore: () => void;
 };
 
-/**
- * Installs `inner` behind `plan` as the app's transport. The server-clock
- * sample (`isClockCall`) passes through untouched unless
- * `faultClockCalls` is set, so a plan's faults land on the calls under test.
- */
 export function installChaosTransport(
   inner: Transport,
   plan: readonly TransportFault[],
@@ -95,11 +74,6 @@ export function installChaosTransport(
   return { calls, restore: () => setApiTransportForTests(null) };
 }
 
-/**
- * Storage failures: a rejected call, a full disk, a write the platform
- * reported as done but lost (a crash before flush), and a read that returns
- * bytes nobody wrote.
- */
 export type StorageFault =
   | { kind: 'pass' }
   | { kind: 'reject' }
@@ -132,7 +106,6 @@ const WRITES = ['setItem', 'setMany', 'removeItem', 'removeMany', 'clear'] as co
 type AsyncStorageMock = Record<(typeof READS)[number] | (typeof WRITES)[number], jest.Mock>;
 
 export type StorageChaos = {
-  /** Every storage call, with the fault it got. */
   calls: { method: string; fault: StorageFault }[];
   restore: () => void;
 };
@@ -179,12 +152,6 @@ export function installStorageChaos(plan: readonly StorageFault[]): StorageChaos
   };
 }
 
-/**
- * An in-memory `expo-secure-store` with the same failure plan as AsyncStorage
- * (Keychain reads fail while the device is locked; writes can fail outright).
- * Use it inside `jest.mock('expo-secure-store', ...)` (assign it to a
- * `mock`-prefixed variable) and set `faults` per case.
- */
 export function createChaosSecureStore() {
   const data = new Map<string, string>();
   let nextFault = planCursor<StorageFault>([], { kind: 'pass' });
@@ -217,7 +184,6 @@ export function createChaosSecureStore() {
   };
 }
 
-/** What Clerk's `getToken()` does next: a token, no session, or a failure. */
 export type TokenFault = { kind: 'token' } | { kind: 'null' } | { kind: 'throw' } | { kind: 'empty' };
 
 export const tokenFaultArb: fc.Arbitrary<TokenFault> = fc.oneof(
@@ -227,7 +193,6 @@ export const tokenFaultArb: fc.Arbitrary<TokenFault> = fc.oneof(
   { weight: 1, arbitrary: fc.constant<TokenFault>({ kind: 'empty' }) },
 );
 
-/** A `getToken` that answers `token` unless `plan` says otherwise. */
 export function chaosGetToken(token: string, plan: readonly TokenFault[]): jest.Mock<Promise<string | null>, []> {
   const nextFault = planCursor<TokenFault>(plan, { kind: 'token' });
   return jest.fn(async () => {
@@ -239,7 +204,6 @@ export function chaosGetToken(token: string, plan: readonly TokenFault[]): jest.
   });
 }
 
-/** NetInfo states, including the cold-start "still probing" ones. */
 export const netInfoStateArb: fc.Arbitrary<NetInfoState> = fc
   .record({
     isConnected: fc.constantFrom(true, false, null),
@@ -248,12 +212,7 @@ export const netInfoStateArb: fc.Arbitrary<NetInfoState> = fc
   })
   .map((state) => ({ details: null, ...state }) as unknown as NetInfoState);
 
-/**
- * Makes `state` the network NetInfo reports: its `fetch()` answers it from now
- * on, and every listener registered so far (`lib/networkUtils.ts` registers
- * one at import) hears it as a change.
- */
 export function setNetInfoState(state: NetInfoState): void {
-  (NetInfo.fetch as jest.Mock).mockResolvedValue(state);
-  for (const [listener] of (NetInfo.addEventListener as jest.Mock).mock.calls) listener(state);
+  (fetchNetInfo as jest.Mock).mockResolvedValue(state);
+  for (const [listener] of (addEventListener as jest.Mock).mock.calls) listener(state);
 }

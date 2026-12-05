@@ -2,10 +2,6 @@
 #import <React/RCTLog.h>
 #import <Foundation/Foundation.h>
 
-// The App Group id and keys are a contract with the widget extension and the
-// App Intents (`MeetCalShared` in MeetCalSharedModels.swift) and with JS
-// (src/utils/widgetContract.ts). Obj-C cannot read the Swift constants, so
-// they are repeated here; src/utils/widgetContract.test.ts checks they agree.
 static NSString *const MeetCalAppGroupIdentifier = @"group.com.memohnsen.meetcal";
 static NSString *const MeetCalSelectedMeetKey = @"selectedMeet";
 static NSString *const MeetCalSavedSessionsKey = @"savedSessions";
@@ -14,9 +10,6 @@ static NSString *const MeetCalStandardsKey = @"standardsWidgetData";
 static NSString *const MeetCalIntlRankingsKey = @"intlRankingsWidgetData";
 static NSString *const MeetCalEntitlementHintKey = @"premiumEntitlementHint";
 
-// `MeetCalWidgetReloader` (MeetCalWidgetReloader.swift) wraps WidgetCenter,
-// which is Swift-only. Looked up at runtime so this file does not depend on
-// the generated `<Product>-Swift.h` header name.
 @protocol MeetCalWidgetReloading
 + (void)reloadAllTimelines;
 + (void)currentWidgetKinds:(void (^)(NSArray<NSString *> *_Nullable kinds))completion;
@@ -117,11 +110,6 @@ RCT_EXPORT_METHOD(updateDataWidgets:(NSString *)payloadsJson) {
   MeetCalReloadWidgetTimelines();
 }
 
-// The app's last known premium entitlement, read by the App Intents
-// (`MeetCalShared.hasPremiumEntitlementHint`) so Siri gates premium answers
-// the way the app does. JS writes it only once RevenueCat (or its cache) has
-// answered; an absent key reads as not subscribed. No widget reads it: the
-// data widgets get "subscribe" payloads from JS instead.
 RCT_EXPORT_METHOD(updateEntitlementHint:(BOOL)isSubscribed) {
   NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:MeetCalAppGroupIdentifier];
   if (!shared) {
@@ -149,9 +137,6 @@ RCT_EXPORT_METHOD(installedWidgetKinds:(RCTPromiseResolveBlock)resolve
   }];
 }
 
-// Clears only the saved-sessions widget (the signed-in user's data). The data
-// widget payloads are public reference data, need no sign-in, and are only
-// rewritten when the app refreshes them, so sign-out leaves them in place.
 RCT_EXPORT_METHOD(clearSavedWidget) {
   NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:MeetCalAppGroupIdentifier];
   if (!shared) return;

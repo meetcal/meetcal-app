@@ -7,11 +7,6 @@ import * as results from '../convex/results';
 import { callerOf, entitlementIsActive, PREMIUM_ACTIONS, PREMIUM_FUNCTIONS, premiumRead, setPremiumModeForTests } from '../convex/lib/access';
 import { ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
 
-/**
- * The premium gate (`convex/lib/access.ts`): who a caller is, and what each
- * mode does with them.
- */
-
 const SITE = 'https://example.convex.site';
 const NOW = Date.UTC(2026, 9, 13);
 const A = 'user_a';
@@ -123,7 +118,6 @@ describe('the gate', () => {
     setPremiumModeForTests('enforce');
     expect(await read(undefined)).toBe(401);
     expect(await read('last-week')).toBe(403);
-    // Before the first rotation no pass is current.
     expect(await read('today', {})).toBe(403);
   });
 });
@@ -157,7 +151,6 @@ describe('the premium queries', () => {
     setPremiumModeForTests('enforce');
     const { db } = fakeDb({ access_passes: [{ current: 'today', previous: null, rotatedAt: NOW }] });
     const answer = await handlerOf(reference.nationalRankingsByYear)({ db, auth: ANONYMOUS_AUTH }, { federation: 'USAW', ageCategory: 'nope', year: '2026', pass: 'today' }).catch((error: unknown) => error);
-    // Past the gate: the 404 is the query's own answer for an unknown class.
     expect(answer instanceof ConvexError ? (answer.data as { status: number }).status : answer).toBe(404);
   });
 
@@ -213,7 +206,6 @@ describe('the premium queries', () => {
   it('leave name suggestions public: search checks the pass only when asked for results', async () => {
     setPremiumModeForTests('enforce');
     const { db } = fakeDb();
-    // Past the gate to the (empty) name directory.
     expect(await statusOf(handlerOf(results.search)({ db, auth: ANONYMOUS_AUTH }, { query: 'Ada' }))).toBe(503);
     expect(await statusOf(handlerOf(results.search)({ db, auth: ANONYMOUS_AUTH }, { query: 'Ada', startDate: '2026-01-01', endDate: '2026-12-31' }))).toBe(401);
   });

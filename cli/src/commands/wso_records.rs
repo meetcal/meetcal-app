@@ -13,25 +13,25 @@ use crate::{
     },
 };
 
-/// Search for WSO Records for a given age, wso, and gender.
 #[derive(Parser)]
 #[command(
     name = "wso-records",
     after_help = r#"Examples:
   meetcal wso-records --age Senior --gender Men --wso Carolina"#
 )]
+#[command(about = "Search for WSO Records for a given age, wso, and gender")]
 pub struct WsoRecordsArgs {
-    /// Age group: U11, U13, U15, U17, Youth, Junior, Senior, Masters 35,
-    /// Masters 40, Masters 45, Masters 50, Masters 55, Masters 60, Masters 65,
-    /// Masters 70, Masters 75, Masters 80, Masters 85, or Masters 90
+    #[arg(
+        help = "Age group: U11, U13, U15, U17, Youth, Junior, Senior, Masters 35, Masters 40, Masters 45, Masters 50, Masters 55, Masters 60, Masters 65, Masters 70, Masters 75, Masters 80, Masters 85, or Masters 90"
+    )]
     #[arg(long, short = 'a')]
     pub age: String,
 
-    /// Gender: Men or Women (m, f, male and female work too)
+    #[arg(help = "Gender: Men or Women (m, f, male and female work too)")]
     #[arg(long, short = 'g', value_parser = crate::utils::filters::parse_gender)]
     pub gender: Gender,
 
-    /// WSO, e.g. Carolina, California South or Florida (see `meetcal wsos`)
+    #[arg(help = "WSO, e.g. Carolina, California South or Florida (see `meetcal wsos`)")]
     #[arg(long, short = 'w', value_parser = crate::utils::filters::parse_name)]
     pub wso: String,
 }

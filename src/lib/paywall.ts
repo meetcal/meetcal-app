@@ -2,15 +2,6 @@ import type { ToastOptions } from "@/lib/toast";
 
 export type PaywallEvent = "purchase" | "restore" | "dismiss";
 
-/**
- * What the paywall does after RevenueCat's view reports an event:
- * - `return`: leave for where the user came from;
- * - `stay`: do nothing. Inline (inside `SubscriptionGate`), the gate swaps the
- *   paywall for the screen once the CustomerInfo listener publishes the new
- *   entitlement; navigating as well popped the screen the user just paid for;
- * - `nothing-restored`: stay and say so. A restore that found no entitlement
- *   used to exit exactly like one that did, so it read as success.
- */
 export type PaywallExit = "return" | "stay" | "nothing-restored";
 
 export function paywallExitFor({
@@ -34,7 +25,6 @@ export const NOTHING_RESTORED_TOAST: ToastOptions = {
 
 export type PaywallLoadError = "offline" | "failed" | "empty";
 
-/** Copy for the paywall's error state; every one of them offers Try Again. */
 export function paywallErrorCopy(error: PaywallLoadError): { title: string; message: string } {
   switch (error) {
     case "offline":

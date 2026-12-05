@@ -1,18 +1,11 @@
-//! Checking filter options: dates and age categories are parsed before any request, and the
-//! reference commands, which filter a whole table locally, say which filter matched nothing
-//! rather than printing an empty table and exiting 0.
-
 use anyhow::{Error, Result, anyhow, bail};
 use chrono::NaiveDate;
 
 use crate::utils::stats::Gender;
 
-/// The age categories `--category` takes, as divisions are labelled (`stats::Division`).
 pub(crate) const CATEGORIES: &str =
     "Senior, Junior, U17 (or Youth), U15, U13, U11, or Masters 30 … Masters 95";
 
-/// A date option's value as `YYYY-MM-DD`. Takes `2026-09-25` or the way tables show dates,
-/// `Sep 25, 2026`; for clap's `value_parser`, so a bad value fails before any request.
 pub(crate) fn parse_date(value: &str) -> Result<String, String> {
     let value = value.trim();
     NaiveDate::parse_from_str(value, "%Y-%m-%d")
@@ -61,8 +54,6 @@ pub(crate) fn year_range(year: i32) -> (String, String) {
     (format!("{year:04}-01-01"), format!("{year:04}-12-31"))
 }
 
-/// The error for a `--federation` no row in the range has, naming the ones that do; `None`
-/// when some row has it (or no federation was asked for).
 pub(crate) fn unknown_federation<'a>(
     federation: Option<&str>,
     federations: impl IntoIterator<Item = &'a str>,
@@ -85,9 +76,6 @@ pub(crate) fn unknown_federation<'a>(
     })
 }
 
-/// An age category as division labels name it: `Senior`, `Junior`, `U17` … `U11`, or
-/// `Masters 45`. Case and spacing are ignored, `Open` is `Senior` and `Youth` (the standards'
-/// name) is `U17`; anything else is an error listing what is accepted.
 pub(crate) fn category(value: &str) -> Result<String> {
     let compact: String = value
         .chars()
@@ -116,7 +104,6 @@ pub(crate) fn category(value: &str) -> Result<String> {
     }
 }
 
-/// One filter a command applied: its option (`--age`) and the value given.
 pub(crate) struct Filter<'a> {
     pub(crate) option: &'a str,
     pub(crate) value: &'a str,
@@ -309,5 +296,94 @@ mod tests {
     fn says_when_there_is_nothing_at_all() {
         let error = no_match("totals", &filters("Senior", "Men", "Nationals"), &[]);
         assert_eq!(error.to_string(), "No totals found.");
+    }
+}
+
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use crate::fuzz_config::fuzz_config;
+    use crate::utils::format::us_date;
+    use chrono::Datelike;
+    use proptest::prelude::*;
+
+    fn date() -> impl Strategy<Value = NaiveDate> {
+        (1000_i32..=9999, 1_u32..=12, 1_u32..=31)
+            .prop_filter_map("a calendar date", |(year, month, day)| {
+                NaiveDate::from_ymd_opt(year, month, day)
+            })
+    }
+
+    proptest! {
+        #![proptest_config(fuzz_config())]
+
+        #[test]
+        fn a_date_option_reads_either_way_a_date_is_written(date in date(), pad in "[ ]{0,2}") {
+            let iso = date.format("%Y-%m-%d").to_string();
+            prop_assert_eq!(parse_date(&format!("{pad}{iso}{pad}")), Ok(iso.clone()));
+            prop_assert_eq!(parse_date(&us_date(&iso)), Ok(iso));
+        }
+
+        #[test]
+        fn any_date_option_reads_as_a_date_or_explains_itself(value in ".{0,20}") {
+            match parse_date(&value) {
+                Ok(iso) => prop_assert!(NaiveDate::parse_from_str(&iso, "%Y-%m-%d").is_ok()),
+                Err(message) => prop_assert!(message.contains("YYYY-MM-DD")),
+            }
+        }
+
+        #[test]
+        fn a_year_option_reads_only_the_years_it_names(year in any::<i32>(), pad in "[ ]{0,2}") {
+            let read = parse_year(&format!("{pad}{year}{pad}"));
+            prop_assert_eq!(read.is_ok(), YEARS.contains(&year));
+            if let Ok(read) = read {
+                prop_assert_eq!(read, year);
+                let (start, end) = year_range(year);
+                prop_assert_eq!(parse_date(&start), Ok(start.clone()));
+                prop_assert_eq!(parse_date(&end), Ok(end.clone()));
+            }
+        }
+
+        #[test]
+        fn moving_a_date_by_years_and_back_returns_it(date in date(), years in -999_i32..=999) {
+            let iso = date.format("%Y-%m-%d").to_string();
+            let moved = plus_years(&iso, years);
+            if (1000..=9999).contains(&(date.year() + years)) {
+                prop_assert_eq!(plus_years(&moved, -years), iso);
+            }
+        }
+
+        #[test]
+        fn plus_years_takes_any_text(text in ".{0,12}", years in -100_i32..=100) {
+            let _ = plus_years(&text, years);
+        }
+
+        #[test]
+        fn an_age_category_reads_to_a_label_that_reads_to_itself(
+            category_name in prop::sample::select(vec![
+                "senior", "Open", "JUNIOR", "u17", "Youth", "16-17", "U15", "14-15", "u13", "U11",
+            ]).prop_map(str::to_string)
+                .boxed()
+                .prop_union((30_u32..=95).prop_map(|age| format!("Masters {age}")).boxed()),
+            spaces in "[ ]{0,3}",
+        ) {
+            let spaced: String = category_name
+                .chars()
+                .flat_map(|character| [character].into_iter().chain(spaces.chars()))
+                .collect();
+            let label = category(&category_name);
+            prop_assert_eq!(category(&spaced).ok(), label.as_ref().ok().cloned());
+            if let Ok(label) = label {
+                prop_assert_eq!(category(&label).ok(), Some(label));
+            }
+        }
+
+        #[test]
+        fn any_category_reads_to_a_label_or_lists_what_is_accepted(value in ".{0,16}") {
+            match category(&value) {
+                Ok(label) => prop_assert_eq!(category(&label).ok(), Some(label)),
+                Err(error) => prop_assert!(error.to_string().contains(CATEGORIES)),
+            }
+        }
     }
 }

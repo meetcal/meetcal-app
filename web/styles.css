@@ -57,8 +57,6 @@ body {
     -webkit-font-smoothing: antialiased;
 }
 
-/* Hero backdrop: blueprint grid that dissolves into the canvas, with a
-   blue bloom rising from the top edge. Fixed layer so it never shifts. */
 body::before {
     content: "";
     position: absolute;
@@ -81,8 +79,6 @@ body::before {
     -webkit-mask-image: linear-gradient(#000 15%, transparent 78%);
     mask-image: linear-gradient(#000 15%, transparent 78%);
 }
-
-/* ---------- Loading shell (index.html), shown until the app mounts ---------- */
 
 .app-loading {
     display: grid;
@@ -134,9 +130,6 @@ body::before {
     outline-offset: 3px;
 }
 
-/* The no-script fallback for a bootstrap that never loads or runs: hidden
-   (and out of the accessibility tree) until 10 s pass, then a plain reload
-   link. The bootstrap's own error, with its retry, replaces it. */
 .app-loading-slow {
     margin: 12px 0 0;
     color: var(--text-secondary);
@@ -204,8 +197,6 @@ body::before {
     }
 }
 
-/* The page frame: header, main and footer are siblings here, so each is its
-   own landmark. */
 .site-shell {
     text-align: center;
     padding: 0 20px 0;
@@ -235,8 +226,6 @@ a {
 ::selection {
     background: rgba(0, 122, 255, 0.25);
 }
-
-/* ---------- Header ---------- */
 
 .site-header {
     position: relative;
@@ -281,8 +270,6 @@ a {
     transition: color 0.15s ease;
 }
 
-/* Narrow desktop windows: the full navigation fits on one line, closer
-   together, and between 881px and 980px without the header's social icons. */
 @media (max-width: 1080px) {
     .site-header {
         gap: 16px;
@@ -466,8 +453,6 @@ a {
     background: color-mix(in srgb, var(--accent) 10%, var(--card));
 }
 
-/* ---------- Competition data ---------- */
-
 .data-page {
     width: min(1120px, calc(100% - 40px));
     min-height: 100vh;
@@ -544,8 +529,6 @@ select.data-filter {
     background-size: 12px 8px;
 }
 
-/* iOS Safari zooms into any focused field under 16px and stays zoomed, so on
-   phones and touch screens the data pages' fields are at least 16px (#391). */
 @media (max-width: 880px), (pointer: coarse) {
     .data-filter { font-size: max(16px, 1rem); }
 }
@@ -661,7 +644,6 @@ select.data-filter {
 .meet-search { position: relative; width: min(620px, 100%); }
 .meet-search > label { display: block; margin-bottom: 5px; color: var(--text-secondary); font-size: 0.82rem; font-weight: 700; }
 .meet-search .data-filter { width: 100%; }
-/* The athlete and meet comboboxes' dropdowns (src/pages/comp_data/combobox.rs). */
 .meet-suggestions, .athlete-suggestions { position: absolute; z-index: 6; top: calc(100% + 6px); left: 0; width: 100%; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--card); box-shadow: var(--shadow-lg); text-align: left; }
 .meet-suggestions[hidden], .athlete-suggestions[hidden], .meet-suggestions ul[hidden], .athlete-suggestions ul[hidden] { display: none; }
 .meet-suggestions ul, .athlete-suggestions ul { margin: 0; padding: 0; list-style: none; }
@@ -769,8 +751,6 @@ select.data-filter {
     background: color-mix(in srgb, var(--text-secondary) 14%, var(--card));
     animation: access-pulse 1.4s ease-in-out infinite;
 }
-
-/* ---------- Authentication and subscription access ---------- */
 
 .access-page {
     display: grid;
@@ -991,8 +971,6 @@ select.data-filter {
     background: color-mix(in srgb, var(--accent) 8%, var(--card));
 }
 
-/* ---------- CLI sign-in approval (/link) ---------- */
-
 .access-card code {
     padding: 0.1em 0.35em;
     border-radius: 6px;
@@ -1075,7 +1053,6 @@ select.data-filter {
     font-weight: 700;
 }
 
-/* 16px or more, so iOS Safari does not zoom into the field (#391). */
 .link-code-input {
     width: 100%;
     min-height: 54px;
@@ -1146,7 +1123,6 @@ select.data-filter {
     gap: 8px;
 }
 
-/* Small, but a full touch target. */
 .link-revoke-button {
     min-height: 44px;
     padding: 0 16px;
@@ -1183,8 +1159,6 @@ select.data-filter {
     font-weight: 800;
 }
 
-/* ---------- Meet submissions (/submit-meet) ---------- */
-
 .submit-form {
     display: grid;
     gap: 18px;
@@ -1215,7 +1189,6 @@ select.data-filter {
     gap: 14px;
 }
 
-/* 16px or more, so iOS Safari does not zoom into the field (#391). */
 .submit-input {
     width: 100%;
     min-height: 48px;
@@ -1404,8 +1377,6 @@ select.data-filter {
     border-radius: 7px 7px 4px 4px;
 }
 
-/* ---------- Hero ---------- */
-
 .hero-section {
     width: min(1120px, calc(100% - 40px));
     margin: 0 auto;
@@ -1438,7 +1409,7 @@ select.data-filter {
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
-    color: var(--text); /* fallback */
+    color: var(--text);
 }
 
 .hero-copy {
@@ -1449,8 +1420,6 @@ select.data-filter {
     max-width: 58ch;
     margin: 0 auto;
 }
-
-/* ---------- Mobile download ---------- */
 
 .download-section {
     display: flex;
@@ -1544,8 +1513,6 @@ select.data-filter {
         inset 0 0 0 1px var(--accent),
         var(--shadow-sm);
 }
-
-/* ---------- Ways to use MeetCal ---------- */
 
 .interaction-section {
     width: min(1120px, calc(100% - 40px));
@@ -1753,8 +1720,6 @@ select.data-filter {
     }
 }
 
-/* ---------- Section headings ---------- */
-
 main > h2 {
     font-size: clamp(1.7rem, 3.8vw, 2.5rem);
     font-weight: 800;
@@ -1770,8 +1735,6 @@ main > h2 + p {
     max-width: 52ch;
     margin: 0 auto 12px;
 }
-
-/* ---------- Feature cards ---------- */
 
 main > div:has(> h4) {
     counter-increment: feature;
@@ -1798,7 +1761,6 @@ main > div:has(> h4):hover {
     box-shadow: var(--shadow-lg);
 }
 
-/* index number, top-right, like a spec sheet */
 main > div:has(> h4)::after {
     content: "0" counter(feature);
     position: absolute;
@@ -1838,8 +1800,6 @@ main > div:has(> h4) > p {
     font-size: 0.95rem;
     color: var(--text-secondary);
 }
-
-/* ---------- App Store reviews ---------- */
 
 .reviews-section {
     width: min(1120px, 100%);
@@ -1917,8 +1877,6 @@ main > div:has(> h4) > p {
     color: var(--text-secondary);
     font-size: 0.85rem;
 }
-
-/* ---------- Highlight band ("Throw Out the PDFs") ---------- */
 
 .highlight-section {
     position: relative;
@@ -2044,8 +2002,6 @@ main > div:has(> h4) > p {
     outline-offset: 3px;
 }
 
-/* Moving content stays still for visitors who ask for less motion (WCAG 2.2.2,
-   2.3.3): the screenshots become a strip they can scroll themselves. */
 @media (prefers-reduced-motion: reduce) {
     .screenshot-marquee {
         overflow-x: auto;
@@ -2070,8 +2026,6 @@ main > div:has(> h4) > p {
         animation-duration: 2.4s;
     }
 }
-
-/* ---------- Footer ---------- */
 
 .site-footer {
     width: 100vw;
@@ -2194,8 +2148,6 @@ main > div:has(> h4) > p {
         display: none;
     }
 }
-
-/* ---------- Legal pages (Terms / Privacy) ---------- */
 
 .features-page {
     max-width: 1120px;
@@ -2412,8 +2364,6 @@ main > div:has(> h4) > p {
     border-color: var(--accent);
 }
 
-/* ---------- Small screens ---------- */
-
 @media (max-width: 560px) {
     .site-header {
         gap: 10px;
@@ -2600,14 +2550,12 @@ main > div:has(> h4) > p {
     }
 }
 
-/* Record tables: each lift cell is the weight, then who set it, when and where. */
 .data-table tr:has(td.record-lift) > td { vertical-align: top; }
 .data-table td.record-lift { min-width: 9rem; max-width: 15rem; white-space: normal; }
 .record-value { display: block; font-weight: 700; }
 .record-holder { display: block; margin-top: 3px; font-size: 0.82rem; }
 .record-holder-detail { display: block; margin-top: 1px; color: var(--text-secondary); font-size: 0.76rem; line-height: 1.35; }
 
-/* WSO Elite: each list's score picker, and the women's and men's tables under a list. */
 .elite-scores { margin-top: 14px; }
 .elite-gender { margin: 22px 0 -10px; color: var(--text-secondary); font-size: 0.95rem; }
 .elite-download { display: inline-block; text-decoration: none; }

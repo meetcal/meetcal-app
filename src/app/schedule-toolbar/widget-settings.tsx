@@ -56,22 +56,11 @@ import { DEEP_LINKS } from "@/utils/deepLinks";
 type ActiveModal = WidgetKind | null;
 
 type CommitOptions = {
-  /**
-   * The user pressed something: show the saving spinner and surface failures as
-   * a toast. Background commits stay silent.
-   */
   interactive?: boolean;
-  /** Only the explicit "Update Widgets" button confirms success. */
   announceSuccess?: boolean;
-  /** Skip when this exact payload has already been written. */
   dedupe?: boolean;
 };
 
-/**
- * Gated by the shared `SubscriptionGate`, like the premium screens whose
- * tables these widgets show (the widgets themselves show a "subscribe"
- * payload without the entitlement, see `lib/data-widgets-refresh.ts`).
- */
 export default function WidgetSettingsScreen() {
   return (
     <SubscriptionGate from={DEEP_LINKS.widgetSettings} feature="widget-settings">
@@ -80,7 +69,6 @@ export default function WidgetSettingsScreen() {
   );
 }
 
-/** Why an interactive commit saved the filters but left the widgets alone. */
 const UNSYNCED_WIDGETS_MESSAGE =
   "Widget settings saved. Your widgets will update once the widget data loads.";
 
@@ -141,9 +129,6 @@ function WidgetSettingsContent() {
     };
   }, []);
 
-  // Heal stored filters against what the freshly fetched data actually offers.
-  // `normalizeWidgetSettings` returns the same object when nothing changed, so
-  // this cannot loop.
   useEffect(() => {
     if (!settingsLoaded) return;
     setSettings((previous) =>
@@ -160,17 +145,6 @@ function WidgetSettingsContent() {
   const loading = totalsLoading || standardsLoading || rankingsLoading;
   const error = totalsError || standardsError || rankingsError;
 
-  /**
-   * The single write path. Persist first, then push to the native widget, so a
-   * widget never renders settings that failed to store. `dedupe` lets the
-   * background commit skip a payload byte-identical to the one already written
-   * — including one the user just applied by hand.
-   *
-   * Payloads built from data that is loading, failed or does not resolve the
-   * filters are never written, whoever starts the commit: the filters are
-   * saved, and the widgets update once the data loads (the background commit
-   * below, or the next app-wide refresh).
-   */
   const commitWidgets = useCallback(
     async (next: WidgetSettings, options: CommitOptions = {}) => {
       const payloads = buildPayloads(next);
@@ -188,8 +162,6 @@ function WidgetSettingsContent() {
         setIsSaving(true);
       }
 
-      // Storage and native writes must finish in request order. Otherwise a
-      // slow auto-sync can overwrite filters applied while it was saving.
       const commit = commitQueue.current.then(async () => {
         if (options.dedupe && lastCommittedSignature.current === signature) return;
         markDataWidgetCommitStarted();
@@ -272,7 +244,6 @@ function WidgetSettingsContent() {
     totalsData,
   ]);
 
-  // Failed data would write empty widgets; the error row says why.
   const updateDisabled = isSaving || loading || !!error;
 
   return (

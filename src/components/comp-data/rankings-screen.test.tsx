@@ -17,7 +17,6 @@ const row = (meet: string, gender: IntlRanking["gender"], ranking: number): Intl
 const mockRankings = [row("Worlds", "Men", 1), row("Worlds", "Women", 1), row("Pan Ams", "Men", 1)];
 
 let mockParams: Record<string, string> = {};
-/** The rows the table was handed, render by render. */
 const mockTableRenders: number[] = [];
 
 jest.mock("expo-router", () => ({
@@ -50,13 +49,11 @@ describe("Intl Rankings route filters (#358)", () => {
     });
     expect(mockTableRenders.at(-1)).toBe(1);
 
-    // The widget opens the screen again with no filters.
     mockTableRenders.length = 0;
     mockParams = {};
     act(() => {
       tree.update(<IntlRankingsScreen />);
     });
-    // Worlds / Senior / Men: one row, and never all three.
     expect(mockTableRenders.length).toBeGreaterThan(0);
     expect(mockTableRenders).not.toContain(mockRankings.length);
     expect(mockTableRenders.at(-1)).toBe(1);

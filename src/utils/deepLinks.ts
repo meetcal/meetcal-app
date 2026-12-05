@@ -108,32 +108,10 @@ export function getOneSignalDeepLink(event: unknown) {
   return value ?? null;
 }
 
-/**
- * Whether a `from` param is safe to hand to `router.replace`.
- *
- * `from` is a return path threaded through sign-in and the paywall. Callers
- * have not always sent one: the schedule tab's profile button sent the bare
- * string `"info"`, and sign-in's guard tested it against the unrelated literal
- * `"feature"`, so `router.replace("info")` resolved relative to
- * `/(auth)/sign-in` and dropped the user on a route that does not exist
- * instead of where they were going. Require an absolute in-app path, and
- * reject anything that could navigate off-app.
- *
- * Deep links (`normalizeDeepLinkHref`) use the same rule: a push payload of
- * `//host/path` used to be accepted as an in-app href because it starts with
- * `/`.
- *
- * Browsers also read `\` as `/` and drop tabs and newlines, so `/\host` and
- * `/<tab>/host` are `//host` too. No route the app has contains a backslash
- * (routes are Expo Router file names, and `createAppDeepLink` percent-encodes
- * one in a query), and none starts with a blank or control character.
- */
 export function isInternalRoutePath(value: unknown): value is string {
   if (typeof value !== 'string') return false;
-  // `//host` is protocol-relative, not an in-app path.
   if (!value.startsWith('/') || value.startsWith('//')) return false;
   if (value.includes('\\')) return false;
-  // A control character or space where the first segment should start.
   const first = value.charCodeAt(1);
   return !(first <= 0x20 || first === 0x7f);
 }
@@ -158,18 +136,12 @@ export function normalizeDeepLinkHref(value: string): Href | null {
         : "";
     const path = `${hostPath}${parsed.pathname || ""}` || "/";
     const href = `${path}${parsed.search}`;
-    // Checks the whole href: a raw backslash survives in a `meetcal:` query.
     return isInternalRoutePath(href) ? (href as Href) : null;
   } catch {
     return null;
   }
 }
 
-/**
- * Whether `url` (a `meetcal:` link or an in-app path) opens `pathname`,
- * whatever its query. A screen uses it to notice a link to itself arriving
- * while it is already on top.
- */
 export function deepLinkOpensPath(url: string, pathname: string): boolean {
   const href = normalizeDeepLinkHref(url);
   if (typeof href !== "string") return false;

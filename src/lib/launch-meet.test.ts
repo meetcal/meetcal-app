@@ -33,9 +33,7 @@ describe('isMeetCompleted', () => {
   });
 
   it('is not over until its last day has ended in the meet zone', () => {
-    // 11:30pm on the last day in Los Angeles, already the next day in UTC.
     expect(isMeetCompleted(meet('A', JUNE), new Date('2026-06-23T06:30:00Z'))).toBe(false);
-    // Just past midnight in Los Angeles.
     expect(isMeetCompleted(meet('A', JUNE), new Date('2026-06-23T07:01:00Z'))).toBe(true);
   });
 

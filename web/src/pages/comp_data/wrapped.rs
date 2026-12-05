@@ -1,8 +1,3 @@
-//! Athlete Wrapped: one athlete's calendar year, summed up by the server
-//! (`results:wrapped`, `convex/lib/wrapped.ts`), the same answer the app and
-//! the CLI show. The query is public, so the page is free: it sits outside the
-//! subscription gate and never reads the results behind the stats.
-
 use super::{
     address::{HistoryEntry, query_param, use_page_address},
     athlete_autocomplete::AthleteAutocomplete,
@@ -15,23 +10,18 @@ use crate::utils::api::{queries, query_with};
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 
-/// One Wrapped search: `results:wrapped`'s arguments.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WrappedRequest {
     query: String,
     year: i32,
-    /// The name was picked from the athletes a search matched, so the server
-    /// takes only an exact match for it. Sent only when set, as the app does.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     picked: bool,
 }
 
-/// `results:wrapped`'s answer.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum WrappedAnswer {
-    /// One athlete's year, under the athlete's own spelling.
     Athlete {
         name: String,
         stats: WrappedStats,
@@ -40,10 +30,7 @@ enum WrappedAnswer {
         names: Vec<String>,
         truncated: bool,
     },
-    /// The name matched too many athletes to look through: type more of it.
     Narrow,
-    /// One athlete's year has more results than one answer holds, so a
-    /// Wrapped would miss some.
     TooManyResults {
         name: String,
     },
@@ -53,34 +40,27 @@ enum WrappedAnswer {
     },
 }
 
-/// The year's stats, as the server scored them.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct WrappedStats {
     total_weight_lifted: f64,
     total_meets: u32,
-    /// Made attempts over taken attempts, 0–100.
     make_percentage: f64,
     best_snatch: f64,
     best_clean_jerk: f64,
     best_total: f64,
     average_total: f64,
-    /// The meet with the year's best total; `None` without one.
     #[serde(default)]
     top_meet: Option<String>,
-    /// Last minus first meet's best total; `None` with fewer than two meets.
     #[serde(default)]
     improvement_from_first: Option<f64>,
     longest_make_streak: u32,
-    /// The attempt (1, 2 or 3) made most often; `None` when none was made.
     #[serde(default)]
     favorite_attempt: Option<u8>,
 }
 
-/// The years `results:wrapped` answers for (`WRAPPED_YEARS` in `convex/results.ts`).
 const WRAPPED_YEARS: std::ops::RangeInclusive<i32> = 1900..=2100;
 
-/// The year typed in the form, or why it is not one the server answers for.
 fn wrapped_year(text: &str) -> Result<i32, String> {
     match text.trim().parse::<i32>() {
         Ok(year) if WRAPPED_YEARS.contains(&year) => Ok(year),
@@ -223,8 +203,6 @@ pub fn Wrapped() -> impl IntoView {
     </DataPage> }
 }
 
-/// Why there is no Wrapped to show for `answer`, `request`'s answer: no
-/// results, too many athletes, or too many results.
 fn unavailable_message(request: &WrappedRequest, answer: &WrappedAnswer) -> String {
     let WrappedRequest { query, year, .. } = request;
     match answer {
@@ -239,7 +217,6 @@ fn unavailable_message(request: &WrappedRequest, answer: &WrappedAnswer) -> Stri
             "No {year} results found for {query}. Try: {}.",
             suggestions.join(", ")
         ),
-        // Shown as a report or a pick list, never as a message.
         WrappedAnswer::Athlete { .. } | WrappedAnswer::Ambiguous { .. } => {
             format!("No {year} results found for {query}.")
         }
@@ -326,7 +303,6 @@ mod tests {
         );
     }
 
-    /// `value` read as Convex's HTTP API answer would be, floats and all.
     fn answer(value: serde_json::Value) -> WrappedAnswer {
         read_body(
             queries::WRAPPED,

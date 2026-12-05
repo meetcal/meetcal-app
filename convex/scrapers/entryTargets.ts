@@ -3,13 +3,6 @@ import { v } from 'convex/values';
 import { internalMutation, internalQuery } from '../_generated/server';
 import { apiError } from '../lib/validation';
 
-/**
- * The Sport80 entries pages the entries cron reads (the backend's
- * `entries_targets.json`).
- *
- *   npx convex run scrapers/entryTargets:add '{"label": "2026 Georgia WSO Championships", "url": "https://usaweightlifting.sport80.com/public/events/15004/entries/21879"}'
- *   npx convex run scrapers/entryTargets:remove '{"url": "..."}'
- */
 export const list = internalQuery({
   args: {},
   handler: async (ctx) => (await readAll(ctx.db.query('entry_targets'), ENTRY_TARGETS_MAX, 'entry targets')).map(({ label, url }) => ({ label, url })),

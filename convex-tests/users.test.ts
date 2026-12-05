@@ -13,12 +13,6 @@ import {
 import { fakeMutationCtx, handlerOf } from './fakeDb';
 import { itemAt } from '../convex/lib/json';
 
-/**
- * `convex/users.ts` is the only code that scopes saved sessions and
- * preferences to their user (#220): every handler reads the Clerk subject and
- * touches only that user's rows.
- */
-
 const A = 'user_a';
 const B = 'user_b';
 type Args = Record<string, unknown>;
@@ -126,7 +120,6 @@ describe('users.ts scoping (#220)', () => {
     expect(await status(a(putSavedSession, put('one-more')))).toBe(400);
     expect(await status(a(putSavedSession, put('s0', { notes: 'updated' })))).toBe('ok');
     expect(store.rows('saved_sessions').find((r) => r.userId === A && r.sessionId === 's0')?.notes).toBe('updated');
-    // Another user's count is their own.
     expect(await status(store.as(B)(putSavedSession, put('b2')))).toBe('ok');
   });
 
@@ -247,7 +240,6 @@ describe('deleteUserData (#250)', () => {
     expect(await status(store.as(A)(setAutoUnsave, { enabled: true }))).toBe(403);
     expect(store.rows('saved_sessions').map((r) => r.userId)).toEqual([B]);
     expect(store.rows('deleted_users')).toEqual([expect.objectContaining({ userId: A })]);
-    // Another user is unaffected, and deleting again keeps one tombstone.
     expect(await status(store.as(B)(putSavedSession, put('s10')))).toBe('ok');
     await run(store.ctx, { userId: A });
     expect(store.rows('deleted_users')).toHaveLength(1);

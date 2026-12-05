@@ -1,15 +1,8 @@
-/**
- * The meet package's schedule and `/meets/schedule` describe the same rows;
- * once mapped by the app they must be the same `Schedule`. The package used
- * to keep only each session's first row's times, so a downloaded meet put a
- * 9:30 Blue session at Red's 9:00 (offline schedule, reminders, widget).
- */
 import { packageSchedule } from '../convex/lib/meetData';
 import { mapApiSchedule, mapPackageSchedule } from '../src/lib/api/api-meet-mappers';
 import type { ApiMeetPackage } from '../src/lib/api/meet-package-api';
 import { itemAt } from '../convex/lib/json';
 
-// In the order both queries return them: date, session, platform.
 const rows = [
   { date: '2026-10-10', meet: 'Test Meet', platform: 'Blue', session_id: 3, start_time: '09:30:00', weigh_in_time: '07:30:00', weight_class: '65kg' },
   { date: '2026-10-10', meet: 'Test Meet', platform: 'Red', session_id: 3, start_time: '09:00:00', weigh_in_time: '07:00:00', weight_class: '60kg' },

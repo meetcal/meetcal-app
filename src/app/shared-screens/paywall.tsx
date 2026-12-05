@@ -23,28 +23,12 @@ import {
   type PaywallLoadError,
 } from '@/lib/paywall';
 
-/**
- * `from` / `feature` normally arrive as route params, but `SubscriptionGate`
- * renders this screen *inside* the gated route rather than navigating to it.
- * `useLocalSearchParams` would then read the host route's params, so the gate
- * passes them explicitly and they take precedence.
- */
 interface PaywallScreenProps {
   from?: string;
   feature?: string;
-  /**
-   * Rendered inside the gated screen (`SubscriptionGate`) rather than pushed.
-   * A purchase or restore then leaves navigation alone and lets the gate
-   * re-render into the screen.
-   */
   inline?: boolean;
 }
 
-/**
- * Set as `title`, not `headerTitle`: inline, the gated screen's own
- * `title` must replace it once a purchase lets that screen render, and
- * expo-router never resets options a `Stack.Screen` set.
- */
 const PAYWALL_TITLE = 'Premium Features';
 
 type OfferingState =
@@ -70,7 +54,6 @@ export default function PaywallScreen({
   const [offeringState, setOfferingState] = useState<OfferingState>({ status: 'loading' });
   const [loadAttempt, setLoadAttempt] = useState(0);
 
-  // Redirect to sign-in if not authenticated
   useEffect(() => {
     if (isLoaded && !userId) {
       devLog('[Paywall] User not authenticated, redirecting to sign-in');
@@ -78,10 +61,6 @@ export default function PaywallScreen({
         pathname: '/(auth)/sign-in',
         params: {
           from: originRouteParam(isInternalRoutePath(from) ? from : '/(tabs)'),
-          // Inline, sign-in returns to the gated screen, whose gate shows
-          // this paywall again. A premium feature name (the estimator's,
-          // athlete results') would also queue a routed paywall on top
-          // (`lib/premium-intent.ts`), so the gate's sign-in carries none.
           feature: inline ? 'subscription' : feature || 'subscription',
         },
       });
@@ -100,9 +79,6 @@ export default function PaywallScreen({
       try {
         const offerings = await Purchases.default.getOfferings();
         if (cancelled) return;
-        // RevenueCat's `current` offering, so dashboard targeting and
-        // experiments decide what is shown. A hard-coded experiment id used
-        // to override them whenever that offering existed.
         const current = offerings.current;
         setOfferingState(
           current ? { status: 'ready', offering: current } : { status: 'error', error: 'empty' },
@@ -120,8 +96,6 @@ export default function PaywallScreen({
   }, [isLoaded, userId, loadAttempt]);
 
   const retry = useCallback(() => {
-    // Offerings wait for Clerk, which cannot load offline: say so rather
-    // than leave the button looking dead.
     if (!isLoaded) {
       showToast({ type: 'info', message: paywallErrorCopy('offline').message });
       return;
@@ -140,17 +114,11 @@ export default function PaywallScreen({
       return;
     }
     if (exit === 'stay') {
-      // The gate swaps to the screen when the provider publishes the
-      // entitlement. RevenueCat's listener only fires when CustomerInfo
-      // changes, and the gate's "denied" may have come from the cache, so
-      // ask again rather than leave a paying user on the paywall.
       recheckSubscription();
       return;
     }
 
     if (inline) {
-      // `from` is the gated screen itself, so dismissing to it would be a
-      // no-op: leave the gated screen instead.
       if (router.canGoBack()) router.back();
       else router.replace(DEFAULT_ORIGIN);
       return;
@@ -158,7 +126,6 @@ export default function PaywallScreen({
     returnToOrigin(router, from);
   };
 
-  // Offline, Clerk never finishes loading, so `!isLoaded` alone spun forever.
   const loadError: PaywallLoadError | null =
     !isLoaded && isOffline
       ? 'offline'
@@ -178,8 +145,6 @@ export default function PaywallScreen({
           screenInsets,
         ]}
       >
-        {/* Loading and failing, the paywall has nothing to close it with:
-            a header gives it a Back button, pushed or inline. */}
         <FallbackHeader title={PAYWALL_TITLE} />
         {copy ? (
           <EmptyState
@@ -199,9 +164,6 @@ export default function PaywallScreen({
 
   return (
     <View style={[styles.container, screenInsets]}>
-      {/* RevenueCat's paywall is laid out full screen, as before; its close
-          control comes from the paywall's design. The loading header's
-          options persist until replaced, so hide it explicitly. */}
       <Stack.Screen options={{ headerShown: false }} />
       <RevenueCatUI.Paywall
         options={{

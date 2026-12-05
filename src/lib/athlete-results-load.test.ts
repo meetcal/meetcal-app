@@ -55,8 +55,6 @@ describe('loadAthleteResults', () => {
     jest.restoreAllMocks();
   });
 
-  // The on-device read scans every downloaded meet's stored results for an
-  // athlete with no history blob; the request used to wait behind it.
   it('sends the API request before the on-device read finishes', async () => {
     const offline = deferred<AthleteMeetResult[]>();
     const fetchFull = jest.fn(async () => api(row('API')));
@@ -83,7 +81,6 @@ describe('loadAthleteResults', () => {
     await Promise.resolve();
     offline.resolve([row('Local')]);
     await done;
-    // The API rows always land last, so they are what stays on screen.
     expect(painted).toEqual([
       { source: 'offline', meets: ['Local'] },
       { source: 'api', meets: ['API'] },
@@ -95,7 +92,6 @@ describe('loadAthleteResults', () => {
       readOffline: async () => [row('Local')],
       fetchFull: async () => api(),
     });
-    // What stays on screen is still only the on-device copy.
     await expect(loadAthleteResults(load)).resolves.toBe('offline-partial');
     expect(painted).toEqual([{ source: 'offline', meets: ['Local'] }]);
   });
@@ -133,8 +129,6 @@ describe('loadAthleteResults', () => {
     expect(painted).toEqual([{ source: 'api', meets: [] }]);
   });
 
-  // Regression (#312): this returned 'shown', so the screen presented one
-  // cached meet as the whole career, PR badges and success rates included.
   it('keeps the on-device rows when the request fails, says they are partial, and never rejects', async () => {
     const full = deferred<AthleteLookup>();
     const offline = deferred<AthleteMeetResult[]>();
@@ -143,7 +137,6 @@ describe('loadAthleteResults', () => {
       fetchFull: () => full.promise,
     });
     const done = loadAthleteResults(load);
-    // Rejects while the on-device read is still running.
     full.reject(new Error('offline'));
     await Promise.resolve();
     offline.resolve([row('Local')]);
@@ -183,7 +176,6 @@ describe('loadAthleteResults', () => {
     });
     await expect(loadAthleteResults(load)).resolves.toBe('shown');
     expect(readOffline).not.toHaveBeenCalled();
-    // Empty answer over already-shown rows: nothing repainted.
     expect(painted).toEqual([]);
   });
 
@@ -198,9 +190,6 @@ describe('loadAthleteResults', () => {
     expect(painted).toEqual([]);
   });
 
-  // A Retry over on-device rows re-read the device and, finding nothing (the
-  // download was removed meanwhile), let an empty answer clear the rows, or
-  // a failed request report "failed" and lose the Retry.
   it.each([
     ['answers empty', async () => api()],
     [

@@ -14,19 +14,21 @@ pub(crate) struct NatRankingYear {
     pub(crate) total: f64,
 }
 
-/// Show a division's national rankings within one calendar year, with the date of each best.
 #[derive(Parser)]
 #[command(after_help = r#"Examples:
   meetcal nat-ranking-year "Junior Women's 77kg" --federation USAW --year 2025"#)]
+#[command(
+    about = "Show a division's national rankings within one calendar year, with the date of each best"
+)]
 pub struct NatRankingsYearArgs {
-    /// Division to rank, e.g. "Junior Women's 77kg" or "Open Men's 89kg"
+    #[arg(help = "Division to rank, e.g. \"Junior Women's 77kg\" or \"Open Men's 89kg\"")]
     pub weight_class: String,
 
-    /// Federation: USAW or USAMW
+    #[arg(help = "Federation: USAW or USAMW")]
     #[arg(long, short = 'f')]
     pub federation: String,
 
-    /// Calendar year to rank, e.g. 2025
+    #[arg(help = "Calendar year to rank, e.g. 2025")]
     #[arg(long, short = 'y', value_parser = crate::utils::filters::parse_year)]
     pub year: i32,
 }

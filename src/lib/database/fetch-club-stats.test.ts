@@ -30,7 +30,6 @@ const STATS_ROW = {
   total_weight_lifted: 1234,
 };
 
-// The real offline cache runs over the AsyncStorage mock from jest.setup.js.
 beforeEach(async () => {
   jest.clearAllMocks();
   await AsyncStorage.clear();
@@ -100,7 +99,6 @@ describe("club stats mappers", () => {
 
     const result = await clubMeetStatsResource.revalidate("Club", "Meet");
     expect(result.data.snatchMakeRate).toBe(0.5);
-    // No screen reads the per-athlete list, so it is not kept.
     expect(result.data).not.toHaveProperty("athleteResults");
     expect(await AsyncStorage.getItem(OFFLINE_CACHE_KEYS.clubMeetStats)).not.toContain("Athlete A");
   });
@@ -118,7 +116,6 @@ describe("a club's meets (#209)", () => {
     const meets = await clubMeetsResource.revalidate("Club");
 
     expect(mockFetchApiClubMeets).toHaveBeenCalledWith("Club");
-    // A date that is no calendar date is no date.
     expect(meets.data).toEqual([
       { meet: "2026 USA Masters Nationals", date: "2026-03-27" },
       { meet: "2025 Howard Cohen", date: "2025-12-11" },
@@ -166,7 +163,6 @@ describe("a club's meets (#209)", () => {
     await expect(clubMeetsResource.loadCached("Club")).resolves.toMatchObject({
       data: [{ meet: "Fresh Meet", date: "2026-10-03" }],
     });
-    // Browsed again, the club leaves the old cache, which goes once it holds no club.
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.clubAthletes)).resolves.toBeNull();
   });
 

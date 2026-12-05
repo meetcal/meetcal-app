@@ -5,7 +5,6 @@ use comfy_table::Table;
 use crate::utils::names::{NameKind, not_found, registration_wsos, wso_age_groups, wsos};
 use crate::utils::output::{self, Report};
 
-/// List WSOs, or the age groups one keeps records for (the values `wso-records --age` takes).
 #[derive(Parser)]
 #[command(
     name = "wsos",
@@ -13,8 +12,11 @@ use crate::utils::output::{self, Report};
   meetcal wsos
   meetcal wsos Carolina"#
 )]
+#[command(
+    about = "List WSOs, or the age groups one keeps records for (the values `wso-records --age` takes)"
+)]
 pub struct WsosArgs {
-    /// A WSO whose record age groups to list
+    #[arg(help = "A WSO whose record age groups to list")]
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub wso: Option<String>,
 }
@@ -44,9 +46,6 @@ pub(crate) fn age_groups_report(groups: Vec<String>) -> Report {
     Report::single("age_groups", output::list("Age Group", groups))
 }
 
-/// Every WSO name, as registrations name it (what `wso-wrapped`, `wso-compare`, `wso-trends`,
-/// `wso` and `leaderboard --wso` take) and as record sheets do (what `wso-records` takes). The
-/// two differ: "California North Central" registers athletes, "California North" keeps records.
 pub(crate) fn table(registrations: &[String], records: &[String]) -> Table {
     let mut names: Vec<&String> = records.iter().chain(registrations).collect();
     names.sort_by_key(|name| name.to_lowercase());

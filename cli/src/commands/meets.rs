@@ -8,7 +8,6 @@ use crate::utils::format::date_range;
 use crate::utils::names::{completed_meets, completed_meets_since, upcoming_meets};
 use crate::utils::output::{self, Report};
 
-/// List meets: upcoming (starting within three months, or under way), or completed.
 #[derive(Parser)]
 #[command(
     name = "meets",
@@ -17,16 +16,19 @@ use crate::utils::output::{self, Report};
   meetcal meets --completed --search virus
   meetcal meets --completed --since 2026-01-01"#
 )]
+#[command(
+    about = "List meets: upcoming (starting within three months, or under way), or completed"
+)]
 pub struct MeetsArgs {
-    /// List completed meets, newest first, instead of upcoming ones
+    #[arg(help = "List completed meets, newest first, instead of upcoming ones")]
     #[arg(long, short = 'c')]
     pub completed: bool,
 
-    /// With --completed: only meets starting on or after this date
+    #[arg(help = "With --completed: only meets starting on or after this date")]
     #[arg(long, requires = "completed", value_name = "YYYY-MM-DD", value_parser = parse_date)]
     pub since: Option<String>,
 
-    /// Only meets whose name contains this text (case-insensitive)
+    #[arg(help = "Only meets whose name contains this text (case-insensitive)")]
     #[arg(long, short = 's')]
     pub search: Option<String>,
 }
@@ -64,7 +66,6 @@ pub(crate) fn report(meets: &[Meet]) -> Report {
     Report::new().table_with_data("meets", table(meets), data(meets))
 }
 
-/// The meets as shown: a date range for reading.
 pub(crate) fn table(meets: &[Meet]) -> Table {
     let mut table = Table::new();
     table.set_header(vec!["Meet", "Dates", "Location", "Status"]);
@@ -79,7 +80,6 @@ pub(crate) fn table(meets: &[Meet]) -> Table {
     table
 }
 
-/// The meets as exported: the first and last day, `YYYY-MM-DD`.
 pub(crate) fn data(meets: &[Meet]) -> Table {
     let mut table = Table::new();
     table.set_header(vec!["Meet", "Start Date", "End Date", "Location", "Status"]);
@@ -95,7 +95,6 @@ pub(crate) fn data(meets: &[Meet]) -> Table {
     table
 }
 
-/// The meets whose name contains `search`, ignoring case; all of them without one.
 pub(crate) fn matching(meets: Vec<Meet>, search: Option<&str>) -> Vec<Meet> {
     let Some(search) = search.map(str::trim).filter(|search| !search.is_empty()) else {
         return meets;
@@ -107,7 +106,6 @@ pub(crate) fn matching(meets: Vec<Meet>, search: Option<&str>) -> Vec<Meet> {
         .collect()
 }
 
-/// `City, ST`, or whichever of the two the meet has.
 pub(crate) fn location(meet: &Meet) -> String {
     [meet.venue_city.trim(), meet.venue_state.trim()]
         .into_iter()

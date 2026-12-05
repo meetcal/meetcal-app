@@ -17,7 +17,6 @@ describe("weightClassSort", () => {
       "71kg",
       "+87kg",
     ]);
-    // The '+' wins even when a numbered class is heavier than it reads.
     expect(sorted(["+87kg", "109kg"])).toEqual(["109kg", "+87kg"]);
   });
 

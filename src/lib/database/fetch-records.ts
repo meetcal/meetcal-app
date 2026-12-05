@@ -21,13 +21,8 @@ import { weightClassSort } from './weight-class-sort';
 
 type RecordsCache = Record<string, RecordsData>;
 
-/**
- * Federations kept from browsing Records. There are only a handful (USAW,
- * IWF, Pan Am, ...), so this keeps every one a user opens.
- */
-export const MAX_BROWSED_RECORD_FEDERATIONS = 8;
+const MAX_BROWSED_RECORD_FEDERATIONS = 8;
 
-/** The federation Records opens on, listed first. */
 export const DEFAULT_RECORD_FEDERATION = 'USAW';
 
 type CompleteRecordsRow = Readonly<ApiRecordRow> & {
@@ -37,11 +32,6 @@ type CompleteRecordsRow = Readonly<ApiRecordRow> & {
   record_type: string;
 };
 
-/**
- * A row needs only its keys. A lift with no record set stays `null` and shows
- * as "—"; requiring all three dropped a class with one unset lift, its claimed
- * lifts and holders with it.
- */
 function isCompleteRecordsRow(row: Readonly<ApiRecordRow>): row is CompleteRecordsRow {
   return Boolean(row.age_category && row.gender && row.weight_class && row.record_type);
 }
@@ -104,10 +94,6 @@ async function readRecordsCache() {
   return await getOfflineCache(OFFLINE_CACHE_KEYS.records, readRecordsDataByKey);
 }
 
-/**
- * One federation's records: from the explicit download or from browsing,
- * whichever was written last, each with its own write time.
- */
 async function readFederationRecordsCache(federation: string) {
   const [downloaded, browsed] = await Promise.all([
     readRecordsCache(),
@@ -131,14 +117,6 @@ function fetchRecordsFresh(federation: string): Promise<RecordsData> {
   return untagged(fetchRecordsTagged(null, federation), '/data/records');
 }
 
-/**
- * Browsing keeps what it fetched in its own cache, apart from the explicit
- * download (`OFFLINE_CACHE_KEYS.records`). It used to merge one federation
- * into the download's entry, which also reset that entry's `lastSynced`: one
- * look at USAW made Offline Data show "National & World Records" as
- * downloaded and "Last synced just now", with no IWF records on the device,
- * and made a month-old download of the other federations read as fresh.
- */
 function persistFederationRecords(federation: string, result: RecordsData, tag: string | null) {
   return writeBoundedCacheEntry(
     OFFLINE_CACHE_KEYS.recordsBrowse,
@@ -149,17 +127,6 @@ function persistFederationRecords(federation: string, result: RecordsData, tag: 
   );
 }
 
-/**
- * Explicit offline download / refresh of every federation's records.
- *
- * One `/data/records` request, grouped by federation, and one write of the
- * whole cache once every federation has mapped. The old download listed
- * federations and then re-requested the same table once per federation, each
- * through a browse fetcher that fell back to the cached copy on failure — so
- * a refresh whose requests failed still "succeeded". Rejects (leaving the
- * stored copy untouched) when offline, on an API error, or when the table
- * has no usable rows.
- */
 export async function downloadRecordsForOffline(): Promise<void> {
   const hasNetwork = await isNetworkAvailable();
   if (!hasNetwork) {
@@ -221,7 +188,6 @@ export async function fetchAgeGroups(federation: string): Promise<string[]> {
   }
 }
 
-/** `DEFAULT_RECORD_FEDERATION` first, then the rest alphabetically. */
 function sortRecordFederations(federations: Iterable<string>): string[] {
   return [...new Set(federations)].sort((a, b) => {
     if (a === b) return 0;
@@ -231,11 +197,6 @@ function sortRecordFederations(federations: Iterable<string>): string[] {
   });
 }
 
-/**
- * The federations the records table holds records for. Offline (or on a
- * failed request) it lists the federations stored on the device, from the
- * download and from browsing; it rejects when there are none.
- */
 export async function fetchRecordFederations(): Promise<string[]> {
   try {
     if (!(await isNetworkAvailable())) throw new Error('Offline');

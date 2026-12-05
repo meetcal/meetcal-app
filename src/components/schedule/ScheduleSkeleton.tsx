@@ -14,8 +14,6 @@ export function ScheduleSkeleton({
   const colors = useAppColors();
   const skeletonPulse = useSkeletonPulse();
   const loadingText = useLoadingText(label);
-  // The skeleton replaces the whole screen, so it clears the iPhone Duo side
-  // band itself; without it the layout jumped sideways when content arrived.
   const screenInsets = useScreenHorizontalInsets();
 
   return (

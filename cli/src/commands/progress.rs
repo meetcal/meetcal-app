@@ -14,8 +14,6 @@ use crate::utils::stats::{
     number, percent, points, pr_flags_at, row_qpoints, row_sinclair, signed_kg, valid_total,
 };
 
-/// Show an athlete's progression: every meet with its Sinclair and PRs, their trend, and their
-/// attempt habits (make rate by attempt, jumps between attempts, openers, bomb-outs).
 #[derive(Parser)]
 #[command(
     name = "progress",
@@ -23,12 +21,15 @@ use crate::utils::stats::{
   meetcal progress "Brandon Victorian"
   meetcal progress "Brandon Victorian" --since 2024"#
 )]
+#[command(
+    about = "Show an athlete's progression: every meet with its Sinclair and PRs, their trend, and their attempt habits (make rate by attempt, jumps between attempts, openers, bomb-outs)"
+)]
 pub struct ProgressArgs {
-    /// Exact athlete name
+    #[arg(help = "Exact athlete name")]
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub name: String,
 
-    /// Only results from this year on
+    #[arg(help = "Only results from this year on")]
     #[arg(long, short = 's', value_parser = crate::utils::filters::parse_year)]
     pub since: Option<i32>,
 
@@ -74,7 +75,6 @@ pub(crate) fn report(
         QPOINTS_LABEL,
         "PRs",
     ];
-    // Shown with US dates, exported with ISO ones.
     let mut results = Table::new();
     results.set_header(header.clone());
     let mut results_data = Table::new();
@@ -98,8 +98,6 @@ pub(crate) fn report(
     let (mut trend, mut trend_data) = trend(&rows);
     let mut attempts = attempts(&rows);
     if rows.is_empty() {
-        // Nothing in the range: every table is empty, so table format shows the message and
-        // JSON and CSV carry empty tables, not a row of zeros.
         for table in [&mut trend, &mut trend_data, &mut attempts] {
             *table = header_only(table);
         }
@@ -112,7 +110,6 @@ pub(crate) fn report(
         .when_empty(format!("No results for {name} in that range."))
 }
 
-/// `table`'s header without its rows.
 fn header_only(table: &Table) -> Table {
     let mut empty = Table::new();
     if let Some(header) = table.header() {
@@ -121,15 +118,11 @@ fn header_only(table: &Table) -> Table {
     empty
 }
 
-/// The trend as shown, and as exported (ISO dates, the bomb-outs as a count).
 fn trend(rows: &[&LiftingResults]) -> (Table, Table) {
-    // Source errors (`valid_total`) are neither the best nor the latest total.
     let totals: Vec<&&LiftingResults> = rows
         .iter()
         .filter(|row| valid_total(row).is_some())
         .collect();
-    // The first of tied bests: when the best was set, as the PR column marks it (`max_by` would
-    // keep the last).
     let best = totals
         .iter()
         .fold(None::<&&&LiftingResults>, |best, row| match best {
@@ -149,7 +142,6 @@ fn trend(rows: &[&LiftingResults]) -> (Table, Table) {
         _ => None,
     };
     let bombs = rows.iter().filter(|row| bombed_out(row)).count();
-    // Meets, not result rows: an athlete entered in two divisions of one meet has two rows.
     let meets: HashSet<(String, &str)> = rows
         .iter()
         .map(|row| (fold(&row.meet), row.date.as_str()))
@@ -198,7 +190,6 @@ fn trend(rows: &[&LiftingResults]) -> (Table, Table) {
     (table, data)
 }
 
-/// Attempt habits for each lift: make rate by attempt, jumps, and openers.
 pub(crate) fn attempts(rows: &[&LiftingResults]) -> Table {
     let mut table = Table::new();
     table.set_header(vec![
@@ -361,7 +352,6 @@ mod tests {
         let rows = vec![
             lift("2024-03-01", [70.0, 0.0, 0.0], [90.0, 0.0, 0.0]),
             lift("2025-03-01", [72.0, 0.0, 0.0], [96.0, 0.0, 0.0]),
-            // 633 for 63: the source's best and total come from the typo.
             lift("2026-03-01", [-63.0, 633.0, 65.0], [90.0, 0.0, 0.0]),
         ];
         let json = report("Ada", &rows, &PrMarks::default(), None).to_json();

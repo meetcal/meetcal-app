@@ -1,12 +1,5 @@
 import { genderOfWord } from './gender';
 
-/**
- * The scrapers' value normalization, ported from `postgres_writer.py` in the
- * retired backend so rows written to Convex read exactly as they did in
- * Postgres. Applied by `convex/ingest.ts`, never by the scrapers themselves.
- */
-
-/** Each whitespace-separated word capitalized, the rest lowercased. */
 export function titleCase(value: string): string {
   const stripped = value.trim();
   if (!stripped) return stripped;
@@ -21,18 +14,12 @@ export function normalizeGender(value: string): string {
   return genderOfWord(normalized.toLowerCase(), 'stored') ?? titleCase(normalized);
 }
 
-/** Every spelling a stored row of this (normalized) gender may still hold, for index lookups. */
 export function storedGenderSpellings(gender: string): string[] {
   if (gender === 'Men') return ['Men', 'Male'];
   if (gender === 'Women') return ['Women', 'Female'];
   return [gender];
 }
 
-/**
- * An athlete's gender as the start-list answers give it, `Male` / `Female`:
- * what the shipped apps filter a start list on (`StartListContent`). Stored
- * genders are `Men` / `Women`; only the athlete answers use this spelling.
- */
 export function athleteGenderLabel(stored: string): string {
   const gender = normalizeGender(stored);
   if (gender === 'Men') return 'Male';

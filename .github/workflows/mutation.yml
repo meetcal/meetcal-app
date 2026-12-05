@@ -1,0 +1,69 @@
+name: Mutation (weekly)
+
+on:
+  schedule:
+    - cron: "41 6 * * 0"
+  workflow_dispatch:
+    inputs:
+      area:
+        description: "Area to mutate"
+        type: choice
+        default: all
+        options:
+          - all
+          - access
+          - time
+          - api
+          - backend
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: mutation
+  cancel-in-progress: false
+
+jobs:
+  mutate:
+    name: Mutation testing
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      MUTATION_CONCURRENCY: "4"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Mutate the high-risk modules and hold their floors
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AREA: ${{ inputs.area || 'all' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$AREA" = "all" ]; then
+            bun scripts/mutation/run.ts --issues-for-run "$RUN_URL"
+          else
+            bun scripts/mutation/run.ts "$AREA" --issues-for-run "$RUN_URL"
+          fi
+
+      - name: Upload the mutation reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-reports
+          path: reports/mutation
+          if-no-files-found: ignore
+          retention-days: 30

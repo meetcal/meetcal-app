@@ -8,63 +8,41 @@ import { apiError, isValidIsoDate } from './validation';
 
 export type LeaderboardMetric = 'total' | 'snatch' | 'cj' | 'sinclair' | 'qpoints';
 
-/** The rows a leaderboard shows when the caller does not say. */
 export const DEFAULT_LEADERBOARD_LIMIT = 50;
-/** The most rows a leaderboard answers. */
 export const MAX_LEADERBOARD_LIMIT = 500;
-/** The widest range a leaderboard ranks: `to` is before `from` plus this many years. */
 export const MAX_LEADERBOARD_YEARS = 5;
 
-/** The federation left out unless asked for: British Weightlifting (`EXCLUDED_FEDERATION`). */
 export const EXCLUDED_FEDERATION = 'BWL';
 
-// ---------------------------------------------------------------------------
-// Scores (`stats.rs`)
-// ---------------------------------------------------------------------------
-
-/** IWF Sinclair coefficients, 2021–2024 cycle, as `[A, b]` (`SINCLAIR_MEN` / `SINCLAIR_WOMEN`). */
 export const SINCLAIR_MEN = [0.722762521, 193.609] as const;
 export const SINCLAIR_WOMEN = [0.787004341, 153.757] as const;
 
-/** Q-points `[Tmax, β0, β1, β2]` (https://osf.io/8x3nb/; `QPOINTS_MEN` / `QPOINTS_WOMEN`). */
 export const QPOINTS_MEN = [463.26, 416.7, -47.87, 18.93] as const;
 export const QPOINTS_WOMEN = [306.54, 266.5, -19.44, 18.61] as const;
-/** Lighter lifters are scored at these bodyweights. */
 export const QPOINTS_MIN_BODY_WEIGHT_MEN = 50;
 export const QPOINTS_MIN_BODY_WEIGHT_WOMEN = 41;
 
-/** Bodyweights outside this range (kg) are source errors: no score is computed for them. */
 export const PLAUSIBLE_BODY_WEIGHT = { min: 15, max: 250 } as const;
 
 const plausibleBodyWeight = (bw: number) => bw >= PLAUSIBLE_BODY_WEIGHT.min && bw <= PLAUSIBLE_BODY_WEIGHT.max;
 
-/** A total's Sinclair score at `bodyWeight`, or null without a total or a plausible bodyweight. */
 export function sinclair(total: number, bodyWeight: number, gender: Gender): number | null {
   if (total <= 0 || !Number.isFinite(total) || !plausibleBodyWeight(bodyWeight)) return null;
   const [a, b] = gender === 'Men' ? SINCLAIR_MEN : SINCLAIR_WOMEN;
   if (bodyWeight >= b) return total;
-  // Rust's `log10(bw / b).powi(2)` is `l * l`, then `a * (l * l)`.
   const log = Math.log10(bodyWeight / b);
   return total * Math.pow(10, a * (log * log));
 }
 
-/** A total's Q-points at `bodyWeight`, or null without a total or a plausible bodyweight. */
 export function qpoints(total: number, bodyWeight: number, gender: Gender): number | null {
   if (total <= 0 || !Number.isFinite(total) || !plausibleBodyWeight(bodyWeight)) return null;
   const [tMax, b0, b1, b2] = gender === 'Men' ? QPOINTS_MEN : QPOINTS_WOMEN;
   const floor = gender === 'Men' ? QPOINTS_MIN_BODY_WEIGHT_MEN : QPOINTS_MIN_BODY_WEIGHT_WOMEN;
   const scaled = Math.max(bodyWeight, floor) / 100;
-  // Rust's `scaled.powi(-2)` is `1 / (scaled * scaled)` and `powi(2)` is `scaled * scaled`: the
-  // same operations in the same order, so the scores match the CLI's to the last bit.
   const squared = scaled * scaled;
   return (total * tMax) / (b0 + b1 * (1 / squared) + b2 * squared);
 }
 
-// ---------------------------------------------------------------------------
-// Divisions (`Division::parse`)
-// ---------------------------------------------------------------------------
-
-/** ASCII-only lowercase, as Rust's `to_ascii_lowercase`. */
 const asciiLower = (value: string) => value.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
 const YOUTH_MARKERS: readonly (readonly [string, string])[] = [
@@ -111,12 +89,6 @@ export function parseDivision(division: string): Division {
   return { gender: genderNamedByWords(lower, 'division'), category: divisionCategory(lower) };
 }
 
-/**
- * An age category as division labels name it (the CLI's `filters::category`):
- * `Senior` (or `Open`), `Junior`, `U17` (or `Youth`, `16-17`), `U15` (or
- * `14-15`), `U13`, `U11`, or `Masters 30` … `Masters 95`; case and spacing
- * ignored. Null for anything else.
- */
 export function normalizeCategory(value: string): string | null {
   const compact = asciiLower(value.replace(/\s+/g, ''));
   switch (compact) {
@@ -145,7 +117,6 @@ export function normalizeCategory(value: string): string | null {
 
 export const CATEGORIES = 'Senior, Junior, U17 (or Youth), U15, U13, U11, or Masters 30 … Masters 95';
 
-/** The numbers of a row the guards and scores read. */
 export type RankedFields = Pick<
   ApiLiftingResult,
   | 'federation'
@@ -187,26 +158,22 @@ export const plausible = (row: RankedFields): boolean =>
     LEADERBOARD_GUARD,
   );
 
-/** A row's Sinclair score; null for a division with no gender, or a source error (`row_sinclair`). */
 export function rowSinclair(row: RankedFields): number | null {
   if (!plausible(row)) return null;
   const gender = parseDivision(row.age).gender;
   return gender === null ? null : sinclair(row.total, row.body_weight, gender);
 }
 
-/** Whether Q-points apply to a division: juniors, seniors and Masters, not youth (`qpoints_apply`). */
 export function qpointsApply(division: Division): boolean {
   return !['U17', 'U15', 'U13', 'U11'].includes(division.category ?? '');
 }
 
-/** A row's Q-points; null for youth divisions and source errors (`row_qpoints`). */
 export function rowQpoints(row: RankedFields): number | null {
   const division = parseDivision(row.age);
   if (!plausible(row) || !qpointsApply(division) || division.gender === null) return null;
   return qpoints(row.total, row.body_weight, division.gender);
 }
 
-/** What a row scores by `metric`, or null when it has none or is a source error (`Metric::value`). */
 export function metricValue(metric: LeaderboardMetric, row: RankedFields): number | null {
   if (!plausible(row)) return null;
   let value: number | null;
@@ -230,23 +197,14 @@ export function metricValue(metric: LeaderboardMetric, row: RankedFields): numbe
   return value !== null && value > 0 ? value : null;
 }
 
-// ---------------------------------------------------------------------------
-// Filters and ranking (`Filters::keeps`, `rank`)
-// ---------------------------------------------------------------------------
-
 export type LeaderboardFilters = {
   gender?: Gender;
-  /** A normalized category (`normalizeCategory`). */
   category?: string;
-  /** Text the division must contain, any case. */
   division?: string;
-  /** Only this federation (any ASCII case); without it, every federation but BWL. */
   federation?: string;
-  /** Keep adaptive results. */
   adaptive?: boolean;
 };
 
-/** Whether a row passes `filters` (`Filters::keeps`). */
 export function keeps(filters: LeaderboardFilters, row: RankedFields): boolean {
   const division = parseDivision(row.age);
   if (!filters.adaptive && row.adaptive) return false;
@@ -260,10 +218,8 @@ export function keeps(filters: LeaderboardFilters, row: RankedFields): boolean {
   return asciiLower(row.federation) !== asciiLower(EXCLUDED_FEDERATION);
 }
 
-/** One athlete's best row so far and what it scores. */
 export type Candidate = { row: RankedFields; value: number };
 
-/** Whether `next` replaces `current` as an athlete's best: higher, or as high and earlier. */
 const beats = (next: Candidate, current: Candidate) => next.value > current.value || (next.value === current.value && next.row.date < current.row.date);
 
 export function addBests(best: Map<string, Candidate>, rows: Iterable<RankedFields>, metric: LeaderboardMetric, filters: LeaderboardFilters): void {
@@ -360,7 +316,6 @@ export function fromCompactRow([federation, meet, date, name, age, body_weight, 
   };
 }
 
-/** The athletes' bests, best first (ties: the earlier result, then the name), at most `limit`. */
 export function rankBests(bests: Iterable<Candidate>, limit: number): Candidate[] {
   return [...bests]
     .sort((a, b) => b.value - a.value || compareBytes(a.row.date, b.row.date) || compareBytes(a.row.name, b.row.name))
@@ -407,10 +362,6 @@ export function leaderboardRow({ row, value }: Candidate): LeaderboardRow {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Arguments
-// ---------------------------------------------------------------------------
-
 export type LeaderboardArgs = {
   from: string;
   to: string;
@@ -425,7 +376,6 @@ export type LeaderboardArgs = {
 
 export type CheckedLeaderboardArgs = { from: string; to: string; by: LeaderboardMetric; limit: number; filters: LeaderboardFilters };
 
-/** The arguments checked, with their defaults: 400 for a bad date, range, limit, category or a score without a gender. */
 export function checkLeaderboardArgs(args: LeaderboardArgs): CheckedLeaderboardArgs {
   if (!isValidIsoDate(args.from)) throw apiError(400, 'from must be a valid YYYY-MM-DD date');
   if (!isValidIsoDate(args.to)) throw apiError(400, 'to must be a valid YYYY-MM-DD date');
@@ -461,11 +411,6 @@ export function checkLeaderboardArgs(args: LeaderboardArgs): CheckedLeaderboardA
   };
 }
 
-/**
- * `from` to `to` (inclusive) cut at month ends: each slice is read as its
- * own cursor chain, several side by side. Every day is in one slice, in
- * order.
- */
 export function monthSlices(from: string, to: string): [string, string][] {
   const slices: [string, string][] = [];
   let start = from;

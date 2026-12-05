@@ -1,8 +1,3 @@
-/**
- * Each day dot is a real 44pt touch target. hitSlop cannot provide the
- * height: Android ignores slop that reaches past the parent's bounds, and the
- * pill around the dots is only 22pt tall.
- */
 import React from "react";
 import { StyleSheet } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -31,7 +26,6 @@ function render(element: React.ReactElement): ReactTestRenderer {
 }
 
 function dot(tree: ReactTestRenderer, index: number) {
-  // The Pressable's props, not the host view it renders.
   return tree.root.find(
     (n) => typeof n.type !== "string" && n.props.testID === `page-dot-${index}`,
   );

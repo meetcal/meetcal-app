@@ -4,8 +4,6 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { IconSymbol } from "../IconSymbol";
 import { ThemedText } from "../ThemedText";
 
-// Structurally the same option `GenericFilterModal` exports; declared here so
-// this file does not import from its own parent.
 interface FilterOption {
   value: string;
   label: string;
@@ -37,7 +35,6 @@ const FilterModalOptions = ({
       bounces={false}
       nestedScrollEnabled={true}
     >
-      {/* "All" option - only show if allOptionLabel is provided */}
       {allOptionLabel !== undefined && (
         <Pressable
           style={({ pressed }) => [
@@ -67,7 +64,6 @@ const FilterModalOptions = ({
         </Pressable>
       )}
 
-      {/* Mapped options, a heading before each run of one `group` */}
       {options.map((option, index) => (
         <React.Fragment key={option.value}>
           {option.group && option.group !== options[index - 1]?.group && (

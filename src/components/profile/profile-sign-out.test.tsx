@@ -1,9 +1,3 @@
-/**
- * The profile screen's Sign Out and Submit Feedback wiring: Clerk signs out
- * before the offline sign-in hint is forgotten, a double tap signs out once,
- * a failed sign-out keeps the hint and the screen, success pops back to the
- * running tabs, and a missing mail app gets an alert.
- */
 import React from "react";
 import { Alert, Linking, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -79,7 +73,6 @@ async function mount(): Promise<ReactTestRenderer> {
   return renderer;
 }
 
-/** The nearest pressable ancestor of the text `label`. */
 function pressableFor(renderer: ReactTestRenderer, label: string) {
   const text = renderer.root
     .findAllByType(Text)
@@ -122,7 +115,6 @@ describe("Profile Sign Out", () => {
       void button.props.onPress();
     });
     expect(mockSignOut).toHaveBeenCalledTimes(1);
-    // The spinner replaces the label while Clerk works.
     expect(renderer.root.findAllByType(Text).some((node) => node.props.children === "Sign Out")).toBe(false);
 
     await act(async () => {

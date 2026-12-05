@@ -52,7 +52,6 @@ describe("useRetryOnReconnect", () => {
 
     notify(false);
     notify(true);
-    // A flapping connection does not stack retries.
     notify(false);
     notify(true);
     expect(retry).not.toHaveBeenCalled();

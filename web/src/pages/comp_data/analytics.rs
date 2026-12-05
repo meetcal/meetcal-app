@@ -1,4 +1,3 @@
-/// `makes` over `attempts` as a percentage, 0–100; 0 with no attempts.
 pub(crate) fn percentage(makes: usize, attempts: usize) -> f64 {
     if attempts == 0 {
         0.0

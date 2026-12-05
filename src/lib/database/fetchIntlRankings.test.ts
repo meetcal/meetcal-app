@@ -15,7 +15,6 @@ jest.mock("@/lib/database/offline-cache", () => ({
   setOfflineCache: (...args: unknown[]) => mockSetOfflineCache(...args),
 }));
 
-// The real API client runs, so its boundary validators see these payloads.
 beforeAll(() => {
   setApiTransportForTests(jsonTransportStub((path, query) => mockGetJsonArray(path, query)));
 });
@@ -23,8 +22,6 @@ afterAll(() => {
   setApiTransportForTests(null);
 });
 
-// The screens read rankings through the resource; its fresh fetch is the
-// mapping under test (the old `fetchIntlRankings` wrapper had no callers).
 const fetchIntlRankings = async () => (await intlRankingsResource.revalidate()).data;
 
 const row = (overrides: Record<string, unknown>) => ({
@@ -60,10 +57,8 @@ describe("fetchIntlRankings", () => {
       row({ gender: null }),
       row({ age_category: null }),
       row({ weight_class: null }),
-      // Outside the categories `IntlRanking` declares.
       row({ gender: "Mixed" }),
       row({ age_category: "Masters" }),
-      // A wrong-typed column reads as missing at the API boundary.
       row({ total: "380" }),
       null,
     ]);
@@ -90,8 +85,6 @@ describe("fetchIntlRankings", () => {
   });
 
   it("shows an empty fresh answer but leaves the stored download untouched", async () => {
-    // The browse path shares the download's key; rows that all fail the per-row checks used to be
-    // persisted over a real download, which then read as "downloaded" offline.
     mockGetOfflineCache.mockResolvedValue({ data: [{ meet: "Worlds", ranking: 1, name: "Athlete A", weightClass: "89kg", total: 380, percentA: 101.5, gender: "Men", ageCategory: "Senior" }], lastSynced: 5 });
     mockGetJsonArray.mockResolvedValue([row({ gender: "Mixed" })]);
 

@@ -5,7 +5,6 @@ describe("emptyLoadFailure", () => {
     expect(emptyLoadFailure({ shownCount: 3, hasNetwork: false, requestFailed: true })).toBeNull();
     expect(emptyLoadFailure({ shownCount: 0, hasNetwork: false, requestFailed: false })).toBe("offline");
     expect(emptyLoadFailure({ shownCount: 0, hasNetwork: true, requestFailed: true })).toBe("error");
-    // The API answered with no athletes: the start list really is unpublished.
     expect(emptyLoadFailure({ shownCount: 0, hasNetwork: true, requestFailed: false })).toBeNull();
   });
 });

@@ -2,18 +2,6 @@ import { itemAt } from '../../../lib/json';
 import { parseCsv } from '../../lib/csv';
 import { columnDLift, liftsRecord, NO_LIFT, type Lift, type WsoRecord } from './common';
 
-// Pennsylvania-West Virginia (port of `auto_scrapers/scraper_pawv.py`): a
-// published sheet with a tab per age group and gender, read down column A:
-// section headers ("Men's 14-15 Age Group", "Women's Masters (35-39)"), class
-// rows ("40kg", "+65kg"), then Snatch, Clean & Jerk and Total rows with the
-// weight in column D and its holder beside it: Name (B, "STANDARD" for a
-// standard), Date (E), Meet (F) and Location (G).
-//
-// The Python reset the class at each section header without saving it, so
-// the heaviest class of every section but a tab's last was never written
-// (Postgres still holds values an older version wrote for them). Here a
-// section header saves the class before it, like a class row does.
-
 export type PawvTab = { gid: string; gender: 'Men' | 'Women'; base: 'Youth' | 'Junior' | 'Senior' | 'Masters' };
 
 export const PAWV_TABS: PawvTab[] = [
@@ -30,7 +18,6 @@ export const PAWV_TABS: PawvTab[] = [
 export const pawvCsvUrl = (publishedId: string, gid: string) =>
   `https://docs.google.com/spreadsheets/d/e/${publishedId}/pub?gid=${gid}&single=true&output=csv`;
 
-/** "Men's 13 Under Age Group" -> U13, "Women's Masters (40-44)" -> Masters 40; Junior and Senior tabs have one section. */
 export function pawvSection(header: string, base: PawvTab['base']): string | null {
   const text = header.trim();
   if (text.includes('13') && text.includes('Under')) return 'U13';
@@ -43,7 +30,6 @@ export function pawvSection(header: string, base: PawvTab['base']): string | nul
   return base === 'Junior' || base === 'Senior' ? base : null;
 }
 
-/** "40kg" -> 40, "+65kg" -> 65+. */
 export function pawvWeightClass(raw: string): string | null {
   const text = raw.trim();
   if (text.startsWith('+')) {

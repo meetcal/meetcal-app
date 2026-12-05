@@ -9,20 +9,6 @@ import {
 } from '@/lib/saved-sessions-reminders';
 import type { SavedSession } from '@/lib/saved-sessions-store';
 
-/**
- * Keep the pending session reminders in line with `sessions`: after every
- * load, reconcile and commit (each publishes a new list), when the
- * subscription status changes, when the Profile switch changes, and on
- * sign-out (an empty list cancels them all), and whenever the app returns
- * to the foreground. Only the soonest `MAX_PENDING_REMINDERS` are pending at
- * once, and a reminder firing changes none of the above, so the foreground
- * sync is what fills the slots fired reminders free. (With the app never
- * reopened, sessions past the cap get no reminder: the OS limit wins.)
- *
- * `ready` holds the sync until the list is authoritative: the empty list a
- * cold start renders before storage is read would otherwise cancel every
- * reminder and then schedule them all again.
- */
 export function useReminderSync(
   sessions: SavedSession[],
   isSubscribed: boolean | null,

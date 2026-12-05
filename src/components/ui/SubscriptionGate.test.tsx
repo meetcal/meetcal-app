@@ -1,9 +1,3 @@
-/**
- * `SubscriptionGate` with the real `SubscriptionProvider`. Only RevenueCat,
- * OneSignal, SecureStore and the network probe are stubbed. A background
- * refresh of a known entitlement must not unmount the gated screen, and an
- * unknown entitlement must never show the paywall.
- */
 import React, { useEffect } from "react";
 import { ActivityIndicator, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -194,10 +188,7 @@ describe("SubscriptionGate", () => {
     expect(renderer.root.findAllByType(ActivityIndicator)).toHaveLength(1);
     expect(texts(renderer)).toEqual([]);
     expect(mounts).toBe(0);
-    // The screen's own header is not rendered yet: the spinner brings one,
-    // so there is a Back button.
     expect(mockScreenOptions).toMatchObject({ headerShown: true, title: "" });
-    // Cleared, not set: a `headerTitle` would outrank the screen's own title.
     expect(mockScreenOptions).toHaveProperty("headerTitle", undefined);
 
     await act(async () => {
@@ -222,7 +213,6 @@ describe("SubscriptionGate", () => {
     expect(texts(renderer)).toEqual(["Gated"]);
     expect(mounts).toBe(1);
 
-    // The 8s refresh starts and RevenueCat has not answered yet.
     await act(async () => {
       await jest.advanceTimersByTimeAsync(REFRESH_DELAY_MS);
     });
@@ -244,8 +234,6 @@ describe("SubscriptionGate", () => {
     const renderer = await mountGate();
     const listener = mockAddListener.mock.calls[0][0] as (info: CustomerInfo) => Promise<void>;
 
-    // Hold the listener mid-update (its SecureStore write pending), which is
-    // where the provider reports `isLoading`.
     let finishWrite!: () => void;
     mockSetItemAsync.mockImplementationOnce(
       () => new Promise<void>((resolve) => {
@@ -284,7 +272,6 @@ describe("SubscriptionGate", () => {
       );
 
       const renderer = await mountGate();
-      // No 8 s wait: with nothing cached there is nothing to paint first.
       expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
       expect(renderer.root.findAllByType(ActivityIndicator)).toHaveLength(1);
       expect(texts(renderer)).not.toContain("Paywall");
@@ -366,7 +353,6 @@ describe("gateOrigin", () => {
   });
 });
 
-/** A query string's params, decoded once, as expo-router's href parser does. */
 function parseQuery(href: string): Record<string, string> {
   const query = href.split("?")[1] ?? "";
   return Object.fromEntries(
@@ -385,9 +371,6 @@ describe("gateOrigin through sign-in", () => {
         meet,
         sessionNumber: "1",
       });
-      // The paywall navigates to sign-in with `params: { from }`: expo-router
-      // encodes the value into the href, parses it back (one decode), and
-      // `useLocalSearchParams` decodes it again.
       const href = `/(auth)/sign-in?from=${encodeURIComponent(originRouteParam(from))}`;
       const received = decodeURIComponent(valueAt(parseQuery(href), "from"));
 

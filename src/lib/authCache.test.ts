@@ -7,11 +7,6 @@ import {
 
 const mockStore = new Map<string, string>();
 
-/**
- * Per-payload write latency, so a test can make one write outrun another.
- * SecureStore is a real keychain round trip on device; treating it as
- * instantaneous is what hid the write race in the first place.
- */
 let mockWriteDelayMs: (value: string) => number = () => 0;
 
 const mockWait = (ms: number) =>
@@ -55,8 +50,6 @@ describe("auth cache", () => {
   });
 
   it("shares one keychain read between concurrent callers", async () => {
-    // Every screen's `useAuthGuard` reads the hint on mount; without the
-    // in-flight join a tab switch issued one SecureStore round trip each.
     await cacheAuthState(true, "user-1");
     const SecureStore = jest.requireMock("expo-secure-store");
     SecureStore.getItemAsync.mockClear();
@@ -68,7 +61,6 @@ describe("auth cache", () => {
     expect(SecureStore.getItemAsync).toHaveBeenCalledTimes(1);
     expect(reads.every((read) => read?.userId === "user-1")).toBe(true);
 
-    // Released afterwards: a later read goes back to the store.
     await getCachedAuthState();
     expect(SecureStore.getItemAsync).toHaveBeenCalledTimes(2);
   });
@@ -78,12 +70,9 @@ describe("auth cache", () => {
     const SecureStore = jest.requireMock("expo-secure-store");
     SecureStore.setItemAsync.mockRejectedValueOnce(new Error("keychain locked"));
 
-    // A failed keychain write must not throw into the auth guard...
     await expect(cacheAuthState(false)).resolves.toBeUndefined();
-    // ...and the stale signed-in hint is still what is stored.
     await expect(getCachedAuthState()).resolves.toMatchObject({ isSignedIn: true });
 
-    // The next identical call writes again rather than skipping as unchanged.
     await cacheAuthState(false);
     await expect(getCachedAuthState()).resolves.toMatchObject({ isSignedIn: false });
   });
@@ -121,12 +110,6 @@ describe("auth cache", () => {
   });
 
   it("does not leave a signed-in entry behind when a sign-out races a sign-in", async () => {
-    // Regression: the two writes ran concurrently and shared one `.finally`,
-    // so whichever settled first released the in-flight tracking for both.
-    // `clearAuthCache` then saw nothing in flight, deleted the key, and the
-    // loser's write landed after the delete.
-    // The sign-in write is the slow one, so under the old code the sign-out
-    // write settled first and released the shared in-flight tracking.
     mockWriteDelayMs = (value) => (JSON.parse(value).isSignedIn ? 30 : 1);
 
     const signIn = cacheAuthState(true, "user-1");
@@ -156,9 +139,6 @@ describe("auth cache", () => {
     });
   });
 
-  // A timestamp far in the future is *not* on this list: it is what a
-  // correct entry looks like to a device whose clock has jumped back, and it
-  // is left in place (see the next test).
   it.each(["1e400", "-1"])(
     "rejects an invalid cache timestamp %s",
     async (timestamp) => {
@@ -176,7 +156,6 @@ describe("auth cache", () => {
     await cacheAuthState(true, "user-1");
     SecureStore.deleteItemAsync.mockClear();
 
-    // A dead RTC boots the device eight days into the past.
     jest.useFakeTimers();
     try {
       jest.setSystemTime(writtenAt - 8 * 24 * 60 * 60 * 1000);
@@ -184,7 +163,6 @@ describe("auth cache", () => {
       expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
       expect(mockStore.has("auth_state_cache")).toBe(true);
 
-      // The clock corrects itself (offline, at the venue): the hint is back.
       jest.setSystemTime(writtenAt + 60 * 1000);
       await expect(getCachedAuthState()).resolves.toMatchObject({
         isSignedIn: true,
@@ -196,7 +174,6 @@ describe("auth cache", () => {
   });
 
   it("keeps an entry whose timestamp is slightly in the future", async () => {
-    // A write made while the clock ran fast, read after it was corrected.
     const timestamp = Date.now() + 60 * 60 * 1000;
     mockStore.set(
       "auth_state_cache",
@@ -257,11 +234,6 @@ describe("auth cache", () => {
   });
 
   it("slides the expiry when the same state is re-verified a day later", async () => {
-    // Regression: `getCachedAuthState` seeds the dedupe signature from what it
-    // read, so a re-verification with an unchanged signature early-returned
-    // and never refreshed `timestamp`. A user who signed in on day 0 and used
-    // the app online every day was still evicted on day 7, losing the offline
-    // fallback the cache exists for.
     const dayZero = Date.UTC(2026, 0, 1, 12);
     jest.spyOn(Date, "now").mockReturnValue(dayZero);
     await cacheAuthState(true, "user-1");
@@ -269,7 +241,6 @@ describe("auth cache", () => {
       dayZero,
     );
 
-    // Same signature, read back first (as every app start does).
     const daySix = dayZero + 6 * 24 * 60 * 60 * 1000;
     jest.spyOn(Date, "now").mockReturnValue(daySix);
     await getCachedAuthState();
@@ -278,7 +249,6 @@ describe("auth cache", () => {
       daySix,
     );
 
-    // Day 8 is inside the 7-day window measured from the day-6 refresh.
     const dayEight = dayZero + 8 * 24 * 60 * 60 * 1000;
     jest.spyOn(Date, "now").mockReturnValue(dayEight);
     await expect(getCachedAuthState()).resolves.toMatchObject({

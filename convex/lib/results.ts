@@ -11,10 +11,6 @@ export const isDatedResult = (date: string) => date !== UNDATED_RESULT_DATE && i
 export const isApiLiftingResults = (value: unknown): value is ApiLiftingResult[] =>
   isListOf((row: unknown): row is ApiLiftingResult => isRecord(row) && typeof row.name === 'string' && typeof row.meet === 'string' && typeof row.date === 'string')(value);
 
-/**
- * One `lifting_results` row as the Rust API serializes it
- * (`lifting_result_columns!`): nullable numbers and text read as `0` / `''`.
- */
 export type ApiLiftingResult = {
   id: number;
   event_id: string;
@@ -38,11 +34,6 @@ export type ApiLiftingResult = {
   sole_lifter_id?: string;
 };
 
-/**
- * `id` is the row's pre-Convex serial (`legacyId`) where it has one. The app
- * only falls back to it as a display key; rows are de-duplicated by
- * `event_id`.
- */
 export function toApiLiftingResult(row: Doc<'lifting_results'>): ApiLiftingResult {
   return {
     id: row.legacyId ?? 0,
@@ -72,28 +63,14 @@ export type YearBests = { best_snatch: number; best_cj: number; best_total: numb
 
 export const ZERO_BESTS: YearBests = { best_snatch: 0, best_cj: 0, best_total: 0 };
 
-/**
- * Bests for one requested name. Name-keyed maps travel as lists of these:
- * Convex field names must be ASCII, and athlete names are not
- * ("Andrés Álvarez"). The app client turns the list back into the map the
- * Rust API sent.
- */
 export type NamedBests = YearBests & { name: string };
 
-/**
- * One result reduced to its bests, `[date, snatch, cj, total]`: a history
- * summary's `Mark` or a meet timeline's point.
- */
 export type BestsPoint = readonly [date: string, snatch: number, cj: number, total: number];
 
 export function hasAnyBest(bests: YearBests): boolean {
   return bests.best_snatch > 0 || bests.best_cj > 0 || bests.best_total > 0;
 }
 
-/**
- * The heaviest snatch, clean & jerk and total over the points dated
- * `sinceDate` or later, in any order; null when none is.
- */
 export function bestsSince(points: Iterable<BestsPoint>, sinceDate: string): YearBests | null {
   let bests: YearBests | null = null;
   for (const [date, snatch, cj, total] of points) {
@@ -108,20 +85,12 @@ export function bestsSince(points: Iterable<BestsPoint>, sinceDate: string): Yea
   return bests;
 }
 
-/**
- * Each distinct spelling in `names`, in byte order, with the bests of its
- * folded name (`bestsByKey`); zeros for a name without any.
- */
 export function namedBests(names: readonly string[], bestsByKey: ReadonlyMap<string, YearBests>): NamedBests[] {
   return Array.from(new Set(names))
     .sort(compareBytes)
     .map((name) => ({ name, ...(bestsByKey.get(normalizeName(name)) ?? ZERO_BESTS) }));
 }
 
-/**
- * `best_lifts_columns!`: the heaviest of the recorded best and every attempt
- * (a missed attempt is negative, so it never wins), and the heaviest total.
- */
 export function accumulateBests(bests: YearBests, row: Doc<'lifting_results'>): YearBests {
   return {
     best_snatch: Math.max(
@@ -136,7 +105,6 @@ export function accumulateBests(bests: YearBests, row: Doc<'lifting_results'>): 
   };
 }
 
-/** Newest first, then the newest row first: the order every name query uses. */
 export function compareNewestFirst(a: Doc<'lifting_results'>, b: Doc<'lifting_results'>): number {
   if (a.date !== b.date) return a.date < b.date ? 1 : -1;
   return b._creationTime - a._creationTime;

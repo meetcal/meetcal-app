@@ -9,14 +9,9 @@ import {
 const MEET = "Mock Meet";
 
 describe("dev mock meet hydration", () => {
-  // Relies on module state being unhydrated: no other test in this file
-  // exercises the hydration-backed reads, so the first call here starts fresh.
   it("resolves concurrent reads to the persisted meet (no hydration race)", async () => {
     await AsyncStorage.setItem("@dev_mock_meet", "Race Meet");
 
-    // Fire two reads concurrently before the AsyncStorage read settles. The
-    // second call must await the in-flight hydration rather than short-circuit
-    // on a not-yet-populated value.
     const [mocked, isMocked] = await Promise.all([
       getMockedMeet(),
       isMockedMeet("Race Meet"),
@@ -36,7 +31,6 @@ describe("getMockSchedule", () => {
     const numbers = schedule.flatMap((day) =>
       day.sessions.map((s) => s.number),
     );
-    // 3 days x 3 daily session times = 9 sequential sessions.
     expect(numbers).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
 
     schedule.forEach((day) => {

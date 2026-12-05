@@ -2,19 +2,6 @@ const { withXcodeProject } = require('@expo/config-plugins');
 const path = require('path');
 const fs = require('fs');
 
-// EAS remote version management (appVersionSource: "remote" + autoIncrement)
-// only bumps the main app target's build number; extension targets
-// (SavedWidget from @bacons/apple-targets, OneSignalNotificationServiceExtension)
-// keep CURRENT_PROJECT_VERSION = 1, and App Store Connect requires an
-// extension's CFBundleVersion to match its parent app.
-// See https://github.com/expo/expo/issues/43740 — remove once fixed upstream.
-//
-// This mod runs during prebuild (after all targets are generated) and:
-//  1. sets CURRENT_PROJECT_VERSION / MARKETING_VERSION on every app-project
-//     target to the resolved ios.buildNumber / version, and
-//  2. rewrites any hardcoded CFBundleVersion / CFBundleShortVersionString in
-//     target Info.plists to the $(CURRENT_PROJECT_VERSION) / $(MARKETING_VERSION)
-//     build-setting variables so they can't drift.
 const withVersionSync = (config) => {
   return withXcodeProject(config, (config) => {
     const buildNumber = config.ios?.buildNumber ?? '1';

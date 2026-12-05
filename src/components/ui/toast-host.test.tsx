@@ -1,8 +1,3 @@
-/**
- * The toast host: a screen-reader user must hear each toast, and a toast
- * raised while a modal is open must show in the modal's own host (a native
- * modal window covers the root one), then survive the modal closing.
- */
 import React from "react";
 import { AccessibilityInfo, Modal, Platform, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -29,8 +24,6 @@ jest.mock("react-native-reanimated", () => ({
   runOnJS: (fn: (...args: unknown[]) => unknown) => fn,
   useSharedValue: (value: number) => ({ value }),
   useAnimatedStyle: () => ({}),
-  // A dismissal is the slide-out to the hidden offset; its completion
-  // callback (which unmounts the banner) is left to the native driver.
   withTiming: (value: number) => {
     if (value < 0) mockDismissals += 1;
     return value;
@@ -96,14 +89,12 @@ describe("ToastHost", () => {
       renderer = create(<Screen modalOpen />);
     });
 
-    // The modal closes in the same update that raises the toast.
     act(() => {
       showToast({ type: "success", message: "Added 3 sessions" });
       renderer.update(<Screen modalOpen={false} />);
     });
 
     expect(texts(renderer)).toEqual(["Added 3 sessions"]);
-    // The modal's host never showed it, so the host below announces it.
     expect(successNotification).toHaveBeenCalledTimes(1);
     act(() => renderer.unmount());
   });
@@ -184,7 +175,6 @@ describe("ToastHost", () => {
     await act(async () => {
       answer(true);
     });
-    // Past the default 3.5 s, short of the screen-reader minimum.
     act(() => jest.advanceTimersByTime(DEFAULT_TOAST_DURATION_MS));
     expect(texts(renderer)).toEqual(["Saved"]);
     expect(mockDismissals).toBe(0);
@@ -217,7 +207,6 @@ describe("ToastHost", () => {
     act(() => showToast({ type: "info", message: "Copied" }));
     const banner = itemAt(renderer.root.findAll((node) => node.props.accessibilityRole === "alert"), 0);
 
-    // Tapped away; the modal closes before the slide-out finishes.
     act(() => {
       banner.props.onPress();
     });

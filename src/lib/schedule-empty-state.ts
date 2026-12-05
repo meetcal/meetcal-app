@@ -1,11 +1,3 @@
-/**
- * What the schedule tab shows with no meet selected (or its details not
- * loaded). That branch used to be one line of text with no selector, no
- * refresh and no retry, reachable on a cold start offline with no cached
- * meets and whenever the meets list came back empty. It now always offers a
- * way forward: the meet picker when there are meets to pick, a retry
- * otherwise, and it tells "you're offline" apart from "there are no meets".
- */
 export interface NoMeetState {
   title: string;
   message: string;

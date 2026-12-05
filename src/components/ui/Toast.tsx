@@ -38,12 +38,6 @@ interface ToastData extends ToastOptions {
 
 const HIDDEN_OFFSET = -200;
 
-/**
- * Mounts the root toast host. Callers reach the toast imperatively through
- * `showToast`, so there is no context value to provide. A `Modal` mounts its
- * own `ToastHost` inside it: the root host renders behind a modal's native
- * window, where the toast was never seen.
- */
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <>
@@ -65,7 +59,6 @@ function getToastVisual(type: ToastType, colors: ReturnType<typeof useAppColors>
   }
 }
 
-/** Whether VoiceOver / TalkBack is on, kept current. */
 function useScreenReaderEnabled(): boolean {
   const [enabled, setEnabled] = useState(false);
   useEffect(() => {
@@ -84,25 +77,15 @@ function useScreenReaderEnabled(): boolean {
   return enabled;
 }
 
-/**
- * Renders toasts while it is the newest mounted host. The root layout mounts
- * one through `ToastProvider`; mount another inside a `Modal`'s content so a
- * toast raised while the modal is open shows above it.
- */
 export function ToastHost() {
   const insets = useSafeAreaInsets();
   const colors = useAppColors();
   const [toast, setToast] = useState<ToastData | null>(null);
   const isScreenReaderEnabled = useScreenReaderEnabled();
-  // The toast on screen, for the hand-off when this host unmounts. Set in
-  // `show` rather than from state: a modal that closes in the same update
-  // that raised the toast unmounts this host before it ever renders it.
   const visibleToastRef = useRef<ToastData | null>(null);
-  // The id of the last toast this host announced.
   const announcedIdRef = useRef(0);
   const translateY = useSharedValue(HIDDEN_OFFSET);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // When the toast on screen appeared, for rescheduling its auto-dismiss.
   const shownAtRef = useRef(0);
   const idRef = useRef(0);
 
@@ -120,8 +103,6 @@ export function ToastHost() {
 
   const dismiss = useCallback(() => {
     clearTimer();
-    // On its way out: a modal closing during the exit animation must not
-    // hand it to the host below, where it came back.
     visibleToastRef.current = null;
     translateY.value = withTiming(HIDDEN_OFFSET, { duration: 250 }, (finished) => {
       if (finished) {
@@ -133,7 +114,6 @@ export function ToastHost() {
   const show = useCallback(
     (options: ToastOptions, delivery?: ToastDelivery) => {
       idRef.current += 1;
-      // Replace any visible toast with the newest one.
       const next = {
         ...options,
         id: idRef.current,
@@ -145,8 +125,6 @@ export function ToastHost() {
     [],
   );
 
-  // Register the imperative handler while mounted. A modal's host that goes
-  // away with a toast still showing passes it to the host below.
   useEffect(() => {
     const unregister = registerToastHandler(show);
     return () => {
@@ -161,7 +139,6 @@ export function ToastHost() {
     };
   }, [show]);
 
-  // Animate + schedule auto-dismiss whenever a new toast is shown.
   useEffect(() => {
     if (!toast) return;
 
@@ -172,8 +149,6 @@ export function ToastHost() {
       } else if (toast.type === "error") {
         errorNotification();
       }
-      // A view appearing is not announced on iOS (the "alert" role has no
-      // speech of its own); Android announces through the live region below.
       if (Platform.OS === "ios") {
         AccessibilityInfo.announceForAccessibility(toast.message);
       }
@@ -184,13 +159,9 @@ export function ToastHost() {
       duration: 300,
       easing: Easing.out(Easing.cubic),
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps -- animates in only when a new toast replaces the shown one
   }, [toast?.id]);
 
-  // Auto-dismiss, rescheduled when the screen-reader answer changes while the
-  // toast is up: a modal's host starts out assuming "off" until
-  // `isScreenReaderEnabled` resolves, and a toast raised before then used to
-  // keep the short timeout.
   useEffect(() => {
     if (!toast) return;
     const elapsed = Date.now() - shownAtRef.current;
@@ -200,7 +171,7 @@ export function ToastHost() {
       Math.max(0, toastDurationMs(toast, isScreenReaderEnabled) - elapsed),
     );
     return clearTimer;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps -- reschedules only for a new toast or a change in the screen reader
   }, [toast?.id, isScreenReaderEnabled]);
 
   const panResponder = useRef(
@@ -252,8 +223,6 @@ export function ToastHost() {
         accessibilityRole="alert"
         accessibilityLabel={toast.message}
         accessibilityHint="Double-tap to dismiss"
-        // A toast handed down from a closing modal was already read out;
-        // a new live region would make TalkBack read it again.
         accessibilityLiveRegion={toast.alreadyAnnounced ? "none" : "assertive"}
         style={[
           styles.banner,

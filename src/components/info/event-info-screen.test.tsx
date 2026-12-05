@@ -14,7 +14,6 @@ jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
-/** Rows drawn as tappable links (a chevron). */
 const chevrons = (tree: ReturnType<typeof create>) =>
   tree.root.findAll((node) => node.props.name === "chevron.right" && typeof node.type !== "string");
 
@@ -52,9 +51,7 @@ describe("EventInfoScreen venue", () => {
     const tree = render();
     expect(tree.root.findAllByProps({ testID: "info-venue-address" })).toHaveLength(0);
     expect(chevrons(tree)).toHaveLength(0);
-    // The stand-in name only repeats the title, so nothing is shown for it.
     expect(tree.root.findAllByProps({ testID: "info-venue-name" })).toHaveLength(0);
-    // ...and no second divider stacked on the first.
     expect(tree.root.findAllByProps({ testID: "info-venue-divider" })).toHaveLength(0);
   });
 });

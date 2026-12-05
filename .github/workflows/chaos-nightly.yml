@@ -1,0 +1,84 @@
+name: Chaos (nightly)
+
+on:
+  schedule:
+    - cron: "47 8 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "Seed to replay, as the issue reports it; empty for a random seed"
+        required: false
+        default: ""
+      path:
+        description: "Shrink path to replay together with its seed; empty to search"
+        required: false
+        default: ""
+      runs:
+        description: "Cases per chaos suite"
+        required: false
+        default: "300"
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: chaos-nightly
+  cancel-in-progress: false
+
+jobs:
+  chaos:
+    name: Convex chaos suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      FC_SEED: ${{ inputs.seed || 'random' }}
+      FC_PATH: ${{ inputs.path || '' }}
+      FC_NUM_RUNS: ${{ inputs.runs || '300' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run the chaos suites
+        id: chaos
+        shell: bash
+        run: |
+          set -o pipefail
+          bunx vitest run --config convex-tests/chaos/vitest.config.mts 2>&1 | tee chaos-output.log
+
+      - name: Keep the chaos output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaos-output
+          path: chaos-output.log
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Open an issue
+        if: failure() && steps.chaos.outcome == 'failure' && github.event_name == 'schedule'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          replay=$(grep -oE '\{ seed: -?[0-9]+, path: "[^"]*"' chaos-output.log | head -n 1 || true)
+          seed=$(printf '%s' "$replay" | sed -nE 's/.*seed: (-?[0-9]+).*/\1/p')
+          path=$(printf '%s' "$replay" | sed -nE 's/.*path: "([^"]*)".*/\1/p')
+          suite=$(grep -oE 'FAIL +convex-tests/chaos/[^ >]+' chaos-output.log | head -n 1 | sed -E 's/FAIL +//' || true)
+          body_file=$(mktemp)
+          {
+            printf 'A Convex chaos suite failed in %s with %s cases.\n\n' "$RUN_URL" "$FC_NUM_RUNS"
+            printf 'Suite: `%s`\n\n' "${suite:-see the log}"
+            printf 'Replay it locally:\n\n'
+            printf '```sh\nFC_SEED=%s FC_PATH=%s mise exec -- bunx vitest run --config convex-tests/chaos/vitest.config.mts %s\n```\n\n' "${seed:-<seed>}" "${path:-<path>}" "${suite}"
+            printf 'Or rerun this workflow with the seed and path above. The log artifact `chaos-output` holds the shrunk counterexample.\n'
+          } > "$body_file"
+          gh issue create --title "Nightly chaos failure $(date -u +%Y-%m-%d)" --body-file "$body_file"

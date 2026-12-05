@@ -15,8 +15,6 @@ jest.mock("expo-notifications", () => ({
   requestExactAlarmPermissionsAsync: jest.fn(),
 }));
 
-// The functions are optional at runtime: a binary built before
-// expo-notifications 58.1 has neither.
 const notifications = Notifications as unknown as {
   getExactAlarmPermissionsAsync?: jest.Mock;
   requestExactAlarmPermissionsAsync?: jest.Mock;

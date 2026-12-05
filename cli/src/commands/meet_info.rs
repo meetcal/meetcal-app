@@ -9,15 +9,17 @@ use crate::utils::format::date_range;
 use crate::utils::names::{NameKind, not_found};
 use crate::utils::output::{self, Report};
 
-/// Show a meet's details: dates, status, venue and address, time zone, and venue maps.
 #[derive(Parser)]
 #[command(
     name = "meet-info",
     after_help = r#"Examples:
   meetcal meet-info "2026 Florida State Championships (WSO Championships)""#
 )]
+#[command(
+    about = "Show a meet's details: dates, status, venue and address, time zone, and venue maps"
+)]
 pub struct MeetInfoArgs {
-    /// Exact meet name (see `meetcal meets`)
+    #[arg(help = "Exact meet name (see `meetcal meets`)")]
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub name: String,
 }
@@ -68,7 +70,6 @@ pub(crate) fn render(meet: &Meet) -> Table {
     table
 }
 
-/// The details as one row, a column each, for JSON and CSV.
 pub(crate) fn data(meet: &Meet) -> Table {
     let mut table = Table::new();
     table.set_header(vec![
@@ -98,7 +99,6 @@ pub(crate) fn data(meet: &Meet) -> Table {
     table
 }
 
-/// `street, city, ST zip`, leaving out whatever the meet does not have.
 pub(crate) fn address(meet: &Meet) -> String {
     let state_zip = [meet.venue_state.trim(), meet.venue_zip.trim()]
         .into_iter()

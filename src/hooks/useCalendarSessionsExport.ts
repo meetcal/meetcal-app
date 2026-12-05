@@ -16,18 +16,8 @@ import {
 } from "@/utils/calendar";
 
 export interface CalendarExportOptions {
-  /**
-   * Sessions the caller could not turn into events (no schedule details).
-   * They count against the "Added N of M" toast.
-   */
   skipped?: number;
-  /** Ask "Add N sessions to your calendar?" first. Default true. */
   confirm?: boolean;
-  /**
-   * For a single session on Android, open the system calendar's editor so
-   * the user reviews and saves the event there; falls back to the chosen
-   * calendar when no calendar app can open it.
-   */
   systemEditor?: boolean;
 }
 
@@ -40,20 +30,10 @@ function calendarErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Failed to add sessions to calendar.";
 }
 
-/** The mapped error `createCalendarEventWithSystemUI` throws when no app can open the editor. */
 function isSystemEditorUnavailable(error: unknown): boolean {
   return error instanceof Error && error.message.includes("Could not open the Android calendar app");
 }
 
-/**
- * The one "Add to Calendar" flow for the Saved tab, the Start List and the
- * session details: permission, then the default calendar on iOS; on Android
- * the remembered calendar, else a picker (`picker`, rendered by the caller
- * with `CalendarDestinationPickerModal`). Writes go through
- * `createCalendarEventsToCalendar`, which updates events MeetCal already
- * added instead of duplicating them, and the toast reports partial results.
- * The caller runs the sign-in and subscription gates first.
- */
 export function useCalendarSessionsExport() {
   const [destinations, setDestinations] = useState<CalendarDestination[]>([]);
   const [pending, setPending] = useState<PendingExport | null>(null);
@@ -119,7 +99,6 @@ export function useCalendarSessionsExport() {
     [],
   );
 
-  /** Adds `sessions` (after a confirmation unless `confirm: false`). */
   const exportSessions = useCallback(
     (sessions: CalendarSession[], options: CalendarExportOptions = {}) => {
       const { skipped = 0, confirm = true, systemEditor = false } = options;

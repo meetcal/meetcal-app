@@ -24,13 +24,8 @@ jest.mock("@/lib/start-list-api", () => ({
 }));
 jest.mock("@/lib/start-list-utils", () => {
   const actual = jest.requireActual("@/lib/start-list-utils");
-  // Called exactly once per render of the collapsed row, so its call count is
-  // the row's render count.
   return { ...actual, getChevronIcon: jest.fn(actual.getChevronIcon) };
 });
-// Regression guard for H3: the row must not read these itself. A row that
-// imports any of them would call the throwing hook on mount. (Each factory
-// builds its own thrower: `jest.mock` is hoisted above module scope.)
 jest.mock("@/hooks/useAuthGuard", () => ({
   useAuthGuard: () => {
     throw new Error("AthleteItem must not read app contexts");
@@ -89,23 +84,15 @@ function makeProps(overrides: Partial<AthleteRowProps> = {}): AthleteRowProps {
 
 let rerenderParent: () => void = () => {};
 
-/**
- * The composite `Pressable` instances in the tree. `findAllByType(Pressable)`
- * does not match under jest-expo because the export is a memo/forwardRef
- * wrapper, so match on the prop the row hands it instead.
- */
 function findPressables(tree: ReturnType<typeof create>): ReactTestInstance[] {
   return tree.root.findAll(
     (node) =>
       typeof node.type !== "string" &&
       typeof node.props.onPress === "function" &&
-      // `Pressable` forwards `onPress` down to no composite child, so the
-      // first composite holder of each handler is the `Pressable` itself.
       !(node.parent && node.parent.props.onPress === node.props.onPress),
   );
 }
 
-/** A stand-in for the screen: re-renders for reasons unrelated to the row. */
 function Parent({ props }: { props: AthleteRowProps }) {
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -154,7 +141,6 @@ describe("AthleteItem", () => {
     });
   });
 
-  // #284: a New York meet that started before DST ended; this session is after.
   it("labels the session time with the meet's zone at the session's own date", async () => {
     const props = makeProps({
       meetZone: { timeZoneIdentifier: "America/New_York", abbreviation: "EDT" },
@@ -218,7 +204,6 @@ async function toggleRow(tree: ReturnType<typeof create>) {
   });
 }
 
-/** Lets the idle callback (a 0 ms timer here) and the bests promise run. */
 async function settle() {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -288,8 +273,6 @@ describe("AthleteItem session link", () => {
     act(() => tree.unmount());
   });
 
-  // #314: session details needs only the meet, session and platform; the
-  // link did nothing when the schedule had no row for the session.
   it("opens session details without a schedule row, sending only what is known", async () => {
     const props = makeProps({
       athlete: { ...ATHLETE, session: { number: 4, platform: "Blue" } },
@@ -316,7 +299,6 @@ describe("AthleteItem session link", () => {
     act(() => tree.unmount());
   });
 
-  // #281: a platform's own published weigh-in wins over start minus 2 h.
   it("sends the platform's published weigh-in", async () => {
     const props = makeProps({
       athlete: { ...ATHLETE, session: { number: 4, platform: "Blue" } },
@@ -347,10 +329,6 @@ describe("AthleteItem session link", () => {
 
 describe("AthleteItem year bests", () => {
   it("stops the spinner and shows dashes when the bests request fails", async () => {
-    // Rejected by the test once the request is in flight, not up front: the
-    // request starts from an idle callback (a 0ms timer here), and an
-    // already-rejected mock could settle inside the toggle's act() before the
-    // spinner was observed, so the test failed intermittently on CI.
     let rejectBests!: (error: Error) => void;
     jest
       .mocked(getLastYearBests)
@@ -358,7 +336,7 @@ describe("AthleteItem year bests", () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     const tree = mountRow(makeProps({ isSubscribed: true }));
     await toggleRow(tree);
-    await settle(); // the idle callback runs; the request is now pending
+    await settle();
     expect(getLastYearBests).toHaveBeenCalledTimes(1);
     expect(spinnerCount(tree)).toBe(1);
 
@@ -382,10 +360,10 @@ describe("AthleteItem year bests", () => {
       .mockImplementationOnce(() => new Promise(() => {}));
     const tree = mountRow(makeProps({ isSubscribed: true }));
 
-    await toggleRow(tree); // open: first request in flight
+    await toggleRow(tree);
     await settle();
-    await toggleRow(tree); // close
-    await toggleRow(tree); // open again: second request in flight
+    await toggleRow(tree);
+    await toggleRow(tree);
     await settle();
     expect(getLastYearBests).toHaveBeenCalledTimes(2);
 
@@ -393,8 +371,6 @@ describe("AthleteItem year bests", () => {
       resolveFirst({ bestSnatch: 80, bestCJ: 100, bestTotal: 180 });
     });
 
-    // The first answer belongs to a closed effect; the row keeps waiting for
-    // its own request instead of painting it.
     expect(spinnerCount(tree)).toBe(1);
     expect(JSON.stringify(tree.toJSON())).not.toContain("180kg");
     act(() => tree.unmount());
@@ -410,7 +386,6 @@ describe("AthleteItem year bests", () => {
     await settle();
     expect(JSON.stringify(tree.toJSON())).toContain("180kg");
 
-    // FlashList hands the same component instance a different athlete.
     act(() => {
       tree.update(
         <Parent
@@ -423,7 +398,6 @@ describe("AthleteItem year bests", () => {
     });
     await toggleRow(tree);
 
-    // Before the idle callback has run for Chris: a spinner, not Jane's 180.
     expect(JSON.stringify(tree.toJSON())).toContain("Chris Lee");
     expect(JSON.stringify(tree.toJSON())).not.toContain("180kg");
     expect(spinnerCount(tree)).toBe(1);

@@ -16,12 +16,8 @@ import {
   toMeetCalendarDate,
 } from '@/utils/dateTime';
 
-// The device-zone sweep's Auckland leg (the Jest default zone, pinned so a
-// JEST_DEVICE_TIME_ZONE sweep cannot move it); the US, Kolkata and Santiago
-// legs are the `dateTime.*-device.property.test.ts` files.
 describeDeviceZoneProperties('Pacific/Auckland');
 
-/** `YYYY-MM-DD` shaped, but a day the calendar does not have. */
 const nonexistentDateArb: fc.Arbitrary<string> = fc.oneof(
   fc
     .record({ year: fc.integer({ min: 1990, max: 2040 }), month: fc.integer({ min: 1, max: 12 }), extra: fc.integer({ min: 1, max: 3 }) })
@@ -38,7 +34,6 @@ const nonexistentDateArb: fc.Arbitrary<string> = fc.oneof(
   fc.record({ year: fc.integer({ min: 1990, max: 2040 }), month: fc.integer({ min: 1, max: 12 }), day: fc.constant(0) }),
 ).map(({ year, month, day }) => `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
 
-/** No suffix, a zone-free time, or UTC. */
 const isoDateSuffixOrNoneArb: fc.Arbitrary<string> = fc.constantFrom('', 'T00:00:00', 'T12:00:00Z');
 
 describe('formatIsoDateTitle', () => {
@@ -59,9 +54,7 @@ describe('formatIsoDateTitle', () => {
     );
   });
 
-  // Shrunk counterexamples.
   it('titles a zone-free ISO date-time by its date part on a device east of UTC', () => {
-    // `new Date("2026-06-20T00:00:00")` is Auckland midnight, Jun 19 in UTC.
     expect(formatIsoDateTitle('2026-06-20T00:00:00')).toBe('Saturday, Jun 20');
   });
 
@@ -81,8 +74,6 @@ describe('toMeetCalendarDate', () => {
     );
   });
 
-  // Found by this property: "2026-02-30" used to come back as a date, which a
-  // string comparison then ordered as if it existed.
   it('rejects a day the calendar does not have', () => {
     fc.assert(
       fc.property(nonexistentDateArb, (date) => {

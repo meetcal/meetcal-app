@@ -19,7 +19,6 @@ const { useSafeAreaInsets } = require("react-native-safe-area-context") as {
   useSafeAreaInsets: jest.Mock;
 };
 
-/** A momentum-scroll event carrying the horizontal offset the hook reads. */
 const momentumEvent = (x: number) =>
   ({
     nativeEvent: {
@@ -128,7 +127,6 @@ describe("usePaginatedSchedule width changes", () => {
   });
 
   it("pages on the window minus the side safe-area band", () => {
-    // iPhone Duo inner display: 466pt window with an 84pt band on the right.
     setWidth(466);
     setInsets({ right: 84 });
     let tree!: ReturnType<typeof create>;
@@ -146,7 +144,6 @@ describe("usePaginatedSchedule width changes", () => {
     act(() => {
       tree.update(<Harness />);
     });
-    // Band disappears (folded shut) -> page 2 re-anchors at the new width.
     expect(scrollToOffset).toHaveBeenCalledWith({
       offset: 932,
       animated: false,
@@ -180,8 +177,6 @@ describe("usePaginatedSchedule width changes", () => {
       tree = create(<Harness />);
     });
 
-    // The list mounts on `initialScrollIndex` (today's day) and only reports it
-    // through viewability -- no momentum scroll ever fires.
     act(() => {
       captured!.onViewableItemsChanged({
         viewableItems: [{ index: 2, item: day("2026-06-22") }],
@@ -255,17 +250,13 @@ describe("usePaginatedSchedule header title (#286)", () => {
         } as never);
       });
 
-    // Meet A: the list opens on its first day.
     show(0);
     expect(onTitleChange).toHaveBeenLastCalledWith("Day 2026-06-20");
-    // Meet B has no schedule: the screen shows its start date.
     act(() => captured!.setHeaderTitle("Jul 11, 2026"));
     expect(onTitleChange).toHaveBeenLastCalledWith("Jul 11, 2026");
-    // Back to meet A, on the same day as before.
     show(0);
     expect(onTitleChange).toHaveBeenLastCalledWith("Day 2026-06-20");
     expect(onTitleChange).toHaveBeenCalledTimes(3);
-    // Scrolling within a day does not re-set the same title.
     show(0);
     expect(onTitleChange).toHaveBeenCalledTimes(3);
   });

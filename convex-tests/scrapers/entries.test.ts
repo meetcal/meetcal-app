@@ -11,7 +11,6 @@ import { truncatedEntryRow } from '../../convex/ingest';
 import { entriesMeet, meetsForSync, truncatedEntryNames } from '../../convex/scrapers/queries';
 import { fakeMutationCtx, handlerOf as fakeHandlerOf } from '../fakeDb';
 
-// Convex attaches the handler at runtime but omits it from its public types.
 function handlerOf(registered: unknown): (ctx: unknown, args: unknown) => Promise<unknown> {
   if (typeof registered !== 'function' || !('_handler' in registered) || typeof registered._handler !== 'function') {
     throw new Error('Missing Convex handler');
@@ -75,20 +74,14 @@ describe('Sport80 entries (replaces csv_scraper.js)', () => {
       { memberId: 'noid:ann-van', name: 'Ann Van', gender: 'Women', age: 17 },
       { memberId: '300', name: 'Bob Smith', gender: 'Male', age: 40 },
     ];
-    // The caller passes the normalized gender; stored rows may still hold the
-    // older spelling (`Female`), which matches too.
     const incoming = new Set(['maria de la cruz', 'ann van dyke']);
     expect(truncatedEntryRow(stored, { memberId: '100', age: 31 }, 'maria de la cruz', 'Women', incoming)).toBe(stored[0]);
     expect(truncatedEntryRow(stored, { memberId: 'noid:ann-van-dyke', age: 17 }, 'ann van dyke', 'Women', incoming)).toBe(stored[1]);
-    // Without a membership number, a different age is someone else.
     expect(truncatedEntryRow(stored, { memberId: 'noid:ann-van-dyke', age: 18 }, 'ann van dyke', 'Women', incoming)).toBeUndefined();
-    // A different membership number, gender, or a name that is not a whole-word prefix is someone else.
     expect(truncatedEntryRow(stored, { memberId: '999', age: 30 }, 'maria de la cruz', 'Women', incoming)).toBeUndefined();
     expect(truncatedEntryRow(stored, { memberId: 'noid:ann-van-dyke', age: 17 }, 'ann van dyke', 'Men', incoming)).toBeUndefined();
     expect(truncatedEntryRow(stored, { memberId: '300', age: 40 }, 'bob smithson', 'Men', incoming)).toBeUndefined();
-    // A shorter name still on the list is its own entrant.
     expect(truncatedEntryRow(stored, { memberId: '100', age: 30 }, 'maria de la cruz', 'Women', new Set([...incoming, 'maria de']))).toBeUndefined();
-    // Two candidates is ambiguous.
     const twice = [...stored, { memberId: 'noid:ann', name: 'Ann', gender: 'Female', age: 17 }];
     expect(truncatedEntryRow(twice, { memberId: 'noid:ann-van-dyke', age: 17 }, 'ann van dyke', 'Women', incoming)).toBeUndefined();
   });
@@ -211,7 +204,6 @@ describe('the meet sync reads stored meets by event id (#413, #252)', () => {
     });
     expect(result).toEqual({
       stored: [{ name: 'NJ', status: 'upcoming', bySource: true }, { name: 'Georgia', status: 'upcoming', bySource: false }, null],
-      // Not one starting today, of another federation, or completed.
       unlisted: [{ name: 'Cancelled', sourceId: '99', startDate: '2026-11-01' }],
     });
   });

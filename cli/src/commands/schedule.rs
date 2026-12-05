@@ -12,8 +12,6 @@ use crate::utils::format::{time_24h, us_date, us_time};
 use crate::utils::names::{NameKind, not_found};
 use crate::utils::output::{self, Report};
 
-/// Show a meet's session schedule: each session's date, platform, weigh-in and start times (in
-/// the meet's time zone), and weight classes.
 #[derive(Parser)]
 #[command(
     name = "schedule",
@@ -21,21 +19,23 @@ use crate::utils::output::{self, Report};
   meetcal schedule "2026 Florida State Championships (WSO Championships)"
   meetcal schedule "2026 Florida State Championships (WSO Championships)" --date 2026-09-26"#
 )]
+#[command(
+    about = "Show a meet's session schedule: each session's date, platform, weigh-in and start times (in the meet's time zone), and weight classes"
+)]
 pub struct ScheduleArgs {
-    /// Exact meet name (see `meetcal meets`)
+    #[arg(help = "Exact meet name (see `meetcal meets`)")]
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub name: String,
 
-    /// Only this day's sessions (YYYY-MM-DD)
+    #[arg(help = "Only this day's sessions (YYYY-MM-DD)")]
     #[arg(long, short = 'd', value_parser = parse_date)]
     pub date: Option<String>,
 
-    /// Only this platform's sessions (case-insensitive)
+    #[arg(help = "Only this platform's sessions (case-insensitive)")]
     #[arg(long, short = 'p')]
     pub platform: Option<String>,
 }
 
-/// One session on one platform, with its weight classes.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Session {
     pub(crate) date: String,
@@ -119,8 +119,6 @@ pub(crate) fn report(sessions: &[Session]) -> Report {
     )
 }
 
-/// The sessions, with dates and times written by `date` and `time`: US dates and 12-hour times
-/// to show, `YYYY-MM-DD` and 24-hour `HH:MM` to export.
 pub(crate) fn table(
     sessions: &[Session],
     date: fn(&str) -> String,
@@ -148,8 +146,6 @@ pub(crate) fn table(
     table
 }
 
-/// Schedule rows (one per session, platform and weight class) grouped into sessions, in the
-/// schedule's order.
 pub(crate) fn sessions(rows: Vec<ScheduleRow>) -> Vec<Session> {
     let mut order = Vec::new();
     let mut grouped: BTreeMap<(String, u32, String), Session> = BTreeMap::new();

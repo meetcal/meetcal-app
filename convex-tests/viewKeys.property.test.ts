@@ -25,10 +25,6 @@ import {
 } from '../convex/lib/viewKeys';
 import { itemAt } from '../convex/lib/json';
 
-/**
- * Key parts: meet names, labels, the separator itself where it hurts, and the
- * escape character and the escapes themselves written literally.
- */
 const partArb = fc.oneof(
   { weight: 2, arbitrary: fc.string({ unit: fc.constantFrom('a', 'B', '|', ' ', 'é', '1', '%', '7', 'C', '2', '5'), maxLength: 6 }) },
   {
@@ -37,19 +33,16 @@ const partArb = fc.oneof(
   },
   { weight: 1, arbitrary: hostileStringArb },
 );
-/** Parts free of `|` and `%`: every name stored today. */
 const plainPartArb = partArb.filter((part) => !part.includes('|') && !part.includes('%'));
 const sessionArb = fc.integer({ min: 0, max: 999 });
 const partNameArb = fc.constantFrom(...MEET_VIEW_PARTS);
 
-/** Every per-meet key, with the arguments that built it. */
 type MeetView = { meet: string; key: string; args: string };
 const meetViewArb: fc.Arbitrary<MeetView> = fc.oneof(
   fc.tuple(partArb, partNameArb).map(([meet, part]) => ({ meet, key: meetKey(meet, part), args: JSON.stringify(['part', meet, part]) })),
   fc.tuple(partArb, sessionArb).map(([meet, n]) => ({ meet, key: meetSessionKey(meet, n), args: JSON.stringify(['session', meet, n]) })),
 );
 
-/** Two-character sequences as `nameBigrams` makes them: two code points of well-formed text. */
 const bigramArb = fc
   .tuple(fc.string({ unit: 'grapheme', minLength: 1, maxLength: 1 }), fc.string({ unit: 'grapheme', minLength: 1, maxLength: 1 }))
   .map(([a, b]) => itemAt([...a], 0) + itemAt([...b], 0));
@@ -91,8 +84,6 @@ describe('view keys (property)', () => {
     );
   });
 
-  // Shards are deleted by prefix (`deleteViewsWithPrefix(ctx, searchShardKey(b))`),
-  // so no shard's key may be a prefix of another's.
   it('make no shard key a prefix of another shard key', () => {
     fc.assert(
       fc.property(bigramArb, bigramArb, (x, y) => {
@@ -103,19 +94,13 @@ describe('view keys (property)', () => {
     );
   });
 
-  // The app sends 'men' or 'Men'; the key folds gender case on purpose.
   it('example: adaptive keys fold the case of the gender, nothing else', () => {
     expect(adaptiveKey('Men', 'BWL', '2026')).toBe(adaptiveKey('men', 'BWL', '2026'));
     expect(adaptiveKey('men', 'bwl', '2026')).not.toBe(adaptiveKey('men', 'BWL', '2026'));
   });
 
-  // REGRESSION (#192): `nat|${federation}|${ageCategory}` (likewise
-  // `adaptiveKey`) was ambiguous when a part held '|': natKey('a|b', 'c') was
-  // natKey('a', 'b|c'), so a request whose federation or age held '|' could
-  // read another ranking's view. Parts are now escaped (`escapeKeyPart`).
   it('give national rankings of distinct arguments distinct keys', () => {
     fc.assert(
-      // Every other way to cut `federation|age` in two at a '|'.
       fc.property(partArb, partArb, (federation, age) => {
         const joined = `${federation}|${age}`;
         for (let i = joined.indexOf('|'); i >= 0; i = joined.indexOf('|', i + 1)) {
@@ -126,23 +111,13 @@ describe('view keys (property)', () => {
     );
   });
 
-  // REGRESSION (#192): the shrunk counterexample.
   it('example: a separator inside a part does not make two rankings one', () => {
     expect(natKey('a|b', 'c')).not.toBe(natKey('a', 'b|c'));
     expect(adaptiveKey('men|x', 'BWL', '2026')).not.toBe(adaptiveKey('men', 'x|BWL', '2026'));
   });
 
-  // REGRESSION (#192): views are deleted and listed by key prefix, and a
-  // meet's prefixes (`meetViewsPrefix(meet)` in `views:deleteMeetViews`,
-  // `meetSessionPrefix(meet)` in `buildMeet`, `meetKey(meet, 'package_static')`
-  // when a meet has no row) covered the keys of any meet whose name started
-  // with that meet's name and '|' ('A' covered 'A|B'; 'A' sessions covered
-  // 'A|session|x'), so rebuilding meet 'A' deleted the views of meet
-  // 'A|session|x'. An escaped name holds no '|', so each prefix ends at the
-  // meet name's end.
   it("make no meet's prefixes cover another meet's views", () => {
     fc.assert(
-      // The other meet: any meet, or one whose name extends this one's.
       fc.property(partArb, fc.oneof(meetViewArb, partArb), (meet, pick) => {
         const other =
           typeof pick === 'string' ? { meet: `${meet}|${pick}`, key: meetKey(`${meet}|${pick}`, 'schedule') } : pick;
@@ -154,7 +129,6 @@ describe('view keys (property)', () => {
     );
   });
 
-  // REGRESSION (#192): the shrunk counterexamples.
   it("example: meet 'A' does not own the views of meet 'A|B'", () => {
     expect(meetKey('A|B', 'schedule').startsWith(meetViewsPrefix('A'))).toBe(false);
     expect(meetKey('A|session|1', 'schedule').startsWith(meetSessionPrefix('A'))).toBe(false);
@@ -205,7 +179,6 @@ describe('view keys (property)', () => {
         expect(parseViewKey(natKey(x, y))).toEqual({ family: 'nat', federation: x, ageCategory: y });
         expect(parseViewKey(adaptiveKey(x, y, z))).toEqual({ family: 'adaptive', gender: x.toLowerCase(), excludeFederation: y, season: z });
         expect(parseViewKey(wsoKey(x))).toEqual({ family: 'wso', wso: x });
-        // The hints a view depends on name the unescaped parts, as the writes leave them.
         expect(viewDependencies(meetKey(x, part))?.hints).toEqual([{ kind: 'meet', key: x }]);
         expect(viewDependencies(meetSessionKey(x, n))?.hints).toEqual([{ kind: 'meet', key: x }]);
         expect(viewDependencies(natKey(x, y))?.hints).toEqual([{ kind: 'nat', key: JSON.stringify([x, y]) }]);
@@ -217,8 +190,6 @@ describe('view keys (property)', () => {
     );
   });
 
-  // Escaping must not move any stored view: every stored name is free of '|'
-  // and '%', and for those the keys are the ones built before escaping.
   it('keep the old key, byte for byte, for parts free of | and %', () => {
     const old = {
       nat: (federation: string, ageCategory: string) => `nat|${federation}|${ageCategory}`,

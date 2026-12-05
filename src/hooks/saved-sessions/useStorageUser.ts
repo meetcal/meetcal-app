@@ -3,14 +3,6 @@ import { getCachedAuthState } from '@/lib/authCache';
 import { isNetworkAvailable, subscribeToNetworkChanges } from '@/lib/networkUtils';
 import { resolveStorageUserId } from '@/lib/saved-sessions-user';
 
-/**
- * The user whose saved sessions are on screen: Clerk's id when it has one,
- * else the signed-in id from the SecureStore auth hint while Clerk cannot
- * answer (read-only trust; writes still need Clerk). Once Clerk has loaded
- * with no user and the device is online, no one (see
- * `resolveStorageUserId`). `hasResolvedUser` turns true once that decision
- * has been made at least once.
- */
 export function useStorageUser(
   clerkUserId: string | undefined,
   isClerkLoaded: boolean,
@@ -20,8 +12,6 @@ export function useStorageUser(
 } {
   const [storageUserId, setStorageUserId] = useState<string | null>(null);
   const [hasResolvedUser, setHasResolvedUser] = useState(false);
-  // Bumped when the device comes back online, so a cached user kept only
-  // because the device was offline is re-checked against Clerk.
   const [onlineEpoch, setOnlineEpoch] = useState(0);
 
   useEffect(() => {
@@ -48,8 +38,6 @@ export function useStorageUser(
 
       const [cachedAuthState, hasNetwork] = await Promise.all([
         getCachedAuthState().catch(() => null),
-        // Only asked once Clerk can answer. A failed probe counts as online,
-        // as in `useAuthGuard`: it cannot vouch for the cached hint.
         isClerkLoaded ? isNetworkAvailable().catch(() => true) : Promise.resolve(false),
       ]);
       if (cancelled) return;

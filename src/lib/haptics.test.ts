@@ -17,8 +17,6 @@ describe('shared haptic policy', () => {
     notificationAsync.mockReset().mockResolvedValue(undefined);
   });
 
-  // jest-expo inlines process.env.EXPO_OS to "ios", so these assert the iOS
-  // branch. The Android branch is a bundle-time constant fold.
   it('plays a light impact for taps', () => {
     lightImpact();
     expect(impactAsync).toHaveBeenCalledWith('light');
@@ -40,7 +38,6 @@ describe('shared haptic policy', () => {
       errorNotification();
     }).not.toThrow();
 
-    // Let the rejections settle; an unhandled one would fail the suite.
     await new Promise((resolve) => setImmediate(resolve));
   });
 });

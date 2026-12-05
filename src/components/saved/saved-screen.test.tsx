@@ -32,8 +32,6 @@ jest.mock("@/contexts/SelectedMeetContext", () => ({
 jest.mock("@/contexts/SubscriptionContext", () => ({
   useSubscription: () => ({ isSubscribed: true, isLoading: false }),
 }));
-// Offline: Clerk never loads, so there is no Clerk user; the cached sign-in
-// is what `requireAuth` trusts.
 jest.mock("@clerk/expo", () => ({ useUser: () => ({ user: null, isLoaded: false }) }));
 jest.mock("@/hooks/useAuthGuard", () => ({ useAuthGuard: () => ({ requireAuth: () => true }) }));
 jest.mock("@/hooks/useCalendarSessionsExport", () => ({
@@ -78,7 +76,6 @@ const SESSION: SavedSession = {
   date: "2026-10-10",
 };
 
-/** The trash button's handler, from whichever header the platform renders. */
 function resetHandler(): () => void {
   const options = mockSetOptions.mock.calls.at(-1)?.[0] ?? {};
   if (options.unstable_headerRightItems) {
@@ -110,7 +107,6 @@ describe("Saved tab", () => {
 
   it("shows the selected meet's sessions after the meet leaves the meets list (#269)", async () => {
     const tree = await render();
-    // The card renders its row, not `null`.
     const texts = tree.root
       .findAll((node) => typeof node.type === "string")
       .flatMap((node) => node.children.filter((child): child is string => typeof child === "string"));

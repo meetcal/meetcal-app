@@ -1,0 +1,54 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/app/**/*.{ts,tsx}",
+    "convex/*.ts",
+    "convex/ingest/*.ts",
+    "convex/views/*.ts",
+    "convex/scrapers/*.ts",
+    "scripts/**/*.ts",
+    "plugins/**/*.{js,ts}",
+    "targets/**/*.{js,ts}",
+    ".codex/skills/*/scripts/*.ts",
+    "**/*.test.{ts,tsx}",
+    "convex-tests/**/*.{ts,mts}"
+  ],
+  "project": [
+    "src/**/*.{ts,tsx}",
+    "convex/**/*.ts",
+    "convex-tests/**/*.{ts,mts}",
+    "scripts/**/*.ts",
+    ".codex/skills/*/scripts/*.ts",
+    "!convex/_generated/**"
+  ],
+  "ignore": [
+    "convex/_generated/**"
+  ],
+  "ignoreExportsUsedInFile": false,
+  "includeEntryExports": false,
+  "rules": {
+    "files": "off",
+    "dependencies": "off",
+    "devDependencies": "off",
+    "optionalPeerDependencies": "off",
+    "unlisted": "off",
+    "unresolved": "off",
+    "binaries": "off",
+    "types": "off",
+    "enumMembers": "off",
+    "duplicates": "off",
+    "exports": "error",
+    "nsExports": "error"
+  },
+  "ignoreIssues": {
+    "src/lib/start-list-api.ts": [
+      "exports"
+    ],
+    "src/utils/notifications.ts": [
+      "exports"
+    ],
+    "src/utils/timezone.ts": [
+      "exports"
+    ]
+  }
+}

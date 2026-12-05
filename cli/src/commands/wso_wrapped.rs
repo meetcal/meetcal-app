@@ -4,7 +4,6 @@ use clap::Parser;
 use crate::commands::group_wrapped::{Group, run_wrapped};
 use crate::commands::wrapped::current_year;
 
-/// Show a WSO's calendar year in lifting.
 #[derive(Parser)]
 #[command(
     name = "wso-wrapped",
@@ -12,12 +11,13 @@ use crate::commands::wrapped::current_year;
   meetcal wso-wrapped Carolina
   meetcal wso-wrapped Carolina --year 2026"#
 )]
+#[command(about = "Show a WSO's calendar year in lifting")]
 pub struct WsoWrappedArgs {
-    /// Weightlifting State Organization
+    #[arg(help = "Weightlifting State Organization")]
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub wso: String,
 
-    /// Calendar year to summarize (defaults to the current year)
+    #[arg(help = "Calendar year to summarize (defaults to the current year)")]
     #[arg(long, short = 'y', value_parser = crate::utils::filters::parse_year)]
     pub year: Option<i32>,
 }

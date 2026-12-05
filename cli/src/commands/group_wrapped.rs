@@ -31,13 +31,10 @@ pub(crate) struct GroupWrappedStats {
     pub(crate) wrapped: WrappedStats,
 }
 
-/// Every registration of the club's athletes. Read in pages, so rows are in no particular order
-/// and may repeat; the reports dedupe names and match meets, so neither matters.
 pub(crate) async fn get_club_memberships(club: &str) -> Result<Vec<ClubMembership>> {
     query_all_pages(queries::CLUB_ATHLETES, &json!({ "club": club })).await
 }
 
-/// Every registration of the WSO's athletes; read in pages like [`get_club_memberships`].
 pub(crate) async fn get_wso_memberships(wso: &str) -> Result<Vec<ClubMembership>> {
     query_all_pages(queries::WSO_ATHLETES, &json!({ "wso": wso })).await
 }
@@ -80,8 +77,6 @@ async fn get_membership_results_since(
     Ok((memberships, filtered))
 }
 
-/// Each member's name once (the first spelling), in registration order; names that differ only
-/// in case or spacing are one athlete.
 pub(crate) fn distinct_names(memberships: &[ClubMembership]) -> Vec<String> {
     let mut seen = HashSet::new();
     memberships
@@ -95,8 +90,6 @@ pub(crate) fn filter_membership_results(
     memberships: &[ClubMembership],
     results: Vec<LiftingResults>,
 ) -> Vec<LiftingResults> {
-    // Each athlete's registered meets, built once: a lookup per result instead of a scan of
-    // every registration (a large WSO has tens of thousands of both).
     let mut meets_by_athlete: HashMap<String, HashSet<&str>> = HashMap::new();
     for membership in memberships {
         meets_by_athlete
@@ -256,9 +249,6 @@ pub(crate) fn calculate_group_stats(results: &[LiftingResults]) -> GroupWrappedS
     }
 }
 
-/// A year's Wrapped numbers scored from `results` (any athletes', in any order): club and WSO
-/// reports read the group's rows and score them here. An athlete's own Wrapped is the server's
-/// (`results:wrapped`).
 pub(crate) fn calculate_wrapped_stats(results: &[LiftingResults]) -> WrappedStats {
     let mut ordered: Vec<_> = results.iter().collect();
     ordered.sort_by(|left, right| {
@@ -306,7 +296,6 @@ pub(crate) fn calculate_wrapped_stats(results: &[LiftingResults]) -> WrappedStat
             }
         }
 
-        // Bests, averages and the top meet leave out source errors (`stats::plausible`).
         best_snatch = best_snatch.max(valid_lift(result, Lift::Snatch).unwrap_or(0.0));
         best_clean_jerk =
             best_clean_jerk.max(valid_lift(result, Lift::CleanAndJerk).unwrap_or(0.0));
@@ -374,18 +363,9 @@ pub(crate) fn calculate_wrapped_stats(results: &[LiftingResults]) -> WrappedStat
         year_rank: year_rank.to_string(),
     }
 }
-/// Rows of one meet name dated at most this many days after its first row are one meet (a
-/// national championships runs about ten days); later ones are another edition of a name used
-/// more than once a year.
 const MEET_SPAN_DAYS: i64 = 14;
 
-/// The change from the year's first meet with a total to its last, one total per meet (its
-/// best); `None` with fewer than two such meets. The app's rule (#123): two rows from one meet,
-/// the same lifts listed in two divisions, are not progress. A meet is its name and its dates
-/// ([`MEET_SPAN_DAYS`]), so two editions of one name in a year are two meets. `ordered` is
-/// oldest first.
 fn first_to_last_meet(ordered: &[&LiftingResults]) -> Option<f64> {
-    // (name, first date, best total)
     let mut meets: Vec<(String, &str, f64)> = Vec::new();
     for row in ordered {
         let Some(total) = valid_total(row) else {
@@ -407,7 +387,6 @@ fn first_to_last_meet(ordered: &[&LiftingResults]) -> Option<f64> {
     }
 }
 
-/// Whether `date` is within [`MEET_SPAN_DAYS`] of `start` (`YYYY-MM-DD`); unreadable dates are.
 fn same_meet_dates(start: &str, date: &str) -> bool {
     let parse = |value: &str| NaiveDate::parse_from_str(value, "%Y-%m-%d").ok();
     match (parse(start), parse(date)) {
@@ -567,7 +546,6 @@ mod tests {
         assert_eq!(distinct_names(&memberships), ["Jane Doe", "John Roe"]);
     }
 
-    /// A result whose total is its snatch (75) plus clean & jerk.
     fn result(name: &str, meet: &str, date: &str, total: f64) -> LiftingResults {
         LiftingResults {
             federation: "USAW".to_string(),
@@ -893,7 +871,6 @@ mod scoring_tests {
         let stats = calculate_wrapped_stats(&one);
         assert_eq!(stats.improvement_from_first, None);
 
-        // The same lifts listed in two divisions at one meet are not progress.
         let mut masters = one[0].clone();
         masters.age = "Women's Masters (35-39) 69kg".into();
         masters.total = 175.0;
@@ -919,7 +896,6 @@ mod scoring_tests {
             calculate_wrapped_stats(&[lift("2026-01-10", 160.0), lift("2026-12-05", 175.0)]);
         assert_eq!(stats.improvement_from_first, Some(15.0));
 
-        // With a meet between them, the last edition is still the last meet.
         let middle = result(
             "2026-06-01",
             "Summer",
@@ -935,7 +911,6 @@ mod scoring_tests {
         ]);
         assert_eq!(stats.improvement_from_first, Some(15.0));
 
-        // Days of one meet (divisions on different days) stay one meet.
         let stats =
             calculate_wrapped_stats(&[lift("2026-06-20", 160.0), lift("2026-06-27", 170.0)]);
         assert_eq!(stats.improvement_from_first, None);

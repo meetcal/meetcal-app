@@ -13,35 +13,10 @@ import type { RecordHolder } from './parse/holder';
 import { IWF_PAGES, parseIwfWikitext, wikitextOf, wikitextUrl, type IwfRecord } from './parse/iwfRecords';
 import { iwfSiteUrl, parseIwfSiteHtml } from './parse/iwfSite';
 
-/**
- * IWF world records (replaces `iwf/world-records/scraper.py`): senior,
- * junior and youth, synced as the exact IWF set like `replaceIWFRecords`
- * did. They come from IWF's own pages (`parse/iwfSite.ts`), loaded through
- * Browserless because iwf.sport answers plain requests with a Cloudflare bot
- * challenge, when `BROWSERLESS_TOKEN` is set; from Wikipedia's lists
- * (`parse/iwfRecords.ts`) when it is not or when IWF's pages fail. Either
- * source is used whole, never mixed. The two write a holder differently
- * ("RI Song Gum", "Aichi-Nagoya" against "Ri Song-gum", "Asian Games,
- * Nagoya, Japan"), so a day that falls back keeps the stored holder of every
- * lift whose record has not changed (`keepStoredHolders`) rather than
- * rewriting them, and back again the next day.
- *
- * Wikipedia's API answers 503 now and then: a throttled, server-failed or
- * timed-out request is tried again after 2, 4 and 8 seconds, and if it still
- * fails the run is skipped with a warning, keeping the stored records (one
- * day's records are rarely new). A page that answers but cannot be read (a
- * 404, a changed table) still fails the run, so it alerts.
- */
-
-// Wikimedia's User-Agent policy: name, version and contact, and what it is.
 const WIKIPEDIA_USER_AGENT = 'MeetCal/1.0 (https://meetcal.app; https://github.com/meetcal/meetcal-app) iwf-world-records';
 const WIKIPEDIA_TIMEOUT_MS = 15_000;
 export const WIKIPEDIA_RETRY: RetryPolicy = { attempts: 4, delayMs: (attempt) => 2 ** attempt * 1000, retryIf: throttledOrTransient };
 
-// A page through Browserless took 10 to 50 seconds when checked (October
-// 2026; all six in 70). The budget bounds all six, so the Wikipedia fallback
-// (at most 3 pages of 4 tries of 15 s and 14 s of waits, about 3.7 minutes)
-// still fits in Convex's 10-minute action limit.
 const IWF_TIMEOUT_MS = 60_000;
 const IWF_BUDGET_MS = 5 * 60_000;
 export const IWF_RETRY: RetryPolicy = {
@@ -76,7 +51,6 @@ async function wikitext(page: string): Promise<string> {
 
 async function fromWikipedia(): Promise<IwfRecord[]> {
   const records: IwfRecord[] = [];
-  // One page at a time, as Wikimedia's API etiquette asks.
   for (const age of typedKeys(IWF_PAGES)) records.push(...parseIwfWikitext(await wikitext(IWF_PAGES[age]), age));
   return records;
 }
@@ -109,11 +83,6 @@ type RunResult = { source: Source | 'skipped'; records: IwfRecord[]; inserted: n
 
 const NOTHING = { inserted: 0, updated: 0, deleted: 0, unchanged: 0, changes: [] };
 
-/**
- * What a run with a refused Browserless token throws once it has used
- * Wikipedia (or failed there too): the cron alert emails it, and Convex's
- * exception reporting sends it to Sentry, so a broken token is noticed.
- */
 function tokenRefused(refused: BrowserlessKeyError, wikipediaFailure?: unknown) {
   const failures = [{ source: 'browserless', error: refused.message }];
   if (wikipediaFailure !== undefined) failures.push({ source: 'wikipedia', error: errorMessage(wikipediaFailure) });
@@ -130,11 +99,6 @@ export const run = internalAction({
       try {
         found = { source: 'iwf.sport', records: await fromIwfSite(token) };
       } catch (error) {
-        // Out of Browserless units (or its plan's browsers busy) is expected
-        // on the free tier, not a fault: Wikipedia, logged as information
-        // only. Other failures warn; a refused token also fails the run once
-        // Wikipedia is stored (`tokenRefused`). Nothing else here throws, so
-        // only that reaches Convex's exception reporting (Sentry).
         if (error instanceof BrowserlessQuotaError) console.log(`iwf-world-records: Browserless plan limit, using Wikipedia: ${error.message}`);
         else console.warn(`iwf-world-records: iwf.sport failed, using Wikipedia: ${errorMessage(error)}`);
         if (error instanceof BrowserlessKeyError) refused = error;
@@ -151,7 +115,6 @@ export const run = internalAction({
   },
 });
 
-/** `found`, or Wikipedia's records when IWF's could not be read, stored (unless a dry run). */
 async function store(ctx: ActionCtx, token: string | undefined, found: { source: Source; records: IwfRecord[] } | undefined, dryRun: boolean | undefined): Promise<RunResult> {
   if (!found) {
     try {

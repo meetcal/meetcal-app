@@ -7,26 +7,16 @@ import { normalizeAgeCategory, normalizeFederation, normalizeGender, titleCase }
 const SPACES = [' ', '\t', '\n', ' ', '　', '﻿'] as const;
 const padArb = fc.array(fc.constantFrom(...SPACES), { maxLength: 3 }).map((run) => run.join(''));
 
-/** `text` with each ASCII letter's case flipped at random. */
 const recasedArb = (text: string) =>
   fc
     .array(fc.boolean(), { minLength: text.length, maxLength: text.length })
     .map((flips) => [...text].map((ch, i) => (flips[i] ? ch.toUpperCase() : ch.toLowerCase())).join(''));
 
-/** What the scrapers send, and what they should never send. */
 const valueArb = fc.oneof(
   hostileStringArb,
   fc.string({ unit: fc.constantFrom('a', 'B', 'é', 'Ж', 'σ', 'ς', 'İ', 'ı', ' ', '\t', '1', '-', '😀'), maxLength: 12 }),
 );
 
-/**
- * Words whose first character upper-cases to a single code unit that is
- * already upper case. `titleCase` is a port of the Python writer's
- * `part[:1].upper() + part[1:].lower()`, which is not idempotent for a word
- * starting with a character like 'ß' (upper-cases to 'SS', which a second
- * pass makes 'Ss'); that is the behavior rows were written with, so the
- * idempotence property is claimed for the other words only (see the example).
- */
 const singleUpper = (value: string) =>
   value
     .trim()
@@ -117,8 +107,6 @@ describe('normalizeGender (property)', () => {
     );
   });
 
-  // Fixed: the lookup table was an object literal, so these returned
-  // `Object`, `Object.prototype` and `Object.prototype.toString`.
   it('example (shrunk): prototype keys are not genders or age codes', () => {
     expect(normalizeGender('constructor')).toBe('Constructor');
     expect(normalizeGender('__proto__')).toBe('__proto__');

@@ -8,10 +8,6 @@ import { EVENTS_URL, parseUsamwEvents, type UsamwEvent } from './parse/usamwEven
 import { sourcesFailed, type SourceFailure } from '../lib/cronAlerts';
 import { renamedMeetMessage } from './parse/meets';
 
-/**
- * USA Masters events (replaces `usamw/meets/scrape_events.py`): the events
- * on usamasters.net, upserted into `meets` as USAMW meets.
- */
 type RunResult = {
   events: UsamwEvent[];
   inserted: string[];
@@ -24,14 +20,6 @@ type RunResult = {
 };
 type SyncResult = Omit<RunResult, 'events'>;
 
-/**
- * What needs a person after a sync, one failure per problem under a source
- * name that stays the same from run to run (`event <name>` for an event that
- * overlaps several stored meets, `meet <name>` for a new event stored under
- * another name), so a problem that turns up while the job is already failing
- * is a new failed source and emails (`afterRun`). The sync names each
- * problem's event, so meet names never decide the source.
- */
 export function usamwEventFailures(result: Pick<SyncResult, 'ambiguousEvents' | 'renamedEvents'>): SourceFailure[] {
   return [
     ...result.ambiguousEvents.map(({ event, meets }) => ({
@@ -47,13 +35,9 @@ export const run = internalAction({
   handler: async (ctx, { dryRun }): Promise<RunResult> => {
     const events = parseUsamwEvents(await fetchPageText(EVENTS_URL, 45_000));
     if (events.length === 0) throw new Error('usamw events: parsed 0 events');
-    // Synced without a zone: a stored meet keeps its own, a new one gets a blank one.
     for (const event of events) if (event.timeZone === undefined) console.warn(`usamw events: no time zone for ${event.name} (${event.venueCity}, ${event.venueState})`);
     if (dryRun) return { events, inserted: [], updated: [], unchanged: [], ambiguous: [], renamed: [], ambiguousEvents: [], renamedEvents: [] };
     const result: SyncResult = await ctx.runMutation(internal.ingest.syncUsamwEvents, { events });
-    // An event overlapping several stored meets, or a new one stored under
-    // another name (another meet has its own), needs a person:
-    // fail the run (the rest is stored) so the alert names it.
     const failures = usamwEventFailures(result);
     if (failures.length) throw sourcesFailed('usamw events', failures);
     return { events, ...result };

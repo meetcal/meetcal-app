@@ -5,7 +5,6 @@ import { IconSymbol } from "@/components/ui/IconSymbol";
 import { Palette } from "@/constants/Palette";
 import type { AppColors } from "@/hooks/useAppColors";
 
-/** The Start List's athlete search box, with a clear button once it has text. */
 export function StartListSearchBar({
   value,
   onChangeText,

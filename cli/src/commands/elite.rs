@@ -15,12 +15,12 @@ use crate::utils::stats::{SINCLAIR_WITH_COEFFICIENTS, fold, number, percent, poi
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Method {
-    /// Total as a percentage of the A standard (Masters: the Senior A standard)
+    #[value(help = "Total as a percentage of the A standard (Masters: the Senior A standard)")]
     #[value(name = "percent-a")]
     PercentA,
-    /// Q-points (Overall: Masters by Q-masters, Youth left out)
+    #[value(help = "Q-points (Overall: Masters by Q-masters, Youth left out)")]
     Qpoints,
-    /// Q-points times the Masters age factor
+    #[value(help = "Q-points times the Masters age factor")]
     Qmasters,
     #[value(help = SINCLAIR_WITH_COEFFICIENTS)]
     Sinclair,
@@ -112,19 +112,6 @@ impl EliteList {
     }
 }
 
-/// A WSO's elite lists: its top 20 women and men Overall, Youth (17 and under), Junior (18-20),
-/// Senior (21-34) and Masters (35 and over), each list ranked by its own score.
-///
-/// An athlete is the WSO's when their most recent meet registration that names a WSO names it; every USA
-/// Weightlifting result of theirs in the range counts (adaptive included), at any meet. Their age
-/// group is their weightlifting age in the result's year. Each athlete appears once per list, by
-/// their best-scoring result.
-///
-/// Scores: --overall percent-a, sinclair or qpoints (default percent-a); --youth percent-a or
-/// sinclair (default percent-a); --junior and --senior percent-a, qpoints or sinclair (default
-/// percent-a); --masters qmasters, percent-a or sinclair (default qmasters). percent-a is the
-/// total as a percentage of the A standard for the class the bodyweight falls in today (Youth
-/// against Youth, Masters against Senior); Q-masters is Q-points times Huebner's 2025 age factor.
 #[derive(Parser)]
 #[command(
     name = "elite",
@@ -133,40 +120,46 @@ impl EliteList {
   meetcal elite Carolina --year 2025 --masters percent-a
   meetcal elite Florida --from 2025-07-01 --to 2026-06-30 --overall sinclair"#
 )]
+#[command(
+    about = "A WSO's elite lists: its top 20 women and men Overall, Youth (17 and under), Junior (18-20), Senior (21-34) and Masters (35 and over), each list ranked by its own score",
+    long_about = "A WSO's elite lists: its top 20 women and men Overall, Youth (17 and under), Junior (18-20), Senior (21-34) and Masters (35 and over), each list ranked by its own score.\n\nAn athlete is the WSO's when their most recent meet registration that names a WSO names it; every USA Weightlifting result of theirs in the range counts (adaptive included), at any meet. Their age group is their weightlifting age in the result's year. Each athlete appears once per list, by their best-scoring result.\n\nScores: --overall percent-a, sinclair or qpoints (default percent-a); --youth percent-a or sinclair (default percent-a); --junior and --senior percent-a, qpoints or sinclair (default percent-a); --masters qmasters, percent-a or sinclair (default qmasters). percent-a is the total as a percentage of the A standard for the class the bodyweight falls in today (Youth against Youth, Masters against Senior); Q-masters is Q-points times Huebner's 2025 age factor."
+)]
 pub struct EliteArgs {
-    /// WSO, as registrations name it (see `meetcal wsos`)
+    #[arg(help = "WSO, as registrations name it (see `meetcal wsos`)")]
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub wso: String,
 
-    /// Calendar year (defaults to the current year, as leaderboard's; ignored with --from)
+    #[arg(
+        help = "Calendar year (defaults to the current year, as leaderboard's; ignored with --from)"
+    )]
     #[arg(long, short = 'y', value_parser = crate::utils::filters::parse_year)]
     pub year: Option<i32>,
 
-    /// Start of the range, YYYY-MM-DD (with --to)
+    #[arg(help = "Start of the range, YYYY-MM-DD (with --to)")]
     #[arg(long, requires = "to", value_parser = parse_date)]
     pub from: Option<String>,
 
-    /// End of the range, YYYY-MM-DD (with --from); less than five years after --from
+    #[arg(help = "End of the range, YYYY-MM-DD (with --from); less than five years after --from")]
     #[arg(long, requires = "from", value_parser = parse_date)]
     pub to: Option<String>,
 
-    /// Overall list's score: percent-a, sinclair or qpoints
+    #[arg(help = "Overall list's score: percent-a, sinclair or qpoints")]
     #[arg(long, value_enum)]
     pub overall: Option<Method>,
 
-    /// Youth list's score: percent-a or sinclair
+    #[arg(help = "Youth list's score: percent-a or sinclair")]
     #[arg(long, value_enum)]
     pub youth: Option<Method>,
 
-    /// Junior list's score: percent-a, qpoints or sinclair
+    #[arg(help = "Junior list's score: percent-a, qpoints or sinclair")]
     #[arg(long, value_enum)]
     pub junior: Option<Method>,
 
-    /// Senior list's score: percent-a, qpoints or sinclair
+    #[arg(help = "Senior list's score: percent-a, qpoints or sinclair")]
     #[arg(long, value_enum)]
     pub senior: Option<Method>,
 
-    /// Masters list's score: qmasters, percent-a or sinclair
+    #[arg(help = "Masters list's score: qmasters, percent-a or sinclair")]
     #[arg(long, value_enum)]
     pub masters: Option<Method>,
 }
@@ -215,7 +208,6 @@ pub(crate) fn range(args: &EliteArgs) -> (String, String) {
     crate::commands::leaderboard::range(args.year, args.from.as_deref(), args.to.as_deref())
 }
 
-/// One ranked result, as `results:wsoElite` answers it.
 #[derive(Debug, Deserialize, PartialEq)]
 pub(crate) struct EliteRow {
     pub(crate) name: String,
@@ -278,7 +270,6 @@ pub async fn run(args: EliteArgs) -> Result<()> {
         bail!("Elite lists cover less than {MAX_YEARS} years: narrow --from and --to");
     }
 
-    // The action matches the WSO as registrations spell it: take the spelling MeetCal knows.
     let wsos = registration_wsos().await?;
     let wso = wsos
         .iter()

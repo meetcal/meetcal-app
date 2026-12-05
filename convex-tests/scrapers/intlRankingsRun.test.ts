@@ -34,11 +34,9 @@ describe('intl-rankings run (#218)', () => {
     });
     const failure = await handlerOf<Args>(run)({ runMutation }, {}).catch((error: unknown) => error);
 
-    // The group after the failing one was still stored, and nothing was pruned.
     const stored = runMutation.mock.calls.map(([, args]) => `${args.meet} ${args.gender}`);
     expect(stored).toEqual(['Worlds Women', 'Worlds Men', 'Pan Ams Men']);
     expect(runMutation.mock.calls.some(([, args]) => 'groups' in args)).toBe(false);
-    // A sources failure, so the next PDF to fail emails while this one still is.
     const described = describeFailure(failure);
     expect(described.failedSources).toEqual(['Worlds - Men']);
     expect(described.error).toContain('Duplicate intl ranking in payload');

@@ -46,9 +46,6 @@ describe('getMeetConfig', () => {
   });
 
   it('picks up a server-side timezone correction after the TTL', async () => {
-    // Regression: the cache was process-lifetime with no invalidation, so a
-    // corrected timezone reached the schedule (which re-reads meets every five
-    // minutes) but never reached calendar exports or notification instants.
     const start = Date.UTC(2026, 5, 1, 12);
     const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(start);
 
@@ -64,8 +61,6 @@ describe('getMeetConfig', () => {
   });
 
   it('falls back to the stale config when the meet cannot be re-read', async () => {
-    // Offline after the TTL lapses: auto-unsave and the calendar export still
-    // need a timezone, and the last known one beats throwing.
     const start = Date.UTC(2026, 5, 1, 12);
     const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(start);
 
@@ -81,8 +76,6 @@ describe('getMeetConfig', () => {
   });
 
   it("carries the mapper's unknown-zone flag, so the fallback zone is not read as the meet's", async () => {
-    // The API sent "PST", which Intl does not know; the mapper fell back to
-    // New York and flagged it.
     mockFetchMeetByName.mockResolvedValue({
       ...meet('America/New_York'),
       time: { timeZone: 'PST', timeZoneIdentifier: 'America/New_York', abbreviation: 'EDT', utcOffset: 4 },

@@ -22,7 +22,6 @@ struct StatsQuery {
     club: String,
     meet: String,
 }
-/// `reference:clubMeets`: the club's meets, newest first.
 #[derive(Clone, Deserialize)]
 struct ClubMeets {
     meets: Vec<ClubMeet>,
@@ -33,7 +32,6 @@ struct ClubMeet {
     meet: String,
     has_results: bool,
 }
-/// The Meet picker's choices, and whether the club has older meets left out of them.
 #[derive(Default)]
 struct MeetChoices {
     meets: Vec<String>,
@@ -146,9 +144,6 @@ pub fn ClubDashboard() -> impl IntoView {
     }
 }
 
-/// The Meet picker's choices: the club's meets that have results, in the
-/// server's order (newest first). A meet the club has only registered for has
-/// none yet, so it is left out, as the picker's "Choose a completed meet" says.
 fn club_meet_choices(answer: ClubMeets) -> MeetChoices {
     MeetChoices {
         meets: answer

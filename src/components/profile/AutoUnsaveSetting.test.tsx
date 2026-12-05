@@ -1,8 +1,3 @@
-/**
- * The auto-remove switch on the profile screen. Turning it on is premium;
- * turning it off never is, and a lapsed user sees it as it is stored. One
- * PATCH at a time, so the switch cannot end up disagreeing with the server.
- */
 import React from "react";
 import { Switch } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";

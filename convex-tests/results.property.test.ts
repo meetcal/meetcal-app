@@ -14,7 +14,6 @@ import {
 } from '../convex/lib/results';
 import { itemAt } from '../convex/lib/json';
 
-/** A lift in kilograms: made (positive), missed (negative), not taken (0) or not recorded. */
 const liftArb = fc.option(
   fc.oneof(fc.integer({ min: -300, max: 300 }), fc.constantFrom(0, -0, 0.5, -0.5)),
   { nil: undefined, freq: 4 },
@@ -118,7 +117,6 @@ describe('compareNewestFirst (property)', () => {
   });
 });
 
-/** A history as `computeHistory` builds it: rows newest first, in the API shape. */
 const historyArb: fc.Arbitrary<ApiLiftingResult[]> = rowsArb.map((rows) =>
   [...rows].sort(compareNewestFirst).map(toApiLiftingResult),
 );
@@ -130,7 +128,6 @@ describe('summaryOf (property)', () => {
         const summary = summaryOf(history);
         const marks = JSON.parse(summary.marks) as Mark[];
         const newest = history.reduce((max, row) => (row.date > max ? row.date : max), '');
-        // Compared as text: the documents hold JSON, where -0 reads as 0.
         expect(summary.latest).toBe(JSON.stringify(history.filter((row) => row.date === newest)));
         expect(marks.map((mark) => mark[0])).toEqual(history.map((row) => row.date));
         marks.forEach(([, snatch, cj, total], i) => {
@@ -143,7 +140,6 @@ describe('summaryOf (property)', () => {
     );
   });
 
-  // `Mark` documents "the same maxima `results:bests` takes over full rows".
   it('gives the bests accumulateBests gives over the same rows', () => {
     fc.assert(
       fc.property(rowsArb, (rows) => {

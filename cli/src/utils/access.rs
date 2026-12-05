@@ -41,29 +41,20 @@ pub(crate) const PREMIUM_FUNCTIONS: &[&str] = &[
     "meets:packageForMeet",
 ];
 
-/// The Convex actions that answer premium data, apart from [`PREMIUM_FUNCTIONS`] (queries only):
-/// Convex's `PREMIUM_ACTIONS` (`convex/lib/access.ts`). An action reads them with the pass the same
-/// way (`backend::premium_action`), and a refusal is handled as a premium query's.
 pub(crate) const PREMIUM_ACTIONS: &[&str] = &["results:leaderboard", "results:wsoElite"];
 
-/// The argument a premium query takes the access pass in.
 pub(crate) const PASS_ARGUMENT: &str = "pass";
 
-/// The query whose pass depends on its arguments, and the arguments that make it premium.
 const SEARCH_FUNCTION: &str = "results:search";
 const SEARCH_DATE_ARGUMENTS: [&str; 2] = ["startDate", "endDate"];
 
-/// What to tell a user whose premium read was refused and who has not logged in.
 pub const LOGIN_NEEDED: &str = "This command reads MeetCal subscriber data. Run `meetcal login` to sign in \
      (a MeetCal subscription is needed), then try again.";
 
-/// Whether `function` answers premium data.
 pub(crate) fn is_premium(function: &str) -> bool {
     PREMIUM_FUNCTIONS.contains(&function)
 }
 
-/// Whether `function`, sent with `args`, takes the access pass: a premium function, except a
-/// search without both dates (a name suggestion, which is public).
 pub(crate) fn carries_pass(function: &str, args: &Value) -> bool {
     is_premium(function)
         && (function != SEARCH_FUNCTION
@@ -72,7 +63,6 @@ pub(crate) fn carries_pass(function: &str, args: &Value) -> bool {
                 .all(|name| args.get(name).is_some_and(|value| !value.is_null())))
 }
 
-/// `args` with the access pass added as `pass`; unchanged without a pass.
 pub(crate) fn with_pass(args: &Value, pass: Option<&str>) -> Value {
     let mut args = args.clone();
     if let (Some(pass), Some(fields)) = (pass, args.as_object_mut()) {
@@ -81,31 +71,21 @@ pub(crate) fn with_pass(args: &Value, pass: Option<&str>) -> Value {
     args
 }
 
-/// Whether a function error status means Convex refused a premium read for its pass: 401 without
-/// one, 403 with one it no longer accepts.
 pub(crate) fn is_pass_refusal(status: Option<u16>) -> bool {
     matches!(status, Some(401 | 403))
 }
 
-/// Why a premium read has no pass.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum NoPass {
-    /// No saved login (for this deployment).
     LoggedOut,
-    /// The saved login's token has expired.
     LoginExpired,
-    /// `accessPass:pass` refused the token (401): revoked, or from a replaced signing key.
     LoginRejected,
-    /// `accessPass:pass` answered 403: the account has no active subscription.
     NotSubscribed,
-    /// The saved login could not be read.
     UnreadableLogin(String),
-    /// The pass could not be fetched (no pass yet, a network failure, an odd answer).
     Unavailable(String),
 }
 
 impl NoPass {
-    /// What to tell the user when a premium read fails for want of a pass.
     pub(crate) fn message(&self) -> String {
         match self {
             NoPass::LoggedOut => LOGIN_NEEDED.to_string(),
@@ -128,19 +108,12 @@ impl NoPass {
     }
 }
 
-/// What a premium read does after Convex refused it for its pass.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Refusal {
-    /// Fetch a fresh pass and read once more.
     Renew,
-    /// Give up with this message.
     Fail(String),
 }
 
-/// The decision after a refused premium read that was sent with `pass` (the pass, or why there
-/// was none). A refused pass may have rotated, and a failed fetch may have been a network blip,
-/// so both renew once; a missing, expired or rejected login, or no subscription, will not change
-/// within this run.
 pub(crate) fn on_refusal(pass: &Result<String, NoPass>) -> Refusal {
     match pass {
         Ok(_) | Err(NoPass::Unavailable(_)) => Refusal::Renew,
@@ -156,7 +129,6 @@ pub(crate) struct AccessPass {
     pub(crate) rotates_at: i64,
 }
 
-/// `entitlements:refresh`'s answer.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Refreshed {
     pub(crate) active: bool,
@@ -171,7 +143,6 @@ pub(crate) async fn fetch_pass(base_url: &str, token: &str) -> Result<AccessPass
     }
 }
 
-/// Whether `entitlements:refresh` says the bearer of `token` subscribes.
 async fn refreshed_active(base_url: &str, token: &str) -> bool {
     backend::call_function::<Refreshed>(
         base_url,
@@ -203,22 +174,18 @@ async fn ask_pass(base_url: &str, token: &str) -> Result<AccessPass, NoPass> {
     }
 }
 
-/// Where the saved login comes from.
 #[derive(Debug)]
 enum LoginSource {
-    /// Never logged in (no home directory, or a test).
     None,
     File(PathBuf),
 }
 
-/// The pass held for this run, and how many times it has been fetched.
 #[derive(Debug, Default)]
 struct PassState {
     generation: u64,
     outcome: Option<Result<String, NoPass>>,
 }
 
-/// A pass as a read saw it: the pass (or why there is none) and the fetch it came from.
 #[derive(Clone, Debug)]
 pub(crate) struct HeldPass {
     pub(crate) pass: Result<String, NoPass>,
@@ -325,7 +292,6 @@ fn held(state: &PassState) -> HeldPass {
     }
 }
 
-/// The saved login usable on `base_url` at `now_ms`, or why there is none.
 pub(crate) fn login_for(
     saved: anyhow::Result<Option<Credentials>>,
     base_url: &str,
@@ -340,8 +306,6 @@ pub(crate) fn login_for(
     }
 }
 
-/// Tells a user who logged in that the login no longer works, once per run, on stderr. Reads go
-/// on without the pass while Convex answers them.
 fn note_login_problem(outcome: &Result<String, NoPass>) {
     if let Err(
         reason @ (NoPass::LoginExpired | NoPass::LoginRejected | NoPass::UnreadableLogin(_)),
@@ -351,7 +315,6 @@ fn note_login_problem(outcome: &Result<String, NoPass>) {
     }
 }
 
-/// The time now, in epoch milliseconds.
 pub(crate) fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }

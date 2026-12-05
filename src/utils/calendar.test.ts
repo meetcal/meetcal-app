@@ -60,9 +60,6 @@ describe("calendar event input", () => {
     jest.clearAllMocks();
     clearMeetConfigCache();
     mockFetchMeetByName.mockResolvedValue(LOS_ANGELES_MEET);
-    // Set here, not inherited from the mock factory: the other describe's
-    // afterEach restoreAllMocks wipes the factory default, so this block
-    // failed whenever --randomize ran it second.
     mockCreateEventAsync.mockResolvedValue("event-1");
   });
 
@@ -98,8 +95,6 @@ describe("calendar event input", () => {
   it("links the event to the real session-details route", async () => {
     const input = await buildEvent();
 
-    // The hand-built `meetcal://schedule-details?...` pointed at a route that
-    // does not exist; the calendar tap opened the app on nothing.
     expect(input.url).toBe(
       createSessionDetailsDeepLink({
         meet: "West Coast Open",
@@ -125,14 +120,12 @@ describe("calendar event input", () => {
     });
     const input = await buildEvent();
 
-    // 10:00 AM in Tokyo (UTC+9, no DST) on 2026-06-20 is 01:00 UTC.
     expect(input.startDate.toISOString()).toBe("2026-06-20T01:00:00.000Z");
     expect(input.timeZone).toBe("Asia/Tokyo");
     expect(input.notes).toContain("Weigh-in Time: 8:00 AM GMT+9");
   });
 
   it("writes no event for a meet whose zone is unknown, instead of placing it in New York", async () => {
-    // The API mapper's fallback for a blank zone, flagged.
     mockFetchMeetByName.mockResolvedValue({
       ...LOS_ANGELES_MEET,
       time: {
@@ -170,7 +163,6 @@ describe("calendar event input", () => {
   it("converts the meet-local wall clock in the meet's zone, not the device's", async () => {
     const input = await buildEvent();
 
-    // 10:00 AM in Los Angeles on 2026-06-20 (PDT, UTC-7) is 17:00 UTC.
     expect(input.startDate.toISOString()).toBe("2026-06-20T17:00:00.000Z");
     expect(input.endDate.getTime() - input.startDate.getTime()).toBe(2 * 60 * 60 * 1000);
     expect(input.timeZone).toBe("America/Los_Angeles");
@@ -178,8 +170,6 @@ describe("calendar event input", () => {
     expect(input.location).toBe("Arena, 1 Main St, Los Angeles, CA 90001");
   });
 
-  // #282: a meet scraped without an address is stored with "Unknown" parts
-  // and its own name as the venue; the event read "Meet, , Unknown, Unknown Unknown".
   it("gives a meet with no real address no location", async () => {
     mockFetchMeetByName.mockResolvedValue({
       ...LOS_ANGELES_MEET,
@@ -197,7 +187,6 @@ describe("calendar event input", () => {
     expect(input.notes).toBe("Weight Class: 71kg");
   });
 
-  // #284: the label is the zone at the session's own date, not the meet's first day.
   it("labels the weigh-in with the zone in force on the session's date", async () => {
     mockFetchMeetByName.mockResolvedValue({
       ...LOS_ANGELES_MEET,
@@ -229,10 +218,6 @@ function sdkCalendar(overrides: Partial<SdkCalendar> & { id: string }): SdkCalen
   } as SdkCalendar;
 }
 
-/**
- * Runs the module as on one platform. The jest-expo preset resolves the iOS
- * `Platform`, whose `select` ignores `OS`, so both are replaced.
- */
 function onPlatform(os: "ios" | "android") {
   jest.replaceProperty(Platform, "OS", os);
   jest
@@ -283,7 +268,6 @@ describe("calendar destinations and failures", () => {
 
       const calendars = await getWritableCalendars();
 
-      // Primary first; then synced before on-device; then owned; then title.
       expect(calendars.map((c) => c.id)).toEqual([
         "4",
         "2147483647",
@@ -385,7 +369,6 @@ describe("calendar destinations and failures", () => {
 
     beforeEach(() => {
       clearUnpersistedCalendarEventIds();
-      // Drop `mockResolvedValueOnce` values an earlier test left queued.
       mockCreateEventAsync.mockReset();
       mockCreateEventAsync.mockResolvedValue("event-1");
       mockGetEventAsync.mockReset();
@@ -408,7 +391,6 @@ describe("calendar destinations and failures", () => {
 
     it("creates the event again when the user deleted it from the calendar", async () => {
       await createCalendarEventsToCalendar([SESSION], "cal-1");
-      // `getEventAsync` rejects for an event that no longer exists.
       const result = await createCalendarEventsToCalendar([SESSION], "cal-1");
 
       expect(result).toEqual({ total: 1, created: 1, updated: 0, failed: 0 });
@@ -423,7 +405,6 @@ describe("calendar destinations and failures", () => {
       const result = await createCalendarEventsToCalendar([SESSION, SESSION_2], "cal-1");
 
       expect(result).toEqual({ total: 2, created: 1, updated: 0, failed: 1 });
-      // A retry writes the failed one and updates the one already added.
       mockGetEventAsync.mockImplementation(async (id) => {
         if (id === "event-2") return { id } as never;
         throw new Error("not found");
@@ -446,7 +427,6 @@ describe("calendar destinations and failures", () => {
         updated: 0,
         failed: 0,
       });
-      // The new id replaces the stale one, so the next export updates it.
       mockGetEventAsync.mockImplementation(async (id) => ({ id }) as never);
       mockUpdateEventAsync.mockResolvedValue(undefined as never);
       await createCalendarEventsToCalendar([SESSION], "cal-1");
@@ -478,7 +458,6 @@ describe("calendar destinations and failures", () => {
       expect(mockCreateEventAsync).toHaveBeenLastCalledWith("home", expect.any(Object));
       expect(mockUpdateEventAsync).not.toHaveBeenCalled();
 
-      // Switching back updates the Work copy rather than adding another.
       const work = await createCalendarEventsToCalendar([SESSION], "work");
       expect(work).toEqual({ total: 1, created: 0, updated: 1, failed: 0 });
       expect(mockUpdateEventAsync).toHaveBeenCalledWith("work-event", expect.any(Object));

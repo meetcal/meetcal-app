@@ -2,17 +2,6 @@ import { useEffect, useRef, type MutableRefObject } from 'react';
 import { reconnectRefetchDelayMs } from '@/lib/data/mutable-resource';
 import { subscribeToNetworkChanges } from '@/lib/networkUtils';
 
-/**
- * Bring the saved list up to date when the device comes back online: only
- * on a real offline → online edge (NetInfo also reports the current state on
- * subscribe, and on every Wi-Fi/cellular change), after a small jitter so a
- * venue-wide flap does not arrive at the API all at once, and only while a
- * Clerk user is signed in. `onReconnect(true)` when writes are queued (the
- * caller sends them and reloads), `onReconnect(false)` otherwise (the caller
- * may throttle a refresh that only fetches other devices' changes).
- *
- * `onReconnect` is read through a ref, so a new identity does not resubscribe.
- */
 export function useReconnectReplay(
   clerkUserId: string | undefined,
   pendingWriteCountRef: MutableRefObject<number>,

@@ -1,12 +1,3 @@
-/**
- * Whether a stored result's numbers can be real. Sources make typos (`633`
- * for `63` in one attempt) and parsers can shift a column; such a row still
- * has a total, and ranked by it would come first above every real lifter
- * (#400). Rankings (and the USA Masters PDF loader) leave out a row this
- * finds a problem with.
- */
-
-/** The numbers of a result, as stored (`lifting_results`); absent is not taken. */
 export type ResultNumbers = {
   snatch1?: number | null;
   snatch2?: number | null;

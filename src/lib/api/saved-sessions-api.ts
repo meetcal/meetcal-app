@@ -71,7 +71,7 @@ export interface SavedSessionWriteRevision {
   rev: number;
 }
 
-export const MAX_SAVED_SESSION_DEVICE_LEN = 64;
+const MAX_SAVED_SESSION_DEVICE_LEN = 64;
 
 function writeRevisionArgs(
   revision: SavedSessionWriteRevision | undefined,

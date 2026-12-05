@@ -1,19 +1,8 @@
-//
-//  SavedWidget.swift
-//  SavedWidget
-//
-//  Created by Maddisen Mohnsen on 10/5/25.
-//
-
 import WidgetKit
 import SwiftUI
 
-/// How long a timeline may go without the app reloading it. The app calls
-/// `WidgetCenter.reloadAllTimelines()` after every write, so this is only a
-/// backstop for a reload that never arrived.
 let meetCalTimelineBackstop: TimeInterval = 60 * 60
 
-/// Upper bound on precomputed entries (one per upcoming session start).
 let meetCalMaxSessionEntries = 24
 
 struct Provider: TimelineProvider {
@@ -31,8 +20,6 @@ struct Provider: TimelineProvider {
         ))
     }
 
-    /// One entry now plus one at each upcoming session start, so a session
-    /// drops off the widget the moment it starts without spending a reload.
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> ()) {
         let defaults = MeetCalShared.defaults
         let selectedMeet = MeetCalShared.selectedMeet(in: defaults)
@@ -58,7 +45,6 @@ struct Provider: TimelineProvider {
             ))
         }
 
-        // Entries past the backstop are simply rebuilt by the next reload.
         let reloadDate = now.addingTimeInterval(meetCalTimelineBackstop)
         completion(Timeline(entries: entries, policy: .after(reloadDate)))
     }
@@ -87,8 +73,6 @@ struct DataWidgetProvider: TimelineProvider {
         completion(loadEntry())
     }
 
-    /// The payload only changes when the app writes it, and the app reloads
-    /// the timelines when it does; the backstop covers a missed reload.
     func getTimeline(in context: Context, completion: @escaping (Timeline<DataWidgetEntry>) -> ()) {
         let entry = loadEntry()
         let refreshDate = Date().addingTimeInterval(meetCalTimelineBackstop)

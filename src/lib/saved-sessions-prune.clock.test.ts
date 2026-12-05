@@ -1,6 +1,3 @@
-// The prune against the real API client (not a mocked clock): the server
-// clock sample it needs must be taken for it, however long ago the process's
-// first request sampled the clock.
 import { getMeetConfig } from "@/data/meets/config";
 import { fetchApiMeets } from "@/lib/api/meets-api";
 import { resetServerClockForTests } from "@/lib/api/server-clock";
@@ -52,8 +49,8 @@ describe("pruneStartedSessions with the real server clock", () => {
   });
 
   it("samples the clock for the prune even when an earlier request already did", async () => {
-    await fetchApiMeets(); // the process's first request samples the clock
-    jest.setSystemTime(Date.now() + 60_000); // a minute later: the sample is not stale
+    await fetchApiMeets();
+    jest.setSystemTime(Date.now() + 60_000);
     const removeSession = jest.fn(async () => true);
     await pruneStartedSessions({
       clerkUserId: "user_1",

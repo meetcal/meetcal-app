@@ -3,8 +3,6 @@ import { usawToday } from '../../convex/scrapers/standards';
 import { currentStandards, findStandardsPdfUrl, normalizeWeightClass, parseStandards, standardsPeriod } from '../../convex/scrapers/parse/standards';
 import { itemAt } from '../../convex/lib/json';
 
-// Lines as `pdfLines` reads the 2026 A & B Standards PDF (trimmed): a title,
-// then per section a header, a `Category` line and a `Total` line.
 const PAGE_1 = [
   "Women's A & B Standards for IWF Bodyweight Categories through July 31, 2026",
   "Senior Women's A Standards",
@@ -35,7 +33,6 @@ describe('standards parser (port of usaw/standards_scraper)', () => {
       { age_category: 'U15', gender: 'Women', weight_class: '44kg', standard_a: 113, standard_b: 0, ...until },
       { age_category: 'U15', gender: 'Women', weight_class: '48kg', standard_a: 127, standard_b: 0, ...until },
       { age_category: 'Senior', gender: 'Women', weight_class: '49kg', standard_a: 185, standard_b: 0, ...from },
-      // 53kg is in both halves: each keeps its own value.
       { age_category: 'Senior', gender: 'Women', weight_class: '53kg', standard_a: 200, standard_b: 0, ...from },
     ]);
   });
@@ -45,14 +42,11 @@ describe('standards parser (port of usaw/standards_scraper)', () => {
     const classes = (today: string) => currentStandards(parsed, today).map((s) => `${s.weight_class} ${s.standard_a}`);
     expect(classes('2026-10-12')).toEqual(['49kg 185', '53kg 200']);
     expect(classes('2026-07-31')).toEqual(['48kg 181', '53kg 199', '+86kg 263', '44kg 113', '48kg 127']);
-    // A PDF that names no period is always in force.
     expect(currentStandards(parseStandards([PAGE_1.slice(1)]), '2030-01-01')).toHaveLength(5);
-    // Two values for one class on one day is a PDF the parser misread.
     expect(() => currentStandards([...parsed, { ...itemAt(parsed, 5), standard_a: 1 }], '2026-10-12')).toThrow('two standards in force');
   });
 
   it("switches on USA Weightlifting's date, not UTC's", () => {
-    // 03:15 UTC on Aug 1 (the cron's time) is still July 31 in Colorado Springs.
     expect(usawToday(new Date('2027-08-01T03:15:00Z'))).toBe('2027-07-31');
     expect(usawToday(new Date('2027-08-01T07:00:00Z'))).toBe('2027-08-01');
   });
@@ -60,7 +54,6 @@ describe('standards parser (port of usaw/standards_scraper)', () => {
   it('runs after midnight in Colorado Springs, so a set taking effect that day is stored the same day', () => {
     const [minute, hour] = (JOBS.standards?.schedule ?? '').split(' ').map(Number);
     const at = (day: string) => new Date(`${day}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00Z`);
-    // Daylight time (August) and standard time (January).
     expect(usawToday(at('2026-08-01'))).toBe('2026-08-01');
     expect(usawToday(at('2027-01-01'))).toBe('2027-01-01');
   });

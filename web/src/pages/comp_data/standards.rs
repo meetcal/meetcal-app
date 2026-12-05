@@ -147,7 +147,6 @@ mod tests {
         assert_eq!(standard.standard_b, 260.0);
     }
 
-    // U15 has no B standard; the table answers 0, shown as "—" rather than "0".
     #[test]
     fn u15_b_standard_of_zero_shows_none() {
         let standard: Standard = serde_json::from_str(

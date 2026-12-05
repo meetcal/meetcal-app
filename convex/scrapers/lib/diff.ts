@@ -1,11 +1,5 @@
 import { itemAt } from '../../lib/json';
 
-/**
- * A unified diff of two texts, line by line, with `context` unchanged lines
- * around each change (what urlwatch reported). The pages
- * watched are a few hundred lines, so a plain longest-common-subsequence
- * table is fast enough.
- */
 export function unifiedDiff(before: string, after: string, context = 3): string {
   const a = before.split('\n');
   const b = after.split('\n');
@@ -35,7 +29,6 @@ export function unifiedDiff(before: string, after: string, context = 3): string 
   }
   const changed = ops.map((op, index) => (op.kind === ' ' ? -1 : index)).filter((index) => index >= 0);
   if (changed.length === 0) return '';
-  // Group changes whose context windows touch into hunks.
   const hunks: [number, number][] = [];
   for (const index of changed) {
     const start = Math.max(0, index - context);

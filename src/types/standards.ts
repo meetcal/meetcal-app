@@ -11,7 +11,6 @@ export interface StandardsData {
   [ageGroup: string]: {
     [gender: string]: {
       weightClass: string;
-      /** `null` (or `0`, as U15's B standard answers) for no standard. */
       a: number | null;
       b: number | null;
     }[];

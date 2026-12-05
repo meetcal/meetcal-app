@@ -43,8 +43,6 @@ describe('calculateAthleteMakeRates', () => {
   });
 
   it('leaves untaken attempts out of every denominator', () => {
-    // `0`, `null` and a missing value are all "not taken". The old hand count
-    // (`attempt !== null && attempt !== 0`) scored `undefined` as a miss.
     const rates = calculateAthleteMakeRates([
       row({
         snatch1: 100,

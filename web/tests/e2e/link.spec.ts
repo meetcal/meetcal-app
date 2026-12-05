@@ -2,9 +2,6 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { errorAnswer, mockAuth, routeMutation, routeQuery, valueAnswer } from "./support/api";
 
-// `/link` approves a `meetcal login` (convex/deviceLogin.ts): a signed-in
-// user, no subscription, and three Convex calls that carry the session token.
-
 type AuthMockState = {
   signInMounts: Array<Record<string, unknown>>;
   setUser: (id: string | null) => void;
@@ -14,18 +11,11 @@ type Call = { args: Record<string, unknown>; authorization: string | undefined }
 
 const MINUTE = 60_000;
 
-/** A pending login, as `deviceLogin:describe` answers it. */
 function pendingLogin(deviceName = "Maddisen’s MacBook Pro", requestedMinutesAgo = 2) {
   const createdAt = Date.now() - requestedMinutesAgo * MINUTE;
   return { deviceName, createdAt, expiresAt: createdAt + 10 * MINUTE };
 }
 
-/**
- * Mocks the three device-login calls. `describe` is what `deviceLogin:describe`
- * answers (the pending login, or `null`); `approve` and `deny` the status
- * `deviceLogin:approve` and `deviceLogin:deny` answer (200 or a function
- * error's status). Returns each function's calls.
- */
 async function mockDeviceLogin(
   page: Page,
   { describe = pendingLogin() as ReturnType<typeof pendingLogin> | null, approve = 200, deny = 200 } = {},
@@ -75,7 +65,6 @@ test("signed out, the code waits behind the sign-in, which returns to it", async
   expect(String(options.signUpFallbackRedirectUrl)).toMatch(/\/link\?code=WXYZ-BCDF$/);
   expect(calls.describe).toEqual([]);
 
-  // Clerk signs the user in on this page.
   await page.evaluate(() => (window as unknown as { __authMock: AuthMockState }).__authMock.setUser("user_ci"));
   await expect(prompt(page)).toBeVisible();
   await expect(page.locator(".link-device")).toHaveText("Maddisen’s MacBook Pro");
@@ -87,11 +76,9 @@ test("a code in the link is looked up, approved, and done", async ({ page }) => 
   const { passRequests } = await mockAuth(page, { serverEntitled: false, refreshGrants: false });
   const calls = await mockDeviceLogin(page);
 
-  // The CLI's link may come typed by hand: any case, no dash.
   await page.goto("/link?code=wxyzbcdf");
   await expect(prompt(page)).toBeVisible();
   await expect(page.locator(".link-device")).toHaveText("Maddisen’s MacBook Pro");
-  // The name is the requester's own claim, and says so.
   await expect(page.locator(".link-details")).toContainText("“Maddisen’s MacBook Pro”");
   await expect(page.locator(".link-details")).toContainText("The name the device gave itself");
   await expect(page.locator(".link-details")).toContainText("WXYZ-BCDF");
@@ -130,13 +117,10 @@ test("a deny the server turns down (404) shows the code expired or used, never d
   await expect(page.getByRole("heading", { name: "Request denied" })).toHaveCount(0);
   await expect(page.getByText(/was not signed in/)).toHaveCount(0);
   expect(calls.deny).toHaveLength(1);
-  // The way out: sign out the CLI logins.
   await expect(page.getByRole("button", { name: "Sign out all CLI logins" })).toBeVisible();
 });
 
 test("deny in one tab after another tab approved and the CLI took its token is not a denial", async ({ page }) => {
-  // Convex's side: approve hands the CLI its token at once (it polls), so a
-  // later deny has nothing left to turn down and answers 404.
   let collected = false;
   const mockServer = async (tab: Page) => {
     await mockAuth(tab);
@@ -206,8 +190,6 @@ test("a code typed by hand is formatted, checked, and looked up", async ({ page 
   await expect(field).toHaveAttribute("aria-invalid", "true");
   expect(calls.describe).toEqual([]);
 
-  // A ninth character is dropped; the dash comes by itself. (Playwright puts
-  // the caret at the start when it focuses a field; a tap puts it where tapped.)
   await field.press("End");
   await field.pressSequentially("z bcdfg");
   await expect(field).toHaveValue("WXYZ-BCDF");
@@ -225,7 +207,6 @@ test("a typo fixed in the middle of the code keeps the caret in place", async ({
   const field = page.getByLabel("Code");
   await field.fill("wxyzbcdf");
   await expect(field).toHaveValue("WXYZ-BCDF");
-  // A letter typed after WX reformats the code; the caret stays after it.
   await field.evaluate((input: HTMLInputElement) => input.setSelectionRange(2, 2));
   await field.press("q");
   await expect(field).toHaveValue("WXQY-ZBCD");
@@ -280,7 +261,6 @@ test("a failed approval keeps the request, and Try again approves again", async 
   await page.goto("/link?code=WXYZ-BCDF");
   await page.getByRole("button", { name: "Approve" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Something went wrong" })).toBeVisible();
-  // Not retried by itself: a mutation goes again only when the user asks.
   expect(approvals).toBe(1);
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "CLI signed in" })).toBeVisible();
@@ -302,7 +282,6 @@ test("the request fits a small phone, with full-width touch targets", async ({ p
     expect(box?.height).toBeGreaterThanOrEqual(44);
     expect(box?.width).toBeGreaterThanOrEqual((actions?.width ?? 0) - 1);
   }
-  // The device name is the CLI's to choose: it is cut short, never the page.
   expect((await page.locator(".link-device").textContent())?.length).toBeLessThanOrEqual(60);
 });
 
@@ -321,7 +300,6 @@ test("the request and the code entry have no serious accessibility violations", 
   }
 });
 
-/** Mocks `apiTokens:revokeAllCli`; `answer` handles each call (default `{ ended: 2 }`). Returns the calls. */
 async function mockRevokeAll(page: Page, answer?: (call: number) => "fail" | number) {
   const calls: Call[] = [];
   await routeMutation(page, "apiTokens:revokeAllCli", (route, args) => {
@@ -341,7 +319,6 @@ test("sign out all CLI logins asks first, then says how many ended", async ({ pa
   await page.getByRole("button", { name: "Approve" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "CLI signed in" })).toBeVisible();
 
-  // Offered in the done state too; Cancel sends nothing.
   await page.getByRole("button", { name: "Sign out all CLI logins" }).click();
   await expect(page.getByText("Sign out every computer signed in with meetcal login?")).toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();

@@ -1,6 +1,3 @@
-//! The meets, clubs and WSOs MeetCal knows, and "did you mean" suggestions when a command is given
-//! a name it does not.
-
 use anyhow::{Error, Result, anyhow};
 use chrono::Utc;
 use serde::Deserialize;
@@ -14,31 +11,22 @@ use crate::utils::backend::{
 use crate::utils::format::capitalized;
 use crate::utils::stats::folded_words;
 
-/// Suggestions shown for a name MeetCal does not know.
 pub(crate) const MAX_SUGGESTIONS: usize = 5;
 
-/// The share of the typed words a name must match to be suggested.
 const MIN_WORD_MATCH: f64 = 0.75;
 
 const HOUR_MS: i64 = 60 * 60 * 1000;
 
-/// Pages of meet names read for suggestions per name range (500 names a page).
 const SUGGESTION_PAGES: usize = 6;
 
-/// Most pages of meet names one range is read for; a server that never finishes stops here.
 pub(crate) const MAX_NAME_PAGES: usize = 100;
 
-/// What kind of name a command was given.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NameKind {
-    /// A meet MeetCal tracks: its start list, schedule or details.
     Meet,
-    /// A meet's results: any meet in the results, tracked or not.
     ResultsMeet,
     Club,
-    /// A WSO as registrations name it (the club and WSO reports).
     Wso,
-    /// A WSO with record sheets (`wso-records`).
     RecordWso,
 }
 
@@ -63,14 +51,11 @@ impl NameKind {
     }
 }
 
-/// Meets starting within the next three months, and those under way, soonest first.
 pub(crate) async fn upcoming_meets() -> Result<Vec<Meet>> {
-    // The hour is enough, and every caller within it shares Convex's cached answer.
     let now = Utc::now().timestamp_millis() / HOUR_MS * HOUR_MS;
     query(queries::UPCOMING_MEETS, &json!({ "now": now })).await
 }
 
-/// Completed meets, newest first.
 pub(crate) async fn completed_meets() -> Result<Vec<Meet>> {
     query(queries::COMPLETED_MEETS, &NoArgs {}).await
 }
@@ -79,17 +64,14 @@ pub(crate) async fn completed_meets_since(since: &str) -> Result<Vec<Meet>> {
     query(queries::COMPLETED_MEETS, &json!({ "since": since })).await
 }
 
-/// Every club name.
 pub(crate) async fn clubs() -> Result<Vec<String>> {
     query(queries::CLUBS, &NoArgs {}).await
 }
 
-/// Every WSO with records.
 pub(crate) async fn wsos() -> Result<Vec<String>> {
     query(queries::WSO_LIST, &NoArgs {}).await
 }
 
-/// Every WSO name on registrations, the names the club and WSO reports match.
 pub(crate) async fn registration_wsos() -> Result<Vec<String>> {
     query(queries::REGISTRATION_WSOS, &NoArgs {}).await
 }
@@ -154,9 +136,6 @@ fn names_read(read: PagesRead<MeetName>, partial: bool, max_pages: usize) -> Res
     Ok(meets.into_iter().map(|meet| meet.meet).collect())
 }
 
-/// The greatest string sorting before `boundary` for our purposes: `boundary` with its last
-/// character stepped back and a high character appended, so a range `after` it includes
-/// `boundary`.
 pub(crate) fn just_before(boundary: &str) -> String {
     let mut chars: Vec<char> = boundary.chars().collect();
     let Some(last) = chars.pop() else {
@@ -169,9 +148,6 @@ pub(crate) fn just_before(boundary: &str) -> String {
     out
 }
 
-/// The name prefixes a results meet like `input` probably starts with: its first word as typed
-/// and capitalized, and those after "The ". Meet names sort by their bytes, so each prefix is a
-/// short range of `meets:namesPage` to list instead of every name.
 pub(crate) fn meet_prefixes(input: &str) -> Vec<String> {
     let mut words = input.split_whitespace();
     let mut first = words.next().unwrap_or_default();
@@ -193,7 +169,6 @@ pub(crate) fn meet_prefixes(input: &str) -> Vec<String> {
     prefixes
 }
 
-/// Results meet names starting with any of `prefixes`, read side by side.
 async fn results_meets_with_prefixes(prefixes: Vec<String>) -> Vec<String> {
     let mut tasks = JoinSet::new();
     for prefix in prefixes {
@@ -214,14 +189,10 @@ async fn results_meets_with_prefixes(prefixes: Vec<String>) -> Vec<String> {
     names
 }
 
-/// The age groups `wso` keeps records for.
 pub(crate) async fn wso_age_groups(wso: &str) -> Result<Vec<String>> {
     query(queries::WSO_AGE_GROUPS, &json!({ "wso": wso })).await
 }
 
-/// The names of `kind` to suggest for `input`: every one MeetCal knows, except results meets,
-/// which are too many to list (7,000 and more): those are the tracked meets plus the results
-/// meets whose names start like `input`.
 pub(crate) async fn known_names(kind: NameKind, input: &str) -> Result<Vec<String>> {
     match kind {
         NameKind::Meet | NameKind::ResultsMeet => {
@@ -250,9 +221,6 @@ pub(crate) async fn known_names(kind: NameKind, input: &str) -> Result<Vec<Strin
     }
 }
 
-/// The error for a command that found nothing for `input`: `message`, plus the known names of
-/// `kind` closest to it when `input` is not one of them. The suggestions are a hint; if they
-/// cannot be fetched, the message stands alone.
 pub(crate) async fn not_found(kind: NameKind, input: &str, message: String) -> Error {
     let Ok(candidates) = known_names(kind, input).await else {
         return anyhow!(message);
@@ -260,9 +228,6 @@ pub(crate) async fn not_found(kind: NameKind, input: &str, message: String) -> E
     anyhow!(not_found_message(kind, input, &candidates, message))
 }
 
-/// `message`, with suggestions from `candidates` unless `input` is exactly one of them (a known
-/// name with nothing to show). A name that differs from the input only in case, punctuation or
-/// spacing is suggested alone: the queries match names exactly, so it is the one to use.
 pub(crate) fn not_found_message(
     kind: NameKind,
     input: &str,
@@ -292,9 +257,6 @@ pub(crate) fn not_found_message(
     format!("{message}\nDid you mean:\n{}", list.join("\n"))
 }
 
-/// The `candidates` closest to `input`, best first. Names containing the input (or contained in
-/// it) come first; then names matching most of its words, a word matching when it is the same,
-/// a prefix, or a typo or two away. Case, punctuation and spacing are ignored.
 pub(crate) fn closest<'a>(input: &str, candidates: &'a [String], limit: usize) -> Vec<&'a str> {
     let wanted = folded_words(input);
     if wanted.is_empty() {
@@ -309,8 +271,6 @@ pub(crate) fn closest<'a>(input: &str, candidates: &'a [String], limit: usize) -
                 return None;
             }
             let length_gap = name.len().abs_diff(wanted.len());
-            // A name inside the input counts only when it is most of it: "bel" is not what
-            // "texas barbel clb" meant.
             if name.contains(&wanted) || (wanted.contains(&name) && name.len() * 2 >= wanted.len())
             {
                 return Some((0, 0.0, length_gap, candidate.as_str()));
@@ -332,18 +292,16 @@ pub(crate) fn closest<'a>(input: &str, candidates: &'a [String], limit: usize) -
     });
     let mut seen = Vec::new();
     for (_, _, _, name) in scored {
+        if seen.len() >= limit {
+            break;
+        }
         if !seen.contains(&name) {
             seen.push(name);
-        }
-        if seen.len() == limit {
-            break;
         }
     }
     seen
 }
 
-/// Whether a typed word matches a word of a name: the same, a prefix of at least three
-/// letters, or within one edit per four letters (at least one).
 fn words_match(typed: &str, word: &str) -> bool {
     if typed == word {
         return true;
@@ -355,7 +313,6 @@ fn words_match(typed: &str, word: &str) -> bool {
     typed.len().abs_diff(word.len()) <= allowed && edit_distance(typed, word) <= allowed
 }
 
-/// Levenshtein distance, by characters.
 fn edit_distance(a: &str, b: &str) -> usize {
     let a: Vec<char> = a.chars().collect();
     let b: Vec<char> = b.chars().collect();
@@ -525,7 +482,6 @@ mod tests {
             not_found_message(NameKind::Wso, "Florida", &candidates, "No results.".into()),
             "No results."
         );
-        // The queries match exactly, so a name differing in case only is the one to use.
         assert_eq!(
             not_found_message(NameKind::Wso, "florida", &candidates, "No results.".into()),
             "No results.\nDid you mean:\n  Florida"
@@ -572,7 +528,6 @@ mod tests {
             ]
         );
         assert!(meet_prefixes("  ").is_empty());
-        // Each prefix's range holds every name starting with it, and nothing before it.
         let prefix = "2023 ";
         let after = just_before(prefix);
         let before = format!("{prefix}\u{10FFFF}");
@@ -589,5 +544,53 @@ mod tests {
         assert_eq!(edit_distance("kitten", "sitting"), 3);
         assert_eq!(edit_distance("", "abc"), 3);
         assert_eq!(edit_distance("same", "same"), 0);
+    }
+}
+
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use crate::fuzz_config::fuzz_config;
+    use crate::utils::stats::fold;
+    use proptest::prelude::*;
+
+    proptest! {
+        #![proptest_config(fuzz_config())]
+
+        #[test]
+        fn suggestions_are_at_most_the_limit_of_distinct_candidates(
+            input in ".{0,20}",
+            candidates in prop::collection::vec(".{0,20}", 0..12),
+            limit in 0_usize..6,
+        ) {
+            let close = closest(&input, &candidates, limit);
+            prop_assert!(close.len() <= limit, "{close:?} for limit {limit}");
+            for (index, name) in close.iter().enumerate() {
+                prop_assert!(candidates.iter().any(|candidate| candidate == name));
+                prop_assert!(!close[..index].contains(name));
+            }
+        }
+
+        #[test]
+        fn a_candidate_typed_exactly_is_suggested_first(
+            candidates in prop::collection::vec("[A-Za-z]{3,8}( [A-Za-z]{3,8}){0,2}", 1..8),
+            pick in any::<prop::sample::Index>(),
+        ) {
+            let typed = pick.get(&candidates);
+            let close = closest(typed, &candidates, MAX_SUGGESTIONS);
+            prop_assert_eq!(close.first().map(|name| fold(name)), Some(fold(typed)), "{:?}", close);
+        }
+
+        #[test]
+        fn suggestions_do_not_depend_on_the_order_of_the_candidates(
+            (candidates, shuffled) in prop::collection::vec("[A-Za-z]{2,8}( [A-Za-z]{2,8}){0,2}", 0..10)
+                .prop_flat_map(|candidates| (Just(candidates.clone()), Just(candidates).prop_shuffle())),
+            input in "[A-Za-z]{2,8}( [A-Za-z]{2,8}){0,2}",
+        ) {
+            prop_assert_eq!(
+                closest(&input, &candidates, MAX_SUGGESTIONS),
+                closest(&input, &shuffled, MAX_SUGGESTIONS)
+            );
+        }
     }
 }

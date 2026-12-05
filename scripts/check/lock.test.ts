@@ -38,7 +38,6 @@ beforeEach(() => {
 
 afterEach(() => rmSync(directory, { recursive: true, force: true }));
 
-/** Only the lock itself may remain; staging and stale copies are always cleaned up. */
 const leftovers = () => readdirSync(directory).filter((name) => name !== LOCK_NAME);
 
 describe('tryAcquireLock', () => {

@@ -114,7 +114,6 @@ describe('generateUploadUrl', () => {
     });
     expect(await store.as(A)(generateUploadUrl)).toEqual({ uploadUrl: 'https://upload.example/0' });
     expect(await failure(store.as(A)(generateUploadUrl))).toMatchObject({ status: 429 });
-    // Another user, and a day later, are not limited.
     expect(await store.as(B)(generateUploadUrl)).toEqual({ uploadUrl: 'https://upload.example/1' });
   });
 
@@ -167,7 +166,6 @@ describe('submit', () => {
       {
         meet_submissions: [
           ...Array.from({ length: MAX_MEET_SUBMISSIONS_PER_DAY - 1 }, () => recent(A, NOW - 1000)),
-          // Older than a day: does not count.
           recent(A, NOW - DAY_MS - 1),
         ],
       },

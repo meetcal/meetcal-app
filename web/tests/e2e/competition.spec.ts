@@ -184,7 +184,6 @@ test("records show who set each lift, when and where", async ({ page }) => {
   await page.goto("/records");
   const row = page.locator("tbody tr").first();
   await expect(row.locator("td")).toHaveCount(7);
-  // The loading skeleton's row has seven cells too; `all()` does not wait.
   await expect(row.locator("td.record-lift")).toHaveCount(3);
   const [snatch, cleanAndJerk, total] = await row.locator("td.record-lift").all();
   await expect(snatch).toContainText("130");
@@ -299,7 +298,6 @@ test("meet center joins details, schedule, start list, and full results", async 
   await expect(page.getByRole("tab")).toHaveCount(0);
   await expect(page.locator("tbody")).toHaveCount(1);
   await expect(page.locator("tbody")).toContainText("Test Athlete");
-  // The roster's raw class and gender read as every other table does.
   await expect(page.locator("tbody")).toContainText("69+kg");
   await expect(page.locator("tbody")).toContainText("Women");
   await expect(page.locator("tbody")).not.toContainText("Female");
@@ -321,8 +319,6 @@ test("meet center joins details, schedule, start list, and full results", async 
 test("club and WSO dashboards expose meet performance metrics", async ({ page }) => {
   await mockSubscribedUser(page);
   await routeQuery(page, "reference:clubs", (route) => route.fulfill(textAnswer(["Test Barbell"])));
-  // The club's meets, newest first, from one bounded read (#209). The picker offers those with
-  // results, in that order: "Upcoming Meet" has none yet.
   const clubMeetsAsked: unknown[] = [];
   await routeQuery(page, "reference:clubMeets", (route, args) => {
     clubMeetsAsked.push(args.club);
@@ -337,7 +333,6 @@ test("club and WSO dashboards expose meet performance metrics", async ({ page })
       }),
     );
   });
-  // The club's registrations are no longer read to list its meets.
   await routeQuery(page, "reference:clubAthletes", (route) => route.abort("failed"));
   await routeQuery(page, "reference:clubMeetStats", (route) => route.fulfill(valueAnswer({ total_athletes: 1, gold_medals: 1, silver_medals: 0, bronze_medals: 0, total_prs: 1, perfect_6_for_6: 0, total_weight_lifted: 225, snatch_make_rate: 67, cj_make_rate: 67, combined_make_rate: 67, athlete_results: [{ name: "Test Athlete", weight_class: "69", snatch_best: 100, cj_best: 125, total: 225, body_weight: 0, medal: "Gold", snatch_medal: "Gold", cj_medal: "Gold", total_medal: "Gold", is_pr: true, perfect_lifts: false }] })));
   await page.goto("/club-dashboard");
@@ -353,7 +348,6 @@ test("club and WSO dashboards expose meet performance metrics", async ({ page })
 
   await routeQuery(page, "meets:list", (route) => route.fulfill(textAnswer([])));
   await routeQuery(page, "meets:completed", (route) => route.fulfill(textAnswer([{ ...completedMeet, name: "Older Meet", start_date: "2025-03-01", end_date: "2025-03-01" }, completedMeet])));
-  // The WSO choices are the roster's own WSOs (no reference:wsoList, which only lists WSOs with record sheets).
   const entrant = { member_id: "1", meet: "Test Meet", name: "Test Athlete", age: 27, club: "Test Barbell", wso: "California North", gender: "Female", weight_class: "69", entry_total: 220, adaptive: false, session_number: 1, session_platform: "Red" };
   await routeQuery(page, "meets:athletes", (route) => route.fulfill(textAnswer([entrant, { ...entrant, member_id: "2", name: "Other Athlete", wso: "Tennessee" }])));
   await routeQuery(page, "results:byMeet", (route) => route.fulfill(textAnswer([completeResult])));
@@ -367,7 +361,6 @@ test("club and WSO dashboards expose meet performance metrics", async ({ page })
   await expect(page.locator("tbody")).toContainText("69kg");
   await expect(page.locator("tbody")).toContainText("Women");
 
-  // A synced roster carries no WSOs: there is no WSO to choose, and the page says why.
   const synced = { member_id: "2", meet: "Test Meet", name: "Synced Athlete", age: 30, club: "Test Barbell", wso: null, gender: "Men", weight_class: "88kg", entry_total: 250, adaptive: false, session_number: null, session_platform: null };
   await routeQuery(page, "meets:athletes", (route) => route.fulfill(textAnswer([synced])));
   await routeQuery(page, "results:byMeet", (route) => route.fulfill(textAnswer([])));
@@ -376,8 +369,6 @@ test("club and WSO dashboards expose meet performance metrics", async ({ page })
   await expect(page.getByText("This meet’s start list doesn’t list athletes’ WSOs.")).toBeVisible();
   await expect(page.getByLabel("WSO")).toHaveCount(0);
 
-  // Part of the roster names WSOs and the meet has no results yet (#345):
-  // the count says more may attend, and there are no 0% make rates or 0kg lifted.
   await routeQuery(page, "meets:athletes", (route) => route.fulfill(textAnswer([entrant, synced])));
   await page.goto("/wso-dashboard");
   await page.locator("select").and(page.getByRole("combobox", { name: "Meet" })).selectOption("Test Meet");
@@ -446,8 +437,6 @@ test("athlete autocomplete waits for typing to pause before searching", async ({
   await athleteSearch.pressSequentially("Test Athlete", { delay: 20 });
   await expect(page.getByRole("option", { name: "Test Athlete" })).toBeVisible();
 
-  // Ten keystrokes reach the three-character threshold; a slow runner may split
-  // the burst once, but never sends a search per keystroke.
   expect(queries.length).toBeGreaterThanOrEqual(1);
   expect(queries.length).toBeLessThanOrEqual(2);
   expect(queries.at(-1)).toBe("Test Athlete");
@@ -521,7 +510,6 @@ test("the athlete search is a keyboard-operable combobox", async ({ page }) => {
   await expect(listbox).toBeHidden();
   await expect(athlete).toHaveValue("Tes");
 
-  // Down reopens the list on its first option.
   await athlete.press("ArrowDown");
   await expect(listbox.getByRole("option", { name: "Test Athlete" })).toHaveAttribute("aria-selected", "true");
   await athlete.press("Enter");
@@ -543,7 +531,6 @@ test("submitting the athlete search closes its suggestions for good", async ({ p
   });
   await page.goto("/results");
   const athlete = page.getByRole("combobox", { name: "Athlete" });
-  // Submit before the debounced suggestion search runs.
   await athlete.fill("Test Athlete");
   await athlete.press("Enter");
   await expect(page.getByText("Results for")).toBeVisible();
@@ -684,7 +671,6 @@ test("the WSO elite page ranks a WSO's athletes, and a list's score picker switc
   await expect(download).toHaveAttribute("download", "carolina-elite-2025-01-01-to-2025-12-31.csv");
   await expect(download).toHaveAttribute("href", /^data:text\/csv/);
 
-  // A list's score picker shows the answer's ranking by that method, without another request.
   await page.getByLabel("Masters score").selectOption("sinclair");
   await expect(page.getByRole("heading", { name: "Masters — Sinclair" })).toBeVisible();
   await expect(page.getByText("251.20")).toBeVisible();

@@ -56,12 +56,10 @@ describe('IWF world records from Wikipedia', () => {
     expect(light?.cjBy).toEqual({ name: 'He Yueji', date: '2026-05-13', location: 'Asian Championships, Gandhinagar, India' });
     expect(light?.totalBy).toEqual(light?.cjBy);
     const middle = records.find((r) => r.weightClass === '85kg');
-    // The standard is the ratified row; the 166 kg awaiting ratification is not its holder.
     expect(middle).toMatchObject({ snatchRecord: 164, snatchBy: { name: 'Standard' } });
     expect(middle?.snatchBy).toEqual({ name: 'Standard' });
     expect(middle?.cjBy).toEqual({ name: "K'Duong", date: '2025-12-13', location: 'SEA Games, Chonburi, Thailand' });
     expect(middle?.totalBy).toEqual({ name: 'Someone', date: '2026-05-01' });
-    // A blank athlete with a value is a standard too.
     expect(records.find((r) => r.weightClass === '60kg')?.totalBy).toEqual({ name: 'Standard' });
   });
 

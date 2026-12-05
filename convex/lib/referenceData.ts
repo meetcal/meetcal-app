@@ -13,11 +13,6 @@ import { apiError } from './validation';
 import { classNamedIn } from './weightClass';
 import { isMaintainedWso } from './wsoSources';
 
-// Reference answers, each the JSON of the Rust route named on it. Queries
-// serve them from a view when one is fresh and compute them here otherwise;
-// view builders compute them here too, so both paths give the same answer.
-
-/** Who set a record lift, when and where; `null` for what the source leaves out. */
 export type ApiRecordHolder = { name: string; date: string | null; location: string | null };
 
 function apiHolder(holder: Infer<typeof recordHolder> | undefined): ApiRecordHolder | null {
@@ -25,22 +20,12 @@ function apiHolder(holder: Infer<typeof recordHolder> | undefined): ApiRecordHol
   return { name: holder.name, date: holder.date ?? null, location: holder.location ?? null };
 }
 
-/** A record lift with no record set, as the records table stores it. */
 const UNSET_RECORD = 0;
 
-/** Each lift's holder, as `snatch_by`, `cj_by` and `total_by`. */
 function apiHolders(row: { snatchBy?: Infer<typeof recordHolder>; cjBy?: Infer<typeof recordHolder>; totalBy?: Infer<typeof recordHolder> }) {
   return { snatch_by: apiHolder(row.snatchBy), cj_by: apiHolder(row.cjBy), total_by: apiHolder(row.totalBy) };
 }
 
-/**
- * `GET /data/records`: every row, by weight class, with its holders. A lift
- * the source left unset answers `0`, the table's "no record set" (44 USAW
- * masters classes already answer it), which the app and website show as "—".
- * Requiring all three lifts dropped the whole class, its claimed lifts and
- * holders with it. Not `null`, as `/data/wso/records` answers: released CLIs
- * read these lifts as numbers and would fail the whole table on a `null`.
- */
 export async function computeRecords(ctx: QueryCtx) {
   const rows = await readAll(ctx.db.query('records'), RECORDS_MAX, 'records');
   return sortByWeightClass(rows, (r) => r.weightClass).map((r) => ({
@@ -55,7 +40,6 @@ export async function computeRecords(ctx: QueryCtx) {
   }));
 }
 
-/** `GET /data/standards` */
 export async function computeStandards(ctx: QueryCtx) {
   const rows = await readAll(ctx.db.query('standards'), STANDARDS_MAX, 'standards');
   return sortByWeightClass(rows, (r) => r.weightClass).map((r) => ({
@@ -67,7 +51,6 @@ export async function computeStandards(ctx: QueryCtx) {
   }));
 }
 
-/** `GET /data/qualifying-totals` */
 export async function computeQualifyingTotals(ctx: QueryCtx) {
   const rows = await readAll(ctx.db.query('qualifying_totals'), QUALIFYING_TOTALS_MAX, 'qualifying totals');
   return sortByWeightClass(rows, (r) => r.weightClass).map((r) => ({
@@ -79,7 +62,6 @@ export async function computeQualifyingTotals(ctx: QueryCtx) {
   }));
 }
 
-/** `GET /data/intl-rankings`: complete rows, highest `ranking` first. */
 export async function computeIntlRankings(ctx: QueryCtx) {
   const complete = [];
   for (const r of await readAll(ctx.db.query('intl_rankings'), INTL_RANKINGS_MAX, 'international rankings')) {
@@ -117,7 +99,6 @@ export const rankedTotalOf = ({ name, total }: RankedTotal): RankedTotal => ({ n
 
 const linkedRow = (row: { name: string; total: number; lifterId?: string; soleLifterId?: string }): LinkedTotal => ({ ...apiRowOf(row), total: row.total });
 
-/** Source rows per transaction for large historical ranking classes. */
 const NATIONAL_RANKING_PAGE_SIZE = 1000;
 
 export async function nationalRankingPage(ctx: QueryCtx, federation: string, ageCategory: string, cursor: string | null) {
@@ -128,11 +109,6 @@ export async function nationalRankingPage(ctx: QueryCtx, federation: string, age
   return { rows: bestTotalPerAthlete(rows), cursor: page.continueCursor, isDone: page.isDone };
 }
 
-/**
- * Whether a result is ranked: it has a total, and its numbers can be real
- * (`isPlausibleResult`), so a typo such as a `633` snatch is not ranked
- * first, nor hides the athlete's real best.
- */
 function rankable<T extends Parameters<typeof isPlausibleResult>[0]>(row: T): row is T & { total: number } {
   return typeof row.total === 'number' && row.total > 0 && isPlausibleResult(row);
 }
@@ -152,10 +128,6 @@ export type DatedTotal = RankedTotal & { date: string };
 
 type LinkedDatedTotal = LinkedTotal & { date: string };
 
-/**
- * `GET /data/nat-rankings-year`: `/data/nat-rankings` within one calendar
- * year, each best with the date it was lifted.
- */
 export async function computeNationalRankingsForYear(
   ctx: QueryCtx,
   federation: string,
@@ -183,15 +155,7 @@ type RankingGender = 'Men' | 'Women';
 type ClassSet = Record<RankingGender, readonly string[]>;
 type ClassEra = { senior: ClassSet; '16-17': ClassSet; '14-15': ClassSet; under13: ClassSet };
 
-/**
- * USAW's weight classes, newest first: senior (Open, Junior and every
- * Masters band), 16-17, 14-15, and 13 & Under / 11 & Under. The same table,
- * with its dates, is the app's `WEIGHT_CLASS_ERAS` (`src/constants/
- * weight-classes.ts`), which builds the app's picker (`getWeightClasses`) and
- * the website's (`division_groups`); a test holds this one to it.
- */
 const CLASS_ERAS: readonly ClassEra[] = [
-  // Since Aug 1, 2026.
   {
     senior: {
       Men: ['60', '65', '70', '75', '85', '95', '110', '110+'],
@@ -210,7 +174,6 @@ const CLASS_ERAS: readonly ClassEra[] = [
       Women: ['30', '33', '37', '41', '45', '49', '53', '57', '61', '61+'],
     },
   },
-  // Jun 1, 2025 to Jul 31, 2026.
   {
     senior: {
       Men: ['60', '65', '71', '79', '88', '94', '110', '110+'],
@@ -232,12 +195,6 @@ const CLASS_ERAS: readonly ClassEra[] = [
 ];
 const MASTERS_BANDS = ['35-39', '40-44', '45-49', '50-54', '55-59', '60-64', '65-69', '70-74', '75-79', '80-84', '85-89', '90+'];
 
-/**
- * Every ranking division the app and the website offer, current and retired
- * classes alike, spelled as they send it (`Open Men's 85kg`, `Women's 14-15
- * Age Group 49kg`, `Men's Masters (35-39) 79kg`). Such a class is real even
- * before anyone has a result in it.
- */
 export const RANKING_DIVISIONS: ReadonlySet<string> = (() => {
   const divisions = new Set<string>();
   for (const era of CLASS_ERAS) {
@@ -258,11 +215,6 @@ export const RANKING_DIVISIONS: ReadonlySet<string> = (() => {
   return divisions;
 })();
 
-/**
- * Every weight class of one gender's divisions (senior, junior, masters and
- * youth) in every era of `CLASS_ERAS`, as bare classes (`86+`): a start list
- * loaded by hand can be from either side of a class change.
- */
 export function currentWeightClasses(gender: RankingGender): ReadonlySet<string> {
   return new Set(CLASS_ERAS.flatMap((era) => [...era.senior[gender], ...era['16-17'][gender], ...era['14-15'][gender], ...era.under13[gender]]));
 }
@@ -271,18 +223,8 @@ export function isRankingDivision(ageCategory: string): boolean {
   return RANKING_DIVISIONS.has(ageCategory);
 }
 
-/** Federations the app, the website and the CLI rank; known whatever the data holds. */
 const RANKING_FEDERATIONS: ReadonlySet<string> = new Set(['USAW', 'USAMW']);
 
-/**
- * Rejects a ranking class nobody could mean, so a typo or the wrong case
- * answers 404 instead of an empty ranking that looks like "nobody lifted".
- * The federation must be one the clients rank or have results; the age
- * category must be a division the clients offer (`isRankingDivision`) or
- * have results under that federation (an older spelling such as `Open Men's
- * 85 kg`). An offered division of USAW or USAMW costs no read; anything else
- * one or two.
- */
 export async function requireKnownRankingClass(ctx: QueryCtx, federation: string, ageCategory: string): Promise<void> {
   if (!RANKING_FEDERATIONS.has(federation)) {
     const anyInFederation = await ctx.db
@@ -299,21 +241,12 @@ export async function requireKnownRankingClass(ctx: QueryCtx, federation: string
   if (anyInClass === null) throw apiError(404, `unknown age category '${ageCategory}' for ${federation}`);
 }
 
-/** Distinct values in the database's text order (`SELECT DISTINCT … ORDER BY`). */
 export function distinctCollated(values: Iterable<string>): string[] {
   return Array.from(new Set(values)).sort(compareCollated);
 }
 
-/** Index seeks per transaction when rebuilding the club view. */
 const CLUBS_PER_PAGE = 100;
 
-/**
- * `GET /clubs` (distinct non-empty club names) a page at a time: the next
- * clubs after `after` (the empty club sorts first and is never listed), one
- * index seek per club, so duplicate roster entries are skipped without being
- * read. Rosters are never deleted, so the table only grows while the set of
- * clubs barely does.
- */
 export async function clubNamesPage(ctx: QueryCtx, after: string | null): Promise<{ clubs: string[]; after: string | null }> {
   const clubs: string[] = [];
   let last = after ?? '';
@@ -327,7 +260,6 @@ export async function clubNamesPage(ctx: QueryCtx, after: string | null): Promis
   return { clubs, after: last };
 }
 
-/** `GET /data/wso/`: the WSOs with stored records that a job keeps current (`MAINTAINED_WSOS`). */
 export async function computeWsoList(ctx: QueryCtx): Promise<string[]> {
   const rows = await readAll(ctx.db.query('wso_records'), WSO_RECORDS_MAX, 'WSO records');
   return distinctCollated(rows.map((r) => r.wso).filter(isMaintainedWso));
@@ -349,13 +281,7 @@ export type WsoRecordRow = {
 export const isWsoRecordRow = (item: unknown): item is WsoRecordRow =>
   isRecord(item) && typeof item.wso === 'string' && typeof item.age_category === 'string' && typeof item.gender === 'string' && typeof item.weight_class === 'string';
 
-/**
- * `GET /data/wso/records` for a whole WSO, in the route's order (gender, age,
- * class, insertion; then weight class). Narrowing by age or gender filters
- * this list, which keeps its order.
- */
 export async function computeWsoRows(ctx: QueryCtx, wso: string): Promise<WsoRecordRow[]> {
-  // A WSO no job maintains has no records to offer (`MAINTAINED_WSOS`).
   if (!isMaintainedWso(wso)) return [];
   const rows = (
     await readAll(
@@ -392,10 +318,6 @@ export function wsoAgeGroups(rows: WsoRecordRow[]): string[] {
   return distinctCollated(rows.map((r) => r.age_category));
 }
 
-// ---------------------------------------------------------------------------
-// `GET /data/adaptive`
-// ---------------------------------------------------------------------------
-
 export const ADAPTIVE_RECORDS_SEASON_START = '2026';
 
 const MEN = genderWordPattern('Men', 'label');
@@ -403,7 +325,6 @@ const WOMEN = genderWordPattern('Women', 'label');
 
 export type AdaptiveGender = 'men' | 'women';
 
-/** `men` or `women`, any case; anything else is a 400 (it used to read as women). */
 export function requireAdaptiveGender(gender: string): AdaptiveGender {
   const folded = gender.toLowerCase();
   if (folded === 'men' || folded === 'women') return folded;
@@ -417,14 +338,12 @@ function matchesGender(age: string, gender: AdaptiveGender): boolean {
 
 export type AdaptiveRecord = { weight_class: string; snatch: number; cj: number; total: number };
 
-/** The season's best lifts per weight class. */
 export async function computeAdaptiveRecords(
   ctx: QueryCtx,
   gender: AdaptiveGender,
   excludeFederation: string,
   season: string,
 ): Promise<AdaptiveRecord[]> {
-  // The season's results only: every adaptive result ever grows each year.
   const rows = await readAll(
     ctx.db
       .query('lifting_results')

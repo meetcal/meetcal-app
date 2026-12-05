@@ -1,7 +1,4 @@
 import * as fc from "fast-check";
-// Not public API: `expo-router` re-exports the check `router.push` makes only
-// through its `internal/*` subpath, so an Expo upgrade may move or rename it.
-// The test wants the router's own answer, not a copy that could drift.
 import { shouldLinkExternally } from "expo-router/internal/utils";
 
 import {
@@ -13,14 +10,6 @@ import {
 } from "@/utils/deepLinks";
 import { HOSTILE_STRINGS, hostileStringArb, hostileValueArb } from "@/test-support/arbitraries";
 
-/**
- * Deep links come from push payloads and other apps, so whatever arrives must
- * either be refused or become a route inside the app: one leading `/`, and
- * nothing Expo Router would hand to the OS as an external URL
- * (`shouldLinkExternally`, the check `router.push` makes).
- */
-
-/** A control character or space, which browsers strip or stop at. */
 const isBlankOrControl = (code: number) => code <= 0x20 || code === 0x7f;
 
 function expectInternalRoute(href: unknown) {
@@ -28,8 +17,6 @@ function expectInternalRoute(href: unknown) {
   const route = href as string;
   expect(route.startsWith("/")).toBe(true);
   expect(route.startsWith("//")).toBe(false);
-  // Browsers read `\` as `/` and drop tabs and newlines: `/\host` and
-  // `/<tab>/host` are protocol-relative too.
   expect(route.includes("\\")).toBe(false);
   expect(isBlankOrControl(route.charCodeAt(1))).toBe(false);
   expect(shouldLinkExternally(route)).toBe(false);
@@ -46,7 +33,6 @@ const segmentArb = fc.oneof(
   { weight: 1, arbitrary: hostileStringArb },
 );
 
-/** URL-shaped strings: random schemes, separators, hosts, encoded and backslashed paths. */
 const deepLinkArb: fc.Arbitrary<string> = fc
   .record({
     lead: fc.constantFrom("", " ", "\t", "\n "),
@@ -63,7 +49,6 @@ const deepLinkArb: fc.Arbitrary<string> = fc
       `${lead}${scheme}${separator}${host}${segments.length ? joiner : ""}${segments.join(joiner)}${query}${trail}`,
   );
 
-/** Strings that begin like a path: `/x`, `//host`, `/\host`, `/%2F/host`. */
 const pathLikeArb: fc.Arbitrary<string> = fc
   .tuple(fc.constantFrom("/", "//", "///", "/\\", "\\", "/%2F", " /", "/\t/", "/ /"), fc.array(segmentArb, { maxLength: 3 }))
   .map(([lead, segments]) => `${lead}${segments.join("/")}`);
@@ -94,7 +79,6 @@ describe("deep links (properties)", () => {
       fc.constantFrom("/\\", "/\\/", "/\t/", "/\n/", "/\r/", "/ /", "/\u0000/", "/\u007f/"),
       blankArb.map((blank) => `/${blank}`),
     );
-    // Starts with a letter: `normalizeDeepLinkHref` trims, and `/<tab>` alone is `/`.
     const tailArb = fc.oneof(fc.constantFrom("evil.example", "evil.example/open/saved", "open/saved?x=1"), fc.domain());
     fc.assert(
       fc.property(leadArb, tailArb, (lead, tail) => {
@@ -107,12 +91,9 @@ describe("deep links (properties)", () => {
   });
 
   it("refuses a backslash anywhere in a link", () => {
-    // Before any `#`: the fragment is dropped, backslash and all.
     const beforeArb = fc.string().filter((text) => !text.includes("#"));
     fc.assert(
       fc.property(fc.constantFrom("/", "meetcal://", "meetcal:///"), beforeArb, fc.string(), (prefix, before, after) => {
-        // After the host: before it, the URL parser takes a backslash as part
-        // of the user info (`meetcal://open\\@x`) and drops it.
         const link = `${prefix}open/${before}\\${after}`;
         expect(normalizeDeepLinkHref(link)).toBeNull();
         expect(isInternalRoutePath(`/open${before}\\${after}`)).toBe(false);
@@ -165,7 +146,6 @@ describe("deep links (properties)", () => {
         const link = getOneSignalDeepLink(event);
         if (link === null) return;
         expect(typeof link === "string" && link.trim().length > 0).toBe(true);
-        // What `_layout.tsx` does with it: push it only as an internal route.
         const href = normalizeDeepLinkHref(link);
         if (href !== null) expectInternalRoute(href);
       }),
@@ -206,7 +186,6 @@ describe("deep links (properties)", () => {
 
 describe("deep link counterexamples", () => {
   it("reads no link from a OneSignal event that is not an object", () => {
-    // Shrunk counterexample: `getOneSignalDeepLink(null)` threw a TypeError.
     expect(getOneSignalDeepLink(null)).toBeNull();
     expect(getOneSignalDeepLink(undefined)).toBeNull();
   });

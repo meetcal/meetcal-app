@@ -4,7 +4,6 @@ use clap::Parser;
 use crate::utils::names::{MAX_SUGGESTIONS, clubs};
 use crate::utils::output::{self, Report};
 
-/// List club names, as the other club commands expect them.
 #[derive(Parser)]
 #[command(
     name = "clubs",
@@ -12,8 +11,9 @@ use crate::utils::output::{self, Report};
   meetcal clubs --search "texas barbell"
   meetcal clubs"#
 )]
+#[command(about = "List club names, as the other club commands expect them")]
 pub struct ClubsArgs {
-    /// Only clubs whose name contains this text (case-insensitive)
+    #[arg(help = "Only clubs whose name contains this text (case-insensitive)")]
     #[arg(long, short = 's')]
     pub search: Option<String>,
 }
@@ -53,7 +53,6 @@ pub(crate) fn report(names: impl IntoIterator<Item = impl Into<String>>) -> Repo
     Report::single("clubs", output::list("Club", names))
 }
 
-/// The names containing `search`, ignoring case.
 pub(crate) fn matching<'a>(names: &'a [String], search: &str) -> Vec<&'a str> {
     let search = search.to_lowercase();
     names

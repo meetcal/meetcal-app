@@ -1,9 +1,3 @@
-/**
- * The real `(auth)` layout with the real sign-in screen inside it. Clerk,
- * SecureStore and the router are stubbed; the Stack renders the sign-in
- * screen directly. When Clerk flips to signed in, the sign-in screen must
- * still be mounted to send the user back to `from` and write the auth cache.
- */
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import AuthRoutesLayout from "@/app/(auth)/_layout";
@@ -47,15 +41,11 @@ const mockRouter = {
 let mockParams: { from?: string; feature?: string } = {};
 const mockRedirects: unknown[] = [];
 jest.mock("expo-router", () => ({
-  // A getter: the factory runs during the hoisted imports, before
-  // `mockRouter` is initialised.
   get router() {
     return mockRouter;
   },
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockParams,
-  // Resolved lazily: sign-in imports this module, so requiring it while the
-  // mock is being built would see a half-initialised `router`.
   Stack: function MockStack() {
     const { default: SignIn } = jest.requireActual<typeof import("@/app/(auth)/sign-in")>(
       "@/app/(auth)/sign-in",
@@ -100,8 +90,6 @@ async function signIn(renderer: ReactTestRenderer): Promise<void> {
 
 describe("sign-in return path", () => {
   beforeEach(async () => {
-    // `lib/authCache` remembers the last signature it wrote; an earlier test's
-    // write would make this file's first sign-in a skipped no-op write.
     await clearAuthCache();
     resetPremiumIntentState();
     jest.clearAllMocks();
@@ -127,8 +115,6 @@ describe("sign-in return path", () => {
     await signIn(renderer);
 
     expect(mockRedirects).toEqual([]);
-    // `dismissTo`, not `replace`: sign-in sits on top of `from`, and replacing
-    // it pushed a second copy of the origin screen onto the stack.
     expect(mockRouter.dismissTo).toHaveBeenCalledTimes(1);
     expect(mockRouter.dismissTo).toHaveBeenCalledWith("/schedule-toolbar/profile");
     expect(mockRouter.replace).not.toHaveBeenCalled();
@@ -162,7 +148,6 @@ describe("sign-in return path", () => {
 
       expect(mockRouter.dismissTo).toHaveBeenCalledWith("/shared-screens/schedule-details");
       expect(paywallPushes()).toEqual([]);
-      // What `app/_layout.tsx` does once `Purchases.logIn` resolves.
       expect(confirmRevenueCatIdentity("user_1", false)).toEqual({
         from: "/shared-screens/schedule-details",
         feature: "attempt-estimator",
@@ -196,7 +181,6 @@ describe("sign-in return path", () => {
       forgetRevenueCatIdentity();
 
       expect(paywallPushes()).toEqual([]);
-      // logIn resolves: a subscriber.
       expect(confirmRevenueCatIdentity("user_1", true)).toBeNull();
     });
 
@@ -207,8 +191,6 @@ describe("sign-in return path", () => {
 
       await signIn(renderer);
 
-      // The screen's `SubscriptionGate` shows the paywall inline; a routed
-      // one on top would show it twice.
       expect(mockRouter.dismissTo).toHaveBeenCalledWith("/comp-data/new-qualifying-totals");
       expect(paywallPushes()).toEqual([]);
     });
@@ -254,8 +236,6 @@ describe("sign-in return path", () => {
 
     await mountLayout();
 
-    // Pops back to the running tabs; `<Redirect>`'s replace stacked a
-    // second tabs navigator over the first.
     expect(mockRouter.dismissTo).toHaveBeenCalledWith("/(tabs)/(index)");
     expect(mockRouter.replace).not.toHaveBeenCalled();
     expect(mockRedirects).toEqual([]);

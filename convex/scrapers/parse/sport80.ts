@@ -1,5 +1,3 @@
-// Pure parts of `scrapers/sport80.ts` (port of `usaw/sport80_api/update_supabase_from_sport80.py`).
-
 import { isRecord, kindOf, textOrNull } from '../../lib/json';
 import { pyFloat } from '../lib/numbers';
 import { isValidIsoDate } from '../../lib/validation';
@@ -48,10 +46,6 @@ export function pageRows(page: Dict): Dict[] {
   });
 }
 
-/**
- * `get_nested_value`: with a column name and a `columns` map present, that
- * column's `value` (and nothing else, even if missing); otherwise the plain key.
- */
 export function nested(data: Dict, primaryKey: string, columnName?: string): unknown {
   if (columnName && 'columns' in data) {
     const column = isRecord(data.columns) ? data.columns[columnName] : undefined;
@@ -60,7 +54,6 @@ export function nested(data: Dict, primaryKey: string, columnName?: string): unk
   return data[primaryKey] ?? null;
 }
 
-/** Python `or`: the first truthy value, else the last. */
 function or(...values: unknown[]): unknown {
   for (const value of values) if (value) return value;
   return values[values.length - 1] ?? null;
@@ -71,22 +64,11 @@ function utc(year: number, month: number, day: number): number | null {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date.getTime() : null;
 }
 
-/** The event's start date as sent, or null when it has none. */
 function rawEventDate(event: Dict): string | null {
   const raw = or(nested(event, 'date', 'Start Date'), nested(event, 'start_date'));
   return raw ? String(raw) : null;
 }
 
-/**
- * `parse_event_date`: the start date's first space-separated token as an ISO
- * date (`2026-10-04`, the one format the event index sends), or null.
- *
- * The Python also read slash dates, day/month first, which would swap the
- * month and day of a US `MM/DD/YYYY` date whose day is 12 or less (the site
- * is set to US dates). Sport80 has not been seen sending one (every event of
- * 2025 and 2026 checked in October 2026 was ISO), so any other format is not
- * guessed at: see `unreadableEventDate`.
- */
 export function eventDate(event: Dict): number | null {
   const raw = rawEventDate(event);
   if (!raw) return null;
@@ -94,18 +76,11 @@ export function eventDate(event: Dict): number | null {
   return iso ? utc(Number(iso[1]), Number(iso[2]), Number(iso[3])) : null;
 }
 
-/** The start date as sent when the event has one `eventDate` cannot read, else null. */
 export function unreadableEventDate(event: Dict): string | null {
   const raw = rawEventDate(event);
   return raw !== null && eventDate(event) === null ? raw : null;
 }
 
-/**
- * Newest first, events without a date last. Same-date events are ordered by
- * event id, newest first: the API returns them in an order that changes
- * between requests, which made the Python job's cut at 30 events pick
- * different meets from one run to the next.
- */
 const idNumber = (event: Dict) => Number(eventIdOf(event) ?? 0) || 0;
 
 export function newestEvents(events: Dict[], count = RECENT_EVENTS): Dict[] {
@@ -134,7 +109,6 @@ export function hasResultsRoute(event: Dict): boolean {
   return isRecord(action) && 'route' in action;
 }
 
-/** Python `float(x) if x is not None else None`; a value float() rejects makes the row invalid. */
 function toFloat(value: unknown): number | null {
   if (value === null || value === undefined) return null;
   if (typeof value === 'number') return value;
@@ -208,15 +182,6 @@ function formatResult(eventId: string, meet: string, day: string, item: Dict): R
   };
 }
 
-/**
- * The newest events among those with a readable date (`newestEvents`), and
- * the events whose date `eventDate` cannot read. Those are left out, not
- * guessed at; one is `recent` when it could belong among the newest (its id
- * is above the oldest picked one's, ids rising with time, or fewer than
- * `count` were picked), which the sync fails on. An older one is only
- * logged: failing on it would keep the job failing for as long as the index
- * lists it, and a failing job sends no alert for a real outage.
- */
 export function pickNewestEvents(events: Dict[], count = RECENT_EVENTS): { newest: Dict[]; unreadable: { event: Dict; date: string; recent: boolean }[] } {
   const dated: Dict[] = [];
   const undated: { event: Dict; date: string }[] = [];
@@ -303,15 +268,6 @@ export function pickNightlyEvents(
   };
 }
 
-/**
- * The events a run asked for by id (`only`), from the whole index, however
- * many newer events there are: the override for a refused prune must reach
- * the event it names after newer ones push it out of the newest
- * (`pickNewestEvents`). `missing` are the ids the index does not have, which
- * the sync fails on rather than report a run that did nothing as done. One
- * with an unreadable date, or none, is `unreadable` (and `recent`: it was
- * asked for).
- */
 export function pickRequestedEvents(
   events: Dict[],
   only: readonly string[],
@@ -324,8 +280,6 @@ export function pickRequestedEvents(
     const id = eventIdOf(event);
     if (!id || !wanted.has(id) || found.has(id)) continue;
     found.add(id);
-    // No date at all is as unreadable as one in an unknown format: its rows
-    // would be stored undated.
     const date = eventDate(event) === null ? (unreadableEventDate(event) ?? '') : null;
     if (date === null) picked.push(event);
     else unreadable.push({ event, date, recent: true });

@@ -13,7 +13,6 @@ import { usTimeZone } from './lib/states';
 
 const isUsaw = (meet: Doc<'meets'>) => normalizeFederation(meet.federation ?? 'USAW') === 'USAW';
 
-/** The stored USAW meet Sport80 knows by `sourceId` (its event id; the oldest, if rows repeat one), or null. */
 async function sport80Meet(ctx: QueryCtx, sourceId: string): Promise<Doc<'meets'> | null> {
   const rows = await readAll(
     ctx.db
@@ -25,16 +24,6 @@ async function sport80Meet(ctx: QueryCtx, sourceId: string): Promise<Doc<'meets'
   return oldestMeet(rows.filter(isUsaw));
 }
 
-/**
- * What the meet sync reads before it writes (scrapers read state through
- * these), for the whole listing of Sport80's upcoming events:
- *
- * - `stored`: for each row, the stored meet it is, by event id (`bySource`)
- *   or else by name, with its status; null for a meet not stored.
- * - `unlisted`: stored upcoming USAW meets starting after `today` whose
- *   event id the listing no longer has: Sport80 deleted or cancelled the
- *   event, or it lost the id.
- */
 export const meetsForSync = internalQuery({
   args: { rows: v.array(v.object({ name: v.string(), sourceId: v.union(v.string(), v.null()) })), today: v.string() },
   handler: async (ctx, { rows, today }) => {
@@ -60,12 +49,6 @@ export const meetsForSync = internalQuery({
   },
 });
 
-/**
- * The stored meet a Sport80 entries list is for: the meet Sport80 knows by
- * the list's event id, else the meet named by the list's title (unless
- * Sport80 knows that meet by another id), with its status and end date; null
- * when neither is stored.
- */
 export const entriesMeet = internalQuery({
   args: { sourceId: v.string(), title: v.string() },
   handler: async (ctx, { sourceId, title }) => {
@@ -127,18 +110,8 @@ export const meetDataProblems = internalQuery({
   },
 });
 
-/** Meets per `truncatedEntryNames` page unless the caller asks for fewer. */
 const TRUNCATED_NAMES_PAGE_SIZE = 20;
 
-/**
- * Entry rows left by the old entries scraper, which cut each surname at its
- * first space: within one meet, an athlete whose folded name is a leading run
- * of whole words of another's ("maria de" / "maria de la cruz") with the same
- * membership number, or both without one. The next entries run repairs the
- * rows of meets still taking entries; these are the ones it did not reach.
- * Read-only, a page of meets at a time: pass back `cursor` until `isDone`.
- * A truncated row with no full-name twin cannot be told from a real name.
- */
 export const truncatedEntryNames = internalQuery({
   args: { cursor: v.optional(v.union(v.string(), v.null())), numItems: v.optional(v.number()) },
   handler: async (ctx, { cursor, numItems }) => {
@@ -160,7 +133,6 @@ export const truncatedEntryNames = internalQuery({
       }
       for (const full of athletes) {
         const words = normalizeName(full.name).split(' ');
-        // Every shorter leading run of the name's words, two words at least.
         for (let n = 2; n < words.length; n++) {
           for (const short of byKey.get(words.slice(0, n).join(' ')) ?? []) {
             if (short.memberId !== full.memberId && !(hasNoMemberId(short.memberId) && hasNoMemberId(full.memberId))) continue;
@@ -173,10 +145,6 @@ export const truncatedEntryNames = internalQuery({
   },
 });
 
-/**
- * Registrations naming a WSO read per member. Only start lists loaded by hand
- * carry WSOs, a few per member; past this many, the rest go unread.
- */
 const MEMBER_WSO_READS = 50;
 const MEMBER_LOOKUP_BATCH = 250;
 
@@ -213,10 +181,6 @@ export const memberWsos = internalQuery({
   },
 });
 
-/**
- * The stored records of one type, for a sync that compares before it writes
- * (`scrapers/iwfRecords.ts` keeps the stored holders on a fallback day).
- */
 export const storedRecords = internalQuery({
   args: { recordType: v.string() },
   handler: async (ctx, { recordType }) =>

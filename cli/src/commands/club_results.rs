@@ -10,19 +10,19 @@ use crate::utils::names::{NameKind, clubs, not_found, not_found_message};
 use crate::utils::output::{self, Report};
 use crate::utils::stats::number;
 
-/// Analyze club performance stats for a meet.
 #[derive(Parser)]
 #[command(
     name = "club-results",
     after_help = r#"Examples:
   meetcal club-results --club "Jacksonville Weightlifting" --meet "2026 Florida State Championships (WSO Championships)""#
 )]
+#[command(about = "Analyze club performance stats for a meet")]
 pub struct ClubResultsArgs {
-    /// Club name
+    #[arg(help = "Club name")]
     #[arg(long, short = 'c', value_parser = crate::utils::filters::parse_name)]
     pub club: String,
 
-    /// Meet name
+    #[arg(help = "Meet name")]
     #[arg(long, short = 'm', value_parser = crate::utils::filters::parse_name)]
     pub meet: String,
 }
@@ -103,8 +103,6 @@ pub(crate) fn uncounted_results_message(
     ))
 }
 
-/// Whether `club` is a known club exactly as the stats query was given it: the query matches
-/// the name exactly, so a name differing in case or spacing is a club to suggest.
 pub(crate) fn club_known(clubs: &[String], club: &str) -> bool {
     clubs.iter().any(|known| known == club)
 }

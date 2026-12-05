@@ -1,27 +1,3 @@
-//! How a command's results are printed: as tables (the default), or as JSON or CSV for other
-//! tools (`--format json|csv`).
-//!
-//! Commands build a [`Report`] of named tables and hand it to [`emit`].
-//!
-//! # The export schema
-//!
-//! JSON and CSV are for scripts, so what they carry does not depend on the data or the input:
-//!
-//! - A report of one table is an array of rows; a report of several is an object with one key
-//!   per table, and every table is there even when it has no rows (`[]` in JSON, a header line in
-//!   CSV).
-//! - Each row is keyed by its table's column headers in snake_case. Headers never come from the
-//!   input or the data (athlete names, years): a command whose table shows them exports a data
-//!   table with fixed headers instead ([`Report::table_with_data`]).
-//! - Dates are `YYYY-MM-DD`, times `HH:MM` on a 24-hour clock, both as the data stores them in
-//!   the meet's own time zone; a range is two columns (`start_date`, `end_date`). One cell holds
-//!   one value: what the table packs into one cell (a total and its division) is split into
-//!   columns.
-//!
-//! Table format can differ from all of this: it shows US dates, 12-hour times, dashes and
-//! packed cells, wraps its tables to the terminal's width, and leaves out a table that is
-//! optional and empty.
-
 use crate::utils::format::NO_VALUE;
 use std::io::{self, Write};
 use std::sync::OnceLock;
@@ -30,23 +6,23 @@ use clap::ValueEnum;
 use comfy_table::{ContentArrangement, Table};
 use serde_json::{Map, Value};
 
-/// How results are printed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum Format {
-    /// Tables for reading in a terminal.
+    #[value(help = "Tables for reading in a terminal")]
     #[default]
     Table,
-    /// JSON: a table's rows as an array of objects; a report of several tables as an object
-    /// keyed by table.
+    #[value(
+        help = "JSON: a table's rows as an array of objects; a report of several tables as an object keyed by table"
+    )]
     Json,
-    /// CSV: one header line and a line per row; several tables are separated by a blank line and
-    /// a `# <table>` line.
+    #[value(
+        help = "CSV: one header line and a line per row; several tables are separated by a blank line and a `# <table>` line"
+    )]
     Csv,
 }
 
 static FORMAT: OnceLock<Format> = OnceLock::new();
 
-/// Sets the format for this run; the first call wins.
 pub fn set_format(format: Format) {
     let _ = FORMAT.set(format);
 }
@@ -55,37 +31,25 @@ pub(crate) fn format() -> Format {
     FORMAT.get().copied().unwrap_or_default()
 }
 
-/// One table of a report.
 pub(crate) struct Section {
-    /// The table's key in JSON and CSV (snake_case).
     pub(crate) key: String,
-    /// A line printed above the table in table format.
     pub(crate) heading: Option<String>,
-    /// What table format shows.
     pub(crate) table: Table,
-    /// What JSON and CSV export instead of `table`, when the display packs several values into
-    /// one cell (a record's holder under its weight) or shows dates for reading.
     pub(crate) data: Option<Table>,
-    /// When table format shows the table; JSON and CSV always carry it.
     pub(crate) shown: Shown,
 }
 
-/// When table format shows a section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Shown {
     Always,
-    /// Only when it has rows.
     WithRows,
-    /// Never: the table is for JSON and CSV only.
     Never,
 }
 
-/// A command's output: an optional title and its tables.
 #[derive(Default)]
 pub(crate) struct Report {
     pub(crate) title: Option<String>,
     pub(crate) sections: Vec<Section>,
-    /// Printed instead of the tables in table format when there are no rows to show.
     pub(crate) empty_message: Option<String>,
 }
 
@@ -94,7 +58,6 @@ impl Report {
         Self::default()
     }
 
-    /// A report of one table.
     pub(crate) fn single(key: &str, table: Table) -> Self {
         Self::new().table(key, table)
     }
@@ -112,12 +75,10 @@ impl Report {
         self.section(key, Some(heading.into()), table, None, Shown::Always)
     }
 
-    /// A table shown as `table` but exported as `data`.
     pub(crate) fn table_with_data(self, key: &str, table: Table, data: Table) -> Self {
         self.section(key, None, table, Some(data), Shown::Always)
     }
 
-    /// A headed table shown as `table` but exported as `data`.
     pub(crate) fn headed_with_data(
         self,
         key: &str,
@@ -128,13 +89,10 @@ impl Report {
         self.section(key, Some(heading.into()), table, Some(data), Shown::Always)
     }
 
-    /// A headed table that table format shows only when it has rows; JSON and CSV always carry
-    /// it, so a script finds the key whatever the data.
     pub(crate) fn headed_if_any(self, key: &str, heading: impl Into<String>, table: Table) -> Self {
         self.section(key, Some(heading.into()), table, None, Shown::WithRows)
     }
 
-    /// A table that only JSON and CSV carry, for a key they must always have.
     pub(crate) fn exported(self, key: &str, table: Table) -> Self {
         self.section(key, None, table, None, Shown::Never)
     }
@@ -147,8 +105,6 @@ impl Report {
         data: Option<Table>,
         shown: Shown,
     ) -> Self {
-        // Fit the table to the terminal, wrapping long cells. Without a terminal (output piped
-        // or redirected) there is no width to fit, and the table prints as it is.
         table.set_content_arrangement(ContentArrangement::Dynamic);
         self.sections.push(Section {
             key: key.to_string(),
@@ -171,7 +127,6 @@ impl Report {
             .all(|section| section.table.row_iter().next().is_none())
     }
 
-    /// The report as table format prints it.
     pub(crate) fn to_text(&self) -> String {
         if let (true, Some(message)) = (self.is_empty(), &self.empty_message) {
             return message.clone();
@@ -201,7 +156,6 @@ impl Report {
             .collect()
     }
 
-    /// The report as JSON: one table's rows, or an object of each table's rows.
     pub(crate) fn to_json(&self) -> Value {
         if let [only_table] = self.sections.as_slice() {
             return Value::Array(rows(export_table(only_table)));
@@ -216,7 +170,6 @@ impl Report {
         Value::Object(object)
     }
 
-    /// The report as CSV.
     pub(crate) fn to_csv(&self) -> String {
         let several = self.sections.len() > 1;
         self.sections
@@ -234,11 +187,6 @@ impl Report {
     }
 }
 
-/// Prints `report` in the run's format.
-///
-/// A reader that stops early (`meetcal leaderboard | head`, quitting `less`) closes the pipe; the
-/// run then ends quietly with status 0, as other command line tools do, instead of panicking
-/// in `println!`. Any other failure to write ends it with status 1.
 pub(crate) fn emit(report: Report) {
     crate::utils::progress::stop_waiting_line();
     let mut stdout = io::stdout().lock();
@@ -252,7 +200,6 @@ pub(crate) fn emit(report: Report) {
     }
 }
 
-/// Writes `report` to `out` in `format`.
 pub(crate) fn write(out: &mut impl Write, report: &Report, format: Format) -> io::Result<()> {
     match format {
         Format::Table => writeln!(out, "{}", report.to_text()),
@@ -265,7 +212,6 @@ pub(crate) fn write(out: &mut impl Write, report: &Report, format: Format) -> io
     }
 }
 
-/// A one-column table of `values` under `header`, for plain lists (club names, WSOs).
 pub(crate) fn list(header: &str, values: impl IntoIterator<Item = impl Into<String>>) -> Table {
     let mut table = Table::new();
     table.set_header(vec![header]);
@@ -362,7 +308,7 @@ fn csv_value(name: &str, cell: &str) -> String {
 }
 
 fn csv_field(value: &str) -> String {
-    let value = value.replace('\n', " ");
+    let value = value.replace("\r\n", " ").replace(['\r', '\n'], " ");
     if value.contains([',', '"']) || value.starts_with(' ') || value.ends_with(' ') {
         format!("\"{}\"", value.replace('"', "\"\""))
     } else {
@@ -403,7 +349,6 @@ pub(crate) fn key(header: &str) -> String {
     key.trim_end_matches('_').to_string()
 }
 
-/// A cell as JSON text, or null when empty.
 fn text_value(cell: &str) -> Value {
     let text = cell.trim();
     if text.is_empty() {
@@ -646,5 +591,92 @@ mod tests {
         let empty = Report::single("meets", table(&["Meet"], &[])).when_empty("No meets.");
         assert_eq!(empty.to_text(), "No meets.");
         assert_eq!(empty.to_json(), json!([]));
+    }
+}
+
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use crate::fuzz_config::fuzz_config;
+    use proptest::prelude::*;
+
+    fn read_csv(text: &str) -> Vec<Vec<String>> {
+        let mut rows = Vec::new();
+        let mut row = Vec::new();
+        let mut field = String::new();
+        let mut quoted = false;
+        let mut characters = text.chars().peekable();
+        while let Some(character) = characters.next() {
+            match (quoted, character) {
+                (true, '"') if characters.peek() == Some(&'"') => {
+                    characters.next();
+                    field.push('"');
+                }
+                (true, '"') => quoted = false,
+                (true, other) => field.push(other),
+                (false, '"') => quoted = true,
+                (false, ',') => row.push(std::mem::take(&mut field)),
+                (false, '\n' | '\r') => {
+                    row.push(std::mem::take(&mut field));
+                    rows.push(std::mem::take(&mut row));
+                    if character == '\r' && characters.peek() == Some(&'\n') {
+                        characters.next();
+                    }
+                }
+                (false, other) => field.push(other),
+            }
+        }
+        rows
+    }
+
+    proptest! {
+        #![proptest_config(fuzz_config())]
+
+        #[test]
+        fn every_csv_cell_reads_back_as_one_field_on_its_row(
+            rows in prop::collection::vec(prop::collection::vec(".{0,12}", 2), 0..6),
+        ) {
+            let mut table = Table::new();
+            table.set_header(vec!["Name", "Note"]);
+            for row in &rows {
+                table.add_row(row.clone());
+            }
+            let csv = Report::single("rows", table).to_csv();
+            let read = read_csv(&csv);
+            prop_assert_eq!(read.len(), rows.len() + 1, "{:?}", csv);
+            for (written, read) in rows.iter().zip(read.iter().skip(1)) {
+                prop_assert_eq!(read.len(), 2, "{:?}", csv);
+                for (index, cell) in written.iter().enumerate() {
+                    let header = if index == 0 { "name" } else { "note" };
+                    prop_assert_eq!(&read[index], &csv_value(header, cell).replace("\r\n", " ").replace(['\r', '\n'], " "));
+                }
+            }
+        }
+
+        #[test]
+        fn a_json_key_is_snake_case_and_keys_itself(header in ".{0,24}") {
+            let made = key(&header);
+            prop_assert_eq!(key(&made), made.clone());
+            prop_assert!(!made.starts_with('_') && !made.ends_with('_') && !made.contains("__"));
+            prop_assert!(made.chars().all(|character| character == '_' || character.is_alphanumeric()), "{}", made);
+        }
+
+        #[test]
+        fn an_exported_cell_is_null_a_flag_a_number_or_its_trimmed_text(cell in ".{0,16}") {
+            match value(&cell) {
+                Value::Null | Value::Bool(_) => {}
+                Value::Number(number) => prop_assert!(number.as_f64().is_some_and(f64::is_finite)),
+                Value::String(text) => prop_assert_eq!(text, cell.trim()),
+                other @ (Value::Array(_) | Value::Object(_)) => {
+                    return Err(TestCaseError::fail(format!("{other}")));
+                }
+            }
+        }
+
+        #[test]
+        fn a_whole_number_cell_exports_as_that_integer(number in -9_000_000_000_000_000_i64..9_000_000_000_000_000) {
+            prop_assert_eq!(value(&number.to_string()), Value::from(number));
+            prop_assert_eq!(value(&format!("{number}kg")), Value::from(number));
+        }
     }
 }

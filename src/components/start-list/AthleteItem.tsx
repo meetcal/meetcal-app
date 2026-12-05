@@ -27,25 +27,11 @@ import Animated, { FadeIn } from "react-native-reanimated";
 import { Colors } from "@/constants/Colors";
 import { Palette } from "@/constants/Palette";
 
-/**
- * Everything a row needs from the app's contexts, resolved once by the screen.
- *
- * This is the FlashList row for a roster that runs to 1,500 athletes. It used
- * to call `useAuthGuard()` (a SecureStore read, a NetInfo probe and a
- * SecureStore write, in effects) and subscribe to `useSelectedMeet`,
- * `useSubscription` and `useTheme` itself — per mounted row, on every recycle.
- * `requireAuth` is needed for exactly one press, so the screen resolves the
- * guard and the context values once and hands them down. Keep this component
- * free of context reads so `React.memo` decides its re-renders on props alone.
- */
 export interface AthleteRowProps extends AthleteItemProps {
   currentTheme: "light" | "dark";
-  /** The selected meet, or null when none / not a known meet name. */
   validMeet: MeetName | null;
-  /** The selected meet's zone (`meetDetails.time`); labels are read per session date. */
   meetZone: MeetZone | null;
   isSubscribed: boolean | null;
-  /** Runs the auth + subscription gate and navigates; owned by the screen. */
   onSeeAllResults: (request: AthleteRequest) => void;
 }
 
@@ -69,35 +55,18 @@ export const AthleteItem = React.memo(function AthleteItem({
       setTimeout(() => onExpand(index), 50);
     }
   }, [toggle, onExpand, index]);
-  // FlashList recycles this component for another athlete without resetting
-  // its state. The bests were two plain `useState`s, reset only from inside
-  // the idle callback (up to 500 ms later), so a recycled row expanded for
-  // athlete C first painted athlete A's numbers under C's name. The answer is
-  // now stored with the name it belongs to, and an answer for anyone else
-  // reads as "still loading" in the very render the athlete changes.
   const [rowBests, setRowBests] = useState<{
     name: string;
-    /** `null` while the request for `name` is in flight. */
     bests: YearBests | null;
   } | null>(null);
   const yearBests =
     rowBests?.name === athlete.name ? rowBests.bests : null;
   const loadingBests = yearBests === null;
 
-  // The app palette for the theme the screen resolved (a prop, not
-  // `useAppColors()`, so the row reads no context). This was a hand-copied
-  // palette that had already drifted from `Colors.ts`.
   const colors = Colors[currentTheme];
 
   useEffect(() => {
-    // Bests are premium: a row only shows them to a subscriber, so only a
-    // subscriber's row asks the server for them.
     if (!isExpanded || isSubscribed !== true) return;
-    // RN 0.88 removed InteractionManager from core; idle callbacks are the
-    // replacement for deferring work until after the expand animation paints.
-    // The timeout is the safety net InteractionManager gave us for free: an
-    // idle period is never guaranteed (a list that is scrolled continuously
-    // never yields one), and without it the row would spin forever.
     let cancelled = false;
     const name = athlete.name;
     const handle = requestIdleCallback(
@@ -141,8 +110,6 @@ export const AthleteItem = React.memo(function AthleteItem({
     router.push({ pathname: "/shared-screens/schedule-details", params });
   }, [athlete, getSessionDetails, router, validMeet]);
 
-  // The zone label at this session's own date, so a meet that spans a DST
-  // change does not label Sunday with Saturday's zone.
   const formatSessionTime = (time: string | undefined | null) => {
     if (!time || !validMeet) return "TBD";
     const label = meetTimeZoneLabel(meetZone, sessionTimes?.date);

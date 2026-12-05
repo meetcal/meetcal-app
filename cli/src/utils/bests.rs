@@ -1,5 +1,3 @@
-//! Athletes' best lifts over the past year, as the app's start list shows them.
-
 use std::collections::HashMap;
 
 use anyhow::Result;
@@ -10,15 +8,10 @@ use crate::types::meets::NamedBests;
 use crate::utils::backend::{queries, query_each};
 use crate::utils::format::kg;
 
-/// How far back "year bests" look, as in the app.
 pub(crate) const YEAR_BESTS_YEARS: i32 = 1;
 
 pub(crate) const NAMES_PER_BESTS_READ: usize = 100;
 
-/// The date `years` before `today`, as the app computes it (29 February falls to 1 March).
-///
-/// Callers pass today's UTC date, not the user's: the app's start list computes its cutoff in
-/// UTC (`getHistoryCutoffDate`), and the CLI's past-year bests must be the same numbers.
 pub(crate) fn cutoff_date(today: NaiveDate, years: i32) -> String {
     let year = today.year() - years;
     today
@@ -44,7 +37,6 @@ pub(crate) async fn year_bests(names: &[String]) -> Result<HashMap<String, Named
     Ok(bests)
 }
 
-/// `95 / 120 / 215`, blank lifts left blank; empty when there is nothing.
 pub(crate) fn bests_cell(bests: Option<&NamedBests>) -> String {
     match bests {
         Some(bests) if bests.best_total > 0.0 || bests.best_snatch > 0.0 || bests.best_cj > 0.0 => {

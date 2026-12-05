@@ -13,7 +13,6 @@ const timeout = () => Object.assign(new Error('The operation was aborted due to 
 
 const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]);
 
-// Each helper, its mock, and what a successful fetch answers.
 const helpers = [
   { name: 'fetchTextRetrying', run: fetchTextRetrying, mock: textMock as jest.Mock, ok: '<h2>Records</h2>' },
   { name: 'fetchPdfRetrying', run: fetchPdfRetrying, mock: pdfMock as jest.Mock, ok: PDF },

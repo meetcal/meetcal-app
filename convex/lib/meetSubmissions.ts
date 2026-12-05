@@ -4,29 +4,20 @@ import { DAY_MS, isoDateOf } from './dates';
 import { escapeHtml } from './email';
 import { apiError, isValidIsoDate } from './validation';
 
-// Meet submissions (`convex/meetSubmissions.ts`): the checks, the email and
-// the delete, apart from the functions so the app's form and the tests share
-// them. The app mirrors the limits in `src/lib/meet-submission.ts`.
-
 export const MAX_MEET_SUBMISSION_FILES = 10;
 export const MAX_MEET_SUBMISSION_FILE_BYTES = 20 * 1024 * 1024;
 export const FILE_ALREADY_SUBMITTED_CODE = 'already_submitted';
 export const MAX_MEET_SUBMISSIONS_PER_DAY = 5;
-/** Upload URLs one user may ask for a day: every file of a full day's submissions. */
 export const MAX_MEET_SUBMISSION_UPLOAD_URLS_PER_DAY = MAX_MEET_SUBMISSION_FILES * MAX_MEET_SUBMISSIONS_PER_DAY;
 export const MAX_MEET_SUBMISSION_NAME_LEN = 200;
 export const MAX_MEET_SUBMISSION_FILE_NAME_LEN = 200;
 export const MAX_MEET_SUBMISSION_EMAIL_LEN = 254;
-/** Schedules and start lists come as PDFs, photos, spreadsheets and Word documents. */
 export const MEET_SUBMISSION_FILE_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'heic', 'heif', 'webp', 'xlsx', 'xls', 'csv', 'doc', 'docx'] as const;
 
 export { DAY_MS };
-/** How long a submission and its files are kept; the email's links work until then. */
 export const MEET_SUBMISSION_RETENTION_DAYS = 30;
 export const MEET_SUBMISSION_RETENTION_MS = MEET_SUBMISSION_RETENTION_DAYS * DAY_MS;
-/** An upload this old that is in no submission was abandoned. */
 export const ORPHAN_UPLOAD_MS = DAY_MS;
-/** Rows (or stored files) one cleanup run looks at per kind; a full batch schedules the next. */
 export const MEET_SUBMISSION_CLEANUP_BATCH = 100;
 
 export type MeetSubmissionFileArg = { storageId: string; name: string };
@@ -41,7 +32,6 @@ export type CheckedMeetSubmission = {
 
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/;
 
-/** A file name's extension, lower case, or '' for none. */
 export function fileExtension(name: string): string {
   const dot = name.lastIndexOf('.');
   return dot <= 0 || dot === name.length - 1 ? '' : name.slice(dot + 1).toLowerCase();
@@ -55,11 +45,6 @@ function length(text: string): number {
   return Array.from(text).length;
 }
 
-/**
- * A submission's arguments, trimmed and checked, before anything is read:
- * a 400 for each thing a client should have caught. Blank optional fields
- * read as absent.
- */
 export function checkMeetSubmission(args: {
   meetName: string;
   startDate: string;
@@ -142,7 +127,6 @@ export function renderMeetSubmissionEmail(content: MeetSubmissionEmailContent): 
   return { subject: `Meet submission: ${content.meetName} (${dates})`, html };
 }
 
-/** Deletes a submission, its file rows and its stored files. */
 export async function deleteMeetSubmission(ctx: MutationCtx, submissionId: Id<'meet_submissions'>): Promise<void> {
   const files = await ctx.db
     .query('meet_submission_files')

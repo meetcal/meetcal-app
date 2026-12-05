@@ -14,12 +14,10 @@ name: Start list athlete search and clear
     timeout: 60000
 - assertVisible:
     id: "start-list-search"
-# Type a query and confirm the search field accepts and reflects input.
 - tapOn:
     id: "start-list-search"
 - inputText: "a"
 - assertVisible: "a"
-# The clear button appears once the query is non-empty; tapping it resets search.
 - tapOn:
     id: "start-list-search"
 - eraseText

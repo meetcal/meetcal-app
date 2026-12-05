@@ -1,20 +1,3 @@
-// IWF world records from Wikipedia: the fallback when IWF's own pages
-// (`iwfSite.ts`, loaded through Browserless past iwf.sport's Cloudflare bot
-// challenge) cannot be read, and the only source without a Browserless
-// token. The "Current records" tables of Wikipedia's three world-record lists (senior,
-// junior, youth) carry the same 48 classes, kept current (they already had
-// the 2026 Asian Games records before IWF's own page), and the MediaWiki API
-// serves them without a challenge.
-//
-// Wikipedia marks records awaiting ratification (row colour #CEF6F5) and ones
-// not ratified or rescinded (pink); like IWF's page, only the ratified row of
-// a lift counts. The page is community-edited, so a table that does not have
-// exactly eight classes per gender, each with all three lifts, fails the run
-// instead of replacing the stored records.
-//
-// Each lift's holder is read from that same ratified row: Athlete, Date, Meet
-// and Place, following cells that span rows ("rowspan=3|[[He Yueji]]").
-
 import { recordHolder, type RecordHolder } from './holder';
 import { unescapeHtml } from '../lib/html';
 import { isRecord, itemAt, kindOf, typedKeys } from '../../lib/json';
@@ -61,21 +44,15 @@ const LIFTS: Record<string, Lift> = {
   total: 'totalRecord',
 };
 
-/** A table cell's text: the line without its leading pipe and any `attr=…|` prefix. */
 function cellText(line: string): string {
   return line.replace(/^\|(?:[^|[{]*\|)?/, '').trim();
 }
 
-/** How many rows a cell spans (its `rowspan=…` attribute), 1 when it has none. */
 function rowSpan(line: string): number {
   const attributes = /^\|([^|[{]*)\|/.exec(line)?.[1] ?? '';
   return Number(/rowspan\s*=\s*"?(\d+)/i.exec(attributes)?.[1] ?? 1);
 }
 
-/**
- * Wiki markup as the reader sees it: link labels (`[[Førde (town)|Førde]]` ->
- * "Førde"), no references, templates (`{{flagu|Norway}}`), italics or tags.
- */
 export function wikiText(markup: string): string {
   let text = markup.replace(/<ref[^>]*\/>/gi, '').replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, '');
   for (let previous = ''; previous !== text; ) {
@@ -92,7 +69,6 @@ export function wikiText(markup: string): string {
 
 const HOLDER_KEYS: Record<Lift, 'snatchBy' | 'cjBy' | 'totalBy'> = { snatchRecord: 'snatchBy', cjRecord: 'cjBy', totalRecord: 'totalBy' };
 
-/** Where the holder cells sit, from the table's header ("Event, Record, Athlete, Nation, Date, Meet, Place, …"). */
 type HolderColumns = { athlete: number; date: number; meet: number; place: number };
 const DEFAULT_COLUMNS: HolderColumns = { athlete: 2, date: 4, meet: 5, place: 6 };
 
@@ -118,9 +94,7 @@ export function parseIwfWikitext(wikitext: string, ageCategory: IwfAge): IwfReco
     let rowStatus = '';
     let cells: string[] = [];
     const headers: string[] = [];
-    // Cells still covering rows below them, by column.
     let spans: { cell: string; rows: number }[] = [];
-    /** The row's cells by column, cells spanning down from rows above filled in. */
     const columns = (): string[] => {
       const row: string[] = [];
       const queue = [...cells];
@@ -146,7 +120,6 @@ export function parseIwfWikitext(wikitext: string, ageCategory: IwfAge): IwfReco
         cells = cells.slice(1);
       }
       const value = /(\d+(?:\.\d+)?)\s*(?:&nbsp;)?\s*kg/.exec(cells[0] ?? '');
-      // Only a ratified row sets the record (the first one, if a lift somehow lists two).
       if (lift && value && rowStatus === 'ratified' && current.lifts[lift] === undefined) {
         current.lifts[lift] = Math.trunc(Number(value[1]));
         const at = holderColumns(headers);

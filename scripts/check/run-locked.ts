@@ -1,7 +1,3 @@
-/**
- * Runs a command while holding a lock from `lock.ts`: the release gate
- * (`scripts/check-lock.ts`).
- */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
@@ -17,29 +13,21 @@ import {
 import { processTree, signalProcesses } from './process-tree';
 
 const SIGNAL_EXIT_CODES: Record<string, number> = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
-/** `timeout(1)`'s status for a command it stopped. */
 export const LEASE_EXPIRED_EXIT_CODE = 124;
 const LEASE_WARNING_MS = 2 * 60_000;
-/** How long a command stopped at the end of its lease gets before it is killed. */
 const LEASE_KILL_GRACE_MS = 10_000;
 
 export type RunLockedOptions = {
   lockPath: string;
-  /** What the command is, for messages: `mise run check`, `Metro`. */
   label: string;
-  /** Exit at once instead of waiting when this worktree already holds the lock. */
   refuseSameWorktree?: boolean;
-  /** Stop the command and free the lock after this long. */
   leaseMs?: number;
-  /** How to hold the lock longer, appended to the lease messages. */
   leaseHint?: string;
-  /** Runs once the lock is held; a returned message aborts the run with it. */
   beforeRun?: () => Promise<string | undefined>;
 };
 
 const minutes = (ms: number) => `${Math.round((ms / 60_000) * 10) / 10}m`;
 
-/** Waits for the lock, runs `command` under it, and exits with the command's status. */
 export async function runLocked(
   command: string[],
   { lockPath, label, refuseSameWorktree = false, leaseMs, leaseHint = '', beforeRun }: RunLockedOptions,
@@ -60,8 +48,6 @@ export async function runLocked(
   let child: ChildProcess | undefined;
   for (const signal of Object.keys(SIGNAL_EXIT_CODES) as NodeJS.Signals[]) {
     process.on(signal, () => {
-      // The terminal already sends Ctrl-C to the child's process group; forward
-      // the rest and let the exit handler below release the lock.
       if (child) child.kill(signal);
       else process.exit(SIGNAL_EXIT_CODES[signal]);
     });

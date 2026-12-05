@@ -9,17 +9,6 @@ import {
   shouldRequestReview,
 } from "@/lib/review-prompt";
 
-/**
- * Counts filter applies and asks for a store review at the thresholds in
- * `review-prompt.ts`. Returns the function to call once per apply.
- *
- * The counters are refs, not state: nothing renders them, and the write path
- * is a side effect (AsyncStorage + requestReview) that must run exactly once
- * per apply. It used to live inside a `setFilterApplyCount` updater, which
- * React is free to invoke more than once per update (double-counting the
- * threshold and re-prompting), and it re-rendered the whole screen for a
- * number no one displays.
- */
 export function useFilterApplyReviewPrompt(): () => void {
   const applyCountRef = useRef(0);
   const promptedCountsRef = useRef<number[]>([]);

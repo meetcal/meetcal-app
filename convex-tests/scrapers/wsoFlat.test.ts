@@ -32,7 +32,6 @@ describe('flat WSO sheets (port of scraper_ga_pnw.py)', () => {
     ]);
   });
 
-  // California North's hidden tab of the classes retired on 1 August 2026 ends every row then.
   it('skips rows whose endDate has passed, so a tab of retired records parses to nothing', () => {
     const csv = [
       'startDate,endDate,ageGroup,gender,bodyWeightMin,bodyWeightMax,lift,record',
@@ -46,7 +45,6 @@ describe('flat WSO sheets (port of scraper_ga_pnw.py)', () => {
       ['75', 130],
     ]);
     expect(parseFlatSheet(csv.split('\n').slice(0, 2).join('\n'), 'California North', FLAT_COLUMNS, today)).toEqual([]);
-    // Before the change, the same rows still stood.
     expect(parseFlatSheet(csv, 'California North', FLAT_COLUMNS, new Date('2026-07-01T12:00:00Z'))).toHaveLength(3);
   });
 

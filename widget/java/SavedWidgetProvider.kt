@@ -15,11 +15,6 @@ import __PACKAGE_NAME__.R
 import org.json.JSONArray
 import org.json.JSONObject
 
-// Row fields are a contract with JS: SAVED_WIDGET_ROW_FIELDS in
-// src/utils/widgetContract.ts (src/utils/widgetContract.test.ts reads this
-// file). `start_at_ms` is the session's start instant, computed by the app in
-// the meet's zone and absent when that zone is unknown; `start_time` is the
-// meet-local display time and is never parsed here.
 class SavedWidgetProvider : AppWidgetProvider() {
   override fun onReceive(context: Context, intent: Intent) {
     Log.d(TAG, "onReceive: ${intent.action}")
@@ -72,10 +67,8 @@ class SavedWidgetProvider : AppWidgetProvider() {
     const val KEY_SELECTED_MEET = "selectedMeet"
     const val KEY_SESSIONS_JSON = "savedSessions"
     private const val SAVED_DEEP_LINK = "meetcal:///open/saved"
-    /** Broadcast the refresh alarm sends; redraws so started sessions drop off. */
     private const val ACTION_REFRESH = "__PACKAGE_NAME__.widget.SAVED_WIDGET_REFRESH"
     private const val REFRESH_REQUEST_CODE = 7301
-    /** Fire just after the start instant so the session already reads as started. */
     private const val REFRESH_DELAY_AFTER_START_MS = 1_000L
 
     private fun deepLinkPendingIntent(
@@ -136,13 +129,6 @@ class SavedWidgetProvider : AppWidgetProvider() {
       }
     }
 
-    /**
-     * Schedules one inexact alarm just after the next session start, so the
-     * widget redraws and drops that session without the app being opened.
-     * Inexact (`set`, not `setExact`) needs no exact-alarm permission; a late
-     * delivery only delays the redraw. Cancelled when there is nothing to
-     * wait for or no widget on the home screen.
-     */
     private fun scheduleNextRefresh(context: Context) {
       try {
         val appWidgetManager = AppWidgetManager.getInstance(context)
@@ -232,8 +218,6 @@ class SavedWidgetProvider : AppWidgetProvider() {
         views.setOnClickPendingIntent(R.id.widget_root, it)
       }
 
-      // No arbitrary cap: bind every saved session into the available slots and let
-      // the widget's height clip whatever doesn't fit.
       val displaySessions = sessions.take(ROW_IDS.size)
       val rowIds = ROW_IDS
       val platformIds = PLATFORM_IDS
@@ -326,22 +310,18 @@ class SavedWidgetProvider : AppWidgetProvider() {
 private data class WidgetSession(
   val platform: String,
   val sessionNumber: Int,
-  /** Meet-local display time ("9:00 AM"), shown as the app shows it. */
   val startTime: String,
-  /** Start instant (epoch ms); null when the app could not resolve the meet's zone. */
   val startAtMs: Long?,
   val weightClass: String,
   val date: String,
   val dayLabel: String = "",
   val url: String = ""
 ) {
-  /** A row without a start instant is kept rather than guessed at. */
   fun hasStarted(now: Long): Boolean {
     val start = startAtMs ?: return false
     return start <= now
   }
 
-  /** "Sat, Jun 20 • 89kg": the meet-local day, then the weight classes. */
   fun detailLine(): String {
     return listOf(dayLabel, weightClass).filter { it.isNotBlank() }.joinToString(" • ")
   }

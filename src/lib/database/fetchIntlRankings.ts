@@ -39,10 +39,6 @@ function isIntlAgeCategory(value: string): value is IntlRanking['ageCategory'] {
   return INTL_AGE_CATEGORIES.has(value);
 }
 
-/**
- * The row mapped into the app shape, or `null` when a column the screen
- * needs is missing or outside the categories `IntlRanking` declares.
- */
 function toIntlRanking(row: Readonly<ApiIntlRankingRow>): IntlRanking | null {
   const { meet, ranking, name, weight_class, total, percent_a, gender, age_category } = row;
   if (!meet || !name || !weight_class) return null;
@@ -96,13 +92,7 @@ function toIntlRankings(rows: readonly Readonly<ApiIntlRankingRow>[]): IntlRanki
   return rankings;
 }
 
-/**
- * No ranking at all. Neither the explicit download nor the browse path
- * (which writes to the download's key) stores such an answer: it would
- * replace a real download with nothing. The screen still shows the empty
- * answer; the stored copy stays.
- */
-export function isIntlRankingsEmpty(rankings: readonly IntlRanking[]): boolean {
+function isIntlRankingsEmpty(rankings: readonly IntlRanking[]): boolean {
   return rankings.length === 0;
 }
 
@@ -111,11 +101,6 @@ async function persistIntlRankings(rankings: IntlRanking[], tag: string | null) 
   return resourceEntry(await setOfflineCache(OFFLINE_CACHE_KEYS.intlRankings, rankings, tag));
 }
 
-/**
- * Explicit offline download / refresh: fresh from the API and stored, or a
- * rejection that leaves the stored copy untouched. An empty table is a
- * rejection too: storing it would replace a real download with nothing.
- */
 export async function downloadIntlRankingsForOffline(): Promise<void> {
   const rankings = await fetchIntlRankingsFresh();
   if (isIntlRankingsEmpty(rankings)) {

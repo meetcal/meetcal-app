@@ -1,13 +1,11 @@
 name: Web CI
 
-# The website in `web/` reads the Convex functions in `convex/`, so a change
-# to either runs it.
 on:
   push:
     branches: [main, master]
-    paths: ["web/**", "convex/**", "fixtures/wire/**", "cli/README.md", ".github/workflows/web.yml"]
+    paths: ["web/**", "convex/**", "fixtures/wire/**", "cli/README.md", "cli/src/fuzz_config.rs", ".github/workflows/web.yml"]
   pull_request:
-    paths: ["web/**", "convex/**", "fixtures/wire/**", "cli/README.md", ".github/workflows/web.yml"]
+    paths: ["web/**", "convex/**", "fixtures/wire/**", "cli/README.md", "cli/src/fuzz_config.rs", ".github/workflows/web.yml"]
   workflow_dispatch:
 
 permissions:
@@ -30,7 +28,6 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@master
         with:
-          # The Rust in cli/ and web/ mise.toml: CI lints and builds with the same release.
           toolchain: "1.99.1"
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
@@ -122,7 +119,6 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@master
         with:
-          # The Rust in cli/ and web/ mise.toml: CI lints and builds with the same release.
           toolchain: "1.99.1"
 
       - uses: actions/setup-node@v7

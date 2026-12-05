@@ -18,7 +18,6 @@ build_target() {
   rustup target add "$target" >/dev/null 2>&1 || true
   case "$target" in
     # Linux builds target glibc 2.17, as the release workflow's do, so they run on older
-    # distributions than the build host (cargo-zigbuild and zig are needed).
     *-linux-gnu)
       cargo zigbuild --release --manifest-path "$ROOT/Cargo.toml" --target "$target.$LINUX_GLIBC"
       ;;

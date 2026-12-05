@@ -26,7 +26,6 @@ function row(name: string, date: string, total = 100): ApiLiftingResult {
   };
 }
 
-/** A newest-first history of one result a day, `count` days from 2000-01-01. */
 function dailyHistory(name: string, count: number): ApiLiftingResult[] {
   const rows: ApiLiftingResult[] = [];
   for (let i = 0; i < count; i++) {
@@ -75,7 +74,6 @@ describe('results:search row bound', () => {
     expect(answer.results).toHaveLength(MAX_SEARCH_RESULT_ROWS);
     const dates = answer.results.map((r) => r.date);
     expect(dates).toEqual([...dates].sort());
-    // The newest day is kept; the 100 oldest days (both athletes) are not.
     expect(dates[dates.length - 1]).toBe('2001-02-03');
     expect(dates[0]).toBe('2000-04-10');
   });

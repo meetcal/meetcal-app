@@ -12,26 +12,25 @@ use anyhow::Result;
 use clap::Parser;
 use serde::Deserialize;
 
-/// Search for Records for a given age, federation, and gender.
 #[derive(Parser)]
 #[command(
     name = "records",
     after_help = r#"Examples:
   meetcal records --age Senior --gender Men --federation USAW"#
 )]
+#[command(about = "Search for Records for a given age, federation, and gender")]
 pub struct RecordsArgs {
-    /// Age group: U13, U15, U17, U20, U23, Youth, Junior, University, Senior,
-    /// Masters 30, Masters 35, Masters 40, Masters 45, Masters 50, Masters 55,
-    /// Masters 60, Masters 65, Masters 70, Masters 75, Masters 80, Masters 85,
-    /// or Masters 90
+    #[arg(
+        help = "Age group: U13, U15, U17, U20, U23, Youth, Junior, University, Senior, Masters 30, Masters 35, Masters 40, Masters 45, Masters 50, Masters 55, Masters 60, Masters 65, Masters 70, Masters 75, Masters 80, Masters 85, or Masters 90"
+    )]
     #[arg(long, short = 'a')]
     pub age: String,
 
-    /// Gender: Men or Women (m, f, male and female work too)
+    #[arg(help = "Gender: Men or Women (m, f, male and female work too)")]
     #[arg(long, short = 'g', value_parser = crate::utils::filters::parse_gender)]
     pub gender: Gender,
 
-    /// Federation: BWL, IWF, UMWF, USAMW, or USAW
+    #[arg(help = "Federation: BWL, IWF, UMWF, USAMW, or USAW")]
     #[arg(long, short = 'f')]
     pub federation: String,
 }

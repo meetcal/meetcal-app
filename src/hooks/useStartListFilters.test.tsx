@@ -5,7 +5,6 @@ import { DEFAULT_START_LIST_FILTERS, type StartListFilters } from "@/lib/start-l
 import { useStartListFilters } from "./useStartListFilters";
 
 let hook!: ReturnType<typeof useStartListFilters>;
-/** Every `filters` value a render produced, to catch a frame of stale filters. */
 let rendered: { meet: string | null; filters: StartListFilters }[] = [];
 
 function Harness({ meet }: { meet: string | null }) {

@@ -4,13 +4,11 @@ import { earliestSince } from '../lib/viewKeys';
 import { bumpVersion, type SourceTable } from '../lib/views';
 import { scheduleRefresh } from '../views';
 
-/** `since`: the earliest date of the results an `athlete` hint's write changed. */
 export type WriteHint = { kind: string; key: string; since?: string };
 
 export async function recordWrite(ctx: MutationCtx, table: SourceTable, hints: WriteHint[]): Promise<void> {
   await bumpVersion(ctx, table);
   const unique = new Map<string, WriteHint>();
-  // Only a results write can be under a linked results title.
   const linked = table === 'lifting_results' ? await linkedMeetHints(ctx, hints) : [];
   for (const hint of [...hints, ...linked]) {
     const id = `${hint.kind}\u0000${hint.key}`;
@@ -23,8 +21,6 @@ export async function recordWrite(ctx: MutationCtx, table: SourceTable, hints: W
       .withIndex('by_kind_key', (q) => q.eq('kind', hint.kind).eq('key', hint.key))
       .first();
     const updatedAt = Date.now();
-    // A pending hint's date only moves earlier, so it still covers the write
-    // a refresh may be handling now.
     if (existing) await ctx.db.patch(existing._id, { seq: (existing.seq ?? 0) + 1, updatedAt, since: earliestSince(existing.since, hint.since) });
     else await ctx.db.insert('view_hints', { ...hint, seq: 0, updatedAt });
   }

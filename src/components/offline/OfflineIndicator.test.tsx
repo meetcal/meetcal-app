@@ -15,8 +15,6 @@ jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-// A week-old subscription check is not old meet data: the banner must not
-// read it at all.
 jest.mock("@/contexts/SubscriptionContext", () => ({
   useSubscription: () => ({ isUsingStaleCache: true, lastSyncTimestamp: 1 }),
 }));
@@ -28,7 +26,6 @@ jest.mock("@/lib/database/offline-store-index", () => ({
   getLastSyncTime: (meet: string) => mockGetLastSyncTime(meet),
 }));
 
-/** Longer than the banner's own minimum delay, so it is allowed to render. */
 const WELL_PAST_BANNER_DELAY_MS = 60 * 1000;
 
 const rendered = (tree: ReturnType<typeof create>) =>
@@ -41,9 +38,6 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.mocked(isNetworkAvailable).mockReset();
   unsubscribe.mockClear();
-  // Reset, not just re-implemented: the call count is asserted, and an
-  // earlier test's subscription would otherwise be counted (fails under
-  // `--randomize`).
   jest.mocked(subscribeToNetworkChanges).mockReset();
   jest.mocked(subscribeToNetworkChanges).mockImplementation((listener) => {
     notify = listener;
@@ -56,8 +50,6 @@ afterEach(() => {
 });
 
 describe("OfflineIndicator", () => {
-  // Regression: the banner re-ran a NetInfo reachability probe every 5s for
-  // the life of the app. One probe, then the change listener.
   it("probes once and then relies on network change events", async () => {
     jest.mocked(isNetworkAvailable).mockResolvedValue(true);
 
@@ -148,7 +140,6 @@ describe("OfflineIndicator", () => {
     });
     expect(rendered(tree)).toContain("Offline Mode");
 
-    // The stale "online" probe answer must not clear the banner.
     await act(async () => {
       finishProbe(true);
     });

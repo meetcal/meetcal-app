@@ -14,7 +14,6 @@ describe('side-by-side WSO sheets (ports of scraper_florida.py and scraper_carol
       row('', 'C&J', '160'),
       row('', 'Total', '290'),
     ].join('\n');
-    // No athlete written: every lift with a value is a standard.
     const standard = { name: 'Standard' };
     const tab = { wso: 'Florida', ageCategory: 'Masters 35' };
     expect(parseSideBySide(csv, 'Florida', floridaLayout('Masters 35'))).toEqual([

@@ -82,9 +82,7 @@ describe('narrowSessions', () => {
     item('Ann', scheduled(1, 'Red', '2026-06-20')),
     item('Bea', scheduled(1, 'Blue', '2026-06-20')),
     item('Cat', scheduled(2, 'red', '2026-06-21')),
-    // Assigned a session no schedule row matches.
     item('Dee', scheduled(1, 'Red', null)),
-    // Not assigned a session at all.
     item('Eve', null),
   ];
 

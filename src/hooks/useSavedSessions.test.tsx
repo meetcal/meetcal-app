@@ -31,22 +31,15 @@ import type { LiftResult } from "@/data/types/athletes";
 import type { Schedule } from "@/types/schedule";
 import { itemAt } from "@/test-support/checked-access";
 
-/**
- * Clerk state the harness renders with. `null` is the cold-start case: no
- * Clerk session yet, so the hook falls back to the SecureStore hint.
- */
 let mockClerkUser: { id: string } | null = null;
-/** Whether Clerk has finished loading; false is "still loading". */
 let mockClerkLoaded = false;
 const mockGetToken = jest.fn<Promise<string | null>, []>(async () => null);
 
-/** An unsigned JWT with `sub`; the outbox checks the subject before sending. */
 function jwtFor(sub: string): string {
   const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
   return `${part({ alg: "RS256" })}.${part({ sub })}.sig`;
 }
 const TOKEN = jwtFor("user_1");
-/** Every outbox write carries its install id and rev (`convex/users.ts` orders by them). */
 const WRITE_REVISION = { device: expect.any(String), rev: expect.any(Number) };
 
 jest.mock("@clerk/expo", () => ({
@@ -55,7 +48,6 @@ jest.mock("@clerk/expo", () => ({
 }));
 
 const mockNetworkListeners = new Set<(isConnected: boolean) => void>();
-/** Reports a network change to every subscriber. */
 const mockNetworkListener = (isConnected: boolean) => {
   for (const listener of [...mockNetworkListeners]) listener(isConnected);
 };
@@ -70,9 +62,7 @@ jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: async () => mockIsNetworkAvailable,
 }));
 
-/** `null` is RevenueCat still loading. */
 let mockIsSubscribed: boolean | null = true;
-/** RevenueCat's own answer (`null`: not yet), and the account it was about. */
 let mockConfirmedIsSubscribed: boolean | null = true;
 let mockConfirmedFor = "user_1";
 jest.mock("@/contexts/SubscriptionContext", () => ({
@@ -85,7 +75,6 @@ jest.mock("@/contexts/SubscriptionContext", () => ({
   }),
 }));
 
-/** The selected meet's schedule, as the schedule resource would serve it. */
 let mockSelectedMeetSchedule: unknown[] = [];
 jest.mock("@/hooks/useScheduleData", () => ({
   useScheduleData: (meet: string | null) => ({
@@ -94,7 +83,6 @@ jest.mock("@/hooks/useScheduleData", () => ({
   }),
 }));
 
-// Reconnect replays are jittered in production; no delay in tests.
 jest.mock("@/lib/data/mutable-resource", () => ({
   reconnectRefetchDelayMs: () => 0,
 }));
@@ -195,9 +183,6 @@ const mockDeleteSavedSessions = deleteSavedSessions as jest.MockedFunction<
 const mockGetMeetData = getMeetData as jest.MockedFunction<typeof getMeetData>;
 const mockConvertToUTC = convertToUTC as jest.MockedFunction<typeof convertToUTC>;
 
-// A future session start by default. `clearAllMocks` keeps implementations,
-// so a test that moves the session into the past (no reminder) would
-// otherwise leak into whichever test runs next (fails under `--randomize`).
 beforeEach(() => {
   mockConvertToUTC.mockReturnValue(new Date("2099-01-01T15:00:00.000Z"));
   mockClerkLoaded = false;
@@ -217,7 +202,6 @@ const mockFetchSchedule = fetchSchedule as jest.MockedFunction<
   typeof fetchSchedule
 >;
 
-/** Three sessions on one day, so "save all" produces three saved sessions. */
 const SCHEDULE: Schedule = [
   {
     date: "June 20, 2099",
@@ -252,7 +236,6 @@ const ATHLETES: LiftResult[] = [1, 2, 3].map((number) => ({
 
 type Hook = ReturnType<typeof useSavedSessions>;
 
-/** Drain every queued microtask (AsyncStorage's mock is promise-based) twice over. */
 async function flush(): Promise<void> {
   await act(async () => {
     for (let i = 0; i < 3; i += 1) {
@@ -261,10 +244,6 @@ async function flush(): Promise<void> {
   });
 }
 
-/**
- * Every harness mounted by a test, unmounted after it: a hook left mounted
- * keeps listening (network, reminder preference) and acts on the next test.
- */
 const mountedRenderers: ReturnType<typeof create>[] = [];
 afterEach(async () => {
   const renderers = mountedRenderers.splice(0);
@@ -382,7 +361,6 @@ describe("saveAllFromAthletes", () => {
       await hook.current.saveSession(makeSession("Test Meet-1-Red"));
     });
 
-    // The reminder reads the device's copy of the schedule, never the network.
     expect(mockFetchSchedule).not.toHaveBeenCalled();
   });
 
@@ -419,11 +397,6 @@ describe("saveAllFromAthletes", () => {
   describe("a change that lands while the schedule is loading", () => {
     const SESSION_3 = "Test-Meet-3-Red";
 
-    /**
-     * Seeds session 3 with the user's own notes and a hand-added athlete,
-     * then starts the batch and holds it in the schedule fetch, before any
-     * row is merged.
-     */
     async function startHeldBatch() {
       await AsyncStorage.setItem(
         SESSION_KEY,
@@ -498,8 +471,6 @@ describe("saveAllFromAthletes", () => {
       });
       await expect(finish()).resolves.toEqual({ total: 3, saved: 3 });
 
-      // The batch still saves session 3 (its athlete is entered in it), but
-      // as a fresh row: nothing of the row the user removed comes back.
       const row = (await stored()).find((s) => s.id === SESSION_3);
       expect(row).toBeDefined();
       expect(row?.notes).toBeUndefined();
@@ -552,8 +523,6 @@ describe("saved-session cache validation", () => {
   });
 
   it("normalises nullable fields instead of dropping the session", async () => {
-    // `weightClass: null` is what the app itself used to write from a schedule
-    // row with a null weight class; dropping it lost the user's save.
     const written = {
       ...validSession,
       id: "nullable",
@@ -596,8 +565,6 @@ describe("server reconcile with the pending-writes outbox", () => {
     jest.spyOn(console, "warn").mockImplementation(() => {});
     mockClerkUser = { id: "user_1" };
     mockGetToken.mockResolvedValue(TOKEN);
-    // `clearAllMocks` keeps implementations, so a test's permanent rejection
-    // would otherwise leak into the next one.
     mockPutSavedSession.mockReset();
     mockPutSavedSession.mockImplementation(async (_token, id) => ({
       session_id: id,
@@ -615,7 +582,6 @@ describe("server reconcile with the pending-writes outbox", () => {
   });
 
   it("keeps a dirty local row through a non-empty server list while its PUT still fails", async () => {
-    // Saved while the PUT was failing: the row is local and queued.
     await AsyncStorage.setItem(
       SESSION_KEY,
       JSON.stringify([makeSession("Test-Meet-1-Red"), makeSession("Test-Meet-2-Red", { sessionNumber: 2 })]),
@@ -635,14 +601,11 @@ describe("server reconcile with the pending-writes outbox", () => {
         nextRev: 2,
       }),
     );
-    // The replay on load fails again; the server only knows the first row.
     mockPutSavedSession.mockRejectedValueOnce(new MeetCalApiError("down", 503, ""));
     mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-1-Red")]);
 
     const hook = await mountHook();
 
-    // Before the outbox the reconcile replaced local state with the server's
-    // list and the offline save was gone for good.
     expect(hook.current.savedSessions.map((s) => s.id).sort()).toEqual([
       "Test-Meet-1-Red",
       "Test-Meet-2-Red",
@@ -670,8 +633,6 @@ describe("server reconcile with the pending-writes outbox", () => {
       loading = hook.current.loadSavedSessions();
       await new Promise((r) => setTimeout(r, 0));
     });
-    // The save's PUT lands (and its outbox entry clears) before the older
-    // list the fetch is about to return.
     await act(async () => {
       await hook.current.saveSession(makeSession("Test-Meet-2-Red", { sessionNumber: 2 }));
     });
@@ -694,8 +655,6 @@ describe("server reconcile with the pending-writes outbox", () => {
         resolveFetch = resolve;
       }),
     );
-    // A send of the refused write may have landed after the first list was
-    // read; the second list is the server's word.
     mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-1-Red")]);
     const fetchesBefore = mockFetchSavedSessions.mock.calls.length;
 
@@ -704,7 +663,6 @@ describe("server reconcile with the pending-writes outbox", () => {
       loading = hook.current.loadSavedSessions();
       await new Promise((r) => setTimeout(r, 0));
     });
-    // The refusal must come while the first list is being read.
     expect(mockFetchSavedSessions.mock.calls.length - fetchesBefore).toBe(1);
     mockPutSavedSession.mockRejectedValueOnce(new MeetCalApiError("refused", 400, ""));
     await act(async () => {
@@ -739,8 +697,6 @@ describe("server reconcile with the pending-writes outbox", () => {
     });
 
     expect(fetches).toBe(MAX_RECONCILE_FETCHES);
-    // Not emptied by lists that may predate what the server holds, and
-    // flagged as the device's copy.
     expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-1-Red"]);
     expect(hook.current.syncFailed).toBe(true);
   });
@@ -773,7 +729,6 @@ describe("server reconcile with the pending-writes outbox", () => {
     expect(saved).toBe(false);
     expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
     expect(scheduleNotification).not.toHaveBeenCalled();
-    // Rolled back locally: not shown as saved, so it cannot vanish later.
     expect(hook.current.savedSessions).toEqual([]);
     expect(hook.current.isSessionSaved("Test-Meet-1-Red")).toBe(false);
   });
@@ -801,8 +756,6 @@ describe("server reconcile with the pending-writes outbox", () => {
     });
     mockPutSavedSession.mockClear();
 
-    // Session number 0 is unreadable to the outbox (and the list), so the
-    // mark rejects before anything is written or sent.
     let saved = true;
     await act(async () => {
       saved = await hook.current.saveSession(makeSession("Test-Meet-1-Red", { sessionNumber: 0, notes: "lost" }));
@@ -815,13 +768,10 @@ describe("server reconcile with the pending-writes outbox", () => {
   });
 
   it("drops a clean local row the server no longer has, even when the list is empty", async () => {
-    // First reconcile on this build: server already has the row, so nothing
-    // is adopted and the device is in step.
     mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-1-Red")]);
     const hook = await mountHook();
     expect(hook.current.savedSessions).toHaveLength(1);
 
-    // Deleted on another device.
     mockFetchSavedSessions.mockResolvedValue([]);
     await act(async () => {
       await hook.current.loadSavedSessions();
@@ -883,8 +833,6 @@ describe("server reconcile with the pending-writes outbox", () => {
     expect(countPendingWrites(await readOutbox("user_1"))).toBe(1);
     mockPutSavedSession.mockClear();
 
-    // A connected report that is not an offline → online edge (NetInfo sends
-    // the current state on subscribe) does not trigger a replay.
     await act(async () => {
       mockNetworkListener?.(true);
     });
@@ -921,7 +869,6 @@ describe("server reconcile with the pending-writes outbox", () => {
     const hook = await mountHook();
 
     expect(hook.current.authExpired).toBe(true);
-    // Local rows are untouched by an auth failure.
     expect(hook.current.savedSessions).toHaveLength(1);
   });
 
@@ -939,15 +886,12 @@ describe("server reconcile with the pending-writes outbox", () => {
   });
 
   it("reconciles with the server when Clerk resolves the id the cache already gave", async () => {
-    // Cold start: the SecureStore hint says user_1, Clerk has nothing yet.
     mockClerkUser = null;
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
     const hook = await mountHook();
     expect(hook.current.savedSessions).toHaveLength(1);
     expect(mockFetchSavedSessions).not.toHaveBeenCalled();
 
-    // Clerk finishes loading with the same id. `activeUserId` does not change,
-    // which is exactly why the old effect never re-ran here.
     mockClerkUser = { id: "user_1" };
     mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-1-Red"), apiRow("Test-Meet-2-Red")]);
     await hook.rerender();
@@ -955,7 +899,6 @@ describe("server reconcile with the pending-writes outbox", () => {
     expect(mockFetchSavedSessions).toHaveBeenCalledTimes(1);
     expect(hook.current.savedSessions).toHaveLength(2);
 
-    // ...and a render with nothing new does not load again.
     await hook.rerender();
     expect(mockFetchSavedSessions).toHaveBeenCalledTimes(1);
   });
@@ -967,7 +910,6 @@ describe("server reconcile with the pending-writes outbox", () => {
     ]);
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
-    // Started long ago, so it is past the auto-unsave window.
     mockConvertToUTC.mockReturnValue(new Date("2000-01-01T15:00:00.000Z"));
 
     const hook = await mountHook();
@@ -980,7 +922,6 @@ describe("server reconcile with the pending-writes outbox", () => {
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
     mockConvertToUTC.mockReturnValue(new Date("2000-01-01T15:00:00.000Z"));
-    // Started from the cache: subscribed, but RevenueCat has not answered.
     mockConfirmedIsSubscribed = null;
 
     const hook = await mountHook();
@@ -997,7 +938,6 @@ describe("server reconcile with the pending-writes outbox", () => {
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
     mockConvertToUTC.mockReturnValue(new Date("2000-01-01T15:00:00.000Z"));
-    // RevenueCat last answered for the subscriber who was signed in before.
     mockConfirmedFor = "user_0";
 
     const hook = await mountHook();
@@ -1017,13 +957,11 @@ describe("server reconcile with the pending-writes outbox", () => {
     const hook = await mountHook();
     expect(mockFetchSavedSessions).toHaveBeenCalledTimes(1);
 
-    // Confirmed while the first load still waits on the server.
     mockConfirmedIsSubscribed = true;
     await hook.rerender();
     await act(async () => release());
     await flush();
 
-    // Not joined: a second load ran after the first, with its own prune.
     expect(mockFetchSavedSessions).toHaveBeenCalledTimes(2);
   });
 
@@ -1040,9 +978,6 @@ describe("server reconcile with the pending-writes outbox", () => {
   });
 
   it("keeps local sessions and does not shrink storage when getToken() rejects", async () => {
-    // Clerk can throw from `getToken()` (offline, a session refresh mid-flight).
-    // That is neither "no token" nor "the server says you have nothing", so
-    // the local list must survive untouched and nothing may reach the API.
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
     const setItem = AsyncStorage.setItem as jest.MockedFunction<typeof AsyncStorage.setItem>;
     const removeItem = AsyncStorage.removeItem as jest.MockedFunction<
@@ -1067,7 +1002,6 @@ describe("server reconcile with the pending-writes outbox", () => {
   it("does not reconcile with a token issued for a different user", async () => {
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
     mockFetchSavedSessions.mockResolvedValue([apiRow("Someone-Elses-1-Red")]);
-    // Clerk already hands out the next account's token.
     mockGetToken.mockResolvedValue(jwtFor("user_2"));
 
     const hook = await mountHook();
@@ -1081,15 +1015,12 @@ describe("server reconcile with the pending-writes outbox", () => {
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
     mockConvertToUTC.mockReturnValue(new Date("2000-01-01T15:00:00.000Z"));
-    // Clerk already hands out the next account's token.
     mockGetToken.mockResolvedValue(jwtFor("user_2"));
 
     const hook = await mountHook();
 
     expect(mockFetchUserPreferences).not.toHaveBeenCalled();
     expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-1-Red"]);
-    // Nothing was queued for deletion. (The row's one-time upload stays
-    // queued too: the token is not user_1's, so it is not sent under it.)
     expect((await readOutbox("user_1")).sessions["Test-Meet-1-Red"]?.op).not.toBe("delete");
     expect(mockPutSavedSession).not.toHaveBeenCalled();
   });
@@ -1225,11 +1156,9 @@ describe("destructive writes: resets, removals and batch saves", () => {
     await act(async () => {
       ok = await hook.current.resetAllSessions("Test Meet" as never);
     });
-    // The reset is recorded and will be replayed; the local removal stands.
     expect(ok).toBe(true);
     expect((await readOutbox("user_1")).resets["Test Meet"]).toBeDefined();
 
-    // The server still has both rows, because the DELETE never arrived.
     await act(async () => {
       await hook.current.loadSavedSessions();
     });
@@ -1289,7 +1218,6 @@ describe("destructive writes: resets, removals and batch saves", () => {
 
     expect(ok).toBe(true);
     expect(mockGetMeetData).toHaveBeenCalledWith("Test Meet");
-    // The schedule supplies each session's day and start time.
     expect(hook.current.savedSessions.map((s) => [s.sessionNumber, s.date, s.startTime])).toEqual([
       [1, "2099-06-20", "10:00 AM"],
       [2, "2099-06-20", "10:00 AM"],
@@ -1311,7 +1239,6 @@ describe("destructive writes: resets, removals and batch saves", () => {
       result = await hook.current.saveAllFromAthletes(ATHLETES, "Test Meet" as never, SCHEDULE);
     });
 
-    // Two of three: the refused row is undone, the others stay saved.
     expect(result).toEqual({ total: 3, saved: 2 });
     expect(hook.current.savedSessions.map((s) => s.sessionNumber).sort()).toEqual([1, 3]);
     expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
@@ -1329,7 +1256,6 @@ describe("signed-out Clerk and the cached user", () => {
 
   it("drops the cached user's sessions and widget once Clerk loads signed out online", async () => {
     const hook = await mountHook();
-    // Clerk still loading: the SecureStore hint stands in.
     expect(hook.current.savedSessions).toHaveLength(1);
 
     mockClerkLoaded = true;
@@ -1459,11 +1385,9 @@ describe("session reminders follow the saved list", () => {
       { identifier: "Test-Meet-1-Red", data: { kind: "session-reminder", triggerAtMs: 1 } },
     ]);
     try {
-      // Clerk still loading (or offline): "no user" is not an answer yet.
       const hook = await mountHook();
       expect(cancelNotification).not.toHaveBeenCalled();
 
-      // Clerk loads signed out, online: now the reminders go.
       mockClerkLoaded = true;
       await hook.rerender();
       expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
@@ -1530,7 +1454,6 @@ describe("start times from the current schedule", () => {
     });
     const [, widgetSessions] = mockSyncSavedWidget.mock.calls.at(-1) ?? [];
     expect(widgetSessions?.[0]?.startTime).toBe("2:00 PM");
-    // The stored copy is not rewritten.
     const stored = JSON.parse((await AsyncStorage.getItem(SESSION_KEY)) ?? "[]");
     expect(stored[0].startTime).toBe("10:00 AM");
   });
@@ -1612,7 +1535,6 @@ describe("saved widget sync", () => {
 
     expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet B", expect.any(Array), "America/Denver");
 
-    // Meet A's lookup (a network fetch) resolves after Meet B's cached one.
     await act(async () => {
       resolveMeetA({ time: { timeZoneIdentifier: "America/New_York" } });
     });
@@ -1646,7 +1568,6 @@ describe("other devices' changes reach the list on resume (#399)", () => {
   let appStateListeners: ((state: AppStateStatus) => void)[] = [];
   let now = Date.UTC(2026, 9, 12, 12);
 
-  /** The app going to the background and coming back, `ms` later. */
   async function resumeAfter(ms: number): Promise<void> {
     await act(async () => {
       for (const listener of appStateListeners) listener("background");
@@ -1689,7 +1610,6 @@ describe("other devices' changes reach the list on resume (#399)", () => {
     expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-9-Blue"]);
     expect(mockFetchSavedSessions).toHaveBeenCalledTimes(1);
 
-    // Another device unsaved 9 Blue and saved 14 Red.
     mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-14-Red")]);
     mockListScheduled.mockResolvedValue([
       { identifier: "Test-Meet-9-Blue", data: { kind: "session-reminder", triggerAtMs: 1 } },
@@ -1720,8 +1640,6 @@ describe("other devices' changes reach the list on resume (#399)", () => {
     expect(hook.current.syncFailed).toBe(true);
     expect(mockFetchSavedSessions).toHaveBeenCalledTimes(2);
 
-    // Back online 10 s later: inside the throttle window, but the last load
-    // never reached the server.
     mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-14-Red")]);
     now += 10_000;
     await act(async () => {
@@ -1738,8 +1656,6 @@ describe("other devices' changes reach the list on resume (#399)", () => {
     mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-9-Blue")]);
     const hook = await mountHook();
 
-    // A foreground load that will fail is still waiting when the network
-    // flaps back, inside the throttle window.
     let fail!: () => void;
     mockFetchSavedSessions.mockImplementationOnce(
       () => new Promise((_resolve, reject) => {
@@ -1752,7 +1668,6 @@ describe("other devices' changes reach the list on resume (#399)", () => {
       mockNetworkListener(false);
       mockNetworkListener(true);
     });
-    // The reconnect (jitter is 0 here) lands before the load fails.
     await flush();
     expect(mockFetchSavedSessions).toHaveBeenCalledTimes(2);
     await act(async () => fail());
@@ -1766,8 +1681,6 @@ describe("other devices' changes reach the list on resume (#399)", () => {
     mockFetchSavedSessions.mockResolvedValue([]);
     const hook = await mountHook();
 
-    // A foreground load passes its (empty) outbox flush and waits on the
-    // server; then a save made offline is queued behind it.
     let fail!: () => void;
     mockFetchSavedSessions.mockImplementationOnce(
       () => new Promise((_resolve, reject) => {

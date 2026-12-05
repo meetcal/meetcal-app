@@ -31,7 +31,6 @@ describe('result columns emptied (#96)', () => {
     expect(clearedColumns(renamed)).toEqual(['total']);
     const corrected = renamed.map((update, i) => (i < 3 ? update : { stored: row, next: row }));
     expect(clearedColumns(corrected)).toEqual([]);
-    // A column no stored row had is never "emptied".
     expect(clearedColumns([{ stored: {}, next: {} }])).toEqual([]);
   });
 
@@ -50,9 +49,7 @@ describe('result columns emptied (#96)', () => {
     const bob = { lifter: 'Bob', total: 210 };
     expect(joinPages([[alice], [bob]], 2)).toEqual({ rows: [alice, bob] });
     expect(() => joinPages([[alice]], 2)).toThrow('read 1 rows of the 2 the table reports');
-    // A partial table that reports no total still stores, but is not whole.
     expect(joinPages([[alice]], undefined)).toEqual({ rows: [alice], notWhole: 'the table reports no row count' });
-    // Rows of one athlete that differ (two divisions) are not a repeat.
     expect(joinPages([[alice], [{ ...alice, total: 190 }]], 2).notWhole).toBeUndefined();
   });
 
@@ -92,7 +89,6 @@ describe('entries targets of completed meets (#167)', () => {
     expect(targetExpired('2026-09-27', now)).toBe(false);
     expect(targetExpired('2026-09-26', now)).toBe(true);
     expect(targetExpired('2025-06-01', now)).toBe(true);
-    // A missing or malformed end date keeps the target (skipped, not removed).
     expect(targetExpired('', now)).toBe(false);
     expect(targetExpired('June 1, 2025', now)).toBe(false);
   });
@@ -105,7 +101,6 @@ describe('Sport80 sync prunes only a table read in full (#97)', () => {
     { lifter: 'Bob', total: 210 },
   ];
 
-  /** A fake Sport80: the rankings page's `window.env`, one event, and its results table. */
   const sport80 = (table: Record<string, unknown>) =>
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);

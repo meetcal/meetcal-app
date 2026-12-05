@@ -11,18 +11,8 @@ import {
 import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
 import { faultPlanArb, installStorageChaos, storageFaultArb } from '@/test-support/chaos';
 
-/**
- * The offline cache (`offline-cache.ts`) keeps reference data and browse
- * caches as `{ data, lastSynced }` blobs. It has no expiry of its own:
- * `lastSynced` is shown as "Last synced …" and callers decide what is stale.
- * So the clock properties here are that every entry carries the time *it* was
- * written, whatever the clock did in between (including running backwards),
- * and that a bounded cache evicts by write order, never by timestamp.
- */
-
 const KEY = '@offline_cache/property';
 
-/** Device clocks, in any order: a sequence of these runs forwards and backwards. */
 const clockArb = fc.integer({ min: 0, max: 4_102_444_800_000 });
 
 const storedBytesArb: fc.Arbitrary<string> = fc.oneof(
@@ -66,8 +56,6 @@ describe('getOfflineCache', () => {
         await AsyncStorage.setItem(KEY, bytes);
         const entry = await getOfflineCache(KEY, readUnknown);
         if (entry === null) return;
-        // Not a half-valid object: exactly what was stored, with the shape
-        // every caller reads.
         expect(typeof entry).toBe('object');
         expect(Array.isArray(entry)).toBe(false);
         expect('data' in entry).toBe(true);
@@ -121,7 +109,6 @@ describe('bounded browse caches', () => {
     await fc.assert(
       fc.asyncProperty(fc.integer({ min: 1, max: 5 }), fc.array(writeArb, { maxLength: 20 }), async (max, writes) => {
         await AsyncStorage.clear();
-        // The model: write order, oldest first, one slot per key.
         let model: { key: string; data: unknown; at: number }[] = [];
         for (const write of writes) {
           jest.setSystemTime(write.now);
@@ -187,9 +174,6 @@ describe('bounded browse caches', () => {
           const stored = await getOfflineCache(KEY, readStoredRecords);
           if (stored === null) return;
           expect(stored.data.length).toBeLessThanOrEqual(max);
-          // A corrupt read can hand the writer a blob nobody wrote, which it
-          // then keeps as if it were the cache; with honest storage every
-          // record is one of the writes.
           if (plan.some((fault) => fault.kind === 'corrupt-read')) return;
           for (const record of stored.data) {
             expect(

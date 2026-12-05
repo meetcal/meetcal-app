@@ -7,11 +7,9 @@ import { clubKey, clubLabels } from '../convex/lib/clubs';
 import { ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
 import { itemAt } from '../convex/lib/json';
 
-// Premium queries may log their caller (`convex/lib/access.ts`).
 beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
 
 const STAMP = [{ table: 'lifting_results', version: 1 }];
-/** A current division: a known ranking class with or without results (`requireKnownRankingClass`). */
 const DIVISION = itemAt([...RANKING_DIVISIONS], 0);
 
 function query<Args>(fn: unknown, db: unknown, args: Args) {
@@ -40,7 +38,6 @@ describe('national rankings and the club list while their views are stale or mis
       athletes: [{ club: 'Beta' }, { club: '' }, { club: 'Alpha' }, { club: 'Beta' }],
     });
     expect(parse(await query(nationalRankings, fake.db, { federation: 'USAW', ageCategory: 'New' }))).toEqual([{ name: 'Ada', total: 180 }]);
-    // A known class nobody has a total in is empty; an unknown one is a 404.
     expect(parse(await query(nationalRankings, fake.db, { federation: 'USAW', ageCategory: DIVISION }))).toEqual([]);
     await expect(query(nationalRankings, fake.db, { federation: 'USAW', ageCategory: 'Nobody' })).rejects.toMatchObject({ data: { status: 404 } });
     expect(parse(await query(clubs, fake.db, {}))).toEqual(['Alpha', 'Beta']);
@@ -89,7 +86,6 @@ describe('club and WSO athlete lists', () => {
         const page = (await query(fn, fake.db, { ...args, cursor })) as { json: string; cursor: string; isDone: boolean };
         const rows = JSON.parse(page.json) as { name: string; club: string; wso?: string }[];
         expect(rows.length).toBeLessThanOrEqual(2000);
-        // Each page is in name order, descending.
         expect(rows.map((r) => r.name)).toEqual([...rows.map((r) => r.name)].sort().reverse());
         seen.push(...rows);
         if (page.isDone) {
@@ -113,13 +109,11 @@ describe('club and WSO athlete lists', () => {
   });
 
   it('past the array limit, keep an entry of every meet a club entered, then the most recent', async () => {
-    // Two old meets whose only entries are the first written.
     const old = registrations(100).map((r, i) => ({ ...r, meet: i < 50 ? 'Old Meet A' : 'Old Meet B' }));
     const fake = fakeDb({ athletes: [...old, ...registrations(8200).map((r) => ({ ...r, memberId: `new ${r.memberId}` }))] });
     const rows = (await query(clubAthletes, fake.db, { club: 'Big Club' })) as { meet: string; member_id: string }[];
     expect(rows).toHaveLength(8192);
     expect(new Set(rows.map((r) => r.meet))).toEqual(new Set(['Old Meet A', 'Old Meet B', ...Array.from({ length: 40 }, (_, i) => `Meet ${i}`)]));
-    // An entry of each meet (the old meets' only ones), then the most recently written.
     const ids = new Set(rows.map((r) => r.member_id));
     expect(['0', '50', 'new 50', 'new 8199'].every((id) => ids.has(id))).toBe(true);
     expect(['1', 'new 0', 'new 7'].some((id) => ids.has(id))).toBe(false);
@@ -129,7 +123,6 @@ describe('club and WSO athlete lists', () => {
     const fake = fakeDb({ athletes: registrations(30001) });
     const wso = parse(await query(wsoAthletes, fake.db, { wso: 'California' })) as { member_id: string }[];
     expect(wso).toHaveLength(30000);
-    // The oldest registration is the one left out.
     expect(wso.some((r) => r.member_id === '0')).toBe(false);
   });
 });
@@ -145,7 +138,6 @@ describe('adaptive records', () => {
       ],
     });
     expect(await computeAdaptiveRecords({ db: fake.db } as never, 'men', 'BWL', '2026')).toEqual([{ weight_class: '88', snatch: 90, cj: 110, total: 200 }]);
-    // One index range: the earlier season's row is never read.
     expect(fake.reads.count).toBe(2);
   });
 });
@@ -197,7 +189,6 @@ describe('one club under several spellings (#363) and its meets by date (#341)',
     const rose = (await query(clubAthletes, fake.db, { club: 'RoseCity' })) as { meet_date: string | null }[];
     expect(rose).toEqual([expect.objectContaining({ name: 'Di', meet_date: null })]);
 
-    // Paged: one spelling after another until done.
     const seen: string[] = [];
     let cursor: string | null = null;
     for (let pages = 0; pages < 10; pages += 1) {
@@ -214,7 +205,6 @@ describe('one club under several spellings (#363) and its meets by date (#341)',
     type Page = { json: string; cursor: string; isDone: boolean };
     const page1 = (await query(clubAthletes, fake.db, { club: 'Ong Weightlifting', cursor: null })) as Page;
     const seen = (JSON.parse(page1.json) as { name: string; club: string }[]).map((r) => `${r.name}|${r.club}`);
-    // A new spelling registers and the list is rebuilt, sorting before the rest.
     await fake.db.insert('athletes', entry('Ed', 'ONG-Weightlifting', 'Arnold'));
     await handlerOf<{ clubs: string[]; sources: unknown }>(storeClubs)({ db: fake.db }, { clubs: [...SPELLINGS, 'ONG-Weightlifting'], sources: [{ table: 'athletes', version: 2 }] });
     let cursor: string | null = page1.cursor;
@@ -267,7 +257,6 @@ describe("a club's meets (#209)", () => {
   });
   const result = (meet: string) => ({ meet, name: 'Al', date: '2026-01-01' });
   const meetName = (m: number) => `Meet ${String(m).padStart(4, '0')}`;
-  /** `fake.db`, counting the index ranges a query opens. */
   const counted = (fake: ReturnType<typeof fakeDb>) => {
     const ranges = { count: 0 };
     return { ranges, db: { ...fake.db, query: (table: string) => (ranges.count++, fake.db.query(table)) } };
@@ -303,12 +292,9 @@ describe("a club's meets (#209)", () => {
     expect(answer).toEqual({
       meets: [
         { meet: 'Winter Nationals', date: '2026-12-04', status: 'upcoming', has_results: false },
-        // Unpadded in its meet row, padded so it sorts by date.
         { meet: '2026 USA Masters Nationals', date: '2026-03-27', status: 'completed', has_results: true },
         { meet: '2026 Arnold', date: '2026-03-01', status: 'ongoing', has_results: false },
-        // Its results are stored under a linked title.
         { meet: '2025 Howard Cohen', date: '2025-12-11', status: 'completed', has_results: true },
-        // No meet row: by the year in the name, then by name.
         { meet: '2024 Spring Classic', date: null, status: null, has_results: false },
         { meet: 'Fall Open', date: null, status: null, has_results: false },
       ],
@@ -343,7 +329,6 @@ describe("a club's meets (#209)", () => {
     expect(answer.meets).toHaveLength(300);
     expect(answer.meets[0]).toMatchObject({ meet: meetName(299), has_results: true });
     expect(answer.meets.map((m) => m.date)).toEqual(answer.meets.map((m) => m.date).sort().reverse());
-    // A registration, a meet row and a result per meet; never the 6,000 registrations.
     expect(fake.reads.count).toBeLessThanOrEqual(300 * 3);
   });
 
@@ -357,7 +342,6 @@ describe("a club's meets (#209)", () => {
     const answer = (await query(clubMeets, db, { club: 'Big Club' })) as Answer;
     expect(answer.truncated).toBe(true);
     expect(answer.meets).toHaveLength(MAX_CLUB_MEETS);
-    // The last names (most meets are named for their year) are the ones kept.
     const kept = new Set(answer.meets.map((m) => m.meet));
     expect(kept.has(meetName(count - 1))).toBe(true);
     expect(kept.has(meetName(0))).toBe(false);
@@ -366,7 +350,6 @@ describe("a club's meets (#209)", () => {
 
   it('answers the meets its range budget could join when linked results titles use it up, and says so', async () => {
     const count = MAX_CLUB_MEETS;
-    // Every meet's results are under its third linked title: six ranges a meet instead of four.
     const fake = fakeDb({
       athletes: Array.from({ length: count }, (_, m) => entry('Al', 'Big Club', meetName(m))),
       meets: Array.from({ length: count }, (_, m) => meetRow(meetName(m), '2026-01-01')),
@@ -398,7 +381,6 @@ describe('registration WSO names', () => {
       ],
     });
     expect(await query(registrationWsos, fake.db, {})).toEqual(['California North Central', 'Florida', 'Mountain North']);
-    // One read per WSO (and the blank one), not one per registration.
     expect(fake.reads.count).toBeLessThanOrEqual(5);
   });
 });

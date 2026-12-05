@@ -42,7 +42,6 @@ function ClubMeetsListScreenContent() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isOffline] = useIsOffline();
   const params = useMemo<[string] | null>(() => (club ? [club] : null), [club]);
-  // The club's meets, newest first.
   const {
     data: allMeets,
     isInitialLoading: isLoading,
@@ -55,7 +54,6 @@ function ClubMeetsListScreenContent() {
     initialData: [] as ClubMeet[],
   });
 
-  // Track screen view on mount
   useEffect(() => {
     posthog.capture("screen_viewed", {
       screen_name: "Club Meets List",
@@ -67,7 +65,6 @@ function ClubMeetsListScreenContent() {
     await refresh();
   }, [refresh]);
 
-  // Filter meets based on search query
   const meetQuery = searchQuery.trim();
   const uniqueMeets = meetQuery
     ? allMeets.filter(({ meet }) =>
@@ -77,7 +74,6 @@ function ClubMeetsListScreenContent() {
 
   const handleMeetPress = useCallback(
     (meet: string) => {
-      // Track meet selection
       posthog.capture("club_meet_selected", {
         club_name: club,
         meet_name: meet,
@@ -134,8 +130,6 @@ function ClubMeetsListScreenContent() {
       );
     }
 
-    // The search box is what emptied the list: say so, instead of the
-    // "no meets for this club" state.
     if (uniqueMeets.length === 0 && allMeets.length > 0) {
       return (
         <View style={styles.centerContainer}>

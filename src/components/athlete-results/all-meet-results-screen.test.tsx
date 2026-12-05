@@ -4,12 +4,6 @@ import { act, create } from "react-test-renderer";
 import AllMeetResultsScreen from "@/app/comp-data/all-meet-results";
 import { searchAthletesByName } from "@/lib/database/queries";
 
-/**
- * The debounced athlete search. `performSearch` is an Effect Event, so the
- * debounce effect must re-arm only when the query text changes: re-renders
- * from loading/results state must not fire a second request.
- */
-
 jest.mock("@/components/ui/SubscriptionGate", () => ({
   SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -87,8 +81,6 @@ it("does not search again when the results re-render the screen", async () => {
   await advance(SEARCH_DEBOUNCE_MS);
   expect(JSON.stringify(tree.toJSON())).toContain("John Smith");
 
-  // Loading and results state changes re-rendered the screen; only a new
-  // query may re-arm the debounce timer.
   await advance(SEARCH_DEBOUNCE_MS * 4);
   expect(mockSearch).toHaveBeenCalledTimes(1);
 
@@ -129,8 +121,6 @@ it("drops an earlier response that lands while the new query is still debouncing
   await advance(SEARCH_DEBOUNCE_MS);
   expect(mockSearch).toHaveBeenCalledWith("Smith");
 
-  // The Smith request is still in flight when the query changes, and it
-  // resolves before the Jones request has gone out.
   await type("Jones");
   await advance(SEARCH_DEBOUNCE_MS - 1);
   await act(async () => {

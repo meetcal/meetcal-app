@@ -23,11 +23,7 @@ import { devLog } from "@/lib/logger";
 
 const REMINDERS_DESCRIPTION = "Get notified 1 hour before your sessions";
 
-/**
- * The switch's description. Says reminders may arrive late only when Android
- * has denied exact alarms, and hedges when the permission cannot be read.
- */
-export function remindersDescription(status: ExactAlarmStatus | null): string {
+function remindersDescription(status: ExactAlarmStatus | null): string {
   if (status === "denied") {
     return `${REMINDERS_DESCRIPTION}. Alarms & reminders is off for MeetCal in Android settings, so they may arrive late.`;
   }
@@ -37,8 +33,7 @@ export function remindersDescription(status: ExactAlarmStatus | null): string {
   return REMINDERS_DESCRIPTION;
 }
 
-/** Only a confirmed paid plan counts; "free" and "unknown" do not. */
-export function isSubscribedStatus(status: SubscriptionStatus): boolean {
+function isSubscribedStatus(status: SubscriptionStatus): boolean {
   return status === "quarterly" || status === "lifetime";
 }
 
@@ -55,28 +50,13 @@ export function NotificationSettings({
 }: NotificationSettingsProps) {
   const [isEnabled, setIsEnabled] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  // Auto-enable is a first-run default, not a policy that overrides the user.
-  // It used to fire whenever reminders were off: every visit after the user
-  // turned them off switched them back on, and turning them off on the same
-  // visit re-ran the effect with a stale `handleToggle` that wrote "true"
-  // after the reminders had already been cancelled. Only a key that has never
-  // been written is eligible.
   const [isNeverWritten, setIsNeverWritten] = useState(false);
   const [autoEnableAttempted, setAutoEnableAttempted] = useState(false);
-  // One toggle at a time. A tap that turned reminders off while the
-  // first-run auto-enable still awaited the OS was overwritten when the
-  // auto-enable wrote "true". The ref drops a second call before the
-  // re-render disables the switch.
   const [isToggling, setIsToggling] = useState(false);
   const togglingRef = useRef(false);
   const exactAlarmStatus = useExactAlarmStatus();
 
-  // Fail closed: "unknown" (no cache, no network) is not a subscription, so
-  // it must not auto-enable reminders or trigger the OS permission prompt.
   const isSubscribed = isSubscribedStatus(subscriptionStatus);
-  // What the reminder sync does (`resolveRemindersPolicy`): a subscriber who
-  // never chose gets reminders. Showing only the stored "true" left the
-  // switch off while reminders were being scheduled.
   const effectiveEnabled = isEnabled || isNeverWritten;
 
   useEffect(() => {
@@ -92,8 +72,6 @@ export function NotificationSettings({
         console.error("Error loading notification settings:", error);
         if (!isCancelled) setIsEnabled(false);
       } finally {
-        // `isLoading` gates the auto-enable effect below, so landing it after
-        // unmount would start an OS permission prompt for a gone screen.
         if (!isCancelled) setIsLoading(false);
       }
     };
@@ -103,7 +81,6 @@ export function NotificationSettings({
     };
   }, []);
 
-  // Default reminders on, once, for a subscriber who has never chosen.
   useEffect(() => {
     if (isSubscribed && isNeverWritten && !isLoading && !autoEnableAttempted) {
       devLog(
@@ -112,11 +89,10 @@ export function NotificationSettings({
       setAutoEnableAttempted(true);
       void handleToggle({ auto: true });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps -- turns reminders on once for a subscriber who has never chosen
   }, [isSubscribed, isNeverWritten, isLoading, autoEnableAttempted]);
 
   const requestPermissions = async () => {
-    // Android 13+ shows the prompt only once a channel exists.
     await ensureReminderChannel();
 
     const { status: existingStatus } =
@@ -131,13 +107,6 @@ export function NotificationSettings({
     return finalStatus === "granted";
   };
 
-  /**
-   * A denied OS permission during the first-run auto-enable is the user's
-   * answer. Record it as "off" so the auto-enable never re-runs: it only
-   * fires while the key has never been written, and writing only on success
-   * used to re-prompt (and pop "Permission Required") on every Profile visit.
-   * No alert here: the user did not tap anything.
-   */
   const recordDeclinedAutoEnable = async () => {
     setIsEnabled(false);
     setIsNeverWritten(false);
@@ -157,11 +126,6 @@ export function NotificationSettings({
   };
 
   const toggle = async ({ auto = false }: { auto?: boolean } = {}) => {
-    // 1. Check auth first, for a tap. Not for the first-run default: it only
-    // writes this device's preference, and the guard is still resolving its
-    // cache when this screen mounts. It used to answer `null` there, toast
-    // "Still checking your sign-in" at a user who tapped nothing, and give
-    // up for the visit.
     if (!auto) {
       const authResult = requireAuth({
         feature: "session-reminders",
@@ -173,8 +137,6 @@ export function NotificationSettings({
       }
     }
 
-    // 2. Check subscription. "unknown" is not "free": a subscriber offline
-    // with no cached entitlement was told to upgrade.
     if (subscriptionStatus === "unknown") {
       showToast(premiumPendingToast("unknown"));
       return;
@@ -202,21 +164,15 @@ export function NotificationSettings({
       return;
     }
 
-    // The first-run default turns reminders on; a tap flips what is shown.
     const newEnabledState = auto ? true : !effectiveEnabled;
-    // What a failed write goes back to: the stored value *and* whether it
-    // was ever written, so a failed first-run enable shows the default-on
-    // policy again rather than "off".
     const previous = { enabled: isEnabled, neverWritten: isNeverWritten };
 
     try {
       if (newEnabledState) {
-        // Check if we've shown the initial prompt
         const hasCheckedNotifications = await AsyncStorage.getItem(
           NOTIFICATION_PROMPT_SHOWN_KEY,
         );
 
-        // If we haven't shown the prompt yet, show it and save the state
         if (!hasCheckedNotifications) {
           const permissionGranted = await requestPermissions();
           await AsyncStorage.setItem(NOTIFICATION_PROMPT_SHOWN_KEY, "true");
@@ -225,7 +181,6 @@ export function NotificationSettings({
             return;
           }
         } else {
-          // We've shown the prompt before, but let's check permissions again
           const { status: existingStatus } =
             await Notifications.getPermissionsAsync();
           if (existingStatus !== "granted") {
@@ -249,25 +204,19 @@ export function NotificationSettings({
         }
       }
 
-      // Update the UI state first for better UX
       setIsEnabled(newEnabledState);
       setIsNeverWritten(false);
 
-      // Save it; the reminder sync schedules every saved session's reminder
-      // when this turns on and cancels them when it turns off.
       await setRemindersEnabled(newEnabledState);
-      // Only for a tap: the first-run default must not pop anything.
       if (newEnabledState && !auto) await offerExactAlarmSettingsIfDenied();
     } catch (error) {
       console.error("Error toggling notifications:", error);
-      // The first-run default fails quietly: the user did not tap anything.
       if (!auto) {
         showToast({
           type: "error",
           message: "Failed to update notification settings. Please try again.",
         });
       }
-      // Revert UI state if there was an error
       setIsEnabled(previous.enabled);
       setIsNeverWritten(previous.neverWritten);
     }

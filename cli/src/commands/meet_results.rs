@@ -22,17 +22,9 @@ use crate::{
     },
 };
 
-/// Earlier editions of a meet compared, at most.
 pub(crate) const EDITIONS: i32 = 3;
-/// Lifters in the top-Sinclair table.
 pub(crate) const TOP_SINCLAIR: usize = 10;
 
-/// Show a meet's results and statistics: every result with its Sinclair, the heaviest lifts, the
-/// top Q-points and Sinclair lifters (men and women apart), bomb-outs, make rates by attempt, and
-/// how the meet compares with its previous editions.
-///
-/// A meet held every year under one name (no year in it) has a results edition per year: the
-/// latest is shown, and `--year` picks another.
 #[derive(Parser)]
 #[command(
     name = "meet-results",
@@ -41,22 +33,26 @@ pub(crate) const TOP_SINCLAIR: usize = 10;
   meetcal meet-results "2026 Ohio WSO Championships" --no-history
   meetcal meet-results "Testify Leprechaun Lift-off" --year 2022"#
 )]
+#[command(
+    about = "Show a meet's results and statistics: every result with its Sinclair, the heaviest lifts, the top Q-points and Sinclair lifters (men and women apart), bomb-outs, make rates by attempt, and how the meet compares with its previous editions",
+    long_about = "Show a meet's results and statistics: every result with its Sinclair, the heaviest lifts, the top Q-points and Sinclair lifters (men and women apart), bomb-outs, make rates by attempt, and how the meet compares with its previous editions.\n\nA meet held every year under one name (no year in it) has a results edition per year: the latest is shown, and `--year` picks another."
+)]
 pub struct MeetResultsArgs {
-    /// Meet to search for
+    #[arg(help = "Meet to search for")]
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub name: String,
 
-    /// The edition to show, by year, for a meet held under one name every year (default: the
-    /// latest)
+    #[arg(
+        help = "The edition to show, by year, for a meet held under one name every year (default: the latest)"
+    )]
     #[arg(long, short = 'y', value_parser = crate::utils::filters::parse_year)]
     pub year: Option<i32>,
 
-    /// Skip the comparison with the meet's previous editions (a few lookups)
+    #[arg(help = "Skip the comparison with the meet's previous editions (a few lookups)")]
     #[arg(long)]
     pub no_history: bool,
 }
 
-/// One edition of a meet and its headline numbers.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct EditionSummary {
     pub(crate) meet: String,
@@ -217,9 +213,6 @@ async fn earlier_editions(
     Ok(editions)
 }
 
-/// Other results meet names in the same series as `meet` ([`series_name`]). Only the name ranges
-/// such a name can start in are listed: the earlier years (`2024 …`, `The 2024 …`) and the
-/// series' first letter (`DMV … 2024`, `The DMV …`).
 async fn edition_names(meet: &str, year: i32) -> Result<Vec<String>> {
     let series = series_name(meet);
     if series.is_empty() {
@@ -249,9 +242,6 @@ async fn edition_names(meet: &str, year: i32) -> Result<Vec<String>> {
     Ok(names)
 }
 
-/// How an earlier edition of a meet in `series` can begin: an earlier year, with or without
-/// "The", the series' first letter in either case, with or without "The", or a sponsor word
-/// [`series_name`] drops (`Nike 2024 USA Weightlifting National Championships`).
 fn name_prefixes(series: &str, year: i32) -> Vec<String> {
     let mut prefixes = Vec::new();
     for earlier in year - EDITIONS..year {
@@ -275,9 +265,6 @@ fn name_prefixes(series: &str, year: i32) -> Vec<String> {
     prefixes
 }
 
-/// The first four-digit year in `meet` and its byte offset. Works on bytes, so a name with curly
-/// quotes, accents or emoji never slices inside a character; the year itself is ASCII, so the
-/// offset is a character boundary.
 pub(crate) fn year_in(meet: &str) -> Option<(usize, i32)> {
     let bytes = meet.as_bytes();
     let is_digit_at = |at: Option<usize>| {
@@ -296,20 +283,16 @@ pub(crate) fn year_in(meet: &str) -> Option<(usize, i32)> {
     })
 }
 
-/// A meet's headline numbers.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct MeetSummary {
     pub(crate) athletes: usize,
     pub(crate) bomb_outs: usize,
     pub(crate) average_total: Option<f64>,
     pub(crate) make_rate: Option<f64>,
-    /// The best Sinclair and Q-points score and who scored it, men's and women's apart: each
-    /// gender has its own scale.
     pub(crate) best_sinclair: [Option<(f64, String)>; 2],
     pub(crate) best_qpoints: [Option<(f64, String)>; 2],
 }
 
-/// The genders scores are ranked within, in report order.
 const GENDERS: [Gender; 2] = [Gender::Men, Gender::Women];
 
 pub(crate) fn performances(rows: &[LiftingResults]) -> Vec<Vec<&LiftingResults>> {
@@ -447,7 +430,6 @@ pub(crate) fn report(
 
     let mut heaviest = Table::new();
     heaviest.set_header(vec!["Lift", "Weight", "Athlete", "Division"]);
-    // The heaviest lifts leave out source errors (`stats::plausible`).
     for (label, value) in [
         (
             "Snatch",
@@ -478,9 +460,6 @@ pub(crate) fn report(
         .table("results", meet_table)
         .headed("summary", "SUMMARY", summary_table)
         .headed("heaviest_lifts", "HEAVIEST LIFTS", heaviest);
-    // Men and women score on separate scales, so each is ranked on its own. Q-points skip youth
-    // divisions (USAW scores them with Q-Youth) and carry no Masters age factors (Q-Masters), so
-    // this is not USAW's best-lifter result for those.
     for (score, label, key, heading) in [
         (
             row_qpoints as fn(&LiftingResults) -> Option<f64>,
@@ -625,7 +604,6 @@ mod tests {
         assert_eq!(year_in("KC Weightlifting’s Fall Open"), None);
         assert_eq!(year_in("Women’s Open"), None);
         assert_eq!(year_in("Motor City Summer Slam ‘25"), None);
-        // The offset is in bytes and lands on the year, so slicing around it is safe.
         for (meet, year) in [
             ("Copa Atlético 2026", 2026),
             ("Low Key - Texas ⭐ State Qualifier 2025", 2025),
@@ -647,7 +625,6 @@ mod tests {
             assert!(prefixes.iter().any(|p| p == prefix), "{prefix}");
         }
         assert!(!prefixes.iter().any(|p| p == "2026"));
-        // A sponsor word leading an older edition's name is searched for too.
         let prefixes = name_prefixes(
             &series_name("2025 USA Weightlifting National Championships"),
             2025,
@@ -697,7 +674,6 @@ mod tests {
                 .contains("EARLIER YEARS")
         );
 
-        // Asked for, the table is always exported, even with no earlier editions found.
         let with_history = report(&rows, &editions[0], &editions[1..], &[], true);
         assert_eq!(with_history.to_json()["editions"][0]["meet"], "M");
         assert!(!with_history.to_text().contains("EARLIER YEARS"));

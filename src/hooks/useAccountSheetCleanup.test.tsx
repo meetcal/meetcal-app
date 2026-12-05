@@ -4,7 +4,6 @@ import { act, create } from "react-test-renderer";
 import { clearAccountDeleted } from "@/lib/deleted-accounts";
 import { useAccountSheetCleanup } from "@/hooks/useAccountSheetCleanup";
 
-/** The hook's value, from a component rendering it. */
 async function mount() {
   const current: { value: ReturnType<typeof useAccountSheetCleanup> | null } = { value: null };
   function Probe() {
@@ -30,7 +29,6 @@ describe("useAccountSheetCleanup (#250)", () => {
       ["@saved_sessions_user_2", "[]"],
     ]));
     const sheet = await mount();
-    // Opened from Edit Profile, whose screen also offers "Delete account".
     sheet.opened("user_1");
     await sheet.signedOut();
     expect(await AsyncStorage.getAllKeys()).toEqual(["@saved_sessions_user_2"]);

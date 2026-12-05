@@ -1,18 +1,5 @@
-//
-//  Queries.swift
-//  MeetCal App Intents
-//
-//  Entity queries. Saved sessions come from the App Group mirror (offline,
-//  personal). Meets / athletes / sessions are server-backed via MeetCalAPI —
-//  Apple's recommended pattern for large / changing datasets. Server-backed
-//  queries throw on a network or server failure instead of answering `[]`,
-//  so Siri never reports an outage as "nothing found".
-//
-
 import Foundation
 import AppIntents
-
-// MARK: - SavedSessionQuery (local, enumerable)
 
 struct SavedSessionQuery: EnumerableEntityQuery {
     func allEntities() async throws -> [SavedSessionEntity] {
@@ -32,8 +19,6 @@ struct SavedSessionQuery: EnumerableEntityQuery {
         try await allEntities()
     }
 }
-
-// MARK: - MeetQuery (server-backed string query)
 
 struct MeetQuery: EntityStringQuery {
     func entities(for identifiers: [MeetEntity.ID]) async throws -> [MeetEntity] {
@@ -58,12 +43,8 @@ struct MeetQuery: EntityStringQuery {
     }
 }
 
-// MARK: - AthleteQuery (server-backed string query)
-
 struct AthleteQuery: EntityStringQuery {
     func entities(for identifiers: [AthleteEntity.ID]) async throws -> [AthleteEntity] {
-        // Athlete identifiers are member ids / names; resolve against the
-        // selected meet's roster where possible.
         let meet = SharedStore.selectedMeet
         guard !meet.isEmpty else { return [] }
         let athletes = try await MeetCalAPI.shared.athletes(meet: meet)
@@ -77,13 +58,11 @@ struct AthleteQuery: EntityStringQuery {
         let needle = string.lowercased()
         let meet = SharedStore.selectedMeet
 
-        // Prefer the selected meet's roster (has session/platform info).
         if !meet.isEmpty {
             let athletes = try await MeetCalAPI.shared.athletes(meet: meet)
             let matches = athletes
                 .map { AthleteEntity(api: $0) }
                 .filter { $0.name.lowercased().contains(needle) }
-            // Dedupe by name, preferring the entry that carries session/platform info.
             var best: [String: AthleteEntity] = [:]
             var order: [String] = []
             for match in matches {
@@ -101,8 +80,6 @@ struct AthleteQuery: EntityStringQuery {
             if !deduped.isEmpty { return deduped }
         }
 
-        // Fall back to the global search endpoint, which rejects an empty
-        // query: nothing to search for is "no matches", not a failure.
         guard !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
         let response = try await MeetCalAPI.shared.search(string)
         let names =
@@ -124,17 +101,11 @@ struct AthleteQuery: EntityStringQuery {
     }
 }
 
-// MARK: - SessionQuery (server-backed string query)
-
 struct SessionQuery: EntityStringQuery {
-    /// Session ids encode `meet||sessionNumber||platform` so they can be
-    /// rebuilt from the schedule without extra state.
     static func makeID(meet: String, sessionNumber: Int, platform: String) -> String {
         "\(meet)||\(sessionNumber)||\(platform)"
     }
 
-    /// The meet a session id was built for, or nil for an id not built by
-    /// `makeID`. Read from the right, so a meet name containing `||` survives.
     static func meet(fromID id: String) -> String? {
         let parts = id.components(separatedBy: "||")
         guard parts.count >= 3, Int(parts[parts.count - 2]) != nil else { return nil }
@@ -142,12 +113,6 @@ struct SessionQuery: EntityStringQuery {
         return meet.isEmpty ? nil : meet
     }
 
-    /// Resolves ids against the schedule of the meet each id names, not the
-    /// meet selected in the app now: an id from another meet (a schedule
-    /// asked for by name, a Spotlight item indexed before the user switched
-    /// meets) still resolves. One schedule request per distinct meet, one at
-    /// a time; the meets are never more than the ids the system passed, so
-    /// every valid id resolves rather than a capped few.
     static func sessions(withIDs identifiers: [String]) async throws -> [SessionEntity] {
         var meets: [String] = []
         for id in identifiers {
@@ -157,21 +122,18 @@ struct SessionQuery: EntityStringQuery {
         var found: [SessionEntity] = []
         var firstError: Error?
         for meet in meets {
-            // One meet's failed request doesn't lose the others' sessions.
             do {
                 found += try await sessions(forMeet: meet).filter { wanted.contains($0.id) }
             } catch {
                 firstError = firstError ?? error
             }
         }
-        // Nothing resolved and a request failed: report it rather than "no such sessions".
         if found.isEmpty, let firstError { throw firstError }
         return found
     }
 
     static func sessions(forMeet meet: String) async throws -> [SessionEntity] {
         let rows = try await MeetCalAPI.shared.schedule(meet: meet)
-        // Group by (session_id, platform); join weight classes.
         var grouped: [String: SessionEntity] = [:]
         for row in rows {
             let key = makeID(meet: meet, sessionNumber: row.session_id, platform: row.platform)
@@ -181,7 +143,6 @@ struct SessionQuery: EntityStringQuery {
                     grouped[key] = existing
                 }
             } else {
-                // Times as the app shows them ("2:00 PM"), not as stored.
                 grouped[key] = SessionEntity(
                     id: key,
                     meet: meet,
@@ -194,8 +155,6 @@ struct SessionQuery: EntityStringQuery {
                 )
             }
         }
-        // Day, then session number, then platform, as the API orders them:
-        // a multi-day meet's session 1 on day two comes after day one.
         return grouped.values.sorted { lhs, rhs in
             let lhsDate = lhs.date ?? ""
             let rhsDate = rhs.date ?? ""
@@ -228,8 +187,6 @@ struct SessionQuery: EntityStringQuery {
         return try await Self.sessions(forMeet: meet)
     }
 }
-
-// MARK: - CompDataRowQuery
 
 struct CompDataRowQuery: EnumerableEntityQuery {
     func allEntities() async throws -> [CompDataRowEntity] {

@@ -26,10 +26,6 @@ test("the screenshot marquee can be paused and resumed", async ({ page }) => {
   await expect(pause).toHaveAttribute("aria-pressed", "false");
   expect(await animationState(page)).toEqual({ name: "scroll-screenshots", playState: "running" });
 
-  // Hovering the marquee also pauses it. Keep the pointer on the toggle, off
-  // the marquee: Chromium re-checks hover after the scroll that pressing the
-  // button causes, and its pointer's resting spot (0, 0) is then over the
-  // full-width marquee.
   await pause.hover();
   expect((await animationState(page)).playState).toBe("running");
 

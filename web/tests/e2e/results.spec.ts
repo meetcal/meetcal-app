@@ -19,7 +19,6 @@ const result = (name: string, meet: string) => ({
   adaptive: false,
 });
 
-/** `results:search` for a few athletes: exact names, a "Smith" fallback, and nothing else. */
 async function routeSearch(page: Page) {
   await routeQuery(page, "results:search", (route, args) => {
     const query = String(args.query ?? "");
@@ -85,7 +84,6 @@ test("the Results page follows its URL: links, the header link, searches, back a
   const athleteSearch = page.getByLabel("Athlete", { exact: true });
   await expect(athleteSearch).toHaveValue("Ann Lee");
 
-  // A new search is a new address, so reloading or sharing it shows that athlete.
   await athleteSearch.fill("Bo Kim");
   await athleteSearch.press("Enter");
   await expect(page).toHaveURL(/\/results\?athlete=Bo%20Kim$/);
@@ -99,7 +97,6 @@ test("the Results page follows its URL: links, the header link, searches, back a
   await page.goForward();
   await expect(page.getByText("Results for Bo Kim")).toBeVisible();
 
-  // The header's Results link is an empty search.
   await page.locator('.site-nav a[href="/results"]').dispatchEvent("click");
   await expect(page).toHaveURL(/\/results$/);
   await expect(page.getByText("Enter an athlete name to search.")).toBeVisible();

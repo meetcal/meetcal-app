@@ -82,25 +82,10 @@ export function compareStartTimes(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
-/**
- * Order two meet calendar dates (`Schedule[n].fullDate`, an ISO `YYYY-MM-DD`
- * from the API).
- *
- * The CSV export and the shareable schedule image each sorted these with
- * `new Date(a.date).getTime() - new Date(b.date).getTime()` — the same policy
- * written twice (PoT #9), allocating two `Date`s per comparison, and returning
- * `NaN` for any date the API sends in a shape `Date` cannot parse, which makes
- * the comparator inconsistent and the resulting order arbitrary.
- *
- * ISO calendar dates sort correctly as plain strings, which is also what
- * TigerStyle "explicit vs implicit" asks for: a calendar date is not an
- * instant, so it should never be routed through `Date` just to be compared.
- */
 export function compareCalendarDates(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
-// Re-export from utils/calendar for backwards compatibility
 export { requestCalendarPermissions } from '@/utils/calendar';
 
 export const STARRED_CLUBS_FILTER = 'Favorites';
@@ -139,31 +124,11 @@ export function formatSessionDisplayDate(
       weekday: 'short',
       month: 'short',
       day: 'numeric',
-      // A calendar date, so it is read back in UTC, never the device zone
-      // (a day early or late depending on the offset) nor the meet's (noon
-      // UTC is already the next day from UTC+12, Auckland, eastward).
       timeZone: 'UTC'
     });
   }
-  // Not a `YYYY-MM-DD` calendar date: shown as sent, like the schedule
-  // mapper's day titles. This used to fall back to `new Date(source)`, which
-  // parses text such as the mapped day title "January 15, 2026" as *device*
-  // midnight; read back in UTC that is "Wed, Jan 14" on any device east of
-  // Greenwich.
   return displayDate || fullDate || '';
 }
-
-/**
- * `calculateWeighInTime` deliberately does NOT live here.
- *
- * This module used to carry a line-by-line second copy of `utils/time.ts`'s
- * version — same two-hour lead, same midnight wrap, same 12-hour conversion —
- * differing only in that it rejected 24-hour start times and returned `null`
- * instead of `""`. One weigh-in policy, one implementation: import
- * `calculateWeighInTime` from `@/utils/time`, where `WEIGH_IN_LEAD_HOURS` is
- * declared and the parser also accepts the `HH:MM[:SS]` form the API can
- * return.
- */
 
 export function getAgeCategory(age: number): string {
   if (!Number.isFinite(age) || age <= 0) return 'Unknown';
@@ -177,12 +142,6 @@ export function getAgeCategory(age: number): string {
   return `Masters ${mastersStart}`;
 }
 
-/**
- * The weight classes in an athlete's `weightClass` field, normalized to
- * `NNkg` / `NN+kg`. Start lists write the unlimited class both ways round
- * (`110+` and `+110`); both normalize to `110+kg`, so one option matches
- * either. Anything else (an adaptive "K44", free text) is dropped.
- */
 export function parseWeightClasses(weightClass: string): string[] {
   if (!weightClass) return [];
   const classes = weightClass.split(' / ');
@@ -217,29 +176,14 @@ export function isAthleteSortOption(value: string): value is AthleteSortOption {
   return ATHLETE_SORT_OPTIONS.some((option) => option.value === value);
 }
 
-/** The sorts that order athletes by their bests from the last year. */
 export function isBestLiftSort(sort: string): boolean {
   return sort === 'bestTotal' || sort === 'bestSnatch' || sort === 'bestCJ';
 }
 
-/**
- * Whether picking `value` in pill `id` needs a subscription.
- *
- * Best-lift sorts are premium, as they are in session details: the bests
- * themselves are premium everywhere (the row's "Bests From The Last Year",
- * session details' bests), and a free sort by them would expose the ranking
- * the paywall sells. Entry Total and A-Z stay free.
- */
 export function isPremiumStartListPill(id: string, value: string): boolean {
   return id === 'sort' && isBestLiftSort(value);
 }
 
-/**
- * The sort the list actually applies. A best-lift sort picked while
- * subscribed falls back to A-Z whenever `isSubscribed` is not `true` (the
- * subscription lapsed, or its status is not known yet), instead of showing
- * a premium order.
- */
 export function effectiveStartListSort(
   sort: AthleteSortOption,
   isSubscribed: boolean | null,
@@ -247,7 +191,6 @@ export function effectiveStartListSort(
   return isBestLiftSort(sort) && isSubscribed !== true ? 'alphabetical' : sort;
 }
 
-/** Everything the Start List's search box and filter pills hold. */
 export interface StartListFilters {
   weightClass: string;
   club: string;
@@ -270,7 +213,6 @@ export const DEFAULT_START_LIST_FILTERS: Readonly<StartListFilters> = Object.fre
   search: '',
 });
 
-/** Whether any pill (not the search box) differs from its default. */
 export function hasActiveStartListFilters(filters: StartListFilters): boolean {
   return Boolean(
     filters.weightClass ||
@@ -283,11 +225,6 @@ export function hasActiveStartListFilters(filters: StartListFilters): boolean {
   );
 }
 
-/**
- * The filters after picking `value` in pill `id` ("" is the pill's "all"
- * option). Gender, age group and adaptive change which weight classes are on
- * offer, so picking one of them clears the weight class.
- */
 export function applyStartListPillSelection(
   filters: StartListFilters,
   id: string,
@@ -314,7 +251,6 @@ export function applyStartListPillSelection(
 export const ADAPTIVE_ATHLETES_FILTER = 'Adaptive Athletes';
 export const NON_ADAPTIVE_ATHLETES_FILTER = 'Non-Adaptive Athletes';
 
-/** Whether an athlete passes the Adaptive pill ("" lets everyone through). */
 export function matchesAdaptiveFilter(
   athlete: Pick<LiftResult, 'adaptive'>,
   adaptiveFilter: string,
@@ -330,17 +266,6 @@ export interface WeightClassOptionFilters {
   adaptive: string;
 }
 
-/**
- * The Weight Class pill's options: every class the athletes still in view
- * (after the gender, age-group and adaptive pills) are entered in, lightest
- * first, exactly as the filter matches them.
- *
- * This used to relabel the heaviest class present per gender as a "+" class
- * and drop the real one. Whenever nobody was in the unlimited class (a WSO or
- * local meet, or any age-group filter) the menu offered "110+", which matched
- * nobody, and no "110", so those lifters could not be filtered at all. A "+"
- * option now appears only when the data has a "+" class.
- */
 export function buildWeightClassOptions(
   athletes: readonly LiftResult[],
   filters: WeightClassOptionFilters,
@@ -378,13 +303,11 @@ export const AGE_GROUP_OPTIONS: readonly string[] = [
   'Masters 90+',
 ];
 
-/** The Age Group pill's options: the age groups present, youngest first. */
 export function buildAgeGroupOptions(athletes: readonly LiftResult[]): string[] {
   const present = new Set(athletes.map((athlete) => getAgeCategory(athlete.age)));
   return AGE_GROUP_OPTIONS.filter((ageGroup) => present.has(ageGroup));
 }
 
-/** The WSO pill's options: the athletes' WSOs, trimmed, deduplicated, A-Z. */
 export function buildWsoOptions(athletes: readonly LiftResult[]): string[] {
   return Array.from(
     new Set(
@@ -395,7 +318,6 @@ export function buildWsoOptions(athletes: readonly LiftResult[]): string[] {
   ).sort((a, b) => a.localeCompare(b));
 }
 
-/** Per-athlete values the filters compare against, derived once per roster. */
 export interface NormalizedStartListAthlete {
   athlete: LiftResult;
   weightClasses: string[];
@@ -405,10 +327,6 @@ export interface NormalizedStartListAthlete {
   wso: string;
 }
 
-/**
- * Parses each athlete's filter fields once per roster, so a pill change or a
- * keystroke in the search box re-runs only the comparisons.
- */
 export function normalizeStartListAthletes(
   athletes: readonly LiftResult[],
 ): NormalizedStartListAthlete[] {
@@ -422,7 +340,6 @@ export function normalizeStartListAthletes(
   }));
 }
 
-/** The athletes that pass every pill and the search box, in roster order. */
 export function filterStartListAthletes(
   normalized: readonly NormalizedStartListAthlete[],
   filters: StartListFilters,
@@ -450,10 +367,6 @@ export function filterStartListAthletes(
   return result;
 }
 
-/**
- * The comparator for a Start List sort: highest first for the numeric sorts,
- * A-Z within ties. An athlete with no bests counts as 0, so sorts last.
- */
 export function compareStartListAthletes(
   sort: AthleteSortOption,
   bestsByName: Readonly<Record<string, YearBests | undefined>>,
@@ -472,17 +385,11 @@ export function compareStartListAthletes(
   };
 }
 
-/**
- * The group a shareable schedule (image or CSV) is made for: the picked club,
- * else the picked WSO, else "" (none; the share actions ask for one). The
- * Favorites filter is several clubs, so it is not a group.
- */
 export function getShareGroup(filters: Pick<StartListFilters, 'club' | 'wso'>): string {
   if (filters.club && filters.club !== STARRED_CLUBS_FILTER) return filters.club;
   return filters.wso;
 }
 
-/** A session-number lookup over a meet schedule, built once per schedule. */
 export function buildSessionDetailsLookup(
   schedule: Schedule,
 ): (sessionNumber: number) => SessionDetails | null {
@@ -501,21 +408,12 @@ export function buildSessionDetailsLookup(
   return (sessionNumber) => index.get(sessionNumber) ?? null;
 }
 
-/** A Start List athlete's session date and times; "" for what is not known. */
 export interface AthleteSessionTimes {
-  /** The meet calendar date, `YYYY-MM-DD`. */
   date: string;
   startTime: string;
   weighInTime: string;
 }
 
-/**
- * Where and when `athlete`'s session is: the roster's own schedule row when
- * it came joined with one, otherwise the schedule's row for the athlete's
- * platform. The weigh-in is the platform's published one, else start minus
- * 2 h (`resolveWeighInTime`), as on every other screen. `null` for an athlete
- * with no session.
- */
 export function athleteSessionTimes(
   athlete: LiftResult,
   getSessionDetails: (sessionNumber: number) => SessionDetails | null,
@@ -535,13 +433,6 @@ export function athleteSessionTimes(
   return { date: details.date, ...platformSessionTimes(details, platform) };
 }
 
-/**
- * The session details route params for `athlete`'s session row link. Session
- * details needs only the meet, session and platform (it looks the schedule up
- * itself), so the link always navigates; the date and times go along only
- * when known. It used to do nothing at all when the schedule had no row for
- * the session (not published yet, or the request failed).
- */
 export function athleteSessionLinkParams(
   athlete: LiftResult,
   times: AthleteSessionTimes | null,

@@ -1,7 +1,5 @@
 import { selectDownloadableMeets } from "@/utils/offline";
 
-// The hook body pulls in Clerk/RevenueCat contexts and AsyncStorage; only the
-// pure window selector is under test here.
 jest.mock("@/contexts/SelectedMeetContext", () => ({ useSelectedMeet: jest.fn() }));
 jest.mock("@/contexts/SubscriptionContext", () => ({ useSubscription: jest.fn() }));
 jest.mock("@react-native-async-storage/async-storage", () => ({
@@ -45,9 +43,6 @@ describe("selectDownloadableMeets", () => {
   });
 
   it("crosses a month boundary without drifting a day", () => {
-    // `new Date("2026-07-01T00:00:00")` is local midnight, and the old
-    // comparison mixed that with a local `startOfToday`; the string window is
-    // timezone-independent.
     expect(
       selectDownloadableMeets([meet("2026-07-01", "2026-07-03")], "2026-06-30"),
     ).toHaveLength(1);
