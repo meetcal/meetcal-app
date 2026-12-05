@@ -1,7 +1,7 @@
-import { fetchJson, fetchPdf, fetchText, postJson, retryable, withRetries, type RetryPolicy } from './http';
+import { fetchJson, fetchPdf, fetchText, postJson, throttledOrTransient, withRetries, type RetryPolicy } from './http';
 import { errorMessage } from '../../lib/errors';
 
-export const TRANSIENT_RETRY: RetryPolicy = { attempts: 3, delayMs: (attempt) => 1_000 * attempt, retryIf: retryable };
+export const TRANSIENT_RETRY: RetryPolicy = { attempts: 3, delayMs: (attempt) => 1_000 * attempt, retryIf: throttledOrTransient };
 
 export function gaveUp(url: string, method = 'GET') {
   return (error: unknown, attempts: number) => {
