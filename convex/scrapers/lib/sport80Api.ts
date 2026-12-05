@@ -162,7 +162,7 @@ export class Sport80 {
   ): Promise<Dict[]> {
     const dropped = (error: unknown) => retryDroppedConnections && droppedConnection(error);
     const retry: RetryPolicy = retryDroppedConnections
-      ? { ...TRANSIENT_RETRY, retryIf: (error) => (TRANSIENT_RETRY.retryIf?.(error) ?? true) && Date.now() < deadline }
+      ? { ...TRANSIENT_RETRY, retryIf: (error) => retryable(error) && Date.now() < deadline }
       : ONE_TRY;
     const pending: DateRange[] = [[start, end]];
     const parts: Dict[][] = [];
