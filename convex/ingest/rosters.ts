@@ -136,6 +136,7 @@ export const upsertEntryAthletes = internalMutation({
         const elsewhere = await ctx.db
           .query('athletes')
           .withIndex('by_memberId', (q) => q.eq('memberId', memberId))
+          // oxlint-disable-next-line convex/no-filter-in-query -- reads one member id's few registrations for one held at another meet
           .filter((q) => q.neq(q.field('meet'), meet))
           .first();
         oneOffIds.set(memberId, elsewhere === null);

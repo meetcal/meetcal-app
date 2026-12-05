@@ -82,6 +82,15 @@ describe('findComments', () => {
     expect(commentLines('shell', source)).toEqual([2, 6]);
   });
 
+  it('Shell: quotes inside a command substitution inside double quotes do not hide later comments', () => {
+    const source = [
+      'VERSION="${1:-$(awk -F\'"\' \'/^version = / { print $2 }\' "$ROOT/Cargo.toml")}"',
+      'echo "`printf \'"\'`" # yes',
+      "# it's a comment",
+    ].join('\n');
+    expect(commentLines('shell', source)).toEqual([2, 3]);
+  });
+
   it('Markup and embedded scripts', () => {
     const html = ['<!-- markup -->', '<a href="meetcal://x">x</a>', '<script>', 'const u = "https://x"; // script', '</script>'].join('\n');
     expect(commentLines('html', html)).toEqual([1, 4]);

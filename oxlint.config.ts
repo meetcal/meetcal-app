@@ -110,7 +110,16 @@ const APP_LAYERS_BELOW_THE_UI = ['src/lib/**/*.{ts,tsx}', 'src/utils/**/*.{ts,ts
 const NODE_FILES = ['plugins/**/*.js', 'metro/**/*.js', 'jest/**/*.js', 'targets/**/*.js', '*.config.js', '*.cjs', '.prettierrc.js', 'jest.setup.js'];
 const JEST_FILES = ['jest.setup.js', 'jest/**/*.js', ...TESTS];
 
+const CONVEX_PLUGIN_RULES: DummyRuleMap = {
+  'convex/no-old-registered-function-syntax': 'error',
+  'convex/require-args-validator': 'error',
+  'convex/no-filter-in-query': 'error',
+  'convex/no-top-of-hour-crons': 'error',
+  'convex/no-schema-import-cycle': 'error',
+};
+
 const PRODUCTION_SOURCE_OVERRIDES: OxlintOverride[] = [
+  { files: CONVEX_SOURCE, excludeFiles: ['convex/_generated/**'], rules: CONVEX_PLUGIN_RULES },
   {
     files: [...APP_SOURCE, ...CONVEX_SOURCE],
     excludeFiles: [...TESTS, ...TEST_SUPPORT],

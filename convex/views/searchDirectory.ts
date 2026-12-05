@@ -32,6 +32,7 @@ export const syncResultNames = internalMutation({
         (await ctx.db
           .query('lifting_results')
           .withIndex('by_nameKey_and_date', (q) => q.eq('nameKey', normalizeName(name)))
+          // oxlint-disable-next-line convex/no-filter-in-query -- the index holds the folded name; this keeps the exact spelling within that one key's range
           .filter((q) => q.eq(q.field('name'), name))
           .first()) !== null;
       if (hasResult && !directory.has(name)) {

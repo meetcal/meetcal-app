@@ -13,7 +13,7 @@ const GATE_FILES = /^(?:scripts\/check(?:-lock)?\.ts|scripts\/check\/.*|mise\.to
 
 const APP_ROOTS = /^(?:src|convex|convex-tests|widget|plugins|assets|targets|jest|patches|scripts|metro)\//;
 const APP_FILES =
-  /^(?:package\.json|bun\.lock|bunfig\.toml|tsconfig\.json|babel\.config\.js|metro\.config\.js|app\.config\.js|fingerprint\.config\.js|eas\.json|\.easignore|\.env\.example|jest\.setup\.js|oxlint\.config\.ts|knip\.json|stryker\.config\.mjs|comment-policy\.(?:cjs|d\.cts)|lint-[a-z-]+\.(?:cjs|d\.cts)|\.prettierrc\.js|\.codex\/skills\/review-code-performance-tests\/scripts\/.*)$/;
+  /^(?:package\.json|bun\.lock|bunfig\.toml|tsconfig\.json|babel\.config\.js|metro\.config\.js|app\.config\.js|fingerprint\.config\.js|eas\.json|\.easignore|\.env\.example|jest\.setup\.js|oxlint\.config\.ts|knip\.json|stryker\.config\.mjs|comment-policy\.(?:cjs|d\.cts)|lint-[a-z-]+\.(?:cjs|d\.cts)|\.prettierrc\.js|\.codex\/skills\/[^/]+\/scripts\/.*)$/;
 
 const UNCHECKED_BY_SUITES = /^(?:\.gitignore|\.prettierignore|\.maestro\/.*|\.github\/.*|\.codex\/.*|\.claude\/.*|docs\/.*)$/;
 

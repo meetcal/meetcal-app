@@ -49,6 +49,18 @@ const CORPUS: CorpusEntry[] = [
     clean: "export { formatDate } from '@/utils/dateTime';\n",
   },
   {
+    rule: 'convex/require-args-validator',
+    file: 'convex/corpus/argsValidator.ts',
+    violation: "import { mutation } from '../_generated/server';\nexport const f = mutation({ handler: async (ctx, args: { a: string }) => args.a });\n",
+    clean: "import { v } from 'convex/values';\nimport { mutation } from '../_generated/server';\nexport const f = mutation({ args: { a: v.string() }, handler: async (ctx, args) => args.a });\n",
+  },
+  {
+    rule: 'convex/no-filter-in-query',
+    file: 'convex/corpus/filterInQuery.ts',
+    violation: "declare const ctx: { db: { query(table: string): { filter(f: (q: unknown) => unknown): { first(): unknown } } } };\nexport const row = ctx.db.query('meets').filter(() => true).first();\n",
+    clean: "declare const ctx: { db: { query(table: string): { take(n: number): unknown } } };\nexport const rows = ctx.db.query('meets').take(1);\n",
+  },
+  {
     rule: 'react-jsx-layout/jsx-max-props-per-line',
     file: 'src/components/corpus/Props.tsx',
     violation: 'declare const X: (props: Record<string, number>) => null;\nexport const y = <X a={1} b={2} c={3} d={4} />;\n',

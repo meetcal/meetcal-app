@@ -62,6 +62,7 @@ describe('planChecks', () => {
       'knip.json',
       'scripts/usamw-results.ts',
       '.codex/skills/review-code-performance-tests/scripts/report-coverage-gaps.ts',
+      '.codex/skills/merge-and-deploy/scripts/function-spec-diff.ts',
     ]) {
       expect(suites([path])).toEqual(['app']);
     }

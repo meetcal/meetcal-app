@@ -214,6 +214,7 @@ export const savedSessions = query({
   },
 });
 
+// oxlint-disable-next-line convex/require-args-validator -- the outbox drops a write this handler refuses, but a validator's refusal reaches the app as a bare Server Error it would retry forever
 export const putSavedSession = mutation({
   handler: async (ctx, args: RawArgs) => {
     const sessionId = requiredString(args, 'sessionId');
@@ -289,6 +290,7 @@ export const putSavedSession = mutation({
   },
 });
 
+// oxlint-disable-next-line convex/require-args-validator -- the outbox drops a write this handler refuses, but a validator's refusal reaches the app as a bare Server Error it would retry forever
 export const deleteSavedSession = mutation({
   handler: async (ctx, args: RawArgs) => {
     const sessionId = requiredString(args, 'sessionId');
@@ -309,6 +311,7 @@ export const deleteSavedSession = mutation({
   },
 });
 
+// oxlint-disable-next-line convex/require-args-validator -- the outbox drops a write this handler refuses, but a validator's refusal reaches the app as a bare Server Error it would retry forever
 export const deleteSavedSessions = mutation({
   handler: async (ctx, args: RawArgs) => {
     const meet = optionalString(args, 'meet');
@@ -362,6 +365,7 @@ export const preferences = query({
   },
 });
 
+// oxlint-disable-next-line convex/require-args-validator -- the outbox drops a write this handler refuses, but a validator's refusal reaches the app as a bare Server Error it would retry forever
 export const setAutoUnsave = mutation({
   handler: async (ctx, args: RawArgs) => {
     const enabled = args.enabled;

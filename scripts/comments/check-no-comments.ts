@@ -272,7 +272,42 @@ const skipShellDoubleQuoted = (source: string, start: number): number => {
   while (index < source.length) {
     if (source[index] === '\\') index += 2
     else if (source[index] === '"') return index + 1
+    else if (source.startsWith('$(', index)) index = skipShellCommandSubstitution(source, index + 2)
+    else if (source[index] === '`') index = skipShellBackquoted(source, index + 1)
     else index++
+  }
+  return index
+}
+
+const skipShellBackquoted = (source: string, start: number): number => {
+  let index = start
+  while (index < source.length) {
+    if (source[index] === '\\') index += 2
+    else if (source[index] === '`') return index + 1
+    else index++
+  }
+  return index
+}
+
+const skipShellCommandSubstitution = (source: string, start: number): number => {
+  let depth = 0
+  let index = start
+  while (index < source.length) {
+    const character = source[index]!
+    if (character === '\\') index += 2
+    else if (character === "'") {
+      const end = source.indexOf("'", index + 1)
+      index = end === -1 ? source.length : end + 1
+    } else if (character === '"') index = skipShellDoubleQuoted(source, index + 1)
+    else if (character === '`') index = skipShellBackquoted(source, index + 1)
+    else if (character === '(') {
+      depth++
+      index++
+    } else if (character === ')') {
+      if (depth === 0) return index + 1
+      depth--
+      index++
+    } else index++
   }
   return index
 }

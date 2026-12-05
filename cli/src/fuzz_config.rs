@@ -110,6 +110,26 @@ fn random_seed() -> u64 {
 mod tests {
     use super::*;
 
+    const JS_SEED_POLICY: &str = include_str!("../../jest/fast-check-config.js");
+
+    fn js_constant(name: &str) -> u64 {
+        let line = JS_SEED_POLICY
+            .lines()
+            .find(|line| line.starts_with(&format!("const {name} = ")))
+            .unwrap_or_else(|| panic!("jest/fast-check-config.js has no {name}"));
+        line.trim_start_matches(&format!("const {name} = "))
+            .trim_end_matches(';')
+            .replace('_', "")
+            .parse()
+            .unwrap_or_else(|_| panic!("{name} in jest/fast-check-config.js is not a whole number"))
+    }
+
+    #[test]
+    fn the_gate_seed_and_case_count_equal_the_jest_and_vitest_ones() {
+        assert_eq!(GATE_SEED, js_constant("GATE_SEED"));
+        assert_eq!(u64::from(GATE_RUNS), js_constant("GATE_RUNS"));
+    }
+
     #[test]
     fn the_gate_runs_one_fixed_seed_and_case_count_so_a_rerun_checks_the_same_cases() {
         assert_eq!(runs(None), GATE_RUNS);
