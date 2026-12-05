@@ -108,7 +108,7 @@ export function getOneSignalDeepLink(event: unknown) {
   return value ?? null;
 }
 
-export function isInternalRoutePath(value: unknown): value is string {
+export function isInternalRoutePath(value: unknown): value is Href & string {
   if (typeof value !== 'string') return false;
   if (!value.startsWith('/') || value.startsWith('//')) return false;
   if (value.includes('\\')) return false;
@@ -121,7 +121,7 @@ export function normalizeDeepLinkHref(value: string): Href | null {
   if (!trimmed) return null;
 
   if (trimmed.startsWith("/")) {
-    return isInternalRoutePath(trimmed) ? (trimmed as Href) : null;
+    return isInternalRoutePath(trimmed) ? trimmed : null;
   }
 
   try {
@@ -136,7 +136,7 @@ export function normalizeDeepLinkHref(value: string): Href | null {
         : "";
     const path = `${hostPath}${parsed.pathname || ""}` || "/";
     const href = `${path}${parsed.search}`;
-    return isInternalRoutePath(href) ? (href as Href) : null;
+    return isInternalRoutePath(href) ? href : null;
   } catch {
     return null;
   }

@@ -11,7 +11,7 @@ export interface OriginRouter {
 export const DEFAULT_ORIGIN: Href = "/(tabs)/(index)";
 
 export function originHref(from: unknown): Href | null {
-  return isInternalRoutePath(from) ? (from as Href) : null;
+  return isInternalRoutePath(from) ? from : null;
 }
 
 export function originRouteParam(from: string): string {
