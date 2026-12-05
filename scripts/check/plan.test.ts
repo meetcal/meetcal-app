@@ -50,7 +50,6 @@ describe('planChecks', () => {
       'convex-tests/views.property.test.ts',
       'widget/build.gradle',
       'plugins/ios-app-intents/MeetCalAPI.swift',
-      'jest/fast-check-config.js',
       'package.json',
       'bun.lock',
       'app.config.js',
@@ -73,6 +72,7 @@ describe('planChecks', () => {
     expect(suites(['cli/src/commands/meets.rs'])).toEqual(['cli']);
     expect(suites(['web/src/main.rs', 'cli/Cargo.toml', 'src/utils/time.ts'])).toEqual(['app', 'web', 'cli']);
     expect(suites(['cli/src/fuzz_config.rs'])).toEqual(['web', 'cli']);
+    expect(suites(['jest/fast-check-config.js'])).toEqual(['app', 'web', 'cli']);
   });
 
   it('runs the app, website and CLI suites for a wire fixture, which all three read', () => {

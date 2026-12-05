@@ -233,83 +233,102 @@ const findCFamilyComments = (source: string, syntax: CFamilySyntax, offset = 0):
 
 const shellCommentBoundary = /[\s;&|()]/
 
+class ShellScanner {
+  readonly comments: { start: number; end: number }[] = []
+
+  constructor(private readonly source: string) {}
+
+  scanCode(start: number, closesSubstitution: boolean): number {
+    const { source } = this
+    let index = start
+    let depth = 0
+    while (index < source.length) {
+      const character = source[index]!
+      if (character === '\\') {
+        index += 2
+      } else if (character === '$' && source[index + 1] === "'") {
+        index = this.skipAnsiQuoted(index + 2)
+      } else if (character === "'") {
+        const end = source.indexOf("'", index + 1)
+        index = end === -1 ? source.length : end + 1
+      } else if (character === '"') {
+        index = this.skipDoubleQuoted(index + 1)
+      } else if (character === '`') {
+        index = this.skipBackquoted(index + 1)
+      } else if (character === '#' && (index === 0 || shellCommentBoundary.test(source[index - 1]!))) {
+        const end = endOfLine(source, index)
+        this.comments.push({ start: index, end })
+        index = end
+      } else if (source.startsWith('<<', index) && !source.startsWith('<<<', index)) {
+        index = this.skipHeredoc(index)
+      } else if (closesSubstitution && character === '(') {
+        depth++
+        index++
+      } else if (closesSubstitution && character === ')') {
+        if (depth === 0) return index + 1
+        depth--
+        index++
+      } else {
+        index++
+      }
+    }
+    return index
+  }
+
+  private skipHeredoc(start: number): number {
+    const { source } = this
+    const heredoc = /^<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?/.exec(source.slice(start, start + 80))
+    if (!heredoc) return start + 2
+    const terminator = heredoc[1]!
+    let lineStart = endOfLine(source, start) + 1
+    while (lineStart < source.length) {
+      const lineEnd = endOfLine(source, lineStart)
+      if (source.slice(lineStart, lineEnd).trim() === terminator) return lineEnd
+      lineStart = lineEnd + 1
+    }
+    return source.length
+  }
+
+  private skipDoubleQuoted(start: number): number {
+    const { source } = this
+    let index = start
+    while (index < source.length) {
+      if (source[index] === '\\') index += 2
+      else if (source[index] === '"') return index + 1
+      else if (source.startsWith('$(', index)) index = this.scanCode(index + 2, true)
+      else if (source[index] === '`') index = this.skipBackquoted(index + 1)
+      else index++
+    }
+    return index
+  }
+
+  private skipBackquoted(start: number): number {
+    const { source } = this
+    let index = start
+    while (index < source.length) {
+      if (source[index] === '\\') index += 2
+      else if (source[index] === '`') return index + 1
+      else index++
+    }
+    return index
+  }
+
+  private skipAnsiQuoted(start: number): number {
+    const { source } = this
+    let index = start
+    while (index < source.length) {
+      if (source[index] === '\\') index += 2
+      else if (source[index] === "'") return index + 1
+      else index++
+    }
+    return index
+  }
+}
+
 const findShellComments = (source: string): { start: number; end: number }[] => {
-  const comments: { start: number; end: number }[] = []
-  let index = source.startsWith('#!') ? endOfLine(source, 0) : 0
-  let heredocTerminator: string | null = null
-  while (index < source.length) {
-    if (heredocTerminator !== null) {
-      const lineEnd = endOfLine(source, index)
-      if (source.slice(index, lineEnd).trim() === heredocTerminator) heredocTerminator = null
-      index = lineEnd + 1
-      continue
-    }
-    const character = source[index]!
-    if (character === "'") {
-      const end = source.indexOf("'", index + 1)
-      index = end === -1 ? source.length : end + 1
-    } else if (character === '"') {
-      index = skipShellDoubleQuoted(source, index + 1)
-    } else if (character === '\\') {
-      index += 2
-    } else if (character === '#' && (index === 0 || shellCommentBoundary.test(source[index - 1]!))) {
-      const end = endOfLine(source, index)
-      comments.push({ start: index, end })
-      index = end
-    } else if (source.startsWith('<<', index)) {
-      const heredoc = /^<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?/.exec(source.slice(index, index + 80))
-      if (heredoc) heredocTerminator = heredoc[1]!
-      index = heredoc ? endOfLine(source, index) + 1 : index + 2
-    } else {
-      index++
-    }
-  }
-  return comments
-}
-
-const skipShellDoubleQuoted = (source: string, start: number): number => {
-  let index = start
-  while (index < source.length) {
-    if (source[index] === '\\') index += 2
-    else if (source[index] === '"') return index + 1
-    else if (source.startsWith('$(', index)) index = skipShellCommandSubstitution(source, index + 2)
-    else if (source[index] === '`') index = skipShellBackquoted(source, index + 1)
-    else index++
-  }
-  return index
-}
-
-const skipShellBackquoted = (source: string, start: number): number => {
-  let index = start
-  while (index < source.length) {
-    if (source[index] === '\\') index += 2
-    else if (source[index] === '`') return index + 1
-    else index++
-  }
-  return index
-}
-
-const skipShellCommandSubstitution = (source: string, start: number): number => {
-  let depth = 0
-  let index = start
-  while (index < source.length) {
-    const character = source[index]!
-    if (character === '\\') index += 2
-    else if (character === "'") {
-      const end = source.indexOf("'", index + 1)
-      index = end === -1 ? source.length : end + 1
-    } else if (character === '"') index = skipShellDoubleQuoted(source, index + 1)
-    else if (character === '`') index = skipShellBackquoted(source, index + 1)
-    else if (character === '(') {
-      depth++
-      index++
-    } else if (character === ')') {
-      if (depth === 0) return index + 1
-      depth--
-      index++
-    } else index++
-  }
-  return index
+  const scanner = new ShellScanner(source)
+  scanner.scanCode(source.startsWith('#!') ? endOfLine(source, 0) : 0, false)
+  return scanner.comments
 }
 
 const yamlBlockScalarIndicator = /(?:^|[:\-]\s*)[|>][+-]?\d*\s*$/

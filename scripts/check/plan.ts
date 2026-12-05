@@ -21,6 +21,8 @@ const WIRE_FIXTURES = /^fixtures\/wire\//;
 
 const WEBSITE_TESTS_COMPILE_THE_CLI_FUZZ_CONFIG = 'cli/src/fuzz_config.rs';
 
+const SEED_POLICY_THE_RUST_TESTS_READ = 'jest/fast-check-config.js';
+
 const AUDITED_MANIFESTS: Readonly<Record<Audit, RegExp>> = {
   js: /^(?:package\.json|bun\.lock)$/,
   web: /^web\/Cargo\.(?:toml|lock)$/,
@@ -45,6 +47,10 @@ export function planChecks(paths: readonly string[] | null, all = false): CheckP
       continue;
     }
     if (path === WEBSITE_TESTS_COMPILE_THE_CLI_FUZZ_CONFIG) suites.add('web');
+    if (path === SEED_POLICY_THE_RUST_TESTS_READ) {
+      suites.add('web');
+      suites.add('cli');
+    }
     if (path.startsWith('web/')) suites.add('web');
     else if (path.startsWith('cli/')) suites.add('cli');
     else if (APP_ROOTS.test(path) || APP_FILES.test(path)) suites.add('app');

@@ -3,9 +3,9 @@ name: CLI CI
 on:
   push:
     branches: [main, master]
-    paths: ["cli/**", "convex/**", "fixtures/wire/**", ".github/workflows/cli.yml"]
+    paths: ["cli/**", "convex/**", "fixtures/wire/**", "jest/fast-check-config.js", ".github/workflows/cli.yml"]
   pull_request:
-    paths: ["cli/**", "convex/**", "fixtures/wire/**", ".github/workflows/cli.yml"]
+    paths: ["cli/**", "convex/**", "fixtures/wire/**", "jest/fast-check-config.js", ".github/workflows/cli.yml"]
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:

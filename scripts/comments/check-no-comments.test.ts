@@ -91,6 +91,13 @@ describe('findComments', () => {
     expect(commentLines('shell', source)).toEqual([2, 3]);
   });
 
+  it('Shell: comments, heredocs and ANSI quotes inside a command substitution neither hide nor fake later comments', () => {
+    expect(commentLines('shell', ['X="$(foo # it\'s here', ')"', '# later comment'].join('\n'))).toEqual([1, 3]);
+    expect(commentLines('shell', ['X="$(cat <<EOF', "it's", 'EOF', ')"', '# later comment'].join('\n'))).toEqual([5]);
+    expect(commentLines('shell', ["X=\"$(printf $'a\\'b')\"", '# later comment'].join('\n'))).toEqual([2]);
+    expect(commentLines('shell', ['echo "$(echo "(nested)")" # yes', 'cat <<< "#not" # yes'].join('\n'))).toEqual([1, 2]);
+  });
+
   it('Markup and embedded scripts', () => {
     const html = ['<!-- markup -->', '<a href="meetcal://x">x</a>', '<script>', 'const u = "https://x"; // script', '</script>'].join('\n');
     expect(commentLines('html', html)).toEqual([1, 4]);
