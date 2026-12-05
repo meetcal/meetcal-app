@@ -13,17 +13,17 @@ Apple stops accepting uploads built with an SDK older than iOS 27 in April 2027.
 
 ## Build requirements
 
-- **Xcode 27.1** (ships the iOS 27.1 SDK and the iPhone Duo simulator).
-  On this machine it lives at `/Applications/Xcode copy.app`; Xcode 27.0 is the
-  default `xcode-select` toolchain, so point builds at 27.1 explicitly:
+- **Xcode 27.1 or later** (ships the iOS 27.1+ SDK and the iPhone Duo simulator).
+  The MacBook's default toolchain, `/Applications/Xcode.app`, is Xcode 27.2 with the
+  iOS 27.2 SDK, so a plain build is Duo-optimized:
 
   ```sh
-  export DEVELOPER_DIR="/Applications/Xcode copy.app/Contents/Developer"
   bun run ios --device "<iPhone Duo simulator UDID>"
   ```
 
   Verify the slice you got: the clang invocations should show
-  `-target-sdk-version=27.1` and `iPhoneSimulator27.1.sdk`.
+  `-target-sdk-version=27.2` (or 27.1) and `iPhoneSimulator27.2.sdk`; an SDK below
+  27.1 letterboxes on the inner display.
 
 - **EAS Build cannot do this yet.** The newest iOS image (`latest` →
   `macos-tahoe-26.5-xcode-26.6`) is Xcode 26.6, which is an iOS 26 SDK. A cloud
