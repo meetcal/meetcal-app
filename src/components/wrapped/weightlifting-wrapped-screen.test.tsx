@@ -504,6 +504,7 @@ describe("WeightliftingWrappedScreen search year", () => {
     expect(tree.root.findAllByType(FlatList)).toHaveLength(1);
     expect(texts()).toContain(`BEST OF ${thisYear}`);
     expect(texts()).not.toContain(`BEST OF ${lastYear}`);
+    expect(texts()).toContain(`YOUR ${thisYear} JOURNEY`);
   });
 });
 

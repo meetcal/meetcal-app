@@ -12,12 +12,7 @@ export function MeetJourneySlide({ stats, year, active }: { stats: WrappedStats;
 
   return (
     <View style={wrappedStyles.slideInner}>
-      <Text style={wrappedStyles.slideTopLabel}>
-YOUR
-{year}
-{' '}
-JOURNEY
-</Text>
+      <Text style={wrappedStyles.slideTopLabel}>{`YOUR ${year} JOURNEY`}</Text>
       <View style={styles.journeyCenter}>
         <View style={styles.journeyHero}>
           {active ? (
