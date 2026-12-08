@@ -12,9 +12,30 @@ Releases are published from this repository (`meetcal/meetcal-app`) as `cli-vX.Y
 `.github/workflows/cli-release.yml`. The tag must match the version in `cli/Cargo.toml`, or the
 workflow fails before building.
 
+## The changelog
+
+`CHANGELOG.md` is written as the changes land, not at release time. A pull request that changes the
+CLI's sources (`src/`, apart from the test-only `src/fuzz_config.rs`; `tests/` does not count) adds
+lines under `## Unreleased` at the top of the file, opening that section if the last release closed
+it, in the release sections' style: `### Breaking changes`, `### Added`, `### Changed`, `### Fixed`,
+each entry saying what a user of the CLI sees change. A change no user sees (a refactor, a test
+helper, a lint fix) carries the git trailer `Changelog: none` in one of its commits instead:
+
+```
+Split the meet report into smaller functions
+
+Changelog: none
+```
+
+`scripts/check-cli-changelog.ts branch` enforces this against the branch's merge base with
+`origin/master`; `mise run check` runs it with the CLI suite, and the CLI CI's Changelog job runs it
+on every pull request against the pull request's base commit. The rule itself is
+`scripts/check/cli-changelog.ts`.
+
 ## 1. Bump the version
 
-In `cli/`, set `version` in `Cargo.toml`, add the release to `CHANGELOG.md`, set the tag in
+In `cli/`, set `version` in `Cargo.toml`, rename `CHANGELOG.md`'s `## Unreleased` heading to
+`## X.Y.Z` (its entries are already there: see [The changelog](#the-changelog)), set the tag in
 `README.md`'s `cargo install … --tag cli-vX.Y.Z` line (and the website's copy of it, `CARGO_INSTALL` in
 `web/src/pages/home.rs`, which a web test keeps equal to the README), and run the checks:
 
@@ -34,8 +55,9 @@ git tag cli-v2.1.0
 git push origin cli-v2.1.0
 ```
 
-The workflow first checks that the tagged commit is on `master` and that the tag is the crate's
-version, then runs the tests and `cargo audit` on it; a failure stops the release before anything
+The workflow first checks that the tagged commit is on `master`, that the tag is the crate's
+version and that `CHANGELOG.md` has a `## X.Y.Z` section with at least one entry
+(`scripts/check-cli-changelog.ts release`), then runs the tests and `cargo audit` on it; a failure stops the release before anything
 is built. A release is therefore always of a commit of `master`: a fix for an older line cannot be
 released from a maintenance branch, and ships in the next release from `master` instead. It then builds `darwin-arm64`, `darwin-x64`, `linux-arm64` and
 `linux-x64`, each a `.tar.gz` holding one `meetcal` binary (built stripped, with LTO and one
