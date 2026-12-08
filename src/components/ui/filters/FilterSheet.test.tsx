@@ -1,7 +1,11 @@
 import React from "react";
-import { Modal, Text } from "react-native";
+import { Modal, StyleSheet, Text, View } from "react-native";
 import { act, create } from "react-test-renderer";
 import FilterSheet from "@/components/ui/filters/FilterSheet.ios";
+
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 84, right: 0 }),
+}));
 
 describe("FilterSheet (iOS)", () => {
   it("presents a native page sheet so swipe-down dismisses it", () => {
@@ -27,5 +31,43 @@ describe("FilterSheet (iOS)", () => {
     const json = JSON.stringify(tree.toJSON());
     expect(json).toContain("Club");
     expect(json).toContain("Body");
+  });
+
+  it("keeps the sheet's content clear of the iPhone Duo side band", () => {
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(
+        <FilterSheet visible onClose={jest.fn()} header={<Text>Club</Text>}>
+          <Text>Body</Text>
+        </FilterSheet>,
+      );
+    });
+
+    const sheet = tree.root.findByType(Modal).findAllByType(View)[0];
+    const style = StyleSheet.flatten(sheet?.props.style);
+    expect({ left: style.paddingLeft, right: style.paddingRight }).toEqual({ left: 84, right: 0 });
+  });
+});
+
+const AndroidFilterSheet = jest.requireActual<{ default: typeof FilterSheet }>(
+  "@/components/ui/filters/FilterSheet.tsx",
+).default;
+
+describe("FilterSheet (Android)", () => {
+  it("offsets the sheet from the side band rather than running under it", () => {
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(
+        <AndroidFilterSheet visible onClose={jest.fn()} header={<Text>Club</Text>}>
+          <Text>Body</Text>
+        </AndroidFilterSheet>,
+      );
+    });
+
+    const sheet = tree.root.findAll(
+      (node) => StyleSheet.flatten(node.props.style)?.borderTopLeftRadius === 16,
+    )[0];
+    const style = StyleSheet.flatten(sheet?.props.style);
+    expect({ left: style.left, right: style.right }).toEqual({ left: 84, right: 0 });
   });
 });

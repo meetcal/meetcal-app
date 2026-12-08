@@ -1,6 +1,5 @@
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
-import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 import { OnboardingViewProps } from "@/types/schedule";
 import {
   ensureReminderChannel,
@@ -10,7 +9,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Calendar from "expo-calendar/legacy";
 import * as Notifications from "expo-notifications";
 import React, { useState } from "react";
-import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { devLog } from "@/lib/logger";
 import {
   completeOnboarding,
@@ -18,6 +17,7 @@ import {
   onboardingSkipAction,
 } from "@/lib/onboarding";
 import { BlackAlpha, Palette } from "@/constants/Palette";
+import { AppModal } from "@/components/ui/AppModal";
 
 export { checkOnboardingComplete, resetOnboarding } from "@/lib/onboarding";
 
@@ -155,7 +155,6 @@ function OnboardingPage({ pageCounter }: { pageCounter: number }) {
 
 export function OnboardingView({ visible, onComplete }: OnboardingViewProps) {
   const colors = useAppColors();
-  const screenInsets = useScreenHorizontalInsets();
   const [pageCounter, setPageCounter] = useState(1);
 
   const requestCalendarAccess = async () => {
@@ -220,56 +219,58 @@ export function OnboardingView({ visible, onComplete }: OnboardingViewProps) {
   const isLastPage = pageCounter === ONBOARDING_PAGE_COUNT;
 
   return (
-    <Modal
+    <AppModal
       visible={visible}
       transparent
       animationType="slide"
       onRequestClose={skip}
     >
-      <Pressable style={[styles.modalOverlay, screenInsets]}>
-        <Pressable
-          style={[styles.container, { backgroundColor: colors.card }]}
-          onPress={(e) => e.stopPropagation()}
-        >
-          <OnboardingPage pageCounter={pageCounter} />
-
+      {(screenInsets) => (
+        <Pressable style={[styles.modalOverlay, screenInsets]}>
           <Pressable
-            style={({ pressed }) => [
-              styles.button,
-              pressed && styles.buttonPressed,
-            ]}
-            onPress={() => {
-              if (isLastPage) {
-                void requestPermissions();
-              } else {
-                setPageCounter(prev => prev + 1);
-              }
-            }}
+            style={[styles.container, { backgroundColor: colors.card }]}
+            onPress={(e) => e.stopPropagation()}
           >
-            <ThemedText style={styles.buttonText}>
-              {isLastPage ? "Done" : "Next"}
-            </ThemedText>
-          </Pressable>
+            <OnboardingPage pageCounter={pageCounter} />
 
-          {!isLastPage && (
             <Pressable
               style={({ pressed }) => [
-                styles.skipButton,
+                styles.button,
                 pressed && styles.buttonPressed,
               ]}
-              onPress={skip}
-              accessibilityRole="button"
-              accessibilityLabel="Skip the tour"
-              hitSlop={8}
+              onPress={() => {
+                if (isLastPage) {
+                  void requestPermissions();
+                } else {
+                  setPageCounter(prev => prev + 1);
+                }
+              }}
             >
-              <ThemedText style={[styles.skipButtonText, { color: colors.secondaryText }]}>
-                Skip
+              <ThemedText style={styles.buttonText}>
+                {isLastPage ? "Done" : "Next"}
               </ThemedText>
             </Pressable>
-          )}
+
+            {!isLastPage && (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.skipButton,
+                  pressed && styles.buttonPressed,
+                ]}
+                onPress={skip}
+                accessibilityRole="button"
+                accessibilityLabel="Skip the tour"
+                hitSlop={8}
+              >
+                <ThemedText style={[styles.skipButtonText, { color: colors.secondaryText }]}>
+                  Skip
+                </ThemedText>
+              </Pressable>
+            )}
+          </Pressable>
         </Pressable>
-      </Pressable>
-    </Modal>
+      )}
+    </AppModal>
   );
 }
 

@@ -2,7 +2,6 @@ import { useAppColors } from "@/hooks/useAppColors";
 import React, { useEffect, useMemo, useRef } from "react";
 import {
   Animated,
-  Modal,
   PanResponder,
   Pressable,
   StyleSheet,
@@ -12,6 +11,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isSheetDrag, shouldDismissSheet } from "./filterSheetGesture";
 import { BlackAlpha } from "@/constants/Palette";
+import { AppModal } from "@/components/ui/AppModal";
 
 export interface FilterSheetProps {
   visible: boolean;
@@ -64,40 +64,44 @@ const FilterSheet: React.FC<FilterSheetProps> = ({
   }, [sheetHeight, translateY]);
 
   return (
-    <Modal
+    <AppModal
       visible={visible}
       transparent
       animationType="slide"
       onRequestClose={onClose}
     >
-      <View style={styles.sheetWrapper}>
-        <Pressable style={styles.sheetBackdrop} onPress={onClose} />
-        <Animated.View
-          style={[
-            styles.sheetContent,
-            {
-              backgroundColor: colors.card,
-              top: sheetTopOffset,
-              height: sheetHeight,
-              transform: [{ translateY }],
-            },
-          ]}
-        >
-          <View {...panResponder.panHandlers}>
-            <View style={styles.handleContainer}>
-              <View
-                style={[
-                  styles.handle,
-                  { backgroundColor: colors.borderBottom },
-                ]}
-              />
+      {(screenInsets) => (
+        <View style={styles.sheetWrapper}>
+          <Pressable style={styles.sheetBackdrop} onPress={onClose} />
+          <Animated.View
+            style={[
+              styles.sheetContent,
+              {
+                backgroundColor: colors.card,
+                top: sheetTopOffset,
+                left: screenInsets.paddingLeft,
+                right: screenInsets.paddingRight,
+                height: sheetHeight,
+                transform: [{ translateY }],
+              },
+            ]}
+          >
+            <View {...panResponder.panHandlers}>
+              <View style={styles.handleContainer}>
+                <View
+                  style={[
+                    styles.handle,
+                    { backgroundColor: colors.borderBottom },
+                  ]}
+                />
+              </View>
+              {header}
             </View>
-            {header}
-          </View>
-          {children}
-        </Animated.View>
-      </View>
-    </Modal>
+            {children}
+          </Animated.View>
+        </View>
+      )}
+    </AppModal>
   );
 };
 

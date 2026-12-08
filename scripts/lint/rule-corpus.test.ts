@@ -43,6 +43,24 @@ const CORPUS: CorpusEntry[] = [
     clean: 'declare const query: { collect(): Promise<unknown[]>; take(n: number): Promise<unknown[]> };\nexport const rows = query.take(10);\n',
   },
   {
+    rule: 'eslint/no-restricted-imports',
+    file: 'src/components/corpus/sheet.tsx',
+    violation: 'import { Modal } from "react-native";\nexport { Modal };\n',
+    clean: 'import { AppModal } from "@/components/ui/AppModal";\nimport { View } from "react-native";\nexport { AppModal, View };\n',
+  },
+  {
+    rule: 'eslint/no-restricted-imports',
+    file: 'src/components/corpus/defaultSheet.tsx',
+    violation: 'import ReactNative from "react-native";\nexport const Sheet = ReactNative.Modal;\n',
+    clean: 'import { AppModal } from "@/components/ui/AppModal";\nimport { View } from "react-native";\nexport { AppModal, View };\n',
+  },
+  {
+    rule: 'eslint/no-restricted-imports',
+    file: 'src/components/corpus/deepSheet.tsx',
+    violation: 'import Modal from "react-native/Libraries/Modal/Modal";\nexport { Modal };\n',
+    clean: 'import { AppModal } from "@/components/ui/AppModal";\nimport { View } from "react-native";\nexport { AppModal, View };\n',
+  },
+  {
     rule: 'meetcal-colors/no-color-literal',
     file: 'src/components/corpus/iconColor.tsx',
     violation: 'export const iconColor = "#FFB340";\nexport const overlay = `rgba(0,0,0,${0.4})`;\n',

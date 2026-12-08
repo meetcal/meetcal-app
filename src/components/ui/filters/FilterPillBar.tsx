@@ -4,7 +4,6 @@ import { useAppColors } from "@/hooks/useAppColors";
 import React, { useCallback, useRef, useState } from "react";
 import {
   LayoutRectangle,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -20,6 +19,7 @@ import {
 } from "./FilterPillButton";
 import type { FilterPillBarProps, PillFilterConfig } from "./FilterPillTypes";
 import { Palette } from "@/constants/Palette";
+import { AppModal } from "@/components/ui/AppModal";
 
 type AnchoredMenu = {
   config: PillFilterConfig;
@@ -112,54 +112,58 @@ const FilterPillBar: React.FC<FilterPillBarProps> = ({
         ))}
       </ScrollView>
 
-      <Modal
+      <AppModal
         visible={activeMenu !== null}
         transparent
         animationType="fade"
         onRequestClose={() => setActiveMenu(null)}
       >
-        <Pressable
-          style={styles.menuBackdrop}
-          onPress={() => setActiveMenu(null)}
-        />
-        {activeMenu && menuPosition && (
-          <View
-            style={[
-              styles.menu,
-              {
-                top: menuPosition.top,
-                left: menuPosition.left,
-                width: MENU_WIDTH,
-                maxHeight: menuPosition.maxHeight,
-                backgroundColor: colors.card,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <ScrollView
-              bounces={false}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-            >
-              {activeMenu.config.allOptionLabel !== undefined && (
-                <MenuRow
-                  label={activeMenu.config.allOptionLabel}
-                  selected={activeMenu.config.value === ""}
-                  onPress={() => handleMenuSelect("")}
-                />
-              )}
-              {activeMenu.config.options.map((option) => (
-                <MenuRow
-                  key={option.value}
-                  label={option.label}
-                  selected={activeMenu.config.value === option.value}
-                  onPress={() => handleMenuSelect(option.value)}
-                />
-              ))}
-            </ScrollView>
-          </View>
+        {() => (
+          <>
+            <Pressable
+              style={styles.menuBackdrop}
+              onPress={() => setActiveMenu(null)}
+            />
+            {activeMenu && menuPosition && (
+              <View
+                style={[
+                  styles.menu,
+                  {
+                    top: menuPosition.top,
+                    left: menuPosition.left,
+                    width: MENU_WIDTH,
+                    maxHeight: menuPosition.maxHeight,
+                    backgroundColor: colors.card,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <ScrollView
+                  bounces={false}
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                >
+                  {activeMenu.config.allOptionLabel !== undefined && (
+                    <MenuRow
+                      label={activeMenu.config.allOptionLabel}
+                      selected={activeMenu.config.value === ""}
+                      onPress={() => handleMenuSelect("")}
+                    />
+                  )}
+                  {activeMenu.config.options.map((option) => (
+                    <MenuRow
+                      key={option.value}
+                      label={option.label}
+                      selected={activeMenu.config.value === option.value}
+                      onPress={() => handleMenuSelect(option.value)}
+                    />
+                  ))}
+                </ScrollView>
+              </View>
+            )}
+          </>
         )}
-      </Modal>
+      </AppModal>
     </>
   );
 };
