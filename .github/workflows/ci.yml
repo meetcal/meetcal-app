@@ -3,9 +3,9 @@ name: CI
 on:
   push:
     branches: [main, master]
-    paths-ignore: ["web/**", "cli/**", ".github/workflows/web.yml", ".github/workflows/cli.yml", ".github/workflows/cli-release.yml"]
+    paths: ["**", "!web/**", "!cli/**", "!.github/workflows/web.yml", "!.github/workflows/cli.yml", "!.github/workflows/cli-release.yml", "web/src/utils/api/catalog.rs", "web/src/utils/api/meet_submissions.rs", "web/src/pages/comp_data/ranking_divisions.json", "cli/src/utils/access.rs", "cli/tests/fixtures/scores.json"]
   pull_request:
-    paths-ignore: ["web/**", "cli/**", ".github/workflows/web.yml", ".github/workflows/cli.yml", ".github/workflows/cli-release.yml"]
+    paths: ["**", "!web/**", "!cli/**", "!.github/workflows/web.yml", "!.github/workflows/cli.yml", "!.github/workflows/cli-release.yml", "web/src/utils/api/catalog.rs", "web/src/utils/api/meet_submissions.rs", "web/src/pages/comp_data/ranking_divisions.json", "cli/src/utils/access.rs", "cli/tests/fixtures/scores.json"]
   workflow_dispatch:
 
 concurrency:

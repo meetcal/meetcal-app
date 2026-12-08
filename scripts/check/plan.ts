@@ -11,17 +11,60 @@ const allChecks = (reason: string): CheckPlan => ({ suites: [...CHECK_SUITES], a
 
 const GATE_FILES = /^(?:scripts\/check(?:-lock)?\.ts|scripts\/check\/.*|mise\.toml)$/;
 
-const APP_ROOTS = /^(?:src|convex|convex-tests|widget|plugins|assets|targets|jest|patches|scripts|metro)\//;
-const APP_FILES =
-  /^(?:package\.json|bun\.lock|bunfig\.toml|tsconfig\.json|babel\.config\.js|metro\.config\.js|app\.config\.js|fingerprint\.config\.js|eas\.json|\.easignore|\.env\.example|jest\.setup\.js|oxlint\.config\.ts|knip\.json|stryker\.config\.mjs|comment-policy\.(?:cjs|d\.cts)|lint-[a-z-]+\.(?:cjs|d\.cts)|\.prettierrc\.js|\.codex\/skills\/[^/]+\/scripts\/.*)$/;
+const APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI = [
+  'web/src/utils/api/catalog.rs',
+  'web/src/utils/api/meet_submissions.rs',
+  'web/src/pages/comp_data/ranking_divisions.json',
+  'cli/src/utils/access.rs',
+  'cli/tests/fixtures/scores.json',
+];
+
+const THE_CLI_CHANGELOG_CHECK = ['scripts/check-cli-changelog.ts', 'scripts/check/cli-changelog.ts'];
+
+const RUST_TESTS_READ_FROM_THE_APP = ['convex/**', 'fixtures/wire/**', 'jest/fast-check-config.js'];
+
+export const SUITE_INPUTS: Readonly<Record<Suite, readonly string[]>> = {
+  app: [
+    ...['src', 'convex', 'convex-tests', 'widget', 'plugins', 'assets', 'targets', 'jest', 'patches', 'scripts', 'metro'].map((root) => `${root}/**`),
+    'fixtures/wire/**',
+    'package.json',
+    'bun.lock',
+    'bunfig.toml',
+    'tsconfig.json',
+    'babel.config.js',
+    'metro.config.js',
+    'app.config.js',
+    'fingerprint.config.js',
+    'eas.json',
+    '.easignore',
+    '.env.example',
+    'jest.setup.js',
+    'oxlint.config.ts',
+    'knip.json',
+    'stryker.config.mjs',
+    'comment-policy.cjs',
+    'comment-policy.d.cts',
+    'lint-*.cjs',
+    'lint-*.d.cts',
+    '.prettierrc.js',
+    '.codex/skills/*/scripts/**',
+    ...APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI,
+  ],
+  web: ['web/**', ...RUST_TESTS_READ_FROM_THE_APP, 'src/lib/meet-submission.ts', 'cli/README.md', 'cli/src/fuzz_config.rs'],
+  cli: ['cli/**', ...RUST_TESTS_READ_FROM_THE_APP, ...THE_CLI_CHANGELOG_CHECK],
+};
+
+const escapeRegExp = (text: string) => text.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+
+const globPattern = (glob: string) => new RegExp(`^${glob.split('**').map((part) => part.split('*').map(escapeRegExp).join('[^/]*')).join('.*')}$`);
+
+export const matchesGlob = (path: string, glob: string) => globPattern(glob).test(path);
+
+const SUITE_PATTERNS = CHECK_SUITES.map((suite) => ({ suite, patterns: SUITE_INPUTS[suite].map(globPattern) }));
+
+const suitesReading = (path: string) => SUITE_PATTERNS.filter(({ patterns }) => patterns.some((pattern) => pattern.test(path))).map(({ suite }) => suite);
 
 const UNCHECKED_BY_SUITES = /^(?:\.gitignore|\.prettierignore|\.maestro\/.*|\.github\/.*|\.codex\/.*|\.claude\/.*|docs\/.*)$/;
-
-const WIRE_FIXTURES = /^fixtures\/wire\//;
-
-const WEBSITE_TESTS_COMPILE_THE_CLI_FUZZ_CONFIG = 'cli/src/fuzz_config.rs';
-
-const SEED_POLICY_THE_RUST_TESTS_READ = 'jest/fast-check-config.js';
 
 const AUDITED_MANIFESTS: Readonly<Record<Audit, RegExp>> = {
   js: /^(?:package\.json|bun\.lock)$/,
@@ -29,7 +72,7 @@ const AUDITED_MANIFESTS: Readonly<Record<Audit, RegExp>> = {
   cli: /^cli\/Cargo\.(?:toml|lock)$/,
 };
 
-const isDocumentation = (path: string) => /\.md$/i.test(path);
+const isDocumentation = (path: string) => /\.md$/i.test(path) && !CHECK_SUITES.some((suite) => SUITE_INPUTS[suite].includes(path));
 
 export function planChecks(paths: readonly string[] | null, all = false): CheckPlan {
   if (all) return allChecks('Explicit full run');
@@ -42,20 +85,9 @@ export function planChecks(paths: readonly string[] | null, all = false): CheckP
     comments = true;
     if (GATE_FILES.test(path)) return allChecks(`The gate or its toolchain changed: ${path}`);
     for (const audit of AUDITS) if (AUDITED_MANIFESTS[audit].test(path)) audits.add(audit);
-    if (WIRE_FIXTURES.test(path)) {
-      for (const suite of CHECK_SUITES) suites.add(suite);
-      continue;
-    }
-    if (path === WEBSITE_TESTS_COMPILE_THE_CLI_FUZZ_CONFIG) suites.add('web');
-    if (path === SEED_POLICY_THE_RUST_TESTS_READ) {
-      suites.add('web');
-      suites.add('cli');
-    }
-    if (path.startsWith('web/')) suites.add('web');
-    else if (path.startsWith('cli/')) suites.add('cli');
-    else if (APP_ROOTS.test(path) || APP_FILES.test(path)) suites.add('app');
-    else if (UNCHECKED_BY_SUITES.test(path)) continue;
-    else return allChecks(`Unclassified input: ${path}`);
+    const reading = suitesReading(path);
+    if (reading.length === 0 && !UNCHECKED_BY_SUITES.test(path)) return allChecks(`Unclassified input: ${path}`);
+    for (const suite of reading) suites.add(suite);
   }
   return {
     suites: CHECK_SUITES.filter((suite) => suites.has(suite)),
