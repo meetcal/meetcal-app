@@ -116,6 +116,7 @@ describe('checkSteps', () => {
       'Doc references',
       'App lint',
       'App typecheck',
+      'Convex API types',
       'Convex typecheck',
       'Unused exports',
       'Chaos coverage',

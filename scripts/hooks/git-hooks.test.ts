@@ -7,6 +7,7 @@ import {
   meetcalHookBlock,
   parseLintScript,
   pushIncludesCommit,
+  stagedConvexApiSteps,
   stagedLintSteps,
   withMeetcalHook,
 } from './git-hooks';
@@ -33,6 +34,7 @@ describe('the hook steps', () => {
       'Doc references',
       'App lint',
       'App typecheck',
+      'Convex API types',
       'Convex typecheck',
       'Unused exports',
       'Chaos coverage',
@@ -89,5 +91,13 @@ describe('pushIncludesCommit', () => {
     expect(pushIncludesCommit(`refs/heads/x ${head} refs/heads/x ${'b'.repeat(40)}\n`, head)).toBe(true);
     expect(pushIncludesCommit(`refs/heads/y ${'c'.repeat(40)} refs/heads/y ${'b'.repeat(40)}\n`, head)).toBe(false);
     expect(pushIncludesCommit(`(delete) ${'0'.repeat(40)} refs/heads/x ${head}\n`, head)).toBe(false);
+  });
+});
+
+describe('the staged Convex API types', () => {
+  it('rewrites and stages the generated module list when a commit touches a Convex source', () => {
+    expect(stagedConvexApiSteps(['src/a.ts', 'convex/_generated/api.d.ts'])).toEqual([]);
+    const [step] = stagedConvexApiSteps(['convex/lib/sortKeys.ts']);
+    expect(step?.command).toEqual(['bun', 'scripts/convex-api-types.ts', '--write', '--stage']);
   });
 });

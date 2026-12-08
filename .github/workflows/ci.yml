@@ -39,6 +39,9 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
+      - name: Convex API types
+        run: bun scripts/convex-api-types.ts
+
       - name: Convex typecheck
         run: bun run typecheck:convex
 
