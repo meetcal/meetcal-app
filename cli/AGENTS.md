@@ -32,6 +32,7 @@ The repository root's `AGENTS.md` applies here too: its hard rules (worktrees, n
 | `tests/` | Integration tests: argument parsing and help per command, and, against a local HTTP server (`tests/support/`), the retry policy, the access pass and `login`/`logout` |
 | `scripts/build-release.sh` | Local release builds, for smoke testing |
 | `scripts/check-size.sh` | The release binary's and its tarball's size budgets (Linux x64), checked by CI and by the release workflow before upload; raising a budget is an edit here in the pull request that needs it |
+| `scripts/bump-version.sh` | Sets the release version in `Cargo.toml` and every copy of it (the lockfile, the README's install line, the website's home page and its shell); `mise run bump-version -- X.Y.Z` runs it |
 | `scripts/homebrew-formula.sh` | Writes the Homebrew tap's formula from a release's version and `SHA256SUMS`; the release workflow runs it |
 | `docs/` | [architecture.md](docs/architecture.md), [testing.md](docs/testing.md), [releasing.md](docs/releasing.md) |
 
@@ -73,7 +74,7 @@ CI (`.github/workflows/cli.yml` at the root) runs `cargo fmt --check`, `clippy -
 - Answer types are `serde` structs. A field that some answers lack (start-list rows carry no meet) is `#[serde(default)]` or an `Option`; free-form values from the data (platform names) are `String`, not enums.
 - Keep network code out of report logic: commands fetch, then call pure functions (stats, comparisons, meet matching) that tests can drive with fixture rows.
 - Errors are `anyhow` with context naming the query or the input; a user-facing failure says what to try (`bail!("No athletes found for WSO ...")`).
-- `--version` comes from `Cargo.toml`: bump the version there, never in clap.
+- `--version` comes from `Cargo.toml`: bump it with `mise run bump-version -- X.Y.Z`, never in clap or by hand.
 - A new premium Convex function goes in `PREMIUM_FUNCTIONS` (`src/utils/access.rs`) as well as the server's and the website's lists, and a premium action in `PREMIUM_ACTIONS` and the server's; keep each a plain `&[&str]` array literal. The saved login's token goes to `accessPass:pass`, `entitlements:refresh` and `apiTokens:revoke` only, never to a data read.
 - Commands never prompt or open a browser: `login` must work with no terminal (SSH, servers, agents). Its prose goes to stderr.
 
