@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { changedPaths, headCommit, stagedPaths } from '../check/change-scope';
 import { checkSteps, planChecks, type CheckStep } from '../check/plan';
-import { hookGateSteps, isGitHookStage, pushIncludesCommit, stagedLintSteps, type GitHookStage } from './git-hooks';
+import { hookGateSteps, isGitHookStage, pushIncludesCommit, stagedConvexApiSteps, stagedLintSteps, type GitHookStage } from './git-hooks';
 
 const ROOT = join(__dirname, '..', '..');
 
@@ -23,7 +23,7 @@ const hookSteps = (stage: GitHookStage): CheckStep[] | null => {
   const gateSteps = hookGateSteps(stage, checkSteps(planChecks(paths)));
   if (stage === 'pre-push') return gateSteps;
   const present = paths.filter((path) => existsSync(join(ROOT, path)));
-  return [...stagedLintSteps(present, lintScript()), ...gateSteps];
+  return [...stagedConvexApiSteps(paths), ...stagedLintSteps(present, lintScript()), ...gateSteps];
 };
 
 const runStep = (step: CheckStep): number | string => {
