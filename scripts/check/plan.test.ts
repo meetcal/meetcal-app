@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { checkSteps, LOCAL_GATE_TEST_TIMEOUT_MS, planChecks, type CheckPlan } from './plan';
+import { CHECK_SUITES, checkSteps, LOCAL_GATE_TEST_TIMEOUT_MS, planChecks, SUITE_INPUTS, type CheckPlan } from './plan';
 import { itemAt } from '@/test-support/checked-access';
 
 const suites = (paths: string[]) => planChecks(paths).suites;
@@ -72,6 +72,11 @@ describe('planChecks', () => {
     expect(suites(['web/src/main.rs', 'cli/Cargo.toml', 'src/utils/time.ts'])).toEqual(['app', 'web', 'cli']);
     expect(suites(['cli/src/fuzz_config.rs'])).toEqual(['web', 'cli']);
     expect(suites(['jest/fast-check-config.js'])).toEqual(['app', 'web', 'cli']);
+  });
+
+  it('names each Markdown input by its exact path, since documentation is skipped unless the table lists the file', () => {
+    const markdownGlobs = CHECK_SUITES.flatMap((suite) => SUITE_INPUTS[suite]).filter((input) => /\.md$/i.test(input) && /[*?{[]/.test(input));
+    expect(markdownGlobs).toEqual([]);
   });
 
   it('runs every suite whose tests read a file, wherever the file lives', () => {
