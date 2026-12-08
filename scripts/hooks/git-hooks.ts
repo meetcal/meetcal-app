@@ -1,4 +1,4 @@
-import type { CheckStep } from '../check/plan';
+import { CONVEX_API_TYPES_STEP, type CheckStep } from '../check/plan';
 
 export const GIT_HOOK_STAGES = ['pre-commit', 'pre-push'] as const;
 export type GitHookStage = (typeof GIT_HOOK_STAGES)[number];
@@ -6,7 +6,7 @@ export const isGitHookStage = (value: string | undefined): value is GitHookStage
   GIT_HOOK_STAGES.some((stage) => stage === value);
 
 const PRE_COMMIT_GATE_STEPS = ['Comments', 'Website format', 'CLI format'];
-const PRE_PUSH_ONLY_GATE_STEPS = ['App lint', 'App typecheck', 'Convex typecheck', 'Unused exports', 'Chaos coverage'];
+const PRE_PUSH_ONLY_GATE_STEPS = ['App lint', 'App typecheck', 'Convex API types', 'Convex typecheck', 'Unused exports', 'Chaos coverage'];
 
 export const HOOK_GATE_STEPS: Readonly<Record<GitHookStage, ReadonlySet<string>>> = {
   'pre-commit': new Set(PRE_COMMIT_GATE_STEPS),
@@ -56,6 +56,13 @@ export const stagedLintSteps = (stagedPaths: readonly string[], lintScript: stri
     },
   ];
 };
+
+const CONVEX_SOURCE = /^convex\/(?!_generated\/)/;
+
+export const stagedConvexApiSteps = (stagedPaths: readonly string[]): CheckStep[] =>
+  stagedPaths.some((path) => CONVEX_SOURCE.test(path))
+    ? [{ name: 'Convex API types', command: [...CONVEX_API_TYPES_STEP.command, '--write', '--stage'] }]
+    : [];
 
 export const HOOK_RUNNER_PATH = 'scripts/hooks/run-git-hook.ts';
 const BLOCK_START = '# >>> meetcal git hook';

@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { diskConvexModuleFiles } from './convex-api-types';
 
 export const CONVEX_DIR = 'convex';
 export const CHAOS_DIR = 'convex-tests/chaos';
@@ -7,10 +8,8 @@ export const CHAOS_WORLD_PATH = `${CHAOS_DIR}/world.ts`;
 export const CHAOS_COVERAGE_EXEMPTIONS_PATH = 'scripts/chaos-coverage-exemptions.json';
 export const CHAOS_SUITE = /\.chaos\.integration\.test\.ts$/;
 export const CHAOS_COVERAGE_BACKLOG_REASON = 'No chaos suite drives it yet';
-export const MAX_CONVEX_SOURCES = 2_000;
 export const MAX_CHAOS_SOURCES = 200;
 
-const SKIPPED_CONVEX_DIRS: ReadonlySet<string> = new Set(['_generated', 'node_modules']);
 const MUTATION_EXPORT = /^export const ([A-Za-z_$][\w$]*)\s*=\s*(?:internalMutation|mutation)\s*\(/gm;
 const MODULE_REEXPORT = /^export \* from ['"]\.\/([\w/.-]+?)(?:\.ts)?['"];?$/gm;
 const FUNCTION_REFERENCE = /\b(?:api|internal)((?:\s*\.\s*[A-Za-z_$][\w$]*)+)/g;
@@ -35,13 +34,10 @@ const listFiles = (root: string, dir: string, keep: (path: string) => boolean, l
   return found;
 };
 
-const isConvexModule = (path: string) => path.endsWith('.ts') && !path.endsWith('.d.ts') && !path.endsWith('.test.ts');
-
 export const convexSources = (root: string): ConvexSource[] =>
-  listFiles(root, CONVEX_DIR, isConvexModule, MAX_CONVEX_SOURCES, SKIPPED_CONVEX_DIRS).map((path) => ({
-    module: relative(CONVEX_DIR, path).replace(/\.ts$/, ''),
-    text: readFileSync(join(root, path), 'utf8'),
-  }));
+  diskConvexModuleFiles(root)
+    .filter((file) => file.path.endsWith('.ts'))
+    .map((file) => ({ module: relative(CONVEX_DIR, file.path).replace(/\.ts$/, ''), text: file.text }));
 
 const reexportedModules = (source: ConvexSource): string[] => {
   const dir = source.module.includes('/') ? source.module.slice(0, source.module.lastIndexOf('/') + 1) : '';
