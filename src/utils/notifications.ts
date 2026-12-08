@@ -5,6 +5,7 @@ import { Platform } from 'react-native';
 
 import { createSessionDetailsDeepLink } from '@/utils/deepLinks';
 import { devLog } from '@/lib/logger';
+import { Palette } from '@/constants/Palette';
 
 export const NOTIFICATION_ENABLED_KEY = '@notification_enabled';
 
@@ -24,7 +25,7 @@ export function ensureReminderChannel(): Promise<void> {
       name: ANDROID_NOTIFICATION_CHANNEL_NAME,
       importance: AndroidImportance.MAX,
       vibrationPattern: [0, 250, 250, 250],
-      lightColor: '#FF231F7C',
+      lightColor: Palette.reminderNotificationLight,
     },
   ).then(
     () => undefined,

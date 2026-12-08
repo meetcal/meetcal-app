@@ -2,6 +2,7 @@ import { Radius, Spacing, Type } from "@/constants/Layout";
 import { useAppColors } from "@/hooks/useAppColors";
 import { lightImpact } from "@/lib/haptics";
 import React from "react";
+import { Palette } from "@/constants/Palette";
 import {
   ActivityIndicator,
   Pressable,
@@ -139,7 +140,7 @@ function getVariantColors(
     case "destructive":
       return {
         backgroundColor: colors.danger,
-        textColor: "#FFFFFF",
+        textColor: Palette.white,
         borderColor: "transparent",
         borderWidth: 0,
       };
@@ -147,7 +148,7 @@ function getVariantColors(
     default:
       return {
         backgroundColor: colors.link,
-        textColor: "#FFFFFF",
+        textColor: Palette.white,
         borderColor: "transparent",
         borderWidth: 0,
       };

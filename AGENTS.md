@@ -121,6 +121,7 @@ Run `mise run check` before opening or updating a PR. It runs only the suites th
 | Gate | Command | Pass when |
 |---|---|---|
 | Comments | `bun scripts/comments/run-comment-check.ts` | Exit 0 |
+| Doc references | `bun scripts/check/doc-refs.ts` | Exit 0 |
 | Lint | `bun run lint` | Exit 0 |
 | Unused exports | `bun run test:exports` | Exit 0 |
 | Typecheck | `bun run typecheck` | Exit 0 |

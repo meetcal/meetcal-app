@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openApp } from "./support/app";
 
 const track = ".screenshot-track";
 
@@ -10,7 +11,7 @@ async function animationState(page: import("@playwright/test").Page) {
 }
 
 test("the screenshot marquee loads small, lazy images", async ({ page }) => {
-  await page.goto("/");
+  await openApp(page, "/");
   const images = page.locator(".screenshot-set img");
   await expect(images).toHaveCount(20);
   for (const image of await images.all()) {
@@ -21,7 +22,7 @@ test("the screenshot marquee loads small, lazy images", async ({ page }) => {
 });
 
 test("the screenshot marquee can be paused and resumed", async ({ page }) => {
-  await page.goto("/");
+  await openApp(page, "/");
   const pause = page.getByRole("button", { name: "Pause preview" });
   await expect(pause).toHaveAttribute("aria-pressed", "false");
   expect(await animationState(page)).toEqual({ name: "scroll-screenshots", playState: "running" });
@@ -41,7 +42,7 @@ test("the screenshot marquee can be paused and resumed", async ({ page }) => {
 
 test("hovering the screenshot marquee pauses it", async ({ page, isMobile }) => {
   test.skip(isMobile, "Phones have no hover");
-  await page.goto("/");
+  await openApp(page, "/");
   await page.locator(".screenshot-marquee").hover();
   expect((await animationState(page)).playState).toBe("paused");
   await page.getByRole("button", { name: "Pause preview" }).hover();
@@ -50,7 +51,7 @@ test("hovering the screenshot marquee pauses it", async ({ page, isMobile }) => 
 
 test("reduced motion stops the marquee", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await openApp(page, "/");
   await expect(page.locator(".screenshot-set img").first()).toBeAttached();
   expect((await animationState(page)).name).toBe("none");
   await expect(page.getByRole("button", { name: /preview/ })).toBeHidden();

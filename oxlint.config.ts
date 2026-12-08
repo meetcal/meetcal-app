@@ -2,11 +2,12 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { defineConfig, type DummyRuleMap, type OxlintOverride } from 'oxlint';
 import casts from './lint-casts.cjs';
+import colors from './lint-colors.cjs';
 import commentPolicy from './comment-policy.cjs';
 import layers from './lint-layers.cjs';
 import requestTimeouts from './lint-request-timeouts.cjs';
 
-const MEETCAL_RULE_MODULES = ['comment-policy.cjs', 'lint-casts.cjs', 'lint-layers.cjs', 'lint-request-timeouts.cjs'].map((module) =>
+const MEETCAL_RULE_MODULES = ['comment-policy.cjs', 'lint-casts.cjs', 'lint-colors.cjs', 'lint-layers.cjs', 'lint-request-timeouts.cjs'].map((module) =>
   join(import.meta.dirname, module),
 );
 const installedPackage = createRequire(import.meta.url).resolve;
@@ -110,6 +111,7 @@ const CONVEX_SOURCE = ['convex/**/*.ts'];
 const TYPED_SOURCES = ['src/**/*.{ts,tsx}', 'convex/**/*.ts', 'convex-tests/**/*.ts', 'scripts/**/*.ts'];
 const THE_TRANSPORT_THAT_RUNS_THE_INACTIVITY_TIMER = ['src/lib/api/network-policy.ts', 'src/lib/api/transport.ts'];
 const THE_MODAL_THAT_CLEARS_THE_DUO_BAND = 'src/components/ui/AppModal.tsx';
+const THE_MODULES_THAT_NAME_COLORS = ['src/constants/**'];
 const APP_LAYERS_BELOW_THE_UI = ['src/lib/**/*.{ts,tsx}', 'src/utils/**/*.{ts,tsx}'];
 const NODE_FILES = ['plugins/**/*.js', 'metro/**/*.js', 'jest/**/*.js', 'targets/**/*.js', '*.config.js', '*.cjs', '.prettierrc.js', 'jest.setup.js'];
 const JEST_FILES = ['jest.setup.js', 'jest/**/*.js', ...TESTS];
@@ -153,6 +155,11 @@ const PRODUCTION_SOURCE_OVERRIDES: OxlintOverride[] = [
         },
       ],
     },
+  },
+  {
+    files: APP_SOURCE,
+    excludeFiles: [...TESTS, ...TEST_SUPPORT, ...THE_MODULES_THAT_NAME_COLORS],
+    rules: { [colors.NO_COLOR_LITERAL_RULE]: 'error' },
   },
   {
     files: APP_LAYERS_BELOW_THE_UI,

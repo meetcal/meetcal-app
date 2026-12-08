@@ -61,7 +61,7 @@ export function planChecks(paths: readonly string[] | null, all = false): CheckP
     suites: CHECK_SUITES.filter((suite) => suites.has(suite)),
     audits: AUDITS.filter((audit) => audits.has(audit)),
     comments,
-    reason: suites.size > 0 || comments ? 'Branch diff and local changes' : 'Nothing the gate checks changed',
+    reason: 'Branch diff and local changes',
   };
 }
 
@@ -106,6 +106,7 @@ const AUDIT_STEPS: Readonly<Record<Audit, CheckStep>> = {
 
 export const COMMENTS_STEP: CheckStep = { name: 'Comments', command: ['bun', 'scripts/comments/run-comment-check.ts'] };
 
+const DOC_REFERENCES_STEP: CheckStep = { name: 'Doc references', command: ['bun', 'scripts/check/doc-refs.ts'] };
 export const CONVEX_API_TYPES_STEP: CheckStep = { name: 'Convex API types', command: ['bun', 'scripts/convex-api-types.ts'] };
 
 export const APP_LINT_STEP: CheckStep = { name: 'App lint', command: ['bun', 'run', 'lint'] };
@@ -143,13 +144,16 @@ const DUPLICATE_CODE_STEP: CheckStep = {
   ],
 };
 
+const CLI_CHANGELOG_STEP: CheckStep = { name: 'CLI changelog', command: ['bun', 'scripts/check-cli-changelog.ts', 'branch'] };
+
 export function checkSteps(plan: CheckPlan): CheckStep[] {
   const steps: CheckStep[] = [];
   if (plan.comments) steps.push(COMMENTS_STEP);
+  steps.push(DOC_REFERENCES_STEP);
   for (const audit of plan.audits) steps.push(AUDIT_STEPS[audit]);
   if (plan.suites.includes('app')) steps.push(...appSteps());
   if (plan.suites.includes('web')) steps.push(...cargoSteps('Website', 'web'));
-  if (plan.suites.includes('cli')) steps.push(...cargoSteps('CLI', 'cli'));
+  if (plan.suites.includes('cli')) steps.push(CLI_CHANGELOG_STEP, ...cargoSteps('CLI', 'cli'));
   if (plan.suites.length > 0) steps.push(DUPLICATE_CODE_STEP);
   return steps;
 }
