@@ -1,9 +1,10 @@
 import { useAuth } from "@clerk/expo";
 import { UserProfileView } from "@clerk/expo/native-components";
 import React, { useEffect, useRef } from "react";
-import { Modal, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppColors } from "@/hooks/useAppColors";
+import { AppModal } from "@/components/ui/AppModal";
 
 interface ClerkAccountModalProps {
   visible: boolean;
@@ -27,21 +28,24 @@ export function ClerkAccountModal({ visible, onClose, onSignedOut }: ClerkAccoun
   }, [visible, isSignedIn, onClose, onSignedOut]);
 
   return (
-    <Modal
+    <AppModal
       visible={visible}
       animationType="slide"
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
-      <View
-        style={[
-          styles.container,
-          { backgroundColor: colors.background, paddingBottom: insets.bottom },
-        ]}
-      >
-        <UserProfileView isDismissible onDismiss={onClose} style={styles.container} />
-      </View>
-    </Modal>
+      {(screenInsets) => (
+        <View
+          style={[
+            styles.container,
+            { backgroundColor: colors.background, paddingBottom: insets.bottom },
+            screenInsets,
+          ]}
+        >
+          <UserProfileView isDismissible onDismiss={onClose} style={styles.container} />
+        </View>
+      )}
+    </AppModal>
   );
 }
 

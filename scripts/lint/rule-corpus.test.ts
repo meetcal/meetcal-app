@@ -43,6 +43,12 @@ const CORPUS: CorpusEntry[] = [
     clean: 'declare const query: { collect(): Promise<unknown[]>; take(n: number): Promise<unknown[]> };\nexport const rows = query.take(10);\n',
   },
   {
+    rule: 'eslint/no-restricted-imports',
+    file: 'src/components/corpus/sheet.tsx',
+    violation: 'import { Modal } from "react-native";\nexport { Modal };\n',
+    clean: 'import { AppModal } from "@/components/ui/AppModal";\nimport { View } from "react-native";\nexport { AppModal, View };\n',
+  },
+  {
     rule: 'meetcal-layers/lib-below-ui',
     file: 'src/utils/corpus/layer.ts',
     violation: "import { Button } from '@/components/ui/Button';\nexport { Button };\n",

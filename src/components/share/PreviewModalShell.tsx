@@ -1,10 +1,8 @@
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { useAppColors } from "@/hooks/useAppColors";
-import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 import React from "react";
 import {
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -16,6 +14,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ToastHost } from "@/components/ui/Toast";
+import { AppModal } from "@/components/ui/AppModal";
 
 export function PreviewModalShell({
   visible,
@@ -32,61 +31,64 @@ export function PreviewModalShell({
 }) {
   const colors = useAppColors();
   const insets = useSafeAreaInsets();
-  const screenInsets = useScreenHorizontalInsets();
   const androidTop = Math.max(insets.top, StatusBar.currentHeight ?? 0);
 
   return (
-    <Modal
+    <AppModal
       visible={visible}
       animationType="slide"
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
-      <ThemedView
-        style={[styles.container, { backgroundColor: colors.background }, screenInsets]}
-      >
-        <View
-          style={[
-            styles.header,
-            { borderBottomColor: colors.border },
-            Platform.OS === "android" && {
-              paddingTop: androidTop + 24,
-              paddingBottom: 12,
-              minHeight: 64,
-            },
-          ]}
-        >
-          <ThemedText
-            style={[styles.title, { color: colors.text }]}
-            accessibilityRole="header"
+      {(screenInsets) => (
+        <>
+          <ThemedView
+            style={[styles.container, { backgroundColor: colors.background }, screenInsets]}
           >
-            {title}
-          </ThemedText>
-          <Pressable
-            style={({ pressed }) => [
-              styles.doneButton,
-              Platform.OS === "android" && { top: androidTop + 13 },
-              pressed && { opacity: 0.7 },
-            ]}
-            onPress={onClose}
-            accessibilityRole="button"
-            hitSlop={8}
-          >
-            <ThemedText style={[styles.doneText, { color: colors.link }]}>
-              Done
-            </ThemedText>
-          </Pressable>
-        </View>
+            <View
+              style={[
+                styles.header,
+                { borderBottomColor: colors.border },
+                Platform.OS === "android" && {
+                  paddingTop: androidTop + 24,
+                  paddingBottom: 12,
+                  minHeight: 64,
+                },
+              ]}
+            >
+              <ThemedText
+                style={[styles.title, { color: colors.text }]}
+                accessibilityRole="header"
+              >
+                {title}
+              </ThemedText>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.doneButton,
+                  Platform.OS === "android" && { top: androidTop + 13 },
+                  pressed && { opacity: 0.7 },
+                ]}
+                onPress={onClose}
+                accessibilityRole="button"
+                hitSlop={8}
+              >
+                <ThemedText style={[styles.doneText, { color: colors.link }]}>
+                  Done
+                </ThemedText>
+              </Pressable>
+            </View>
 
-        <ScrollView
-          style={styles.scrollView}
-          contentContainerStyle={contentContainerStyle}
-        >
-          {children}
-        </ScrollView>
-      </ThemedView>
-      <ToastHost />
-    </Modal>
+            <ScrollView
+              style={styles.scrollView}
+              contentContainerStyle={contentContainerStyle}
+            >
+              {children}
+            </ScrollView>
+          </ThemedView>
+          <ToastHost />
+        </>
+      )}
+    </AppModal>
   );
 }
 

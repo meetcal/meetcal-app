@@ -62,6 +62,12 @@ for us — nothing to hand-maintain, as long as `AppDelegate.swift` stays unmodi
   `{ paddingLeft, paddingRight }`. Inner padding then sits inside the safe band
   the way layout margins do on iOS.
 
+  A modal opens above the screen, so it does not inherit that padding. Render
+  `AppModal` (`src/components/ui/AppModal.tsx`), never React Native's `Modal`
+  (a lint rule bans it elsewhere): its content is a function that receives the
+  same `{ paddingLeft, paddingRight }`, which the modal's outermost container
+  applies.
+
 - **Apply it once per subtree.** Chrome rendered *inside* a screen (for example
   `PageIndicator`) inherits the screen's padding and must not add it again, or it
   ends up off-centre. Chrome mounted in `src/app/_layout.tsx` above the screens
