@@ -15,7 +15,7 @@ workflow fails before building.
 ## The changelog
 
 `CHANGELOG.md` is written as the changes land, not at release time. A pull request that changes the
-CLI's sources (`src/`, apart from the test-only `src/fuzz_config.rs`; `tests/` does not count) adds
+CLI's sources (`src/`, apart from files of modules declared under `#[cfg(test)]`; `tests/` does not count) adds
 lines under `## Unreleased` at the top of the file, opening that section if the last release closed
 it, in the release sections' style: `### Breaking changes`, `### Added`, `### Changed`, `### Fixed`,
 each entry saying what a user of the CLI sees change. A change no user sees (a refactor, a test

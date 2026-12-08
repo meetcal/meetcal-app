@@ -1,14 +1,14 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-
 import {
   addedEntries,
   branchChangelogVerdict,
   isUserFacingCliSource,
   releaseChangelogVerdict,
   sectionEntries,
+  testOnlyModulePaths,
   waivesChangelog,
 } from './cli-changelog';
+
+const TEST_ONLY = new Set(['cli/src/fuzz_config.rs']);
 
 const RELEASED = ['# Changelog', '', '## 4.0.1', '', '### Fixed', '', '- Club reports count each lifter once.', ''].join('\n');
 
@@ -23,18 +23,39 @@ const branch = (overrides: Partial<Parameters<typeof branchChangelogVerdict>[0]>
     baseChangelog: RELEASED,
     headChangelog: RELEASED,
     trailerValues: [],
+    testOnlySources: TEST_ONLY,
+    bumpedVersion: null,
     ...overrides,
   });
 
+describe('testOnlyModulePaths', () => {
+  it('finds the files of modules declared under #[cfg(test)], wherever they are declared', () => {
+    const sources = [
+      { path: 'cli/src/lib.rs', text: '#[cfg(test)]\nmod fuzz_config;\npub mod commands;\n' },
+      { path: 'cli/src/fuzz_config.rs', text: '' },
+      { path: 'cli/src/commands/mod.rs', text: 'pub mod meet;\n#[cfg(test)]\nmod export_keys;\n' },
+      { path: 'cli/src/commands/export_keys.rs', text: '' },
+      { path: 'cli/src/commands/meet.rs', text: '' },
+      { path: 'cli/src/utils/backend.rs', text: '#[cfg(test)]\nmod wire_fixtures;\n#[cfg(test)]\nmod tests {\n}\n' },
+      { path: 'cli/src/utils/backend/wire_fixtures.rs', text: '' },
+    ];
+    expect([...testOnlyModulePaths(sources)].sort()).toEqual([
+      'cli/src/commands/export_keys.rs',
+      'cli/src/fuzz_config.rs',
+      'cli/src/utils/backend/wire_fixtures.rs',
+    ]);
+  });
+});
+
 describe('isUserFacingCliSource', () => {
   it('counts the CLI crate sources and leaves out its tests, docs and test-only modules', () => {
-    expect(isUserFacingCliSource('cli/src/commands/meet.rs')).toBe(true);
-    expect(isUserFacingCliSource('cli/src/main.rs')).toBe(true);
-    expect(isUserFacingCliSource('cli/tests/parser.rs')).toBe(false);
-    expect(isUserFacingCliSource('cli/CHANGELOG.md')).toBe(false);
-    expect(isUserFacingCliSource('cli/docs/releasing.md')).toBe(false);
-    expect(isUserFacingCliSource('cli/src/fuzz_config.rs')).toBe(false);
-    expect(isUserFacingCliSource('web/src/main.rs')).toBe(false);
+    expect(isUserFacingCliSource('cli/src/commands/meet.rs', TEST_ONLY)).toBe(true);
+    expect(isUserFacingCliSource('cli/src/main.rs', TEST_ONLY)).toBe(true);
+    expect(isUserFacingCliSource('cli/tests/parser.rs', TEST_ONLY)).toBe(false);
+    expect(isUserFacingCliSource('cli/CHANGELOG.md', TEST_ONLY)).toBe(false);
+    expect(isUserFacingCliSource('cli/docs/releasing.md', TEST_ONLY)).toBe(false);
+    expect(isUserFacingCliSource('cli/src/fuzz_config.rs', TEST_ONLY)).toBe(false);
+    expect(isUserFacingCliSource('web/src/main.rs', TEST_ONLY)).toBe(false);
   });
 });
 
@@ -119,10 +140,12 @@ describe('releaseChangelogVerdict', () => {
     });
   });
 
-  it("describes the crate's current version", () => {
-    const root = join(__dirname, '..', '..');
-    const version = /^version = "([^"]+)"/m.exec(readFileSync(join(root, 'cli', 'Cargo.toml'), 'utf8'))?.[1];
-    expect(version).toBeDefined();
-    expect(releaseChangelogVerdict(readFileSync(join(root, 'cli', 'CHANGELOG.md'), 'utf8'), version ?? '').ok).toBe(true);
+  it('fails a branch that bumps the crate without a section for its new version', () => {
+    expect(branch({ changedPaths: ['cli/Cargo.toml'], bumpedVersion: '4.1.0', headChangelog: withUnreleased('- New.') })).toEqual({
+      ok: false,
+      problem: expect.stringContaining('no "## 4.1.0" section'),
+    });
+    expect(branch({ changedPaths: ['cli/Cargo.toml'], bumpedVersion: '4.0.1' }).ok).toBe(true);
   });
+
 });

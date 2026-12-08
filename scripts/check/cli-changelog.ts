@@ -4,9 +4,30 @@ export const NO_CHANGELOG_TRAILER = 'Changelog';
 const NO_CHANGELOG_VALUE = 'none';
 
 const CLI_SOURCE = /^cli\/src\/.+\.rs$/;
-const CLI_TEST_ONLY_SOURCES = new Set(['cli/src/fuzz_config.rs']);
+const TEST_ONLY_MODULE = /#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;/g;
+const CRATE_ROOTS = new Set(['main.rs', 'lib.rs', 'mod.rs']);
 
-export const isUserFacingCliSource = (path: string): boolean => CLI_SOURCE.test(path) && !CLI_TEST_ONLY_SOURCES.has(path);
+export type RustSource = { path: string; text: string };
+
+const childModuleDirectory = (path: string): string => {
+  const slash = path.lastIndexOf('/');
+  const directory = path.slice(0, slash);
+  const file = path.slice(slash + 1);
+  return CRATE_ROOTS.has(file) ? directory : `${directory}/${file.replace(/\.rs$/, '')}`;
+};
+
+export function testOnlyModulePaths(sources: readonly RustSource[]): Set<string> {
+  const declared = sources.flatMap((source) =>
+    [...source.text.matchAll(TEST_ONLY_MODULE)].flatMap(([, name]) => {
+      const directory = childModuleDirectory(source.path);
+      return [`${directory}/${name}.rs`, `${directory}/${name}/mod.rs`];
+    }),
+  );
+  const existing = new Set(sources.map((source) => source.path));
+  return new Set(declared.filter((path) => existing.has(path)));
+}
+
+export const isUserFacingCliSource = (path: string, testOnly: ReadonlySet<string>): boolean => CLI_SOURCE.test(path) && !testOnly.has(path);
 
 const RELEASE_HEADING = /^##\s+(.+?)\s*$/;
 
@@ -42,12 +63,18 @@ export type BranchChangelogInput = {
   baseChangelog: string;
   headChangelog: string;
   trailerValues: readonly string[];
+  testOnlySources: ReadonlySet<string>;
+  bumpedVersion: string | null;
 };
 
 export type ChangelogVerdict = { ok: true; reason: string } | { ok: false; problem: string };
 
 export function branchChangelogVerdict(input: BranchChangelogInput): ChangelogVerdict {
-  const sources = input.changedPaths.filter(isUserFacingCliSource);
+  if (input.bumpedVersion !== null) {
+    const release = releaseChangelogVerdict(input.headChangelog, input.bumpedVersion);
+    if (!release.ok) return release;
+  }
+  const sources = input.changedPaths.filter((path) => isUserFacingCliSource(path, input.testOnlySources));
   if (sources.length === 0) return { ok: true, reason: 'No CLI source changed' };
   if (waivesChangelog(input.trailerValues)) {
     return { ok: true, reason: `A commit carries "${NO_CHANGELOG_TRAILER}: ${NO_CHANGELOG_VALUE}"` };

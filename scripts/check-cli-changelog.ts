@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
@@ -7,6 +7,7 @@ import {
   NO_CHANGELOG_TRAILER,
   branchChangelogVerdict,
   releaseChangelogVerdict,
+  testOnlyModulePaths,
   type ChangelogVerdict,
 } from './check/cli-changelog';
 
@@ -23,10 +24,25 @@ const git = (...args: string[]): string => {
 
 const nulSeparated = (output: string) => output.split('\0').filter(Boolean);
 
-const changelogAt = (commit: string): string => {
-  const result = spawnSync('git', ['show', `${commit}:${CLI_CHANGELOG_PATH}`], { cwd: ROOT, encoding: 'utf8' });
+const fileAt = (commit: string, path: string): string => {
+  const result = spawnSync('git', ['show', `${commit}:${path}`], { cwd: ROOT, encoding: 'utf8' });
   return result.status === 0 ? result.stdout : '';
 };
+
+const CLI_MANIFEST_PATH = 'cli/Cargo.toml';
+const PACKAGE_VERSION = /^version = "([^"]+)"/m;
+
+const versionIn = (manifest: string): string | null => PACKAGE_VERSION.exec(manifest)?.[1] ?? null;
+
+const bumpedVersion = (base: string): string | null => {
+  const head = versionIn(readFileSync(join(ROOT, CLI_MANIFEST_PATH), 'utf8'));
+  return head !== null && head !== versionIn(fileAt(base, CLI_MANIFEST_PATH)) ? head : null;
+};
+
+const cliRustSources = () =>
+  nulSeparated(git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'cli/src/*.rs'))
+    .filter((path) => existsSync(join(ROOT, path)))
+    .map((path) => ({ path, text: readFileSync(join(ROOT, path), 'utf8') }));
 
 function checkBranch(baseRef: string): ChangelogVerdict {
   const base = git('merge-base', baseRef, 'HEAD').trim();
@@ -39,9 +55,11 @@ function checkBranch(baseRef: string): ChangelogVerdict {
     .filter((value) => value.trim() !== '');
   return branchChangelogVerdict({
     changedPaths,
-    baseChangelog: changelogAt(base),
+    baseChangelog: fileAt(base, CLI_CHANGELOG_PATH),
     headChangelog: readFileSync(join(ROOT, CLI_CHANGELOG_PATH), 'utf8'),
     trailerValues,
+    testOnlySources: testOnlyModulePaths(cliRustSources()),
+    bumpedVersion: bumpedVersion(base),
   });
 }
 
