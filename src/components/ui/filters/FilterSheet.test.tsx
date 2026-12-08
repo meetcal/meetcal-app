@@ -48,3 +48,26 @@ describe("FilterSheet (iOS)", () => {
     expect({ left: style.paddingLeft, right: style.paddingRight }).toEqual({ left: 84, right: 0 });
   });
 });
+
+const AndroidFilterSheet = jest.requireActual<{ default: typeof FilterSheet }>(
+  "@/components/ui/filters/FilterSheet.tsx",
+).default;
+
+describe("FilterSheet (Android)", () => {
+  it("offsets the sheet from the side band rather than running under it", () => {
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(
+        <AndroidFilterSheet visible onClose={jest.fn()} header={<Text>Club</Text>}>
+          <Text>Body</Text>
+        </AndroidFilterSheet>,
+      );
+    });
+
+    const sheet = tree.root.findAll(
+      (node) => StyleSheet.flatten(node.props.style)?.borderTopLeftRadius === 16,
+    )[0];
+    const style = StyleSheet.flatten(sheet?.props.style);
+    expect({ left: style.left, right: style.right }).toEqual({ left: 84, right: 0 });
+  });
+});

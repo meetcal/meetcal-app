@@ -147,7 +147,10 @@ const PRODUCTION_SOURCE_OVERRIDES: OxlintOverride[] = [
     rules: {
       'no-restricted-imports': [
         'error',
-        { paths: [{ name: 'react-native', importNames: ['Modal'], message: MODAL_CLEARS_THE_DUO_BAND }] },
+        {
+          paths: [{ name: 'react-native', importNames: ['Modal', 'default'], message: MODAL_CLEARS_THE_DUO_BAND }],
+          patterns: [{ group: ['react-native/Libraries/Modal/*'], message: MODAL_CLEARS_THE_DUO_BAND }],
+        },
       ],
     },
   },
