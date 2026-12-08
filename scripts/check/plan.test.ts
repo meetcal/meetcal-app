@@ -152,12 +152,14 @@ describe('checkSteps', () => {
       ['Website format', 'web'],
       ['Website clippy', 'web'],
       ['Website tests', 'web'],
+      ['CLI changelog', undefined],
       ['CLI format', 'cli'],
       ['CLI clippy', 'cli'],
       ['CLI tests', 'cli'],
       ['Duplicate code', undefined],
     ]);
     expect(itemAt(steps, 1).command).toEqual(['mise', 'exec', '--', 'cargo', 'clippy', '--all-targets', '--locked', '--', '-D', 'warnings']);
+    expect(itemAt(steps, 3).command).toEqual(['bun', 'scripts/check-cli-changelog.ts', 'branch']);
   });
 
   it('reports duplicated code across all four surfaces whenever any suite runs, failing above the ceiling', () => {

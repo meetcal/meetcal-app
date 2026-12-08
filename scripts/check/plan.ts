@@ -173,13 +173,15 @@ const DUPLICATE_CODE_STEP: CheckStep = {
   ],
 };
 
+const CLI_CHANGELOG_STEP: CheckStep = { name: 'CLI changelog', command: ['bun', 'scripts/check-cli-changelog.ts', 'branch'] };
+
 export function checkSteps(plan: CheckPlan): CheckStep[] {
   const steps: CheckStep[] = [];
   if (plan.comments) steps.push(COMMENTS_STEP);
   for (const audit of plan.audits) steps.push(AUDIT_STEPS[audit]);
   if (plan.suites.includes('app')) steps.push(...appSteps());
   if (plan.suites.includes('web')) steps.push(...cargoSteps('Website', 'web'));
-  if (plan.suites.includes('cli')) steps.push(...cargoSteps('CLI', 'cli'));
+  if (plan.suites.includes('cli')) steps.push(CLI_CHANGELOG_STEP, ...cargoSteps('CLI', 'cli'));
   if (plan.suites.length > 0) steps.push(DUPLICATE_CODE_STEP);
   return steps;
 }
