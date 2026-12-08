@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mockAuth, mockSubscribedUser, routeQuery, valueAnswer } from "./support/api";
+import { openApp } from "./support/app";
 
 const stats = {
   totalWeightLifted: 1250,
@@ -41,7 +42,7 @@ test("wrapped shows the server's recap for one athlete", async ({ page }) => {
   await mockSubscribedUser(page);
   await routeSuggestions(page, ["Test Athlete"]);
   const calls = await routeWrapped(page, () => ({ kind: "athlete", name: "Test Athlete", stats }));
-  await page.goto("/wrapped");
+  await openApp(page, "/wrapped");
   const athleteSearch = page.getByLabel("Athlete", { exact: true });
   await athleteSearch.fill("Te");
   await expect(page.getByRole("listbox", { name: "Athlete suggestions" })).toHaveCount(0);
@@ -68,7 +69,7 @@ test("picking one of several matching athletes asks again for that exact name", 
       ? { kind: "athlete", name: String(args.query), stats }
       : { kind: "ambiguous", names: ["Ann Smith", "Dee Smith"], truncated: false },
   );
-  await page.goto("/wrapped");
+  await openApp(page, "/wrapped");
   const athlete = page.getByRole("combobox", { name: "Athlete" });
   await athlete.fill("Smith");
   const listbox = page.getByRole("listbox", { name: "Athlete suggestions" });
@@ -97,7 +98,7 @@ test("a cut list of matching athletes asks to type more of the name", async ({ p
   await mockSubscribedUser(page);
   await routeSuggestions(page);
   await routeWrapped(page, () => ({ kind: "ambiguous", names: ["Ann Lee"], truncated: true }));
-  await page.goto("/wrapped");
+  await openApp(page, "/wrapped");
   await build(page, "an");
   await expect(page.locator("p.data-status")).toHaveText("Many athletes match an. Pick one, or type more of the name.");
   await expect(page.getByRole("group", { name: "Matching athletes" }).getByRole("button")).toHaveText(["Ann Lee"]);
@@ -116,7 +117,7 @@ for (const [kind, answer, message] of [
     await mockSubscribedUser(page);
     await routeSuggestions(page);
     await routeWrapped(page, () => answer);
-    await page.goto("/wrapped");
+    await openApp(page, "/wrapped");
     await build(page, "Sm");
     await expect(page.locator(".data-status.error")).toHaveText(message);
     await expect(page.locator(".data-metric-grid")).toHaveCount(0);
@@ -127,7 +128,7 @@ test("a signed-out visitor builds a Wrapped without the subscription gate or a p
   const { passRequests } = await mockAuth(page, { signedIn: false });
   await routeSuggestions(page);
   const calls = await routeWrapped(page, () => ({ kind: "athlete", name: "Test Athlete", stats }));
-  await page.goto("/wrapped");
+  await openApp(page, "/wrapped");
   await expect(page.getByRole("heading", { level: 1, name: "Athlete Wrapped" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sign in to continue" })).toHaveCount(0);
   await build(page, "Test Athlete");

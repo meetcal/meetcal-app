@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { errorAnswer, mockSubscribedUser, routeQuery, textAnswer, valueAnswer } from "./support/api";
+import { openApp } from "./support/app";
 
 const ABORTED_REQUEST = /ERR_ABORTED|cancel|NS_BINDING_ABORTED/i;
 
@@ -50,7 +51,7 @@ test("a new meet loads at once and never shows the previous meet's answer or a f
   await routeQuery(page, "meets:athletes", answer(() => []));
   await routeQuery(page, "results:byMeet", answer(() => []));
 
-  await page.goto("/meet-center");
+  await openApp(page, "/meet-center");
   const meetSearch = page.locator("#meet-search-input");
   await meetSearch.fill("Meet Alpha");
   await page.getByRole("option", { name: "Meet Alpha" }).click();
@@ -96,7 +97,7 @@ test("a request a newer choice replaces is aborted in the browser, not left to f
     }
   });
 
-  await page.goto("/meet-center");
+  await openApp(page, "/meet-center");
   const meetSearch = page.locator("#meet-search-input");
   await meetSearch.fill("Meet Alpha");
   await page.getByRole("option", { name: "Meet Alpha" }).click();
@@ -433,7 +434,7 @@ test("an addressed meet's sections wait for the meet list, then appear with its 
     await route.fulfill(textAnswer([meet("Meet Alpha")]));
   });
 
-  await page.goto("/meet-center?meet=Meet%20Alpha");
+  await openApp(page, "/meet-center?meet=Meet%20Alpha");
   await expect.poll(() => listAsked).toBe(true);
   await expect(page.locator("#meet-search-input")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Schedule", exact: true })).toHaveCount(0);
@@ -451,7 +452,7 @@ test("an addressed meet's sections still show when the meet list fails, without 
   await routeMeetData(page);
   await routeQuery(page, "meets:completed", (route) => route.fulfill(errorAnswer("Server Error")));
 
-  await page.goto("/meet-center?meet=Meet%20Alpha");
+  await openApp(page, "/meet-center?meet=Meet%20Alpha");
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Schedule", exact: true })).toBeVisible();
   await expect(page.locator("tbody").first()).toContainText("Alpha Platform");
