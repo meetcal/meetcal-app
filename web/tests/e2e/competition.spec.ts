@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { errorAnswer, mockSubscribedUser, retryableResponse, routeAction, routeNarrowedTable, routeQuery, textAnswer, valueAnswer } from "./support/api";
+import { openApp } from "./support/app";
 
 test("subscribed users can filter and sort qualifying totals", async ({ page }) => {
   await mockSubscribedUser(page);
@@ -271,7 +272,7 @@ test("meet center joins details, schedule, start list, and full results", async 
   await routeQuery(page, "meets:athletes", (route) => route.fulfill(textAnswer([{ member_id: "1", meet: "Test Meet", name: "Test Athlete", age: 27, club: "Test Barbell", wso: "California North", gender: "Female", weight_class: "+69", entry_total: 220, adaptive: false, session_number: 1, session_platform: "Red" }])));
   await routeQuery(page, "results:byMeet", (route) => route.fulfill(textAnswer([completeResult, { ...completeResult, name: "Unweighed Athlete", total: 200, body_weight: 0 }])));
   await routeQuery(page, "results:search", (route) => route.fulfill(valueAnswer({ matched_name: "Test Athlete", suggestions: [], results: [completeResult], truncated: false })));
-  await page.goto("/meet-center");
+  await openApp(page, "/meet-center");
   const meetSearch = page.locator("#meet-search-input");
   await meetSearch.fill("me");
   await expect(page.getByRole("listbox", { name: "Meet suggestions" })).toHaveCount(0);
@@ -555,7 +556,7 @@ test("the meet search is a keyboard-operable combobox", async ({ page }) => {
   await routeQuery(page, "meets:schedule", (route) => route.fulfill(textAnswer([])));
   await routeQuery(page, "meets:athletesSessions", (route) => route.fulfill(textAnswer([])));
   await routeQuery(page, "results:byMeet", (route) => route.fulfill(textAnswer([])));
-  await page.goto("/meet-center");
+  await openApp(page, "/meet-center");
   const meet = page.getByRole("combobox", { name: "Meet" });
   await meet.fill("Test");
   await meet.press("ArrowDown");
@@ -573,7 +574,7 @@ test("tapping a suggestion picks it on touch screens", async ({ page, isMobile }
   await routeQuery(page, "meets:schedule", (route) => route.fulfill(textAnswer([])));
   await routeQuery(page, "meets:athletesSessions", (route) => route.fulfill(textAnswer([])));
   await routeQuery(page, "results:byMeet", (route) => route.fulfill(textAnswer([])));
-  await page.goto("/meet-center");
+  await openApp(page, "/meet-center");
   const meet = page.getByRole("combobox", { name: "Meet" });
   await meet.tap();
   await meet.fill("Test");

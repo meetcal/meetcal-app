@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mockAuth, mockSubscribedUser, routeAction, routeNarrowedTable, routeQuery, textAnswer, valueAnswer } from "./support/api";
+import { openApp } from "./support/app";
 
 const stats = {
   totalWeightLifted: 1234, totalMeets: 3, makePercentage: 83.3, bestSnatch: 100, bestCleanJerk: 125, bestTotal: 225,
@@ -35,7 +36,7 @@ async function routeMeets(page: Page) {
 test("a Wrapped address opens that athlete's year for a signed-out visitor, and survives a reload", async ({ page }) => {
   await mockAuth(page, { signedIn: false });
   const asked = await routeWrapped(page);
-  await page.goto("/wrapped?athlete=Ann%20Lee&year=2025");
+  await openApp(page, "/wrapped?athlete=Ann%20Lee&year=2025");
   await expect(page.getByRole("heading", { name: "2025 Wrapped — Ann Lee" })).toBeVisible();
   await expect(page.getByLabel("Athlete", { exact: true })).toHaveValue("Ann Lee");
   await expect(page.getByLabel("Year")).toHaveValue("2025");
@@ -48,7 +49,7 @@ test("a Wrapped address opens that athlete's year for a signed-out visitor, and 
 test("building a Wrapped and picking an athlete each add a history entry Back returns through", async ({ page }) => {
   await mockAuth(page, { signedIn: false });
   const asked = await routeWrapped(page);
-  await page.goto("/wrapped");
+  await openApp(page, "/wrapped");
   await expect(page.getByText("Enter an athlete to build their yearly recap.")).toBeVisible();
   await page.getByLabel("Athlete", { exact: true }).fill("Smith");
   await page.getByLabel("Year").fill("2025");
@@ -75,7 +76,7 @@ test("building a Wrapped again after Back and Forward still writes its address, 
     await page.getByLabel("Athlete", { exact: true }).fill(athlete);
     await page.getByRole("button", { name: "Build wrapped" }).click();
   };
-  await page.goto("/wrapped?athlete=Start&year=2025");
+  await openApp(page, "/wrapped?athlete=Start&year=2025");
   await expect(page.getByRole("heading", { name: "2025 Wrapped — Start" })).toBeVisible();
   await build("Ann Lee");
   await expect(page).toHaveURL(/athlete=Ann%20Lee&year=2025$/);
@@ -101,7 +102,7 @@ test("building a Wrapped again after Back and Forward still writes its address, 
 test("a Wrapped address with a year the page cannot build says so and asks for nothing", async ({ page }) => {
   await mockAuth(page, { signedIn: false });
   const asked = await routeWrapped(page);
-  await page.goto("/wrapped?athlete=Ann%20Lee&year=1066");
+  await openApp(page, "/wrapped?athlete=Ann%20Lee&year=1066");
   await expect(page.getByRole("alert")).toHaveText("Enter a year from 1900 to 2100.");
   expect(asked).toEqual([]);
 });
@@ -109,7 +110,7 @@ test("a Wrapped address with a year the page cannot build says so and asks for n
 test("a Meets address opens that meet, picking another adds an entry, and typing over it clears the address", async ({ page }) => {
   await mockSubscribedUser(page);
   await routeMeets(page);
-  await page.goto("/meet-center?meet=Meet%20Alpha");
+  await openApp(page, "/meet-center?meet=Meet%20Alpha");
   await expect(page.locator("#meet-search-input")).toHaveValue("Meet Alpha");
   await expect(page.locator("tbody").first()).toContainText("Meet Alpha Platform");
 
@@ -128,7 +129,7 @@ test("a Meets address opens that meet, picking another adds an entry, and typing
 test("a meet whose name has marks and separators survives its address and a reload", async ({ page }) => {
   await mockSubscribedUser(page);
   await routeMeets(page);
-  await page.goto("/meet-center");
+  await openApp(page, "/meet-center");
   await page.locator("#meet-search-input").fill("A&B");
   await page.getByRole("option", { name: ODD_NAME }).click();
   await expect(page).toHaveURL(/\/meet-center\?meet=A%26B%20%2B%20Jos%C3%A9%20%231%20100%25%20Master%27s$/);
@@ -144,7 +145,7 @@ test("an athlete link from a meet's results comes back to the same meet", async 
   const result = { name: "Test Athlete", meet: "Meet Alpha", date: "2026-06-20", age: "Senior", body_weight: 70.5, snatch1: 95, snatch2: 100, snatch3: -103, snatch_best: 100, cj1: 120, cj2: 125, cj3: 0, cj_best: 125, total: 225, adaptive: false };
   await routeQuery(page, "results:byMeet", (route) => route.fulfill(textAnswer([result])));
   await routeQuery(page, "results:search", (route) => route.fulfill(valueAnswer({ matched_name: "Test Athlete", suggestions: [], results: [result], truncated: false })));
-  await page.goto("/meet-center?meet=Meet%20Alpha&section=results");
+  await openApp(page, "/meet-center?meet=Meet%20Alpha&section=results");
   await page.getByRole("link", { name: "Test Athlete" }).click();
   await expect(page).toHaveURL(/\/results\?athlete=Test%20Athlete$/);
   await page.goBack();
@@ -246,7 +247,7 @@ test("the header's link to a data page opens it empty again", async ({ page, isM
   test.skip(isMobile, "The data pages are listed in the desktop menu.");
   await mockSubscribedUser(page);
   await routeMeets(page);
-  await page.goto("/meet-center?meet=Meet%20Alpha");
+  await openApp(page, "/meet-center?meet=Meet%20Alpha");
   await expect(page.locator("tbody").first()).toContainText("Meet Alpha Platform");
   await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Competition Data" }).hover();
   await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Meets", exact: true }).click();
