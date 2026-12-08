@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -38,6 +38,11 @@ describe('Convex API types', () => {
     expect(isConvexModule({ path: 'lib/empty.ts', text: '\n' })).toBe(false);
     expect(isConvexModule(module('lib/_generated/x.ts'))).toBe(true);
     expect(isConvexModule(module('node_modules/x.ts'))).toBe(true);
+  });
+
+  it('leaves a non-ASCII identifier key bare, as Prettier writes it', () => {
+    const listed = listedModules(committed).map((path) => `${path}.ts`);
+    expect(renderApiTypes(committed, [...listed, 'unicodé.ts'].sort(), naming)).toContain('  unicodé: typeof unicodé;');
   });
 
   it('leaves out a nested component directory, as Convex does', () => {
@@ -126,5 +131,34 @@ describe('Convex API types before a commit', () => {
     run('rm', '-q', '-f', 'convex/lib/sort.ts');
     const { expected } = repositoryApiTypes(repository, 'index');
     expect(listedModules(expected)).not.toContain('lib/sort');
+  });
+
+  const script = join(REPOSITORY_ROOT, 'scripts/convex-api-types.ts');
+  const runScript = (env: Record<string, string> = {}) =>
+    execFileSync(process.execPath, [script, '--write', '--stage'], { cwd: repository, encoding: 'utf8', env: { ...process.env, ...env } });
+
+  it('writes and stages the module list before a commit', () => {
+    put('convex/lib/sortKeys.ts', 'export const value = 1;\n');
+    run('add', 'convex/lib/sortKeys.ts');
+    runScript();
+    expect(listedModules(run('show', `:${API_TYPES_PATH}`))).toContain('lib/sortKeys');
+    expect(listedModules(readFileSync(join(repository, API_TYPES_PATH), 'utf8'))).toContain('lib/sortKeys');
+  });
+
+  it('refuses to stage into the temporary index a commit of named paths uses', () => {
+    put('convex/lib/sortKeys.ts', 'export const value = 1;\n');
+    run('add', 'convex/lib/sortKeys.ts');
+    const refusal = (() => {
+      try {
+        const temporaryIndex = join(repository, '.git/next-index-1.lock');
+        copyFileSync(join(repository, '.git/index'), temporaryIndex);
+        runScript({ GIT_INDEX_FILE: temporaryIndex });
+        return '';
+      } catch (error: unknown) {
+        return typeof error === 'object' && error !== null && 'stderr' in error ? String(error.stderr) : '';
+      }
+    })();
+    expect(refusal).toContain('A commit of named paths cannot stage it');
+    expect(readFileSync(join(repository, API_TYPES_PATH), 'utf8')).toBe(committed);
   });
 });

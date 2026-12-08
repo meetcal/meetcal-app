@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 const CONVEX_DIR = 'convex';
 export const API_TYPES_PATH = 'convex/_generated/api.d.ts';
@@ -63,7 +63,7 @@ export const loadConvexNaming = (root: string): ConvexNaming => {
   return { moduleIdentifier, importPath };
 };
 
-const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+const IDENTIFIER = /^[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*$/u;
 
 const apiKey = (modulePath: string) => (IDENTIFIER.test(modulePath) ? modulePath : JSON.stringify(modulePath));
 
@@ -175,6 +175,8 @@ const describeDrift = (current: string, expected: string): string[] => {
   return missing.length + extra.length > 0 ? [...missing, ...extra] : ['  same modules, different order or spelling'];
 };
 
+const isPartialCommitIndex = (indexFile: string | undefined) => indexFile !== undefined && basename(indexFile) !== 'index';
+
 const runAsScript = (args: readonly string[]) => {
   const root = process.cwd();
   const write = args.includes('--write');
@@ -188,6 +190,12 @@ const runAsScript = (args: readonly string[]) => {
     console.error(`${API_TYPES_PATH} does not list the Convex modules in ${CONVEX_DIR}/:`);
     for (const line of describeDrift(current, expected)) console.error(line);
     console.error('Run bun scripts/convex-api-types.ts --write to rewrite it.');
+    process.exit(1);
+  }
+  if (stage && isPartialCommitIndex(process.env.GIT_INDEX_FILE)) {
+    console.error(`${API_TYPES_PATH} does not list the Convex modules this commit stages:`);
+    for (const line of describeDrift(current, expected)) console.error(line);
+    console.error('A commit of named paths cannot stage it; run bun scripts/convex-api-types.ts --write, stage it, and commit again.');
     process.exit(1);
   }
   writeFileSync(join(root, API_TYPES_PATH), expected);
