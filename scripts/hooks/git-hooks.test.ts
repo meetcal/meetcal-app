@@ -26,11 +26,12 @@ describe('the hook steps', () => {
     for (const names of Object.values(HOOK_GATE_STEPS)) for (const name of names) expect(everyStep).toContain(name);
   });
 
-  it('runs the comment check before a commit and the type checks before a push', () => {
+  it('runs the comment and doc reference checks before a commit and the type checks before a push', () => {
     const steps = checkSteps(planChecks(['src/utils/time.ts']));
-    expect(hookGateSteps('pre-commit', steps).map((step) => step.name)).toEqual(['Comments']);
+    expect(hookGateSteps('pre-commit', steps).map((step) => step.name)).toEqual(['Comments', 'Doc references']);
     expect(hookGateSteps('pre-push', steps).map((step) => step.name)).toEqual([
       'Comments',
+      'Doc references',
       'App lint',
       'App typecheck',
       'Convex API types',
@@ -38,6 +39,11 @@ describe('the hook steps', () => {
       'Unused exports',
       'Chaos coverage',
     ]);
+  });
+
+  it('checks the doc references before committing documentation alone', () => {
+    const steps = checkSteps(planChecks(['docs/testing.md']));
+    expect(hookGateSteps('pre-commit', steps).map((step) => step.name)).toEqual(['Doc references']);
   });
 });
 
