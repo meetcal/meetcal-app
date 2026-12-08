@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { errorAnswer, mockAuth, routeAction, routeMutation, routeQuery, valueAnswer } from "./support/api";
+import { openApp } from "./support/app";
 
 const MEET = "Turkey Cup";
 const ENTRIES_URL = "https://usaweightlifting.sport80.com/public/events/15084/entries/21962";
@@ -190,7 +191,7 @@ async function mockBuilder(page: Page, { published = false, locked = false, sign
 }
 
 async function loadAndBuild(page: Page, link = ENTRIES_URL) {
-  await page.goto("/schedule-builder");
+  await openApp(page, "/schedule-builder");
   await page.getByLabel("Sport80 Link or Meet Name").fill(link);
   await page.getByRole("button", { name: "Load", exact: true }).click();
   await expect(page).toHaveURL(/\/schedule-builder\?meet=Turkey(%20|\+)Cup$/);
@@ -443,7 +444,7 @@ test("a build the server refuses keeps the edits", async ({ page }) => {
 
 test("the meet's Sport80 page loads too, and the options have no weigh-in field", async ({ page }) => {
   const calls = await mockBuilder(page);
-  await page.goto("/schedule-builder");
+  await openApp(page, "/schedule-builder");
   await expect(page.getByLabel("Sport80 Link or Meet Name")).toHaveAttribute("placeholder", `Turkey Cup or ${MEET_PAGE_URL.replace("15084", "12345")}`);
   await loadAndBuild(page, MEET_PAGE_URL);
   expect(calls.loads.map((call) => call.args)).toEqual([{ url: MEET_PAGE_URL }]);
@@ -454,7 +455,7 @@ test("the meet's Sport80 page loads too, and the options have no weigh-in field"
 
 test("a load Sport80 refuses shows the server's reason", async ({ page }) => {
   await mockBuilder(page, { loadError: "Sport80 hasn't set this meet's dates yet" });
-  await page.goto("/schedule-builder");
+  await openApp(page, "/schedule-builder");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveText("Type the meet’s name or paste its Sport80 link.");
   await page.getByLabel("Sport80 Link or Meet Name").fill(ENTRIES_URL);
@@ -468,7 +469,7 @@ const UNLISTED: Match = { eventId: "15090", name: "Turkey Open", startDate: "202
 
 test("a meet's name searches Sport80 on Enter, and a match loads from its entries list", async ({ page }) => {
   const calls = await mockBuilder(page, { matches: [TURKEY_CUP, UNLISTED] });
-  await page.goto("/schedule-builder");
+  await openApp(page, "/schedule-builder");
   const field = page.getByLabel("Sport80 Link or Meet Name");
   await field.pressSequentially("Turkey Cup");
   await expect(page.getByRole("button", { name: "Search", exact: true })).toBeVisible();
@@ -492,7 +493,7 @@ test("a meet's name searches Sport80 on Enter, and a match loads from its entrie
 
 test("a search with no matches says so, and a long one says there are more", async ({ page }) => {
   await mockBuilder(page);
-  await page.goto("/schedule-builder");
+  await openApp(page, "/schedule-builder");
   await page.getByLabel("Sport80 Link or Meet Name").fill("Nowhere Open");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByText("No upcoming Sport80 meets match “Nowhere Open”.")).toBeVisible();
@@ -517,7 +518,7 @@ test("only the latest search's answer is shown", async ({ page }) => {
     await route.fulfill(valueAnswer({ results: [UNLISTED], truncated: false })).catch(() => {});
     staleAnswered = true;
   });
-  await page.goto("/schedule-builder");
+  await openApp(page, "/schedule-builder");
   const field = page.getByLabel("Sport80 Link or Meet Name");
   await field.fill("Turkey");
   await field.press("Enter");
@@ -648,7 +649,7 @@ test("the board takes no edits while a publish is on its way", async ({ page }) 
 
 test("a platform published in several rows at their own times shows one line per row", async ({ page }) => {
   await mockBuilder(page, { signedIn: true, published: true });
-  await page.goto("/schedule-builder?meet=Turkey%20Cup");
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
   const times = sessionCard(page, 2).locator(".builder-group-time");
   await expect(times).toBeVisible();
   expect(await times.evaluate((element) => (element as HTMLElement).innerText)).toBe(FLIGHT_TIMES);
@@ -657,7 +658,7 @@ test("a platform published in several rows at their own times shows one line per
 
 test("a platform with several published rows offers no edit that would touch it", async ({ page }) => {
   await mockBuilder(page, { signedIn: true, published: true, locked: true });
-  await page.goto("/schedule-builder?meet=Turkey%20Cup");
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
   const second = sessionCard(page, 2);
   await expect(second).toContainText("Mia Lee");
   await expect(second.getByRole("button")).toHaveCount(0);
@@ -677,7 +678,7 @@ test("a platform with several published rows offers no edit that would touch it"
 
 test("a publish on its way holds Rebuild From Scratch and the Sport80 changes too", async ({ page }) => {
   const calls = await mockBuilder(page, { signedIn: true, published: true });
-  await page.goto("/schedule-builder?meet=Turkey%20Cup");
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
   const changes = page.getByRole("region", { name: "Sport80 Changes" });
   await expect(changes).toContainText("1 new lifter isn’t placed");
   const rebuild = page.locator(".builder-options").getByRole("button", { name: "Rebuild From Scratch" });
@@ -709,7 +710,7 @@ test("a publish on its way holds Rebuild From Scratch and the Sport80 changes to
 
 test("signed in, drafts save and list, and a publish is sent for review", async ({ page }) => {
   const calls = await mockBuilder(page, { signedIn: true });
-  await page.goto("/schedule-builder");
+  await openApp(page, "/schedule-builder");
   const drafts = page.getByRole("region", { name: "Saved Schedules" });
   await expect(drafts.getByRole("link", { name: MEET })).toHaveAttribute("href", "/schedule-builder?meet=Turkey%20Cup");
 
@@ -748,7 +749,7 @@ test("signed in, drafts save and list, and a publish is sent for review", async 
 
 test("a published meet opens on its schedule, folds in Sport80's changes, and asks before rebuilding from scratch", async ({ page }) => {
   const calls = await mockBuilder(page, { signedIn: true, published: true });
-  await page.goto("/schedule-builder?meet=Turkey%20Cup");
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
   const changes = page.getByRole("region", { name: "Sport80 Changes" });
   await expect(changes).toContainText("1 new lifter isn’t placed, so they stay off the start list when you publish.");
   await expect(changes).toContainText("1 lifter is marked on the board.");

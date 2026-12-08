@@ -33,8 +33,8 @@ For agent and contributor workflow, see [AGENTS.md](AGENTS.md). Tool versions an
 | `.github/workflows/cli.yml` | Changes to `cli/` or `convex/` | `cargo fmt`, `clippy`, tests |
 | `.github/workflows/cli-release.yml` | A `cli-vX.Y.Z` tag | Builds the CLI for macOS and Linux and publishes the release |
 
-Convex deploys with `npx convex deploy`, the website deploys on Vercel from `master` (project root
-`web/`), and the app ships through EAS Build and EAS Update.
+Convex deploys with `npx convex deploy`, the website deploys on Vercel when someone deploys it, never on a merge (project root
+`web/`; [web/docs/architecture.md](web/docs/architecture.md#deploying)), and the app ships through EAS Build and EAS Update.
 
 # The app
 

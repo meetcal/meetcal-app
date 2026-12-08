@@ -105,7 +105,7 @@ Wasm build; Playwright stands in for Clerk and never reaches it. The one build
 writes both apps, the site and the Schedule Builder, into `dist/`.
 
 Playwright serves `dist/` with `serve` and `tests/serve.json`: `/schedule-builder`
-gets the builder's own document (`seo/schedule-builder.html`, as Vercel's rewrite
+gets the builder's own document (`dist/seo/schedule-builder.html`, as Vercel's rewrite
 serves it), and every other path without a dot, at any depth, gets `index.html`,
 the site's app; a path with a dot is served as the file it names, or `404.html`.
 serve-handler turns the first `*` in a rewrite source into `(.*)`, so the
@@ -136,6 +136,14 @@ Run one project while iterating (`npm run test:e2e:desktop`,
 `npm run test:e2e:mobile`, or `npx playwright test --project=desktop-chromium`).
 WebKit needs system libraries that `npx playwright install --with-deps webkit`
 installs; where that is not possible, leave WebKit to CI.
+
+A page's prerendered shell draws some controls the live app draws too: the Schedule Builder's,
+Wrapped's and Meet Center's form fields (`inert` or disabled, with the live fields' labels), the home
+page's marquee toggle and mobile menu, and the data pages' table skeleton. A test that acts on one of
+those, or asserts on one straight after loading, can reach the shell before the Wasm app mounts:
+keystrokes and clicks go nowhere, and a check passes vacuously. Such a test opens its page with
+`openApp(page, path)` (`tests/e2e/support/app.ts`), which waits until `#app-prerendered` is gone; a
+test of the shell or the loading screen itself keeps `page.goto`.
 
 ## Mocking Convex
 

@@ -37,6 +37,15 @@ jobs:
             exit 1
           }
 
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+
+      - name: Refuse a version the changelog does not describe
+        working-directory: .
+        run: bun scripts/check-cli-changelog.ts release "${GITHUB_REF_NAME}"
+
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.99.1"
