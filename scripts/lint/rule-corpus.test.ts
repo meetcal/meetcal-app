@@ -43,6 +43,36 @@ const CORPUS: CorpusEntry[] = [
     clean: 'declare const query: { collect(): Promise<unknown[]>; take(n: number): Promise<unknown[]> };\nexport const rows = query.take(10);\n',
   },
   {
+    rule: 'eslint/no-restricted-imports',
+    file: 'src/components/corpus/sheet.tsx',
+    violation: 'import { Modal } from "react-native";\nexport { Modal };\n',
+    clean: 'import { AppModal } from "@/components/ui/AppModal";\nimport { View } from "react-native";\nexport { AppModal, View };\n',
+  },
+  {
+    rule: 'eslint/no-restricted-imports',
+    file: 'src/components/corpus/defaultSheet.tsx',
+    violation: 'import ReactNative from "react-native";\nexport const Sheet = ReactNative.Modal;\n',
+    clean: 'import { AppModal } from "@/components/ui/AppModal";\nimport { View } from "react-native";\nexport { AppModal, View };\n',
+  },
+  {
+    rule: 'eslint/no-restricted-imports',
+    file: 'src/components/corpus/deepSheet.tsx',
+    violation: 'import Modal from "react-native/Libraries/Modal/Modal";\nexport { Modal };\n',
+    clean: 'import { AppModal } from "@/components/ui/AppModal";\nimport { View } from "react-native";\nexport { AppModal, View };\n',
+  },
+  {
+    rule: 'meetcal-colors/no-color-literal',
+    file: 'src/components/corpus/iconColor.tsx',
+    violation: 'export const iconColor = "#FFB340";\nexport const overlay = `rgba(0,0,0,${0.4})`;\n',
+    clean: 'import { Palette } from "@/constants/Palette";\nexport const iconColor = Palette.white;\nexport const sessionLabel = "#12";\n',
+  },
+  {
+    rule: 'meetcal-colors/no-color-literal',
+    file: 'src/components/corpus/namedColor.tsx',
+    violation: 'import { ActivityIndicator } from "react-native";\nexport const Spinner = () => <ActivityIndicator color="white" />;\nexport const border = { borderColor: "red" };\n',
+    clean: 'import { ActivityIndicator } from "react-native";\nimport { Palette } from "@/constants/Palette";\nexport const Spinner = () => <ActivityIndicator color={Palette.white} />;\nexport const border = { borderColor: "transparent", backgroundPreset: "white" };\n',
+  },
+  {
     rule: 'meetcal-layers/lib-below-ui',
     file: 'src/utils/corpus/layer.ts',
     violation: "import { Button } from '@/components/ui/Button';\nexport { Button };\n",

@@ -14,6 +14,7 @@ import {
 } from "@/types/start-list";
 import React from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
+import { BlackAlpha, Palette, ShareSchedulePalette, WhiteAlpha } from "@/constants/Palette";
 
 
 type PresetVisual = {
@@ -31,22 +32,22 @@ const getPresetVisual = (preset: ShareBackgroundPresetId): PresetVisual => {
     case "transparent":
       return {
         canvas: "transparent",
-        text: "#FFFFFF",
-        accent: "#BAE6FD",
-        divider: "rgba(255,255,255,0.65)",
-        headerRow: "rgba(0,0,0,0.35)",
-        platformText: "#FFFFFF",
+        text: Palette.white,
+        accent: ShareSchedulePalette.transparentAccent,
+        divider: WhiteAlpha[65],
+        headerRow: BlackAlpha[35],
+        platformText: Palette.white,
         isTransparent: true,
       };
     case "white":
     default:
       return {
-        canvas: "#FFFFFF",
-        text: "#000000",
-        accent: "#007AFF",
-        divider: "#000000",
-        headerRow: "#FAFAFA",
-        platformText: "#FFFFFF",
+        canvas: Palette.white,
+        text: Palette.black,
+        accent: Palette.systemBlue,
+        divider: Palette.black,
+        headerRow: ShareSchedulePalette.whiteHeaderRow,
+        platformText: Palette.white,
         isTransparent: false,
       };
   }

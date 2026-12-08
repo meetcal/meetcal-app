@@ -14,8 +14,8 @@ import { Palette } from "@/constants/Palette";
 import { isMaestroE2E } from "@/lib/e2e";
 import { pageIndicatorBottom, usesNativeTabs } from "@/lib/tab-bar-layout";
 
-const INACTIVE_COLOR = "#5A9AD4";
-const ACTIVE_COLOR = "#007AFF";
+const INACTIVE_COLOR = Palette.pageIndicatorInactive;
+const ACTIVE_COLOR = Palette.systemBlue;
 const DOT_TOUCH_HEIGHT = 44;
 const PILL_HEIGHT = 22;
 

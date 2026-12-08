@@ -1,4 +1,5 @@
 import React from "react";
+import { Modal, StyleSheet, View } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { ClerkAccountModal } from "@/components/profile/ClerkAccountModal";
 import { UserProfileView } from "@clerk/expo/native-components";
@@ -13,7 +14,7 @@ jest.mock("@clerk/expo/native-components", () => ({
 }));
 
 jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 84, right: 0 }),
 }));
 
 const mockUserProfileView = UserProfileView as unknown as jest.Mock;
@@ -90,5 +91,12 @@ describe("ClerkAccountModal", () => {
 
     expect(props.onSignedOut).not.toHaveBeenCalled();
     act(() => tree.unmount());
+  });
+
+  it("keeps the account screen clear of the iPhone Duo side band", () => {
+    const tree = render({ visible: true, onClose: jest.fn(), onSignedOut: jest.fn() });
+    const container = tree.root.findByType(Modal).findAllByType(View)[0];
+    const style = StyleSheet.flatten(container?.props.style);
+    expect({ left: style.paddingLeft, right: style.paddingRight }).toEqual({ left: 84, right: 0 });
   });
 });

@@ -7,6 +7,7 @@ import type { AppColors } from "@/hooks/useAppColors";
 import type { SessionAthlete } from "@/types/schedule-details";
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
+import { Palette } from "@/constants/Palette";
 
 function BestStat({
   label,
@@ -42,9 +43,9 @@ function LockedBests({ onPress, colors }: { onPress: () => void; colors: AppColo
         <ThemedText style={labelStyle}>Best Total</ThemedText>
       </View>
       <View style={styles.premiumUnlockBadge}>
-        <IconSymbol name="lock" size={11} color="#FFFFFF" />
+        <IconSymbol name="lock" size={11} color={Palette.white} />
         <ThemedText style={styles.premiumUnlockText}>Unlock with Premium</ThemedText>
-        <IconSymbol name="chevron.right" size={11} color="#FFFFFF" />
+        <IconSymbol name="chevron.right" size={11} color={Palette.white} />
       </View>
     </Pressable>
   );

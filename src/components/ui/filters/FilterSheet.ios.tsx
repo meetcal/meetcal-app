@@ -1,7 +1,8 @@
 import { useAppColors } from "@/hooks/useAppColors";
 import React from "react";
-import { Modal, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import type { FilterSheetProps } from "./FilterSheet";
+import { AppModal } from "@/components/ui/AppModal";
 
 const FilterSheet: React.FC<FilterSheetProps> = ({
   visible,
@@ -12,22 +13,24 @@ const FilterSheet: React.FC<FilterSheetProps> = ({
   const colors = useAppColors();
 
   return (
-    <Modal
+    <AppModal
       visible={visible}
       animationType="slide"
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
-      <View style={[styles.sheetContent, { backgroundColor: colors.card }]}>
-        <View style={styles.handleContainer}>
-          <View
-            style={[styles.handle, { backgroundColor: colors.borderBottom }]}
-          />
+      {(screenInsets) => (
+        <View style={[styles.sheetContent, { backgroundColor: colors.card }, screenInsets]}>
+          <View style={styles.handleContainer}>
+            <View
+              style={[styles.handle, { backgroundColor: colors.borderBottom }]}
+            />
+          </View>
+          {header}
+          {children}
         </View>
-        {header}
-        {children}
-      </View>
-    </Modal>
+      )}
+    </AppModal>
   );
 };
 

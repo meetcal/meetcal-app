@@ -175,7 +175,7 @@ export default function ImagePreviewModal({
                 }) || "square.and.arrow.up"
               }
               size={20}
-              color="#FFFFFF"
+              color={Palette.white}
             />
             <ThemedText style={styles.shareButtonText}>
               {`Share ${selectedOption.label}`}

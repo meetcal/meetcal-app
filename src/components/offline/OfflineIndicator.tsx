@@ -6,6 +6,7 @@ import { offlineBannerText } from '@/utils/offlineBanner';
 import React, { useEffect, useState } from 'react';
 import { Animated, StyleSheet, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Palette } from '@/constants/Palette';
 
 const BANNER_MIN_DELAY_MS = 8000;
 
@@ -88,8 +89,8 @@ export function OfflineIndicator() {
   }, [isOffline, slideAnim]);
 
   const colors = {
-    background: '#FF9500',
-    text: '#FFFFFF',
+    background: Palette.systemOrange,
+    text: Palette.white,
   };
 
   if (!hasCheckedNetwork || !minDelayPassed) {

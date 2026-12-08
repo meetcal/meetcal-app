@@ -12,7 +12,6 @@ import { markVersionAnnouncementSeen } from "@/lib/onboarding";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useEffect, useState } from "react";
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -22,14 +21,13 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Palette } from "@/constants/Palette";
-import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
+import { AppModal } from "@/components/ui/AppModal";
 
 let announcementClaimedThisSession = false;
 
 export function VersionAnnouncement() {
   const [isVisible, setIsVisible] = useState(false);
   const insets = useSafeAreaInsets();
-  const screenInsets = useScreenHorizontalInsets();
   const colors = useAppColors();
 
   const announcement = getAnnouncementForVersion(CURRENT_VERSION);
@@ -74,90 +72,92 @@ export function VersionAnnouncement() {
   }
 
   return (
-    <Modal
+    <AppModal
       visible={isVisible}
       transparent
       animationType="slide"
       onRequestClose={handleDismiss}
     >
-      <Pressable
-        style={[
-          styles.modalOverlay,
-          { backgroundColor: colors.modalBackground },
-          screenInsets,
-        ]}
-        onPress={handleDismiss}
-      >
+      {(screenInsets) => (
         <Pressable
           style={[
-            styles.modalContent,
-            {
-              backgroundColor: colors.card,
-              paddingBottom: Math.max(insets.bottom, 20),
-            },
+            styles.modalOverlay,
+            { backgroundColor: colors.modalBackground },
+            screenInsets,
           ]}
-          onPress={(e) => e.stopPropagation()}
+          onPress={handleDismiss}
         >
-          <View style={styles.header}>
-            <View style={styles.headerContent}>
-              <Text style={[styles.title, { color: colors.text }]}>
-                {announcement.title}
-              </Text>
-              <Text style={[styles.version, { color: colors.secondaryText }]}>
-                Version{" "}
-                {CURRENT_VERSION}
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={styles.closeButton}
-              onPress={handleDismiss}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-              accessibilityRole="button"
-              accessibilityLabel="Close"
-            >
-              <IconSymbol
-                name={getCloseIcon()}
-                size={20}
-                color={colors.secondaryText}
-              />
-            </TouchableOpacity>
-          </View>
-
-          <ScrollView
-            style={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
+          <Pressable
+            style={[
+              styles.modalContent,
+              {
+                backgroundColor: colors.card,
+                paddingBottom: Math.max(insets.bottom, 20),
+              },
+            ]}
+            onPress={(e) => e.stopPropagation()}
           >
-            <Text style={[styles.message, { color: colors.text }]}>
-              {announcement.message}
-            </Text>
-
-            {announcement.features && announcement.features.length > 0 && (
-              <View style={styles.featuresContainer}>
-                {announcement.features.map((feature) => (
-                  <View key={feature} style={styles.featureItem}>
-                    <IconSymbol
-                      name="checkmark.circle.fill"
-                      size={18}
-                      color={colors.link}
-                    />
-                    <Text style={[styles.featureText, { color: colors.text }]}>
-                      {feature}
-                    </Text>
-                  </View>
-                ))}
+            <View style={styles.header}>
+              <View style={styles.headerContent}>
+                <Text style={[styles.title, { color: colors.text }]}>
+                  {announcement.title}
+                </Text>
+                <Text style={[styles.version, { color: colors.secondaryText }]}>
+                  Version{" "}
+                  {CURRENT_VERSION}
+                </Text>
               </View>
-            )}
-          </ScrollView>
+              <TouchableOpacity
+                style={styles.closeButton}
+                onPress={handleDismiss}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+              >
+                <IconSymbol
+                  name={getCloseIcon()}
+                  size={20}
+                  color={colors.secondaryText}
+                />
+              </TouchableOpacity>
+            </View>
 
-          <TouchableOpacity
-            style={[styles.dismissButton, { backgroundColor: colors.link }]}
-            onPress={handleDismiss}
-          >
-            <Text style={styles.dismissButtonText}>Got it</Text>
-          </TouchableOpacity>
+            <ScrollView
+              style={styles.scrollContent}
+              showsVerticalScrollIndicator={false}
+            >
+              <Text style={[styles.message, { color: colors.text }]}>
+                {announcement.message}
+              </Text>
+
+              {announcement.features && announcement.features.length > 0 && (
+                <View style={styles.featuresContainer}>
+                  {announcement.features.map((feature) => (
+                    <View key={feature} style={styles.featureItem}>
+                      <IconSymbol
+                        name="checkmark.circle.fill"
+                        size={18}
+                        color={colors.link}
+                      />
+                      <Text style={[styles.featureText, { color: colors.text }]}>
+                        {feature}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </ScrollView>
+
+            <TouchableOpacity
+              style={[styles.dismissButton, { backgroundColor: colors.link }]}
+              onPress={handleDismiss}
+            >
+              <Text style={styles.dismissButtonText}>Got it</Text>
+            </TouchableOpacity>
+          </Pressable>
         </Pressable>
-      </Pressable>
-    </Modal>
+      )}
+    </AppModal>
   );
 }
 
