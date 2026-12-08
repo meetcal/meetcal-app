@@ -93,6 +93,7 @@ Package manager is **bun**, pinned in `mise.toml`. Do not use npm.
 | Lint | `bun run lint` (Oxlint, `oxlint.config.ts`) |
 | Unused exports | `bun run test:exports` (knip) |
 | Comment check (non-JS files) | `bun scripts/comments/run-comment-check.ts` |
+| Convex API types | `bun scripts/convex-api-types.ts` (`--write` rewrites the module list in `convex/_generated/api.d.ts` offline; the pre-commit hook does it for a commit that touches `convex/`, and the gate and CI fail on drift) |
 | Typecheck | `bun run typecheck` (or `bunx tsrs --noEmit`) |
 | Unit tests | `bunx jest --ci --watchman=false` |
 | Watch tests | `bun run test` |
