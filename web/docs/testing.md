@@ -105,7 +105,7 @@ Wasm build; Playwright stands in for Clerk and never reaches it. The one build
 writes both apps, the site and the Schedule Builder, into `dist/`.
 
 Playwright serves `dist/` with `serve` and `tests/serve.json`: `/schedule-builder`
-gets the builder's own document (`seo/schedule-builder.html`, as Vercel's rewrite
+gets the builder's own document (`dist/seo/schedule-builder.html`, as Vercel's rewrite
 serves it), and every other path without a dot, at any depth, gets `index.html`,
 the site's app; a path with a dot is served as the file it names, or `404.html`.
 serve-handler turns the first `*` in a rewrite source into `(.*)`, so the

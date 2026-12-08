@@ -5,7 +5,7 @@ description: Finish a MeetCal change once its code runs: run it live, review it,
 
 # Finish Work
 
-The steps after the code runs, in order. Each points to the skill that does it. A **documentation-only change** (Markdown files, including `AGENTS.md` and `SKILL.md`, and symlinks to them, with no code, config, lockfile or test changes) skips all of them but four: rebase, open the pull request with "Documentation-only: no checks" as its test plan, wait for its GitHub checks, and merge it.
+The steps after the code runs, in order. Each points to the skill that does it. A **documentation-only change** (Markdown files, including `AGENTS.md` and `SKILL.md`, and symlinks to them, with no code, config, lockfile or test changes) skips all of them but five: run `mise run check`, which for Markdown alone runs only the doc reference check ([docs/testing.md](../../../docs/testing.md#doc-references)), rebase, open the pull request with "Documentation-only: doc references checked" as its test plan, wait for its GitHub checks, and merge it.
 
 ## 1. Run It Live
 

@@ -20,6 +20,23 @@ defaults:
     working-directory: web
 
 jobs:
+  doc-references:
+    name: Doc references
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+
+      - name: Doc references
+        run: bun scripts/check/doc-refs.ts
+
   quality-and-build:
     name: Rust quality and production build
     runs-on: ubuntu-latest
