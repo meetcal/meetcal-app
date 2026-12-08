@@ -49,6 +49,12 @@ const CORPUS: CorpusEntry[] = [
     clean: 'import { Palette } from "@/constants/Palette";\nexport const iconColor = Palette.white;\nexport const sessionLabel = "#12";\n',
   },
   {
+    rule: 'meetcal-colors/no-color-literal',
+    file: 'src/components/corpus/namedColor.tsx',
+    violation: 'import { ActivityIndicator } from "react-native";\nexport const Spinner = () => <ActivityIndicator color="white" />;\nexport const border = { borderColor: "red" };\n',
+    clean: 'import { ActivityIndicator } from "react-native";\nimport { Palette } from "@/constants/Palette";\nexport const Spinner = () => <ActivityIndicator color={Palette.white} />;\nexport const border = { borderColor: "transparent", backgroundPreset: "white" };\n',
+  },
+  {
     rule: 'meetcal-layers/lib-below-ui',
     file: 'src/utils/corpus/layer.ts',
     violation: "import { Button } from '@/components/ui/Button';\nexport { Button };\n",

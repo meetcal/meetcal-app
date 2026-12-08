@@ -112,7 +112,7 @@ export function UpdateNotification() {
                 >
                   {isDownloading ? (
                     <View style={styles.loadingContainer}>
-                      <ActivityIndicator color="white" size="small" />
+                      <ActivityIndicator color={Palette.white} size="small" />
                       <Text style={styles.updateButtonText}>Updating...</Text>
                     </View>
                   ) : (
