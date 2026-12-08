@@ -26,3 +26,6 @@ run = "cargo clean && rm -rf dist"
 [tasks.check-all]
 description = "Check formatting, run clippy, and run the tests"
 run = "cargo fmt --all -- --check && cargo clippy --all-targets --locked -- -D warnings && cargo test"
+[tasks.bump-version]
+description = "Set the CLI's version everywhere it is written, and regenerate the website's home page shell (mise run bump-version -- X.Y.Z)"
+run = "bash scripts/bump-version.sh"
