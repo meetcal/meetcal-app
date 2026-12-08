@@ -136,11 +136,14 @@ const AUDIT_STEPS: Readonly<Record<Audit, CheckStep>> = {
 
 export const COMMENTS_STEP: CheckStep = { name: 'Comments', command: ['bun', 'scripts/comments/run-comment-check.ts'] };
 
+export const CONVEX_API_TYPES_STEP: CheckStep = { name: 'Convex API types', command: ['bun', 'scripts/convex-api-types.ts'] };
+
 export const APP_LINT_STEP: CheckStep = { name: 'App lint', command: ['bun', 'run', 'lint'] };
 
 const appSteps = (): CheckStep[] => [
   APP_LINT_STEP,
   { name: 'App typecheck', command: ['bun', 'run', 'typecheck'] },
+  CONVEX_API_TYPES_STEP,
   { name: 'Convex typecheck', command: ['bun', 'run', 'typecheck:convex'] },
   { name: 'Unused exports', command: ['bun', 'run', 'test:exports'] },
   { name: 'Chaos coverage', command: ['bun', 'scripts/chaos-coverage.ts'] },

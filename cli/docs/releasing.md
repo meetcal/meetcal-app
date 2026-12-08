@@ -14,9 +14,11 @@ workflow fails before building.
 
 ## 1. Bump the version
 
-In `cli/`, set `version` in `Cargo.toml`, add the release to `CHANGELOG.md`, set the tag in
-`README.md`'s `cargo install … --tag cli-vX.Y.Z` line (and the website's copy of it, `CARGO_INSTALL` in
-`web/src/pages/home.rs`, which a web test keeps equal to the README), and run the checks:
+In `cli/`, run `mise run bump-version -- X.Y.Z`. `cli/Cargo.toml` holds the version; the task writes it there and
+into every copy: `Cargo.lock`, `README.md`'s `cargo install … --tag cli-vX.Y.Z` line, the website's `CARGO_INSTALL` in
+`web/src/pages/home.rs`, and the home page shell in `web/shells/`. Tests fail when a copy differs (`tests/release_version.rs`
+for the README, `web/src/pages/home.rs` for the website's line, `web/tests/shells.rs` for the shell). Then add the release
+to `CHANGELOG.md` and run the checks:
 
 ```sh
 mise run check-all
