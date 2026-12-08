@@ -411,7 +411,11 @@ instead; `/submit-meet`, which the header links to, has its own spec.
 Vercel's project `meetcal-web` builds this folder (project root `web/`) with
 `scripts/vercel-build.sh`: it installs Rust and Trunk, writes `public/posthog-env.js` from
 `POSTHOG_API_KEY`, and runs `trunk build --release --locked` into `dist/`, which builds both apps. Production deploys from
-`master`; every pull request gets a preview. `vercel.json` also sets the security headers,
+`master`, but only when asked: `vercel.json` turns off Vercel's Git deployments
+(`"git": { "deploymentEnabled": false }`), so neither a push, a pull request nor a merge builds
+the site. Deploy production with `npx vercel@latest deploy --prod` from this folder (linked to
+`meetcal-web`), or from Vercel's dashboard (Deployments, then Create Deployment on `master`); a
+preview of a branch is `npx vercel@latest deploy` from its worktree. `vercel.json` also sets the security headers,
 including the CSP, for every response.
 
 Analytics: once the app has mounted, the bootstrap loads `public/posthog-env.js` and
