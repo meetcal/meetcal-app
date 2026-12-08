@@ -3,7 +3,7 @@ name: CLI CI
 on:
   push:
     branches: [main, master]
-    paths: ["cli/**", "convex/**", "fixtures/wire/**", "jest/fast-check-config.js", ".github/workflows/cli.yml"]
+    paths: ["cli/**", "convex/**", "fixtures/wire/**", "jest/fast-check-config.js", ".github/workflows/cli.yml", "scripts/check-cli-changelog.ts", "scripts/check/cli-changelog.ts"]
   pull_request:
     paths: ["cli/**", "convex/**", "fixtures/wire/**", "jest/fast-check-config.js", ".github/workflows/cli.yml", "scripts/check-cli-changelog.ts", "scripts/check/cli-changelog.ts"]
   schedule:

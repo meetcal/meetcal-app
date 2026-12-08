@@ -19,6 +19,8 @@ const APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI = [
   'cli/tests/fixtures/scores.json',
 ];
 
+const THE_CLI_CHANGELOG_CHECK = ['scripts/check-cli-changelog.ts', 'scripts/check/cli-changelog.ts'];
+
 const RUST_TESTS_READ_FROM_THE_APP = ['convex/**', 'fixtures/wire/**', 'jest/fast-check-config.js'];
 
 export const SUITE_INPUTS: Readonly<Record<Suite, readonly string[]>> = {
@@ -49,7 +51,7 @@ export const SUITE_INPUTS: Readonly<Record<Suite, readonly string[]>> = {
     ...APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI,
   ],
   web: ['web/**', ...RUST_TESTS_READ_FROM_THE_APP, 'src/lib/meet-submission.ts', 'cli/README.md', 'cli/src/fuzz_config.rs'],
-  cli: ['cli/**', ...RUST_TESTS_READ_FROM_THE_APP],
+  cli: ['cli/**', ...RUST_TESTS_READ_FROM_THE_APP, ...THE_CLI_CHANGELOG_CHECK],
 };
 
 const escapeRegExp = (text: string) => text.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
