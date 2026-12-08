@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { errorAnswer, mockSubscribedUser, routeQuery, textAnswer } from "./support/api";
 import { publicRoutes } from "./support/routes";
+import { openApp } from "./support/app";
 
 test("desktop navigation remains visible and complete", async ({ page, isMobile }) => {
   test.skip(isMobile, "Desktop-only navigation assertion");
@@ -34,7 +35,7 @@ test("the competition data menu closes after one of its pages is opened", async 
 
 test("mobile navigation opens and supports internal navigation", async ({ page, isMobile }) => {
   test.skip(!isMobile, "Mobile-only navigation assertion");
-  await page.goto("/");
+  await openApp(page, "/");
   await expect(page.getByRole("navigation", { name: "Primary navigation" })).toBeHidden();
   const menu = page.locator("details.mobile-nav");
   await menu.locator("summary").click();
@@ -109,7 +110,7 @@ test("competition loading and error states stay contained", async ({ page, isMob
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     await route.fulfill(errorAnswer("unavailable"));
   });
-  await page.goto("/qualifying-totals");
+  await openApp(page, "/qualifying-totals");
   await expect(page.locator(".data-table-skeleton")).toBeVisible();
   await expect(page.getByText(/could not load qualifying totals/i)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => document.documentElement.clientWidth + 1));
