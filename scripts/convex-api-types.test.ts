@@ -1,11 +1,14 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 
 import {
   API_TYPES_PATH,
   convexModules,
   isConvexModule,
   listedModules,
+  parseCatFileBatch,
   loadConvexNaming,
   renderApiTypes,
   repositoryApiTypes,
@@ -33,6 +36,15 @@ describe('Convex API types', () => {
     expect(isConvexModule(module('tsconfig.json'))).toBe(false);
     expect(isConvexModule(module('lib/two words.ts'))).toBe(false);
     expect(isConvexModule({ path: 'lib/empty.ts', text: '\n' })).toBe(false);
+    expect(isConvexModule(module('lib/_generated/x.ts'))).toBe(true);
+    expect(isConvexModule(module('node_modules/x.ts'))).toBe(true);
+  });
+
+  it('leaves out a nested component directory, as Convex does', () => {
+    expect(convexModules([module('users.ts'), module('widgets/convex.config.ts'), module('widgets/api.ts'), module('widgetsLib.ts')])).toEqual([
+      'users.ts',
+      'widgetsLib.ts',
+    ]);
   });
 
   it('sorts modules by path, as Convex orders them', () => {
@@ -62,5 +74,57 @@ describe('Convex API types', () => {
 
   it('refuses a file that is not shaped as Convex writes it', () => {
     expect(() => renderApiTypes('export {};\n', ['users.ts'], naming)).toThrow(/not shaped as Convex writes it/);
+  });
+
+  it('reads the sizes git cat-file --batch prints, whatever the content holds', () => {
+    const output = Buffer.from('aaa blob 5\nab\ncd\nbbb blob 0\n\n');
+    expect(parseCatFileBatch(output, ['a.ts', 'b.ts'])).toEqual(['ab\ncd', '']);
+    expect(() => parseCatFileBatch(Buffer.from(':gone.ts missing\n'), ['gone.ts'])).toThrow(/did not return gone.ts/);
+  });
+});
+
+describe('Convex API types before a commit', () => {
+  let repository: string;
+
+  const run = (...args: string[]) => execFileSync('git', args, { cwd: repository, encoding: 'utf8' });
+  const put = (path: string, text: string) => {
+    mkdirSync(dirname(join(repository, path)), { recursive: true });
+    writeFileSync(join(repository, path), text);
+  };
+
+  beforeEach(() => {
+    repository = mkdtempSync(join(tmpdir(), 'convex-api-types-'));
+    symlinkSync(join(REPOSITORY_ROOT, 'node_modules'), join(repository, 'node_modules'));
+    writeFileSync(join(repository, 'package.json'), '{}');
+    run('init', '-q');
+    const listed = listedModules(committed).map((path) => `${path}.ts`);
+    for (const path of listed) put(`convex/${path}`, 'export const value = 1;\n');
+    put(API_TYPES_PATH, committed);
+    run('add', '-A', 'convex');
+  });
+
+  afterEach(() => rmSync(repository, { recursive: true, force: true }));
+
+  it('judges the staged file, so a fixed copy on disk cannot hide a stale staged one', () => {
+    put('convex/lib/sortKeys.ts', 'export const value = 1;\n');
+    run('add', 'convex/lib/sortKeys.ts');
+    const { expected } = repositoryApiTypes(repository, 'index');
+    put(API_TYPES_PATH, expected);
+
+    const staged = repositoryApiTypes(repository, 'index');
+    expect(staged.current).toBe(committed);
+    expect(listedModules(staged.expected)).toContain('lib/sortKeys');
+  });
+
+  it('reads staged modules from the index, so one deleted from disk alone still counts', () => {
+    unlinkSync(join(repository, 'convex/lib/sort.ts'));
+    const { current, expected } = repositoryApiTypes(repository, 'index');
+    expect(expected).toBe(current);
+  });
+
+  it('drops a module whose deletion is staged', () => {
+    run('rm', '-q', '-f', 'convex/lib/sort.ts');
+    const { expected } = repositoryApiTypes(repository, 'index');
+    expect(listedModules(expected)).not.toContain('lib/sort');
   });
 });
