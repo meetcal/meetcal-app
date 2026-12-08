@@ -413,9 +413,11 @@ Vercel's project `meetcal-web` builds this folder (project root `web/`) with
 `POSTHOG_API_KEY`, and runs `trunk build --release --locked` into `dist/`, which builds both apps. Production deploys from
 `master`, but only when asked: `vercel.json` turns off Vercel's Git deployments
 (`"git": { "deploymentEnabled": false }`), so neither a push, a pull request nor a merge builds
-the site. Deploy production with `npx vercel@latest deploy --prod` from this folder (linked to
-`meetcal-web`), or from Vercel's dashboard (Deployments, then Create Deployment on `master`); a
-preview of a branch is `npx vercel@latest deploy` from its worktree. `vercel.json` also sets the security headers,
+the site, and the live site can be older than `master`. Deploy from the repository root, not from
+this folder (the project's root directory is `web/`): link the checkout once with
+`mise exec -- bunx vercel@68.9.0 link --project meetcal-web`, then deploy production with
+`mise exec -- bunx vercel@68.9.0 deploy --prod`, or a preview of the checked-out branch without
+`--prod`. Vercel's dashboard (Deployments, then Create Deployment on `master`) deploys too. `vercel.json` also sets the security headers,
 including the CSP, for every response.
 
 Analytics: once the app has mounted, the bootstrap loads `public/posthog-env.js` and
