@@ -137,11 +137,13 @@ Run one project while iterating (`npm run test:e2e:desktop`,
 WebKit needs system libraries that `npx playwright install --with-deps webkit`
 installs; where that is not possible, leave WebKit to CI.
 
-A page's prerendered shell draws its form with `inert` or disabled fields, and they keep the
-labels of the live ones, so a test that types or asserts on a field straight after `page.goto` can
-reach the shell before the Wasm app mounts: keystrokes go nowhere and a disabled check passes
-vacuously. A test that works a form opens its page with `openApp(page, path)`
-(`tests/e2e/support/app.ts`), which waits until `#app-prerendered` is gone.
+A page's prerendered shell draws some controls the live app draws too: the Schedule Builder's,
+Wrapped's and Meet Center's form fields (`inert` or disabled, with the live fields' labels), the home
+page's marquee toggle and mobile menu, and the data pages' table skeleton. A test that acts on one of
+those, or asserts on one straight after loading, can reach the shell before the Wasm app mounts:
+keystrokes and clicks go nowhere, and a check passes vacuously. Such a test opens its page with
+`openApp(page, path)` (`tests/e2e/support/app.ts`), which waits until `#app-prerendered` is gone; a
+test of the shell or the loading screen itself keeps `page.goto`.
 
 ## Mocking Convex
 
