@@ -12,6 +12,10 @@ const globalHeaders = Object.fromEntries(
     .headers.map(({ key, value }) => [key.toLowerCase(), value]),
 );
 
+test("Vercel deploys only when asked, never on a push or a pull request", () => {
+  assert.deepEqual(config.git, { deploymentEnabled: false });
+});
+
 test("production responses enforce HTTPS and a restrictive CSP", () => {
   assert.match(globalHeaders["strict-transport-security"], /max-age=31536000/);
 
