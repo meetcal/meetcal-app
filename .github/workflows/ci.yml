@@ -24,6 +24,9 @@ jobs:
         with:
           bun-version: 1.4.0
 
+      - name: Doc references
+        run: bun scripts/check/doc-refs.ts
+
       - name: Install dependencies
         run: bun install --frozen-lockfile
 

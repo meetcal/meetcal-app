@@ -15,7 +15,7 @@ describe('planChecks', () => {
     expect(planChecks([]).suites).toEqual(['app', 'web', 'cli']);
   });
 
-  it('runs nothing for documentation, CI workflows, skills or device flows', () => {
+  it('runs only the comment and doc reference checks for documentation, CI workflows, skills or device flows', () => {
     const plan = planChecks([
       'README.md',
       'docs/testing.md',
@@ -27,12 +27,18 @@ describe('planChecks', () => {
       '.gitignore',
     ]);
     expect(plan.suites).toEqual([]);
-    expect(checkSteps(plan).map((step) => step.name)).toEqual(['Comments']);
+    expect(checkSteps(plan).map((step) => step.name)).toEqual(['Comments', 'Doc references']);
   });
 
-  it('runs nothing at all for documentation alone', () => {
+  it('checks only the doc references for documentation alone, so a doc cannot name code that is gone', () => {
     const plan = planChecks(['README.md', 'docs/testing.md']);
-    expect(checkSteps(plan)).toEqual([]);
+    expect(checkSteps(plan)).toEqual([{ name: 'Doc references', command: ['bun', 'scripts/check/doc-refs.ts'] }]);
+  });
+
+  it('checks the doc references for every change, since renaming code can leave a doc naming it', () => {
+    for (const paths of [['src/utils/time.ts'], ['web/src/main.rs'], ['cli/Cargo.lock'], ['docs/backend.md']]) {
+      expect(names(planChecks(paths))).toContain('Doc references');
+    }
   });
 
   it('audits the dependencies of each manifest that changes', () => {
@@ -107,6 +113,7 @@ describe('checkSteps', () => {
   it('runs the app gate in its documented order', () => {
     expect(names({ suites: ['app'], audits: [], comments: true, reason: '' })).toEqual([
       'Comments',
+      'Doc references',
       'App lint',
       'App typecheck',
       'Convex typecheck',
@@ -135,6 +142,7 @@ describe('checkSteps', () => {
   it("runs the website's and CLI's Cargo gates in their own folders, as CI does", () => {
     const steps = checkSteps({ suites: ['web', 'cli'], audits: [], comments: false, reason: '' });
     expect(steps.map((step) => [step.name, step.cwd])).toEqual([
+      ['Doc references', undefined],
       ['Website format', 'web'],
       ['Website clippy', 'web'],
       ['Website tests', 'web'],
@@ -143,7 +151,7 @@ describe('checkSteps', () => {
       ['CLI tests', 'cli'],
       ['Duplicate code', undefined],
     ]);
-    expect(itemAt(steps, 1).command).toEqual(['mise', 'exec', '--', 'cargo', 'clippy', '--all-targets', '--locked', '--', '-D', 'warnings']);
+    expect(itemAt(steps, 2).command).toEqual(['mise', 'exec', '--', 'cargo', 'clippy', '--all-targets', '--locked', '--', '-D', 'warnings']);
   });
 
   it('reports duplicated code across all four surfaces whenever any suite runs, failing above the ceiling', () => {
