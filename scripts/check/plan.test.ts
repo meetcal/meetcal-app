@@ -46,7 +46,6 @@ describe('planChecks', () => {
   it('runs the app suite for app, backend and shared config changes', () => {
     for (const path of [
       'src/lib/api/meetcal-api.ts',
-      'convex/meets.ts',
       'convex-tests/views.property.test.ts',
       'widget/build.gradle',
       'plugins/ios-app-intents/MeetCalAPI.swift',
@@ -73,6 +72,15 @@ describe('planChecks', () => {
     expect(suites(['web/src/main.rs', 'cli/Cargo.toml', 'src/utils/time.ts'])).toEqual(['app', 'web', 'cli']);
     expect(suites(['cli/src/fuzz_config.rs'])).toEqual(['web', 'cli']);
     expect(suites(['jest/fast-check-config.js'])).toEqual(['app', 'web', 'cli']);
+  });
+
+  it('runs every suite whose tests read a file, wherever the file lives', () => {
+    expect(suites(['convex/meets.ts'])).toEqual(['app', 'web', 'cli']);
+    expect(suites(['src/lib/meet-submission.ts'])).toEqual(['app', 'web']);
+    expect(suites(['web/src/utils/api/catalog.rs'])).toEqual(['app', 'web']);
+    expect(suites(['cli/src/utils/access.rs'])).toEqual(['app', 'cli']);
+    expect(suites(['cli/README.md'])).toEqual(['web', 'cli']);
+    expect(suites(['cli/AGENTS.md'])).toEqual([]);
   });
 
   it('runs the app, website and CLI suites for a wire fixture, which all three read', () => {
