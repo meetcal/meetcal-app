@@ -8,6 +8,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import FilterSheet from "./FilterSheet";
+import { Palette } from "@/constants/Palette";
 
 interface ClubFilterModalProps {
   visible: boolean;
@@ -122,7 +123,7 @@ const ClubFilterModal: React.FC<ClubFilterModalProps> = ({
               <IconSymbol
                 name={isStarred ? "star.fill" : "star"}
                 size={20}
-                color={isStarred ? "#FFB340" : colors.secondaryText}
+                color={isStarred ? Palette.starredYellow : colors.secondaryText}
               />
             </Pressable>
           </View>
@@ -197,7 +198,7 @@ const ClubFilterModal: React.FC<ClubFilterModalProps> = ({
             >
               Favorites
             </ThemedText>
-            <IconSymbol name="star.fill" size={20} color="#FFB340" />
+            <IconSymbol name="star.fill" size={20} color={Palette.starredYellow} />
           </View>
           {selectedClub === STARRED_CLUBS_FILTER && (
             <IconSymbol name="checkmark" size={16} color={colors.link} />

@@ -316,10 +316,10 @@ function WidgetSettingsContent() {
           }
         >
           {isSaving ? (
-            <ActivityIndicator color="#FFFFFF" />
+            <ActivityIndicator color={Palette.white} />
           ) : (
             <View style={styles.saveButtonContent}>
-              <IconSymbol name="arrow.clockwise" size={18} color="#FFFFFF" />
+              <IconSymbol name="arrow.clockwise" size={18} color={Palette.white} />
               <ThemedText style={styles.saveButtonText}>Update Widgets</ThemedText>
             </View>
           )}

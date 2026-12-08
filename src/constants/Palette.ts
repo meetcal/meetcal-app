@@ -22,6 +22,17 @@ export const Palette = {
   gold: "#FFD700",
   silver: "#C0C0C0",
   bronze: "#CD7F32",
+
+  starredYellow: "#FFB340",
+  pageIndicatorInactive: "#5A9AD4",
+  reminderNotificationLight: "#FF231F7C",
+} as const;
+
+export const SwitchPalette = {
+  trackOff: "#767577",
+  trackOn: "#81b0ff",
+  thumb: "#f4f3f4",
+  iosBackground: "#3e3e3e",
 } as const;
 
 export const PlatformPalette = {
@@ -69,6 +80,7 @@ export const WhiteAlpha = {
   40: "rgba(255,255,255,0.4)",
   50: "rgba(255,255,255,0.5)",
   60: "rgba(255,255,255,0.6)",
+  65: "rgba(255,255,255,0.65)",
   70: "rgba(255,255,255,0.7)",
   80: "rgba(255,255,255,0.8)",
   85: "rgba(255,255,255,0.85)",
@@ -79,6 +91,7 @@ export const WhiteAlpha = {
 export const BlackAlpha = {
   15: "rgba(0,0,0,0.15)",
   25: "rgba(0,0,0,0.25)",
+  35: "rgba(0,0,0,0.35)",
   40: "rgba(0,0,0,0.4)",
   45: "rgba(0,0,0,0.45)",
   50: "rgba(0,0,0,0.5)",
@@ -112,6 +125,11 @@ export const WrappedGradients = {
   ],
   searchBackground: [WrappedPalette.midnight, WrappedPalette.navy, "#0F3460"],
   greenButton: [WrappedPalette.green, WrappedPalette.greenLight],
+} as const;
+
+export const ShareSchedulePalette = {
+  transparentAccent: "#BAE6FD",
+  whiteHeaderRow: "#FAFAFA",
 } as const;
 
 export const SharePreviewPalette = {

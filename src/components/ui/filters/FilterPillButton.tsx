@@ -50,7 +50,7 @@ export const PillContent: React.FC<PillContentProps> = ({ config }) => {
       <IconSymbol
         name={getChevronIcon("down")}
         size={12}
-        color={isActive ? "#FFFFFF" : colors.secondaryText}
+        color={isActive ? Palette.white : colors.secondaryText}
       />
     </View>
   );

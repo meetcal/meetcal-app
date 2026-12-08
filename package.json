@@ -14,7 +14,7 @@
     "typecheck:convex": "tsrs --noEmit -p convex/tsconfig.json",
     "test:exports": "knip --no-progress",
     "test:simulation": "vitest run --config convex-tests/chaos/vitest.config.mts",
-    "lint": "NODE_OPTIONS=--disable-warning=MODULE_TYPELESS_PACKAGE_JSON oxlint --type-aware .codex .prettierrc.js app.config.js babel.config.js comment-policy.cjs convex convex-tests fingerprint.config.js jest jest.setup.js lint-ast.cjs lint-casts.cjs lint-layers.cjs lint-request-timeouts.cjs metro metro.config.js oxlint.config.ts plugins scripts src stryker.config.mjs targets --max-warnings=0 --report-unused-disable-directives-severity=error",
+    "lint": "NODE_OPTIONS=--disable-warning=MODULE_TYPELESS_PACKAGE_JSON oxlint --type-aware .codex .prettierrc.js app.config.js babel.config.js comment-policy.cjs convex convex-tests fingerprint.config.js jest jest.setup.js lint-ast.cjs lint-casts.cjs lint-colors.cjs lint-layers.cjs lint-request-timeouts.cjs metro metro.config.js oxlint.config.ts plugins scripts src stryker.config.mjs targets --max-warnings=0 --report-unused-disable-directives-severity=error",
     "maestro:bootstrap": "xcrun simctl terminate ${SIMGATE_UDID:-booted} ${APP_ID:-com.memohnsen.meetcal} || true; xcrun simctl openurl ${SIMGATE_UDID:-booted} \"${DEV_CLIENT_URL:-exp+meetcal://expo-development-client/?url=http%3A%2F%2F192.168.0.114%3A${SIMGATE_PORT:-8081}}\"",
     "maestro:test": "simgate run --platform ios --bundle-id com.memohnsen.meetcal -- bun scripts/maestro-session.ts .maestro",
     "maestro:test:flow": "simgate run --platform ios --bundle-id com.memohnsen.meetcal -- bun scripts/maestro-session.ts",
