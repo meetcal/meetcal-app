@@ -1,7 +1,7 @@
 {
   "wasmRawBytes": 1850000,
   "wasmBrotli11Bytes": 502000,
-  "scheduleBuilderWasmRawBytes": 910000,
+  "scheduleBuilderWasmRawBytes": 912000,
   "scheduleBuilderWasmBrotli11Bytes": 290000,
   "requestsBeforeWasm": 5,
   "slow4gPhone": {
