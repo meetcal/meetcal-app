@@ -49,11 +49,11 @@ describe('inlineCodeSpans', () => {
 });
 
 describe('isScannedDoc', () => {
-  it('scans the agent guides, the docs folders and the skills but not vendored skills or other Markdown', () => {
-    for (const path of ['AGENTS.md', 'web/AGENTS.md', 'cli/AGENTS.md', 'docs/testing.md', 'web/docs/a/b.md', 'cli/docs/releasing.md', '.codex/skills/finish-work/SKILL.md']) {
+  it('scans the agent guides, the READMEs, the docs folders and the skills but not vendored skills or other Markdown', () => {
+    for (const path of ['AGENTS.md', 'web/AGENTS.md', 'cli/AGENTS.md', 'README.md', 'cli/README.md', 'docs/testing.md', 'web/docs/a/b.md', 'cli/docs/releasing.md', '.codex/skills/finish-work/SKILL.md']) {
       expect(isScannedDoc(path)).toBe(true);
     }
-    for (const path of ['README.md', 'cli/README.md', '.codex/skills/grilling/SKILL.md', '.codex/skills/grill-me/SKILL.md', 'docs/notes.txt']) {
+    for (const path of ['web/README.md', 'cli/CHANGELOG.md', '.codex/skills/grilling/SKILL.md', '.codex/skills/grill-me/SKILL.md', 'docs/notes.txt']) {
       expect(isScannedDoc(path)).toBe(false);
     }
   });

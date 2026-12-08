@@ -83,7 +83,7 @@ knip (`bun run test:exports`, `knip.json`) fails on an export nothing imports. A
 
 ## Doc references
 
-`scripts/check/doc-refs.ts` fails when an agent guide or doc names code that is not there. It reads `AGENTS.md`, `web/AGENTS.md`, `cli/AGENTS.md`, every Markdown file under `docs/`, `web/docs/`, `cli/docs/` and `.codex/skills/` (except the vendored `grilling` and `grill-me` skills), and checks each inline code span outside fenced blocks, word by word:
+`scripts/check/doc-refs.ts` fails when an agent guide or doc names code that is not there. It reads the tracked `AGENTS.md`, `web/AGENTS.md`, `cli/AGENTS.md`, `README.md`, `cli/README.md`, every Markdown file under `docs/`, `web/docs/`, `cli/docs/` and `.codex/skills/` (except the vendored `grilling` and `grill-me` skills), and checks each inline code span outside fenced blocks, word by word:
 
 - A word after `mise run` must be a task in `mise.toml`: the doc's own project's (`web/` or `cli/`) or the root's, or, in a doc outside `web/` and `cli/`, any of the three. A `*` matches any characters.
 - A word after `bun run` or `npm run` must be a script in the doc's project's `package.json` or the root's; `start|dev` names several.

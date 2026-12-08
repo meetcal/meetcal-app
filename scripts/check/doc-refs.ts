@@ -5,7 +5,7 @@ import { dirname, join, posix } from 'node:path';
 const PROJECTS = ['web', 'cli'] as const;
 type Project = '' | (typeof PROJECTS)[number];
 
-const AGENT_GUIDES = new Set(['AGENTS.md', 'web/AGENTS.md', 'cli/AGENTS.md']);
+const AGENT_GUIDES = new Set(['AGENTS.md', 'web/AGENTS.md', 'cli/AGENTS.md', 'README.md', 'cli/README.md']);
 const DOC_FOLDERS = /^(?:(?:web\/|cli\/)?docs|\.codex\/skills)\/.+\.md$/;
 const VENDORED_SKILLS = ['.codex/skills/grilling/', '.codex/skills/grill-me/'];
 
@@ -176,14 +176,14 @@ const packageScriptNames = (json: string): Set<string> => {
 
 const readIfPresent = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
 
-const repositoryFiles = (root: string): Set<string> => {
-  const listed = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
-    cwd: root,
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  });
+const listedFiles = (root: string, which: readonly string[]): Set<string> => {
+  const listed = execFileSync('git', ['ls-files', '-z', ...which], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return new Set(listed.split('\0').filter((path) => path !== '' && existsSync(join(root, path))));
 };
+
+const repositoryFiles = (root: string) => listedFiles(root, ['--cached', '--others', '--exclude-standard']);
+
+const trackedFiles = (root: string) => listedFiles(root, ['--cached']);
 
 export const repositoryIndex = (root: string): DocIndex => {
   const files = repositoryFiles(root);
@@ -208,7 +208,7 @@ export const repositoryIndex = (root: string): DocIndex => {
 
 export const repositoryDocProblems = (root: string): string[] => {
   const index = repositoryIndex(root);
-  return [...index.files]
+  return [...trackedFiles(root)]
     .filter(isScannedDoc)
     .sort()
     .flatMap((doc) => docProblems(doc, readFileSync(join(root, doc), 'utf8'), index));
