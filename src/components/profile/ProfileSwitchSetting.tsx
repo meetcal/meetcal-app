@@ -3,6 +3,7 @@ import React from "react";
 import { Pressable, StyleSheet, Switch, View } from "react-native";
 import { IconSymbol } from "../ui/IconSymbol";
 import { ThemedText } from "../ui/ThemedText";
+import { Palette, SwitchPalette } from "@/constants/Palette";
 
 interface ProfileSwitchSettingProps {
   label: string;
@@ -41,7 +42,7 @@ export function ProfileSwitchSetting({
             {label}
             {" "}
             {showPremiumBadge && (
-              <IconSymbol name="crown.fill" size={16} color="#FFD700" />
+              <IconSymbol name="crown.fill" size={16} color={Palette.gold} />
             )}
           </ThemedText>
           <ThemedText
@@ -51,9 +52,9 @@ export function ProfileSwitchSetting({
           </ThemedText>
         </View>
         <Switch
-          trackColor={{ false: "#767577", true: "#81b0ff" }}
-          thumbColor={"#f4f3f4"}
-          ios_backgroundColor="#3e3e3e"
+          trackColor={{ false: SwitchPalette.trackOff, true: SwitchPalette.trackOn }}
+          thumbColor={SwitchPalette.thumb}
+          ios_backgroundColor={SwitchPalette.iosBackground}
           onValueChange={onToggle}
           value={value}
           disabled={switchDisabled || isLoading}

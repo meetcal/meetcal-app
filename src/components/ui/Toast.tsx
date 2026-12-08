@@ -230,7 +230,7 @@ export function ToastHost() {
           { backgroundColor: visual.backgroundColor },
         ]}
       >
-        <IconSymbol name={visual.icon} size={20} color="#FFFFFF" />
+        <IconSymbol name={visual.icon} size={20} color={Palette.white} />
         <Text style={styles.message} numberOfLines={3}>
           {toast.message}
         </Text>

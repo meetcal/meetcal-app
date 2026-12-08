@@ -13,6 +13,7 @@ const oxlintLintedPaths = [
   'jest.setup.js',
   'lint-ast.cjs',
   'lint-casts.cjs',
+  'lint-colors.cjs',
   'lint-layers.cjs',
   'lint-request-timeouts.cjs',
   'metro/',

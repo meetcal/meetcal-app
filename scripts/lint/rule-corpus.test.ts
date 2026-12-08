@@ -43,6 +43,18 @@ const CORPUS: CorpusEntry[] = [
     clean: 'declare const query: { collect(): Promise<unknown[]>; take(n: number): Promise<unknown[]> };\nexport const rows = query.take(10);\n',
   },
   {
+    rule: 'meetcal-colors/no-color-literal',
+    file: 'src/components/corpus/iconColor.tsx',
+    violation: 'export const iconColor = "#FFB340";\nexport const overlay = `rgba(0,0,0,${0.4})`;\n',
+    clean: 'import { Palette } from "@/constants/Palette";\nexport const iconColor = Palette.white;\nexport const sessionLabel = "#12";\n',
+  },
+  {
+    rule: 'meetcal-colors/no-color-literal',
+    file: 'src/components/corpus/namedColor.tsx',
+    violation: 'import { ActivityIndicator } from "react-native";\nexport const Spinner = () => <ActivityIndicator color="white" />;\nexport const border = { borderColor: "red" };\n',
+    clean: 'import { ActivityIndicator } from "react-native";\nimport { Palette } from "@/constants/Palette";\nexport const Spinner = () => <ActivityIndicator color={Palette.white} />;\nexport const border = { borderColor: "transparent", backgroundPreset: "white" };\n',
+  },
+  {
     rule: 'meetcal-layers/lib-below-ui',
     file: 'src/utils/corpus/layer.ts',
     violation: "import { Button } from '@/components/ui/Button';\nexport { Button };\n",
