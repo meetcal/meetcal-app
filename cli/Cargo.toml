@@ -43,3 +43,7 @@ wildcard_enum_match_arm = "deny"
 strip = true
 lto = true
 codegen-units = 1
+
+[[example]]
+name = "mcp"
+test = true

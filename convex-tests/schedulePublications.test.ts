@@ -1,3 +1,4 @@
+import { clerkSession } from './clerkSession';
 import { ConvexError } from 'convex/values';
 import { getFunctionName } from 'convex/server';
 import { approve, decideByToken, email, emailContent, expire, markEmailed, pending, publications, publish, reject, reviewByToken, reviewDecisionHttp, reviewPageHttp, setReviewToken } from '../convex/schedulePublications';
@@ -56,7 +57,7 @@ afterEach(() => jest.restoreAllMocks());
 function server(seed: Record<string, Record<string, unknown>[]> = {}) {
   const store = fakeMutationCtx({ meets: [meetRow], athletes: roster(), ...seed });
   const as = (subject: string | null) => {
-    const ctx = { ...store.ctx, auth: { getUserIdentity: async () => (subject === null ? null : { subject }) } };
+    const ctx = { ...store.ctx, auth: { getUserIdentity: async () => (subject === null ? null : clerkSession(subject)) } };
     return (fn: unknown, args: Args = {}) => handlerOf<Args>(fn)(ctx, args) as Promise<unknown>;
   };
   const functions: Record<string, unknown> = {

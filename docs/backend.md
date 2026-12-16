@@ -233,3 +233,36 @@ Add `--prod` for production. The `entries` job skips a target whose meet is comp
 `ingest:replaceMeetAthletes` (a start list loaded by hand) refuses a row with only one of session number and platform, and refuses a list `rosterProblems` finds wrong (ages outside 5-100 or one age for much of the roster, `+` classes dropped, a weight class only the other gender has, a gender that is neither, a placeholder entrant), naming the rows, unless `'{"allowUnchecked":true}'` is passed. A blank membership number is stored as the `noid:` placeholder.
 
 `npx convex run migrations:cleanupRosterRows` lists the roster rows old entries scrapers left: placeholder entrants, meets named after a cookie banner or a CSV line, unscheduled copies of start-list athletes, and one-off ids beside the athlete's real number. With `'{"dryRun":false}'` it deletes them through the write path.
+
+## Hosted MCP
+
+Use `https://meetcal.app/mcp` as a Streamable HTTP connector with OAuth. Vercel forwards the endpoint and both protected-resource discovery paths to Convex. Configure Clerk's OAuth server for JWT access tokens, consent, and client registration for the clients in use. Enable **Include Audience** under Clerk’s OAuth application settings. Clients must send the full connector URL as the OAuth `resource` so the access token’s `aud` claim identifies this server. The existing `CLERK_ISSUER` and `CLERK_JWKS_URL` must correspond to that OAuth server. An optional `MCP_ALLOWED_ORIGINS` comma-separated list allows additional browser origins. Server clients can omit Origin.
+
+Every request to the tool server requires a Clerk OAuth access token for this resource. Convex checks the signed subject's entitlement at execution time. Only an active subscriber's worker gets the current access pass. The worker reads a single request on stdin and runs a single CLI report with the deployment's own URL, without a saved login, disk cache or update checks. The MCP access token never goes to the worker. Requests are limited to 64 KiB, with a 120-second execution budget and 2 MB of output. Narrow the filters when a report exceeds those limits.
+
+### Installing the Report Worker
+
+Build the worker from the same commit as the server whenever CLI reports or options change. MeetCal's hosted Convex Node runtime uses Linux ARM64. Build a static musl worker with Rust, Zig and llvm-ar so it runs independently of the host libc. The following commands target a configured development deployment after the Convex functions have been pushed. Run them from the repository root. The upload URL is a short-lived credential. Keep it out of logs.
+
+```sh
+set -eu
+(
+  cd cli
+  mise exec -- rustup target add aarch64-unknown-linux-musl
+  compiler=$(mktemp)
+  trap 'rm -f "$compiler"' EXIT
+  printf '%s\n' '#!/bin/bash' 'exec zig cc -fno-sanitize=undefined -target aarch64-linux-musl "${@/--target=aarch64-unknown-linux-musl/--target=aarch64-linux-musl}"' > "$compiler"
+  chmod 700 "$compiler"
+  export CC_aarch64_unknown_linux_musl="$compiler"
+  export AR_aarch64_unknown_linux_musl=llvm-ar
+  mise exec -- cargo rustc --locked --release --target aarch64-unknown-linux-musl --example mcp -- -C linker=rust-lld
+)
+worker=cli/target/aarch64-unknown-linux-musl/release/examples/mcp
+digest=$(sha256sum "$worker" | cut -d' ' -f1)
+upload=$(mise exec -- bunx convex run mcpAccess:uploadUrl | jq -er .)
+file=$(curl -fsS -H 'Content-Type: application/octet-stream' --data-binary "@$worker" "$upload" | jq -er .storageId)
+mise exec -- bunx convex env set MCP_WORKER_ID "$file"
+mise exec -- bunx convex env set MCP_WORKER_SHA256 "$digest"
+```
+
+Only install a trusted build. The server checks the pinned SHA-256 before executing the file in a private temporary directory. A mismatched pair disables reports until both settings match. The abandoned-upload cleanup preserves the configured worker and removes superseded uploads after the grace period. Keep the previous binary for rollback. Verify discovery, a 401 challenge without a token, and a signed-in tool list against the target deployment. Check `meets` as a free user and `leaderboard` as both a free user and a subscriber. A successful local action alone does not establish hosted execution permission or binary compatibility.

@@ -1,7 +1,7 @@
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import { action, httpAction, internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from './_generated/server';
-import { entitlementIsActive, isMeetCalToken, SUBSCRIPTION_ENTITLEMENT_ID } from './lib/access';
+import { appIdentity, entitlementIsActive, isMeetCalToken, SUBSCRIPTION_ENTITLEMENT_ID } from './lib/access';
 import { isRecord } from './lib/json';
 import { apiError } from './lib/validation';
 import { constantTimeEqual } from './lib/webhookSignature';
@@ -174,7 +174,7 @@ export const releaseRefresh = internalMutation({
 export const refresh = action({
   args: {},
   handler: async (ctx): Promise<{ active: boolean }> => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await appIdentity(ctx);
     if (!identity) throw apiError(401, 'unauthorized');
     if (isMeetCalToken(identity)) {
       const tokenId = identity.tid;

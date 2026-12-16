@@ -1,3 +1,4 @@
+import { clerkSession } from './clerkSession';
 import { ConvexError } from 'convex/values';
 import { checkPass, isMeetCalToken, requireUserId, setPremiumModeForTests } from '../convex/lib/access';
 import { fakeDb } from './fakeDb';
@@ -12,7 +13,6 @@ function ctxFor(identity: Identity, seed: Record<string, Record<string, unknown>
   return { db, auth: { getUserIdentity: async () => identity } } as never;
 }
 
-const clerk = (subject: string) => ({ subject, issuer: 'https://clerk.example.com', tokenIdentifier: `clerk|${subject}` });
 const meetcal = (subject: string) => ({ subject, issuer: SITE, tid: 't1', tokenIdentifier: `${SITE}|${subject}` });
 
 function refusalOf(attempt: () => unknown): unknown {
@@ -49,7 +49,7 @@ afterEach(() => {
 
 describe('a signed-in write', () => {
   it('belongs to the Clerk session’s subject', async () => {
-    expect(await requireUserId(ctxFor(clerk(A)))).toBe(A);
+    expect(await requireUserId(ctxFor(clerkSession(A)))).toBe(A);
   });
 
   it('is refused with 401 without a session, or with a MeetCal-issued token', async () => {
@@ -59,15 +59,15 @@ describe('a signed-in write', () => {
 
   it('is refused with 403 once the account is deleted, and only for that account', async () => {
     const seed = { deleted_users: [{ userId: A, deletedAt: 1 }] };
-    expect(await asyncRefusalOf(requireUserId(ctxFor(clerk(A), seed)))).toEqual({ status: 403, error: 'account deleted' });
-    expect(await requireUserId(ctxFor(clerk('user_b'), seed))).toBe('user_b');
+    expect(await asyncRefusalOf(requireUserId(ctxFor(clerkSession(A), seed)))).toEqual({ status: 403, error: 'account deleted' });
+    expect(await requireUserId(ctxFor(clerkSession('user_b'), seed))).toBe('user_b');
   });
 });
 
 describe('a MeetCal-issued token', () => {
   it('is one only when its issuer is this deployment’s site', () => {
     expect(isMeetCalToken(meetcal(A) as never)).toBe(true);
-    expect(isMeetCalToken(clerk(A) as never)).toBe(false);
+    expect(isMeetCalToken(clerkSession(A) as never)).toBe(false);
   });
 
   it('is never recognized while the deployment has no site URL, even for an identity without an issuer', () => {
@@ -99,4 +99,14 @@ describe('a refused premium read', () => {
       log.mockRestore();
     }
   });
+});
+
+test('Clerk OAuth grants cannot authorize account operations', async () => {
+  const identity = { ...clerkSession(A), client_id: 'connector', aud: 'https://meetcal.app/mcp' };
+  expect(await asyncRefusalOf(requireUserId(ctxFor(identity)))).toMatchObject({ status: 401 });
+});
+
+test('an OAuth ID token without a Clerk session cannot authorize account operations', async () => {
+  const identity = { subject: A, issuer: 'https://clerk.example.com', aud: 'connector' };
+  expect(await asyncRefusalOf(requireUserId(ctxFor(identity)))).toMatchObject({ status: 401 });
 });

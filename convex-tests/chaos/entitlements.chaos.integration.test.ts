@@ -1,3 +1,4 @@
+import { clerkSession } from '../clerkSession';
 import * as fc from 'fast-check';
 import { expect, it, vi } from 'vitest';
 import { api, internal } from '../../convex/_generated/api';
@@ -193,7 +194,7 @@ const applyChange = async (t: ChaosBackend, revenueCat: RevenueCat, change: Worl
       await tolerateExpectedFailures(() => revenueCat.ask(() => t.action(internal.entitlements.sync, { userId })));
       return;
     case 'refresh':
-      await tolerateExpectedFailures(() => revenueCat.ask(() => t.withIdentity({ subject: userId }).action(api.entitlements.refresh, {})));
+      await tolerateExpectedFailures(() => revenueCat.ask(() => t.withIdentity(clerkSession(userId)).action(api.entitlements.refresh, {})));
       return;
   }
 };
@@ -337,7 +338,7 @@ it("keeps each user's entitlement equal to RevenueCat's answer at its newest sto
       vi.stubGlobal('fetch', revenueCat.handle);
       try {
         const t = chaosBackend();
-        for (const userId of USERS) await t.withIdentity({ subject: userId }).mutation(api.users.setAutoUnsave, { enabled: true });
+        for (const userId of USERS) await t.withIdentity(clerkSession(userId)).mutation(api.users.setAutoUnsave, { enabled: true });
         for (const [index, chosen] of initial) revenueCat.subscribe(USERS[index]!, chosen);
         const lastSyncedAt = new Map<string, number>();
         for (const [index, next] of commands.entries()) {

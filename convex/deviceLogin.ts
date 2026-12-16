@@ -2,7 +2,7 @@ import { v } from 'convex/values';
 import { randomHex, sha256Hex } from './lib/tokens';
 import { internal } from './_generated/api';
 import { action, internalMutation, mutation, query, type QueryCtx } from './_generated/server';
-import { isMeetCalToken } from './lib/access';
+import { appIdentity, isMeetCalToken } from './lib/access';
 import { apiError } from './lib/validation';
 import { recordTokenEvictingTheOldest, signApiToken, tokenRow, tokensConfigured, type IssuedToken } from './apiTokens';
 
@@ -35,7 +35,7 @@ export function userCodeFrom(bytes: Uint8Array): string | null {
 }
 
 async function requireClerkUser(ctx: Pick<QueryCtx, 'auth'>): Promise<string> {
-  const identity = await ctx.auth.getUserIdentity();
+  const identity = await appIdentity(ctx);
   if (!identity || isMeetCalToken(identity)) throw apiError(401, 'unauthorized');
   return identity.subject;
 }

@@ -2,6 +2,8 @@ use crate::commands;
 use crate::utils::output::Format;
 use clap::{Parser, Subcommand};
 
+pub const NON_REPORTS: &[&str] = &["login", "logout", "upgrade"];
+
 #[derive(Parser)]
 #[command(name = "meetcal", version, about = "MeetCal CLI")]
 pub struct Cli {

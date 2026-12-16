@@ -1,3 +1,4 @@
+import { clerkSession } from './clerkSession';
 import { ConvexError } from 'convex/values';
 import { getFunctionName } from 'convex/server';
 import { cleanup, email, emailContent, generateUploadUrl, submit } from '../convex/meetSubmissions';
@@ -38,7 +39,7 @@ const file = (id: string, size = 1000, createdAt = NOW): StoredFile => ({ _id: `
 function server(seed: Record<string, Record<string, unknown>[]> = {}, files: StoredFile[] = []) {
   const store = fakeMutationCtx(seed, files);
   const as = (subject: string | null) => {
-    const ctx = { ...store.ctx, auth: { getUserIdentity: async () => (subject === null ? null : { subject }) } };
+    const ctx = { ...store.ctx, auth: { getUserIdentity: async () => (subject === null ? null : clerkSession(subject)) } };
     return (fn: unknown, args: Args = {}) => handlerOf<Args>(fn)(ctx, args) as Promise<Record<string, unknown>>;
   };
   return { ...store, as };
@@ -313,6 +314,19 @@ describe('cleanup', () => {
     expect(store.rows('meet_submission_upload_urls')).toEqual([{ userId: A, createdAt: NOW - 1000 }]);
     expect(store.storedIds().sort()).toEqual(['_storage:fresh', '_storage:kept']);
     expect(store.scheduled).toEqual([]);
+  });
+
+  it('preserves the configured MCP worker while removing obsolete uploads', async () => {
+    const store = server({}, [file('worker', 1, NOW - 2 * DAY_MS), file('old', 1, NOW - 2 * DAY_MS)]);
+    const previous = process.env.MCP_WORKER_ID;
+    try {
+      process.env.MCP_WORKER_ID = '_storage:worker';
+      expect(await run(store.ctx, {})).toMatchObject({ orphans: 1 });
+      expect(store.storedIds()).toEqual(['_storage:worker']);
+    } finally {
+      if (previous === undefined) delete process.env.MCP_WORKER_ID;
+      else process.env.MCP_WORKER_ID = previous;
+    }
   });
 
   it('continues past a full batch from the last stored file it read', async () => {

@@ -1,3 +1,4 @@
+import { registerMcp } from './mcpHttp';
 import { isRecord } from './lib/json';
 import { httpRouter } from 'convex/server';
 import { internal } from './_generated/api';
@@ -8,6 +9,7 @@ import { reviewDecisionHttp, reviewPageHttp } from './schedulePublications';
 import { UNREADABLE_SECRET, verifyWebhook } from './lib/webhookSignature';
 
 const http = httpRouter();
+registerMcp(http);
 
 export const clerkWebhook = httpAction(async (ctx, request) => {
   const secret = process.env.CLERK_WEBHOOK_SECRET;

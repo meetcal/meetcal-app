@@ -155,6 +155,7 @@ async function cleanupPass(ctx: MutationCtx, now: number, after: number | null) 
     .take(MEET_SUBMISSION_CLEANUP_BATCH);
   let orphans = 0;
   for (const file of stored) {
+    if (file._id === process.env.MCP_WORKER_ID) continue;
     const listed = await ctx.db
       .query('meet_submission_files')
       .withIndex('by_storageId', (q) => q.eq('storageId', file._id))

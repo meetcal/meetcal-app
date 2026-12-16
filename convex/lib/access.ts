@@ -68,8 +68,16 @@ export function isMeetCalToken(identity: UserIdentity): boolean {
   return issuer !== undefined && identity.issuer === issuer;
 }
 
-export async function signedInUser(ctx: QueryCtx): Promise<{ userId: string; via: 'clerk' | 'meetcal' } | null> {
+export async function appIdentity(ctx: Pick<QueryCtx, 'auth'>): Promise<UserIdentity | null> {
   const identity = await ctx.auth.getUserIdentity();
+  if (!identity || isMeetCalToken(identity)) return identity;
+  if (typeof identity.sid !== 'string' || !identity.sid.trim()) return null;
+  if (identity.client_id !== undefined || identity.scp !== undefined || identity.scope !== undefined) return null;
+  return identity;
+}
+
+export async function signedInUser(ctx: QueryCtx): Promise<{ userId: string; via: 'clerk' | 'meetcal' } | null> {
+  const identity = await appIdentity(ctx);
   if (!identity) return null;
   if (!isMeetCalToken(identity)) return { userId: identity.subject, via: 'clerk' };
   const tokenId = identity.tid;
@@ -83,7 +91,7 @@ export async function signedInUser(ctx: QueryCtx): Promise<{ userId: string; via
 }
 
 export async function requireUserId(ctx: QueryCtx): Promise<string> {
-  const identity = await ctx.auth.getUserIdentity();
+  const identity = await appIdentity(ctx);
   if (!identity || isMeetCalToken(identity)) throw apiError(401, 'unauthorized');
   const deleted = await ctx.db
     .query('deleted_users')
@@ -100,12 +108,16 @@ export function entitlementIsActive(row: { active: boolean; expiresAt: number | 
 export async function callerOf(ctx: QueryCtx): Promise<Caller> {
   const user = await signedInUser(ctx);
   if (!user) return { kind: 'anonymous' };
+  const kind = await isSubscriber(ctx, user.userId) ? 'subscriber' : 'free';
+  return { kind, ...user };
+}
+
+export async function isSubscriber(ctx: QueryCtx, userId: string): Promise<boolean> {
   const row = await ctx.db
     .query('entitlements')
-    .withIndex('by_userId', (q) => q.eq('userId', user.userId))
+    .withIndex('by_userId', (q) => q.eq('userId', userId))
     .unique();
-  const kind = row !== null && entitlementIsActive(row, Date.now()) ? 'subscriber' : 'free';
-  return { kind, ...user };
+  return row !== null && entitlementIsActive(row, Date.now());
 }
 
 export async function currentPasses(ctx: QueryCtx) {
