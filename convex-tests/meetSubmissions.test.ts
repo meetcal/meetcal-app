@@ -321,6 +321,8 @@ describe('cleanup', () => {
     const previous = process.env.MCP_WORKER_ID;
     try {
       process.env.MCP_WORKER_ID = '_storage:worker';
+      const files = [{ storageId: '_storage:worker', name: 'a.pdf' }];
+      expect(await failure(store.as(A)(submit, meet({ files })))).toMatchObject({ status: 400, error: 'file not uploaded: a.pdf' });
       expect(await run(store.ctx, {})).toMatchObject({ orphans: 1 });
       expect(store.storedIds()).toEqual(['_storage:worker']);
     } finally {

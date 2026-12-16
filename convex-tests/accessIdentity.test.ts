@@ -102,7 +102,7 @@ describe('a refused premium read', () => {
 });
 
 test('Clerk OAuth grants cannot authorize account operations', async () => {
-  const identity = { ...clerkSession(A), client_id: 'connector', aud: 'https://meetcal.app/mcp' };
+  const identity = { ...clerkSession(A), client_id: 'connector', aud: 'https://www.meetcal.app/mcp' };
   expect(await asyncRefusalOf(requireUserId(ctxFor(identity)))).toMatchObject({ status: 401 });
 });
 

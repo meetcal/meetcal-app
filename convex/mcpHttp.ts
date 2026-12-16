@@ -5,8 +5,6 @@ import { answer, rpcError } from './lib/mcp';
 const MAX_BYTES = 64 * 1024;
 const METADATA = '/.well-known/oauth-protected-resource';
 const PATH = '/mcp';
-const ORIGIN = 'https://meetcal.app';
-const RESOURCE = ORIGIN + PATH;
 const HEADERS = {
   'Access-Control-Allow-Headers': 'Authorization, Content-Type, Accept, MCP-Protocol-Version, Mcp-Method, Mcp-Name',
   'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
@@ -18,7 +16,7 @@ const HEADERS = {
 
 let keys: ReturnType<typeof import('jose').createRemoteJWKSet> | undefined;
 
-async function authenticate(request: Request, issuer: string) {
+async function authenticate(request: Request, issuer: string, audience: string) {
   const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
   if (!token) return null;
   const { createRemoteJWKSet, jwtVerify, errors } = await import('jose');
@@ -26,14 +24,23 @@ async function authenticate(request: Request, issuer: string) {
   try {
     const { payload } = await jwtVerify(token, keys, {
       issuer,
-      audience: RESOURCE,
+      audience,
       algorithms: ['RS256'],
       typ: 'at+jwt',
       requiredClaims: ['exp', 'sub', 'client_id'],
     });
     return payload.sub?.startsWith('user_') ? payload.sub : null;
   } catch (error) {
-    if (error instanceof errors.JOSEError && !(error instanceof errors.JWKSTimeout)) return null;
+    if (
+      error instanceof errors.JWTClaimValidationFailed ||
+      error instanceof errors.JWTExpired ||
+      error instanceof errors.JWTInvalid ||
+      error instanceof errors.JWSInvalid ||
+      error instanceof errors.JOSEAlgNotAllowed ||
+      error instanceof errors.JOSENotSupported ||
+      error instanceof errors.JWSSignatureVerificationFailed ||
+      error instanceof errors.JWKSNoMatchingKey
+    ) return null;
     throw error;
   }
 }
@@ -59,25 +66,29 @@ async function readMessage(request: Request) {
 }
 
 export const mcp = httpAction(async (ctx, request) => {
+  const site = process.env.CONVEX_SITE_URL;
+  if (!site) return new Response(null, { status: 503 });
+  const publicOrigin = site === 'https://disciplined-hare-790.convex.site' ? 'https://www.meetcal.app' : site;
+  const resource = publicOrigin + PATH;
   const origin = request.headers.get('origin');
   const metadata = new URL(request.url).pathname.startsWith(METADATA);
-  const trusted = [ORIGIN, ...(process.env.MCP_ALLOWED_ORIGINS ?? '').split(',')];
+  const trusted = [publicOrigin, ...(process.env.MCP_ALLOWED_ORIGINS ?? '').split(',')];
   if (!metadata && origin && !trusted.includes(origin)) return new Response(null, { status: 403 });
-  const headers = { ...HEADERS, 'Access-Control-Allow-Origin': metadata ? '*' : (origin ?? ORIGIN) };
+  const headers = { ...HEADERS, 'Access-Control-Allow-Origin': metadata ? '*' : (origin ?? publicOrigin) };
   const respond = (status: number, body: unknown = null, extra = {}) =>
     new Response(body === null ? null : JSON.stringify(body), { status, headers: { ...headers, ...extra } });
   if (request.method === 'OPTIONS') return respond(204);
   const issuer = process.env.CLERK_ISSUER;
   if (!issuer) return respond(503);
-  if (metadata) return respond(200, { resource: RESOURCE, authorization_servers: [issuer], bearer_methods_supported: ['header'] });
+  if (metadata) return respond(200, { resource, authorization_servers: [issuer], bearer_methods_supported: ['header'] });
   try {
-    const userId = await authenticate(request, issuer);
+    const userId = await authenticate(request, issuer, resource);
     if (!userId)
       return respond(
         401,
         { error: 'invalid_token' },
         {
-          'WWW-Authenticate': `Bearer resource_metadata="${ORIGIN}${METADATA}${PATH}"`,
+          'WWW-Authenticate': `Bearer resource_metadata="${publicOrigin}${METADATA}${PATH}"`,
         },
       );
     if (request.method !== 'POST') return respond(405, null, { Allow: 'POST, OPTIONS' });

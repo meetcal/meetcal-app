@@ -236,9 +236,21 @@ Add `--prod` for production. The `entries` job skips a target whose meet is comp
 
 ## Hosted MCP
 
-Use `https://meetcal.app/mcp` as a Streamable HTTP connector with OAuth. Vercel forwards the endpoint and both protected-resource discovery paths to Convex. Configure Clerk's OAuth server for JWT access tokens, consent, and client registration for the clients in use. Enable **Include Audience** under Clerk’s OAuth application settings. Clients must send the full connector URL as the OAuth `resource` so the access token’s `aud` claim identifies this server. The existing `CLERK_ISSUER` and `CLERK_JWKS_URL` must correspond to that OAuth server. An optional `MCP_ALLOWED_ORIGINS` comma-separated list allows additional browser origins. Server clients can omit Origin.
+Use `https://www.meetcal.app/mcp` as a Streamable HTTP connector with OAuth. The bare domain redirects to www, which can cause clients to drop the Authorization header. On development deployments use the deployment’s own Convex site URL followed by `/mcp`. Discovery and token verification use that same deployment-specific resource. Vercel forwards the production endpoint and both protected-resource discovery paths to Convex. Configure Clerk's OAuth server for JWT access tokens, consent, and client registration for the clients in use. Enable **Include Audience** under Clerk’s OAuth application settings. Clients must send the full connector URL as the OAuth `resource` so the access token’s `aud` claim identifies this server. The existing `CLERK_ISSUER` and `CLERK_JWKS_URL` must correspond to that OAuth server. An optional `MCP_ALLOWED_ORIGINS` comma-separated list allows additional browser origins. Server clients can omit Origin.
 
 Every request to the tool server requires a Clerk OAuth access token for this resource. Convex checks the signed subject's entitlement at execution time. Only an active subscriber's worker gets the current access pass. The worker reads a single request on stdin and runs a single CLI report with the deployment's own URL, without a saved login, disk cache or update checks. The MCP access token never goes to the worker. Requests are limited to 64 KiB, with a 120-second execution budget and 2 MB of output. Narrow the filters when a report exceeds those limits.
+
+### Connecting OAuth Clients
+
+When Clerk discovery does not advertise dynamic registration or client ID metadata documents, pre-register each client separately with consent and PKCE. Use the exact redirect URI the client displays.
+
+| Client | Registration |
+| --- | --- |
+| [Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) | Select **Your own OAuth client** and register `https://claude.ai/api/mcp/auth_callback`. |
+| [ChatGPT](https://developers.openai.com/plugins/build/auth) | With issuer identification, register `https://chatgpt.com/connector_platform_oauth_redirect`. If the connector shows a callback-specific URL, use that URL instead. |
+| [Codex](https://developers.openai.com/codex/mcp) | Use a public client. Set a fixed callback port if needed, then register the exact loopback callback shown by `codex mcp add`. Supply the client ID with `--oauth-client-id` and the connector URL with `--oauth-resource`. |
+
+For each client, sign in to the intended deployment, confirm 32 tools, then run the free and subscriber checks below. Keep credentials out of the repository.
 
 ### Installing the Report Worker
 

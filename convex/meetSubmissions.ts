@@ -59,7 +59,7 @@ export const submit = mutation({
     const files: { storageId: Id<'_storage'>; name: string; size: number }[] = [];
     for (const file of checked.files) {
       const storageId = ctx.db.system.normalizeId('_storage', file.storageId);
-      const stored = storageId === null ? null : await ctx.db.system.get('_storage', storageId);
+      const stored = storageId === null || storageId === process.env.MCP_WORKER_ID ? null : await ctx.db.system.get('_storage', storageId);
       if (storageId === null || stored === null) throw apiError(400, `file not uploaded: ${file.name}`);
       if (stored.size > MAX_MEET_SUBMISSION_FILE_BYTES) {
         throw apiError(413, `file is larger than 20 MB: ${file.name}`, { max: MAX_MEET_SUBMISSION_FILE_BYTES });
