@@ -350,6 +350,14 @@ export default defineSchema({
     rotatedAt: v.number(),
   }),
 
+  connector_clients: defineTable({
+    name: v.string(), redirects: v.array(v.string()), expiresAt: v.number(),
+  }).index('by_expiry', ['expiresAt']),
+  connector_grants: defineTable({
+    key: v.string(), clientId: v.string(), name: v.string(), redirect: v.string(), state: v.string(),
+    challenge: v.string(), expiresAt: v.number(), userId: v.optional(v.string()),
+    stage: v.union(v.literal('pending'), v.literal('code'), v.literal('active')),
+  }).index('by_key', ['key']).index('by_userId', ['userId', 'expiresAt']).index('by_expiry', ['expiresAt']),
   device_logins: defineTable({
     deviceCodeHash: v.string(),
     userCode: v.string(),

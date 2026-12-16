@@ -1,4 +1,3 @@
-import { clerkSession } from './clerkSession';
 import { ConvexError } from 'convex/values';
 import { getFunctionName } from 'convex/server';
 import { cleanup, email, emailContent, generateUploadUrl, submit } from '../convex/meetSubmissions';
@@ -39,7 +38,7 @@ const file = (id: string, size = 1000, createdAt = NOW): StoredFile => ({ _id: `
 function server(seed: Record<string, Record<string, unknown>[]> = {}, files: StoredFile[] = []) {
   const store = fakeMutationCtx(seed, files);
   const as = (subject: string | null) => {
-    const ctx = { ...store.ctx, auth: { getUserIdentity: async () => (subject === null ? null : clerkSession(subject)) } };
+    const ctx = { ...store.ctx, auth: { getUserIdentity: async () => (subject === null ? null : { subject }) } };
     return (fn: unknown, args: Args = {}) => handlerOf<Args>(fn)(ctx, args) as Promise<Record<string, unknown>>;
   };
   return { ...store, as };

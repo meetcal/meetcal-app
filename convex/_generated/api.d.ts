@@ -10,6 +10,7 @@
 
 import type * as accessPass from "../accessPass.js";
 import type * as apiTokens from "../apiTokens.js";
+import type * as connectors from "../connectors.js";
 import type * as cronJobs from "../cronJobs.js";
 import type * as cronStatus from "../cronStatus.js";
 import type * as crons from "../crons.js";
@@ -179,6 +180,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   accessPass: typeof accessPass;
   apiTokens: typeof apiTokens;
+  connectors: typeof connectors;
   cronJobs: typeof cronJobs;
   cronStatus: typeof cronStatus;
   crons: typeof crons;

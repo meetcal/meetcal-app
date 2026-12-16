@@ -110,3 +110,50 @@ pub(super) fn read_device_login_outcome(
         Err(user_error(function, UNREADABLE_MESSAGE, value))
     }
 }
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(crate) struct Connector {
+    pub name: String,
+    pub redirect: String,
+    pub days: f64,
+}
+
+async fn connector_call<T: DeserializeOwned>(
+    endpoint: Endpoint,
+    function: &str,
+    args: Value,
+) -> Result<T> {
+    let token = crate::auth::session_token()
+        .await
+        .ok_or_else(|| anyhow!(SESSION_MESSAGE))?;
+    let response = post(endpoint, function, &args, Some(&token)).await?;
+    serde_json::from_value(device_login_value(response)?)
+        .map_err(|error| user_error(function, UNREADABLE_MESSAGE, error))
+}
+
+pub(crate) async fn connector(request: &str) -> Result<Option<Connector>> {
+    connector_call(
+        Endpoint::Query,
+        "connectors:describe",
+        serde_json::json!({ "request": request }),
+    )
+    .await
+}
+
+pub(crate) async fn decide_connector(request: &str, approve: bool) -> Result<Option<String>> {
+    connector_call(
+        Endpoint::Mutation,
+        "connectors:decide",
+        serde_json::json!({ "request": request, "approve": approve }),
+    )
+    .await
+}
+
+pub(crate) async fn revoke_connectors() -> Result<f64> {
+    connector_call(
+        Endpoint::Mutation,
+        "connectors:revoke",
+        serde_json::json!({}),
+    )
+    .await
+}

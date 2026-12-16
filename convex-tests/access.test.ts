@@ -1,4 +1,3 @@
-import { clerkSession } from './clerkSession';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ConvexError } from 'convex/values';
@@ -19,6 +18,7 @@ function ctxFor(identity: Identity, seed: Record<string, Record<string, unknown>
   return { db, auth: { getUserIdentity: async () => identity } } as never;
 }
 
+const clerk = (subject: string) => ({ subject, issuer: 'https://clerk.example.com', tokenIdentifier: `clerk|${subject}` });
 const meetcal = (subject: string, tid: string) => ({ subject, issuer: SITE, tid, tokenIdentifier: `${SITE}|${subject}` });
 const entitlement = (userId: string, extra: Record<string, unknown> = {}) => ({
   userId,
@@ -62,18 +62,18 @@ describe('who a caller is', () => {
   });
 
   it('is a subscriber with a Clerk session and an active entitlement, free without one', async () => {
-    expect(await callerOf(ctxFor(clerkSession(A), { entitlements: [entitlement(A)] }))).toEqual({ kind: 'subscriber', userId: A, via: 'clerk' });
-    expect(await callerOf(ctxFor(clerkSession(A)))).toEqual({ kind: 'free', userId: A, via: 'clerk' });
-    expect(await callerOf(ctxFor(clerkSession(A), { entitlements: [entitlement(A, { active: false })] }))).toMatchObject({ kind: 'free' });
+    expect(await callerOf(ctxFor(clerk(A), { entitlements: [entitlement(A)] }))).toEqual({ kind: 'subscriber', userId: A, via: 'clerk' });
+    expect(await callerOf(ctxFor(clerk(A)))).toEqual({ kind: 'free', userId: A, via: 'clerk' });
+    expect(await callerOf(ctxFor(clerk(A), { entitlements: [entitlement(A, { active: false })] }))).toMatchObject({ kind: 'free' });
   });
 
   it('is free once a stored subscription has expired, even before RevenueCat says so', async () => {
-    expect(await callerOf(ctxFor(clerkSession(A), { entitlements: [entitlement(A, { expiresAt: NOW - 1 })] }))).toMatchObject({ kind: 'free' });
-    expect(await callerOf(ctxFor(clerkSession(A), { entitlements: [entitlement(A, { expiresAt: NOW + 1 })] }))).toMatchObject({ kind: 'subscriber' });
+    expect(await callerOf(ctxFor(clerk(A), { entitlements: [entitlement(A, { expiresAt: NOW - 1 })] }))).toMatchObject({ kind: 'free' });
+    expect(await callerOf(ctxFor(clerk(A), { entitlements: [entitlement(A, { expiresAt: NOW + 1 })] }))).toMatchObject({ kind: 'subscriber' });
   });
 
   it("does not count someone else's entitlement", async () => {
-    expect(await callerOf(ctxFor(clerkSession(A), { entitlements: [entitlement('user_b')] }))).toMatchObject({ kind: 'free' });
+    expect(await callerOf(ctxFor(clerk(A), { entitlements: [entitlement('user_b')] }))).toMatchObject({ kind: 'free' });
   });
 
   it('honours a MeetCal-issued token only while its row exists and is the subject’s', async () => {

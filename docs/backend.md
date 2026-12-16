@@ -236,21 +236,13 @@ Add `--prod` for production. The `entries` job skips a target whose meet is comp
 
 ## Hosted MCP
 
-Use `https://www.meetcal.app/mcp` as a Streamable HTTP connector with OAuth. The bare domain redirects to www, which can cause clients to drop the Authorization header. On development deployments use the deployment’s own Convex site URL followed by `/mcp`. Discovery and token verification use that same deployment-specific resource. Vercel forwards the production endpoint and both protected-resource discovery paths to Convex. Configure Clerk's OAuth server for JWT access tokens, consent, and client registration for the clients in use. Enable **Include Audience** under Clerk’s OAuth application settings. Clients must send the full connector URL as the OAuth `resource` so the access token’s `aud` claim identifies this server. The existing `CLERK_ISSUER` and `CLERK_JWKS_URL` must correspond to that OAuth server. An optional `MCP_ALLOWED_ORIGINS` comma-separated list allows additional browser origins. Server clients can omit Origin.
-
-Every request to the tool server requires a Clerk OAuth access token for this resource. Convex checks the signed subject's entitlement at execution time. Only an active subscriber's worker gets the current access pass. The worker reads a single request on stdin and runs a single CLI report with the deployment's own URL, without a saved login, disk cache or update checks. The MCP access token never goes to the worker. Requests are limited to 64 KiB, with a 120-second execution budget and 2 MB of output. Narrow the filters when a report exceeds those limits.
+Use `https://www.meetcal.app/mcp` for Streamable HTTP. The bare domain redirects to www, which can cause clients to drop the Authorization header. Vercel forwards MCP, OAuth discovery, registration, authorization and token requests to Convex. Development uses the deployment’s Convex site URL followed by `/mcp`. Set `MCP_CONSENT_ORIGIN` on development to the origin of the web build targeting that deployment. Production uses the website by default. Browser clients can be added to `MCP_ALLOWED_ORIGINS` as comma-separated origins.
 
 ### Connecting OAuth Clients
 
-When Clerk discovery does not advertise dynamic registration or client ID metadata documents, pre-register each client separately with consent and PKCE. Use the exact redirect URI the client displays.
+Choose dynamic registration in Claude or ChatGPT. In Codex run `codex mcp add meetcal --url https://www.meetcal.app/mcp` and follow the sign-in link. Each client registers its own HTTPS or loopback redirect with Convex. Clerk signs the user in on the website. The user checks the app name and return address before allowing read access. Consent requests expire after ten minutes. Each one-minute authorization code is bound to the client, callback and S256 PKCE challenge and can be redeemed once.
 
-| Client | Registration |
-| --- | --- |
-| [Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) | Select **Your own OAuth client** and register `https://claude.ai/api/mcp/auth_callback`. |
-| [ChatGPT](https://developers.openai.com/plugins/build/auth) | With issuer identification, register `https://chatgpt.com/connector_platform_oauth_redirect`. If the connector shows a callback-specific URL, use that URL instead. |
-| [Codex](https://developers.openai.com/codex/mcp) | Use a public client. Set a fixed callback port if needed, then register the exact loopback callback shown by `codex mcp add`. Supply the client ID with `--oauth-client-id` and the connector URL with `--oauth-resource`. |
-
-For each client, sign in to the intended deployment, confirm 32 tools, then run the free and subscriber checks below. Keep credentials out of the repository.
+Convex stores hashes of the opaque MCP tokens. They expire after 90 days. Users can [revoke all connections](https://www.meetcal.app/link?connector=manage). Each tool call checks the token and the current entitlement. Only an active subscriber's worker gets the daily access pass. No connector credentials go to the CLI worker. The worker reads one request on stdin and runs one report against the deployment without a saved login, disk cache or update checks. Requests are limited to 64 KiB, with a 120-second execution budget and 2 MB of output.
 
 ### Installing the Report Worker
 

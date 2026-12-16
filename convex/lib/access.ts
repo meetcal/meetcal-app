@@ -68,16 +68,8 @@ export function isMeetCalToken(identity: UserIdentity): boolean {
   return issuer !== undefined && identity.issuer === issuer;
 }
 
-export async function appIdentity(ctx: Pick<QueryCtx, 'auth'>): Promise<UserIdentity | null> {
-  const identity = await ctx.auth.getUserIdentity();
-  if (!identity || isMeetCalToken(identity)) return identity;
-  if (typeof identity.sid !== 'string' || !identity.sid.trim()) return null;
-  if (identity.client_id !== undefined || identity.scp !== undefined || identity.scope !== undefined) return null;
-  return identity;
-}
-
 export async function signedInUser(ctx: QueryCtx): Promise<{ userId: string; via: 'clerk' | 'meetcal' } | null> {
-  const identity = await appIdentity(ctx);
+  const identity = await ctx.auth.getUserIdentity();
   if (!identity) return null;
   if (!isMeetCalToken(identity)) return { userId: identity.subject, via: 'clerk' };
   const tokenId = identity.tid;
@@ -91,7 +83,7 @@ export async function signedInUser(ctx: QueryCtx): Promise<{ userId: string; via
 }
 
 export async function requireUserId(ctx: QueryCtx): Promise<string> {
-  const identity = await appIdentity(ctx);
+  const identity = await ctx.auth.getUserIdentity();
   if (!identity || isMeetCalToken(identity)) throw apiError(401, 'unauthorized');
   const deleted = await ctx.db
     .query('deleted_users')

@@ -89,11 +89,23 @@ fn display_device_name(name: &str) -> String {
 pub fn LinkPage() -> impl IntoView {
     let auth = expect_context::<AuthContext>();
     let query = use_query_map();
+    let connector = Memo::new(move |_| query.with(|params| params.get("connector")));
     let typed = Memo::new(move |_| query.with(|params| params.get("code").unwrap_or_default()));
     let code = Memo::new(move |_| complete_user_code(&typed.get()));
 
     view! {
         <div class="access-page">
+            {move || if let Some(request) = connector.get() {
+                let request = StoredValue::new(request);
+                view! {
+                    <section class="access-card">
+                        <SignedInOnly eyebrow="MeetCal MCP" sign_in_prompt=|| view! { "Sign in to manage access to MeetCal reports." }>
+                            <ConnectorAccess request=request.get_value() />
+                        </SignedInOnly>
+                    </section>
+                }.into_any()
+            } else {
+                view! {
             <section class="access-card">
                 <SignedInOnly
                     eyebrow="MeetCal CLI"
@@ -108,6 +120,8 @@ pub fn LinkPage() -> impl IntoView {
                 </SignedInOnly>
             </section>
             {move || matches!(auth.state.get(), AuthState::SignedIn(_)).then(|| view! { <RevokeCliLogins /> })}
+                }.into_any()
+            }}
         </div>
     }
 }
@@ -406,6 +420,83 @@ fn ApproveCode(code: String) -> impl IntoView {
                     </button>
                 </div>
             }.into_any(),
+        }}
+    }
+}
+
+#[component]
+fn ConnectorAccess(request: String) -> impl IntoView {
+    let manage = request == "manage";
+    let request = StoredValue::new(request);
+    let client = RwSignal::new(None::<api::Connector>);
+    let message = RwSignal::new(None::<String>);
+    let busy = RwSignal::new(false);
+    if !manage {
+        let id = request.get_value();
+        spawn_local(async move {
+            match api::connector(&id).await {
+                Ok(Some(found)) => {
+                    client.try_set(Some(found));
+                }
+                Ok(None) => {
+                    message.try_set(Some(
+                        "This request has expired. Reconnect from your app.".into(),
+                    ));
+                }
+                Err(error) => {
+                    message.try_set(Some(error.to_string()));
+                }
+            }
+        });
+    }
+    let decide = move |approve: bool| {
+        busy.set(true);
+        let id = request.get_value();
+        spawn_local(async move {
+            let result = if manage {
+                api::revoke_connectors()
+                    .await
+                    .map(|_| "All MCP connections have been revoked.".to_owned())
+            } else {
+                api::decide_connector(&id, approve).await.map(|redirect| {
+                    if let Some(url) = redirect
+                        && busy.try_get_untracked() == Some(true)
+                        && window().location().replace(&url).is_ok()
+                    {
+                        return "Returning to your app…".into();
+                    }
+                    "Reconnect from your app to try again.".into()
+                })
+            };
+            message.try_set(Some(result.unwrap_or_else(|error| error.to_string())));
+        });
+    };
+    view! {
+        {move || if let Some(text) = message.get() {
+            view! { <p role="status">{text}</p> }.into_any()
+        } else if manage {
+            view! {
+                <h1>"Revoke MCP Access?"</h1>
+                <p>"All connected apps will need your permission again."</p>
+                <button class="access-button" disabled=move || busy.get() on:click=move |_| decide(false)>"Revoke All Connections"</button>
+            }.into_any()
+        } else if let Some(app) = client.get() {
+            view! {
+                <div class="access-heading"><h1>"Connect to MeetCal?"</h1></div>
+                <dl class="link-details">
+                    <dt>"App Name Provided by Client"</dt><dd><bdi>{app.name}</bdi></dd>
+                    <dt>"Return Address"</dt><dd style="overflow-wrap:anywhere"><bdi>{app.redirect}</bdi></dd>
+                </dl>
+                <div class="link-warning">
+                    "Allow this app to read MeetCal reports, including data available through your subscription, for "{app.days}" days. Only approve a connection you started."
+                </div>
+                <div class="link-actions">
+                    <button class="access-button" disabled=move || busy.get() on:click=move |_| decide(true)>"Allow Access"</button>
+                    <button class="access-button access-button-secondary" disabled=move || busy.get() on:click=move |_| decide(false)>"Deny"</button>
+                </div>
+            }.into_any()
+        } else {
+            view! { <p role="status">"Checking connection…"</p> }.into_any()
         }}
     }
 }

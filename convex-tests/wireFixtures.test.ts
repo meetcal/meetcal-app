@@ -1,4 +1,3 @@
-import { clerkSession } from './clerkSession';
 import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getFunctionName } from 'convex/server';
@@ -20,7 +19,7 @@ import { readWireFixture, WIRE_FIXTURE_DIR, wireFixtureFile, type WireEncoding }
 const NOW = Date.UTC(2026, 9, 1, 12);
 const PASS = 'fixture-pass';
 const USER = 'user_fixture';
-const CLERK_IDENTITY = clerkSession(USER);
+const CLERK_IDENTITY = { subject: USER, issuer: 'https://clerk.example.com' };
 
 const MODULES: Record<string, Record<string, unknown>> = { accessPass, apiTokens, entitlements, meetSubmissions, meets, reference, results };
 

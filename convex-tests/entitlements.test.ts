@@ -1,4 +1,3 @@
-import { clerkSession } from './clerkSession';
 import { ConvexError } from 'convex/values';
 import { getFunctionName } from 'convex/server';
 import {
@@ -279,7 +278,7 @@ describe('RevenueCat calls', () => {
 
   it('refresh: a failed RevenueCat call does not throttle the next one (#568)', async () => {
     const db = fakeMutationCtx();
-    const run = () => handlerOf(refresh)(actionCtx(db, clerkSession(A)), {});
+    const run = () => handlerOf(refresh)(actionCtx(db, { subject: A, issuer: 'https://clerk.example.com' }), {});
     fetchMock.mockImplementationOnce(async () => answer(503, {}));
     await expect(run()).rejects.toThrow('RevenueCat answered 503');
     expect(await run()).toEqual({ active: true });
@@ -288,7 +287,7 @@ describe('RevenueCat calls', () => {
 
   it('refresh: stores and answers the state, then answers the stored state while throttled', async () => {
     const db = fakeMutationCtx();
-    const run = () => handlerOf(refresh)(actionCtx(db, clerkSession(A)), {});
+    const run = () => handlerOf(refresh)(actionCtx(db, { subject: A, issuer: 'https://clerk.example.com' }), {});
     expect(await run()).toEqual({ active: true });
     expect(await run()).toEqual({ active: true });
     expect(fetchMock).toHaveBeenCalledTimes(1);

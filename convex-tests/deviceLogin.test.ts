@@ -1,4 +1,3 @@
-import { clerkSession } from './clerkSession';
 import { ConvexError } from 'convex/values';
 import { getFunctionName } from 'convex/server';
 import { MAX_API_TOKENS_PER_USER, record } from '../convex/apiTokens';
@@ -25,6 +24,7 @@ import { itemAt } from '../convex/lib/json';
 
 const A = 'user_a';
 const SITE = 'https://example.convex.site';
+const clerk = (subject: string) => ({ subject, issuer: 'https://clerk.example.com' });
 type Db = ReturnType<typeof fakeMutationCtx>;
 
 async function statusOf(promise: Promise<unknown>): Promise<number | 'ok'> {
@@ -104,12 +104,12 @@ describe('a device login', () => {
     expect(JSON.stringify(db.rows('device_logins'))).not.toContain(login.deviceCode);
 
     expect(await pollLogin(db, login.deviceCode)).toEqual({ status: 'pending' });
-    expect(await handlerOf(describeLogin)(as(db, clerkSession(A)), { userCode: login.userCode.toLowerCase() })).toEqual({
+    expect(await handlerOf(describeLogin)(as(db, clerk(A)), { userCode: login.userCode.toLowerCase() })).toEqual({
       deviceName: 'meetcal CLI on box (linux)',
       createdAt: Date.now(),
       expiresAt: login.expiresAt,
     });
-    expect(await handlerOf(approve)(as(db, clerkSession(A)), { userCode: login.userCode })).toEqual({ ok: true });
+    expect(await handlerOf(approve)(as(db, clerk(A)), { userCode: login.userCode })).toEqual({ ok: true });
 
     jest.advanceTimersByTime(DEVICE_LOGIN_POLL_INTERVAL_S * 1000);
     const approved = await pollLogin(db, login.deviceCode);
@@ -118,15 +118,15 @@ describe('a device login', () => {
     jest.advanceTimersByTime(DEVICE_LOGIN_POLL_INTERVAL_S * 1000);
     expect(await pollLogin(db, login.deviceCode)).toEqual({ status: 'collected' });
     expect(db.rows('api_tokens')).toHaveLength(1);
-    expect(await statusOf(handlerOf(deny)(as(db, clerkSession(A)), { userCode: login.userCode }))).toBe(404);
+    expect(await statusOf(handlerOf(deny)(as(db, clerk(A)), { userCode: login.userCode }))).toBe(404);
   });
 
   it('lets the approver change their mind until the CLI collects the token', async () => {
     const db = fakeMutationCtx();
     const { userCode, deviceCode } = await startLogin(db);
-    await handlerOf(approve)(as(db, clerkSession(A)), { userCode });
-    expect(await statusOf(handlerOf(deny)(as(db, clerkSession('user_b')), { userCode }))).toBe(404);
-    expect(await handlerOf(deny)(as(db, clerkSession(A)), { userCode })).toEqual({ ok: true });
+    await handlerOf(approve)(as(db, clerk(A)), { userCode });
+    expect(await statusOf(handlerOf(deny)(as(db, clerk('user_b')), { userCode }))).toBe(404);
+    expect(await handlerOf(deny)(as(db, clerk(A)), { userCode })).toEqual({ ok: true });
     expect(await pollLogin(db, deviceCode)).toEqual({ status: 'denied' });
     expect(db.rows('api_tokens')).toEqual([]);
   });
@@ -134,8 +134,8 @@ describe('a device login', () => {
   it('is approved by the first user only', async () => {
     const db = fakeMutationCtx();
     const { userCode } = await startLogin(db);
-    await handlerOf(approve)(as(db, clerkSession(A)), { userCode });
-    expect(await statusOf(handlerOf(approve)(as(db, clerkSession('user_b')), { userCode }))).toBe(404);
+    await handlerOf(approve)(as(db, clerk(A)), { userCode });
+    expect(await statusOf(handlerOf(approve)(as(db, clerk('user_b')), { userCode }))).toBe(404);
     expect(db.rows('device_logins')).toEqual([expect.objectContaining({ approvedBy: A })]);
   });
 
@@ -149,7 +149,7 @@ describe('a device login', () => {
   it('keeps refusing a poll whose token cannot be minted (a deleted account), never calling it collected', async () => {
     const db = fakeMutationCtx();
     const { userCode, deviceCode } = await startLogin(db);
-    await handlerOf(approve)(as(db, clerkSession(A)), { userCode });
+    await handlerOf(approve)(as(db, clerk(A)), { userCode });
     await db.ctx.db.insert('deleted_users', { userId: A, deletedAt: 1 });
     expect(await statusOf(pollLogin(db, deviceCode))).toBe(403);
     jest.advanceTimersByTime(DEVICE_LOGIN_POLL_INTERVAL_S * 1000);
@@ -160,7 +160,7 @@ describe('a device login', () => {
   it('hands the token over on the next poll when minting failed once (#567)', async () => {
     const db = fakeMutationCtx();
     const { userCode, deviceCode } = await startLogin(db);
-    await handlerOf(approve)(as(db, clerkSession(A)), { userCode });
+    await handlerOf(approve)(as(db, clerk(A)), { userCode });
     const key = process.env.MEETCAL_TOKEN_SIGNING_KEY;
     delete process.env.MEETCAL_TOKEN_SIGNING_KEY;
     const logged = jest.spyOn(console, 'error').mockImplementation(() => {});
@@ -179,9 +179,9 @@ describe('a device login', () => {
       await db.ctx.db.insert('api_tokens', { tokenId: `held-${held}`, userId: A, client: 'cli', createdAt: held, expiresAt: Date.now() + 1000 });
     }
     const { userCode, deviceCode } = await startLogin(db);
-    await handlerOf(approve)(as(db, clerkSession(A)), { userCode });
+    await handlerOf(approve)(as(db, clerk(A)), { userCode });
     const denyOnceThePollSawTheApproval = async (name: string) => {
-      if (name === 'deviceLogin:claim') await handlerOf(deny)(as(db, clerkSession(A)), { userCode });
+      if (name === 'deviceLogin:claim') await handlerOf(deny)(as(db, clerk(A)), { userCode });
     };
     const answer = await handlerOf<{ deviceCode: string }, Record<string, unknown>>(poll)(actionCtx(db, denyOnceThePollSawTheApproval), { deviceCode });
     expect(answer).toEqual({ status: 'denied' });
@@ -192,7 +192,7 @@ describe('a device login', () => {
   it('records no token row when signing fails, however often the CLI polls (#567)', async () => {
     const db = fakeMutationCtx();
     const { userCode, deviceCode } = await startLogin(db);
-    await handlerOf(approve)(as(db, clerkSession(A)), { userCode });
+    await handlerOf(approve)(as(db, clerk(A)), { userCode });
     const key = JSON.parse(process.env.MEETCAL_TOKEN_SIGNING_KEY!) as Record<string, string>;
     process.env.MEETCAL_TOKEN_SIGNING_KEY = JSON.stringify({ ...key, d: 'not-a-private-scalar' });
     await expect(pollLogin(db, deviceCode)).rejects.toThrow();
@@ -214,13 +214,13 @@ describe('a device login', () => {
   it('tells the CLI when the user denies it, and when the code expires', async () => {
     const db = fakeMutationCtx();
     const denied = await startLogin(db);
-    expect(await handlerOf(deny)(as(db, clerkSession(A)), { userCode: denied.userCode })).toEqual({ ok: true });
+    expect(await handlerOf(deny)(as(db, clerk(A)), { userCode: denied.userCode })).toEqual({ ok: true });
     expect(await pollLogin(db, denied.deviceCode)).toEqual({ status: 'denied' });
 
     const late = await startLogin(db);
     jest.advanceTimersByTime(DEVICE_LOGIN_TTL_MS);
-    expect(await statusOf(handlerOf(approve)(as(db, clerkSession(A)), { userCode: late.userCode }))).toBe(404);
-    expect(await handlerOf(describeLogin)(as(db, clerkSession(A)), { userCode: late.userCode })).toBeNull();
+    expect(await statusOf(handlerOf(approve)(as(db, clerk(A)), { userCode: late.userCode }))).toBe(404);
+    expect(await handlerOf(describeLogin)(as(db, clerk(A)), { userCode: late.userCode })).toBeNull();
     expect(await pollLogin(db, late.deviceCode)).toEqual({ status: 'expired' });
     expect(await pollLogin(db, 'never-issued')).toEqual({ status: 'expired' });
   });
@@ -231,7 +231,7 @@ describe('a device login', () => {
     expect(await statusOf(handlerOf(approve)(as(db, null), { userCode }))).toBe(401);
     expect(await statusOf(handlerOf(approve)(as(db, { subject: A, issuer: SITE, tid: 't1' }), { userCode }))).toBe(401);
     expect(await statusOf(handlerOf(describeLogin)(as(db, null), { userCode }))).toBe(401);
-    expect(await statusOf(handlerOf(approve)(as(db, clerkSession('user_gone')), { userCode }))).toBe(403);
+    expect(await statusOf(handlerOf(approve)(as(db, clerk('user_gone')), { userCode }))).toBe(403);
     expect(db.rows('device_logins')).toEqual([expect.objectContaining({ status: 'pending' })]);
   });
 

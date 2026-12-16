@@ -1,4 +1,3 @@
-import { clerkSession } from './clerkSession';
 import { ConvexError } from 'convex/values';
 import { getFunctionName } from 'convex/server';
 import { API_TOKEN_AUDIENCE, API_TOKEN_TTL_MS, issue, jwks, MAX_API_TOKENS_PER_USER, record, revoke, revokeAllCli } from '../convex/apiTokens';
@@ -8,6 +7,7 @@ import { itemAt } from '../convex/lib/json';
 
 const SITE = 'https://example.convex.site';
 const A = 'user_a';
+const clerk = (subject: string) => ({ subject, issuer: 'https://clerk.example.com' });
 const meetcal = (subject: string, tid: string) => ({ subject, issuer: SITE, tid });
 
 async function newSigningKey(kid = 'k1'): Promise<SigningJwk> {
@@ -91,7 +91,7 @@ describe('issuing and revoking', () => {
   it('issues a Clerk user a verifiable token for this deployment, and records it', async () => {
     const db = fakeMutationCtx();
     const before = Date.now();
-    const { token, tokenId, expiresAt } = await issueAs(db, clerkSession(A));
+    const { token, tokenId, expiresAt } = await issueAs(db, clerk(A));
     expect(await verify(token, key)).toBe(true);
     const claims = decode(itemAt(token.split('.'), 1));
     expect(claims).toMatchObject({ iss: SITE, sub: A, aud: API_TOKEN_AUDIENCE, tid: tokenId });
@@ -109,14 +109,14 @@ describe('issuing and revoking', () => {
   it('answers 503 when no signing key is configured', async () => {
     delete process.env.MEETCAL_TOKEN_SIGNING_KEY;
     jest.spyOn(console, 'error').mockImplementation(() => {});
-    expect(await statusOf(issueAs(fakeMutationCtx(), clerkSession(A)))).toBe(503);
+    expect(await statusOf(issueAs(fakeMutationCtx(), clerk(A)))).toBe(503);
   });
 
   it("refuses a deleted account, and keeps a user's tokens under the cap by dropping the oldest", async () => {
-    expect(await statusOf(issueAs(fakeMutationCtx({ deleted_users: [{ userId: A, deletedAt: 1 }] }), clerkSession(A)))).toBe(403);
+    expect(await statusOf(issueAs(fakeMutationCtx({ deleted_users: [{ userId: A, deletedAt: 1 }] }), clerk(A)))).toBe(403);
     const held = Array.from({ length: MAX_API_TOKENS_PER_USER }, (_, i) => ({ tokenId: `t${i}`, userId: A, client: 'cli', createdAt: i + 1, expiresAt: 1e15 }));
     const db = fakeMutationCtx({ api_tokens: [...held, { tokenId: 'other', userId: 'user_b', client: 'cli', createdAt: 0, expiresAt: 1e15 }] });
-    const { tokenId } = await issueAs(db, clerkSession(A));
+    const { tokenId } = await issueAs(db, clerk(A));
     const mine = db.rows('api_tokens').filter((r) => r.userId === A).map((r) => r.tokenId);
     expect(mine).toHaveLength(MAX_API_TOKENS_PER_USER);
     expect(mine).not.toContain('t0');
@@ -134,11 +134,11 @@ describe('issuing and revoking', () => {
     const as = (identity: Record<string, unknown> | null, args: Record<string, unknown>) =>
       statusOf(handlerOf(revoke)({ ...db.ctx, auth: { getUserIdentity: async () => identity } }, args));
     expect(await as(null, { tokenId: 't1' })).toBe(401);
-    expect(await as(clerkSession(A), {})).toBe(400);
+    expect(await as(clerk(A), {})).toBe(400);
     expect(await as(meetcal(A, 't1'), { tokenId: 't2' })).toBe('ok');
-    expect(await as(clerkSession(A), { tokenId: 'tb' })).toBe('ok');
-    expect(await as(clerkSession(A), { tokenId: 't2' })).toBe('ok');
-    expect(await as(clerkSession(A), { tokenId: 'gone' })).toBe('ok');
+    expect(await as(clerk(A), { tokenId: 'tb' })).toBe('ok');
+    expect(await as(clerk(A), { tokenId: 't2' })).toBe('ok');
+    expect(await as(clerk(A), { tokenId: 'gone' })).toBe('ok');
     expect(db.rows('api_tokens').map((r) => r.tokenId)).toEqual(['tb']);
   });
 
@@ -154,7 +154,7 @@ describe('issuing and revoking', () => {
     const as = (identity: Record<string, unknown> | null) => handlerOf(revokeAllCli)({ ...db.ctx, auth: { getUserIdentity: async () => identity } }, {});
     expect(await statusOf(as(null))).toBe(401);
     expect(await statusOf(as(meetcal(A, 'c1')))).toBe(401);
-    expect(await as(clerkSession(A))).toEqual({ ended: 2 });
+    expect(await as(clerk(A))).toEqual({ ended: 2 });
     expect(db.rows('api_tokens').map((r) => r.tokenId)).toEqual(['s1', 'b1']);
     expect(db.rows('device_logins').map((r) => r.status)).toEqual(['denied', 'collected']);
   });

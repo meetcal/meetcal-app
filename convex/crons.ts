@@ -9,4 +9,6 @@ for (const [job, { schedule }] of Object.entries(JOBS)) {
 }
 crons.cron(WATCHDOG_JOB, WATCHDOG_SCHEDULE, internal.cronJobs.watchdog, {});
 
+crons.interval('Expire connector authorizations', { minutes: 1 }, internal.connectors.cleanup, {});
+
 export default crons;

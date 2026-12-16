@@ -14,7 +14,7 @@ beforeEach(() => run.mockClear());
 test('the website forwards MCP and protected resource discovery to the same deployment', () => {
   const config: unknown = JSON.parse(readFileSync('web/vercel.json', 'utf8'));
   if (!isRecord(config)) throw new Error('Expected Vercel configuration');
-  for (const source of ['/mcp', '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) {
+  for (const source of ['/mcp', '/oauth/register', '/oauth/authorize', '/oauth/token', '/.well-known/oauth-authorization-server', '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) {
     expect(config.rewrites).toContainEqual({ source, destination: 'https://disciplined-hare-790.convex.site' + source });
   }
 });

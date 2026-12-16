@@ -1,7 +1,7 @@
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import { action, httpAction, internalMutation, internalQuery, mutation, type ActionCtx, type MutationCtx } from './_generated/server';
-import { appIdentity, isMeetCalToken, meetcalTokenIssuer } from './lib/access';
+import { isMeetCalToken, meetcalTokenIssuer } from './lib/access';
 import { parseSigningJwk, publicJwk, signJwt } from './lib/jwt';
 import { apiError } from './lib/validation';
 
@@ -72,7 +72,7 @@ export async function mintApiToken(ctx: Pick<ActionCtx, 'runMutation'>, userId: 
 export const issue = action({
   args: { client },
   handler: async (ctx, args): Promise<IssuedToken> => {
-    const identity = await appIdentity(ctx);
+    const identity = await ctx.auth.getUserIdentity();
     if (!identity || isMeetCalToken(identity)) throw apiError(401, 'unauthorized');
     return await mintApiToken(ctx, identity.subject, args.client);
   },
@@ -81,7 +81,7 @@ export const issue = action({
 export const revoke = mutation({
   args: { tokenId: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const identity = await appIdentity(ctx);
+    const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw apiError(401, 'unauthorized');
     const ownToken = isMeetCalToken(identity) ? identity.tid : args.tokenId;
     if (typeof ownToken !== 'string' || ownToken === '') throw apiError(400, 'tokenId is required');
@@ -97,7 +97,7 @@ export const revoke = mutation({
 export const revokeAllCli = mutation({
   args: {},
   handler: async (ctx) => {
-    const identity = await appIdentity(ctx);
+    const identity = await ctx.auth.getUserIdentity();
     if (!identity || isMeetCalToken(identity)) throw apiError(401, 'unauthorized');
     const rows = await ctx.db
       .query('api_tokens')

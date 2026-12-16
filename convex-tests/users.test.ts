@@ -1,4 +1,3 @@
-import { clerkSession } from './clerkSession';
 import { ConvexError } from 'convex/values';
 import {
   deleteSavedSession,
@@ -32,7 +31,7 @@ const saved = (userId: string, sessionId: string, extra: Args = {}) => ({
 function server(seed: Record<string, Record<string, unknown>[]> = {}) {
   const store = fakeMutationCtx(seed);
   const as = (subject: string | null) => {
-    const ctx = { ...store.ctx, auth: { getUserIdentity: async () => (subject === null ? null : clerkSession(subject)) } };
+    const ctx = { ...store.ctx, auth: { getUserIdentity: async () => (subject === null ? null : { subject }) } };
     return (fn: unknown, args: Args = {}) => handlerOf<Args>(fn)(ctx, args) as Promise<Record<string, unknown>>;
   };
   return { ...store, as };
