@@ -352,3 +352,20 @@ test("signed out, there is no sign-out of CLI logins to offer", async ({ page })
   await expect(page.getByRole("heading", { level: 1, name: "Sign in to continue" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign out all CLI logins" })).toHaveCount(0);
 });
+
+test("a connector requires explicit approval and shows its return address", async ({ page }) => {
+  await mockAuth(page, { signedIn: true });
+  const redirect = "https://example.com/callback";
+  await routeQuery(page, "connectors:describe", (route) => route.fulfill(valueAnswer({ name: "Example", redirect, days: 90 })));
+  const decisions: unknown[] = [];
+  await routeMutation(page, "connectors:decide", (route, args) => {
+    decisions.push(args);
+    return route.fulfill(valueAnswer(null));
+  });
+  await page.goto("/link?connector=test");
+  await expect(page.getByText(redirect)).toBeVisible();
+  expect(decisions).toEqual([]);
+  await page.getByRole("button", { name: "Deny" }).click();
+  await expect(page.getByRole("status")).toContainText("Reconnect");
+  expect(decisions).toEqual([{ request: "test", approve: false }]);
+});

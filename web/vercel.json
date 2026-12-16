@@ -122,6 +122,34 @@
   ],
   "rewrites": [
     {
+      "source": "/.well-known/oauth-authorization-server",
+      "destination": "https://disciplined-hare-790.convex.site/.well-known/oauth-authorization-server"
+    },
+    {
+      "source": "/oauth/register",
+      "destination": "https://disciplined-hare-790.convex.site/oauth/register"
+    },
+    {
+      "source": "/oauth/authorize",
+      "destination": "https://disciplined-hare-790.convex.site/oauth/authorize"
+    },
+    {
+      "source": "/oauth/token",
+      "destination": "https://disciplined-hare-790.convex.site/oauth/token"
+    },
+    {
+      "source": "/mcp",
+      "destination": "https://disciplined-hare-790.convex.site/mcp"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource",
+      "destination": "https://disciplined-hare-790.convex.site/.well-known/oauth-protected-resource"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource/mcp",
+      "destination": "https://disciplined-hare-790.convex.site/.well-known/oauth-protected-resource/mcp"
+    },
+    {
       "source": "/features",
       "destination": "/seo/features.html"
     },

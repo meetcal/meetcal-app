@@ -21,6 +21,12 @@ pub(crate) const MAX_PAGES: usize = 100;
 
 static ACCESS: OnceLock<Access> = OnceLock::new();
 
+pub fn set_hosted_access(pass: Option<String>) -> Result<()> {
+    ACCESS
+        .set(Access::hosted(pass))
+        .map_err(|_| anyhow!("Access already initialized"))
+}
+
 pub(crate) fn default_access() -> &'static Access {
     ACCESS.get_or_init(|| {
         let access = match credentials::default_path() {
@@ -445,6 +451,11 @@ async fn premium_answer(
     sending: Sending,
     held: HeldPass,
 ) -> Result<QueryResponse> {
+    if access.requires_pass()
+        && let Err(reason) = &held.pass
+    {
+        return Err(PassRefused(reason.message()).into());
+    }
     let pass = held.pass.as_deref().ok();
     let answer = call(
         base_url,

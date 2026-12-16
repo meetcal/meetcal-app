@@ -10,6 +10,7 @@
 
 import type * as accessPass from "../accessPass.js";
 import type * as apiTokens from "../apiTokens.js";
+import type * as connectors from "../connectors.js";
 import type * as cronJobs from "../cronJobs.js";
 import type * as cronStatus from "../cronStatus.js";
 import type * as crons from "../crons.js";
@@ -50,6 +51,7 @@ import type * as lib_lifterHistory from "../lib/lifterHistory.js";
 import type * as lib_lifterKeys from "../lib/lifterKeys.js";
 import type * as lib_lifters from "../lib/lifters.js";
 import type * as lib_logLines from "../lib/logLines.js";
+import type * as lib_mcp from "../lib/mcp.js";
 import type * as lib_meetData from "../lib/meetData.js";
 import type * as lib_meetNameMatch from "../lib/meetNameMatch.js";
 import type * as lib_meetStatus from "../lib/meetStatus.js";
@@ -88,6 +90,9 @@ import type * as lib_wrapped from "../lib/wrapped.js";
 import type * as lib_wsoSources from "../lib/wsoSources.js";
 import type * as lib_xlsx from "../lib/xlsx.js";
 import type * as lifters from "../lifters.js";
+import type * as mcpAccess from "../mcpAccess.js";
+import type * as mcpHttp from "../mcpHttp.js";
+import type * as mcpWorker from "../mcpWorker.js";
 import type * as meetNames from "../meetNames.js";
 import type * as meetSubmissions from "../meetSubmissions.js";
 import type * as meets from "../meets.js";
@@ -175,6 +180,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   accessPass: typeof accessPass;
   apiTokens: typeof apiTokens;
+  connectors: typeof connectors;
   cronJobs: typeof cronJobs;
   cronStatus: typeof cronStatus;
   crons: typeof crons;
@@ -215,6 +221,7 @@ declare const fullApi: ApiFromModules<{
   "lib/lifterKeys": typeof lib_lifterKeys;
   "lib/lifters": typeof lib_lifters;
   "lib/logLines": typeof lib_logLines;
+  "lib/mcp": typeof lib_mcp;
   "lib/meetData": typeof lib_meetData;
   "lib/meetNameMatch": typeof lib_meetNameMatch;
   "lib/meetStatus": typeof lib_meetStatus;
@@ -253,6 +260,9 @@ declare const fullApi: ApiFromModules<{
   "lib/wsoSources": typeof lib_wsoSources;
   "lib/xlsx": typeof lib_xlsx;
   lifters: typeof lifters;
+  mcpAccess: typeof mcpAccess;
+  mcpHttp: typeof mcpHttp;
+  mcpWorker: typeof mcpWorker;
   meetNames: typeof meetNames;
   meetSubmissions: typeof meetSubmissions;
   meets: typeof meets;

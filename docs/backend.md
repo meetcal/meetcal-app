@@ -233,3 +233,40 @@ Add `--prod` for production. The `entries` job skips a target whose meet is comp
 `ingest:replaceMeetAthletes` (a start list loaded by hand) refuses a row with only one of session number and platform, and refuses a list `rosterProblems` finds wrong (ages outside 5-100 or one age for much of the roster, `+` classes dropped, a weight class only the other gender has, a gender that is neither, a placeholder entrant), naming the rows, unless `'{"allowUnchecked":true}'` is passed. A blank membership number is stored as the `noid:` placeholder.
 
 `npx convex run migrations:cleanupRosterRows` lists the roster rows old entries scrapers left: placeholder entrants, meets named after a cookie banner or a CSV line, unscheduled copies of start-list athletes, and one-off ids beside the athlete's real number. With `'{"dryRun":false}'` it deletes them through the write path.
+
+## Hosted MCP
+
+Use `https://www.meetcal.app/mcp` for Streamable HTTP. The bare domain redirects to www, which can cause clients to drop the Authorization header. Vercel forwards MCP, OAuth discovery, registration, authorization and token requests to Convex. Development uses the deployment’s Convex site URL followed by `/mcp`. Set `MCP_CONSENT_ORIGIN` on development to the origin of the web build targeting that deployment. Production uses the website by default. Browser clients can be added to `MCP_ALLOWED_ORIGINS` as comma-separated origins.
+
+### Connecting OAuth Clients
+
+Choose dynamic registration in Claude or ChatGPT. In Codex run `codex mcp add meetcal --url https://www.meetcal.app/mcp` and follow the sign-in link. Each client registers its own HTTPS or loopback redirect with Convex. Clerk signs the user in on the website. The user checks the app name and return address before allowing read access. Consent requests expire after ten minutes. Each one-minute authorization code is bound to the client, callback and S256 PKCE challenge and can be redeemed once.
+
+Convex stores hashes of the opaque MCP tokens. They expire after 90 days. Users can [revoke all connections](https://www.meetcal.app/link?connector=manage). Each tool call checks the token and the current entitlement. Only an active subscriber's worker gets the daily access pass. No connector credentials go to the CLI worker. The worker reads one request on stdin and runs one report against the deployment without a saved login, disk cache or update checks. Requests are limited to 64 KiB, with a 120-second execution budget and 2 MB of output.
+
+### Installing the Report Worker
+
+Build the worker from the same commit as the server whenever CLI reports or options change. MeetCal's hosted Convex Node runtime uses Linux ARM64. Build a static musl worker with Rust, Zig and llvm-ar so it runs independently of the host libc. The following commands target a configured development deployment after the Convex functions have been pushed. Run them from the repository root. The upload URL is a short-lived credential. Keep it out of logs.
+
+```sh
+set -eu
+(
+  cd cli
+  mise exec -- rustup target add aarch64-unknown-linux-musl
+  compiler=$(mktemp)
+  trap 'rm -f "$compiler"' EXIT
+  printf '%s\n' '#!/bin/bash' 'exec zig cc -fno-sanitize=undefined -target aarch64-linux-musl "${@/--target=aarch64-unknown-linux-musl/--target=aarch64-linux-musl}"' > "$compiler"
+  chmod 700 "$compiler"
+  export CC_aarch64_unknown_linux_musl="$compiler"
+  export AR_aarch64_unknown_linux_musl=llvm-ar
+  mise exec -- cargo rustc --locked --release --target aarch64-unknown-linux-musl --example mcp -- -C linker=rust-lld
+)
+worker=cli/target/aarch64-unknown-linux-musl/release/examples/mcp
+digest=$(sha256sum "$worker" | cut -d' ' -f1)
+upload=$(mise exec -- bunx convex run mcpAccess:uploadUrl | jq -er .)
+file=$(curl -fsS -H 'Content-Type: application/octet-stream' --data-binary "@$worker" "$upload" | jq -er .storageId)
+mise exec -- bunx convex env set MCP_WORKER_ID "$file"
+mise exec -- bunx convex env set MCP_WORKER_SHA256 "$digest"
+```
+
+Only install a trusted build. The server checks the pinned SHA-256 before executing the file in a private temporary directory. A mismatched pair disables reports until both settings match. The abandoned-upload cleanup preserves the configured worker and removes superseded uploads after the grace period. Keep the previous binary for rollback. Verify discovery, a 401 challenge without a token, and a signed-in tool list against the target deployment. Check `meets` as a free user and `leaderboard` as both a free user and a subscriber. A successful local action alone does not establish hosted execution permission or binary compatibility.

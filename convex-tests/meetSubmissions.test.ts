@@ -315,6 +315,21 @@ describe('cleanup', () => {
     expect(store.scheduled).toEqual([]);
   });
 
+  it('preserves the configured MCP worker while removing obsolete uploads', async () => {
+    const store = server({}, [file('worker', 1, NOW - 2 * DAY_MS), file('old', 1, NOW - 2 * DAY_MS)]);
+    const previous = process.env.MCP_WORKER_ID;
+    try {
+      process.env.MCP_WORKER_ID = '_storage:worker';
+      const files = [{ storageId: '_storage:worker', name: 'a.pdf' }];
+      expect(await failure(store.as(A)(submit, meet({ files })))).toMatchObject({ status: 400, error: 'file not uploaded: a.pdf' });
+      expect(await run(store.ctx, {})).toMatchObject({ orphans: 1 });
+      expect(store.storedIds()).toEqual(['_storage:worker']);
+    } finally {
+      if (previous === undefined) delete process.env.MCP_WORKER_ID;
+      else process.env.MCP_WORKER_ID = previous;
+    }
+  });
+
   it('continues past a full batch from the last stored file it read', async () => {
     const files = Array.from({ length: MEET_SUBMISSION_CLEANUP_BATCH + 2 }, (_, i) => file(`o${i}`, 1, NOW - 2 * DAY_MS + i));
     const store = server({}, files);

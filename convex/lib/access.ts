@@ -100,12 +100,16 @@ export function entitlementIsActive(row: { active: boolean; expiresAt: number | 
 export async function callerOf(ctx: QueryCtx): Promise<Caller> {
   const user = await signedInUser(ctx);
   if (!user) return { kind: 'anonymous' };
+  const kind = await isSubscriber(ctx, user.userId) ? 'subscriber' : 'free';
+  return { kind, ...user };
+}
+
+export async function isSubscriber(ctx: QueryCtx, userId: string): Promise<boolean> {
   const row = await ctx.db
     .query('entitlements')
-    .withIndex('by_userId', (q) => q.eq('userId', user.userId))
+    .withIndex('by_userId', (q) => q.eq('userId', userId))
     .unique();
-  const kind = row !== null && entitlementIsActive(row, Date.now()) ? 'subscriber' : 'free';
-  return { kind, ...user };
+  return row !== null && entitlementIsActive(row, Date.now());
 }
 
 export async function currentPasses(ctx: QueryCtx) {

@@ -93,6 +93,12 @@ meetcal logout
 `logout` ends the login on MeetCal's side and deletes the file (the file goes even when MeetCal
 cannot be reached), the access pass and the subscriber data kept with it.
 
+## Hosted MCP
+
+Add `https://www.meetcal.app/mcp` as a remote Streamable HTTP connector and sign in with MeetCal. Every data command is a read-only tool with the same name. Use the argument names in the tool schema, such as `session_number` for `--session-number`. Use arrays for repeated arguments. Login, logout and upgrade stay local to the CLI.
+
+Reports default to JSON. A single table appears under `structuredContent.rows`, and multi-table reports use the CLI's section keys. Set `format` to `csv` or `table` for text. The same subscription rules apply to premium data. See [Hosted MCP](../docs/backend.md#hosted-mcp) for server setup.
+
 ## Commands
 
 Run `meetcal <command> --help` for the complete arguments accepted by any command.
