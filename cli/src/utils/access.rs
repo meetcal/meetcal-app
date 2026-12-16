@@ -176,6 +176,7 @@ async fn ask_pass(base_url: &str, token: &str) -> Result<AccessPass, NoPass> {
 
 #[derive(Debug)]
 enum LoginSource {
+    Hosted(Option<String>),
     None,
     File(PathBuf),
 }
@@ -206,6 +207,14 @@ pub struct Access {
 }
 
 impl Access {
+    pub(crate) fn hosted(pass: Option<String>) -> Self {
+        Self::with_source(LoginSource::Hosted(pass))
+    }
+
+    pub(crate) fn requires_pass(&self) -> bool {
+        matches!(self.source, LoginSource::Hosted(_))
+    }
+
     pub fn anonymous() -> Self {
         Self::with_source(LoginSource::None)
     }
@@ -253,6 +262,7 @@ impl Access {
 
     async fn fetch(&self, base_url: &str, kept: Kept) -> Result<String, NoPass> {
         let login = match &self.source {
+            LoginSource::Hosted(pass) => return pass.clone().ok_or(NoPass::NotSubscribed),
             LoginSource::None => return Err(NoPass::LoggedOut),
             LoginSource::File(path) => login_for(credentials::load(path), base_url, now_ms())?,
         };

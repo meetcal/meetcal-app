@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The hosted MCP server uses the CLI’s data commands, options and report formats.
+
 ## 4.0.1
 
 ### Fixed

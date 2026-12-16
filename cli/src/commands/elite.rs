@@ -197,6 +197,13 @@ pub(crate) fn methods(asked: impl Fn(EliteList) -> Option<Method>) -> Result<Cho
         .collect()
 }
 
+pub fn scoring_options(key: &str) -> Option<Vec<String>> {
+    EliteList::IN_REPORT_ORDER
+        .into_iter()
+        .find(|list| list.key() == key)
+        .map(|list| list.offered().map(value_name).collect())
+}
+
 fn value_name(method: Method) -> String {
     method
         .to_possible_value()

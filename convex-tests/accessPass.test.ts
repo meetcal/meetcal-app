@@ -1,3 +1,4 @@
+import { clerkSession } from './clerkSession';
 import { ConvexError } from 'convex/values';
 import { getFunctionName } from 'convex/server';
 import { ACCESS_PASS_ROTATION_MS, partnerPass, pass, rotate, store } from '../convex/accessPass';
@@ -6,7 +7,6 @@ import { fakeMutationCtx, handlerOf } from './fakeDb';
 
 const NOW = Date.UTC(2026, 9, 13, 9);
 const A = 'user_a';
-const clerk = (subject: string) => ({ subject, issuer: 'https://clerk.example.com' });
 
 async function statusOf(promise: Promise<unknown>): Promise<number | 'ok'> {
   try {
@@ -28,17 +28,17 @@ const subscriber = { entitlements: [{ userId: A, active: true, expiresAt: null, 
 
 describe('accessPass:pass', () => {
   it('gives a subscriber the current pass and when to ask again', async () => {
-    expect(await passFor(clerk(A), { ...passes, ...subscriber })).toEqual({ pass: 'today', rotatesAt: NOW + ACCESS_PASS_ROTATION_MS });
+    expect(await passFor(clerkSession(A), { ...passes, ...subscriber })).toEqual({ pass: 'today', rotatesAt: NOW + ACCESS_PASS_ROTATION_MS });
   });
 
   it('refuses the signed out with 401 and users without an active entitlement with 403', async () => {
     expect(await statusOf(passFor(null, { ...passes, ...subscriber }))).toBe(401);
-    expect(await statusOf(passFor(clerk(A), passes))).toBe(403);
-    expect(await statusOf(passFor(clerk(A), { ...passes, entitlements: [{ userId: A, active: false, expiresAt: null, productId: null }] }))).toBe(403);
+    expect(await statusOf(passFor(clerkSession(A), passes))).toBe(403);
+    expect(await statusOf(passFor(clerkSession(A), { ...passes, entitlements: [{ userId: A, active: false, expiresAt: null, productId: null }] }))).toBe(403);
   });
 
   it('answers 503 before the first rotation', async () => {
-    expect(await statusOf(passFor(clerk(A), subscriber))).toBe(503);
+    expect(await statusOf(passFor(clerkSession(A), subscriber))).toBe(503);
   });
 });
 

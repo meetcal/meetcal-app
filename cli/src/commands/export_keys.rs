@@ -219,7 +219,6 @@ fn a_flag_never_changes_a_commands_export_keys() {
 #[test]
 fn every_command_that_prints_data_is_in_the_snapshot() {
     use clap::CommandFactory;
-    let without_data = ["login", "logout", "upgrade"];
     let snapshot: HashSet<String> = exported_keys()
         .into_keys()
         .map(|command| command.split(' ').next().unwrap().to_string())
@@ -227,7 +226,7 @@ fn every_command_that_prints_data_is_in_the_snapshot() {
     for command in crate::parser::Cli::command().get_subcommands() {
         let name = command.get_name();
         assert!(
-            snapshot.contains(name) || without_data.contains(&name),
+            snapshot.contains(name) || crate::parser::NON_REPORTS.contains(&name),
             "{name} has no export keys in the snapshot"
         );
     }

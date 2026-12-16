@@ -1,3 +1,4 @@
+import { clerkSession } from './clerkSession';
 import { ConvexError } from 'convex/values';
 import {
   deleteSavedSession,
@@ -24,7 +25,7 @@ function server(seed: Record<string, Record<string, unknown>[]> = {}) {
   const store = fakeDb(seed);
   let now = T0;
   jest.spyOn(Date, 'now').mockImplementation(() => now);
-  const ctx = { db: store.db, auth: { getUserIdentity: async () => ({ subject: USER }) } };
+  const ctx = { db: store.db, auth: { getUserIdentity: async () => clerkSession(USER) } };
   const call = (fn: unknown, args: Args) => handlerOf<Args>(fn)(ctx, args) as Promise<Record<string, unknown>>;
   return {
     ...store,

@@ -1,3 +1,4 @@
+import { clerkSession } from './clerkSession';
 import { ConvexError } from 'convex/values';
 import { changes, defaults, exportFile, NOT_PUBLISHED, preview, saveDraft } from '../convex/scheduleBuilder';
 import { approve, BASE_GONE, decideByToken, emailContent, publish, reviewByToken, STALE_APPROVAL, STALE_BASE, stillListedProblem } from '../convex/schedulePublications';
@@ -73,7 +74,7 @@ afterEach(() => jest.restoreAllMocks());
 function server(seed: Record<string, Row[]> = {}) {
   const store = fakeMutationCtx({ meets: [meetRow], athletes: roster(), session_schedule: publishedRows(), ...seed });
   const as = (subject: string | null) => {
-    const ctx = { ...store.ctx, auth: { getUserIdentity: async () => (subject === null ? null : { subject }) } };
+    const ctx = { ...store.ctx, auth: { getUserIdentity: async () => (subject === null ? null : clerkSession(subject)) } };
     return (fn: unknown, args: Args = {}) => handlerOf<Args>(fn)(ctx, args) as Promise<unknown>;
   };
   const record = (rows: Row[]) => as(null)(recordSport80Entrants, { meet: MEET, rows });
