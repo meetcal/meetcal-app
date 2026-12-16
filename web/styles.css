@@ -1027,6 +1027,30 @@ select.data-filter {
     text-align: left;
 }
 
+.connector-details,
+.connector-permission {
+    max-width: 480px;
+    margin: 0 auto 24px;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.connector-details dt {
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+    font-weight: 700;
+}
+
+.connector-details dd {
+    margin: 2px 0 14px;
+    font-weight: 600;
+}
+
+.connector-permission {
+    padding-top: 18px;
+    border-top: 1px solid var(--border);
+}
+
 .link-actions {
     display: flex;
     flex-wrap: wrap;

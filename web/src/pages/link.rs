@@ -483,11 +483,11 @@ fn ConnectorAccess(request: String) -> impl IntoView {
         } else if let Some(app) = client.get() {
             view! {
                 <div class="access-heading"><h1>"Connect to MeetCal?"</h1></div>
-                <dl class="link-details">
+                <dl class="connector-details">
                     <dt>"App Name Provided by Client"</dt><dd><bdi>{app.name}</bdi></dd>
-                    <dt>"Return Address"</dt><dd style="overflow-wrap:anywhere"><bdi>{app.redirect}</bdi></dd>
+                    <dt>"Return Address"</dt><dd><bdi>{app.redirect}</bdi></dd>
                 </dl>
-                <div class="link-warning">
+                <div class="connector-permission">
                     "Allow this app to read MeetCal reports, including data available through your subscription, for "{app.days}" days. Only approve a connection you started."
                 </div>
                 <div class="link-actions">
