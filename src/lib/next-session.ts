@@ -2,6 +2,7 @@ import { convertToUTC } from "@/data/meets/config";
 import { Meet, MeetName } from "@/data/types/meet";
 import { SavedSession } from "@/lib/saved-sessions-store";
 import { getCalendarDateInTimeZone } from "@/utils/dateTime";
+import { resolvedMeetTimeZone } from "@/utils/timezone";
 
 export const STARTED_GRACE_MS = 30 * 60 * 1000;
 
@@ -33,8 +34,8 @@ export function selectNextSession(
   meetDetails: Meet | null,
   now: Date,
 ): NextSessionSelection | null {
-  const timeZoneIdentifier = meetDetails?.time.timeZoneIdentifier ?? "";
-  if (!selectedMeet || !meetDetails || !timeZoneIdentifier) return null;
+  const timeZoneIdentifier = resolvedMeetTimeZone(meetDetails);
+  if (!selectedMeet || !meetDetails || timeZoneIdentifier === null) return null;
   if (!isMeetTodayOrOngoing(meetDetails, timeZoneIdentifier, now)) return null;
 
   const nowMs = now.getTime();

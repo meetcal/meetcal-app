@@ -14,7 +14,7 @@ import {
 import { CenteredHeaderDate } from "@/components/schedule/CenteredHeaderDate";
 import { DayView } from "@/components/schedule/DayView";
 import { useMeetZone } from "@/hooks/useMeetZone";
-import { meetTimeZoneLabel } from "@/utils/timezone";
+import { meetTimeZoneLabel, resolvedMeetTimeZone } from "@/utils/timezone";
 import { MeetSelectionModal } from "@/components/schedule/MeetSelectionModal";
 import { OnboardingView } from "@/components/schedule/OnboardingView";
 import { PageIndicator } from "@/components/schedule/PageIndicator";
@@ -78,7 +78,7 @@ export default function ScheduleScreen() {
     initialScrollIndex,
     source: scheduleSource,
     refreshSchedule,
-  } = useScheduleData(selectedMeet, meetDetails?.time.timeZoneIdentifier);
+  } = useScheduleData(selectedMeet, resolvedMeetTimeZone(meetDetails) ?? undefined);
   const scheduleFailure = loadError ? loadFailureCopy("schedule", isOffline) : null;
 
   const onScheduleLayout = useStartupScreenReport(
@@ -125,7 +125,7 @@ export default function ScheduleScreen() {
     formatDayTitle,
   });
 
-  const meetZone = useMeetZone(meetDetails?.time);
+  const meetZone = useMeetZone(meetDetails);
 
   useScheduleHeaderButtons();
 

@@ -118,7 +118,7 @@ export default function SavedScreen() {
     );
   }, [requireAuth, resetAllSessions, selectedMeet]);
 
-  const meetZone = useMeetZone(meetDetails?.time);
+  const meetZone = useMeetZone(meetDetails);
 
   const { sessionLookupByMeet, isLoading: isSchedulesLoading } =
     useSavedScheduleLookup(savedSessions, selectedMeet, allowedMeetNames);

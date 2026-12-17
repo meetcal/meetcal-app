@@ -47,7 +47,7 @@ export function calculateInitialPage(
 
   const today = timeZone
     ? getCalendarDateInTimeZone(timeZone)
-    : utcCalendarDate(new Date());
+    : getAnywhereOnEarthDate();
 
   const currentDateIndex = scheduleData.findIndex(
     (day) => day.fullDate != null && day.fullDate >= today,

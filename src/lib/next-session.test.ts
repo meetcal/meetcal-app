@@ -1,6 +1,7 @@
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import { selectNextSession, STARTED_GRACE_MS } from "@/lib/next-session";
 import { Meet } from "@/data/types/meet";
+import { mapApiMeet } from "@/lib/api/api-meet-mappers";
 
 const MEET_NAME = "Test Meet";
 
@@ -236,5 +237,27 @@ describe("selectNextSession boundaries", () => {
     expect(
       selectNextSession([makeSession()], MEET_NAME, meet, new Date("2026-07-16T18:00:00Z")),
     ).toBeNull();
+  });
+
+  it("shows no countdown for a meet whose zone is unknown instead of counting down in Eastern time", () => {
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const meet = mapApiMeet({
+      name: "M",
+      start_date: "2026-06-20",
+      end_date: "2026-06-21",
+      time_zone: "",
+      status: "ongoing",
+    });
+    warnSpy.mockRestore();
+    const session = makeSession({
+      id: "M-3-Red",
+      meet: "M",
+      sessionNumber: 3,
+      weightClass: "",
+      startTime: "10:00 AM",
+      weighInTime: "8:00 AM",
+      date: "2026-06-20",
+    });
+    expect(selectNextSession([session], "M", meet, new Date("2026-06-20T12:00:00Z"))).toBeNull();
   });
 });

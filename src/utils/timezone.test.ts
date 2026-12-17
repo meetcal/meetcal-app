@@ -2,6 +2,7 @@ import {
   convertZonedLocalToUTC,
   getOffsetMinutesAtInstant,
   isValidTimeZone,
+  knownMeetZone,
   meetTimeZoneLabel,
   parseClockTime,
   resolvedMeetTimeZone,
@@ -341,6 +342,24 @@ describe("meetTimeZoneLabel", () => {
   it("is blank without a meet", () => {
     expect(meetTimeZoneLabel(null, "2026-06-20")).toBe("");
     expect(meetTimeZoneLabel(undefined, "2026-06-20")).toBe("");
+  });
+});
+
+describe("knownMeetZone", () => {
+  const eastern = { timeZone: "America/New_York", timeZoneIdentifier: "America/New_York", abbreviation: "EDT" };
+
+  it("is the meet's zone and label when the zone is known", () => {
+    expect(knownMeetZone({ time: eastern })).toEqual({
+      timeZoneIdentifier: "America/New_York",
+      abbreviation: "EDT",
+    });
+  });
+
+  it("leaves a meet whose zone is unknown with no zone, so its times carry no label", () => {
+    const unknownZone = { time: { ...eastern, timeZone: "" }, timeZoneUnknown: true };
+    expect(knownMeetZone(unknownZone)).toBeNull();
+    expect(knownMeetZone({ time: eastern, timeZoneUnknown: true })).toBeNull();
+    expect(meetTimeZoneLabel(knownMeetZone(unknownZone), "2026-06-20")).toBe("");
   });
 });
 

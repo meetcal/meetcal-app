@@ -222,12 +222,26 @@ fn MeetPicker(
                 }
                 on_dismiss=|()| {}
             />
-        {move || meets.with_value(|meets| meets.iter().find(|row| row.name == meet.get()).cloned()).map(|row| view! {
+        {move || meets.with_value(|meets| meets.iter().find(|row| row.name == meet.get()).cloned()).map(|row| { let dates = meet_dates_line(&row); view! {
             <article class="meet-summary"><div><span class="data-badge">{row.status}</span><h2>{row.name}</h2>
-            <p>{format!("{} – {} · {}", format_us_date(&row.start_date), format_us_date(&row.end_date), row.time_zone)}</p>
+            <p>{dates}</p>
             <p>{format!("{}, {} · {}, {} {}", row.venue_name, row.venue_street, row.venue_city, row.venue_state, row.venue_zip)}</p></div>
             <div class="meet-links">{row.venue_map_apple_url.map(|url| view! { <a href=url target="_blank" rel="noopener noreferrer">"Open venue map"</a> })}{row.venue_map_pdf_url.map(|url| view! { <a href=url target="_blank" rel="noopener noreferrer">"Venue PDF"</a> })}</div></article>
-        })}
+        }})}
+    }
+}
+
+fn meet_dates_line(row: &Meet) -> String {
+    let dates = format!(
+        "{} – {}",
+        format_us_date(&row.start_date),
+        format_us_date(&row.end_date)
+    );
+    let time_zone = row.time_zone.trim();
+    if time_zone.is_empty() {
+        dates
+    } else {
+        format!("{dates} · {time_zone}")
     }
 }
 
@@ -331,6 +345,22 @@ mod tests {
         }
         assert_eq!(MeetSection::in_address("standings"), MeetSection::Schedule);
         assert_eq!(MeetSection::Schedule.value(), "");
+    }
+
+    #[test]
+    fn a_meet_with_no_time_zone_has_no_trailing_separator() {
+        let known = meet("Open", "2026-06-20");
+        assert!(meet_dates_line(&known).ends_with(" · America/Los_Angeles"));
+        let unknown = Meet {
+            time_zone: String::new(),
+            ..meet("Open", "2026-06-20")
+        };
+        let line = meet_dates_line(&unknown);
+        assert!(!line.contains('·'));
+        assert_eq!(
+            line,
+            meet_dates_line(&known).replace(" · America/Los_Angeles", "")
+        );
     }
 
     #[test]
