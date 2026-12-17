@@ -31,18 +31,22 @@ export function usePreloadYearBests(athletes: readonly LiftResult[], enabled: bo
 
 type SortBests = Record<string, YearBests>;
 type SortResult = { rows: ReadonlySet<LiftResult>; bests: SortBests };
+type LoadedSort = SortResult & { selection: readonly LiftResult[] };
 type SortLookup = { rows: ReadonlySet<LiftResult>; result: Promise<SortBests> };
 const NO_BESTS: SortBests = {};
 
-function covers(rows: ReadonlySet<LiftResult>, athletes: readonly LiftResult[]) {
-  return athletes.every((athlete) => rows.has(athlete));
+function bestsForSelection(loaded: LoadedSort | null, athletes: readonly LiftResult[]) {
+  if (!loaded) return null;
+  if (loaded.selection === athletes) return loaded.bests;
+  const known = athletes.every(
+    (athlete) => loaded.rows.has(athlete) && Object.hasOwn(loaded.bests, athlete.name),
+  );
+  return known ? loaded.bests : null;
 }
 
 function startSortLookup(athletes: readonly LiftResult[], previous: SortResult[]): SortLookup {
   const rows = new Set(athletes);
   const names = uniqueAthleteNames(athletes);
-  if (previous.length === 0) return { rows, result: getLastYearBestsBatch(names) };
-
   const shared: SortBests = {};
   for (const source of previous) {
     for (const athlete of source.rows) {
@@ -50,10 +54,13 @@ function startSortLookup(athletes: readonly LiftResult[], previous: SortResult[]
       if (rows.has(athlete) && bests) shared[athlete.name] = bests;
     }
   }
-  const missing = names.filter((name) => !Object.hasOwn(shared, name));
-  const result = missing.length === 0
-    ? Promise.resolve(shared)
-    : getLastYearBestsBatch(missing).then((values) => ({ ...shared, ...values }));
+  const missing = previous.length === 0 ? names : names.filter((name) => !Object.hasOwn(shared, name));
+  if (missing.length === names.length) return { rows, result: getLastYearBestsBatch(names) };
+  if (missing.length === 0) return { rows, result: Promise.resolve(shared) };
+  const result = getLastYearBestsBatch(missing).then(
+    (values) => ({ ...shared, ...values }),
+    () => shared,
+  );
   return { rows, result };
 }
 
@@ -61,12 +68,9 @@ export function useYearBestsForSort(
   athletes: readonly LiftResult[],
   enabled: boolean,
 ): SortBests {
-  const [loaded, setLoaded] = useState<SortResult | null>(null);
+  const [loaded, setLoaded] = useState<LoadedSort | null>(null);
   const pending = useRef(new Set<SortLookup>());
-  const bests = useMemo(
-    () => loaded && covers(loaded.rows, athletes) ? loaded.bests : null,
-    [athletes, loaded],
-  );
+  const bests = useMemo(() => bestsForSelection(loaded, athletes), [athletes, loaded]);
 
   useEffect(() => {
     if (!enabled || athletes.length === 0) {
@@ -78,16 +82,16 @@ export function useYearBestsForSort(
     let isCancelled = false;
     const running = pending.current;
     async function load() {
-      const previous = loaded ? [loaded] : [];
+      const previous: SortResult[] = loaded ? [loaded] : [];
       for (const batch of Array.from(running)) {
         if (!athletes.some((athlete) => batch.rows.has(athlete))) continue;
-        const covered = covers(batch.rows, athletes);
+        const covered = athletes.every((athlete) => batch.rows.has(athlete));
         try {
           const values = await batch.result;
           if (isCancelled) return;
           const result = { rows: batch.rows, bests: values };
           if (covered) {
-            setLoaded(result);
+            setLoaded({ ...result, selection: athletes });
             return;
           }
           previous.push(result);
@@ -100,7 +104,7 @@ export function useYearBestsForSort(
       running.add(batch);
       try {
         const values = await batch.result;
-        if (!isCancelled) setLoaded({ rows: batch.rows, bests: values });
+        if (!isCancelled) setLoaded({ rows: batch.rows, bests: values, selection: athletes });
       } finally {
         running.delete(batch);
       }

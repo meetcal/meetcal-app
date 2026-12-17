@@ -36,7 +36,7 @@ function PreloadHarness({ athletes, enabled = true }: { athletes: LiftResult[]; 
 let tree!: ReactTestRenderer;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  jest.resetAllMocks();
   jest.mocked(getLastYearBestsBatch).mockResolvedValue({});
   result = {};
 });
@@ -164,6 +164,28 @@ describe("useYearBestsForSort", () => {
     expect(result).toEqual({});
     await act(async () => pending.resolve({ Jane: bests(250) }));
     expect(result).toEqual({ John: bests(210), Jane: bests(250) });
+  });
+
+  it("keeps known offline scores when widening fails and retries missing names on the next filter", async () => {
+    const zoe = lifter("Zoe");
+    const amy = lifter("Amy");
+    const pending = Promise.withResolvers<Record<string, YearBests>>();
+    jest.mocked(getLastYearBestsBatch)
+      .mockResolvedValueOnce({ Zoe: bests(210) })
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ Amy: bests(230) });
+    await act(async () => {
+      tree = create(<BestsHarness athletes={[zoe]} enabled />);
+    });
+    act(() => tree.update(<BestsHarness athletes={[zoe, amy]} enabled />));
+    expect(result).toEqual({});
+    await act(async () => pending.reject(new Error("offline")));
+    expect(result).toEqual({ Zoe: bests(210) });
+    expect(getLastYearBestsBatch).toHaveBeenCalledTimes(2);
+
+    await act(async () => tree.update(<BestsHarness athletes={[amy]} enabled />));
+    expect(getLastYearBestsBatch).toHaveBeenLastCalledWith(["Amy"]);
+    expect(result.Amy).toEqual(bests(230));
   });
 
   it("retries the same names after a failed sort lookup", async () => {
