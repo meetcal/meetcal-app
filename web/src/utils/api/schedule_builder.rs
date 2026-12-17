@@ -239,34 +239,26 @@ fn args_of(function: &str, args: impl Serialize) -> Result<Value> {
     serde_json::to_value(args).map_err(|error| user_error(function, UNREACHABLE_MESSAGE, error))
 }
 
-async fn call_within<T: DeserializeOwned>(
-    endpoint: Endpoint,
-    function: &str,
-    args: impl Serialize,
-    token: Option<&str>,
-    timeout: Duration,
-) -> Result<T> {
-    let args = args_of(function, args)?;
-    let response = post_within(endpoint, function, &args, token, timeout).await?;
-    read_builder_answer(function, response)
-}
-
 async fn public_call<T: DeserializeOwned>(
     endpoint: Endpoint,
     function: &str,
     args: impl Serialize,
     timeout: Duration,
 ) -> Result<T> {
-    call_within(endpoint, function, args, None, timeout).await
+    let args = args_of(function, args)?;
+    let response = post_within(endpoint, function, &args, None, timeout).await?;
+    read_builder_answer(function, response)
 }
 
 async fn sport80_call<T: DeserializeOwned>(
     function: &str,
-    args: impl Serialize,
+    args: Value,
     timeout: Duration,
 ) -> Result<T> {
     let token = crate::auth::session_token().await;
-    call_within(Endpoint::Action, function, args, token.as_deref(), timeout).await
+    let response =
+        post_within(Endpoint::Action, function, &args, token.as_deref(), timeout).await?;
+    read_builder_answer(function, response)
 }
 
 async fn signed_in_call<T: DeserializeOwned>(
