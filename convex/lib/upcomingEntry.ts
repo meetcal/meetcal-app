@@ -3,7 +3,6 @@ import { isoDaysAfter } from './dates';
 import { isPlaceholderMeet, meetLocalDate, type SessionRow, type ZoneFormatters } from './meetData';
 import { normalizeName } from './names';
 import { compareBytes } from './sort';
-import { apiError } from './validation';
 
 export const UPCOMING_ENTRY_MAX_DAYS = 14;
 
@@ -26,13 +25,6 @@ export type UpcomingEntry = {
 };
 
 export type EntrantIdentity = { nameKeys: ReadonlySet<string>; memberships: ReadonlySet<string> };
-
-export function requireUpcomingEntryDays(days: number): number {
-  if (!Number.isInteger(days) || days < 1 || days > UPCOMING_ENTRY_MAX_DAYS) {
-    throw apiError(400, `days must be a whole number from 1 to ${UPCOMING_ENTRY_MAX_DAYS}`, { max: UPCOMING_ENTRY_MAX_DAYS });
-  }
-  return days;
-}
 
 export function meetsStartingWithin(meets: readonly Doc<'meets'>[], now: number, days: number): Doc<'meets'>[] {
   const formatters: ZoneFormatters = new Map();

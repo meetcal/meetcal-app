@@ -4,7 +4,7 @@ import { countedRowKey } from './lifterKeys';
 import { isPlausibleResult, LEADERBOARD_GUARD, totalAddsUp } from './plausible';
 import type { ApiLiftingResult } from './results';
 import { compareBytes } from './sort';
-import { apiError, isValidIsoDate } from './validation';
+import { apiError, isValidIsoDate, requireCountUpTo } from './validation';
 
 export type LeaderboardMetric = 'total' | 'snatch' | 'cj' | 'sinclair' | 'qpoints';
 
@@ -383,10 +383,7 @@ export function checkLeaderboardArgs(args: LeaderboardArgs): CheckedLeaderboardA
   if (args.to >= plusYears(args.from, MAX_LEADERBOARD_YEARS)) {
     throw apiError(400, `a leaderboard covers at most ${MAX_LEADERBOARD_YEARS} years: narrow the range`);
   }
-  const limit = args.limit ?? DEFAULT_LEADERBOARD_LIMIT;
-  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LEADERBOARD_LIMIT) {
-    throw apiError(400, `limit must be a whole number from 1 to ${MAX_LEADERBOARD_LIMIT}`, { max: MAX_LEADERBOARD_LIMIT });
-  }
+  const limit = requireCountUpTo('limit', args.limit ?? DEFAULT_LEADERBOARD_LIMIT, MAX_LEADERBOARD_LIMIT);
   if ((args.by === 'sinclair' || args.by === 'qpoints') && args.gender === undefined) {
     throw apiError(400, 'Sinclair and Q-points score men and women on separate scales: add a gender');
   }

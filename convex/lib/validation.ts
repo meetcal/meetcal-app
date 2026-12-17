@@ -14,6 +14,13 @@ export function requireNonEmpty(field: string, value: string | undefined | null)
   return value;
 }
 
+export function requireCountUpTo(field: string, value: number, max: number): number {
+  if (!Number.isInteger(value) || value < 1 || value > max) {
+    throw apiError(400, `${field} must be a whole number from 1 to ${max}`, { max });
+  }
+  return value;
+}
+
 export function isValidIsoDate(value: string): boolean {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) return false;

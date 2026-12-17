@@ -40,7 +40,6 @@ import {
   entrantIdentity,
   isEntrant,
   meetsStartingWithin,
-  requireUpcomingEntryDays,
   UPCOMING_ENTRY_MAX_DAYS,
   upcomingEntryOf,
   type EntrantIdentity,
@@ -51,7 +50,7 @@ import { compareBytes } from './lib/sort';
 import { matchingMeetNames, MAX_MATCHING_WORDS, parseMeetNames } from './lib/meetNameMatch';
 import { MEET_NAMES_VIEW, meetKey, meetSessionKey } from './lib/viewKeys';
 import { readFreshView, readViewJsonAnyAge } from './lib/views';
-import { apiError, requireIsoDate, requireNonEmpty, requireTextList } from './lib/validation';
+import { apiError, requireCountUpTo, requireIsoDate, requireNonEmpty, requireTextList } from './lib/validation';
 
 const UPCOMING_WINDOW_MONTHS = 3;
 
@@ -101,7 +100,7 @@ export const upcomingEntry = query({
   handler: async (ctx, { name, lifter, now: clientNow, days = UPCOMING_ENTRY_MAX_DAYS }) => {
     requireNonEmpty('name', name);
     if (lifter !== undefined) requireNonEmpty('lifter', lifter);
-    requireUpcomingEntryDays(days);
+    requireCountUpTo('days', days, UPCOMING_ENTRY_MAX_DAYS);
     const now = upcomingWindowNow(clientNow, Date.now());
     const [meets, identity] = await Promise.all([
       upcomingAndOngoingMeets(ctx).then((open) => meetsStartingWithin(open, now, days)),
