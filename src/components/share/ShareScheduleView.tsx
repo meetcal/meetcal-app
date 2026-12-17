@@ -4,6 +4,7 @@ import { LiftResult } from "@/data/types/athletes";
 import {
   compareCalendarDates,
   compareStartTimes,
+  createNameComparator,
   formatSessionDisplayDate,
 } from "@/lib/start-list-utils";
 import { buildSessionExportRows } from "@/lib/start-list-export";
@@ -71,12 +72,13 @@ export default function ShareScheduleView({
       else grouped.set(row.date, [item]);
     }
 
+    const compareNames = createNameComparator();
     return Array.from(grouped, ([date, athletes]) => ({
       date,
       athletes: athletes.sort((a, b) => {
         const timeOrder = compareStartTimes(a.startTime, b.startTime);
         if (timeOrder !== 0) return timeOrder;
-        return a.athlete.name.localeCompare(b.athlete.name);
+        return compareNames(a.athlete.name, b.athlete.name);
       }),
     })).sort((a, b) => compareCalendarDates(a.date, b.date));
   }, [filteredAthletes, getSessionDetails]);

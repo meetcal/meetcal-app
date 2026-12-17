@@ -119,16 +119,17 @@ export default function StartListScreen() {
   const meetZone = useMeetZone(meetDetails?.time);
 
   usePreloadYearBests(athletes, isSubscribed === true);
-  const athleteBests = useYearBestsForSort(athletes, isBestLiftSort(filters.sort));
 
   const getSessionDetails = useMemo(() => buildSessionDetailsLookup(schedule), [schedule]);
   const normalizedAthletes = useMemo(() => normalizeStartListAthletes(athletes), [athletes]);
+  const matchingAthletes = useMemo(
+    () => filterStartListAthletes(normalizedAthletes, filters, starredClubs),
+    [normalizedAthletes, filters, starredClubs],
+  );
+  const athleteBests = useYearBestsForSort(matchingAthletes, isBestLiftSort(filters.sort));
   const filteredAthletes = useMemo(
-    () =>
-      filterStartListAthletes(normalizedAthletes, filters, starredClubs).sort(
-        compareStartListAthletes(filters.sort, athleteBests),
-      ),
-    [normalizedAthletes, filters, starredClubs, athleteBests],
+    () => [...matchingAthletes].sort(compareStartListAthletes(filters.sort, athleteBests)),
+    [matchingAthletes, filters.sort, athleteBests],
   );
 
   const requirePremium = useCallback(

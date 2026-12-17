@@ -75,6 +75,10 @@ export function normalizeLiftResults(values: readonly unknown[]): LiftResult[] {
   return athletes;
 }
 
+export function uniqueAthleteNames(athletes: readonly { name: string }[]): string[] {
+  return Array.from(new Set(athletes.map((athlete) => athlete.name).filter(Boolean)));
+}
+
 export function normalizeAthleteName(name: string | null | undefined): string {
   return (name || '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 }

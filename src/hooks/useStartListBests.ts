@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { LiftResult } from "@/data/types/athletes";
+import { uniqueAthleteNames } from "@/lib/athletes";
 import {
   getLastYearBestsBatch,
   preloadYearBests,
@@ -28,37 +29,58 @@ export function usePreloadYearBests(athletes: readonly LiftResult[], enabled: bo
   }, [athletes, enabled]);
 }
 
+type SortBests = Record<string, YearBests>;
+const NO_BESTS: SortBests = {};
+
+function covers(rows: ReadonlySet<LiftResult>, athletes: readonly LiftResult[]) {
+  return athletes.every((athlete) => rows.has(athlete));
+}
+
+function startSortLookup(athletes: readonly LiftResult[]) {
+  return { rows: new Set(athletes), result: getLastYearBestsBatch(uniqueAthleteNames(athletes)) };
+}
+
 export function useYearBestsForSort(
   athletes: readonly LiftResult[],
   enabled: boolean,
-): Record<string, YearBests> {
-  const [bests, setBests] = useState<Record<string, YearBests>>({});
+): SortBests {
+  const [loaded, setLoaded] = useState<{ rows: ReadonlySet<LiftResult>; bests: SortBests } | null>(null);
+  const pending = useRef<ReturnType<typeof startSortLookup> | null>(null);
+  const bests = useMemo(
+    () => loaded && covers(loaded.rows, athletes) ? loaded.bests : null,
+    [athletes, loaded],
+  );
 
   useEffect(() => {
-    if (!enabled) return;
-    if (athletes.length === 0) {
-      setBests({});
+    if (!enabled || athletes.length === 0) {
+      setLoaded(null);
       return;
     }
+    if (bests) return;
 
     let isCancelled = false;
-    const uniqueNames = Array.from(
-      new Set(athletes.map((athlete) => athlete.name).filter(Boolean)),
-    );
-    getLastYearBestsBatch(uniqueNames)
-      .then((loaded) => {
-        if (!isCancelled) setBests(loaded);
+    const running = pending.current;
+    const batch = running && covers(running.rows, athletes)
+      ? running
+      : startSortLookup(athletes);
+    pending.current = batch;
+    batch.result
+      .then((values) => {
+        if (!isCancelled) setLoaded({ rows: batch.rows, bests: values });
       })
       .catch((error) => {
         if (isCancelled) return;
         console.warn("StartList: Failed to load athlete bests", error);
-        setBests({});
+        setLoaded(null);
+      })
+      .finally(() => {
+        if (pending.current === batch) pending.current = null;
       });
 
     return () => {
       isCancelled = true;
     };
-  }, [athletes, enabled]);
+  }, [athletes, enabled, bests]);
 
-  return bests;
+  return enabled && athletes.length > 0 && bests ? bests : NO_BESTS;
 }
