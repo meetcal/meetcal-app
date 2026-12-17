@@ -424,79 +424,156 @@ fn ApproveCode(code: String) -> impl IntoView {
     }
 }
 
+const CONNECTOR_EXPIRED: &str = "This request has expired. Reconnect from your app.";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ConnectorAction {
+    Describe,
+    Allow,
+    Deny,
+    Revoke,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ConnectorOutcome {
+    Found,
+    Expired,
+    Returning,
+    NotReturned,
+    Revoked,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Connection {
+    Checking,
+    Asking,
+    Deciding,
+    Finished(&'static str),
+    Failed {
+        message: String,
+        retry: ConnectorAction,
+    },
+}
+
+fn connection_after(
+    action: ConnectorAction,
+    result: Result<ConnectorOutcome, String>,
+) -> Connection {
+    match result {
+        Err(message) => Connection::Failed {
+            message,
+            retry: action,
+        },
+        Ok(ConnectorOutcome::Found) => Connection::Asking,
+        Ok(ConnectorOutcome::Expired) => Connection::Finished(CONNECTOR_EXPIRED),
+        Ok(ConnectorOutcome::Returning) => Connection::Finished("Returning to your app…"),
+        Ok(ConnectorOutcome::NotReturned) => {
+            Connection::Finished("Reconnect from your app to try again.")
+        }
+        Ok(ConnectorOutcome::Revoked) => {
+            Connection::Finished("All MCP connections have been revoked.")
+        }
+    }
+}
+
 #[component]
 fn ConnectorAccess(request: String) -> impl IntoView {
     let manage = request == "manage";
     let request = StoredValue::new(request);
     let client = RwSignal::new(None::<api::Connector>);
-    let message = RwSignal::new(None::<String>);
-    let busy = RwSignal::new(false);
-    if !manage {
-        let id = request.get_value();
-        spawn_local(async move {
-            match api::connector(&id).await {
-                Ok(Some(found)) => {
-                    client.try_set(Some(found));
-                }
-                Ok(None) => {
-                    message.try_set(Some(
-                        "This request has expired. Reconnect from your app.".into(),
-                    ));
-                }
-                Err(error) => {
-                    message.try_set(Some(error.to_string()));
-                }
-            }
+    let step = RwSignal::new(if manage {
+        Connection::Asking
+    } else {
+        Connection::Checking
+    });
+
+    let run = move |action: ConnectorAction| {
+        step.set(if action == ConnectorAction::Describe {
+            Connection::Checking
+        } else {
+            Connection::Deciding
         });
-    }
-    let decide = move |approve: bool| {
-        busy.set(true);
         let id = request.get_value();
         spawn_local(async move {
-            let result = if manage {
-                api::revoke_connectors()
+            let result = match action {
+                ConnectorAction::Describe => api::connector(&id).await.map(|found| {
+                    let outcome = if found.is_some() {
+                        ConnectorOutcome::Found
+                    } else {
+                        ConnectorOutcome::Expired
+                    };
+                    client.try_set(found);
+                    outcome
+                }),
+                ConnectorAction::Revoke => api::revoke_connectors()
                     .await
-                    .map(|_| "All MCP connections have been revoked.".to_owned())
-            } else {
-                api::decide_connector(&id, approve).await.map(|redirect| {
-                    if let Some(url) = redirect
-                        && busy.try_get_untracked() == Some(true)
-                        && window().location().replace(&url).is_ok()
-                    {
-                        return "Returning to your app…".into();
-                    }
-                    "Reconnect from your app to try again.".into()
-                })
+                    .map(|_| ConnectorOutcome::Revoked),
+                ConnectorAction::Allow | ConnectorAction::Deny => {
+                    api::decide_connector(&id, action == ConnectorAction::Allow)
+                        .await
+                        .map(|redirect| {
+                            let still_deciding =
+                                step.try_get_untracked() == Some(Connection::Deciding);
+                            match redirect {
+                                Some(url)
+                                    if still_deciding
+                                        && window().location().replace(&url).is_ok() =>
+                                {
+                                    ConnectorOutcome::Returning
+                                }
+                                _ => ConnectorOutcome::NotReturned,
+                            }
+                        })
+                }
             };
-            message.try_set(Some(result.unwrap_or_else(|error| error.to_string())));
+            step.try_set(connection_after(
+                action,
+                result.map_err(|error| error.to_string()),
+            ));
         });
     };
+    if !manage {
+        run(ConnectorAction::Describe);
+    }
+
     view! {
-        {move || if let Some(text) = message.get() {
-            view! { <p role="status">{text}</p> }.into_any()
-        } else if manage {
-            view! {
-                <h1>"Revoke MCP Access?"</h1>
-                <p>"All connected apps will need your permission again."</p>
-                <button class="access-button" disabled=move || busy.get() on:click=move |_| decide(false)>"Revoke All Connections"</button>
-            }.into_any()
-        } else if let Some(app) = client.get() {
-            view! {
-                <div class="access-heading"><h1>"Connect to MeetCal?"</h1></div>
-                <dl class="connector-details">
-                    <dt>"App Name Provided by Client"</dt><dd><bdi>{app.name}</bdi></dd>
-                    <dt>"Return Address"</dt><dd><bdi>{app.redirect}</bdi></dd>
-                </dl>
-                <div class="connector-permission">
-                    "Allow this app to read MeetCal reports, including data available through your subscription, for "{app.days}" days. Only approve a connection you started."
+        {move || match step.get() {
+            Connection::Checking => view! { <p role="status">"Checking connection…"</p> }.into_any(),
+            Connection::Finished(text) => view! { <p role="status">{text}</p> }.into_any(),
+            Connection::Failed { message, retry } => view! {
+                <div role="alert">
+                    <p>{message}</p>
+                    <button class="access-button" type="button" on:click=move |_| run(retry)>"Try Again"</button>
                 </div>
-                <div class="link-actions">
-                    <button class="access-button" disabled=move || busy.get() on:click=move |_| decide(true)>"Allow Access"</button>
-                    <button class="access-button access-button-secondary" disabled=move || busy.get() on:click=move |_| decide(false)>"Deny"</button>
-                </div>
-            }.into_any()
-        } else {
-            view! { <p role="status">"Checking connection…"</p> }.into_any()
+            }.into_any(),
+            current @ (Connection::Asking | Connection::Deciding) => {
+                let busy = current == Connection::Deciding;
+                if manage {
+                    view! {
+                        <h1>"Revoke MCP Access?"</h1>
+                        <p>"All connected apps will need your permission again."</p>
+                        <button class="access-button" type="button" disabled=busy on:click=move |_| run(ConnectorAction::Revoke)>"Revoke All Connections"</button>
+                    }.into_any()
+                } else {
+                    let app = client.get_untracked();
+                    view! {
+                        <div class="access-heading"><h1>"Connect to MeetCal?"</h1></div>
+                        {app.map(|app| view! {
+                            <dl class="connector-details">
+                                <dt>"App Name Provided by Client"</dt><dd><bdi>{app.name}</bdi></dd>
+                                <dt>"Return Address"</dt><dd><bdi>{app.redirect}</bdi></dd>
+                            </dl>
+                            <div class="connector-permission">
+                                "Allow this app to read MeetCal reports, including data available through your subscription, for "{app.days}" days. Only approve a connection you started."
+                            </div>
+                        })}
+                        <div class="link-actions">
+                            <button class="access-button" type="button" disabled=busy on:click=move |_| run(ConnectorAction::Allow)>"Allow Access"</button>
+                            <button class="access-button access-button-secondary" type="button" disabled=busy on:click=move |_| run(ConnectorAction::Deny)>"Deny"</button>
+                        </div>
+                    }.into_any()
+                }
+            }
         }}
     }
 }
@@ -622,6 +699,45 @@ mod tests {
             assert_eq!(
                 step_after(action, Err("offline".to_owned())),
                 Step::Failed {
+                    message: "offline".to_owned(),
+                    retry: action
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn each_connector_answer_moves_the_page_on() {
+        use ConnectorOutcome::{Expired, Found, NotReturned, Returning, Revoked};
+        assert_eq!(
+            connection_after(ConnectorAction::Describe, Ok(Found)),
+            Connection::Asking
+        );
+        assert_eq!(
+            connection_after(ConnectorAction::Describe, Ok(Expired)),
+            Connection::Finished(CONNECTOR_EXPIRED)
+        );
+        assert_eq!(
+            connection_after(ConnectorAction::Allow, Ok(Returning)),
+            Connection::Finished("Returning to your app…")
+        );
+        assert_eq!(
+            connection_after(ConnectorAction::Deny, Ok(NotReturned)),
+            Connection::Finished("Reconnect from your app to try again.")
+        );
+        assert_eq!(
+            connection_after(ConnectorAction::Revoke, Ok(Revoked)),
+            Connection::Finished("All MCP connections have been revoked.")
+        );
+        for action in [
+            ConnectorAction::Describe,
+            ConnectorAction::Allow,
+            ConnectorAction::Deny,
+            ConnectorAction::Revoke,
+        ] {
+            assert_eq!(
+                connection_after(action, Err("offline".to_owned())),
+                Connection::Failed {
                     message: "offline".to_owned(),
                     retry: action
                 }
