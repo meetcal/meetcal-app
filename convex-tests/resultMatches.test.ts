@@ -104,6 +104,20 @@ describe('resultDateMatches (#669)', () => {
     ]);
   });
 
+  it('never takes a copy whose own date is unreadable', async () => {
+    const store = fakeMutationCtx({
+      lifting_results: [
+        result('Own A', '1', 'Alpha', '2023-01-18'),
+        result('Own B', '1', 'Alpha', '2023-01-19'),
+        result('June A', '1', 'Alpha', '2023-06-28'),
+        result('Own C', '2', 'Beta', '2023-06-30'),
+        result('June A', '2', 'Beta', '2023-06-31'),
+      ],
+    });
+    const answer = await handlerOf<Record<string, never>, { clusters: { eventId: string; first: string; duplicateOf: unknown; candidates: unknown[] }[] }>(resultDateMatches)(actionCtx(store), {});
+    expect(answer.clusters.find((cluster) => cluster.first === '2023-06-28')).toMatchObject({ eventId: '1', duplicateOf: null, candidates: [] });
+  });
+
   it('never takes a copy from an event it could not read', async () => {
     const store = fakeMutationCtx({
       lifting_results: [
@@ -154,6 +168,7 @@ describe('resultDateMatches (#669)', () => {
         result('Ann', '5', 'Adaptive', '2024-05-11', { adaptive: true }),
         result('Ann', '6', 'Copy', '2024-05-18'),
         result('Ann', '7', 'Too Late', '2024-05-19'),
+        result('Ann', '8', 'Impossible', '2024-05-12x'),
         result('Ann', '1', 'Home', '2024-05-12', { total: 300 }),
       ],
     });
