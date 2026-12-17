@@ -6,6 +6,12 @@ import { getMeetAthletesSyncedAt, initStore } from "@/lib/database/offline-store
 import { getSessionAthletesFromMeetCache, saveSessionAthletes } from "@/lib/database/session-roster-cache";
 import { markMeetScheduleVerified, saveMeetAthletes, saveMeetLiftingResults, saveMeetSchedule } from "@/lib/database/meet-data-saves";
 import { itemAt } from "@/test-support/checked-access";
+import { refreshCalendarEvents } from "@/utils/calendar";
+import type { Schedule } from "@/types/schedule";
+
+jest.mock("@/utils/calendar", () => ({
+  refreshCalendarEvents: jest.fn(async () => 0),
+}));
 
 const mockStorage = new Map<string, string>();
 
@@ -443,6 +449,57 @@ describe("roster freshness stamp", () => {
     expect(meetData.athletesSyncedAt).toBe(1_000);
     await expect(getMeetAthletesSyncedAt("Test Meet")).resolves.toBe(1_000);
     await expect(getMeetAthletesSyncedAt("Other Meet")).resolves.toBe(0);
+  });
+});
+
+describe("saveMeetSchedule moves calendar events", () => {
+  const scheduleAt = (startTime: string): Schedule => [
+    {
+      date: "Saturday, June 20",
+      fullDate: "2026-06-20",
+      sessions: [
+        {
+          id: "Test Meet-1-Red",
+          number: 1,
+          startTime,
+          weighInTime: "",
+          platforms: [{ platform: "Red", weightClass: "71kg" }],
+        },
+      ],
+    },
+  ] as unknown as Schedule;
+
+  beforeEach(async () => {
+    mockStorage.clear();
+    await initStore();
+    jest.mocked(refreshCalendarEvents).mockClear();
+  });
+
+  it("hands the stored and the new schedule over when the schedule changes", async () => {
+    await saveMeetSchedule("Test Meet", scheduleAt("10:00 AM"));
+    await saveMeetSchedule("Test Meet", scheduleAt("1:00 PM"));
+
+    expect(refreshCalendarEvents).toHaveBeenCalledTimes(1);
+    expect(refreshCalendarEvents).toHaveBeenCalledWith("Test Meet", scheduleAt("10:00 AM"), scheduleAt("1:00 PM"));
+  });
+
+  it("moves nothing for a meet's first schedule or an unchanged one", async () => {
+    await saveMeetSchedule("Test Meet", scheduleAt("10:00 AM"));
+    await saveMeetSchedule("Test Meet", scheduleAt("10:00 AM"));
+
+    expect(refreshCalendarEvents).not.toHaveBeenCalled();
+  });
+
+  it("still saves the schedule when moving calendar events fails", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    jest.mocked(refreshCalendarEvents).mockRejectedValueOnce(new Error("calendar busy"));
+    await saveMeetSchedule("Test Meet", scheduleAt("10:00 AM"));
+    await saveMeetSchedule("Test Meet", scheduleAt("1:00 PM"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    await expect(getMeetSchedule("Test Meet")).resolves.toEqual(scheduleAt("1:00 PM"));
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 });
 

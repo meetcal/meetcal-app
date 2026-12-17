@@ -8,7 +8,7 @@ import { lifterOfMembership } from './lifterHistory';
 import { apiRowOf, countedLifterOf, entriesOfLifter, rosterPersonKey, soleLiftersAmong } from './lifterKeys';
 import { normalizeName } from './names';
 import { bareWeightClass, classNamedIn } from './weightClass';
-import { normalizeGender } from './normalize';
+import { athleteGenderLabel, normalizeGender } from './normalize';
 import { compareBytes, compareCollated } from './sort';
 import { TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetData';
 
@@ -330,7 +330,28 @@ export function clubStats(rows: readonly StatsRow[], club: string, totalAthletes
   };
 }
 
-type WsoRosterEntry = { name: string; club: string; weightClass: string; wso?: string; memberId?: string };
+type WsoRosterEntry = {
+  name: string;
+  club: string;
+  weightClass: string;
+  gender: string;
+  entryTotal: number;
+  wso?: string;
+  memberId?: string;
+};
+
+type WsoCoverage = 'full' | 'partial' | 'none';
+
+type WsoMember = {
+  name: string;
+  gender: string;
+  weight_class: string;
+  club: string;
+  entry_total: number;
+  snatch_best: number | null;
+  cj_best: number | null;
+  total: number | null;
+};
 
 export function registeredWithWso(entry: { wso?: string }, wso: string): boolean {
   return entry.wso !== undefined && normalizeName(entry.wso) === normalizeName(wso);
@@ -340,31 +361,65 @@ function rosterEntryId(nameKey: string, club: string, weightClass: string): stri
   return `${nameKey}\u0000${club}\u0000${weightClass}`;
 }
 
+const idOfEntry = (entry: WsoRosterEntry): string => rosterEntryId(normalizeName(entry.name), entry.club, entry.weightClass);
+
 const EVERY_ROW_IN_ONE_CLUB = 'wso';
 
+const inStatsEntriesOrder = (a: WsoRosterEntry, b: WsoRosterEntry): number =>
+  compareCollated(a.name, b.name) || compareCollated(a.weightClass, b.weightClass) || compareCollated(a.club, b.club);
+
 function entryEachStatsRowWasJoinedTo(roster: readonly WsoRosterEntry[]): Map<string, WsoRosterEntry> {
-  const inStatsEntriesOrder = [...roster].sort(
-    (a, b) => compareCollated(a.name, b.name) || compareCollated(a.weightClass, b.weightClass) || compareCollated(a.club, b.club),
-  );
   const joined = new Map<string, WsoRosterEntry>();
-  for (const entry of inStatsEntriesOrder) {
-    const id = rosterEntryId(normalizeName(entry.name), entry.club, entry.weightClass);
+  for (const entry of [...roster].sort(inStatsEntriesOrder)) {
+    const id = idOfEntry(entry);
     if (!joined.has(id)) joined.set(id, entry);
   }
   return joined;
 }
 
+function wsoCoverage(roster: readonly { wso?: string }[]): WsoCoverage {
+  const labeled = roster.filter((entry) => entry.wso !== undefined && entry.wso.trim() !== '').length;
+  if (labeled === roster.length) return 'full';
+  return labeled === 0 ? 'none' : 'partial';
+}
+
+function wsoMember(entry: WsoRosterEntry, row: StatsRow | undefined): WsoMember {
+  return {
+    name: entry.name,
+    gender: athleteGenderLabel(entry.gender),
+    weight_class: entry.weightClass,
+    club: entry.club,
+    entry_total: entry.entryTotal,
+    snatch_best: row ? row.snatch_best : null,
+    cj_best: row ? row.cj_best : null,
+    total: row ? row.total : null,
+  };
+}
+
 export function wsoStats(rows: readonly StatsRow[], roster: readonly WsoRosterEntry[], wso: string) {
-  const members = roster.filter((entry) => registeredWithWso(entry, wso));
+  const members = roster.filter((entry) => registeredWithWso(entry, wso)).sort(inStatsEntriesOrder);
   const joined = entryEachStatsRowWasJoinedTo(roster);
-  const memberRows = rows
-    .filter((row) => {
-      const entry = joined.get(rosterEntryId(row.key, row.club, row.weight_class));
-      return entry !== undefined && registeredWithWso(entry, wso);
-    })
-    .map((row) => ({ ...row, club: EVERY_ROW_IN_ONE_CLUB }));
+  const memberRows = rows.filter((row) => {
+    const entry = joined.get(rosterEntryId(row.key, row.club, row.weight_class));
+    return entry !== undefined && registeredWithWso(entry, wso);
+  });
+  const resultOfEntry = new Map<string, StatsRow>();
+  for (const row of memberRows) {
+    const id = rosterEntryId(row.key, row.club, row.weight_class);
+    const kept = resultOfEntry.get(id);
+    if (kept === undefined || row.total > kept.total) resultOfEntry.set(id, row);
+  }
   const distinctMembers = new Set(members.map(rosterPersonKey)).size;
-  return clubStats(memberRows, EVERY_ROW_IN_ONE_CLUB, distinctMembers);
+  return {
+    ...clubStats(
+      memberRows.map((row) => ({ ...row, club: EVERY_ROW_IN_ONE_CLUB })),
+      EVERY_ROW_IN_ONE_CLUB,
+      distinctMembers,
+    ),
+    meet_athletes: new Set(roster.map(rosterPersonKey)).size,
+    wso_coverage: wsoCoverage(roster),
+    members: members.map((entry) => wsoMember(entry, joined.get(idOfEntry(entry)) === entry ? resultOfEntry.get(idOfEntry(entry)) : undefined)),
+  };
 }
 
 export async function computeStatsRowsOfWso(ctx: QueryCtx, meet: string, wso: string): Promise<StatsRow[]> {

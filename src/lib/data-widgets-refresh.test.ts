@@ -13,6 +13,7 @@ import type { MutableResource } from "@/lib/data/mutable-resource";
 import {
   buildLockedDataWidgetPayloads,
   defaultWidgetSettings,
+  type DataWidgetPayloads,
   type DataWidgetSourceData,
   type WidgetSettings,
 } from "@/utils/dataWidgets";
@@ -46,6 +47,14 @@ const storedSettings: WidgetSettings = {
   ...defaultWidgetSettings,
   intlRankings: { meet: "Worlds", ageCategory: "Senior", gender: "Men" },
 };
+
+function writtenPayloads(sync: DataWidgetRefreshDeps["sync"], index: number): DataWidgetPayloads {
+  const [{ qualifyingTotals, standards, intlRankings }] = itemAt(jest.mocked(sync).mock.calls, index);
+  if (!qualifyingTotals || !standards || !intlRankings) {
+    throw new Error("Expected widget payloads, got cleared payloads");
+  }
+  return { qualifyingTotals, standards, intlRankings };
+}
 
 async function untilSourceRequested() {
   for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
@@ -96,7 +105,7 @@ describe("createDataWidgetRefresher", () => {
     await expect(refresher.refresh(true)).resolves.toBe("synced");
 
     expect(deps.sync).toHaveBeenCalledTimes(1);
-    const payloads = itemAt(jest.mocked(deps.sync).mock.calls, 0)[0];
+    const payloads = writtenPayloads(deps.sync, 0);
     expect(payloads.qualifyingTotals.rows).toEqual([
       { leading: "89", title: "", trailing: "300kg" },
     ]);
@@ -312,7 +321,7 @@ describe("createDataWidgetRefresher", () => {
 
       expect(deps.loadSource).not.toHaveBeenCalled();
       expect(deps.sync).toHaveBeenCalledTimes(1);
-      const payloads = itemAt(jest.mocked(deps.sync).mock.calls, 0)[0];
+      const payloads = writtenPayloads(deps.sync, 0);
       expect(payloads).toEqual(buildLockedDataWidgetPayloads());
       for (const payload of Object.values(payloads)) {
         expect(payload.rows).toEqual([]);
@@ -335,7 +344,7 @@ describe("createDataWidgetRefresher", () => {
       await expect(refresher.refresh(false)).resolves.toBe("locked");
       advance(1);
       await expect(refresher.refresh(true)).resolves.toBe("synced");
-      expect(itemAt(jest.mocked(deps.sync).mock.calls, 1)[0].qualifyingTotals.rows).toHaveLength(1);
+      expect(writtenPayloads(deps.sync, 1).qualifyingTotals.rows).toHaveLength(1);
     });
 
     it("locks the widgets at once when the entitlement ends", async () => {
@@ -484,11 +493,51 @@ describe("data widget refresh at launch", () => {
     const { deps, refresher } = setup({ installedWidgets });
     await expect(refresher.refresh(true)).resolves.toBe("no-widgets");
     expect(deps.loadSource).not.toHaveBeenCalled();
-    expect(deps.sync).not.toHaveBeenCalled();
+    expect(deps.sync).toHaveBeenCalledTimes(1);
 
     installedWidgets.mockResolvedValueOnce("some");
     await expect(refresher.refresh(true)).resolves.toBe("synced");
     expect(deps.loadSource).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears every data widget snapshot once no data widget is installed, so Siri asks live", async () => {
+    const installedWidgets = jest.fn<Promise<"some" | "none" | "unknown">, []>(async () => "some");
+    const { deps, refresher, advance } = setup({ installedWidgets });
+    await expect(refresher.refresh(true)).resolves.toBe("synced");
+
+    installedWidgets.mockResolvedValue("none");
+    advance(DATA_WIDGET_REFRESH_MIN_INTERVAL_MS);
+    await expect(refresher.refresh(true)).resolves.toBe("no-widgets");
+    expect(deps.sync).toHaveBeenCalledTimes(2);
+    expect(itemAt(jest.mocked(deps.sync).mock.calls, 1)[0]).toEqual({
+      qualifyingTotals: null,
+      standards: null,
+      intlRankings: null,
+    });
+  });
+
+  it("does not clear the snapshots again while they are still cleared", async () => {
+    const { deps, refresher, simulateScreenWrite } = setup({ installedWidgets: async () => "none" });
+    await expect(refresher.refresh(true)).resolves.toBe("no-widgets");
+    await expect(refresher.refresh(true)).resolves.toBe("no-widgets");
+    expect(deps.sync).toHaveBeenCalledTimes(1);
+
+    simulateScreenWrite();
+    await expect(refresher.refresh(true)).resolves.toBe("no-widgets");
+    expect(deps.sync).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not clear a write the settings screen made while the installed widgets were listed", async () => {
+    const screen = { write: () => {} };
+    const { deps, refresher, simulateScreenWrite } = setup({
+      installedWidgets: async () => {
+        screen.write();
+        return "none";
+      },
+    });
+    screen.write = simulateScreenWrite;
+    await expect(refresher.refresh(true)).resolves.toBe("superseded");
+    expect(deps.sync).not.toHaveBeenCalled();
   });
 
   it("refreshes when the installed widgets cannot be listed (a build without the method)", async () => {

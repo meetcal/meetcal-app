@@ -310,3 +310,13 @@ export function resolvedMeetTimeZone(meet: MeetTimeZoneSource | null | undefined
   if (typeof timeZone === "string" && timeZone.trim() === "") return null;
   return isValidTimeZone(timeZoneIdentifier) ? timeZoneIdentifier : null;
 }
+
+export type MeetZoneSource = MeetTimeZoneSource & {
+  time?: (MeetTimeZoneSource["time"] & { abbreviation?: string }) | null;
+};
+
+export function knownMeetZone(meet: MeetZoneSource | null | undefined): MeetZone | null {
+  const timeZoneIdentifier = resolvedMeetTimeZone(meet);
+  if (timeZoneIdentifier === null) return null;
+  return { timeZoneIdentifier, abbreviation: meet?.time?.abbreviation ?? "" };
+}

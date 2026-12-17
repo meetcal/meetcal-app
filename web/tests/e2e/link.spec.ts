@@ -369,3 +369,52 @@ test("a connector requires explicit approval and shows its return address", asyn
   await expect(page.getByRole("status")).toContainText("Reconnect");
   expect(decisions).toEqual([{ request: "test", approve: false }]);
 });
+
+test("a failed connector lookup explains itself, and Try Again looks again", async ({ page }) => {
+  await mockAuth(page, { signedIn: true });
+  let lookups = 0;
+  await routeQuery(page, "connectors:describe", (route) => {
+    lookups += 1;
+    return lookups === 1
+      ? route.abort("failed")
+      : route.fulfill(valueAnswer({ name: "Example", redirect: "https://example.com/callback", days: 90 }));
+  });
+
+  await page.goto("/link?connector=test");
+  await expect(page.getByRole("alert")).toContainText(/couldn't be reached|offline/);
+  await expect(page.getByRole("alert")).not.toContainText("connectors");
+
+  await page.getByRole("button", { name: "Try Again" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Connect to MeetCal?" })).toBeVisible();
+  expect(lookups).toBe(2);
+});
+
+test("an expired connector request offers no retry", async ({ page }) => {
+  await mockAuth(page, { signedIn: true });
+  await routeQuery(page, "connectors:describe", (route) => route.fulfill(valueAnswer(null)));
+  await page.goto("/link?connector=test");
+  await expect(page.getByRole("status")).toContainText("This request has expired. Reconnect from your app.");
+  await expect(page.getByRole("button", { name: "Try Again" })).toHaveCount(0);
+});
+
+test("a failed connector decision keeps the request, and Try Again sends it again", async ({ page }) => {
+  await mockAuth(page, { signedIn: true });
+  await routeQuery(page, "connectors:describe", (route) =>
+    route.fulfill(valueAnswer({ name: "Example", redirect: "https://example.com/callback", days: 90 })),
+  );
+  const decisions: unknown[] = [];
+  await routeMutation(page, "connectors:decide", (route, args) => {
+    decisions.push(args);
+    return decisions.length === 1 ? route.abort("failed") : route.fulfill(valueAnswer(null));
+  });
+
+  await page.goto("/link?connector=test");
+  await page.getByRole("button", { name: "Deny" }).click();
+  await expect(page.getByRole("alert")).toContainText(/couldn't be reached|offline/);
+  await page.getByRole("button", { name: "Try Again" }).click();
+  await expect(page.getByRole("status")).toContainText("Reconnect");
+  expect(decisions).toEqual([
+    { request: "test", approve: false },
+    { request: "test", approve: false },
+  ]);
+});

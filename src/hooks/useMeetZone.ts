@@ -1,15 +1,16 @@
 import { useMemo } from "react";
 
-import type { MeetZone } from "@/utils/timezone";
+import { knownMeetZone, type MeetZone, type MeetZoneSource } from "@/utils/timezone";
 
-export function useMeetZone(time: MeetZone | null | undefined): MeetZone | null {
-  const timeZoneIdentifier = time?.timeZoneIdentifier;
-  const abbreviation = time?.abbreviation;
+export function useMeetZone(meet: MeetZoneSource | null | undefined): MeetZone | null {
+  const zone = knownMeetZone(meet);
+  const timeZoneIdentifier = zone?.timeZoneIdentifier;
+  const abbreviation = zone?.abbreviation;
   return useMemo(
     () =>
-      timeZoneIdentifier === undefined && abbreviation === undefined
+      timeZoneIdentifier === undefined || abbreviation === undefined
         ? null
-        : { timeZoneIdentifier: timeZoneIdentifier ?? "", abbreviation: abbreviation ?? "" },
+        : { timeZoneIdentifier, abbreviation },
     [timeZoneIdentifier, abbreviation],
   );
 }

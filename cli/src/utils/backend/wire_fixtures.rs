@@ -318,6 +318,19 @@ fn club_meet_stats_read_the_servers_answer() {
 }
 
 #[test]
+fn wso_meet_stats_read_the_servers_answer() {
+    let stats: Vec<ClubMeetStats> = read(
+        queries::WSO_MEET_STATS,
+        wire_fixture!("reference.wsoMeetStats"),
+    );
+    let shapes: Vec<_> = stats
+        .iter()
+        .map(|stats| (stats.total_athletes, stats.athlete_results.len()))
+        .collect();
+    assert_eq!(shapes, [(2, 2)]);
+}
+
+#[test]
 fn the_login_calls_read_the_servers_answers() {
     let passes: Vec<AccessPass> = read(queries::ACCESS_PASS, wire_fixture!("accessPass.pass"));
     let passes: Vec<_> = passes.iter().map(|pass| pass.pass.as_str()).collect();

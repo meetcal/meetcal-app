@@ -9,6 +9,9 @@ export const ACCESS_SECONDS = ACCESS_DAYS * 86400;
 const LIFETIME = ACCESS_SECONDS * 1000;
 const MAX_CONNECTIONS = 20;
 const BATCH = 200;
+export const UNUSED_CLIENT_LIFETIME = 60 * MINUTE;
+export const STORAGE_GUARD_PER_MINUTE = 1000;
+export const STARTS_PER_CLIENT_PER_MINUTE = 10;
 
 export function connectorIssuer() {
   const site = process.env.CONVEX_SITE_URL;
@@ -22,15 +25,23 @@ async function lookup(ctx: QueryCtx, key: string) {
 }
 
 async function busy(ctx: QueryCtx, table: 'connector_clients' | 'connector_grants') {
-  const recent = await ctx.db.query(table).withIndex('by_creation_time', (q) => q.gt('_creationTime', Date.now() - MINUTE)).take(100);
-  return recent.length >= 100;
+  const recent = await ctx.db.query(table).withIndex('by_creation_time', (q) => q.gt('_creationTime', Date.now() - MINUTE))
+    .take(STORAGE_GUARD_PER_MINUTE);
+  return recent.length >= STORAGE_GUARD_PER_MINUTE;
+}
+
+async function clientBusy(ctx: QueryCtx, clientId: string) {
+  const recent = await ctx.db.query('connector_grants')
+    .withIndex('by_clientId', (q) => q.eq('clientId', clientId).gt('_creationTime', Date.now() - MINUTE))
+    .take(STARTS_PER_CLIENT_PER_MINUTE);
+  return recent.length >= STARTS_PER_CLIENT_PER_MINUTE;
 }
 
 export const register = internalMutation({
   args: { name: v.string(), redirects: v.array(v.string()) },
   handler: async (ctx, client) => {
     if (await busy(ctx, 'connector_clients')) return null;
-    return ctx.db.insert('connector_clients', { ...client, expiresAt: Date.now() + LIFETIME });
+    return ctx.db.insert('connector_clients', { ...client, expiresAt: Date.now() + UNUSED_CLIENT_LIFETIME });
   },
 });
 
@@ -40,7 +51,7 @@ export const start = internalMutation({
     const id = ctx.db.normalizeId('connector_clients', request.clientId);
     const client = id && await ctx.db.get('connector_clients', id);
     if (!client || client.expiresAt <= Date.now() || !client.redirects.includes(request.redirect)) return 'invalid';
-    if (await busy(ctx, 'connector_grants')) return 'busy';
+    if (await clientBusy(ctx, request.clientId) || await busy(ctx, 'connector_grants')) return 'busy';
     await ctx.db.insert('connector_grants', { ...request, name: client.name, stage: 'pending', expiresAt: Date.now() + 10 * MINUTE });
     return 'ok';
   },
@@ -93,9 +104,11 @@ export const exchange = internalMutation({
     const grant = await lookup(ctx, args.key);
     if (!grant?.userId || grant.stage !== 'code' || grant.clientId !== args.clientId ||
         grant.challenge !== args.challenge || grant.redirect !== args.redirect) return false;
-    await ctx.db.patch(grant._id, {
-      key: args.tokenHash, stage: 'active', challenge: '', redirect: '', expiresAt: Date.now() + LIFETIME,
-    });
+    const expiresAt = Date.now() + LIFETIME;
+    await ctx.db.patch(grant._id, { key: args.tokenHash, stage: 'active', challenge: '', redirect: '', expiresAt });
+    const clientId = ctx.db.normalizeId('connector_clients', grant.clientId);
+    const client = clientId && await ctx.db.get('connector_clients', clientId);
+    if (client && client.expiresAt < expiresAt) await ctx.db.patch(client._id, { expiresAt });
     return true;
   },
 });
@@ -125,7 +138,8 @@ export const cleanup = internalMutation({
   args: {},
   handler: async (ctx) => {
     for (const table of ['connector_grants', 'connector_clients'] as const) {
-      const rows = await ctx.db.query(table).withIndex('by_expiry', (q) => q.lte('expiresAt', Date.now())).take(BATCH);
+      const rows = await ctx.db.query(table).withIndex('by_expiry', (q) => q.lte('expiresAt', Date.now()))
+        .take(STORAGE_GUARD_PER_MINUTE);
       for (const row of rows) await ctx.db.delete(row._id);
     }
   },

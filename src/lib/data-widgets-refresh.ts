@@ -5,6 +5,7 @@ import type { MutableResource } from '@/lib/data/mutable-resource';
 import { devLog } from '@/lib/logger';
 import { startupTiming } from '@/lib/startup-timing';
 import {
+  buildClearedDataWidgetPayloads,
   buildDataWidgetPayloads,
   buildLockedDataWidgetPayloads,
   getDataWidgetWriteCount,
@@ -14,6 +15,7 @@ import {
   normalizeWidgetSettings,
   saveWidgetSettings,
   syncDataWidgets,
+  type ClearedDataWidgetPayloads,
   type DataWidgetPayloads,
   type DataWidgetSourceData,
   type WidgetSettings,
@@ -47,7 +49,7 @@ export interface DataWidgetRefreshDeps {
   loadSource: (now: number) => Promise<DataWidgetSourceData | null>;
   loadSettings: () => Promise<WidgetSettings>;
   saveSettings: (settings: WidgetSettings) => Promise<void>;
-  sync: (payloads: DataWidgetPayloads) => void;
+  sync: (payloads: DataWidgetPayloads | ClearedDataWidgetPayloads) => void;
   getWriteCount: () => number;
 }
 
@@ -124,7 +126,7 @@ export function createDataWidgetRefresher(deps: DataWidgetRefreshDeps) {
     lastWrite.signature === signature &&
     lastWrite.writeCount === deps.getWriteCount();
 
-  const write = (payloads: DataWidgetPayloads, signature: string) => {
+  const write = (payloads: DataWidgetPayloads | ClearedDataWidgetPayloads, signature: string) => {
     deps.sync(payloads);
     lastWrite = { signature, writeCount: deps.getWriteCount() };
   };
@@ -137,10 +139,18 @@ export function createDataWidgetRefresher(deps: DataWidgetRefreshDeps) {
     return 'locked';
   };
 
+  const clearWithoutWidgets = (writeCountAtStart: number): DataWidgetRefreshOutcome => {
+    if (deps.getWriteCount() !== writeCountAtStart) return 'superseded';
+    const payloads = buildClearedDataWidgetPayloads();
+    const signature = JSON.stringify(payloads);
+    if (!isLastWrite(signature)) write(payloads, signature);
+    return 'no-widgets';
+  };
+
   const run = async (): Promise<DataWidgetRefreshOutcome> => {
     const writeCountAtStart = deps.getWriteCount();
     await deps.launchSettled();
-    if ((await deps.installedWidgets()) === 'none') return 'no-widgets';
+    if ((await deps.installedWidgets()) === 'none') return clearWithoutWidgets(writeCountAtStart);
     const source = await deps.loadSource(deps.now());
     if (!source) return 'no-data';
 

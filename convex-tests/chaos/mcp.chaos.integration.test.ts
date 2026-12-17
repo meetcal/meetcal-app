@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, internal } from '../../convex/_generated/api';
 import { chaosBackend } from './world';
+import { ACCESS_SECONDS, STARTS_PER_CLIENT_PER_MINUTE, UNUSED_CLIENT_LIFETIME } from '../../convex/connectors';
 
 const issuer = 'https://www.meetcal.app';
 const resource = 'https://www.meetcal.app/mcp';
@@ -94,7 +95,7 @@ it('reserves the last slot for one approval while ignoring expired grants', asyn
   await t.run(async (ctx) => {
     for (let i = 0; i < 20; i++) {
       await ctx.db.insert('connector_grants', {
-        key: String(i), clientId, userId, name: 'Test', stage: 'active', redirect: '', challenge: '', state: '',
+        key: String(i), clientId: 'earlier client', userId, name: 'Test', stage: 'active', redirect: '', challenge: '', state: '',
         expiresAt: Date.now() + (i === 0 ? -1 : 60_000),
       });
     }
@@ -111,4 +112,58 @@ it('reserves the last slot for one approval while ignoring expired grants', asyn
   expect(await user.mutation(api.connectors.decide, { request: second, approve: true })).toContain('error=access_denied');
   await t.mutation(internal.connectors.cleanup, {});
   expect(await user.mutation(api.connectors.revoke, {})).toBe(20);
+});
+
+it('keeps an unused client for an hour, and a client with a completed connection for 90 days', async () => {
+  vi.stubEnv('CONVEX_SITE_URL', 'https://dev.convex.site');
+  vi.useFakeTimers({ now: Date.UTC(2027, 0, 10), toFake: ['Date'] });
+  try {
+    const t = chaosBackend();
+    const user = t.withIdentity({ subject: 'user_lifetime', issuer: 'https://clerk.meetcal.app' });
+    const register = () => t.mutation(internal.connectors.register, { name: 'Test', redirects: [redirect] });
+    const expiry = (id: string) => t.run(async (ctx) => {
+      const clientId = ctx.db.normalizeId('connector_clients', id);
+      const client = clientId && await ctx.db.get(clientId);
+      return client ? client.expiresAt : null;
+    });
+    const unused = await register();
+    const used = await register();
+    if (!unused || !used) throw new Error('Missing registration');
+    expect(await expiry(unused)).toBe(Date.now() + UNUSED_CLIENT_LIFETIME);
+    const params = new URLSearchParams({ client_id: used, redirect_uri: redirect, response_type: 'code',
+      code_challenge_method: 'S256', code_challenge: challenge });
+    const response = await t.fetch('/oauth/authorize?' + params);
+    const request = new URL(response.headers.get('location') ?? '').searchParams.get('connector') ?? '';
+    const callback = new URL(await user.mutation(api.connectors.decide, { request, approve: true }) ?? '');
+    expect(await expiry(used)).toBe(Date.now() + UNUSED_CLIENT_LIFETIME);
+    const token = await t.fetch('/oauth/token', { method: 'POST', body: new URLSearchParams({
+      grant_type: 'authorization_code', client_id: used, redirect_uri: redirect,
+      code: callback.searchParams.get('code') ?? '', code_verifier: verifier,
+    }).toString() });
+    expect(token.status).toBe(200);
+    expect(await expiry(used)).toBe(Date.now() + ACCESS_SECONDS * 1000);
+    vi.setSystemTime(Date.now() + UNUSED_CLIENT_LIFETIME);
+    await t.mutation(internal.connectors.cleanup, {});
+    expect(await expiry(unused)).toBeNull();
+    expect(await expiry(used)).not.toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("limits authorizations per client, so one client's flood leaves the others working", async () => {
+  vi.stubEnv('CONVEX_SITE_URL', 'https://dev.convex.site');
+  const t = chaosBackend();
+  const register = async () => {
+    const id = await t.mutation(internal.connectors.register, { name: 'Test', redirects: [redirect] });
+    if (!id) throw new Error('Missing registration');
+    return id;
+  };
+  const flooder = await register();
+  const other = await register();
+  const start = (clientId: string, key: string) =>
+    t.mutation(internal.connectors.start, { key, clientId, redirect, state: '', challenge });
+  for (let i = 0; i < STARTS_PER_CLIENT_PER_MINUTE; i++) expect(await start(flooder, `flood${i}`)).toBe('ok');
+  expect(await start(flooder, 'flood over')).toBe('busy');
+  expect(await start(other, 'other')).toBe('ok');
 });

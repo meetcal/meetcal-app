@@ -311,11 +311,14 @@ export default defineSchema({
     .index('by_meet_and_userId', ['meet', 'userId'])
     .index('by_userId', ['userId']),
 
-  schedule_builder_loads: defineTable({ eventId: v.string(), meet: v.string(), loadedAt: v.number() })
+  schedule_builder_loads: defineTable({ eventId: v.string(), meet: v.string(), loadedAt: v.number(), userId: v.optional(v.string()) })
     .index('by_eventId_and_loadedAt', ['eventId', 'loadedAt'])
-    .index('by_loadedAt', ['loadedAt']),
+    .index('by_loadedAt', ['loadedAt'])
+    .index('by_userId_and_loadedAt', ['userId', 'loadedAt']),
 
-  schedule_builder_searches: defineTable({ searchedAt: v.number() }).index('by_searchedAt', ['searchedAt']),
+  schedule_builder_searches: defineTable({ searchedAt: v.number(), userId: v.optional(v.string()) })
+    .index('by_searchedAt', ['searchedAt'])
+    .index('by_userId_and_searchedAt', ['userId', 'searchedAt']),
 
   sport80_entrants: defineTable({
     meet: v.string(),
@@ -359,7 +362,8 @@ export default defineSchema({
     key: v.string(), clientId: v.string(), name: v.string(), redirect: v.string(), state: v.string(),
     challenge: v.string(), expiresAt: v.number(), userId: v.optional(v.string()),
     stage: v.union(v.literal('pending'), v.literal('code'), v.literal('active')),
-  }).index('by_key', ['key']).index('by_userId', ['userId', 'expiresAt']).index('by_expiry', ['expiresAt']),
+  }).index('by_key', ['key']).index('by_userId', ['userId', 'expiresAt']).index('by_expiry', ['expiresAt'])
+    .index('by_clientId', ['clientId']),
   device_logins: defineTable({
     deviceCodeHash: v.string(),
     userCode: v.string(),

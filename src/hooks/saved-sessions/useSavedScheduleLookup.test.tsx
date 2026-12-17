@@ -170,6 +170,27 @@ describe("useSavedScheduleLookup", () => {
     act(() => tree.unmount());
     jest.restoreAllMocks();
   });
+
+  it("reports that the schedule could not be read when there is no offline copy", async () => {
+    setApiTransportForTests(
+      jest.fn(async () => {
+        throw new TypeError("Network request failed");
+      }),
+    );
+    jest.spyOn(console, "error").mockImplementation(() => {});
+
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(<Harness saved={SAVED} selectedMeet={"Meet A" as MeetName} />);
+    });
+    await flush();
+
+    expect(captured!.sessionLookupByMeet.size).toBe(0);
+    expect(captured!.loadError).not.toBeNull();
+
+    act(() => tree.unmount());
+    jest.restoreAllMocks();
+  });
 });
 
 afterAll(() => {

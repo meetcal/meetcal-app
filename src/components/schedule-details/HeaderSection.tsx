@@ -16,7 +16,7 @@ import {
   createSessionDetailsDeepLink,
   normalizeDeepLinkHref,
 } from "@/utils/deepLinks";
-import { meetTimeZoneLabel } from "@/utils/timezone";
+import { knownMeetZone, meetTimeZoneLabel } from "@/utils/timezone";
 import { useRouter } from "expo-router";
 import React, { useMemo } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -48,7 +48,7 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
       meetDetails?.name === meet
         ? meetDetails
         : availableMeets.find((candidate) => candidate.name === meet);
-    return meetTimeZoneLabel(details?.time, sessionFullDate);
+    return meetTimeZoneLabel(knownMeetZone(details), sessionFullDate);
   }, [meetDetails, availableMeets, meet, sessionFullDate]);
 
   const isSaved = isSessionSaved(sessionId);
@@ -153,7 +153,7 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
           meet: meet,
         },
       ],
-      { confirm: false, systemEditor: true },
+      { confirm: false },
     );
   };
 

@@ -2,13 +2,32 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Schedule } from '@/types/schedule';
 import type { LiftResult, AthleteMeetResult } from '@/data/types/athletes';
 import { devLog } from '@/lib/logger';
-import { scheduleShapeProblem } from '@/lib/schedule-shape';
+import { isSchedule, scheduleShapeProblem } from '@/lib/schedule-shape';
 import { normalizeLiftResults, normalizeAthleteName } from '@/lib/athletes';
 import { emptyMeetEntry, getStore, meetDataWrites, updateStore } from './offline-store-index';
 import { ATHLETES_KEY_PREFIX, LIFTING_RESULTS_KEY_PREFIX, SCHEDULE_KEY_PREFIX } from './offline-storage-keys';
 import { saveSessionAthleteCaches } from './session-roster-cache';
 import { writeStoredLiftingResults } from './lifting-results-blob';
 import { encodePersistedTag } from './persisted-tag';
+import { refreshCalendarEvents } from '@/utils/calendar';
+
+function storedSchedule(raw: string | null): Schedule | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isSchedule(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function moveCalendarEvents(meetId: string, previousRaw: string | null, next: Schedule): void {
+  const previous = storedSchedule(previousRaw);
+  if (!previous) return;
+  refreshCalendarEvents(meetId, previous, next).catch((error: unknown) => {
+    console.warn('Calendar: could not move events to the new schedule', error);
+  });
+}
 
 export async function saveMeetSchedule(meetId: string, schedule: Schedule): Promise<void> {
   return meetDataWrites(meetId, async () => {
@@ -29,6 +48,7 @@ export async function saveMeetSchedule(meetId: string, schedule: Schedule): Prom
       const existingSchedule = await AsyncStorage.getItem(scheduleKey);
       if (existingSchedule !== scheduleString) {
         await AsyncStorage.setItem(scheduleKey, scheduleString);
+        moveCalendarEvents(meetId, existingSchedule, schedule);
       }
 
       try {

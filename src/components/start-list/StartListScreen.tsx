@@ -116,7 +116,7 @@ export default function StartListScreen() {
 
   const selectedMeetName =
     selectedMeet && isMeetName(selectedMeet) ? selectedMeet : null;
-  const meetZone = useMeetZone(meetDetails?.time);
+  const meetZone = useMeetZone(meetDetails);
 
   usePreloadYearBests(athletes, isSubscribed === true);
 

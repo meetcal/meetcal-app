@@ -12,9 +12,9 @@ export function useSavedScheduleLookup(
   savedSessions: readonly { meet?: string | null }[],
   selectedMeet: MeetName | null,
   allowedMeetNames: ReadonlySet<string>,
-): { sessionLookupByMeet: SessionLookupByMeet; isLoading: boolean } {
+): { sessionLookupByMeet: SessionLookupByMeet; isLoading: boolean; loadError: string | null } {
   const meet = savedScheduleMeet(savedSessions, selectedMeet, allowedMeetNames);
-  const { schedule, isLoading } = useScheduleData(meet);
+  const { schedule, isLoading, loadError } = useScheduleData(meet);
 
   const sessionLookupByMeet = useMemo<SessionLookupByMeet>(() => {
     const byMeet: SessionLookupByMeet = new Map();
@@ -24,5 +24,5 @@ export function useSavedScheduleLookup(
     return byMeet;
   }, [meet, schedule]);
 
-  return { sessionLookupByMeet, isLoading };
+  return { sessionLookupByMeet, isLoading, loadError };
 }
