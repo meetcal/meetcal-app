@@ -5,6 +5,7 @@ import { act, create } from "react-test-renderer";
 import SavedScreen from "@/app/(tabs)/(saved)/index";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import { itemAt } from "@/test-support/checked-access";
+import { showToast } from "@/components/ui/Toast";
 
 const mockResetAllSessions = jest.fn(async () => true);
 const mockMigrateLegacySessions = jest.fn(async () => true);
@@ -34,14 +35,20 @@ jest.mock("@/contexts/SubscriptionContext", () => ({
 }));
 jest.mock("@clerk/expo", () => ({ useUser: () => ({ user: null, isLoaded: false }) }));
 jest.mock("@/hooks/useAuthGuard", () => ({ useAuthGuard: () => ({ requireAuth: () => true }) }));
+const mockExportSessions = jest.fn();
 jest.mock("@/hooks/useCalendarSessionsExport", () => ({
   useCalendarSessionsExport: () => ({
-    exportSessions: jest.fn(),
+    exportSessions: mockExportSessions,
     picker: { visible: false, destinations: [], onClose: jest.fn(), onSelect: jest.fn(), isLoading: false },
   }),
 }));
+let mockScheduleLoadError: string | null = null;
 jest.mock("@/hooks/saved-sessions/useSavedScheduleLookup", () => ({
-  useSavedScheduleLookup: () => ({ sessionLookupByMeet: new Map(), isLoading: false, loadError: null }),
+  useSavedScheduleLookup: () => ({
+    sessionLookupByMeet: new Map(),
+    isLoading: false,
+    loadError: mockScheduleLoadError,
+  }),
 }));
 const mockSetOptions = jest.fn();
 jest.mock("expo-router", () => {
@@ -76,13 +83,17 @@ const SESSION: SavedSession = {
   date: "2026-10-10",
 };
 
-function resetHandler(): () => void {
+function headerHandler(index: number, label: string): () => void {
   const options = mockSetOptions.mock.calls.at(-1)?.[0] ?? {};
   if (options.unstable_headerRightItems) {
-    return options.unstable_headerRightItems()[1].onPress;
+    return options.unstable_headerRightItems()[index].onPress;
   }
   const header = create(options.headerRight());
-  return itemAt(header.root.findAllByProps({ accessibilityLabel: "Delete all saved sessions" }), 0).props.onPress;
+  return itemAt(header.root.findAllByProps({ accessibilityLabel: label }), 0).props.onPress;
+}
+
+function resetHandler(): () => void {
+  return headerHandler(1, "Delete all saved sessions");
 }
 
 async function render() {
@@ -99,6 +110,7 @@ describe("Saved tab", () => {
     jest.spyOn(console, "warn").mockImplementation(() => {});
     mockSavedSessions = [SESSION];
     mockAvailableMeets = [{ name: "Another Meet" }];
+    mockScheduleLoadError = null;
   });
 
   afterEach(() => {
@@ -128,6 +140,21 @@ describe("Saved tab", () => {
       await buttons.find((button) => button.text === "Reset")!.onPress!();
     });
     expect(mockResetAllSessions).toHaveBeenCalledWith("Ended Meet");
+  });
+
+  it("says the schedule could not load instead of calling the sessions untimed", async () => {
+    mockScheduleLoadError = "Network request failed";
+    await render();
+
+    await act(async () => {
+      headerHandler(0, "Add to calendar")();
+    });
+
+    expect(mockExportSessions).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledWith({
+      type: "error",
+      message: "Couldn't load this meet's schedule, so its sessions can't be added yet. Check your connection and try again.",
+    });
   });
 
   it("runs the legacy migration with no Clerk user", async () => {

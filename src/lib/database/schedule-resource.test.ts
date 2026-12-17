@@ -1,7 +1,6 @@
 import type { MeetName } from "@/data/types/meet";
 import type { Schedule } from "@/types/schedule";
 import { fetchSchedule } from "@/lib/database/queries";
-import { refreshCalendarEvents } from "@/utils/calendar";
 import {
   primeScheduleCache,
   primeScheduleFetch,
@@ -21,9 +20,6 @@ jest.mock("@/lib/database/offline-store-index", () => ({
 }));
 jest.mock("@/lib/database/meet-data-saves", () => ({
   saveMeetSchedule: jest.fn(async () => undefined),
-}));
-jest.mock("@/utils/calendar", () => ({
-  refreshCalendarEvents: jest.fn(async () => 0),
 }));
 jest.mock("@/lib/database/queries", () => ({
   fetchSchedule: jest.fn(async () => []),
@@ -193,26 +189,5 @@ describe("launch schedule read", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await expect(scheduleResource.revalidateWithCached(null, MEET)).resolves.toMatchObject({ data: day("Sunday") });
     expect(fetchSchedule).toHaveBeenCalledTimes(2);
-  });
-
-  it("moves the meet's calendar events to each fresh schedule it saves", async () => {
-    jest.mocked(fetchSchedule).mockResolvedValueOnce(day("Sunday"));
-    mockGetMeetSchedule.mockResolvedValue([]);
-
-    await scheduleResource.revalidateWithCached(null, MEET);
-
-    expect(refreshCalendarEvents).toHaveBeenCalledWith(MEET, day("Sunday"));
-  });
-
-  it("still saves the schedule when moving calendar events fails", async () => {
-    jest.mocked(refreshCalendarEvents).mockRejectedValueOnce(new Error("calendar busy"));
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-    jest.mocked(fetchSchedule).mockResolvedValueOnce(day("Monday"));
-    mockGetMeetSchedule.mockResolvedValue([]);
-
-    await expect(scheduleResource.revalidateWithCached(null, MEET)).resolves.toMatchObject({ data: day("Monday") });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
   });
 });

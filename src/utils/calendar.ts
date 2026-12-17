@@ -15,7 +15,8 @@ import { createSessionDetailsDeepLink } from "@/utils/deepLinks";
 import { resolvedMeetTimeZone } from "@/utils/timezone";
 import { makeLookupKey } from "@/utils/session";
 import { hasCalendarTimes } from "@/lib/calendar-export";
-import { platformSessionTimes } from "@/lib/schedule-lookup";
+import { buildSessionScheduleLookup } from "@/lib/saved-schedule-lookup";
+import type { SessionScheduleLookup } from "@/types/saved";
 import type { Schedule } from "@/types/schedule";
 
 export async function requestCalendarPermissions(): Promise<boolean> {
@@ -179,11 +180,7 @@ export function calendarEventDetails(
   session: CalendarSession,
 ): { location: string; notes: string } {
   const location = getMeetVenueLocation(session.meet);
-  const notes = [`Weight Class: ${session.weightClass}`];
-  if (session.weighInTime.trim()) {
-    notes.push(`Weigh-in Time: ${formatTimeWithZone(session.weighInTime, session.meet, session.date)}`);
-  }
-  return { location, notes: notes.join("\n") };
+  return { location, notes: withWeighInNote(`Weight Class: ${session.weightClass}`, weighInNote(session)) };
 }
 
 class CalendarError extends Error {
@@ -428,18 +425,39 @@ async function writeCalendarEvents(
   return result;
 }
 
-function weighInLine(notes: string): string | undefined {
-  return notes.split("\n").find((line) => line.startsWith("Weigh-in Time:"));
+const WEIGH_IN_PREFIX = "Weigh-in Time:";
+
+function weighInNote(session: Pick<CalendarSession, "meet" | "date" | "weighInTime">): string | null {
+  if (!session.weighInTime.trim()) return null;
+  return `${WEIGH_IN_PREFIX} ${formatTimeWithZone(session.weighInTime, session.meet, session.date)}`;
 }
 
-function eventMatchesSchedule(
-  event: { startDate: string | Date; notes?: string | null },
-  input: { startDate: Date; notes: string },
-): boolean {
+function withWeighInNote(notes: string, weighIn: string | null): string {
+  const kept = notes.split("\n").filter((line) => !line.startsWith(WEIGH_IN_PREFIX));
+  return [...kept, ...(weighIn ? [weighIn] : [])].join("\n");
+}
+
+function sameSessionTimes(left: SessionScheduleLookup, right: SessionScheduleLookup): boolean {
   return (
-    new Date(event.startDate).getTime() === input.startDate.getTime() &&
-    weighInLine(event.notes ?? "") === weighInLine(input.notes)
+    left.fullDate === right.fullDate &&
+    left.startTime === right.startTime &&
+    left.weighInTime === right.weighInTime
   );
+}
+
+type MovedSession = { before: SessionScheduleLookup; after: SessionScheduleLookup };
+
+function movedSessions(previous: Schedule, next: Schedule): Map<string, MovedSession> {
+  const before = buildSessionScheduleLookup(previous);
+  const moved = new Map<string, MovedSession>();
+  for (const [lookupKey, after] of buildSessionScheduleLookup(next)) {
+    const earlier = before.get(lookupKey);
+    if (!earlier || sameSessionTimes(earlier, after)) continue;
+    if (!hasCalendarTimes(earlier.fullDate, earlier.startTime)) continue;
+    if (!hasCalendarTimes(after.fullDate, after.startTime)) continue;
+    moved.set(lookupKey, { before: earlier, after });
+  }
+  return moved;
 }
 
 function trackedMeetEvents(eventIds: Record<string, string>, meet: MeetName): Map<string, string[]> {
@@ -454,60 +472,59 @@ function trackedMeetEvents(eventIds: Record<string, string>, meet: MeetName): Ma
   return byLookupKey;
 }
 
-function scheduledCalendarSessions(meet: MeetName, schedule: Schedule): Map<string, CalendarSession> {
-  const sessions = new Map<string, CalendarSession>();
-  for (const day of schedule) {
-    for (const session of day.sessions) {
-      for (const platformInfo of session.platforms) {
-        const { startTime, weighInTime } = platformSessionTimes(session, platformInfo);
-        if (!hasCalendarTimes(day.fullDate, startTime)) continue;
-        sessions.set(makeLookupKey(session.number, platformInfo.platform), {
-          date: day.fullDate,
-          startTime,
-          weighInTime,
-          sessionNumber: String(session.number),
-          platform: platformInfo.platform,
-          weightClass: platformInfo.weightClass ?? "",
-          meet,
-        });
-      }
-    }
-  }
-  return sessions;
-}
-
-async function moveEventToSchedule(eventId: string, session: CalendarSession): Promise<boolean> {
+async function moveEvent(
+  eventId: string,
+  meet: MeetName,
+  timeZone: string,
+  { before, after }: MovedSession,
+): Promise<boolean> {
   const event = await Calendar.getEventAsync(eventId);
   if (!event?.id) return false;
-  const input = await buildCalendarEventInput(session);
-  if (eventMatchesSchedule(event, input)) return false;
-  await Calendar.updateEventAsync(eventId, input);
+  const shift =
+    convertToUTC(after.startTime, after.fullDate, timeZone).getTime() -
+    convertToUTC(before.startTime, before.fullDate, timeZone).getTime();
+  await Calendar.updateEventAsync(eventId, {
+    startDate: new Date(new Date(event.startDate).getTime() + shift),
+    endDate: new Date(new Date(event.endDate).getTime() + shift),
+    notes: withWeighInNote(
+      event.notes ?? "",
+      weighInNote({ meet, date: after.fullDate, weighInTime: after.weighInTime }),
+    ),
+  });
   return true;
 }
 
-async function refreshMeetEvents(meet: MeetName, schedule: Schedule): Promise<number> {
+async function refreshMeetEvents(meet: MeetName, previous: Schedule, next: Schedule): Promise<number> {
+  const moved = movedSessions(previous, next);
+  if (moved.size === 0) return 0;
   const tracked = trackedMeetEvents(await readCalendarEventIds(), meet);
-  if (tracked.size === 0) return 0;
+  const toMove = [...tracked].filter(([lookupKey]) => moved.has(lookupKey));
+  if (toMove.length === 0) return 0;
   const permission = await Calendar.getCalendarPermissionsAsync();
   if (permission.status !== "granted") return 0;
-  const scheduled = scheduledCalendarSessions(meet, schedule);
-  let moved = 0;
-  for (const [lookupKey, eventIds] of tracked) {
-    const session = scheduled.get(lookupKey);
+  const timeZone = resolvedMeetTimeZone(await getMeetConfig(meet));
+  if (timeZone === null) return 0;
+  let count = 0;
+  for (const [lookupKey, eventIds] of toMove) {
+    const session = moved.get(lookupKey);
     if (!session) continue;
     for (const eventId of eventIds) {
       try {
-        if (await moveEventToSchedule(eventId, session)) moved += 1;
+        if (await moveEvent(eventId, meet, timeZone, session)) count += 1;
       } catch (error) {
         console.warn("Calendar: could not move an event to its session's new time", error);
       }
     }
   }
-  return moved;
+  return count;
 }
 
-export function refreshCalendarEvents(meet: MeetName, schedule: Schedule): Promise<number> {
-  return calendarWritesOneAtATime(() => refreshMeetEvents(meet, schedule));
+export function refreshCalendarEvents(
+  meet: MeetName,
+  previous: Schedule,
+  next: Schedule,
+): Promise<number> {
+  return calendarWritesOneAtATime(() => refreshMeetEvents(meet, previous, next));
 }
 
 export function describeCalendarWrite(
