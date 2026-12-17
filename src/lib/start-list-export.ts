@@ -7,6 +7,7 @@ import { platformSessionTimes } from "@/lib/schedule-lookup";
 import {
   compareCalendarDates,
   compareStartTimes,
+  createNameComparator,
   formatSessionDisplayDate,
 } from "@/lib/start-list-utils";
 import type { SessionDetails } from "@/types/start-list";
@@ -88,12 +89,13 @@ export function buildScheduleCsv(
   rows: readonly SessionExportRow[],
   { group, meet }: { group: string; meet: string },
 ): string {
+  const compareNames = createNameComparator();
   const ordered = [...rows].sort((a, b) => {
     const dateOrder = compareCalendarDates(a.date, b.date);
     if (dateOrder !== 0) return dateOrder;
     const timeOrder = compareStartTimes(a.startTime, b.startTime);
     if (timeOrder !== 0) return timeOrder;
-    return a.athlete.name.localeCompare(b.athlete.name);
+    return compareNames(a.athlete.name, b.athlete.name);
   });
   const lines = [SCHEDULE_CSV_HEADER];
   for (const row of ordered) {
