@@ -144,6 +144,11 @@ describe('meets:upcomingEntry', () => {
   });
 
   it('defaults to 14 days and refuses more', async () => {
+    const edges = seed({
+      meets: [meet('Day Fourteen Open', '2026-12-31', '2026-12-31'), meet('Day Fifteen Open', '2027-01-01', '2027-01-01')],
+      athletes: [entrant('Day Fourteen Open', '500', 'Avery Lifter'), entrant('Day Fifteen Open', '500', 'Avery Lifter')],
+    });
+    expect((await ask(fakeDb(edges).db, { name: 'Avery Lifter', now: NOW })).map((entry) => entry.meet)).toEqual(['Day Fourteen Open']);
     const db = fakeDb(seed()).db;
     expect((await ask(db, { name: 'Avery Lifter-Married', now: NOW })).map((entry) => entry.meet)).toEqual(['New Year Open']);
     await expect(ask(db, { name: 'Avery Lifter', now: NOW, days: 15 })).rejects.toMatchObject({ data: { status: 400, error: 'days must be a whole number from 1 to 14', max: 14 } });
