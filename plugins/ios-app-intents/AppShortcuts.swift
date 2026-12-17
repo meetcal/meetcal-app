@@ -46,18 +46,31 @@ struct MeetCalAppShortcuts: AppShortcutsProvider {
             phrases: [
                 "Search for an athlete in \(.applicationName)",
                 "Find an athlete in \(.applicationName)",
-                "When does my athlete lift in \(.applicationName)",
                 "Search an athlete in \(.applicationName)",
                 "Look up an athlete in \(.applicationName)",
                 "Find a lifter in \(.applicationName)",
                 "Search for a lifter in \(.applicationName)",
-                "When does an athlete lift in \(.applicationName)",
-                "What session is my athlete in \(.applicationName)",
                 "Find athlete in \(.applicationName)",
                 "Search athlete in \(.applicationName)"
             ],
             shortTitle: "Search Athlete",
             systemImageName: "person.fill"
+        )
+
+        AppShortcut(
+            intent: WhenIsAthleteLiftingIntent(),
+            phrases: [
+                "When is my athlete lifting in \(.applicationName)",
+                "When does my athlete lift in \(.applicationName)",
+                "When does an athlete lift in \(.applicationName)",
+                "When is an athlete lifting in \(.applicationName)",
+                "What session is my athlete in \(.applicationName)",
+                "When is my lifter lifting in \(.applicationName)",
+                "When does my lifter lift in \(.applicationName)",
+                "When is my athlete's session in \(.applicationName)"
+            ],
+            shortTitle: "When They Lift",
+            systemImageName: "clock"
         )
 
         AppShortcut(

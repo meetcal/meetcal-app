@@ -158,12 +158,15 @@ struct AthleteEntity: AppEntity, Identifiable {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Athlete")
     static var defaultQuery = AthleteQuery()
 
+    static let idSeparator = "||"
+
     var id: String
     var name: String
     var club: String?
     var weightClass: String?
     var sessionNumber: Int?
     var platform: String?
+    var meet: String?
 
     var displayRepresentation: DisplayRepresentation {
         var parts: [String] = []
@@ -178,22 +181,43 @@ struct AthleteEntity: AppEntity, Identifiable {
         )
     }
 
-    init(id: String, name: String, club: String?, weightClass: String?, sessionNumber: Int?, platform: String?) {
+    static func makeID(memberID: String?, name: String) -> String {
+        (memberID ?? "") + idSeparator + name
+    }
+
+    static func name(fromID id: String) -> String? {
+        guard let separator = id.range(of: idSeparator) else { return nil }
+        let name = id[separator.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : name
+    }
+
+    init(id: String, name: String, club: String?, weightClass: String?, sessionNumber: Int?, platform: String?, meet: String?) {
         self.id = id
         self.name = name
         self.club = club
         self.weightClass = weightClass
         self.sessionNumber = sessionNumber
         self.platform = platform
+        self.meet = meet
+    }
+
+    init(named name: String) {
+        self.init(id: Self.makeID(memberID: nil, name: name), name: name, club: nil, weightClass: nil, sessionNumber: nil, platform: nil, meet: nil)
+    }
+
+    init?(nameOnlyID id: String) {
+        guard let name = Self.name(fromID: id) else { return nil }
+        self.init(id: id, name: name, club: nil, weightClass: nil, sessionNumber: nil, platform: nil, meet: nil)
     }
 
     init(api athlete: APIAthlete) {
-        self.id = athlete.member_id ?? athlete.name
+        self.id = Self.makeID(memberID: athlete.member_id, name: athlete.name)
         self.name = athlete.name
         self.club = athlete.club
         self.weightClass = athlete.weight_class
         self.sessionNumber = athlete.session_number
         self.platform = athlete.session_platform
+        self.meet = athlete.meet
     }
 }
 
@@ -202,13 +226,71 @@ struct SessionEntity: AppEntity, Identifiable {
     static var defaultQuery = SessionQuery()
 
     var id: String
+
+    @Property(title: "Meet")
     var meet: String
+
+    @Property(title: "Session Number")
     var sessionNumber: Int
+
+    @Property(title: "Platform")
     var platform: String
+
+    @Property(title: "Weight Class")
     var weightClass: String?
+
+    @Property(title: "Start")
+    var startsAt: Date?
+
     var startTime: String?
     var weighInTime: String?
     var date: String?
+    var timeZone: String?
+
+    init(
+        id: String,
+        meet: String,
+        sessionNumber: Int,
+        platform: String,
+        weightClass: String?,
+        startTime: String?,
+        weighInTime: String?,
+        date: String?,
+        timeZone: String?,
+        startsAt: Date?
+    ) {
+        self.id = id
+        self.meet = meet
+        self.sessionNumber = sessionNumber
+        self.platform = platform
+        self.weightClass = weightClass
+        self.startTime = startTime
+        self.weighInTime = weighInTime
+        self.date = date
+        self.timeZone = timeZone
+        self.startsAt = startsAt
+    }
+
+    init?(upcoming entry: APIUpcomingEntry) {
+        guard let sessionNumber = entry.session_number, let platform = entry.session_platform else { return nil }
+        self.init(
+            id: SessionQuery.makeID(meet: entry.meet, sessionNumber: sessionNumber, platform: platform),
+            meet: entry.meet,
+            sessionNumber: sessionNumber,
+            platform: platform,
+            weightClass: entry.weight_class.isEmpty ? nil : entry.weight_class,
+            startTime: entry.start_time.map(APITimeFormat.display),
+            weighInTime: entry.weigh_in_time.map(APITimeFormat.display),
+            date: entry.date,
+            timeZone: entry.time_zone,
+            startsAt: MeetLocalTime.instant(date: entry.date, time: entry.start_time, timeZone: entry.time_zone)
+        )
+    }
+
+    var spokenStart: String? {
+        guard let startsAt, let timeZone else { return startTime }
+        return MeetLocalTime.spoken(startsAt, timeZone: timeZone)
+    }
 
     var deepLinkURL: URL? {
         MeetCalDeepLinks.sessionDetails(

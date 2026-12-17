@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { upcomingEntry } from '../convex/meets';
-import { UPCOMING_ENTRY_MEETS_MAX } from '../convex/lib/upcomingEntry';
+import { UPCOMING_ENTRY_MAX_DAYS, UPCOMING_ENTRY_MEETS_MAX } from '../convex/lib/upcomingEntry';
 import { meetKey } from '../convex/lib/viewKeys';
 import { jsonChunks, writeView } from '../convex/lib/views';
 import { fakeDb, handlerOf } from './fakeDb';
@@ -189,5 +191,12 @@ describe('meets:upcomingEntry', () => {
   it(`fails loudly past ${UPCOMING_ENTRY_MEETS_MAX} meets in the window rather than answer part of it`, async () => {
     const many = Array.from({ length: UPCOMING_ENTRY_MEETS_MAX + 1 }, (_, i) => meet(`Crowded ${i}`, '2026-12-19', '2026-12-19'));
     await expect(ask(fakeDb({ meets: many }).db, { name: 'Avery Lifter', now: NOW })).rejects.toThrow(`more than ${UPCOMING_ENTRY_MEETS_MAX} meets`);
+  });
+
+  it('accepts the window shipped Siri builds send (`upcomingEntryDays` in `plugins/ios-app-intents/MeetCalAPI.swift`)', () => {
+    const swift = readFileSync(join(__dirname, '..', 'plugins', 'ios-app-intents', 'MeetCalAPI.swift'), 'utf8');
+    const siriDays = Number(/static let upcomingEntryDays = (\d+)/.exec(swift)?.[1]);
+    expect(siriDays).toBeGreaterThan(0);
+    expect(siriDays).toBeLessThanOrEqual(UPCOMING_ENTRY_MAX_DAYS);
   });
 });
