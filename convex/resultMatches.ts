@@ -74,6 +74,7 @@ export const resultDateMatches = internalAction({
             first: cluster.first,
             last: cluster.last,
             rows: ids.length,
+            anchored: event.meetDates !== null,
             duplicateOf: duplicateMeet(ids.length, candidates),
             candidates: candidates.slice(0, MAX_MEET_CANDIDATES),
             ids,

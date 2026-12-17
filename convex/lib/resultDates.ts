@@ -81,6 +81,7 @@ export type ClusterMatches = {
   first: string;
   last: string;
   rows: number;
+  anchored: boolean;
   duplicateOf: { eventId: string; meet: string } | null;
   candidates: MeetCandidate[];
   ids: Id<'lifting_results'>[];
@@ -112,7 +113,9 @@ export function meetCandidates(matchesPerRow: readonly (readonly MeetMatch[])[],
       });
     }
   }
-  return [...byMeet.values()].sort((a, b) => b.sameResults - a.sameResults || b.lifters - a.lifters || compareBytes(a.eventId, b.eventId));
+  return [...byMeet.values()].sort(
+    (a, b) => b.trustedSameResults - a.trustedSameResults || b.sameResults - a.sameResults || b.lifters - a.lifters || compareBytes(a.eventId, b.eventId),
+  );
 }
 
 export function duplicateMeet(rows: number, candidates: readonly MeetCandidate[]): { eventId: string; meet: string } | null {
