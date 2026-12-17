@@ -5,6 +5,7 @@ import { action, type ActionCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { apiError } from './lib/validation';
+import { isMeetCalToken } from './lib/access';
 import { LOAD_COOLDOWN_MS } from './scheduleBuilder';
 import { errorMessage } from './lib/errors';
 import { fetchEntriesMeet, readEntries } from './scrapers/entries';
@@ -116,31 +117,46 @@ type LoadAnswer = { meet: string; refreshed: boolean; checkedAt: number; nextChe
 
 const loadAnswer = (meet: string, refreshed: boolean, checkedAt: number): LoadAnswer => ({ meet, refreshed, checkedAt, nextCheckAt: checkedAt + LOAD_COOLDOWN_MS });
 
+async function clerkUserId(ctx: ActionCtx): Promise<string | undefined> {
+  const identity = await ctx.auth.getUserIdentity();
+  return identity && !isMeetCalToken(identity) ? identity.subject : undefined;
+}
+
+async function loadClaimed(ctx: ActionCtx, link: Sport80Link, claim: Id<'schedule_builder_loads'>): Promise<LoadAnswer> {
+  const fromSport80 = sport80Within(LOAD_BUDGET_MS, 'load');
+  const listing = upcomingListing(fromSport80);
+  const entriesUrl = await entriesUrlOf(link, listing);
+  const title = await fromSport80(fetchEntriesMeet(entriesUrl));
+  const meet = await storeMeet(ctx, link.eventId, title, listing);
+  if (meet.status === 'completed') throw apiError(409, 'this meet is over, so its schedule can no longer be built');
+  await ctx.runMutation(internal.scrapers.entryTargets.addFromBuilder, { label: title, url: entriesUrl });
+  const entries = await fromSport80(readEntries(ctx, entriesUrl, meet.name));
+  if (entries.length > 0) {
+    try {
+      await ctx.runMutation(internal.ingest.upsertEntryAthletes, { meet: meet.name, rows: entries, complete: true });
+    } catch (error) {
+      console.error(`scheduleBuilder load (${meet.name}): ${errorMessage(error)}`);
+      throw apiError(409, "the meet's entries changed more than MeetCal updates on its own; they'll be checked by hand. Try again later");
+    }
+    await ctx.runMutation(internal.ingest.recordSport80Entrants, { meet: meet.name, rows: entries });
+  }
+  const loadedAt: number = await ctx.runMutation(internal.scheduleBuilder.finishLoad, { claim, meet: meet.name });
+  return loadAnswer(meet.name, true, loadedAt);
+}
+
 export const load = action({
   args: { url: v.string() },
   handler: async (ctx, { url }): Promise<LoadAnswer> => {
     const link = sport80LinkOf(url);
-    const claimed: { recentMeet: string; loadedAt: number } | { claim: Id<'schedule_builder_loads'> } = await ctx.runMutation(internal.scheduleBuilder.claimLoad, { eventId: link.eventId });
+    const userId = await clerkUserId(ctx);
+    const claimed: { recentMeet: string; loadedAt: number } | { claim: Id<'schedule_builder_loads'> } = await ctx.runMutation(internal.scheduleBuilder.claimLoad, { eventId: link.eventId, userId });
     if ('recentMeet' in claimed) return loadAnswer(claimed.recentMeet, false, claimed.loadedAt);
-    const fromSport80 = sport80Within(LOAD_BUDGET_MS, 'load');
-    const listing = upcomingListing(fromSport80);
-    const entriesUrl = await entriesUrlOf(link, listing);
-    const title = await fromSport80(fetchEntriesMeet(entriesUrl));
-    const meet = await storeMeet(ctx, link.eventId, title, listing);
-    if (meet.status === 'completed') throw apiError(409, 'this meet is over, so its schedule can no longer be built');
-    await ctx.runMutation(internal.scrapers.entryTargets.addFromBuilder, { label: title, url: entriesUrl });
-    const entries = await fromSport80(readEntries(ctx, entriesUrl, meet.name));
-    if (entries.length > 0) {
-      try {
-        await ctx.runMutation(internal.ingest.upsertEntryAthletes, { meet: meet.name, rows: entries, complete: true });
-      } catch (error) {
-        console.error(`scheduleBuilder load (${meet.name}): ${errorMessage(error)}`);
-        throw apiError(409, "the meet's entries changed more than MeetCal updates on its own; they'll be checked by hand. Try again later");
-      }
-      await ctx.runMutation(internal.ingest.recordSport80Entrants, { meet: meet.name, rows: entries });
+    try {
+      return await loadClaimed(ctx, link, claimed.claim);
+    } catch (error) {
+      await ctx.runMutation(internal.scheduleBuilder.releaseLoad, { claim: claimed.claim });
+      throw error;
     }
-    const loadedAt: number = await ctx.runMutation(internal.scheduleBuilder.finishLoad, { claim: claimed.claim, meet: meet.name });
-    return loadAnswer(meet.name, true, loadedAt);
   },
 });
 
@@ -196,7 +212,7 @@ export const search = action({
   args: { query: v.string() },
   handler: async (ctx, { query }): Promise<{ results: MeetMatch[]; truncated: boolean }> => {
     const name = searchQueryOf(query);
-    await ctx.runMutation(internal.scheduleBuilder.claimSearch, {});
+    await ctx.runMutation(internal.scheduleBuilder.claimSearch, { userId: await clerkUserId(ctx) });
     const fromSport80 = sport80Within(SEARCH_BUDGET_MS, 'search');
     return await fromSport80(upcomingMatches((page) => fetchWidgetPage(widgetPageUrl(name, page))));
   },

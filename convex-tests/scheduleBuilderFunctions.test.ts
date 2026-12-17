@@ -10,10 +10,13 @@ import {
   finishLoad,
   LOAD_COOLDOWN_MS,
   MAX_DRAFTS_PER_USER,
-  MAX_LOADS_PER_HOUR,
-  MAX_SEARCHES_PER_HOUR,
   preview,
+  releaseLoad,
   saveDraft,
+  SIGNED_OUT_LOADS_PER_HOUR,
+  SIGNED_OUT_SEARCHES_PER_HOUR,
+  USER_LOADS_PER_HOUR,
+  USER_SEARCHES_PER_HOUR,
 } from '../convex/scheduleBuilder';
 import {
   listedMeetProblem,
@@ -187,21 +190,45 @@ describe('load bookkeeping', () => {
 
   it('counts a finished load once against the hourly cap', async () => {
     const { as, rows } = server();
-    for (let i = 0; i < MAX_LOADS_PER_HOUR; i++) await as(null)(finishLoad, { claim: claimOf(await as(null)(claimLoad, { eventId: `e${i}` })), meet: `Meet ${i}` });
-    expect(rows('schedule_builder_loads')).toHaveLength(MAX_LOADS_PER_HOUR);
+    for (let i = 0; i < SIGNED_OUT_LOADS_PER_HOUR; i++) await as(null)(finishLoad, { claim: claimOf(await as(null)(claimLoad, { eventId: `e${i}` })), meet: `Meet ${i}` });
+    expect(rows('schedule_builder_loads')).toHaveLength(SIGNED_OUT_LOADS_PER_HOUR);
     expect(await failure(as(null)(claimLoad, { eventId: 'one more' }))).toMatchObject({ status: 429 });
   });
 
-  it('caps loads an hour across everyone, and prunes day-old rows', async () => {
-    const recent = Array.from({ length: MAX_LOADS_PER_HOUR }, (_, i) => ({ eventId: `e${i}`, meet: '', loadedAt: NOW - i }));
+  it('caps signed-out loads an hour in one shared pool, and prunes day-old rows', async () => {
+    const recent = Array.from({ length: SIGNED_OUT_LOADS_PER_HOUR }, (_, i) => ({ eventId: `e${i}`, meet: '', loadedAt: NOW - i }));
     const old = { eventId: 'old', meet: 'Old', loadedAt: NOW - 2 * 24 * 60 * 60 * 1000 };
     const { as, rows } = server({ schedule_builder_loads: [old, ...recent] });
     expect(await failure(as(null)(claimLoad, { eventId: '15084' }))).toEqual({
       status: 429,
-      error: 'MeetCal is loading many meets right now; try again in a few minutes',
-      max: MAX_LOADS_PER_HOUR,
+      error: 'MeetCal is loading many meets right now; sign in or try again in a few minutes',
+      max: SIGNED_OUT_LOADS_PER_HOUR,
     });
     expect(rows('schedule_builder_loads').some((r) => r.eventId === 'old')).toBe(false);
+  });
+
+  it('gives each signed-in user their own hourly loads, apart from the signed-out pool', async () => {
+    const signedOut = Array.from({ length: SIGNED_OUT_LOADS_PER_HOUR }, (_, i) => ({ eventId: `e${i}`, meet: '', loadedAt: NOW - i }));
+    const ann = Array.from({ length: USER_LOADS_PER_HOUR - 1 }, (_, i) => ({ eventId: `a${i}`, meet: '', loadedAt: NOW - i, userId: 'ann' }));
+    const { as, rows } = server({ schedule_builder_loads: [...signedOut, ...ann] });
+    expect(await as(null)(claimLoad, { eventId: 'ann last', userId: 'ann' })).toEqual({ claim: expect.any(String) });
+    expect(await failure(as(null)(claimLoad, { eventId: 'ann over', userId: 'ann' }))).toEqual({
+      status: 429,
+      error: `you can load ${USER_LOADS_PER_HOUR} meets an hour; try again later`,
+      max: USER_LOADS_PER_HOUR,
+    });
+    expect(await as(null)(claimLoad, { eventId: 'bob first', userId: 'bob' })).toEqual({ claim: expect.any(String) });
+    expect(rows('schedule_builder_loads').filter((r) => r.userId === 'ann')).toHaveLength(USER_LOADS_PER_HOUR);
+  });
+
+  it('gives back an unfinished claim, but keeps a finished load', async () => {
+    const { as, rows } = server();
+    const open = claimOf(await as(null)(claimLoad, { eventId: 'open' }));
+    const done = claimOf(await as(null)(claimLoad, { eventId: 'done' }));
+    await as(null)(finishLoad, { claim: done, meet: MEET });
+    await as(null)(releaseLoad, { claim: open });
+    await as(null)(releaseLoad, { claim: done });
+    expect(rows('schedule_builder_loads').map((r) => r.eventId)).toEqual(['done']);
   });
 });
 
@@ -284,6 +311,7 @@ describe('load', () => {
   const functions: Record<string, unknown> = {
     'scheduleBuilder:claimLoad': claimLoad,
     'scheduleBuilder:finishLoad': finishLoad,
+    'scheduleBuilder:releaseLoad': releaseLoad,
     'scheduleBuilder:claimSearch': claimSearch,
     'scrapers/queries:entriesMeet': entriesMeet,
     'ingest:upsertMeets': upsertMeets,
@@ -292,14 +320,14 @@ describe('load', () => {
     'ingest:recordSport80Entrants': recordSport80Entrants,
   };
 
-  function actionServer(seed: Record<string, Record<string, unknown>[]> = {}) {
+  function actionServer(seed: Record<string, Record<string, unknown>[]> = {}, identity: Record<string, unknown> | null = null) {
     const store = fakeMutationCtx(seed);
     const run = (fn: unknown, args: Args) => {
       const registered = functions[getFunctionName(fn as never)];
       if (!registered) throw new Error(`no test handler for ${getFunctionName(fn as never)}`);
       return handlerOf<Args>(registered)(store.ctx, args);
     };
-    const ctx = { ...store.ctx, runQuery: run, runMutation: run };
+    const ctx = { ...store.ctx, auth: { getUserIdentity: async () => identity }, runQuery: run, runMutation: run };
     return { ...store, load: (url: string) => handlerOf<Args>(load)(ctx, { url }), search: (query: string) => handlerOf<Args>(search)(ctx, { query }) };
   }
 
@@ -420,12 +448,12 @@ describe('load', () => {
   describe('within its time budget', () => {
     afterEach(() => jest.useRealTimers());
 
-    it(`answers 504 once Sport80 has taken ${LOAD_BUDGET_MS / 1000} seconds, leaving the claim open for the next try`, async () => {
+    it(`answers 504 once Sport80 has taken ${LOAD_BUDGET_MS / 1000} seconds, giving back its claim for the next try`, async () => {
       withMovingClock();
       fetchEntriesMeetMock.mockReturnValueOnce(new Promise(() => {}));
       const store = actionServer();
       expect(await afterTheBudget(store.load(URL), LOAD_BUDGET_MS)).toEqual(SLOW);
-      expect(store.rows('schedule_builder_loads').map((row) => row.meet)).toEqual(['']);
+      expect(store.rows('schedule_builder_loads')).toEqual([]);
       jest.useRealTimers();
       expect(await store.load(URL)).toMatchObject({ meet: 'Turkey Cup', refreshed: true });
     });
@@ -445,6 +473,30 @@ describe('load', () => {
       fetchWidgetPageMock.mockReset().mockReturnValueOnce(new Promise(() => {}));
       expect(await afterTheBudget(actionServer().search('Turkey Cup'), SEARCH_BUDGET_MS)).toEqual(SLOW);
     });
+  });
+
+  it('gives back the claim of a failed load, so made-up events use up no loads', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    fetchWidgetPageMock.mockResolvedValue({ total: 0, data: [] });
+    const store = actionServer();
+    for (let i = 0; i <= SIGNED_OUT_LOADS_PER_HOUR; i++) {
+      expect(await failure(store.load(`https://usaweightlifting.sport80.com/public/events/9${i}`))).toMatchObject({ status: 422 });
+    }
+    expect(store.rows('schedule_builder_loads')).toEqual([]);
+  });
+
+  it("records a signed-in caller's load under their Clerk user, and a MeetCal token's in the signed-out pool", async () => {
+    const clerk = actionServer({}, { subject: 'ann', issuer: 'https://clerk.meetcal.app' });
+    await clerk.load(URL);
+    expect(clerk.rows('schedule_builder_loads').map((r) => r.userId)).toEqual(['ann']);
+    process.env.CONVEX_SITE_URL = 'https://site.example';
+    try {
+      const cli = actionServer({}, { subject: 'bob', issuer: 'https://site.example' });
+      await cli.load(URL);
+      expect(cli.rows('schedule_builder_loads').map((r) => r.userId)).toEqual([undefined]);
+    } finally {
+      delete process.env.CONVEX_SITE_URL;
+    }
   });
 
   it('answers 502 when Sport80 does not answer, and lets the next try load', async () => {
@@ -473,9 +525,13 @@ describe('search', () => {
   const pages = (total: number, rows: unknown[][]) =>
     fetchWidgetPageMock.mockReset().mockImplementation(async (url) => ({ total, data: rows[Number(new URL(url).searchParams.get('p'))] ?? [] }));
 
-  function searchServer(seed: Record<string, Record<string, unknown>[]> = {}) {
+  function searchServer(seed: Record<string, Record<string, unknown>[]> = {}, identity: Record<string, unknown> | null = null) {
     const store = fakeMutationCtx(seed);
-    const ctx = { ...store.ctx, runMutation: (_fn: unknown, args: Args) => handlerOf<Args>(claimSearch)(store.ctx, args) };
+    const ctx = {
+      ...store.ctx,
+      auth: { getUserIdentity: async () => identity },
+      runMutation: (_fn: unknown, args: Args) => handlerOf<Args>(claimSearch)(store.ctx, args),
+    };
     return { ...store, search: (query: string) => handlerOf<Args>(search)(ctx, { query }) };
   }
 
@@ -548,18 +604,32 @@ describe('search', () => {
     expect(await searchServer().search('x'.repeat(MAX_SEARCH_LENGTH))).toEqual({ results: [], truncated: false });
   });
 
-  it(`caps searches at ${MAX_SEARCHES_PER_HOUR} an hour across everyone, and prunes day-old rows`, async () => {
+  it(`caps signed-out searches at ${SIGNED_OUT_SEARCHES_PER_HOUR} an hour in one shared pool, and prunes day-old rows`, async () => {
     pages(0, [[]]);
-    const recent = Array.from({ length: MAX_SEARCHES_PER_HOUR - 1 }, (_, i) => ({ searchedAt: NOW - i }));
+    const recent = Array.from({ length: SIGNED_OUT_SEARCHES_PER_HOUR - 1 }, (_, i) => ({ searchedAt: NOW - i }));
     const store = searchServer({ schedule_builder_searches: [{ searchedAt: NOW - 2 * 24 * 60 * 60 * 1000 }, ...recent] });
     expect(await store.search('Turkey')).toEqual({ results: [], truncated: false });
     expect(await failure(store.search('Turkey'))).toEqual({
       status: 429,
-      error: 'MeetCal is searching Sport80 a lot right now; try again in a few minutes',
-      max: MAX_SEARCHES_PER_HOUR,
+      error: 'MeetCal is searching Sport80 a lot right now; sign in or try again in a few minutes',
+      max: SIGNED_OUT_SEARCHES_PER_HOUR,
     });
-    expect(store.rows('schedule_builder_searches')).toHaveLength(MAX_SEARCHES_PER_HOUR);
+    expect(store.rows('schedule_builder_searches')).toHaveLength(SIGNED_OUT_SEARCHES_PER_HOUR);
     expect(fetchWidgetPageMock).toHaveBeenCalledTimes(1);
+  });
+
+  it(`gives a signed-in user ${USER_SEARCHES_PER_HOUR} searches an hour of their own, even when the signed-out pool is spent`, async () => {
+    pages(0, [[]]);
+    const signedOut = Array.from({ length: SIGNED_OUT_SEARCHES_PER_HOUR }, (_, i) => ({ searchedAt: NOW - i }));
+    const ann = Array.from({ length: USER_SEARCHES_PER_HOUR - 1 }, (_, i) => ({ searchedAt: NOW - i, userId: 'ann' }));
+    const store = searchServer({ schedule_builder_searches: [...signedOut, ...ann] }, { subject: 'ann', issuer: 'https://clerk.meetcal.app' });
+    expect(await store.search('Turkey')).toEqual({ results: [], truncated: false });
+    expect(await failure(store.search('Turkey'))).toEqual({
+      status: 429,
+      error: `you can search Sport80 ${USER_SEARCHES_PER_HOUR} times an hour; try again later`,
+      max: USER_SEARCHES_PER_HOUR,
+    });
+    expect(await failure(searchServer({ schedule_builder_searches: signedOut }).search('Turkey'))).toMatchObject({ status: 429 });
   });
 
   it('answers 502 when Sport80 fails or answers something else', async () => {

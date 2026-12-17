@@ -239,15 +239,34 @@ fn args_of(function: &str, args: impl Serialize) -> Result<Value> {
     serde_json::to_value(args).map_err(|error| user_error(function, UNREACHABLE_MESSAGE, error))
 }
 
+async fn call_within<T: DeserializeOwned>(
+    endpoint: Endpoint,
+    function: &str,
+    args: impl Serialize,
+    token: Option<&str>,
+    timeout: Duration,
+) -> Result<T> {
+    let args = args_of(function, args)?;
+    let response = post_within(endpoint, function, &args, token, timeout).await?;
+    read_builder_answer(function, response)
+}
+
 async fn public_call<T: DeserializeOwned>(
     endpoint: Endpoint,
     function: &str,
     args: impl Serialize,
     timeout: Duration,
 ) -> Result<T> {
-    let args = args_of(function, args)?;
-    let response = post_within(endpoint, function, &args, None, timeout).await?;
-    read_builder_answer(function, response)
+    call_within(endpoint, function, args, None, timeout).await
+}
+
+async fn sport80_call<T: DeserializeOwned>(
+    function: &str,
+    args: impl Serialize,
+    timeout: Duration,
+) -> Result<T> {
+    let token = crate::auth::session_token().await;
+    call_within(Endpoint::Action, function, args, token.as_deref(), timeout).await
 }
 
 async fn signed_in_call<T: DeserializeOwned>(
@@ -264,18 +283,11 @@ async fn signed_in_call<T: DeserializeOwned>(
 }
 
 pub(crate) async fn load_builder_meet(url: &str) -> Result<LoadedMeet> {
-    public_call(
-        Endpoint::Action,
-        BUILDER_LOAD,
-        json!({ "url": url }),
-        SPORT80_LOAD_TIMEOUT,
-    )
-    .await
+    sport80_call(BUILDER_LOAD, json!({ "url": url }), SPORT80_LOAD_TIMEOUT).await
 }
 
 pub(crate) async fn search_builder_meets(query: &str) -> Result<MeetMatches> {
-    public_call(
-        Endpoint::Action,
+    sport80_call(
         BUILDER_SEARCH,
         json!({ "query": query }),
         SPORT80_SEARCH_TIMEOUT,
