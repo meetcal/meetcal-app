@@ -15,7 +15,7 @@ use crate::utils::athletes::histories;
 use crate::utils::backend::{queries, query_each};
 use crate::utils::format::us_date;
 use crate::utils::lifters::counted_key;
-use crate::utils::meet_names::{equivalent_meets, year_of};
+use crate::utils::meet_names::{FoldedMeet, year_of};
 use crate::utils::names::{NameKind, not_found};
 use crate::utils::output::{self, Report};
 use crate::utils::stats::{
@@ -178,8 +178,13 @@ async fn medals_by_year(
     Ok(medals)
 }
 
-pub(crate) fn members_by_meet(memberships: &[ClubMembership]) -> HashMap<&str, Vec<&str>> {
-    let mut registered: HashMap<&str, Vec<&str>> = HashMap::new();
+pub(crate) struct RegisteredMeet<'a> {
+    meet: FoldedMeet,
+    members: Vec<&'a str>,
+}
+
+pub(crate) fn members_by_meet(memberships: &[ClubMembership]) -> Vec<RegisteredMeet<'_>> {
+    let mut registered: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for membership in memberships {
         registered
             .entry(membership.meet.as_str())
@@ -187,24 +192,24 @@ pub(crate) fn members_by_meet(memberships: &[ClubMembership]) -> HashMap<&str, V
             .push(membership.name.as_str());
     }
     registered
+        .into_iter()
+        .map(|(meet, members)| RegisteredMeet {
+            meet: FoldedMeet::new(meet),
+            members,
+        })
+        .collect()
 }
 
-pub(crate) fn members_at(
-    registered: &HashMap<&str, Vec<&str>>,
-    spellings: &[String],
-) -> Vec<String> {
-    let mut meets: Vec<&&str> = registered
-        .keys()
+pub(crate) fn members_at(registered: &[RegisteredMeet], spellings: &[String]) -> Vec<String> {
+    let spellings: Vec<FoldedMeet> = spellings.iter().map(|meet| FoldedMeet::new(meet)).collect();
+    registered
+        .iter()
         .filter(|registration| {
             spellings
                 .iter()
-                .any(|meet| equivalent_meets(registration, meet))
+                .any(|meet| registration.meet.registration_covers(meet))
         })
-        .collect();
-    meets.sort();
-    meets
-        .into_iter()
-        .flat_map(|meet| registered[*meet].iter().map(|name| name.to_string()))
+        .flat_map(|registration| registration.members.iter().map(|name| name.to_string()))
         .collect()
 }
 
