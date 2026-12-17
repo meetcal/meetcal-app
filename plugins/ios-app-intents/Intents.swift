@@ -252,7 +252,7 @@ struct WhenIsAthleteLiftingIntent: AppIntent {
             dialog: "\(answer.spoken)",
             view: SnippetListView(
                 title: athlete.name,
-                subtitle: "Next \(MeetCalAPI.upcomingEntryDays) Days",
+                subtitle: nil,
                 rows: answer.rows,
                 emptyMessage: "No upcoming entries",
                 systemImage: "clock"

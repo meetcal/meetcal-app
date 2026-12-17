@@ -48,7 +48,7 @@ struct AthleteQuery: EntityStringQuery {
         let meet = SharedStore.selectedMeet
         var onStartList: [AthleteEntity] = []
         if !meet.isEmpty {
-            onStartList = Self.uniqueAthletes(try await MeetCalAPI.shared.athletes(meet: meet))
+            onStartList = Self.uniqueAthletes((try? await MeetCalAPI.shared.athletes(meet: meet)) ?? [])
         }
         let byID = Dictionary(onStartList.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return identifiers.compactMap { id in
@@ -71,11 +71,14 @@ struct AthleteQuery: EntityStringQuery {
     }
 
     static func sameName(_ lhs: String, _ rhs: String) -> Bool {
-        let fold = { (name: String) in
-            name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-                .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-        }
-        return fold(lhs) == fold(rhs)
+        normalizedName(lhs) == normalizedName(rhs)
+    }
+
+    static func normalizedName(_ name: String) -> String {
+        name.precomposedStringWithCanonicalMapping
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+            .lowercased()
     }
 
     static func matches(_ string: String) async throws -> [AthleteEntity] {
@@ -161,13 +164,14 @@ struct SessionQuery: EntityStringQuery {
         let rows = try await MeetCalAPI.shared.schedule(meet: meet)
         let timeZone = await details?.time_zone
         var firstRows: [String: APIScheduleRow] = [:]
-        var weightClasses: [String: String] = [:]
+        var weightClasses: [String: [String]] = [:]
         for row in rows {
             let key = makeID(meet: meet, sessionNumber: row.session_id, platform: row.platform)
             if firstRows[key] == nil { firstRows[key] = row }
-            let joined = weightClasses[key]
-            if let joined, joined.contains(row.weight_class) { continue }
-            weightClasses[key] = joined.map { $0 + ", " + row.weight_class } ?? row.weight_class
+            let listed = weightClasses[key, default: []]
+            if !listed.contains(row.weight_class) {
+                weightClasses[key] = listed + [row.weight_class]
+            }
         }
         let grouped = firstRows.map { key, row in
             SessionEntity(
@@ -175,7 +179,7 @@ struct SessionQuery: EntityStringQuery {
                 meet: meet,
                 sessionNumber: row.session_id,
                 platform: row.platform,
-                weightClass: weightClasses[key],
+                weightClass: weightClasses[key]?.joined(separator: ", "),
                 startTime: APITimeFormat.display(row.start_time),
                 weighInTime: row.weigh_in_time.map(APITimeFormat.display),
                 date: row.date,
