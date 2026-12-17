@@ -8,10 +8,8 @@ import {
   deleteUnmaintainedWsoRecords,
   duplicateMeetNames,
   normalizeAthleteGenders,
-  mainResultDate,
+  eventDateOutliers,
   normalizeReferenceCasing,
-  outlierResultDates,
-  outlierResultRows,
   redateEventResults,
   resultDateOutliers,
   resultDatePage,
@@ -19,6 +17,7 @@ import {
   suspectResultDates,
 } from '../convex/migrations';
 import { itemAt } from '../convex/lib/json';
+import { isOutlierResultDate, mainResultDate, resultDateClusters, spansSeveralMeets } from '../convex/lib/resultDates';
 
 type Row = Record<string, unknown>;
 type Paged = { cursor?: string | null; [key: string]: unknown };
@@ -402,52 +401,84 @@ describe('redateEventResults and resultDateProblems (#402)', () => {
 
 describe('resultDateOutliers (#669)', () => {
   const actionCtx = (store: ReturnType<typeof fakeMutationCtx>) => {
-    const queries: Record<string, unknown> = { 'migrations:resultDatePage': resultDatePage, 'migrations:outlierResultRows': outlierResultRows };
+    const queries: Record<string, unknown> = { 'migrations:resultDatePage': resultDatePage, 'migrations:eventDateOutliers': eventDateOutliers };
     return { runQuery: (ref: unknown, args: unknown) => handlerOf(queries[getFunctionName(ref as never)])(store.ctx, args) };
   };
+  const wintah = (name: string, date: string, total: number) => result(name, '6706', { meet: 'Wicked Wintah Warmah', date, total, age: "Open Men's 89kg" });
+  const row = (name: string, date: string, total: number) => ({ id: expect.any(String), name, date, division: "Open Men's 89kg", total });
 
-  it("takes the date most of an event's results hold, the later on a tie, never the undated placeholder", () => {
-    expect(mainResultDate({ '2024-01-20': 30, '2024-05-11': 11 })).toBe('2024-01-20');
-    expect(mainResultDate({ '2024-01-20': 5, '2024-01-21': 5 })).toBe('2024-01-21');
-    expect(mainResultDate({ '1970-01-01': 40, '2024-01-20': 2 })).toBe('2024-01-20');
-    expect(mainResultDate({ '1970-01-01': 40 })).toBeNull();
+  it('flags an event whose dated results span over 45 days or hold an impossible date, never a meet\'s own days or an undated result', () => {
+    expect(spansSeveralMeets({ '2024-01-20': 30, '2024-01-21': 25, '2024-03-05': 1 })).toBe(false);
+    expect(spansSeveralMeets({ '2023-12-10': 1, '2024-01-20': 30, '2024-02-28': 1 })).toBe(true);
+    expect(spansSeveralMeets({ '2024-01-20': 30, '1970-01-01': 4 })).toBe(false);
+    expect(spansSeveralMeets({ '2024-01-20': 30, '2024-13-40': 1 })).toBe(true);
+    expect(spansSeveralMeets({})).toBe(false);
   });
 
-  it("flags dates over 45 days from the event's main date and impossible ones, never a meet's own days or an undated result", () => {
-    expect(outlierResultDates({ '2024-01-20': 30, '2024-01-21': 25, '2024-03-05': 1, '2024-03-06': 1 })).toEqual(['2024-03-06']);
-    expect(outlierResultDates({ '2024-01-20': 30, '2024-05-11': 11, '1905-01-20': 1, '1970-01-01': 3, '2024-13-40': 1 })).toEqual(['1905-01-20', '2024-05-11', '2024-13-40']);
-    expect(outlierResultDates({ '2024-01-20': 30 })).toEqual([]);
+  it('groups dates no more than 45 days apart into one cluster', () => {
+    expect(resultDateClusters({ '2025-01-18': 29, '2024-05-11': 39, '2024-05-12': 2, '1905-01-20': 1, '1970-01-01': 3 })).toEqual([
+      { first: '1905-01-20', last: '1905-01-20', rows: 1 },
+      { first: '2024-05-11', last: '2024-05-12', rows: 41 },
+      { first: '2025-01-18', last: '2025-01-18', rows: 29 },
+    ]);
   });
 
-  it('lists each outlier row of each event and meet, and reads nothing it does not report', async () => {
-    const wintah = (name: string, date: string, total: number) => result(name, '6706', { meet: 'Wicked Wintah Warmah', date, total, age: "Open Men's 89kg" });
+  it("measures from the meet's stored end date, else the last day of its largest cluster, the later on a tie", () => {
+    const clusters = [
+      { first: '2024-05-11', last: '2024-05-11', rows: 39 },
+      { first: '2025-01-17', last: '2025-01-18', rows: 29 },
+    ];
+    expect(mainResultDate(clusters, '2025-01-18')).toBe('2025-01-18');
+    expect(mainResultDate(clusters, null)).toBe('2024-05-11');
+    expect(mainResultDate([{ ...clusters[0]!, rows: 29 }, clusters[1]!], null)).toBe('2025-01-18');
+    expect(mainResultDate([], null)).toBeNull();
+    expect(isOutlierResultDate('2025-03-05', '2025-01-18')).toBe(true);
+    expect(isOutlierResultDate('2025-03-04', '2025-01-18')).toBe(false);
+    expect(isOutlierResultDate('1970-01-01', '2025-01-18')).toBe(false);
+    expect(isOutlierResultDate('2024-13-40', null)).toBe(true);
+  });
+
+  it("lists every row away from the meet's stored date even when they outnumber its own, and writes nothing", async () => {
     const store = fakeMutationCtx({
+      meets: [{ name: 'Wicked Wintah Warmah', startDate: '2025-01-18', endDate: '2025-01-18' }],
       lifting_results: [
-        ...['A', 'B', 'C'].map((n) => wintah(`Jan ${n}`, '2024-01-20', 200)),
-        wintah('May One', '2024-05-11', 210),
-        wintah('May Two', '2024-05-11', 220),
+        ...['A', 'B'].map((n) => wintah(`Jan ${n}`, '2025-01-18', 200)),
+        ...['A', 'B', 'C'].map((n) => wintah(`May ${n}`, '2024-05-11', 210)),
         wintah('Old Timer', '1905-01-20', 150),
+        wintah('No Date', '1970-01-01', 120),
         result('Other Edition', '6706', { meet: 'Wicked Wintah Warmah 2023', date: '2023-01-21' }),
         result('Clean Meet', '7000', { meet: 'Spring Open', date: '2024-04-01' }),
       ],
     });
-    const before = store.rows('lifting_results').map((row) => ({ ...row }));
-    const found = await handlerOf<Record<string, never>, unknown[]>(resultDateOutliers)(actionCtx(store), {});
-    expect(found).toEqual([
+    const before = store.rows('lifting_results').map((r) => ({ ...r }));
+    expect(await handlerOf<Record<string, never>, unknown[]>(resultDateOutliers)(actionCtx(store), {})).toEqual([
       {
         eventId: '6706',
         meet: 'Wicked Wintah Warmah',
-        rows: 6,
-        mainDate: '2024-01-20',
-        outliers: [
-          { id: expect.any(String), name: 'Old Timer', date: '1905-01-20', division: "Open Men's 89kg", total: 150 },
-          { id: expect.any(String), name: 'May One', date: '2024-05-11', division: "Open Men's 89kg", total: 210 },
-          { id: expect.any(String), name: 'May Two', date: '2024-05-11', division: "Open Men's 89kg", total: 220 },
+        rows: 7,
+        meetDate: '2025-01-18',
+        mainDate: '2025-01-18',
+        clusters: [
+          { first: '1905-01-20', last: '1905-01-20', rows: 1 },
+          { first: '2024-05-11', last: '2024-05-11', rows: 3 },
+          { first: '2025-01-18', last: '2025-01-18', rows: 2 },
         ],
+        outliers: [row('Old Timer', '1905-01-20', 150), row('May A', '2024-05-11', 210), row('May B', '2024-05-11', 210), row('May C', '2024-05-11', 210)],
       },
     ]);
     expect(store.rows('lifting_results')).toEqual(before);
     expect(store.rows('view_hints')).toEqual([]);
+  });
+
+  it("falls back to the largest cluster for a legacy meet with no stored dates", async () => {
+    const store = fakeMutationCtx({
+      lifting_results: [...['A', 'B', 'C'].map((n) => wintah(`Jan ${n}`, '2025-01-18', 200)), wintah('May A', '2024-05-11', 210)],
+    });
+    expect(await handlerOf<{ eventId: string; meet: string }, unknown>(eventDateOutliers)(store.ctx, { eventId: '6706', meet: 'Wicked Wintah Warmah' })).toMatchObject({
+      meetDate: null,
+      mainDate: '2025-01-18',
+      outliers: [row('May A', '2024-05-11', 210)],
+    });
   });
 
   it('still lists the events whose results carry about one date per lifter', async () => {

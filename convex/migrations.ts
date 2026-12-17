@@ -10,9 +10,8 @@ import { isPlaceholderMemberId, ONE_OFF_MEMBER_ID } from './lib/memberIds';
 import { normalizeName } from './lib/names';
 import { normalizeAgeCategory, normalizeGender } from './lib/normalize';
 import { canonicalMeetDate, isValidIsoDate } from './lib/validation';
-import { daysBetween } from './lib/dates';
-import { SAME_MEET_TOLERANCE_DAYS } from './lib/lifters';
-import { isDatedResult, UNDATED_RESULT_DATE } from './lib/results';
+import { isOutlierResultDate, mainResultDate, resultDateClusters, spansSeveralMeets, type DateCluster } from './lib/resultDates';
+import { meetByName } from './lib/meetData';
 import { compareBytes } from './lib/sort';
 import { isMaintainedWso } from './lib/wsoSources';
 import { writeHistories } from './lib/history';
@@ -538,50 +537,48 @@ export const resultDateProblems = internalAction({
       }),
 });
 
-export function mainResultDate(dates: Record<string, number>): string | null {
-  let main: string | null = null;
-  for (const [date, n] of Object.entries(dates)) {
-    if (!isDatedResult(date)) continue;
-    const best = main === null ? 0 : (dates[main] ?? 0);
-    if (n > best || (n === best && main !== null && date > main)) main = date;
-  }
-  return main;
-}
-
-export function outlierResultDates(dates: Record<string, number>): string[] {
-  const main = mainResultDate(dates);
-  return Object.keys(dates)
-    .filter((date) => date !== UNDATED_RESULT_DATE && (!isValidIsoDate(date) || (main !== null && daysBetween(date, main) > SAME_MEET_TOLERANCE_DAYS)))
-    .sort();
-}
-
 type OutlierRow = { id: Id<'lifting_results'>; name: string; date: string; division: string | null; total: number | null };
 
-export const outlierResultRows = internalQuery({
-  args: { eventId: v.string(), meet: v.string(), dates: v.array(v.string()) },
-  handler: async (ctx, { eventId, meet, dates }): Promise<OutlierRow[]> => {
-    const wanted = new Set(dates);
-    const rows = await readAll(
-      ctx.db.query('lifting_results').withIndex('by_event_and_name', (q) => q.eq('eventId', eventId)),
-      EVENT_RESULTS_MAX,
-      'results of one event',
-    );
-    return rows
-      .filter((row) => row.meet === meet && wanted.has(row.date))
+type EventDateOutliers = {
+  eventId: string;
+  meet: string;
+  rows: number;
+  meetDate: string | null;
+  mainDate: string | null;
+  clusters: DateCluster[];
+  outliers: OutlierRow[];
+};
+
+export const eventDateOutliers = internalQuery({
+  args: { eventId: v.string(), meet: v.string() },
+  handler: async (ctx, { eventId, meet }): Promise<EventDateOutliers> => {
+    const rows = (
+      await readAll(
+        ctx.db.query('lifting_results').withIndex('by_event_and_name', (q) => q.eq('eventId', eventId)),
+        EVENT_RESULTS_MAX,
+        'results of one event',
+      )
+    ).filter((row) => row.meet === meet);
+    const dates: Record<string, number> = {};
+    for (const row of rows) dates[row.date] = (dates[row.date] ?? 0) + 1;
+    const clusters = resultDateClusters(dates);
+    const meetDate = (await meetByName(ctx, meet))?.endDate ?? null;
+    const mainDate = mainResultDate(clusters, meetDate);
+    const outliers = rows
+      .filter((row) => isOutlierResultDate(row.date, mainDate))
       .map((row) => ({ id: row._id, name: row.name, date: row.date, division: row.age ?? null, total: row.total ?? null }))
-      .sort((a, b) => compareBytes(a.date, b.date) || compareBytes(a.name, b.name));
+      .sort((x, y) => compareBytes(x.date, y.date) || compareBytes(x.name, y.name));
+    return { eventId, meet, rows: rows.length, meetDate, mainDate, clusters, outliers };
   },
 });
 
 export const resultDateOutliers = internalAction({
   args: {},
-  handler: async (ctx): Promise<{ eventId: string; meet: string; rows: number; mainDate: string | null; outliers: OutlierRow[] }[]> => {
-    const found = [];
+  handler: async (ctx): Promise<EventDateOutliers[]> => {
+    const found: EventDateOutliers[] = [];
     for (const { eventId, meet, dates } of await eventDateGroups(ctx)) {
-      const outlierDates = outlierResultDates(dates);
-      if (outlierDates.length === 0) continue;
-      const outliers: OutlierRow[] = await ctx.runQuery(internal.migrations.outlierResultRows, { eventId, meet, dates: outlierDates });
-      found.push({ eventId, meet, rows: rowCount(dates), mainDate: mainResultDate(dates), outliers });
+      if (!spansSeveralMeets(dates)) continue;
+      found.push(await ctx.runQuery(internal.migrations.eventDateOutliers, { eventId, meet }));
     }
     return found;
   },
