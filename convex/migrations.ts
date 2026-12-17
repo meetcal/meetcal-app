@@ -10,6 +10,7 @@ import { isPlaceholderMemberId, ONE_OFF_MEMBER_ID } from './lib/memberIds';
 import { normalizeName } from './lib/names';
 import { normalizeAgeCategory, normalizeGender } from './lib/normalize';
 import { canonicalMeetDate, isValidIsoDate } from './lib/validation';
+import { meetsNamed } from './lib/meetData';
 import { eventDateReport, spansSeveralMeets, type EventDateOutliers, type ResultDateOutliers } from './lib/resultDates';
 import { errorMessage } from './lib/errors';
 import { compareBytes } from './lib/sort';
@@ -550,9 +551,7 @@ export const eventDateOutliers = internalQuery({
       .filter((row) => row.meet === meet)
       .map((row) => ({ id: row._id, name: row.name, date: row.date, division: row.age ?? null, total: row.total ?? null }))
       .sort((x, y) => compareBytes(x.name, y.name));
-    const stored = (
-      await readAll(ctx.db.query('meets').withIndex('by_name', (q) => q.eq('name', meet)), MEETS_OF_ONE_NAME_MAX, 'meets of one name')
-    ).map(({ startDate, endDate }) => ({ startDate, endDate }));
+    const stored = (await meetsNamed(ctx, meet, MEETS_OF_ONE_NAME_MAX)).map(({ startDate, endDate }) => ({ startDate, endDate }));
     return eventDateReport(eventId, meet, rows, stored);
   },
 });
