@@ -37,9 +37,12 @@ const MANY_DATES = 5;
 
 const rowCount = (dates: Record<string, number>) => Object.values(dates).reduce((sum, n) => sum + n, 0);
 
+export function suspectDateCounts(days: number, rows: number): boolean {
+  return days >= MANY_DATES && days * 3 >= rows;
+}
+
 export function suspectResultDates(dates: Record<string, number>): boolean {
-  const days = Object.keys(dates).length;
-  return days >= MANY_DATES && days * 3 >= rowCount(dates);
+  return suspectDateCounts(Object.keys(dates).length, rowCount(dates));
 }
 
 async function eventDateGroups(ctx: ActionCtx): Promise<EventDates[]> {

@@ -1,7 +1,7 @@
 import { getFunctionName } from 'convex/server';
 import { fakeMutationCtx, handlerOf } from './fakeDb';
 import { JOBS } from '../convex/cronJobs';
-import { eventDateOutliers, health, resultDatePage } from '../convex/resultDateChecks';
+import { eventDateOutliers, health, resultDatePage, suspectDateCounts } from '../convex/resultDateChecks';
 import { describeFailure } from '../convex/lib/cronAlerts';
 import { ACCEPTED_RESULT_DATES } from '../convex/lib/resultDateBaseline';
 import { reviewResultDates, resultDateSource, type ResultDateProblem } from '../convex/lib/resultDateReview';
@@ -89,7 +89,7 @@ describe('reviewResultDates (#669)', () => {
       expect(new Set(keys).size).toBe(keys.length);
     }
     expect(ACCEPTED_RESULT_DATES.outliers.every((entry) => entry.flaggedRows > 0)).toBe(true);
-    expect(ACCEPTED_RESULT_DATES.problems.every((entry) => entry.dates > 0 && entry.rows >= entry.dates / 3)).toBe(true);
+    expect(ACCEPTED_RESULT_DATES.problems.filter((entry) => !suspectDateCounts(entry.dates, entry.rows))).toEqual([]);
   });
 });
 
