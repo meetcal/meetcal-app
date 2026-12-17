@@ -504,10 +504,11 @@ export const resultDatePage = internalQuery({
 
 const MANY_DATES = 5;
 
+const rowCount = (dates: Record<string, number>) => Object.values(dates).reduce((sum, n) => sum + n, 0);
+
 export function suspectResultDates(dates: Record<string, number>): boolean {
-  const counts = Object.values(dates);
-  const rows = counts.reduce((sum, n) => sum + n, 0);
-  return counts.length >= MANY_DATES && counts.length * 3 >= rows;
+  const days = Object.keys(dates).length;
+  return days >= MANY_DATES && days * 3 >= rowCount(dates);
 }
 
 async function eventDateGroups(ctx: ActionCtx): Promise<EventDates[]> {
@@ -525,8 +526,6 @@ async function eventDateGroups(ctx: ActionCtx): Promise<EventDates[]> {
     cursor = page.cursor;
   }
 }
-
-const rowCount = (dates: Record<string, number>) => Object.values(dates).reduce((sum, n) => sum + n, 0);
 
 export const resultDateProblems = internalAction({
   args: {},
