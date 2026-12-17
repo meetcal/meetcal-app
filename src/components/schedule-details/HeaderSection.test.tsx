@@ -167,7 +167,7 @@ describe("HeaderSection Add to Calendar", () => {
           meet: "Selected Open",
         }),
       ],
-      { confirm: false, systemEditor: true },
+      { confirm: false },
     );
   });
 

@@ -14,6 +14,9 @@ import { devLog } from "@/lib/logger";
 import { createSessionDetailsDeepLink } from "@/utils/deepLinks";
 import { resolvedMeetTimeZone } from "@/utils/timezone";
 import { makeLookupKey } from "@/utils/session";
+import { hasCalendarTimes } from "@/lib/calendar-export";
+import { platformSessionTimes } from "@/lib/schedule-lookup";
+import type { Schedule } from "@/types/schedule";
 
 export async function requestCalendarPermissions(): Promise<boolean> {
   const currentPermissions = await Calendar.getCalendarPermissionsAsync();
@@ -211,15 +214,6 @@ function mapCalendarError(error: unknown): CalendarError {
     );
   }
 
-  if (
-    error instanceof Error &&
-    error.message === "android_system_calendar_ui_unavailable"
-  ) {
-    return new CalendarError(
-      "Could not open the Android calendar app. Please choose a default calendar and try again.",
-    );
-  }
-
   const errorMessage = Platform.select({
     ios: "Could not add events to calendar. Please try again.",
     android:
@@ -307,7 +301,20 @@ export function calendarEventKey(
   session: Pick<CalendarSession, "meet" | "sessionNumber" | "platform">,
   calendarId: string,
 ): string {
-  return `${calendarId}|${session.meet}|${makeLookupKey(session.sessionNumber, session.platform)}`;
+  return `${calendarId}${sessionKeySuffix(session.meet, makeLookupKey(session.sessionNumber, session.platform))}`;
+}
+
+function sessionKeySuffix(meet: MeetName, lookupKey: string): string {
+  return `|${meet}|${lookupKey}`;
+}
+
+function defaultCalendarEventId(
+  eventIds: Record<string, string>,
+  session: Pick<CalendarSession, "meet" | "sessionNumber" | "platform">,
+): string | undefined {
+  if (Platform.OS !== "ios") return undefined;
+  const suffix = sessionKeySuffix(session.meet, makeLookupKey(session.sessionNumber, session.platform));
+  return Object.entries(eventIds).find(([key]) => key.endsWith(suffix))?.[1];
 }
 
 let unpersistedEventIds: Record<string, string> = {};
@@ -386,7 +393,7 @@ async function writeCalendarEvents(
     try {
       const eventInput = await buildCalendarEventInput(session);
       const key = calendarEventKey(session, calendarId);
-      const existingId = eventIds[key];
+      const existingId = eventIds[key] ?? defaultCalendarEventId(eventIds, session);
       let updated = false;
       if (existingId && (await calendarEventExists(existingId))) {
         try {
@@ -419,6 +426,88 @@ async function writeCalendarEvents(
     throw mapCalendarError(firstError);
   }
   return result;
+}
+
+function weighInLine(notes: string): string | undefined {
+  return notes.split("\n").find((line) => line.startsWith("Weigh-in Time:"));
+}
+
+function eventMatchesSchedule(
+  event: { startDate: string | Date; notes?: string | null },
+  input: { startDate: Date; notes: string },
+): boolean {
+  return (
+    new Date(event.startDate).getTime() === input.startDate.getTime() &&
+    weighInLine(event.notes ?? "") === weighInLine(input.notes)
+  );
+}
+
+function trackedMeetEvents(eventIds: Record<string, string>, meet: MeetName): Map<string, string[]> {
+  const marker = `|${meet}|`;
+  const byLookupKey = new Map<string, string[]>();
+  for (const [key, eventId] of Object.entries(eventIds)) {
+    const at = key.indexOf(marker);
+    if (at < 0) continue;
+    const lookupKey = key.slice(at + marker.length);
+    byLookupKey.set(lookupKey, [...(byLookupKey.get(lookupKey) ?? []), eventId]);
+  }
+  return byLookupKey;
+}
+
+function scheduledCalendarSessions(meet: MeetName, schedule: Schedule): Map<string, CalendarSession> {
+  const sessions = new Map<string, CalendarSession>();
+  for (const day of schedule) {
+    for (const session of day.sessions) {
+      for (const platformInfo of session.platforms) {
+        const { startTime, weighInTime } = platformSessionTimes(session, platformInfo);
+        if (!hasCalendarTimes(day.fullDate, startTime)) continue;
+        sessions.set(makeLookupKey(session.number, platformInfo.platform), {
+          date: day.fullDate,
+          startTime,
+          weighInTime,
+          sessionNumber: String(session.number),
+          platform: platformInfo.platform,
+          weightClass: platformInfo.weightClass ?? "",
+          meet,
+        });
+      }
+    }
+  }
+  return sessions;
+}
+
+async function moveEventToSchedule(eventId: string, session: CalendarSession): Promise<boolean> {
+  const event = await Calendar.getEventAsync(eventId);
+  if (!event?.id) return false;
+  const input = await buildCalendarEventInput(session);
+  if (eventMatchesSchedule(event, input)) return false;
+  await Calendar.updateEventAsync(eventId, input);
+  return true;
+}
+
+async function refreshMeetEvents(meet: MeetName, schedule: Schedule): Promise<number> {
+  const tracked = trackedMeetEvents(await readCalendarEventIds(), meet);
+  if (tracked.size === 0) return 0;
+  const permission = await Calendar.getCalendarPermissionsAsync();
+  if (permission.status !== "granted") return 0;
+  const scheduled = scheduledCalendarSessions(meet, schedule);
+  let moved = 0;
+  for (const [lookupKey, eventIds] of tracked) {
+    const session = scheduled.get(lookupKey);
+    if (!session) continue;
+    for (const eventId of eventIds) {
+      try {
+        if (await moveEventToSchedule(eventId, session)) moved += 1;
+      } catch (error) {
+        console.warn("Calendar: could not move an event to its session's new time", error);
+      }
+    }
+  }
+  return moved;
+}
+
+export function refreshCalendarEvents(meet: MeetName, schedule: Schedule): Promise<number> {
+  return calendarWritesOneAtATime(() => refreshMeetEvents(meet, schedule));
 }
 
 export function describeCalendarWrite(
@@ -457,36 +546,6 @@ export function describeCalendarWrite(
     type: result.failed > 0 ? "error" : "info",
     message: [`Added ${written} of ${plural(requested)} to ${destination}.`, ...reasons].join(" "),
   };
-}
-
-export async function createCalendarEventWithSystemUI(
-  session: CalendarSession,
-): Promise<void> {
-  try {
-    if (Platform.OS !== "android") {
-      const calendarId = await getIosDefaultCalendarId();
-      await createCalendarEventsToCalendar([session], calendarId);
-      return;
-    }
-
-    const eventInput = await buildCalendarEventInput(session);
-    await Calendar.createEventInCalendarAsync(eventInput, {
-      startNewActivityTask: false,
-    });
-  } catch (error) {
-    console.error("Calendar: failed to open system calendar UI", error);
-
-    if (
-      error instanceof Error &&
-      error.message.includes("createEventInCalendarAsync")
-    ) {
-      throw mapCalendarError(
-        new Error("android_system_calendar_ui_unavailable"),
-      );
-    }
-
-    throw mapCalendarError(error);
-  }
 }
 
 export async function createCalendarEvents(

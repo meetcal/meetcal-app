@@ -153,7 +153,7 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
           meet: meet,
         },
       ],
-      { confirm: false, systemEditor: true },
+      { confirm: false },
     );
   };
 

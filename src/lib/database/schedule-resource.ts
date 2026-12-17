@@ -6,6 +6,7 @@ import { saveMeetSchedule } from "@/lib/database/meet-data-saves";
 import { fetchSchedule } from "@/lib/database/queries";
 import { devLog } from "@/lib/logger";
 import type { Schedule } from "@/types/schedule";
+import { refreshCalendarEvents } from "@/utils/calendar";
 
 export const SCHEDULE_PRIME_TTL_MS = 10_000;
 
@@ -66,6 +67,9 @@ export const scheduleResource = createMutableResource<Schedule, [MeetName]>({
     }
 
     await saveMeetSchedule(meet, data);
+    refreshCalendarEvents(meet, data).catch((error: unknown) => {
+      console.warn("Calendar: could not move events to the new schedule", error);
+    });
     return { data, lastUpdatedAt: Date.now() };
   },
   isEqual: defaultIsEqual,

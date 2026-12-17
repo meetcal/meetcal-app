@@ -41,7 +41,7 @@ jest.mock("@/hooks/useCalendarSessionsExport", () => ({
   }),
 }));
 jest.mock("@/hooks/saved-sessions/useSavedScheduleLookup", () => ({
-  useSavedScheduleLookup: () => ({ sessionLookupByMeet: new Map(), isLoading: false }),
+  useSavedScheduleLookup: () => ({ sessionLookupByMeet: new Map(), isLoading: false, loadError: null }),
 }));
 const mockSetOptions = jest.fn();
 jest.mock("expo-router", () => {

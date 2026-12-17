@@ -5,7 +5,6 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { showToast } from "@/components/ui/Toast";
 import {
   type CalendarSession,
-  createCalendarEventWithSystemUI,
   createCalendarEvents,
   createCalendarEventsToCalendar,
   getWritableCalendars,
@@ -25,7 +24,6 @@ jest.mock("@/utils/calendar", () => {
     requestCalendarPermissions: jest.fn(async () => true),
     createCalendarEvents: jest.fn(async () => wroteOne),
     createCalendarEventsToCalendar: jest.fn(async () => wroteOne),
-    createCalendarEventWithSystemUI: jest.fn(async () => undefined),
     getWritableCalendars: jest.fn(async () => []),
     resolvePreferredAndroidCalendar: jest.fn(async () => null),
     setPreferredAndroidCalendarId: jest.fn(async () => {}),
@@ -163,34 +161,32 @@ describe("useCalendarSessionsExport", () => {
     expect(hook.picker.visible).toBe(false);
   });
 
-  describe("a single session in the system editor (session details)", () => {
-    it("opens the Android calendar app without asking first", async () => {
+  describe("a single session from session details", () => {
+    it("writes it to the remembered Android calendar without asking, so it keeps its reminder and link", async () => {
       onPlatform("android");
-      act(() => hook.exportSessions([SESSION], { confirm: false, systemEditor: true }));
-      await settle();
-      expect(Alert.alert).not.toHaveBeenCalled();
-      expect(createCalendarEventWithSystemUI).toHaveBeenCalledWith(SESSION);
-      expect(createCalendarEventsToCalendar).not.toHaveBeenCalled();
-    });
-
-    it("falls back to the remembered calendar when no app can open the editor", async () => {
-      onPlatform("android");
-      jest
-        .mocked(createCalendarEventWithSystemUI)
-        .mockRejectedValueOnce(new Error("Could not open the Android calendar app. Please choose a default calendar and try again."));
       jest
         .mocked(resolvePreferredAndroidCalendar)
         .mockResolvedValueOnce({ id: "cal-9", label: "Home", title: "Home" });
-      act(() => hook.exportSessions([SESSION], { confirm: false, systemEditor: true }));
+      act(() => hook.exportSessions([SESSION], { confirm: false }));
       await settle();
+      expect(Alert.alert).not.toHaveBeenCalled();
       expect(createCalendarEventsToCalendar).toHaveBeenCalledWith([SESSION], "cal-9");
+    });
+
+    it("asks which Android calendar to use the first time", async () => {
+      onPlatform("android");
+      const destination = { id: "cal-1", label: "Work", title: "Work" };
+      jest.mocked(getWritableCalendars).mockResolvedValueOnce([destination]);
+      act(() => hook.exportSessions([SESSION], { confirm: false }));
+      await settle();
+      expect(hook.picker.visible).toBe(true);
+      expect(createCalendarEventsToCalendar).not.toHaveBeenCalled();
     });
 
     it("writes (or updates) it in the default calendar on iOS", async () => {
       onPlatform("ios");
-      act(() => hook.exportSessions([SESSION], { confirm: false, systemEditor: true }));
+      act(() => hook.exportSessions([SESSION], { confirm: false }));
       await settle();
-      expect(createCalendarEventWithSystemUI).not.toHaveBeenCalled();
       expect(createCalendarEvents).toHaveBeenCalledWith([SESSION]);
     });
   });

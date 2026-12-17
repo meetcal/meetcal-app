@@ -8,15 +8,16 @@ import {
   calendarEventKey,
   type CalendarSession,
   clearUnpersistedCalendarEventIds,
-  createCalendarEventWithSystemUI,
   createCalendarEvents,
   createCalendarEventsToCalendar,
   describeCalendarWrite,
   getWritableCalendars,
+  refreshCalendarEvents,
   resolvePreferredAndroidCalendar,
   setPreferredAndroidCalendarId,
 } from "@/utils/calendar";
 import { itemAt } from "@/test-support/checked-access";
+import type { Schedule } from "@/types/schedule";
 
 jest.mock("expo-calendar/legacy", () => ({
   EntityTypes: { EVENT: "event" },
@@ -25,7 +26,6 @@ jest.mock("expo-calendar/legacy", () => ({
   getCalendarsAsync: jest.fn(async () => []),
   getDefaultCalendarAsync: jest.fn(),
   createEventAsync: jest.fn(async () => "event-1"),
-  createEventInCalendarAsync: jest.fn(),
   getEventAsync: jest.fn(async () => {
     throw new Error("not found");
   }),
@@ -448,7 +448,8 @@ describe("calendar destinations and failures", () => {
       expect(second.updated).toBe(1);
     });
 
-    it("adds the session to a newly chosen calendar instead of updating the old one", async () => {
+    it("adds the session to a newly chosen Android calendar instead of updating the old one", async () => {
+      onPlatform("android");
       mockGetEventAsync.mockImplementation(async (id) => ({ id }) as never);
       mockCreateEventAsync.mockResolvedValueOnce("work-event").mockResolvedValueOnce("home-event");
 
@@ -479,6 +480,19 @@ describe("calendar destinations and failures", () => {
       expect(mockUpdateEventAsync).toHaveBeenCalledWith("event-1", expect.any(Object));
     });
 
+    it("updates the earlier event on iOS after the default calendar changes, instead of adding a copy", async () => {
+      onPlatform("ios");
+      mockGetEventAsync.mockImplementation(async (id) => ({ id }) as never);
+      mockCreateEventAsync.mockResolvedValueOnce("work-event");
+
+      await createCalendarEventsToCalendar([SESSION], "work");
+      const home = await createCalendarEventsToCalendar([SESSION], "home");
+
+      expect(home).toEqual({ total: 1, created: 0, updated: 1, failed: 0 });
+      expect(mockCreateEventAsync).toHaveBeenCalledTimes(1);
+      expect(mockUpdateEventAsync).toHaveBeenCalledWith("work-event", expect.any(Object));
+    });
+
     it("keys events by calendar, meet, session and canonical platform", () => {
       expect(calendarEventKey({ meet: "M", sessionNumber: "3", platform: "red" }, "c")).toBe(
         calendarEventKey({ meet: "M", sessionNumber: "3", platform: "Red" }, "c"),
@@ -489,6 +503,102 @@ describe("calendar destinations and failures", () => {
       expect(calendarEventKey({ meet: "M", sessionNumber: "3", platform: "Red" }, "c")).not.toBe(
         calendarEventKey({ meet: "M", sessionNumber: "3", platform: "Red" }, "d"),
       );
+    });
+  });
+
+  describe("refreshCalendarEvents", () => {
+    const mockGetEventAsync = Calendar.getEventAsync as jest.MockedFunction<
+      typeof Calendar.getEventAsync
+    >;
+    const mockUpdateEventAsync = Calendar.updateEventAsync as jest.MockedFunction<
+      typeof Calendar.updateEventAsync
+    >;
+    const mockGetPermissions = Calendar.getCalendarPermissionsAsync as jest.MockedFunction<
+      typeof Calendar.getCalendarPermissionsAsync
+    >;
+    const MEET = SESSION.meet;
+
+    function scheduleAt(startTime: string, weighInTime = ""): Schedule {
+      return [
+        {
+          date: "Saturday, June 20",
+          fullDate: "2026-06-20",
+          sessions: [
+            {
+              id: "s-3",
+              number: 3,
+              startTime,
+              weighInTime,
+              platforms: [{ platform: "Red", weightClass: "71kg" }],
+            },
+          ],
+        },
+      ] as unknown as Schedule;
+    }
+
+    async function addedEvent(): Promise<{ startDate: Date; notes: string }> {
+      await createCalendarEventsToCalendar([SESSION], "cal-1");
+      const [, input] = itemAt(mockCreateEventAsync.mock.calls, 0);
+      return input as { startDate: Date; notes: string };
+    }
+
+    beforeEach(() => {
+      clearUnpersistedCalendarEventIds();
+      mockGetEventAsync.mockReset();
+      mockUpdateEventAsync.mockReset();
+      mockUpdateEventAsync.mockResolvedValue(undefined as never);
+      mockGetPermissions.mockResolvedValue({ status: "granted" } as never);
+    });
+
+    it("moves an event MeetCal added when the meet moves its session", async () => {
+      const added = await addedEvent();
+      mockGetEventAsync.mockResolvedValue({ id: "event-1", ...added } as never);
+
+      await expect(refreshCalendarEvents(MEET, scheduleAt("1:00 PM", "11:00 AM"))).resolves.toBe(1);
+
+      const [eventId, input] = itemAt(mockUpdateEventAsync.mock.calls, 0);
+      expect(eventId).toBe("event-1");
+      expect((input as { startDate: Date }).startDate.toISOString()).toBe("2026-06-20T20:00:00.000Z");
+      expect((input as { notes: string }).notes).toContain("Weigh-in Time: 11:00 AM");
+    });
+
+    it("leaves an event alone while its session keeps its time", async () => {
+      const added = await addedEvent();
+      mockGetEventAsync.mockResolvedValue({ id: "event-1", ...added } as never);
+
+      await expect(refreshCalendarEvents(MEET, scheduleAt("10:00 AM", "8:00 AM"))).resolves.toBe(0);
+      expect(mockUpdateEventAsync).not.toHaveBeenCalled();
+    });
+
+    it("moves the event when only the weigh-in changes", async () => {
+      const added = await addedEvent();
+      mockGetEventAsync.mockResolvedValue({ id: "event-1", ...added } as never);
+
+      await expect(refreshCalendarEvents(MEET, scheduleAt("10:00 AM", "7:30 AM"))).resolves.toBe(1);
+    });
+
+    it("never asks for calendar access and writes nothing without it", async () => {
+      await addedEvent();
+      mockGetPermissions.mockResolvedValue({ status: "denied" } as never);
+
+      await expect(refreshCalendarEvents(MEET, scheduleAt("1:00 PM"))).resolves.toBe(0);
+      expect(Calendar.requestCalendarPermissionsAsync).not.toHaveBeenCalled();
+      expect(mockGetEventAsync).not.toHaveBeenCalled();
+    });
+
+    it("skips an event the user deleted, and a session the schedule no longer times", async () => {
+      await addedEvent();
+      mockGetEventAsync.mockRejectedValue(new Error("not found"));
+      await expect(refreshCalendarEvents(MEET, scheduleAt("1:00 PM"))).resolves.toBe(0);
+
+      mockGetEventAsync.mockResolvedValue({ id: "event-1", startDate: "2026-06-20T17:00:00.000Z" } as never);
+      await expect(refreshCalendarEvents(MEET, scheduleAt(""))).resolves.toBe(0);
+      expect(mockUpdateEventAsync).not.toHaveBeenCalled();
+    });
+
+    it("reads nothing from the calendar for a meet with no events added", async () => {
+      await expect(refreshCalendarEvents("Other Meet", scheduleAt("1:00 PM"))).resolves.toBe(0);
+      expect(mockGetPermissions).not.toHaveBeenCalled();
     });
   });
 
@@ -524,7 +634,6 @@ describe("calendar destinations and failures", () => {
       const timeZoneMessage =
         "This meet's time zone isn't known yet, so its sessions can't be added to your calendar. Try again later.";
       await expect(createCalendarEvents([SESSION])).rejects.toThrow(timeZoneMessage);
-      await expect(createCalendarEventWithSystemUI(SESSION)).rejects.toThrow(timeZoneMessage);
       expect(mockCreateEventAsync).not.toHaveBeenCalled();
     });
 
