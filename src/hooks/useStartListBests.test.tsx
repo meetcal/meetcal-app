@@ -69,6 +69,30 @@ describe("useYearBestsForSort", () => {
     expect(result.John).toEqual(bests(210));
   });
 
+  it("coalesces a widening search while more than one chunk of bests is in flight", async () => {
+    const athletes = Array.from({ length: 300 }, (_, index) => lifter(`Athlete ${index}`));
+    const pending = Promise.withResolvers<Record<string, YearBests>>();
+    const scores = (rows: LiftResult[], total: number) =>
+      Object.fromEntries(rows.map(({ name }) => [name, bests(total)]));
+    const first = athletes.slice(0, 150);
+    const rest = athletes.slice(150);
+    jest.mocked(getLastYearBestsBatch)
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(scores(rest, 250));
+    act(() => {
+      tree = create(<BestsHarness athletes={first} enabled />);
+    });
+    act(() => tree.update(<BestsHarness athletes={athletes.slice(0, 225)} enabled />));
+    act(() => tree.update(<BestsHarness athletes={athletes} enabled />));
+    expect(getLastYearBestsBatch).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({});
+
+    await act(async () => pending.resolve(scores(first, 200)));
+    expect(getLastYearBestsBatch).toHaveBeenCalledTimes(2);
+    expect(getLastYearBestsBatch).toHaveBeenLastCalledWith(rest.map(({ name }) => name));
+    expect(result).toEqual({ ...scores(first, 200), ...scores(rest, 250) });
+  });
+
   it("reuses loaded rows across sorts and searches but checks a refreshed roster again", async () => {
     const athletes = [lifter("Jane"), lifter("John")];
     jest.mocked(getLastYearBestsBatch)
@@ -89,19 +113,21 @@ describe("useYearBestsForSort", () => {
 
   it("does not rank a previously filtered group ahead of athletes still being loaded", async () => {
     const pending = Promise.withResolvers<Record<string, YearBests>>();
+    const john = lifter("John");
     jest.mocked(getLastYearBestsBatch)
       .mockResolvedValueOnce({ John: bests(210) })
       .mockReturnValueOnce(pending.promise);
     await act(async () => {
-      tree = create(<BestsHarness athletes={[lifter("John")]} enabled />);
+      tree = create(<BestsHarness athletes={[john]} enabled />);
     });
     expect(result.John).toEqual(bests(210));
 
-    const everyone = [lifter("Jane"), lifter("John")];
+    const everyone = [lifter("Jane"), john];
     act(() => tree.update(<BestsHarness athletes={everyone} enabled />));
+    expect(getLastYearBestsBatch).toHaveBeenLastCalledWith(["Jane"]);
     expect(result).toEqual({});
-    await act(async () => pending.resolve({ John: bests(210), Jane: bests(250) }));
-    expect(result.Jane).toEqual(bests(250));
+    await act(async () => pending.resolve({ Jane: bests(250) }));
+    expect(result).toEqual({ John: bests(210), Jane: bests(250) });
   });
 
   it("retries the same names after a failed sort lookup", async () => {

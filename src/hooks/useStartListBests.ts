@@ -30,21 +30,35 @@ export function usePreloadYearBests(athletes: readonly LiftResult[], enabled: bo
 }
 
 type SortBests = Record<string, YearBests>;
+type SortResult = { rows: ReadonlySet<LiftResult>; bests: SortBests };
 const NO_BESTS: SortBests = {};
 
 function covers(rows: ReadonlySet<LiftResult>, athletes: readonly LiftResult[]) {
   return athletes.every((athlete) => rows.has(athlete));
 }
 
-function startSortLookup(athletes: readonly LiftResult[]) {
-  return { rows: new Set(athletes), result: getLastYearBestsBatch(uniqueAthleteNames(athletes)) };
+function startSortLookup(athletes: readonly LiftResult[], previous: SortResult | null) {
+  const rows = new Set(athletes);
+  const names = uniqueAthleteNames(athletes);
+  if (!previous) return { rows, result: getLastYearBestsBatch(names) };
+
+  const shared: SortBests = {};
+  for (const athlete of athletes) {
+    const bests = previous.bests[athlete.name];
+    if (previous.rows.has(athlete) && bests) shared[athlete.name] = bests;
+  }
+  const missing = names.filter((name) => !Object.hasOwn(shared, name));
+  const result = missing.length === 0
+    ? Promise.resolve(shared)
+    : getLastYearBestsBatch(missing).then((values) => ({ ...shared, ...values }));
+  return { rows, result };
 }
 
 export function useYearBestsForSort(
   athletes: readonly LiftResult[],
   enabled: boolean,
 ): SortBests {
-  const [loaded, setLoaded] = useState<{ rows: ReadonlySet<LiftResult>; bests: SortBests } | null>(null);
+  const [loaded, setLoaded] = useState<SortResult | null>(null);
   const pending = useRef<ReturnType<typeof startSortLookup> | null>(null);
   const bests = useMemo(
     () => loaded && covers(loaded.rows, athletes) ? loaded.bests : null,
@@ -60,27 +74,26 @@ export function useYearBestsForSort(
 
     let isCancelled = false;
     const running = pending.current;
-    const batch = running && covers(running.rows, athletes)
+    const batch = running && athletes.some((athlete) => running.rows.has(athlete))
       ? running
-      : startSortLookup(athletes);
+      : startSortLookup(athletes, loaded);
     pending.current = batch;
     batch.result
+      .finally(() => {
+        if (pending.current === batch) pending.current = null;
+      })
       .then((values) => {
         if (!isCancelled) setLoaded({ rows: batch.rows, bests: values });
       })
       .catch((error) => {
         if (isCancelled) return;
         console.warn("StartList: Failed to load athlete bests", error);
-        setLoaded(null);
-      })
-      .finally(() => {
-        if (pending.current === batch) pending.current = null;
       });
 
     return () => {
       isCancelled = true;
     };
-  }, [athletes, enabled, bests]);
+  }, [athletes, enabled, bests, loaded]);
 
   return enabled && athletes.length > 0 && bests ? bests : NO_BESTS;
 }
