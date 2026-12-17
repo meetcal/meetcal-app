@@ -54,6 +54,8 @@ export const resultDateMatches = internalAction({
   handler: async (ctx): Promise<{ clusters: ClusterMatches[]; unread: ResultDateOutliers['unread'] }> => {
     const outliers: ResultDateOutliers = await ctx.runAction(internal.migrations.resultDateOutliers, {});
     const misfiled = new Set(outliers.events.flatMap((event) => event.clusters.flatMap((cluster) => cluster.results.map((result) => result.id))));
+    const unchecked = new Set(outliers.unread.map(({ eventId, meet }) => JSON.stringify([eventId, meet])));
+    const trusted = (match: MeetMatch) => !misfiled.has(match.id) && !unchecked.has(JSON.stringify([match.eventId, match.meet]));
     const clusters: ClusterMatches[] = [];
     const unread = [...outliers.unread];
     for (const event of outliers.events) {
@@ -62,7 +64,7 @@ export const resultDateMatches = internalAction({
         try {
           const matchesPerRow: MeetMatch[][] = [];
           for (const batch of chunks(ids, MATCH_BATCH)) matchesPerRow.push(...(await ctx.runQuery(internal.resultMatches.rowMatches, { ids: batch })));
-          const candidates = meetCandidates(matchesPerRow.map((matches) => matches.filter((match) => !misfiled.has(match.id))));
+          const candidates = meetCandidates(matchesPerRow.map((matches) => matches.filter(trusted)));
           clusters.push({
             eventId: event.eventId,
             meet: event.meet,

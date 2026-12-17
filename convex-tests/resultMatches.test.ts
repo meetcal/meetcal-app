@@ -104,6 +104,27 @@ describe('resultDateMatches (#669)', () => {
     ]);
   });
 
+  it('never takes a copy from an event it could not read', async () => {
+    const store = fakeMutationCtx({
+      lifting_results: [
+        result('Jan A', '6706', 'Wicked Wintah Warmah', '2025-01-18'),
+        result('May A', '6706', 'Wicked Wintah Warmah', '2024-05-11'),
+        result('May A', '9000', 'Huge Meet', '2024-05-11'),
+        result('Other', '9000', 'Huge Meet', '2020-01-01'),
+      ],
+    });
+    const ctx = actionCtx(store);
+    const failing = {
+      ...ctx,
+      runQuery: (ref: unknown, args: unknown) =>
+        (args as { eventId?: string }).eventId === '9000' ? Promise.reject(new Error('more than 10000 results of one event')) : ctx.runQuery(ref, args),
+    };
+    failing.runAction = (ref: unknown, args: unknown) => handlerOf(resultDateOutliers)(failing, args);
+    const answer = await handlerOf<Record<string, never>, { clusters: { first: string; duplicateOf: unknown; candidates: unknown[] }[]; unread: unknown[] }>(resultDateMatches)(failing, {});
+    expect(answer.clusters.find((cluster) => cluster.first === '2024-05-11')).toMatchObject({ duplicateOf: null, candidates: [] });
+    expect(answer.unread).toEqual([{ eventId: '9000', meet: 'Huge Meet', error: 'more than 10000 results of one event' }]);
+  });
+
   it('lists a cluster it could not match under unread and still matches the rest', async () => {
     const store = fakeMutationCtx({
       lifting_results: [result('Jan A', '6706', 'Wicked Wintah Warmah', '2025-01-18'), result('May A', '6706', 'Wicked Wintah Warmah', '2024-05-11')],

@@ -1,5 +1,5 @@
 import { itemAt, last } from './lib/json';
-import { EVENT_RESULTS_MAX, MEETS_MAX, MEET_ROSTER_MAX, REFERENCE_TABLE_ROWS_MAX, WSO_RECORDS_MAX, readAll } from './lib/boundedRead';
+import { EVENT_RESULTS_MAX, MEETS_MAX, MEETS_OF_ONE_NAME_MAX, MEET_ROSTER_MAX, REFERENCE_TABLE_ROWS_MAX, WSO_RECORDS_MAX, readAll } from './lib/boundedRead';
 import { USER_SAVED_SESSIONS_MAX } from './users';
 import { v } from 'convex/values';
 import { logInLines } from './lib/logLines';
@@ -12,7 +12,6 @@ import { normalizeAgeCategory, normalizeGender } from './lib/normalize';
 import { canonicalMeetDate, isValidIsoDate } from './lib/validation';
 import { eventDateReport, spansSeveralMeets, type EventDateOutliers, type ResultDateOutliers } from './lib/resultDates';
 import { errorMessage } from './lib/errors';
-import { meetsNamed } from './lib/meetData';
 import { compareBytes } from './lib/sort';
 import { isMaintainedWso } from './lib/wsoSources';
 import { writeHistories } from './lib/history';
@@ -551,7 +550,9 @@ export const eventDateOutliers = internalQuery({
       .filter((row) => row.meet === meet)
       .map((row) => ({ id: row._id, name: row.name, date: row.date, division: row.age ?? null, total: row.total ?? null }))
       .sort((x, y) => compareBytes(x.name, y.name));
-    const stored = (await meetsNamed(ctx, meet)).map(({ startDate, endDate }) => ({ startDate, endDate }));
+    const stored = (
+      await readAll(ctx.db.query('meets').withIndex('by_name', (q) => q.eq('name', meet)), MEETS_OF_ONE_NAME_MAX, 'meets of one name')
+    ).map(({ startDate, endDate }) => ({ startDate, endDate }));
     return eventDateReport(eventId, meet, rows, stored);
   },
 });

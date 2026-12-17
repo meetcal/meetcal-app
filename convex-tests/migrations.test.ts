@@ -537,6 +537,10 @@ describe('resultDateOutliers (#669)', () => {
     expect(await outliers(fakeMutationCtx({ meets: editions, lifting_results: seed }))).toEqual([
       expect.objectContaining({ meetDates: { startDate: '2023-01-21', endDate: '2023-01-21' }, meetRows: 3, clusters: [{ first: '2025-01-18', last: '2025-01-18', results: [row('New A', '2025-01-18', 200)] }] }),
     ]);
+    const many = [2019, 2020, 2021, 2022].map((year) => ({ name: 'Wicked Wintah Warmah', startDate: `${year}-01-19`, endDate: `${year}-01-19` }));
+    expect(await outliers(fakeMutationCtx({ meets: [...many, ...editions], lifting_results: seed }))).toEqual([
+      expect.objectContaining({ meetDates: { startDate: '2023-01-21', endDate: '2023-01-21' }, meetRows: 3 }),
+    ]);
     expect(await outliers(fakeMutationCtx({ meets: [editions[0]!], lifting_results: seed }))).toEqual([
       expect.objectContaining({ meetDates: null, meetRows: 0, clusters: [expect.objectContaining({ first: '2023-01-21' }), expect.objectContaining({ first: '2025-01-18' })] }),
     ]);
