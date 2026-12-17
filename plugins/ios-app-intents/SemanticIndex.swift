@@ -284,7 +284,7 @@ enum SemanticIndexDonator {
         do {
             if !selectedMeet.isEmpty {
                 sessions = try await SessionQuery.sessions(forMeet: selectedMeet)
-                let roster = try await MeetCalAPI.shared.athletes(meet: selectedMeet)
+                let roster = (try? await MeetCalAPI.shared.athletes(meet: selectedMeet)) ?? []
                 athletes = Array(AthleteQuery.uniqueAthletes(roster).prefix(maxDonatedAthletes))
             }
             let apiMeets = try await MeetCalAPI.shared.meets()

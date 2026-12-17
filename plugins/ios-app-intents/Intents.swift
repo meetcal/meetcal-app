@@ -291,7 +291,7 @@ struct UpcomingEntryAnswer {
 
     var spoken: String {
         if entries.isEmpty, let last = started.last {
-            return "\(name) already lifted at \(last.meet) and isn't entered in another meet in the next \(MeetCalAPI.upcomingEntryDays) days."
+            return "\(name)'s session at \(last.meet) already started, and \(name) isn't entered in another meet in the next \(MeetCalAPI.upcomingEntryDays) days."
         }
         if entries.isEmpty {
             return "\(name) isn't entered in a meet in the next \(MeetCalAPI.upcomingEntryDays) days."
