@@ -13,6 +13,7 @@ import type { ReportAnswer } from './lib/mcp';
 const MAX_OUTPUT_BYTES = 2_000_000;
 const REPORT_TIMEOUT_MS = 120_000;
 const MAX_EXECUTABLE_BYTES = 24_000_000;
+export const WORKER_DOWNLOAD_TIMEOUT_MS = 30_000;
 const ELF_MACHINE_BY_ARCH: Readonly<Record<string, number>> = { arm64: 183, x64: 62 };
 
 function execute(path: string, input: string, deployment: string): Promise<ReportAnswer> {
@@ -75,9 +76,21 @@ function verifiedExecutable(bytes: Uint8Array | null, sha256: string): Uint8Arra
   return bytes;
 }
 
+async function withinDownloadTime<T>(download: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('MCP worker download timed out')), WORKER_DOWNLOAD_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([download, timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function install(previousPath: string | null, source: WorkerSource): Promise<KeptWorker> {
   if (previousPath) await rm(dirname(previousPath), { recursive: true, force: true });
-  const bytes = verifiedExecutable(await source.read(), source.sha256);
+  const bytes = verifiedExecutable(await withinDownloadTime(source.read()), source.sha256);
   const dir = await mkdtemp(join(tmpdir(), 'meetcal-'));
   const path = join(dir, 'report');
   await writeFile(path, bytes, { mode: 0o500, flag: 'wx' });

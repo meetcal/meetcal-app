@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { chmod, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { installedWorkerPath, type WorkerSource } from '../convex/mcpWorker';
+import { installedWorkerPath, WORKER_DOWNLOAD_TIMEOUT_MS, type WorkerSource } from '../convex/mcpWorker';
 
 const ELF_MACHINE: Readonly<Record<string, number>> = { arm64: 183, x64: 62 };
 
@@ -119,7 +119,7 @@ test('a call for a new checksum does not take the error of a failing download fo
   expect(fresh.read).toHaveBeenCalledTimes(1);
 });
 
-test('a checksum mismatch runs nothing and the next call downloads again', async () => {
+test('a checksum mismatch is refused and the next call downloads again', async () => {
   const bytes = executable();
   const wrong = source('mismatch', bytes, '0'.repeat(64));
   await expect(installedWorkerPath(wrong.worker)).rejects.toThrow('MCP worker checksum mismatch');
@@ -133,4 +133,24 @@ test('a missing file or a build for another architecture is refused', async () =
   await expect(installedWorkerPath(missing)).rejects.toThrow('MCP worker unavailable');
   const other = executable(process.arch === 'arm64' ? 62 : 183);
   await expect(installedWorkerPath(source('other-arch', other).worker)).rejects.toThrow(`Build the worker for Linux ${process.arch}`);
+});
+
+test('a download that never finishes gives up, and the next call downloads again', async () => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+  try {
+    const read = jest.fn(() => new Promise<Uint8Array | null>(() => undefined));
+    let outcome = 'pending';
+    installedWorkerPath({ id: 'stalled', sha256: sha256(executable()), read }).then(
+      () => (outcome = 'installed'),
+      (error: unknown) => (outcome = String(error)),
+    );
+    while (read.mock.calls.length === 0) await new Promise((resolve) => setImmediate(resolve));
+    await jest.advanceTimersByTimeAsync(WORKER_DOWNLOAD_TIMEOUT_MS);
+    expect(outcome).toBe('Error: MCP worker download timed out');
+  } finally {
+    jest.useRealTimers();
+  }
+  const retry = source('stalled', executable());
+  await install(retry.worker);
+  expect(retry.read).toHaveBeenCalledTimes(1);
 });
