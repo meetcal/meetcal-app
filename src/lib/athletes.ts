@@ -75,8 +75,13 @@ export function normalizeLiftResults(values: readonly unknown[]): LiftResult[] {
   return athletes;
 }
 
-export function uniqueAthleteNames(athletes: readonly { name: string }[]): string[] {
-  return Array.from(new Set(athletes.map((athlete) => athlete.name).filter(Boolean)));
+export function uniqueAthleteNames(athletes: readonly { name: string }[] | readonly string[]): string[] {
+  const names = new Set<string>();
+  for (const athlete of athletes) {
+    const name = typeof athlete === 'string' ? athlete : athlete.name;
+    if (name) names.add(name);
+  }
+  return Array.from(names);
 }
 
 export function normalizeAthleteName(name: string | null | undefined): string {

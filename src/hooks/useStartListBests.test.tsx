@@ -111,6 +111,42 @@ describe("useYearBestsForSort", () => {
     expect(result.Jane).toEqual(bests(215));
   });
 
+  it("loads the current selection if a smaller pending search fails", async () => {
+    const pending = Promise.withResolvers<Record<string, YearBests>>();
+    const john = lifter("John");
+    const everyone = [john, lifter("Jane")];
+    jest.mocked(getLastYearBestsBatch)
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ Jane: bests(220), John: bests(210) });
+    act(() => {
+      tree = create(<BestsHarness athletes={[john]} enabled />);
+    });
+    act(() => tree.update(<BestsHarness athletes={everyone} enabled />));
+    await act(async () => pending.reject(new Error("offline")));
+    expect(getLastYearBestsBatch).toHaveBeenLastCalledWith(["John", "Jane"]);
+    expect(getLastYearBestsBatch).toHaveBeenCalledTimes(2);
+    expect(result).toEqual({ Jane: bests(220), John: bests(210) });
+  });
+
+  it("reuses unsettled lookups when switching between two large groups", async () => {
+    const first = Array.from({ length: 150 }, (_, index) => lifter(`A${index}`));
+    const second = Array.from({ length: 150 }, (_, index) => lifter(`B${index}`));
+    const a = Promise.withResolvers<Record<string, YearBests>>();
+    const b = Promise.withResolvers<Record<string, YearBests>>();
+    jest.mocked(getLastYearBestsBatch)
+      .mockReturnValueOnce(a.promise)
+      .mockReturnValueOnce(b.promise);
+    act(() => {
+      tree = create(<BestsHarness athletes={first} enabled />);
+    });
+    act(() => tree.update(<BestsHarness athletes={second} enabled />));
+    act(() => tree.update(<BestsHarness athletes={[...first]} enabled />));
+    expect(getLastYearBestsBatch).toHaveBeenCalledTimes(2);
+    await act(async () => a.resolve({ A0: bests(220) }));
+    await act(async () => b.resolve({ B0: bests(230) }));
+    expect(result).toEqual({ A0: bests(220) });
+  });
+
   it("does not rank a previously filtered group ahead of athletes still being loaded", async () => {
     const pending = Promise.withResolvers<Record<string, YearBests>>();
     const john = lifter("John");

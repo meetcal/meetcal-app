@@ -1,4 +1,5 @@
 import type { AthleteBests } from '@/data/types/athletes';
+import { uniqueAthleteNames } from '@/lib/athletes';
 import { getAllCachedLiftingResultsForAthlete } from '@/lib/database/athlete-history-store';
 import { getStoredAthleteBestsForNames, isAthleteBestsFresh, type StoredAthleteBests } from '@/lib/database/athlete-bests-store';
 import {
@@ -124,7 +125,7 @@ async function getLastYearBestsUncached(athleteName: string): Promise<YearBests>
 }
 
 export async function getLastYearBestsBatch(names: string[]): Promise<Record<string, YearBests>> {
-  const uniqueNames = Array.from(new Set(names.filter(Boolean)));
+  const uniqueNames = uniqueAthleteNames(names);
   const byName: Record<string, YearBests> = {};
 
   uniqueNames.forEach((name) => {

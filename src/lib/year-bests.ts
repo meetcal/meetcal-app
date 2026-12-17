@@ -1,6 +1,6 @@
 import type { AthleteBests, AthleteMeetResult } from "@/data/types/athletes";
 import { fetchApiYearBestsByNames } from "@/lib/api/results-api";
-import { maxSuccessfulAttempt } from "@/lib/athletes";
+import { maxSuccessfulAttempt, uniqueAthleteNames } from "@/lib/athletes";
 import { saveAthleteBestsBatch } from "@/lib/database/athlete-bests-store";
 import {
   getHistoryCutoffDate,
@@ -81,7 +81,7 @@ export type AthleteBestsLookup = {
 };
 
 export async function lookUpAthleteBests(names: readonly string[]): Promise<AthleteBestsLookup> {
-  const uniqueNames = Array.from(new Set(names.filter(Boolean)));
+  const uniqueNames = uniqueAthleteNames(names);
   const answered: Record<string, AthleteBests> = {};
   if (uniqueNames.length === 0) return { answered, unanswered: [] };
 
