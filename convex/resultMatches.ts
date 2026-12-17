@@ -1,0 +1,76 @@
+import { v } from 'convex/values';
+import { internal } from './_generated/api';
+import type { Doc } from './_generated/dataModel';
+import { internalAction, internalQuery } from './_generated/server';
+import { sameResultValues } from './ingest';
+import { readAll } from './lib/boundedRead';
+import { chunks } from './lib/concurrency';
+import { isoDaysAfter } from './lib/dates';
+import { SOURCE_DATE_TOLERANCE_DAYS } from './lib/lifters';
+import { duplicateMeet, MAX_MEET_CANDIDATES, meetCandidates, type ClusterMatches, type MeetMatch, type ResultDateOutliers } from './lib/resultDates';
+import { isDatedResult } from './lib/results';
+
+const MATCH_BATCH = 200;
+const NAME_WINDOW_RESULTS_MAX = 200;
+
+function isSameResult(a: Doc<'lifting_results'>, b: Doc<'lifting_results'>): boolean {
+  return (a.age ?? null) === (b.age ?? null) && sameResultValues(a, b) && a.federation === b.federation && a.adaptive === b.adaptive;
+}
+
+export const rowMatches = internalQuery({
+  args: { ids: v.array(v.id('lifting_results')) },
+  handler: async (ctx, { ids }): Promise<MeetMatch[][]> => {
+    if (ids.length > MATCH_BATCH) throw new Error(`at most ${MATCH_BATCH} results a call`);
+    const answer: MeetMatch[][] = [];
+    for (const id of ids) {
+      const row = await ctx.db.get(id);
+      const nameKey = row?.nameKey;
+      if (!row || !nameKey || !isDatedResult(row.date)) {
+        answer.push([]);
+        continue;
+      }
+      const near = await readAll(
+        ctx.db
+          .query('lifting_results')
+          .withIndex('by_nameKey_and_date', (q) =>
+            q.eq('nameKey', nameKey).gte('date', isoDaysAfter(row.date, -SOURCE_DATE_TOLERANCE_DAYS)).lte('date', isoDaysAfter(row.date, SOURCE_DATE_TOLERANCE_DAYS)),
+          ),
+        NAME_WINDOW_RESULTS_MAX,
+        'results of one name within a week',
+      );
+      answer.push(
+        near
+          .filter((other) => other.eventId !== row.eventId || other.meet !== row.meet)
+          .map((other) => ({ eventId: other.eventId, meet: other.meet, date: other.date, sameResult: isSameResult(row, other) })),
+      );
+    }
+    return answer;
+  },
+});
+
+export const resultDateMatches = internalAction({
+  args: {},
+  handler: async (ctx): Promise<{ clusters: ClusterMatches[]; unread: ResultDateOutliers['unread'] }> => {
+    const outliers: ResultDateOutliers = await ctx.runAction(internal.migrations.resultDateOutliers, {});
+    const clusters: ClusterMatches[] = [];
+    for (const event of outliers.events) {
+      for (const cluster of event.clusters) {
+        const ids = cluster.results.map((result) => result.id);
+        const matchesPerRow: MeetMatch[][] = [];
+        for (const batch of chunks(ids, MATCH_BATCH)) matchesPerRow.push(...(await ctx.runQuery(internal.resultMatches.rowMatches, { ids: batch })));
+        const candidates = meetCandidates(matchesPerRow);
+        clusters.push({
+          eventId: event.eventId,
+          meet: event.meet,
+          first: cluster.first,
+          last: cluster.last,
+          rows: ids.length,
+          duplicateOf: duplicateMeet(ids.length, candidates),
+          candidates: candidates.slice(0, MAX_MEET_CANDIDATES),
+          ids,
+        });
+      }
+    }
+    return { clusters, unread: outliers.unread };
+  },
+});

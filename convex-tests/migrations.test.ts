@@ -406,7 +406,11 @@ describe('resultDateOutliers (#669)', () => {
   };
   const wintah = (name: string, date: string, total: number) => result(name, '6706', { meet: 'Wicked Wintah Warmah', date, total, age: "Open Men's 89kg" });
   const row = (name: string, date: string, total: number) => ({ id: expect.any(String), name, date, division: "Open Men's 89kg", total });
-  const outliers = (store: ReturnType<typeof fakeMutationCtx>) => handlerOf<Record<string, never>, unknown[]>(resultDateOutliers)(actionCtx(store), {});
+  const outliers = async (store: ReturnType<typeof fakeMutationCtx>) => {
+    const answer = await handlerOf<Record<string, never>, { events: unknown[]; unread: unknown[] }>(resultDateOutliers)(actionCtx(store), {});
+    expect(answer.unread).toEqual([]);
+    return answer.events;
+  };
 
   it("flags an event whose dated results span over 45 days or hold an unreadable date, never a meet's own days or an undated result", () => {
     expect(spansSeveralMeets({ '2024-01-20': 30, '2024-01-21': 25, '2024-03-05': 1 })).toBe(false);
@@ -492,6 +496,37 @@ describe('resultDateOutliers (#669)', () => {
       lifting_results: [result('Early', '8000', { meet: 'Online Qualifier', date: '2024-01-05' }), result('Late', '8000', { meet: 'Online Qualifier', date: '2024-04-25' })],
     });
     expect(await outliers(store)).toEqual([]);
+  });
+
+  it("ignores a meet row of the same name whose dates hold none of the event's results, as another edition's", async () => {
+    const store = fakeMutationCtx({
+      meets: [{ name: 'Wicked Wintah Warmah', startDate: '2026-01-17', endDate: '2026-01-17' }],
+      lifting_results: [wintah('Jan A', '2025-01-18', 200), wintah('May A', '2024-05-11', 210)],
+    });
+    expect(await outliers(store)).toEqual([
+      expect.objectContaining({
+        meetDates: null,
+        meetRows: 0,
+        clusters: [
+          { first: '2024-05-11', last: '2024-05-11', results: [row('May A', '2024-05-11', 210)] },
+          { first: '2025-01-18', last: '2025-01-18', results: [row('Jan A', '2025-01-18', 200)] },
+        ],
+      }),
+    ]);
+  });
+
+  it('reports an event it could not read and still lists the rest', async () => {
+    const store = fakeMutationCtx({
+      lifting_results: [wintah('Jan A', '2025-01-18', 200), wintah('May A', '2024-05-11', 210), result('Big A', '9000', { meet: 'Huge Meet', date: '2020-01-01' }), result('Big B', '9000', { meet: 'Huge Meet', date: '2021-01-01' })],
+    });
+    const ctx = actionCtx(store);
+    const failing = {
+      runQuery: (ref: unknown, args: unknown) =>
+        (args as { eventId?: string }).eventId === '9000' ? Promise.reject(new Error('more than 10000 results of one event')) : ctx.runQuery(ref, args),
+    };
+    const answer = await handlerOf<Record<string, never>, { events: { eventId: string }[]; unread: unknown[] }>(resultDateOutliers)(failing, {});
+    expect(answer.events.map((event) => event.eventId)).toEqual(['6706']);
+    expect(answer.unread).toEqual([{ eventId: '9000', meet: 'Huge Meet', error: 'more than 10000 results of one event' }]);
   });
 
   it('still lists the events whose results carry about one date per lifter', async () => {

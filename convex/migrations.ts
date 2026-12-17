@@ -10,8 +10,8 @@ import { isPlaceholderMemberId, ONE_OFF_MEMBER_ID } from './lib/memberIds';
 import { normalizeName } from './lib/names';
 import { normalizeAgeCategory, normalizeGender } from './lib/normalize';
 import { canonicalMeetDate, isValidIsoDate } from './lib/validation';
-import { SAME_MEET_TOLERANCE_DAYS } from './lib/lifters';
-import { clusterByDate, isNearMeetDate, isUnreadableResultDate, spansSeveralMeets, type EventDateOutliers } from './lib/resultDates';
+import { eventDateReport, spansSeveralMeets, type EventDateOutliers, type ResultDateOutliers } from './lib/resultDates';
+import { errorMessage } from './lib/errors';
 import { meetByName } from './lib/meetData';
 import { compareBytes } from './lib/sort';
 import { isMaintainedWso } from './lib/wsoSources';
@@ -552,28 +552,22 @@ export const eventDateOutliers = internalQuery({
       .map((row) => ({ id: row._id, name: row.name, date: row.date, division: row.age ?? null, total: row.total ?? null }))
       .sort((x, y) => compareBytes(x.name, y.name));
     const meetRow = await meetByName(ctx, meet);
-    const meetDates = meetRow ? { startDate: meetRow.startDate, endDate: meetRow.endDate } : null;
-    const away = rows.filter((row) => !isNearMeetDate(row.date, meetDates));
-    return {
-      eventId,
-      meet,
-      rows: rows.length,
-      meetDates,
-      meetRows: rows.length - away.length,
-      clusters: clusterByDate(away, SAME_MEET_TOLERANCE_DAYS),
-      unreadable: away.filter((row) => isUnreadableResultDate(row.date)),
-    };
+    return eventDateReport(eventId, meet, rows, meetRow ? { startDate: meetRow.startDate, endDate: meetRow.endDate } : null);
   },
 });
 
 export const resultDateOutliers = internalAction({
   args: {},
-  handler: async (ctx): Promise<EventDateOutliers[]> => {
-    const found: EventDateOutliers[] = [];
+  handler: async (ctx): Promise<ResultDateOutliers> => {
+    const found: ResultDateOutliers = { events: [], unread: [] };
     for (const { eventId, meet, dates } of await eventDateGroups(ctx)) {
       if (!spansSeveralMeets(dates)) continue;
-      const event: EventDateOutliers = await ctx.runQuery(internal.migrations.eventDateOutliers, { eventId, meet });
-      if (event.clusters.length > 0 || event.unreadable.length > 0) found.push(event);
+      try {
+        const event: EventDateOutliers = await ctx.runQuery(internal.migrations.eventDateOutliers, { eventId, meet });
+        if (event.clusters.length > 0 || event.unreadable.length > 0) found.events.push(event);
+      } catch (error) {
+        found.unread.push({ eventId, meet, error: errorMessage(error) });
+      }
     }
     return found;
   },

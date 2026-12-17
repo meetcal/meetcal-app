@@ -1,0 +1,114 @@
+import { getFunctionName } from 'convex/server';
+import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { eventDateOutliers, resultDateOutliers, resultDatePage } from '../convex/migrations';
+import { resultDateMatches, rowMatches } from '../convex/resultMatches';
+import { duplicateMeet, meetCandidates } from '../convex/lib/resultDates';
+
+type Row = Record<string, unknown>;
+
+const result = (name: string, eventId: string, meet: string, date: string, extra: Row = {}): Row => ({
+  eventId,
+  meet,
+  date,
+  name,
+  nameKey: name.toLowerCase(),
+  age: "Open Men's 89kg",
+  adaptive: false,
+  federation: 'USAW',
+  snatchBest: 90,
+  cjBest: 110,
+  total: 200,
+  ...extra,
+});
+
+function actionCtx(store: ReturnType<typeof fakeMutationCtx>) {
+  const queries: Record<string, unknown> = {
+    'migrations:resultDatePage': resultDatePage,
+    'migrations:eventDateOutliers': eventDateOutliers,
+    'resultMatches:rowMatches': rowMatches,
+  };
+  const ctx = {
+    runQuery: (ref: unknown, args: unknown) => handlerOf(queries[getFunctionName(ref as never)])(store.ctx, args),
+    runAction: (ref: unknown, args: unknown) => {
+      expect(getFunctionName(ref as never)).toBe('migrations:resultDateOutliers');
+      return handlerOf(resultDateOutliers)(ctx, args);
+    },
+  };
+  return ctx;
+}
+
+describe('resultDateMatches (#669)', () => {
+  it('ranks the meets that hold the same lifters, by same results, then lifters', () => {
+    const match = (eventId: string, sameResult: boolean) => ({ eventId, meet: `Meet ${eventId}`, date: '2024-05-11', sameResult });
+    const candidates = meetCandidates([[match('1', true), match('1', false), match('2', false)], [match('1', true)], [match('2', false)], []]);
+    expect(candidates).toEqual([
+      { eventId: '1', meet: 'Meet 1', lifters: 2, sameResults: 2 },
+      { eventId: '2', meet: 'Meet 2', lifters: 2, sameResults: 0 },
+    ]);
+    expect(duplicateMeet(2, candidates)).toEqual({ eventId: '1', meet: 'Meet 1' });
+    expect(duplicateMeet(3, candidates)).toBeNull();
+    expect(duplicateMeet(0, [])).toBeNull();
+  });
+
+  it('names the meet that already holds every row of a misfiled cluster, and leaves a cluster with no copy elsewhere undecided', async () => {
+    const store = fakeMutationCtx({
+      lifting_results: [
+        result('Jan A', '6706', 'Wicked Wintah Warmah', '2025-01-18'),
+        result('Jan B', '6706', 'Wicked Wintah Warmah', '2025-01-18'),
+        result('May A', '6706', 'Wicked Wintah Warmah', '2024-05-11'),
+        result('May B', '6706', 'Wicked Wintah Warmah', '2024-05-11', { total: 210 }),
+        result('May A', '7100', 'Spring Fling', '2024-05-11'),
+        result('May B', '7100', 'Spring Fling', '2024-05-12', { total: 210 }),
+        result('May A', '7200', 'Other Meet', '2024-05-15', { total: 150 }),
+        result('Jan A', '7300', 'Far Meet', '2025-02-01'),
+      ],
+    });
+    const answer = await handlerOf<Record<string, never>, { clusters: Row[]; unread: unknown[] }>(resultDateMatches)(actionCtx(store), {});
+    expect(answer.unread).toEqual([]);
+    expect(answer.clusters).toEqual([
+      {
+        eventId: '6706',
+        meet: 'Wicked Wintah Warmah',
+        first: '2024-05-11',
+        last: '2024-05-11',
+        rows: 2,
+        duplicateOf: { eventId: '7100', meet: 'Spring Fling' },
+        candidates: [
+          { eventId: '7100', meet: 'Spring Fling', lifters: 2, sameResults: 2 },
+          { eventId: '7200', meet: 'Other Meet', lifters: 1, sameResults: 0 },
+        ],
+        ids: [expect.any(String), expect.any(String)],
+      },
+      { eventId: '6706', meet: 'Wicked Wintah Warmah', first: '2025-01-18', last: '2025-01-18', rows: 2, duplicateOf: null, candidates: [], ids: [expect.any(String), expect.any(String)] },
+    ]);
+  });
+
+  it('counts a copy only with the same division, values, federation and adaptive flag', async () => {
+    const store = fakeMutationCtx({
+      lifting_results: [
+        result('Ann', '1', 'Home', '2024-05-11'),
+        result('Ann', '2', 'Division', '2024-05-11', { age: "Open Women's 64kg" }),
+        result('Ann', '3', 'Values', '2024-05-11', { cjBest: 111 }),
+        result('Ann', '4', 'Federation', '2024-05-11', { federation: 'USAMW' }),
+        result('Ann', '5', 'Adaptive', '2024-05-11', { adaptive: true }),
+        result('Ann', '6', 'Copy', '2024-05-18'),
+        result('Ann', '7', 'Too Late', '2024-05-19'),
+        result('Ann', '1', 'Home', '2024-05-12', { total: 300 }),
+      ],
+    });
+    const home = store.docs('lifting_results')[0]!;
+    const [matches] = await handlerOf<{ ids: unknown[] }, { eventId: string; sameResult: boolean }[][]>(rowMatches)(store.ctx, { ids: [home._id] });
+    expect(matches!.map((m) => [m.eventId, m.sameResult])).toEqual([
+      ['2', false],
+      ['3', false],
+      ['4', false],
+      ['5', false],
+      ['6', true],
+    ]);
+  });
+
+  it('refuses more than one batch of results a call', async () => {
+    const store = fakeMutationCtx({});
+    await expect(handlerOf<{ ids: string[] }, unknown>(rowMatches)(store.ctx, { ids: Array.from({ length: 201 }, (_, i) => `lifting_results:${i}`) })).rejects.toThrow('at most 200');
+  });
+});

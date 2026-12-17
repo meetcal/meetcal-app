@@ -21,6 +21,10 @@ export type EventDateOutliers = {
   unreadable: OutlierRow[];
 };
 
+export type UnreadEvent = { eventId: string; meet: string; error: string };
+
+export type ResultDateOutliers = { events: EventDateOutliers[]; unread: UnreadEvent[] };
+
 export function spansSeveralMeets(dates: Record<string, number>): boolean {
   const dated = Object.keys(dates).filter((date) => date !== UNDATED_RESULT_DATE);
   if (dated.some((date) => !isValidIsoDate(date))) return true;
@@ -48,3 +52,56 @@ export function clusterByDate<T extends { date: string }>(results: readonly T[],
 }
 
 export const isUnreadableResultDate = (date: string) => date !== UNDATED_RESULT_DATE && !isValidIsoDate(date);
+
+export function eventDateReport(eventId: string, meet: string, rows: readonly OutlierRow[], stored: MeetDates | null): EventDateOutliers {
+  const own = rows.filter((row) => isNearMeetDate(row.date, stored));
+  const meetDates = own.length > 0 ? stored : null;
+  const away = rows.filter((row) => !isNearMeetDate(row.date, meetDates));
+  return {
+    eventId,
+    meet,
+    rows: rows.length,
+    meetDates,
+    meetRows: rows.length - away.length,
+    clusters: clusterByDate(away, SAME_MEET_TOLERANCE_DAYS),
+    unreadable: away.filter((row) => isUnreadableResultDate(row.date)),
+  };
+}
+
+export type MeetMatch = { eventId: string; meet: string; date: string; sameResult: boolean };
+
+export type MeetCandidate = { eventId: string; meet: string; lifters: number; sameResults: number };
+
+export type ClusterMatches = {
+  eventId: string;
+  meet: string;
+  first: string;
+  last: string;
+  rows: number;
+  duplicateOf: { eventId: string; meet: string } | null;
+  candidates: MeetCandidate[];
+  ids: Id<'lifting_results'>[];
+};
+
+export const MAX_MEET_CANDIDATES = 3;
+
+export function meetCandidates(matchesPerRow: readonly (readonly MeetMatch[])[]): MeetCandidate[] {
+  const byMeet = new Map<string, MeetCandidate>();
+  for (const matches of matchesPerRow) {
+    const seen = new Map<string, { eventId: string; meet: string; same: boolean }>();
+    for (const { eventId, meet, sameResult } of matches) {
+      const key = JSON.stringify([eventId, meet]);
+      seen.set(key, { eventId, meet, same: (seen.get(key)?.same ?? false) || sameResult });
+    }
+    for (const [key, { eventId, meet, same }] of seen) {
+      const candidate = byMeet.get(key) ?? { eventId, meet, lifters: 0, sameResults: 0 };
+      byMeet.set(key, { ...candidate, lifters: candidate.lifters + 1, sameResults: candidate.sameResults + (same ? 1 : 0) });
+    }
+  }
+  return [...byMeet.values()].sort((a, b) => b.sameResults - a.sameResults || b.lifters - a.lifters || compareBytes(a.eventId, b.eventId));
+}
+
+export function duplicateMeet(rows: number, candidates: readonly MeetCandidate[]): { eventId: string; meet: string } | null {
+  const best = candidates[0];
+  return rows > 0 && best !== undefined && best.sameResults === rows ? { eventId: best.eventId, meet: best.meet } : null;
+}
