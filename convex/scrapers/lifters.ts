@@ -7,15 +7,13 @@ import { internal } from '../_generated/api';
 import { MAX_LIFTER_SIGHTINGS, MAX_LINK_NAMES, MAX_QUEUED_RELINK_NAMES } from '../ingest';
 import { MAX_LIFTER_NAME_LOOKUPS, type LifterName, type UnlinkedResult } from '../lifters';
 import { sourcesFailed, type SourceFailure } from '../lib/cronAlerts';
-import { DAY_MS, daysBetween, isoDateOf, isoDaysAfter } from '../lib/dates';
+import { DAY_MS, isoDateOf, isoDaysAfter } from '../lib/dates';
 import { condenseSightings, isSport80Result, needsSourceHistories, SAME_MEET_TOLERANCE_DAYS, SOURCE_DATE_TOLERANCE_DAYS, type SourceResult } from '../lib/lifters';
 import { chunks, mapLimited } from '../lib/concurrency';
 import { logInLines } from '../lib/logLines';
-import { itemAt } from '../lib/json';
 import { Sport80, Sport80HttpError, type RankingsReading } from './lib/sport80Api';
 import { formatAthleteResults, lifterSighting, rankingClasses, rankingClassIds, type LifterSighting, type RankingClass } from './parse/sport80';
-import { compareBytes } from '../lib/sort';
-import { isDatedResult } from '../lib/results';
+import { clusterByDate } from '../lib/resultDates';
 
 export const SPORT80_CONCURRENCY = 4;
 export const SIGHTINGS_PER_STORE = Math.min(100, MAX_LIFTER_SIGHTINGS);
@@ -260,17 +258,9 @@ export function classesOfResults(rows: readonly UnlinkedResult[], classes: reado
 export type RankingsWindow = { from: string; to: string; rows: UnlinkedResult[] };
 
 export function rankingsWindows(rows: readonly UnlinkedResult[], todayIso: string): RankingsWindow[] {
-  const dated = rows.filter((row) => isRanked(row) && isDatedResult(row.date)).sort((a, b) => compareBytes(a.date, b.date));
-  const clusters: UnlinkedResult[][] = [];
-  for (const row of dated) {
-    const cluster = clusters[clusters.length - 1];
-    const last = cluster?.[cluster.length - 1];
-    if (last && daysBetween(last.date, row.date) <= SAME_MEET_TOLERANCE_DAYS + SOURCE_DATE_TOLERANCE_DAYS) cluster.push(row);
-    else clusters.push([row]);
-  }
-  return clusters.map((cluster) => {
-    const latest = isoDaysAfter(itemAt(cluster, cluster.length - 1).date, SOURCE_DATE_TOLERANCE_DAYS);
-    return { from: isoDaysAfter(itemAt(cluster, 0).date, -SAME_MEET_TOLERANCE_DAYS), to: latest < todayIso ? latest : todayIso, rows: cluster };
+  return clusterByDate(rows.filter(isRanked), SAME_MEET_TOLERANCE_DAYS + SOURCE_DATE_TOLERANCE_DAYS).map(({ first, last, results }) => {
+    const latest = isoDaysAfter(last, SOURCE_DATE_TOLERANCE_DAYS);
+    return { from: isoDaysAfter(first, -SAME_MEET_TOLERANCE_DAYS), to: latest < todayIso ? latest : todayIso, rows: results };
   });
 }
 

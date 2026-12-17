@@ -10,6 +10,7 @@ import { isPlaceholderMemberId, ONE_OFF_MEMBER_ID } from './lib/memberIds';
 import { normalizeName } from './lib/names';
 import { normalizeAgeCategory, normalizeGender } from './lib/normalize';
 import { canonicalMeetDate, isValidIsoDate } from './lib/validation';
+import { SAME_MEET_TOLERANCE_DAYS } from './lib/lifters';
 import { clusterByDate, isNearMeetDate, isUnreadableResultDate, spansSeveralMeets, type EventDateOutliers } from './lib/resultDates';
 import { meetByName } from './lib/meetData';
 import { compareBytes } from './lib/sort';
@@ -550,15 +551,16 @@ export const eventDateOutliers = internalQuery({
       .filter((row) => row.meet === meet)
       .map((row) => ({ id: row._id, name: row.name, date: row.date, division: row.age ?? null, total: row.total ?? null }))
       .sort((x, y) => compareBytes(x.name, y.name));
-    const meetDate = (await meetByName(ctx, meet))?.endDate ?? null;
-    const away = rows.filter((row) => !isNearMeetDate(row.date, meetDate));
+    const meetRow = await meetByName(ctx, meet);
+    const meetDates = meetRow ? { startDate: meetRow.startDate, endDate: meetRow.endDate } : null;
+    const away = rows.filter((row) => !isNearMeetDate(row.date, meetDates));
     return {
       eventId,
       meet,
       rows: rows.length,
-      meetDate,
+      meetDates,
       meetRows: rows.length - away.length,
-      clusters: clusterByDate(away),
+      clusters: clusterByDate(away, SAME_MEET_TOLERANCE_DAYS),
       unreadable: away.filter((row) => isUnreadableResultDate(row.date)),
     };
   },
