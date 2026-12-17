@@ -8,14 +8,10 @@ import {
   deleteUnmaintainedWsoRecords,
   duplicateMeetNames,
   normalizeAthleteGenders,
-  eventDateOutliers,
   normalizeReferenceCasing,
   redateEventResults,
-  resultDateOutliers,
-  resultDatePage,
-  resultDateProblems,
-  suspectResultDates,
 } from '../convex/migrations';
+import { eventDateOutliers, resultDateOutliers, resultDatePage, resultDateProblems, suspectResultDates } from '../convex/resultDateChecks';
 import { itemAt } from '../convex/lib/json';
 import { clusterByDate, isNearMeetDate, isUnreadableResultDate, spansSeveralMeets } from '../convex/lib/resultDates';
 
@@ -401,7 +397,7 @@ describe('redateEventResults and resultDateProblems (#402)', () => {
 
 describe('resultDateOutliers (#669)', () => {
   const actionCtx = (store: ReturnType<typeof fakeMutationCtx>) => {
-    const queries: Record<string, unknown> = { 'migrations:resultDatePage': resultDatePage, 'migrations:eventDateOutliers': eventDateOutliers };
+    const queries: Record<string, unknown> = { 'resultDateChecks:resultDatePage': resultDatePage, 'resultDateChecks:eventDateOutliers': eventDateOutliers };
     return { runQuery: (ref: unknown, args: unknown) => handlerOf(queries[getFunctionName(ref as never)])(store.ctx, args) };
   };
   const wintah = (name: string, date: string, total: number) => result(name, '6706', { meet: 'Wicked Wintah Warmah', date, total, age: "Open Men's 89kg" });

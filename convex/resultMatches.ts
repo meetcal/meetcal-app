@@ -55,7 +55,7 @@ export const rowMatches = internalQuery({
 export const resultDateMatches = internalAction({
   args: {},
   handler: async (ctx): Promise<{ clusters: ClusterMatches[]; unread: ResultDateOutliers['unread'] }> => {
-    const outliers: ResultDateOutliers = await ctx.runAction(internal.migrations.resultDateOutliers, {});
+    const outliers: ResultDateOutliers = await ctx.runAction(internal.resultDateChecks.resultDateOutliers, {});
     const misfiled = new Set(outliers.events.flatMap((event) => event.clusters.flatMap((cluster) => cluster.results.map((result) => result.id))));
     const unchecked = new Set(outliers.unread.map(({ eventId, meet }) => JSON.stringify([eventId, meet])));
     const trusted = (match: MeetMatch) => !misfiled.has(match.id) && !unchecked.has(JSON.stringify([match.eventId, match.meet]));
