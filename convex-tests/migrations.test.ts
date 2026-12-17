@@ -1,3 +1,4 @@
+import { getFunctionName } from 'convex/server';
 import { fakeMutationCtx, handlerOf } from './fakeDb';
 import {
   backfillNameKeys,
@@ -7,9 +8,14 @@ import {
   deleteUnmaintainedWsoRecords,
   duplicateMeetNames,
   normalizeAthleteGenders,
+  mainResultDate,
   normalizeReferenceCasing,
+  outlierResultDates,
+  outlierResultRows,
   redateEventResults,
+  resultDateOutliers,
   resultDatePage,
+  resultDateProblems,
   suspectResultDates,
 } from '../convex/migrations';
 import { itemAt } from '../convex/lib/json';
@@ -391,6 +397,66 @@ describe('redateEventResults and resultDateProblems (#402)', () => {
         { eventId: '6959', meet: 'Summer Open 2019', dates: { '2019-07-13': 1 } },
       ],
     });
+  });
+});
+
+describe('resultDateOutliers (#669)', () => {
+  const actionCtx = (store: ReturnType<typeof fakeMutationCtx>) => {
+    const queries: Record<string, unknown> = { 'migrations:resultDatePage': resultDatePage, 'migrations:outlierResultRows': outlierResultRows };
+    return { runQuery: (ref: unknown, args: unknown) => handlerOf(queries[getFunctionName(ref as never)])(store.ctx, args) };
+  };
+
+  it("takes the date most of an event's results hold, the later on a tie, never the undated placeholder", () => {
+    expect(mainResultDate({ '2024-01-20': 30, '2024-05-11': 11 })).toBe('2024-01-20');
+    expect(mainResultDate({ '2024-01-20': 5, '2024-01-21': 5 })).toBe('2024-01-21');
+    expect(mainResultDate({ '1970-01-01': 40, '2024-01-20': 2 })).toBe('2024-01-20');
+    expect(mainResultDate({ '1970-01-01': 40 })).toBeNull();
+  });
+
+  it("flags dates over 45 days from the event's main date and impossible ones, never a meet's own days or an undated result", () => {
+    expect(outlierResultDates({ '2024-01-20': 30, '2024-01-21': 25, '2024-03-05': 1, '2024-03-06': 1 })).toEqual(['2024-03-06']);
+    expect(outlierResultDates({ '2024-01-20': 30, '2024-05-11': 11, '1905-01-20': 1, '1970-01-01': 3, '2024-13-40': 1 })).toEqual(['1905-01-20', '2024-05-11', '2024-13-40']);
+    expect(outlierResultDates({ '2024-01-20': 30 })).toEqual([]);
+  });
+
+  it('lists each outlier row of each event and meet, and reads nothing it does not report', async () => {
+    const wintah = (name: string, date: string, total: number) => result(name, '6706', { meet: 'Wicked Wintah Warmah', date, total, age: "Open Men's 89kg" });
+    const store = fakeMutationCtx({
+      lifting_results: [
+        ...['A', 'B', 'C'].map((n) => wintah(`Jan ${n}`, '2024-01-20', 200)),
+        wintah('May One', '2024-05-11', 210),
+        wintah('May Two', '2024-05-11', 220),
+        wintah('Old Timer', '1905-01-20', 150),
+        result('Other Edition', '6706', { meet: 'Wicked Wintah Warmah 2023', date: '2023-01-21' }),
+        result('Clean Meet', '7000', { meet: 'Spring Open', date: '2024-04-01' }),
+      ],
+    });
+    const before = store.rows('lifting_results').map((row) => ({ ...row }));
+    const found = await handlerOf<Record<string, never>, unknown[]>(resultDateOutliers)(actionCtx(store), {});
+    expect(found).toEqual([
+      {
+        eventId: '6706',
+        meet: 'Wicked Wintah Warmah',
+        rows: 6,
+        mainDate: '2024-01-20',
+        outliers: [
+          { id: expect.any(String), name: 'Old Timer', date: '1905-01-20', division: "Open Men's 89kg", total: 150 },
+          { id: expect.any(String), name: 'May One', date: '2024-05-11', division: "Open Men's 89kg", total: 210 },
+          { id: expect.any(String), name: 'May Two', date: '2024-05-11', division: "Open Men's 89kg", total: 220 },
+        ],
+      },
+    ]);
+    expect(store.rows('lifting_results')).toEqual(before);
+    expect(store.rows('view_hints')).toEqual([]);
+  });
+
+  it('still lists the events whose results carry about one date per lifter', async () => {
+    const store = fakeMutationCtx({
+      lifting_results: ['2022-10-08', '2022-10-09', '2022-10-10', '2022-10-11', '2022-10-12'].map((date, i) => result(`L${i}`, '5000', { meet: 'Birthday Meet', date })),
+    });
+    expect(await handlerOf<Record<string, never>, unknown[]>(resultDateProblems)(actionCtx(store), {})).toEqual([
+      { eventId: '5000', meet: 'Birthday Meet', rows: 5, dates: 5, first: '2022-10-08', last: '2022-10-12' },
+    ]);
   });
 });
 

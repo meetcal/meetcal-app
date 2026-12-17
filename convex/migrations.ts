@@ -3,13 +3,17 @@ import { EVENT_RESULTS_MAX, MEETS_MAX, MEET_ROSTER_MAX, REFERENCE_TABLE_ROWS_MAX
 import { USER_SAVED_SESSIONS_MAX } from './users';
 import { v } from 'convex/values';
 import { logInLines } from './lib/logLines';
-import { internalAction, internalMutation, internalQuery } from './_generated/server';
+import { internalAction, internalMutation, internalQuery, type ActionCtx } from './_generated/server';
 import { internal } from './_generated/api';
-import type { Doc } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { isPlaceholderMemberId, ONE_OFF_MEMBER_ID } from './lib/memberIds';
 import { normalizeName } from './lib/names';
 import { normalizeAgeCategory, normalizeGender } from './lib/normalize';
 import { canonicalMeetDate, isValidIsoDate } from './lib/validation';
+import { daysBetween } from './lib/dates';
+import { SAME_MEET_TOLERANCE_DAYS } from './lib/lifters';
+import { isDatedResult, UNDATED_RESULT_DATE } from './lib/results';
+import { compareBytes } from './lib/sort';
 import { isMaintainedWso } from './lib/wsoSources';
 import { writeHistories } from './lib/history';
 import { hasSession, isJunkEntrant, isJunkMeetName } from './lib/roster';
@@ -506,29 +510,81 @@ export function suspectResultDates(dates: Record<string, number>): boolean {
   return counts.length >= MANY_DATES && counts.length * 3 >= rows;
 }
 
+async function eventDateGroups(ctx: ActionCtx): Promise<EventDates[]> {
+  const merged = new Map<string, EventDates>();
+  let cursor: string | null = null;
+  for (;;) {
+    const page: { groups: EventDates[]; cursor: string; isDone: boolean } = await ctx.runQuery(internal.migrations.resultDatePage, { cursor });
+    for (const group of page.groups) {
+      const id = JSON.stringify([group.eventId, group.meet]);
+      const into = merged.get(id);
+      if (!into) merged.set(id, group);
+      else for (const [date, n] of Object.entries(group.dates)) into.dates[date] = (into.dates[date] ?? 0) + n;
+    }
+    if (page.isDone) return [...merged.values()].sort((a, b) => compareBytes(a.eventId, b.eventId) || compareBytes(a.meet, b.meet));
+    cursor = page.cursor;
+  }
+}
+
+const rowCount = (dates: Record<string, number>) => Object.values(dates).reduce((sum, n) => sum + n, 0);
+
 export const resultDateProblems = internalAction({
   args: {},
-  handler: async (ctx): Promise<{ eventId: string; meet: string; rows: number; dates: number; first: string; last: string }[]> => {
-    const merged = new Map<string, EventDates>();
-    let cursor: string | null = null;
-    for (;;) {
-      const page: { groups: EventDates[]; cursor: string; isDone: boolean } = await ctx.runQuery(internal.migrations.resultDatePage, { cursor });
-      for (const group of page.groups) {
-        const id = JSON.stringify([group.eventId, group.meet]);
-        const into = merged.get(id);
-        if (!into) merged.set(id, group);
-        else for (const [date, n] of Object.entries(group.dates)) into.dates[date] = (into.dates[date] ?? 0) + n;
-      }
-      if (page.isDone) break;
-      cursor = page.cursor;
-    }
-    return [...merged.values()]
+  handler: async (ctx): Promise<{ eventId: string; meet: string; rows: number; dates: number; first: string; last: string }[]> =>
+    (await eventDateGroups(ctx))
       .filter((group) => suspectResultDates(group.dates))
       .map(({ eventId, meet, dates }) => {
         const sorted = Object.keys(dates).sort();
-        return { eventId, meet, rows: Object.values(dates).reduce((sum, n) => sum + n, 0), dates: sorted.length, first: sorted[0] ?? '', last: sorted[sorted.length - 1] ?? '' };
-      })
-      .sort((a, b) => (a.eventId < b.eventId ? -1 : a.eventId > b.eventId ? 1 : 0));
+        return { eventId, meet, rows: rowCount(dates), dates: sorted.length, first: sorted[0] ?? '', last: sorted[sorted.length - 1] ?? '' };
+      }),
+});
+
+export function mainResultDate(dates: Record<string, number>): string | null {
+  let main: string | null = null;
+  for (const [date, n] of Object.entries(dates)) {
+    if (!isDatedResult(date)) continue;
+    const best = main === null ? 0 : (dates[main] ?? 0);
+    if (n > best || (n === best && main !== null && date > main)) main = date;
+  }
+  return main;
+}
+
+export function outlierResultDates(dates: Record<string, number>): string[] {
+  const main = mainResultDate(dates);
+  return Object.keys(dates)
+    .filter((date) => date !== UNDATED_RESULT_DATE && (!isValidIsoDate(date) || (main !== null && daysBetween(date, main) > SAME_MEET_TOLERANCE_DAYS)))
+    .sort();
+}
+
+type OutlierRow = { id: Id<'lifting_results'>; name: string; date: string; division: string | null; total: number | null };
+
+export const outlierResultRows = internalQuery({
+  args: { eventId: v.string(), meet: v.string(), dates: v.array(v.string()) },
+  handler: async (ctx, { eventId, meet, dates }): Promise<OutlierRow[]> => {
+    const wanted = new Set(dates);
+    const rows = await readAll(
+      ctx.db.query('lifting_results').withIndex('by_event_and_name', (q) => q.eq('eventId', eventId)),
+      EVENT_RESULTS_MAX,
+      'results of one event',
+    );
+    return rows
+      .filter((row) => row.meet === meet && wanted.has(row.date))
+      .map((row) => ({ id: row._id, name: row.name, date: row.date, division: row.age ?? null, total: row.total ?? null }))
+      .sort((a, b) => compareBytes(a.date, b.date) || compareBytes(a.name, b.name));
+  },
+});
+
+export const resultDateOutliers = internalAction({
+  args: {},
+  handler: async (ctx): Promise<{ eventId: string; meet: string; rows: number; mainDate: string | null; outliers: OutlierRow[] }[]> => {
+    const found = [];
+    for (const { eventId, meet, dates } of await eventDateGroups(ctx)) {
+      const outlierDates = outlierResultDates(dates);
+      if (outlierDates.length === 0) continue;
+      const outliers: OutlierRow[] = await ctx.runQuery(internal.migrations.outlierResultRows, { eventId, meet, dates: outlierDates });
+      found.push({ eventId, meet, rows: rowCount(dates), mainDate: mainResultDate(dates), outliers });
+    }
+    return found;
   },
 });
 
