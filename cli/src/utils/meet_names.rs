@@ -9,26 +9,43 @@ enum NationalEvent {
     MastersAndUniversity,
 }
 
+pub(crate) struct FoldedMeet {
+    words: String,
+    year: Option<String>,
+    registered_event: Option<NationalEvent>,
+    national_championships_result: bool,
+    masters_or_university_result: bool,
+}
+
+impl FoldedMeet {
+    pub(crate) fn new(meet: &str) -> Self {
+        let words = folded_words(meet);
+        Self {
+            year: meet_year(&words).map(str::to_owned),
+            registered_event: national_event(&words),
+            national_championships_result: is_national_championships_result(&words),
+            masters_or_university_result: is_masters_or_university_result(&words),
+            words,
+        }
+    }
+
+    pub(crate) fn registration_covers(&self, result: &FoldedMeet) -> bool {
+        if self.words == result.words {
+            return true;
+        }
+        if self.year.is_none() || self.year != result.year {
+            return false;
+        }
+        match self.registered_event {
+            Some(NationalEvent::NationalChampionships) => result.national_championships_result,
+            Some(NationalEvent::MastersAndUniversity) => result.masters_or_university_result,
+            None => false,
+        }
+    }
+}
+
 pub(crate) fn equivalent_meets(registration_meet: &str, result_meet: &str) -> bool {
-    let registration = folded_words(registration_meet);
-    let result = folded_words(result_meet);
-
-    if registration == result {
-        return true;
-    }
-
-    let Some(year) = meet_year(&registration) else {
-        return false;
-    };
-    if meet_year(&result) != Some(year) {
-        return false;
-    }
-
-    match national_event(&registration) {
-        Some(NationalEvent::NationalChampionships) => is_national_championships_result(&result),
-        Some(NationalEvent::MastersAndUniversity) => is_masters_or_university_result(&result),
-        None => false,
-    }
+    FoldedMeet::new(registration_meet).registration_covers(&FoldedMeet::new(result_meet))
 }
 
 pub(crate) fn result_meet_aliases(meet: &str) -> Vec<String> {
