@@ -70,7 +70,17 @@ test('a kept copy that disappeared is downloaded again', async () => {
   expect(read).toHaveBeenCalledTimes(2);
 });
 
-test('a new worker file or checksum replaces the kept copy', async () => {
+test('calls that find the kept copy gone at the same time share one download', async () => {
+  const { worker, read } = source('gone-together', executable());
+  const kept = await install(worker);
+  await rm(dirname(kept), { recursive: true, force: true });
+  const [a, b, c] = await Promise.all([install(worker), install(worker), install(worker)]);
+  expect(new Set([a, b, c]).size).toBe(1);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect((await stat(a)).isFile()).toBe(true);
+});
+
+test('a new worker file replaces the kept copy', async () => {
   const before = source('before', executable());
   const kept = await install(before.worker);
   const next = executable(undefined, 3);
@@ -80,6 +90,15 @@ test('a new worker file or checksum replaces the kept copy', async () => {
   const pinned = source('after', next, sha256(next));
   await install(pinned.worker);
   expect(pinned.read).not.toHaveBeenCalled();
+});
+
+test('a new checksum for the same worker file downloads it again and refuses bytes that no longer match', async () => {
+  const bytes = executable(undefined, 4);
+  const pinned = source('rotated', bytes);
+  await install(pinned.worker);
+  const rotated = source('rotated', bytes, sha256(executable(undefined, 5)));
+  await expect(installedWorkerPath(rotated.worker)).rejects.toThrow('MCP worker checksum mismatch');
+  expect(rotated.read).toHaveBeenCalledTimes(1);
 });
 
 test('a checksum mismatch runs nothing and the next call downloads again', async () => {

@@ -2,8 +2,7 @@
 
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
-import type { Stats } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { v } from 'convex/values';
@@ -48,15 +47,15 @@ function execute(path: string, input: string, deployment: string): Promise<Repor
 
 export type WorkerSource = { id: string; sha256: string; read: () => Promise<Uint8Array | null> };
 
-type InstalledWorker = { id: string; sha256: string; path: string; identity: string };
+type InstalledWorker = { id: string; sha256: string; path: string };
 
-function fileIdentity(stats: Stats): string {
-  return `${stats.ino}:${stats.size}:${stats.ctimeMs}`;
+function sha256Of(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
 }
 
 async function stillInstalled(worker: InstalledWorker): Promise<boolean> {
   try {
-    return fileIdentity(await stat(worker.path)) === worker.identity;
+    return sha256Of(await readFile(worker.path)) === worker.sha256;
   } catch {
     return false;
   }
@@ -64,7 +63,7 @@ async function stillInstalled(worker: InstalledWorker): Promise<boolean> {
 
 function verifiedExecutable(bytes: Uint8Array | null, sha256: string): Uint8Array {
   if (!bytes || bytes.byteLength > MAX_EXECUTABLE_BYTES) throw new Error('MCP worker unavailable');
-  if (createHash('sha256').update(bytes).digest('hex') !== sha256) throw new Error('MCP worker checksum mismatch');
+  if (sha256Of(bytes) !== sha256) throw new Error('MCP worker checksum mismatch');
   const machine = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint16(18, true);
   if (machine !== ELF_MACHINE_BY_ARCH[process.arch]) throw new Error(`Build the worker for Linux ${process.arch}`);
   return bytes;
@@ -75,7 +74,7 @@ async function install(source: WorkerSource): Promise<InstalledWorker> {
   const dir = await mkdtemp(join(tmpdir(), 'meetcal-'));
   const path = join(dir, 'report');
   await writeFile(path, bytes, { mode: 0o500, flag: 'wx' });
-  return { id: source.id, sha256: source.sha256, path, identity: fileIdentity(await stat(path)) };
+  return { id: source.id, sha256: source.sha256, path };
 }
 
 async function replace(previous: InstalledWorker | null, source: WorkerSource): Promise<InstalledWorker> {
