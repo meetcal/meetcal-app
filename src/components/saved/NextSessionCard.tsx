@@ -16,7 +16,7 @@ import {
 } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { ThemedText } from "@/components/ui/ThemedText";
-import { meetTimeZoneLabel } from "@/utils/timezone";
+import { knownMeetZone, meetTimeZoneLabel } from "@/utils/timezone";
 
 function formatCountdown(msRemaining: number): string {
   const totalMinutes = Math.floor(msRemaining / 60000);
@@ -63,7 +63,7 @@ export function NextSessionCard({
 
   const { session, startMs } = nextSession;
   const msRemaining = startMs - now;
-  const timeZoneAbbr = meetTimeZoneLabel(meetDetails?.time, session.date);
+  const timeZoneAbbr = meetTimeZoneLabel(knownMeetZone(meetDetails), session.date);
   const countdownLabel =
     msRemaining <= 0 ? "in progress" : `starts ${formatCountdown(msRemaining)}`;
   const weighInLabel = session.weighInTime

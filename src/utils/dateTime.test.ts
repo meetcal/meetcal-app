@@ -197,6 +197,12 @@ describe("calculateInitialPage in the meet timezone", () => {
   it("stays on the current meet day during an evening session", () => {
     jest.setSystemTime(new Date("2026-06-21T01:30:00Z"));
     expect(calculateInitialPage(schedule, "America/Los_Angeles")).toBe(0);
+  });
+
+  it("stays on a day until it has ended everywhere when the meet's zone is unknown", () => {
+    jest.setSystemTime(new Date("2026-06-21T11:59:00Z"));
+    expect(calculateInitialPage(schedule)).toBe(0);
+    jest.setSystemTime(new Date("2026-06-21T12:00:00Z"));
     expect(calculateInitialPage(schedule)).toBe(1);
   });
 

@@ -19,6 +19,7 @@ import { MeetCalApiError } from "@/lib/api/meetcal-api";
 import { getMeetData } from "@/lib/database/meet-data-reads";
 import { convertToUTC, getMeetConfig } from "@/data/meets/config";
 import { clearSavedWidget, syncSavedWidget } from "@/utils/savedWidget";
+import { reindexAppEntities } from "@/utils/appIntents";
 import {
   countPendingWrites,
   flushOutbox,
@@ -1544,12 +1545,33 @@ describe("saved widget sync", () => {
     expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet B", expect.any(Array), "America/Denver");
   });
 
-  it("passes no zone (not a UTC guess) when the meet config cannot be read", async () => {
+  it("still updates the widget with no zone when the meet config cannot be read", async () => {
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
     mockGetMeetConfig.mockRejectedValue(new Error("Meet not found"));
     mockSelectedMeet = "Meet C";
     await mountHook();
 
-    expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet C", expect.any(Array), undefined);
+    expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet C", expect.any(Array), null);
+    expect(reindexAppEntities).toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
+  it("keeps the meet's last known zone when a later config lookup fails", async () => {
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    mockGetMeetConfig.mockResolvedValue({ time: { timeZoneIdentifier: "America/Denver" } } as never);
+    mockSelectedMeet = "Meet F";
+    const hook = await mountHook();
+    expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet F", expect.any(Array), "America/Denver");
+
+    mockSelectedMeet = "Meet G";
+    await hook.rerender();
+    mockGetMeetConfig.mockRejectedValue(new Error("offline"));
+    mockSelectedMeet = "Meet F";
+    await hook.rerender();
+    await flush();
+
+    expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet F", expect.any(Array), "America/Denver");
+    warnSpy.mockRestore();
   });
 
   it("passes no zone when the meet config has none", async () => {
@@ -1557,7 +1579,18 @@ describe("saved widget sync", () => {
     mockSelectedMeet = "Meet D";
     await mountHook();
 
-    expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet D", expect.any(Array), undefined);
+    expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet D", expect.any(Array), null);
+  });
+
+  it("passes no zone for a meet whose zone is unknown, not the Eastern fallback", async () => {
+    mockGetMeetConfig.mockResolvedValue({
+      time: { timeZone: "", timeZoneIdentifier: "America/New_York" },
+      timeZoneUnknown: true,
+    } as never);
+    mockSelectedMeet = "Meet E";
+    await mountHook();
+
+    expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet E", expect.any(Array), null);
   });
 });
 

@@ -1,0 +1,78 @@
+{
+  "function": "reference:wsoMeetStats",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "wso": "Carolina",
+        "meet": "2026 Wire Fixture Classic"
+      },
+      "body": {
+        "total_athletes": 2,
+        "gold_medals": 6,
+        "silver_medals": 0,
+        "bronze_medals": 0,
+        "total_prs": 1,
+        "perfect_6_for_6": 0,
+        "total_weight_lifted": 384,
+        "snatch_make_rate": 80,
+        "cj_make_rate": 80,
+        "combined_make_rate": 80,
+        "athlete_results": [
+          {
+            "name": "Avery Fixture",
+            "weight_class": "63",
+            "snatch_best": 82,
+            "cj_best": 102,
+            "total": 184,
+            "body_weight": 63.4,
+            "medal": "gold",
+            "snatch_medal": "gold",
+            "cj_medal": "gold",
+            "total_medal": "gold",
+            "is_pr": true,
+            "perfect_lifts": false
+          },
+          {
+            "name": "Blake Fixture",
+            "weight_class": "69",
+            "snatch_best": 88,
+            "cj_best": 112,
+            "total": 200,
+            "body_weight": 0,
+            "medal": "gold",
+            "snatch_medal": "gold",
+            "cj_medal": "gold",
+            "total_medal": "gold",
+            "is_pr": false,
+            "perfect_lifts": false
+          }
+        ],
+        "meet_athletes": 3,
+        "wso_coverage": "partial",
+        "members": [
+          {
+            "name": "Avery Fixture",
+            "gender": "Female",
+            "weight_class": "63",
+            "club": "Wire Fixture Barbell",
+            "entry_total": 180,
+            "snatch_best": 82,
+            "cj_best": 102,
+            "total": 184
+          },
+          {
+            "name": "Blake Fixture",
+            "gender": "Female",
+            "weight_class": "69",
+            "club": "Wire Fixture Barbell",
+            "entry_total": 200,
+            "snatch_best": 88,
+            "cj_best": 112,
+            "total": 200
+          }
+        ]
+      }
+    }
+  ]
+}

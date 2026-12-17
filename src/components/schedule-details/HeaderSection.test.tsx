@@ -99,8 +99,8 @@ async function summaryFor(meet: string, sessionFullDate?: string): Promise<strin
 }
 
 describe("HeaderSection time-zone label", () => {
-  const selected = meetIn("Selected Open", "MDT");
-  const other = meetIn("Other Open", "EST");
+  const selected = meetIn("Selected Open", "MDT", "America/Denver");
+  const other = meetIn("Other Open", "EST", "America/Cancun");
 
   it("uses the selected meet's zone when it is the meet on screen", async () => {
     mockSelection = { meetDetails: selected, availableMeets: [selected, other] };
@@ -122,6 +122,15 @@ describe("HeaderSection time-zone label", () => {
   it("omits the label when the shown meet is not known", async () => {
     mockSelection = { meetDetails: selected, availableMeets: [selected] };
     await expect(summaryFor("Unlisted Open")).resolves.toBe("Session 3 • 9:00 AM");
+  });
+
+  it("omits the label when the shown meet's zone is unknown", async () => {
+    const unknownZone = {
+      ...meetIn("Unknown Zone Open", "EDT", "America/New_York"),
+      timeZoneUnknown: true,
+    } as Meet;
+    mockSelection = { meetDetails: unknownZone, availableMeets: [unknownZone] };
+    await expect(summaryFor("Unknown Zone Open")).resolves.toBe("Session 3 • 9:00 AM");
   });
 });
 
@@ -158,7 +167,7 @@ describe("HeaderSection Add to Calendar", () => {
           meet: "Selected Open",
         }),
       ],
-      { confirm: false, systemEditor: true },
+      { confirm: false },
     );
   });
 

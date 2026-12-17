@@ -144,6 +144,59 @@ describe("a WSO's meet stats", () => {
     expect(florida.total_athletes).toBe(1);
   });
 
+  it("credit each WSO's lifter with their own result when another WSO's lifter has the same name", async () => {
+    const entry = (memberId: string, wso: string, club: string, weightClass: string, entryTotal: number) => ({
+      name: 'Alex Kim',
+      memberId,
+      club,
+      wso,
+      meet: 'Open',
+      gender: 'Men',
+      weightClass,
+      entryTotal,
+      age: 30,
+      adaptive: false,
+    });
+    const lifted = (weightClass: string, snatch: number, cj: number) => ({
+      ...result('Alex Kim', snatch, cj),
+      nameKey: 'alex kim',
+      age: `Open Men's ${weightClass}kg`,
+    });
+    const fake = fakeDb({
+      athletes: [entry('1', 'Carolina', 'Club A', '60', 140), entry('2', 'Florida', 'Club B', '94', 290), entry('3', 'Florida', 'Club B', '110', 300)],
+      lifting_results: [lifted('60', 65, 85), lifted('94', 130, 170)],
+    });
+    const query = (wso: string) =>
+      handlerOf<{ wso: string; meet: string }, ReturnType<typeof wsoStats>>(wsoMeetStats)({ db: fake.db, auth: ANONYMOUS_AUTH }, { wso, meet: 'Open' });
+
+    const carolina = await query('Carolina');
+    expect(carolina.members).toEqual([
+      { name: 'Alex Kim', gender: 'Male', weight_class: '60', club: 'Club A', entry_total: 140, snatch_best: 65, cj_best: 85, total: 150 },
+    ]);
+    expect(carolina.total_weight_lifted).toBe(150);
+    expect(carolina.athlete_results.map((r) => r.total)).toEqual([150]);
+    expect([carolina.snatch_make_rate, carolina.cj_make_rate]).toEqual([100, 50]);
+    expect(carolina.meet_athletes).toBe(3);
+    expect(carolina.total_athletes).toBe(1);
+    expect(carolina.wso_coverage).toBe('full');
+
+    const florida = await query('Florida');
+    expect(florida.members.map((m) => [m.weight_class, m.total])).toEqual([
+      ['110', null],
+      ['94', 300],
+    ]);
+    expect(florida.total_weight_lifted).toBe(300);
+    expect(florida.total_athletes).toBe(2);
+  });
+
+  it("say whether the meet's start list names every entry's WSO, some of them or none", () => {
+    const entry = (name: string, wso: string | undefined) => ({ ...athlete(name, 'North', wso), entryTotal: 100 });
+    expect(wsoStats([], [entry('Ann', 'Carolina'), entry('Bea', 'Florida')] as never, 'Carolina').wso_coverage).toBe('full');
+    expect(wsoStats([], [entry('Ann', 'Carolina'), entry('Bea', ' ')] as never, 'Carolina').wso_coverage).toBe('partial');
+    expect(wsoStats([], [entry('Ann', undefined), entry('Bea', '')] as never, 'Carolina').wso_coverage).toBe('none');
+    expect(wsoStats([], [], 'Carolina')).toMatchObject({ wso_coverage: 'full', meet_athletes: 0, members: [] });
+  });
+
   it("answer from the meet's stats view when it is fresh", async () => {
     const entry = (name: string, wso: string) => ({ name, club: 'North', wso, meet: 'Open', gender: 'Men', weightClass: '89', entryTotal: 200, memberId: name, age: 40, adaptive: false });
     const viewRow = (name: string): StatsRow => ({

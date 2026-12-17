@@ -351,7 +351,15 @@ test("club and WSO dashboards expose meet performance metrics", async ({ page })
   await routeQuery(page, "meets:completed", (route) => route.fulfill(textAnswer([{ ...completedMeet, name: "Older Meet", start_date: "2025-03-01", end_date: "2025-03-01" }, completedMeet])));
   const entrant = { member_id: "1", meet: "Test Meet", name: "Test Athlete", age: 27, club: "Test Barbell", wso: "California North", gender: "Female", weight_class: "69", entry_total: 220, adaptive: false, session_number: 1, session_platform: "Red" };
   await routeQuery(page, "meets:athletes", (route) => route.fulfill(textAnswer([entrant, { ...entrant, member_id: "2", name: "Other Athlete", wso: "Tennessee" }])));
-  await routeQuery(page, "results:byMeet", (route) => route.fulfill(textAnswer([completeResult])));
+  const wsoStatsAsked: unknown[] = [];
+  const wsoStats = (wso_coverage: string, members: Record<string, unknown>[], athlete_results: Record<string, unknown>[]) =>
+    valueAnswer({ total_athletes: members.length, gold_medals: 0, silver_medals: 0, bronze_medals: 0, total_prs: 0, perfect_6_for_6: 0, total_weight_lifted: athlete_results.length * 225, snatch_make_rate: athlete_results.length ? 67 : 0, cj_make_rate: athlete_results.length ? 67 : 0, combined_make_rate: athlete_results.length ? 67 : 0, athlete_results, meet_athletes: 2, wso_coverage, members });
+  const member = { name: "Test Athlete", gender: "Female", weight_class: "69", club: "Test Barbell", entry_total: 220 };
+  await routeQuery(page, "reference:wsoMeetStats", (route, args) => {
+    wsoStatsAsked.push(args);
+    return route.fulfill(wsoStats("full", [{ ...member, snatch_best: 100, cj_best: 125, total: 225 }], [{ name: "Test Athlete", weight_class: "69", snatch_best: 100, cj_best: 125, total: 225, body_weight: 68, medal: null, snatch_medal: null, cj_medal: null, total_medal: null, is_pr: false, perfect_lifts: false }]));
+  });
+  await routeQuery(page, "results:byMeet", (route) => route.abort("failed"));
   await page.goto("/wso-dashboard");
   await expect(page.locator("select").and(page.getByRole("combobox", { name: "Meet" })).locator("option")).toHaveText(["Choose a meet", "Test Meet", "Older Meet"]);
   await page.locator("select").and(page.getByRole("combobox", { name: "Meet" })).selectOption("Test Meet");
@@ -361,16 +369,18 @@ test("club and WSO dashboards expose meet performance metrics", async ({ page })
   await expect(page.locator("tbody")).toContainText("225");
   await expect(page.locator("tbody")).toContainText("69kg");
   await expect(page.locator("tbody")).toContainText("Women");
+  await expect(page.locator(".data-metric-grid")).toContainText("225kg");
+  expect(wsoStatsAsked).toEqual([{ wso: "California North", meet: "Test Meet", pass: "pass_test" }]);
 
   const synced = { member_id: "2", meet: "Test Meet", name: "Synced Athlete", age: 30, club: "Test Barbell", wso: null, gender: "Men", weight_class: "88kg", entry_total: 250, adaptive: false, session_number: null, session_platform: null };
   await routeQuery(page, "meets:athletes", (route) => route.fulfill(textAnswer([synced])));
-  await routeQuery(page, "results:byMeet", (route) => route.fulfill(textAnswer([])));
   await page.goto("/wso-dashboard");
   await page.locator("select").and(page.getByRole("combobox", { name: "Meet" })).selectOption("Test Meet");
   await expect(page.getByText("This meet’s start list doesn’t list athletes’ WSOs.")).toBeVisible();
   await expect(page.getByLabel("WSO")).toHaveCount(0);
 
   await routeQuery(page, "meets:athletes", (route) => route.fulfill(textAnswer([entrant, synced])));
+  await routeQuery(page, "reference:wsoMeetStats", (route) => route.fulfill(wsoStats("partial", [{ ...member, snatch_best: null, cj_best: null, total: null }], [])));
   await page.goto("/wso-dashboard");
   await page.locator("select").and(page.getByRole("combobox", { name: "Meet" })).selectOption("Test Meet");
   await page.getByLabel("WSO").selectOption("California North");

@@ -14,6 +14,10 @@ import { devLog } from "@/lib/logger";
 import { createSessionDetailsDeepLink } from "@/utils/deepLinks";
 import { resolvedMeetTimeZone } from "@/utils/timezone";
 import { makeLookupKey } from "@/utils/session";
+import { hasCalendarTimes } from "@/lib/calendar-export";
+import { buildSessionScheduleLookup } from "@/lib/saved-schedule-lookup";
+import type { SessionScheduleLookup } from "@/types/saved";
+import type { Schedule } from "@/types/schedule";
 
 export async function requestCalendarPermissions(): Promise<boolean> {
   const currentPermissions = await Calendar.getCalendarPermissionsAsync();
@@ -176,22 +180,24 @@ export function calendarEventDetails(
   session: CalendarSession,
 ): { location: string; notes: string } {
   const location = getMeetVenueLocation(session.meet);
-  const notes = [`Weight Class: ${session.weightClass}`];
-  if (session.weighInTime.trim()) {
-    notes.push(`Weigh-in Time: ${formatTimeWithZone(session.weighInTime, session.meet, session.date)}`);
-  }
-  return { location, notes: notes.join("\n") };
+  return { location, notes: withWeighInNote(`Weight Class: ${session.weightClass}`, weighInNote(session)) };
 }
 
-function mapCalendarError(error: unknown): Error {
+class CalendarError extends Error {
+  override name = "CalendarError";
+}
+
+function mapCalendarError(error: unknown): CalendarError {
+  if (error instanceof CalendarError) return error;
+
   if (error instanceof Error && error.message === "unknown_meet_time_zone") {
-    return new Error(
+    return new CalendarError(
       "This meet's time zone isn't known yet, so its sessions can't be added to your calendar. Try again later.",
     );
   }
 
   if (error instanceof Error && error.message === "no_calendar") {
-    return new Error(
+    return new CalendarError(
       "No suitable calendar found. Please make sure you have at least one calendar set up on your device.",
     );
   }
@@ -200,17 +206,8 @@ function mapCalendarError(error: unknown): Error {
     error instanceof Error &&
     error.message === "no_preferred_android_calendar"
   ) {
-    return new Error(
+    return new CalendarError(
       "Choose a default calendar on this device before adding sessions.",
-    );
-  }
-
-  if (
-    error instanceof Error &&
-    error.message === "android_system_calendar_ui_unavailable"
-  ) {
-    return new Error(
-      "Could not open the Android calendar app. Please choose a default calendar and try again.",
     );
   }
 
@@ -224,7 +221,7 @@ function mapCalendarError(error: unknown): Error {
   if (error instanceof Error) {
     console.error("Calendar operation failed:", error);
   }
-  return new Error(errorMessage ?? "Could not add events to calendar. Please try again.");
+  return new CalendarError(errorMessage ?? "Could not add events to calendar. Please try again.");
 }
 
 export async function getWritableCalendars(): Promise<CalendarDestination[]> {
@@ -301,7 +298,20 @@ export function calendarEventKey(
   session: Pick<CalendarSession, "meet" | "sessionNumber" | "platform">,
   calendarId: string,
 ): string {
-  return `${calendarId}|${session.meet}|${makeLookupKey(session.sessionNumber, session.platform)}`;
+  return `${calendarId}${sessionKeySuffix(session.meet, makeLookupKey(session.sessionNumber, session.platform))}`;
+}
+
+function sessionKeySuffix(meet: MeetName, lookupKey: string): string {
+  return `|${meet}|${lookupKey}`;
+}
+
+function defaultCalendarEventId(
+  eventIds: Record<string, string>,
+  session: Pick<CalendarSession, "meet" | "sessionNumber" | "platform">,
+): string | undefined {
+  if (Platform.OS !== "ios") return undefined;
+  const suffix = sessionKeySuffix(session.meet, makeLookupKey(session.sessionNumber, session.platform));
+  return Object.entries(eventIds).find(([key]) => key.endsWith(suffix))?.[1];
 }
 
 let unpersistedEventIds: Record<string, string> = {};
@@ -380,7 +390,7 @@ async function writeCalendarEvents(
     try {
       const eventInput = await buildCalendarEventInput(session);
       const key = calendarEventKey(session, calendarId);
-      const existingId = eventIds[key];
+      const existingId = eventIds[key] ?? defaultCalendarEventId(eventIds, session);
       let updated = false;
       if (existingId && (await calendarEventExists(existingId))) {
         try {
@@ -413,6 +423,108 @@ async function writeCalendarEvents(
     throw mapCalendarError(firstError);
   }
   return result;
+}
+
+const WEIGH_IN_PREFIX = "Weigh-in Time:";
+
+function weighInNote(session: Pick<CalendarSession, "meet" | "date" | "weighInTime">): string | null {
+  if (!session.weighInTime.trim()) return null;
+  return `${WEIGH_IN_PREFIX} ${formatTimeWithZone(session.weighInTime, session.meet, session.date)}`;
+}
+
+function withWeighInNote(notes: string, weighIn: string | null): string {
+  const kept = notes.split("\n").filter((line) => !line.startsWith(WEIGH_IN_PREFIX));
+  return [...kept, ...(weighIn ? [weighIn] : [])].join("\n");
+}
+
+function sameSessionTimes(left: SessionScheduleLookup, right: SessionScheduleLookup): boolean {
+  return (
+    left.fullDate === right.fullDate &&
+    left.startTime === right.startTime &&
+    left.weighInTime === right.weighInTime
+  );
+}
+
+type MovedSession = { before: SessionScheduleLookup; after: SessionScheduleLookup };
+
+function movedSessions(previous: Schedule, next: Schedule): Map<string, MovedSession> {
+  const before = buildSessionScheduleLookup(previous);
+  const moved = new Map<string, MovedSession>();
+  for (const [lookupKey, after] of buildSessionScheduleLookup(next)) {
+    const earlier = before.get(lookupKey);
+    if (!earlier || sameSessionTimes(earlier, after)) continue;
+    if (!hasCalendarTimes(earlier.fullDate, earlier.startTime)) continue;
+    if (!hasCalendarTimes(after.fullDate, after.startTime)) continue;
+    moved.set(lookupKey, { before: earlier, after });
+  }
+  return moved;
+}
+
+function trackedMeetEvents(eventIds: Record<string, string>, meet: MeetName): Map<string, string[]> {
+  const marker = `|${meet}|`;
+  const byLookupKey = new Map<string, string[]>();
+  for (const [key, eventId] of Object.entries(eventIds)) {
+    const at = key.indexOf(marker);
+    if (at < 0) continue;
+    const lookupKey = key.slice(at + marker.length);
+    byLookupKey.set(lookupKey, [...(byLookupKey.get(lookupKey) ?? []), eventId]);
+  }
+  return byLookupKey;
+}
+
+async function moveEvent(
+  eventId: string,
+  meet: MeetName,
+  timeZone: string,
+  { before, after }: MovedSession,
+): Promise<boolean> {
+  const event = await Calendar.getEventAsync(eventId);
+  if (!event?.id) return false;
+  const shift =
+    convertToUTC(after.startTime, after.fullDate, timeZone).getTime() -
+    convertToUTC(before.startTime, before.fullDate, timeZone).getTime();
+  await Calendar.updateEventAsync(eventId, {
+    startDate: new Date(new Date(event.startDate).getTime() + shift),
+    endDate: new Date(new Date(event.endDate).getTime() + shift),
+    notes: withWeighInNote(
+      event.notes ?? "",
+      weighInNote({ meet, date: after.fullDate, weighInTime: after.weighInTime }),
+    ),
+  });
+  return true;
+}
+
+async function refreshMeetEvents(meet: MeetName, previous: Schedule, next: Schedule): Promise<number> {
+  const moved = movedSessions(previous, next);
+  if (moved.size === 0) return 0;
+  const tracked = trackedMeetEvents(await readCalendarEventIds(), meet);
+  const toMove = [...tracked].filter(([lookupKey]) => moved.has(lookupKey));
+  if (toMove.length === 0) return 0;
+  const permission = await Calendar.getCalendarPermissionsAsync();
+  if (permission.status !== "granted") return 0;
+  const timeZone = resolvedMeetTimeZone(await getMeetConfig(meet));
+  if (timeZone === null) return 0;
+  let count = 0;
+  for (const [lookupKey, eventIds] of toMove) {
+    const session = moved.get(lookupKey);
+    if (!session) continue;
+    for (const eventId of eventIds) {
+      try {
+        if (await moveEvent(eventId, meet, timeZone, session)) count += 1;
+      } catch (error) {
+        console.warn("Calendar: could not move an event to its session's new time", error);
+      }
+    }
+  }
+  return count;
+}
+
+export function refreshCalendarEvents(
+  meet: MeetName,
+  previous: Schedule,
+  next: Schedule,
+): Promise<number> {
+  return calendarWritesOneAtATime(() => refreshMeetEvents(meet, previous, next));
 }
 
 export function describeCalendarWrite(
@@ -451,36 +563,6 @@ export function describeCalendarWrite(
     type: result.failed > 0 ? "error" : "info",
     message: [`Added ${written} of ${plural(requested)} to ${destination}.`, ...reasons].join(" "),
   };
-}
-
-export async function createCalendarEventWithSystemUI(
-  session: CalendarSession,
-): Promise<void> {
-  try {
-    if (Platform.OS !== "android") {
-      const calendarId = await getIosDefaultCalendarId();
-      await createCalendarEventsToCalendar([session], calendarId);
-      return;
-    }
-
-    const eventInput = await buildCalendarEventInput(session);
-    await Calendar.createEventInCalendarAsync(eventInput, {
-      startNewActivityTask: false,
-    });
-  } catch (error) {
-    console.error("Calendar: failed to open system calendar UI", error);
-
-    if (
-      error instanceof Error &&
-      error.message.includes("createEventInCalendarAsync")
-    ) {
-      throw mapCalendarError(
-        new Error("android_system_calendar_ui_unavailable"),
-      );
-    }
-
-    throw mapCalendarError(error);
-  }
 }
 
 export async function createCalendarEvents(

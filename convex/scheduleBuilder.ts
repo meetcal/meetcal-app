@@ -29,9 +29,12 @@ import {
 
 export const MAX_DRAFTS_PER_USER = 50;
 export const LOAD_COOLDOWN_MS = 10 * 60 * 1000;
-export const MAX_LOADS_PER_HOUR = 60;
+export const SIGNED_OUT_LOADS_PER_HOUR = 30;
+export const USER_LOADS_PER_HOUR = 10;
 export const LOAD_LOG_RETENTION_MS = 24 * 60 * 60 * 1000;
-export const MAX_SEARCHES_PER_HOUR = 120;
+export const SIGNED_OUT_SEARCHES_PER_HOUR = 60;
+export const USER_SEARCHES_PER_HOUR = 20;
+const COOLDOWN_CLAIMS_READ = 50;
 const HOUR_MS = 60 * 60 * 1000;
 const LOAD_LOG_PRUNE_BATCH = 20;
 
@@ -277,9 +280,27 @@ export const deleteDraft = mutation({
   },
 });
 
+type HourlyAllowance = { max: number; busy: string };
+
+function loadAllowance(userId: string | undefined): HourlyAllowance {
+  return userId === undefined
+    ? { max: SIGNED_OUT_LOADS_PER_HOUR, busy: 'MeetCal is loading many meets right now; sign in or try again in a few minutes' }
+    : { max: USER_LOADS_PER_HOUR, busy: `you can load ${USER_LOADS_PER_HOUR} meets an hour; try again later` };
+}
+
+function searchAllowance(userId: string | undefined): HourlyAllowance {
+  return userId === undefined
+    ? { max: SIGNED_OUT_SEARCHES_PER_HOUR, busy: 'MeetCal is searching Sport80 a lot right now; sign in or try again in a few minutes' }
+    : { max: USER_SEARCHES_PER_HOUR, busy: `you can search Sport80 ${USER_SEARCHES_PER_HOUR} times an hour; try again later` };
+}
+
+function refuseOver(allowance: HourlyAllowance, used: number) {
+  if (used >= allowance.max) throw apiError(429, allowance.busy, { max: allowance.max });
+}
+
 export const claimLoad = internalMutation({
-  args: { eventId: v.string() },
-  handler: async (ctx, { eventId }): Promise<{ recentMeet: string; loadedAt: number } | { claim: Id<'schedule_builder_loads'> }> => {
+  args: { eventId: v.string(), userId: v.optional(v.string()) },
+  handler: async (ctx, { eventId, userId }): Promise<{ recentMeet: string; loadedAt: number } | { claim: Id<'schedule_builder_loads'> }> => {
     const now = Date.now();
     const stale = await ctx.db
       .query('schedule_builder_loads')
@@ -290,17 +311,16 @@ export const claimLoad = internalMutation({
       .query('schedule_builder_loads')
       .withIndex('by_eventId_and_loadedAt', (q) => q.eq('eventId', eventId).gt('loadedAt', now - LOAD_COOLDOWN_MS))
       .order('desc')
-      .take(MAX_LOADS_PER_HOUR);
+      .take(COOLDOWN_CLAIMS_READ);
     const finished = recent.find((row) => row.meet !== '');
     if (finished) return { recentMeet: finished.meet, loadedAt: finished.loadedAt };
+    const allowance = loadAllowance(userId);
     const lastHour = await ctx.db
       .query('schedule_builder_loads')
-      .withIndex('by_loadedAt', (q) => q.gt('loadedAt', now - HOUR_MS))
-      .take(MAX_LOADS_PER_HOUR);
-    if (lastHour.length >= MAX_LOADS_PER_HOUR) {
-      throw apiError(429, 'MeetCal is loading many meets right now; try again in a few minutes', { max: MAX_LOADS_PER_HOUR });
-    }
-    return { claim: await ctx.db.insert('schedule_builder_loads', { eventId, meet: '', loadedAt: now }) };
+      .withIndex('by_userId_and_loadedAt', (q) => q.eq('userId', userId).gt('loadedAt', now - HOUR_MS))
+      .take(allowance.max);
+    refuseOver(allowance, lastHour.length);
+    return { claim: await ctx.db.insert('schedule_builder_loads', { eventId, meet: '', loadedAt: now, userId }) };
   },
 });
 
@@ -314,21 +334,20 @@ export const finishLoad = internalMutation({
 });
 
 export const claimSearch = internalMutation({
-  args: {},
-  handler: async (ctx) => {
+  args: { userId: v.optional(v.string()) },
+  handler: async (ctx, { userId }) => {
     const now = Date.now();
     const stale = await ctx.db
       .query('schedule_builder_searches')
       .withIndex('by_searchedAt', (q) => q.lt('searchedAt', now - LOAD_LOG_RETENTION_MS))
       .take(LOAD_LOG_PRUNE_BATCH);
     for (const row of stale) await ctx.db.delete(row._id);
+    const allowance = searchAllowance(userId);
     const lastHour = await ctx.db
       .query('schedule_builder_searches')
-      .withIndex('by_searchedAt', (q) => q.gt('searchedAt', now - HOUR_MS))
-      .take(MAX_SEARCHES_PER_HOUR);
-    if (lastHour.length >= MAX_SEARCHES_PER_HOUR) {
-      throw apiError(429, 'MeetCal is searching Sport80 a lot right now; try again in a few minutes', { max: MAX_SEARCHES_PER_HOUR });
-    }
-    await ctx.db.insert('schedule_builder_searches', { searchedAt: now });
+      .withIndex('by_userId_and_searchedAt', (q) => q.eq('userId', userId).gt('searchedAt', now - HOUR_MS))
+      .take(allowance.max);
+    refuseOver(allowance, lastHour.length);
+    await ctx.db.insert('schedule_builder_searches', { searchedAt: now, userId });
   },
 });

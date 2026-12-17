@@ -100,6 +100,7 @@ pub(crate) mod queries {
     pub(crate) const CLUBS: Query = Query::tagged("reference:clubs");
     pub(crate) const CLUB_MEETS: Query = Query::value("reference:clubMeets");
     pub(crate) const CLUB_MEET_STATS: Query = Query::value("reference:clubMeetStats");
+    pub(crate) const WSO_MEET_STATS: Query = Query::value("reference:wsoMeetStats");
     pub(crate) const WRAPPED: Query = Query::value("results:wrapped");
 }
 

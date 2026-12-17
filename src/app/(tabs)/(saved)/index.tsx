@@ -118,9 +118,9 @@ export default function SavedScreen() {
     );
   }, [requireAuth, resetAllSessions, selectedMeet]);
 
-  const meetZone = useMeetZone(meetDetails?.time);
+  const meetZone = useMeetZone(meetDetails);
 
-  const { sessionLookupByMeet, isLoading: isSchedulesLoading } =
+  const { sessionLookupByMeet, isLoading: isSchedulesLoading, loadError: scheduleLoadError } =
     useSavedScheduleLookup(savedSessions, selectedMeet, allowedMeetNames);
 
   const migrateSessions = useCallback(async () => {
@@ -161,8 +161,15 @@ export default function SavedScreen() {
       sessionLookupByMeet,
       allowedMeetNames,
     );
+    if (sessions.length === 0 && scheduleLoadError) {
+      showToast({
+        type: "error",
+        message: "Couldn't load this meet's schedule, so its sessions can't be added yet. Check your connection and try again.",
+      });
+      return;
+    }
     exportToCalendar(sessions, { skipped });
-  }, [requireCalendarExport, filteredSessions, isSchedulesLoading, sessionLookupByMeet, allowedMeetNames, exportToCalendar]);
+  }, [requireCalendarExport, filteredSessions, isSchedulesLoading, scheduleLoadError, sessionLookupByMeet, allowedMeetNames, exportToCalendar]);
 
   const forceLoadSessions = useCallback(async () => {
     if (refreshing) return;

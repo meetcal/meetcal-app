@@ -5,7 +5,6 @@ import { showToast } from "@/components/ui/Toast";
 import {
   type CalendarDestination,
   type CalendarSession,
-  createCalendarEventWithSystemUI,
   createCalendarEvents,
   createCalendarEventsToCalendar,
   describeCalendarWrite,
@@ -18,7 +17,6 @@ import {
 export interface CalendarExportOptions {
   skipped?: number;
   confirm?: boolean;
-  systemEditor?: boolean;
 }
 
 interface PendingExport {
@@ -30,17 +28,13 @@ function calendarErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Failed to add sessions to calendar.";
 }
 
-function isSystemEditorUnavailable(error: unknown): boolean {
-  return error instanceof Error && error.message.includes("Could not open the Android calendar app");
-}
-
 export function useCalendarSessionsExport() {
   const [destinations, setDestinations] = useState<CalendarDestination[]>([]);
   const [pending, setPending] = useState<PendingExport | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
   const writeSessions = useCallback(
-    async (sessions: CalendarSession[], skipped: number, systemEditor: boolean) => {
+    async (sessions: CalendarSession[], skipped: number) => {
       try {
         const hasPermission = await requestCalendarPermissions();
         if (!hasPermission) {
@@ -55,20 +49,6 @@ export function useCalendarSessionsExport() {
           const result = await createCalendarEvents(sessions);
           showToast(describeCalendarWrite(result, { skipped }));
           return;
-        }
-
-        const [onlySession] = sessions;
-        if (systemEditor && onlySession && sessions.length === 1) {
-          try {
-            await createCalendarEventWithSystemUI(onlySession);
-            showToast({
-              type: "info",
-              message: "Review the event in your calendar app and save it there.",
-            });
-            return;
-          } catch (error) {
-            if (!isSystemEditorUnavailable(error)) throw error;
-          }
         }
 
         const preferredCalendar = await resolvePreferredAndroidCalendar();
@@ -101,7 +81,7 @@ export function useCalendarSessionsExport() {
 
   const exportSessions = useCallback(
     (sessions: CalendarSession[], options: CalendarExportOptions = {}) => {
-      const { skipped = 0, confirm = true, systemEditor = false } = options;
+      const { skipped = 0, confirm = true } = options;
       if (sessions.length === 0) {
         showToast(
           skipped > 0
@@ -114,7 +94,7 @@ export function useCalendarSessionsExport() {
         return;
       }
       if (!confirm) {
-        void writeSessions(sessions, skipped, systemEditor);
+        void writeSessions(sessions, skipped);
         return;
       }
       Alert.alert(
@@ -122,7 +102,7 @@ export function useCalendarSessionsExport() {
         `Add ${sessions.length} session${sessions.length === 1 ? "" : "s"} to your calendar?`,
         [
           { text: "Cancel", style: "cancel" },
-          { text: "Add", onPress: () => void writeSessions(sessions, skipped, systemEditor) },
+          { text: "Add", onPress: () => void writeSessions(sessions, skipped) },
         ],
       );
     },

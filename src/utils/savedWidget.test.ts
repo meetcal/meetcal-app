@@ -171,13 +171,25 @@ describe("buildSavedWidgetRows", () => {
     });
   });
 
-  it("omits the start instant and zone for a missing or unknown zone instead of assuming UTC", () => {
+  it("reads the start at the latest zone on Earth for a missing or unknown zone, so no session counts as started early", () => {
     jest.spyOn(console, "warn").mockImplementation(() => {});
-    for (const zone of [undefined, "", "Mars/Olympus"]) {
+    for (const zone of [null, "", "Mars/Olympus"]) {
       const [row] = buildSavedWidgetRows([session({ id: "a" })], zone);
-      expect(row).not.toHaveProperty("start_at_ms");
+      expect(row).toMatchObject({
+        start_time: "9:00 AM",
+        start_at_ms: Date.UTC(2026, 5, 20, 21, 0),
+        day_label: "Sat, Jun 20",
+      });
       expect(row).not.toHaveProperty("time_zone");
-      expect(row).toMatchObject({ start_time: "9:00 AM", day_label: "Sat, Jun 20" });
+    }
+  });
+
+  it("puts the unknown-zone start no earlier than the session starts in any zone", () => {
+    const [row] = buildSavedWidgetRows([session({ id: "a" })], null);
+    for (const zone of ["Pacific/Kiritimati", "America/New_York", "Pacific/Pago_Pago"]) {
+      expect(row?.start_at_ms).toBeGreaterThanOrEqual(
+        widgetSessionStartAtMs(session({ id: "a" }), zone) ?? Number.POSITIVE_INFINITY,
+      );
     }
   });
 });

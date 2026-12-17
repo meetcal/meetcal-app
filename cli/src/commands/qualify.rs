@@ -52,28 +52,23 @@ pub struct QualifyArgs {
 pub(crate) const CLASS_CHANGE: &str = "2026-08-01";
 const SENIOR_MEN: &[&str] = &["60", "65", "70", "75", "85", "95", "110", "110+"];
 const SENIOR_WOMEN: &[&str] = &["49", "53", "57", "61", "69", "77", "86", "86+"];
-const YOUTH_MEN: &[&str] = &["55", "60", "65", "70", "75", "85", "95", "95+"];
-const YOUTH_WOMEN: &[&str] = &["45", "49", "53", "57", "61", "69", "77", "77+"];
+const U17_MEN: &[&str] = &["55", "60", "65", "70", "75", "85", "95", "95+"];
+const U17_WOMEN: &[&str] = &["45", "49", "53", "57", "61", "69", "77", "77+"];
+const U15_MEN: &[&str] = &["50", "55", "60", "65", "70", "75", "85", "95", "95+"];
+const U15_WOMEN: &[&str] = &["45", "49", "53", "57", "61", "69", "77", "77+"];
 
 fn current_classes(gender: Gender, category: Option<&str>) -> Option<&'static [&'static str]> {
-    let youth = match category {
-        Some(category)
-            if category.eq_ignore_ascii_case("U17") || category.eq_ignore_ascii_case("U15") =>
-        {
-            true
-        }
-        Some(category)
-            if category.eq_ignore_ascii_case("U13") || category.eq_ignore_ascii_case("U11") =>
-        {
-            return None;
-        }
-        _ => false,
-    };
-    Some(match (gender, youth) {
-        (Gender::Men, false) => SENIOR_MEN,
-        (Gender::Women, false) => SENIOR_WOMEN,
-        (Gender::Men, true) => YOUTH_MEN,
-        (Gender::Women, true) => YOUTH_WOMEN,
+    let is = |name: &str| category.is_some_and(|category| category.eq_ignore_ascii_case(name));
+    if is("U13") || is("U11") {
+        return None;
+    }
+    Some(match gender {
+        Gender::Men if is("U15") => U15_MEN,
+        Gender::Women if is("U15") => U15_WOMEN,
+        Gender::Men if is("U17") => U17_MEN,
+        Gender::Women if is("U17") => U17_WOMEN,
+        Gender::Men => SENIOR_MEN,
+        Gender::Women => SENIOR_WOMEN,
     })
 }
 
@@ -384,6 +379,70 @@ mod tests {
             let error = target_for("Open Men's 79kg", body_weight);
             assert_eq!((error.class.as_str(), error.retired), ("79", None));
         }
+    }
+
+    #[test]
+    fn a_fourteen_to_fifteen_lifter_is_checked_against_the_u15_classes() {
+        let current = target_for("Men's 14-15 Age Group 50kg", 49.6);
+        assert_eq!(current.categories, ["U15", "Senior"]);
+        assert_eq!((current.class.as_str(), current.retired), ("50", None));
+        let retired = target_for("Men's 14-15 Age Group 52kg", 49.6);
+        assert_eq!(retired.class, "50");
+        assert_eq!(retired.retired.as_deref(), Some("52"));
+        let retired = target_for("Men's 14-15 Age Group 48kg", 47.0);
+        assert_eq!(retired.class, "50");
+        assert_eq!(retired.retired.as_deref(), Some("48"));
+        let girls = target_for("Women's 14-15 Age Group 44kg", 43.0);
+        assert_eq!(girls.class, "45");
+        assert_eq!(girls.retired.as_deref(), Some("44"));
+        let youth = target_for("Men's 16-17 Age Group 56kg", 50.0);
+        assert_eq!(youth.class, "55");
+        assert_eq!(youth.retired.as_deref(), Some("56"));
+    }
+
+    #[test]
+    fn a_u15_fifty_kilo_lifter_counts_lifts_and_standards_at_fifty() {
+        use crate::utils::stats::tests::row;
+        let lift = |bw: f64, snatch: f64, cj: f64| {
+            row(
+                "Leo",
+                "2026-09-01",
+                "M",
+                "Men's 14-15 Age Group 50kg",
+                bw,
+                [snatch, 0.0, 0.0],
+                [cj, 0.0, 0.0],
+            )
+        };
+        let target = target_for("Men's 14-15 Age Group 50kg", 49.6);
+        let rows = vec![lift(49.6, 70.0, 90.0), lift(53.0, 80.0, 100.0)];
+        assert_eq!(
+            bests_within(&rows, "2025-10-12", class_limit(&target.class)),
+            (70.0, 90.0, 160.0)
+        );
+        let standard = |weight_class: &str, standard_a: f64| Standards {
+            age_category: "U15".into(),
+            gender: "Men".into(),
+            weight_class: weight_class.into(),
+            standard_a,
+            standard_b: standard_a - 10.0,
+        };
+        let standards = vec![standard("55kg", 200.0), standard("50kg", 170.0)];
+        let json = Report::single("s", standards_table(&standards, &target, 160.0)).to_json();
+        assert_eq!(json[0]["needed_total"], 170);
+        assert_eq!(json[1]["status"], "Met");
+        let totals = vec![QualifyingTotal {
+            event_name: "Youth Nationals".into(),
+            gender: "Men".into(),
+            age_category: "U15".into(),
+            weight_class: "55kg".into(),
+            qualifying_total: 150.0,
+        }];
+        let json = Report::single("t", totals_table(&totals, &target, 160.0)).to_json();
+        assert_eq!(
+            json[0]["status"],
+            "No event lists a 50kg total for this category"
+        );
     }
 
     fn target_for(division: &str, body_weight: f64) -> Target {
