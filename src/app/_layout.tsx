@@ -94,7 +94,7 @@ Sentry.init({
   enableAppStartTracking: __DEV__,
   enableNativeFramesTracking: __DEV__,
   enableStallTracking: __DEV__,
-  enableAppHangTracking: __DEV__,
+  enableAppHangTracking: false,
   attachScreenshot: false,
   attachViewHierarchy: false,
   enableCaptureFailedRequests: false,
