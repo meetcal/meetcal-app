@@ -1,4 +1,5 @@
 import type { AthleteMeetResult } from "@/data/types/athletes";
+import type { YearBests } from "@/lib/start-list-api";
 import { itemAt } from "@/test-support/checked-access";
 
 const mockFetchApiYearBestsByNames = jest.fn();
@@ -316,6 +317,20 @@ describe("getLastYearBestsBatch", () => {
     expect(mockSaveAthleteBestsBatch).not.toHaveBeenCalled();
   });
 
+  it("keeps fresh stored and in-memory scores when newly visible names cannot load", async () => {
+    mockGetStoredAthleteBestsForNames
+      .mockResolvedValueOnce({
+        Jane: storedBests({ snatch_best: 120, cj_best: 160, total: 280 }, true),
+      })
+      .mockResolvedValue({});
+    mockFetchApiYearBestsByNames.mockRejectedValue(new Error("offline"));
+
+    const known = { Jane: { bestSnatch: 120, bestCJ: 160, bestTotal: 280 } };
+    await expect(startListApi.getLastYearBestsBatch(["Jane", "Amy"])).resolves.toEqual(known);
+    await expect(startListApi.getLastYearBestsBatch(["Jane", "Lee"])).resolves.toEqual(known);
+    expect(mockSaveAthleteBestsBatch).not.toHaveBeenCalled();
+  });
+
   it("still rejects a failed lookup when there is nothing stored to fall back on", async () => {
     mockFetchApiYearBestsByNames.mockRejectedValue(new Error("offline"));
 
@@ -471,6 +486,22 @@ describe("preloadYearBests", () => {
       A: { bestSnatch: 1, bestCJ: 2, bestTotal: 3 },
       B: { bestSnatch: 90, bestCJ: 110, bestTotal: 200 },
     });
+  });
+
+  it("keeps a joined row's answer when the rest of the batch fails", async () => {
+    const pending = Promise.withResolvers<Record<string, YearBests>>();
+    mockFetchApiYearBestsByNames
+      .mockReturnValueOnce(pending.promise)
+      .mockRejectedValueOnce(new Error("offline"));
+
+    const row = startListApi.getLastYearBests("Jane");
+    await flush();
+    const batch = startListApi.getLastYearBestsBatch(["Jane", "Amy"]);
+    await flush();
+    const jane = { bestSnatch: 120, bestCJ: 160, bestTotal: 280 };
+    pending.resolve({ Jane: jane });
+    await expect(row).resolves.toEqual(jane);
+    await expect(batch).resolves.toEqual({ Jane: jane });
   });
 
   it("lets a row look itself up rather than wait for a roster-sized batch", async () => {

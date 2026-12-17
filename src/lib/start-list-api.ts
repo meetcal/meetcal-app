@@ -196,11 +196,11 @@ export async function getLastYearBestsBatch(names: string[]): Promise<Record<str
     result = await lookup;
   } catch (error) {
     await settleJoined();
-    if (!missing.some((name) => staleByName[name])) throw error;
     missing.forEach((name) => {
       const stale = staleByName[name];
       if (stale) byName[name] = stale;
     });
+    if (Object.keys(byName).length === 0) throw error;
     return byName;
   }
   await settleJoined();
