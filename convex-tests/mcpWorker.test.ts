@@ -95,10 +95,28 @@ test('a new worker file replaces the kept copy', async () => {
 test('a new checksum for the same worker file downloads it again and refuses bytes that no longer match', async () => {
   const bytes = executable(undefined, 4);
   const pinned = source('rotated', bytes);
-  await install(pinned.worker);
+  const kept = await install(pinned.worker);
   const rotated = source('rotated', bytes, sha256(executable(undefined, 5)));
   await expect(installedWorkerPath(rotated.worker)).rejects.toThrow('MCP worker checksum mismatch');
   expect(rotated.read).toHaveBeenCalledTimes(1);
+  await expect(stat(kept)).rejects.toThrow();
+});
+
+test('calls waiting on a download that fails get its error without downloading again', async () => {
+  const wrong = source('failing-together', executable(), '0'.repeat(64));
+  const answers = await Promise.allSettled([1, 2, 3].map(() => installedWorkerPath(wrong.worker)));
+  expect(answers.map((answer) => answer.status)).toEqual(['rejected', 'rejected', 'rejected']);
+  expect(wrong.read).toHaveBeenCalledTimes(1);
+});
+
+test('a call for a new checksum does not take the error of a failing download for the old one', async () => {
+  const bytes = executable(undefined, 6);
+  const stale = source('rotating', bytes, '0'.repeat(64));
+  const fresh = source('rotating', bytes);
+  const [old, next] = await Promise.allSettled([installedWorkerPath(stale.worker), install(fresh.worker)]);
+  expect(old.status).toBe('rejected');
+  expect(next.status).toBe('fulfilled');
+  expect(fresh.read).toHaveBeenCalledTimes(1);
 });
 
 test('a checksum mismatch runs nothing and the next call downloads again', async () => {
