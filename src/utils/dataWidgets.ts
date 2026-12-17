@@ -287,6 +287,12 @@ export function buildIntlRankingsWidgetPayload(
 
 export type DataWidgetPayloads = Record<DataWidgetPayloadKey, DataWidgetPayload>;
 
+export type ClearedDataWidgetPayloads = Record<DataWidgetPayloadKey, null>;
+
+export function buildClearedDataWidgetPayloads(): ClearedDataWidgetPayloads {
+  return { qualifyingTotals: null, standards: null, intlRankings: null };
+}
+
 export type DataWidgetSourceData = {
   totalsData: QualifyingTotalsData;
   standardsData: StandardsData;
@@ -366,7 +372,7 @@ export function isDataWidgetModuleAvailable(): boolean {
   return typeof NativeModules.SavedWidget?.updateDataWidgets === "function";
 }
 
-export function syncDataWidgets(payloads: DataWidgetPayloads) {
+export function syncDataWidgets(payloads: DataWidgetPayloads | ClearedDataWidgetPayloads) {
   if (Platform.OS !== "ios" && Platform.OS !== "android") return;
 
   const module = NativeModules.SavedWidget;
