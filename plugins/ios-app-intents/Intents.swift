@@ -227,6 +227,103 @@ struct SearchAthleteIntent: AppIntent {
     }
 }
 
+struct WhenIsAthleteLiftingIntent: AppIntent {
+    static var title: LocalizedStringResource = "When Is an Athlete Lifting"
+    static var description = IntentDescription("Find when an athlete lifts at meets starting in the next two weeks: the meet, session, platform and start time.")
+
+    @Parameter(title: "Athlete", requestValueDialog: "Which athlete?")
+    var athlete: AthleteEntity
+
+    func perform() async throws -> some IntentResult & ReturnsValue<[SessionEntity]> & ProvidesDialog & ShowsSnippetView {
+        let entries: [APIUpcomingEntry]
+        do {
+            entries = try await MeetCalAPI.shared.upcomingEntries(name: athlete.name)
+        } catch {
+            return .result(
+                value: [SessionEntity](),
+                dialog: IntentFailure.dialog(),
+                view: IntentFailure.view(title: athlete.name, systemImage: "clock")
+            )
+        }
+
+        let answer = UpcomingEntryAnswer(name: athlete.name, entries: entries)
+        return .result(
+            value: answer.sessions,
+            dialog: "\(answer.spoken)",
+            view: SnippetListView(
+                title: athlete.name,
+                subtitle: "Next \(MeetCalAPI.upcomingEntryDays) Days",
+                rows: answer.rows,
+                emptyMessage: "No upcoming entries",
+                systemImage: "clock"
+            )
+        )
+    }
+}
+
+struct UpcomingEntryAnswer {
+    static let maxSpokenEntries = 3
+
+    let name: String
+    let entries: [APIUpcomingEntry]
+
+    private var namesWeightClass: Bool {
+        Set(entries.map(\.member_id)).count > 1
+    }
+
+    var sessions: [SessionEntity] {
+        var seen = Set<String>()
+        return entries
+            .compactMap(SessionEntity.init(upcoming:))
+            .filter { seen.insert($0.id).inserted }
+    }
+
+    var spoken: String {
+        if entries.isEmpty {
+            return "\(name) isn't entered in a meet in the next \(MeetCalAPI.upcomingEntryDays) days."
+        }
+        if entries.count > Self.maxSpokenEntries {
+            return "\(name) has \(entries.count) entries in the next \(MeetCalAPI.upcomingEntryDays) days."
+        }
+        return entries.map(sentence).joined(separator: " ")
+    }
+
+    var rows: [SnippetRow] {
+        entries.map { entry in
+            let session = SessionEntity(upcoming: entry)
+            let detail = [session.map { "Session \($0.sessionNumber)" }, entry.weight_class]
+                .compactMap { $0 }
+                .filter { !$0.isEmpty }
+            return SnippetRow(
+                leading: session?.platform ?? "",
+                title: entry.meet,
+                subtitle: detail.isEmpty ? nil : detail.joined(separator: " • "),
+                trailing: session.map(Self.when) ?? "Not Posted"
+            )
+        }
+    }
+
+    private func sentence(_ entry: APIUpcomingEntry) -> String {
+        let lifter = namesWeightClass && !entry.weight_class.isEmpty
+            ? "\(entry.name) (\(entry.weight_class))"
+            : entry.name
+        guard let session = SessionEntity(upcoming: entry) else {
+            return "\(lifter) is entered in \(entry.meet), but the sessions aren't posted yet."
+        }
+        let place = "in session \(session.sessionNumber) on \(session.platform) at \(entry.meet)"
+        guard session.spokenStart != nil else {
+            return "\(lifter) lifts \(place). The start time isn't posted yet."
+        }
+        return "\(lifter) lifts \(Self.when(session)) \(place)."
+    }
+
+    private static func when(_ session: SessionEntity) -> String {
+        [APIDayFormat.short(session.date), session.spokenStart.map { "at \($0)" }]
+            .compactMap { $0 }
+            .joined(separator: " ")
+    }
+}
+
 struct GetSessionScheduleIntent: AppIntent {
     static var title: LocalizedStringResource = "Get Session Schedule"
     static var description = IntentDescription("Show the session schedule for a meet.")

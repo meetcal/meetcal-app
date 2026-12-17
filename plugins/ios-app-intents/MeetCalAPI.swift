@@ -50,6 +50,19 @@ struct APIAthlete: Decodable {
     let wso: String?
 }
 
+struct APIUpcomingEntry: Decodable {
+    let meet: String
+    let time_zone: String
+    let name: String
+    let member_id: String
+    let weight_class: String
+    let session_number: Int?
+    let session_platform: String?
+    let date: String?
+    let weigh_in_time: String?
+    let start_time: String?
+}
+
 struct APILiftingResult: Decodable {
     let meet: String?
     let date: String?
@@ -211,6 +224,35 @@ enum APITimeFormat {
     }
 }
 
+enum MeetLocalTime {
+    static func instant(date: String?, time: String?, timeZone: String?) -> Date? {
+        guard let date, let time, let timeZone,
+              let zone = TimeZone(identifier: timeZone),
+              let (hour, minute) = APITimeFormat.parse(time)
+        else { return nil }
+        let dayParts = date.prefix(10).split(separator: "-", omittingEmptySubsequences: false).compactMap { Int($0) }
+        guard dayParts.count == 3 else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let components = DateComponents(year: dayParts[0], month: dayParts[1], day: dayParts[2], hour: hour, minute: minute)
+        guard let instant = calendar.date(from: components),
+              calendar.component(.day, from: instant) == dayParts[2]
+        else { return nil }
+        return instant
+    }
+
+    static func spoken(_ instant: Date, timeZone: String) -> String {
+        let zone = TimeZone(identifier: timeZone) ?? .current
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        formatter.dateFormat = "h:mm a"
+        let clock = formatter.string(from: instant)
+        guard let abbreviation = zone.abbreviation(for: instant) else { return clock }
+        return "\(clock) \(abbreviation)"
+    }
+}
+
 struct APIAccessPass: Decodable {
     let pass: String
     let rotatesAt: Double
@@ -361,10 +403,26 @@ actor MeetCalAPI {
         self.cacheDirectory = Self.makeCacheDirectory()
     }
 
-    func meets() async throws -> [APIMeet] {
+    static let upcomingEntryDays = 14
+
+    private static func wholeHourNow() -> Double {
         let hourMs = 3_600_000.0
-        let now = (Date().timeIntervalSince1970 * 1000 / hourMs).rounded(.down) * hourMs
-        return try await query("meets:list", args: ["now": now])
+        return (Date().timeIntervalSince1970 * 1000 / hourMs).rounded(.down) * hourMs
+    }
+
+    func meets() async throws -> [APIMeet] {
+        try await query("meets:list", args: ["now": Self.wholeHourNow()])
+    }
+
+    func meetDetails(meet: String) async throws -> APIMeet {
+        try await query("meets:details", args: ["meet": meet])
+    }
+
+    func upcomingEntries(name: String) async throws -> [APIUpcomingEntry] {
+        try await query(
+            "meets:upcomingEntry",
+            args: ["name": name, "now": Self.wholeHourNow(), "days": Self.upcomingEntryDays]
+        )
     }
 
     func schedule(meet: String) async throws -> [APIScheduleRow] {

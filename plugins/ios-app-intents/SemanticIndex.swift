@@ -28,6 +28,27 @@ extension MeetEntity: IndexedEntity {
     }
 }
 
+extension AthleteEntity: IndexedEntity {
+    var attributeSet: CSSearchableItemAttributeSet {
+        let attributes = CSSearchableItemAttributeSet(contentType: UTType.text)
+        attributes.title = name
+        attributes.contentDescription = indexDetail
+        attributes.keywords = indexKeywords
+        return attributes
+    }
+
+    var indexDetail: String {
+        [weightClass, club, SharedStore.selectedMeet]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " • ")
+    }
+
+    var indexKeywords: [String] {
+        ["athlete", "lifter", name, club ?? "", weightClass ?? ""].filter { !$0.isEmpty }
+    }
+}
+
 extension SessionEntity: IndexedEntity {
     var attributeSet: CSSearchableItemAttributeSet {
         let attributes = CSSearchableItemAttributeSet(contentType: UTType.text)
@@ -146,6 +167,51 @@ struct SemanticMeetQuery: EntityQuery {
 }
 
 @available(iOS 18.4, *)
+struct SemanticAthleteEntity: IndexedEntity, Identifiable {
+    static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Athlete")
+    static var defaultQuery = SemanticAthleteQuery()
+
+    var id: String
+
+    @Property(indexingKey: \.title)
+    var title: String
+
+    @Property(indexingKey: \.contentDescription)
+    var detail: String?
+
+    var keywords: [String]
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(title)", subtitle: detail.map { "\($0)" })
+    }
+
+    var attributeSet: CSSearchableItemAttributeSet {
+        let attributes = CSSearchableItemAttributeSet(contentType: UTType.text)
+        attributes.title = title
+        attributes.contentDescription = detail
+        attributes.keywords = keywords
+        return attributes
+    }
+
+    init(_ athlete: AthleteEntity) {
+        self.id = athlete.id
+        self._title = EntityProperty<String>(indexingKey: \.title)
+        self._detail = EntityProperty<String?>(indexingKey: \.contentDescription)
+        self.keywords = athlete.indexKeywords
+        self.title = athlete.name
+        self.detail = athlete.indexDetail
+    }
+}
+
+@available(iOS 18.4, *)
+struct SemanticAthleteQuery: EntityQuery {
+    func entities(for identifiers: [SemanticAthleteEntity.ID]) async throws -> [SemanticAthleteEntity] {
+        try await AthleteQuery().entities(for: identifiers)
+            .map(SemanticAthleteEntity.init)
+    }
+}
+
+@available(iOS 18.4, *)
 struct SemanticSessionEntity: IndexedEntity, Identifiable {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Session")
     static var defaultQuery = SemanticSessionQuery()
@@ -197,6 +263,7 @@ struct SemanticSessionQuery: EntityQuery {
 
 enum SemanticIndexDonator {
     static let maxDonatedMeets = 25
+    static let maxDonatedAthletes = 2_000
 
     static func donateAll() async {
         await DonationQueue.shared.enqueue().value
@@ -212,10 +279,13 @@ enum SemanticIndexDonator {
         }
 
         var sessions: [SessionEntity] = []
+        var athletes: [AthleteEntity] = []
         let meets: [MeetEntity]
         do {
             if !selectedMeet.isEmpty {
                 sessions = try await SessionQuery.sessions(forMeet: selectedMeet)
+                let roster = try await MeetCalAPI.shared.athletes(meet: selectedMeet)
+                athletes = Array(AthleteQuery.uniqueAthletes(roster).prefix(maxDonatedAthletes))
             }
             let apiMeets = try await MeetCalAPI.shared.meets()
             meets = apiMeets.prefix(maxDonatedMeets).map { MeetEntity(api: $0) }
@@ -233,6 +303,14 @@ enum SemanticIndexDonator {
                 try? await index.indexAppEntities(sessions.map(SemanticSessionEntity.init))
             } else {
                 try? await index.indexAppEntities(sessions)
+            }
+        }
+
+        if !athletes.isEmpty {
+            if #available(iOS 18.4, *) {
+                try? await index.indexAppEntities(athletes.map(SemanticAthleteEntity.init))
+            } else {
+                try? await index.indexAppEntities(athletes)
             }
         }
 

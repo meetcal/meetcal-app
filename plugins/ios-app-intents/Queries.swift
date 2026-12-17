@@ -46,12 +46,21 @@ struct MeetQuery: EntityStringQuery {
 struct AthleteQuery: EntityStringQuery {
     func entities(for identifiers: [AthleteEntity.ID]) async throws -> [AthleteEntity] {
         let meet = SharedStore.selectedMeet
-        guard !meet.isEmpty else { return [] }
-        let athletes = try await MeetCalAPI.shared.athletes(meet: meet)
-        let wanted = Set(identifiers)
+        var onStartList: [AthleteEntity] = []
+        if !meet.isEmpty {
+            onStartList = Self.uniqueAthletes(try await MeetCalAPI.shared.athletes(meet: meet))
+        }
+        let byID = Dictionary(onStartList.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return identifiers.compactMap { id in
+            byID[id] ?? AthleteEntity(nameOnlyID: id)
+        }
+    }
+
+    static func uniqueAthletes(_ athletes: [APIAthlete]) -> [AthleteEntity] {
+        var seen = Set<String>()
         return athletes
             .map { AthleteEntity(api: $0) }
-            .filter { wanted.contains($0.id) }
+            .filter { seen.insert($0.id).inserted }
     }
 
     func entities(matching string: String) async throws -> [AthleteEntity] {
@@ -133,7 +142,9 @@ struct SessionQuery: EntityStringQuery {
     }
 
     static func sessions(forMeet meet: String) async throws -> [SessionEntity] {
+        async let details = try? MeetCalAPI.shared.meetDetails(meet: meet)
         let rows = try await MeetCalAPI.shared.schedule(meet: meet)
+        let timeZone = await details?.time_zone
         var grouped: [String: SessionEntity] = [:]
         for row in rows {
             let key = makeID(meet: meet, sessionNumber: row.session_id, platform: row.platform)
@@ -151,7 +162,9 @@ struct SessionQuery: EntityStringQuery {
                     weightClass: row.weight_class,
                     startTime: APITimeFormat.display(row.start_time),
                     weighInTime: row.weigh_in_time.map(APITimeFormat.display),
-                    date: row.date
+                    date: row.date,
+                    timeZone: timeZone,
+                    startsAt: MeetLocalTime.instant(date: row.date, time: row.start_time, timeZone: timeZone)
                 )
             }
         }
