@@ -121,12 +121,16 @@ export function useSavedSessions() {
     }
     let cancelled = false;
     getMeetConfig(selectedMeet)
-      .then(config => resolvedMeetTimeZone(config) ?? undefined, () => undefined)
-      .then(timeZone => {
-        if (cancelled) return;
-        syncSavedWidget(selectedMeet, savedSessions, timeZone);
-        void reindexAppEntities();
-      })
+      .then(
+        config => {
+          if (cancelled) return;
+          syncSavedWidget(selectedMeet, savedSessions, resolvedMeetTimeZone(config));
+          void reindexAppEntities();
+        },
+        (error: unknown) => {
+          console.warn('[Widget] Meet config unavailable; the widget keeps its last rows', error);
+        },
+      )
       .catch((error: unknown) => {
         console.error('Error syncing the saved-sessions widget:', error);
       });

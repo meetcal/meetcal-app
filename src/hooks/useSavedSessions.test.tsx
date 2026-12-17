@@ -19,6 +19,7 @@ import { MeetCalApiError } from "@/lib/api/meetcal-api";
 import { getMeetData } from "@/lib/database/meet-data-reads";
 import { convertToUTC, getMeetConfig } from "@/data/meets/config";
 import { clearSavedWidget, syncSavedWidget } from "@/utils/savedWidget";
+import { reindexAppEntities } from "@/utils/appIntents";
 import {
   countPendingWrites,
   flushOutbox,
@@ -1544,12 +1545,15 @@ describe("saved widget sync", () => {
     expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet B", expect.any(Array), "America/Denver");
   });
 
-  it("passes no zone (not a UTC guess) when the meet config cannot be read", async () => {
+  it("leaves the widget's rows as they were when the meet config cannot be read", async () => {
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
     mockGetMeetConfig.mockRejectedValue(new Error("Meet not found"));
     mockSelectedMeet = "Meet C";
     await mountHook();
 
-    expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet C", expect.any(Array), undefined);
+    expect(mockSyncSavedWidget.mock.calls.some(([meet]) => meet === "Meet C")).toBe(false);
+    expect(reindexAppEntities).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
   });
 
   it("passes no zone when the meet config has none", async () => {
@@ -1557,7 +1561,18 @@ describe("saved widget sync", () => {
     mockSelectedMeet = "Meet D";
     await mountHook();
 
-    expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet D", expect.any(Array), undefined);
+    expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet D", expect.any(Array), null);
+  });
+
+  it("passes no zone for a meet whose zone is unknown, not the Eastern fallback", async () => {
+    mockGetMeetConfig.mockResolvedValue({
+      time: { timeZone: "", timeZoneIdentifier: "America/New_York" },
+      timeZoneUnknown: true,
+    } as never);
+    mockSelectedMeet = "Meet E";
+    await mountHook();
+
+    expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet E", expect.any(Array), null);
   });
 });
 

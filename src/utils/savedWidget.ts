@@ -10,6 +10,8 @@ let hasLoggedMissingWidgetModule = false;
 
 export const MAX_WIDGET_SESSIONS = 100;
 
+const LATEST_ZONE_ON_EARTH = 'Etc/GMT+12';
+
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MISSING_DATE_SORT_KEY = '\uffff';
 
@@ -45,13 +47,13 @@ export function capWidgetSessions(sessions: SavedSession[]): SavedSession[] {
   return [...sessions].sort(compareWidgetSessions).slice(0, MAX_WIDGET_SESSIONS);
 }
 
-function resolveWidgetTimeZone(timeZone: string | undefined): string | null {
+function resolveWidgetTimeZone(timeZone: string | null): string | null {
   if (!timeZone) return null;
   try {
     new Intl.DateTimeFormat('en-US', { timeZone });
     return timeZone;
   } catch {
-    console.warn('[Widget] Unknown time zone; start instants omitted', timeZone);
+    console.warn('[Widget] Unknown time zone; start instants read at the latest zone on Earth', timeZone);
     return null;
   }
 }
@@ -88,9 +90,10 @@ export function widgetSessionStartAtMs(
 
 export function buildSavedWidgetRows(
   sessions: SavedSession[],
-  eventTimezone?: string,
+  eventTimezone: string | null,
 ): SavedWidgetRow[] {
   const tz = resolveWidgetTimeZone(eventTimezone);
+  const startZone = tz ?? LATEST_ZONE_ON_EARTH;
   return capWidgetSessions(sessions).map(session => {
     const row: SavedWidgetRow = {
       id: session.id,
@@ -112,7 +115,7 @@ export function buildSavedWidgetRows(
         date: session.date,
       }),
     };
-    const startAtMs = widgetSessionStartAtMs(session, tz);
+    const startAtMs = widgetSessionStartAtMs(session, startZone);
     if (startAtMs !== undefined) row.start_at_ms = startAtMs;
     const dayLabel = formatWidgetDayLabel(session.date);
     if (dayLabel) row.day_label = dayLabel;
@@ -124,7 +127,7 @@ export function buildSavedWidgetRows(
 export const syncSavedWidget = (
   selectedMeet: MeetName | null,
   sessions: SavedSession[],
-  eventTimezone?: string
+  eventTimezone: string | null = null,
 ) => {
   const module = NativeModules.SavedWidget;
   if (!module?.updateSavedWidget) {
