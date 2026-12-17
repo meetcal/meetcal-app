@@ -183,12 +183,22 @@ describe('resultDateMatches (#669)', () => {
     ]);
   });
 
-  it('never counts two results with nothing recorded as the same result', async () => {
+  it('counts the same result only when a lift was made, and folds the division\'s case and spaces', async () => {
     const empty = { snatchBest: undefined, cjBest: undefined, total: undefined };
-    const store = fakeMutationCtx({ lifting_results: [result('Ann', '1', 'Home', '2024-05-11', empty), result('Ann', '2', 'Away', '2024-05-11', empty)] });
-    const home = store.docs('lifting_results')[0]!;
-    const [matches] = await handlerOf<{ ids: unknown[] }, { eventId: string; sameResult: boolean }[][]>(rowMatches)(store.ctx, { ids: [home._id] });
-    expect(matches!.map((m) => [m.eventId, m.sameResult])).toEqual([['2', false]]);
+    const bombed = { snatchBest: 0, cjBest: 0, total: 0, snatch1: -60, bodyWeight: 88.4 };
+    const store = fakeMutationCtx({
+      lifting_results: [
+        result('Ann', '1', 'Home', '2024-05-11', empty),
+        result('Ann', '2', 'Away', '2024-05-11', empty),
+        result('Bo', '1', 'Home', '2024-05-11', bombed),
+        result('Bo', '2', 'Away', '2024-05-11', bombed),
+        result('Cy', '1', 'Home', '2024-05-11'),
+        result('Cy', '2', 'Away', '2024-05-11', { age: "OPEN Men's 89 kg" }),
+      ],
+    });
+    const ids = store.docs('lifting_results').filter((row) => row.eventId === '1').map((row) => row._id);
+    const matches = await handlerOf<{ ids: unknown[] }, { eventId: string; sameResult: boolean }[][]>(rowMatches)(store.ctx, { ids });
+    expect(matches.map((row) => row.map((m) => [m.eventId, m.sameResult]))).toEqual([[['2', false]], [['2', false]], [['2', true]]]);
   });
 
   it('refuses more than one batch of results a call', async () => {

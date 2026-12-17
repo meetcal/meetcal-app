@@ -6,7 +6,7 @@ import { sameResultEntry } from './ingest';
 import { readAll } from './lib/boundedRead';
 import { chunks } from './lib/concurrency';
 import { isoDaysAfter } from './lib/dates';
-import { SOURCE_DATE_TOLERANCE_DAYS } from './lib/lifters';
+import { foldDivision, SOURCE_DATE_TOLERANCE_DAYS } from './lib/lifters';
 import { duplicateMeet, MAX_MEET_CANDIDATES, meetCandidates, type ClusterMatches, type MeetMatch, type ResultDateOutliers } from './lib/resultDates';
 import { isDatedResult } from './lib/results';
 import { RESULT_COLUMNS } from './lib/shrinkGuard';
@@ -15,10 +15,10 @@ import { errorMessage } from './lib/errors';
 const MATCH_BATCH = 200;
 const NAME_WINDOW_RESULTS_MAX = 200;
 
-const hasRecordedLift = (row: Doc<'lifting_results'>) => RESULT_COLUMNS.some((field) => row[field] !== undefined);
+const hasMadeLift = (row: Doc<'lifting_results'>) => RESULT_COLUMNS.some((field) => field !== 'bodyWeight' && (row[field] ?? 0) > 0);
 
 function isSameResult(a: Doc<'lifting_results'>, b: Doc<'lifting_results'>): boolean {
-  return hasRecordedLift(a) && (a.age ?? null) === (b.age ?? null) && sameResultEntry(a, b);
+  return hasMadeLift(a) && foldDivision(a.age) === foldDivision(b.age) && sameResultEntry(a, b);
 }
 
 export const rowMatches = internalQuery({
