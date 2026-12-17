@@ -1,0 +1,99 @@
+/** @jest-environment node */
+import { createHash } from 'node:crypto';
+import { chmod, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { installedWorkerPath, type WorkerSource } from '../convex/mcpWorker';
+
+const ELF_MACHINE: Readonly<Record<string, number>> = { arm64: 183, x64: 62 };
+
+function executable(machine = ELF_MACHINE[process.arch] ?? 0, marker = 1): Uint8Array {
+  const bytes = new Uint8Array(64);
+  new DataView(bytes.buffer).setUint16(18, machine, true);
+  bytes[40] = marker;
+  return bytes;
+}
+
+function sha256(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function source(id: string, bytes: Uint8Array, digest = sha256(bytes)) {
+  const read = jest.fn(async () => bytes);
+  const worker: WorkerSource = { id, sha256: digest, read };
+  return { worker, read };
+}
+
+const paths = new Set<string>();
+
+async function install(worker: WorkerSource): Promise<string> {
+  const path = await installedWorkerPath(worker);
+  paths.add(path);
+  return path;
+}
+
+afterAll(async () => {
+  await Promise.all([...paths].map((path) => rm(dirname(path), { recursive: true, force: true })));
+});
+
+test('a warm worker downloads and verifies the executable once, then runs the kept copy', async () => {
+  const { worker, read } = source('warm', executable());
+  const first = await install(worker);
+  const second = await install(worker);
+  expect(second).toBe(first);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect((await stat(first)).mode & 0o777).toBe(0o500);
+});
+
+test('calls that arrive together share one download', async () => {
+  const { worker, read } = source('together', executable());
+  const [a, b, c] = await Promise.all([install(worker), install(worker), install(worker)]);
+  expect(new Set([a, b, c]).size).toBe(1);
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+test('a kept copy that changed on disk is replaced by a freshly verified download', async () => {
+  const { worker, read } = source('tampered', executable());
+  const kept = await install(worker);
+  await chmod(kept, 0o700);
+  await writeFile(kept, executable(undefined, 2));
+  const replaced = await install(worker);
+  expect(replaced).not.toBe(kept);
+  expect(read).toHaveBeenCalledTimes(2);
+  await expect(stat(kept)).rejects.toThrow();
+});
+
+test('a kept copy that disappeared is downloaded again', async () => {
+  const { worker, read } = source('removed', executable());
+  const kept = await install(worker);
+  await rm(dirname(kept), { recursive: true, force: true });
+  await install(worker);
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+test('a new worker file or checksum replaces the kept copy', async () => {
+  const before = source('before', executable());
+  const kept = await install(before.worker);
+  const next = executable(undefined, 3);
+  const after = source('after', next);
+  expect(await install(after.worker)).not.toBe(kept);
+  await expect(stat(kept)).rejects.toThrow();
+  const pinned = source('after', next, sha256(next));
+  await install(pinned.worker);
+  expect(pinned.read).not.toHaveBeenCalled();
+});
+
+test('a checksum mismatch runs nothing and the next call downloads again', async () => {
+  const bytes = executable();
+  const wrong = source('mismatch', bytes, '0'.repeat(64));
+  await expect(installedWorkerPath(wrong.worker)).rejects.toThrow('MCP worker checksum mismatch');
+  const right = source('mismatch', bytes);
+  await install(right.worker);
+  expect(right.read).toHaveBeenCalledTimes(1);
+});
+
+test('a missing file or a build for another architecture is refused', async () => {
+  const missing: WorkerSource = { id: 'missing', sha256: '', read: async () => null };
+  await expect(installedWorkerPath(missing)).rejects.toThrow('MCP worker unavailable');
+  const other = executable(process.arch === 'arm64' ? 62 : 183);
+  await expect(installedWorkerPath(source('other-arch', other).worker)).rejects.toThrow(`Build the worker for Linux ${process.arch}`);
+});
