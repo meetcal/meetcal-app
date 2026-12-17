@@ -177,10 +177,16 @@ test("the dashboards open from their addresses and write their picks to them", a
   await expect(page).toHaveURL(/\/club-dashboard\?club=Test%20Barbell&meet=Meet%20Alpha$/);
   await expect(page.getByText("Gold medals")).toBeVisible();
 
+  const wsoStatsAsked: unknown[] = [];
+  await routeQuery(page, "reference:wsoMeetStats", (route, args) => {
+    wsoStatsAsked.push([args.wso, args.meet]);
+    return route.fulfill(valueAnswer({ total_athletes: 0, gold_medals: 0, silver_medals: 0, bronze_medals: 0, total_prs: 0, perfect_6_for_6: 0, total_weight_lifted: 0, snatch_make_rate: 0, cj_make_rate: 0, combined_make_rate: 0, athlete_results: [], meet_athletes: 1, wso_coverage: "full", members: [] }));
+  });
   await page.goto("/wso-dashboard?meet=Meet%20Alpha&wso=Carolina");
   await expect(page.getByText("WSO athletes")).toBeVisible();
   await expect(meetSelect).toHaveValue("Meet Alpha");
   await expect(page.getByLabel("WSO")).toHaveValue("Carolina");
+  expect(wsoStatsAsked).toEqual([["Carolina", "Meet Alpha"]]);
   await meetSelect.selectOption("Meet Bravo");
   await expect(page).toHaveURL(/\/wso-dashboard\?meet=Meet%20Bravo$/);
 

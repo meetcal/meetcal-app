@@ -73,6 +73,9 @@ POST https://disciplined-hare-790.convex.cloud/api/query
 - The Club Dashboard's Meet picker reads `reference:clubMeets`, the club's distinct meets in one
   bounded answer, not the club's registrations (`reference:clubAthletes`, which the site no longer
   reads).
+- The WSO Dashboard shows the server's `reference:wsoMeetStats` answer (its members and their
+  results, the meet's athlete count, the WSO coverage, the make rates and weight lifted) and
+  computes none of it; it reads the meet's start list (`meets:athletes`) only for its WSO picker.
 - A function that ran and failed answers `{ status: "error", errorMessage, errorData }`, over HTTP
   200 or 560. Our functions throw `{ status, error }` as `errorData`; the site shows `error`.
 - 429 and 503 are retried twice, honoring `Retry-After` (1 to 10 seconds). Every query is a read,

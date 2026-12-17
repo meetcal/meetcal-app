@@ -54,6 +54,7 @@ const SHARED_FUNCTIONS: Record<string, Kind> = {
   'reference:standards': 'query',
   'reference:wsoAgeGroups': 'query',
   'reference:wsoList': 'query',
+  'reference:wsoMeetStats': 'query',
   'reference:wsoRecords': 'query',
   'results:bests': 'query',
   'results:byMeet': 'query',
