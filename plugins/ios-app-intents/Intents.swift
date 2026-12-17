@@ -178,7 +178,7 @@ struct SearchAthleteIntent: AppIntent {
     func perform() async throws -> some IntentResult & ReturnsValue<[AthleteEntity]> & ProvidesDialog & ShowsSnippetView {
         let matches: [AthleteEntity]
         do {
-            matches = try await AthleteEntity.defaultQuery.entities(matching: name)
+            matches = try await AthleteQuery.matches(name)
         } catch {
             return .result(
                 value: [AthleteEntity](),
@@ -246,7 +246,7 @@ struct WhenIsAthleteLiftingIntent: AppIntent {
             )
         }
 
-        let answer = UpcomingEntryAnswer(name: athlete.name, entries: entries)
+        let answer = UpcomingEntryAnswer(name: athlete.name, entries: entries, now: Date())
         return .result(
             value: answer.sessions,
             dialog: "\(answer.spoken)",
@@ -266,6 +266,17 @@ struct UpcomingEntryAnswer {
 
     let name: String
     let entries: [APIUpcomingEntry]
+    let started: [APIUpcomingEntry]
+
+    init(name: String, entries: [APIUpcomingEntry], now: Date) {
+        let hasStarted = { (entry: APIUpcomingEntry) -> Bool in
+            guard let startsAt = SessionEntity(upcoming: entry)?.startsAt else { return false }
+            return startsAt <= now
+        }
+        self.name = name
+        self.entries = entries.filter { !hasStarted($0) }
+        self.started = entries.filter(hasStarted)
+    }
 
     private var namesWeightClass: Bool {
         Set(entries.map(\.member_id)).count > 1
@@ -279,6 +290,9 @@ struct UpcomingEntryAnswer {
     }
 
     var spoken: String {
+        if entries.isEmpty, let last = started.last {
+            return "\(name) already lifted at \(last.meet) and isn't entered in another meet in the next \(MeetCalAPI.upcomingEntryDays) days."
+        }
         if entries.isEmpty {
             return "\(name) isn't entered in a meet in the next \(MeetCalAPI.upcomingEntryDays) days."
         }

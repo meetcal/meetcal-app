@@ -46,13 +46,18 @@ struct MeetQuery: EntityStringQuery {
 struct AthleteQuery: EntityStringQuery {
     func entities(for identifiers: [AthleteEntity.ID]) async throws -> [AthleteEntity] {
         let meet = SharedStore.selectedMeet
-        var onStartList: [AthleteEntity] = []
+        var roster: [APIAthlete] = []
         if !meet.isEmpty {
-            onStartList = Self.uniqueAthletes(try await MeetCalAPI.shared.athletes(meet: meet))
+            roster = try await MeetCalAPI.shared.athletes(meet: meet)
         }
+        let onStartList = Self.uniqueAthletes(roster)
         let byID = Dictionary(onStartList.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let byMembership = Dictionary(
+            roster.compactMap { athlete in athlete.member_id.map { ($0, AthleteEntity(api: athlete)) } },
+            uniquingKeysWith: { first, _ in first }
+        )
         return identifiers.compactMap { id in
-            byID[id] ?? AthleteEntity(nameOnlyID: id)
+            byID[id] ?? AthleteEntity(nameOnlyID: id) ?? byMembership[id]
         }
     }
 
@@ -64,6 +69,13 @@ struct AthleteQuery: EntityStringQuery {
     }
 
     func entities(matching string: String) async throws -> [AthleteEntity] {
+        let found = try await Self.matches(string)
+        let spoken = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard found.isEmpty, !spoken.isEmpty else { return found }
+        return [AthleteEntity(named: spoken)]
+    }
+
+    static func matches(_ string: String) async throws -> [AthleteEntity] {
         let needle = string.lowercased()
         let meet = SharedStore.selectedMeet
 
@@ -98,7 +110,7 @@ struct AthleteQuery: EntityStringQuery {
         var seen = Set<String>()
         return names.compactMap { name -> AthleteEntity? in
             guard seen.insert(name.lowercased()).inserted else { return nil }
-            return AthleteEntity(id: name, name: name, club: nil, weightClass: nil, sessionNumber: nil, platform: nil)
+            return AthleteEntity(named: name)
         }
     }
 

@@ -38,7 +38,7 @@ extension AthleteEntity: IndexedEntity {
     }
 
     var indexDetail: String {
-        [weightClass, club, SharedStore.selectedMeet]
+        [weightClass, club, meet]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: " • ")

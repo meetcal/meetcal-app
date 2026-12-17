@@ -158,12 +158,15 @@ struct AthleteEntity: AppEntity, Identifiable {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Athlete")
     static var defaultQuery = AthleteQuery()
 
+    static let idSeparator = "||"
+
     var id: String
     var name: String
     var club: String?
     var weightClass: String?
     var sessionNumber: Int?
     var platform: String?
+    var meet: String?
 
     var displayRepresentation: DisplayRepresentation {
         var parts: [String] = []
@@ -178,28 +181,43 @@ struct AthleteEntity: AppEntity, Identifiable {
         )
     }
 
-    init(id: String, name: String, club: String?, weightClass: String?, sessionNumber: Int?, platform: String?) {
+    static func makeID(memberID: String?, name: String) -> String {
+        (memberID ?? "") + idSeparator + name
+    }
+
+    static func name(fromID id: String) -> String? {
+        guard let separator = id.range(of: idSeparator) else { return nil }
+        let name = id[separator.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : name
+    }
+
+    init(id: String, name: String, club: String?, weightClass: String?, sessionNumber: Int?, platform: String?, meet: String?) {
         self.id = id
         self.name = name
         self.club = club
         self.weightClass = weightClass
         self.sessionNumber = sessionNumber
         self.platform = platform
+        self.meet = meet
+    }
+
+    init(named name: String) {
+        self.init(id: Self.makeID(memberID: nil, name: name), name: name, club: nil, weightClass: nil, sessionNumber: nil, platform: nil, meet: nil)
     }
 
     init?(nameOnlyID id: String) {
-        let name = id.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, !name.allSatisfy(\.isNumber) else { return nil }
-        self.init(id: id, name: name, club: nil, weightClass: nil, sessionNumber: nil, platform: nil)
+        guard let name = Self.name(fromID: id) else { return nil }
+        self.init(id: id, name: name, club: nil, weightClass: nil, sessionNumber: nil, platform: nil, meet: nil)
     }
 
     init(api athlete: APIAthlete) {
-        self.id = athlete.member_id ?? athlete.name
+        self.id = Self.makeID(memberID: athlete.member_id, name: athlete.name)
         self.name = athlete.name
         self.club = athlete.club
         self.weightClass = athlete.weight_class
         self.sessionNumber = athlete.session_number
         self.platform = athlete.session_platform
+        self.meet = athlete.meet
     }
 }
 
