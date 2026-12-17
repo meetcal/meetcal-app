@@ -324,14 +324,6 @@ export const claimLoad = internalMutation({
   },
 });
 
-export const releaseLoad = internalMutation({
-  args: { claim: v.id('schedule_builder_loads') },
-  handler: async (ctx, { claim }) => {
-    const row = await ctx.db.get(claim);
-    if (row?.meet === '') await ctx.db.delete(claim);
-  },
-});
-
 export const finishLoad = internalMutation({
   args: { claim: v.id('schedule_builder_loads'), meet: v.string() },
   handler: async (ctx, { claim, meet }): Promise<number> => {

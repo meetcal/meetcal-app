@@ -11,7 +11,6 @@ import {
   LOAD_COOLDOWN_MS,
   MAX_DRAFTS_PER_USER,
   preview,
-  releaseLoad,
   saveDraft,
   SIGNED_OUT_LOADS_PER_HOUR,
   SIGNED_OUT_SEARCHES_PER_HOUR,
@@ -220,16 +219,6 @@ describe('load bookkeeping', () => {
     expect(await as(null)(claimLoad, { eventId: 'bob first', userId: 'bob' })).toEqual({ claim: expect.any(String) });
     expect(rows('schedule_builder_loads').filter((r) => r.userId === 'ann')).toHaveLength(USER_LOADS_PER_HOUR);
   });
-
-  it('gives back an unfinished claim, but keeps a finished load', async () => {
-    const { as, rows } = server();
-    const open = claimOf(await as(null)(claimLoad, { eventId: 'open' }));
-    const done = claimOf(await as(null)(claimLoad, { eventId: 'done' }));
-    await as(null)(finishLoad, { claim: done, meet: MEET });
-    await as(null)(releaseLoad, { claim: open });
-    await as(null)(releaseLoad, { claim: done });
-    expect(rows('schedule_builder_loads').map((r) => r.eventId)).toEqual(['done']);
-  });
 });
 
 describe('reading the pasted URL', () => {
@@ -311,7 +300,6 @@ describe('load', () => {
   const functions: Record<string, unknown> = {
     'scheduleBuilder:claimLoad': claimLoad,
     'scheduleBuilder:finishLoad': finishLoad,
-    'scheduleBuilder:releaseLoad': releaseLoad,
     'scheduleBuilder:claimSearch': claimSearch,
     'scrapers/queries:entriesMeet': entriesMeet,
     'ingest:upsertMeets': upsertMeets,
@@ -448,12 +436,12 @@ describe('load', () => {
   describe('within its time budget', () => {
     afterEach(() => jest.useRealTimers());
 
-    it(`answers 504 once Sport80 has taken ${LOAD_BUDGET_MS / 1000} seconds, giving back its claim for the next try`, async () => {
+    it(`answers 504 once Sport80 has taken ${LOAD_BUDGET_MS / 1000} seconds, leaving the claim open for the next try`, async () => {
       withMovingClock();
       fetchEntriesMeetMock.mockReturnValueOnce(new Promise(() => {}));
       const store = actionServer();
       expect(await afterTheBudget(store.load(URL), LOAD_BUDGET_MS)).toEqual(SLOW);
-      expect(store.rows('schedule_builder_loads')).toEqual([]);
+      expect(store.rows('schedule_builder_loads').map((row) => row.meet)).toEqual(['']);
       jest.useRealTimers();
       expect(await store.load(URL)).toMatchObject({ meet: 'Turkey Cup', refreshed: true });
     });
@@ -475,14 +463,14 @@ describe('load', () => {
     });
   });
 
-  it('gives back the claim of a failed load, so made-up events use up no loads', async () => {
+  it('counts a failed load toward the limit, since it still read Sport80', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     fetchWidgetPageMock.mockResolvedValue({ total: 0, data: [] });
     const store = actionServer();
-    for (let i = 0; i <= SIGNED_OUT_LOADS_PER_HOUR; i++) {
+    for (let i = 0; i < SIGNED_OUT_LOADS_PER_HOUR; i++) {
       expect(await failure(store.load(`https://usaweightlifting.sport80.com/public/events/9${i}`))).toMatchObject({ status: 422 });
     }
-    expect(store.rows('schedule_builder_loads')).toEqual([]);
+    expect(await failure(store.load('https://usaweightlifting.sport80.com/public/events/999'))).toMatchObject({ status: 429 });
   });
 
   it("records a signed-in caller's load under their Clerk user, and a MeetCal token's in the signed-out pool", async () => {

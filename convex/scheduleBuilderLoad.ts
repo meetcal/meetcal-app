@@ -151,12 +151,7 @@ export const load = action({
     const userId = await clerkUserId(ctx);
     const claimed: { recentMeet: string; loadedAt: number } | { claim: Id<'schedule_builder_loads'> } = await ctx.runMutation(internal.scheduleBuilder.claimLoad, { eventId: link.eventId, userId });
     if ('recentMeet' in claimed) return loadAnswer(claimed.recentMeet, false, claimed.loadedAt);
-    try {
-      return await loadClaimed(ctx, link, claimed.claim);
-    } catch (error) {
-      await ctx.runMutation(internal.scheduleBuilder.releaseLoad, { claim: claimed.claim });
-      throw error;
-    }
+    return await loadClaimed(ctx, link, claimed.claim);
   },
 });
 

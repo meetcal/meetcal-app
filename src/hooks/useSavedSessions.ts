@@ -70,6 +70,7 @@ export function useSavedSessions() {
   const syncFailedRef = useRef(syncFailed);
   syncFailedRef.current = syncFailed;
   const pendingWriteCountRef = useRef(0);
+  const widgetZonesRef = useRef(new Map<MeetName, string | null>());
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
   const confirmedIsSubscribed = confirmedSubscriptionFor(confirmedEntitlement, clerkUserId);
@@ -120,15 +121,21 @@ export function useSavedSessions() {
       return;
     }
     let cancelled = false;
+    const syncWidget = (timeZone: string | null) => {
+      if (cancelled) return;
+      syncSavedWidget(selectedMeet, savedSessions, timeZone);
+      void reindexAppEntities();
+    };
     getMeetConfig(selectedMeet)
       .then(
         config => {
-          if (cancelled) return;
-          syncSavedWidget(selectedMeet, savedSessions, resolvedMeetTimeZone(config));
-          void reindexAppEntities();
+          const timeZone = resolvedMeetTimeZone(config);
+          widgetZonesRef.current.set(selectedMeet, timeZone);
+          syncWidget(timeZone);
         },
         (error: unknown) => {
-          console.warn('[Widget] Meet config unavailable; the widget keeps its last rows', error);
+          console.warn('[Widget] Meet config unavailable; using the last known zone', error);
+          syncWidget(widgetZonesRef.current.get(selectedMeet) ?? null);
         },
       )
       .catch((error: unknown) => {

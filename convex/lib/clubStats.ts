@@ -8,7 +8,7 @@ import { lifterOfMembership } from './lifterHistory';
 import { apiRowOf, countedLifterOf, entriesOfLifter, rosterPersonKey, soleLiftersAmong } from './lifterKeys';
 import { normalizeName } from './names';
 import { bareWeightClass, classNamedIn } from './weightClass';
-import { normalizeGender } from './normalize';
+import { athleteGenderLabel, normalizeGender } from './normalize';
 import { compareBytes, compareCollated } from './sort';
 import { TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetData';
 
@@ -386,7 +386,7 @@ function wsoCoverage(roster: readonly { wso?: string }[]): WsoCoverage {
 function wsoMember(entry: WsoRosterEntry, row: StatsRow | undefined): WsoMember {
   return {
     name: entry.name,
-    gender: entry.gender,
+    gender: athleteGenderLabel(entry.gender),
     weight_class: entry.weightClass,
     club: entry.club,
     entry_total: entry.entryTotal,

@@ -171,7 +171,7 @@ describe("a WSO's meet stats", () => {
 
     const carolina = await query('Carolina');
     expect(carolina.members).toEqual([
-      { name: 'Alex Kim', gender: 'Men', weight_class: '60', club: 'Club A', entry_total: 140, snatch_best: 65, cj_best: 85, total: 150 },
+      { name: 'Alex Kim', gender: 'Male', weight_class: '60', club: 'Club A', entry_total: 140, snatch_best: 65, cj_best: 85, total: 150 },
     ]);
     expect(carolina.total_weight_lifted).toBe(150);
     expect(carolina.athlete_results.map((r) => r.total)).toEqual([150]);
