@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- `qualify` checks a 14–15 boy against the current 14–15 classes, which start at 50kg: a lifter in the
+  50kg class is no longer checked as 55kg with a note that the class was retired, and a lifter in a
+  retired 48kg or 52kg class at 50kg bodyweight or less is checked as 50kg.
+
+### Changed
+
 - The hosted MCP server uses the CLI’s data commands, options and report formats.
 
 ## 4.0.1
