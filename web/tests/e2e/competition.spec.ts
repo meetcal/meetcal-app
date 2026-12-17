@@ -301,8 +301,6 @@ test("meet center joins details, schedule, start list, and full results", async 
   await expect(page.locator("tbody")).toContainText("Test Athlete");
   await expect(page.locator("tbody")).toContainText("69+kg");
   await expect(page.locator("tbody")).toContainText("Women");
-  await expect(page.locator(".data-metric-grid")).toContainText("225kg");
-  expect(wsoStatsAsked).toEqual([{ wso: "California North", meet: "Test Meet", pass: "pass_test" }]);
   await expect(page.locator("tbody")).not.toContainText("Female");
   await expect(page.locator("tbody").getByRole("link", { name: "Test Athlete" })).toHaveAttribute("href", "/results?athlete=Test%20Athlete&membership=1");
 
@@ -371,6 +369,8 @@ test("club and WSO dashboards expose meet performance metrics", async ({ page })
   await expect(page.locator("tbody")).toContainText("225");
   await expect(page.locator("tbody")).toContainText("69kg");
   await expect(page.locator("tbody")).toContainText("Women");
+  await expect(page.locator(".data-metric-grid")).toContainText("225kg");
+  expect(wsoStatsAsked).toEqual([{ wso: "California North", meet: "Test Meet", pass: "pass_test" }]);
 
   const synced = { member_id: "2", meet: "Test Meet", name: "Synced Athlete", age: 30, club: "Test Barbell", wso: null, gender: "Men", weight_class: "88kg", entry_total: 250, adaptive: false, session_number: null, session_platform: null };
   await routeQuery(page, "meets:athletes", (route) => route.fulfill(textAnswer([synced])));
