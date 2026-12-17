@@ -67,6 +67,7 @@ import type * as lib_readBudget from "../lib/readBudget.js";
 import type * as lib_referenceData from "../lib/referenceData.js";
 import type * as lib_referenceFilters from "../lib/referenceFilters.js";
 import type * as lib_referenceViews from "../lib/referenceViews.js";
+import type * as lib_resultDates from "../lib/resultDates.js";
 import type * as lib_results from "../lib/results.js";
 import type * as lib_roster from "../lib/roster.js";
 import type * as lib_scheduleBuilder from "../lib/scheduleBuilder.js";
@@ -238,6 +239,7 @@ declare const fullApi: ApiFromModules<{
   "lib/referenceData": typeof lib_referenceData;
   "lib/referenceFilters": typeof lib_referenceFilters;
   "lib/referenceViews": typeof lib_referenceViews;
+  "lib/resultDates": typeof lib_resultDates;
   "lib/results": typeof lib_results;
   "lib/roster": typeof lib_roster;
   "lib/scheduleBuilder": typeof lib_scheduleBuilder;
