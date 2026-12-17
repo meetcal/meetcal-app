@@ -176,7 +176,9 @@ export default defineSchema({
 
   lifters: defineTable(liftersFields).index('by_athleteId', ['athleteId']).index('by_nameKey', ['nameKey']),
 
-  lifter_memberships: defineTable({ membership: v.string(), athleteId: v.string() }).index('by_membership', ['membership']),
+  lifter_memberships: defineTable({ membership: v.string(), athleteId: v.string() })
+    .index('by_membership', ['membership'])
+    .index('by_athleteId', ['athleteId']),
 
   lifter_relinks: defineTable({ nameKey: v.string() }).index('by_nameKey', ['nameKey']),
 

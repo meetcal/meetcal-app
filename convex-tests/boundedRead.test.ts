@@ -53,7 +53,10 @@ describe('reads that used to collect are bounded', () => {
     LIFTERS_OF_NAME_MAX: 7,
     NAMES_OF_LIFTER_MAX: 0,
   };
-  const MOST_STORED: Record<string, number> = { ...MOST_STORED_ON_2026_11_11, ...MOST_STORED_ON_2026_11_12 };
+  const MOST_STORED_ON_2026_12_17: Record<string, number> = {
+    MEMBERSHIPS_OF_LIFTER_MAX: 1,
+  };
+  const MOST_STORED: Record<string, number> = { ...MOST_STORED_ON_2026_11_11, ...MOST_STORED_ON_2026_11_12, ...MOST_STORED_ON_2026_12_17 };
   const ROOM_FOR_A_QUERY_S_OTHER_READS = 2_000;
 
   it('gives every limit four times the most rows stored when it was set, or all one query may read when that is less, and keeps under it', () => {

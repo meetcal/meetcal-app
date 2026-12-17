@@ -1,5 +1,6 @@
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
+import { MEMBERSHIPS_OF_LIFTER_MAX, readAll } from './boundedRead';
 import { markOf, readHistories } from './history';
 import { namesOfLifter } from './lifterCandidates';
 import { newestSpelling } from './names';
@@ -87,6 +88,15 @@ export async function lifterOfMembership(ctx: QueryCtx, membership: string): Pro
     .withIndex('by_membership', (q) => q.eq('membership', membership))
     .first();
   return entry?.athleteId ?? null;
+}
+
+export async function membershipsOfLifter(ctx: QueryCtx, athleteId: string): Promise<string[]> {
+  const entries = await readAll(
+    ctx.db.query('lifter_memberships').withIndex('by_athleteId', (q) => q.eq('athleteId', athleteId)),
+    MEMBERSHIPS_OF_LIFTER_MAX,
+    'memberships of one lifter',
+  );
+  return entries.map((entry) => entry.membership);
 }
 
 export async function rowsOfLifter(ctx: QueryCtx, athleteId: string, nameKeys: readonly string[]): Promise<ApiLiftingResult[]> {
