@@ -5,12 +5,12 @@ import { v } from 'convex/values';
 import { logInLines } from './lib/logLines';
 import { internalAction, internalMutation, internalQuery, type ActionCtx } from './_generated/server';
 import { internal } from './_generated/api';
-import type { Doc, Id } from './_generated/dataModel';
+import type { Doc } from './_generated/dataModel';
 import { isPlaceholderMemberId, ONE_OFF_MEMBER_ID } from './lib/memberIds';
 import { normalizeName } from './lib/names';
 import { normalizeAgeCategory, normalizeGender } from './lib/normalize';
 import { canonicalMeetDate, isValidIsoDate } from './lib/validation';
-import { isOutlierResultDate, mainResultDate, resultDateClusters, spansSeveralMeets, type DateCluster } from './lib/resultDates';
+import { clusterByDate, isNearMeetDate, isUnreadableResultDate, spansSeveralMeets, type EventDateOutliers } from './lib/resultDates';
 import { meetByName } from './lib/meetData';
 import { compareBytes } from './lib/sort';
 import { isMaintainedWso } from './lib/wsoSources';
@@ -537,18 +537,6 @@ export const resultDateProblems = internalAction({
       }),
 });
 
-type OutlierRow = { id: Id<'lifting_results'>; name: string; date: string; division: string | null; total: number | null };
-
-type EventDateOutliers = {
-  eventId: string;
-  meet: string;
-  rows: number;
-  meetDate: string | null;
-  mainDate: string | null;
-  clusters: DateCluster[];
-  outliers: OutlierRow[];
-};
-
 export const eventDateOutliers = internalQuery({
   args: { eventId: v.string(), meet: v.string() },
   handler: async (ctx, { eventId, meet }): Promise<EventDateOutliers> => {
@@ -558,17 +546,21 @@ export const eventDateOutliers = internalQuery({
         EVENT_RESULTS_MAX,
         'results of one event',
       )
-    ).filter((row) => row.meet === meet);
-    const dates: Record<string, number> = {};
-    for (const row of rows) dates[row.date] = (dates[row.date] ?? 0) + 1;
-    const clusters = resultDateClusters(dates);
-    const meetDate = (await meetByName(ctx, meet))?.endDate ?? null;
-    const mainDate = mainResultDate(clusters, meetDate);
-    const outliers = rows
-      .filter((row) => isOutlierResultDate(row.date, mainDate))
+    )
+      .filter((row) => row.meet === meet)
       .map((row) => ({ id: row._id, name: row.name, date: row.date, division: row.age ?? null, total: row.total ?? null }))
-      .sort((x, y) => compareBytes(x.date, y.date) || compareBytes(x.name, y.name));
-    return { eventId, meet, rows: rows.length, meetDate, mainDate, clusters, outliers };
+      .sort((x, y) => compareBytes(x.name, y.name));
+    const meetDate = (await meetByName(ctx, meet))?.endDate ?? null;
+    const away = rows.filter((row) => !isNearMeetDate(row.date, meetDate));
+    return {
+      eventId,
+      meet,
+      rows: rows.length,
+      meetDate,
+      meetRows: rows.length - away.length,
+      clusters: clusterByDate(away),
+      unreadable: away.filter((row) => isUnreadableResultDate(row.date)),
+    };
   },
 });
 
@@ -578,7 +570,8 @@ export const resultDateOutliers = internalAction({
     const found: EventDateOutliers[] = [];
     for (const { eventId, meet, dates } of await eventDateGroups(ctx)) {
       if (!spansSeveralMeets(dates)) continue;
-      found.push(await ctx.runQuery(internal.migrations.eventDateOutliers, { eventId, meet }));
+      const event: EventDateOutliers = await ctx.runQuery(internal.migrations.eventDateOutliers, { eventId, meet });
+      if (event.clusters.length > 0 || event.unreadable.length > 0) found.push(event);
     }
     return found;
   },

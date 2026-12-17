@@ -1,20 +1,23 @@
+import type { Id } from '../_generated/dataModel';
 import { daysBetween } from './dates';
 import { SAME_MEET_TOLERANCE_DAYS } from './lifters';
 import { isDatedResult, UNDATED_RESULT_DATE } from './results';
+import { compareBytes } from './sort';
 import { isValidIsoDate } from './validation';
 
-export type DateCluster = { first: string; last: string; rows: number };
+export type DateCluster<T> = { first: string; last: string; results: T[] };
 
-export function resultDateClusters(dates: Record<string, number>): DateCluster[] {
-  const clusters: DateCluster[] = [];
-  for (const date of Object.keys(dates).filter(isDatedResult).sort()) {
-    const rows = dates[date] ?? 0;
-    const open = clusters[clusters.length - 1];
-    if (open && daysBetween(open.last, date) <= SAME_MEET_TOLERANCE_DAYS) clusters[clusters.length - 1] = { first: open.first, last: date, rows: open.rows + rows };
-    else clusters.push({ first: date, last: date, rows });
-  }
-  return clusters;
-}
+export type OutlierRow = { id: Id<'lifting_results'>; name: string; date: string; division: string | null; total: number | null };
+
+export type EventDateOutliers = {
+  eventId: string;
+  meet: string;
+  rows: number;
+  meetDate: string | null;
+  meetRows: number;
+  clusters: DateCluster<OutlierRow>[];
+  unreadable: OutlierRow[];
+};
 
 export function spansSeveralMeets(dates: Record<string, number>): boolean {
   const dated = Object.keys(dates).filter((date) => date !== UNDATED_RESULT_DATE);
@@ -25,14 +28,20 @@ export function spansSeveralMeets(dates: Record<string, number>): boolean {
   return first !== undefined && last !== undefined && daysBetween(first, last) > SAME_MEET_TOLERANCE_DAYS;
 }
 
-export function mainResultDate(clusters: readonly DateCluster[], meetDate: string | null): string | null {
-  if (meetDate !== null && isDatedResult(meetDate)) return meetDate;
-  const largest = clusters.reduce<DateCluster | null>((best, cluster) => (best === null || cluster.rows >= best.rows ? cluster : best), null);
-  return largest?.last ?? null;
+export function isNearMeetDate(date: string, meetDate: string | null): boolean {
+  return meetDate !== null && isDatedResult(date) && isDatedResult(meetDate) && daysBetween(date, meetDate) <= SAME_MEET_TOLERANCE_DAYS;
 }
 
-export function isOutlierResultDate(date: string, mainDate: string | null): boolean {
-  if (date === UNDATED_RESULT_DATE) return false;
-  if (!isValidIsoDate(date)) return true;
-  return mainDate !== null && daysBetween(date, mainDate) > SAME_MEET_TOLERANCE_DAYS;
+export function clusterByDate<T extends { date: string }>(results: readonly T[]): DateCluster<T>[] {
+  const clusters: DateCluster<T>[] = [];
+  for (const result of results.filter((r) => isDatedResult(r.date)).sort((a, b) => compareBytes(a.date, b.date))) {
+    const open = clusters[clusters.length - 1];
+    if (open && daysBetween(open.last, result.date) <= SAME_MEET_TOLERANCE_DAYS) {
+      open.last = result.date;
+      open.results.push(result);
+    } else clusters.push({ first: result.date, last: result.date, results: [result] });
+  }
+  return clusters;
 }
+
+export const isUnreadableResultDate = (date: string) => date !== UNDATED_RESULT_DATE && !isValidIsoDate(date);
