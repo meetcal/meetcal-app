@@ -67,7 +67,7 @@ export const resultDateMatches = internalAction({
         try {
           const matchesPerRow: MeetMatch[][] = [];
           for (const batch of chunks(ids, MATCH_BATCH)) matchesPerRow.push(...(await ctx.runQuery(internal.resultMatches.rowMatches, { ids: batch })));
-          const candidates = meetCandidates(matchesPerRow.map((matches) => matches.filter(trusted)));
+          const candidates = meetCandidates(matchesPerRow, trusted);
           clusters.push({
             eventId: event.eventId,
             meet: event.meet,

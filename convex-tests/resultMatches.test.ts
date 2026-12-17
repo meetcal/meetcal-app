@@ -40,14 +40,18 @@ function actionCtx(store: ReturnType<typeof fakeMutationCtx>) {
 describe('resultDateMatches (#669)', () => {
   it('ranks the meets that hold the same lifters, by same results, then lifters', () => {
     const match = (eventId: string, sameResult: boolean) => ({ id: `lifting_results:${eventId}` as never, eventId, meet: `Meet ${eventId}`, date: '2024-05-11', sameResult });
-    const candidates = meetCandidates([[match('1', true), match('1', false), match('2', false)], [match('1', true)], [match('2', false)], []]);
+    const rows = [[match('1', true), match('1', false), match('2', false)], [match('1', true)], [match('2', false)], []];
+    const candidates = meetCandidates(rows, () => true);
     expect(candidates).toEqual([
-      { eventId: '1', meet: 'Meet 1', lifters: 2, sameResults: 2 },
-      { eventId: '2', meet: 'Meet 2', lifters: 2, sameResults: 0 },
+      { eventId: '1', meet: 'Meet 1', lifters: 2, sameResults: 2, trustedSameResults: 2 },
+      { eventId: '2', meet: 'Meet 2', lifters: 2, sameResults: 0, trustedSameResults: 0 },
     ]);
     expect(duplicateMeet(2, candidates)).toEqual({ eventId: '1', meet: 'Meet 1' });
     expect(duplicateMeet(3, candidates)).toBeNull();
     expect(duplicateMeet(0, [])).toBeNull();
+    const untrusted = meetCandidates(rows, (m) => m.eventId !== '1');
+    expect(untrusted[0]).toEqual({ eventId: '1', meet: 'Meet 1', lifters: 2, sameResults: 2, trustedSameResults: 0 });
+    expect(duplicateMeet(2, untrusted)).toBeNull();
   });
 
   it('names the meet that already holds every row of a misfiled cluster, and leaves a cluster with no copy elsewhere undecided', async () => {
@@ -74,8 +78,8 @@ describe('resultDateMatches (#669)', () => {
         rows: 2,
         duplicateOf: { eventId: '7100', meet: 'Spring Fling' },
         candidates: [
-          { eventId: '7100', meet: 'Spring Fling', lifters: 2, sameResults: 2 },
-          { eventId: '7200', meet: 'Other Meet', lifters: 1, sameResults: 0 },
+          { eventId: '7100', meet: 'Spring Fling', lifters: 2, sameResults: 2, trustedSameResults: 2 },
+          { eventId: '7200', meet: 'Other Meet', lifters: 1, sameResults: 0, trustedSameResults: 0 },
         ],
         ids: [expect.any(String), expect.any(String)],
       },
@@ -99,8 +103,8 @@ describe('resultDateMatches (#669)', () => {
     const answer = await handlerOf<Record<string, never>, { clusters: { eventId: string; first: string; duplicateOf: unknown; candidates: unknown[] }[] }>(resultDateMatches)(actionCtx(store), {});
     const may = answer.clusters.filter((cluster) => cluster.first === '2024-05-11');
     expect(may.map((cluster) => [cluster.eventId, cluster.duplicateOf, cluster.candidates])).toEqual([
-      ['1', null, []],
-      ['2', null, []],
+      ['1', null, [{ eventId: '2', meet: 'Beta', lifters: 1, sameResults: 1, trustedSameResults: 0 }]],
+      ['2', null, [{ eventId: '1', meet: 'Alpha', lifters: 1, sameResults: 1, trustedSameResults: 0 }]],
     ]);
   });
 
@@ -135,8 +139,27 @@ describe('resultDateMatches (#669)', () => {
     };
     failing.runAction = (ref: unknown, args: unknown) => handlerOf(resultDateOutliers)(failing, args);
     const answer = await handlerOf<Record<string, never>, { clusters: { first: string; duplicateOf: unknown; candidates: unknown[] }[]; unread: unknown[] }>(resultDateMatches)(failing, {});
-    expect(answer.clusters.find((cluster) => cluster.first === '2024-05-11')).toMatchObject({ duplicateOf: null, candidates: [] });
+    expect(answer.clusters.find((cluster) => cluster.first === '2024-05-11')).toMatchObject({
+      duplicateOf: null,
+      candidates: [{ eventId: '9000', meet: 'Huge Meet', lifters: 1, sameResults: 1, trustedSameResults: 0 }],
+    });
     expect(answer.unread).toEqual([{ eventId: '9000', meet: 'Huge Meet', error: 'more than 10000 results of one event' }]);
+  });
+
+  it("lists a home meet that itself holds outliers as a candidate without confirming it", async () => {
+    const store = fakeMutationCtx({
+      lifting_results: [
+        ...['A', 'B', 'C'].map((n) => result(`May ${n}`, '1', 'Alpha', '2024-05-11')),
+        result('Stray', '1', 'Alpha', '2023-01-01'),
+        ...['D', 'E', 'F'].map((n) => result(`Own ${n}`, '2', 'Beta', '2025-01-18')),
+        ...['A', 'B'].map((n) => result(`May ${n}`, '2', 'Beta', '2024-05-11')),
+      ],
+    });
+    const answer = await handlerOf<Record<string, never>, { clusters: { eventId: string; first: string; duplicateOf: unknown; candidates: unknown[] }[] }>(resultDateMatches)(actionCtx(store), {});
+    expect(answer.clusters.find((cluster) => cluster.eventId === '2' && cluster.first === '2024-05-11')).toMatchObject({
+      duplicateOf: null,
+      candidates: [{ eventId: '1', meet: 'Alpha', lifters: 2, sameResults: 2, trustedSameResults: 0 }],
+    });
   });
 
   it('lists a cluster it could not match under unread and still matches the rest', async () => {
