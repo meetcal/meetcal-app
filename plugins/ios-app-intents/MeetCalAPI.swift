@@ -236,7 +236,8 @@ enum MeetLocalTime {
         calendar.timeZone = zone
         let components = DateComponents(year: dayParts[0], month: dayParts[1], day: dayParts[2], hour: hour, minute: minute)
         guard let instant = calendar.date(from: components),
-              calendar.component(.day, from: instant) == dayParts[2]
+              calendar.dateComponents([.year, .month, .day], from: instant)
+                == DateComponents(year: dayParts[0], month: dayParts[1], day: dayParts[2])
         else { return nil }
         return instant
     }

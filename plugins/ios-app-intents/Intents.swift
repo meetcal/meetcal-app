@@ -229,7 +229,7 @@ struct SearchAthleteIntent: AppIntent {
 
 struct WhenIsAthleteLiftingIntent: AppIntent {
     static var title: LocalizedStringResource = "When Is an Athlete Lifting"
-    static var description = IntentDescription("Find when an athlete lifts at meets starting in the next two weeks: the meet, session, platform and start time.")
+    static var description = IntentDescription("Find when an athlete lifts at upcoming meets: the meet, session, platform and start time.")
 
     @Parameter(title: "Athlete", requestValueDialog: "Which athlete?")
     var athlete: AthleteEntity
