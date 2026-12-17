@@ -442,12 +442,12 @@ describe('resultDateOutliers (#669)', () => {
     ]);
   });
 
-  it("lists every row away from the meet's stored date even when they outnumber its own, and writes nothing", async () => {
+  it("lists every row away from the meet's stored dates, and writes nothing", async () => {
     const store = fakeMutationCtx({
       meets: [{ name: 'Wicked Wintah Warmah', startDate: '2025-01-18', endDate: '2025-01-18' }],
       lifting_results: [
-        ...['A', 'B'].map((n) => wintah(`Jan ${n}`, '2025-01-18', 200)),
-        ...['A', 'B', 'C'].map((n) => wintah(`May ${n}`, '2024-05-11', 210)),
+        ...['A', 'B', 'C', 'D'].map((n) => wintah(`Jan ${n}`, '2025-01-18', 200)),
+        ...['A', 'B'].map((n) => wintah(`May ${n}`, '2024-05-11', 210)),
         wintah('Old Timer', '1905-01-20', 150),
         wintah('No Date', '1970-01-01', 120),
         wintah('Bad Date', '2024-13-40', 130),
@@ -460,18 +460,28 @@ describe('resultDateOutliers (#669)', () => {
       {
         eventId: '6706',
         meet: 'Wicked Wintah Warmah',
-        rows: 8,
+        rows: 9,
         meetDates: { startDate: '2025-01-18', endDate: '2025-01-18' },
-        meetRows: 2,
+        meetRows: 4,
         clusters: [
           { first: '1905-01-20', last: '1905-01-20', results: [row('Old Timer', '1905-01-20', 150)] },
-          { first: '2024-05-11', last: '2024-05-11', results: [row('May A', '2024-05-11', 210), row('May B', '2024-05-11', 210), row('May C', '2024-05-11', 210)] },
+          { first: '2024-05-11', last: '2024-05-11', results: [row('May A', '2024-05-11', 210), row('May B', '2024-05-11', 210)] },
         ],
         unreadable: [row('Bad Date', '2024-13-40', 130)],
       },
     ]);
     expect(store.rows('lifting_results')).toEqual(before);
     expect(store.rows('view_hints')).toEqual([]);
+  });
+
+  it("presumes no cluster is the meet's own when its stored dates hold only a minority of the event", async () => {
+    const store = fakeMutationCtx({
+      meets: [{ name: 'Wicked Wintah Warmah', startDate: '2025-01-18', endDate: '2025-01-18' }],
+      lifting_results: [...['A', 'B'].map((n) => wintah(`Jan ${n}`, '2025-01-18', 200)), ...['A', 'B', 'C'].map((n) => wintah(`May ${n}`, '2024-05-11', 210))],
+    });
+    expect(await outliers(store)).toEqual([
+      expect.objectContaining({ meetDates: null, meetRows: 0, clusters: [expect.objectContaining({ first: '2024-05-11' }), expect.objectContaining({ first: '2025-01-18' })] }),
+    ]);
   });
 
   it('presumes no cluster is the meet\'s own when the meet has no stored dates, however many rows each holds', async () => {
@@ -512,6 +522,23 @@ describe('resultDateOutliers (#669)', () => {
           { first: '2025-01-18', last: '2025-01-18', results: [row('Jan A', '2025-01-18', 200)] },
         ],
       }),
+    ]);
+  });
+
+  it('measures from the same-named meet whose dates hold most of the event, and from none when the best holds a minority', async () => {
+    const seed = [
+      ...['A', 'B', 'C'].map((n) => wintah(`Old ${n}`, '2023-01-21', 190)),
+      wintah('New A', '2025-01-18', 200),
+    ];
+    const editions = [
+      { name: 'Wicked Wintah Warmah', startDate: '2025-01-18', endDate: '2025-01-18' },
+      { name: 'Wicked Wintah Warmah', startDate: '2023-01-21', endDate: '2023-01-21' },
+    ];
+    expect(await outliers(fakeMutationCtx({ meets: editions, lifting_results: seed }))).toEqual([
+      expect.objectContaining({ meetDates: { startDate: '2023-01-21', endDate: '2023-01-21' }, meetRows: 3, clusters: [{ first: '2025-01-18', last: '2025-01-18', results: [row('New A', '2025-01-18', 200)] }] }),
+    ]);
+    expect(await outliers(fakeMutationCtx({ meets: [editions[0]!], lifting_results: seed }))).toEqual([
+      expect.objectContaining({ meetDates: null, meetRows: 0, clusters: [expect.objectContaining({ first: '2023-01-21' }), expect.objectContaining({ first: '2025-01-18' })] }),
     ]);
   });
 

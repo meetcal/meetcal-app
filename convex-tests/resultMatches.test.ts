@@ -39,7 +39,7 @@ function actionCtx(store: ReturnType<typeof fakeMutationCtx>) {
 
 describe('resultDateMatches (#669)', () => {
   it('ranks the meets that hold the same lifters, by same results, then lifters', () => {
-    const match = (eventId: string, sameResult: boolean) => ({ eventId, meet: `Meet ${eventId}`, date: '2024-05-11', sameResult });
+    const match = (eventId: string, sameResult: boolean) => ({ id: `lifting_results:${eventId}` as never, eventId, meet: `Meet ${eventId}`, date: '2024-05-11', sameResult });
     const candidates = meetCandidates([[match('1', true), match('1', false), match('2', false)], [match('1', true)], [match('2', false)], []]);
     expect(candidates).toEqual([
       { eventId: '1', meet: 'Meet 1', lifters: 2, sameResults: 2 },
@@ -81,6 +81,46 @@ describe('resultDateMatches (#669)', () => {
       },
       { eventId: '6706', meet: 'Wicked Wintah Warmah', first: '2025-01-18', last: '2025-01-18', rows: 2, duplicateOf: null, candidates: [], ids: [expect.any(String), expect.any(String)] },
     ]);
+  });
+
+  it('never takes a copy that is itself misfiled for the meet a cluster duplicates', async () => {
+    const store = fakeMutationCtx({
+      lifting_results: [
+        result('Own A', '1', 'Alpha', '2025-01-18'),
+        result('Own B', '1', 'Alpha', '2025-01-19'),
+        result('Own C', '1', 'Alpha', '2025-01-20'),
+        result('May A', '1', 'Alpha', '2024-05-11'),
+        result('Own D', '2', 'Beta', '2023-03-04'),
+        result('Own E', '2', 'Beta', '2023-03-05'),
+        result('Own F', '2', 'Beta', '2023-03-06'),
+        result('May A', '2', 'Beta', '2024-05-11'),
+      ],
+    });
+    const answer = await handlerOf<Record<string, never>, { clusters: { eventId: string; first: string; duplicateOf: unknown; candidates: unknown[] }[] }>(resultDateMatches)(actionCtx(store), {});
+    const may = answer.clusters.filter((cluster) => cluster.first === '2024-05-11');
+    expect(may.map((cluster) => [cluster.eventId, cluster.duplicateOf, cluster.candidates])).toEqual([
+      ['1', null, []],
+      ['2', null, []],
+    ]);
+  });
+
+  it('lists a cluster it could not match under unread and still matches the rest', async () => {
+    const store = fakeMutationCtx({
+      lifting_results: [result('Jan A', '6706', 'Wicked Wintah Warmah', '2025-01-18'), result('May A', '6706', 'Wicked Wintah Warmah', '2024-05-11')],
+    });
+    const ctx = actionCtx(store);
+    let calls = 0;
+    const failing = {
+      ...ctx,
+      runQuery: (ref: unknown, args: unknown) => {
+        if (getFunctionName(ref as never) === 'resultMatches:rowMatches' && calls++ === 0) return Promise.reject(new Error('more than 200 results of one name within a week'));
+        return ctx.runQuery(ref, args);
+      },
+    };
+    failing.runAction = (ref: unknown, args: unknown) => handlerOf(resultDateOutliers)(failing, args);
+    const answer = await handlerOf<Record<string, never>, { clusters: { first: string }[]; unread: unknown[] }>(resultDateMatches)(failing, {});
+    expect(answer.clusters.map((cluster) => cluster.first)).toEqual(['2025-01-18']);
+    expect(answer.unread).toEqual([{ eventId: '6706', meet: 'Wicked Wintah Warmah', error: 'cluster 2024-05-11..2024-05-11: more than 200 results of one name within a week' }]);
   });
 
   it('counts a copy only with the same division, values, federation and adaptive flag', async () => {

@@ -53,9 +53,12 @@ export function clusterByDate<T extends { date: string }>(results: readonly T[],
 
 export const isUnreadableResultDate = (date: string) => date !== UNDATED_RESULT_DATE && !isValidIsoDate(date);
 
-export function eventDateReport(eventId: string, meet: string, rows: readonly OutlierRow[], stored: MeetDates | null): EventDateOutliers {
-  const own = rows.filter((row) => isNearMeetDate(row.date, stored));
-  const meetDates = own.length > 0 ? stored : null;
+export function eventDateReport(eventId: string, meet: string, rows: readonly OutlierRow[], stored: readonly MeetDates[]): EventDateOutliers {
+  const dated = rows.filter((row) => isDatedResult(row.date)).length;
+  const holding = stored
+    .map((dates) => ({ dates, own: rows.filter((row) => isNearMeetDate(row.date, dates)).length }))
+    .reduce<{ dates: MeetDates; own: number } | null>((best, next) => (best === null || next.own > best.own ? next : best), null);
+  const meetDates = holding !== null && holding.own * 2 > dated ? holding.dates : null;
   const away = rows.filter((row) => !isNearMeetDate(row.date, meetDates));
   return {
     eventId,
@@ -68,7 +71,7 @@ export function eventDateReport(eventId: string, meet: string, rows: readonly Ou
   };
 }
 
-export type MeetMatch = { eventId: string; meet: string; date: string; sameResult: boolean };
+export type MeetMatch = { id: Id<'lifting_results'>; eventId: string; meet: string; date: string; sameResult: boolean };
 
 export type MeetCandidate = { eventId: string; meet: string; lifters: number; sameResults: number };
 

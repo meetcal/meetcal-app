@@ -12,7 +12,7 @@ import { normalizeAgeCategory, normalizeGender } from './lib/normalize';
 import { canonicalMeetDate, isValidIsoDate } from './lib/validation';
 import { eventDateReport, spansSeveralMeets, type EventDateOutliers, type ResultDateOutliers } from './lib/resultDates';
 import { errorMessage } from './lib/errors';
-import { meetByName } from './lib/meetData';
+import { meetsNamed } from './lib/meetData';
 import { compareBytes } from './lib/sort';
 import { isMaintainedWso } from './lib/wsoSources';
 import { writeHistories } from './lib/history';
@@ -25,7 +25,7 @@ import {
   recordWrite,
   resultHints,
   sameEditionDates,
-  sameResultValues,
+  sameResultEntry,
   type WriteHint,
 } from './ingest';
 
@@ -155,7 +155,7 @@ export const normalizeAthleteGenders = internalMutation({
 });
 
 function isCopy(a: Doc<'lifting_results'>, b: Doc<'lifting_results'>): boolean {
-  return sameEditionDates(a.date, b.date) && sameResultValues(a, b) && a.federation === b.federation && a.adaptive === b.adaptive;
+  return sameEditionDates(a.date, b.date) && sameResultEntry(a, b);
 }
 
 function copySets(rows: readonly Doc<'lifting_results'>[]): Doc<'lifting_results'>[][] {
@@ -551,8 +551,8 @@ export const eventDateOutliers = internalQuery({
       .filter((row) => row.meet === meet)
       .map((row) => ({ id: row._id, name: row.name, date: row.date, division: row.age ?? null, total: row.total ?? null }))
       .sort((x, y) => compareBytes(x.name, y.name));
-    const meetRow = await meetByName(ctx, meet);
-    return eventDateReport(eventId, meet, rows, meetRow ? { startDate: meetRow.startDate, endDate: meetRow.endDate } : null);
+    const stored = (await meetsNamed(ctx, meet)).map(({ startDate, endDate }) => ({ startDate, endDate }));
+    return eventDateReport(eventId, meet, rows, stored);
   },
 });
 
