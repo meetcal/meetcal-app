@@ -55,6 +55,7 @@ describe('reads that used to collect are bounded', () => {
   };
   const MOST_STORED_ON_2026_12_17: Record<string, number> = {
     MEMBERSHIPS_OF_LIFTER_MAX: 1,
+    MEETS_OF_ONE_NAME_MAX: 1,
   };
   const MOST_STORED: Record<string, number> = { ...MOST_STORED_ON_2026_11_11, ...MOST_STORED_ON_2026_11_12, ...MOST_STORED_ON_2026_12_17 };
   const ROOM_FOR_A_QUERY_S_OTHER_READS = 2_000;

@@ -40,7 +40,11 @@ export const resultKey = (row: ResultIdentity) => JSON.stringify([row.meet, norm
 
 type ResultValues = Pick<Doc<'lifting_results'>, (typeof RESULT_COLUMNS)[number]>;
 
-export const sameResultValues = (a: ResultValues, b: ResultValues) => RESULT_COLUMNS.every((field) => a[field] === b[field]);
+const sameResultValues = (a: ResultValues, b: ResultValues) => RESULT_COLUMNS.every((field) => a[field] === b[field]);
+
+type ResultEntry = ResultValues & Pick<Doc<'lifting_results'>, 'federation' | 'adaptive'>;
+
+export const sameResultEntry = (a: ResultEntry, b: ResultEntry) => sameResultValues(a, b) && a.federation === b.federation && a.adaptive === b.adaptive;
 
 export const SAME_EDITION_DAYS = 180;
 
