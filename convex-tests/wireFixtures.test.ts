@@ -38,6 +38,7 @@ const SHARED_FUNCTIONS: Record<string, Kind> = {
   'meets:list': 'query',
   'meets:namesMatching': 'query',
   'meets:schedule': 'query',
+  'meets:upcomingEntry': 'query',
   'reference:adaptiveRecords': 'query',
   'reference:clubMeetStats': 'query',
   'reference:clubMeets': 'query',
@@ -70,6 +71,7 @@ const UPCOMING = '2026 Wire Fixture Open';
 const ONGOING = '2026 Wire Fixture Games';
 const COMPLETED = '2026 Wire Fixture Classic';
 const CLUB = 'Wire Fixture Barbell';
+const ONGOING_CLUB = 'Wire Fixture Games Club';
 const WSO = 'Carolina';
 
 function meet(name: string, status: 'upcoming' | 'ongoing' | 'completed', startDate: string, endDate: string, extra: Record<string, unknown> = {}) {
@@ -156,12 +158,15 @@ function seed() {
     session_schedule: [
       { meet: UPCOMING, date: '2026-11-14', sessionId: 1, startTime: '09:00:00', weighInTime: '07:00:00', platform: 'Red', weightClass: '63' },
       { meet: UPCOMING, date: '2026-11-14', sessionId: 2, startTime: '13:00:00', weighInTime: '11:00:00', platform: 'Blue', weightClass: '69' },
+      { meet: ONGOING, date: '2026-10-02', sessionId: 4, startTime: '10:00:00', weighInTime: '08:00:00', platform: 'Gold', weightClass: '63' },
     ],
     athletes: [
       registration('100001', LIFTER, UPCOMING, { wso: WSO, sessionNumber: 1, sessionPlatform: 'Red' }),
       registration('100002', SECOND_LIFTER, UPCOMING, { weightClass: '69', entryTotal: 200, sessionNumber: 2, sessionPlatform: 'Blue', adaptive: true }),
       registration('100003', UNSEATED, UPCOMING, { gender: 'Male', weightClass: '88', entryTotal: 260, age: 31 }),
       registration('100001', LIFTER, COMPLETED, { wso: WSO }),
+      registration('100001', LIFTER, ONGOING, { club: ONGOING_CLUB, sessionNumber: 4, sessionPlatform: 'Gold' }),
+      registration('100003', UNSEATED, ONGOING, { club: ONGOING_CLUB, gender: 'Male', weightClass: '88', entryTotal: 260, age: 31 }),
       registration('100002', SECOND_LIFTER, COMPLETED, { wso: WSO, weightClass: '69', entryTotal: 200 }),
       registration('100004', BOMBED, COMPLETED, { entryTotal: 170 }),
     ],

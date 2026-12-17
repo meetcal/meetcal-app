@@ -1,0 +1,77 @@
+{
+  "function": "meets:upcomingEntry",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "name": "Avery Fixture",
+        "now": 1790856000000
+      },
+      "body": [
+        {
+          "meet": "2026 Wire Fixture Games",
+          "meet_id": "meets:5",
+          "start_date": "2026-09-30",
+          "end_date": "2026-10-02",
+          "time_zone": "America/New_York",
+          "name": "Avery Fixture",
+          "member_id": "100001",
+          "weight_class": "63",
+          "session_number": 4,
+          "session_platform": "Gold",
+          "date": "2026-10-02",
+          "weigh_in_time": "08:00:00",
+          "start_time": "10:00:00"
+        }
+      ]
+    },
+    {
+      "args": {
+        "name": "Avery F.",
+        "lifter": "30001",
+        "now": 1790856000000,
+        "days": 7
+      },
+      "body": [
+        {
+          "meet": "2026 Wire Fixture Games",
+          "meet_id": "meets:5",
+          "start_date": "2026-09-30",
+          "end_date": "2026-10-02",
+          "time_zone": "America/New_York",
+          "name": "Avery Fixture",
+          "member_id": "100001",
+          "weight_class": "63",
+          "session_number": 4,
+          "session_platform": "Gold",
+          "date": "2026-10-02",
+          "weigh_in_time": "08:00:00",
+          "start_time": "10:00:00"
+        }
+      ]
+    },
+    {
+      "args": {
+        "name": "Casey Fixture",
+        "now": 1790856000000
+      },
+      "body": [
+        {
+          "meet": "2026 Wire Fixture Games",
+          "meet_id": "meets:5",
+          "start_date": "2026-09-30",
+          "end_date": "2026-10-02",
+          "time_zone": "America/New_York",
+          "name": "Casey Fixture",
+          "member_id": "100003",
+          "weight_class": "88",
+          "session_number": null,
+          "session_platform": null,
+          "date": null,
+          "weigh_in_time": null,
+          "start_time": null
+        }
+      ]
+    }
+  ]
+}

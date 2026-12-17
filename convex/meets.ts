@@ -30,8 +30,21 @@ import {
   yearBestsFromTimelines,
   isSessionRow,
   readTimelinesView,
+  type SessionRow,
   type ZoneFormatters,
 } from './lib/meetData';
+import { namesOfLifter } from './lib/lifterCandidates';
+import { membershipsOfLifter } from './lib/lifterHistory';
+import {
+  compareUpcomingEntries,
+  entrantIdentity,
+  isEntrant,
+  meetsStartingWithin,
+  requireUpcomingEntryDays,
+  UPCOMING_ENTRY_MAX_DAYS,
+  upcomingEntryOf,
+  type EntrantIdentity,
+} from './lib/upcomingEntry';
 import { apiRowOf, countedRowKey, rosterPersonKey } from './lib/lifterKeys';
 import { DOCUMENTS_BEFORE_THE_OVERFLOW_PROBE, takeWithinBudget, tooLargeToRead, type DocumentBudget } from './lib/readBudget';
 import { compareBytes } from './lib/sort';
@@ -60,24 +73,58 @@ export const list = query({
   args: { now: v.number(), ifNoneMatch: v.optional(v.string()) },
   handler: async (ctx, { now: clientNow, ifNoneMatch }) => {
     const now = upcomingWindowNow(clientNow, Date.now());
-    const [upcoming = [], ongoing = []] = await Promise.all(
-      (['upcoming', 'ongoing'] as const).map((status) =>
-        readAll(
-          ctx.db
-            .query('meets')
-            .withIndex('by_status_and_start_date', (q) => q.eq('status', status)),
-          MEETS_MAX,
-          'meets',
-        ),
-      ),
-    );
     const formatters: ZoneFormatters = new Map();
-    const meets = [...upcoming, ...ongoing]
+    const meets = (await upcomingAndOngoingMeets(ctx))
       .filter((meet) => !isPlaceholderMeet(meet) && meet.startDate <= addMonths(meetLocalDate(now, meet.timeZone, formatters), UPCOMING_WINDOW_MONTHS))
       .sort((a, b) => compareBytes(a.startDate, b.startDate));
     return revalidated(meets.map(toApiMeet), ifNoneMatch);
   },
 });
+
+async function upcomingAndOngoingMeets(ctx: QueryCtx) {
+  const [upcoming = [], ongoing = []] = await Promise.all(
+    (['upcoming', 'ongoing'] as const).map((status) =>
+      readAll(
+        ctx.db
+          .query('meets')
+          .withIndex('by_status_and_start_date', (q) => q.eq('status', status)),
+        MEETS_MAX,
+        'meets',
+      ),
+    ),
+  );
+  return [...upcoming, ...ongoing];
+}
+
+export const upcomingEntry = query({
+  args: { name: v.string(), lifter: v.optional(v.string()), now: v.number(), days: v.optional(v.number()) },
+  handler: async (ctx, { name, lifter, now: clientNow, days = UPCOMING_ENTRY_MAX_DAYS }) => {
+    requireNonEmpty('name', name);
+    if (lifter !== undefined) requireNonEmpty('lifter', lifter);
+    requireUpcomingEntryDays(days);
+    const now = upcomingWindowNow(clientNow, Date.now());
+    const [meets, identity] = await Promise.all([
+      upcomingAndOngoingMeets(ctx).then((open) => meetsStartingWithin(open, now, days)),
+      entrantIdentityOf(ctx, name, lifter),
+    ]);
+    const entries = await Promise.all(
+      meets.map(async (meet) => (await sessionRowsOfMeet(ctx, meet.name)).filter((row) => isEntrant(identity, row)).map((row) => upcomingEntryOf(meet, row))),
+    );
+    return entries.flat().sort(compareUpcomingEntries);
+  },
+});
+
+async function entrantIdentityOf(ctx: QueryCtx, name: string, lifter: string | undefined): Promise<EntrantIdentity> {
+  if (lifter === undefined) return entrantIdentity(name, [], []);
+  const [nameKeys, memberships] = await Promise.all([namesOfLifter(ctx, lifter), membershipsOfLifter(ctx, lifter)]);
+  return entrantIdentity(name, nameKeys, memberships);
+}
+
+async function sessionRowsOfMeet(ctx: QueryCtx, meet: string): Promise<SessionRow[]> {
+  const view = await readFreshView(ctx, meetKey(meet, 'sessions'));
+  if (view) return await view.items(isSessionRow);
+  return athletesWithSessions(await computeRoster(ctx, meet));
+}
 
 export const completed = query({
   args: { since: v.optional(v.string()), before: v.optional(v.string()), ifNoneMatch: v.optional(v.string()) },

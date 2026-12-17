@@ -29,3 +29,4 @@ export const ENTRY_TARGETS_MAX = 500;
 export const NAME_RESULTS_MAX = 2_000;
 export const LIFTERS_OF_NAME_MAX = 200;
 export const NAMES_OF_LIFTER_MAX = 200;
+export const MEMBERSHIPS_OF_LIFTER_MAX = 200;
