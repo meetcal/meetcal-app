@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
-import { normalizeAthleteName } from '@/lib/athletes';
+import { normalizeAthleteName, uniqueAthleteNames } from '@/lib/athletes';
 import { readStoredLiftingResults, writeStoredLiftingResultsBatch, type LiftingResultsWrite } from './lifting-results-blob';
 import { getAthleteHistoryKey, legacyAthleteKeyName } from './offline-storage-keys';
 import { STORAGE_READ_BATCH_SIZE } from './storage-batches';
@@ -35,7 +35,7 @@ export async function saveAthleteHistoryBatch(
 export async function findAthleteNamesWithoutHistory(
   athleteNames: readonly string[],
 ): Promise<string[]> {
-  const uniqueNames = Array.from(new Set(athleteNames.filter(Boolean)));
+  const uniqueNames = uniqueAthleteNames(athleteNames);
   const missing: string[] = [];
   for (let offset = 0; offset < uniqueNames.length; offset += STORAGE_READ_BATCH_SIZE) {
     const batch = uniqueNames.slice(offset, offset + STORAGE_READ_BATCH_SIZE);

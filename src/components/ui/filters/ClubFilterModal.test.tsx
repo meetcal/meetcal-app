@@ -75,6 +75,23 @@ describe("ClubFilterModal", () => {
     expect(itemAt(flashListCalls, 0).data).toHaveLength(500);
   });
 
+  it("orders favorites and other clubs by the same device locale, once per club", () => {
+    const favorites = ["Zürich", "Élan"];
+    const others = ["Alamo", "Ålesund", "alamo"];
+    const clubs = [...others, ...favorites, "Élan", ""];
+    const athletes = makeAthletes(clubs.length).map((row, index) => ({
+      ...row,
+      club: itemAt(clubs, index),
+    }));
+    renderModal({ athletes, starredClubs: favorites });
+
+    const byName = (a: string, b: string) => a.localeCompare(b);
+    expect(itemAt(flashListCalls, 0).data).toEqual([
+      ...favorites.sort(byName),
+      ...others.sort(byName),
+    ]);
+  });
+
   it("keys rows by club name and renders the club it was handed", () => {
     renderModal();
 

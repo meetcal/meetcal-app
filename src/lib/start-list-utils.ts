@@ -24,8 +24,8 @@ export function sortWeightClasses(a: string, b: string): number {
   return 0;
 }
 
-export function sortAthletes(a: LiftResult, b: LiftResult): number {
-  return a.name.localeCompare(b.name);
+export function createNameComparator() {
+  return new Intl.Collator().compare;
 }
 
 const TIME_24H_REGEX = /^(\d{1,2}):(\d{2})$/;
@@ -319,7 +319,7 @@ export function buildWsoOptions(athletes: readonly LiftResult[]): string[] {
         .map((athlete) => athlete.wso?.trim())
         .filter((wso): wso is string => Boolean(wso)),
     ),
-  ).sort((a, b) => a.localeCompare(b));
+  ).sort(createNameComparator());
 }
 
 export interface NormalizedStartListAthlete {
@@ -375,7 +375,9 @@ export function compareStartListAthletes(
   sort: AthleteSortOption,
   bestsByName: Readonly<Record<string, YearBests | undefined>>,
 ): (left: LiftResult, right: LiftResult) => number {
-  if (sort === 'alphabetical') return sortAthletes;
+  const compareNames = createNameComparator();
+  const byName = (a: LiftResult, b: LiftResult) => compareNames(a.name, b.name);
+  if (sort === 'alphabetical') return byName;
   const valueOf = (athlete: LiftResult): number => {
     if (sort === 'entryTotal') return athlete.entryTotal || 0;
     const bests = bestsByName[athlete.name];
@@ -385,7 +387,7 @@ export function compareStartListAthletes(
   };
   return (left, right) => {
     const difference = valueOf(right) - valueOf(left);
-    return difference !== 0 ? difference : sortAthletes(left, right);
+    return difference !== 0 ? difference : byName(left, right);
   };
 }
 
