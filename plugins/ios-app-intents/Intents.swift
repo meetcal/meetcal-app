@@ -305,14 +305,18 @@ struct UpcomingEntryAnswer {
     var rows: [SnippetRow] {
         entries.map { entry in
             let session = SessionEntity(upcoming: entry)
-            let detail = [session.map { "Session \($0.sessionNumber)" }, entry.weight_class]
+            let detail = [
+                session.flatMap { APIDayFormat.short($0.date) },
+                session.map { "Session \($0.sessionNumber)" },
+                entry.weight_class,
+            ]
                 .compactMap { $0 }
                 .filter { !$0.isEmpty }
             return SnippetRow(
                 leading: session?.platform ?? "",
                 title: entry.meet,
                 subtitle: detail.isEmpty ? nil : detail.joined(separator: " • "),
-                trailing: session.map(Self.when) ?? "Not Posted"
+                trailing: session == nil ? "Not Posted" : session?.spokenStart
             )
         }
     }
