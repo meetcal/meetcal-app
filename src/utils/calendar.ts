@@ -183,15 +183,21 @@ export function calendarEventDetails(
   return { location, notes: notes.join("\n") };
 }
 
-function mapCalendarError(error: unknown): Error {
+class CalendarError extends Error {
+  override name = "CalendarError";
+}
+
+function mapCalendarError(error: unknown): CalendarError {
+  if (error instanceof CalendarError) return error;
+
   if (error instanceof Error && error.message === "unknown_meet_time_zone") {
-    return new Error(
+    return new CalendarError(
       "This meet's time zone isn't known yet, so its sessions can't be added to your calendar. Try again later.",
     );
   }
 
   if (error instanceof Error && error.message === "no_calendar") {
-    return new Error(
+    return new CalendarError(
       "No suitable calendar found. Please make sure you have at least one calendar set up on your device.",
     );
   }
@@ -200,7 +206,7 @@ function mapCalendarError(error: unknown): Error {
     error instanceof Error &&
     error.message === "no_preferred_android_calendar"
   ) {
-    return new Error(
+    return new CalendarError(
       "Choose a default calendar on this device before adding sessions.",
     );
   }
@@ -209,7 +215,7 @@ function mapCalendarError(error: unknown): Error {
     error instanceof Error &&
     error.message === "android_system_calendar_ui_unavailable"
   ) {
-    return new Error(
+    return new CalendarError(
       "Could not open the Android calendar app. Please choose a default calendar and try again.",
     );
   }
@@ -224,7 +230,7 @@ function mapCalendarError(error: unknown): Error {
   if (error instanceof Error) {
     console.error("Calendar operation failed:", error);
   }
-  return new Error(errorMessage ?? "Could not add events to calendar. Please try again.");
+  return new CalendarError(errorMessage ?? "Could not add events to calendar. Please try again.");
 }
 
 export async function getWritableCalendars(): Promise<CalendarDestination[]> {

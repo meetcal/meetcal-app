@@ -8,6 +8,7 @@ import {
   calendarEventKey,
   type CalendarSession,
   clearUnpersistedCalendarEventIds,
+  createCalendarEventWithSystemUI,
   createCalendarEvents,
   createCalendarEventsToCalendar,
   describeCalendarWrite,
@@ -510,6 +511,20 @@ describe("calendar destinations and failures", () => {
         sdkCalendar({ id: "subscribed", allowsModifications: false }),
       ]);
       await expect(createCalendarEvents([SESSION])).rejects.toThrow("No suitable calendar found");
+      expect(mockCreateEventAsync).not.toHaveBeenCalled();
+    });
+
+    it("keeps the time-zone explanation for a meet whose zone is unknown", async () => {
+      mockGetDefaultCalendarAsync.mockResolvedValue(sdkCalendar({ id: "home" }) as never);
+      mockFetchMeetByName.mockResolvedValue({
+        ...LOS_ANGELES_MEET,
+        time: { ...LOS_ANGELES_MEET.time, timeZone: "" },
+        timeZoneUnknown: true,
+      });
+      const timeZoneMessage =
+        "This meet's time zone isn't known yet, so its sessions can't be added to your calendar. Try again later.";
+      await expect(createCalendarEvents([SESSION])).rejects.toThrow(timeZoneMessage);
+      await expect(createCalendarEventWithSystemUI(SESSION)).rejects.toThrow(timeZoneMessage);
       expect(mockCreateEventAsync).not.toHaveBeenCalled();
     });
 
