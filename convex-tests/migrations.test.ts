@@ -546,6 +546,14 @@ describe('resultDateOutliers (#669)', () => {
     ]);
   });
 
+  it('never trusts a stored meet that holds exactly half of the event', async () => {
+    const store = fakeMutationCtx({
+      meets: [{ name: 'Wicked Wintah Warmah', startDate: '2025-01-18', endDate: '2025-01-18' }],
+      lifting_results: [...['A', 'B'].map((n) => wintah(`Jan ${n}`, '2025-01-18', 200)), ...['A', 'B'].map((n) => wintah(`May ${n}`, '2024-05-11', 210))],
+    });
+    expect(await outliers(store)).toEqual([expect.objectContaining({ meetDates: null, meetRows: 0 })]);
+  });
+
   it('reports an event it could not read and still lists the rest', async () => {
     const store = fakeMutationCtx({
       lifting_results: [wintah('Jan A', '2025-01-18', 200), wintah('May A', '2024-05-11', 210), result('Big A', '9000', { meet: 'Huge Meet', date: '2020-01-01' }), result('Big B', '9000', { meet: 'Huge Meet', date: '2021-01-01' })],

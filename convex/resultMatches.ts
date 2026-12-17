@@ -9,13 +9,16 @@ import { isoDaysAfter } from './lib/dates';
 import { SOURCE_DATE_TOLERANCE_DAYS } from './lib/lifters';
 import { duplicateMeet, MAX_MEET_CANDIDATES, meetCandidates, type ClusterMatches, type MeetMatch, type ResultDateOutliers } from './lib/resultDates';
 import { isDatedResult } from './lib/results';
+import { RESULT_COLUMNS } from './lib/shrinkGuard';
 import { errorMessage } from './lib/errors';
 
 const MATCH_BATCH = 200;
 const NAME_WINDOW_RESULTS_MAX = 200;
 
+const hasRecordedLift = (row: Doc<'lifting_results'>) => RESULT_COLUMNS.some((field) => row[field] !== undefined);
+
 function isSameResult(a: Doc<'lifting_results'>, b: Doc<'lifting_results'>): boolean {
-  return (a.age ?? null) === (b.age ?? null) && sameResultEntry(a, b);
+  return hasRecordedLift(a) && (a.age ?? null) === (b.age ?? null) && sameResultEntry(a, b);
 }
 
 export const rowMatches = internalQuery({

@@ -183,6 +183,14 @@ describe('resultDateMatches (#669)', () => {
     ]);
   });
 
+  it('never counts two results with nothing recorded as the same result', async () => {
+    const empty = { snatchBest: undefined, cjBest: undefined, total: undefined };
+    const store = fakeMutationCtx({ lifting_results: [result('Ann', '1', 'Home', '2024-05-11', empty), result('Ann', '2', 'Away', '2024-05-11', empty)] });
+    const home = store.docs('lifting_results')[0]!;
+    const [matches] = await handlerOf<{ ids: unknown[] }, { eventId: string; sameResult: boolean }[][]>(rowMatches)(store.ctx, { ids: [home._id] });
+    expect(matches!.map((m) => [m.eventId, m.sameResult])).toEqual([['2', false]]);
+  });
+
   it('refuses more than one batch of results a call', async () => {
     const store = fakeMutationCtx({});
     await expect(handlerOf<{ ids: string[] }, unknown>(rowMatches)(store.ctx, { ids: Array.from({ length: 201 }, (_, i) => `lifting_results:${i}`) })).rejects.toThrow('at most 200');
