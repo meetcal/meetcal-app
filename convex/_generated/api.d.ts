@@ -101,6 +101,7 @@ import type * as meets from "../meets.js";
 import type * as migrations from "../migrations.js";
 import type * as parity from "../parity.js";
 import type * as reference from "../reference.js";
+import type * as resultMatches from "../resultMatches.js";
 import type * as results from "../results.js";
 import type * as scheduleBuilder from "../scheduleBuilder.js";
 import type * as scheduleBuilderLoad from "../scheduleBuilderLoad.js";
@@ -273,6 +274,7 @@ declare const fullApi: ApiFromModules<{
   migrations: typeof migrations;
   parity: typeof parity;
   reference: typeof reference;
+  resultMatches: typeof resultMatches;
   results: typeof results;
   scheduleBuilder: typeof scheduleBuilder;
   scheduleBuilderLoad: typeof scheduleBuilderLoad;
