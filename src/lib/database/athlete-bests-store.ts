@@ -1,6 +1,6 @@
 import { isRecord } from '@/lib/is-record';
 import type { AthleteBests } from '@/data/types/athletes';
-import { normalizeAthleteName } from '@/lib/athletes';
+import { normalizeAthleteName, uniqueAthleteNames } from '@/lib/athletes';
 import { getAthleteBestsKey, legacyAthleteKeyName } from './offline-storage-keys';
 import { getManyBatched, setManyBatched } from './storage-batches';
 
@@ -88,7 +88,7 @@ export async function getStoredAthleteBestsForNames(
   athleteNames: readonly string[],
   now: number = Date.now(),
 ): Promise<Record<string, StoredAthleteBests>> {
-  const uniqueNames = Array.from(new Set(athleteNames.filter(Boolean)));
+  const uniqueNames = uniqueAthleteNames(athleteNames);
   const keysByName = uniqueNames
     .map((name) => ({ name, normalized: normalizeAthleteName(name) }))
     .filter(({ normalized }) => normalized.length > 0)

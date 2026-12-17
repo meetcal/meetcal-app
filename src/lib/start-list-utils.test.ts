@@ -401,6 +401,22 @@ describe("Start List filtering and sorting", () => {
     expect(sorted("bestCJ")).toEqual(["John Smith", "Jane Doe", "Alex Moore"]);
     expect(sorted("bestTotal")).toEqual(["John Smith", "Jane Doe", "Alex Moore"]);
   });
+
+  it("keeps the device's name order for A-Z and tied lifts without localeCompare per pair", () => {
+    const labels = ["Óscar", "Zoe", "O’Day", "oscar", "Zoë", "O'Day", "Åsa", "A\u030Asa", "李"];
+    const rows = labels.map((name) => athlete({ name, entryTotal: 200 }));
+    const expected = [...labels].sort((a, b) => a.localeCompare(b));
+    const localeCompare = jest.spyOn(String.prototype, "localeCompare");
+    try {
+      for (const sort of ["alphabetical", "entryTotal", "bestTotal"] as const) {
+        const ordered = [...rows].sort(compareStartListAthletes(sort, {}));
+        expect(names(ordered)).toEqual(expected);
+      }
+      expect(localeCompare).not.toHaveBeenCalled();
+    } finally {
+      localeCompare.mockRestore();
+    }
+  });
 });
 
 describe("Start List pill options", () => {

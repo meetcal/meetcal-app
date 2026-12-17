@@ -199,6 +199,12 @@ const shownNames = () => lastCall(mockFlashList).data.map((a) => a.name);
 
 let tree!: ReactTestRenderer;
 
+function search(text: string) {
+  act(() => {
+    tree.root.findByProps({ testID: "start-list-search" }).props.onChangeText(text);
+  });
+}
+
 async function mount() {
   act(() => {
     tree = create(<StartListScreen />);
@@ -208,6 +214,7 @@ async function mount() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(getLastYearBestsBatch).mockResolvedValue({});
   mockMeet.selectedMeet = "Meet A";
   mockSubscription.isSubscribed = true;
   mockRequireAuth.mockImplementation(() => true);
@@ -253,12 +260,6 @@ describe("Start List filters across meets", () => {
 });
 
 describe("Start List search", () => {
-  const search = (text: string) => {
-    act(() => {
-      tree.root.findByProps({ testID: "start-list-search" }).props.onChangeText(text);
-    });
-  };
-
   it("matches names word by word, ignoring order and stray spaces", async () => {
     await mount();
     search("Smith ");
@@ -321,6 +322,40 @@ describe("Start List best-lift sorts", () => {
     expect(mockPush).not.toHaveBeenCalled();
     expect(pill("sort").value).toBe("bestSnatch");
     expect(shownNames()).toEqual(["Alex Moore", "Jane Doe", "John Smith"]);
+  });
+
+  it("looks up only matching athletes and includes newly visible names when a filter clears", async () => {
+    jest.mocked(getLastYearBestsBatch).mockImplementation(async (names) => {
+      const totals = new Map([["John Smith", 250], ["Jane Doe", 300], ["Alex Moore", 200]]);
+      return Object.fromEntries(names.map((name) => [
+        name, { bestSnatch: 0, bestCJ: 0, bestTotal: totals.get(name) ?? 0 },
+      ]));
+    });
+    await mount();
+    act(() => lastCall(mockClubModal).onSelectClub("Barbell Club"));
+    act(() => pillBar().onSelect("sort", "bestTotal"));
+    await flush();
+
+    expect(getLastYearBestsBatch).toHaveBeenCalledTimes(1);
+    expect(getLastYearBestsBatch).toHaveBeenCalledWith(["John Smith", "Alex Moore"]);
+    expect(shownNames()).toEqual(["John Smith", "Alex Moore"]);
+
+    act(() => lastCall(mockClubModal).onSelectClub(""));
+    await flush();
+    expect(shownNames()).toEqual(["Jane Doe", "John Smith", "Alex Moore"]);
+  });
+
+  it("skips a search with no matches and sorts just the athletes matching the next search", async () => {
+    await mount();
+    search("No such name");
+    act(() => pillBar().onSelect("sort", "bestCJ"));
+    await flush();
+    expect(getLastYearBestsBatch).not.toHaveBeenCalled();
+
+    search("smith");
+    await flush();
+    expect(getLastYearBestsBatch).toHaveBeenCalledWith(["John Smith"]);
+    expect(shownNames()).toEqual(["John Smith"]);
   });
 });
 

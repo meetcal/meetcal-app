@@ -11,6 +11,7 @@ import {
   normalizeLiftResult,
   normalizeLiftResults,
   normalizePlatformKey,
+  uniqueAthleteNames,
 } from "@/lib/athletes";
 import { normalizeName as serverNormalizeName } from "../../convex/lib/names";
 
@@ -27,6 +28,16 @@ const athlete = (
   entryTotal: 200,
   adaptive: false,
   session,
+});
+
+describe("uniqueAthleteNames", () => {
+  it("keeps the first occurrence of each nonempty name with its original spelling", () => {
+    const names = ["Zoë", "", "Alex", "Zoë", "Alex", "alex"];
+    const roster = names.map((name) => athlete(name));
+    expect(uniqueAthleteNames(names)).toEqual(["Zoë", "Alex", "alex"]);
+    expect(uniqueAthleteNames(roster)).toEqual(uniqueAthleteNames(names));
+    expect(uniqueAthleteNames([])).toEqual([]);
+  });
 });
 
 describe("normalizeAthleteName", () => {

@@ -2,7 +2,7 @@ import { IconSymbol } from "@/components/ui/IconSymbol";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { LiftResult } from "@/data/types/athletes";
 import { useAppColors } from "@/hooks/useAppColors";
-import { getCloseIcon, STARRED_CLUBS_FILTER } from "@/lib/start-list-utils";
+import { createNameComparator, getCloseIcon, STARRED_CLUBS_FILTER } from "@/lib/start-list-utils";
 import { FlashList } from "@shopify/flash-list";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
@@ -33,18 +33,20 @@ const ClubFilterModal: React.FC<ClubFilterModalProps> = ({
   const insets = useSafeAreaInsets();
   const [searchQuery, setSearchQuery] = useState("");
 
+  const starredClubSet = useMemo(() => new Set(starredClubs), [starredClubs]);
   const sortedClubOptions = useMemo(() => {
+    const compareNames = createNameComparator();
     const clubs = Array.from(new Set(athletes.map((a) => a.club))).filter(
       Boolean,
     );
     return clubs.sort((a, b) => {
-      const aStarred = starredClubs.includes(a);
-      const bStarred = starredClubs.includes(b);
+      const aStarred = starredClubSet.has(a);
+      const bStarred = starredClubSet.has(b);
       if (aStarred && !bStarred) return -1;
       if (!aStarred && bStarred) return 1;
-      return a.localeCompare(b);
+      return compareNames(a, b);
     });
-  }, [athletes, starredClubs]);
+  }, [athletes, starredClubSet]);
 
   const filteredClubs = useMemo(
     () =>
@@ -57,8 +59,6 @@ const ClubFilterModal: React.FC<ClubFilterModalProps> = ({
   useEffect(() => {
     if (!visible) setSearchQuery("");
   }, [visible]);
-
-  const starredClubSet = useMemo(() => new Set(starredClubs), [starredClubs]);
 
   const handleSelect = useCallback(
     (club: string) => {

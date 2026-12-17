@@ -1,5 +1,5 @@
 import { itemAt, last } from './lib/json';
-import { EVENT_RESULTS_MAX, MEETS_MAX, MEET_ROSTER_MAX, REFERENCE_TABLE_ROWS_MAX, WSO_RECORDS_MAX, readAll } from './lib/boundedRead';
+import { EVENT_RESULTS_MAX, MEETS_MAX, MEETS_OF_ONE_NAME_MAX, MEET_ROSTER_MAX, REFERENCE_TABLE_ROWS_MAX, WSO_RECORDS_MAX, readAll } from './lib/boundedRead';
 import { USER_SAVED_SESSIONS_MAX } from './users';
 import { v } from 'convex/values';
 import { logInLines } from './lib/logLines';
@@ -10,9 +10,9 @@ import { isPlaceholderMemberId, ONE_OFF_MEMBER_ID } from './lib/memberIds';
 import { normalizeName } from './lib/names';
 import { normalizeAgeCategory, normalizeGender } from './lib/normalize';
 import { canonicalMeetDate, isValidIsoDate } from './lib/validation';
-import { SAME_MEET_TOLERANCE_DAYS } from './lib/lifters';
-import { clusterByDate, isNearMeetDate, isUnreadableResultDate, spansSeveralMeets, type EventDateOutliers } from './lib/resultDates';
-import { meetByName } from './lib/meetData';
+import { meetsNamed } from './lib/meetData';
+import { eventDateReport, spansSeveralMeets, type EventDateOutliers, type ResultDateOutliers } from './lib/resultDates';
+import { errorMessage } from './lib/errors';
 import { compareBytes } from './lib/sort';
 import { isMaintainedWso } from './lib/wsoSources';
 import { writeHistories } from './lib/history';
@@ -25,7 +25,7 @@ import {
   recordWrite,
   resultHints,
   sameEditionDates,
-  sameResultValues,
+  sameResultEntry,
   type WriteHint,
 } from './ingest';
 
@@ -155,7 +155,7 @@ export const normalizeAthleteGenders = internalMutation({
 });
 
 function isCopy(a: Doc<'lifting_results'>, b: Doc<'lifting_results'>): boolean {
-  return sameEditionDates(a.date, b.date) && sameResultValues(a, b) && a.federation === b.federation && a.adaptive === b.adaptive;
+  return sameEditionDates(a.date, b.date) && sameResultEntry(a, b);
 }
 
 function copySets(rows: readonly Doc<'lifting_results'>[]): Doc<'lifting_results'>[][] {
@@ -551,29 +551,23 @@ export const eventDateOutliers = internalQuery({
       .filter((row) => row.meet === meet)
       .map((row) => ({ id: row._id, name: row.name, date: row.date, division: row.age ?? null, total: row.total ?? null }))
       .sort((x, y) => compareBytes(x.name, y.name));
-    const meetRow = await meetByName(ctx, meet);
-    const meetDates = meetRow ? { startDate: meetRow.startDate, endDate: meetRow.endDate } : null;
-    const away = rows.filter((row) => !isNearMeetDate(row.date, meetDates));
-    return {
-      eventId,
-      meet,
-      rows: rows.length,
-      meetDates,
-      meetRows: rows.length - away.length,
-      clusters: clusterByDate(away, SAME_MEET_TOLERANCE_DAYS),
-      unreadable: away.filter((row) => isUnreadableResultDate(row.date)),
-    };
+    const stored = (await meetsNamed(ctx, meet, MEETS_OF_ONE_NAME_MAX)).map(({ startDate, endDate }) => ({ startDate, endDate }));
+    return eventDateReport(eventId, meet, rows, stored);
   },
 });
 
 export const resultDateOutliers = internalAction({
   args: {},
-  handler: async (ctx): Promise<EventDateOutliers[]> => {
-    const found: EventDateOutliers[] = [];
+  handler: async (ctx): Promise<ResultDateOutliers> => {
+    const found: ResultDateOutliers = { events: [], unread: [] };
     for (const { eventId, meet, dates } of await eventDateGroups(ctx)) {
       if (!spansSeveralMeets(dates)) continue;
-      const event: EventDateOutliers = await ctx.runQuery(internal.migrations.eventDateOutliers, { eventId, meet });
-      if (event.clusters.length > 0 || event.unreadable.length > 0) found.push(event);
+      try {
+        const event: EventDateOutliers = await ctx.runQuery(internal.migrations.eventDateOutliers, { eventId, meet });
+        if (event.clusters.length > 0 || event.unreadable.length > 0) found.events.push(event);
+      } catch (error) {
+        found.unread.push({ eventId, meet, error: errorMessage(error) });
+      }
     }
     return found;
   },

@@ -1,5 +1,5 @@
 import { MeetName } from '@/data/types/meet';
-import { normalizeAthleteName } from '@/lib/athletes';
+import { normalizeAthleteName, uniqueAthleteNames } from '@/lib/athletes';
 import { getMeetData, getMeetLiftingResults } from '@/lib/database/meet-data-reads';
 import { saveAthleteBestsBatch } from '@/lib/database/athlete-bests-store';
 import { saveMeetAthletes, saveMeetLiftingResults, saveMeetSchedule } from '@/lib/database/meet-data-saves';
@@ -35,10 +35,6 @@ async function readLocalRosterNames(meet: MeetName): Promise<string[] | null> {
   } catch {
     return null;
   }
-}
-
-export function uniqueAthleteNames(athletes: readonly { name: string }[]): string[] {
-  return Array.from(new Set(athletes.map((athlete) => athlete.name).filter(Boolean)));
 }
 
 type PackageForPrefetch =
