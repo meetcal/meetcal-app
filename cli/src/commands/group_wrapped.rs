@@ -14,7 +14,7 @@ use crate::types::wrapped::WrappedStats;
 use crate::utils::athletes::NAMES_PER_READ;
 use crate::utils::backend::{queries, query_all_pages, query_each};
 use crate::utils::lifters::counted_key;
-use crate::utils::meet_names::equivalent_meets;
+use crate::utils::meet_names::FoldedMeet;
 use crate::utils::output::Report;
 use crate::utils::stats::{Lift, fold, number, percentage, valid_lift, valid_total};
 use serde_json::json;
@@ -90,25 +90,37 @@ pub(crate) fn filter_membership_results(
     memberships: &[ClubMembership],
     results: Vec<LiftingResults>,
 ) -> Vec<LiftingResults> {
-    let mut meets_by_athlete: HashMap<String, HashSet<&str>> = HashMap::new();
+    let mut meet_names_by_athlete: HashMap<String, HashSet<&str>> = HashMap::new();
     for membership in memberships {
-        meets_by_athlete
+        meet_names_by_athlete
             .entry(fold(&membership.name))
             .or_default()
             .insert(membership.meet.as_str());
     }
+    let meets_by_athlete: HashMap<String, Vec<FoldedMeet>> = meet_names_by_athlete
+        .into_iter()
+        .map(|(athlete, meets)| (athlete, meets.into_iter().map(FoldedMeet::new).collect()))
+        .collect();
 
+    let mut result_meets: HashMap<&str, FoldedMeet> = HashMap::new();
+    let kept: Vec<bool> = results
+        .iter()
+        .map(|result| {
+            let Some(meets) = meets_by_athlete.get(&fold(&result.name)) else {
+                return false;
+            };
+            let result_meet = result_meets
+                .entry(result.meet.as_str())
+                .or_insert_with(|| FoldedMeet::new(&result.meet));
+            meets
+                .iter()
+                .any(|meet| meet.registration_covers(result_meet))
+        })
+        .collect();
     results
         .into_iter()
-        .filter(|result| {
-            meets_by_athlete
-                .get(&fold(&result.name))
-                .is_some_and(|meets| {
-                    meets
-                        .iter()
-                        .any(|meet| equivalent_meets(meet, &result.meet))
-                })
-        })
+        .zip(kept)
+        .filter_map(|(result, keep)| keep.then_some(result))
         .collect()
 }
 

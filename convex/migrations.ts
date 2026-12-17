@@ -3,17 +3,13 @@ import { EVENT_RESULTS_MAX, MEETS_MAX, MEET_ROSTER_MAX, REFERENCE_TABLE_ROWS_MAX
 import { USER_SAVED_SESSIONS_MAX } from './users';
 import { v } from 'convex/values';
 import { logInLines } from './lib/logLines';
-import { internalAction, internalMutation, internalQuery, type ActionCtx } from './_generated/server';
+import { internalMutation, internalQuery } from './_generated/server';
 import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import { isPlaceholderMemberId, ONE_OFF_MEMBER_ID } from './lib/memberIds';
 import { normalizeName } from './lib/names';
 import { normalizeAgeCategory, normalizeGender } from './lib/normalize';
 import { canonicalMeetDate, isValidIsoDate } from './lib/validation';
-import { SAME_MEET_TOLERANCE_DAYS } from './lib/lifters';
-import { clusterByDate, isNearMeetDate, isUnreadableResultDate, spansSeveralMeets, type EventDateOutliers } from './lib/resultDates';
-import { meetByName } from './lib/meetData';
-import { compareBytes } from './lib/sort';
 import { isMaintainedWso } from './lib/wsoSources';
 import { writeHistories } from './lib/history';
 import { hasSession, isJunkEntrant, isJunkMeetName } from './lib/roster';
@@ -25,7 +21,7 @@ import {
   recordWrite,
   resultHints,
   sameEditionDates,
-  sameResultValues,
+  sameResultEntry,
   type WriteHint,
 } from './ingest';
 
@@ -155,7 +151,7 @@ export const normalizeAthleteGenders = internalMutation({
 });
 
 function isCopy(a: Doc<'lifting_results'>, b: Doc<'lifting_results'>): boolean {
-  return sameEditionDates(a.date, b.date) && sameResultValues(a, b) && a.federation === b.federation && a.adaptive === b.adaptive;
+  return sameEditionDates(a.date, b.date) && sameResultEntry(a, b);
 }
 
 function copySets(rows: readonly Doc<'lifting_results'>[]): Doc<'lifting_results'>[][] {
@@ -477,105 +473,6 @@ export const redateEventResults = internalMutation({
       await recordWrite(ctx, 'lifting_results', hints);
     }
     return { ...summary, redated: batch.length, remaining: wrong.length - batch.length };
-  },
-});
-
-type EventDates = { eventId: string; meet: string; dates: Record<string, number> };
-
-const RESULT_DATE_PAGE = 4000;
-
-export const resultDatePage = internalQuery({
-  args: { cursor: v.union(v.string(), v.null()) },
-  handler: async (ctx, { cursor }): Promise<{ groups: EventDates[]; cursor: string; isDone: boolean }> => {
-    const page = await ctx.db
-      .query('lifting_results')
-      .withIndex('by_event_and_name')
-      .paginate({ cursor, numItems: RESULT_DATE_PAGE });
-    const groups = new Map<string, EventDates>();
-    for (const row of page.page) {
-      const id = JSON.stringify([row.eventId, row.meet]);
-      const group = groups.get(id) ?? { eventId: row.eventId, meet: row.meet, dates: {} };
-      group.dates[row.date] = (group.dates[row.date] ?? 0) + 1;
-      groups.set(id, group);
-    }
-    return { groups: [...groups.values()], cursor: page.continueCursor, isDone: page.isDone };
-  },
-});
-
-const MANY_DATES = 5;
-
-const rowCount = (dates: Record<string, number>) => Object.values(dates).reduce((sum, n) => sum + n, 0);
-
-export function suspectResultDates(dates: Record<string, number>): boolean {
-  const days = Object.keys(dates).length;
-  return days >= MANY_DATES && days * 3 >= rowCount(dates);
-}
-
-async function eventDateGroups(ctx: ActionCtx): Promise<EventDates[]> {
-  const merged = new Map<string, EventDates>();
-  let cursor: string | null = null;
-  for (;;) {
-    const page: { groups: EventDates[]; cursor: string; isDone: boolean } = await ctx.runQuery(internal.migrations.resultDatePage, { cursor });
-    for (const group of page.groups) {
-      const id = JSON.stringify([group.eventId, group.meet]);
-      const into = merged.get(id);
-      if (!into) merged.set(id, group);
-      else for (const [date, n] of Object.entries(group.dates)) into.dates[date] = (into.dates[date] ?? 0) + n;
-    }
-    if (page.isDone) return [...merged.values()].sort((a, b) => compareBytes(a.eventId, b.eventId) || compareBytes(a.meet, b.meet));
-    cursor = page.cursor;
-  }
-}
-
-export const resultDateProblems = internalAction({
-  args: {},
-  handler: async (ctx): Promise<{ eventId: string; meet: string; rows: number; dates: number; first: string; last: string }[]> =>
-    (await eventDateGroups(ctx))
-      .filter((group) => suspectResultDates(group.dates))
-      .map(({ eventId, meet, dates }) => {
-        const sorted = Object.keys(dates).sort();
-        return { eventId, meet, rows: rowCount(dates), dates: sorted.length, first: sorted[0] ?? '', last: sorted[sorted.length - 1] ?? '' };
-      }),
-});
-
-export const eventDateOutliers = internalQuery({
-  args: { eventId: v.string(), meet: v.string() },
-  handler: async (ctx, { eventId, meet }): Promise<EventDateOutliers> => {
-    const rows = (
-      await readAll(
-        ctx.db.query('lifting_results').withIndex('by_event_and_name', (q) => q.eq('eventId', eventId)),
-        EVENT_RESULTS_MAX,
-        'results of one event',
-      )
-    )
-      .filter((row) => row.meet === meet)
-      .map((row) => ({ id: row._id, name: row.name, date: row.date, division: row.age ?? null, total: row.total ?? null }))
-      .sort((x, y) => compareBytes(x.name, y.name));
-    const meetRow = await meetByName(ctx, meet);
-    const meetDates = meetRow ? { startDate: meetRow.startDate, endDate: meetRow.endDate } : null;
-    const away = rows.filter((row) => !isNearMeetDate(row.date, meetDates));
-    return {
-      eventId,
-      meet,
-      rows: rows.length,
-      meetDates,
-      meetRows: rows.length - away.length,
-      clusters: clusterByDate(away, SAME_MEET_TOLERANCE_DAYS),
-      unreadable: away.filter((row) => isUnreadableResultDate(row.date)),
-    };
-  },
-});
-
-export const resultDateOutliers = internalAction({
-  args: {},
-  handler: async (ctx): Promise<EventDateOutliers[]> => {
-    const found: EventDateOutliers[] = [];
-    for (const { eventId, meet, dates } of await eventDateGroups(ctx)) {
-      if (!spansSeveralMeets(dates)) continue;
-      const event: EventDateOutliers = await ctx.runQuery(internal.migrations.eventDateOutliers, { eventId, meet });
-      if (event.clusters.length > 0 || event.unreadable.length > 0) found.push(event);
-    }
-    return found;
   },
 });
 

@@ -11,6 +11,10 @@
 ### Changed
 
 - The hosted MCP server uses the CLI’s data commands, options and report formats.
+- Club and WSO reports (`club-wrapped`, `wso-wrapped`, `club-compare`, `wso-compare`,
+  `club-trends`, `wso-trends`, and `leaderboard --club`/`--wso`) match members' registrations to
+  results meets much faster: each registration and each results meet name is normalized once
+  instead of on every comparison.
 
 ## 4.0.1
 

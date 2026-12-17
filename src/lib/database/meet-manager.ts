@@ -1,5 +1,5 @@
 import { MeetName } from '@/data/types/meet';
-import { isSnapshotFresh } from '@/lib/athletes';
+import { isSnapshotFresh, uniqueAthleteNames } from '@/lib/athletes';
 import { clearImplicitMeetData } from '@/lib/database/meet-data-clears';
 import { isMeetExplicitlyDownloaded } from '@/lib/database/meet-downloads-registry';
 import { getMeetAthletesSyncedAt, getMeetAthletesTag } from '@/lib/database/offline-store-index';
@@ -15,7 +15,7 @@ import { savePackageEtag } from './package-etags';
 import { captureClearEpoch, isClearRunning, waitForClears, wasClearedSince } from './offline-clears';
 import { PrefetchCancelledError, cancelCheckFor, criticalPrefetchRequests, fullPrefetchRequests, isMeetBeingOpened, type CancelCheck, type FullPrefetchRequest } from './prefetch-requests';
 import { cleanupOldMeetData, touchMeetAccess } from './meet-cache-eviction';
-import { fetchPackageForPrefetch, ingestMeetPackage, uniqueAthleteNames } from './meet-package-ingest';
+import { fetchPackageForPrefetch, ingestMeetPackage } from './meet-package-ingest';
 import { planAthleteHistory, runAthleteHistory, type HistoryPass } from './athlete-history-download';
 
 const FULL_PREFETCH_DELAY_MS = 5000;

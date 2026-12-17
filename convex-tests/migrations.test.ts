@@ -8,14 +8,10 @@ import {
   deleteUnmaintainedWsoRecords,
   duplicateMeetNames,
   normalizeAthleteGenders,
-  eventDateOutliers,
   normalizeReferenceCasing,
   redateEventResults,
-  resultDateOutliers,
-  resultDatePage,
-  resultDateProblems,
-  suspectResultDates,
 } from '../convex/migrations';
+import { eventDateOutliers, resultDateOutliers, resultDatePage, resultDateProblems, suspectResultDates } from '../convex/resultDateChecks';
 import { itemAt } from '../convex/lib/json';
 import { clusterByDate, isNearMeetDate, isUnreadableResultDate, spansSeveralMeets } from '../convex/lib/resultDates';
 
@@ -401,12 +397,16 @@ describe('redateEventResults and resultDateProblems (#402)', () => {
 
 describe('resultDateOutliers (#669)', () => {
   const actionCtx = (store: ReturnType<typeof fakeMutationCtx>) => {
-    const queries: Record<string, unknown> = { 'migrations:resultDatePage': resultDatePage, 'migrations:eventDateOutliers': eventDateOutliers };
+    const queries: Record<string, unknown> = { 'resultDateChecks:resultDatePage': resultDatePage, 'resultDateChecks:eventDateOutliers': eventDateOutliers };
     return { runQuery: (ref: unknown, args: unknown) => handlerOf(queries[getFunctionName(ref as never)])(store.ctx, args) };
   };
   const wintah = (name: string, date: string, total: number) => result(name, '6706', { meet: 'Wicked Wintah Warmah', date, total, age: "Open Men's 89kg" });
   const row = (name: string, date: string, total: number) => ({ id: expect.any(String), name, date, division: "Open Men's 89kg", total });
-  const outliers = (store: ReturnType<typeof fakeMutationCtx>) => handlerOf<Record<string, never>, unknown[]>(resultDateOutliers)(actionCtx(store), {});
+  const outliers = async (store: ReturnType<typeof fakeMutationCtx>) => {
+    const answer = await handlerOf<Record<string, never>, { events: unknown[]; unread: unknown[] }>(resultDateOutliers)(actionCtx(store), {});
+    expect(answer.unread).toEqual([]);
+    return answer.events;
+  };
 
   it("flags an event whose dated results span over 45 days or hold an unreadable date, never a meet's own days or an undated result", () => {
     expect(spansSeveralMeets({ '2024-01-20': 30, '2024-01-21': 25, '2024-03-05': 1 })).toBe(false);
@@ -438,12 +438,12 @@ describe('resultDateOutliers (#669)', () => {
     ]);
   });
 
-  it("lists every row away from the meet's stored date even when they outnumber its own, and writes nothing", async () => {
+  it("lists every row away from the meet's stored dates, and writes nothing", async () => {
     const store = fakeMutationCtx({
       meets: [{ name: 'Wicked Wintah Warmah', startDate: '2025-01-18', endDate: '2025-01-18' }],
       lifting_results: [
-        ...['A', 'B'].map((n) => wintah(`Jan ${n}`, '2025-01-18', 200)),
-        ...['A', 'B', 'C'].map((n) => wintah(`May ${n}`, '2024-05-11', 210)),
+        ...['A', 'B', 'C', 'D'].map((n) => wintah(`Jan ${n}`, '2025-01-18', 200)),
+        ...['A', 'B'].map((n) => wintah(`May ${n}`, '2024-05-11', 210)),
         wintah('Old Timer', '1905-01-20', 150),
         wintah('No Date', '1970-01-01', 120),
         wintah('Bad Date', '2024-13-40', 130),
@@ -456,18 +456,28 @@ describe('resultDateOutliers (#669)', () => {
       {
         eventId: '6706',
         meet: 'Wicked Wintah Warmah',
-        rows: 8,
+        rows: 9,
         meetDates: { startDate: '2025-01-18', endDate: '2025-01-18' },
-        meetRows: 2,
+        meetRows: 4,
         clusters: [
           { first: '1905-01-20', last: '1905-01-20', results: [row('Old Timer', '1905-01-20', 150)] },
-          { first: '2024-05-11', last: '2024-05-11', results: [row('May A', '2024-05-11', 210), row('May B', '2024-05-11', 210), row('May C', '2024-05-11', 210)] },
+          { first: '2024-05-11', last: '2024-05-11', results: [row('May A', '2024-05-11', 210), row('May B', '2024-05-11', 210)] },
         ],
         unreadable: [row('Bad Date', '2024-13-40', 130)],
       },
     ]);
     expect(store.rows('lifting_results')).toEqual(before);
     expect(store.rows('view_hints')).toEqual([]);
+  });
+
+  it("presumes no cluster is the meet's own when its stored dates hold only a minority of the event", async () => {
+    const store = fakeMutationCtx({
+      meets: [{ name: 'Wicked Wintah Warmah', startDate: '2025-01-18', endDate: '2025-01-18' }],
+      lifting_results: [...['A', 'B'].map((n) => wintah(`Jan ${n}`, '2025-01-18', 200)), ...['A', 'B', 'C'].map((n) => wintah(`May ${n}`, '2024-05-11', 210))],
+    });
+    expect(await outliers(store)).toEqual([
+      expect.objectContaining({ meetDates: null, meetRows: 0, clusters: [expect.objectContaining({ first: '2024-05-11' }), expect.objectContaining({ first: '2025-01-18' })] }),
+    ]);
   });
 
   it('presumes no cluster is the meet\'s own when the meet has no stored dates, however many rows each holds', async () => {
@@ -492,6 +502,66 @@ describe('resultDateOutliers (#669)', () => {
       lifting_results: [result('Early', '8000', { meet: 'Online Qualifier', date: '2024-01-05' }), result('Late', '8000', { meet: 'Online Qualifier', date: '2024-04-25' })],
     });
     expect(await outliers(store)).toEqual([]);
+  });
+
+  it("ignores a meet row of the same name whose dates hold none of the event's results, as another edition's", async () => {
+    const store = fakeMutationCtx({
+      meets: [{ name: 'Wicked Wintah Warmah', startDate: '2026-01-17', endDate: '2026-01-17' }],
+      lifting_results: [wintah('Jan A', '2025-01-18', 200), wintah('May A', '2024-05-11', 210)],
+    });
+    expect(await outliers(store)).toEqual([
+      expect.objectContaining({
+        meetDates: null,
+        meetRows: 0,
+        clusters: [
+          { first: '2024-05-11', last: '2024-05-11', results: [row('May A', '2024-05-11', 210)] },
+          { first: '2025-01-18', last: '2025-01-18', results: [row('Jan A', '2025-01-18', 200)] },
+        ],
+      }),
+    ]);
+  });
+
+  it('measures from the same-named meet whose dates hold most of the event, and from none when the best holds a minority', async () => {
+    const seed = [
+      ...['A', 'B', 'C'].map((n) => wintah(`Old ${n}`, '2023-01-21', 190)),
+      wintah('New A', '2025-01-18', 200),
+    ];
+    const editions = [
+      { name: 'Wicked Wintah Warmah', startDate: '2025-01-18', endDate: '2025-01-18' },
+      { name: 'Wicked Wintah Warmah', startDate: '2023-01-21', endDate: '2023-01-21' },
+    ];
+    expect(await outliers(fakeMutationCtx({ meets: editions, lifting_results: seed }))).toEqual([
+      expect.objectContaining({ meetDates: { startDate: '2023-01-21', endDate: '2023-01-21' }, meetRows: 3, clusters: [{ first: '2025-01-18', last: '2025-01-18', results: [row('New A', '2025-01-18', 200)] }] }),
+    ]);
+    const many = [2019, 2020, 2021, 2022].map((year) => ({ name: 'Wicked Wintah Warmah', startDate: `${year}-01-19`, endDate: `${year}-01-19` }));
+    expect(await outliers(fakeMutationCtx({ meets: [...many, ...editions], lifting_results: seed }))).toEqual([
+      expect.objectContaining({ meetDates: { startDate: '2023-01-21', endDate: '2023-01-21' }, meetRows: 3 }),
+    ]);
+    expect(await outliers(fakeMutationCtx({ meets: [editions[0]!], lifting_results: seed }))).toEqual([
+      expect.objectContaining({ meetDates: null, meetRows: 0, clusters: [expect.objectContaining({ first: '2023-01-21' }), expect.objectContaining({ first: '2025-01-18' })] }),
+    ]);
+  });
+
+  it('never trusts a stored meet that holds exactly half of the event', async () => {
+    const store = fakeMutationCtx({
+      meets: [{ name: 'Wicked Wintah Warmah', startDate: '2025-01-18', endDate: '2025-01-18' }],
+      lifting_results: [...['A', 'B'].map((n) => wintah(`Jan ${n}`, '2025-01-18', 200)), ...['A', 'B'].map((n) => wintah(`May ${n}`, '2024-05-11', 210))],
+    });
+    expect(await outliers(store)).toEqual([expect.objectContaining({ meetDates: null, meetRows: 0 })]);
+  });
+
+  it('reports an event it could not read and still lists the rest', async () => {
+    const store = fakeMutationCtx({
+      lifting_results: [wintah('Jan A', '2025-01-18', 200), wintah('May A', '2024-05-11', 210), result('Big A', '9000', { meet: 'Huge Meet', date: '2020-01-01' }), result('Big B', '9000', { meet: 'Huge Meet', date: '2021-01-01' })],
+    });
+    const ctx = actionCtx(store);
+    const failing = {
+      runQuery: (ref: unknown, args: unknown) =>
+        (args as { eventId?: string }).eventId === '9000' ? Promise.reject(new Error('more than 10000 results of one event')) : ctx.runQuery(ref, args),
+    };
+    const answer = await handlerOf<Record<string, never>, { events: { eventId: string }[]; unread: unknown[] }>(resultDateOutliers)(failing, {});
+    expect(answer.events.map((event) => event.eventId)).toEqual(['6706']);
+    expect(answer.unread).toEqual([{ eventId: '9000', meet: 'Huge Meet', error: 'more than 10000 results of one event' }]);
   });
 
   it('still lists the events whose results carry about one date per lifter', async () => {

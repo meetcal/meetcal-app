@@ -167,9 +167,21 @@ describe('cron schedules', () => {
     expect(new Date(lastScheduled('0 * * * *', at('2026-09-27T12:00:30Z'))).toISOString()).toBe('2026-09-27T12:00:00.000Z');
   });
 
-  it('accepts only the daily and hourly forms, and every job uses one', () => {
+  it("finds a weekly job's latest run on its weekday", () => {
+    expect(new Date(lastScheduled('30 8 * * 1', at('2026-12-21T08:30:00Z'))).toISOString()).toBe('2026-12-21T08:30:00.000Z');
+    expect(new Date(lastScheduled('30 8 * * 1', at('2026-12-21T08:29:59Z'))).toISOString()).toBe('2026-12-14T08:30:00.000Z');
+    expect(new Date(lastScheduled('30 8 * * 1', at('2026-12-17T10:00:00Z'))).toISOString()).toBe('2026-12-14T08:30:00.000Z');
+    expect(new Date(lastScheduled('30 8 * * 1', at('2026-12-20T23:59:00Z'))).toISOString()).toBe('2026-12-14T08:30:00.000Z');
+    expect(new Date(lastScheduled('0 0 * * 0', at('2026-12-20T00:00:00Z'))).toISOString()).toBe('2026-12-20T00:00:00.000Z');
+  });
+
+  it('accepts only the weekly, daily and hourly forms, and every job uses one', () => {
     expect(() => parseSchedule('*/5 * * * *')).toThrow('unsupported schedule');
-    expect(() => parseSchedule('0 12 * * 1')).toThrow('unsupported schedule');
+    expect(() => parseSchedule('0 * * * 1')).toThrow('unsupported schedule');
+    expect(() => parseSchedule('0 12 1 * *')).toThrow('unsupported schedule');
+    expect(() => parseSchedule('0 12 * * 1-5')).toThrow('unsupported schedule');
+    expect(() => parseSchedule('0 12 * * 7')).toThrow('out-of-range schedule');
+    expect(parseSchedule('30 8 * * 1')).toEqual({ minute: 30, hour: 8, weekday: 1 });
     for (const { schedule } of Object.values(JOBS)) expect(() => parseSchedule(schedule)).not.toThrow();
     expect(() => parseSchedule(WATCHDOG_SCHEDULE)).not.toThrow();
   });
