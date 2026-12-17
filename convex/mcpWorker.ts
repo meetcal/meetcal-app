@@ -47,15 +47,17 @@ function execute(path: string, input: string, deployment: string): Promise<Repor
 
 export type WorkerSource = { id: string; sha256: string; read: () => Promise<Uint8Array | null> };
 
-type Installation = { id: string; sha256: string; path: Promise<string> };
+type KeptWorker = { path: string; bytes: Uint8Array };
+
+type Installation = { id: string; sha256: string; worker: Promise<KeptWorker> };
 
 function sha256Of(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-async function verifiedOnDisk(path: string, sha256: string): Promise<boolean> {
+async function unchangedOnDisk(worker: KeptWorker): Promise<boolean> {
   try {
-    return sha256Of(await readFile(path)) === sha256;
+    return (await readFile(worker.path)).equals(worker.bytes);
   } catch {
     return false;
   }
@@ -73,40 +75,40 @@ function verifiedExecutable(bytes: Uint8Array | null, sha256: string): Uint8Arra
   return bytes;
 }
 
-async function install(previousPath: string | null, source: WorkerSource): Promise<string> {
+async function install(previousPath: string | null, source: WorkerSource): Promise<KeptWorker> {
   if (previousPath) await rm(dirname(previousPath), { recursive: true, force: true });
   const bytes = verifiedExecutable(await source.read(), source.sha256);
   const dir = await mkdtemp(join(tmpdir(), 'meetcal-'));
   const path = join(dir, 'report');
   await writeFile(path, bytes, { mode: 0o500, flag: 'wx' });
-  return path;
+  return { path, bytes };
 }
 
 let current: Installation | null = null;
 
-function startInstall(previousPath: string | null, source: WorkerSource): Promise<string> {
-  const installation: Installation = { id: source.id, sha256: source.sha256, path: install(previousPath, source) };
+async function startInstall(previousPath: string | null, source: WorkerSource): Promise<string> {
+  const installation: Installation = { id: source.id, sha256: source.sha256, worker: install(previousPath, source) };
   current = installation;
-  installation.path.catch(() => {
+  installation.worker.catch(() => {
     if (current === installation) current = null;
   });
-  return installation.path;
+  return (await installation.worker).path;
 }
 
 export async function installedWorkerPath(source: WorkerSource): Promise<string> {
   const seen = current;
   if (seen === null) return startInstall(null, source);
-  const outcome = await seen.path.then(
-    (path) => ({ path }),
+  const outcome = await seen.worker.then(
+    (worker) => ({ worker }),
     (error: unknown) => ({ error }),
   );
   if ('error' in outcome) {
     if (installs(seen, source)) throw outcome.error;
     return installedWorkerPath(source);
   }
-  const usable = installs(seen, source) && (await verifiedOnDisk(outcome.path, source.sha256));
+  const usable = installs(seen, source) && (await unchangedOnDisk(outcome.worker));
   if (current !== seen) return installedWorkerPath(source);
-  return usable ? outcome.path : startInstall(outcome.path, source);
+  return usable ? outcome.worker.path : startInstall(outcome.worker.path, source);
 }
 
 export const run = internalAction({
