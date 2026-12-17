@@ -1,6 +1,6 @@
 import { getFunctionName } from 'convex/server';
 import { fakeMutationCtx, handlerOf } from './fakeDb';
-import { eventDateOutliers, resultDateOutliers, resultDatePage } from '../convex/migrations';
+import { eventDateOutliers, resultDateOutliers, resultDatePage } from '../convex/resultDateChecks';
 import { resultDateMatches, rowMatches } from '../convex/resultMatches';
 import { duplicateMeet, meetCandidates } from '../convex/lib/resultDates';
 
@@ -23,14 +23,14 @@ const result = (name: string, eventId: string, meet: string, date: string, extra
 
 function actionCtx(store: ReturnType<typeof fakeMutationCtx>) {
   const queries: Record<string, unknown> = {
-    'migrations:resultDatePage': resultDatePage,
-    'migrations:eventDateOutliers': eventDateOutliers,
+    'resultDateChecks:resultDatePage': resultDatePage,
+    'resultDateChecks:eventDateOutliers': eventDateOutliers,
     'resultMatches:rowMatches': rowMatches,
   };
   const ctx = {
     runQuery: (ref: unknown, args: unknown) => handlerOf(queries[getFunctionName(ref as never)])(store.ctx, args),
     runAction: (ref: unknown, args: unknown) => {
-      expect(getFunctionName(ref as never)).toBe('migrations:resultDateOutliers');
+      expect(getFunctionName(ref as never)).toBe('resultDateChecks:resultDateOutliers');
       return handlerOf(resultDateOutliers)(ctx, args);
     },
   };

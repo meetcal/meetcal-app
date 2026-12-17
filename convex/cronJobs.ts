@@ -37,6 +37,7 @@ export const JOBS: Record<string, Job> = {
   'rotate-access-pass': { schedule: '0 9 * * *', run: { kind: 'action', fn: internal.accessPass.rotate } },
   'meet-submissions-cleanup': { schedule: '20 9 * * *', run: { kind: 'mutation', fn: internal.meetSubmissions.cleanup } },
   'schedule-publications-expire': { schedule: '25 9 * * *', run: { kind: 'mutation', fn: internal.schedulePublications.expire } },
+  'result-date-health': { schedule: '30 8 * * 1', run: { kind: 'action', fn: internal.resultDateChecks.health } },
 };
 
 export const WATCHDOG_SCHEDULE = '45 * * * *';
