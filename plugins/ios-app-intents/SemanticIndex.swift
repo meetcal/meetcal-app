@@ -220,13 +220,13 @@ enum SemanticIndexDonator {
             let apiMeets = try await MeetCalAPI.shared.meets()
             meets = apiMeets.prefix(maxDonatedMeets).map { MeetEntity(api: $0) }
         } catch {
-            await donate(savedSessions: savedSessions, to: index)
+            await replace(savedSessions: savedSessions, in: index)
             return
         }
 
         try? await index.deleteAllSearchableItems()
 
-        await donate(savedSessions: savedSessions, to: index)
+        await replace(savedSessions: savedSessions, in: index)
 
         if !sessions.isEmpty {
             if #available(iOS 18.4, *) {
@@ -245,7 +245,11 @@ enum SemanticIndexDonator {
         }
     }
 
-    private static func donate(savedSessions: [SavedSessionEntity], to index: CSSearchableIndex) async {
+    private static func replace(savedSessions: [SavedSessionEntity], in index: CSSearchableIndex) async {
+        if #available(iOS 18.4, *) {
+            try? await index.deleteAppEntities(ofType: SemanticSavedSessionEntity.self)
+        }
+        try? await index.deleteAppEntities(ofType: SavedSessionEntity.self)
         guard !savedSessions.isEmpty else { return }
         if #available(iOS 18.4, *) {
             try? await index.indexAppEntities(savedSessions.map(SemanticSavedSessionEntity.init))
