@@ -1,6 +1,7 @@
 import { v } from 'convex/values';
-import { internalMutation, internalQuery, mutation, query, type QueryCtx } from './_generated/server';
+import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
 import { requireUserId } from './lib/access';
+import { scheduledJobsEnabled } from './lib/cronGate';
 import { randomHex, sha256Hex } from './lib/tokens';
 
 const MINUTE = 60_000;
@@ -134,13 +135,22 @@ export const revoke = mutation({
   },
 });
 
+async function deleteExpiredAuthorizations(ctx: MutationCtx): Promise<void> {
+  for (const table of ['connector_grants', 'connector_clients'] as const) {
+    const rows = await ctx.db.query(table).withIndex('by_expiry', (q) => q.lte('expiresAt', Date.now()))
+      .take(STORAGE_GUARD_PER_MINUTE);
+    for (const row of rows) await ctx.db.delete(row._id);
+  }
+}
+
 export const cleanup = internalMutation({
   args: {},
+  handler: deleteExpiredAuthorizations,
+});
+
+export const scheduledCleanup = internalMutation({
+  args: {},
   handler: async (ctx) => {
-    for (const table of ['connector_grants', 'connector_clients'] as const) {
-      const rows = await ctx.db.query(table).withIndex('by_expiry', (q) => q.lte('expiresAt', Date.now()))
-        .take(STORAGE_GUARD_PER_MINUTE);
-      for (const row of rows) await ctx.db.delete(row._id);
-    }
+    if (scheduledJobsEnabled()) await deleteExpiredAuthorizations(ctx);
   },
 });

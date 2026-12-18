@@ -4,6 +4,7 @@ import { v } from 'convex/values';
 import { internalAction, type ActionCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import type { FunctionReference } from 'convex/server';
+import { scheduledJobsEnabled } from './lib/cronGate';
 import { lastScheduled } from './lib/cronSchedule';
 import { chainOutcome, describeFailure, latestPerSource, nextLink, queuedNotices, START_MARGIN_MS, type Notice, type RunFailure } from './lib/cronAlerts';
 import { escapeHtml, sendEmail } from './lib/email';
@@ -98,6 +99,7 @@ export const run = internalAction({
   handler: async (ctx, { job, pending = [], carried = [], continuations = 0 }): Promise<void> => {
     const spec = JOBS[job];
     if (!spec) throw new Error(`unknown cron job ${job}`);
+    if (!scheduledJobsEnabled()) return;
     await ctx.runMutation(internal.cronStatus.start, { job });
     let failure: unknown;
     try {
@@ -135,6 +137,7 @@ export const run = internalAction({
 export const watchdog = internalAction({
   args: {},
   handler: async (ctx): Promise<Notice[]> => {
+    if (!scheduledJobsEnabled()) return [];
     await ctx.runMutation(internal.cronStatus.start, { job: WATCHDOG_JOB });
     let failure: unknown;
     let sent: Notice[] = [];
