@@ -1,8 +1,10 @@
 import { athlete } from '../convex/results';
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './fakeDb';
 import { lifterLabel, type AthleteAnswer } from '../convex/lib/lifterHistory';
 import { prMarks } from '../convex/lib/prs';
 import type { ApiLiftingResult } from '../convex/lib/results';
+
+answerPremiumReadsWithoutAPass();
 
 type Row = Record<string, unknown>;
 

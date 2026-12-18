@@ -2,12 +2,14 @@ import { ConvexError } from 'convex/values';
 import { AGE_GROUPS } from '../src/constants/nat-rankings';
 import { getWeightClasses } from '../src/utils/nat-rankings';
 import { completed as completedMeets, isPlaceholderMeet, list as listMeets, packageForMeet, upcomingWindowNow } from '../convex/meets';
-import { ANONYMOUS_AUTH, fakeDb } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb } from './fakeDb';
 import { adaptiveRecords, nationalRankings, nationalRankingsByYear } from '../convex/reference';
 import { RANKING_DIVISIONS, isRankingDivision, requireAdaptiveGender, requireKnownRankingClass } from '../convex/lib/referenceData';
 import { requireSavedSessionWhen } from '../convex/users';
 import { toSavedSessionBody } from '../src/lib/saved-sessions-outbox';
 import type { SavedSession } from '../src/lib/saved-sessions-store';
+
+answerPremiumReadsWithoutAPass();
 
 beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
 

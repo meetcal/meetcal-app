@@ -1,6 +1,7 @@
 import { getFunctionName } from 'convex/server';
 import schema from '../convex/schema';
 import { itemAt } from '../convex/lib/json';
+import { setPremiumModeForTests } from '../convex/lib/access';
 
 type Doc = Record<string, unknown> & { _id: string; _creationTime: number };
 type Predicate = (doc: Doc) => boolean;
@@ -221,4 +222,9 @@ export function handlerOf<Args, Result = unknown>(registered: unknown): (ctx: un
       : undefined;
   if (typeof handler !== 'function') throw new Error('Missing Convex handler');
   return handler as (ctx: unknown, args: Args) => Promise<Result>;
+}
+
+export function answerPremiumReadsWithoutAPass(): void {
+  beforeEach(() => setPremiumModeForTests('log'));
+  afterEach(() => setPremiumModeForTests(null));
 }

@@ -91,8 +91,8 @@ server's), through
   Numbers outside the data rows (`expiresAt`, `rotatesAt`, `interval`) are read with
   `backend::whole_number`, which takes `5` and `5.0` alike. The pass goes into each premium read's arguments; no data read
   carries the token, so premium answers stay in Convex's shared cache. Without a pass (not logged
-  in, not subscribed, an expired login, a failed fetch) a premium read goes without one: Convex
-  answers it while `PREMIUM_MODE` is `log`.
+  in, not subscribed, an expired login, a failed fetch) a premium read goes without one, and
+  Convex refuses it with a 401.
 - A premium read Convex refuses (a function error with status 401 or 403) goes through
   `access::on_refusal`: with a pass that was refused, or a fetch that failed, the CLI fetches the
   pass again and reads once more; without a login, with an expired or rejected one, or without a

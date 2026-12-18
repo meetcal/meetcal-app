@@ -183,9 +183,8 @@ Clerk user changes, when a page opens after a refusal or an error, and in the ba
 page opens more than ten minutes after the last grant; that background check asks Convex only once
 the held pass has run out, and an error there keeps the open page.
 
-The gate decides what the page shows; Convex enforces the subscription through the pass. For now
-Convex only logs a premium read without a current pass, answering everyone; later it will refuse
-it. Until then the data the gate guards is still public in Convex.
+The gate decides what the page shows; Convex enforces the subscription through the pass, refusing
+a premium read without a current pass.
 
 ## Athlete Wrapped: `/wrapped`
 
