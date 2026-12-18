@@ -143,7 +143,10 @@ it('keeps an unused client for an hour, and a client with a completed connection
     expect(token.status).toBe(200);
     expect(await expiry(used)).toBe(Date.now() + ACCESS_SECONDS * 1000);
     vi.setSystemTime(Date.now() + UNUSED_CLIENT_LIFETIME);
-    await t.mutation(internal.connectors.cleanup, {});
+    await t.mutation(internal.connectors.scheduledCleanup, {});
+    expect(await expiry(unused)).not.toBeNull();
+    vi.stubEnv('ENABLE_CRONS', 'true');
+    await t.mutation(internal.connectors.scheduledCleanup, {});
     expect(await expiry(unused)).toBeNull();
     expect(await expiry(used)).not.toBeNull();
   } finally {
