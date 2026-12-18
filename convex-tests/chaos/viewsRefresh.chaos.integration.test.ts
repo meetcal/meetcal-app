@@ -1,5 +1,5 @@
 import * as fc from 'fast-check';
-import { expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { internal } from '../../convex/_generated/api';
 import { REBUILD_STALE_MS, STAGE_BUDGET_MS } from '../../convex/views/shared';
 import { freshViewProblems, historyMismatches, settledViewProblems, storedViews, viewOracle } from './viewOracle';
@@ -22,6 +22,13 @@ import {
   type ChaosBackend,
   type JobOutcome,
 } from './world';
+
+beforeAll(() => {
+  vi.stubEnv('ENABLE_CRONS', 'true');
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 const START = Date.parse('2026-06-20T01:00:00Z');
 const SECOND = 1_000;

@@ -63,7 +63,12 @@ describe('alerts for a job that reads many sources (#92)', () => {
 describe('watching the watchdog (#168)', () => {
   const okFetch = () => jest.fn(async () => new Response('OK', { status: 200 }));
 
+  beforeEach(() => {
+    process.env.ENABLE_CRONS = 'true';
+  });
+
   afterEach(() => {
+    delete process.env.ENABLE_CRONS;
     delete process.env.HEARTBEAT_URL;
     jest.restoreAllMocks();
   });

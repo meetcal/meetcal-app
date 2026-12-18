@@ -92,8 +92,14 @@ describe("cronJobs:run for a job that reads many sources (#622)", () => {
     return { call, scheduled, finished, asked };
   }
 
-  beforeEach(() => jest.spyOn(console, 'warn').mockImplementation(() => {}));
-  afterEach(() => jest.restoreAllMocks());
+  beforeEach(() => {
+    process.env.ENABLE_CRONS = 'true';
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    delete process.env.ENABLE_CRONS;
+    jest.restoreAllMocks();
+  });
 
   it('schedules a continuation for the sources it did not reach, and records nothing yet', async () => {
     const { call, scheduled, finished } = deployment(async () => {
