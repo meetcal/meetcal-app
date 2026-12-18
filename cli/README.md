@@ -60,7 +60,7 @@ meetcal --version
 
 Schedules, start lists, meet lists and athletes' Wrapped reports (`wrapped`, `compare`) are free.
 Results, rankings, records, standards, club and WSO
-data are MeetCal subscriber data: they need a MeetCal subscription and, once MeetCal enforces it, a
+data are MeetCal subscriber data: they need a MeetCal subscription and a
 login on each machine that runs `meetcal`.
 
 ```sh
