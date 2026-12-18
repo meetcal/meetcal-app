@@ -9,7 +9,9 @@ import { namesMatching } from '../convex/meets';
 import { groupMedals, MEET_ROWS_READ_BUDGET, meetSummaries } from '../convex/results';
 import * as views from '../convex/views';
 import { getFunctionName } from 'convex/server';
-import { ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
+
+answerPremiumReadsWithoutAPass();
 
 beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
 

@@ -4,8 +4,10 @@ import { jsonChunks, writeView } from '../convex/lib/views';
 import { clubAthletes, clubMeets, clubMeetStats, clubs, MAX_CLUB_MEETS, nationalRankings, registrationWsos, wsoAthletes, wsoList } from '../convex/reference';
 import { storeClubs } from '../convex/views';
 import { clubKey, clubLabels } from '../convex/lib/clubs';
-import { ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
 import { itemAt } from '../convex/lib/json';
+
+answerPremiumReadsWithoutAPass();
 
 beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
 

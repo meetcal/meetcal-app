@@ -5,7 +5,9 @@ import { itemAt } from '../convex/lib/json';
 import { readViewJsonAnyAge } from '../convex/lib/views';
 import { qualifyingTotalCategories, qualifyingTotals, recordCategories, records } from '../convex/reference';
 import { buildReferenceTables } from '../convex/views';
-import { ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
+
+answerPremiumReadsWithoutAPass();
 
 beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
 

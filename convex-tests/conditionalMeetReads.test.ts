@@ -4,10 +4,11 @@ import { computeMeetResults } from '../convex/lib/meetData';
 import { athletes, athletesSessions, liveAthletesJson, liveSessionsJson } from '../convex/meets';
 import { bests, byMeet } from '../convex/results';
 import { buildMeet } from '../convex/views';
-import { ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
+
+answerPremiumReadsWithoutAPass();
 
 beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
-afterEach(() => setPremiumModeForTests(null));
 
 const MEET = 'Spring Open';
 

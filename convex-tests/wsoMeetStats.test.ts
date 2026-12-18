@@ -2,7 +2,9 @@ import { computeStatsRowsOfWso, registeredWithWso, statsViewItems, wsoStats, typ
 import { meetKey } from '../convex/lib/viewKeys';
 import { jsonChunks, writeView } from '../convex/lib/views';
 import { wsoMeetStats } from '../convex/reference';
-import { ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
+
+answerPremiumReadsWithoutAPass();
 
 beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
 

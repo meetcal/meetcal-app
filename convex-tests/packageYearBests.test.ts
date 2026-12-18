@@ -1,7 +1,9 @@
 import { packageForMeet } from '../convex/meets';
 import { meetKey } from '../convex/lib/viewKeys';
 import { textChunks, writeView } from '../convex/lib/views';
-import { ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
+
+answerPremiumReadsWithoutAPass();
 
 beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
 

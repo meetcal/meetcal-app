@@ -4,7 +4,7 @@ import { ConvexError } from 'convex/values';
 import * as meets from '../convex/meets';
 import * as reference from '../convex/reference';
 import * as results from '../convex/results';
-import { callerOf, entitlementIsActive, PREMIUM_ACTIONS, PREMIUM_FUNCTIONS, premiumRead, setPremiumModeForTests } from '../convex/lib/access';
+import { callerOf, entitlementIsActive, PREMIUM_ACTIONS, PREMIUM_FUNCTIONS, PREMIUM_MODE, premiumRead, setPremiumModeForTests } from '../convex/lib/access';
 import { ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
 
 const SITE = 'https://example.convex.site';
@@ -119,6 +119,13 @@ describe('the gate', () => {
     expect(await read(undefined)).toBe(401);
     expect(await read('last-week')).toBe(403);
     expect(await read('today', {})).toBe(403);
+  });
+
+  it('ships enforcing, so a read without a current pass is refused unless a test asks for log mode', async () => {
+    expect(PREMIUM_MODE).toBe('enforce');
+    expect(await read(undefined)).toBe(401);
+    expect(await read('last-week')).toBe(403);
+    expect(log).not.toHaveBeenCalled();
   });
 });
 

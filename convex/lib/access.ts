@@ -5,7 +5,7 @@ import { query, type QueryCtx } from '../_generated/server';
 import { apiError } from './validation';
 
 export type PremiumMode = 'log' | 'enforce';
-export const PREMIUM_MODE: PremiumMode = 'log';
+export const PREMIUM_MODE: PremiumMode = 'enforce';
 
 let mode: PremiumMode = PREMIUM_MODE;
 

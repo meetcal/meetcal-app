@@ -3,7 +3,9 @@ import { computeStatsRows } from '../convex/lib/meetData';
 import { byMeet } from '../convex/results';
 import { attendance, attendanceRows } from '../convex/meets';
 import { meetDataProblems } from '../convex/scrapers/queries';
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './fakeDb';
+
+answerPremiumReadsWithoutAPass();
 
 beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
 
