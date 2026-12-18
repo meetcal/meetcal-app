@@ -31,6 +31,17 @@ describe("parseSeenVersions", () => {
 });
 
 describe("getAnnouncementForVersion", () => {
+  it("shows the 6.4.0 announcement on every platform", () => {
+    const features = [
+      "Better Siri integration",
+      "Faster start list sorting and filtering",
+      "Calendar events update when a meet's schedule changes",
+      "Bug fixes and performance improvements",
+    ];
+    expect(getAnnouncementForVersion("6.4.0", "ios")?.features).toEqual(features);
+    expect(getAnnouncementForVersion("6.4.0", "android")?.features).toEqual(features);
+  });
+
   it("shows the 6.3.0 announcement on every platform", () => {
     const message =
       "Better results for athletes with the same name\n\nBug fixes and performance improvements";

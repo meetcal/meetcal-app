@@ -12,6 +12,16 @@ export interface VersionAnnouncement {
 }
 
 const VERSION_ANNOUNCEMENTS: Record<string, Omit<VersionAnnouncement, 'version'>> = {
+  '6.4.0': {
+    title: 'What\'s New',
+    message: 'We\'ve made some improvements to enhance your experience!',
+    features: [
+      'Better Siri integration',
+      'Faster start list sorting and filtering',
+      'Calendar events update when a meet\'s schedule changes',
+      'Bug fixes and performance improvements',
+    ],
+  },
   '6.3.0': {
     title: 'What\'s New',
     message: 'Better results for athletes with the same name\n\nBug fixes and performance improvements',
