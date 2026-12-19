@@ -159,7 +159,7 @@ const CHECKS: Record<string, Check> = {
     const index = (value: unknown) => (typeof value === 'number' ? value : -1);
     expect(lookup).toEqual({
       kind: 'results',
-      lifter: sent.lifter,
+      lifter: sent.lifter === null ? null : { id: row(sent.lifter).id, name: row(sent.lifter).name, label: row(sent.lifter).label },
       rows: rows(JSON.parse(text(sent, 'json'))).map((result) => omit(result, RESULT_FIELDS_THE_APP_DROPS)),
       prs: { snatch: index(current.snatch), cj: index(current.cj), total: index(current.total) },
     });
