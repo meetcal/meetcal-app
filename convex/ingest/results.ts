@@ -91,22 +91,33 @@ export const upsertLiftingResults = internalMutation({
 
 type IncomingResult = Infer<typeof liftingResult>;
 
+const ATTEMPT_NUMBERS = [1, 2, 3] as const;
+
 function keepVerifiedLifts(incoming: IncomingResult, previous: Doc<'lifting_results'>): IncomingResult {
   const result = { ...incoming, bodyWeight: incoming.bodyWeight ?? previous.bodyWeight };
   const plausible = isPlausibleResult(previous);
   for (const lift of ['snatch', 'cj'] as const) {
-    const best = incoming[`${lift}Best`];
-    for (const number of [1, 2, 3] as const) {
+    const bestField = `${lift}Best` as const;
+    const priorBest = previous[bestField];
+    if (plausible && priorBest && !incoming[bestField]) {
+      if (previous.total || incoming.total || ATTEMPT_NUMBERS.some((attempt) => incoming[`${lift}${attempt}`] !== undefined)) {
+        throw new Error('conflicting partial Canadian result would clear a recorded best lift');
+      }
+      result[bestField] = priorBest;
+    }
+    const best = result[bestField];
+    for (const number of ATTEMPT_NUMBERS) {
       const field = `${lift}${number}` as const;
       if (incoming[field] !== undefined || previous[field] === undefined) continue;
-      if (previous[`${lift}Best`] !== best) {
-        if (!plausible || (previous.total === 0 && incoming.total === 0 && !best)) continue;
+      if (priorBest !== best) {
+        if (!plausible) continue;
         throw new Error('conflicting partial Canadian result would clear a recorded attempt');
       }
       if (previous[field] > (best ?? 0)) continue;
       if (isPlausibleResult({ ...result, [field]: previous[field] })) result[field] = previous[field];
     }
   }
+  if (!isPlausibleResult(result)) throw new Error('conflicting partial Canadian results cannot be combined');
   return result;
 }
 

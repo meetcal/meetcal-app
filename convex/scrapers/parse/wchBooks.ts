@@ -3,6 +3,7 @@ import type { ResultFile } from './wchListings';
 import type { Cell, Sheet } from '../../lib/xlsx';
 import { owlcmsPdfResults, owlcmsXlsxResults, type OwlcmsResults } from './owlcms';
 import { yearOf } from './wchDates';
+import type { Header } from './wchColumns';
 
 type Part = { title: string; date: string | null; ranges: [number, number][]; menStart?: [number, number] };
 
@@ -20,6 +21,14 @@ const ALBERTA_2005 = 'b6b211649aa60fc481f580551ae414936f685c5edf8728c0d5023bce3b
 const BC_MASTERS_2014 = '0775fe3cb9564a8ae147c54d552457be8dd00bdd2f1ba3ed3ec05bb51ea60f38';
 const MASTERS_2014 = 'bdfd9eccc6e8330039c0f42c9a8d7bbbc003086039f6f34a7ec5689df7fd748f';
 const JUNIOR_SUMMARY_2020 = '06cdb2fe1f3c991a6cb66506c3f8b536fbd2e71e8334cdbe2062ae71739ade01';
+
+const NAME_ORDER = new Map<string, Header['names']>([
+  ['cf38ed6ef60af47dfdccb32fb2c4162da967bc588a7c0a432708b3a55109ba63', 'firstLast'],
+  ['2aa4539dececdd7f04a92456433fa454f860776556f4210886ca225aef1cce2e', 'firstLast'],
+  ['bb02e99ea82847ee418abe439ab3c86ea65fc06a35fde05085de7ce41d9f9904', 'firstLast'],
+  ['8158c7bc23d75c2837d25100f59fba574258f8b068a47dc9e392f8e9b13ba1dc', 'firstLast'],
+  ['e999b5a86ba81e7caf63da5c1d04103d811b41f83b37c3e657f7028996832d27', 'lastFirst'],
+]);
 
 const BOOKS = new Map<string, Part[]>([
   [
@@ -156,7 +165,7 @@ function singleBook(file: ResultFile, contentHash: string, pages: readonly (read
     );
     return owlcmsPdfResults(corrected, 2014);
   }
-  const parsed = owlcmsPdfResults(pages, yearOf(file.title));
+  const parsed = owlcmsPdfResults(pages, yearOf(file.title), NAME_ORDER.get(contentHash));
   if (contentHash === JUNIOR_SUMMARY_2020) parsed.results = parsed.results.map((row) => ({ ...row, category: row.category.replace(/^([MFW] )/i, 'JR $1') }));
   return parsed;
 }

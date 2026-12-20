@@ -1,8 +1,9 @@
+import { ONTARIO_MASTERS, ONTARIO_SENIORS } from '../../lib/wch';
 import { parseHtml } from '../lib/html';
 import { findDate, sheetWorkbookUrl, uniqueByUrl, type ResultFile } from './wchListings';
 import { WCH_RECORDS_PAGE } from './wchRecords';
 
-export const ON_NATIONAL_PAGES = ['national-results', 'canadian-juniors', 'canadian-seniors', 'canadian-masters'].map((path) => `https://www.onweightlifting.ca/${path}`);
+export const ON_NATIONAL_PAGES = ['https://www.onweightlifting.ca/national-results', 'https://www.onweightlifting.ca/canadian-juniors', ONTARIO_SENIORS, ONTARIO_MASTERS];
 export const ON_CHALLENGES = 'https://www.onweightlifting.ca/clubchallenge-results';
 
 const nationalUploads = 'https://weightliftingcanada.ca/wp-content/uploads/';

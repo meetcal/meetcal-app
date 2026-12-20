@@ -23,6 +23,7 @@ type Column = { field: LiftField; x: number };
 export type Header = {
   names: 'firstLast' | 'lastFirst' | 'full';
   nameX: number;
+  beforeName?: number;
   category?: number;
   body?: number;
   sex?: number;
@@ -123,6 +124,7 @@ export function headerAt(lines: readonly TableLine[], index: number): Header | n
   const columns = labels.length ? liftColumns(labels, total) : summaryColumns(context, total);
   if (columns.length === 0) return null;
   const nameX = Math.min(last.x, first?.x ?? last.x);
+  const beforeName = line.findLast((cell) => cell.x < nameX && /^(?:sort|tirage|draw|lot|# fed\.)$/i.test(cell.text))?.x;
   const label = (pattern: RegExp) => candidates.find((cell) => cell.x < (columns[0]?.x ?? total.x) && pattern.test(cell.text));
   const category = label(CATEGORY)?.x;
   const body = label(BODY)?.x;
@@ -130,7 +132,7 @@ export function headerAt(lines: readonly TableLine[], index: number): Header | n
   const born = label(BORN)?.x;
   const team = label(TEAM)?.x;
   const unsigned = last.text.includes('/') || line.some((c) => /^(?:p\.c\.|y o b|male\/female)$/i.test(c.text));
-  return { names: first ? (first.x < last.x ? 'firstLast' : 'lastFirst') : 'full', nameX, category, body, sex, born, team, columns, unsigned, pounds: !!label(/\bLBS\b/i) };
+  return { names: first ? (first.x < last.x ? 'firstLast' : 'lastFirst') : 'full', nameX, beforeName, category, body, sex, born, team, columns, unsigned, pounds: !!label(/\bLBS\b/i) };
 }
 
 export function nearestCell(line: TableLine, x: number | undefined, tolerance: number): TableCell | undefined {

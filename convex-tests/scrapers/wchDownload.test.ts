@@ -1,10 +1,20 @@
 import { fetchBytes, HttpStatusError } from '../../convex/scrapers/lib/http';
-import { downloadWchFile } from '../../convex/scrapers/lib/wchDownload';
+import { downloadWchFile, workbookHash } from '../../convex/scrapers/lib/wchDownload';
 
 jest.mock('../../convex/scrapers/lib/http', () => ({
   ...jest.requireActual('../../convex/scrapers/lib/http'),
   fetchBytes: jest.fn(),
 }));
+
+it('recognizes the same Google Sheets data across exports without ignoring changed cells, sheets, or static files', () => {
+  const exported = 'https://docs.google.com/spreadsheets/d/book/pub?output=xlsx';
+  const sheet = { name: 'Results', rows: [['Last Name', 'Total'], ['Lee', 155]] };
+  const hash = workbookHash(exported, [sheet], 'first');
+  expect(workbookHash(exported, [sheet], 'second')).toBe(hash);
+  expect(workbookHash(exported, [{ ...sheet, name: 'Other' }], 'first')).not.toBe(hash);
+  expect(workbookHash(exported, [{ ...sheet, rows: [['Last Name', 'Total'], ['Lee', 156]] }], 'first')).not.toBe(hash);
+  expect(workbookHash('https://example.org/file.xlsx', [sheet], 'first')).toBe('first');
+});
 
 const fetchFile = jest.mocked(fetchBytes);
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -19,6 +29,7 @@ beforeEach(() => {
 it.each([
   [drive, 'Google Drive - Sign-in'],
   [drive, 'Sign in - Google Accounts'],
+  ['https://docs.google.com/spreadsheets/d/abc/export?format=xlsx', 'Sign in - Google Accounts'],
   [drive, 'Google Drive - Virus scan warning'],
   ['https://www.fedhaltero.qc.ca/Uploads/old.xls', 'Fédération d’haltérophilie du Québec'],
 ])('recognizes an inaccessible document at %s from the page returned', async (url, title) => {
@@ -28,6 +39,7 @@ it.each([
 
 it.each([
   [drive, 404],
+  ['https://docs.google.com/spreadsheets/d/abc/export?format=xlsx', 404],
   ['https://cdnmastersweightlifting.org/wp-content/uploads/2019/05/results.pdf', 403],
   ['https://example.org/results.pdf', 410],
 ] as const)('recognizes a retired document at %s', async (url, status) => {

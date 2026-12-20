@@ -1,10 +1,11 @@
 import { DAY_MS, isoDaysAfter, isoDateOf } from '../../lib/dates';
+import { genderNamedByWords } from '../../lib/gender';
 import { isValidIsoDate } from '../../lib/validation';
 import { yearOf } from './wchDates';
 import { verifiedEdition } from './wchEditions';
 import type { ResultFile } from './wchListings';
 import { normalizeName } from '../../lib/names';
-import { WCH_FEDERATION, wchEventId } from '../../lib/wch';
+import { WCH_FEDERATION, wchEventId, wchPerformanceKey } from '../../lib/wch';
 import { categoryLabel, type OwlcmsResult, type OwlcmsResults } from './owlcms';
 
 export const RECHECK_DAYS = 21;
@@ -164,21 +165,27 @@ const breadth = (age: string) => {
   return index < 0 ? NARROWEST_FIRST.length : index;
 };
 
-const performanceKey = (row: StoredResult) =>
-  JSON.stringify([row.name.toLowerCase(), row.bodyWeight, row.snatch1, row.snatch2, row.snatch3, row.cj1, row.cj2, row.cj3, row.snatchBest, row.cjBest, row.total]);
+export function narrowerCategory(candidate: string, current: string): boolean {
+  if (candidate === current || candidate === 'Unclassified') return false;
+  if (current === 'Unclassified') return true;
+  if (/^\d+\+?kg$/.test(current)) return candidate.endsWith(' ' + current);
+  const gender = genderNamedByWords(current.toLowerCase(), 'division');
+  if (!gender || genderNamedByWords(candidate.toLowerCase(), 'division') !== gender) return false;
+  return candidate.startsWith(current + ' ') || breadth(candidate) < breadth(current);
+}
 
 export function storedResults(results: readonly OwlcmsResult[], meet: { eventId: string; meet: string; date: string }): StoredResult[] {
   const rows = new Map<string, StoredResult>();
   for (const result of results) {
     const row = storedResult(result, meet);
     if (row === null) continue;
-    const key = performanceKey(row);
+    const key = wchPerformanceKey(row);
     const kept = rows.get(key);
-    if (kept === undefined || breadth(row.age) < breadth(kept.age)) rows.set(key, row);
+    if (kept === undefined || narrowerCategory(row.age, kept.age)) rows.set(key, row);
   }
   const byLifterAndAge = new Map<string, StoredResult>();
   for (const row of rows.values()) {
-    const key = JSON.stringify([row.name.toLowerCase(), row.age]);
+    const key = JSON.stringify([normalizeName(row.name), row.age]);
     if (!byLifterAndAge.has(key)) byLifterAndAge.set(key, row);
   }
   return [...byLifterAndAge.values()];

@@ -6,6 +6,7 @@ import { backfill, reset, run } from '../../convex/scrapers/wchResults';
 import { describeFailure } from '../../convex/lib/cronAlerts';
 import { NOT_REACHED } from '../../convex/scrapers/lib/budget';
 import type { TableLine } from '../../convex/scrapers/parse/owlcms';
+import * as books from '../../convex/scrapers/parse/wchBooks';
 import type { ResultFile } from '../../convex/scrapers/wchListings';
 import { fakeMutationCtx, handlerOf } from '../fakeDb';
 import { WCH_SOURCES } from '../../convex/lib/wch';
@@ -195,6 +196,26 @@ describe('wch-results run', () => {
     expect(mockBytes).toHaveBeenCalledTimes(1);
     const failure = describeFailure(await runJob(ctx, { only: ['https://example.test/gone.pdf'] }).catch((error: unknown) => error));
     expect(failure.failedSources).toEqual(['https://example.test/gone.pdf']);
+  });
+
+  it.each(['#page=4', '#sheet=2'])('retries only a requested part of a combined file (%s)', async (suffix) => {
+    const link = SPRING + suffix;
+    const original = listing('bc', SPRING, '2026 Spring Open', '2026-04-12');
+    mockListFiles.mockResolvedValue([original]);
+    mockBytes.mockResolvedValue(pdf('spring', springLines));
+    const read = books.readWchBook;
+    jest.spyOn(books, 'readWchBook').mockImplementation((file, hash, pages) => [
+      ...read(file, hash, pages),
+      ...read({ ...file, url: link }, hash + suffix, pages),
+    ]);
+    const { ctx, rows } = actionCtx();
+    await expect(runJob(ctx, { sources: ['bc'], only: [link], allowShrink: true })).resolves.toEqual({ files: 1, stored: 1 });
+    expect(mockBytes).toHaveBeenCalledWith(SPRING);
+    expect(rows('wch_result_files')).toEqual([expect.objectContaining({ url: link })]);
+    const missing = SPRING + '#page=999';
+    const failure = describeFailure(await runJob(ctx, { sources: ['bc'], only: [missing] }).catch((error: unknown) => error));
+    expect(failure.failedSources).toEqual([missing]);
+    expect(rows('wch_result_files')).toHaveLength(1);
   });
 
   it('refuses a re-read that would delete most of what a file stored before writing any of its new rows', async () => {

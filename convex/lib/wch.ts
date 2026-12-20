@@ -1,9 +1,29 @@
+import { normalizeName } from './names';
+
 export const WCH_FEDERATION = 'WCH';
 
 export const WCH_SOURCES = ['bc', 'ab', 'sk', 'mb', 'on', 'qc', 'ns', 'masters', 'national', 'ontarioArchive', 'clubChallenge'] as const;
 export type WchSource = (typeof WCH_SOURCES)[number];
 
+export const SK_RESULTS_URL = 'https://www.saskweightlifting.com/results';
+export const QC_EVENTS_URL = 'https://www.fedhaltero.qc.ca/events';
+export const ONTARIO_MASTERS = 'https://www.onweightlifting.ca/canadian-masters';
+export const ONTARIO_SENIORS = 'https://www.onweightlifting.ca/canadian-seniors';
+
 export const WCH_ID_PREFIX = 'wch-';
+
+export const wchHyphens = (text: string) => text.replace(/[-\u00ad‐‑]+/g, '-');
+
+export const withoutWchNotes = (text: string) =>
+  wchHyphens(text)
+    .replace(/^(?:N\/A|à venir|inv\.?)$|\s*-\s*Guest(?: Lifter)?\b|\(\s*(?:Guest(?: Lifter)?|inv(?:it[ée]e?)?\.?|nat\.)\s*\)|(?:^|\s+)Invit[ée]e?$|\bGuest Lifter\b/gi, ' ')
+    .trim();
+
+type Performance = { name: string; bodyWeight?: number | null; snatchBest?: number | null; cjBest?: number | null; total?: number | null };
+
+export function wchPerformanceKey(row: Performance, name = row.name): string {
+  return JSON.stringify([normalizeName(name), row.bodyWeight, row.snatchBest, row.cjBest, row.total]);
+}
 
 const FNV_OFFSET = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;

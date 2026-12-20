@@ -1,6 +1,7 @@
 'use node';
 
 import { createHash } from 'node:crypto';
+import type { Sheet } from '../../lib/xlsx';
 import { fetchBytes, HttpStatusError } from './http';
 import { fileFormat, type FileFormat } from '../parse/wchResults';
 
@@ -59,11 +60,23 @@ type Download = { bytes: Uint8Array; format: FileFormat; contentHash: string } |
 
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
+export function workbookHash(url: string, sheets: readonly Sheet[], byteHash: string): string {
+  if (!url.startsWith('https://docs.google.com/spreadsheets/')) return byteHash;
+  const hash = createHash('sha256');
+  for (const sheet of sheets) {
+    hash.update(JSON.stringify(sheet.name)).update('\n');
+    for (const row of sheet.rows) hash.update(JSON.stringify(row)).update('\n');
+  }
+  return hash.digest('hex');
+}
+
+const googleDocument = (host: string) => host === 'drive.google.com' || host === 'docs.google.com';
+
 function unavailablePage(url: URL, bytes: Uint8Array): string | null {
   const html = new TextDecoder().decode(bytes.subarray(0, HTML_PROBE_BYTES));
   if (!/<(?:!doctype html|html)\b/i.test(html)) return null;
   if (
-    url.hostname === 'drive.google.com' &&
+    googleDocument(url.hostname) &&
     /<title>[^<]*sign[- ]in|accounts\.google\.com\/(?:v3\/)?(?:signin|ServiceLogin)|<base href="https:\/\/accounts\.google\.com/i.test(html)
   ) {
     return 'Google Drive requires sign-in';
@@ -82,7 +95,7 @@ async function download(url: string): Promise<Download> {
     bytes = await fetchBytes(url, FILE_TIMEOUT_MS);
   } catch (error) {
     if (error instanceof HttpStatusError) {
-      if (error.status === 410 || (error.status === 404 && (target.hostname === 'drive.google.com' || [...PUBLIC_COPIES.values()].some((copy) => copy.official === url))))
+      if (error.status === 410 || (error.status === 404 && (googleDocument(target.hostname) || [...PUBLIC_COPIES.values()].some((copy) => copy.official === url))))
         return { unavailable: `document unavailable (HTTP ${error.status})` };
       if (error.status === 403 && target.hostname === 'cdnmastersweightlifting.org' && /^\/wp-content\/uploads\/201[89]\//.test(target.pathname)) {
         return { unavailable: 'retired Masters archive blocks downloads (HTTP 403)' };

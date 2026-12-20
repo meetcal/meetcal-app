@@ -55,6 +55,33 @@ describe('historical WCH results', () => {
     expect(fromSheet).toHaveLength(1);
   });
 
+  it.each(['F 58', 'JR F 58'])('preserves signed attempts and the narrowest division across sheets in either order (%s)', (division) => {
+    const summary = {
+      name: 'Summary',
+      rows: [
+        ['Last Name', 'First Name', 'Cat.', 'SNATCH', 'C & J', 'TOTAL'],
+        ['Lee', 'Ann', 'F 58', 60, 75, 135],
+      ],
+    };
+    const detail = {
+      name: 'Results',
+      rows: [
+        ['Last Name', 'First Name', 'Cat.', 'B.W.', 1, 2, 3, 'Best', 1, 2, 3, 'Best', 'Total'],
+        ['Lee', 'Ann', division, 57.5, 55, -60, 60, 60, 70, 75, -78, 75, 135],
+      ],
+    };
+    for (const sheets of [
+      [summary, detail],
+      [detail, summary],
+    ]) {
+      const results = storedResults(owlcmsXlsxResults(sheets).results, meet);
+      const age = division === 'F 58' ? "Open Women's 58kg" : "Junior Women's 58kg";
+      expect(results).toEqual([
+        expect.objectContaining({ name: 'Ann Lee', age, bodyWeight: 57.5, snatch1: 55, snatch2: -60, snatch3: 60, cj1: 70, cj2: 75, cj3: -78, total: 135 }),
+      ]);
+    }
+  });
+
   it('recognizes Québec summaries in French and separates Genre from a full name', () => {
     const columns = [74, 243, 295, 350, 393, 456];
     const parsed = owlcmsResults(
@@ -138,6 +165,13 @@ describe('Canadian archives and editions', () => {
     const unverified = owlcmsXlsxResults([{ name: 'Meet', rows: [['Printed: April 3, 2022'], ['Meet_2023-12-23.xlsxCompetition Information'], ['Page 1']] }]);
     expect(meetIdentity({ ...file, title: '2022 Winter Open' }, unverified, 'changed')).toBeNull();
     expect(documentDay('20/01/2018', null)).toBe('2018-01-20');
+    expect(documentDay('Spring Open 20/01/2018', null)).toBe('2018-01-20');
+    expect(documentDay('Final Results 2/8/2020', null)).toBe('2020-02-08');
+    expect(documentDay('2020 #3 September 18/19/20', null)).toBe('2020-09-20');
+    expect(documentDay('2020 #4 NOV 7/8/9', 2020)).toBe('2020-11-09');
+    expect(documentDay('1900-01-01', null)).toBeNull();
+    expect(documentDay('January 1, 1900', 2025)).toBeNull();
+    expect(seasonDate('1900-01-01', '2024-2025')).toBeNull();
     expect(documentDay('1er février 2025', null)).toBe('2025-02-01');
     expect(documentDay('2025-02-29', null)).toBeNull();
     expect(documentDay('45292', null)).toBeNull();
@@ -176,6 +210,44 @@ describe('Canadian archives and editions', () => {
     ]);
     expect(categoryLabel('U10 M >0')).toBe("Under 10 Men's");
     expect(categoryLabel('W 30')).toBe("Open Women's 30kg");
+  });
+
+  it('leaves membership fragments and guest or national status out of split names while retaining nicknames', () => {
+    const header = ['# Fed.', 'Sort', 'Nom', 'Prénom', '', 'Cat.', 'Poids', 'Arr.', 'É.-J.', 'Total'];
+    const results = rows([
+      header,
+      ['IO)', 74, 'Lee', 'Ann', '', 'F 58', 56, 55, 67, 122],
+      ['INVITÉ', 75, 'Li', 'Bea', '', 'F 58', 55, 51, 65, 116],
+      [12, 76, 'Patel', 'Jo', 'Guest Lifter', 'M 69', 65, 40, 58, 98],
+      [13, 77, 'Doe', 'Ben (Nat.)', '', 'M 69', 66, 41, 58, 99],
+      [14, 78, 'Smith-\u00ad‐Jones', 'Jon (Jay)', '', 'M 69', 66, 42, 58, 100],
+      [15, 79, 'Cho', 'Sam', 'INV', 'M 69', 68, 42, 58, 100],
+    ]);
+    expect(results.map((row) => row.name)).toEqual(['Ann Lee', 'Bea Li', 'Jo Patel', 'Ben Doe', 'Jon (Jay) Smith-Jones', 'Sam Cho']);
+  });
+
+  it('reads a weigh-in beside a club name but never infers a missing one from a neighbouring class', () => {
+    const columns = [100, 185, 250, 288, 319, 390, 450, 520];
+    const labels = tableLine(columns, ['Last Name', 'First Name', 'Cat', 'B.W.', 'Team', 'Snatch', 'C & J', 'Total']);
+    const joined = tableLine([100, 185, 250, 288, 390, 450, 520], ['Lee', 'Ann', 'F 58', '56,5 1855 Barbell', 45, 65, 110]);
+    const split = tableLine([100, 185, 250, 283, 290, 390, 450, 520], ['Cho', 'Sam', 'M 86+', '138.80', 'WL Club', 70, 92, 162]);
+    const absent = tableLine([100, 185, 250, 290, 390, 450, 520], ['Li', 'Bea', 'F 58', 'WL Club', 41, 60, 101]);
+    expect(owlcmsResults([labels, joined, split, absent], 18).results.map((row) => row.bodyWeight)).toEqual([56.5, 138.8, null]);
+  });
+
+  it('corrects misleading name headers only in the verified edition and keeps names joined to lot numbers', () => {
+    const pdfRow = (cells: string[]) => ({
+      text: cells.join(' '),
+      runs: cells.map((text, i) => ({ text, x: 100 * i, end: 100 * i + 80 })),
+    });
+    const page = [pdfRow(['Lot', 'Surname', 'Firstname', 'Cat', 'Snatch', 'C & J', 'Total']), pdfRow(['3', 'Ann', 'Lee', 'F 58', '45', '65', '110'])];
+    const book = { ...file, title: '2014 Blue Mountain Open' };
+    const name = (hash: string) => readWchBook(book, hash, [page])[0]?.parsed.results[0]?.name;
+    expect(name('2aa4539dececdd7f04a92456433fa454f860776556f4210886ca225aef1cce2e')).toBe('Ann Lee');
+    expect(name('new-edition')).toBe('Lee Ann');
+    const labels = tableLine([60, 120, 230, 300, 370, 440], ['Lot', 'Name', 'Cat', 'Snatch', 'C & J', 'Total']);
+    const joined = tableLine([58, 230, 300, 370, 440], ['004 DOE  Beth', 'F 58', 45, 65, 110]);
+    expect(owlcmsResults([labels, joined], 18).results[0]?.name).toBe('Beth DOE');
   });
 
   it('uses the document date to disambiguate a shared Québec URL', () => {

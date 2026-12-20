@@ -1,5 +1,6 @@
 import { MONTH_NUMBERS, pad2 } from '../../lib/dates';
 import { isValidIsoDate } from '../../lib/validation';
+import { wchHyphens } from '../../lib/wch';
 import { excelDate } from '../lib/xlsxRead';
 
 const YEAR = /(?<!\d)((?:19|20)\d{2})(?!\d)/;
@@ -13,6 +14,7 @@ export type YearFor = (month: number) => number | null;
 export type FoundDate = { date: string; index: number; length: number };
 
 const MONTH_NAME = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?(?![a-z])';
+const THREE_DAYS = new RegExp(`\\b${MONTH_NAME}\\s+(\\d{1,2})/(\\d{1,2})/(\\d{1,2})\\b`, 'i');
 const DAY_OF_MONTH = '(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)';
 const WEEKDAY = '(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,?\\s*)?';
 const ISO_DATE = /(?<!\d)((?:19|20)\d{2})[-/](\d{1,2})[-/](\d{1,2})(?:\/(\d{1,2}))?(?!\d)/;
@@ -82,17 +84,25 @@ function validDay(year: number, month: number, day: number): string | null {
   return month > 12 && day <= 12 ? isoDate(year, day, month) : isoDate(year, month, day);
 }
 
+function competitionDate(date: string | undefined): string | null {
+  if (!date) return null;
+  const year = Number(date.slice(0, 4));
+  return year >= FIRST_MEET_YEAR && year <= LAST_MEET_YEAR ? date : null;
+}
+
 export function documentDay(text: string, year: number | null, labelled = false): string | null {
-  const clean = text
+  const clean = wchHyphens(text)
     .replace(/(\d{1,2})-([A-Za-z]+)-(20\d\d)/g, '$1 $2 $3')
-    .replace(/([a-z]+)\s+\d+\/\d+\/(\d+)$/i, '$1 $2')
-    .replace(/[\u00ad‐‑]/g, '-')
-    .replace(/-+/g, '-')
     .replace(/\s+/g, ' ')
     .trim();
   const matches = [...clean.matchAll(ISO)];
   const iso = matches[matches.length - 1];
   if (iso) return validDay(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+  const days = THREE_DAYS.exec(clean);
+  if (days && Number(days[3]) === Number(days[2]) + 1 && Number(days[4]) === Number(days[3]) + 1) {
+    const datedYear = yearOf(clean) ?? year;
+    return datedYear ? validDay(datedYear, monthNumber(days[1] ?? ''), Number(days[4])) : null;
+  }
   const slash = SLASH.exec(clean);
   if (slash) {
     const y = Number(slash[3]);
@@ -109,12 +119,9 @@ export function documentDay(text: string, year: number | null, labelled = false)
     const month = prefix ? QC_MONTHS[prefix] : monthNumber(name);
     if (month) return isoDate(Number(named[3]), month, Number(named[1]));
   }
-  if (labelled && DATE_SERIAL.test(clean)) {
-    const day = excelDate(Math.trunc(Number(clean)));
-    if (Number(day.slice(0, 4)) >= FIRST_MEET_YEAR && Number(day.slice(0, 4)) <= LAST_MEET_YEAR) return day;
-  }
-  const normalized = clean.replace(/([a-z]+)\s+-\s+(\d+)\s+-\s+(20\d{2})/i, '$1 $2, $3').replace(/(\w+)\s+\d+\/\d+\/(\d+)$/, '$1 $2');
-  return findDate(normalized, () => year)?.date ?? null;
+  if (labelled && DATE_SERIAL.test(clean)) return competitionDate(excelDate(Math.trunc(Number(clean))));
+  const normalized = clean.replace(/([a-z]+)\s+-\s+(\d+)\s+-\s+(20\d{2})/i, '$1 $2, $3');
+  return competitionDate(findDate(normalized, () => year)?.date);
 }
 
 export function printedYear(text: string, fallback: number | null): number | null {
@@ -126,5 +133,5 @@ export function printedYear(text: string, fallback: number | null): number | nul
 export function seasonDate(text: string, heading: string): string | null {
   const years = SEASON.exec(heading);
   if (!years || Number(years[1]) + 1 !== Number(years[2])) return null;
-  return findDate(text, (month) => (month >= 9 ? Number(years[1]) : Number(years[2])))?.date ?? null;
+  return competitionDate(findDate(text, (month) => (month >= 9 ? Number(years[1]) : Number(years[2])))?.date);
 }

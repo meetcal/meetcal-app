@@ -6,12 +6,12 @@ import { isPlausibleResult } from '../lib/plausible';
 import { isValidIsoDate } from '../lib/validation';
 import { readAll } from '../lib/boundedRead';
 import { exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuard';
-import { enoughMatched, MATCH_SAMPLE, MAX_FILE_ATTEMPTS, type MatchSample } from '../scrapers/parse/wchResults';
+import { enoughMatched, MATCH_SAMPLE, MAX_FILE_ATTEMPTS, narrowerCategory, type MatchSample } from '../scrapers/parse/wchResults';
 import { verifiedEdition } from '../scrapers/parse/wchEditions';
-import { WCH_FEDERATION, WCH_ID_PREFIX, wchEventId } from '../lib/wch';
+import { WCH_FEDERATION, WCH_ID_PREFIX, wchEventId, wchPerformanceKey, withoutWchNotes } from '../lib/wch';
 import { liftingResultsFields, wchResultFileStatus } from '../schema';
 import type { WriteHint } from './hints';
-import { deleteResultRows, eventResultsByKey, resultHints, resultKey, writeResults } from './results';
+import { deleteResultRows, eventResultsByKey, resultHints, resultKey, sameResultEntry, writeResults } from './results';
 
 export const WCH_FILES_OF_ONE_KEY_MAX = 50;
 export const WCH_LEDGER_LOOKUP_MAX = 500;
@@ -102,7 +102,10 @@ async function shrinkRefusal(ctx: QueryCtx, file: SettledKeys, previous: Doc<'wc
   const held = previous?.eventId ? await heldElsewhere(ctx, file.url, previous.eventId) : new Set<string>();
   const dropped = before.filter((key) => !kept.has(keyOf(key)) && !held.has(keyOf(key)));
   if (!exceedsShrink(dropped.length, before.length, WCH_PRUNE_LIMIT)) return { dropped, refusal: null };
-  const names = `${dropped.slice(0, 10).map((key) => key.name).join(', ')}${dropped.length > 10 ? ', …' : ''}`;
+  const names = `${dropped
+    .slice(0, 10)
+    .map((key) => key.name)
+    .join(', ')}${dropped.length > 10 ? ', …' : ''}`;
   const override = JSON.stringify({ sources: [file.source], only: [file.url], allowShrink: true });
   return {
     dropped,
@@ -116,7 +119,8 @@ const approximate = (eventId: string) => /^wch-\d{4}0000-/.test(eventId);
 
 function verifiedCorrection(previous: Doc<'wch_result_files'> | null, contentHash: string, identity: KnownEvent | null): KnownEvent | null {
   if (!previous?.eventId || previous.contentHash !== contentHash || !identity) return null;
-  if (!approximate(previous.eventId) && !verifiedEdition(contentHash)) return null;
+  const edition = verifiedEdition(contentHash);
+  if (edition ? identity.date !== edition.date || identity.meet !== edition.title : !approximate(previous.eventId)) return null;
   return { ...identity, eventId: previous.eventId };
 }
 
@@ -211,29 +215,28 @@ async function correctEdition(ctx: MutationCtx, previous: Doc<'wch_result_files'
 
 type Incoming = Infer<typeof resultRow>;
 
-function incompleteCategory(age: string): boolean {
-  return age === 'Unclassified' || /^(?:\d+\+?kg|Open (?:Men|Women)'s)$/.test(age);
-}
-
-function moreSpecific(partial: string, full: string): boolean {
-  if (!incompleteCategory(partial) || incompleteCategory(full)) return false;
-  return partial === 'Unclassified' || (partial.endsWith('kg') ? full.endsWith(' ' + partial) : full.startsWith(partial + ' '));
+function conflictingAttempts(a: Incoming, b: Incoming): boolean {
+  return RESULT_COLUMNS.some((field) => a[field] !== undefined && b[field] !== undefined && a[field] !== b[field]);
 }
 
 type ResultRef = { name: string; age: string };
 type StoredRow = Doc<'lifting_results'>;
-
-function performanceKey(row: Incoming, name = row.name): string {
-  return JSON.stringify([normalizeName(name), row.bodyWeight, row.snatchBest, row.cjBest, row.total]);
-}
 
 function originalLabel(row: Incoming): string | undefined {
   const age = /^Masters \((\d{2})-\d{2}\) ((?:Men|Women)'s)$/.exec(row.age ?? '');
   return age ? `Open ${age[2]} ${age[1]}kg` : undefined;
 }
 
-function withoutResultNotes(name: string): string {
-  return name.replace(/\(\s*(?:inv|guest)\s*\)|\bguest\b/gi, ' ').trim();
+function previousWchName(name: string): string {
+  return withoutWchNotes(name)
+    .replace(/\b(?:guest|inv|dnf)\b\.?|^yes\s+|\s+(?:à venir|n-?d|owa|(?:fe)?male|io\))$/gi, ' ')
+    .trim();
+}
+
+function unchangedFileKey(row: Incoming, previous: boolean): string {
+  const name = previous ? previousWchName(row.name) : row.name;
+  const words = normalizeName(name).split(' ').sort();
+  return wchPerformanceKey(row, words.join(' '));
 }
 
 function sameFileRepairs(previous: Doc<'wch_result_files'> | undefined, existing: Map<string, StoredRow[]>, meet: string) {
@@ -242,18 +245,21 @@ function sameFileRepairs(previous: Doc<'wch_result_files'> | undefined, existing
     const stored = existing.get(resultKey({ ...key, meet }));
     const row = stored?.length === 1 ? stored[0] : undefined;
     if (!row || row.federation !== WCH_FEDERATION || !row.bodyWeight) continue;
-    const match = performanceKey(row, withoutResultNotes(row.name));
+    const match = unchangedFileKey(row, true);
     const group = candidates.get(match) ?? [];
     group.push(row);
     candidates.set(match, group);
   }
   return (row: Incoming) => {
     const label = originalLabel(row);
-    const matches = candidates.get(performanceKey(row))?.filter((old) => old.date === row.date && old.age && (old.age === row.age || old.age === label)) ?? [];
+    const matches =
+      candidates
+        .get(unchangedFileKey(row, false))
+        ?.filter((old) => old.date === row.date && old.age && (old.age === row.age || old.age === label) && !conflictingAttempts(row, old)) ?? [];
     const exact = matches.filter((old) => normalizeName(old.name) === normalizeName(row.name));
     if (exact.length) return exact.length === 1 ? exact[0] : undefined;
-    if (matches.length > 1 && !matches.every((old) => RESULT_COLUMNS.every((field) => old[field] === matches[0]?.[field]))) return undefined;
-    return matches[0];
+    const first = matches[0];
+    return first && matches.every((old) => sameResultEntry(old, first)) ? first : undefined;
   };
 }
 
@@ -263,16 +269,22 @@ async function reconcileResultKeys(ctx: MutationCtx, file: SettledFile, rows: In
   const siblings = await filesOfEvent(ctx, eventId);
   if (!siblings.length) return { file, rows };
   const previous = siblings.find((s) => s.url === file.url && file.contentHash && s.contentHash === file.contentHash);
-  const annotated = previous?.results.some((r) => withoutResultNotes(r.name) !== r.name);
-  const partial = [file, ...siblings].some((item) => item.results.some((key) => incompleteCategory(key.age)));
-  if (!annotated && !partial && !(previous && rows.some(originalLabel))) return { file, rows };
+  const incomingAges = new Map(rows.map((row) => [normalizeName(row.name), row.age]));
+  const changedName = previous?.results.some((r) => !incomingAges.has(normalizeName(r.name)));
+  const differentCategory = siblings.some((sibling) =>
+    sibling.results.some(({ name, age }) => {
+      const incoming = incomingAges.get(normalizeName(name));
+      return incoming && incoming !== age;
+    }),
+  );
+  if (!changedName && !differentCategory) return { file, rows };
   const existing = await eventResultsByKey(ctx, eventId);
   const repair = sameFileRepairs(previous, existing, meet);
   const byPerformance = new Map<string, StoredRow | null>();
   for (const group of existing.values()) {
     for (const row of group) {
       if (row.federation !== WCH_FEDERATION || row.meet !== meet || row.date !== file.date) continue;
-      const key = performanceKey(row);
+      const key = wchPerformanceKey(row);
       byPerformance.set(key, byPerformance.has(key) ? null : row);
     }
   }
@@ -281,23 +293,31 @@ async function reconcileResultKeys(ctx: MutationCtx, file: SettledFile, rows: In
   const keys = new Set(rows.map(resultKey));
   const occurrences = new Map<string, number>();
   for (const row of rows) {
-    const key = performanceKey(row);
+    const key = unchangedFileKey(row, false);
     occurrences.set(key, (occurrences.get(key) ?? 0) + 1);
   }
   for (const row of rows) {
-    const key = performanceKey(row);
+    const key = wchPerformanceKey(row);
     const sameFile = repair(row);
     const old = sameFile ?? byPerformance.get(key);
-    if (occurrences.get(key) !== 1 || !old?.age || !row.age || !row.bodyWeight || (!sameFile && !row.total) || keys.has(resultKey(old)) || existing.has(resultKey(row))) {
+    if (
+      occurrences.get(unchangedFileKey(row, false)) !== 1 ||
+      !old?.age ||
+      !row.age ||
+      !row.bodyWeight ||
+      (!sameFile && ((!row.snatchBest && !row.cjBest) || conflictingAttempts(row, old))) ||
+      keys.has(resultKey(old)) ||
+      existing.has(resultKey(row))
+    ) {
       updated.push(row);
       continue;
     }
-    if (moreSpecific(row.age, old.age)) {
+    if (narrowerCategory(old.age, row.age)) {
       updated.push({ ...row, age: old.age });
       keys.add(resultKey(old));
       continue;
     }
-    if (sameFile || moreSpecific(old.age, row.age)) {
+    if (sameFile || narrowerCategory(row.age, old.age)) {
       const ref = { name: row.name, age: row.age };
       changed.set(resultKey(old), ref);
       await ctx.db.patch(old._id, { ...ref, nameKey: normalizeName(row.name) });
@@ -400,6 +420,90 @@ export const settleWchResultFile = internalMutation({
 });
 
 export const WCH_FORGET_PAGE = 100;
+
+const COPY_FILE_LIMIT = 3;
+const copyGroup = v.object({
+  url: v.string(),
+  contentHash: v.string(),
+  pairs: v.array(v.object({ keep: v.id('lifting_results'), remove: v.id('lifting_results'), expected: resultRow, keepName: v.string() })),
+});
+
+function matchesVerifiedRow(row: StoredRow, expected: Incoming, keys: Set<string>): boolean {
+  return (
+    row.eventId === expected.eventId &&
+    row.meet === expected.meet &&
+    row.date === expected.date &&
+    row.age === expected.age &&
+    row.nameKey === normalizeName(row.name) &&
+    sameResultEntry(row, expected) &&
+    keys.has(resultKey(row)) &&
+    !row.lifterId &&
+    !row.soleLifterId &&
+    row.legacyId === undefined
+  );
+}
+
+async function checkedCopies(ctx: MutationCtx, { url, contentHash, pairs }: Infer<typeof copyGroup>) {
+  const file = await ledgerEntry(ctx, url);
+  if (!file?.eventId?.startsWith(WCH_ID_PREFIX) || !file.meet || file.status !== 'stored' || !contentHash || contentHash !== file.contentHash)
+    throw new Error('Canadian result file has changed since verification');
+  const { eventId, meet } = file;
+  const held = await heldElsewhere(ctx, url, eventId);
+  const keys = new Set(file.results.map((ref) => resultKey({ ...ref, meet })));
+  const removals = new Map<string, StoredRow>();
+  for (const pair of pairs) {
+    const keep = await ctx.db.get(pair.keep);
+    const remove = await ctx.db.get(pair.remove);
+    if (
+      !keep ||
+      !remove ||
+      pair.expected.federation !== WCH_FEDERATION ||
+      pair.expected.adaptive !== false ||
+      pair.expected.eventId !== eventId ||
+      pair.expected.date !== file.date ||
+      pair.expected.meet !== meet ||
+      !pair.expected.age ||
+      RESULT_COLUMNS.some((field) => pair.expected[field] === undefined) ||
+      !validPerformance(pair.expected) ||
+      keep.name !== pair.keepName ||
+      remove.name !== pair.expected.name ||
+      previousWchName(remove.name) === remove.name ||
+      unchangedFileKey(keep, true) !== unchangedFileKey(remove, true) ||
+      !matchesVerifiedRow(keep, pair.expected, keys) ||
+      !matchesVerifiedRow(remove, pair.expected, keys) ||
+      resultKey(keep) === resultKey(remove) ||
+      held.has(keyOf({ ...remove, age: pair.expected.age }))
+    )
+      throw new Error('Canadian results no longer match the verified copy and keeper');
+    removals.set(resultKey(remove), remove);
+  }
+  const results = file.results.filter((ref) => !removals.has(resultKey({ ...ref, meet })));
+  if (file.results.length - results.length !== pairs.length) throw new Error('ambiguous Canadian file references');
+  return { id: file._id, results, removed: [...removals.values()] };
+}
+
+export const removeWchResultCopies = internalMutation({
+  args: { files: v.array(copyGroup), dryRun: v.boolean() },
+  handler: async (ctx, { files, dryRun }) => {
+    if (!files.length || files.length > COPY_FILE_LIMIT || new Set(files.map((f) => f.url)).size !== files.length)
+      throw new Error('expected distinct Canadian result files within the copy verification limit');
+    const count = files.reduce((total, file) => total + file.pairs.length, 0);
+    if (count > WCH_FORGET_PAGE || files.some((f) => !f.pairs.length)) throw new Error('invalid number of Canadian copies');
+    const ids = files.flatMap(({ pairs }) => pairs.flatMap(({ keep, remove }) => [keep, remove]));
+    if (new Set(ids).size !== ids.length) throw new Error('each Canadian result must occur in exactly one pair');
+    const checked = [];
+    for (const file of files) checked.push(await checkedCopies(ctx, file));
+    if (dryRun) return { verified: count, deleted: 0 };
+    for (const { id, results } of checked) await ctx.db.patch(id, { results });
+    return {
+      verified: count,
+      deleted: await deleteResultRows(
+        ctx,
+        checked.flatMap((file) => file.removed),
+      ),
+    };
+  },
+});
 
 export const wchResultFileUrls = internalQuery({
   args: {},
