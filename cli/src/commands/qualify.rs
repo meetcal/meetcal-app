@@ -117,9 +117,19 @@ pub async fn run(args: QualifyArgs) -> Result<()> {
         query::<Vec<Standards>, _>(queries::STANDARDS, &NoArgs {}),
         query::<Vec<QualifyingTotal>, _>(queries::QUALIFYING_TOTALS, &NoArgs {}),
     )?;
-    let rows = athlete.rows;
-    let Some(latest) = chronological(&rows).last().copied() else {
+    if athlete.rows.is_empty() {
         bail!("No results found for athlete \"{}\"", args.name);
+    }
+    let rows: Vec<LiftingResults> = athlete
+        .rows
+        .into_iter()
+        .filter(|row| !is_hidden_federation(&row.federation))
+        .collect();
+    let Some(latest) = chronological(&rows).last().copied() else {
+        bail!(
+            "\"{}\" has no USA Weightlifting results: qualify checks USAW standards and qualifying totals",
+            args.name
+        );
     };
     let division = Division::parse(&latest.age);
     let target = target(

@@ -18,6 +18,8 @@
 - Athlete lookups and name suggestions keep British Weightlifting (`BWL`) and Weightlifting Canada
   (`WCH`) results, which MeetCal's servers now leave out unless a client asks for them. A leaderboard
   without `--federation` leaves both out.
+- `qualify` says when a lifter has no USA Weightlifting results, instead of checking them against
+  USAW's standards with no lifts.
 
 ## 4.0.2
 
