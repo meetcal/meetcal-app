@@ -1,7 +1,8 @@
 import { genderOfWord } from '../../lib/gender';
 import { normalizeName } from '../../lib/names';
 import { isPlausibleResult } from '../../lib/plausible';
-import { contradictsWchBest, wchPerformanceGroups, withoutWchNotes } from '../../lib/wch';
+import { canadianRegion } from '../../lib/wsoSources';
+import { contradictsWchBest, wchFullName, wchPerformanceGroups, withoutWchNotes } from '../../lib/wch';
 import { alignedHeader, isNameHeader, headerAt, pdfCells, liftCells, nearestCell, snatchRank, PDF_COLUMN_TOLERANCE, type Header } from './wchColumns';
 import { documentDay, printedYear, seasonDate } from './wchDates';
 import { resultPages } from './wchPages';
@@ -17,6 +18,7 @@ export type OwlcmsResult = Performance & {
   category: string;
   bodyWeight: number | null;
   team: string | null;
+  province?: string;
   born: number | null;
   snatchRank?: number;
 };
@@ -206,13 +208,6 @@ function sectionOf(line: TableLine, section: Section): Section {
   return { sex, age, category: category ?? (sex === section.sex ? section.category : '') };
 }
 
-function fullName(text: string): string {
-  const spaced = text.replace(/\s+/g, ' ').trim();
-  const comma = /^([^,]+),\s*(.+)$/.exec(spaced);
-  if (comma) return `${comma[2]} ${comma[1]}`.trim();
-  return spaced.replace(/^([\p{Lu}'’-]+(?: [\p{Lu}'’-]+)*) (\p{Lu}\p{Ll}.*)$/u, '$2 $1');
-}
-
 const ROW_GROUP = /^(juniors?|seniors?|[js]r\.?|open|youth|juvenile|masters?)$/i;
 const JOINED_GENDER = /^(female|male)\s+/i;
 
@@ -253,7 +248,7 @@ function nameOf(line: TableLine, header: Header, tolerance: number): string | nu
   if (names.length === 4 && /^[À-ÿ]$/u.test(names[1] ?? '') && /^\p{Ll}/u.test(names[2] ?? '')) names.splice(0, 3, names.slice(0, 3).join(''));
   if (!names.length) return null;
   if (header.names === 'full') {
-    return fullName(names.join(' '));
+    return wchFullName(names.join(' '));
   }
   if (names.length < 2) return null;
   if (header.names === 'lastFirst') {
@@ -315,12 +310,14 @@ function rowAt(line: TableLine, header: Header, tolerance: number, section: Sect
   const birth = BIRTH.exec(nearestCell(line, header.born, tolerance * 2)?.text ?? '');
   const born = birth === null ? null : Number(birth[1] ?? birth[2]);
   const team = nearestCell(line, header.team, tolerance * 2)?.text ?? '';
+  const province = canadianRegion(nearestCell(line, header.province, tolerance * 2)?.text ?? '');
   const place = result.cj1 === null && cells.get('cj1') ? null : snatchRank(line, header, tolerance);
   return {
     name,
     category,
     bodyWeight: bodyWeight && bodyWeight > 0 ? bodyWeight : null,
     team: /\p{L}/u.test(team) ? team : null,
+    ...(province ? { province } : {}),
     born,
     ...(place ? { snatchRank: place } : {}),
     ...result,
@@ -420,8 +417,21 @@ function mastersRow(line: TableLine): OwlcmsResult | null {
   return { name, category, bodyWeight: weight(line[team - 1]?.text ?? ''), team: line[team]?.text ?? null, born: null, ...result };
 }
 
+function assignProvincialTeams(teams: OwlcmsResult[]) {
+  const recognized = teams.flatMap((row) => {
+    const label = (row.team ?? '').replace(/^([A-Z]{2})-[AB]$/, '$1').replace(/^([A-Z])-([A-Z])$/, '$1$2').replace(/\.$/, '');
+    const province = canadianRegion(label);
+    return province ? [{ row, province }] : [];
+  });
+  const distinct = new Set(recognized.map(({ province }) => province)).size;
+  const provinceOnly = distinct >= 2 && recognized.length === teams.length;
+  const withGuests = distinct >= 3 && recognized.length > teams.length / 2;
+  if (provinceOnly || withGuests) for (const { row, province } of recognized) row.province = province;
+}
+
 function readResults(lines: readonly TableLine[], tolerance: number, names?: Header['names']): OwlcmsResult[] {
   const results: OwlcmsResult[] = [];
+  const teams: OwlcmsResult[] = [];
   let header: Header | null = null;
   let rankedMasters = false;
   let section: Section = { sex: '', age: '', category: '' };
@@ -437,7 +447,9 @@ function readResults(lines: readonly TableLine[], tolerance: number, names?: Hea
     if (header === null && /^cat\. b\.w\. team (?:birth date )?snatch clean&jerk total$/i.test(line.map((c) => c.text).join(' '))) rankedMasters = true;
     const result = header ? rowAt(line, header, tolerance, section) : rankedMasters ? mastersRow(line) : null;
     if (result) results.push(result);
+    if (result?.team && header?.teamColumn && header.province === undefined) teams.push(result);
   }
+  assignProvincialTeams(teams);
   return results;
 }
 

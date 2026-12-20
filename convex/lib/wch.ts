@@ -6,10 +6,20 @@ export const WCH_FEDERATION = 'WCH';
 export const WCH_SOURCES = ['bc', 'ab', 'sk', 'mb', 'on', 'qc', 'ns', 'masters', 'national', 'ontarioArchive', 'clubChallenge'] as const;
 export type WchSource = (typeof WCH_SOURCES)[number];
 
+export const BC_RECORDS_URL = 'https://bcweightlifting.ca/records';
+export const NOVA_SCOTIA_RECORDS = 'https://nsweightlifting.ca/provincial-records/';
+export const NOVA_SCOTIA_SHEET = '1hQjbbuP6mo2NP8YszTg8nF-cjYy3d-cVxfG6odT7Zj0';
 export const SK_RESULTS_URL = 'https://www.saskweightlifting.com/results';
 export const QC_EVENTS_URL = 'https://www.fedhaltero.qc.ca/events';
 export const ONTARIO_MASTERS = 'https://www.onweightlifting.ca/canadian-masters';
 export const ONTARIO_SENIORS = 'https://www.onweightlifting.ca/canadian-seniors';
+
+export function wchFullName(text: string): string {
+  const spaced = text.replace(/\s+/g, ' ').trim();
+  const comma = /^([^,]+),\s*(.+)$/.exec(spaced);
+  if (comma) return `${comma[2]} ${comma[1]}`.trim();
+  return spaced.replace(/^([\p{Lu}'’-]+(?: [\p{Lu}'’-]+)*) (\p{Lu}\p{Ll}.*)$/u, '$2 $1');
+}
 
 export const WCH_ID_PREFIX = 'wch-';
 

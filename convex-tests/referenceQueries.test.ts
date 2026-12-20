@@ -1,8 +1,8 @@
 import { computeAdaptiveRecords, RANKING_DIVISIONS } from '../convex/lib/referenceData';
 import { natKey, REF_VIEWS } from '../convex/lib/viewKeys';
 import { jsonChunks, writeView } from '../convex/lib/views';
-import { clubAthletes, clubMeets, clubMeetStats, clubs, MAX_CLUB_MEETS, nationalRankings, registrationWsos, wsoAthletes, wsoList } from '../convex/reference';
-import { storeClubs } from '../convex/views';
+import { clubAthletes, clubMeets, clubMeetStats, clubs, MAX_CLUB_MEETS, nationalRankings, registrationWsos, wsoAgeGroups, wsoAthletes, wsoList, wsoRecords } from '../convex/reference';
+import { buildWso, storeClubs } from '../convex/views';
 import { clubKey, clubLabels } from '../convex/lib/clubs';
 import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
 import { itemAt } from '../convex/lib/json';
@@ -56,6 +56,34 @@ describe('national rankings and the club list while their views are stale or mis
 });
 
 describe('WSO list (#412)', () => {
+  it.each([true, false])('requires WCH opt-in for province lists, groups and direct links with or without a view (cached %s)', async (cached) => {
+    const entry = { gender: 'Women', weightClass: '58', ageCategory: 'Senior', totalRecord: 160 };
+    const { db } = fakeDb({ wso_records: [
+      { ...entry, wso: 'Georgia' },
+      { ...entry, wso: 'Québec', snatchBy: { name: 'Standard' }, snatchRecord: 70.5 },
+      { ...entry, wso: 'Québec', gender: 'Men' },
+      { ...entry, wso: 'Ontario', ageCategory: 'Masters 40' },
+      { ...entry, wso: 'Unmaintained' },
+    ] });
+    if (cached) await query(buildWso, db, {});
+    const canada = { includeFederations: ['WCH'] };
+    for (const args of [{}, { includeFederations: ['BWL'] }]) {
+      expect(parse(await query(wsoList, db, args))).toEqual(['Georgia']);
+      expect(parse(await query(wsoAgeGroups, db, { ...args, wso: 'Ontario' }))).toEqual([]);
+      for (const wso of ['QC', 'Quebec', 'Québec']) expect(parse(await query(wsoRecords, db, { ...args, wso }))).toEqual([]);
+    }
+    expect(parse(await query(wsoList, db, canada))).toEqual(['Georgia', 'Ontario', 'Québec']);
+    expect(parse(await query(wsoAgeGroups, db, { ...canada, wso: 'ON' }))).toEqual(['Masters 40']);
+    for (const wso of ['QC', 'quebec', 'Québec']) {
+      const args = { ...canada, wso, ageCategory: 'Senior', gender: 'Women' };
+      const response = await query(wsoRecords, db, args);
+      expect(parse(response)).toEqual([expect.objectContaining({ wso: 'Québec', snatch_record: 70.5, cj_record: null, snatch_by: { name: 'Standard', date: null, location: null } })]);
+      expect(parse(await query(wsoRecords, db, { ...args, includeFederations: [], ifNoneMatch: Reflect.get(response, 'etag') }))).toEqual([]);
+    }
+    expect(parse(await query(wsoRecords, db, { ...canada, wso: 'Unmaintained' }))).toEqual([]);
+    await expect(query(wsoList, db, { includeFederations: Array(9).fill('WCH') })).rejects.toMatchObject({ data: { status: 400 } });
+  });
+
   it('leaves unmaintained WSOs out of a fresh view built before the filter', async () => {
     const fake = fakeDb({});
     await writeView({ db: fake.db } as never, REF_VIEWS.wso_list, jsonChunks(['Georgia', 'Michigan', 'Wisconsin']), [{ table: 'wso_records', version: 0 }]);

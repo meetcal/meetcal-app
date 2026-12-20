@@ -32,6 +32,7 @@ export type ApiLiftingResult = {
   adaptive: boolean;
   lifter_id?: string;
   sole_lifter_id?: string;
+  province?: string;
 };
 
 export function toApiLiftingResult(row: Doc<'lifting_results'>): ApiLiftingResult {

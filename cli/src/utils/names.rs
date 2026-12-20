@@ -6,7 +6,7 @@ use tokio::task::JoinSet;
 
 use crate::types::meets::Meet;
 use crate::utils::backend::{
-    NoArgs, Page, PagesRead, collect_pages_within, queries, query, unfinished,
+    HIDDEN_FEDERATIONS, NoArgs, Page, PagesRead, collect_pages_within, queries, query, unfinished,
 };
 use crate::utils::format::capitalized;
 use crate::utils::stats::folded_words;
@@ -69,7 +69,11 @@ pub(crate) async fn clubs() -> Result<Vec<String>> {
 }
 
 pub(crate) async fn wsos() -> Result<Vec<String>> {
-    query(queries::WSO_LIST, &NoArgs {}).await
+    query(
+        queries::WSO_LIST,
+        &json!({ "includeFederations": HIDDEN_FEDERATIONS }),
+    )
+    .await
 }
 
 pub(crate) async fn registration_wsos() -> Result<Vec<String>> {
@@ -190,7 +194,11 @@ async fn results_meets_with_prefixes(prefixes: Vec<String>) -> Vec<String> {
 }
 
 pub(crate) async fn wso_age_groups(wso: &str) -> Result<Vec<String>> {
-    query(queries::WSO_AGE_GROUPS, &json!({ "wso": wso })).await
+    query(
+        queries::WSO_AGE_GROUPS,
+        &json!({ "wso": wso, "includeFederations": HIDDEN_FEDERATIONS }),
+    )
+    .await
 }
 
 pub(crate) async fn known_names(kind: NameKind, input: &str) -> Result<Vec<String>> {

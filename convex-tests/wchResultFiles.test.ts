@@ -178,6 +178,7 @@ describe('storedResults', () => {
         ...meet,
         name: 'Chloe Hinz',
         age: "Junior Women's 58kg",
+        wchBirthYear: 2009,
         bodyWeight: 57.1,
         snatch1: 35,
         snatch2: -38,

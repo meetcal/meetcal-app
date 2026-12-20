@@ -1,5 +1,5 @@
 import { isRecord } from '../../lib/json';
-import { QC_EVENTS_URL, SK_RESULTS_URL, type WchSource } from '../../lib/wch';
+import { NOVA_SCOTIA_SHEET, QC_EVENTS_URL, SK_RESULTS_URL, type WchSource } from '../../lib/wch';
 import { parseCsv } from '../lib/csv';
 import { parseHtml, type HTMLElement } from '../lib/html';
 import { sheetExportCsvByGid } from './wso/common';
@@ -27,10 +27,10 @@ export const BC_RESULTS_URL = 'https://bcweightlifting.ca/results';
 export const AB_ROOT_FOLDER_ID = '10gZnEjAd9CwmL4uYhnkpXQMLiREA46F9';
 export const MB_PAGE_API_URL = 'https://public-api.wordpress.com/wp/v2/sites/mbweightlifting.wordpress.com/pages?slug=competition-results&_fields=content';
 export const ON_RESULTS_URL = 'https://www.onweightlifting.ca/ontario-results';
-export const NS_RESULTS_CSV_URL = sheetExportCsvByGid('1hQjbbuP6mo2NP8YszTg8nF-cjYy3d-cVxfG6odT7Zj0', '622756617');
+export const NS_RESULTS_CSV_URL = sheetExportCsvByGid(NOVA_SCOTIA_SHEET, '622756617');
 export const MASTERS_RESULTS_URL = 'https://wchm.ca/results/';
 
-const driveDownloadUrl = (id: string) => `https://drive.google.com/uc?export=download&id=${id}`;
+export const driveDownloadUrl = (id: string) => `https://drive.google.com/uc?export=download&id=${id}`;
 export const driveViewUrl = (id: string) => `https://drive.google.com/file/d/${id}/view`;
 export const driveFolderUrl = (id: string) => `https://drive.google.com/embeddedfolderview?id=${id}`;
 

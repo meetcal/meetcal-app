@@ -32,6 +32,8 @@ export type Header = {
   sex?: number;
   born?: number;
   team?: number;
+  province?: number;
+  teamColumn: boolean;
   columns: Column[];
   unsigned: boolean;
   pounds: boolean;
@@ -137,7 +139,9 @@ export function headerAt(lines: readonly TableLine[], index: number): Header | n
   const body = label(BODY)?.x;
   const sex = label(SEX)?.x;
   const born = label(BORN)?.x;
-  const team = label(TEAM)?.x;
+  const teamHeader = label(TEAM);
+  const team = teamHeader?.x;
+  const province = label(/^(?:prov\.?|province)$/i)?.x;
   const unsigned =
     last.text.includes('/') ||
     line.some((c) => /^(?:p\.c\.|y o b|male\/female)$/i.test(c.text)) ||
@@ -154,6 +158,8 @@ export function headerAt(lines: readonly TableLine[], index: number): Header | n
     sex,
     born,
     team,
+    province,
+    teamColumn: /^(?:team|[ée]quipe)$/i.test(teamHeader?.text ?? ''),
     columns,
     unsigned,
     pounds: !!label(/\bLBS\b/i),
@@ -202,6 +208,7 @@ export function alignedHeader(line: TableLine, header: Header, tolerance: number
     category: header.body,
     body: header.team,
     team: header.born,
+    province: header.province !== undefined && header.province === header.team ? header.born : undefined,
     born: birth.x,
     rankPositions: header.rankPositions.map((x) => x + shift),
     snatchRankX: header.snatchRankX === undefined ? undefined : header.snatchRankX + shift,

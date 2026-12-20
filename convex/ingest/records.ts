@@ -6,6 +6,7 @@ import { classKey, normalizeAgeCategory, normalizeGender } from '../lib/normaliz
 import { clearedLifts, exceedsShrink, liftCount } from '../lib/shrinkGuard';
 import { recordHolder } from '../schema';
 import { recordWrite } from './hints';
+import { isRecordProvince } from '../lib/wsoSources';
 import { type UpsertOutcome, bySpellingOf, classArg, droppedClasses, groupKey, onePerKey } from './shared';
 
 type Holder = { name: string; date?: string; location?: string };
@@ -224,6 +225,7 @@ export const replaceWsoRecordSet = internalMutation({
   handler: async (ctx, { wso, rows, allowShrink }) => {
     if (!wso) throw new Error('wso is required');
     if (!rows.length) throw new Error(`refusing to replace ${wso} WSO records with an empty payload`);
+    if (rows.some((row) => row.wso !== wso)) throw new Error('cannot replace records for another region');
     const storedRows = await readAll(ctx.db.query('wso_records').withIndex('by_wso', (q) => q.eq('wso', wso)), WSO_RECORDS_MAX, 'WSO records');
     if (!allowShrink) {
       const incoming = new Map(rows.map((row) => [classKey(row), row]));
@@ -231,6 +233,17 @@ export const replaceWsoRecordSet = internalMutation({
       const dropped = [...stored.keys()].filter((key) => !incoming.has(key)).length;
       const storedLifts = [...stored.values()].reduce((sum, row) => sum + liftCount(row), 0);
       const cleared = [...stored].reduce((sum, [key, row]) => sum + (incoming.has(key) ? clearedLifts(row, incoming.get(key)!) : 0), 0);
+      if (isRecordProvince(wso)) {
+        if (stored.size !== storedRows.length) throw new Error(`refusing to overwrite duplicate stored ${wso} record classes`);
+        if (dropped || cleared) throw new Error(`refusing to lose ${dropped} ${wso} classes and ${cleared} published lifts`);
+        for (const [key, row] of stored) {
+          const next = incoming.get(key);
+          for (const field of ['snatchBy', 'cjBy', 'totalBy'] as const) {
+            const holder = row[field]?.name;
+            if (holder && holder !== 'Standard' && (!next?.[field] || next[field].name === 'Standard')) throw new Error(`refusing to remove the ${wso} ${field} holder for ${key}`);
+          }
+        }
+      }
       const rerun = `npx convex run scrapers/wsoRecords:run '{"only":["${wso}"],"allowShrink":true}' (add --prod for production)`;
       if (exceedsShrink(dropped, stored.size)) {
         throw new Error(`refusing to delete ${dropped} of ${wso}'s ${stored.size} WSO record classes (the source may be partly broken). If it really dropped them: ${rerun}`);

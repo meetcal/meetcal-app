@@ -1,16 +1,15 @@
-import { ONTARIO_MASTERS, ONTARIO_SENIORS, QC_EVENTS_URL, SK_RESULTS_URL } from '../../lib/wch';
+import { BC_RECORDS_URL, NOVA_SCOTIA_RECORDS, ONTARIO_MASTERS, ONTARIO_SENIORS, QC_EVENTS_URL, SK_RESULTS_URL } from '../../lib/wch';
 
 type DatedEdition = { title: string; date: string; evidence: string; hashes: string[] };
 
 const edition = (date: string, title: string, evidence: string, ...hashes: [string, ...string[]]): DatedEdition => ({ date, title, evidence, hashes });
 
-const NOVA_SCOTIA_RECORDS = 'https://nsweightlifting.ca/provincial-records/';
 const ALBERTA_RANKINGS = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQANNdom0Tcg8SnjQck6d2VCHBO07yaC9eR6szFPugmAAY_iRbaqbuOHAv4HhodWWKyYIr95AO5EAm7/pubhtml';
 
 export const SK_JUNIOR_2020 = edition('2020-12-30', '2020 Saskatchewan Junior Provincial Championships', SK_RESULTS_URL, '874187c740f6a265750d2699bc345d0b68a4b18432991692e132b02cd646fba7');
 
 export const WCH_EDITIONS: DatedEdition[] = [
-  edition('2008-01-19', '2008 Canadian Junior Championships', 'https://bcweightlifting.ca/records', '5434243d38619cb37acff58d93870d5beb763eddbe5226e3e2cb9d01497d9767'),
+  edition('2008-01-19', '2008 Canadian Junior Championships', BC_RECORDS_URL, '5434243d38619cb37acff58d93870d5beb763eddbe5226e3e2cb9d01497d9767'),
   edition(
     '2013-05-19',
     '2013 Canadian Senior Championships',

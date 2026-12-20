@@ -111,6 +111,8 @@ export function matchWindow(identity: Pick<MeetIdentity, 'date'> | null, title: 
 export const enoughMatched = (matched: number, asked: number) => matched >= MIN_MATCHED && matched >= Math.ceil(asked * MATCH_SHARE);
 
 export type StoredResult = {
+  wchProvince?: string;
+  wchBirthYear?: number;
   eventId: string;
   meet: string;
   date: string;
@@ -143,6 +145,8 @@ function storedResult(result: OwlcmsResult, meet: { eventId: string; meet: strin
     date: meet.date,
     name,
     age,
+    ...(result.province ? { wchProvince: result.province } : {}),
+    ...(result.born && result.born >= 1900 && result.born <= new Date(Date.now()).getUTCFullYear() ? { wchBirthYear: result.born } : {}),
     ...(result.snatchRank ? { snatchRank: result.snatchRank } : {}),
     bodyWeight: present(result.bodyWeight),
     snatch1: present(result.snatch1),
@@ -181,6 +185,10 @@ export function storedResults(results: readonly OwlcmsResult[], meet: { eventId:
   const byLifterAndAge = new Map<string, StoredResult>();
   for (const group of wchPerformanceGroups(rows, (r) => r.age)) {
     const row = group.reduce((kept, next) => (narrowerCategory(next.age, kept.age) ? next : kept));
+    for (const field of ['wchProvince', 'wchBirthYear'] as const) {
+      const known = new Set(group.map((entry) => entry[field]).filter((value) => value !== undefined));
+      if (known.size > 1) delete row[field];
+    }
     const key = JSON.stringify([normalizeName(row.name), row.age]);
     if (!byLifterAndAge.has(key)) byLifterAndAge.set(key, row);
   }

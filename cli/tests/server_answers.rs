@@ -44,6 +44,64 @@ fn record(federation: &str, gender: &str, age: &str, class: &str) -> Value {
 }
 
 #[test]
+fn regional_records_opt_into_provinces_without_adding_them_to_registrations() {
+    let (base_url, requests) = serve(vec![
+        text(json!(["Carolina", "Québec"])),
+        value(json!(["Carolina"])),
+        text(json!(["Senior"])),
+        text(json!([{
+            "wso":"Québec","age_category":"Senior","gender":"Women","weight_class":"86+",
+            "snatch_record":112.5,"cj_record":null,"total_record":null,"snatch_by":{"name":"Standard"}
+        }])),
+    ]);
+    for args in [
+        &["wsos", "--format", "json"][..],
+        &["wsos", "Québec", "--format", "json"],
+        &[
+            "wso-records",
+            "--wso",
+            "Québec",
+            "--age",
+            "Senior",
+            "--gender",
+            "Women",
+            "--format",
+            "json",
+        ],
+    ] {
+        let output = run(&base_url, args);
+        assert!(output.status.success(), "{output:?}");
+        let printed = String::from_utf8(output.stdout).unwrap();
+        if args[0] == "wso-records" {
+            assert!(
+                printed.contains("112.5") && printed.contains("Standard"),
+                "{printed}"
+            );
+        }
+    }
+    let bodies = request_bodies(&requests);
+    assert_eq!(bodies.len(), 4);
+    for (body, path) in bodies.iter().zip([
+        "reference:wsoList",
+        "reference:registrationWsos",
+        "reference:wsoAgeGroups",
+        "reference:wsoRecords",
+    ]) {
+        assert_eq!(body["path"], path);
+        if path == "reference:registrationWsos" {
+            assert!(body["args"].get("includeFederations").is_none());
+        } else {
+            assert!(
+                body["args"]["includeFederations"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("WCH"))
+            );
+        }
+    }
+}
+
+#[test]
 fn records_asks_the_server_for_one_table() {
     let (base_url, requests) = serve(vec![text(json!([
         record("USAW", "Women", "Senior", "71"),

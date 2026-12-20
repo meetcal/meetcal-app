@@ -4,7 +4,7 @@ use clap::Parser;
 use crate::{
     types::wso::WSORecord,
     utils::{
-        backend::{queries, query},
+        backend::{HIDDEN_FEDERATIONS, queries, query},
         format::{RecordRow, record_tables},
         names::{NameKind, not_found, wso_age_groups},
         output::{self, Report},
@@ -41,7 +41,7 @@ pub async fn run(args: WsoRecordsArgs) -> Result<()> {
     let gender = args.gender.label();
     let wso = args.wso;
 
-    let query_args = serde_json::json!({ "ageCategory": age, "gender": gender, "wso": wso });
+    let query_args = serde_json::json!({ "ageCategory": age, "gender": gender, "wso": wso, "includeFederations": HIDDEN_FEDERATIONS });
     let records: Vec<WSORecord> = query(queries::WSO_RECORDS, &query_args).await?;
     if records.is_empty() {
         let groups = wso_age_groups(&wso).await?;

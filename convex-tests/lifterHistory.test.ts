@@ -98,6 +98,22 @@ describe('one athlete’s results', () => {
   beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => undefined));
   afterEach(() => jest.restoreAllMocks());
 
+  it('offers an unlinked Canadian province only for consistent opted-in results and keeps birth years private', async () => {
+    const name = 'Taylor Johnson';
+    const canadian = result({ federation: 'WCH', wchProvince: 'Ontario', wchBirthYear: 1996 });
+    const another = result({ eventId: '200', federation: 'WCH' });
+    const ctx = fakeMutationCtx({ lifting_results: [canadian, another] });
+    const answer = await ask(ctx, { name, includeFederations: ['WCH'] });
+    expect(answer).toMatchObject({ kind: 'results', lifter: null, province: 'Ontario' });
+    expect(JSON.stringify(answer)).not.toContain('1996');
+    expect(await ask(ctx, { name })).toMatchObject({ kind: 'results', lifter: null, json: '[]' });
+    expect(await ask(ctx, { name })).not.toHaveProperty('province');
+    for (const change of [{ wchProvince: 'Alberta' }, { wchProvince: 'Québec' }, { age: "Open Women's 77kg" }, { wchBirthYear: 1981 }, { federation: 'USAW' }]) {
+      const ambiguous = fakeMutationCtx({ lifting_results: [canadian, { ...another, ...change }] });
+      expect(await ask(ambiguous, { name, includeFederations: ['WCH'] })).not.toHaveProperty('province');
+    }
+  });
+
   const twoLifters = (extra: Row[] = []) =>
     fakeMutationCtx({
       lifters: [lifter('20730', { birthYear: 1989, wso: 'Tennessee-Kentucky' }), lifter('24655', { gender: 'Women', birthYear: 2008, club: 'Barbell Club' })],

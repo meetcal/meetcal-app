@@ -64,8 +64,9 @@ describe('the arguments a continuation sends', () => {
     expect(await continueWith('results-bwl-sport80')?.(null)).toEqual({ federation: 'BWL' });
     expect(await continueWith('results-sport80')?.(null)).toEqual({ federation: 'USAW' });
     expect(await continueWith('wso-records')?.(['Ohio'])).toEqual({ only: ['Ohio'] });
+    expect(await continueWith('wch-province-records')?.(['Québec'])).toEqual({ only: ['Québec'] });
     expect(await continueWith('entries')?.(['Meet A'])).toEqual({ only: ['Meet A'] });
-    for (const job of ['wso-records', 'entries']) expect(await continueWith(job)?.(null)).toEqual({});
+    for (const job of ['wso-records', 'wch-province-records', 'entries']) expect(await continueWith(job)?.(null)).toEqual({});
     expect(continueWith('urlwatch')).toBeUndefined();
   });
 });

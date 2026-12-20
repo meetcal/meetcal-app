@@ -4,6 +4,7 @@ import type { Doc } from '../_generated/dataModel';
 import { normalizeName } from '../lib/names';
 import { isPlausibleResult } from '../lib/plausible';
 import { isValidIsoDate } from '../lib/validation';
+import { canadianRegion } from '../lib/wsoSources';
 import { readAll } from '../lib/boundedRead';
 import { exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuard';
 import { enoughMatched, MATCH_SAMPLE, MAX_FILE_ATTEMPTS, narrowerCategory, type MatchSample } from '../scrapers/parse/wchResults';
@@ -370,6 +371,8 @@ function validateRows(file: SettledFile, rows: Incoming[]) {
 }
 
 function validPerformance(row: Incoming): boolean {
+  if (row.wchProvince !== undefined && canadianRegion(row.wchProvince) !== row.wchProvince) return false;
+  if (row.wchBirthYear !== undefined && (!Number.isInteger(row.wchBirthYear) || row.wchBirthYear < 1900 || row.wchBirthYear > Number(row.date.slice(0, 4)))) return false;
   if (!RESULT_COLUMNS.every((field) => row[field] === undefined || Number.isFinite(row[field]))) return false;
   if (row.bodyWeight !== undefined && row.bodyWeight <= 0) return false;
   if (row.snatchBest === undefined || row.cjBest === undefined || row.total === undefined || row.snatchBest < 0 || row.cjBest < 0 || row.total < 0 || !isPlausibleResult(row))

@@ -19,6 +19,21 @@ const tableLine = (columns: number[], cells: Cell[]): TableLine => cells.map((te
 const pageLine = (text: string, y: number): PdfLine => ({ text, y, runs: [{ text, x: 20, end: 50 }] });
 
 describe('historical WCH results', () => {
+  it('reads a province only from an explicit province column or a field of provincial teams', () => {
+    const names = ['Ann Lee', 'Pat Roy', 'Lou Cross', 'Alex Snow'];
+    const affiliations = (label: string, teams: string[]) =>
+      rows([
+        ['Name', 'YOB', label, 'Gender', 'Weight CAT', 'BWT', 1, 2, 3, 'Best', 1, 2, 3, 'Best', 'TOTAL', 'RANK'],
+        ...teams.map((team, index) => [names[index] ?? '', 1985, team, 'F', 'S 55', 50, 30, 35, 35, 35, 40, 45, 45, 45, 80, index + 1]),
+      ]).map((row) => row.wchProvince);
+    expect(affiliations('Prov.', ['QC', 'AB', 'Other'])).toEqual(['Québec', 'Alberta', undefined]);
+    expect(affiliations('Team', ['Quebec', 'ON'])).toEqual(['Québec', 'Ontario']);
+    expect(affiliations('Équipe', ['QC-B', 'B-C', 'ON.', 'Guest'])).toEqual(['Québec', 'British Columbia', 'Ontario', undefined]);
+    expect(affiliations('Club', ['BC', 'ON'])).toEqual([undefined, undefined]);
+    expect(affiliations('Team', ['BC', 'Barbell Club'])).toEqual([undefined, undefined]);
+    expect(affiliations('Team', ['BC', 'British Columbia'])).toEqual([undefined, undefined]);
+  });
+
   it.each([
     ['Y 67', 'M', "Under 17 Men's 67kg"],
     ['J89', 'M', "Junior Men's 89kg"],

@@ -12,7 +12,7 @@ import { narrowedByAgeAndGender } from './referenceFilters';
 import { compareBytes, compareCollated, sortByWeightClass } from './sort';
 import { apiError } from './validation';
 import { classNamedIn, IWF_SENIOR_CLASSES_2026 } from './weightClass';
-import { isMaintainedWso } from './wsoSources';
+import { visibleRecordRegion } from './wsoSources';
 
 export type ApiRecordHolder = { name: string; date: string | null; location: string | null };
 
@@ -261,9 +261,9 @@ export async function clubNamesPage(ctx: QueryCtx, after: string | null): Promis
   return { clubs, after: last };
 }
 
-export async function computeWsoList(ctx: QueryCtx): Promise<string[]> {
+export async function computeWsoList(ctx: QueryCtx, include: FederationFilter = isShownByDefault): Promise<string[]> {
   const rows = await readAll(ctx.db.query('wso_records'), WSO_RECORDS_MAX, 'WSO records');
-  return distinctCollated(rows.map((r) => r.wso).filter(isMaintainedWso));
+  return distinctCollated([...new Set(rows.map((r) => r.wso))].filter((name) => visibleRecordRegion(name, include) === name));
 }
 
 export type WsoRecordRow = {
@@ -282,8 +282,9 @@ export type WsoRecordRow = {
 export const isWsoRecordRow = (item: unknown): item is WsoRecordRow =>
   isRecord(item) && typeof item.wso === 'string' && typeof item.age_category === 'string' && typeof item.gender === 'string' && typeof item.weight_class === 'string';
 
-export async function computeWsoRows(ctx: QueryCtx, wso: string): Promise<WsoRecordRow[]> {
-  if (!isMaintainedWso(wso)) return [];
+export async function computeWsoRows(ctx: QueryCtx, name: string, include: FederationFilter = isShownByDefault): Promise<WsoRecordRow[]> {
+  const wso = visibleRecordRegion(name, include);
+  if (!wso) return [];
   const rows = (
     await readAll(
       ctx.db

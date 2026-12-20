@@ -46,7 +46,7 @@ import {
 } from './lib/viewKeys';
 import { readFreshView, readViewAnyAge, readViewJsonAnyAge } from './lib/views';
 import { apiError, requireNonEmpty } from './lib/validation';
-import { isMaintainedWso } from './lib/wsoSources';
+import { visibleRecordRegion } from './lib/wsoSources';
 import { everyFederation, federationFilter, federationOfRow, includeFederationsArg, includesAnyHidden, type FederationFilter } from './lib/federations';
 
 const ifNoneMatch = v.optional(v.string());
@@ -192,10 +192,11 @@ export const nationalRankingsByYear = premiumQuery('reference:nationalRankingsBy
 });
 
 export const wsoList = premiumQuery('reference:wsoList', {
-  args: { ifNoneMatch },
+  args: { ifNoneMatch, includeFederations: includeFederationsArg },
   handler: async (ctx, args) => {
+    const include = federationFilter(args.includeFederations);
     const view = await readFreshView(ctx, REF_VIEWS.wso_list);
-    const wsos = view ? (await view.items(isString)).filter(isMaintainedWso) : await computeWsoList(ctx);
+    const wsos = view ? (await view.items(isString)).filter((name) => visibleRecordRegion(name, include) === name) : await computeWsoList(ctx, include);
     return revalidated(wsos, args.ifNoneMatch);
   },
 });
@@ -218,30 +219,33 @@ export const registrationWsos = premiumQuery('reference:registrationWsos', {
   },
 });
 
-async function wsoRows(ctx: QueryCtx, wso: string): Promise<WsoRecordRow[]> {
-  if (!isMaintainedWso(wso)) return [];
+async function wsoRows(ctx: QueryCtx, args: { wso: string; includeFederations?: string[] }): Promise<WsoRecordRow[]> {
+  const include = federationFilter(args.includeFederations);
+  const wso = visibleRecordRegion(args.wso, include);
+  if (!wso) return [];
   const view = await readFreshView(ctx, wsoKey(wso));
-  return view ? await view.items(isWsoRecordRow) : await computeWsoRows(ctx, wso);
+  return view ? await view.items(isWsoRecordRow) : await computeWsoRows(ctx, wso, include);
 }
 
 export const wsoAgeGroups = premiumQuery('reference:wsoAgeGroups', {
-  args: { wso: v.string(), ifNoneMatch },
+  args: { wso: v.string(), ifNoneMatch, includeFederations: includeFederationsArg },
   handler: async (ctx, args) => {
     requireNonEmpty('wso', args.wso);
-    return revalidated(ageGroupsOf(await wsoRows(ctx, args.wso)), args.ifNoneMatch);
+    return revalidated(ageGroupsOf(await wsoRows(ctx, args)), args.ifNoneMatch);
   },
 });
 
 export const wsoRecords = premiumQuery('reference:wsoRecords', {
   args: {
     wso: v.string(),
+    includeFederations: includeFederationsArg,
     ageCategory: v.optional(v.string()),
     gender: v.optional(v.string()),
     ifNoneMatch,
   },
   handler: async (ctx, args) => {
     requireNonEmpty('wso', args.wso);
-    const rows = await wsoRows(ctx, args.wso);
+    const rows = await wsoRows(ctx, args);
     return revalidated(filterWsoRows(rows, args.ageCategory, args.gender), args.ifNoneMatch);
   },
 });

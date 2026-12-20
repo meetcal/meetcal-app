@@ -45,9 +45,10 @@ type ResultValues = Pick<Doc<'lifting_results'>, (typeof RESULT_COLUMNS)[number]
 
 const sameResultValues = (a: ResultValues, b: ResultValues) => RESULT_COLUMNS.every((field) => a[field] === b[field]);
 
-type ResultEntry = ResultValues & Pick<Doc<'lifting_results'>, 'federation' | 'adaptive'>;
+type ResultEntry = ResultValues & Pick<Doc<'lifting_results'>, 'federation' | 'adaptive' | 'wchProvince' | 'wchBirthYear'>;
 
-export const sameResultEntry = (a: ResultEntry, b: ResultEntry) => sameResultValues(a, b) && a.federation === b.federation && a.adaptive === b.adaptive;
+export const sameResultEntry = (a: ResultEntry, b: ResultEntry) =>
+  sameResultValues(a, b) && a.federation === b.federation && a.adaptive === b.adaptive && a.wchProvince === b.wchProvince && a.wchBirthYear === b.wchBirthYear;
 
 export const SAME_EDITION_DAYS = 180;
 
@@ -106,7 +107,15 @@ function verifiedWeight(previous: number | undefined, incoming: number | undefin
 function keepVerifiedLifts(incoming: IncomingResult, previous: Doc<'lifting_results'>, replay?: CanadianReplay): IncomingResult {
   const plausible = isPlausibleResult(previous);
   const guarded = !!replay && plausible;
-  const result = { ...incoming, bodyWeight: verifiedWeight(previous.bodyWeight, incoming.bodyWeight, guarded) };
+  for (const field of ['wchProvince', 'wchBirthYear'] as const) {
+    if (previous[field] !== undefined && incoming[field] !== undefined && incoming[field] !== previous[field]) throw new Error('conflicting Canadian affiliation or birth year');
+  }
+  const result = {
+    ...incoming,
+    wchProvince: incoming.wchProvince ?? previous.wchProvince,
+    wchBirthYear: incoming.wchBirthYear ?? previous.wchBirthYear,
+    bodyWeight: verifiedWeight(previous.bodyWeight, incoming.bodyWeight, guarded),
+  };
   if (guarded && previous.total !== undefined && incoming.total !== previous.total) throw new Error('conflicting partial or complete Canadian totals');
   for (const lift of ['snatch', 'cj'] as const) {
     const bestField = `${lift}Best` as const;
