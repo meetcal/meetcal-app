@@ -225,8 +225,11 @@ function rowAt(line: TableLine, header: Header, tolerance: number): OwlcmsResult
   };
 }
 
+const FIRST_OWLCMS_YEAR = 2000;
+
 function calendarDay(year: string, month: string, day: string): string | null {
   const [y, m, d] = [Number(year), Number(month), Number(day)];
+  if (y < FIRST_OWLCMS_YEAR) return null;
   const [first, second] = m > 12 && d <= 12 ? [d, m] : [m, d];
   const when = new Date(Date.UTC(y, first - 1, second));
   if (when.getUTCFullYear() !== y || when.getUTCMonth() !== first - 1 || when.getUTCDate() !== second) return null;

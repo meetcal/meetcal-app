@@ -117,6 +117,7 @@ describe('owlcmsResults', () => {
     const dated = (text: string) => owlcmsResults([[{ text, x: 0 }], ...header], PDF_TOLERANCE).date;
     expect(dated('Start Time: 2019-30-03 09:00')).toBe('2019-03-30');
     expect(dated('Start Time: 2026-02-30 09:00')).toBeNull();
+    expect(dated('Start Time: 1899-12-30 00:00')).toBeNull();
     expect(dated('2026-05-15 - 2026-05-17')).toBe('2026-05-17');
   });
 
