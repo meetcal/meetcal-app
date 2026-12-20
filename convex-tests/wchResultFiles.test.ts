@@ -82,7 +82,22 @@ describe('meetTitle', () => {
     ['Québec Open II (Ouvert à tous & toutes) - Résultats Jeunesse Femmes', 'Québec Open II (Ouvert à tous & toutes)'],
     ['FHQ CLASSIQUE PROVINCIALE & Championnat Maîtres du Québec - Résultats Senior H & F Sinclair', 'FHQ CLASSIQUE PROVINCIALE & Championnat Maîtres du Québec'],
     ['Championnat Canadien Junior - Résultats Championnat Canadien Junior Hommes 6 essais', 'Championnat Canadien Junior'],
-    ['Senior Nationals 2025 - Results Book', 'Senior Nationals 2025 - Results Book'],
+    ['Senior Nationals 2025 - Results Book', 'Senior Nationals 2025'],
+    ['2024 Method Summer Classic Final Results Package', '2024 Method Summer Classic'],
+    ['Masters Provincials 2026 Results Package', 'Masters Provincials 2026'],
+    ['2024 Method Summer Classic Final Results Package.xls', '2024 Method Summer Classic'],
+    ['2025 Junior-Female-ResultsPackage', '2025 Junior'],
+    ['2025 Junior-Male-ResultsPackage', '2025 Junior'],
+    ['Results_Book__Junior Nationals 2026', 'Junior Nationals 2026'],
+    ['2025 Ogopogo Results Updated', '2025 Ogopogo'],
+    ['2025 Valhalla Open Results Package (1)', '2025 Valhalla Open'],
+    ['Semifinal Results', 'Semifinal'],
+    ['Québec open 1 (2025)', 'Québec open 1 (2025)'],
+    ['2022-Canadian-Invitational-Final', '2022 Canadian Invitational Final'],
+    ['valhalla-2022', 'valhalla 2022'],
+    ['valhalla-2022-results (3)', 'valhalla 2022'],
+    ['2025 Method Winter 2025_Open_2025-12-13_21h39_29', '2025 Method Winter 2025 Open'],
+    ['Final Results', 'Final Results'],
   ])('reads %s as %s', (title, meet) => {
     expect(meetTitle(title)).toBe(meet);
   });

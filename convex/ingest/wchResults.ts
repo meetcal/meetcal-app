@@ -182,3 +182,33 @@ export const settleWchResultFile = internalMutation({
     return { deleted, status: file.status };
   },
 });
+
+export const WCH_FORGET_PAGE = 100;
+
+export const wchResultFileUrls = internalQuery({
+  args: {},
+  handler: async (ctx): Promise<string[]> => (await ctx.db.query('wch_result_files').take(WCH_FORGET_PAGE)).map((file) => file.url),
+});
+
+export const forgetWchResultFile = internalMutation({
+  args: { url: v.string() },
+  handler: async (ctx, { url }): Promise<{ deleted: number }> => {
+    const entry = await ledgerEntry(ctx, url);
+    if (entry === null) return { deleted: 0 };
+    const deleted = await deleteDropped(ctx, keysOf(entry));
+    await ctx.db.delete(entry._id);
+    return { deleted };
+  },
+});
+
+export const deleteUnlistedWchResults = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<{ deleted: number }> => {
+    if ((await ctx.db.query('wch_result_files').first()) !== null) throw new Error('the ledger still lists files: forget them before deleting the WCH results none lists');
+    const rows = await ctx.db
+      .query('lifting_results')
+      .withIndex('by_federation_age_and_date', (q) => q.eq('federation', WCH_FEDERATION))
+      .take(WCH_FORGET_PAGE);
+    return { deleted: await deleteResultRows(ctx, rows) };
+  },
+});
