@@ -111,12 +111,12 @@ export const wchFileContext = internalQuery({
     url: v.string(),
     source: v.string(),
     contentHash: v.string(),
-    eventId: v.union(v.string(), v.null()),
+    identity: v.union(v.object({ eventId: v.string(), meet: v.string(), date: v.string() }), v.null()),
     results: v.array(fileResult),
     sample: v.array(v.object({ nameKey: v.string(), age: v.string(), total: v.number() })),
     window: v.union(v.object({ from: v.string(), to: v.string() }), v.null()),
   },
-  handler: async (ctx, { url, source, contentHash, eventId, results, sample, window }) => {
+  handler: async (ctx, { url, source, contentHash, identity, results, sample, window }) => {
     if (sample.length > MATCH_SAMPLE) throw new Error(`at most ${MATCH_SAMPLE} lifters a match, got ${sample.length}`);
     const sameBytes = await readAll(
       ctx.db.query('wch_result_files').withIndex('by_contentHash', (q) => q.eq('contentHash', contentHash)),
@@ -125,7 +125,8 @@ export const wchFileContext = internalQuery({
     );
     const mirrorOf = sameBytes.find((file) => file.url !== url && file.status === 'stored')?.url ?? null;
     const matched = window === null ? null : await eventOfLifters(ctx, sample, window.from, window.to);
-    const event = mirrorOf === null ? (matched ?? (eventId === null ? null : await eventOfSiblings(ctx, url, eventId))) : null;
+    const known = matched ?? (identity === null ? null : ((await eventOfSiblings(ctx, url, identity.eventId)) ?? identity));
+    const event = mirrorOf === null ? known : null;
     const settled: SettledKeys =
       event === null
         ? { url, source, status: mirrorOf === null ? 'unreadable' : 'mirror', eventId: null, meet: null, results: [] }

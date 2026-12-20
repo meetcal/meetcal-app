@@ -66,9 +66,11 @@ function inflatedWithin(packed: Uint8Array, path: string): Uint8Array {
     size += chunk.length;
     if (size <= MAX_UNPACKED_BYTES) chunks.push(chunk);
   };
-  for (let at = 0; at < packed.length && size <= MAX_UNPACKED_BYTES; at += INFLATE_STEP_BYTES) {
+  let at = 0;
+  do {
     inflater.push(packed.subarray(at, at + INFLATE_STEP_BYTES), at + INFLATE_STEP_BYTES >= packed.length);
-  }
+    at += INFLATE_STEP_BYTES;
+  } while (at < packed.length && size <= MAX_UNPACKED_BYTES && !inflater.err);
   if (size > MAX_UNPACKED_BYTES) throw new Error(`xlsx part ${path} unpacks to over ${MAX_UNPACKED_BYTES} bytes`);
   if (inflater.err) throw new Error(`xlsx part ${path} is damaged: ${inflater.msg}`);
   const out = new Uint8Array(size);

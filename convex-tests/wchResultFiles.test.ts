@@ -200,13 +200,13 @@ type ContextArgs = {
   url: string;
   source: string;
   contentHash: string;
-  eventId: string | null;
+  identity: Known;
   results: { name: string; age: string }[];
   sample: { nameKey: string; age: string; total: number }[];
   window: { from: string; to: string } | null;
 };
 const context = handlerOf<ContextArgs, { mirrorOf: string | null; event: Known; refusal: string | null }>(wchFileContext);
-const ask = (args: Partial<ContextArgs>): ContextArgs => ({ url: URL_B, source: 'bc', contentHash: 'other', eventId: null, results: [], sample: [], window: null, ...args });
+const ask = (args: Partial<ContextArgs>): ContextArgs => ({ url: URL_B, source: 'bc', contentHash: 'other', identity: null, results: [], sample: [], window: null, ...args });
 
 const EVENT = 'wch-20260412-00000001';
 const URL_A = 'https://bcweightlifting.ca/spring-women.pdf';
@@ -290,13 +290,28 @@ describe('wchFileContext', () => {
     const { db } = fakeDb();
     await settle({ db }, { file: storedFile(URL_A, ['Ann Lee'], { meet: 'Spring Open (BC)' }) });
     const known = { eventId: EVENT, meet: 'Spring Open (BC)', date: '2026-04-12' };
-    expect(await context({ db }, ask({ contentHash: `hash-${URL_A}`, eventId: EVENT }))).toEqual({ mirrorOf: URL_A, event: null, refusal: null });
-    expect(await context({ db }, ask({ url: URL_A, contentHash: `hash-${URL_A}`, eventId: EVENT, results: [{ name: 'Ann Lee', age: "Open Women's 58kg" }] }))).toEqual({
+    const identity = { eventId: EVENT, meet: 'Spring Open', date: '2026-04-12' };
+    expect(await context({ db }, ask({ contentHash: `hash-${URL_A}`, identity }))).toEqual({ mirrorOf: URL_A, event: null, refusal: null });
+    expect(await context({ db }, ask({ url: URL_A, contentHash: `hash-${URL_A}`, identity, results: [{ name: 'Ann Lee', age: "Open Women's 58kg" }] }))).toEqual({
       mirrorOf: null,
       event: known,
       refusal: null,
     });
-    expect(await context({ db }, ask({ eventId: 'wch-20260101-00000000' }))).toEqual({ mirrorOf: null, event: null, refusal: null });
+    const fresh = { eventId: 'wch-20260101-00000000', meet: 'New Year Open', date: '2026-01-01' };
+    expect(await context({ db }, ask({ identity: fresh }))).toEqual({ mirrorOf: null, event: fresh, refusal: null });
+    expect(await context({ db }, ask({}))).toEqual({ mirrorOf: null, event: null, refusal: null });
+  });
+
+  it('checks a re-read against the event it will be stored under, even when no lifter matches and its own last read failed', async () => {
+    const all = names(20);
+    const { db } = fakeDb({ lifting_results: all.map(resultRow) });
+    await settle({ db }, { file: storedFile(URL_A, all) });
+    await settle({ db }, { file: { ...storedFile(URL_A, []), status: 'failed', eventId: null, meet: null, contentHash: null, error: 'HTTP 503' } });
+    const results = all.map((name) => ({ name, age: "Open Women's 58kg" }));
+    const changedTotals = all.map((name) => ({ nameKey: name.toLowerCase(), age: "Open Women's 58kg", total: 999 })).slice(0, MATCH_SAMPLE);
+    const identity = { eventId: EVENT, meet: '2026 Spring Open', date: '2026-04-12' };
+    const answer = await context({ db }, ask({ url: URL_A, identity, results, sample: changedTotals, window: { from: '2026-03-29', to: '2026-04-26' } }));
+    expect(answer).toEqual({ mirrorOf: null, event: identity, refusal: null });
   });
 
   const stored = (name: string, total: number, extra: Record<string, unknown> = {}) => ({ ...resultRow(name), total, ...extra });
@@ -306,7 +321,7 @@ describe('wchFileContext', () => {
 
   it('finds the stored meet that holds enough of the file’s lifters with the same category and total', async () => {
     const { db } = fakeDb({ lifting_results: lifters.map(({ name, total }) => stored(name, total)) });
-    const answer = await context({ db }, ask({ sample: sampleOf(lifters), window: yearWindow, eventId: 'wch-20260000-ffffffff' }));
+    const answer = await context({ db }, ask({ sample: sampleOf(lifters), window: yearWindow, identity: { eventId: 'wch-20260000-ffffffff', meet: 'Spring Open', date: '2026-06-30' } }));
     expect(answer.event).toEqual({ eventId: EVENT, meet: '2026 Spring Open', date: '2026-04-12' });
   });
 

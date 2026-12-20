@@ -118,7 +118,7 @@ async function syncFile(ctx: ActionCtx, budget: RunBudget, file: ResultFile, fir
     url: file.url,
     source: file.source,
     contentHash,
-    eventId: identity?.eventId ?? null,
+    identity: identity === null ? null : { eventId: identity.eventId, meet: identity.title, date: identity.date },
     results: draft.map((row) => ({ name: row.name, age: row.age })),
     sample: matchSample(draft),
     window: matchWindow(identity, meetTitle(file.title)),
@@ -128,7 +128,7 @@ async function syncFile(ctx: ActionCtx, budget: RunBudget, file: ResultFile, fir
     await settle(ctx, { ...emptyFile(file), contentHash, status: 'mirror', error: `same file as ${context.mirrorOf}` }, allowShrink);
     return { stored: false };
   }
-  const event = context.event ?? (identity === null ? null : { eventId: identity.eventId, meet: identity.title, date: identity.date });
+  const event = context.event;
   if (event === null) {
     const error = 'neither the file nor its listing dates the meet, and no stored meet holds its lifters';
     await settle(ctx, { ...emptyFile(file), contentHash, status: 'unreadable', error }, allowShrink);

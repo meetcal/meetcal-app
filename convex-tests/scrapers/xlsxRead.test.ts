@@ -1,5 +1,6 @@
 import { deflateRawSync } from 'node:zlib';
-import { deflateRaw } from 'pako';
+import { randomBytes } from 'node:crypto';
+import { deflateRaw, Inflate } from 'pako';
 import { MAX_UNPACKED_BYTES, readWorkbook } from '../../convex/scrapers/lib/xlsxRead';
 
 type Part = { path: string; text?: string; packed?: Uint8Array };
@@ -63,13 +64,23 @@ describe('readWorkbook', () => {
     expect(readWorkbook(bytes)).toEqual([{ name: 'Results', rows: [['Total', 112]] }]);
   });
 
-  it('stops unpacking a part once it passes the size limit', () => {
-    const bomb = new Uint8Array(deflateRawSync(new Uint8Array(MAX_UNPACKED_BYTES + 1)));
+  it('stops unpacking a part once it passes the size limit, without reading the rest of it', () => {
+    const tail = randomBytes(1024 * 1024);
+    const bomb = new Uint8Array(deflateRawSync(Buffer.concat([Buffer.alloc(MAX_UNPACKED_BYTES + 1), tail])));
     const bytes = zip([
       { path: 'xl/workbook.xml', packed: bomb },
       { path: 'xl/_rels/workbook.xml.rels', text: RELS },
     ]);
+    const pushes = jest.spyOn(Inflate.prototype, 'push');
     expect(() => readWorkbook(bytes)).toThrow(`xlsx part xl/workbook.xml unpacks to over ${MAX_UNPACKED_BYTES} bytes`);
+    const fed = pushes.mock.calls.reduce((sum, [chunk]) => sum + (chunk instanceof Uint8Array ? chunk.length : 0), 0);
+    expect(fed).toBeLessThan(bomb.length / 4);
+    pushes.mockRestore();
+  });
+
+  it('names an empty compressed part as damaged', () => {
+    const bytes = zip([{ path: 'xl/workbook.xml', packed: new Uint8Array(0) }]);
+    expect(() => readWorkbook(bytes)).toThrow('xlsx part xl/workbook.xml is damaged');
   });
 
   it('names a part whose compressed bytes are damaged', () => {

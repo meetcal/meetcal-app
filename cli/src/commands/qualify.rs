@@ -111,6 +111,12 @@ pub(crate) struct Target {
     pub(crate) retired: Option<String>,
 }
 
+fn usa_results(rows: Vec<LiftingResults>) -> Vec<LiftingResults> {
+    rows.into_iter()
+        .filter(|row| !is_hidden_federation(&row.federation))
+        .collect()
+}
+
 pub async fn run(args: QualifyArgs) -> Result<()> {
     let (athlete, standards, totals) = tokio::try_join!(
         history(&args.name, &args.pick),
@@ -120,11 +126,7 @@ pub async fn run(args: QualifyArgs) -> Result<()> {
     if athlete.rows.is_empty() {
         bail!("No results found for athlete \"{}\"", args.name);
     }
-    let rows: Vec<LiftingResults> = athlete
-        .rows
-        .into_iter()
-        .filter(|row| !is_hidden_federation(&row.federation))
-        .collect();
+    let rows = usa_results(athlete.rows);
     let Some(latest) = chronological(&rows).last().copied() else {
         bail!(
             "\"{}\" has no USA Weightlifting results: qualify checks USAW standards and qualifying totals",
@@ -492,6 +494,34 @@ mod tests {
             bests_within(&rows, "2025-10-12", class_limit("85")),
             (130.0, 163.0, 290.0)
         );
+    }
+
+    #[test]
+    fn the_latest_division_comes_from_usa_results_and_none_are_left_of_a_canadian_lifter() {
+        use crate::utils::stats::tests::row;
+        let result = |date: &str, age: &str, federation: &str| {
+            let mut lift = row(
+                "Ada",
+                date,
+                "M",
+                age,
+                80.0,
+                [100.0, 0.0, 0.0],
+                [120.0, 0.0, 0.0],
+            );
+            lift.federation = federation.into();
+            lift
+        };
+        let mixed = usa_results(vec![
+            result("2026-01-10", "Junior Men's 81kg", "USAW"),
+            result("2026-06-01", "Senior Men's 89kg", "WCH"),
+            result("2026-07-01", "Senior Men's 96kg", "BWL"),
+        ]);
+        assert_eq!(
+            chronological(&mixed).last().map(|row| row.age.as_str()),
+            Some("Junior Men's 81kg")
+        );
+        assert!(usa_results(vec![result("2026-06-01", "Senior Men's 89kg", "WCH")]).is_empty());
     }
 
     #[test]
