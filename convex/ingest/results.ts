@@ -6,6 +6,8 @@ import { EVENT_RESULTS_MAX, MEMBER_REGISTRATIONS_MAX, readAll } from '../lib/bou
 import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { writeHistories } from '../lib/history';
+import { isPlausibleResult } from '../lib/plausible';
+import { WCH_FEDERATION } from '../lib/wch';
 import { normalizeFederation } from '../lib/normalize';
 import { sourceIdOf, sport80FederationArg } from '../lib/sport80Sites';
 import { daysBetween } from '../lib/dates';
@@ -83,76 +85,108 @@ function pickStored(rows: readonly Doc<'lifting_results'>[], name: string): Doc<
 export const upsertLiftingResults = internalMutation({
   args: { rows: v.array(liftingResult), allowShrink: v.optional(v.boolean()) },
   handler: async (ctx, { rows, allowShrink }) => {
-    const events = new Map<string, Map<string, Doc<'lifting_results'>[]>>();
-    const storedUnder = async (row: (typeof rows)[number]) => {
-      let byKey = events.get(row.eventId);
-      if (!byKey) {
-        byKey = await eventResultsByKey(ctx, row.eventId);
-        events.set(row.eventId, byKey);
-      }
-      const key = resultKey(row);
-      return { byKey, key, matches: sameEditionRows(byKey.get(key) ?? [], row) };
-    };
-    if (!allowShrink) {
-      const updates = [];
-      for (const row of rows) {
-        const { matches } = await storedUnder(row);
-        if (matches.length) updates.push({ stored: pickStored(matches, row.name), next: row });
-      }
-      const emptied = clearedColumns(updates);
-      if (emptied.length) {
-        throw new Error(
-          `refusing to clear ${emptied.join(', ')} on most of ${updates.length} stored results (a source column renamed?). ` +
-            `If the source really cleared them, rerun its sync with '{"allowShrink":true}'`,
-        );
-      }
-    }
-    const hints: WriteHint[] = [];
-    let inserted = 0;
-    let updated = 0;
-    let unchanged = 0;
-    let duplicates = 0;
-    for (const row of rows) {
-      const { legacyId: _legacy, nameKey: _key, ...fields } = row;
-      const doc = {
-        ...fields,
-        federation: fields.federation === undefined ? undefined : normalizeFederation(fields.federation),
-        nameKey: normalizeName(row.name),
-      };
-      const { byKey, key, matches } = await storedUnder(row);
-      const otherEditions = (byKey.get(key) ?? []).filter((stored) => !matches.includes(stored));
-      if (matches.length === 0) {
-        const _id = await ctx.db.insert('lifting_results', doc);
-        byKey.set(key, [...otherEditions, { ...doc, _id, _creationTime: Date.now() }]);
-        inserted += 1;
-        hints.push(...resultHints(doc));
-        continue;
-      }
-      const existing = pickStored(matches, row.name);
-      for (const copy of matches) {
-        if (copy === existing) continue;
-        hints.push(...resultHints(copy));
-        await ctx.db.delete(copy._id);
-        duplicates += 1;
-      }
-      const { _id, _creationTime, legacyId, lifterId, lifterMatch, soleLifterId, ...sourceValues } = existing;
-      byKey.set(key, [...otherEditions, { ...doc, legacyId, lifterId, lifterMatch, soleLifterId, _id, _creationTime }]);
-      if (sameValues(sourceValues, doc)) {
-        unchanged += 1;
-        continue;
-      }
-      hints.push(...resultHints(existing));
-      await ctx.db.replace(_id, { ...doc, legacyId, lifterId, lifterMatch, soleLifterId });
-      updated += 1;
-      hints.push(...resultHints(doc));
-    }
-    if (hints.length > 0) {
-      await writeHistories(ctx, athleteKeys(hints));
-      await recordWrite(ctx, 'lifting_results', hints);
-    }
-    return { inserted, updated, unchanged, duplicates };
+    return await writeResults(ctx, rows, allowShrink);
   },
 });
+
+type IncomingResult = Infer<typeof liftingResult>;
+
+function keepVerifiedLifts(incoming: IncomingResult, previous: Doc<'lifting_results'>): IncomingResult {
+  const result = { ...incoming, bodyWeight: incoming.bodyWeight ?? previous.bodyWeight };
+  const plausible = isPlausibleResult(previous);
+  for (const lift of ['snatch', 'cj'] as const) {
+    const best = incoming[`${lift}Best`];
+    for (const number of [1, 2, 3] as const) {
+      const field = `${lift}${number}` as const;
+      if (incoming[field] !== undefined || previous[field] === undefined) continue;
+      if (previous[`${lift}Best`] !== best) {
+        if (!plausible || (previous.total === 0 && incoming.total === 0 && !best)) continue;
+        throw new Error('conflicting partial Canadian result would clear a recorded attempt');
+      }
+      if (previous[field] > (best ?? 0)) continue;
+      if (isPlausibleResult({ ...result, [field]: previous[field] })) result[field] = previous[field];
+    }
+  }
+  return result;
+}
+
+export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], allowShrink = false, hints: WriteHint[] = []) {
+  const events = new Map<string, Map<string, Doc<'lifting_results'>[]>>();
+  const storedUnder = async (row: (typeof rows)[number]) => {
+    let byKey = events.get(row.eventId);
+    if (!byKey) {
+      byKey = await eventResultsByKey(ctx, row.eventId);
+      events.set(row.eventId, byKey);
+    }
+    const key = resultKey(row);
+    const matches = sameEditionRows(byKey.get(key) ?? [], row);
+    if (row.federation !== WCH_FEDERATION) return { byKey, key, matches };
+    const canadian = matches.filter((stored) => stored.federation === WCH_FEDERATION);
+    if (canadian.length > 1) throw new Error('multiple Canadian results share a lifter and category');
+    return { byKey, key, matches: canadian };
+  };
+  const prepared = [];
+  if (!allowShrink) {
+    const updates = [];
+    for (const row of rows) {
+      const { matches } = await storedUnder(row);
+      const stored = matches.length ? pickStored(matches, row.name) : null;
+      const next = stored && row.federation === WCH_FEDERATION ? keepVerifiedLifts(row, stored) : row;
+      if (stored) updates.push({ stored, next });
+      prepared.push(next);
+    }
+    const emptied = clearedColumns(updates);
+    if (emptied.length) {
+      throw new Error(
+        `refusing to clear ${emptied.join(', ')} on most of ${updates.length} stored results (a source column renamed?). ` +
+          `If the source really cleared them, rerun its sync with '{"allowShrink":true}'`,
+      );
+    }
+  }
+  let inserted = 0;
+  let updated = 0;
+  let unchanged = 0;
+  let duplicates = 0;
+  for (const row of allowShrink ? rows : prepared) {
+    const { legacyId: _legacy, nameKey: _key, ...fields } = row;
+    const doc = {
+      ...fields,
+      federation: fields.federation === undefined ? undefined : normalizeFederation(fields.federation),
+      nameKey: normalizeName(row.name),
+    };
+    const { byKey, key, matches } = await storedUnder(row);
+    const otherEditions = (byKey.get(key) ?? []).filter((stored) => !matches.includes(stored));
+    if (matches.length === 0) {
+      const _id = await ctx.db.insert('lifting_results', doc);
+      byKey.set(key, [...otherEditions, { ...doc, _id, _creationTime: Date.now() }]);
+      inserted += 1;
+      hints.push(...resultHints(doc));
+      continue;
+    }
+    const existing = pickStored(matches, row.name);
+    for (const copy of matches) {
+      if (copy === existing) continue;
+      hints.push(...resultHints(copy));
+      await ctx.db.delete(copy._id);
+      duplicates += 1;
+    }
+    const { _id, _creationTime, legacyId, lifterId, lifterMatch, soleLifterId, ...sourceValues } = existing;
+    byKey.set(key, [...otherEditions, { ...doc, legacyId, lifterId, lifterMatch, soleLifterId, _id, _creationTime }]);
+    if (sameValues(sourceValues, doc)) {
+      unchanged += 1;
+      continue;
+    }
+    hints.push(...resultHints(existing));
+    await ctx.db.replace(_id, { ...doc, legacyId, lifterId, lifterMatch, soleLifterId });
+    updated += 1;
+    hints.push(...resultHints(doc));
+  }
+  if (hints.length > 0) {
+    await writeHistories(ctx, athleteKeys(hints));
+    await recordWrite(ctx, 'lifting_results', hints);
+  }
+  return { inserted, updated, unchanged, duplicates };
+}
 
 function sameValues(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);

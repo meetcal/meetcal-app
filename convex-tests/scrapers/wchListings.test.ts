@@ -101,7 +101,7 @@ describe('Google Drive links', () => {
   it("reads a file's format from its Drive page title", () => {
     expect(driveViewFormat(driveView('finalPackage_Total_2022-02-07_07h33_16.xlsx'))).toBe('xlsx');
     expect(driveViewFormat(driveView('2023 Canadian Senior.PDF'))).toBe('pdf');
-    expect(driveViewFormat(driveView('Kilostalk Youth-Junior Comp_finalPackage_Open_2023-11-05_12h16;46.xls'))).toBeNull();
+    expect(driveViewFormat(driveView('Kilostalk Youth-Junior Comp_finalPackage_Open_2023-11-05_12h16;46.xls'))).toBe('xls');
     expect(driveViewFormat('<title>Google Drive - Page Not Found</title>')).toBeNull();
   });
 });
@@ -161,20 +161,21 @@ describe('Alberta Weightlifting (public Google Drive folder)', () => {
     expect(dated[0]?.title).toBe('2025 Junior Female ResultsPackage');
   });
 
-  it('skips the old .xls workbooks', () => {
+  it('keeps the legacy Excel workbooks', () => {
     expect(parseDriveFolder(AB_2021).map(({ mimeType }) => mimeType)).toEqual(Array(5).fill('application/vnd.ms-excel'));
-    expect(driveFolderFiles('ab', parseDriveFolder(AB_2021), '2021')).toEqual([]);
+    expect(driveFolderFiles('ab', parseDriveFolder(AB_2021), '2021').map((file) => file.format)).toEqual(Array(5).fill('xls'));
   });
 });
 
 describe('Saskatchewan Weightlifting (saskweightlifting.com)', () => {
   const { files, driveFiles } = parseSkResults(SK_RESULTS);
 
-  it('lists the PDFs and xlsx files of every season, skipping Sheets, Docs and .xls', () => {
-    expect(files).toHaveLength(43);
+  it('lists PDFs, public Sheets exports and workbooks of every season, skipping word processing documents', () => {
+    expect(files).toHaveLength(85);
     expect(files[0]).toEqual({ source: 'sk', url: 'https://www.saskweightlifting.com/s/ChalknAwe2026.pdf', title: '2026 Chalk N Awe Meet', date: null, format: 'pdf' });
-    expect(files.filter(({ format }) => format === 'xlsx')).toHaveLength(6);
-    expect(files.some(({ url }) => url.includes('docs.google.com') || url.endsWith('.xls'))).toBe(false);
+    expect(files.filter(({ format }) => format === 'xlsx')).toHaveLength(46);
+    expect(files.filter(({ format }) => format === 'xls')).toHaveLength(2);
+    expect(files.filter(({ url }) => url.includes('docs.google.com/spreadsheets/') && (url.endsWith('/export?format=xlsx') || url.endsWith('/pub?output=xlsx')))).toHaveLength(40);
     expect(files.find(({ url }) => url.includes('CCSR_2019_6essais'))).toEqual({
       source: 'sk',
       url: 'http://www.fedhaltero.qc.ca/wp-content/uploads/2019/05/CCSR_2019_6essais.pdf',
@@ -238,8 +239,8 @@ describe('Ontario Weightlifting (onweightlifting.ca)', () => {
     expect(files).toHaveLength(17);
     expect(files[0]).toEqual({ source: 'on', url: drive('1ZKPkdZbaRJiUZkPHhND76lIGd04QjlKu'), title: '2026 Ontario Juvenile Youth Junior Championships', date: '2026-12-05', format: 'pdf' });
     expect(files.find(({ date }) => date === '2025-04-19')?.title).toBe('2025 Ontario Masters Championships');
-    expect(files.find(({ title }) => title === 'Virtual Test Event')?.date).toBe('2021-03-07');
-    expect(files.find(({ title }) => title === 'Mistletoe Challenge - Scarborough, ON')?.date).toBeNull();
+    expect(files.find(({ title }) => title === '2021 Virtual Test Event')?.date).toBe('2021-03-07');
+    expect(files.find(({ title }) => title.endsWith('Mistletoe Challenge - Scarborough, ON'))?.date).toBeNull();
   });
 
   it('keeps direct PDF links and skips the rankings', () => {
@@ -255,13 +256,14 @@ describe('Ontario Weightlifting (onweightlifting.ca)', () => {
 });
 
 describe('Fédération d’haltérophilie du Québec (fedhaltero.qc.ca)', () => {
-  it('keeps result files and leaves out start lists, schedules, rankings, .xls, .docx and broken links', () => {
+  it('keeps result files and leaves out start lists, schedules, rankings, .docx and broken links', () => {
     expect(parseQcEvents(QC_EVENTS).map(({ title, date, format, url }) => [title, date, format, url.split('/').at(-1)])).toEqual([
       ['Championnats Sénior & Master du Québec', '2021-11-06', 'pdf', 'R____sultats_Hommes.pdf'],
       ['Championnats Sénior & Master du Québec', '2021-11-06', 'pdf', 'R____sultats_Femmes.pdf'],
       ['FXV Invitation', '2022-09-17', 'pdf', 'Resultat_FXV_Invitation_Club_Atlas_17_09_2022.pdf'],
       ['La coupe des montagnes 2022', '2022-10-01', 'pdf', 'Resulats_de_la_coupe_des_montagne_Husky_01_10_2022.pdf'],
       ['Québec open 1 (2025)', '2025-08-23', 'xlsx', 'Final_2025_08_24_21h17_32.xlsx'],
+      ['Coupe des Montagnes 2025', '2025-09-13', 'xls', 'R____sultats_Coupe_des_Montagnes_2025.xls'],
       ["Fall challenge/ Défi d'automne (CrossFit de l'Ouest)", '2025-09-28', 'xlsx', '526_Fall_Challenge_2025___Results_women.xlsx'],
       ["Fall challenge/ Défi d'automne (CrossFit de l'Ouest)", '2025-09-28', 'xlsx', '526_Fall_Challenge_2025___Results_Men.xlsx'],
       ['Championnat Sénior du Québec 2025', '2025-12-06', 'pdf', 'R____sultats_6_essais_femmes_et_hommes___Champ._SR_du_QC_06_12_25.pdf'],
@@ -306,7 +308,7 @@ describe('listFiles', () => {
   const titlesAndDates = (files: ResultFile[]) => files.every(({ title, date }) => title.trim() !== '' && (date === null || /^\d{4}-\d{2}-\d{2}$/.test(date)));
 
   it('names every source', () => {
-    expect([...WCH_SOURCES].sort()).toEqual(['ab', 'bc', 'masters', 'mb', 'ns', 'on', 'qc', 'sk']);
+    expect([...WCH_SOURCES].sort()).toEqual(['ab', 'bc', 'clubChallenge', 'masters', 'mb', 'national', 'ns', 'on', 'ontarioArchive', 'qc', 'sk']);
   });
 
   it('reads BC meet pages one at a time, pausing before each, and lists a file shared by two pages once', async () => {
@@ -333,7 +335,7 @@ describe('listFiles', () => {
     });
     const files = await listFiles('ab', fetchText);
     expect(fetched).toHaveLength(4);
-    expect(files).toHaveLength(8);
+    expect(files).toHaveLength(13);
     expect(files[0]?.title).toBe('Other Comps without Dedicated Files');
     expect(titlesAndDates(files)).toBe(true);
   });
@@ -352,8 +354,8 @@ describe('listFiles', () => {
     const { fetchText, fetched } = fakeFetcher({ [SK_RESULTS_URL]: SK_RESULTS, ...views });
     const files = await listFiles('sk', fetchText);
     expect(fetched).toHaveLength(1 + driveFiles.length);
-    expect(files).toHaveLength(43 + 8);
-    expect(files.at(-1)).toEqual({ source: 'sk', url: drive(driveFiles[16]?.id ?? ''), title: driveFiles[16]?.title, date: driveFiles[16]?.date, format: 'xlsx' });
+    expect(files).toHaveLength(85 + 17);
+    expect(files.at(-1)).toEqual({ source: 'sk', url: drive(driveFiles[17]?.id ?? ''), title: driveFiles[17]?.title, date: driveFiles[17]?.date, format: 'xls' });
   });
 
   it('reads the single-page sources', async () => {
@@ -371,7 +373,7 @@ describe('listFiles', () => {
       expect(files.every((file) => file.source === source)).toBe(true);
       counts[source] = files.length;
     }
-    expect(counts).toEqual({ mb: 18, on: 17, qc: 9, ns: 11, masters: 6 });
+    expect(counts).toEqual({ mb: 18, on: 17, qc: 10, ns: 11, masters: 6 });
   });
 
   it('fails when a listing parses to nothing or cannot be fetched', async () => {

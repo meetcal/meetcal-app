@@ -1,3 +1,5 @@
+import { WCHM_HOME } from './wchMastersTotals';
+import { WCH_STANDARDS_PAGE } from './wchStandards';
 import { parseHtml, unescapeHtml } from '../lib/html';
 
 export type WatchedPage = { name: string; url: string; selector: string; pdfLinks?: boolean };
@@ -33,15 +35,14 @@ export const WATCHED_PAGES: WatchedPage[] = [
   },
   {
     name: 'Weightlifting Canada Qualifying Standards for International Events',
-    url: 'https://weightliftingcanada.ca/resources/qualifying-standards-for-international-events/',
+    url: WCH_STANDARDS_PAGE,
     selector: '.resources-page__content',
     pdfLinks: true,
   },
   {
-    name: 'Weightlifting Canada Masters 2027 Canadian Masters Championships',
-    url: 'https://wchm.ca/2027-canadian-masters-weightlifting-championships/',
-    selector: '.entry-content',
-    pdfLinks: true,
+    name: 'Weightlifting Canada Masters Championships',
+    url: WCHM_HOME,
+    selector: '.wchm-event-name',
   },
 ];
 

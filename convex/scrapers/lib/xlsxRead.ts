@@ -165,12 +165,6 @@ function partReader(bytes: Uint8Array): (path: string) => string | undefined {
   };
 }
 
-const CREATED = /<dcterms:created\b[^>]*>(\d{4}-\d{2}-\d{2})/;
-
-export function workbookCreatedDay(bytes: Uint8Array): string | null {
-  return CREATED.exec(partReader(bytes)('docProps/core.xml') ?? '')?.[1] ?? null;
-}
-
 export function readWorkbook(bytes: Uint8Array): Sheet[] {
   const part = partReader(bytes);
   const workbookXml = part('xl/workbook.xml');

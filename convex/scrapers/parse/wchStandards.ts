@@ -1,6 +1,9 @@
+import { yearOf } from './wchDates';
 import type { PdfLine, PdfRun } from '../lib/pdf';
 import { parseHtml } from '../lib/html';
 import { absoluteUrl } from '../lib/http';
+import { canadianChampionship, type QualifyingTotalSet } from './wchQualifyingTotals';
+import { IWF_SENIOR_CLASSES_2026 } from '../../lib/weightClass';
 import { normalizeWeightClass } from './standards';
 
 export const WCH_STANDARDS_PAGE = 'https://weightliftingcanada.ca/resources/qualifying-standards-for-international-events/';
@@ -21,14 +24,12 @@ const OLDER_LEVELS: readonly Level[] = ['JR 1', 'JR 2', 'JR Elite', 'SR 1', 'SR 
 
 const MAX_CELL_OFFSET = 20;
 
-const yearOf = (text: string): number => Number(/(?<!\d)(20\d{2})(?!\d)/.exec(text)?.[1] ?? 0);
-
 export function markerPdfUrls(html: string, pageUrl: string): string[] {
   const links = parseHtml(html)
     .querySelectorAll('a[href]')
     .map((link) => ({ href: link.getAttribute('href') ?? '', text: link.text.trim() }))
     .filter(({ href, text }) => /\.pdf(?:[?#]|$)/i.test(href) && /markers/i.test(`${href} ${text}`) && !/explanation/i.test(`${href} ${text}`))
-    .map(({ href, text }) => ({ url: absoluteUrl(href, pageUrl), year: yearOf(`${href} ${text}`) }));
+    .map(({ href, text }) => ({ url: absoluteUrl(href, pageUrl), year: yearOf(`${href} ${text}`) ?? 0 }));
   const newest = Math.max(0, ...links.map((link) => link.year));
   return [...new Set(links.filter((link) => link.year === newest).map((link) => link.url))];
 }
@@ -89,7 +90,7 @@ function standardsOf(row: MarkerRow, gender: string): WchStandard[] {
   });
 }
 
-export function parseWchMarkers(pages: readonly (readonly PdfLine[])[]): WchStandard[] {
+function markerTable(pages: readonly (readonly PdfLine[])[]) {
   const lines = pages.flat();
   const start = lines.findIndex((line) => /new weight categories/i.test(line.text));
   if (start < 0) throw new Error('wch-standards: the PDF has no new weight categories table (layout changed?)');
@@ -104,9 +105,36 @@ export function parseWchMarkers(pages: readonly (readonly PdfLine[])[]): WchStan
     rows.push(row);
   }
   if (rows.length === 0) throw new Error(`wch-standards: the ${header.gender} new weight categories table has no class rows`);
-  const standards = rows.flatMap((row) => standardsOf(row, header.gender));
+  return { gender: header.gender, rows };
+}
+
+export function parseWchMarkers(pages: readonly (readonly PdfLine[])[]): WchStandard[] {
+  const { gender, rows } = markerTable(pages);
+  const standards = rows.flatMap((row) => standardsOf(row, gender));
   for (const { ageCategory } of AGE_LEVELS) {
-    if (!standards.some((s) => s.ageCategory === ageCategory)) throw new Error(`wch-standards: the ${header.gender} table has no ${ageCategory} standards`);
+    if (!standards.some((s) => s.ageCategory === ageCategory)) throw new Error(`wch-standards: the ${gender} table has no ${ageCategory} standards`);
   }
   return standards;
+}
+
+export const WCH_2027_MARKERS = [
+  'https://weightliftingcanada.ca/wp-content/uploads/2026/04/2026-Markers-Final-Men-v2.pdf',
+  'https://weightliftingcanada.ca/wp-content/uploads/2026/04/2026-Markers-Final-Women-v2.pdf',
+] as const;
+
+export function nationalMarkerSets(documents: readonly (readonly (readonly PdfLine[])[])[]): QualifyingTotalSet[] {
+  const tables = documents.map(markerTable);
+  return (['Senior', 'Junior'] as const).map((ageCategory) => {
+    const level = ageCategory === 'Junior' ? 'JR Nat' : 'SR Nat';
+    const totals = tables.flatMap(({ gender, rows }) =>
+      IWF_SENIOR_CLASSES_2026[gender].map((label) => {
+        const weightClass = normalizeWeightClass(label);
+        const entries = rows.filter((row) => !row.youthOnly && row.weightClass === weightClass);
+        const qualifyingTotal = entries[0]?.cells.get(level);
+        if (entries.length !== 1 || !weightClass || !qualifyingTotal) throw new Error(`wch-qualifying-totals: expected one ${level} total for ${gender} ${label}kg`);
+        return { ageCategory, gender, weightClass, qualifyingTotal };
+      }),
+    );
+    return canadianChampionship(2027, ageCategory, totals);
+  });
 }

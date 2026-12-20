@@ -1,20 +1,23 @@
-import { MONTH_NUMBERS, pad2 } from '../../lib/dates';
 import { isRecord } from '../../lib/json';
+import type { WchSource } from '../../lib/wch';
 import { parseCsv } from '../lib/csv';
 import { parseHtml, type HTMLElement } from '../lib/html';
 import { sheetExportCsvByGid } from './wso/common';
 
-export type WchSource = 'bc' | 'ab' | 'sk' | 'mb' | 'on' | 'qc' | 'ns' | 'masters';
+import { findDate, isoDate, yearOf, QC_MONTHS, type FoundDate, type YearFor } from './wchDates';
+import type { FileFormat } from './wchResults';
+
+export type { WchSource };
+export { findDate } from './wchDates';
 
 export type ResultFile = {
   source: WchSource;
   url: string;
   title: string;
   date: string | null;
-  format: 'pdf' | 'xlsx';
+  format: FileFormat;
+  alternatives?: { title: string; date: string | null }[];
 };
-
-type FileFormat = ResultFile['format'];
 
 export type DriveFileToCheck = { source: WchSource; id: string; title: string; date: string | null };
 
@@ -35,12 +38,12 @@ export const driveFolderUrl = (id: string) => `https://drive.google.com/embedded
 
 const MIME_FORMATS: Readonly<Record<string, FileFormat>> = {
   'application/pdf': 'pdf',
+  'application/vnd.ms-excel': 'xls',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
 };
 const DRIVE_FILE_ID = /^https?:\/\/(?:drive|docs)\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:[^#]*&)?id=)([\w-]{20,})/;
 const UPLOADED_OFFICE_FILE = /^https?:\/\/docs\.google\.com\/spreadsheets\/d\/([\w-]{20,39})(?:[/?#]|$)/;
 const GOOGLE_HOST = /(?:^|\.)google\.com$/;
-const YEAR = /\b((?:19|20)\d{2})\b/;
 const SEASON_START_MONTH = 7;
 
 function cleanText(text: string): string {
@@ -52,6 +55,7 @@ function cleanText(text: string): string {
 
 function formatOfName(name: string): FileFormat | null {
   if (/\.pdf$/i.test(name.trim())) return 'pdf';
+  if (/\.xls$/i.test(name.trim())) return 'xls';
   if (/\.xlsx$/i.test(name.trim())) return 'xlsx';
   return null;
 }
@@ -84,62 +88,11 @@ export function driveFileId(url: string): string | null {
   return DRIVE_FILE_ID.exec(url)?.[1] ?? null;
 }
 
-function isoDate(year: number, month: number, day: number): string | null {
-  const instant = new Date(Date.UTC(year, month - 1, day));
-  if (instant.getUTCFullYear() !== year || instant.getUTCMonth() !== month - 1 || instant.getUTCDate() !== day) return null;
-  return `${year}-${pad2(month)}-${pad2(day)}`;
-}
-
-export type YearFor = (month: number) => number | null;
-
-export type FoundDate = { date: string; index: number; length: number };
-
-const MONTH_NAME = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?(?![a-z])';
-const DAY_OF_MONTH = '(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)';
-const WEEKDAY = '(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,?\\s*)?';
-const ISO_DATE = /(?<!\d)((?:19|20)\d{2})-(\d{1,2})-(\d{1,2})(?:\/(\d{1,2}))?(?!\d)/;
-const NUMERIC_DATE = /(?<!\d)(\d{1,2})\/(\d{1,2})\/((?:19|20)\d{2})(?!\d)/;
-const NAMED_DATES = new RegExp(
-  `${WEEKDAY}${MONTH_NAME}\\s*${DAY_OF_MONTH}(?:\\s*(?:-|–|/|&|to)\\s*(?:${MONTH_NAME}\\s*)?${DAY_OF_MONTH})?(?:\\s*[,.]?\\s*((?:19|20)\\d{2}))?`,
-  'gi',
-);
-
-const monthNumber = (name: string) => MONTH_NUMBERS[name.slice(0, 3).toLowerCase()] ?? 0;
-
-export function findDate(text: string, yearFor: YearFor): FoundDate | null {
-  const iso = ISO_DATE.exec(text);
-  if (iso) {
-    const [whole, year = '', month = '', day = '', lastDay] = iso;
-    const date = isoDate(Number(year), Number(month), Number(lastDay ?? day));
-    return date ? { date, index: iso.index, length: whole.length } : null;
-  }
-  const numeric = NUMERIC_DATE.exec(text);
-  if (numeric) {
-    const [whole, month = '', day = '', year = ''] = numeric;
-    const date = isoDate(Number(year), Number(month), Number(day));
-    return date ? { date, index: numeric.index, length: whole.length } : null;
-  }
-  const namedDates = [...text.matchAll(NAMED_DATES)];
-  const named = namedDates[namedDates.length - 1];
-  if (!named) return null;
-  const [whole, startMonthName = '', startDay = '', endMonthName, endDay, yearText] = named;
-  const month = endMonthName ? monthNumber(endMonthName) : monthNumber(startMonthName);
-  const year = yearText ? Number(yearText) : yearFor(month);
-  if (year === null) return null;
-  const date = isoDate(year, month, Number(endDay ?? startDay));
-  return date ? { date, index: named.index ?? 0, length: whole.trimEnd().length } : null;
-}
-
 function withoutDate(text: string, found: FoundDate): string {
   const before = text.slice(0, found.index).replace(/[\s,:–—-]+$/, '');
   const after = text.slice(found.index + found.length).replace(/^[\s,.:–—-]+/, '');
   return cleanText(before && after ? `${before} ${after}` : before || after);
 }
-
-const yearOf = (text: string): number | null => {
-  const match = YEAR.exec(text);
-  return match ? Number(match[1]) : null;
-};
 
 export const seasonYear =
   (seasonStart: number): YearFor =>
@@ -287,7 +240,7 @@ const YEAR_FOLDER = /^(?:19|20)\d{2}$/;
 const YEARS_FOLDER = /^\W*(?:19|20)\d{2}\W*$/;
 
 function titleInFolder(fileName: string, folder: string): string {
-  const name = cleanText(fileName.replace(/\.(?:pdf|xlsx)$/i, '').replace(/\+/g, ' '));
+  const name = cleanText(fileName.replace(/\.(?:pdf|xlsx?)$/i, '').replace(/\+/g, ' '));
   if (YEAR_FOLDER.test(folder)) return yearOf(name) === null ? `${folder} ${name}` : name;
   return folder && !YEARS_FOLDER.test(folder) ? folder : name;
 }
@@ -318,6 +271,13 @@ export const checkedDriveFile = (file: DriveFileToCheck, format: FileFormat): Re
 const SK_SEASON = /((?:19|20)\d{2})\s*\/\s*\d{2,4}\b.*\bresults\b/i;
 const SK_PART_OF_MEET = /^(?:wcwc\s+)?(?:men|women)['’]?s results$/i;
 
+export function sheetWorkbookUrl(href: string): string | null {
+  const match = /^https?:\/\/docs\.google\.com\/spreadsheets\/d\/((?:e\/)?[\w-]{40,})(?:\/(pubhtml|pub|edit|view|preview|htmlview))?(?:[/?#]|$)/i.exec(href);
+  if (!match) return null;
+  const published = match[2] === 'pubhtml' || match[2] === 'pub';
+  return `https://docs.google.com/spreadsheets/d/${match[1]}/${published ? 'pub?output=xlsx' : 'export?format=xlsx'}`;
+}
+
 export function parseSkResults(html: string): { files: ResultFile[]; driveFiles: DriveFileToCheck[] } {
   const files: ResultFile[] = [];
   const driveFiles: DriveFileToCheck[] = [];
@@ -338,6 +298,11 @@ export function parseSkResults(html: string): { files: ResultFile[]; driveFiles:
     const date = meet.date;
     const url = absoluteUrl(item.href, SK_RESULTS_URL);
     if (!url) continue;
+    const workbook = sheetWorkbookUrl(url.href);
+    if (workbook) {
+      files.push({ source: 'sk', url: workbook, title, date, format: 'xlsx' });
+      continue;
+    }
     const driveId = driveFileId(url.href) ?? UPLOADED_OFFICE_FILE.exec(url.href)?.[1] ?? null;
     if (driveId) {
       driveFiles.push({ source: 'sk', id: driveId, title, date });
@@ -401,25 +366,12 @@ export function parseOnResults(html: string): ResultFile[] {
     if (!format) continue;
     const seasonOf = year;
     const { title, date } = dateAndTitle(piece.text, () => seasonOf);
-    files.push({ source: 'on', url: driveId ? driveDownloadUrl(driveId) : url.href, title, date, format });
+    const named = yearOf(title) === null ? `${year} ${title}` : title;
+    files.push({ source: 'on', url: driveId ? driveDownloadUrl(driveId) : url.href, title: named, date, format });
   }
   return uniqueByUrl(files);
 }
 
-const QC_MONTHS: Readonly<Record<string, number>> = {
-  janv: 1,
-  févr: 2,
-  mars: 3,
-  avr: 4,
-  mai: 5,
-  juin: 6,
-  juil: 7,
-  août: 8,
-  sept: 9,
-  oct: 10,
-  nov: 11,
-  déc: 12,
-};
 const QC_RESULTS = /r\s?[ée]sultat|resulat|\bresults?\b|sinclair|essais/i;
 const QC_NOT_RESULTS = /liste|start ?(?:list|book)|horaire|schedule|r[èe]glement|regulation|records|meilleur|best athlete|classement|sanction|invitation|modalit|formulaire|\bplan\b/i;
 const QC_LABEL_START = /r\s?[ée]sultat|resulat|\bresults?\b|liste|start ?list|horaire|schedule|classement|records|cahier|plan/gi;
@@ -441,7 +393,7 @@ function qcLabel(link: LinkInContext): string {
 }
 
 export function parseQcEvents(html: string): ResultFile[] {
-  const files: ResultFile[] = [];
+  const files = new Map<string, ResultFile>();
   for (const event of parseHtml(html).querySelectorAll('div.upcoming-events')) {
     const meet = cleanText(event.querySelector('h4')?.text ?? '');
     const details = event.querySelector('.event-details');
@@ -454,9 +406,13 @@ export function parseQcEvents(html: string): ResultFile[] {
       if (!url || !format || !QC_RESULTS.test(label) || QC_NOT_RESULTS.test(label)) return [];
       return [{ url: url.href, format }];
     });
-    for (const { url, format } of results) files.push({ source: 'qc', url, title: meet, date, format });
+    for (const { url, format } of results) {
+      const known = files.get(url);
+      if (!known) files.set(url, { source: 'qc', url, title: meet, date, format });
+      else if (known.title !== meet || known.date !== date) (known.alternatives ??= []).push({ title: meet, date });
+    }
   }
-  return uniqueByUrl(files);
+  return [...files.values()];
 }
 
 export function parseNsResults(csv: string): ResultFile[] {
@@ -472,7 +428,7 @@ export function parseNsResults(csv: string): ResultFile[] {
       const title = cleanText(row[meetAt] ?? '');
       const dateText = (row[dateAt] ?? '').trim();
       if (!id || !title) return [];
-      const date = /^\d{4}-\d{2}-\d{2}$/.test(dateText) ? findDate(dateText, () => null)?.date ?? null : null;
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(dateText) ? (findDate(dateText, () => null)?.date ?? null) : null;
       return [{ source: 'ns', url: driveDownloadUrl(id), title, date, format: 'pdf' }];
     }),
   );

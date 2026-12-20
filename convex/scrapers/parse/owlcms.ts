@@ -1,62 +1,35 @@
+import { genderOfWord } from '../../lib/gender';
+import { alignedHeader, isNameHeader, headerAt, pdfCells, liftCells, nearestCell, PDF_COLUMN_TOLERANCE, type Header } from './wchColumns';
+import { documentDay, printedYear, seasonDate } from './wchDates';
+import { resultPages } from './wchPages';
+import { performance, weight, type Performance } from './wchPerformance';
 import type { Cell } from '../../lib/xlsx';
 import type { PdfLine } from '../lib/pdf';
 
 export type TableCell = { text: string; x: number };
 export type TableLine = readonly TableCell[];
 
-export type OwlcmsResult = {
+export type OwlcmsResult = Performance & {
   name: string;
   category: string;
   bodyWeight: number | null;
   team: string | null;
   born: number | null;
-  snatch1: number | null;
-  snatch2: number | null;
-  snatch3: number | null;
-  snatchBest: number;
-  cj1: number | null;
-  cj2: number | null;
-  cj3: number | null;
-  cjBest: number;
-  total: number;
 };
 
 export type OwlcmsResults = { title: string | null; date: string | null; results: OwlcmsResult[] };
 
-const FIELDS = ['snatch1', 'snatch2', 'snatch3', 'snatchBest', 'cj1', 'cj2', 'cj3', 'cjBest', 'total'] as const;
-type Field = (typeof FIELDS)[number];
-const ATTEMPTS = { snatch: ['snatch1', 'snatch2', 'snatch3'], cj: ['cj1', 'cj2', 'cj3'] } as const satisfies Record<string, readonly Field[]>;
-const isField = (text: string): text is Field => FIELDS.some((field) => field === text);
-
-type Header = { bornX: number; teamBeforeCategory: boolean; columns: readonly { field: Field; x: number }[] };
-
 const XLSX_COLUMN_WIDTH = 100;
-const PDF_COLUMN_TOLERANCE = 14;
-const HEADER_MERGE_TOLERANCE = 6;
-
-const LAST_NAME = /^(last name|nom)$/i;
-const BORN = /^(born|naiss\.?|naissance|year of birth|yob)$/i;
-const ATTEMPT = /^[123]$/;
-const BEST = /^max\.?$/i;
-const TOTAL = /^total$/i;
-const LIFT_NAME = /^(snatch|c&j|clean\s*&\s*jerk|arrach[ée]|[ée]paul[ée]-jet[ée])$/i;
-const TEAM = /^(team|[ée]quipe|club)$/i;
-const CATEGORY_LABEL = /^cat\.?$/i;
-
-const CATEGORY = /^(?:(SR|JR|JN|J|OPEN|YOUTH|YTH|YT|JUVI|JV|U1[01357]|U2[03]|[A-Z]{2,5}(?:-[A-Z]{2,5})+|OWG)\s+)?([MFW])\s*(>?\d{2,3}\+?)$/i;
-const MASTERS_CATEGORY = /^([MFW])(3\d|[4-9]\d)\s*(>?\d{2,3}\+?)$/i;
+const CATEGORY = /^(?:(SENIOR|SR|JUNIOR|JR|JN|J|OPEN|Y|YOUTH|YTH|YT|JUVI|JV|U1[01234567]|U2[03]|[A-Z]{2,5}(?:-[A-Z]{2,5})+|OWG)\s+)?([MFW])\s*(>?\d{2,3}\+?)$/i;
+const MASTERS_CATEGORY = /^([MFW])([3-9]\d\+?)\s*(>?\d{2,3}\+?)$/i;
 const BIRTH = /^(\d{4})(?:-\d{2}-\d{2})?$|^\d{1,2}\/\d{1,2}\/(\d{4})$/;
 const SESSION_DATE = /(\d{4}-\d{2}-\d{2})\s+\d{1,2}(?::|\s*h\s*)\d{2}/;
-const SLASH_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const DATE_RANGE = /^\d{4}-\d{2}-\d{2}\s*[-–]\s*(\d{4}-\d{2}-\d{2})$/;
-const TITLE_LABEL = /^(name|nom)\s*:$/i;
+const TITLE_LABEL = /^(?:name|nom|comp[ée]tition)\s*:$/i;
 const DATE_LABEL = /^date\s*:$/i;
-const GROUP_MARK = /\s*\([A-Z]\)$/;
-const LEADING_LOT = /^\d+\s+/;
+const PRINTED_AT = /\.(?:xlsx?|pdf)|\b(?:printed|imprim[ée]|generated|as of|updated|produced|exported|upload|saved|revised|version|copyright|page|[a-z]+:\/\/)\b/i;
+const HEADER_LINES = 30;
 
-const pdfTableLines = (pages: readonly (readonly PdfLine[])[]): TableLine[] =>
-  pages.flatMap((page) => page.map((line) => line.runs.map((run) => ({ text: run.text.trim(), x: run.x })).filter((cell) => cell.text !== '')));
+const pdfTableLines = (pages: readonly (readonly PdfLine[])[]): TableLine[] => pages.flatMap((page) => page.map((line) => line.runs.flatMap(pdfCells)));
 
 const xlsxTableLines = (rows: readonly (readonly Cell[])[]): TableLine[] =>
   rows.map((row) =>
@@ -67,14 +40,24 @@ const xlsxTableLines = (rows: readonly (readonly Cell[])[]): TableLine[] =>
   );
 
 export function categoryLabel(category: string): string | null {
+  if (CLASS_ONLY.test(category) || category === 'Unclassified') return category;
+  if (/^[MFW]$/i.test(category)) return `Open ${genderWord(category)}`;
+  const juniors = /^(U1[0-7]|JR|YTH) ([MFW]) >0$/i.exec(category);
+  if (juniors) return groupWord(juniors[1]) + ' ' + genderWord(juniors[2] ?? '');
+  const ageOnly = /^A([MFW])([3-9][05])$/i.exec(category);
+  if (ageOnly) return mastersLabel(ageOnly[2], ageOnly[1]);
   const masters = MASTERS_CATEGORY.exec(category.trim());
   if (masters) {
-    const start = Number(masters[2]);
-    return `Masters (${start}-${start + 4}) ${genderWord(masters[1] ?? '')} ${classLabel(masters[3] ?? '')}`;
+    return `${mastersLabel(masters[2], masters[1])} ${classLabel(masters[3] ?? '')}`;
   }
   const match = CATEGORY.exec(category.trim());
   if (!match) return null;
   return `${groupWord(match[1])} ${genderWord(match[2] ?? '')} ${classLabel(match[3] ?? '')}`;
+}
+
+function mastersLabel(age: string | undefined, sex: string | undefined): string {
+  const band = age?.endsWith('+') ? age : `${Number(age)}-${Number(age) + 4}`;
+  return `Masters (${band}) ${genderWord(sex ?? '')}`;
 }
 
 function genderWord(letter: string): string {
@@ -88,8 +71,10 @@ function classLabel(value: string): string {
 
 function groupWord(group: string | undefined): string {
   switch ((group ?? 'OPEN').toUpperCase()) {
+    case 'SENIOR':
     case 'SR':
       return 'Senior';
+    case 'JUNIOR':
     case 'JR':
     case 'JN':
     case 'J':
@@ -97,6 +82,7 @@ function groupWord(group: string | undefined): string {
       return 'Junior';
     case 'U23':
       return 'Under 23';
+    case 'Y':
     case 'YOUTH':
     case 'YTH':
     case 'YT':
@@ -106,6 +92,12 @@ function groupWord(group: string | undefined): string {
     case 'JV':
     case 'U15':
       return 'Under 15';
+    case 'U12':
+      return 'Under 12';
+    case 'U14':
+      return 'Under 14';
+    case 'U16':
+      return 'Under 16';
     case 'U13':
       return 'Under 13';
     case 'U11':
@@ -117,171 +109,262 @@ function groupWord(group: string | undefined): string {
   }
 }
 
-const isCategory = (text: string) => CATEGORY.test(text) || MASTERS_CATEGORY.test(text);
+const CLASS_NUMBER = /^([+>]?\d{2,3}\+?)\s*(?:kg)?\s*(JR|SR|YTH|YOUTH|JUNIOR|SENIOR|J)?$/i;
+const WRITTEN_DIVISION = /^(Youth(?:\/Junior)?|Junior|Senior|Open|Masters?) (Female|Male) (\+?\d{2,3}\+?)\s*kg(?:\s*\((\d{2})[-+–]\d*\))?$/i;
+const SHORT_GROUP = /^([JS])([MF])\s*(\d{2,3}\+?)\s*(?:kg)?$/i;
+const CLASS_ONLY = /^(\d{2,3}\+?)kg$/;
+const GUEST = /(?:\s*-\s*Guest(?: Lifter)?\b|\((?:Guest(?: Lifter)?|Invit[ée]e?)\)|\s+Invit[ée]e?$)/gi;
+const GROUP_MARK = /\s*(?:\(\s*inv(?:ité[e]?)?\.?\s*\)|\([A-Z0-9]\)|\(\d+(?:[.,]\d+)?\)|\sGR\d+)$/i;
+const RESULT_NOTE = /(?:^GUEST\s+|\s+GUEST$|^\*+|\*+$|\s+\[[A-Z]\]$)/g;
+const LEADING_LOT = /^(?:\d+\s+)+/;
 
-const decimal = (text: string): number | null => {
-  const value = Number(text.replace(',', '.'));
-  return text.trim() !== '' && Number.isFinite(value) ? value : null;
-};
+type Section = { sex: string; age: string; category: string };
 
-function attemptValue(text: string | undefined): number | null {
-  if (text === undefined) return null;
-  const missed = /^\((-?\d+(?:[.,]\d+)?)\)$/.exec(text);
-  if (missed) return -Math.abs(decimal(missed[1] ?? '') ?? 0);
-  return decimal(text);
+function sexOf(text: string): string {
+  const token = text.trim().toLowerCase();
+  if (token === 'females' || token === 'femmes' || token === 'femme') return 'F';
+  if (token === 'h' || token === 'males' || token === 'hommes' || token === 'homme') return 'M';
+  const gender = genderOfWord(token, 'registration');
+  return gender === 'Men' ? 'M' : gender === 'Women' ? 'F' : '';
 }
 
-const isHeaderLabel = (text: string) => ATTEMPT.test(text) || BEST.test(text) || TOTAL.test(text) || LIFT_NAME.test(text);
+function division(text: string, sex: string, age: string): string | null {
+  const written = WRITTEN_DIVISION.exec(text.trim());
+  if (written) {
+    const gender = sexOf(written[2] ?? '');
+    if (!gender || (sex && gender !== sex)) return null;
+    const group = written[1]?.split('/')[0] ?? '';
+    const bodyClass = written[3]?.replace(/^\+(\d+)$/, '$1+');
+    if (/^masters?$/i.test(group)) return written[4] ? [gender + written[4], bodyClass].join(' ') : null;
+    return [group, gender, bodyClass].join(' ');
+  }
+  const prefix = /^(junior|senior)\//i.exec(text.trim())?.[1];
+  const raw = text
+    .trim()
+    .replace(/^(?:jr|sr)(?=\d)/i, '')
+    .replace(/^RS[0-9+-]+ ([MF]) >0$/i, '$1')
+    .replace(/^(?:junior|senior)\//i, '')
+    .replace(/\s*kg$/i, '')
+    .replace(/^([MFW]\d{2}\+?)\s+[mf]?(?=\d)/i, '$1 ')
+    .replace(/^(?:MINI|FDJQ|LC|C\/U|BEN|CAD|U13 YTH)\s+/i, '')
+    .replace(/^([MFW])2\d\s+(?=\d)/i, '$1 ')
+    .replace(/^H(?=\d{2} )/i, 'M')
+    .replace(/^-(?=\d)/, '')
+    .replace(/\.0+$/, '');
+  if (age === 'Masters' && /^[MWF][3-9][05]$/i.test(raw)) return 'A' + raw;
+  if (/^(U1[0-7]|JR|YTH) [MFW] >0$/i.test(raw) || /^[MF]$/i.test(raw) || CATEGORY.test(raw) || MASTERS_CATEGORY.test(raw) || /^A[MFW][3-9][05]$/i.test(raw)) return raw;
+  if (!raw && sex) return sex;
+  const short = SHORT_GROUP.exec(raw);
+  if (short) return `${short[1]?.toUpperCase() === 'J' ? 'JR' : 'SR'} ${short[2]} ${short[3]}`;
+  const numeric = CLASS_NUMBER.exec(raw);
+  if (!numeric?.[1]) return null;
+  const value = numeric[1].replace(/^\+(\d+)$/, '$1+');
+  if (!sex) return classLabel(value);
+  return [numeric[2] ?? prefix ?? age, sex, value].filter(Boolean).join(' ');
+}
 
-function headerFields(cells: readonly TableCell[], bornX: number): { field: Field; x: number }[] {
-  const labels = cells
-    .filter((cell) => cell.x > bornX && isHeaderLabel(cell.text))
-    .sort((a, b) => a.x - b.x)
-    .filter((cell, index, all) => index === 0 || !(Math.abs(cell.x - (all[index - 1]?.x ?? -Infinity)) <= HEADER_MERGE_TOLERANCE && cell.text === all[index - 1]?.text));
-  const columns: { field: Field; x: number }[] = [];
-  let lift: 'snatch' | 'cj' | null = null;
-  for (const label of labels) {
-    if (TOTAL.test(label.text)) {
-      if (!columns.some((column) => column.field === 'total')) columns.push({ field: 'total', x: label.x });
-      continue;
+function sectionOf(line: TableLine, section: Section): Section {
+  const label = line.map((c) => c.text).join(' ');
+  const classMarker = line[0]?.text ?? '';
+  if (line.length === 1 && /^[+>]?\d{2,3}\+?$/.test(classMarker)) return { ...section, category: classMarker };
+  if (/^[+>]?\d{2,3}\+?\s*kg$/i.test(classMarker)) return { ...section, category: classMarker };
+  if (line.length > 4 && !/^session\b/i.test(label)) return section;
+  if (/\bQ-masters\b/i.test(label)) return { ...section, age: 'Masters', category: classMarker };
+  const age = /^(juniors?|seniors?)$/i.test(label) ? (/^j/i.test(label) ? 'JR' : 'SR') : section.age;
+  const sexes = new Set([...label.matchAll(/\b(female|male|women|men|femmes|hommes)\b/gi)].map((m) => sexOf(m[0])));
+  const sex = sexes.size > 1 ? '' : [...sexes][0] || sexOf(label) || section.sex;
+  const category = line.find((cell) => CATEGORY.test(cell.text) || MASTERS_CATEGORY.test(cell.text) || /^A[MFW][3-9][05]$/i.test(cell.text))?.text;
+  return { sex, age, category: category ?? (sex === section.sex ? section.category : '') };
+}
+
+function fullName(text: string): string {
+  const comma = /^([^,]+),\s*(.+)$/.exec(text);
+  if (comma) return `${comma[2]} ${comma[1]}`.replace(/\s+/g, ' ').trim();
+  return text.replace(/^([\p{Lu}'’-]+(?: [\p{Lu}'’-]+)*) (\p{Lu}\p{Ll}.*)$/u, '$2 $1').trim();
+}
+
+const ROW_GROUP = /^(juniors?|seniors?|[js]r\.?|open|youth|juvenile|masters?)$/i;
+const JOINED_GENDER = /^(female|male)\s+/i;
+
+function rowDivision(line: TableLine, header: Header, tolerance: number, section: Section): Section {
+  const beforeClass = line.filter((cell) => cell.x < (header.category ?? header.body ?? header.team ?? header.nameX));
+  const gender = nearestCell(line, header.sex, tolerance);
+  const explicit = gender?.text.split(/\s/)[0];
+  const sexCell = beforeClass.find((cell) => sexOf(cell.text) || JOINED_GENDER.test(cell.text));
+  const marker = sexCell?.text.split(/\s/)[0];
+  const group = beforeClass.find((cell) => cell.x < header.nameX && ROW_GROUP.test(cell.text))?.text;
+  const age = group && /^(?:junior|senior|[js]r|youth|juvenile)/i.test(group) ? group.replace(/(?:s|\.)$/i, '').replace(/^juvenile$/i, 'JUVI') : section.age;
+  return { ...section, age, sex: sexOf(explicit ?? '') || sexOf(marker ?? '') || section.sex };
+}
+
+function nameOf(line: TableLine, header: Header, tolerance: number): string | null {
+  const end = Math.min(
+    ...[header.category, header.sex, header.team, header.body, header.born, header.columns[0]?.x].filter((x): x is number => x !== undefined && x > header.nameX),
+  );
+  const nearby = nearestCell(line, end, tolerance * 1.5);
+  const limit = nearby?.x ?? (end === header.team ? end - tolerance * 2 : end);
+  const start = Math.max(
+    -Infinity,
+    ...[header.category, header.sex].filter((x): x is number => x !== undefined && x < header.nameX).map((x) => nearestCell(line, x, tolerance)?.x ?? x),
+  );
+  const before = line.filter((c) => c.x > start && c.x < limit && !(c.x < header.nameX && /^[CYJS]$/i.test(c.text)) && /\p{L}/u.test(c.text) && !/^[MWF]\d{2}\+?$/i.test(c.text));
+  const names = before
+    .filter((cell) => !sexOf(cell.text) && !/^N\/A$/i.test(cell.text) && !(cell.x < header.nameX && ROW_GROUP.test(cell.text)))
+    .map((cell) =>
+      cell.text
+        .replace(JOINED_GENDER, '')
+        .replace(GUEST, ' ')
+        .replace(LEADING_LOT, '')
+        .replace(GROUP_MARK, '')
+        .replace(RESULT_NOTE, '')
+        .replace(/^\(\s*GL\)\s*/i, '')
+        .trim(),
+    )
+    .filter(Boolean);
+  if (names.length === 4 && /^[À-ÿ]$/u.test(names[1] ?? '') && /^\p{Ll}/u.test(names[2] ?? '')) names.splice(0, 3, names.slice(0, 3).join(''));
+  if (!names.length) return null;
+  if (header.names === 'full') {
+    return fullName(names.join(' '));
+  }
+  if (names.length < 2) return null;
+  if (header.names === 'lastFirst') names.push(names.shift() ?? '');
+  return names.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+function categoryAt(line: TableLine, header: Header, tolerance: number): string | undefined {
+  const { category, body } = header;
+  if (category === undefined) return undefined;
+  if (body !== undefined && body > category) {
+    const at = line.findIndex((c) => Math.abs(c.x - category) <= tolerance && /^[MFW](?:[3-9][05]|21)\+?$/i.test(c.text));
+    const group = line[at];
+    const weightClass = line[at + 1];
+    const weighed = line[at + 2];
+    if (
+      group &&
+      weightClass &&
+      weighed &&
+      weightClass.x < body &&
+      CLASS_NUMBER.test(weightClass.text) &&
+      Math.abs(weighed.x - body) <= tolerance &&
+      weight(weighed.text) !== null
+    ) {
+      return group.text + ' ' + weightClass.text;
     }
-    if (label.text === '1') lift = lift === null ? 'snatch' : 'cj';
-    if (lift === null) continue;
-    const afterThird = columns[columns.length - 1]?.field === `${lift}3`;
-    if (LIFT_NAME.test(label.text) && !afterThird) continue;
-    const field = BEST.test(label.text) || LIFT_NAME.test(label.text) ? `${lift}Best` : `${lift}${label.text}`;
-    if (isField(field) && !columns.some((column) => column.field === field)) columns.push({ field, x: label.x });
   }
-  return columns;
+  return nearestCell(line, category, tolerance)?.text;
 }
 
-const isDataLine = (line: TableLine) => line.some((cell) => isCategory(cell.text)) || line.some((cell) => LAST_NAME.test(cell.text));
-
-function headerAt(lines: readonly TableLine[], index: number): Header | null {
-  const line = lines[index] ?? [];
-  if (!line.some((cell) => LAST_NAME.test(cell.text))) return null;
-  const born = line.find((cell) => BORN.test(cell.text));
-  if (born === undefined) return null;
-  const neighbours = [lines[index - 1], lines[index + 1], lines[index + 2]].filter((other): other is TableLine => other !== undefined && !isDataLine(other));
-  const columns = headerFields([...line, ...neighbours.flat()], born.x);
-  const has = (...fields: Field[]) => fields.some((field) => columns.some((column) => column.field === field));
-  if (!has('total') || !has('snatchBest', 'snatch3') || !has('cjBest', 'cj3')) return null;
-  const team = line.find((cell) => TEAM.test(cell.text));
-  const category = line.find((cell) => CATEGORY_LABEL.test(cell.text));
-  return { bornX: born.x, teamBeforeCategory: team !== undefined && category !== undefined && team.x < category.x, columns };
+function rowAt(line: TableLine, header: Header, tolerance: number, section: Section): OwlcmsResult | null {
+  if (line.length < 5) return null;
+  header = alignedHeader(line, header, tolerance);
+  const { sex, age } = rowDivision(line, header, tolerance, section);
+  const raw = categoryAt(line, header, tolerance) ?? section.category;
+  const category = !raw && !sex && header.category === undefined && (header.body !== undefined || header.columns.length === 3) ? 'Unclassified' : division(raw, sex, age);
+  if (category === null || categoryLabel(category) === null) return null;
+  const name = nameOf(line, header, tolerance);
+  if (!name || /\d/.test(name) || !/\p{L}.*\s.*\p{L}/u.test(name)) return null;
+  const pounds = header.pounds && line.some((cell) => /^lbs$/i.test(cell.text));
+  const result = performance(liftCells(line, header, tolerance), header.unsigned, pounds);
+  if (!result) return null;
+  const bodyWeight = weight(nearestCell(line, header.body, tolerance)?.text ?? '');
+  const birth = BIRTH.exec(nearestCell(line, header.born, tolerance * 2)?.text ?? '');
+  const born = birth === null ? null : Number(birth[1] ?? birth[2]);
+  const team = nearestCell(line, header.team, tolerance * 2)?.text ?? '';
+  return { name, category, bodyWeight: bodyWeight && bodyWeight > 0 ? bodyWeight : null, team: /\p{L}/u.test(team) ? team : null, born, ...result };
 }
 
-function nearestField(header: Header, x: number, tolerance: number): Field | null {
-  let best: { field: Field; distance: number } | null = null;
-  for (const column of header.columns) {
-    const distance = Math.abs(column.x - x);
-    if (distance <= tolerance && (best === null || distance < best.distance)) best = { field: column.field, distance };
+function headerDay(lines: readonly TableLine[], listingYear: number | null): string | null {
+  const headings: string[] = [];
+  for (const line of lines.slice(0, HEADER_LINES)) {
+    if (isNameHeader(line) || line.length >= 9) break;
+    const text = line.map((c) => c.text).join(' ');
+    if (!PRINTED_AT.test(text) && !SESSION_DATE.test(text)) headings.push(text);
   }
-  return best?.field ?? null;
-}
-
-function rowAt(line: TableLine, header: Header, tolerance: number): OwlcmsResult | null {
-  const categoryIndex = line.findIndex((cell) => isCategory(cell.text));
-  if (categoryIndex < 1) return null;
-  const bornIndex = line.findIndex((cell, index) => index > categoryIndex && BIRTH.test(cell.text));
-  if (bornIndex < 0) return null;
-  const texts = line.slice(0, categoryIndex).filter((cell) => decimal(cell.text) === null);
-  const leadingTeam = header.teamBeforeCategory && texts.length >= 3 ? texts[texts.length - 1] : undefined;
-  const names = leadingTeam === undefined ? texts : texts.slice(0, -1);
-  if (names.length === 0) return null;
-  const between = line.slice(categoryIndex + 1, bornIndex);
-  const weight = between[0] === undefined ? null : decimal(between[0].text);
-  const team = leadingTeam?.text ?? (weight === null ? between : between.slice(1)).map((cell) => cell.text).join(' ').trim();
-  const values = new Map<Field, string>();
-  for (const cell of line.slice(bornIndex + 1)) {
-    const field = nearestField(header, cell.x, tolerance);
-    if (field !== null && !values.has(field)) values.set(field, cell.text);
+  const heading = headings.join(' ');
+  const year = printedYear(heading, listingYear);
+  for (const text of headings) {
+    const day = seasonDate(text, heading) ?? documentDay(text, year);
+    if (day !== null) return day;
   }
-  if (!values.has('total')) return null;
-  const birth = BIRTH.exec(line[bornIndex]?.text ?? '');
-  const [last, ...first] = names.map((cell) => cell.text.replace(GROUP_MARK, '').replace(LEADING_LOT, ''));
-  const attempts = (lift: 'snatch' | 'cj') => ATTEMPTS[lift].map((field) => attemptValue(values.get(field)));
-  const best = (lift: 'snatch' | 'cj') => {
-    const written = attemptValue(values.get(`${lift}Best`));
-    return Math.max(0, written ?? Math.max(0, ...attempts(lift).filter((value): value is number => value !== null)));
-  };
-  const [snatch1, snatch2, snatch3] = attempts('snatch');
-  const [cj1, cj2, cj3] = attempts('cj');
-  return {
-    name: [...first, last].join(' ').replace(/\s+/g, ' ').trim(),
-    category: line[categoryIndex]?.text ?? '',
-    bodyWeight: weight,
-    team: team === '' ? null : team,
-    born: birth === null ? null : Number(birth[1] ?? birth[2]),
-    snatch1: snatch1 ?? null,
-    snatch2: snatch2 ?? null,
-    snatch3: snatch3 ?? null,
-    snatchBest: best('snatch'),
-    cj1: cj1 ?? null,
-    cj2: cj2 ?? null,
-    cj3: cj3 ?? null,
-    cjBest: best('cj'),
-    total: Math.max(0, attemptValue(values.get('total')) ?? 0),
-  };
+  return null;
 }
 
-const FIRST_OWLCMS_YEAR = 2000;
-
-function calendarDay(year: string, month: string, day: string): string | null {
-  const [y, m, d] = [Number(year), Number(month), Number(day)];
-  if (y < FIRST_OWLCMS_YEAR) return null;
-  const [first, second] = m > 12 && d <= 12 ? [d, m] : [m, d];
-  const when = new Date(Date.UTC(y, first - 1, second));
-  if (when.getUTCFullYear() !== y || when.getUTCMonth() !== first - 1 || when.getUTCDate() !== second) return null;
-  return when.toISOString().slice(0, 10);
-}
-
-const dayOf = (iso: string | undefined): string | null => {
-  const [year = '', month = '', day = ''] = (iso ?? '').split('-');
-  return calendarDay(year, month, day);
-};
-
-function isoFromSlash(text: string): string | null {
-  const match = SLASH_DATE.exec(text.trim());
-  if (!match) return null;
-  return calendarDay(match[3] ?? '', match[1] ?? '', match[2] ?? '');
-}
-
-function meetFacts(lines: readonly TableLine[]): { title: string | null; date: string | null } {
+function meetFacts(lines: readonly TableLine[], listingYear: number | null): Pick<OwlcmsResults, 'title' | 'date'> {
   let title: string | null = null;
   let labelledDate: string | null = null;
   let lastSession: string | null = null;
-  let rangeEnd: string | null = null;
   for (const line of lines) {
     for (const [index, cell] of line.entries()) {
       const next = line[index + 1]?.text ?? null;
       if (title === null && TITLE_LABEL.test(cell.text) && next !== null && !next.endsWith(':')) title = next;
-      if (labelledDate === null && DATE_LABEL.test(cell.text) && next !== null) labelledDate = ISO_DATE.test(next) ? dayOf(next) : isoFromSlash(next);
-      rangeEnd ??= dayOf(DATE_RANGE.exec(cell.text)?.[1]);
-      const session = dayOf(SESSION_DATE.exec(cell.text)?.[1]);
+      if (labelledDate === null && DATE_LABEL.test(cell.text) && next !== null) labelledDate = documentDay(next, listingYear, true);
+      if (PRINTED_AT.test(cell.text)) continue;
+      const hit = SESSION_DATE.exec(cell.text);
+      if (!hit || !/^(?:start time|weigh-in time|session|heure (?:de|du)|début|\d{4}-)/i.test(cell.text)) continue;
+      const session = documentDay(hit[1] ?? '', listingYear);
       if (session !== null && (lastSession === null || session > lastSession)) lastSession = session;
     }
   }
-  return { title: title ?? lines.find((line) => line.length > 0)?.[0]?.text ?? null, date: rangeEnd ?? lastSession ?? labelledDate };
+  const year = listingYear ?? printedYear(title ?? '', null);
+  const staleSchedule = year !== null && labelledDate?.startsWith(String(year)) && !lastSession?.startsWith(String(year));
+  const date = staleSchedule ? labelledDate : (lastSession ?? labelledDate ?? headerDay(lines, listingYear));
+  return { title: title ?? lines.find((line) => line.length > 0)?.[0]?.text ?? null, date };
 }
 
 const resultKey = (result: OwlcmsResult) => JSON.stringify([result.name.toLowerCase(), result.category.toUpperCase()]);
 
-export function owlcmsResults(lines: readonly TableLine[], tolerance: number): OwlcmsResults {
-  const results = new Map<string, OwlcmsResult>();
-  let header: Header | null = null;
-  for (const [index, line] of lines.entries()) {
-    header = headerAt(lines, index) ?? header;
-    if (header === null) continue;
-    const result = rowAt(line, header, tolerance);
-    if (result !== null && !results.has(resultKey(result))) results.set(resultKey(result), result);
-  }
-  return { ...meetFacts(lines), results: [...results.values()] };
+const RANKED_LIFTS = ['snatch1', 'snatch2', 'snatch3', 'snatchBest', null, 'cj1', 'cj2', 'cj3', 'cjBest', null, 'total', null] as const;
+
+function mastersRow(line: TableLine): OwlcmsResult | null {
+  const team = line.findIndex((c) => /^CAN(?:\/PAN)?$/.test(c.text));
+  if (team < 5 || !/^\d+$/.test(line[0]?.text ?? '')) return null;
+  const category = line
+    .slice(3, team - 1)
+    .map((c) => c.text)
+    .join(' ');
+  if (!MASTERS_CATEGORY.test(category)) return null;
+  const name = [line[2]?.text, line[1]?.text].join(' ');
+  if (!/^\p{L}[^\d]+$/u.test(name)) return null;
+  const cells = line.slice(-RANKED_LIFTS.length);
+  if (line.length - cells.length <= team) return null;
+  const result = performance(new Map(RANKED_LIFTS.flatMap((field, i) => (field ? [[field, cells[i]?.text ?? ''] as const] : []))));
+  if (!result) return null;
+  return { name, category, bodyWeight: weight(line[team - 1]?.text ?? ''), team: line[team]?.text ?? null, born: null, ...result };
 }
 
-export const owlcmsPdfResults = (pages: readonly (readonly PdfLine[])[]): OwlcmsResults => owlcmsResults(pdfTableLines(pages), PDF_COLUMN_TOLERANCE);
+function readResults(lines: readonly TableLine[], tolerance: number): OwlcmsResult[] {
+  const results = new Map<string, OwlcmsResult>();
+  let header: Header | null = null;
+  let rankedMasters = false;
+  let section: Section = { sex: '', age: '', category: '' };
+  for (const [index, line] of lines.entries()) {
+    if (isNameHeader(line)) {
+      rankedMasters = false;
+      const found = headerAt(lines, index);
+      if (found || !isNameHeader(lines[index - 1] ?? [])) header = found;
+      continue;
+    }
+    section = sectionOf(line, section);
+    if (header === null && /^cat\. b\.w\. team (?:birth date )?snatch clean&jerk total$/i.test(line.map((c) => c.text).join(' '))) rankedMasters = true;
+    const result = header ? rowAt(line, header, tolerance, section) : rankedMasters ? mastersRow(line) : null;
+    if (result !== null && !results.has(resultKey(result))) results.set(resultKey(result), result);
+  }
+  return [...results.values()];
+}
 
-export function owlcmsXlsxResults(sheets: readonly { name: string; rows: readonly (readonly Cell[])[] }[]): OwlcmsResults {
-  const lines = sheets.flatMap((sheet) => xlsxTableLines(sheet.rows));
-  return owlcmsResults(lines, 0);
+export function owlcmsResults(lines: readonly TableLine[], tolerance: number, listingYear: number | null = null): OwlcmsResults {
+  return { ...meetFacts(lines, listingYear), results: readResults(lines, tolerance) };
+}
+
+export const owlcmsPdfResults = (pages: readonly (readonly PdfLine[])[], listingYear: number | null = null): OwlcmsResults =>
+  owlcmsResults(pdfTableLines(resultPages(pages)), PDF_COLUMN_TOLERANCE, listingYear);
+
+export function owlcmsXlsxResults(sheets: readonly { name: string; rows: readonly (readonly Cell[])[] }[], listingYear: number | null = null): OwlcmsResults {
+  const hasResults = sheets.some((sheet) => /^((wo)?men'?s? )?results?$/i.test(sheet.name));
+  const pages = sheets.filter((sheet) => !hasResults || !/\b(?:robi|total score)\b/i.test(sheet.name)).map((sheet) => xlsxTableLines(sheet.rows));
+  const results = new Map<string, OwlcmsResult>();
+  for (const lines of pages) {
+    for (const result of readResults(lines, 0)) if (!results.has(resultKey(result))) results.set(resultKey(result), result);
+  }
+  return { ...meetFacts(pages.flat(), listingYear), results: [...results.values()] };
 }

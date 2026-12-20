@@ -6,7 +6,7 @@ import { GENDERS, squash, wchRecordClass, wchRecordDate, wchWeightClass, type Li
 
 export const WCHM_RECORDS_PAGE = 'https://wchm.ca/wchm-weightlifting-records/';
 
-const WCHM_RECORD_AGES = [30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95] as const;
+export const WCHM_AGES = [30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95] as const;
 
 const MASTERS_LIFTS: Record<string, LiftField> = { SNATCH: 'snatchRecord', CLEANJERK: 'cjRecord', TOTAL: 'totalRecord' };
 
@@ -19,7 +19,7 @@ const GENDER_CODES: Record<string, (typeof GENDERS)[number]> = { M: 'Men', F: 'W
 export function mastersGroup(ageGroup: string): { ageCategory: string; gender: string } | null {
   const match = /^([MW])(\d+)$/i.exec(squash(ageGroup));
   const age = Number(match?.[2]);
-  if (!match || !(WCHM_RECORD_AGES as readonly number[]).includes(age)) return null;
+  if (!match || !(WCHM_AGES as readonly number[]).includes(age)) return null;
   return { ageCategory: `Masters ${age}`, gender: (match[1] ?? '').toUpperCase() === 'M' ? 'Men' : 'Women' };
 }
 
@@ -83,7 +83,7 @@ export function parseWchMastersRecords(html: string): ParsedWchRecords {
       failures.push({ source, error: errorMessage(failure) });
     }
   }
-  for (const age of WCHM_RECORD_AGES) {
+  for (const age of WCHM_AGES) {
     for (const gender of GENDERS) {
       if (!sections.has(`Masters ${age} ${gender}`)) failures.push({ source: `Masters ${age} ${gender}`, error: 'not on the page' });
     }

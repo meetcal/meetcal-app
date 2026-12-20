@@ -1,5 +1,8 @@
 export const WCH_FEDERATION = 'WCH';
 
+export const WCH_SOURCES = ['bc', 'ab', 'sk', 'mb', 'on', 'qc', 'ns', 'masters', 'national', 'ontarioArchive', 'clubChallenge'] as const;
+export type WchSource = (typeof WCH_SOURCES)[number];
+
 export const WCH_ID_PREFIX = 'wch-';
 
 const FNV_OFFSET = 0x811c9dc5;

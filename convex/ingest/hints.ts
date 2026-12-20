@@ -6,6 +6,8 @@ import { scheduleRefresh } from '../views';
 
 export type WriteHint = { kind: string; key: string; since?: string };
 
+const WRITE_HINT_BATCH = 32;
+
 export async function recordWrite(ctx: MutationCtx, table: SourceTable, hints: WriteHint[]): Promise<void> {
   await bumpVersion(ctx, table);
   const unique = new Map<string, WriteHint>();
@@ -15,7 +17,7 @@ export async function recordWrite(ctx: MutationCtx, table: SourceTable, hints: W
     const seen = unique.get(id);
     unique.set(id, seen ? { ...hint, since: earliestSince(seen.since, hint.since) } : hint);
   }
-  for (const hint of unique.values()) {
+  await mapInBatches([...unique.values()], WRITE_HINT_BATCH, async (hint) => {
     const existing = await ctx.db
       .query('view_hints')
       .withIndex('by_kind_key', (q) => q.eq('kind', hint.kind).eq('key', hint.key))
@@ -23,7 +25,7 @@ export async function recordWrite(ctx: MutationCtx, table: SourceTable, hints: W
     const updatedAt = Date.now();
     if (existing) await ctx.db.patch(existing._id, { seq: (existing.seq ?? 0) + 1, updatedAt, since: earliestSince(existing.since, hint.since) });
     else await ctx.db.insert('view_hints', { ...hint, seq: 0, updatedAt });
-  }
+  });
   await scheduleRefresh(ctx);
 }
 

@@ -1,37 +1,29 @@
 'use node';
 
-import { createHash } from 'node:crypto';
 import { v } from 'convex/values';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 import { errorMessage } from '../lib/errors';
 import { sourcesFailed, type SourceFailure } from '../lib/cronAlerts';
 import { NOT_REACHED, runBudget, type RunBudget } from './lib/budget';
-import { fetchBytes, fetchText } from './lib/http';
-import { pdfCreationDay, pdfRunLines } from './lib/pdf';
-import { readWorkbook, workbookCreatedDay } from './lib/xlsxRead';
-import { owlcmsPdfResults, owlcmsXlsxResults, type OwlcmsResults } from './parse/owlcms';
-import { fileFormat, isDue, matchSample, matchWindow, meetIdentity, meetTitle, storedResults, type FileFormat, type LedgerEntry } from './parse/wchResults';
-import { listFiles, WCH_SOURCES, type ResultFile, type WchSource } from './wchListings';
+import { fetchText } from './lib/http';
+import { downloadWchFile } from './lib/wchDownload';
+import { pdfRunLines } from './lib/pdf';
+import { readLegacyWorkbook } from './lib/wchLegacyWorkbook';
+import { readWorkbook } from './lib/xlsxRead';
+import { readWchBook, readWchWorkbook, type ParsedFile } from './parse/wchBooks';
+import { isDue, matchSample, matchWindow, meetIdentity, meetTitle, storedResults, type FileFormat, type LedgerEntry } from './parse/wchResults';
+import { listFiles, type ResultFile, type WchSource } from './wchListings';
+import { WCH_SOURCES } from '../lib/wch';
 
 const READ_SHARE = 0.6;
 const READ_DEADLINE_SHARE = 0.8;
-const FILE_TIMEOUT_MS = 60_000;
-const INGEST_BATCH = 200;
 const LEDGER_BATCH = 400;
 const MAX_BACKFILL_LINKS = 60;
 const BACKFILL_DELAY_MS = 5_000;
+const MUTATION_TIMEOUT = /Function execution timed out|timed out performing too many system operations/i;
 
-const wchSource = v.union(
-  v.literal('bc'),
-  v.literal('ab'),
-  v.literal('sk'),
-  v.literal('mb'),
-  v.literal('on'),
-  v.literal('qc'),
-  v.literal('ns'),
-  v.literal('masters'),
-);
+const wchSource = v.union(...WCH_SOURCES.map((source) => v.literal(source)));
 
 type Settled = {
   url: string;
@@ -68,53 +60,67 @@ async function ledgerOf(ctx: ActionCtx, urls: readonly string[]): Promise<Map<st
   return ledger;
 }
 
-async function parsedFile(budget: RunBudget, format: FileFormat, bytes: Uint8Array): Promise<OwlcmsResults> {
-  if (format === 'xlsx') return owlcmsXlsxResults(readWorkbook(bytes));
-  return owlcmsPdfResults(await budget.orStop(pdfRunLines(bytes.slice()), READ_DEADLINE_SHARE));
-}
-
-async function createdDay(format: FileFormat, bytes: Uint8Array): Promise<string | null> {
-  try {
-    return format === 'xlsx' ? workbookCreatedDay(bytes) : await pdfCreationDay(bytes.slice());
-  } catch {
-    return null;
+async function parsedFiles(budget: RunBudget, file: ResultFile, format: FileFormat, bytes: Uint8Array, contentHash: string): Promise<ParsedFile[]> {
+  if (format === 'pdf') {
+    const pages = await budget.orStop(pdfRunLines(bytes.slice(), { asDisplayed: true, includeY: true }), READ_DEADLINE_SHARE);
+    return readWchBook(file, contentHash, pages);
   }
+  const sheets = format === 'xls' ? readLegacyWorkbook(bytes) : readWorkbook(bytes);
+  return readWchWorkbook(file, contentHash, sheets);
 }
 
-async function settle(ctx: ActionCtx, file: Settled, allowShrink: boolean): Promise<{ deleted: number; status: Settled['status'] }> {
-  return await ctx.runMutation(internal.ingest.settleWchResultFile, { file, allowShrink });
+type WritePolicy = { allowShrink: boolean; preserve: boolean };
+
+async function settle(ctx: ActionCtx, file: Settled, policy: WritePolicy): Promise<{ deleted: number; status: Settled['status'] }> {
+  return await ctx.runMutation(internal.ingest.settleWchResultFile, { file, ...policy });
 }
 
 const emptyFile = (file: ResultFile) => ({ url: file.url, source: file.source, eventId: null, meet: null, date: file.date, contentHash: null, results: [] });
 
-async function syncFile(ctx: ActionCtx, budget: RunBudget, file: ResultFile, firstSight: boolean, allowShrink: boolean): Promise<{ stored: boolean; failure?: SourceFailure }> {
+async function syncFile(ctx: ActionCtx, budget: RunBudget, file: ResultFile, policy: WritePolicy): Promise<{ stored: boolean; failure?: SourceFailure }> {
   const failed = async (error: string) => {
-    const { status } = await settle(ctx, { ...emptyFile(file), status: 'failed', error }, allowShrink);
+    const { status } = await settle(ctx, { ...emptyFile(file), status: 'failed', error }, policy);
     return { stored: false, failure: { source: file.url, error: status === 'unreadable' ? `${error} (given up on after repeated failures)` : error } };
   };
-  let bytes: Uint8Array;
+  const unavailable = async (error: string) => {
+    await settle(ctx, { ...emptyFile(file), status: 'unreadable', error }, policy);
+    return { stored: false };
+  };
+  if (/\b(?:IWF\b.*(?:world|mondia)|world masters championships|pan[ -]?american (?:masters )?championships)/i.test(file.title) || new URL(file.url).hostname === 'iwf.sport') {
+    return await unavailable('international results book without a separate Canadian field');
+  }
+  let document: Awaited<ReturnType<typeof downloadWchFile>>;
   try {
-    bytes = await budget.orStop(fetchBytes(file.url, FILE_TIMEOUT_MS), READ_DEADLINE_SHARE);
+    document = await budget.orStop(downloadWchFile(file.url), READ_DEADLINE_SHARE);
   } catch (error) {
     return await failed(`not downloaded: ${errorMessage(error)}`);
   }
-  const format = fileFormat(bytes);
-  if (format === null) return await failed(`not a PDF or workbook (${bytes.length} bytes)`);
-  let parsed: OwlcmsResults;
+  if ('unavailable' in document) return await unavailable(document.unavailable);
+  const { bytes, format, contentHash } = document;
+  let parts: ParsedFile[];
   try {
-    parsed = await parsedFile(budget, format, bytes);
+    parts = await parsedFiles(budget, file, format, bytes, contentHash);
   } catch (error) {
     return await failed(`not read as ${format}: ${errorMessage(error)}`);
   }
-  const contentHash = createHash('sha256').update(bytes).digest('hex');
-  if (parsed.results.length === 0) {
-    await settle(ctx, { ...emptyFile(file), contentHash, status: 'empty' }, allowShrink);
+  let stored = false;
+  for (const part of parts.reverse()) {
+    const outcome = await syncPart(ctx, budget, part, policy);
+    if (outcome.failure) return outcome;
+    stored ||= outcome.stored;
+  }
+  return { stored };
+}
+
+async function syncPart(ctx: ActionCtx, budget: RunBudget, { file, contentHash, parsed }: ParsedFile, policy: WritePolicy): Promise<{ stored: boolean; failure?: SourceFailure }> {
+  const draft = storedResults(parsed.results, { eventId: '', meet: '', date: '' });
+  if (draft.length === 0) {
+    await settle(ctx, { ...emptyFile(file), contentHash, status: 'empty' }, policy);
     return { stored: false };
   }
-  const exact = parsed.date ?? file.date;
-  const identity = meetIdentity(file, parsed, exact === null ? await createdDay(format, bytes) : null);
-  const draft = storedResults(parsed.results, { eventId: '', meet: '', date: '' });
+  const identity = meetIdentity(file, parsed, contentHash);
   const context = await ctx.runQuery(internal.ingest.wchFileContext, {
+    preserve: policy.preserve,
     url: file.url,
     source: file.source,
     contentHash,
@@ -123,25 +129,30 @@ async function syncFile(ctx: ActionCtx, budget: RunBudget, file: ResultFile, fir
     sample: matchSample(draft),
     window: matchWindow(identity, meetTitle(file.title)),
   });
-  if (context.refusal !== null && !allowShrink) return { stored: false, failure: { source: file.url, error: context.refusal } };
+  if (context.refusal !== null && !policy.allowShrink) return { stored: false, failure: { source: file.url, error: context.refusal } };
   if (context.mirrorOf !== null) {
-    await settle(ctx, { ...emptyFile(file), contentHash, status: 'mirror', error: `same file as ${context.mirrorOf}` }, allowShrink);
+    await settle(ctx, { ...emptyFile(file), contentHash, status: 'mirror', error: `same file as ${context.mirrorOf}` }, policy);
     return { stored: false };
   }
   const event = context.event;
   if (event === null) {
     const error = 'neither the file nor its listing dates the meet, and no stored meet holds its lifters';
-    await settle(ctx, { ...emptyFile(file), contentHash, status: 'unreadable', error }, allowShrink);
-    return firstSight ? { stored: false, failure: { source: file.url, error } } : { stored: false };
+    await settle(ctx, { ...emptyFile(file), contentHash, status: 'unreadable', error }, policy);
+    return { stored: false };
   }
   const { eventId, meet, date } = event;
   const rows = draft.map((row) => ({ ...row, eventId, meet, date }));
-  for (let i = 0; i < rows.length; i += INGEST_BATCH) {
-    budget.writeOnlyBeforeTheHardStop();
-    await ctx.runMutation(internal.ingest.upsertLiftingResults, { rows: rows.slice(i, i + INGEST_BATCH), allowShrink });
-  }
+  budget.writeOnlyBeforeTheHardStop();
   const results = rows.map((row) => ({ name: row.name, age: row.age }));
-  await settle(ctx, { url: file.url, source: file.source, status: 'stored', eventId, meet, date, contentHash, results }, allowShrink);
+  const entry = { url: file.url, source: file.source, status: 'stored' as const, eventId, meet, date, contentHash, results };
+  const batch = { file: entry, rows, ...policy };
+  try {
+    await ctx.runMutation(internal.ingest.settleWchResultFile, batch);
+  } catch (error) {
+    if (!MUTATION_TIMEOUT.test(errorMessage(error))) throw error;
+    budget.writeOnlyBeforeTheHardStop();
+    await ctx.runMutation(internal.ingest.settleWchResultFile, batch);
+  }
   return { stored: true };
 }
 
@@ -171,7 +182,7 @@ async function syncFiles(ctx: ActionCtx, { sources, only, allowShrink, checkedSi
       continue;
     }
     try {
-      const outcome = await syncFile(ctx, budget, file, !ledger.has(file.url), allowShrink);
+      const outcome = await syncFile(ctx, budget, file, { allowShrink, preserve: checkedSince !== undefined });
       if (outcome.stored) stored += 1;
       if (outcome.failure) failures.push(outcome.failure);
     } catch (error) {

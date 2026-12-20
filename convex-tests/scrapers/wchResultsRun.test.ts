@@ -8,6 +8,7 @@ import { NOT_REACHED } from '../../convex/scrapers/lib/budget';
 import type { TableLine } from '../../convex/scrapers/parse/owlcms';
 import type { ResultFile } from '../../convex/scrapers/wchListings';
 import { fakeMutationCtx, handlerOf } from '../fakeDb';
+import { WCH_SOURCES } from '../../convex/lib/wch';
 import { JOBS } from '../../convex/cronJobs';
 
 jest.mock('../../convex/lib/history', () => ({ writeHistories: jest.fn() }));
@@ -16,7 +17,6 @@ jest.mock('../../convex/views', () => ({ scheduleRefresh: jest.fn() }));
 
 const mockListFiles = jest.fn<Promise<ResultFile[]>, [string]>();
 jest.mock('../../convex/scrapers/wchListings', () => ({
-  WCH_SOURCES: ['bc', 'ab', 'sk', 'mb', 'on', 'qc', 'ns', 'masters'],
   listFiles: (source: string) => mockListFiles(source),
 }));
 
@@ -83,6 +83,34 @@ afterEach(() => jest.restoreAllMocks());
 const runJob = (ctx: unknown, args: Record<string, unknown> = {}) => handlerOf<Record<string, unknown>, { files: number; stored: number }>(run)(ctx, args);
 
 describe('wch-results run', () => {
+  it.each(['Function execution timed out (maximum duration: 1s)', 'Your request timed out performing too many system operations.'])(
+    'retries an aborted write once without downloading it again (%s)',
+    async (message) => {
+      mockListFiles.mockResolvedValue([listing('bc', SPRING, '2026 Spring Open', '2026-04-12')]);
+      mockBytes.mockResolvedValue(pdf('spring', springLines));
+      const { ctx, rows } = actionCtx();
+      const write = jest.spyOn(ctx, 'runMutation').mockRejectedValueOnce(new Error(message));
+      await expect(runJob(ctx, { sources: ['bc'] })).resolves.toEqual({ files: 1, stored: 1 });
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(mockBytes).toHaveBeenCalledTimes(1);
+      expect(rows('lifting_results')).toHaveLength(6);
+      expect(rows('wch_result_files')).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    ['Function execution timed out', 2],
+    ['invalid Canadian results batch', 1],
+  ] as const)('reports persistent failures without an unbounded retry (%s)', async (message, attempts) => {
+    mockListFiles.mockResolvedValue([listing('bc', SPRING, '2026 Spring Open', '2026-04-12')]);
+    mockBytes.mockResolvedValue(pdf('spring', springLines));
+    const { ctx, rows } = actionCtx();
+    const write = jest.spyOn(ctx, 'runMutation').mockRejectedValue(new Error(message));
+    await expect(runJob(ctx, { sources: ['bc'] })).rejects.toThrow(message);
+    expect(write).toHaveBeenCalledTimes(attempts);
+    expect(rows('lifting_results')).toHaveLength(0);
+  });
+
   it('stores each listed file once, under its meet, and skips a byte-identical copy', async () => {
     mockListFiles.mockImplementation(async (source) =>
       source === 'bc'
@@ -109,6 +137,20 @@ describe('wch-results run', () => {
         [SPRING, 'stored'],
       ].sort(),
     );
+  });
+
+  it('retires private and international links on first sight without a nightly alert', async () => {
+    const drive = 'https://drive.google.com/uc?export=download&id=unshared';
+    mockListFiles.mockResolvedValue([listing('on', drive, 'Open', '2025-05-31'), listing('qc', 'https://iwf.sport/results.pdf', 'Worlds', '2024-12-01')]);
+    mockBytes.mockResolvedValue(new TextEncoder().encode('<html><title>Sign in - Google Accounts</title></html>'));
+    const { ctx, rows } = actionCtx();
+    await expect(runJob(ctx)).resolves.toEqual({ files: 2, stored: 0 });
+    await expect(runJob(ctx)).resolves.toEqual({ files: 0, stored: 0 });
+    expect(mockBytes).toHaveBeenCalledTimes(1);
+    expect(rows('wch_result_files').map((row) => [row.status, row.attempts])).toEqual([
+      ['unreadable', 1],
+      ['unreadable', 1],
+    ]);
   });
 
   it('reads an old meet once, a recent one again each night, and a file it could not download again', async () => {
@@ -200,7 +242,7 @@ describe('wch-results cron jobs', () => {
     }
     const sources = asked.flatMap((args) => (args as { sources: string[] }).sources);
     expect(asked[0]).toEqual({ sources: ['bc'] });
-    expect([...sources].sort()).toEqual(['ab', 'bc', 'masters', 'mb', 'ns', 'on', 'qc', 'sk']);
+    expect([...sources].sort()).toEqual([...WCH_SOURCES].sort());
   });
 
   it('continue with the files a run did not reach, from the same sources', async () => {
