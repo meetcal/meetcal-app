@@ -85,6 +85,16 @@ describe('meetTitle', () => {
     ['Senior Nationals 2025 - Results Book', 'Senior Nationals 2025'],
     ['2024 Method Summer Classic Final Results Package', '2024 Method Summer Classic'],
     ['Masters Provincials 2026 Results Package', 'Masters Provincials 2026'],
+    ['2024 Method Summer Classic Final Results Package.xls', '2024 Method Summer Classic'],
+    ['2025 Junior-Female-ResultsPackage', '2025 Junior'],
+    ['2025 Junior-Male-ResultsPackage', '2025 Junior'],
+    ['Results_Book__Junior Nationals 2026', 'Junior Nationals 2026'],
+    ['2025 Ogopogo Results Updated', '2025 Ogopogo'],
+    ['2025 Valhalla Open Results Package (1)', '2025 Valhalla Open'],
+    ['Semifinal Results', 'Semifinal'],
+    ['Québec open 1 (2025)', 'Québec open 1 (2025)'],
+    ['2025 Method Winter 2025_Open_2025-12-13_21h39_29', '2025 Method Winter 2025 Open'],
+    ['Final Results', 'Final Results'],
   ])('reads %s as %s', (title, meet) => {
     expect(meetTitle(title)).toBe(meet);
   });

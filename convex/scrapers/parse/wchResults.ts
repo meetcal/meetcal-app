@@ -39,15 +39,21 @@ function speakingCase(word: string): string {
 
 export const displayName = (name: string) => name.split(/\s+/).filter(Boolean).map(speakingCase).join(' ');
 
-const SPLIT_SUFFIX = /\s*[-–—:|]?\s*\b(?:(?:men|women|male|female|hommes|femmes)(?:['’]?s)?(?:\s+results?)?|comprehensive\s+results?|(?:final\s+)?results?(?:\s+(?:book|package))?|résultats?)\s*$/i;
+const RESULTS_WORDS = String.raw`(?:final\s+)?results?(?:\s*(?:book|package|updated))?`;
+const SPLIT_SUFFIX = new RegExp(
+  String.raw`\s*[-–—:|]?\s*\b(?:(?:men|women|male|female|hommes|femmes)(?:['’]?s)?(?:\s+results?)?|comprehensive\s+results?|${RESULTS_WORDS}|résultats?)\s*$`,
+  'i',
+);
+const RESULTS_PREFIX = new RegExp(String.raw`^${RESULTS_WORDS}\s+`, 'i');
 const RESULTS_PART = /\s+[-–—]\s+r[ée]sultats?\s.*$/i;
+const FILE_NAME_PARTS = /\.(?:xlsx?|pdf)$|\s*\(\d{1,2}\)$|\s\d{4}-\d{2}-\d{2}\s\d{1,2}h\d{2}(?:[;\s]\d{2})?$/gi;
 const YEAR = /\b(19\d{2}|20\d{2})\b/;
 
 export function meetTitle(title: string): string {
-  let cleaned = title.replace(/\s+/g, ' ').trim().replace(RESULTS_PART, '');
+  let cleaned = title.replace(/_+/g, ' ').replace(FILE_NAME_PARTS, '').replace(/\s+/g, ' ').trim().replace(RESULTS_PART, '').replace(RESULTS_PREFIX, '');
   for (let previous = ''; previous !== cleaned; ) {
     previous = cleaned;
-    cleaned = cleaned.replace(SPLIT_SUFFIX, '').trim();
+    cleaned = cleaned.replace(FILE_NAME_PARTS, '').replace(SPLIT_SUFFIX, '').trim();
   }
   return cleaned || title.trim();
 }
