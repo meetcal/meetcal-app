@@ -73,28 +73,6 @@ async function eventOfSiblings(ctx: QueryCtx, url: string, eventId: string): Pro
   return sibling?.meet && sibling.date ? { eventId, meet: sibling.meet, date: sibling.date } : null;
 }
 
-export const wchFileContext = internalQuery({
-  args: {
-    url: v.string(),
-    contentHash: v.string(),
-    eventId: v.union(v.string(), v.null()),
-    sample: v.array(v.object({ nameKey: v.string(), age: v.string(), total: v.number() })),
-    window: v.union(v.object({ from: v.string(), to: v.string() }), v.null()),
-  },
-  handler: async (ctx, { url, contentHash, eventId, sample, window }) => {
-    if (sample.length > MATCH_SAMPLE) throw new Error(`at most ${MATCH_SAMPLE} lifters a match, got ${sample.length}`);
-    const sameBytes = await readAll(
-      ctx.db.query('wch_result_files').withIndex('by_contentHash', (q) => q.eq('contentHash', contentHash)),
-      WCH_FILES_OF_ONE_KEY_MAX,
-      'Weightlifting Canada result files with the same bytes',
-    );
-    const mirrorOf = sameBytes.find((file) => file.url !== url && file.status === 'stored')?.url ?? null;
-    const matched = window === null ? null : await eventOfLifters(ctx, sample, window.from, window.to);
-    const event = matched ?? (eventId === null ? null : await eventOfSiblings(ctx, url, eventId));
-    return { mirrorOf, event };
-  },
-});
-
 type FileKey = { eventId: string; meet: string; name: string; age: string };
 
 const keyOf = (key: FileKey) => JSON.stringify([key.eventId, resultKey(key)]);
@@ -105,10 +83,57 @@ function keysOf(file: Pick<Doc<'wch_result_files'>, 'eventId' | 'meet' | 'result
   return file.results.map((result) => ({ eventId, meet, ...result }));
 }
 
-async function heldElsewhere(ctx: MutationCtx, url: string, eventId: string): Promise<Set<string>> {
+async function heldElsewhere(ctx: QueryCtx, url: string, eventId: string): Promise<Set<string>> {
   const siblings = (await filesOfEvent(ctx, eventId)).filter((file) => file.url !== url);
   return new Set(siblings.flatMap(keysOf).map(keyOf));
 }
+
+type SettledKeys = Pick<Doc<'wch_result_files'>, 'url' | 'source' | 'eventId' | 'meet' | 'results' | 'status'>;
+
+async function shrinkRefusal(ctx: QueryCtx, file: SettledKeys, previous: Doc<'wch_result_files'> | null): Promise<{ dropped: FileKey[]; refusal: string | null }> {
+  const kept = new Set(keysOf(file).map(keyOf));
+  const before = previous ? keysOf(previous) : [];
+  const held = previous?.eventId ? await heldElsewhere(ctx, file.url, previous.eventId) : new Set<string>();
+  const dropped = before.filter((key) => !kept.has(keyOf(key)) && !held.has(keyOf(key)));
+  if (!exceedsShrink(dropped.length, before.length, WCH_PRUNE_LIMIT)) return { dropped, refusal: null };
+  const names = `${dropped.slice(0, 10).map((key) => key.name).join(', ')}${dropped.length > 10 ? ', …' : ''}`;
+  const override = JSON.stringify({ sources: [file.source], only: [file.url], allowShrink: true });
+  return {
+    dropped,
+    refusal:
+      `refusing to delete ${dropped.length} of the ${before.length} results ${file.url} stored before and no longer holds (${names}). ` +
+      `If the file really dropped them: npx convex run scrapers/wchResults:run '${override}' (add --prod for production)`,
+  };
+}
+
+export const wchFileContext = internalQuery({
+  args: {
+    url: v.string(),
+    source: v.string(),
+    contentHash: v.string(),
+    eventId: v.union(v.string(), v.null()),
+    results: v.array(fileResult),
+    sample: v.array(v.object({ nameKey: v.string(), age: v.string(), total: v.number() })),
+    window: v.union(v.object({ from: v.string(), to: v.string() }), v.null()),
+  },
+  handler: async (ctx, { url, source, contentHash, eventId, results, sample, window }) => {
+    if (sample.length > MATCH_SAMPLE) throw new Error(`at most ${MATCH_SAMPLE} lifters a match, got ${sample.length}`);
+    const sameBytes = await readAll(
+      ctx.db.query('wch_result_files').withIndex('by_contentHash', (q) => q.eq('contentHash', contentHash)),
+      WCH_FILES_OF_ONE_KEY_MAX,
+      'Weightlifting Canada result files with the same bytes',
+    );
+    const mirrorOf = sameBytes.find((file) => file.url !== url && file.status === 'stored')?.url ?? null;
+    const matched = window === null ? null : await eventOfLifters(ctx, sample, window.from, window.to);
+    const event = mirrorOf === null ? (matched ?? (eventId === null ? null : await eventOfSiblings(ctx, url, eventId))) : null;
+    const settled: SettledKeys =
+      event === null
+        ? { url, source, status: mirrorOf === null ? 'unreadable' : 'mirror', eventId: null, meet: null, results: [] }
+        : { url, source, status: 'stored', eventId: event.eventId, meet: event.meet, results };
+    const { refusal } = await shrinkRefusal(ctx, settled, await ledgerEntry(ctx, url));
+    return { mirrorOf, event, refusal };
+  },
+});
 
 async function deleteDropped(ctx: MutationCtx, dropped: readonly FileKey[]): Promise<number> {
   const byEvent = new Map<string, FileKey[]>();
@@ -147,17 +172,8 @@ export const settleWchResultFile = internalMutation({
       else await ctx.db.insert('wch_result_files', { ...file, ...failed, results: [], firstSeenAt: now });
       return { deleted: 0, status };
     }
-    const kept = new Set(keysOf(file).map(keyOf));
-    const before = previous ? keysOf(previous) : [];
-    const held = previous?.eventId ? await heldElsewhere(ctx, file.url, previous.eventId) : new Set<string>();
-    const dropped = before.filter((key) => !kept.has(keyOf(key)) && !held.has(keyOf(key)));
-    if (!allowShrink && exceedsShrink(dropped.length, before.length, WCH_PRUNE_LIMIT)) {
-      throw new Error(
-        `refusing to delete ${dropped.length} of the ${before.length} results ${file.url} stored before and no longer holds ` +
-          `(${dropped.slice(0, 10).map((key) => key.name).join(', ')}${dropped.length > 10 ? ', …' : ''}). ` +
-          `If the file really dropped them: npx convex run scrapers/wchResults:run '${JSON.stringify({ only: [file.url], allowShrink: true })}' (add --prod for production)`,
-      );
-    }
+    const { dropped, refusal } = await shrinkRefusal(ctx, file, previous);
+    if (!allowShrink && refusal !== null) throw new Error(refusal);
     const deleted = await deleteDropped(ctx, dropped);
     const settled = { ...file, attempts: 0, error: file.error, checkedAt: now };
     if (previous) await ctx.db.replace(previous._id, { ...settled, firstSeenAt: previous.firstSeenAt });

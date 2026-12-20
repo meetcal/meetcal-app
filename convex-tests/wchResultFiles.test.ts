@@ -196,9 +196,17 @@ describe('storedResults', () => {
 const settle = handlerOf<{ file: Record<string, unknown>; allowShrink?: boolean }, { deleted: number; status: string }>(settleWchResultFile);
 const lookup = handlerOf<{ urls: string[] }, { url: string; status: string; attempts: number }[]>(wchResultFiles);
 type Known = { eventId: string; meet: string; date: string } | null;
-type ContextArgs = { url: string; contentHash: string; eventId: string | null; sample: { nameKey: string; age: string; total: number }[]; window: { from: string; to: string } | null };
-const context = handlerOf<ContextArgs, { mirrorOf: string | null; event: Known }>(wchFileContext);
-const ask = (args: Partial<ContextArgs>): ContextArgs => ({ url: URL_B, contentHash: 'other', eventId: null, sample: [], window: null, ...args });
+type ContextArgs = {
+  url: string;
+  source: string;
+  contentHash: string;
+  eventId: string | null;
+  results: { name: string; age: string }[];
+  sample: { nameKey: string; age: string; total: number }[];
+  window: { from: string; to: string } | null;
+};
+const context = handlerOf<ContextArgs, { mirrorOf: string | null; event: Known; refusal: string | null }>(wchFileContext);
+const ask = (args: Partial<ContextArgs>): ContextArgs => ({ url: URL_B, source: 'bc', contentHash: 'other', eventId: null, results: [], sample: [], window: null, ...args });
 
 const EVENT = 'wch-20260412-00000001';
 const URL_A = 'https://bcweightlifting.ca/spring-women.pdf';
@@ -282,9 +290,13 @@ describe('wchFileContext', () => {
     const { db } = fakeDb();
     await settle({ db }, { file: storedFile(URL_A, ['Ann Lee'], { meet: 'Spring Open (BC)' }) });
     const known = { eventId: EVENT, meet: 'Spring Open (BC)', date: '2026-04-12' };
-    expect(await context({ db }, ask({ contentHash: `hash-${URL_A}`, eventId: EVENT }))).toEqual({ mirrorOf: URL_A, event: known });
-    expect(await context({ db }, ask({ url: URL_A, contentHash: `hash-${URL_A}`, eventId: EVENT }))).toEqual({ mirrorOf: null, event: known });
-    expect(await context({ db }, ask({ eventId: 'wch-20260101-00000000' }))).toEqual({ mirrorOf: null, event: null });
+    expect(await context({ db }, ask({ contentHash: `hash-${URL_A}`, eventId: EVENT }))).toEqual({ mirrorOf: URL_A, event: null, refusal: null });
+    expect(await context({ db }, ask({ url: URL_A, contentHash: `hash-${URL_A}`, eventId: EVENT, results: [{ name: 'Ann Lee', age: "Open Women's 58kg" }] }))).toEqual({
+      mirrorOf: null,
+      event: known,
+      refusal: null,
+    });
+    expect(await context({ db }, ask({ eventId: 'wch-20260101-00000000' }))).toEqual({ mirrorOf: null, event: null, refusal: null });
   });
 
   const stored = (name: string, total: number, extra: Record<string, unknown> = {}) => ({ ...resultRow(name), total, ...extra });

@@ -116,11 +116,14 @@ async function syncFile(ctx: ActionCtx, budget: RunBudget, file: ResultFile, fir
   const draft = storedResults(parsed.results, { eventId: '', meet: '', date: '' });
   const context = await ctx.runQuery(internal.ingest.wchFileContext, {
     url: file.url,
+    source: file.source,
     contentHash,
     eventId: identity?.eventId ?? null,
+    results: draft.map((row) => ({ name: row.name, age: row.age })),
     sample: matchSample(draft),
     window: matchWindow(identity, meetTitle(file.title)),
   });
+  if (context.refusal !== null && !allowShrink) return { stored: false, failure: { source: file.url, error: context.refusal } };
   if (context.mirrorOf !== null) {
     await settle(ctx, { ...emptyFile(file), contentHash, status: 'mirror', error: `same file as ${context.mirrorOf}` }, allowShrink);
     return { stored: false };

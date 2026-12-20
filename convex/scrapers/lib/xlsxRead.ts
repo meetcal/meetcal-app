@@ -1,4 +1,4 @@
-import { inflateRaw } from 'pako';
+import { Inflate } from 'pako';
 import type { Cell, Sheet } from '../../lib/xlsx';
 
 const END_OF_DIRECTORY = 0x06054b50;
@@ -7,7 +7,8 @@ const LOCAL_HEADER = 0x04034b50;
 const STORED = 0;
 const DEFLATED = 8;
 const MAX_ENTRIES = 2000;
-const MAX_UNPACKED_BYTES = 64 * 1024 * 1024;
+export const MAX_UNPACKED_BYTES = 64 * 1024 * 1024;
+const INFLATE_STEP_BYTES = 16 * 1024;
 
 export const MAX_READ_SHEETS = 64;
 
@@ -54,8 +55,28 @@ function unpacked(bytes: Uint8Array, entry: ZipEntry): Uint8Array {
   const packed = bytes.subarray(start, start + entry.packedSize);
   if (entry.method === STORED) return packed;
   if (entry.method !== DEFLATED) throw new Error(`xlsx part ${entry.path} uses compression ${entry.method}`);
-  const out = inflateRaw(packed);
-  if (out.length > MAX_UNPACKED_BYTES) throw new Error(`xlsx part ${entry.path} unpacks to over ${MAX_UNPACKED_BYTES} bytes`);
+  return inflatedWithin(packed, entry.path);
+}
+
+function inflatedWithin(packed: Uint8Array, path: string): Uint8Array {
+  const inflater = new Inflate({ raw: true });
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  inflater.onData = (chunk) => {
+    size += chunk.length;
+    if (size <= MAX_UNPACKED_BYTES) chunks.push(chunk);
+  };
+  for (let at = 0; at < packed.length && size <= MAX_UNPACKED_BYTES; at += INFLATE_STEP_BYTES) {
+    inflater.push(packed.subarray(at, at + INFLATE_STEP_BYTES), at + INFLATE_STEP_BYTES >= packed.length);
+  }
+  if (size > MAX_UNPACKED_BYTES) throw new Error(`xlsx part ${path} unpacks to over ${MAX_UNPACKED_BYTES} bytes`);
+  if (inflater.err) throw new Error(`xlsx part ${path} is damaged: ${inflater.msg}`);
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
   return out;
 }
 

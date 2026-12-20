@@ -152,6 +152,24 @@ describe('wch-results run', () => {
     expect(failure.failedSources).toEqual(['https://example.test/gone.pdf']);
   });
 
+  it('refuses a re-read that would delete most of what a file stored before writing any of its new rows', async () => {
+    mockListFiles.mockImplementation(async (source) => (source === 'bc' ? [listing('bc', SPRING, '2026 Spring Open', '2026-04-12')] : []));
+    const springBytes = pdf('spring', springLines);
+    const mastersBytes = pdf('masters', mastersLines);
+    mockBytes.mockResolvedValue(springBytes);
+    const { ctx, rows } = actionCtx();
+    await runJob(ctx);
+    const before = rows('lifting_results').map((row) => [row.eventId, row.name]);
+    mockBytes.mockResolvedValue(mastersBytes);
+    const failure = describeFailure(await runJob(ctx, { only: [SPRING] }).catch((error: unknown) => error));
+    expect(failure.error).toContain('refusing to delete 6 of the 6 results');
+    expect(failure.error).toContain(JSON.stringify({ sources: ['bc'], only: [SPRING], allowShrink: true }));
+    expect(rows('lifting_results').map((row) => [row.eventId, row.name])).toEqual(before);
+    expect(rows('wch_result_files')).toEqual([expect.objectContaining({ url: SPRING, status: 'stored', results: expect.arrayContaining([expect.anything()]) })]);
+    await expect(runJob(ctx, { only: [SPRING], allowShrink: true })).resolves.toEqual({ files: 1, stored: 1 });
+    expect(rows('lifting_results').map((row) => row.name)).toHaveLength(5);
+  });
+
   it('leaves files for the next link when its time runs out', async () => {
     const listed = Array.from({ length: 3 }, (_, i) => listing('bc', `https://bcweightlifting.ca/${i}.pdf`, `Meet ${i}`, '2026-04-12'));
     mockListFiles.mockImplementation(async (source) => (source === 'bc' ? listed : []));
@@ -195,7 +213,7 @@ describe('wch-results backfill', () => {
   it('works through one source a link, scheduling itself while files are left, and never reads a file twice in one pass', async () => {
     const listed = Array.from({ length: 2 }, (_, i) => listing('bc', `https://bcweightlifting.ca/${i}.pdf`, `Meet ${i}`, new Date().toISOString().slice(0, 10)));
     mockListFiles.mockImplementation(async (source) => (source === 'bc' ? listed : []));
-        let now = Date.parse('2026-12-19T06:55:00Z');
+    let now = Date.parse('2026-12-19T06:55:00Z');
     jest.spyOn(Date, 'now').mockImplementation(() => now);
     mockBytes.mockImplementation(async (url) => {
       now += 5 * 60 * 1000;
