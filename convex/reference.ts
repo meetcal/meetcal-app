@@ -122,8 +122,11 @@ export const qualifyingTotals = premiumQuery('reference:qualifyingTotals', {
   args: { ifNoneMatch, event: filterValue, ageCategory: filterValue, gender: filterValue, federation: filterValue, includeFederations: includeFederationsArg },
   handler: async (ctx, { ifNoneMatch, event, ageCategory, gender, federation, includeFederations }) => {
     requireFilterValues({ event, ageCategory, gender, federation });
-    const included = event === undefined ? referenceFederations(federation, includeFederations) : null;
-    if (included !== null) return revalidated(narrowedByAgeAndGender(await computeQualifyingTotals(ctx, included), { ageCategory, gender }), ifNoneMatch);
+    const included = event === undefined || federation !== undefined ? referenceFederations(federation, includeFederations) : null;
+    if (included !== null) {
+      const totals = (await computeQualifyingTotals(ctx, included)).filter((row) => event === undefined || sameFilterValue(row.event_name, event));
+      return revalidated(narrowedByAgeAndGender(totals, { ageCategory, gender }), ifNoneMatch);
+    }
     if (event === undefined && ageCategory === undefined && gender === undefined) {
       return await viewOrLive(ctx, REF_VIEWS.qualifying_totals, ifNoneMatch, () => computeQualifyingTotals(ctx));
     }

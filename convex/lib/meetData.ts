@@ -337,13 +337,24 @@ export type MeetRowTable = 'lifting_results' | 'athletes';
 
 export const MAX_HIDDEN_MEETS_SKIPPED = 5000;
 
+const HIDDEN_IN_INDEX_ORDER = [...HIDDEN_FEDERATIONS].sort(compareBytes);
+
 export async function shownResultOfMeet(ctx: QueryCtx, meet: string) {
-  return await ctx.db
-    .query('lifting_results')
-    .withIndex('by_meet', (q) => q.eq('meet', meet))
-    // oxlint-disable-next-line convex/no-filter-in-query -- federations hidden by default are a handful of values, not worth an index; this scans one meet's range
-    .filter((q) => q.and(...HIDDEN_FEDERATIONS.map((federation) => q.neq(q.field('federation'), federation))))
-    .first();
+  let after: string | null = null;
+  for (const before of [...HIDDEN_IN_INDEX_ORDER, null]) {
+    const lower = after;
+    const row = await ctx.db
+      .query('lifting_results')
+      .withIndex('by_meet_and_federation', (q) => {
+        const ofMeet = q.eq('meet', meet);
+        const above = lower === null ? ofMeet : ofMeet.gt('federation', lower);
+        return before === null ? above : above.lt('federation', before);
+      })
+      .first();
+    if (row !== null) return row;
+    after = before;
+  }
+  return null;
 }
 
 async function nextShownResult(ctx: QueryCtx, after: string | null) {

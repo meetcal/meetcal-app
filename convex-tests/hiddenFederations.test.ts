@@ -3,7 +3,8 @@ import { MAX_INCLUDED_FEDERATIONS } from '../convex/lib/federations';
 import { readSummaries } from '../convex/lib/history';
 import { meetsWithRows } from '../convex/meetNames';
 import { attendance, namesPage } from '../convex/meets';
-import { athlete, byNames, recent } from '../convex/results';
+import { qualifyingTotals } from '../convex/reference';
+import { athlete, byNames, eliteResults, recent } from '../convex/results';
 import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './fakeDb';
 
 answerPremiumReadsWithoutAPass();
@@ -132,5 +133,60 @@ describe('results:athlete for a BWL lifter', () => {
     const many = Array.from({ length: MAX_INCLUDED_FEDERATIONS + 1 }, (_, i) => `F${i}`);
     await expect(ask({ name: 'Ann Lee', includeFederations: many })).rejects.toMatchObject({ data: { status: 400 } });
     await expect(ask({ name: 'Ann Lee', includeFederations: many.slice(1) })).resolves.toMatchObject({ kind: expect.any(String) });
+  });
+});
+
+describe('deciding whether a meet has results shown by default', () => {
+  it('reads a bounded number of documents however many BWL rows the meet holds', async () => {
+    const store = fakeMutationCtx({
+      lifting_results: Array.from({ length: 300 }, (_, i) => result(`Lifter ${i}`, BRITISH_ONLY, '2026-05-02', 'BWL')),
+    });
+    const before = store.reads.count;
+    expect(await meetHasRows(store.ctx as never, 'lifting_results', BRITISH_ONLY)).toBe(false);
+    expect(store.reads.count - before).toBeLessThan(5);
+  });
+
+  it('finds the USAW rows of a meet whatever federations sort before and after BWL', async () => {
+    const store = fakeMutationCtx({
+      lifting_results: [
+        result('Ann Lee', MIXED, '2026-04-01', 'BWL'),
+        result('Bo Kim', MIXED, '2026-04-01', 'USAMW'),
+        result('Cy Day', USA_ONLY, '2026-04-01', 'BWL'),
+        result('Di Fox', USA_ONLY, '2026-04-01', 'AAU'),
+        { ...result('Ed Gray', 'Unlabelled Open', '2026-04-01', 'BWL'), federation: undefined },
+      ],
+    });
+    expect(await meetHasRows(store.ctx as never, 'lifting_results', MIXED)).toBe(true);
+    expect(await meetHasRows(store.ctx as never, 'lifting_results', USA_ONLY)).toBe(true);
+    expect(await meetHasRows(store.ctx as never, 'lifting_results', 'Unlabelled Open')).toBe(true);
+  });
+});
+
+describe('reference:qualifyingTotals for one event', () => {
+  const totals = handlerOf<Record<string, unknown>, { json: string }>(qualifyingTotals);
+  const rowsOf = async (args: Record<string, unknown>) => (JSON.parse((await totals(store.ctx, args)).json) as Row[]).map((row) => [row.federation, row.qualifying_total]);
+  const store = fakeMutationCtx({
+    qualifying_totals: [
+      { eventName: 'Shared Open', gender: 'Men', ageCategory: 'Senior', weightClass: '94kg', qualifyingTotal: 250 },
+      { eventName: 'Shared Open', federation: 'BWL', gender: 'Men', ageCategory: 'Senior', weightClass: '94kg', qualifyingTotal: 260, invitationTotal: 300 },
+    ],
+  });
+
+  it('answers only the federation asked for when the event is named too', async () => {
+    expect(await rowsOf({ event: 'Shared Open', federation: 'BWL' })).toEqual([['BWL', 260]]);
+    expect(await rowsOf({ event: 'Shared Open', federation: 'usaw' })).toEqual([['USAW', 250]]);
+  });
+});
+
+describe("a WSO elite list's lifters", () => {
+  it('are told apart by their USAW results alone, so a BWL lifter of the same name changes nothing', async () => {
+    const store = fakeMutationCtx({
+      lifting_results: [
+        result('Ann Lee', USA_ONLY, '2026-04-01', 'USAW', { lifterId: '30001', lifterMatch: 'history' }),
+        result('Ann Lee', BRITISH_ONLY, '2026-05-02', 'BWL', { lifterId: 'bwl-150', lifterMatch: 'history' }),
+      ],
+    });
+    const answer = await handlerOf<Record<string, unknown>, string>(eliteResults)(store.ctx, { keys: ['ann lee'], from: '2026-01-01', to: '2026-12-31' });
+    expect(JSON.parse(answer)).toEqual([['ann lee', expect.objectContaining({ sole: '30001', linked: true })]]);
   });
 });

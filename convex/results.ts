@@ -6,7 +6,7 @@ import { chunks, mapLimited } from './lib/concurrency';
 import { revalidated, revalidatedText } from './lib/etag';
 import { action, internalQuery, query, type QueryCtx } from './_generated/server';
 import { internal } from './_generated/api';
-import { latestMeetBests, readHistories, readSummaries, type Mark, type Summary } from './lib/history';
+import { latestMeetBests, readSummaries, type Mark, type Summary } from './lib/history';
 import { addBests, type Candidate, checkLeaderboardArgs, fromCompactRow, type LeaderboardRow, leaderboardRow, monthSlices, parseCompactRows, pruneBests, rankBests, toCompactRow, readCompactRow } from './lib/leaderboard';
 import { soleLifter } from './lib/lifterKeys';
 import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, rankAll, standardTables } from './lib/elite';
@@ -184,7 +184,7 @@ const isEliteNameResults = (value: unknown): value is EliteNameResults =>
 export const eliteResults = internalQuery({
   args: { keys: v.array(v.string()), from: v.string(), to: v.string() },
   handler: async (ctx, { keys, from, to }): Promise<string> => {
-    const histories = await readHistories(ctx, keys);
+    const histories = await readShownHistories(ctx, keys, isShownByDefault);
     const pairs = [...histories].map(([key, rows]): [string, EliteNameResults] => [
       key,
       {

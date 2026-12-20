@@ -28,6 +28,7 @@ import {
 } from './ingest';
 
 const BACKFILL_PAGE_SIZE = 500;
+export const NAMESPACE_PAGE_SIZE = 100;
 const DEDUPE_BATCH = 200;
 
 export const backfillNameKeys = internalMutation({
@@ -516,12 +517,13 @@ export const namespaceBwlResults = internalMutation({
     const page = await ctx.db
       .query('lifting_results')
       .withIndex('by_federation_age_and_date', (q) => q.eq('federation', 'BWL'))
-      .paginate({ cursor: cursor ?? null, numItems: BACKFILL_PAGE_SIZE });
+      .paginate({ cursor: cursor ?? null, numItems: NAMESPACE_PAGE_SIZE });
     const relinked = new Set<string>();
     const hints: WriteHint[] = [];
     const counts = { renamed, unlinked, withoutEvent };
     for (const row of page.page) {
       if (row.eventId === '') counts.withoutEvent += 1;
+      hints.push(...resultHints(row));
       const changes = namespacedBwlFields(row);
       if (changes === null) continue;
       if (changes.eventId !== undefined) counts.renamed += 1;
@@ -529,7 +531,6 @@ export const namespaceBwlResults = internalMutation({
         counts.unlinked += 1;
         relinked.add(row.nameKey ?? normalizeName(row.name));
       }
-      hints.push(...resultHints(row));
       if (!dryRun) await ctx.db.patch(row._id, changes);
     }
     if (!dryRun && hints.length > 0) {

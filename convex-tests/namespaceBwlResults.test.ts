@@ -1,5 +1,5 @@
 import { fakeMutationCtx, handlerOf } from './fakeDb';
-import { federationEventCounts, namespaceBwlResults, namespacedBwlFields } from '../convex/migrations';
+import { federationEventCounts, NAMESPACE_PAGE_SIZE, namespaceBwlResults, namespacedBwlFields } from '../convex/migrations';
 
 type Row = Record<string, unknown>;
 type Counts = { renamed: number; unlinked: number; withoutEvent: number };
@@ -52,7 +52,7 @@ describe('the fields a BWL result changes to move to its own id space', () => {
 });
 
 describe('namespaceBwlResults', () => {
-  it('moves BWL results to bwl- event ids, unlinks them from other federations’ lifters, queues relinks, and counts each change', async () => {
+  it('moves BWL results to bwl- event ids, unlinks them from other federations’ lifters, queues relinks, rewrites every BWL name’s history, and counts each change', async () => {
     const store = world();
     expect(await migrate(store.ctx, {})).toEqual({ renamed: 1, unlinked: 2, withoutEvent: 1 });
     const rows = store.rows('lifting_results');
@@ -66,7 +66,7 @@ describe('namespaceBwlResults', () => {
     expect(rows[0]).not.toHaveProperty('lifterMatch');
     expect(rows[0]).toHaveProperty('legacyId', 7);
     expect(store.rows('lifter_relinks').map((row) => row.nameKey).sort()).toEqual(['ann lee', 'cy day']);
-    expect(store.rows('athlete_history').map((row) => row.nameKey).sort()).toEqual(['ann lee', 'cy day']);
+    expect(store.rows('athlete_history').map((row) => row.nameKey).sort()).toEqual(['ann lee', 'bo kim', 'cy day', 'di fox']);
     expect(store.rows('data_versions')).toEqual([expect.objectContaining({ table: 'lifting_results' })]);
     expect(store.scheduled.map((call) => call.name)).toEqual(['views:refresh']);
   });
@@ -82,13 +82,26 @@ describe('namespaceBwlResults', () => {
   });
 
   it('schedules the next page with the counts so far after a full page, and finishes on the last', async () => {
-    const store = fakeMutationCtx({ lifting_results: Array.from({ length: 501 }, (_, i) => result(`Lifter ${i}`, String(2000 + i))) });
+    const store = fakeMutationCtx({ lifting_results: Array.from({ length: NAMESPACE_PAGE_SIZE + 1 }, (_, i) => result(`Lifter ${i}`, String(2000 + i))) });
     const first = await migrate(store.ctx, { dryRun: true });
-    expect(first).toEqual({ renamed: 500, unlinked: 0, withoutEvent: 0 });
+    expect(first).toEqual({ renamed: NAMESPACE_PAGE_SIZE, unlinked: 0, withoutEvent: 0 });
     expect(store.scheduled).toEqual([{ name: 'migrations:namespaceBwlResults', delayMs: 0, args: expect.objectContaining({ ...first, dryRun: true }) }]);
     const next = store.scheduled[0]!.args as Args;
-    expect(await migrate(store.ctx, next)).toEqual({ renamed: 501, unlinked: 0, withoutEvent: 0 });
+    expect(await migrate(store.ctx, next)).toEqual({ renamed: NAMESPACE_PAGE_SIZE + 1, unlinked: 0, withoutEvent: 0 });
     expect(store.scheduled).toHaveLength(1);
+  });
+});
+
+describe('the summaries written before BWL was hidden', () => {
+  it('lose their BWL rows even where the migration changes no field of them', async () => {
+    const store = fakeMutationCtx({
+      lifting_results: [result('Di Fox', 'bwl-1052'), result('Di Fox', '1060', { federation: 'USAW', meet: 'USA Open', total: 180 })],
+      athlete_summary: [{ nameKey: 'di fox', latest: 'stale', marks: 'stale' }],
+    });
+    expect(await migrate(store.ctx, {})).toEqual({ renamed: 0, unlinked: 0, withoutEvent: 0 });
+    const [summary] = store.rows('athlete_summary');
+    expect(summary?.latest).toContain('USA Open');
+    expect(summary?.latest).not.toContain('Meet bwl-1052');
   });
 });
 

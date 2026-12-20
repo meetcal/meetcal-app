@@ -171,6 +171,7 @@ export default defineSchema({
 
   lifting_results: defineTable({ ...liftingResultsFields, ...lifterLinkFields })
     .index('by_meet', ['meet'])
+    .index('by_meet_and_federation', ['meet', 'federation'])
     .index('by_date', ['date'])
     .index('by_event_and_name', ['eventId', 'name'])
     .index('by_federation_age_and_date', ['federation', 'age', 'date'])
