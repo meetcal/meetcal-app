@@ -32,7 +32,8 @@ const BIRTH = /^(\d{4})(?:-\d{2}-\d{2})?$|^\d{1,2}\/\d{1,2}\/(\d{4})$/;
 const SESSION_DATE = /(\d{4}-\d{2}-\d{2})\s+\d{1,2}(?::|\s*h\s*)\d{2}/;
 const TITLE_LABEL = /^(?:name|nom|comp[ée]tition)\s*:$/i;
 const DATE_LABEL = /^date\s*:$/i;
-const PRINTED_AT = /\.(?:xlsx?|pdf)|\b(?:owlcms\s+\d+|printed|imprim[ée]|generated|as of|updated|produced|exported|upload|saved|revised|version|copyright|page|[a-z]+:\/\/)\b/i;
+const PRINT_METADATA = /\b(?:print(?:ed|ing)?|imprim[ée]|impression|generated|as of|updated|produced|exported|upload|saved|revised|version|copyright)\b/i;
+const PRINTED_AT = /\.(?:xlsx?|pdf)|\b(?:owlcms\s+\d+|page|[a-z]+:\/\/)\b/i;
 const HEADER_LINES = 30;
 
 const pdfTableLines = (pages: readonly (readonly PdfLine[])[]): TableLine[] => pages.flatMap((page) => page.map((line) => line.runs.flatMap(pdfCells)));
@@ -293,6 +294,16 @@ function weighIn(line: TableLine, { body, team }: Header, tolerance: number): nu
   return nearby.length === 1 ? weight(nearby[0]?.text ?? '') : null;
 }
 
+function affiliationCell(line: TableLine, header: Header, column: number | undefined, tolerance: number): string {
+  if (column === undefined) return '';
+  const cell = nearestCell(line, column, tolerance * 2);
+  if (!cell) return '';
+  const distance = Math.abs(column - cell.x);
+  const neighbours = [header.nameX, header.firstNameX, header.team, header.province, header.born, header.category, header.body, header.sex, header.columns[0]?.x];
+  const occupied = neighbours.some((x) => x !== undefined && x !== column && Math.abs(x - cell.x) <= distance && nearestCell(line, x, tolerance * 2) === cell);
+  return occupied ? '' : cell.text;
+}
+
 function rowAt(line: TableLine, header: Header, tolerance: number, section: Section): OwlcmsResult | null {
   if (line.length < 5) return null;
   header = alignedHeader(line, header, tolerance);
@@ -309,8 +320,8 @@ function rowAt(line: TableLine, header: Header, tolerance: number, section: Sect
   const bodyWeight = weighIn(line, header, tolerance);
   const birth = BIRTH.exec(nearestCell(line, header.born, tolerance * 2)?.text ?? '');
   const born = birth === null ? null : Number(birth[1] ?? birth[2]);
-  const team = nearestCell(line, header.team, tolerance * 2)?.text ?? '';
-  const province = canadianRegion(nearestCell(line, header.province, tolerance * 2)?.text ?? '');
+  const team = affiliationCell(line, header, header.team, tolerance);
+  const province = canadianRegion(affiliationCell(line, header, header.province, tolerance));
   const place = result.cj1 === null && cells.get('cj1') ? null : snatchRank(line, header, tolerance);
   return {
     name,
@@ -329,7 +340,7 @@ function headerDay(lines: readonly TableLine[], listingYear: number | null): str
   for (const line of lines.slice(0, HEADER_LINES)) {
     if (isNameHeader(line) || line.length >= 9) break;
     const text = line.map((c) => c.text).join(' ');
-    if (!PRINTED_AT.test(text) && !SESSION_DATE.test(text)) headings.push(text);
+    if (!PRINTED_AT.test(text) && !PRINT_METADATA.test(text) && !SESSION_DATE.test(text)) headings.push(text);
   }
   const heading = headings.join(' ');
   const year = printedYear(heading, listingYear);
@@ -345,11 +356,12 @@ function meetFacts(lines: readonly TableLine[], listingYear: number | null): Pic
   let labelledDate: string | null = null;
   let lastSession: string | null = null;
   for (const line of lines) {
-    const metadata = PRINTED_AT.test(line.map((cell) => cell.text).join(' '));
+    const text = line.map((cell) => cell.text).join(' ');
+    const metadata = PRINTED_AT.test(text) || PRINT_METADATA.test(text);
     for (const [index, cell] of line.entries()) {
       const next = line[index + 1]?.text ?? null;
       if (title === null && TITLE_LABEL.test(cell.text) && next !== null && !next.endsWith(':')) title = next;
-      if (labelledDate === null && DATE_LABEL.test(cell.text) && next !== null && !/\b(?:printed|generated|imprim[ée]|updated|exported)\b/i.test(line[index - 1]?.text ?? '')) {
+      if (labelledDate === null && DATE_LABEL.test(cell.text) && next !== null && !PRINT_METADATA.test(text)) {
         labelledDate = documentDay(next, listingYear, true);
       }
       if (metadata) continue;
@@ -367,6 +379,23 @@ function meetFacts(lines: readonly TableLine[], listingYear: number | null): Pic
 
 const ATTEMPT_FIELDS = ['snatch1', 'snatch2', 'snatch3', 'cj1', 'cj2', 'cj3'] as const;
 
+export function sharedAffiliation(group: readonly { wchProvince?: string; wchBirthYear?: number | null }[]) {
+  const provinces = new Set(group.map((row) => row.wchProvince).filter((province) => province !== undefined));
+  const years = new Set(group.map((row) => row.wchBirthYear).filter((year) => year != null));
+  const [province] = provinces;
+  const [year] = years;
+  return { province: provinces.size === 1 && years.size <= 1 ? province : undefined, born: years.size === 1 ? year : undefined };
+}
+
+function reconcileAffiliations(group: OwlcmsResult[]) {
+  const { province, born } = sharedAffiliation(group.map((row) => ({ wchProvince: row.province, wchBirthYear: row.born })));
+  for (const row of group) {
+    if (province) row.province = province;
+    else delete row.province;
+    row.born = born ?? null;
+  }
+}
+
 function completeRows(rows: OwlcmsResult[]): OwlcmsResult[] {
   const label = (row: OwlcmsResult) => categoryLabel(row.category);
   for (const group of wchPerformanceGroups(rows, label, true)) {
@@ -377,6 +406,7 @@ function completeRows(rows: OwlcmsResult[]): OwlcmsResult[] {
   for (const group of wchPerformanceGroups(rows, label)) {
     const first = group[0];
     if (!first || group.length < 2) continue;
+    reconcileAffiliations(group);
     const merged = { ...first };
     for (const field of ATTEMPT_FIELDS) {
       const seen = new Set(group.map((row) => row[field]).filter((value) => value !== null));

@@ -27,6 +27,11 @@ const NAMED_DATES = new RegExp(
 
 const monthNumber = (name: string) => MONTH_NUMBERS[name.slice(0, 3).toLowerCase()] ?? 0;
 
+function unambiguousDay(year: number, first: number, second: number) {
+  if (first !== second && first <= 12 && second <= 12) return null;
+  return first > 12 ? isoDate(year, second, first) : isoDate(year, first, second);
+}
+
 export function findDate(text: string, yearFor: YearFor): FoundDate | null {
   const span = MONTH_SPAN.exec(text);
   if (span) {
@@ -44,7 +49,7 @@ export function findDate(text: string, yearFor: YearFor): FoundDate | null {
   const numeric = NUMERIC_DATE.exec(text);
   if (numeric) {
     const [whole, month = '', day = '', year = ''] = numeric;
-    const date = isoDate(Number(year), Number(month), Number(day));
+    const date = unambiguousDay(Number(year), Number(month), Number(day));
     return date ? { date, index: numeric.index, length: whole.length } : null;
   }
   const namedDates = [...text.matchAll(NAMED_DATES)];
@@ -117,10 +122,10 @@ export function documentDay(text: string, year: number | null, labelled = false)
     const y = Number(slash[3]);
     const fullYear = y < 100 ? 2000 + y : y;
     if (y < 100 && !labelled && fullYear !== year) return null;
-    return validDay(fullYear, Number(slash[1]), Number(slash[2]));
+    return competitionDate(unambiguousDay(fullYear, Number(slash[1]), Number(slash[2])) ?? undefined);
   }
   const dayFirst = DAY_FIRST.exec(clean);
-  if (dayFirst) return isoDate(Number(dayFirst[3]), Number(dayFirst[2]), Number(dayFirst[1]));
+  if (dayFirst) return unambiguousDay(Number(dayFirst[3]), Number(dayFirst[1]), Number(dayFirst[2]));
   const named = DAY_NAMED.exec(clean);
   if (named) {
     const name = (named[2] ?? '').toLowerCase();

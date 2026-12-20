@@ -13,6 +13,8 @@ export const SK_RESULTS_URL = 'https://www.saskweightlifting.com/results';
 export const QC_EVENTS_URL = 'https://www.fedhaltero.qc.ca/events';
 export const ONTARIO_MASTERS = 'https://www.onweightlifting.ca/canadian-masters';
 export const ONTARIO_SENIORS = 'https://www.onweightlifting.ca/canadian-seniors';
+export const ON_RESULTS_URL = 'https://www.onweightlifting.ca/ontario-results';
+export const ON_RECORDS_URL = 'https://www.onweightlifting.ca/records';
 
 export function wchFullName(text: string): string {
   const spaced = text.replace(/\s+/g, ' ').trim();

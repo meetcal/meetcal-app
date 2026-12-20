@@ -6,7 +6,7 @@ import { verifiedEdition } from './wchEditions';
 import type { ResultFile } from './wchListings';
 import { normalizeName } from '../../lib/names';
 import { WCH_FEDERATION, wchEventId, wchPerformanceGroups } from '../../lib/wch';
-import { categoryLabel, type OwlcmsResult, type OwlcmsResults } from './owlcms';
+import { categoryLabel, sharedAffiliation, type OwlcmsResult, type OwlcmsResults } from './owlcms';
 
 export const RECHECK_DAYS = 21;
 export const MAX_FILE_ATTEMPTS = 3;
@@ -185,9 +185,12 @@ export function storedResults(results: readonly OwlcmsResult[], meet: { eventId:
   const byLifterAndAge = new Map<string, StoredResult>();
   for (const group of wchPerformanceGroups(rows, (r) => r.age)) {
     const row = group.reduce((kept, next) => (narrowerCategory(next.age, kept.age) ? next : kept));
-    for (const field of ['wchProvince', 'wchBirthYear'] as const) {
-      const known = new Set(group.map((entry) => entry[field]).filter((value) => value !== undefined));
-      if (known.size > 1) delete row[field];
+    if (group.length > 1) {
+      const { province, born } = sharedAffiliation(group);
+      if (province) row.wchProvince = province;
+      else delete row.wchProvince;
+      if (born) row.wchBirthYear = born;
+      else delete row.wchBirthYear;
     }
     const key = JSON.stringify([normalizeName(row.name), row.age]);
     if (!byLifterAndAge.has(key)) byLifterAndAge.set(key, row);

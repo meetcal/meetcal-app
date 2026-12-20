@@ -2,7 +2,7 @@ import type { PdfLine } from '../lib/pdf';
 import type { ResultFile } from './wchListings';
 import type { Cell, Sheet } from '../../lib/xlsx';
 import { owlcmsPdfResults, owlcmsXlsxResults, type OwlcmsResults } from './owlcms';
-import { yearOf } from './wchDates';
+import { isoDate, yearOf } from './wchDates';
 import { SK_JUNIOR_2020, verifiedEdition } from './wchEditions';
 import type { Header } from './wchColumns';
 
@@ -155,6 +155,16 @@ function alberta2005(pages: readonly (readonly PdfLine[])[]): OwlcmsResults {
   return { ...parsed, date: '2005-12-10', title: '2005 Alberta Junior and Senior Provincials' };
 }
 
+function ontarioCompetitionDay(file: ResultFile, page: readonly PdfLine[] | undefined): string | null {
+  if (file.source !== 'on' || file.date || !page) return null;
+  const year = yearOf(file.title);
+  if (!year || year < 2015 || year > 2020) return null;
+  const heading = page.slice(0, 10).map((line) => line.text).join(' ');
+  const date = /COMPETITION\s*:.*?SITE\s*:.*?CITY\s*:.*?DATE\s*:\s*(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})\b.*?ORGANIZER\s*:/i.exec(heading);
+  if (!date || (Number(date[3]) !== year && Number(date[3]) !== year - 2000)) return null;
+  return isoDate(year, Number(date[1]), Number(date[2]));
+}
+
 function singleBook(file: ResultFile, contentHash: string, pages: readonly (readonly PdfLine[])[]): OwlcmsResults {
   if (contentHash === MASTERS_2014) return canadianMasters2014(pages);
   if (contentHash === ALBERTA_2005) return alberta2005(pages);
@@ -167,6 +177,7 @@ function singleBook(file: ResultFile, contentHash: string, pages: readonly (read
     return owlcmsPdfResults(corrected, 2014);
   }
   const parsed = owlcmsPdfResults(pages, yearOf(file.title), NAME_ORDER.get(contentHash));
+  parsed.date ??= ontarioCompetitionDay(file, pages[0]);
   if (contentHash === JUNIOR_SUMMARY_2020) parsed.results = parsed.results.map((row) => ({ ...row, category: row.category.replace(/^([MFW] )/i, 'JR $1') }));
   return parsed;
 }

@@ -1,5 +1,5 @@
 import { isRecord } from '../../lib/json';
-import { NOVA_SCOTIA_SHEET, QC_EVENTS_URL, SK_RESULTS_URL, type WchSource } from '../../lib/wch';
+import { NOVA_SCOTIA_SHEET, ON_RESULTS_URL, QC_EVENTS_URL, SK_RESULTS_URL, type WchSource } from '../../lib/wch';
 import { parseCsv } from '../lib/csv';
 import { parseHtml, type HTMLElement } from '../lib/html';
 import { sheetExportCsvByGid } from './wso/common';
@@ -7,7 +7,7 @@ import { sheetExportCsvByGid } from './wso/common';
 import { findDate, isoDate, yearOf, QC_MONTHS, type FoundDate, type YearFor } from './wchDates';
 import type { FileFormat } from './wchResults';
 
-export { QC_EVENTS_URL, SK_RESULTS_URL, type WchSource };
+export { ON_RESULTS_URL, QC_EVENTS_URL, SK_RESULTS_URL, type WchSource };
 export { findDate } from './wchDates';
 
 export type ResultFile = {
@@ -26,7 +26,6 @@ export type DriveEntry = { id: string; title: string; isFolder: boolean; mimeTyp
 export const BC_RESULTS_URL = 'https://bcweightlifting.ca/results';
 export const AB_ROOT_FOLDER_ID = '10gZnEjAd9CwmL4uYhnkpXQMLiREA46F9';
 export const MB_PAGE_API_URL = 'https://public-api.wordpress.com/wp/v2/sites/mbweightlifting.wordpress.com/pages?slug=competition-results&_fields=content';
-export const ON_RESULTS_URL = 'https://www.onweightlifting.ca/ontario-results';
 export const NS_RESULTS_CSV_URL = sheetExportCsvByGid(NOVA_SCOTIA_SHEET, '622756617');
 export const MASTERS_RESULTS_URL = 'https://wchm.ca/results/';
 

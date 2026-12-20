@@ -4,6 +4,7 @@ import { isValidIsoDate } from '../../../lib/validation';
 import type { Cell } from '../../../lib/xlsx';
 import { recordDate, recordHolder } from '../holder';
 import { mastersGroup } from '../wchMastersRecords';
+import { documentDay } from '../wchDates';
 import { squash, wchRecordDate, wchWeightClass } from '../wchRecords';
 import { blankRecord, setLift, type LiftName, type WsoRecord } from '../wso/common';
 
@@ -28,6 +29,7 @@ function liftName(label: string): LiftName {
 function achievementDate(cell: Cell | undefined) {
   const iso = wchRecordDate(cell);
   if (iso || typeof cell !== 'string') return iso;
+  if (/^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/.test(cell.trim())) return documentDay(cell.replace(/[.-]/g, '/'), null, true) ?? undefined;
   const date = recordDate(cell.replace(/^(\d+)[- ]([A-Za-z]+)-(\d{4})$/, '$1 $2 $3').replace(/^([A-Za-z]+)[- ](\d+)-(\d{4})$/, '$1 $2 $3'));
   return date && isValidIsoDate(date) ? date : undefined;
 }

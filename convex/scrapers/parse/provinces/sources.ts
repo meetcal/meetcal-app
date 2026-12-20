@@ -1,10 +1,11 @@
+import { ON_RECORDS_URL } from '../../../lib/wch';
 import { parseHtml } from '../../lib/html';
 import { driveDownloadUrl, driveFileId, sheetWorkbookUrl } from '../wchListings';
 import { squash } from '../wchRecords';
 import { gvizCsvFirstTab } from '../wso/common';
 
 export const PROVINCE_PAGES = {
-  ON: 'https://www.onweightlifting.ca/records',
+  ON: ON_RECORDS_URL,
   QC: 'https://fedhaltero.qc.ca/informations.php',
   MB: 'https://mbweightlifting.wordpress.com/competition-results/',
   MB_MASTERS: 'https://mbweightlifting.wordpress.com/wchm/',

@@ -64,6 +64,32 @@ describe('historical WCH results', () => {
     expect(results[0]?.snatch2).toBeUndefined();
   });
 
+  it('does not borrow a neighbouring club cell for a missing province in a PDF', () => {
+    const columns = [10, 70, 134, 200, 230, 290, 350, 410, 475];
+    const header = tableLine(columns, ['Surname', 'Firstname', 'Cat.', 'Club', 'Prov.', 'B.W.', 'Snatch', 'CJ', 'Total']);
+    const data = tableLine(columns, ['Ray', 'Sam', 'JR M 65', 'ON', 'QC', 63, 80, 105, 185]);
+    const read = (row: TableLine) => owlcmsResults([header, row], 18).results;
+    expect(read(data)).toMatchObject([{ team: 'ON', province: 'Québec' }]);
+    expect(read(data.filter((cell) => cell.x !== 230))[0]).not.toHaveProperty('province');
+  });
+
+  it('combines only consistent provincial evidence before dropping repeated categories', () => {
+    const header = ['Surname', 'Firstname', 'Cat.', 'Prov.', 'YOB', 'B.W.', 'Snatch', 'CJ', 'Total'];
+    const senior = ['Lee', 'Ann', 'SR F 55', 'QC', 2005, 54, 60, 70, 130];
+    const junior = ['Lee', 'Ann', 'JR F 55', '', '', 54, 60, 70, 130];
+    for (const pair of [[senior, junior], [junior, senior]]) {
+      expect(rows([header, ...pair])).toMatchObject([{ age: "Junior Women's 55kg", wchProvince: 'Québec', wchBirthYear: 2005 }]);
+    }
+    for (const [province, year] of [['ON', 2005], ['QC', 2002], ['ON', 2002]]) {
+      const conflict = ['Lee', 'Ann', 'SR F 55', province ?? '', year ?? '', 54, 60, 70, 130];
+      expect(rows([header, senior, conflict])[0]).not.toHaveProperty('wchProvince');
+    }
+    const a = owlcmsXlsxResults([{ name: 'Open', rows: [header, senior] }]).results;
+    const b = owlcmsXlsxResults([{ name: 'Junior', rows: [header, junior] }]).results;
+    expect(storedResults([...a, ...b], meet)).toMatchObject([{ age: "Junior Women's 55kg", wchProvince: 'Québec', wchBirthYear: 2005 }]);
+    expect(storedResults([...a, ...b.map((row) => ({ ...row, born: 2003 }))], meet)[0]).not.toHaveProperty('wchProvince');
+  });
+
   it('leaves October Senior and Masters tabs out of the verified December Junior workbook', () => {
     const hash = WCH_EDITIONS.find(({ title }) => title === '2020 Saskatchewan Junior Provincial Championships')?.hashes[0];
     if (!hash) throw new Error('missing junior championship workbook');
@@ -85,7 +111,7 @@ describe('historical WCH results', () => {
     expect(findDate('March 12/11/2025', () => null)).toBeNull();
   });
 
-  it.each(['Printed:', 'Generated', 'owlcms 66.0.1'])('ignores a timestamp in a different cell from its %s label', (label) => {
+  it.each(['Printed:', 'Print Date:', 'Generated', 'owlcms 66.0.1'])('ignores a timestamp in a different cell from its %s label', (label) => {
     const footer = [label, '2024-06-05 08:45', ...(label.startsWith('owlcms') ? ['Page 1 of 3'] : [])];
     const parse = (head: string[][]) => owlcmsXlsxResults([{ name: 'Results', rows: [...head, footer] }]).date;
     expect(parse([])).toBeNull();
@@ -268,6 +294,17 @@ describe('Canadian archives and editions', () => {
     ]);
   });
 
+  it('only applies the legacy Ontario date order to its own matching competition header and season', () => {
+    const book: ResultFile = { ...file, source: 'on', title: '2015 Fall Classic' };
+    const page = [pageLine('COMPETITION : Fall Classic', 5), pageLine('SITE : Variety Village CITY : Toronto', 15), pageLine('DATE : 11/07/15 - 11/08/15 ORGANIZER : OWA', 25)];
+    const day = (source: ResultFile, lines = page) => readWchBook(source, 'edition', [lines])[0]?.parsed.date;
+    expect(day(book)).toBe('2015-11-07');
+    expect(day({ ...book, source: 'mb' })).toBeNull();
+    expect(day({ ...book, title: '2016 Fall Classic' })).toBeNull();
+    expect(day(book, page.slice(1))).toBeNull();
+    expect(day({ ...book, date: '2015-07-11' })).toBeNull();
+  });
+
   it('keeps exact dates tied to one edition, and never dates a competition from an upload, print stamp, or filename in a header', () => {
     const hashes = new Set<string>();
     for (const edition of WCH_EDITIONS) {
@@ -284,7 +321,15 @@ describe('Canadian archives and editions', () => {
     expect(meetIdentity({ ...file, title: '2022 Winter Open' }, unverified, 'changed')).toBeNull();
     expect(documentDay('20/01/2018', null)).toBe('2018-01-20');
     expect(documentDay('Spring Open 20/01/2018', null)).toBe('2018-01-20');
-    expect(documentDay('Final Results 2/8/2020', null)).toBe('2020-02-08');
+    expect(documentDay('Final Results 2/8/2020', null)).toBeNull();
+    expect(documentDay('Final Results 2/2/2020', null)).toBe('2020-02-02');
+    expect(documentDay('2-18-2020', null)).toBe('2020-02-18');
+    expect(findDate('Final Results 2/8/2020', () => null)).toBeNull();
+    for (const date of ['03/04/2023', '03-04-2023', 'Print Date: 2023-06-01']) {
+      const parsed = owlcmsXlsxResults([{ name: 'Meet', rows: [[date]] }]);
+      expect(meetIdentity(file, parsed, 'new')).toBeNull();
+      expect(meetIdentity({ ...file, date: '2023-04-03' }, parsed, 'new')?.date).toBe('2023-04-03');
+    }
     expect(documentDay('2020 #3 September 18/19/20', null)).toBe('2020-09-20');
     expect(documentDay('2020 #4 NOV 7/8/9', 2020)).toBe('2020-11-09');
     expect(documentDay('1900-01-01', null)).toBeNull();
