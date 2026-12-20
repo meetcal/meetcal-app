@@ -4,7 +4,7 @@ import { apiError } from './validation';
 
 export const DEFAULT_FEDERATION = 'USAW';
 
-export const HIDDEN_FEDERATIONS: readonly string[] = ['BWL'];
+export const HIDDEN_FEDERATIONS: readonly string[] = ['BWL', 'WCH'];
 
 export const MAX_INCLUDED_FEDERATIONS = 8;
 
@@ -35,3 +35,9 @@ export function hiddenFederationsExcept(include: readonly string[] | undefined):
 export const includesAllHidden = (include: readonly string[] | undefined): boolean => hiddenFederationsExcept(include).length === 0;
 
 export const includesAnyHidden = (include: readonly string[] | undefined): boolean => hiddenFederationsExcept(include).length < HIDDEN_FEDERATIONS.length;
+
+export function filterFor(include: readonly string[] | undefined): FederationFilter {
+  const filter = federationFilter(include);
+  if (!includesAnyHidden(include)) return isShownByDefault;
+  return includesAllHidden(include) ? everyFederation : filter;
+}
