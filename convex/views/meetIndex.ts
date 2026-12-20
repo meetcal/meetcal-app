@@ -2,7 +2,7 @@ import { isStringList, parsedAs } from '../lib/json';
 import { v } from 'convex/values';
 import { internalMutation, internalQuery, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { nextMeetRow } from '../lib/meetData';
+import { meetPageBudget, nextMeetRow } from '../lib/meetData';
 import { compareBytes } from '../lib/sort';
 import { MEET_INDEX_VIEW, meetViewsPrefix } from '../lib/viewKeys';
 import { deleteViewsWithPrefix, jsonChunks, readViewJsonAnyAge, writeView, viewKeysWithPrefix as keysWithPrefix } from '../lib/views';
@@ -13,12 +13,14 @@ export const distinctMeetsPage = internalQuery({
   args: { table: v.union(v.literal('lifting_results'), v.literal('athletes')), after: v.union(v.string(), v.null()) },
   handler: async (ctx, { table, after }): Promise<{ meets: string[]; after: string | null }> => {
     const meets: string[] = [];
+    const budget = meetPageBudget();
     let last = after;
     for (let i = 0; i < DISTINCT_MEETS_PER_PAGE; i += 1) {
-      const row = await nextMeetRow(ctx, table, last);
-      if (!row) return { meets, after: null };
-      meets.push(row.meet);
-      last = row.meet;
+      const step = await nextMeetRow(ctx, table, last, budget);
+      if (step.kind === 'end') return { meets, after: null };
+      if (step.kind === 'paused') return { meets, after: step.after };
+      meets.push(step.row.meet);
+      last = step.row.meet;
     }
     return { meets, after: last };
   },

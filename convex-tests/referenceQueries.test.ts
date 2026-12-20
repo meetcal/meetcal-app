@@ -367,6 +367,24 @@ describe("a club's meets (#209)", () => {
     expect(answer.meets.some((m) => m.meet === meetName(0))).toBe(false);
     expect(ranges.count).toBeLessThan(4096);
   });
+
+  it('charges a meet whose first stored result is hidden for every range its shown-result check reads, and finds the shown results of every meet it lists', async () => {
+    const count = MAX_CLUB_MEETS + 50;
+    const fake = fakeDb({
+      athletes: Array.from({ length: count }, (_, m) => entry('Al', 'Big Club', meetName(m))),
+      meets: Array.from({ length: count }, (_, m) => meetRow(meetName(m), '2026-01-01')),
+      lifting_results: Array.from({ length: count }, (_, m) => [
+        { ...result(meetName(m)), federation: 'BWL' },
+        { ...result(meetName(m)), federation: 'USAW' },
+      ]).flat(),
+    });
+    const { ranges, db } = counted(fake);
+    const answer = (await query(clubMeets, db, { club: 'Big Club' })) as Answer;
+    expect(ranges.count).toBeLessThan(4096);
+    expect(answer.truncated).toBe(true);
+    expect(answer.meets.length).toBeGreaterThan(0);
+    expect(answer.meets.filter((m) => !m.has_results)).toEqual([]);
+  });
 });
 
 describe('registration WSO names', () => {

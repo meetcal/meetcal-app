@@ -341,7 +341,13 @@ const SHOWN_BESIDE_HIDDEN_RANGES = HIDDEN_IN_INDEX_ORDER.length + 1;
 
 export const SHOWN_RESULT_RANGES = 1 + SHOWN_BESIDE_HIDDEN_RANGES;
 
-export const MAX_HIDDEN_MEETS_SKIPPED = 1000;
+export const MEET_PAGE_RANGES = 3900;
+
+export type MeetPageBudget = { ranges: number };
+
+export const meetPageBudget = (): MeetPageBudget => ({ ranges: MEET_PAGE_RANGES });
+
+export type MeetRowStep<Row> = { kind: 'row'; row: Row } | { kind: 'end' } | { kind: 'paused'; after: string };
 
 async function shownResultBesideHidden(ctx: QueryCtx, meet: string): Promise<Doc<'lifting_results'> | null> {
   let after: string | null = null;
@@ -374,27 +380,46 @@ export async function shownResultOfMeet(ctx: QueryCtx, meet: string) {
   return (await shownResultOfMeetWithRanges(ctx, meet)).row;
 }
 
-async function nextShownResult(ctx: QueryCtx, after: string | null) {
+function pausedAt<Row>(cursor: string | null): MeetRowStep<Row> {
+  if (cursor === null) throw new Error(`a meet page needs at least ${SHOWN_RESULT_RANGES} index ranges to read its first meet`);
+  return { kind: 'paused', after: cursor };
+}
+
+async function nextShownResult(ctx: QueryCtx, after: string | null, budget: MeetPageBudget): Promise<MeetRowStep<Doc<'lifting_results'>>> {
   let cursor = after;
-  for (let skipped = 0; skipped <= MAX_HIDDEN_MEETS_SKIPPED; skipped++) {
+  while (budget.ranges >= SHOWN_RESULT_RANGES) {
+    budget.ranges -= 1;
     const row = await ctx.db
       .query('lifting_results')
       .withIndex('by_meet', (q) => (cursor === null ? q : q.gt('meet', cursor)))
       .first();
-    if (row === null || isShownByDefault(row.federation)) return row;
+    if (row === null) return { kind: 'end' };
+    if (isShownByDefault(row.federation)) return { kind: 'row', row };
+    budget.ranges -= SHOWN_BESIDE_HIDDEN_RANGES;
     const shown = await shownResultBesideHidden(ctx, row.meet);
-    if (shown !== null) return shown;
+    if (shown !== null) return { kind: 'row', row: shown };
     cursor = row.meet;
   }
-  throw new Error(`over ${MAX_HIDDEN_MEETS_SKIPPED} meets in a row hold only results hidden by default, after ${JSON.stringify(after)}`);
+  return pausedAt(cursor);
 }
 
-export async function nextMeetRow(ctx: QueryCtx, table: MeetRowTable, after: string | null) {
-  if (table === 'lifting_results') return await nextShownResult(ctx, after);
-  return await ctx.db
+async function nextAthleteRow(ctx: QueryCtx, after: string | null, budget: MeetPageBudget): Promise<MeetRowStep<Doc<'athletes'>>> {
+  if (budget.ranges < 1) return pausedAt(after);
+  budget.ranges -= 1;
+  const row = await ctx.db
     .query('athletes')
     .withIndex('by_meet', (q) => (after === null ? q : q.gt('meet', after)))
     .first();
+  return row === null ? { kind: 'end' } : { kind: 'row', row };
+}
+
+export async function nextMeetRow(
+  ctx: QueryCtx,
+  table: MeetRowTable,
+  after: string | null,
+  budget: MeetPageBudget,
+): Promise<MeetRowStep<Doc<'lifting_results'> | Doc<'athletes'>>> {
+  return table === 'lifting_results' ? await nextShownResult(ctx, after, budget) : await nextAthleteRow(ctx, after, budget);
 }
 
 export async function meetHasRows(ctx: QueryCtx, table: MeetRowTable, meet: string): Promise<boolean> {

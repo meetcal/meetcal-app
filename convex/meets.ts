@@ -21,6 +21,7 @@ import {
   resultTitlesOf,
   meetLocalDate,
   narrowSessions,
+  meetPageBudget,
   nextMeetRow,
   packageAthlete,
   packageStaticText,
@@ -170,12 +171,14 @@ export const namesPage = query({
       throw apiError(400, `limit must be a whole number from 1 to ${MEET_NAMES_PAGE_SIZE}`);
     }
     const meets: { meet: string; date: string | null }[] = [];
+    const budget = meetPageBudget();
+    const pastBefore = (meet: string) => before !== undefined && meet >= before;
     let last = after;
     while (meets.length < pageSize) {
-      const row = await nextMeetRow(ctx, source === 'results' ? 'lifting_results' : 'athletes', last);
-      if (!row || (before !== undefined && row.meet >= before)) {
-        return { json: JSON.stringify(meets), next: null };
-      }
+      const step = await nextMeetRow(ctx, source === 'results' ? 'lifting_results' : 'athletes', last, budget);
+      if (step.kind === 'paused') return { json: JSON.stringify(meets), next: pastBefore(step.after) ? null : step.after };
+      if (step.kind === 'end' || pastBefore(step.row.meet)) return { json: JSON.stringify(meets), next: null };
+      const { row } = step;
       meets.push({ meet: row.meet, date: 'date' in row ? row.date : null });
       last = row.meet;
     }

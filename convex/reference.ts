@@ -414,7 +414,7 @@ export const clubAthletes = premiumQuery('reference:clubAthletes', {
 export const MAX_CLUB_MEETS = 900;
 const CLUB_MEETS_RANGE_BUDGET = 3900;
 const CLUB_MEET_LOOKUP_BATCH = 100;
-const CLUB_MEET_LOOKUP_RANGES = 3;
+const CLUB_MEET_LOOKUP_RANGES = 2 + SHOWN_RESULT_RANGES;
 
 type ClubMeetRow = {
   meet: string;

@@ -1,4 +1,4 @@
-import { computeStatsRows, computeMeetResults, MAX_HIDDEN_MEETS_SKIPPED, meetHasRows, nextMeetRow } from '../convex/lib/meetData';
+import { computeStatsRows, computeMeetResults, MEET_PAGE_RANGES, meetHasRows, meetPageBudget, nextMeetRow } from '../convex/lib/meetData';
 import { MAX_INCLUDED_FEDERATIONS } from '../convex/lib/federations';
 import { readSummaries } from '../convex/lib/history';
 import { meetsWithRows } from '../convex/meetNames';
@@ -6,6 +6,7 @@ import { attendance, namesPage } from '../convex/meets';
 import { qualifyingTotals } from '../convex/reference';
 import { athlete, byNames, eliteResults, recent } from '../convex/results';
 import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './fakeDb';
+import { distinctMeetsPage } from '../convex/views/meetIndex';
 
 answerPremiumReadsWithoutAPass();
 
@@ -57,10 +58,11 @@ describe('meets hold only the results of federations shown by default', () => {
     const store = world();
     const names: string[] = [];
     let last: string | null = null;
-    for (let row = await nextMeetRow(store.ctx as never, 'lifting_results', last); row !== null; row = await nextMeetRow(store.ctx as never, 'lifting_results', last)) {
-      names.push(row.meet);
-      expect('federation' in row && row.federation).toBe('USAW');
-      last = row.meet;
+    const budget = meetPageBudget();
+    for (let step = await nextMeetRow(store.ctx as never, 'lifting_results', last, budget); step.kind === 'row'; step = await nextMeetRow(store.ctx as never, 'lifting_results', last, budget)) {
+      names.push(step.row.meet);
+      expect('federation' in step.row && step.row.federation).toBe('USAW');
+      last = step.row.meet;
     }
     expect(names).toEqual([MIXED, USA_ONLY]);
     const page = await handlerOf<Row, { json: string }>(namesPage)(store.ctx, { source: 'results', after: null });
@@ -192,12 +194,56 @@ describe("a WSO elite list's lifters", () => {
 });
 
 describe('paging past meets only hidden results hold', () => {
-  it('gives up with its own error before a query opens more index ranges than Convex allows', async () => {
-    const meets = Array.from({ length: MAX_HIDDEN_MEETS_SKIPPED + 1 }, (_, i) => `British Meet ${String(i).padStart(4, '0')}`);
-    const fake = fakeMutationCtx({ lifting_results: meets.map((meet) => result('Ann Lee', meet, '2026-05-02', 'BWL')) });
+  const HIDDEN_RUN = Math.ceil(MEET_PAGE_RANGES / 3) + 200;
+  const hiddenMeet = (run: string, i: number) => `${run} British Meet ${String(i).padStart(4, '0')}`;
+
+  function longHiddenRuns() {
+    const hidden = ['A', 'C'].flatMap((run) => Array.from({ length: HIDDEN_RUN }, (_, i) => result('Ann Lee', hiddenMeet(run, i), '2026-05-02', 'BWL')));
+    const fake = fakeMutationCtx({ lifting_results: [...hidden, result('Ann Lee', 'B USA Open', '2026-05-02', 'USAW'), result('Ann Lee', 'D USA Open', '2026-05-02', 'USAW')] });
     const ranges = { count: 0 };
     const ctx = { ...fake.ctx, db: { ...fake.ctx.db, query: (table: string) => (ranges.count++, fake.ctx.db.query(table)) } };
-    await expect(nextMeetRow(ctx as never, 'lifting_results', null)).rejects.toThrow(`over ${MAX_HIDDEN_MEETS_SKIPPED} meets in a row hold only results hidden by default`);
-    expect(ranges.count).toBeLessThan(4096);
+    return { ctx, ranges };
+  }
+
+  async function pagedThrough<Page>(read: (after: string | null) => Promise<Page>, next: (page: Page) => string | null, ranges: { count: number }) {
+    const pages: Page[] = [];
+    let after: string | null = null;
+    do {
+      ranges.count = 0;
+      const page = await read(after);
+      expect(ranges.count).toBeLessThan(4096);
+      pages.push(page);
+      after = next(page);
+    } while (after !== null && pages.length < 10);
+    return pages;
+  }
+
+  it('ends a results meet names page early, within the index ranges Convex allows, and the next page carries on', async () => {
+    const { ctx, ranges } = longHiddenRuns();
+    const pages = await pagedThrough(
+      async (after) => await handlerOf<Row, { json: string; next: string | null }>(namesPage)(ctx, { source: 'results', after }),
+      (page) => page.next,
+      ranges,
+    );
+    expect(pages.length).toBeGreaterThan(1);
+    expect(pages.at(-1)?.next).toBeNull();
+    expect(pages.flatMap((page) => (JSON.parse(page.json) as { meet: string }[]).map((meet) => meet.meet))).toEqual(['B USA Open', 'D USA Open']);
+  });
+
+  it('ends a distinct meets page early, within the index ranges Convex allows, and the next page carries on', async () => {
+    const { ctx, ranges } = longHiddenRuns();
+    const pages = await pagedThrough(
+      async (after) => await handlerOf<Row, { meets: string[]; after: string | null }>(distinctMeetsPage)(ctx, { table: 'lifting_results', after }),
+      (page) => page.after,
+      ranges,
+    );
+    expect(pages.length).toBeGreaterThan(1);
+    expect(pages.flatMap((page) => page.meets)).toEqual(['B USA Open', 'D USA Open']);
+  });
+
+  it('stops a names page at its before bound when it pauses past it', async () => {
+    const { ctx } = longHiddenRuns();
+    const page = await handlerOf<Row, { json: string; next: string | null }>(namesPage)(ctx, { source: 'results', after: 'B USA Open', before: 'C British Meet 0001' });
+    expect(page).toEqual({ json: '[]', next: null });
   });
 });
