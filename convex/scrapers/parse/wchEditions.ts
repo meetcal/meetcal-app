@@ -7,6 +7,8 @@ const edition = (date: string, title: string, evidence: string, ...hashes: [stri
 const NOVA_SCOTIA_RECORDS = 'https://nsweightlifting.ca/provincial-records/';
 const ALBERTA_RANKINGS = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQANNdom0Tcg8SnjQck6d2VCHBO07yaC9eR6szFPugmAAY_iRbaqbuOHAv4HhodWWKyYIr95AO5EAm7/pubhtml';
 
+export const SK_JUNIOR_2020 = edition('2020-12-30', '2020 Saskatchewan Junior Provincial Championships', SK_RESULTS_URL, '874187c740f6a265750d2699bc345d0b68a4b18432991692e132b02cd646fba7');
+
 export const WCH_EDITIONS: DatedEdition[] = [
   edition('2008-01-19', '2008 Canadian Junior Championships', 'https://bcweightlifting.ca/records', '5434243d38619cb37acff58d93870d5beb763eddbe5226e3e2cb9d01497d9767'),
   edition(
@@ -57,6 +59,7 @@ export const WCH_EDITIONS: DatedEdition[] = [
     '2713d4cb5ca0d231fc67c155eb3cae8ceb03eb69a126d9d0d4b7e7e5340d28e1',
   ),
   edition('2018-06-17', '2018 Canadian Masters Championships', ONTARIO_MASTERS, '228b1401eee035649c933c8f2bd20bbc087a3519a8752b04aea19bac6ec82b49'),
+  edition('2019-01-12', '2019 Titan Open', SK_RESULTS_URL, '35a40885266e4d53a9fb3f7791b2819128398af7652946ce9ae5c1e6e849c727'),
   edition('2019-04-28', '2019 Canadian Masters Championships', ONTARIO_MASTERS, '7db5628093e8556031ca3ddbe0dbc3fa6c3b5650c8ff259a26a0e5b40f3aa35f'),
   edition(
     '2019-05-05',
@@ -93,6 +96,7 @@ export const WCH_EDITIONS: DatedEdition[] = [
     '77f260ff2d52b19d1200754a871d6a76030feb0bb7e2ce8e18662e6d8b600a58',
     '68fe8cdaa24e5cef05353a3a4b5daa3cee82a89bebf2945eb2e8aa58ffa1f76a',
   ),
+  SK_JUNIOR_2020,
   edition(
     '2021-01-25',
     '2021 A&R Memorial Online Qualifier',
@@ -105,6 +109,7 @@ export const WCH_EDITIONS: DatedEdition[] = [
     'https://drive.google.com/uc?export=download&id=1mzdqlk0rJppd3nB88-KC6TWJQ2tNqdBF',
     '27c839367f198bff835ac99fc3b15cfe2c4affd7eb57b936c0a6905a1acf3f33',
   ),
+  edition('2021-03-14', '2021 Saskatchewan Masters and Senior Provincial Championships', SK_RESULTS_URL, '3beda652e69304af349edeae73043de54cd8c19a37c6d5ce6c735c943047dedb'),
   edition(
     '2021-03-28',
     '2020 Ontario Championships',

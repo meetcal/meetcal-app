@@ -19,9 +19,52 @@ const tableLine = (columns: number[], cells: Cell[]): TableLine => cells.map((te
 const pageLine = (text: string, y: number): PdfLine => ({ text, y, runs: [{ text, x: 20, end: 50 }] });
 
 describe('historical WCH results', () => {
+  it.each([
+    ['Y 67', 'M', "Under 17 Men's 67kg"],
+    ['J89', 'M', "Junior Men's 89kg"],
+    ['S109+', 'M', "Senior Men's 109+kg"],
+    ['M 81 (40-44)', 'F', "Masters (40-44) Women's 81kg"],
+    ['M109+ (35-39)', 'M', "Masters (35-39) Men's 109+kg"],
+    ['87kg+ Masters 40-44', 'F', "Masters (40-44) Women's 87+kg"],
+    ['55kg Youth/Junior', 'F', "Under 17 Women's 55kg"],
+    ['Female 76kg Senior', 'F', "Senior Women's 76kg"],
+    ['Junior  Female75kg', 'F', "Junior Women's 75kg"],
+    ['Masters Female 58kg', 'F', "Masters Women's 58kg"],
+    ['105+M', 'M', "Masters Men's 105+kg"],
+    ['77 M', 'M', "Open Men's 77kg"],
+  ])('reads the published Saskatchewan class %s without inventing an age band', (category, sex, age) => {
+    const header = ['Name', 'YOB', 'CLUB', 'Gender', 'Weight CAT', 'BWT', 1, 2, 3, 'Best', 1, 2, 3, 'Best', 'TOTAL', 'RANK'];
+    const results = rows([header, ['Ann Lee', 1985, 'Team', sex, category, 50, 30, 35, 35, 35, 40, 45, 45, 45, 80, 1]]);
+    expect(results).toEqual([expect.objectContaining({ age, snatchBest: 35, cjBest: 45, total: 80 })]);
+    expect(results[0]?.snatch2).toBeUndefined();
+  });
+
+  it('preserves the published bests without assigning a sign to attempts marked only by colour in the Harvest Open layout', () => {
+    const results = rows([
+      ['Name', 'Club', 'Gender', 'YOB', 'Category', 'Body Weight', 'Snatch', '', '', '', 'Clean & Jerk', '', '', '', 'Total', 'Place', 'Sinclair'],
+      ['', '', '', '', '', '', 1, 2, 3, 'Best', 1, 2, 3, 'Best'],
+      ['Alex Lee', 'Team', 'M', 1980, '77', 75.5, 67, 70, 70, 70, 80, -85, 85, 85, 155, 1, 200],
+    ]);
+    expect(results[0]).toMatchObject({ snatchBest: 70, cjBest: 85, total: 155, cj2: -85 });
+    expect(results[0]?.snatch2).toBeUndefined();
+  });
+
+  it('leaves October Senior and Masters tabs out of the verified December Junior workbook', () => {
+    const hash = WCH_EDITIONS.find(({ title }) => title === '2020 Saskatchewan Junior Provincial Championships')?.hashes[0];
+    if (!hash) throw new Error('missing junior championship workbook');
+    const sheets = ['Female YJR', 'Male YJRM', 'Male Master', 'Senior FemaleMale', 'Masters FemaleMale'].map((name, index) => ({
+      name, rows: [['Surname', 'Firstname', 'Cat.', 'Snatch', 'CJ', 'Total'], ['Lee', ['Alex', 'Blair', 'Casey', 'Drew', 'Evan'][index] ?? '', 'F 55', 30, 40, 70]],
+    }));
+    const book = { ...file, source: 'sk', format: 'xlsx' } as const;
+    expect(readWchWorkbook(book, hash, sheets)[0]?.parsed.results.map((result) => result.name)).toEqual(['Alex Lee', 'Blair Lee']);
+    expect(() => readWchWorkbook(book, hash, sheets.slice(1))).toThrow('missing Saskatchewan');
+  });
+
   it('uses the explicit month in a two-day slash range in either a listing or a results header', () => {
     const text = 'Spring Open June 8/9/2024';
     expect(findDate(text, () => null)).toEqual({ date: '2024-06-09', index: 12, length: 13 });
+    expect(documentDay('Spring Open 2025-04-18/19', null)).toBe('2025-04-19');
+    expect(documentDay('2025-04-18/19 and 2025-04-26/27', null)).toBe('2025-04-27');
     expect(documentDay('April 5/6/2025', null)).toBe('2025-04-06');
     expect(documentDay('February 28/30/2025', null)).toBeNull();
     expect(findDate('March 12/11/2025', () => null)).toBeNull();
@@ -163,6 +206,10 @@ describe('historical WCH results', () => {
     const header = tableLine(columns, ['Lot', 'Last Name', 'First Name', 'Cat.', 'B.W.', 'Team', 'Born', 1, 2, 3, 'Max', 'Rank', 1, 2, 3, 'Max', 'Rank', 'Total', 'Rank']);
     const result = tableLine(columns, [1, 'Lee', 'Ann', 'F 55', 53, 'AB', 2000, 40, 42, '(45)', 42, 1, 50, '52x', 55, '55*', 2, '97*', 1]);
     expect(owlcmsResults([header, result], 18).results[0]).toMatchObject({ name: 'Ann Lee', snatchBest: 42, snatch3: -45, cj1: 50, cj2: -52, cj3: 55, cjBest: 55, total: 97 });
+    for (const omitted of [[12], [12, 16]]) {
+      const partial = result.filter((_, index) => !omitted.includes(index));
+      expect(owlcmsResults([header, partial], 18).results[0]).toMatchObject({ snatchRank: 1, cj1: null, cj2: -52, cj3: 55, cjBest: 55, total: 97 });
+    }
   });
 
   it('does not append a division or gender to the name, or count an open-ended Masters band twice', () => {

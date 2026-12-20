@@ -24,7 +24,7 @@ export type OwlcmsResult = Performance & {
 export type OwlcmsResults = { title: string | null; date: string | null; results: OwlcmsResult[] };
 
 const XLSX_COLUMN_WIDTH = 100;
-const CATEGORY = /^(?:(SENIOR|SR|JUNIOR|JR|JN|J|OPEN|Y|YOUTH|YTH|YT|JUVI|JV|U1[01234567]|U2[03]|[A-Z]{2,5}(?:-[A-Z]{2,5})+|OWG)\s+)?([MFW])\s*(>?\d{2,3}\+?)$/i;
+const CATEGORY = /^(?:(SENIOR|SR|JUNIOR|JR|JN|J|OPEN|MASTERS|Y|YOUTH|YTH|YT|JUVI|JV|U1[01234567]|U2[03]|[A-Z]{2,5}(?:-[A-Z]{2,5})+|OWG)\s+)?([MFW])\s*(>?\d{2,3}\+?)$/i;
 const MASTERS_CATEGORY = /^([MFW])([3-9]\d\+?)\s*(>?\d{2,3}\+?)$/i;
 const BIRTH = /^(\d{4})(?:-\d{2}-\d{2})?$|^\d{1,2}\/\d{1,2}\/(\d{4})$/;
 const SESSION_DATE = /(\d{4}-\d{2}-\d{2})\s+\d{1,2}(?::|\s*h\s*)\d{2}/;
@@ -78,6 +78,8 @@ function groupWord(group: string | undefined): string {
     case 'SENIOR':
     case 'SR':
       return 'Senior';
+    case 'MASTERS':
+      return 'Masters';
     case 'JUNIOR':
     case 'JR':
     case 'JN':
@@ -114,7 +116,9 @@ function groupWord(group: string | undefined): string {
 }
 
 const CLASS_NUMBER = /^([+>]?\d{2,3}\+?)\s*(?:kg)?\s*(JR|SR|YTH|YOUTH|JUNIOR|SENIOR|J)?$/i;
-const WRITTEN_DIVISION = /^(Youth(?:\/Junior)?|Junior|Senior|Open|Masters?) (Female|Male) (\+?\d{2,3}\+?)\s*kg(?:\s*\((\d{2})(\+|[-–]\d{2})\))?$/i;
+const WRITTEN_DIVISION = /^(Youth(?:\/Junior)?|Junior|Senior|Open|Masters?) (Female|Male)\s*(\+?\d{2,3}\+?)\s*(?:kg)?(?:\s*\((\d{2})(\+|[-–]\d{2})\))?$/i;
+const MASTERS_SUFFIX = /^(\+?\d{2,3}\+?)(?:\s*kg\s*masters?|M)(?:\s*\(?(\d{2})(\+|[-–]\d{2})\)?)?$/i;
+const MASTERS_PREFIX = /^M\s*(\d{2,3}\+?)\s*\((\d{2})(\+|[-–]\d{2})\)$/i;
 const SHORT_GROUP = /^([JS])([MF])\s*(\d{2,3}\+?)\s*(?:kg)?$/i;
 const CLASS_ONLY = /^(\d{2,3}\+?)kg$/;
 const GROUP_MARK = /\s*(?:\([A-Z0-9]\)|\(\d+(?:[.,]\d+)?\)|\sGR\d+)$/i;
@@ -131,21 +135,37 @@ function sexOf(text: string): string {
   return gender === 'Men' ? 'M' : gender === 'Women' ? 'F' : '';
 }
 
+function mastersDivision(sex: string, weight: string, start?: string, end?: string): string | null {
+  if (!start && !end) return ['Masters', sex, weight].join(' ');
+  if (!start || !end || (end !== '+' && Number(end.slice(1)) !== Number(start) + 4)) return null;
+  return [sex + start + (end === '+' ? '+' : ''), weight].join(' ');
+}
+
 function division(text: string, sex: string, age: string): string | null {
-  const written = WRITTEN_DIVISION.exec(text.trim());
+  text = text.trim().replace(/\s+/g, ' ').replace(/^Junnior/i, 'Junior').replace(/kg\+/i, '+kg');
+  const written = WRITTEN_DIVISION.exec(text);
   if (written) {
     const gender = sexOf(written[2] ?? '');
     if (!gender || (sex && gender !== sex)) return null;
     const group = written[1]?.split('/')[0] ?? '';
-    const bodyClass = written[3]?.replace(/^\+(\d+)$/, '$1+');
-    if (/^masters?$/i.test(group)) {
-      const start = written[4];
-      const end = written[5];
-      if (!start || !end || (end !== '+' && Number(end.slice(1)) !== Number(start) + 4)) return null;
-      return [gender + start + (end === '+' ? '+' : ''), bodyClass].join(' ');
-    }
+    const bodyClass = (written[3] ?? '').replace(/^\+(\d+)$/, '$1+');
+    if (/^masters?$/i.test(group)) return mastersDivision(gender, bodyClass, written[4], written[5]);
     return [group, gender, bodyClass].join(' ');
   }
+  const markedSex = /^(\d{2,3}\+?) ([MF])$/i.exec(text);
+  if (markedSex && markedSex[2]?.toUpperCase() === sex) return [age, sex, markedSex[1]].filter(Boolean).join(' ');
+  const masters = MASTERS_SUFFIX.exec(text) ?? MASTERS_PREFIX.exec(text);
+  if (sex && masters?.[1]) return mastersDivision(sex, masters[1].replace(/^\+(\d+)$/, '$1+'), masters[2], masters[3]);
+  const compact = /^([YJS])\s*(\d{2,3}\+?)$/i.exec(text);
+  if (sex && compact) return [compact[1]?.toUpperCase() === 'S' ? 'SR' : compact[1], sex, compact[2]].join(' ');
+  const explicit = /^(Female|Male)\s+(?=\d)/i.exec(text);
+  if (explicit) {
+    const stated = sexOf(explicit[1] ?? '');
+    if (sex && stated !== sex) return null;
+    sex = stated;
+    text = text.slice(explicit[0].length);
+  }
+  text = text.replace(/\bYouth\/Junior$/i, 'Youth');
   const prefix = /^(junior|senior)\//i.exec(text.trim())?.[1];
   const raw = text
     .trim()
@@ -288,13 +308,14 @@ function rowAt(line: TableLine, header: Header, tolerance: number, section: Sect
   const name = nameOf(line, header, tolerance);
   if (!name || /\d/.test(name) || !/\p{L}.*\s.*\p{L}/u.test(name)) return null;
   const pounds = header.pounds && line.some((cell) => /^lbs$/i.test(cell.text));
-  const result = performance(liftCells(line, header, tolerance), header.unsigned, pounds);
+  const cells = liftCells(line, header, tolerance);
+  const result = performance(cells, header.unsigned, pounds);
   if (!result) return null;
   const bodyWeight = weighIn(line, header, tolerance);
   const birth = BIRTH.exec(nearestCell(line, header.born, tolerance * 2)?.text ?? '');
   const born = birth === null ? null : Number(birth[1] ?? birth[2]);
   const team = nearestCell(line, header.team, tolerance * 2)?.text ?? '';
-  const place = snatchRank(line, header, tolerance);
+  const place = result.cj1 === null && cells.get('cj1') ? null : snatchRank(line, header, tolerance);
   return {
     name,
     category,

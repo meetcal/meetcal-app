@@ -308,6 +308,14 @@ describe('Canadian result repairs', () => {
     expect(rows('lifting_results')).toEqual([complete]);
   });
 
+  it.each([[2, undefined], [3, 2], [null, 2]])('clears a spurious CJ1 on a blank cell only with a verified matching rank (%s)', async (rank, expected) => {
+    const { db, rows } = fakeDb({ lifting_results: [{ ...complete, cj1: 2 }] });
+    await settle({ db }, { file });
+    const corrected = { ...complete, cj1: undefined };
+    await settle({ db }, { file, rows: [corrected], preserve: true, snatchRanks: [rank ?? null] });
+    expect(rows('lifting_results')).toEqual([{ ...corrected, cj1: expected }]);
+  });
+
   it('does not restore an old complete series that contradicts the verified best', async () => {
     const contradicted = { ...complete, snatch1: 35, snatch2: 38, snatch3: -40 };
     const { db, rows } = fakeDb({ lifting_results: [contradicted] });
@@ -562,6 +570,21 @@ describe('Canadian result repairs', () => {
     const change = { meet: edition.title, date: edition.date };
     await settle({ db }, { file: { ...file, contentHash, ...change }, rows: [{ ...input, ...change }], preserve: true });
     expect(rows('lifting_results')[0]).toMatchObject({ ...ann, ...change });
+  });
+
+  it('refuses a correction before changing either ledger entry or any results when a sibling verifies another meet', async () => {
+    const senior = WCH_EDITIONS.find((entry) => entry.title === '2026 Canadian Senior Championships');
+    const masters = WCH_EDITIONS.find((entry) => entry.title === '2026 Canadian Masters Championships');
+    if (!senior || !masters) throw new Error('missing verified Canadian championships');
+    const { db, rows } = fakeDb({ lifting_results: [ann, resultRow('Bea Cho')] });
+    const first = { ...file, contentHash: senior.hashes[0] };
+    await settle({ db }, { file: first });
+    await settle({ db }, { file: storedFile(URL_B, ['Bea Cho'], { contentHash: masters.hashes[0] }) });
+    const before = structuredClone(rows('wch_result_files'));
+    const correction = { meet: senior.title, date: senior.date };
+    await expect(settle({ db }, { file: { ...first, ...correction }, rows: [{ ...input, ...correction }], preserve: true })).rejects.toThrow('conflicting verified Canadian editions');
+    expect(rows('wch_result_files')).toEqual(before);
+    expect(rows('lifting_results')).toEqual([ann, resultRow('Bea Cho')]);
   });
 
   it('corrects only the Canadian file and its siblings when the exact same document gains an official date', async () => {

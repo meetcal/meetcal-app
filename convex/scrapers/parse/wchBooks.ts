@@ -3,6 +3,7 @@ import type { ResultFile } from './wchListings';
 import type { Cell, Sheet } from '../../lib/xlsx';
 import { owlcmsPdfResults, owlcmsXlsxResults, type OwlcmsResults } from './owlcms';
 import { yearOf } from './wchDates';
+import { SK_JUNIOR_2020, verifiedEdition } from './wchEditions';
 import type { Header } from './wchColumns';
 
 type Part = { title: string; date: string | null; ranges: [number, number][]; menStart?: [number, number] };
@@ -225,6 +226,10 @@ function albertaHeaders(name: string, row: readonly Cell[]): readonly Cell[] {
 export function readWchWorkbook(file: ResultFile, contentHash: string, sheets: readonly Sheet[]): ParsedFile[] {
   if (contentHash !== ALBERTA_WORKBOOK) {
     if (/other comps without dedicated files/i.test(file.title)) throw new Error('unrecognized Alberta workbook needs event boundaries');
+    if (verifiedEdition(contentHash) === SK_JUNIOR_2020) {
+      sheets = sheets.filter((sheet) => sheet.name === 'Female YJR' || sheet.name === 'Male YJRM');
+      if (sheets.length !== 2) throw new Error('missing Saskatchewan Junior results tabs');
+    }
     return [{ file, contentHash, parsed: owlcmsXlsxResults(sheets, yearOf(file.title)) }];
   }
   return sheets.map(({ name, rows }, index) => {

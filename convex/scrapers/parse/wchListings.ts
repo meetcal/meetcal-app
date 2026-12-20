@@ -270,10 +270,22 @@ const SK_SEASON = /((?:19|20)\d{2})\s*\/\s*\d{2,4}\b.*\bresults\b/i;
 const SK_PART_OF_MEET = /^(?:wcwc\s+)?(?:men|women)['’]?s results$/i;
 
 export function sheetWorkbookUrl(href: string): string | null {
-  const match = /^https?:\/\/docs\.google\.com\/spreadsheets\/d\/((?:e\/)?[\w-]{40,})(?:\/(pubhtml|pub|edit|view|preview|htmlview))?(?:[/?#]|$)/i.exec(href);
+  const match = /^https?:\/\/docs\.google\.com\/spreadsheets\/(?:u\/\d+\/)?d\/((?:e\/)?[\w-]{40,})(?:\/(pubhtml|pub|edit|view|preview|htmlview))?(?:[/?#]|$)/i.exec(href);
   if (!match) return null;
   const published = match[2] === 'pubhtml' || match[2] === 'pub';
   return `https://docs.google.com/spreadsheets/d/${match[1]}/${published ? 'pub?output=xlsx' : 'export?format=xlsx'}`;
+}
+
+function skLinks(html: string): Streamed[] {
+  const stream = linkStream(parseHtml(html));
+  for (const [i, item] of stream.entries()) {
+    if (item.kind !== 'link' || item.text || !sheetWorkbookUrl(item.href)) continue;
+    const left = stream[i - 1];
+    const right = stream[i + 1];
+    if (left?.kind !== 'link' || right?.kind !== 'link' || !left.text || !right.text || left.text === right.text) continue;
+    if (left.href === right.href && sheetWorkbookUrl(left.href)) left.href = item.href;
+  }
+  return stream;
 }
 
 export function parseSkResults(html: string): { files: ResultFile[]; driveFiles: DriveFileToCheck[] } {
@@ -281,7 +293,7 @@ export function parseSkResults(html: string): { files: ResultFile[]; driveFiles:
   const driveFiles: DriveFileToCheck[] = [];
   let seasonStart: number | null = null;
   let meetContext = '';
-  for (const item of linkStream(parseHtml(html))) {
+  for (const item of skLinks(html)) {
     if (item.kind === 'heading') {
       if (item.text) seasonStart = Number(SK_SEASON.exec(item.text)?.[1] ?? NaN) || null;
       continue;

@@ -129,11 +129,12 @@ function keepVerifiedLifts(incoming: IncomingResult, previous: Doc<'lifting_resu
     for (const number of ATTEMPT_NUMBERS) {
       const field = `${lift}${number}` as const;
       if (previous[field] === undefined) continue;
+      const wasRank = field === 'cj1' && replay?.snatchRanks.get(resultKey(incoming)) === Math.abs(previous[field]);
       if (incoming[field] !== undefined) {
-        const wasRank = field === 'cj1' && replay?.snatchRanks.get(resultKey(incoming)) === Math.abs(previous[field]);
         if (guarded && previous[field] !== incoming[field] && !wasRank) throw new Error('conflicting Canadian attempts on a guarded replay');
         continue;
       }
+      if (wasRank && previous[field] !== best) continue;
       if (priorBest !== best) {
         if (!plausible) continue;
         throw new Error('conflicting partial Canadian result would clear a recorded attempt');

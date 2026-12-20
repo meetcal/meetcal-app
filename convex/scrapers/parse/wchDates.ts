@@ -79,7 +79,7 @@ export const QC_MONTHS: Readonly<Record<string, number>> = {
 };
 const FIRST_MEET_YEAR = 2000;
 const LAST_MEET_YEAR = 2099;
-const ISO = /\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})\b/g;
+const ISO = new RegExp(ISO_DATE.source, 'g');
 const SLASH = /\b(\d{1,2})\/(\d{1,2})\/(\d{2}|20\d{2})\b/;
 const DAY_FIRST = /\b(\d{1,2})-(\d{1,2})-(20\d{2})\b/;
 const DAY_NAMED =
@@ -105,7 +105,7 @@ export function documentDay(text: string, year: number | null, labelled = false)
     .trim();
   const matches = [...clean.matchAll(ISO)];
   const iso = matches[matches.length - 1];
-  if (iso) return validDay(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+  if (iso) return validDay(Number(iso[1]), Number(iso[2]), Number(iso[4] ?? iso[3]));
   if (MONTH_SPAN.test(clean)) return competitionDate(findDate(clean, () => year)?.date);
   const days = THREE_DAYS.exec(clean);
   if (days && Number(days[3]) === Number(days[2]) + 1 && Number(days[4]) === Number(days[3]) + 1) {

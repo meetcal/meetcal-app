@@ -159,7 +159,7 @@ type RankingGender = 'Men' | 'Women';
 type ClassSet = Record<RankingGender, readonly string[]>;
 type ClassEra = { senior: ClassSet; '16-17': ClassSet; '14-15': ClassSet; under13: ClassSet };
 
-const CLASS_ERAS: readonly ClassEra[] = [
+export const CLASS_ERAS: readonly ClassEra[] = [
   {
     senior: IWF_SENIOR_CLASSES_2026,
     '16-17': {

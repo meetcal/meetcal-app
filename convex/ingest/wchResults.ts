@@ -204,6 +204,11 @@ async function correctEdition(ctx: MutationCtx, previous: Doc<'wch_result_files'
   const { eventId, meet, date, contentHash } = file;
   if (!eventId || !meet || !date || !contentHash || (previous.date === date && previous.meet === meet)) return [];
   if (!verifiedCorrection(previous, contentHash, { eventId, meet, date })) throw new Error('unverified change to a stored Canadian meet');
+  const siblings = await filesOfEvent(ctx, eventId);
+  for (const sibling of siblings) {
+    const edition = sibling.contentHash && verifiedEdition(sibling.contentHash);
+    if (edition && (edition.title !== meet || edition.date !== date)) throw new Error('conflicting verified Canadian editions share an event');
+  }
   const hints: WriteHint[] = [];
   for (const bucket of (await eventResultsByKey(ctx, eventId)).values()) {
     for (const row of bucket) {
@@ -212,7 +217,7 @@ async function correctEdition(ctx: MutationCtx, previous: Doc<'wch_result_files'
       hints.push(...resultHints(row), ...resultHints({ ...row, meet, date }));
     }
   }
-  for (const sibling of await filesOfEvent(ctx, eventId)) {
+  for (const sibling of siblings) {
     if (sibling.url !== file.url) await ctx.db.patch(sibling._id, { meet, date });
   }
   return hints;

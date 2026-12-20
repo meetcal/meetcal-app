@@ -171,11 +171,11 @@ describe('Saskatchewan Weightlifting (saskweightlifting.com)', () => {
   const { files, driveFiles } = parseSkResults(SK_RESULTS);
 
   it('lists PDFs, public Sheets exports and workbooks of every season, skipping word processing documents', () => {
-    expect(files).toHaveLength(85);
+    expect(files).toHaveLength(87);
     expect(files[0]).toEqual({ source: 'sk', url: 'https://www.saskweightlifting.com/s/ChalknAwe2026.pdf', title: '2026 Chalk N Awe Meet', date: null, format: 'pdf' });
-    expect(files.filter(({ format }) => format === 'xlsx')).toHaveLength(46);
+    expect(files.filter(({ format }) => format === 'xlsx')).toHaveLength(48);
     expect(files.filter(({ format }) => format === 'xls')).toHaveLength(2);
-    expect(files.filter(({ url }) => url.includes('docs.google.com/spreadsheets/') && (url.endsWith('/export?format=xlsx') || url.endsWith('/pub?output=xlsx')))).toHaveLength(40);
+    expect(files.filter(({ url }) => url.includes('docs.google.com/spreadsheets/') && (url.endsWith('/export?format=xlsx') || url.endsWith('/pub?output=xlsx')))).toHaveLength(42);
     expect(files.find(({ url }) => url.includes('CCSR_2019_6essais'))).toEqual({
       source: 'sk',
       url: 'http://www.fedhaltero.qc.ca/wp-content/uploads/2019/05/CCSR_2019_6essais.pdf',
@@ -183,6 +183,13 @@ describe('Saskatchewan Weightlifting (saskweightlifting.com)', () => {
       date: '2019-05-19',
       format: 'pdf',
     });
+  });
+
+  it('matches the displaced workbook link and strips a Google account selector from a published workbook', () => {
+    const sheet = (prefix: string) => files.find((file) => file.url.includes(prefix));
+    expect(sheet('2PACX-1vTtrmVP51')).toMatchObject({ date: '2021-03-14', title: expect.stringContaining('Masters/Senior') });
+    expect(sheet('2PACX-1vS_u1fO5')).toMatchObject({ date: '2020-12-30', title: expect.stringContaining('Junior') });
+    expect(sheet('2PACX-1vQhz3hVYx')).toMatchObject({ title: expect.stringMatching(/Titan Open/i), url: expect.stringMatching(/\/spreadsheets\/d\/e\/.*\/pub\?output=xlsx$/) });
   });
 
   it('names men and women links for the meet they belong to', () => {
@@ -354,7 +361,7 @@ describe('listFiles', () => {
     const { fetchText, fetched } = fakeFetcher({ [SK_RESULTS_URL]: SK_RESULTS, ...views });
     const files = await listFiles('sk', fetchText);
     expect(fetched).toHaveLength(1 + driveFiles.length);
-    expect(files).toHaveLength(85 + 17);
+    expect(files).toHaveLength(87 + 17);
     expect(files.at(-1)).toEqual({ source: 'sk', url: drive(driveFiles[17]?.id ?? ''), title: driveFiles[17]?.title, date: driveFiles[17]?.date, format: 'xls' });
   });
 
