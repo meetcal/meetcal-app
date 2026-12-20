@@ -263,7 +263,7 @@ export function parseBcMeetPage(html: string, pageUrl: string): ResultFile[] {
     documents.map(({ url, name, format }) => ({
       source: 'bc',
       url,
-      title: documents.length > 1 && name ? `${meet} - ${name}` : meet || name,
+      title: meet || name,
       date,
       format,
     })),
@@ -289,7 +289,7 @@ const YEARS_FOLDER = /^\W*(?:19|20)\d{2}\W*$/;
 function titleInFolder(fileName: string, folder: string): string {
   const name = cleanText(fileName.replace(/\.(?:pdf|xlsx)$/i, '').replace(/\+/g, ' '));
   if (YEAR_FOLDER.test(folder)) return yearOf(name) === null ? `${folder} ${name}` : name;
-  return folder && !YEARS_FOLDER.test(folder) ? `${folder} - ${name}` : name;
+  return folder && !YEARS_FOLDER.test(folder) ? folder : name;
 }
 
 export function driveFolderFiles(source: WchSource, entries: DriveEntry[], folder = ''): ResultFile[] {
@@ -334,7 +334,7 @@ export function parseSkResults(html: string): { files: ResultFile[]; driveFiles:
     const partOfMeet = SK_PART_OF_MEET.test(item.text) && meetContext !== '';
     const named = partOfMeet ? meetContext : item.text;
     const meet = dateAndTitle(named, (month) => yearOf(named) ?? season(month));
-    const title = partOfMeet ? `${meet.title} - ${item.text}` : meet.title;
+    const title = meet.title;
     const date = meet.date;
     const url = absoluteUrl(item.href, SK_RESULTS_URL);
     if (!url) continue;
@@ -452,12 +452,9 @@ export function parseQcEvents(html: string): ResultFile[] {
       const url = absoluteUrl(link.href, QC_EVENTS_URL);
       const format = url ? formatOfUrl(url) : null;
       if (!url || !format || !QC_RESULTS.test(label) || QC_NOT_RESULTS.test(label)) return [];
-      return [{ url: url.href, label, format }];
+      return [{ url: url.href, format }];
     });
-    const distinct = new Set(results.map(({ url }) => url)).size;
-    for (const { url, label, format } of results) {
-      files.push({ source: 'qc', url, title: distinct > 1 ? `${meet} - ${label}` : meet, date, format });
-    }
+    for (const { url, format } of results) files.push({ source: 'qc', url, title: meet, date, format });
   }
   return uniqueByUrl(files);
 }
@@ -492,7 +489,7 @@ export function parseMastersResults(html: string): ResultFile[] {
       const url = absoluteUrl(row.querySelector('a')?.getAttribute('href') ?? '', MASTERS_RESULTS_URL);
       const format = url ? formatOfUrl(url) : null;
       if (!url || !format || !MASTERS_EVENT.test(event) || !/results/i.test(document) || MASTERS_NOT_RESULTS.test(document)) return [];
-      return [{ source: 'masters' as const, url: url.href, title: `${year} ${event} - ${document}`, date: null, format }];
+      return [{ source: 'masters' as const, url: url.href, title: `${year} ${event}`, date: null, format }];
     });
   return uniqueByUrl(files);
 }

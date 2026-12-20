@@ -156,7 +156,7 @@ describe('Alberta Weightlifting (public Google Drive folder)', () => {
     expect(files[0]).toEqual({ source: 'ab', url: drive('1-ThohbybRbq7OKJpDKzCLjGZc5QEnnH5'), title: 'JR Provincials 2026 Final Results', date: null, format: 'xlsx' });
     expect(files.map(({ format }) => format)).toEqual(['xlsx', 'xlsx', 'xlsx', 'pdf', 'pdf', 'xlsx', 'xlsx']);
     const named = driveFolderFiles('ab', [{ id: 'a'.repeat(33), title: 'Score_SR_2026-11-24_17h17;33.xlsx', isFolder: false, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }], 'Westerns 2026');
-    expect(named[0]?.title).toBe('Westerns 2026 - Score_SR_2026-11-24_17h17;33');
+    expect(named[0]?.title).toBe('Westerns 2026');
     const dated = driveFolderFiles('ab', [{ id: 'b'.repeat(33), title: 'Junior+Female+ResultsPackage.pdf', isFolder: false, mimeType: 'application/pdf' }], '2025');
     expect(dated[0]?.title).toBe('2025 Junior Female ResultsPackage');
   });
@@ -185,13 +185,15 @@ describe('Saskatchewan Weightlifting (saskweightlifting.com)', () => {
   });
 
   it('names men and women links for the meet they belong to', () => {
-    expect(files.filter(({ title }) => /(?:men|women)'s results$/i.test(title)).map(({ title, date }) => [title, date])).toEqual([
-      ["Pan american masters championships - Men's Results", null],
-      ["Pan american masters championships - Women's Results", null],
-      ["Canadian masters national championships - Men's Results", null],
-      ["Canadian masters national championships - Women's Results", null],
-      ["western canadian weightlifting championships (WCWC) - WCWC MEN'S RESULTS", '2018-03-24'],
-      ["western canadian weightlifting championships (WCWC) - WCWC WOMEN'S RESULTS", '2018-03-24'],
+    expect(files.filter(({ title }) => /(?:men|women)'s results/i.test(title))).toEqual([]);
+    expect(
+      ['Pan american masters championships', 'Canadian masters national championships', 'western canadian weightlifting championships (WCWC)'].map((meet) =>
+        files.filter(({ title }) => title === meet).map(({ date }) => date),
+      ),
+    ).toEqual([
+      [null, null],
+      [null, null],
+      ['2018-03-24', '2018-03-24'],
     ]);
   });
 
@@ -255,13 +257,13 @@ describe('Ontario Weightlifting (onweightlifting.ca)', () => {
 describe('Fédération d’haltérophilie du Québec (fedhaltero.qc.ca)', () => {
   it('keeps result files and leaves out start lists, schedules, rankings, .xls, .docx and broken links', () => {
     expect(parseQcEvents(QC_EVENTS).map(({ title, date, format, url }) => [title, date, format, url.split('/').at(-1)])).toEqual([
-      ['Championnats Sénior & Master du Québec - Résultats de compétition Hommes', '2021-11-06', 'pdf', 'R____sultats_Hommes.pdf'],
-      ['Championnats Sénior & Master du Québec - Résultats de compétition Femmes', '2021-11-06', 'pdf', 'R____sultats_Femmes.pdf'],
+      ['Championnats Sénior & Master du Québec', '2021-11-06', 'pdf', 'R____sultats_Hommes.pdf'],
+      ['Championnats Sénior & Master du Québec', '2021-11-06', 'pdf', 'R____sultats_Femmes.pdf'],
       ['FXV Invitation', '2022-09-17', 'pdf', 'Resultat_FXV_Invitation_Club_Atlas_17_09_2022.pdf'],
       ['La coupe des montagnes 2022', '2022-10-01', 'pdf', 'Resulats_de_la_coupe_des_montagne_Husky_01_10_2022.pdf'],
       ['Québec open 1 (2025)', '2025-08-23', 'xlsx', 'Final_2025_08_24_21h17_32.xlsx'],
-      ["Fall challenge/ Défi d'automne (CrossFit de l'Ouest) - RÉSULTATS FEMMES", '2025-09-28', 'xlsx', '526_Fall_Challenge_2025___Results_women.xlsx'],
-      ["Fall challenge/ Défi d'automne (CrossFit de l'Ouest) - RÉSULTATS HOMMES", '2025-09-28', 'xlsx', '526_Fall_Challenge_2025___Results_Men.xlsx'],
+      ["Fall challenge/ Défi d'automne (CrossFit de l'Ouest)", '2025-09-28', 'xlsx', '526_Fall_Challenge_2025___Results_women.xlsx'],
+      ["Fall challenge/ Défi d'automne (CrossFit de l'Ouest)", '2025-09-28', 'xlsx', '526_Fall_Challenge_2025___Results_Men.xlsx'],
       ['Championnat Sénior du Québec 2025', '2025-12-06', 'pdf', 'R____sultats_6_essais_femmes_et_hommes___Champ._SR_du_QC_06_12_25.pdf'],
       ['Championnats Canadiens Junior / Canadian Junior Championships', '2026-06-05', 'pdf', 'Results_Book___CCJR_2026__2026_06_08_13h42.pdf'],
     ]);
@@ -290,12 +292,12 @@ describe('Nova Scotia Weightlifting (results sheet)', () => {
 describe('Canadian Masters Championships (wchm.ca)', () => {
   it('lists the results of the Canadian championships only', () => {
     expect(parseMastersResults(MASTERS_RESULTS).map(({ title, url }) => [title, url.split('/').at(-1)])).toEqual([
-      ['2019 Canadian Masters Championships - Comprehensive Results', '2019.Canadian-Masters-Weightlifting-Championships.revisedMay6.pdf'],
-      ['2023 Canadian Masters Championships - Comprehensive Results', '2023-Canadian-Masters-Championships-Results-FINAL-.pdf'],
-      ["2023 Canadian Masters Championships - Men's Results", '2023.CMWC_.Mens-Results.pdf'],
-      ["2023 Canadian Masters Championships - Women's Results", '2023.CMWC_.Womens-Results.pdf'],
-      ["2026 Canadian Masters Championships - Women's Results", '2026-WCHM-Nationals-Womens-Results.Resultats-pour-les-femmes.pdf'],
-      ["2026 Canadian Masters Championships - Men's Results", '2026-WCHM-Nationals-Mens-Results.Resultats-pour-les-hommes.pdf'],
+      ['2019 Canadian Masters Championships', '2019.Canadian-Masters-Weightlifting-Championships.revisedMay6.pdf'],
+      ['2023 Canadian Masters Championships', '2023-Canadian-Masters-Championships-Results-FINAL-.pdf'],
+      ['2023 Canadian Masters Championships', '2023.CMWC_.Mens-Results.pdf'],
+      ['2023 Canadian Masters Championships', '2023.CMWC_.Womens-Results.pdf'],
+      ['2026 Canadian Masters Championships', '2026-WCHM-Nationals-Womens-Results.Resultats-pour-les-femmes.pdf'],
+      ['2026 Canadian Masters Championships', '2026-WCHM-Nationals-Mens-Results.Resultats-pour-les-hommes.pdf'],
     ]);
   });
 });

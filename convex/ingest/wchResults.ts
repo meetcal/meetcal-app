@@ -182,3 +182,21 @@ export const settleWchResultFile = internalMutation({
     return { deleted, status: file.status };
   },
 });
+
+export const WCH_FORGET_PAGE = 100;
+
+export const wchResultFileUrls = internalQuery({
+  args: {},
+  handler: async (ctx): Promise<string[]> => (await ctx.db.query('wch_result_files').take(WCH_FORGET_PAGE)).map((file) => file.url),
+});
+
+export const forgetWchResultFile = internalMutation({
+  args: { url: v.string() },
+  handler: async (ctx, { url }): Promise<{ deleted: number }> => {
+    const entry = await ledgerEntry(ctx, url);
+    if (entry === null) return { deleted: 0 };
+    const deleted = await deleteDropped(ctx, keysOf(entry));
+    await ctx.db.delete(entry._id);
+    return { deleted };
+  },
+});
