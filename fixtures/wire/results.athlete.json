@@ -14,6 +14,10 @@
             "id": "30003",
             "name": "Jordan Twin",
             "label": "Age 16 · Wire Fixture Barbell",
+            "birth_year": 2010,
+            "gender": "Men",
+            "club": "Wire Fixture Barbell",
+            "wso": null,
             "results": 1,
             "latest_date": "2026-02-01"
           },
@@ -21,6 +25,10 @@
             "id": "30002",
             "name": "Jordan Twin",
             "label": "Age 66 · Carolina",
+            "birth_year": 1960,
+            "gender": "Men",
+            "club": null,
+            "wso": "Carolina",
             "results": 1,
             "latest_date": "2025-06-01"
           }
@@ -38,7 +46,11 @@
         "lifter": {
           "id": "30003",
           "name": "Jordan Twin",
-          "label": "Age 16 · Wire Fixture Barbell"
+          "label": "Age 16 · Wire Fixture Barbell",
+          "birth_year": 2010,
+          "gender": "Men",
+          "club": "Wire Fixture Barbell",
+          "wso": null
         },
         "json": "[{\"id\":0,\"event_id\":\"Youth Twin Open|2026-02-01\",\"federation\":\"USAW\",\"meet\":\"Youth Twin Open\",\"date\":\"2026-02-01\",\"name\":\"Jordan Twin\",\"age\":\"Men's 16-17 Age Group 79kg\",\"body_weight\":63.4,\"snatch1\":60,\"snatch2\":-64,\"snatch3\":66,\"snatch_best\":66,\"cj1\":80,\"cj2\":84,\"cj3\":-88,\"cj_best\":84,\"total\":150,\"adaptive\":false,\"lifter_id\":\"30003\"}]",
         "prs": {
@@ -90,7 +102,11 @@
         "lifter": {
           "id": "30001",
           "name": "Avery Fixture",
-          "label": "Age 27 · Carolina · Wire Fixture Barbell"
+          "label": "Age 27 · Carolina · Wire Fixture Barbell",
+          "birth_year": 1999,
+          "gender": "Women",
+          "club": "Wire Fixture Barbell",
+          "wso": "Carolina"
         },
         "json": "[{\"id\":9001,\"event_id\":\"2026 Wire Fixture Classic|2026-03-07\",\"federation\":\"USAW\",\"meet\":\"2026 Wire Fixture Classic\",\"date\":\"2026-03-07\",\"name\":\"Avery Fixture\",\"age\":\"Open Women's 63kg\",\"body_weight\":63.4,\"snatch1\":78,\"snatch2\":-82,\"snatch3\":82,\"snatch_best\":82,\"cj1\":98,\"cj2\":102,\"cj3\":-105,\"cj_best\":102,\"total\":184,\"adaptive\":false,\"lifter_id\":\"30001\"},{\"id\":8001,\"event_id\":\"2025 Wire Fixture Fall Open|2025-11-01\",\"federation\":\"USAW\",\"meet\":\"2025 Wire Fixture Fall Open\",\"date\":\"2025-11-01\",\"name\":\"Avery Fixture\",\"age\":\"Open Women's 63kg\",\"body_weight\":63.4,\"snatch1\":78,\"snatch2\":-82,\"snatch3\":-84,\"snatch_best\":80,\"cj1\":98,\"cj2\":102,\"cj3\":-105,\"cj_best\":102,\"total\":182,\"adaptive\":false,\"lifter_id\":\"30001\"}]",
         "prs": {
@@ -121,7 +137,11 @@
         "lifter": {
           "id": "30001",
           "name": "Avery Fixture",
-          "label": "Age 27 · Carolina · Wire Fixture Barbell"
+          "label": "Age 27 · Carolina · Wire Fixture Barbell",
+          "birth_year": 1999,
+          "gender": "Women",
+          "club": "Wire Fixture Barbell",
+          "wso": "Carolina"
         },
         "json": "[{\"id\":9001,\"event_id\":\"2026 Wire Fixture Classic|2026-03-07\",\"federation\":\"USAW\",\"meet\":\"2026 Wire Fixture Classic\",\"date\":\"2026-03-07\",\"name\":\"Avery Fixture\",\"age\":\"Open Women's 63kg\",\"body_weight\":63.4,\"snatch1\":78,\"snatch2\":-82,\"snatch3\":82,\"snatch_best\":82,\"cj1\":98,\"cj2\":102,\"cj3\":-105,\"cj_best\":102,\"total\":184,\"adaptive\":false,\"lifter_id\":\"30001\"},{\"id\":8001,\"event_id\":\"2025 Wire Fixture Fall Open|2025-11-01\",\"federation\":\"USAW\",\"meet\":\"2025 Wire Fixture Fall Open\",\"date\":\"2025-11-01\",\"name\":\"Avery Fixture\",\"age\":\"Open Women's 63kg\",\"body_weight\":63.4,\"snatch1\":78,\"snatch2\":-82,\"snatch3\":-84,\"snatch_best\":80,\"cj1\":98,\"cj2\":102,\"cj3\":-105,\"cj_best\":102,\"total\":182,\"adaptive\":false,\"lifter_id\":\"30001\"}]",
         "prs": {
@@ -180,7 +200,11 @@
         "lifter": {
           "id": "bwl-150",
           "name": "Rhys Fixture",
-          "label": "Age 25 · England · Fixture Lifting Club"
+          "label": "Age 25 · England · Fixture Lifting Club",
+          "birth_year": 2001,
+          "gender": "Men",
+          "club": "Fixture Lifting Club",
+          "wso": "England"
         },
         "json": "[{\"id\":0,\"event_id\":\"bwl-1049\",\"federation\":\"BWL\",\"meet\":\"2026 Wire Fixture British Open\",\"date\":\"2026-05-02\",\"name\":\"Rhys Fixture\",\"age\":\"Men's Senior 94Kg\",\"body_weight\":92.8,\"snatch1\":122,\"snatch2\":-127,\"snatch3\":130,\"snatch_best\":130,\"cj1\":150,\"cj2\":155,\"cj3\":160,\"cj_best\":160,\"total\":290,\"adaptive\":false,\"lifter_id\":\"bwl-150\"}]",
         "prs": {
@@ -213,7 +237,11 @@
         "lifter": {
           "id": "bwl-150",
           "name": "Rhys Fixture",
-          "label": "Age 25 · England · Fixture Lifting Club"
+          "label": "Age 25 · England · Fixture Lifting Club",
+          "birth_year": 2001,
+          "gender": "Men",
+          "club": "Fixture Lifting Club",
+          "wso": "England"
         },
         "json": "[{\"id\":0,\"event_id\":\"bwl-1049\",\"federation\":\"BWL\",\"meet\":\"2026 Wire Fixture British Open\",\"date\":\"2026-05-02\",\"name\":\"Rhys Fixture\",\"age\":\"Men's Senior 94Kg\",\"body_weight\":92.8,\"snatch1\":122,\"snatch2\":-127,\"snatch3\":130,\"snatch_best\":130,\"cj1\":150,\"cj2\":155,\"cj3\":160,\"cj_best\":160,\"total\":290,\"adaptive\":false,\"lifter_id\":\"bwl-150\"}]",
         "prs": {

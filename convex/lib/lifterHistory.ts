@@ -8,7 +8,15 @@ import { prMarks, type PrMarks } from './prs';
 import { bestsSince, ZERO_BESTS, type ApiLiftingResult, type YearBests } from './results';
 import { compareBytes } from './sort';
 
-export type LifterCard = { id: string; name: string; label: string };
+export type LifterCard = {
+  id: string;
+  name: string;
+  label: string;
+  birth_year: number | null;
+  gender: string | null;
+  club: string | null;
+  wso: string | null;
+};
 
 export type LifterChoice = LifterCard & { results: number; latest_date: string };
 
@@ -29,15 +37,25 @@ export type AthleteChoice = {
 
 export type AthleteAnswer = AthleteResults | AthleteChoice;
 
+const presentText = (value: string | undefined): string | null => (value === undefined || value.trim() === '' ? null : value);
+
 type LabelFields = Pick<Doc<'lifters'>, 'birthYear' | 'wso' | 'club'>;
 
 export function lifterLabel(lifter: LabelFields, year: number): string {
   const age = lifter.birthYear === undefined ? undefined : `Age ${year - lifter.birthYear}`;
-  return [age, lifter.wso, lifter.club].filter((part): part is string => part !== undefined && part.trim() !== '').join(' · ');
+  return [age, lifter.wso, lifter.club].map(presentText).filter((part): part is string => part !== null).join(' · ');
 }
 
 export function lifterCard(id: string, lifter: Doc<'lifters'> | null, rows: readonly ApiLiftingResult[], year: number): LifterCard {
-  return { id, name: lifter?.name ?? newestSpelling(rows) ?? '', label: lifter ? lifterLabel(lifter, year) : '' };
+  return {
+    id,
+    name: lifter?.name ?? newestSpelling(rows) ?? '',
+    label: lifter ? lifterLabel(lifter, year) : '',
+    birth_year: lifter?.birthYear ?? null,
+    gender: presentText(lifter?.gender),
+    club: presentText(lifter?.club),
+    wso: presentText(lifter?.wso),
+  };
 }
 
 export function newestFirst(rows: ApiLiftingResult[]): ApiLiftingResult[] {

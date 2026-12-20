@@ -123,8 +123,8 @@ describe('one athlete’s results', () => {
       kind: 'choose',
       name: 'Taylor Johnson',
       lifters: [
-        { id: '24655', name: 'Taylor Johnson', label: `Age ${new Date().getUTCFullYear() - 2008} · Barbell Club`, results: 2, latest_date: '2025-06-01' },
-        { id: '20730', name: 'Taylor Johnson', label: `Age ${new Date().getUTCFullYear() - 1989} · Tennessee-Kentucky`, results: 1, latest_date: '2016-03-19' },
+        { id: '24655', name: 'Taylor Johnson', label: `Age ${new Date().getUTCFullYear() - 2008} · Barbell Club`, birth_year: 2008, gender: 'Women', club: 'Barbell Club', wso: null, results: 2, latest_date: '2025-06-01' },
+        { id: '20730', name: 'Taylor Johnson', label: `Age ${new Date().getUTCFullYear() - 1989} · Tennessee-Kentucky`, birth_year: 1989, gender: null, club: null, wso: 'Tennessee-Kentucky', results: 1, latest_date: '2016-03-19' },
       ],
       other_results: 1,
     });
@@ -172,6 +172,16 @@ describe('one athlete’s results', () => {
     const none = fakeMutationCtx({ lifting_results: [result()] });
     expect(await ask(none.ctx, { name: 'Taylor Johnson' })).toMatchObject({ kind: 'results', lifter: null });
     expect(rowsOf(await ask(none.ctx, { name: 'Taylor Johnson' }))).toEqual([['Kentucky Open', undefined]]);
+  });
+
+  it('gives a lifter’s birth year, gender, club and WSO as fields, with a blank one as null', async () => {
+    const { ctx } = fakeMutationCtx({
+      lifters: [lifter('20730', { birthYear: 1989, gender: 'Men', club: ' ', wso: 'Florida' })],
+      lifting_results: [result({ lifterId: '20730', lifterMatch: 'history' })],
+    });
+    expect(await ask(ctx, { name: 'Taylor Johnson' })).toMatchObject({
+      lifter: { id: '20730', birth_year: 1989, gender: 'Men', club: null, wso: 'Florida' },
+    });
   });
 
   it('refuses an empty name, an empty lifter and a malformed date', async () => {
