@@ -124,6 +124,10 @@ function verifiedCorrection(previous: Doc<'wch_result_files'> | null, contentHas
   return { ...identity, eventId: previous.eventId };
 }
 
+function retainsResults(previous: Doc<'wch_result_files'> | null, contentHash: string | null, preserve: boolean | undefined, sameDocumentRead: boolean): boolean {
+  return !!previous?.results.length && (preserve || (sameDocumentRead && contentHash !== null && previous.contentHash === contentHash));
+}
+
 export const wchFileContext = internalQuery({
   args: {
     url: v.string(),
@@ -149,15 +153,16 @@ export const wchFileContext = internalQuery({
     const correction = verifiedCorrection(previous, contentHash, identity);
     const known = correction ?? usableMatch ?? (identity === null ? null : ((await eventOfSiblings(ctx, url, identity.eventId)) ?? identity));
     const event = mirrorOf === null ? known : null;
-    if (preserve) {
+    if (event === null && mirrorOf === null) return { mirrorOf, event, refusal: null };
+    if (retainsResults(previous, contentHash, preserve, event !== null)) {
       const moving = previous?.eventId && previous.results.length && event && previous.eventId !== event.eventId;
       return { mirrorOf, event, refusal: moving ? 'backfill would move a stored file to another event' : null };
     }
     const settled: SettledKeys =
       event === null
-        ? { url, source, status: mirrorOf === null ? 'unreadable' : 'mirror', eventId: null, meet: null, results: [] }
+        ? { url, source, status: 'mirror', eventId: null, meet: null, results: [] }
         : { url, source, status: 'stored', eventId: event.eventId, meet: event.meet, results };
-    const { refusal } = correction ? { refusal: null } : await shrinkRefusal(ctx, settled, previous);
+    const { refusal } = await shrinkRefusal(ctx, settled, previous);
     return { mirrorOf, event, refusal };
   },
 });
@@ -394,7 +399,7 @@ export const settleWchResultFile = internalMutation({
       else await ctx.db.insert('wch_result_files', { ...file, ...failed, results: [], firstSeenAt: now });
       return { deleted: 0, status };
     }
-    const keep = previous && previous.results.length > 0 && (preserve || (!allowShrink && previous.contentHash === file.contentHash && (rows || file.status === 'empty')));
+    const keep = previous && retainsResults(previous, file.contentHash, preserve, !allowShrink && (!!rows || file.status === 'empty'));
     if (keep && file.status !== 'stored') {
       await ctx.db.patch(previous._id, { checkedAt: now, error: 'kept previous results after an empty or duplicate read' });
       return { deleted: 0, status: previous.status };

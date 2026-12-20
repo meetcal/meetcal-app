@@ -421,6 +421,34 @@ describe('Canadian result repairs', () => {
     }
   });
 
+  it('repairs many names in an unchanged file on a normal retry without authorizing any deletion', async () => {
+    const incoming = names(11).map((name) => ({ ...ann, name, nameKey: name.toLowerCase() }));
+    const previous = incoming.map((row) => ({ ...row, name: row.name + ' Inv', nameKey: row.nameKey + ' inv' }));
+    const { db, docs, rows } = fakeDb({ lifting_results: previous });
+    const ids = docs('lifting_results').map((r) => r._id);
+    await settle(
+      { db },
+      {
+        file: storedFile(
+          URL_A,
+          previous.map((row) => row.name),
+        ),
+      },
+    );
+    const next = storedFile(
+      URL_A,
+      incoming.map((row) => row.name),
+    );
+    const identity = { eventId: EVENT, meet: file.meet, date: file.date };
+    const question = ask({ identity, results: next.results, url: URL_A, contentHash: next.contentHash });
+    expect((await context({ db }, { ...question, contentHash: 'different' })).refusal).toContain('refusing to delete 11');
+    expect((await context({ db }, question)).refusal).toBeNull();
+    await expect(settle({ db }, { file: next, rows: incoming })).resolves.toEqual({ deleted: 0, status: 'stored' });
+    expect(docs('lifting_results').map((r) => r._id)).toEqual(ids);
+    expect(rows('lifting_results')).toEqual(incoming);
+    expect(rows('wch_result_files')[0]?.results).toEqual(next.results);
+  });
+
   it('refuses invalid totals, mismatched dates, and a non-Canadian event ID before writing the batch', async () => {
     const { db, rows } = fakeDb({});
     await expect(settle({ db }, { file: { ...file, results: [...file.results, ...file.results] }, rows: [ann, ann], preserve: true })).rejects.toThrow('duplicate Canadian');
