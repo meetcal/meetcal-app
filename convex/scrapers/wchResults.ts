@@ -235,6 +235,14 @@ export const reset = internalAction({
         return;
       }
     }
+    for (let deleted = -1; deleted !== 0; ) {
+      deleted = (await ctx.runMutation(internal.ingest.deleteUnlistedWchResults, {})).deleted;
+      results += deleted;
+      if (deleted !== 0 && Date.now() - startedAt > RESET_LINK_MS) {
+        await ctx.scheduler.runAfter(0, internal.scrapers.wchResults.reset, { files, results });
+        return;
+      }
+    }
     console.log(`wch-results reset: ${files} file(s) forgotten, ${results} result(s) deleted`);
   },
 });

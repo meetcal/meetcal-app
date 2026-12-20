@@ -10,6 +10,7 @@
   "deviceLogin:deny": "No chaos suite drives it yet",
   "ingest:deleteMissingIntlRankingGroups": "No chaos suite drives it yet",
   "ingest:deleteQualifyingTotalSet": "No chaos suite drives it yet",
+  "ingest:deleteUnlistedWchResults": "No chaos suite drives it yet; convex-tests/scrapers/wchResultsRun.test.ts covers the reset that calls it",
   "ingest:forgetSport80Entrants": "No chaos suite drives it yet",
   "ingest:forgetWchResultFile": "No chaos suite drives it yet; convex-tests/scrapers/wchResultsRun.test.ts covers the reset that calls it",
   "ingest:linkLifterResults": "No chaos suite drives it yet",
