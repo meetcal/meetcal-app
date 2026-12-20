@@ -15,7 +15,8 @@ import {
   meetByName,
   meetResultTitles,
   readStatsViewItems,
-  shownResultOfMeet,
+  SHOWN_RESULT_RANGES,
+  shownResultOfMeetWithRanges,
   wsoStats,
 } from './lib/meetData';
 import { paddedDate, type MeetStatus } from './lib/meetStatus';
@@ -449,12 +450,14 @@ type ClubMeetsBudget = { ranges: number; short: boolean };
 async function meetHasResults(ctx: QueryCtx, meet: string, budget: ClubMeetsBudget): Promise<boolean> {
   budget.ranges -= 1;
   for (const title of await meetResultTitles(ctx, meet)) {
-    if (budget.ranges <= 0) {
+    if (budget.ranges < SHOWN_RESULT_RANGES) {
       budget.short = true;
       return false;
     }
-    budget.ranges -= 1;
-    if ((await shownResultOfMeet(ctx, title)) !== null) return true;
+    budget.ranges -= SHOWN_RESULT_RANGES;
+    const { row, ranges } = await shownResultOfMeetWithRanges(ctx, title);
+    budget.ranges += SHOWN_RESULT_RANGES - ranges;
+    if (row !== null) return true;
   }
   return false;
 }

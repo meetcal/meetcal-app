@@ -339,10 +339,19 @@ export const MAX_HIDDEN_MEETS_SKIPPED = 5000;
 
 const HIDDEN_IN_INDEX_ORDER = [...HIDDEN_FEDERATIONS].sort(compareBytes);
 
-export async function shownResultOfMeet(ctx: QueryCtx, meet: string) {
+export const SHOWN_RESULT_RANGES = HIDDEN_IN_INDEX_ORDER.length + 2;
+
+export async function shownResultOfMeetWithRanges(ctx: QueryCtx, meet: string): Promise<{ row: Doc<'lifting_results'> | null; ranges: number }> {
+  const first = await ctx.db
+    .query('lifting_results')
+    .withIndex('by_meet', (q) => q.eq('meet', meet))
+    .first();
+  if (first === null || isShownByDefault(first.federation)) return { row: first, ranges: 1 };
+  let ranges = 1;
   let after: string | null = null;
   for (const before of [...HIDDEN_IN_INDEX_ORDER, null]) {
     const lower = after;
+    ranges += 1;
     const row = await ctx.db
       .query('lifting_results')
       .withIndex('by_meet_and_federation', (q) => {
@@ -351,10 +360,14 @@ export async function shownResultOfMeet(ctx: QueryCtx, meet: string) {
         return before === null ? above : above.lt('federation', before);
       })
       .first();
-    if (row !== null) return row;
+    if (row !== null) return { row, ranges };
     after = before;
   }
-  return null;
+  return { row: null, ranges };
+}
+
+export async function shownResultOfMeet(ctx: QueryCtx, meet: string) {
+  return (await shownResultOfMeetWithRanges(ctx, meet)).row;
 }
 
 async function nextShownResult(ctx: QueryCtx, after: string | null) {
