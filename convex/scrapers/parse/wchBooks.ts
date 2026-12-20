@@ -19,6 +19,7 @@ const JUNIORS: Part = { ...part(1, 2, '2018 Canadian Junior Championships', '201
 const SENIORS: Part = { ...part(1, 7, '2015 Canadian Senior Championships', '2015-05-17'), menStart: [3, 17] };
 
 const ALBERTA_2005 = 'b6b211649aa60fc481f580551ae414936f685c5edf8728c0d5023bce3be1de68';
+const BLUE_MOUNTAIN_2013 = '608a73d92941f7f927541103d1dbebf86cde73baf10433c8215d6e38d5d1156e';
 const BC_MASTERS_2014 = '0775fe3cb9564a8ae147c54d552457be8dd00bdd2f1ba3ed3ec05bb51ea60f38';
 const MASTERS_2014 = 'bdfd9eccc6e8330039c0f42c9a8d7bbbc003086039f6f34a7ec5689df7fd748f';
 const JUNIOR_SUMMARY_2020 = '06cdb2fe1f3c991a6cb66506c3f8b536fbd2e71e8334cdbe2062ae71739ade01';
@@ -164,8 +165,25 @@ function ontarioCompetitionDay(file: ResultFile, page: readonly PdfLine[] | unde
   return date?.[1] ? ontarioTemplateDate(date[1], year) : null;
 }
 
+function blueMountain2013(pages: readonly (readonly PdfLine[])[]): OwlcmsResults {
+  const header = ['Name', 'Cat.', 'BDW', 1, 2, 3, 1, 2, 3, 'Total'];
+  const sheets = pages.map((page) => {
+    const heading = page.findIndex((line) => /^LOT NAME (?:Age|YOB) Province CLASS BDW SN SN SN C&J C&J C&J TOTAL /.test(line.text));
+    if (heading < 0) throw new Error('missing Blue Mountain session columns');
+    const rows = page.slice(heading + 1).map((line) => {
+      const [lotName, , category, body, ...scores] = line.runs.map((run) => run.text.trim());
+      const values = scores.flatMap((cell) => cell.split(/\s+/));
+      if (!lotName || !category || !body || values.length !== 9) throw new Error('incomplete Blue Mountain results row');
+      return [lotName.replace(/^\d+\s+/, ''), category, body, ...values.slice(0, 7)];
+    });
+    return { name: 'Scores', rows: [...page.slice(0, heading).map((line) => [line.text]), header, ...rows] };
+  });
+  return owlcmsXlsxResults(sheets);
+}
+
 function singleBook(file: ResultFile, contentHash: string, pages: readonly (readonly PdfLine[])[]): OwlcmsResults {
   if (contentHash === MASTERS_2014) return canadianMasters2014(pages);
+  if (contentHash === BLUE_MOUNTAIN_2013) return blueMountain2013(pages);
   if (contentHash === ALBERTA_2005) return alberta2005(pages);
   if (contentHash === BC_MASTERS_2014) {
     const corrected = pages.map((page, index) =>

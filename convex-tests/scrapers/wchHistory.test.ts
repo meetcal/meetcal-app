@@ -119,12 +119,20 @@ describe('historical WCH results', () => {
     expect(findDate('March 12/11/2025', () => null)).toBeNull();
   });
 
-  it.each(['Printed:', 'Print Date:', 'Generated', 'owlcms 66.0.1'])('ignores a timestamp in a different cell from its %s label', (label) => {
+  it.each(['Printed:', 'Print Date:', 'Generated', 'owlcms 66.0.1', 'File created', 'Creation Date', 'Export Date', ''])('ignores a timestamp in a different cell from its %s label', (label) => {
     const footer = [label, '2024-06-05 08:45', ...(label.startsWith('owlcms') ? ['Page 1 of 3'] : [])];
     const parse = (head: string[][]) => owlcmsXlsxResults([{ name: 'Results', rows: [...head, footer] }]).date;
     expect(parse([])).toBeNull();
+    expect(parse([['Date :', '2024-06-02']])).toBe('2024-06-02');
     expect(parse([['Session F1', 'Start Time:', '2024-06-02 08:30']])).toBe('2024-06-02');
     expect(parse([['https://example.org/', 'DATE :', '8/20/16']])).toBe('2016-08-20');
+  });
+
+  it.each(['Pesée', 'Début', 'Debut', 'Weigh in time', 'Weigh-in time', 'Start Time'])('reads the same session day with %s in either cell', (label) => {
+    const stamp = '2024-06-07 12:30';
+    for (const row of [[label, stamp], [label + ': ' + stamp]]) {
+      expect(owlcmsXlsxResults([{ name: 'Results', rows: [row] }]).date).toBe('2024-06-07');
+    }
   });
 
   it('preserves open-ended Masters groups and rejects an unsupported age range', () => {
@@ -194,6 +202,54 @@ describe('historical WCH results', () => {
     expect(results[1]?.age).toBe("Masters (35-39) Women's 55kg");
     expect(fileFormat(bytes.slice(0, 6))).toBeNull();
     expect(() => readLegacyWorkbook(new Uint8Array(8 * 1024 * 1024 + 1))).toThrow('larger than');
+  });
+
+  it('keeps a full name and both bests in a four-cell summary only when the total agrees', () => {
+    const results = rows([['Name', 'Snatch', 'CJ', 'Total'], ['Ann Lee', 45, 60, 105], ['Bea Cho', 45, 60, 100]]);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ name: 'Ann Lee', snatchBest: 45, cjBest: 60, total: 105, snatch1: undefined, cj1: undefined });
+  });
+
+  it('requires the highest successful signed attempts to add up when no bests are published', () => {
+    const results = rows([
+      ['Name', 'Cat.', 1, 2, 3, 1, 2, 3, 'Total'],
+      ['Ann Lee', 'SR F 55', 40, 45, 50, 60, 65, 70, 100],
+      ['Bea Cho', 'SR F 55', 40, 45, -50, 60, 65, 70, 115],
+    ]);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ name: 'Bea Cho', snatchBest: 45, cjBest: 70, total: 115, snatch3: -50 });
+  });
+
+  it('keeps the uniquely supported bests in BC session books whose missed attempts are shown by styling', () => {
+    const results = rows([
+      ['Session', 'Lot', 'Start', 'Name', 'Team', 'DOB', 'Sex', 'Class', 'BW', '', '', '', '', '', '', '', '', 'Total'],
+      ['', '', '', '', '', '', '', '', '', 1, 2, 3, 'Rank', 1, 2, 3, 'Rank'],
+      [1, 20, 1, 'Ann Lee', 'NS', 1987, 'F', 55, 54.9, 57, 60, 63, 4, 71, 74, 75, 2, 135],
+      [1, 21, 2, 'Bea Cho', 'BC', 1990, 'F', 55, 54.6, 50, 55, 60, 1, 70, 75, 80, 3, 130],
+    ]);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ name: 'Ann Lee', snatchBest: 60, cjBest: 75, total: 135, snatch1: undefined, cj3: undefined });
+  });
+
+  it('aligns right-justified attempts under wide labels without treating the body weight as a lift', () => {
+    const header = tableLine([57, 88, 205, 323, 353, 389, 440, 491, 542, 570, 600, 630, 662], ['Class', 'Name', 'Club', 'YOB', 'BW', 'Snatch 1', 'Snatch 2', 'Snatch 3', 'CJ 1', 'CJ 2', 'CJ 3', 'Total', 'Rank']);
+    const line = tableLine([72, 88, 205, 324, 372, 422, 469, 520, 553, 584, 612, 639, 681], [94, 'Ann Lee', 'Club A', 1984, 91, 50, '55x', '55x', 70, 75, 80, 130, 3]);
+    expect(owlcmsResults([header, line], 18).results[0]).toMatchObject({ bodyWeight: 91, snatch1: 50, snatch2: -55, snatch3: -55, total: 130 });
+  });
+
+  it('separates Blue Mountain sessions, keeping a joined miss and leaving an unlabelled session without a gender', () => {
+    const book = { ...file, title: 'Blue Mountain Open' };
+    const hash = '608a73d92941f7f927541103d1dbebf86cde73baf10433c8215d6e38d5d1156e';
+    const session = (title: string, name: string) => [
+      pageLine(title, 0),
+      pageLine('LOT NAME Age Province CLASS BDW SN SN SN C&J C&J C&J TOTAL FORMULA TOTAL', 1),
+      { text: name, y: 2, runs: [name, '24', '77', '76.5', 'x70', '70 x78', '100', '105', 'x111', '175', '1.2', '210'].map((text, x) => ({ text, x, end: x + 1 })) },
+    ];
+    const pages = [session('Session 1- Men', '36 Pat Lee'), session('Session 2', '14 Ann Roy')];
+    const parsed = readWchBook(book, hash, pages)[0]?.parsed;
+    expect(parsed?.results[0]).toMatchObject({ name: 'Pat Lee', category: 'M 77', snatch1: -70, snatch2: 70, snatch3: -78, total: 175 });
+    expect(parsed?.results[1]).toMatchObject({ name: 'Ann Roy', category: '77kg', born: null, total: 175 });
+    expect(() => readWchBook(book, hash, [[]])).toThrow('session columns');
   });
 
   it('accepts a summary without a birth year and leaves unknown attempts, body weight and gender absent', () => {

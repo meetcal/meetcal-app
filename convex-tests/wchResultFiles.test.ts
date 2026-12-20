@@ -726,6 +726,20 @@ describe('wchFileContext', () => {
     expect(answer.event).toEqual({ eventId: EVENT, meet: '2026 Spring Open', date: '2026-04-12' });
   });
 
+  it('uses a corrected legacy ID to date a second file only with a stored, verified title and date', async () => {
+    const edition = WCH_EDITIONS[0];
+    if (!edition) throw new Error('missing verified results');
+    const year = edition.date.slice(0, 4);
+    const event = { eventId: `wch-${year}0000-00000001`, meet: edition.title, date: edition.date };
+    const window = { from: `${year}-01-01`, to: `${year}-12-31` };
+    const question = ask({ sample: sampleOf(lifters), window, identity: null });
+    for (const extra of [{}, { contentHash: 'other' }, { date: '2001-01-01' }, { meet: 'Unrelated' }, { status: 'unreadable' }]) {
+      const file = storedFile(URL_A, lifters.map((row) => row.name), { ...event, contentHash: edition.hashes[0], ...extra });
+      const { db } = fakeDb({ lifting_results: lifters.map(({ name, total }) => stored(name, total, event)), wch_result_files: [file] });
+      expect((await context({ db }, question)).event).toEqual(Object.keys(extra).length === 0 ? event : null);
+    }
+  });
+
   it('does not use its own unverified legacy date to resolve an undated file', async () => {
     const eventId = 'wch-20260000-00000001';
     const { db, rows } = fakeDb({ lifting_results: lifters.map(({ name, total }) => stored(name, total, { eventId })) });

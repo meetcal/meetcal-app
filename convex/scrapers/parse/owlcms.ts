@@ -30,9 +30,10 @@ const CATEGORY = /^(?:(SENIOR|SR|JUNIOR|JR|JN|J|OPEN|MASTERS|Y|YOUTH|YTH|YT|JUVI
 const MASTERS_CATEGORY = /^([MFW])([3-9]\d\+?)\s*(>?\d{2,3}\+?)$/i;
 const BIRTH = /^(\d{4})(?:-\d{2}-\d{2})?$|^\d{1,2}\/\d{1,2}\/(\d{4})$/;
 const SESSION_DATE = /(\d{4}-\d{2}-\d{2})\s+\d{1,2}(?::|\s*h\s*)\d{2}/;
+const SESSION_LABEL = /\b(?:start time|weigh[- ]in time|session|heure (?:de|du)|d[ée]but|pes[ée]e)\b/i;
 const TITLE_LABEL = /^(?:name|nom|comp[ée]tition)\s*:$/i;
 const DATE_LABEL = /^date\s*:$/i;
-const PRINT_METADATA = /\b(?:print(?:ed|ing)?|imprim[ée]|impression|generated|as of|updated|produced|exported|upload|saved|revised|version|copyright)\b/i;
+const PRINT_METADATA = /\b(?:print(?:ed|ing)?|imprim[ée]|impression|generated|as of|updated|produced|created|cr[ée]ation|export(?:ed|ation)?|upload|saved|revised|version|copyright)\b/i;
 const PRINTED_AT = /\.(?:xlsx?|pdf)|\b(?:owlcms\s+\d+|page|[a-z]+:\/\/)\b/i;
 const HEADER_LINES = 30;
 
@@ -312,7 +313,7 @@ function columnText(line: TableLine, header: Header, column: number | undefined,
 }
 
 function rowAt(line: TableLine, header: Header, tolerance: number, section: Section): OwlcmsResult | null {
-  if (line.length < 5) return null;
+  if (line.length < 5 && (line.length !== 4 || header.columns.length !== 3 || header.names !== 'full')) return null;
   header = alignedHeader(line, header, tolerance);
   const { sex, age } = rowDivision(line, header, tolerance, section);
   const raw = categoryAt(line, header, tolerance) ?? section.category;
@@ -364,16 +365,16 @@ function meetFacts(lines: readonly TableLine[], listingYear: number | null): Pic
   let lastSession: string | null = null;
   for (const line of lines) {
     const text = line.map((cell) => cell.text).join(' ');
-    const metadata = PRINTED_AT.test(text) || PRINT_METADATA.test(text);
+    const sessionLine = SESSION_LABEL.test(text) && !PRINTED_AT.test(text) && !PRINT_METADATA.test(text);
     for (const [index, cell] of line.entries()) {
       const next = line[index + 1]?.text ?? null;
       if (title === null && TITLE_LABEL.test(cell.text) && next !== null && !next.endsWith(':')) title = next;
       if (labelledDate === null && DATE_LABEL.test(cell.text) && next !== null && !PRINT_METADATA.test(text)) {
         labelledDate = documentDay(next, listingYear, true);
       }
-      if (metadata) continue;
+      if (!sessionLine) continue;
       const hit = SESSION_DATE.exec(cell.text);
-      if (!hit || !/^(?:start time|weigh-in time|session|heure (?:de|du)|début|\d{4}-)/i.test(cell.text)) continue;
+      if (!hit || (hit.index !== 0 && !SESSION_LABEL.test(cell.text))) continue;
       const session = documentDay(hit[1] ?? '', listingYear);
       if (session !== null && (lastSession === null || session > lastSession)) lastSession = session;
     }

@@ -118,6 +118,18 @@ async function shrinkRefusal(ctx: QueryCtx, file: SettledKeys, previous: Doc<'wc
 
 const approximate = (eventId: string) => /^wch-\d{4}0000-/.test(eventId);
 
+async function datedMatch(ctx: QueryCtx, matched: KnownEvent | null, identity: KnownEvent | null): Promise<KnownEvent | null> {
+  if (!matched || !approximate(matched.eventId) || matched.date === identity?.date) return matched;
+  if (identity) return null;
+  const files = await filesOfEvent(ctx, matched.eventId);
+  const verified = files.some((file) => {
+    if (file.status !== 'stored' || !file.contentHash || file.date !== matched.date || file.meet !== matched.meet) return false;
+    const edition = verifiedEdition(file.contentHash);
+    return edition?.date === matched.date && edition.title === matched.meet;
+  });
+  return verified ? matched : null;
+}
+
 function verifiedCorrection(previous: Doc<'wch_result_files'> | null, contentHash: string, identity: KnownEvent | null): KnownEvent | null {
   if (!previous?.eventId || previous.contentHash !== contentHash || !identity) return null;
   const edition = verifiedEdition(contentHash);
@@ -150,7 +162,7 @@ export const wchFileContext = internalQuery({
     const previous = await ledgerEntry(ctx, url);
     const mirrorOf = sameBytes.find((file) => file.url !== url && file.status === 'stored')?.url ?? null;
     const matched = window === null || mirrorOf ? null : await eventOfLifters(ctx, sample, window.from, window.to);
-    const usableMatch = matched && (!approximate(matched.eventId) || matched.date === identity?.date) ? matched : null;
+    const usableMatch = await datedMatch(ctx, matched, identity);
     const correction = verifiedCorrection(previous, contentHash, identity);
     const known = correction ?? usableMatch ?? (identity === null ? null : ((await eventOfSiblings(ctx, url, identity.eventId)) ?? identity));
     const event = mirrorOf === null ? known : null;

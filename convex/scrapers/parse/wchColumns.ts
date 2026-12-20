@@ -145,6 +145,7 @@ export function headerAt(lines: readonly TableLine[], index: number): Header | n
   const unsigned =
     last.text.includes('/') ||
     line.some((c) => /^(?:p\.c\.|y o b|male\/female)$/i.test(c.text)) ||
+    (!!label(/^session$/i) && !!label(/^dob$/i) && !!label(/^sex$/i) && rankPositions.length >= 2) ||
     (/^name$/i.test(last.text) && !!label(/^gender$/i) && !!label(/^yob$/i));
   return {
     names: first ? (first.x < last.x ? 'firstLast' : 'lastFirst') : 'full',
@@ -191,7 +192,20 @@ export function snatchRank(line: TableLine, header: Header, tolerance: number): 
 }
 
 export function alignedHeader(line: TableLine, header: Header, tolerance: number): Header {
-  if (!tolerance || header.sex !== undefined || header.category === undefined || header.body === undefined || header.columns.length !== 9) return header;
+  if (!tolerance || header.body === undefined) return header;
+  if (header.columns.length === 7 && !header.rankPositions.length) {
+    const body = nearestCell(line, header.body, tolerance * 1.25);
+    if (!body || !/^\d{2,3}([.,]\d+)?$/.test(body.text)) return header;
+    const start = line.indexOf(body) + 1;
+    const columns = header.columns.map((column, i) => ({ ...column, x: line[start + i]?.x ?? Infinity }));
+    const aligned = columns.every(({ x }, i) => {
+      const original = header.columns[i];
+      const next = header.columns[i + 1];
+      return original && x >= original.x - tolerance && Math.round(x - original.x) <= tolerance * 2 && (!next || x < next.x);
+    });
+    return aligned ? { ...header, body: body.x, columns } : header;
+  }
+  if (header.sex !== undefined || header.category === undefined || header.columns.length !== 9) return header;
   const gender = nearestCell(line, header.category, tolerance);
   const first = header.columns[0];
   if (!gender || !/^[MF]$/i.test(gender.text) || !first) return header;

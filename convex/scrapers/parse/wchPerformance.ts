@@ -40,22 +40,24 @@ function liftOf(cells: ReadonlyMap<LiftField, string>, lift: 'snatch' | 'cj'): L
   return { attempts, best: reported(cells.get(`${lift}Best`)) };
 }
 
-function candidates(lift: Lift): number[] {
+function candidates(lift: Lift, unsigned: boolean): number[] {
   if (lift.best !== null) return [lift.best];
-  return [...new Set(lift.attempts.filter((n): n is number => n !== null && n > 0))];
+  const made = lift.attempts.filter((n): n is number => n !== null && n > 0);
+  return unsigned ? [...new Set(made)] : [Math.max(0, ...made)];
 }
 
-function bestPair(snatch: Lift, cj: Lift, total: number): [number, number] | null {
+function bestPair(snatch: Lift, cj: Lift, total: number, unsigned: boolean): [number, number] | null {
+  const snatches = candidates(snatch, unsigned);
+  const jerks = candidates(cj, unsigned);
   if (total === 0) {
-    const best = (lift: Lift) => lift.best ?? Math.max(0, ...candidates(lift));
-    const a = best(snatch);
-    const b = best(cj);
+    const a = Math.max(0, ...snatches);
+    const b = Math.max(0, ...jerks);
     if (a === 0 && b === 0 && ![...snatch.attempts, ...cj.attempts].some((n) => n !== null && n < 0)) return null;
     return a === 0 || b === 0 ? [a, b] : null;
   }
   const pairs: [number, number][] = [];
-  for (const a of candidates(snatch)) {
-    for (const b of candidates(cj)) if (a > 0 && b > 0 && totalAddsUp(total, a, b, 'isBothLiftsOrNone')) pairs.push([a, b]);
+  for (const a of snatches) {
+    for (const b of jerks) if (a > 0 && b > 0 && totalAddsUp(total, a, b, 'isBothLiftsOrNone')) pairs.push([a, b]);
   }
   return pairs.length === 1 ? (pairs[0] ?? null) : null;
 }
@@ -66,7 +68,7 @@ export function performance(cells: ReadonlyMap<LiftField, string>, unsigned = fa
   const snatch = liftOf(cells, 'snatch');
   const cj = liftOf(cells, 'cj');
   if (total === 0 && [snatch, cj].some((lift) => lift.best === null && (unsigned || lift.attempts.every((value) => value === null)))) return null;
-  const pair = bestPair(snatch, cj, total);
+  const pair = bestPair(snatch, cj, total, unsigned);
   if (!pair) return null;
   const [snatchBest, cjBest] = pair;
   const kg = (n: number) => (pounds ? Math.round(n * KG_PER_LB * 10) / 10 : n);
