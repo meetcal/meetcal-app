@@ -25,6 +25,30 @@ export function wchFullName(text: string): string {
 
 export const WCH_ID_PREFIX = 'wch-';
 
+type Affiliation = { wchProvince?: string; wchBirthYear?: number | null };
+
+export function sharedAffiliation(group: readonly Affiliation[]) {
+  const provinces = new Set(group.map((row) => row.wchProvince).filter((province) => province !== undefined));
+  const years = new Set(group.map((row) => row.wchBirthYear).filter((year) => year != null));
+  const [province] = provinces;
+  const [year] = years;
+  const conflict = provinces.size > 1 || years.size > 1;
+  return { conflict, province: conflict ? undefined : province, born: years.size === 1 ? year : undefined };
+}
+
+export function clearConflictingAffiliations<T extends { name: string }>(rows: readonly T[], evidence: (row: T) => Affiliation, clear: (row: T) => void) {
+  const byName = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = normalizeName(row.name);
+    const named = byName.get(key);
+    if (named) named.push(row);
+    else byName.set(key, [row]);
+  }
+  for (const named of byName.values()) {
+    if (named.length > 1 && sharedAffiliation(named.map(evidence)).conflict) named.forEach(clear);
+  }
+}
+
 export const wchHyphens = (text: string) => text.replace(/[-\u00ad‐‑]+/g, '-');
 
 export const withoutWchNotes = (text: string) =>

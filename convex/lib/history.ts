@@ -5,7 +5,7 @@ import type { Doc } from '../_generated/dataModel';
 import { mapInBatches } from './concurrency';
 import { isShownByDefault } from './federations';
 import { genderNamedByWords } from './gender';
-import { WCH_FEDERATION } from './wch';
+import { sharedAffiliation, WCH_FEDERATION } from './wch';
 import { isRecordProvince } from './wsoSources';
 import { bestsSince, compareNewestFirst, toApiLiftingResult, type ApiLiftingResult, isApiLiftingResults, type YearBests } from './results';
 
@@ -41,11 +41,10 @@ export async function computeHistory(ctx: QueryCtx, key: string): Promise<ApiLif
 
 function unambiguousProvince(rows: readonly Doc<'lifting_results'>[]) {
   const canadian = rows.filter((row) => row.federation === WCH_FEDERATION);
-  const province = canadian.find((row) => row.wchProvince)?.wchProvince;
-  if (!province || !isRecordProvince(province) || canadian.some((row) => row.wchProvince && row.wchProvince !== province)) return undefined;
-  const years = new Set(canadian.map((row) => row.wchBirthYear).filter((year) => year !== undefined));
+  const { province } = sharedAffiliation(canadian);
+  if (!province || !isRecordProvince(province)) return undefined;
   const genders = new Set(canadian.map((row) => genderNamedByWords(row.age?.toLowerCase() ?? '', 'division')).filter((gender) => gender !== null));
-  return years.size <= 1 && genders.size <= 1 ? province : undefined;
+  return genders.size <= 1 ? province : undefined;
 }
 
 export type Mark = [date: string, snatch: number, cj: number, total: number];

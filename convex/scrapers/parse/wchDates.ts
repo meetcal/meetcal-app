@@ -32,6 +32,15 @@ function unambiguousDay(year: number, first: number, second: number) {
   return first > 12 ? isoDate(year, second, first) : isoDate(year, first, second);
 }
 
+function datedSpan(text: string, pattern: RegExp) {
+  const first = pattern.exec(text);
+  if (!first) return null;
+  const rest = text.slice(first.index + first[0].length);
+  const last = pattern.exec(rest);
+  const range = last && /^\s*(?:[-–—]|to|au|à|&)\s*$/i.test(rest.slice(0, last.index)) ? last : null;
+  return { end: range ?? first, index: first.index, length: first[0].length + (range ? range.index + range[0].length : 0) };
+}
+
 export function findDate(text: string, yearFor: YearFor): FoundDate | null {
   const span = MONTH_SPAN.exec(text);
   if (span) {
@@ -40,17 +49,17 @@ export function findDate(text: string, yearFor: YearFor): FoundDate | null {
     const date = isoDate(Number(year), monthNumber(name), Number(last));
     return date ? { date, index: span.index, length: span[0].length } : null;
   }
-  const iso = ISO_DATE.exec(text);
+  const iso = datedSpan(text, ISO_DATE);
   if (iso) {
-    const [whole, year = '', month = '', day = '', lastDay] = iso;
+    const [, year = '', month = '', day = '', lastDay] = iso.end;
     const date = isoDate(Number(year), Number(month), Number(lastDay ?? day));
-    return date ? { date, index: iso.index, length: whole.length } : null;
+    return date ? { date, index: iso.index, length: iso.length } : null;
   }
-  const numeric = NUMERIC_DATE.exec(text);
+  const numeric = datedSpan(text, NUMERIC_DATE);
   if (numeric) {
-    const [whole, month = '', day = '', year = ''] = numeric;
+    const [, month = '', day = '', year = ''] = numeric.end;
     const date = unambiguousDay(Number(year), Number(month), Number(day));
-    return date ? { date, index: numeric.index, length: whole.length } : null;
+    return date ? { date, index: numeric.index, length: numeric.length } : null;
   }
   const namedDates = [...text.matchAll(NAMED_DATES)];
   const named = namedDates[namedDates.length - 1];
@@ -103,6 +112,12 @@ function competitionDate(date: string | undefined): string | null {
   return year >= FIRST_MEET_YEAR && year <= LAST_MEET_YEAR ? date : null;
 }
 
+export function ontarioTemplateDate(text: string, year: number): string | null {
+  const date = datedSpan(text, SLASH)?.end;
+  if (!date || (Number(date[3]) !== year && Number(date[3]) !== year - 2000)) return null;
+  return isoDate(year, Number(date[1]), Number(date[2]));
+}
+
 export function documentDay(text: string, year: number | null, labelled = false): string | null {
   const clean = wchHyphens(text)
     .replace(/(\d{1,2})-([A-Za-z]+)-(20\d\d)/g, '$1 $2 $3')
@@ -117,16 +132,16 @@ export function documentDay(text: string, year: number | null, labelled = false)
     const datedYear = yearOf(clean) ?? year;
     return datedYear ? validDay(datedYear, monthNumber(days[1] ?? ''), Number(days[4])) : null;
   }
-  const slash = SLASH.exec(clean);
+  const slash = datedSpan(clean, SLASH)?.end;
   if (slash) {
     const y = Number(slash[3]);
     const fullYear = y < 100 ? 2000 + y : y;
     if (y < 100 && !labelled && fullYear !== year) return null;
     return competitionDate(unambiguousDay(fullYear, Number(slash[1]), Number(slash[2])) ?? undefined);
   }
-  const dayFirst = DAY_FIRST.exec(clean);
+  const dayFirst = datedSpan(clean, DAY_FIRST)?.end;
   if (dayFirst) return unambiguousDay(Number(dayFirst[3]), Number(dayFirst[1]), Number(dayFirst[2]));
-  const named = DAY_NAMED.exec(clean);
+  const named = datedSpan(clean, DAY_NAMED)?.end;
   if (named) {
     const name = (named[2] ?? '').toLowerCase();
     const prefix = Object.keys(QC_MONTHS).find((key) => name.startsWith(key));

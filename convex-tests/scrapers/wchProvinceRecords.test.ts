@@ -106,7 +106,7 @@ describe('current provincial record publications', () => {
 
   it('uses the Ontario row code, ignores unclaimed 1900 zeroes and joins separate name columns', () => {
     const rows = ['W', 'M'].flatMap((sex) =>
-      ['JUVI', 'YOUTH', 'JUNIOR', 'SENIOR', '30'].map((age) => line(sex + age, '77+ kg', 'Snatch', 'Van Lee', 'Flo', '1999', 'Club', '91', '2026-02-02', 'Toronto')),
+      ['JUVI', 'YOUTH', 'JUNIOR', 'SENIOR', '30'].map((age) => line(sex + age, '77+ kg', 'Snatch', 'Van Lee', 'FLO', '1999', 'Club', '91', '2026-02-02', 'Toronto')),
     );
     const result = parseOnRecords([rows, [line('WJUVI', '77+ kg', 'Total', '0', '0', '0', '1900-01-01')]]);
     expect(result).toHaveLength(10);
@@ -115,7 +115,7 @@ describe('current provincial record publications', () => {
         gender: 'Women',
         ageCategory: 'U15',
         weightClass: '77+',
-        snatchBy: { name: 'Flo Van Lee', date: '2026-02-02', location: 'Toronto' },
+        snatchBy: { name: 'FLO Van Lee', date: '2026-02-02', location: 'Toronto' },
         snatchRecord: 91,
         totalRecord: null,
       }),
@@ -185,13 +185,13 @@ describe('current provincial record publications', () => {
       name,
       rows: [
         ['Weight Class', 'The Lifts', 'Surname', 'Given Name', "Record (Kg's)", 'Date'],
-        ['>110', 'Snatch', 'Lu', 'Sam', 91, '26-Apr-2025'],
+        ['>110', 'Snatch', 'Lu', 'SAM', 91, '26-Apr-2025'],
         ['', 'Clean & Jerk', 'Minimum', 'Threshold', 114, ''],
       ],
     }));
     expect(parseSkRecords([...sheets, { name: '2018', rows: [] }], 'Men')[0]).toMatchObject({
       weightClass: '110+',
-      snatchBy: { name: 'Sam Lu', date: '2025-04-26' },
+      snatchBy: { name: 'SAM Lu', date: '2025-04-26' },
       cjBy: { name: 'Standard' },
     });
     expect(() => parseSkRecords(sheets.slice(0, 2), 'Men')).toThrow('missing Youth');

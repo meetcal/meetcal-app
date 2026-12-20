@@ -13,7 +13,7 @@ type Pages = readonly (readonly PdfLine[])[];
 const joined = (line: PdfLine) => squash(line.runs.map(({ text }) => text).join(' '));
 
 export function parseOnRecords(pages: Pages) {
-  const table = provinceTable(ON);
+  const table = provinceTable(ON, 'givenFirst');
   const sections = new Set<string>();
   for (const line of pages.flat()) {
     const cells = line.runs.map(({ text }) => squash(text));

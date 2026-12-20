@@ -12,6 +12,10 @@ export const WCH_EDITIONS: DatedEdition[] = [
   edition('2013-11-09', '2013 Ontario Open - Mississauga, ON', ON_RECORDS_URL, 'a6b0bf5548931b248f3e26cd969fcb5c42ea4abd3e13c2ae9826ce3ebfa33712'),
   edition('2014-07-12', '2014 Young Hercules - Ottawa, ON', 'https://drive.google.com/uc?export=download&id=1oVBa3qWudp5ibyphNNLQ2IfiTAbtwSnh', 'e2faee950afb55340ff7d9a875044886fda1663c8dcdfa864d79795fdba3dfb3'),
   edition('2025-05-03', '2025 Northern Open', ON_RESULTS_URL, 'cf0378e9bea9a17b4ccb1e94b6fdca0e48556a9c4dd89d3633b46e801491206e'),
+  edition('2015-11-08', '2015 Fall Classic - Toronto, ON', ON_RESULTS_URL, 'f1d5676d97013faa92d99b0340bdf3c1f8255e4f3b956fc565964440af6bcff1'),
+  edition('2016-11-06', '2016 Fall Classic - Mississauga, ON', ON_RESULTS_URL, '3cbe514bbd2fe3534eec92f34679ef7f6b0c1a67077e0660192ce551d772bb05'),
+  edition('2017-03-26', '2017 Ontario Championships - Belleville, ON', ON_RESULTS_URL, 'b9d6df7d6a2049c442e560aee6d96192d58cb9aba6885be250b6be87b3a3b2bd'),
+  edition('2016-04-24', '2016 Canadian Masters Championships', ONTARIO_MASTERS, 'ded31f30811141b9d15cd57bf2f9b7ba5412a45055dc493cbf7bec02c865d580'),
   edition('2008-01-19', '2008 Canadian Junior Championships', BC_RECORDS_URL, '5434243d38619cb37acff58d93870d5beb763eddbe5226e3e2cb9d01497d9767'),
   edition(
     '2013-05-19',

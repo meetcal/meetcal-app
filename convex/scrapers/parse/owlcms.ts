@@ -2,7 +2,7 @@ import { genderOfWord } from '../../lib/gender';
 import { normalizeName } from '../../lib/names';
 import { isPlausibleResult } from '../../lib/plausible';
 import { canadianRegion } from '../../lib/wsoSources';
-import { contradictsWchBest, wchFullName, wchPerformanceGroups, withoutWchNotes } from '../../lib/wch';
+import { clearConflictingAffiliations, contradictsWchBest, sharedAffiliation, wchFullName, wchPerformanceGroups, withoutWchNotes } from '../../lib/wch';
 import { alignedHeader, isNameHeader, headerAt, pdfCells, liftCells, nearestCell, snatchRank, PDF_COLUMN_TOLERANCE, type Header } from './wchColumns';
 import { documentDay, printedYear, seasonDate } from './wchDates';
 import { resultPages } from './wchPages';
@@ -280,28 +280,35 @@ function categoryAt(line: TableLine, header: Header, tolerance: number): string 
       return group.text + ' ' + weightClass.text;
     }
   }
-  return nearestCell(line, category, tolerance)?.text;
+  const cell = nearestCell(line, category, tolerance);
+  return cell && !belongsToNeighbour(line, header, cell, category, tolerance) ? cell.text : undefined;
 }
 
-function weighIn(line: TableLine, { body, team }: Header, tolerance: number): number | null {
+function belongsToNeighbour(line: TableLine, header: Header, cell: TableCell, column: number, tolerance: number): boolean {
+  const distance = Math.abs(column - cell.x);
+  const neighbours = [header.nameX, header.firstNameX, header.team, header.province, header.born, header.category, header.body, header.sex, header.columns[0]?.x];
+  return neighbours.some((x) => x !== undefined && x !== column && Math.abs(x - cell.x) <= distance && nearestCell(line, x, tolerance) === cell);
+}
+
+function weighIn(line: TableLine, header: Header, tolerance: number): number | null {
+  const { body, team } = header;
   if (body === undefined) return null;
   const cell = nearestCell(line, body, tolerance);
-  const measured = weight(cell?.text ?? '');
-  if (measured !== null || !cell || !tolerance || team === undefined || team <= body) return measured;
+  if (!cell) return null;
+  const measured = weight(cell.text);
+  if (measured !== null) return belongsToNeighbour(line, header, cell, body, tolerance) ? null : measured;
+  if (!tolerance || team === undefined || team <= body) return null;
   const joined = /^(\d{2,3}(?:[.,]\d+)?)\s+(?:\d+\s*)?\p{L}/u.exec(cell.text);
   if (joined) return weight(joined[1] ?? '');
   const nearby = line.filter((c) => c.x < cell.x && body - c.x <= tolerance && /^\d{2,3}[.,]\d+$/.test(c.text));
-  return nearby.length === 1 ? weight(nearby[0]?.text ?? '') : null;
+  const [candidate] = nearby;
+  return nearby.length === 1 && candidate && !belongsToNeighbour(line, header, candidate, body, tolerance) ? weight(candidate.text) : null;
 }
 
-function affiliationCell(line: TableLine, header: Header, column: number | undefined, tolerance: number): string {
+function columnText(line: TableLine, header: Header, column: number | undefined, tolerance: number): string {
   if (column === undefined) return '';
   const cell = nearestCell(line, column, tolerance * 2);
-  if (!cell) return '';
-  const distance = Math.abs(column - cell.x);
-  const neighbours = [header.nameX, header.firstNameX, header.team, header.province, header.born, header.category, header.body, header.sex, header.columns[0]?.x];
-  const occupied = neighbours.some((x) => x !== undefined && x !== column && Math.abs(x - cell.x) <= distance && nearestCell(line, x, tolerance * 2) === cell);
-  return occupied ? '' : cell.text;
+  return cell && !belongsToNeighbour(line, header, cell, column, tolerance * 2) ? cell.text : '';
 }
 
 function rowAt(line: TableLine, header: Header, tolerance: number, section: Section): OwlcmsResult | null {
@@ -318,10 +325,10 @@ function rowAt(line: TableLine, header: Header, tolerance: number, section: Sect
   const result = performance(cells, header.unsigned, pounds);
   if (!result) return null;
   const bodyWeight = weighIn(line, header, tolerance);
-  const birth = BIRTH.exec(nearestCell(line, header.born, tolerance * 2)?.text ?? '');
+  const birth = BIRTH.exec(columnText(line, header, header.born, tolerance));
   const born = birth === null ? null : Number(birth[1] ?? birth[2]);
-  const team = affiliationCell(line, header, header.team, tolerance);
-  const province = canadianRegion(affiliationCell(line, header, header.province, tolerance));
+  const team = columnText(line, header, header.team, tolerance);
+  const province = canadianRegion(columnText(line, header, header.province, tolerance));
   const place = result.cj1 === null && cells.get('cj1') ? null : snatchRank(line, header, tolerance);
   return {
     name,
@@ -379,16 +386,10 @@ function meetFacts(lines: readonly TableLine[], listingYear: number | null): Pic
 
 const ATTEMPT_FIELDS = ['snatch1', 'snatch2', 'snatch3', 'cj1', 'cj2', 'cj3'] as const;
 
-export function sharedAffiliation(group: readonly { wchProvince?: string; wchBirthYear?: number | null }[]) {
-  const provinces = new Set(group.map((row) => row.wchProvince).filter((province) => province !== undefined));
-  const years = new Set(group.map((row) => row.wchBirthYear).filter((year) => year != null));
-  const [province] = provinces;
-  const [year] = years;
-  return { province: provinces.size === 1 && years.size <= 1 ? province : undefined, born: years.size === 1 ? year : undefined };
-}
+const affiliationOf = (row: OwlcmsResult) => ({ wchProvince: row.province, wchBirthYear: row.born });
 
 function reconcileAffiliations(group: OwlcmsResult[]) {
-  const { province, born } = sharedAffiliation(group.map((row) => ({ wchProvince: row.province, wchBirthYear: row.born })));
+  const { province, born } = sharedAffiliation(group.map(affiliationOf));
   for (const row of group) {
     if (province) row.province = province;
     else delete row.province;
@@ -397,6 +398,10 @@ function reconcileAffiliations(group: OwlcmsResult[]) {
 }
 
 function completeRows(rows: OwlcmsResult[]): OwlcmsResult[] {
+  clearConflictingAffiliations(rows, affiliationOf, (row) => {
+    delete row.province;
+    row.born = null;
+  });
   const label = (row: OwlcmsResult) => categoryLabel(row.category);
   for (const group of wchPerformanceGroups(rows, label, true)) {
     if (group.length < 2 || !group[0]?.total) continue;

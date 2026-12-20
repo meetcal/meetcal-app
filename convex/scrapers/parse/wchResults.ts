@@ -5,8 +5,8 @@ import { yearOf } from './wchDates';
 import { verifiedEdition } from './wchEditions';
 import type { ResultFile } from './wchListings';
 import { normalizeName } from '../../lib/names';
-import { WCH_FEDERATION, wchEventId, wchPerformanceGroups } from '../../lib/wch';
-import { categoryLabel, sharedAffiliation, type OwlcmsResult, type OwlcmsResults } from './owlcms';
+import { clearConflictingAffiliations, sharedAffiliation, WCH_FEDERATION, wchEventId, wchPerformanceGroups } from '../../lib/wch';
+import { categoryLabel, type OwlcmsResult, type OwlcmsResults } from './owlcms';
 
 export const RECHECK_DAYS = 21;
 export const MAX_FILE_ATTEMPTS = 3;
@@ -182,6 +182,10 @@ export function narrowerCategory(candidate: string, current: string): boolean {
 
 export function storedResults(results: readonly OwlcmsResult[], meet: { eventId: string; meet: string; date: string }): StoredResult[] {
   const rows = results.map((result) => storedResult(result, meet)).filter((row) => row !== null);
+  clearConflictingAffiliations(rows, (row) => row, (row) => {
+    delete row.wchProvince;
+    delete row.wchBirthYear;
+  });
   const byLifterAndAge = new Map<string, StoredResult>();
   for (const group of wchPerformanceGroups(rows, (r) => r.age)) {
     const row = group.reduce((kept, next) => (narrowerCategory(next.age, kept.age) ? next : kept));

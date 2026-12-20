@@ -9,7 +9,7 @@ const SK = RECORD_PROVINCES.SK;
 const QC = RECORD_PROVINCES.QC;
 
 export function parseSkRecords(sheets: readonly Sheet[], group: Gender | 'Masters') {
-  const table = provinceTable(SK);
+  const table = provinceTable(SK, 'givenFirst');
   const masters = group === 'Masters';
   const sections = new Set<string>();
   const expected = masters ? ['Mens', 'Ladies'] : [...NATIONAL_AGES, 'Youth'];

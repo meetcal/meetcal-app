@@ -88,6 +88,14 @@ describe('historical WCH results', () => {
     const b = owlcmsXlsxResults([{ name: 'Junior', rows: [header, junior] }]).results;
     expect(storedResults([...a, ...b], meet)).toMatchObject([{ age: "Junior Women's 55kg", wchProvince: 'Québec', wchBirthYear: 2005 }]);
     expect(storedResults([...a, ...b.map((row) => ({ ...row, born: 2003 }))], meet)[0]).not.toHaveProperty('wchProvince');
+    const different = ['Lee', 'Ann', 'SR F 55', 'ON', 2002, 53, 60, 71, 131];
+    for (const pair of [[senior, different], [different, senior]]) {
+      const [kept] = rows([header, ...pair]);
+      expect(kept).not.toHaveProperty('wchProvince');
+      expect(kept).not.toHaveProperty('wchBirthYear');
+      const parsed = pair.flatMap((row) => owlcmsXlsxResults([{ name: 'Open', rows: [header, row] }]).results);
+      expect(storedResults(parsed, meet)[0]).not.toHaveProperty('wchProvince');
+    }
   });
 
   it('leaves October Senior and Masters tabs out of the verified December Junior workbook', () => {
@@ -298,11 +306,22 @@ describe('Canadian archives and editions', () => {
     const book: ResultFile = { ...file, source: 'on', title: '2015 Fall Classic' };
     const page = [pageLine('COMPETITION : Fall Classic', 5), pageLine('SITE : Variety Village CITY : Toronto', 15), pageLine('DATE : 11/07/15 - 11/08/15 ORGANIZER : OWA', 25)];
     const day = (source: ResultFile, lines = page) => readWchBook(source, 'edition', [lines])[0]?.parsed.date;
-    expect(day(book)).toBe('2015-11-07');
+    expect(day(book)).toBe('2015-11-08');
     expect(day({ ...book, source: 'mb' })).toBeNull();
     expect(day({ ...book, title: '2016 Fall Classic' })).toBeNull();
     expect(day(book, page.slice(1))).toBeNull();
     expect(day({ ...book, date: '2015-07-11' })).toBeNull();
+  });
+
+  it('uses the final day of a published date range without combining unrelated dates', () => {
+    for (const text of ['06/15/2023 - 06/18/2023', '15 juin 2023 au 18 juin 2023', '15-06-2023 to 18-06-2023', '2023-06-15 – 2023-06-18']) {
+      const parsed = owlcmsXlsxResults([{ name: 'Results', rows: [['Date :', text]] }], 2023);
+      expect(parsed.date).toBe('2023-06-18');
+    }
+    expect(findDate('Open 2023-06-15 - 2023-06-18', () => null)).toEqual({ date: '2023-06-18', index: 5, length: 23 });
+    expect(findDate('Open 06/15/2023 - 06/18/2023', () => null)).toEqual({ date: '2023-06-18', index: 5, length: 23 });
+    expect(documentDay('06/15/2023 Printed 06/18/2023', null)).toBe('2023-06-15');
+    expect(documentDay('03/04/2023 - 04/05/2023', null)).toBeNull();
   });
 
   it('keeps exact dates tied to one edition, and never dates a competition from an upload, print stamp, or filename in a header', () => {
@@ -399,6 +418,12 @@ describe('Canadian archives and editions', () => {
     const split = tableLine([100, 185, 250, 283, 290, 390, 450, 520], ['Cho', 'Sam', 'M 86+', '138.80', 'WL Club', 70, 92, 162]);
     const absent = tableLine([100, 185, 250, 290, 390, 450, 520], ['Li', 'Bea', 'F 58', 'WL Club', 41, 60, 101]);
     expect(owlcmsResults([labels, joined, split, absent], 18).results.map((row) => row.bodyWeight)).toEqual([56.5, 138.8, null]);
+    const closeHeader = tableLine([100, 185, 270, 286, 303, 370, 440], ['Last Name', 'First Name', 'Cat.', 'B.W.', 'Snatch', 'C & J', 'Total']);
+    const noWeight = tableLine([100, 185, 270, 303, 370, 440], ['Lee', 'Ann', '58', 45, 65, 110]);
+    const noWeightBesideSnatch = tableLine([100, 185, 270, 301, 370, 440], ['Li', 'Bea', 'F 58', 45, 65, 110]);
+    expect(owlcmsResults([closeHeader, noWeight, noWeightBesideSnatch], 18).results.map((row) => row.bodyWeight)).toEqual([null, null]);
+    const noClass = tableLine([100, 185, 286, 303, 370, 440], ['Lee', 'Ann', 56, 45, 65, 110]);
+    expect(owlcmsResults([closeHeader, noClass], 18).results.map((row) => row.category)).not.toContain('56');
   });
 
   it('corrects misleading name headers only in the verified edition and keeps names joined to lot numbers', () => {

@@ -34,7 +34,7 @@ function achievementDate(cell: Cell | undefined) {
   return date && isValidIsoDate(date) ? date : undefined;
 }
 
-export function provinceTable(wso: string) {
+export function provinceTable(wso: string, names: 'unstructured' | 'givenFirst' = 'unstructured') {
   const classes = new Map<string, WsoRecord>();
   const seen = new Set<string>();
   function add(mark: Mark) {
@@ -55,7 +55,7 @@ export function provinceTable(wso: string) {
     if (!/^\d+(?:\.\d+)?$/.test(text) || Number(text) <= 0 || !Number.isFinite(Number(text))) throw new Error(`${wso} ${field} has an invalid mark for ${key}`);
     const value = Number(text);
     const entry = classes.get(key) ?? blankRecord(wso, ageCategory, gender, weightClass);
-    const holder = recordHolder(value, wchFullName(name), achievementDate(mark.date), mark.location);
+    const holder = recordHolder(value, names === 'givenFirst' ? name : wchFullName(name), achievementDate(mark.date), mark.location);
     setLift(entry, field, value, holder);
     classes.set(key, entry);
   }

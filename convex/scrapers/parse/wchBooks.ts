@@ -2,7 +2,7 @@ import type { PdfLine } from '../lib/pdf';
 import type { ResultFile } from './wchListings';
 import type { Cell, Sheet } from '../../lib/xlsx';
 import { owlcmsPdfResults, owlcmsXlsxResults, type OwlcmsResults } from './owlcms';
-import { isoDate, yearOf } from './wchDates';
+import { ontarioTemplateDate, yearOf } from './wchDates';
 import { SK_JUNIOR_2020, verifiedEdition } from './wchEditions';
 import type { Header } from './wchColumns';
 
@@ -160,9 +160,8 @@ function ontarioCompetitionDay(file: ResultFile, page: readonly PdfLine[] | unde
   const year = yearOf(file.title);
   if (!year || year < 2015 || year > 2020) return null;
   const heading = page.slice(0, 10).map((line) => line.text).join(' ');
-  const date = /COMPETITION\s*:.*?SITE\s*:.*?CITY\s*:.*?DATE\s*:\s*(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})\b.*?ORGANIZER\s*:/i.exec(heading);
-  if (!date || (Number(date[3]) !== year && Number(date[3]) !== year - 2000)) return null;
-  return isoDate(year, Number(date[1]), Number(date[2]));
+  const date = /COMPETITION\s*:.*?SITE\s*:.*?CITY\s*:.*?DATE\s*:\s*(.*?)\s*ORGANIZER\s*:/i.exec(heading);
+  return date?.[1] ? ontarioTemplateDate(date[1], year) : null;
 }
 
 function singleBook(file: ResultFile, contentHash: string, pages: readonly (readonly PdfLine[])[]): OwlcmsResults {
