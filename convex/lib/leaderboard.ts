@@ -205,6 +205,9 @@ export type LeaderboardFilters = {
   adaptive?: boolean;
 };
 
+export const isAskedFederation = (filters: LeaderboardFilters, federation: string): boolean =>
+  filters.federation !== undefined && asciiLower(federation) === asciiLower(filters.federation.trim());
+
 export function keeps(filters: LeaderboardFilters, row: RankedFields): boolean {
   const division = parseDivision(row.age);
   if (!filters.adaptive && row.adaptive) return false;
@@ -214,7 +217,7 @@ export function keeps(filters: LeaderboardFilters, row: RankedFields): boolean {
     if (division.category === null || asciiLower(division.category) !== wanted) return false;
   }
   if (filters.division !== undefined && !row.age.toLowerCase().includes(filters.division.trim().toLowerCase())) return false;
-  if (filters.federation !== undefined) return asciiLower(row.federation) === asciiLower(filters.federation.trim());
+  if (filters.federation !== undefined) return isAskedFederation(filters, row.federation);
   return isShownByDefault(row.federation);
 }
 

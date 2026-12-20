@@ -232,7 +232,7 @@ export const pruneEventResults = internalMutation({
       throw new Error(
         `refusing to delete ${dropped.length} of event ${eventId}'s ${stored.length - retitled.length} stored results no longer in its Sport80 table ` +
           `(${dropped.slice(0, 10).map((row) => row.name).join(', ')}${dropped.length > 10 ? ', …' : ''}). ` +
-          `If Sport80 really dropped them: npx convex run scrapers/sport80:run '{"federation":"${federation}","only":["${sourceIdOf(eventId)}"],"allowShrink":true}' (add --prod for production)`,
+          `If Sport80 really dropped them: npx convex run scrapers/sport80:run '{"federation":"${federation}","only":["${sourceIdOf(eventId)}"],"years":[${dates[0]?.slice(0, 4) ?? ''}],"allowShrink":true}' (add --prod for production)`,
       );
     }
     const deleted = await deleteResultRows(ctx, [...dropped, ...retitled].slice(0, RESULT_PRUNE_BATCH));

@@ -1,4 +1,4 @@
-import { computeStatsRows, computeMeetResults, meetHasRows, nextMeetRow } from '../convex/lib/meetData';
+import { computeStatsRows, computeMeetResults, MAX_HIDDEN_MEETS_SKIPPED, meetHasRows, nextMeetRow } from '../convex/lib/meetData';
 import { MAX_INCLUDED_FEDERATIONS } from '../convex/lib/federations';
 import { readSummaries } from '../convex/lib/history';
 import { meetsWithRows } from '../convex/meetNames';
@@ -188,5 +188,16 @@ describe("a WSO elite list's lifters", () => {
     });
     const answer = await handlerOf<Record<string, unknown>, string>(eliteResults)(store.ctx, { keys: ['ann lee'], from: '2026-01-01', to: '2026-12-31' });
     expect(JSON.parse(answer)).toEqual([['ann lee', expect.objectContaining({ sole: '30001', linked: true })]]);
+  });
+});
+
+describe('paging past meets only hidden results hold', () => {
+  it('gives up with its own error before a query opens more index ranges than Convex allows', async () => {
+    const meets = Array.from({ length: MAX_HIDDEN_MEETS_SKIPPED + 1 }, (_, i) => `British Meet ${String(i).padStart(4, '0')}`);
+    const fake = fakeMutationCtx({ lifting_results: meets.map((meet) => result('Ann Lee', meet, '2026-05-02', 'BWL')) });
+    const ranges = { count: 0 };
+    const ctx = { ...fake.ctx, db: { ...fake.ctx.db, query: (table: string) => (ranges.count++, fake.ctx.db.query(table)) } };
+    await expect(nextMeetRow(ctx as never, 'lifting_results', null)).rejects.toThrow(`over ${MAX_HIDDEN_MEETS_SKIPPED} meets in a row hold only results hidden by default`);
+    expect(ranges.count).toBeLessThan(4096);
   });
 });

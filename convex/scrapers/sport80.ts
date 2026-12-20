@@ -45,22 +45,37 @@ const readable = (row: ResultRow) => typeof row.name === 'string' && row.name !=
 type MeetOutcome = { meet: string; eventId: string; rows: number; inserted: number; updated: number; unchanged: number; failed: number; deleted: number };
 type RunResult = { meets: { eventId: string; meet: string; rows: ResultRow[]; notWhole?: string }[]; outcomes: MeetOutcome[]; failed: string[] };
 
+export const MAX_INDEX_YEARS = 3;
+const EARLIEST_INDEX_YEAR = 2000;
+
+export function indexYears(asked: readonly number[] | undefined, only: readonly string[] | undefined, year: number): number[] {
+  if (asked === undefined) return [year, year - 1];
+  if (only === undefined) throw new Error('years reads older event indexes only for the events named in only');
+  const years = [...new Set(asked)];
+  if (years.length === 0 || years.length > MAX_INDEX_YEARS || years.some((y) => !Number.isInteger(y) || y < EARLIEST_INDEX_YEAR || y > year)) {
+    throw new Error(`years must name 1 to ${MAX_INDEX_YEARS} years from ${EARLIEST_INDEX_YEAR} to ${year}, got ${JSON.stringify(asked)}`);
+  }
+  return years;
+}
+
 export const run = internalAction({
   args: {
     federation: v.optional(sport80FederationArg),
     dryRun: v.optional(v.boolean()),
     only: v.optional(v.array(v.string())),
+    years: v.optional(v.array(v.number())),
     continuing: v.optional(v.array(v.string())),
     allowShrink: v.optional(v.boolean()),
   },
-  handler: async (ctx, { federation = 'USAW', dryRun, only, continuing, allowShrink }): Promise<RunResult> => {
+  handler: async (ctx, { federation = 'USAW', dryRun, only, years: askedYears, continuing, allowShrink }): Promise<RunResult> => {
+    const year = new Date().getUTCFullYear();
+    const years = indexYears(askedYears, only, year);
     const budget = runBudget();
     const api = await budget.orStop(Sport80.connect(federation));
-    const year = new Date().getUTCFullYear();
     const failures: SourceFailure[] = [];
     const failed = () => failures.map(({ source, error }) => `${source}: ${error}`);
     const events: Dict[] = [];
-    for (const y of [year, year - 1]) {
+    for (const y of years) {
       try {
         events.push(...(await budget.orStop(api.eventIndex(y))));
       } catch (error) {
@@ -80,7 +95,7 @@ export const run = internalAction({
     if (requested) {
       const asked = pickRequestedEvents(events, requested);
       ({ picked: newest, unreadable } = asked);
-      const indexes = [year, year - 1].filter((y) => !failures.some((f) => f.source === `event index ${y}`));
+      const indexes = years.filter((y) => !failures.some((f) => f.source === `event index ${y}`));
       for (const id of asked.missing) {
         failures.push({ source: nameOf(id), error: `not in the event index read (${indexes.join(', ')}), not synced` });
       }

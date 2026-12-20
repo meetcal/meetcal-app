@@ -394,6 +394,9 @@ describe('results:leaderboard', () => {
     const british = await run(ctx, { pass: 'today', federation: 'bwl' });
     expect(british.rows.map((r) => r.name)).toEqual(['Ramiro']);
     expect(british.federations).toEqual(['BWL', 'USAW']);
+    const padded = await run(ctx, { pass: 'today', federation: ' BWL ' });
+    expect(padded.rows.map((r) => r.name)).toEqual(['Ramiro']);
+    expect(padded.federations).toEqual(['BWL', 'USAW']);
     const women = await run(ctx, { pass: 'today', by: 'sinclair', gender: 'Women' });
     expect(women.rows).toEqual([]);
   });

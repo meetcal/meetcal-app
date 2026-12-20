@@ -297,14 +297,28 @@ async function sightingsAround(
     return known;
   };
   let skipped = 0;
+  const unreachable = new Set<Sport80Federation>();
   for (const window of oldestStoredFirst(windows)) {
     if (Date.now() >= deadline) {
       read.unreadRows.push(...window.rows);
       skipped += 1;
       continue;
     }
-    const api = await sport80(window.federation);
-    const known = await knownClasses(window.federation, api);
+    if (unreachable.has(window.federation)) {
+      read.unreadRows.push(...window.rows);
+      continue;
+    }
+    let api: Sport80;
+    let known: RankingClass[];
+    try {
+      api = await sport80(window.federation);
+      known = await knownClasses(window.federation, api);
+    } catch (error) {
+      unreachable.add(window.federation);
+      failures.push({ source: `${window.federation} rankings`, error: errorMessage(error) });
+      read.unreadRows.push(...window.rows);
+      continue;
+    }
     const { picked, unknown } = classesOfResults(window.rows, known);
     for (const age of unknown) failures.push({ source: `rankings class ${JSON.stringify(age)}`, error: `no ${window.federation} Sport80 rankings class has this name, so its results are not linked` });
     const classRead = await readSightings(api, window.federation, picked, window.from, window.to, failures, { deadline });

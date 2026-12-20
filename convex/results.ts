@@ -7,7 +7,7 @@ import { revalidated, revalidatedText } from './lib/etag';
 import { action, internalQuery, query, type QueryCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import { latestMeetBests, readSummaries, type Mark, type Summary } from './lib/history';
-import { addBests, type Candidate, checkLeaderboardArgs, fromCompactRow, type LeaderboardRow, leaderboardRow, monthSlices, parseCompactRows, pruneBests, rankBests, toCompactRow, readCompactRow } from './lib/leaderboard';
+import { addBests, type Candidate, checkLeaderboardArgs, fromCompactRow, isAskedFederation, type LeaderboardRow, leaderboardRow, monthSlices, parseCompactRows, pruneBests, rankBests, toCompactRow, readCompactRow } from './lib/leaderboard';
 import { soleLifter } from './lib/lifterKeys';
 import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, rankAll, standardTables } from './lib/elite';
 import { byNameThenNewest, computeMeetResults, meetResultTitles } from './lib/meetData';
@@ -110,7 +110,7 @@ export const leaderboard = action({
     await mapLimited(slices, LEADERBOARD_CONCURRENCY, readSlice);
     return {
       rows: rankBests(best.values(), limit).map(leaderboardRow),
-      federations: [...federations].filter((federation) => federation.trim() !== '' && (isShownByDefault(federation) || federation.toLowerCase() === filters.federation?.toLowerCase())).sort(compareBytes),
+      federations: [...federations].filter((federation) => federation.trim() !== '' && (isShownByDefault(federation) || isAskedFederation(filters, federation))).sort(compareBytes),
     };
   },
 });

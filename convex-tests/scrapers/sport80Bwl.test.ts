@@ -2,7 +2,7 @@ import { getFunctionName } from 'convex/server';
 import { describeFailure } from '../../convex/lib/cronAlerts';
 import { pruneEventResults } from '../../convex/ingest';
 import { eventName, formatAthleteResults, formatResults, lifterSighting } from '../../convex/scrapers/parse/sport80';
-import { BACKFILL_ATTEMPTS, BACKFILL_RETRY_DELAY_MS, backfill, backfillEvents, run } from '../../convex/scrapers/sport80';
+import { BACKFILL_ATTEMPTS, BACKFILL_RETRY_DELAY_MS, backfill, backfillEvents, indexYears, MAX_INDEX_YEARS, run } from '../../convex/scrapers/sport80';
 import { fakeMutationCtx, handlerOf } from '../fakeDb';
 
 const API = 'https://rankings.example.test';
@@ -155,6 +155,24 @@ describe('the nightly BWL results run', () => {
   });
 });
 
+describe('a run asked for events of older years', () => {
+  it('reads the event indexes of the years it names, so an older event a prune refused can be stored again', async () => {
+    const site = sport80((year) => (year === '2014' ? [event(31, '2014-03-01')] : []));
+    const { ctx, stored } = deployment();
+    await handlerOf<Record<string, unknown>>(run)(ctx, { federation: 'BWL', only: ['31'], years: [2014], allowShrink: true });
+    expect(site.eventsRead).toEqual(['31']);
+    expect(stored).toEqual([{ eventId: 'bwl-31', federation: 'BWL', meet: 'British Open 31' }]);
+  });
+
+  it('reads this year and last by default, and takes other years only for events it names', () => {
+    expect(indexYears(undefined, undefined, 2026)).toEqual([2026, 2025]);
+    expect(indexYears([2014, 2014], ['31'], 2026)).toEqual([2014]);
+    expect(() => indexYears([2014], undefined, 2026)).toThrow('only for the events named in only');
+    expect(() => indexYears([2027], ['31'], 2026)).toThrow('years must name');
+    expect(() => indexYears(Array.from({ length: MAX_INDEX_YEARS + 1 }, (_, i) => 2010 + i), ['31'], 2026)).toThrow('years must name');
+  });
+});
+
 describe('the BWL backfill', () => {
   it('reads each routed event once, oldest id first', () => {
     const events = [event(1050, '2025-06-01'), event(1049, '2025-05-01'), event(1050, '2025-06-01'), event(1051, '2025-07-01', false), { action: [{ route: '/events/1052' }] }];
@@ -229,6 +247,6 @@ describe('pruning one federation’s results of an event', () => {
 
   it('names the federation and the bare Sport80 id in the command a refused prune suggests', async () => {
     const store = fakeMutationCtx({ lifting_results: [row('Rhys Jones', 'BWL'), ...Array.from({ length: 9 }, (_, i) => row(`Gone ${i}`, 'BWL'))] });
-    await expect(prune(store.ctx, { eventId: 'bwl-1049', federation: 'BWL', keep })).rejects.toThrow('"federation":"BWL","only":["1049"]');
+    await expect(prune(store.ctx, { eventId: 'bwl-1049', federation: 'BWL', keep })).rejects.toThrow('"federation":"BWL","only":["1049"],"years":[2026]');
   });
 });

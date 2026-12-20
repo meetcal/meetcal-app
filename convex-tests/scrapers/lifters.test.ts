@@ -251,7 +251,24 @@ describe('the nightly lifter links', () => {
       ['ingest:linkLifterResults', ['sara rubin']],
       ['ingest:queueLifterRelinks', ['ann lee', 'max ray']],
     ]);
-    expect(describeFailure(failure).failedSources).toEqual(['history of ann lee (athlete 3)', 'history of max ray (athlete 4)', 'rankings']);
+    expect(describeFailure(failure).failedSources).toEqual(['USAW rankings', 'history of ann lee (athlete 3)', 'history of max ray (athlete 4)']);
+  });
+
+  it("still links the USAW names when BWL's Sport80 site is down, and leaves only BWL's results for the next run", async () => {
+    mockApi.rankings.mockResolvedValue([rankingRow('1')]);
+    mockApi.athleteResults.mockImplementation(async (id: string) => (id === '1' ? [historyRow()] : []));
+    jest.mocked(Sport80.connect).mockImplementation(async (federation: string) => {
+      if (federation === 'BWL') throw new Error('sport80: bwl rankings page failed with 503');
+      return mockApi as never;
+    });
+    const { ctx, mutations } = fakeCtx({
+      unlinked: [{ nameKey: 'rhys jones', age: "Men's Senior 94Kg", date: '2026-10-18', federation: 'BWL', storedAt: 0 }, ...unlinked],
+      lifters: [{ nameKey: 'taylor johnson', athleteIds: ['1'] }],
+    });
+    const failure = await handlerOf<{ dryRun?: boolean }, Dict>(run)(ctx, {}).catch((error: unknown) => error);
+    const linked = mutations.find((m) => m.name === 'ingest:linkLifterResults')!.args as { names: { nameKey: string }[] };
+    expect(linked.names.map((name) => name.nameKey)).toEqual(['taylor johnson']);
+    expect(describeFailure(failure).failedSources).toEqual(['BWL rankings']);
   });
 
   it('fails a name whose every lifter Sport80 answers 404 for when no history answered, rather than drop its history links', async () => {
