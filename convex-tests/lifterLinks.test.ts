@@ -469,7 +469,7 @@ describe('the reads the lifter jobs page through', () => {
     const first = await names(ctx, { after: '' });
     expect(first.done).toBe(false);
     expect(first.names).not.toContain('zz');
-    expect(await names(ctx, { after: last(first.names) })).toEqual({ names: ['zz'], done: true });
+    expect(await names(ctx, { after: last(first.names) })).toEqual({ names: ['zz'], done: true, end: 'zz' });
   });
 
   it('remembers when the latest complete run started, never moving it back', async () => {

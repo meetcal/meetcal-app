@@ -23,8 +23,9 @@ import {
   widgetPageUrl,
   type WidgetRow,
 } from './scrapers/parse/meets';
+import { SPORT80_SITES } from './lib/sport80Sites';
 
-const SPORT80_HOST = 'usaweightlifting.sport80.com';
+const SPORT80_HOST = new URL(SPORT80_SITES.USAW.origin).host;
 const NOT_UPCOMING = "Sport80 doesn't list this event as upcoming, so MeetCal can't add it";
 const NO_ENTRY_LIST = "Sport80 doesn't show a public entry list for this meet yet";
 export const LOAD_BUDGET_MS = 100_000;

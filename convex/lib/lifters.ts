@@ -7,6 +7,7 @@ import { mastersAges, parseDivision } from './leaderboard';
 import { soleLifter } from './lifterKeys';
 import { normalizeName } from './names';
 import { isDatedResult } from './results';
+import { federationOfSiteId, sport80FederationOf, type Sport80Federation } from './sport80Sites';
 
 export type LifterMatch = Infer<typeof lifterMatch>;
 
@@ -147,21 +148,23 @@ export function fitsDivision(row: Pick<LinkableResult, 'age' | 'date'>, lifter: 
   return true;
 }
 
-export const SPORT80_FEDERATION = 'USAW';
+export const isSport80Result = (row: { federation?: string | null }) => sport80FederationOf(row.federation) !== null;
 
-export const isSport80Result = (row: { federation?: string | null }) =>
-  row.federation === undefined || row.federation === null || row.federation === SPORT80_FEDERATION;
+const linkingFederation = (row: { federation?: string | null }): Sport80Federation => sport80FederationOf(row.federation) ?? 'USAW';
+
+const liftersOfFederation = <T extends Pick<LifterFacts, 'athleteId'>>(lifters: readonly T[], federation: Sport80Federation): T[] =>
+  lifters.filter((lifter) => federationOfSiteId(lifter.athleteId) === federation);
 
 export type LifterLink = { lifterId: string; lifterMatch: LifterMatch } | null;
 
 export type SourceHistories = ReadonlyMap<string, readonly SourceResult[]>;
 
 export function linkFor(row: LinkableResult, lifters: readonly LifterFacts[], histories: SourceHistories | null): LifterLink {
-  if (lifters.length === 0) return null;
-  let candidates = lifters;
+  let candidates = liftersOfFederation(lifters, linkingFederation(row));
+  if (candidates.length === 0) return null;
   if (isSport80Result(row)) {
     if (histories === null) return null;
-    const owners = lifters.filter((lifter) => (histories.get(lifter.athleteId) ?? []).some((source) => sameSourceResult(row, source)));
+    const owners = candidates.filter((lifter) => (histories.get(lifter.athleteId) ?? []).some((source) => sameSourceResult(row, source)));
     if (owners.length === 0) return null;
     if (owners.length === 1) return { lifterId: itemAt(owners, 0).athleteId, lifterMatch: 'history' };
     candidates = owners;
@@ -171,13 +174,17 @@ export function linkFor(row: LinkableResult, lifters: readonly LifterFacts[], hi
 }
 
 export function soleLifterIds(
-  rows: readonly Pick<LinkableResult, 'age' | 'date'>[],
+  rows: readonly Pick<LinkableResult, 'age' | 'date' | 'federation'>[],
   lifterIds: readonly (string | undefined)[],
   lifters: readonly LifterFacts[],
 ): (string | undefined)[] {
-  const sole = soleLifter(lifterIds.map((lifter_id) => ({ lifter_id })));
-  const facts = lifters.find((lifter) => lifter.athleteId === sole);
-  return rows.map((row, index) => (lifterIds[index] === undefined && facts !== undefined && fitsDivision(row, facts) ? facts.athleteId : undefined));
+  return rows.map((row, index) => {
+    if (lifterIds[index] !== undefined) return undefined;
+    const federation = linkingFederation(row);
+    const sole = soleLifter(lifterIds.flatMap((lifter_id) => (lifter_id !== undefined && federationOfSiteId(lifter_id) === federation ? [{ lifter_id }] : [])));
+    const facts = liftersOfFederation(lifters, federation).find((lifter) => lifter.athleteId === sole);
+    return facts !== undefined && fitsDivision(row, facts) ? facts.athleteId : undefined;
+  });
 }
 
 export function sameLink(row: Pick<Doc<'lifting_results'>, 'lifterId' | 'lifterMatch' | 'soleLifterId'>, link: LifterLink, soleLifterId: string | undefined): boolean {

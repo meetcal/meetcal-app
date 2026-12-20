@@ -180,6 +180,9 @@ fn results_read_the_servers_answers() {
             (1, None),
             (2, Some(("30001".to_owned(), Some(0)))),
             (2, Some(("30001".to_owned(), Some(0)))),
+            (0, None),
+            (1, Some(("bwl-150".to_owned(), Some(0)))),
+            (1, Some(("bwl-150".to_owned(), Some(0)))),
         ]
     );
     let searches: Vec<SearchResponse> = read(queries::SEARCH, wire_fixture!("results.search"));
@@ -187,7 +190,7 @@ fn results_read_the_servers_answers() {
         .iter()
         .map(|answer| answer.suggestions.len())
         .collect();
-    assert_eq!(suggestions, [0, 2, 2]);
+    assert_eq!(suggestions, [0, 2, 2, 0, 0, 0, 1]);
 }
 
 #[test]
@@ -237,15 +240,28 @@ fn reference_tables_read_the_servers_answers() {
         .flatten()
         .map(|row| row.total_record)
         .collect();
-    assert_eq!(totals, [250.0, 260.0]);
+    assert_eq!(totals, [250.0, 260.0, 355.0]);
     let standards: Vec<Vec<Standards>> =
         read(queries::STANDARDS, wire_fixture!("reference.standards"));
-    assert_eq!(standards.iter().flatten().count(), 2);
+    let without_b: Vec<_> = standards
+        .iter()
+        .flatten()
+        .map(|row| row.standard_b.is_none())
+        .collect();
+    assert_eq!(without_b, [false, false, true]);
     let totals: Vec<Vec<QualifyingTotal>> = read(
         queries::QUALIFYING_TOTALS,
         wire_fixture!("reference.qualifyingTotals"),
     );
-    assert_eq!(totals.iter().flatten().count(), 2);
+    let invitations: Vec<_> = totals
+        .iter()
+        .flatten()
+        .map(|row| row.invitation_total)
+        .collect();
+    assert_eq!(
+        invitations,
+        [None, None, None, None, Some(289.0), Some(289.0)]
+    );
     let rankings: Vec<Vec<Rankings>> = read(
         queries::INTL_RANKINGS,
         wire_fixture!("reference.intlRankings"),
@@ -362,7 +378,14 @@ fn the_categories_read_the_servers_answers() {
             )
         })
         .collect();
-    assert_eq!(federations, [("USAW", "Women", "Senior")]);
+    assert_eq!(
+        federations,
+        [
+            ("USAW", "Women", "Senior"),
+            ("BWL", "Men", "Senior"),
+            ("USAW", "Women", "Senior")
+        ]
+    );
     let totals: Vec<Vec<QualifyingTotalCategory>> = read(
         queries::QUALIFYING_TOTAL_CATEGORIES,
         wire_fixture!("reference.qualifyingTotalCategories"),

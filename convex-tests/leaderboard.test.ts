@@ -371,7 +371,7 @@ describe('results:leaderboard', () => {
       ],
     });
     const answer = await run(ctx, { pass: 'today' });
-    expect(answer.federations).toEqual(['BWL', 'USAW']);
+    expect(answer.federations).toEqual(['USAW']);
     expect(answer.rows.map((r) => [r.name, r.value])).toEqual([
       ['Bo', 330],
       ['Ada', 220],
@@ -391,7 +391,9 @@ describe('results:leaderboard', () => {
       qpoints: expect.any(Number),
       value: 330,
     });
-    expect((await run(ctx, { pass: 'today', federation: 'bwl' })).rows.map((r) => r.name)).toEqual(['Ramiro']);
+    const british = await run(ctx, { pass: 'today', federation: 'bwl' });
+    expect(british.rows.map((r) => r.name)).toEqual(['Ramiro']);
+    expect(british.federations).toEqual(['BWL', 'USAW']);
     const women = await run(ctx, { pass: 'today', by: 'sinclair', gender: 'Women' });
     expect(women.rows).toEqual([]);
   });

@@ -6,6 +6,7 @@ import { search } from '../convex/results';
 import { jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeView } from '../convex/lib/views';
 import { fakeDb, handlerOf } from './fakeDb';
 import { itemAt } from '../convex/lib/json';
+import { normalizeName } from '../convex/lib/names';
 
 const STAMP = [{ table: 'lifting_results', version: 1 }];
 type Stub = (args: Record<string, unknown>) => unknown;
@@ -386,6 +387,7 @@ describe('full rebuild', () => {
 
 describe('search shards after a change to the fold (#348)', () => {
   const NAMES = ["Brandyn O'Neal", 'Colin O\u2019Neal', 'Nick  Eudy'];
+  const RESULTS = { lifting_results: NAMES.map((name) => ({ name, nameKey: normalizeName(name), date: '2026-01-01', meet: 'Open', eventId: '1', adaptive: false, federation: 'USAW' })) };
 
   async function oldShards(h: ReturnType<typeof harness>) {
     const ctx = h.ctx as never;
@@ -396,14 +398,14 @@ describe('search shards after a change to the fold (#348)', () => {
   }
 
   it('reads the whole directory, not old shards, until the new size table is built', async () => {
-    const h = harness({}, builders());
+    const h = harness(RESULTS, builders());
     await oldShards(h);
     const answer = (await handlerOf(search)(h.ctx, { query: "O'Neal" })) as { suggestions: string[] };
     expect(answer.suggestions).toEqual(["Brandyn O'Neal", 'Colin O\u2019Neal']);
   });
 
   it('never starts a size table from a patch, and the hourly job builds the shards', async () => {
-    const h = harness({}, builders());
+    const h = harness(RESULTS, builders());
     await oldShards(h);
     await handlerOf(views.patchSearchShards)(h.ctx, { bigrams: ['ni'], added: ['Nick  Eudy'], removed: [] });
     expect(await readViewJsonAnyAge(h.ctx as never, SEARCH_SHARD_SIZES_VIEW)).toBeNull();

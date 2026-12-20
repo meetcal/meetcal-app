@@ -11,6 +11,7 @@ import { accumulateBests, bestsSince, namedBests, toApiLiftingResult, ZERO_BESTS
 import { compareBytes, compareCollated } from './sort';
 import { liftersAtRows } from './startList';
 import { isMeetTimeZone } from './validation';
+import { HIDDEN_FEDERATIONS, isShownByDefault } from './federations';
 
 export type ApiMeet = {
   id: string;
@@ -334,13 +335,34 @@ export function narrowSessions(rows: readonly SessionRow[], sessionNumber?: numb
 
 export type MeetRowTable = 'lifting_results' | 'athletes';
 
-export async function nextMeetRow(ctx: QueryCtx, table: MeetRowTable, after: string | null) {
-  if (table === 'lifting_results') {
-    return await ctx.db
+export const MAX_HIDDEN_MEETS_SKIPPED = 5000;
+
+export async function shownResultOfMeet(ctx: QueryCtx, meet: string) {
+  return await ctx.db
+    .query('lifting_results')
+    .withIndex('by_meet', (q) => q.eq('meet', meet))
+    // oxlint-disable-next-line convex/no-filter-in-query -- federations hidden by default are a handful of values, not worth an index; this scans one meet's range
+    .filter((q) => q.and(...HIDDEN_FEDERATIONS.map((federation) => q.neq(q.field('federation'), federation))))
+    .first();
+}
+
+async function nextShownResult(ctx: QueryCtx, after: string | null) {
+  let cursor = after;
+  for (let skipped = 0; skipped <= MAX_HIDDEN_MEETS_SKIPPED; skipped++) {
+    const row = await ctx.db
       .query('lifting_results')
-      .withIndex('by_meet', (q) => (after === null ? q : q.gt('meet', after)))
+      .withIndex('by_meet', (q) => (cursor === null ? q : q.gt('meet', cursor)))
       .first();
+    if (row === null || isShownByDefault(row.federation)) return row;
+    const shown = await shownResultOfMeet(ctx, row.meet);
+    if (shown !== null) return shown;
+    cursor = row.meet;
   }
+  throw new Error(`over ${MAX_HIDDEN_MEETS_SKIPPED} meets in a row hold only results hidden by default, after ${JSON.stringify(after)}`);
+}
+
+export async function nextMeetRow(ctx: QueryCtx, table: MeetRowTable, after: string | null) {
+  if (table === 'lifting_results') return await nextShownResult(ctx, after);
   return await ctx.db
     .query('athletes')
     .withIndex('by_meet', (q) => (after === null ? q : q.gt('meet', after)))
@@ -348,14 +370,7 @@ export async function nextMeetRow(ctx: QueryCtx, table: MeetRowTable, after: str
 }
 
 export async function meetHasRows(ctx: QueryCtx, table: MeetRowTable, meet: string): Promise<boolean> {
-  if (table === 'lifting_results') {
-    return (
-      (await ctx.db
-        .query('lifting_results')
-        .withIndex('by_meet', (q) => q.eq('meet', meet))
-        .first()) !== null
-    );
-  }
+  if (table === 'lifting_results') return (await shownResultOfMeet(ctx, meet)) !== null;
   return (
     (await ctx.db
       .query('athletes')
@@ -389,7 +404,7 @@ export async function meetResultDocs(ctx: QueryCtx, meet: string): Promise<Doc<'
       ),
     ),
   );
-  return groups.flat();
+  return groups.flat().filter((row) => isShownByDefault(row.federation));
 }
 
 export function byNameThenNewest(a: { name: string; date: string }, b: { name: string; date: string }): number {
@@ -434,7 +449,7 @@ export async function computeTimelines(ctx: QueryCtx, names: readonly string[], 
       ATHLETE_RESULTS_MAX,
       'results of one athlete',
     );
-    return [key, rows.map(timelinePoint)];
+    return [key, rows.filter((row) => isShownByDefault(row.federation)).map(timelinePoint)];
   });
 }
 

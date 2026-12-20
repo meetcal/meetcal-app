@@ -83,6 +83,8 @@ impl Query {
     }
 }
 
+pub(crate) const HIDDEN_FEDERATION: &str = "BWL";
+
 pub mod queries {
     use super::Query;
 

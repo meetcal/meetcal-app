@@ -37,6 +37,7 @@ import { qualifyingTotalCategories, recordCategories, sameFilterValue } from './
 import { compareBytes } from './lib/sort';
 import { liveAthletesJson, livePackageJson, liveSessionsJson } from './meets';
 import { answerBests, answerByNames, answerRecent } from './results';
+import { everyFederation, isShownByDefault } from './lib/federations';
 
 export const live = internalQuery({
   args: { endpoint: v.string(), args: v.any() },
@@ -64,11 +65,11 @@ export const live = internalQuery({
       case 'records':
         return JSON.stringify(await computeRecords(ctx));
       case 'recordsOfFederation':
-        return JSON.stringify((await computeRecords(ctx)).filter((row) => sameFilterValue(row.record_type, a.federation)));
+        return JSON.stringify((await computeRecords(ctx, everyFederation)).filter((row) => sameFilterValue(row.record_type, a.federation)));
       case 'recordCategories':
         return JSON.stringify(recordCategories(await computeRecords(ctx)));
       case 'qualifyingTotalsOfEvent':
-        return JSON.stringify((await computeQualifyingTotals(ctx)).filter((row) => sameFilterValue(row.event_name, a.event)));
+        return JSON.stringify((await computeQualifyingTotals(ctx, everyFederation)).filter((row) => sameFilterValue(row.event_name, a.event)));
       case 'qualifyingTotalCategories':
         return JSON.stringify(qualifyingTotalCategories(await computeQualifyingTotals(ctx)));
       case 'standards':
@@ -99,7 +100,7 @@ export const live = internalQuery({
       case 'recent':
       case 'bests': {
         const keys = distinctNameKeys(a.names);
-        const histories = new Map(await Promise.all(keys.map(async (k) => [k, await computeHistory(ctx, k)] as const)));
+        const histories = new Map(await Promise.all(keys.map(async (k) => [k, (await computeHistory(ctx, k)).filter((row) => isShownByDefault(row.federation))] as const)));
         if (endpoint === 'byNames') return answerByNames(histories, a.latestOnly ?? false, a.limitPerName);
         if (endpoint === 'recent') return answerRecent(histories, a.cutoffDate);
         const summaries = new Map(

@@ -1,7 +1,8 @@
 import { daysBetween, isoDaysAfter } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { rowCount } from '../../lib/json';
-import { pageRows, readSport80Env, readTablePage, USAW_DOMAIN, type Sport80Env } from '../parse/sport80';
+import { pageRows, readSport80Env, readTablePage, type Sport80Env } from '../parse/sport80';
+import { SPORT80_SITES, type Sport80Federation } from '../../lib/sport80Sites';
 import { retryable, withRetries, type RetryPolicy } from './http';
 import { gaveUp, TRANSIENT_RETRY } from './transientFetch';
 
@@ -75,8 +76,8 @@ const rangeFailure = ([start, end]: DateRange, reason: unknown) => new Error(`${
 export class Sport80 {
   private constructor(private readonly env: Sport80Env) {}
 
-  static async connect(): Promise<Sport80> {
-    const response = await fetch(`${USAW_DOMAIN}/public/rankings/`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  static async connect(federation: Sport80Federation): Promise<Sport80> {
+    const response = await fetch(`${SPORT80_SITES[federation].origin}/public/rankings/`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     if (!response.ok) throw new Error(`sport80: rankings page failed with ${response.status}`);
     const page = await response.text();
     const match = /window\.env = ({.*?});/s.exec(page);

@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isShownByDefault } from '../convex/lib/federations';
 
 export const WIRE_FIXTURE_DIR = join(__dirname, '..', 'fixtures', 'wire');
 
 export type WireEncoding = 'value' | 'jsonText';
 
-export type WireAnswer = { args: Record<string, unknown>; body: unknown };
+export type WireAnswer = { args: Record<string, unknown>; hiddenFederations?: true; body: unknown };
 
 export type WireFixture = { function: string; encoding: WireEncoding; answers: WireAnswer[] };
 
@@ -14,7 +15,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isWireAnswer(value: unknown): value is WireAnswer {
-  return isRecord(value) && isRecord(value.args) && 'body' in value;
+  return isRecord(value) && isRecord(value.args) && (value.hiddenFederations === undefined || value.hiddenFederations === true) && 'body' in value;
 }
 
 export function isWireFixture(value: unknown): value is WireFixture {
@@ -40,4 +41,9 @@ export function readWireFixture(fn: string): WireFixture {
 
 export function wireAnswer(fixture: WireFixture, body: unknown): unknown {
   return fixture.encoding === 'jsonText' ? { etag: '"wire-fixture"', json: JSON.stringify(body) } : body;
+}
+
+export function asksForHiddenFederations(args: Record<string, unknown>): boolean {
+  const federation = args.federation;
+  return args.includeFederations !== undefined || (typeof federation === 'string' && !isShownByDefault(federation));
 }

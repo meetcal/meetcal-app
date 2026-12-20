@@ -1,5 +1,5 @@
 use crate::types::records::Record;
-use crate::utils::backend::{NoArgs, queries, query};
+use crate::utils::backend::{HIDDEN_FEDERATION, queries, query};
 use crate::utils::filters::{
     Filter, gender_as_matched, is_gender, no_match, same_ignoring_case_and_surrounding_space,
     server_filters,
@@ -11,6 +11,7 @@ use crate::utils::stats::Gender;
 use anyhow::Result;
 use clap::Parser;
 use serde::Deserialize;
+use serde_json::json;
 
 #[derive(Parser)]
 #[command(
@@ -52,8 +53,11 @@ pub async fn run(args: RecordsArgs) -> Result<()> {
     let sorted = match selected(records, &args.age, args.gender, &args.federation) {
         Ok(sorted) => sorted,
         Err(_) => {
-            let categories: Vec<RecordCategory> =
-                query(queries::RECORD_CATEGORIES, &NoArgs {}).await?;
+            let categories: Vec<RecordCategory> = query(
+                queries::RECORD_CATEGORIES,
+                &json!({ "includeFederations": [HIDDEN_FEDERATION] }),
+            )
+            .await?;
             let rows: Vec<Vec<&str>> = categories
                 .iter()
                 .map(|row| {

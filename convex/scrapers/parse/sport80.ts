@@ -5,8 +5,8 @@ import { normalizeGender } from '../../lib/normalize';
 import { DAY_MS, isoDateOf } from '../../lib/dates';
 import { foldDivision } from '../../lib/lifters';
 import { UNDATED_RESULT_DATE } from '../../lib/results';
+import { siteIdOf, type Sport80Federation } from '../../lib/sport80Sites';
 
-export const USAW_DOMAIN = 'https://usaweightlifting.sport80.com';
 export const RECENT_EVENTS = 30;
 
 type Dict = Record<string, unknown>;
@@ -104,6 +104,10 @@ export function eventIdOf(event: Dict): string | null {
   return event.id ? String(event.id).trim() : null;
 }
 
+export function eventName(event: Dict): string | null {
+  return textOrNull(nested(event, 'meet')) ?? textOrNull(nested(event, 'event'));
+}
+
 export function hasResultsRoute(event: Dict): boolean {
   const action = firstAction(event);
   return isRecord(action) && 'route' in action;
@@ -135,32 +139,34 @@ export type ResultRow = {
   cjBest: number | null;
   total: number | null;
   adaptive: false;
-  federation: 'USAW';
+  federation: Sport80Federation;
 };
 
-function readResultOrUnnamed(eventId: string, meet: string, day: string, item: Dict): ResultRow {
+type ResultSource = { federation: Sport80Federation; eventId: string; meet: string; day: string };
+
+function readResultOrUnnamed(source: ResultSource, item: Dict): ResultRow {
   try {
-    return formatResult(eventId, meet, day, item);
+    return formatResult(source, item);
   } catch {
-    return { ...formatResult(eventId, meet, day, {}), name: null };
+    return { ...formatResult(source, {}), name: null };
   }
 }
 
-export function formatResults(eventId: string, meet: string, date: number | null, items: Dict[]): ResultRow[] {
-  const day = date === null ? UNDATED_RESULT_DATE : isoDateOf(date);
-  return items.map((item) => readResultOrUnnamed(eventId, meet, day, item));
+export function formatResults(federation: Sport80Federation, eventId: string, meet: string, date: number | null, items: Dict[]): ResultRow[] {
+  const source = { federation, eventId: siteIdOf(federation, eventId), meet, day: date === null ? UNDATED_RESULT_DATE : isoDateOf(date) };
+  return items.map((item) => readResultOrUnnamed(source, item));
 }
 
-export function formatAthleteResults(items: Dict[]): ResultRow[] {
+export function formatAthleteResults(federation: Sport80Federation, items: Dict[]): ResultRow[] {
   return items.map((item) => {
     const date = typeof item.date === 'string' && isValidIsoDate(item.date) ? item.date : null;
-    const meet = typeof item.meet === 'string' ? item.meet : '';
-    const row = readResultOrUnnamed('', meet, date ?? UNDATED_RESULT_DATE, item);
+    const meet = eventName(item) ?? '';
+    const row = readResultOrUnnamed({ federation, eventId: '', meet, day: date ?? UNDATED_RESULT_DATE }, item);
     return date === null ? { ...row, name: null } : row;
   });
 }
 
-function formatResult(eventId: string, meet: string, day: string, item: Dict): ResultRow {
+function formatResult({ federation, eventId, meet, day }: ResultSource, item: Dict): ResultRow {
   return {
     eventId,
     meet,
@@ -178,7 +184,7 @@ function formatResult(eventId: string, meet: string, day: string, item: Dict): R
     cjBest: toFloat(or(nested(item, 'best_cj', 'Best Clean & Jerk'), nested(item, 'best_c&j'))),
     total: toFloat(nested(item, 'total', 'Total')),
     adaptive: false,
-    federation: 'USAW',
+    federation,
   };
 }
 
@@ -198,8 +204,6 @@ export function pickNewestEvents(events: Dict[], count = RECENT_EVENTS): { newes
 export const RECENT_DAYS = 21;
 export const ROLLING_NIGHTS = 28;
 export const MAX_ROLLING_EVENTS_A_NIGHT = 120;
-
-export const RESULTS_JOB = 'results-sport80';
 
 export const eventSource = (meet: string | null, eventId: string | null) => (meet === null ? `event ${eventId ?? '?'}` : `${meet} (event ${eventId ?? '?'})`);
 
@@ -356,19 +360,20 @@ function birthYearAt(date: string, age: unknown): number | null {
   return Number(date.slice(0, 4)) - age;
 }
 
-export function lifterSighting(item: Dict): LifterSighting | null {
+export function lifterSighting(federation: Sport80Federation, item: Dict): LifterSighting | null {
   const name = text(item.name);
   const athleteId = memberId(item.action);
   const date = typeof item.lift_date === 'string' && isValidIsoDate(item.lift_date) ? item.lift_date : null;
   if (name === null || athleteId === null || date === null) return null;
+  const membership = text(item.membership);
   return {
-    athleteId,
-    membership: text(item.membership),
+    athleteId: siteIdOf(federation, athleteId),
+    membership: membership === null ? null : siteIdOf(federation, membership),
     name,
     gender: sightingGender(item.gender),
     birthYear: birthYearAt(date, item.lifter_age),
     club: text(item.club),
-    wso: text(item.wso),
+    wso: text(item.wso) ?? text(item.region),
     date,
   };
 }

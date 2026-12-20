@@ -12,6 +12,7 @@ import { condenseSightings, isSport80Result, needsSourceHistories, SAME_MEET_TOL
 import { chunks, mapLimited } from '../lib/concurrency';
 import { logInLines } from '../lib/logLines';
 import { Sport80, Sport80HttpError, type RankingsReading } from './lib/sport80Api';
+import { federationOfSiteId, sourceIdOf, sport80FederationArg, sport80FederationOf, SPORT80_FEDERATIONS, type Sport80Federation } from '../lib/sport80Sites';
 import { formatAthleteResults, lifterSighting, rankingClasses, rankingClassIds, type LifterSighting, type RankingClass } from './parse/sport80';
 import { clusterByDate } from '../lib/resultDates';
 
@@ -43,6 +44,7 @@ const today = () => isoDateOf(Date.now());
 
 export async function readSightings(
   api: Sport80,
+  federation: Sport80Federation,
   classes: readonly RankingClass[],
   from: string,
   to: string,
@@ -60,7 +62,7 @@ export async function readSightings(
     }
     try {
       const rows = await api.rankings(rankingClass.id, from, to, reading);
-      const sightings = rows.map(lifterSighting).filter((s): s is LifterSighting => s !== null);
+      const sightings = rows.map((row) => lifterSighting(federation, row)).filter((s): s is LifterSighting => s !== null);
       if (rows.length > 0 && sightings.length === 0) {
         failures.push({ source, error: `none of ${rows.length} rows readable (payload changed?)` });
         unread.add(rankingClass.id);
@@ -104,12 +106,12 @@ export const MISSING_ATHLETE_STATUS = 404;
 export async function sourceHistory(api: Sport80, athleteId: string): Promise<SourceResult[] | null> {
   let items: Record<string, unknown>[];
   try {
-    items = await api.athleteResults(athleteId);
+    items = await api.athleteResults(sourceIdOf(athleteId));
   } catch (error) {
     if (error instanceof Sport80HttpError && error.status === MISSING_ATHLETE_STATUS) return null;
     throw error;
   }
-  const rows = formatAthleteResults(items);
+  const rows = formatAthleteResults(federationOfSiteId(athleteId), items);
   const results: SourceResult[] = [];
   for (const row of rows) {
     if (row.name === null || row.age === null) continue;
@@ -121,16 +123,22 @@ export async function sourceHistory(api: Sport80, athleteId: string): Promise<So
 
 type NameToLink = { nameKey: string; histories?: { athleteId: string; results: SourceResult[] }[] };
 
-export type Sport80Connection = () => Promise<Sport80>;
+export type Sport80Connection = (federation: Sport80Federation) => Promise<Sport80>;
 
 export function connectOnce(): Sport80Connection {
-  let connection: Promise<Sport80> | null = null;
-  return () => (connection ??= Sport80.connect());
+  const connections = new Map<Sport80Federation, Promise<Sport80>>();
+  return (federation) => {
+    const known = connections.get(federation);
+    if (known !== undefined) return known;
+    const connection = Sport80.connect(federation);
+    connections.set(federation, connection);
+    return connection;
+  };
 }
 
 function warnLinkedByFitAlone(names: readonly Pick<LifterName, 'nameKey' | 'athleteIds'>[]): void {
   logInLines(
-    `lifters: Sport80 has no such athlete, so these lifters' USAW results stay unlinked and other federations' are linked by fit:`,
+    `lifters: Sport80 has no such athlete, so these lifters' Sport80 results stay unlinked and other federations' are linked by fit:`,
     names.map((name) => `${name.nameKey} (athlete ${name.athleteIds.join(', ')})`),
     console.warn,
   );
@@ -152,7 +160,7 @@ async function withHistories(
   for (const athleteId of name.athleteIds) {
     if (Date.now() >= deadline) return null;
     try {
-      const results = await sourceHistory(await sport80(), athleteId);
+      const results = await sourceHistory(await sport80(federationOfSiteId(athleteId)), athleteId);
       if (results !== null) reads.answered = true;
       read.push({ athleteId, results });
     } catch (error) {
@@ -255,13 +263,18 @@ export function classesOfResults(rows: readonly UnlinkedResult[], classes: reado
   return { picked: classes.filter((c) => wanted.has(c.id)), unknown: unknown.sort() };
 }
 
-export type RankingsWindow = { from: string; to: string; rows: UnlinkedResult[] };
+export type RankingsWindow = { federation: Sport80Federation; from: string; to: string; rows: UnlinkedResult[] };
 
 export function rankingsWindows(rows: readonly UnlinkedResult[], todayIso: string): RankingsWindow[] {
-  return clusterByDate(rows.filter(isRanked), SAME_MEET_TOLERANCE_DAYS + SOURCE_DATE_TOLERANCE_DAYS).map(({ first, last, results }) => {
-    const latest = isoDaysAfter(last, SOURCE_DATE_TOLERANCE_DAYS);
-    return { from: isoDaysAfter(first, -SAME_MEET_TOLERANCE_DAYS), to: latest < todayIso ? latest : todayIso, rows: results };
-  });
+  return SPORT80_FEDERATIONS.flatMap((federation) =>
+    clusterByDate(
+      rows.filter((row) => sport80FederationOf(row.federation) === federation),
+      SAME_MEET_TOLERANCE_DAYS + SOURCE_DATE_TOLERANCE_DAYS,
+    ).map(({ first, last, results }) => {
+      const latest = isoDaysAfter(last, SOURCE_DATE_TOLERANCE_DAYS);
+      return { federation, from: isoDaysAfter(first, -SAME_MEET_TOLERANCE_DAYS), to: latest < todayIso ? latest : todayIso, rows: results };
+    }),
+  );
 }
 
 const reported = (failures: readonly SourceFailure[]) => failures.slice(0, MAX_REPORTED_FAILURES);
@@ -277,8 +290,12 @@ async function sightingsAround(
 ): Promise<SightingsRead> {
   const read: SightingsRead = { classes: 0, sightings: 0, unreadRows: [] };
   if (windows.length === 0) return read;
-  const api = await sport80();
-  const known = rankingClasses(await api.rankingsTable());
+  const classesOf = new Map<Sport80Federation, Promise<RankingClass[]>>();
+  const knownClasses = (federation: Sport80Federation, api: Sport80) => {
+    const known = classesOf.get(federation) ?? api.rankingsTable().then(rankingClasses);
+    classesOf.set(federation, known);
+    return known;
+  };
   let skipped = 0;
   for (const window of oldestStoredFirst(windows)) {
     if (Date.now() >= deadline) {
@@ -286,9 +303,11 @@ async function sightingsAround(
       skipped += 1;
       continue;
     }
+    const api = await sport80(window.federation);
+    const known = await knownClasses(window.federation, api);
     const { picked, unknown } = classesOfResults(window.rows, known);
-    for (const age of unknown) failures.push({ source: `rankings class ${JSON.stringify(age)}`, error: 'no Sport80 rankings class has this name, so its results are not linked' });
-    const classRead = await readSightings(api, picked, window.from, window.to, failures, { deadline });
+    for (const age of unknown) failures.push({ source: `rankings class ${JSON.stringify(age)}`, error: `no ${window.federation} Sport80 rankings class has this name, so its results are not linked` });
+    const classRead = await readSightings(api, window.federation, picked, window.from, window.to, failures, { deadline });
     read.classes += picked.length - classRead.late;
     await store(classRead.sightings);
     read.sightings += classRead.sightings.length;
@@ -360,6 +379,7 @@ const linkCountsArg = v.object({ history: v.number(), fit: v.number(), unlinked:
 const failureArg = v.object({ source: v.string(), error: v.string() });
 
 const backfillArgs = {
+  federation: v.optional(sport80FederationArg),
   stage: v.optional(v.union(v.literal('rankings'), v.literal('link'))),
   offset: v.optional(v.number()),
   classIds: v.optional(v.array(v.number())),
@@ -373,6 +393,7 @@ const backfillArgs = {
 };
 
 type BackfillArgs = {
+  federation?: Sport80Federation;
   stage?: 'rankings' | 'link';
   offset?: number;
   classIds?: number[];
@@ -396,14 +417,16 @@ async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<Backfil
   const carried = (links: LinkCounts) => {
     logInLines('lifters backfill: failed', failures.map(({ source, error }) => `${source}: ${error}`), console.warn);
     return {
+      federation: args.federation,
       previewLinks: args.previewLinks,
       links,
       failureCount: (args.failureCount ?? 0) + failures.length,
       failures: [...(args.failures ?? []), ...failures].slice(0, MAX_REPORTED_FAILURES),
     };
   };
+  const federation = args.federation ?? 'USAW';
   if ((args.stage ?? 'rankings') === 'rankings') {
-    const api = await sport80();
+    const api = await sport80(federation);
     const all = rankingClasses(await api.rankingsTable());
     const wanted = args.classIds === undefined ? null : new Set(args.classIds);
     const classes = wanted === null ? all : all.filter((c) => wanted.has(c.id));
@@ -416,7 +439,7 @@ async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<Backfil
     let read = 0;
     while (read < slice.length && Date.now() - startedAt < BACKFILL_RUN_BUDGET_MS) {
       const batch = slice.slice(read, read + SPORT80_CONCURRENCY);
-      const classRead = await readSightings(api, batch, BACKFILL_FROM, today(), failures, { reading });
+      const classRead = await readSightings(api, federation, batch, BACKFILL_FROM, today(), failures, { reading });
       sightings.push(...classRead.sightings);
       for (const id of classRead.unread) unread.add(id);
       read += batch.length;
@@ -431,13 +454,13 @@ async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<Backfil
       return {
         stop: {
           reason: `the rankings of ${unread.size} weight class(es) could not be read, so no name was linked: a lifter only they name would be passed over`,
-          resume: { previewLinks: args.previewLinks, links, stage: 'rankings', classIds: [...unread] },
+          resume: { federation: args.federation, previewLinks: args.previewLinks, links, stage: 'rankings', classIds: [...unread] },
         },
       };
     }
     return { next: { ...carried(links), stage: 'link', after: '' } };
   }
-  const page: { names: string[]; done: boolean } = await ctx.runQuery(internal.lifters.lifterNamesPage, { after: args.after ?? '' });
+  const page: { names: string[]; done: boolean; end: string } = await ctx.runQuery(internal.lifters.lifterNamesPage, { after: args.after ?? '', federation: args.federation });
   const candidates = await liftersOf(ctx, page.names);
   const startedAt = Date.now();
   let links = args.links ?? NO_LINKS;
@@ -451,8 +474,8 @@ async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<Backfil
   links = addCounts(links, await settleAllMissing(ctx, reads, failures, args.previewLinks ?? false));
   const shared = candidates.slice(0, linked).filter((name) => name.athleteIds.length > 1).length;
   console.log(`lifters backfill: linked ${linked} names (${shared} shared) after ${JSON.stringify(args.after ?? '')}; so far ${JSON.stringify(links)}`);
-  const last = candidates[linked - 1]?.nameKey;
-  if (last !== undefined && (linked < candidates.length || !page.done)) return { next: { ...carried(links), stage: 'link', after: last } };
+  if (linked < candidates.length) return { next: { ...carried(links), stage: 'link', after: candidates[linked - 1]?.nameKey ?? args.after ?? '' } };
+  if (!page.done) return { next: { ...carried(links), stage: 'link', after: page.end } };
   return { done: carried(links) };
 }
 

@@ -4,7 +4,8 @@ import type { ApiLiftingResult } from '../convex/lib/results';
 import { RESULT_NAMES_VIEW } from '../convex/lib/viewKeys';
 import { textChunks, writeView } from '../convex/lib/views';
 import { distinctLifts, MAX_WRAPPED_NAME_CHOICES, selectWrapped, type WrappedAnswer, wrappedStats } from '../convex/lib/wrapped';
-import { MAX_SEARCH_RESULT_ROWS, WRAPPED_FALLBACK_NAMES, wrapped } from '../convex/results';
+import { WRAPPED_FALLBACK_NAMES, wrapped } from '../convex/results';
+import { MAX_SEARCH_RESULT_ROWS } from '../convex/lib/nameSearch';
 import { fakeMutationCtx, handlerOf } from './fakeDb';
 import { itemAt } from '../convex/lib/json';
 

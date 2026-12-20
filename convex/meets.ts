@@ -51,6 +51,7 @@ import { matchingMeetNames, MAX_MATCHING_WORDS, parseMeetNames } from './lib/mee
 import { MEET_NAMES_VIEW, meetKey, meetSessionKey } from './lib/viewKeys';
 import { readFreshView, readViewJsonAnyAge } from './lib/views';
 import { apiError, requireCountUpTo, requireIsoDate, requireNonEmpty, requireTextList } from './lib/validation';
+import { isShownByDefault } from './lib/federations';
 
 const UPCOMING_WINDOW_MONTHS = 3;
 
@@ -197,7 +198,7 @@ async function meetAttendance(ctx: QueryCtx, meet: string, budget: DocumentBudge
         .take(limit),
     );
     if (page === null) return null;
-    results.push(...page);
+    results.push(...page.filter((row) => isShownByDefault(row.federation)));
   }
   const registrations = await takeWithinBudget(budget, (limit) =>
     ctx.db

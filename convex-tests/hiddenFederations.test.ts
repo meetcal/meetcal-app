@@ -1,0 +1,136 @@
+import { computeStatsRows, computeMeetResults, meetHasRows, nextMeetRow } from '../convex/lib/meetData';
+import { MAX_INCLUDED_FEDERATIONS } from '../convex/lib/federations';
+import { readSummaries } from '../convex/lib/history';
+import { meetsWithRows } from '../convex/meetNames';
+import { attendance, namesPage } from '../convex/meets';
+import { athlete, byNames, recent } from '../convex/results';
+import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './fakeDb';
+
+answerPremiumReadsWithoutAPass();
+
+beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
+afterEach(() => jest.restoreAllMocks());
+
+type Row = Record<string, unknown>;
+
+const BRITISH_ONLY = 'British Open';
+const MIXED = 'Mixed Open';
+const USA_ONLY = 'USA Open';
+
+const result = (name: string, meet: string, date: string, federation: string, extra: Row = {}): Row => ({
+  eventId: `${federation}|${meet}`,
+  meet,
+  date,
+  name,
+  nameKey: name.toLowerCase(),
+  age: "Open Women's 71kg",
+  snatchBest: 90,
+  cjBest: 110,
+  total: 200,
+  adaptive: false,
+  federation,
+  ...extra,
+});
+
+function world() {
+  return fakeMutationCtx({
+    meets: [{ name: MIXED, startDate: '2026-04-01', endDate: '2026-04-01' }],
+    athletes: [
+      { memberId: 'M1', name: 'Ann Lee', age: 30, club: 'Club A', gender: 'Women', weightClass: '71', entryTotal: 190, meet: MIXED, adaptive: false },
+      { memberId: 'M2', name: 'Bo Kim', age: 30, club: 'Club A', gender: 'Women', weightClass: '71', entryTotal: 190, meet: MIXED, adaptive: false },
+    ],
+    lifters: [{ athleteId: 'bwl-150', name: 'Ann Lee', nameKey: 'ann lee', gender: 'Women', birthYear: 1996, wso: 'England', seenAt: '2026-05-02' }],
+    lifter_memberships: [{ membership: 'bwl-5150', athleteId: 'bwl-150' }],
+    lifting_results: [
+      result('Ann Lee', BRITISH_ONLY, '2026-05-02', 'BWL', { total: 250, lifterId: 'bwl-150', lifterMatch: 'history' }),
+      result('Bo Kim', MIXED, '2026-04-01', 'BWL'),
+      result('Ann Lee', MIXED, '2026-04-01', 'USAW', { total: 210 }),
+      result('Ann Lee', USA_ONLY, '2026-01-10', 'USAW', { total: 190 }),
+      result('Ann Lee', 'British Winter Open', '2026-02-01', 'BWL', { total: 260 }),
+    ],
+  });
+}
+
+describe('meets hold only the results of federations shown by default', () => {
+  it('pages past a meet only BWL results hold, and finds a meet whose first row is BWL by its USAW rows', async () => {
+    const store = world();
+    const names: string[] = [];
+    let last: string | null = null;
+    for (let row = await nextMeetRow(store.ctx as never, 'lifting_results', last); row !== null; row = await nextMeetRow(store.ctx as never, 'lifting_results', last)) {
+      names.push(row.meet);
+      expect('federation' in row && row.federation).toBe('USAW');
+      last = row.meet;
+    }
+    expect(names).toEqual([MIXED, USA_ONLY]);
+    const page = await handlerOf<Row, { json: string }>(namesPage)(store.ctx, { source: 'results', after: null });
+    expect((JSON.parse(page.json) as { meet: string }[]).map((meet) => meet.meet)).toEqual([MIXED, USA_ONLY]);
+  });
+
+  it('answers that a meet only BWL results hold has no results', async () => {
+    const store = world();
+    expect(await meetHasRows(store.ctx as never, 'lifting_results', BRITISH_ONLY)).toBe(false);
+    expect(await meetHasRows(store.ctx as never, 'lifting_results', MIXED)).toBe(true);
+    expect(await handlerOf<{ meets: string[] }, string[]>(meetsWithRows)(store.ctx, { meets: [BRITISH_ONLY, MIXED, USA_ONLY] })).toEqual([MIXED, USA_ONLY]);
+  });
+
+  it("leaves BWL rows out of a meet's results, stats and attendance", async () => {
+    const store = world();
+    expect((await computeMeetResults(store.ctx as never, MIXED)).map((row) => [row.name, row.federation])).toEqual([['Ann Lee', 'USAW']]);
+    expect(await computeMeetResults(store.ctx as never, BRITISH_ONLY)).toEqual([]);
+    expect((await computeStatsRows(store.ctx as never, MIXED)).map((row) => row.name)).toEqual(['Ann Lee']);
+    const answer = await handlerOf<{ meets: string[] }, { json: string }>(attendance)(store.ctx, { meets: [MIXED] });
+    expect(JSON.parse(answer.json)).toEqual([expect.objectContaining({ meet: MIXED, lifters: 1 })]);
+  });
+
+  it("reads a lifter's previous best from USAW results only", async () => {
+    const store = world();
+    const [row] = await computeStatsRows(store.ctx as never, MIXED);
+    expect(row).toMatchObject({ total: 210, previous_best: 190 });
+  });
+});
+
+describe("an athlete's summary and history answers", () => {
+  it('summarize only the results shown by default', async () => {
+    const store = world();
+    const summary = (await readSummaries(store.ctx as never, ['ann lee', 'bo kim'])) as Map<string, { latest: { meet: string }[]; marks: unknown[] }>;
+    expect(summary.get('ann lee')?.latest.map((row) => row.meet)).toEqual([MIXED]);
+    expect(summary.get('ann lee')?.marks).toHaveLength(2);
+    expect(summary.get('bo kim')).toEqual({ latest: [], marks: [] });
+  });
+
+  it('leave BWL rows out of results:byNames and results:recent', async () => {
+    const store = world();
+    const named = await handlerOf<Row, { json: string }>(byNames)(store.ctx, { names: ['Ann Lee', 'Bo Kim'] });
+    expect((JSON.parse(named.json) as { meet: string }[]).map((row) => row.meet).sort()).toEqual([MIXED, USA_ONLY]);
+    const latest = await handlerOf<Row, { json: string }>(byNames)(store.ctx, { names: ['Ann Lee'], latestOnly: true });
+    expect((JSON.parse(latest.json) as { meet: string }[]).map((row) => row.meet)).toEqual([MIXED]);
+    const since = await handlerOf<Row, { json: string }>(recent)(store.ctx, { names: ['Ann Lee', 'Bo Kim'], cutoffDate: '2026-03-01' });
+    expect((JSON.parse(since.json) as { meet: string }[]).map((row) => row.meet)).toEqual([MIXED]);
+  });
+});
+
+describe('results:athlete for a BWL lifter', () => {
+  const ask = (args: Row) => handlerOf<Row, { kind: string; lifter?: { id: string } | null; json?: string }>(athlete)(world().ctx, args);
+  const meets = (answer: { json?: string }) => (JSON.parse(answer.json ?? '[]') as { meet: string }[]).map((row) => row.meet);
+
+  it('answers 404 for a bwl- lifter id unless BWL is asked for', async () => {
+    await expect(ask({ name: 'Ann Lee', lifter: 'bwl-150' })).rejects.toMatchObject({ data: { status: 404 } });
+    const answer = await ask({ name: 'Ann Lee', lifter: 'bwl-150', includeFederations: ['bwl'] });
+    expect(answer.lifter?.id).toBe('bwl-150');
+    expect(meets(answer)).toEqual([BRITISH_ONLY]);
+  });
+
+  it("ignores a BWL membership and keeps BWL rows out of the name's history unless BWL is asked for", async () => {
+    const hidden = await ask({ name: 'Ann Lee', membership: 'bwl-5150' });
+    expect(hidden.lifter).toBeNull();
+    expect(meets(hidden)).toEqual([MIXED, USA_ONLY]);
+    const shown = await ask({ name: 'Ann Lee', membership: 'bwl-5150', includeFederations: ['BWL'] });
+    expect(shown.lifter?.id).toBe('bwl-150');
+  });
+
+  it(`refuses more than ${MAX_INCLUDED_FEDERATIONS} federations to include`, async () => {
+    const many = Array.from({ length: MAX_INCLUDED_FEDERATIONS + 1 }, (_, i) => `F${i}`);
+    await expect(ask({ name: 'Ann Lee', includeFederations: many })).rejects.toMatchObject({ data: { status: 400 } });
+    await expect(ask({ name: 'Ann Lee', includeFederations: many.slice(1) })).resolves.toMatchObject({ kind: expect.any(String) });
+  });
+});

@@ -59,10 +59,13 @@ describe('the arguments a continuation sends', () => {
         return runAction.mock.calls[0]?.[1];
       };
     };
-    expect(await continueWith('results-sport80')?.(['Meet 1 (event 101)', 'event 102'])).toEqual({ continuing: ['Meet 1 (event 101)', 'event 102'] });
+    expect(await continueWith('results-sport80')?.(['Meet 1 (event 101)', 'event 102'])).toEqual({ federation: 'USAW', continuing: ['Meet 1 (event 101)', 'event 102'] });
+    expect(await continueWith('results-bwl-sport80')?.(['event 1049'])).toEqual({ federation: 'BWL', continuing: ['event 1049'] });
+    expect(await continueWith('results-bwl-sport80')?.(null)).toEqual({ federation: 'BWL' });
+    expect(await continueWith('results-sport80')?.(null)).toEqual({ federation: 'USAW' });
     expect(await continueWith('wso-records')?.(['Ohio'])).toEqual({ only: ['Ohio'] });
     expect(await continueWith('entries')?.(['Meet A'])).toEqual({ only: ['Meet A'] });
-    for (const job of ['results-sport80', 'wso-records', 'entries']) expect(await continueWith(job)?.(null)).toEqual({});
+    for (const job of ['wso-records', 'entries']) expect(await continueWith(job)?.(null)).toEqual({});
     expect(continueWith('urlwatch')).toBeUndefined();
   });
 });

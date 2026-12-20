@@ -488,7 +488,7 @@ describe('the lifter backfill', () => {
       );
 
     function backfillClass863(ctx: ReturnType<typeof fakeCtx>['ctx'], fails: (start: string, end: string) => boolean | 'drop'): Promise<void> {
-      jest.mocked(Sport80.connect).mockImplementationOnce(async () => (await actual.Sport80.connect()) as never);
+      jest.mocked(Sport80.connect).mockImplementationOnce(async () => (await actual.Sport80.connect('USAW')) as never);
       jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
         const url = new URL(String(input));
         if (url.pathname === '/public/rankings/') return new Response('window.env = {"SERVICES_API_PUBLIC_KEY":"k","RANKINGS_DOMAIN_URL":"https://api.test"};');
@@ -553,7 +553,7 @@ describe('the lifter backfill', () => {
   });
 
   it('links a page of names and carries on after the last one', async () => {
-    const { ctx, scheduled, mutations } = fakeCtx({ names: { names: [{ nameKey: 'a', athleteIds: ['1'] }, { nameKey: 'b', athleteIds: ['2'] }], done: false } });
+    const { ctx, scheduled, mutations } = fakeCtx({ names: { names: [{ nameKey: 'a', athleteIds: ['1'] }, { nameKey: 'b', athleteIds: ['2'] }], done: false, end: 'b' } });
     await handlerOf<Dict, void>(backfill)(ctx, { stage: 'link', after: '' });
     expect(mutations.map((m) => m.name)).toEqual(['ingest:linkLifterResults']);
     expect(scheduled).toEqual([{ name: 'scrapers/lifters:backfill', args: expect.objectContaining({ stage: 'link', after: 'b', links: { history: 1, fit: 0, unlinked: 0, changed: 1 } }), delay: 0 }]);

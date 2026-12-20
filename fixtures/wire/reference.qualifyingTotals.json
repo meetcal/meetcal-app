@@ -6,18 +6,76 @@
       "args": {},
       "body": [
         {
+          "federation": "USAW",
           "event_name": "National Championships",
           "gender": "Women",
           "age_category": "Senior",
           "weight_class": "64kg",
-          "qualifying_total": 170
+          "qualifying_total": 170,
+          "invitation_total": null
         },
         {
+          "federation": "USAW",
           "event_name": "National Championships",
           "gender": "Men",
           "age_category": "Senior",
           "weight_class": "88kg",
-          "qualifying_total": 260
+          "qualifying_total": 260,
+          "invitation_total": null
+        }
+      ]
+    },
+    {
+      "args": {
+        "includeFederations": [
+          "BWL"
+        ]
+      },
+      "hiddenFederations": true,
+      "body": [
+        {
+          "federation": "USAW",
+          "event_name": "National Championships",
+          "gender": "Women",
+          "age_category": "Senior",
+          "weight_class": "64kg",
+          "qualifying_total": 170,
+          "invitation_total": null
+        },
+        {
+          "federation": "USAW",
+          "event_name": "National Championships",
+          "gender": "Men",
+          "age_category": "Senior",
+          "weight_class": "88kg",
+          "qualifying_total": 260,
+          "invitation_total": null
+        },
+        {
+          "federation": "BWL",
+          "event_name": "English Age Group Championships 2027",
+          "gender": "Men",
+          "age_category": "U20",
+          "weight_class": "94kg",
+          "qualifying_total": 214,
+          "invitation_total": 289
+        }
+      ]
+    },
+    {
+      "args": {
+        "federation": "BWL"
+      },
+      "hiddenFederations": true,
+      "body": [
+        {
+          "federation": "BWL",
+          "event_name": "English Age Group Championships 2027",
+          "gender": "Men",
+          "age_category": "U20",
+          "weight_class": "94kg",
+          "qualifying_total": 214,
+          "invitation_total": 289
         }
       ]
     }

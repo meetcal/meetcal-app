@@ -7,6 +7,7 @@ import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { writeHistories } from '../lib/history';
 import { normalizeFederation } from '../lib/normalize';
+import { sourceIdOf, sport80FederationArg } from '../lib/sport80Sites';
 import { daysBetween } from '../lib/dates';
 import { normalizeName } from '../lib/names';
 import { clearedColumns, exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuard';
@@ -205,10 +206,11 @@ export const RESULT_PRUNE_BATCH = 200;
 export const pruneEventResults = internalMutation({
   args: {
     eventId: v.string(),
+    federation: v.optional(sport80FederationArg),
     keep: v.array(v.object({ meet: v.string(), name: v.string(), age: v.union(v.string(), v.null()), date: v.string() })),
     allowShrink: v.optional(v.boolean()),
   },
-  handler: async (ctx, { eventId, keep, allowShrink }) => {
+  handler: async (ctx, { eventId, federation = 'USAW', keep, allowShrink }) => {
     if (!eventId) throw new Error('eventId is required');
     if (keep.length === 0) throw new Error(`refusing to prune event ${eventId}'s results against an empty payload`);
     const kept = new Set(keep.map(resultKey));
@@ -222,7 +224,7 @@ export const pruneEventResults = internalMutation({
         EVENT_RESULTS_MAX,
         'results of one event',
       )
-    ).filter((row) => row.federation === 'USAW' && !row.adaptive && dates.some((date) => sameEditionDates(row.date, date)));
+    ).filter((row) => row.federation === federation && !row.adaptive && dates.some((date) => sameEditionDates(row.date, date)));
     const stale = stored.filter((row) => !kept.has(resultKey(row)));
     const dropped = stale.filter((row) => !names.has(normalizeName(row.name)));
     const retitled = stale.filter((row) => names.has(normalizeName(row.name)));
@@ -230,7 +232,7 @@ export const pruneEventResults = internalMutation({
       throw new Error(
         `refusing to delete ${dropped.length} of event ${eventId}'s ${stored.length - retitled.length} stored results no longer in its Sport80 table ` +
           `(${dropped.slice(0, 10).map((row) => row.name).join(', ')}${dropped.length > 10 ? ', …' : ''}). ` +
-          `If Sport80 really dropped them: npx convex run scrapers/sport80:run '{"only":["${eventId}"],"allowShrink":true}' (add --prod for production)`,
+          `If Sport80 really dropped them: npx convex run scrapers/sport80:run '{"federation":"${federation}","only":["${sourceIdOf(eventId)}"],"allowShrink":true}' (add --prod for production)`,
       );
     }
     const deleted = await deleteResultRows(ctx, [...dropped, ...retitled].slice(0, RESULT_PRUNE_BATCH));
@@ -282,7 +284,7 @@ async function memberMeetHints(ctx: MutationCtx, memberships: Iterable<string>):
   return [...meets].map((meet) => ({ kind: 'meet', key: meet }));
 }
 
-async function queueRelink(ctx: MutationCtx, nameKey: string): Promise<void> {
+export async function queueRelink(ctx: MutationCtx, nameKey: string): Promise<void> {
   const queued = await ctx.db
     .query('lifter_relinks')
     .withIndex('by_nameKey', (q) => q.eq('nameKey', nameKey))

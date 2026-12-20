@@ -3,6 +3,7 @@ import { ATHLETE_RESULTS_MAX, readAll } from './boundedRead';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { mapInBatches } from './concurrency';
+import { isShownByDefault } from './federations';
 import { bestsSince, compareNewestFirst, toApiLiftingResult, type ApiLiftingResult, isApiLiftingResults, type YearBests } from './results';
 
 export const HISTORY_READY = 'athlete_history_ready';
@@ -37,10 +38,11 @@ const isMark = (mark: unknown): mark is Mark =>
 export type Summary = { latest: ApiLiftingResult[]; marks: Mark[] };
 
 export function summaryOf(rows: readonly ApiLiftingResult[]): { latest: string; marks: string } {
-  const latestDate = rows[0]?.date;
+  const shown = rows.filter((row) => isShownByDefault(row.federation));
+  const latestDate = shown[0]?.date;
   return {
-    latest: JSON.stringify(rows.filter((row) => row.date === latestDate)),
-    marks: JSON.stringify(rows.map(markOf)),
+    latest: JSON.stringify(shown.filter((row) => row.date === latestDate)),
+    marks: JSON.stringify(shown.map(markOf)),
   };
 }
 

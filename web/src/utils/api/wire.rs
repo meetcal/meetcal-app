@@ -23,7 +23,10 @@ struct Fixture {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Answer {
+    #[serde(default)]
+    hidden_federations: bool,
     body: Value,
 }
 
@@ -53,6 +56,7 @@ pub(crate) fn answers(function: &str, body: Body, fixture: &str) -> Vec<Value> {
     fixture
         .answers
         .into_iter()
+        .filter(|answer| !answer.hidden_federations)
         .map(|answer| match body {
             Body::Value => as_convex_sends(answer.body),
             Body::JsonText => json!({

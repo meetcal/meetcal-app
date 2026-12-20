@@ -511,23 +511,31 @@ Options:
 
 #### `standards`
 
-Search USAW A/B standards for an age group and gender.
+Search A/B standards for an age group and gender: USAW's A and B standards, or British
+Weightlifting's International Minimum Qualification Standards (at Senior, A is the World
+Championships standard and B the European; below Senior, each age group has one standard, shown
+as A).
 
 ```sh
 meetcal standards --age Senior --gender Men
+meetcal standards --age U20 --gender Women --federation BWL
 ```
 
 Options:
 
 - `--age`, `-a`: Age group
 - `--gender`, `-g`: `Men` or `Women` (`m`, `f`, `male` and `female` work too)
+- `--federation`, `-f`: `USAW` (the default) or `BWL`
 
 #### `qualifying-totals`
 
-Search qualifying totals for an age group, gender, and event.
+Search qualifying totals for an age group, gender, and event. An event that also sets an
+invitation total, as British Weightlifting's English Age Group Championships do, shows it beside
+the qualifying total.
 
 ```sh
 meetcal qualifying-totals --age Junior --gender Men --event Nationals
+meetcal qualifying-totals --age U20 --gender Women --event "English Age Group Championships 2027"
 ```
 
 Options:

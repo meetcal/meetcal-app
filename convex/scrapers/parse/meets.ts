@@ -3,8 +3,9 @@ import { sport80EntriesUrlOf } from './entries';
 import { isValidIsoDate } from '../../lib/validation';
 import { countryTimeZone, isUnitedStates, usTerritoryTimeZone } from '../lib/countries';
 import { stateCode, usTimeZone } from '../lib/states';
+import { SPORT80_SITES } from '../../lib/sport80Sites';
 
-const WIDGET = 'https://usaweightlifting.sport80.com/api/public/widget/data/new/1';
+const WIDGET = `${SPORT80_SITES.USAW.origin}/api/public/widget/data/new/1`;
 
 export const WIDGET_PAGE_SIZE = 20;
 export const MAX_WIDGET_PAGES = 25;

@@ -107,11 +107,13 @@ export const meetsFields = {
 };
 
 export const qualifyingTotalsFields = {
+    federation: v.optional(v.string()),
     eventName: v.string(),
     gender: v.string(),
     ageCategory: v.string(),
     weightClass: v.string(),
     qualifyingTotal: v.number(),
+    invitationTotal: v.optional(v.number()),
 };
 
 export const recordsFields = {
@@ -136,11 +138,12 @@ export const sessionScheduleFields = {
 };
 
 export const standardsFields = {
+    federation: v.optional(v.string()),
     ageCategory: v.string(),
     gender: v.string(),
     weightClass: v.string(),
     standardA: v.number(),
-    standardB: v.number(),
+    standardB: v.optional(v.number()),
 };
 
 export const wsoRecordsFields = {
@@ -243,7 +246,7 @@ export default defineSchema({
 
   session_schedule: defineTable(sessionScheduleFields).index('by_meet', ['meet']),
 
-  standards: defineTable(standardsFields).index('by_age_gender', ['ageCategory', 'gender']),
+  standards: defineTable(standardsFields).index('by_age_gender', ['ageCategory', 'gender']).index('by_federation', ['federation']),
 
   wso_records: defineTable(wsoRecordsFields).index('by_wso', ['wso']),
 
