@@ -7,6 +7,7 @@ import { mastersAges, parseDivision } from './leaderboard';
 import { soleLifter } from './lifterKeys';
 import { normalizeName } from './names';
 import { isDatedResult } from './results';
+import { isShownByDefault } from './federations';
 import { federationOfSiteId, sport80FederationOf, type Sport80Federation } from './sport80Sites';
 
 export type LifterMatch = Infer<typeof lifterMatch>;
@@ -150,10 +151,11 @@ export function fitsDivision(row: Pick<LinkableResult, 'age' | 'date'>, lifter: 
 
 export const isSport80Result = (row: { federation?: string | null }) => sport80FederationOf(row.federation) !== null;
 
-const linkingFederation = (row: { federation?: string | null }): Sport80Federation => sport80FederationOf(row.federation) ?? 'USAW';
+const linkingFederation = (row: { federation?: string | null }): Sport80Federation | null =>
+  sport80FederationOf(row.federation) ?? (isShownByDefault(row.federation) ? 'USAW' : null);
 
-const liftersOfFederation = <T extends Pick<LifterFacts, 'athleteId'>>(lifters: readonly T[], federation: Sport80Federation): T[] =>
-  lifters.filter((lifter) => federationOfSiteId(lifter.athleteId) === federation);
+const liftersOfFederation = <T extends Pick<LifterFacts, 'athleteId'>>(lifters: readonly T[], federation: Sport80Federation | null): T[] =>
+  federation === null ? [] : lifters.filter((lifter) => federationOfSiteId(lifter.athleteId) === federation);
 
 export type LifterLink = { lifterId: string; lifterMatch: LifterMatch } | null;
 

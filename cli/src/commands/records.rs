@@ -1,5 +1,5 @@
 use crate::types::records::Record;
-use crate::utils::backend::{HIDDEN_FEDERATION, queries, query};
+use crate::utils::backend::{HIDDEN_FEDERATIONS, queries, query};
 use crate::utils::filters::{
     Filter, gender_as_matched, is_gender, no_match, same_ignoring_case_and_surrounding_space,
     server_filters,
@@ -31,7 +31,7 @@ pub struct RecordsArgs {
     #[arg(long, short = 'g', value_parser = crate::utils::filters::parse_gender)]
     pub gender: Gender,
 
-    #[arg(help = "Federation: BWL, IWF, UMWF, USAMW, or USAW")]
+    #[arg(help = "Federation: BWL, IWF, UMWF, USAMW, USAW, or WCH")]
     #[arg(long, short = 'f')]
     pub federation: String,
 }
@@ -55,7 +55,7 @@ pub async fn run(args: RecordsArgs) -> Result<()> {
         Err(_) => {
             let categories: Vec<RecordCategory> = query(
                 queries::RECORD_CATEGORIES,
-                &json!({ "includeFederations": [HIDDEN_FEDERATION] }),
+                &json!({ "includeFederations": HIDDEN_FEDERATIONS }),
             )
             .await?;
             let rows: Vec<Vec<&str>> = categories

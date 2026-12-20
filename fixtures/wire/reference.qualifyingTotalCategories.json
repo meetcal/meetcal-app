@@ -20,11 +20,17 @@
     {
       "args": {
         "includeFederations": [
-          "BWL"
+          "BWL",
+          "WCH"
         ]
       },
       "hiddenFederations": true,
       "body": [
+        {
+          "event_name": "2027 Canadian Junior Championships",
+          "gender": "Men",
+          "age_category": "Junior"
+        },
         {
           "event_name": "English Age Group Championships 2027",
           "gender": "Men",

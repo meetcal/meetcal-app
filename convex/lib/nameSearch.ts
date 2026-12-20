@@ -2,7 +2,7 @@ import { isListOf, isNumber, isPairOf, isString, parsedAs } from './json';
 import type { QueryCtx } from '../_generated/server';
 import { nameMatcher, queryBigrams, searchDirectory } from './directory';
 import { chunks } from './concurrency';
-import { isShownByDefault, type FederationFilter } from './federations';
+import { everyFederation, isShownByDefault, type FederationFilter } from './federations';
 import { readHistories, readSummaries } from './history';
 import { distinctNameKeys, newestSpelling, normalizeName } from './names';
 import type { ApiLiftingResult } from './results';
@@ -97,20 +97,29 @@ export function fallbackSearchAnswer(
 
 const SUGGESTION_CANDIDATES = MAX_SEARCH_SUGGESTIONS * 4;
 
-async function shownNames(ctx: QueryCtx, names: readonly string[], limit: number, showsHidden: boolean): Promise<string[]> {
-  if (showsHidden) return names.slice(0, limit);
+async function hasShownResults(ctx: QueryCtx, names: readonly string[], shown: FederationFilter): Promise<Set<string>> {
+  if (shown === isShownByDefault) {
+    const summaries = await readSummaries(ctx, names.map(normalizeName));
+    return new Set(names.filter((name) => (summaries.get(normalizeName(name))?.latest.length ?? 0) > 0));
+  }
+  const histories = await readShownHistories(ctx, names.map(normalizeName), shown);
+  return new Set(names.filter((name) => (histories.get(normalizeName(name))?.length ?? 0) > 0));
+}
+
+async function shownNames(ctx: QueryCtx, names: readonly string[], limit: number, shown: FederationFilter): Promise<string[]> {
+  if (shown === everyFederation) return names.slice(0, limit);
   const kept: string[] = [];
   for (const batch of chunks(names.slice(0, SUGGESTION_CANDIDATES), limit)) {
-    const summaries = await readSummaries(ctx, batch.map(normalizeName));
-    for (const name of batch) if (kept.length < limit && (summaries.get(normalizeName(name))?.latest.length ?? 0) > 0) kept.push(name);
+    const withResults = await hasShownResults(ctx, batch, shown);
+    for (const name of batch) if (kept.length < limit && withResults.has(name)) kept.push(name);
     if (kept.length >= limit) break;
   }
   return kept;
 }
 
-export async function suggestedNames(ctx: QueryCtx, query: string, showsHidden: boolean): Promise<string[]> {
+export async function suggestedNames(ctx: QueryCtx, query: string, shown: FederationFilter): Promise<string[]> {
   const candidates = searchDirectory(await searchText(ctx, query), query, SUGGESTION_CANDIDATES);
-  return await shownNames(ctx, candidates, MAX_SEARCH_SUGGESTIONS, showsHidden);
+  return await shownNames(ctx, candidates, MAX_SEARCH_SUGGESTIONS, shown);
 }
 
 export async function readShownHistories(ctx: QueryCtx, keys: readonly string[], shown: FederationFilter): Promise<Histories> {
@@ -128,20 +137,19 @@ export async function datedSearch(
     fallbackNames = MAX_FALLBACK_NAMES,
     fallbackForKnownName = true,
     shown = isShownByDefault,
-    showsHidden = false,
-  }: { exactOnly?: boolean; fallbackNames?: number; fallbackForKnownName?: boolean; shown?: FederationFilter; showsHidden?: boolean } = {},
+  }: { exactOnly?: boolean; fallbackNames?: number; fallbackForKnownName?: boolean; shown?: FederationFilter } = {},
 ): Promise<SearchAnswer> {
   const exactKey = normalizeName(query);
   const history = (await readShownHistories(ctx, [exactKey], shown)).get(exactKey) ?? [];
   const exact = exactSearchAnswer(history, start, end);
   if (exact) return exact;
   if (exactOnly || (!fallbackForKnownName && history.length > 0)) {
-    return { matched_name: null, suggestions: await suggestedNames(ctx, query, showsHidden), results: [], truncated: false };
+    return { matched_name: null, suggestions: await suggestedNames(ctx, query, shown), results: [], truncated: false };
   }
   const matched = searchDirectory(await searchText(ctx, query), query, fallbackNames);
   if (fallbackNames < MAX_FALLBACK_NAMES && matched.length >= fallbackNames) {
     return { matched_name: null, suggestions: [], results: [], truncated: true };
   }
   const answer = fallbackSearchAnswer(query, matched, await readShownHistories(ctx, distinctNameKeys(matched), shown), start, end);
-  return { ...answer, suggestions: await shownNames(ctx, matched, MAX_SEARCH_SUGGESTIONS, showsHidden) };
+  return { ...answer, suggestions: await shownNames(ctx, matched, MAX_SEARCH_SUGGESTIONS, shown) };
 }

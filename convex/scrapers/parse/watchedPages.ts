@@ -31,6 +31,18 @@ export const WATCHED_PAGES: WatchedPage[] = [
     selector: '.bwl-ai',
     pdfLinks: true,
   },
+  {
+    name: 'Weightlifting Canada Qualifying Standards for International Events',
+    url: 'https://weightliftingcanada.ca/resources/qualifying-standards-for-international-events/',
+    selector: '.resources-page__content',
+    pdfLinks: true,
+  },
+  {
+    name: 'Weightlifting Canada Masters 2027 Canadian Masters Championships',
+    url: 'https://wchm.ca/2027-canadian-masters-weightlifting-championships/',
+    selector: '.entry-content',
+    pdfLinks: true,
+  },
 ];
 
 export function pageText(html: string, selector: string, options: { pdfLinks?: boolean } = {}): string {

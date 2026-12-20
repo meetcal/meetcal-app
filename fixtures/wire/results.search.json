@@ -128,7 +128,8 @@
         "startDate": "2026-01-01",
         "endDate": "2026-12-31",
         "includeFederations": [
-          "BWL"
+          "BWL",
+          "WCH"
         ]
       },
       "hiddenFederations": true,
@@ -176,7 +177,8 @@
       "args": {
         "query": "Rhys",
         "includeFederations": [
-          "BWL"
+          "BWL",
+          "WCH"
         ]
       },
       "hiddenFederations": true,
@@ -184,6 +186,24 @@
         "matched_name": null,
         "suggestions": [
           "Rhys Fixture"
+        ],
+        "results": [],
+        "truncated": false
+      }
+    },
+    {
+      "args": {
+        "query": "Maude Fixture",
+        "includeFederations": [
+          "BWL",
+          "WCH"
+        ]
+      },
+      "hiddenFederations": true,
+      "body": {
+        "matched_name": null,
+        "suggestions": [
+          "Maude Fixture"
         ],
         "results": [],
         "truncated": false

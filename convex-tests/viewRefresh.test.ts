@@ -385,6 +385,26 @@ describe('full rebuild', () => {
   });
 });
 
+describe('search suggestions for a caller that asks for one hidden federation', () => {
+  const LIFTERS = [
+    ['Ann Lee', 'USAW'],
+    ['Ann Leeds', 'BWL'],
+    ['Ann Leeming', 'WCH'],
+  ] as const;
+  const RESULTS = {
+    lifting_results: LIFTERS.map(([name, federation]) => ({ name, nameKey: normalizeName(name), date: '2026-01-01', meet: 'Open', eventId: federation, adaptive: false, federation })),
+  };
+
+  it('suggest the names of the federation asked for and leave the other hidden one out', async () => {
+    const h = harness(RESULTS, builders());
+    await writeView(h.ctx as never, RESULT_NAMES_VIEW, textChunks(LIFTERS.map(([name]) => name).join('\n')), [], { text: true });
+    const suggestions = async (includeFederations?: string[]) => ((await handlerOf(search)(h.ctx, { query: 'Ann Le', includeFederations })) as { suggestions: string[] }).suggestions;
+    expect(await suggestions()).toEqual(['Ann Lee']);
+    expect(await suggestions(['BWL'])).toEqual(['Ann Lee', 'Ann Leeds']);
+    expect(await suggestions(['WCH'])).toEqual(['Ann Lee', 'Ann Leeming']);
+  });
+});
+
 describe('search shards after a change to the fold (#348)', () => {
   const NAMES = ["Brandyn O'Neal", 'Colin O\u2019Neal', 'Nick  Eudy'];
   const RESULTS = { lifting_results: NAMES.map((name) => ({ name, nameKey: normalizeName(name), date: '2026-01-01', meet: 'Open', eventId: '1', adaptive: false, federation: 'USAW' })) };

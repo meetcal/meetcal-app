@@ -138,10 +138,10 @@ describe('normalizeAgeCategory (property)', () => {
 });
 
 describe('normalizeFederation (property)', () => {
-  it('upper-cases the four known federations whatever their case and padding', () => {
+  it('upper-cases the known federations whatever their case and padding', () => {
     fc.assert(
       fc.property(
-        fc.constantFrom('usaw', 'iwf', 'umwf', 'bwl').chain((code) =>
+        fc.constantFrom('usaw', 'iwf', 'umwf', 'bwl', 'wch').chain((code) =>
           fc.tuple(fc.constant(code), recasedArb(code), padArb, padArb),
         ),
         ([code, recased, lead, trail]) => {
@@ -155,7 +155,7 @@ describe('normalizeFederation (property)', () => {
     fc.assert(
       fc.property(valueArb, (value) => {
         const federation = normalizeFederation(value);
-        if (!['usaw', 'iwf', 'umwf', 'bwl'].includes(value.trim().toLowerCase())) expect(federation).toBe(value.trim());
+        if (!['usaw', 'iwf', 'umwf', 'bwl', 'wch'].includes(value.trim().toLowerCase())) expect(federation).toBe(value.trim());
         expect(normalizeFederation(federation)).toBe(federation);
       }),
     );

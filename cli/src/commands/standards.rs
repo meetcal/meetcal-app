@@ -24,15 +24,16 @@ pub(crate) struct Standards {
     name = "standards",
     after_help = r#"Examples:
   meetcal standards --age Senior --gender Men
-  meetcal standards --age U20 --gender Women --federation BWL"#
+  meetcal standards --age U20 --gender Women --federation BWL
+  meetcal standards --age Junior --gender Men --federation WCH"#
 )]
 #[command(
     about = "Search for A/B Standards for a given age and gender group",
-    long_about = "Search for A/B Standards for a given age and gender group.\n\nUSAW's are its A and B standards. BWL's are British Weightlifting's International Minimum Qualification Standards: at Senior, A is the World Championships standard and B the European; below Senior, each age group has one standard, shown as A."
+    long_about = "Search for A/B Standards for a given age and gender group.\n\nUSAW's are its A and B standards. BWL's are British Weightlifting's International Minimum Qualification Standards: at Senior, A is the World Championships standard and B the European; below Senior, each age group has one standard, shown as A. WCH's are Weightlifting Canada's team selection levels: A is SR Elite, JR Elite or Youth Elite and B is Next Gen, JR 2 or Youth 2."
 )]
 pub struct StandardsArgs {
     #[arg(
-        help = "Age group: U15, Youth, Junior, or Senior for USAW; U15, U16, U17, U18, U19, U20, U23, or Senior for BWL"
+        help = "Age group: U15, Youth, Junior, or Senior for USAW; U15, U16, U17, U18, U19, U20, U23, or Senior for BWL; Youth, Junior, or Senior for WCH"
     )]
     #[arg(long, short = 'a')]
     pub age: String,
@@ -41,7 +42,7 @@ pub struct StandardsArgs {
     #[arg(long, short = 'g', value_parser = crate::utils::filters::parse_gender)]
     pub gender: Gender,
 
-    #[arg(help = "Federation: USAW or BWL (default: USAW)")]
+    #[arg(help = "Federation: USAW, BWL, or WCH (default: USAW)")]
     #[arg(long, short = 'f')]
     pub federation: Option<String>,
 }

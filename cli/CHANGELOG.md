@@ -8,11 +8,18 @@
   Standards; `standards` without `--federation` still shows USAW's.
 - `qualifying-totals` shows an event's invitation totals beside its qualifying totals when it has
   them, and its suggestions include British Weightlifting's events.
+- Weightlifting Canada (`WCH`): `standards --federation WCH` shows its team selection levels (A is
+  SR Elite, JR Elite or Youth Elite, B is Next Gen, JR 2 or Youth 2), `records --federation WCH` its
+  national and masters records, `leaderboard --federation WCH` ranks its results, and athlete
+  lookups, name suggestions and the record and qualifying-total suggestions include its data.
 
 ### Changed
 
-- Athlete lookups and name suggestions keep British Weightlifting (`BWL`) results, which MeetCal's
-  servers now leave out unless a client asks for them.
+- Athlete lookups and name suggestions keep British Weightlifting (`BWL`) and Weightlifting Canada
+  (`WCH`) results, which MeetCal's servers now leave out unless a client asks for them. A leaderboard
+  without `--federation` leaves both out.
+- `qualify` says when a lifter has no USA Weightlifting results, instead of checking them against
+  USAW's standards with no lifts.
 
 ## 4.0.2
 

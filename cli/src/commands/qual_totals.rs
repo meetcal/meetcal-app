@@ -4,7 +4,7 @@ use comfy_table::Table;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::utils::backend::{HIDDEN_FEDERATION, queries, query};
+use crate::utils::backend::{HIDDEN_FEDERATIONS, queries, query};
 use crate::utils::filters::{
     Filter, gender_as_matched, is_gender, no_match, same_ignoring_case_and_surrounding_space,
     server_filters,
@@ -67,7 +67,7 @@ pub async fn run(args: QualTotalsArgs) -> Result<()> {
         Err(_) => {
             let categories: Vec<QualifyingTotalCategory> = query(
                 queries::QUALIFYING_TOTAL_CATEGORIES,
-                &json!({ "includeFederations": [HIDDEN_FEDERATION] }),
+                &json!({ "includeFederations": HIDDEN_FEDERATIONS }),
             )
             .await?;
             let rows: Vec<Vec<&str>> = categories

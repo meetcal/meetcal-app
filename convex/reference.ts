@@ -492,11 +492,13 @@ export const clubMeets = premiumQuery('reference:clubMeets', {
     names.sort((a, b) => nameYear(b) - nameYear(a) || compareCollated(b, a));
     const meets: ClubMeetRow[] = [];
     let described = 0;
-    for (; described < names.length; described += CLUB_MEET_LOOKUP_BATCH) {
-      const batch = names.slice(described, described + CLUB_MEET_LOOKUP_BATCH);
-      if (budget.ranges < batch.length * CLUB_MEET_LOOKUP_RANGES) break;
+    while (described < names.length) {
+      const affordable = Math.min(CLUB_MEET_LOOKUP_BATCH, Math.floor(budget.ranges / CLUB_MEET_LOOKUP_RANGES));
+      if (affordable === 0) break;
+      const batch = names.slice(described, described + affordable);
       const rows = await Promise.all(batch.map((meet) => clubMeetRow(ctx, meet, budget)));
       for (const row of rows) if (row) meets.push(row);
+      described += batch.length;
     }
     return { meets: meets.sort(newestMeetFirst), truncated: !complete || budget.short || described < names.length };
   },

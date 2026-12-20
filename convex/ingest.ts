@@ -5,3 +5,4 @@ export * from './ingest/rosters';
 export * from './ingest/meets';
 export * from './ingest/reference';
 export * from './ingest/records';
+export * from './ingest/wchResults';

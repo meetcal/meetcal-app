@@ -183,6 +183,8 @@ fn results_read_the_servers_answers() {
             (0, None),
             (1, Some(("bwl-150".to_owned(), Some(0)))),
             (1, Some(("bwl-150".to_owned(), Some(0)))),
+            (0, None),
+            (1, None),
         ]
     );
     let searches: Vec<SearchResponse> = read(queries::SEARCH, wire_fixture!("results.search"));
@@ -190,7 +192,7 @@ fn results_read_the_servers_answers() {
         .iter()
         .map(|answer| answer.suggestions.len())
         .collect();
-    assert_eq!(suggestions, [0, 2, 2, 0, 0, 0, 1]);
+    assert_eq!(suggestions, [0, 2, 2, 0, 0, 0, 1, 1]);
 }
 
 #[test]
@@ -260,7 +262,7 @@ fn reference_tables_read_the_servers_answers() {
         .collect();
     assert_eq!(
         invitations,
-        [None, None, None, None, Some(289.0), Some(289.0)]
+        [None, None, None, None, Some(289.0), None, Some(289.0)]
     );
     let rankings: Vec<Vec<Rankings>> = read(
         queries::INTL_RANKINGS,
@@ -383,7 +385,8 @@ fn the_categories_read_the_servers_answers() {
         [
             ("USAW", "Women", "Senior"),
             ("BWL", "Men", "Senior"),
-            ("USAW", "Women", "Senior")
+            ("USAW", "Women", "Senior"),
+            ("WCH", "Men", "Senior")
         ]
     );
     let totals: Vec<Vec<QualifyingTotalCategory>> = read(

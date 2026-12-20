@@ -141,6 +141,8 @@ const LIFTER_ID = '30001';
 const BRITISH_LIFTER = 'Rhys Fixture';
 const BRITISH_LIFTER_ID = 'bwl-150';
 const BRITISH_MEET = '2026 Wire Fixture British Open';
+const CANADIAN_MEET = '2026 Wire Fixture Canadian Open';
+const CANADIAN_LIFTER = 'Maude Fixture';
 const PROLIFIC_ROWS = 601;
 const NARROW_NAMES = Array.from({ length: 100 }, (_, i) => `Narrow Name ${String(i).padStart(3, '0')}`);
 
@@ -239,6 +241,21 @@ function seed() {
         lifterId: BRITISH_LIFTER_ID,
         lifterMatch: 'history',
       }),
+      result(CANADIAN_LIFTER, '2026-06-13', CANADIAN_MEET, {
+        eventId: 'wch-20260613-0a1b2c3d',
+        federation: 'WCH',
+        age: "Senior Men's 94kg",
+        bodyWeight: 93.1,
+        snatch1: 125,
+        snatch2: 129,
+        snatch3: -132,
+        snatchBest: 129,
+        cj1: 155,
+        cj2: -161,
+        cj3: 161,
+        cjBest: 161,
+        total: 290,
+      }),
       ...Array.from({ length: PROLIFIC_ROWS }, (_, i) =>
         result(PROLIFIC, `2026-${String(1 + (i % 12)).padStart(2, '0')}-${String(1 + (i % 28)).padStart(2, '0')}`, `Toomany Meet ${i}`),
       ),
@@ -257,16 +274,19 @@ function seed() {
       },
       { recordType: 'USAW', ageCategory: 'Senior', gender: 'Women', weightClass: '71kg', totalRecord: 260 },
       { recordType: 'BWL', ageCategory: 'Senior', gender: 'Men', weightClass: '94kg', snatchRecord: 160, cjRecord: 200, totalRecord: 355, totalBy: { name: 'Standard' } },
+      { recordType: 'WCH', ageCategory: 'Senior', gender: 'Men', weightClass: '94kg', snatchRecord: 170, cjRecord: 205, totalRecord: 372, totalBy: { name: 'Canadian Holder', date: '2025-05-18' } },
     ],
     standards: [
       { ageCategory: 'Senior', gender: 'Women', weightClass: '64kg', standardA: 210, standardB: 190 },
       { ageCategory: 'Junior', gender: 'Men', weightClass: '88kg', standardA: 300, standardB: 280 },
       { federation: 'BWL', ageCategory: 'U20', gender: 'Men', weightClass: '94kg', standardA: 300 },
+      { federation: 'WCH', ageCategory: 'Junior', gender: 'Men', weightClass: '94kg', standardA: 297, standardB: 282 },
     ],
     qualifying_totals: [
       { eventName: 'National Championships', gender: 'Women', ageCategory: 'Senior', weightClass: '64kg', qualifyingTotal: 170 },
       { eventName: 'National Championships', gender: 'Men', ageCategory: 'Senior', weightClass: '88kg', qualifyingTotal: 260 },
       { eventName: 'English Age Group Championships 2027', federation: 'BWL', gender: 'Men', ageCategory: 'U20', weightClass: '94kg', qualifyingTotal: 214, invitationTotal: 289 },
+      { eventName: '2027 Canadian Junior Championships', federation: 'WCH', gender: 'Men', ageCategory: 'Junior', weightClass: '94kg', qualifyingTotal: 180 },
     ],
     intl_rankings: [
       { legacyId: 1, meet: 'Fixture Worlds', ranking: 1, name: 'Intl Fixture', weightClass: '64kg', total: 240, percentA: 104.5, gender: 'Women', ageCategory: 'Senior' },
@@ -293,7 +313,7 @@ async function seededContext() {
   await writeView(
     { db: store.db } as never,
     RESULT_NAMES_VIEW,
-    textChunks(directoryText([LIFTER, SECOND_LIFTER, PROLIFIC, BRITISH_LIFTER, ...NARROW_NAMES].sort())),
+    textChunks(directoryText([LIFTER, SECOND_LIFTER, PROLIFIC, BRITISH_LIFTER, CANADIAN_LIFTER, ...NARROW_NAMES].sort())),
     [],
     { text: true },
   );

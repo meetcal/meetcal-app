@@ -70,6 +70,15 @@ export async function pdfRunLines(bytes: Uint8Array, options: PdfLineOptions = {
   return pages;
 }
 
+const PDF_DATE = /^D:(\d{4})(\d{2})(\d{2})/;
+
+export async function pdfCreationDay(bytes: Uint8Array): Promise<string | null> {
+  const { info } = await (await getDocumentProxy(bytes)).getMetadata();
+  const created = typeof info === 'object' && info !== null && 'CreationDate' in info ? info.CreationDate : undefined;
+  const match = typeof created === 'string' ? PDF_DATE.exec(created) : null;
+  return match ? `${match[1]}-${match[2]}-${match[3]}` : null;
+}
+
 export async function pdfLines(bytes: Uint8Array, options: PdfLineOptions = {}): Promise<string[][]> {
   return (await pdfRunLines(bytes, options)).map((page) => page.map((line) => line.text));
 }

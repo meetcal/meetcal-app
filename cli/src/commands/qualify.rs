@@ -8,7 +8,7 @@ use crate::commands::qual_totals::QualifyingTotal;
 use crate::commands::standards::Standards;
 use crate::types::lifting_results::LiftingResults;
 use crate::utils::athletes::{LifterPick, history};
-use crate::utils::backend::{HIDDEN_FEDERATION, NoArgs, queries, query};
+use crate::utils::backend::{NoArgs, is_hidden_federation, queries, query};
 use crate::utils::bests::{YEAR_BESTS_YEARS, cutoff_date};
 use crate::utils::filters;
 use crate::utils::format::{NO_VALUE, us_date};
@@ -88,7 +88,7 @@ pub(crate) fn class_limit(class: &str) -> f64 {
 
 pub(crate) fn bests_within(rows: &[LiftingResults], cutoff: &str, limit: f64) -> (f64, f64, f64) {
     rows.iter()
-        .filter(|row| !row.federation.eq_ignore_ascii_case(HIDDEN_FEDERATION))
+        .filter(|row| !is_hidden_federation(&row.federation))
         .filter(|row| row.date.as_str() >= cutoff)
         .filter(|row| {
             limit.is_infinite()
@@ -111,15 +111,27 @@ pub(crate) struct Target {
     pub(crate) retired: Option<String>,
 }
 
+fn usa_results(rows: Vec<LiftingResults>) -> Vec<LiftingResults> {
+    rows.into_iter()
+        .filter(|row| !is_hidden_federation(&row.federation))
+        .collect()
+}
+
 pub async fn run(args: QualifyArgs) -> Result<()> {
     let (athlete, standards, totals) = tokio::try_join!(
         history(&args.name, &args.pick),
         query::<Vec<Standards>, _>(queries::STANDARDS, &NoArgs {}),
         query::<Vec<QualifyingTotal>, _>(queries::QUALIFYING_TOTALS, &NoArgs {}),
     )?;
-    let rows = athlete.rows;
-    let Some(latest) = chronological(&rows).last().copied() else {
+    if athlete.rows.is_empty() {
         bail!("No results found for athlete \"{}\"", args.name);
+    }
+    let rows = usa_results(athlete.rows);
+    let Some(latest) = chronological(&rows).last().copied() else {
+        bail!(
+            "\"{}\" has no USA Weightlifting results: qualify checks USAW standards and qualifying totals",
+            args.name
+        );
     };
     let division = Division::parse(&latest.age);
     let target = target(
@@ -485,7 +497,35 @@ mod tests {
     }
 
     #[test]
-    fn british_results_and_impossible_bodyweights_do_not_count() {
+    fn the_latest_division_comes_from_usa_results_and_none_are_left_of_a_canadian_lifter() {
+        use crate::utils::stats::tests::row;
+        let result = |date: &str, age: &str, federation: &str| {
+            let mut lift = row(
+                "Ada",
+                date,
+                "M",
+                age,
+                80.0,
+                [100.0, 0.0, 0.0],
+                [120.0, 0.0, 0.0],
+            );
+            lift.federation = federation.into();
+            lift
+        };
+        let mixed = usa_results(vec![
+            result("2026-01-10", "Junior Men's 81kg", "USAW"),
+            result("2026-06-01", "Senior Men's 89kg", "WCH"),
+            result("2026-07-01", "Senior Men's 96kg", "BWL"),
+        ]);
+        assert_eq!(
+            chronological(&mixed).last().map(|row| row.age.as_str()),
+            Some("Junior Men's 81kg")
+        );
+        assert!(usa_results(vec![result("2026-06-01", "Senior Men's 89kg", "WCH")]).is_empty());
+    }
+
+    #[test]
+    fn hidden_federations_and_impossible_bodyweights_do_not_count() {
         use crate::utils::stats::tests::row;
         let lift = |bw: f64, snatch: f64, cj: f64| {
             row(
@@ -500,8 +540,11 @@ mod tests {
         };
         let mut british = lift(74.0, 110.0, 130.0);
         british.federation = "BWL".into();
+        let mut canadian = lift(74.0, 112.0, 132.0);
+        canadian.federation = "WCH".into();
         let rows = vec![
             british,
+            canadian,
             lift(0.9, 105.0, 125.0),
             lift(0.0, 104.0, 124.0),
             lift(74.5, 90.0, 110.0),
