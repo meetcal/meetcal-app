@@ -269,6 +269,18 @@ export const WCH_EDITIONS: DatedEdition[] = [
     '718b983798d9a84cffaf59c86e6a0eaa15541a68de8b97134e310d859b686365',
   ),
   edition(
+    '2024-08-31',
+    '2024 Summerfest',
+    'https://drive.google.com/uc?export=download&id=14bSqszdcvzdZyah6vctD2TQxmSPTB18G',
+    '805aa436748d685315166d2ac740fa5333c2751f5ce32d34e428454dbee583db',
+  ),
+  edition(
+    '2024-09-28',
+    '2024 Ontario Classics',
+    'https://drive.google.com/uc?export=download&id=1Khui1rwPAC-AVGbkMd7muUA7J6qotUgo',
+    'cf6a9f352212dd25df3a948330e01a2f7c1b6775d051f936405406d25a13c2d9',
+  ),
+  edition(
     '2024-10-05',
     '2024 Ray Hamilton - Bob LeClair',
     'https://dfc25e69-2758-4ddc-9214-ddd525cc4587.filesusr.com/ugd/8c0607_268e0cb649f141f68c36fd307f5de061.pdf',
@@ -451,10 +463,28 @@ export const WCH_EDITIONS: DatedEdition[] = [
   ),
   edition('2026-03-28', '2026 Atlantic Cup', 'https://nsweightlifting.ca/events/', '76605ff86b35b3899005cdc2fa1fe0e441cdb7c32878a04c7714a31210e2b7b2'),
   edition(
+    '2026-03-28',
+    'Classique Sébastien Groulx 2026',
+    'https://www.fedhaltero.qc.ca/Uploads/R____sultats_Classique_S____bastien_Groulx_28_mars_2026.pdf',
+    'e8481fc9b43e549e2174eec48035cd4b571950abe7d5835c43a145d5b6444e18',
+  ),
+  edition(
     '2026-03-29',
     '2026 Jr/Sr Provincials',
     'https://bcweightlifting.ca/event/2026-jr-sr-provincial-championships',
     '6fdbca450deff6d19d5eb249d70fa563d10f745acc1d6ff2e1681a69b09dbc29',
+  ),
+  edition(
+    '2026-04-11',
+    'Tournoi Provincial des Jeunes et Minis Louis-Cyr 2026',
+    'https://www.fedhaltero.qc.ca/Uploads/R____sultats_Louis_Cyr_11_avril_2026.pdf',
+    'aa68cca1e44018f059b9a0be533744859c9f0e7d65b31ac5d3c9eacc4ffd2820',
+  ),
+  edition(
+    '2026-05-02',
+    'Championnat Étudiant et Collégial/Universitaire 2026',
+    'https://www.fedhaltero.qc.ca/Uploads/R____sultats_Champ._____tudiants_FHQ_02_05_2026.pdf',
+    'd8a4262b330b6f784e0a436235561f37006e5b4e6e349c42b08ce4507f52b491',
   ),
   edition(
     '2026-05-17',

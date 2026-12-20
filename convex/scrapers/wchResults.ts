@@ -149,11 +149,12 @@ async function syncPart(ctx: ActionCtx, budget: RunBudget, { file, contentHash, 
     return { stored: false };
   }
   const { eventId, meet, date } = event;
-  const rows = draft.map((row) => ({ ...row, eventId, meet, date }));
+  const snatchRanks = draft.map((row) => row.snatchRank ?? null);
+  const rows = draft.map(({ snatchRank: _rank, ...row }) => ({ ...row, eventId, meet, date }));
   budget.writeOnlyBeforeTheHardStop();
   const results = rows.map((row) => ({ name: row.name, age: row.age }));
   const entry = { url: file.url, source: file.source, status: 'stored' as const, eventId, meet, date, contentHash, results };
-  const batch = { file: entry, rows, ...policy };
+  const batch = { file: entry, rows, snatchRanks, ...policy };
   try {
     await ctx.runMutation(internal.ingest.settleWchResultFile, batch);
   } catch (error) {

@@ -23,6 +23,8 @@ type Column = { field: LiftField; x: number };
 export type Header = {
   names: 'firstLast' | 'lastFirst' | 'full';
   nameX: number;
+  firstNameX?: number;
+  snatchRankX?: number;
   beforeName?: number;
   category?: number;
   body?: number;
@@ -123,8 +125,11 @@ export function headerAt(lines: readonly TableLine[], index: number): Header | n
   if (!total) return null;
   const columns = labels.length ? liftColumns(labels, total) : summaryColumns(context, total);
   if (columns.length === 0) return null;
+  const snatch = columns.find((column) => column.field === 'snatchBest');
+  const cj = columns.find((column) => column.field === 'cj1');
+  const snatchRankX = snatch && cj && labels.find((c) => c.x > snatch.x && c.x < cj.x && /^(?:rank|rang|rg\.?|g)$/i.test(c.text))?.x;
   const nameX = Math.min(last.x, first?.x ?? last.x);
-  const beforeName = line.findLast((cell) => cell.x < nameX && /^(?:sort|tirage|draw|lot|# fed\.)$/i.test(cell.text))?.x;
+  const beforeName = line.findLast((cell) => cell.x < nameX && /^(?:sort|tirage|draw|lot|tas|# fed\.)$/i.test(cell.text))?.x;
   const label = (pattern: RegExp) => candidates.find((cell) => cell.x < (columns[0]?.x ?? total.x) && pattern.test(cell.text));
   const category = label(CATEGORY)?.x;
   const body = label(BODY)?.x;
@@ -132,7 +137,21 @@ export function headerAt(lines: readonly TableLine[], index: number): Header | n
   const born = label(BORN)?.x;
   const team = label(TEAM)?.x;
   const unsigned = last.text.includes('/') || line.some((c) => /^(?:p\.c\.|y o b|male\/female)$/i.test(c.text));
-  return { names: first ? (first.x < last.x ? 'firstLast' : 'lastFirst') : 'full', nameX, beforeName, category, body, sex, born, team, columns, unsigned, pounds: !!label(/\bLBS\b/i) };
+  return {
+    names: first ? (first.x < last.x ? 'firstLast' : 'lastFirst') : 'full',
+    nameX,
+    firstNameX: first?.x,
+    snatchRankX,
+    beforeName,
+    category,
+    body,
+    sex,
+    born,
+    team,
+    columns,
+    unsigned,
+    pounds: !!label(/\bLBS\b/i),
+  };
 }
 
 export function nearestCell(line: TableLine, x: number | undefined, tolerance: number): TableCell | undefined {
@@ -147,6 +166,16 @@ export function nearestCell(line: TableLine, x: number | undefined, tolerance: n
     }
   }
   return best;
+}
+
+export function snatchRank(line: TableLine, header: Header, tolerance: number): number | null {
+  const x = header.snatchRankX;
+  if (x === undefined) return null;
+  const rank = nearestCell(line, x, tolerance);
+  if (!rank || !/^(?:\(\d+\)|\d+)$/.test(rank.text)) return null;
+  const gap = Math.abs(rank.x - x);
+  if (header.columns.some((column) => Math.abs(column.x - rank.x) <= gap)) return null;
+  return Number(rank.text.replace(/[()]/g, ''));
 }
 
 export function alignedHeader(line: TableLine, header: Header, tolerance: number): Header {

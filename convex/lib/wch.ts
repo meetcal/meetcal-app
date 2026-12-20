@@ -1,3 +1,4 @@
+import { genderNamedByWords, type Gender } from './gender';
 import { normalizeName } from './names';
 
 export const WCH_FEDERATION = 'WCH';
@@ -16,13 +17,37 @@ export const wchHyphens = (text: string) => text.replace(/[-\u00ad‐‑]+/g, '-
 
 export const withoutWchNotes = (text: string) =>
   wchHyphens(text)
-    .replace(/^(?:N\/A|à venir|inv\.?)$|\s*-\s*Guest(?: Lifter)?\b|\(\s*(?:Guest(?: Lifter)?|inv(?:it[ée]e?)?\.?|nat\.)\s*\)|(?:^|\s+)Invit[ée]e?$|\bGuest Lifter\b/gi, ' ')
+    .replace(/^(?:N\/A|à venir|inv\.?)$|\s*-\s*Guest(?: Lifter)?\b|\(\s*(?:Guest(?: Lifter)?|inv(?:it[ée]e?)?\.?|nat\.)\s*\)|(?:^|\s+)(?:Inv\.?|Invit[ée]e?)$|\bGuest Lifter\b/gi, ' ')
     .trim();
 
 type Performance = { name: string; bodyWeight?: number | null; snatchBest?: number | null; cjBest?: number | null; total?: number | null };
 
 export function wchPerformanceKey(row: Performance, name = row.name): string {
   return JSON.stringify([normalizeName(name), row.bodyWeight, row.snatchBest, row.cjBest, row.total]);
+}
+
+export function wchPerformanceGroups<T extends Performance>(rows: readonly T[], division: (row: T) => string | null, omitWeight = false): T[][] {
+  const groups = new Map<string, Map<Gender | null, T[]>>();
+  for (const row of rows) {
+    const key = wchPerformanceKey(omitWeight ? { ...row, bodyWeight: null } : row);
+    const byGender = groups.get(key) ?? new Map<Gender | null, T[]>();
+    const gender = genderNamedByWords(division(row)?.toLowerCase() ?? '', 'division');
+    const list = byGender.get(gender) ?? [];
+    list.push(row);
+    byGender.set(gender, list);
+    groups.set(key, byGender);
+  }
+  const result: T[][] = [];
+  for (const groupsByGender of groups.values()) {
+    const lists = [...groupsByGender.values()];
+    if (groupsByGender.has('Men') && groupsByGender.has('Women')) result.push(...lists);
+    else result.push(lists.flat());
+  }
+  return result;
+}
+
+export function contradictsWchBest(best: number, attempts: readonly (number | null | undefined)[]): boolean {
+  return best > 0 && attempts.every((attempt) => attempt != null && attempt !== 0) && !attempts.includes(best);
 }
 
 const FNV_OFFSET = 0x811c9dc5;

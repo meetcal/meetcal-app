@@ -7,7 +7,7 @@ import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { writeHistories } from '../lib/history';
 import { isPlausibleResult } from '../lib/plausible';
-import { WCH_FEDERATION } from '../lib/wch';
+import { contradictsWchBest, WCH_FEDERATION } from '../lib/wch';
 import { normalizeFederation } from '../lib/normalize';
 import { sourceIdOf, sport80FederationArg } from '../lib/sport80Sites';
 import { daysBetween } from '../lib/dates';
@@ -93,9 +93,21 @@ type IncomingResult = Infer<typeof liftingResult>;
 
 const ATTEMPT_NUMBERS = [1, 2, 3] as const;
 
-function keepVerifiedLifts(incoming: IncomingResult, previous: Doc<'lifting_results'>): IncomingResult {
-  const result = { ...incoming, bodyWeight: incoming.bodyWeight ?? previous.bodyWeight };
+type CanadianReplay = { snatchRanks: ReadonlyMap<string, number> };
+
+function verifiedWeight(previous: number | undefined, incoming: number | undefined, guarded: boolean) {
+  if (incoming === undefined) return previous;
+  if (previous === undefined || previous === incoming) return incoming;
+  if (Math.abs(previous - incoming) <= 0.5 && Number.isInteger(previous) !== Number.isInteger(incoming)) return Number.isInteger(previous) ? incoming : previous;
+  if (guarded) throw new Error('conflicting Canadian bodyweights on a guarded replay');
+  return incoming;
+}
+
+function keepVerifiedLifts(incoming: IncomingResult, previous: Doc<'lifting_results'>, replay?: CanadianReplay): IncomingResult {
   const plausible = isPlausibleResult(previous);
+  const guarded = !!replay && plausible;
+  const result = { ...incoming, bodyWeight: verifiedWeight(previous.bodyWeight, incoming.bodyWeight, guarded) };
+  if (guarded && previous.total !== undefined && incoming.total !== previous.total) throw new Error('conflicting partial or complete Canadian totals');
   for (const lift of ['snatch', 'cj'] as const) {
     const bestField = `${lift}Best` as const;
     const priorBest = previous[bestField];
@@ -106,9 +118,22 @@ function keepVerifiedLifts(incoming: IncomingResult, previous: Doc<'lifting_resu
       result[bestField] = priorBest;
     }
     const best = result[bestField];
+    if (guarded && priorBest && best !== priorBest) throw new Error('conflicting partial or complete Canadian best lifts');
+    if (
+      contradictsWchBest(
+        priorBest ?? 0,
+        ATTEMPT_NUMBERS.map((number) => previous[`${lift}${number}`]),
+      )
+    )
+      continue;
     for (const number of ATTEMPT_NUMBERS) {
       const field = `${lift}${number}` as const;
-      if (incoming[field] !== undefined || previous[field] === undefined) continue;
+      if (previous[field] === undefined) continue;
+      if (incoming[field] !== undefined) {
+        const wasRank = field === 'cj1' && replay?.snatchRanks.get(resultKey(incoming)) === Math.abs(previous[field]);
+        if (guarded && previous[field] !== incoming[field] && !wasRank) throw new Error('conflicting Canadian attempts on a guarded replay');
+        continue;
+      }
       if (priorBest !== best) {
         if (!plausible) continue;
         throw new Error('conflicting partial Canadian result would clear a recorded attempt');
@@ -116,12 +141,19 @@ function keepVerifiedLifts(incoming: IncomingResult, previous: Doc<'lifting_resu
       if (previous[field] > (best ?? 0)) continue;
       if (isPlausibleResult({ ...result, [field]: previous[field] })) result[field] = previous[field];
     }
+    if (
+      contradictsWchBest(
+        best ?? 0,
+        ATTEMPT_NUMBERS.map((number) => result[`${lift}${number}`]),
+      )
+    )
+      throw new Error('Canadian attempts contradict the recorded best lift');
   }
   if (!isPlausibleResult(result)) throw new Error('conflicting partial Canadian results cannot be combined');
   return result;
 }
 
-export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], allowShrink = false, hints: WriteHint[] = []) {
+export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], allowShrink = false, hints: WriteHint[] = [], replay?: CanadianReplay) {
   const events = new Map<string, Map<string, Doc<'lifting_results'>[]>>();
   const storedUnder = async (row: (typeof rows)[number]) => {
     let byKey = events.get(row.eventId);
@@ -142,7 +174,7 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], all
     for (const row of rows) {
       const { matches } = await storedUnder(row);
       const stored = matches.length ? pickStored(matches, row.name) : null;
-      const next = stored && row.federation === WCH_FEDERATION ? keepVerifiedLifts(row, stored) : row;
+      const next = stored && row.federation === WCH_FEDERATION ? keepVerifiedLifts(row, stored, replay) : row;
       if (stored) updates.push({ stored, next });
       prepared.push(next);
     }

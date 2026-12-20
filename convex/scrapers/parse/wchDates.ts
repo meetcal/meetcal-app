@@ -15,6 +15,7 @@ export type FoundDate = { date: string; index: number; length: number };
 
 const MONTH_NAME = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?(?![a-z])';
 const THREE_DAYS = new RegExp(`\\b${MONTH_NAME}\\s+(\\d{1,2})/(\\d{1,2})/(\\d{1,2})\\b`, 'i');
+const MONTH_SPAN = new RegExp(`\\b${MONTH_NAME}\\s+(\\d{1,2})\\s*/\\s*(\\d{1,2})\\s*/\\s*((?:19|20)\\d{2})(?!\\d)`, 'i');
 const DAY_OF_MONTH = '(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)';
 const WEEKDAY = '(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,?\\s*)?';
 const ISO_DATE = /(?<!\d)((?:19|20)\d{2})[-/](\d{1,2})[-/](\d{1,2})(?:\/(\d{1,2}))?(?!\d)/;
@@ -27,6 +28,13 @@ const NAMED_DATES = new RegExp(
 const monthNumber = (name: string) => MONTH_NUMBERS[name.slice(0, 3).toLowerCase()] ?? 0;
 
 export function findDate(text: string, yearFor: YearFor): FoundDate | null {
+  const span = MONTH_SPAN.exec(text);
+  if (span) {
+    const [, name = '', first, last, year] = span;
+    if (Number(first) < 1 || Number(last) < Number(first)) return null;
+    const date = isoDate(Number(year), monthNumber(name), Number(last));
+    return date ? { date, index: span.index, length: span[0].length } : null;
+  }
   const iso = ISO_DATE.exec(text);
   if (iso) {
     const [whole, year = '', month = '', day = '', lastDay] = iso;
@@ -98,6 +106,7 @@ export function documentDay(text: string, year: number | null, labelled = false)
   const matches = [...clean.matchAll(ISO)];
   const iso = matches[matches.length - 1];
   if (iso) return validDay(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+  if (MONTH_SPAN.test(clean)) return competitionDate(findDate(clean, () => year)?.date);
   const days = THREE_DAYS.exec(clean);
   if (days && Number(days[3]) === Number(days[2]) + 1 && Number(days[4]) === Number(days[3]) + 1) {
     const datedYear = yearOf(clean) ?? year;

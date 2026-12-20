@@ -5,7 +5,7 @@ import { yearOf } from './wchDates';
 import { verifiedEdition } from './wchEditions';
 import type { ResultFile } from './wchListings';
 import { normalizeName } from '../../lib/names';
-import { WCH_FEDERATION, wchEventId, wchPerformanceKey } from '../../lib/wch';
+import { WCH_FEDERATION, wchEventId, wchPerformanceGroups } from '../../lib/wch';
 import { categoryLabel, type OwlcmsResult, type OwlcmsResults } from './owlcms';
 
 export const RECHECK_DAYS = 21;
@@ -57,7 +57,7 @@ const FILE_NAME_PARTS = /\.(?:xlsx?|pdf)$|\s*\(\d{1,2}\)$|\s\d{4}-\d{2}-\d{2}\s\
 export function meetTitle(title: string): string {
   const named = title.replace(FILE_NAME_PARTS, '').trim();
   let cleaned = (/\s/.test(named) ? named : named.replace(/-+/g, ' ')).replace(/_+/g, ' ').replace(/\s+/g, ' ').trim().replace(RESULTS_PART, '').replace(RESULTS_PREFIX, '');
-  for (let previous = ''; previous !== cleaned; ) {
+  for (let previous = ''; previous !== cleaned;) {
     previous = cleaned;
     cleaned = cleaned
       .replace(FILE_NAME_PARTS, '')
@@ -116,6 +116,7 @@ export type StoredResult = {
   date: string;
   name: string;
   age: string;
+  snatchRank?: number;
   bodyWeight?: number;
   snatch1?: number;
   snatch2?: number;
@@ -142,6 +143,7 @@ function storedResult(result: OwlcmsResult, meet: { eventId: string; meet: strin
     date: meet.date,
     name,
     age,
+    ...(result.snatchRank ? { snatchRank: result.snatchRank } : {}),
     bodyWeight: present(result.bodyWeight),
     snatch1: present(result.snatch1),
     snatch2: present(result.snatch2),
@@ -175,16 +177,10 @@ export function narrowerCategory(candidate: string, current: string): boolean {
 }
 
 export function storedResults(results: readonly OwlcmsResult[], meet: { eventId: string; meet: string; date: string }): StoredResult[] {
-  const rows = new Map<string, StoredResult>();
-  for (const result of results) {
-    const row = storedResult(result, meet);
-    if (row === null) continue;
-    const key = wchPerformanceKey(row);
-    const kept = rows.get(key);
-    if (kept === undefined || narrowerCategory(row.age, kept.age)) rows.set(key, row);
-  }
+  const rows = results.map((result) => storedResult(result, meet)).filter((row) => row !== null);
   const byLifterAndAge = new Map<string, StoredResult>();
-  for (const row of rows.values()) {
+  for (const group of wchPerformanceGroups(rows, (r) => r.age)) {
+    const row = group.reduce((kept, next) => (narrowerCategory(next.age, kept.age) ? next : kept));
     const key = JSON.stringify([normalizeName(row.name), row.age]);
     if (!byLifterAndAge.has(key)) byLifterAndAge.set(key, row);
   }

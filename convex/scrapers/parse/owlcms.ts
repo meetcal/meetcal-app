@@ -1,8 +1,8 @@
 import { genderOfWord } from '../../lib/gender';
 import { normalizeName } from '../../lib/names';
 import { isPlausibleResult } from '../../lib/plausible';
-import { wchPerformanceKey, withoutWchNotes } from '../../lib/wch';
-import { alignedHeader, isNameHeader, headerAt, pdfCells, liftCells, nearestCell, PDF_COLUMN_TOLERANCE, type Header } from './wchColumns';
+import { contradictsWchBest, wchPerformanceGroups, withoutWchNotes } from '../../lib/wch';
+import { alignedHeader, isNameHeader, headerAt, pdfCells, liftCells, nearestCell, snatchRank, PDF_COLUMN_TOLERANCE, type Header } from './wchColumns';
 import { documentDay, printedYear, seasonDate } from './wchDates';
 import { resultPages } from './wchPages';
 import { performance, weight, type Performance } from './wchPerformance';
@@ -18,6 +18,7 @@ export type OwlcmsResult = Performance & {
   bodyWeight: number | null;
   team: string | null;
   born: number | null;
+  snatchRank?: number;
 };
 
 export type OwlcmsResults = { title: string | null; date: string | null; results: OwlcmsResult[] };
@@ -29,7 +30,7 @@ const BIRTH = /^(\d{4})(?:-\d{2}-\d{2})?$|^\d{1,2}\/\d{1,2}\/(\d{4})$/;
 const SESSION_DATE = /(\d{4}-\d{2}-\d{2})\s+\d{1,2}(?::|\s*h\s*)\d{2}/;
 const TITLE_LABEL = /^(?:name|nom|comp[ée]tition)\s*:$/i;
 const DATE_LABEL = /^date\s*:$/i;
-const PRINTED_AT = /\.(?:xlsx?|pdf)|\b(?:printed|imprim[ée]|generated|as of|updated|produced|exported|upload|saved|revised|version|copyright|page|[a-z]+:\/\/)\b/i;
+const PRINTED_AT = /\.(?:xlsx?|pdf)|\b(?:owlcms\s+\d+|printed|imprim[ée]|generated|as of|updated|produced|exported|upload|saved|revised|version|copyright|page|[a-z]+:\/\/)\b/i;
 const HEADER_LINES = 30;
 
 const pdfTableLines = (pages: readonly (readonly PdfLine[])[]): TableLine[] => pages.flatMap((page) => page.map((line) => line.runs.flatMap(pdfCells)));
@@ -113,7 +114,7 @@ function groupWord(group: string | undefined): string {
 }
 
 const CLASS_NUMBER = /^([+>]?\d{2,3}\+?)\s*(?:kg)?\s*(JR|SR|YTH|YOUTH|JUNIOR|SENIOR|J)?$/i;
-const WRITTEN_DIVISION = /^(Youth(?:\/Junior)?|Junior|Senior|Open|Masters?) (Female|Male) (\+?\d{2,3}\+?)\s*kg(?:\s*\((\d{2})[-+–]\d*\))?$/i;
+const WRITTEN_DIVISION = /^(Youth(?:\/Junior)?|Junior|Senior|Open|Masters?) (Female|Male) (\+?\d{2,3}\+?)\s*kg(?:\s*\((\d{2})(\+|[-–]\d{2})\))?$/i;
 const SHORT_GROUP = /^([JS])([MF])\s*(\d{2,3}\+?)\s*(?:kg)?$/i;
 const CLASS_ONLY = /^(\d{2,3}\+?)kg$/;
 const GROUP_MARK = /\s*(?:\([A-Z0-9]\)|\(\d+(?:[.,]\d+)?\)|\sGR\d+)$/i;
@@ -137,7 +138,12 @@ function division(text: string, sex: string, age: string): string | null {
     if (!gender || (sex && gender !== sex)) return null;
     const group = written[1]?.split('/')[0] ?? '';
     const bodyClass = written[3]?.replace(/^\+(\d+)$/, '$1+');
-    if (/^masters?$/i.test(group)) return written[4] ? [gender + written[4], bodyClass].join(' ') : null;
+    if (/^masters?$/i.test(group)) {
+      const start = written[4];
+      const end = written[5];
+      if (!start || !end || (end !== '+' && Number(end.slice(1)) !== Number(start) + 4)) return null;
+      return [gender + start + (end === '+' ? '+' : ''), bodyClass].join(' ');
+    }
     return [group, gender, bodyClass].join(' ');
   }
   const prefix = /^(junior|senior)\//i.exec(text.trim())?.[1];
@@ -168,6 +174,7 @@ function division(text: string, sex: string, age: string): string | null {
 function sectionOf(line: TableLine, section: Section): Section {
   const label = line.map((c) => c.text).join(' ');
   const classMarker = line[0]?.text ?? '';
+  if (/^(?:clubs|results by club)$/i.test(label)) return { sex: '', age: '', category: '' };
   if (line.length === 1 && /^[+>]?\d{2,3}\+?$/.test(classMarker)) return { ...section, category: classMarker };
   if (/^[+>]?\d{2,3}\+?\s*kg$/i.test(classMarker)) return { ...section, category: classMarker };
   if (line.length > 4 && !/^session\b/i.test(label)) return section;
@@ -211,8 +218,8 @@ function nameOf(line: TableLine, header: Header, tolerance: number): string | nu
     ...[header.category, header.sex].filter((x): x is number => x !== undefined && x < header.nameX).map((x) => nearestCell(line, x, tolerance)?.x ?? x),
   );
   const before = line.filter((c) => c.x > start && c.x < limit && !(c.x < header.nameX && /^[CYJS]$/i.test(c.text)) && /\p{L}/u.test(c.text) && !/^[MWF]\d{2}\+?$/i.test(c.text));
-  const names = before
-    .filter((cell) => !sexOf(cell.text) && !(cell.x < header.nameX && ROW_GROUP.test(cell.text)))
+  const parts = before.filter((cell) => !sexOf(cell.text) && !(cell.x < header.nameX && ROW_GROUP.test(cell.text)));
+  const names = parts
     .map((cell) =>
       withoutWchNotes(cell.text)
         .replace(JOINED_GENDER, '')
@@ -229,7 +236,11 @@ function nameOf(line: TableLine, header: Header, tolerance: number): string | nu
     return fullName(names.join(' '));
   }
   if (names.length < 2) return null;
-  if (header.names === 'lastFirst') names.push(names.shift() ?? '');
+  if (header.names === 'lastFirst') {
+    const boundary = (header.nameX + (header.firstNameX ?? header.nameX)) / 2;
+    const split = parts.length === names.length ? parts.findIndex((part) => part.x >= boundary) : 1;
+    names.push(...names.splice(0, Math.max(1, split)));
+  }
   return names.join(' ').replace(/\s+/g, ' ').trim();
 }
 
@@ -237,7 +248,7 @@ function categoryAt(line: TableLine, header: Header, tolerance: number): string 
   const { category, body } = header;
   if (category === undefined) return undefined;
   if (body !== undefined && body > category) {
-    const at = line.findIndex((c) => Math.abs(c.x - category) <= tolerance && /^[MFW](?:[3-9][05]|21)\+?$/i.test(c.text));
+    const at = line.findIndex((c) => Math.abs(c.x - category) <= tolerance && /^[MFW](?:(?:[3-9][05]|21)\+?)?$/i.test(c.text));
     const group = line[at];
     const weightClass = line[at + 1];
     const weighed = line[at + 2];
@@ -283,7 +294,16 @@ function rowAt(line: TableLine, header: Header, tolerance: number, section: Sect
   const birth = BIRTH.exec(nearestCell(line, header.born, tolerance * 2)?.text ?? '');
   const born = birth === null ? null : Number(birth[1] ?? birth[2]);
   const team = nearestCell(line, header.team, tolerance * 2)?.text ?? '';
-  return { name, category, bodyWeight: bodyWeight && bodyWeight > 0 ? bodyWeight : null, team: /\p{L}/u.test(team) ? team : null, born, ...result };
+  const place = snatchRank(line, header, tolerance);
+  return {
+    name,
+    category,
+    bodyWeight: bodyWeight && bodyWeight > 0 ? bodyWeight : null,
+    team: /\p{L}/u.test(team) ? team : null,
+    born,
+    ...(place ? { snatchRank: place } : {}),
+    ...result,
+  };
 }
 
 function headerDay(lines: readonly TableLine[], listingYear: number | null): string | null {
@@ -307,11 +327,14 @@ function meetFacts(lines: readonly TableLine[], listingYear: number | null): Pic
   let labelledDate: string | null = null;
   let lastSession: string | null = null;
   for (const line of lines) {
+    const metadata = PRINTED_AT.test(line.map((cell) => cell.text).join(' '));
     for (const [index, cell] of line.entries()) {
       const next = line[index + 1]?.text ?? null;
       if (title === null && TITLE_LABEL.test(cell.text) && next !== null && !next.endsWith(':')) title = next;
-      if (labelledDate === null && DATE_LABEL.test(cell.text) && next !== null) labelledDate = documentDay(next, listingYear, true);
-      if (PRINTED_AT.test(cell.text)) continue;
+      if (labelledDate === null && DATE_LABEL.test(cell.text) && next !== null && !/\b(?:printed|generated|imprim[ée]|updated|exported)\b/i.test(line[index - 1]?.text ?? '')) {
+        labelledDate = documentDay(next, listingYear, true);
+      }
+      if (metadata) continue;
       const hit = SESSION_DATE.exec(cell.text);
       if (!hit || !/^(?:start time|weigh-in time|session|heure (?:de|du)|début|\d{4}-)/i.test(cell.text)) continue;
       const session = documentDay(hit[1] ?? '', listingYear);
@@ -327,22 +350,13 @@ function meetFacts(lines: readonly TableLine[], listingYear: number | null): Pic
 const ATTEMPT_FIELDS = ['snatch1', 'snatch2', 'snatch3', 'cj1', 'cj2', 'cj3'] as const;
 
 function completeRows(rows: OwlcmsResult[]): OwlcmsResult[] {
-  const weights = new Map<string, number | null>();
-  for (const row of rows) {
-    if (!row.bodyWeight || !row.total) continue;
-    const key = wchPerformanceKey({ ...row, bodyWeight: null });
-    if (!weights.has(key)) weights.set(key, row.bodyWeight);
-    else if (weights.get(key) !== row.bodyWeight) weights.set(key, null);
+  const label = (row: OwlcmsResult) => categoryLabel(row.category);
+  for (const group of wchPerformanceGroups(rows, label, true)) {
+    if (group.length < 2 || !group[0]?.total) continue;
+    const weights = new Set(group.map((row) => row.bodyWeight).filter((value) => value !== null));
+    if (weights.size === 1) for (const row of group) row.bodyWeight ??= [...weights][0] ?? null;
   }
-  const performances = new Map<string, OwlcmsResult[]>();
-  for (const row of rows) {
-    row.bodyWeight ??= weights.get(wchPerformanceKey(row)) ?? null;
-    const key = wchPerformanceKey(row);
-    const group = performances.get(key);
-    if (group) group.push(row);
-    else performances.set(key, [row]);
-  }
-  for (const group of performances.values()) {
+  for (const group of wchPerformanceGroups(rows, label)) {
     const first = group[0];
     if (!first || group.length < 2) continue;
     const merged = { ...first };
@@ -350,7 +364,11 @@ function completeRows(rows: OwlcmsResult[]): OwlcmsResult[] {
       const seen = new Set(group.map((row) => row[field]).filter((value) => value !== null));
       merged[field] = seen.size === 1 ? ([...seen][0] ?? null) : null;
     }
-    if (isPlausibleResult(merged)) {
+    if (
+      isPlausibleResult(merged) &&
+      !contradictsWchBest(merged.snatchBest, [merged.snatch1, merged.snatch2, merged.snatch3]) &&
+      !contradictsWchBest(merged.cjBest, [merged.cj1, merged.cj2, merged.cj3])
+    ) {
       for (const row of group) for (const field of ATTEMPT_FIELDS) row[field] = merged[field];
     }
   }

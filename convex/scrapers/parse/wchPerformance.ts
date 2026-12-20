@@ -1,4 +1,5 @@
 import { isPlausibleResult, totalAddsUp } from '../../lib/plausible';
+import { contradictsWchBest } from '../../lib/wch';
 
 export type LiftField = 'snatch1' | 'snatch2' | 'snatch3' | 'snatchBest' | 'cj1' | 'cj2' | 'cj3' | 'cjBest' | 'total';
 
@@ -70,6 +71,7 @@ export function performance(cells: ReadonlyMap<LiftField, string>, unsigned = fa
   const [snatchBest, cjBest] = pair;
   const kg = (n: number) => (pounds ? Math.round(n * KG_PER_LB * 10) / 10 : n);
   const attempts = (lift: Lift, best: number) => {
+    if (!unsigned && contradictsWchBest(best, lift.attempts)) return [];
     const ambiguous = unsigned || lift.attempts.some((n) => n !== null && n > best);
     return lift.attempts.map((n) => (n === null || n === 0 || (ambiguous && n > 0) ? null : kg(n)));
   };

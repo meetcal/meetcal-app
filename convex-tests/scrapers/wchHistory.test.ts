@@ -6,7 +6,7 @@ import { readLegacyWorkbook } from '../../convex/scrapers/lib/wchLegacyWorkbook'
 import { owlcmsResults, owlcmsXlsxResults, categoryLabel, type TableLine } from '../../convex/scrapers/parse/owlcms';
 import { parseWchArchive, parseOnArchive, parseOnChallenges } from '../../convex/scrapers/parse/wchArchives';
 import { readWchBook, readWchWorkbook } from '../../convex/scrapers/parse/wchBooks';
-import { documentDay, seasonDate } from '../../convex/scrapers/parse/wchDates';
+import { documentDay, findDate, seasonDate } from '../../convex/scrapers/parse/wchDates';
 import { WCH_EDITIONS } from '../../convex/scrapers/parse/wchEditions';
 import type { ResultFile } from '../../convex/scrapers/parse/wchListings';
 import { resultPages } from '../../convex/scrapers/parse/wchPages';
@@ -19,6 +19,62 @@ const tableLine = (columns: number[], cells: Cell[]): TableLine => cells.map((te
 const pageLine = (text: string, y: number): PdfLine => ({ text, y, runs: [{ text, x: 20, end: 50 }] });
 
 describe('historical WCH results', () => {
+  it('uses the explicit month in a two-day slash range in either a listing or a results header', () => {
+    const text = 'Spring Open June 8/9/2024';
+    expect(findDate(text, () => null)).toEqual({ date: '2024-06-09', index: 12, length: 13 });
+    expect(documentDay('April 5/6/2025', null)).toBe('2025-04-06');
+    expect(documentDay('February 28/30/2025', null)).toBeNull();
+    expect(findDate('March 12/11/2025', () => null)).toBeNull();
+  });
+
+  it.each(['Printed:', 'Generated', 'owlcms 66.0.1'])('ignores a timestamp in a different cell from its %s label', (label) => {
+    const footer = [label, '2024-06-05 08:45', ...(label.startsWith('owlcms') ? ['Page 1 of 3'] : [])];
+    const parse = (head: string[][]) => owlcmsXlsxResults([{ name: 'Results', rows: [...head, footer] }]).date;
+    expect(parse([])).toBeNull();
+    expect(parse([['Session F1', 'Start Time:', '2024-06-02 08:30']])).toBe('2024-06-02');
+    expect(parse([['https://example.org/', 'DATE :', '8/20/16']])).toBe('2016-08-20');
+  });
+
+  it('preserves open-ended Masters groups and rejects an unsupported age range', () => {
+    const header = ['Surname', 'Firstname', 'Cat.', 'Snatch', 'CJ', 'Total'];
+    const results = rows([header, ['Lee', 'Ann', 'Masters Female 55kg (70+)', 30, 40, 70], ['Doe', 'Alex', 'Masters Female 55kg (70-79)', 30, 40, 70]]);
+    expect(results.map((row) => row.age)).toEqual(["Masters (70+) Women's 55kg"]);
+  });
+
+  it('keeps separate results and signed attempts for two lifters with identical names, weights and bests in different gender divisions', () => {
+    const results = rows([
+      ['Last Name', 'First Name', 'Cat.', 'B.W.', 1, 2, 3, 'Best', 1, 2, 3, 'Best', 'Total'],
+      ['Lee', 'Alex', 'JR M 55', 54.6, 40, -50, 50, 50, 60, 70, -72, 70, 120],
+      ['Lee', 'Alex', 'SR F 55', 54.6, 45, 50, -52, 50, -65, 65, 70, 70, 120],
+    ]);
+    expect(results.map((r) => [r.age, r.snatch1, r.cj1])).toEqual([
+      ["Junior Men's 55kg", 40, 60],
+      ["Senior Women's 55kg", 45, -65],
+    ]);
+  });
+
+  it('keeps the stated best and total when the only attempt at that best is marked as a miss', () => {
+    const results = rows([
+      ['Last Name', 'First Name', 'Cat.', 'B.W.', 1, 2, 3, 'Best', 'Rank', 1, 2, 3, 'Best', 'Total'],
+      ['Lee', 'Alex', 'SR F 55', 54.6, 40, 45, -50, 50, 1, 65, -70, 70, 70, 120],
+    ]);
+    expect(results[0]).toMatchObject({ snatch1: undefined, snatch2: undefined, snatch3: undefined, snatchBest: 50, snatchRank: 1, cj1: 65, cj2: -70, cj3: 70, total: 120 });
+  });
+
+  it('reads a compound surname and a separated class marker on both versions of a club sheet', () => {
+    const header = tableLine([54, 115, 162, 219, 267, 350, 396, 451], ['MALE/FEMALE', 'Surname', 'FIRSTNAME', 'CAT', 'BWT', 'Snatch', 'CJ', 'Total']);
+    const parsed = owlcmsResults(
+      [
+        header,
+        tableLine([63, 112, 126, 168, 218, 225, 265, 350, 396, 451], ['Female', 'Van', 'Lee', 'Ann', 'F', 55, 54.2, 45, 60, 105]),
+        header,
+        tableLine([63, 107, 168, 218, 265, 350, 396, 451], ['Female', 'Van Lee', 'Ann', 'F 55', 54.2, 45, 60, 105]),
+      ],
+      18,
+    );
+    expect(storedResults(parsed.results, meet)).toEqual([expect.objectContaining({ name: 'Ann Van Lee', age: "Open Women's 55kg", bodyWeight: 54.2, total: 105 })]);
+  });
+
   it('reads legacy BIFF8 cells including signed attempts and uses only the published best lifts in unsigned columns', () => {
     const workbook = utils.book_new();
     const header = ['mem.', 'Lot', 'Name', 'Y o B', 'CLUB', 'Gender', 'CAT', 'BWT', 1, 2, 3, 'Best', 1, 2, 3, 'Best', 'TOTAL', 'RANK'];
@@ -222,8 +278,11 @@ describe('Canadian archives and editions', () => {
       [13, 77, 'Doe', 'Ben (Nat.)', '', 'M 69', 66, 41, 58, 99],
       [14, 78, 'Smith-\u00ad‐Jones', 'Jon (Jay)', '', 'M 69', 66, 42, 58, 100],
       [15, 79, 'Cho', 'Sam', 'INV', 'M 69', 68, 42, 58, 100],
+      [16, 80, 'Fox', 'Kim INV', '', 'F 58', 56, 55, 67, 122],
+      ['AFF.', 'TAS', 'Name', 'Given Name', '', 'Cat.', 'B.W.', 'Snatch', 'C & J', 'Total'],
+      ['MEM', 81, 'Young', 'Eli', '', 'M 69', 65, 40, 58, 98],
     ]);
-    expect(results.map((row) => row.name)).toEqual(['Ann Lee', 'Bea Li', 'Jo Patel', 'Ben Doe', 'Jon (Jay) Smith-Jones', 'Sam Cho']);
+    expect(results.map((row) => row.name)).toEqual(['Ann Lee', 'Bea Li', 'Jo Patel', 'Ben Doe', 'Jon (Jay) Smith-Jones', 'Sam Cho', 'Kim Fox', 'Eli Young']);
   });
 
   it('reads a weigh-in beside a club name but never infers a missing one from a neighbouring class', () => {

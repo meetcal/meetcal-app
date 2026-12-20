@@ -8,7 +8,7 @@ import { readAll } from '../lib/boundedRead';
 import { exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuard';
 import { enoughMatched, MATCH_SAMPLE, MAX_FILE_ATTEMPTS, narrowerCategory, type MatchSample } from '../scrapers/parse/wchResults';
 import { verifiedEdition } from '../scrapers/parse/wchEditions';
-import { WCH_FEDERATION, WCH_ID_PREFIX, wchEventId, wchPerformanceKey, withoutWchNotes } from '../lib/wch';
+import { contradictsWchBest, WCH_FEDERATION, WCH_ID_PREFIX, wchEventId, wchPerformanceKey, withoutWchNotes } from '../lib/wch';
 import { liftingResultsFields, wchResultFileStatus } from '../schema';
 import type { WriteHint } from './hints';
 import { deleteResultRows, eventResultsByKey, resultHints, resultKey, sameResultEntry, writeResults } from './results';
@@ -369,7 +369,8 @@ function validPerformance(row: Incoming): boolean {
   if (row.bodyWeight !== undefined && row.bodyWeight <= 0) return false;
   if (row.snatchBest === undefined || row.cjBest === undefined || row.total === undefined || row.snatchBest < 0 || row.cjBest < 0 || row.total < 0 || !isPlausibleResult(row))
     return false;
-  return Math.max(row.snatch1 ?? 0, row.snatch2 ?? 0, row.snatch3 ?? 0) <= row.snatchBest && Math.max(row.cj1 ?? 0, row.cj2 ?? 0, row.cj3 ?? 0) <= row.cjBest;
+  const valid = (best: number, ...attempts: (number | undefined)[]) => !contradictsWchBest(best, attempts) && attempts.every((value) => value === undefined || value <= best);
+  return valid(row.snatchBest, row.snatch1, row.snatch2, row.snatch3) && valid(row.cjBest, row.cj1, row.cj2, row.cj3);
 }
 
 function checkScan(file: SettledFile, previous: Doc<'wch_result_files'> | null) {
@@ -380,9 +381,28 @@ function checkScan(file: SettledFile, previous: Doc<'wch_result_files'> | null) 
     throw new Error('expected an unparsed Canadian scan with the same source and hash');
 }
 
+function previousRanks(previous: Doc<'wch_result_files'> | null, file: SettledFile, rows: Incoming[], ranks: (number | null)[] | undefined) {
+  const snatchRanks = new Map<string, number>();
+  if (!ranks || !previous || !file.contentHash || previous.contentHash !== file.contentHash) return snatchRanks;
+  if (ranks.length !== rows.length) throw new Error('expected a snatch rank position for each Canadian row');
+  const known = new Set(previous.results.map((key) => resultKey({ ...key, meet: file.meet ?? '' })));
+  for (const [index, row] of rows.entries()) {
+    const rank = ranks[index];
+    if (rank && Number.isInteger(rank) && rank > 0 && known.has(resultKey(row))) snatchRanks.set(resultKey(row), rank);
+  }
+  return snatchRanks;
+}
+
 export const settleWchResultFile = internalMutation({
-  args: { file: settledFile, verifiedScan: v.optional(v.boolean()), allowShrink: v.optional(v.boolean()), preserve: v.optional(v.boolean()), rows: v.optional(v.array(resultRow)) },
-  handler: async (ctx, { file, allowShrink, preserve, rows, verifiedScan }): Promise<{ deleted: number; status: Doc<'wch_result_files'>['status'] }> => {
+  args: {
+    file: settledFile,
+    verifiedScan: v.optional(v.boolean()),
+    allowShrink: v.optional(v.boolean()),
+    preserve: v.optional(v.boolean()),
+    rows: v.optional(v.array(resultRow)),
+    snatchRanks: v.optional(v.array(v.union(v.number(), v.null()))),
+  },
+  handler: async (ctx, { file, allowShrink, preserve, rows, verifiedScan, snatchRanks }): Promise<{ deleted: number; status: Doc<'wch_result_files'>['status'] }> => {
     if (rows) validateRows(file, rows);
     if (preserve && allowShrink) throw new Error('a Canadian backfill cannot prune results');
     const now = Date.now();
@@ -415,7 +435,10 @@ export const settleWchResultFile = internalMutation({
     const next = keep && current ? retainedKeys(current, file) : file;
     const { dropped, refusal } = keep ? { dropped: [], refusal: null } : await shrinkRefusal(ctx, next, current);
     if (!allowShrink && refusal !== null) throw new Error(refusal);
-    if (rows) await writeResults(ctx, rows, allowShrink, hints);
+    if (rows) {
+      const replay = !allowShrink && (preserve || keep || !previous?.results.length) ? { snatchRanks: previousRanks(previous, file, rows, snatchRanks) } : undefined;
+      await writeResults(ctx, rows, allowShrink, hints, replay);
+    }
     const deleted = await deleteDropped(ctx, dropped);
     const settled = { ...next, attempts: 0, error: file.error, checkedAt: now };
     if (previous) await ctx.db.replace(previous._id, { ...settled, firstSeenAt: previous.firstSeenAt });
