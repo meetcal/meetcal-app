@@ -103,6 +103,14 @@ describe('owlcmsResults', () => {
     expect(owlcmsResults(lines, PDF_TOLERANCE).results).toEqual([]);
   });
 
+  it('reads a session date written year, day, month, and ignores one that is no day at all', () => {
+    const header = fixture<TableLine[]>('owlcms-bc-spring-open-2026-lines.json');
+    const dated = (text: string) => owlcmsResults([[{ text, x: 0 }], ...header], PDF_TOLERANCE).date;
+    expect(dated('Start Time: 2019-30-03 09:00')).toBe('2019-03-30');
+    expect(dated('Start Time: 2026-02-30 09:00')).toBeNull();
+    expect(dated('2026-05-15 - 2026-05-17')).toBe('2026-05-17');
+  });
+
   it('keeps one row per lifter and category when a book repeats a lifter', () => {
     const lines = fixture<TableLine[]>('owlcms-bc-spring-open-2026-lines.json');
     expect(owlcmsResults([...lines, ...lines.slice(2)], PDF_TOLERANCE).results).toHaveLength(6);

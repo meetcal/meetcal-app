@@ -65,6 +65,23 @@ export const liftingResultsFields = {
     federation: v.optional(v.string()),
 };
 
+export const wchResultFileStatus = v.union(v.literal('stored'), v.literal('empty'), v.literal('mirror'), v.literal('failed'), v.literal('unreadable'));
+
+export const wchResultFileFields = {
+    url: v.string(),
+    source: v.string(),
+    status: wchResultFileStatus,
+    eventId: v.union(v.string(), v.null()),
+    meet: v.union(v.string(), v.null()),
+    date: v.union(v.string(), v.null()),
+    contentHash: v.union(v.string(), v.null()),
+    results: v.array(v.object({ name: v.string(), age: v.string() })),
+    attempts: v.number(),
+    error: v.optional(v.string()),
+    firstSeenAt: v.number(),
+    checkedAt: v.number(),
+};
+
 export const lifterMatch = v.union(v.literal('history'), v.literal('fit'));
 
 export const lifterLinkFields = {
@@ -426,6 +443,11 @@ export default defineSchema({
     checkedAt: v.number(),
     changedAt: v.number(),
   }).index('by_url', ['url']),
+
+  wch_result_files: defineTable(wchResultFileFields)
+    .index('by_url', ['url'])
+    .index('by_eventId', ['eventId'])
+    .index('by_contentHash', ['contentHash']),
 
   entry_targets: defineTable({
     label: v.string(),

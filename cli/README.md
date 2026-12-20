@@ -330,7 +330,7 @@ Options:
 - `--by`, `-b`: `total` (default), `snatch`, `cj`, `sinclair` or `qpoints`
 - `--year`, `-y`, or `--from` and `--to` (`YYYY-MM-DD`): the range; defaults to the current year
 - `--gender`, `-g`; `--category`, `-a` (`Senior`, `Junior`, `U17`, `U15`, `U13`, `U11`, `Masters 35` …); `--division`, `-d` (text the division contains, e.g. `89kg`); `--federation`, `-f`
-  (`USAW`, `USAMW` or `BWL`; without it, every federation but British Weightlifting, `BWL`). `--by sinclair` and `--by qpoints` need `--gender`: men and women score on separate scales.
+  (`USAW`, `USAMW`, `BWL` or `WCH`; without it, every federation but British Weightlifting, `BWL`, and Weightlifting Canada, `WCH`). `--by sinclair` and `--by qpoints` need `--gender`: men and women score on separate scales.
 - `--wso`, `-w` or `--club`: only athletes registered with it at the meet
 - `--adaptive`: include adaptive results
 - `--limit`, `-n`: rows to show (default 25; at most 500 without `--wso` or `--club`)
@@ -507,25 +507,27 @@ Options:
 
 - `--age`, `-a`: Age group
 - `--gender`, `-g`: `Men` or `Women` (`m`, `f`, `male` and `female` work too)
-- `--federation`, `-f`: `BWL`, `IWF`, `USAW`, `USAMW`, or `UMWF`
+- `--federation`, `-f`: `BWL`, `IWF`, `USAW`, `USAMW`, `UMWF`, or `WCH`
 
 #### `standards`
 
 Search A/B standards for an age group and gender: USAW's A and B standards, or British
 Weightlifting's International Minimum Qualification Standards (at Senior, A is the World
 Championships standard and B the European; below Senior, each age group has one standard, shown
-as A).
+as A), or Weightlifting Canada's team selection levels (A is SR Elite, JR Elite or Youth Elite; B is
+Next Gen, JR 2 or Youth 2).
 
 ```sh
 meetcal standards --age Senior --gender Men
 meetcal standards --age U20 --gender Women --federation BWL
+meetcal standards --age Junior --gender Men --federation WCH
 ```
 
 Options:
 
 - `--age`, `-a`: Age group
 - `--gender`, `-g`: `Men` or `Women` (`m`, `f`, `male` and `female` work too)
-- `--federation`, `-f`: `USAW` (the default) or `BWL`
+- `--federation`, `-f`: `USAW` (the default), `BWL`, or `WCH`
 
 #### `qualifying-totals`
 

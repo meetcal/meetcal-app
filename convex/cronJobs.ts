@@ -44,6 +44,17 @@ export const JOBS: Record<string, Job> = {
     schedule: '25 6 * * *',
     run: { kind: 'sources', runLink: (ctx, pending) => ctx.runAction(internal.scrapers.sport80.run, pending === null ? { federation: 'BWL' } : { federation: 'BWL', continuing: [...pending] }) },
   },
+  'wch-results-bc': {
+    schedule: '55 6 * * *',
+    run: { kind: 'sources', runLink: (ctx, pending) => ctx.runAction(internal.scrapers.wchResults.run, { sources: ['bc'], ...(pending === null ? {} : { only: [...pending] }) }) },
+  },
+  'wch-results': {
+    schedule: '5 7 * * *',
+    run: {
+      kind: 'sources',
+      runLink: (ctx, pending) => ctx.runAction(internal.scrapers.wchResults.run, { sources: ['ab', 'sk', 'mb', 'on', 'qc', 'ns', 'masters'], ...(pending === null ? {} : { only: [...pending] }) }),
+    },
+  },
   'lifters-sport80': { schedule: '45 6 * * *', run: { kind: 'action', fn: internal.scrapers.lifters.run } },
   'wso-records': { schedule: '40 6 * * *', run: { kind: 'sources', runLink: (ctx, pending) => ctx.runAction(internal.scrapers.wsoRecords.run, pending === null ? {} : { only: [...pending] }) } },
   entries: { schedule: '25 7 * * *', run: { kind: 'sources', runLink: (ctx, pending) => ctx.runAction(internal.scrapers.entries.run, pending === null ? {} : { only: [...pending] }) } },

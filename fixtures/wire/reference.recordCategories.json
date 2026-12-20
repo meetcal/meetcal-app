@@ -15,7 +15,8 @@
     {
       "args": {
         "includeFederations": [
-          "BWL"
+          "BWL",
+          "WCH"
         ]
       },
       "hiddenFederations": true,
@@ -28,6 +29,11 @@
         {
           "record_type": "USAW",
           "gender": "Women",
+          "age_category": "Senior"
+        },
+        {
+          "record_type": "WCH",
+          "gender": "Men",
           "age_category": "Senior"
         }
       ]

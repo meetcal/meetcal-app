@@ -8,7 +8,7 @@ use crate::commands::qual_totals::QualifyingTotal;
 use crate::commands::standards::Standards;
 use crate::types::lifting_results::LiftingResults;
 use crate::utils::athletes::{LifterPick, history};
-use crate::utils::backend::{HIDDEN_FEDERATION, NoArgs, queries, query};
+use crate::utils::backend::{NoArgs, is_hidden_federation, queries, query};
 use crate::utils::bests::{YEAR_BESTS_YEARS, cutoff_date};
 use crate::utils::filters;
 use crate::utils::format::{NO_VALUE, us_date};
@@ -88,7 +88,7 @@ pub(crate) fn class_limit(class: &str) -> f64 {
 
 pub(crate) fn bests_within(rows: &[LiftingResults], cutoff: &str, limit: f64) -> (f64, f64, f64) {
     rows.iter()
-        .filter(|row| !row.federation.eq_ignore_ascii_case(HIDDEN_FEDERATION))
+        .filter(|row| !is_hidden_federation(&row.federation))
         .filter(|row| row.date.as_str() >= cutoff)
         .filter(|row| {
             limit.is_infinite()
@@ -485,7 +485,7 @@ mod tests {
     }
 
     #[test]
-    fn british_results_and_impossible_bodyweights_do_not_count() {
+    fn hidden_federations_and_impossible_bodyweights_do_not_count() {
         use crate::utils::stats::tests::row;
         let lift = |bw: f64, snatch: f64, cj: f64| {
             row(
@@ -500,8 +500,11 @@ mod tests {
         };
         let mut british = lift(74.0, 110.0, 130.0);
         british.federation = "BWL".into();
+        let mut canadian = lift(74.0, 112.0, 132.0);
+        canadian.federation = "WCH".into();
         let rows = vec![
             british,
+            canadian,
             lift(0.9, 105.0, 125.0),
             lift(0.0, 104.0, 124.0),
             lift(74.5, 90.0, 110.0),

@@ -133,13 +133,23 @@ function sheetTargets(workbookXml: string, relsXml: string): { name: string; pat
   });
 }
 
-export function readWorkbook(bytes: Uint8Array): Sheet[] {
+function partReader(bytes: Uint8Array): (path: string) => string | undefined {
   const entries = new Map(zipEntries(bytes).map((entry) => [entry.path, entry]));
   const decoder = new TextDecoder();
-  const part = (path: string): string | undefined => {
+  return (path) => {
     const entry = entries.get(path);
     return entry === undefined ? undefined : decoder.decode(unpacked(bytes, entry));
   };
+}
+
+const CREATED = /<dcterms:created\b[^>]*>(\d{4}-\d{2}-\d{2})/;
+
+export function workbookCreatedDay(bytes: Uint8Array): string | null {
+  return CREATED.exec(partReader(bytes)('docProps/core.xml') ?? '')?.[1] ?? null;
+}
+
+export function readWorkbook(bytes: Uint8Array): Sheet[] {
+  const part = partReader(bytes);
   const workbookXml = part('xl/workbook.xml');
   const relsXml = part('xl/_rels/workbook.xml.rels');
   if (workbookXml === undefined || relsXml === undefined) throw new Error('not an xlsx file: no workbook part');

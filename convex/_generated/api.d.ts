@@ -25,6 +25,7 @@ import type * as ingest_reference from "../ingest/reference.js";
 import type * as ingest_results from "../ingest/results.js";
 import type * as ingest_rosters from "../ingest/rosters.js";
 import type * as ingest_shared from "../ingest/shared.js";
+import type * as ingest_wchResults from "../ingest/wchResults.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_attempts from "../lib/attempts.js";
 import type * as lib_base64 from "../lib/base64.js";
@@ -161,6 +162,7 @@ import type * as scrapers_parse_wchListings from "../scrapers/parse/wchListings.
 import type * as scrapers_parse_wchMastersRecords from "../scrapers/parse/wchMastersRecords.js";
 import type * as scrapers_parse_wchQualifyingTotals from "../scrapers/parse/wchQualifyingTotals.js";
 import type * as scrapers_parse_wchRecords from "../scrapers/parse/wchRecords.js";
+import type * as scrapers_parse_wchResults from "../scrapers/parse/wchResults.js";
 import type * as scrapers_parse_wchStandards from "../scrapers/parse/wchStandards.js";
 import type * as scrapers_parse_wso_common from "../scrapers/parse/wso/common.js";
 import type * as scrapers_parse_wso_flat from "../scrapers/parse/wso/flat.js";
@@ -187,52 +189,8 @@ import type * as scrapers_watchedPageState from "../scrapers/watchedPageState.js
 import type * as scrapers_wchListings from "../scrapers/wchListings.js";
 import type * as scrapers_wchQualifyingTotals from "../scrapers/wchQualifyingTotals.js";
 import type * as scrapers_wchRecords from "../scrapers/wchRecords.js";
+import type * as scrapers_wchResults from "../scrapers/wchResults.js";
 import type * as scrapers_wchStandards from "../scrapers/wchStandards.js";
-import type * as scrapers_wsoRecords from "../scrapers/wsoRecords.js";
-import type * as system from "../system.js";
-import type * as users from "../users.js";
-import type * as views from "../views.js";
-import type * as views_builders from "../views/builders.js";
-import type * as views_meetIndex from "../views/meetIndex.js";
-import type * as views_rebuild from "../views/rebuild.js";
-import type * as views_refresh from "../views/refresh.js";
-import type * as views_searchDirectory from "../views/searchDirectory.js";
-import type * as views_shared from "../views/shared.js";
-<<<<<<< HEAD
-import type * as scrapers_parse_wchMastersRecords from "../scrapers/parse/wchMastersRecords.js";
-import type * as scrapers_parse_wchRecords from "../scrapers/parse/wchRecords.js";
-=======
-import type * as scrapers_parse_wchQualifyingTotals from "../scrapers/parse/wchQualifyingTotals.js";
-import type * as scrapers_parse_wchStandards from "../scrapers/parse/wchStandards.js";
->>>>>>> wch-standards
-import type * as scrapers_parse_wso_common from "../scrapers/parse/wso/common.js";
-import type * as scrapers_parse_wso_flat from "../scrapers/parse/wso/flat.js";
-import type * as scrapers_parse_wso_illinois from "../scrapers/parse/wso/illinois.js";
-import type * as scrapers_parse_wso_missouriValley from "../scrapers/parse/wso/missouriValley.js";
-import type * as scrapers_parse_wso_mountainSouth from "../scrapers/parse/wso/mountainSouth.js";
-import type * as scrapers_parse_wso_newEngland from "../scrapers/parse/wso/newEngland.js";
-import type * as scrapers_parse_wso_newJersey from "../scrapers/parse/wso/newJersey.js";
-import type * as scrapers_parse_wso_newYork from "../scrapers/parse/wso/newYork.js";
-import type * as scrapers_parse_wso_ohio from "../scrapers/parse/wso/ohio.js";
-import type * as scrapers_parse_wso_pawv from "../scrapers/parse/wso/pawv.js";
-import type * as scrapers_parse_wso_sideBySide from "../scrapers/parse/wso/sideBySide.js";
-import type * as scrapers_parse_wso_tnky from "../scrapers/parse/wso/tnky.js";
-import type * as scrapers_parse_wso_usawTemplate from "../scrapers/parse/wso/usawTemplate.js";
-import type * as scrapers_queries from "../scrapers/queries.js";
-import type * as scrapers_records from "../scrapers/records.js";
-import type * as scrapers_sport80 from "../scrapers/sport80.js";
-import type * as scrapers_standards from "../scrapers/standards.js";
-import type * as scrapers_umwf from "../scrapers/umwf.js";
-import type * as scrapers_urlwatch from "../scrapers/urlwatch.js";
-import type * as scrapers_usamw from "../scrapers/usamw.js";
-import type * as scrapers_usamwEvents from "../scrapers/usamwEvents.js";
-import type * as scrapers_watchedPageState from "../scrapers/watchedPageState.js";
-<<<<<<< HEAD
-import type * as scrapers_wchRecords from "../scrapers/wchRecords.js";
-=======
-import type * as scrapers_wchQualifyingTotals from "../scrapers/wchQualifyingTotals.js";
-import type * as scrapers_wchStandards from "../scrapers/wchStandards.js";
->>>>>>> wch-standards
 import type * as scrapers_wsoRecords from "../scrapers/wsoRecords.js";
 import type * as system from "../system.js";
 import type * as users from "../users.js";
@@ -268,6 +226,7 @@ declare const fullApi: ApiFromModules<{
   "ingest/results": typeof ingest_results;
   "ingest/rosters": typeof ingest_rosters;
   "ingest/shared": typeof ingest_shared;
+  "ingest/wchResults": typeof ingest_wchResults;
   "lib/access": typeof lib_access;
   "lib/attempts": typeof lib_attempts;
   "lib/base64": typeof lib_base64;
@@ -404,6 +363,7 @@ declare const fullApi: ApiFromModules<{
   "scrapers/parse/wchMastersRecords": typeof scrapers_parse_wchMastersRecords;
   "scrapers/parse/wchQualifyingTotals": typeof scrapers_parse_wchQualifyingTotals;
   "scrapers/parse/wchRecords": typeof scrapers_parse_wchRecords;
+  "scrapers/parse/wchResults": typeof scrapers_parse_wchResults;
   "scrapers/parse/wchStandards": typeof scrapers_parse_wchStandards;
   "scrapers/parse/wso/common": typeof scrapers_parse_wso_common;
   "scrapers/parse/wso/flat": typeof scrapers_parse_wso_flat;
@@ -430,6 +390,7 @@ declare const fullApi: ApiFromModules<{
   "scrapers/wchListings": typeof scrapers_wchListings;
   "scrapers/wchQualifyingTotals": typeof scrapers_wchQualifyingTotals;
   "scrapers/wchRecords": typeof scrapers_wchRecords;
+  "scrapers/wchResults": typeof scrapers_wchResults;
   "scrapers/wchStandards": typeof scrapers_wchStandards;
   "scrapers/wsoRecords": typeof scrapers_wsoRecords;
   system: typeof system;

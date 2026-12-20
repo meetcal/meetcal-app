@@ -139,7 +139,7 @@ function headerFields(cells: readonly TableCell[], bornX: number): { field: Fiel
     }
     if (label.text === '1') lift = lift === null ? 'snatch' : 'cj';
     if (lift === null) continue;
-    const afterThird = columns.at(-1)?.field === `${lift}3`;
+    const afterThird = columns[columns.length - 1]?.field === `${lift}3`;
     if (LIFT_NAME.test(label.text) && !afterThird) continue;
     const field = BEST.test(label.text) || LIFT_NAME.test(label.text) ? `${lift}Best` : `${lift}${label.text}`;
     if (isField(field) && !columns.some((column) => column.field === field)) columns.push({ field, x: label.x });
@@ -178,7 +178,7 @@ function rowAt(line: TableLine, header: Header, tolerance: number): OwlcmsResult
   const bornIndex = line.findIndex((cell, index) => index > categoryIndex && BIRTH.test(cell.text));
   if (bornIndex < 0) return null;
   const texts = line.slice(0, categoryIndex).filter((cell) => decimal(cell.text) === null);
-  const leadingTeam = header.teamBeforeCategory && texts.length >= 3 ? texts.at(-1) : undefined;
+  const leadingTeam = header.teamBeforeCategory && texts.length >= 3 ? texts[texts.length - 1] : undefined;
   const names = leadingTeam === undefined ? texts : texts.slice(0, -1);
   if (names.length === 0) return null;
   const between = line.slice(categoryIndex + 1, bornIndex);
@@ -210,10 +210,23 @@ function rowAt(line: TableLine, header: Header, tolerance: number): OwlcmsResult
   };
 }
 
+function calendarDay(year: string, month: string, day: string): string | null {
+  const [y, m, d] = [Number(year), Number(month), Number(day)];
+  const [first, second] = m > 12 && d <= 12 ? [d, m] : [m, d];
+  const when = new Date(Date.UTC(y, first - 1, second));
+  if (when.getUTCFullYear() !== y || when.getUTCMonth() !== first - 1 || when.getUTCDate() !== second) return null;
+  return when.toISOString().slice(0, 10);
+}
+
+const dayOf = (iso: string | undefined): string | null => {
+  const [year = '', month = '', day = ''] = (iso ?? '').split('-');
+  return calendarDay(year, month, day);
+};
+
 function isoFromSlash(text: string): string | null {
   const match = SLASH_DATE.exec(text.trim());
   if (!match) return null;
-  return `${match[3]}-${(match[1] ?? '').padStart(2, '0')}-${(match[2] ?? '').padStart(2, '0')}`;
+  return calendarDay(match[3] ?? '', match[1] ?? '', match[2] ?? '');
 }
 
 function meetFacts(lines: readonly TableLine[]): { title: string | null; date: string | null } {
@@ -225,10 +238,10 @@ function meetFacts(lines: readonly TableLine[]): { title: string | null; date: s
     for (const [index, cell] of line.entries()) {
       const next = line[index + 1]?.text ?? null;
       if (title === null && TITLE_LABEL.test(cell.text) && next !== null && !next.endsWith(':')) title = next;
-      if (labelledDate === null && DATE_LABEL.test(cell.text) && next !== null) labelledDate = ISO_DATE.test(next) ? next : isoFromSlash(next);
-      rangeEnd ??= DATE_RANGE.exec(cell.text)?.[1] ?? null;
-      const session = SESSION_DATE.exec(cell.text)?.[1];
-      if (session !== undefined && (lastSession === null || session > lastSession)) lastSession = session;
+      if (labelledDate === null && DATE_LABEL.test(cell.text) && next !== null) labelledDate = ISO_DATE.test(next) ? dayOf(next) : isoFromSlash(next);
+      rangeEnd ??= dayOf(DATE_RANGE.exec(cell.text)?.[1]);
+      const session = dayOf(SESSION_DATE.exec(cell.text)?.[1]);
+      if (session !== null && (lastSession === null || session > lastSession)) lastSession = session;
     }
   }
   return { title: title ?? lines.find((line) => line.length > 0)?.[0]?.text ?? null, date: rangeEnd ?? lastSession ?? labelledDate };

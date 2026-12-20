@@ -170,7 +170,8 @@
       "args": {
         "name": "Rhys Fixture",
         "includeFederations": [
-          "BWL"
+          "BWL",
+          "WCH"
         ]
       },
       "hiddenFederations": true,
@@ -202,7 +203,8 @@
         "name": "Rhys Fixture",
         "membership": "bwl-5150",
         "includeFederations": [
-          "BWL"
+          "BWL",
+          "WCH"
         ]
       },
       "hiddenFederations": true,
@@ -214,6 +216,57 @@
           "label": "Age 25 · England · Fixture Lifting Club"
         },
         "json": "[{\"id\":0,\"event_id\":\"bwl-1049\",\"federation\":\"BWL\",\"meet\":\"2026 Wire Fixture British Open\",\"date\":\"2026-05-02\",\"name\":\"Rhys Fixture\",\"age\":\"Men's Senior 94Kg\",\"body_weight\":92.8,\"snatch1\":122,\"snatch2\":-127,\"snatch3\":130,\"snatch_best\":130,\"cj1\":150,\"cj2\":155,\"cj3\":160,\"cj_best\":160,\"total\":290,\"adaptive\":false,\"lifter_id\":\"bwl-150\"}]",
+        "prs": {
+          "set": {
+            "snatch": [],
+            "cj": [],
+            "total": []
+          },
+          "current": {
+            "snatch": 0,
+            "cj": 0,
+            "total": 0
+          }
+        },
+        "year_bests": null
+      }
+    },
+    {
+      "args": {
+        "name": "Maude Fixture"
+      },
+      "body": {
+        "kind": "results",
+        "lifter": null,
+        "json": "[]",
+        "prs": {
+          "set": {
+            "snatch": [],
+            "cj": [],
+            "total": []
+          },
+          "current": {
+            "snatch": null,
+            "cj": null,
+            "total": null
+          }
+        },
+        "year_bests": null
+      }
+    },
+    {
+      "args": {
+        "name": "Maude Fixture",
+        "includeFederations": [
+          "BWL",
+          "WCH"
+        ]
+      },
+      "hiddenFederations": true,
+      "body": {
+        "kind": "results",
+        "lifter": null,
+        "json": "[{\"id\":0,\"event_id\":\"wch-20260613-0a1b2c3d\",\"federation\":\"WCH\",\"meet\":\"2026 Wire Fixture Canadian Open\",\"date\":\"2026-06-13\",\"name\":\"Maude Fixture\",\"age\":\"Senior Men's 94kg\",\"body_weight\":93.1,\"snatch1\":125,\"snatch2\":129,\"snatch3\":-132,\"snatch_best\":129,\"cj1\":155,\"cj2\":-161,\"cj3\":161,\"cj_best\":161,\"total\":290,\"adaptive\":false}]",
         "prs": {
           "set": {
             "snatch": [],

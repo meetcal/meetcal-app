@@ -28,7 +28,8 @@
     {
       "args": {
         "includeFederations": [
-          "BWL"
+          "BWL",
+          "WCH"
         ]
       },
       "hiddenFederations": true,
@@ -59,6 +60,15 @@
           "weight_class": "94kg",
           "qualifying_total": 214,
           "invitation_total": 289
+        },
+        {
+          "federation": "WCH",
+          "event_name": "2027 Canadian Junior Championships",
+          "gender": "Men",
+          "age_category": "Junior",
+          "weight_class": "94kg",
+          "qualifying_total": 180,
+          "invitation_total": null
         }
       ]
     },

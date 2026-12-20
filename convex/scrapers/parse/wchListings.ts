@@ -119,7 +119,8 @@ export function findDate(text: string, yearFor: YearFor): FoundDate | null {
     const date = isoDate(Number(year), Number(month), Number(day));
     return date ? { date, index: numeric.index, length: whole.length } : null;
   }
-  const named = [...text.matchAll(NAMED_DATES)].at(-1);
+  const namedDates = [...text.matchAll(NAMED_DATES)];
+  const named = namedDates[namedDates.length - 1];
   if (!named) return null;
   const [whole, startMonthName = '', startDay = '', endMonthName, endDay, yearText] = named;
   const month = endMonthName ? monthNumber(endMonthName) : monthNumber(startMonthName);
@@ -200,7 +201,10 @@ type LinkInContext = { kind: 'link'; href: string; text: string; before: string 
 
 type Streamed = { kind: 'heading'; text: string } | LinkInContext;
 
-const lastLine = (text: string) => text.split('\n').map(cleanText).filter(Boolean).at(-1) ?? '';
+const lastLine = (text: string) => {
+  const lines = text.split('\n').map(cleanText).filter(Boolean);
+  return lines[lines.length - 1] ?? '';
+};
 
 function linkStream(root: HTMLElement): Streamed[] {
   const stream: Streamed[] = [];
@@ -349,7 +353,7 @@ const MB_SEASON = /((?:19|20)\d{2})\s*-\s*(?:19|20)\d{2}\s+MWA Competition/i;
 
 function mbPageHtml(json: string): string {
   const value: unknown = JSON.parse(json);
-  const page: unknown = Array.isArray(value) ? value.at(0) : undefined;
+  const page: unknown = Array.isArray(value) ? value[0] : undefined;
   const content = isRecord(page) ? page.content : undefined;
   const rendered = isRecord(content) ? content.rendered : undefined;
   if (typeof rendered !== 'string') throw new Error('MWA competition results page has no rendered content');
@@ -431,7 +435,8 @@ function qcLabel(link: LinkInContext): string {
   const own = link.text.replace(/^[✓\s]+/, '');
   const ownLetters = own.toLowerCase().replace(/[^a-z]/g, '');
   if (!QC_LINK_ONLY.test(ownLetters)) return cleanText(own);
-  const lastKeyword = [...link.before.matchAll(QC_LABEL_START)].at(-1)?.index ?? 0;
+  const keywords = [...link.before.matchAll(QC_LABEL_START)];
+  const lastKeyword = keywords[keywords.length - 1]?.index ?? 0;
   return link.before.slice(lastKeyword).replace(/[\s:/]+$/, '');
 }
 
