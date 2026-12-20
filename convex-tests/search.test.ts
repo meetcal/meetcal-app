@@ -1,6 +1,6 @@
 import type { ApiLiftingResult } from '../convex/lib/results';
 import { newestSpelling, newestSpellingByAthlete } from '../convex/lib/names';
-import { exactSearchAnswer, fallbackSearchAnswer, MAX_SEARCH_RESULT_ROWS } from '../convex/results';
+import { exactSearchAnswer, fallbackSearchAnswer, MAX_SEARCH_RESULT_ROWS } from '../convex/lib/nameSearch';
 import { itemAt } from '../convex/lib/json';
 
 function row(name: string, date: string, total = 100): ApiLiftingResult {

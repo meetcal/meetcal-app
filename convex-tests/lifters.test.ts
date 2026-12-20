@@ -245,7 +245,7 @@ describe('Sport80 rankings parsing', () => {
   };
 
   it('reads the athlete id from the row action and the birth year from the age at the lift', () => {
-    expect(lifterSighting(rankingRow)).toEqual({
+    expect(lifterSighting('USAW', rankingRow)).toEqual({
       athleteId: '62652',
       membership: '1076323',
       name: 'Sebastian Stodel',
@@ -258,15 +258,15 @@ describe('Sport80 rankings parsing', () => {
   });
 
   it('skips a row without an athlete id, name or lift date, and an age that cannot be real', () => {
-    expect(lifterSighting({ ...rankingRow, action: [] })).toBeNull();
-    expect(lifterSighting({ ...rankingRow, name: { type: 'unset' } })).toBeNull();
-    expect(lifterSighting({ ...rankingRow, lift_date: { type: 'unset' } })).toBeNull();
-    expect(lifterSighting({ ...rankingRow, lifter_age: 0 })?.birthYear).toBeNull();
-    expect(lifterSighting({ ...rankingRow, gender: 'X' })?.gender).toBeNull();
+    expect(lifterSighting('USAW', { ...rankingRow, action: [] })).toBeNull();
+    expect(lifterSighting('USAW', { ...rankingRow, name: { type: 'unset' } })).toBeNull();
+    expect(lifterSighting('USAW', { ...rankingRow, lift_date: { type: 'unset' } })).toBeNull();
+    expect(lifterSighting('USAW', { ...rankingRow, lifter_age: 0 })?.birthYear).toBeNull();
+    expect(lifterSighting('USAW', { ...rankingRow, gender: 'X' })?.gender).toBeNull();
   });
 
   it('reads an athlete history row by row, each with its own date, as the event tables are read', () => {
-    const rows = formatAthleteResults([
+    const rows = formatAthleteResults('USAW', [
       { meet: '2026 Pan American Junior Championships', date: '2026-10-04', age_category: "Junior Men's 65kg", lifter: 'Sebastian Stodel', 'body_weight_(kg)': 64.9, best_snatch: 109, 'best_c&j': 146, total: 255 },
       { meet: 'Undated', date: { type: 'unset' }, age_category: "Junior Men's 65kg", lifter: 'Sebastian Stodel', total: 200 },
       { meet: 'Bad cell', date: '2026-01-01', age_category: "Junior Men's 65kg", lifter: 'Sebastian Stodel', total: 'abc' },

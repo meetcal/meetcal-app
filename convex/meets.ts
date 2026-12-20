@@ -21,6 +21,7 @@ import {
   resultTitlesOf,
   meetLocalDate,
   narrowSessions,
+  meetPageBudget,
   nextMeetRow,
   packageAthlete,
   packageStaticText,
@@ -51,6 +52,7 @@ import { matchingMeetNames, MAX_MATCHING_WORDS, parseMeetNames } from './lib/mee
 import { MEET_NAMES_VIEW, meetKey, meetSessionKey } from './lib/viewKeys';
 import { readFreshView, readViewJsonAnyAge } from './lib/views';
 import { apiError, requireCountUpTo, requireIsoDate, requireNonEmpty, requireTextList } from './lib/validation';
+import { isShownByDefault } from './lib/federations';
 
 const UPCOMING_WINDOW_MONTHS = 3;
 
@@ -169,12 +171,13 @@ export const namesPage = query({
       throw apiError(400, `limit must be a whole number from 1 to ${MEET_NAMES_PAGE_SIZE}`);
     }
     const meets: { meet: string; date: string | null }[] = [];
+    const budget = meetPageBudget();
     let last = after;
     while (meets.length < pageSize) {
-      const row = await nextMeetRow(ctx, source === 'results' ? 'lifting_results' : 'athletes', last);
-      if (!row || (before !== undefined && row.meet >= before)) {
-        return { json: JSON.stringify(meets), next: null };
-      }
+      const step = await nextMeetRow(ctx, source === 'results' ? 'lifting_results' : 'athletes', { after: last, before }, budget);
+      if (step.kind === 'paused') return { json: JSON.stringify(meets), next: step.after };
+      if (step.kind === 'end') return { json: JSON.stringify(meets), next: null };
+      const { row } = step;
       meets.push({ meet: row.meet, date: 'date' in row ? row.date : null });
       last = row.meet;
     }
@@ -197,7 +200,7 @@ async function meetAttendance(ctx: QueryCtx, meet: string, budget: DocumentBudge
         .take(limit),
     );
     if (page === null) return null;
-    results.push(...page);
+    results.push(...page.filter((row) => isShownByDefault(row.federation)));
   }
   const registrations = await takeWithinBudget(budget, (limit) =>
     ctx.db

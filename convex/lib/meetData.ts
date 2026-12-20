@@ -11,6 +11,8 @@ import { accumulateBests, bestsSince, namedBests, toApiLiftingResult, ZERO_BESTS
 import { compareBytes, compareCollated } from './sort';
 import { liftersAtRows } from './startList';
 import { isMeetTimeZone } from './validation';
+import { HIDDEN_FEDERATIONS, isShownByDefault } from './federations';
+import { INDEX_RANGES_ONE_QUERY_MAY_READ } from './readBudget';
 
 export type ApiMeet = {
   id: string;
@@ -334,28 +336,101 @@ export function narrowSessions(rows: readonly SessionRow[], sessionNumber?: numb
 
 export type MeetRowTable = 'lifting_results' | 'athletes';
 
-export async function nextMeetRow(ctx: QueryCtx, table: MeetRowTable, after: string | null) {
-  if (table === 'lifting_results') {
-    return await ctx.db
+const HIDDEN_IN_INDEX_ORDER = [...HIDDEN_FEDERATIONS].sort(compareBytes);
+
+const SHOWN_BESIDE_HIDDEN_RANGES = HIDDEN_IN_INDEX_ORDER.length + 1;
+
+export const SHOWN_RESULT_RANGES = 1 + SHOWN_BESIDE_HIDDEN_RANGES;
+
+export type MeetPageBudget = { ranges: number };
+
+export const meetPageBudget = (): MeetPageBudget => ({ ranges: INDEX_RANGES_ONE_QUERY_MAY_READ });
+
+export type MeetBounds = { after: string | null; before?: string };
+
+export type MeetRowStep<Row> = { kind: 'row'; row: Row } | { kind: 'end' } | { kind: 'paused'; after: string };
+
+async function shownResultBesideHidden(ctx: QueryCtx, meet: string): Promise<Doc<'lifting_results'> | null> {
+  let after: string | null = null;
+  for (const before of [...HIDDEN_IN_INDEX_ORDER, null]) {
+    const lower = after;
+    const row = await ctx.db
       .query('lifting_results')
-      .withIndex('by_meet', (q) => (after === null ? q : q.gt('meet', after)))
+      .withIndex('by_meet_and_federation', (q) => {
+        const ofMeet = q.eq('meet', meet);
+        const above = lower === null ? ofMeet : ofMeet.gt('federation', lower);
+        return before === null ? above : above.lt('federation', before);
+      })
       .first();
+    if (row !== null) return row;
+    after = before;
   }
-  return await ctx.db
-    .query('athletes')
-    .withIndex('by_meet', (q) => (after === null ? q : q.gt('meet', after)))
+  return null;
+}
+
+export async function shownResultOfMeetWithRanges(ctx: QueryCtx, meet: string): Promise<{ row: Doc<'lifting_results'> | null; ranges: number }> {
+  const first = await ctx.db
+    .query('lifting_results')
+    .withIndex('by_meet', (q) => q.eq('meet', meet))
     .first();
+  if (first === null || isShownByDefault(first.federation)) return { row: first, ranges: 1 };
+  return { row: await shownResultBesideHidden(ctx, meet), ranges: SHOWN_RESULT_RANGES };
+}
+
+export async function shownResultOfMeet(ctx: QueryCtx, meet: string) {
+  return (await shownResultOfMeetWithRanges(ctx, meet)).row;
+}
+
+function pausedAt<Row>(cursor: string | null): MeetRowStep<Row> {
+  if (cursor === null) throw new Error(`a meet page needs at least ${SHOWN_RESULT_RANGES} index ranges to read its first meet`);
+  return { kind: 'paused', after: cursor };
+}
+
+async function nextShownResult(ctx: QueryCtx, { after, before }: MeetBounds, budget: MeetPageBudget): Promise<MeetRowStep<Doc<'lifting_results'>>> {
+  let cursor = after;
+  while (budget.ranges >= SHOWN_RESULT_RANGES) {
+    budget.ranges -= 1;
+    const row = await ctx.db
+      .query('lifting_results')
+      .withIndex('by_meet', (q) => {
+        const above = cursor === null ? q : q.gt('meet', cursor);
+        return before === undefined ? above : above.lt('meet', before);
+      })
+      .first();
+    if (row === null) return { kind: 'end' };
+    if (isShownByDefault(row.federation)) return { kind: 'row', row };
+    budget.ranges -= SHOWN_BESIDE_HIDDEN_RANGES;
+    const shown = await shownResultBesideHidden(ctx, row.meet);
+    if (shown !== null) return { kind: 'row', row: shown };
+    cursor = row.meet;
+  }
+  return pausedAt(cursor);
+}
+
+async function nextAthleteRow(ctx: QueryCtx, { after, before }: MeetBounds, budget: MeetPageBudget): Promise<MeetRowStep<Doc<'athletes'>>> {
+  if (budget.ranges < 1) return pausedAt(after);
+  budget.ranges -= 1;
+  const row = await ctx.db
+    .query('athletes')
+    .withIndex('by_meet', (q) => {
+      const above = after === null ? q : q.gt('meet', after);
+      return before === undefined ? above : above.lt('meet', before);
+    })
+    .first();
+  return row === null ? { kind: 'end' } : { kind: 'row', row };
+}
+
+export async function nextMeetRow(
+  ctx: QueryCtx,
+  table: MeetRowTable,
+  bounds: MeetBounds,
+  budget: MeetPageBudget,
+): Promise<MeetRowStep<Doc<'lifting_results'> | Doc<'athletes'>>> {
+  return table === 'lifting_results' ? await nextShownResult(ctx, bounds, budget) : await nextAthleteRow(ctx, bounds, budget);
 }
 
 export async function meetHasRows(ctx: QueryCtx, table: MeetRowTable, meet: string): Promise<boolean> {
-  if (table === 'lifting_results') {
-    return (
-      (await ctx.db
-        .query('lifting_results')
-        .withIndex('by_meet', (q) => q.eq('meet', meet))
-        .first()) !== null
-    );
-  }
+  if (table === 'lifting_results') return (await shownResultOfMeet(ctx, meet)) !== null;
   return (
     (await ctx.db
       .query('athletes')
@@ -389,7 +464,7 @@ export async function meetResultDocs(ctx: QueryCtx, meet: string): Promise<Doc<'
       ),
     ),
   );
-  return groups.flat();
+  return groups.flat().filter((row) => isShownByDefault(row.federation));
 }
 
 export function byNameThenNewest(a: { name: string; date: string }, b: { name: string; date: string }): number {
@@ -434,7 +509,7 @@ export async function computeTimelines(ctx: QueryCtx, names: readonly string[], 
       ATHLETE_RESULTS_MAX,
       'results of one athlete',
     );
-    return [key, rows.map(timelinePoint)];
+    return [key, rows.filter((row) => isShownByDefault(row.federation)).map(timelinePoint)];
   });
 }
 

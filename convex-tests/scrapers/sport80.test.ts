@@ -147,7 +147,7 @@ describe('Sport80 results sync (port of update_supabase_from_sport80.py)', () =>
   });
 
   it('formats result rows with the Python fallbacks and float conversion', () => {
-    const rows = formatResults('7507', 'DMV', Date.UTC(2026, 8, 20), [
+    const rows = formatResults('USAW', '7507', 'DMV', Date.UTC(2026, 8, 20), [
       { lifter: 'Caleb Goodman', age_category: "Open Men's 95kg", body_weight_kg: '89.1', snatch_lift_1: 120, snatch_lift_2: '130', snatch_lift_3: '-137', best_snatch: 130, cj_lift_1: 160, 'c&j_lift_2': 170, cj_lift_3: 182, 'best_c&j': 182, total: 312 },
       { name: 'No Lifts', age: 'Youth' },
     ]);
@@ -157,8 +157,8 @@ describe('Sport80 results sync (port of update_supabase_from_sport80.py)', () =>
       adaptive: false, federation: 'USAW',
     });
     expect(rows[1]).toMatchObject({ name: 'No Lifts', age: 'Youth', snatch1: null, total: null });
-    expect(formatResults('1', 'M', null, [])).toEqual([]);
-    const mixed = formatResults('1', 'M', null, [{ lifter: 'X', total: 'DNF' }, { lifter: 'Y', total: '100' }]);
+    expect(formatResults('USAW', '1', 'M', null, [])).toEqual([]);
+    const mixed = formatResults('USAW', '1', 'M', null, [{ lifter: 'X', total: 'DNF' }, { lifter: 'Y', total: '100' }]);
     const [bad, good] = [itemAt(mixed, 0), itemAt(mixed, 1)];
     expect(bad.name).toBeNull();
     expect(good).toMatchObject({ name: 'Y', total: 100 });

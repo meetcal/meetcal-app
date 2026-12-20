@@ -4,12 +4,11 @@ use comfy_table::Table;
 
 use chrono::Utc;
 
-use crate::commands::leaderboard::EXCLUDED_FEDERATION;
 use crate::commands::qual_totals::QualifyingTotal;
 use crate::commands::standards::Standards;
 use crate::types::lifting_results::LiftingResults;
 use crate::utils::athletes::{LifterPick, history};
-use crate::utils::backend::{NoArgs, queries, query};
+use crate::utils::backend::{HIDDEN_FEDERATION, NoArgs, queries, query};
 use crate::utils::bests::{YEAR_BESTS_YEARS, cutoff_date};
 use crate::utils::filters;
 use crate::utils::format::{NO_VALUE, us_date};
@@ -89,7 +88,7 @@ pub(crate) fn class_limit(class: &str) -> f64 {
 
 pub(crate) fn bests_within(rows: &[LiftingResults], cutoff: &str, limit: f64) -> (f64, f64, f64) {
     rows.iter()
-        .filter(|row| !row.federation.eq_ignore_ascii_case(EXCLUDED_FEDERATION))
+        .filter(|row| !row.federation.eq_ignore_ascii_case(HIDDEN_FEDERATION))
         .filter(|row| row.date.as_str() >= cutoff)
         .filter(|row| {
             limit.is_infinite()
@@ -289,7 +288,11 @@ pub(crate) fn standards_table(standards: &[Standards], target: &Target, total: f
         }) else {
             continue;
         };
-        for (level, needed) in [("A", standard.standard_a), ("B", standard.standard_b)] {
+        let levels = [("A", Some(standard.standard_a)), ("B", standard.standard_b)];
+        for (level, needed) in levels
+            .into_iter()
+            .filter_map(|(level, needed)| Some((level, needed?)))
+        {
             let (needed, status) = gap_cells(needed, total);
             table.add_row(vec![category.clone(), level.to_string(), needed, status]);
         }
@@ -425,7 +428,7 @@ mod tests {
             gender: "Men".into(),
             weight_class: weight_class.into(),
             standard_a,
-            standard_b: standard_a - 10.0,
+            standard_b: Some(standard_a - 10.0),
         };
         let standards = vec![standard("55kg", 200.0), standard("50kg", 170.0)];
         let json = Report::single("s", standards_table(&standards, &target, 160.0)).to_json();
@@ -437,6 +440,7 @@ mod tests {
             age_category: "U15".into(),
             weight_class: "55kg".into(),
             qualifying_total: 150.0,
+            invitation_total: None,
         }];
         let json = Report::single("t", totals_table(&totals, &target, 160.0)).to_json();
         assert_eq!(
@@ -519,7 +523,7 @@ mod tests {
             gender: "Men".into(),
             weight_class: "+94kg".into(),
             standard_a: 260.0,
-            standard_b: 240.0,
+            standard_b: Some(240.0),
         }];
         let target = Target {
             gender: Gender::Men,
@@ -537,6 +541,7 @@ mod tests {
             age_category: "U17".into(),
             weight_class: "94+kg".into(),
             qualifying_total: 0.0,
+            invitation_total: None,
         }];
         let json = Report::single("t", totals_table(&totals, &target, 250.0)).to_json();
         assert_eq!(json[0]["status"], "No standard");

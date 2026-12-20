@@ -4,6 +4,7 @@ import { internalAction, internalMutation, internalQuery } from './_generated/se
 import { chunks } from './lib/concurrency';
 import { candidateLifters, rowsOfName } from './lib/lifterCandidates';
 import { isSport80Result } from './lib/lifters';
+import { federationOfSiteId, sport80FederationArg } from './lib/sport80Sites';
 import { normalizeName } from './lib/names';
 import { MAX_LINK_NAMES } from './ingest';
 
@@ -30,23 +31,26 @@ export const unlinkedResultsPage = internalQuery({
 });
 
 export const lifterNamesPage = internalQuery({
-  args: { after: v.string() },
-  handler: async (ctx, { after }): Promise<{ names: string[]; done: boolean }> => {
+  args: { after: v.string(), federation: v.optional(sport80FederationArg) },
+  handler: async (ctx, { after, federation }): Promise<{ names: string[]; done: boolean; end: string }> => {
     const entries = await ctx.db
       .query('lifter_names')
       .withIndex('by_nameKey_and_athleteId', (q) => q.gt('nameKey', after))
       .take(LIFTER_NAMES_PAGE_SIZE);
-    const names = [...new Set(entries.map((entry) => entry.nameKey))];
-    if (entries.length < LIFTER_NAMES_PAGE_SIZE) return { names, done: true };
-    if (names.length === 1) throw new Error(`${LIFTER_NAMES_PAGE_SIZE} or more lifters share the name ${JSON.stringify(names[0])}`);
-    return { names: names.slice(0, -1), done: false };
+    const allNames = [...new Set(entries.map((entry) => entry.nameKey))];
+    const wanted = new Set(entries.filter((entry) => federation === undefined || federationOfSiteId(entry.athleteId) === federation).map((entry) => entry.nameKey));
+    const names = (list: readonly string[]) => list.filter((name) => wanted.has(name));
+    if (entries.length < LIFTER_NAMES_PAGE_SIZE) return { names: names(allNames), done: true, end: allNames[allNames.length - 1] ?? after };
+    if (allNames.length === 1) throw new Error(`${LIFTER_NAMES_PAGE_SIZE} or more lifters share the name ${JSON.stringify(allNames[0])}`);
+    const complete = allNames.slice(0, -1);
+    return { names: names(complete), done: false, end: complete[complete.length - 1] ?? after };
   },
 });
 
 export const markSoleLifters = internalAction({
   args: { after: v.optional(v.string()), marked: v.optional(v.number()) },
   handler: async (ctx, { after, marked }): Promise<void> => {
-    const page: { names: string[]; done: boolean } = await ctx.runQuery(internal.lifters.lifterNamesPage, { after: after ?? '' });
+    const page: { names: string[]; done: boolean; end: string } = await ctx.runQuery(internal.lifters.lifterNamesPage, { after: after ?? '' });
     let total = marked ?? 0;
     for (const names of chunks(page.names, MAX_LINK_NAMES)) total += await ctx.runMutation(internal.ingest.markSoleLifterRows, { names });
     const last = page.names[page.names.length - 1];

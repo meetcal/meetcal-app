@@ -16,6 +16,31 @@
           "age_category": "Senior"
         }
       ]
+    },
+    {
+      "args": {
+        "includeFederations": [
+          "BWL"
+        ]
+      },
+      "hiddenFederations": true,
+      "body": [
+        {
+          "event_name": "English Age Group Championships 2027",
+          "gender": "Men",
+          "age_category": "U20"
+        },
+        {
+          "event_name": "National Championships",
+          "gender": "Men",
+          "age_category": "Senior"
+        },
+        {
+          "event_name": "National Championships",
+          "gender": "Women",
+          "age_category": "Senior"
+        }
+      ]
     }
   ]
 }

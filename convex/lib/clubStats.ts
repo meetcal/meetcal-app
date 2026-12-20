@@ -11,6 +11,7 @@ import { bareWeightClass, classNamedIn } from './weightClass';
 import { athleteGenderLabel, normalizeGender } from './normalize';
 import { compareBytes, compareCollated } from './sort';
 import { TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetData';
+import { isShownByDefault } from './federations';
 
 export type StatsRow = {
   key: string;
@@ -199,7 +200,7 @@ async function previousBest(ctx: QueryCtx, key: string, before: string, lifter: 
   );
   let best: number | null = null;
   for (const p of sameLifterRows(previous, lifter)) {
-    if (p.federation === 'BWL' || p.total === undefined || !(p.total > 0)) continue;
+    if (!isShownByDefault(p.federation) || p.total === undefined || !(p.total > 0)) continue;
     best = best === null ? p.total : Math.max(best, p.total);
   }
   return best;

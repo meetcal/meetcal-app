@@ -5,6 +5,7 @@ import { isPlausibleResult, LEADERBOARD_GUARD, totalAddsUp } from './plausible';
 import type { ApiLiftingResult } from './results';
 import { compareBytes } from './sort';
 import { apiError, isValidIsoDate, requireCountUpTo } from './validation';
+import { isShownByDefault } from './federations';
 
 export type LeaderboardMetric = 'total' | 'snatch' | 'cj' | 'sinclair' | 'qpoints';
 
@@ -12,7 +13,6 @@ export const DEFAULT_LEADERBOARD_LIMIT = 50;
 export const MAX_LEADERBOARD_LIMIT = 500;
 export const MAX_LEADERBOARD_YEARS = 5;
 
-export const EXCLUDED_FEDERATION = 'BWL';
 
 export const SINCLAIR_MEN = [0.722762521, 193.609] as const;
 export const SINCLAIR_WOMEN = [0.787004341, 153.757] as const;
@@ -205,6 +205,9 @@ export type LeaderboardFilters = {
   adaptive?: boolean;
 };
 
+export const isAskedFederation = (filters: LeaderboardFilters, federation: string): boolean =>
+  filters.federation !== undefined && asciiLower(federation) === asciiLower(filters.federation.trim());
+
 export function keeps(filters: LeaderboardFilters, row: RankedFields): boolean {
   const division = parseDivision(row.age);
   if (!filters.adaptive && row.adaptive) return false;
@@ -214,8 +217,8 @@ export function keeps(filters: LeaderboardFilters, row: RankedFields): boolean {
     if (division.category === null || asciiLower(division.category) !== wanted) return false;
   }
   if (filters.division !== undefined && !row.age.toLowerCase().includes(filters.division.trim().toLowerCase())) return false;
-  if (filters.federation !== undefined) return asciiLower(row.federation) === asciiLower(filters.federation.trim());
-  return asciiLower(row.federation) !== asciiLower(EXCLUDED_FEDERATION);
+  if (filters.federation !== undefined) return isAskedFederation(filters, row.federation);
+  return isShownByDefault(row.federation);
 }
 
 export type Candidate = { row: RankedFields; value: number };

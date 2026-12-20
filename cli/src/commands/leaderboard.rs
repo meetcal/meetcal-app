@@ -12,7 +12,7 @@ use crate::commands::group_wrapped::{
 };
 use crate::commands::wrapped::current_year;
 use crate::types::lifting_results::LiftingResults;
-use crate::utils::backend::{functions, premium_action};
+use crate::utils::backend::{HIDDEN_FEDERATION, functions, premium_action};
 use crate::utils::filters::{category, parse_date, plus_years, unknown_federation, year_range};
 use crate::utils::format::{display_body_weight, us_date};
 use crate::utils::lifters::counted_key;
@@ -181,7 +181,7 @@ impl Filters {
                 .is_none_or(|text| row.age.to_lowercase().contains(&text.trim().to_lowercase()))
             && match self.federation.as_deref() {
                 Some(federation) => row.federation.eq_ignore_ascii_case(federation.trim()),
-                None => !row.federation.eq_ignore_ascii_case(EXCLUDED_FEDERATION),
+                None => !row.federation.eq_ignore_ascii_case(HIDDEN_FEDERATION),
             }
     }
 
@@ -203,8 +203,6 @@ impl Filters {
         }
     }
 }
-
-pub(crate) const EXCLUDED_FEDERATION: &str = "BWL";
 
 pub(crate) fn rank<'a>(
     rows: &'a [LiftingResults],
@@ -359,7 +357,7 @@ pub async fn run(args: LeaderboardArgs) -> Result<()> {
     };
     let scope = match &args.federation {
         Some(federation) => format!("{scope}, federation {}", federation.trim()),
-        None => format!("{scope}, {EXCLUDED_FEDERATION} results left out"),
+        None => format!("{scope}, {HIDDEN_FEDERATION} results left out"),
     };
 
     if let Some(error) = unknown_federation(

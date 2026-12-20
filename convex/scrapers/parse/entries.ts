@@ -1,7 +1,8 @@
 import { placeholderMemberId } from '../../lib/memberIds';
 import { isRecord, kindOf, rowCount } from '../../lib/json';
+import { SPORT80_SITES } from '../../lib/sport80Sites';
 
-export const SPORT80 = 'https://usaweightlifting.sport80.com';
+export const SPORT80 = SPORT80_SITES.USAW.origin;
 
 const ENTRIES_PAGE = /\/public\/events\/(\d+)\/entries\/(\d+)/;
 

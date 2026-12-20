@@ -1,4 +1,4 @@
-import { isListOf, isNumber, isPairOf, isRecord, isString, isStringList, parsedAs, itemAt } from './lib/json';
+import { isListOf, isPairOf, isRecord, isString, isStringList, parsedAs, itemAt } from './lib/json';
 import { MEMBER_REGISTRATIONS_MAX, STANDARDS_MAX, readAll } from './lib/boundedRead';
 import { v } from 'convex/values';
 import { checkPass, premiumQuery, premiumRead } from './lib/access';
@@ -6,9 +6,8 @@ import { chunks, mapLimited } from './lib/concurrency';
 import { revalidated, revalidatedText } from './lib/etag';
 import { action, internalQuery, query, type QueryCtx } from './_generated/server';
 import { internal } from './_generated/api';
-import { nameMatcher, queryBigrams, searchDirectory } from './lib/directory';
-import { latestMeetBests, readHistories, readSummaries, type Mark, type Summary } from './lib/history';
-import { addBests, type Candidate, checkLeaderboardArgs, fromCompactRow, type LeaderboardRow, leaderboardRow, monthSlices, parseCompactRows, pruneBests, rankBests, toCompactRow, readCompactRow } from './lib/leaderboard';
+import { latestMeetBests, readSummaries, type Mark, type Summary } from './lib/history';
+import { addBests, type Candidate, checkLeaderboardArgs, fromCompactRow, isAskedFederation, type LeaderboardRow, leaderboardRow, monthSlices, parseCompactRows, pruneBests, rankBests, toCompactRow, readCompactRow } from './lib/leaderboard';
 import { soleLifter } from './lib/lifterKeys';
 import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, rankAll, standardTables } from './lib/elite';
 import { byNameThenNewest, computeMeetResults, meetResultTitles } from './lib/meetData';
@@ -40,9 +39,12 @@ import {
   type YearBests,
 } from './lib/results';
 import { compareBytes } from './lib/sort';
+import { datedSearch, readShownHistories, suggestedNames, type Histories, type SearchAnswer } from './lib/nameSearch';
+import { DEFAULT_FEDERATION, federationFilter, federationOfRow, includeFederationsArg, includesAllHidden, isShownByDefault } from './lib/federations';
+import { federationOfSiteId } from './lib/sport80Sites';
 import { selectWrapped, type WrappedAnswer } from './lib/wrapped';
-import { meetKey, RESULT_NAMES_VIEW, SEARCH_SHARD_SIZES_VIEW, searchShardKey } from './lib/viewKeys';
-import { readFreshView, readViewJsonAnyAge, readViewTextAnyAge } from './lib/views';
+import { meetKey } from './lib/viewKeys';
+import { readFreshView } from './lib/views';
 import { apiError, requireIsoDate, requireNameList, requireNonEmpty, requirePresentIsoDate, requireTextList } from './lib/validation';
 
 export const MAX_LIMIT_PER_NAME = 200;
@@ -108,7 +110,7 @@ export const leaderboard = action({
     await mapLimited(slices, LEADERBOARD_CONCURRENCY, readSlice);
     return {
       rows: rankBests(best.values(), limit).map(leaderboardRow),
-      federations: [...federations].filter((federation) => federation.trim() !== '').sort(compareBytes),
+      federations: [...federations].filter((federation) => federation.trim() !== '' && (isShownByDefault(federation) || isAskedFederation(filters, federation))).sort(compareBytes),
     };
   },
 });
@@ -182,7 +184,7 @@ const isEliteNameResults = (value: unknown): value is EliteNameResults =>
 export const eliteResults = internalQuery({
   args: { keys: v.array(v.string()), from: v.string(), to: v.string() },
   handler: async (ctx, { keys, from, to }): Promise<string> => {
-    const histories = await readHistories(ctx, keys);
+    const histories = await readShownHistories(ctx, keys, isShownByDefault);
     const pairs = [...histories].map(([key, rows]): [string, EliteNameResults] => [
       key,
       {
@@ -198,7 +200,9 @@ export const eliteResults = internalQuery({
 export const eliteStandards = internalQuery({
   args: {},
   handler: async (ctx): Promise<EliteStandard[]> =>
-    (await readAll(ctx.db.query('standards'), STANDARDS_MAX, 'standards')).map(({ ageCategory, gender, weightClass, standardA }) => ({ ageCategory, gender, weightClass, standardA })),
+    (await readAll(ctx.db.query('standards'), STANDARDS_MAX, 'standards'))
+      .filter((row) => federationOfRow(row.federation) === DEFAULT_FEDERATION)
+      .map(({ ageCategory, gender, weightClass, standardA }) => ({ ageCategory, gender, weightClass, standardA })),
 });
 
 
@@ -297,7 +301,7 @@ async function resultRowsOfTitles(ctx: QueryCtx, titles: readonly string[], budg
         .withIndex('by_meet', (q) => q.eq('meet', title))
         .take(limit),
     );
-    rows.push(...docs.map(toApiLiftingResult));
+    rows.push(...docs.filter((doc) => isShownByDefault(doc.federation)).map(toApiLiftingResult));
   }
   return rows;
 }
@@ -358,8 +362,6 @@ function since(history: readonly ApiLiftingResult[], cutoff: string): ApiLifting
   }
   return rows;
 }
-
-type Histories = Map<string, ApiLiftingResult[]>;
 
 export function answerByNames(histories: Histories, latestOnly: boolean, limit: number | undefined): string {
   const rows: ApiLiftingResult[] = [];
@@ -425,7 +427,7 @@ export const byNames = premiumQuery('results:byNames', {
     checkLimit(args.limitPerName);
     const keys = distinctNameKeys(names);
     if (args.latestOnly) return { json: answerLatest(await readSummaries(ctx, keys), args.limitPerName) };
-    return { json: answerByNames(await readHistories(ctx, keys), false, args.limitPerName) };
+    return { json: answerByNames(await readShownHistories(ctx, keys, isShownByDefault), false, args.limitPerName) };
   },
 });
 
@@ -435,7 +437,7 @@ export const recent = premiumQuery('results:recent', {
     const names = cleanNameList(args.names);
     requireNameList(names);
     const cutoff = requirePresentIsoDate('cutoff_date', args.cutoffDate);
-    return { json: answerRecent(await readHistories(ctx, distinctNameKeys(names)), cutoff) };
+    return { json: answerRecent(await readShownHistories(ctx, distinctNameKeys(names), isShownByDefault), cutoff) };
   },
 });
 
@@ -468,13 +470,16 @@ export const athlete = premiumQuery('results:athlete', {
     membership: v.optional(v.string()),
     other: v.optional(v.boolean()),
     cutoffDate: v.optional(v.string()),
+    includeFederations: includeFederationsArg,
   },
   handler: async (ctx, args): Promise<AthleteAnswer> => {
     requireNonEmpty('name', args.name);
     requireIsoDate('cutoff_date', args.cutoffDate);
+    const shown = federationFilter(args.includeFederations);
     const year = new Date(Date.now()).getUTCFullYear();
     const nameKey = normalizeName(args.name);
     const lifterAnswer = async (athleteId: string) => {
+      if (!shown(federationOfSiteId(athleteId))) throw apiError(404, `no lifter ${athleteId} among the federations asked for`);
       const [lifter, rows] = await Promise.all([lifterById(ctx, athleteId), rowsOfLifter(ctx, athleteId, [nameKey])]);
       return athleteResults(lifterCard(athleteId, lifter, rows, year), rows, args.cutoffDate);
     };
@@ -482,10 +487,10 @@ export const athlete = premiumQuery('results:athlete', {
       requireNonEmpty('lifter', args.lifter);
       return await lifterAnswer(args.lifter);
     }
-    const history = (await readHistories(ctx, [nameKey])).get(nameKey) ?? [];
+    const history = (await readShownHistories(ctx, [nameKey], shown)).get(nameKey) ?? [];
     if (args.other === true) return athleteResults(null, history.filter(unlinked), args.cutoffDate);
     const member = args.membership === undefined ? null : await lifterOfMembership(ctx, args.membership);
-    if (member !== null) return await lifterAnswer(member);
+    if (member !== null && shown(federationOfSiteId(member))) return await lifterAnswer(member);
     const byLifter = rowsByLifter(history);
     const otherResults = history.filter(unlinked).length;
     const [only] = byLifter.keys();
@@ -498,135 +503,29 @@ export const athlete = premiumQuery('results:athlete', {
   },
 });
 
-export const MAX_SEARCH_RESULT_ROWS = 600;
-const MAX_SEARCH_SUGGESTIONS = 8;
-const MAX_FALLBACK_NAMES = 1000;
-
-async function directory(ctx: QueryCtx): Promise<string> {
-  const text = await readViewTextAnyAge(ctx, RESULT_NAMES_VIEW);
-  if (text === null) throw apiError(503, 'search directory is not built yet');
-  return text;
-}
-
-async function searchText(ctx: QueryCtx, query: string): Promise<string> {
-  const bigrams = queryBigrams(query);
-  if (bigrams) {
-    const sizesText = await readViewJsonAnyAge(ctx, SEARCH_SHARD_SIZES_VIEW);
-    if (sizesText !== null) {
-      const sizes = new Map(parsedAs(sizesText, isListOf(isPairOf(isString, isNumber)), 'the search shard sizes'));
-      let rarest: string | null = null;
-      for (const bigram of bigrams) {
-        const size = sizes.get(bigram) ?? 0;
-        if (size === 0) return '';
-        if (rarest === null || size < (sizes.get(rarest) ?? 0)) rarest = bigram;
-      }
-      if (rarest !== null) {
-        const shard = await readViewTextAnyAge(ctx, searchShardKey(rarest));
-        if (shard !== null) return shard;
-      }
-    }
-  }
-  return await directory(ctx);
-}
-
-function inRange(history: readonly ApiLiftingResult[], start: string, end: string): ApiLiftingResult[] {
-  return history.filter((row) => row.date >= start && row.date <= end).reverse();
-}
-
-export type SearchAnswer = {
-  matched_name: string | null;
-  suggestions: string[];
-  results: ApiLiftingResult[];
-  truncated: boolean;
-};
-
-function mostRecent(rows: ApiLiftingResult[]): { results: ApiLiftingResult[]; truncated: boolean } {
-  if (rows.length <= MAX_SEARCH_RESULT_ROWS) return { results: rows, truncated: false };
-  return { results: rows.slice(rows.length - MAX_SEARCH_RESULT_ROWS), truncated: true };
-}
-
-export function exactSearchAnswer(
-  history: readonly ApiLiftingResult[],
-  start: string,
-  end: string,
-): SearchAnswer | null {
-  const rows = inRange(history, start, end);
-  const matchedName = newestSpelling(rows);
-  if (matchedName === null) return null;
-  return { matched_name: matchedName, suggestions: [], ...mostRecent(rows) };
-}
-
-export function fallbackSearchAnswer(
-  query: string,
-  matched: readonly string[],
-  histories: Histories,
-  start: string,
-  end: string,
-): SearchAnswer {
-  const matches = nameMatcher(query);
-  const rows: ApiLiftingResult[] = [];
-  for (const history of histories.values()) {
-    for (const row of inRange(history, start, end)) {
-      if (matches(row.name)) rows.push(row);
-    }
-  }
-  rows.sort((a, b) => compareBytes(a.date, b.date));
-  const { results, truncated } = mostRecent(rows);
-  return {
-    matched_name: null,
-    suggestions: matched.slice(0, MAX_SEARCH_SUGGESTIONS),
-    results,
-    truncated: truncated || matched.length >= MAX_FALLBACK_NAMES,
-  };
-}
-
 export const search = query({
   args: {
     query: v.string(),
     startDate: v.optional(v.string()),
     endDate: v.optional(v.string()),
     pass: v.optional(v.string()),
+    includeFederations: includeFederationsArg,
   },
   handler: async (ctx, args): Promise<SearchAnswer> => {
     requireNonEmpty('query', args.query);
     requireIsoDate('start_date', args.startDate);
     requireIsoDate('end_date', args.endDate);
-    const matchingNames = async (limit: number) => searchDirectory(await searchText(ctx, args.query), args.query, limit);
+    const shown = federationFilter(args.includeFederations);
+    const showsHidden = includesAllHidden(args.includeFederations);
 
     if (args.startDate === undefined || args.endDate === undefined) {
-      return { matched_name: null, suggestions: await matchingNames(MAX_SEARCH_SUGGESTIONS), results: [], truncated: false };
+      return { matched_name: null, suggestions: await suggestedNames(ctx, args.query, showsHidden), results: [], truncated: false };
     }
     await premiumRead(ctx, 'results:search', args.pass);
     if (args.endDate < args.startDate) throw apiError(400, 'end_date must not be before start_date');
-    return await datedSearch(ctx, args.query, args.startDate, args.endDate);
+    return await datedSearch(ctx, args.query, args.startDate, args.endDate, { shown, showsHidden });
   },
 });
-
-async function datedSearch(
-  ctx: QueryCtx,
-  query: string,
-  start: string,
-  end: string,
-  {
-    exactOnly = false,
-    fallbackNames = MAX_FALLBACK_NAMES,
-    fallbackForKnownName = true,
-  }: { exactOnly?: boolean; fallbackNames?: number; fallbackForKnownName?: boolean } = {},
-): Promise<SearchAnswer> {
-  const exactKey = normalizeName(query);
-  const history = (await readHistories(ctx, [exactKey])).get(exactKey) ?? [];
-  const exact = exactSearchAnswer(history, start, end);
-  if (exact) return exact;
-  if (exactOnly || (!fallbackForKnownName && history.length > 0)) {
-    const suggestions = searchDirectory(await searchText(ctx, query), query, MAX_SEARCH_SUGGESTIONS);
-    return { matched_name: null, suggestions, results: [], truncated: false };
-  }
-  const matched = searchDirectory(await searchText(ctx, query), query, fallbackNames);
-  if (fallbackNames < MAX_FALLBACK_NAMES && matched.length >= fallbackNames) {
-    return { matched_name: null, suggestions: matched.slice(0, MAX_SEARCH_SUGGESTIONS), results: [], truncated: true };
-  }
-  return fallbackSearchAnswer(query, matched, await readHistories(ctx, distinctNameKeys(matched)), start, end);
-}
 
 export const WRAPPED_YEARS = { first: 1900, last: 2100 } as const;
 export const WRAPPED_FALLBACK_NAMES = 100;

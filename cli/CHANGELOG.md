@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `standards --federation BWL` shows British Weightlifting's International Minimum Qualification
+  Standards; `standards` without `--federation` still shows USAW's.
+- `qualifying-totals` shows an event's invitation totals beside its qualifying totals when it has
+  them, and its suggestions include British Weightlifting's events.
+
+### Changed
+
+- Athlete lookups and name suggestions keep British Weightlifting (`BWL`) results, which MeetCal's
+  servers now leave out unless a client asks for them.
+
 ## 4.0.2
 
 ### Fixed

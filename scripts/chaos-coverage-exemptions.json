@@ -42,6 +42,7 @@
   "migrations:dedupeLiftingResults": "No chaos suite drives it yet",
   "migrations:dedupeSavedSessions": "No chaos suite drives it yet",
   "migrations:deleteUnmaintainedWsoRecords": "No chaos suite drives it yet",
+  "migrations:namespaceBwlResults": "A one-time migration of the BWL rows stored before the bwl- prefix; convex-tests/namespaceBwlResults.test.ts covers it",
   "migrations:normalizeAthleteGenders": "No chaos suite drives it yet",
   "migrations:normalizeReferenceCasing": "No chaos suite drives it yet",
   "migrations:padMeetDates": "No chaos suite drives it yet",

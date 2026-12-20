@@ -25,6 +25,24 @@ describe('urlwatch', () => {
     expect(WATCHED_PAGES.filter((page) => page.url.includes('usaweightlifting.org')).map((page) => page.pdfLinks)).toEqual([true, true]);
   });
 
+  it("watches the athlete information of BWL's British and age group championships, so their qualification documents show in the diff", () => {
+    const bwl = WATCHED_PAGES.filter((page) => page.url.includes('britishweightlifting.org'));
+    expect(bwl.map((page) => [page.url, page.selector, page.pdfLinks])).toEqual([
+      ['https://britishweightlifting.org/british-championships/', '.bwl-ai', true],
+      ['https://britishweightlifting.org/age-group-championships/', '.bwl-ai', true],
+    ]);
+    const html = `<section class="bwl-ehero"><span>0 Days 0 Hours</span><a href="/2026-results.pdf">Results</a></section>
+      <section class="bwl-ai alignfull"><h2>Athlete information</h2><p>Competitor information will be available closer to the event.</p>
+      <p><a href="https://britishweightlifting.org/wp-content/uploads/2027/01/2027-british-championships-qualification.pdf">Qualification</a></p></section>
+      <section class="bwl-results"><a href="/2025-results.pdf">2025 Results</a></section>`;
+    expect(pageText(html, '.bwl-ai', { pdfLinks: true }).split('\n')).toEqual([
+      'Athlete information',
+      'Competitor information will be available closer to the event.',
+      'Qualification',
+      'PDF: https://britishweightlifting.org/wp-content/uploads/2027/01/2027-british-championships-qualification.pdf',
+    ]);
+  });
+
   it('diffs line by line with three lines of context, removals first', () => {
     const before = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'].join('\n');
     const after = ['a', 'b', 'c', 'D', 'e', 'f', 'g', 'h', 'i', 'j', 'k'].join('\n');

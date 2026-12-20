@@ -38,6 +38,30 @@
           "total_by": null
         }
       ]
+    },
+    {
+      "args": {
+        "federation": "BWL"
+      },
+      "hiddenFederations": true,
+      "body": [
+        {
+          "age_category": "Senior",
+          "cj_record": 200,
+          "snatch_record": 160,
+          "total_record": 355,
+          "weight_class": "94kg",
+          "gender": "Men",
+          "record_type": "BWL",
+          "snatch_by": null,
+          "cj_by": null,
+          "total_by": {
+            "name": "Standard",
+            "date": null,
+            "location": null
+          }
+        }
+      ]
     }
   ]
 }
