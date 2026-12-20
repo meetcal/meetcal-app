@@ -141,12 +141,29 @@ function storedResult(result: OwlcmsResult, meet: { eventId: string; meet: strin
   };
 }
 
+const NARROWEST_FIRST = ['Masters', 'Under 10', 'Under 11', 'Under 13', 'Under 15', 'Under 17', 'Junior', 'Under 23', 'Senior', 'Open'];
+
+const breadth = (age: string) => {
+  const index = NARROWEST_FIRST.findIndex((group) => age.startsWith(`${group} `));
+  return index < 0 ? NARROWEST_FIRST.length : index;
+};
+
+const performanceKey = (row: StoredResult) =>
+  JSON.stringify([row.name.toLowerCase(), row.bodyWeight, row.snatch1, row.snatch2, row.snatch3, row.cj1, row.cj2, row.cj3, row.snatchBest, row.cjBest, row.total]);
+
 export function storedResults(results: readonly OwlcmsResult[], meet: { eventId: string; meet: string; date: string }): StoredResult[] {
   const rows = new Map<string, StoredResult>();
   for (const result of results) {
     const row = storedResult(result, meet);
-    const key = row === null ? null : JSON.stringify([row.name.toLowerCase(), row.age]);
-    if (row !== null && key !== null && !rows.has(key)) rows.set(key, row);
+    if (row === null) continue;
+    const key = performanceKey(row);
+    const kept = rows.get(key);
+    if (kept === undefined || breadth(row.age) < breadth(kept.age)) rows.set(key, row);
   }
-  return [...rows.values()];
+  const byLifterAndAge = new Map<string, StoredResult>();
+  for (const row of rows.values()) {
+    const key = JSON.stringify([row.name.toLowerCase(), row.age]);
+    if (!byLifterAndAge.has(key)) byLifterAndAge.set(key, row);
+  }
+  return [...byLifterAndAge.values()];
 }

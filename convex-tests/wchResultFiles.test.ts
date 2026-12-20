@@ -174,8 +174,22 @@ describe('storedResults', () => {
   });
 
   it('keeps one row per lifter and age, whatever the case of the name', () => {
-    const rows = storedResults([lifter('Chloe HINZ', 'JR F 58'), lifter('Chloe Hinz', 'JR F 58'), lifter('Chloe Hinz', 'SR F 58')], meet);
-    expect(rows.map((row) => row.age)).toEqual(["Junior Women's 58kg", "Senior Women's 58kg"]);
+    const rows = storedResults([lifter('Chloe HINZ', 'JR F 58'), lifter('Chloe Hinz', 'JR F 58', { total: 87 }), lifter('Chloe Hinz', 'SR F 58', { total: 88 })], meet);
+    expect(rows.map((row) => [row.age, row.total])).toEqual([
+      ["Junior Women's 58kg", 86],
+      ["Senior Women's 58kg", 88],
+    ]);
+  });
+
+  it('stores a lift ranked in several age groups once, under the narrowest', () => {
+    const rows = storedResults(
+      [lifter('Brea ISENOR', 'SR F 58'), lifter('Brea ISENOR', 'JR F 58'), lifter('Dana ROY', 'OPEN F 58'), lifter('Dana ROY', 'W35 58'), lifter('Dana ROY', 'SR F 58')],
+      meet,
+    );
+    expect(rows.map((row) => [row.name, row.age])).toEqual([
+      ['Brea Isenor', "Junior Women's 58kg"],
+      ['Dana Roy', "Masters (35-39) Women's 58kg"],
+    ]);
   });
 });
 
