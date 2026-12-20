@@ -49,14 +49,14 @@ impl Record {
     }
 }
 
-const FEDERATION_NOT_LISTED: &str = "BWL";
+const FEDERATIONS_NOT_LISTED: &[&str] = &["BWL", "WCH"];
 
 const PATH: &str = "/records";
 
 fn listed(records: &[Record]) -> Vec<Record> {
     records
         .iter()
-        .filter(|record| record.record_type != FEDERATION_NOT_LISTED)
+        .filter(|record| !FEDERATIONS_NOT_LISTED.contains(&record.record_type.as_str()))
         .cloned()
         .collect()
 }
@@ -78,7 +78,7 @@ const NARROWING: Narrowing = Narrowing {
     kind_param: "organization",
     kind_placeholder: "All organizations",
     kind_argument: "federation",
-    kinds_left_out: &[FEDERATION_NOT_LISTED],
+    kinds_left_out: FEDERATIONS_NOT_LISTED,
 };
 
 pub(crate) const HEADERS: &[&str] = &[
@@ -244,6 +244,7 @@ mod tests {
             record("USAW", "Senior", "86+kg"),
             record("IWF", "Senior", "+86kg"),
             record("BWL", "U20", "88+kg"),
+            record("WCH", "Senior", "87+kg"),
         ]
         .map(Record::shown);
         assert_eq!(FILTERS[0].options(&listed(&records)), ["86+kg"]);

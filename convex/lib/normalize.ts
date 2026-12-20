@@ -42,7 +42,7 @@ export function normalizeAgeCategory(value: string): string {
 
 export function normalizeFederation(value: string): string {
   const normalized = value.trim();
-  return ['usaw', 'iwf', 'umwf', 'bwl'].includes(normalized.toLowerCase()) ? normalized.toUpperCase() : normalized;
+  return ['usaw', 'iwf', 'umwf', 'bwl', 'wch'].includes(normalized.toLowerCase()) ? normalized.toUpperCase() : normalized;
 }
 
 export const classKey = (row: { ageCategory: string; gender: string; weightClass: string }) =>

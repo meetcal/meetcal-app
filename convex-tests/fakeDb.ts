@@ -99,6 +99,7 @@ export function fakeDb(seed: Record<string, Record<string, unknown>[]> = {}) {
           field: (field: string) => ({ field }),
           eq: (a: unknown, b: unknown) => (doc: Doc) => value(a, doc) === value(b, doc),
           neq: (a: unknown, b: unknown) => (doc: Doc) => value(a, doc) !== value(b, doc),
+          and: (...all: Predicate[]) => (doc: Doc) => all.every((predicate) => predicate(doc)),
         };
         predicates.push(build(q));
         return chain;

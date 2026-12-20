@@ -19,6 +19,30 @@ export const WATCHED_PAGES: WatchedPage[] = [
     selector: '.content-tile-block',
     pdfLinks: true,
   },
+  {
+    name: 'British Weightlifting British Championships Athlete Information',
+    url: 'https://britishweightlifting.org/british-championships/',
+    selector: '.bwl-ai',
+    pdfLinks: true,
+  },
+  {
+    name: 'British Weightlifting Age Group Championships Athlete Information',
+    url: 'https://britishweightlifting.org/age-group-championships/',
+    selector: '.bwl-ai',
+    pdfLinks: true,
+  },
+  {
+    name: 'Weightlifting Canada Qualifying Standards for International Events',
+    url: 'https://weightliftingcanada.ca/resources/qualifying-standards-for-international-events/',
+    selector: '.resources-page__content',
+    pdfLinks: true,
+  },
+  {
+    name: 'Weightlifting Canada Masters 2027 Canadian Masters Championships',
+    url: 'https://wchm.ca/2027-canadian-masters-weightlifting-championships/',
+    selector: '.entry-content',
+    pdfLinks: true,
+  },
 ];
 
 export function pageText(html: string, selector: string, options: { pdfLinks?: boolean } = {}): string {

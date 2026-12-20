@@ -14,7 +14,7 @@ import * as meets from '../convex/meets';
 import * as reference from '../convex/reference';
 import * as results from '../convex/results';
 import { fakeMutationCtx, handlerOf } from './fakeDb';
-import { readWireFixture, WIRE_FIXTURE_DIR, wireFixtureFile, type WireEncoding } from './wireFixture';
+import { asksForHiddenFederations, readWireFixture, WIRE_FIXTURE_DIR, wireFixtureFile, type WireEncoding } from './wireFixture';
 
 const NOW = Date.UTC(2026, 9, 1, 12);
 const PASS = 'fixture-pass';
@@ -138,6 +138,11 @@ const BOMBED = 'Drew Fixture';
 const PROLIFIC = 'Tess Toomany';
 const TWIN = 'Jordan Twin';
 const LIFTER_ID = '30001';
+const BRITISH_LIFTER = 'Rhys Fixture';
+const BRITISH_LIFTER_ID = 'bwl-150';
+const BRITISH_MEET = '2026 Wire Fixture British Open';
+const CANADIAN_MEET = '2026 Wire Fixture Canadian Open';
+const CANADIAN_LIFTER = 'Maude Fixture';
 const PROLIFIC_ROWS = 601;
 const NARROW_NAMES = Array.from({ length: 100 }, (_, i) => `Narrow Name ${String(i).padStart(3, '0')}`);
 
@@ -175,12 +180,17 @@ function seed() {
       { athleteId: LIFTER_ID, name: LIFTER, nameKey: LIFTER.toLowerCase(), gender: 'Women', birthYear: 1999, club: CLUB, wso: WSO, seenAt: '2026-03-07' },
       { athleteId: '30002', name: TWIN, nameKey: TWIN.toLowerCase(), gender: 'Men', birthYear: 1960, wso: WSO, seenAt: '2025-06-01' },
       { athleteId: '30003', name: TWIN, nameKey: TWIN.toLowerCase(), gender: 'Men', birthYear: 2010, club: CLUB, seenAt: '2026-02-01' },
+      { athleteId: BRITISH_LIFTER_ID, name: BRITISH_LIFTER, nameKey: BRITISH_LIFTER.toLowerCase(), gender: 'Men', birthYear: 2001, club: 'Fixture Lifting Club', wso: 'England', seenAt: '2026-05-02' },
     ],
-    lifter_memberships: [{ membership: '100001', athleteId: LIFTER_ID }],
+    lifter_memberships: [
+      { membership: '100001', athleteId: LIFTER_ID },
+      { membership: 'bwl-5150', athleteId: BRITISH_LIFTER_ID },
+    ],
     lifter_names: [
       { nameKey: LIFTER.toLowerCase(), athleteId: LIFTER_ID },
       { nameKey: TWIN.toLowerCase(), athleteId: '30002' },
       { nameKey: TWIN.toLowerCase(), athleteId: '30003' },
+      { nameKey: BRITISH_LIFTER.toLowerCase(), athleteId: BRITISH_LIFTER_ID },
     ],
     lifting_results: [
       result(TWIN, '2025-06-01', 'Masters Twin Open', { age: "Men's Masters (65-69) 88kg", lifterId: '30002', lifterMatch: 'history' }),
@@ -214,6 +224,38 @@ function seed() {
         total: 0,
       }),
       result(LIFTER, '2025-11-01', '2025 Wire Fixture Fall Open', { legacyId: 8001, snatchBest: 80, total: 182, snatch3: -84, lifterId: LIFTER_ID, lifterMatch: 'history' }),
+      result(BRITISH_LIFTER, '2026-05-02', BRITISH_MEET, {
+        eventId: 'bwl-1049',
+        federation: 'BWL',
+        age: "Men's Senior 94Kg",
+        bodyWeight: 92.8,
+        snatch1: 122,
+        snatch2: -127,
+        snatch3: 130,
+        snatchBest: 130,
+        cj1: 150,
+        cj2: 155,
+        cj3: 160,
+        cjBest: 160,
+        total: 290,
+        lifterId: BRITISH_LIFTER_ID,
+        lifterMatch: 'history',
+      }),
+      result(CANADIAN_LIFTER, '2026-06-13', CANADIAN_MEET, {
+        eventId: 'wch-20260613-0a1b2c3d',
+        federation: 'WCH',
+        age: "Senior Men's 94kg",
+        bodyWeight: 93.1,
+        snatch1: 125,
+        snatch2: 129,
+        snatch3: -132,
+        snatchBest: 129,
+        cj1: 155,
+        cj2: -161,
+        cj3: 161,
+        cjBest: 161,
+        total: 290,
+      }),
       ...Array.from({ length: PROLIFIC_ROWS }, (_, i) =>
         result(PROLIFIC, `2026-${String(1 + (i % 12)).padStart(2, '0')}-${String(1 + (i % 28)).padStart(2, '0')}`, `Toomany Meet ${i}`),
       ),
@@ -231,14 +273,20 @@ function seed() {
         cjBy: { name: 'Record Holder Two' },
       },
       { recordType: 'USAW', ageCategory: 'Senior', gender: 'Women', weightClass: '71kg', totalRecord: 260 },
+      { recordType: 'BWL', ageCategory: 'Senior', gender: 'Men', weightClass: '94kg', snatchRecord: 160, cjRecord: 200, totalRecord: 355, totalBy: { name: 'Standard' } },
+      { recordType: 'WCH', ageCategory: 'Senior', gender: 'Men', weightClass: '94kg', snatchRecord: 170, cjRecord: 205, totalRecord: 372, totalBy: { name: 'Canadian Holder', date: '2025-05-18' } },
     ],
     standards: [
       { ageCategory: 'Senior', gender: 'Women', weightClass: '64kg', standardA: 210, standardB: 190 },
       { ageCategory: 'Junior', gender: 'Men', weightClass: '88kg', standardA: 300, standardB: 280 },
+      { federation: 'BWL', ageCategory: 'U20', gender: 'Men', weightClass: '94kg', standardA: 300 },
+      { federation: 'WCH', ageCategory: 'Junior', gender: 'Men', weightClass: '94kg', standardA: 297, standardB: 282 },
     ],
     qualifying_totals: [
       { eventName: 'National Championships', gender: 'Women', ageCategory: 'Senior', weightClass: '64kg', qualifyingTotal: 170 },
       { eventName: 'National Championships', gender: 'Men', ageCategory: 'Senior', weightClass: '88kg', qualifyingTotal: 260 },
+      { eventName: 'English Age Group Championships 2027', federation: 'BWL', gender: 'Men', ageCategory: 'U20', weightClass: '94kg', qualifyingTotal: 214, invitationTotal: 289 },
+      { eventName: '2027 Canadian Junior Championships', federation: 'WCH', gender: 'Men', ageCategory: 'Junior', weightClass: '94kg', qualifyingTotal: 180 },
     ],
     intl_rankings: [
       { legacyId: 1, meet: 'Fixture Worlds', ranking: 1, name: 'Intl Fixture', weightClass: '64kg', total: 240, percentA: 104.5, gender: 'Women', ageCategory: 'Senior' },
@@ -265,7 +313,7 @@ async function seededContext() {
   await writeView(
     { db: store.db } as never,
     RESULT_NAMES_VIEW,
-    textChunks(directoryText([LIFTER, SECOND_LIFTER, PROLIFIC, ...NARROW_NAMES].sort())),
+    textChunks(directoryText([LIFTER, SECOND_LIFTER, PROLIFIC, BRITISH_LIFTER, CANADIAN_LIFTER, ...NARROW_NAMES].sort())),
     [],
     { text: true },
   );
@@ -328,14 +376,16 @@ describe('wire fixtures', () => {
     const fixture = readWireFixture(fn);
     const answers = [];
     const encodings = new Set<WireEncoding>();
-    for (const { args, body } of fixture.answers) {
+    for (const { args, hiddenFederations, body } of fixture.answers) {
       const live = decoded(await answer(fn, args));
+      const optIn = asksForHiddenFederations(args) ? { hiddenFederations: true } : {};
       encodings.add(live.encoding);
       if (!updating) {
         expect(live.encoding).toBe(fixture.encoding);
+        expect({ hiddenFederations }).toEqual(optIn);
         expect(live.body).toEqual(body);
       }
-      answers.push({ args, body: live.body });
+      answers.push({ args, ...optIn, body: live.body });
     }
     expect(encodings.size).toBe(1);
     if (updating) {

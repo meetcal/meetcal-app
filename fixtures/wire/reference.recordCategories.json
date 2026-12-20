@@ -11,6 +11,32 @@
           "age_category": "Senior"
         }
       ]
+    },
+    {
+      "args": {
+        "includeFederations": [
+          "BWL",
+          "WCH"
+        ]
+      },
+      "hiddenFederations": true,
+      "body": [
+        {
+          "record_type": "BWL",
+          "gender": "Men",
+          "age_category": "Senior"
+        },
+        {
+          "record_type": "USAW",
+          "gender": "Women",
+          "age_category": "Senior"
+        },
+        {
+          "record_type": "WCH",
+          "gender": "Men",
+          "age_category": "Senior"
+        }
+      ]
     }
   ]
 }

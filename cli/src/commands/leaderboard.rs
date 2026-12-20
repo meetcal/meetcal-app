@@ -12,7 +12,7 @@ use crate::commands::group_wrapped::{
 };
 use crate::commands::wrapped::current_year;
 use crate::types::lifting_results::LiftingResults;
-use crate::utils::backend::{functions, premium_action};
+use crate::utils::backend::{HIDDEN_FEDERATIONS, functions, is_hidden_federation, premium_action};
 use crate::utils::filters::{category, parse_date, plus_years, unknown_federation, year_range};
 use crate::utils::format::{display_body_weight, us_date};
 use crate::utils::lifters::counted_key;
@@ -90,7 +90,7 @@ pub(crate) fn server_scope_problem(from: &str, to: &str, limit: u32) -> Option<S
 )]
 #[command(
     about = "Rank athletes by their best total, snatch, clean & jerk, Sinclair or Q-points over a year or date range, across every class, filtered by gender, age category, division, federation, WSO or club",
-    long_about = "Rank athletes by their best total, snatch, clean & jerk, Sinclair or Q-points over a year or date range, across every class, filtered by gender, age category, division, federation, WSO or club.\n\nWithout --club or --wso, MeetCal ranks every athlete on its servers (a range of under five years) and answers the top rows. Source errors are left out: totals that are not the snatch plus clean & jerk, typo'd attempts (633 for 63) and lifts over the world records. Sinclair is not computed for impossible bodyweights.\n\nSinclair and Q-points score men and women on separate scales, so --by sinclair and --by qpoints need --gender. British Weightlifting (BWL) results are left out unless --federation BWL asks for them."
+    long_about = "Rank athletes by their best total, snatch, clean & jerk, Sinclair or Q-points over a year or date range, across every class, filtered by gender, age category, division, federation, WSO or club.\n\nWithout --club or --wso, MeetCal ranks every athlete on its servers (a range of under five years) and answers the top rows. Source errors are left out: totals that are not the snatch plus clean & jerk, typo'd attempts (633 for 63) and lifts over the world records. Sinclair is not computed for impossible bodyweights.\n\nSinclair and Q-points score men and women on separate scales, so --by sinclair and --by qpoints need --gender. British Weightlifting (BWL) and Weightlifting Canada (WCH) results are left out unless --federation names one of them."
 )]
 pub struct LeaderboardArgs {
     #[arg(help = "What to rank by")]
@@ -124,7 +124,7 @@ pub struct LeaderboardArgs {
     pub division: Option<String>,
 
     #[arg(
-        help = "Only this federation, e.g. USAW, USAMW or BWL (default: every federation but BWL)"
+        help = "Only this federation, e.g. USAW, USAMW, BWL or WCH (default: every federation but BWL and WCH)"
     )]
     #[arg(long, short = 'f')]
     pub federation: Option<String>,
@@ -181,7 +181,7 @@ impl Filters {
                 .is_none_or(|text| row.age.to_lowercase().contains(&text.trim().to_lowercase()))
             && match self.federation.as_deref() {
                 Some(federation) => row.federation.eq_ignore_ascii_case(federation.trim()),
-                None => !row.federation.eq_ignore_ascii_case(EXCLUDED_FEDERATION),
+                None => !is_hidden_federation(&row.federation),
             }
     }
 
@@ -203,8 +203,6 @@ impl Filters {
         }
     }
 }
-
-pub(crate) const EXCLUDED_FEDERATION: &str = "BWL";
 
 pub(crate) fn rank<'a>(
     rows: &'a [LiftingResults],
@@ -359,7 +357,10 @@ pub async fn run(args: LeaderboardArgs) -> Result<()> {
     };
     let scope = match &args.federation {
         Some(federation) => format!("{scope}, federation {}", federation.trim()),
-        None => format!("{scope}, {EXCLUDED_FEDERATION} results left out"),
+        None => format!(
+            "{scope}, {} results left out",
+            HIDDEN_FEDERATIONS.join(" and ")
+        ),
     };
 
     if let Some(error) = unknown_federation(
@@ -587,6 +588,34 @@ mod tests {
             ..Filters::default()
         };
         assert_eq!(names(&bwl), ["Ramiro"]);
+    }
+
+    #[test]
+    fn canadian_results_are_ranked_only_when_asked_for() {
+        let mut rows = rows();
+        let mut canadian = row(
+            "Maude",
+            "2026-05-17",
+            "2026 Canadian Senior Championships",
+            "Senior Men's 110kg",
+            109.0,
+            [171.0, 0.0, 0.0],
+            [203.0, 0.0, 0.0],
+        );
+        canadian.federation = "WCH".into();
+        rows.push(canadian);
+        let names = |filters: &Filters| -> Vec<String> {
+            rank(&rows, Metric::Total, filters, 10)
+                .iter()
+                .map(|(row, _)| row.name.clone())
+                .collect()
+        };
+        assert!(!names(&Filters::default()).contains(&"Maude".to_string()));
+        let wch = Filters {
+            federation: Some("wch".into()),
+            ..Filters::default()
+        };
+        assert_eq!(names(&wch), ["Maude"]);
     }
 
     #[test]

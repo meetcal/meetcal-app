@@ -9,7 +9,7 @@ import { lastScheduled } from './lib/cronSchedule';
 import { chainOutcome, describeFailure, latestPerSource, nextLink, queuedNotices, START_MARGIN_MS, type Notice, type RunFailure } from './lib/cronAlerts';
 import { escapeHtml, sendEmail } from './lib/email';
 import { pingHeartbeat } from './lib/heartbeat';
-import { RESULTS_JOB } from './scrapers/parse/sport80';
+import { SPORT80_SITES } from './lib/sport80Sites';
 
 type Job = {
   schedule: string;
@@ -24,14 +24,37 @@ export const JOBS: Record<string, Job> = {
   urlwatch: { schedule: '0 * * * *', run: { kind: 'action', fn: internal.scrapers.urlwatch.run } },
   'views-refresh': { schedule: '50 * * * *', run: { kind: 'action', fn: internal.views.refreshJob } },
   standards: { schedule: '15 7 * * *', run: { kind: 'action', fn: internal.scrapers.standards.run } },
+  'bwl-standards': { schedule: '20 7 * * *', run: { kind: 'action', fn: internal.scrapers.bwlStandards.run } },
+  'wch-standards': { schedule: '30 7 * * *', run: { kind: 'action', fn: internal.scrapers.wchStandards.run } },
+  'wch-qualifying-totals': { schedule: '35 7 * * *', run: { kind: 'action', fn: internal.scrapers.wchQualifyingTotals.run } },
   records: { schedule: '35 3 * * *', run: { kind: 'action', fn: internal.scrapers.records.run } },
   'umwf-records': { schedule: '55 3 * * *', run: { kind: 'action', fn: internal.scrapers.umwf.run } },
   'usamw-national-records': { schedule: '5 4 * * *', run: { kind: 'action', fn: internal.scrapers.usamw.run } },
   'iwf-world-records': { schedule: '15 4 * * *', run: { kind: 'action', fn: internal.scrapers.iwfRecords.run } },
+  'bwl-records': { schedule: '25 4 * * *', run: { kind: 'action', fn: internal.scrapers.bwlRecords.run } },
+  'wch-records': { schedule: '30 4 * * *', run: { kind: 'action', fn: internal.scrapers.wchRecords.run } },
   'intl-rankings': { schedule: '35 4 * * *', run: { kind: 'action', fn: internal.scrapers.intlRankings.run } },
   'meet-sync': { schedule: '5 5 * * *', run: { kind: 'action', fn: internal.scrapers.meets.run } },
   'usamw-events': { schedule: '35 5 * * *', run: { kind: 'action', fn: internal.scrapers.usamwEvents.run } },
-  [RESULTS_JOB]: { schedule: '5 6 * * *', run: { kind: 'sources', runLink: (ctx, pending) => ctx.runAction(internal.scrapers.sport80.run, pending === null ? {} : { continuing: [...pending] }) } },
+  [SPORT80_SITES.USAW.resultsJob]: {
+    schedule: '5 6 * * *',
+    run: { kind: 'sources', runLink: (ctx, pending) => ctx.runAction(internal.scrapers.sport80.run, pending === null ? { federation: 'USAW' } : { federation: 'USAW', continuing: [...pending] }) },
+  },
+  [SPORT80_SITES.BWL.resultsJob]: {
+    schedule: '25 6 * * *',
+    run: { kind: 'sources', runLink: (ctx, pending) => ctx.runAction(internal.scrapers.sport80.run, pending === null ? { federation: 'BWL' } : { federation: 'BWL', continuing: [...pending] }) },
+  },
+  'wch-results-bc': {
+    schedule: '55 6 * * *',
+    run: { kind: 'sources', runLink: (ctx, pending) => ctx.runAction(internal.scrapers.wchResults.run, { sources: ['bc'], ...(pending === null ? {} : { only: [...pending] }) }) },
+  },
+  'wch-results': {
+    schedule: '5 7 * * *',
+    run: {
+      kind: 'sources',
+      runLink: (ctx, pending) => ctx.runAction(internal.scrapers.wchResults.run, { sources: ['ab', 'sk', 'mb', 'on', 'qc', 'ns', 'masters'], ...(pending === null ? {} : { only: [...pending] }) }),
+    },
+  },
   'lifters-sport80': { schedule: '45 6 * * *', run: { kind: 'action', fn: internal.scrapers.lifters.run } },
   'wso-records': { schedule: '40 6 * * *', run: { kind: 'sources', runLink: (ctx, pending) => ctx.runAction(internal.scrapers.wsoRecords.run, pending === null ? {} : { only: [...pending] }) } },
   entries: { schedule: '25 7 * * *', run: { kind: 'sources', runLink: (ctx, pending) => ctx.runAction(internal.scrapers.entries.run, pending === null ? {} : { only: [...pending] }) } },

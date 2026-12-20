@@ -29,6 +29,7 @@ export const run = internalAction({
     if (standards.length === 0) throw new Error(`standards: none of the ${parsed.length} parsed from ${pdfUrl} is in force today`);
     const prune = (options: { allowShrink: boolean; dryRun: boolean }): Promise<{ deleted: string[] }> =>
       ctx.runMutation(internal.ingest.pruneStandards, {
+        federation: 'USAW',
         keep: standards.map((s) => ({ ageCategory: s.age_category, gender: s.gender, weightClass: s.weight_class })),
         ...options,
       });

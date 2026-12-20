@@ -15,12 +15,14 @@ import {
   meetByName,
   meetResultTitles,
   readStatsViewItems,
+  SHOWN_RESULT_RANGES,
+  shownResultOfMeetWithRanges,
   wsoStats,
 } from './lib/meetData';
 import { paddedDate, type MeetStatus } from './lib/meetStatus';
 import { ADAPTIVE_RECORDS_SEASON_START, clubNamesPage, computeAdaptiveRecords, computeIntlRankings, computeNationalRankingsForYear, computeQualifyingTotals, computeRecords, computeStandards, computeWsoList, computeWsoRows, distinctCollated, filterWsoRows, bestTotalPerAthlete, nationalRankingPage, rankedTotalOf, requireAdaptiveGender, requireKnownRankingClass, wsoAgeGroups as ageGroupsOf, type WsoRecordRow, isWsoRecordRow } from './lib/referenceData';
 import { athleteGenderLabel } from './lib/normalize';
-import { DOCUMENTS_ONE_QUERY_MAY_READ } from './lib/readBudget';
+import { DOCUMENTS_ONE_QUERY_MAY_READ, INDEX_RANGES_ONE_QUERY_MAY_READ } from './lib/readBudget';
 import { compareCollated } from './lib/sort';
 import {
   narrowedByAgeAndGender,
@@ -45,6 +47,7 @@ import {
 import { readFreshView, readViewAnyAge, readViewJsonAnyAge } from './lib/views';
 import { apiError, requireNonEmpty } from './lib/validation';
 import { isMaintainedWso } from './lib/wsoSources';
+import { everyFederation, federationFilter, federationOfRow, includeFederationsArg, includesAnyHidden, type FederationFilter } from './lib/federations';
 
 const ifNoneMatch = v.optional(v.string());
 
@@ -75,51 +78,76 @@ async function narrowedViewOrLive(
   return revalidated(narrowedByAgeAndGender(rows, filter), ifNoneMatch);
 }
 
+function referenceFederations(federation: string | undefined, includeFederations: readonly string[] | undefined): FederationFilter | null {
+  if (federation !== undefined) return (rowFederation) => sameFilterValue(federationOfRow(rowFederation), federation);
+  if (!includesAnyHidden(includeFederations)) return null;
+  return federationFilter(includeFederations);
+}
+
 export const records = premiumQuery('reference:records', {
-  args: { ifNoneMatch, federation: filterValue, ageCategory: filterValue, gender: filterValue },
-  handler: async (ctx, { ifNoneMatch, federation, ageCategory, gender }) => {
+  args: { ifNoneMatch, federation: filterValue, ageCategory: filterValue, gender: filterValue, includeFederations: includeFederationsArg },
+  handler: async (ctx, { ifNoneMatch, federation, ageCategory, gender, includeFederations }) => {
     requireFilterValues({ federation, ageCategory, gender });
+    const included = federation === undefined ? referenceFederations(undefined, includeFederations) : null;
+    if (included !== null) return revalidated(narrowedByAgeAndGender(await computeRecords(ctx, included), { ageCategory, gender }), ifNoneMatch);
     if (federation === undefined && ageCategory === undefined && gender === undefined) {
       return await viewOrLive(ctx, REF_VIEWS.records, ifNoneMatch, () => computeRecords(ctx));
     }
     const key = federation === undefined ? REF_VIEWS.records : recordsOfFederationKey(federation);
     return await narrowedViewOrLive(ctx, key, { ageCategory, gender }, ifNoneMatch, async () =>
-      (await computeRecords(ctx)).filter((row) => federation === undefined || sameFilterValue(row.record_type, federation)),
+      federation === undefined ? await computeRecords(ctx) : (await computeRecords(ctx, everyFederation)).filter((row) => sameFilterValue(row.record_type, federation)),
     );
   },
 });
 
 export const recordCategories = premiumQuery('reference:recordCategories', {
-  args: { ifNoneMatch },
-  handler: async (ctx, args) =>
-    await viewOrLive(ctx, REF_VIEWS.record_categories, args.ifNoneMatch, async () => categoriesOfRecords(await computeRecords(ctx))),
+  args: { ifNoneMatch, includeFederations: includeFederationsArg },
+  handler: async (ctx, args) => {
+    const included = referenceFederations(undefined, args.includeFederations);
+    if (included !== null) return revalidated(categoriesOfRecords(await computeRecords(ctx, included)), args.ifNoneMatch);
+    return await viewOrLive(ctx, REF_VIEWS.record_categories, args.ifNoneMatch, async () => categoriesOfRecords(await computeRecords(ctx)));
+  },
 });
 
 export const standards = premiumQuery('reference:standards', {
-  args: { ifNoneMatch },
-  handler: async (ctx, args) => await viewOrLive(ctx, REF_VIEWS.standards, args.ifNoneMatch, () => computeStandards(ctx)),
+  args: { ifNoneMatch, federation: filterValue, includeFederations: includeFederationsArg },
+  handler: async (ctx, args) => {
+    requireFilterValues({ federation: args.federation });
+    const included = referenceFederations(args.federation, args.includeFederations);
+    if (included !== null) return revalidated(await computeStandards(ctx, included), args.ifNoneMatch);
+    return await viewOrLive(ctx, REF_VIEWS.standards, args.ifNoneMatch, () => computeStandards(ctx));
+  },
 });
 
 export const qualifyingTotals = premiumQuery('reference:qualifyingTotals', {
-  args: { ifNoneMatch, event: filterValue, ageCategory: filterValue, gender: filterValue },
-  handler: async (ctx, { ifNoneMatch, event, ageCategory, gender }) => {
-    requireFilterValues({ event, ageCategory, gender });
+  args: { ifNoneMatch, event: filterValue, ageCategory: filterValue, gender: filterValue, federation: filterValue, includeFederations: includeFederationsArg },
+  handler: async (ctx, { ifNoneMatch, event, ageCategory, gender, federation, includeFederations }) => {
+    requireFilterValues({ event, ageCategory, gender, federation });
+    const included = event === undefined || federation !== undefined ? referenceFederations(federation, includeFederations) : null;
+    if (included !== null) {
+      const totals = (await computeQualifyingTotals(ctx, included)).filter((row) => event === undefined || sameFilterValue(row.event_name, event));
+      return revalidated(narrowedByAgeAndGender(totals, { ageCategory, gender }), ifNoneMatch);
+    }
     if (event === undefined && ageCategory === undefined && gender === undefined) {
       return await viewOrLive(ctx, REF_VIEWS.qualifying_totals, ifNoneMatch, () => computeQualifyingTotals(ctx));
     }
     const key = event === undefined ? REF_VIEWS.qualifying_totals : qualifyingTotalsOfEventKey(event);
     return await narrowedViewOrLive(ctx, key, { ageCategory, gender }, ifNoneMatch, async () =>
-      (await computeQualifyingTotals(ctx)).filter((row) => event === undefined || sameFilterValue(row.event_name, event)),
+      event === undefined ? await computeQualifyingTotals(ctx) : (await computeQualifyingTotals(ctx, everyFederation)).filter((row) => sameFilterValue(row.event_name, event)),
     );
   },
 });
 
 export const qualifyingTotalCategories = premiumQuery('reference:qualifyingTotalCategories', {
-  args: { ifNoneMatch },
-  handler: async (ctx, args) =>
-    await viewOrLive(ctx, REF_VIEWS.qualifying_total_categories, args.ifNoneMatch, async () =>
+  args: { ifNoneMatch, federation: filterValue, includeFederations: includeFederationsArg },
+  handler: async (ctx, args) => {
+    requireFilterValues({ federation: args.federation });
+    const included = referenceFederations(args.federation, args.includeFederations);
+    if (included !== null) return revalidated(categoriesOfQualifyingTotals(await computeQualifyingTotals(ctx, included)), args.ifNoneMatch);
+    return await viewOrLive(ctx, REF_VIEWS.qualifying_total_categories, args.ifNoneMatch, async () =>
       categoriesOfQualifyingTotals(await computeQualifyingTotals(ctx)),
-    ),
+    );
+  },
 });
 
 export const intlRankings = premiumQuery('reference:intlRankings', {
@@ -258,7 +286,6 @@ const ATHLETE_PAGE_SIZE = 2000;
 const UNPAGED_CLUB_ATHLETE_LIMIT = 8192;
 const UNPAGED_WSO_ATHLETE_LIMIT = 30000;
 const UNPAGED_CLUB_MEET_LIMIT = 4000;
-const UNPAGED_CLUB_RANGE_BUDGET = 3900;
 const DOCUMENTS_LEFT_FOR_CLUB_MEET_SEEKS_AND_DATES = 8000;
 const UNPAGED_CLUB_DOC_BUDGET = DOCUMENTS_ONE_QUERY_MAY_READ - DOCUMENTS_LEFT_FOR_CLUB_MEET_SEEKS_AND_DATES;
 
@@ -377,16 +404,15 @@ export const clubAthletes = premiumQuery('reference:clubAthletes', {
       if (next === undefined) return { json, cursor: encodeClubCursor(finished, current, page.continueCursor), isDone: true };
       return { json, cursor: encodeClubCursor(finished, next, null), isDone: false };
     }
-    const budget: ReadBudget = { ranges: UNPAGED_CLUB_RANGE_BUDGET, docs: UNPAGED_CLUB_DOC_BUDGET };
+    const budget: ReadBudget = { ranges: INDEX_RANGES_ONE_QUERY_MAY_READ, docs: UNPAGED_CLUB_DOC_BUDGET };
     const rows = await unpagedClubAthletes(ctx, spellings, budget);
     return await clubAthleteRows(ctx, rows, budget.ranges);
   },
 });
 
 export const MAX_CLUB_MEETS = 900;
-const CLUB_MEETS_RANGE_BUDGET = 3900;
 const CLUB_MEET_LOOKUP_BATCH = 100;
-const CLUB_MEET_LOOKUP_RANGES = 3;
+const CLUB_MEET_LOOKUP_RANGES = 2 + SHOWN_RESULT_RANGES;
 
 type ClubMeetRow = {
   meet: string;
@@ -422,16 +448,14 @@ type ClubMeetsBudget = { ranges: number; short: boolean };
 async function meetHasResults(ctx: QueryCtx, meet: string, budget: ClubMeetsBudget): Promise<boolean> {
   budget.ranges -= 1;
   for (const title of await meetResultTitles(ctx, meet)) {
-    if (budget.ranges <= 0) {
+    if (budget.ranges < SHOWN_RESULT_RANGES) {
       budget.short = true;
       return false;
     }
-    budget.ranges -= 1;
-    const row = await ctx.db
-      .query('lifting_results')
-      .withIndex('by_meet', (q) => q.eq('meet', title))
-      .first();
-    if (row) return true;
+    budget.ranges -= SHOWN_RESULT_RANGES;
+    const { row, ranges } = await shownResultOfMeetWithRanges(ctx, title);
+    budget.ranges += SHOWN_RESULT_RANGES - ranges;
+    if (row !== null) return true;
   }
   return false;
 }
@@ -463,16 +487,18 @@ export const clubMeets = premiumQuery('reference:clubMeets', {
   handler: async (ctx, args) => {
     requireNonEmpty('club', args.club);
     const spellings = await clubSpellings(ctx, args.club);
-    const budget: ClubMeetsBudget = { ranges: CLUB_MEETS_RANGE_BUDGET, short: false };
+    const budget: ClubMeetsBudget = { ranges: INDEX_RANGES_ONE_QUERY_MAY_READ, short: false };
     const { names, complete } = await clubMeetNames(ctx, spellings, budget);
     names.sort((a, b) => nameYear(b) - nameYear(a) || compareCollated(b, a));
     const meets: ClubMeetRow[] = [];
     let described = 0;
-    for (; described < names.length; described += CLUB_MEET_LOOKUP_BATCH) {
-      const batch = names.slice(described, described + CLUB_MEET_LOOKUP_BATCH);
-      if (budget.ranges < batch.length * CLUB_MEET_LOOKUP_RANGES) break;
+    while (described < names.length) {
+      const affordable = Math.min(CLUB_MEET_LOOKUP_BATCH, Math.floor(budget.ranges / CLUB_MEET_LOOKUP_RANGES));
+      if (affordable === 0) break;
+      const batch = names.slice(described, described + affordable);
       const rows = await Promise.all(batch.map((meet) => clubMeetRow(ctx, meet, budget)));
       for (const row of rows) if (row) meets.push(row);
+      described += batch.length;
     }
     return { meets: meets.sort(newestMeetFirst), truncated: !complete || budget.short || described < names.length };
   },

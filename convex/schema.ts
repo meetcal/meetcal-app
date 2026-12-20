@@ -65,6 +65,23 @@ export const liftingResultsFields = {
     federation: v.optional(v.string()),
 };
 
+export const wchResultFileStatus = v.union(v.literal('stored'), v.literal('empty'), v.literal('mirror'), v.literal('failed'), v.literal('unreadable'));
+
+export const wchResultFileFields = {
+    url: v.string(),
+    source: v.string(),
+    status: wchResultFileStatus,
+    eventId: v.union(v.string(), v.null()),
+    meet: v.union(v.string(), v.null()),
+    date: v.union(v.string(), v.null()),
+    contentHash: v.union(v.string(), v.null()),
+    results: v.array(v.object({ name: v.string(), age: v.string() })),
+    attempts: v.number(),
+    error: v.optional(v.string()),
+    firstSeenAt: v.number(),
+    checkedAt: v.number(),
+};
+
 export const lifterMatch = v.union(v.literal('history'), v.literal('fit'));
 
 export const lifterLinkFields = {
@@ -107,11 +124,13 @@ export const meetsFields = {
 };
 
 export const qualifyingTotalsFields = {
+    federation: v.optional(v.string()),
     eventName: v.string(),
     gender: v.string(),
     ageCategory: v.string(),
     weightClass: v.string(),
     qualifyingTotal: v.number(),
+    invitationTotal: v.optional(v.number()),
 };
 
 export const recordsFields = {
@@ -136,11 +155,12 @@ export const sessionScheduleFields = {
 };
 
 export const standardsFields = {
+    federation: v.optional(v.string()),
     ageCategory: v.string(),
     gender: v.string(),
     weightClass: v.string(),
     standardA: v.number(),
-    standardB: v.number(),
+    standardB: v.optional(v.number()),
 };
 
 export const wsoRecordsFields = {
@@ -168,6 +188,7 @@ export default defineSchema({
 
   lifting_results: defineTable({ ...liftingResultsFields, ...lifterLinkFields })
     .index('by_meet', ['meet'])
+    .index('by_meet_and_federation', ['meet', 'federation'])
     .index('by_date', ['date'])
     .index('by_event_and_name', ['eventId', 'name'])
     .index('by_federation_age_and_date', ['federation', 'age', 'date'])
@@ -243,7 +264,7 @@ export default defineSchema({
 
   session_schedule: defineTable(sessionScheduleFields).index('by_meet', ['meet']),
 
-  standards: defineTable(standardsFields).index('by_age_gender', ['ageCategory', 'gender']),
+  standards: defineTable(standardsFields).index('by_age_gender', ['ageCategory', 'gender']).index('by_federation', ['federation']),
 
   wso_records: defineTable(wsoRecordsFields).index('by_wso', ['wso']),
 
@@ -422,6 +443,11 @@ export default defineSchema({
     checkedAt: v.number(),
     changedAt: v.number(),
   }).index('by_url', ['url']),
+
+  wch_result_files: defineTable(wchResultFileFields)
+    .index('by_url', ['url'])
+    .index('by_eventId', ['eventId'])
+    .index('by_contentHash', ['contentHash']),
 
   entry_targets: defineTable({
     label: v.string(),

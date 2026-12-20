@@ -8,7 +8,9 @@ use crate::types::lifting_results::{
     AthleteAnswer, LifterCard, LifterChoice, LiftingResults, PrMarks,
 };
 use crate::types::wrapped::SearchResponse;
-use crate::utils::backend::{CONCURRENT_READS, in_order, queries, query, query_each};
+use crate::utils::backend::{
+    CONCURRENT_READS, HIDDEN_FEDERATIONS, in_order, queries, query, query_each,
+};
 use crate::utils::format::us_date;
 use crate::utils::names::{MAX_SUGGESTIONS, closest};
 use crate::utils::stats::fold;
@@ -33,8 +35,10 @@ impl LifterPick {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct AthleteArgs<'a> {
     name: &'a str,
+    include_federations: &'a [&'a str],
     #[serde(skip_serializing_if = "Option::is_none")]
     lifter: Option<&'a str>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -51,6 +55,7 @@ pub(crate) struct AthleteHistory {
 pub(crate) async fn history(name: &str, pick: &LifterPick) -> Result<AthleteHistory> {
     let args = AthleteArgs {
         name,
+        include_federations: HIDDEN_FEDERATIONS,
         lifter: pick.lifter.as_deref(),
         other: pick.other,
     };
@@ -149,11 +154,12 @@ pub(crate) fn search_pieces(name: &str) -> Vec<String> {
 
 async fn athlete_candidates(name: &str) -> Vec<String> {
     let searches = search_pieces(name).into_iter().map(|piece| async move {
-        Ok(
-            query::<SearchResponse, _>(queries::SEARCH, &json!({ "query": piece }))
-                .await
-                .ok(),
+        Ok(query::<SearchResponse, _>(
+            queries::SEARCH,
+            &json!({ "query": piece, "includeFederations": HIDDEN_FEDERATIONS }),
         )
+        .await
+        .ok())
     });
     let Ok(found) = in_order(CONCURRENT_READS, searches).await else {
         return Vec::new();

@@ -6,6 +6,7 @@
       "args": {},
       "body": [
         {
+          "federation": "USAW",
           "age_category": "Senior",
           "gender": "Women",
           "standard_a": 210,
@@ -13,11 +14,28 @@
           "weight_class": "64kg"
         },
         {
+          "federation": "USAW",
           "age_category": "Junior",
           "gender": "Men",
           "standard_a": 300,
           "standard_b": 280,
           "weight_class": "88kg"
+        }
+      ]
+    },
+    {
+      "args": {
+        "federation": "BWL"
+      },
+      "hiddenFederations": true,
+      "body": [
+        {
+          "federation": "BWL",
+          "age_category": "U20",
+          "gender": "Men",
+          "standard_a": 300,
+          "standard_b": null,
+          "weight_class": "94kg"
         }
       ]
     }

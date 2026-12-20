@@ -7,6 +7,7 @@ import { setPremiumModeForTests } from '../convex/lib/access';
 import {
   checkLeaderboardArgs,
   consistentTotal,
+  isAskedFederation,
   type LeaderboardArgs,
   type LeaderboardFilters,
   type LeaderboardMetric,
@@ -371,7 +372,7 @@ describe('results:leaderboard', () => {
       ],
     });
     const answer = await run(ctx, { pass: 'today' });
-    expect(answer.federations).toEqual(['BWL', 'USAW']);
+    expect(answer.federations).toEqual(['USAW']);
     expect(answer.rows.map((r) => [r.name, r.value])).toEqual([
       ['Bo', 330],
       ['Ada', 220],
@@ -391,7 +392,9 @@ describe('results:leaderboard', () => {
       qpoints: expect.any(Number),
       value: 330,
     });
-    expect((await run(ctx, { pass: 'today', federation: 'bwl' })).rows.map((r) => r.name)).toEqual(['Ramiro']);
+    const british = await run(ctx, { pass: 'today', federation: 'bwl' });
+    expect(british.rows.map((r) => r.name)).toEqual(['Ramiro']);
+    expect(british.federations).toEqual(['BWL', 'USAW']);
     const women = await run(ctx, { pass: 'today', by: 'sinclair', gender: 'Women' });
     expect(women.rows).toEqual([]);
   });
@@ -540,5 +543,13 @@ describe('results:leaderboard', () => {
     expect(await statusOf(run(ctx, { pass: 'today', from: '2020-01-01', to: '2026-12-31' }))).toBe(400);
     expect(await statusOf(run(ctx, { pass: 'today', by: 'qpoints' }))).toBe(400);
     expect(await statusOf(run(ctx, { pass: 'today', limit: 501 }))).toBe(400);
+  });
+});
+
+describe('isAskedFederation', () => {
+  it('matches the federation asked for whatever its case or surrounding spaces, and nothing when none was asked for', () => {
+    expect(isAskedFederation({ federation: ' bwl ' }, 'BWL')).toBe(true);
+    expect(isAskedFederation({ federation: 'BWL' }, 'USAW')).toBe(false);
+    expect(isAskedFederation({}, 'BWL')).toBe(false);
   });
 });

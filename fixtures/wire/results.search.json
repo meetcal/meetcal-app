@@ -108,6 +108,106 @@
         "results": [],
         "truncated": false
       }
+    },
+    {
+      "args": {
+        "query": "Rhys Fixture",
+        "startDate": "2026-01-01",
+        "endDate": "2026-12-31"
+      },
+      "body": {
+        "matched_name": null,
+        "suggestions": [],
+        "results": [],
+        "truncated": false
+      }
+    },
+    {
+      "args": {
+        "query": "Rhys Fixture",
+        "startDate": "2026-01-01",
+        "endDate": "2026-12-31",
+        "includeFederations": [
+          "BWL",
+          "WCH"
+        ]
+      },
+      "hiddenFederations": true,
+      "body": {
+        "matched_name": "Rhys Fixture",
+        "suggestions": [],
+        "results": [
+          {
+            "id": 0,
+            "event_id": "bwl-1049",
+            "federation": "BWL",
+            "meet": "2026 Wire Fixture British Open",
+            "date": "2026-05-02",
+            "name": "Rhys Fixture",
+            "age": "Men's Senior 94Kg",
+            "body_weight": 92.8,
+            "snatch1": 122,
+            "snatch2": -127,
+            "snatch3": 130,
+            "snatch_best": 130,
+            "cj1": 150,
+            "cj2": 155,
+            "cj3": 160,
+            "cj_best": 160,
+            "total": 290,
+            "adaptive": false,
+            "lifter_id": "bwl-150"
+          }
+        ],
+        "truncated": false
+      }
+    },
+    {
+      "args": {
+        "query": "Rhys"
+      },
+      "body": {
+        "matched_name": null,
+        "suggestions": [],
+        "results": [],
+        "truncated": false
+      }
+    },
+    {
+      "args": {
+        "query": "Rhys",
+        "includeFederations": [
+          "BWL",
+          "WCH"
+        ]
+      },
+      "hiddenFederations": true,
+      "body": {
+        "matched_name": null,
+        "suggestions": [
+          "Rhys Fixture"
+        ],
+        "results": [],
+        "truncated": false
+      }
+    },
+    {
+      "args": {
+        "query": "Maude Fixture",
+        "includeFederations": [
+          "BWL",
+          "WCH"
+        ]
+      },
+      "hiddenFederations": true,
+      "body": {
+        "matched_name": null,
+        "suggestions": [
+          "Maude Fixture"
+        ],
+        "results": [],
+        "truncated": false
+      }
     }
   ]
 }

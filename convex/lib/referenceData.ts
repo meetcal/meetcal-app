@@ -6,6 +6,7 @@ import type { recordHolder } from '../schema';
 import { genderWordPattern } from './gender';
 import { apiRowOf, countedRowKey, type CountedRow } from './lifterKeys';
 import { normalizeGender } from './normalize';
+import { federationOfRow, isShownByDefault, type FederationFilter } from './federations';
 import { isPlausibleResult } from './plausible';
 import { narrowedByAgeAndGender } from './referenceFilters';
 import { compareBytes, compareCollated, sortByWeightClass } from './sort';
@@ -26,8 +27,8 @@ function apiHolders(row: { snatchBy?: Infer<typeof recordHolder>; cjBy?: Infer<t
   return { snatch_by: apiHolder(row.snatchBy), cj_by: apiHolder(row.cjBy), total_by: apiHolder(row.totalBy) };
 }
 
-export async function computeRecords(ctx: QueryCtx) {
-  const rows = await readAll(ctx.db.query('records'), RECORDS_MAX, 'records');
+export async function computeRecords(ctx: QueryCtx, shown: FederationFilter = isShownByDefault) {
+  const rows = (await readAll(ctx.db.query('records'), RECORDS_MAX, 'records')).filter((r) => shown(r.recordType));
   return sortByWeightClass(rows, (r) => r.weightClass).map((r) => ({
     age_category: r.ageCategory,
     cj_record: r.cjRecord ?? UNSET_RECORD,
@@ -40,25 +41,28 @@ export async function computeRecords(ctx: QueryCtx) {
   }));
 }
 
-export async function computeStandards(ctx: QueryCtx) {
-  const rows = await readAll(ctx.db.query('standards'), STANDARDS_MAX, 'standards');
+export async function computeStandards(ctx: QueryCtx, shown: FederationFilter = isShownByDefault) {
+  const rows = (await readAll(ctx.db.query('standards'), STANDARDS_MAX, 'standards')).filter((r) => shown(r.federation));
   return sortByWeightClass(rows, (r) => r.weightClass).map((r) => ({
+    federation: federationOfRow(r.federation),
     age_category: r.ageCategory,
     gender: normalizeGender(r.gender),
     standard_a: r.standardA,
-    standard_b: r.standardB,
+    standard_b: r.standardB ?? null,
     weight_class: r.weightClass,
   }));
 }
 
-export async function computeQualifyingTotals(ctx: QueryCtx) {
-  const rows = await readAll(ctx.db.query('qualifying_totals'), QUALIFYING_TOTALS_MAX, 'qualifying totals');
+export async function computeQualifyingTotals(ctx: QueryCtx, shown: FederationFilter = isShownByDefault) {
+  const rows = (await readAll(ctx.db.query('qualifying_totals'), QUALIFYING_TOTALS_MAX, 'qualifying totals')).filter((r) => shown(r.federation));
   return sortByWeightClass(rows, (r) => r.weightClass).map((r) => ({
+    federation: federationOfRow(r.federation),
     event_name: r.eventName,
     gender: normalizeGender(r.gender),
     age_category: r.ageCategory,
     weight_class: r.weightClass,
     qualifying_total: r.qualifyingTotal,
+    invitation_total: r.invitationTotal ?? null,
   }));
 }
 

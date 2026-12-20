@@ -158,7 +158,7 @@ describe('qualifying totals filtered on the server', () => {
     const nationals = rowsOf(await ask(qualifyingTotals, fake.db, { event: '2027 NATIONALS' }));
     expect(nationals.map((row) => row.qualifying_total)).toEqual([130, 205, 240]);
     const junior = rowsOf(await ask(qualifyingTotals, fake.db, { event: '2027 Nationals', ageCategory: 'Junior', gender: 'Men' }));
-    expect(junior).toEqual([{ event_name: '2027 Nationals', gender: 'Men', age_category: 'Junior', weight_class: '60', qualifying_total: 205 }]);
+    expect(junior).toEqual([{ federation: 'USAW', event_name: '2027 Nationals', gender: 'Men', age_category: 'Junior', weight_class: '60', qualifying_total: 205, invitation_total: null }]);
     expect(await readViewJsonAnyAge({ db: fake.db } as never, qualifyingTotalsOfEventKey('2027 nationals'))).not.toBeNull();
   });
 

@@ -314,7 +314,7 @@ describe('club meet stats from Sport80 rows', () => {
         'date', 'lifter', 'meet', 'snatch_lift_1', 'snatch_lift_2', 'snatch_lift_3', 'total',
       ].sort(),
     );
-    const results = formatResults('7507', 'Open', Date.UTC(2026, 8, 20), DMV_95.data).map((row) => {
+    const results = formatResults('USAW', '7507', 'Open', Date.UTC(2026, 8, 20), DMV_95.data).map((row) => {
       created += 1;
       return { ...row, _creationTime: created, age: row.age ?? undefined, bodyWeight: row.bodyWeight ?? undefined };
     });

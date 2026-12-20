@@ -407,7 +407,9 @@ mod tests {
                 (1, 0.0, 1),
                 (0, 0.0, 1),
                 (1, 0.0, 2),
-                (1, 0.0, 2)
+                (1, 0.0, 2),
+                (0, 0.0, 0),
+                (0, 0.0, 0)
             ]
         );
     }
@@ -420,7 +422,10 @@ mod tests {
             .iter()
             .map(|answer| (answer.matched_name.is_some(), answer.results.len()))
             .collect();
-        assert_eq!(shapes, [(true, 1), (false, 2), (false, 0)]);
+        assert_eq!(
+            shapes,
+            [(true, 1), (false, 2), (false, 0), (false, 0), (false, 0)]
+        );
     }
 }
 

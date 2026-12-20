@@ -2,8 +2,9 @@ use anyhow::Result;
 use clap::Parser;
 use comfy_table::Table;
 use serde::Deserialize;
+use serde_json::json;
 
-use crate::utils::backend::{NoArgs, queries, query};
+use crate::utils::backend::{HIDDEN_FEDERATIONS, queries, query};
 use crate::utils::filters::{
     Filter, gender_as_matched, is_gender, no_match, same_ignoring_case_and_surrounding_space,
     server_filters,
@@ -15,6 +16,8 @@ use crate::utils::stats::Gender;
 #[derive(Debug, Deserialize)]
 pub(crate) struct QualifyingTotal {
     pub(crate) qualifying_total: f64,
+    #[serde(default)]
+    pub(crate) invitation_total: Option<f64>,
     pub(crate) event_name: String,
     pub(crate) gender: String,
     pub(crate) age_category: String,
@@ -25,7 +28,8 @@ pub(crate) struct QualifyingTotal {
 #[command(
     name = "qualifying-totals",
     after_help = r#"Examples:
-  meetcal qualifying-totals --age Junior --gender Men --event "2027 Nationals""#
+  meetcal qualifying-totals --age Junior --gender Men --event "2027 Nationals"
+  meetcal qualifying-totals --age U20 --gender Women --event "English Age Group Championships 2027""#
 )]
 #[command(about = "Search for Qualifying Totals for a given age, gender, and event")]
 pub struct QualTotalsArgs {
@@ -61,8 +65,11 @@ pub async fn run(args: QualTotalsArgs) -> Result<()> {
     let matching = match selected(totals, &args.age, args.gender, &args.event) {
         Ok(matching) => matching,
         Err(_) => {
-            let categories: Vec<QualifyingTotalCategory> =
-                query(queries::QUALIFYING_TOTAL_CATEGORIES, &NoArgs {}).await?;
+            let categories: Vec<QualifyingTotalCategory> = query(
+                queries::QUALIFYING_TOTAL_CATEGORIES,
+                &json!({ "includeFederations": HIDDEN_FEDERATIONS }),
+            )
+            .await?;
             let rows: Vec<Vec<&str>> = categories
                 .iter()
                 .map(|row| {
@@ -83,13 +90,27 @@ pub async fn run(args: QualTotalsArgs) -> Result<()> {
 }
 
 pub(crate) fn report(totals: Vec<QualifyingTotal>) -> Report {
+    let invitations = totals.iter().any(|total| total.invitation_total.is_some());
     let mut table = Table::new();
-    table.set_header(vec!["Class", "Total"]);
+    if invitations {
+        table.set_header(vec!["Class", "Total", "Invitation"]);
+    } else {
+        table.set_header(vec!["Class", "Total"]);
+    }
     for total in totals {
-        table.add_row(vec![
+        let mut row = vec![
             display_weight_class(&total.weight_class),
             total.qualifying_total.to_string(),
-        ]);
+        ];
+        if invitations {
+            row.push(
+                total
+                    .invitation_total
+                    .map(|value| value.to_string())
+                    .unwrap_or_default(),
+            );
+        }
+        table.add_row(row);
     }
     Report::single("qualifying_totals", table)
 }
@@ -148,6 +169,7 @@ mod tests {
     fn total(age: &str, gender: &str, event: &str, class: &str) -> QualifyingTotal {
         QualifyingTotal {
             qualifying_total: 200.0,
+            invitation_total: None,
             event_name: event.into(),
             gender: gender.into(),
             age_category: age.into(),
@@ -172,6 +194,16 @@ mod tests {
         .to_json();
         assert_eq!(json[0]["class"], "60kg");
         assert_eq!(json[1]["class"], "110+kg");
+    }
+
+    #[test]
+    fn invitation_totals_show_only_when_an_event_has_them() {
+        let mut invited = total("U20", "Men", "English Age Group Championships 2027", "94");
+        invited.invitation_total = Some(289.0);
+        let json = report(vec![invited]).to_json();
+        assert_eq!(json[0]["invitation"], 289);
+        let json = report(totals()).to_json();
+        assert_eq!(json[0].get("invitation"), None);
     }
 
     #[test]

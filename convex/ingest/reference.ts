@@ -1,24 +1,54 @@
 import { INTL_RANKINGS_MAX, QUALIFYING_TOTALS_MAX, STANDARDS_MAX, readAll } from '../lib/boundedRead';
 import { v } from 'convex/values';
-import { internalMutation } from '../_generated/server';
-import { normalizeAgeCategory, normalizeGender } from '../lib/normalize';
+import { internalMutation, type QueryCtx } from '../_generated/server';
+import { normalizeAgeCategory, normalizeFederation, normalizeGender } from '../lib/normalize';
 import { exceedsShrink } from '../lib/shrinkGuard';
 import { recordWrite } from './hints';
+import { DEFAULT_FEDERATION, federationOfRow } from '../lib/federations';
 import { replaceExactSet } from './records';
 import { type UpsertOutcome, bySpellingOf, classArg, droppedClasses, onePerKey } from './shared';
 
 const storedGender = (gender: string | undefined) => (gender === undefined ? null : normalizeGender(gender));
 
+const DEFAULT_STANDARDS_FEDERATION = 'USAW';
+
+const standardsFederation = (federation: string | undefined) => normalizeFederation(federation ?? DEFAULT_STANDARDS_FEDERATION);
+
+const storedStandardsFederation = (federation: string | undefined) => {
+  const normalized = standardsFederation(federation);
+  return normalized === DEFAULT_STANDARDS_FEDERATION ? undefined : normalized;
+};
+
+async function storedStandardsOf(ctx: QueryCtx, federation: string) {
+  const read = (stored: string | undefined) =>
+    readAll(
+      ctx.db.query('standards').withIndex('by_federation', (q) => q.eq('federation', stored)),
+      STANDARDS_MAX,
+      'standards',
+    );
+  if (federation !== DEFAULT_STANDARDS_FEDERATION) return read(federation);
+  return [...(await read(undefined)), ...(await read(DEFAULT_STANDARDS_FEDERATION))];
+}
+
 export const upsertStandards = internalMutation({
   args: {
     rows: v.array(
-      v.object({ ageCategory: v.string(), gender: v.string(), weightClass: v.string(), standardA: v.number(), standardB: v.number() }),
+      v.object({
+        federation: v.optional(v.string()),
+        ageCategory: v.string(),
+        gender: v.string(),
+        weightClass: v.string(),
+        standardA: v.number(),
+        standardB: v.optional(v.number()),
+      }),
     ),
   },
   handler: async (ctx, { rows }): Promise<UpsertOutcome[]> => {
     const outcomes: UpsertOutcome[] = [];
     for (const row of rows) {
+      const federation = standardsFederation(row.federation);
       const doc = {
+        federation: storedStandardsFederation(row.federation),
         ageCategory: normalizeAgeCategory(row.ageCategory),
         gender: normalizeGender(row.gender),
         weightClass: row.weightClass,
@@ -35,11 +65,16 @@ export const upsertStandards = internalMutation({
             'standards',
           ),
         )
-      ).find((s) => s.weightClass === doc.weightClass);
+      ).find((s) => s.weightClass === doc.weightClass && standardsFederation(s.federation) === federation);
       if (!existing) {
         await ctx.db.insert('standards', doc);
         outcomes.push({ wasInsert: true, wasChanged: true });
-      } else if (existing.standardA !== doc.standardA || existing.standardB !== doc.standardB || existing.gender !== doc.gender) {
+      } else if (
+        existing.standardA !== doc.standardA ||
+        existing.standardB !== doc.standardB ||
+        existing.gender !== doc.gender ||
+        existing.federation !== doc.federation
+      ) {
         await ctx.db.patch(existing._id, doc);
         outcomes.push({ wasInsert: false, wasChanged: true });
       } else {
@@ -52,9 +87,10 @@ export const upsertStandards = internalMutation({
 });
 
 export const pruneStandards = internalMutation({
-  args: { keep: v.array(classArg), allowShrink: v.optional(v.boolean()), dryRun: v.optional(v.boolean()) },
-  handler: async (ctx, { keep, allowShrink, dryRun }) => {
-    const dropped = droppedClasses('standards', await readAll(ctx.db.query('standards'), STANDARDS_MAX, 'standards'), keep, allowShrink);
+  args: { federation: v.optional(v.string()), keep: v.array(classArg), allowShrink: v.optional(v.boolean()), dryRun: v.optional(v.boolean()) },
+  handler: async (ctx, { federation, keep, allowShrink, dryRun }) => {
+    const scope = standardsFederation(federation);
+    const dropped = droppedClasses(`${scope} standards`, await storedStandardsOf(ctx, scope), keep, allowShrink);
     if (dryRun) return { deleted: dropped.map((r) => `${r.ageCategory} ${r.gender} ${r.weightClass}`) };
     for (const row of dropped) await ctx.db.delete(row._id);
     if (dropped.length) await recordWrite(ctx, 'standards', [{ kind: 'table', key: 'standards' }]);
@@ -67,11 +103,13 @@ const qualifyingTotalRow = v.object({
   gender: v.string(),
   weightClass: v.string(),
   qualifyingTotal: v.number(),
+  invitationTotal: v.optional(v.number()),
 });
 
 export const replaceQualifyingTotalSet = internalMutation({
-  args: { eventName: v.string(), rows: v.array(qualifyingTotalRow) },
-  handler: async (ctx, { eventName, rows }) => {
+  args: { eventName: v.string(), federation: v.optional(v.string()), rows: v.array(qualifyingTotalRow) },
+  handler: async (ctx, { eventName, federation, rows }) => {
+    const storedFederation = federation === undefined || federationOfRow(federation) === DEFAULT_FEDERATION ? undefined : federationOfRow(federation);
     if (!eventName.trim()) throw new Error('eventName is required');
     if (!rows.length) throw new Error(`refusing to replace ${eventName} qualifying totals with an empty payload`);
     const counts = await replaceExactSet(ctx, {
@@ -90,8 +128,15 @@ export const replaceQualifyingTotalSet = internalMutation({
         gender: normalizeGender(row.gender),
         weightClass: row.weightClass,
         qualifyingTotal: row.qualifyingTotal,
+        ...(row.invitationTotal === undefined ? {} : { invitationTotal: row.invitationTotal }),
+        ...(storedFederation === undefined ? {} : { federation: storedFederation }),
       })),
-      changed: (current, doc) => current.qualifyingTotal !== doc.qualifyingTotal || current.gender !== doc.gender || current.ageCategory !== doc.ageCategory,
+      changed: (current, doc) =>
+        current.qualifyingTotal !== doc.qualifyingTotal ||
+        current.invitationTotal !== doc.invitationTotal ||
+        current.federation !== doc.federation ||
+        current.gender !== doc.gender ||
+        current.ageCategory !== doc.ageCategory,
       duplicate: (key) => `Duplicate ${eventName} qualifying total in payload: ${key}`,
     });
     if (counts.inserted + counts.updated + counts.deleted > 0) {

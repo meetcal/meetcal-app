@@ -244,7 +244,7 @@ const CHECKS: Record<string, Check> = {
 
 const CASES = Object.entries(CHECKS).flatMap(([fn, check]) => {
   const fixture = readWireFixture(fn);
-  return fixture.answers.map((answer, index) => ({ fn, index, answer, check, encode: (body: unknown) => wireAnswer(fixture, body) }));
+  return fixture.answers.filter((answer) => answer.hiddenFederations !== true).map((answer, index) => ({ fn, index, answer, check, encode: (body: unknown) => wireAnswer(fixture, body) }));
 });
 
 describe("the app reads the server's answers (fixtures/wire)", () => {
