@@ -82,7 +82,9 @@ describe('meetTitle', () => {
     ['Québec Open II (Ouvert à tous & toutes) - Résultats Jeunesse Femmes', 'Québec Open II (Ouvert à tous & toutes)'],
     ['FHQ CLASSIQUE PROVINCIALE & Championnat Maîtres du Québec - Résultats Senior H & F Sinclair', 'FHQ CLASSIQUE PROVINCIALE & Championnat Maîtres du Québec'],
     ['Championnat Canadien Junior - Résultats Championnat Canadien Junior Hommes 6 essais', 'Championnat Canadien Junior'],
-    ['Senior Nationals 2025 - Results Book', 'Senior Nationals 2025 - Results Book'],
+    ['Senior Nationals 2025 - Results Book', 'Senior Nationals 2025'],
+    ['2024 Method Summer Classic Final Results Package', '2024 Method Summer Classic'],
+    ['Masters Provincials 2026 Results Package', 'Masters Provincials 2026'],
   ])('reads %s as %s', (title, meet) => {
     expect(meetTitle(title)).toBe(meet);
   });

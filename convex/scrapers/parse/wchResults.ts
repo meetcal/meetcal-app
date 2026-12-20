@@ -39,7 +39,7 @@ function speakingCase(word: string): string {
 
 export const displayName = (name: string) => name.split(/\s+/).filter(Boolean).map(speakingCase).join(' ');
 
-const SPLIT_SUFFIX = /\s*[-–—:|]?\s*\b(?:(?:men|women|male|female|hommes|femmes)(?:['’]?s)?(?:\s+results?)?|comprehensive\s+results?|results?|résultats?)\s*$/i;
+const SPLIT_SUFFIX = /\s*[-–—:|]?\s*\b(?:(?:men|women|male|female|hommes|femmes)(?:['’]?s)?(?:\s+results?)?|comprehensive\s+results?|(?:final\s+)?results?(?:\s+(?:book|package))?|résultats?)\s*$/i;
 const RESULTS_PART = /\s+[-–—]\s+r[ée]sultats?\s.*$/i;
 const YEAR = /\b(19\d{2}|20\d{2})\b/;
 
