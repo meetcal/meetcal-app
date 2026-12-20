@@ -20,6 +20,14 @@ describe('categoryLabel', () => {
     ['OPEN F 86+', "Open Women's 86+kg"],
     ['W30 57', "Masters (30-34) Women's 57kg"],
     ['M65 >110', "Masters (65-69) Men's 110+kg"],
+    ['F30 64', "Masters (30-34) Women's 64kg"],
+    ['f45 71', "Masters (45-49) Women's 71kg"],
+    ['J M 73', "Junior Men's 73kg"],
+    ['JN F 59', "Junior Women's 59kg"],
+    ['YT F 55', "Under 17 Women's 55kg"],
+    ['JV F 49', "Under 15 Women's 49kg"],
+    ['JV-JN M 55', "Open Men's 55kg"],
+    ['OWG F >87', "Open Women's 87+kg"],
   ])('reads %s as %s', (category, label) => {
     expect(categoryLabel(category)).toBe(label);
   });
@@ -27,6 +35,7 @@ describe('categoryLabel', () => {
   it('refuses text that is not an owlcms category', () => {
     expect(categoryLabel('Senior - Women')).toBeNull();
     expect(categoryLabel('Total')).toBeNull();
+    expect(categoryLabel('M21 81')).toBeNull();
   });
 });
 
@@ -109,6 +118,18 @@ describe('owlcmsResults', () => {
     expect(dated('Start Time: 2019-30-03 09:00')).toBe('2019-03-30');
     expect(dated('Start Time: 2026-02-30 09:00')).toBeNull();
     expect(dated('2026-05-15 - 2026-05-17')).toBe('2026-05-17');
+  });
+
+  it('works out a best from the attempts when the sheet has no best column, and drops a lot number from a name', () => {
+    const cell = (text: string, x: number) => ({ text, x });
+    const lines: TableLine[] = [
+      [cell('Snatch', 300), cell('Clean&Jerk', 500), cell('Total', 700)],
+      [cell('Last Name', 0), cell('First Name', 100), cell('Cat.', 200), cell('B.W.', 240), cell('Born', 280), cell('1', 300), cell('2', 340), cell('3', 380), cell('1', 500), cell('2', 540), cell('3', 580), cell('Total', 700)],
+      [cell('14 Amundrud', 0), cell('Heather', 100), cell('F 49', 200), cell('48.6', 240), cell('2001', 280), cell('43', 300), cell('47', 340), cell('(50)', 380), cell('62', 500), cell('65', 540), cell('(68)', 580), cell('112', 700)],
+    ];
+    expect(owlcmsResults(lines, PDF_TOLERANCE).results).toEqual([
+      expect.objectContaining({ name: 'Heather Amundrud', category: 'F 49', snatch3: -50, snatchBest: 47, cjBest: 65, total: 112 }),
+    ]);
   });
 
   it('keeps one row per lifter and category when a book repeats a lifter', () => {

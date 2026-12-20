@@ -25,6 +25,7 @@ export type OwlcmsResults = { title: string | null; date: string | null; results
 
 const FIELDS = ['snatch1', 'snatch2', 'snatch3', 'snatchBest', 'cj1', 'cj2', 'cj3', 'cjBest', 'total'] as const;
 type Field = (typeof FIELDS)[number];
+const ATTEMPTS = { snatch: ['snatch1', 'snatch2', 'snatch3'], cj: ['cj1', 'cj2', 'cj3'] } as const satisfies Record<string, readonly Field[]>;
 const isField = (text: string): text is Field => FIELDS.some((field) => field === text);
 
 type Header = { bornX: number; teamBeforeCategory: boolean; columns: readonly { field: Field; x: number }[] };
@@ -42,8 +43,8 @@ const LIFT_NAME = /^(snatch|c&j|clean\s*&\s*jerk|arrach[ée]|[ée]paul[ée]-jet[
 const TEAM = /^(team|[ée]quipe|club)$/i;
 const CATEGORY_LABEL = /^cat\.?$/i;
 
-const CATEGORY = /^(?:(SR|JR|OPEN|YOUTH|YTH|JUVI|U1[1357]|U20|U23)\s+)?([MFW])\s*(>?\d{2,3}\+?)$/i;
-const MASTERS_CATEGORY = /^([MW])(\d{2})\s+(>?\d{2,3}\+?)$/i;
+const CATEGORY = /^(?:(SR|JR|JN|J|OPEN|YOUTH|YTH|YT|JUVI|JV|U1[01357]|U2[03]|[A-Z]{2,5}(?:-[A-Z]{2,5})+|OWG)\s+)?([MFW])\s*(>?\d{2,3}\+?)$/i;
+const MASTERS_CATEGORY = /^([MFW])(3\d|[4-9]\d)\s*(>?\d{2,3}\+?)$/i;
 const BIRTH = /^(\d{4})(?:-\d{2}-\d{2})?$|^\d{1,2}\/\d{1,2}\/(\d{4})$/;
 const SESSION_DATE = /(\d{4}-\d{2}-\d{2})\s+\d{1,2}(?::|\s*h\s*)\d{2}/;
 const SLASH_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
@@ -52,6 +53,7 @@ const DATE_RANGE = /^\d{4}-\d{2}-\d{2}\s*[-–]\s*(\d{4}-\d{2}-\d{2})$/;
 const TITLE_LABEL = /^(name|nom)\s*:$/i;
 const DATE_LABEL = /^date\s*:$/i;
 const GROUP_MARK = /\s*\([A-Z]\)$/;
+const LEADING_LOT = /^\d+\s+/;
 
 const pdfTableLines = (pages: readonly (readonly PdfLine[])[]): TableLine[] =>
   pages.flatMap((page) => page.map((line) => line.runs.map((run) => ({ text: run.text.trim(), x: run.x })).filter((cell) => cell.text !== '')));
@@ -89,21 +91,27 @@ function groupWord(group: string | undefined): string {
     case 'SR':
       return 'Senior';
     case 'JR':
+    case 'JN':
+    case 'J':
     case 'U20':
       return 'Junior';
     case 'U23':
       return 'Under 23';
     case 'YOUTH':
     case 'YTH':
+    case 'YT':
     case 'U17':
       return 'Under 17';
     case 'JUVI':
+    case 'JV':
     case 'U15':
       return 'Under 15';
     case 'U13':
       return 'Under 13';
     case 'U11':
       return 'Under 11';
+    case 'U10':
+      return 'Under 10';
     default:
       return 'Open';
   }
@@ -156,8 +164,8 @@ function headerAt(lines: readonly TableLine[], index: number): Header | null {
   if (born === undefined) return null;
   const neighbours = [lines[index - 1], lines[index + 1], lines[index + 2]].filter((other): other is TableLine => other !== undefined && !isDataLine(other));
   const columns = headerFields([...line, ...neighbours.flat()], born.x);
-  const needed: Field[] = ['snatchBest', 'cjBest', 'total'];
-  if (!needed.every((field) => columns.some((column) => column.field === field))) return null;
+  const has = (...fields: Field[]) => fields.some((field) => columns.some((column) => column.field === field));
+  if (!has('total') || !has('snatchBest', 'snatch3') || !has('cjBest', 'cj3')) return null;
   const team = line.find((cell) => TEAM.test(cell.text));
   const category = line.find((cell) => CATEGORY_LABEL.test(cell.text));
   return { bornX: born.x, teamBeforeCategory: team !== undefined && category !== undefined && team.x < category.x, columns };
@@ -191,21 +199,28 @@ function rowAt(line: TableLine, header: Header, tolerance: number): OwlcmsResult
   }
   if (!values.has('total')) return null;
   const birth = BIRTH.exec(line[bornIndex]?.text ?? '');
-  const [last, ...first] = names.map((cell) => cell.text.replace(GROUP_MARK, ''));
+  const [last, ...first] = names.map((cell) => cell.text.replace(GROUP_MARK, '').replace(LEADING_LOT, ''));
+  const attempts = (lift: 'snatch' | 'cj') => ATTEMPTS[lift].map((field) => attemptValue(values.get(field)));
+  const best = (lift: 'snatch' | 'cj') => {
+    const written = attemptValue(values.get(`${lift}Best`));
+    return Math.max(0, written ?? Math.max(0, ...attempts(lift).filter((value): value is number => value !== null)));
+  };
+  const [snatch1, snatch2, snatch3] = attempts('snatch');
+  const [cj1, cj2, cj3] = attempts('cj');
   return {
     name: [...first, last].join(' ').replace(/\s+/g, ' ').trim(),
     category: line[categoryIndex]?.text ?? '',
     bodyWeight: weight,
     team: team === '' ? null : team,
     born: birth === null ? null : Number(birth[1] ?? birth[2]),
-    snatch1: attemptValue(values.get('snatch1')),
-    snatch2: attemptValue(values.get('snatch2')),
-    snatch3: attemptValue(values.get('snatch3')),
-    snatchBest: Math.max(0, attemptValue(values.get('snatchBest')) ?? 0),
-    cj1: attemptValue(values.get('cj1')),
-    cj2: attemptValue(values.get('cj2')),
-    cj3: attemptValue(values.get('cj3')),
-    cjBest: Math.max(0, attemptValue(values.get('cjBest')) ?? 0),
+    snatch1: snatch1 ?? null,
+    snatch2: snatch2 ?? null,
+    snatch3: snatch3 ?? null,
+    snatchBest: best('snatch'),
+    cj1: cj1 ?? null,
+    cj2: cj2 ?? null,
+    cj3: cj3 ?? null,
+    cjBest: best('cj'),
     total: Math.max(0, attemptValue(values.get('total')) ?? 0),
   };
 }

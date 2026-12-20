@@ -26,6 +26,7 @@
   "ingest:replaceWsoRecordSet": "No chaos suite drives it yet",
   "ingest:setMeetSourceId": "No chaos suite drives it yet",
   "ingest:setMeetTimeZone": "No chaos suite drives it yet",
+  "ingest:settleWchResultFile": "No chaos suite drives it yet; convex-tests/wchResultFiles.test.ts covers its pruning, shrink limit and failure counting",
   "ingest:syncUsamwEvents": "No chaos suite drives it yet",
   "ingest:upsertEntryAthletes": "No chaos suite drives it yet",
   "ingest:upsertLifters": "No chaos suite drives it yet",
