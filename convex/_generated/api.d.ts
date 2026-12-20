@@ -146,6 +146,7 @@ import type * as scrapers_parse_intlRankings from "../scrapers/parse/intlRanking
 import type * as scrapers_parse_iwfRecords from "../scrapers/parse/iwfRecords.js";
 import type * as scrapers_parse_iwfSite from "../scrapers/parse/iwfSite.js";
 import type * as scrapers_parse_meets from "../scrapers/parse/meets.js";
+import type * as scrapers_parse_owlcms from "../scrapers/parse/owlcms.js";
 import type * as scrapers_parse_records from "../scrapers/parse/records.js";
 import type * as scrapers_parse_sport80 from "../scrapers/parse/sport80.js";
 import type * as scrapers_parse_standards from "../scrapers/parse/standards.js";
@@ -332,6 +333,7 @@ declare const fullApi: ApiFromModules<{
   "scrapers/parse/iwfRecords": typeof scrapers_parse_iwfRecords;
   "scrapers/parse/iwfSite": typeof scrapers_parse_iwfSite;
   "scrapers/parse/meets": typeof scrapers_parse_meets;
+  "scrapers/parse/owlcms": typeof scrapers_parse_owlcms;
   "scrapers/parse/records": typeof scrapers_parse_records;
   "scrapers/parse/sport80": typeof scrapers_parse_sport80;
   "scrapers/parse/standards": typeof scrapers_parse_standards;
