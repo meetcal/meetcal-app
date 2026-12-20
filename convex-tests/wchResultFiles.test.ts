@@ -95,6 +95,7 @@ describe('meetTitle', () => {
     ['Québec open 1 (2025)', 'Québec open 1 (2025)'],
     ['2022-Canadian-Invitational-Final', '2022 Canadian Invitational Final'],
     ['valhalla-2022', 'valhalla 2022'],
+    ['valhalla-2022-results (3)', 'valhalla 2022'],
     ['2025 Method Winter 2025_Open_2025-12-13_21h39_29', '2025 Method Winter 2025 Open'],
     ['Final Results', 'Final Results'],
   ])('reads %s as %s', (title, meet) => {
