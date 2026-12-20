@@ -16,7 +16,7 @@ export const distinctMeetsPage = internalQuery({
     const budget = meetPageBudget();
     let last = after;
     for (let i = 0; i < DISTINCT_MEETS_PER_PAGE; i += 1) {
-      const step = await nextMeetRow(ctx, table, last, budget);
+      const step = await nextMeetRow(ctx, table, { after: last }, budget);
       if (step.kind === 'end') return { meets, after: null };
       if (step.kind === 'paused') return { meets, after: step.after };
       meets.push(step.row.meet);

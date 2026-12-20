@@ -22,7 +22,7 @@ import {
 import { paddedDate, type MeetStatus } from './lib/meetStatus';
 import { ADAPTIVE_RECORDS_SEASON_START, clubNamesPage, computeAdaptiveRecords, computeIntlRankings, computeNationalRankingsForYear, computeQualifyingTotals, computeRecords, computeStandards, computeWsoList, computeWsoRows, distinctCollated, filterWsoRows, bestTotalPerAthlete, nationalRankingPage, rankedTotalOf, requireAdaptiveGender, requireKnownRankingClass, wsoAgeGroups as ageGroupsOf, type WsoRecordRow, isWsoRecordRow } from './lib/referenceData';
 import { athleteGenderLabel } from './lib/normalize';
-import { DOCUMENTS_ONE_QUERY_MAY_READ } from './lib/readBudget';
+import { DOCUMENTS_ONE_QUERY_MAY_READ, INDEX_RANGES_ONE_QUERY_MAY_READ } from './lib/readBudget';
 import { compareCollated } from './lib/sort';
 import {
   narrowedByAgeAndGender,
@@ -286,7 +286,6 @@ const ATHLETE_PAGE_SIZE = 2000;
 const UNPAGED_CLUB_ATHLETE_LIMIT = 8192;
 const UNPAGED_WSO_ATHLETE_LIMIT = 30000;
 const UNPAGED_CLUB_MEET_LIMIT = 4000;
-const UNPAGED_CLUB_RANGE_BUDGET = 3900;
 const DOCUMENTS_LEFT_FOR_CLUB_MEET_SEEKS_AND_DATES = 8000;
 const UNPAGED_CLUB_DOC_BUDGET = DOCUMENTS_ONE_QUERY_MAY_READ - DOCUMENTS_LEFT_FOR_CLUB_MEET_SEEKS_AND_DATES;
 
@@ -405,14 +404,13 @@ export const clubAthletes = premiumQuery('reference:clubAthletes', {
       if (next === undefined) return { json, cursor: encodeClubCursor(finished, current, page.continueCursor), isDone: true };
       return { json, cursor: encodeClubCursor(finished, next, null), isDone: false };
     }
-    const budget: ReadBudget = { ranges: UNPAGED_CLUB_RANGE_BUDGET, docs: UNPAGED_CLUB_DOC_BUDGET };
+    const budget: ReadBudget = { ranges: INDEX_RANGES_ONE_QUERY_MAY_READ, docs: UNPAGED_CLUB_DOC_BUDGET };
     const rows = await unpagedClubAthletes(ctx, spellings, budget);
     return await clubAthleteRows(ctx, rows, budget.ranges);
   },
 });
 
 export const MAX_CLUB_MEETS = 900;
-const CLUB_MEETS_RANGE_BUDGET = 3900;
 const CLUB_MEET_LOOKUP_BATCH = 100;
 const CLUB_MEET_LOOKUP_RANGES = 2 + SHOWN_RESULT_RANGES;
 
@@ -489,7 +487,7 @@ export const clubMeets = premiumQuery('reference:clubMeets', {
   handler: async (ctx, args) => {
     requireNonEmpty('club', args.club);
     const spellings = await clubSpellings(ctx, args.club);
-    const budget: ClubMeetsBudget = { ranges: CLUB_MEETS_RANGE_BUDGET, short: false };
+    const budget: ClubMeetsBudget = { ranges: INDEX_RANGES_ONE_QUERY_MAY_READ, short: false };
     const { names, complete } = await clubMeetNames(ctx, spellings, budget);
     names.sort((a, b) => nameYear(b) - nameYear(a) || compareCollated(b, a));
     const meets: ClubMeetRow[] = [];

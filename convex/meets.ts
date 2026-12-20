@@ -172,12 +172,11 @@ export const namesPage = query({
     }
     const meets: { meet: string; date: string | null }[] = [];
     const budget = meetPageBudget();
-    const pastBefore = (meet: string) => before !== undefined && meet >= before;
     let last = after;
     while (meets.length < pageSize) {
-      const step = await nextMeetRow(ctx, source === 'results' ? 'lifting_results' : 'athletes', last, budget);
-      if (step.kind === 'paused') return { json: JSON.stringify(meets), next: pastBefore(step.after) ? null : step.after };
-      if (step.kind === 'end' || pastBefore(step.row.meet)) return { json: JSON.stringify(meets), next: null };
+      const step = await nextMeetRow(ctx, source === 'results' ? 'lifting_results' : 'athletes', { after: last, before }, budget);
+      if (step.kind === 'paused') return { json: JSON.stringify(meets), next: step.after };
+      if (step.kind === 'end') return { json: JSON.stringify(meets), next: null };
       const { row } = step;
       meets.push({ meet: row.meet, date: 'date' in row ? row.date : null });
       last = row.meet;

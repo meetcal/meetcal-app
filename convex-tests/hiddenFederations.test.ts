@@ -1,4 +1,5 @@
-import { computeStatsRows, computeMeetResults, MEET_PAGE_RANGES, meetHasRows, meetPageBudget, nextMeetRow } from '../convex/lib/meetData';
+import { computeStatsRows, computeMeetResults, meetHasRows, meetPageBudget, nextMeetRow } from '../convex/lib/meetData';
+import { INDEX_RANGES_ONE_QUERY_MAY_READ } from '../convex/lib/readBudget';
 import { MAX_INCLUDED_FEDERATIONS } from '../convex/lib/federations';
 import { readSummaries } from '../convex/lib/history';
 import { meetsWithRows } from '../convex/meetNames';
@@ -59,7 +60,7 @@ describe('meets hold only the results of federations shown by default', () => {
     const names: string[] = [];
     let last: string | null = null;
     const budget = meetPageBudget();
-    for (let step = await nextMeetRow(store.ctx as never, 'lifting_results', last, budget); step.kind === 'row'; step = await nextMeetRow(store.ctx as never, 'lifting_results', last, budget)) {
+    for (let step = await nextMeetRow(store.ctx as never, 'lifting_results', { after: last }, budget); step.kind === 'row'; step = await nextMeetRow(store.ctx as never, 'lifting_results', { after: last }, budget)) {
       names.push(step.row.meet);
       expect('federation' in step.row && step.row.federation).toBe('USAW');
       last = step.row.meet;
@@ -194,7 +195,7 @@ describe("a WSO elite list's lifters", () => {
 });
 
 describe('paging past meets only hidden results hold', () => {
-  const HIDDEN_RUN = Math.ceil(MEET_PAGE_RANGES / 3) + 200;
+  const HIDDEN_RUN = Math.ceil(INDEX_RANGES_ONE_QUERY_MAY_READ / 3) + 200;
   const hiddenMeet = (run: string, i: number) => `${run} British Meet ${String(i).padStart(4, '0')}`;
 
   function longHiddenRuns() {
@@ -238,12 +239,14 @@ describe('paging past meets only hidden results hold', () => {
       ranges,
     );
     expect(pages.length).toBeGreaterThan(1);
+    expect(pages.at(-1)?.after).toBeNull();
     expect(pages.flatMap((page) => page.meets)).toEqual(['B USA Open', 'D USA Open']);
   });
 
-  it('stops a names page at its before bound when it pauses past it', async () => {
-    const { ctx } = longHiddenRuns();
+  it('reads no hidden meet past a names page before bound', async () => {
+    const { ctx, ranges } = longHiddenRuns();
     const page = await handlerOf<Row, { json: string; next: string | null }>(namesPage)(ctx, { source: 'results', after: 'B USA Open', before: 'C British Meet 0001' });
     expect(page).toEqual({ json: '[]', next: null });
+    expect(ranges.count).toBeLessThan(10);
   });
 });
