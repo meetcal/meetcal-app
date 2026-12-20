@@ -113,6 +113,7 @@ export const enoughMatched = (matched: number, asked: number) => matched >= MIN_
 export type StoredResult = {
   wchProvince?: string;
   wchBirthYear?: number;
+  wchAffiliationConflict?: true;
   eventId: string;
   meet: string;
   date: string;
@@ -146,6 +147,7 @@ function storedResult(result: OwlcmsResult, meet: { eventId: string; meet: strin
     name,
     age,
     ...(result.province ? { wchProvince: result.province } : {}),
+    ...(result.affiliationConflict ? { wchAffiliationConflict: result.affiliationConflict } : {}),
     ...(result.born && result.born >= 1900 && result.born <= new Date(Date.now()).getUTCFullYear() ? { wchBirthYear: result.born } : {}),
     ...(result.snatchRank ? { snatchRank: result.snatchRank } : {}),
     bodyWeight: present(result.bodyWeight),
@@ -182,10 +184,15 @@ export function narrowerCategory(candidate: string, current: string): boolean {
 
 export function storedResults(results: readonly OwlcmsResult[], meet: { eventId: string; meet: string; date: string }): StoredResult[] {
   const rows = results.map((result) => storedResult(result, meet)).filter((row) => row !== null);
-  clearConflictingAffiliations(rows, (row) => row, (row) => {
-    delete row.wchProvince;
-    delete row.wchBirthYear;
-  });
+  clearConflictingAffiliations(
+    rows,
+    (row) => row,
+    (row) => {
+      row.wchAffiliationConflict = true;
+      delete row.wchProvince;
+      delete row.wchBirthYear;
+    },
+  );
   const byLifterAndAge = new Map<string, StoredResult>();
   for (const group of wchPerformanceGroups(rows, (r) => r.age)) {
     const row = group.reduce((kept, next) => (narrowerCategory(next.age, kept.age) ? next : kept));

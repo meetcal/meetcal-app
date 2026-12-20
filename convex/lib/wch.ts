@@ -25,15 +25,15 @@ export function wchFullName(text: string): string {
 
 export const WCH_ID_PREFIX = 'wch-';
 
-type Affiliation = { wchProvince?: string; wchBirthYear?: number | null };
+type Affiliation = { wchProvince?: string; wchBirthYear?: number | null; wchAffiliationConflict?: true };
 
 export function sharedAffiliation(group: readonly Affiliation[]) {
   const provinces = new Set(group.map((row) => row.wchProvince).filter((province) => province !== undefined));
   const years = new Set(group.map((row) => row.wchBirthYear).filter((year) => year != null));
   const [province] = provinces;
   const [year] = years;
-  const conflict = provinces.size > 1 || years.size > 1;
-  return { conflict, province: conflict ? undefined : province, born: years.size === 1 ? year : undefined };
+  const conflict = provinces.size > 1 || years.size > 1 || group.some((row) => row.wchAffiliationConflict);
+  return { conflict, province: conflict ? undefined : province, born: conflict ? undefined : year };
 }
 
 export function clearConflictingAffiliations<T extends { name: string }>(rows: readonly T[], evidence: (row: T) => Affiliation, clear: (row: T) => void) {

@@ -45,10 +45,15 @@ type ResultValues = Pick<Doc<'lifting_results'>, (typeof RESULT_COLUMNS)[number]
 
 const sameResultValues = (a: ResultValues, b: ResultValues) => RESULT_COLUMNS.every((field) => a[field] === b[field]);
 
-type ResultEntry = ResultValues & Pick<Doc<'lifting_results'>, 'federation' | 'adaptive' | 'wchProvince' | 'wchBirthYear'>;
+type ResultEntry = ResultValues & Pick<Doc<'lifting_results'>, 'federation' | 'adaptive' | 'wchProvince' | 'wchBirthYear' | 'wchAffiliationConflict'>;
 
 export const sameResultEntry = (a: ResultEntry, b: ResultEntry) =>
-  sameResultValues(a, b) && a.federation === b.federation && a.adaptive === b.adaptive && a.wchProvince === b.wchProvince && a.wchBirthYear === b.wchBirthYear;
+  sameResultValues(a, b) &&
+  a.federation === b.federation &&
+  a.adaptive === b.adaptive &&
+  a.wchProvince === b.wchProvince &&
+  a.wchBirthYear === b.wchBirthYear &&
+  a.wchAffiliationConflict === b.wchAffiliationConflict;
 
 export const SAME_EDITION_DAYS = 180;
 
@@ -110,10 +115,12 @@ function keepVerifiedLifts(incoming: IncomingResult, previous: Doc<'lifting_resu
   for (const field of ['wchProvince', 'wchBirthYear'] as const) {
     if (previous[field] !== undefined && incoming[field] !== undefined && incoming[field] !== previous[field]) throw new Error('conflicting Canadian affiliation or birth year');
   }
+  const wchAffiliationConflict = incoming.wchAffiliationConflict ?? previous.wchAffiliationConflict;
   const result = {
     ...incoming,
-    wchProvince: incoming.wchProvince ?? previous.wchProvince,
-    wchBirthYear: incoming.wchBirthYear ?? previous.wchBirthYear,
+    wchAffiliationConflict,
+    wchProvince: wchAffiliationConflict ? undefined : (incoming.wchProvince ?? previous.wchProvince),
+    wchBirthYear: wchAffiliationConflict ? undefined : (incoming.wchBirthYear ?? previous.wchBirthYear),
     bodyWeight: verifiedWeight(previous.bodyWeight, incoming.bodyWeight, guarded),
   };
   if (guarded && previous.total !== undefined && incoming.total !== previous.total) throw new Error('conflicting partial or complete Canadian totals');

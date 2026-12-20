@@ -272,6 +272,16 @@ describe('Canadian result repairs', () => {
 
   const complete = { ...ann, snatch2: -40, snatch3: 40, cj2: 60, cj3: -63 };
 
+  it('does not restore an earlier province after revised evidence conflicts', async () => {
+    const { db, rows } = fakeDb({ lifting_results: [{ ...complete, wchProvince: 'Québec', wchBirthYear: 2005 }] });
+    await settle({ db }, { file, rows: [{ ...input, wchAffiliationConflict: true }], preserve: true });
+    await settle({ db }, { file, rows: [{ ...input, wchProvince: 'Québec' }], preserve: true });
+    expect(rows('lifting_results')).toHaveLength(1);
+    expect(rows('lifting_results')[0]).toMatchObject({ ...complete, wchAffiliationConflict: true });
+    expect(rows('lifting_results')[0]?.wchProvince).toBeUndefined();
+    expect(rows('lifting_results')[0]?.wchBirthYear).toBeUndefined();
+  });
+
   it.each([
     { bodyWeight: 55.3, snatch1: 42, snatch2: 48, snatch3: 50, snatchBest: 50, cj1: 60, cj2: 65, cj3: 70, cjBest: 70, total: 120 },
     { snatch1: 35, snatch2: 38, snatch3: 39, snatchBest: 39, total: 99 },
@@ -716,6 +726,36 @@ describe('wchFileContext', () => {
   const sampleOf = (rows: readonly { name: string; total: number }[]) => rows.map(({ name, total }) => ({ nameKey: name.toLowerCase(), age: "Open Women's 58kg", total }));
   const lifters = ['Ann Lee', 'Bea Cho', 'Cy Doe', 'Di Fox', 'Ed Gil'].map((name, i) => ({ name, total: 100 + i }));
   const yearWindow = { from: '2026-01-01', to: '2026-12-31' };
+
+  it('keeps two independently verified editions separate even when their performances match', async () => {
+    const edition = (date: string) => {
+      const found = WCH_EDITIONS.find((e) => e.date === date);
+      const contentHash = found?.hashes[0];
+      if (!found || !contentHash) throw new Error('missing test edition');
+      const identity = { eventId: wchEventId(found.title, date), meet: found.title, date };
+      return { contentHash, identity };
+    };
+    const earlier = edition('2021-03-07');
+    const later = edition('2021-03-14');
+    const batch = (url: string, contentHash: string, identity: NonNullable<Known>) => ({
+      file: storedFile(
+        url,
+        lifters.map((row) => row.name),
+        { ...identity, contentHash },
+      ),
+      rows: lifters.map(({ name, total }) => stored(name, total, { ...identity, snatchBest: 40, cjBest: total - 40 })),
+      preserve: true,
+    });
+    const { db, rows } = fakeDb({});
+    await settle({ db }, batch(URL_A, earlier.contentHash, earlier.identity));
+    const window = { from: earlier.identity.date, to: later.identity.date };
+    const answer = await context({ db }, ask({ ...later, window, sample: sampleOf(lifters), preserve: true }));
+    expect(answer.event).toEqual(later.identity);
+    await expect(settle({ db }, batch(URL_B, later.contentHash, earlier.identity))).rejects.toThrow('unverified change');
+    await expect(settle({ db }, batch(URL_B, later.contentHash, { ...later.identity, eventId: earlier.identity.eventId }))).rejects.toThrow('wrong event');
+    await settle({ db }, batch(URL_B, later.contentHash, later.identity));
+    expect(rows('lifting_results')).toHaveLength(lifters.length * 2);
+  });
 
   it('finds the stored meet that holds enough of the file’s lifters with the same category and total', async () => {
     const { db } = fakeDb({ lifting_results: lifters.map(({ name, total }) => stored(name, total)) });

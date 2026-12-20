@@ -118,7 +118,9 @@ async function shrinkRefusal(ctx: QueryCtx, file: SettledKeys, previous: Doc<'wc
 
 const approximate = (eventId: string) => /^wch-\d{4}0000-/.test(eventId);
 
-async function datedMatch(ctx: QueryCtx, matched: KnownEvent | null, identity: KnownEvent | null): Promise<KnownEvent | null> {
+async function datedMatch(ctx: QueryCtx, matched: KnownEvent | null, identity: KnownEvent | null, contentHash: string): Promise<KnownEvent | null> {
+  const incoming = verifiedEdition(contentHash);
+  if (incoming && (matched?.date !== incoming.date || matched.meet !== incoming.title)) return null;
   if (!matched || !approximate(matched.eventId) || matched.date === identity?.date) return matched;
   if (identity) return null;
   const files = await filesOfEvent(ctx, matched.eventId);
@@ -162,10 +164,10 @@ export const wchFileContext = internalQuery({
     const previous = await ledgerEntry(ctx, url);
     const mirrorOf = sameBytes.find((file) => file.url !== url && file.status === 'stored')?.url ?? null;
     const matched = window === null || mirrorOf ? null : await eventOfLifters(ctx, sample, window.from, window.to);
-    const usableMatch = await datedMatch(ctx, matched, identity);
     const correction = verifiedCorrection(previous, contentHash, identity);
-    const known = correction ?? usableMatch ?? (identity === null ? null : ((await eventOfSiblings(ctx, url, identity.eventId)) ?? identity));
-    const event = mirrorOf === null ? known : null;
+    const known = correction ?? (await datedMatch(ctx, matched, identity, contentHash));
+    const sibling = !known && !mirrorOf && identity && !verifiedEdition(contentHash) ? await eventOfSiblings(ctx, url, identity.eventId) : null;
+    const event = mirrorOf === null ? (known ?? sibling ?? identity) : null;
     if (event === null && mirrorOf === null) return { mirrorOf, event, refusal: null };
     if (retainsResults(previous, contentHash, preserve, event !== null)) {
       const moving = previous?.eventId && previous.results.length && event && previous.eventId !== event.eventId;
@@ -383,6 +385,7 @@ function validateRows(file: SettledFile, rows: Incoming[]) {
 }
 
 function validPerformance(row: Incoming): boolean {
+  if (row.wchAffiliationConflict && (row.wchProvince !== undefined || row.wchBirthYear !== undefined)) return false;
   if (row.wchProvince !== undefined && canadianRegion(row.wchProvince) !== row.wchProvince) return false;
   if (row.wchBirthYear !== undefined && (!Number.isInteger(row.wchBirthYear) || row.wchBirthYear < 1900 || row.wchBirthYear > Number(row.date.slice(0, 4)))) return false;
   if (!RESULT_COLUMNS.every((field) => row[field] === undefined || Number.isFinite(row[field]))) return false;
@@ -445,6 +448,15 @@ export const settleWchResultFile = internalMutation({
       return { deleted: 0, status: previous.status };
     }
     if (keep && previous.eventId !== file.eventId) throw new Error('backfill cannot move existing Canadian results');
+    if (rows && file.contentHash && file.eventId) {
+      const edition = verifiedEdition(file.contentHash);
+      if (edition && (file.meet !== edition.title || file.date !== edition.date)) throw new Error('unverified change to a stored Canadian meet');
+      if (edition && previous?.eventId !== file.eventId && file.eventId !== wchEventId(edition.title, edition.date)) {
+        const siblings = await filesOfEvent(ctx, file.eventId);
+        if (!siblings.some((sibling) => sibling.status === 'stored' && sibling.meet === edition.title && sibling.date === edition.date))
+          throw new Error('wrong event for a verified Canadian edition');
+      }
+    }
     const hints = keep && rows ? await correctEdition(ctx, previous, file) : [];
     if (rows && !allowShrink) {
       const agreed = await reconcileResultKeys(ctx, file, rows, hints);

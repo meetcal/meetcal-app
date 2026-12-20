@@ -181,6 +181,22 @@ export function nearestCell(line: TableLine, x: number | undefined, tolerance: n
   return best;
 }
 
+export function belongsToNeighbour(line: TableLine, header: Header, cell: TableCell, column: number, tolerance: number): boolean {
+  const distance = Math.abs(column - cell.x);
+  const neighbours = [
+    header.nameX,
+    header.firstNameX,
+    header.team,
+    header.province,
+    header.born,
+    header.category,
+    header.body,
+    header.sex,
+    header.columns[0]?.x,
+  ];
+  return neighbours.some((x) => x !== undefined && x !== column && Math.abs(x - cell.x) <= distance && nearestCell(line, x, tolerance) === cell);
+}
+
 export function snatchRank(line: TableLine, header: Header, tolerance: number): number | null {
   const x = header.snatchRankX;
   if (x === undefined) return null;
@@ -239,6 +255,9 @@ export function liftCells(line: TableLine, header: Header, tolerance: number): M
     });
   }
   const first = header.columns[0];
+  if (first && tolerance) {
+    line = line.filter((cell) => cell.x >= first.x || !belongsToNeighbour(line, header, cell, first.x, tolerance));
+  }
   const start = first && nearestCell(line, first.x, header.columns.length === 3 ? tolerance * 2 : tolerance);
   if (start && header.columns.length === 3) {
     const cells = line.slice(line.indexOf(start));

@@ -83,6 +83,7 @@ describe('historical WCH results', () => {
     for (const [province, year] of [['ON', 2005], ['QC', 2002], ['ON', 2002]]) {
       const conflict = ['Lee', 'Ann', 'SR F 55', province ?? '', year ?? '', 54, 60, 70, 130];
       expect(rows([header, senior, conflict])[0]).not.toHaveProperty('wchProvince');
+      expect(rows([header, senior, conflict])[0]?.wchAffiliationConflict).toBe(true);
     }
     const a = owlcmsXlsxResults([{ name: 'Open', rows: [header, senior] }]).results;
     const b = owlcmsXlsxResults([{ name: 'Junior', rows: [header, junior] }]).results;
@@ -235,6 +236,15 @@ describe('historical WCH results', () => {
     const header = tableLine([57, 88, 205, 323, 353, 389, 440, 491, 542, 570, 600, 630, 662], ['Class', 'Name', 'Club', 'YOB', 'BW', 'Snatch 1', 'Snatch 2', 'Snatch 3', 'CJ 1', 'CJ 2', 'CJ 3', 'Total', 'Rank']);
     const line = tableLine([72, 88, 205, 324, 372, 422, 469, 520, 553, 584, 612, 639, 681], [94, 'Ann Lee', 'Club A', 1984, 91, 50, '55x', '55x', 70, 75, 80, 130, 3]);
     expect(owlcmsResults([header, line], 18).results[0]).toMatchObject({ bodyWeight: 91, snatch1: 50, snatch2: -55, snatch3: -55, total: 130 });
+  });
+
+  it('keeps the first snatch blank when the adjacent weigh-in is closer than the matching tolerance', () => {
+    const columns = [50, 100, 145, 180, 196, 212, 228, 244, 260, 276, 292, 308, 324];
+    const header = tableLine(columns, ['Last Name', 'First Name', 'Cat.', 'B.W.', 1, 2, 3, 'Best', 1, 2, 3, 'Best', 'Total']);
+    const line = tableLine(columns, ['Lee', 'Ann', 'F 55', 54, 54, 55, 60, 60, 70, 75, -80, 75, 135]);
+    const read = (row: TableLine) => owlcmsResults([header, row], 18).results[0];
+    expect(read(line)).toMatchObject({ bodyWeight: 54, snatch1: 54, snatch2: 55, snatch3: 60 });
+    expect(read(line.filter((cell) => cell.x !== 196))).toMatchObject({ bodyWeight: 54, snatch1: null, snatch2: 55, snatch3: 60 });
   });
 
   it('separates Blue Mountain sessions, keeping a joined miss and leaving an unlabelled session without a gender', () => {

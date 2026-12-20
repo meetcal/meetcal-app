@@ -108,9 +108,18 @@ describe('one athlete’s results', () => {
     expect(JSON.stringify(answer)).not.toContain('1996');
     expect(await ask(ctx, { name })).toMatchObject({ kind: 'results', lifter: null, json: '[]' });
     expect(await ask(ctx, { name })).not.toHaveProperty('province');
-    for (const change of [{ wchProvince: 'Alberta' }, { wchProvince: 'Québec' }, { age: "Open Women's 77kg" }, { wchBirthYear: 1981 }, { federation: 'USAW' }]) {
+    for (const change of [
+      { wchProvince: 'Alberta' },
+      { wchProvince: 'Québec' },
+      { age: "Open Women's 77kg" },
+      { wchBirthYear: 1981 },
+      { federation: 'USAW' },
+      { wchAffiliationConflict: true },
+    ]) {
       const ambiguous = fakeMutationCtx({ lifting_results: [canadian, { ...another, ...change }] });
-      expect(await ask(ambiguous, { name, includeFederations: ['WCH'] })).not.toHaveProperty('province');
+      const history = await ask(ambiguous, { name, includeFederations: ['WCH'] });
+      expect(history).not.toHaveProperty('province');
+      expect(JSON.stringify(history)).not.toContain('wchAffiliationConflict');
     }
   });
 

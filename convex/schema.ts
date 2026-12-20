@@ -46,6 +46,7 @@ export const intlRankingsFields = {
 export const liftingResultsFields = {
     wchProvince: v.optional(v.string()),
     wchBirthYear: v.optional(v.number()),
+    wchAffiliationConflict: v.optional(v.literal(true)),
     legacyId: v.optional(v.number()),
     eventId: v.string(),
     meet: v.string(),

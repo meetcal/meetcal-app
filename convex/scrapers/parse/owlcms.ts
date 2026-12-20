@@ -3,7 +3,18 @@ import { normalizeName } from '../../lib/names';
 import { isPlausibleResult } from '../../lib/plausible';
 import { canadianRegion } from '../../lib/wsoSources';
 import { clearConflictingAffiliations, contradictsWchBest, sharedAffiliation, wchFullName, wchPerformanceGroups, withoutWchNotes } from '../../lib/wch';
-import { alignedHeader, isNameHeader, headerAt, pdfCells, liftCells, nearestCell, snatchRank, PDF_COLUMN_TOLERANCE, type Header } from './wchColumns';
+import {
+  alignedHeader,
+  belongsToNeighbour,
+  isNameHeader,
+  headerAt,
+  pdfCells,
+  liftCells,
+  nearestCell,
+  snatchRank,
+  PDF_COLUMN_TOLERANCE,
+  type Header,
+} from './wchColumns';
 import { documentDay, printedYear, seasonDate } from './wchDates';
 import { resultPages } from './wchPages';
 import { performance, weight, type Performance } from './wchPerformance';
@@ -19,6 +30,7 @@ export type OwlcmsResult = Performance & {
   bodyWeight: number | null;
   team: string | null;
   province?: string;
+  affiliationConflict?: true;
   born: number | null;
   snatchRank?: number;
 };
@@ -285,12 +297,6 @@ function categoryAt(line: TableLine, header: Header, tolerance: number): string 
   return cell && !belongsToNeighbour(line, header, cell, category, tolerance) ? cell.text : undefined;
 }
 
-function belongsToNeighbour(line: TableLine, header: Header, cell: TableCell, column: number, tolerance: number): boolean {
-  const distance = Math.abs(column - cell.x);
-  const neighbours = [header.nameX, header.firstNameX, header.team, header.province, header.born, header.category, header.body, header.sex, header.columns[0]?.x];
-  return neighbours.some((x) => x !== undefined && x !== column && Math.abs(x - cell.x) <= distance && nearestCell(line, x, tolerance) === cell);
-}
-
 function weighIn(line: TableLine, header: Header, tolerance: number): number | null {
   const { body, team } = header;
   if (body === undefined) return null;
@@ -387,7 +393,7 @@ function meetFacts(lines: readonly TableLine[], listingYear: number | null): Pic
 
 const ATTEMPT_FIELDS = ['snatch1', 'snatch2', 'snatch3', 'cj1', 'cj2', 'cj3'] as const;
 
-const affiliationOf = (row: OwlcmsResult) => ({ wchProvince: row.province, wchBirthYear: row.born });
+const affiliationOf = (row: OwlcmsResult) => ({ wchProvince: row.province, wchBirthYear: row.born, wchAffiliationConflict: row.affiliationConflict });
 
 function reconcileAffiliations(group: OwlcmsResult[]) {
   const { province, born } = sharedAffiliation(group.map(affiliationOf));
@@ -400,6 +406,7 @@ function reconcileAffiliations(group: OwlcmsResult[]) {
 
 function completeRows(rows: OwlcmsResult[]): OwlcmsResult[] {
   clearConflictingAffiliations(rows, affiliationOf, (row) => {
+    row.affiliationConflict = true;
     delete row.province;
     row.born = null;
   });
