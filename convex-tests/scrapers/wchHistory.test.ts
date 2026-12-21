@@ -154,7 +154,7 @@ describe('historical WCH results', () => {
     },
   );
 
-  it.each(['Uploaded on', 'Uploaded:', 'Last modified', 'Date of publication', 'Published on', 'Mise à jour', 'Date de publication'])(
+  it.each(['Uploaded on', 'Uploaded:', 'Last modified', 'Date of publication', 'Published on', 'Mise à jour', 'Date de publication', 'Imprimé le', 'IMPRIMÉ', 'Imprimée', 'Imprime\u0301', 'Généré le', 'Modifié le', 'Publié le', 'Créée le'])(
     'does not use a %s date as the date of a competition',
     (label) => {
       for (const header of [[label + ' April 12, 2025'], [label, 'Date:', '2025-04-12']]) {

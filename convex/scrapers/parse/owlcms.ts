@@ -2,7 +2,7 @@ import { genderOfWord } from '../../lib/gender';
 import { normalizeName } from '../../lib/names';
 import { isPlausibleResult } from '../../lib/plausible';
 import { canadianRegion } from '../../lib/wsoSources';
-import { agreedWchWeight, clearConflictingAffiliations, contradictsWchBest, sharedAffiliation, wchFullName, wchPerformanceGroups, withoutWchNotes } from '../../lib/wch';
+import { agreedWchWeight, clearConflictingAffiliations, contradictsWchBest, meetTitleKey, sharedAffiliation, wchFullName, wchPerformanceGroups, withoutWchNotes } from '../../lib/wch';
 import {
   alignedHeader,
   belongsToNeighbour,
@@ -46,7 +46,8 @@ const SESSION_DATE = /(\d{1,4}[-/]\d{1,2}[-/]\d{1,4})(?:T|\s+)\d{1,2}(?::|\s*h\s
 const SESSION_LABEL = /\b(?:start time|weigh[- ]in time|session|heure (?:de|du)|d[ée]but|pes[ée]e)\b/i;
 const TITLE_LABEL = /^(?:name|nom|comp[ée]tition)\s*:$/i;
 const DATE_LABEL = /^date\s*:$/i;
-const PRINT_METADATA = /\b(?:print(?:ed|ing)?|imprim[ée]|impression|generated|as of|updated|produced|created|cr[ée]ation|export(?:ed|ation)?|upload(?:ed)?|modified|modification|published|publication|mise [àa] jour|saved|revised|version|copyright)\b/i;
+const PRINT_METADATA = /\b(?:print(?:ed|ing)?|(?:imprim|gener|modifi|publi|cre|export|telecharg|revis)ee?s?|impression|generated|as of|updated|produced|created|creation|export(?:ed|ation)?|upload(?:ed)?|modified|modification|published|publication|mise a jour|saved|revised|version|copyright)\b/;
+const hasPrintMetadata = (text: string) => PRINT_METADATA.test(meetTitleKey(text));
 const PRINTED_AT = /\.(?:xlsx?|pdf)|\b(?:owlcms\s+\d+|page|[a-z]+:\/\/)\b/i;
 const HEADER_LINES = 30;
 
@@ -358,7 +359,7 @@ function headerDay(lines: readonly TableLine[], listingYear: number | null): str
   for (const line of lines.slice(0, HEADER_LINES)) {
     if (isNameHeader(line) || line.length >= 9) break;
     const text = line.map((c) => c.text).join(' ');
-    if (!PRINTED_AT.test(text) && !PRINT_METADATA.test(text) && !CLOCK_TIME.test(text)) headings.push(text);
+    if (!PRINTED_AT.test(text) && !hasPrintMetadata(text) && !CLOCK_TIME.test(text)) headings.push(text);
   }
   const heading = headings.join(' ');
   const year = printedYear(heading, listingYear);
@@ -375,11 +376,11 @@ function meetFacts(lines: readonly TableLine[], listingYear: number | null): Pic
   let lastSession: string | null = null;
   for (const line of lines) {
     const text = line.map((cell) => cell.text).join(' ');
-    const sessionLine = SESSION_LABEL.test(text) && !PRINTED_AT.test(text) && !PRINT_METADATA.test(text);
+    const sessionLine = SESSION_LABEL.test(text) && !PRINTED_AT.test(text) && !hasPrintMetadata(text);
     for (const [index, cell] of line.entries()) {
       const next = line[index + 1]?.text ?? null;
       if (title === null && TITLE_LABEL.test(cell.text) && next !== null && !next.endsWith(':')) title = next;
-      if (labelledDate === null && DATE_LABEL.test(cell.text) && next !== null && !PRINTED_AT.test(next) && !PRINT_METADATA.test(text)) {
+      if (labelledDate === null && DATE_LABEL.test(cell.text) && next !== null && !PRINTED_AT.test(next) && !hasPrintMetadata(text)) {
         labelledDate = documentDay(next, listingYear, true);
       }
       if (!sessionLine) continue;
