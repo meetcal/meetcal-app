@@ -552,21 +552,31 @@ export const WCH_EDITIONS: DatedEdition[] = [
 
 type Edition = Pick<DatedEdition, 'title' | 'date' | 'hashes'>;
 
-const editionsByHash = new Map<string, Edition>(WCH_EDITIONS.flatMap((entry) => entry.hashes.map((hash) => [hash, entry] as const)));
+const editionsByHash = new Map<string, Edition>();
+const bookEditions = new Map<string, Edition>();
+
+function register(entry: Edition) {
+  for (const hash of entry.hashes) {
+    const previous = editionsByHash.get(hash);
+    if (previous && previous !== entry) throw new Error('ambiguous Canadian result book section');
+    editionsByHash.set(hash, entry);
+  }
+}
 
 function addParts(hash: string, parts: Iterable<{ title: string; date: string | null; suffix: string; equivalentHashes?: string[] }>) {
   for (const { title, date, suffix, equivalentHashes = [] } of parts) {
     if (!date) continue;
-    const key = hash + suffix;
-    const entry = editionsByHash.get(key) ?? { title, date, hashes: [key, ...equivalentHashes] };
-    if (entry.date !== date || entry.title !== title || equivalentHashes.some((other) => !entry.hashes.includes(other))) throw new Error('conflicting Canadian competition metadata');
-    for (const member of entry.hashes) {
-      if (editionsByHash.has(member) && editionsByHash.get(member) !== entry) throw new Error('ambiguous Canadian result book section');
-      editionsByHash.set(member, entry);
-    }
+    const key = JSON.stringify([date, title]);
+    const section = hash + suffix;
+    const entry = bookEditions.get(key) ?? editionsByHash.get(section) ?? { title, date, hashes: [] };
+    if (entry.date !== date || entry.title !== title) throw new Error('conflicting Canadian competition metadata');
+    for (const member of [section, ...equivalentHashes]) if (!entry.hashes.includes(member)) entry.hashes.push(member);
+    bookEditions.set(key, entry);
+    register(entry);
   }
 }
 
+for (const entry of WCH_EDITIONS) register(entry);
 for (const [hash, parts] of WCH_BOOKS) addParts(hash, parts);
 addParts(ALBERTA_WORKBOOK, ALBERTA_SHEETS.values());
 

@@ -280,6 +280,8 @@ describe('Canadian result repairs', () => {
     [westerns, '2018 Westerns', '2018-03-24', 3],
     [juniors, '2019 JR Nationals', '2019-01-19', 2],
     [june, '2023 Canadian Junior Championships', '2023-06-03', 5],
+    ['af99e00754bc6616e651093c703f041de3148b5be55b5c2f9c8849fd497711af', '2019 Westerns', '2019-03-30', 2],
+    ['94a25044c518f9112a133dc8b9f4dc981e026e84099e22f09d4613566e35a829', '2018 Juniors', '2018-01-20', 3],
   ] as const)('joins every verified source of %s before the old title or date is replayed', async (book, meet, date, count) => {
     const edition = verifiedEdition(book);
     if (!edition) throw new Error('missing edition');
@@ -316,6 +318,46 @@ describe('Canadian result repairs', () => {
     await expect(settle({ db }, { file: next, rows: [{ ...input, ...identity }], preserve: true })).rejects.toThrow('multiple Canadian event IDs');
     expect(rows('wch_result_files')).toEqual([old, next]);
     expect(rows('lifting_results')).toHaveLength(0);
+  });
+
+  it('admits a companion scan only under the retained ID after checking its hash and original source', async () => {
+    const edition = verifiedEdition(juniors);
+    if (!edition) throw new Error('missing Junior championships');
+    const { date, title: meet } = edition;
+    const contentHash = edition.hashes[1];
+    const event = { eventId: wchEventId('2019 JR Nationals', date), date, meet };
+    const book = { ...file, ...event, contentHash: juniors };
+    const empty = { ...file, url: URL_B, eventId: null, meet: null, results: [], status: 'empty', contentHash };
+    const { db, rows } = fakeDb({ lifting_results: [{ ...input, ...event }], wch_result_files: [book, empty] });
+    const scan = (eventId: string, source = file.source) => ({
+      file: { ...file, ...event, url: URL_B, contentHash, eventId, source },
+      rows: [{ ...complete, ...event, eventId }],
+      preserve: true,
+      verifiedScan: true,
+    });
+    await expect(settle({ db }, scan(wchEventId(meet, date)))).rejects.toThrow('verified Canadian edition');
+    await expect(settle({ db }, scan(EVENT))).rejects.toThrow('verified Canadian edition');
+    await expect(settle({ db }, scan(event.eventId, 'qc'))).rejects.toThrow('same source and hash');
+    await expect(settle({ db }, scan(event.eventId))).resolves.toEqual({ deleted: 0, status: 'stored' });
+    expect(rows('lifting_results')).toEqual([{ ...complete, ...event }]);
+  });
+
+  it('accepts a revised score only for a lifter whose result another file does not hold', async () => {
+    const edition = verifiedEdition(june);
+    if (!edition) throw new Error('missing Junior championships');
+    const event = { eventId: wchEventId(edition.title, '2023-06-03'), date: edition.date, meet: edition.title };
+    const a = { ...input, ...event };
+    const b = { ...input, ...resultRow('Bo Liu'), ...event };
+    const original = storedFile(URL_A, [a.name, b.name], { ...event, contentHash: edition.hashes[0] });
+    const sibling = { ...file, ...event, url: URL_B, contentHash: edition.hashes[1] };
+    const { db, rows } = fakeDb({ lifting_results: [a, b], wch_result_files: [original, sibling] });
+    const revised = { ...original, contentHash: edition.hashes[2] };
+    const change = { snatchBest: 41, total: 101 };
+    await expect(settle({ db }, { file: revised, rows: [{ ...a, ...change }, b] })).rejects.toThrow('conflicting');
+    expect(rows('lifting_results')).toEqual([a, b]);
+    expect(rows('wch_result_files')).toEqual([original, sibling]);
+    await expect(settle({ db }, { file: revised, rows: [a, { ...b, ...change }] })).resolves.toMatchObject({ deleted: 0 });
+    expect(rows('lifting_results')).toEqual([a, { ...b, ...change }]);
   });
 
   it('does not restore an earlier province after revised evidence conflicts', async () => {

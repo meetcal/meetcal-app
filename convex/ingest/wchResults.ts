@@ -118,17 +118,17 @@ function keysOf(file: Pick<Doc<'wch_result_files'>, 'eventId' | 'meet' | 'result
 
 async function heldElsewhere(ctx: QueryCtx, url: string, eventId: string): Promise<Set<string>> {
   const siblings = (await filesOfEvent(ctx, eventId)).filter((file) => file.url !== url);
-  return new Set(siblings.flatMap(keysOf).map(keyOf));
+  return new Set(siblings.flatMap(keysOf).map(resultKey));
 }
 
 type SettledKeys = Pick<Doc<'wch_result_files'>, 'url' | 'source' | 'eventId' | 'meet' | 'results' | 'status'>;
 
-async function shrinkRefusal(ctx: QueryCtx, file: SettledKeys, previous: Doc<'wch_result_files'> | null): Promise<{ dropped: FileKey[]; refusal: string | null }> {
+async function shrinkRefusal(ctx: QueryCtx, file: SettledKeys, previous: Doc<'wch_result_files'> | null) {
   const kept = new Set(keysOf(file).map(keyOf));
   const before = previous ? keysOf(previous) : [];
   const held = previous?.eventId ? await heldElsewhere(ctx, file.url, previous.eventId) : new Set<string>();
-  const dropped = before.filter((key) => !kept.has(keyOf(key)) && !held.has(keyOf(key)));
-  if (!exceedsShrink(dropped.length, before.length, WCH_PRUNE_LIMIT)) return { dropped, refusal: null };
+  const dropped = before.filter((key) => !kept.has(keyOf(key)) && !held.has(resultKey(key)));
+  if (!exceedsShrink(dropped.length, before.length, WCH_PRUNE_LIMIT)) return { dropped, held, refusal: null };
   const names = `${dropped
     .slice(0, 10)
     .map((key) => key.name)
@@ -136,6 +136,7 @@ async function shrinkRefusal(ctx: QueryCtx, file: SettledKeys, previous: Doc<'wc
   const override = JSON.stringify({ sources: [file.source], only: [file.url], allowShrink: true });
   return {
     dropped,
+    held,
     refusal:
       `refusing to delete ${dropped.length} of the ${before.length} results ${file.url} stored before and no longer holds (${names}). ` +
       `If the file really dropped them: mise exec -- bunx convex run scrapers/wchResults:run '${override}' (add --prod for production)`,
@@ -444,9 +445,9 @@ export function validPerformance(row: Incoming): boolean {
   return valid(row.snatchBest, row.snatch1, row.snatch2, row.snatch3) && valid(row.cjBest, row.cj1, row.cj2, row.cj3);
 }
 
-function checkScan(file: SettledFile, previous: Doc<'wch_result_files'> | null) {
+function checkScan(file: SettledFile, previous: Doc<'wch_result_files'> | null, retainedId: string | null | undefined) {
   const edition = file.contentHash && verifiedEdition(file.contentHash);
-  if (!edition || file.meet !== edition.title || file.date !== edition.date || file.eventId !== wchEventId(edition.title, edition.date))
+  if (!edition || file.meet !== edition.title || file.date !== edition.date || file.eventId !== (retainedId ?? wchEventId(edition.title, edition.date)))
     throw new Error('scan does not match a verified Canadian edition');
   if (previous?.status !== 'empty' || previous.results.length || previous.contentHash !== file.contentHash || previous.source !== file.source)
     throw new Error('expected an unparsed Canadian scan with the same source and hash');
@@ -484,9 +485,10 @@ export const settleWchResultFile = internalMutation({
     if (preserve && allowShrink) throw new Error('a Canadian backfill cannot prune results');
     const now = Date.now();
     const previous = await ledgerEntry(ctx, file.url);
+    const stored = rows && file.contentHash ? await storedEdition(ctx, file.contentHash) : null;
     if (verifiedScan) {
       if (!rows || !preserve) throw new Error('verified Canadian scans require a guarded results batch');
-      checkScan(file, previous);
+      checkScan(file, previous, stored?.eventId);
     }
     if (file.status === 'failed' || file.status === 'unreadable') {
       const attempts = (previous?.attempts ?? 0) + 1;
@@ -502,13 +504,11 @@ export const settleWchResultFile = internalMutation({
       return { deleted: 0, status: previous.status };
     }
     if (keep && previous.eventId !== file.eventId) throw new Error('backfill cannot move existing Canadian results');
-    let sourceFile = keep ? previous : null;
+    const sourceFile = stored ?? (keep ? previous : null);
     if (rows && file.contentHash && file.eventId) {
       const edition = verifiedEdition(file.contentHash);
       if (edition && (file.meet !== edition.title || file.date !== edition.date)) throw new Error('unverified change to a stored Canadian meet');
-      const stored = await storedEdition(ctx, file.contentHash);
       if (stored && stored.eventId !== file.eventId) throw new Error('wrong event for a verified Canadian edition');
-      if (stored) sourceFile = stored;
       if (edition && !stored && previous?.eventId !== file.eventId && file.eventId !== wchEventId(edition.title, edition.date)) {
         const siblings = await filesOfEvent(ctx, file.eventId);
         if (!siblings.some((sibling) => sibling.status === 'stored' && sibling.meet === edition.title && sibling.date === edition.date))
@@ -524,11 +524,11 @@ export const settleWchResultFile = internalMutation({
     }
     const current = previous && hints.length ? await ledgerEntry(ctx, file.url) : previous;
     const next = keep && current ? retainedKeys(current, file) : file;
-    const { dropped, refusal } = keep ? { dropped: [], refusal: null } : await shrinkRefusal(ctx, next, current);
+    const { dropped, refusal, held } = keep ? { dropped: [], refusal: null, held: undefined } : await shrinkRefusal(ctx, next, current);
     if (!allowShrink && refusal !== null) throw new Error(refusal);
     if (rows) {
-      const replay = !allowShrink && (preserve || keep || !previous?.results.length) ? { snatchRanks: ranks } : undefined;
-      await writeResults(ctx, rows, allowShrink, hints, replay);
+      const guardedKeys = preserve || keep || !previous?.results.length || previous.eventId !== file.eventId ? undefined : held;
+      await writeResults(ctx, rows, allowShrink, hints, { snatchRanks: ranks, guardedKeys });
     }
     const deleted = await deleteDropped(ctx, dropped);
     const settled = { ...next, attempts: 0, error: file.error, checkedAt: now };
@@ -591,7 +591,7 @@ async function checkedCopies(ctx: MutationCtx, { url, contentHash, pairs }: Infe
       !matchesVerifiedRow(keep, pair.expected, keys) ||
       !matchesVerifiedRow(remove, pair.expected, keys) ||
       resultKey(keep) === resultKey(remove) ||
-      held.has(keyOf({ ...remove, age: pair.expected.age }))
+      held.has(resultKey(remove))
     )
       throw new Error('Canadian results no longer match the verified copy and keeper');
     removals.set(resultKey(remove), remove);

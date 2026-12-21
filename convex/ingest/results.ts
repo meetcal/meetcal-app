@@ -99,7 +99,7 @@ type IncomingResult = Infer<typeof liftingResult>;
 
 const ATTEMPT_NUMBERS = [1, 2, 3] as const;
 
-type CanadianReplay = { snatchRanks: ReadonlyMap<string, number> };
+type CanadianReplay = { snatchRanks: ReadonlyMap<string, number>; guardedKeys?: ReadonlySet<string> };
 
 export function cjWasSnatchRank(row: ResultIdentity & { cj1?: number }, ranks?: ReadonlyMap<string, number>): boolean {
   return row.cj1 !== undefined && ranks?.get(resultKey(row)) === Math.abs(row.cj1);
@@ -116,7 +116,7 @@ function verifiedWeight(previous: number | undefined, incoming: number | undefin
 
 function keepVerifiedLifts(incoming: IncomingResult, previous: Doc<'lifting_results'>, replay?: CanadianReplay): IncomingResult {
   const plausible = isPlausibleResult(previous);
-  const guarded = !!replay && plausible;
+  const guarded = !!replay && plausible && (!replay.guardedKeys || replay.guardedKeys.has(resultKey(incoming)));
   const { province, born, conflict } = sharedAffiliation([previous, incoming]);
   const result: IncomingResult = {
     ...incoming,
