@@ -93,7 +93,7 @@ pub fn InteractionSection() -> impl IntoView {
 }
 
 const HOMEBREW_INSTALL: &str = "brew tap meetcal/tap && brew install meetcal";
-const CARGO_INSTALL: &str = "cargo install --locked --git https://github.com/meetcal/meetcal-app.git --tag cli-v4.0.2 meetcal";
+const CARGO_INSTALL: &str = "cargo install --locked --git https://github.com/meetcal/meetcal-app.git --tag cli-v4.1.0 meetcal";
 
 #[component]
 fn CopyCommand(label: &'static str, command: &'static str) -> impl IntoView {
