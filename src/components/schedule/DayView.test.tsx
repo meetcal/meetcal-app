@@ -5,6 +5,7 @@ import type { Session } from "@/types/schedule";
 
 jest.mock("@/components/schedule/SessionView", () => ({ SessionView: () => null }));
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
+jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
 
 const SESSION: Session = {
   id: "session-1",
