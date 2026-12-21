@@ -405,6 +405,14 @@ describe('search suggestions for a caller that asks for one hidden federation', 
     expect(await suggestions(['WCH'])).toEqual(['Ann Lee', 'Ann Leeming']);
   });
 
+  it('checks bests with the same cleaned name list as the API, including empty and padded roster entries', async () => {
+    const h = harness(RESULTS, builders());
+    const bests = (names: string[]) => handlerOf(live)(h.ctx, { endpoint: 'bests', args: { names, cutoffDate: '2025-01-01' } });
+    const expected = await bests(['Ann Lee']);
+    expect(expected).toContain('"name":"Ann Lee"');
+    expect(await bests([' Ann Lee ', '   ', 'Ann Lee'])).toEqual(expected);
+  });
+
   it('checks search shards against the full directory with the same federation selection', async () => {
     const h = harness(RESULTS, builders());
     await writeView(h.ctx as never, RESULT_NAMES_VIEW, textChunks(LIFTERS.map(([name]) => name).join('\n')), [], { text: true });

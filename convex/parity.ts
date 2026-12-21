@@ -1,5 +1,5 @@
 import { errorMessage } from './lib/errors';
-import { isRecord, isStringList, itemAt } from './lib/json';
+import { canonicalJson, isRecord, isStringList, itemAt } from './lib/json';
 import { MEETS_MAX, MEET_ROSTER_MAX, VIEW_HEADERS_MAX, readAll } from './lib/boundedRead';
 import { v } from 'convex/values';
 import { isoDateOf } from './lib/dates';
@@ -18,7 +18,7 @@ import {
 } from './lib/meetData';
 import { directoryNames } from './lib/directory';
 import { suggestionsFromDirectory } from './lib/nameSearch';
-import { distinctNameKeys } from './lib/names';
+import { cleanNameList, distinctNameKeys } from './lib/names';
 import { parseViewKey, RESULT_NAMES_VIEW, viewDependencies } from './lib/viewKeys';
 import { joinJsonChunks, readViewTextAnyAge } from './lib/views';
 import {
@@ -101,7 +101,8 @@ export const live = internalQuery({
       case 'byNames':
       case 'recent':
       case 'bests': {
-        const keys = distinctNameKeys(a.names);
+        const names = cleanNameList(a.names);
+        const keys = distinctNameKeys(names);
         const histories = new Map(await Promise.all(keys.map(async (k) => [k, (await computeHistory(ctx, k)).filter((row) => isShownByDefault(row.federation))] as const)));
         if (endpoint === 'byNames') return answerByNames(histories, a.latestOnly ?? false, a.limitPerName);
         if (endpoint === 'recent') return answerRecent(histories, a.cutoffDate);
@@ -111,7 +112,7 @@ export const live = internalQuery({
             return [key, { latest: JSON.parse(s.latest), marks: JSON.parse(s.marks) }] as const;
           }),
         );
-        return JSON.stringify(answerBests(summaries, a.names, a.cutoffDate));
+        return JSON.stringify(answerBests(summaries, names, a.cutoffDate));
       }
       default:
         throw new Error(`unknown endpoint ${endpoint}`);
@@ -159,12 +160,8 @@ function textFieldValues(answer: unknown, field: string): string[] {
   return [...new Set(rows.flatMap((row) => (isRecord(row) && typeof row[field] === 'string' ? [row[field]] : [])))];
 }
 
-function canonical(value: unknown): string {
-  return JSON.stringify(value, (_key, v: unknown) => (isRecord(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v));
-}
-
 function firstDifference(a: unknown, b: unknown, path = '$'): string | null {
-  if (canonical(a) === canonical(b)) return null;
+  if (canonicalJson(a) === canonicalJson(b)) return null;
   if (Array.isArray(a) && Array.isArray(b)) {
     if (a.length !== b.length) return `${path}.length ${a.length} != ${b.length}`;
     for (let i = 0; i < a.length; i++) {
@@ -179,7 +176,7 @@ function firstDifference(a: unknown, b: unknown, path = '$'): string | null {
       if (d) return d;
     }
   }
-  return `${path}: ${canonical(a)?.slice(0, 160)} != ${canonical(b)?.slice(0, 160)}`;
+  return `${path}: ${canonicalJson(a)?.slice(0, 160)} != ${canonicalJson(b)?.slice(0, 160)}`;
 }
 
 export const run = internalAction({
