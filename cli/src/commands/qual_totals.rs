@@ -63,7 +63,7 @@ pub async fn run(args: QualTotalsArgs) -> Result<()> {
         ("ageCategory", args.age.as_str()),
         ("gender", args.gender.label()),
     ]);
-    filters["includeFederations"] = json!(HIDDEN_FEDERATIONS);
+    filters.insert("includeFederations".into(), json!(HIDDEN_FEDERATIONS));
     let totals: Vec<QualifyingTotal> = query(queries::QUALIFYING_TOTALS, &filters).await?;
     let matching = match selected(totals, &args.age, args.gender, &args.event) {
         Ok(matching) => matching,
@@ -95,8 +95,8 @@ pub async fn run(args: QualTotalsArgs) -> Result<()> {
 pub(crate) fn report(totals: Vec<QualifyingTotal>) -> Report {
     let invitations = totals.iter().any(|total| total.invitation_total.is_some());
     let shared = totals
-        .windows(2)
-        .any(|pair| pair[0].federation != pair[1].federation);
+        .first()
+        .is_some_and(|first| totals.iter().any(|row| row.federation != first.federation));
     let mut table = Table::new();
     let mut headers = vec!["Class", "Total"];
     if invitations {
