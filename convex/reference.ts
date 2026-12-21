@@ -46,8 +46,8 @@ import {
 } from './lib/viewKeys';
 import { readFreshView, readViewAnyAge, readViewJsonAnyAge } from './lib/views';
 import { apiError, requireNonEmpty } from './lib/validation';
-import { isMaintainedWso } from './lib/wsoSources';
-import { everyFederation, federationFilter, federationOfRow, includeFederationsArg, includesAnyHidden, type FederationFilter } from './lib/federations';
+import { visibleRecordRegion } from './lib/wsoSources';
+import { everyFederation, federationFilter, federationOfRow, filterFor, includeFederationsArg, isShownByDefault, type FederationFilter } from './lib/federations';
 
 const ifNoneMatch = v.optional(v.string());
 
@@ -70,18 +70,20 @@ async function narrowedViewOrLive(
   filter: ReferenceFilter,
   ifNoneMatch: string | undefined,
   compute: () => Promise<FilterableRow[]>,
+  shown: FederationFilter = everyFederation,
 ): Promise<Revalidated> {
   const view = await readFreshView(ctx, key);
-  const narrows = filter.ageCategory !== undefined || filter.gender !== undefined;
+  const narrows = filter.ageCategory !== undefined || filter.gender !== undefined || shown !== everyFederation;
   if (view && !narrows) return await revalidatedText(view.etag, view.json, ifNoneMatch);
   const rows = view ? await view.items(isFilterableRow) : await compute();
-  return revalidated(narrowedByAgeAndGender(rows, filter), ifNoneMatch);
+  const visible = shown === everyFederation ? rows : rows.filter((row) => shown(row.federation));
+  return revalidated(narrowedByAgeAndGender(visible, filter), ifNoneMatch);
 }
 
 function referenceFederations(federation: string | undefined, includeFederations: readonly string[] | undefined): FederationFilter | null {
   if (federation !== undefined) return (rowFederation) => sameFilterValue(federationOfRow(rowFederation), federation);
-  if (!includesAnyHidden(includeFederations)) return null;
-  return federationFilter(includeFederations);
+  const shown = filterFor(includeFederations);
+  return shown === isShownByDefault ? null : shown;
 }
 
 export const records = premiumQuery('reference:records', {
@@ -123,18 +125,21 @@ export const qualifyingTotals = premiumQuery('reference:qualifyingTotals', {
   args: { ifNoneMatch, event: filterValue, ageCategory: filterValue, gender: filterValue, federation: filterValue, includeFederations: includeFederationsArg },
   handler: async (ctx, { ifNoneMatch, event, ageCategory, gender, federation, includeFederations }) => {
     requireFilterValues({ event, ageCategory, gender, federation });
-    const included = event === undefined || federation !== undefined ? referenceFederations(federation, includeFederations) : null;
+    const included = referenceFederations(federation, includeFederations);
+    if (event !== undefined) {
+      return await narrowedViewOrLive(
+        ctx,
+        qualifyingTotalsOfEventKey(event),
+        { ageCategory, gender },
+        ifNoneMatch,
+        async () => (await computeQualifyingTotals(ctx, everyFederation)).filter((row) => sameFilterValue(row.event_name, event)),
+        included ?? isShownByDefault,
+      );
+    }
     if (included !== null) {
-      const totals = (await computeQualifyingTotals(ctx, included)).filter((row) => event === undefined || sameFilterValue(row.event_name, event));
-      return revalidated(narrowedByAgeAndGender(totals, { ageCategory, gender }), ifNoneMatch);
+      return revalidated(narrowedByAgeAndGender(await computeQualifyingTotals(ctx, included), { ageCategory, gender }), ifNoneMatch);
     }
-    if (event === undefined && ageCategory === undefined && gender === undefined) {
-      return await viewOrLive(ctx, REF_VIEWS.qualifying_totals, ifNoneMatch, () => computeQualifyingTotals(ctx));
-    }
-    const key = event === undefined ? REF_VIEWS.qualifying_totals : qualifyingTotalsOfEventKey(event);
-    return await narrowedViewOrLive(ctx, key, { ageCategory, gender }, ifNoneMatch, async () =>
-      event === undefined ? await computeQualifyingTotals(ctx) : (await computeQualifyingTotals(ctx, everyFederation)).filter((row) => sameFilterValue(row.event_name, event)),
-    );
+    return await narrowedViewOrLive(ctx, REF_VIEWS.qualifying_totals, { ageCategory, gender }, ifNoneMatch, () => computeQualifyingTotals(ctx));
   },
 });
 
@@ -192,10 +197,11 @@ export const nationalRankingsByYear = premiumQuery('reference:nationalRankingsBy
 });
 
 export const wsoList = premiumQuery('reference:wsoList', {
-  args: { ifNoneMatch },
+  args: { ifNoneMatch, includeFederations: includeFederationsArg },
   handler: async (ctx, args) => {
+    const include = federationFilter(args.includeFederations);
     const view = await readFreshView(ctx, REF_VIEWS.wso_list);
-    const wsos = view ? (await view.items(isString)).filter(isMaintainedWso) : await computeWsoList(ctx);
+    const wsos = view ? (await view.items(isString)).filter((name) => visibleRecordRegion(name, include) === name) : await computeWsoList(ctx, include);
     return revalidated(wsos, args.ifNoneMatch);
   },
 });
@@ -218,30 +224,33 @@ export const registrationWsos = premiumQuery('reference:registrationWsos', {
   },
 });
 
-async function wsoRows(ctx: QueryCtx, wso: string): Promise<WsoRecordRow[]> {
-  if (!isMaintainedWso(wso)) return [];
+async function wsoRows(ctx: QueryCtx, args: { wso: string; includeFederations?: string[] }): Promise<WsoRecordRow[]> {
+  const include = federationFilter(args.includeFederations);
+  const wso = visibleRecordRegion(args.wso, include);
+  if (!wso) return [];
   const view = await readFreshView(ctx, wsoKey(wso));
-  return view ? await view.items(isWsoRecordRow) : await computeWsoRows(ctx, wso);
+  return view ? await view.items(isWsoRecordRow) : await computeWsoRows(ctx, wso, include);
 }
 
 export const wsoAgeGroups = premiumQuery('reference:wsoAgeGroups', {
-  args: { wso: v.string(), ifNoneMatch },
+  args: { wso: v.string(), ifNoneMatch, includeFederations: includeFederationsArg },
   handler: async (ctx, args) => {
     requireNonEmpty('wso', args.wso);
-    return revalidated(ageGroupsOf(await wsoRows(ctx, args.wso)), args.ifNoneMatch);
+    return revalidated(ageGroupsOf(await wsoRows(ctx, args)), args.ifNoneMatch);
   },
 });
 
 export const wsoRecords = premiumQuery('reference:wsoRecords', {
   args: {
     wso: v.string(),
+    includeFederations: includeFederationsArg,
     ageCategory: v.optional(v.string()),
     gender: v.optional(v.string()),
     ifNoneMatch,
   },
   handler: async (ctx, args) => {
     requireNonEmpty('wso', args.wso);
-    const rows = await wsoRows(ctx, args.wso);
+    const rows = await wsoRows(ctx, args);
     return revalidated(filterWsoRows(rows, args.ageCategory, args.gender), args.ifNoneMatch);
   },
 });

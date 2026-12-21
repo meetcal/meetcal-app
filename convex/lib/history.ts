@@ -4,6 +4,9 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { mapInBatches } from './concurrency';
 import { isShownByDefault } from './federations';
+import { genderNamedByWords } from './gender';
+import { sharedAffiliation, WCH_FEDERATION } from './wch';
+import { isRecordProvince } from './wsoSources';
 import { bestsSince, compareNewestFirst, toApiLiftingResult, type ApiLiftingResult, isApiLiftingResults, type YearBests } from './results';
 
 export const HISTORY_READY = 'athlete_history_ready';
@@ -27,7 +30,21 @@ async function historyRows(ctx: QueryCtx, key: string): Promise<Doc<'lifting_res
 }
 
 export async function computeHistory(ctx: QueryCtx, key: string): Promise<ApiLiftingResult[]> {
-  return (await historyRows(ctx, key)).sort(compareNewestFirst).map(toApiLiftingResult);
+  const rows = (await historyRows(ctx, key)).sort(compareNewestFirst);
+  const province = unambiguousProvince(rows);
+  return rows.map((row) => {
+    const result = toApiLiftingResult(row);
+    if (province && row.federation === WCH_FEDERATION && row.wchProvince === province) result.province = province;
+    return result;
+  });
+}
+
+function unambiguousProvince(rows: readonly Doc<'lifting_results'>[]) {
+  const canadian = rows.filter((row) => row.federation === WCH_FEDERATION);
+  const { province } = sharedAffiliation(canadian);
+  if (!province || !isRecordProvince(province)) return undefined;
+  const genders = new Set(canadian.map((row) => genderNamedByWords(row.age?.toLowerCase() ?? '', 'division')).filter((gender) => gender !== null));
+  return genders.size <= 1 ? province : undefined;
 }
 
 export type Mark = [date: string, snatch: number, cj: number, total: number];

@@ -10,6 +10,7 @@ import { chainOutcome, describeFailure, latestPerSource, nextLink, queuedNotices
 import { escapeHtml, sendEmail } from './lib/email';
 import { pingHeartbeat } from './lib/heartbeat';
 import { SPORT80_SITES } from './lib/sport80Sites';
+import { WCH_SOURCES } from './lib/wch';
 
 type Job = {
   schedule: string;
@@ -26,6 +27,7 @@ export const JOBS: Record<string, Job> = {
   standards: { schedule: '15 7 * * *', run: { kind: 'action', fn: internal.scrapers.standards.run } },
   'bwl-standards': { schedule: '20 7 * * *', run: { kind: 'action', fn: internal.scrapers.bwlStandards.run } },
   'wch-standards': { schedule: '30 7 * * *', run: { kind: 'action', fn: internal.scrapers.wchStandards.run } },
+  'wch-masters-totals': { schedule: '40 7 * * *', run: { kind: 'action', fn: internal.scrapers.wchQualifyingTotals.masters } },
   'wch-qualifying-totals': { schedule: '35 7 * * *', run: { kind: 'action', fn: internal.scrapers.wchQualifyingTotals.run } },
   records: { schedule: '35 3 * * *', run: { kind: 'action', fn: internal.scrapers.records.run } },
   'umwf-records': { schedule: '55 3 * * *', run: { kind: 'action', fn: internal.scrapers.umwf.run } },
@@ -34,6 +36,10 @@ export const JOBS: Record<string, Job> = {
   'bwl-records': { schedule: '25 4 * * *', run: { kind: 'action', fn: internal.scrapers.bwlRecords.run } },
   'wch-records': { schedule: '30 4 * * *', run: { kind: 'action', fn: internal.scrapers.wchRecords.run } },
   'intl-rankings': { schedule: '35 4 * * *', run: { kind: 'action', fn: internal.scrapers.intlRankings.run } },
+  'wch-province-records': {
+    schedule: '45 4 * * *',
+    run: { kind: 'sources', runLink: (ctx, pending) => ctx.runAction(internal.scrapers.wchProvinceRecords.run, pending === null ? {} : { only: [...pending] }) },
+  },
   'meet-sync': { schedule: '5 5 * * *', run: { kind: 'action', fn: internal.scrapers.meets.run } },
   'usamw-events': { schedule: '35 5 * * *', run: { kind: 'action', fn: internal.scrapers.usamwEvents.run } },
   [SPORT80_SITES.USAW.resultsJob]: {
@@ -52,7 +58,8 @@ export const JOBS: Record<string, Job> = {
     schedule: '5 7 * * *',
     run: {
       kind: 'sources',
-      runLink: (ctx, pending) => ctx.runAction(internal.scrapers.wchResults.run, { sources: ['ab', 'sk', 'mb', 'on', 'qc', 'ns', 'masters'], ...(pending === null ? {} : { only: [...pending] }) }),
+      runLink: (ctx, pending) =>
+        ctx.runAction(internal.scrapers.wchResults.run, { sources: WCH_SOURCES.filter((source) => source !== 'bc'), ...(pending === null ? {} : { only: [...pending] }) }),
     },
   },
   'lifters-sport80': { schedule: '45 6 * * *', run: { kind: 'action', fn: internal.scrapers.lifters.run } },

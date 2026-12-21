@@ -4,6 +4,10 @@
 
 ### Added
 
+- `wsos` lists Canadian provinces alongside US WSOs. `wso-records` accepts province names and
+  two-letter codes and labels published thresholds as `Standard`.
+- `qualifying-totals` requests Canadian and British events by name and includes Canadian Masters
+  groups starting at Masters 30. A Federation column distinguishes events with the same name.
 - `standards --federation BWL` shows British Weightlifting's International Minimum Qualification
   Standards; `standards` without `--federation` still shows USAW's.
 - `qualifying-totals` shows an event's invitation totals beside its qualifying totals when it has
@@ -15,6 +19,8 @@
 
 ### Changed
 
+- Leaderboard filters include Under 14 results in U15 and Under 16 results in U17. Both divisions
+  use youth scoring and are excluded from Q-points.
 - Athlete lookups and name suggestions keep British Weightlifting (`BWL`) and Weightlifting Canada
   (`WCH`) results, which MeetCal's servers now leave out unless a client asks for them. A leaderboard
   without `--federation` leaves both out.

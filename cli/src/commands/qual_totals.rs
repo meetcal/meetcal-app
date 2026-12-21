@@ -15,6 +15,7 @@ use crate::utils::stats::Gender;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct QualifyingTotal {
+    pub(crate) federation: Option<String>,
     pub(crate) qualifying_total: f64,
     #[serde(default)]
     pub(crate) invitation_total: Option<f64>,
@@ -29,12 +30,13 @@ pub(crate) struct QualifyingTotal {
     name = "qualifying-totals",
     after_help = r#"Examples:
   meetcal qualifying-totals --age Junior --gender Men --event "2027 Nationals"
+  meetcal qualifying-totals --age "Masters 30" --gender Women --event "2027 Canadian Masters Championships"
   meetcal qualifying-totals --age U20 --gender Women --event "English Age Group Championships 2027""#
 )]
 #[command(about = "Search for Qualifying Totals for a given age, gender, and event")]
 pub struct QualTotalsArgs {
     #[arg(
-        help = "Age group: U11, U13, U15, U17, U23, U25, Junior, University, Senior, Masters 35, Masters 40, Masters 45, Masters 50, Masters 55, Masters 60, Masters 65, Masters 70, Masters 75, Masters 80, Masters 85, or Masters 90"
+        help = "Age groups include U11, U13, U15, U17, U20, U23, U25, Junior, University, Senior, Masters 30, Masters 35, Masters 40, Masters 45, Masters 50, Masters 55, Masters 60, Masters 65, Masters 70, Masters 75, Masters 80, Masters 85, or Masters 90"
     )]
     #[arg(long, short = 'a')]
     pub age: String,
@@ -56,11 +58,12 @@ pub(crate) struct QualifyingTotalCategory {
 }
 
 pub async fn run(args: QualTotalsArgs) -> Result<()> {
-    let filters = server_filters([
+    let mut filters = server_filters([
         ("event", args.event.as_str()),
         ("ageCategory", args.age.as_str()),
         ("gender", args.gender.label()),
     ]);
+    filters.insert("includeFederations".into(), json!(HIDDEN_FEDERATIONS));
     let totals: Vec<QualifyingTotal> = query(queries::QUALIFYING_TOTALS, &filters).await?;
     let matching = match selected(totals, &args.age, args.gender, &args.event) {
         Ok(matching) => matching,
@@ -91,12 +94,18 @@ pub async fn run(args: QualTotalsArgs) -> Result<()> {
 
 pub(crate) fn report(totals: Vec<QualifyingTotal>) -> Report {
     let invitations = totals.iter().any(|total| total.invitation_total.is_some());
+    let shared = totals
+        .first()
+        .is_some_and(|first| totals.iter().any(|row| row.federation != first.federation));
     let mut table = Table::new();
+    let mut headers = vec!["Class", "Total"];
     if invitations {
-        table.set_header(vec!["Class", "Total", "Invitation"]);
-    } else {
-        table.set_header(vec!["Class", "Total"]);
+        headers.push("Invitation");
     }
+    if shared {
+        headers.push("Federation");
+    }
+    table.set_header(headers);
     for total in totals {
         let mut row = vec![
             display_weight_class(&total.weight_class),
@@ -109,6 +118,9 @@ pub(crate) fn report(totals: Vec<QualifyingTotal>) -> Report {
                     .map(|value| value.to_string())
                     .unwrap_or_default(),
             );
+        }
+        if shared {
+            row.push(total.federation.unwrap_or_default());
         }
         table.add_row(row);
     }
@@ -168,6 +180,7 @@ mod tests {
 
     fn total(age: &str, gender: &str, event: &str, class: &str) -> QualifyingTotal {
         QualifyingTotal {
+            federation: Some("USAW".into()),
             qualifying_total: 200.0,
             invitation_total: None,
             event_name: event.into(),
@@ -194,6 +207,19 @@ mod tests {
         .to_json();
         assert_eq!(json[0]["class"], "60kg");
         assert_eq!(json[1]["class"], "110+kg");
+    }
+
+    #[test]
+    fn only_same_named_events_from_different_federations_need_a_federation_column() {
+        let us = total("Senior", "Women", "Shared Open", "61");
+        let mut canada = total("Senior", "Women", "Shared Open", "61");
+        canada.federation = Some("WCH".into());
+        canada.qualifying_total = 187.0;
+        let json = report(vec![us, canada]).to_json();
+        assert_eq!(json[0]["federation"], "USAW");
+        assert_eq!(json[1]["federation"], "WCH");
+        assert_eq!(json[1]["total"], 187);
+        assert_eq!(report(totals()).to_json()[0].get("federation"), None);
     }
 
     #[test]

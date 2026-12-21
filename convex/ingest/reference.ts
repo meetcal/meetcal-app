@@ -1,7 +1,8 @@
 import { INTL_RANKINGS_MAX, QUALIFYING_TOTALS_MAX, STANDARDS_MAX, readAll } from '../lib/boundedRead';
 import { v } from 'convex/values';
 import { internalMutation, type QueryCtx } from '../_generated/server';
-import { normalizeAgeCategory, normalizeFederation, normalizeGender } from '../lib/normalize';
+import { WCH_FEDERATION } from '../lib/wch';
+import { classKey, normalizeAgeCategory, normalizeFederation, normalizeGender } from '../lib/normalize';
 import { exceedsShrink } from '../lib/shrinkGuard';
 import { recordWrite } from './hints';
 import { DEFAULT_FEDERATION, federationOfRow } from '../lib/federations';
@@ -107,21 +108,31 @@ const qualifyingTotalRow = v.object({
 });
 
 export const replaceQualifyingTotalSet = internalMutation({
-  args: { eventName: v.string(), federation: v.optional(v.string()), rows: v.array(qualifyingTotalRow) },
-  handler: async (ctx, { eventName, federation, rows }) => {
+  args: { eventName: v.string(), federation: v.optional(v.string()), rows: v.array(qualifyingTotalRow), onlyIfAbsent: v.optional(v.boolean()) },
+  handler: async (ctx, { eventName, federation, rows, onlyIfAbsent }) => {
     const storedFederation = federation === undefined || federationOfRow(federation) === DEFAULT_FEDERATION ? undefined : federationOfRow(federation);
     if (!eventName.trim()) throw new Error('eventName is required');
     if (!rows.length) throw new Error(`refusing to replace ${eventName} qualifying totals with an empty payload`);
+    const stored = (
+      await readAll(
+        ctx.db.query('qualifying_totals').withIndex('by_event', (q) => q.eq('eventName', eventName)),
+        QUALIFYING_TOTALS_MAX,
+        'qualifying totals',
+      )
+    ).filter((row) => federationOfRow(row.federation) === federationOfRow(storedFederation));
+    if (storedFederation === WCH_FEDERATION) {
+      const incoming = new Set(rows.map(classKey));
+      const existing = new Set(stored.map(classKey));
+      if (existing.size !== stored.length || stored.some((row) => !incoming.has(classKey(row)))) throw new Error('refusing to remove Canadian qualifying totals');
+      if (onlyIfAbsent && stored.length) {
+        if (existing.size !== incoming.size) throw new Error('incomplete Canadian qualifying totals already stored');
+        return { inserted: 0, updated: 0, deleted: 0, unchanged: stored.length };
+      }
+    }
     const counts = await replaceExactSet(ctx, {
       insert: (doc) => ctx.db.insert('qualifying_totals', doc),
       replace: (current, doc) => ctx.db.replace(current._id, doc),
-      stored: await readAll(
-        ctx.db
-          .query('qualifying_totals')
-          .withIndex('by_event', (q) => q.eq('eventName', eventName)),
-        QUALIFYING_TOTALS_MAX,
-        'qualifying totals',
-      ),
+      stored,
       docs: rows.map((row) => ({
         eventName,
         ageCategory: normalizeAgeCategory(row.ageCategory),

@@ -25,12 +25,14 @@ import {
   type ResultFile,
   type WchSource,
 } from './parse/wchListings';
+import { ON_CHALLENGES, ON_NATIONAL_PAGES, parseOnArchive, parseOnChallenges, parseWchArchive } from './parse/wchArchives';
+import { WCH_RECORDS_PAGE } from './parse/wchRecords';
 
 export type { ResultFile, WchSource };
 
 export type FetchText = (url: string) => Promise<string>;
 
-export const WCH_SOURCES: readonly WchSource[] = ['bc', 'ab', 'sk', 'mb', 'on', 'qc', 'ns', 'masters'];
+export { WCH_SOURCES } from '../lib/wch';
 
 export const MAX_BC_MEET_PAGES = 300;
 export const MAX_DRIVE_FOLDERS = 60;
@@ -97,6 +99,12 @@ async function listSource(source: WchSource, fetchText: FetchText, pause: (ms: n
       return parseNsResults(await fetchText(NS_RESULTS_CSV_URL));
     case 'masters':
       return parseMastersResults(await fetchText(MASTERS_RESULTS_URL));
+    case 'national':
+      return parseWchArchive(await fetchText(WCH_RECORDS_PAGE));
+    case 'ontarioArchive':
+      return (await Promise.all(ON_NATIONAL_PAGES.map(async (page) => parseOnArchive(await fetchText(page), page)))).flat();
+    case 'clubChallenge':
+      return parseOnChallenges(await fetchText(ON_CHALLENGES));
   }
 }
 

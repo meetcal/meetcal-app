@@ -447,6 +447,7 @@ mod tests {
         assert_eq!(json[0]["needed_total"], 170);
         assert_eq!(json[1]["status"], "Met");
         let totals = vec![QualifyingTotal {
+            federation: None,
             event_name: "Youth Nationals".into(),
             gender: "Men".into(),
             age_category: "U15".into(),
@@ -579,6 +580,7 @@ mod tests {
         assert_eq!(json[1]["status"], "Met");
 
         let totals = vec![QualifyingTotal {
+            federation: None,
             event_name: "Nationals".into(),
             gender: "Men".into(),
             age_category: "U17".into(),

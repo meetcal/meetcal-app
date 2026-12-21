@@ -6,6 +6,8 @@ import { EVENT_RESULTS_MAX, MEMBER_REGISTRATIONS_MAX, readAll } from '../lib/bou
 import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { writeHistories } from '../lib/history';
+import { isPlausibleResult } from '../lib/plausible';
+import { agreedWchWeight, contradictsWchBest, sharedAffiliation, WCH_FEDERATION } from '../lib/wch';
 import { normalizeFederation } from '../lib/normalize';
 import { sourceIdOf, sport80FederationArg } from '../lib/sport80Sites';
 import { daysBetween } from '../lib/dates';
@@ -43,9 +45,15 @@ type ResultValues = Pick<Doc<'lifting_results'>, (typeof RESULT_COLUMNS)[number]
 
 const sameResultValues = (a: ResultValues, b: ResultValues) => RESULT_COLUMNS.every((field) => a[field] === b[field]);
 
-type ResultEntry = ResultValues & Pick<Doc<'lifting_results'>, 'federation' | 'adaptive'>;
+type ResultEntry = ResultValues & Pick<Doc<'lifting_results'>, 'federation' | 'adaptive' | 'wchProvince' | 'wchBirthYear' | 'wchAffiliationConflict'>;
 
-export const sameResultEntry = (a: ResultEntry, b: ResultEntry) => sameResultValues(a, b) && a.federation === b.federation && a.adaptive === b.adaptive;
+export const sameResultEntry = (a: ResultEntry, b: ResultEntry) =>
+  sameResultValues(a, b) &&
+  a.federation === b.federation &&
+  a.adaptive === b.adaptive &&
+  a.wchProvince === b.wchProvince &&
+  a.wchBirthYear === b.wchBirthYear &&
+  a.wchAffiliationConflict === b.wchAffiliationConflict;
 
 export const SAME_EDITION_DAYS = 180;
 
@@ -83,76 +91,167 @@ function pickStored(rows: readonly Doc<'lifting_results'>[], name: string): Doc<
 export const upsertLiftingResults = internalMutation({
   args: { rows: v.array(liftingResult), allowShrink: v.optional(v.boolean()) },
   handler: async (ctx, { rows, allowShrink }) => {
-    const events = new Map<string, Map<string, Doc<'lifting_results'>[]>>();
-    const storedUnder = async (row: (typeof rows)[number]) => {
-      let byKey = events.get(row.eventId);
-      if (!byKey) {
-        byKey = await eventResultsByKey(ctx, row.eventId);
-        events.set(row.eventId, byKey);
-      }
-      const key = resultKey(row);
-      return { byKey, key, matches: sameEditionRows(byKey.get(key) ?? [], row) };
-    };
-    if (!allowShrink) {
-      const updates = [];
-      for (const row of rows) {
-        const { matches } = await storedUnder(row);
-        if (matches.length) updates.push({ stored: pickStored(matches, row.name), next: row });
-      }
-      const emptied = clearedColumns(updates);
-      if (emptied.length) {
-        throw new Error(
-          `refusing to clear ${emptied.join(', ')} on most of ${updates.length} stored results (a source column renamed?). ` +
-            `If the source really cleared them, rerun its sync with '{"allowShrink":true}'`,
-        );
-      }
-    }
-    const hints: WriteHint[] = [];
-    let inserted = 0;
-    let updated = 0;
-    let unchanged = 0;
-    let duplicates = 0;
-    for (const row of rows) {
-      const { legacyId: _legacy, nameKey: _key, ...fields } = row;
-      const doc = {
-        ...fields,
-        federation: fields.federation === undefined ? undefined : normalizeFederation(fields.federation),
-        nameKey: normalizeName(row.name),
-      };
-      const { byKey, key, matches } = await storedUnder(row);
-      const otherEditions = (byKey.get(key) ?? []).filter((stored) => !matches.includes(stored));
-      if (matches.length === 0) {
-        const _id = await ctx.db.insert('lifting_results', doc);
-        byKey.set(key, [...otherEditions, { ...doc, _id, _creationTime: Date.now() }]);
-        inserted += 1;
-        hints.push(...resultHints(doc));
-        continue;
-      }
-      const existing = pickStored(matches, row.name);
-      for (const copy of matches) {
-        if (copy === existing) continue;
-        hints.push(...resultHints(copy));
-        await ctx.db.delete(copy._id);
-        duplicates += 1;
-      }
-      const { _id, _creationTime, legacyId, lifterId, lifterMatch, soleLifterId, ...sourceValues } = existing;
-      byKey.set(key, [...otherEditions, { ...doc, legacyId, lifterId, lifterMatch, soleLifterId, _id, _creationTime }]);
-      if (sameValues(sourceValues, doc)) {
-        unchanged += 1;
-        continue;
-      }
-      hints.push(...resultHints(existing));
-      await ctx.db.replace(_id, { ...doc, legacyId, lifterId, lifterMatch, soleLifterId });
-      updated += 1;
-      hints.push(...resultHints(doc));
-    }
-    if (hints.length > 0) {
-      await writeHistories(ctx, athleteKeys(hints));
-      await recordWrite(ctx, 'lifting_results', hints);
-    }
-    return { inserted, updated, unchanged, duplicates };
+    return await writeResults(ctx, rows, allowShrink);
   },
 });
+
+type IncomingResult = Infer<typeof liftingResult>;
+
+const ATTEMPT_NUMBERS = [1, 2, 3] as const;
+
+type CanadianReplay = { snatchRanks: ReadonlyMap<string, number> };
+
+export function cjWasSnatchRank(row: ResultIdentity & { cj1?: number }, ranks?: ReadonlyMap<string, number>): boolean {
+  return row.cj1 !== undefined && ranks?.get(resultKey(row)) === Math.abs(row.cj1);
+}
+
+function verifiedWeight(previous: number | undefined, incoming: number | undefined, guarded: boolean) {
+  if (incoming === undefined) return previous;
+  if (previous === undefined) return incoming;
+  const agreed = agreedWchWeight(previous, incoming);
+  if (agreed !== null) return agreed;
+  if (guarded) throw new Error('conflicting Canadian bodyweights on a guarded replay');
+  return incoming;
+}
+
+function keepVerifiedLifts(incoming: IncomingResult, previous: Doc<'lifting_results'>, replay?: CanadianReplay): IncomingResult {
+  const plausible = isPlausibleResult(previous);
+  const guarded = !!replay && plausible;
+  const { province, born, conflict } = sharedAffiliation([previous, incoming]);
+  const result: IncomingResult = {
+    ...incoming,
+    wchAffiliationConflict: conflict ? true : undefined,
+    wchProvince: province,
+    wchBirthYear: born,
+    bodyWeight: verifiedWeight(previous.bodyWeight, incoming.bodyWeight, guarded),
+  };
+  if (guarded && previous.total !== undefined && incoming.total !== previous.total) throw new Error('conflicting partial or complete Canadian totals');
+  for (const lift of ['snatch', 'cj'] as const) {
+    const bestField = `${lift}Best` as const;
+    const priorBest = previous[bestField];
+    if (plausible && priorBest && !incoming[bestField]) {
+      if (previous.total || incoming.total || ATTEMPT_NUMBERS.some((attempt) => incoming[`${lift}${attempt}`] !== undefined)) {
+        throw new Error('conflicting partial Canadian result would clear a recorded best lift');
+      }
+      result[bestField] = priorBest;
+    }
+    const best = result[bestField];
+    if (guarded && priorBest && best !== priorBest) throw new Error('conflicting partial or complete Canadian best lifts');
+    if (
+      contradictsWchBest(
+        priorBest ?? 0,
+        ATTEMPT_NUMBERS.map((number) => previous[`${lift}${number}`]),
+      )
+    )
+      continue;
+    for (const number of ATTEMPT_NUMBERS) {
+      const field = `${lift}${number}` as const;
+      if (previous[field] === undefined) continue;
+      const wasRank = field === 'cj1' && cjWasSnatchRank(previous, replay?.snatchRanks);
+      if (incoming[field] !== undefined) {
+        if (guarded && previous[field] !== incoming[field] && !wasRank) throw new Error('conflicting Canadian attempts on a guarded replay');
+        continue;
+      }
+      if (wasRank && previous[field] !== best) continue;
+      if (priorBest !== best) {
+        if (!plausible) continue;
+        throw new Error('conflicting partial Canadian result would clear a recorded attempt');
+      }
+      if (previous[field] > (best ?? 0)) continue;
+      result[field] = previous[field];
+    }
+    if (
+      contradictsWchBest(
+        best ?? 0,
+        ATTEMPT_NUMBERS.map((number) => result[`${lift}${number}`]),
+      )
+    )
+      throw new Error('Canadian attempts contradict the recorded best lift');
+  }
+  if (!isPlausibleResult(result)) throw new Error('conflicting partial Canadian results cannot be combined');
+  return result;
+}
+
+export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], allowShrink = false, hints: WriteHint[] = [], replay?: CanadianReplay) {
+  const events = new Map<string, Map<string, Doc<'lifting_results'>[]>>();
+  const storedUnder = async (row: (typeof rows)[number]) => {
+    let byKey = events.get(row.eventId);
+    if (!byKey) {
+      byKey = await eventResultsByKey(ctx, row.eventId);
+      events.set(row.eventId, byKey);
+    }
+    const key = resultKey(row);
+    const matches = sameEditionRows(byKey.get(key) ?? [], row);
+    if (row.federation !== WCH_FEDERATION) return { byKey, key, matches };
+    const canadian = matches.filter((stored) => stored.federation === WCH_FEDERATION);
+    if (canadian.length > 1) throw new Error('multiple Canadian results share a lifter and category');
+    return { byKey, key, matches: canadian };
+  };
+  const prepared = [];
+  if (!allowShrink) {
+    const updates = [];
+    for (const row of rows) {
+      const { matches } = await storedUnder(row);
+      const stored = matches.length ? pickStored(matches, row.name) : null;
+      const next = stored && row.federation === WCH_FEDERATION ? keepVerifiedLifts(row, stored, replay) : row;
+      if (stored) {
+        const removedRank = row.federation === WCH_FEDERATION && next.cj1 === undefined && cjWasSnatchRank(stored, replay?.snatchRanks);
+        updates.push({ stored: removedRank ? { ...stored, cj1: undefined } : stored, next });
+      }
+      prepared.push(next);
+    }
+    const emptied = clearedColumns(updates);
+    if (emptied.length) {
+      throw new Error(
+        `refusing to clear ${emptied.join(', ')} on most of ${updates.length} stored results (a source column renamed?). ` +
+          `If the source really cleared them, rerun its sync with '{"allowShrink":true}'`,
+      );
+    }
+  }
+  let inserted = 0;
+  let updated = 0;
+  let unchanged = 0;
+  let duplicates = 0;
+  for (const row of allowShrink ? rows : prepared) {
+    const { legacyId: _legacy, nameKey: _key, ...fields } = row;
+    const doc = {
+      ...fields,
+      federation: fields.federation === undefined ? undefined : normalizeFederation(fields.federation),
+      nameKey: normalizeName(row.name),
+    };
+    const { byKey, key, matches } = await storedUnder(row);
+    const otherEditions = (byKey.get(key) ?? []).filter((stored) => !matches.includes(stored));
+    if (matches.length === 0) {
+      const _id = await ctx.db.insert('lifting_results', doc);
+      byKey.set(key, [...otherEditions, { ...doc, _id, _creationTime: Date.now() }]);
+      inserted += 1;
+      hints.push(...resultHints(doc));
+      continue;
+    }
+    const existing = pickStored(matches, row.name);
+    for (const copy of matches) {
+      if (copy === existing) continue;
+      hints.push(...resultHints(copy));
+      await ctx.db.delete(copy._id);
+      duplicates += 1;
+    }
+    const { _id, _creationTime, legacyId, lifterId, lifterMatch, soleLifterId, ...sourceValues } = existing;
+    byKey.set(key, [...otherEditions, { ...doc, legacyId, lifterId, lifterMatch, soleLifterId, _id, _creationTime }]);
+    if (sameValues(sourceValues, doc)) {
+      unchanged += 1;
+      continue;
+    }
+    hints.push(...resultHints(existing));
+    await ctx.db.replace(_id, { ...doc, legacyId, lifterId, lifterMatch, soleLifterId });
+    updated += 1;
+    hints.push(...resultHints(doc));
+  }
+  if (hints.length > 0) {
+    await writeHistories(ctx, athleteKeys(hints));
+    await recordWrite(ctx, 'lifting_results', hints);
+  }
+  return { inserted, updated, unchanged, duplicates };
+}
 
 function sameValues(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);

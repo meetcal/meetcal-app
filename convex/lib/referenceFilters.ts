@@ -5,10 +5,10 @@ import { apiError } from './validation';
 
 export type ReferenceFilter = { ageCategory?: string; gender?: string };
 
-export type FilterableRow = Record<string, unknown> & { age_category: string; gender: string };
+export type FilterableRow = Record<string, unknown> & { age_category: string; gender: string; federation?: string };
 
 export const isFilterableRow = (item: unknown): item is FilterableRow =>
-  isRecord(item) && typeof item.age_category === 'string' && typeof item.gender === 'string';
+  isRecord(item) && typeof item.age_category === 'string' && typeof item.gender === 'string' && (item.federation === undefined || typeof item.federation === 'string');
 
 export const foldedFilter = (value: string) => value.trim().toLowerCase();
 

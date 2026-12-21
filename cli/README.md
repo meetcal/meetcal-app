@@ -411,11 +411,14 @@ meetcal club-compare "POWER AND GRACE PERFORMANCE."
 
 #### `wsos`
 
-List WSOs, or the age groups one keeps records for (the values `wso-records --age` takes).
+List US WSOs and Canadian provinces, or the age groups one keeps records for
+(the values `wso-records --age` takes). The Registrations and Records columns show which
+reports each region supports.
 
 ```sh
 meetcal wsos
 meetcal wsos Carolina
+meetcal wsos Ontario
 ```
 
 #### `wso`
@@ -533,10 +536,12 @@ Options:
 
 Search qualifying totals for an age group, gender, and event. An event that also sets an
 invitation total, as British Weightlifting's English Age Group Championships do, shows it beside
-the qualifying total.
+the qualifying total. When multiple federations use the same event name for the selected
+age group and gender, the Federation column identifies each total.
 
 ```sh
 meetcal qualifying-totals --age Junior --gender Men --event Nationals
+meetcal qualifying-totals --age "Masters 30" --gender Women --event "2027 Canadian Masters Championships"
 meetcal qualifying-totals --age U20 --gender Women --event "English Age Group Championships 2027"
 ```
 
@@ -588,18 +593,20 @@ Options:
 
 #### `wso-records`
 
-Search WSO records by age group, gender, and WSO region, with each lift's holder, date and place
-as for `records`.
+Search US WSO and Canadian provincial records by age group, gender, and region, with each lift's
+holder, date and place as for `records`. An unclaimed published threshold has `Standard` as its holder.
+Canadian records accept the province name or its two-letter code.
 
 ```sh
 meetcal wso-records --age Senior --gender Men --wso Carolina
+meetcal wso-records --age Senior --gender Women --wso QC
 ```
 
 Options:
 
-- `--age`, `-a`: Age group (e.g. `U17`, `Junior`, `Senior`, `Masters 35`)
+- `--age`, `-a`: Age group, such as `Junior`, `Senior` or `Masters 30`. Run `meetcal wsos <WSO>` to see which groups a region publishes.
 - `--gender`, `-g`: `Men` or `Women` (`m`, `f`, `male` and `female` work too)
-- `--wso`, `-w`: WSO region (e.g. `Carolina`, `Florida`)
+- `--wso`, `-w`: WSO or province (e.g. `Carolina`, `Ontario`, `Québec`)
 
 #### `adaptive-records`
 

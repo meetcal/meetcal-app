@@ -4,11 +4,12 @@ export type PdfLineOptions = {
   yTolerance?: number;
   xTolerance?: number;
   asDisplayed?: boolean;
+  includeY?: boolean;
 };
 
 export type PdfRun = { text: string; x: number; end: number };
 
-export type PdfLine = { text: string; runs: PdfRun[] };
+export type PdfLine = { text: string; runs: PdfRun[]; y?: number };
 
 type PdfPage = Awaited<ReturnType<Awaited<ReturnType<typeof getDocumentProxy>>['getPage']>>;
 
@@ -63,20 +64,11 @@ export async function pdfRunLines(bytes: Uint8Array, options: PdfLineOptions = {
             text += run.text;
             end = Math.max(end, run.end);
           }
-          return { text: text.replace(/\s+/g, ' ').trim(), runs: line.runs.map((run) => ({ text: run.text, x: run.x, end: run.end })) };
+          return { ...(options.includeY ? { y: line.y } : {}), text: text.replace(/\s+/g, ' ').trim(), runs: line.runs.map((run) => ({ text: run.text, x: run.x, end: run.end })) };
         }),
     );
   }
   return pages;
-}
-
-const PDF_DATE = /^D:(\d{4})(\d{2})(\d{2})/;
-
-export async function pdfCreationDay(bytes: Uint8Array): Promise<string | null> {
-  const { info } = await (await getDocumentProxy(bytes)).getMetadata();
-  const created = typeof info === 'object' && info !== null && 'CreationDate' in info ? info.CreationDate : undefined;
-  const match = typeof created === 'string' ? PDF_DATE.exec(created) : null;
-  return match ? `${match[1]}-${match[2]}-${match[3]}` : null;
 }
 
 export async function pdfLines(bytes: Uint8Array, options: PdfLineOptions = {}): Promise<string[][]> {

@@ -7,6 +7,7 @@ import { newestSpelling } from './names';
 import { prMarks, type PrMarks } from './prs';
 import { bestsSince, ZERO_BESTS, type ApiLiftingResult, type YearBests } from './results';
 import { compareBytes } from './sort';
+import { WCH_FEDERATION } from './wch';
 
 export type LifterCard = {
   id: string;
@@ -23,6 +24,7 @@ export type LifterChoice = LifterCard & { results: number; latest_date: string }
 export type AthleteResults = {
   kind: 'results';
   lifter: LifterCard | null;
+  province?: string;
   json: string;
   prs: PrMarks;
   year_bests: YearBests | null;
@@ -63,9 +65,11 @@ export function newestFirst(rows: ApiLiftingResult[]): ApiLiftingResult[] {
 }
 
 export function athleteResults(lifter: LifterCard | null, rows: readonly ApiLiftingResult[], cutoff: string | undefined): AthleteResults {
+  const province = !lifter && rows.every((row) => row.federation === WCH_FEDERATION) ? rows.find((row) => row.province)?.province : undefined;
   return {
     kind: 'results',
     lifter,
+    ...(province ? { province } : {}),
     json: JSON.stringify(rows),
     prs: prMarks(rows),
     year_bests: cutoff === undefined ? null : (bestsSince(rows.map(markOf), cutoff) ?? ZERO_BESTS),

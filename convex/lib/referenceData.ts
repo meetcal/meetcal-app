@@ -11,8 +11,8 @@ import { isPlausibleResult } from './plausible';
 import { narrowedByAgeAndGender } from './referenceFilters';
 import { compareBytes, compareCollated, sortByWeightClass } from './sort';
 import { apiError } from './validation';
-import { classNamedIn } from './weightClass';
-import { isMaintainedWso } from './wsoSources';
+import { classNamedIn, IWF_SENIOR_CLASSES_2025, IWF_SENIOR_CLASSES_2026 } from './weightClass';
+import { visibleRecordRegion } from './wsoSources';
 
 export type ApiRecordHolder = { name: string; date: string | null; location: string | null };
 
@@ -159,12 +159,9 @@ type RankingGender = 'Men' | 'Women';
 type ClassSet = Record<RankingGender, readonly string[]>;
 type ClassEra = { senior: ClassSet; '16-17': ClassSet; '14-15': ClassSet; under13: ClassSet };
 
-const CLASS_ERAS: readonly ClassEra[] = [
+export const CLASS_ERAS: readonly ClassEra[] = [
   {
-    senior: {
-      Men: ['60', '65', '70', '75', '85', '95', '110', '110+'],
-      Women: ['49', '53', '57', '61', '69', '77', '86', '86+'],
-    },
+    senior: IWF_SENIOR_CLASSES_2026,
     '16-17': {
       Men: ['55', '60', '65', '70', '75', '85', '95', '95+'],
       Women: ['45', '49', '53', '57', '61', '69', '77', '77+'],
@@ -179,10 +176,7 @@ const CLASS_ERAS: readonly ClassEra[] = [
     },
   },
   {
-    senior: {
-      Men: ['60', '65', '71', '79', '88', '94', '110', '110+'],
-      Women: ['48', '53', '58', '63', '69', '77', '86', '86+'],
-    },
+    senior: IWF_SENIOR_CLASSES_2025,
     '16-17': {
       Men: ['56', '60', '65', '71', '79', '88', '94', '94+'],
       Women: ['44', '48', '53', '58', '63', '69', '77', '77+'],
@@ -264,9 +258,9 @@ export async function clubNamesPage(ctx: QueryCtx, after: string | null): Promis
   return { clubs, after: last };
 }
 
-export async function computeWsoList(ctx: QueryCtx): Promise<string[]> {
+export async function computeWsoList(ctx: QueryCtx, include: FederationFilter = isShownByDefault): Promise<string[]> {
   const rows = await readAll(ctx.db.query('wso_records'), WSO_RECORDS_MAX, 'WSO records');
-  return distinctCollated(rows.map((r) => r.wso).filter(isMaintainedWso));
+  return distinctCollated([...new Set(rows.map((r) => r.wso))].filter((name) => visibleRecordRegion(name, include) === name));
 }
 
 export type WsoRecordRow = {
@@ -285,8 +279,9 @@ export type WsoRecordRow = {
 export const isWsoRecordRow = (item: unknown): item is WsoRecordRow =>
   isRecord(item) && typeof item.wso === 'string' && typeof item.age_category === 'string' && typeof item.gender === 'string' && typeof item.weight_class === 'string';
 
-export async function computeWsoRows(ctx: QueryCtx, wso: string): Promise<WsoRecordRow[]> {
-  if (!isMaintainedWso(wso)) return [];
+export async function computeWsoRows(ctx: QueryCtx, name: string, include: FederationFilter = isShownByDefault): Promise<WsoRecordRow[]> {
+  const wso = visibleRecordRegion(name, include);
+  if (!wso) return [];
   const rows = (
     await readAll(
       ctx.db

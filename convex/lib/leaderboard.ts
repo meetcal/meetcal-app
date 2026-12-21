@@ -47,7 +47,9 @@ const asciiLower = (value: string) => value.replace(/[A-Z]/g, (c) => c.toLowerCa
 
 const YOUTH_MARKERS: readonly (readonly [string, string])[] = [
   ['under 17', 'U17'],
+  ['under 16', 'U17'],
   ['under 15', 'U15'],
+  ['under 14', 'U15'],
   ['under 13', 'U13'],
   ['under 12', 'U13'],
   ['under 11', 'U11'],

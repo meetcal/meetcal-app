@@ -279,7 +279,7 @@ function lastPerClass(records: WsoRecord[]): WsoRecord[] {
   return [...byClass.values()];
 }
 
-async function replaceWso(
+export async function replaceWso(
   ctx: ActionCtx,
   wso: string,
   records: WsoRecord[],
@@ -288,7 +288,7 @@ async function replaceWso(
   return await ctx.runMutation(internal.ingest.replaceWsoRecordSet, { wso, rows: wsoRows(lastPerClass(records)), allowShrink });
 }
 
-type WsoResult = { wso: string; records: WsoRecord[]; inserted: number; updated: number; unchanged: number; deleted?: number; error?: string; notReached?: boolean };
+export type WsoResult = { wso: string; records: WsoRecord[]; inserted: number; updated: number; unchanged: number; deleted?: number; error?: string; notReached?: boolean };
 
 export async function syncWsoSources(
   sources: readonly WsoSource[],

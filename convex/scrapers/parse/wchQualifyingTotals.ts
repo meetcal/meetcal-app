@@ -1,6 +1,9 @@
+import { yearOf } from './wchDates';
 import type { Cell, Sheet } from '../../lib/xlsx';
 import { isRecord, kindOf } from '../../lib/json';
 import { unescapeHtml } from '../lib/html';
+import { IWF_SENIOR_CLASSES_2026 } from '../../lib/weightClass';
+import { GENDERS } from './wchRecords';
 import { normalizeWeightClass } from './standards';
 
 export const WCH_NATIONAL_STANDARDS_MEDIA_API =
@@ -8,18 +11,13 @@ export const WCH_NATIONAL_STANDARDS_MEDIA_API =
 
 const CHAMPIONSHIPS_MONTH_DAY = '07-01';
 
-type QualifyingTotalRow = { ageCategory: string; gender: string; weightClass: string; qualifyingTotal: number };
+export type QualifyingTotalRow = { ageCategory: string; gender: string; weightClass: string; qualifyingTotal: number };
 
 export type QualifyingTotalSet = { eventName: string; year: number; ageCategory: string; rows: QualifyingTotalRow[] };
 
 type StandardsFile = { url: string; year: number; date: string };
 
 const LEVELS: Readonly<Record<string, string>> = { senior: 'Senior', junior: 'Junior' };
-
-const yearOf = (text: string): number | null => {
-  const match = /(?<!\d)(20\d{2})(?!\d)/.exec(text);
-  return match ? Number(match[1]) : null;
-};
 
 export function championshipsYear(today: string): number {
   const year = Number(today.slice(0, 4));
@@ -87,11 +85,31 @@ export function parseNationalStandards(sheets: readonly Sheet[]): QualifyingTota
       if (!totals.some((total) => total.gender === gender)) throw new Error(`wch-qualifying-totals: ${title} has no ${gender} totals`);
     }
     const year = Number(match[1]);
-    sets.push({ eventName: `${year} Canadian ${ageCategory} Championships`, year, ageCategory, rows: totals });
+    sets.push(canadianChampionship(year, ageCategory, totals));
     at = next;
   }
   if (sets.length === 0) throw new Error('wch-qualifying-totals: the workbook has no "<year> Senior/Junior National Standards" block (layout changed?)');
   const names = sets.map((set) => set.eventName);
   if (new Set(names).size !== names.length) throw new Error(`wch-qualifying-totals: the workbook repeats a block (${names.join(', ')})`);
   return sets;
+}
+
+export function canadianChampionship(year: number, ageCategory: string, rows: QualifyingTotalRow[]): QualifyingTotalSet {
+  return { eventName: `${year} Canadian ${ageCategory} Championships`, year, ageCategory, rows };
+}
+
+export function checkNationalSets(sets: QualifyingTotalSet[]): void {
+  if (sets.length !== 2 || !Object.values(LEVELS).every((age) => sets.some((set) => set.ageCategory === age)))
+    throw new Error('wch-qualifying-totals: expected both Junior and Senior championships');
+  for (const set of sets) {
+    for (const gender of GENDERS) {
+      const classes = set.rows.filter((row) => row.gender === gender).map((row) => row.weightClass);
+      const expected = IWF_SENIOR_CLASSES_2026[gender];
+      if (new Set(classes).size !== expected.length || classes.length !== expected.length)
+        throw new Error(`wch-qualifying-totals: expected ${expected.length} distinct ${gender} classes in ${set.eventName}`);
+      if (set.year === 2027 && !expected.every((label) => classes.some((weightClass) => weightClass === normalizeWeightClass(label)))) {
+        throw new Error(`wch-qualifying-totals: incorrect ${gender} classes in ${set.eventName}`);
+      }
+    }
+  }
 }

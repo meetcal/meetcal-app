@@ -160,6 +160,23 @@ describe('WSO records: lifts cleared count against the shrink guard (#91)', () =
   const classes = Array.from({ length: 10 }, (_, i) => String(60 + i));
   const full = classes.map((c) => wsoRow(c, { snatchRecord: 100, cjRecord: 120, totalRecord: 220 }));
 
+  it('protects even one Canadian record class, mark or named holder on a partial refresh', async () => {
+    const wso = 'Ontario';
+    const first = { ...wsoRow('75', { snatchRecord: 100 }), wso, snatchBy: { name: 'Alex Lee' } };
+    const other = { ...wsoRow('85', { totalRecord: 215 }), wso };
+    const { db, rows } = fakeDb({ wso_records: [first, other] });
+    await expect(replace({ db }, { wso, rows: [first] })).rejects.toThrow('lose 1 Ontario classes');
+    await expect(replace({ db }, { wso, rows: [first, { ...other, totalRecord: undefined }] })).rejects.toThrow('1 published lifts');
+    const unnamed = { ...first, snatchBy: { name: 'Standard' } };
+    await expect(replace({ db }, { wso, rows: [unnamed, other] })).rejects.toThrow('remove the Ontario snatchBy holder');
+    await expect(replace({ db }, { wso, rows: full })).rejects.toThrow('another region');
+    expect(rows('wso_records')).toEqual([first, other]);
+    const duplicate = fakeDb({ wso_records: [first, first] });
+    await expect(replace({ db: duplicate.db }, { wso, rows: [first] })).rejects.toThrow('duplicate stored');
+    const open = fakeDb({ wso_records: [unnamed, other] });
+    await expect(replace({ db: open.db }, { wso, rows: [first, other] })).resolves.toMatchObject({ updated: 1, deleted: 0 });
+  });
+
   it('refuses a payload that empties many stored lifts', async () => {
     const { db, rows } = fakeDb({ wso_records: full });
     const emptied = classes.map((c) => wsoRow(c, {}));

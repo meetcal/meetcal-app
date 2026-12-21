@@ -4,9 +4,9 @@ use clap::Parser;
 use crate::{
     types::wso::WSORecord,
     utils::{
-        backend::{queries, query},
+        backend::{HIDDEN_FEDERATIONS, queries, query},
         format::{RecordRow, record_tables},
-        names::{NameKind, not_found, wso_age_groups},
+        names::{RECORD_REGION_HELP, unknown_record_region, wso_age_groups},
         output::{self, Report},
         sort::sort_by_class,
         stats::Gender,
@@ -17,12 +17,13 @@ use crate::{
 #[command(
     name = "wso-records",
     after_help = r#"Examples:
-  meetcal wso-records --age Senior --gender Men --wso Carolina"#
+  meetcal wso-records --age Senior --gender Men --wso Carolina
+  meetcal wso-records --age "Masters 30" --gender Women --wso QC"#
 )]
-#[command(about = "Search for WSO Records for a given age, wso, and gender")]
+#[command(about = "Search US WSO and Canadian provincial records by age group and gender")]
 pub struct WsoRecordsArgs {
     #[arg(
-        help = "Age group: U11, U13, U15, U17, Youth, Junior, Senior, Masters 35, Masters 40, Masters 45, Masters 50, Masters 55, Masters 60, Masters 65, Masters 70, Masters 75, Masters 80, Masters 85, or Masters 90"
+        help = "Run `meetcal wsos <WSO>` for the region's age groups. They can include U11, U13, U15, U17, Youth, Junior, Senior, Masters 30, Masters 35, Masters 40, Masters 45, Masters 50, Masters 55, Masters 60, Masters 65, Masters 70, Masters 75, Masters 80, Masters 85, or Masters 90"
     )]
     #[arg(long, short = 'a')]
     pub age: String,
@@ -31,7 +32,7 @@ pub struct WsoRecordsArgs {
     #[arg(long, short = 'g', value_parser = crate::utils::filters::parse_gender)]
     pub gender: Gender,
 
-    #[arg(help = "WSO, e.g. Carolina, California South or Florida (see `meetcal wsos`)")]
+    #[arg(help = RECORD_REGION_HELP)]
     #[arg(long, short = 'w', value_parser = crate::utils::filters::parse_name)]
     pub wso: String,
 }
@@ -41,16 +42,15 @@ pub async fn run(args: WsoRecordsArgs) -> Result<()> {
     let gender = args.gender.label();
     let wso = args.wso;
 
-    let query_args = serde_json::json!({ "ageCategory": age, "gender": gender, "wso": wso });
+    let query_args = serde_json::json!({ "ageCategory": age, "gender": gender, "wso": wso, "includeFederations": HIDDEN_FEDERATIONS });
     let records: Vec<WSORecord> = query(queries::WSO_RECORDS, &query_args).await?;
     if records.is_empty() {
         let groups = wso_age_groups(&wso).await?;
         if groups.is_empty() {
-            let message = format!("No records found for WSO \"{wso}\"");
-            return Err(not_found(NameKind::RecordWso, &wso, message).await);
+            return Err(unknown_record_region(&wso).await);
         }
         bail!(
-            "No {gender} {age} records for WSO \"{wso}\". Its age groups: {}",
+            "No {gender} {age} records for \"{wso}\". Available age groups include {}.",
             groups.join(", ")
         );
     }
