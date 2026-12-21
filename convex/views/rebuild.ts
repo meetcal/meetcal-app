@@ -11,7 +11,7 @@ import { deleteHeaderAndChunks, jsonChunks, readViewJsonAnyAge, readViewTextAnyA
 import { directoryNames, directoryText } from '../lib/directory';
 import { buildStats } from './builders';
 import { discoverMeets, loadMeetIndex } from './meetIndex';
-import { refreshState, scheduleRefresh } from './refresh';
+import { deleteHandled, refreshState, scheduleRefresh } from './refresh';
 import { rebuildSearchShards } from './searchDirectory';
 import { HINT_DELETE_BATCH, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RebuildStage, type RefreshBegin, STAGE_BUDGET_MS } from './shared';
 
@@ -330,9 +330,7 @@ export const rebuildStage = internalAction({
           while ((await ctx.runMutation(internal.views.deleteHintsUpdatedBefore, { before: args.startedAt })) === HINT_DELETE_BATCH) {
           }
         } else if (args.hints) {
-          for (const batch of chunks(args.hints, HINT_DELETE_BATCH)) {
-            await ctx.runMutation(internal.views.deleteHints, { hints: batch });
-          }
+          await deleteHandled(ctx, args.hints);
         }
         await ctx.runMutation(internal.views.setRebuilding, { rebuilding: false });
         await ctx.scheduler.runAfter(0, internal.views.refresh, {});

@@ -275,6 +275,129 @@ describe('targeted refresh', () => {
   });
 });
 
+describe('a refresh racing bulk writes (OCC conflicts on view_hints, 2026-12-20)', () => {
+  const CONFLICT = 'Documents read from or written to the "view_hints" table changed while this mutation was being run and on every subsequent retry.';
+
+  function watchMutationReads(h: ReturnType<typeof harness>) {
+    const hintReadsInMutations: string[] = [];
+    let mutation: string | null = null;
+    const runMutation = h.ctx.runMutation;
+    h.ctx.runMutation = async (ref: unknown, args: Record<string, unknown> = {}) => {
+      const outer = mutation;
+      mutation = getFunctionName(ref as never);
+      try {
+        return await runMutation(ref, args);
+      } finally {
+        mutation = outer;
+      }
+    };
+    const query = h.fake.db.query;
+    h.ctx.db.query = (table: string) => {
+      if (table === 'view_hints' && mutation !== null) hintReadsInMutations.push(mutation);
+      return query(table);
+    };
+    return hintReadsInMutations;
+  }
+
+  it('reads the pending hints in a query, so a write inserting or renewing a hint meanwhile cannot conflict with it', async () => {
+    const h = harness(
+      {
+        meets: [{ name: 'Known Meet' }],
+        view_hints: [hint('nat', nat('Open')), hint('meet', 'Known Meet'), hint('table', 'records'), hint('name', 'Ann Lee')],
+      },
+      builders({ syncResultNames: () => null, pendingShardChanges: () => [] }),
+    );
+    await seedMeets(h, { 'Known Meet': { keys: ['ann lee'] } });
+    const hintReadsInMutations = watchMutationReads(h);
+    expect(await refresh(h)).toMatchObject({ hints: 4, failed: 0, kept: 0 });
+    expect(h.called('pendingHints')).toEqual([{}]);
+    expect(hintReadsInMutations).toEqual([]);
+    expect(h.hints()).toEqual([]);
+  });
+
+  it('keeps only the hint a write kept renewing while it was deleted, deletes the rest, and queues another refresh for it', async () => {
+    const real = handlerOf<{ hints: { id: string; seq: number }[] }>(views.deleteHints);
+    const h: ReturnType<typeof harness> = harness(
+      { view_hints: [hint('table', 'records'), hint('table', 'athletes'), hint('table', 'wso_records'), hint('table', 'meets')] },
+      builders({
+        deleteHints: async (args) => {
+          const hot = h.fake.docs('view_hints').find((row) => row.key === 'records');
+          const batch = args.hints as { id: string; seq: number }[];
+          if (hot && batch.some((ref) => ref.id === hot._id)) throw new Error(CONFLICT);
+          return await real(h.ctx, { hints: batch });
+        },
+      }),
+    );
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const result = await refresh(h);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+    expect(result).toMatchObject({ failed: 0, kept: 1, deferred: 0 });
+    expect(h.hints()).toEqual(['table:records']);
+    expect(h.called('queueRefresh')).toHaveLength(1);
+    expect(h.scheduled.map((s) => s.name)).toEqual(['views:refresh']);
+    expect(itemAt(h.fake.rows('view_state'), 0)).toMatchObject({ scheduled: true });
+  });
+
+  it('finds the renewed hint in a full batch by halving it, deleting every other hint', async () => {
+    const real = handlerOf<{ hints: { id: string; seq: number }[] }>(views.deleteHints);
+    const names = Array.from({ length: 40 }, (_, i) => hint('name', `Lifter ${i}`));
+    const h: ReturnType<typeof harness> = harness(
+      { view_hints: names },
+      builders({
+        syncResultNames: () => null,
+        pendingShardChanges: () => [],
+        deleteHints: async (args) => {
+          const hot = h.fake.docs('view_hints').find((row) => row.key === 'Lifter 17');
+          const batch = args.hints as { id: string; seq: number }[];
+          if (hot && batch.some((ref) => ref.id === hot._id)) throw new Error(CONFLICT);
+          return await real(h.ctx, { hints: batch });
+        },
+      }),
+    );
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await refresh(h)).toMatchObject({ handled: 39, kept: 1 });
+    warn.mockRestore();
+    expect(h.hints()).toEqual(['name:Lifter 17']);
+    expect(h.called('deleteHints').length).toBeLessThanOrEqual(2 * Math.ceil(Math.log2(names.length)) + 1);
+  });
+
+  it('keeps a batch whose delete failed for another reason whole, without halving it, and queues another refresh', async () => {
+    const names = Array.from({ length: 40 }, (_, i) => hint('name', `Lifter ${i}`));
+    const h = harness(
+      { view_hints: names },
+      builders({
+        syncResultNames: () => null,
+        pendingShardChanges: () => [],
+        deleteHints: () => {
+          throw new Error('Your request couldn\'t be completed. Try again later.');
+        },
+      }),
+    );
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await refresh(h)).toMatchObject({ handled: 0, kept: 40 });
+    expect(error).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+    expect(h.called('deleteHints')).toHaveLength(1);
+    expect(h.hints()).toHaveLength(40);
+    expect(h.scheduled.map((s) => s.name)).toEqual(['views:refresh']);
+  });
+
+  it('schedules another refresh when beginning one fails, so a conflict never ends the chain of refreshes', async () => {
+    const h = harness(
+      { view_hints: [hint('table', 'records')], view_state: [{ name: 'refresh', scheduled: true, baseline: [] }] },
+      builders({
+        beginRefresh: () => {
+          throw new Error(CONFLICT);
+        },
+      }),
+    );
+    await expect(refresh(h)).rejects.toThrow('view_hints');
+    expect(h.scheduled.map((s) => s.name)).toEqual(['views:refresh']);
+    expect(h.hints()).toEqual(['table:records']);
+  });
+});
+
 describe('full rebuild', () => {
   it('prunes the histories of names gone from the directory', async () => {
     const h = harness(

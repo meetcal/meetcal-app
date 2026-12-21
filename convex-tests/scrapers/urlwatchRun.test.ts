@@ -96,4 +96,13 @@ describe('urlwatch run (#576)', () => {
     await stillFailing.runOnce();
     expect(console.warn).toHaveBeenCalledTimes(1);
   });
+
+  it('saves a page answered by a bot challenge as an error naming the challenge, keeping its last text', async () => {
+    jest.mocked(fetchPageText).mockResolvedValue('<html><head><meta http-equiv="refresh" content="0;/.well-known/sgcaptcha/?r=%2Fevents"></meta></head></html>');
+    const page = deployment({ text: 'Nationals, April 20' });
+    expect(await page.runOnce()).toEqual([
+      { name: 'Events', url: 'https://example.test/events', status: 'error', error: 'the site answered with a SiteGround bot challenge instead of the page' },
+    ]);
+    expect(page.saves).toEqual([{ url: 'https://example.test/events', error: 'the site answered with a SiteGround bot challenge instead of the page' }]);
+  });
 });

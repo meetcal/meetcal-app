@@ -142,6 +142,7 @@ const INTERRUPTIBLE_STEPS = [
   'views:natPage',
   'views:patchMeetIndex',
   'views:patchSearchShards',
+  'views:pendingHints',
   'views:pendingShardChanges',
   'views:queueRefresh',
   'views:refreshHealth',

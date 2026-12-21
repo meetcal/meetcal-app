@@ -1,8 +1,8 @@
-import { isRecord } from '../../lib/json';
 import { ALBERTA_RANKINGS } from '../../lib/wch';
 import { sheetTabList } from './wso/common';
 import { WCHM_HOME } from './wchMastersTotals';
 import { WCH_STANDARDS_PAGE } from './wchStandards';
+import { botChallengeOf } from '../lib/botChallenge';
 import { parseHtml, unescapeHtml } from '../lib/html';
 
 export type WatchedPage = { name: string; url: string; selector: string | ((html: string) => string); pdfLinks?: boolean; recordLinks?: boolean };
@@ -11,13 +11,6 @@ function publishedTabs(html: string) {
   const tabs = sheetTabList(html);
   if (!tabs.length) throw new Error('missing published spreadsheet tabs');
   return tabs.map(({ name, gid }) => gid + ' ' + name).join('\n');
-}
-
-function albertaRecordsRevision(text: string) {
-  const page: unknown = JSON.parse(text);
-  if (!isRecord(page) || page.link !== 'https://albertaweightlifting.com/athletes/records/' ||
-    typeof page.modified_gmt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(page.modified_gmt)) throw new Error('missing Alberta records revision');
-  return page.link + ' ' + page.modified_gmt + ' UTC';
 }
 
 export const WATCHED_PAGES: WatchedPage[] = [
@@ -60,13 +53,14 @@ export const WATCHED_PAGES: WatchedPage[] = [
     url: WCHM_HOME,
     selector: '.wchm-event-name',
   },
-  { name: 'Alberta Provincial Records', url: 'https://albertaweightlifting.com/wp-json/wp/v2/pages/1869?_fields=link,modified_gmt', selector: albertaRecordsRevision },
   { name: 'Alberta Published Workbook', url: ALBERTA_RANKINGS, selector: publishedTabs },
   { name: 'New Brunswick Provincial Records', url: 'https://nbweightlifting.wordpress.com/current-nb-records/', selector: '.entry-content', recordLinks: true },
   { name: 'Prince Edward Island Provincial Records', url: 'https://www.peiweightlifting.ca/records', selector: 'section', recordLinks: true },
 ];
 
 export function pageText(html: string, selector: WatchedPage['selector'], options: Pick<WatchedPage, 'pdfLinks' | 'recordLinks'> = {}): string {
+  const challenge = botChallengeOf(html);
+  if (challenge !== null) throw new Error(`the site answered with a ${challenge} bot challenge instead of the page`);
   if (typeof selector === 'function') return selector(html);
   const elements = parseHtml(html).querySelectorAll(selector);
   const selected = elements.map((element) => html.slice(element.range[0], element.range[1])).join('\n');
