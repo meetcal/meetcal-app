@@ -285,7 +285,7 @@ function seed() {
     qualifying_totals: [
       { eventName: 'National Championships', gender: 'Women', ageCategory: 'Senior', weightClass: '64kg', qualifyingTotal: 170 },
       { eventName: 'National Championships', gender: 'Men', ageCategory: 'Senior', weightClass: '88kg', qualifyingTotal: 260 },
-      { eventName: 'English Age Group Championships 2027', federation: 'BWL', gender: 'Men', ageCategory: 'U20', weightClass: '94kg', qualifyingTotal: 214, invitationTotal: 289 },
+      { eventName: '2027 English Age Group Championships', federation: 'BWL', gender: 'Men', ageCategory: 'U20', weightClass: '94kg', qualifyingTotal: 214, invitationTotal: 289 },
       { eventName: '2027 Canadian Junior Championships', federation: 'WCH', gender: 'Men', ageCategory: 'Junior', weightClass: '94kg', qualifyingTotal: 180 },
     ],
     intl_rankings: [

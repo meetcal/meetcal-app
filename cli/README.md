@@ -545,7 +545,7 @@ age group and gender, the Federation column identifies each total.
 ```sh
 meetcal qualifying-totals --age Junior --gender Men --event Nationals
 meetcal qualifying-totals --age "Masters 30" --gender Women --event "2027 Canadian Masters Championships"
-meetcal qualifying-totals --age U20 --gender Women --event "English Age Group Championships 2027"
+meetcal qualifying-totals --age U20 --gender Women --event "2027 English Age Group Championships"
 ```
 
 Options:
