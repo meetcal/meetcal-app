@@ -550,17 +550,20 @@ export const WCH_EDITIONS: DatedEdition[] = [
   ),
 ];
 
-type Edition = Pick<DatedEdition, 'title' | 'date'>;
+type Edition = Pick<DatedEdition, 'title' | 'date' | 'hashes'>;
 
 const editionsByHash = new Map<string, Edition>(WCH_EDITIONS.flatMap((entry) => entry.hashes.map((hash) => [hash, entry] as const)));
 
-function addParts(hash: string, parts: Iterable<{ title: string; date: string | null; suffix: string }>) {
-  for (const { title, date, suffix } of parts) {
+function addParts(hash: string, parts: Iterable<{ title: string; date: string | null; suffix: string; equivalentHashes?: string[] }>) {
+  for (const { title, date, suffix, equivalentHashes = [] } of parts) {
     if (!date) continue;
     const key = hash + suffix;
-    const existing = editionsByHash.get(key);
-    if (existing && (existing.date !== date || existing.title !== title)) throw new Error('conflicting Canadian competition metadata');
-    editionsByHash.set(key, { title, date });
+    const entry = editionsByHash.get(key) ?? { title, date, hashes: [key, ...equivalentHashes] };
+    if (entry.date !== date || entry.title !== title || equivalentHashes.some((other) => !entry.hashes.includes(other))) throw new Error('conflicting Canadian competition metadata');
+    for (const member of entry.hashes) {
+      if (editionsByHash.has(member) && editionsByHash.get(member) !== entry) throw new Error('ambiguous Canadian result book section');
+      editionsByHash.set(member, entry);
+    }
   }
 }
 

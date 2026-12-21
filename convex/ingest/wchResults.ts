@@ -29,12 +29,38 @@ async function ledgerEntry(ctx: QueryCtx, url: string): Promise<Doc<'wch_result_
     .unique();
 }
 
-async function filesOfEvent(ctx: QueryCtx, eventId: string): Promise<Doc<'wch_result_files'>[]> {
+export async function filesOfEvent(ctx: QueryCtx, eventId: string): Promise<Doc<'wch_result_files'>[]> {
   return await readAll(
     ctx.db.query('wch_result_files').withIndex('by_eventId', (q) => q.eq('eventId', eventId)),
     WCH_FILES_OF_ONE_KEY_MAX,
     'Weightlifting Canada result files of one event',
   );
+}
+
+function filesWithHash(ctx: QueryCtx, contentHash: string) {
+  return readAll(
+    ctx.db.query('wch_result_files').withIndex('by_contentHash', (q) => q.eq('contentHash', contentHash)),
+    WCH_FILES_OF_ONE_KEY_MAX,
+    'Weightlifting Canada result files with the same bytes',
+  );
+}
+
+export async function filesOfEdition(ctx: QueryCtx, contentHash: string, sameBytes?: Doc<'wch_result_files'>[]) {
+  const edition = verifiedEdition(contentHash);
+  const files: Doc<'wch_result_files'>[] = [];
+  if (!edition || edition.hashes.length < 2) return files;
+  for (const hash of edition.hashes) {
+    const sources = hash === contentHash && sameBytes ? sameBytes : await filesWithHash(ctx, hash);
+    for (const source of sources) if (source.eventId && (source.status === 'stored' || source.results.length)) files.push(source);
+  }
+  return files;
+}
+
+async function storedEdition(ctx: QueryCtx, contentHash: string, sameBytes?: Doc<'wch_result_files'>[]) {
+  const files = await filesOfEdition(ctx, contentHash, sameBytes);
+  if (new Set(files.map((source) => source.eventId)).size > 1) throw new Error('verified edition spans multiple Canadian event IDs');
+  const edition = verifiedEdition(contentHash);
+  return files.find((source) => source.meet !== edition?.title || source.date !== edition.date) ?? files[0] ?? null;
 }
 
 export const wchResultFiles = internalQuery({
@@ -133,8 +159,9 @@ async function datedMatch(ctx: QueryCtx, matched: KnownEvent | null, identity: K
 }
 
 function verifiedCorrection(previous: Doc<'wch_result_files'> | null, contentHash: string, identity: KnownEvent | null): KnownEvent | null {
-  if (!previous?.eventId || previous.contentHash !== contentHash || !identity) return null;
+  if (!previous?.eventId || !identity) return null;
   const edition = verifiedEdition(contentHash);
+  if (previous.contentHash !== contentHash && (!edition || !previous.contentHash || verifiedEdition(previous.contentHash) !== edition)) return null;
   if (edition ? identity.date !== edition.date || identity.meet !== edition.title : !approximate(previous.eventId)) return null;
   return { ...identity, eventId: previous.eventId };
 }
@@ -156,15 +183,12 @@ export const wchFileContext = internalQuery({
   },
   handler: async (ctx, { url, source, contentHash, identity, results, sample, window, preserve }) => {
     if (sample.length > MATCH_SAMPLE) throw new Error(`at most ${MATCH_SAMPLE} lifters a match, got ${sample.length}`);
-    const sameBytes = await readAll(
-      ctx.db.query('wch_result_files').withIndex('by_contentHash', (q) => q.eq('contentHash', contentHash)),
-      WCH_FILES_OF_ONE_KEY_MAX,
-      'Weightlifting Canada result files with the same bytes',
-    );
+    const sameBytes = await filesWithHash(ctx, contentHash);
     const previous = await ledgerEntry(ctx, url);
     const mirrorOf = sameBytes.find((file) => file.url !== url && file.status === 'stored')?.url ?? null;
-    const matched = window === null || mirrorOf ? null : await eventOfLifters(ctx, sample, window.from, window.to);
-    const correction = verifiedCorrection(previous, contentHash, identity);
+    const sourceFile = await storedEdition(ctx, contentHash, sameBytes);
+    const correction = verifiedCorrection(sourceFile ?? previous, contentHash, identity);
+    const matched = window === null || mirrorOf || correction ? null : await eventOfLifters(ctx, sample, window.from, window.to);
     const known = correction ?? (await datedMatch(ctx, matched, identity, contentHash));
     const sibling = !known && !mirrorOf && identity && !verifiedEdition(contentHash) ? await eventOfSiblings(ctx, url, identity.eventId) : null;
     const event = mirrorOf === null ? (known ?? sibling ?? identity) : null;
@@ -408,7 +432,7 @@ function validateRows(file: SettledFile, rows: Incoming[]) {
   }
 }
 
-function validPerformance(row: Incoming): boolean {
+export function validPerformance(row: Incoming): boolean {
   if (row.wchAffiliationConflict && (row.wchProvince !== undefined || row.wchBirthYear !== undefined)) return false;
   if (row.wchProvince !== undefined && canadianRegion(row.wchProvince) !== row.wchProvince) return false;
   if (row.wchBirthYear !== undefined && (!Number.isInteger(row.wchBirthYear) || row.wchBirthYear < 1900 || row.wchBirthYear > Number(row.date.slice(0, 4)))) return false;
@@ -478,16 +502,20 @@ export const settleWchResultFile = internalMutation({
       return { deleted: 0, status: previous.status };
     }
     if (keep && previous.eventId !== file.eventId) throw new Error('backfill cannot move existing Canadian results');
+    let sourceFile = keep ? previous : null;
     if (rows && file.contentHash && file.eventId) {
       const edition = verifiedEdition(file.contentHash);
       if (edition && (file.meet !== edition.title || file.date !== edition.date)) throw new Error('unverified change to a stored Canadian meet');
-      if (edition && previous?.eventId !== file.eventId && file.eventId !== wchEventId(edition.title, edition.date)) {
+      const stored = await storedEdition(ctx, file.contentHash);
+      if (stored && stored.eventId !== file.eventId) throw new Error('wrong event for a verified Canadian edition');
+      if (stored) sourceFile = stored;
+      if (edition && !stored && previous?.eventId !== file.eventId && file.eventId !== wchEventId(edition.title, edition.date)) {
         const siblings = await filesOfEvent(ctx, file.eventId);
         if (!siblings.some((sibling) => sibling.status === 'stored' && sibling.meet === edition.title && sibling.date === edition.date))
           throw new Error('wrong event for a verified Canadian edition');
       }
     }
-    const hints = keep && rows ? await correctEdition(ctx, previous, file) : [];
+    const hints = sourceFile && rows ? await correctEdition(ctx, sourceFile, file) : [];
     const ranks = previousRanks(previous, file, rows ?? [], snatchRanks);
     if (rows && !allowShrink) {
       const agreed = await reconcileResultKeys(ctx, file, rows, hints, ranks);

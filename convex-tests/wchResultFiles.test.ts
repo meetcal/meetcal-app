@@ -14,7 +14,7 @@ import {
   type LedgerEntry,
 } from '../convex/scrapers/parse/wchResults';
 import type { OwlcmsResult } from '../convex/scrapers/parse/owlcms';
-import { WCH_EDITIONS } from '../convex/scrapers/parse/wchEditions';
+import { verifiedEdition, WCH_EDITIONS } from '../convex/scrapers/parse/wchEditions';
 import { wchEventId } from '../convex/lib/wch';
 import { fakeDb, handlerOf } from './fakeDb';
 
@@ -271,6 +271,52 @@ describe('Canadian result repairs', () => {
   const file = storedFile(URL_A, ['Ann Lee']);
 
   const complete = { ...ann, snatch2: -40, snatch3: 40, cj2: 60, cj3: -63 };
+
+  const westerns = '94a25044c518f9112a133dc8b9f4dc981e026e84099e22f09d4613566e35a829#page=20';
+  const juniors = 'ad57759a9584f72b7e2adba737008d1014539c7411c21d0c0ac436d3014e70ae';
+  const june = 'baa10699bdd339f9c9e0387f9c1bc29c522cdc42d21f42050ef1db580c39dc49';
+
+  it.each([
+    [westerns, '2018 Westerns', '2018-03-24', 3],
+    [juniors, '2019 JR Nationals', '2019-01-19', 2],
+    [june, '2023 Canadian Junior Championships', '2023-06-03', 5],
+  ] as const)('joins every verified source of %s before the old title or date is replayed', async (book, meet, date, count) => {
+    const edition = verifiedEdition(book);
+    if (!edition) throw new Error('missing edition');
+    const old = { eventId: wchEventId(meet, date), meet, date };
+    const identity = { eventId: wchEventId(edition.title, edition.date), meet: edition.title, date: edition.date };
+    const retained = { ...identity, eventId: old.eventId };
+    expect(edition.hashes).toHaveLength(count);
+    for (const contentHash of edition.hashes) {
+      const other = edition.hashes.find((hash) => hash !== contentHash);
+      if (!other) throw new Error('missing companion file');
+      expect(verifiedEdition(contentHash)).toBe(edition);
+      expect(meetIdentity({ title: meet, date }, { title: meet, date }, contentHash)).toMatchObject({ title: edition.title, date: edition.date });
+      const prior = { ...file, ...old, contentHash: other };
+      const { db, rows } = fakeDb({ lifting_results: [{ ...complete, ...old }], wch_result_files: [prior] });
+      const event = await context({ db }, ask({ contentHash, identity }));
+      expect(event).toEqual({ mirrorOf: null, event: retained, refusal: null });
+      const batch = { file: { ...file, url: URL_B, contentHash }, preserve: true };
+      await expect(settle({ db }, { ...batch, file: { ...batch.file, ...identity }, rows: [{ ...input, ...identity }] })).rejects.toThrow('wrong event');
+      await settle({ db }, { ...batch, file: { ...batch.file, ...retained }, rows: [{ ...input, ...retained }] });
+      expect(rows('lifting_results')).toEqual([{ ...complete, ...retained }]);
+      expect(rows('wch_result_files')).toMatchObject([retained, retained]);
+      expect((await context({ db }, ask({ url: URL_A, contentHash: other, identity }))).event).toEqual(retained);
+    }
+  });
+
+  it('refuses to settle across two existing IDs of a verified edition, even when a replay is guarded', async () => {
+    const edition = verifiedEdition(westerns);
+    if (!edition) throw new Error('missing Westerns');
+    const identity = { eventId: wchEventId(edition.title, edition.date), meet: edition.title, date: edition.date };
+    const old = { ...file, contentHash: edition.hashes[1] };
+    const next = { ...file, ...identity, url: URL_B, contentHash: westerns };
+    const { db, rows } = fakeDb({ wch_result_files: [old, next] });
+    await expect(context({ db }, ask({ identity, contentHash: westerns }))).rejects.toThrow('multiple Canadian event IDs');
+    await expect(settle({ db }, { file: next, rows: [{ ...input, ...identity }], preserve: true })).rejects.toThrow('multiple Canadian event IDs');
+    expect(rows('wch_result_files')).toEqual([old, next]);
+    expect(rows('lifting_results')).toHaveLength(0);
+  });
 
   it('does not restore an earlier province after revised evidence conflicts', async () => {
     const { db, rows } = fakeDb({ lifting_results: [{ ...complete, wchProvince: 'Québec', wchBirthYear: 2005 }] });

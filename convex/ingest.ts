@@ -6,3 +6,4 @@ export * from './ingest/meets';
 export * from './ingest/reference';
 export * from './ingest/records';
 export * from './ingest/wchResults';
+export * from './ingest/wchEditionRepair';

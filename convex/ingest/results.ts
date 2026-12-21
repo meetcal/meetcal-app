@@ -262,8 +262,7 @@ function sameValues(a: Record<string, unknown>, b: Record<string, unknown>): boo
   return true;
 }
 
-export async function deleteResultRows(ctx: MutationCtx, rows: readonly Doc<'lifting_results'>[]): Promise<number> {
-  const hints: WriteHint[] = [];
+export async function deleteResultRows(ctx: MutationCtx, rows: readonly Doc<'lifting_results'>[], hints: WriteHint[] = []): Promise<number> {
   for (const row of rows) {
     hints.push(...resultHints(row));
     await ctx.db.delete(row._id);

@@ -17,6 +17,7 @@ const HEADER_PARTS =
   /^(?:É\.-JETÉ TOTAL RG SINCLAIR|NAIS PROV|First Name Club Prov\.|Male\/Female Surname|Lot Start Surname|Lot Surname|Surname Firstname|Firstname Cat BWT|(?:Top CJ|Best) Total(?: .+)?|Y\.?\s*o\.?\s*b\.? (?:BWT|Sn1)|Best Sn Best CJ)$/i;
 const COLUMN_PARTS = /First Name|Club Prov\.|É\.-JETÉ|NAIS|PROV|male\/female|surname|firstname|cat|top cj|best sn|best cj|best|total|y\.?\s*o\.?\s*b\.?|bwt|sn1/gi;
 const JOINED_MISSES = /^\(\d{1,3}\)(?:\s+\(\d{1,3}\)){1,2}$/;
+const ATTEMPT_AND_BLANK = /^-?\d{1,3}\s+-$/;
 export const PDF_COLUMN_TOLERANCE = 18;
 
 type Column = { field: LiftField; x: number };
@@ -43,7 +44,7 @@ export type Header = {
 export function pdfCells(run: { text: string; x: number; end: number }): TableCell[] {
   const text = run.text.trim();
   if (!text) return [];
-  const parts = HEADER_PARTS.test(text) ? COLUMN_PARTS : JOINED_MISSES.test(text) ? /\S+/g : null;
+  const parts = HEADER_PARTS.test(text) ? COLUMN_PARTS : JOINED_MISSES.test(text) || ATTEMPT_AND_BLANK.test(text) ? /\S+/g : null;
   if (!parts) return [{ text, x: run.x }];
   return [...text.matchAll(parts)].map((part) => ({ text: part[0], x: run.x + ((run.end - run.x) * part.index) / text.length }));
 }
