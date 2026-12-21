@@ -320,6 +320,31 @@ describe('Canadian result repairs', () => {
     expect(rows('lifting_results')).toHaveLength(0);
   });
 
+  it.each([
+    { size: 20, allowShrink: false },
+    { size: 3, allowShrink: false },
+    { size: 3, allowShrink: true },
+  ])('keeps every row and its ledger key together when one URL changes both title and verified hash (%j)', async ({ size, allowShrink }) => {
+    const edition = verifiedEdition(juniors);
+    if (!edition) throw new Error('missing Junior championships');
+    const { date, title: meet } = edition;
+    const priorTitle = '2019 JR Nationals';
+    const eventId = wchEventId(priorTitle, date);
+    const identity = { date, meet, eventId: wchEventId(meet, date) };
+    const original = names(size).map((name) => ({ ...input, ...resultRow(name), eventId, date, meet: priorTitle }));
+    const prior = storedFile(URL_A, names(size), { date, meet: priorTitle, eventId, contentHash: edition.hashes[1] });
+    const { db, docs, rows } = fakeDb({ lifting_results: original, wch_result_files: [prior] });
+    const initial = docs('lifting_results');
+    const revised = storedFile(URL_A, names(size - 1), { date, meet, eventId, contentHash: juniors });
+    const decision = await context({ db }, ask({ url: URL_A, identity, contentHash: juniors, results: revised.results }));
+    expect(decision).toEqual({ event: { date, meet, eventId }, mirrorOf: null, refusal: null });
+    const incoming = original.slice(0, -1).map((row) => ({ ...row, meet }));
+    const deleted = allowShrink ? 1 : 0;
+    expect(await settle({ db }, { file: revised, rows: incoming, allowShrink })).toEqual({ deleted, status: 'stored' });
+    expect(docs('lifting_results')).toEqual(initial.slice(0, size - deleted).map((row) => ({ ...row, meet })));
+    expect(rows('wch_result_files')).toMatchObject([{ eventId, meet, results: prior.results.slice(0, size - deleted) }]);
+  });
+
   it('admits a companion scan only under the retained ID after checking its hash and original source', async () => {
     const edition = verifiedEdition(juniors);
     if (!edition) throw new Error('missing Junior championships');

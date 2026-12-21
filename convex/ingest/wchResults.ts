@@ -125,16 +125,26 @@ async function datedMatch(ctx: QueryCtx, matched: KnownEvent | null, identity: K
   return verified ? matched : null;
 }
 
+function sharedEdition(previous: Doc<'wch_result_files'>, contentHash: string) {
+  const edition = verifiedEdition(contentHash);
+  return edition && previous.contentHash && verifiedEdition(previous.contentHash) === edition ? edition : null;
+}
+
 function verifiedCorrection(previous: Doc<'wch_result_files'> | null, contentHash: string, identity: KnownEvent | null): KnownEvent | null {
   if (!previous?.eventId || !identity) return null;
   const edition = verifiedEdition(contentHash);
-  if (previous.contentHash !== contentHash && (!edition || !previous.contentHash || verifiedEdition(previous.contentHash) !== edition)) return null;
+  if (previous.contentHash !== contentHash && !sharedEdition(previous, contentHash)) return null;
   if (edition ? identity.date !== edition.date || identity.meet !== edition.title : !approximate(previous.eventId)) return null;
   return { ...identity, eventId: previous.eventId };
 }
 
-function retainsResults(previous: Doc<'wch_result_files'> | null, contentHash: string | null, preserve: boolean | undefined, sameDocumentRead: boolean): boolean {
-  return !!previous?.results.length && (preserve || (sameDocumentRead && contentHash !== null && previous.contentHash === contentHash));
+function retainsResults(previous: Doc<'wch_result_files'> | null, contentHash: string | null, preserve: boolean | undefined, protectReplay: boolean): boolean {
+  if (!previous?.results.length) return false;
+  if (preserve) return true;
+  if (!protectReplay || !contentHash) return false;
+  if (previous.contentHash === contentHash) return true;
+  const edition = sharedEdition(previous, contentHash);
+  return !!edition && (previous.meet !== edition.title || previous.date !== edition.date);
 }
 
 export const wchFileContext = internalQuery({
@@ -224,7 +234,7 @@ async function correctEdition(ctx: MutationCtx, previous: Doc<'wch_result_files'
     }
   }
   for (const sibling of siblings) {
-    if (sibling.url !== file.url) await ctx.db.patch(sibling._id, { meet, date });
+    if (sibling.meet !== meet || sibling.date !== date) await ctx.db.patch(sibling._id, { meet, date });
   }
   return hints;
 }
