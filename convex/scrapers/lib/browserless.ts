@@ -1,4 +1,5 @@
 import { isRecord } from '../../lib/json';
+import { botChallengeOf } from './botChallenge';
 import { HttpStatusError } from './http';
 
 export const UNBLOCK_URL = 'https://production-sfo.browserless.io/unblock';
@@ -56,6 +57,6 @@ export async function fetchUnblockedHtml(url: string, token: string, timeoutMs: 
   const body: unknown = await response.json();
   const content = isRecord(body) ? body.content : undefined;
   if (typeof content !== 'string' || content.length === 0) throw new Error(`Browserless ${url}: no content`);
-  if (/<title>\s*Just a moment/i.test(content)) throw new ChallengeError(url);
+  if (botChallengeOf(content) !== null) throw new ChallengeError(url);
   return content;
 }

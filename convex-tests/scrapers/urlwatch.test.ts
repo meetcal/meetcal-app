@@ -43,18 +43,25 @@ describe('urlwatch', () => {
     ]);
   });
 
-  it('checks both the publication revision and the Alberta sheet tabs without reporting changes to individual rankings', () => {
-    const revision=WATCHED_PAGES.find((p)=>p.name==='Alberta Provincial Records');
-    const workbook=WATCHED_PAGES.find((p)=>p.name==='Alberta Published Workbook');
-    if (!revision || !workbook) throw new Error('missing Alberta watchers');
-    const link = 'https://albertaweightlifting.com/athletes/records/';
-    const snapshot = (day: number) => pageText(JSON.stringify({ link, modified_gmt: '2026-01-' + day + 'T19:34:34' }), revision.selector);
-    expect(snapshot(17)).not.toBe(snapshot(16));
-    expect(()=>pageText('{}',revision.selector)).toThrow('revision');
+  it("checks the Alberta sheet tabs without reporting changes to individual rankings, and not Alberta's own site, which answers Convex with a bot challenge", () => {
+    const workbook = WATCHED_PAGES.find((p) => p.name === 'Alberta Published Workbook');
+    if (!workbook) throw new Error('missing Alberta watcher');
     const tab = '{name: "Records", pageUrl: "sheet", gid: "44"}';
-    expect(pageText(tab+' 77kg',workbook.selector)).toBe('44 Records');
-    expect(pageText(tab+' 80kg',workbook.selector)).toBe('44 Records');
-    expect(()=>pageText('',workbook.selector)).toThrow('tabs');
+    expect(pageText(tab + ' 77kg', workbook.selector)).toBe('44 Records');
+    expect(pageText(tab + ' 80kg', workbook.selector)).toBe('44 Records');
+    expect(() => pageText('', workbook.selector)).toThrow('tabs');
+    expect(WATCHED_PAGES.filter((p) => p.url.includes('albertaweightlifting.com'))).toEqual([]);
+  });
+
+  it('names the bot challenge a site answered with instead of failing to read it as the page', () => {
+    const siteGround =
+      '<html><head><link rel="icon" href="data:;"><meta http-equiv="refresh" content="0;/.well-known/sgcaptcha/?r=%2Fathletes%2Frecords%2F&y=ipc:216.235.222.4:1797864276.202"></meta></head></html>';
+    const cloudflare = '<html><head><title>Just a moment...</title></head><body></body></html>';
+    for (const page of WATCHED_PAGES) {
+      expect(() => pageText(siteGround, page.selector, page)).toThrow('the site answered with a SiteGround bot challenge instead of the page');
+    }
+    expect(() => pageText(cloudflare, '.entry-content')).toThrow('Cloudflare bot challenge');
+    expect(pageText('<div class="entry-content">Records: see /.well-known/ for details</div>', '.entry-content')).toBe('Records: see /.well-known/ for details');
   });
 
   it('spots a replacement spreadsheet or embed on provincial pages that still list old classes or rankings', () => {

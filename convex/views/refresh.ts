@@ -11,7 +11,7 @@ import { buildStats } from './builders';
 import { loadMeetIndex } from './meetIndex';
 import { rebuildMeet, startRebuild } from './rebuild';
 import { applyPendingShardChanges } from './searchDirectory';
-import { HINT_DELETE_BATCH, type Hint, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RefreshBegin, STAGE_BUDGET_MS } from './shared';
+import { HINT_DELETE_BATCH, type Hint, type HintPage, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RefreshBegin, STAGE_BUDGET_MS } from './shared';
 
 const REFRESH_DELAY_MS = 5000;
 
@@ -49,7 +49,7 @@ function storedPosition(position: { stage: string; offset: number; after?: strin
 }
 
 export const beginRefresh = internalMutation({
-  args: { lease: v.optional(v.boolean()), retry: v.optional(v.boolean()), after: v.optional(v.number()) },
+  args: { lease: v.optional(v.boolean()), retry: v.optional(v.boolean()) },
   handler: async (ctx, args): Promise<RefreshBegin> => {
     const state = await refreshState(ctx);
     const now = Date.now();
@@ -59,12 +59,24 @@ export const beginRefresh = internalMutation({
         await ctx.scheduler.runAfter(REFRESH_BUSY_RETRY_MS, internal.views.refresh, {});
         if (state) await ctx.db.patch(state._id, { scheduled: true });
       }
-      return { hints: [], overflow: false, rebuilding: false, rebuildHeartbeat: null, rebuildPosition: null, lease: null, busy: true };
+      return { rebuilding: false, rebuildHeartbeat: null, rebuildPosition: null, lease: null, busy: true };
     }
     const lease = args.lease ? now : null;
     if (state) await ctx.db.patch(state._id, { scheduled: false, ...(lease !== null ? { refreshLease: lease } : {}) });
     else if (lease !== null) await ctx.db.insert('view_state', { name: 'refresh', scheduled: false, baseline: [], refreshLease: lease });
-    const after = args.after;
+    return {
+      rebuilding: state?.rebuilding ?? false,
+      rebuildHeartbeat: state?.rebuildHeartbeat ?? null,
+      rebuildPosition: storedPosition(state?.rebuildPosition),
+      lease,
+      busy: false,
+    };
+  },
+});
+
+export const pendingHints = internalQuery({
+  args: { after: v.optional(v.number()) },
+  handler: async (ctx, { after }): Promise<HintPage> => {
     const all =
       after === undefined
         ? await ctx.db.query('view_hints').take(MAX_REFRESH_HINTS + 1)
@@ -79,11 +91,6 @@ export const beginRefresh = internalMutation({
       overflow: costly > MAX_TARGETED_HINTS,
       more: all.length > MAX_REFRESH_HINTS,
       lastRead: rows[rows.length - 1]?._creationTime ?? null,
-      rebuilding: state?.rebuilding ?? false,
-      rebuildHeartbeat: state?.rebuildHeartbeat ?? null,
-      rebuildPosition: storedPosition(state?.rebuildPosition),
-      lease,
-      busy: false,
     };
   },
 });
@@ -158,12 +165,32 @@ export const clearRebuildFailures = internalMutation({
   },
 });
 
-async function deleteHandled(ctx: ActionCtx, hints: readonly Hint[]): Promise<number> {
-  let deleted = 0;
-  for (const batch of chunks(hints, HINT_DELETE_BATCH)) {
-    deleted += await ctx.runMutation(internal.views.deleteHints, { hints: batch.map(({ id, seq }) => ({ id, seq })) });
+type HintRef = { id: string; seq: number };
+
+async function deleteOrKeep(ctx: ActionCtx, hints: readonly HintRef[]): Promise<{ deleted: number; kept: HintRef[] }> {
+  try {
+    return { deleted: await ctx.runMutation(internal.views.deleteHints, { hints: hints.map(({ id, seq }) => ({ id, seq })) }), kept: [] };
+  } catch (error) {
+    if (hints.length <= 1) {
+      console.warn(`views: kept ${hints.length} hint(s) a write changed on every try to delete them; the next refresh handles them`, error);
+      return { deleted: 0, kept: [...hints] };
+    }
+    const half = Math.ceil(hints.length / 2);
+    const first = await deleteOrKeep(ctx, hints.slice(0, half));
+    const second = await deleteOrKeep(ctx, hints.slice(half));
+    return { deleted: first.deleted + second.deleted, kept: [...first.kept, ...second.kept] };
   }
-  return deleted;
+}
+
+export async function deleteHandled(ctx: ActionCtx, hints: readonly HintRef[]): Promise<{ deleted: number; kept: number }> {
+  let deleted = 0;
+  let kept = 0;
+  for (const batch of chunks(hints, HINT_DELETE_BATCH)) {
+    const outcome = await deleteOrKeep(ctx, batch);
+    deleted += outcome.deleted;
+    kept += outcome.kept.length;
+  }
+  return { deleted, kept };
 }
 
 export const refresh = internalAction({
@@ -225,17 +252,26 @@ export const refreshJob = internalAction({
   },
 });
 
+async function beginOrRetry(ctx: ActionCtx): Promise<RefreshBegin> {
+  try {
+    return await ctx.runMutation(internal.views.beginRefresh, { lease: true });
+  } catch (error) {
+    await ctx.scheduler.runAfter(REFRESH_BUSY_RETRY_MS, internal.views.refresh, {});
+    throw error;
+  }
+}
+
 async function runRefresh(ctx: ActionCtx, after?: number): Promise<Record<string, number>> {
-  const begin: RefreshBegin = await ctx.runMutation(internal.views.beginRefresh, { lease: true, ...(after === undefined ? {} : { after }) });
+  const begin = await beginOrRetry(ctx);
   if (begin.busy) return { busy: 1 };
   try {
-    return await refreshWith(ctx, begin);
+    return await refreshWith(ctx, begin, after);
   } finally {
     if (begin.lease !== null) await ctx.runMutation(internal.views.releaseRefresh, { lease: begin.lease });
   }
 }
 
-async function refreshWith(ctx: ActionCtx, begin: RefreshBegin): Promise<Record<string, number>> {
+async function refreshWith(ctx: ActionCtx, begin: RefreshBegin, after: number | undefined): Promise<Record<string, number>> {
   const rebuildAlive = begin.rebuildHeartbeat !== null && Date.now() - begin.rebuildHeartbeat < REBUILD_STALE_MS;
   if (begin.rebuilding && rebuildAlive) {
     await ctx.runMutation(internal.views.queueRefresh, { delayMs: REBUILD_WAIT_MS });
@@ -250,14 +286,15 @@ async function refreshWith(ctx: ActionCtx, begin: RefreshBegin): Promise<Record<
     await startRebuild(ctx, { again: true, restarted: true, from });
     return { restarted: 1 };
   }
-  if (begin.hints.length === 0) return { hints: 0 };
-  if (begin.overflow) {
+  const page: HintPage = await ctx.runQuery(internal.views.pendingHints, after === undefined ? {} : { after });
+  if (page.hints.length === 0) return { hints: 0 };
+  if (page.overflow) {
     await startRebuild(ctx, { again: true });
     return { full: 1 };
   }
-  const result = await refreshTargets(ctx, begin.hints);
-  if (begin.more && result.deferred === 0 && begin.lastRead != null) {
-    await ctx.scheduler.runAfter(0, internal.views.refresh, { after: begin.lastRead });
+  const result = await refreshTargets(ctx, page.hints);
+  if (page.more && result.deferred === 0 && page.lastRead !== null) {
+    await ctx.scheduler.runAfter(0, internal.views.refresh, { after: page.lastRead });
     return { ...result, more: 1 };
   }
   return result;
@@ -271,6 +308,7 @@ async function refreshTargets(ctx: ActionCtx, hints: readonly Hint[]): Promise<R
   let deferred = false;
   let rebuilt = 0;
   let handled = 0;
+  let kept = 0;
   const failed: string[] = [];
   const build = async (label: string, run: () => Promise<unknown>): Promise<boolean> => {
     try {
@@ -284,7 +322,9 @@ async function refreshTargets(ctx: ActionCtx, hints: readonly Hint[]): Promise<R
     }
   };
   const done = async (covered: readonly Hint[]) => {
-    handled += await deleteHandled(ctx, covered);
+    const outcome = await deleteHandled(ctx, covered);
+    handled += outcome.deleted;
+    kept += outcome.kept;
   };
   const inBudget = () => {
     if (!deferred && overBudget()) deferred = true;
@@ -396,7 +436,7 @@ async function refreshTargets(ctx: ActionCtx, hints: readonly Hint[]): Promise<R
   const builtTables = new Set([...REFERENCE_TABLES, 'athletes', 'wso_records']);
   await done(hints.filter((h) => (h.kind === 'table' ? !builtTables.has(h.key) : !readKinds.has(h.kind))));
 
-  if (deferred) await ctx.runMutation(internal.views.queueRefresh, { delayMs: REFRESH_DELAY_MS });
-  else if (failed.length === 0) await ctx.runMutation(internal.views.clearRebuildFailures, {});
-  return { hints: hints.length, handled, rebuilt, failed: failed.length, deferred: deferred ? 1 : 0 };
+  if (deferred || kept > 0) await ctx.runMutation(internal.views.queueRefresh, { delayMs: REFRESH_DELAY_MS });
+  if (!deferred && failed.length === 0) await ctx.runMutation(internal.views.clearRebuildFailures, {});
+  return { hints: hints.length, handled, kept, rebuilt, failed: failed.length, deferred: deferred ? 1 : 0 };
 }

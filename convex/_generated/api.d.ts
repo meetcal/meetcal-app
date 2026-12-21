@@ -126,6 +126,7 @@ import type * as scrapers_entries from "../scrapers/entries.js";
 import type * as scrapers_entryTargets from "../scrapers/entryTargets.js";
 import type * as scrapers_intlRankings from "../scrapers/intlRankings.js";
 import type * as scrapers_iwfRecords from "../scrapers/iwfRecords.js";
+import type * as scrapers_lib_botChallenge from "../scrapers/lib/botChallenge.js";
 import type * as scrapers_lib_browserless from "../scrapers/lib/browserless.js";
 import type * as scrapers_lib_budget from "../scrapers/lib/budget.js";
 import type * as scrapers_lib_countries from "../scrapers/lib/countries.js";
@@ -355,6 +356,7 @@ declare const fullApi: ApiFromModules<{
   "scrapers/entryTargets": typeof scrapers_entryTargets;
   "scrapers/intlRankings": typeof scrapers_intlRankings;
   "scrapers/iwfRecords": typeof scrapers_iwfRecords;
+  "scrapers/lib/botChallenge": typeof scrapers_lib_botChallenge;
   "scrapers/lib/browserless": typeof scrapers_lib_browserless;
   "scrapers/lib/budget": typeof scrapers_lib_budget;
   "scrapers/lib/countries": typeof scrapers_lib_countries;

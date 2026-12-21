@@ -20,15 +20,18 @@ export type RebuildPosition = {
 };
 
 export type RefreshBegin = {
-  hints: Hint[];
-  overflow: boolean;
-  more?: boolean;
-  lastRead?: number | null;
   rebuilding: boolean;
   rebuildHeartbeat: number | null;
   rebuildPosition: RebuildPosition | null;
   lease: number | null;
   busy: boolean;
+};
+
+export type HintPage = {
+  hints: Hint[];
+  overflow: boolean;
+  more: boolean;
+  lastRead: number | null;
 };
 
 export const HINT_DELETE_BATCH = 1000;
