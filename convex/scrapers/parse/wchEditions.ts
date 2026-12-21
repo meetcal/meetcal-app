@@ -16,6 +16,13 @@ export const ALBERTA_2005 = edition(
 
 export const SK_JUNIOR_2020 = edition('2020-12-30', '2020 Saskatchewan Junior Provincial Championships', SK_RESULTS_URL, '874187c740f6a265750d2699bc345d0b68a4b18432991692e132b02cd646fba7');
 
+export const BC_PROVINCIALS_2026 = edition(
+  '2026-03-29',
+  '2026 Jr/Sr Provincials',
+  'https://bcweightlifting.ca/event/2026-jr-sr-provincial-championships',
+  '6fdbca450deff6d19d5eb249d70fa563d10f745acc1d6ff2e1681a69b09dbc29',
+);
+
 export const WCH_EDITIONS: DatedEdition[] = [
   ALBERTA_2005,
   edition('2013-11-09', '2013 Ontario Open - Mississauga, ON', ON_RECORDS_URL, 'a6b0bf5548931b248f3e26cd969fcb5c42ea4abd3e13c2ae9826ce3ebfa33712'),
@@ -488,12 +495,7 @@ export const WCH_EDITIONS: DatedEdition[] = [
     'https://www.fedhaltero.qc.ca/Uploads/R____sultats_Classique_S____bastien_Groulx_28_mars_2026.pdf',
     'e8481fc9b43e549e2174eec48035cd4b571950abe7d5835c43a145d5b6444e18',
   ),
-  edition(
-    '2026-03-29',
-    '2026 Jr/Sr Provincials',
-    'https://bcweightlifting.ca/event/2026-jr-sr-provincial-championships',
-    '6fdbca450deff6d19d5eb249d70fa563d10f745acc1d6ff2e1681a69b09dbc29',
-  ),
+  BC_PROVINCIALS_2026,
   edition(
     '2026-04-11',
     'Tournoi Provincial des Jeunes et Minis Louis-Cyr 2026',

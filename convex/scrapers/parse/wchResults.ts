@@ -119,7 +119,7 @@ export type StoredResult = {
   date: string;
   name: string;
   age: string;
-  snatchRank?: number;
+  snatchRank?: number | { age: string; rank: number }[];
   bodyWeight?: number;
   snatch1?: number;
   snatch2?: number;
@@ -198,6 +198,8 @@ export function storedResults(results: readonly OwlcmsResult[], meet: { eventId:
   for (const group of wchPerformanceGroups(rows, (r) => r.age)) {
     const row = group.reduce((kept, next) => (narrowerCategory(next.age, kept.age) ? next : kept));
     if (group.length > 1) {
+      const ranks = group.flatMap((entry) => (typeof entry.snatchRank === 'number' ? [{ age: entry.age, rank: entry.snatchRank }] : []));
+      if (ranks.some((entry) => entry.age !== row.age)) row.snatchRank = ranks;
       const { province, born } = sharedAffiliation(group);
       if (province) row.wchProvince = province;
       else delete row.wchProvince;

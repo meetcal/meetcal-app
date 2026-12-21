@@ -8,7 +8,7 @@ import { parseWchArchive, parseOnArchive, parseOnChallenges } from '../../convex
 import { readWchBook, readWchWorkbook } from '../../convex/scrapers/parse/wchBooks';
 import { pdfCells } from '../../convex/scrapers/parse/wchColumns';
 import { documentDay, findDate, seasonDate } from '../../convex/scrapers/parse/wchDates';
-import { WCH_EDITIONS } from '../../convex/scrapers/parse/wchEditions';
+import { BC_PROVINCIALS_2026, WCH_EDITIONS } from '../../convex/scrapers/parse/wchEditions';
 import type { ResultFile } from '../../convex/scrapers/parse/wchListings';
 import { resultPages } from '../../convex/scrapers/parse/wchPages';
 import { fileFormat, meetIdentity, storedResults } from '../../convex/scrapers/parse/wchResults';
@@ -39,6 +39,10 @@ describe('historical WCH results', () => {
     ['Y 67', 'M', "Under 17 Men's 67kg"],
     ['J89', 'M', "Junior Men's 89kg"],
     ['S109+', 'M', "Senior Men's 109+kg"],
+    ['JR58', 'F', "Junior Women's 58kg"],
+    ['SR58', 'F', "Senior Women's 58kg"],
+    ['JR 58kg', 'F', "Junior Women's 58kg"],
+    ['U13 YTH F 58', 'F', "Under 13 Women's 58kg"],
     ['M 81 (40-44)', 'F', "Masters (40-44) Women's 81kg"],
     ['M109+ (35-39)', 'M', "Masters (35-39) Men's 109+kg"],
     ['87kg+ Masters 40-44', 'F', "Masters (40-44) Women's 87+kg"],
@@ -136,6 +140,18 @@ describe('historical WCH results', () => {
       expect(owlcmsXlsxResults([{ name: 'Results', rows: [row] }]).date).toBe('2024-06-07');
     }
   });
+
+  it.each(['Uploaded on', 'Uploaded:', 'Last modified', 'Date of publication', 'Published on', 'Mise à jour', 'Date de publication'])(
+    'does not use a %s date as the date of a competition',
+    (label) => {
+      for (const header of [[label + ' April 12, 2025'], [label, 'Date:', '2025-04-12']]) {
+        const parsed = owlcmsXlsxResults([{ name: 'Results', rows: [header] }]);
+        expect(parsed.date).toBeNull();
+        expect(meetIdentity(file, parsed)).toBeNull();
+        expect(meetIdentity({ ...file, date: '2025-04-06' }, parsed)?.date).toBe('2025-04-06');
+      }
+    },
+  );
 
   it('preserves open-ended Masters groups and rejects an unsupported age range', () => {
     const header = ['Surname', 'Firstname', 'Cat.', 'Snatch', 'CJ', 'Total'];
@@ -559,11 +575,26 @@ describe('Canadian archives and editions', () => {
     expect(owlcmsResults([closeHeader, noClass], 18).results.map((row) => row.category)).not.toContain('56');
   });
 
+  const pdfRow = (cells: string[]) => ({
+    text: cells.join(' '),
+    runs: cells.map((text, i) => ({ text, x: 100 * i, end: 100 * i + 80 })),
+  });
+
+  it('handles the repeated women’s heading over the junior men only in the March BC provincial book', () => {
+    const book = { ...file, title: BC_PROVINCIALS_2026.title };
+    const page = [
+      pdfRow(["Women's Results"]),
+      pdfRow(['Name', 'Cat.', 'Snatch', 'CJ', 'Total']),
+      pdfRow(['Ann Lee', 'JR 58', '45', '65', '110']),
+      pdfRow(['Sam Doe', 'JR 60', '55', '75', '130']),
+      pdfRow(['Pat Roy', 'SR M 71', '60', '75', '135']),
+    ];
+    const grades = (hash: string) => readWchBook(book, hash, [page])[0]?.parsed.results.map((row) => categoryLabel(row.category));
+    expect(grades(BC_PROVINCIALS_2026.hashes[0] ?? '')).toEqual(["Junior Women's 58kg", "Junior Men's 60kg", "Senior Men's 71kg"]);
+    expect(grades('new-edition')).not.toContain("Junior Men's 60kg");
+  });
+
   it('corrects misleading name headers only in the verified edition and keeps names joined to lot numbers', () => {
-    const pdfRow = (cells: string[]) => ({
-      text: cells.join(' '),
-      runs: cells.map((text, i) => ({ text, x: 100 * i, end: 100 * i + 80 })),
-    });
     const page = [pdfRow(['Lot', 'Surname', 'Firstname', 'Cat', 'Snatch', 'C & J', 'Total']), pdfRow(['3', 'Ann', 'Lee', 'F 58', '45', '65', '110'])];
     const book = { ...file, title: '2014 Blue Mountain Open' };
     const name = (hash: string) => readWchBook(book, hash, [page])[0]?.parsed.results[0]?.name;

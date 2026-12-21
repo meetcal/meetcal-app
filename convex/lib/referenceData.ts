@@ -11,7 +11,7 @@ import { isPlausibleResult } from './plausible';
 import { narrowedByAgeAndGender } from './referenceFilters';
 import { compareBytes, compareCollated, sortByWeightClass } from './sort';
 import { apiError } from './validation';
-import { classNamedIn, IWF_SENIOR_CLASSES_2026 } from './weightClass';
+import { classNamedIn, IWF_SENIOR_CLASSES_2025, IWF_SENIOR_CLASSES_2026 } from './weightClass';
 import { visibleRecordRegion } from './wsoSources';
 
 export type ApiRecordHolder = { name: string; date: string | null; location: string | null };
@@ -176,10 +176,7 @@ export const CLASS_ERAS: readonly ClassEra[] = [
     },
   },
   {
-    senior: {
-      Men: ['60', '65', '71', '79', '88', '94', '110', '110+'],
-      Women: ['48', '53', '58', '63', '69', '77', '86', '86+'],
-    },
+    senior: IWF_SENIOR_CLASSES_2025,
     '16-17': {
       Men: ['56', '60', '65', '71', '79', '88', '94', '94+'],
       Women: ['44', '48', '53', '58', '63', '69', '77', '77+'],

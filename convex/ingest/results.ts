@@ -101,6 +101,10 @@ const ATTEMPT_NUMBERS = [1, 2, 3] as const;
 
 type CanadianReplay = { snatchRanks: ReadonlyMap<string, number> };
 
+export function cjWasSnatchRank(row: ResultIdentity & { cj1?: number }, ranks?: ReadonlyMap<string, number>): boolean {
+  return row.cj1 !== undefined && ranks?.get(resultKey(row)) === Math.abs(row.cj1);
+}
+
 function verifiedWeight(previous: number | undefined, incoming: number | undefined, guarded: boolean) {
   if (incoming === undefined) return previous;
   if (previous === undefined) return incoming;
@@ -143,7 +147,7 @@ function keepVerifiedLifts(incoming: IncomingResult, previous: Doc<'lifting_resu
     for (const number of ATTEMPT_NUMBERS) {
       const field = `${lift}${number}` as const;
       if (previous[field] === undefined) continue;
-      const wasRank = field === 'cj1' && replay?.snatchRanks.get(resultKey(incoming)) === Math.abs(previous[field]);
+      const wasRank = field === 'cj1' && cjWasSnatchRank(previous, replay?.snatchRanks);
       if (incoming[field] !== undefined) {
         if (guarded && previous[field] !== incoming[field] && !wasRank) throw new Error('conflicting Canadian attempts on a guarded replay');
         continue;

@@ -45,7 +45,7 @@ const SESSION_DATE = /(\d{4}-\d{2}-\d{2})\s+\d{1,2}(?::|\s*h\s*)\d{2}/;
 const SESSION_LABEL = /\b(?:start time|weigh[- ]in time|session|heure (?:de|du)|d[ée]but|pes[ée]e)\b/i;
 const TITLE_LABEL = /^(?:name|nom|comp[ée]tition)\s*:$/i;
 const DATE_LABEL = /^date\s*:$/i;
-const PRINT_METADATA = /\b(?:print(?:ed|ing)?|imprim[ée]|impression|generated|as of|updated|produced|created|cr[ée]ation|export(?:ed|ation)?|upload|saved|revised|version|copyright)\b/i;
+const PRINT_METADATA = /\b(?:print(?:ed|ing)?|imprim[ée]|impression|generated|as of|updated|produced|created|cr[ée]ation|export(?:ed|ation)?|upload(?:ed)?|modified|modification|published|publication|mise [àa] jour|saved|revised|version|copyright)\b/i;
 const PRINTED_AT = /\.(?:xlsx?|pdf)|\b(?:owlcms\s+\d+|page|[a-z]+:\/\/)\b/i;
 const HEADER_LINES = 30;
 
@@ -172,8 +172,6 @@ function division(text: string, sex: string, age: string): string | null {
   if (markedSex && markedSex[2]?.toUpperCase() === sex) return [age, sex, markedSex[1]].filter(Boolean).join(' ');
   const masters = MASTERS_SUFFIX.exec(text) ?? MASTERS_PREFIX.exec(text);
   if (sex && masters?.[1]) return mastersDivision(sex, masters[1].replace(/^\+(\d+)$/, '$1+'), masters[2], masters[3]);
-  const compact = /^([YJS])\s*(\d{2,3}\+?)$/i.exec(text);
-  if (sex && compact) return [compact[1]?.toUpperCase() === 'S' ? 'SR' : compact[1], sex, compact[2]].join(' ');
   const explicit = /^(Female|Male)\s+(?=\d)/i.exec(text);
   if (explicit) {
     const stated = sexOf(explicit[1] ?? '');
@@ -185,12 +183,12 @@ function division(text: string, sex: string, age: string): string | null {
   const prefix = /^(junior|senior)\//i.exec(text.trim())?.[1];
   const raw = text
     .trim()
-    .replace(/^(?:jr|sr)(?=\d)/i, '')
     .replace(/^RS[0-9+-]+ ([MF]) >0$/i, '$1')
     .replace(/^(?:junior|senior)\//i, '')
     .replace(/\s*kg$/i, '')
     .replace(/^([MFW]\d{2}\+?)\s+[mf]?(?=\d)/i, '$1 ')
-    .replace(/^(?:MINI|FDJQ|LC|C\/U|BEN|CAD|U13 YTH)\s+/i, '')
+    .replace(/^(U1[0-7]) YTH\s+/i, '$1 ')
+    .replace(/^(?:MINI|FDJQ|LC|C\/U|BEN|CAD)\s+/i, '')
     .replace(/^([MFW])2\d\s+(?=\d)/i, '$1 ')
     .replace(/^H(?=\d{2} )/i, 'M')
     .replace(/^-(?=\d)/, '')
@@ -200,6 +198,11 @@ function division(text: string, sex: string, age: string): string | null {
   if (!raw && sex) return sex;
   const short = SHORT_GROUP.exec(raw);
   if (short) return `${short[1]?.toUpperCase() === 'J' ? 'JR' : 'SR'} ${short[2]} ${short[3]}`;
+  const compact = /^(Y|[JS]R?)\s*(\d{2,3}\+?)$/i.exec(raw);
+  if (compact?.[2]) {
+    if (!sex) return classLabel(compact[2]);
+    return [/^s/i.test(compact[1] ?? '') ? 'SR' : compact[1], sex, compact[2]].join(' ');
+  }
   const numeric = CLASS_NUMBER.exec(raw);
   if (!numeric?.[1]) return null;
   const value = numeric[1].replace(/^\+(\d+)$/, '$1+');

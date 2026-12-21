@@ -3,6 +3,11 @@ export const IWF_SENIOR_CLASSES_2026 = {
   Women: ['49', '53', '57', '61', '69', '77', '86', '86+'],
 } as const;
 
+export const IWF_SENIOR_CLASSES_2025 = {
+  Men: ['60', '65', '71', '79', '88', '94', '110', '110+'],
+  Women: ['48', '53', '58', '63', '69', '77', '86', '86+'],
+} as const;
+
 export function bareWeightClass(text: string): string {
   const bare = text.replace(/kg/gi, '').replace(/\s+/g, '');
   return bare.startsWith('+') ? `${bare.slice(1)}+` : bare;

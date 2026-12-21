@@ -216,7 +216,7 @@ describe('storedResults', () => {
 });
 
 const settle = handlerOf<
-  { file: Record<string, unknown>; allowShrink?: boolean; preserve?: boolean; verifiedScan?: boolean; rows?: Record<string, unknown>[]; snatchRanks?: (number | null)[] },
+  { file: Record<string, unknown>; allowShrink?: boolean; preserve?: boolean; verifiedScan?: boolean; rows?: Record<string, unknown>[]; snatchRanks?: (number | null | { age: string; rank: number }[])[] },
   { deleted: number; status: string }
 >(settleWchResultFile);
 const lookup = handlerOf<{ urls: string[] }, { url: string; status: string; attempts: number }[]>(wchResultFiles);
@@ -337,6 +337,22 @@ describe('Canadian result repairs', () => {
     expect(rows('lifting_results')).toEqual([complete]);
   });
 
+  it('checks the previous division’s rank before relabeling a dual-entry lift and keeps the original ID', async () => {
+    const senior = { ...complete, age: "Senior Women's 58kg", cj1: 2 };
+    const junior = { ...complete, age: "Junior Women's 58kg" };
+    const { db, rows, docs } = fakeDb({ lifting_results: [senior] });
+    const id = docs('lifting_results')[0]?._id;
+    const book = (age: string) => ({ ...file, results: [{ name: ann.name, age }] });
+    await settle({ db }, { file: book(senior.age) });
+    const draft = storedResults([lifter(ann.name, 'JR F 58', { snatchRank: 1 }), lifter(ann.name, 'SR F 58', { snatchRank: 2 })], ann);
+    const batch = { file: book(junior.age), rows: [junior], preserve: true, snatchRanks: draft.map((row) => row.snatchRank ?? null) };
+    await settle({ db }, batch);
+    await settle({ db }, batch);
+    expect(rows('lifting_results')).toEqual([junior]);
+    expect(docs('lifting_results')[0]?._id).toBe(id);
+    expect(rows('wch_result_files')[0]?.results).toEqual(book(junior.age).results);
+  });
+
   it.each([[2, undefined], [3, 2], [null, 2]])('clears a spurious CJ1 on a blank cell only with a verified matching rank (%s)', async (rank, expected) => {
     const { db, rows } = fakeDb({ lifting_results: [{ ...complete, cj1: 2 }] });
     await settle({ db }, { file });
@@ -431,20 +447,25 @@ describe('Canadian result repairs', () => {
     expect(rows('wch_result_files').map((f) => f.results)).toEqual([file.results, file.results]);
   });
 
-  it.each([true, false])('counts one performance across separate age group files in either order (junior first %s)', async (juniorFirst) => {
+  it.each([
+    [true, 57.6],
+    [false, 57.6],
+    [true, 58],
+    [false, 58],
+  ] as const)('counts one performance across age group files (junior first %s, summary weight %s)', async (juniorFirst, bodyWeight) => {
     const { db, rows } = fakeDb({});
-    const junior = { ...input, age: "Junior Women's 58kg", bodyWeight: ann.bodyWeight };
-    const senior = { ...ann, age: "Senior Women's 58kg" };
+    const junior = { ...input, age: "Junior Women's 58kg", bodyWeight };
+    const senior = { ...ann, age: "Senior Women's 58kg", bodyWeight: 57.6 };
     const result = (age: string) => [{ name: ann.name, age }];
     const one = { file: storedFile(URL_A, [], { results: result(junior.age) }), rows: [junior] };
     const two = { file: storedFile(URL_B, [], { results: result(senior.age) }), rows: [senior] };
     const order = juniorFirst ? [one, two] : [two, one];
     for (const batch of [...order, ...order]) await settle({ db }, { ...batch, preserve: true });
-    expect(rows('lifting_results')).toEqual([expect.objectContaining({ ...ann, age: junior.age })]);
+    expect(rows('lifting_results')).toEqual([expect.objectContaining({ ...senior, age: junior.age })]);
     expect(rows('wch_result_files').map((f) => f.results)).toEqual([result(junior.age), result(junior.age)]);
   });
 
-  it.each([{ bodyWeight: 56 }, { snatchBest: 39, cjBest: 61 }, { bodyWeight: undefined }, { snatch1: 35 }])(
+  it.each([{ bodyWeight: 56 }, { bodyWeight: 57.7 }, { snatchBest: 39, cjBest: 61 }, { bodyWeight: undefined }, { snatch1: 35 }, { bodyWeight: 58, cj1: 57 }])(
     'requires a match on body weight and both lifts before joining a summary (%j)',
     async (difference) => {
       const { db, rows } = fakeDb({});

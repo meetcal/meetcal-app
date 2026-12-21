@@ -1,10 +1,11 @@
 import type { PdfLine } from '../lib/pdf';
 import type { ResultFile } from './wchListings';
 import type { Cell, Sheet } from '../../lib/xlsx';
+import { IWF_SENIOR_CLASSES_2025 } from '../../lib/weightClass';
 import { owlcmsPdfResults, owlcmsXlsxResults, type OwlcmsResults } from './owlcms';
 import { ontarioTemplateDate, yearOf } from './wchDates';
 import { ALBERTA_SHEETS, ALBERTA_WORKBOOK, WCH_BOOKS } from './wchBookParts';
-import { ALBERTA_2005, SK_JUNIOR_2020, verifiedEdition } from './wchEditions';
+import { ALBERTA_2005, BC_PROVINCIALS_2026, SK_JUNIOR_2020, verifiedEdition } from './wchEditions';
 import type { Header } from './wchColumns';
 
 const BLUE_MOUNTAIN_2013 = '608a73d92941f7f927541103d1dbebf86cde73baf10433c8215d6e38d5d1156e';
@@ -99,10 +100,23 @@ function blueMountain2013(pages: readonly (readonly PdfLine[])[]): OwlcmsResults
   return owlcmsXlsxResults(sheets);
 }
 
+function bcJuniorClass(text: string): string {
+  const weight = /^JR (\d{2,3}\+?)$/.exec(text.trim())?.[1];
+  if (!weight) return text;
+  const men = IWF_SENIOR_CLASSES_2025.Men.some((value) => value === weight);
+  const women = IWF_SENIOR_CLASSES_2025.Women.some((value) => value === weight);
+  if (men === women) throw new Error('unrecognized BC provincial junior class');
+  return 'JR ' + (men ? 'M ' : 'F ') + weight;
+}
+
 function singleBook(file: ResultFile, contentHash: string, pages: readonly (readonly PdfLine[])[]): OwlcmsResults {
   if (contentHash === MASTERS_2014) return canadianMasters2014(pages);
   if (contentHash === BLUE_MOUNTAIN_2013) return blueMountain2013(pages);
   if (verifiedEdition(contentHash) === ALBERTA_2005) return alberta2005(pages);
+  if (verifiedEdition(contentHash) === BC_PROVINCIALS_2026) {
+    const corrected = pages.map((page) => page.map((line) => ({ ...line, runs: line.runs.map((run) => ({ ...run, text: bcJuniorClass(run.text) })) })));
+    return owlcmsPdfResults(corrected, 2026);
+  }
   if (contentHash === BC_MASTERS_2014) {
     const corrected = pages.map((page, index) =>
       index === 0

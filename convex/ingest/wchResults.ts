@@ -9,10 +9,10 @@ import { readAll } from '../lib/boundedRead';
 import { exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuard';
 import { enoughMatched, MATCH_SAMPLE, MAX_FILE_ATTEMPTS, narrowerCategory, type MatchSample } from '../scrapers/parse/wchResults';
 import { verifiedEdition } from '../scrapers/parse/wchEditions';
-import { contradictsWchBest, WCH_FEDERATION, WCH_ID_PREFIX, wchEventId, wchPerformanceKey, withoutWchNotes } from '../lib/wch';
+import { agreedWchWeight, contradictsWchBest, WCH_FEDERATION, WCH_ID_PREFIX, wchEventId, wchPerformanceKey, withoutWchNotes } from '../lib/wch';
 import { liftingResultsFields, wchResultFileStatus } from '../schema';
 import type { WriteHint } from './hints';
-import { deleteResultRows, eventResultsByKey, resultHints, resultKey, sameResultEntry, writeResults } from './results';
+import { cjWasSnatchRank, deleteResultRows, eventResultsByKey, resultHints, resultKey, sameResultEntry, writeResults } from './results';
 
 export const WCH_FILES_OF_ONE_KEY_MAX = 50;
 export const WCH_LEDGER_LOOKUP_MAX = 500;
@@ -240,12 +240,25 @@ async function correctEdition(ctx: MutationCtx, previous: Doc<'wch_result_files'
 
 type Incoming = Infer<typeof resultRow>;
 
-function conflictingAttempts(a: Incoming, b: Incoming): boolean {
-  return RESULT_COLUMNS.some((field) => a[field] !== undefined && b[field] !== undefined && a[field] !== b[field]);
+function conflictingAttempts(a: Incoming, b: Incoming, ranks?: ReadonlyMap<string, number>): boolean {
+  return RESULT_COLUMNS.some((field) => field !== 'bodyWeight' && a[field] !== undefined && b[field] !== undefined && a[field] !== b[field] && !(field === 'cj1' && cjWasSnatchRank(b, ranks)));
 }
 
 type ResultRef = { name: string; age: string };
 type StoredRow = Doc<'lifting_results'>;
+
+const performanceWithoutWeight = (row: Incoming) => wchPerformanceKey({ ...row, bodyWeight: null });
+
+function uniqueWeighIn(row: Incoming, candidates: readonly StoredRow[] | undefined) {
+  if (!row.bodyWeight || !candidates) return;
+  let match: StoredRow | undefined;
+  for (const candidate of candidates) {
+    if (!candidate.bodyWeight || agreedWchWeight(candidate.bodyWeight, row.bodyWeight) === null) continue;
+    if (match) return;
+    match = candidate;
+  }
+  return match;
+}
 
 function originalLabel(row: Incoming): string | undefined {
   const age = /^Masters \((\d{2})-\d{2}\) ((?:Men|Women)'s)$/.exec(row.age ?? '');
@@ -288,7 +301,7 @@ function sameFileRepairs(previous: Doc<'wch_result_files'> | undefined, existing
   };
 }
 
-async function reconcileResultKeys(ctx: MutationCtx, file: SettledFile, rows: Incoming[], hints: WriteHint[]): Promise<{ file: SettledFile; rows: Incoming[] }> {
+async function reconcileResultKeys(ctx: MutationCtx, file: SettledFile, rows: Incoming[], hints: WriteHint[], ranks: Map<string, number>): Promise<{ file: SettledFile; rows: Incoming[] }> {
   const { eventId, meet } = file;
   if (!eventId || !meet) return { file, rows };
   const siblings = await filesOfEvent(ctx, eventId);
@@ -305,32 +318,41 @@ async function reconcileResultKeys(ctx: MutationCtx, file: SettledFile, rows: In
   if (!changedName && !differentCategory) return { file, rows };
   const existing = await eventResultsByKey(ctx, eventId);
   const repair = sameFileRepairs(previous, existing, meet);
-  const byPerformance = new Map<string, StoredRow | null>();
+  const byPerformance = new Map<string, StoredRow[]>();
   for (const group of existing.values()) {
     for (const row of group) {
       if (row.federation !== WCH_FEDERATION || row.meet !== meet || row.date !== file.date) continue;
-      const key = wchPerformanceKey(row);
-      byPerformance.set(key, byPerformance.has(key) ? null : row);
+      const key = performanceWithoutWeight(row);
+      const group = byPerformance.get(key) ?? [];
+      group.push(row);
+      byPerformance.set(key, group);
     }
   }
   const changed = new Map<string, ResultRef>();
   const updated: Incoming[] = [];
   const keys = new Set(rows.map(resultKey));
   const occurrences = new Map<string, number>();
+  const matches = new Map<Incoming, StoredRow>();
+  const repeated = new Set<StoredRow>();
+  const claimed = new Set<StoredRow>();
   for (const row of rows) {
     const key = unchangedFileKey(row, false);
     occurrences.set(key, (occurrences.get(key) ?? 0) + 1);
+    const match = uniqueWeighIn(row, byPerformance.get(performanceWithoutWeight(row)));
+    if (!match) continue;
+    matches.set(row, match);
+    if (claimed.has(match)) repeated.add(match);
+    claimed.add(match);
   }
   for (const row of rows) {
-    const key = wchPerformanceKey(row);
     const sameFile = repair(row);
-    const old = sameFile ?? byPerformance.get(key);
+    const old = sameFile ?? matches.get(row);
     if (
       occurrences.get(unchangedFileKey(row, false)) !== 1 ||
       !old?.age ||
       !row.age ||
       !row.bodyWeight ||
-      (!sameFile && ((!row.snatchBest && !row.cjBest) || conflictingAttempts(row, old))) ||
+      (!sameFile && (repeated.has(old) || (!row.snatchBest && !row.cjBest) || conflictingAttempts(row, old, ranks))) ||
       keys.has(resultKey(old)) ||
       existing.has(resultKey(row))
     ) {
@@ -344,6 +366,8 @@ async function reconcileResultKeys(ctx: MutationCtx, file: SettledFile, rows: In
     }
     if (sameFile || narrowerCategory(row.age, old.age)) {
       const ref = { name: row.name, age: row.age };
+      const rank = ranks.get(resultKey(old));
+      if (rank !== undefined) ranks.set(resultKey(row), rank);
       changed.set(resultKey(old), ref);
       await ctx.db.patch(old._id, { ...ref, nameKey: normalizeName(row.name) });
       hints.push(...resultHints(old), ...resultHints(row));
@@ -404,14 +428,20 @@ function checkScan(file: SettledFile, previous: Doc<'wch_result_files'> | null) 
     throw new Error('expected an unparsed Canadian scan with the same source and hash');
 }
 
-function previousRanks(previous: Doc<'wch_result_files'> | null, file: SettledFile, rows: Incoming[], ranks: (number | null)[] | undefined) {
+const rankEvidence = v.union(v.number(), v.null(), v.array(v.object({ age: v.string(), rank: v.number() })));
+
+function previousRanks(previous: Doc<'wch_result_files'> | null, file: SettledFile, rows: Incoming[], ranks: Infer<typeof rankEvidence>[] | undefined) {
   const snatchRanks = new Map<string, number>();
   if (!ranks || !previous || !file.contentHash || previous.contentHash !== file.contentHash) return snatchRanks;
   if (ranks.length !== rows.length) throw new Error('expected a snatch rank position for each Canadian row');
   const known = new Set(previous.results.map((key) => resultKey({ ...key, meet: file.meet ?? '' })));
   for (const [index, row] of rows.entries()) {
-    const rank = ranks[index];
-    if (rank && Number.isInteger(rank) && rank > 0 && known.has(resultKey(row))) snatchRanks.set(resultKey(row), rank);
+    const entry = ranks[index];
+    if (!entry) continue;
+    for (const { age, rank } of typeof entry === 'number' ? [{ age: row.age, rank: entry }] : entry) {
+      const key = resultKey({ name: row.name, meet: row.meet, age });
+      if (Number.isInteger(rank) && rank > 0 && known.has(key)) snatchRanks.set(key, rank);
+    }
   }
   return snatchRanks;
 }
@@ -423,7 +453,7 @@ export const settleWchResultFile = internalMutation({
     allowShrink: v.optional(v.boolean()),
     preserve: v.optional(v.boolean()),
     rows: v.optional(v.array(resultRow)),
-    snatchRanks: v.optional(v.array(v.union(v.number(), v.null()))),
+    snatchRanks: v.optional(v.array(rankEvidence)),
   },
   handler: async (ctx, { file, allowShrink, preserve, rows, verifiedScan, snatchRanks }): Promise<{ deleted: number; status: Doc<'wch_result_files'>['status'] }> => {
     if (rows) validateRows(file, rows);
@@ -458,8 +488,9 @@ export const settleWchResultFile = internalMutation({
       }
     }
     const hints = keep && rows ? await correctEdition(ctx, previous, file) : [];
+    const ranks = previousRanks(previous, file, rows ?? [], snatchRanks);
     if (rows && !allowShrink) {
-      const agreed = await reconcileResultKeys(ctx, file, rows, hints);
+      const agreed = await reconcileResultKeys(ctx, file, rows, hints, ranks);
       file = agreed.file;
       rows = agreed.rows;
     }
@@ -468,7 +499,7 @@ export const settleWchResultFile = internalMutation({
     const { dropped, refusal } = keep ? { dropped: [], refusal: null } : await shrinkRefusal(ctx, next, current);
     if (!allowShrink && refusal !== null) throw new Error(refusal);
     if (rows) {
-      const replay = !allowShrink && (preserve || keep || !previous?.results.length) ? { snatchRanks: previousRanks(previous, file, rows, snatchRanks) } : undefined;
+      const replay = !allowShrink && (preserve || keep || !previous?.results.length) ? { snatchRanks: ranks } : undefined;
       await writeResults(ctx, rows, allowShrink, hints, replay);
     }
     const deleted = await deleteDropped(ctx, dropped);
