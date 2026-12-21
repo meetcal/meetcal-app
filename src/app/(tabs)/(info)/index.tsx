@@ -1,3 +1,4 @@
+import { AtlasHook } from "@/components/atlas/AtlasHook";
 import EventInfoScreen from "@/components/info/EventInfoScreen";
 import ListButton from "@/components/info/ListButton";
 import SectionTitle from "@/components/info/SectionTitle";
@@ -153,6 +154,8 @@ export default function InfoScreen() {
             onPress={() => openCompDataScreen("/comp-data/rankings", "international-rankings")}
           />
         </View>
+
+        <AtlasHook surface="app_meet_info" meetName={selectedMeet} />
 
         {__DEV__ && (
           <>

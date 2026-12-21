@@ -5,11 +5,9 @@ export type AtlasAppSurface =
   | "app_meet_info"
   | "app_coach_view";
 
-type AtlasHookKind = "coach" | "programs";
+type AtlasHookKind = "coach" | "meet";
 
 type AtlasHookTarget = {
-  path: string;
-  fixedParams: readonly (readonly [string, string])[];
   campaign: string;
   lead: string;
   action: string;
@@ -27,31 +25,27 @@ export type AtlasHookLink = {
   };
 };
 
-const ATLAS_ORIGIN = "https://atlas.meetcal.app";
+const ATLAS_FREE_PLAN_URL = "https://atlas.meetcal.app/start";
 const UTM_SOURCE = "meetcal";
 
 const ATLAS_HOOKS: Record<AtlasHookKind, AtlasHookTarget> = {
   coach: {
-    path: "/start",
-    fixedParams: [["plan", "free"]],
     campaign: "atlas_coach_free",
     lead: "Coaching athletes at this meet? Program their peak in Atlas.",
     action: "Start free",
   },
-  programs: {
-    path: "/programs",
-    fixedParams: [],
-    campaign: "atlas_program_directory",
-    lead: "Preparing for this meet?",
-    action: "Find meet prep programs in the Atlas program directory",
+  meet: {
+    campaign: "atlas_meet_coach_free",
+    lead: "Coaching athletes for this meet? Plan their meet prep in Atlas.",
+    action: "Start free",
   },
 };
 
 const HOOK_BY_SURFACE: Record<AtlasAppSurface, AtlasHookKind> = {
-  app_meet_page: "programs",
-  app_start_list: "programs",
-  app_session_details: "programs",
-  app_meet_info: "programs",
+  app_meet_page: "meet",
+  app_start_list: "meet",
+  app_session_details: "meet",
+  app_meet_info: "meet",
   app_coach_view: "coach",
 };
 
@@ -69,7 +63,7 @@ export function atlasHookLink(surface: AtlasAppSurface, meetName: string): Atlas
   const hook = ATLAS_HOOKS[HOOK_BY_SURFACE[surface]];
   const slug = meetSlug(meetName);
   const params: (readonly [string, string])[] = [
-    ...hook.fixedParams,
+    ["plan", "free"],
     ["utm_source", UTM_SOURCE],
     ["utm_medium", surface],
     ["utm_campaign", hook.campaign],
@@ -78,7 +72,7 @@ export function atlasHookLink(surface: AtlasAppSurface, meetName: string): Atlas
   const query = params
     .map(([name, value]) => `${name}=${encodeURIComponent(value)}`)
     .join("&");
-  const url = `${ATLAS_ORIGIN}${hook.path}?${query}`;
+  const url = `${ATLAS_FREE_PLAN_URL}?${query}`;
   return {
     url,
     lead: hook.lead,

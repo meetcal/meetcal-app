@@ -3,46 +3,26 @@ use crate::utils::{text::slug, url::address};
 const ATLAS_ORIGIN: &str = "https://atlas.meetcal.app";
 const UTM_SOURCE: &str = "meetcal";
 const HEADER_MEDIUM: &str = "web_header";
+pub const ATLAS_HOOK_ACTION: &str = "Start free";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AtlasHook {
     Coach,
-    Programs,
+    Meet,
 }
 
 impl AtlasHook {
-    fn path(self) -> &'static str {
-        match self {
-            Self::Coach => "/start",
-            Self::Programs => "/programs",
-        }
-    }
-
-    fn fixed_params(self) -> &'static [(&'static str, &'static str)] {
-        match self {
-            Self::Coach => &[("plan", "free")],
-            Self::Programs => &[],
-        }
-    }
-
     pub fn campaign(self) -> &'static str {
         match self {
             Self::Coach => "atlas_coach_free",
-            Self::Programs => "atlas_program_directory",
+            Self::Meet => "atlas_meet_coach_free",
         }
     }
 
     pub fn lead(self) -> &'static str {
         match self {
             Self::Coach => "Coaching athletes at this meet? Program their peak in Atlas.",
-            Self::Programs => "Preparing for this meet?",
-        }
-    }
-
-    pub fn action(self) -> &'static str {
-        match self {
-            Self::Coach => "Start free",
-            Self::Programs => "Find meet prep programs in the Atlas program directory",
+            Self::Meet => "Coaching athletes for this meet? Plan their meet prep in Atlas.",
         }
     }
 }
@@ -63,7 +43,7 @@ impl AtlasSurface {
 
     pub fn hook(self) -> AtlasHook {
         match self {
-            Self::MeetPage => AtlasHook::Programs,
+            Self::MeetPage => AtlasHook::Meet,
             Self::CoachView => AtlasHook::Coach,
         }
     }
@@ -72,14 +52,16 @@ impl AtlasSurface {
 pub fn atlas_hook_url(surface: AtlasSurface, meet: &str) -> String {
     let hook = surface.hook();
     let content = slug(meet);
-    let mut params = hook.fixed_params().to_vec();
-    params.extend([
-        ("utm_source", UTM_SOURCE),
-        ("utm_medium", surface.medium()),
-        ("utm_campaign", hook.campaign()),
-        ("utm_content", content.as_str()),
-    ]);
-    address(&format!("{ATLAS_ORIGIN}{}", hook.path()), &params)
+    address(
+        &format!("{ATLAS_ORIGIN}/start"),
+        &[
+            ("plan", "free"),
+            ("utm_source", UTM_SOURCE),
+            ("utm_medium", surface.medium()),
+            ("utm_campaign", hook.campaign()),
+            ("utm_content", content.as_str()),
+        ],
+    )
 }
 
 pub fn atlas_header_url() -> String {
@@ -139,7 +121,7 @@ mod tests {
     fn hook_name(hook: AtlasHook) -> &'static str {
         match hook {
             AtlasHook::Coach => "coach",
-            AtlasHook::Programs => "programs",
+            AtlasHook::Meet => "meet",
         }
     }
 
@@ -170,7 +152,7 @@ mod tests {
                 panic!("no shared copy for {hook:?}");
             };
             assert_eq!(hook.lead(), copy.lead);
-            assert_eq!(hook.action(), copy.action);
+            assert_eq!(ATLAS_HOOK_ACTION, copy.action);
         }
     }
 

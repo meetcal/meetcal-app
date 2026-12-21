@@ -273,8 +273,8 @@ test("meet center joins details, schedule, start list, and full results", async 
   await routeQuery(page, "results:byMeet", (route) => route.fulfill(textAnswer([completeResult, { ...completeResult, name: "Unweighed Athlete", total: 200, body_weight: 0 }])));
   await routeQuery(page, "results:search", (route) => route.fulfill(valueAnswer({ matched_name: "Test Athlete", suggestions: [], results: [completeResult], truncated: false })));
   await openApp(page, "/meet-center");
-  const programDirectory = page.getByRole("link", { name: "Find meet prep programs in the Atlas program directory" });
-  await expect(programDirectory).toHaveCount(0);
+  const meetHook = page.locator(".atlas-hook").getByRole("link", { name: "Start free" });
+  await expect(meetHook).toHaveCount(0);
   const meetSearch = page.locator("#meet-search-input");
   await meetSearch.fill("me");
   await expect(page.getByRole("listbox", { name: "Meet suggestions" })).toHaveCount(0);
@@ -292,10 +292,10 @@ test("meet center joins details, schedule, start list, and full results", async 
   await expect(page.locator("tbody")).toContainText("June 20, 2026");
   await expect(page.locator("tbody")).toContainText("8:00 AM");
   await expect(page.locator("tbody")).toContainText("10:00 AM");
-  await expect(page.locator(".atlas-hook")).toHaveText("Preparing for this meet? Find meet prep programs in the Atlas program directory");
-  await expect(programDirectory).toHaveAttribute("href", "https://atlas.meetcal.app/programs?utm_source=meetcal&utm_medium=web_meet_page&utm_campaign=atlas_program_directory&utm_content=test-meet");
-  await expect(programDirectory).toHaveAttribute("target", "_blank");
-  await expect(programDirectory).toHaveAttribute("data-ph-capture-attribute-utm_medium", "web_meet_page");
+  await expect(page.locator(".atlas-hook")).toHaveText("Coaching athletes for this meet? Plan their meet prep in Atlas. Start free");
+  await expect(meetHook).toHaveAttribute("href", "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=web_meet_page&utm_campaign=atlas_meet_coach_free&utm_content=test-meet");
+  await expect(meetHook).toHaveAttribute("target", "_blank");
+  await expect(meetHook).toHaveAttribute("data-ph-capture-attribute-utm_medium", "web_meet_page");
 
   await page.getByRole("button", { name: "Start List", exact: true }).click();
   await expect(page).toHaveURL(/\/meet-center\?meet=Test%20Meet&section=start-list$/);
@@ -318,7 +318,7 @@ test("meet center joins details, schedule, start list, and full results", async 
   await expect(fullResults.filter({ hasText: "Test Athlete" }).locator("td").nth(3)).toHaveText("70.5");
   await expect(fullResults.filter({ hasText: "Unweighed Athlete" }).locator("td").nth(3)).toHaveText("—");
   await expect(page.getByRole("columnheader").filter({ hasText: /^Total$/ })).toBeVisible();
-  await expect(programDirectory).toBeVisible();
+  await expect(meetHook).toBeVisible();
   await page.getByRole("link", { name: "Test Athlete" }).click();
   await expect(page).toHaveURL(/\/results\?athlete=Test%20Athlete$/);
   await expect(page.getByText("Results for")).toBeVisible();

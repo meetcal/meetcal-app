@@ -1,4 +1,4 @@
-use crate::utils::atlas::{AtlasSurface, atlas_hook_url};
+use crate::utils::atlas::{ATLAS_HOOK_ACTION, AtlasSurface, atlas_hook_url};
 use crate::utils::text::slug;
 use leptos::prelude::*;
 
@@ -18,7 +18,7 @@ pub fn AtlasHook(surface: AtlasSurface, meet: String) -> impl IntoView {
                     data-ph-capture-attribute-utm_campaign=hook.campaign()
                     data-ph-capture-attribute-utm_content=slug(&meet)
                 >
-                    {hook.action()}
+                    {ATLAS_HOOK_ACTION}
                 </a>
             </p>
         }
