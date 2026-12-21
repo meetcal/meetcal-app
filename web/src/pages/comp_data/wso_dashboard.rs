@@ -9,7 +9,9 @@ use super::{
     models::{Athlete, normalize},
     ui::{DataMetric, DataPage, DataStatus, FilterSelect, StaticRowsTable, TableSkeleton},
 };
+use crate::components::atlas_hook::AtlasHook;
 use crate::utils::api::{queries, query_with};
+use crate::utils::atlas::AtlasSurface;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize, de::IgnoredAny};
 
@@ -115,7 +117,7 @@ pub fn WsoDashboard() -> impl IntoView {
             stats.with(|state| match state {
                 LoadState::Loading => view! { <TableSkeleton columns=ATHLETE_HEADERS.len() /> }.into_any(),
                 LoadState::Failed(error) => load_error("WSO dashboard", error, move || stats.retry()),
-                LoadState::Ready(Some(stats)) => dashboard(stats),
+                LoadState::Ready(Some(stats)) => view! { {dashboard(stats)} <AtlasHook surface=AtlasSurface::CoachView meet=meet.get() /> }.into_any(),
                 LoadState::Ready(None) => view! { <DataStatus message="Choose a meet and WSO to view its dashboard." /> }.into_any(),
             })
         }}

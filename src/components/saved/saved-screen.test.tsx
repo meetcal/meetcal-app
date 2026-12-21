@@ -126,6 +126,16 @@ describe("Saved tab", () => {
     expect(tree.root.findAllByProps({ testID: "saved-empty-state" })).toHaveLength(0);
   });
 
+  it.each([
+    ["with saved sessions", [SESSION]],
+    ["with nothing saved", []],
+  ])("offers coaches Atlas below the list %s", async (_label, sessions) => {
+    mockSavedSessions = sessions;
+    const tree = await render();
+
+    expect(tree.root.findAllByProps({ testID: "atlas-hook-app_coach_view" }).length).toBeGreaterThan(0);
+  });
+
   it("asks to reset offline, with no Clerk user, and resets through the hook (#287)", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     await render();

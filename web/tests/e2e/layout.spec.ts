@@ -11,7 +11,7 @@ test("desktop navigation remains visible and complete", async ({ page, isMobile 
   await expect(page.getByRole("link", { name: "Competition Data" }).first()).toBeVisible();
   await page.getByRole("button", { name: "Products" }).focus();
   await expect(page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "War Games" })).toHaveAttribute("href", "https://wargames.meetcal.app");
-  await expect(page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Atlas" })).toHaveAttribute("href", "https://atlas.meetcal.app/");
+  await expect(page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Atlas" })).toHaveAttribute("href", "https://atlas.meetcal.app/?utm_source=meetcal&utm_medium=web_header");
 });
 
 test("the competition data menu closes after one of its pages is opened", async ({ page, isMobile }) => {
@@ -41,7 +41,7 @@ test("mobile navigation opens and supports internal navigation", async ({ page, 
   await menu.locator("summary").click();
   await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "War Games" })).toHaveAttribute("href", "https://wargames.meetcal.app");
-  await expect(page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Atlas" })).toHaveAttribute("href", "https://atlas.meetcal.app/");
+  await expect(page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Atlas" })).toHaveAttribute("href", "https://atlas.meetcal.app/?utm_source=meetcal&utm_medium=web_header");
   await expect(page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Privacy" })).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Terms" })).toHaveCount(0);
   await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Features" }).click();

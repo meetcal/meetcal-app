@@ -1,3 +1,4 @@
+import { AtlasHook } from "@/components/atlas/AtlasHook";
 import { CalendarDestinationPickerModal } from "@/components/calendar/CalendarDestinationPickerModal";
 import { NextSessionCard } from "@/components/saved/NextSessionCard";
 import SessionCard from "@/components/saved/SessionCard";
@@ -335,6 +336,11 @@ export default function SavedScreen() {
               savedSessions={savedSessions}
             />
           </>
+        }
+        ListFooterComponent={
+          hasLoadedOnce ? (
+            <AtlasHook surface="app_coach_view" meetName={selectedMeet} />
+          ) : undefined
         }
         ListEmptyComponent={() =>
           !hasLoadedOnce ? (

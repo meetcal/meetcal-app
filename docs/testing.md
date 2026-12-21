@@ -118,6 +118,10 @@ MEETCAL_UPDATE_FIXTURES=1 bunx jest --ci --watchman=false convex-tests/wireFixtu
 
 A client whose test then fails reads that answer wrongly: change the client, not the fixture. A change under `fixtures/wire/` runs the app, website and CLI suites in `mise run check` and the website's and CLI's CI.
 
+## Atlas links
+
+Every MeetCal link to Atlas is built in one place per codebase: `src/lib/atlas-links.ts` in the app and `web/src/utils/atlas.rs` on the website. Each gives a link `utm_source=meetcal`, a `utm_medium` naming the surface, a `utm_campaign` naming the hook, and, on a meet, `utm_content` set to the meet's slug (its name lowercased, split on anything that is not a letter or number, joined with `-`). `fixtures/atlas-links.json` holds the hook copy, slug cases and the expected URL for each surface. `src/lib/atlas-links.test.ts` and the website's tests in `web/src/utils/atlas.rs` and `web/src/utils/text.rs` read it, so both copies make the same links. A change to the fixture runs the app and website suites in `mise run check` and the website's CI. The app reports each tap as the PostHog event `atlas_link_clicked`; the website's links carry `data-ph-capture-attribute-utm_*` attributes, so PostHog's automatic click events carry the same tags.
+
 ## Maestro
 
 Device smoke coverage for routes. See `docs/maestro.md`. Not part of GitHub Actions CI.

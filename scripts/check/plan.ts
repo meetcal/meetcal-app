@@ -27,6 +27,7 @@ export const SUITE_INPUTS: Readonly<Record<Suite, readonly string[]>> = {
   app: [
     ...['src', 'convex', 'convex-tests', 'widget', 'plugins', 'assets', 'targets', 'jest', 'patches', 'scripts', 'metro'].map((root) => `${root}/**`),
     'fixtures/wire/**',
+    'fixtures/atlas-links.json',
     'package.json',
     'bun.lock',
     'bunfig.toml',
@@ -50,7 +51,7 @@ export const SUITE_INPUTS: Readonly<Record<Suite, readonly string[]>> = {
     '.codex/skills/*/scripts/**',
     ...APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI,
   ],
-  web: ['web/**', ...RUST_TESTS_READ_FROM_THE_APP, 'src/lib/meet-submission.ts', 'cli/README.md', 'cli/src/fuzz_config.rs'],
+  web: ['web/**', ...RUST_TESTS_READ_FROM_THE_APP, 'fixtures/atlas-links.json', 'src/lib/meet-submission.ts', 'cli/README.md', 'cli/src/fuzz_config.rs'],
   cli: ['cli/**', ...RUST_TESTS_READ_FROM_THE_APP, ...THE_CLI_CHANGELOG_CHECK],
 };
 

@@ -6,7 +6,7 @@ use super::{
     ui::{DataMetric, DataPage, DataStatus, DataTable, EmptyTableRow, FilterSelect, TableSkeleton},
 };
 use crate::utils::api::{actions, premium_action, queries};
-use crate::utils::text::capitalize_first;
+use crate::utils::text::{capitalize_first, slug};
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -528,15 +528,11 @@ fn elite_table(rows: &[EliteRow], method: Method) -> AnyView {
 }
 
 fn file_slug(value: &str) -> String {
-    let lower = value.to_lowercase();
-    let words: Vec<&str> = lower
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .collect();
-    if words.is_empty() {
+    let slug = slug(value);
+    if slug.is_empty() {
         "wso".to_owned()
     } else {
-        words.join("-")
+        slug
     }
 }
 

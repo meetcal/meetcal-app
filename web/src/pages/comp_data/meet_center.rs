@@ -12,7 +12,9 @@ use super::{
     results::{lifter_url, member_url, results_url},
     ui::{DataPage, DataStatus, SearchFieldLoading, StaticRowsTable},
 };
+use crate::components::atlas_hook::AtlasHook;
 use crate::utils::api::queries;
+use crate::utils::atlas::AtlasSurface;
 use leptos::prelude::*;
 
 fn session(value: Option<f64>) -> String {
@@ -174,6 +176,7 @@ pub fn MeetCenter() -> impl IntoView {
                         MeetSection::Results => table_response(results, RESULTS_HEADERS.len(), "meet results", table_results),
                     }}
                 </div>
+                <AtlasHook surface=AtlasSurface::MeetPage meet=meet.get() />
             }.into_any() }}
         </DataPage>
     }

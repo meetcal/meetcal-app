@@ -1,5 +1,5 @@
 use super::{
-    address::{HistoryEntry, address, query_param, use_page_address},
+    address::{HistoryEntry, query_param, use_page_address},
     athlete_autocomplete::AthleteAutocomplete,
     catalog,
     filters::{SortDirection, sort_numeric, sort_orders, sort_text},
@@ -13,6 +13,7 @@ use super::{
     ui::{DataPage, DataStatus, RowsTable, SortSelect, TableSkeleton},
 };
 use crate::utils::api::{queries, query_with};
+use crate::utils::url::address;
 use js_sys::Date;
 use leptos::prelude::*;
 use leptos_router::components::A;

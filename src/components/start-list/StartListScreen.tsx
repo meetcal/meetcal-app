@@ -1,5 +1,6 @@
 import type { AthleteRequest } from "@/lib/api/results-api";
 import { athleteResultsHref } from "@/lib/athlete-results-route";
+import { AtlasHook } from "@/components/atlas/AtlasHook";
 import { CalendarDestinationPickerModal } from "@/components/calendar/CalendarDestinationPickerModal";
 import ImagePreviewModal from "@/components/share/ImagePreviewModal";
 import ActionModal from "@/components/start-list/ActionModal";
@@ -423,6 +424,11 @@ export default function StartListScreen() {
               { paddingBottom: 80 + insets.bottom },
             ]}
             showsVerticalScrollIndicator={false}
+            ListFooterComponent={
+              filteredAthletes.length > 0 ? (
+                <AtlasHook surface="app_start_list" meetName={selectedMeetName} />
+              ) : undefined
+            }
             ListEmptyComponent={
               <StartListEmptyState
                 loadFailureText={loadFailureText}

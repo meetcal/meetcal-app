@@ -1,4 +1,5 @@
 import { openWebLink } from "@/utils/openWebLink";
+import { AtlasHook } from "@/components/atlas/AtlasHook";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
@@ -169,6 +170,8 @@ export default function EventInfoScreen() {
           </Pressable>
         )}
       </View>
+
+      <AtlasHook surface="app_meet_info" meetName={meetDetails.name} />
 
       <AppModal
         visible={showVenueMapModal}
