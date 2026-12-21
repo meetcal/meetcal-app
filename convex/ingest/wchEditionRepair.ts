@@ -80,6 +80,7 @@ async function verifyPair(ctx: QueryCtx, { keepEventId, removeEventId, expectedC
   if (
     !hash ||
     !edition ||
+    files.length !== edition.hashes.length ||
     removeEventId !== wchEventId(edition.title, edition.date) ||
     !originals.length ||
     files.some(
@@ -93,7 +94,7 @@ async function verifyPair(ctx: QueryCtx, { keepEventId, removeEventId, expectedC
     ) ||
     copies.some((file) => file.meet !== edition.title) ||
     new Set(files.map((file) => file.contentHash)).size !== edition.hashes.length ||
-    (await filesOfEdition(ctx, hash)).length !== files.length
+    (await filesOfEdition(ctx, edition)).length !== files.length
   )
     throw new Error('expected all and only the files of one verified Canadian edition');
   const keep = await referencedResults(ctx, keepEventId, expectedCount, originals);

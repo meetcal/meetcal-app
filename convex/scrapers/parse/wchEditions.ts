@@ -553,9 +553,14 @@ export const WCH_EDITIONS: DatedEdition[] = [
 type Edition = Pick<DatedEdition, 'title' | 'date' | 'hashes'>;
 
 const editionsByHash = new Map<string, Edition>();
-const bookEditions = new Map<string, Edition>();
+const editionsByMeet = new Map<string, Edition>();
+const meetKey = (title: string, date: string) => JSON.stringify([date, title]);
+export const publishedEdition = (title: string, date: string) => editionsByMeet.get(meetKey(title, date));
 
 function register(entry: Edition) {
+  const previousMeet = publishedEdition(entry.title, entry.date);
+  if (previousMeet && previousMeet !== entry) throw new Error('ambiguous Canadian competition metadata');
+  editionsByMeet.set(meetKey(entry.title, entry.date), entry);
   for (const hash of entry.hashes) {
     const previous = editionsByHash.get(hash);
     if (previous && previous !== entry) throw new Error('ambiguous Canadian result book section');
@@ -566,12 +571,10 @@ function register(entry: Edition) {
 function addParts(hash: string, parts: Iterable<{ title: string; date: string | null; suffix: string; equivalentHashes?: string[] }>) {
   for (const { title, date, suffix, equivalentHashes = [] } of parts) {
     if (!date) continue;
-    const key = JSON.stringify([date, title]);
     const section = hash + suffix;
-    const entry = bookEditions.get(key) ?? editionsByHash.get(section) ?? { title, date, hashes: [] };
+    const entry = publishedEdition(title, date) ?? editionsByHash.get(section) ?? { title, date, hashes: [] };
     if (entry.date !== date || entry.title !== title) throw new Error('conflicting Canadian competition metadata');
     for (const member of [section, ...equivalentHashes]) if (!entry.hashes.includes(member)) entry.hashes.push(member);
-    bookEditions.set(key, entry);
     register(entry);
   }
 }

@@ -120,6 +120,9 @@ describe('reconciling verified Canadian editions', () => {
     const extra = await ctx.db.insert('lifting_results', copy);
     await expect(reconcile(ctx, await args())).rejects.toThrow('bounded');
     await ctx.db.delete(extra);
+    const duplicate = await ctx.db.insert('wch_result_files', { ...archive, url: 'mirror' });
+    await expect(reconcile(ctx, await args())).rejects.toThrow('one verified Canadian edition');
+    await ctx.db.delete(duplicate);
     await ctx.db.insert('wch_result_files', { ...archive, eventId: 'wch-another', url: 'other' });
     const before = snapshot();
     await expect(reconcile(ctx, await args())).rejects.toThrow('one verified Canadian edition');

@@ -130,18 +130,24 @@ function sharedEdition(previous: Doc<'wch_result_files'>, contentHash: string) {
   return edition && previous.contentHash && verifiedEdition(previous.contentHash) === edition ? edition : null;
 }
 
+function retainedFileId(previous: Doc<'wch_result_files'> | null, incoming: { meet: string | null; date: string | null }) {
+  return previous?.results.length && previous.meet === incoming.meet && previous.date === incoming.date && previous.eventId?.startsWith(WCH_ID_PREFIX)
+    ? previous.eventId
+    : null;
+}
+
 function verifiedCorrection(previous: Doc<'wch_result_files'> | null, contentHash: string, identity: KnownEvent | null): KnownEvent | null {
   if (!previous?.eventId || !identity) return null;
   const edition = verifiedEdition(contentHash);
+  if (edition && (identity.date !== edition.date || identity.meet !== edition.title)) return null;
+  if (retainedFileId(previous, identity)) return { ...identity, eventId: previous.eventId };
   if (previous.contentHash !== contentHash && !sharedEdition(previous, contentHash)) return null;
-  if (edition ? identity.date !== edition.date || identity.meet !== edition.title : !approximate(previous.eventId)) return null;
+  if (!edition && !approximate(previous.eventId)) return null;
   return { ...identity, eventId: previous.eventId };
 }
 
-function retainsResults(previous: Doc<'wch_result_files'> | null, contentHash: string | null, preserve: boolean | undefined, protectReplay: boolean): boolean {
-  if (!previous?.results.length) return false;
-  if (preserve) return true;
-  if (!protectReplay || !contentHash) return false;
+function replaysResults(previous: Doc<'wch_result_files'> | null, contentHash: string | null): boolean {
+  if (!previous?.results.length || !contentHash) return false;
   if (previous.contentHash === contentHash) return true;
   const edition = sharedEdition(previous, contentHash);
   return !!edition && (previous.meet !== edition.title || previous.date !== edition.date);
@@ -162,22 +168,20 @@ export const wchFileContext = internalQuery({
     if (sample.length > MATCH_SAMPLE) throw new Error(`at most ${MATCH_SAMPLE} lifters a match, got ${sample.length}`);
     const sameBytes = await filesWithHash(ctx, contentHash);
     const previous = await ledgerEntry(ctx, url);
-    const mirrorOf = sameBytes.find((file) => file.url !== url && file.status === 'stored')?.url ?? null;
-    const sourceFile = await storedEdition(ctx, contentHash, sameBytes);
+    const replay = replaysResults(previous, contentHash);
+    const mirrorOf = replay ? null : (sameBytes.find((file) => file.url !== url && file.status === 'stored')?.url ?? null);
+    const sourceFile = await storedEdition(ctx, contentHash, identity, sameBytes);
     const correction = verifiedCorrection(sourceFile ?? previous, contentHash, identity);
     const matched = window === null || mirrorOf || correction ? null : await eventOfLifters(ctx, sample, window.from, window.to);
     const known = correction ?? (await datedMatch(ctx, matched, identity, contentHash));
     const sibling = !known && !mirrorOf && identity && !verifiedEdition(contentHash) ? await eventOfSiblings(ctx, url, identity.eventId) : null;
     const event = mirrorOf === null ? (known ?? sibling ?? identity) : null;
-    if (event === null && mirrorOf === null) return { mirrorOf, event, refusal: null };
-    if (retainsResults(previous, contentHash, preserve, event !== null)) {
-      const moving = previous?.eventId && previous.results.length && event && previous.eventId !== event.eventId;
+    if (event === null) return { mirrorOf, event, refusal: null };
+    if (replay || preserve) {
+      const moving = previous?.eventId && previous.results.length && previous.eventId !== event.eventId;
       return { mirrorOf, event, refusal: moving ? 'backfill would move a stored file to another event' : null };
     }
-    const settled: SettledKeys =
-      event === null
-        ? { url, source, status: 'mirror', eventId: null, meet: null, results: [] }
-        : { url, source, status: 'stored', eventId: event.eventId, meet: event.meet, results };
+    const settled: SettledKeys = { url, source, status: 'stored', eventId: event.eventId, meet: event.meet, results };
     const { refusal } = await shrinkRefusal(ctx, settled, previous);
     return { mirrorOf, event, refusal };
   },
@@ -461,7 +465,7 @@ export const settleWchResultFile = internalMutation({
     if (preserve && allowShrink) throw new Error('a Canadian backfill cannot prune results');
     const now = Date.now();
     const previous = await ledgerEntry(ctx, file.url);
-    const stored = rows && file.contentHash ? await storedEdition(ctx, file.contentHash) : null;
+    const stored = rows && file.contentHash ? await storedEdition(ctx, file.contentHash, file) : null;
     if (verifiedScan) {
       if (!rows || !preserve) throw new Error('verified Canadian scans require a guarded results batch');
       checkScan(file, previous, stored?.eventId);
@@ -474,7 +478,8 @@ export const settleWchResultFile = internalMutation({
       else await ctx.db.insert('wch_result_files', { ...file, ...failed, results: [], firstSeenAt: now });
       return { deleted: 0, status };
     }
-    const keep = previous && retainsResults(previous, file.contentHash, preserve, !allowShrink && (!!rows || file.status === 'empty'));
+    const replay = (!!rows || file.status === 'empty') && replaysResults(previous, file.contentHash);
+    const keep = previous?.results.length && (preserve || (!allowShrink && (replay || file.status === 'mirror')));
     if (keep && file.status !== 'stored') {
       await ctx.db.patch(previous._id, { checkedAt: now, error: 'kept previous results after an empty or duplicate read' });
       return { deleted: 0, status: previous.status };
@@ -484,7 +489,8 @@ export const settleWchResultFile = internalMutation({
     if (rows && file.contentHash && file.eventId) {
       const edition = verifiedEdition(file.contentHash);
       if (edition && (file.meet !== edition.title || file.date !== edition.date)) throw new Error('unverified change to a stored Canadian meet');
-      if (stored && stored.eventId !== file.eventId) throw new Error('wrong event for a verified Canadian edition');
+      const retainedId = retainedFileId(previous, file);
+      if ((stored && stored.eventId !== file.eventId) || (retainedId && retainedId !== file.eventId)) throw new Error('wrong event for a verified Canadian edition');
       if (edition && !stored && previous?.eventId !== file.eventId && file.eventId !== wchEventId(edition.title, edition.date)) {
         const siblings = await filesOfEvent(ctx, file.eventId);
         if (!siblings.some((sibling) => sibling.status === 'stored' && sibling.meet === edition.title && sibling.date === edition.date))
