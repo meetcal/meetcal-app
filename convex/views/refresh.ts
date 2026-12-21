@@ -167,10 +167,20 @@ export const clearRebuildFailures = internalMutation({
 
 type HintRef = { id: string; seq: number };
 
+const WRITE_CONFLICT = /changed while this mutation was being run/;
+
+function isWriteConflict(error: unknown): boolean {
+  return error instanceof Error && WRITE_CONFLICT.test(error.message);
+}
+
 async function deleteOrKeep(ctx: ActionCtx, hints: readonly HintRef[]): Promise<{ deleted: number; kept: HintRef[] }> {
   try {
     return { deleted: await ctx.runMutation(internal.views.deleteHints, { hints: hints.map(({ id, seq }) => ({ id, seq })) }), kept: [] };
   } catch (error) {
+    if (!isWriteConflict(error)) {
+      console.error(`views: could not delete ${hints.length} handled hint(s); the next refresh handles them`, error);
+      return { deleted: 0, kept: [...hints] };
+    }
     if (hints.length <= 1) {
       console.warn(`views: kept ${hints.length} hint(s) a write changed on every try to delete them; the next refresh handles them`, error);
       return { deleted: 0, kept: [...hints] };

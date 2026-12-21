@@ -362,6 +362,27 @@ describe('a refresh racing bulk writes (OCC conflicts on view_hints, 2026-12-20)
     expect(h.called('deleteHints').length).toBeLessThanOrEqual(2 * Math.ceil(Math.log2(names.length)) + 1);
   });
 
+  it('keeps a batch whose delete failed for another reason whole, without halving it, and queues another refresh', async () => {
+    const names = Array.from({ length: 40 }, (_, i) => hint('name', `Lifter ${i}`));
+    const h = harness(
+      { view_hints: names },
+      builders({
+        syncResultNames: () => null,
+        pendingShardChanges: () => [],
+        deleteHints: () => {
+          throw new Error('Your request couldn\'t be completed. Try again later.');
+        },
+      }),
+    );
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await refresh(h)).toMatchObject({ handled: 0, kept: 40 });
+    expect(error).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+    expect(h.called('deleteHints')).toHaveLength(1);
+    expect(h.hints()).toHaveLength(40);
+    expect(h.scheduled.map((s) => s.name)).toEqual(['views:refresh']);
+  });
+
   it('schedules another refresh when beginning one fails, so a conflict never ends the chain of refreshes', async () => {
     const h = harness(
       { view_hints: [hint('table', 'records')], view_state: [{ name: 'refresh', scheduled: true, baseline: [] }] },
