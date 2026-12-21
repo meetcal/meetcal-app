@@ -13,8 +13,8 @@ import { agreedWchWeight, contradictsWchBest, WCH_FEDERATION, WCH_ID_PREFIX, wch
 import { liftingResultsFields, wchResultFileStatus } from '../schema';
 import type { WriteHint } from './hints';
 import { cjWasSnatchRank, deleteResultRows, eventResultsByKey, resultHints, resultKey, sameResultEntry, writeResults } from './results';
+import { filesOfEvent, filesWithHash, storedEdition } from './wchFiles';
 
-export const WCH_FILES_OF_ONE_KEY_MAX = 50;
 export const WCH_LEDGER_LOOKUP_MAX = 500;
 
 const WCH_RESULTS_PER_FILE = 500;
@@ -27,40 +27,6 @@ async function ledgerEntry(ctx: QueryCtx, url: string): Promise<Doc<'wch_result_
     .query('wch_result_files')
     .withIndex('by_url', (q) => q.eq('url', url))
     .unique();
-}
-
-export async function filesOfEvent(ctx: QueryCtx, eventId: string): Promise<Doc<'wch_result_files'>[]> {
-  return await readAll(
-    ctx.db.query('wch_result_files').withIndex('by_eventId', (q) => q.eq('eventId', eventId)),
-    WCH_FILES_OF_ONE_KEY_MAX,
-    'Weightlifting Canada result files of one event',
-  );
-}
-
-function filesWithHash(ctx: QueryCtx, contentHash: string) {
-  return readAll(
-    ctx.db.query('wch_result_files').withIndex('by_contentHash', (q) => q.eq('contentHash', contentHash)),
-    WCH_FILES_OF_ONE_KEY_MAX,
-    'Weightlifting Canada result files with the same bytes',
-  );
-}
-
-export async function filesOfEdition(ctx: QueryCtx, contentHash: string, sameBytes?: Doc<'wch_result_files'>[]) {
-  const edition = verifiedEdition(contentHash);
-  const files: Doc<'wch_result_files'>[] = [];
-  if (!edition || edition.hashes.length < 2) return files;
-  for (const hash of edition.hashes) {
-    const sources = hash === contentHash && sameBytes ? sameBytes : await filesWithHash(ctx, hash);
-    for (const source of sources) if (source.eventId && (source.status === 'stored' || source.results.length)) files.push(source);
-  }
-  return files;
-}
-
-async function storedEdition(ctx: QueryCtx, contentHash: string, sameBytes?: Doc<'wch_result_files'>[]) {
-  const files = await filesOfEdition(ctx, contentHash, sameBytes);
-  if (new Set(files.map((source) => source.eventId)).size > 1) throw new Error('verified edition spans multiple Canadian event IDs');
-  const edition = verifiedEdition(contentHash);
-  return files.find((source) => source.meet !== edition?.title || source.date !== edition.date) ?? files[0] ?? null;
 }
 
 export const wchResultFiles = internalQuery({
@@ -527,7 +493,9 @@ export const settleWchResultFile = internalMutation({
     const { dropped, refusal, held } = keep ? { dropped: [], refusal: null, held: undefined } : await shrinkRefusal(ctx, next, current);
     if (!allowShrink && refusal !== null) throw new Error(refusal);
     if (rows) {
-      const guardedKeys = preserve || keep || !previous?.results.length || previous.eventId !== file.eventId ? undefined : held;
+      const newEvent = previous?.eventId !== file.eventId;
+      const guardAll = !allowShrink && (preserve || keep || !previous?.results.length || newEvent);
+      const guardedKeys = guardAll ? undefined : newEvent && file.eventId ? await heldElsewhere(ctx, file.url, file.eventId) : held;
       await writeResults(ctx, rows, allowShrink, hints, { snatchRanks: ranks, guardedKeys });
     }
     const deleted = await deleteDropped(ctx, dropped);

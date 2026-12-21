@@ -10,7 +10,8 @@ import { WCH_FEDERATION, WCH_ID_PREFIX, wchEventId } from '../lib/wch';
 import { verifiedEdition } from '../scrapers/parse/wchEditions';
 import type { WriteHint } from './hints';
 import { deleteResultRows, RESULT_PRUNE_BATCH, resultHints, resultKey, sameResultEntry } from './results';
-import { filesOfEdition, filesOfEvent, validPerformance } from './wchResults';
+import { filesOfEdition, filesOfEvent } from './wchFiles';
+import { validPerformance } from './wchResults';
 
 type Source = Doc<'wch_result_files'>;
 type Row = Doc<'lifting_results'>;

@@ -342,7 +342,7 @@ describe('Canadian result repairs', () => {
     expect(rows('lifting_results')).toEqual([{ ...complete, ...event }]);
   });
 
-  it('accepts a revised score only for a lifter whose result another file does not hold', async () => {
+  it.each([false, true])('accepts a revised score only for a lifter whose result another file does not hold (allowShrink %s)', async (allowShrink) => {
     const edition = verifiedEdition(june);
     if (!edition) throw new Error('missing Junior championships');
     const event = { eventId: wchEventId(edition.title, '2023-06-03'), date: edition.date, meet: edition.title };
@@ -350,14 +350,25 @@ describe('Canadian result repairs', () => {
     const b = { ...input, ...resultRow('Bo Liu'), ...event };
     const original = storedFile(URL_A, [a.name, b.name], { ...event, contentHash: edition.hashes[0] });
     const sibling = { ...file, ...event, url: URL_B, contentHash: edition.hashes[1] };
-    const { db, rows } = fakeDb({ lifting_results: [a, b], wch_result_files: [original, sibling] });
+    const saved = { ...a, bodyWeight: 54.65 };
+    const { db, rows } = fakeDb({ lifting_results: [saved, b], wch_result_files: [original, sibling] });
     const revised = { ...original, contentHash: edition.hashes[2] };
     const change = { snatchBest: 41, total: 101 };
-    await expect(settle({ db }, { file: revised, rows: [{ ...a, ...change }, b] })).rejects.toThrow('conflicting');
-    expect(rows('lifting_results')).toEqual([a, b]);
+    await expect(settle({ db }, { file: revised, rows: [{ ...a, ...change }, b], allowShrink })).rejects.toThrow('conflicting');
+    expect(rows('lifting_results')).toEqual([saved, b]);
     expect(rows('wch_result_files')).toEqual([original, sibling]);
-    await expect(settle({ db }, { file: revised, rows: [a, { ...b, ...change }] })).resolves.toMatchObject({ deleted: 0 });
-    expect(rows('lifting_results')).toEqual([a, { ...b, ...change }]);
+    await expect(settle({ db }, { file: revised, rows: [a, { ...b, ...change }], allowShrink })).resolves.toMatchObject({ deleted: 0 });
+    expect(rows('lifting_results')).toEqual([saved, { ...b, ...change }]);
+  });
+
+  it('guards a shared score when adding a new sheet with pruning enabled, and still prunes rows unique to the revised sheet', async () => {
+    const { db, rows } = fakeDb({ lifting_results: [complete], wch_result_files: [file] });
+    const sibling = { ...file, url: URL_B, contentHash: 'another' };
+    await expect(settle({ db }, { file: sibling, rows: [{ ...input, total: 102, cjBest: 62 }], allowShrink: true })).rejects.toThrow('conflicting');
+    const solo = names(12).map((name) => ({ ...input, ...resultRow(name) }));
+    await settle({ db }, { file: storedFile(URL_B, [ann.name, ...names(12)]), rows: [input, ...solo] });
+    await expect(settle({ db }, { file: sibling, rows: [input], allowShrink: true })).resolves.toMatchObject({ deleted: 12 });
+    expect(rows('lifting_results')).toEqual([complete]);
   });
 
   it('does not restore an earlier province after revised evidence conflicts', async () => {

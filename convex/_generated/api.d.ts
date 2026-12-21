@@ -26,6 +26,7 @@ import type * as ingest_results from "../ingest/results.js";
 import type * as ingest_rosters from "../ingest/rosters.js";
 import type * as ingest_shared from "../ingest/shared.js";
 import type * as ingest_wchEditionRepair from "../ingest/wchEditionRepair.js";
+import type * as ingest_wchFiles from "../ingest/wchFiles.js";
 import type * as ingest_wchResults from "../ingest/wchResults.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_attempts from "../lib/attempts.js";
@@ -245,6 +246,7 @@ declare const fullApi: ApiFromModules<{
   "ingest/rosters": typeof ingest_rosters;
   "ingest/shared": typeof ingest_shared;
   "ingest/wchEditionRepair": typeof ingest_wchEditionRepair;
+  "ingest/wchFiles": typeof ingest_wchFiles;
   "ingest/wchResults": typeof ingest_wchResults;
   "lib/access": typeof lib_access;
   "lib/attempts": typeof lib_attempts;

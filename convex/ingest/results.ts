@@ -188,31 +188,33 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], all
     return { byKey, key, matches: canadian };
   };
   const prepared = [];
-  if (!allowShrink) {
-    const updates = [];
-    for (const row of rows) {
-      const { matches } = await storedUnder(row);
-      const stored = matches.length ? pickStored(matches, row.name) : null;
-      const next = stored && row.federation === WCH_FEDERATION ? keepVerifiedLifts(row, stored, replay) : row;
-      if (stored) {
-        const removedRank = row.federation === WCH_FEDERATION && next.cj1 === undefined && cjWasSnatchRank(stored, replay?.snatchRanks);
-        updates.push({ stored: removedRank ? { ...stored, cj1: undefined } : stored, next });
-      }
-      prepared.push(next);
+  const updates = [];
+  for (const row of rows) {
+    if (allowShrink && !replay?.guardedKeys?.has(resultKey(row))) {
+      prepared.push(row);
+      continue;
     }
-    const emptied = clearedColumns(updates);
-    if (emptied.length) {
-      throw new Error(
-        `refusing to clear ${emptied.join(', ')} on most of ${updates.length} stored results (a source column renamed?). ` +
-          `If the source really cleared them, rerun its sync with '{"allowShrink":true}'`,
-      );
+    const { matches } = await storedUnder(row);
+    const stored = matches.length ? pickStored(matches, row.name) : null;
+    const next = stored && row.federation === WCH_FEDERATION ? keepVerifiedLifts(row, stored, replay) : row;
+    if (stored && !allowShrink) {
+      const removedRank = row.federation === WCH_FEDERATION && next.cj1 === undefined && cjWasSnatchRank(stored, replay?.snatchRanks);
+      updates.push({ stored: removedRank ? { ...stored, cj1: undefined } : stored, next });
     }
+    prepared.push(next);
+  }
+  const emptied = clearedColumns(updates);
+  if (emptied.length) {
+    throw new Error(
+      `refusing to clear ${emptied.join(', ')} on most of ${updates.length} stored results (a source column renamed?). ` +
+        `If the source really cleared them, rerun its sync with '{"allowShrink":true}'`,
+    );
   }
   let inserted = 0;
   let updated = 0;
   let unchanged = 0;
   let duplicates = 0;
-  for (const row of allowShrink ? rows : prepared) {
+  for (const row of prepared) {
     const { legacyId: _legacy, nameKey: _key, ...fields } = row;
     const doc = {
       ...fields,
