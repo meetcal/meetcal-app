@@ -1,12 +1,12 @@
-import { classKey } from '../../../lib/normalize';
-import { wchFullName } from '../../../lib/wch';
-import { isValidIsoDate } from '../../../lib/validation';
-import type { Cell } from '../../../lib/xlsx';
-import { recordDate, recordHolder } from '../holder';
-import { mastersGroup } from '../wchMastersRecords';
-import { documentDay } from '../wchDates';
-import { squash, wchRecordDate, wchWeightClass } from '../wchRecords';
-import { blankRecord, setLift, type LiftName, type WsoRecord } from '../wso/common';
+import { classKey } from '../../lib/normalize';
+import { wchFullName } from '../../lib/wch';
+import { isValidIsoDate } from '../../lib/validation';
+import type { Cell } from '../../lib/xlsx';
+import { recordDate, recordHolder } from './holder';
+import { mastersGroup } from './wchMastersRecords';
+import { documentDay } from './wchDates';
+import { squash, wchRecordDate, wchWeightClass } from './wchRecords';
+import { blankRecord, setLift, type LiftName, type WsoRecord } from './wso/common';
 
 type Group = { gender: string; ageCategory: string };
 type Mark = Group & { weightClass: string; lift: string; value: Cell | undefined; name: string; date?: Cell | undefined; location?: string };
@@ -14,7 +14,8 @@ type Mark = Group & { weightClass: string; lift: string; value: Cell | undefined
 export function provincialMasters(gender: string, band: string): Group {
   const match = /^(\d\d)(?:(?:-|–)(\d\d)|\+)?$/.exec(band);
   const group = match && mastersGroup((gender === 'Men' ? 'M' : 'W') + match[1]);
-  if (!group || group.gender !== gender || (match?.[2] && Number(match[2]) !== Number(match[1]) + 4)) throw new Error(`unknown Masters group ${gender} ${band}`);
+  if (!group || group.gender !== gender || (match?.[2] && Number(match[2]) !== Number(match[1]) + 4))
+    throw new Error(`unknown Masters group ${gender} ${band}`);
   return group;
 }
 
@@ -23,7 +24,7 @@ function liftName(label: string): LiftName {
   if (normalized === 'snatch' || normalized === 'arraché') return 'snatch';
   if (normalized === 'cj' || normalized === 'cleanjerk' || normalized === 'cleanandjerk' || normalized === 'épauléjeté') return 'cj';
   if (normalized === 'total') return 'total';
-  throw new Error(`unrecognized provincial record lift ${label}`);
+  throw new Error(`unrecognized record lift ${label}`);
 }
 
 function achievementDate(cell: Cell | undefined) {
@@ -34,7 +35,7 @@ function achievementDate(cell: Cell | undefined) {
   return date && isValidIsoDate(date) ? date : undefined;
 }
 
-export function provinceTable(wso: string, names: 'unstructured' | 'givenFirst' = 'unstructured') {
+export function regionalTable(wso: string, names: 'unstructured' | 'givenFirst' = 'unstructured') {
   const classes = new Map<string, WsoRecord>();
   const seen = new Set<string>();
   function add(mark: Mark) {

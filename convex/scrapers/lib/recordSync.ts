@@ -23,11 +23,12 @@ type RecordSync<Scraped extends ScrapedRecord> = {
   failures: SourceFailure[];
   dryRun: boolean | undefined;
   allowShrink: boolean | undefined;
+  groups?: { ageCategory: string; gender: string }[];
 };
 
 export async function syncRecordType<Scraped extends ScrapedRecord>(
   ctx: Pick<ActionCtx, 'runMutation'>,
-  { job, recordType, source, records, failures, dryRun, allowShrink }: RecordSync<Scraped>,
+  { job, recordType, source, records, failures, dryRun, allowShrink, groups }: RecordSync<Scraped>,
 ): Promise<RecordSyncResult<Scraped>> {
   const failedSections = failures.map((failure) => failure.source);
   if (records.length === 0) {
@@ -37,6 +38,7 @@ export async function syncRecordType<Scraped extends ScrapedRecord>(
   const prune = (options: { allowShrink: boolean; dryRun: boolean }): Promise<{ deleted: string[] }> =>
     ctx.runMutation(internal.ingest.pruneRecords, {
       recordType,
+      ...(groups && { groups }),
       keep: records.map((r) => ({ ageCategory: r.ageCategory, gender: r.gender, weightClass: r.weightClass })),
       ...options,
     });

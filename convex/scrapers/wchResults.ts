@@ -99,6 +99,7 @@ async function syncFile(ctx: ActionCtx, budget: RunBudget, file: ResultFile, pol
   }
   if ('unavailable' in document) return await unavailable(document.unavailable);
   const { bytes, format, contentHash } = document;
+  if (file.expectedHash && (format !== file.format || contentHash !== file.expectedHash)) return { stored: false, failure: { source: file.url, error: 'archived Canadian result document has changed' } };
   let parts: ParsedFile[];
   try {
     parts = await parsedFiles(budget, file, format, bytes, contentHash);

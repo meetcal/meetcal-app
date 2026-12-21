@@ -3,9 +3,10 @@ import { normalizeName } from './names';
 
 export const WCH_FEDERATION = 'WCH';
 
-export const WCH_SOURCES = ['bc', 'ab', 'sk', 'mb', 'on', 'qc', 'ns', 'masters', 'national', 'ontarioArchive', 'clubChallenge'] as const;
+export const WCH_SOURCES = ['bc', 'ab', 'sk', 'mb', 'on', 'qc', 'ns', 'masters', 'national', 'ontarioArchive', 'clubChallenge', 'regionalArchive'] as const;
 export type WchSource = (typeof WCH_SOURCES)[number];
 
+export const ALBERTA_RANKINGS = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQANNdom0Tcg8SnjQck6d2VCHBO07yaC9eR6szFPugmAAY_iRbaqbuOHAv4HhodWWKyYIr95AO5EAm7/pubhtml';
 export const BC_RECORDS_URL = 'https://bcweightlifting.ca/records';
 export const NOVA_SCOTIA_RECORDS = 'https://nsweightlifting.ca/provincial-records/';
 export const NOVA_SCOTIA_SHEET = '1hQjbbuP6mo2NP8YszTg8nF-cjYy3d-cVxfG6odT7Zj0';

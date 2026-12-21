@@ -6,7 +6,9 @@ import { chunks, mapLimited } from './lib/concurrency';
 import { revalidated, revalidatedText } from './lib/etag';
 import { action, internalQuery, query, type QueryCtx } from './_generated/server';
 import { internal } from './_generated/api';
-import { latestMeetBests, readSummaries, type Mark, type Summary } from './lib/history';
+import { canadianLifters } from './lib/wchLifters';
+import { WCH_FEDERATION, WCH_ID_PREFIX } from './lib/wch';
+import { historyRows, latestMeetBests, readSummaries, type Mark, type Summary } from './lib/history';
 import { addBests, type Candidate, checkLeaderboardArgs, fromCompactRow, isAskedFederation, type LeaderboardRow, leaderboardRow, monthSlices, parseCompactRows, pruneBests, rankBests, toCompactRow, readCompactRow } from './lib/leaderboard';
 import { soleLifter } from './lib/lifterKeys';
 import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, rankAll, standardTables } from './lib/elite';
@@ -463,6 +465,8 @@ export const bests = premiumQuery('results:bests', {
   },
 });
 
+const LIFTER_CARD_CONCURRENCY = 8;
+
 export const athlete = premiumQuery('results:athlete', {
   args: {
     name: v.string(),
@@ -478,27 +482,42 @@ export const athlete = premiumQuery('results:athlete', {
     const shown = federationFilter(args.includeFederations);
     const year = new Date(Date.now()).getUTCFullYear();
     const nameKey = normalizeName(args.name);
-    const lifterAnswer = async (athleteId: string) => {
+    const sport80Answer = async (athleteId: string) => {
       if (!shown(federationOfSiteId(athleteId))) throw apiError(404, `no lifter ${athleteId} among the federations asked for`);
       const [lifter, rows] = await Promise.all([lifterById(ctx, athleteId), rowsOfLifter(ctx, athleteId, [nameKey])]);
       return athleteResults(lifterCard(athleteId, lifter, rows, year), rows, args.cutoffDate);
     };
     if (args.lifter !== undefined) {
       requireNonEmpty('lifter', args.lifter);
-      return await lifterAnswer(args.lifter);
+      if (!args.lifter.startsWith(WCH_ID_PREFIX)) return await sport80Answer(args.lifter);
+      if (!shown(WCH_FEDERATION)) throw apiError(404, 'Canadian lifter not found');
+    } else if (args.other !== true && args.membership !== undefined) {
+      const member = await lifterOfMembership(ctx, args.membership);
+      if (member !== null && shown(federationOfSiteId(member))) return await sport80Answer(member);
     }
-    const history = (await readShownHistories(ctx, [nameKey], shown)).get(nameKey) ?? [];
-    if (args.other === true) return athleteResults(null, history.filter(unlinked), args.cutoffDate);
-    const member = args.membership === undefined ? null : await lifterOfMembership(ctx, args.membership);
-    if (member !== null && shown(federationOfSiteId(member))) return await lifterAnswer(member);
+    const cached = args.lifter === undefined ? (await readShownHistories(ctx, [nameKey], shown)).get(nameKey) ?? [] : [];
+    const canada = args.lifter !== undefined || cached.some((row) => row.federation === WCH_FEDERATION)
+      ? await canadianLifters(await historyRows(ctx, nameKey))
+      : null;
+    const history = canada ? newestFirst([...cached.filter((row) => row.federation !== WCH_FEDERATION), ...canada.results]) : cached;
+    if (args.other === true && args.lifter === undefined) return athleteResults(null, history.filter(unlinked), args.cutoffDate);
     const byLifter = rowsByLifter(history);
+    const answer = async (id: string) => {
+      if (!id.startsWith(WCH_ID_PREFIX)) return await sport80Answer(id);
+      const card = canada?.cards.get(id);
+      const rows = byLifter.get(id);
+      if (!card || !rows) throw apiError(404, 'Canadian lifter not found');
+      return athleteResults(card, rows, args.cutoffDate);
+    };
+    if (args.lifter !== undefined) return await answer(args.lifter);
     const otherResults = history.filter(unlinked).length;
     const [only] = byLifter.keys();
     if (only === undefined) return athleteResults(null, history, args.cutoffDate);
-    if (byLifter.size === 1 && otherResults === 0) return await lifterAnswer(only);
-    const choices = await Promise.all(
-      [...byLifter].map(async ([athleteId, rows]) => choiceOf(lifterCard(athleteId, await lifterById(ctx, athleteId), rows, year), rows)),
-    );
+    if (byLifter.size === 1 && otherResults === 0) return await answer(only);
+    const choices = await mapLimited([...byLifter], LIFTER_CARD_CONCURRENCY, async ([id, rows]) => {
+      const card = canada?.cards.get(id) ?? lifterCard(id, await lifterById(ctx, id), rows, year);
+      return choiceOf(card, rows);
+    });
     return { kind: 'choose', name: newestSpelling(history) ?? args.name, lifters: choicesInOrder(choices), other_results: otherResults };
   },
 });

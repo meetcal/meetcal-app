@@ -100,7 +100,7 @@ describe('one athlete’s results', () => {
 
   it('offers an unlinked Canadian province only for consistent opted-in results and keeps birth years private', async () => {
     const name = 'Taylor Johnson';
-    const canadian = result({ federation: 'WCH', wchProvince: 'Ontario', wchBirthYear: 1996 });
+    const canadian = result({ federation: 'WCH', wchProvince: 'Ontario' });
     const another = result({ eventId: '200', federation: 'WCH' });
     const ctx = fakeMutationCtx({ lifting_results: [canadian, another] });
     const answer = await ask(ctx, { name, includeFederations: ['WCH'] });
@@ -214,5 +214,64 @@ describe('one athlete’s results', () => {
     await expect(ask(ctx, { name: ' ' })).rejects.toThrow();
     await expect(ask(ctx, { name: 'Taylor Johnson', lifter: '' })).rejects.toThrow();
     await expect(ask(ctx, { name: 'Taylor Johnson', cutoffDate: '2025-13-01' })).rejects.toThrow();
+  });
+});
+
+describe('Canadian athlete choices', () => {
+  const name = 'Taylor Johnson';
+  const options = { name, includeFederations: ['WCH'] };
+  const canadian = (extra:Row={}) => result({ federation:'WCH', meet:'Ontario Open', wchProvince:'Ontario', wchBirthYear:1996, ...extra });
+
+  it('selects by normalized name, published birth year and division without returning the year, even when other rows have no year',async()=>{
+    const ctx = fakeMutationCtx({lifting_results:[
+      canadian(), canadian({eventId:'101',date:'2020-01-01',meet:'Ontario Cup',total:180}),
+      canadian({eventId:'102',date:'2019-01-02',wchBirthYear:1982,wchProvince:'Québec'}),
+      canadian({eventId:'103',age:"Open Women's 75kg"}),canadian({eventId:'104',wchBirthYear:undefined}),
+      result({eventId:'105',federation:'BWL',lifterId:'bwl-96'}), result({eventId:'106',lifterId:'96'}),
+    ]});
+    const answer = await ask(ctx, options);
+    expect(answer).toMatchObject({kind:'choose',other_results:1});
+    if (answer.kind !== 'choose') throw new Error('expected choices');
+    expect(answer.lifters).toHaveLength(4);
+    expect(JSON.stringify(answer)).not.toMatch(/1996|1982|wchBirthYear|Age \d+|bwl-96/);
+    const selected = answer.lifters[0];
+    expect(selected).toMatchObject({results:2,wso:'Ontario',birth_year:null,gender:'Men',label:'Canada · Ontario · Men · 2020-01-01 · Ontario Cup · 180 kg'});
+    const id=selected?.id;
+    expect(id).toMatch(/^wch-[a-f0-9]{28}$/);
+    const picked=await ask(ctx,{...options,lifter:id,cutoffDate:'2019-01-01'});
+    expect(picked).toMatchObject({kind:'results',lifter:{id,wso:'Ontario',birth_year:null},year_bests:{best_total:180}});
+    expect(rowsOf(picked)).toEqual([['Ontario Cup',id],['Ontario Open',id]]);
+    expect(JSON.stringify(picked)).not.toMatch(/1996|wchBirthYear|wchAffiliation/);
+    expect(rowsOf(await ask(ctx,{...options,other:true}))).toEqual([['Ontario Open',undefined]]);
+    expect(rowsOf(await ask(ctx,{name}))).toEqual([['Kentucky Open','96']]);
+    for(const args of [{name,lifter:id},{...options,name:'Someone Else',lifter:id},{...options,lifter:'wch-missing'}]){
+      await expect(ask(ctx,args)).rejects.toMatchObject({data:{status:404}});
+    }
+  });
+
+  it('keeps an id when an older meet arrives later, with no inferred province after a move', async()=>{
+    const ctx=fakeMutationCtx({lifting_results:[canadian()]});
+    const first=await ask(ctx,options);
+    if(first.kind!=='results'||!first.lifter)throw new Error('missing Canadian card');
+    const id=first.lifter.id;
+    await ctx.db.insert('lifting_results',canadian({eventId:'99',date:'2015-02-01',wchProvince:'Québec'}));
+    const next=await ask(ctx,{...options,lifter:id});
+    expect(next).toMatchObject({lifter:{id,wso:null}});
+    expect(rowsOf(next)).toHaveLength(2);
+    expect(JSON.stringify(next)).not.toContain('province');
+  });
+
+  it('leaves every performance in reach without guessing dates, implausible ages, gender or conflicting meets',async()=>{
+    const rows=[canadian(),canadian({total:210}),canadian({eventId:'b',age:'65kg'}),canadian({eventId:'c',wchBirthYear:2016}),
+      canadian({eventId:'d',wchAffiliationConflict:true}),canadian({eventId:'e',date:'1970-01-01',wchBirthYear:1940})];
+    const result = await ask(fakeMutationCtx({lifting_results:rows}),options);
+    expect(result).toMatchObject({kind:'results',lifter:null});
+    expect(rowsOf(result)).toHaveLength(rows.length);
+  });
+
+  it('recognizes a performance appearing in two age divisions and keeps unrelated Sport80 membership lookups separate',async()=>{
+    const ctx=fakeMutationCtx({lifting_results:[canadian(),canadian({age:"Senior Men's 85 kg"}),result({lifterId:'1234'})], lifters:[lifter('1234')],lifter_memberships:[{membership:'123',athleteId:'1234'}]});
+    expect(await ask(ctx,options)).toMatchObject({kind:'choose',other_results:0,lifters:expect.arrayContaining([expect.objectContaining({results:2,wso:'Ontario'})])});
+    expect(rowsOf(await ask(ctx,{...options,membership:'123'}))).toEqual([['Kentucky Open','1234']]);
   });
 });

@@ -33,6 +33,8 @@ export const RECORD_PROVINCES = {
   SK: 'Saskatchewan',
 } as const;
 
+export const HOME_NATIONS = ['Scotland', 'Wales', 'Northern Ireland'] as const;
+
 const provinces = new Set<string>(Object.values(RECORD_PROVINCES));
 const canadianRegions = {
   ...RECORD_PROVINCES,
@@ -44,16 +46,19 @@ const canadianRegions = {
   PE: 'Prince Edward Island',
   YT: 'Yukon',
 };
-const provinceKey = (name: string) => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
-const provinceNames = new Map(Object.entries(canadianRegions).flatMap(([code, name]) => [code, name].map((alias) => [provinceKey(alias), name] as const)));
+const regionKey = (name: string) => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+const provinceNames = new Map(Object.entries(canadianRegions).flatMap(([code, name]) => [code, name].map((alias) => [regionKey(alias), name] as const)));
 
-export const canadianRegion = (name: string) => provinceNames.get(provinceKey(name));
+export const canadianRegion = (name: string) => provinceNames.get(regionKey(name));
 
 export const isRecordProvince = (wso: string) => provinces.has(wso);
-export const isMaintainedWso = (wso: string) => MAINTAINED.has(wso) || isRecordProvince(wso);
+export const isInternationalRegion = (wso: string) => isRecordProvince(wso) || HOME_NATIONS.some((nation) => nation === wso);
+export const isMaintainedWso = (wso: string) => MAINTAINED.has(wso) || isInternationalRegion(wso);
 
 export function visibleRecordRegion(name: string, include: FederationFilter): string | undefined {
   if (MAINTAINED.has(name)) return include(DEFAULT_FEDERATION) ? name : undefined;
+  const nation = HOME_NATIONS.find((candidate) => regionKey(candidate) === regionKey(name));
+  if (nation) return include('BWL') ? nation : undefined;
   const province = include(WCH_FEDERATION) ? canadianRegion(name) : undefined;
   return province && isRecordProvince(province) ? province : undefined;
 }

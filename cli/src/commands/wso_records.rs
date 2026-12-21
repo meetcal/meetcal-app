@@ -18,12 +18,15 @@ use crate::{
     name = "wso-records",
     after_help = r#"Examples:
   meetcal wso-records --age Senior --gender Men --wso Carolina
-  meetcal wso-records --age "Masters 30" --gender Women --wso QC"#
+  meetcal wso-records --age "Masters 30" --gender Women --wso QC
+  meetcal wso-records --age U17 --gender Women --wso Wales"#
 )]
-#[command(about = "Search US WSO and Canadian provincial records by age group and gender")]
+#[command(
+    about = "Search US WSO, British home nation and Canadian provincial records by age group and gender"
+)]
 pub struct WsoRecordsArgs {
     #[arg(
-        help = "Run `meetcal wsos <WSO>` for the region's age groups. They can include U11, U13, U15, U17, Youth, Junior, Senior, Masters 30, Masters 35, Masters 40, Masters 45, Masters 50, Masters 55, Masters 60, Masters 65, Masters 70, Masters 75, Masters 80, Masters 85, or Masters 90"
+        help = "Run `meetcal wsos <WSO>` for the region's age groups. They can include U11, U13, U14, U15, U16, U17, U18, U20, U23, Youth, Junior, Senior, Masters 30, Masters 35, Masters 40, Masters 45, Masters 50, Masters 55, Masters 60, Masters 65, Masters 70, Masters 75, Masters 80, Masters 85, or Masters 90"
     )]
     #[arg(long, short = 'a')]
     pub age: String,

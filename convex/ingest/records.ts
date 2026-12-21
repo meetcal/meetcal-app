@@ -6,7 +6,7 @@ import { classKey, normalizeAgeCategory, normalizeGender } from '../lib/normaliz
 import { clearedLifts, exceedsShrink, liftCount } from '../lib/shrinkGuard';
 import { recordHolder } from '../schema';
 import { recordWrite } from './hints';
-import { isRecordProvince } from '../lib/wsoSources';
+import { isInternationalRegion } from '../lib/wsoSources';
 import { type UpsertOutcome, bySpellingOf, classArg, droppedClasses, groupKey, onePerKey } from './shared';
 
 type Holder = { name: string; date?: string; location?: string };
@@ -24,6 +24,13 @@ function liftsChanged(stored: Lifts, next: Lifts): boolean {
     holderKey(stored.cjBy) !== holderKey(next.cjBy) ||
     holderKey(stored.totalBy) !== holderKey(next.totalBy)
   );
+}
+
+function preserveHolders(source: string, key: string, row: Lifts, next: Lifts | undefined) {
+  for (const field of ['snatchBy', 'cjBy', 'totalBy'] as const) {
+    const holder = row[field]?.name;
+    if (holder && holder !== 'Standard' && (!next?.[field] || next[field].name === 'Standard')) throw new Error(`refusing to remove the ${source} ${field} holder for ${key}`);
+  }
 }
 
 const holderArgs = { snatchBy: v.optional(recordHolder), cjBy: v.optional(recordHolder), totalBy: v.optional(recordHolder) };
@@ -61,6 +68,11 @@ export const upsertRecords = internalMutation({
     if (!allowShrink) {
       const final = new Map(pairs.map((pair) => [pair.key, pair]));
       const matched = [...final.values()].filter((pair) => pair.existing !== undefined);
+      for (const { doc, existing, key } of matched) {
+        if (doc.recordType !== 'BWL' || !existing) continue;
+        if (clearedLifts(existing, doc)) throw new Error(`refusing to clear British record lifts for ${key}`);
+        preserveHolders('BWL', key, existing, doc);
+      }
       const storedLifts = matched.reduce((sum, { existing }) => sum + liftCount(existing!), 0);
       const cleared = matched.reduce((sum, { doc, existing }) => sum + clearedLifts(existing!, doc), 0);
       if (exceedsShrink(cleared, storedLifts)) {
@@ -107,6 +119,7 @@ export const pruneRecords = internalMutation({
       (row) => scope === null || scope.has(groupKey(row)),
     );
     const dropped = droppedClasses(`${recordType} record`, stored, keep, allowShrink);
+    if (!allowShrink && recordType === 'BWL' && dropped.length) throw new Error(`refusing to remove ${dropped.length} British record classes`);
     if (dryRun) return { deleted: dropped.map((r) => `${r.ageCategory} ${r.gender} ${r.weightClass}`) };
     for (const row of dropped) await ctx.db.delete(row._id);
     if (dropped.length) await recordWrite(ctx, 'records', [{ kind: 'table', key: 'records' }]);
@@ -233,15 +246,12 @@ export const replaceWsoRecordSet = internalMutation({
       const dropped = [...stored.keys()].filter((key) => !incoming.has(key)).length;
       const storedLifts = [...stored.values()].reduce((sum, row) => sum + liftCount(row), 0);
       const cleared = [...stored].reduce((sum, [key, row]) => sum + (incoming.has(key) ? clearedLifts(row, incoming.get(key)!) : 0), 0);
-      if (isRecordProvince(wso)) {
+      if (isInternationalRegion(wso)) {
         if (stored.size !== storedRows.length) throw new Error(`refusing to overwrite duplicate stored ${wso} record classes`);
         if (dropped || cleared) throw new Error(`refusing to lose ${dropped} ${wso} classes and ${cleared} published lifts`);
         for (const [key, row] of stored) {
           const next = incoming.get(key);
-          for (const field of ['snatchBy', 'cjBy', 'totalBy'] as const) {
-            const holder = row[field]?.name;
-            if (holder && holder !== 'Standard' && (!next?.[field] || next[field].name === 'Standard')) throw new Error(`refusing to remove the ${wso} ${field} holder for ${key}`);
-          }
+          preserveHolders(wso, key, row, next);
         }
       }
       const rerun = `npx convex run scrapers/wsoRecords:run '{"only":["${wso}"],"allowShrink":true}' (add --prod for production)`;

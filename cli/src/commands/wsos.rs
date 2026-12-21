@@ -13,9 +13,12 @@ use crate::utils::output::{self, Report};
     after_help = r#"Examples:
   meetcal wsos
   meetcal wsos Carolina
-  meetcal wsos Ontario"#
+  meetcal wsos Ontario
+  meetcal wsos Scotland"#
 )]
-#[command(about = "List US WSOs and Canadian provinces or show the age groups for one region")]
+#[command(
+    about = "List US WSOs, British home nations and Canadian provinces or show one region’s age groups"
+)]
 pub struct WsosArgs {
     #[arg(help = RECORD_REGION_HELP)]
     #[arg(value_parser = crate::utils::filters::parse_name)]

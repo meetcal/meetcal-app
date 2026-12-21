@@ -86,6 +86,7 @@ fn command_specific_age_help_matches_supported_families() {
     assert!(wso.contains("--wso QC"));
     for help in [&wso, &help_for("wsos")] {
         assert!(help.contains("two-letter province code"));
+        assert!(help.contains("British home nation"));
     }
     for value in [
         "U11",

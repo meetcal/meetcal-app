@@ -1,3 +1,5 @@
+import { ON_JUNIOR_2015 } from './wchRegionalArchive';
+
 type Part = { title: string; date: string | null; ranges: [number, number][]; menStart?: [number, number]; equivalentHashes?: string[] };
 
 const part = (first: number, last: number, title: string, date: string | null, ...otherPages: [number, number][]): Part => ({
@@ -75,7 +77,7 @@ const BOOKS = new Map<string, Part[]>([
       },
     ],
   ],
-  ['9ec86366ac6a1257db8a62eda1b32f57dc6cdfe23ec31943d78a64bb2c8ce992', [{ ...part(1, 3, '2015 Canadian Junior Championships', '2015-01-17'), menStart: [2, 7] }]],
+  [ON_JUNIOR_2015, [{ ...part(1, 3, '2015 Canadian Junior Championships', '2015-01-17'), menStart: [2, 7] }]],
   ['718eca6d378159c266e837a8e732db714c65290cba5a8fdfb09974dc7d605860', [part(2, 2, '2017 Canadian Masters Championships', '2017-05-13', [4, 4])]],
   ['5b06ae9e144ddc085de6e6b89efa3fe9681ab55a06fb14ceeb0be79e84997403', [JUNIORS]],
   ['5c04efdf83f9b04862abb5ed403de16a99949cb30295daf5c2249bae463fbbf1', [SENIORS]],

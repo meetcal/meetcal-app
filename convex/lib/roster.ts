@@ -49,7 +49,7 @@ export function isJunkMeetName(meet: string): boolean {
   return /your choice regarding cookies/i.test(meet) || /^\d+,[^,]*,\d+,/.test(meet);
 }
 
-const AGE_RANGE = { min: 5, max: 100 } as const;
+export const AGE_RANGE = { min: 5, max: 100 } as const;
 const ONE_AGE = { roster: 20, share: 0.4 } as const;
 const PLUS_CLASS_ROSTER = 50;
 

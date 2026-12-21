@@ -317,6 +317,25 @@ export async function syncWsoSources(
   return results;
 }
 
+export function regionalRecordsAction(sources: readonly WsoSource[], label: string) {
+  return internalAction({
+    args: { dryRun: v.optional(v.boolean()), only: v.optional(v.array(v.string())) },
+    handler: async (ctx, { dryRun, only }): Promise<WsoResult[]> => {
+      const selected = sources.filter((source) => !only || only.includes(source.wso));
+      if (!selected.length || (only && selected.length !== new Set(only).size)) throw new Error(`expected a supported ${label} name`);
+      const checked = selected.map(({ wso, scrape }) => ({
+        wso,
+        scrape: async () => {
+          const rows = await scrape();
+          if (rows.some((row) => row.wso !== wso) || new Set(rows.map(classKey)).size !== rows.length) throw new Error(`mixed regions or duplicate ${wso} record classes`);
+          return rows;
+        },
+      }));
+      return await syncWsoSources(checked, { budget: runBudget(), dryRun: dryRun ?? false, store: (wso, records) => replaceWso(ctx, wso, records, false) });
+    },
+  });
+}
+
 export const run = internalAction({
   args: { dryRun: v.optional(v.boolean()), only: v.optional(v.array(v.string())), allowShrink: v.optional(v.boolean()) },
   handler: async (ctx, { dryRun, only, allowShrink }): Promise<WsoResult[]> =>

@@ -26,6 +26,7 @@ import {
   type WchSource,
 } from './parse/wchListings';
 import { ON_CHALLENGES, ON_NATIONAL_PAGES, parseOnArchive, parseOnChallenges, parseWchArchive } from './parse/wchArchives';
+import { regionalArchive } from './parse/wchRegionalArchive';
 import { WCH_RECORDS_PAGE } from './parse/wchRecords';
 
 export type { ResultFile, WchSource };
@@ -99,6 +100,8 @@ async function listSource(source: WchSource, fetchText: FetchText, pause: (ms: n
       return parseNsResults(await fetchText(NS_RESULTS_CSV_URL));
     case 'masters':
       return parseMastersResults(await fetchText(MASTERS_RESULTS_URL));
+    case 'regionalArchive':
+      return regionalArchive();
     case 'national':
       return parseWchArchive(await fetchText(WCH_RECORDS_PAGE));
     case 'ontarioArchive':

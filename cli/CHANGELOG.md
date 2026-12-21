@@ -4,6 +4,10 @@
 
 ### Added
 
+- `wsos` and `wso-records` include Scotland, Wales and Northern Ireland. `records --federation BWL`
+  includes published British Masters records.
+- `search`, `progress` and `qualify` list Canadian lifters who share a name separately when their
+  published birth year and gender agree, with a `wch-` ID that `--lifter` accepts.
 - `wsos` lists Canadian provinces alongside US WSOs. `wso-records` accepts province names and
   two-letter codes and labels published thresholds as `Standard`.
 - `qualifying-totals` requests Canadian and British events by name and includes Canadian Masters

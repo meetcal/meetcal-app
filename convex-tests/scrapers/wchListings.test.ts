@@ -315,7 +315,7 @@ describe('listFiles', () => {
   const titlesAndDates = (files: ResultFile[]) => files.every(({ title, date }) => title.trim() !== '' && (date === null || /^\d{4}-\d{2}-\d{2}$/.test(date)));
 
   it('names every source', () => {
-    expect([...WCH_SOURCES].sort()).toEqual(['ab', 'bc', 'clubChallenge', 'masters', 'mb', 'national', 'ns', 'on', 'ontarioArchive', 'qc', 'sk']);
+    expect([...WCH_SOURCES].sort()).toEqual(['ab', 'bc', 'clubChallenge', 'masters', 'mb', 'national', 'ns', 'on', 'ontarioArchive', 'qc', 'regionalArchive', 'sk']);
   });
 
   it('reads BC meet pages one at a time, pausing before each, and lists a file shared by two pages once', async () => {
