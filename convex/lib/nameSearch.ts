@@ -117,9 +117,13 @@ async function shownNames(ctx: QueryCtx, names: readonly string[], limit: number
   return kept;
 }
 
-export async function suggestedNames(ctx: QueryCtx, query: string, shown: FederationFilter): Promise<string[]> {
-  const candidates = searchDirectory(await searchText(ctx, query), query, SUGGESTION_CANDIDATES);
+export async function suggestionsFromDirectory(ctx: QueryCtx, text: string, query: string, shown: FederationFilter): Promise<string[]> {
+  const candidates = searchDirectory(text, query, SUGGESTION_CANDIDATES);
   return await shownNames(ctx, candidates, MAX_SEARCH_SUGGESTIONS, shown);
+}
+
+export async function suggestedNames(ctx: QueryCtx, query: string, shown: FederationFilter): Promise<string[]> {
+  return await suggestionsFromDirectory(ctx, await searchText(ctx, query), query, shown);
 }
 
 export async function readShownHistories(ctx: QueryCtx, keys: readonly string[], shown: FederationFilter): Promise<Histories> {

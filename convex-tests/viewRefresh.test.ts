@@ -3,6 +3,7 @@ import * as meetNames from '../convex/meetNames';
 import * as views from '../convex/views';
 import { LEGACY_SEARCH_SHARD_SIZES_VIEWS, MEET_INDEX_VIEW, meetKey, natKey, RESULT_NAMES_VIEW, SEARCH_SHARD_SIZES_VIEW, searchShardKey } from '../convex/lib/viewKeys';
 import { search } from '../convex/results';
+import { live } from '../convex/parity';
 import { jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeView } from '../convex/lib/views';
 import { fakeDb, handlerOf } from './fakeDb';
 import { itemAt } from '../convex/lib/json';
@@ -402,6 +403,21 @@ describe('search suggestions for a caller that asks for one hidden federation', 
     expect(await suggestions()).toEqual(['Ann Lee']);
     expect(await suggestions(['BWL'])).toEqual(['Ann Lee', 'Ann Leeds']);
     expect(await suggestions(['WCH'])).toEqual(['Ann Lee', 'Ann Leeming']);
+  });
+
+  it('checks search shards against the full directory with the same federation selection', async () => {
+    const h = harness(RESULTS, builders());
+    await writeView(h.ctx as never, RESULT_NAMES_VIEW, textChunks(LIFTERS.map(([name]) => name).join('\n')), [], { text: true });
+    const full = async (includeFederations?: string[]) =>
+      handlerOf(live)(h.ctx, { endpoint: 'searchSuggestions', args: { query: 'An', includeFederations } });
+    const answer = (suggestions: string[]) => JSON.stringify({ matched_name: null, suggestions, results: [], truncated: false });
+    expect(await full()).toBe(answer(['Ann Lee']));
+    expect(await full(['WCH'])).toBe(answer(['Ann Lee', 'Ann Leeming']));
+    expect(await full(['WCH', 'BWL'])).toBe(answer(['Ann Lee', 'Ann Leeds', 'Ann Leeming']));
+    await writeView(h.ctx as never, searchShardKey('an'), textChunks('Ann Leeds'), [], { text: true });
+    await writeView(h.ctx as never, SEARCH_SHARD_SIZES_VIEW, jsonChunks([['an', 1]]), []);
+    expect(await handlerOf(search)(h.ctx, { query: 'An' })).toMatchObject({ suggestions: [] });
+    expect(await full()).toBe(answer(['Ann Lee']));
   });
 });
 

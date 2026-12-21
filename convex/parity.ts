@@ -16,7 +16,8 @@ import {
   meetByName,
   toApiMeet,
 } from './lib/meetData';
-import { directoryNames, searchDirectory } from './lib/directory';
+import { directoryNames } from './lib/directory';
+import { suggestionsFromDirectory } from './lib/nameSearch';
 import { distinctNameKeys } from './lib/names';
 import { parseViewKey, RESULT_NAMES_VIEW, viewDependencies } from './lib/viewKeys';
 import { joinJsonChunks, readViewTextAnyAge } from './lib/views';
@@ -37,7 +38,7 @@ import { qualifyingTotalCategories, recordCategories, sameFilterValue } from './
 import { compareBytes } from './lib/sort';
 import { liveAthletesJson, livePackageJson, liveSessionsJson } from './meets';
 import { answerBests, answerByNames, answerRecent } from './results';
-import { everyFederation, isShownByDefault } from './lib/federations';
+import { everyFederation, filterFor, HIDDEN_FEDERATIONS, isShownByDefault } from './lib/federations';
 
 export const live = internalQuery({
   args: { endpoint: v.string(), args: v.any() },
@@ -48,7 +49,8 @@ export const live = internalQuery({
         return JSON.stringify(await computeScheduleRows(ctx, a.meet));
       case 'searchSuggestions': {
         const text = (await readViewTextAnyAge(ctx, RESULT_NAMES_VIEW)) ?? '';
-        return JSON.stringify({ matched_name: null, suggestions: searchDirectory(text, a.query, 8), results: [], truncated: false });
+        const suggestions = await suggestionsFromDirectory(ctx, text, a.query, filterFor(a.includeFederations));
+        return JSON.stringify({ matched_name: null, suggestions, results: [], truncated: false });
       }
       case 'athletes':
         return await liveAthletesJson(ctx, a.meet);
@@ -292,6 +294,8 @@ export const run = internalAction({
     for (const query of queries) {
       if (query.trim().length === 0) continue;
       await compare(`search ${JSON.stringify(query)}`, ctx.runQuery(api.results.search, { query }), 'searchSuggestions', { query });
+      const inclusive = { query, includeFederations: [...HIDDEN_FEDERATIONS] };
+      await compare(`search with all federations ${JSON.stringify(query)}`, ctx.runQuery(api.results.search, inclusive), 'searchSuggestions', inclusive);
     }
     return { checks, mismatches: mismatches.slice(0, 50) };
   },
