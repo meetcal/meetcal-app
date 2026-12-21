@@ -151,6 +151,16 @@ describe('current provincial record publications', () => {
     expect(() => parseQcMasters([{ name: 'Archive', rows }])).toThrow('missing Québec');
   });
 
+  it('keeps the day of a timed Québec record and omits a year with no month or day', () => {
+    const rows = [
+      ['QCM', 'Québec', 'M30', 'Hommes', '110', 'ARRACHÉ', 72, 'SMITH Jo', 'AAA', 46000.875],
+      ['QCM', 'Québec', 'W35', 'Femmes', '77', 'TOTAL', 175, 'LEE Kim', 'AAA', 2025],
+    ];
+    const [timed, yearOnly] = parseQcMasters([{ name: 'Records', rows }]);
+    expect(timed?.snatchBy).toMatchObject({ name: 'Jo SMITH', date: '2025-12-09' });
+    expect(yearOnly?.totalBy).toEqual({ name: 'Kim LEE' });
+  });
+
   it('reads Manitoba classes across page breaks, taking the class from the middle lift', () => {
     const group = [
       line('Snatch Pat Lee 62 Senior Club 26-Sept-2026'),

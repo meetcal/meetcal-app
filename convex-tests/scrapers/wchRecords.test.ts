@@ -86,6 +86,8 @@ describe('Weightlifting Canada national records workbook', () => {
     expect(find(records, 'Senior', 'Women', '58kg')?.snatchBy).toEqual({ name: 'Ann-Sophie Taschereau', date: '2025-12-06' });
     expect(find(records, 'Junior', 'Men', '71kg')?.snatchBy).toEqual({ name: 'Nicolay Varbanov' });
     expect(wchRecordDate(43240)).toBe('2018-05-20');
+    expect(wchRecordDate(46000.875)).toBe('2025-12-09');
+    for (const invalid of [2025, 99999, 20250420, Infinity, NaN]) expect(wchRecordDate(invalid)).toBeUndefined();
     expect(wchRecordDate(' 2012-03-31 ')).toBe('2012-03-31');
     expect(wchRecordDate('2018-20-01')).toBeUndefined();
     expect(wchRecordDate('2023-02-29')).toBeUndefined();

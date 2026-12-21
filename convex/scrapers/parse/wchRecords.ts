@@ -4,10 +4,10 @@ import type { SourceFailure } from '../../lib/cronAlerts';
 import type { Cell, Sheet } from '../../lib/xlsx';
 import { isValidIsoDate } from '../../lib/validation';
 import { WCH_FEDERATION } from '../../lib/wch';
-import { excelDate } from '../lib/xlsxRead';
 import { parseHtml } from '../lib/html';
 import { recordHolder, type RecordHolder } from './holder';
 import { formatWeightClass } from './records';
+import { documentDay } from './wchDates';
 
 export const WCH_RECORDS_PAGE = 'https://weightliftingcanada.ca/events-results/';
 export const WCH_RECORDS_MEDIA_API =
@@ -65,7 +65,7 @@ export function newestRecordsWorkbook(payload: unknown): string {
 }
 
 export function wchRecordDate(cell: Cell | undefined): string | undefined {
-  if (typeof cell === 'number') return cell > 0 ? excelDate(cell) : undefined;
+  if (typeof cell === 'number') return documentDay(String(cell), null, true) ?? undefined;
   const text = squash(cell ?? '');
   return isValidIsoDate(text) ? text : undefined;
 }
