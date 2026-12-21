@@ -169,9 +169,10 @@ export const wchFileContext = internalQuery({
     const sameBytes = await filesWithHash(ctx, contentHash);
     const previous = await ledgerEntry(ctx, url);
     const replay = replaysResults(previous, contentHash);
-    const mirrorOf = replay ? null : (sameBytes.find((file) => file.url !== url && file.status === 'stored')?.url ?? null);
     const sourceFile = await storedEdition(ctx, contentHash, identity, sameBytes);
     const correction = verifiedCorrection(sourceFile ?? previous, contentHash, identity);
+    const correcting = sourceFile && correction && (sourceFile.meet !== correction.meet || sourceFile.date !== correction.date);
+    const mirrorOf = replay || correcting ? null : (sameBytes.find((file) => file.url !== url && file.status === 'stored')?.url ?? null);
     const matched = window === null || mirrorOf || correction ? null : await eventOfLifters(ctx, sample, window.from, window.to);
     const known = correction ?? (await datedMatch(ctx, matched, identity, contentHash));
     const sibling = !known && !mirrorOf && identity && !verifiedEdition(contentHash) ? await eventOfSiblings(ctx, url, identity.eventId) : null;

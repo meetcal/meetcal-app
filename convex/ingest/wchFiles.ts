@@ -1,9 +1,9 @@
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { readAll } from '../lib/boundedRead';
-import { publishedEdition, verifiedEdition } from '../scrapers/parse/wchEditions';
+import { publishedEdition, verifiedEdition, type Edition } from '../scrapers/parse/wchEditions';
 
-const WCH_FILES_OF_ONE_KEY_MAX = 50;
+export const WCH_FILES_OF_ONE_KEY_MAX = 50;
 
 export async function filesOfEvent(ctx: QueryCtx, eventId: string): Promise<Doc<'wch_result_files'>[]> {
   return await readAll(
@@ -21,13 +21,23 @@ export function filesWithHash(ctx: QueryCtx, contentHash: string) {
   );
 }
 
-export async function filesOfEdition(ctx: QueryCtx, edition: { hashes: readonly string[] }, known?: { contentHash: string; files: Doc<'wch_result_files'>[] }) {
-  const files: Doc<'wch_result_files'>[] = [];
+export async function filesOfEdition(ctx: QueryCtx, edition: Edition, known?: { contentHash: string; files: Doc<'wch_result_files'>[] }) {
+  const files = await readAll(
+    ctx.db.query('wch_result_files').withIndex('by_meet_and_date', (q) => q.eq('meet', edition.title).eq('date', edition.date)),
+    WCH_FILES_OF_ONE_KEY_MAX,
+    'Weightlifting Canada result files of one published meet',
+  );
   for (const hash of edition.hashes) {
     const sources = hash === known?.contentHash ? known.files : await filesWithHash(ctx, hash);
-    for (const source of sources) if (source.eventId && (source.status === 'stored' || source.results.length)) files.push(source);
+    files.push(...sources);
   }
-  return files;
+  const retained = files.filter((source) => source.eventId && (source.status === 'stored' || source.results.length));
+  const unique = new Map(retained.map((source) => [source._id, source]));
+  for (const file of unique.values()) {
+    const official = file.contentHash && verifiedEdition(file.contentHash);
+    if (official && official !== edition) throw new Error('conflicting verified Canadian editions share an event');
+  }
+  return [...unique.values()];
 }
 
 export async function storedEdition(ctx: QueryCtx, contentHash: string, identity: { meet: string | null; date: string | null } | null, sameBytes?: Doc<'wch_result_files'>[]) {

@@ -550,7 +550,7 @@ export const WCH_EDITIONS: DatedEdition[] = [
   ),
 ];
 
-type Edition = Pick<DatedEdition, 'title' | 'date' | 'hashes'>;
+export type Edition = Pick<DatedEdition, 'title' | 'date' | 'hashes'>;
 
 const editionsByHash = new Map<string, Edition>();
 const editionsByMeet = new Map<string, Edition>();

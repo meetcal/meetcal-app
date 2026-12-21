@@ -1,4 +1,5 @@
 import { removeWchResultCopies, settleWchResultFile, wchFileContext, wchResultFiles } from '../convex/ingest';
+import { WCH_FILES_OF_ONE_KEY_MAX } from '../convex/ingest/wchFiles';
 import {
   displayName,
   fileFormat,
@@ -307,11 +308,11 @@ describe('Canadian result repairs', () => {
     }
   });
 
-  it.each(['failed', 'unreadable'])('finds the original results of a single verified sheet when the old URL is %s', async (status) => {
+  it.each(['stored', 'failed', 'unreadable'])('finds the original results of a single verified sheet when the old URL is %s', async (status) => {
     const { title: meet, date, hashes } = ALBERTA_2005;
     expect(hashes).toHaveLength(1);
     const contentHash = hashes[0] ?? '';
-    const old = { meet: 'Alberta Provincials', date, eventId: wchEventId('Alberta Provincials', date) };
+    const old = { meet: 'Alberta Provincials', date: '2005-01-01', eventId: wchEventId('Alberta Provincials', '2005-01-01') };
     const identity = { meet, date, eventId: wchEventId(meet, date) };
     const event = { ...identity, eventId: old.eventId };
     const prior = { ...file, ...old, status, contentHash };
@@ -323,6 +324,7 @@ describe('Canadian result repairs', () => {
     await settle({ db }, { file: { ...replacement, ...event }, rows: [{ ...input, ...event }] });
     expect(docs('lifting_results')).toEqual([{ ...initial[0], ...event }]);
     expect(rows('wch_result_files')).toMatchObject([{ ...event, status }, { ...event, status: 'stored' }]);
+    expect(await context({ db }, ask({ url: 'third', contentHash, identity }))).toEqual({ event: null, mirrorOf: expect.any(String), refusal: null });
   });
 
   it('retains a unique result when a retitled file becomes a mirror, including on the next read', async () => {
@@ -383,6 +385,43 @@ describe('Canadian result repairs', () => {
     const contentHash = 'changed';
     expect((await context({ db }, ask({ url: URL_A, identity, contentHash, results: file.results }))).event).toEqual({ ...identity, eventId: EVENT });
     await expect(settle({ db }, { file: { ...file, ...identity, contentHash }, rows: [{ ...input, ...identity }] })).rejects.toThrow('wrong event');
+  });
+
+  it('keeps the retained ID when a revision replaces the last registered hash before the next companion appears', async () => {
+    const edition = verifiedEdition(juniors);
+    if (!edition) throw new Error('missing Junior championships');
+    const { title: meet, date } = edition;
+    const identity = { meet, date, eventId: wchEventId(meet, date) };
+    const event = { ...identity, eventId: wchEventId('2019 JR Nationals', date) };
+    const prior = { ...file, ...event, contentHash: juniors };
+    const { db, rows, docs } = fakeDb({ lifting_results: [{ ...complete, ...event }], wch_result_files: [prior] });
+    const initial = docs('lifting_results');
+    await settle({ db }, { file: { ...prior, contentHash: 'revised' }, rows: [{ ...complete, ...event }] });
+    expect(rows('wch_result_files')).toMatchObject([{ ...event, contentHash: 'revised' }]);
+    for (const contentHash of [edition.hashes[1] ?? '', 'other-revision']) {
+      const companion = { ...file, url: URL_B, contentHash };
+      const question = ask({ identity, contentHash, results: file.results });
+      expect(await context({ db }, question)).toEqual({ event, mirrorOf: null, refusal: null });
+      await expect(settle({ db }, { file: { ...companion, ...identity }, rows: [{ ...input, ...identity }] })).rejects.toThrow('wrong event');
+      const ambiguous = fakeDb({ wch_result_files: [{ ...prior, contentHash: 'revised' }, { ...companion, ...identity, contentHash: 'unregistered' }] });
+      await expect(context({ db: ambiguous.db }, question)).rejects.toThrow('multiple Canadian event IDs');
+    }
+    await settle({ db }, { file: { ...prior, url: URL_B, contentHash: edition.hashes[1] }, rows: [{ ...input, ...event }] });
+    expect(docs('lifting_results')).toEqual(initial);
+    expect(rows('wch_result_files')).toMatchObject([event, event]);
+  });
+
+  it('bounds an exact title and date lookup and rejects a different verified competition under that title', async () => {
+    const edition = verifiedEdition(juniors);
+    if (!edition) throw new Error('missing Junior championships');
+    const { title: meet, date } = edition;
+    const identity = { meet, date, eventId: wchEventId(meet, date) };
+    const question = ask({ identity, contentHash: juniors });
+    const entries = names(WCH_FILES_OF_ONE_KEY_MAX).map((url) => ({ ...file, ...identity, url, contentHash: url }));
+    expect((await context({ db: fakeDb({ wch_result_files: entries }).db }, question)).event).toEqual(identity);
+    const additional = { ...file, ...identity, contentHash: westerns };
+    await expect(context({ db: fakeDb({ wch_result_files: [...entries, additional] }).db }, question)).rejects.toThrow('bounded');
+    await expect(context({ db: fakeDb({ wch_result_files: [additional] }).db }, question)).rejects.toThrow('conflicting verified Canadian editions');
   });
 
   it('refuses to settle across two existing IDs of a verified edition, even when a replay is guarded', async () => {
