@@ -536,7 +536,8 @@ Options:
 
 Search qualifying totals for an age group, gender, and event. An event that also sets an
 invitation total, as British Weightlifting's English Age Group Championships do, shows it beside
-the qualifying total.
+the qualifying total. When multiple federations use the same event name for the selected
+age group and gender, the Federation column identifies each total.
 
 ```sh
 meetcal qualifying-totals --age Junior --gender Men --event Nationals

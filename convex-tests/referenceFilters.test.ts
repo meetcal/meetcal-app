@@ -145,6 +145,33 @@ describe('record categories', () => {
 });
 
 describe('qualifying totals filtered on the server', () => {
+  it('keeps same-name events inside the requested federations in cached and live answers', async () => {
+    const event = 'Shared Open';
+    const row = total(event, 'Women', 'Senior', '61', 91);
+    const seed = {
+      qualifying_totals: [
+        row,
+        { ...row, federation: 'WCH', qualifyingTotal: 87 },
+        { ...row, federation: 'BWL', qualifyingTotal: 99 },
+        { ...row, federation: 'WCH', eventName: 'Canadian Open' },
+      ],
+    };
+    for (const { db } of [fakeDb(seed), await built(seed)]) {
+      const read = (args: Record<string, unknown>) => ask(qualifyingTotals, db, { event, ...args });
+      const visible = await read({});
+      expect(rowsOf(visible).map((item) => item.qualifying_total)).toEqual([91]);
+      expect(await read({ includeFederations: ['USAW'] })).toEqual(visible);
+      expect(rowsOf(await read({ event: 'Canadian Open' }))).toEqual([]);
+      const canadian = await read({ includeFederations: ['wch'], ifNoneMatch: visible.etag });
+      expect(rowsOf(canadian).map((item) => item.qualifying_total)).toEqual([91, 87]);
+      expect(await read({ ifNoneMatch: canadian.etag })).toEqual(visible);
+      expect(await read({ includeFederations: ['WCH'], ifNoneMatch: canadian.etag })).toEqual({ etag: canadian.etag });
+      const british = await read({ includeFederations: ['BWL'], gender: 'f', ageCategory: 'senior' });
+      expect(rowsOf(british).map((item) => item.qualifying_total)).toEqual([91, 99]);
+      expect(rowsOf(await read({ federation: 'wch', includeFederations: ['BWL'] })).map((item) => item.qualifying_total)).toEqual([87]);
+    }
+  });
+
   it('answers exactly the whole table without a filter', async () => {
     const live = fakeDb({ qualifying_totals: TOTALS });
     const whole = JSON.stringify(await computeQualifyingTotals({ db: live.db } as never));

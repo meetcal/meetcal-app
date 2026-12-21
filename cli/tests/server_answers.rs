@@ -209,9 +209,13 @@ fn qualifying_totals_matching_nothing_name_the_values_from_the_categories() {
     let bodies = request_bodies(&requests);
     assert_eq!(
         bodies[0]["args"],
-        json!({"event": "2027 Worlds", "ageCategory": "Junior", "gender": "Men"})
+        json!({"event": "2027 Worlds", "ageCategory": "Junior", "gender": "Men", "includeFederations": ["BWL", "WCH"]})
     );
     assert_eq!(bodies[1]["path"], "reference:qualifyingTotalCategories");
+    assert_eq!(
+        bodies[1]["args"]["includeFederations"],
+        bodies[0]["args"]["includeFederations"]
+    );
 }
 
 #[test]

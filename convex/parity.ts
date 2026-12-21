@@ -71,7 +71,7 @@ export const live = internalQuery({
       case 'recordCategories':
         return JSON.stringify(recordCategories(await computeRecords(ctx)));
       case 'qualifyingTotalsOfEvent':
-        return JSON.stringify((await computeQualifyingTotals(ctx, everyFederation)).filter((row) => sameFilterValue(row.event_name, a.event)));
+        return JSON.stringify((await computeQualifyingTotals(ctx)).filter((row) => sameFilterValue(row.event_name, a.event)));
       case 'qualifyingTotalCategories':
         return JSON.stringify(qualifyingTotalCategories(await computeQualifyingTotals(ctx)));
       case 'standards':
