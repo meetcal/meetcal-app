@@ -450,6 +450,7 @@ export default defineSchema({
   wch_result_files: defineTable(wchResultFileFields)
     .index('by_url', ['url'])
     .index('by_eventId', ['eventId'])
+    .index('by_meet_and_date', ['meet', 'date'])
     .index('by_contentHash', ['contentHash']),
 
   entry_targets: defineTable({

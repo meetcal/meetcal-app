@@ -1,7 +1,11 @@
 import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
 import { internal } from '../../convex/_generated/api';
+import { wchEditionDigest } from '../../convex/ingest/wchEditionRepair';
+import { itemAt } from '../../convex/lib/json';
+import { normalizeName } from '../../convex/lib/names';
 import { WCH_FEDERATION, wchEventId } from '../../convex/lib/wch';
+import { WCH_EDITIONS } from '../../convex/scrapers/parse/wchEditions';
 import { historyMismatches } from './viewOracle';
 import { chaosBackend } from './world';
 
@@ -11,6 +15,8 @@ const eventId = wchEventId(meet, date);
 const url = 'https://example.org/open.pdf';
 const contentHash = 'original';
 const age = "Junior Women's 58kg";
+
+const bestSeries = fc.array(fc.integer({ min: 35, max: 85 }), { minLength: 1, maxLength: 8 });
 
 function result(name: string, best: number) {
   return {
@@ -36,7 +42,7 @@ function result(name: string, best: number) {
 
 it('revalidates every pair after a preview, rolls back stale batches and keeps the original IDs and histories on retry', async () => {
   await fc.assert(
-    fc.asyncProperty(fc.array(fc.integer({ min: 35, max: 85 }), { minLength: 1, maxLength: 8 }), fc.nat(), async (bests, changed) => {
+    fc.asyncProperty(bestSeries, fc.nat(), async (bests, changed) => {
       const t = chaosBackend();
       const athletes = bests.map((best, index) => {
         const first = 'Alex' + String.fromCharCode(65 + index);
@@ -75,6 +81,55 @@ it('revalidates every pair after a preview, rolls back stale batches and keeps t
       expect(after.refs).toEqual(pairs.map((entry) => ({ name: entry.keepName, age })));
       expect(await historyMismatches(t)).toEqual([]);
       await expect(t.mutation(remove, { files, dryRun: false })).rejects.toThrow('no longer match');
+      expect(await snapshot()).toEqual(after);
+    }),
+  );
+});
+
+it('rechecks the whole edition after a stale preview, keeping original IDs and histories in either file order', async () => {
+  const editionsWithTwoFiles = WCH_EDITIONS.filter((edition) => edition.hashes.length === 2);
+  await fc.assert(
+    fc.asyncProperty(bestSeries, fc.nat(), fc.boolean(), async (bests, pick, reverse) => {
+      const t = chaosBackend();
+      const edition = itemAt(editionsWithTwoFiles, pick % editionsWithTwoFiles.length);
+      const keepEventId = wchEventId(meet, edition.date);
+      const removeEventId = wchEventId(edition.title, edition.date);
+      const editions = [{ keepEventId, removeEventId, expectedCount: bests.length }];
+      const original = bests.map((best, index) => {
+        const name = 'Athlete ' + index;
+        return { ...result(name, best), nameKey: normalizeName(name), eventId: keepEventId, date: edition.date, wchProvince: 'Ontario' };
+      });
+      const refs = original.map(({ name }) => ({ name, age }));
+      const source = { source: 'on', date: edition.date, status: 'stored' as const, results: refs, firstSeenAt: 1, checkedAt: 1, attempts: 0 };
+      const hashes = reverse ? [...edition.hashes].reverse() : edition.hashes;
+      await t.run(async ({ db }) => {
+        for (const row of original) await db.insert('lifting_results', { ...row, bodyWeight: undefined });
+        await db.insert('wch_result_files', { ...source, meet, eventId: keepEventId, url, contentHash: itemAt(hashes, 0) });
+        for (const row of [...original].reverse()) {
+          await db.insert('lifting_results', { ...row, wchProvince: undefined, eventId: removeEventId, meet: edition.title });
+        }
+        await db.insert('wch_result_files', { ...source, meet: edition.title, eventId: removeEventId, url: url + '?book', contentHash: itemAt(hashes, 1) });
+      });
+      const snapshot = () => t.run(async ({ db }) => ({
+        rows: await db.query('lifting_results').take(bests.length * 2 + 1),
+        files: await db.query('wch_result_files').take(3),
+      }));
+      const before = await snapshot();
+      const reconcile = internal.ingest.reconcileWchEditions;
+      const preview = { editions, expectedDigest: await wchEditionDigest(editions, before.files, before.rows), dryRun: true };
+      await expect(t.mutation(reconcile, preview)).resolves.toMatchObject({ verified: bests.length, deleted: 0 });
+      expect(await snapshot()).toEqual(before);
+      await t.run(({ db }) => db.patch(itemAt(before.files, pick % 2)._id, { checkedAt: 2 }));
+      const changed = await snapshot();
+      await expect(t.mutation(reconcile, { ...preview, dryRun: false })).rejects.toThrow('changed since backup');
+      expect(await snapshot()).toEqual(changed);
+      const approved = { editions, expectedDigest: await wchEditionDigest(editions, changed.files, changed.rows), dryRun: false };
+      await expect(t.mutation(reconcile, approved)).resolves.toMatchObject({ deleted: bests.length, weighIns: bests.length });
+      const after = await snapshot();
+      expect(after.rows).toEqual(before.rows.slice(0, bests.length).map((row) => ({ ...row, meet: edition.title, bodyWeight: 57.6 })));
+      expect(after.files).toEqual(changed.files.map((file) => ({ ...file, meet: edition.title, eventId: keepEventId })));
+      expect(await historyMismatches(t)).toEqual([]);
+      await expect(t.mutation(reconcile, approved)).rejects.toThrow('one verified Canadian edition');
       expect(await snapshot()).toEqual(after);
     }),
   );

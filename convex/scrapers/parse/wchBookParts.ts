@@ -1,4 +1,4 @@
-type Part = { title: string; date: string | null; ranges: [number, number][]; menStart?: [number, number] };
+type Part = { title: string; date: string | null; ranges: [number, number][]; menStart?: [number, number]; equivalentHashes?: string[] };
 
 const part = (first: number, last: number, title: string, date: string | null, ...otherPages: [number, number][]): Part => ({
   title,
@@ -23,7 +23,7 @@ const BOOKS = new Map<string, Part[]>([
   [
     'ad57759a9584f72b7e2adba737008d1014539c7411c21d0c0ac436d3014e70ae',
     [
-      part(1, 4, '2019 Canadian Junior Championships', '2019-01-19'),
+      { ...part(1, 4, '2019 Canadian Junior Championships', '2019-01-19'), equivalentHashes: ['b52dd99f8509771ff351c523e69f69690757bbbb29bb54fdc7065694524f4b78'] },
       part(6, 7, '2019 Hokkaido Cup', '2019-01-26'),
       part(8, 8, '2019 Gordon Kay Masters', '2019-02-09'),
       part(9, 10, '2019 Peak Power Cup', '2019-03-23'),
@@ -50,7 +50,10 @@ const BOOKS = new Map<string, Part[]>([
       part(17, 17, '2018 Hokkaido Cup', '2018-01-27'),
       part(18, 18, '2018 Gordon Kay Masters', '2018-02-10'),
       part(19, 19, '2018 Peak Power Open', '2018-03-03'),
-      part(20, 21, '2018 Western Canadian Weightlifting Championships', '2018-03-24'),
+      {
+        ...part(20, 21, '2018 Western Canadian Weightlifting Championships', '2018-03-24'),
+        equivalentHashes: ['0d97d158a1d600d2703547e42faab3fbde1582880d41111971fc8b6c79bab51d', 'c44975f29c024da85b9b877a906032517062f4cffa8d193c6a4c7a64875e806f'],
+      },
       part(55, 56, '2018 Farm Strong Open', '2018-04-14'),
       part(57, 57, '2018 Edmonton High Schools', '2018-04-18'),
       part(58, 65, '2018 Canadian Senior Championships', '2018-05-20'),

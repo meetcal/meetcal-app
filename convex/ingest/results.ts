@@ -99,7 +99,7 @@ type IncomingResult = Infer<typeof liftingResult>;
 
 const ATTEMPT_NUMBERS = [1, 2, 3] as const;
 
-type CanadianReplay = { snatchRanks: ReadonlyMap<string, number> };
+type CanadianReplay = { snatchRanks: ReadonlyMap<string, number>; guardedKeys?: ReadonlySet<string> };
 
 export function cjWasSnatchRank(row: ResultIdentity & { cj1?: number }, ranks?: ReadonlyMap<string, number>): boolean {
   return row.cj1 !== undefined && ranks?.get(resultKey(row)) === Math.abs(row.cj1);
@@ -116,7 +116,7 @@ function verifiedWeight(previous: number | undefined, incoming: number | undefin
 
 function keepVerifiedLifts(incoming: IncomingResult, previous: Doc<'lifting_results'>, replay?: CanadianReplay): IncomingResult {
   const plausible = isPlausibleResult(previous);
-  const guarded = !!replay && plausible;
+  const guarded = !!replay && plausible && (!replay.guardedKeys || replay.guardedKeys.has(resultKey(incoming)));
   const { province, born, conflict } = sharedAffiliation([previous, incoming]);
   const result: IncomingResult = {
     ...incoming,
@@ -188,31 +188,33 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], all
     return { byKey, key, matches: canadian };
   };
   const prepared = [];
-  if (!allowShrink) {
-    const updates = [];
-    for (const row of rows) {
-      const { matches } = await storedUnder(row);
-      const stored = matches.length ? pickStored(matches, row.name) : null;
-      const next = stored && row.federation === WCH_FEDERATION ? keepVerifiedLifts(row, stored, replay) : row;
-      if (stored) {
-        const removedRank = row.federation === WCH_FEDERATION && next.cj1 === undefined && cjWasSnatchRank(stored, replay?.snatchRanks);
-        updates.push({ stored: removedRank ? { ...stored, cj1: undefined } : stored, next });
-      }
-      prepared.push(next);
+  const updates = [];
+  for (const row of rows) {
+    if (allowShrink && !replay?.guardedKeys?.has(resultKey(row))) {
+      prepared.push(row);
+      continue;
     }
-    const emptied = clearedColumns(updates);
-    if (emptied.length) {
-      throw new Error(
-        `refusing to clear ${emptied.join(', ')} on most of ${updates.length} stored results (a source column renamed?). ` +
-          `If the source really cleared them, rerun its sync with '{"allowShrink":true}'`,
-      );
+    const { matches } = await storedUnder(row);
+    const stored = matches.length ? pickStored(matches, row.name) : null;
+    const next = stored && row.federation === WCH_FEDERATION ? keepVerifiedLifts(row, stored, replay) : row;
+    if (stored && !allowShrink) {
+      const removedRank = row.federation === WCH_FEDERATION && next.cj1 === undefined && cjWasSnatchRank(stored, replay?.snatchRanks);
+      updates.push({ stored: removedRank ? { ...stored, cj1: undefined } : stored, next });
     }
+    prepared.push(next);
+  }
+  const emptied = clearedColumns(updates);
+  if (emptied.length) {
+    throw new Error(
+      `refusing to clear ${emptied.join(', ')} on most of ${updates.length} stored results (a source column renamed?). ` +
+        `If the source really cleared them, rerun its sync with '{"allowShrink":true}'`,
+    );
   }
   let inserted = 0;
   let updated = 0;
   let unchanged = 0;
   let duplicates = 0;
-  for (const row of allowShrink ? rows : prepared) {
+  for (const row of prepared) {
     const { legacyId: _legacy, nameKey: _key, ...fields } = row;
     const doc = {
       ...fields,
@@ -262,8 +264,7 @@ function sameValues(a: Record<string, unknown>, b: Record<string, unknown>): boo
   return true;
 }
 
-export async function deleteResultRows(ctx: MutationCtx, rows: readonly Doc<'lifting_results'>[]): Promise<number> {
-  const hints: WriteHint[] = [];
+export async function deleteResultRows(ctx: MutationCtx, rows: readonly Doc<'lifting_results'>[], hints: WriteHint[] = []): Promise<number> {
   for (const row of rows) {
     hints.push(...resultHints(row));
     await ctx.db.delete(row._id);

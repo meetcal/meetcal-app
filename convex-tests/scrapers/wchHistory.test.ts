@@ -423,6 +423,19 @@ describe('historical WCH results', () => {
     expect(pdfCells({ text: '132 (136)', x: 540, end: 592 })).toHaveLength(1);
   });
 
+  it('keeps a number followed by a separate dash in its attempt column without inventing the third attempt', () => {
+    const columns = [52, 115, 212, 302, 350, 403, 431, 459, 488, 521, 540, 568, 600, 631, 664, 687];
+    const header = tableLine(columns, ['Lot', 'Last Name', 'First Name', 'Cat.', 'B.W.', 1, 2, 3, 'Max', 'Rank', 1, 2, 3, 'Max', 'Rank', 'Total']);
+    const row = [
+      ...tableLine(columns, [3, 'Lee', 'Eve', 'F 71', 70.5, 78]),
+      ...pdfCells({ text: '80 -', x: 431, end: 469 }),
+      ...tableLine(columns.slice(8), [80, 1, 97, 98, 100, 100, 1, 180]),
+    ];
+    expect(owlcmsResults([header, row], 18).results[0]).toMatchObject({ snatch1: 78, snatch2: 80, snatch3: null, snatchBest: 80, cjBest: 100, total: 180 });
+    expect(pdfCells({ text: '-51 -', x: 100, end: 140 }).map((cell) => cell.text)).toEqual(['-51', '-']);
+    expect(pdfCells({ text: '80-85', x: 100, end: 140 })).toHaveLength(1);
+  });
+
   it('does not append a division or gender to the name, or count an open-ended Masters band twice', () => {
     const header = ['Div', 'Lot', 'Surname', 'Firstname', 'Cat', 'BWT', 'Club', 'Snatch', 'Best CJ', 'Total'];
     const results = rows([

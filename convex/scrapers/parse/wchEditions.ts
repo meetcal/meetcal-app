@@ -550,20 +550,36 @@ export const WCH_EDITIONS: DatedEdition[] = [
   ),
 ];
 
-type Edition = Pick<DatedEdition, 'title' | 'date'>;
+export type Edition = Pick<DatedEdition, 'title' | 'date' | 'hashes'>;
 
-const editionsByHash = new Map<string, Edition>(WCH_EDITIONS.flatMap((entry) => entry.hashes.map((hash) => [hash, entry] as const)));
+const editionsByHash = new Map<string, Edition>();
+const editionsByMeet = new Map<string, Edition>();
+const meetKey = (title: string, date: string) => JSON.stringify([date, title]);
+export const publishedEdition = (title: string, date: string) => editionsByMeet.get(meetKey(title, date));
 
-function addParts(hash: string, parts: Iterable<{ title: string; date: string | null; suffix: string }>) {
-  for (const { title, date, suffix } of parts) {
-    if (!date) continue;
-    const key = hash + suffix;
-    const existing = editionsByHash.get(key);
-    if (existing && (existing.date !== date || existing.title !== title)) throw new Error('conflicting Canadian competition metadata');
-    editionsByHash.set(key, { title, date });
+function register(entry: Edition) {
+  const previousMeet = publishedEdition(entry.title, entry.date);
+  if (previousMeet && previousMeet !== entry) throw new Error('ambiguous Canadian competition metadata');
+  editionsByMeet.set(meetKey(entry.title, entry.date), entry);
+  for (const hash of entry.hashes) {
+    const previous = editionsByHash.get(hash);
+    if (previous && previous !== entry) throw new Error('ambiguous Canadian result book section');
+    editionsByHash.set(hash, entry);
   }
 }
 
+function addParts(hash: string, parts: Iterable<{ title: string; date: string | null; suffix: string; equivalentHashes?: string[] }>) {
+  for (const { title, date, suffix, equivalentHashes = [] } of parts) {
+    if (!date) continue;
+    const section = hash + suffix;
+    const entry = publishedEdition(title, date) ?? editionsByHash.get(section) ?? { title, date, hashes: [] };
+    if (entry.date !== date || entry.title !== title) throw new Error('conflicting Canadian competition metadata');
+    for (const member of [section, ...equivalentHashes]) if (!entry.hashes.includes(member)) entry.hashes.push(member);
+    register(entry);
+  }
+}
+
+for (const entry of WCH_EDITIONS) register(entry);
 for (const [hash, parts] of WCH_BOOKS) addParts(hash, parts);
 addParts(ALBERTA_WORKBOOK, ALBERTA_SHEETS.values());
 
