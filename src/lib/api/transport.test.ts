@@ -190,11 +190,14 @@ describe('convexTransport (error messages)', () => {
     const log = jest.spyOn(console, 'log').mockImplementation(() => {});
     const info = jest.spyOn(console, 'info').mockImplementation(() => {});
     responses.push(respond(200, { status: 'success', value: 1, logLines: ['[LOG] hello from the server'] }));
-    await convexTransport(signedIn);
-    expect(log).not.toHaveBeenCalled();
-    expect(info).not.toHaveBeenCalled();
-    log.mockRestore();
-    info.mockRestore();
+    try {
+      await convexTransport(signedIn);
+      expect(log).not.toHaveBeenCalled();
+      expect(info).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+      info.mockRestore();
+    }
   });
 });
 
