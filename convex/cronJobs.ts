@@ -26,6 +26,7 @@ export const JOBS: Record<string, Job> = {
   'views-refresh': { schedule: '50 * * * *', run: { kind: 'action', fn: internal.views.refreshJob } },
   standards: { schedule: '15 7 * * *', run: { kind: 'action', fn: internal.scrapers.standards.run } },
   'bwl-standards': { schedule: '20 7 * * *', run: { kind: 'action', fn: internal.scrapers.bwlStandards.run } },
+  'bwl-qualifying-totals': { schedule: '25 7 * * *', run: { kind: 'action', fn: internal.scrapers.bwlQualifyingTotals.run } },
   'wch-standards': { schedule: '30 7 * * *', run: { kind: 'action', fn: internal.scrapers.wchStandards.run } },
   'wch-masters-totals': { schedule: '40 7 * * *', run: { kind: 'action', fn: internal.scrapers.wchQualifyingTotals.masters } },
   'wch-qualifying-totals': { schedule: '35 7 * * *', run: { kind: 'action', fn: internal.scrapers.wchQualifyingTotals.run } },
@@ -36,6 +37,11 @@ export const JOBS: Record<string, Job> = {
   'bwl-records': { schedule: '25 4 * * *', run: { kind: 'action', fn: internal.scrapers.bwlRecords.run } },
   'wch-records': { schedule: '30 4 * * *', run: { kind: 'action', fn: internal.scrapers.wchRecords.run } },
   'intl-rankings': { schedule: '35 4 * * *', run: { kind: 'action', fn: internal.scrapers.intlRankings.run } },
+  'bwl-masters-records': { schedule: '40 4 * * *', run: { kind: 'action', fn: internal.scrapers.bwlRecords.masters } },
+  'bwl-home-nation-records': {
+    schedule: '55 4 * * *',
+    run: { kind: 'sources', runLink: (ctx, pending) => ctx.runAction(internal.scrapers.bwlHomeNationRecords.run, pending === null ? {} : { only: [...pending] }) },
+  },
   'wch-province-records': {
     schedule: '45 4 * * *',
     run: { kind: 'sources', runLink: (ctx, pending) => ctx.runAction(internal.scrapers.wchProvinceRecords.run, pending === null ? {} : { only: [...pending] }) },

@@ -1,12 +1,8 @@
 'use node';
 
-import { v } from 'convex/values';
-import { internalAction } from '../_generated/server';
 import { typedKeys } from '../lib/json';
-import { classKey } from '../lib/normalize';
 import { BC_RECORDS_URL, NOVA_SCOTIA_RECORDS } from '../lib/wch';
 import { RECORD_PROVINCES } from '../lib/wsoSources';
-import { runBudget } from './lib/budget';
 import { pdfRunLines } from './lib/pdf';
 import { fetchTextRetrying } from './lib/transientFetch';
 import { downloadWchFile } from './lib/wchDownload';
@@ -16,7 +12,7 @@ import { parseQcMasters, parseSkRecords } from './parse/provinces/sheets';
 import { PROVINCE_PAGES, mbRecordLinks, nsRecordsCsv, onRecordLink, qcRecordLinks, skRecordLinks } from './parse/provinces/sources';
 import { parseBcRecords, parseNsRecords } from './parse/provinces/tables';
 import type { WsoRecord } from './parse/wso/common';
-import { replaceWso, syncWsoSources, type WsoResult, type WsoSource } from './wsoRecords';
+import { regionalRecordsAction } from './wsoRecords';
 
 async function bytes(url: string, format: 'pdf' | 'xlsx') {
   const response = await downloadWchFile(url);
@@ -65,25 +61,6 @@ const scrapers: Record<keyof typeof RECORD_PROVINCES, () => Promise<WsoRecord[]>
   SK: saskatchewan,
 };
 
-function province(code: keyof typeof RECORD_PROVINCES): WsoSource {
-  const wso = RECORD_PROVINCES[code];
-  return {
-    wso,
-    scrape: async () => {
-      const records = await scrapers[code]();
-      if (records.some((row) => row.wso !== wso) || new Set(records.map(classKey)).size !== records.length) throw new Error(`mixed provinces or duplicate ${wso} record classes`);
-      return records;
-    },
-  };
-}
+export const PROVINCE_SOURCES = typedKeys(RECORD_PROVINCES).map((code) => ({ wso: RECORD_PROVINCES[code], scrape: scrapers[code] }));
 
-export const PROVINCE_SOURCES = typedKeys(RECORD_PROVINCES).map(province);
-
-export const run = internalAction({
-  args: { dryRun: v.optional(v.boolean()), only: v.optional(v.array(v.string())) },
-  handler: async (ctx, { dryRun, only }): Promise<WsoResult[]> => {
-    const selected = PROVINCE_SOURCES.filter((source) => !only || only.includes(source.wso));
-    if (!selected.length || (only && selected.length !== new Set(only).size)) throw new Error('expected a supported Canadian province name');
-    return await syncWsoSources(selected, { budget: runBudget(), dryRun: dryRun ?? false, store: (wso, records) => replaceWso(ctx, wso, records, false) });
-  },
-});
+export const run = regionalRecordsAction(PROVINCE_SOURCES, 'Canadian province');

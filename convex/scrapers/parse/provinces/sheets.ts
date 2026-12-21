@@ -3,13 +3,13 @@ import { RECORD_PROVINCES } from '../../../lib/wsoSources';
 import type { Sheet } from '../../../lib/xlsx';
 import { mastersGroup } from '../wchMastersRecords';
 import { GENDERS, NATIONAL_AGES, squash } from '../wchRecords';
-import { provincialMasters, provinceTable, requireSections } from './common';
+import { provincialMasters, regionalTable, requireSections } from '../regionalRecords';
 
 const SK = RECORD_PROVINCES.SK;
 const QC = RECORD_PROVINCES.QC;
 
 export function parseSkRecords(sheets: readonly Sheet[], group: Gender | 'Masters') {
-  const table = provinceTable(SK, 'givenFirst');
+  const table = regionalTable(SK, 'givenFirst');
   const masters = group === 'Masters';
   const sections = new Set<string>();
   const expected = masters ? ['Mens', 'Ladies'] : [...NATIONAL_AGES, 'Youth'];
@@ -56,7 +56,7 @@ export function parseSkRecords(sheets: readonly Sheet[], group: Gender | 'Master
 export function parseQcMasters(sheets: readonly Sheet[]) {
   const sheet = sheets.find(({ name }) => name === 'Records');
   if (!sheet) throw new Error('missing Québec Masters records sheet');
-  const table = provinceTable(QC);
+  const table = regionalTable(QC);
   const sections = new Set<string>();
   for (const row of sheet.rows) {
     if (row[0] !== 'QCM') continue;

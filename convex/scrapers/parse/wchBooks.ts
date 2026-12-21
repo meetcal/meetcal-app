@@ -6,6 +6,8 @@ import { owlcmsPdfResults, owlcmsXlsxResults, type OwlcmsResults } from './owlcm
 import { ontarioTemplateDate, yearOf } from './wchDates';
 import { ALBERTA_SHEETS, ALBERTA_WORKBOOK, WCH_BOOKS } from './wchBookParts';
 import { ALBERTA_2005, BC_PROVINCIALS_2026, SK_JUNIOR_2020, verifiedEdition } from './wchEditions';
+import { archivedOntario, publishedGroup } from './wchArchivedDivisions';
+import { documentedDivision, hasSignedAttempts, ON_JUNIOR_2015, REGIONAL_BOOKS, verifiedAttemptPages } from './wchRegionalArchive';
 import type { Header } from './wchColumns';
 
 const BLUE_MOUNTAIN_2013 = '608a73d92941f7f927541103d1dbebf86cde73baf10433c8215d6e38d5d1156e';
@@ -23,7 +25,7 @@ const NAME_ORDER = new Map<string, Header['names']>([
 
 export type ParsedFile = { file: ResultFile; contentHash: string; parsed: OwlcmsResults };
 
-function readGroups(pages: readonly (readonly PdfLine[])[], [page, line]: [number, number]): OwlcmsResults {
+function readGroups(pages: readonly (readonly PdfLine[])[], [page, line]: [number, number], signedAttempts: boolean): OwlcmsResults {
   const boundary = pages[page - 1];
   if (!boundary || (line && !/^(?:Dra\. )?Snatch Clean & Jerk(?: Total)?$/i.test(boundary[line]?.text ?? ''))) throw new Error('missing group boundary in Canadian results book');
   const groups = [
@@ -31,7 +33,7 @@ function readGroups(pages: readonly (readonly PdfLine[])[], [page, line]: [numbe
     { sex: 'M', pages: [boundary.slice(line), ...pages.slice(page)] },
   ];
   const results = groups.flatMap((group) =>
-    owlcmsPdfResults(group.pages).results.map((row) => ({
+    owlcmsPdfResults(group.pages, null, undefined, signedAttempts).results.map((row) => ({
       ...row,
       category: row.category.replace(/^(\d{2,3}\+?)kg$/, group.sex + '$1'),
     })),
@@ -110,6 +112,8 @@ function bcJuniorClass(text: string): string {
 }
 
 function singleBook(file: ResultFile, contentHash: string, pages: readonly (readonly PdfLine[])[]): OwlcmsResults {
+  const ontario = archivedOntario(contentHash, pages);
+  if (ontario) return ontario;
   if (contentHash === MASTERS_2014) return canadianMasters2014(pages);
   if (contentHash === BLUE_MOUNTAIN_2013) return blueMountain2013(pages);
   if (verifiedEdition(contentHash) === ALBERTA_2005) return alberta2005(pages);
@@ -125,13 +129,22 @@ function singleBook(file: ResultFile, contentHash: string, pages: readonly (read
     );
     return owlcmsPdfResults(corrected, 2014);
   }
-  const parsed = owlcmsPdfResults(pages, yearOf(file.title), NAME_ORDER.get(contentHash));
+  const parsed = owlcmsPdfResults(pages, yearOf(file.title), NAME_ORDER.get(contentHash), hasSignedAttempts(contentHash));
+  const book = REGIONAL_BOOKS.find(({ hash }) => hash === contentHash);
+  if (book) {
+    if (parsed.results.length !== book.count) throw new Error(`expected ${book.count} rows in ${book.title}, found ${parsed.results.length}`);
+    for (const row of parsed.results) row.category = documentedDivision(contentHash, row.category);
+  } else {
+    for (const row of parsed.results) row.category = publishedGroup(contentHash, row.category);
+  }
   parsed.date ??= ontarioCompetitionDay(file, pages[0]);
   if (contentHash === JUNIOR_SUMMARY_2020) parsed.results = parsed.results.map((row) => ({ ...row, category: row.category.replace(/^([MFW] )/i, 'JR $1') }));
   return parsed;
 }
 
 export function readWchBook(file: ResultFile, contentHash: string, pages: readonly (readonly PdfLine[])[]): ParsedFile[] {
+  if (file.expectedHash && file.expectedHash !== contentHash) throw new Error('archived Canadian result document has changed');
+  pages = verifiedAttemptPages(contentHash, pages);
   const parts = WCH_BOOKS.get(contentHash);
   if (!parts) {
     if (/combined results/i.test(file.title)) throw new Error('unrecognized combined results book needs event boundaries');
@@ -142,7 +155,8 @@ export function readWchBook(file: ResultFile, contentHash: string, pages: readon
       if (end > pages.length) throw new Error('incomplete Canadian results book');
       return pages.slice(start - 1, end);
     });
-    const parsed = menStart ? readGroups(subset, menStart) : owlcmsPdfResults(subset, yearOf(title));
+    const parsed = menStart ? readGroups(subset, menStart, hasSignedAttempts(contentHash)) : owlcmsPdfResults(subset, yearOf(title));
+    if (contentHash === ON_JUNIOR_2015 && parsed.results.length !== 58) throw new Error('incomplete Canadian Junior results');
     return {
       file: { ...file, title, date, url: file.url + suffix },
       contentHash: contentHash + suffix,

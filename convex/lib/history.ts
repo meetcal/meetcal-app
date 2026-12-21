@@ -19,7 +19,7 @@ export async function historiesReady(ctx: QueryCtx): Promise<boolean> {
   return (row?.version ?? 0) > 0;
 }
 
-async function historyRows(ctx: QueryCtx, key: string): Promise<Doc<'lifting_results'>[]> {
+export async function historyRows(ctx: QueryCtx, key: string): Promise<Doc<'lifting_results'>[]> {
   return await readAll(
     ctx.db
       .query('lifting_results')
@@ -39,7 +39,7 @@ export async function computeHistory(ctx: QueryCtx, key: string): Promise<ApiLif
   });
 }
 
-function unambiguousProvince(rows: readonly Doc<'lifting_results'>[]) {
+export function unambiguousProvince(rows: readonly Doc<'lifting_results'>[]) {
   const canadian = rows.filter((row) => row.federation === WCH_FEDERATION);
   const { province } = sharedAffiliation(canadian);
   if (!province || !isRecordProvince(province)) return undefined;

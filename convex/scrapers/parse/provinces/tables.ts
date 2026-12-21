@@ -3,14 +3,14 @@ import { parseHtml } from '../../lib/html';
 import { parseCsv } from '../../lib/csv';
 import { GENDERS, NATIONAL_AGES, squash } from '../wchRecords';
 import { WCHM_AGES } from '../wchMastersRecords';
-import { provincialMasters, provinceTable, requireSections } from './common';
+import { provincialMasters, regionalTable, requireSections } from '../regionalRecords';
 
 const BC = RECORD_PROVINCES.BC;
 const NS = RECORD_PROVINCES.NS;
 const REGULAR = [...NATIONAL_AGES, 'Youth'];
 
 export function parseBcRecords(html: string) {
-  const table = provinceTable(BC);
+  const table = regionalTable(BC);
   const sections = new Set<string>();
   for (const panel of parseHtml(html).querySelectorAll('.tabs-panel')) {
     const id = panel.getAttribute('id') ?? '';
@@ -62,7 +62,7 @@ export function parseBcRecords(html: string) {
 export function parseNsRecords(csv: string) {
   const [header, ...rows] = parseCsv(csv);
   if (header?.slice(0, 12).join('|') !== 'AgeGroup|M/F|ageLow|ageUpper|bwUpper|Lift|Record|Name|Nation|Date|Place|Event') throw new Error(`unexpected ${NS} record columns`);
-  const table = provinceTable(NS);
+  const table = regionalTable(NS);
   const sections = new Set<string>();
   for (const row of rows) {
     if (!row.some((cell) => cell.trim())) continue;

@@ -120,12 +120,15 @@ export const replaceQualifyingTotalSet = internalMutation({
         'qualifying totals',
       )
     ).filter((row) => federationOfRow(row.federation) === federationOfRow(storedFederation));
-    if (storedFederation === WCH_FEDERATION) {
-      const incoming = new Set(rows.map(classKey));
+    if (storedFederation === WCH_FEDERATION || storedFederation === 'BWL') {
+      const incoming = new Map(rows.map((row) => [classKey(row), row]));
       const existing = new Set(stored.map(classKey));
-      if (existing.size !== stored.length || stored.some((row) => !incoming.has(classKey(row)))) throw new Error('refusing to remove Canadian qualifying totals');
+      const nation = storedFederation === 'BWL' ? 'British' : 'Canadian';
+      if (existing.size !== stored.length || stored.some((row) => !incoming.has(classKey(row)))) throw new Error(`refusing to remove ${nation} qualifying totals`);
+      if (storedFederation === 'BWL' && stored.some((row) => row.invitationTotal !== undefined && incoming.get(classKey(row))?.invitationTotal === undefined))
+        throw new Error('refusing to remove British invitation totals');
       if (onlyIfAbsent && stored.length) {
-        if (existing.size !== incoming.size) throw new Error('incomplete Canadian qualifying totals already stored');
+        if (existing.size !== incoming.size) throw new Error(`incomplete ${nation} qualifying totals already stored`);
         return { inserted: 0, updated: 0, deleted: 0, unchanged: stored.length };
       }
     }

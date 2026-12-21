@@ -4,7 +4,7 @@ import { type PdfLine } from '../../lib/pdf';
 import { isoDate } from '../wchDates';
 import { mastersGroup } from '../wchMastersRecords';
 import { GENDERS, NATIONAL_AGES, squash } from '../wchRecords';
-import { provinceTable, provincialMasters, requireSections } from './common';
+import { regionalTable, provincialMasters, requireSections } from '../regionalRecords';
 
 const { ON, QC, MB } = RECORD_PROVINCES;
 const ON_DIVISIONS: Record<string, string> = { JUVI: 'U15', YOUTH: 'Youth', JUNIOR: 'Junior', SENIOR: 'Senior' };
@@ -13,7 +13,7 @@ type Pages = readonly (readonly PdfLine[])[];
 const joined = (line: PdfLine) => squash(line.runs.map(({ text }) => text).join(' '));
 
 export function parseOnRecords(pages: Pages) {
-  const table = provinceTable(ON, 'givenFirst');
+  const table = regionalTable(ON, 'givenFirst');
   const sections = new Set<string>();
   for (const line of pages.flat()) {
     const cells = line.runs.map(({ text }) => squash(text));
@@ -42,7 +42,7 @@ export function parseOnRecords(pages: Pages) {
 const QC_MARK = /^(?:(\d{2,3}\s*kg\s*\+?)\s*)?(Arraché|Épaulé-jeté|Total)\s+(\d+(?:[.,]\d+)?)\s*kg\s+(.+?)\s+\p{Lu}{3}\s+(?:(\d{2})-)?(\d{2})-(\d{4})$/u;
 
 export function parseQcRecords(pages: Pages, gender: Gender) {
-  const table = provinceTable(QC);
+  const table = regionalTable(QC);
   const sections = new Set<string>();
   let ageCategory = '';
   let weightClass = '';
@@ -80,7 +80,7 @@ function mbMark(text: string) {
 }
 
 export function parseMbRecords(pages: Pages, group: Gender | 'Masters') {
-  const table = provinceTable(MB);
+  const table = regionalTable(MB);
   const masters = group === 'Masters';
   let gender = masters ? '' : group;
   let ageCategory = masters ? '' : 'Senior';

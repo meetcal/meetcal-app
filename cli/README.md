@@ -184,6 +184,8 @@ meetcal search "Maddisen Mohnsen"
 When more than one lifter has the name, `search`, `progress` and `qualify` list each one's id,
 age, WSO and club instead; run again with `--lifter <id>`, or `--other` for the name's results no
 one lifter holds. `h2h` takes `--first-lifter` and `--second-lifter`.
+Canadian histories with a confirmed match have a `wch-` ID. The latest meet and total
+help distinguish them. Their birth years stay private.
 
 ```sh
 meetcal search "Taylor Johnson" --lifter 20730
@@ -411,7 +413,7 @@ meetcal club-compare "POWER AND GRACE PERFORMANCE."
 
 #### `wsos`
 
-List US WSOs and Canadian provinces, or the age groups one keeps records for
+List US WSOs, British home nations and Canadian provinces, or the age groups one keeps records for
 (the values `wso-records --age` takes). The Registrations and Records columns show which
 reports each region supports.
 
@@ -419,6 +421,7 @@ reports each region supports.
 meetcal wsos
 meetcal wsos Carolina
 meetcal wsos Ontario
+meetcal wsos Scotland
 ```
 
 #### `wso`
@@ -593,20 +596,22 @@ Options:
 
 #### `wso-records`
 
-Search US WSO and Canadian provincial records by age group, gender, and region, with each lift's
+Search US WSO, British home nation and Canadian provincial records by age group, gender, and region, with each lift's
 holder, date and place as for `records`. An unclaimed published threshold has `Standard` as its holder.
-Canadian records accept the province name or its two-letter code.
+Canadian records accept the province name or its two-letter code. British home nation records
+use Scotland, Wales or Northern Ireland. Each publishes its own age groups.
 
 ```sh
 meetcal wso-records --age Senior --gender Men --wso Carolina
 meetcal wso-records --age Senior --gender Women --wso QC
+meetcal wso-records --age Senior --gender Women --wso Scotland
 ```
 
 Options:
 
 - `--age`, `-a`: Age group, such as `Junior`, `Senior` or `Masters 30`. Run `meetcal wsos <WSO>` to see which groups a region publishes.
 - `--gender`, `-g`: `Men` or `Women` (`m`, `f`, `male` and `female` work too)
-- `--wso`, `-w`: WSO or province (e.g. `Carolina`, `Ontario`, `Québec`)
+- `--wso`, `-w`: WSO, home nation or province (e.g. `Carolina`, `Wales`, `Québec`)
 
 #### `adaptive-records`
 

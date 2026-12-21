@@ -43,6 +43,34 @@ describe('urlwatch', () => {
     ]);
   });
 
+  it('checks both the publication revision and the Alberta sheet tabs without reporting changes to individual rankings', () => {
+    const revision=WATCHED_PAGES.find((p)=>p.name==='Alberta Provincial Records');
+    const workbook=WATCHED_PAGES.find((p)=>p.name==='Alberta Published Workbook');
+    if (!revision || !workbook) throw new Error('missing Alberta watchers');
+    const link = 'https://albertaweightlifting.com/athletes/records/';
+    const snapshot = (day: number) => pageText(JSON.stringify({ link, modified_gmt: '2026-01-' + day + 'T19:34:34' }), revision.selector);
+    expect(snapshot(17)).not.toBe(snapshot(16));
+    expect(()=>pageText('{}',revision.selector)).toThrow('revision');
+    const tab = '{name: "Records", pageUrl: "sheet", gid: "44"}';
+    expect(pageText(tab+' 77kg',workbook.selector)).toBe('44 Records');
+    expect(pageText(tab+' 80kg',workbook.selector)).toBe('44 Records');
+    expect(()=>pageText('',workbook.selector)).toThrow('tabs');
+  });
+
+  it('spots a replacement spreadsheet or embed on provincial pages that still list old classes or rankings', () => {
+    const pages = WATCHED_PAGES.filter((page) => page.recordLinks);
+    expect(pages.map((page) => new URL(page.url).hostname)).toEqual(['nbweightlifting.wordpress.com', 'www.peiweightlifting.ca']);
+    const html = '<section><a href="old.pdf">Records</a><a href="new.xlsx">Sheet</a><a href="/join">Join</a>' +
+      '<iframe data-src="https://docs.google.com/spreadsheets/d/key/htmlembed"></iframe><a href="new.xlsx"></a></section>';
+    const text = pageText(html, 'section', { recordLinks: true });
+    expect(text).toContain('PDF: old.pdf');
+    expect(text).toContain('Record book: https://docs.google.com/spreadsheets/d/key/htmlembed');
+    expect(text.match(/new.xlsx/g)).toHaveLength(1);
+    expect(text).not.toContain('/join');
+    expect(pageText(html, 'section', { pdfLinks: true })).not.toContain('Record book:');
+    expect(pageText(html.replace('/key/', '/changed/'), 'section', { recordLinks: true })).not.toBe(text);
+  });
+
   it('watches the WCH marker links and the Masters calendar as championships roll over', () => {
     const wch = WATCHED_PAGES.filter((page) => /weightliftingcanada\.ca|wchm\.ca/.test(page.url));
     expect(wch.map((page) => [page.url, page.selector, page.pdfLinks])).toEqual([

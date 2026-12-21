@@ -4,6 +4,9 @@
 
 ### Added
 
+- `wsos` and `wso-records` include Scotland, Wales and Northern Ireland. `records --federation BWL`
+  includes published British Masters records.
+
 - `wsos` lists Canadian provinces alongside US WSOs. `wso-records` accepts province names and
   two-letter codes and labels published thresholds as `Standard`.
 - `qualifying-totals` requests Canadian and British events by name and includes Canadian Masters
