@@ -81,4 +81,4 @@ jobs:
             printf '```sh\nFC_SEED=%s FC_PATH=%s mise exec -- bunx vitest run --config convex-tests/chaos/vitest.config.mts %s\n```\n\n' "${seed:-<seed>}" "${path:-<path>}" "${suite}"
             printf 'Or rerun this workflow with the seed and path above. The log artifact `chaos-output` holds the shrunk counterexample.\n'
           } > "$body_file"
-          gh issue create --title "Nightly chaos failure $(date -u +%Y-%m-%d)" --body-file "$body_file"
+          gh issue create --title "Nightly chaos failure $(date -u +%Y-%m-%d)" --label chaos --body-file "$body_file"
