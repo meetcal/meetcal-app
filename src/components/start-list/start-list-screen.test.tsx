@@ -36,6 +36,7 @@ type FlashListProps = {
   data: LiftResult[];
   keyboardShouldPersistTaps?: string;
   keyboardDismissMode?: string;
+  ListFooterComponent?: React.ReactElement<{ surface: string; meetName: string | null }>;
   renderItem: (info: { item: LiftResult; index: number }) => React.ReactElement<{
     onSeeAllResults: (request: { name: string; membership?: string }) => void;
     onExpand: (athleteKey: string) => void;
@@ -275,6 +276,20 @@ describe("Start List search", () => {
     search("smith");
     expect(lastCall(mockFlashList).keyboardShouldPersistTaps).toBe("handled");
     expect(lastCall(mockFlashList).keyboardDismissMode).toBe("on-drag");
+  });
+});
+
+describe("Start List Atlas link", () => {
+  it("follows the listed athletes and leaves an empty search alone", async () => {
+    await mount();
+    expect(lastCall(mockFlashList).ListFooterComponent?.props).toEqual({
+      surface: "app_start_list",
+      meetName: "Meet A",
+    });
+
+    search("nobody here");
+    expect(shownNames()).toEqual([]);
+    expect(lastCall(mockFlashList).ListFooterComponent).toBeUndefined();
   });
 });
 

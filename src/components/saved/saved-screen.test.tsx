@@ -10,10 +10,11 @@ import { showToast } from "@/components/ui/Toast";
 const mockResetAllSessions = jest.fn(async () => true);
 const mockMigrateLegacySessions = jest.fn(async () => true);
 let mockSavedSessions: SavedSession[] = [];
+let mockIsLoading = false;
 jest.mock("@/contexts/SavedSessionsContext", () => ({
   useSavedSessions: () => ({
     savedSessions: mockSavedSessions,
-    isLoading: false,
+    isLoading: mockIsLoading,
     authExpired: false,
     syncFailed: false,
     loadSavedSessions: jest.fn(async () => undefined),
@@ -68,6 +69,7 @@ jest.mock("@/components/calendar/CalendarDestinationPickerModal", () => ({
   CalendarDestinationPickerModal: () => null,
 }));
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
+jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
 jest.mock("@/components/ui/EmptyState", () => ({ EmptyState: () => null }));
 jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
@@ -111,6 +113,7 @@ describe("Saved tab", () => {
     mockSavedSessions = [SESSION];
     mockAvailableMeets = [{ name: "Another Meet" }];
     mockScheduleLoadError = null;
+    mockIsLoading = false;
   });
 
   afterEach(() => {
@@ -124,6 +127,25 @@ describe("Saved tab", () => {
       .flatMap((node) => node.children.filter((child): child is string => typeof child === "string"));
     expect(texts.join(" ")).toContain("71kg");
     expect(tree.root.findAllByProps({ testID: "saved-empty-state" })).toHaveLength(0);
+  });
+
+  it.each([
+    ["with saved sessions", [SESSION]],
+    ["with nothing saved", []],
+  ])("offers coaches Atlas below the list %s", async (_label, sessions) => {
+    mockSavedSessions = sessions;
+    const tree = await render();
+
+    expect(tree.root.findAllByProps({ testID: "atlas-hook-app_coach_view" }).length).toBeGreaterThan(0);
+  });
+
+  it("leaves the Atlas link out while saved sessions are still loading", async () => {
+    mockSavedSessions = [];
+    mockIsLoading = true;
+    const tree = await render();
+
+    expect(tree.root.findAllByProps({ testID: "saved-loading-state" }).length).toBeGreaterThan(0);
+    expect(tree.root.findAllByProps({ testID: "atlas-hook-app_coach_view" })).toHaveLength(0);
   });
 
   it("asks to reset offline, with no Clerk user, and resets through the hook (#287)", async () => {

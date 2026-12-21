@@ -1,4 +1,5 @@
 import { SLIDE_IN_FROM_RIGHT, stackHeaderOptions } from "@/lib/stack-header-options";
+import { AtlasHook } from "@/components/atlas/AtlasHook";
 import HeaderSection from "@/components/schedule-details/HeaderSection";
 import SessionAthletes from "@/components/schedule-details/SessionAthletes";
 import { showToast } from "@/components/ui/Toast";
@@ -145,6 +146,7 @@ export default function SessionDetailsScreen() {
             meetId={params.meet as MeetName}
             athletesState={athletesState}
           />
+          <AtlasHook surface="app_session_details" meetName={params.meet} />
         </View>
       </ScrollView>
     </ThemedView>

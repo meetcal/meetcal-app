@@ -273,6 +273,8 @@ test("meet center joins details, schedule, start list, and full results", async 
   await routeQuery(page, "results:byMeet", (route) => route.fulfill(textAnswer([completeResult, { ...completeResult, name: "Unweighed Athlete", total: 200, body_weight: 0 }])));
   await routeQuery(page, "results:search", (route) => route.fulfill(valueAnswer({ matched_name: "Test Athlete", suggestions: [], results: [completeResult], truncated: false })));
   await openApp(page, "/meet-center");
+  const meetHook = page.locator(".atlas-hook").getByRole("link", { name: "Start free" });
+  await expect(meetHook).toHaveCount(0);
   const meetSearch = page.locator("#meet-search-input");
   await meetSearch.fill("me");
   await expect(page.getByRole("listbox", { name: "Meet suggestions" })).toHaveCount(0);
@@ -290,6 +292,10 @@ test("meet center joins details, schedule, start list, and full results", async 
   await expect(page.locator("tbody")).toContainText("June 20, 2026");
   await expect(page.locator("tbody")).toContainText("8:00 AM");
   await expect(page.locator("tbody")).toContainText("10:00 AM");
+  await expect(page.locator(".atlas-hook")).toHaveText("Coaching athletes for this meet? Plan their meet prep in Atlas. Start free");
+  await expect(meetHook).toHaveAttribute("href", "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=web_meet_page&utm_campaign=atlas_meet_coach_free&utm_content=test-meet");
+  await expect(meetHook).toHaveAttribute("target", "_blank");
+  await expect(meetHook).toHaveAttribute("data-ph-capture-attribute-utm_medium", "web_meet_page");
 
   await page.getByRole("button", { name: "Start List", exact: true }).click();
   await expect(page).toHaveURL(/\/meet-center\?meet=Test%20Meet&section=start-list$/);
@@ -312,6 +318,7 @@ test("meet center joins details, schedule, start list, and full results", async 
   await expect(fullResults.filter({ hasText: "Test Athlete" }).locator("td").nth(3)).toHaveText("70.5");
   await expect(fullResults.filter({ hasText: "Unweighed Athlete" }).locator("td").nth(3)).toHaveText("—");
   await expect(page.getByRole("columnheader").filter({ hasText: /^Total$/ })).toBeVisible();
+  await expect(meetHook).toBeVisible();
   await page.getByRole("link", { name: "Test Athlete" }).click();
   await expect(page).toHaveURL(/\/results\?athlete=Test%20Athlete$/);
   await expect(page.getByText("Results for")).toBeVisible();
@@ -346,6 +353,10 @@ test("club and WSO dashboards expose meet performance metrics", async ({ page })
   await expect(page.locator("tbody")).not.toContainText("gold");
   await expect(page.locator("tbody tr").first().locator("td")).toHaveText(["Test Athlete", "69kg", "—", "100", "Gold", "125", "Gold", "225", "Gold", "Yes", "No"]);
   expect(clubMeetsAsked).toEqual(["Test Barbell"]);
+  const startFree = page.getByRole("link", { name: "Start free" });
+  await expect(page.locator(".atlas-hook")).toHaveText("Coaching athletes at this meet? Program their peak in Atlas. Start free");
+  await expect(startFree).toHaveAttribute("href", "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=web_coach_view&utm_campaign=atlas_coach_free&utm_content=test-meet");
+  await expect(startFree).toHaveAttribute("data-ph-capture-attribute-utm_campaign", "atlas_coach_free");
 
   await routeQuery(page, "meets:list", (route) => route.fulfill(textAnswer([])));
   await routeQuery(page, "meets:completed", (route) => route.fulfill(textAnswer([{ ...completedMeet, name: "Older Meet", start_date: "2025-03-01", end_date: "2025-03-01" }, completedMeet])));
@@ -371,6 +382,7 @@ test("club and WSO dashboards expose meet performance metrics", async ({ page })
   await expect(page.locator("tbody")).toContainText("Women");
   await expect(page.locator(".data-metric-grid")).toContainText("225kg");
   expect(wsoStatsAsked).toEqual([{ wso: "California North", meet: "Test Meet", pass: "pass_test" }]);
+  await expect(page.getByRole("link", { name: "Start free" })).toHaveAttribute("href", "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=web_coach_view&utm_campaign=atlas_coach_free&utm_content=test-meet");
 
   const synced = { member_id: "2", meet: "Test Meet", name: "Synced Athlete", age: 30, club: "Test Barbell", wso: null, gender: "Men", weight_class: "88kg", entry_total: 250, adaptive: false, session_number: null, session_platform: null };
   await routeQuery(page, "meets:athletes", (route) => route.fulfill(textAnswer([synced])));

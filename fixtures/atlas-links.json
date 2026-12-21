@@ -1,0 +1,85 @@
+{
+  "copy": {
+    "coach": {
+      "lead": "Coaching athletes at this meet? Program their peak in Atlas.",
+      "action": "Start free"
+    },
+    "meet": {
+      "lead": "Coaching athletes for this meet? Plan their meet prep in Atlas.",
+      "action": "Start free"
+    }
+  },
+  "slugs": [
+    {
+      "name": "2026 USA Weightlifting National Championships, Powered by Rogue Fitness",
+      "slug": "2026-usa-weightlifting-national-championships-powered-by-rogue-fitness"
+    },
+    { "name": "  Meet Alpha  ", "slug": "meet-alpha" },
+    { "name": "A&B = C's Open", "slug": "a-b-c-s-open" },
+    { "name": "Championnats Québec 2026", "slug": "championnats-québec-2026" },
+    { "name": "---", "slug": "" },
+    { "name": "", "slug": "" }
+  ],
+  "links": [
+    {
+      "hook": "meet",
+      "medium": "app_meet_page",
+      "meet": "Meet Alpha",
+      "url": "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=app_meet_page&utm_campaign=atlas_meet_coach_free&utm_content=meet-alpha"
+    },
+    {
+      "hook": "meet",
+      "medium": "app_start_list",
+      "meet": "2026 USA Weightlifting National Championships, Powered by Rogue Fitness",
+      "url": "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=app_start_list&utm_campaign=atlas_meet_coach_free&utm_content=2026-usa-weightlifting-national-championships-powered-by-rogue-fitness"
+    },
+    {
+      "hook": "meet",
+      "medium": "app_session_details",
+      "meet": "Championnats Québec 2026",
+      "url": "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=app_session_details&utm_campaign=atlas_meet_coach_free&utm_content=championnats-qu%C3%A9bec-2026"
+    },
+    {
+      "hook": "meet",
+      "medium": "app_meet_info",
+      "meet": "A&B = C's Open",
+      "url": "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=app_meet_info&utm_campaign=atlas_meet_coach_free&utm_content=a-b-c-s-open"
+    },
+    {
+      "hook": "coach",
+      "medium": "app_coach_view",
+      "meet": "Meet Alpha",
+      "url": "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=app_coach_view&utm_campaign=atlas_coach_free&utm_content=meet-alpha"
+    },
+    {
+      "hook": "coach",
+      "medium": "app_coach_view",
+      "meet": "---",
+      "url": "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=app_coach_view&utm_campaign=atlas_coach_free"
+    },
+    {
+      "hook": "meet",
+      "medium": "web_meet_page",
+      "meet": "Championnats Québec 2026",
+      "url": "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=web_meet_page&utm_campaign=atlas_meet_coach_free&utm_content=championnats-qu%C3%A9bec-2026"
+    },
+    {
+      "hook": "coach",
+      "medium": "web_coach_view",
+      "meet": "Meet Alpha",
+      "url": "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=web_coach_view&utm_campaign=atlas_coach_free&utm_content=meet-alpha"
+    },
+    {
+      "hook": "coach",
+      "medium": "web_coach_view",
+      "meet": "   ",
+      "url": "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=web_coach_view&utm_campaign=atlas_coach_free"
+    },
+    {
+      "hook": "header",
+      "medium": "web_header",
+      "meet": null,
+      "url": "https://atlas.meetcal.app/?utm_source=meetcal&utm_medium=web_header"
+    }
+  ]
+}

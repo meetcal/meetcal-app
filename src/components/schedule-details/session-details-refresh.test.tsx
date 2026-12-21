@@ -9,6 +9,7 @@ const mockRefreshSchedule = jest.fn<Promise<void>, []>();
 const mockRefreshAthletes = jest.fn<Promise<boolean>, []>();
 
 jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
+jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
 jest.mock("@/components/schedule-details/HeaderSection", () => () => null);
 jest.mock("@/components/schedule-details/SessionAthletes", () => () => null);
 jest.mock("@/contexts/SelectedMeetContext", () => ({
@@ -91,6 +92,15 @@ describe("session details pull-to-refresh", () => {
 
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
     expect(refreshControl(tree).props.refreshing).toBe(false);
+    act(() => tree.unmount());
+  });
+});
+
+describe("session details Atlas link", () => {
+  it("follows the session's athletes for the session's meet", async () => {
+    const tree = await render();
+
+    expect(tree.root.findAllByProps({ testID: "atlas-hook-app_session_details" }).length).toBeGreaterThan(0);
     act(() => tree.unmount());
   });
 });
