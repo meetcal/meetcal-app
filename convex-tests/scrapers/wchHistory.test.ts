@@ -141,6 +141,19 @@ describe('historical WCH results', () => {
     }
   });
 
+  it.each(['2026-01-31T10:01:31Z', '2026/01/31 10:01', '1/31/2026 10:01', 'January 31, 2026 10:01'])(
+    'keeps the official day of the meet when a header contains an unlabelled timestamp %s',
+    (stamp) => {
+      const parse = (row: string[]) => owlcmsXlsxResults([{ name: 'Results', rows: [row] }]);
+      const listing = { ...file, date: '2026-01-23' };
+      for (const row of [[stamp], ['Date:', 'Results 2026-01-31.pdf']]) {
+        expect(parse(row).date).toBeNull();
+        expect(meetIdentity(listing, parse(row))?.date).toBe(listing.date);
+      }
+      expect(parse(['Date:', stamp]).date).toBe('2026-01-31');
+    },
+  );
+
   it.each(['Uploaded on', 'Uploaded:', 'Last modified', 'Date of publication', 'Published on', 'Mise à jour', 'Date de publication'])(
     'does not use a %s date as the date of a competition',
     (label) => {

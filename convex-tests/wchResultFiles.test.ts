@@ -361,6 +361,19 @@ describe('Canadian result repairs', () => {
     expect(rows('lifting_results')).toEqual([{ ...corrected, cj1: expected }]);
   });
 
+  it('can remove a whole column of verified ranks while retaining real attempts in the same batch', async () => {
+    const entries = names(7).map((name, index) => ({ ...complete, ...resultRow(name), cj1: index === 6 ? -57 : index + 1 }));
+    const publication = storedFile(URL_A, entries.map((row) => row.name));
+    const corrected = entries.map(({ cj1: _first, ...rest }) => rest);
+    const batch = { file: publication, rows: corrected, preserve: true, snatchRanks: entries.map((_, index) => index + 1) };
+    for (const contentHash of [publication.contentHash, 'changed']) {
+      const { db, rows } = fakeDb({ lifting_results: entries });
+      await settle({ db }, { file: publication });
+      await settle({ db }, { ...batch, file: { ...publication, contentHash } });
+      expect(rows('lifting_results')).toEqual(contentHash === publication.contentHash ? [...corrected.slice(0, 6), entries[6]] : entries);
+    }
+  });
+
   it('does not restore an old complete series that contradicts the verified best', async () => {
     const contradicted = { ...complete, snatch1: 35, snatch2: 38, snatch3: -40 };
     const { db, rows } = fakeDb({ lifting_results: [contradicted] });

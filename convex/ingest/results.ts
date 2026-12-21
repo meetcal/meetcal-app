@@ -194,7 +194,10 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], all
       const { matches } = await storedUnder(row);
       const stored = matches.length ? pickStored(matches, row.name) : null;
       const next = stored && row.federation === WCH_FEDERATION ? keepVerifiedLifts(row, stored, replay) : row;
-      if (stored) updates.push({ stored, next });
+      if (stored) {
+        const removedRank = row.federation === WCH_FEDERATION && next.cj1 === undefined && cjWasSnatchRank(stored, replay?.snatchRanks);
+        updates.push({ stored: removedRank ? { ...stored, cj1: undefined } : stored, next });
+      }
       prepared.push(next);
     }
     const emptied = clearedColumns(updates);

@@ -41,7 +41,8 @@ const XLSX_COLUMN_WIDTH = 100;
 const CATEGORY = /^(?:(SENIOR|SR|JUNIOR|JR|JN|J|OPEN|MASTERS|Y|YOUTH|YTH|YT|JUVI|JV|U1[01234567]|U2[03]|[A-Z]{2,5}(?:-[A-Z]{2,5})+|OWG)\s+)?([MFW])\s*(>?\d{2,3}\+?)$/i;
 const MASTERS_CATEGORY = /^([MFW])([3-9]\d\+?)\s*(>?\d{2,3}\+?)$/i;
 const BIRTH = /^(\d{4})(?:-\d{2}-\d{2})?$|^\d{1,2}\/\d{1,2}\/(\d{4})$/;
-const SESSION_DATE = /(\d{4}-\d{2}-\d{2})\s+\d{1,2}(?::|\s*h\s*)\d{2}/;
+const CLOCK_TIME = /(?:^|\D)\d{1,2}(?::|\s*h\s*)\d{2}/i;
+const SESSION_DATE = /(\d{1,4}[-/]\d{1,2}[-/]\d{1,4})(?:T|\s+)\d{1,2}(?::|\s*h\s*)\d{2}/i;
 const SESSION_LABEL = /\b(?:start time|weigh[- ]in time|session|heure (?:de|du)|d[ée]but|pes[ée]e)\b/i;
 const TITLE_LABEL = /^(?:name|nom|comp[ée]tition)\s*:$/i;
 const DATE_LABEL = /^date\s*:$/i;
@@ -357,7 +358,7 @@ function headerDay(lines: readonly TableLine[], listingYear: number | null): str
   for (const line of lines.slice(0, HEADER_LINES)) {
     if (isNameHeader(line) || line.length >= 9) break;
     const text = line.map((c) => c.text).join(' ');
-    if (!PRINTED_AT.test(text) && !PRINT_METADATA.test(text) && !SESSION_DATE.test(text)) headings.push(text);
+    if (!PRINTED_AT.test(text) && !PRINT_METADATA.test(text) && !CLOCK_TIME.test(text)) headings.push(text);
   }
   const heading = headings.join(' ');
   const year = printedYear(heading, listingYear);
@@ -378,7 +379,7 @@ function meetFacts(lines: readonly TableLine[], listingYear: number | null): Pic
     for (const [index, cell] of line.entries()) {
       const next = line[index + 1]?.text ?? null;
       if (title === null && TITLE_LABEL.test(cell.text) && next !== null && !next.endsWith(':')) title = next;
-      if (labelledDate === null && DATE_LABEL.test(cell.text) && next !== null && !PRINT_METADATA.test(text)) {
+      if (labelledDate === null && DATE_LABEL.test(cell.text) && next !== null && !PRINTED_AT.test(next) && !PRINT_METADATA.test(text)) {
         labelledDate = documentDay(next, listingYear, true);
       }
       if (!sessionLine) continue;
