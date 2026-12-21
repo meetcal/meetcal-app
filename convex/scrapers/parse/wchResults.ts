@@ -168,7 +168,8 @@ function storedResult(result: OwlcmsResult, meet: { eventId: string; meet: strin
 const NARROWEST_FIRST = ['Masters', 'Under 10', 'Under 11', 'Under 12', 'Under 13', 'Under 14', 'Under 15', 'Under 16', 'Under 17', 'Junior', 'Under 23', 'Senior', 'Open'];
 
 const breadth = (age: string) => {
-  if (/^Masters \(\d+\+\)/.test(age)) return 0.5;
+  if (/^Masters \(\d+-\d+\)/.test(age)) return -2;
+  if (/^Masters \(\d+\+\)/.test(age)) return -1;
   const index = NARROWEST_FIRST.findIndex((group) => age.startsWith(`${group} `));
   return index < 0 ? NARROWEST_FIRST.length : index;
 };

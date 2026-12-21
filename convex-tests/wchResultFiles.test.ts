@@ -283,6 +283,24 @@ describe('Canadian result repairs', () => {
   });
 
   it.each([
+    { wchProvince: 'Ontario', wchBirthYear: 2005 },
+    { wchProvince: 'Québec', wchBirthYear: 2004 },
+  ])('suppresses disputed affiliations between matching publications in either order and on replay (%j)', async (other) => {
+    const first = { wchProvince: 'Québec', wchBirthYear: 2005 };
+    const companion = { ...complete, ...resultRow('Pat Lee') };
+    const second = storedFile(URL_B, [ann.name, companion.name]);
+    for (const [a, b] of [[first, other], [other, first]]) {
+      const { db, rows } = fakeDb({});
+      const publication = { file, rows: [{ ...complete, ...a }], preserve: true };
+      await settle({ db }, publication);
+      await settle({ db }, { file: second, rows: [{ ...input, ...b }, companion], preserve: true });
+      await settle({ db }, publication);
+      expect(rows('lifting_results')).toEqual([{ ...complete, wchAffiliationConflict: true }, companion]);
+      expect(rows('wch_result_files')).toHaveLength(2);
+    }
+  });
+
+  it.each([
     { bodyWeight: 55.3, snatch1: 42, snatch2: 48, snatch3: 50, snatchBest: 50, cj1: 60, cj2: 65, cj3: 70, cjBest: 70, total: 120 },
     { snatch1: 35, snatch2: 38, snatch3: 39, snatchBest: 39, total: 99 },
     { snatch1: -38 },

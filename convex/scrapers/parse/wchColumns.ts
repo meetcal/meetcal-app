@@ -116,11 +116,12 @@ export function headerAt(lines: readonly TableLine[], index: number): Header | n
   );
   const context = [line, ...neighbours];
   const candidates = context.flat();
-  const attempts = (cells: TableLine) => cells.filter((c) => ATTEMPT.test(c.text)).length;
+  const labelRows = context.filter((row) => row === line || !row.some((cell) => /^[-+]?\d+(?:[.,]\d+)?$/.test(cell.text) && !ATTEMPT.test(cell.text)));
+  const attempts = (cells: TableLine) => cells.map((c) => ATTEMPT.exec(c.text)?.[1]).join('');
   const numberedLabels =
-    context.find((cells) => attempts(cells) >= 5) ??
-    context
-      .filter((cells) => attempts(cells) === 3)
+    labelRows.find((cells) => attempts(cells).length >= 5) ??
+    labelRows
+      .filter((cells) => attempts(cells) === '123')
       .flat()
       .sort((a, b) => a.x - b.x);
   const labels = numberedLabels.length ? numberedLabels : repeatedAttempts(line);

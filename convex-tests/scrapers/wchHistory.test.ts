@@ -143,6 +143,18 @@ describe('historical WCH results', () => {
     expect(results.map((row) => row.age)).toEqual(["Masters (70+) Women's 55kg"]);
   });
 
+  it.each([
+    ['', ' (40-44)', '40-44'],
+    ['', ' (70+)', '70+'],
+    [' (70+)', ' (70-74)', '70-74'],
+  ])('keeps the most specific published Masters category across %s and %s in either order', (broad, narrow, band) => {
+    const header = ['Surname', 'Firstname', 'Cat.', 'Snatch', 'CJ', 'Total'];
+    const entry = (suffix: string) => ['Lee', 'Ann', 'Masters Female 55kg' + suffix, 30, 40, 70];
+    for (const pair of [[broad, narrow], [narrow, broad]]) {
+      expect(rows([header, ...pair.map(entry)]).map((row) => row.age)).toEqual(["Masters (" + band + ") Women's 55kg"]);
+    }
+  });
+
   it('keeps separate results and signed attempts for two lifters with identical names, weights and bests in different gender divisions', () => {
     const results = rows([
       ['Last Name', 'First Name', 'Cat.', 'B.W.', 1, 2, 3, 'Best', 1, 2, 3, 'Best', 'Total'],
@@ -210,6 +222,27 @@ describe('historical WCH results', () => {
     const results = rows([['Name', 'Snatch', 'CJ', 'Total'], ['Ann Lee', 45, 60, 105], ['Bea Cho', 45, 60, 100]]);
     expect(results).toHaveLength(1);
     expect(results[0]).toMatchObject({ name: 'Ann Lee', snatchBest: 45, cjBest: 60, total: 105, snatch1: undefined, cj1: undefined });
+  });
+
+  it('does not treat podium placings as numbered attempt headers on summary rows', () => {
+    const results = rows([
+      ['Name', 'Cat.', 'Snatch', 'Rank', 'CJ', 'Rank', 'Total', 'Rank'],
+      ['Sam Doe', 'M 73', 100, 1, 120, 1, 220, 1],
+      ['Pat Lee', 'M 73', 90, 2, 110, 2, 200, 2],
+    ]);
+    expect(results.map((row) => [row.name, row.snatchBest, row.cjBest, row.total, row.cj1])).toEqual([
+      ['Sam Doe', 100, 120, 220, undefined],
+      ['Pat Lee', 90, 110, 200, undefined],
+    ]);
+  });
+
+  it('recognizes numbered kilogram headers beside columns labeled in pounds', () => {
+    const results = rows([
+      ['Name', 'Cat.', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Total'],
+      ['', '', 1, '1 (LBS)', 2, '2 (LBS)', 3, '3 (LBS)', 'Best', 1, '1 (LBS)', 2, '2 (LBS)', 3, '3 (LBS)', 'Best'],
+      ['Sam Doe', 'M 73', 90, 198, 95, 209, -100, -220, 95, 110, 243, -120, -265, 120, 265, 120, 215],
+    ]);
+    expect(results[0]).toMatchObject({ snatch3: -100, snatchBest: 95, cj2: -120, cjBest: 120, total: 215 });
   });
 
   it('requires the highest successful signed attempts to add up when no bests are published', () => {

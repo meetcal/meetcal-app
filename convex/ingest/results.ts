@@ -7,7 +7,7 @@ import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { writeHistories } from '../lib/history';
 import { isPlausibleResult } from '../lib/plausible';
-import { agreedWchWeight, contradictsWchBest, WCH_FEDERATION } from '../lib/wch';
+import { agreedWchWeight, contradictsWchBest, sharedAffiliation, WCH_FEDERATION } from '../lib/wch';
 import { normalizeFederation } from '../lib/normalize';
 import { sourceIdOf, sport80FederationArg } from '../lib/sport80Sites';
 import { daysBetween } from '../lib/dates';
@@ -113,15 +113,12 @@ function verifiedWeight(previous: number | undefined, incoming: number | undefin
 function keepVerifiedLifts(incoming: IncomingResult, previous: Doc<'lifting_results'>, replay?: CanadianReplay): IncomingResult {
   const plausible = isPlausibleResult(previous);
   const guarded = !!replay && plausible;
-  for (const field of ['wchProvince', 'wchBirthYear'] as const) {
-    if (previous[field] !== undefined && incoming[field] !== undefined && incoming[field] !== previous[field]) throw new Error('conflicting Canadian affiliation or birth year');
-  }
-  const wchAffiliationConflict = incoming.wchAffiliationConflict ?? previous.wchAffiliationConflict;
-  const result = {
+  const { province, born, conflict } = sharedAffiliation([previous, incoming]);
+  const result: IncomingResult = {
     ...incoming,
-    wchAffiliationConflict,
-    wchProvince: wchAffiliationConflict ? undefined : (incoming.wchProvince ?? previous.wchProvince),
-    wchBirthYear: wchAffiliationConflict ? undefined : (incoming.wchBirthYear ?? previous.wchBirthYear),
+    wchAffiliationConflict: conflict ? true : undefined,
+    wchProvince: province,
+    wchBirthYear: born,
     bodyWeight: verifiedWeight(previous.bodyWeight, incoming.bodyWeight, guarded),
   };
   if (guarded && previous.total !== undefined && incoming.total !== previous.total) throw new Error('conflicting partial or complete Canadian totals');
