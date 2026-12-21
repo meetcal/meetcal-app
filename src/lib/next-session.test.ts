@@ -260,4 +260,24 @@ describe("selectNextSession boundaries", () => {
     });
     expect(selectNextSession([session], "M", meet, new Date("2026-06-20T12:00:00Z"))).toBeNull();
   });
+
+  it("shows no countdown for an empty selected meet name, even when a session carries the same empty name", () => {
+    const now = new Date("2026-07-16T18:00:00Z");
+    const unnamed = makeSession({ meet: "" });
+    expect(selectNextSession([unnamed], "", makeMeet({ name: "" }), now)).toBeNull();
+  });
+
+  it.each([
+    ["no first day", { start: "", end: "2026-07-16" }],
+    ["no last day", { start: "2026-07-16", end: "" }],
+  ])("treats an upcoming meet with %s as not today", (_label, dates) => {
+    const meet = makeMeet({ status: "upcoming", dates });
+    expect(selectNextSession([makeSession()], MEET_NAME, meet, new Date("2026-07-16T18:00:00Z"))).toBeNull();
+  });
+
+  it("treats an upcoming meet with no dates as not today", () => {
+    const meet = makeMeet({ status: "upcoming" });
+    delete (meet as Partial<Meet>).dates;
+    expect(selectNextSession([makeSession()], MEET_NAME, meet, new Date("2026-07-16T18:00:00Z"))).toBeNull();
+  });
 });

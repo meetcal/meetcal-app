@@ -1,10 +1,13 @@
 import {
   convertZonedLocalToUTC,
+  formatGmtOffset,
   getOffsetMinutesAtInstant,
+  getTimeZoneAbbreviation,
   isValidTimeZone,
   knownMeetZone,
   meetTimeZoneLabel,
   parseClockTime,
+  parseMeetCalendarDay,
   resolvedMeetTimeZone,
 } from "@/utils/timezone";
 import { itemAt } from '@/test-support/checked-access';
@@ -31,6 +34,18 @@ describe("timezone utilities", () => {
   it("rejects invalid clock strings", () => {
     expect(() => parseClockTime("25:00")).toThrow("Invalid time");
     expect(() => parseClockTime("not-a-time")).toThrow("Invalid time");
+  });
+
+  it.each(["0:30 AM", "13:00 PM", "12:60 PM", "12:30:60 PM", "x3:00 PM", "3:00 PMx", "x13:30", "13:30x"])(
+    "rejects %p",
+    (time) => {
+      expect(() => parseClockTime(time)).toThrow("Invalid time");
+    },
+  );
+
+  it("reads a lowercase period and ignores surrounding whitespace", () => {
+    expect(parseClockTime("  3:05 pm ")).toEqual({ hour: 15, minute: 5 });
+    expect(parseClockTime("11:59PM")).toEqual({ hour: 23, minute: 59 });
   });
   });
 
@@ -197,11 +212,11 @@ describe("timezone utilities", () => {
 describe("timezone input assertions", () => {
   const instant = new Date("2026-06-20T16:00:00.000Z");
 
-  it.each([undefined, null, "", "   "])(
+  it.each([undefined, null, 5, "", "   "])(
     "throws for a missing zone (%p) instead of using the device zone",
     (zone) => {
       expect(() => getOffsetMinutesAtInstant(zone as unknown as string, instant)).toThrow(
-        /Invalid time zone/,
+        `Invalid time zone: ${JSON.stringify(zone)}`,
       );
       expect(() =>
         convertZonedLocalToUTC("2026-06-20", "10:00 AM", zone as unknown as string),
@@ -256,9 +271,75 @@ describe("parts formatter cache", () => {
     expect(constructed).toBe(zones.length);
 
     tz.getOffsetMinutesAtInstant(itemAt(zones, -1), instant);
+    tz.getOffsetMinutesAtInstant(itemAt(zones, -2), instant);
     expect(constructed).toBe(zones.length);
     tz.getOffsetMinutesAtInstant(itemAt(zones, 0), instant);
     expect(constructed).toBe(zones.length + 1);
+  });
+
+  function isolatedWithCountedAbbreviations(): {
+    tz: typeof import("@/utils/timezone");
+    counts: { constructed: number; formatted: number };
+  } {
+    const counts = { constructed: 0, formatted: 0 };
+    function CountingDateTimeFormat(locale?: string, options?: Intl.DateTimeFormatOptions) {
+      const formatter = new RealDateTimeFormat(locale, options);
+      if (options?.timeZoneName === undefined) return formatter;
+      counts.constructed += 1;
+      const formatToParts = formatter.formatToParts.bind(formatter);
+      formatter.formatToParts = (date) => {
+        counts.formatted += 1;
+        return formatToParts(date);
+      };
+      return formatter;
+    }
+    (Intl as { DateTimeFormat: unknown }).DateTimeFormat =
+      CountingDateTimeFormat as unknown as typeof Intl.DateTimeFormat;
+    let tz!: typeof import("@/utils/timezone");
+    jest.isolateModules(() => {
+      tz = require("@/utils/timezone");
+    });
+    return { tz, counts };
+  }
+
+  it("keeps at most 32 abbreviation formatters, evicting the oldest", () => {
+    const { tz, counts } = isolatedWithCountedAbbreviations();
+    const zones = Intl.supportedValuesOf("timeZone").slice(0, 33);
+    const instant = new Date("2026-06-20T16:00:00.000Z");
+
+    tz.getTimeZoneAbbreviation(itemAt(zones, 0), instant);
+    tz.getTimeZoneAbbreviation(itemAt(zones, 0), instant);
+    expect(counts.constructed).toBe(1);
+
+    for (const zone of zones.slice(1)) tz.getTimeZoneAbbreviation(zone, instant);
+    expect(counts.constructed).toBe(zones.length);
+
+    tz.getTimeZoneAbbreviation(itemAt(zones, -1), instant);
+    tz.getTimeZoneAbbreviation(itemAt(zones, -2), instant);
+    expect(counts.constructed).toBe(zones.length);
+    tz.getTimeZoneAbbreviation(itemAt(zones, 0), instant);
+    expect(counts.constructed).toBe(zones.length + 1);
+  });
+
+  it("keeps at most 64 meet-day zone labels, evicting the oldest", () => {
+    const { tz, counts } = isolatedWithCountedAbbreviations();
+    const meet = { timeZoneIdentifier: "America/New_York", abbreviation: "EDT" };
+    const days = Array.from({ length: 65 }, (_, index) =>
+      new Date(Date.UTC(2026, 0, 1 + index)).toISOString().slice(0, 10),
+    );
+
+    expect(tz.meetTimeZoneLabel(meet, itemAt(days, 0))).toBe("EST");
+    expect(tz.meetTimeZoneLabel(meet, itemAt(days, 0))).toBe("EST");
+    expect(counts.formatted).toBe(1);
+
+    for (const day of days.slice(1)) tz.meetTimeZoneLabel(meet, day);
+    expect(counts.formatted).toBe(days.length);
+
+    tz.meetTimeZoneLabel(meet, itemAt(days, -1));
+    tz.meetTimeZoneLabel(meet, itemAt(days, -2));
+    expect(counts.formatted).toBe(days.length);
+    tz.meetTimeZoneLabel(meet, itemAt(days, 0));
+    expect(counts.formatted).toBe(days.length + 1);
   });
 });
 
@@ -391,5 +472,45 @@ describe("resolvedMeetTimeZone", () => {
     expect(resolvedMeetTimeZone({})).toBeNull();
     expect(resolvedMeetTimeZone({ time: { timeZoneIdentifier: "" } })).toBeNull();
     expect(resolvedMeetTimeZone({ time: { timeZoneIdentifier: "__proto__" } })).toBeNull();
+  });
+});
+
+describe("parseMeetCalendarDay", () => {
+  it("reads a meet date, ignoring surrounding whitespace", () => {
+    expect(parseMeetCalendarDay("2026-07-16")).toEqual({ year: 2026, month: 7, day: 16 });
+    expect(parseMeetCalendarDay(" 2026-07-16\n")).toEqual({ year: 2026, month: 7, day: 16 });
+  });
+
+  it.each(["", "nope", "x2026-07-16", "2026-07-16x", "2026-07-16T00:00:00Z", "2026-13-01", "2026-00-10", "2026-04-31", "2026-04-00"])(
+    "is null for %p",
+    (date) => {
+      expect(parseMeetCalendarDay(date)).toBeNull();
+    },
+  );
+});
+
+describe("formatGmtOffset", () => {
+  it.each([
+    [0, "GMT"],
+    [60, "GMT+1"],
+    [-300, "GMT-5"],
+    [330, "GMT+5:30"],
+    [345, "GMT+5:45"],
+    [-570, "GMT-9:30"],
+    [-5, "GMT-0:05"],
+  ])("writes %i minutes as %p", (offsetMinutes, label) => {
+    expect(formatGmtOffset(offsetMinutes)).toBe(label);
+  });
+});
+
+describe("getTimeZoneAbbreviation", () => {
+  it("is the zone's lettered name, or its offset when it has none", () => {
+    expect(getTimeZoneAbbreviation("America/New_York", new Date("2026-01-15T12:00:00Z"))).toBe("EST");
+    expect(getTimeZoneAbbreviation("America/New_York", new Date("2026-07-15T12:00:00Z"))).toBe("EDT");
+    expect(getTimeZoneAbbreviation("Asia/Kolkata", new Date("2026-07-15T12:00:00Z"))).toBe("GMT+5:30");
+  });
+
+  it("is Local for a zone Intl does not know", () => {
+    expect(getTimeZoneAbbreviation("Mars/Olympus", new Date("2026-07-15T12:00:00Z"))).toBe("Local");
   });
 });
