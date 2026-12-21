@@ -169,6 +169,67 @@ describe('convexTransport (signed-in calls over HTTP)', () => {
   });
 });
 
+describe('convexTransport (error messages)', () => {
+  it('names the call and the status in the error it raises', async () => {
+    responses.push(respond(403, 'Forbidden'));
+    expect(((await failure(signedIn)) as Error).message).toBe('query /users/me/saved-sessions failed with 401');
+
+    responses.push(respond(404, { code: 'FunctionNotFound', message: 'gone' }));
+    expect(((await failure({ ...signedIn, kind: 'mutation' })) as Error).message).toBe('mutation /users/me/saved-sessions failed with 404');
+
+    responses.push(respond(200, { status: 'error', errorMessage: 'not found', errorData: { status: 404 } }));
+    expect(((await failure(signedIn)) as Error).message).toBe('query /users/me/saved-sessions failed with 404');
+
+    responses.push(respond(200, { status: 'error', errorMessage: 'refused', errorData: { reason: 'no status' } }));
+    const withoutStatus = (await failure(signedIn)) as TransportRequestError;
+    expect(withoutStatus.status).toBe(400);
+    expect(withoutStatus.body).toBe(JSON.stringify({ reason: 'no status' }));
+  });
+
+  it('does not log the function\'s log lines to the console', async () => {
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+    responses.push(respond(200, { status: 'success', value: 1, logLines: ['[LOG] hello from the server'] }));
+    await convexTransport(signedIn);
+    expect(log).not.toHaveBeenCalled();
+    expect(info).not.toHaveBeenCalled();
+    log.mockRestore();
+    info.mockRestore();
+  });
+});
+
+describe('convexTransport (download progress)', () => {
+  const realXhr = global.XMLHttpRequest;
+  const xhrUsed = new Error('sent over XMLHttpRequest');
+
+  beforeEach(() => {
+    global.XMLHttpRequest = jest.fn(() => {
+      throw xhrUsed;
+    }) as unknown as typeof XMLHttpRequest;
+  });
+
+  afterEach(() => {
+    global.XMLHttpRequest = realXhr;
+  });
+
+  it('sends a call that reports progress over XMLHttpRequest', async () => {
+    await expect(convexTransport({ ...signedIn, onProgress: () => {} })).rejects.toBe(xhrUsed);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('sends a call that reports no progress over fetch', async () => {
+    responses.push(respond(200, { status: 'success', value: 1 }));
+    await expect(convexTransport(signedIn)).resolves.toBe(1);
+    expect(global.XMLHttpRequest).not.toHaveBeenCalled();
+  });
+
+  it('falls back to fetch where XMLHttpRequest does not exist', async () => {
+    (global as { XMLHttpRequest?: unknown }).XMLHttpRequest = undefined;
+    responses.push(respond(200, { status: 'success', value: 1 }));
+    await expect(convexTransport({ ...signedIn, onProgress: () => {} })).resolves.toBe(1);
+  });
+});
+
 describe('convexTransport (actions)', () => {
   it('sends an action as one', async () => {
     responses.push(respond(200, { status: 'success', value: { active: true } }));
@@ -205,12 +266,41 @@ describe('convexTransport (the server clock)', () => {
   });
 });
 
+describe('convexTransport (a clock answer with headers it cannot read)', () => {
+  it('falls back to the clock mutation when the headers have no reader', async () => {
+    responses.push({ ...respond(200, { status: 'success', value: 1 }), headers: {} } as StubResponse);
+    responses.push(respond(200, { status: 'success', value: 1_790_000_000_000 }));
+    await expect(convexTransport({ path: '/clock', fn: 'system:ping', kind: 'clock', args: {} })).resolves.toBe(1_790_000_000_000);
+  });
+});
+
 describe('serverClockMs', () => {
   it('reads an HTTP date as the middle of its second', () => {
     expect(serverClockMs('Thu, 01 Jan 2026 00:00:59 GMT')).toBe(Date.UTC(2026, 0, 1, 0, 0, 59) + 500);
   });
 
-  it.each([null, '', 'yesterday', '2026-10-12T11:12:00Z', 'Mon, 12 Oct 2026 11:12:00 PST', 'Mon, 12 Foo 2026 11:12:00 GMT'])(
+  it.each([
+    ['Jan', 0],
+    ['Feb', 1],
+    ['Mar', 2],
+    ['Apr', 3],
+    ['May', 4],
+    ['Jun', 5],
+    ['Jul', 6],
+    ['Aug', 7],
+    ['Sep', 8],
+    ['Oct', 9],
+    ['Nov', 10],
+    ['Dec', 11],
+  ])('reads %s as month %i', (month, index) => {
+    expect(serverClockMs(`Fri, 10 ${month} 2026 08:30:15 GMT`)).toBe(Date.UTC(2026, index, 10, 8, 30, 15) + 500);
+  });
+
+  it('reads a header with surrounding whitespace', () => {
+    expect(serverClockMs('  Thu, 01 Jan 2026 00:00:59 GMT\n')).toBe(Date.UTC(2026, 0, 1, 0, 0, 59) + 500);
+  });
+
+  it.each([null, '', 'yesterday', 'x Thu, 01 Jan 2026 00:00:59 GMT', 'Thu, 01 Jan 2026 00:00:59 GMT x', '2026-10-12T11:12:00Z', 'Mon, 12 Oct 2026 11:12:00 PST', 'Mon, 12 Foo 2026 11:12:00 GMT'])(
     'is null for %p',
     (header) => {
       expect(serverClockMs(header)).toBeNull();
