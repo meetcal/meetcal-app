@@ -297,6 +297,27 @@ describe('historical WCH results', () => {
     }
   });
 
+  it.each([
+    { rounded: 58, jerks: [70, 75, -78], best: 75, total: 135 },
+    { rounded: '', jerks: [-70, -75, -78], best: 0, total: 0 },
+  ])('keeps the precise bodyweight and signed series across summaries with a total of $total', ({ rounded, jerks, best, total }) => {
+    const labels = ['Last Name', 'First Name', 'Cat.', 'B.W.'];
+    const athlete = ['Lee', 'Ann', 'F 58'];
+    const summary = { name: 'Summary', rows: [[...labels, 'SNATCH', 'C & J', 'TOTAL'], [...athlete, rounded, 60, best, total]] };
+    const detail = {
+      name: 'Results',
+      rows: [
+        [...labels, 1, 2, 3, 'Best', 1, 2, 3, 'Best', 'Total'],
+        [...athlete, 57.6, 55, -60, 60, 60, ...jerks, best, total],
+      ],
+    };
+    for (const sheets of [[summary, detail], [detail, summary]]) {
+      expect(storedResults(owlcmsXlsxResults(sheets).results, meet)).toEqual([
+        expect.objectContaining({ bodyWeight: 57.6, snatch1: 55, snatch2: -60, snatch3: 60, cj1: jerks[0], cj2: jerks[1], cj3: jerks[2], total }),
+      ]);
+    }
+  });
+
   it('recognizes Québec summaries in French and separates Genre from a full name', () => {
     const columns = [74, 243, 295, 350, 393, 456];
     const parsed = owlcmsResults(

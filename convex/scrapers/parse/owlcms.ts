@@ -2,7 +2,7 @@ import { genderOfWord } from '../../lib/gender';
 import { normalizeName } from '../../lib/names';
 import { isPlausibleResult } from '../../lib/plausible';
 import { canadianRegion } from '../../lib/wsoSources';
-import { clearConflictingAffiliations, contradictsWchBest, sharedAffiliation, wchFullName, wchPerformanceGroups, withoutWchNotes } from '../../lib/wch';
+import { agreedWchWeight, clearConflictingAffiliations, contradictsWchBest, sharedAffiliation, wchFullName, wchPerformanceGroups, withoutWchNotes } from '../../lib/wch';
 import {
   alignedHeader,
   belongsToNeighbour,
@@ -412,9 +412,12 @@ function completeRows(rows: OwlcmsResult[]): OwlcmsResult[] {
   });
   const label = (row: OwlcmsResult) => categoryLabel(row.category);
   for (const group of wchPerformanceGroups(rows, label, true)) {
-    if (group.length < 2 || !group[0]?.total) continue;
-    const weights = new Set(group.map((row) => row.bodyWeight).filter((value) => value !== null));
-    if (weights.size === 1) for (const row of group) row.bodyWeight ??= [...weights][0] ?? null;
+    const first = group[0];
+    if (group.length < 2 || !first || (!first.snatchBest && !first.cjBest)) continue;
+    const [left, right, other] = new Set(group.map((row) => row.bodyWeight).filter((value) => value !== null));
+    if (left === undefined || other !== undefined) continue;
+    const precise = right === undefined ? left : agreedWchWeight(left, right);
+    if (precise !== null) for (const row of group) row.bodyWeight = precise;
   }
   for (const group of wchPerformanceGroups(rows, label)) {
     const first = group[0];

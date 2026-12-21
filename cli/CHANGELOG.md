@@ -4,6 +4,9 @@
 
 ### Added
 
+- `wsos` lists Canadian provinces alongside US WSOs. `wso-records` accepts province names and
+  two-letter codes and labels published thresholds as `Standard`.
+- `qualifying-totals` includes Canadian Masters groups starting at Masters 30.
 - `standards --federation BWL` shows British Weightlifting's International Minimum Qualification
   Standards; `standards` without `--federation` still shows USAW's.
 - `qualifying-totals` shows an event's invitation totals beside its qualifying totals when it has

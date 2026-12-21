@@ -7,7 +7,7 @@ import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { writeHistories } from '../lib/history';
 import { isPlausibleResult } from '../lib/plausible';
-import { contradictsWchBest, WCH_FEDERATION } from '../lib/wch';
+import { agreedWchWeight, contradictsWchBest, WCH_FEDERATION } from '../lib/wch';
 import { normalizeFederation } from '../lib/normalize';
 import { sourceIdOf, sport80FederationArg } from '../lib/sport80Sites';
 import { daysBetween } from '../lib/dates';
@@ -103,8 +103,9 @@ type CanadianReplay = { snatchRanks: ReadonlyMap<string, number> };
 
 function verifiedWeight(previous: number | undefined, incoming: number | undefined, guarded: boolean) {
   if (incoming === undefined) return previous;
-  if (previous === undefined || previous === incoming) return incoming;
-  if (Math.abs(previous - incoming) <= 0.5 && Number.isInteger(previous) !== Number.isInteger(incoming)) return Number.isInteger(previous) ? incoming : previous;
+  if (previous === undefined) return incoming;
+  const agreed = agreedWchWeight(previous, incoming);
+  if (agreed !== null) return agreed;
   if (guarded) throw new Error('conflicting Canadian bodyweights on a guarded replay');
   return incoming;
 }

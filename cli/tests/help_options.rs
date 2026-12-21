@@ -56,10 +56,12 @@ fn command_specific_age_help_matches_supported_families() {
     assert!(international.contains("U15, U17, Youth, Junior, University, or Senior"));
 
     let qualifying = help_for("qualifying-totals");
+    assert!(qualifying.contains("Canadian Masters Championships"));
     for value in [
         "U11",
         "U25",
         "University",
+        "Masters 30",
         "Masters 35",
         "Masters 40",
         "Masters 45",
@@ -80,9 +82,15 @@ fn command_specific_age_help_matches_supported_families() {
     }
 
     let wso = help_for("wso-records");
+    assert!(wso.contains("meetcal wsos <WSO>"));
+    assert!(wso.contains("--wso QC"));
+    for help in [&wso, &help_for("wsos")] {
+        assert!(help.contains("two-letter province code"));
+    }
     for value in [
         "U11",
         "Youth",
+        "Masters 30",
         "Masters 35",
         "Masters 40",
         "Masters 45",

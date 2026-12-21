@@ -29,12 +29,13 @@ pub(crate) struct QualifyingTotal {
     name = "qualifying-totals",
     after_help = r#"Examples:
   meetcal qualifying-totals --age Junior --gender Men --event "2027 Nationals"
+  meetcal qualifying-totals --age "Masters 30" --gender Women --event "2027 Canadian Masters Championships"
   meetcal qualifying-totals --age U20 --gender Women --event "English Age Group Championships 2027""#
 )]
 #[command(about = "Search for Qualifying Totals for a given age, gender, and event")]
 pub struct QualTotalsArgs {
     #[arg(
-        help = "Age group: U11, U13, U15, U17, U23, U25, Junior, University, Senior, Masters 35, Masters 40, Masters 45, Masters 50, Masters 55, Masters 60, Masters 65, Masters 70, Masters 75, Masters 80, Masters 85, or Masters 90"
+        help = "Age groups include U11, U13, U15, U17, U20, U23, U25, Junior, University, Senior, Masters 30, Masters 35, Masters 40, Masters 45, Masters 50, Masters 55, Masters 60, Masters 65, Masters 70, Masters 75, Masters 80, Masters 85, or Masters 90"
     )]
     #[arg(long, short = 'a')]
     pub age: String,

@@ -540,6 +540,7 @@ the qualifying total.
 
 ```sh
 meetcal qualifying-totals --age Junior --gender Men --event Nationals
+meetcal qualifying-totals --age "Masters 30" --gender Women --event "2027 Canadian Masters Championships"
 meetcal qualifying-totals --age U20 --gender Women --event "English Age Group Championships 2027"
 ```
 
@@ -602,7 +603,7 @@ meetcal wso-records --age Senior --gender Women --wso QC
 
 Options:
 
-- `--age`, `-a`: Age group (e.g. `U17`, `Junior`, `Senior`, `Masters 35`)
+- `--age`, `-a`: Age group, such as `Junior`, `Senior` or `Masters 30`. Run `meetcal wsos <WSO>` to see which groups a region publishes.
 - `--gender`, `-g`: `Men` or `Women` (`m`, `f`, `male` and `female` work too)
 - `--wso`, `-w`: WSO or province (e.g. `Carolina`, `Ontario`, `Québec`)
 

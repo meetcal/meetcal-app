@@ -58,6 +58,12 @@ export const withoutWchNotes = (text: string) =>
 
 type Performance = { name: string; bodyWeight?: number | null; snatchBest?: number | null; cjBest?: number | null; total?: number | null };
 
+export function agreedWchWeight(left: number, right: number): number | null {
+  if (left === right) return left;
+  if (Math.abs(left - right) > 0.5 || Number.isInteger(left) === Number.isInteger(right)) return null;
+  return Number.isInteger(left) ? right : left;
+}
+
 export function wchPerformanceKey(row: Performance, name = row.name): string {
   return JSON.stringify([normalizeName(name), row.bodyWeight, row.snatchBest, row.cjBest, row.total]);
 }

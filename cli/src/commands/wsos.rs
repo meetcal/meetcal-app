@@ -2,7 +2,9 @@ use anyhow::Result;
 use clap::Parser;
 use comfy_table::Table;
 
-use crate::utils::names::{NameKind, not_found, registration_wsos, wso_age_groups, wsos};
+use crate::utils::names::{
+    RECORD_REGION_HELP, registration_wsos, unknown_record_region, wso_age_groups, wsos,
+};
 use crate::utils::output::{self, Report};
 
 #[derive(Parser)]
@@ -10,13 +12,12 @@ use crate::utils::output::{self, Report};
     name = "wsos",
     after_help = r#"Examples:
   meetcal wsos
-  meetcal wsos Carolina"#
+  meetcal wsos Carolina
+  meetcal wsos Ontario"#
 )]
-#[command(
-    about = "List WSOs, or the age groups one keeps records for (the values `wso-records --age` takes)"
-)]
+#[command(about = "List US WSOs and Canadian provinces or show the age groups for one region")]
 pub struct WsosArgs {
-    #[arg(help = "A WSO whose record age groups to list")]
+    #[arg(help = RECORD_REGION_HELP)]
     #[arg(value_parser = crate::utils::filters::parse_name)]
     pub wso: Option<String>,
 }
@@ -31,8 +32,7 @@ pub async fn run(args: WsosArgs) -> Result<()> {
 
     let groups = wso_age_groups(&wso).await?;
     if groups.is_empty() {
-        let message = format!("No records found for WSO \"{wso}\"");
-        return Err(not_found(NameKind::RecordWso, &wso, message).await);
+        return Err(unknown_record_region(&wso).await);
     }
     output::emit(age_groups_report(groups));
     Ok(())
