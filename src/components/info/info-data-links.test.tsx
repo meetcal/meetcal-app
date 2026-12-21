@@ -35,9 +35,11 @@ jest.mock("@/config/dev-mock-meet", () => ({
   enableMockMeetData: jest.fn(),
   disableMockMeetData: jest.fn(),
 }));
+let mockSelectedMeet: string | null = null;
 jest.mock("@/contexts/SelectedMeetContext", () => ({
-  useSelectedMeet: () => ({ selectedMeet: null, setSelectedMeet: jest.fn() }),
+  useSelectedMeet: () => ({ selectedMeet: mockSelectedMeet, setSelectedMeet: jest.fn() }),
 }));
+jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
 jest.mock("@/hooks/useScreenInsets", () => ({
   useScreenHorizontalInsets: () => ({ paddingLeft: 0, paddingRight: 0 }),
 }));
@@ -95,5 +97,32 @@ describe("Info tab data links", () => {
     expect(mockPush).not.toHaveBeenCalled();
     const options = itemAt(mockRequireAuth.mock.calls, 0)[0];
     expect(isPremiumFeature(options.feature)).toBe(false);
+  });
+});
+
+describe("Info tab Atlas link", () => {
+  afterEach(() => {
+    mockSelectedMeet = null;
+  });
+
+  function renderedText(): string {
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(<InfoScreen />);
+    });
+    return JSON.stringify(renderer.toJSON());
+  }
+
+  it("sits below the International links once a meet is selected", () => {
+    mockSelectedMeet = "Meet A";
+    const rendered = renderedText();
+
+    expect(rendered.indexOf("atlas-hook-app_meet_info")).toBeGreaterThan(
+      rendered.indexOf("info-international-rankings"),
+    );
+  });
+
+  it("is left out while no meet is selected", () => {
+    expect(renderedText()).not.toContain("atlas-hook-app_meet_info");
   });
 });

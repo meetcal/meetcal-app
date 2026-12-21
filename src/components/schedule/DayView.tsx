@@ -1,3 +1,4 @@
+import { AtlasHook } from "@/components/atlas/AtlasHook";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
 import { DayViewProps } from "@/types/schedule";
@@ -44,6 +45,11 @@ export function DayView({
           tintColor={colors.text}
         />
       }
+      ListFooterComponent={
+        day.sessions.length > 0 ? (
+          <AtlasHook surface="app_meet_page" meetName={meet} style={styles.atlasHook} />
+        ) : undefined
+      }
       ListEmptyComponent={() => (
         <View style={styles.emptyContainer}>
           <ThemedText style={[styles.emptyText, { color: colors.secondaryText }]}>No sessions found</ThemedText>
@@ -57,6 +63,9 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: 16,
     paddingBottom: 120,
+  },
+  atlasHook: {
+    marginTop: 8,
   },
   emptyContainer: {
     padding: 16,

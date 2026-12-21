@@ -1,6 +1,7 @@
 use crate::app::link_rel;
 use crate::auth::{AuthContext, AuthState, mount_user_button, unmount_user_button};
 use crate::pages::comp_data::catalog::DATA_PAGES;
+use crate::utils::atlas::ATLAS_HEADER_URL;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use leptos_router::components::A;
@@ -53,7 +54,7 @@ pub fn Header() -> impl IntoView {
                     <button class="nav-menu-trigger" type="button" aria-haspopup="true">"Products"</button>
                     <div class="nav-menu-panel">
                         <a href="https://wargames.meetcal.app">"War Games"</a>
-                        <a href="https://atlas.meetcal.app/">"Atlas"</a>
+                        <a href=ATLAS_HEADER_URL>"Atlas"</a>
                     </div>
                 </div>
                 <div
@@ -82,7 +83,7 @@ pub fn Header() -> impl IntoView {
                 <nav class="mobile-nav-panel" aria-label="Mobile navigation">
                     <span class="mobile-nav-heading">"Products"</span>
                     <a href="https://wargames.meetcal.app">"War Games"</a>
-                    <a href="https://atlas.meetcal.app/">"Atlas"</a>
+                    <a href=ATLAS_HEADER_URL>"Atlas"</a>
                     <A href="/comp-data" attr:rel=link_rel("/comp-data")>"Competition Data"</A>
                     <A href="/features" attr:rel=link_rel("/features")>"Features"</A>
                     <A href="/schedule-builder" attr:rel=link_rel("/schedule-builder")>"Schedule Builder"</A>
