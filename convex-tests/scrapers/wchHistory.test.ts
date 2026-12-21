@@ -6,6 +6,7 @@ import { readLegacyWorkbook } from '../../convex/scrapers/lib/wchLegacyWorkbook'
 import { owlcmsResults, owlcmsXlsxResults, categoryLabel, type TableLine } from '../../convex/scrapers/parse/owlcms';
 import { parseWchArchive, parseOnArchive, parseOnChallenges } from '../../convex/scrapers/parse/wchArchives';
 import { readWchBook, readWchWorkbook } from '../../convex/scrapers/parse/wchBooks';
+import { pdfCells } from '../../convex/scrapers/parse/wchColumns';
 import { documentDay, findDate, seasonDate } from '../../convex/scrapers/parse/wchDates';
 import { WCH_EDITIONS } from '../../convex/scrapers/parse/wchEditions';
 import type { ResultFile } from '../../convex/scrapers/parse/wchListings';
@@ -327,6 +328,18 @@ describe('historical WCH results', () => {
     }
   });
 
+  it('reads adjacent parenthesized misses in one PDF run without taking the snatch rank as a clean and jerk', () => {
+    const columns = [52, 115, 212, 302, 350, 403, 431, 459, 488, 521, 540, 568, 600, 631, 664, 687];
+    const header = tableLine(columns, ['Lot', 'Last Name', 'First Name', 'Cat.', 'B.W.', 1, 2, 3, 'Max', 'Rank', 1, 2, 3, 'Max', 'Rank', 'Total']);
+    const result = [
+      ...tableLine(columns, [47, 'Roy', 'Alex', 'M 73', 72.08, 106, 110, 112, 112, 3]),
+      ...pdfCells({ text: '(132) (136)', x: 540, end: 592 }),
+      ...tableLine(columns.slice(12), [136, 136, 4, 248]),
+    ];
+    expect(owlcmsResults([header, result], 18).results[0]).toMatchObject({ snatchRank: 3, cj1: -132, cj2: -136, cj3: 136, cjBest: 136, total: 248 });
+    expect(pdfCells({ text: '132 (136)', x: 540, end: 592 })).toHaveLength(1);
+  });
+
   it('does not append a division or gender to the name, or count an open-ended Masters band twice', () => {
     const header = ['Div', 'Lot', 'Surname', 'Firstname', 'Cat', 'BWT', 'Club', 'Snatch', 'Best CJ', 'Total'];
     const results = rows([
@@ -538,7 +551,9 @@ describe('Canadian archives and editions', () => {
     const parts = readWchWorkbook(book, hash, sheets);
     expect(parts.map((p) => p.parsed.date)).toEqual(['2013-05-19', '2014-04-17', null]);
     expect(parts.map((p) => p.parsed.results[0]?.total)).toEqual([80, 80, 80]);
-    expect(parts[1]?.file.url).toBe(file.url + '#sheet=2');
+    expect(parts[1]?.file.url).toBe(file.url + '#sheet=10');
+    expect(meetIdentity(file, { title: null, date: null }, parts[1]?.contentHash)).toMatchObject({ date: '2014-04-17', title: '2014 Ross Shep' });
+    expect(meetIdentity(file, { title: null, date: null }, parts[2]?.contentHash)).toBeNull();
     expect(() => readWchWorkbook(book, 'changed', sheets)).toThrow('boundaries');
     expect(() => readWchWorkbook(book, hash, [{ name: 'Other', rows: [] }])).toThrow('unrecognized');
   });

@@ -156,7 +156,7 @@ function keepVerifiedLifts(incoming: IncomingResult, previous: Doc<'lifting_resu
         throw new Error('conflicting partial Canadian result would clear a recorded attempt');
       }
       if (previous[field] > (best ?? 0)) continue;
-      if (isPlausibleResult({ ...result, [field]: previous[field] })) result[field] = previous[field];
+      result[field] = previous[field];
     }
     if (
       contradictsWchBest(

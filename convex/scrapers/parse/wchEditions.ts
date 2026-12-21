@@ -1,4 +1,5 @@
 import { BC_RECORDS_URL, NOVA_SCOTIA_RECORDS, ON_RECORDS_URL, ON_RESULTS_URL, ONTARIO_MASTERS, ONTARIO_SENIORS, QC_EVENTS_URL, SK_RESULTS_URL } from '../../lib/wch';
+import { ALBERTA_SHEETS, ALBERTA_WORKBOOK, WCH_BOOKS } from './wchBookParts';
 
 type DatedEdition = { title: string; date: string; evidence: string; hashes: string[] };
 
@@ -6,9 +7,17 @@ const edition = (date: string, title: string, evidence: string, ...hashes: [stri
 
 const ALBERTA_RANKINGS = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQANNdom0Tcg8SnjQck6d2VCHBO07yaC9eR6szFPugmAAY_iRbaqbuOHAv4HhodWWKyYIr95AO5EAm7/pubhtml';
 
+export const ALBERTA_2005 = edition(
+  '2005-12-10',
+  '2005 Alberta Junior and Senior Provincials',
+  'https://drive.google.com/uc?export=download&id=172jqH5f8DqKFU6x5tcbPFI65Cn_6Yt02',
+  'b6b211649aa60fc481f580551ae414936f685c5edf8728c0d5023bce3be1de68',
+);
+
 export const SK_JUNIOR_2020 = edition('2020-12-30', '2020 Saskatchewan Junior Provincial Championships', SK_RESULTS_URL, '874187c740f6a265750d2699bc345d0b68a4b18432991692e132b02cd646fba7');
 
 export const WCH_EDITIONS: DatedEdition[] = [
+  ALBERTA_2005,
   edition('2013-11-09', '2013 Ontario Open - Mississauga, ON', ON_RECORDS_URL, 'a6b0bf5548931b248f3e26cd969fcb5c42ea4abd3e13c2ae9826ce3ebfa33712'),
   edition('2014-07-12', '2014 Young Hercules - Ottawa, ON', 'https://drive.google.com/uc?export=download&id=1oVBa3qWudp5ibyphNNLQ2IfiTAbtwSnh', 'e2faee950afb55340ff7d9a875044886fda1663c8dcdfa864d79795fdba3dfb3'),
   edition('2025-05-03', '2025 Northern Open', ON_RESULTS_URL, 'cf0378e9bea9a17b4ccb1e94b6fdca0e48556a9c4dd89d3633b46e801491206e'),
@@ -22,7 +31,7 @@ export const WCH_EDITIONS: DatedEdition[] = [
     '2013 Canadian Senior Championships',
     ONTARIO_SENIORS,
     'df73bb9aea714a8a7d0199188b676d3b780232cf3ce0bc31ef17ab2632615815',
-    'd9fdb3e95ea4ec042408672e86e0a81fead2474b044479fefd1f622fa2c8559d',
+    ALBERTA_WORKBOOK,
   ),
   edition(
     '2014-05-18',
@@ -539,6 +548,21 @@ export const WCH_EDITIONS: DatedEdition[] = [
   ),
 ];
 
-const editionsByHash = new Map(WCH_EDITIONS.flatMap((entry) => entry.hashes.map((hash) => [hash, entry] as const)));
+type Edition = Pick<DatedEdition, 'title' | 'date'>;
+
+const editionsByHash = new Map<string, Edition>(WCH_EDITIONS.flatMap((entry) => entry.hashes.map((hash) => [hash, entry] as const)));
+
+function addParts(hash: string, parts: Iterable<{ title: string; date: string | null; suffix: string }>) {
+  for (const { title, date, suffix } of parts) {
+    if (!date) continue;
+    const key = hash + suffix;
+    const existing = editionsByHash.get(key);
+    if (existing && (existing.date !== date || existing.title !== title)) throw new Error('conflicting Canadian competition metadata');
+    editionsByHash.set(key, { title, date });
+  }
+}
+
+for (const [hash, parts] of WCH_BOOKS) addParts(hash, parts);
+addParts(ALBERTA_WORKBOOK, ALBERTA_SHEETS.values());
 
 export const verifiedEdition = (hash: string) => editionsByHash.get(hash);

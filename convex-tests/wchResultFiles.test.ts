@@ -629,6 +629,17 @@ describe('Canadian result repairs', () => {
     expect(rows('lifting_results')).toEqual([expect.objectContaining(previous)]);
   });
 
+  it('checks the jump between attempts only after a summary recovers the entire signed series', async () => {
+    const summary = { ...input, snatchBest: 60, cjBest: 75, total: 135 };
+    const detailed = { ...summary, snatch1: 35, snatch2: 55, snatch3: 60, cj1: 70, cj2: 75, cj3: -80 };
+    const { db, rows } = fakeDb({});
+    await settle({ db }, { file, rows: [detailed] });
+    await settle({ db }, { file, rows: [summary], preserve: true });
+    expect(rows('lifting_results')).toEqual([expect.objectContaining(detailed)]);
+    await expect(settle({ db }, { file, rows: [{ ...summary, snatch2: -55 }], preserve: true })).rejects.toThrow('conflicting Canadian attempts');
+    expect(rows('lifting_results')).toEqual([expect.objectContaining(detailed)]);
+  });
+
   it('refuses an unexpected change in a damaged file, and repairs a previously misread rank', async () => {
     const { db, rows } = fakeDb({ lifting_results: [ann] });
     await settle({ db }, { file });
@@ -726,6 +737,22 @@ describe('wchFileContext', () => {
   const sampleOf = (rows: readonly { name: string; total: number }[]) => rows.map(({ name, total }) => ({ nameKey: name.toLowerCase(), age: "Open Women's 58kg", total }));
   const lifters = ['Ann Lee', 'Bea Cho', 'Cy Doe', 'Di Fox', 'Ed Gil'].map((name, i) => ({ name, total: 100 + i }));
   const yearWindow = { from: '2026-01-01', to: '2026-12-31' };
+
+  it('keeps dated competitions within one results book separate when the date and performances match', async () => {
+    const hash = 'af99e00754bc6616e651093c703f041de3148b5be55b5c2f9c8849fd497711af';
+    const date = '2019-03-30';
+    const event = (meet: string) => ({ eventId: wchEventId(meet, date), meet, date });
+    const westerns = event('2019 Western Canadian Championships');
+    const atlantic = event('2019 Atlantic Cup');
+    const contentHash = hash + '#page=4';
+    const previous = storedFile(URL_A, lifters.map((row) => row.name), { ...westerns, contentHash: hash });
+    const earlier = lifters.map(({ name, total }) => stored(name, total, { ...westerns, snatchBest: 40, cjBest: total - 40 }));
+    const { db } = fakeDb({ wch_result_files: [previous], lifting_results: earlier });
+    const request = ask({ url: URL_A + '#page=4', identity: atlantic, contentHash, window: { from: date, to: date }, sample: sampleOf(lifters), preserve: true });
+    expect((await context({ db }, request)).event).toEqual(atlantic);
+    const wrong = { ...previous, url: request.url, contentHash };
+    await expect(settle({ db }, { file: wrong, rows: earlier, preserve: true })).rejects.toThrow('unverified change');
+  });
 
   it('keeps two independently verified editions separate even when their performances match', async () => {
     const edition = (date: string) => {

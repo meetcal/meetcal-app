@@ -166,6 +166,7 @@ import type * as scrapers_parse_usamwEvents from "../scrapers/parse/usamwEvents.
 import type * as scrapers_parse_usamwResults from "../scrapers/parse/usamwResults.js";
 import type * as scrapers_parse_watchedPages from "../scrapers/parse/watchedPages.js";
 import type * as scrapers_parse_wchArchives from "../scrapers/parse/wchArchives.js";
+import type * as scrapers_parse_wchBookParts from "../scrapers/parse/wchBookParts.js";
 import type * as scrapers_parse_wchBooks from "../scrapers/parse/wchBooks.js";
 import type * as scrapers_parse_wchColumns from "../scrapers/parse/wchColumns.js";
 import type * as scrapers_parse_wchDates from "../scrapers/parse/wchDates.js";
@@ -383,6 +384,7 @@ declare const fullApi: ApiFromModules<{
   "scrapers/parse/usamwResults": typeof scrapers_parse_usamwResults;
   "scrapers/parse/watchedPages": typeof scrapers_parse_watchedPages;
   "scrapers/parse/wchArchives": typeof scrapers_parse_wchArchives;
+  "scrapers/parse/wchBookParts": typeof scrapers_parse_wchBookParts;
   "scrapers/parse/wchBooks": typeof scrapers_parse_wchBooks;
   "scrapers/parse/wchColumns": typeof scrapers_parse_wchColumns;
   "scrapers/parse/wchDates": typeof scrapers_parse_wchDates;
