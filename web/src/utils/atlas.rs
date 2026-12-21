@@ -1,8 +1,25 @@
 use crate::utils::{text::slug, url::address};
 
-const ATLAS_ORIGIN: &str = "https://atlas.meetcal.app";
-const UTM_SOURCE: &str = "meetcal";
-const HEADER_MEDIUM: &str = "web_header";
+macro_rules! atlas_origin {
+    () => {
+        "https://atlas.meetcal.app"
+    };
+}
+
+macro_rules! utm_source {
+    () => {
+        "meetcal"
+    };
+}
+
+const ATLAS_ORIGIN: &str = atlas_origin!();
+const UTM_SOURCE: &str = utm_source!();
+pub const ATLAS_HEADER_URL: &str = concat!(
+    atlas_origin!(),
+    "/?utm_source=",
+    utm_source!(),
+    "&utm_medium=web_header"
+);
 pub const ATLAS_HOOK_ACTION: &str = "Start free";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,13 +78,6 @@ pub fn atlas_hook_url(surface: AtlasSurface, meet: &str) -> String {
             ("utm_campaign", hook.campaign()),
             ("utm_content", content.as_str()),
         ],
-    )
-}
-
-pub fn atlas_header_url() -> String {
-    address(
-        &format!("{ATLAS_ORIGIN}/"),
-        &[("utm_source", UTM_SOURCE), ("utm_medium", HEADER_MEDIUM)],
     )
 }
 
@@ -162,11 +172,11 @@ mod tests {
         let header: Vec<_> = cases
             .links
             .iter()
-            .filter(|case| case.medium == HEADER_MEDIUM)
+            .filter(|case| case.medium == "web_header")
             .collect();
         assert_eq!(header.len(), 1);
         for case in header {
-            assert_eq!(atlas_header_url(), case.url);
+            assert_eq!(ATLAS_HEADER_URL, case.url);
         }
     }
 }
