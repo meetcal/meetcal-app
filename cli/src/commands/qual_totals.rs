@@ -31,7 +31,7 @@ pub(crate) struct QualifyingTotal {
     after_help = r#"Examples:
   meetcal qualifying-totals --age Junior --gender Men --event "2027 Nationals"
   meetcal qualifying-totals --age "Masters 30" --gender Women --event "2027 Canadian Masters Championships"
-  meetcal qualifying-totals --age U20 --gender Women --event "English Age Group Championships 2027""#
+  meetcal qualifying-totals --age U20 --gender Women --event "2027 English Age Group Championships""#
 )]
 #[command(about = "Search for Qualifying Totals for a given age, gender, and event")]
 pub struct QualTotalsArgs {
@@ -224,7 +224,7 @@ mod tests {
 
     #[test]
     fn invitation_totals_show_only_when_an_event_has_them() {
-        let mut invited = total("U20", "Men", "English Age Group Championships 2027", "94");
+        let mut invited = total("U20", "Men", "2027 English Age Group Championships", "94");
         invited.invitation_total = Some(289.0);
         let json = report(vec![invited]).to_json();
         assert_eq!(json[0]["invitation"], 289);

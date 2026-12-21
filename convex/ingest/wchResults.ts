@@ -283,6 +283,11 @@ function unchangedFileKey(row: Incoming, previous: boolean): string {
   return wchPerformanceKey(row, words.join(' '));
 }
 
+function publishedClassMatch(old: StoredRow, row: Incoming) {
+  return !!old.age && /^\d+\+?kg$/.test(old.age) && !!row.age && narrowerCategory(row.age, old.age) &&
+    !!row.wchBirthYear && old.wchBirthYear === row.wchBirthYear && normalizeName(row.name) === old.nameKey;
+}
+
 function sameFileRepairs(previous: Doc<'wch_result_files'> | undefined, existing: Map<string, StoredRow[]>, meet: string) {
   const candidates = new Map<string, StoredRow[]>();
   for (const key of previous?.results ?? []) {
@@ -299,7 +304,7 @@ function sameFileRepairs(previous: Doc<'wch_result_files'> | undefined, existing
     const matches =
       candidates
         .get(unchangedFileKey(row, false))
-        ?.filter((old) => old.date === row.date && old.age && (old.age === row.age || old.age === label) && !conflictingAttempts(row, old)) ?? [];
+        ?.filter((old) => old.date === row.date && old.age && (old.age === row.age || old.age === label || publishedClassMatch(old, row)) && !conflictingAttempts(row, old)) ?? [];
     const exact = matches.filter((old) => normalizeName(old.name) === normalizeName(row.name));
     if (exact.length) return exact.length === 1 ? exact[0] : undefined;
     const first = matches[0];

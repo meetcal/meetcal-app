@@ -36,7 +36,7 @@ impl NameKind {
             NameKind::Meet | NameKind::ResultsMeet => "meet",
             NameKind::Club => "club",
             NameKind::Wso => "WSO",
-            NameKind::RecordWso => "WSO or province",
+            NameKind::RecordWso => "WSO, home nation or province",
         }
     }
 
@@ -195,7 +195,7 @@ async fn results_meets_with_prefixes(prefixes: Vec<String>) -> Vec<String> {
 }
 
 pub(crate) const RECORD_REGION_HELP: &str =
-    "WSO name, Canadian province name or two-letter province code";
+    "US WSO name, British home nation, Canadian province name or two-letter province code";
 
 pub(crate) async fn unknown_record_region(wso: &str) -> Error {
     let kind = NameKind::RecordWso;

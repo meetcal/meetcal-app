@@ -1,11 +1,10 @@
-import { BC_RECORDS_URL, NOVA_SCOTIA_RECORDS, ON_RECORDS_URL, ON_RESULTS_URL, ONTARIO_MASTERS, ONTARIO_SENIORS, QC_EVENTS_URL, SK_RESULTS_URL } from '../../lib/wch';
+import { ALBERTA_RANKINGS, BC_RECORDS_URL, NOVA_SCOTIA_RECORDS, ON_RECORDS_URL, ON_RESULTS_URL, ONTARIO_MASTERS, ONTARIO_SENIORS, QC_EVENTS_URL, SK_RESULTS_URL } from '../../lib/wch';
+import { REGIONAL_BOOKS } from './wchRegionalArchive';
 import { ALBERTA_SHEETS, ALBERTA_WORKBOOK, WCH_BOOKS } from './wchBookParts';
 
 type DatedEdition = { title: string; date: string; evidence: string; hashes: string[] };
 
 const edition = (date: string, title: string, evidence: string, ...hashes: [string, ...string[]]): DatedEdition => ({ date, title, evidence, hashes });
-
-const ALBERTA_RANKINGS = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQANNdom0Tcg8SnjQck6d2VCHBO07yaC9eR6szFPugmAAY_iRbaqbuOHAv4HhodWWKyYIr95AO5EAm7/pubhtml';
 
 export const ALBERTA_2005 = edition(
   '2005-12-10',
@@ -25,6 +24,7 @@ export const BC_PROVINCIALS_2026 = edition(
 
 export const WCH_EDITIONS: DatedEdition[] = [
   ALBERTA_2005,
+  edition('2021-08-29', '2021 OPF Open', ALBERTA_RANKINGS, '1cf6be233c02016cf23fba7bd696e03908319d02b4d13608c6fde2048d6f84af'),
   edition('2013-11-09', '2013 Ontario Open - Mississauga, ON', ON_RECORDS_URL, 'a6b0bf5548931b248f3e26cd969fcb5c42ea4abd3e13c2ae9826ce3ebfa33712'),
   edition('2014-07-12', '2014 Young Hercules - Ottawa, ON', 'https://drive.google.com/uc?export=download&id=1oVBa3qWudp5ibyphNNLQ2IfiTAbtwSnh', 'e2faee950afb55340ff7d9a875044886fda1663c8dcdfa864d79795fdba3dfb3'),
   edition('2025-05-03', '2025 Northern Open', ON_RESULTS_URL, 'cf0378e9bea9a17b4ccb1e94b6fdca0e48556a9c4dd89d3633b46e801491206e'),
@@ -580,6 +580,10 @@ function addParts(hash: string, parts: Iterable<{ title: string; date: string | 
 }
 
 for (const entry of WCH_EDITIONS) register(entry);
+for (const { title, date, hash, url } of REGIONAL_BOOKS) {
+  if (publishedEdition(title, date)) addParts(hash, [{ title, date, suffix: '' }]);
+  else register(edition(date, title, url, hash));
+}
 for (const [hash, parts] of WCH_BOOKS) addParts(hash, parts);
 addParts(ALBERTA_WORKBOOK, ALBERTA_SHEETS.values());
 

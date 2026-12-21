@@ -56,6 +56,22 @@ describe('national rankings and the club list while their views are stale or mis
 });
 
 describe('WSO list (#412)', () => {
+  it.each([true, false])('limits home nation records to BWL requests with a cached view or direct reads (%s)', async (cached) => {
+    const entry = { gender: 'Women', weightClass: '49', ageCategory: 'U14', totalRecord: 110 };
+    const { db } = fakeDb({ wso_records: ['Scotland', 'New England', 'Ontario', 'Wales', 'Northern Ireland'].map((wso) => ({ ...entry, wso })) });
+    if (cached) await query(buildWso, db, {});
+    const uk = { includeFederations: ['BWL'] };
+    expect(parse(await query(wsoList, db, {}))).toEqual(['New England']);
+    expect(parse(await query(wsoList, db, uk))).toEqual(['New England', 'Northern Ireland', 'Scotland', 'Wales']);
+    expect(parse(await query(wsoAgeGroups, db, { ...uk, wso: ' scotland ' }))).toEqual(['U14']);
+    const visible = await query(wsoRecords, db, { ...uk, wso: 'SCOTLAND' });
+    expect(parse(visible)).toEqual([expect.objectContaining({ wso: 'Scotland', total_record: 110 })]);
+    for (const includeFederations of [[], ['WCH']]) {
+      expect(parse(await query(wsoAgeGroups, db, { includeFederations, wso: 'Northern Ireland' }))).toEqual([]);
+      expect(parse(await query(wsoRecords, db, { includeFederations, wso: 'Scotland', ifNoneMatch: Reflect.get(visible, 'etag') }))).toEqual([]);
+    }
+  });
+
   it.each([true, false])('requires WCH opt-in for province lists, groups and direct links with or without a view (cached %s)', async (cached) => {
     const entry = { gender: 'Women', weightClass: '58', ageCategory: 'Senior', totalRecord: 160 };
     const { db } = fakeDb({ wso_records: [

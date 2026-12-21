@@ -273,6 +273,29 @@ describe('Canadian result repairs', () => {
 
   const complete = { ...ann, snatch2: -40, snatch3: 40, cj2: 60, cj3: -63 };
 
+  it('enriches a zero-total entry in the same book without a new performance or a different ID', async () => {
+    const confirmed = { ...ann, wchBirthYear: 2007, snatch1: -38, snatchBest: 0, cjBest: 0, total: 0 };
+    const prior = { ...confirmed, age: '58kg' };
+    const book = { ...file, results: [{ name: ann.name, age: prior.age }] };
+    const { db, rows, docs } = fakeDb({ lifting_results: [prior], wch_result_files: [book] });
+    const id = docs('lifting_results')[0]?._id;
+    const replay = { file, rows: [confirmed], preserve: true };
+    await settle({ db }, replay);
+    await settle({ db }, replay);
+    expect(rows('lifting_results')).toEqual([confirmed]);
+    expect(docs('lifting_results')[0]?._id).toBe(id);
+    expect(rows('wch_result_files')[0]?.results).toEqual(file.results);
+  });
+
+  it.each([{ wchBirthYear: 2006 }, { age: '59kg' }, { snatch1: -37 }])('leaves zero totals with conflicting evidence separate (%j)', async (conflict) => {
+    const confirmed = { ...ann, wchBirthYear: 2007, snatch1: -38, snatchBest: 0, cjBest: 0, total: 0 };
+    const prior = { ...confirmed, age: '58kg', ...conflict };
+    const book = { ...file, results: [{ name: ann.name, age: prior.age }] };
+    const { db, rows } = fakeDb({ lifting_results: [prior], wch_result_files: [book] });
+    await settle({ db }, { file, rows: [confirmed], preserve: true });
+    expect(rows('lifting_results')).toEqual([prior, confirmed]);
+  });
+
   const westerns = '94a25044c518f9112a133dc8b9f4dc981e026e84099e22f09d4613566e35a829#page=20';
   const juniors = 'ad57759a9584f72b7e2adba737008d1014539c7411c21d0c0ac436d3014e70ae';
   const june = 'baa10699bdd339f9c9e0387f9c1bc29c522cdc42d21f42050ef1db580c39dc49';
