@@ -1,0 +1,46 @@
+import { spawn } from 'node:child_process';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+
+import { CommandNotStarted, exitOf, isRunning, runCommand } from './child-process';
+
+const node = (script: string) => runCommand(process.execPath, ['-e', script], { stdio: 'ignore' });
+
+describe('runCommand', () => {
+  it('answers with the status the command exits with', async () => {
+    expect(await Effect.runPromise(node('process.exit(3)'))).toBe(3);
+  });
+
+  it('answers with the shell status of a command a signal stopped', async () => {
+    expect(await Effect.runPromise(node("process.kill(process.pid, 'SIGTERM')"))).toBe(143);
+  });
+
+  it('fails with a typed error when the command does not exist', async () => {
+    const error = await Effect.runPromise(Effect.flip(runCommand('/nonexistent/meetcal-command', [], { stdio: 'ignore' })));
+    expect(error).toBeInstanceOf(CommandNotStarted);
+    expect(error.message).toContain('could not start /nonexistent/meetcal-command');
+  });
+
+  it('forwards signals only while the command runs', async () => {
+    const before = process.listenerCount('SIGHUP');
+    const listening = runCommand(process.execPath, ['-e', ''], { stdio: 'ignore' }, ['SIGHUP']).pipe(
+      Effect.raceFirst(Effect.sync(() => process.listenerCount('SIGHUP')).pipe(Effect.delay(0))),
+    );
+    expect(await Effect.runPromise(listening)).toBe(before + 1);
+    expect(process.listenerCount('SIGHUP')).toBe(before);
+  });
+});
+
+describe('exitOf', () => {
+  it('leaves the command running when the wait is interrupted', async () => {
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    try {
+      const exit = await Effect.runPromiseExit(exitOf('node', child).pipe(Effect.timeout(20)));
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(isRunning(child)).toBe(true);
+      expect(child.listenerCount('exit')).toBe(0);
+    } finally {
+      child.kill('SIGKILL');
+    }
+  });
+});

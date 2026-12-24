@@ -1,13 +1,14 @@
 import { spawn } from 'node:child_process';
 
 import { changedPaths } from './check/change-scope';
+import { exitStatusOf, NOT_STARTED_EXIT_CODE } from './check/exit-status';
 import { checkSteps, planChecks } from './check/plan';
 
 function runStep(command: string[], cwd: string | undefined): Promise<number> {
   const [program, ...args] = command;
   if (program === undefined) {
     console.error('[check] a step has no command');
-    return Promise.resolve(127);
+    return Promise.resolve(NOT_STARTED_EXIT_CODE);
   }
   const child = spawn(program, args, { cwd, stdio: 'inherit' });
   const interrupt = () => child.kill('SIGINT');
@@ -17,12 +18,12 @@ function runStep(command: string[], cwd: string | undefined): Promise<number> {
   return new Promise<number>((resolve) => {
     child.on('error', (error) => {
       console.error(`[check] could not start ${program}: ${error.message}`);
-      resolve(127);
+      resolve(NOT_STARTED_EXIT_CODE);
     });
     child.on('exit', (code, signal) => {
       process.off('SIGINT', interrupt);
       process.off('SIGTERM', terminate);
-      resolve(signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : (code ?? 1));
+      resolve(exitStatusOf(code, signal));
     });
   });
 }

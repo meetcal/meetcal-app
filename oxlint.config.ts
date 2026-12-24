@@ -101,6 +101,13 @@ const TYPE_AWARE_RULES: DummyRuleMap = {
 const MODAL_CLEARS_THE_DUO_BAND =
   'Render AppModal from @/components/ui/AppModal: it hands its content the iPhone Duo side band to clear (useScreenHorizontalInsets).';
 
+const EFFECT_MODULES_LOAD_BY_PATH = {
+  paths: ['effect', '@effect/atom-react'].map((name) => ({
+    name,
+    message: `Import the module by its path (import * as Effect from 'effect/Effect'): importing from '${name}' loads all of it, which adds megabytes to the app bundle.`,
+  })),
+};
+
 const COLLECT_IS_UNBOUNDED = 'Bound the read: use take(n) or paginate, and say when the answer was cut.';
 
 const TESTS = ['**/*.test.{ts,tsx,js,jsx}'];
@@ -125,6 +132,7 @@ const CONVEX_PLUGIN_RULES: DummyRuleMap = {
 };
 
 const PRODUCTION_SOURCE_OVERRIDES: OxlintOverride[] = [
+  { files: TYPED_SOURCES, rules: { 'no-restricted-imports': ['error', EFFECT_MODULES_LOAD_BY_PATH] } },
   { files: CONVEX_SOURCE, excludeFiles: ['convex/_generated/**'], rules: CONVEX_PLUGIN_RULES },
   {
     files: [...APP_SOURCE, ...CONVEX_SOURCE],
@@ -150,7 +158,7 @@ const PRODUCTION_SOURCE_OVERRIDES: OxlintOverride[] = [
       'no-restricted-imports': [
         'error',
         {
-          paths: [{ name: 'react-native', importNames: ['Modal', 'default'], message: MODAL_CLEARS_THE_DUO_BAND }],
+          paths: [...EFFECT_MODULES_LOAD_BY_PATH.paths, { name: 'react-native', importNames: ['Modal', 'default'], message: MODAL_CLEARS_THE_DUO_BAND }],
           patterns: [{ group: ['react-native/Libraries/Modal/*'], message: MODAL_CLEARS_THE_DUO_BAND }],
         },
       ],

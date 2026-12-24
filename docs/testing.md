@@ -28,6 +28,10 @@ Use a US zone to catch UTC midnight read back as local (`new Date("2026-06-20").
 
 Put tests next to the module they cover (`src/lib/api/meetcal-api.test.ts`, not a parallel `__tests__` tree). The exception is `src/app/`: Expo Router turns every file under `src/app/` into a route, so a test there is bundled into the app along with `react-test-renderer` and its `jest.mock` calls. Screen and route tests live in `src/components/<feature>/` and import the screen from `@/app/...` (for example `src/components/athlete-results/attempt-estimator-route.test.tsx`).
 
+### ES module packages
+
+`effect` ships only ES modules, which Jest cannot load as they are. `transformIgnorePatterns` in `package.json` repeats `jest-expo`'s list with `effect` and `@effect` added, and `jest/esm-package-transform.js` compiles those packages with TypeScript instead of Babel, at about a quarter of the CPU time. When an Expo upgrade changes `jest-expo`'s list, copy the change here.
+
 ### Cold-cache timeouts and the UI warm-up
 
 `react-native`'s exports are lazy getters. On a cold transform cache (every CI run) the first access to `Animated` costs about 2.3s and `ScrollView`/`Pressable` about 0.7s, which used to land inside whichever test rendered first and push it past Jest's 5s timeout. `jest.setup.js` touches those modules during setup, outside any test's timeout, in `.tsx`/`.jsx` suites only; the environment sets `__MEETCAL_WARM_RN_UI__` from the test path so `.ts` suites skip the cost. A test that renders React Native UI must therefore live in a `.tsx` file. When a test is slow on CI, find what it pays for on first use; do not raise its timeout. To approximate a CI runner: `bunx jest --ci --watchman=false --no-cache --maxWorkers=2`.

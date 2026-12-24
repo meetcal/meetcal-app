@@ -1,70 +1,86 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+import * as Schedule from 'effect/Schedule';
 
+import { SIGNAL_EXIT_CODES } from './check/exit-status';
 import { processTree, signalProcesses } from './check/process-tree';
+import { exitOf, isRunning, runCommand } from './effects/child-process';
+import { runScript } from './effects/run-script';
+import { attempt, UsageError } from './effects/script-error';
 import { maestroArgsFor, sessionPort } from './metro/simgate-session';
 
 const METRO_READY_TIMEOUT_MS = 180_000;
 const METRO_POLL_MS = 1_000;
 const STATUS_TIMEOUT_MS = 1_000;
 const DEFAULT_APP_ID = 'com.memohnsen.meetcal';
-const SIGNAL_EXIT_CODES: Record<string, number> = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
 
-const metroIsReady = async (port: number): Promise<boolean> => {
-  try {
-    const response = await fetch(`http://127.0.0.1:${port}/status`, { signal: AbortSignal.timeout(STATUS_TIMEOUT_MS) });
+class MetroNotReady extends Data.TaggedError('MetroNotReady')<{ message: string }> {}
+
+const metroIsReady = (port: number) =>
+  Effect.tryPromise(async (signal) => {
+    const response = await fetch(`http://127.0.0.1:${port}/status`, { signal });
     return (await response.text()).includes('packager-status:running');
-  } catch {
-    return false;
-  }
-};
+  }).pipe(
+    Effect.timeout(STATUS_TIMEOUT_MS),
+    Effect.catch(() => Effect.succeed(false)),
+  );
 
-const exited = (child: ChildProcess) =>
-  new Promise<number>((resolve) => {
-    child.on('error', () => resolve(127));
-    child.on('exit', (code, signal) => resolve((signal ? SIGNAL_EXIT_CODES[signal] : undefined) ?? code ?? 1));
+const metroReady = (port: number) =>
+  metroIsReady(port).pipe(
+    Effect.repeat({ until: (ready) => ready, schedule: Schedule.spaced(METRO_POLL_MS) }),
+    Effect.timeoutOrElse({
+      duration: METRO_READY_TIMEOUT_MS,
+      orElse: () => Effect.fail(new MetroNotReady({ message: `Metro was not ready on port ${port} after ${METRO_READY_TIMEOUT_MS / 1000}s` })),
+    }),
+  );
+
+const startMetro = (port: number) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const metro = spawn('expo', ['start', '--port', String(port)], {
+        stdio: ['ignore', 'inherit', 'inherit'],
+        env: { ...process.env, EXPO_PUBLIC_MAESTRO_E2E: '1', CI: '1' },
+      });
+      metro.on('error', () => undefined);
+      return metro;
+    }),
+    (metro) =>
+      Effect.sync(() => {
+        if (metro.pid !== undefined && isRunning(metro)) signalProcesses(processTree(metro.pid), 'SIGTERM');
+        metro.unref();
+      }),
+  );
+
+const signalled = Effect.callback<number>((resume) => {
+  const exits = Object.entries(SIGNAL_EXIT_CODES).map(([signal, code]) => [signal, () => resume(Effect.succeed(code))] as const);
+  for (const [signal, exit] of exits) process.on(signal, exit);
+  return Effect.sync(() => {
+    for (const [signal, exit] of exits) process.off(signal, exit);
   });
+});
 
-async function main(maestroArgs: string[]): Promise<never> {
+const session = Effect.fnUntraced(function* (flows: string[]) {
   const appId = process.env.APP_ID || DEFAULT_APP_ID;
-  const port = sessionPort(process.env);
-  const metro = spawn('expo', ['start', '--port', String(port)], {
-    stdio: ['ignore', 'inherit', 'inherit'],
-    env: { ...process.env, EXPO_PUBLIC_MAESTRO_E2E: '1', CI: '1' },
-  });
-  let metroRunning = metro.pid !== undefined;
-  const metroExit = exited(metro).finally(() => {
-    metroRunning = false;
-  });
-  process.on('exit', () => {
-    if (metroRunning && metro.pid !== undefined) signalProcesses(processTree(metro.pid), 'SIGTERM');
-  });
-  for (const signal of Object.keys(SIGNAL_EXIT_CODES) as NodeJS.Signals[]) {
-    process.on(signal, () => process.exit(SIGNAL_EXIT_CODES[signal]));
-  }
-
-  const deadline = Date.now() + METRO_READY_TIMEOUT_MS;
-  while (!(await metroIsReady(port))) {
-    if (!metroRunning) {
-      console.error(`maestro-session: Metro exited with status ${await metroExit} before it was ready`);
-      process.exit(1);
-    }
-    if (Date.now() > deadline) {
-      console.error(`maestro-session: Metro was not ready on port ${port} after ${METRO_READY_TIMEOUT_MS / 1000}s`);
-      process.exit(1);
-    }
-    await new Promise((resolve) => setTimeout(resolve, METRO_POLL_MS));
-  }
+  const port = yield* attempt(() => sessionPort(process.env));
+  const metro = yield* startMetro(port);
+  const metroStopped = exitOf('expo', metro).pipe(
+    Effect.flatMap((status) => Effect.fail(new MetroNotReady({ message: `Metro exited with status ${status} before it was ready` }))),
+  );
+  yield* Effect.raceFirst(metroReady(port), metroStopped);
 
   const env = { ...process.env, APP_ID: appId };
-  const bootstrap = await exited(spawn('bun', ['run', 'maestro:bootstrap'], { stdio: 'inherit', env }));
-  if (bootstrap !== 0) process.exit(bootstrap);
-  const maestro = maestroArgsFor(appId, maestroArgs, process.env.SIMGATE_UDID);
-  process.exit(await exited(spawn('maestro', maestro, { stdio: 'inherit', env })));
-}
+  const bootstrap = yield* runCommand('bun', ['run', 'maestro:bootstrap'], { stdio: 'inherit', env });
+  if (bootstrap !== 0) return bootstrap;
+  return yield* runCommand('maestro', maestroArgsFor(appId, flows, process.env.SIMGATE_UDID), { stdio: 'inherit', env });
+}, Effect.scoped);
 
-const maestroArgs = process.argv.slice(2);
-if (maestroArgs.length === 0) {
-  console.error('Usage: bun scripts/maestro-session.ts <flow or folder> [maestro test args...]');
-  process.exit(2);
-}
-void main(maestroArgs);
+const main = Effect.gen(function* () {
+  const flows = process.argv.slice(2);
+  if (flows.length === 0) return yield* new UsageError({ message: 'Usage: bun scripts/maestro-session.ts <flow or folder> [maestro test args...]' });
+  return yield* Effect.raceFirst(session(flows), signalled).pipe(
+    Effect.mapError((error) => new MetroNotReady({ message: `maestro-session: ${error.message}` })),
+  );
+});
+
+void runScript(main);

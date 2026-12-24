@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
+import { exitStatusOf, NOT_STARTED_EXIT_CODE, SIGNAL_EXIT_CODES } from './exit-status';
 import {
   LockHeldByWorktreeError,
   acquireLock,
@@ -12,7 +13,6 @@ import {
 } from './lock';
 import { processTree, signalProcesses } from './process-tree';
 
-const SIGNAL_EXIT_CODES: Record<string, number> = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
 export const LEASE_EXPIRED_EXIT_CODE = 124;
 const LEASE_WARNING_MS = 2 * 60_000;
 const LEASE_KILL_GRACE_MS = 10_000;
@@ -96,10 +96,10 @@ export async function runLocked(
   const [code, signal] = await new Promise<[number | null, NodeJS.Signals | null]>((resolve) => {
     started.on('error', (error) => {
       console.error(`${label}: could not start ${program}: ${error.message}`);
-      resolve([127, null]);
+      resolve([NOT_STARTED_EXIT_CODE, null]);
     });
     started.on('exit', (exitCode, exitSignal) => resolve([exitCode, exitSignal]));
   });
   if (leaseExpired) process.exit(LEASE_EXPIRED_EXIT_CODE);
-  process.exit((signal ? SIGNAL_EXIT_CODES[signal] : undefined) ?? code ?? 1);
+  process.exit(exitStatusOf(code, signal));
 }
