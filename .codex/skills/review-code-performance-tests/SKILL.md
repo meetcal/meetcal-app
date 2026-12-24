@@ -13,11 +13,7 @@ Include non-scraper `convex/` functions when the reviewed change touches backend
 
 The app reads Convex (`convex/` in this repo) through `src/lib/api/meetcal-api.ts` and `src/lib/api/transport.ts`. Package manager is bun.
 
-Do not merge or push to `master`. If the task calls for a PR, open or update one against `master` with evidence.
-
-## Prepare
-
-Read `AGENTS.md`, `docs/testing.md`, relevant source and tests, and task definitions. Work in the session worktree or create one when needed. Preserve unrelated changes and do not inspect `.env*` contents without authorization. Record the risks and checks relevant to the scope.
+If the task calls for a PR, finish it with the `finish-work` skill, which decides whether it may merge.
 
 ## Pass 1 — Code check
 
@@ -35,7 +31,7 @@ Hunt for:
 
 Fix validated, bounded problems. Add a regression test for a corrected behavior when it protects a meaningful boundary. Record remaining risks in the PR body when there is one.
 
-NASA Power of Ten + TigerStyle from `AGENTS.md` apply.
+AGENTS.md's Reliability Guideposts apply.
 
 ## Pass 2 — Performance check
 
@@ -70,7 +66,7 @@ Assert user-visible results, stored state, requests, and invariants rather than 
 ## Verify / Deliver
 
 1. Run the smallest relevant checks while iterating.
-2. Before opening or updating a PR, run `mise run check`; use `docs/testing.md` for optional device and Maestro checks.
-3. If the task calls for a PR, describe passes run, measured findings, fixes, tests, deferred gaps, and command evidence. Do not merge.
+2. The GitHub checks run the full suites on the PR; use `docs/testing.md` for optional device and Maestro checks.
+3. If the task calls for a PR, describe passes run, measured findings, fixes, tests, deferred gaps, and command evidence.
 
 If a pass finds no justified change, say so with evidence. Validate this skill after editing with the skill-creator `quick_validate.py` script.

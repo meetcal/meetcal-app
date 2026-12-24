@@ -15,7 +15,7 @@ In a detached worktree off `origin/master`, merge each pull request's branch in 
 
 ## 2. Check It
 
-Run `mise run check` on the integration tree, plus the checks for every file a conflict touched. A failure that also fails on a clean `origin/master` is not the batch's: fix it in its own pull request that lands first.
+Each pull request's GitHub checks are green before you start. On the integration tree, run the checks for every file a conflict touched. A failure that also fails on a clean `origin/master` is not the batch's: fix it in its own pull request that lands first.
 
 ## 3. Diff Against Prod
 
@@ -37,11 +37,11 @@ Deploy only when:
 
 ## 4. Deploy Once
 
-`bunx convex deploy --yes --env-file <env> --typecheck disable` from the integration tree deploys the project's production deployment (`disciplined-hare-790`). It is done when it prints `Deployed Convex functions` and `function-spec --prod` lists the new functions.
+Another session may have merged and deployed since step 1, so fetch again and deploy only while `git merge-base --is-ancestor origin/master HEAD` succeeds; otherwise merge `origin/master` into the tree and repeat steps 2 and 3. `bunx convex deploy --yes --env-file <env> --typecheck disable` from the integration tree deploys the project's production deployment (`disciplined-hare-790`). It is done when it prints `Deployed Convex functions` and `function-spec --prod` lists the new functions.
 
 ## 5. Merge In Order
 
-For each pull request: rebase onto `origin/master`, repeat the conflict resolution from step 1, confirm with `git diff --stat <branch> <integration tree>` that the branch matches the deployed tree outside the files of pull requests still to land, check `entire status` (finish-work, step 4), `git push --force-with-lease`, wait for `gh pr checks <number>` to go green, then `gh pr merge <number> --squash`. A conflict-free rebase that touches none of the branch's files needs no new checks.
+For each pull request: bring in `origin/master` as finish-work step 5 says, repeat the conflict resolution from step 1, confirm with `git diff --stat <branch> <integration tree>` that the branch matches the deployed tree outside the files of pull requests still to land, check `entire status` (finish-work, step 4), `git push`, wait for `gh pr checks <number>` to go green, then `gh pr merge <number> --squash`. A conflict-free update that touches none of the branch's files needs no new checks.
 
 ## 6. Confirm
 
