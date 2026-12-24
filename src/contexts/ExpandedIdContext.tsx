@@ -1,19 +1,20 @@
+import { tappedSelection, type AthleteSelection } from '@/lib/athlete-selection';
 import React, { createContext, useCallback, useContext, useState, useSyncExternalStore } from 'react';
 
 type ExpandedStore = {
-  get: () => string | null;
-  set: (next: string | null) => void;
+  get: () => AthleteSelection | null;
+  set: (next: AthleteSelection | null) => void;
   subscribe: (listener: () => void) => () => void;
 };
 
 function createExpandedStore(): ExpandedStore {
-  let expandedId: string | null = null;
+  let expanded: AthleteSelection | null = null;
   const listeners = new Set<() => void>();
   return {
-    get: () => expandedId,
+    get: () => expanded,
     set: (next) => {
-      if (next === expandedId) return;
-      expandedId = next;
+      if (next === expanded) return;
+      expanded = next;
       listeners.forEach((listener) => listener());
     },
     subscribe: (listener) => {
@@ -37,22 +38,45 @@ export function ExpandedIdProvider({ children }: { children: React.ReactNode }) 
   );
 }
 
+function useExpandedStore(): ExpandedStore {
+  const store = useContext(ExpandedIdContext);
+  if (store === undefined) {
+    throw new Error('Expanded rows must be used within an ExpandedIdProvider');
+  }
+  return store;
+}
+
+export function useExpandedId(): string | null {
+  return useExpandedSelection().selection?.key ?? null;
+}
+
+export function useExpandedSelection(): {
+  selection: AthleteSelection | null;
+  onSelect: (selection: AthleteSelection) => void;
+} {
+  const store = useExpandedStore();
+  const selection = useSyncExternalStore(store.subscribe, store.get, store.get);
+  return { selection, onSelect: store.set };
+}
+
+export function useSetExpandedId(): (id: string) => void {
+  const store = useExpandedStore();
+  return useCallback((id) => store.set(tappedSelection(store.get(), id)), [store]);
+}
+
 export function useExpandedRow(key: string): {
   isExpanded: boolean;
   toggle: () => boolean;
 } {
-  const store = useContext(ExpandedIdContext);
-  if (store === undefined) {
-    throw new Error('useExpandedRow must be used within an ExpandedIdProvider');
-  }
+  const store = useExpandedStore();
   const isExpanded = useSyncExternalStore(
     store.subscribe,
-    () => store.get() === key,
-    () => store.get() === key,
+    () => store.get()?.key === key,
+    () => store.get()?.key === key,
   );
   const toggle = useCallback(() => {
-    const willExpand = store.get() !== key;
-    store.set(willExpand ? key : null);
+    const willExpand = store.get()?.key !== key;
+    store.set(willExpand ? tappedSelection(null, key) : null);
     return willExpand;
   }, [store, key]);
   return { isExpanded, toggle };

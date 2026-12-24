@@ -4,9 +4,8 @@ import {
   ListViewToken,
   NativeScrollEvent,
   NativeSyntheticEvent,
-  useWindowDimensions,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useUsableWidth } from "@/hooks/useScreenInsets";
 import { DaySchedule, Schedule } from "@/types/schedule";
 import { isDaySchedule } from "@/lib/schedule-shape";
 
@@ -35,9 +34,7 @@ export function usePaginatedSchedule({
   onTitleChange,
   formatDayTitle,
 }: UsePaginatedScheduleParams): UsePaginatedScheduleReturn {
-  const { width: windowWidth } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
-  const pageWidth = Math.max(1, windowWidth - insets.left - insets.right);
+  const pageWidth = useUsableWidth();
   const lastPage = Math.max(0, schedule.length - 1);
   const [currentPage, setCurrentPage] = useState(0);
   const flatListRef = useRef<FlatListInstance>(null);

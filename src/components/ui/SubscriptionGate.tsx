@@ -1,6 +1,5 @@
-import { EmptyState } from "@/components/ui/EmptyState";
 import { FallbackHeader } from "@/components/ui/FallbackHeader";
-import { IconSymbol } from "@/components/ui/IconSymbol";
+import { SubscriptionUnknownNotice } from "@/components/ui/SubscriptionUnknownNotice";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { useSubscription } from "@/contexts/SubscriptionContext";
 import { useAppColors } from "@/hooks/useAppColors";
@@ -45,7 +44,6 @@ export function SubscriptionGate({
   const {
     isSubscribed,
     isLoading: isSubscriptionLoading,
-    recheckSubscription,
   } = useSubscription();
   const pathname = usePathname();
   const params: RouteParams = useLocalSearchParams();
@@ -84,13 +82,7 @@ export function SubscriptionGate({
         style={[styles.container, { backgroundColor: colors.background }]}
       >
         <FallbackHeader />
-        <EmptyState
-          icon={<IconSymbol name="wifi.slash" size={40} color={colors.secondaryText} />}
-          title="Can't confirm your subscription"
-          message="Connect to the internet so MeetCal can check your subscription, then try again."
-          actionLabel="Try Again"
-          onActionPress={recheckSubscription}
-        />
+        <SubscriptionUnknownNotice />
       </ThemedView>
     );
   }

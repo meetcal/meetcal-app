@@ -1,5 +1,7 @@
 import { SLIDE_IN_FROM_RIGHT, stackHeaderOptions } from "@/lib/stack-header-options";
 import { AtlasHook } from "@/components/atlas/AtlasHook";
+import { AthletePane } from "@/components/athlete-pane/AthletePane";
+import { AthleteSplitView } from "@/components/athlete-pane/AthleteSplitView";
 import HeaderSection from "@/components/schedule-details/HeaderSection";
 import SessionAthletes from "@/components/schedule-details/SessionAthletes";
 import { showToast } from "@/components/ui/Toast";
@@ -9,18 +11,24 @@ import { MeetName } from "@/data/types/meet";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useSessionAthletes } from "@/hooks/useMeetAthletes";
 import { useScheduleData } from "@/hooks/useScheduleData";
+import { tappedSelection, type AthleteSelection } from "@/lib/athlete-selection";
 import { findSessionPlatform, platformSessionTimes } from "@/lib/schedule-lookup";
 import { generateSessionId } from "@/utils/session";
 import { resolveWeighInTime } from "@/utils/time";
 import { Stack, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
+import { useAthletePaneLayout, useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
+import { useShownAthlete } from "@/hooks/useShownAthlete";
+import { findLinkedAthlete, toSessionAthletesByPlatform } from "@/lib/session-athletes-view";
+import { sessionDetailsReturnPath } from "@/utils/deepLinks";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const REFRESH_FAILED_MESSAGE = "Failed to refresh session athletes. Please try again.";
 
 export default function SessionDetailsScreen() {
   const screenInsets = useScreenHorizontalInsets();
+  const insets = useSafeAreaInsets();
   const colors = useAppColors();
   const { selectedMeet } = useSelectedMeet();
   const [refreshing, setRefreshing] = useState(false);
@@ -34,6 +42,7 @@ export default function SessionDetailsScreen() {
     weighInTime?: string;
     date?: string;
     athleteName?: string;
+    athleteMemberId?: string;
     meet?: MeetName;
   }>();
 
@@ -61,7 +70,30 @@ export default function SessionDetailsScreen() {
     parsedSessionNumber,
     params.platform,
   );
-  const { refreshAthletes } = athletesState;
+  const { athletes: sessionAthletes, refreshAthletes } = athletesState;
+  const paneLayout = useAthletePaneLayout({ hasAthletes: sessionAthletes.length > 0 });
+
+  const [selection, setSelection] = useState<AthleteSelection | null>(null);
+  const selectTapped = useCallback(
+    (key: string) => setSelection((current) => tappedSelection(current, key)),
+    [],
+  );
+  const listedAthletes = useMemo(
+    () => toSessionAthletesByPlatform(params.platform, sessionAthletes)[params.platform] ?? [],
+    [params.platform, sessionAthletes],
+  );
+  const { athlete: shownAthlete, isAutomatic, ...shown } = useShownAthlete({
+    athletes: listedAthletes,
+    selection,
+    onSelect: setSelection,
+    fallback:
+      findLinkedAthlete(listedAthletes, {
+        name: params.athleteName,
+        memberId: rawParams.athleteMemberId,
+      }) ??
+      listedAthletes[0] ??
+      null,
+  });
 
   const sessionMatch = useMemo(
     () => findSessionPlatform(currentSchedule, parsedSessionNumber, params.platform),
@@ -109,46 +141,71 @@ export default function SessionDetailsScreen() {
         }}
       />
 
-      <ScrollView
-        contentContainerStyle={[styles.scrollContent, { paddingTop: 16 }]}
-        contentInsetAdjustmentBehavior="automatic"
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={colors.text}
-          />
+      <AthleteSplitView
+        layout={paneLayout}
+        pane={
+          shownAthlete ? (
+            <AthletePane
+              athlete={shownAthlete}
+              {...shown}
+              isAutomatic={isAutomatic && params.athleteName === undefined}
+              session={null}
+              returnPath={sessionDetailsReturnPath({
+                meet: params.meet,
+                sessionNumber: parsedSessionNumber,
+                platform: params.platform,
+              })}
+              bottomInset={insets.bottom + 20}
+            />
+          ) : null
         }
       >
-        <View style={[styles.content, { backgroundColor: colors.background }]}>
-          <HeaderSection
-            sessionNumber={params.sessionNumber}
-            platform={params.platform}
-            weightClass={params.weightClass}
-            startTime={params.startTime}
-            meet={params.meet}
-            currentSchedule={currentSchedule}
-            sessionId={generateSessionId(
-              params.meet,
-              params.sessionNumber,
-              params.platform,
-            )}
-            sessionDate={sessionDate}
-            sessionWeightClass={sessionWeightClass || params.weightClass}
-            platformStartTime={platformStartTime}
-            platformWeighInTime={platformWeighInTime}
-            sessionFullDate={sessionFullDate}
-            athleteName={params.athleteName}
-          />
-          <SessionAthletes
-            sessionNumber={parsedSessionNumber}
-            platform={params.platform}
-            meetId={params.meet as MeetName}
-            athletesState={athletesState}
-          />
-          <AtlasHook surface="app_session_details" meetName={params.meet} />
-        </View>
-      </ScrollView>
+        <ScrollView
+          contentContainerStyle={[styles.scrollContent, { paddingTop: 16 }]}
+          contentInsetAdjustmentBehavior="automatic"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.text}
+            />
+          }
+        >
+          <View style={[styles.content, { backgroundColor: colors.background }]}>
+            <HeaderSection
+              sessionNumber={params.sessionNumber}
+              platform={params.platform}
+              weightClass={params.weightClass}
+              startTime={params.startTime}
+              meet={params.meet}
+              currentSchedule={currentSchedule}
+              sessionId={generateSessionId(
+                params.meet,
+                params.sessionNumber,
+                params.platform,
+              )}
+              sessionDate={sessionDate}
+              sessionWeightClass={sessionWeightClass || params.weightClass}
+              platformStartTime={platformStartTime}
+              platformWeighInTime={platformWeighInTime}
+              sessionFullDate={sessionFullDate}
+              athleteName={params.athleteName}
+            />
+            <SessionAthletes
+              sessionNumber={parsedSessionNumber}
+              platform={params.platform}
+              meetId={params.meet as MeetName}
+              athletesState={athletesState}
+              selection={
+                paneLayout.showsPane
+                  ? { selectedKey: selection?.key ?? null, onSelect: selectTapped }
+                  : null
+              }
+            />
+            <AtlasHook surface="app_session_details" meetName={params.meet} />
+          </View>
+        </ScrollView>
+      </AthleteSplitView>
     </ThemedView>
   );
 }

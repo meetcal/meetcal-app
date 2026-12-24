@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import StartListScreen from "@/components/start-list/StartListScreen";
 import type { PillFilterConfig } from "@/components/ui/filters";
+import type { LifterPick } from "@/lib/athlete-selection";
 import type { LiftResult } from "@/data/types/athletes";
 import { getMeetData } from "@/lib/database/meet-data-reads";
 import { getLastYearBestsBatch } from "@/lib/start-list-api";
@@ -41,7 +42,13 @@ type FlashListProps = {
     onSeeAllResults: (request: { name: string; membership?: string }) => void;
     onExpand: (athleteKey: string) => void;
   }>;
-  ref?: { current: { scrollToIndex: (params: { index: number }) => Promise<void> } | null };
+  maintainVisibleContentPosition?: { disabled?: boolean };
+  ref?: {
+    current: {
+      scrollToIndex?: (params: { index: number }) => Promise<void>;
+      scrollToOffset?: (params: { offset: number }) => void;
+    } | null;
+  };
 };
 const mockFlashList = jest.fn((_props: FlashListProps) => null);
 const mockRequireAuth = jest.fn((_options: { feature: string }) => true as boolean | null);
@@ -67,6 +74,26 @@ jest.mock("@shopify/flash-list", () => ({
   FlashList: (props: FlashListProps) => mockFlashList(props),
 }));
 jest.mock("@/components/start-list/AthleteItem", () => ({ AthleteItem: () => null }));
+type AthletePaneProps = {
+  athlete: LiftResult;
+  session: { onPress: () => void } | null;
+  isAutomatic: boolean;
+  lifterPick: LifterPick | null;
+  onPickLifter: (pick: LifterPick | null) => void;
+};
+const mockAthletePane = jest.fn((_props: AthletePaneProps) => null);
+const mockSelect: { current: ((key: string) => void) | null } = { current: null };
+jest.mock("@/components/athlete-pane/AthletePane", () => ({
+  AthletePane: (props: AthletePaneProps) => {
+    mockSelect.current = jest.requireActual("@/contexts/ExpandedIdContext").useSetExpandedId();
+    return mockAthletePane(props);
+  },
+}));
+const mockWindow = { width: 393 };
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({ width: mockWindow.width, height: 662, scale: 3, fontScale: 1 }),
+}));
 jest.mock("@/components/start-list/StartListSkeleton", () => ({
   StartListSkeleton: () => null,
 }));
@@ -218,6 +245,7 @@ beforeEach(() => {
   jest.mocked(getLastYearBestsBatch).mockResolvedValue({});
   mockMeet.selectedMeet = "Meet A";
   mockSubscription.isSubscribed = true;
+  mockWindow.width = 393;
   mockRequireAuth.mockImplementation(() => true);
   jest.mocked(getMeetData).mockImplementation(async (meet: string) => ({
     athletes: ROSTERS[meet] ?? [],
@@ -589,6 +617,111 @@ describe("Start List best-lift sort after a lapse", () => {
     act(() => tree.update(<StartListScreen />));
     expect(pill("sort").value).toBe("");
     expect(shownNames()).toEqual(["Alex Moore", "Jane Doe", "John Smith"]);
+  });
+});
+
+describe("Start List beside an athlete pane", () => {
+  const paneAthlete = () => lastCall(mockAthletePane).athlete.name;
+  const rowFor = (name: string) => {
+    const { data, renderItem } = lastCall(mockFlashList);
+    const index = data.findIndex((athlete) => athlete.name === name);
+    return renderItem({ item: itemAt(data, index), index });
+  };
+  const resize = async (width: number) => {
+    mockWindow.width = width;
+    act(() => tree.update(<StartListScreen />));
+    await flush();
+  };
+
+  it("shows no pane on a phone", async () => {
+    await mount();
+    expect(mockAthletePane).not.toHaveBeenCalled();
+    expect(rowFor("Jane Doe").type).toHaveProperty("name", "AthleteItem");
+  });
+
+  it("opens on the first athlete and drops one the search no longer matches", async () => {
+    mockWindow.width = 857;
+    await mount();
+    expect(paneAthlete()).toBe("Alex Moore");
+
+    search("jane");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    });
+    expect(paneAthlete()).toBe("Jane Doe");
+  });
+
+  const rowsScrolledToOnFold = async () => {
+    const scrollToIndex = jest.fn(async (_params: { index: number }) => {});
+    const { ref } = lastCall(mockFlashList);
+    if (ref) ref.current = { scrollToIndex };
+    await resize(393);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    });
+    return scrollToIndex.mock.calls.map(([params]) => params.index);
+  };
+
+  it("gives the list column its own width folded and unfolded", async () => {
+    const columnWidth = () =>
+      tree.root.findAllByProps({ testID: "athlete-list-column" })[0]?.props.style.width;
+    mockWindow.width = 951;
+    await mount();
+    expect(columnWidth()).toBe(475.5);
+    await resize(466);
+    expect(columnWidth()).toBe(466);
+  });
+
+  const scrollsOnSearch = async () => {
+    await mount();
+    const scrollToOffset = jest.fn();
+    const { ref } = lastCall(mockFlashList);
+    if (ref) ref.current = { scrollToOffset };
+    search("smith");
+    return scrollToOffset.mock.calls;
+  };
+
+  it("starts the list at the first match of a new search beside the pane", async () => {
+    mockWindow.width = 857;
+    expect(await scrollsOnSearch()).toEqual([[{ offset: 0, animated: false }]]);
+    expect(lastCall(mockFlashList).maintainVisibleContentPosition).toEqual({ disabled: true });
+  });
+
+  it("leaves the list's position to the phone layout on a new search", async () => {
+    mockWindow.width = 393;
+    expect(await scrollsOnSearch()).toEqual([]);
+    expect(lastCall(mockFlashList).maintainVisibleContentPosition).toBeUndefined();
+  });
+
+  it("still counts the first athlete as chosen by the list after a fold", async () => {
+    mockWindow.width = 857;
+    await mount();
+    await resize(393);
+    await resize(857);
+    expect(lastCall(mockAthletePane).isAutomatic).toBe(true);
+  });
+
+  it("keeps the lifter picked for a shared name through a fold", async () => {
+    mockWindow.width = 857;
+    await mount();
+    act(() => lastCall(mockAthletePane).onPickLifter({ lifter: "ohio" }));
+    await resize(393);
+    await resize(857);
+    expect(lastCall(mockAthletePane).lifterPick).toEqual({ lifter: "ohio" });
+  });
+
+  it("scrolls to the athlete being read when the phone folds", async () => {
+    mockWindow.width = 857;
+    await mount();
+    act(() => mockSelect.current?.(startListAthleteKey(lifter({ name: "John Smith" }))));
+    expect(paneAthlete()).toBe("John Smith");
+    expect(await rowsScrolledToOnFold()).toEqual([2]);
+  });
+
+  it("leaves the list where it was when nobody was picked", async () => {
+    mockWindow.width = 857;
+    await mount();
+    expect(await rowsScrolledToOnFold()).toEqual([]);
   });
 });
 

@@ -9,6 +9,7 @@ import {
   type ShownResultsSource,
 } from "@/lib/athlete-results-load";
 import { athleteRequestKey, rowsForRequest } from "@/lib/athlete-results-route";
+import { setWithinLimit } from "@/lib/bounded-map";
 import { getAllCachedLiftingResultsForAthlete } from "@/lib/database/athlete-history-store";
 import { readBrowsedAthleteResults, saveBrowsedAthleteResults } from "@/lib/database/browsed-athlete-results";
 import { fetchAthleteResults } from "@/lib/database/queries";
@@ -37,6 +38,8 @@ export type AthleteResultsState = {
   retryLoad: () => void;
 };
 
+export const ANSWERED_PAGES_LIMIT = 50;
+
 function useSessionResultsCache() {
   const resultsCacheRef = useRef<Map<string, AnsweredPage>>(new Map());
   useEffect(() => {
@@ -48,7 +51,10 @@ function useSessionResultsCache() {
   return resultsCacheRef;
 }
 
-export function useAthleteResults(request: AthleteRequest | null): AthleteResultsState {
+export function useAthleteResults(
+  request: AthleteRequest | null,
+  { keepsForOffline = true }: { keepsForOffline?: boolean } = {},
+): AthleteResultsState {
   const [loading, setLoading] = useState(true);
   const [athleteResults, setAthleteResults] = useState<AthleteMeetResult[]>([]);
   const [details, setDetails] = useState<ApiDetails | null>(null);
@@ -76,6 +82,9 @@ export function useAthleteResults(request: AthleteRequest | null): AthleteResult
       setDetails(null);
       setRowsSource(null);
     };
+
+    const rememberPage = (page: AnsweredPage) =>
+      setWithinLimit(resultsCacheRef.current, key, page, ANSWERED_PAGES_LIMIT);
 
     const cached = resultsCacheRef.current.get(key);
     setLoadFailed(false);
@@ -105,19 +114,21 @@ export function useAthleteResults(request: AthleteRequest | null): AthleteResult
           shownSource: cached ? "api" : kept?.source,
           readOffline: async () => rowsForRequest(await getAllCachedLiftingResultsForAthlete(request.name), request),
           readBrowsed: () => readBrowsedAthleteResults(request),
-          rememberFull: (rows, shownDetails) => saveBrowsedAthleteResults(request, rows, shownDetails),
+          rememberFull: keepsForOffline
+            ? (rows, shownDetails) => saveBrowsedAthleteResults(request, rows, shownDetails)
+            : undefined,
           fetchFull: () => fetchAthleteResults(request),
           isCurrent: () => requestId === requestIdRef.current,
           show: (rows, source, shownDetails) => {
             if (source === "api" && shownDetails) {
-              resultsCacheRef.current.set(key, { kind: "rows", rows, details: shownDetails });
+              rememberPage({ kind: "rows", rows, details: shownDetails });
             }
             keptRowsRef.current = source === "api" ? null : { key, rows, details: shownDetails, source };
             showRows(rows, source, shownDetails);
             if (source !== "api") setLoading(false);
           },
           choose: (answer) => {
-            resultsCacheRef.current.set(key, { kind: "choice", choice: answer });
+            rememberPage({ kind: "choice", choice: answer });
             keptRowsRef.current = null;
             showChoice(answer);
           },
@@ -138,7 +149,7 @@ export function useAthleteResults(request: AthleteRequest | null): AthleteResult
     return () => {
       requestIdRef.current += 1;
     };
-  }, [request, retryCount, resultsCacheRef]);
+  }, [request, keepsForOffline, retryCount, resultsCacheRef]);
 
   const retryLoad = useCallback(() => setRetryCount((count) => count + 1), []);
   useRetryOnReconnect(canRetryFullHistory(loadOutcome), retryLoad);

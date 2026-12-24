@@ -4,6 +4,8 @@ export type PremiumAccess = "granted" | "denied" | "checking" | "unknown";
 
 export const CALENDAR_EXPORT_IS_PREMIUM = true;
 
+export const PREMIUM_SIGN_IN_MESSAGE = "Sign in to access premium features.";
+
 export function resolvePremiumAccess({
   isSubscribed,
   isLoading,

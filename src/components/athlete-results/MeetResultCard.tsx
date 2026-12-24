@@ -6,7 +6,24 @@ import type { AthleteMeetResult } from "@/types/athlete-results";
 import React from "react";
 import { View } from "react-native";
 
-function AttemptDisplay({
+export interface MeetResultCardProps {
+  result: AthleteMeetResult;
+  colors: AppColors;
+  isSnatchPR: boolean;
+  isCJPR: boolean;
+  isTotalPR: boolean;
+  isFirst: boolean;
+}
+
+export function PRBadge({ colors }: { colors: AppColors }) {
+  return (
+    <View style={[styles.prBadge, { backgroundColor: colors.prBadge }]}>
+      <ThemedText style={styles.prBadgeText}>PR</ThemedText>
+    </View>
+  );
+}
+
+export function AttemptDisplay({
   attempt,
   colors,
 }: {
@@ -63,14 +80,7 @@ export const MeetResultCard = React.memo(function MeetResultCard({
   isCJPR,
   isTotalPR,
   isFirst,
-}: {
-  result: AthleteMeetResult;
-  colors: AppColors;
-  isSnatchPR: boolean;
-  isCJPR: boolean;
-  isTotalPR: boolean;
-  isFirst: boolean;
-}) {
+}: MeetResultCardProps) {
   return (
     <View
       style={[styles.card, { backgroundColor: colors.card }, isFirst && { marginTop: 16 }]}
@@ -79,9 +89,7 @@ export const MeetResultCard = React.memo(function MeetResultCard({
         <View style={styles.meetNameRow}>
           <ThemedText style={styles.meetName}>{result.meet}</ThemedText>
           {isSnatchPR || isCJPR || isTotalPR ? (
-            <View style={[styles.prBadge, { backgroundColor: colors.prBadge }]}>
-              <ThemedText style={styles.prBadgeText}>PR</ThemedText>
-            </View>
+            <PRBadge colors={colors} />
           ) : null}
         </View>
         <ThemedText style={[styles.meetDate, { color: colors.secondaryText }]}>

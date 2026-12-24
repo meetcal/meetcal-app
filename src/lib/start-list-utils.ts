@@ -2,12 +2,15 @@ import { Platform } from 'react-native';
 import { LiftResult } from '@/data/types/athletes';
 import { isSamePlatform } from '@/lib/athletes';
 import { foldForNameSearch, lowerNameMatchesSearchWords, searchWords } from '@/lib/name-search';
+import { formatReferenceKg, MISSING_REFERENCE_VALUE } from '@/lib/reference-values';
 import { platformSessionTimes } from '@/lib/schedule-lookup';
 import type { YearBests } from '@/lib/start-list-api';
 import type { Schedule } from '@/types/schedule';
 import type { SessionDetails } from '@/types/start-list';
 import { meetCalendarDateAnchor } from '@/utils/dateTime';
 import { resolveWeighInTime } from '@/utils/time';
+import { meetTimeZoneLabel, type MeetZone } from '@/utils/timezone';
+import type { Href } from 'expo-router';
 
 const WEIGHT_CLASS_NAN_SENTINEL = Infinity;
 
@@ -159,6 +162,33 @@ export function parseWeightClasses(weightClass: string): string[] {
     }
   });
   return Array.from(weightClasses);
+}
+
+function athleteWeightClassLabel(athlete: Pick<LiftResult, 'weightClass'>): string {
+  return parseWeightClasses(athlete.weightClass).join(' / ') || athlete.weightClass;
+}
+
+export function athleteEntryFacts(
+  athlete: Pick<LiftResult, 'weightClass' | 'age' | 'club' | 'entryTotal'>,
+): Record<'club' | 'weightClass' | 'age' | 'entryTotal', string> {
+  return {
+    club: athlete.club || MISSING_REFERENCE_VALUE,
+    weightClass: athleteWeightClassLabel(athlete) || MISSING_REFERENCE_VALUE,
+    age: athlete.age > 0 ? String(athlete.age) : MISSING_REFERENCE_VALUE,
+    entryTotal: formatReferenceKg(athlete.entryTotal),
+  };
+}
+
+export function athleteSummaryLine(
+  athlete: Pick<LiftResult, 'weightClass' | 'age' | 'club'>,
+): string {
+  return [
+    athleteWeightClassLabel(athlete),
+    athlete.age > 0 ? `Age ${athlete.age}` : '',
+    athlete.club,
+  ]
+    .filter(Boolean)
+    .join(' • ');
 }
 
 export type AthleteSortOption =
@@ -452,10 +482,42 @@ export function athleteSessionLinkParams(
     platform: session.platform,
     athleteName: athlete.name,
   };
+  if (athlete.memberId) params.athleteMemberId = athlete.memberId;
   if (athlete.weightClass) params.weightClass = athlete.weightClass;
   if (meet) params.meet = meet;
   if (times?.date) params.date = times.date;
   if (times?.startTime) params.startTime = times.startTime;
   if (times?.weighInTime) params.weighInTime = times.weighInTime;
   return params;
+}
+
+export function athleteSessionHref(
+  athlete: LiftResult,
+  getSessionDetails: (sessionNumber: number) => SessionDetails | null,
+  meet: string | null,
+): Href | null {
+  const times = athleteSessionTimes(athlete, getSessionDetails);
+  const params = athleteSessionLinkParams(athlete, times, meet);
+  return params ? { pathname: '/shared-screens/schedule-details', params } : null;
+}
+
+export function athleteSessionDateLabel(
+  athlete: LiftResult,
+  getSessionDetails: (sessionNumber: number) => SessionDetails | null,
+  meetZone: MeetZone | null,
+): string | null {
+  const session = athlete.session;
+  if (!session) return null;
+  const details = getSessionDetails(session.number);
+  if (session.displayDate == null && !details) return null;
+  const date = formatSessionDisplayDate(
+    session.displayDate ?? details?.displayDate,
+    session.date ?? details?.date,
+  );
+  const times = athleteSessionTimes(athlete, getSessionDetails);
+  const zoneLabel = meetTimeZoneLabel(meetZone, times?.date);
+  const time = times?.startTime
+    ? [times.startTime, zoneLabel].filter(Boolean).join(' ')
+    : 'TBD';
+  return [date, time].filter(Boolean).join(' • ');
 }

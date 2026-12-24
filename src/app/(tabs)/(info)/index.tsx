@@ -19,6 +19,7 @@ import {
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
+import { PREMIUM_SIGN_IN_MESSAGE } from "@/lib/premium-access";
 import * as Sentry from '@sentry/react-native';
 import { type Href, Stack, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
@@ -40,7 +41,7 @@ export default function InfoScreen() {
     (pathname: Href & string, feature: string) => {
       const authResult = requireAuth({
         feature,
-        message: "Sign in to access premium features.",
+        message: PREMIUM_SIGN_IN_MESSAGE,
         returnPath: pathname,
       });
       if (authResult === null || authResult === false) {

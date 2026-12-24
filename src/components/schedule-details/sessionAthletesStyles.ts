@@ -86,20 +86,4 @@ export const sessionAthletesStyles = StyleSheet.create({
     flex: 1,
     textAlign: "center",
   },
-  premiumUnlockBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    backgroundColor: Palette.systemBlue,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    marginTop: 4,
-  },
-  premiumUnlockText: {
-    color: Palette.white,
-    fontSize: 13,
-    fontWeight: "600",
-  },
 });

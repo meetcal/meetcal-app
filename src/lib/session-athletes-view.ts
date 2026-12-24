@@ -48,3 +48,11 @@ export function toSessionAthletesByPlatform(
     })),
   };
 }
+
+export function findLinkedAthlete(
+  athletes: readonly SessionAthlete[],
+  linked: { name: string | undefined; memberId: string | undefined },
+): SessionAthlete | null {
+  const sameName = athletes.filter((athlete) => athlete.name === linked.name);
+  return sameName.find((athlete) => athlete.memberId === linked.memberId) ?? sameName[0] ?? null;
+}

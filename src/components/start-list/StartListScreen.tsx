@@ -1,11 +1,15 @@
 import type { AthleteRequest } from "@/lib/api/results-api";
 import { athleteResultsHref } from "@/lib/athlete-results-route";
 import { AtlasHook } from "@/components/atlas/AtlasHook";
+import { AthleteSplitView } from "@/components/athlete-pane/AthleteSplitView";
 import { CalendarDestinationPickerModal } from "@/components/calendar/CalendarDestinationPickerModal";
 import ImagePreviewModal from "@/components/share/ImagePreviewModal";
 import ActionModal from "@/components/start-list/ActionModal";
 import { AthleteItem } from "@/components/start-list/AthleteItem";
+import { KeepSelectionInView } from "@/components/start-list/KeepSelectionInView";
 import { ShareScheduleCaptureViews } from "@/components/start-list/ShareScheduleCaptureViews";
+import { StartListAthletePane } from "@/components/start-list/StartListAthletePane";
+import { StartListAthleteRow } from "@/components/start-list/StartListAthleteRow";
 import { StartListEmptyState } from "@/components/start-list/StartListEmptyState";
 import { StartListSearchBar } from "@/components/start-list/StartListSearchBar";
 import { StartListSkeleton } from "@/components/start-list/StartListSkeleton";
@@ -27,7 +31,7 @@ import { useFilterApplyReviewPrompt } from "@/hooks/useFilterApplyReviewPrompt";
 import { useMeetZone } from "@/hooks/useMeetZone";
 import { useRequirePremium } from "@/hooks/useRequirePremium";
 import { useScheduleShareImages } from "@/hooks/useScheduleShareImages";
-import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
+import { useAthletePaneLayout, useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 import { useStarredClubs } from "@/hooks/useStarredClubs";
 import { useStartListData } from "@/hooks/useStartListData";
 import { usePreloadYearBests, useYearBestsForSort } from "@/hooks/useStartListBests";
@@ -35,6 +39,7 @@ import { useStartListFilters } from "@/hooks/useStartListFilters";
 import { groupCalendarSessions } from "@/lib/calendar-export";
 import { successNotification } from "@/lib/haptics";
 import { loadFailureCopy } from "@/lib/load-failure";
+import { PREMIUM_SIGN_IN_MESSAGE } from "@/lib/premium-access";
 import { describeSaveSessionsFailure } from "@/lib/saved-sessions-actions";
 import {
   buildScheduleCsv,
@@ -66,6 +71,8 @@ import { Alert, RefreshControl, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const START_LIST_PATH = "/(tabs)/(start-list)";
+const LIST_BOTTOM_SPACE = 80;
+const START_AT_TOP_WHEN_ROWS_CHANGE = { disabled: true };
 
 const SELECT_SHARE_GROUP_MESSAGE =
   "Select a specific club or WSO from the filters to create a shareable schedule.";
@@ -88,6 +95,8 @@ export default function StartListScreen() {
 
   const { athletes, schedule, loading, refreshing, refresh, loadFailure } =
     useStartListData(selectedMeet);
+  const paneLayout = useAthletePaneLayout({ hasAthletes: athletes.length > 0 });
+  const { showsPane } = paneLayout;
   const {
     filters: storedFilters,
     selectPill,
@@ -141,7 +150,7 @@ export default function StartListScreen() {
 
   const handleSeeAllResults = useCallback(
     (request: AthleteRequest) => {
-      if (!requirePremium("athlete-results", "Sign in to access premium features.")) return;
+      if (!requirePremium("athlete-results", PREMIUM_SIGN_IN_MESSAGE)) return;
       router.push(athleteResultsHref(request));
     },
     [requirePremium, router],
@@ -162,21 +171,41 @@ export default function StartListScreen() {
     }, 100);
   }, []);
 
+  const listedFilters = useRef(storedFilters);
+  useEffect(() => {
+    if (listedFilters.current === storedFilters) return;
+    listedFilters.current = storedFilters;
+    if (showsPane) listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [storedFilters, showsPane]);
+
+  const scrollToSelectionAfterFold = useCallback(
+    (selectedKey: string) => {
+      const [first] = shownAthletesRef.current;
+      if (first && startListAthleteKey(first) === selectedKey) return;
+      handleItemExpand(selectedKey);
+    },
+    [handleItemExpand],
+  );
+
   const renderListItem = useCallback(
-    ({ item }: { item: LiftResult }) => (
-      <AthleteItem
-        athlete={item}
-        router={router}
-        getSessionDetails={getSessionDetails}
-        onExpand={handleItemExpand}
-        currentTheme={currentTheme}
-        validMeet={selectedMeetName}
-        meetZone={meetZone}
-        isSubscribed={isSubscribed}
-        onSeeAllResults={handleSeeAllResults}
-      />
-    ),
+    ({ item }: { item: LiftResult }) =>
+      showsPane ? (
+        <StartListAthleteRow athlete={item} currentTheme={currentTheme} />
+      ) : (
+        <AthleteItem
+          athlete={item}
+          router={router}
+          getSessionDetails={getSessionDetails}
+          onExpand={handleItemExpand}
+          currentTheme={currentTheme}
+          validMeet={selectedMeetName}
+          meetZone={meetZone}
+          isSubscribed={isSubscribed}
+          onSeeAllResults={handleSeeAllResults}
+        />
+      ),
     [
+      showsPane,
       router,
       getSessionDetails,
       handleItemExpand,
@@ -227,7 +256,7 @@ export default function StartListScreen() {
   const handlePillSelect = useCallback(
     (id: string, value: string) => {
       if (isPremiumStartListPill(id, value) && isSubscribed !== true) {
-        requirePremium("sort-athletes", "Sign in to access premium features.");
+        requirePremium("sort-athletes", PREMIUM_SIGN_IN_MESSAGE);
         return;
       }
       trackFilterApply();
@@ -386,71 +415,89 @@ export default function StartListScreen() {
       style={[styles.container, { backgroundColor: colors.background }, screenInsets]}
       key={selectedMeet}
     >
-      <View
-        style={[
-          styles.filterContainer,
-          {
-            backgroundColor: colors.background,
-            borderBottomColor: colors.borderBottom,
-            borderBottomWidth: 1,
-          },
-        ]}
-      >
-        <StartListSearchBar value={filters.search} onChangeText={setSearch} colors={colors} />
-
-        <View style={styles.pillBarContainer}>
-          <FilterPillBar
-            configs={pillConfigs}
-            onSelect={handlePillSelect}
-            hasActiveFilters={hasActiveFilters}
-            onReset={resetFilters}
-          />
-        </View>
-      </View>
-
-      <View style={styles.listWrapper}>
-        <ExpandedIdProvider>
-          <FlashList
-            ref={listRef}
-            data={filteredAthletes}
-            keyExtractor={startListAthleteKey}
-            renderItem={renderListItem}
-            removeClippedSubviews={false}
-            drawDistance={350}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            contentContainerStyle={[
-              styles.listContent,
-              { paddingBottom: 80 + insets.bottom },
+      <ExpandedIdProvider>
+        <KeepSelectionInView showsPane={showsPane} onLayoutChange={scrollToSelectionAfterFold} />
+        <AthleteSplitView
+          layout={paneLayout}
+          pane={
+            <StartListAthletePane
+              athletes={filteredAthletes}
+              getSessionDetails={getSessionDetails}
+              meet={selectedMeetName}
+              meetZone={meetZone}
+              returnPath={START_LIST_PATH}
+              bottomInset={LIST_BOTTOM_SPACE + insets.bottom}
+            />
+          }
+        >
+          <View
+            style={[
+              styles.filterContainer,
+              {
+                backgroundColor: colors.background,
+                borderBottomColor: colors.borderBottom,
+                borderBottomWidth: 1,
+              },
             ]}
-            showsVerticalScrollIndicator={false}
-            ListFooterComponent={
-              filteredAthletes.length > 0 ? (
-                <AtlasHook surface="app_start_list" meetName={selectedMeetName} />
-              ) : undefined
-            }
-            ListEmptyComponent={
-              <StartListEmptyState
-                loadFailureText={loadFailureText}
-                isOfflineFailure={loadFailure === "offline"}
-                isFiltering={isFiltering}
-                onRetry={() => {
-                  void refresh();
-                }}
-                onClearFilters={resetFilters}
-                colors={colors}
+          >
+            <StartListSearchBar value={filters.search} onChangeText={setSearch} colors={colors} />
+
+            <View style={styles.pillBarContainer}>
+              <FilterPillBar
+                configs={pillConfigs}
+                onSelect={handlePillSelect}
+                hasActiveFilters={hasActiveFilters}
+                onReset={resetFilters}
               />
-            }
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={refresh}
-                tintColor={colors.text}
-              />
-            }
-          />
-        </ExpandedIdProvider>
-      </View>
+            </View>
+          </View>
+
+          <View style={styles.listWrapper}>
+            <FlashList
+              ref={listRef}
+              data={filteredAthletes}
+              keyExtractor={startListAthleteKey}
+              renderItem={renderListItem}
+              removeClippedSubviews={false}
+              drawDistance={350}
+              maintainVisibleContentPosition={
+                showsPane ? START_AT_TOP_WHEN_ROWS_CHANGE : undefined
+              }
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              contentContainerStyle={[
+                styles.listContent,
+                { paddingBottom: LIST_BOTTOM_SPACE + insets.bottom },
+              ]}
+              showsVerticalScrollIndicator={false}
+              ListFooterComponent={
+                filteredAthletes.length > 0 ? (
+                  <AtlasHook surface="app_start_list" meetName={selectedMeetName} />
+                ) : undefined
+              }
+              ListEmptyComponent={
+                <StartListEmptyState
+                  loadFailureText={loadFailureText}
+                  isOfflineFailure={loadFailure === "offline"}
+                  isFiltering={isFiltering}
+                  onRetry={() => {
+                    void refresh();
+                  }}
+                  onClearFilters={resetFilters}
+                  colors={colors}
+                />
+              }
+              refreshControl={
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={refresh}
+                  tintColor={colors.text}
+                />
+              }
+            />
+          </View>
+        </AthleteSplitView>
+      </ExpandedIdProvider>
 
       <ClubFilterModal
         visible={showClubModal}

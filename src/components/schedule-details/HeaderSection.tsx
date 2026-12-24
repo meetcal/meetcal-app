@@ -13,10 +13,10 @@ import { HeaderSectionProps } from "@/types/schedule-details";
 import { CalendarDestinationPickerModal } from "@/components/calendar/CalendarDestinationPickerModal";
 import { useCalendarSessionsExport } from "@/hooks/useCalendarSessionsExport";
 import {
-  createSessionDetailsDeepLink,
-  normalizeDeepLinkHref,
+  sessionDetailsReturnPath,
 } from "@/utils/deepLinks";
 import { knownMeetZone, meetTimeZoneLabel } from "@/utils/timezone";
+import { PREMIUM_SIGN_IN_MESSAGE } from "@/lib/premium-access";
 import { useRouter } from "expo-router";
 import React, { useMemo } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -62,16 +62,11 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
     showToast({ type: "success", message });
   };
 
-  const returnPath = useMemo(() => {
-    const href = normalizeDeepLinkHref(
-      createSessionDetailsDeepLink({
-        meet,
-        sessionNumber: Number(sessionNumber),
-        platform,
-      }),
-    );
-    return typeof href === "string" ? href : "/shared-screens/schedule-details";
-  }, [meet, sessionNumber, platform]);
+  const returnPath = sessionDetailsReturnPath({
+    meet,
+    sessionNumber: Number(sessionNumber),
+    platform,
+  });
 
   const handleSavePress = async () => {
     const authResult = requireAuth({
@@ -224,7 +219,7 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
               if (
                 !requirePremium({
                   feature: "qualifying-totals",
-                  message: "Sign in to access premium features.",
+                  message: PREMIUM_SIGN_IN_MESSAGE,
                   returnPath,
                 })
               ) {
@@ -262,7 +257,7 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
               if (
                 !requirePremium({
                   feature: "attempt-estimator",
-                  message: "Sign in to access premium features.",
+                  message: PREMIUM_SIGN_IN_MESSAGE,
                   returnPath,
                 })
               ) {

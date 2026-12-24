@@ -1,37 +1,39 @@
 import type { AthleteRequest } from "@/lib/api/results-api";
 import { sessionAthletesStyles as styles } from "@/components/schedule-details/sessionAthletesStyles";
 import { IconSymbol } from "@/components/ui/IconSymbol";
+import { PremiumUnlockBadge } from "@/components/ui/PremiumUnlockBadge";
 import { ThemedText } from "@/components/ui/ThemedText";
 import type { AthleteBests } from "@/data/types/athletes";
 import type { AppColors } from "@/hooks/useAppColors";
+import { formatReferenceKg } from "@/lib/reference-values";
+import { athleteEntryFacts } from "@/lib/start-list-utils";
 import type { SessionAthlete } from "@/types/schedule-details";
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { Palette } from "@/constants/Palette";
 
 function BestStat({
   label,
   value,
-  colors,
+  labelColor,
 }: {
   label: string;
   value: number | null | undefined;
-  colors: AppColors;
+  labelColor: string;
 }) {
   return (
     <View style={styles.statItem}>
-      <ThemedText style={[styles.statLabel, { color: colors.secondaryText }]}>
+      <ThemedText style={[styles.statLabel, { color: labelColor }]}>
         {label}
       </ThemedText>
       <ThemedText style={styles.statValue}>
-        {value == null ? "—" : `${value}kg`}
+        {formatReferenceKg(value)}
       </ThemedText>
     </View>
   );
 }
 
-function LockedBests({ onPress, colors }: { onPress: () => void; colors: AppColors }) {
-  const labelStyle = [styles.statLabel, styles.premiumStatLabel, { color: colors.secondaryText }];
+function LockedBests({ onPress, labelColor }: { onPress: () => void; labelColor: string }) {
+  const labelStyle = [styles.statLabel, styles.premiumStatLabel, { color: labelColor }];
   return (
     <Pressable
       style={({ pressed }) => [styles.premiumStatsContainer, pressed && { opacity: 0.8 }]}
@@ -42,11 +44,7 @@ function LockedBests({ onPress, colors }: { onPress: () => void; colors: AppColo
         <ThemedText style={labelStyle}>Best CJ</ThemedText>
         <ThemedText style={labelStyle}>Best Total</ThemedText>
       </View>
-      <View style={styles.premiumUnlockBadge}>
-        <IconSymbol name="lock" size={11} color={Palette.white} />
-        <ThemedText style={styles.premiumUnlockText}>Unlock with Premium</ThemedText>
-        <IconSymbol name="chevron.right" size={11} color={Palette.white} />
-      </View>
+      <PremiumUnlockBadge />
     </Pressable>
   );
 }
@@ -56,7 +54,9 @@ export function SessionAthleteRow({
   bests,
   isSubscribed,
   isLast,
+  isSelected,
   colors,
+  onSelect,
   onUnlockBests,
   onSeeAllResults,
 }: {
@@ -64,49 +64,53 @@ export function SessionAthleteRow({
   bests: AthleteBests | undefined;
   isSubscribed: boolean;
   isLast: boolean;
+  isSelected: boolean;
   colors: AppColors;
+  onSelect: (() => void) | null;
   onUnlockBests: () => void;
   onSeeAllResults: (request: AthleteRequest) => void;
 }) {
-  return (
-    <View
-      style={[
-        styles.athleteSection,
-        !isLast && {
-          borderBottomWidth: StyleSheet.hairlineWidth,
-          borderBottomColor: colors.border,
-        },
-      ]}
-    >
+  const facts = athleteEntryFacts(athlete);
+  const detailColor = isSelected ? colors.text : colors.secondaryText;
+  const rowStyle = [
+    styles.athleteSection,
+    !isLast && {
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
+  ];
+  const content = (
+    <>
       <View style={styles.athleteHeader}>
         <ThemedText style={styles.athleteName}>{athlete.name}</ThemedText>
       </View>
-      <ThemedText style={[styles.athleteDetail, { color: colors.secondaryText }]}>
-        Age:{" "}{athlete.age}{" "}| Weight Class:{" "}{athlete.weightClass}
+      <ThemedText style={[styles.athleteDetail, { color: detailColor }]}>
+        Age:{" "}{facts.age}{" "}| Weight Class:{" "}
+        {facts.weightClass}
       </ThemedText>
-      <ThemedText style={[styles.athleteDetail, { color: colors.secondaryText }]}>
-        {athlete.club}
+      <ThemedText style={[styles.athleteDetail, { color: detailColor }]}>
+        {facts.club}
       </ThemedText>
 
       <View style={styles.statsRow}>
         <View style={styles.statItem}>
-          <ThemedText style={[styles.statLabel, { color: colors.secondaryText }]}>
+          <ThemedText style={[styles.statLabel, { color: detailColor }]}>
             Entry Total
           </ThemedText>
-          <ThemedText style={styles.statValue}>{athlete.entryTotal}kg</ThemedText>
+          <ThemedText style={styles.statValue}>{facts.entryTotal}</ThemedText>
         </View>
         {isSubscribed ? (
           <>
-            <BestStat label="Best Sn" value={bests?.snatch_best} colors={colors} />
-            <BestStat label="Best CJ" value={bests?.cj_best} colors={colors} />
-            <BestStat label="Best Total" value={bests?.total} colors={colors} />
+            <BestStat label="Best Sn" value={bests?.snatch_best} labelColor={detailColor} />
+            <BestStat label="Best CJ" value={bests?.cj_best} labelColor={detailColor} />
+            <BestStat label="Best Total" value={bests?.total} labelColor={detailColor} />
           </>
         ) : (
-          <LockedBests onPress={onUnlockBests} colors={colors} />
+          <LockedBests onPress={onUnlockBests} labelColor={detailColor} />
         )}
       </View>
 
-      {isSubscribed ? (
+      {isSubscribed && onSelect === null ? (
         <Pressable
           style={({ pressed }) => [styles.meetResultsButton, pressed && { opacity: 0.8 }]}
           onPress={() => onSeeAllResults({ name: athlete.name, membership: athlete.memberId })}
@@ -115,6 +119,23 @@ export function SessionAthleteRow({
           <IconSymbol name="chevron.right" size={13} color={colors.link} />
         </Pressable>
       ) : null}
-    </View>
+    </>
+  );
+
+  if (onSelect === null) return <View style={rowStyle}>{content}</View>;
+  return (
+    <Pressable
+      testID="session-athlete-row"
+      onPress={onSelect}
+      accessibilityRole="button"
+      accessibilityState={{ selected: isSelected }}
+      style={({ pressed }) => [
+        rowStyle,
+        pressed && { backgroundColor: colors.pressed },
+        isSelected && { backgroundColor: colors.selectedRow },
+      ]}
+    >
+      {content}
+    </Pressable>
   );
 }
