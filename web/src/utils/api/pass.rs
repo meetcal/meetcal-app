@@ -167,10 +167,15 @@ pub(super) fn refusal_of(answer: Result<PassAnswer>) -> Result<AccessPass, PassR
     }
 }
 
-pub(super) async fn fetch_access_pass() -> Result<AccessPass, PassRefusal> {
-    let token = crate::auth::session_token()
+async fn pass_request_token() -> Result<String, PassRefusal> {
+    crate::auth::requested_session_token()
         .await
-        .ok_or(PassRefusal::SignedOut)?;
+        .map_err(|error| unavailable(&error))?
+        .ok_or(PassRefusal::SignedOut)
+}
+
+pub(super) async fn fetch_access_pass() -> Result<AccessPass, PassRefusal> {
+    let token = pass_request_token().await?;
     match refusal_of(request_access_pass(&token).await) {
         Err(PassRefusal::SubscriptionRequired) => {}
         settled @ (Ok(_) | Err(PassRefusal::SignedOut | PassRefusal::Unavailable(_))) => {
@@ -182,9 +187,7 @@ pub(super) async fn fetch_access_pass() -> Result<AccessPass, PassRefusal> {
         Ok(false) => return Err(PassRefusal::SubscriptionRequired),
         Err(error) => return Err(unavailable(&error)),
     }
-    let token = crate::auth::session_token()
-        .await
-        .ok_or(PassRefusal::SignedOut)?;
+    let token = pass_request_token().await?;
     refusal_of(request_access_pass(&token).await)
 }
 

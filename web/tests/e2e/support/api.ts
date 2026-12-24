@@ -24,6 +24,7 @@ export async function mockAuth(
     const clerkUser = (id: string): ClerkUser => ({ id, primaryEmailAddress: { emailAddress: `${id}@example.com` } });
     const mock = {
       signInMounts: [] as unknown[],
+      tokenUnreachable: false,
       listeners: [] as Listener[],
       notify: () => mock.listeners.forEach((listener) => listener()),
       setUser: (id: string | null) => {
@@ -51,7 +52,7 @@ export async function mockAuth(
       openSignIn: () => {},
       get session() {
         const user = clerk.user;
-        return clerk.isSignedIn && user ? { getToken: async () => `token_${user.id}` } : null;
+        return clerk.isSignedIn && user ? { getToken: () => mock.tokenUnreachable ? Promise.reject(new Error("Failed to fetch")) : Promise.resolve(`token_${user.id}`) } : null;
       },
     };
     Object.assign(window, { __authMock: mock, __internal_ClerkUICtor: function ClerkUI() {}, Clerk: clerk });

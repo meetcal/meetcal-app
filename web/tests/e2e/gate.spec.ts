@@ -4,6 +4,7 @@ import { errorAnswer, mockAuth, routeQuery, textAnswer, valueAnswer } from "./su
 type AuthMockState = {
   signInMounts: Array<Record<string, unknown>>;
   notify: () => void;
+  tokenUnreachable: boolean;
   setUser: (id: string | null) => void;
 };
 
@@ -25,6 +26,10 @@ const signInMounts = (page: Page) =>
 
 const authMock = (page: Page) => ({
   notify: () => page.evaluate(() => (window as unknown as { __authMock: AuthMockState }).__authMock.notify()),
+  loseTokens: () =>
+    page.evaluate(() => {
+      (window as unknown as { __authMock: AuthMockState }).__authMock.tokenUnreachable = true;
+    }),
   setUser: (id: string | null) =>
     page.evaluate((id) => (window as unknown as { __authMock: AuthMockState }).__authMock.setUser(id), id),
 });
@@ -188,30 +193,34 @@ test("switching to an unsubscribed user or signing out locks an open data page",
   await expect(page.getByRole("heading", { level: 1, name: "Standards" })).toBeVisible();
 });
 
-test("a background check after the held pass ran out that cannot reach Convex keeps the open page and sends no read without a pass", async ({ page }) => {
-  await page.clock.install();
-  const { server, passRequests } = await mockAuth(page);
-  server.rotatesInMs = 0;
-  await routeQuery(page, "reference:records", (route) => route.fulfill(textAnswer([])));
-  let standardsReads = 0;
-  await routeQuery(page, "reference:standards", (route) => {
-    standardsReads += 1;
-    return route.fulfill(textAnswer([]));
+for (const unreachable of ["Convex", "Clerk"] as const) {
+  test(`a background check after the held pass ran out that cannot reach ${unreachable} keeps the open page and sends no read without a pass`, async ({ page }) => {
+    await page.clock.install();
+    const { server, passRequests } = await mockAuth(page);
+    server.rotatesInMs = 0;
+    await routeQuery(page, "reference:records", (route) => route.fulfill(textAnswer([])));
+    let standardsReads = 0;
+    await routeQuery(page, "reference:standards", (route) => {
+      standardsReads += 1;
+      return route.fulfill(textAnswer([]));
+    });
+
+    await page.goto("/records");
+    await expect(page.getByRole("heading", { level: 1, name: "Records" })).toBeVisible();
+    expect(passRequests).toHaveLength(1);
+
+    await page.clock.fastForward("11:00");
+    if (unreachable === "Convex") server.unavailable = true;
+    else await authMock(page).loseTokens();
+    await openFromHeader(page, "/standards");
+    await expect(page.getByRole("heading", { level: 1, name: "Standards" })).toBeVisible();
+    await expect(page.getByRole("alert")).toContainText("MeetCal couldn't check your subscription right now");
+    if (unreachable === "Convex") expect(passRequests.length).toBeGreaterThan(1);
+    else expect(passRequests).toHaveLength(1);
+    expect(standardsReads).toBe(0);
+    await expect(accessError(page)).toHaveCount(0);
   });
-
-  await page.goto("/records");
-  await expect(page.getByRole("heading", { level: 1, name: "Records" })).toBeVisible();
-  expect(passRequests).toHaveLength(1);
-
-  await page.clock.fastForward("11:00");
-  server.unavailable = true;
-  await openFromHeader(page, "/standards");
-  await expect(page.getByRole("heading", { level: 1, name: "Standards" })).toBeVisible();
-  await expect(page.getByRole("alert")).toContainText("MeetCal couldn't check your subscription right now");
-  expect(passRequests.length).toBeGreaterThan(1);
-  expect(standardsReads).toBe(0);
-  await expect(accessError(page)).toHaveCount(0);
-});
+}
 
 test("a signed-in visit to a public page never asks for the pass; the first data page does", async ({ page }) => {
   const { passRequests, revenueCatRequests } = await mockAuth(page);

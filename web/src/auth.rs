@@ -1,3 +1,4 @@
+use anyhow::{Result, anyhow};
 use leptos::prelude::*;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
 use wasm_bindgen_futures::JsFuture;
@@ -164,12 +165,19 @@ pub fn unmount_sign_in(element: &web_sys::HtmlElement) {
 }
 
 pub async fn session_token() -> Option<String> {
+    requested_session_token().await.unwrap_or_else(|error| {
+        leptos::logging::warn!("{error}");
+        None
+    })
+}
+
+pub async fn requested_session_token() -> Result<Option<String>> {
     match JsFuture::from(clerk_session_token()).await {
-        Ok(token) => token.as_string().filter(|token| !token.is_empty()),
-        Err(error) => {
-            leptos::logging::warn!("No Clerk session token: {}", js_error_message(error));
-            None
-        }
+        Ok(token) => Ok(token.as_string().filter(|token| !token.is_empty())),
+        Err(error) => Err(anyhow!(
+            "No Clerk session token: {}",
+            js_error_message(error)
+        )),
     }
 }
 
