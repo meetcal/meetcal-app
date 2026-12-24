@@ -4,7 +4,7 @@ const CALENDAR_PERMISSION =
 export default ({ config }) => ({
   name: 'MeetCal',
   slug: 'meetcal',
-  version: '6.4.0',
+  version: '6.5.0',
   orientation: 'portrait',
   userInterfaceStyle: 'automatic',
   splash: {
@@ -90,12 +90,14 @@ export default ({ config }) => ({
         },
       },
     ],
+    './plugins/withWatchTargets',
     [
       '@bacons/apple-targets/app.plugin',
-      { root: 'targets' },
+      { root: 'targets', match: '!(MeetCalComplications)' },
     ],
     './plugins/withAndroidSavedWidget',
     './plugins/withIOSSavedWidget',
+    './plugins/withIOSWatchSync',
     [
       '@sentry/react-native',
       {

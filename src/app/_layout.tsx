@@ -53,6 +53,7 @@ import { refreshAuthCacheForVerifiedUser } from "@/lib/authCache";
 import { useDataWidgetRefresh } from "@/hooks/useDataWidgetRefresh";
 import { useServerDataAccess } from "@/hooks/useServerDataAccess";
 import { useSiriToken } from "@/hooks/useSiriToken";
+import { useWatchSync } from "@/hooks/useWatchSync";
 import { isNetworkAvailable } from "@/lib/networkUtils";
 import { checkOnboardingComplete } from "@/lib/onboarding";
 import { isMaestroE2E } from "@/lib/e2e";
@@ -247,6 +248,7 @@ function RootLayoutContent() {
   useServerDataAccess();
 
   useSiriToken();
+  useWatchSync();
 
   useEffect(() => {
     if (!isUserLoaded || !user?.id) return;

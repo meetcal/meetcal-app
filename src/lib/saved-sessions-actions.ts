@@ -22,6 +22,7 @@ import {
   markSessionPut,
   readOutbox,
 } from '@/lib/saved-sessions-outbox';
+import { recordSessionEdits, recordSessionsReset } from '@/lib/session-edit-times';
 import type { SerialQueue } from '@/lib/saved-sessions-queue';
 import type { SavedSession } from '@/lib/saved-sessions-store';
 import type { Schedule as ScheduleType } from '@/types/schedule';
@@ -34,7 +35,11 @@ export interface SavedSessionsActionDeps {
   syncOutbox: () => Promise<FlushResult | null>;
 }
 
-export interface SaveSessionOptions {
+export interface SessionEditOptions {
+  editedAtMs?: number;
+}
+
+export interface SaveSessionOptions extends SessionEditOptions {
   silent?: boolean;
 }
 
@@ -103,6 +108,7 @@ export async function saveSession(
       const upsert = upsertSession(storedSessions, session);
       const rev = await markSessionPut(userId, upsert.updatedSession);
       await deps.commitSessions(upsert.nextSessions);
+      await recordSessionEdits(userId, [session.id], options?.editedAtMs);
       return {
         updatedSession: upsert.updatedSession,
         previousSession: upsert.previousSession,
@@ -125,6 +131,7 @@ export async function saveSession(
 export async function removeSession(
   deps: SavedSessionsActionDeps,
   sessionId: string,
+  options?: SessionEditOptions,
 ): Promise<boolean> {
   const { userId } = deps;
   if (!userId) return false;
@@ -136,6 +143,7 @@ export async function removeSession(
       const meet = found?.meet ?? (await readOutbox(userId)).sessions[sessionId]?.meet;
       if (meet) await markSessionDelete(userId, sessionId, meet);
       await deps.commitSessions(currentSessions.filter(session => session.id !== sessionId));
+      await recordSessionEdits(userId, [sessionId], options?.editedAtMs);
     });
 
     await deps.syncOutbox();
@@ -194,6 +202,7 @@ export async function saveAllFromAthletes(
         sessions = upsert.nextSessions;
       }
       await deps.commitSessions(sessions);
+      await recordSessionEdits(userId, saves.map((save) => save.updatedSession.id));
       return saves;
     });
     for (const save of recorded) captureSessionSaved(save.updatedSession, save.isUpdate);
@@ -227,6 +236,7 @@ export async function resetAllSessions(
       await markResetPending(userId, target);
       await deps.commitSessions(target ? currentSessions.filter(s => s.meet !== target) : []);
       await resetLegacySavedSessions(userId, target);
+      await recordSessionsReset(userId, target);
     });
     await deps.syncOutbox();
     return true;

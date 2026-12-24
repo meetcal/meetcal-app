@@ -1,0 +1,83 @@
+import SwiftUI
+
+struct MeetScheduleView: View {
+    private enum Phase {
+        case loading
+        case failed
+        case shown(WatchAnswer<[ScheduledSession]>)
+    }
+
+    let meet: String
+    let timeZone: String?
+    @EnvironmentObject private var store: WatchStore
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var phase = Phase.loading
+
+    var body: some View {
+        content
+            .task(id: scenePhase) {
+                if scenePhase == .active { await load() }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch phase {
+        case .loading:
+            ProgressView()
+        case .failed:
+            WatchMessageView(systemImage: "wifi.slash", message: "Could not load the schedule.") {
+                Task { await load() }
+            }
+        case .shown(let answer) where answer.value.isEmpty:
+            WatchMessageView(systemImage: "calendar", message: "No schedule for this meet yet")
+        case .shown(let answer):
+            schedule(answer)
+        }
+    }
+
+    private func schedule(_ answer: WatchAnswer<[ScheduledSession]>) -> some View {
+        let days = Dictionary(grouping: answer.value, by: \.date)
+        let dates = days.keys.sorted()
+        let saved = Set(store.state.savedSessions().map {
+            ScheduledSession(saved: $0, meet: meet, timeZone: timeZone).key
+        })
+        return ScrollViewReader { proxy in
+            List {
+                if answer.isLastCopy { LastCopyNote() }
+                ForEach(dates, id: \.self) { date in
+                    Section(APIDayFormat.short(date) ?? date) {
+                        ForEach(days[date] ?? [], id: \.key) { session in
+                            NavigationLink(value: session) {
+                                SessionRow(session: session, trailing: .start(isSaved: saved.contains(session.key)))
+                            }
+                        }
+                    }
+                    .id(date)
+                }
+            }
+            .onAppear {
+                if let today = openingDate(dates) { proxy.scrollTo(today, anchor: .top) }
+            }
+        }
+    }
+
+    private func openingDate(_ dates: [String]) -> String? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone.flatMap { TimeZone(identifier: $0) } ?? .current
+        let today = calendar.dateComponents([.year, .month, .day], from: Date())
+        let key = HistoryCutoff.format(year: today.year ?? 1970, month: today.month ?? 1, day: today.day ?? 1)
+        return dates.contains(key) && key != dates.first ? key : nil
+    }
+
+    private func load() async {
+        do {
+            phase = .shown(try await WatchAnswers.schedule(meet: meet, timeZone: timeZone))
+        } catch is CancellationError {
+            return
+        } catch {
+            if case .shown = phase { return }
+            phase = .failed
+        }
+    }
+}
