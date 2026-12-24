@@ -1,6 +1,9 @@
+import * as Effect from 'effect/Effect';
+
 import { isRecord } from '../../lib/json';
 import { botChallengeOf } from './botChallenge';
-import { HttpStatusError } from './http';
+import { HttpStatusError, requestError, type RequestError } from './http';
+import { SourceUnreadable } from './sourceError';
 
 export const UNBLOCK_URL = 'https://production-sfo.browserless.io/unblock';
 
@@ -40,23 +43,33 @@ export class ChallengeError extends Error {
   }
 }
 
-export async function fetchUnblockedHtml(url: string, token: string, timeoutMs: number): Promise<string> {
-  if (!token) throw new Error('fetchUnblockedHtml: empty Browserless token');
-  const response = await fetch(UNBLOCK_URL, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url, content: true, cookies: false, screenshot: false, browserWSEndpoint: false }),
-    signal: AbortSignal.timeout(timeoutMs),
+const refusal = (status: number, text: string): HttpStatusError => {
+  const detail = text.replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (isQuotaRefusal(status, detail)) return new BrowserlessQuotaError(status, detail);
+  if (status === 401 || status === 403) return new BrowserlessKeyError(status, detail);
+  return new HttpStatusError(UNBLOCK_URL, status);
+};
+
+export const unblockedHtml = (url: string, token: string, timeoutMs: number): Effect.Effect<string, RequestError | ChallengeError | SourceUnreadable> =>
+  Effect.gen(function* () {
+    if (!token) return yield* new SourceUnreadable({ message: 'unblockedHtml: empty Browserless token' });
+    const response = yield* Effect.tryPromise({
+      try: (interrupted) =>
+        fetch(UNBLOCK_URL, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url, content: true, cookies: false, screenshot: false, browserWSEndpoint: false }),
+          signal: AbortSignal.any([interrupted, AbortSignal.timeout(timeoutMs)]),
+        }),
+      catch: requestError,
+    });
+    if (!response.ok) {
+      const text = yield* Effect.promise(() => response.text().catch(() => ''));
+      return yield* Effect.fail(refusal(response.status, text));
+    }
+    const body: unknown = yield* Effect.tryPromise({ try: () => response.json(), catch: requestError });
+    const content = isRecord(body) ? body.content : undefined;
+    if (typeof content !== 'string' || content.length === 0) return yield* new SourceUnreadable({ message: `Browserless ${url}: no content` });
+    if (botChallengeOf(content) !== null) return yield* Effect.fail(new ChallengeError(url));
+    return content;
   });
-  if (!response.ok) {
-    const body = (await response.text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 200);
-    if (isQuotaRefusal(response.status, body)) throw new BrowserlessQuotaError(response.status, body);
-    if (response.status === 401 || response.status === 403) throw new BrowserlessKeyError(response.status, body);
-    throw new HttpStatusError(UNBLOCK_URL, response.status);
-  }
-  const body: unknown = await response.json();
-  const content = isRecord(body) ? body.content : undefined;
-  if (typeof content !== 'string' || content.length === 0) throw new Error(`Browserless ${url}: no content`);
-  if (botChallengeOf(content) !== null) throw new ChallengeError(url);
-  return content;
-}

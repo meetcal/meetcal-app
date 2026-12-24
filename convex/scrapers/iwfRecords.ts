@@ -1,12 +1,15 @@
 'use node';
 
+import * as Cause from 'effect/Cause';
+import * as Effect from 'effect/Effect';
 import { typedKeys } from '../lib/json';
 import { v } from 'convex/values';
 import { errorMessage } from '../lib/errors';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { fetchJson, throttledOrTransient, withRetries, type RetryPolicy } from './lib/http';
-import { BrowserlessKeyError, BrowserlessQuotaError, ChallengeError, fetchUnblockedHtml } from './lib/browserless';
+import { fetchJson, requested, retrying, throttledOrTransient, type RetryPolicy } from './lib/http';
+import { BrowserlessKeyError, BrowserlessQuotaError, ChallengeError, unblockedHtml } from './lib/browserless';
+import { parsing, SourceUnreadable } from './lib/sourceError';
 import { sourcesFailed } from '../lib/cronAlerts';
 import { classKey } from '../lib/normalize';
 import type { RecordHolder } from './parse/holder';
@@ -27,33 +30,39 @@ export const IWF_RETRY: RetryPolicy = {
 
 const GENDERS = ['Men', 'Women'] as const;
 
-async function fromIwfSite(token: string): Promise<IwfRecord[]> {
+const sitePage = (url: string, token: string, deadline: number) =>
+  Effect.suspend(() => {
+    const left = deadline - Date.now();
+    if (left <= 0) return Effect.fail(new SourceUnreadable({ message: `iwf.sport took over ${IWF_BUDGET_MS / 60_000} minutes` }));
+    return unblockedHtml(url, token, Math.min(IWF_TIMEOUT_MS, left));
+  });
+
+const fromIwfSite = Effect.fnUntraced(function* (token: string) {
   const deadline = Date.now() + IWF_BUDGET_MS;
   const records: IwfRecord[] = [];
   for (const age of typedKeys(IWF_PAGES)) {
     for (const gender of GENDERS) {
-      const url = iwfSiteUrl(age, gender);
-      const html = await withRetries(() => {
-        const left = deadline - Date.now();
-        if (left <= 0) throw new Error(`iwf.sport took over ${IWF_BUDGET_MS / 60_000} minutes`);
-        return fetchUnblockedHtml(url, token, Math.min(IWF_TIMEOUT_MS, left));
-      }, IWF_RETRY);
-      records.push(...parseIwfSiteHtml(html, age, gender));
+      const html = yield* retrying(sitePage(iwfSiteUrl(age, gender), token, deadline), IWF_RETRY);
+      records.push(...(yield* parsing(() => parseIwfSiteHtml(html, age, gender))));
     }
   }
   return records;
-}
+});
 
-async function wikitext(page: string): Promise<string> {
-  const read = () => fetchJson(wikitextUrl(page), { timeoutMs: WIKIPEDIA_TIMEOUT_MS, headers: { 'User-Agent': WIKIPEDIA_USER_AGENT } });
-  return wikitextOf(await withRetries(read, WIKIPEDIA_RETRY), page);
-}
+const wikitext = Effect.fnUntraced(function* (page: string) {
+  const read = requested(() => fetchJson(wikitextUrl(page), { timeoutMs: WIKIPEDIA_TIMEOUT_MS, headers: { 'User-Agent': WIKIPEDIA_USER_AGENT } }));
+  const answer = yield* retrying(read, WIKIPEDIA_RETRY);
+  return yield* parsing(() => wikitextOf(answer, page));
+});
 
-async function fromWikipedia(): Promise<IwfRecord[]> {
+const fromWikipedia = Effect.fnUntraced(function* () {
   const records: IwfRecord[] = [];
-  for (const age of typedKeys(IWF_PAGES)) records.push(...parseIwfWikitext(await wikitext(IWF_PAGES[age]), age));
+  for (const age of typedKeys(IWF_PAGES)) {
+    const text = yield* wikitext(IWF_PAGES[age]);
+    records.push(...(yield* parsing(() => parseIwfWikitext(text, age))));
+  }
   return records;
-}
+});
 
 type StoredRecord = Partial<Record<'snatchRecord' | 'cjRecord' | 'totalRecord', number>> &
   Partial<Record<'snatchBy' | 'cjBy' | 'totalBy', RecordHolder>> & { ageCategory: string; gender: string; weightClass: string };
@@ -79,9 +88,11 @@ export function keepStoredHolders(records: readonly IwfRecord[], stored: readonl
 }
 
 type Source = 'iwf.sport' | 'wikipedia';
+type Found = { source: Source; records: IwfRecord[] };
 type RunResult = { source: Source | 'skipped'; records: IwfRecord[]; inserted: number; updated: number; deleted: number; unchanged: number; changes: string[] };
 
 const NOTHING = { inserted: 0, updated: 0, deleted: 0, unchanged: 0, changes: [] };
+const SKIPPED: RunResult = { source: 'skipped', records: [], ...NOTHING };
 
 function tokenRefused(refused: BrowserlessKeyError, wikipediaFailure?: unknown) {
   const failures = [{ source: 'browserless', error: refused.message }];
@@ -89,52 +100,54 @@ function tokenRefused(refused: BrowserlessKeyError, wikipediaFailure?: unknown) 
   return sourcesFailed('iwf-world-records read Wikipedia instead of iwf.sport', failures);
 }
 
-export const run = internalAction({
-  args: { dryRun: v.optional(v.boolean()) },
-  handler: async (ctx, { dryRun }): Promise<RunResult> => {
-    let found: { source: Source; records: IwfRecord[] } | undefined;
-    let refused: BrowserlessKeyError | undefined;
-    const token = process.env.BROWSERLESS_TOKEN;
-    if (token) {
-      try {
-        found = { source: 'iwf.sport', records: await fromIwfSite(token) };
-      } catch (error) {
-        if (error instanceof BrowserlessQuotaError) console.log(`iwf-world-records: Browserless plan limit, using Wikipedia: ${error.message}`);
-        else console.warn(`iwf-world-records: iwf.sport failed, using Wikipedia: ${errorMessage(error)}`);
-        if (error instanceof BrowserlessKeyError) refused = error;
-      }
-    }
-    let result: RunResult;
-    try {
-      result = await store(ctx, token, found, dryRun);
-    } catch (error) {
-      throw refused ? tokenRefused(refused, error) : error;
-    }
-    if (refused) throw tokenRefused(refused);
-    return result;
-  },
-});
+type SiteRead = { found?: Found; refused?: BrowserlessKeyError };
 
-async function store(ctx: ActionCtx, token: string | undefined, found: { source: Source; records: IwfRecord[] } | undefined, dryRun: boolean | undefined): Promise<RunResult> {
-  if (!found) {
-    try {
-      found = { source: 'wikipedia', records: await fromWikipedia() };
-    } catch (error) {
-      if (!throttledOrTransient(error)) throw error;
-      console.warn(`iwf-world-records: Wikipedia unavailable, run skipped and stored records kept: ${errorMessage(error)}`);
-      return { source: 'skipped', records: [], ...NOTHING };
-    }
-  }
-  const { source } = found;
-  let { records } = found;
+const readIwfSite = (token: string): Effect.Effect<SiteRead> =>
+  fromIwfSite(token).pipe(
+    Effect.map((records): SiteRead => ({ found: { source: 'iwf.sport', records } })),
+    Effect.catch((error) =>
+      Effect.sync((): SiteRead => {
+        if (error instanceof BrowserlessQuotaError) console.log(`iwf-world-records: Browserless plan limit, using Wikipedia: ${error.message}`);
+        else console.warn(`iwf-world-records: iwf.sport failed, using Wikipedia: ${error.message}`);
+        return error instanceof BrowserlessKeyError ? { refused: error } : {};
+      }),
+    ),
+  );
+
+const store = Effect.fnUntraced(function* (ctx: ActionCtx, token: string | undefined, { source, records: read }: Found, dryRun: boolean | undefined) {
+  let records = read;
   if (token && source === 'wikipedia') {
-    const stored: StoredRecord[] = await ctx.runQuery(internal.scrapers.queries.storedRecords, { recordType: 'IWF' });
+    const stored: StoredRecord[] = yield* Effect.promise(() => ctx.runQuery(internal.scrapers.queries.storedRecords, { recordType: 'IWF' }));
     records = keepStoredHolders(records, stored);
   }
   if (dryRun) return { source, records, ...NOTHING };
-  const result: Omit<RunResult, 'source' | 'records'> = await ctx.runMutation(internal.ingest.replaceRecordSet, {
-    recordType: 'IWF',
-    rows: records.map((r) => ({ recordType: 'IWF', ...r })),
-  });
+  const rows = records.map((r) => ({ recordType: 'IWF', ...r }));
+  const result: Omit<RunResult, 'source' | 'records'> = yield* Effect.promise(() => ctx.runMutation(internal.ingest.replaceRecordSet, { recordType: 'IWF', rows }));
   return { source, records, ...result };
-}
+});
+
+const storeWikipedia = (ctx: ActionCtx, token: string | undefined, dryRun: boolean | undefined) =>
+  fromWikipedia().pipe(
+    Effect.map((records): Found | undefined => ({ source: 'wikipedia', records })),
+    Effect.catchIf(throttledOrTransient, (error) =>
+      Effect.sync(() => {
+        console.warn(`iwf-world-records: Wikipedia unavailable, run skipped and stored records kept: ${errorMessage(error)}`);
+        return undefined;
+      }),
+    ),
+    Effect.flatMap((found): Effect.Effect<RunResult> => (found ? store(ctx, token, found, dryRun) : Effect.succeed(SKIPPED))),
+  );
+
+const syncWorldRecords = Effect.fnUntraced(function* (ctx: ActionCtx, dryRun: boolean | undefined) {
+  const token = process.env.BROWSERLESS_TOKEN;
+  const { found, refused }: SiteRead = token ? yield* readIwfSite(token) : {};
+  if (found) return yield* store(ctx, token, found, dryRun);
+  if (!refused) return yield* storeWikipedia(ctx, token, dryRun);
+  yield* storeWikipedia(ctx, token, dryRun).pipe(Effect.catchCause((cause) => Effect.fail(tokenRefused(refused, Cause.squash(cause)))));
+  return yield* Effect.fail(tokenRefused(refused));
+});
+
+export const run = internalAction({
+  args: { dryRun: v.optional(v.boolean()) },
+  handler: async (ctx, { dryRun }): Promise<RunResult> => await Effect.runPromise(syncWorldRecords(ctx, dryRun)),
+});
