@@ -1,7 +1,7 @@
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
-import { attempt, type ScriptError } from '../effects/script-error';
+import { attempt } from '../effects/script-error';
 
 export const IOS_HERMES_BUNDLE_BUDGET_BYTES = 9_200_000;
 
@@ -57,10 +57,13 @@ export function bundleProblems(bundle: ExportedBundle, budget: BundleBudget): st
 
 export class ExportUnreadable extends Data.TaggedError('ExportUnreadable')<{ message: string }> {}
 
-const parsedJson = (text: string): Effect.Effect<unknown, ScriptError> => attempt((): unknown => JSON.parse(text));
+const parsedJson = (subject: string, text: string): Effect.Effect<unknown, ExportUnreadable> =>
+  attempt((): unknown => JSON.parse(text)).pipe(
+    Effect.mapError(({ message }) => new ExportUnreadable({ message: `${subject} is not JSON: ${message}` })),
+  );
 
 export const sourcesOfSourceMap = Effect.fnUntraced(function* (text: string) {
-  const parsed = yield* parsedJson(text);
+  const parsed = yield* parsedJson('The source map', text);
   if (typeof parsed !== 'object' || parsed === null || !('sources' in parsed)) {
     return yield* new ExportUnreadable({ message: 'The source map has no sources list.' });
   }
@@ -75,7 +78,7 @@ export const sourcesOfSourceMap = Effect.fnUntraced(function* (text: string) {
 });
 
 export const iosBundlePathOfMetadata = Effect.fnUntraced(function* (text: string) {
-  const parsed = yield* parsedJson(text);
+  const parsed = yield* parsedJson('The export metadata', text);
   const bundle =
     typeof parsed === 'object' &&
     parsed !== null &&

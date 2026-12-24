@@ -63,6 +63,10 @@ describe('sourcesOfSourceMap', () => {
     expect(() => Effect.runSync(sourcesOfSourceMap('{"sources":[]}'))).toThrow('lists no sources');
     expect(() => Effect.runSync(sourcesOfSourceMap('{"sources":[1]}'))).toThrow('source 0 is not a path');
   });
+
+  it('names the source map when it is cut short', () => {
+    expect(() => Effect.runSync(sourcesOfSourceMap('{'))).toThrow('The source map is not JSON');
+  });
 });
 
 describe('iosBundlePathOfMetadata', () => {
@@ -76,5 +80,9 @@ describe('iosBundlePathOfMetadata', () => {
     expect(() => Effect.runSync(iosBundlePathOfMetadata('{"fileMetadata":{"ios":{"bundle":"entry.js"}}}'))).toThrow(
       'names no iOS Hermes bundle',
     );
+  });
+
+  it('names the export metadata when it is cut short', () => {
+    expect(() => Effect.runSync(iosBundlePathOfMetadata('{'))).toThrow('The export metadata is not JSON');
   });
 });
