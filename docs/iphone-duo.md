@@ -85,6 +85,14 @@ for us — nothing to hand-maintain, as long as `AppDelegate.swift` stays unmodi
   between days. The hook also re-anchors on the current page whenever that width
   changes (fold, unfold, Split View); see `src/hooks/usePaginatedSchedule.test.tsx`.
 
+- **The start list and a session's athletes split into two columns when there is room.**
+  `useAthletePaneLayout()` (`src/hooks/useScreenInsets.ts`, policy in
+  `src/lib/athlete-pane.ts`) shows the athlete pane from 700pt of usable width, so an
+  unfolded Duo (941pt window, 857pt usable) splits and a folded or narrow-side one
+  keeps a single column. The list ends at the middle of the window, up to 480pt, so
+  the fold lands between the columns. `AthleteSplitView` keeps the list mounted
+  through a fold, and `useShownAthlete` decides whose results the pane shows.
+
 - **Clamp anchored overlays to the safe area.** `FilterPillBar` positions its menu
   against `windowWidth - insets.right` rather than the raw window edge.
 
