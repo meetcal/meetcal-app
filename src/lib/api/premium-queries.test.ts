@@ -89,7 +89,7 @@ describe('accessPassFor', () => {
     expect(source).toHaveBeenCalledTimes(1);
   });
 
-  it('sends reads without a pass when there is none, and does not ask again for a while', async () => {
+  it('gives reads no pass when there is none, and does not ask again for a while', async () => {
     const source = jest.fn(async () => null);
     setAccessPassSource(source);
     await expect(accessPassFor('results:byNames')).resolves.toBeUndefined();

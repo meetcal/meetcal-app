@@ -106,7 +106,9 @@ POST https://disciplined-hare-790.convex.cloud/api/query
   purchase never renews).
 - A data page opens only once its gate holds a pass (below), so its reads carry one. Should the
   pass be lost while the page is open (offline, Clerk slow to hand over a token), a premium read
-  goes out without one, and a failed fetch is not tried again for a minute. If Convex refuses
+  is never sent without one: it waits up to 15 seconds for another fetch, goes out once with the
+  pass that gives, and otherwise fails as Convex's 401 would (or, offline, with the offline
+  message). If Convex refuses
   a premium read for its pass (a function error with status 401, "access pass required", or 403,
   "access pass expired"), `utils/api` drops the held pass, fetches a fresh one, and sends the read
   once more with it.

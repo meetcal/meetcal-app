@@ -3,7 +3,7 @@ use crate::utils::http::{OK, SERVICE_UNAVAILABLE, TOO_MANY_REQUESTS};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::json;
-use std::time::Duration;
+use std::{cell::RefCell, time::Duration};
 
 fn answer(value: Value) -> QueryResponse {
     serde_json::from_str(&value.to_string()).unwrap()
@@ -151,11 +151,10 @@ fn only_a_dated_search_carries_the_pass() {
 fn the_pass_goes_into_the_arguments() {
     let args = json!({"club": "Test Barbell", "cursor": null});
     assert_eq!(
-        with_pass(&args, Some("p1")),
+        with_pass(&args, "p1"),
         json!({"club": "Test Barbell", "cursor": null, "pass": "p1"})
     );
-    assert_eq!(with_pass(&args, None), args);
-    assert_eq!(with_pass(&json!({}), Some("p1")), json!({"pass": "p1"}));
+    assert_eq!(with_pass(&json!({}), "p1"), json!({"pass": "p1"}));
 }
 
 #[test]
@@ -253,6 +252,65 @@ fn the_pass_answer_decides_who_sees_data_pages() {
             ACCESS_UNAVAILABLE_MESSAGE.to_owned()
         ))
     );
+}
+
+fn read_and_record(
+    held: Option<&str>,
+    renewed: Option<&str>,
+    refused_pass: Option<&str>,
+) -> (QueryResponse, Vec<String>, Vec<Option<String>>) {
+    let sent = RefCell::new(Vec::new());
+    let renewals = RefCell::new(Vec::new());
+    let response = futures::executor::block_on(read_with_pass(
+        "reference:standards",
+        held.map(str::to_owned),
+        async |refused| {
+            renewals.borrow_mut().push(refused);
+            renewed.map(str::to_owned)
+        },
+        async |pass| {
+            let refused = refused_pass == Some(pass.as_str());
+            sent.borrow_mut().push(pass);
+            Ok(answer(if refused {
+                json!({"status": "error", "errorMessage": "Server Error", "errorData": {"status": 403, "error": "access pass expired"}})
+            } else {
+                json!({"status": "success", "value": "read"})
+            }))
+        },
+    ))
+    .unwrap();
+    (response, sent.into_inner(), renewals.into_inner())
+}
+
+#[test]
+fn a_read_without_a_pass_waits_for_one_and_is_sent_once_with_it() {
+    let (response, sent, renewals) = read_and_record(None, Some("late"), None);
+    assert_eq!(answer_json(response).unwrap(), json!("read"));
+    assert_eq!(sent, ["late"]);
+    assert_eq!(renewals, [None]);
+}
+
+#[test]
+fn a_read_that_gets_no_pass_is_never_sent_and_fails_as_convex_would_refuse_it() {
+    let (response, sent, _) = read_and_record(None, None, None);
+    assert_eq!(function_error_status(&response), Some(401));
+    assert_eq!(
+        answer_value(response).unwrap_err().to_string(),
+        "MeetCal could not answer: access pass required"
+    );
+    assert!(sent.is_empty());
+}
+
+#[test]
+fn a_read_refused_for_a_stale_pass_is_sent_once_more_with_a_fresh_one() {
+    let (response, sent, renewals) = read_and_record(Some("old"), Some("new"), Some("old"));
+    assert_eq!(answer_json(response).unwrap(), json!("read"));
+    assert_eq!(sent, ["old", "new"]);
+    assert_eq!(renewals, [Some("old".to_owned())]);
+
+    let (response, sent, _) = read_and_record(Some("old"), None, Some("old"));
+    assert_eq!(function_error_status(&response), Some(403));
+    assert_eq!(sent, ["old"]);
 }
 
 #[test]

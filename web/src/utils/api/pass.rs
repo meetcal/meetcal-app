@@ -1,8 +1,9 @@
 use super::*;
+use crate::utils::http::Failure;
 use anyhow::{Result, anyhow};
 use futures::future::{FutureExt, LocalBoxFuture, Shared};
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::{cell::RefCell, time::Duration};
 
 pub(super) const ACCESS_PASS: &str = "accessPass:pass";
@@ -25,37 +26,55 @@ pub(super) async fn send_with_pass(
     args: &Value,
     timeout: Duration,
 ) -> Result<QueryResponse> {
-    let pass = current_pass().await;
-    let response = post_within(
-        endpoint,
+    let held = current_pass().await;
+    if held.is_none() && is_offline() {
+        let failure = Failure::Unreachable("offline without an access pass".to_owned());
+        return Err(transport_error(function, &failure));
+    }
+    read_with_pass(
         function,
-        &with_pass(args, pass.as_deref()),
-        None,
-        timeout,
+        held,
+        async |refused| renewed_pass(refused.as_deref()).await,
+        async |pass| post_within(endpoint, function, &with_pass(args, &pass), None, timeout).await,
     )
-    .await?;
+    .await
+}
+
+pub(super) async fn read_with_pass(
+    function: &str,
+    held: Option<String>,
+    renew: impl AsyncFn(Option<String>) -> Option<String>,
+    send: impl AsyncFn(String) -> Result<QueryResponse>,
+) -> Result<QueryResponse> {
+    let Some(held) = held else {
+        return match renew(None).await {
+            Some(pass) => send(pass).await,
+            None => Ok(access_pass_required()),
+        };
+    };
+    let response = send(held.clone()).await?;
     if !is_pass_refused(&response) {
         return Ok(response);
     }
-    let Some(fresh) = renewed_pass(pass.as_deref()).await else {
+    let Some(fresh) = renew(Some(held)).await else {
         return Ok(response);
     };
     leptos::logging::warn!(
         "Convex refused the access pass for {function}; reading again with a fresh one"
     );
-    post_within(
-        endpoint,
-        function,
-        &with_pass(args, Some(&fresh)),
-        None,
-        timeout,
-    )
-    .await
+    send(fresh).await
 }
 
-pub(super) fn with_pass(args: &Value, pass: Option<&str>) -> Value {
+fn access_pass_required() -> QueryResponse {
+    QueryResponse::Error {
+        error_message: "Server Error".to_owned(),
+        error_data: Some(json!({"status": 401, "error": "access pass required"})),
+    }
+}
+
+pub(super) fn with_pass(args: &Value, pass: &str) -> Value {
     let mut args = args.clone();
-    if let (Some(pass), Some(fields)) = (pass, args.as_object_mut()) {
+    if let Some(fields) = args.as_object_mut() {
         fields.insert(PASS_ARGUMENT.to_owned(), Value::from(pass));
     }
     args

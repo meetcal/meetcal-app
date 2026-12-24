@@ -11,7 +11,7 @@ import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { refreshServerEntitlement, fetchAccessPass } from '@/lib/api/entitlement-api';
 import { issueSiriToken, revokeApiToken } from '@/lib/api/siri-tokens-api';
 import { callQuery, isClockCall } from './json-transport-stub';
-import { setAccessPassSource } from './premium-queries';
+import { ACCESS_PASS_TIMEOUT_MS, setAccessPassSource } from './premium-queries';
 import { setApiTransportForTests, TransportRequestError, type ApiCall } from './transport';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 import { itemAt } from '@/test-support/checked-access';
@@ -1321,6 +1321,11 @@ describe('request timeouts', () => {
 });
 
 describe('premium reads and the access pass', () => {
+  const refusingReadsWithoutAPass: Responder = (call) => {
+    if (call.args.pass === undefined) throw apiFailure(401, { error: 'access pass required' });
+    return { etag: '"r1"', json: '[]' };
+  };
+
   afterEach(() => setAccessPassSource(null));
 
   it('carry the pass on premium queries only, as their `pass` argument, and none without a subscriber', async () => {
@@ -1346,6 +1351,43 @@ describe('premium reads and the access pass', () => {
     });
     await expect(fetchApiRecords()).resolves.toEqual([]);
     expect(dataCalls().map((call) => call.args.pass)).toEqual(['old', 'new']);
+  });
+
+  it('waits for a slow first pass and sends the read once, with it', async () => {
+    jest.useFakeTimers();
+    const slow = deferred<{ pass: string; rotatesAt: number }>();
+    const source = jest.fn(() => slow.promise);
+    setAccessPassSource(source);
+    const { dataCalls } = installTransport(refusingReadsWithoutAPass);
+    const read = fetchApiRecords();
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_TIMEOUT_MS + 1000);
+    expect(dataCalls()).toEqual([]);
+    slow.resolve({ pass: 'late', rotatesAt: Date.now() + 60_000 });
+    await expect(read).resolves.toEqual([]);
+    expect(dataCalls().map((call) => call.args.pass)).toEqual(['late']);
+    expect(source).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for the pass again right after a failed fetch, and sends the read once with it', async () => {
+    const source = jest
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ pass: 'second', rotatesAt: Date.now() + 60_000 });
+    setAccessPassSource(source);
+    const { dataCalls } = installTransport(refusingReadsWithoutAPass);
+    await expect(fetchApiRecords()).resolves.toEqual([]);
+    expect(dataCalls().map((call) => call.args.pass)).toEqual(['second']);
+  });
+
+  it('never sends a read that gets no pass, and fails it as the server would have', async () => {
+    setAccessPassSource(async () => null);
+    const { dataCalls } = installTransport(refusingReadsWithoutAPass);
+    const error: unknown = await fetchApiRecords().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(MeetCalApiError);
+    if (!(error instanceof MeetCalApiError)) return;
+    expect(error.status).toBe(401);
+    expect(JSON.parse(error.body)).toEqual({ status: 401, error: 'access pass required' });
+    expect(dataCalls()).toEqual([]);
   });
 
   it('gets the pass with the Clerk token, and checks its shape', async () => {

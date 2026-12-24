@@ -127,11 +127,14 @@ pub(super) fn user_error(
     anyhow!(message.to_owned())
 }
 
+pub(super) fn is_offline() -> bool {
+    web_sys::window().is_some_and(|window| !window.navigator().on_line())
+}
+
 pub(super) fn transport_error(function: &str, failure: &Failure) -> anyhow::Error {
-    let offline = web_sys::window().is_some_and(|window| !window.navigator().on_line());
     user_error(
         function,
-        transport_message(matches!(failure, Failure::TimedOut), offline),
+        transport_message(matches!(failure, Failure::TimedOut), is_offline()),
         match failure {
             Failure::TimedOut => "no answer before the timeout",
             Failure::Unreachable(reason) => reason,

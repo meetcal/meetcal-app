@@ -52,6 +52,11 @@ function methodLabel(call: ApiCall): string {
 export async function request(call: ApiCall, timeoutMs: number = REQUEST_INACTIVITY_TIMEOUT_MS): Promise<unknown> {
   if (call.kind !== 'query' || call.token || !wantsAccessPass(call.fn, call.args)) return sendWithPolicy(call, timeoutMs);
   const pass = await accessPassFor(call.fn, call.args);
+  if (pass === undefined) {
+    const awaited = await accessPassFor(call.fn, call.args, { retry: true });
+    if (awaited === undefined) throw accessPassRequired(call);
+    return await sendWithPolicy(withPass(call, awaited), timeoutMs);
+  }
   try {
     return await sendWithPolicy(withPass(call, pass), timeoutMs);
   } catch (error) {
@@ -62,8 +67,13 @@ export async function request(call: ApiCall, timeoutMs: number = REQUEST_INACTIV
   }
 }
 
-function withPass(call: ApiCall, pass: string | undefined): ApiCall {
-  return pass === undefined ? call : { ...call, args: { ...call.args, pass } };
+function withPass(call: ApiCall, pass: string): ApiCall {
+  return { ...call, args: { ...call.args, pass } };
+}
+
+function accessPassRequired(call: ApiCall): MeetCalApiError {
+  const body = JSON.stringify({ status: 401, error: 'access pass required' });
+  return new MeetCalApiError(`${call.kind} ${call.path} failed with 401`, 401, body);
 }
 
 export function readFailureFacts(error: unknown): ReadFailureFacts {

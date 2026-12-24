@@ -188,12 +188,16 @@ test("switching to an unsubscribed user or signing out locks an open data page",
   await expect(page.getByRole("heading", { level: 1, name: "Standards" })).toBeVisible();
 });
 
-test("a background check after the held pass ran out that cannot reach Convex keeps the open page", async ({ page }) => {
+test("a background check after the held pass ran out that cannot reach Convex keeps the open page and sends no read without a pass", async ({ page }) => {
   await page.clock.install();
   const { server, passRequests } = await mockAuth(page);
   server.rotatesInMs = 0;
   await routeQuery(page, "reference:records", (route) => route.fulfill(textAnswer([])));
-  await routeQuery(page, "reference:standards", (route) => route.fulfill(textAnswer([])));
+  let standardsReads = 0;
+  await routeQuery(page, "reference:standards", (route) => {
+    standardsReads += 1;
+    return route.fulfill(textAnswer([]));
+  });
 
   await page.goto("/records");
   await expect(page.getByRole("heading", { level: 1, name: "Records" })).toBeVisible();
@@ -202,8 +206,10 @@ test("a background check after the held pass ran out that cannot reach Convex ke
   await page.clock.fastForward("11:00");
   server.unavailable = true;
   await openFromHeader(page, "/standards");
-  await expect.poll(() => passRequests.length).toBe(2);
   await expect(page.getByRole("heading", { level: 1, name: "Standards" })).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("access pass required");
+  expect(passRequests.length).toBeGreaterThan(1);
+  expect(standardsReads).toBe(0);
   await expect(accessError(page)).toHaveCount(0);
 });
 
