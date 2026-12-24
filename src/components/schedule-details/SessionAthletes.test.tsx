@@ -51,6 +51,10 @@ async function render(athletesState: UseMeetAthletesReturn): Promise<ReactTestRe
   return tree;
 }
 
+beforeEach(() => {
+  mockAccess = "denied";
+});
+
 describe("SessionAthletes card", () => {
   it("keeps the card with an empty-state message when the session has no athletes", async () => {
     const tree = await render(state());
@@ -94,19 +98,14 @@ describe("SessionAthletes card", () => {
     act(() => tree.unmount());
   });
 
-  it("marks what an entry does not say as missing", async () => {
-    mockAccess = "granted";
+  it("marks everything an entry does not say as missing", async () => {
     const athlete = {
-      memberId: "1", name: "Jane Lifter", age: 0, club: "Club", gender: "Women",
-      weightClass: "69", entryTotal: 0, adaptive: false,
+      memberId: "1", name: "Jane Lifter", age: 0, club: "", gender: "Women",
+      weightClass: "", entryTotal: 0, adaptive: false,
     } as LiftResult;
     const tree = await render(state({ athletes: [athlete] }));
-    const text = JSON.stringify(tree.toJSON());
-    expect(text).toContain('"69kg"');
-    expect(text).not.toContain('"0"');
-    expect(text).not.toContain("0kg");
+    expect(JSON.stringify(tree.toJSON()).match(/"—"/g)).toHaveLength(4);
     act(() => tree.unmount());
-    mockAccess = "denied";
   });
 
   it("opens results from a row's link on a phone, and by selecting the row beside a pane", async () => {
@@ -140,6 +139,5 @@ describe("SessionAthletes card", () => {
     });
     expect(onSelect).toHaveBeenCalledWith("1_Jane Lifter");
     act(() => split.unmount());
-    mockAccess = "denied";
   });
 });

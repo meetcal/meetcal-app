@@ -14,9 +14,18 @@ let lifterPick: LifterPick | null = null;
 let pickLifter: (pick: LifterPick | null) => void = () => {};
 let shown: Athlete | null = null;
 let isAutomatic = false;
+let automaticByRender: boolean[] = [];
 
-function Probe({ athletes, fallback }: { athletes: Athlete[]; fallback?: Athlete }) {
-  const [selection, setSelection] = useState<AthleteSelection | null>(null);
+function Probe({
+  athletes,
+  fallback,
+  initial = null,
+}: {
+  athletes: Athlete[];
+  fallback?: Athlete;
+  initial?: AthleteSelection | null;
+}) {
+  const [selection, setSelection] = useState(initial);
   selectedKey = selection?.key ?? null;
   select = (key) => setSelection((current) => tappedSelection(current, key));
   ({
@@ -25,6 +34,7 @@ function Probe({ athletes, fallback }: { athletes: Athlete[]; fallback?: Athlete
     lifterPick,
     onPickLifter: pickLifter,
   } = useShownAthlete({ athletes, selection, onSelect: setSelection, fallback }));
+  automaticByRender.push(isAutomatic);
   return null;
 }
 
@@ -37,7 +47,10 @@ const show = (athletes: Athlete[], fallback?: Athlete) => {
 };
 const wait = (ms: number) => act(() => jest.advanceTimersByTime(ms));
 
-beforeEach(() => jest.useFakeTimers());
+beforeEach(() => {
+  jest.useFakeTimers();
+  automaticByRender = [];
+});
 afterEach(() => {
   act(() => tree.unmount());
   tree = undefined as unknown as ReactTestRenderer;
@@ -61,6 +74,14 @@ describe("useShownAthlete", () => {
     act(() => select("1_Anna"));
     expect(shown).toBe(ANNA);
     expect(isAutomatic).toBe(false);
+  });
+
+  it("never counts a stand-in as tapped when the tapped athlete is no longer listed", () => {
+    act(() => {
+      tree = create(<Probe athletes={[BETH]} initial={tappedSelection(null, "1_Anna")} />);
+    });
+    expect(shown).toBe(BETH);
+    expect(new Set(automaticByRender)).toEqual(new Set([true]));
   });
 
   it("keeps the lifter picked for a shared name until another athlete is selected", () => {

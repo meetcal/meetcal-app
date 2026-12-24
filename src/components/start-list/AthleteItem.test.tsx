@@ -352,6 +352,25 @@ describe("AthleteItem session link", () => {
   });
 });
 
+describe("AthleteItem entry facts", () => {
+  const expandedText = async (overrides: Partial<AthleteRowProps["athlete"]>) => {
+    const tree = mountRow(makeProps({ athlete: { ...ATHLETE, ...overrides } }));
+    await toggleRow(tree);
+    const text = JSON.stringify(tree.toJSON());
+    act(() => tree.unmount());
+    return text;
+  };
+
+  it("writes the weight class with its unit", async () => {
+    expect(await expandedText({ weightClass: "59" })).toContain('"59kg"');
+  });
+
+  it("marks everything the entry does not say as missing", async () => {
+    const text = await expandedText({ club: "", weightClass: "", age: 0, entryTotal: 0 });
+    expect(text.match(/"—"/g)).toHaveLength(4);
+  });
+});
+
 describe("AthleteItem year bests", () => {
   it("stops the spinner and shows dashes when the bests request fails", async () => {
     let rejectBests!: (error: Error) => void;
