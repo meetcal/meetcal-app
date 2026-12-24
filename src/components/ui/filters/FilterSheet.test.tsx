@@ -4,6 +4,7 @@ import { act, create } from "react-test-renderer";
 import FilterSheet from "@/components/ui/filters/FilterSheet.ios";
 
 jest.mock("react-native-safe-area-context", () => ({
+  SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 84, right: 0 }),
 }));
 

@@ -68,6 +68,11 @@ for us — nothing to hand-maintain, as long as `AppDelegate.swift` stays unmodi
   same `{ paddingLeft, paddingRight }`, which the modal's outermost container
   applies.
 
+  An iOS `pageSheet` is narrower than the unfolded display and stops short of the
+  band, so the window's insets would leave a gap inside it. `AppModal` measures a
+  page sheet's own safe area with a nested `SafeAreaProvider`: its content gets the
+  band's inset only where the sheet reaches the band.
+
 - **Apply it once per subtree.** Chrome rendered *inside* a screen (for example
   `PageIndicator`) inherits the screen's padding and must not add it again, or it
   ends up off-centre. Chrome mounted in `src/app/_layout.tsx` above the screens
