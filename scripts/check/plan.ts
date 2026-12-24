@@ -11,10 +11,12 @@ const allChecks = (reason: string): CheckPlan => ({ suites: [...CHECK_SUITES], a
 
 const GATE_FILES = /^(?:scripts\/check(?:-lock)?\.ts|scripts\/check\/.*|mise\.toml)$/;
 
-const APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI = [
+export const APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI = [
   'web/src/utils/api/catalog.rs',
   'web/src/utils/api/meet_submissions.rs',
   'web/src/pages/comp_data/ranking_divisions.json',
+  'web/vercel.json',
+  'cli/src/commands/qualify.rs',
   'cli/src/utils/access.rs',
   'cli/tests/fixtures/scores.json',
 ];
@@ -156,26 +158,7 @@ const appSteps = (): CheckStep[] => [
   { name: 'Coverage gaps', command: ['bun', COVERAGE_GAPS] },
 ];
 
-const DUPLICATE_CODE_SURFACES = ['src', 'convex', 'web/src', 'cli/src'];
-const DUPLICATE_CODE_IGNORED = ['**/*.test.ts', '**/*.test.tsx', '**/test-support/**', '**/tests/**', 'convex/_generated/**'];
-const DUPLICATE_CODE_MAX_PERCENT = 1;
-
-const DUPLICATE_CODE_STEP: CheckStep = {
-  name: 'Duplicate code',
-  command: [
-    'bunx',
-    'jscpd@5.4.2',
-    '--min-tokens',
-    '70',
-    '--reporters',
-    'console',
-    '--threshold',
-    String(DUPLICATE_CODE_MAX_PERCENT),
-    '--ignore',
-    DUPLICATE_CODE_IGNORED.join(','),
-    ...DUPLICATE_CODE_SURFACES,
-  ],
-};
+const DUPLICATE_CODE_STEP: CheckStep = { name: 'Duplicate code', command: ['bun', 'scripts/check/duplicates.ts'] };
 
 const CLI_CHANGELOG_STEP: CheckStep = { name: 'CLI changelog', command: ['bun', 'scripts/check-cli-changelog.ts', 'branch'] };
 

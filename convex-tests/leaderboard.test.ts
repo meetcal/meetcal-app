@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { passes } from '../convex/accessPass';
@@ -26,6 +24,7 @@ import {
 import { LEADERBOARD_MAX_PAGES, LEADERBOARD_PAGE_SIZE, leaderboard, leaderboardPage, type LeaderboardAnswer } from '../convex/results';
 import { fakeDb, handlerOf } from './fakeDb';
 import { itemAt } from '../convex/lib/json';
+import { readFromProject } from '@/test-support/project-files';
 
 function row(name: string, date: string, meet: string, age: string, bw: number, snatch: number[], cj: number[]): RankedFields {
   const best = (lifts: number[]) => lifts.reduce((max, lift) => Math.max(max, lift), 0);
@@ -197,7 +196,7 @@ describe('the guards and scores (the CLI’s `stats.rs`)', () => {
       row: RankedFields;
       expected: { gender: string | null; category: string | null; plausible: boolean; sinclair: string | null; qpoints: string | null };
     };
-    const fixture = JSON.parse(readFileSync(join(__dirname, '..', 'cli', 'tests', 'fixtures', 'scores.json'), 'utf8')) as { rows: Entry[] };
+    const fixture = JSON.parse(readFromProject('cli', 'tests/fixtures/scores.json')) as { rows: Entry[] };
     expect(fixture.rows.length).toBeGreaterThan(200);
     const score = (value: string | null) => (value === null ? null : Number(value));
     const ulps = (a: number, b: number) => {

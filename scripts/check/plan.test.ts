@@ -90,6 +90,8 @@ describe('planChecks', () => {
     expect(suites(['src/lib/meet-submission.ts'])).toEqual(['app', 'web']);
     expect(suites(['web/src/utils/api/catalog.rs'])).toEqual(['app', 'web']);
     expect(suites(['cli/src/utils/access.rs'])).toEqual(['app', 'cli']);
+    expect(suites(['cli/src/commands/qualify.rs'])).toEqual(['app', 'cli']);
+    expect(suites(['web/vercel.json'])).toEqual(['app', 'web']);
     expect(suites(['cli/README.md'])).toEqual(['web', 'cli']);
     expect(suites(['cli/AGENTS.md'])).toEqual([]);
   });
@@ -170,9 +172,10 @@ describe('checkSteps', () => {
     expect(itemAt(steps, 4).command).toEqual(['bun', 'scripts/check-cli-changelog.ts', 'branch']);
   });
 
-  it('reports duplicated code across all four surfaces whenever any suite runs, failing above the ceiling', () => {
-    const step = checkSteps({ suites: ['cli'], audits: [], comments: false, reason: '' }).at(-1);
-    expect(step?.name).toBe('Duplicate code');
-    expect(step?.command).toEqual(expect.arrayContaining(['--threshold', '1', 'src', 'convex', 'web/src', 'cli/src']));
+  it('checks duplicated code whenever any suite runs, whichever surface changed', () => {
+    for (const suite of CHECK_SUITES) {
+      const step = checkSteps({ suites: [suite], audits: [], comments: false, reason: '' }).at(-1);
+      expect(step).toEqual({ name: 'Duplicate code', command: ['bun', 'scripts/check/duplicates.ts'] });
+    }
   });
 });
