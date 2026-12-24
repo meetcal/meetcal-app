@@ -72,6 +72,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const START_LIST_PATH = "/(tabs)/(start-list)";
 const LIST_BOTTOM_SPACE = 80;
+const KEEP_OFFSET_WHEN_ROWS_CHANGE = { disabled: true };
 
 const SELECT_SHARE_GROUP_MESSAGE =
   "Select a specific club or WSO from the filters to create a shareable schedule.";
@@ -79,8 +80,6 @@ const NO_ATHLETES_MESSAGE = "No athletes were found for the current filters.";
 
 export default function StartListScreen() {
   const screenInsets = useScreenHorizontalInsets();
-  const paneLayout = useAthletePaneLayout();
-  const { showsPane } = paneLayout;
   const colors = useAppColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -96,6 +95,8 @@ export default function StartListScreen() {
 
   const { athletes, schedule, loading, refreshing, refresh, loadFailure } =
     useStartListData(selectedMeet);
+  const paneLayout = useAthletePaneLayout({ hasAthletes: athletes.length > 0 });
+  const { showsPane } = paneLayout;
   const {
     filters: storedFilters,
     selectPill,
@@ -169,6 +170,10 @@ export default function StartListScreen() {
       void listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.1 });
     }, 100);
   }, []);
+
+  useEffect(() => {
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [storedFilters]);
 
   const scrollToSelectionAfterFold = useCallback(
     (selectedKey: string) => {
@@ -452,6 +457,7 @@ export default function StartListScreen() {
               renderItem={renderListItem}
               removeClippedSubviews={false}
               drawDistance={350}
+              maintainVisibleContentPosition={KEEP_OFFSET_WHEN_ROWS_CHANGE}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
               contentContainerStyle={[

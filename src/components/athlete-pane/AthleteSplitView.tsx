@@ -15,11 +15,13 @@ export function AthleteSplitView({
   const colors = useAppColors();
   return (
     <View style={styles.columns}>
-      <View style={layout.showsPane ? { width: layout.listWidth } : styles.fill}>{children}</View>
+      <View testID="athlete-list-column" style={{ width: layout.listWidth }}>
+        {children}
+      </View>
       {layout.showsPane ? (
         <View
           testID="athlete-pane"
-          style={[styles.fill, styles.pane, { borderLeftColor: colors.borderBottom }]}
+          style={[styles.pane, { borderLeftColor: colors.borderBottom }]}
         >
           {pane}
         </View>
@@ -33,10 +35,8 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: "row",
   },
-  fill: {
-    flex: 1,
-  },
   pane: {
+    flex: 1,
     borderLeftWidth: StyleSheet.hairlineWidth,
   },
 });

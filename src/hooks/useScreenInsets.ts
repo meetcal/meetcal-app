@@ -27,6 +27,6 @@ export function useUsableWidth(): number {
   return Math.max(1, usableWidth(useWindowSpan()));
 }
 
-export function useAthletePaneLayout(): AthletePaneLayout {
-  return athletePaneLayout(useWindowSpan());
+export function useAthletePaneLayout(athletes: { hasAthletes: boolean }): AthletePaneLayout {
+  return athletePaneLayout(useWindowSpan(), athletes);
 }

@@ -81,7 +81,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   firstCard: {
-    marginTop: 16,
+    marginTop: 4,
   },
   titleRow: {
     flexDirection: "row",

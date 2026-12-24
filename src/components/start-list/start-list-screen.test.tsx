@@ -41,7 +41,13 @@ type FlashListProps = {
     onSeeAllResults: (request: { name: string; membership?: string }) => void;
     onExpand: (athleteKey: string) => void;
   }>;
-  ref?: { current: { scrollToIndex: (params: { index: number }) => Promise<void> } | null };
+  maintainVisibleContentPosition?: { disabled?: boolean };
+  ref?: {
+    current: {
+      scrollToIndex?: (params: { index: number }) => Promise<void>;
+      scrollToOffset?: (params: { offset: number }) => void;
+    } | null;
+  };
 };
 const mockFlashList = jest.fn((_props: FlashListProps) => null);
 const mockRequireAuth = jest.fn((_options: { feature: string }) => true as boolean | null);
@@ -284,6 +290,16 @@ describe("Start List search", () => {
     expect(shownNames()).toEqual(["John Smith"]);
     search("smith jane");
     expect(shownNames()).toEqual([]);
+  });
+
+  it("starts the list at the first match of every new search", async () => {
+    await mount();
+    const scrollToOffset = jest.fn();
+    const { ref, maintainVisibleContentPosition } = lastCall(mockFlashList);
+    if (ref) ref.current = { scrollToOffset };
+    search("smith");
+    expect(scrollToOffset.mock.calls).toEqual([[{ offset: 0, animated: false }]]);
+    expect(maintainVisibleContentPosition).toEqual({ disabled: true });
   });
 
   it("lets the first tap on a result reach the row while the keyboard is up", async () => {
@@ -648,6 +664,16 @@ describe("Start List beside an athlete pane", () => {
     });
     return scrollToIndex.mock.calls.map(([params]) => params.index);
   };
+
+  it("gives the list column its own width folded and unfolded", async () => {
+    const columnWidth = () =>
+      tree.root.findAllByProps({ testID: "athlete-list-column" })[0]?.props.style.width;
+    mockWindow.width = 951;
+    await mount();
+    expect(columnWidth()).toBe(475.5);
+    await resize(466);
+    expect(columnWidth()).toBe(466);
+  });
 
   it("scrolls to the athlete being read when the phone folds", async () => {
     mockWindow.width = 857;

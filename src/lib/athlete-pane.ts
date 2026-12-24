@@ -9,9 +9,12 @@ export interface AthletePaneLayout {
   listWidth: number;
 }
 
-export function athletePaneLayout(span: WindowSpan): AthletePaneLayout {
+export function athletePaneLayout(
+  span: WindowSpan,
+  { hasAthletes }: { hasAthletes: boolean },
+): AthletePaneLayout {
   const usable = usableWidth(span);
-  if (usable < ATHLETE_PANE_MIN_USABLE_WIDTH) return { showsPane: false, listWidth: usable };
+  if (!hasAthletes || usable < ATHLETE_PANE_MIN_USABLE_WIDTH) return { showsPane: false, listWidth: usable };
   const listWidthToWindowCenter = span.windowWidth / 2 - span.insetLeft;
   return { showsPane: true, listWidth: Math.min(listWidthToWindowCenter, ATHLETE_LIST_MAX_WIDTH) };
 }

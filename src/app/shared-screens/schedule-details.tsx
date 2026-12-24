@@ -27,7 +27,6 @@ const REFRESH_FAILED_MESSAGE = "Failed to refresh session athletes. Please try a
 
 export default function SessionDetailsScreen() {
   const screenInsets = useScreenHorizontalInsets();
-  const paneLayout = useAthletePaneLayout();
   const insets = useSafeAreaInsets();
   const colors = useAppColors();
   const { selectedMeet } = useSelectedMeet();
@@ -71,6 +70,7 @@ export default function SessionDetailsScreen() {
     params.platform,
   );
   const { athletes: sessionAthletes, refreshAthletes } = athletesState;
+  const paneLayout = useAthletePaneLayout({ hasAthletes: sessionAthletes.length > 0 });
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const listedAthletes = useMemo(
