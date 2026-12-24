@@ -393,23 +393,23 @@ describe("AthleteItem year bests", () => {
     expect(getLastYearBests).toHaveBeenCalledTimes(2);
 
     await act(async () => {
-      resolveFirst({ bestSnatch: 80, bestCJ: 100, bestTotal: 180 });
+      resolveFirst({ bestSnatch: 80, bestCJ: 101, bestTotal: 181 });
     });
 
     expect(spinnerCount(tree)).toBe(1);
-    expect(JSON.stringify(tree.toJSON())).not.toContain("180kg");
+    expect(JSON.stringify(tree.toJSON())).not.toContain("181kg");
     act(() => tree.unmount());
   });
 
   it("never shows the previous athlete's bests on a recycled row", async () => {
     jest
       .mocked(getLastYearBests)
-      .mockImplementationOnce(async () => ({ bestSnatch: 80, bestCJ: 100, bestTotal: 180 }))
+      .mockImplementationOnce(async () => ({ bestSnatch: 80, bestCJ: 101, bestTotal: 181 }))
       .mockImplementationOnce(() => new Promise(() => {}));
     const tree = mountRow(makeProps({ isSubscribed: true }));
     await toggleRow(tree);
     await settle();
-    expect(JSON.stringify(tree.toJSON())).toContain("180kg");
+    expect(JSON.stringify(tree.toJSON())).toContain("181kg");
 
     act(() => {
       tree.update(
@@ -424,7 +424,7 @@ describe("AthleteItem year bests", () => {
     await toggleRow(tree);
 
     expect(JSON.stringify(tree.toJSON())).toContain("Chris Lee");
-    expect(JSON.stringify(tree.toJSON())).not.toContain("180kg");
+    expect(JSON.stringify(tree.toJSON())).not.toContain("181kg");
     expect(spinnerCount(tree)).toBe(1);
     act(() => tree.unmount());
   });

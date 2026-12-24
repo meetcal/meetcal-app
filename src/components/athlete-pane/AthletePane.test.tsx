@@ -1,4 +1,5 @@
 import { AthletePane } from "@/components/athlete-pane/AthletePane";
+import { ANSWERED_PAGES_LIMIT } from "@/hooks/useAthleteResults";
 import type { AthleteLookup, AthleteMeetResult } from "@/data/types/athletes";
 import type { AthleteRequest } from "@/lib/api/results-api";
 import type { LifterPick } from "@/lib/athlete-selection";
@@ -164,6 +165,31 @@ describe("AthletePane", () => {
 
     await settle(() => tree.update(element({ athlete: { ...ABIGAIL, memberId: "8", name: "Ada Smith" } })));
     expect(mockSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the history of an athlete the list chose once they are tapped", async () => {
+    await settle(() => {
+      tree = create(element({ isAutomatic: true }));
+    });
+    await settle(() => tree.update(element({ isAutomatic: false })));
+    expect(mockSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again without old rows after more athletes than it keeps in memory", async () => {
+    let answerAgain: (lookup: AthleteLookup) => void = () => {};
+    await settle(() => {
+      tree = create(element());
+    });
+    for (let index = 0; index < ANSWERED_PAGES_LIMIT; index += 1) {
+      await settle(() =>
+        tree.update(element({ athlete: { ...ABIGAIL, memberId: `m${index}`, name: `Lifter ${index}` } })),
+      );
+    }
+    mockFetch.mockImplementation(() => new Promise((resolve) => (answerAgain = resolve)));
+    await settle(() => tree.update(element()));
+    expect(text()).not.toContain("Abigail Cooper Open");
+    await settle(() => answerAgain(resultsFor("Abigail Cooper", "Abigail Cooper Open")));
+    expect(text()).toContain("Abigail Cooper Open");
   });
 
   it("reads no premium data for a free user and offers to unlock it", async () => {

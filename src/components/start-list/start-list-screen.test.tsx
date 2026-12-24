@@ -77,6 +77,7 @@ jest.mock("@/components/start-list/AthleteItem", () => ({ AthleteItem: () => nul
 type AthletePaneProps = {
   athlete: LiftResult;
   session: { onPress: () => void } | null;
+  isAutomatic: boolean;
   lifterPick: LifterPick | null;
   onPickLifter: (pick: LifterPick | null) => void;
 };
@@ -690,6 +691,14 @@ describe("Start List beside an athlete pane", () => {
     mockWindow.width = 393;
     expect(await scrollsOnSearch()).toEqual([]);
     expect(lastCall(mockFlashList).maintainVisibleContentPosition).toBeUndefined();
+  });
+
+  it("still counts the first athlete as chosen by the list after a fold", async () => {
+    mockWindow.width = 857;
+    await mount();
+    await resize(393);
+    await resize(857);
+    expect(lastCall(mockAthletePane).isAutomatic).toBe(true);
   });
 
   it("keeps the lifter picked for a shared name through a fold", async () => {

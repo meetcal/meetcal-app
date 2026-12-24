@@ -5,8 +5,8 @@ import { PremiumUnlockBadge } from "@/components/ui/PremiumUnlockBadge";
 import { ThemedText } from "@/components/ui/ThemedText";
 import type { AthleteBests } from "@/data/types/athletes";
 import type { AppColors } from "@/hooks/useAppColors";
-import { formatReferenceKg, MISSING_REFERENCE_VALUE } from "@/lib/reference-values";
-import { athleteWeightClassLabel } from "@/lib/start-list-utils";
+import { formatReferenceKg } from "@/lib/reference-values";
+import { athleteEntryFacts } from "@/lib/start-list-utils";
 import type { SessionAthlete } from "@/types/schedule-details";
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -70,6 +70,7 @@ export function SessionAthleteRow({
   onUnlockBests: () => void;
   onSeeAllResults: (request: AthleteRequest) => void;
 }) {
+  const facts = athleteEntryFacts(athlete);
   const detailColor = isSelected ? colors.text : colors.secondaryText;
   const rowStyle = [
     styles.athleteSection,
@@ -84,11 +85,11 @@ export function SessionAthleteRow({
         <ThemedText style={styles.athleteName}>{athlete.name}</ThemedText>
       </View>
       <ThemedText style={[styles.athleteDetail, { color: detailColor }]}>
-        Age:{" "}{athlete.age > 0 ? athlete.age : MISSING_REFERENCE_VALUE}{" "}| Weight Class:{" "}
-        {athleteWeightClassLabel(athlete)}
+        Age:{" "}{facts.age}{" "}| Weight Class:{" "}
+        {facts.weightClass}
       </ThemedText>
       <ThemedText style={[styles.athleteDetail, { color: detailColor }]}>
-        {athlete.club}
+        {facts.club}
       </ThemedText>
 
       <View style={styles.statsRow}>
@@ -96,7 +97,7 @@ export function SessionAthleteRow({
           <ThemedText style={[styles.statLabel, { color: detailColor }]}>
             Entry Total
           </ThemedText>
-          <ThemedText style={styles.statValue}>{formatReferenceKg(athlete.entryTotal)}</ThemedText>
+          <ThemedText style={styles.statValue}>{facts.entryTotal}</ThemedText>
         </View>
         {isSubscribed ? (
           <>

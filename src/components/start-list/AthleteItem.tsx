@@ -6,6 +6,7 @@ import type { MeetName } from "@/data/types/meet";
 import { useLastYearBests } from "@/hooks/useLastYearBests";
 import { formatReferenceKg } from "@/lib/reference-values";
 import {
+  athleteEntryFacts,
   athleteSessionDateLabel,
   athleteSessionHref,
   getChevronIcon,
@@ -54,6 +55,7 @@ export const AthleteItem = React.memo(function AthleteItem({
   const yearBests = useLastYearBests(athlete.name, isExpanded && isSubscribed === true);
 
   const colors = Colors[currentTheme];
+  const facts = athleteEntryFacts(athlete);
 
   const sessionDateLabel = isExpanded
     ? athleteSessionDateLabel(athlete, getSessionDetails, meetZone)
@@ -143,7 +145,7 @@ export const AthleteItem = React.memo(function AthleteItem({
             </ThemedText>
             <View style={styles.wrappingDetailValue}>
               <ThemedText style={[styles.detailValue, styles.wrappingText]}>
-                {athlete.club}
+                {facts.club}
               </ThemedText>
             </View>
           </View>
@@ -155,7 +157,7 @@ export const AthleteItem = React.memo(function AthleteItem({
             </ThemedText>
             <View style={styles.wrappingDetailValue}>
               <ThemedText style={[styles.detailValue, styles.wrappingText]}>
-                {athlete.weightClass}
+                {facts.weightClass}
               </ThemedText>
             </View>
           </View>
@@ -165,7 +167,7 @@ export const AthleteItem = React.memo(function AthleteItem({
             >
               Age:
             </ThemedText>
-            <ThemedText style={styles.detailValue}>{athlete.age}</ThemedText>
+            <ThemedText style={styles.detailValue}>{facts.age}</ThemedText>
           </View>
           <View style={styles.detailRow}>
             <ThemedText
@@ -174,8 +176,7 @@ export const AthleteItem = React.memo(function AthleteItem({
               Entry Total:
             </ThemedText>
             <ThemedText style={styles.detailValue}>
-              {athlete.entryTotal}
-              kg
+              {facts.entryTotal}
             </ThemedText>
           </View>
           {isSubscribed && (

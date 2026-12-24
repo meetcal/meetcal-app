@@ -4,8 +4,8 @@ import { ThemedText } from "@/components/ui/ThemedText";
 import type { AppColors } from "@/hooks/useAppColors";
 import type { PremiumAccess } from "@/lib/premium-access";
 import type { YearBests } from "@/lib/start-list-api";
-import { formatReferenceKg, MISSING_REFERENCE_VALUE } from "@/lib/reference-values";
-import { athleteWeightClassLabel } from "@/lib/start-list-utils";
+import { formatReferenceKg } from "@/lib/reference-values";
+import { athleteEntryFacts } from "@/lib/start-list-utils";
 import type { SessionAthlete } from "@/types/schedule-details";
 import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
@@ -102,29 +102,18 @@ export function AthleteFactsCard({
   onUnlock: () => void;
   colors: AppColors;
 }) {
+  const facts = athleteEntryFacts(athlete);
   return (
     <View style={[styles.card, { backgroundColor: colors.card }]}>
       <View style={styles.facts}>
         <View style={styles.row}>
-          <Fact label="Club" value={athlete.club || MISSING_REFERENCE_VALUE} colors={colors} />
+          <Fact label="Club" value={facts.club} colors={colors} />
           {session ? <SessionFact session={session} colors={colors} /> : null}
         </View>
         <View style={styles.row}>
-          <Fact
-            label="Weight Class"
-            value={athleteWeightClassLabel(athlete) || MISSING_REFERENCE_VALUE}
-            colors={colors}
-          />
-          <Fact
-            label="Age"
-            value={athlete.age > 0 ? String(athlete.age) : MISSING_REFERENCE_VALUE}
-            colors={colors}
-          />
-          <Fact
-            label="Entry Total"
-            value={formatReferenceKg(athlete.entryTotal)}
-            colors={colors}
-          />
+          <Fact label="Weight Class" value={facts.weightClass} colors={colors} />
+          <Fact label="Age" value={facts.age} colors={colors} />
+          <Fact label="Entry Total" value={facts.entryTotal} colors={colors} />
         </View>
       </View>
       <View style={[styles.bests, { borderTopColor: colors.border }]}>

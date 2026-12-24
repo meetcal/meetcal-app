@@ -55,10 +55,11 @@ export function useShownAthlete<Athlete extends KeyedAthlete>({
     },
     [shownKey, onSelect],
   );
+  const shownSelection = selectedKey === shownKey ? selection : null;
   return {
     athlete,
-    isAutomatic: selection?.isAutomatic ?? true,
-    lifterPick: selectedKey === shownKey ? (selection?.lifterPick ?? null) : null,
+    isAutomatic: shownSelection?.isAutomatic ?? true,
+    lifterPick: shownSelection?.lifterPick ?? null,
     onPickLifter,
   };
 }

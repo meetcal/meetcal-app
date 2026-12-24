@@ -2,6 +2,7 @@
  * @jest-environment-options {"deviceTimeZone": "Pacific/Auckland"}
  */
 import {
+  athleteEntryFacts,
   sortWeightClasses,
   parseStartTimeToMinutes,
   compareStartTimes,
@@ -476,5 +477,22 @@ describe("buildSessionDetailsLookup", () => {
       platforms: [{ platform: "Red", weightClass: "89" }],
     });
     expect(lookup(4)).toBeNull();
+  });
+});
+
+describe("athleteEntryFacts", () => {
+  it("writes the class and total with their unit", () => {
+    expect(
+      athleteEntryFacts({ club: "Iron Harbor", weightClass: "69", age: 24, entryTotal: 220 }),
+    ).toEqual({ club: "Iron Harbor", weightClass: "69kg", age: "24", entryTotal: "220kg" });
+  });
+
+  it("marks everything the entry does not say as missing", () => {
+    expect(athleteEntryFacts({ club: "", weightClass: "", age: 0, entryTotal: 0 })).toEqual({
+      club: "—",
+      weightClass: "—",
+      age: "—",
+      entryTotal: "—",
+    });
   });
 });

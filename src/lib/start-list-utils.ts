@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import { LiftResult } from '@/data/types/athletes';
 import { isSamePlatform } from '@/lib/athletes';
 import { foldForNameSearch, lowerNameMatchesSearchWords, searchWords } from '@/lib/name-search';
+import { formatReferenceKg, MISSING_REFERENCE_VALUE } from '@/lib/reference-values';
 import { platformSessionTimes } from '@/lib/schedule-lookup';
 import type { YearBests } from '@/lib/start-list-api';
 import type { Schedule } from '@/types/schedule';
@@ -163,8 +164,19 @@ export function parseWeightClasses(weightClass: string): string[] {
   return Array.from(weightClasses);
 }
 
-export function athleteWeightClassLabel(athlete: Pick<LiftResult, 'weightClass'>): string {
+function athleteWeightClassLabel(athlete: Pick<LiftResult, 'weightClass'>): string {
   return parseWeightClasses(athlete.weightClass).join(' / ') || athlete.weightClass;
+}
+
+export function athleteEntryFacts(
+  athlete: Pick<LiftResult, 'weightClass' | 'age' | 'club' | 'entryTotal'>,
+): Record<'club' | 'weightClass' | 'age' | 'entryTotal', string> {
+  return {
+    club: athlete.club || MISSING_REFERENCE_VALUE,
+    weightClass: athleteWeightClassLabel(athlete) || MISSING_REFERENCE_VALUE,
+    age: athlete.age > 0 ? String(athlete.age) : MISSING_REFERENCE_VALUE,
+    entryTotal: formatReferenceKg(athlete.entryTotal),
+  };
 }
 
 export function athleteSummaryLine(

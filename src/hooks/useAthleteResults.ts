@@ -38,7 +38,7 @@ export type AthleteResultsState = {
   retryLoad: () => void;
 };
 
-const ANSWERED_PAGES_LIMIT = 50;
+export const ANSWERED_PAGES_LIMIT = 50;
 
 function useSessionResultsCache() {
   const resultsCacheRef = useRef<Map<string, AnsweredPage>>(new Map());
