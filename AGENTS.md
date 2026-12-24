@@ -172,6 +172,17 @@ A change that affects app behavior is done when it has run on a device and, for 
 - Time and dates go through `src/utils/timezone.ts` / `src/utils/dateTime.ts`. Do not use the device timezone for meet-local instants.
 - Scrapers, native widget binaries, and generated `ios/` `android/` trees are not part of the JS reliability gate.
 
+## Effect
+
+Code that does asynchronous work, can fail or parses outside data is moving to [Effect](https://effect.website) 4 (`effect`, pinned to an exact version because parts of `Schema` and all of its atom modules are marked unstable). The scripts in `scripts/effects/`, `scripts/mutation/run.ts`, `scripts/maestro-session.ts` and `scripts/usamw-results.ts` use it; copy their patterns. `node_modules/effect/AGENTS.md` documents the installed version; version 3 examples do not apply.
+
+- **Import modules by path**: `import * as Effect from 'effect/Effect'`, never from `'effect'`. The main import adds 1.46 MB to the iOS bundle over the same modules by path, and nearly doubles the files a test loads. `no-restricted-imports` enforces it.
+- **Fail with typed errors.** Declare them with `Data.TaggedError`, one class per failure a caller treats differently, always with a `message`. Never throw inside an Effect; wrap code that throws in `Effect.try` or `Effect.tryPromise`.
+- **Leave pure functions plain.** A function that only computes, and React rendering, gain nothing from Effect.
+- **Run Effects at the edge**: a script's last line, a hook, a Convex handler. Everything below it returns an Effect. A module whose callers are not converted yet may also export a Promise version, deleted with its last caller.
+- **Release what you acquire** with `Effect.acquireRelease`, and pass the `signal` that `Effect.tryPromise` gives you to `fetch`, so a timeout or an interruption cancels the request.
+- **Scripts that run before `bun install` stay plain TypeScript**: `scripts/check.ts`, `scripts/check-lock.ts`, `scripts/check-cli-changelog.ts` and everything in `scripts/check/` and `scripts/hooks/`. CI and documentation-only gates run them without `node_modules`.
+
 ## Reliability Guideposts
 
 ### NASA Power of Ten (adapted)

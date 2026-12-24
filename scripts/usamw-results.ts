@@ -1,26 +1,59 @@
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 import * as mupdf from 'mupdf';
+import { errorMessage } from '../convex/lib/errors';
 import { checkUsamwRows, parseUsamwRows, type PdfWord, type UsamwCheck, type UsamwResult } from '../convex/scrapers/parse/usamwResults';
+import { runScript } from './effects/run-script';
+import { attempt, UsageError } from './effects/script-error';
 
-const TIMEOUT_MS = 45_000;
+const DOWNLOAD_TIMEOUT_MS = 45_000;
+const INGEST_BATCH_ROWS = 150;
+
+class PdfDownloadError extends Data.TaggedError('PdfDownloadError')<{ message: string; cause?: unknown }> {}
+class ResultsRefused extends Data.TaggedError('ResultsRefused')<{ message: string }> {}
+class IngestError extends Data.TaggedError('IngestError')<{ message: string }> {}
+
+const IngestCounts = Schema.Struct({ inserted: Schema.Finite, updated: Schema.Finite, unchanged: Schema.Finite });
+const decodeIngestCounts = Schema.decodeUnknownEffect(Schema.fromJsonString(IngestCounts));
 
 function driveFileId(url: string): string | null {
   return /\/file\/d\/([a-zA-Z0-9_-]+)/.exec(url)?.[1] ?? new URL(url).searchParams.get('id');
 }
 
-export async function fetchPdf(url: string): Promise<Uint8Array> {
-  const id = driveFileId(url);
-  const download = id ? `https://drive.google.com/uc?export=download&id=${id}` : url;
-  let response = await fetch(download, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (id && (response.headers.get('content-type') ?? '').includes('text/html')) {
-    const confirm = /confirm=([^&"']+)/.exec(await response.text())?.[1];
-    if (!confirm) throw new Error(`Google Drive did not return a PDF for ${url}`);
-    response = await fetch(`${download}&confirm=${confirm}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+const download = (url: string) =>
+  Effect.tryPromise({
+    try: async (signal) => {
+      const response = await fetch(url, { signal });
+      return {
+        ok: response.ok,
+        status: response.status,
+        isHtml: (response.headers.get('content-type') ?? '').includes('text/html'),
+        bytes: new Uint8Array(await response.arrayBuffer()),
+      };
+    },
+    catch: (cause) => new PdfDownloadError({ message: `GET ${url} failed: ${errorMessage(cause)}`, cause }),
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: DOWNLOAD_TIMEOUT_MS,
+      orElse: () => Effect.fail(new PdfDownloadError({ message: `GET ${url} did not finish in ${DOWNLOAD_TIMEOUT_MS / 1000}s` })),
+    }),
+  );
+
+const fetchPdf = Effect.fnUntraced(function* (url: string) {
+  const id = yield* attempt(() => driveFileId(url));
+  const address = id ? `https://drive.google.com/uc?export=download&id=${id}` : url;
+  let answer = yield* download(address);
+  if (id && answer.isHtml) {
+    const confirm = /confirm=([^&"']+)/.exec(new TextDecoder().decode(answer.bytes))?.[1];
+    if (!confirm) return yield* new PdfDownloadError({ message: `Google Drive did not return a PDF for ${url}` });
+    answer = yield* download(`${address}&confirm=${confirm}`);
   }
-  if (!response.ok) throw new Error(`GET ${url} failed with ${response.status}`);
-  return new Uint8Array(await response.arrayBuffer());
-}
+  if (!answer.ok) return yield* new PdfDownloadError({ message: `GET ${url} failed with ${answer.status}` });
+  return answer.bytes;
+});
 
 const isRed = (color: number[] | undefined) => {
   if (!color || color.length < 3) return false;
@@ -30,7 +63,7 @@ const isRed = (color: number[] | undefined) => {
 
 type Char = { c: string; x0: number; x1: number; top: number; red: boolean };
 
-export function pdfWords(bytes: Uint8Array): PdfWord[][] {
+function pdfWords(bytes: Uint8Array): PdfWord[][] {
   const doc = mupdf.Document.openDocument(bytes, 'application/pdf');
   const pages: PdfWord[][] = [];
   for (let n = 0; n < doc.countPages(); n++) {
@@ -76,41 +109,50 @@ export function pdfWords(bytes: Uint8Array): PdfWord[][] {
   return pages;
 }
 
-export type ScrapeResult = { rows: UsamwResult[]; rejected: UsamwCheck['rejected']; undetectedMisses: string[] };
+type ScrapeResult = { rows: UsamwResult[]; rejected: UsamwCheck['rejected']; undetectedMisses: string[] };
 
-export async function scrape(meet: string, date: string, urls: string[], adaptive: boolean): Promise<ScrapeResult> {
+const scrape = Effect.fnUntraced(function* (meet: string, date: string, urls: string[], adaptive: boolean) {
   const out: ScrapeResult = { rows: [], rejected: [], undetectedMisses: [] };
   for (const url of urls) {
-    const parsed = parseUsamwRows(pdfWords(await fetchPdf(url)), meet, date, adaptive);
-    const checked = checkUsamwRows(parsed);
+    const bytes = yield* fetchPdf(url);
+    const { parsed, checked } = yield* attempt(() => {
+      const rows = parseUsamwRows(pdfWords(bytes), meet, date, adaptive);
+      return { parsed: rows, checked: checkUsamwRows(rows) };
+    });
     console.log(`Parsed ${parsed.length} row(s) from ${url}: ${checked.rows.length} pass the checks, ${checked.rejected.length} do not`);
     if (checked.missesUndetected) out.undetectedMisses.push(url);
     out.rows.push(...checked.rows);
     out.rejected.push(...checked.rejected);
   }
   return out;
-}
+});
 
 function reportRejected(rejected: ScrapeResult['rejected']) {
   for (const { name, line, problems } of rejected) console.error(`  ${name}: ${problems.join('; ')}\n    ${line}`);
 }
 
-function ingest(rows: UsamwResult[], prod: boolean) {
+const ingestBatch = Effect.fnUntraced(function* (rows: UsamwResult[], prod: boolean) {
+  const args = ['convex', 'run', 'ingest:upsertLiftingResults', JSON.stringify({ rows }), ...(prod ? ['--prod'] : [])];
+  const run = yield* attempt(() => spawnSync('bunx', args, { encoding: 'utf8' }));
+  if (run.status !== 0) return yield* new IngestError({ message: `convex run failed:\n${run.stderr || run.stdout}` });
+  return yield* decodeIngestCounts(run.stdout.slice(run.stdout.indexOf('{'))).pipe(
+    Effect.mapError((error) => new IngestError({ message: `convex run wrote the rows but its counts were not readable: ${error.message}` })),
+  );
+});
+
+const ingest = Effect.fnUntraced(function* (rows: UsamwResult[], prod: boolean) {
   const totals = { inserted: 0, updated: 0, unchanged: 0 };
-  for (let start = 0; start < rows.length; start += 150) {
-    const args = ['convex', 'run', 'ingest:upsertLiftingResults', JSON.stringify({ rows: rows.slice(start, start + 150) }), ...(prod ? ['--prod'] : [])];
-    const run = spawnSync('bunx', args, { encoding: 'utf8' });
-    if (run.status !== 0) throw new Error(`convex run failed:\n${run.stderr || run.stdout}`);
-    const counts = JSON.parse(run.stdout.slice(run.stdout.indexOf('{'))) as typeof totals;
+  for (let start = 0; start < rows.length; start += INGEST_BATCH_ROWS) {
+    const counts = yield* ingestBatch(rows.slice(start, start + INGEST_BATCH_ROWS), prod);
     totals.inserted += counts.inserted;
     totals.updated += counts.updated;
     totals.unchanged += counts.unchanged;
   }
   return totals;
-}
+});
 
-async function main() {
-  const { values } = parseArgs({
+const commandLine = () =>
+  parseArgs({
     options: {
       meet: { type: 'string' },
       date: { type: 'string' },
@@ -121,41 +163,44 @@ async function main() {
       prod: { type: 'boolean', default: false },
     },
   });
+
+const USAGE =
+  'Usage: bun scripts/usamw-results.ts --meet "Meet Name" --date YYYY-MM-DD --pdf URL [--pdf URL] [--adaptive] [--dry-run] [--skip-invalid] [--prod]';
+
+const refusalOf = ({ rows, rejected, undetectedMisses }: ScrapeResult, skipInvalid: boolean): string | null => {
+  if (undetectedMisses.length) {
+    return `No attempt in ${undetectedMisses.join(', ')} reads as a miss, yet most totals disagree with the bests: the PDF marks misses some way other than red text. Nothing written.`;
+  }
+  if (rejected.length && !skipInvalid) {
+    return `Nothing written: fix the rows above, or pass --skip-invalid to write only the ${rows.length} that pass.`;
+  }
+  return null;
+};
+
+const main = Effect.gen(function* () {
+  const { values } = yield* attempt(commandLine);
   const meet = values.meet?.trim();
-  if (!meet || !values.date || !values.pdf?.length) {
-    console.error('Usage: bun scripts/usamw-results.ts --meet "Meet Name" --date YYYY-MM-DD --pdf URL [--pdf URL] [--adaptive] [--dry-run] [--skip-invalid] [--prod]');
-    process.exit(2);
-  }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(values.date)) {
-    console.error('--date must be YYYY-MM-DD');
-    process.exit(2);
-  }
-  const { rows, rejected, undetectedMisses } = await scrape(meet, values.date, values.pdf, values.adaptive ?? false);
-  if (!rows.length && !rejected.length) throw new Error(`Parsed 0 lifting result rows for ${meet}`);
+  if (!meet || !values.date || !values.pdf?.length) return yield* new UsageError({ message: USAGE });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(values.date)) return yield* new UsageError({ message: '--date must be YYYY-MM-DD' });
+  const scraped = yield* scrape(meet, values.date, values.pdf, values.adaptive ?? false);
+  const { rows, rejected } = scraped;
+  if (!rows.length && !rejected.length) return yield* new ResultsRefused({ message: `Parsed 0 lifting result rows for ${meet}` });
   if (rejected.length) {
     console.error(`${rejected.length} row(s) fail the checks:`);
     reportRejected(rejected);
   }
-  const refusal = undetectedMisses.length
-    ? `No attempt in ${undetectedMisses.join(', ')} reads as a miss, yet most totals disagree with the bests: the PDF marks misses some way other than red text. Nothing written.`
-    : rejected.length && !values['skip-invalid']
-      ? `Nothing written: fix the rows above, or pass --skip-invalid to write only the ${rows.length} that pass.`
-      : null;
+  const refusal = refusalOf(scraped, values['skip-invalid'] ?? false);
   if (values['dry-run']) {
     console.log(JSON.stringify(rows, null, 1));
     console.log(`${rows.length} row(s) pass the checks, ${rejected.length} do not; nothing written (--dry-run).`);
     if (refusal) console.error(refusal);
-    return;
+    return 0;
   }
-  if (refusal) throw new Error(refusal);
-  if (!rows.length) throw new Error(`No row of ${meet} passes the checks; nothing written`);
-  const totals = ingest(rows, values.prod ?? false);
+  if (refusal) return yield* new ResultsRefused({ message: refusal });
+  if (!rows.length) return yield* new ResultsRefused({ message: `No row of ${meet} passes the checks; nothing written` });
+  const totals = yield* ingest(rows, values.prod ?? false);
   console.log(`USAMW results for ${meet}: ${rows.length} parsed, ${totals.inserted} inserted, ${totals.updated} updated, ${totals.unchanged} unchanged`);
-}
+  return 0;
+});
 
-if (import.meta.main) {
-  main().catch((error) => {
-    console.error((error as Error).message);
-    process.exit(1);
-  });
-}
+void runScript(main);

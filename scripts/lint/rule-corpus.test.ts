@@ -61,6 +61,24 @@ const CORPUS: CorpusEntry[] = [
     clean: 'import { AppModal } from "@/components/ui/AppModal";\nimport { View } from "react-native";\nexport { AppModal, View };\n',
   },
   {
+    rule: 'eslint/no-restricted-imports',
+    file: 'src/components/corpus/effectImport.tsx',
+    violation: "import { Effect } from 'effect';\nexport const one = Effect.succeed(1);\n",
+    clean: "import * as Effect from 'effect/Effect';\nexport const one = Effect.succeed(1);\n",
+  },
+  {
+    rule: 'eslint/no-restricted-imports',
+    file: 'convex/lib/corpus/effectImport.ts',
+    violation: "import { Effect } from 'effect';\nexport const one = Effect.succeed(1);\n",
+    clean: "import * as Effect from 'effect/Effect';\nexport const one = Effect.succeed(1);\n",
+  },
+  {
+    rule: 'eslint/no-restricted-imports',
+    file: 'scripts/corpus/effectImport.ts',
+    violation: "import { Effect } from 'effect';\nexport const one = Effect.succeed(1);\n",
+    clean: "import * as Effect from 'effect/Effect';\nexport const one = Effect.succeed(1);\n",
+  },
+  {
     rule: 'meetcal-colors/no-color-literal',
     file: 'src/components/corpus/iconColor.tsx',
     violation: 'export const iconColor = "#FFB340";\nexport const overlay = `rgba(0,0,0,${0.4})`;\n',

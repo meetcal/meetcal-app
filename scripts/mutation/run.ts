@@ -1,8 +1,12 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import * as Effect from 'effect/Effect';
 
+import { runCommand } from '../effects/child-process';
+import { runScript } from '../effects/run-script';
+import { attempt, ScriptError } from '../effects/script-error';
 import {
   dryRunGh,
   fileMutationIssues,
@@ -37,37 +41,30 @@ const ROOT = resolve(__dirname, '..', '..');
 
 const realGh: Gh = (args) => execFileSync('gh', [...args], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
 
-const runCommand = (program: string, args: readonly string[]): Promise<number> => {
-  const child = spawn(program, args, { cwd: ROOT, stdio: 'inherit' });
-  const interrupt = () => child.kill('SIGINT');
-  const terminate = () => child.kill('SIGTERM');
-  process.on('SIGINT', interrupt);
-  process.on('SIGTERM', terminate);
-  return new Promise<number>((done) => {
-    child.on('error', (error) => {
-      console.error(`[mutation] could not start ${program}: ${error.message}`);
-      done(127);
-    });
-    child.on('exit', (code, signal) => {
-      process.off('SIGINT', interrupt);
-      process.off('SIGTERM', terminate);
-      done(signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : (code ?? 1));
-    });
+const prepareStryker = (run: MutationRun, concurrency: number) =>
+  attempt(() => {
+    const missing = [...run.mutate, ...run.tests].filter((path) => !existsSync(join(ROOT, path)));
+    if (missing.length) throw new Error(`${run.name} lists files that do not exist: ${missing.join(', ')}`);
+    rmSync(join(ROOT, reportPath(run)), { force: true });
+    writeFileSync(join(ROOT, jestConfigPath(run)), jestConfig(run.tests));
+    writeFileSync(join(ROOT, strykerConfigPath(run)), strykerConfig(run, concurrency));
   });
-};
 
-const runStryker = async (run: MutationRun, concurrency: number): Promise<void> => {
-  const missing = [...run.mutate, ...run.tests].filter((path) => !existsSync(join(ROOT, path)));
-  if (missing.length) throw new Error(`${run.name} lists files that do not exist: ${missing.join(', ')}`);
-  rmSync(join(ROOT, reportPath(run)), { force: true });
-  writeFileSync(join(ROOT, jestConfigPath(run)), jestConfig(run.tests));
-  writeFileSync(join(ROOT, strykerConfigPath(run)), strykerConfig(run, concurrency));
+const runStryker = Effect.fnUntraced(function* (run: MutationRun, concurrency: number) {
+  yield* prepareStryker(run, concurrency);
   console.log(`[mutation] ${run.name}: ${run.mutate.length} modules against ${run.tests.length} test files, ${concurrency} workers`);
   const startedAt = Date.now();
-  const status = await runCommand(join(ROOT, 'node_modules', '.bin', 'stryker'), ['run', strykerConfigPath(run)]);
+  const status = yield* runCommand(
+    join(ROOT, 'node_modules', '.bin', 'stryker'),
+    ['run', strykerConfigPath(run)],
+    { cwd: ROOT, stdio: 'inherit' },
+    ['SIGINT', 'SIGTERM'],
+  );
   console.log(`[mutation] ${run.name}: Stryker finished in ${Math.round((Date.now() - startedAt) / 1000)} s`);
-  if (status !== 0) throw new Error(`Stryker ${run.name} failed with exit ${status}`);
-};
+  if (status !== 0) return yield* new ScriptError({ message: `Stryker ${run.name} failed with exit ${status}` });
+});
+
+const reportFailure = (error: { message: string }) => Effect.sync(() => console.error(`[mutation] ${error.message}`));
 
 const readReportScores = (run: MutationRun): ModuleScore[] => {
   const report: unknown = JSON.parse(readFileSync(join(ROOT, reportPath(run)), 'utf8'));
@@ -120,8 +117,8 @@ const chosenRuns = (positionals: readonly string[], module: string | undefined):
   return mutationRuns(areas);
 };
 
-const main = async () => {
-  const { values, positionals } = parseArgs({
+const commandLine = () =>
+  parseArgs({
     args: process.argv.slice(2),
     allowPositionals: true,
     options: {
@@ -133,38 +130,36 @@ const main = async () => {
       'dry-run': { type: 'boolean', default: false },
     },
   });
-  const floors = readFloors();
-  const runs = chosenRuns(positionals, values.module);
-  const scores: ModuleScore[] = [];
-  const missing: string[] = [];
-  mkdirSync(join(ROOT, MUTATION_REPORT_DIRECTORY), { recursive: true });
-  if (!values['reports-only']) {
-    mkdirSync(join(ROOT, MUTATION_WORK_DIRECTORY), { recursive: true });
-    const concurrency = runnerConcurrency(process.env.MUTATION_CONCURRENCY);
-    for (const run of runs) {
-      try {
-        await runStryker(run, concurrency);
-      } catch (error) {
-        console.error(`[mutation] ${error instanceof Error ? error.message : String(error)}`);
-      }
-    }
-  }
-  for (const run of runs) {
-    if (existsSync(join(ROOT, reportPath(run)))) scores.push(...readReportScores(run));
-    else missing.push(run.name);
-  }
-  if (values['skip-ratchet']) {
-    printScores(scores, floors);
-  } else if (!ratchet(scores, floors, { writeFloors: values['write-floors'], runUrl: values['issues-for-run'], dryRun: values['dry-run'] })) {
-    process.exitCode = 1;
-  }
-  if (missing.length) {
-    console.error(`[mutation] No report from ${missing.join(', ')}; that run failed before it finished`);
-    process.exitCode = 1;
-  }
-};
 
-void main().catch((error: unknown) => {
-  console.error(`[mutation] ${error instanceof Error ? error.message : String(error)}`);
-  process.exitCode = 1;
+const runEveryStryker = Effect.fnUntraced(function* (runs: readonly MutationRun[]) {
+  const concurrency = yield* attempt(() => {
+    mkdirSync(join(ROOT, MUTATION_WORK_DIRECTORY), { recursive: true });
+    return runnerConcurrency(process.env.MUTATION_CONCURRENCY);
+  });
+  yield* Effect.forEach(runs, (run) => runStryker(run, concurrency).pipe(Effect.catch(reportFailure)), { discard: true });
 });
+
+const main = Effect.gen(function* () {
+  const { values, positionals } = yield* attempt(commandLine);
+  const floors = yield* attempt(readFloors);
+  const runs = yield* attempt(() => chosenRuns(positionals, values.module));
+  yield* attempt(() => mkdirSync(join(ROOT, MUTATION_REPORT_DIRECTORY), { recursive: true }));
+  if (!values['reports-only']) yield* runEveryStryker(runs);
+  const hasReport = (run: MutationRun) => existsSync(join(ROOT, reportPath(run)));
+  const reported = runs.filter(hasReport);
+  const missing = runs.filter((run) => !hasReport(run));
+  const scores = yield* attempt(() => reported.flatMap(readReportScores));
+  const heldFloors = yield* attempt(() => {
+    if (values['skip-ratchet']) {
+      printScores(scores, floors);
+      return true;
+    }
+    return ratchet(scores, floors, { writeFloors: values['write-floors'], runUrl: values['issues-for-run'], dryRun: values['dry-run'] });
+  });
+  if (missing.length) {
+    console.error(`[mutation] No report from ${missing.map((run) => run.name).join(', ')}; that run failed before it finished`);
+  }
+  return heldFloors && missing.length === 0 ? 0 : 1;
+});
+
+void runScript(main, '[mutation] ');
