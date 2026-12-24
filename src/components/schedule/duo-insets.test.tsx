@@ -109,8 +109,29 @@ describe("iPhone Duo side band", () => {
       paddingLeft?: number;
       paddingRight?: number;
     };
-    expect(style.paddingLeft).toBe(16 + 84);
-    expect(style.paddingRight).toBe(16);
+    expect(style.paddingLeft).toBe(32 + 84);
+    expect(style.paddingRight).toBe(32);
+    act(() => tree.unmount());
+  });
+
+  it("caps the meet selector's width and centers it on the unfolded display", () => {
+    const tree = render(
+      <MeetSelectionModal
+        visible
+        onClose={jest.fn()}
+        meets={[]}
+        selectedMeet={null}
+        onSelectMeet={jest.fn(async () => {})}
+        onRefresh={jest.fn(async () => {})}
+        isRefreshing={false}
+      />,
+    );
+    const styleOf = (testID: string) =>
+      StyleSheet.flatten(
+        tree.root.find((n) => typeof n.type === "string" && n.props.testID === testID).props.style,
+      );
+    expect(styleOf("meet-selection-modal")).toMatchObject({ width: "100%", maxWidth: 440 });
+    expect(styleOf("meet-selection-modal-backdrop")).toMatchObject({ alignItems: "center" });
     act(() => tree.unmount());
   });
 
