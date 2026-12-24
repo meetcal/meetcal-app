@@ -23,6 +23,7 @@ export const outcomeOf = (exit: Exit.Exit<number, unknown>, prefix = ''): Script
 };
 
 export const runScript = async (script: Effect.Effect<number, unknown>, prefix = ''): Promise<void> => {
+  process.exitCode = FAILED_EXIT_CODE;
   const { exitCode, message } = outcomeOf(await Effect.runPromiseExit(script), prefix);
   if (message !== null) console.error(message);
   process.exitCode = exitCode;

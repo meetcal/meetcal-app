@@ -4,7 +4,7 @@ import * as Schedule from 'effect/Schedule';
 
 import { SIGNAL_EXIT_CODES } from './check/exit-status';
 import { processTree, signalProcesses } from './check/process-tree';
-import { exitOf, isRunning, runCommand, spawnCommand } from './effects/child-process';
+import { isRunning, runCommand, spawnCommand } from './effects/child-process';
 import { runScript } from './effects/run-script';
 import { attempt, UsageError } from './effects/script-error';
 import { maestroArgsFor, sessionPort } from './metro/simgate-session';
@@ -40,7 +40,7 @@ const startMetro = (port: number) =>
       stdio: ['ignore', 'inherit', 'inherit'],
       env: { ...process.env, EXPO_PUBLIC_MAESTRO_E2E: '1', CI: '1' },
     }),
-    (metro) =>
+    ({ child: metro }) =>
       Effect.sync(() => {
         if (metro.pid !== undefined && isRunning(metro)) signalProcesses(processTree(metro.pid), 'SIGTERM');
         metro.unref();
@@ -59,7 +59,7 @@ const session = Effect.fnUntraced(function* (flows: string[]) {
   const appId = process.env.APP_ID || DEFAULT_APP_ID;
   const port = yield* attempt(() => sessionPort(process.env));
   const metro = yield* startMetro(port);
-  const metroStopped = exitOf('expo', metro).pipe(
+  const metroStopped = metro.exitStatus.pipe(
     Effect.flatMap((status) => Effect.fail(new MetroNotReady({ message: `Metro exited with status ${status} before it was ready` }))),
   );
   yield* Effect.raceFirst(metroReady(port), metroStopped);

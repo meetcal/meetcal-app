@@ -10,28 +10,27 @@ export class CommandNotStarted extends Data.TaggedError('CommandNotStarted')<{ m
 const notStarted = (program: string, error: unknown) =>
   new CommandNotStarted({ message: `could not start ${program}: ${errorMessage(error)}` });
 
-const ignoreErrorsNoOneWaitsFor = () => undefined;
+export type StartedCommand = { child: ChildProcess; exitStatus: Effect.Effect<number, CommandNotStarted> };
+
+const exitStatusFromTheStart = (program: string, child: ChildProcess): StartedCommand['exitStatus'] => {
+  const outcome = new Promise<StartedCommand['exitStatus']>((resolve) => {
+    child.on('error', (error) => resolve(Effect.fail(notStarted(program, error))));
+    child.on('exit', (code, signal) => resolve(Effect.succeed(exitStatusOf(code, signal))));
+  });
+  return Effect.flatten(Effect.promise(() => outcome));
+};
 
 export const spawnCommand = (
   program: string,
   args: readonly string[],
   options: SpawnOptions,
-): Effect.Effect<ChildProcess, CommandNotStarted> =>
+): Effect.Effect<StartedCommand, CommandNotStarted> =>
   Effect.try({
-    try: () => spawn(program, args, options).on('error', ignoreErrorsNoOneWaitsFor),
+    try: () => {
+      const child = spawn(program, args, options);
+      return { child, exitStatus: exitStatusFromTheStart(program, child) };
+    },
     catch: (error) => notStarted(program, error),
-  });
-
-export const exitOf = (program: string, child: ChildProcess): Effect.Effect<number, CommandNotStarted> =>
-  Effect.callback((resume) => {
-    const onError = (error: Error) => resume(Effect.fail(notStarted(program, error)));
-    const onExit = (code: number | null, signal: NodeJS.Signals | null) => resume(Effect.succeed(exitStatusOf(code, signal)));
-    child.on('error', onError);
-    child.on('exit', onExit);
-    return Effect.sync(() => {
-      child.off('error', onError);
-      child.off('exit', onExit);
-    });
   });
 
 const forwardSignals = (child: ChildProcess, signals: readonly NodeJS.Signals[]) =>
@@ -52,7 +51,7 @@ export const isRunning = (child: ChildProcess): boolean => child.pid !== undefin
 const startChild = (program: string, args: readonly string[], options: SpawnOptions) =>
   Effect.acquireRelease(
     spawnCommand(program, args, options),
-    (child) =>
+    ({ child }) =>
       Effect.sync(() => {
         if (isRunning(child)) child.kill('SIGTERM');
         child.unref();
@@ -67,8 +66,8 @@ export const runCommand = (
 ): Effect.Effect<number, CommandNotStarted> =>
   Effect.scoped(
     Effect.gen(function* () {
-      const child = yield* startChild(program, args, options);
+      const { child, exitStatus } = yield* startChild(program, args, options);
       yield* forwardSignals(child, forwardedSignals);
-      return yield* exitOf(program, child);
+      return yield* exitStatus;
     }),
   );
