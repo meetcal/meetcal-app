@@ -1,7 +1,11 @@
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+
+import { attempt } from '../effects/script-error';
+import { temporaryDirectory } from '../effects/temporary-directory';
 
 const REPOSITORY_ROOT = resolve(__dirname, '..', '..');
 const OXLINT_BIN = join(REPOSITORY_ROOT, 'node_modules/.bin/oxlint');
@@ -37,36 +41,41 @@ const findingOf = (diagnostic: OxlintDiagnostic): LintFinding => ({
   message: typeof diagnostic.message === 'string' ? diagnostic.message : '',
 });
 
-const diagnosticsOf = (report: string): OxlintDiagnostic[] => {
-  const parsed: unknown = JSON.parse(report);
-  if (!isRecord(parsed) || !Array.isArray(parsed.diagnostics)) throw new Error('oxlint gave no diagnostics list');
-  return parsed.diagnostics.filter(isRecord);
-};
+class OxlintReportUnreadable extends Data.TaggedError('OxlintReportUnreadable')<{ message: string }> {}
 
-const runOxlint = (directory: string, files: readonly string[]) =>
-  new Promise<string>((done, fail) => {
+const diagnosticsOf = Effect.fnUntraced(function* (report: string) {
+  const parsed = yield* attempt((): unknown => JSON.parse(report));
+  if (!isRecord(parsed) || !Array.isArray(parsed.diagnostics)) {
+    return yield* new OxlintReportUnreadable({ message: 'oxlint gave no diagnostics list' });
+  }
+  return parsed.diagnostics.filter(isRecord);
+});
+
+const runOxlint = (directory: string, files: readonly string[]): Effect.Effect<string, OxlintReportUnreadable> =>
+  Effect.callback((resume, signal) => {
     execFile(
       OXLINT_BIN,
       ['-f', 'json', ...files],
-      { cwd: directory, maxBuffer: MAX_OUTPUT_BYTES, env: { ...process.env, NODE_OPTIONS: NODE_OPTIONS_WITHOUT_TYPELESS_PACKAGE_WARNING } },
+      { cwd: directory, maxBuffer: MAX_OUTPUT_BYTES, signal, env: { ...process.env, NODE_OPTIONS: NODE_OPTIONS_WITHOUT_TYPELESS_PACKAGE_WARNING } },
       (error, stdout, stderr) => {
-        if (stdout.trim().startsWith('{')) done(stdout);
-        else fail(new Error(`oxlint gave no JSON report: ${stderr}${stdout}${error?.message ?? ''}`));
+        if (stdout.trim().startsWith('{')) resume(Effect.succeed(stdout));
+        else resume(Effect.fail(new OxlintReportUnreadable({ message: `oxlint gave no JSON report: ${stderr}${stdout}${error?.message ?? ''}` })));
       },
     );
   });
 
-export const lintProbes = async (probes: readonly LintProbe[]): Promise<LintFinding[]> => {
-  const directory = mkdtempSync(join(tmpdir(), 'meetcal-oxlint-probe-'));
-  try {
+const writeProbes = (directory: string, probes: readonly LintProbe[]) =>
+  attempt(() => {
     writeFileSync(join(directory, 'oxlint.config.ts'), `export { default } from ${JSON.stringify(ROOT_CONFIG)};\n`);
     for (const { file, source } of probes) {
       mkdirSync(dirname(join(directory, file)), { recursive: true });
       writeFileSync(join(directory, file), source);
     }
-    const report = await runOxlint(directory, probes.map(({ file }) => file));
-    return diagnosticsOf(report).map(findingOf);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-};
+  });
+
+export const lintProbes = Effect.fnUntraced(function* (probes: readonly LintProbe[]) {
+  const directory = yield* temporaryDirectory('meetcal-oxlint-probe-');
+  yield* writeProbes(directory, probes);
+  const report = yield* runOxlint(directory, probes.map(({ file }) => file));
+  return (yield* diagnosticsOf(report)).map(findingOf);
+}, Effect.scoped);

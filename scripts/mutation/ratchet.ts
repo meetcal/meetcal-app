@@ -1,4 +1,8 @@
 import { createHash } from 'node:crypto';
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+
+import { attempt, type ScriptError } from '../effects/script-error';
 
 export const MUTATION_FLOORS_PATH = 'scripts/mutation/floors.json';
 export const MUTATION_ISSUE_LABEL = 'mutation';
@@ -16,8 +20,10 @@ export type Survivor = { file: string; line: number; mutator: string; replacemen
 export type ModuleScore = { file: string; detected: number; undetected: number; score: number; survivors: Survivor[] };
 export type MutationFloors = Readonly<Record<string, number>>;
 export type Regression = { file: string; floor: number; score: number; survivors: Survivor[]; fingerprint: string };
-export type Gh = (args: readonly string[]) => string;
+export type Gh = (args: readonly string[]) => Effect.Effect<string, ScriptError>;
 export type IssueAction = { kind: 'created' | 'commented'; fingerprint: string; issue: number | null };
+
+export class RatchetInputInvalid extends Data.TaggedError('RatchetInputInvalid')<{ message: string }> {}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -38,9 +44,11 @@ const startLine = (location: unknown): number => {
 const shortReplacement = (replacement: string | null): string | null =>
   replacement === null ? null : replacement.replace(/\s+/g, ' ').slice(0, MAX_REPLACEMENT_CHARS);
 
-const moduleScore = (file: string, mutants: readonly unknown[]): ModuleScore => {
+const moduleScore = Effect.fnUntraced(function* (file: string, mutants: readonly unknown[]) {
   if (mutants.length > MAX_MUTANTS_PER_MODULE) {
-    throw new Error(`${file} has more than ${MAX_MUTANTS_PER_MODULE} mutants; split the module before mutating it`);
+    return yield* new RatchetInputInvalid({
+      message: `${file} has more than ${MAX_MUTANTS_PER_MODULE} mutants; split the module before mutating it`,
+    });
   }
   let detected = 0;
   const survivors: Survivor[] = [];
@@ -58,34 +66,43 @@ const moduleScore = (file: string, mutants: readonly unknown[]): ModuleScore => 
     });
   }
   survivors.sort((left, right) => left.line - right.line || left.mutator.localeCompare(right.mutator));
-  return { file, detected, undetected: survivors.length, score: scoreFloor(detected, survivors.length), survivors };
-};
+  const score: ModuleScore = { file, detected, undetected: survivors.length, score: scoreFloor(detected, survivors.length), survivors };
+  return score;
+});
 
 const mutantsOf = (result: unknown): unknown[] => (isRecord(result) && Array.isArray(result.mutants) ? result.mutants : []);
 
-export const moduleScores = (report: unknown): ModuleScore[] => {
+export const moduleScores = Effect.fnUntraced(function* (report: unknown) {
   const files = isRecord(report) ? report.files : undefined;
-  if (!isRecord(files)) throw new Error('A mutation report must have a "files" object');
+  if (!isRecord(files)) return yield* new RatchetInputInvalid({ message: 'A mutation report must have a "files" object' });
   const entries = Object.entries(files);
-  if (entries.length > MAX_MODULES) throw new Error(`A mutation report lists more than ${MAX_MODULES} files`);
-  return entries
-    .map(([file, result]) => moduleScore(file.replaceAll('\\', '/'), mutantsOf(result)))
-    .sort((left, right) => left.file.localeCompare(right.file));
-};
-
-const floorOf = (file: string, floor: unknown): number => {
-  if (typeof floor !== 'number' || !Number.isFinite(floor) || floor < 0 || floor > 100) {
-    throw new Error(`${MUTATION_FLOORS_PATH}: ${file} must have a score from 0 to 100`);
+  if (entries.length > MAX_MODULES) {
+    return yield* new RatchetInputInvalid({ message: `A mutation report lists more than ${MAX_MODULES} files` });
   }
-  return floor;
+  const scores = yield* Effect.forEach(entries, ([file, result]) => moduleScore(file.replaceAll('\\', '/'), mutantsOf(result)));
+  return scores.sort((left, right) => left.file.localeCompare(right.file));
+});
+
+const floorOf = (file: string, floor: unknown): Effect.Effect<number, RatchetInputInvalid> => {
+  if (typeof floor !== 'number' || !Number.isFinite(floor) || floor < 0 || floor > 100) {
+    return Effect.fail(new RatchetInputInvalid({ message: `${MUTATION_FLOORS_PATH}: ${file} must have a score from 0 to 100` }));
+  }
+  return Effect.succeed(floor);
 };
 
-export const parseFloors = (value: unknown): MutationFloors => {
-  if (!isRecord(value)) throw new Error(`${MUTATION_FLOORS_PATH} must be an object of module paths to scores`);
+export const parseFloors = Effect.fnUntraced(function* (value: unknown) {
+  if (!isRecord(value)) {
+    return yield* new RatchetInputInvalid({ message: `${MUTATION_FLOORS_PATH} must be an object of module paths to scores` });
+  }
   const entries = Object.entries(value);
-  if (entries.length > MAX_MODULES) throw new Error(`${MUTATION_FLOORS_PATH} lists more than ${MAX_MODULES} modules`);
-  return Object.fromEntries(entries.map(([file, floor]) => [file, floorOf(file, floor)]));
-};
+  if (entries.length > MAX_MODULES) {
+    return yield* new RatchetInputInvalid({ message: `${MUTATION_FLOORS_PATH} lists more than ${MAX_MODULES} modules` });
+  }
+  const floors: MutationFloors = Object.fromEntries(
+    yield* Effect.forEach(entries, ([file, floor]) => Effect.map(floorOf(file, floor), (valid) => [file, valid] as const)),
+  );
+  return floors;
+});
 
 export const fingerprintOf = (...parts: readonly string[]): string =>
   createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16);
@@ -175,31 +192,30 @@ const issueBody = (regression: Regression, runUrl: string, total: number): strin
 const issueComment = (regression: Regression, runUrl: string, total: number): string =>
   ['The weekly mutation run is still below this floor.', '', ...regressionLines(regression, runUrl, total)].join('\n');
 
-const readOpenIssues = (gh: Gh): { number: number; body: string }[] => {
-  const listed: unknown = JSON.parse(
-    gh(['issue', 'list', '--state', 'open', '--label', MUTATION_ISSUE_LABEL, '--limit', String(MAX_OPEN_ISSUES_READ), '--json', 'number,body']),
-  );
-  if (!Array.isArray(listed)) throw new Error('gh issue list did not return a list');
+const readOpenIssues = Effect.fnUntraced(function* (gh: Gh) {
+  const answer = yield* gh(['issue', 'list', '--state', 'open', '--label', MUTATION_ISSUE_LABEL, '--limit', String(MAX_OPEN_ISSUES_READ), '--json', 'number,body']);
+  const listed = yield* attempt((): unknown => JSON.parse(answer));
+  if (!Array.isArray(listed)) return yield* new RatchetInputInvalid({ message: 'gh issue list did not return a list' });
   return listed.flatMap((entry: unknown) => {
     if (!isRecord(entry)) return [];
     const { number, body } = entry;
     return typeof number === 'number' && typeof body === 'string' ? [{ number, body }] : [];
   });
-};
+});
 
 const createdIssueNumber = (output: string): number | null => {
   const number = Number(/\/issues\/(\d+)/.exec(output)?.[1] ?? Number.NaN);
   return Number.isSafeInteger(number) ? number : null;
 };
 
-export const fileMutationIssues = (
+export const fileMutationIssues = Effect.fnUntraced(function* (
   regressions: readonly Regression[],
   scores: readonly ModuleScore[],
   runUrl: string,
   gh: Gh,
-): IssueAction[] => {
+) {
   const totals = new Map(scores.map((module) => [module.file, module.undetected]));
-  gh([
+  yield* gh([
     'label',
     'create',
     MUTATION_ISSUE_LABEL,
@@ -209,15 +225,16 @@ export const fileMutationIssues = (
     'A module fell below its mutation score floor in the weekly mutation run',
     '--force',
   ]);
-  const open = readOpenIssues(gh);
-  return regressions.map((regression) => {
+  const open = yield* readOpenIssues(gh);
+  const fileIssue = Effect.fnUntraced(function* (regression: Regression) {
     const total = totals.get(regression.file) ?? regression.survivors.length;
     const existing = open.find((issue) => issue.body.includes(fingerprintLine(regression.fingerprint)));
     if (existing !== undefined) {
-      gh(['issue', 'comment', String(existing.number), '--body', issueComment(regression, runUrl, total)]);
-      return { kind: 'commented', fingerprint: regression.fingerprint, issue: existing.number };
+      yield* gh(['issue', 'comment', String(existing.number), '--body', issueComment(regression, runUrl, total)]);
+      const commented: IssueAction = { kind: 'commented', fingerprint: regression.fingerprint, issue: existing.number };
+      return commented;
     }
-    const created = gh([
+    const answer = yield* gh([
       'issue',
       'create',
       '--title',
@@ -227,13 +244,16 @@ export const fileMutationIssues = (
       '--body',
       issueBody(regression, runUrl, total),
     ]);
-    return { kind: 'created', fingerprint: regression.fingerprint, issue: createdIssueNumber(created) };
+    const created: IssueAction = { kind: 'created', fingerprint: regression.fingerprint, issue: createdIssueNumber(answer) };
+    return created;
   });
-};
+  return yield* Effect.forEach(regressions, fileIssue);
+});
 
 export const dryRunGh =
   (log: (line: string) => void): Gh =>
-  (args) => {
-    log(`[dry run] gh ${args.map((arg) => JSON.stringify(arg)).join(' ')}`);
-    return args[0] === 'issue' && args[1] === 'list' ? '[]' : '';
-  };
+  (args) =>
+    Effect.sync(() => {
+      log(`[dry run] gh ${args.map((arg) => JSON.stringify(arg)).join(' ')}`);
+      return args[0] === 'issue' && args[1] === 'list' ? '[]' : '';
+    });
