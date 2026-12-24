@@ -33,6 +33,7 @@ export const PREMIUM_QUERY_FUNCTIONS: ReadonlySet<string> = new Set([
 export type AccessPass = { pass: string; rotatesAt: number };
 
 export const ACCESS_PASS_TIMEOUT_MS = 3000;
+export const ACCESS_PASS_LAST_WAIT_MS = 15_000;
 export const ACCESS_PASS_RETRY_AFTER_MS = 30_000;
 export const ACCESS_PASS_MIN_HOLD_MS = 5 * 60 * 1000;
 export const ACCESS_PASS_READY_TIMEOUT_MS = 5000;
@@ -54,6 +55,7 @@ let readyAt: Promise<number> = Promise.resolve(0);
 let held: { pass: string; until: number } | null = null;
 let fetching: { from: PassSource; startedAt: number; done: Promise<AccessPass | null> } | null = null;
 let skipUntil = 0;
+let serverRefusedPass = false;
 let store: HeldPassStore | null = null;
 let restoring: Promise<void> | null = null;
 
@@ -72,6 +74,10 @@ function openDecision() {
 export function resetAccessPassSourceForTests(): void {
   setAccessPassSource(null);
   sourceDecision = openDecision();
+}
+
+export function readerHasNoEntitlement(): boolean {
+  return source === null || serverRefusedPass;
 }
 
 export function awaitsAccessPassSource(): boolean {
@@ -103,6 +109,7 @@ export function setAccessPassSource(next: PassSource | null, ready?: Promise<voi
   held = null;
   fetching = null;
   skipUntil = 0;
+  serverRefusedPass = false;
   sourceDecision.make();
   if (store) {
     const restore = restoreHeldPass(next, store).finally(() => {
@@ -129,10 +136,15 @@ export function isPremiumCall(fn: string, args: Record<string, unknown> = {}): b
 function fetchPass(from: PassSource): { startedAt: number; done: Promise<AccessPass | null> } {
   if (fetching?.from === from) return fetching;
   const startedAt = Date.now();
+  serverRefusedPass = false;
   const done = from()
-    .catch(() => null)
-    .then((pass) => {
+    .then(
+      (pass) => ({ pass, refused: pass === null }),
+      () => ({ pass: null, refused: false }),
+    )
+    .then(({ pass, refused }) => {
       if (source === from) {
+        serverRefusedPass = refused;
         if (pass) {
           held = { pass: pass.pass, until: Math.max(pass.rotatesAt, Date.now() + ACCESS_PASS_MIN_HOLD_MS) };
           keepStored((target) => target.write(pass));
@@ -186,7 +198,11 @@ export async function accessPassFor(
     if (ready === null) return held?.pass;
   }
   const { startedAt, done } = fetchPass(from);
-  const pass = await until(done, (retry ? Date.now() : startedAt) + ACCESS_PASS_TIMEOUT_MS);
+  const isLastChance = retry && refused === undefined;
+  const deadline = isLastChance
+    ? Date.now() + ACCESS_PASS_LAST_WAIT_MS
+    : (retry ? Date.now() : startedAt) + ACCESS_PASS_TIMEOUT_MS;
+  const pass = await until(done, deadline);
   if (source !== from) return undefined;
   return pass?.pass ?? held?.pass;
 }

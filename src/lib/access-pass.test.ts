@@ -41,6 +41,17 @@ describe('loadAccessPass', () => {
     expect(fetchAccessPass).toHaveBeenCalledTimes(1);
   });
 
+  it('has none when the server does not accept the token', async () => {
+    jest.mocked(fetchAccessPass).mockRejectedValueOnce(new MeetCalApiError('access pass failed with 401', 401, ''));
+    await expect(loadAccessPass(async () => 'token')).resolves.toBeNull();
+  });
+
+  it('has none when the server still refuses after the check', async () => {
+    jest.mocked(fetchAccessPass).mockRejectedValueOnce(refused()).mockRejectedValueOnce(refused());
+    jest.mocked(refreshServerEntitlement).mockResolvedValueOnce({ active: true });
+    await expect(loadAccessPass(async () => 'token')).resolves.toBeNull();
+  });
+
   it('passes on any other failure', async () => {
     jest.mocked(fetchAccessPass).mockRejectedValueOnce(new Error('offline'));
     await expect(loadAccessPass(async () => 'token')).rejects.toThrow('offline');

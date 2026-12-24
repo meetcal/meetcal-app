@@ -43,20 +43,23 @@ pub(super) async fn send_with_pass(
 pub(super) async fn read_with_pass(
     function: &str,
     held: Option<String>,
-    renew: impl AsyncFn(Option<String>) -> Option<String>,
+    renew: impl AsyncFn(Option<String>) -> Result<String, PassRefusal>,
     send: impl AsyncFn(String) -> Result<QueryResponse>,
 ) -> Result<QueryResponse> {
     let Some(held) = held else {
         return match renew(None).await {
-            Some(pass) => send(pass).await,
-            None => Ok(access_pass_required()),
+            Ok(pass) => send(pass).await,
+            Err(PassRefusal::Unavailable(message)) => Err(anyhow!(message)),
+            Err(PassRefusal::SignedOut | PassRefusal::SubscriptionRequired) => {
+                Ok(access_pass_required())
+            }
         };
     };
     let response = send(held.clone()).await?;
     if !is_pass_refused(&response) {
         return Ok(response);
     }
-    let Some(fresh) = renew(Some(held)).await else {
+    let Ok(fresh) = renew(Some(held)).await else {
         return Ok(response);
     };
     leptos::logging::warn!(
@@ -243,15 +246,16 @@ pub(super) async fn wait_for_pass(
     waiter: PassWaiter,
     fetch: PassFetch,
     fetch_started_at: f64,
-) -> Option<String> {
+) -> Result<String, PassRefusal> {
+    let waited_too_long = || PassRefusal::Unavailable(ACCESS_UNAVAILABLE_MESSAGE.to_owned());
     let left = pass_wait_left(waiter, fetch_started_at, js_sys::Date::now());
     if left <= 0.0 {
-        return None;
+        return Err(waited_too_long());
     }
     let timer = sleep(Duration::from_millis(left as u64));
     match futures::future::select(Box::pin(fetch), Box::pin(timer)).await {
-        futures::future::Either::Left((pass, _)) => pass.ok(),
-        futures::future::Either::Right(_) => None,
+        futures::future::Either::Left((pass, _)) => pass,
+        futures::future::Either::Right(_) => Err(waited_too_long()),
     }
 }
 
@@ -271,14 +275,18 @@ pub(super) async fn current_pass() -> Option<String> {
     match step {
         PassStep::Use(pass) => Some(pass),
         PassStep::Join(fetch, started_at) => {
-            wait_for_pass(PassWaiter::FirstRead, fetch, started_at).await
+            wait_for_pass(PassWaiter::FirstRead, fetch, started_at)
+                .await
+                .ok()
         }
         PassStep::Fetch => {
             if let Some(pass) = recalled_pass().await {
                 return Some(pass);
             }
             let (fetch, started_at) = start_pass_fetch();
-            wait_for_pass(PassWaiter::FirstRead, fetch, started_at).await
+            wait_for_pass(PassWaiter::FirstRead, fetch, started_at)
+                .await
+                .ok()
         }
         PassStep::GoWithout => None,
     }
@@ -312,7 +320,7 @@ async fn recalled_pass() -> Option<String> {
     Some(pass)
 }
 
-pub(super) async fn renewed_pass(refused: Option<&str>) -> Option<String> {
+pub(super) async fn renewed_pass(refused: Option<&str>) -> Result<String, PassRefusal> {
     let now = js_sys::Date::now();
     let step = ACCESS_PASS_STATE.with_borrow_mut(|state| {
         if state.held.as_ref().map(|held| held.pass.as_str()) == refused {
@@ -327,7 +335,7 @@ pub(super) async fn renewed_pass(refused: Option<&str>) -> Option<String> {
         }
     });
     match step {
-        PassStep::Use(pass) => Some(pass),
+        PassStep::Use(pass) => Ok(pass),
         PassStep::Join(fetch, started_at) => {
             wait_for_pass(PassWaiter::ReadConvexRefused, fetch, started_at).await
         }

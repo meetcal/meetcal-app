@@ -9,6 +9,15 @@ export async function loadAccessPass(getToken: () => Promise<string | null>): Pr
   const token = await getToken();
   if (!token) return null;
   try {
+    return await passForSubscriber(token);
+  } catch (error) {
+    if (error instanceof MeetCalApiError && (error.status === 401 || error.status === 403)) return null;
+    throw error;
+  }
+}
+
+async function passForSubscriber(token: string): Promise<AccessPass | null> {
+  try {
     return await fetchAccessPass(token);
   } catch (error) {
     if (!(error instanceof MeetCalApiError) || error.status !== 403) throw error;

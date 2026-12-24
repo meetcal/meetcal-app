@@ -11,7 +11,7 @@ import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { refreshServerEntitlement, fetchAccessPass } from '@/lib/api/entitlement-api';
 import { issueSiriToken, revokeApiToken } from '@/lib/api/siri-tokens-api';
 import { callQuery, isClockCall } from './json-transport-stub';
-import { ACCESS_PASS_READY_TIMEOUT_MS, ACCESS_PASS_TIMEOUT_MS, isPremiumCall, resetAccessPassSourceForTests, setAccessPassSource } from './premium-queries';
+import { ACCESS_PASS_LAST_WAIT_MS, ACCESS_PASS_READY_TIMEOUT_MS, ACCESS_PASS_TIMEOUT_MS, isPremiumCall, resetAccessPassSourceForTests, setAccessPassSource } from './premium-queries';
 import { setApiTransportForTests, TransportRequestError, type ApiCall } from './transport';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 import { itemAt } from '@/test-support/checked-access';
@@ -1355,14 +1355,14 @@ describe('premium reads and the access pass', () => {
     expect(dataCalls().map((call) => call.args.pass)).toEqual(['old', 'new']);
   });
 
-  it('waits for a slow first pass and sends the read once, with it', async () => {
+  it.each([7_000, 10_000])('waits %i ms for a slow first pass and sends the read once, with it', async (passTakesMs) => {
     jest.useFakeTimers();
     const slow = deferred<{ pass: string; rotatesAt: number }>();
     const source = jest.fn(() => slow.promise);
     setAccessPassSource(source);
     const { dataCalls } = installTransport(refusingReadsWithoutAPass);
     const read = fetchApiRecords();
-    await jest.advanceTimersByTimeAsync(ACCESS_PASS_TIMEOUT_MS + 1000);
+    await jest.advanceTimersByTimeAsync(passTakesMs);
     expect(dataCalls()).toEqual([]);
     slow.resolve({ pass: 'late', rotatesAt: Date.now() + 60_000 });
     await expect(read).resolves.toEqual([]);
@@ -1381,7 +1381,20 @@ describe('premium reads and the access pass', () => {
     expect(dataCalls().map((call) => call.args.pass)).toEqual(['second']);
   });
 
-  it('never sends a read that gets no pass, and fails it as the server would have', async () => {
+  it.each<[string, () => Promise<never>]>([
+    ['cannot reach the server', () => Promise.reject(new Error('Network request failed'))],
+    ['never answers', never],
+  ])("fails a subscriber's read as a connection failure when the pass fetch %s", async (_how, source) => {
+    jest.useFakeTimers();
+    setAccessPassSource(source);
+    const { dataCalls } = installTransport(refusingReadsWithoutAPass);
+    const read = expect(fetchApiRecords()).rejects.toEqual(new TypeError('Network request failed'));
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_TIMEOUT_MS + ACCESS_PASS_LAST_WAIT_MS);
+    await read;
+    expect(dataCalls()).toEqual([]);
+  });
+
+  it('never sends a read the server gives no pass for, and fails it as the server would have', async () => {
     setAccessPassSource(async () => null);
     const { dataCalls } = installTransport(refusingReadsWithoutAPass);
     const error: unknown = await fetchApiRecords().catch((caught: unknown) => caught);

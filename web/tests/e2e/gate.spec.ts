@@ -207,7 +207,7 @@ test("a background check after the held pass ran out that cannot reach Convex ke
   server.unavailable = true;
   await openFromHeader(page, "/standards");
   await expect(page.getByRole("heading", { level: 1, name: "Standards" })).toBeVisible();
-  await expect(page.getByRole("alert")).toContainText("access pass required");
+  await expect(page.getByRole("alert")).toContainText("MeetCal couldn't check your subscription right now");
   expect(passRequests.length).toBeGreaterThan(1);
   expect(standardsReads).toBe(0);
   await expect(accessError(page)).toHaveCount(0);

@@ -1,5 +1,5 @@
 import { isRecord } from '@/lib/is-record';
-import { accessPassFor, awaitsAccessPassSource, isPremiumCall } from '@/lib/api/premium-queries';
+import { accessPassFor, awaitsAccessPassSource, isPremiumCall, readerHasNoEntitlement } from '@/lib/api/premium-queries';
 import {
   REQUEST_INACTIVITY_TIMEOUT_MS,
   startInactivityTimer,
@@ -56,7 +56,7 @@ export async function request(call: ApiCall, timeoutMs: number = REQUEST_INACTIV
   if (pass === undefined) {
     await failWhenOffline();
     const awaited = await accessPassFor(call.fn, call.args, { retry: true });
-    if (awaited === undefined) throw accessPassRequired(call);
+    if (awaited === undefined) throw readerHasNoEntitlement() ? accessPassRequired(call) : connectionFailure();
     return await sendWithPolicy(withPass(call, awaited), timeoutMs);
   }
   try {
@@ -74,7 +74,11 @@ function withPass(call: ApiCall, pass: string): ApiCall {
 }
 
 async function failWhenOffline(): Promise<void> {
-  if (!(await isNetworkAvailable())) throw new TypeError('Network request failed');
+  if (!(await isNetworkAvailable())) throw connectionFailure();
+}
+
+function connectionFailure(): TypeError {
+  return new TypeError('Network request failed');
 }
 
 function accessPassRequired(call: ApiCall): MeetCalApiError {
