@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import * as Effect from 'effect/Effect';
 
 import {
   dryRunGh,
@@ -23,6 +24,10 @@ import {
 } from './ratchet';
 import { mutationTargets } from './targets';
 import { defined, itemAt } from '@/test-support/checked-access';
+
+const moduleScoresNow = (report: unknown) => Effect.runSync(moduleScores(report));
+const parseFloorsNow = (value: unknown) => Effect.runSync(parseFloors(value));
+const fileMutationIssuesNow = (...args: Parameters<typeof fileMutationIssues>) => Effect.runSync(fileMutationIssues(...args));
 
 const root = resolve(__dirname, '..', '..');
 
@@ -48,7 +53,7 @@ const floorsOnMaster = (): MutationFloors | null => {
       stdio: ['ignore', 'pipe', 'ignore'],
     });
     const parsed: unknown = JSON.parse(onMaster);
-    return parseFloors(parsed);
+    return parseFloorsNow(parsed);
   } catch {
     return null;
   }
@@ -57,7 +62,7 @@ const floorsOnMaster = (): MutationFloors | null => {
 describe('moduleScores', () => {
   it('scores each module as detected over detected plus surviving, ignoring mutants no test could judge', () => {
     const scored = itemAt(
-      moduleScores(
+      moduleScoresNow(
         report({
           'convex/a.ts': [
             mutant('Killed', 3),
@@ -87,7 +92,7 @@ describe('moduleScores', () => {
 
   it('normalizes Windows paths, collapses long replacements, and sorts modules by path', () => {
     const long = `a\n${'b'.repeat(200)}`;
-    const scores = moduleScores(report({ 'src\\z.ts': [mutant('Survived', 1, 'StringLiteral', long)], 'src/a.ts': [mutant('Killed', 1)] }));
+    const scores = moduleScoresNow(report({ 'src\\z.ts': [mutant('Survived', 1, 'StringLiteral', long)], 'src/a.ts': [mutant('Killed', 1)] }));
     expect(scores.map((module) => module.file)).toEqual(['src/a.ts', 'src/z.ts']);
     const replacement = defined(itemAt(itemAt(scores, 1).survivors, 0).replacement ?? undefined, 'the replacement');
     expect(replacement).toHaveLength(120);
@@ -95,16 +100,16 @@ describe('moduleScores', () => {
   });
 
   it('refuses a report without files, or a module with more mutants than a report may hold', () => {
-    expect(() => moduleScores({})).toThrow('"files"');
-    expect(() => moduleScores(null)).toThrow('"files"');
+    expect(() => moduleScoresNow({})).toThrow('"files"');
+    expect(() => moduleScoresNow(null)).toThrow('"files"');
     expect(() =>
-      moduleScores(report({ 'convex/huge.ts': Array.from({ length: 20_001 }, (_, index) => mutant('Killed', index + 1)) })),
+      moduleScoresNow(report({ 'convex/huge.ts': Array.from({ length: 20_001 }, (_, index) => mutant('Killed', index + 1)) })),
     ).toThrow('more than 20000 mutants');
   });
 });
 
 describe('floors', () => {
-  const scores = moduleScores(
+  const scores = moduleScoresNow(
     report({
       'convex/low.ts': [mutant('Killed', 1), ...Array.from({ length: MAX_SURVIVORS_PER_ISSUE + 5 }, (_, index) => mutant('Survived', index + 2))],
       'convex/high.ts': [mutant('Killed', 1), mutant('Killed', 2)],
@@ -120,7 +125,7 @@ describe('floors', () => {
   });
 
   it('a run files at most a bounded number of regressions', () => {
-    const many = moduleScores(
+    const many = moduleScoresNow(
       report(Object.fromEntries(Array.from({ length: MAX_REGRESSIONS_PER_RUN + 3 }, (_, index) => [`convex/m${index}.ts`, [mutant('Survived', 1)]]))),
     );
     const floors = Object.fromEntries(many.map((module) => [module.file, 10]));
@@ -149,16 +154,16 @@ describe('floors', () => {
   });
 
   it('refuses a floor outside 0 to 100, or floors that are not an object', () => {
-    expect(() => parseFloors({ 'convex/a.ts': 101 })).toThrow('from 0 to 100');
-    expect(() => parseFloors({ 'convex/a.ts': -1 })).toThrow('from 0 to 100');
-    expect(() => parseFloors({ 'convex/a.ts': '90' })).toThrow('from 0 to 100');
-    expect(() => parseFloors([])).toThrow('must be an object');
-    expect(parseFloors({ 'convex/a.ts': 0, 'convex/b.ts': 100 })).toEqual({ 'convex/a.ts': 0, 'convex/b.ts': 100 });
+    expect(() => parseFloorsNow({ 'convex/a.ts': 101 })).toThrow('from 0 to 100');
+    expect(() => parseFloorsNow({ 'convex/a.ts': -1 })).toThrow('from 0 to 100');
+    expect(() => parseFloorsNow({ 'convex/a.ts': '90' })).toThrow('from 0 to 100');
+    expect(() => parseFloorsNow([])).toThrow('must be an object');
+    expect(parseFloorsNow({ 'convex/a.ts': 0, 'convex/b.ts': 100 })).toEqual({ 'convex/a.ts': 0, 'convex/b.ts': 100 });
   });
 
   it('the checked-in floors parse, cover exactly the mutation targets, and are no lower than on master', () => {
     const checkedIn: unknown = JSON.parse(readFileSync(join(root, MUTATION_FLOORS_PATH), 'utf8'));
-    const floors = parseFloors(checkedIn);
+    const floors = parseFloorsNow(checkedIn);
     const targets = new Set(mutationTargets());
     expect(Object.keys(floors).filter((file) => !targets.has(file))).toEqual([]);
     expect([...targets].filter((file) => floors[file] === undefined)).toEqual([]);
@@ -167,7 +172,7 @@ describe('floors', () => {
 });
 
 describe('fileMutationIssues', () => {
-  const scores = moduleScores(
+  const scores = moduleScoresNow(
     report({ 'convex/low.ts': [mutant('Killed', 1), mutant('Survived', 7, 'BooleanLiteral', 'false'), mutant('NoCoverage', 8, 'StringLiteral', 'a `b`')] }),
   );
   const regressions = regressionsBelowFloors(scores, { 'convex/low.ts': 90 });
@@ -175,18 +180,19 @@ describe('fileMutationIssues', () => {
   const runUrl = 'https://github.com/example/meetcal/actions/runs/9';
   const recordingGh = (openIssues: { number: number; body: string }[]) => {
     const calls: string[][] = [];
-    const gh: Gh = (args) => {
-      calls.push([...args]);
-      if (args[0] === 'issue' && args[1] === 'list') return JSON.stringify(openIssues);
-      if (args[0] === 'issue' && args[1] === 'create') return 'https://github.com/example/meetcal/issues/41\n';
-      return '';
-    };
+    const gh: Gh = (args) =>
+      Effect.sync(() => {
+        calls.push([...args]);
+        if (args[0] === 'issue' && args[1] === 'list') return JSON.stringify(openIssues);
+        if (args[0] === 'issue' && args[1] === 'create') return 'https://github.com/example/meetcal/issues/41\n';
+        return '';
+      });
     return { gh, calls };
   };
 
   it('opens one labeled issue per regressed module listing each surviving mutant by file, line and mutator', () => {
     const { gh, calls } = recordingGh([]);
-    expect(fileMutationIssues(regressions, scores, runUrl, gh)).toEqual([{ kind: 'created', fingerprint: regression.fingerprint, issue: 41 }]);
+    expect(fileMutationIssuesNow(regressions, scores, runUrl, gh)).toEqual([{ kind: 'created', fingerprint: regression.fingerprint, issue: 41 }]);
     expect(itemAt(calls, 0).slice(0, 3)).toEqual(['label', 'create', MUTATION_ISSUE_LABEL]);
     const create = defined(
       calls.find((call) => call[0] === 'issue' && call[1] === 'create'),
@@ -212,7 +218,7 @@ describe('fileMutationIssues', () => {
       { number: 4, body: 'unrelated' },
       { number: 5, body: `older\n${fingerprintLine(regression.fingerprint)}` },
     ]);
-    expect(fileMutationIssues(regressions, scores, runUrl, gh)).toEqual([{ kind: 'commented', fingerprint: regression.fingerprint, issue: 5 }]);
+    expect(fileMutationIssuesNow(regressions, scores, runUrl, gh)).toEqual([{ kind: 'commented', fingerprint: regression.fingerprint, issue: 5 }]);
     expect(calls.filter((call) => call[0] === 'issue' && call[1] === 'create')).toEqual([]);
     const comment = defined(
       calls.find((call) => call[0] === 'issue' && call[1] === 'comment'),
@@ -222,9 +228,9 @@ describe('fileMutationIssues', () => {
   });
 
   it('notes when an issue lists only the first surviving mutants of a module', () => {
-    const many = moduleScores(report({ 'convex/many.ts': Array.from({ length: MAX_SURVIVORS_PER_ISSUE + 2 }, (_, index) => mutant('Survived', index + 1)) }));
+    const many = moduleScoresNow(report({ 'convex/many.ts': Array.from({ length: MAX_SURVIVORS_PER_ISSUE + 2 }, (_, index) => mutant('Survived', index + 1)) }));
     const { gh, calls } = recordingGh([]);
-    fileMutationIssues(regressionsBelowFloors(many, { 'convex/many.ts': 50 }), many, runUrl, gh);
+    fileMutationIssuesNow(regressionsBelowFloors(many, { 'convex/many.ts': 50 }), many, runUrl, gh);
     const create = defined(
       calls.find((call) => call[0] === 'issue' && call[1] === 'create'),
       'the issue create call',
@@ -233,12 +239,12 @@ describe('fileMutationIssues', () => {
   });
 
   it('refuses an open issue listing that is not a list', () => {
-    expect(() => fileMutationIssues(regressions, scores, runUrl, (args) => (args[1] === 'list' ? '{}' : ''))).toThrow('did not return a list');
+    expect(() => fileMutationIssuesNow(regressions, scores, runUrl, (args) => Effect.succeed(args[1] === 'list' ? '{}' : ''))).toThrow('did not return a list');
   });
 
   it('a dry run prints each gh call and files nothing', () => {
     const lines: string[] = [];
-    const actions = fileMutationIssues(regressions, scores, runUrl, dryRunGh((line) => lines.push(line)));
+    const actions = fileMutationIssuesNow(regressions, scores, runUrl, dryRunGh((line) => lines.push(line)));
     expect(actions).toEqual([{ kind: 'created', fingerprint: regression.fingerprint, issue: null }]);
     expect(lines.every((line) => line.startsWith('[dry run] gh '))).toBe(true);
     expect(lines.map((line) => line.split(' ').slice(3, 5).join(' '))).toEqual(['"label" "create"', '"issue" "list"', '"issue" "create"']);

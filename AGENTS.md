@@ -174,7 +174,7 @@ A change that affects app behavior is done when it has run on a device and, for 
 
 ## Effect
 
-Code that does asynchronous work, can fail or parses outside data is moving to [Effect](https://effect.website) 4 (`effect`, pinned to an exact version because parts of `Schema` and all of its atom modules are marked unstable). The scripts in `scripts/effects/`, `scripts/mutation/run.ts`, `scripts/maestro-session.ts` and `scripts/usamw-results.ts` use it; copy their patterns. `node_modules/effect/AGENTS.md` documents the installed version; version 3 examples do not apply.
+Code that does asynchronous work, can fail or parses outside data is moving to [Effect](https://effect.website) 4 (`effect`, pinned to an exact version because parts of `Schema` and all of its atom modules are marked unstable). The scripts that run other programs or read files they did not write use it (`scripts/effects/`, `scripts/mutation/`, `scripts/bundle/`, `scripts/check-bundle.ts`, `scripts/lint/`, `scripts/maestro-session.ts`, `scripts/usamw-results.ts`); copy their patterns. `node_modules/effect/AGENTS.md` documents the installed version; version 3 examples do not apply.
 
 - **Import modules by path**: `import * as Effect from 'effect/Effect'`, never from `'effect'`. The main import adds 1.46 MB to the iOS bundle over the same modules by path, and nearly doubles the files a test loads. `no-restricted-imports` enforces it.
 - **Fail with typed errors.** Declare them with `Data.TaggedError`, one class per failure a caller treats differently, always with a `message`. Never throw inside an Effect; wrap code that throws in `Effect.try` or `Effect.tryPromise`.
@@ -182,6 +182,7 @@ Code that does asynchronous work, can fail or parses outside data is moving to [
 - **Run Effects at the edge**: a script's last line, a hook, a Convex handler. Everything below it returns an Effect. A module whose callers are not converted yet may also export a Promise version, deleted with its last caller.
 - **Release what you acquire** with `Effect.acquireRelease`, and pass the `signal` that `Effect.tryPromise` gives you to `fetch`, so a timeout or an interruption cancels the request.
 - **Scripts that run before `bun install` stay plain TypeScript**: `scripts/check.ts`, `scripts/check-lock.ts`, `scripts/check-cli-changelog.ts` and everything in `scripts/check/` and `scripts/hooks/`. CI and documentation-only gates run them without `node_modules`.
+- **Short synchronous scripts stay plain too** when their only failure is to stop with a message, such as `scripts/chaos-coverage.ts` and `scripts/convex-api-types.ts`: the commit hook and the gate run them, and Effect would only slow their start.
 
 ## Reliability Guideposts
 

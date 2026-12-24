@@ -39,7 +39,8 @@ import {
 
 const ROOT = resolve(__dirname, '..', '..');
 
-const realGh: Gh = (args) => execFileSync('gh', [...args], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+const realGh: Gh = (args) =>
+  attempt(() => execFileSync('gh', [...args], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }));
 
 const prepareStryker = (run: MutationRun, concurrency: number) =>
   attempt(() => {
@@ -66,15 +67,12 @@ const runStryker = Effect.fnUntraced(function* (run: MutationRun, concurrency: n
 
 const reportFailure = (error: { message: string }) => Effect.sync(() => console.error(`[mutation] ${error.message}`));
 
-const readReportScores = (run: MutationRun): ModuleScore[] => {
-  const report: unknown = JSON.parse(readFileSync(join(ROOT, reportPath(run)), 'utf8'));
-  return moduleScores(report).filter((module) => run.mutate.includes(module.file));
-};
+const readJson = (path: string) => attempt((): unknown => JSON.parse(readFileSync(join(ROOT, path), 'utf8')));
 
-const readFloors = (): MutationFloors => {
-  const floors: unknown = JSON.parse(readFileSync(join(ROOT, MUTATION_FLOORS_PATH), 'utf8'));
-  return parseFloors(floors);
-};
+const readReportScores = Effect.fnUntraced(function* (run: MutationRun) {
+  const scores = yield* moduleScores(yield* readJson(reportPath(run)));
+  return scores.filter((module) => run.mutate.includes(module.file));
+});
 
 const printScores = (scores: readonly ModuleScore[], floors: MutationFloors) => {
   for (const module of scores) {
@@ -86,10 +84,10 @@ const printScores = (scores: readonly ModuleScore[], floors: MutationFloors) => 
 
 type RatchetOptions = { writeFloors: boolean; runUrl: string | undefined; dryRun: boolean };
 
-const ratchet = (scores: readonly ModuleScore[], floors: MutationFloors, options: RatchetOptions): boolean => {
+const ratchet = Effect.fnUntraced(function* (scores: readonly ModuleScore[], floors: MutationFloors, options: RatchetOptions) {
   printScores(scores, floors);
   if (options.writeFloors) {
-    writeFileSync(join(ROOT, MUTATION_FLOORS_PATH), renderFloors(raisedFloors(scores, floors)));
+    yield* attempt(() => writeFileSync(join(ROOT, MUTATION_FLOORS_PATH), renderFloors(raisedFloors(scores, floors))));
     console.log(`[mutation] Raised ${MUTATION_FLOORS_PATH} to every score at or above its floor`);
   }
   const regressions = regressionsBelowFloors(scores, floors);
@@ -98,12 +96,12 @@ const ratchet = (scores: readonly ModuleScore[], floors: MutationFloors, options
   }
   if (regressions.length && options.runUrl) {
     const gh = options.dryRun ? dryRunGh((line) => console.log(line)) : realGh;
-    for (const action of fileMutationIssues(regressions, scores, options.runUrl, gh)) {
+    for (const action of yield* fileMutationIssues(regressions, scores, options.runUrl, gh)) {
       console.log(`[mutation] ${action.kind} ${action.issue === null ? 'an issue' : `#${action.issue}`} for ${action.fingerprint}`);
     }
   }
   return regressions.length === 0;
-};
+});
 
 const chosenRuns = (positionals: readonly string[], module: string | undefined): MutationRun[] => {
   if (module !== undefined) {
@@ -141,21 +139,18 @@ const runEveryStryker = Effect.fnUntraced(function* (runs: readonly MutationRun[
 
 const main = Effect.gen(function* () {
   const { values, positionals } = yield* attempt(commandLine);
-  const floors = yield* attempt(readFloors);
+  const floors = yield* parseFloors(yield* readJson(MUTATION_FLOORS_PATH));
   const runs = yield* attempt(() => chosenRuns(positionals, values.module));
   yield* attempt(() => mkdirSync(join(ROOT, MUTATION_REPORT_DIRECTORY), { recursive: true }));
   if (!values['reports-only']) yield* runEveryStryker(runs);
   const hasReport = (run: MutationRun) => existsSync(join(ROOT, reportPath(run)));
   const reported = runs.filter(hasReport);
   const missing = runs.filter((run) => !hasReport(run));
-  const scores = yield* attempt(() => reported.flatMap(readReportScores));
-  const heldFloors = yield* attempt(() => {
-    if (values['skip-ratchet']) {
-      printScores(scores, floors);
-      return true;
-    }
-    return ratchet(scores, floors, { writeFloors: values['write-floors'], runUrl: values['issues-for-run'], dryRun: values['dry-run'] });
-  });
+  const scores = (yield* Effect.forEach(reported, readReportScores)).flat();
+  if (values['skip-ratchet']) printScores(scores, floors);
+  const heldFloors =
+    values['skip-ratchet'] ||
+    (yield* ratchet(scores, floors, { writeFloors: values['write-floors'], runUrl: values['issues-for-run'], dryRun: values['dry-run'] }));
   if (missing.length) {
     console.error(`[mutation] No report from ${missing.map((run) => run.name).join(', ')}; that run failed before it finished`);
   }

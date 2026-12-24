@@ -1,3 +1,8 @@
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+
+import { attempt } from '../effects/script-error';
+
 export const IOS_HERMES_BUNDLE_BUDGET_BYTES = 9_200_000;
 
 export const PACKAGES_BANNED_FROM_THE_IOS_BUNDLE = [
@@ -50,21 +55,30 @@ export function bundleProblems(bundle: ExportedBundle, budget: BundleBudget): st
   return problems;
 }
 
-export function sourcesOfSourceMap(text: string): string[] {
-  const parsed: unknown = JSON.parse(text);
+export class ExportUnreadable extends Data.TaggedError('ExportUnreadable')<{ message: string }> {}
+
+const parsedJson = (subject: string, text: string): Effect.Effect<unknown, ExportUnreadable> =>
+  attempt((): unknown => JSON.parse(text)).pipe(
+    Effect.mapError(({ message }) => new ExportUnreadable({ message: `${subject} is not JSON: ${message}` })),
+  );
+
+export const sourcesOfSourceMap = Effect.fnUntraced(function* (text: string) {
+  const parsed = yield* parsedJson('The source map', text);
   if (typeof parsed !== 'object' || parsed === null || !('sources' in parsed)) {
-    throw new Error('The source map has no sources list.');
+    return yield* new ExportUnreadable({ message: 'The source map has no sources list.' });
   }
   const { sources } = parsed;
-  if (!Array.isArray(sources) || sources.length === 0) throw new Error('The source map lists no sources.');
-  return sources.map((source, index) => {
-    if (typeof source !== 'string') throw new Error(`The source map's source ${index} is not a path.`);
-    return source;
-  });
-}
+  if (!Array.isArray(sources) || sources.length === 0) return yield* new ExportUnreadable({ message: 'The source map lists no sources.' });
+  const paths = sources.filter((source) => typeof source === 'string');
+  if (paths.length < sources.length) {
+    const index = sources.findIndex((source) => typeof source !== 'string');
+    return yield* new ExportUnreadable({ message: `The source map's source ${index} is not a path.` });
+  }
+  return paths;
+});
 
-export function iosBundlePathOfMetadata(text: string): string {
-  const parsed: unknown = JSON.parse(text);
+export const iosBundlePathOfMetadata = Effect.fnUntraced(function* (text: string) {
+  const parsed = yield* parsedJson('The export metadata', text);
   const bundle =
     typeof parsed === 'object' &&
     parsed !== null &&
@@ -78,7 +92,7 @@ export function iosBundlePathOfMetadata(text: string): string {
       ? parsed.fileMetadata.ios.bundle
       : undefined;
   if (typeof bundle !== 'string' || !bundle.endsWith('.hbc')) {
-    throw new Error('The export metadata names no iOS Hermes bundle.');
+    return yield* new ExportUnreadable({ message: 'The export metadata names no iOS Hermes bundle.' });
   }
   return bundle;
-}
+});

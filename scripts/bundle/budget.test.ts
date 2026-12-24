@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+
 import {
   bundleProblems,
   IOS_BUNDLE_BUDGET,
@@ -53,26 +55,34 @@ describe('bundleProblems', () => {
 
 describe('sourcesOfSourceMap', () => {
   it('reads the source list', () => {
-    expect(sourcesOfSourceMap(JSON.stringify({ version: 3, sources: appSources }))).toEqual(appSources);
+    expect(Effect.runSync(sourcesOfSourceMap(JSON.stringify({ version: 3, sources: appSources })))).toEqual(appSources);
   });
 
   it('refuses a map without sources, so a broken export cannot pass as clean', () => {
-    expect(() => sourcesOfSourceMap('{"version":3}')).toThrow('no sources list');
-    expect(() => sourcesOfSourceMap('{"sources":[]}')).toThrow('lists no sources');
-    expect(() => sourcesOfSourceMap('{"sources":[1]}')).toThrow('source 0 is not a path');
+    expect(() => Effect.runSync(sourcesOfSourceMap('{"version":3}'))).toThrow('no sources list');
+    expect(() => Effect.runSync(sourcesOfSourceMap('{"sources":[]}'))).toThrow('lists no sources');
+    expect(() => Effect.runSync(sourcesOfSourceMap('{"sources":[1]}'))).toThrow('source 0 is not a path');
+  });
+
+  it('names the source map when it is cut short', () => {
+    expect(() => Effect.runSync(sourcesOfSourceMap('{'))).toThrow('The source map is not JSON');
   });
 });
 
 describe('iosBundlePathOfMetadata', () => {
   it('reads the Hermes bundle the export wrote', () => {
     const metadata = { fileMetadata: { ios: { bundle: '_expo/static/js/ios/entry-abc.hbc', assets: [] } } };
-    expect(iosBundlePathOfMetadata(JSON.stringify(metadata))).toBe('_expo/static/js/ios/entry-abc.hbc');
+    expect(Effect.runSync(iosBundlePathOfMetadata(JSON.stringify(metadata)))).toBe('_expo/static/js/ios/entry-abc.hbc');
   });
 
   it('refuses metadata with no Hermes bundle', () => {
-    expect(() => iosBundlePathOfMetadata('{"fileMetadata":{}}')).toThrow('names no iOS Hermes bundle');
-    expect(() => iosBundlePathOfMetadata('{"fileMetadata":{"ios":{"bundle":"entry.js"}}}')).toThrow(
+    expect(() => Effect.runSync(iosBundlePathOfMetadata('{"fileMetadata":{}}'))).toThrow('names no iOS Hermes bundle');
+    expect(() => Effect.runSync(iosBundlePathOfMetadata('{"fileMetadata":{"ios":{"bundle":"entry.js"}}}'))).toThrow(
       'names no iOS Hermes bundle',
     );
+  });
+
+  it('names the export metadata when it is cut short', () => {
+    expect(() => Effect.runSync(iosBundlePathOfMetadata('{'))).toThrow('The export metadata is not JSON');
   });
 });

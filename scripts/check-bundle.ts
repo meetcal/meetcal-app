@@ -1,49 +1,49 @@
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import * as Effect from 'effect/Effect';
 
 import { bundleProblems, IOS_BUNDLE_BUDGET, iosBundlePathOfMetadata, sourcesOfSourceMap } from './bundle/budget';
+import { runCommand } from './effects/child-process';
+import { runScript } from './effects/run-script';
+import { attempt, ScriptError, UsageError } from './effects/script-error';
+import { temporaryDirectory } from './effects/temporary-directory';
 
 const USAGE = 'Usage: bun scripts/check-bundle.ts [--from <expo export directory>]';
 
-function exportIos(outputDir: string): void {
-  const result = spawnSync(
+const exportIos = Effect.fnUntraced(function* (outputDir: string) {
+  const status = yield* runCommand(
     'bunx',
     ['expo', 'export', '--platform', 'ios', '--source-maps', '--output-dir', outputDir],
     { stdio: 'inherit' },
+    ['SIGINT', 'SIGTERM'],
   );
-  if (result.error) throw new Error(`Could not start expo export: ${result.error.message}`);
-  if (result.status !== 0) throw new Error(`expo export exited with ${result.status ?? result.signal}`);
-}
+  if (status !== 0) return yield* new ScriptError({ message: `expo export exited with ${status}` });
+});
 
-function checkExport(outputDir: string): string[] {
-  const bundlePath = join(outputDir, iosBundlePathOfMetadata(readFileSync(join(outputDir, 'metadata.json'), 'utf8')));
-  const bytes = statSync(bundlePath).size;
-  const sources = sourcesOfSourceMap(readFileSync(`${bundlePath}.map`, 'utf8'));
-  console.log(
-    `[bundle] iOS Hermes bundle: ${bytes} bytes (budget ${IOS_BUNDLE_BUDGET.maxBytes}), ${sources.length} source files`,
-  );
-  return bundleProblems({ bytes, sources }, IOS_BUNDLE_BUDGET);
-}
+const checkExport = Effect.fnUntraced(function* (outputDir: string) {
+  const metadata = yield* attempt(() => readFileSync(join(outputDir, 'metadata.json'), 'utf8'));
+  const bundlePath = join(outputDir, yield* iosBundlePathOfMetadata(metadata));
+  const bytes = yield* attempt(() => statSync(bundlePath).size);
+  const sources = yield* sourcesOfSourceMap(yield* attempt(() => readFileSync(`${bundlePath}.map`, 'utf8')));
+  console.log(`[bundle] iOS Hermes bundle: ${bytes} bytes (budget ${IOS_BUNDLE_BUDGET.maxBytes}), ${sources.length} source files`);
+  const problems = bundleProblems({ bytes, sources }, IOS_BUNDLE_BUDGET);
+  for (const problem of problems) console.error(`[bundle] ${problem}`);
+  if (problems.length > 0) return 1;
+  console.log('[bundle] Within budget, and no banned package is bundled');
+  return 0;
+});
 
-function main(argv: string[]): void {
-  const fromIndex = argv.indexOf('--from');
-  const given = fromIndex === -1 ? undefined : argv[fromIndex + 1];
-  if (argv.length !== (fromIndex === -1 ? 0 : 2) || (fromIndex !== -1 && given === undefined)) {
-    console.error(USAGE);
-    process.exit(2);
-  }
-  const outputDir = given ?? mkdtempSync(join(tmpdir(), 'meetcal-ios-export-'));
-  try {
-    if (given === undefined) exportIos(outputDir);
-    const problems = checkExport(outputDir);
-    for (const problem of problems) console.error(`[bundle] ${problem}`);
-    if (problems.length > 0) process.exitCode = 1;
-    else console.log('[bundle] Within budget, and no banned package is bundled');
-  } finally {
-    if (given === undefined) rmSync(outputDir, { recursive: true, force: true });
-  }
-}
+const exportAndCheck = Effect.gen(function* () {
+  const outputDir = yield* temporaryDirectory('meetcal-ios-export-');
+  yield* exportIos(outputDir);
+  return yield* checkExport(outputDir);
+}).pipe(Effect.scoped);
 
-main(process.argv.slice(2));
+const main = Effect.gen(function* () {
+  const [flag, given, ...rest] = process.argv.slice(2);
+  if (flag === undefined) return yield* exportAndCheck;
+  if (flag !== '--from' || given === undefined || rest.length > 0) return yield* new UsageError({ message: USAGE });
+  return yield* checkExport(given);
+});
+
+void runScript(main, '[bundle] ');

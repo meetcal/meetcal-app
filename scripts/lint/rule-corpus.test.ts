@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+
 import { lintProbes, type LintFinding, type LintProbe } from './oxlint-probe';
 
 const LINT_TIMEOUT_MS = 120_000;
@@ -138,7 +140,7 @@ describe('the lint rule corpus', () => {
   let findings: LintFinding[] = [];
 
   beforeAll(async () => {
-    findings = await lintProbes(pairs.flat());
+    findings = await Effect.runPromise(lintProbes(pairs.flat()));
   }, LINT_TIMEOUT_MS);
 
   it('parses every probe', () => {
