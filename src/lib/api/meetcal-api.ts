@@ -1,5 +1,5 @@
 import { isRecord } from '@/lib/is-record';
-import { accessPassFor, wantsAccessPass } from '@/lib/api/premium-queries';
+import { accessPassFor, awaitsAccessPassSource, isPremiumCall, readerHasNoEntitlement } from '@/lib/api/premium-queries';
 import {
   REQUEST_INACTIVITY_TIMEOUT_MS,
   startInactivityTimer,
@@ -50,8 +50,15 @@ function methodLabel(call: ApiCall): string {
 }
 
 export async function request(call: ApiCall, timeoutMs: number = REQUEST_INACTIVITY_TIMEOUT_MS): Promise<unknown> {
-  if (call.kind !== 'query' || call.token || !wantsAccessPass(call.fn, call.args)) return sendWithPolicy(call, timeoutMs);
+  if (call.kind !== 'query' || call.token || !isPremiumCall(call.fn, call.args)) return sendWithPolicy(call, timeoutMs);
+  if (awaitsAccessPassSource()) await failWhenOffline();
   const pass = await accessPassFor(call.fn, call.args);
+  if (pass === undefined) {
+    await failWhenOffline();
+    const awaited = await accessPassFor(call.fn, call.args, { retry: true });
+    if (awaited === undefined) throw readerHasNoEntitlement() ? accessPassRequired(call) : connectionFailure();
+    return await sendWithPolicy(withPass(call, awaited), timeoutMs);
+  }
   try {
     return await sendWithPolicy(withPass(call, pass), timeoutMs);
   } catch (error) {
@@ -62,8 +69,21 @@ export async function request(call: ApiCall, timeoutMs: number = REQUEST_INACTIV
   }
 }
 
-function withPass(call: ApiCall, pass: string | undefined): ApiCall {
-  return pass === undefined ? call : { ...call, args: { ...call.args, pass } };
+function withPass(call: ApiCall, pass: string): ApiCall {
+  return { ...call, args: { ...call.args, pass } };
+}
+
+async function failWhenOffline(): Promise<void> {
+  if (!(await isNetworkAvailable())) throw connectionFailure();
+}
+
+function connectionFailure(): TypeError {
+  return new TypeError('Network request failed');
+}
+
+function accessPassRequired(call: ApiCall): MeetCalApiError {
+  const body = JSON.stringify({ status: 401, error: 'access pass required' });
+  return new MeetCalApiError(`${call.kind} ${call.path} failed with 401`, 401, body);
 }
 
 export function readFailureFacts(error: unknown): ReadFailureFacts {

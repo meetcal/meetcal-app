@@ -1,8 +1,9 @@
 use super::*;
+use crate::utils::http::Failure;
 use anyhow::{Result, anyhow};
 use futures::future::{FutureExt, LocalBoxFuture, Shared};
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::{cell::RefCell, time::Duration};
 
 pub(super) const ACCESS_PASS: &str = "accessPass:pass";
@@ -25,37 +26,58 @@ pub(super) async fn send_with_pass(
     args: &Value,
     timeout: Duration,
 ) -> Result<QueryResponse> {
-    let pass = current_pass().await;
-    let response = post_within(
-        endpoint,
+    let held = current_pass().await;
+    if held.is_none() && is_offline() {
+        let failure = Failure::Unreachable("offline without an access pass".to_owned());
+        return Err(transport_error(function, &failure));
+    }
+    read_with_pass(
         function,
-        &with_pass(args, pass.as_deref()),
-        None,
-        timeout,
+        held,
+        async |refused| renewed_pass(refused.as_deref()).await,
+        async |pass| post_within(endpoint, function, &with_pass(args, &pass), None, timeout).await,
     )
-    .await?;
+    .await
+}
+
+pub(super) async fn read_with_pass(
+    function: &str,
+    held: Option<String>,
+    renew: impl AsyncFn(Option<String>) -> Result<String, PassRefusal>,
+    send: impl AsyncFn(String) -> Result<QueryResponse>,
+) -> Result<QueryResponse> {
+    let Some(held) = held else {
+        return match renew(None).await {
+            Ok(pass) => send(pass).await,
+            Err(PassRefusal::Unavailable(message)) => Err(anyhow!(message)),
+            Err(PassRefusal::SignedOut | PassRefusal::SubscriptionRequired) => {
+                Ok(access_pass_required())
+            }
+        };
+    };
+    let response = send(held.clone()).await?;
     if !is_pass_refused(&response) {
         return Ok(response);
     }
-    let Some(fresh) = renewed_pass(pass.as_deref()).await else {
+    let Ok(fresh) = renew(Some(held)).await else {
         return Ok(response);
     };
     leptos::logging::warn!(
         "Convex refused the access pass for {function}; reading again with a fresh one"
     );
-    post_within(
-        endpoint,
-        function,
-        &with_pass(args, Some(&fresh)),
-        None,
-        timeout,
-    )
-    .await
+    send(fresh).await
 }
 
-pub(super) fn with_pass(args: &Value, pass: Option<&str>) -> Value {
+fn access_pass_required() -> QueryResponse {
+    QueryResponse::Error {
+        error_message: "Server Error".to_owned(),
+        error_data: Some(json!({"status": 401, "error": "access pass required"})),
+    }
+}
+
+pub(super) fn with_pass(args: &Value, pass: &str) -> Value {
     let mut args = args.clone();
-    if let (Some(pass), Some(fields)) = (pass, args.as_object_mut()) {
+    if let Some(fields) = args.as_object_mut() {
         fields.insert(PASS_ARGUMENT.to_owned(), Value::from(pass));
     }
     args
@@ -145,10 +167,15 @@ pub(super) fn refusal_of(answer: Result<PassAnswer>) -> Result<AccessPass, PassR
     }
 }
 
-pub(super) async fn fetch_access_pass() -> Result<AccessPass, PassRefusal> {
-    let token = crate::auth::session_token()
+async fn pass_request_token() -> Result<String, PassRefusal> {
+    crate::auth::requested_session_token()
         .await
-        .ok_or(PassRefusal::SignedOut)?;
+        .map_err(|error| unavailable(&error))?
+        .ok_or(PassRefusal::SignedOut)
+}
+
+pub(super) async fn fetch_access_pass() -> Result<AccessPass, PassRefusal> {
+    let token = pass_request_token().await?;
     match refusal_of(request_access_pass(&token).await) {
         Err(PassRefusal::SubscriptionRequired) => {}
         settled @ (Ok(_) | Err(PassRefusal::SignedOut | PassRefusal::Unavailable(_))) => {
@@ -160,9 +187,7 @@ pub(super) async fn fetch_access_pass() -> Result<AccessPass, PassRefusal> {
         Ok(false) => return Err(PassRefusal::SubscriptionRequired),
         Err(error) => return Err(unavailable(&error)),
     }
-    let token = crate::auth::session_token()
-        .await
-        .ok_or(PassRefusal::SignedOut)?;
+    let token = pass_request_token().await?;
     refusal_of(request_access_pass(&token).await)
 }
 
@@ -224,15 +249,16 @@ pub(super) async fn wait_for_pass(
     waiter: PassWaiter,
     fetch: PassFetch,
     fetch_started_at: f64,
-) -> Option<String> {
+) -> Result<String, PassRefusal> {
+    let waited_too_long = || PassRefusal::Unavailable(ACCESS_UNAVAILABLE_MESSAGE.to_owned());
     let left = pass_wait_left(waiter, fetch_started_at, js_sys::Date::now());
     if left <= 0.0 {
-        return None;
+        return Err(waited_too_long());
     }
     let timer = sleep(Duration::from_millis(left as u64));
     match futures::future::select(Box::pin(fetch), Box::pin(timer)).await {
-        futures::future::Either::Left((pass, _)) => pass.ok(),
-        futures::future::Either::Right(_) => None,
+        futures::future::Either::Left((pass, _)) => pass,
+        futures::future::Either::Right(_) => Err(waited_too_long()),
     }
 }
 
@@ -252,14 +278,18 @@ pub(super) async fn current_pass() -> Option<String> {
     match step {
         PassStep::Use(pass) => Some(pass),
         PassStep::Join(fetch, started_at) => {
-            wait_for_pass(PassWaiter::FirstRead, fetch, started_at).await
+            wait_for_pass(PassWaiter::FirstRead, fetch, started_at)
+                .await
+                .ok()
         }
         PassStep::Fetch => {
             if let Some(pass) = recalled_pass().await {
                 return Some(pass);
             }
             let (fetch, started_at) = start_pass_fetch();
-            wait_for_pass(PassWaiter::FirstRead, fetch, started_at).await
+            wait_for_pass(PassWaiter::FirstRead, fetch, started_at)
+                .await
+                .ok()
         }
         PassStep::GoWithout => None,
     }
@@ -293,7 +323,7 @@ async fn recalled_pass() -> Option<String> {
     Some(pass)
 }
 
-pub(super) async fn renewed_pass(refused: Option<&str>) -> Option<String> {
+pub(super) async fn renewed_pass(refused: Option<&str>) -> Result<String, PassRefusal> {
     let now = js_sys::Date::now();
     let step = ACCESS_PASS_STATE.with_borrow_mut(|state| {
         if state.held.as_ref().map(|held| held.pass.as_str()) == refused {
@@ -308,7 +338,7 @@ pub(super) async fn renewed_pass(refused: Option<&str>) -> Option<String> {
         }
     });
     match step {
-        PassStep::Use(pass) => Some(pass),
+        PassStep::Use(pass) => Ok(pass),
         PassStep::Join(fetch, started_at) => {
             wait_for_pass(PassWaiter::ReadConvexRefused, fetch, started_at).await
         }

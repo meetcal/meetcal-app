@@ -7,6 +7,9 @@ import {
 import { jsonTransportStub } from "@/lib/api/json-transport-stub";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { itemAt } from "@/test-support/checked-access";
+import { subscribeTestUser } from "@/test-support/subscriber";
+
+beforeEach(subscribeTestUser);
 
 const mockGetJson = jest.fn();
 

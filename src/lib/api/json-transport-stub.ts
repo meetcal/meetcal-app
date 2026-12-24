@@ -12,7 +12,7 @@ function snakeCase(key: string): string {
 export function callQuery(call: ApiCall): Record<string, string> {
   const query: Record<string, string> = {};
   for (const [key, value] of Object.entries(call.args)) {
-    if (value === undefined || key === 'ifNoneMatch') continue;
+    if (value === undefined || key === 'ifNoneMatch' || key === 'pass') continue;
     query[snakeCase(key)] = Array.isArray(value) ? value.join(',') : String(value);
   }
   return query;

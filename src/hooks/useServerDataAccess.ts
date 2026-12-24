@@ -20,7 +20,7 @@ export function useServerDataAccess(): void {
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
   const loadedRef = useRef(clerkLoaded());
-  const [hintUserId, setHintUserId] = useState<string | null>(null);
+  const [authHint, setAuthHint] = useState<{ isSignedIn: boolean; userId?: string } | null>(null);
 
   useEffect(() => {
     if (isLoaded) {
@@ -30,7 +30,7 @@ export function useServerDataAccess(): void {
     let cancelled = false;
     void getCachedAuthState()
       .then((state) => {
-        if (!cancelled) setHintUserId(state?.isSignedIn && state.userId ? state.userId : null);
+        if (!cancelled) setAuthHint(state);
       })
       .catch(() => {});
     return () => {
@@ -38,9 +38,13 @@ export function useServerDataAccess(): void {
     };
   }, [isLoaded]);
 
+  const hintUserId = authHint?.isSignedIn && authHint.userId ? authHint.userId : null;
   const passUserId = isLoaded ? (isSignedIn === true ? userId ?? null : null) : hintUserId;
   const holdsPass = isSubscribed === true && passUserId !== null;
   const signedOut = isLoaded && isSignedIn !== true;
+  const hintedSignedOut = !isLoaded && authHint?.isSignedIn === false;
+  const mayYetSubscribe = isSubscribed === true || (isSubscribed === null && isSubscriptionLoading);
+  const sourceMayYetArrive = !holdsPass && mayYetSubscribe && !signedOut && !hintedSignedOut;
   const notSubscribed = isSubscribed === false && !isSubscriptionLoading;
   useEffect(() => {
     if (!signedOut && !notSubscribed) return;
@@ -50,6 +54,7 @@ export function useServerDataAccess(): void {
   }, [signedOut, notSubscribed]);
 
   useEffect(() => {
+    if (sourceMayYetArrive) return;
     if (!holdsPass || passUserId === null) {
       setAccessPassSource(null);
       return;
@@ -61,5 +66,5 @@ export function useServerDataAccess(): void {
     );
     prefetchAccessPass();
     return () => setAccessPassSource(null);
-  }, [holdsPass, passUserId]);
+  }, [holdsPass, passUserId, sourceMayYetArrive]);
 }

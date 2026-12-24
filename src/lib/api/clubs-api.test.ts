@@ -4,6 +4,9 @@ import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { isClockCall } from './json-transport-stub';
 import { setApiTransportForTests, type ApiCall } from './transport';
 import { itemAt } from '@/test-support/checked-access';
+import { SUBSCRIBER_PASS, subscribeTestUser } from '@/test-support/subscriber';
+
+beforeEach(subscribeTestUser);
 
 type Responder = (call: ApiCall) => unknown;
 
@@ -61,7 +64,7 @@ describe('club meets (#209)', () => {
       { meet: 'Meet B', date: '2026-03-27' },
       { meet: 'Meet A', date: null },
     ]);
-    expect(dataCalls().map((call) => [call.fn, call.args])).toEqual([['reference:clubMeets', { club: 'Club A' }]]);
+    expect(dataCalls().map((call) => [call.fn, call.args])).toEqual([['reference:clubMeets', { club: 'Club A', pass: SUBSCRIBER_PASS }]]);
   });
 
   it('drops a meet without a name, reads a date that is not text as none, and says how many went', async () => {

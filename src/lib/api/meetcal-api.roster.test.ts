@@ -4,6 +4,9 @@ import { fetchApiAthletesWithSession, fetchApiRosterTagged } from './meets-api';
 import { fetchApiYearBestsByNames } from './results-api';
 import { setApiTransportForTests, type ApiCall } from './transport';
 import type { MeetName } from '@/data/types/meet';
+import { subscribeTestUser } from '@/test-support/subscriber';
+
+beforeEach(subscribeTestUser);
 
 const MEET = 'Roster Meet' as MeetName;
 const roster = [{ name: 'A Lifter', meet: MEET, session_number: 1, session_platform: 'Red', weight_class: '89' }];

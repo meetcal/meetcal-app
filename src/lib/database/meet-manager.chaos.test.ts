@@ -7,6 +7,7 @@ import { mapApiAthletes, mapApiLiftingResult } from '@/lib/api/api-athlete-mappe
 import { NAMES_QUERY_CHUNK_SIZE } from '@/lib/api/results-api';
 import type { ApiCall, Transport } from '@/lib/api/transport';
 import { prefetchMeetData, warmMeetData } from '@/lib/database/meet-manager';
+import { HISTORY_DEFERRED_RETRY_DELAY_MS, planAthleteHistory, runAthleteHistory } from '@/lib/database/athlete-history-download';
 import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete } from '@/lib/database/athlete-history-store';
 import { markMeetExplicitlyDownloaded } from '@/lib/database/meet-downloads-registry';
 import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
@@ -21,6 +22,10 @@ import {
   type TransportFault,
 } from '@/test-support/chaos';
 import { itemAt, valueAt } from '@/test-support/checked-access';
+import { isPremiumCall, setAccessPassSource } from '@/lib/api/premium-queries';
+import { subscribeTestUser } from '@/test-support/subscriber';
+
+beforeEach(subscribeTestUser);
 
 jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true) }));
 
@@ -420,6 +425,46 @@ describe('offline meet download under transport and storage chaos', () => {
     expect(storedJson(ETAG_KEY)[MEET]).toBe(ETAG);
     expect(storedJson(HISTORY_SYNCED_AT_KEY)[MEET]).toBeDefined();
     expect(pendingNames()).toBeUndefined();
+  });
+
+  it('a warmed meet of a lapsed subscriber fails its download without sending a premium read', async () => {
+    setAccessPassSource(null);
+    await markMeetExplicitlyDownloaded(MEET, true);
+    const state: ServerState = { chaos: null, inFlight: 0, maxInFlight: 0, overlapped: false };
+    state.chaos = installChaosTransport(backend([athleteName(0)], state), []);
+    try {
+      expect(await runDownload('warm')).toBe('rejected');
+    } finally {
+      state.chaos.restore();
+    }
+    expect(state.chaos.calls.filter(({ call }) => isPremiumCall(call.fn, call.args))).toEqual([]);
+    expect(storedJson(ETAG_KEY)[MEET]).toBeUndefined();
+  });
+
+  it.each([
+    ['tries a batch again whose pass could not be fetched', () => Promise.reject(new Error('Network request failed')), true],
+    ['gives up on a batch whose pass the server refused', () => Promise.resolve(null), false],
+  ])('%s', async (_title, failedPassFetch, downloads) => {
+    const names = [athleteName(1)];
+    const fetchesForTheFirstTry = 2;
+    let fetches = 0;
+    setAccessPassSource(() => {
+      fetches += 1;
+      if (fetches <= fetchesForTheFirstTry) return failedPassFetch();
+      return Promise.resolve({ pass: 'p1', rotatesAt: Date.now() + 60_000 });
+    });
+    const state: ServerState = { chaos: null, inFlight: 0, maxInFlight: 0, overlapped: false };
+    state.chaos = installChaosTransport(backend(names, state), []);
+    try {
+      const history = await planAthleteHistory(MEET, names, { packageChanged: true, force: true });
+      const download = runAthleteHistory(MEET, history, () => {});
+      await jest.advanceTimersByTimeAsync(HISTORY_DEFERRED_RETRY_DELAY_MS + SERVER_LATENCY_MS);
+      await expect(download).resolves.toBe(downloads);
+    } finally {
+      state.chaos.restore();
+    }
+    expect(state.chaos.calls.filter(({ call }) => call.fn === BY_NAMES)).toHaveLength(downloads ? 1 : 0);
+    expect(await historyComplete(names)).toBe(downloads);
   });
 
   it('a warmed meet whose batch gets no answer twice asks twice and marks nothing complete', async () => {

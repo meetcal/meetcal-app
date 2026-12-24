@@ -5,6 +5,10 @@ import { patchAutoUnsavePreference } from './user-preferences-api';
 import { READ_MAX_ATTEMPTS, REQUEST_INACTIVITY_TIMEOUT_MS } from './network-policy';
 import { resetServerClockForTests } from './server-clock';
 import { setApiTransportForTests, TransportRequestError, type ApiCall } from './transport';
+import { resetAccessPassSourceForTests, setAccessPassSource } from './premium-queries';
+import { subscribeTestUser } from '@/test-support/subscriber';
+
+beforeEach(subscribeTestUser);
 
 const mockIsNetworkAvailable = jest.fn(async () => true);
 jest.mock('@/lib/networkUtils', () => ({
@@ -128,5 +132,35 @@ describe('read retries', () => {
     const calls = scriptedTransport([networkDown]);
     await expect(patchAutoUnsavePreference('clerk-token', true)).rejects.toThrow('Network request failed');
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe('a premium read with no pass and no network', () => {
+  beforeEach(() => mockIsNetworkAvailable.mockImplementation(async () => false));
+
+  async function expectNetworkFailure(): Promise<void> {
+    const calls = scriptedTransport([]);
+    const failure: unknown = await fetchApiClubMeets('Club').catch((error: unknown) => error);
+    expect(failure).toEqual(new TypeError('Network request failed'));
+    expect(failure).not.toBeInstanceOf(MeetCalApiError);
+    expect(calls).toEqual([]);
+  }
+
+  it('fails as a network failure after one pass wait', async () => {
+    const source = jest.fn(async () => null);
+    setAccessPassSource(source);
+    await expectNetworkFailure();
+    expect(source).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails the same way for a free reader', async () => {
+    setAccessPassSource(null);
+    await expectNetworkFailure();
+  });
+
+  it('does not wait for a source at startup', async () => {
+    jest.useFakeTimers();
+    resetAccessPassSourceForTests();
+    await expectNetworkFailure();
   });
 });

@@ -10,6 +10,9 @@ import {
   qualifyingTotalsForEventResource,
 } from "@/lib/database/fetch-qualifying-totals";
 import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
+import { subscribeTestUser } from "@/test-support/subscriber";
+
+beforeEach(subscribeTestUser);
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),

@@ -1,12 +1,12 @@
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
-import { fetchApiWsoList } from '@/lib/api/reference-api';
 import { fetchApiMeets } from '@/lib/api/meets-api';
-import { fetchApiClubNames } from '@/lib/api/clubs-api';
 import { awaitServerClock, getServerClockSample, getServerClockSkewMs, getTrustedNow, MAX_PLAUSIBLE_CLOCK_SKEW_MS, SERVER_CLOCK_DECISION_GRACE_MS, resetServerClockForTests, SERVER_CLOCK_RESAMPLE_MS } from '@/lib/api/server-clock';
-import { MeetCalApiError } from '@/lib/api/meetcal-api';
+import { MeetCalApiError, readQuery } from '@/lib/api/meetcal-api';
 import { isClockCall } from './json-transport-stub';
 import { setApiTransportForTests, TransportRequestError, type ApiCall } from './transport';
 import { itemAt } from '@/test-support/checked-access';
+
+const readPublicNames = () => readQuery('/names', 'meets:names');
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -105,7 +105,7 @@ describe('server clock', () => {
     const clock = deferred<number>();
     const { clockCalls, dataCalls } = installTransport(answer(['Club A']), () => clock.promise);
 
-    const pending = fetchApiClubNames();
+    const pending = readPublicNames();
     expect(clockCalls()).toHaveLength(1);
     expect(dataCalls()).toHaveLength(1);
 
@@ -135,20 +135,20 @@ describe('server clock', () => {
     let clockAnswer: () => unknown = () => Date.now() + 5000;
     const { clockCalls } = installTransport(answer([]), () => clockAnswer());
 
-    await fetchApiClubNames();
+    await readPublicNames();
     expect(getServerClockSkewMs()).toBe(5000);
     expect(clockCalls()).toHaveLength(1);
 
     jest.setSystemTime(T0 + SERVER_CLOCK_RESAMPLE_MS);
-    await fetchApiClubNames();
+    await readPublicNames();
     expect(clockCalls()).toHaveLength(1);
 
     const refresh = deferred<number>();
     clockAnswer = () => refresh.promise;
     jest.setSystemTime(T0 + SERVER_CLOCK_RESAMPLE_MS + 1);
-    await expect(fetchApiClubNames()).resolves.toEqual([]);
+    await expect(readPublicNames()).resolves.toEqual([]);
     expect(clockCalls()).toHaveLength(2);
-    await fetchApiClubNames();
+    await readPublicNames();
     expect(clockCalls()).toHaveLength(2);
     expect(getServerClockSkewMs()).toBe(5000);
 
@@ -173,12 +173,12 @@ describe('server clock', () => {
     const { clockCalls } = installTransport(answer(['Club A']), () => clockAnswers.shift()?.());
 
     for (let i = 0; i < 3; i += 1) {
-      await expect(fetchApiClubNames()).resolves.toEqual(['Club A']);
+      await expect(readPublicNames()).resolves.toEqual(['Club A']);
       await flushMicrotasks();
       expect(getServerClockSample()).toBeNull();
       expect(getTrustedNow()).toBeNull();
     }
-    await fetchApiClubNames();
+    await readPublicNames();
     await flushMicrotasks();
 
     expect(clockCalls()).toHaveLength(4);
@@ -203,7 +203,7 @@ describe('server clock', () => {
     jest.useFakeTimers({ now: T0 });
     installTransport(answer(['Club A']), () => never());
     let settled = false;
-    const pending = fetchApiClubNames().finally(() => {
+    const pending = readPublicNames().finally(() => {
       settled = true;
     });
 
@@ -219,7 +219,7 @@ describe('server clock', () => {
     const clock = deferred<number>();
     installTransport(answer(['Club A']), () => clock.promise);
 
-    await expect(fetchApiClubNames()).resolves.toEqual(['Club A']);
+    await expect(readPublicNames()).resolves.toEqual(['Club A']);
     expect(getTrustedNow()).toBeNull();
 
     clock.resolve(T0 + 30_000);
@@ -231,10 +231,10 @@ describe('server clock', () => {
     jest.useFakeTimers({ now: T0 });
     const { clockCalls } = installTransport(answer(['Club A']), () => never());
 
-    await fetchApiClubNames();
+    await readPublicNames();
 
     let settled = false;
-    const second = fetchApiClubNames().finally(() => {
+    const second = readPublicNames().finally(() => {
       settled = true;
     });
     await flushMicrotasks();
@@ -249,10 +249,10 @@ describe('server clock', () => {
     let firstSettled = false;
     let secondSettled = false;
 
-    const first = fetchApiClubNames().finally(() => {
+    const first = readPublicNames().finally(() => {
       firstSettled = true;
     });
-    const second = fetchApiWsoList().finally(() => {
+    const second = readPublicNames().finally(() => {
       secondSettled = true;
     });
     expect(clockCalls()).toHaveLength(1);
@@ -271,16 +271,16 @@ describe('server clock', () => {
     let clockAnswer: () => unknown = () => never();
     const { clockCalls } = installTransport(answer(['Club A']), () => clockAnswer());
 
-    await fetchApiClubNames();
+    await readPublicNames();
 
     jest.advanceTimersByTime(SAMPLE_TIMEOUT_MS - 1);
-    await fetchApiClubNames();
+    await readPublicNames();
     expect(clockCalls()).toHaveLength(1);
 
     jest.advanceTimersByTime(1);
     await flushMicrotasks();
     clockAnswer = () => Date.now() + 42_000;
-    await expect(fetchApiClubNames()).resolves.toEqual(['Club A']);
+    await expect(readPublicNames()).resolves.toEqual(['Club A']);
     await flushMicrotasks();
     expect(clockCalls()).toHaveLength(2);
     expect(getServerClockSample()).toEqual({ skewMs: 42_000, sampledAt: T0 + SAMPLE_TIMEOUT_MS });
@@ -292,7 +292,7 @@ describe('server clock', () => {
     let clock = deferred<number>();
     const { clockCalls } = installTransport(answer(['Club A']), () => clock.promise);
 
-    await expect(fetchApiClubNames()).resolves.toEqual(['Club A']);
+    await expect(readPublicNames()).resolves.toEqual(['Club A']);
     jest.advanceTimersByTime(MAX_ROUND_TRIP_MS + 1);
     clock.resolve(Date.now() + 60_000);
     await flushMicrotasks();
@@ -300,7 +300,7 @@ describe('server clock', () => {
 
     const sentAt = Date.now();
     clock = deferred<number>();
-    await fetchApiClubNames();
+    await readPublicNames();
     jest.advanceTimersByTime(MAX_ROUND_TRIP_MS);
     clock.resolve(Date.now() + 60_000);
     await flushMicrotasks();
@@ -315,7 +315,7 @@ describe('server clock', () => {
     it('answers with the sample at hand without asking again', async () => {
       jest.useFakeTimers({ now: T0 });
       const { clockCalls } = installTransport(answer([]), () => T0 + 5000);
-      await fetchApiClubNames();
+      await readPublicNames();
       await flushMicrotasks();
       expect(clockCalls()).toHaveLength(1);
 
@@ -327,7 +327,7 @@ describe('server clock', () => {
       jest.useFakeTimers({ now: T0 });
       const clock = deferred<number>();
       const { clockCalls } = installTransport(answer(['Club A']), () => clock.promise);
-      await fetchApiClubNames();
+      await readPublicNames();
 
       let sample: unknown = 'pending';
       void awaitServerClock().then((value) => {

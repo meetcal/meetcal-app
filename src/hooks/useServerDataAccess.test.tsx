@@ -1,13 +1,13 @@
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
-import { ACCESS_PASS_READY_TIMEOUT_MS, accessPassFor, setAccessPassSource } from "@/lib/api/premium-queries";
+import { ACCESS_PASS_READY_TIMEOUT_MS, accessPassFor, awaitsAccessPassSource, resetAccessPassSourceForTests } from "@/lib/api/premium-queries";
 import { loadAccessPass } from "@/lib/access-pass";
 import { useServerDataAccess } from "./useServerDataAccess";
 
 const mockAuth = { isLoaded: true as boolean, isSignedIn: true as boolean, userId: "user_a" as string | null, getToken: jest.fn(async () => "clerk-token") };
 const mockHint: { state: { isSignedIn: boolean; timestamp: number; userId?: string } | null } = { state: null };
-const mockSubscription: { isSubscribed: boolean | null } = { isSubscribed: true };
+const mockSubscription: { isSubscribed: boolean | null; isLoading: boolean } = { isSubscribed: true, isLoading: false };
 
 jest.mock("@clerk/expo", () => ({ useAuth: () => mockAuth }));
 jest.mock("@/contexts/SubscriptionContext", () => ({ useSubscription: () => mockSubscription }));
@@ -48,6 +48,7 @@ beforeEach(() => {
   mockAuth.isSignedIn = true;
   mockAuth.userId = "user_a";
   mockSubscription.isSubscribed = true;
+  mockSubscription.isLoading = false;
   mockStored.value = null;
   jest.mocked(loadAccessPass).mockClear();
 });
@@ -55,7 +56,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => tree?.unmount());
   tree = null;
-  setAccessPassSource(null);
+  resetAccessPassSourceForTests();
 });
 
 describe("useServerDataAccess", () => {
@@ -100,9 +101,48 @@ describe("useServerDataAccess", () => {
     mockAuth.isLoaded = false;
     mockAuth.isSignedIn = false;
     mockAuth.userId = null;
+    mockHint.state = { isSignedIn: false, timestamp: Date.now() };
     render();
     await act(async () => {});
+    expect(awaitsAccessPassSource()).toBe(false);
     await expect(accessPassFor("results:byNames")).resolves.toBeUndefined();
+  });
+
+  it("holds a cold start's reads until Clerk loads when the hint has expired", async () => {
+    mockAuth.isLoaded = false;
+    mockAuth.isSignedIn = false;
+    mockAuth.userId = null;
+    render();
+    await act(async () => {});
+    const read = accessPassFor("results:bests");
+    mockAuth.isLoaded = true;
+    mockAuth.isSignedIn = true;
+    mockAuth.userId = "user_a";
+    render();
+    await expect(read).resolves.toBe("p1");
+  });
+
+  it("holds a cold start's reads while the subscription is still loading", async () => {
+    mockSubscription.isSubscribed = null;
+    mockSubscription.isLoading = true;
+    render();
+    const read = accessPassFor("results:bests");
+    mockSubscription.isSubscribed = true;
+    mockSubscription.isLoading = false;
+    render();
+    await expect(read).resolves.toBe("p1");
+  });
+
+  it.each([
+    ["free", { isSubscribed: false, isLoading: false }, true],
+    ["signed out while the subscription loads", { isSubscribed: null, isLoading: true }, false],
+    ["unable to confirm the subscription", { isSubscribed: null, isLoading: false }, true],
+  ])("decides at once that a reader who is %s gets no pass", (_who, subscription, isSignedIn) => {
+    Object.assign(mockSubscription, subscription);
+    mockAuth.isSignedIn = isSignedIn;
+    mockAuth.userId = isSignedIn ? "user_a" : null;
+    render();
+    expect(awaitsAccessPassSource()).toBe(false);
   });
 
   function coldStart(hintUserId: string) {

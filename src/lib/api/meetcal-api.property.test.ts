@@ -27,6 +27,9 @@ import {
 } from '@/test-support/arbitraries';
 import { calendarDateParts, MS_PER_HOUR, readWallClock, wallClockExists } from '@/test-support/time-arbitraries';
 import { itemAt } from '@/test-support/checked-access';
+import { subscribeTestUser } from '@/test-support/subscriber';
+
+beforeEach(subscribeTestUser);
 
 function intlAcceptsZone(zone: unknown): boolean {
   if (typeof zone !== 'string' || zone.trim().length === 0) return false;

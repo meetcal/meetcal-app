@@ -6,6 +6,9 @@ import { setApiTransportForTests } from './transport';
 import { UNKNOWN_PLATFORM } from '@/data/types/athletes';
 import { generateSessionId } from '@/utils/session';
 import { itemAt } from '@/test-support/checked-access';
+import { subscribeTestUser } from '@/test-support/subscriber';
+
+beforeEach(subscribeTestUser);
 
 beforeEach(() => {
   resetServerClockForTests();

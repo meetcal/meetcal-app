@@ -203,7 +203,7 @@ One partner reads premium data without a subscriber: Atlas, whose Convex backend
 
 `PREMIUM_MODE` decides what the gate does with a read that has no current pass:
 
-- `enforce` (since December 18, 2026): refuses it, 401 without a pass and 403 with a stale one. The app, website, CLI and Siri then fetch a new pass and retry once. It was switched on with 97.9% of active subscribers ready by the measure below (233 of 238), after:
+- `enforce` (since December 18, 2026): refuses it, 401 without a pass and 403 with a stale one. The app, website, CLI and Siri then fetch a new pass and retry once. The app and website never send a premium read without a pass: they wait for one, and fail the read as a 401 when the reader has no entitlement, or as a connection failure when the pass could not be fetched. In the app, a read made at startup, before `useServerDataAccess` knows who is reading, waits up to `ACCESS_PASS_READY_TIMEOUT_MS` for that; a free or signed-out reader's fails at once. It was switched on with 97.9% of active subscribers ready by the measure below (233 of 238), after:
   - `npx convex run entitlements:backfillKnownUsers` had run on prod (it asks RevenueCat about every user Convex knows from saved sessions, preferences and MeetCal-issued tokens, 50 at a time, scheduling itself until done, skipping users already asked in the run, and stopping if a whole batch fails; `entitlements:backfillUsers` takes a list of any length, e.g. from RevenueCat's customer export), so lifetime subscribers who never opened a pass-sending app already have their entitlement;
   - TestFlight testers and App Review, who buy with sandbox receipts prod does not count, had a reviewer account or another way in.
 

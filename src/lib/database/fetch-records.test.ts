@@ -9,6 +9,9 @@ import {
 } from "@/lib/database/fetch-records";
 import { getOfflineCache, OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import type { RecordsData } from "@/types/records";
+import { subscribeTestUser } from "@/test-support/subscriber";
+
+beforeEach(subscribeTestUser);
 
 const mockGetJsonArray = jest.fn();
 const mockMemory = new Map<string, string>();
