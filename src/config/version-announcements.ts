@@ -12,6 +12,16 @@ export interface VersionAnnouncement {
 }
 
 const VERSION_ANNOUNCEMENTS: Record<string, Omit<VersionAnnouncement, 'version'>> = {
+  '6.5.0': {
+    title: 'What\'s New',
+    message: 'MeetCal is now on Apple Watch!',
+    features: [
+      'Your saved sessions on your wrist, with a countdown to the next one',
+      'The meet\'s schedule and each session\'s athletes',
+      'A next session complication for your watch face',
+    ],
+    platforms: ['ios'],
+  },
   '6.4.0': {
     title: 'What\'s New',
     message: 'We\'ve made some improvements to enhance your experience!',

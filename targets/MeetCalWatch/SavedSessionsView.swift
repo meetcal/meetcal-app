@@ -25,7 +25,7 @@ struct SavedSessionsView: View {
     }
 
     private func trailing(for session: ScheduledSession, isNext: Bool, now: Date) -> SessionRow.Trailing {
-        guard isNext, let range = WatchCountdown.range(to: session.startsAt, from: now) else { return .day }
+        guard isNext, let range = WatchCountdown.range(to: session.startsAt, timeZone: session.timeZone, from: now) else { return .day }
         return .countdown(range)
     }
 }

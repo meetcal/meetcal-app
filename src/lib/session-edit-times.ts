@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { MeetName } from '@/data/types/meet';
 import { createWriteChain } from '@/lib/data/write-chain';
+import { isAccountDeleted } from '@/lib/deleted-accounts';
 import { isRecord } from '@/lib/is-record';
 import { RESET_ALL_MEETS } from '@/lib/saved-sessions-outbox';
 import { hasWatchBridge } from '@/utils/watchBridge';
@@ -59,6 +60,7 @@ async function updateEditTimes(
   try {
     await enqueue(async () => {
       const next = update(await readSessionEditTimes(userId));
+      if (isAccountDeleted(userId)) return;
       await AsyncStorage.setItem(
         getSessionEditTimesKey(userId),
         JSON.stringify({ sessions: newest(next.sessions), resets: newest(next.resets) }),
@@ -75,7 +77,7 @@ export function recordSessionEdits(
   editedAtMs: number = Date.now(),
 ): Promise<void> {
   return updateEditTimes(userId, ({ sessions, resets }) => ({
-    sessions: { ...sessions, ...Object.fromEntries(sessionIds.map((id) => [id, editedAtMs])) },
+    sessions: { ...sessions, ...Object.fromEntries(sessionIds.map((id) => [id, Math.max(sessions[id] ?? 0, editedAtMs)])) },
     resets,
   }));
 }
@@ -87,10 +89,16 @@ export function recordSessionsReset(userId: string, meet: MeetName | null): Prom
   }));
 }
 
-export function lastEditedAtMs(times: SessionEditTimes, sessionId: string, meet: MeetName): number {
-  return Math.max(
+export function hasEditSince(
+  times: SessionEditTimes,
+  sessionId: string,
+  meet: MeetName,
+  sinceMs: number,
+): boolean {
+  const lastEditedAtMs = Math.max(
     times.sessions[sessionId] ?? 0,
     times.resets[meet] ?? 0,
     times.resets[RESET_ALL_MEETS] ?? 0,
   );
+  return lastEditedAtMs >= sinceMs;
 }

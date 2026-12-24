@@ -1,6 +1,7 @@
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import type { SessionEditTimes } from "@/lib/session-edit-times";
 import { applyWatchChange, applyWatchChanges, parseWatchChanges, type WatchChangeDeps } from "@/lib/watch-changes";
+import type { LatestSchedule } from "@/lib/database/latest-schedule";
 import type { Schedule } from "@/types/schedule";
 import type { WatchChange } from "@/utils/watchContract";
 
@@ -45,6 +46,7 @@ const saved: SavedSession = {
   date: "2026-06-20",
 };
 
+const CURRENT: LatestSchedule = { schedule: SCHEDULE, isCurrent: true };
 const NO_EDITS: SessionEditTimes = { sessions: {}, resets: {} };
 
 function deps(overrides: Partial<WatchChangeDeps> = {}) {
@@ -52,7 +54,7 @@ function deps(overrides: Partial<WatchChangeDeps> = {}) {
     userId: "user_1",
     savedSessions: [],
     readEditTimes: jest.fn(async () => NO_EDITS),
-    readSchedule: jest.fn(async () => SCHEDULE),
+    readSchedule: jest.fn(async () => CURRENT),
     saveSession: jest.fn(async () => true),
     removeSession: jest.fn(async () => true),
     ...overrides,
@@ -124,26 +126,40 @@ describe("applyWatchChange", () => {
   });
 
   it("waits while the schedule cannot be read", async () => {
-    const d = deps({ readSchedule: async () => [] });
+    const d = deps({ readSchedule: async () => ({ schedule: [], isCurrent: false }) });
     await expect(applyWatchChange(change, d)).resolves.toBe("waiting");
   });
 
-  it("gives up on a session the schedule no longer has", async () => {
+  it("gives up on a session the current schedule no longer has", async () => {
     const d = deps();
     await expect(applyWatchChange({ ...change, session_number: 9 }, d)).resolves.toBe("handled");
     expect(d.saveSession).not.toHaveBeenCalled();
   });
 
-  it("waits when the iPhone could not remove the session", async () => {
-    const d = deps({ removeSession: async () => false });
-    await expect(applyWatchChange({ ...change, op: "remove" }, d)).resolves.toBe("waiting");
+  it("waits for a current schedule when only an older copy lacks the session", async () => {
+    const d = deps({ readSchedule: async () => ({ schedule: SCHEDULE, isCurrent: false }) });
+    await expect(applyWatchChange({ ...change, session_number: 9 }, d)).resolves.toBe("waiting");
+  });
+
+  it.each(["save", "remove"] as const)("waits when the iPhone could not store the %s", async (op) => {
+    const d = deps({ saveSession: async () => false, removeSession: async () => false });
+    await expect(applyWatchChange({ ...change, op }, d)).resolves.toBe("waiting");
+  });
+
+  it.each(["save", "remove"] as const)("is done with a %s that was refused or overtaken", async (op) => {
+    const readEditTimes = jest
+      .fn<Promise<SessionEditTimes>, [string]>()
+      .mockResolvedValueOnce(NO_EDITS)
+      .mockResolvedValue({ sessions: { [saved.id]: change.changed_at_ms }, resets: {} });
+    const d = deps({ readEditTimes, saveSession: async () => false, removeSession: async () => false });
+    await expect(applyWatchChange({ ...change, op }, d)).resolves.toBe("handled");
   });
 });
 
 describe("applyWatchChanges", () => {
   it("answers the changes it handled and goes on past one that failed", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-    const readSchedule = jest.fn<Promise<Schedule>, [string]>().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(SCHEDULE);
+    const readSchedule = jest.fn<Promise<LatestSchedule>, [string]>().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(CURRENT);
     const handled = await applyWatchChanges([change, { ...change, id: "c2" }], deps({ readSchedule }));
     expect(handled).toEqual(["c2"]);
     warn.mockRestore();

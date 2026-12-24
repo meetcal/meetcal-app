@@ -149,8 +149,8 @@ struct WatchState: Codable {
 enum WatchCountdown {
     static let window: TimeInterval = 24 * 60 * 60
 
-    static func range(to start: Date?, from now: Date) -> ClosedRange<Date>? {
-        guard let start, start > now, start.timeIntervalSince(now) <= window else { return nil }
+    static func range(to start: Date?, timeZone: String?, from now: Date) -> ClosedRange<Date>? {
+        guard timeZone != nil, let start, start > now, start.timeIntervalSince(now) <= window else { return nil }
         return now...start
     }
 }

@@ -62,7 +62,7 @@ export function useSavedSessions() {
   const savedSessions = useScheduleTimedSessions(storedSessions, selectedMeet);
   const [isLoading, setIsLoading] = useState(true);
   const clerkUserId = user?.id;
-  const { storageUserId, hasResolvedUser } = useStorageUser(clerkUserId, Boolean(isClerkLoaded));
+  const { storageUserId, hasResolvedUser, isSignedOut } = useStorageUser(clerkUserId, Boolean(isClerkLoaded));
   useEffect(() => {
     if (clerkUserId) clearAccountDeleted(clerkUserId);
   }, [clerkUserId]);
@@ -79,6 +79,7 @@ export function useSavedSessions() {
   confirmedIsSubscribedRef.current = confirmedIsSubscribed;
   const mutationQueue = useRef(createSerialQueue()).current;
   const activeUserId = clerkUserId ?? storageUserId;
+  const isUserConfirmed = activeUserId !== null || isSignedOut;
   useEffect(() => setSyncFailed(false), [activeUserId]);
   const activeUserIdRef = useRef(activeUserId);
   activeUserIdRef.current = activeUserId;
@@ -342,6 +343,7 @@ export function useSavedSessions() {
 
   return useMemo(() => ({
     userId: activeUserId,
+    isUserConfirmed,
     savedSessions,
     isLoading,
     authExpired,
@@ -355,6 +357,7 @@ export function useSavedSessions() {
     migrateLegacySessions,
   }), [
     activeUserId,
+    isUserConfirmed,
     savedSessions,
     isLoading,
     authExpired,

@@ -1,10 +1,10 @@
 import type { MeetName } from '@/data/types/meet';
 import { isSamePlatform } from '@/lib/athletes';
+import type { LatestSchedule } from '@/lib/database/latest-schedule';
 import { isRecord } from '@/lib/is-record';
 import { sessionFromSchedule } from '@/lib/saved-sessions-list';
 import type { SavedSession } from '@/lib/saved-sessions-store';
-import { lastEditedAtMs, type SessionEditTimes } from '@/lib/session-edit-times';
-import type { Schedule } from '@/types/schedule';
+import { hasEditSince, type SessionEditTimes } from '@/lib/session-edit-times';
 import { generateSessionId } from '@/utils/session';
 import { WATCH_CHANGE_OPS, type WatchChange } from '@/utils/watchContract';
 
@@ -48,7 +48,7 @@ export interface WatchChangeDeps {
   userId: string | null;
   savedSessions: readonly SavedSession[];
   readEditTimes: (userId: string) => Promise<SessionEditTimes>;
-  readSchedule: (meet: MeetName) => Promise<Schedule>;
+  readSchedule: (meet: MeetName) => Promise<LatestSchedule>;
   saveSession: (session: SavedSession, options: { editedAtMs: number }) => Promise<boolean>;
   removeSession: (sessionId: string, options: { editedAtMs: number }) => Promise<boolean>;
 }
@@ -71,19 +71,22 @@ export async function applyWatchChange(
         isSamePlatform(session.platform, platform),
     )?.id ?? generateSessionId(meet, sessionNumber, platform);
 
-  const editTimes = await deps.readEditTimes(userId);
-  if (lastEditedAtMs(editTimes, sessionId, meet) >= change.changed_at_ms) return 'handled';
+  const isDecided = async () =>
+    hasEditSince(await deps.readEditTimes(userId), sessionId, meet, change.changed_at_ms);
+  if (await isDecided()) return 'handled';
 
   const options = { editedAtMs: change.changed_at_ms };
   if (change.op === 'remove') {
-    return (await deps.removeSession(sessionId, options)) ? 'handled' : 'waiting';
+    const removed = await deps.removeSession(sessionId, options);
+    return removed || (await isDecided()) ? 'handled' : 'waiting';
   }
 
-  const schedule = await deps.readSchedule(meet);
+  const { schedule, isCurrent } = await deps.readSchedule(meet);
   if (schedule.length === 0) return 'waiting';
   const session = sessionFromSchedule(schedule, meet, sessionNumber, platform);
-  if (session) await deps.saveSession({ ...session, id: sessionId }, options);
-  return 'handled';
+  if (!session) return isCurrent ? 'handled' : 'waiting';
+  const saved = await deps.saveSession({ ...session, id: sessionId }, options);
+  return saved || (await isDecided()) ? 'handled' : 'waiting';
 }
 
 export async function applyWatchChanges(

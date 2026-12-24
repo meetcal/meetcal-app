@@ -3,14 +3,11 @@ import { AppState } from 'react-native';
 
 import { useSavedSessions } from '@/contexts/SavedSessionsContext';
 import { useSelectedMeet } from '@/contexts/SelectedMeetContext';
-import type { MeetName } from '@/data/types/meet';
 import { createWriteChain } from '@/lib/data/write-chain';
-import { getMeetSchedule } from '@/lib/database/meet-data-reads';
-import { fetchSchedule } from '@/lib/database/queries';
+import { readLatestSchedule } from '@/lib/database/latest-schedule';
 import { readSessionEditTimes } from '@/lib/session-edit-times';
 import { applyWatchChanges, parseWatchChanges } from '@/lib/watch-changes';
 import { buildWatchSnapshotContent } from '@/lib/watch-snapshot';
-import type { Schedule } from '@/types/schedule';
 import { resolvedMeetTimeZone } from '@/utils/timezone';
 import {
   hasWatchBridge,
@@ -21,18 +18,14 @@ import {
 
 export const WATCH_SNAPSHOT_DEBOUNCE_MS = 500;
 
-async function readScheduleForSave(meet: MeetName): Promise<Schedule> {
-  const cached = await getMeetSchedule(meet);
-  return cached.length > 0 ? cached : fetchSchedule(meet);
-}
-
 export function useWatchSync(): void {
-  const { savedSessions, userId, isLoading, saveSession, removeSession } = useSavedSessions();
-  const { selectedMeet, meetDetails, isLoading: isMeetLoading } = useSelectedMeet();
+  const { savedSessions, userId, isUserConfirmed, isLoading, saveSession, removeSession } = useSavedSessions();
+  const { selectedMeet, meetDetails, isLoading: isMeetListLoading, isResolvingStoredMeet } = useSelectedMeet();
+  const isMeetLoading = isMeetListLoading || isResolvingStoredMeet;
   const [handledChangeIds, setHandledChangeIds] = useState<readonly string[]>([]);
   const lastSentRef = useRef<string | null>(null);
   const [runInOrder] = useState(createWriteChain);
-  const isReady = hasWatchBridge() && !isLoading;
+  const isReady = hasWatchBridge() && isUserConfirmed && !isLoading;
 
   const applyReceivedChanges = useEffectEvent(async () => {
     const changes = parseWatchChanges(await readReceivedWatchChanges());
@@ -40,7 +33,7 @@ export function useWatchSync(): void {
       userId,
       savedSessions,
       readEditTimes: readSessionEditTimes,
-      readSchedule: readScheduleForSave,
+      readSchedule: readLatestSchedule,
       saveSession,
       removeSession,
     });

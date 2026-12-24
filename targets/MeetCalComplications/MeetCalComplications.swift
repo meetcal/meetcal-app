@@ -5,13 +5,14 @@ struct NextSessionEntry: TimelineEntry {
     let date: Date
     let session: MeetCalSharedSavedSession?
     let meet: String?
+    let timeZone: String?
 }
 
 struct NextSessionProvider: TimelineProvider {
     private static let backstop: TimeInterval = 60 * 60
 
     func placeholder(in context: Context) -> NextSessionEntry {
-        NextSessionEntry(date: Date(), session: nil, meet: nil)
+        NextSessionEntry(date: Date(), session: nil, meet: nil, timeZone: nil)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (NextSessionEntry) -> Void) {
@@ -28,7 +29,12 @@ struct NextSessionProvider: TimelineProvider {
     }
 
     private static func entry(_ state: WatchState, at date: Date) -> NextSessionEntry {
-        NextSessionEntry(date: date, session: state.upcomingSessions(at: date).first, meet: state.selectedMeet)
+        NextSessionEntry(
+            date: date,
+            session: state.upcomingSessions(at: date).first,
+            meet: state.selectedMeet,
+            timeZone: state.snapshot?.time_zone
+        )
     }
 }
 
@@ -80,7 +86,7 @@ struct NextSessionComplicationView: View {
         case .accessoryCorner:
             Text("\(session.sessionNumber)")
                 .font(.title.weight(.semibold))
-                .foregroundStyle(MeetCalPlatforms.color(session.platform))
+                .widgetAccentable()
                 .widgetLabel { when(session) }
                 .accessibilityLabel("\(session.platform) session \(session.sessionNumber)")
         default:
@@ -108,7 +114,7 @@ struct NextSessionComplicationView: View {
     }
 
     private func whenText(_ session: MeetCalSharedSavedSession) -> Text {
-        if let range = WatchCountdown.range(to: session.startAt, from: entry.date) {
+        if let range = WatchCountdown.range(to: session.startAt, timeZone: entry.timeZone, from: entry.date) {
             return Text(timerInterval: range, countsDown: true)
         }
         if family == .accessoryCircular { return Text(session.startTime) }

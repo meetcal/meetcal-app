@@ -8,6 +8,7 @@ import type { Schedule as ScheduleType } from '@/types/schedule';
 
 interface SavedSessionsContextType {
   userId: string | null;
+  isUserConfirmed: boolean;
   savedSessions: SavedSession[];
   isLoading: boolean;
   authExpired: boolean;
@@ -26,6 +27,7 @@ let hasWarnedMissingProvider = false;
 
 const fallbackContext: SavedSessionsContextType = {
   userId: null,
+  isUserConfirmed: false,
   savedSessions: [],
   isLoading: false,
   authExpired: false,

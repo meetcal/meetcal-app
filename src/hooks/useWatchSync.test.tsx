@@ -30,6 +30,7 @@ const removal: WatchChange = {
 const mockRemoveSession = jest.fn(async () => true);
 const saved = {
   userId: "user_1" as string | null,
+  isUserConfirmed: true,
   savedSessions: [session],
   isLoading: false,
   saveSession: jest.fn(async () => true),
@@ -42,13 +43,15 @@ const meet = {
     time: { timeZone: "America/Denver", timeZoneIdentifier: "America/Denver" },
   } as { name: string } | null,
   isLoading: false,
+  isResolvingStoredMeet: false,
 };
 let mockSaved = saved;
 let mockMeet = meet;
 jest.mock("@/contexts/SavedSessionsContext", () => ({ useSavedSessions: () => mockSaved }));
 jest.mock("@/contexts/SelectedMeetContext", () => ({ useSelectedMeet: () => mockMeet }));
-jest.mock("@/lib/database/meet-data-reads", () => ({ getMeetSchedule: jest.fn(async () => []) }));
-jest.mock("@/lib/database/queries", () => ({ fetchSchedule: jest.fn(async () => []) }));
+jest.mock("@/lib/database/latest-schedule", () => ({
+  readLatestSchedule: jest.fn(async () => ({ schedule: [], isCurrent: true })),
+}));
 
 let mockHasBridge = true;
 let mockReceived: WatchChange[] = [];
@@ -134,6 +137,23 @@ describe("useWatchSync", () => {
     mockMeet = meet;
     await render();
     expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not tell the watch there is no meet while the stored one is being looked up", async () => {
+    mockMeet = { ...meet, selectedMeet: null, meetDetails: null, isResolvingStoredMeet: true };
+    await render();
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it("keeps the watch's changes and sessions until it knows who is signed in", async () => {
+    mockReceived = [removal];
+    mockSaved = { ...saved, userId: null, isUserConfirmed: false, savedSessions: [] };
+    await render();
+    expect(mockSend).not.toHaveBeenCalled();
+    mockSaved = saved;
+    await render();
+    expect(mockRemoveSession).toHaveBeenCalledTimes(1);
+    expect(mockSend.mock.lastCall?.[0]).toMatchObject({ user_id: "user_1", handled_changes: ["c1"] });
   });
 
   it("clears the watch after signing out", async () => {

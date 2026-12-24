@@ -46,6 +46,7 @@ struct WatchRootView: View {
             }
         }
         .onOpenURL(perform: open)
+        .onChange(of: store.state.selectedMeet) { path = [] }
     }
 
     private func open(_ url: URL) {

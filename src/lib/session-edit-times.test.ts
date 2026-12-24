@@ -1,8 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+import { clearAccountDeleted, markAccountDeleted } from "@/lib/deleted-accounts";
 import {
   getSessionEditTimesKey,
-  lastEditedAtMs,
+  hasEditSince,
   MAX_SESSION_EDIT_TIMES,
   readSessionEditTimes,
   recordSessionEdits,
@@ -20,21 +21,33 @@ describe("session edit times", () => {
     await AsyncStorage.clear();
   });
 
-  it("answers the latest of a session's edit and the resets that cover it", async () => {
-    await recordSessionEdits(USER, ["a", "b"], 100);
+  it("knows a session was edited since a time by its own edits and the resets that cover it", async () => {
     await recordSessionEdits(USER, ["a"], 200);
     const times = await readSessionEditTimes(USER);
-    expect(lastEditedAtMs(times, "a", "Meet")).toBe(200);
-    expect(lastEditedAtMs(times, "b", "Meet")).toBe(100);
-    expect(lastEditedAtMs(times, "never", "Meet")).toBe(0);
+    expect(hasEditSince(times, "a", "Meet", 200)).toBe(true);
+    expect(hasEditSince(times, "a", "Meet", 201)).toBe(false);
+    expect(hasEditSince(times, "never", "Meet", 1)).toBe(false);
 
     await recordSessionsReset(USER, "Meet");
     const afterReset = await readSessionEditTimes(USER);
-    expect(lastEditedAtMs(afterReset, "a", "Meet")).toBeGreaterThan(200);
-    expect(lastEditedAtMs(afterReset, "a", "Other")).toBe(200);
+    expect(hasEditSince(afterReset, "a", "Meet", 201)).toBe(true);
+    expect(hasEditSince(afterReset, "a", "Other", 201)).toBe(false);
 
     await recordSessionsReset(USER, null);
-    expect(lastEditedAtMs(await readSessionEditTimes(USER), "a", "Other")).toBeGreaterThan(200);
+    expect(hasEditSince(await readSessionEditTimes(USER), "a", "Other", 201)).toBe(true);
+  });
+
+  it("keeps the later time when an older edit is recorded after it", async () => {
+    await recordSessionEdits(USER, ["a"], 200);
+    await recordSessionEdits(USER, ["a"], 100);
+    expect((await readSessionEditTimes(USER)).sessions).toEqual({ a: 200 });
+  });
+
+  it("stores nothing for a deleted account", async () => {
+    markAccountDeleted("user_gone");
+    await recordSessionEdits("user_gone", ["a"], 100);
+    await expect(AsyncStorage.getItem(getSessionEditTimesKey("user_gone"))).resolves.toBeNull();
+    clearAccountDeleted("user_gone");
   });
 
   it("keeps the newest edits once there are too many", async () => {
