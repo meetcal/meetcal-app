@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 
 import { changedPaths } from './check/change-scope';
-import { exitStatusOf, NOT_STARTED_EXIT_CODE } from './check/exit-status';
+import { exitStatusOf, NOT_STARTED_EXIT_CODE, SIGNAL_EXIT_CODES } from './check/exit-status';
 import { checkSteps, planChecks } from './check/plan';
 
 function runStep(command: string[], cwd: string | undefined): Promise<number> {
@@ -47,7 +47,7 @@ async function main(argv: string[]): Promise<void> {
     console.log(`[check] ${step.name}`);
     const status = await runStep(step.command, step.cwd);
     if (status !== 0) failures.push(`${step.name} (${status})`);
-    if (status === 130 || status === 143) break;
+    if (status === SIGNAL_EXIT_CODES.SIGINT || status === SIGNAL_EXIT_CODES.SIGTERM) break;
   }
   if (failures.length > 0) {
     console.error(`[check] Failed: ${failures.join(', ')}`);

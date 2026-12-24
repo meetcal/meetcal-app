@@ -78,9 +78,7 @@ const session = Effect.fnUntraced(function* (flows: string[]) {
 const main = Effect.gen(function* () {
   const flows = process.argv.slice(2);
   if (flows.length === 0) return yield* new UsageError({ message: 'Usage: bun scripts/maestro-session.ts <flow or folder> [maestro test args...]' });
-  return yield* Effect.raceFirst(session(flows), signalled).pipe(
-    Effect.mapError((error) => new MetroNotReady({ message: `maestro-session: ${error.message}` })),
-  );
+  return yield* Effect.raceFirst(session(flows), signalled);
 });
 
-void runScript(main);
+void runScript(main, 'maestro-session: ');

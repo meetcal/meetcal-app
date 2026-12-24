@@ -4,9 +4,10 @@ import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import * as mupdf from 'mupdf';
+import { errorMessage } from '../convex/lib/errors';
 import { checkUsamwRows, parseUsamwRows, type PdfWord, type UsamwCheck, type UsamwResult } from '../convex/scrapers/parse/usamwResults';
 import { runScript } from './effects/run-script';
-import { attempt, messageOf, UsageError } from './effects/script-error';
+import { attempt, UsageError } from './effects/script-error';
 
 const DOWNLOAD_TIMEOUT_MS = 45_000;
 const INGEST_BATCH_ROWS = 150;
@@ -33,7 +34,7 @@ const download = (url: string) =>
         bytes: new Uint8Array(await response.arrayBuffer()),
       };
     },
-    catch: (cause) => new PdfDownloadError({ message: `GET ${url} failed: ${messageOf(cause)}`, cause }),
+    catch: (cause) => new PdfDownloadError({ message: `GET ${url} failed: ${errorMessage(cause)}`, cause }),
   }).pipe(
     Effect.timeoutOrElse({
       duration: DOWNLOAD_TIMEOUT_MS,

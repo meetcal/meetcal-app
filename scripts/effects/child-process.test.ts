@@ -21,12 +21,12 @@ describe('runCommand', () => {
     expect(error.message).toContain('could not start /nonexistent/meetcal-command');
   });
 
-  it('forwards signals only while the command runs', async () => {
+  it('forwards a signal to the command and stops listening once it exits', async () => {
     const before = process.listenerCount('SIGHUP');
-    const listening = runCommand(process.execPath, ['-e', ''], { stdio: 'ignore' }, ['SIGHUP']).pipe(
-      Effect.raceFirst(Effect.sync(() => process.listenerCount('SIGHUP')).pipe(Effect.delay(0))),
-    );
-    expect(await Effect.runPromise(listening)).toBe(before + 1);
+    const command = runCommand(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }, ['SIGHUP']);
+    const signal = Effect.sync(() => process.emit('SIGHUP', 'SIGHUP')).pipe(Effect.delay(0));
+    const [status] = await Effect.runPromise(Effect.all([command, signal], { concurrency: 'unbounded' }));
+    expect(status).toBe(129);
     expect(process.listenerCount('SIGHUP')).toBe(before);
   });
 });
