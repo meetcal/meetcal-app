@@ -12,6 +12,9 @@ import { revokeApiToken } from './siri-tokens-api';
 import { fetchWrapped } from './wrapped-api';
 import { isClockCall } from './json-transport-stub';
 import { setApiTransportForTests, type ApiCall } from './transport';
+import { subscribeTestUser } from '@/test-support/subscriber';
+
+beforeEach(subscribeTestUser);
 
 const NOW = Date.UTC(2026, 9, 1, 12);
 const TOKEN = 'clerk-session-token';

@@ -11,11 +11,14 @@ import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { refreshServerEntitlement, fetchAccessPass } from '@/lib/api/entitlement-api';
 import { issueSiriToken, revokeApiToken } from '@/lib/api/siri-tokens-api';
 import { callQuery, isClockCall } from './json-transport-stub';
-import { ACCESS_PASS_TIMEOUT_MS, setAccessPassSource } from './premium-queries';
+import { ACCESS_PASS_READY_TIMEOUT_MS, ACCESS_PASS_TIMEOUT_MS, isPremiumCall, resetAccessPassSourceForTests, setAccessPassSource } from './premium-queries';
 import { setApiTransportForTests, TransportRequestError, type ApiCall } from './transport';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 import { itemAt } from '@/test-support/checked-access';
 import { REQUEST_INACTIVITY_TIMEOUT_MS } from '@/lib/api/network-policy';
+import { SUBSCRIBER_PASS, subscribeTestUser } from '@/test-support/subscriber';
+
+beforeEach(subscribeTestUser);
 
 type Responder = (call: ApiCall) => unknown;
 
@@ -139,9 +142,9 @@ describe('meetcal API client', () => {
     await expect(fetchApiClubNames()).resolves.toEqual(['Carolina', 'Ohio']);
 
     expect(dataCalls().map(({ fn, args }) => [fn, args])).toEqual([
-      ['reference:wsoList', {}],
-      ['reference:wsoAgeGroups', { wso: 'Carolina' }],
-      ['reference:clubs', {}],
+      ['reference:wsoList', { pass: SUBSCRIBER_PASS }],
+      ['reference:wsoAgeGroups', { wso: 'Carolina', pass: SUBSCRIBER_PASS }],
+      ['reference:clubs', { pass: SUBSCRIBER_PASS }],
     ]);
     expect(dataCalls().every((call) => call.kind === 'query' && call.conditional === true)).toBe(true);
   });
@@ -292,7 +295,7 @@ describe('meetcal API client', () => {
     expect(call.path).toBe(expected.path);
     expect(call.fn).toBe(expected.fn);
     expect(call.kind).toBe('query');
-    expect(call.args).toEqual(expected.args);
+    expect(call.args).toEqual(isPremiumCall(call.fn, call.args) ? { ...expected.args, pass: SUBSCRIBER_PASS } : expected.args);
     expect(call.args.ifNoneMatch).toBeUndefined();
     expect(call.conditional === true).toBe(expected.conditional === true);
     expect(call.token).toBeUndefined();
@@ -335,6 +338,7 @@ describe('meetcal API client', () => {
         historyCutoffDate: '2024-01-01',
         include: ['year_bests'],
         ifNoneMatch: '"abc"',
+        pass: SUBSCRIBER_PASS,
       },
     });
   });
@@ -473,7 +477,7 @@ describe('meetcal API client', () => {
       path: '/lifting-results/bests',
       fn: 'results:bests',
       kind: 'query',
-      args: { names: ['Athlete A', 'Athlete B'], cutoffDate: '2025-06-19' },
+      args: { names: ['Athlete A', 'Athlete B'], cutoffDate: '2025-06-19', pass: SUBSCRIBER_PASS },
     });
   });
 
@@ -592,6 +596,7 @@ describe('meetcal API client error and auth boundaries', () => {
     installTransport(() => reply.promise);
 
     const pending = fetchApiClubMeets('Club A');
+    await jest.advanceTimersByTimeAsync(0);
     jest.advanceTimersByTime(REQUEST_INACTIVITY_TIMEOUT_MS - 1);
     reply.resolve({ meets: [{ meet: 'Meet A', date: '2026-03-27' }], truncated: false });
 
@@ -1326,17 +1331,14 @@ describe('premium reads and the access pass', () => {
     return { etag: '"r1"', json: '[]' };
   };
 
-  afterEach(() => setAccessPassSource(null));
 
-  it('carry the pass on premium queries only, as their `pass` argument, and none without a subscriber', async () => {
+  it('carry the pass on premium queries only, as their `pass` argument', async () => {
     const { dataCalls } = installTransport(() => ({ etag: '"r1"', json: '[]' }));
-    await fetchApiRecords();
     setAccessPassSource(async () => ({ pass: 'p1', rotatesAt: Date.now() + 60_000 }));
     clearHttpValidatorCache();
     await fetchApiRecords();
     await fetchApiSchedule('Spring Open' as never).catch(() => {});
     expect(dataCalls().map((call) => [call.fn, call.args.pass, call.token])).toEqual([
-      ['reference:records', undefined, undefined],
       ['reference:records', 'p1', undefined],
       ['meets:schedule', undefined, undefined],
     ]);
@@ -1387,6 +1389,53 @@ describe('premium reads and the access pass', () => {
     if (!(error instanceof MeetCalApiError)) return;
     expect(error.status).toBe(401);
     expect(JSON.parse(error.body)).toEqual({ status: 401, error: 'access pass required' });
+    expect(dataCalls()).toEqual([]);
+  });
+
+  const refusedLocally = { status: 401, body: JSON.stringify({ status: 401, error: 'access pass required' }) };
+
+  it('refuses a free or signed-out read at once, as the server did, and still sends name suggestions', async () => {
+    setAccessPassSource(null);
+    const { dataCalls } = installTransport((call) =>
+      call.fn === 'results:search' ? { names: [], suggestions: [] } : refusingReadsWithoutAPass(call),
+    );
+    jest.useFakeTimers();
+    await expect(fetchApiRecords()).rejects.toMatchObject(refusedLocally);
+    expect(dataCalls()).toEqual([]);
+    await searchApi('Ada').catch(() => {});
+    expect(dataCalls().map((call) => call.fn)).toEqual(['results:search']);
+  });
+
+  it('holds a read made before the app knows who is reading, then sends it once with the pass', async () => {
+    jest.useFakeTimers();
+    resetAccessPassSourceForTests();
+    const { dataCalls } = installTransport(refusingReadsWithoutAPass);
+    const read = fetchApiRecords();
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_READY_TIMEOUT_MS - 1);
+    expect(dataCalls()).toEqual([]);
+    setAccessPassSource(async () => ({ pass: 'p1', rotatesAt: Date.now() + 60_000 }));
+    await expect(read).resolves.toEqual([]);
+    expect(dataCalls().map((call) => call.args.pass)).toEqual(['p1']);
+  });
+
+  it('refuses a held read as soon as the app decides the reader is free', async () => {
+    jest.useFakeTimers();
+    resetAccessPassSourceForTests();
+    const { dataCalls } = installTransport(refusingReadsWithoutAPass);
+    const read = expect(fetchApiRecords()).rejects.toMatchObject(refusedLocally);
+    await jest.advanceTimersByTimeAsync(10);
+    setAccessPassSource(null);
+    await read;
+    expect(dataCalls()).toEqual([]);
+  });
+
+  it('gives up on a source that never comes after one wait', async () => {
+    jest.useFakeTimers();
+    resetAccessPassSourceForTests();
+    const { dataCalls } = installTransport(refusingReadsWithoutAPass);
+    const read = expect(fetchApiRecords()).rejects.toMatchObject(refusedLocally);
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_READY_TIMEOUT_MS);
+    await read;
     expect(dataCalls()).toEqual([]);
   });
 

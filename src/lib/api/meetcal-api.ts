@@ -1,5 +1,5 @@
 import { isRecord } from '@/lib/is-record';
-import { accessPassFor, wantsAccessPass } from '@/lib/api/premium-queries';
+import { accessPassFor, awaitsAccessPassSource, isPremiumCall } from '@/lib/api/premium-queries';
 import {
   REQUEST_INACTIVITY_TIMEOUT_MS,
   startInactivityTimer,
@@ -50,9 +50,11 @@ function methodLabel(call: ApiCall): string {
 }
 
 export async function request(call: ApiCall, timeoutMs: number = REQUEST_INACTIVITY_TIMEOUT_MS): Promise<unknown> {
-  if (call.kind !== 'query' || call.token || !wantsAccessPass(call.fn, call.args)) return sendWithPolicy(call, timeoutMs);
+  if (call.kind !== 'query' || call.token || !isPremiumCall(call.fn, call.args)) return sendWithPolicy(call, timeoutMs);
+  if (awaitsAccessPassSource()) await failWhenOffline();
   const pass = await accessPassFor(call.fn, call.args);
   if (pass === undefined) {
+    await failWhenOffline();
     const awaited = await accessPassFor(call.fn, call.args, { retry: true });
     if (awaited === undefined) throw accessPassRequired(call);
     return await sendWithPolicy(withPass(call, awaited), timeoutMs);
@@ -69,6 +71,10 @@ export async function request(call: ApiCall, timeoutMs: number = REQUEST_INACTIV
 
 function withPass(call: ApiCall, pass: string): ApiCall {
   return { ...call, args: { ...call.args, pass } };
+}
+
+async function failWhenOffline(): Promise<void> {
+  if (!(await isNetworkAvailable())) throw new TypeError('Network request failed');
 }
 
 function accessPassRequired(call: ApiCall): MeetCalApiError {

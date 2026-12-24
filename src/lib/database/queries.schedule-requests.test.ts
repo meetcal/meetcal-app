@@ -5,6 +5,9 @@ import { jsonTransportStub } from "@/lib/api/json-transport-stub";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { fetchSchedule } from "@/lib/database/queries";
 import { itemAt } from "@/test-support/checked-access";
+import { subscribeTestUser } from "@/test-support/subscriber";
+
+beforeEach(subscribeTestUser);
 
 jest.mock("@/config/dev-mock-meet", () => ({
   isMockedMeet: jest.fn(async () => false),

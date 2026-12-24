@@ -8,7 +8,7 @@ import {
   accessPassFor,
   PREMIUM_QUERY_FUNCTIONS,
   setAccessPassSource,
-  wantsAccessPass,
+  isPremiumCall,
 } from './premium-queries';
 
 const NOW = Date.UTC(2026, 9, 13, 12);
@@ -25,13 +25,11 @@ describe('premium queries', () => {
     expect([...PREMIUM_QUERY_FUNCTIONS].sort()).toEqual([...PREMIUM_FUNCTIONS].sort());
   });
 
-  it('carry the pass only while a subscriber is signed in, and a search only when it asks for results', () => {
-    expect(wantsAccessPass('results:byNames')).toBe(false);
-    setAccessPassSource(async () => pass('p1'));
-    expect(wantsAccessPass('results:byNames')).toBe(true);
-    expect(wantsAccessPass('meets:schedule')).toBe(false);
-    expect(wantsAccessPass('results:search', { query: 'Ada' })).toBe(false);
-    expect(wantsAccessPass('results:search', { query: 'Ada', startDate: '2026-01-01', endDate: '2026-12-31' })).toBe(true);
+  it('include a search only when it asks for results', () => {
+    expect(isPremiumCall('results:byNames')).toBe(true);
+    expect(isPremiumCall('meets:schedule')).toBe(false);
+    expect(isPremiumCall('results:search', { query: 'Ada' })).toBe(false);
+    expect(isPremiumCall('results:search', { query: 'Ada', startDate: '2026-01-01', endDate: '2026-12-31' })).toBe(true);
   });
 });
 

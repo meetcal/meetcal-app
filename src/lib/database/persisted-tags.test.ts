@@ -5,6 +5,9 @@ import { setApiTransportForTests, type ApiCall } from "@/lib/api/transport";
 import { standardsResource } from "@/lib/database/fetch-standards";
 import { nationalRankingsResource } from "@/lib/database/fetch-national-rankings";
 import { OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
+import { subscribeTestUser } from "@/test-support/subscriber";
+
+beforeEach(subscribeTestUser);
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),

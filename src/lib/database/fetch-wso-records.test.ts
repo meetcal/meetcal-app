@@ -16,6 +16,9 @@ import {
 import { getOfflineCache, OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
 import type { RecordsData } from "@/types/records";
 import { valueAt } from "@/test-support/checked-access";
+import { subscribeTestUser } from "@/test-support/subscriber";
+
+beforeEach(subscribeTestUser);
 
 const mockGetJsonArray = jest.fn();
 const mockFetchApiWsoList = jest.fn();

@@ -21,6 +21,10 @@ import {
   type TransportFault,
 } from '@/test-support/chaos';
 import { itemAt, valueAt } from '@/test-support/checked-access';
+import { isPremiumCall, setAccessPassSource } from '@/lib/api/premium-queries';
+import { subscribeTestUser } from '@/test-support/subscriber';
+
+beforeEach(subscribeTestUser);
 
 jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true) }));
 
@@ -420,6 +424,20 @@ describe('offline meet download under transport and storage chaos', () => {
     expect(storedJson(ETAG_KEY)[MEET]).toBe(ETAG);
     expect(storedJson(HISTORY_SYNCED_AT_KEY)[MEET]).toBeDefined();
     expect(pendingNames()).toBeUndefined();
+  });
+
+  it('a warmed meet of a lapsed subscriber fails its download without sending a premium read', async () => {
+    setAccessPassSource(null);
+    await markMeetExplicitlyDownloaded(MEET, true);
+    const state: ServerState = { chaos: null, inFlight: 0, maxInFlight: 0, overlapped: false };
+    state.chaos = installChaosTransport(backend([athleteName(0)], state), []);
+    try {
+      expect(await runDownload('warm')).toBe('rejected');
+    } finally {
+      state.chaos.restore();
+    }
+    expect(state.chaos.calls.filter(({ call }) => isPremiumCall(call.fn, call.args))).toEqual([]);
+    expect(storedJson(ETAG_KEY)[MEET]).toBeUndefined();
   });
 
   it('a warmed meet whose batch gets no answer twice asks twice and marks nothing complete', async () => {

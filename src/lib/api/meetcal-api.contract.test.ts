@@ -13,6 +13,9 @@ import { isClockCall } from './json-transport-stub';
 import { setApiTransportForTests, type ApiCall } from './transport';
 import type { MeetName } from '@/data/types/meet';
 import { itemAt, valueAt } from '@/test-support/checked-access';
+import { SUBSCRIBER_PASS, subscribeTestUser } from '@/test-support/subscriber';
+
+beforeEach(subscribeTestUser);
 
 const MEET = '2026 USA Weightlifting National Championships, Powered by Rogue Fitness' as MeetName;
 
@@ -258,6 +261,7 @@ describe('meetcal API contract (serde output through the real client)', () => {
       meet: MEET,
       historyCutoffDate: '2024-01-01',
       include: ['year_bests'],
+      pass: SUBSCRIBER_PASS,
     });
     expect(itemAt(calls, 0).args.ifNoneMatch).toBeUndefined();
     expect(result.status).toBe('fresh');
@@ -373,6 +377,7 @@ describe('meetcal API contract (serde output through the real client)', () => {
     expect(itemAt(calls, 0).args).toEqual({
       names: ['Package Test Lifter', 'Another Lifter'],
       cutoffDate: '2025-01-01',
+      pass: SUBSCRIBER_PASS,
     });
     expect(bests).toEqual({
       'Another Lifter': { bestSnatch: 0, bestCJ: 0, bestTotal: 0 },
@@ -453,7 +458,7 @@ describe('meetcal API contract (serde output through the real client)', () => {
       results: [],
       truncated: false,
     });
-    expect(itemAt(calls, 0).args).toEqual({ query: 'Alexan', startDate: '2025-01-01', endDate: '2025-12-31' });
+    expect(itemAt(calls, 0).args).toEqual({ query: 'Alexan', startDate: '2025-01-01', endDate: '2025-12-31', pass: SUBSCRIBER_PASS });
   });
 
   it('searchApi: carries truncated when the answer kept only the most recent rows', async () => {

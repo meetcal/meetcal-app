@@ -21,6 +21,9 @@ import {
   type ChaosTransport,
 } from '@/test-support/chaos';
 import { itemAt } from '@/test-support/checked-access';
+import { subscribeTestUser } from '@/test-support/subscriber';
+
+beforeEach(subscribeTestUser);
 
 
 const MEET_ROW = {

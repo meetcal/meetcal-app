@@ -11,6 +11,9 @@ import {
   MAX_OFFLINE_WSO_COUNT,
 } from "@/lib/database/fetch-wso-records";
 import { downloadIntlRankingsForOffline } from "@/lib/database/fetchIntlRankings";
+import { subscribeTestUser } from "@/test-support/subscriber";
+
+beforeEach(subscribeTestUser);
 
 const mockIsNetworkAvailable = jest.fn<Promise<boolean>, []>(async () => true);
 jest.mock("@/lib/networkUtils", () => ({

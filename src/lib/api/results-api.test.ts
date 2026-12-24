@@ -4,6 +4,9 @@ import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { callQuery, isClockCall } from './json-transport-stub';
 import { setApiTransportForTests, type ApiCall } from './transport';
 import { itemAt } from '@/test-support/checked-access';
+import { subscribeTestUser } from '@/test-support/subscriber';
+
+beforeEach(subscribeTestUser);
 
 type Responder = (call: ApiCall) => unknown;
 

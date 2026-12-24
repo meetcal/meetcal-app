@@ -1,6 +1,9 @@
 import { jsonTransportStub } from "@/lib/api/json-transport-stub";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { intlRankingsResource } from "@/lib/database/fetchIntlRankings";
+import { subscribeTestUser } from "@/test-support/subscriber";
+
+beforeEach(subscribeTestUser);
 
 const mockGetJsonArray = jest.fn();
 const mockGetOfflineCache = jest.fn();
