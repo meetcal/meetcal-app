@@ -159,18 +159,21 @@ export function MeetSelectionModal({
   );
 }
 
-const OVERLAY_PADDING = 16;
+const OVERLAY_PADDING = 32;
+const CARD_MAX_WIDTH = 440;
 
 const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
     justifyContent: "center",
-    padding: OVERLAY_PADDING,
+    alignItems: "center",
+    paddingVertical: 16,
   },
   modalContent: {
     borderRadius: 12,
     overflow: "hidden",
-    marginHorizontal: 16,
+    width: "100%",
+    maxWidth: CARD_MAX_WIDTH,
     maxHeight: "70%",
   },
   modalHeader: {
