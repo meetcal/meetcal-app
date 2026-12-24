@@ -12,14 +12,6 @@ What each platform does that its documentation does not say. Read the section fo
 - **Builds:** CocoaPods needs `LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8`. An Android build there needs `export ANDROID_HOME=~/Library/Android/sdk` in the script first: neither the fish nor the bash login shell sets it over SSH, and Gradle fails with `SDK location not found`. Never run `mise run setup` or the gate in the worktree your Metro serves; the reinstall makes the app drop taps. No device (phone) builds over SSH: the Mac has no development signing identity there.
 - **Simulator limits:** it cannot deliver real push notifications or complete RevenueCat purchases; say so and check those on a phone.
 
-## Android On Linux
-
-- **Device:** AVD `Medium_Phone_API_37.0`. `device_list`, then `device_open`, which boots it and returns the `agent-device` command; drive taps, text and screenshots only through that command.
-- **Native build** (only when native code changed): never run Gradle and the emulator together on this machine; `./gradlew --stop` in `android/` afterwards frees several GB.
-- **Shell:** the Bash tool's zsh does not word-split `$VAR`; put multi-flag commands in a bash script.
-- **Memory:** watchman, left from Jest or Metro runs, can hold 2 GB; `watchman shutdown-server` frees it once no Metro is running.
-- **Launcher ANR:** a "Pixel Launcher isn't responding" dialog blocks every `agent-device` action, and closing and reopening the device restores the same state from the emulator's quick-boot snapshot. Use the MacBook's `Pixel_9_Pro` (device host "Macbook") instead, or cold-boot the AVD.
-
 ## Environment Variables
 
 - A variable set in the shell that starts Metro wins over `.env` and `.env.local`, but a dev Metro that sees a `.env` file change reloads it and overwrites the values it loaded itself. To point a dev bundle at another deployment, export the variable before starting Metro and leave the env files untouched while it runs.
