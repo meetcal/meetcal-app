@@ -5,12 +5,6 @@ export const athleteResultsStyles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  scrollView: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: 16,
-  },
   card: {
     borderRadius: 12,
     marginBottom: 16,

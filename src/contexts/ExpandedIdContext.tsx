@@ -37,14 +37,28 @@ export function ExpandedIdProvider({ children }: { children: React.ReactNode }) 
   );
 }
 
+function useExpandedStore(): ExpandedStore {
+  const store = useContext(ExpandedIdContext);
+  if (store === undefined) {
+    throw new Error('Expanded rows must be used within an ExpandedIdProvider');
+  }
+  return store;
+}
+
+export function useExpandedId(): string | null {
+  const store = useExpandedStore();
+  return useSyncExternalStore(store.subscribe, store.get, store.get);
+}
+
+export function useSetExpandedId(): (id: string | null) => void {
+  return useExpandedStore().set;
+}
+
 export function useExpandedRow(key: string): {
   isExpanded: boolean;
   toggle: () => boolean;
 } {
-  const store = useContext(ExpandedIdContext);
-  if (store === undefined) {
-    throw new Error('useExpandedRow must be used within an ExpandedIdProvider');
-  }
+  const store = useExpandedStore();
   const isExpanded = useSyncExternalStore(
     store.subscribe,
     () => store.get() === key,

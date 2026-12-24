@@ -16,6 +16,8 @@ import {
   useSessionAthletesReadyLog,
 } from "@/hooks/useSessionAthleteBests";
 import { loadFailureCopy } from "@/lib/load-failure";
+import { PREMIUM_SIGN_IN_MESSAGE } from "@/lib/premium-access";
+import { startListAthleteKey } from "@/lib/start-list-utils";
 import {
   sortSessionAthletes,
   type SessionAthleteSortDirection,
@@ -26,23 +28,28 @@ import {
   sessionSortLabel,
   toSessionAthletesByPlatform,
 } from "@/lib/session-athletes-view";
-import { createSessionDetailsDeepLink, normalizeDeepLinkHref } from "@/utils/deepLinks";
+import { sessionDetailsReturnPath } from "@/utils/deepLinks";
 import { useRouter } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 
-const PREMIUM_SIGN_IN_MESSAGE = "Sign in to access premium features.";
+export interface SessionAthleteSelection {
+  selectedKey: string | null;
+  onSelect: (key: string) => void;
+}
 
 export default function SessionAthletes({
   sessionNumber,
   platform,
   meetId,
   athletesState,
+  selection = null,
 }: {
   sessionNumber: number;
   platform: string;
   meetId: MeetName;
   athletesState: UseMeetAthletesReturn;
+  selection?: SessionAthleteSelection | null;
 }) {
   const router = useRouter();
   const colors = useAppColors();
@@ -58,12 +65,7 @@ export default function SessionAthletes({
   const [sortDirection, setSortDirection] = useState<SessionAthleteSortDirection>("desc");
   const { requirePremium, requireAuth, access } = useRequirePremium();
   const isSubscribed = access === "granted";
-  const returnPath = useMemo(() => {
-    const href = normalizeDeepLinkHref(
-      createSessionDetailsDeepLink({ meet: meetId, sessionNumber, platform }),
-    );
-    return typeof href === "string" ? href : "/shared-screens/schedule-details";
-  }, [meetId, sessionNumber, platform]);
+  const returnPath = sessionDetailsReturnPath({ meet: meetId, sessionNumber, platform });
   const sessionKey = { meetId, sessionNumber, platform };
 
   useSessionAthletesReadyLog(sessionKey, isLoading, sessionAthletes.length);
@@ -176,18 +178,23 @@ export default function SessionAthletes({
     <SessionAthletesFrame colors={colors} sortControl={sortControl}>
       {Object.entries(sortedAthletes).map(([platformKey, platformAthletes]) => (
         <View key={platformKey}>
-          {platformAthletes.map((athlete, index) => (
-            <SessionAthleteRow
-              key={athlete.name}
-              athlete={athlete}
-              bests={athleteBests[athlete.name]}
-              isSubscribed={isSubscribed}
-              isLast={index === platformAthletes.length - 1}
-              colors={colors}
-              onUnlockBests={handleUnlockBests}
-              onSeeAllResults={handleSeeAllResults}
-            />
-          ))}
+          {platformAthletes.map((athlete, index) => {
+            const athleteKey = startListAthleteKey(athlete);
+            return (
+              <SessionAthleteRow
+                key={athleteKey}
+                athlete={athlete}
+                bests={athleteBests[athlete.name]}
+                isSubscribed={isSubscribed}
+                isLast={index === platformAthletes.length - 1}
+                isSelected={selection?.selectedKey === athleteKey}
+                colors={colors}
+                onSelect={selection ? () => selection.onSelect(athleteKey) : null}
+                onUnlockBests={handleUnlockBests}
+                onSeeAllResults={handleSeeAllResults}
+              />
+            );
+          })}
         </View>
       ))}
     </SessionAthletesFrame>

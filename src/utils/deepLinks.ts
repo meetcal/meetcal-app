@@ -142,6 +142,15 @@ export function normalizeDeepLinkHref(value: string): Href | null {
   }
 }
 
+export function sessionDetailsReturnPath(session: {
+  meet: string;
+  sessionNumber: number;
+  platform: string;
+}): string {
+  const href = normalizeDeepLinkHref(createSessionDetailsDeepLink(session));
+  return typeof href === "string" ? href : "/shared-screens/schedule-details";
+}
+
 export function deepLinkOpensPath(url: string, pathname: string): boolean {
   const href = normalizeDeepLinkHref(url);
   if (typeof href !== "string") return false;

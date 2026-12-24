@@ -67,6 +67,16 @@ jest.mock("@shopify/flash-list", () => ({
   FlashList: (props: FlashListProps) => mockFlashList(props),
 }));
 jest.mock("@/components/start-list/AthleteItem", () => ({ AthleteItem: () => null }));
+type AthletePaneProps = { athlete: LiftResult; session: { onPress: () => void } | null };
+const mockAthletePane = jest.fn((_props: AthletePaneProps) => null);
+jest.mock("@/components/athlete-pane/AthletePane", () => ({
+  AthletePane: (props: AthletePaneProps) => mockAthletePane(props),
+}));
+const mockWindow = { width: 393 };
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({ width: mockWindow.width, height: 662, scale: 3, fontScale: 1 }),
+}));
 jest.mock("@/components/start-list/StartListSkeleton", () => ({
   StartListSkeleton: () => null,
 }));
@@ -218,6 +228,7 @@ beforeEach(() => {
   jest.mocked(getLastYearBestsBatch).mockResolvedValue({});
   mockMeet.selectedMeet = "Meet A";
   mockSubscription.isSubscribed = true;
+  mockWindow.width = 393;
   mockRequireAuth.mockImplementation(() => true);
   jest.mocked(getMeetData).mockImplementation(async (meet: string) => ({
     athletes: ROSTERS[meet] ?? [],
@@ -589,6 +600,51 @@ describe("Start List best-lift sort after a lapse", () => {
     act(() => tree.update(<StartListScreen />));
     expect(pill("sort").value).toBe("");
     expect(shownNames()).toEqual(["Alex Moore", "Jane Doe", "John Smith"]);
+  });
+});
+
+describe("Start List beside an athlete pane", () => {
+  const paneAthlete = () => lastCall(mockAthletePane).athlete.name;
+  const rowFor = (name: string) => {
+    const { data, renderItem } = lastCall(mockFlashList);
+    const index = data.findIndex((athlete) => athlete.name === name);
+    return renderItem({ item: itemAt(data, index), index });
+  };
+  const resize = async (width: number) => {
+    mockWindow.width = width;
+    act(() => tree.update(<StartListScreen />));
+    await flush();
+  };
+
+  it("shows no pane on a phone", async () => {
+    await mount();
+    expect(mockAthletePane).not.toHaveBeenCalled();
+    expect(rowFor("Jane Doe").type).toHaveProperty("name", "AthleteItem");
+  });
+
+  it("opens on the first athlete and drops one the search no longer matches", async () => {
+    mockWindow.width = 857;
+    await mount();
+    expect(paneAthlete()).toBe("Alex Moore");
+
+    search("jane");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    });
+    expect(paneAthlete()).toBe("Jane Doe");
+  });
+
+  it("scrolls to the selected athlete when the phone unfolds or folds", async () => {
+    mockWindow.width = 857;
+    await mount();
+    const scrollToIndex = jest.fn(async (_params: { index: number }) => {});
+    const { ref } = lastCall(mockFlashList);
+    if (ref) ref.current = { scrollToIndex };
+    await resize(393);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    });
+    expect(itemAt(scrollToIndex.mock.calls, 0)[0]).toMatchObject({ index: 0 });
   });
 });
 

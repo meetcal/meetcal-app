@@ -7,7 +7,7 @@ import type { AthleteChoice } from "@/lib/athlete-results-load";
 import { getChevronIcon } from "@/lib/start-list-utils";
 import type { LifterChoice } from "@/data/types/athletes";
 import React from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 function resultsCount(count: number): string {
   return `${count} ${count === 1 ? "Result" : "Results"}`;
@@ -57,46 +57,39 @@ function ChoiceRow({
 export function LifterChoiceList({
   choice,
   colors,
-  bottomInset,
   onChooseLifter,
   onChooseOther,
 }: {
   choice: AthleteChoice;
   colors: AppColors;
-  bottomInset: number;
   onChooseLifter: (lifter: LifterChoice) => void;
   onChooseOther: () => void;
 }) {
   const hasOther = choice.otherResults > 0;
   return (
-    <ScrollView
-      style={styles.scrollView}
-      contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomInset + 20 }]}
-    >
-      <View style={[styles.card, { backgroundColor: colors.card, marginTop: 16 }]}>
-        {choice.lifters.map((lifter, index) => (
-          <ChoiceRow
-            key={lifter.id}
-            title={lifter.name}
-            label={lifter.label}
-            detail={lifterChoiceDetail(lifter)}
-            colors={colors}
-            isLast={!hasOther && index === choice.lifters.length - 1}
-            onPress={() => onChooseLifter(lifter)}
-          />
-        ))}
-        {hasOther ? (
-          <ChoiceRow
-            title="Other Results For This Name"
-            label=""
-            detail={resultsCount(choice.otherResults)}
-            colors={colors}
-            isLast
-            onPress={onChooseOther}
-          />
-        ) : null}
-      </View>
-    </ScrollView>
+    <View style={[styles.card, { backgroundColor: colors.card, marginTop: 16 }]}>
+      {choice.lifters.map((lifter, index) => (
+        <ChoiceRow
+          key={lifter.id}
+          title={lifter.name}
+          label={lifter.label}
+          detail={lifterChoiceDetail(lifter)}
+          colors={colors}
+          isLast={!hasOther && index === choice.lifters.length - 1}
+          onPress={() => onChooseLifter(lifter)}
+        />
+      ))}
+      {hasOther ? (
+        <ChoiceRow
+          title="Other Results For This Name"
+          label=""
+          detail={resultsCount(choice.otherResults)}
+          colors={colors}
+          isLast
+          onPress={onChooseOther}
+        />
+      ) : null}
+    </View>
   );
 }
 

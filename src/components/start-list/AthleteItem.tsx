@@ -3,21 +3,17 @@ import type { AthleteRequest } from "@/lib/api/results-api";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useExpandedRow } from "@/contexts/ExpandedIdContext";
 import type { MeetName } from "@/data/types/meet";
-import { getLastYearBests, type YearBests } from "@/lib/start-list-api";
+import { useLastYearBests } from "@/hooks/useLastYearBests";
 import {
-  athleteSessionLinkParams,
-  athleteSessionTimes,
-  formatSessionDisplayDate,
+  athleteSessionDateLabel,
+  athleteSessionHref,
   getChevronIcon,
+  kilogramsLabel,
   startListAthleteKey,
 } from "@/lib/start-list-utils";
-import { meetTimeZoneLabel, type MeetZone } from "@/utils/timezone";
+import type { MeetZone } from "@/utils/timezone";
 import { AthleteItemProps } from "@/types/start-list";
-import React, {
-  useCallback,
-  useEffect,
-  useState,
-} from "react";
+import React, { useCallback } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -55,66 +51,18 @@ export const AthleteItem = React.memo(function AthleteItem({
       setTimeout(() => onExpand(expandKey), 50);
     }
   }, [toggle, onExpand, expandKey]);
-  const [rowBests, setRowBests] = useState<{
-    name: string;
-    bests: YearBests | null;
-  } | null>(null);
-  const yearBests =
-    rowBests?.name === athlete.name ? rowBests.bests : null;
-  const loadingBests = yearBests === null;
+  const yearBests = useLastYearBests(athlete.name, isExpanded && isSubscribed === true);
 
   const colors = Colors[currentTheme];
 
-  useEffect(() => {
-    if (!isExpanded || isSubscribed !== true) return;
-    let cancelled = false;
-    const name = athlete.name;
-    const handle = requestIdleCallback(
-      () => {
-        if (cancelled) return;
-        setRowBests({ name, bests: null });
-        getLastYearBests(name)
-          .then((bests) => {
-            if (cancelled) return;
-            setRowBests({ name, bests });
-          })
-          .catch((err) => {
-            if (cancelled) return;
-            if (__DEV__)
-              console.warn("[AthleteItem] getLastYearBests failed", err);
-            setRowBests({
-              name,
-              bests: { bestSnatch: 0, bestCJ: 0, bestTotal: 0 },
-            });
-          });
-      },
-      { timeout: 500 },
-    );
-    return () => {
-      cancelled = true;
-      cancelIdleCallback(handle);
-    };
-  }, [isExpanded, isSubscribed, athlete.name]);
-
-  const sessionTimes = athlete.session
-    ? athleteSessionTimes(athlete, getSessionDetails)
+  const sessionDateLabel = isExpanded
+    ? athleteSessionDateLabel(athlete, getSessionDetails, meetZone)
     : null;
 
   const handleSessionPress = useCallback(() => {
-    const params = athleteSessionLinkParams(
-      athlete,
-      athleteSessionTimes(athlete, getSessionDetails),
-      validMeet,
-    );
-    if (!params) return;
-    router.push({ pathname: "/shared-screens/schedule-details", params });
+    const href = athleteSessionHref(athlete, getSessionDetails, validMeet);
+    if (href) router.push(href);
   }, [athlete, getSessionDetails, router, validMeet]);
-
-  const formatSessionTime = (time: string | undefined | null) => {
-    if (!time || !validMeet) return "TBD";
-    const label = meetTimeZoneLabel(meetZone, sessionTimes?.date);
-    return label ? `${time} ${label}` : time;
-  };
 
   const handleSeeAllResults = useCallback(() => {
     onSeeAllResults({ name: athlete.name, membership: athlete.memberId });
@@ -177,31 +125,14 @@ export const AthleteItem = React.memo(function AthleteItem({
                   />
                 </View>
               </Pressable>
-              {(athlete.session.displayDate != null ||
-                getSessionDetails(athlete.session.number)) && (
+              {sessionDateLabel ? (
                 <View style={styles.detailRow}>
-                  <ThemedText
-                    style={[
-                      styles.detailLabel,
-                      { color: colors.secondaryText },
-                    ]}
-                  >
+                  <ThemedText style={[styles.detailLabel, { color: colors.secondaryText }]}>
                     Date & Time:
                   </ThemedText>
-                  <ThemedText style={styles.detailValue}>
-                    {formatSessionDisplayDate(
-                      athlete.session.displayDate ??
-                        getSessionDetails(athlete.session.number)?.displayDate,
-                      athlete.session.date ??
-                        getSessionDetails(athlete.session.number)?.date,
-                    )}
-{" "}
-                    •
-{" "}
-                    {formatSessionTime(sessionTimes?.startTime)}
-                  </ThemedText>
+                  <ThemedText style={styles.detailValue}>{sessionDateLabel}</ThemedText>
                 </View>
-              )}
+              ) : null}
             </>
           )}
           <View style={[styles.detailRow, styles.wrappingDetailRow]}>
@@ -257,7 +188,7 @@ export const AthleteItem = React.memo(function AthleteItem({
                 Bests From The Last Year
               </ThemedText>
               <View style={styles.statsRow}>
-                {loadingBests ? (
+                {yearBests === null ? (
                   <ActivityIndicator
                     size="small"
                     color={colors.secondaryText}
@@ -274,9 +205,7 @@ export const AthleteItem = React.memo(function AthleteItem({
                         Snatch
                       </ThemedText>
                       <ThemedText style={styles.statValue}>
-                        {yearBests.bestSnatch > 0
-                          ? `${yearBests.bestSnatch}kg`
-                          : "—"}
+                        {kilogramsLabel(yearBests.bestSnatch)}
                       </ThemedText>
                     </View>
                     <View style={styles.statItem}>
@@ -289,7 +218,7 @@ export const AthleteItem = React.memo(function AthleteItem({
                         CJ
                       </ThemedText>
                       <ThemedText style={styles.statValue}>
-                        {yearBests.bestCJ > 0 ? `${yearBests.bestCJ}kg` : "—"}
+                        {kilogramsLabel(yearBests.bestCJ)}
                       </ThemedText>
                     </View>
                     <View style={styles.statItem}>
@@ -302,9 +231,7 @@ export const AthleteItem = React.memo(function AthleteItem({
                         Total
                       </ThemedText>
                       <ThemedText style={styles.statValue}>
-                        {yearBests.bestTotal > 0
-                          ? `${yearBests.bestTotal}kg`
-                          : "—"}
+                        {kilogramsLabel(yearBests.bestTotal)}
                       </ThemedText>
                     </View>
                   </>

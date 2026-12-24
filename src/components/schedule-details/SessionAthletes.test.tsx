@@ -8,11 +8,12 @@ import type { UseMeetAthletesReturn } from "@/hooks/useMeetAthletes";
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => [false, jest.fn()] }));
+let mockAccess = "denied";
 jest.mock("@/hooks/useRequirePremium", () => ({
   useRequirePremium: () => ({
     requirePremium: jest.fn(),
     requireAuth: jest.fn(),
-    access: "denied",
+    access: mockAccess,
   }),
 }));
 jest.mock("@/components/schedule-details/sessionSort/SessionSortControl", () => () => null);
@@ -91,5 +92,39 @@ describe("SessionAthletes card", () => {
     expect(JSON.stringify(tree.toJSON())).toContain("Jane Lifter");
     expect(tree.root.findAllByProps({ testID: "session-athletes-empty" })).toHaveLength(0);
     act(() => tree.unmount());
+  });
+
+  it("opens results from a row's link on a phone, and by selecting the row beside a pane", async () => {
+    mockAccess = "granted";
+    const athlete = {
+      memberId: "1", name: "Jane Lifter", age: 25, club: "Club", gender: "Women",
+      weightClass: "71kg", entryTotal: 200, adaptive: false,
+    } as LiftResult;
+    const athletesState = state({ athletes: [athlete] });
+    const phone = await render(athletesState);
+    expect(JSON.stringify(phone.toJSON())).toContain("See All Meet Results");
+    act(() => phone.unmount());
+
+    const onSelect = jest.fn();
+    let split!: ReactTestRenderer;
+    await act(async () => {
+      split = create(
+        <SessionAthletes
+          sessionNumber={4}
+          platform="Red"
+          meetId="Test Meet"
+          athletesState={athletesState}
+          selection={{ selectedKey: null, onSelect }}
+        />,
+      );
+    });
+    expect(JSON.stringify(split.toJSON())).not.toContain("See All Meet Results");
+    const [row] = split.root.findAllByProps({ testID: "session-athlete-row" });
+    act(() => {
+      row?.props.onPress();
+    });
+    expect(onSelect).toHaveBeenCalledWith("1_Jane Lifter");
+    act(() => split.unmount());
+    mockAccess = "denied";
   });
 });

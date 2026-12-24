@@ -8,6 +8,8 @@ import type { Schedule } from '@/types/schedule';
 import type { SessionDetails } from '@/types/start-list';
 import { meetCalendarDateAnchor } from '@/utils/dateTime';
 import { resolveWeighInTime } from '@/utils/time';
+import { meetTimeZoneLabel, type MeetZone } from '@/utils/timezone';
+import type { Href } from 'expo-router';
 
 const WEIGHT_CLASS_NAN_SENTINEL = Infinity;
 
@@ -159,6 +161,26 @@ export function parseWeightClasses(weightClass: string): string[] {
     }
   });
   return Array.from(weightClasses);
+}
+
+export function athleteWeightClassLabel(athlete: Pick<LiftResult, 'weightClass'>): string {
+  return parseWeightClasses(athlete.weightClass).join(' / ') || athlete.weightClass;
+}
+
+export function kilogramsLabel(value: number): string {
+  return value > 0 ? `${value}kg` : '—';
+}
+
+export function athleteSummaryLine(
+  athlete: Pick<LiftResult, 'weightClass' | 'age' | 'club'>,
+): string {
+  return [
+    athleteWeightClassLabel(athlete),
+    athlete.age > 0 ? `Age ${athlete.age}` : '',
+    athlete.club,
+  ]
+    .filter(Boolean)
+    .join(' • ');
 }
 
 export type AthleteSortOption =
@@ -458,4 +480,35 @@ export function athleteSessionLinkParams(
   if (times?.startTime) params.startTime = times.startTime;
   if (times?.weighInTime) params.weighInTime = times.weighInTime;
   return params;
+}
+
+export function athleteSessionHref(
+  athlete: LiftResult,
+  getSessionDetails: (sessionNumber: number) => SessionDetails | null,
+  meet: string | null,
+): Href | null {
+  const times = athleteSessionTimes(athlete, getSessionDetails);
+  const params = athleteSessionLinkParams(athlete, times, meet);
+  return params ? { pathname: '/shared-screens/schedule-details', params } : null;
+}
+
+export function athleteSessionDateLabel(
+  athlete: LiftResult,
+  getSessionDetails: (sessionNumber: number) => SessionDetails | null,
+  meetZone: MeetZone | null,
+): string | null {
+  const session = athlete.session;
+  if (!session) return null;
+  const details = getSessionDetails(session.number);
+  if (session.displayDate == null && !details) return null;
+  const date = formatSessionDisplayDate(
+    session.displayDate ?? details?.displayDate,
+    session.date ?? details?.date,
+  );
+  const times = athleteSessionTimes(athlete, getSessionDetails);
+  const zoneLabel = meetTimeZoneLabel(meetZone, times?.date);
+  const time = times?.startTime
+    ? [times.startTime, zoneLabel].filter(Boolean).join(' ')
+    : 'TBD';
+  return [date, time].filter(Boolean).join(' • ');
 }

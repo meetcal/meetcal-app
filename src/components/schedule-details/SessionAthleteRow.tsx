@@ -1,13 +1,13 @@
 import type { AthleteRequest } from "@/lib/api/results-api";
 import { sessionAthletesStyles as styles } from "@/components/schedule-details/sessionAthletesStyles";
 import { IconSymbol } from "@/components/ui/IconSymbol";
+import { PremiumUnlockBadge } from "@/components/ui/PremiumUnlockBadge";
 import { ThemedText } from "@/components/ui/ThemedText";
 import type { AthleteBests } from "@/data/types/athletes";
 import type { AppColors } from "@/hooks/useAppColors";
 import type { SessionAthlete } from "@/types/schedule-details";
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { Palette } from "@/constants/Palette";
 
 function BestStat({
   label,
@@ -42,11 +42,7 @@ function LockedBests({ onPress, colors }: { onPress: () => void; colors: AppColo
         <ThemedText style={labelStyle}>Best CJ</ThemedText>
         <ThemedText style={labelStyle}>Best Total</ThemedText>
       </View>
-      <View style={styles.premiumUnlockBadge}>
-        <IconSymbol name="lock" size={11} color={Palette.white} />
-        <ThemedText style={styles.premiumUnlockText}>Unlock with Premium</ThemedText>
-        <IconSymbol name="chevron.right" size={11} color={Palette.white} />
-      </View>
+      <PremiumUnlockBadge />
     </Pressable>
   );
 }
@@ -56,7 +52,9 @@ export function SessionAthleteRow({
   bests,
   isSubscribed,
   isLast,
+  isSelected,
   colors,
+  onSelect,
   onUnlockBests,
   onSeeAllResults,
 }: {
@@ -64,14 +62,24 @@ export function SessionAthleteRow({
   bests: AthleteBests | undefined;
   isSubscribed: boolean;
   isLast: boolean;
+  isSelected: boolean;
   colors: AppColors;
+  onSelect: (() => void) | null;
   onUnlockBests: () => void;
   onSeeAllResults: (request: AthleteRequest) => void;
 }) {
   return (
-    <View
-      style={[
+    <Pressable
+      testID="session-athlete-row"
+      disabled={onSelect === null}
+      onPress={onSelect ?? undefined}
+      accessible={onSelect !== null}
+      accessibilityRole={onSelect ? "button" : undefined}
+      accessibilityState={onSelect ? { selected: isSelected } : undefined}
+      style={({ pressed }) => [
         styles.athleteSection,
+        pressed && { backgroundColor: colors.pressed },
+        isSelected && { backgroundColor: colors.selectedRow },
         !isLast && {
           borderBottomWidth: StyleSheet.hairlineWidth,
           borderBottomColor: colors.border,
@@ -106,7 +114,7 @@ export function SessionAthleteRow({
         )}
       </View>
 
-      {isSubscribed ? (
+      {isSubscribed && onSelect === null ? (
         <Pressable
           style={({ pressed }) => [styles.meetResultsButton, pressed && { opacity: 0.8 }]}
           onPress={() => onSeeAllResults({ name: athlete.name, membership: athlete.memberId })}
@@ -115,6 +123,6 @@ export function SessionAthleteRow({
           <IconSymbol name="chevron.right" size={13} color={colors.link} />
         </Pressable>
       ) : null}
-    </View>
+    </Pressable>
   );
 }

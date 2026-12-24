@@ -1,0 +1,211 @@
+import { AthletePane } from "@/components/athlete-pane/AthletePane";
+import type { AthleteLookup, AthleteMeetResult } from "@/data/types/athletes";
+import type { AthleteRequest } from "@/lib/api/results-api";
+import type { PremiumAccess } from "@/lib/premium-access";
+import React from "react";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+
+let mockAccess: PremiumAccess = "granted";
+const mockRequirePremium = jest.fn((_options: { feature: string; returnPath: string }) => false);
+const mockRecheck = jest.fn();
+const mockFetch = jest.fn<Promise<AthleteLookup>, [AthleteRequest]>();
+const mockBests = jest.fn(async (_name: string) => ({ bestSnatch: 101, bestCJ: 125, bestTotal: 226 }));
+
+jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "dark" }) }));
+jest.mock("@/contexts/SubscriptionContext", () => ({
+  useSubscription: () => ({ recheckSubscription: mockRecheck }),
+}));
+jest.mock("@/hooks/useRequirePremium", () => ({
+  useRequirePremium: () => ({ access: mockAccess, requirePremium: mockRequirePremium }),
+}));
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => [false, jest.fn()] }));
+jest.mock("@/hooks/useRetryOnReconnect", () => ({ useRetryOnReconnect: jest.fn() }));
+jest.mock("@/lib/start-list-api", () => ({ getLastYearBests: (name: string) => mockBests(name) }));
+jest.mock("@/lib/database/queries", () => ({
+  fetchAthleteResults: (request: AthleteRequest) => mockFetch(request),
+}));
+jest.mock("@/lib/database/athlete-history-store", () => ({
+  getAllCachedLiftingResultsForAthlete: jest.fn(async () => []),
+}));
+jest.mock("@/lib/database/browsed-athlete-results", () => ({
+  readBrowsedAthleteResults: jest.fn(async () => null),
+  saveBrowsedAthleteResults: jest.fn(async () => {}),
+}));
+jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
+jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
+jest.mock("@/components/athlete-results/RateBar", () => ({ RateBar: () => null }));
+jest.mock("react-native-reanimated", () => ({
+  __esModule: true,
+  default: { View: jest.requireActual("react-native").View },
+  FadeIn: { duration: () => ({}) },
+}));
+jest.mock("@shopify/flash-list", () => {
+  const { View } = jest.requireActual("react-native");
+  return {
+    FlashList: (props: {
+      data: unknown[];
+      ListHeaderComponent: React.ReactNode;
+      renderItem: (info: { item: unknown; index: number }) => React.ReactNode;
+    }) => (
+      <View>
+        {props.ListHeaderComponent}
+        {props.data.map((item, index) => (
+          <View key={index}>{props.renderItem({ item, index })}</View>
+        ))}
+      </View>
+    ),
+  };
+});
+
+const ABIGAIL = {
+  memberId: "7",
+  name: "Abigail Cooper",
+  age: 24,
+  club: "Fourteen Forty Collective",
+  entryTotal: 220,
+  weightClass: "69",
+};
+const row = (name: string, meet: string): AthleteMeetResult => ({
+  event_id: meet,
+  meet,
+  date: "2026-06-21",
+  name,
+  age: "Open 69kg",
+  body_weight: 68,
+  snatch1: 96,
+  snatch2: 99,
+  snatch3: 101,
+  snatch_best: 101,
+  cj1: 120,
+  cj2: 125,
+  cj3: -128,
+  cj_best: 125,
+  total: 226,
+});
+const resultsFor = (name: string, meet: string): AthleteLookup => ({
+  kind: "results",
+  lifter: null,
+  rows: [row(name, meet)],
+  prs: { snatch: 0, cj: 0, total: 0 },
+});
+
+let tree: ReactTestRenderer;
+const element = (overrides: Partial<React.ComponentProps<typeof AthletePane>> = {}) => (
+  <AthletePane
+    athlete={ABIGAIL}
+    session={null}
+    returnPath="/back"
+    bottomInset={0}
+    {...overrides}
+  />
+);
+const settle = async (update: () => void) => {
+  await act(async () => {
+    update();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  });
+};
+const text = () => JSON.stringify(tree.toJSON());
+const press = (label: string) =>
+  settle(() => {
+    const pressable = tree.root
+      .findAll((node) => typeof node.props.onPress === "function")
+      .filter((node) => node.findAll((child) => child.props.children === label).length > 0)
+      .at(-1);
+    if (!pressable) throw new Error(`nothing to press for ${label}`);
+    pressable.props.onPress();
+  });
+
+beforeAll(() => {
+  globalThis.requestIdleCallback ??= ((run: () => void) => setTimeout(run, 0)) as never;
+  globalThis.cancelIdleCallback ??= ((handle: number) => clearTimeout(handle)) as never;
+});
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockAccess = "granted";
+  mockFetch.mockImplementation(async (request) => resultsFor(request.name, `${request.name} Open`));
+});
+afterEach(() => act(() => tree.unmount()));
+
+describe("AthletePane", () => {
+  it("shows a subscriber the entry, the bests, the success rates and the meets", async () => {
+    await settle(() => {
+      tree = create(element());
+    });
+    expect(mockFetch).toHaveBeenCalledWith({ name: "Abigail Cooper", membership: "7" });
+    for (const shown of ["69kg", "220kg", "226kg", "Success Rates", "Abigail Cooper Open", "PR"]) {
+      expect(text()).toContain(shown);
+    }
+  });
+
+  it("replaces the previous athlete's meets when another is selected", async () => {
+    await settle(() => {
+      tree = create(element());
+    });
+    await settle(() => tree.update(element({ athlete: { ...ABIGAIL, memberId: "8", name: "Ada Smith" } })));
+    expect(text()).toContain("Ada Smith Open");
+    expect(text()).not.toContain("Abigail Cooper");
+  });
+
+  it("reads no premium data for a free user and offers to unlock it", async () => {
+    mockAccess = "denied";
+    await settle(() => {
+      tree = create(element());
+    });
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(mockBests).not.toHaveBeenCalled();
+    expect(text()).toContain("220kg");
+
+    await press("Unlock with Premium");
+    expect(mockRequirePremium).toHaveBeenCalledWith(
+      expect.objectContaining({ feature: "athlete-results", returnPath: "/back" }),
+    );
+  });
+
+  it("does not offer the paywall while the subscription is unknown", async () => {
+    mockAccess = "unknown";
+    await settle(() => {
+      tree = create(element());
+    });
+    expect(text()).toContain("Can't confirm your subscription");
+    expect(text()).not.toContain("Unlock with Premium");
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("picks between lifters who share a name in place, and can go back to the choice", async () => {
+    mockFetch.mockImplementation(async (request) =>
+      request.lifter
+        ? resultsFor(request.name, `Lifter ${request.lifter} Open`)
+        : {
+            kind: "choose",
+            name: request.name,
+            otherResults: 0,
+            lifters: [
+              { id: "a", name: "Abigail Cooper", label: "Texas", results: 3, latestDate: "2026-01-02" },
+              { id: "b", name: "Abigail Cooper", label: "Ohio", results: 1, latestDate: "2025-01-02" },
+            ],
+          },
+    );
+    await settle(() => {
+      tree = create(element());
+    });
+    await press("Ohio");
+    expect(text()).toContain("Lifter b Open");
+
+    await press("Choose Another Lifter");
+    expect(text()).toContain("Texas");
+    expect(text()).not.toContain("Lifter b Open");
+  });
+
+  it("opens the athlete's session", async () => {
+    const onPress = jest.fn();
+    await settle(() => {
+      tree = create(
+        element({ session: { label: "Session 14 • Red", dateLabel: "Sat, Jun 20 • 9:00 AM EDT", onPress } }),
+      );
+    });
+    expect(text()).toContain("Sat, Jun 20 • 9:00 AM EDT");
+    await press("Session 14 • Red");
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+});
