@@ -1,23 +1,18 @@
+import { usableWidth, type WindowSpan } from "@/lib/window-span";
+
 const WRAPPED_BACK_ZONE = 0.3;
 const WRAPPED_NEXT_ZONE = 0.7;
 
-export type WrappedTapZoneInput = {
-  pageX: number;
-  windowWidth: number;
-  insetLeft: number;
-  insetRight: number;
-};
+export type WrappedTapZoneInput = WindowSpan & { pageX: number };
 
 export function wrappedTapDirection({
   pageX,
-  windowWidth,
-  insetLeft,
-  insetRight,
+  ...span
 }: WrappedTapZoneInput): -1 | 0 | 1 {
-  const usableWidth = windowWidth - insetLeft - insetRight;
-  if (!(usableWidth > 0) || !Number.isFinite(pageX)) return 0;
-  const x = pageX - insetLeft;
-  if (x < usableWidth * WRAPPED_BACK_ZONE) return -1;
-  if (x > usableWidth * WRAPPED_NEXT_ZONE) return 1;
+  const width = usableWidth(span);
+  if (!(width > 0) || !Number.isFinite(pageX)) return 0;
+  const x = pageX - span.insetLeft;
+  if (x < width * WRAPPED_BACK_ZONE) return -1;
+  if (x > width * WRAPPED_NEXT_ZONE) return 1;
   return 0;
 }

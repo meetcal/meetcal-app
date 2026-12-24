@@ -170,6 +170,15 @@ export default function StartListScreen() {
     }, 100);
   }, []);
 
+  const scrollToSelectionAfterFold = useCallback(
+    (selectedKey: string) => {
+      const [first] = shownAthletesRef.current;
+      if (first && startListAthleteKey(first) === selectedKey) return;
+      handleItemExpand(selectedKey);
+    },
+    [handleItemExpand],
+  );
+
   const renderListItem = useCallback(
     ({ item }: { item: LiftResult }) =>
       showsPane ? (
@@ -399,7 +408,7 @@ export default function StartListScreen() {
       key={selectedMeet}
     >
       <ExpandedIdProvider>
-        <KeepSelectionInView showsPane={showsPane} onLayoutChange={handleItemExpand} />
+        <KeepSelectionInView showsPane={showsPane} onLayoutChange={scrollToSelectionAfterFold} />
         <AthleteSplitView
           layout={paneLayout}
           pane={

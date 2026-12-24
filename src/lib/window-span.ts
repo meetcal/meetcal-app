@@ -5,5 +5,5 @@ export interface WindowSpan {
 }
 
 export function usableWidth({ windowWidth, insetLeft, insetRight }: WindowSpan): number {
-  return Math.max(1, windowWidth - insetLeft - insetRight);
+  return Math.max(0, windowWidth - insetLeft - insetRight);
 }

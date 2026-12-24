@@ -167,10 +167,6 @@ export function athleteWeightClassLabel(athlete: Pick<LiftResult, 'weightClass'>
   return parseWeightClasses(athlete.weightClass).join(' / ') || athlete.weightClass;
 }
 
-export function kilogramsLabel(value: number): string {
-  return value > 0 ? `${value}kg` : '—';
-}
-
 export function athleteSummaryLine(
   athlete: Pick<LiftResult, 'weightClass' | 'age' | 'club'>,
 ): string {
@@ -474,6 +470,7 @@ export function athleteSessionLinkParams(
     platform: session.platform,
     athleteName: athlete.name,
   };
+  if (athlete.memberId) params.athleteMemberId = athlete.memberId;
   if (athlete.weightClass) params.weightClass = athlete.weightClass;
   if (meet) params.meet = meet;
   if (times?.date) params.date = times.date;

@@ -24,7 +24,7 @@ function useWindowSpan(): WindowSpan {
 }
 
 export function useUsableWidth(): number {
-  return usableWidth(useWindowSpan());
+  return Math.max(1, usableWidth(useWindowSpan()));
 }
 
 export function useAthletePaneLayout(): AthletePaneLayout {

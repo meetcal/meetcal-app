@@ -19,7 +19,7 @@ import React, { useCallback, useMemo, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useAthletePaneLayout, useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 import { useShownAthlete } from "@/hooks/useShownAthlete";
-import { toSessionAthletesByPlatform } from "@/lib/session-athletes-view";
+import { findLinkedAthlete, toSessionAthletesByPlatform } from "@/lib/session-athletes-view";
 import { sessionDetailsReturnPath } from "@/utils/deepLinks";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -42,6 +42,7 @@ export default function SessionDetailsScreen() {
     weighInTime?: string;
     date?: string;
     athleteName?: string;
+    athleteMemberId?: string;
     meet?: MeetName;
   }>();
 
@@ -76,12 +77,15 @@ export default function SessionDetailsScreen() {
     () => toSessionAthletesByPlatform(params.platform, sessionAthletes)[params.platform] ?? [],
     [params.platform, sessionAthletes],
   );
-  const shownAthlete = useShownAthlete({
+  const { athlete: shownAthlete, isAutomatic } = useShownAthlete({
     athletes: listedAthletes,
     selectedKey,
     onSelect: setSelectedKey,
     fallback:
-      listedAthletes.find((athlete) => athlete.name === params.athleteName) ??
+      findLinkedAthlete(listedAthletes, {
+        name: params.athleteName,
+        memberId: rawParams.athleteMemberId,
+      }) ??
       listedAthletes[0] ??
       null,
   });
@@ -138,6 +142,7 @@ export default function SessionDetailsScreen() {
           shownAthlete ? (
             <AthletePane
               athlete={shownAthlete}
+              isAutomatic={isAutomatic && params.athleteName === undefined}
               session={null}
               returnPath={sessionDetailsReturnPath({
                 meet: params.meet,

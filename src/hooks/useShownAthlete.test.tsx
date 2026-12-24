@@ -10,12 +10,13 @@ const CARA = { memberId: "3", name: "Cara" };
 let selectedKey: string | null = null;
 let select: (key: string | null) => void = () => {};
 let shown: Athlete | null = null;
+let isAutomatic = false;
 
 function Probe({ athletes, fallback }: { athletes: Athlete[]; fallback?: Athlete }) {
   const [key, setKey] = useState<string | null>(null);
   selectedKey = key;
   select = setKey;
-  shown = useShownAthlete({ athletes, selectedKey: key, onSelect: setKey, fallback });
+  ({ athlete: shown, isAutomatic } = useShownAthlete({ athletes, selectedKey: key, onSelect: setKey, fallback }));
   return null;
 }
 
@@ -36,6 +37,17 @@ afterEach(() => {
 });
 
 describe("useShownAthlete", () => {
+  it("tells a tapped athlete from one the list chose", () => {
+    show([ANNA, BETH]);
+    expect(isAutomatic).toBe(true);
+    act(() => select("2_Beth"));
+    expect(isAutomatic).toBe(false);
+    show([ANNA]);
+    wait(ATHLETE_FALLBACK_DELAY_MS);
+    expect(shown).toBe(ANNA);
+    expect(isAutomatic).toBe(true);
+  });
+
   it("selects the first athlete at once when nothing was selected", () => {
     show([ANNA, BETH]);
     expect(shown).toBe(ANNA);

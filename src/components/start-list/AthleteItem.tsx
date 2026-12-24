@@ -4,11 +4,11 @@ import { ThemedText } from "@/components/ui/ThemedText";
 import { useExpandedRow } from "@/contexts/ExpandedIdContext";
 import type { MeetName } from "@/data/types/meet";
 import { useLastYearBests } from "@/hooks/useLastYearBests";
+import { formatReferenceKg } from "@/lib/reference-values";
 import {
   athleteSessionDateLabel,
   athleteSessionHref,
   getChevronIcon,
-  kilogramsLabel,
   startListAthleteKey,
 } from "@/lib/start-list-utils";
 import type { MeetZone } from "@/utils/timezone";
@@ -205,7 +205,7 @@ export const AthleteItem = React.memo(function AthleteItem({
                         Snatch
                       </ThemedText>
                       <ThemedText style={styles.statValue}>
-                        {kilogramsLabel(yearBests.bestSnatch)}
+                        {formatReferenceKg(yearBests.bestSnatch)}
                       </ThemedText>
                     </View>
                     <View style={styles.statItem}>
@@ -218,7 +218,7 @@ export const AthleteItem = React.memo(function AthleteItem({
                         CJ
                       </ThemedText>
                       <ThemedText style={styles.statValue}>
-                        {kilogramsLabel(yearBests.bestCJ)}
+                        {formatReferenceKg(yearBests.bestCJ)}
                       </ThemedText>
                     </View>
                     <View style={styles.statItem}>
@@ -231,7 +231,7 @@ export const AthleteItem = React.memo(function AthleteItem({
                         Total
                       </ThemedText>
                       <ThemedText style={styles.statValue}>
-                        {kilogramsLabel(yearBests.bestTotal)}
+                        {formatReferenceKg(yearBests.bestTotal)}
                       </ThemedText>
                     </View>
                   </>

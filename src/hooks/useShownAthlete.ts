@@ -15,11 +15,12 @@ export function useShownAthlete<Athlete extends KeyedAthlete>({
   selectedKey: string | null;
   onSelect: (key: string) => void;
   fallback?: Athlete | null;
-}): Athlete | null {
+}): { athlete: Athlete | null; isAutomatic: boolean } {
   const listed =
     selectedKey === null
       ? undefined
       : athletes.find((athlete) => startListAthleteKey(athlete) === selectedKey);
+  const [automaticKey, setAutomaticKey] = useState<string | null>(null);
   const [lastListed, setLastListed] = useState<Athlete | null>(null);
   if (listed && listed !== lastListed) setLastListed(listed);
 
@@ -27,14 +28,21 @@ export function useShownAthlete<Athlete extends KeyedAthlete>({
   const hasShownAnAthlete = lastListed !== null;
   useEffect(() => {
     if (fallbackKey === null) return;
-    if (!hasShownAnAthlete) {
+    const selectFallback = () => {
+      setAutomaticKey(fallbackKey);
       onSelect(fallbackKey);
+    };
+    if (!hasShownAnAthlete) {
+      selectFallback();
       return;
     }
-    const timer = setTimeout(() => onSelect(fallbackKey), ATHLETE_FALLBACK_DELAY_MS);
+    const timer = setTimeout(selectFallback, ATHLETE_FALLBACK_DELAY_MS);
     return () => clearTimeout(timer);
   }, [fallbackKey, hasShownAnAthlete, onSelect]);
 
-  if (athletes.length === 0) return null;
-  return listed ?? lastListed ?? fallback;
+  if (athletes.length === 0) return { athlete: null, isAutomatic: true };
+  return {
+    athlete: listed ?? lastListed ?? fallback,
+    isAutomatic: selectedKey === null || selectedKey === automaticKey,
+  };
 }

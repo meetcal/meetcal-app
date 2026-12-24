@@ -4,7 +4,8 @@ import { ThemedText } from "@/components/ui/ThemedText";
 import type { AppColors } from "@/hooks/useAppColors";
 import type { PremiumAccess } from "@/lib/premium-access";
 import type { YearBests } from "@/lib/start-list-api";
-import { athleteWeightClassLabel, kilogramsLabel } from "@/lib/start-list-utils";
+import { formatReferenceKg, MISSING_REFERENCE_VALUE } from "@/lib/reference-values";
+import { athleteWeightClassLabel } from "@/lib/start-list-utils";
 import type { SessionAthlete } from "@/types/schedule-details";
 import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
@@ -78,9 +79,9 @@ function PremiumBests({
         Bests From The Last Year
       </ThemedText>
       <View style={styles.row}>
-        <Fact label="Snatch" value={kilogramsLabel(bests.bestSnatch)} colors={colors} />
-        <Fact label="CJ" value={kilogramsLabel(bests.bestCJ)} colors={colors} />
-        <Fact label="Total" value={kilogramsLabel(bests.bestTotal)} colors={colors} />
+        <Fact label="Snatch" value={formatReferenceKg(bests.bestSnatch)} colors={colors} />
+        <Fact label="CJ" value={formatReferenceKg(bests.bestCJ)} colors={colors} />
+        <Fact label="Total" value={formatReferenceKg(bests.bestTotal)} colors={colors} />
       </View>
     </>
   );
@@ -105,23 +106,23 @@ export function AthleteFactsCard({
     <View style={[styles.card, { backgroundColor: colors.card }]}>
       <View style={styles.facts}>
         <View style={styles.row}>
-          <Fact label="Club" value={athlete.club || "—"} colors={colors} />
+          <Fact label="Club" value={athlete.club || MISSING_REFERENCE_VALUE} colors={colors} />
           {session ? <SessionFact session={session} colors={colors} /> : null}
         </View>
         <View style={styles.row}>
           <Fact
             label="Weight Class"
-            value={athleteWeightClassLabel(athlete) || "—"}
+            value={athleteWeightClassLabel(athlete) || MISSING_REFERENCE_VALUE}
             colors={colors}
           />
           <Fact
             label="Age"
-            value={athlete.age > 0 ? String(athlete.age) : "—"}
+            value={athlete.age > 0 ? String(athlete.age) : MISSING_REFERENCE_VALUE}
             colors={colors}
           />
           <Fact
             label="Entry Total"
-            value={kilogramsLabel(athlete.entryTotal)}
+            value={formatReferenceKg(athlete.entryTotal)}
             colors={colors}
           />
         </View>

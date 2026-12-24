@@ -2,7 +2,8 @@ import { ThemedText } from "@/components/ui/ThemedText";
 import { Colors } from "@/constants/Colors";
 import { useExpandedRow, useSetExpandedId } from "@/contexts/ExpandedIdContext";
 import type { LiftResult } from "@/data/types/athletes";
-import { athleteSummaryLine, kilogramsLabel, startListAthleteKey } from "@/lib/start-list-utils";
+import { formatReferenceKg } from "@/lib/reference-values";
+import { athleteSummaryLine, startListAthleteKey } from "@/lib/start-list-utils";
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
@@ -40,7 +41,7 @@ export const StartListAthleteRow = React.memo(function StartListAthleteRow({
           {athleteSummaryLine(athlete)}
         </ThemedText>
       </View>
-      <ThemedText style={styles.entryTotal}>{kilogramsLabel(athlete.entryTotal)}</ThemedText>
+      <ThemedText style={styles.entryTotal}>{formatReferenceKg(athlete.entryTotal)}</ThemedText>
     </Pressable>
   );
 });

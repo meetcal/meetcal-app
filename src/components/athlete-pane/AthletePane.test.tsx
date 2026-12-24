@@ -8,6 +8,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 let mockAccess: PremiumAccess = "granted";
 const mockRequirePremium = jest.fn((_options: { feature: string; returnPath: string }) => false);
 const mockRecheck = jest.fn();
+const mockSave = jest.fn(async (..._args: unknown[]) => {});
 const mockFetch = jest.fn<Promise<AthleteLookup>, [AthleteRequest]>();
 const mockBests = jest.fn(async (_name: string) => ({ bestSnatch: 101, bestCJ: 125, bestTotal: 226 }));
 
@@ -29,7 +30,7 @@ jest.mock("@/lib/database/athlete-history-store", () => ({
 }));
 jest.mock("@/lib/database/browsed-athlete-results", () => ({
   readBrowsedAthleteResults: jest.fn(async () => null),
-  saveBrowsedAthleteResults: jest.fn(async () => {}),
+  saveBrowsedAthleteResults: (...args: unknown[]) => mockSave(...args),
 }));
 jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
@@ -93,6 +94,7 @@ let tree: ReactTestRenderer;
 const element = (overrides: Partial<React.ComponentProps<typeof AthletePane>> = {}) => (
   <AthletePane
     athlete={ABIGAIL}
+    isAutomatic={false}
     session={null}
     returnPath="/back"
     bottomInset={0}
@@ -145,6 +147,17 @@ describe("AthletePane", () => {
     await settle(() => tree.update(element({ athlete: { ...ABIGAIL, memberId: "8", name: "Ada Smith" } })));
     expect(text()).toContain("Ada Smith Open");
     expect(text()).not.toContain("Abigail Cooper");
+  });
+
+  it("keeps a tapped athlete's history for offline, but not one the list chose", async () => {
+    await settle(() => {
+      tree = create(element({ isAutomatic: true }));
+    });
+    expect(text()).toContain("Abigail Cooper Open");
+    expect(mockSave).not.toHaveBeenCalled();
+
+    await settle(() => tree.update(element({ athlete: { ...ABIGAIL, memberId: "8", name: "Ada Smith" } })));
+    expect(mockSave).toHaveBeenCalledTimes(1);
   });
 
   it("reads no premium data for a free user and offers to unlock it", async () => {

@@ -258,6 +258,7 @@ describe("AthleteItem session link", () => {
         weighInTime: "7:00 AM",
         date: "2026-06-20",
         athleteName: "Jane Doe",
+        athleteMemberId: "123",
         meet: "Test Meet",
       },
     });
@@ -315,6 +316,7 @@ describe("AthleteItem session link", () => {
         sessionNumber: "4",
         platform: "Blue",
         athleteName: "Jane Doe",
+        athleteMemberId: "123",
         weightClass: "59",
         meet: "Test Meet",
       },

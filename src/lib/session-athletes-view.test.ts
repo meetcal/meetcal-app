@@ -2,6 +2,7 @@ import type { LiftResult } from "@/data/types/athletes";
 import {
   SESSION_SORT_OPTIONS,
   sessionSortLabel,
+  findLinkedAthlete,
   toSessionAthletesByPlatform,
 } from "@/lib/session-athletes-view";
 
@@ -47,5 +48,24 @@ describe("session sort labels", () => {
     expect(sessionSortLabel("snatch")).toBe("Best Snatch");
     expect(sessionSortLabel("cj")).toBe("Best CJ");
     expect(sessionSortLabel("total")).toBe("Best Total");
+  });
+});
+
+describe("findLinkedAthlete", () => {
+  const athletes = [
+    { ...lifter("Sam Lee", 220), memberId: "1" },
+    { ...lifter("Sam Lee", 180), memberId: "2" },
+  ];
+
+  it("tells two lifters with one name apart by member ID", () => {
+    expect(findLinkedAthlete(athletes, { name: "Sam Lee", memberId: "2" })).toBe(athletes[1]);
+  });
+
+  it("goes by the name alone when the link has no member ID", () => {
+    expect(findLinkedAthlete(athletes, { name: "Sam Lee", memberId: undefined })).toBe(athletes[0]);
+  });
+
+  it("finds nobody when the link names nobody in the session", () => {
+    expect(findLinkedAthlete(athletes, { name: undefined, memberId: undefined })).toBeNull();
   });
 });

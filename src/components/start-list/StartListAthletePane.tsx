@@ -24,7 +24,7 @@ export function StartListAthletePane({
   bottomInset: number;
 }) {
   const router = useRouter();
-  const athlete = useShownAthlete({
+  const { athlete, isAutomatic } = useShownAthlete({
     athletes,
     selectedKey: useExpandedId(),
     onSelect: useSetExpandedId(),
@@ -35,6 +35,7 @@ export function StartListAthletePane({
   return (
     <AthletePane
       athlete={athlete}
+      isAutomatic={isAutomatic}
       session={
         session
           ? {

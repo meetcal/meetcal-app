@@ -48,7 +48,10 @@ function useSessionResultsCache() {
   return resultsCacheRef;
 }
 
-export function useAthleteResults(request: AthleteRequest | null): AthleteResultsState {
+export function useAthleteResults(
+  request: AthleteRequest | null,
+  { keepsForOffline = true }: { keepsForOffline?: boolean } = {},
+): AthleteResultsState {
   const [loading, setLoading] = useState(true);
   const [athleteResults, setAthleteResults] = useState<AthleteMeetResult[]>([]);
   const [details, setDetails] = useState<ApiDetails | null>(null);
@@ -105,7 +108,9 @@ export function useAthleteResults(request: AthleteRequest | null): AthleteResult
           shownSource: cached ? "api" : kept?.source,
           readOffline: async () => rowsForRequest(await getAllCachedLiftingResultsForAthlete(request.name), request),
           readBrowsed: () => readBrowsedAthleteResults(request),
-          rememberFull: (rows, shownDetails) => saveBrowsedAthleteResults(request, rows, shownDetails),
+          rememberFull: keepsForOffline
+            ? (rows, shownDetails) => saveBrowsedAthleteResults(request, rows, shownDetails)
+            : undefined,
           fetchFull: () => fetchAthleteResults(request),
           isCurrent: () => requestId === requestIdRef.current,
           show: (rows, source, shownDetails) => {
@@ -138,7 +143,7 @@ export function useAthleteResults(request: AthleteRequest | null): AthleteResult
     return () => {
       requestIdRef.current += 1;
     };
-  }, [request, retryCount, resultsCacheRef]);
+  }, [request, keepsForOffline, retryCount, resultsCacheRef]);
 
   const retryLoad = useCallback(() => setRetryCount((count) => count + 1), []);
   useRetryOnReconnect(canRetryFullHistory(loadOutcome), retryLoad);

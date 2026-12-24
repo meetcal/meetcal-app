@@ -69,8 +69,12 @@ jest.mock("@shopify/flash-list", () => ({
 jest.mock("@/components/start-list/AthleteItem", () => ({ AthleteItem: () => null }));
 type AthletePaneProps = { athlete: LiftResult; session: { onPress: () => void } | null };
 const mockAthletePane = jest.fn((_props: AthletePaneProps) => null);
+const mockSelect: { current: ((key: string) => void) | null } = { current: null };
 jest.mock("@/components/athlete-pane/AthletePane", () => ({
-  AthletePane: (props: AthletePaneProps) => mockAthletePane(props),
+  AthletePane: (props: AthletePaneProps) => {
+    mockSelect.current = jest.requireActual("@/contexts/ExpandedIdContext").useSetExpandedId();
+    return mockAthletePane(props);
+  },
 }));
 const mockWindow = { width: 393 };
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
@@ -634,9 +638,7 @@ describe("Start List beside an athlete pane", () => {
     expect(paneAthlete()).toBe("Jane Doe");
   });
 
-  it("scrolls to the selected athlete when the phone unfolds or folds", async () => {
-    mockWindow.width = 857;
-    await mount();
+  const rowsScrolledToOnFold = async () => {
     const scrollToIndex = jest.fn(async (_params: { index: number }) => {});
     const { ref } = lastCall(mockFlashList);
     if (ref) ref.current = { scrollToIndex };
@@ -644,7 +646,21 @@ describe("Start List beside an athlete pane", () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 150));
     });
-    expect(itemAt(scrollToIndex.mock.calls, 0)[0]).toMatchObject({ index: 0 });
+    return scrollToIndex.mock.calls.map(([params]) => params.index);
+  };
+
+  it("scrolls to the athlete being read when the phone folds", async () => {
+    mockWindow.width = 857;
+    await mount();
+    act(() => mockSelect.current?.(startListAthleteKey(lifter({ name: "John Smith" }))));
+    expect(paneAthlete()).toBe("John Smith");
+    expect(await rowsScrolledToOnFold()).toEqual([2]);
+  });
+
+  it("leaves the list where it was when nobody was picked", async () => {
+    mockWindow.width = 857;
+    await mount();
+    expect(await rowsScrolledToOnFold()).toEqual([]);
   });
 });
 

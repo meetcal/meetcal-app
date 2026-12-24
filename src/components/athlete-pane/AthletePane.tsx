@@ -15,11 +15,13 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 export function AthletePane({
   athlete,
+  isAutomatic,
   session,
   returnPath,
   bottomInset,
 }: {
   athlete: SessionAthlete;
+  isAutomatic: boolean;
   session: PaneSession | null;
   returnPath: string;
   bottomInset: number;
@@ -39,7 +41,9 @@ export function AthletePane({
     () => ({ name: athlete.name, membership: athlete.memberId }),
     [athlete.name, athlete.memberId],
   );
-  const results = useAthleteResults(canSeeResults ? (pickedRequest ?? entryRequest) : null);
+  const results = useAthleteResults(canSeeResults ? (pickedRequest ?? entryRequest) : null, {
+    keepsForOffline: !isAutomatic,
+  });
 
   const unlock = () => {
     requirePremium({ feature: "athlete-results", message: PREMIUM_SIGN_IN_MESSAGE, returnPath });
