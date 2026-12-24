@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import StartListScreen from "@/components/start-list/StartListScreen";
 import type { PillFilterConfig } from "@/components/ui/filters";
+import type { LifterPick } from "@/lib/athlete-selection";
 import type { LiftResult } from "@/data/types/athletes";
 import { getMeetData } from "@/lib/database/meet-data-reads";
 import { getLastYearBestsBatch } from "@/lib/start-list-api";
@@ -73,7 +74,12 @@ jest.mock("@shopify/flash-list", () => ({
   FlashList: (props: FlashListProps) => mockFlashList(props),
 }));
 jest.mock("@/components/start-list/AthleteItem", () => ({ AthleteItem: () => null }));
-type AthletePaneProps = { athlete: LiftResult; session: { onPress: () => void } | null };
+type AthletePaneProps = {
+  athlete: LiftResult;
+  session: { onPress: () => void } | null;
+  lifterPick: LifterPick | null;
+  onPickLifter: (pick: LifterPick | null) => void;
+};
 const mockAthletePane = jest.fn((_props: AthletePaneProps) => null);
 const mockSelect: { current: ((key: string) => void) | null } = { current: null };
 jest.mock("@/components/athlete-pane/AthletePane", () => ({
@@ -290,16 +296,6 @@ describe("Start List search", () => {
     expect(shownNames()).toEqual(["John Smith"]);
     search("smith jane");
     expect(shownNames()).toEqual([]);
-  });
-
-  it("starts the list at the first match of every new search", async () => {
-    await mount();
-    const scrollToOffset = jest.fn();
-    const { ref, maintainVisibleContentPosition } = lastCall(mockFlashList);
-    if (ref) ref.current = { scrollToOffset };
-    search("smith");
-    expect(scrollToOffset.mock.calls).toEqual([[{ offset: 0, animated: false }]]);
-    expect(maintainVisibleContentPosition).toEqual({ disabled: true });
   });
 
   it("lets the first tap on a result reach the row while the keyboard is up", async () => {
@@ -673,6 +669,36 @@ describe("Start List beside an athlete pane", () => {
     expect(columnWidth()).toBe(475.5);
     await resize(466);
     expect(columnWidth()).toBe(466);
+  });
+
+  const scrollsOnSearch = async () => {
+    await mount();
+    const scrollToOffset = jest.fn();
+    const { ref } = lastCall(mockFlashList);
+    if (ref) ref.current = { scrollToOffset };
+    search("smith");
+    return scrollToOffset.mock.calls;
+  };
+
+  it("starts the list at the first match of a new search beside the pane", async () => {
+    mockWindow.width = 857;
+    expect(await scrollsOnSearch()).toEqual([[{ offset: 0, animated: false }]]);
+    expect(lastCall(mockFlashList).maintainVisibleContentPosition).toEqual({ disabled: true });
+  });
+
+  it("leaves the list's position to the phone layout on a new search", async () => {
+    mockWindow.width = 393;
+    expect(await scrollsOnSearch()).toEqual([]);
+    expect(lastCall(mockFlashList).maintainVisibleContentPosition).toBeUndefined();
+  });
+
+  it("keeps the lifter picked for a shared name through a fold", async () => {
+    mockWindow.width = 857;
+    await mount();
+    act(() => lastCall(mockAthletePane).onPickLifter({ lifter: "ohio" }));
+    await resize(393);
+    await resize(857);
+    expect(lastCall(mockAthletePane).lifterPick).toEqual({ lifter: "ohio" });
   });
 
   it("scrolls to the athlete being read when the phone folds", async () => {

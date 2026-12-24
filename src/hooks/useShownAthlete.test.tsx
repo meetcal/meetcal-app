@@ -1,4 +1,5 @@
 import { ATHLETE_FALLBACK_DELAY_MS, useShownAthlete } from "@/hooks/useShownAthlete";
+import { tappedSelection, type AthleteSelection, type LifterPick } from "@/lib/athlete-selection";
 import React, { useState } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
@@ -8,15 +9,22 @@ const BETH = { memberId: "2", name: "Beth" };
 const CARA = { memberId: "3", name: "Cara" };
 
 let selectedKey: string | null = null;
-let select: (key: string | null) => void = () => {};
+let select: (key: string) => void = () => {};
+let lifterPick: LifterPick | null = null;
+let pickLifter: (pick: LifterPick | null) => void = () => {};
 let shown: Athlete | null = null;
 let isAutomatic = false;
 
 function Probe({ athletes, fallback }: { athletes: Athlete[]; fallback?: Athlete }) {
-  const [key, setKey] = useState<string | null>(null);
-  selectedKey = key;
-  select = setKey;
-  ({ athlete: shown, isAutomatic } = useShownAthlete({ athletes, selectedKey: key, onSelect: setKey, fallback }));
+  const [selection, setSelection] = useState<AthleteSelection | null>(null);
+  selectedKey = selection?.key ?? null;
+  select = (key) => setSelection((current) => tappedSelection(current, key));
+  ({
+    athlete: shown,
+    isAutomatic,
+    lifterPick,
+    onPickLifter: pickLifter,
+  } = useShownAthlete({ athletes, selection, onSelect: setSelection, fallback }));
   return null;
 }
 
@@ -46,6 +54,24 @@ describe("useShownAthlete", () => {
     wait(ATHLETE_FALLBACK_DELAY_MS);
     expect(shown).toBe(ANNA);
     expect(isAutomatic).toBe(true);
+  });
+
+  it("counts the athlete the list chose as tapped once they are tapped", () => {
+    show([ANNA, BETH]);
+    act(() => select("1_Anna"));
+    expect(shown).toBe(ANNA);
+    expect(isAutomatic).toBe(false);
+  });
+
+  it("keeps the lifter picked for a shared name until another athlete is selected", () => {
+    show([ANNA, BETH]);
+    act(() => pickLifter({ lifter: "ohio" }));
+    act(() => select("1_Anna"));
+    expect(lifterPick).toEqual({ lifter: "ohio" });
+    expect(isAutomatic).toBe(false);
+
+    act(() => select("2_Beth"));
+    expect(lifterPick).toBeNull();
   });
 
   it("selects the first athlete at once when nothing was selected", () => {

@@ -1,5 +1,10 @@
+import {
+  automaticSelection,
+  type AthleteSelection,
+  type LifterPick,
+} from "@/lib/athlete-selection";
 import { startListAthleteKey } from "@/lib/start-list-utils";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 export const ATHLETE_FALLBACK_DELAY_MS = 300;
 
@@ -7,20 +12,25 @@ type KeyedAthlete = { memberId: string; name: string };
 
 export function useShownAthlete<Athlete extends KeyedAthlete>({
   athletes,
-  selectedKey,
+  selection,
   onSelect,
   fallback = athletes[0] ?? null,
 }: {
   athletes: readonly Athlete[];
-  selectedKey: string | null;
-  onSelect: (key: string) => void;
+  selection: AthleteSelection | null;
+  onSelect: (selection: AthleteSelection) => void;
   fallback?: Athlete | null;
-}): { athlete: Athlete | null; isAutomatic: boolean } {
+}): {
+  athlete: Athlete | null;
+  isAutomatic: boolean;
+  lifterPick: LifterPick | null;
+  onPickLifter: (pick: LifterPick | null) => void;
+} {
+  const selectedKey = selection?.key ?? null;
   const listed =
     selectedKey === null
       ? undefined
       : athletes.find((athlete) => startListAthleteKey(athlete) === selectedKey);
-  const [automaticKey, setAutomaticKey] = useState<string | null>(null);
   const [lastListed, setLastListed] = useState<Athlete | null>(null);
   if (listed && listed !== lastListed) setLastListed(listed);
 
@@ -28,10 +38,7 @@ export function useShownAthlete<Athlete extends KeyedAthlete>({
   const hasShownAnAthlete = lastListed !== null;
   useEffect(() => {
     if (fallbackKey === null) return;
-    const selectFallback = () => {
-      setAutomaticKey(fallbackKey);
-      onSelect(fallbackKey);
-    };
+    const selectFallback = () => onSelect(automaticSelection(fallbackKey));
     if (!hasShownAnAthlete) {
       selectFallback();
       return;
@@ -40,9 +47,18 @@ export function useShownAthlete<Athlete extends KeyedAthlete>({
     return () => clearTimeout(timer);
   }, [fallbackKey, hasShownAnAthlete, onSelect]);
 
-  if (athletes.length === 0) return { athlete: null, isAutomatic: true };
+  const athlete = athletes.length === 0 ? null : (listed ?? lastListed ?? fallback);
+  const shownKey = athlete ? startListAthleteKey(athlete) : null;
+  const onPickLifter = useCallback(
+    (lifterPick: LifterPick | null) => {
+      if (shownKey !== null) onSelect({ key: shownKey, isAutomatic: false, lifterPick });
+    },
+    [shownKey, onSelect],
+  );
   return {
-    athlete: listed ?? lastListed ?? fallback,
-    isAutomatic: selectedKey === null || selectedKey === automaticKey,
+    athlete,
+    isAutomatic: selection?.isAutomatic ?? true,
+    lifterPick: selectedKey === shownKey ? (selection?.lifterPick ?? null) : null,
+    onPickLifter,
   };
 }

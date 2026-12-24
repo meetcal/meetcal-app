@@ -1,5 +1,6 @@
 import type { AthleteBests } from '@/data/types/athletes';
 import { uniqueAthleteNames } from '@/lib/athletes';
+import { setWithinLimit } from '@/lib/bounded-map';
 import { getAllCachedLiftingResultsForAthlete } from '@/lib/database/athlete-history-store';
 import { getStoredAthleteBestsForNames, isAthleteBestsFresh, type StoredAthleteBests } from '@/lib/database/athlete-bests-store';
 import {
@@ -16,13 +17,7 @@ const cache = new Map<string, { bests: YearBests; fetchedAt: number }>();
 const inFlight = new Map<string, Promise<YearBests>>();
 
 function cacheBests(name: string, bests: YearBests, fetchedAt: number = Date.now()): void {
-  cache.delete(name);
-  cache.set(name, { bests, fetchedAt });
-  while (cache.size > YEAR_BESTS_CACHE_LIMIT) {
-    const oldest = cache.keys().next();
-    if (oldest.done) break;
-    cache.delete(oldest.value);
-  }
+  setWithinLimit(cache, name, { bests, fetchedAt }, YEAR_BESTS_CACHE_LIMIT);
 }
 
 function getCachedBests(name: string): YearBests | null {

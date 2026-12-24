@@ -1,3 +1,5 @@
+import { setWithinLimit } from "@/lib/bounded-map";
+
 export const HTTP_VALIDATOR_CACHE_LIMIT = 64;
 
 export type ValidatorEntry = {
@@ -24,13 +26,7 @@ export class ValidatorCache {
   }
 
   set(key: string, entry: ValidatorEntry): void {
-    this.entries.delete(key);
-    this.entries.set(key, entry);
-    while (this.entries.size > this.limit) {
-      const oldest = this.entries.keys().next();
-      if (oldest.done) break;
-      this.entries.delete(oldest.value);
-    }
+    setWithinLimit(this.entries, key, entry, this.limit);
   }
 
   delete(key: string): void {

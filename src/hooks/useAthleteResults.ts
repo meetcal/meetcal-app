@@ -9,6 +9,7 @@ import {
   type ShownResultsSource,
 } from "@/lib/athlete-results-load";
 import { athleteRequestKey, rowsForRequest } from "@/lib/athlete-results-route";
+import { setWithinLimit } from "@/lib/bounded-map";
 import { getAllCachedLiftingResultsForAthlete } from "@/lib/database/athlete-history-store";
 import { readBrowsedAthleteResults, saveBrowsedAthleteResults } from "@/lib/database/browsed-athlete-results";
 import { fetchAthleteResults } from "@/lib/database/queries";
@@ -36,6 +37,8 @@ export type AthleteResultsState = {
   loadOutcome: AthleteResultsOutcome | null;
   retryLoad: () => void;
 };
+
+const ANSWERED_PAGES_LIMIT = 50;
 
 function useSessionResultsCache() {
   const resultsCacheRef = useRef<Map<string, AnsweredPage>>(new Map());
@@ -80,6 +83,9 @@ export function useAthleteResults(
       setRowsSource(null);
     };
 
+    const rememberPage = (page: AnsweredPage) =>
+      setWithinLimit(resultsCacheRef.current, key, page, ANSWERED_PAGES_LIMIT);
+
     const cached = resultsCacheRef.current.get(key);
     setLoadFailed(false);
     setLoadOutcome(null);
@@ -115,14 +121,14 @@ export function useAthleteResults(
           isCurrent: () => requestId === requestIdRef.current,
           show: (rows, source, shownDetails) => {
             if (source === "api" && shownDetails) {
-              resultsCacheRef.current.set(key, { kind: "rows", rows, details: shownDetails });
+              rememberPage({ kind: "rows", rows, details: shownDetails });
             }
             keptRowsRef.current = source === "api" ? null : { key, rows, details: shownDetails, source };
             showRows(rows, source, shownDetails);
             if (source !== "api") setLoading(false);
           },
           choose: (answer) => {
-            resultsCacheRef.current.set(key, { kind: "choice", choice: answer });
+            rememberPage({ kind: "choice", choice: answer });
             keptRowsRef.current = null;
             showChoice(answer);
           },

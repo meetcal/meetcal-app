@@ -5,6 +5,8 @@ import { PremiumUnlockBadge } from "@/components/ui/PremiumUnlockBadge";
 import { ThemedText } from "@/components/ui/ThemedText";
 import type { AthleteBests } from "@/data/types/athletes";
 import type { AppColors } from "@/hooks/useAppColors";
+import { formatReferenceKg, MISSING_REFERENCE_VALUE } from "@/lib/reference-values";
+import { athleteWeightClassLabel } from "@/lib/start-list-utils";
 import type { SessionAthlete } from "@/types/schedule-details";
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -24,7 +26,7 @@ function BestStat({
         {label}
       </ThemedText>
       <ThemedText style={styles.statValue}>
-        {value == null ? "—" : `${value}kg`}
+        {formatReferenceKg(value)}
       </ThemedText>
     </View>
   );
@@ -82,7 +84,8 @@ export function SessionAthleteRow({
         <ThemedText style={styles.athleteName}>{athlete.name}</ThemedText>
       </View>
       <ThemedText style={[styles.athleteDetail, { color: detailColor }]}>
-        Age:{" "}{athlete.age}{" "}| Weight Class:{" "}{athlete.weightClass}
+        Age:{" "}{athlete.age > 0 ? athlete.age : MISSING_REFERENCE_VALUE}{" "}| Weight Class:{" "}
+        {athleteWeightClassLabel(athlete)}
       </ThemedText>
       <ThemedText style={[styles.athleteDetail, { color: detailColor }]}>
         {athlete.club}
@@ -93,7 +96,7 @@ export function SessionAthleteRow({
           <ThemedText style={[styles.statLabel, { color: detailColor }]}>
             Entry Total
           </ThemedText>
-          <ThemedText style={styles.statValue}>{athlete.entryTotal}kg</ThemedText>
+          <ThemedText style={styles.statValue}>{formatReferenceKg(athlete.entryTotal)}</ThemedText>
         </View>
         {isSubscribed ? (
           <>

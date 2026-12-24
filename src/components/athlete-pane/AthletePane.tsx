@@ -7,21 +7,26 @@ import { useAthleteResults } from "@/hooks/useAthleteResults";
 import { useLastYearBests } from "@/hooks/useLastYearBests";
 import { useRequirePremium } from "@/hooks/useRequirePremium";
 import type { AthleteRequest } from "@/lib/api/results-api";
+import type { LifterPick } from "@/lib/athlete-selection";
 import { PREMIUM_SIGN_IN_MESSAGE } from "@/lib/premium-access";
 import { startListAthleteKey } from "@/lib/start-list-utils";
 import type { SessionAthlete } from "@/types/schedule-details";
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 export function AthletePane({
   athlete,
   isAutomatic,
+  lifterPick,
+  onPickLifter,
   session,
   returnPath,
   bottomInset,
 }: {
   athlete: SessionAthlete;
   isAutomatic: boolean;
+  lifterPick: LifterPick | null;
+  onPickLifter: (pick: LifterPick | null) => void;
   session: PaneSession | null;
   returnPath: string;
   bottomInset: number;
@@ -32,24 +37,16 @@ export function AthletePane({
   const bests = useLastYearBests(athlete.name, canSeeResults);
 
   const athleteKey = startListAthleteKey(athlete);
-  const [lifterPick, setLifterPick] = useState<{
-    athleteKey: string;
-    request: AthleteRequest;
-  } | null>(null);
-  const pickedRequest = lifterPick?.athleteKey === athleteKey ? lifterPick.request : null;
-  const entryRequest = useMemo<AthleteRequest>(
-    () => ({ name: athlete.name, membership: athlete.memberId }),
-    [athlete.name, athlete.memberId],
+  const request = useMemo<AthleteRequest>(
+    () => ({ name: athlete.name, ...(lifterPick ?? { membership: athlete.memberId }) }),
+    [athlete.name, athlete.memberId, lifterPick],
   );
-  const results = useAthleteResults(canSeeResults ? (pickedRequest ?? entryRequest) : null, {
+  const results = useAthleteResults(canSeeResults ? request : null, {
     keepsForOffline: !isAutomatic,
   });
 
   const unlock = () => {
     requirePremium({ feature: "athlete-results", message: PREMIUM_SIGN_IN_MESSAGE, returnPath });
-  };
-  const pickLifter = (pick: Pick<AthleteRequest, "lifter" | "other">) => {
-    setLifterPick({ athleteKey, request: { name: athlete.name, ...pick } });
   };
 
   const header = (
@@ -63,9 +60,9 @@ export function AthletePane({
         onUnlock={unlock}
         colors={colors}
       />
-      {pickedRequest ? (
+      {lifterPick ? (
         <Pressable
-          onPress={() => setLifterPick(null)}
+          onPress={() => onPickLifter(null)}
           accessibilityRole="button"
           style={({ pressed }) => [styles.chooseAgain, pressed && styles.pressed]}
         >
@@ -97,8 +94,8 @@ export function AthletePane({
       header={header}
       ResultCard={CompactMeetResultCard}
       bottomInset={bottomInset}
-      onChooseLifter={(lifter) => pickLifter({ lifter: lifter.id })}
-      onChooseOther={() => pickLifter({ other: true })}
+      onChooseLifter={(lifter) => onPickLifter({ lifter: lifter.id })}
+      onChooseOther={() => onPickLifter({ other: true })}
     />
   );
 }

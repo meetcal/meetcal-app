@@ -1,8 +1,9 @@
 import { AthletePane } from "@/components/athlete-pane/AthletePane";
 import type { AthleteLookup, AthleteMeetResult } from "@/data/types/athletes";
 import type { AthleteRequest } from "@/lib/api/results-api";
+import type { LifterPick } from "@/lib/athlete-selection";
 import type { PremiumAccess } from "@/lib/premium-access";
-import React from "react";
+import React, { useState } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 let mockAccess: PremiumAccess = "granted";
@@ -91,8 +92,13 @@ const resultsFor = (name: string, meet: string): AthleteLookup => ({
 });
 
 let tree: ReactTestRenderer;
-const element = (overrides: Partial<React.ComponentProps<typeof AthletePane>> = {}) => (
-  <AthletePane
+type PaneProps = Omit<React.ComponentProps<typeof AthletePane>, "lifterPick" | "onPickLifter">;
+function PaneWithPick(props: PaneProps) {
+  const [lifterPick, setLifterPick] = useState<LifterPick | null>(null);
+  return <AthletePane {...props} lifterPick={lifterPick} onPickLifter={setLifterPick} />;
+}
+const element = (overrides: Partial<PaneProps> = {}) => (
+  <PaneWithPick
     athlete={ABIGAIL}
     isAutomatic={false}
     session={null}

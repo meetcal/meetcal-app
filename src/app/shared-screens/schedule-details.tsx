@@ -11,6 +11,7 @@ import { MeetName } from "@/data/types/meet";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useSessionAthletes } from "@/hooks/useMeetAthletes";
 import { useScheduleData } from "@/hooks/useScheduleData";
+import { tappedSelection, type AthleteSelection } from "@/lib/athlete-selection";
 import { findSessionPlatform, platformSessionTimes } from "@/lib/schedule-lookup";
 import { generateSessionId } from "@/utils/session";
 import { resolveWeighInTime } from "@/utils/time";
@@ -72,15 +73,19 @@ export default function SessionDetailsScreen() {
   const { athletes: sessionAthletes, refreshAthletes } = athletesState;
   const paneLayout = useAthletePaneLayout({ hasAthletes: sessionAthletes.length > 0 });
 
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selection, setSelection] = useState<AthleteSelection | null>(null);
+  const selectTapped = useCallback(
+    (key: string) => setSelection((current) => tappedSelection(current, key)),
+    [],
+  );
   const listedAthletes = useMemo(
     () => toSessionAthletesByPlatform(params.platform, sessionAthletes)[params.platform] ?? [],
     [params.platform, sessionAthletes],
   );
-  const { athlete: shownAthlete, isAutomatic } = useShownAthlete({
+  const { athlete: shownAthlete, isAutomatic, ...shown } = useShownAthlete({
     athletes: listedAthletes,
-    selectedKey,
-    onSelect: setSelectedKey,
+    selection,
+    onSelect: setSelection,
     fallback:
       findLinkedAthlete(listedAthletes, {
         name: params.athleteName,
@@ -142,6 +147,7 @@ export default function SessionDetailsScreen() {
           shownAthlete ? (
             <AthletePane
               athlete={shownAthlete}
+              {...shown}
               isAutomatic={isAutomatic && params.athleteName === undefined}
               session={null}
               returnPath={sessionDetailsReturnPath({
@@ -190,7 +196,11 @@ export default function SessionDetailsScreen() {
               platform={params.platform}
               meetId={params.meet as MeetName}
               athletesState={athletesState}
-              selection={paneLayout.showsPane ? { selectedKey, onSelect: setSelectedKey } : null}
+              selection={
+                paneLayout.showsPane
+                  ? { selectedKey: selection?.key ?? null, onSelect: selectTapped }
+                  : null
+              }
             />
             <AtlasHook surface="app_session_details" meetName={params.meet} />
           </View>

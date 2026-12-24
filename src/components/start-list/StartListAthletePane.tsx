@@ -1,5 +1,5 @@
 import { AthletePane } from "@/components/athlete-pane/AthletePane";
-import { useExpandedId, useSetExpandedId } from "@/contexts/ExpandedIdContext";
+import { useExpandedSelection } from "@/contexts/ExpandedIdContext";
 import type { LiftResult } from "@/data/types/athletes";
 import { useShownAthlete } from "@/hooks/useShownAthlete";
 import { athleteSessionDateLabel, athleteSessionHref } from "@/lib/start-list-utils";
@@ -24,18 +24,14 @@ export function StartListAthletePane({
   bottomInset: number;
 }) {
   const router = useRouter();
-  const { athlete, isAutomatic } = useShownAthlete({
-    athletes,
-    selectedKey: useExpandedId(),
-    onSelect: useSetExpandedId(),
-  });
+  const { athlete, ...shown } = useShownAthlete({ athletes, ...useExpandedSelection() });
   if (!athlete) return null;
 
   const { session } = athlete;
   return (
     <AthletePane
       athlete={athlete}
-      isAutomatic={isAutomatic}
+      {...shown}
       session={
         session
           ? {

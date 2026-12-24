@@ -72,7 +72,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const START_LIST_PATH = "/(tabs)/(start-list)";
 const LIST_BOTTOM_SPACE = 80;
-const KEEP_OFFSET_WHEN_ROWS_CHANGE = { disabled: true };
+const START_AT_TOP_WHEN_ROWS_CHANGE = { disabled: true };
 
 const SELECT_SHARE_GROUP_MESSAGE =
   "Select a specific club or WSO from the filters to create a shareable schedule.";
@@ -171,9 +171,12 @@ export default function StartListScreen() {
     }, 100);
   }, []);
 
+  const listedFilters = useRef(storedFilters);
   useEffect(() => {
-    listRef.current?.scrollToOffset({ offset: 0, animated: false });
-  }, [storedFilters]);
+    if (listedFilters.current === storedFilters) return;
+    listedFilters.current = storedFilters;
+    if (showsPane) listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [storedFilters, showsPane]);
 
   const scrollToSelectionAfterFold = useCallback(
     (selectedKey: string) => {
@@ -457,7 +460,9 @@ export default function StartListScreen() {
               renderItem={renderListItem}
               removeClippedSubviews={false}
               drawDistance={350}
-              maintainVisibleContentPosition={KEEP_OFFSET_WHEN_ROWS_CHANGE}
+              maintainVisibleContentPosition={
+                showsPane ? START_AT_TOP_WHEN_ROWS_CHANGE : undefined
+              }
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
               contentContainerStyle={[
