@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 
-import { CommandNotStarted, exitOf, isRunning, runCommand } from './child-process';
+import { CommandNotStarted, exitOf, isRunning, runCommand, spawnCommand } from './child-process';
 
 const node = (script: string) => runCommand(process.execPath, ['-e', script], { stdio: 'ignore' });
 
@@ -21,6 +21,13 @@ describe('runCommand', () => {
     expect(error.message).toContain('could not start /nonexistent/meetcal-command');
   });
 
+  it('fails with the same typed error when the system refuses the command at once', async () => {
+    const insideAFile = `${__filename}/command`;
+    const error = await Effect.runPromise(Effect.flip(runCommand(insideAFile, [], { stdio: 'ignore' })));
+    expect(error).toBeInstanceOf(CommandNotStarted);
+    expect(error.message).toContain(`could not start ${insideAFile}`);
+  });
+
   it('forwards a signal to the command and stops listening once it exits', async () => {
     const before = process.listenerCount('SIGHUP');
     const command = runCommand(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }, ['SIGHUP']);
@@ -28,6 +35,14 @@ describe('runCommand', () => {
     const [status] = await Effect.runPromise(Effect.all([command, signal], { concurrency: 'unbounded' }));
     expect(status).toBe(129);
     expect(process.listenerCount('SIGHUP')).toBe(before);
+  });
+});
+
+describe('spawnCommand', () => {
+  it('survives an error event that arrives when nothing waits for the command', async () => {
+    const child = await Effect.runPromise(spawnCommand(process.execPath, ['-e', ''], { stdio: 'ignore' }));
+    expect(() => child.emit('error', new Error('kill EPERM'))).not.toThrow();
+    expect(await Effect.runPromise(exitOf('node', child))).toBe(0);
   });
 });
 

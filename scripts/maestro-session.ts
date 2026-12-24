@@ -1,11 +1,10 @@
-import { spawn } from 'node:child_process';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Schedule from 'effect/Schedule';
 
 import { SIGNAL_EXIT_CODES } from './check/exit-status';
 import { processTree, signalProcesses } from './check/process-tree';
-import { exitOf, isRunning, runCommand } from './effects/child-process';
+import { exitOf, isRunning, runCommand, spawnCommand } from './effects/child-process';
 import { runScript } from './effects/run-script';
 import { attempt, UsageError } from './effects/script-error';
 import { maestroArgsFor, sessionPort } from './metro/simgate-session';
@@ -37,13 +36,9 @@ const metroReady = (port: number) =>
 
 const startMetro = (port: number) =>
   Effect.acquireRelease(
-    Effect.sync(() => {
-      const metro = spawn('expo', ['start', '--port', String(port)], {
-        stdio: ['ignore', 'inherit', 'inherit'],
-        env: { ...process.env, EXPO_PUBLIC_MAESTRO_E2E: '1', CI: '1' },
-      });
-      metro.on('error', () => undefined);
-      return metro;
+    spawnCommand('expo', ['start', '--port', String(port)], {
+      stdio: ['ignore', 'inherit', 'inherit'],
+      env: { ...process.env, EXPO_PUBLIC_MAESTRO_E2E: '1', CI: '1' },
     }),
     (metro) =>
       Effect.sync(() => {

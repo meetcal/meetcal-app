@@ -2,13 +2,29 @@ import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
+import { errorMessage } from '../../convex/lib/errors';
 import { exitStatusOf } from '../check/exit-status';
 
 export class CommandNotStarted extends Data.TaggedError('CommandNotStarted')<{ message: string }> {}
 
+const notStarted = (program: string, error: unknown) =>
+  new CommandNotStarted({ message: `could not start ${program}: ${errorMessage(error)}` });
+
+const ignoreErrorsNoOneWaitsFor = () => undefined;
+
+export const spawnCommand = (
+  program: string,
+  args: readonly string[],
+  options: SpawnOptions,
+): Effect.Effect<ChildProcess, CommandNotStarted> =>
+  Effect.try({
+    try: () => spawn(program, args, options).on('error', ignoreErrorsNoOneWaitsFor),
+    catch: (error) => notStarted(program, error),
+  });
+
 export const exitOf = (program: string, child: ChildProcess): Effect.Effect<number, CommandNotStarted> =>
   Effect.callback((resume) => {
-    const onError = (error: Error) => resume(Effect.fail(new CommandNotStarted({ message: `could not start ${program}: ${error.message}` })));
+    const onError = (error: Error) => resume(Effect.fail(notStarted(program, error)));
     const onExit = (code: number | null, signal: NodeJS.Signals | null) => resume(Effect.succeed(exitStatusOf(code, signal)));
     child.on('error', onError);
     child.on('exit', onExit);
@@ -35,7 +51,7 @@ export const isRunning = (child: ChildProcess): boolean => child.pid !== undefin
 
 const startChild = (program: string, args: readonly string[], options: SpawnOptions) =>
   Effect.acquireRelease(
-    Effect.sync(() => spawn(program, args, options)),
+    spawnCommand(program, args, options),
     (child) =>
       Effect.sync(() => {
         if (isRunning(child)) child.kill('SIGTERM');
