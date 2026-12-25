@@ -8,7 +8,7 @@ import { handlerOf } from '../support/fakeDb';
 jest.mock('../../convex/scrapers/lib/incompleteChain', () => ({ fetchPageText: jest.fn(async () => 'events page') }));
 jest.mock('../../convex/scrapers/parse/usamwEvents', () => ({
   EVENTS_URL: 'https://usamasters.test/events',
-  parseUsamwEvents: jest.fn(() => [{ name: 'American Masters', timeZone: 'America/New_York' }]),
+  parseUsamwEvents: jest.fn(() => ({ events: [{ name: 'American Masters', timeZone: 'America/New_York' }], undated: [] })),
 }));
 
 const SYNCED = { inserted: ['American Masters'], updated: [], unchanged: [], ambiguous: [], renamed: [], ambiguousEvents: [], renamedEvents: [] };
@@ -28,6 +28,15 @@ describe('USA Masters events run', () => {
     expect(describeFailure(failure).failedSources).toEqual(['event American Masters']);
   });
 
+  it('stores the dated events, then fails naming one whose dates it could not read', async () => {
+    const undated = [{ name: 'Spring Masters', year: 2027 }];
+    (parseUsamwEvents as jest.Mock).mockReturnValueOnce({ events: [{ name: 'American Masters', timeZone: 'America/New_York' }], undated });
+    const runMutation = jest.fn(async () => SYNCED);
+    const failure = await runWith(runMutation).catch((error: unknown) => error);
+    expect(runMutation).toHaveBeenCalledWith(expect.anything(), { events: [expect.objectContaining({ name: 'American Masters' })], undated });
+    expect(describeFailure(failure).failedSources).toEqual(['event Spring Masters']);
+  });
+
   it('rejects with the original error when the page, the parser or the write fails', async () => {
     const runMutation = jest.fn(async () => SYNCED);
     const dropped = new TypeError('fetch failed');
@@ -40,7 +49,7 @@ describe('USA Masters events run', () => {
     });
     await expect(runWith(runMutation)).rejects.toBe(unparsed);
 
-    (parseUsamwEvents as jest.Mock).mockReturnValueOnce([]);
+    (parseUsamwEvents as jest.Mock).mockReturnValueOnce({ events: [], undated: [{ name: 'Spring Masters' }] });
     await expect(runWith(runMutation)).rejects.toThrow('usamw events: parsed 0 events');
     expect(runMutation).not.toHaveBeenCalled();
 

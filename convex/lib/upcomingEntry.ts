@@ -1,6 +1,7 @@
 import type { Doc } from '../_generated/dataModel';
 import { isoDateOf, isoDaysAfter } from './dates';
-import { isPlaceholderMeet, meetLocalDate, type SessionRow, type ZoneFormatters } from './meetData';
+import { isPlaceholderMeet, type SessionRow, type ZoneFormatters } from './meetData';
+import { todayAtMeet } from './meetStatus';
 import { normalizeName } from './names';
 import { compareBytes } from './sort';
 
@@ -36,7 +37,7 @@ export function meetsStartingWithin(meets: readonly Doc<'meets'>[], now: number,
   const formatters: ZoneFormatters = new Map();
   const within = meets.filter((meet) => {
     if (isPlaceholderMeet(meet)) return false;
-    const today = meetLocalDate(now, meet.timeZone, formatters);
+    const today = todayAtMeet(now, meet.timeZone, formatters);
     return meet.endDate >= today && meet.startDate <= isoDaysAfter(today, days);
   });
   if (within.length > UPCOMING_ENTRY_MEETS_MAX) {

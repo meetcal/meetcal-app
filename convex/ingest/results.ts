@@ -11,7 +11,7 @@ import { isPlausibleResult } from '../lib/plausible';
 import { agreedWchWeight, contradictsWchBest, sharedAffiliation, WCH_FEDERATION } from '../lib/wch';
 import { normalizeFederation } from '../lib/normalize';
 import { sourceIdOf, sport80FederationArg } from '../lib/sport80Sites';
-import { daysBetween } from '../lib/dates';
+import { sameEditionDates } from '../lib/dates';
 import { normalizeName } from '../lib/names';
 import { clearedColumns, exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuard';
 import { liftingResultsFields } from '../schema';
@@ -56,13 +56,6 @@ export const sameResultEntry = (a: ResultEntry, b: ResultEntry) =>
   a.wchProvince === b.wchProvince &&
   a.wchBirthYear === b.wchBirthYear &&
   a.wchAffiliationConflict === b.wchAffiliationConflict;
-
-export const SAME_EDITION_DAYS = 180;
-
-export function sameEditionDates(a: string, b: string): boolean {
-  if (a === b) return true;
-  return daysBetween(a, b) <= SAME_EDITION_DAYS;
-}
 
 export function sameEditionRows(stored: readonly Doc<'lifting_results'>[], incoming: { date: string }): Doc<'lifting_results'>[] {
   return stored.filter((row) => sameEditionDates(row.date, incoming.date));
