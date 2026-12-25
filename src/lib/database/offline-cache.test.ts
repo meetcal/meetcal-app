@@ -16,6 +16,16 @@ import {
 import { deferred } from "@/test-support/async";
 import { clearStorage, isStored, storeItem, storedItem, storedKeys } from "@/test-support/stored";
 
+function holdNextRead(): () => void {
+  const gate = deferred<void>();
+  jest.mocked(AsyncStorage.getItem).mockImplementationOnce(async (key) => {
+    const value = storedItem(key) ?? null;
+    await gate.promise;
+    return value;
+  });
+  return () => gate.resolve();
+}
+
 describe("offline cache", () => {
   beforeEach(() => {
     clearStorage();
@@ -176,7 +186,12 @@ describe("bounded browse caches", () => {
 
   it("a removal and a write that overlap lose neither", async () => {
     await writeBoundedCacheEntry(KEY, "a", "A", 5);
-    await Promise.all([removeBoundedCacheEntry(KEY, "a"), writeBoundedCacheEntry(KEY, "b", "B", 5)]);
+    const release = holdNextRead();
+    const removal = removeBoundedCacheEntry(KEY, "a");
+    const write = writeBoundedCacheEntry(KEY, "b", "B", 5);
+    await new Promise((resolve) => setImmediate(resolve));
+    release();
+    await Promise.all([removal, write]);
 
     await expect(readBoundedCacheKeys(KEY)).resolves.toEqual(["b"]);
   });
@@ -196,17 +211,11 @@ describe("bounded browse caches", () => {
     const cacheKey = OFFLINE_CACHE_KEYS.nationalRankings;
     await writeBoundedCacheEntry(cacheKey, "old", "browsed before the clear", 5);
 
-    const gate = deferred<void>();
-    const getItem = jest.mocked(AsyncStorage.getItem);
-    getItem.mockImplementationOnce(async (key) => {
-      const value = storedItem(key) ?? null;
-      await gate.promise;
-      return value;
-    });
+    const release = holdNextRead();
     const write = writeBoundedCacheEntry(cacheKey, "new", "in flight", 5);
     const clear = clearBrowseCaches();
     await new Promise((resolve) => setImmediate(resolve));
-    gate.resolve();
+    release();
     await Promise.all([write, clear]);
 
     expect(isStored(cacheKey)).toBe(false);
