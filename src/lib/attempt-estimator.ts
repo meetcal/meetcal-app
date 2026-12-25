@@ -11,7 +11,6 @@ import {
 
 const OPENER_SHARE_OF_BEST = 0.93;
 const EXPECTED_SHARE_OF_ENTRY_TOTAL = 0.93;
-const UNMEASURED_JUMP_KG = 3;
 
 const LIFT_POLICY = {
   snatch: { shareOfTotal: 0.43, defaultJumpKg: 3 },
@@ -20,9 +19,9 @@ const LIFT_POLICY = {
 
 type Jumps = { first: number; second: number };
 
-type LiftHistory = { best: number | null; jumps: Jumps; makeRate: number };
+type MeasuredJumps = { first: number | null; second: number | null };
 
-type LiftEstimate = { weights: number[]; jumps: Jumps };
+type LiftHistory = { best: number | null; jumps: MeasuredJumps; makeRate: number | null };
 
 export interface AthleteAttemptEstimate {
   id: string;
@@ -31,10 +30,10 @@ export interface AthleteAttemptEstimate {
   cjEstimates: number[];
   snatchAttemptsOut: number | null;
   cjAttemptsOut: number | null;
-  averageSnatchIncrease: Jumps;
-  averageCJIncrease: Jumps;
-  snatchMakeRate: number;
-  cjMakeRate: number;
+  averageSnatchIncrease: MeasuredJumps;
+  averageCJIncrease: MeasuredJumps;
+  snatchMakeRate: number | null;
+  cjMakeRate: number | null;
   bestSnatch: number | null;
   bestCJ: number | null;
 }
@@ -61,20 +60,28 @@ function liftHistory(rows: readonly AthleteMeetResult[], lift: Lift): LiftHistor
   return {
     best: lift === 'snatch' ? bests.snatch_best : bests.cj_best,
     jumps: {
-      first: roundedMean(attempts.flatMap(([one, two]) => jumpBetween(one, two))) ?? UNMEASURED_JUMP_KG,
-      second: roundedMean(attempts.flatMap(([, two, three]) => jumpBetween(two, three))) ?? UNMEASURED_JUMP_KG,
+      first: roundedMean(attempts.flatMap(([one, two]) => jumpBetween(one, two))),
+      second: roundedMean(attempts.flatMap(([, two, three]) => jumpBetween(two, three))),
     },
-    makeRate: openers.total > 0 ? openers.makes / openers.total : 0,
+    makeRate: openers.total > 0 ? openers.makes / openers.total : null,
   };
 }
 
-function sessionJumps(histories: readonly LiftHistory[], lift: Lift): Jumps {
-  const jumps = histories.filter(({ best }) => best !== null).map((history) => history.jumps);
+function withDefaults({ first, second }: MeasuredJumps, lift: Lift): Jumps {
   const { defaultJumpKg } = LIFT_POLICY[lift];
-  return {
-    first: roundedMean(jumps.map(({ first }) => first)) ?? defaultJumpKg,
-    second: roundedMean(jumps.map(({ second }) => second)) ?? defaultJumpKg,
-  };
+  return { first: first ?? defaultJumpKg, second: second ?? defaultJumpKg };
+}
+
+const measured = (jumps: readonly (number | null)[]): number[] => jumps.filter((jump) => jump !== null);
+
+function sessionJumps(histories: readonly LiftHistory[], lift: Lift): Jumps {
+  return withDefaults(
+    {
+      first: roundedMean(measured(histories.map(({ jumps }) => jumps.first))),
+      second: roundedMean(measured(histories.map(({ jumps }) => jumps.second))),
+    },
+    lift,
+  );
 }
 
 function openerFor(best: number | null, entryTotal: number, lift: Lift): number | null {
@@ -84,23 +91,23 @@ function openerFor(best: number | null, entryTotal: number, lift: Lift): number 
   return Math.round(expectedTotal * LIFT_POLICY[lift].shareOfTotal);
 }
 
-function estimateLift(history: LiftHistory, session: Jumps, entryTotal: number, lift: Lift): LiftEstimate {
+function estimateWeights(history: LiftHistory, session: Jumps, entryTotal: number, lift: Lift): number[] {
   const opener = openerFor(history.best, entryTotal, lift);
-  if (opener === null) return { weights: [], jumps: history.jumps };
-  const jumps = history.best === null ? session : history.jumps;
+  if (opener === null) return [];
+  const jumps = history.best === null ? session : withDefaults(history.jumps, lift);
   const second = opener + jumps.first;
-  return { weights: [opener, second, second + jumps.second], jumps };
+  return [opener, second, second + jumps.second];
 }
 
 function estimateLifts(
   histories: readonly LiftHistory[],
   athletes: readonly LiftResult[],
   lift: Lift,
-): (LiftHistory & LiftEstimate)[] {
+): (LiftHistory & { weights: number[] })[] {
   const session = sessionJumps(histories, lift);
   return histories.map((history, index) => ({
     ...history,
-    ...estimateLift(history, session, athletes[index]?.entryTotal ?? 0, lift),
+    weights: estimateWeights(history, session, athletes[index]?.entryTotal ?? 0, lift),
   }));
 }
 
@@ -225,32 +232,35 @@ export function calculateEstimates(
   );
 }
 
+function liftNote(
+  jumps: MeasuredJumps,
+  makeRate: number | null,
+  { lift, name }: { lift: string; name: string | null },
+): string | null {
+  const jumpKg = roundedMean(measured([jumps.first, jumps.second]));
+  const rate = makeRate === null ? null : `${Math.round(makeRate * 100)}% opener make rate`;
+  if (jumpKg === null) {
+    return rate && `${name ? `${name} has` : 'They have'} a ${rate} in the ${lift}`;
+  }
+  const habit = `${name ? `${name} typically takes` : 'They take'} ${jumpKg}kg jumps in the ${lift}`;
+  return rate ? `${habit}, ${rate}` : habit;
+}
+
 export function generateAthleteNotes(estimate: AthleteAttemptEstimate): string {
   if (estimate.bestSnatch === null && estimate.bestCJ === null) {
     return "No data within the past 2 years. Estimates are based on entry total.";
   }
 
-  const notes: string[] = [];
-
-  const averageSnatchIncrease = Math.round(
-    (estimate.averageSnatchIncrease.first + estimate.averageSnatchIncrease.second) / 2
-  );
-
-  const averageCJIncrease = Math.round(
-    (estimate.averageCJIncrease.first + estimate.averageCJIncrease.second) / 2
-  );
-
-  if ((estimate.snatchEstimates[0] ?? 0) > 0) {
-    notes.push(
-      `${estimate.athleteName} typically takes ${averageSnatchIncrease}kg jumps in the Snatch, ${Math.round(estimate.snatchMakeRate * 100)}% opener make rate`
-    );
-  }
-
-  if ((estimate.cjEstimates[0] ?? 0) > 0) {
-    notes.push(
-      `They take ${averageCJIncrease}kg jumps in the Clean & Jerk, ${Math.round(estimate.cjMakeRate * 100)}% opener make rate`
-    );
-  }
-
-  return notes.length === 0 ? "No data available" : notes.join(". ") + ".";
+  const snatch = liftNote(estimate.averageSnatchIncrease, estimate.snatchMakeRate, {
+    lift: 'Snatch',
+    name: estimate.athleteName,
+  });
+  const cj = liftNote(estimate.averageCJIncrease, estimate.cjMakeRate, {
+    lift: 'Clean & Jerk',
+    name: snatch === null ? estimate.athleteName : null,
+  });
+  const notes = [snatch, cj].filter((note) => note !== null);
+  return notes.length === 0
+    ? 'No attempts within the past 2 years. Estimates are based on best lifts.'
+    : `${notes.join('. ')}.`;
 }

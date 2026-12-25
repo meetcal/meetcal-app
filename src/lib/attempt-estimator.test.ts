@@ -113,6 +113,28 @@ describe("calculateEstimates", () => {
   });
 });
 
+describe("default jumps", () => {
+  it("are 3 kg for the snatch and 4 kg for the clean & jerk when a lifter has a best and no measured jump", () => {
+    const estimate = onlyEstimate([athlete({})], [result({ snatch_best: 100, cj_best: 100 })]);
+    expect(estimate.snatchEstimates).toEqual([93, 96, 99]);
+    expect(estimate.cjEstimates).toEqual([93, 97, 101]);
+  });
+
+  it("do not enter the session's average, which a lifter without history gets", () => {
+    const estimates = calculateEstimates(
+      [athlete({ name: "Measured" }), athlete({ name: "Best Only" }), athlete({ name: "New", entryTotal: 100 })],
+      [
+        result({ name: "Measured", cj1: 100, cj2: 110, cj3: 120 }),
+        result({ name: "Best Only", cj_best: 100 }),
+      ],
+    );
+    expect(estimates.map(({ cjEstimates: [opener, second, third] }) => [
+      Number(second) - Number(opener),
+      Number(third) - Number(second),
+    ])).toEqual([[10, 10], [4, 4], [10, 10]]);
+  });
+});
+
 describe("attempts out", () => {
   const planned = (name: string, opener: number, second: number, third: number) =>
     result({
@@ -285,6 +307,24 @@ describe("generateAthleteNotes", () => {
     expect(notes).toContain("Snatch");
     expect(notes).toContain("Clean & Jerk");
     expect(notes).toContain("%");
+  });
+
+  it("leaves out a jump and a make rate nobody measured", () => {
+    const notesFor = (row: Partial<AthleteMeetResult>, entryTotal = 0) =>
+      generateAthleteNotes(onlyEstimate([athlete({ entryTotal })], [result(row)]));
+
+    expect(notesFor({ snatch_best: 100, cj_best: 130 })).toBe(
+      "No attempts within the past 2 years. Estimates are based on best lifts.",
+    );
+    expect(notesFor({ snatch1: 100, cj1: 120, cj2: 126, cj3: -130 })).toBe(
+      "Test Athlete has a 100% opener make rate in the Snatch. They take 6kg jumps in the Clean & Jerk, 100% opener make rate.",
+    );
+    expect(notesFor({ snatch1: 100, snatch2: 104 }, 230)).toBe(
+      "Test Athlete typically takes 4kg jumps in the Snatch, 100% opener make rate.",
+    );
+    expect(notesFor({ cj1: 120, cj2: 125 }, 230)).toBe(
+      "Test Athlete typically takes 5kg jumps in the Clean & Jerk, 100% opener make rate.",
+    );
   });
 });
 
