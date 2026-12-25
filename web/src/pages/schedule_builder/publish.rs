@@ -1,6 +1,6 @@
 use super::board::alert_line;
 use super::browser::local_date;
-use super::models::{Publications, publication_status_label};
+use super::models::{Publications, Work, publication_status_label};
 use crate::auth::{AuthContext, AuthState};
 use crate::pages::comp_data::loading::{Load, LoadState, load_error};
 use crate::utils::api::{
@@ -71,6 +71,7 @@ pub(crate) fn PublishPanel(
     edits: RwSignal<Vec<BuilderEdit>>,
     basis: RwSignal<Basis>,
     publishing: RwSignal<bool>,
+    on_live: Callback<Work>,
 ) -> impl IntoView {
     let auth = expect_context::<AuthContext>();
     let meet = StoredValue::new(meet);
@@ -82,7 +83,7 @@ pub(crate) fn PublishPanel(
             <h2 id="builder-publish-heading">"Publish to MeetCal"</h2>
             {move || match auth.state.get() {
                 AuthState::SignedIn(user) => {
-                    view! { <SignedInPublish meet=meet.get_value() user applied edits basis in_flight_edits=publishing /> }
+                    view! { <SignedInPublish meet=meet.get_value() user applied edits basis in_flight_edits=publishing on_live /> }
                         .into_any()
                 }
                 AuthState::Loading => {
@@ -140,6 +141,7 @@ fn SignedInPublish(
     edits: RwSignal<Vec<BuilderEdit>>,
     basis: RwSignal<Basis>,
     in_flight_edits: RwSignal<bool>,
+    on_live: Callback<Work>,
 ) -> impl IntoView {
     let refreshes = RwSignal::new(0_u64);
     let meet = StoredValue::new(meet);
@@ -212,14 +214,18 @@ fn SignedInPublish(
             match result {
                 Ok(published) => {
                     if let Phase::Published {
-                        edits: kept,
-                        basis: kept_basis,
-                        ..
+                        outcome,
+                        options,
+                        edits,
+                        basis,
                     } = &published
-                        && basis.with_untracked(|basis| basis != kept_basis)
+                        && outcome.status == PublishStatus::Live
                     {
-                        basis.try_set(kept_basis.clone());
-                        edits.try_set(kept.clone());
+                        on_live.run(Work {
+                            options: options.clone(),
+                            edits: edits.clone(),
+                            basis: basis.clone(),
+                        });
                     }
                     phase.try_set(published);
                     refreshes.try_update(|count| *count += 1);

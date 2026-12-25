@@ -3252,6 +3252,10 @@ main > div:has(> h4) > p {
     gap: 8px;
 }
 
+.builder-change-lists {
+    display: contents;
+}
+
 .builder-changes-head {
     display: flex;
     flex-wrap: wrap;

@@ -1,6 +1,7 @@
 use leptos::prelude::*;
 
 pub(crate) struct Question {
+    pub message_id: &'static str,
     pub title: &'static str,
     pub message: String,
     pub confirm: &'static str,
@@ -20,8 +21,13 @@ pub(crate) fn confirm_panel(
         }
     });
     view! {
-        <div class="builder-confirm no-print" role="alertdialog" aria-label=question.title>
-            <p>{question.message}</p>
+        <div
+            class="builder-confirm no-print"
+            role="alertdialog"
+            aria-label=question.title
+            aria-describedby=question.message_id
+        >
+            <p id=question.message_id>{question.message}</p>
             <div class="builder-confirm-actions">
                 <button
                     class="builder-button"

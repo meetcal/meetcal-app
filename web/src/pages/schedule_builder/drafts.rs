@@ -24,12 +24,6 @@ pub(crate) fn SavedSchedules() -> impl IntoView {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-struct UnsavedDelete {
-    meet: String,
-    pressed: String,
-}
-
 #[component]
 fn DraftList(user: String) -> impl IntoView {
     let refreshes = RwSignal::new(0_u64);
@@ -43,7 +37,8 @@ fn DraftList(user: String) -> impl IntoView {
     );
     let deleting = RwSignal::new(None::<String>);
     let error = RwSignal::new(None::<String>);
-    let unsaved_delete = RwSignal::new(None::<UnsavedDelete>);
+    let unsaved_delete = RwSignal::new(None::<String>);
+    let pressed_delete = StoredValue::new(String::new());
     let delete = move |meet: String| {
         unsaved_delete.set(None);
         if deleting.with_untracked(Option::is_some) {
@@ -68,9 +63,10 @@ fn DraftList(user: String) -> impl IntoView {
         {move || {
             unsaved_delete
                 .get()
-                .map(|UnsavedDelete { meet, pressed }| {
+                .map(|meet| {
                     confirm_panel(
                         Question {
+                            message_id: "builder-delete-message",
                             title: "Delete your unsaved edits too?",
                             message: delete_unsaved_message(&meet),
                             confirm: "Delete Schedule and Edits",
@@ -80,7 +76,7 @@ fn DraftList(user: String) -> impl IntoView {
                         Callback::new(move |()| delete(meet.clone())),
                         Callback::new(move |()| {
                             unsaved_delete.set(None);
-                            focus_element(&pressed);
+                            focus_element(&pressed_delete.get_value());
                         }),
                     )
                 })
@@ -128,13 +124,8 @@ fn DraftList(user: String) -> impl IntoView {
                                                     }
                                                     on:click=move |_| {
                                                         if read_local_work(&meet).is_some_and(|work| work.unsaved) {
-                                                            unsaved_delete
-                                                                .set(
-                                                                    Some(UnsavedDelete {
-                                                                        meet: meet.clone(),
-                                                                        pressed: pressed.clone(),
-                                                                    }),
-                                                                );
+                                                            pressed_delete.set_value(pressed.clone());
+                                                            unsaved_delete.set(Some(meet.clone()));
                                                         } else {
                                                             delete(meet.clone());
                                                         }

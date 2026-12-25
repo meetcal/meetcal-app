@@ -401,7 +401,11 @@ fn Workspace(meet: String, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView
             }
         >
             {move || {
-                opened.get().map(|opened| view! { <Editor opened draft open_draft open_menu /> })
+                opened
+                    .get()
+                    .map(|Opened { defaults, start }| {
+                        view! { <Editor defaults start opened draft open_draft open_menu /> }
+                    })
             }}
         </Show>
     }
@@ -409,19 +413,20 @@ fn Workspace(meet: String, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView
 
 #[component]
 fn Editor(
-    opened: Opened,
+    defaults: Defaults,
+    start: Start,
+    opened: RwSignal<Option<Opened>>,
     draft: DraftLoad,
     open_draft: Callback<SavedDraft>,
     open_menu: RwSignal<Option<MenuId>>,
 ) -> impl IntoView {
     let auth = expect_context::<AuthContext>();
-    let Opened { defaults, start } = opened;
     let notice = start.notice.map(str::to_owned);
     let meet = StoredValue::new(defaults.meet.clone());
     let meet_name = defaults.meet.clone();
     let form = RwSignal::new(form_of(&defaults.options.days, &start.options));
     let sport80_link = defaults.sport80_link.clone();
-    let defaults = StoredValue::new(defaults);
+    let meet_options = StoredValue::new(defaults.options);
     let baseline = RwSignal::new(start.baseline);
     let applied = RwSignal::new(start.built.then(|| start.options.clone()));
     let edits = RwSignal::new(start.edits);
@@ -527,35 +532,71 @@ fn Editor(
         });
     });
     let publishing = RwSignal::new(false);
-    let unopened_draft = RwSignal::new(None::<SavedDraft>);
+    let deciding = RwSignal::new(false);
     let draft_settled = RwSignal::new(false);
-    Effect::new(move |_| {
+    let typed_options_wait_to_be_built = move || {
+        let shown = applied
+            .get_untracked()
+            .unwrap_or_else(|| meet_options.get_value());
+        form.with_untracked(|form| checked_options(form) != Ok(shown))
+    };
+    Effect::new(move |unreadable_before: Option<bool>| {
+        let unreadable_before = unreadable_before.unwrap_or_default();
         let answer = draft.with(|state| match state {
-            LoadState::Ready(saved) => Some(saved.clone()),
-            LoadState::Loading | LoadState::Failed(_) => None,
+            LoadState::Ready(saved) => Ok(saved.clone()),
+            LoadState::Loading => Err(unreadable_before),
+            LoadState::Failed(_) => Err(true),
         });
-        let Some(Some(saved)) = answer else {
-            draft_settled.set(answer.is_some());
-            unopened_draft.set(None);
-            return;
+        let saved = match answer {
+            Ok(Some(saved)) => saved,
+            Ok(None) => {
+                draft_settled.set(true);
+                deciding.set(false);
+                return false;
+            }
+            Err(unreadable) => {
+                draft_settled.set(false);
+                deciding.set(false);
+                return unreadable;
+            }
         };
         if publishing.get() || draft_settled.get_untracked() {
-            return;
+            return unreadable_before;
+        }
+        if baseline.with_untracked(|known| known.draft_updated_at == Some(saved.updated_at)) {
+            draft_settled.set(true);
+            return false;
+        }
+        let newer = on_screen().map_or(Newer::Draft, |work| {
+            opened.with_untracked(|opened| {
+                opened.as_ref().map_or(Newer::Draft, |opened| {
+                    newer_of(&opened.defaults, &saved, &work)
+                })
+            })
+        });
+        if newer == Newer::Draft && unreadable_before && typed_options_wait_to_be_built() {
+            return true;
         }
         draft_settled.set(true);
-        if baseline.with_untracked(|known| known.draft_updated_at == Some(saved.updated_at)) {
-            return;
-        }
-        let newer = untrack(on_screen).map_or(Newer::Draft, |work| {
-            defaults.with_value(|defaults| newer_of(defaults, &saved, &work))
-        });
         match newer {
             Newer::Draft => open_draft.run(saved),
-            Newer::Browser => baseline.set(saved.baseline()),
-            Newer::Unclear => unopened_draft.set(Some(saved)),
+            Newer::Browser => {
+                baseline.update(|baseline| baseline.draft_updated_at = Some(saved.updated_at));
+            }
+            Newer::Unclear => deciding.set(true),
         }
+        false
     });
-    let deciding = Signal::derive(move || unopened_draft.with(Option::is_some));
+    let on_live = Callback::new(move |live: Work| {
+        opened.update_untracked(|opened| {
+            if let Some(opened) = opened {
+                opened.defaults.publish(&live);
+            }
+        });
+        baseline.update(|baseline| baseline.work = Some(live.clone()));
+        edits.set(live.edits);
+        basis.set(live.basis);
+    });
     let draft_known = Signal::derive(move || {
         draft_settled.get() && draft.with(|state| matches!(state, LoadState::Ready(_)))
     });
@@ -629,19 +670,35 @@ fn Editor(
             draft
                 .with(|state| match state {
                     LoadState::Failed(message) => {
-                        Some(load_error("your saved draft", message, move || draft.retry()))
+                        Some(
+                            view! {
+                                <div class="no-print">
+                                    {load_error(
+                                        "your saved draft",
+                                        message,
+                                        move || draft.retry(),
+                                    )}
+                                </div>
+                            },
+                        )
                     }
                     LoadState::Loading | LoadState::Ready(_) => None,
                 })
         }}
         {move || {
-            unopened_draft
+            deciding
                 .get()
+                .then(|| draft.with(|state| match state {
+                    LoadState::Ready(saved) => saved.clone(),
+                    LoadState::Loading | LoadState::Failed(_) => None,
+                }))
+                .flatten()
                 .map(|saved| {
                     let message = keep_which_message(&local_date_time(saved.updated_at));
                     let baseline_if_kept = saved.baseline();
                     confirm_panel(
                         Question {
+                            message_id: "builder-keep-message",
                             title: "Which schedule do you want to keep?",
                             message,
                             confirm: "Open Saved Draft",
@@ -655,7 +712,7 @@ fn Editor(
                         }),
                         Callback::new(move |()| {
                             baseline.set(baseline_if_kept.clone());
-                            unopened_draft.set(None);
+                            deciding.set(false);
                             focus_build_button_once_shown();
                         }),
                     )
@@ -683,6 +740,7 @@ fn Editor(
                         };
                         confirm_panel(
                             Question {
+                                message_id: "builder-rebuild-message",
                                 title,
                                 message: rebuild_warning(published, count),
                                 confirm,
@@ -752,7 +810,7 @@ fn Editor(
                         let options = applied
                             .get_untracked()
                             .unwrap_or_else(|| {
-                                defaults.with_value(|defaults| defaults.options.clone())
+                                meet_options.get_value()
                             });
                         preview
                             .with(|state| match state {
@@ -794,7 +852,7 @@ fn Editor(
                             })
                     }}
                 </section>
-                <PublishPanel meet=meet.get_value() applied edits basis publishing />
+                <PublishPanel meet=meet.get_value() applied edits basis publishing on_live />
             </Show>
         </div>
         {move || {

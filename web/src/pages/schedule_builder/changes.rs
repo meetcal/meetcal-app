@@ -28,7 +28,7 @@ pub(crate) fn sport80_panel(
     let no_link = sport80_link.is_none();
     let link = StoredValue::new(sport80_link.unwrap_or_default());
     let check = move |_| {
-        if checking.get_untracked() {
+        if checking.get_untracked() || busy.get_untracked() {
             return;
         }
         checking.set(true);
@@ -57,7 +57,6 @@ pub(crate) fn sport80_panel(
     view! {
         <section
             class="builder-panel builder-changes no-print"
-            inert=busy
             aria-labelledby="builder-changes-heading"
             data-testid="sport80-changes"
         >
@@ -80,7 +79,7 @@ pub(crate) fn sport80_panel(
                     class="builder-button-quiet"
                     type="button"
                     hidden=no_link
-                    disabled=move || checking.get()
+                    disabled=move || checking.get() || busy.get()
                     on:click=check
                 >
                     {move || if checking.get() { "Checking…" } else { "Check Sport80 Now" }}
@@ -90,7 +89,9 @@ pub(crate) fn sport80_panel(
             <p class="builder-help" role="status">
                 {move || cooldown.get()}
             </p>
-            {move || board.with(|board| change_lists(board.as_ref(), platforms, actions))}
+            <div class="builder-change-lists" inert=busy>
+                {move || board.with(|board| change_lists(board.as_ref(), platforms, actions))}
+            </div>
         </section>
     }
     .into_any()
