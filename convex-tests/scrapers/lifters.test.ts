@@ -100,7 +100,7 @@ function fakeCtx(
       }
       mutations.push({ name, args });
       if (name === 'ingest:upsertLifters') return { inserted: 2, updated: 0, unchanged: 0, changedKeys: ['taylor johnson'] };
-      if (name === 'ingest:linkLifterResults') return { history: 1, fit: 0, unlinked: 0, changed: 1, stale: [] };
+      if (name === 'ingest:linkLifterResults') return { history: 1, fit: 0, unlinked: 0, changed: 1, stale: [] as string[] };
       if (name === 'ingest:queueLifterRelinks') return null;
       throw new Error(`unexpected mutation ${name}`);
     }),
@@ -454,6 +454,61 @@ describe('the nightly lifter links', () => {
     expect(completes).toEqual([]);
   });
 
+  it('still links the queued names when the rankings table cannot be read, and leaves the new results for the next run', async () => {
+    mockApi.rankingsTable.mockResolvedValueOnce({ filters: [] });
+    mockApi.athleteResults.mockResolvedValue([historyRow()]);
+    const { ctx, mutations, completes } = fakeCtx({ unlinked, queued: ['ann lee'], lifters: [{ nameKey: 'ann lee', athleteIds: ['3'] }] });
+    const failure = await handlerOf<{ dryRun?: boolean }, Dict>(run)(ctx, {}).catch((error: unknown) => error);
+    expect(mutations.map((m) => [m.name, (m.args.names as Dict[]).map((n) => n.nameKey)])).toEqual([['ingest:linkLifterResults', ['ann lee']]]);
+    expect(describeFailure(failure).failedSources).toEqual(['USAW rankings']);
+    expect(String(failure)).toContain('the rankings table has no weight class filter');
+    expect(completes).toEqual([]);
+  });
+
+  it('leaves the results of a class for the next run when none of its rows can be read', async () => {
+    mockApi.rankings.mockResolvedValue([{ unexpected: true }]);
+    const { ctx, mutations } = fakeCtx({ unlinked, lifters: [{ nameKey: 'taylor johnson', athleteIds: ['1'] }] });
+    const failure = await handlerOf<{ dryRun?: boolean }, Dict>(run)(ctx, {}).catch((error: unknown) => error);
+    expect(mutations).toEqual([]);
+    expect(describeFailure(failure).failedSources).toEqual(["rankings Open Men's 95kg (class 939)"]);
+    expect(String(failure)).toContain('none of 1 rows readable');
+  });
+
+  it('queues a name whose lifters changed while their histories were read, and fails naming it', async () => {
+    mockApi.athleteResults.mockResolvedValue([historyRow()]);
+    const { ctx } = fakeCtx({ queued: ['ann lee'], lifters: [{ nameKey: 'ann lee', athleteIds: ['3'] }] });
+    const requeued: unknown[] = [];
+    ctx.runMutation.mockImplementation(async (ref: unknown, args: Dict) => {
+      if (getFunctionName(ref as never) === 'ingest:queueLifterRelinks') requeued.push(args.nameKeys);
+      return { history: 0, fit: 0, unlinked: 0, changed: 0, stale: ['ann lee'] };
+    });
+    const failure = await handlerOf<{ dryRun?: boolean }, Dict>(run)(ctx, {}).catch((error: unknown) => error);
+    expect(requeued).toEqual([['ann lee']]);
+    expect(describeFailure(failure).failedSources).toEqual(['links of ann lee']);
+  });
+
+  it(`reads ${SPORT80_CONCURRENCY} classes and ${SPORT80_CONCURRENCY} histories at a time`, async () => {
+    const ids = Array.from({ length: SPORT80_CONCURRENCY * 2 }, (_, i) => i + 1);
+    const most = { rankings: 0, histories: 0 };
+    const oneMore = (kind: keyof typeof most) => {
+      let running = 0;
+      return async () => {
+        running += 1;
+        most[kind] = Math.max(most[kind], running);
+        await new Promise((resolve) => setImmediate(resolve));
+        running -= 1;
+        return [];
+      };
+    };
+    mockClassItems = ids.map((id) => ({ text: `Open Men's ${id}kg`, value: id }));
+    mockApi.rankings.mockImplementation(oneMore('rankings'));
+    mockApi.athleteResults.mockImplementation(oneMore('histories'));
+    const names = ids.map((id) => ({ ...itemAt(unlinked, 0), nameKey: `n${id}`, age: `Open Men's ${id}kg` }));
+    const { ctx } = fakeCtx({ unlinked: names, lifters: ids.map((id) => ({ nameKey: `n${id}`, athleteIds: [String(id)] })) });
+    await handlerOf<{ dryRun?: boolean }, Dict>(run)(ctx, {});
+    expect(most).toEqual({ rankings: SPORT80_CONCURRENCY, histories: SPORT80_CONCURRENCY });
+  });
+
   it('stores no lifter in a dry run, and asks for the links as a dry run', async () => {
     mockApi.rankings.mockResolvedValue([rankingRow('1')]);
     const { ctx, mutations } = fakeCtx({ unlinked, lifters: [{ nameKey: 'taylor johnson', athleteIds: ['1'] }] });
@@ -661,6 +716,13 @@ describe('the lifter backfill', () => {
     expect(last.scheduled).toEqual([]);
     expect(String(failure)).toContain(`stopped after ${BACKFILL_ATTEMPTS} attempts: Convex is restarting`);
     expect(String(failure)).toContain(`with these arguments:\n${JSON.stringify(args)}`);
+  });
+
+  it('tries again a minute later after a throw it did not expect, too', async () => {
+    const { ctx, scheduled } = fakeCtx();
+    ctx.runQuery.mockResolvedValue({ names: null, done: true } as never);
+    await handlerOf<Dict, void>(backfill)(ctx, { stage: 'link', after: '' });
+    expect(scheduled).toEqual([{ name: 'scrapers/lifters:backfill', args: { stage: 'link', after: '', attempt: 2 }, delay: BACKFILL_RETRY_DELAY_MS }]);
   });
 
   it('fails at the end naming the failures the stages carried', async () => {

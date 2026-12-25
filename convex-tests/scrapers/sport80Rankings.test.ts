@@ -178,6 +178,19 @@ describe('a connection Sport80 drops part way through an answer', () => {
     expect(requests).toHaveLength(2);
   });
 
+  it('asks a later page again too, and joins it to the first', async () => {
+    let dropped = false;
+    const requests = fakeSport80((request) => {
+      if (request.page === null) return Response.json({ data: [{ lifter: 'first' }], total: 2, next_page_url: 'https://api.test/api/categories/all/rankings/table/data?page=2' });
+      if (dropped) return Response.json({ data: [{ lifter: 'second' }] });
+      dropped = true;
+      return droppedMidBody();
+    });
+    const rows = await rankings(767, '2026-01-01', '2026-11-12', { retryDroppedConnections: true });
+    expect(rows).toEqual([{ lifter: 'first' }, { lifter: 'second' }]);
+    expect(requests.map(({ page }) => page)).toEqual([null, '2', '2']);
+  });
+
   it('reads in halves a long range whose connection keeps dropping, as it would one Sport80 answers with a 5xx', async () => {
     const requests = fakeSport80((request) => (request.start === '1963-06-09' && request.end === '2026-11-12' ? droppedMidBody() : rowsFor(request)));
     const rows = await rankings(767, '1963-06-09', '2026-11-12', { retryDroppedConnections: true });
