@@ -345,6 +345,16 @@ describe('meet writes', () => {
         expect(rows('meets')).toHaveLength(3);
       });
 
+      it('keeps its own row when it moves within the days of one edition of the finished one', async () => {
+        const { ctx, rows } = fakeMutationCtx({ meets: [finished({ startDate: '2026-05-09', endDate: '2026-05-10' })] });
+        await upsert(ctx, { rows: [meetRow(TITLE, { startDate: '2026-11-14', endDate: '2026-11-15' })] });
+        await upsert(ctx, { rows: [meetRow(TITLE, { startDate: '2026-10-31', endDate: '2026-11-01' })] });
+        expect(stored(rows)).toEqual([
+          [TITLE, '2026-05-09', 'completed', undefined, undefined],
+          [`${TITLE} (USAW)`, '2026-10-31', 'upcoming', undefined, TITLE],
+        ]);
+      });
+
       it.each([
         ['one still upcoming, however far it was postponed', { status: 'upcoming' }],
         ['one completed within the days of one edition', { startDate: '2026-05-12', endDate: '2026-05-12' }],
@@ -450,9 +460,12 @@ describe('meet writes', () => {
         ]);
       });
 
-      it('is told apart while the page still lists the finished one, spelled in another case too', async () => {
+      it.each([
+        ['after', (events: Row[]) => events],
+        ['before', (events: Row[]) => events.toReversed()],
+      ])('is told apart while the page still lists the finished one %s it, spelled in another case', async (_where, ordered) => {
         const { ctx, rows } = fakeMutationCtx({ meets: [finished({ name: TITLE.toUpperCase() })] });
-        const events = [in2028, event(TITLE, { startDate: '2027-04-10', endDate: '2027-04-12' })];
+        const events = ordered([in2028, event(TITLE, { startDate: '2027-04-10', endDate: '2027-04-12' })]);
         await sync(ctx, { events });
         expect((await sync(ctx, { events })).inserted).toEqual([]);
         expect(rows('meets').map((m) => [m.name, m.startDate, m.status])).toEqual([
@@ -470,6 +483,44 @@ describe('meet writes', () => {
           [TITLE, '2027-04-10'],
           [`${TITLE} (USAMW)`, '2028-04-08'],
           [`${TITLE} (USAMW 2)`, '2029-04-07'],
+        ]);
+      });
+
+      const on = (startDate: string, title = TITLE) => event(title, { startDate, endDate: startDate });
+      const listing = (rows: (table: string) => Row[]) => rows('meets').map((m) => [m.name, m.startDate, m.status]);
+
+      it('keeps its own row when the page moves it within the days of one edition of the finished one', async () => {
+        const { ctx, rows } = fakeMutationCtx({ meets: [finished({ startDate: '2027-10-09', endDate: '2027-10-10' })] });
+        await sync(ctx, { events: [on('2028-04-08')] });
+        expect(await sync(ctx, { events: [on('2028-04-01')] })).toMatchObject({ inserted: [], updated: [expect.stringContaining(`${TITLE} (USAMW) (startDate`)] });
+        expect(listing(rows)).toEqual([
+          [TITLE, '2027-10-09', 'completed'],
+          [`${TITLE} (USAMW)`, '2028-04-01', 'upcoming'],
+        ]);
+      });
+
+      it.each([
+        ['one of two later editions moves', ['2028-04-08', '2029-04-07'], ['2028-04-08', '2029-04-21'], ['2028-04-08', '2029-04-21']],
+        ['a later edition is listed before it', ['2028-04-08'], ['2029-04-07', '2028-04-08'], ['2028-04-08', '2029-04-07']],
+      ])('keeps its own row when %s', async (_what, first, then, expected) => {
+        const { ctx, rows } = fakeMutationCtx({ meets: [finished()] });
+        await sync(ctx, { events: first.map((date) => on(date)) });
+        await sync(ctx, { events: then.map((date) => on(date)) });
+        expect(listing(rows)).toEqual([
+          [TITLE, '2027-04-10', 'completed'],
+          [`${TITLE} (USAMW)`, expected[0], 'upcoming'],
+          [`${TITLE} (USAMW 2)`, expected[1], 'upcoming'],
+        ]);
+      });
+
+      it('leaves two events of one title, new on the page together, a name each', async () => {
+        const { ctx, rows } = fakeMutationCtx();
+        const events = [on('2028-04-08'), on('2028-10-14')];
+        await sync(ctx, { events });
+        expect(await sync(ctx, { events })).toMatchObject({ inserted: [], updated: [] });
+        expect(listing(rows)).toEqual([
+          [TITLE, '2028-04-08', 'upcoming'],
+          [`${TITLE} (USAMW)`, '2028-10-14', 'upcoming'],
         ]);
       });
 

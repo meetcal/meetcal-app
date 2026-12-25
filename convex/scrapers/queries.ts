@@ -56,8 +56,9 @@ export const entriesMeet = internalQuery({
       const meet = await meetByName(ctx, title);
       return meet && !isAnotherEvent(meet, { name: title, sourceId, startDate: isoDateOf(Date.now()) }) ? meet : null;
     };
-    const meet = (await sport80Meet(ctx, sourceId)) ?? (await byName());
-    return meet ? { name: meet.name, status: meet.status, endDate: meet.endDate } : null;
+    const bySource = await sport80Meet(ctx, sourceId);
+    const meet = bySource ?? (await byName());
+    return meet ? { name: meet.name, status: meet.status, endDate: meet.endDate, bySource: bySource !== null } : null;
   },
 });
 

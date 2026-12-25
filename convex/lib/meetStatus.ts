@@ -1,6 +1,6 @@
 import { groupOf } from './json';
 import type { Doc } from '../_generated/dataModel';
-import { isoDateOf, sameEditionDates, YEAR_NAMED } from './dates';
+import { daysBetween, isoDateOf, sameEditionDates, YEAR_NAMED } from './dates';
 import { meetLocalDate, zoneFormatter, type ZoneFormatters } from './meetData';
 import { canonicalMeetDate } from './validation';
 
@@ -23,6 +23,27 @@ export function isAnotherEvent(namesake: Pick<Doc<'meets'>, 'status' | 'startDat
   if (namesake.status !== 'completed' || YEAR_NAMED.test(event.name)) return false;
   const [held, listed] = [canonicalMeetDate(namesake.startDate), canonicalMeetDate(event.startDate)];
   return held !== null && listed !== null && !sameEditionDates(held, listed);
+}
+
+type StoredMeet = Pick<Doc<'meets'>, '_id' | '_creationTime' | 'startDate'>;
+
+function daysApart(meet: StoredMeet, event: ListedEvent): number {
+  const [held, listed] = [canonicalMeetDate(meet.startDate), canonicalMeetDate(event.startDate)];
+  return held === null || listed === null ? Number.MAX_SAFE_INTEGER : daysBetween(held, listed);
+}
+
+export function matchNearest<T extends StoredMeet>(listings: readonly { event: ListedEvent; namesakes: readonly T[] }[]): (T | null)[] {
+  const nearestFirst = listings
+    .flatMap(({ event, namesakes }, listing) => namesakes.map((meet) => ({ listing, meet, days: daysApart(meet, event) })))
+    .sort((a, b) => a.days - b.days || a.meet._creationTime - b.meet._creationTime);
+  const matches: (T | null)[] = listings.map(() => null);
+  const claimed = new Set<Doc<'meets'>['_id']>();
+  for (const { listing, meet } of nearestFirst) {
+    if (matches[listing] !== null || claimed.has(meet._id)) continue;
+    matches[listing] = meet;
+    claimed.add(meet._id);
+  }
+  return matches;
 }
 
 export function paddedDate(date: string): string {

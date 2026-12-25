@@ -353,9 +353,32 @@ describe('load', () => {
     expect(fetchWidgetPageMock).not.toHaveBeenCalled();
   });
 
+  const OVER = { status: 409, error: 'this meet is over, so its schedule can no longer be built' };
+
   it('refuses a completed meet', async () => {
     const store = actionServer({ meets: [{ ...meetRow, status: 'completed' }] });
-    expect(await failure(store.load(URL))).toEqual({ status: 409, error: 'this meet is over, so its schedule can no longer be built' });
+    expect(await failure(store.load(URL))).toEqual(OVER);
+    expect(fetchWidgetPageMock).not.toHaveBeenCalled();
+  });
+
+  describe('a title a finished meet with no event id has (#878)', () => {
+    const { sourceId: _sourceId, ...withoutId } = meetRow;
+    const finishedOn = (date: string) => ({ ...withoutId, name: 'Turkey Cup', startDate: date, endDate: date, status: 'completed' });
+
+    it("stores the listed event as a meet of its own when its dates are another edition's, however lately the last one finished", async () => {
+      const store = actionServer({ meets: [finishedOn('2026-08-01')] });
+      expect(await store.load(URL)).toMatchObject({ meet: 'Turkey Cup (USAW)', refreshed: true });
+      expect(store.rows('meets').map((m) => [m.name, m.startDate, m.status, m.sourceId])).toEqual([
+        ['Turkey Cup', '2026-08-01', 'completed', undefined],
+        ['Turkey Cup (USAW)', '2027-03-06', 'upcoming', '15084'],
+      ]);
+    });
+
+    it('refuses an event Sport80 no longer lists as upcoming', async () => {
+      fetchWidgetPageMock.mockResolvedValue({ total: 0, data: [] });
+      const store = actionServer({ meets: [finishedOn('2026-08-01')] });
+      expect(await failure(store.load(URL))).toEqual(OVER);
+    });
   });
 
   it("says why when Sport80's entries change too much to store on their own", async () => {
