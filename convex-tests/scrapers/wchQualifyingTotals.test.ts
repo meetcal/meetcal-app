@@ -22,7 +22,7 @@ const mockText = jest.fn<Promise<string>, [string]>();
 const mockPdf = jest.fn<Promise<string[][]>, []>();
 const markers = (gender: string) => JSON.parse(readFileSync(join(__dirname, `fixtures/wch-markers-${gender}-2026-20261219.json`), 'utf8'));
 const mockMarkers = jest.fn((bytes: Uint8Array) => markers(new TextDecoder().decode(bytes).includes('Women') ? 'women' : 'men'));
-jest.mock('../../convex/scrapers/lib/pdf', () => ({ pdfLines: () => mockPdf(), pdfRunLines: (bytes: Uint8Array) => mockMarkers(bytes) }));
+jest.mock('../../convex/scrapers/lib/pdf', () => ({ pdfLines: async () => mockPdf(), pdfRunLines: async (bytes: Uint8Array) => mockMarkers(bytes) }));
 const mockFile = jest.fn<Promise<Uint8Array>, [string]>();
 jest.mock('../../convex/scrapers/lib/http', () => ({
   ...jest.requireActual('../../convex/scrapers/lib/http'),
@@ -269,6 +269,26 @@ describe('WCH Masters qualifying totals', () => {
       now.mockRestore();
     }
   });
+});
+
+it('rejects with the original error when the Masters page, its PDF or the write fails', async () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-20T18:00:00Z'));
+  try {
+    const failed = new Error('fetch failed');
+    const runMutation = jest.fn().mockRejectedValue(failed);
+    const load = handlerOf<{ dryRun?: boolean }, unknown>(masters);
+    mockText.mockRejectedValueOnce(failed);
+    await expect(load({ runMutation }, {})).rejects.toBe(failed);
+    mockText.mockImplementation(async (url) => (url === 'https://wchm.ca/' ? home : totalsLink));
+    mockPdf.mockRejectedValueOnce(failed);
+    await expect(load({ runMutation }, {})).rejects.toBe(failed);
+    expect(runMutation).not.toHaveBeenCalled();
+    mockPdf.mockResolvedValue(mastersPages);
+    await expect(load({ runMutation }, {})).rejects.toBe(failed);
+    expect(runMutation).toHaveBeenCalledTimes(1);
+  } finally {
+    now.mockRestore();
+  }
 });
 
 it('protects the official Canadian set from missing classes or a later marker fallback', async () => {
