@@ -1,8 +1,10 @@
 import { v } from 'convex/values';
+import * as Effect from 'effect/Effect';
 import { randomHex, sha256Hex } from './lib/tokens';
 import { internal } from './_generated/api';
-import { action, internalMutation, mutation, query, type QueryCtx } from './_generated/server';
+import { action, internalMutation, mutation, query, type ActionCtx, type QueryCtx } from './_generated/server';
 import { isMeetCalToken, refuseDeletedUser } from './lib/access';
+import { attempting, runHandler } from './lib/effects';
 import { apiError } from './lib/validation';
 import { recordTokenEvictingTheOldest, signApiToken, tokensConfigured, type IssuedToken } from './apiTokens';
 import { apiTokenFields } from './schema';
@@ -81,33 +83,33 @@ export const create = internalMutation({
   },
 });
 
+const startLogin = Effect.fnUntraced(function* (ctx: Pick<ActionCtx, 'runMutation'>, givenName: string) {
+  const deviceName = givenName.trim().slice(0, MAX_DEVICE_NAME_LENGTH);
+  if (deviceName === '') return yield* Effect.fail(apiError(400, 'deviceName is required'));
+  if (!tokensConfigured()) return yield* Effect.fail(apiError(503, 'sign-in tokens are not configured'));
+  const deviceCode = randomHex(32);
+  const deviceCodeHash = yield* attempting(() => sha256Hex(deviceCode));
+  const now = Date.now();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const userCode = userCodeFrom(crypto.getRandomValues(new Uint8Array(32)));
+    if (userCode === null) continue;
+    if (yield* attempting(() => ctx.runMutation(internal.deviceLogin.create, { deviceCodeHash, userCode, deviceName, now }))) {
+      return {
+        deviceCode,
+        userCode: formatUserCode(userCode),
+        verificationUrl: process.env.DEVICE_LOGIN_URL || DEFAULT_VERIFICATION_URL,
+        expiresAt: now + DEVICE_LOGIN_TTL_MS,
+        interval: DEVICE_LOGIN_POLL_INTERVAL_S,
+      };
+    }
+  }
+  return yield* Effect.fail(apiError(503, 'could not start a login; try again'));
+});
+
 export const start = action({
   args: { deviceName: v.string() },
-  handler: async (
-    ctx,
-    args,
-  ): Promise<{ deviceCode: string; userCode: string; verificationUrl: string; expiresAt: number; interval: number }> => {
-    const deviceName = args.deviceName.trim().slice(0, MAX_DEVICE_NAME_LENGTH);
-    if (deviceName === '') throw apiError(400, 'deviceName is required');
-    if (!tokensConfigured()) throw apiError(503, 'sign-in tokens are not configured');
-    const deviceCode = randomHex(32);
-    const deviceCodeHash = await sha256Hex(deviceCode);
-    const now = Date.now();
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const userCode = userCodeFrom(crypto.getRandomValues(new Uint8Array(32)));
-      if (userCode === null) continue;
-      if (await ctx.runMutation(internal.deviceLogin.create, { deviceCodeHash, userCode, deviceName, now })) {
-        return {
-          deviceCode,
-          userCode: formatUserCode(userCode),
-          verificationUrl: process.env.DEVICE_LOGIN_URL || DEFAULT_VERIFICATION_URL,
-          expiresAt: now + DEVICE_LOGIN_TTL_MS,
-          interval: DEVICE_LOGIN_POLL_INTERVAL_S,
-        };
-      }
-    }
-    throw apiError(503, 'could not start a login; try again');
-  },
+  handler: (ctx, { deviceName }): Promise<{ deviceCode: string; userCode: string; verificationUrl: string; expiresAt: number; interval: number }> =>
+    runHandler(startLogin(ctx, deviceName)),
 });
 
 type PollStatus = 'pending' | 'slow_down' | 'denied' | 'expired' | 'collected';
@@ -160,16 +162,20 @@ export const collectWithToken = internalMutation({
   },
 });
 
+type PollAnswer = { status: PollStatus } | ({ status: 'approved' } & IssuedToken);
+
+const pollLogin = Effect.fnUntraced(function* (ctx: Pick<ActionCtx, 'runMutation'>, deviceCode: string) {
+  const deviceCodeHash = yield* attempting(() => sha256Hex(deviceCode));
+  const standing: Claim = yield* attempting(() => ctx.runMutation(internal.deviceLogin.claim, { deviceCodeHash, now: Date.now() }));
+  if (standing.status !== 'approved') return { status: standing.status };
+  const { row, ...issued } = yield* signApiToken(standing.userId, 'cli');
+  const collected = yield* attempting(() => ctx.runMutation(internal.deviceLogin.collectWithToken, { deviceCodeHash, now: Date.now(), token: row }));
+  return collected === 'approved' ? { status: 'approved' as const, ...issued } : { status: collected };
+});
+
 export const poll = action({
   args: { deviceCode: v.string() },
-  handler: async (ctx, { deviceCode }): Promise<{ status: PollStatus } | ({ status: 'approved' } & IssuedToken)> => {
-    const deviceCodeHash = await sha256Hex(deviceCode);
-    const standing = await ctx.runMutation(internal.deviceLogin.claim, { deviceCodeHash, now: Date.now() });
-    if (standing.status !== 'approved') return { status: standing.status };
-    const { row, ...issued } = await signApiToken(standing.userId, 'cli');
-    const collected = await ctx.runMutation(internal.deviceLogin.collectWithToken, { deviceCodeHash, now: Date.now(), token: row });
-    return collected === 'approved' ? { status: 'approved', ...issued } : { status: collected };
-  },
+  handler: (ctx, { deviceCode }): Promise<PollAnswer> => runHandler(pollLogin(ctx, deviceCode)),
 });
 
 export const describe = query({
