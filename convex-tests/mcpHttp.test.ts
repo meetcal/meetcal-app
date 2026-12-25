@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { getFunctionName, type FunctionReference } from 'convex/server';
 import { mcp, oauth } from '../convex/mcpHttp';
-import { handlerOf } from './fakeDb';
+import { handlerOf } from './support/fakeDb';
 
 const SITE = 'https://site.test';
 const TOKEN = `mc_mcp_${'a'.repeat(64)}`;

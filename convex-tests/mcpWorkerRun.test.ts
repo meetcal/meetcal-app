@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { run } from '../convex/mcpWorker';
 import type { ReportAnswer } from '../convex/lib/mcp';
-import { handlerOf } from './fakeDb';
+import { handlerOf } from './support/fakeDb';
 
 jest.mock('node:child_process', () => ({ ...jest.requireActual('node:child_process'), execFile: jest.fn() }));
 
