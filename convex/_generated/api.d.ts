@@ -167,6 +167,7 @@ import type * as scrapers_parse_provinces_pdfs from "../scrapers/parse/provinces
 import type * as scrapers_parse_provinces_sheets from "../scrapers/parse/provinces/sheets.js";
 import type * as scrapers_parse_provinces_sources from "../scrapers/parse/provinces/sources.js";
 import type * as scrapers_parse_provinces_tables from "../scrapers/parse/provinces/tables.js";
+import type * as scrapers_parse_recordClass from "../scrapers/parse/recordClass.js";
 import type * as scrapers_parse_records from "../scrapers/parse/records.js";
 import type * as scrapers_parse_regionalRecords from "../scrapers/parse/regionalRecords.js";
 import type * as scrapers_parse_sport80 from "../scrapers/parse/sport80.js";
@@ -398,6 +399,7 @@ declare const fullApi: ApiFromModules<{
   "scrapers/parse/provinces/sheets": typeof scrapers_parse_provinces_sheets;
   "scrapers/parse/provinces/sources": typeof scrapers_parse_provinces_sources;
   "scrapers/parse/provinces/tables": typeof scrapers_parse_provinces_tables;
+  "scrapers/parse/recordClass": typeof scrapers_parse_recordClass;
   "scrapers/parse/records": typeof scrapers_parse_records;
   "scrapers/parse/regionalRecords": typeof scrapers_parse_regionalRecords;
   "scrapers/parse/sport80": typeof scrapers_parse_sport80;

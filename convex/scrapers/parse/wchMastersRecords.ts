@@ -2,13 +2,12 @@ import { errorMessage } from '../../lib/errors';
 import type { SourceFailure } from '../../lib/cronAlerts';
 import { parseHtml, type HTMLElement } from '../lib/html';
 import { recordHolder } from './holder';
-import { GENDERS, squash, wchRecordClass, wchRecordDate, wchWeightClass, type LiftField, type ParsedWchRecords, type ReadLift, type WchRecord } from './wchRecords';
+import { GENDERS, squash, wchRecordClass, wchRecordDate, wchWeightClass, type LabelledLift, type ParsedWchRecords } from './wchRecords';
+import { liftNamed, type RecordClass, type RecordGroup } from './recordClass';
 
 export const WCHM_RECORDS_PAGE = 'https://wchm.ca/wchm-weightlifting-records/';
 
 export const WCHM_AGES = [30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95] as const;
-
-const MASTERS_LIFTS: Record<string, LiftField> = { SNATCH: 'snatchRecord', CLEANJERK: 'cjRecord', TOTAL: 'totalRecord' };
 
 const COLUMNS = ['agegroup', 'gender', 'lift', 'record', 'name', 'date', 'place', 'event', 'weightclass'] as const;
 
@@ -16,7 +15,7 @@ type Column = (typeof COLUMNS)[number];
 
 const GENDER_CODES: Record<string, (typeof GENDERS)[number]> = { M: 'Men', F: 'Women', W: 'Women' };
 
-export function mastersGroup(ageGroup: string): { ageCategory: string; gender: string } | null {
+export function mastersGroup(ageGroup: string): RecordGroup | null {
   const match = /^([MW])(\d+)$/i.exec(squash(ageGroup));
   const age = Number(match?.[2]);
   if (!match || !(WCHM_AGES as readonly number[]).includes(age)) return null;
@@ -34,23 +33,23 @@ function recordsTable(html: string): { columns: Map<Column, number>; width: numb
   return { columns, width: found.headers.length, rows: found.table.querySelectorAll('tbody tr') };
 }
 
-function readRow(cell: (name: Column) => string, group: { ageCategory: string; gender: string }): { weightClass: string; lift: ReadLift } {
+function readRow(cell: (name: Column) => string, group: RecordGroup): { weightClass: string; lift: LabelledLift } {
   if (GENDER_CODES[cell('gender').toUpperCase()] !== group.gender) throw new Error(`a ${cell('agegroup')} row has gender ${JSON.stringify(cell('gender'))}`);
   const weightClass = wchWeightClass(cell('weightclass'));
-  const field = MASTERS_LIFTS[cell('lift').toUpperCase()];
-  if (!field) throw new Error(`${weightClass} has an unreadable lift ${JSON.stringify(cell('lift'))}`);
+  const lift = liftNamed(cell('lift'));
+  if (!lift) throw new Error(`${weightClass} has an unreadable lift ${JSON.stringify(cell('lift'))}`);
   const text = cell('record');
   const value = text === '' ? null : Number(text);
   if (value !== null && (!Number.isFinite(value) || value <= 0)) throw new Error(`${weightClass} has an unreadable record ${JSON.stringify(text)}`);
-  const holder = recordHolder(value, cell('name'), wchRecordDate(cell('date')), cell('event'), cell('place'));
-  return { weightClass, lift: { field, value, holder } };
+  const by = recordHolder(value, cell('name'), wchRecordDate(cell('date')), cell('event'), cell('place'));
+  return { weightClass, lift: { lift, value, by } };
 }
 
 export function parseWchMastersRecords(html: string): ParsedWchRecords {
   const { columns, width, rows } = recordsTable(html);
   const failures: SourceFailure[] = [];
   const unknown = new Set<string>();
-  const sections = new Map<string, { group: { ageCategory: string; gender: string }; classes: Map<string, ReadLift[]>; error?: string }>();
+  const sections = new Map<string, { group: RecordGroup; classes: Map<string, LabelledLift[]>; error?: string }>();
   for (const row of rows) {
     const cells = row.querySelectorAll('td').map((td) => squash(td.text));
     const cell = (name: Column) => cells[columns.get(name) ?? -1] ?? '';
@@ -60,7 +59,7 @@ export function parseWchMastersRecords(html: string): ParsedWchRecords {
       continue;
     }
     const source = `${group.ageCategory} ${group.gender}`;
-    const section = sections.get(source) ?? { group, classes: new Map<string, ReadLift[]>() };
+    const section = sections.get(source) ?? { group, classes: new Map<string, LabelledLift[]>() };
     sections.set(source, section);
     if (section.error !== undefined) continue;
     try {
@@ -74,7 +73,7 @@ export function parseWchMastersRecords(html: string): ParsedWchRecords {
   for (const ageGroup of unknown) {
     failures.push({ source: `age group ${ageGroup}`, error: `${JSON.stringify(ageGroup)} is not an age group the parser knows (parse/wchMastersRecords.ts mastersGroup); its rows were not stored` });
   }
-  const records: WchRecord[] = [];
+  const records: RecordClass[] = [];
   for (const [source, { group, classes, error }] of sections) {
     try {
       if (error !== undefined) throw new Error(error);

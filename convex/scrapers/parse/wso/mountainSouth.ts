@@ -1,7 +1,8 @@
-import { isOwnKey, itemAt, groupOf } from '../../../lib/json';
+import { itemAt } from '../../../lib/json';
 import type { PdfLine } from '../../lib/pdf';
-import { recordHolder, setHolder, type RecordHolder } from '../holder';
-import { blankRecord, intOrNull, plusLast, type WsoRecord } from './common';
+import { recordHolder, recordLift, type RecordHolder } from '../holder';
+import { liftNamed, recordClass, setLift } from '../recordClass';
+import { plusLast, type WsoRecord } from './common';
 
 export function mountainSouthPdfUrls(html: string): string[] {
   const start = html.indexOf('MOUNTAIN SOUTH WSO RECORDS');
@@ -53,9 +54,6 @@ const CLASS_LINE = /^(\+?\d+\+?)\s+(Snatch|Clean\s*&\s*Jerk|Total)\s+(\S+)/i;
 const CLASS_SHAPE = /^\+?\d+\+?\s+[A-Za-z]/;
 
 const SECTION = /^(?:OPEN|JUNIOR|YOUTH|MASTERS?)\s+(?:WO)?MEN\b/;
-
-const FIELDS = { s: 'snatchRecord', c: 'cjRecord', t: 'totalRecord' } as const;
-const HOLDER_FIELDS = { snatchRecord: 'snatchBy', cjRecord: 'cjBy', totalRecord: 'totalBy' } as const;
 
 type Columns = { event?: number };
 
@@ -111,15 +109,13 @@ export function parseMountainSouth(pages: readonly (readonly (string | PdfLine)[
       const match = CLASS_LINE.exec(line);
       if (!match) throw new Error(`${wso}: unreadable class line ${JSON.stringify(line)} (layout changed?)`);
       const weightClass = plusLast(match[1] ?? '');
-      const initial = groupOf(match, 2).charAt(0).toLowerCase();
-      if (!isOwnKey(FIELDS, initial)) throw new Error(`${wso}: unknown lift in ${JSON.stringify(line)}`);
-      const field = FIELDS[initial];
+      const lift = liftNamed(match[2] ?? '');
+      if (!lift) throw new Error(`${wso}: unknown lift in ${JSON.stringify(line)}`);
       const key = JSON.stringify([section[0], section[1], weightClass]);
-      const record = records.get(key) ?? blankRecord(wso, section[0], section[1], weightClass);
+      const record = records.get(key) ?? recordClass({ wso, ageCategory: section[0], gender: section[1], weightClass });
       records.set(key, record);
-      const value = intOrNull(match[3] ?? '') || null;
-      record[field] = value;
-      setHolder(record, HOLDER_FIELDS[field], lineHolder(value, source, columns));
+      const value = recordLift(match[3] ?? '') || null;
+      setLift(record, lift, value, lineHolder(value, source, columns));
     }
   }
   return [...records.values()];

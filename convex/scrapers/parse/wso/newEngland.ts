@@ -1,6 +1,7 @@
 import { isRecord } from '../../../lib/json';
 import { recordHolder } from '../holder';
-import { blankRecord, plusLast, setLift, type LiftName, type WsoRecord } from './common';
+import { LIFT_NAMES, liftNamed, recordClass, setLift, type LiftName } from '../recordClass';
+import { plusLast, type WsoRecord } from './common';
 
 export const NEW_ENGLAND_SITE = 'https://www.newenglandweightlifting.com';
 export const NEW_ENGLAND_ACCESS_TOKENS_URL = `${NEW_ENGLAND_SITE}/_api/v1/access-tokens`;
@@ -44,7 +45,6 @@ export function newEnglandAgeCategory(division: string, age: string): string | n
   return masters ? `Masters ${masters[1]}` : null;
 }
 
-const LIFTS: Readonly<Record<string, LiftName>> = { Snatch: 'snatch', 'Clean & Jerk': 'cj', Total: 'total' };
 const SEXES = new Set(['Men', 'Women']);
 
 const text = (row: Record<string, unknown>, field: string) => {
@@ -61,7 +61,7 @@ function kilos(row: Record<string, unknown>, describe: () => string): number {
 type Lift = { lift: LiftName; value: number | null; holder: ReturnType<typeof recordHolder> };
 
 function liftOf(row: Record<string, unknown>, describe: () => string): Lift {
-  const lift = LIFTS[text(row, 'lift')];
+  const lift = liftNamed(text(row, 'lift'));
   if (!lift) throw new Error(`New England ${describe()}: unknown lift ${JSON.stringify(row.lift)}`);
   const status = text(row, 'status');
   if (status === 'Open') return { lift, value: null, holder: undefined };
@@ -91,13 +91,13 @@ export function parseNewEngland(rows: readonly unknown[], wso: string): WsoRecor
     if (!/^\d+\+?$/.test(weightClass)) throw new Error(`New England ${describe()}: unreadable weight class ${JSON.stringify(raw.weightClass)}`);
     const { lift, value, holder } = liftOf(raw, describe);
     const key = `${age}|${sex}|${weightClass}`;
-    const entry = classes.get(key) ?? { record: blankRecord(wso, age, sex, weightClass), lifts: new Set<LiftName>() };
+    const entry = classes.get(key) ?? { record: recordClass({ wso, ageCategory: age, gender: sex, weightClass }), lifts: new Set<LiftName>() };
     classes.set(key, entry);
     if (entry.lifts.has(lift)) throw new Error(`New England ${describe()}: listed twice`);
     entry.lifts.add(lift);
     setLift(entry.record, lift, value, holder);
   });
-  const incomplete = [...classes].filter(([, { lifts }]) => lifts.size !== Object.keys(LIFTS).length).map(([key]) => key);
+  const incomplete = [...classes].filter(([, { lifts }]) => lifts.size !== LIFT_NAMES.length).map(([key]) => key);
   if (incomplete.length) throw new Error(`New England classes missing a lift: ${incomplete.join(', ')}`);
   if (!classes.size) throw new Error(`New England ${NEW_ENGLAND_RECORDS_COLLECTION} parsed 0 records`);
   return [...classes.values()].map(({ record }) => record);
