@@ -102,7 +102,6 @@ jest.mock("@/lib/database/athlete-history-clears", () => ({
 }));
 jest.mock("@/lib/database/meet-data-clears", () => ({
   clearMeetData: (meet: string, options?: unknown) => mockClearMeetData(meet, options),
-  readStorageKeysForMeetClear: jest.fn(async () => []),
 }));
 jest.mock("@/lib/database/meet-downloads-registry", () => ({
   getExplicitlyDownloadedMeetIds: () => mockGetExplicitlyDownloadedMeetIds(),

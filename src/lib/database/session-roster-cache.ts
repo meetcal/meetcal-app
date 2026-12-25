@@ -3,13 +3,13 @@ import * as Effect from 'effect/Effect';
 
 import type { LiftResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
-import { filterSessionAthletes, normalizeLiftResults, normalizePlatformKey } from '@/lib/athletes';
+import { filterSessionAthletes, normalizePlatformKey } from '@/lib/athletes';
 import { decoding, logged, loggedAs, storage } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
 import { inMeetTurn } from './offline-store-index';
 import { SESSION_ATHLETES_KEY_PREFIX, getSessionAthletesKey } from './offline-storage-keys';
 import { removeAllStored, storeTexts } from './storage-batches';
-import { storedMeetData } from './meet-data-reads';
+import { completeRoster, storedMeetData } from './meet-data-reads';
 
 function groupAthletesBySession(athletes: LiftResult[]) {
   const groups = new Map<string, LiftResult[]>();
@@ -62,16 +62,9 @@ export const sessionAthletesStored = Effect.fnUntraced(function* (meetId: MeetNa
   yield* removeAllStored(storedKeys.filter((key) => key.startsWith(prefix) && !current.has(key)));
 });
 
-const completeRoster = (payload: string): LiftResult[] => {
-  const parsed: unknown = JSON.parse(payload);
-  if (!Array.isArray(parsed)) return [];
-  const athletes = normalizeLiftResults(parsed);
-  return athletes.length === parsed.length ? athletes : [];
-};
-
 const cachedSessionRoster = Effect.fnUntraced(function* (meetId: MeetName, sessionNumber: number, platform: string) {
   const payload = yield* storage(() => AsyncStorage.getItem(getSessionAthletesKey(meetId, sessionNumber, platform)));
-  return yield* decoding(() => filterSessionAthletes(payload ? completeRoster(payload) : [], sessionNumber, platform));
+  return yield* decoding(() => filterSessionAthletes((payload && completeRoster(payload)) || [], sessionNumber, platform));
 });
 
 const sessionAthletes = Effect.fnUntraced(function* (meetId: MeetName, sessionNumber: number, platform: string) {

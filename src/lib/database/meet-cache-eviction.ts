@@ -3,7 +3,7 @@ import * as Effect from 'effect/Effect';
 import { isRecord } from '@/lib/is-record';
 import { MeetName } from '@/data/types/meet';
 import { meetDataCleared } from '@/lib/database/meet-data-clears';
-import { downloadedMeetIds } from '@/lib/database/meet-downloads-registry';
+import { readableDownloadedMeetIds } from '@/lib/database/meet-downloads-registry';
 import { MEETS_LIST_CACHE_KEY } from './meets-list-cache';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { decoding, logged, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
@@ -53,12 +53,13 @@ function parseCacheInfo(payload: string): CacheInfo {
   return { totalSize, meets };
 }
 
-const cacheInfo = Effect.gen(function* () {
-  const payload = yield* storedText(MEET_CACHE_KEY);
-  const none: CacheInfo = { totalSize: 0, meets: {} };
-  if (!payload) return none;
-  return yield* decoding(() => parseCacheInfo(payload)).pipe(Effect.catch(loggedAs(none, 'Error getting cache info:')));
-});
+const readableCacheInfo = storedText(MEET_CACHE_KEY).pipe(
+  Effect.flatMap((payload) => decoding((): CacheInfo => (payload ? parseCacheInfo(payload) : { totalSize: 0, meets: {} }))),
+);
+
+const cacheInfo = readableCacheInfo.pipe(
+  Effect.catchTag('StoredUnreadable', (failure) => loggedAs<CacheInfo>({ totalSize: 0, meets: {} }, 'Error getting cache info:')(failure)),
+);
 
 const cacheInfoMutated = Effect.fnUntraced(function* (mutate: (info: CacheInfo) => void) {
   const info = yield* cacheInfo;
@@ -81,7 +82,7 @@ export function touchMeetAccess(meet: MeetName): Promise<void> {
 }
 
 const evictedUnlessUsed = Effect.fnUntraced(function* (meet: MeetName, snapshot: MeetInfo) {
-  const latest = (yield* cacheInfo).meets[meet];
+  const latest = (yield* readableCacheInfo).meets[meet];
   if (latest && latest.lastAccessed !== snapshot.lastAccessed) return false;
   if (isMeetBeingOpened(meet)) return false;
   yield* packageEtagCleared(meet);
@@ -119,7 +120,7 @@ const oldMeetDataEvicted = Effect.fnUntraced(function* (info: CacheInfo, explici
 export function cleanupOldMeetData(): Promise<void> {
   return promised(
     Effect.gen(function* () {
-      return [yield* cacheInfo, yield* downloadedMeetIds] as const;
+      return [yield* cacheInfo, yield* readableDownloadedMeetIds] as const;
     }).pipe(
       Effect.catch(loggedAs(null, 'Could not read which meets are cached or downloaded; evicting none:', 'warn')),
       Effect.flatMap((read) => (read ? oldMeetDataEvicted(...read) : Effect.void)),

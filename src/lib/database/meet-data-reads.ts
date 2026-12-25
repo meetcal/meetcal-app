@@ -24,13 +24,27 @@ export const athletesFromPayload = (payload: string) =>
     return Array.isArray(parsed) ? normalizeLiftResults(parsed) : [];
   });
 
-export const storedAthletes = Effect.fnUntraced(
-  function* (meetId: string) {
-    const payload = yield* storedText(athletesStorageKey(meetId));
-    return payload ? yield* athletesFromPayload(payload) : [];
-  },
-  (work) => work.pipe(Effect.catch(loggedAs<LiftResult[]>([], 'Error reading stored athletes:'))),
-);
+const storedRoster = <E>(meetId: string, read: (payload: string) => Effect.Effect<LiftResult[], E>) =>
+  storedText(athletesStorageKey(meetId)).pipe(Effect.flatMap((payload) => (payload ? read(payload) : Effect.succeed<LiftResult[]>([]))));
+
+export const storedAthletes = (meetId: string) =>
+  storedRoster(meetId, athletesFromPayload).pipe(Effect.catch(loggedAs<LiftResult[]>([], 'Error reading stored athletes:')));
+
+export function completeRoster(payload: string): LiftResult[] | null {
+  const parsed: unknown = JSON.parse(payload);
+  if (!Array.isArray(parsed)) return null;
+  const athletes = normalizeLiftResults(parsed);
+  return athletes.length === parsed.length ? athletes : null;
+}
+
+export const readableAthletes = (meetId: string) =>
+  storedRoster(meetId, (payload) =>
+    decoding(() => {
+      const athletes = completeRoster(payload);
+      if (!athletes) throw new Error(`The stored roster of ${meetId} has rows that cannot be read`);
+      return athletes;
+    }),
+  );
 
 function parseSchedule(payload: string): Schedule | null {
   const parsed: unknown = JSON.parse(payload);

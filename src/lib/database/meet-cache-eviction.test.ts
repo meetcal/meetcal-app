@@ -201,6 +201,18 @@ describe("eviction during a full prefetch", () => {
     expect(Object.keys(storedCacheInfo().meets).sort()).toEqual(["B", "D", "E", "F"]);
   });
 
+  it("stops evicting when the list of opened meets turns out damaged during the sweep", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    openedLongAgo({ F: 100, E: 99, D: 98, C: 97, B: 96 });
+    mockMeetDataCleared.mockImplementationOnce(() => Effect.sync(() => seedStorage({ "@meet_cache_info": "{damaged" })));
+    jest.spyOn(console, "error").mockImplementationOnce(() => {});
+
+    await cleanupOldMeetData();
+
+    expect(clearedMeets()).toEqual(["C"]);
+    warn.mockRestore();
+  });
+
   it("evicts nothing when it cannot tell which meets were downloaded", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     const disk = new Error("disk");
@@ -210,6 +222,17 @@ describe("eviction during a full prefetch", () => {
     await expect(cleanupOldMeetData()).resolves.toBeUndefined();
     expect(clearedMeets()).toEqual([]);
     expect(warn).toHaveBeenCalledWith("Could not read which meets are cached or downloaded; evicting none:", disk);
+    warn.mockRestore();
+  });
+
+  it("evicts nothing when the list of downloads is damaged", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    openedLongAgo({ F: 100, E: 99, D: 98, C: 97 });
+    seedStorage({ meetcal_explicit_meet_downloads: "{damaged" });
+
+    await cleanupOldMeetData();
+
+    expect(clearedMeets()).toEqual([]);
     warn.mockRestore();
   });
 

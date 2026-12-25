@@ -8,10 +8,10 @@ import { allPackageEtagsCleared } from './package-etags';
 import { historyStateForgotten } from './history-download-state';
 import { runHistoryClear } from './offline-clears';
 import { normalizeAthleteName } from '@/lib/athletes';
-import { ATHLETE_BESTS_KEY_PREFIX, ATHLETE_HISTORY_KEY_PREFIX, LIFTING_RESULTS_CHUNK_MARKER } from './offline-storage-keys';
+import { ATHLETE_BESTS_KEY_PREFIX, ATHLETE_HISTORY_KEY_PREFIX, ATHLETES_KEY_PREFIX, LIFTING_RESULTS_CHUNK_MARKER } from './offline-storage-keys';
 import { removeAllStored } from './storage-batches';
 import { offlineStore, type OfflineStore } from './offline-store-index';
-import { storedAthletes } from './meet-data-reads';
+import { readableAthletes } from './meet-data-reads';
 
 function athleteNameOfStorageKey(key: string): string | null {
   const prefix = key.startsWith(ATHLETE_HISTORY_KEY_PREFIX)
@@ -44,11 +44,21 @@ const athletesRemoved = Effect.fnUntraced(function* (storageKeys: readonly strin
   return keys.length;
 });
 
-const remainingRosterNames = Effect.fnUntraced(function* (store: OfflineStore, exceptMeet: string) {
+const meetsWithRosters = (store: OfflineStore, storageKeys: readonly string[]) =>
+  new Set([
+    ...Object.keys(store.meets),
+    ...storageKeys.filter((key) => key.startsWith(ATHLETES_KEY_PREFIX)).map((key) => key.slice(ATHLETES_KEY_PREFIX.length)),
+  ]);
+
+const remainingRosterNames = Effect.fnUntraced(function* (
+  store: OfflineStore,
+  storageKeys: readonly string[],
+  exceptMeet?: string,
+) {
   const names = new Set<string>();
-  for (const meetId of Object.keys(store.meets)) {
+  for (const meetId of meetsWithRosters(store, storageKeys)) {
     if (meetId === exceptMeet) continue;
-    for (const athlete of yield* storedAthletes(meetId)) {
+    for (const athlete of yield* readableAthletes(meetId)) {
       const normalized = normalizeAthleteName(athlete.name);
       if (normalized) names.add(normalized);
     }
@@ -70,7 +80,10 @@ export const historyExclusiveToRosterPruned = Effect.fnUntraced(function* (
   }
   if (candidates.size === 0) return 0;
 
-  const shared = yield* remainingRosterNames(store, meet);
+  const shared = yield* remainingRosterNames(store, storageKeys, meet).pipe(
+    Effect.catch(loggedAs(null, "Kept a cleared meet's athlete histories; another meet's roster could not be read:")),
+  );
+  if (!shared) return 0;
   const exclusive = new Set<string>();
   for (const name of candidates) {
     if (!shared.has(name)) exclusive.add(name);
@@ -83,7 +96,7 @@ const orphanedHistoryPruned = Effect.fnUntraced(function* (keepNames: readonly s
   const withStoredData = athleteNamesWithStoredDataInListing(storageKeys);
   if (withStoredData.size === 0) return 0;
 
-  const keep = yield* remainingRosterNames(yield* offlineStore, '');
+  const keep = yield* remainingRosterNames(yield* offlineStore, storageKeys);
   for (const name of keepNames) {
     const normalized = normalizeAthleteName(name);
     if (normalized) keep.add(normalized);

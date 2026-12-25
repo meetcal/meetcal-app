@@ -3,7 +3,7 @@ import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
 import { clearAllMeetData, clearImplicitMeetData, clearMeetData, storedMeets } from "@/lib/database/meet-data-clears";
 import { promised } from "@/lib/effects";
 import { clearExpiredDownloadedMeets } from "@/lib/database/downloaded-meet-expiry";
-import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
+import { PACKAGE_ETAG_STORAGE_KEY, savePackageEtag } from "@/lib/database/package-etags";
 import { getExplicitlyDownloadedMeetIds, markMeetExplicitlyDownloaded } from "@/lib/database/meet-downloads-registry";
 import { getMeetData } from "@/lib/database/meet-data-reads";
 import { initStore } from "@/lib/database/offline-store-index";
@@ -149,6 +149,33 @@ describe("clearImplicitMeetData", () => {
     await expect(getMeetData("Downloaded" as never)).resolves.toMatchObject({
       athletes: [expect.objectContaining({ name: "Athlete Downloaded" })],
     });
+    error.mockRestore();
+  });
+
+  it.each(["{damaged", "null", "[]"])("clears nothing when the list of downloads is damaged (%s)", async (damaged) => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    await saveMeetAthletes("Downloaded", [athlete("Downloaded")] as never);
+    storeItem("meetcal_explicit_meet_downloads", damaged);
+
+    await clearImplicitMeetData("Opening" as never);
+
+    expect(isStored("meetcal_athletes_Downloaded")).toBe(true);
+    error.mockRestore();
+  });
+
+  it.each([
+    ["another meet is cleared", () => clearMeetData("Other" as never)],
+    ["a meet is downloaded", () => markMeetExplicitlyDownloaded("New", true)],
+  ])("keeps the downloaded meets of a damaged list after %s", async (_, change) => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    await saveMeetAthletes("Downloaded", [athlete("Downloaded")] as never);
+    await savePackageEtag("Downloaded", '"v1"');
+    storeItem("meetcal_explicit_meet_downloads", "{damaged");
+
+    await change();
+    await clearImplicitMeetData();
+
+    expect(isStored("meetcal_athletes_Downloaded")).toBe(true);
     error.mockRestore();
   });
 
