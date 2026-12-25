@@ -46,7 +46,7 @@ const calendarYear = (date: string): string | null => /^[0-9]{4}(?=-)/.exec(date
 
 function enteredYear(scheduled: AttendanceFacts['scheduled'], held: readonly string[]): string | null {
   const [start = null, end = null] = scheduled === null ? [] : [calendarYear(scheduled.startDate), calendarYear(scheduled.endDate)];
-  return held.find((year) => year === start) ?? held.find((year) => year === end) ?? start ?? held.at(-1) ?? null;
+  return held.find((year) => year === start) ?? held.find((year) => year === end) ?? start ?? held[held.length - 1] ?? null;
 }
 
 export function attendanceByYear(facts: AttendanceFacts): YearAttendance[] {

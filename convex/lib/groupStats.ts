@@ -176,8 +176,8 @@ export function topLifters(results: readonly GroupResult[]): GroupLifter[] {
       best_sinclair: highest(rows.map(sinclairOf)),
       best_qpoints: highest(rows.map(qpointsOf)),
       results: lifts.length,
-      first: lifts.at(0)?.date ?? row.date,
-      latest: lifts.at(-1)?.date ?? row.date,
+      first: lifts[0]?.date ?? row.date,
+      latest: lifts[lifts.length - 1]?.date ?? row.date,
     };
   });
 }
