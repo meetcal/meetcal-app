@@ -136,6 +136,15 @@ struct OpenPremiumFeatureIntent: AppIntent {
     }
 }
 
+enum ListedMatches {
+    static func dialog(count: Int, of matches: String) -> IntentDialog {
+        let limit = SnippetListView.defaultRowLimit
+        return count >= limit
+            ? "Here are the first \(limit) \(matches)."
+            : "I found \(count) \(matches). They're listed here."
+    }
+}
+
 struct FindMeetsIntent: AppIntent {
     static var title: LocalizedStringResource = "Find Meets"
     static var description = IntentDescription("Find upcoming weightlifting meets, optionally filtered by a search term.")
@@ -156,23 +165,24 @@ struct FindMeetsIntent: AppIntent {
         }
         var meets = apiMeets.map { MeetEntity(api: $0) }
 
-        if let term = searchTerm?.trimmingCharacters(in: .whitespacesAndNewlines), !term.isEmpty {
+        let term = CompDataFilters.clean(searchTerm)
+        if let term {
             let needle = term.lowercased()
             meets = meets.filter {
                 $0.name.lowercased().contains(needle) || $0.location.lowercased().contains(needle)
             }
         }
 
-        let limited = Array(meets.prefix(8))
+        let limited = Array(meets.prefix(SnippetListView.defaultRowLimit))
         let rows = limited.map { SnippetRow(leading: "", title: $0.name, subtitle: "\($0.dates)\($0.location.isEmpty ? "" : " • \($0.location)")") }
 
         let dialog: IntentDialog
         if meets.isEmpty {
             dialog = "I couldn't find any matching meets."
-        } else if let term = searchTerm, !term.isEmpty {
-            dialog = "I found \(meets.count) meets matching \(term)."
+        } else if meets.count == 1, let only = meets.first {
+            dialog = "I found \(only.name)."
         } else {
-            dialog = "Here are \(meets.count) upcoming meets."
+            dialog = ListedMatches.dialog(count: meets.count, of: term.map { "meets matching \($0)" } ?? "upcoming meets")
         }
 
         return .result(
@@ -180,7 +190,7 @@ struct FindMeetsIntent: AppIntent {
             dialog: dialog,
             view: SnippetListView(
                 title: "Meets",
-                subtitle: searchTerm,
+                subtitle: term,
                 rows: rows,
                 emptyMessage: "No meets found",
                 systemImage: "calendar"
@@ -208,7 +218,7 @@ struct SearchAthleteIntent: AppIntent {
                 view: IntentFailure.view(title: "Athletes", systemImage: "person.fill")
             )
         }
-        let limited = Array(matches.prefix(8))
+        let limited = Array(matches.prefix(SnippetListView.defaultRowLimit))
 
         let rows = limited.map { athlete -> SnippetRow in
             var subtitleParts: [String] = []
@@ -226,16 +236,19 @@ struct SearchAthleteIntent: AppIntent {
             )
         }
 
+        let named = matches.filter { AthleteQuery.sameName($0.name, name) }
+        let closest = named.isEmpty ? matches : named
+        let only = closest.count == 1 ? closest.first : nil
+
         let dialog: IntentDialog
         if matches.isEmpty {
             dialog = "I couldn't find an athlete named \(name)."
-        } else if matches.count > 1 {
-            let listed = limited.count < matches.count ? "Here are the first \(limited.count)." : "They're listed here."
-            dialog = "I found \(matches.count) athletes matching \(name). \(listed)"
-        } else if let first = matches.first, let session = first.sessionNumber, let platform = first.platform {
-            dialog = "\(first.name) is in session \(session) on the \(platform) platform at \(first.meet ?? SharedStore.selectedMeet)."
+        } else if let only, let session = only.sessionNumber, let platform = only.platform {
+            dialog = "\(only.name) is in session \(session) on the \(platform) platform at \(only.meet ?? SharedStore.selectedMeet)."
+        } else if let only {
+            dialog = "I found \(only.name)."
         } else {
-            dialog = "I found \(matches.count) athletes matching \(name)."
+            dialog = ListedMatches.dialog(count: matches.count, of: "athletes matching \(name)")
         }
 
         return .result(
@@ -813,7 +826,7 @@ private func liveRankingsResult(filters: CompDataFilters) async throws -> (Inten
     let apiRows = try await MeetCalAPI.shared.intlRankings()
     let list = CompDataDefaults.rankings(in: apiRows, given: filters)
     let selected = list.rows.sorted { ($0.ranking ?? Int.max) < ($1.ranking ?? Int.max) }
-    let rows = selected.prefix(8).map {
+    let rows = selected.prefix(SnippetListView.defaultRowLimit).map {
         SnippetRow(
             leading: $0.ranking.map { "#\($0)" } ?? "",
             title: $0.name ?? "Athlete",

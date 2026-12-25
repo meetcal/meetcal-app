@@ -60,6 +60,8 @@ struct SnippetListView: View {
     var subscribeFeature: PremiumFeature? = nil
     var rowLimit = SnippetListView.defaultRowLimit
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
@@ -107,14 +109,14 @@ struct SnippetListView: View {
                                     .font(.caption)
                                     .foregroundStyle(.primary.opacity(0.7))
                             }
+                            if dynamicTypeSize.isAccessibilitySize {
+                                trailingValue(row)
+                            }
                         }
                         .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 4)
-                        if let trailing = row.trailing, !trailing.isEmpty {
-                            Text(trailing)
-                                .font(.subheadline)
-                                .bold()
-                                .foregroundStyle(.primary)
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            trailingValue(row)
                                 .fixedSize()
                         }
                     }
@@ -122,5 +124,15 @@ struct SnippetListView: View {
             }
         }
         .padding()
+    }
+
+    @ViewBuilder
+    private func trailingValue(_ row: SnippetRow) -> some View {
+        if let trailing = row.trailing, !trailing.isEmpty {
+            Text(trailing)
+                .font(.subheadline)
+                .bold()
+                .foregroundStyle(.primary)
+        }
     }
 }
