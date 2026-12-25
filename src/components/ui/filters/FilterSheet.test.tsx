@@ -125,4 +125,13 @@ describe.each([
     expect(alerts(tree.root.findByType(Modal))).toHaveLength(0);
     expect(alerts(tree.root)).toHaveLength(1);
   });
+
+  it("moves onto the sheet when it was raised while the sheet was still opening", () => {
+    act(() => showToast(COULD_NOT_SAVE));
+    act(() => {
+      tree.root.findByType(Modal).props.onShow();
+    });
+    expect(alerts(tree.root.findByType(Modal))).toHaveLength(1);
+    expect(alerts(tree.root)).toHaveLength(1);
+  });
 });

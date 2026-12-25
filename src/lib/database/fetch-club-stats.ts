@@ -7,6 +7,7 @@ import {
   getOfflineCache,
   OFFLINE_CACHE_KEYS,
   readBoundedCacheEntry,
+  readBoundedCacheKeys,
   removeBoundedCacheEntry,
   setOfflineCache,
   writeBoundedCacheEntry,
@@ -146,7 +147,9 @@ async function persistClubs(clubs: string[], tag: string | null) {
 
 async function persistClubMeets(club: string, meets: ClubMeet[]) {
   const stored = await writeBoundedCacheEntry(OFFLINE_CACHE_KEYS.clubMeets, club, meets, MAX_CACHED_CLUB_MEET_LISTS);
-  await removeBoundedCacheEntry(OFFLINE_CACHE_KEYS.clubAthletes, club);
+  if ((await readBoundedCacheKeys(OFFLINE_CACHE_KEYS.clubMeets)).includes(club)) {
+    await removeBoundedCacheEntry(OFFLINE_CACHE_KEYS.clubAthletes, club);
+  }
   return stored;
 }
 

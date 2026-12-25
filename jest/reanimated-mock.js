@@ -1,3 +1,4 @@
+const { useRef } = require("react");
 const { View } = require("react-native");
 
 module.exports = {
@@ -5,7 +6,7 @@ module.exports = {
   default: { View },
   Easing: { out: () => () => 0, cubic: () => 0 },
   runOnJS: (fn) => fn,
-  useSharedValue: (value) => ({ value }),
+  useSharedValue: (value) => useRef({ value }).current,
   useAnimatedStyle: () => ({}),
   withTiming: (value) => value,
   withSpring: (value) => value,

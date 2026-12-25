@@ -164,6 +164,23 @@ describe("a club's meets (#209)", () => {
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.clubAthletes)).resolves.toBeNull();
   });
 
+  it("keep the list an earlier version cached while the new one could not be stored", async () => {
+    const earlier = JSON.stringify({ data: [{ key: "Club", lastSynced: 7, data: [{ meet: "Old Meet", meet_date: "2025-01-04" }] }], lastSynced: 7 });
+    await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.clubAthletes, earlier);
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    const getItem = jest.mocked(AsyncStorage.getItem);
+    const read = getItem.getMockImplementation();
+    getItem.mockImplementation(async (key) => {
+      if (key === OFFLINE_CACHE_KEYS.clubMeets) throw new Error("disk");
+      return read?.(key) ?? null;
+    });
+    mockFetchApiClubMeets.mockResolvedValue([{ meet: "Fresh Meet", date: "2026-10-03" }]);
+
+    await clubMeetsResource.revalidate("Club");
+    getItem.mockImplementation(read);
+    await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.clubAthletes)).resolves.toBe(earlier);
+  });
+
   it("are not fetched offline", async () => {
     const { isNetworkAvailable } = jest.requireMock("@/lib/networkUtils") as { isNetworkAvailable: jest.Mock };
     isNetworkAvailable.mockResolvedValueOnce(false);

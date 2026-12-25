@@ -22,7 +22,7 @@ jest.mock("react-native-reanimated", () => ({
   default: { View: jest.requireActual("react-native").View },
   Easing: { out: () => () => 0, cubic: () => 0 },
   runOnJS: (fn: (...args: unknown[]) => unknown) => fn,
-  useSharedValue: (value: number) => ({ value }),
+  useSharedValue: (value: number) => jest.requireActual<typeof React>("react").useRef({ value }).current,
   useAnimatedStyle: () => ({}),
   withTiming: (value: number) => {
     if (value < 0) mockDismissals += 1;

@@ -52,8 +52,26 @@ function storedEntry<T>(entry: OfflineCacheEntry<T>): StoredOfflineCacheEntry {
     : { data: entry.data, lastSynced: entry.lastSynced, tag };
 }
 
+const REPLACE_UNREADABLE_CACHE_AFTER_MS = 5 * 60 * 1000;
+
+const unreadableSince = new Map<string, number>();
+
+const hasStayedUnreadable = (key: string) =>
+  Date.now() - (unreadableSince.get(key) ?? Date.now()) >= REPLACE_UNREADABLE_CACHE_AFTER_MS;
+
+async function readRaw(key: string): Promise<string | null> {
+  try {
+    const stored = await AsyncStorage.getItem(key);
+    unreadableSince.delete(key);
+    return stored;
+  } catch (error) {
+    if (!unreadableSince.has(key)) unreadableSince.set(key, Date.now());
+    throw error;
+  }
+}
+
 async function readStoredEntry(key: string): Promise<OfflineCacheEntry<unknown> | null> {
-  const stored = await AsyncStorage.getItem(key);
+  const stored = await readRaw(key);
   if (!stored) return null;
   try {
     const parsed: unknown = JSON.parse(stored);
@@ -154,8 +172,6 @@ export async function readBoundedCacheKeys(cacheKey: string): Promise<string[]> 
   return readBoundedRecords(await readEntryIfPossible(cacheKey)).map((r) => r.key);
 }
 
-const cachesUnreadableAtLastWrite = new Set<string>();
-
 export async function writeBoundedCacheEntry<T>(
   cacheKey: string,
   entryKey: string,
@@ -174,12 +190,8 @@ export async function writeBoundedCacheEntry<T>(
       stored = await readStoredEntry(cacheKey);
     } catch (error) {
       console.error(`Could not read ${cacheKey} before writing to it:`, error);
-      if (!cachesUnreadableAtLastWrite.has(cacheKey)) {
-        cachesUnreadableAtLastWrite.add(cacheKey);
-        return written;
-      }
+      if (!hasStayedUnreadable(cacheKey)) return written;
     }
-    cachesUnreadableAtLastWrite.delete(cacheKey);
     const kept = readBoundedRecords(stored).filter((r) => r.key !== entryKey);
     const storedTag = encodePersistedTag(tag);
     const record: BoundedCacheRecord =

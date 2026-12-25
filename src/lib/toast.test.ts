@@ -1,7 +1,6 @@
 import {
   DEFAULT_TOAST_DURATION_MS,
   ERROR_TOAST_DURATION_MS,
-  handOffToast,
   registerToastHandler,
   SCREEN_READER_MIN_TOAST_DURATION_MS,
   showToast,
@@ -55,15 +54,17 @@ describe("toast hosts above modals", () => {
     unregisterRoot();
   });
 
-  it("hands a leaving host's toast to the host below, saying whether it was announced", () => {
+  it("moves the toast that is up to a host that opens above, and back when it leaves, saying it was announced", () => {
+    const shown = { options: { type: "success", message: "Added 3 sessions" }, alreadyAnnounced: true } as const;
     const root = jest.fn();
-    const unregisterRoot = registerToastHandler(root);
+    const modal = jest.fn();
+    const unregisterRoot = registerToastHandler(root, jest.fn<typeof shown | null, []>(() => null).mockReturnValueOnce(shown));
+    const unregisterModal = registerToastHandler(modal, () => shown);
+    expect(modal).toHaveBeenCalledWith(shown.options, { alreadyAnnounced: true });
+    expect(root).not.toHaveBeenCalled();
 
-    handOffToast({ type: "success", message: "Added 3 sessions" }, true);
-    expect(root).toHaveBeenCalledWith(
-      { type: "success", message: "Added 3 sessions" },
-      { alreadyAnnounced: true },
-    );
+    unregisterModal();
+    expect(root).toHaveBeenCalledWith(shown.options, { alreadyAnnounced: true });
     unregisterRoot();
   });
 });
