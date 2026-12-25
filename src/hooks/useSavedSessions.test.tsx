@@ -1732,6 +1732,16 @@ describe("saved widget at launch", () => {
     );
   });
 
+  it("clears the widget and reindexes when signed out, even if the meets never load", async () => {
+    mockClerkUser = null;
+    mockIsLoadingMeets = true;
+    await mountHook();
+
+    expect(mockClearSavedWidget).toHaveBeenCalledTimes(1);
+    expect(mockReindexAppEntities).toHaveBeenCalledTimes(1);
+    expect(widgetWrites()).toEqual([]);
+  });
+
   it("clears a deleted account's widget at once, before the meet is known", async () => {
     mockIsLoadingMeets = true;
     await mountHook();
@@ -1741,9 +1751,10 @@ describe("saved widget at launch", () => {
       await clearLocalUserData("user_1");
     });
 
-    expect(mockClearSavedWidget).toHaveBeenCalledTimes(1);
-    expect(widgetWrites()).toEqual([]);
     clearAccountDeleted("user_1");
+    expect(mockClearSavedWidget).toHaveBeenCalledTimes(1);
+    expect(mockReindexAppEntities).toHaveBeenCalledTimes(1);
+    expect(widgetWrites()).toEqual([]);
   });
 
   it("writes the empty state once when the meets load and there is none to select", async () => {

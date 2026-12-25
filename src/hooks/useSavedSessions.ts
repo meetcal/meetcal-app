@@ -54,6 +54,11 @@ export type { SavedSession } from '@/lib/saved-sessions-store';
 
 const NO_SESSIONS: SavedSession[] = [];
 
+function clearWidgetAndReindex(): void {
+  clearSavedWidget();
+  void reindexAppEntities();
+}
+
 export function useSavedSessions() {
   const { user, isLoaded: isClerkLoaded } = useUser();
   const { getToken } = useAuth();
@@ -101,7 +106,7 @@ export function useSavedSessions() {
         if (activeUserIdRef.current !== userId) return;
         setSavedSessions([]);
         pendingWriteCountRef.current = 0;
-        clearSavedWidget();
+        clearWidgetAndReindex();
         clearSavedSessionsCache(store.cache);
       }),
     [store],
@@ -114,7 +119,7 @@ export function useSavedSessions() {
     setAuthExpired(false);
     setSyncFailed(false);
     pendingWriteCountRef.current = 0;
-    clearSavedWidget();
+    clearWidgetAndReindex();
     clearSavedSessionsCache(store.cache);
   }, [hasResolvedUser, activeUserId, store]);
 
