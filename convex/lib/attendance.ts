@@ -1,4 +1,4 @@
-import { yearOf } from './dates';
+import { YEAR_NAMED, yearOf } from './dates';
 import { countedRowKey, type CountedRow } from './lifterKeys';
 import { compareBytes } from './sort';
 
@@ -39,9 +39,6 @@ export function attendanceOf({ meet, titles, results, registrations, scheduled }
   };
 }
 
-const yearNamedIn = (meet: string): string | null =>
-  meet.split(/[^0-9]+/).find((digits) => digits.length === 4 && digits >= '1950' && digits <= '2100') ?? null;
-
 const calendarYear = (date: string): string | null => /^[0-9]{4}(?=-)/.exec(date)?.[0] ?? null;
 
 function enteredYear(scheduled: AttendanceFacts['scheduled'], held: readonly string[]): string | null {
@@ -63,5 +60,5 @@ export function attendanceByYear(facts: AttendanceFacts): YearAttendance[] {
     }),
   }));
   if (held.length > 0 && (registrations === 0 || (entered !== null && years.includes(entered)))) return held;
-  return [...held, { year: entered ?? yearNamedIn(meet), ...attendanceOf({ ...facts, results: [], titles: held.length > 0 ? [] : facts.titles }) }];
+  return [...held, { year: entered ?? YEAR_NAMED.exec(meet)?.[0] ?? null, ...attendanceOf({ ...facts, results: [], titles: held.length > 0 ? [] : facts.titles }) }];
 }

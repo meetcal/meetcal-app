@@ -1,4 +1,4 @@
-import { meetResultTitles } from './lib/meetReads';
+import { meetOfResultTitle, meetResultTitles } from './lib/meetReads';
 import { isListOf, isPairOf, isRecord, isString, isStringList, parsedAs, itemAt } from './lib/json';
 import { STANDARDS_MAX, readAll } from './lib/boundedRead';
 import { v } from 'convex/values';
@@ -355,7 +355,8 @@ export const groupMedals = premiumQuery('results:groupMedals', {
     const results = await resultRowsOfTitles(ctx, await titlesSpelledLike(ctx, meets), budget, meets);
     const roster: RosterEntry[] = [];
     if (needsRoster(results)) {
-      for (const meet of new Set(meets)) {
+      const entered = await Promise.all(meets.map((meet) => meetOfResultTitle(ctx, meet)));
+      for (const meet of new Set([...meets, ...entered.filter((meet) => meet !== null)])) {
         roster.push(
           ...(await rowsWithinBudget(budget, meets, (limit) =>
             ctx.db

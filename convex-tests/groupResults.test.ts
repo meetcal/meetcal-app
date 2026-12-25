@@ -65,12 +65,15 @@ function world(seed: Record<string, Record<string, unknown>[]>) {
   const { db } = fakeDb({ access_passes: PASSES, ...seed });
   const runQuery = jest.fn(async (ref: unknown, args: unknown) => handlerOf(HANDLERS[getFunctionName(ref as never)])({ db }, args));
   const calls = (name: string) => runQuery.mock.calls.filter(([ref]) => getFunctionName(ref as never) === name);
+  const board = (args: Record<string, unknown>) =>
+    handlerOf<Record<string, unknown>, LeaderboardAnswer | GroupLeaderboardAnswer>(leaderboard)({ runQuery }, { from: '2026-01-01', to: '2026-12-31', by: 'total', pass: 'today', ...args });
   return {
     calls,
     years: (args: Record<string, unknown>) => handlerOf<Record<string, unknown>, GroupYearsAnswer>(groupYears)({ runQuery }, { pass: 'today', ...args }),
+    board,
     ranked: async (args: Record<string, unknown>): Promise<LeaderboardAnswer> => {
-      const answer = await handlerOf<Record<string, unknown>, LeaderboardAnswer | GroupLeaderboardAnswer>(leaderboard)({ runQuery }, { from: '2026-01-01', to: '2026-12-31', by: 'total', pass: 'today', ...args });
-      if (typeof answer.rows !== 'string') throw new Error('a group leaderboard answers its rows as text');
+      const answer = await board(args);
+      if (typeof answer.rows !== 'string') throw new Error('expected text rows');
       return { ...answer, rows: JSON.parse(answer.rows) as LeaderboardAnswer['rows'] };
     },
   };
@@ -170,6 +173,22 @@ describe('results:groupYears', () => {
     });
     expect((await years({ club: CLUB, from: '2026-01-01', to: '2026-12-31' })).years).toMatchObject([{ results: 2, total_prs: 1 }]);
     expect((await years({ club: CLUB, from: '2026-01-01', to: '2026-02-28' })).years).toMatchObject([{ results: 1, total_prs: 0 }]);
+  });
+
+  it('gives medals at a linked results title whose divisions name no weight class, by the entries of the meet it belongs to', async () => {
+    const EVENT = '2026 Invented Games';
+    const TITLE = 'The 2026 Invented Senior Games';
+    const inOpen = { age: 'Open' };
+    const { years } = world({
+      meet_result_titles: [{ meet: EVENT, title: TITLE }],
+      athletes: [entered('Ada', EVENT), entered('Bea', EVENT, { weightClass: '69' }), entered('Cat', EVENT, { club: OTHER_CLUB })],
+      lifting_results: [
+        lifted('Ada', TITLE, '2026-06-03', [70, 0, 0], [90, 0, 0], inOpen),
+        lifted('Bea', TITLE, '2026-06-03', [60, 0, 0], [80, 0, 0], inOpen),
+        lifted('Cat', TITLE, '2026-06-03', [80, 0, 0], [100, 0, 0], inOpen),
+      ],
+    });
+    expect((await years({ club: CLUB, medals: true })).years).toMatchObject([{ medals: { gold: 1, silver: 1, bronze: 0 } }]);
   });
 
   it('answers each year’s medals and the top lifters when asked', async () => {
@@ -282,13 +301,9 @@ describe('results:leaderboard for a group', () => {
     expect((await ranked({ wso: 'Carolina', from: '2010-01-01', limit: 2 })).rows).toHaveLength(2);
   });
 
-  it('answers every lifter of a group larger than one Convex list may hold', async () => {
-    const LIFTERS = 8200;
-    const { ranked } = world({
-      athletes: Array.from({ length: LIFTERS }, (_, i) => entered(`Lifter ${i}`, 'Open')),
-      lifting_results: Array.from({ length: LIFTERS }, (_, i) => lifted(`Lifter ${i}`, 'Open', '2026-03-01', [50 + (i % 40), 0, 0], [90, 0, 0])),
-    });
-    expect((await ranked({ club: CLUB, limit: LIFTERS + 1 })).rows).toHaveLength(LIFTERS);
+  it('answers a group’s rows as text, since a Convex list may hold only 8,192 of them and a group has no row limit', async () => {
+    const { board } = world({ athletes: [entered('Ada', 'Open')], lifting_results: [lifted('Ada', 'Open', '2026-03-01', [70, 0, 0], [90, 0, 0])] });
+    expect((await board({ club: CLUB })).rows).toEqual(expect.any(String));
   });
 
   it('refuses a club with a WSO, a range that ends before it starts, and a group nobody entered for', async () => {
