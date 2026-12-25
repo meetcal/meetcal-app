@@ -1,6 +1,9 @@
 import { ClubScreenHeader } from "@/components/club-results/ClubScreenHeader";
+import { CenteredLoading } from "@/components/ui/CenteredLoading";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { useIsOffline } from "@/hooks/useIsOffline";
+import { LoadFailureState } from "@/components/ui/LoadFailureState";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
@@ -12,7 +15,6 @@ import { posthog } from "@/lib/posthog";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   FlatList,
   Pressable,
   StyleSheet,
@@ -86,74 +88,14 @@ function ClubMeetsListScreenContent() {
   );
 
   const renderEmptyState = () => {
-    if (isLoading) {
-      return (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={colors.link} />
-          <ThemedText
-            style={[
-              styles.emptyText,
-              { color: colors.secondaryText, marginTop: 16 },
-            ]}
-          >
-            Loading meets...
-          </ThemedText>
-        </View>
-      );
+    if (isLoading) return <CenteredLoading label="Loading meets..." />;
+    if (allMeets.length > 0) {
+      return <EmptyState title={`No meets match "${meetQuery}"`} message="Try a different search." />;
     }
-
-    if (error) {
-      return (
-        <View style={styles.centerContainer}>
-          <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {isOffline ? "Offline" : "Error Loading Meets"}
-          </ThemedText>
-          <ThemedText
-            style={[styles.emptyText, { color: colors.secondaryText }]}
-          >
-            {isOffline
-              ? "Meet results are not available without an internet connection"
-              : error}
-          </ThemedText>
-          {!isOffline && (
-            <Pressable
-              style={[styles.retryButton, { backgroundColor: colors.link }]}
-              onPress={loadMeets}
-              accessibilityRole="button"
-            >
-              <ThemedText style={styles.retryButtonText}>Retry</ThemedText>
-            </Pressable>
-          )}
-        </View>
-      );
+    if (error || isOffline) {
+      return <LoadFailureState subject="meet list" isOffline={isOffline} onRetry={loadMeets} />;
     }
-
-    if (uniqueMeets.length === 0 && allMeets.length > 0) {
-      return (
-        <View style={styles.centerContainer}>
-          <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {`No Meets Match "${meetQuery}"`}
-          </ThemedText>
-          <ThemedText
-            style={[styles.emptyText, { color: colors.secondaryText }]}
-          >
-            Try a different search.
-          </ThemedText>
-        </View>
-      );
-    }
-
-    if (uniqueMeets.length === 0) {
-      return (
-        <View style={styles.centerContainer}>
-          <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {`No Meets Found for ${club}`}
-          </ThemedText>
-        </View>
-      );
-    }
-
-    return null;
+    return <EmptyState title={`No meets found for ${club}`} />;
   };
 
   const renderMeetItem = ({ item }: { item: ClubMeet }) => {
@@ -239,21 +181,6 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 12,
   },
-  centerContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: "600",
-    marginBottom: 8,
-  },
-  emptyText: {
-    fontSize: 14,
-    textAlign: "center",
-  },
   meetItem: {
     borderRadius: 12,
     overflow: "hidden",
@@ -279,16 +206,5 @@ const styles = StyleSheet.create({
   meetDate: {
     fontSize: 13,
     marginTop: 2,
-  },
-  retryButton: {
-    marginTop: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 8,
-  },
-  retryButtonText: {
-    color: Palette.white,
-    fontSize: 16,
-    fontWeight: "600",
   },
 });

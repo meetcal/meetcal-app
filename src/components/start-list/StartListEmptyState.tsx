@@ -1,40 +1,38 @@
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconSymbol } from "@/components/ui/IconSymbol";
+import { LoadFailureState } from "@/components/ui/LoadFailureState";
 import type { AppColors } from "@/hooks/useAppColors";
-import type { loadFailureCopy } from "@/lib/load-failure";
+import type { LoadFailure } from "@/lib/load-failure";
 import React from "react";
 import { StyleSheet } from "react-native";
 
 export function StartListEmptyState({
-  loadFailureText,
-  isOfflineFailure,
+  loadFailure,
   isFiltering,
   onRetry,
   onClearFilters,
   colors,
 }: {
-  loadFailureText: ReturnType<typeof loadFailureCopy> | null;
-  isOfflineFailure: boolean;
+  loadFailure: LoadFailure | null;
   isFiltering: boolean;
   onRetry: () => void;
   onClearFilters: () => void;
   colors: AppColors;
 }) {
-  if (loadFailureText) {
+  if (loadFailure && !isFiltering) {
     return (
-      <EmptyState
+      <LoadFailureState
         style={styles.listEmpty}
+        subject="start list"
+        isOffline={loadFailure === "offline"}
+        onRetry={onRetry}
         icon={
           <IconSymbol
-            name={isOfflineFailure ? "wifi.slash" : "arrow.clockwise"}
+            name={loadFailure === "offline" ? "wifi.slash" : "arrow.clockwise"}
             size={44}
             color={colors.secondaryText}
           />
         }
-        title={loadFailureText.title}
-        message={loadFailureText.message}
-        actionLabel="Retry"
-        onActionPress={onRetry}
       />
     );
   }

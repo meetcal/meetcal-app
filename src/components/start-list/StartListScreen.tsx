@@ -38,7 +38,6 @@ import { usePreloadYearBests, useYearBestsForSort } from "@/hooks/useStartListBe
 import { useStartListFilters } from "@/hooks/useStartListFilters";
 import { groupCalendarSessions } from "@/lib/calendar-export";
 import { successNotification } from "@/lib/haptics";
-import { loadFailureCopy } from "@/lib/load-failure";
 import { PREMIUM_SIGN_IN_MESSAGE } from "@/lib/premium-access";
 import { describeSaveSessionsFailure } from "@/lib/saved-sessions-actions";
 import {
@@ -406,9 +405,6 @@ export default function StartListScreen() {
     return <StartListSkeleton />;
   }
 
-  const loadFailureText =
-    loadFailure && !isFiltering ? loadFailureCopy("Start List", loadFailure === "offline") : null;
-
   return (
     <ThemedView
       testID="start-list-screen"
@@ -484,8 +480,7 @@ export default function StartListScreen() {
               }
               ListEmptyComponent={
                 <StartListEmptyState
-                  loadFailureText={loadFailureText}
-                  isOfflineFailure={loadFailure === "offline"}
+                  loadFailure={loadFailure}
                   isFiltering={isFiltering}
                   onRetry={() => {
                     void refresh();

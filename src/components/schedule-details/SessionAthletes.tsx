@@ -4,7 +4,7 @@ import { SessionAthleteRow } from "@/components/schedule-details/SessionAthleteR
 import { SessionAthletesFrame } from "@/components/schedule-details/SessionAthletesFrame";
 import { sessionAthletesStyles as styles } from "@/components/schedule-details/sessionAthletesStyles";
 import SessionSortControl from "@/components/schedule-details/sessionSort/SessionSortControl";
-import { Button } from "@/components/ui/Button";
+import { LoadFailureState } from "@/components/ui/LoadFailureState";
 import { ThemedText } from "@/components/ui/ThemedText";
 import type { MeetName } from "@/data/types/meet";
 import { useAppColors } from "@/hooks/useAppColors";
@@ -15,7 +15,6 @@ import {
   useSessionAthleteBests,
   useSessionAthletesReadyLog,
 } from "@/hooks/useSessionAthleteBests";
-import { loadFailureCopy } from "@/lib/load-failure";
 import { PREMIUM_SIGN_IN_MESSAGE } from "@/lib/premium-access";
 import { startListAthleteKey } from "@/lib/start-list-utils";
 import {
@@ -138,19 +137,13 @@ export default function SessionAthletes({
       );
     }
     if (loadError) {
-      const failure = loadFailureCopy("Session Athletes", isOffline);
       return (
         <SessionAthletesFrame colors={colors}>
           <View style={styles.loadingContainer} testID="session-athletes-load-error">
-            <ThemedText style={styles.athletesTitle}>{failure.title}</ThemedText>
-            <ThemedText
-              style={[styles.loadingText, { color: colors.secondaryText, textAlign: "center" }]}
-            >
-              {failure.message}
-            </ThemedText>
-            <Button
-              title="Retry"
-              onPress={() => {
+            <LoadFailureState
+              subject="athlete list"
+              isOffline={isOffline}
+              onRetry={() => {
                 void refreshAthletes();
               }}
             />

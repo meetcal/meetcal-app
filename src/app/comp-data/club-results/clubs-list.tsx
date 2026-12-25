@@ -1,6 +1,9 @@
 import { ClubScreenHeader } from "@/components/club-results/ClubScreenHeader";
+import { CenteredLoading } from "@/components/ui/CenteredLoading";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { useIsOffline } from "@/hooks/useIsOffline";
+import { LoadFailureState } from "@/components/ui/LoadFailureState";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
@@ -12,11 +15,9 @@ import { posthog } from "@/lib/posthog";
 import { Stack, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
-  ActivityIndicator,
   FlatList,
   Pressable,
   StyleSheet,
-  View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
@@ -82,74 +83,12 @@ function ShareResultsByClubScreenContent() {
   );
 
   const renderEmptyState = () => {
-    if (isLoading) {
-      return (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={colors.link} />
-          <ThemedText
-            style={[
-              styles.emptyText,
-              { color: colors.secondaryText, marginTop: 16 },
-            ]}
-          >
-            Loading clubs...
-          </ThemedText>
-        </View>
-      );
+    if (isLoading) return <CenteredLoading label="Loading clubs..." />;
+    if (allClubs.length > 0) return <EmptyState title={`No clubs found matching "${clubQuery}"`} />;
+    if (error || isOffline) {
+      return <LoadFailureState subject="club list" isOffline={isOffline} onRetry={loadClubs} />;
     }
-
-    if (error) {
-      return (
-        <View style={styles.centerContainer}>
-          <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {isOffline ? "You're Offline" : "Error Loading Clubs"}
-          </ThemedText>
-          <ThemedText
-            style={[styles.emptyText, { color: colors.secondaryText }]}
-          >
-            {error}
-          </ThemedText>
-          <Pressable
-            style={[styles.retryButton, { backgroundColor: colors.link }]}
-            onPress={loadClubs}
-            accessibilityRole="button"
-          >
-            <ThemedText style={styles.retryButtonText}>Retry</ThemedText>
-          </Pressable>
-        </View>
-      );
-    }
-
-    if (filteredClubs.length === 0 && clubQuery.length > 0) {
-      return (
-        <View style={styles.centerContainer}>
-          <ThemedText
-            style={[styles.emptyText, { color: colors.secondaryText }]}
-          >
-            {`No clubs found matching "${clubQuery}"`}
-          </ThemedText>
-        </View>
-      );
-    }
-
-    if (allClubs.length === 0) {
-      return (
-        <View style={styles.centerContainer}>
-          <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {isOffline ? "No Offline Data Available" : "No Clubs Available"}
-          </ThemedText>
-          <ThemedText
-            style={[styles.emptyText, { color: colors.secondaryText }]}
-          >
-            {isOffline
-              ? "Connect to the internet and try again to load club results."
-              : "No clubs available"}
-          </ThemedText>
-        </View>
-      );
-    }
-
-    return null;
+    return <EmptyState title="No clubs available" />;
   };
 
   const renderClubItem = ({ item }: { item: string }) => (
@@ -222,21 +161,6 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 12,
   },
-  centerContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: "600",
-    marginBottom: 8,
-  },
-  emptyText: {
-    fontSize: 14,
-    textAlign: "center",
-  },
   clubItem: {
     borderRadius: 12,
     overflow: "hidden",
@@ -256,16 +180,5 @@ const styles = StyleSheet.create({
   clubName: {
     fontSize: 17,
     flex: 1,
-  },
-  retryButton: {
-    marginTop: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 8,
-  },
-  retryButtonText: {
-    color: Palette.white,
-    fontSize: 16,
-    fontWeight: "600",
   },
 });

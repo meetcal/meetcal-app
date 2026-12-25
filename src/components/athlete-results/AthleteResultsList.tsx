@@ -3,7 +3,7 @@ import { AthleteStats } from "@/components/athlete-results/AthleteStats";
 import { LifterChoiceList } from "@/components/athlete-results/LifterChoiceList";
 import type { MeetResultCardProps } from "@/components/athlete-results/MeetResultCard";
 import { PartialResultsStatus } from "@/components/athlete-results/PartialResultsStatus";
-import { EmptyState } from "@/components/ui/EmptyState";
+import { LoadFailureState } from "@/components/ui/LoadFailureState";
 import { LoadingLabel } from "@/components/ui/LoadingLabel";
 import { ThemedText } from "@/components/ui/ThemedText";
 import type { LifterChoice, PRIndexes } from "@/data/types/athletes";
@@ -13,7 +13,6 @@ import { useIsOffline } from "@/hooks/useIsOffline";
 import { NO_PR } from "@/lib/api/api-athlete-mappers";
 import { meetResultKey } from "@/lib/athlete-result-display";
 import { canRetryFullHistory, partialResultsStatus, showsCareerStats } from "@/lib/athlete-results-load";
-import { loadFailureCopy } from "@/lib/load-failure";
 import type { AthleteMeetResult } from "@/types/athlete-results";
 import { FlashList } from "@shopify/flash-list";
 import React, { useCallback, useMemo, type ComponentType, type ReactNode } from "react";
@@ -32,7 +31,6 @@ function ResultsPlaceholder({
   isOffline: boolean;
   colors: AppColors;
 }) {
-  const failure = loadFailureCopy("Results", isOffline);
   return (
     <View style={[styles.card, { backgroundColor: colors.card, marginTop: 16 }]}>
       {results.loading ? (
@@ -41,12 +39,7 @@ function ResultsPlaceholder({
           <LoadingLabel label="" style={[styles.loadingLabel, { color: colors.secondaryText }]} />
         </View>
       ) : results.loadFailed ? (
-        <EmptyState
-          title={failure.title}
-          message={failure.message}
-          actionLabel="Retry"
-          onActionPress={results.retryLoad}
-        />
+        <LoadFailureState subject="results list" isOffline={isOffline} onRetry={results.retryLoad} />
       ) : (
         <View style={styles.emptyStateContainer}>
           <ThemedText style={[styles.emptyStateText, { color: colors.secondaryText }]}>

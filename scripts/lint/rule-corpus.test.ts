@@ -70,6 +70,12 @@ const CORPUS: CorpusEntry[] = [
   },
   {
     rule: 'meetcal-owners/one-owner',
+    file: 'src/components/corpus/loadFailure.tsx',
+    violation: 'import { loadFailureCopy } from "@/lib/load-failure";\nexport { loadFailureCopy };\n',
+    clean: 'import { LoadFailureState } from "@/components/ui/LoadFailureState";\nexport { LoadFailureState };\n',
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
     file: 'src/hooks/corpus/connection.ts',
     violation: "import { addEventListener } from '@react-native-community/netinfo';\nexport { addEventListener };\n",
     clean: "import { onReconnect } from '@/lib/networkUtils';\nexport { onReconnect };\n",

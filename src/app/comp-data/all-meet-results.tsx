@@ -1,6 +1,9 @@
 import { athleteResultsHref } from "@/lib/athlete-results-route";
 import { SLIDE_IN_FROM_RIGHT, stackHeaderOptions } from "@/lib/stack-header-options";
+import { CenteredLoading } from "@/components/ui/CenteredLoading";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { IconSymbol } from "@/components/ui/IconSymbol";
+import { LoadFailureState } from "@/components/ui/LoadFailureState";
 import { SearchField } from "@/components/ui/SearchField";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { ThemedText } from "@/components/ui/ThemedText";
@@ -11,7 +14,6 @@ import { posthog } from "@/lib/posthog";
 import { Stack, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
-  ActivityIndicator,
   FlatList,
   Pressable,
   StyleSheet,
@@ -66,104 +68,42 @@ function AllMeetResultsScreenContent() {
     [router],
   );
 
+  const searchIcon = (
+    <IconSymbol name="magnifyingglass" size={48} color={colors.secondaryText} />
+  );
+
   const renderEmptyState = () => {
-    if (status === "loading") {
-      return (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={colors.link} />
-          <ThemedText
-            style={[
-              styles.emptyText,
-              { color: colors.secondaryText, marginTop: 16 },
-            ]}
-          >
-            Searching...
-          </ThemedText>
-        </View>
-      );
-    }
-
-    if (status === "failed") {
-      return (
-        <View style={styles.centerContainer}>
-          <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            Error Loading Athletes
-          </ThemedText>
-          <ThemedText
-            style={[styles.emptyText, { color: colors.secondaryText }]}
-          >
-            Try searching again
-          </ThemedText>
-        </View>
-      );
-    }
-
-    if (status === "offline") {
-      return (
-        <View style={styles.centerContainer}>
-          <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            Offline
-          </ThemedText>
-          <ThemedText
-            style={[styles.emptyText, { color: colors.secondaryText }]}
-          >
-            Meet results search is not available without an internet connection
-          </ThemedText>
-        </View>
-      );
-    }
-
-    if (status === "idle") {
-      return (
-        <View style={styles.centerContainer}>
-          <IconSymbol
-            name="magnifyingglass"
-            size={48}
-            color={colors.secondaryText}
+    switch (status) {
+      case "loading":
+        return <CenteredLoading label="Searching..." />;
+      case "failed":
+      case "offline":
+        return (
+          <LoadFailureState
+            style={styles.aboveKeyboard}
+            subject="athlete list"
+            isOffline={status === "offline"}
+            onRetry={() => onQueryChange(searchText)}
           />
-          <ThemedText
-            style={[styles.emptyTitle, { color: colors.text, marginTop: 16 }]}
-          >
-            Search for an Athlete
-          </ThemedText>
-          <ThemedText
-            style={[styles.emptyText, { color: colors.secondaryText }]}
-          >
-            Enter a name to view their meet history
-          </ThemedText>
-        </View>
-      );
-    }
-
-    if (status === "too-short") {
-      return (
-        <View style={styles.centerContainer}>
-          <IconSymbol
-            name="magnifyingglass"
-            size={48}
-            color={colors.secondaryText}
+        );
+      case "idle":
+        return (
+          <EmptyState
+            icon={searchIcon}
+            title="Search for an athlete"
+            message="Enter a name to view their meet history"
           />
-          <ThemedText
-            style={[
-              styles.emptyText,
-              { color: colors.secondaryText, marginTop: 16 },
-            ]}
-          >
-            Type at least {NAME_SEARCH_MIN_LENGTH} characters to search
-          </ThemedText>
-        </View>
-      );
+        );
+      case "too-short":
+        return (
+          <EmptyState
+            icon={searchIcon}
+            title={`Type at least ${NAME_SEARCH_MIN_LENGTH} characters to search`}
+          />
+        );
+      case "results":
+        return <EmptyState title="No athletes found" />;
     }
-
-    return (
-      <View style={styles.centerContainer}>
-        <ThemedText
-          style={[styles.emptyText, { color: colors.secondaryText }]}
-        >
-          No athletes found
-        </ThemedText>
-      </View>
-    );
   };
 
   const renderAthleteItem = ({ item }: { item: string }) => (
@@ -248,20 +188,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
-  centerContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: "600",
-    marginBottom: 8,
-  },
-  emptyText: {
-    fontSize: 14,
-    textAlign: "center",
+  aboveKeyboard: {
+    justifyContent: "flex-start",
+    paddingTop: 64,
   },
   athleteItem: {
     flexDirection: "row",

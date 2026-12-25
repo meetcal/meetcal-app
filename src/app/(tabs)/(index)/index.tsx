@@ -22,6 +22,7 @@ import { ScheduleSkeleton } from "@/components/schedule/ScheduleSkeleton";
 import { VersionAnnouncement } from "@/components/schedule/VersionAnnouncement";
 import { NextSessionCard } from "@/components/saved/NextSessionCard";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { LoadFailureState } from "@/components/ui/LoadFailureState";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { showToast } from "@/lib/toast";
@@ -37,7 +38,6 @@ import { useInitialScheduleScroll, useMeetStartDateTitle } from "@/hooks/useSche
 import { useStartupScreenReport } from "@/hooks/useStartupScreenReport";
 import { useUpcomingMeets } from "@/hooks/useUpcomingMeets";
 import { initStore } from "@/lib/database/offline-store-index";
-import { loadFailureCopy } from "@/lib/load-failure";
 import { noMeetState } from "@/lib/schedule-empty-state";
 import { DaySchedule } from "@/types/schedule";
 import { formatDayTitle } from "@/utils/dateTime";
@@ -79,7 +79,6 @@ export default function ScheduleScreen() {
     source: scheduleSource,
     refreshSchedule,
   } = useScheduleData(selectedMeet, resolvedMeetTimeZone(meetDetails) ?? undefined);
-  const scheduleFailure = loadError ? loadFailureCopy("Schedule", isOffline) : null;
 
   const onScheduleLayout = useStartupScreenReport(
     {
@@ -90,7 +89,7 @@ export default function ScheduleScreen() {
       scheduleLoading: isLoading,
       changingMeet: isChangingMeet,
       scheduleDays: schedule.length,
-      loadFailed: scheduleFailure !== null,
+      loadFailed: loadError !== null,
     },
     scheduleSource,
   );
@@ -339,14 +338,13 @@ export default function ScheduleScreen() {
             />
           }
         >
-          {scheduleFailure ? (
-            <EmptyState
+          {loadError ? (
+            <LoadFailureState
+              subject="schedule"
+              isOffline={isOffline}
               image={require("@/assets/images/MeetCal-no-bg.png")}
               imageSize={144}
-              title={scheduleFailure.title}
-              message={scheduleFailure.message}
-              actionLabel="Retry"
-              onActionPress={() => {
+              onRetry={() => {
                 void refreshSchedule();
               }}
             />

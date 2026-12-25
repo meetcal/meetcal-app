@@ -98,6 +98,14 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Search:** `rg "\?\? 0|\|\| 0|unwrap_or\(0" src/app src/components web/src/pages cli/src/commands`.
 
+## A Screen That Draws Its Own Loading, Empty Or Failed State
+
+**Looks like:** a screen with its own `centerContainer`, `emptyTitle` and `retryButton` styles. Four screens in one flow worded being offline four ways, two of them offered no Retry, and three printed the exception's message.
+
+**Do instead:** render `LoadFailureState` (`src/components/ui/LoadFailureState.tsx`) with a singular subject for a load that failed or is offline, `EmptyState` for nothing to show, and `CenteredLoading` while it loads. The lint rule `meetcal-owners/one-owner` keeps the failure wording inside `LoadFailureState`.
+
+**Search:** `rg "retryButton|emptyTitle|centerContainer" src --glob '!*.test.*'`.
+
 ## A Decision Made From Text
 
 **Looks like:** branching on an error message, a sort key or list key compared as a string with a wildcard default, a flag parsed differently by sibling commands.

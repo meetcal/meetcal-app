@@ -3,8 +3,10 @@ import { ClubRecapStats } from "@/components/club-results/ClubRecapStats";
 import { ClubRecapTopBar } from "@/components/club-results/ClubRecapTopBar";
 import { RecapPreviewModal } from "@/components/club-results/RecapPreviewModal";
 import { ShareableRecapView } from "@/components/club-results/ShareableRecapView";
+import { CenteredLoading } from "@/components/ui/CenteredLoading";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { useIsOffline } from "@/hooks/useIsOffline";
+import { LoadFailureState } from "@/components/ui/LoadFailureState";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
@@ -55,7 +57,6 @@ function MeetResultsByClubScreenContent() {
   const {
     data: clubStats,
     isInitialLoading: isLoading,
-    error,
     refresh,
   } = useMutableResource({
     resource: clubMeetStatsResource,
@@ -118,45 +119,16 @@ function MeetResultsByClubScreenContent() {
     }
   };
 
-  if (isLoading) {
+  if (!clubStats) {
     return (
       <ThemedView style={[styles.container, { backgroundColor: colors.background }, screenInsets]}>
         <Stack.Screen options={{ headerShown: false }} />
         <ClubRecapTopBar />
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={colors.link} />
-          <ThemedText style={[styles.emptyText, { color: colors.secondaryText, marginTop: 16 }]}>
-            Loading statistics...
-          </ThemedText>
-        </View>
-      </ThemedView>
-    );
-  }
-
-  if (error || !clubStats) {
-    return (
-      <ThemedView style={[styles.container, { backgroundColor: colors.background }, screenInsets]}>
-        <Stack.Screen options={{ headerShown: false }} />
-        <ClubRecapTopBar />
-        <View style={styles.centerContainer}>
-          <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {isOffline ? "Offline" : "Error Loading Statistics"}
-          </ThemedText>
-          <ThemedText style={[styles.emptyText, { color: colors.secondaryText }]}>
-            {isOffline
-              ? "Meet results are not available without an internet connection"
-              : error || "Unknown error"}
-          </ThemedText>
-          {!isOffline && (
-            <Pressable
-              style={[styles.retryButton, { backgroundColor: colors.link }]}
-              onPress={loadStats}
-              accessibilityRole="button"
-            >
-              <ThemedText style={styles.retryButtonText}>Retry</ThemedText>
-            </Pressable>
-          )}
-        </View>
+        {isLoading ? (
+          <CenteredLoading label="Loading statistics..." />
+        ) : (
+          <LoadFailureState subject="meet recap" isOffline={isOffline} onRetry={loadStats} />
+        )}
       </ThemedView>
     );
   }
@@ -262,32 +234,6 @@ const styles = StyleSheet.create({
   },
   scrollView: {
     flex: 1,
-  },
-  centerContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: "600",
-    marginBottom: 8,
-  },
-  emptyText: {
-    fontSize: 14,
-    textAlign: "center",
-  },
-  retryButton: {
-    marginTop: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 10,
-  },
-  retryButtonText: {
-    color: Palette.white,
-    fontSize: 16,
-    fontWeight: "600",
   },
   shareButtonContainer: {
     paddingHorizontal: 16,

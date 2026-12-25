@@ -83,6 +83,13 @@ const OWNED_NAMES = [
     instead: MAKE_A_REQUIRED_CONTEXT,
   },
   {
+    kind: 'import',
+    names: ['loadFailureCopy'],
+    in: 'src/',
+    owners: ['src/components/ui/LoadFailureState.tsx'],
+    instead: 'Render LoadFailureState from @/components/ui/LoadFailureState with a singular subject: it words the failure and offers Retry.',
+  },
+  {
     kind: 'literal',
     names: [PAYWALL_ROUTE],
     in: 'src/',
