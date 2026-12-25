@@ -86,7 +86,8 @@ lists for entrants who share an identity, the confirmation before a new build
 drops edits, a build the server refuses keeping them, the form's two-hour weigh-in
 and midnight checks, a load Sport80 refuses, and, signed in, saving a draft,
 publishing for review and publishing again after an edit, the drafts list with
-Delete, and accessibility.
+Delete and its confirmation, signing in on an open meet that has a draft, a draft that
+can't be read, a computer whose clock is wrong, a double press of Add, and accessibility.
 
 `tests/shells.rs` renders every route's first frame natively and fails when `shells/` differs
 from it; `UPDATE_SHELLS=1 cargo test --test shells` rewrites `shells/`. The config tests

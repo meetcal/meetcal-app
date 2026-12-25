@@ -309,13 +309,21 @@ Convex's answer.
   returns focus to its button; after an edit, focus goes to the button in the same place on the
   new board, or to Undo. Each edit is appended to the list sent to `preview` (at most
   `MAX_BUILDER_EDITS`, the server's), and Undo drops the last. While the next answer loads, the
-  previous board stays on screen dimmed and `inert`.
+  previous board stays on screen dimmed and `inert`, and so does the Sport80 Changes section.
 - Signed out, the options and edits of each meet are kept in `localStorage`
   (`meetcal.scheduleBuilder:<meet>`, every access guarded, so the page works without it). Signed
   in, Save Draft calls `scheduleBuilder:saveDraft`, and the landing page lists
-  `scheduleBuilder:drafts` with Delete (`scheduleBuilder:deleteDraft`). Opening a meet starts from
-  the newer of the saved draft (`scheduleBuilder:draft`) and the browser's copy, or from the
-  defaults, unbuilt.
+  `scheduleBuilder:drafts` with Delete (`scheduleBuilder:deleteDraft`), which also removes the
+  browser's copy and asks first when that copy holds unsaved edits. The copy records the `updatedAt`
+  of the draft it was made from, as the server answered it, and whether it differs from that draft
+  (`LocalWork` in `models.rs`); no decision reads the computer's clock. A copy kept by an older site
+  records neither, and counts as unsaved.
+- Opening a meet starts from the saved draft (`scheduleBuilder:draft`), the browser's copy, or the
+  defaults, unbuilt. `newer_of` chooses: the draft when the copy has no unsaved edits, the copy when
+  they were made on that same draft, and otherwise neither, so the page asks which to keep, with the
+  editor `inert` until the user answers. The same choice is made when the draft arrives after the
+  meet is open, because the user signed in there. Save Draft waits for the draft to be read, and a
+  draft that could not be read shows an error with Try again.
 - Export opens a list of CSV, Excel and PDF. CSV and Excel save `scheduleBuilder:exportFile`'s
   answer as a file (an Excel workbook arrives as base64). PDF prints the page: the print styles in
   `styles.css` hide the header, footer, options and every control (`.no-print`) and keep each

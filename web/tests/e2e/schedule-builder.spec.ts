@@ -102,6 +102,8 @@ function publishedBoard(edits: Edit[], checkedAt: number, locked = false) {
   };
 }
 
+const savedDraft = (edits: Edit[], updatedAt: number, options = defaultOptions) => ({ meet: MEET, options, edits, basis: { base: "entries", baseVersion: null }, updatedAt });
+
 type MockSetup = Shape & { published?: boolean; locked?: boolean; signedIn?: boolean; loadError?: string; refuseSessionMinutes?: number[]; matches?: Match[]; truncated?: boolean };
 
 async function mockBuilder(page: Page, { published = false, locked = false, signedIn = false, loadError = "", refuseSessionMinutes = [], matches = [], truncated = false, ...shape }: MockSetup = {}) {
@@ -117,6 +119,7 @@ async function mockBuilder(page: Page, { published = false, locked = false, sign
     publishes: [] as Call[],
     publications: [] as Call[],
     deletes: [] as Call[],
+    draft: null as ReturnType<typeof savedDraft> | null,
     sport80: { checkedAt: Date.UTC(2026, 10, 12, 15) },
   };
   const record = (list: Call[], route: { request(): { headers(): Record<string, string> } }, args: Record<string, unknown>) =>
@@ -166,13 +169,14 @@ async function mockBuilder(page: Page, { published = false, locked = false, sign
       }),
     );
   });
-  await routeQuery(page, "scheduleBuilder:draft", (route) => route.fulfill(valueAnswer(null)));
+  await routeQuery(page, "scheduleBuilder:draft", (route) => route.fulfill(valueAnswer(calls.draft)));
   await routeQuery(page, "scheduleBuilder:drafts", (route) =>
     route.fulfill(valueAnswer(calls.deletes.length > 0 ? [] : [{ meet: MEET, updatedAt: Date.UTC(2026, 10, 10) }])),
   );
   await routeMutation(page, "scheduleBuilder:saveDraft", (route, args) => {
     record(calls.saves, route, args);
-    return route.fulfill(valueAnswer({ meet: MEET, updatedAt: Date.now() }));
+    calls.draft = savedDraft(args.edits as Edit[], Date.now(), args.options as Options);
+    return route.fulfill(valueAnswer({ meet: MEET, updatedAt: calls.draft.updatedAt }));
   });
   await routeMutation(page, "scheduleBuilder:deleteDraft", (route, args) => {
     record(calls.deletes, route, args);
@@ -202,6 +206,16 @@ async function loadAndBuild(page: Page, link = ENTRIES_URL) {
 
 const sessionCard = (page: Page, number: number) =>
   page.locator("article.builder-session").filter({ has: page.getByRole("heading", { level: 3, name: `Session ${number}`, exact: true }) });
+
+const moved = (athleteKey: string): Edit => ({ kind: "moveAthlete", athlete: athleteKey, fromSession: 1, fromPlatform: "Red", occurrence: 0, toSession: 2, toPlatform: "Red" });
+
+async function moveToSession2(page: Page, name: string) {
+  await page.getByRole("button", { name: `${name}: Move To…` }).click();
+  await page.getByRole("group", { name: "Move To…" }).getByRole("button", { name: "Session 2 · Red" }).click();
+  await expect(sessionCard(page, 2)).toContainText(name);
+}
+
+const keptWork = (page: Page) => page.evaluate((meet) => localStorage.getItem(`meetcal.scheduleBuilder:${meet}`), MEET);
 
 test("signed out, a meet loads, builds, takes an edit, exports and prints", async ({ page }) => {
   const calls = await mockBuilder(page);
@@ -740,9 +754,142 @@ test("signed in, drafts save and list, and a publish is sent for review", async 
   await expect(publish.getByText("In Review")).toHaveCount(2);
 
   await page.getByRole("link", { name: "Load Another Meet" }).click();
-  await drafts.getByRole("button", { name: `Delete the saved schedule for ${MEET}` }).click();
+  const deleteButton = drafts.getByRole("button", { name: `Delete the saved schedule for ${MEET}` });
+  await deleteButton.click();
+  const confirm = page.getByRole("alertdialog", { name: "Delete your unsaved edits too?" });
+  await expect(confirm).toContainText("This browser has edits to Turkey Cup that aren’t in the saved schedule.");
+  await confirm.getByRole("button", { name: "Keep Schedule" }).click();
+  await expect(deleteButton).toBeFocused();
+  expect(calls.deletes).toEqual([]);
+  expect(await keptWork(page)).not.toBeNull();
+  await deleteButton.click();
+  await confirm.getByRole("button", { name: "Delete Schedule and Edits" }).click();
   await expect(drafts).toContainText("No saved schedules yet.");
   expect(calls.deletes.map((call) => call.args)).toEqual([{ meet: MEET }]);
+  expect(await keptWork(page)).toBeNull();
+});
+
+test("a saved schedule with no newer edits in the browser is deleted at once", async ({ page }) => {
+  const calls = await mockBuilder(page, { signedIn: true });
+  await loadAndBuild(page);
+  await moveToSession2(page, "Laney Johnson");
+  await page.getByRole("button", { name: "Save Draft" }).click();
+  await expect(page.getByRole("button", { name: "Saved" })).toBeDisabled();
+  await page.getByRole("link", { name: "Load Another Meet" }).click();
+  await page.getByRole("button", { name: `Delete the saved schedule for ${MEET}` }).click();
+  await expect(page.getByText("No saved schedules yet.")).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  expect(calls.deletes).toHaveLength(1);
+  expect(await keptWork(page)).toBeNull();
+});
+
+const signIn = (page: Page) => page.evaluate(() => (window as unknown as { __authMock: { setUser: (id: string) => void } }).__authMock.setUser("user_ci"));
+
+test("signing in on an open meet opens its saved draft when nothing was built here", async ({ page }) => {
+  const calls = await mockBuilder(page);
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now() - 60_000);
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
+  await expect(page.getByRole("button", { name: "Build Schedule" })).toBeVisible();
+  await signIn(page);
+  await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Save Draft" }).click();
+  await expect.poll(() => calls.saves.map((call) => call.args.edits)).toEqual([[moved("1|laney johnson")]]);
+});
+
+test("signing in on an open meet with work of its own asks which schedule to keep before the draft can be replaced", async ({ page }) => {
+  const calls = await mockBuilder(page);
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now() - 60_000);
+  await loadAndBuild(page);
+  await moveToSession2(page, "Ava Smith");
+  await signIn(page);
+  const ask = page.getByRole("alertdialog", { name: "Which schedule do you want to keep?" });
+  await expect(ask.getByRole("button", { name: "Keep This Schedule" })).toBeFocused();
+  await expect(page.locator(".builder-editing")).toHaveAttribute("inert", "");
+  const results = await new AxeBuilder({ page }).include(".builder-page").analyze();
+  expect(results.violations.map((violation) => violation.id)).toEqual([]);
+
+  await page.reload();
+  await expect(page.getByTestId("schedule-board")).toBeVisible();
+  await signIn(page);
+  await ask.getByRole("button", { name: "Keep This Schedule" }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Build Again" })).toBeFocused();
+  await expect(sessionCard(page, 2)).toContainText("Ava Smith");
+  expect(calls.saves).toEqual([]);
+
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now());
+  await page.reload();
+  await expect(page.getByTestId("schedule-board")).toBeVisible();
+  await signIn(page);
+  await ask.getByRole("button", { name: "Open Saved Draft" }).click();
+  await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
+  await expect(sessionCard(page, 1)).toContainText("Ava Smith");
+  expect(await keptWork(page)).toBeNull();
+});
+
+test("a draft that can't be read can't be replaced until it is", async ({ page }) => {
+  const calls = await mockBuilder(page);
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now() - 60_000);
+  let unreachable = true;
+  await routeQuery(page, "scheduleBuilder:draft", (route) => (unreachable ? route.fulfill(errorAnswer("Server Error")) : route.fallback()));
+  await loadAndBuild(page);
+  await signIn(page);
+  await expect(page.getByRole("alert")).toContainText("Could not load your saved draft");
+  await expect(page.getByRole("button", { name: "Save Draft" })).toBeDisabled();
+  unreachable = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("alertdialog", { name: "Which schedule do you want to keep?" })).toBeVisible();
+});
+
+for (const minutes of [-5, 5]) {
+  test(`with the computer's clock ${minutes} minutes off, a reload keeps edits made after Save Draft and opens a newer draft from elsewhere`, async ({ page }) => {
+    await page.addInitScript((skew) => {
+      const now = Date.now.bind(Date);
+      Date.now = () => now() + skew;
+    }, minutes * 60_000);
+    const calls = await mockBuilder(page, { signedIn: true });
+    await loadAndBuild(page);
+    await page.getByRole("button", { name: "Save Draft" }).click();
+    await expect(page.getByRole("button", { name: "Saved" })).toBeDisabled();
+    await moveToSession2(page, "Laney Johnson");
+    await page.reload();
+    await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Save Draft" }).click();
+    await expect(page.getByRole("button", { name: "Saved" })).toBeDisabled();
+    calls.draft = savedDraft([moved("2|ava smith")], Date.now());
+    await page.reload();
+    await expect(sessionCard(page, 2)).toContainText("Ava Smith");
+    await expect(sessionCard(page, 1)).toContainText("Laney Johnson");
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  });
+}
+
+test("a second press of Add before the preview answers adds the lifter once", async ({ page }) => {
+  const calls = await mockBuilder(page, { published: true });
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
+  const changes = page.getByRole("region", { name: "Sport80 Changes" });
+  const add = changes.getByRole("button", { name: "Ella Late: Add to Session 1 · Red" });
+  await expect(add).toBeVisible();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await routeQuery(page, "scheduleBuilder:preview", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await add.evaluate((button: HTMLElement) => {
+    button.click();
+    button.click();
+  });
+  await expect(changes).toHaveAttribute("inert", "");
+  release();
+  await expect(sessionCard(page, 1)).toContainText("Ella Late");
+  await expect(changes).not.toHaveAttribute("inert");
+  expect(calls.previews.at(-1)?.args.edits).toEqual([{ kind: "addAthlete", athlete: "9|ella late", toSession: 1, toPlatform: "Red" }]);
 });
 
 test("a published meet opens on its schedule, folds in Sport80's changes, and asks before rebuilding from scratch", async ({ page }) => {

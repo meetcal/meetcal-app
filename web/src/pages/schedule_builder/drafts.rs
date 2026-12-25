@@ -1,6 +1,7 @@
 use super::board::alert_line;
-use super::browser::{local_date, remove_local_work};
-use super::models::DraftSummary;
+use super::browser::{focus_element, local_date, read_local_work, remove_local_work};
+use super::confirm::{Question, confirm_panel};
+use super::models::{DraftSummary, delete_unsaved_message};
 use crate::auth::{AuthContext, AuthState};
 use crate::pages::comp_data::loading::{Load, select_response};
 use crate::utils::api;
@@ -23,6 +24,12 @@ pub(crate) fn SavedSchedules() -> impl IntoView {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+struct UnsavedDelete {
+    meet: String,
+    pressed: String,
+}
+
 #[component]
 fn DraftList(user: String) -> impl IntoView {
     let refreshes = RwSignal::new(0_u64);
@@ -36,7 +43,9 @@ fn DraftList(user: String) -> impl IntoView {
     );
     let deleting = RwSignal::new(None::<String>);
     let error = RwSignal::new(None::<String>);
+    let unsaved_delete = RwSignal::new(None::<UnsavedDelete>);
     let delete = move |meet: String| {
+        unsaved_delete.set(None);
         if deleting.with_untracked(Option::is_some) {
             return;
         }
@@ -56,6 +65,26 @@ fn DraftList(user: String) -> impl IntoView {
         });
     };
     view! {
+        {move || {
+            unsaved_delete
+                .get()
+                .map(|UnsavedDelete { meet, pressed }| {
+                    confirm_panel(
+                        Question {
+                            title: "Delete your unsaved edits too?",
+                            message: delete_unsaved_message(&meet),
+                            confirm: "Delete Schedule and Edits",
+                            keep: "Keep Schedule",
+                        },
+                        Signal::stored(false),
+                        Callback::new(move |()| delete(meet.clone())),
+                        Callback::new(move |()| {
+                            unsaved_delete.set(None);
+                            focus_element(&pressed);
+                        }),
+                    )
+                })
+        }}
         <section class="builder-panel builder-drafts" aria-labelledby="builder-drafts-heading">
             <h2 id="builder-drafts-heading">"Saved Schedules"</h2>
             {move || alert_line(error.get(), "access-inline-error")}
@@ -73,7 +102,10 @@ fn DraftList(user: String) -> impl IntoView {
                             <ul class="builder-list">
                                 {rows
                                     .iter()
-                                    .map(|draft| {
+                                    .enumerate()
+                                    .map(|(row, draft)| {
+                                        let id = format!("builder-delete-{row}");
+                                        let pressed = id.clone();
                                         let meet = draft.meet.clone();
                                         let label = meet.clone();
                                         let busy = meet.clone();
@@ -86,6 +118,7 @@ fn DraftList(user: String) -> impl IntoView {
                                                     {format!("Saved {}", local_date(draft.updated_at))}
                                                 </span>
                                                 <button
+                                                    id=id
                                                     type="button"
                                                     class="builder-button-quiet"
                                                     aria-label=format!("Delete the saved schedule for {label}")
@@ -93,7 +126,19 @@ fn DraftList(user: String) -> impl IntoView {
                                                         deleting
                                                             .with(|deleting| deleting.as_deref() == Some(busy.as_str()))
                                                     }
-                                                    on:click=move |_| delete(meet.clone())
+                                                    on:click=move |_| {
+                                                        if read_local_work(&meet).is_some_and(|work| work.unsaved) {
+                                                            unsaved_delete
+                                                                .set(
+                                                                    Some(UnsavedDelete {
+                                                                        meet: meet.clone(),
+                                                                        pressed: pressed.clone(),
+                                                                    }),
+                                                                );
+                                                        } else {
+                                                            delete(meet.clone());
+                                                        }
+                                                    }
                                                 >
                                                     "Delete"
                                                 </button>
