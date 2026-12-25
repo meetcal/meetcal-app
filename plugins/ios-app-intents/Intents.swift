@@ -93,6 +93,26 @@ enum PremiumGate {
         )
         return ("\(message)", view)
     }
+
+    static func failedAnswer(_ error: Error, for feature: PremiumFeature, title: String? = nil) -> (IntentDialog, SnippetListView) {
+        let title = title ?? feature.title
+        switch error as? PassRefusal {
+        case .notSubscribed:
+            return lockedAnswer(feature)
+        case .needsApp:
+            let message = "Open MeetCal, then ask again to see \(feature.noun)."
+            let view = SnippetListView(
+                title: title,
+                subtitle: nil,
+                rows: [],
+                emptyMessage: message,
+                systemImage: feature.systemImage
+            )
+            return ("\(message)", view)
+        case .unreachable, nil:
+            return (IntentFailure.dialog(), IntentFailure.view(title: title, systemImage: feature.systemImage))
+        }
+    }
 }
 
 struct OpenPremiumFeatureIntent: AppIntent {
@@ -496,18 +516,23 @@ struct GetAthleteResultsIntent: AppIntent {
             return .result(dialog: dialog, view: view)
         }
 
-        guard let first = try? await MeetCalAPI.shared.athlete(name: name, lifter: nil, other: false) else {
-            return .result(dialog: IntentFailure.dialog(), view: IntentFailure.view(title: name, systemImage: "trophy.fill"))
+        var answer: APIAthleteAnswer
+        do {
+            answer = try await MeetCalAPI.shared.athlete(name: name, lifter: nil, other: false)
+        } catch {
+            let (dialog, view) = PremiumGate.failedAnswer(error, for: .athleteResults, title: name)
+            return .result(dialog: dialog, view: view)
         }
-        var answer = first
-        if let pick = try await pickedLifter(from: first) {
-            guard let picked = try? await MeetCalAPI.shared.athlete(name: name, lifter: pick.lifter, other: pick.other) else {
-                return .result(dialog: IntentFailure.dialog(), view: IntentFailure.view(title: name, systemImage: "trophy.fill"))
+        let pick = try await pickedLifter(from: answer)
+        let results: [APILiftingResult]
+        do {
+            if let pick {
+                answer = try await MeetCalAPI.shared.athlete(name: name, lifter: pick.lifter, other: pick.other)
             }
-            answer = picked
-        }
-        guard let results = try? answer.rows() else {
-            return .result(dialog: IntentFailure.dialog(), view: IntentFailure.view(title: name, systemImage: "trophy.fill"))
+            results = try answer.rows()
+        } catch {
+            let (dialog, view) = PremiumGate.failedAnswer(error, for: .athleteResults, title: name)
+            return .result(dialog: dialog, view: view)
         }
         let shownName = answer.lifter?.name ?? name
         let best = answer.year_bests.flatMap { $0.hasAnyBest ? $0 : nil }
@@ -673,14 +698,14 @@ private func filterSubtitle(_ parts: [String?]) -> String {
 }
 
 private func liveOrUnreachable(
-    title: String,
-    systemImage: String,
+    _ feature: PremiumFeature,
     _ load: () async throws -> (IntentDialog, SnippetListView, [CompDataRowEntity])
 ) async -> (IntentDialog, SnippetListView, [CompDataRowEntity]) {
     do {
         return try await load()
     } catch {
-        return (IntentFailure.dialog(), IntentFailure.view(title: title, systemImage: systemImage), [])
+        let (dialog, view) = PremiumGate.failedAnswer(error, for: feature)
+        return (dialog, view, [])
     }
 }
 
@@ -869,13 +894,13 @@ struct GetQualifyingTotalsIntent: AppIntent {
                 systemImage: "target"
             )
             if rows.isEmpty {
-                (dialog, view, rows) = await liveOrUnreachable(title: "Qualifying Totals", systemImage: "target") {
+                (dialog, view, rows) = await liveOrUnreachable(.qualifyingTotals) {
                     try await liveQualifyingTotalsResult(filters: filters)
                 }
             }
             return .result(value: rows, dialog: dialog, view: view)
         }
-        let (dialog, view, rows) = await liveOrUnreachable(title: "Qualifying Totals", systemImage: "target") {
+        let (dialog, view, rows) = await liveOrUnreachable(.qualifyingTotals) {
             try await liveQualifyingTotalsResult(filters: filters)
         }
         return .result(value: rows, dialog: dialog, view: view)
@@ -912,13 +937,13 @@ struct GetStandardsIntent: AppIntent {
                 systemImage: "chart.bar"
             )
             if rows.isEmpty {
-                (dialog, view, rows) = await liveOrUnreachable(title: "A/B Standards", systemImage: "chart.bar") {
+                (dialog, view, rows) = await liveOrUnreachable(.standards) {
                     try await liveStandardsResult(filters: filters)
                 }
             }
             return .result(value: rows, dialog: dialog, view: view)
         }
-        let (dialog, view, rows) = await liveOrUnreachable(title: "A/B Standards", systemImage: "chart.bar") {
+        let (dialog, view, rows) = await liveOrUnreachable(.standards) {
             try await liveStandardsResult(filters: filters)
         }
         return .result(value: rows, dialog: dialog, view: view)
@@ -959,13 +984,13 @@ struct GetRankingsIntent: AppIntent {
                 systemImage: "globe.americas.fill"
             )
             if rows.isEmpty {
-                (dialog, view, rows) = await liveOrUnreachable(title: "International Rankings", systemImage: "globe.americas.fill") {
+                (dialog, view, rows) = await liveOrUnreachable(.rankings) {
                     try await liveRankingsResult(filters: filters)
                 }
             }
             return .result(value: rows, dialog: dialog, view: view)
         }
-        let (dialog, view, rows) = await liveOrUnreachable(title: "International Rankings", systemImage: "globe.americas.fill") {
+        let (dialog, view, rows) = await liveOrUnreachable(.rankings) {
             try await liveRankingsResult(filters: filters)
         }
         return .result(value: rows, dialog: dialog, view: view)
@@ -999,7 +1024,7 @@ struct GetRecordsIntent: AppIntent {
             weightClass: CompDataFilters.clean(weightClass),
             recordType: CompDataFilters.clean(recordType)
         )
-        let (dialog, view, rows) = await liveOrUnreachable(title: "Records", systemImage: "medal.fill") {
+        let (dialog, view, rows) = await liveOrUnreachable(.records) {
             try await liveRecordsResult(filters: filters)
         }
         return .result(value: rows, dialog: dialog, view: view)
