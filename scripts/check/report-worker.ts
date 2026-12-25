@@ -1,8 +1,10 @@
 const METADATA_URL = 'https://www.meetcal.app/.well-known/oauth-protected-resource/mcp';
 const RELEASES_URL = 'https://api.github.com/repos/meetcal/meetcal-app/releases?per_page=100';
 const REQUEST_TIMEOUT_MS = 20_000;
+const WORKER_ASSET = 'report-worker-linux-arm64';
 const CLI_RELEASE_TAG = /^cli-v(\d+\.\d+\.\d+)$/;
 
+type Release = { version: string; hasWorker: boolean };
 type Verdict = { ok: boolean; message: string };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -15,15 +17,18 @@ const isOlder = (a: string, b: string): boolean => {
   return difference !== undefined && difference < 0;
 };
 
-export const newestCliRelease = (releases: unknown): string => {
+const hasWorkerAsset = ({ assets }: Record<string, unknown>): boolean => Array.isArray(assets) && assets.some((asset: unknown) => isRecord(asset) && asset.name === WORKER_ASSET);
+
+export const newestCliRelease = (releases: unknown): Release => {
   if (!Array.isArray(releases)) throw new Error('GitHub answered no list of releases');
-  const versions = releases.flatMap((release: unknown) => {
+  const published = releases.flatMap((release: unknown): Release[] => {
     if (!isRecord(release) || release.draft === true || release.prerelease === true || typeof release.tag_name !== 'string') return [];
-    return CLI_RELEASE_TAG.exec(release.tag_name)?.[1] ?? [];
+    const version = CLI_RELEASE_TAG.exec(release.tag_name)?.[1];
+    return version === undefined ? [] : [{ version, hasWorker: hasWorkerAsset(release) }];
   });
-  const [first, ...rest] = versions;
+  const [first, ...rest] = published;
   if (first === undefined) throw new Error('GitHub lists no cli-v release');
-  return rest.reduce((newest, version) => (isOlder(newest, version) ? version : newest), first);
+  return rest.reduce((newest, release) => (isOlder(newest.version, release.version) ? release : newest), first);
 };
 
 export const installedWorkerVersion = (metadata: unknown): string | null => {
@@ -32,8 +37,14 @@ export const installedWorkerVersion = (metadata: unknown): string | null => {
   return typeof version === 'string' && /^\d+\.\d+\.\d+/.test(version) ? version : null;
 };
 
-export const reportWorkerVerdict = (installed: string | null, newest: string): Verdict => {
-  const install = `Install it: in cli/, mise run install-report-worker -- ${newest} --prod (cli/docs/releasing.md).`;
+const howToInstall = ({ version, hasWorker }: Release): string =>
+  hasWorker
+    ? `Install it: in cli/, mise run install-report-worker -- ${version} --prod (cli/docs/releasing.md).`
+    : `CLI ${version} was released without a report worker: install the next release's, or build one in cli/ with mise run build-report-worker, then mise run install-report-worker -- ${version} --file dist/${WORKER_ASSET} --prod (docs/backend.md).`;
+
+export const reportWorkerVerdict = (installed: string | null, release: Release): Verdict => {
+  const newest = release.version;
+  const install = howToInstall(release);
   if (installed === null) return { ok: false, message: `Production names no report worker version; the newest CLI release is ${newest}. ${install}` };
   const [released = installed] = installed.split(/[-+]/);
   if (isOlder(released, newest)) return { ok: false, message: `Production runs the report worker of CLI ${installed}; the newest CLI release is ${newest}. ${install}` };

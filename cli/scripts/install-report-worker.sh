@@ -33,6 +33,12 @@ else
 fi
 
 cd "$(dirname "$0")/../.."
+built_as="$(cli/scripts/report-worker-file-version.sh "$worker")"
+if [[ "${built_as%%[-+]*}" != "${version%%[-+]*}" ]]; then
+  echo "This worker is CLI ${built_as}, not ${version}: nothing was installed" >&2
+  exit 1
+fi
+
 convex() {
   local command="$1"
   shift

@@ -14,6 +14,7 @@ mod meet;
 mod meets;
 mod premium_pass;
 mod release_version;
+mod report_worker_install;
 mod score_fixtures;
 mod server_answers;
 mod support;

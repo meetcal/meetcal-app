@@ -43,7 +43,7 @@ The repository root's `AGENTS.md` applies here too: its hard rules (worktrees, n
 | `scripts/build-release.sh` | Local release builds, for smoke testing |
 | `scripts/check-size.sh` | The release binary's and its tarball's size budgets (Linux x64), checked by CI and by the release workflow before upload; raising a budget is an edit here in the pull request that needs it |
 | `scripts/bump-version.sh` | Sets the release version in `Cargo.toml` and every copy of it (the lockfile, the README's install line, the website's home page and its shell); `mise run bump-version -- X.Y.Z` runs it |
-| `scripts/build-report-worker.sh`, `scripts/install-report-worker.sh` | The hosted MCP server's report worker (`examples/mcp.rs` for Linux ARM64): the release workflow builds it; after a release, `mise run install-report-worker -- X.Y.Z --prod` installs it and `mise run report-worker-version` says which version production runs ([docs/releasing.md](docs/releasing.md)) |
+| `scripts/build-report-worker.sh`, `scripts/install-report-worker.sh`, `scripts/report-worker-file-version.sh` | The hosted MCP server's report worker (`examples/mcp.rs` for Linux ARM64): the release workflow builds it; after a release, `mise run install-report-worker -- X.Y.Z --prod` installs it and `mise run report-worker-version` says which version production runs ([docs/releasing.md](docs/releasing.md)) |
 | `scripts/homebrew-formula.sh` | Writes the Homebrew tap's formula from a release's version and `SHA256SUMS`; the release workflow runs it |
 | `docs/` | [architecture.md](docs/architecture.md), [testing.md](docs/testing.md), [releasing.md](docs/releasing.md) |
 

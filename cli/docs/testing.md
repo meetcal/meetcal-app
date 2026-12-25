@@ -12,11 +12,14 @@ every change to `cli/` or `convex/`.
 
 ## What the suites cover
 
-- **Unit tests**, in a `#[cfg(test)] mod tests` at the bottom of each module: answer parsing
-  (including rows missing optional fields), report arithmetic (club and WSO Wrapped stats, make rates,
-  comparisons and percentage changes), weight-class sorting, meet-name matching, the retry policy,
-  and the Convex transport (`src/utils/backend/`: both answer forms, function errors, whole-number
-  floats).
+- **Unit tests**, in a `#[cfg(test)] mod tests` at the bottom of each module: report arithmetic (make
+  rates, comparisons and percentage changes), what a cell exports and shows, weight classes, meet-name
+  matching, the retry policy, and the Convex transport (`src/utils/backend/`: both answer forms,
+  function errors, whole-number floats). Club and WSO figures are scored in Convex and tested there
+  (`../convex-tests/groupResults.test.ts`).
+- **Recorded answers**: `src/utils/backend/wire_fixtures.rs` parses the answer `../fixtures/wire/` holds
+  for every function in the catalog, and fails for a function without one. Only malformed answers are
+  written by hand.
 - **Integration tests** in `tests/it/`, one crate: `tests/it/help_options.rs` parses every example in every command's
   help, so no command needs a parse test of its own, and pins `--version` to the crate;
   `tests/it/arguments.rs` lists the arguments a command must refuse. `tests/it/api_retry.rs`
@@ -38,8 +41,8 @@ feed fixture rows instead of a network.
 
 ## Against real data
 
-Unit tests use answer shapes written by hand; only a real deployment shows that a command still
-parses what Convex sends and that a query's reads fit production's size. Every command that is
+The recorded answers hold a small invented data set; only a real deployment shows that a command
+reads production's data and that a query's reads fit its size. Every command that is
 new or touched by a change (including through shared code) must be run locally before a PR, in
 all three formats; `AGENTS.md` has the checklist. Run it:
 

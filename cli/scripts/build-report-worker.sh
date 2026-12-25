@@ -30,4 +30,4 @@ export CC_aarch64_unknown_linux_musl="$tools/cc"
 export AR_aarch64_unknown_linux_musl="$tools/ar"
 cargo rustc --locked --release --target "$target" --example mcp -- -C linker=rust-lld
 cp "target/$target/release/examples/mcp" "$output"
-echo "$output"
+echo "$output (CLI $(scripts/report-worker-file-version.sh "$output"))"
