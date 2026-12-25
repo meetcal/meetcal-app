@@ -83,7 +83,7 @@ pub fn WsoDashboard() -> impl IntoView {
                 view! { <div class="data-filters">
                     <FilterSelect
                         label="Meet"
-                        placeholder="Choose a meet"
+                        placeholder="Choose a Meet"
                         values=meets
                         selected=meet
                         wide=true
@@ -161,20 +161,20 @@ fn dashboard_metrics(stats: &WsoMeetStats) -> Vec<(&'static str, String)> {
     };
     vec![
         (
-            "Meet athletes",
+            "Meet Athletes",
             stats
                 .meet_athletes
                 .map_or_else(|| NO_VALUE.to_owned(), |count| count.to_string()),
         ),
         (
-            "WSO athletes",
+            "WSO Athletes",
             wso_count(stats.total_athletes, stats.wso_coverage),
         ),
-        ("Snatch makes", rate(stats.snatch_make_rate)),
-        ("C&J makes", rate(stats.cj_make_rate)),
-        ("Combined makes", rate(stats.combined_make_rate)),
+        ("Snatch Makes", rate(stats.snatch_make_rate)),
+        ("C&J Makes", rate(stats.cj_make_rate)),
+        ("Combined Makes", rate(stats.combined_make_rate)),
         (
-            "Weight lifted",
+            "Weight Lifted",
             if lifted {
                 format!("{}kg", stats.total_weight_lifted)
             } else {
@@ -198,7 +198,7 @@ const ATHLETE_HEADERS: &[&str] = &[
     "Gender",
     "Class",
     "Club",
-    "Entry total",
+    "Entry Total",
     "Snatch",
     "C&J",
     "Total",
@@ -241,12 +241,12 @@ mod tests {
         assert_eq!(
             metrics,
             [
-                ("Meet athletes", "3".to_owned()),
-                ("WSO athletes", "2+".to_owned()),
-                ("Snatch makes", "80%".to_owned()),
-                ("C&J makes", "80%".to_owned()),
-                ("Combined makes", "80%".to_owned()),
-                ("Weight lifted", "384kg".to_owned()),
+                ("Meet Athletes", "3".to_owned()),
+                ("WSO Athletes", "2+".to_owned()),
+                ("Snatch Makes", "80%".to_owned()),
+                ("C&J Makes", "80%".to_owned()),
+                ("Combined Makes", "80%".to_owned()),
+                ("Weight Lifted", "384kg".to_owned()),
             ]
         );
     }
@@ -258,8 +258,8 @@ mod tests {
         ));
         assert_eq!(lift(answer.members[0].total), "\u{2014}");
         let metrics = dashboard_metrics(&answer);
-        assert_eq!(metrics[0], ("Meet athletes", "4".to_owned()));
-        assert_eq!(metrics[1], ("WSO athletes", "1".to_owned()));
+        assert_eq!(metrics[0], ("Meet Athletes", "4".to_owned()));
+        assert_eq!(metrics[1], ("WSO Athletes", "1".to_owned()));
         assert!(metrics[2..].iter().all(|(_, value)| value == NO_VALUE));
     }
 

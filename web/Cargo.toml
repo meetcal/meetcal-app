@@ -40,4 +40,5 @@ wildcard_enum_match_arm = "deny"
 any_spawner = "0.3.0"
 leptos = { version = "0.8.20", features = ["ssr"] }
 leptos_router = { version = "0.8.14", features = ["ssr"] }
+proc-macro2 = "1"
 proptest = { version = "1.11.0", default-features = false, features = ["std"] }

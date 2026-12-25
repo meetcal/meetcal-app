@@ -28,13 +28,13 @@ struct AdaptiveRecord {
 const FILTERS: &[Filter<AdaptiveRecord>] = &[Filter::weight_class(|row| &row.weight_class)];
 
 const HEADERS: &[&str; catalog::ADAPTIVE_RECORDS_COLUMNS] =
-    &["Weight class", "Snatch", "Clean & jerk", "Total"];
+    &["Weight Class", "Snatch", "Clean & Jerk", "Total"];
 
 sort_orders!(AdaptiveRecordSort for AdaptiveRecord {
-    WeightAsc => ("weight_asc", "Weight class", Ascending by weight_class),
-    TotalDesc => ("total_desc", "Total: high to low", Descending by total),
-    SnatchDesc => ("snatch_desc", "Snatch: high to low", Descending by snatch),
-    CjDesc => ("cj_desc", "Clean & jerk: high to low", Descending by cj),
+    WeightAsc => ("weight_asc", "Weight Class", Ascending by weight_class),
+    TotalDesc => ("total_desc", "Total (High to Low)", Descending by total),
+    SnatchDesc => ("snatch_desc", "Snatch (High to Low)", Descending by snatch),
+    CjDesc => ("cj_desc", "Clean & Jerk (High to Low)", Descending by cj),
 });
 
 fn record_row(record: &AdaptiveRecord) -> AnyView {

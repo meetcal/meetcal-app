@@ -158,12 +158,12 @@ fn RevokeCliLogins() -> impl IntoView {
                 SendState::Failed { message, .. } => view! {
                     <div role="alert">
                         <p class="access-inline-error">{message.to_owned()}</p>
-                        <button class="link-revoke-button" type="button" on:click=move |_| revoke.retry()>"Try again"</button>
+                        <button class="link-revoke-button" type="button" on:click=move |_| revoke.retry()>"Try Again"</button>
                     </div>
                 }.into_any(),
                 SendState::Idle if !confirming.get() => view! {
                     <button class="link-revoke-button" type="button" on:click=move |_| confirming.set(true)>
-                        "Sign out all CLI logins"
+                        "Sign Out All CLI Logins"
                     </button>
                 }.into_any(),
                 asking @ (SendState::Idle | SendState::Sending(())) => {
@@ -172,7 +172,7 @@ fn RevokeCliLogins() -> impl IntoView {
                         <p>"Sign out every computer signed in with " <code>"meetcal login"</code> "?"</p>
                         <div class="link-revoke-actions">
                             <button class="link-revoke-button link-revoke-confirm" type="button" disabled=working on:click=move |_| revoke.ask(())>
-                                {if working { "Signing out…" } else { "Sign out all" }}
+                                {if working { "Signing out…" } else { "Sign Out All" }}
                             </button>
                             <button class="link-revoke-button" type="button" disabled=working on:click=move |_| confirming.set(false)>
                                 "Cancel"
@@ -194,7 +194,7 @@ fn CodeEntry(initial: String) -> impl IntoView {
     view! {
         <div class="access-heading">
             <p class="data-eyebrow">"MeetCal CLI"</p>
-            <h1>"Enter your code"</h1>
+            <h1>"Enter Your Code"</h1>
             <p>"Type the code " <code>"meetcal login"</code> " shows in your terminal."</p>
         </div>
         <form
@@ -273,10 +273,10 @@ struct ConsentCopy {
 fn consent_failed(message: &str, retry: impl Fn() + std::marker::Send + 'static) -> AnyView {
     view! {
         <div class="access-status access-error" role="alert">
-            <h1>"Something went wrong"</h1>
+            <h1>"Something Went Wrong"</h1>
             <p>{message.to_owned()}</p>
             <button class="access-button" type="button" on:click=move |_| retry()>
-                "Try again"
+                "Try Again"
             </button>
         </div>
     }
@@ -382,8 +382,8 @@ fn ApproveCode(code: String) -> impl IntoView {
         <Consent
             copy=ConsentCopy {
                 eyebrow: "MeetCal CLI",
-                looking: "Looking up your code",
-                question: "Sign in the MeetCal CLI?",
+                looking: "Looking Up Your Code",
+                question: "Sign In the MeetCal CLI?",
                 intro: Some("A device is asking to sign in to your MeetCal account."),
                 allow: "Approve",
                 allowing: "Approving…",
@@ -421,10 +421,10 @@ fn login_details(login: &PendingDeviceLogin, code: String) -> AnyView {
 
 fn login_expired() -> AnyView {
     consent_ended(
-        "Code expired",
+        "Code Expired",
         view! {
             <p>"This code has expired or was already used. Run " <code>"meetcal login"</code> " again."</p>
-            <A href="/link" attr:class="access-button access-button-secondary">"Enter another code"</A>
+            <A href="/link" attr:class="access-button access-button-secondary">"Enter Another Code"</A>
         }
         .into_any(),
     )
@@ -435,18 +435,18 @@ fn login_finished((decision, outcome): &(Decision, DeviceLoginOutcome)) -> AnyVi
         (Decision::Allow, DeviceLoginOutcome::Done) => view! {
             <div class="access-status link-result" role="status" aria-live="polite">
                 <span class="link-result-icon" aria-hidden="true">"✓"</span>
-                <h1>"CLI signed in"</h1>
+                <h1>"CLI Signed In"</h1>
                 <p>"Done — you can return to your terminal."</p>
             </div>
         }
         .into_any(),
         (Decision::Deny, DeviceLoginOutcome::Done) => consent_ended(
-            "Request denied",
+            "Request Denied",
             view! { <p>"That device was not signed in. You can close this page."</p> }.into_any(),
         ),
         (Decision::Allow, DeviceLoginOutcome::Gone) => login_expired(),
         (Decision::Deny, DeviceLoginOutcome::Gone) => consent_ended(
-            "Code expired",
+            "Code Expired",
             view! {
                 <p>"This code has expired or was already used, so it could not be denied."</p>
                 <p>"If a computer you don’t recognise is signed in, sign out all CLI logins below."</p>
@@ -489,7 +489,7 @@ fn ConnectorAccess(request: String) -> impl IntoView {
         <Consent
             copy=ConsentCopy {
                 eyebrow: "MeetCal MCP",
-                looking: "Checking the connection",
+                looking: "Checking the Connection",
                 question: "Connect to MeetCal?",
                 intro: None,
                 allow: "Allow Access",
@@ -519,7 +519,7 @@ fn connector_details(app: Connector) -> AnyView {
 
 fn connector_expired() -> AnyView {
     consent_ended(
-        "Request expired",
+        "Request Expired",
         view! { <p>"This request has expired. Reconnect from your app."</p> }.into_any(),
     )
 }
@@ -528,7 +528,7 @@ fn connector_finished(returned: &Returned) -> AnyView {
     match returned {
         Returned::ToApp => consent_ended("Returning to your app…", ().into_any()),
         Returned::Nowhere => consent_ended(
-            "Request expired",
+            "Request Expired",
             view! { <p>"Reconnect from your app to try again."</p> }.into_any(),
         ),
     }
@@ -543,7 +543,7 @@ fn RevokeConnections() -> impl IntoView {
     move || {
         revoke.with(|state| match state {
             SendState::Done(_) => {
-                consent_ended("All MCP connections have been revoked", ().into_any())
+                consent_ended("All MCP Connections Have Been Revoked", ().into_any())
             }
             SendState::Failed { message, .. } => consent_failed(message, move || revoke.retry()),
             asking @ (SendState::Idle | SendState::Sending(())) => {

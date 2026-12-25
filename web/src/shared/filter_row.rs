@@ -48,18 +48,18 @@ impl<R> Filter<R> {
     }
 
     pub(crate) const fn gender(value: fn(&R) -> &str) -> Self {
-        Self::text("Gender", "gender", "All genders", value)
+        Self::text("Gender", "gender", "All Genders", value)
     }
 
     pub(crate) const fn age(value: fn(&R) -> &str) -> Self {
-        Self::text("Age", "age", "All ages", value)
+        Self::text("Age", "age", "All Ages", value)
     }
 
     pub(crate) const fn weight_class(value: fn(&R) -> &WeightClass) -> Self {
         Self {
-            label: "Weight class",
+            label: "Weight Class",
             param: "class",
-            placeholder: "All classes",
+            placeholder: "All Classes",
             value: FilterValue::WeightClass(value),
         }
     }

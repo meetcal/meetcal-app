@@ -187,7 +187,7 @@ pub fn Wrapped() -> impl IntoView {
                 wrapper_class="data-query-grow"
             />
             <label>"Year"<input class="data-filter data-year-input" inputmode="numeric" maxlength="4" prop:value=move || fields.with(|fields| fields.year.clone()) on:input=move |event| fields.update(|fields| { fields.year = event_target_value(&event); fields.year_problem = None; }) /></label>
-            <button class="data-search-button" type="submit">"Build wrapped"</button>
+            <button class="data-search-button" type="submit">"Build Wrapped"</button>
         </form>
         {move || fields.with(|fields| fields.year_problem.clone()).map(|message| view! { <DataStatus message tone=StatusTone::Error /> })}
         {move || wrapped.with(|state| match state {
@@ -232,7 +232,7 @@ fn format_improvement(improvement: Option<f64>) -> String {
 }
 
 fn report(athlete_name: &str, year: i32, stats: &WrappedStats) -> AnyView {
-    view! { <h2 class="data-section-title">{format!("{year} Wrapped — {athlete_name}")}</h2><div class="data-metric-grid"><DataMetric label="Meets" value=stats.total_meets.to_string() /><DataMetric label="Make rate" value=format!("{:.1}%", stats.make_percentage) /><DataMetric label="Best snatch" value=format!("{}kg", stats.best_snatch) /><DataMetric label="Best C&J" value=format!("{}kg", stats.best_clean_jerk) /><DataMetric label="Best total" value=format!("{}kg", stats.best_total) /><DataMetric label="Average total" value=format!("{:.1}kg", stats.average_total) /><DataMetric label="Weight lifted" value=format!("{}kg", stats.total_weight_lifted) /><DataMetric label="First-to-last" value=format_improvement(stats.improvement_from_first) /><DataMetric label="Longest make streak" value=stats.longest_make_streak.to_string() /><DataMetric label="Favorite attempt" value=stats.favorite_attempt.map(|value| value.to_string()).unwrap_or_else(|| NO_VALUE.to_owned()) /></div><div class="wrapped-top-meet"><span>"Top meet"</span><strong>{stats.top_meet.clone().unwrap_or_else(|| NO_VALUE.to_owned())}</strong></div> }.into_any()
+    view! { <h2 class="data-section-title">{format!("{year} Wrapped — {athlete_name}")}</h2><div class="data-metric-grid"><DataMetric label="Meets" value=stats.total_meets.to_string() /><DataMetric label="Make Rate" value=format!("{:.1}%", stats.make_percentage) /><DataMetric label="Best Snatch" value=format!("{}kg", stats.best_snatch) /><DataMetric label="Best C&J" value=format!("{}kg", stats.best_clean_jerk) /><DataMetric label="Best Total" value=format!("{}kg", stats.best_total) /><DataMetric label="Average Total" value=format!("{:.1}kg", stats.average_total) /><DataMetric label="Weight Lifted" value=format!("{}kg", stats.total_weight_lifted) /><DataMetric label="First-to-Last" value=format_improvement(stats.improvement_from_first) /><DataMetric label="Longest Make Streak" value=stats.longest_make_streak.to_string() /><DataMetric label="Favorite Attempt" value=stats.favorite_attempt.map(|value| value.to_string()).unwrap_or_else(|| NO_VALUE.to_owned()) /></div><div class="wrapped-top-meet"><span>"Top meet"</span><strong>{stats.top_meet.clone().unwrap_or_else(|| NO_VALUE.to_owned())}</strong></div> }.into_any()
 }
 
 fn choices(

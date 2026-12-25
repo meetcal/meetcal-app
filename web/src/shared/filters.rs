@@ -168,7 +168,7 @@ mod tests {
         TotalDesc => ("total_desc", "Total: high to low", Descending by total),
         TotalAsc => ("total_asc", "Total: low to high", Ascending by total),
         NameAsc => ("name_asc", "Name: A to Z", Ascending by name),
-        ClassAsc => ("class_asc", "Weight class", Ascending by class),
+        ClassAsc => ("class_asc", "Weight Class", Ascending by class),
     });
 
     fn sorted(order: LiftSort) -> Vec<String> {

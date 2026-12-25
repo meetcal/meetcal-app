@@ -5,8 +5,8 @@ pub fn FeaturesPage() -> impl IntoView {
     view! {
         <div class="features-page">
             <section class="features-hero">
-                <p class="features-eyebrow">"Meet day, without the PDF hunt"</p>
-                <h1>"Everything you need before the bar is loaded"</h1>
+                <p class="features-eyebrow">"Meet Day, Without the PDF Hunt"</p>
+                <h1>"Everything You Need Before the Bar Is Loaded"</h1>
                 <p>
                     "MeetCal turns Olympic weightlifting meet schedules, start lists, rankings, and session details into a clean mobile experience for athletes, coaches, and fans."
                 </p>
@@ -64,7 +64,7 @@ pub fn FeaturesPage() -> impl IntoView {
 
             <section class="features-band">
                 <div>
-                    <h2>"Built for real meet days"</h2>
+                    <h2>"Built for Real Meet Days"</h2>
                     <p>
                         "Build a clear plan for every athlete—from weigh-in to platform and session time—then keep the whole team’s schedule in one place."
                     </p>

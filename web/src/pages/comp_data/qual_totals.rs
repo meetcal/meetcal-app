@@ -24,16 +24,16 @@ struct QualifyingTotal {
 
 const FILTERS: &[Filter<QualifyingTotal>] = &[Filter::weight_class(|row| &row.weight_class)];
 
-const NARROWING: Narrowing = Narrowing::by("Event", "event", "All events", "event");
+const NARROWING: Narrowing = Narrowing::by("Event", "event", "All Events", "event");
 
 const HEADERS: &[&str; catalog::QUALIFYING_TOTALS_COLUMNS] =
-    &["Event", "Gender", "Age", "Weight class", "Total"];
+    &["Event", "Gender", "Age", "Weight Class", "Total"];
 
 sort_orders!(QualifyingTotalSort for QualifyingTotal {
-    TotalAsc => ("total_asc", "Total: low to high", Ascending by qualifying_total),
-    TotalDesc => ("total_desc", "Total: high to low", Descending by qualifying_total),
-    EventAsc => ("event_asc", "Event: A to Z", Ascending by event_name),
-    EventDesc => ("event_desc", "Event: Z to A", Descending by event_name),
+    TotalAsc => ("total_asc", "Total (Low to High)", Ascending by qualifying_total),
+    TotalDesc => ("total_desc", "Total (High to Low)", Descending by qualifying_total),
+    EventAsc => ("event_asc", "Event (A to Z)", Ascending by event_name),
+    EventDesc => ("event_desc", "Event (Z to A)", Descending by event_name),
 });
 
 fn total_row(total: &QualifyingTotal) -> AnyView {

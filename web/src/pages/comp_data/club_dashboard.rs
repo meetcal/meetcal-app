@@ -102,7 +102,7 @@ pub fn ClubDashboard() -> impl IntoView {
                 <div class="data-filters">
                     <FilterSelect
                         label="Club"
-                        placeholder="Choose a club"
+                        placeholder="Choose a Club"
                         values=clubs.to_vec()
                         selected=club
                         wide=true
@@ -115,7 +115,7 @@ pub fn ClubDashboard() -> impl IntoView {
                             }
                             LoadState::Ready(choices) => {
                                 view! {
-                                    <FilterSelect label="Meet" placeholder="Choose a completed meet" values=choices.meets.clone() selected=meet wide=true on_select=move |meet: String| page.show(&[("club", &club.get_untracked()), ("meet", &meet)], HistoryEntry::Push) />
+                                    <FilterSelect label="Meet" placeholder="Choose a Completed Meet" values=choices.meets.clone() selected=meet wide=true on_select=move |meet: String| page.show(&[("club", &club.get_untracked()), ("meet", &meet)], HistoryEntry::Push) />
                                     {choices.truncated.then(|| view! { <DataStatus message="Showing this club’s most recent meets." /> })}
                                 }.into_any()
                             }
@@ -155,15 +155,15 @@ fn medal(value: &Option<String>) -> String {
 fn dashboard_metrics(stats: &MeetStats) -> Vec<(&'static str, String)> {
     vec![
         ("Athletes", stats.total_athletes.to_string()),
-        ("Gold medals", stats.gold_medals.to_string()),
-        ("Silver medals", stats.silver_medals.to_string()),
-        ("Bronze medals", stats.bronze_medals.to_string()),
+        ("Gold Medals", stats.gold_medals.to_string()),
+        ("Silver Medals", stats.silver_medals.to_string()),
+        ("Bronze Medals", stats.bronze_medals.to_string()),
         ("Total PRs", stats.total_prs.to_string()),
         ("6 for 6", stats.perfect_6_for_6.to_string()),
-        ("Weight lifted", format!("{}kg", stats.total_weight_lifted)),
-        ("Snatch makes", format!("{}%", stats.snatch_make_rate)),
-        ("C&J makes", format!("{}%", stats.cj_make_rate)),
-        ("Combined makes", format!("{}%", stats.combined_make_rate)),
+        ("Weight Lifted", format!("{}kg", stats.total_weight_lifted)),
+        ("Snatch Makes", format!("{}%", stats.snatch_make_rate)),
+        ("C&J Makes", format!("{}%", stats.cj_make_rate)),
+        ("Combined Makes", format!("{}%", stats.combined_make_rate)),
     ]
 }
 
@@ -195,11 +195,11 @@ const ATHLETE_HEADERS: [&str; ATHLETE_COLUMNS] = [
     "Class",
     "Bodyweight",
     "Snatch",
-    "Snatch medal",
+    "Snatch Medal",
     "C&J",
-    "C&J medal",
+    "C&J Medal",
     "Total",
-    "Total medal",
+    "Total Medal",
     "PR",
     "6 for 6",
 ];
@@ -300,7 +300,7 @@ mod tests {
         );
         let metrics = dashboard_metrics(&stats[0]);
         assert_eq!(metrics.first(), Some(&("Athletes", "3".to_owned())));
-        assert!(metrics.contains(&("Weight lifted", "384kg".to_owned())));
+        assert!(metrics.contains(&("Weight Lifted", "384kg".to_owned())));
     }
 
     #[test]

@@ -24,7 +24,7 @@ struct Ranking {
 }
 
 const FILTERS: &[Filter<Ranking>] = &[
-    Filter::text("Meet", "meet", "All meets", |row| &row.meet),
+    Filter::text("Meet", "meet", "All Meets", |row| &row.meet),
     Filter::gender(|row| &row.gender),
     Filter::age(|row| &row.age_category),
     Filter::weight_class(|row| &row.weight_class),
@@ -36,18 +36,18 @@ const HEADERS: &[&str; catalog::RANKINGS_COLUMNS] = &[
     "Meet",
     "Gender",
     "Age",
-    "Weight class",
+    "Weight Class",
     "Total",
     "Percent A",
 ];
 
 sort_orders!(RankingSort for Ranking {
-    RankAsc => ("rank_asc", "Rank: low to high", Ascending by ranking),
-    RankDesc => ("rank_desc", "Rank: high to low", Descending by ranking),
-    PercentADesc => ("percent_a_desc", "Percent A: high to low", Descending by percent_a),
-    PercentAAsc => ("percent_a_asc", "Percent A: low to high", Ascending by percent_a),
-    TotalDesc => ("total_desc", "Total: high to low", Descending by total),
-    TotalAsc => ("total_asc", "Total: low to high", Ascending by total),
+    RankAsc => ("rank_asc", "Rank (Low to High)", Ascending by ranking),
+    RankDesc => ("rank_desc", "Rank (High to Low)", Descending by ranking),
+    PercentADesc => ("percent_a_desc", "Percent A (High to Low)", Descending by percent_a),
+    PercentAAsc => ("percent_a_asc", "Percent A (Low to High)", Ascending by percent_a),
+    TotalDesc => ("total_desc", "Total (High to Low)", Descending by total),
+    TotalAsc => ("total_asc", "Total (Low to High)", Ascending by total),
 });
 
 fn ranking_row(ranking: &Ranking) -> AnyView {

@@ -15,32 +15,32 @@ pub(crate) const WEIGH_IN_MINUTES: u32 = 120;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Limit {
     pub field: &'static str,
-    pub label: &'static str,
+    pub name: &'static str,
     pub min: u32,
     pub max: u32,
 }
 
 pub(crate) const SESSION_MINUTES: Limit = Limit {
     field: "sessionMinutes",
-    label: "Session length",
+    name: "Session length",
     min: 15,
     max: 480,
 };
 pub(crate) const BREAK_MINUTES: Limit = Limit {
     field: "breakMinutes",
-    label: "Break between sessions",
+    name: "Break between sessions",
     min: 0,
     max: 240,
 };
 pub(crate) const MAX_ATHLETES_PER_PLATFORM: Limit = Limit {
     field: "maxAthletesPerPlatform",
-    label: "Max athletes per platform",
+    name: "Max athletes per platform",
     min: 1,
     max: 60,
 };
 pub(crate) const MAX_SESSIONS_PER_DAY: Limit = Limit {
     field: "maxSessionsPerDay",
-    label: "Max sessions per day",
+    name: "Max sessions per day",
     min: 1,
     max: 30,
 };
@@ -250,7 +250,7 @@ fn whole_number(text: &str, limit: Limit) -> Result<u32, String> {
         .ok_or_else(|| {
             format!(
                 "{} must be a whole number from {} to {}.",
-                limit.label, limit.min, limit.max
+                limit.name, limit.min, limit.max
             )
         })
 }

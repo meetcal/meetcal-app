@@ -45,12 +45,12 @@ async function mockSubmissions(
 }
 
 const files = (page: Page) => page.locator("#submit-files");
-const heading = (page: Page) => page.getByRole("heading", { level: 1, name: "Send us a meet" });
+const heading = (page: Page) => page.getByRole("heading", { level: 1, name: "Send Us a Meet" });
 
 async function fillMeet(page: Page, end = "2026-11-15") {
-  await page.getByLabel("Meet name").fill("  Ohio Open  ");
-  await page.getByLabel("Start date").fill("2026-11-14");
-  if (end) await page.getByLabel(/End date/).fill(end);
+  await page.getByLabel("Meet Name").fill("  Ohio Open  ");
+  await page.getByLabel("Start Date").fill("2026-11-14");
+  if (end) await page.getByLabel(/End Date/).fill(end);
 }
 
 const pdf = { name: "schedule.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-schedule") };
@@ -61,9 +61,9 @@ test("signed out, the page asks for sign-in instead of the form", async ({ page 
   const { calls } = await mockSubmissions(page);
 
   await page.goto("/submit-meet");
-  await expect(page.getByRole("heading", { level: 1, name: "Sign in to continue" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Sign In to Continue" })).toBeVisible();
   await expect.poll(async () => (await signInMounts()).length).toBeGreaterThan(0);
-  await expect(page.getByLabel("Meet name")).toHaveCount(0);
+  await expect(page.getByLabel("Meet Name")).toHaveCount(0);
   await expect(page.getByText(/subscription-only/i)).toHaveCount(0);
   expect(calls.uploadUrls).toEqual([]);
 });
@@ -93,7 +93,7 @@ test("a meet uploads each file in turn, then submits", async ({ page }) => {
   await expect(list).toContainText("schedule.pdf");
   await expect(list).toContainText("start list.csv");
 
-  await page.getByRole("button", { name: "Submit meet" }).click();
+  await page.getByRole("button", { name: "Submit Meet" }).click();
   await expect(page.getByRole("status")).toHaveText("Uploading 2 of 2…");
   await expect(page.getByRole("button", { name: "Sending…" })).toBeDisabled();
   expect(calls.uploadUrls).toHaveLength(2);
@@ -121,9 +121,9 @@ test("a meet uploads each file in turn, then submits", async ({ page }) => {
     },
   ]);
 
-  await page.getByRole("button", { name: "Send another meet" }).click();
+  await page.getByRole("button", { name: "Send Another Meet" }).click();
   await expect(heading(page)).toBeVisible();
-  await expect(page.getByLabel("Meet name")).toHaveValue("");
+  await expect(page.getByLabel("Meet Name")).toHaveValue("");
   await expect(page.getByRole("list", { name: "Chosen files" })).toHaveCount(0);
 });
 
@@ -137,7 +137,7 @@ test("leaving the page during an upload stops the submission and the site keeps 
   await expect(heading(page)).toBeVisible();
   await fillMeet(page);
   await files(page).setInputFiles([pdf, sheet]);
-  await page.getByRole("button", { name: "Submit meet" }).click();
+  await page.getByRole("button", { name: "Submit Meet" }).click();
   await expect(page.getByRole("status")).toHaveText("Uploading 1 of 2…");
   await expect.poll(() => calls.uploads.length).toBe(1);
   await page.evaluate(() => Object.assign(window, { __sameDocument: true }));
@@ -165,7 +165,7 @@ test("an upload is cancelled once it has sent nothing for two minutes, not while
   await expect(heading(page)).toBeVisible();
   await fillMeet(page);
   await files(page).setInputFiles([pdf]);
-  await page.getByRole("button", { name: "Submit meet" }).click();
+  await page.getByRole("button", { name: "Submit Meet" }).click();
   await expect.poll(() => calls.uploads.length).toBe(1);
 
   await page.clock.runFor(110_000);
@@ -183,7 +183,7 @@ test("the end date is optional and goes as null", async ({ page }) => {
   await page.goto("/submit-meet");
   await fillMeet(page, "");
   await files(page).setInputFiles(pdf);
-  await page.getByRole("button", { name: "Submit meet" }).click();
+  await page.getByRole("button", { name: "Submit Meet" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Thanks! We’ll add it soon." })).toBeVisible();
   expect(calls.submits[0].args.endDate).toBeNull();
 });
@@ -191,7 +191,7 @@ test("the end date is optional and goes as null", async ({ page }) => {
 test("the form is checked before anything uploads", async ({ page }) => {
   await mockAuth(page);
   const { calls } = await mockSubmissions(page);
-  const submit = page.getByRole("button", { name: "Submit meet" });
+  const submit = page.getByRole("button", { name: "Submit Meet" });
   const alert = page.getByRole("alert");
 
   await page.goto("/submit-meet");
@@ -202,7 +202,7 @@ test("the form is checked before anything uploads", async ({ page }) => {
   await submit.click();
   await expect(alert).toHaveText("The end date can’t be before the start date.");
 
-  await page.getByLabel(/End date/).fill("2026-11-15");
+  await page.getByLabel(/End Date/).fill("2026-11-15");
   await submit.click();
   await expect(alert).toHaveText("Add at least one schedule or start list.");
 
@@ -227,12 +227,12 @@ test("a refused submission shows why and keeps the form filled", async ({ page }
   await page.goto("/submit-meet");
   await fillMeet(page);
   await files(page).setInputFiles(pdf);
-  await page.getByRole("button", { name: "Submit meet" }).click();
+  await page.getByRole("button", { name: "Submit Meet" }).click();
   await expect(page.getByRole("alert")).toHaveText("At most 5 meet submissions a day. Please try again tomorrow.");
-  await expect(page.getByLabel("Meet name")).toHaveValue("  Ohio Open  ");
-  await expect(page.getByLabel("Start date")).toHaveValue("2026-11-14");
+  await expect(page.getByLabel("Meet Name")).toHaveValue("  Ohio Open  ");
+  await expect(page.getByLabel("Start Date")).toHaveValue("2026-11-14");
   await expect(page.getByRole("listitem")).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Submit meet" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Submit Meet" })).toBeEnabled();
   expect(calls.submits).toHaveLength(1);
 });
 
@@ -249,9 +249,9 @@ test("a retry the server answers with its already-submitted code counts as sent,
   await page.goto("/submit-meet");
   await fillMeet(page);
   await files(page).setInputFiles([pdf]);
-  await page.getByRole("button", { name: "Submit meet" }).click();
+  await page.getByRole("button", { name: "Submit Meet" }).click();
   await expect(page.getByRole("alert")).toContainText("MeetCal couldn't be reached");
-  await page.getByRole("button", { name: "Submit meet" }).click();
+  await page.getByRole("button", { name: "Submit Meet" }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "Thanks! We’ll add it soon." })).toBeVisible();
   expect(submits).toBe(2);
@@ -268,9 +268,9 @@ test("a first try the server answers with its already-submitted code shows why",
   await page.goto("/submit-meet");
   await fillMeet(page);
   await files(page).setInputFiles([pdf]);
-  await page.getByRole("button", { name: "Submit meet" }).click();
+  await page.getByRole("button", { name: "Submit Meet" }).click();
   await expect(page.getByRole("alert")).toHaveText("File already submitted: schedule.pdf");
-  await expect(page.getByLabel("Meet name")).toHaveValue("  Ohio Open  ");
+  await expect(page.getByLabel("Meet Name")).toHaveValue("  Ohio Open  ");
 });
 
 test("a session the server refuses says to sign in again, as /link does", async ({ page }) => {
@@ -280,7 +280,7 @@ test("a session the server refuses says to sign in again, as /link does", async 
   await page.goto("/submit-meet");
   await fillMeet(page);
   await files(page).setInputFiles([pdf]);
-  await page.getByRole("button", { name: "Submit meet" }).click();
+  await page.getByRole("button", { name: "Submit Meet" }).click();
   await expect(page.getByRole("alert")).toHaveText("MeetCal couldn't confirm you're signed in; please sign in again");
 });
 
@@ -290,7 +290,7 @@ test("the form has no serious accessibility violations", async ({ page }) => {
   await page.goto("/submit-meet");
   await expect(heading(page)).toBeVisible();
   await files(page).setInputFiles([pdf, { name: "results.zip", mimeType: "application/zip", buffer: Buffer.from("zip") }]);
-  await page.getByRole("button", { name: "Submit meet" }).click();
+  await page.getByRole("button", { name: "Submit Meet" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
   await expectAccessible(page);
 });

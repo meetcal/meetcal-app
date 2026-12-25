@@ -11,17 +11,17 @@ export function emptyLoadFailure(input: {
 }
 
 export function loadFailureCopy(
-  subject: string,
+  name: string,
   isOffline: boolean,
 ): { title: string; message: string } {
   if (isOffline) {
     return {
-      title: "You're offline",
-      message: `The ${subject} isn't saved on this device yet. Connect to the internet and try again.`,
+      title: "You're Offline",
+      message: `The ${name.toLowerCase()} isn't saved on this device yet. Connect to the internet and try again.`,
     };
   }
   return {
-    title: `Couldn't load the ${subject}`,
+    title: `Couldn't Load the ${name}`,
     message: 'Something went wrong while loading. Check your connection and try again.',
   };
 }

@@ -240,7 +240,7 @@ export default function SavedScreen() {
         unstable_headerRightItems: () => [
           {
             type: "button",
-            label: "Add to calendar",
+            label: "Add to Calendar",
             icon: { type: "sfSymbol", name: "calendar" },
             tintColor: calendarIconColor,
             disabled: isSchedulesLoading,
@@ -248,7 +248,7 @@ export default function SavedScreen() {
           },
           {
             type: "button",
-            label: "Delete all saved sessions",
+            label: "Delete All Saved Sessions",
             icon: { type: "sfSymbol", name: "trash" },
             tintColor: colors.danger,
             onPress: handleResetSessions,
@@ -266,7 +266,7 @@ export default function SavedScreen() {
             onPress={handleSaveToCalendar}
             disabled={isSchedulesLoading}
             accessibilityRole="button"
-            accessibilityLabel="Add to calendar"
+            accessibilityLabel="Add to Calendar"
           >
             <IconSymbol name="calendar" size={24} color={calendarIconColor} />
           </Pressable>
@@ -274,7 +274,7 @@ export default function SavedScreen() {
             style={styles.headerIconButton}
             onPress={handleResetSessions}
             accessibilityRole="button"
-            accessibilityLabel="Delete all saved sessions"
+            accessibilityLabel="Delete All Saved Sessions"
           >
             <IconSymbol name="trash" size={24} color={colors.danger} />
           </Pressable>
@@ -359,8 +359,8 @@ export default function SavedScreen() {
                 }
                 title={
                   otherMeetSessionCount > 0
-                    ? "No saved sessions for this meet"
-                    : "No saved sessions"
+                    ? "No Saved Sessions for This Meet"
+                    : "No Saved Sessions"
                 }
                 message={
                   otherMeetSessionCount > 0

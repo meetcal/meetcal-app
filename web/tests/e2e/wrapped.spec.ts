@@ -23,7 +23,7 @@ async function routeWrapped(page: Page, answer: (args: Record<string, unknown>) 
 async function build(page: Page, athlete: string, year = "2026") {
   await page.getByRole("combobox", { name: "Athlete" }).fill(athlete);
   await page.getByLabel("Year").fill(year);
-  await page.getByRole("button", { name: "Build wrapped" }).click();
+  await page.getByRole("button", { name: "Build Wrapped" }).click();
 }
 
 test("wrapped shows the server's recap for one athlete", async ({ page }) => {
@@ -35,7 +35,7 @@ test("wrapped shows the server's recap for one athlete", async ({ page }) => {
   await athleteSearch.fill("Tes");
   await page.getByRole("option", { name: "Test Athlete" }).click();
   await page.getByLabel("Year").fill("2026");
-  await page.getByRole("button", { name: "Build wrapped" }).click();
+  await page.getByRole("button", { name: "Build Wrapped" }).click();
 
   await expect(page.getByRole("heading", { name: "2026 Wrapped — Test Athlete" })).toBeVisible();
   const metrics = page.locator(".data-metric-grid");
@@ -62,7 +62,7 @@ test("picking one of several matching athletes asks again for that exact name", 
   await expect(listbox.getByRole("option")).toHaveText(["Bob Smith", "Cal Smith"]);
   await athlete.press("Escape");
   await page.getByLabel("Year").fill("2026");
-  await page.getByRole("button", { name: "Build wrapped" }).click();
+  await page.getByRole("button", { name: "Build Wrapped" }).click();
 
   await expect(page.locator("p.data-status")).toHaveText("Several athletes match Smith. Pick one.");
   await page.getByRole("group", { name: "Matching athletes" }).getByRole("button", { name: "Ann Smith" }).click();
@@ -106,7 +106,7 @@ test("a signed-out visitor builds a Wrapped without the subscription gate or a p
   const calls = await routeWrapped(page, () => recapOf("Test Athlete"));
   await openApp(page, "/wrapped");
   await expect(page.getByRole("heading", { level: 1, name: "Athlete Wrapped" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Sign in to continue" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Sign In to Continue" })).toHaveCount(0);
   await build(page, "Test Athlete");
   await expect(page.getByRole("heading", { name: "2026 Wrapped — Test Athlete" })).toBeVisible();
   expect(calls).toEqual([{ query: "Test Athlete", year: 2026 }]);

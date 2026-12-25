@@ -66,7 +66,7 @@ describe("unstable_screenErrorBoundary on the root Stack", () => {
     });
 
     const shown = texts(renderer);
-    expect(shown).toContain("Something went wrong");
+    expect(shown).toContain("Something Went Wrong");
     expect(shown).toEqual(expect.arrayContaining(["Schedule tab", "Saved tab"]));
     act(() => renderer.unmount());
   });

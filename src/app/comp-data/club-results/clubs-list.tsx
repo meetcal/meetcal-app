@@ -104,7 +104,7 @@ function ShareResultsByClubScreenContent() {
       return (
         <View style={styles.centerContainer}>
           <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {isOffline ? "You're offline" : "Error loading clubs"}
+            {isOffline ? "You're Offline" : "Error Loading Clubs"}
           </ThemedText>
           <ThemedText
             style={[styles.emptyText, { color: colors.secondaryText }]}
@@ -138,7 +138,7 @@ function ShareResultsByClubScreenContent() {
       return (
         <View style={styles.centerContainer}>
           <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {isOffline ? "No offline data available" : "No clubs available"}
+            {isOffline ? "No Offline Data Available" : "No Clubs Available"}
           </ThemedText>
           <ThemedText
             style={[styles.emptyText, { color: colors.secondaryText }]}

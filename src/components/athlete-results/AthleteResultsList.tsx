@@ -32,7 +32,7 @@ function ResultsPlaceholder({
   isOffline: boolean;
   colors: AppColors;
 }) {
-  const failure = loadFailureCopy("results", isOffline);
+  const failure = loadFailureCopy("Results", isOffline);
   return (
     <View style={[styles.card, { backgroundColor: colors.card, marginTop: 16 }]}>
       {results.loading ? (

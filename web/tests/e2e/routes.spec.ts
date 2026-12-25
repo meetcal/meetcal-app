@@ -18,7 +18,7 @@ for (const path of protectedDataRoutes) {
     await page.goto(path);
     await expect(page.locator("header.site-header")).toBeVisible();
     await expect(page.locator("footer.site-footer")).toBeVisible();
-    await expect(page.getByRole("heading", { level: 1, name: "Sign in to continue" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Sign In to Continue" })).toBeVisible();
   });
 }
 
@@ -42,10 +42,10 @@ test("unknown routes render the not-found page", async ({ page }) => {
   await page.goto("/does-not-exist");
   await expect(page.getByRole("heading", { name: /not found/i })).toBeVisible();
   await expect(page.locator("header.site-header")).toBeVisible();
-  await page.getByRole("link", { name: "Browse competition data" }).click();
+  await page.getByRole("link", { name: "Browse Competition Data" }).click();
   await expect(page).toHaveURL(/\/comp-data$/);
   await page.goto("/does-not-exist");
-  await page.getByRole("link", { name: "Go to the home page" }).click();
+  await page.getByRole("link", { name: "Go to the Home Page" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Your Competition Schedule, Simplified" })).toBeVisible();
 });
 
@@ -58,7 +58,7 @@ test("the canonical link follows navigation into and out of the Not Found page",
   await expect(page.getByRole("heading", { name: /not found/i })).toBeVisible();
   await expect(canonical).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Go to the home page" }).click();
+  await page.getByRole("link", { name: "Go to the Home Page" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Your Competition Schedule, Simplified" })).toBeVisible();
   await expect(canonical).toHaveCount(1);
   await expect(canonical).toHaveAttribute("href", "https://www.meetcal.app/");
@@ -198,7 +198,7 @@ test("the Schedule Builder is its own app: links into it and out of it load a wh
   await markDocument(page);
   await clickHeaderLink(page, "Features");
   await expect(page).toHaveURL(/\/features$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Everything you need before the bar is loaded" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Everything You Need Before the Bar Is Loaded" })).toBeVisible();
   await expectLiveApp(page);
   expect(await isSameDocument(page), "a link out of the builder loads the site's page").toBe(false);
   expect(await loadedWasm(page)).toEqual([expect.stringMatching(/^\/meetcal-web-[0-9a-f]+_bg\.wasm$/)]);

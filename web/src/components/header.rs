@@ -142,11 +142,11 @@ pub fn Header() -> impl IntoView {
                     }.into_any(),
                     AuthState::SignedOut => view! {
                         <button class="profile-button" type="button" on:click=move |_| auth.open_sign_in()>
-                            "Sign in"
+                            "Sign In"
                         </button>
                     }.into_any(),
                     AuthState::ConfigurationError(_) => view! {
-                        <button class="profile-button" type="button" disabled=true>"Sign in"</button>
+                        <button class="profile-button" type="button" disabled=true>"Sign In"</button>
                     }.into_any(),
                 }}
             </div>

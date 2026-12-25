@@ -45,7 +45,7 @@ impl Method {
 
     fn label(self) -> &'static str {
         match self {
-            Method::PercentA => "% of A standard",
+            Method::PercentA => "% of A Standard",
             Method::Qpoints => "Q-points",
             Method::Qmasters => "Q-masters",
             Method::Sinclair => "Sinclair",
@@ -120,7 +120,7 @@ impl EliteList {
 fn choice_label(list: EliteList, method: Method) -> &'static str {
     match (list, method) {
         (EliteList::Overall, Method::Qpoints) => "Q-points (Masters: Q-masters)",
-        (EliteList::Masters, Method::PercentA) => "% of Senior A standard",
+        (EliteList::Masters, Method::PercentA) => "% of Senior A Standard",
         _ => method.label(),
     }
 }
@@ -388,7 +388,7 @@ fn EliteForm(
                 .collect();
             view! {
                 <ChoiceSelect
-                    label=format!("{} score", list.label())
+                    label=format!("{} Score", list.label())
                     selected=Signal::derive(move || methods.with(|methods| methods.get(list).value().to_owned()))
                     on_choose=move |value: String| {
                         if let Some(method) = Method::parse(&value) {
@@ -415,7 +415,7 @@ fn EliteForm(
             </div>
             <label>"From"<input class="data-filter" type="date" required=true prop:value=move || fields.with(|fields| fields.from.clone()) on:input=move |event| fields.update(|fields| fields.from = event_target_value(&event)) /></label>
             <label>"To"<input class="data-filter" type="date" required=true prop:value=move || fields.with(|fields| fields.to.clone()) on:input=move |event| fields.update(|fields| fields.to = event_target_value(&event)) /></label>
-            <button class="data-search-button" type="submit">"View elite lists"</button>
+            <button class="data-search-button" type="submit">"View Elite Lists"</button>
         </form>
         <div class="data-query-form elite-scores">{pickers}</div>
     }
@@ -456,7 +456,7 @@ fn elite_lists(answer: &EliteAnswer, methods: &Methods) -> AnyView {
         .collect_view();
     view! {
         <div class="data-metric-grid">
-            <DataMetric label="WSO athletes" value=answer.members.to_string() />
+            <DataMetric label="WSO Athletes" value=answer.members.to_string() />
             <DataMetric label="Range" value=format!("{} – {}", format_us_date(&answer.from), format_us_date(&answer.to)) />
         </div>
         <p><a class="data-retry-button elite-download" href=href download=file>"Download CSV"</a></p>
@@ -503,7 +503,7 @@ fn elite_table(rows: &[EliteRow], method: Method) -> AnyView {
         .then(|| view! { <EmptyTableRow columns=COLUMNS message="No results in this range." /> });
     view! {
         <DataTable>
-            <thead><tr><th>"Rank"</th><th>"Athlete"</th><th>"Group (age)"</th><th>"BW"</th><th>"Snatch"</th><th>"C&J"</th><th>"Total"</th><th>"Score"</th><th>"A standard"</th><th>"Result"</th></tr></thead>
+            <thead><tr><th>"Rank"</th><th>"Athlete"</th><th>"Group (Age)"</th><th>"BW"</th><th>"Snatch"</th><th>"C&J"</th><th>"Total"</th><th>"Score"</th><th>"A Standard"</th><th>"Result"</th></tr></thead>
             <tbody>{empty}{body}</tbody>
         </DataTable>
     }
@@ -776,7 +776,7 @@ mod tests {
         );
         assert_eq!(
             choice_label(EliteList::Masters, Method::PercentA),
-            "% of Senior A standard"
+            "% of Senior A Standard"
         );
         assert_eq!(Method::parse("qmasters"), Some(Method::Qmasters));
         assert_eq!(Method::parse("nope"), None);

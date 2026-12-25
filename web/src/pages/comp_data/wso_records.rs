@@ -36,17 +36,17 @@ const FILTERS: &[Filter<WsoRecord>] = &[
 const HEADERS: &[&str] = &[
     "Gender",
     "Age",
-    "Weight class",
+    "Weight Class",
     "Snatch",
-    "Clean & jerk",
+    "Clean & Jerk",
     "Total",
 ];
 
 sort_orders!(WsoRecordSort for WsoRecord {
-    TotalDesc => ("total_desc", "Total: high to low", Descending by lifts.total_record),
-    SnatchDesc => ("snatch_desc", "Snatch: high to low", Descending by lifts.snatch_record),
-    CjDesc => ("cj_desc", "Clean & jerk: high to low", Descending by lifts.cj_record),
-    WeightAsc => ("weight_asc", "Weight class", Ascending by weight_class),
+    TotalDesc => ("total_desc", "Total (High to Low)", Descending by lifts.total_record),
+    SnatchDesc => ("snatch_desc", "Snatch (High to Low)", Descending by lifts.snatch_record),
+    CjDesc => ("cj_desc", "Clean & Jerk (High to Low)", Descending by lifts.cj_record),
+    WeightAsc => ("weight_asc", "Weight Class", Ascending by weight_class),
 });
 
 fn record_row(record: &WsoRecord) -> AnyView {

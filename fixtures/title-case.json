@@ -1,0 +1,25 @@
+{
+  "smallWords": ["a", "an", "and", "as", "at", "but", "by", "for", "from", "in", "nor", "of", "on", "or", "per", "the", "to", "vs", "via", "with"],
+  "lowercaseNames": ["iPhone", "iPad", "iOS", "macOS", "Q-points", "Q-masters", "kg", "lb", "lbs"],
+  "labels": [
+    { "text": "Try Again", "titleCase": true },
+    { "text": "Try again", "titleCase": false },
+    { "text": "weight Class", "titleCase": false },
+    { "text": "Total (High to Low)", "titleCase": true },
+    { "text": "Total: high to low", "titleCase": false },
+    { "text": "Open on iPhone or iPad", "titleCase": true },
+    { "text": "Log in", "titleCase": false },
+    { "text": "Past-year Bests", "titleCase": false },
+    { "text": "Approve a CLI Sign-In", "titleCase": true },
+    { "text": "2025 Classes (Before Aug 1, 2026)", "titleCase": true },
+    { "text": "Snatch & Clean", "titleCase": true },
+    { "text": "You’re Offline", "titleCase": true },
+    { "text": "% of A", "titleCase": true },
+    { "text": "Bodyweight (kg)", "titleCase": true },
+    { "text": "Loading more meets…", "titleCase": true },
+    { "text": "Leave this page?", "titleCase": false },
+    { "text": "Overall Q-points", "titleCase": true },
+    { "text": "First-to-Last", "titleCase": true },
+    { "text": "Nothing was saved.", "titleCase": true }
+  ]
+}

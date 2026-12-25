@@ -48,6 +48,11 @@ are covered), the arguments it sends, and the messages for answers with no
 Wrapped. `src/routes/catalog.rs` checks each data page's route, shell
 and sitemap entry against its `Access`.
 
+`tests/labels.rs` reads every heading, button, table header, field label and
+other short label in `src/` and refuses one that is not in Title Case. The
+words that stay lowercase are in `fixtures/title-case.json`, which the app's
+lint rule and the CLI's tests read too.
+
 `tests/e2e/wrapped.spec.ts` covers `/wrapped` against a mocked
 `results:wrapped`: a report, a pick from several athletes (the second request
 carries `picked: true`), a cut list, the `narrow`, `tooManyResults` and `none`
@@ -57,7 +62,7 @@ pass.
 `tests/e2e/link.spec.ts` covers `/link` against mocked `deviceLogin` calls:
 sign-in returning to the code, approve, deny, a deny the server turns down
 (404, including after another tab approved and the CLI took its token), an
-expired or unknown code, a code typed by hand, failures with Try again, signing
+expired or unknown code, a code typed by hand, failures with Try Again, signing
 out all CLI logins (confirm, success, failure), a small phone, and
 accessibility.
 

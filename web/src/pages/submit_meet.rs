@@ -201,7 +201,7 @@ pub fn SubmitMeetPage() -> impl IntoView {
         <div class="access-page">
             <section class="access-card submit-card">
                 <SignedInOnly
-                    eyebrow="Submit a meet"
+                    eyebrow="Submit a Meet"
                     sign_in_prompt=|| "Sign in to your MeetCal account to send us the schedule or start lists of a meet MeetCal doesn’t cover yet."
                 >
                     <SubmitMeetForm />
@@ -305,8 +305,8 @@ fn SubmitMeetForm() -> impl IntoView {
             fallback=move || {
                 view! {
                     <div class="access-heading">
-                        <p class="data-eyebrow">"Submit a meet"</p>
-                        <h1>"Send us a meet"</h1>
+                        <p class="data-eyebrow">"Submit a Meet"</p>
+                        <h1>"Send Us a Meet"</h1>
                         <p>
                             "Have the schedule or start lists for a meet MeetCal doesn’t cover yet? Send them here and we’ll add the meet."
                         </p>
@@ -321,7 +321,7 @@ fn SubmitMeetForm() -> impl IntoView {
                         }
                     >
                         <label class="submit-field">
-                            <span>"Meet name"</span>
+                            <span>"Meet Name"</span>
                             <input
                                 class="submit-input"
                                 type="text"
@@ -334,7 +334,7 @@ fn SubmitMeetForm() -> impl IntoView {
                         </label>
                         <div class="submit-dates">
                             <label class="submit-field">
-                                <span>"Start date"</span>
+                                <span>"Start Date"</span>
                                 <input
                                     class="submit-input"
                                     type="date"
@@ -344,7 +344,7 @@ fn SubmitMeetForm() -> impl IntoView {
                                 />
                             </label>
                             <label class="submit-field">
-                                <span>"End date " <small>"(optional)"</small></span>
+                                <span>"End Date " <small>"(Optional)"</small></span>
                                 <input
                                     class="submit-input"
                                     type="date"
@@ -356,7 +356,7 @@ fn SubmitMeetForm() -> impl IntoView {
                             </label>
                         </div>
                         <div class="submit-field">
-                            <span id="submit-files-label">"Schedules and start lists"</span>
+                            <span id="submit-files-label">"Schedules and Start Lists"</span>
                             <p id="submit-files-help" class="submit-help">
                                 {files_help()}
                             </p>
@@ -380,7 +380,7 @@ fn SubmitMeetForm() -> impl IntoView {
                                 class:submit-disabled=move || working.get()
                             >
                                 {move || {
-                                    if files.with(Vec::is_empty) { "Choose files" } else { "Add more files" }
+                                    if files.with(Vec::is_empty) { "Choose Files" } else { "Add More Files" }
                                 }}
                             </label>
                             <Show when=move || !files.with(Vec::is_empty)>
@@ -444,7 +444,7 @@ fn SubmitMeetForm() -> impl IntoView {
                             {move || working.get().then(|| progress.get())}
                         </p>
                         <button class="access-button submit-button" type="submit" disabled=move || working.get()>
-                            {move || if working.get() { "Sending…" } else { "Submit meet" }}
+                            {move || if working.get() { "Sending…" } else { "Submit Meet" }}
                         </button>
                     </form>
                 }
@@ -457,7 +457,7 @@ fn SubmitMeetForm() -> impl IntoView {
                 <h1>"Thanks! We’ll add it soon."</h1>
                 <p>"We got the meet and its files."</p>
                 <button class="access-button" type="button" on:click=move |_| reset()>
-                    "Send another meet"
+                    "Send Another Meet"
                 </button>
             </div>
         </Show>

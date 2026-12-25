@@ -160,7 +160,7 @@ export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bo
         Don&apos;t see your meet? Send us its schedule or start list and we&apos;ll add it.
       </ThemedText>
 
-      <ThemedText style={[styles.label, { color: colors.text }]}>Meet name</ThemedText>
+      <ThemedText style={[styles.label, { color: colors.text }]}>Meet Name</ThemedText>
       <TextInput
         testID="submit-meet-name"
         style={inputStyle}
@@ -175,7 +175,7 @@ export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bo
 
       <View style={styles.dateRow}>
         <View style={styles.dateField}>
-          <ThemedText style={[styles.label, { color: colors.text }]}>Start date</ThemedText>
+          <ThemedText style={[styles.label, { color: colors.text }]}>Start Date</ThemedText>
           <TextInput
             testID="submit-meet-start-date"
             style={inputStyle}
@@ -189,7 +189,7 @@ export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bo
           />
         </View>
         <View style={styles.dateField}>
-          <ThemedText style={[styles.label, { color: colors.text }]}>End date (optional)</ThemedText>
+          <ThemedText style={[styles.label, { color: colors.text }]}>End Date (Optional)</ThemedText>
           <TextInput
             testID="submit-meet-end-date"
             style={inputStyle}

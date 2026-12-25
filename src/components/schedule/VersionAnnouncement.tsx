@@ -152,7 +152,7 @@ export function VersionAnnouncement() {
               style={[styles.dismissButton, { backgroundColor: colors.link }]}
               onPress={handleDismiss}
             >
-              <Text style={styles.dismissButtonText}>Got it</Text>
+              <Text style={styles.dismissButtonText}>Got It</Text>
             </TouchableOpacity>
           </Pressable>
         </Pressable>

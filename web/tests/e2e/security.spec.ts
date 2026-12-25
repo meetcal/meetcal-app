@@ -19,7 +19,7 @@ test("production CSP allows the Wasm app and authentication bootstrap", async ({
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Your Competition Schedule, Simplified",
   );
-  await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Sign In" })).toBeEnabled();
   expect(await violations()).toEqual([]);
 });
 
@@ -48,8 +48,8 @@ test("an auth SDK file that fails its integrity check never runs", async ({ page
   await expect(page.locator("header.site-header")).toBeVisible();
   await expect(page.locator("#app-loading")).toHaveCount(0);
   expect((await addedScripts()).filter(({ src }) => src.includes("@clerk/")), "a public page loads Clerk only when asked").toEqual([]);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("button", { name: "Sign in" })).toBeDisabled();
+  await page.getByRole("button", { name: "Sign In" }).click();
+  await expect(page.getByRole("button", { name: "Sign In" })).toBeDisabled();
   const clerkUi = (await addedScripts()).find(({ src }) => src.includes("cdn.jsdelivr.net/npm/@clerk/ui@"));
   expect(clerkUi?.integrity).toMatch(/^sha384-/);
   expect(clerkUi?.crossorigin).toBe("anonymous");

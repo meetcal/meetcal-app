@@ -102,7 +102,7 @@ struct ClassEra {
 
 const CLASS_ERAS: &[ClassEra] = &[
     ClassEra {
-        label: "Current classes",
+        label: "Current Classes",
         senior: (
             &["60", "65", "70", "75", "85", "95", "110", "110+"],
             &["49", "53", "57", "61", "69", "77", "86", "86+"],
@@ -121,7 +121,7 @@ const CLASS_ERAS: &[ClassEra] = &[
         ),
     },
     ClassEra {
-        label: "2025 classes (before Aug 1, 2026)",
+        label: "2025 Classes (Before Aug 1, 2026)",
         senior: (
             &["60", "65", "71", "79", "88", "94", "110", "110+"],
             &["48", "53", "58", "63", "69", "77", "86", "86+"],
@@ -427,14 +427,14 @@ fn NationalRankingsForm(
             <ChoiceSelect label="Gender" selected=gender on_choose=move |gender| form.update(|form| form.choose_gender(gender))>
                 <SelectOptions values=owned(&GENDERS) selected=gender.get_untracked() />
             </ChoiceSelect>
-            <ChoiceSelect label="Age group" selected=age_group on_choose=move |age_group| form.update(|form| form.choose_age_group(age_group))>
+            <ChoiceSelect label="Age Group" selected=age_group on_choose=move |age_group| form.update(|form| form.choose_age_group(age_group))>
                 <SelectOptions values=owned(AGE_GROUPS) selected=age_group.get_untracked() />
             </ChoiceSelect>
             <ChoiceSelect label="Division" label_class="data-query-grow" required=true selected=division on_choose=move |division| form.update(|form| form.division = division)>
                 {move || view! { <DivisionOptions groups=division_groups(&gender.get(), &age_group.get()) selected=division.get() /> }}
             </ChoiceSelect>
-            <label>"Year (optional)"<input class="data-filter data-year-input" inputmode="numeric" maxlength="4" placeholder="All time" prop:value=move || year.get() aria-invalid=move || year_problem.get().map(|_| "true") aria-describedby="national-rankings-year-problem" on:input=move |event| form.update(|form| { form.year = event_target_value(&event); form.year_problem = None; }) /></label>
-            <button class="data-search-button" type="submit">"View rankings"</button>
+            <label>"Year (Optional)"<input class="data-filter data-year-input" inputmode="numeric" maxlength="4" placeholder="All time" prop:value=move || year.get() aria-invalid=move || year_problem.get().map(|_| "true") aria-describedby="national-rankings-year-problem" on:input=move |event| form.update(|form| { form.year = event_target_value(&event); form.year_problem = None; }) /></label>
+            <button class="data-search-button" type="submit">"View Rankings"</button>
         </form>
         <div id="national-rankings-year-problem">
             {move || year_problem.get().map(|message| view! { <DataStatus message tone=StatusTone::Error /> })}

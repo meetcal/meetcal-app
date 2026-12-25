@@ -26,13 +26,13 @@ const FILTERS: &[Filter<Standard>] = &[
     Filter::weight_class(|row| &row.weight_class),
 ];
 
-const HEADERS: &[&str; catalog::STANDARDS_COLUMNS] = &["Gender", "Age", "Weight class", "A", "B"];
+const HEADERS: &[&str; catalog::STANDARDS_COLUMNS] = &["Gender", "Age", "Weight Class", "A", "B"];
 
 sort_orders!(StandardSort for Standard {
-    ADesc => ("standard_a_desc", "A: high to low", Descending by standard_a),
-    AAsc => ("standard_a_asc", "A: low to high", Ascending by standard_a),
-    BDesc => ("standard_b_desc", "B: high to low", Descending by standard_b),
-    BAsc => ("standard_b_asc", "B: low to high", Ascending by standard_b),
+    ADesc => ("standard_a_desc", "A (High to Low)", Descending by standard_a),
+    AAsc => ("standard_a_asc", "A (Low to High)", Ascending by standard_a),
+    BDesc => ("standard_b_desc", "B (High to Low)", Descending by standard_b),
+    BAsc => ("standard_b_asc", "B (Low to High)", Ascending by standard_b),
 });
 
 fn standard_row(standard: &Standard) -> AnyView {

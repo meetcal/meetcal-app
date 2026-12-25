@@ -108,7 +108,7 @@ function ClubMeetsListScreenContent() {
       return (
         <View style={styles.centerContainer}>
           <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {isOffline ? "Offline" : "Error loading meets"}
+            {isOffline ? "Offline" : "Error Loading Meets"}
           </ThemedText>
           <ThemedText
             style={[styles.emptyText, { color: colors.secondaryText }]}

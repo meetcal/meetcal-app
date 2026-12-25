@@ -37,8 +37,8 @@ test("subscribed users can filter and sort qualifying totals", async ({ page }) 
 
   await page.goto("/qualifying-totals");
   await expect(page.getByRole("heading", { level: 1, name: "Qualifying Totals" })).toBeVisible();
-  await expect(page.getByLabel("Weight class").locator("option")).toHaveText([
-    "All classes",
+  await expect(page.getByLabel("Weight Class").locator("option")).toHaveText([
+    "All Classes",
     "63kg",
     "69kg",
     "88kg",
@@ -68,10 +68,10 @@ test("national rankings submit the expected query and show the server's ranks in
   await page.goto("/national-rankings");
   await page.getByLabel("Federation").selectOption("USAMW");
   await page.getByLabel("Gender").selectOption("Women");
-  await page.getByLabel("Age group").selectOption("Masters 40");
+  await page.getByLabel("Age Group").selectOption("Masters 40");
   await page.getByLabel("Division").selectOption("Women's Masters (40-44) 69kg");
-  await page.getByLabel("Year (optional)").fill("2026");
-  await page.getByRole("button", { name: "View rankings" }).click();
+  await page.getByLabel("Year (Optional)").fill("2026");
+  await page.getByRole("button", { name: "View Rankings" }).click();
 
   await expect(page.locator("tbody tr td:first-child")).toHaveText(["1", "1", "3"]);
   await expect(page.locator("tbody tr").first()).toContainText("First Athlete");
@@ -93,18 +93,18 @@ test("national rankings ask for a four-digit year before sending anything", asyn
   });
 
   await page.goto("/national-rankings");
-  const year = page.getByLabel("Year (optional)");
+  const year = page.getByLabel("Year (Optional)");
   await year.fill("26");
-  await page.getByRole("button", { name: "View rankings" }).click();
+  await page.getByRole("button", { name: "View Rankings" }).click();
 
   await expect(page.getByRole("alert")).toHaveText("Enter a four-digit year, or leave it blank for all-time rankings.");
   await expect(year).toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Try Again" })).toHaveCount(0);
   expect(sentYears).toEqual([]);
 
   await year.fill("2026");
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await page.getByRole("button", { name: "View rankings" }).click();
+  await page.getByRole("button", { name: "View Rankings" }).click();
   await expect(page.locator("tbody tr")).toHaveCount(1);
   expect(sentYears).toEqual(["2026"]);
 });
@@ -132,7 +132,7 @@ test("WSO records omit the organization column after an organization is selected
   await expect(page.locator("tbody tr").first().locator("td")).toHaveCount(6);
   await expect(page.locator("tbody")).not.toContainText("California North");
   await expect(page.locator("tbody tr").first().locator("td").nth(2)).toHaveText("110+kg");
-  await expect(page.getByRole("combobox", { name: "Weight class", exact: true }).locator("option")).toHaveText(["All classes", "110+kg"]);
+  await expect(page.getByRole("combobox", { name: "Weight Class", exact: true }).locator("option")).toHaveText(["All Classes", "110+kg"]);
 
   const [snatch, cleanAndJerk, total] = await page.locator("tbody tr").first().locator("td.record-lift").all();
   await expect(snatch.locator(".record-value")).toHaveText("158");
@@ -190,7 +190,7 @@ test("athlete results show every competition field except federation", async ({ 
 
   await expect(page.getByRole("columnheader").first()).toHaveText("Date");
   const headers = await page.getByRole("columnheader").allTextContents();
-  expect(headers).toEqual(["Date", "Meet", "Division", "Bodyweight", "S1", "S2", "S3", "Best snatch", "C&J 1", "C&J 2", "C&J 3", "Best C&J", "Total", "Adaptive"]);
+  expect(headers).toEqual(["Date", "Meet", "Division", "Bodyweight", "S1", "S2", "S3", "Best Snatch", "C&J 1", "C&J 2", "C&J 3", "Best C&J", "Total", "Adaptive"]);
   expect(headers).not.toContain("Federation");
   const weighed = page.locator("tbody tr").filter({ hasText: "Test Meet" });
   await expect(weighed).toContainText("103×");
@@ -215,7 +215,7 @@ test("meet center joins details, schedule, start list, and full results", async 
   await routeQuery(page, "results:byMeet", () => [completeResult, { ...completeResult, name: "Unweighed Athlete", total: 200, body_weight: 0 }]);
   await routeQuery(page, "results:search", () => resultsOf("Test Athlete", [completeResult]));
   await openApp(page, "/meet-center");
-  const meetHook = page.locator(".atlas-hook").getByRole("link", { name: "Start free" });
+  const meetHook = page.locator(".atlas-hook").getByRole("link", { name: "Start Free" });
   await expect(meetHook).toHaveCount(0);
   const meetSearch = page.locator("#meet-search-input");
   await meetSearch.fill("me");
@@ -234,7 +234,7 @@ test("meet center joins details, schedule, start list, and full results", async 
   await expect(page.locator("tbody")).toContainText("June 20, 2026");
   await expect(page.locator("tbody")).toContainText("8:00 AM");
   await expect(page.locator("tbody")).toContainText("10:00 AM");
-  await expect(page.locator(".atlas-hook")).toHaveText("Coaching athletes for this meet? Plan their meet prep in Atlas. Start free");
+  await expect(page.locator(".atlas-hook")).toHaveText("Coaching athletes for this meet? Plan their meet prep in Atlas. Start Free");
   await expect(meetHook).toHaveAttribute("href", "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=web_meet_page&utm_campaign=atlas_meet_coach_free&utm_content=test-meet");
   await expect(meetHook).toHaveAttribute("target", "_blank");
   await expect(meetHook).toHaveAttribute("data-ph-capture-attribute-utm_medium", "web_meet_page");
@@ -286,16 +286,16 @@ test("club and WSO dashboards expose meet performance metrics", async ({ page })
   );
   await page.goto("/club-dashboard");
   await page.getByLabel("Club").selectOption("Test Barbell");
-  await expect(page.locator("select").and(page.getByRole("combobox", { name: "Meet" })).locator("option")).toHaveText(["Choose a completed meet", "Test Meet", "Older Meet"]);
+  await expect(page.locator("select").and(page.getByRole("combobox", { name: "Meet" })).locator("option")).toHaveText(["Choose a Completed Meet", "Test Meet", "Older Meet"]);
   await page.locator("select").and(page.getByRole("combobox", { name: "Meet" })).selectOption("Test Meet");
-  await expect(page.getByText("Gold medals")).toBeVisible();
+  await expect(page.getByText("Gold Medals")).toBeVisible();
   await expect(page.locator("tbody")).toContainText("Test Athlete");
   await expect(page.locator("tbody")).toContainText("Gold");
   await expect(page.locator("tbody")).not.toContainText("gold");
   await expect(page.locator("tbody tr").first().locator("td")).toHaveText(["Test Athlete", "69kg", "—", "100", "Gold", "125", "Gold", "225", "Gold", "Yes", "No"]);
   expect(clubMeetsAsked).toEqual(["Test Barbell"]);
-  const startFree = page.getByRole("link", { name: "Start free" });
-  await expect(page.locator(".atlas-hook")).toHaveText("Coaching athletes at this meet? Program their peak in Atlas. Start free");
+  const startFree = page.getByRole("link", { name: "Start Free" });
+  await expect(page.locator(".atlas-hook")).toHaveText("Coaching athletes at this meet? Program their peak in Atlas. Start Free");
   await expect(startFree).toHaveAttribute("href", "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=web_coach_view&utm_campaign=atlas_coach_free&utm_content=test-meet");
   await expect(startFree).toHaveAttribute("data-ph-capture-attribute-utm_campaign", "atlas_coach_free");
 
@@ -317,17 +317,17 @@ test("club and WSO dashboards expose meet performance metrics", async ({ page })
   });
   await routeQuery(page, "results:byMeet", (_args, route) => route.abort("failed"));
   await page.goto("/wso-dashboard");
-  await expect(page.locator("select").and(page.getByRole("combobox", { name: "Meet" })).locator("option")).toHaveText(["Choose a meet", "Test Meet", "Older Meet"]);
+  await expect(page.locator("select").and(page.getByRole("combobox", { name: "Meet" })).locator("option")).toHaveText(["Choose a Meet", "Test Meet", "Older Meet"]);
   await page.locator("select").and(page.getByRole("combobox", { name: "Meet" })).selectOption("Test Meet");
   await expect(page.getByLabel("WSO").locator("option")).toHaveText(["Choose a WSO", "California North", "Tennessee"]);
   await page.getByLabel("WSO").selectOption("California North");
-  await expect(page.getByText("WSO athletes")).toBeVisible();
+  await expect(page.getByText("WSO Athletes")).toBeVisible();
   await expect(page.locator("tbody")).toContainText("225");
   await expect(page.locator("tbody")).toContainText("69kg");
   await expect(page.locator("tbody")).toContainText("Women");
   await expect(page.locator(".data-metric-grid")).toContainText("225kg");
   expect(wsoStatsAsked).toEqual([{ wso: "California North", meet: "Test Meet", pass: "pass_test" }]);
-  await expect(page.getByRole("link", { name: "Start free" })).toHaveAttribute("href", "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=web_coach_view&utm_campaign=atlas_coach_free&utm_content=test-meet");
+  await expect(page.getByRole("link", { name: "Start Free" })).toHaveAttribute("href", "https://atlas.meetcal.app/start?plan=free&utm_source=meetcal&utm_medium=web_coach_view&utm_campaign=atlas_coach_free&utm_content=test-meet");
 
   const synced = entrantRow("Test Meet", "Synced Athlete", { member_id: "2", wso: null, gender: "Men", session_number: null, session_platform: null });
   await routeQuery(page, "meets:athletes", () => [synced]);
@@ -599,9 +599,9 @@ test("the WSO elite page ranks a WSO's athletes, and a list's score picker switc
   await page.getByLabel("WSO").selectOption("Carolina");
   await page.getByLabel("From").fill("2025-01-01");
   await page.getByLabel("To").fill("2025-12-31");
-  await page.getByRole("button", { name: "View elite lists" }).click();
+  await page.getByRole("button", { name: "View Elite Lists" }).click();
 
-  await expect(page.getByRole("heading", { name: "Overall — % of A standard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overall — % of A Standard" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Masters — Q-masters" })).toBeVisible();
   await expect(page.locator(".data-metric-grid")).toContainText("54");
   await expect(page.locator("tbody").first()).toContainText("Harley Creech");
@@ -638,7 +638,7 @@ test("WSO Elite asks for the current calendar year by default", async ({ page })
   await expect(page.getByLabel("From")).toHaveValue("2026-01-01");
   await expect(page.getByLabel("To")).toHaveValue("2026-12-31");
   await page.getByLabel("WSO").selectOption("Carolina");
-  await page.getByRole("button", { name: "View elite lists" }).click();
+  await page.getByRole("button", { name: "View Elite Lists" }).click();
   await expect(page).toHaveURL(/\/wso-elite\?wso=Carolina&from=2026-01-01&to=2026-12-31$/);
   await expect.poll(() => asked[0]).toEqual({ wso: "Carolina", from: "2026-01-01", to: "2026-12-31", pass: "pass_test" });
 });
@@ -654,14 +654,14 @@ test("a WSO elite score the answer lacks says so, and a score the page does not 
   });
   await page.goto("/wso-elite");
   await page.getByLabel("WSO").selectOption("Carolina");
-  await page.getByRole("button", { name: "View elite lists" }).click();
+  await page.getByRole("button", { name: "View Elite Lists" }).click();
 
-  await expect(page.getByRole("heading", { name: "Youth — % of A standard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Youth — % of A Standard" })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await page.getByLabel("Youth score").selectOption("sinclair");
   await expect(page.getByRole("heading", { name: "Youth — Sinclair" })).toBeVisible();
   await expect(page.getByText("This score isn’t available for this list right now.")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Overall — % of A standard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overall — % of A Standard" })).toBeVisible();
 });
 
 test("Show More announces the row count, and its last click moves focus to the first row it added", async ({ page }) => {

@@ -176,7 +176,7 @@ pub(crate) fn load_error(
         <div class="data-status error" role="alert">
             <p>{format!("Could not load {label}: {error}")}</p>
             <button class="data-retry-button" type="button" on:click=move |_| retry()>
-                "Try again"
+                "Try Again"
             </button>
         </div>
     }

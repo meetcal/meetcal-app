@@ -58,7 +58,7 @@ test("building a Wrapped and picking an athlete each add a history entry Back re
   await expect(page.getByText("Enter an athlete to build their yearly recap.")).toBeVisible();
   await page.getByLabel("Athlete", { exact: true }).fill("Smith");
   await page.getByLabel("Year").fill("2025");
-  await page.getByRole("button", { name: "Build wrapped" }).click();
+  await page.getByRole("button", { name: "Build Wrapped" }).click();
   await expect(page).toHaveURL(/\/wrapped\?athlete=Smith&year=2025$/);
   await page.getByRole("button", { name: "Dee Smith" }).click();
   await expect(page).toHaveURL(/\/wrapped\?athlete=Dee%20Smith&year=2025&picked=1$/);
@@ -79,7 +79,7 @@ test("building a Wrapped again after Back and Forward still writes its address, 
   const asked = await routeWrapped(page);
   const build = async (athlete: string) => {
     await page.getByLabel("Athlete", { exact: true }).fill(athlete);
-    await page.getByRole("button", { name: "Build wrapped" }).click();
+    await page.getByRole("button", { name: "Build Wrapped" }).click();
   };
   await openApp(page, "/wrapped?athlete=Start&year=2025");
   await expect(page.getByRole("heading", { name: "2025 Wrapped — Start" })).toBeVisible();
@@ -99,7 +99,7 @@ test("building a Wrapped again after Back and Forward still writes its address, 
   await expect(page.getByRole("heading", { name: "2025 Wrapped — Ann Lee" })).toBeVisible();
 
   const before = asked.length;
-  await page.getByRole("button", { name: "Build wrapped" }).click();
+  await page.getByRole("button", { name: "Build Wrapped" }).click();
   await expect.poll(() => asked.length).toBe(before + 1);
   await expect(page).toHaveURL(/athlete=Ann%20Lee&year=2025$/);
 });
@@ -172,7 +172,7 @@ test("the dashboards open from their addresses and write their picks to them", a
   const meetSelect = page.locator("select").and(page.getByRole("combobox", { name: "Meet" }));
 
   await page.goto("/club-dashboard?club=Test%20Barbell&meet=Meet%20Alpha");
-  await expect(page.getByText("Gold medals")).toBeVisible();
+  await expect(page.getByText("Gold Medals")).toBeVisible();
   await expect(page.getByLabel("Club")).toHaveValue("Test Barbell");
   await expect(meetSelect).toHaveValue("Meet Alpha");
   expect(statsAsked).toEqual([["Test Barbell", "Meet Alpha"]]);
@@ -180,7 +180,7 @@ test("the dashboards open from their addresses and write their picks to them", a
   await expect(page).toHaveURL(/\/club-dashboard\?club=Other%20Club$/);
   await page.goBack();
   await expect(page).toHaveURL(/\/club-dashboard\?club=Test%20Barbell&meet=Meet%20Alpha$/);
-  await expect(page.getByText("Gold medals")).toBeVisible();
+  await expect(page.getByText("Gold Medals")).toBeVisible();
 
   const wsoStatsAsked: unknown[] = [];
   await routeQuery(page, "reference:wsoMeetStats", (args) => {
@@ -188,7 +188,7 @@ test("the dashboards open from their addresses and write their picks to them", a
     return wireRow("reference:wsoMeetStats");
   });
   await page.goto("/wso-dashboard?meet=Meet%20Alpha&wso=Carolina");
-  await expect(page.getByText("WSO athletes")).toBeVisible();
+  await expect(page.getByText("WSO Athletes")).toBeVisible();
   await expect(meetSelect).toHaveValue("Meet Alpha");
   await expect(page.getByLabel("WSO")).toHaveValue("Carolina");
   expect(wsoStatsAsked).toEqual([["Carolina", "Meet Alpha"]]);
@@ -197,7 +197,7 @@ test("the dashboards open from their addresses and write their picks to them", a
 
   await page.goto("/wso-dashboard?wso=Carolina");
   await expect(page.getByText("Choose a meet and WSO to view its dashboard.")).toBeVisible();
-  await expect(page.getByText("WSO athletes")).toHaveCount(0);
+  await expect(page.getByText("WSO Athletes")).toHaveCount(0);
 });
 
 test("a National Rankings address opens that ranking with the form showing it", async ({ page }) => {
@@ -214,18 +214,18 @@ test("a National Rankings address opens that ranking with the form showing it", 
   expect(asked).toEqual([{ federation: "USAMW", ageCategory: "Women's Masters (40-44) 69kg", year: "2026", pass: "pass_test" }]);
   await expect(page.getByLabel("Federation")).toHaveValue("USAMW");
   await expect(page.getByLabel("Gender")).toHaveValue("Women");
-  await expect(page.getByLabel("Age group")).toHaveValue("Masters 40");
+  await expect(page.getByLabel("Age Group")).toHaveValue("Masters 40");
   await expect(page.getByLabel("Division")).toHaveValue("Women's Masters (40-44) 69kg");
-  await expect(page.getByLabel("Year (optional)")).toHaveValue("2026");
+  await expect(page.getByLabel("Year (Optional)")).toHaveValue("2026");
 
-  await page.getByLabel("Year (optional)").fill("");
-  await page.getByRole("button", { name: "View rankings" }).click();
+  await page.getByLabel("Year (Optional)").fill("");
+  await page.getByRole("button", { name: "View Rankings" }).click();
   await expect(page).toHaveURL(/\/national-rankings\?federation=USAMW&division=Women%27s%20Masters%20%2840-44%29%2069kg$/);
   await expect.poll(() => asked.length).toBe(2);
-  await page.getByRole("button", { name: "View rankings" }).click();
+  await page.getByRole("button", { name: "View Rankings" }).click();
   await expect.poll(() => asked.length).toBe(3);
   await page.goBack();
-  await expect(page.getByLabel("Year (optional)")).toHaveValue("2026");
+  await expect(page.getByLabel("Year (Optional)")).toHaveValue("2026");
 });
 
 test("a WSO Elite address asks for that WSO and range", async ({ page }) => {
@@ -237,16 +237,16 @@ test("a WSO Elite address asks for that WSO and range", async ({ page }) => {
     return { ...eliteLists({}), wso: args.wso, from: args.from, to: args.to };
   });
   await page.goto("/wso-elite?wso=Carolina&from=2024-02-01&to=2024-11-30");
-  await expect(page.getByRole("heading", { name: "Overall — % of A standard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overall — % of A Standard" })).toBeVisible();
   expect(asked).toEqual([{ wso: "Carolina", from: "2024-02-01", to: "2024-11-30", pass: "pass_test" }]);
   await expect(page.getByLabel("WSO")).toHaveValue("Carolina");
   await expect(page.getByLabel("From")).toHaveValue("2024-02-01");
 
   await page.getByLabel("WSO").selectOption("Florida");
-  await page.getByRole("button", { name: "View elite lists" }).click();
+  await page.getByRole("button", { name: "View Elite Lists" }).click();
   await expect(page).toHaveURL(/\/wso-elite\?wso=Florida&from=2024-02-01&to=2024-11-30$/);
   await expect.poll(() => asked.length).toBe(2);
-  await page.getByRole("button", { name: "View elite lists" }).click();
+  await page.getByRole("button", { name: "View Elite Lists" }).click();
   await expect.poll(() => asked.length).toBe(3);
 });
 
@@ -283,7 +283,7 @@ test("a reference table opens filtered and sorted from its address, and each pic
   await expect(page.locator("tbody tr")).toHaveCount(2);
   await expect(page.locator("tbody tr").first()).toContainText("69kg");
 
-  await page.getByRole("combobox", { name: "Weight class", exact: true }).selectOption("77kg");
+  await page.getByRole("combobox", { name: "Weight Class", exact: true }).selectOption("77kg");
   await expect(page).toHaveURL(/\/records\?gender=Women&sort=total_asc&class=77kg$/);
   await expect(page.locator("tbody tr")).toHaveCount(1);
   await page.getByLabel("Sort").selectOption({ index: 0 });
@@ -294,7 +294,7 @@ test("a reference table opens filtered and sorted from its address, and each pic
   await page.goBack();
   await expect(page).toHaveURL(/\/records\?gender=Women&sort=total_asc$/);
   await expect(page.locator("tbody tr")).toHaveCount(2);
-  await expect(page.getByRole("combobox", { name: "Weight class", exact: true })).toHaveValue("");
+  await expect(page.getByRole("combobox", { name: "Weight Class", exact: true })).toHaveValue("");
   await page.reload();
   await expect(page.locator("tbody tr")).toHaveCount(2);
   await expect(page.locator("tbody tr").first()).toContainText("69kg");
@@ -311,7 +311,7 @@ test("arrowing through a closed select asks for the choice it settles on, once",
   await page.goto("/records");
   await expect(page.locator("tbody tr")).toHaveCount(3);
   const organization = page.getByRole("combobox", { name: "Organization", exact: true });
-  await expect(organization.locator("option")).toHaveText(["All organizations", "IWF", "USAMW", "USAW"]);
+  await expect(organization.locator("option")).toHaveText(["All Organizations", "IWF", "USAMW", "USAW"]);
   const before = asked.length;
   await organization.focus();
   await page.keyboard.press("ArrowDown");

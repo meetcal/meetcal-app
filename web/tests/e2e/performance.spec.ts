@@ -303,7 +303,7 @@ test.describe("throttled budgets on a Slow 4G phone", () => {
   test("Wrapped", async ({ page }, testInfo) => {
     await mockAuth(page, { signedIn: false });
     const measured = await measureLoad(page, "/wrapped", async () => {
-      await expect(page.getByRole("button", { name: "Build wrapped" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Build Wrapped" })).toBeVisible();
     }, testInfo);
     expectWithin(measured, BUDGETS.wrapped);
   });
@@ -319,7 +319,7 @@ test.describe("throttled budgets on a Slow 4G phone", () => {
   test("the sign-in a signed-out visitor gets on Records", async ({ page }, testInfo) => {
     await mockAuth(page, { signedIn: false });
     const measured = await measureLoad(page, "/records", async () => {
-      await expect(page.getByRole("heading", { level: 1, name: "Sign in to continue" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "Sign In to Continue" })).toBeVisible();
     }, testInfo);
     expectWithin(measured, BUDGETS.signIn);
   });

@@ -675,7 +675,7 @@ fn Editor(opened: Opened, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView 
                                 type="button"
                                 on:click=move |_| auth.open_sign_in()
                             >
-                                "Sign in"
+                                "Sign In"
                             </button> " to save a draft you can open anywhere."
                         </p>
                     }

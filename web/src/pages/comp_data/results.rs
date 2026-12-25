@@ -39,10 +39,10 @@ fn format_date(date: &Date) -> String {
 }
 
 sort_orders!(ResultSort for LiftingResult {
-    DateDesc => ("date_desc", "Date: newest first", Descending by date),
-    DateAsc => ("date_asc", "Date: oldest first", Ascending by date),
-    TotalDesc => ("total_desc", "Total: high to low", Descending by total),
-    TotalAsc => ("total_asc", "Total: low to high", Ascending by total),
+    DateDesc => ("date_desc", "Date (Newest First)", Descending by date),
+    DateAsc => ("date_asc", "Date (Oldest First)", Ascending by date),
+    TotalDesc => ("total_desc", "Total (High to Low)", Descending by total),
+    TotalAsc => ("total_asc", "Total (Low to High)", Ascending by total),
 });
 
 fn results_count(count: f64) -> String {
@@ -309,7 +309,7 @@ const RESULT_HEADERS: &[&str] = &[
     "S1",
     "S2",
     "S3",
-    "Best snatch",
+    "Best Snatch",
     "C&J 1",
     "C&J 2",
     "C&J 3",

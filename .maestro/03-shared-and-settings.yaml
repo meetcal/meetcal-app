@@ -25,7 +25,7 @@ name: Schedule details, offline data, and profile settings
     visible:
       id: "schedule-screen"
     timeout: 30000
-- tapOn: "Offline data"
+- tapOn: "Offline Data"
 - extendedWaitUntil:
     visible: "Offline Data"
     timeout: 30000
@@ -36,7 +36,7 @@ name: Schedule details, offline data, and profile settings
     visible:
       id: "schedule-screen"
     timeout: 30000
-- tapOn: "My profile and settings"
+- tapOn: "My Profile and Settings"
 - extendedWaitUntil:
     visible: "My Profile"
     timeout: 30000

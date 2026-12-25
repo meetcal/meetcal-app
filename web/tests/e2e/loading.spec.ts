@@ -130,7 +130,7 @@ test("each loading skeleton has as many columns as the table that replaces it", 
   expect(meetSkeletonColumns).toEqual(meetTableColumns);
 });
 
-test("a failed load offers Try again and loads after it", async ({ page }) => {
+test("a failed load offers Try Again and loads after it", async ({ page }) => {
   await mockSubscribedUser(page);
   let requests = 0;
   await routeQuery(page, "reference:standards", () => {
@@ -143,7 +143,7 @@ test("a failed load offers Try again and loads after it", async ({ page }) => {
 
   await page.goto("/standards");
   await expect(page.getByRole("alert")).toContainText("Could not load standards: MeetCal could not answer: Server Error");
-  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByRole("button", { name: "Try Again" }).click();
   await expect(page.locator("tbody tr")).toHaveCount(1);
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(requests).toBe(2);
@@ -182,7 +182,7 @@ test("a request that never answers times out with a clear error", async ({ page 
   await expect.poll(() => reads).toBe(1);
   await page.clock.fastForward(20_000);
   await expect(page.getByRole("alert")).toContainText("MeetCal took too long to answer");
-  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try Again" })).toBeVisible();
 });
 
 test("filters a page clears show their cleared choice", async ({ page }) => {
@@ -217,7 +217,7 @@ test("adaptive records keep the gender choice usable through a failed load", asy
   });
 
   await page.goto("/adaptive-records");
-  await page.getByRole("combobox", { name: /^Weight class/ }).selectOption("95kg");
+  await page.getByRole("combobox", { name: /^Weight Class/ }).selectOption("95kg");
   await expect(page.locator("tbody tr")).toHaveCount(1);
 
   await page.getByLabel("Gender").selectOption("Women");
@@ -225,9 +225,9 @@ test("adaptive records keep the gender choice usable through a failed load", asy
   await expect(page.getByLabel("Gender")).toHaveValue("Women");
 
   failWomen = false;
-  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByRole("button", { name: "Try Again" }).click();
   await expect(page.locator("tbody tr")).toHaveCount(2);
-  await expect(page.getByRole("combobox", { name: /^Weight class/ })).toHaveValue("");
+  await expect(page.getByRole("combobox", { name: /^Weight Class/ })).toHaveValue("");
 
   await page.getByLabel("Gender").selectOption("Men");
   await expect(page.locator("tbody tr")).toHaveCount(2);
@@ -322,10 +322,10 @@ for (const [name, pattern] of [
     await page.goto("/standards");
     const alert = page.getByRole("alert");
     await expect(alert).toContainText("MeetCal couldn’t load. Check your connection and try again.");
-    await expect(alert.getByRole("button", { name: "Try again" })).toBeVisible();
+    await expect(alert.getByRole("button", { name: "Try Again" })).toBeVisible();
 
     await page.unroute(pattern);
-    await alert.getByRole("button", { name: "Try again" }).click();
+    await alert.getByRole("button", { name: "Try Again" }).click();
     await expect(page.locator("header.site-header")).toBeVisible();
     await expect(page.locator("#app-loading")).toHaveCount(0);
   });
@@ -363,7 +363,7 @@ test("a bootstrap that never loads still offers a reload", async ({ page }) => {
 test("a bootstrap that reports its own error doesn't also offer the slow-load link", async ({ page }) => {
   await page.route(/_bg\.wasm$/, (route) => route.abort("internetdisconnected"));
   await page.goto("/standards");
-  await expect(page.getByRole("alert").getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(page.getByRole("alert").getByRole("button", { name: "Try Again" })).toBeVisible();
   await expect(page.locator(".app-loading-slow")).toBeHidden();
   await expect(page.locator(".app-loading-slow")).toHaveCSS("display", "none");
 });
@@ -405,7 +405,7 @@ test("an addressed meet's sections still show when the meet list fails, without 
   await routeQuery(page, "meets:completed", () => errorAnswer("Server Error"));
 
   await openApp(page, "/meet-center?meet=Meet%20Alpha");
-  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try Again" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Schedule", exact: true })).toBeVisible();
   await expect(page.locator("tbody").first()).toContainText("Alpha Platform");
   await expect(page.locator(".meet-summary")).toHaveCount(0);

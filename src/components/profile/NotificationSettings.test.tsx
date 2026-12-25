@@ -229,7 +229,7 @@ describe("NotificationSettings", () => {
 
     function exactAlarmAlerts(): unknown[][] {
       return (Alert.alert as jest.Mock).mock.calls.filter(
-        ([title]) => title === "Get reminders on time",
+        ([title]) => title === "Get Reminders on Time",
       );
     }
 

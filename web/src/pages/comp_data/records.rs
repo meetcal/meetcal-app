@@ -29,7 +29,7 @@ const FILTERS: &[Filter<Record>] = &[Filter::weight_class(|row| &row.weight_clas
 const NARROWING: Narrowing = Narrowing::by(
     "Organization",
     "organization",
-    "All organizations",
+    "All Organizations",
     "federation",
 );
 
@@ -37,19 +37,19 @@ const HEADERS: &[&str; catalog::RECORDS_COLUMNS] = &[
     "Type",
     "Gender",
     "Age",
-    "Weight class",
+    "Weight Class",
     "Snatch",
-    "Clean & jerk",
+    "Clean & Jerk",
     "Total",
 ];
 
 sort_orders!(RecordSort for Record {
-    TotalDesc => ("total_desc", "Total: high to low", Descending by lifts.total_record),
-    TotalAsc => ("total_asc", "Total: low to high", Ascending by lifts.total_record),
-    SnatchDesc => ("snatch_desc", "Snatch: high to low", Descending by lifts.snatch_record),
-    SnatchAsc => ("snatch_asc", "Snatch: low to high", Ascending by lifts.snatch_record),
-    CjDesc => ("cj_desc", "Clean & jerk: high to low", Descending by lifts.cj_record),
-    CjAsc => ("cj_asc", "Clean & jerk: low to high", Ascending by lifts.cj_record),
+    TotalDesc => ("total_desc", "Total (High to Low)", Descending by lifts.total_record),
+    TotalAsc => ("total_asc", "Total (Low to High)", Ascending by lifts.total_record),
+    SnatchDesc => ("snatch_desc", "Snatch (High to Low)", Descending by lifts.snatch_record),
+    SnatchAsc => ("snatch_asc", "Snatch (Low to High)", Ascending by lifts.snatch_record),
+    CjDesc => ("cj_desc", "Clean & Jerk (High to Low)", Descending by lifts.cj_record),
+    CjAsc => ("cj_asc", "Clean & Jerk (Low to High)", Ascending by lifts.cj_record),
 });
 
 fn record_row(record: &Record) -> AnyView {

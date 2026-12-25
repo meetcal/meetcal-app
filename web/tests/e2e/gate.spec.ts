@@ -22,9 +22,9 @@ async function openFromHeader(page: Page, path: string) {
   await expect(page).toHaveURL(new RegExp(`${path.replace("?", "\\?")}$`));
 }
 
-const paywall = (page: Page) => page.getByRole("heading", { level: 1, name: "Continue in the MeetCal app" });
-const signIn = (page: Page) => page.getByRole("heading", { level: 1, name: "Sign in to continue" });
-const accessError = (page: Page) => page.getByRole("heading", { level: 1, name: "We couldn’t verify your access" });
+const paywall = (page: Page) => page.getByRole("heading", { level: 1, name: "Continue in the MeetCal App" });
+const signIn = (page: Page) => page.getByRole("heading", { level: 1, name: "Sign In to Continue" });
+const accessError = (page: Page) => page.getByRole("heading", { level: 1, name: "We Couldn’t Verify Your Access" });
 
 test("signed out, a data page shows the sign-in that returns to it, and reads no data", async ({ page }) => {
   const { passRequests, signInMounts } = await mockAuth(page, { signedIn: false });
@@ -100,7 +100,7 @@ test("a pass Convex refuses as signed out (401) shows the sign-in, not the paywa
 });
 
 for (const failure of ["answers 503", "cannot be reached"] as const) {
-  test(`when the pass ${failure}, the data page shows the error, not the paywall, and Try again asks again`, async ({ page }) => {
+  test(`when the pass ${failure}, the data page shows the error, not the paywall, and Try Again asks again`, async ({ page }) => {
     const { server, passRequests } = await mockAuth(page);
     let reachable = failure !== "cannot be reached";
     server.unavailable = failure === "answers 503";
@@ -116,7 +116,7 @@ for (const failure of ["answers 503", "cannot be reached"] as const) {
 
     server.unavailable = false;
     reachable = true;
-    await page.getByRole("button", { name: "Try again" }).click();
+    await page.getByRole("button", { name: "Try Again" }).click();
     await expect(page.getByRole("cell", { name: "No standards match these filters." })).toBeVisible();
     expect(passRequests.at(-1)).toBe("Bearer token_user_ci");
   });

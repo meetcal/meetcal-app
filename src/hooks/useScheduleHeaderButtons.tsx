@@ -30,14 +30,14 @@ export function useScheduleHeaderButtons(): void {
         });
       }
     };
-    const profileLabel = isAuthenticated ? "My profile and settings" : "Sign in";
+    const profileLabel = isAuthenticated ? "My Profile and Settings" : "Sign In";
 
     if (Platform.OS === "ios") {
       navigation.setOptions({
         unstable_headerLeftItems: () => [
           {
             type: "button",
-            label: "Offline data",
+            label: "Offline Data",
             icon: { type: "sfSymbol", name: "square.and.arrow.down" },
             onPress: openOfflineData,
           },
@@ -61,7 +61,7 @@ export function useScheduleHeaderButtons(): void {
             style={styles.headerIconButton}
             onPress={openOfflineData}
             accessibilityRole="button"
-            accessibilityLabel="Offline data"
+            accessibilityLabel="Offline Data"
           >
             <IconSymbol name="square.and.arrow.down" size={24} color={colors.text} />
           </Pressable>

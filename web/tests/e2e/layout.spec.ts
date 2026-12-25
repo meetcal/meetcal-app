@@ -46,7 +46,7 @@ test("mobile navigation opens and supports internal navigation", async ({ page, 
   await expect(page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Terms" })).toHaveCount(0);
   await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Features" }).click();
   await expect(page).toHaveURL(/\/features$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Everything you need before the bar is loaded" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Everything You Need Before the Bar Is Loaded" })).toBeVisible();
   await expect(page.locator("details.mobile-nav")).not.toHaveAttribute("open", "");
 });
 

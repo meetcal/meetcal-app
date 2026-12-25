@@ -140,7 +140,7 @@ export default function SessionAthletes({
       );
     }
     if (loadError) {
-      const failure = loadFailureCopy("session athletes", isOffline);
+      const failure = loadFailureCopy("Session Athletes", isOffline);
       return (
         <SessionAthletesFrame colors={colors}>
           <View style={styles.loadingContainer} testID="session-athletes-load-error">

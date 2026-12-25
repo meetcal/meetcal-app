@@ -141,7 +141,7 @@ function MeetResultsByClubScreenContent() {
         <ClubRecapTopBar />
         <View style={styles.centerContainer}>
           <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {isOffline ? "Offline" : "Error loading statistics"}
+            {isOffline ? "Offline" : "Error Loading Statistics"}
           </ThemedText>
           <ThemedText style={[styles.emptyText, { color: colors.secondaryText }]}>
             {isOffline

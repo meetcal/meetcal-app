@@ -95,7 +95,7 @@ function headerHandler(index: number, label: string): () => void {
 }
 
 function resetHandler(): () => void {
-  return headerHandler(1, "Delete all saved sessions");
+  return headerHandler(1, "Delete All Saved Sessions");
 }
 
 async function render() {
@@ -169,7 +169,7 @@ describe("Saved tab", () => {
     await render();
 
     await act(async () => {
-      headerHandler(0, "Add to calendar")();
+      headerHandler(0, "Add to Calendar")();
     });
 
     expect(mockExportSessions).not.toHaveBeenCalled();

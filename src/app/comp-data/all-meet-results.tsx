@@ -140,7 +140,7 @@ function AllMeetResultsScreenContent() {
       return (
         <View style={styles.centerContainer}>
           <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            Error loading athletes
+            Error Loading Athletes
           </ThemedText>
           <ThemedText
             style={[styles.emptyText, { color: colors.secondaryText }]}
@@ -177,7 +177,7 @@ function AllMeetResultsScreenContent() {
           <ThemedText
             style={[styles.emptyTitle, { color: colors.text, marginTop: 16 }]}
           >
-            Search for an athlete
+            Search for an Athlete
           </ThemedText>
           <ThemedText
             style={[styles.emptyText, { color: colors.secondaryText }]}
