@@ -1,20 +1,26 @@
-import { errorMessage } from '../../lib/errors';
+import * as Effect from 'effect/Effect';
 
-type Prune = (options: { allowShrink: boolean; dryRun: boolean }) => Promise<{ deleted: string[] }>;
+import type { StoreFailed } from './sourceError';
 
-export async function previewPrune(prune: Prune, allowShrink: boolean): Promise<{ deleted: string[]; pruneRefused?: string }> {
-  const { deleted } = await prune({ allowShrink: true, dryRun: true });
-  try {
-    await prune({ allowShrink, dryRun: true });
-    return { deleted };
-  } catch (error) {
-    return { deleted, pruneRefused: errorMessage(error) };
-  }
-}
+export type SyncOptions = { dryRun?: boolean; allowShrink?: boolean };
 
-export async function writeThenPrune<T>(prune: Prune, allowShrink: boolean, write: () => Promise<T>): Promise<{ written: T; deleted: string[] }> {
-  await prune({ allowShrink, dryRun: true });
-  const written = await write();
-  const { deleted } = await prune({ allowShrink, dryRun: false });
+export type PruneOptions = { allowShrink: boolean; dryRun: boolean };
+type Pruned = { deleted: string[] };
+type Prune = (options: PruneOptions) => Effect.Effect<Pruned, StoreFailed>;
+
+export const previewPrune = Effect.fnUntraced(function* (prune: Prune, allowShrink: boolean) {
+  const { deleted } = yield* prune({ allowShrink: true, dryRun: true });
+  return yield* prune({ allowShrink, dryRun: true }).pipe(
+    Effect.match({
+      onSuccess: (): Pruned & { pruneRefused?: string } => ({ deleted }),
+      onFailure: (refusal) => ({ deleted, pruneRefused: refusal.message }),
+    }),
+  );
+});
+
+export const writeThenPrune = Effect.fnUntraced(function* <T>(prune: Prune, allowShrink: boolean, write: Effect.Effect<T, StoreFailed>) {
+  yield* prune({ allowShrink, dryRun: true });
+  const written = yield* write;
+  const { deleted } = yield* prune({ allowShrink, dryRun: false });
   return { written, deleted };
-}
+});
