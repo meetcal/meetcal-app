@@ -20,6 +20,8 @@ describe('USA Masters events (usamasters.net)', () => {
     expect(parseDates('August 18-22', 2027)).toEqual({ startDate: '2027-08-18', endDate: '2027-08-22' });
     expect(parseDates('August 18-22', null)).toBeNull();
     expect(parseDates('Qualifying Totals', 2027)).toBeNull();
+    expect(parseDates('Feb 30, 2028', null)).toBeNull();
+    expect(parseDates('Feb 26-30, 2028', null)).toBeNull();
   });
 
   it('reads locations and time zones', () => {

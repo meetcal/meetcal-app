@@ -196,7 +196,7 @@ export const upsertMeets = internalMutation({
       const federation = normalizeFederation(row.federation ?? 'USAW');
       const bySource = row.sourceId ? await meetOfSource(ctx, row.sourceId, federation) : null;
       const lookup = await namesakesOf(ctx, row, federation);
-      const existing = bySource ?? itemAt(matchNearest([{ event: row, namesakes: lookup.namesakes }]), 0);
+      const existing = bySource ?? itemAt(matchNearest([{ event: row, namesakes: lookup.namesakes }], now), 0);
       const name = existing?.name ?? newMeetName(row.name, federation, lookup);
       const scraped = scrapedMeetValues(row, existing);
       const timeZone = scraped.timeZone ?? existing?.timeZone;
@@ -328,7 +328,7 @@ export const syncUsamwEvents = internalMutation({
       const spelledAnotherWay = usamw.filter((meet) => normalizeName(titleOf(meet)) === normalizeName(event.name) && !isAnotherEvent(meet, event));
       listings.push({ event, namesakes: [...namesakes, ...spelledAnotherWay] });
     }
-    const byName = matchNearest(listings);
+    const byName = matchNearest(listings, now);
     const claimed = new Set(byName.flatMap((meet) => (meet === null ? [] : [meet._id])));
     for (const [i, event] of events.entries()) {
       let match = itemAt(byName, i) ?? undefined;

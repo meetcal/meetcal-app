@@ -413,6 +413,13 @@ describe('load', () => {
       ]);
     });
 
+    it('refuses an event listed within the days of the same edition, and leaves the finished meet as it was', async () => {
+      const store = actionServer({ meets: [finishedOn('2026-10-01')] });
+      const before = store.rows('meets');
+      expect(await failure(store.load(URL))).toEqual(OVER);
+      expect(store.rows('meets')).toEqual(before);
+    });
+
     it('refuses an event Sport80 no longer lists as upcoming', async () => {
       fetchWidgetPageMock.mockResolvedValue({ total: 0, data: [] });
       const store = actionServer({ meets: [finishedOn('2026-08-01')] });

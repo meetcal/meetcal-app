@@ -513,6 +513,23 @@ describe('meet writes', () => {
         ]);
       });
 
+      it('keeps its own row when the page moves it nearer the finished one', async () => {
+        const { ctx, rows } = fakeMutationCtx({ meets: [finished({ startDate: '2027-10-09', endDate: '2027-10-10' })] });
+        await sync(ctx, { events: [on('2028-04-16')] });
+        await sync(ctx, { events: [on('2028-01-08')] });
+        expect(listing(rows)).toEqual([
+          [TITLE, '2027-10-09', 'completed'],
+          [`${TITLE} (USAMW)`, '2028-01-08', 'upcoming'],
+        ]);
+      });
+
+      it('leaves the edition after it alone when a completed row already holds the listed date', async () => {
+        const later = { ...finished({ name: `${TITLE} (USAMW)`, startDate: '2029-01-06', endDate: '2029-01-06', status: 'upcoming' }), sourceName: TITLE };
+        const { ctx, rows } = fakeMutationCtx({ meets: [finished({ startDate: '2028-01-08', endDate: '2028-01-08' }), later] });
+        expect(await sync(ctx, { events: [on('2028-01-08')] })).toMatchObject({ inserted: [] });
+        expect(rows('meets').map((m) => m.startDate)).toEqual(['2028-01-08', '2029-01-06']);
+      });
+
       it('leaves two events of one title, new on the page together, a name each', async () => {
         const { ctx, rows } = fakeMutationCtx();
         const events = [on('2028-04-08'), on('2028-10-14')];

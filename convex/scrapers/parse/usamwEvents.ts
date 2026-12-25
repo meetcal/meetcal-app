@@ -1,4 +1,5 @@
 import { MONTH_NUMBERS as MONTHS, pad2 as pad, YEAR_NAMED } from '../../lib/dates';
+import { canonicalMeetDate } from '../../lib/validation';
 import { parseHtml } from '../lib/html';
 import { countryTimeZone, usTerritoryTimeZone } from '../lib/countries';
 import { stateCode, usTimeZone } from '../lib/states';
@@ -33,10 +34,9 @@ export function parseDates(text: string, fallbackYear: number | null): { startDa
   const year = yearText ? Number(yearText) : fallbackYear;
   if (!startMonth || !endMonth || !year) return null;
   const endYear = endMonth < startMonth ? year + 1 : year;
-  return {
-    startDate: `${year}-${pad(startMonth)}-${pad(Number(startDay))}`,
-    endDate: `${endYear}-${pad(endMonth)}-${pad(Number(endDay ?? startDay))}`,
-  };
+  const startDate = canonicalMeetDate(`${year}-${pad(startMonth)}-${pad(Number(startDay))}`);
+  const endDate = canonicalMeetDate(`${endYear}-${pad(endMonth)}-${pad(Number(endDay ?? startDay))}`);
+  return startDate !== null && endDate !== null ? { startDate, endDate } : null;
 }
 
 const UNKNOWN = 'TBD';

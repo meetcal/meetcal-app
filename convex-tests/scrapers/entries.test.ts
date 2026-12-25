@@ -111,7 +111,7 @@ describe("an entries list's meet (#413, #252)", () => {
 
   it('is the meet stored under the list event id, whatever Sport80 titles the list now', async () => {
     const { ctx } = fakeMutationCtx({ meets: [meet(NJ, { sourceId: '14836' })] });
-    expect(await lookup(ctx, { sourceId: '14836', title: NJ_NEW })).toEqual({ name: NJ, status: 'upcoming', endDate: '2026-10-25', bySource: true });
+    expect(await lookup(ctx, { sourceId: '14836', title: NJ_NEW })).toEqual({ name: NJ, status: 'upcoming', startDate: '2026-10-24', endDate: '2026-10-25', bySource: true });
   });
 
   it("is the meet named by the list's title, unless Sport80 knows that meet by another id", async () => {
