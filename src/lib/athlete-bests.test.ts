@@ -613,9 +613,8 @@ describe("in-memory bests cache bound", () => {
     }
   });
 
-  it("evicts the oldest names once the cap is exceeded", async () => {
-    const limit = athleteBests.ATHLETE_BESTS_MEMORY_LIMIT;
-    const names = Array.from({ length: limit + 1 }, (_, i) => `Athlete ${i}`);
+  it("keeps the newest names and looks the oldest up again after more names than any meet lists", async () => {
+    const names = Array.from({ length: 5000 }, (_, i) => `Athlete ${i}`);
     mockFetchApiYearBestsByNames.mockImplementation(
       async (requested: string[]) =>
         Object.fromEntries(

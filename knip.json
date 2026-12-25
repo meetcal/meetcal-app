@@ -46,9 +46,6 @@
     "nsExports": "error"
   },
   "ignoreIssues": {
-    "src/lib/athlete-bests.ts": [
-      "exports"
-    ],
     "src/utils/notifications.ts": [
       "exports"
     ],

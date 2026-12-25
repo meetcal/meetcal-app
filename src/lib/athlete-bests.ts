@@ -13,7 +13,7 @@ import { getAllCachedLiftingResultsForAthletes } from "@/lib/database/athlete-hi
 import { deriveDownloadedBests, emptyBests } from "@/lib/year-bests";
 import { getHistoryCutoffDate, YEAR_BESTS_YEARS } from "@/utils/dateTime";
 
-export const ATHLETE_BESTS_MEMORY_LIMIT = 2000;
+const ATHLETE_BESTS_MEMORY_LIMIT = 2000;
 
 const JOINABLE_LOOKUP_MAX_NAMES = SMALL_ROWS_NAMES_CHUNK_SIZE;
 
