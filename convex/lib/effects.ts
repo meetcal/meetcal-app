@@ -1,3 +1,4 @@
+import * as Cause from 'effect/Cause';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import type { Scope } from 'effect/Scope';
@@ -13,6 +14,11 @@ export const attempting = <A>(work: () => Promise<A>): Effect.Effect<A, AttemptF
 export const computing = <A>(work: () => A): Effect.Effect<A, AttemptFailed> => Effect.try({ try: work, catch: failed });
 
 export const thrownError = (failure: unknown): unknown => (failure instanceof AttemptFailed ? failure.cause : failure);
+
+export const rejectionOf = (cause: Cause.Cause<unknown>): unknown => thrownError(Cause.squash(cause));
+
+export const andAlways = <A, E, F>(work: Effect.Effect<A, E>, after: Effect.Effect<unknown, F>): Effect.Effect<A, E | F> =>
+  Effect.exit(work).pipe(Effect.flatMap((outcome) => Effect.andThen(after, outcome)));
 
 export const runHandler = <A, E>(action: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(action.pipe(Effect.mapError(thrownError)));
 

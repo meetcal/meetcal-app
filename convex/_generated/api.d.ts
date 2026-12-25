@@ -243,6 +243,7 @@ import type * as system from "../system.js";
 import type * as users from "../users.js";
 import type * as views from "../views.js";
 import type * as views_builders from "../views/builders.js";
+import type * as views_lease from "../views/lease.js";
 import type * as views_meetIndex from "../views/meetIndex.js";
 import type * as views_rebuild from "../views/rebuild.js";
 import type * as views_refresh from "../views/refresh.js";
@@ -491,6 +492,7 @@ declare const fullApi: ApiFromModules<{
   users: typeof users;
   views: typeof views;
   "views/builders": typeof views_builders;
+  "views/lease": typeof views_lease;
   "views/meetIndex": typeof views_meetIndex;
   "views/rebuild": typeof views_rebuild;
   "views/refresh": typeof views_refresh;
