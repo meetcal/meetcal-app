@@ -64,6 +64,7 @@ describe('planChecks', () => {
       'lint-casts.cjs',
       'comment-policy.cjs',
       'knip.json',
+      'knip.production.ts',
       'scripts/usamw-results.ts',
       '.codex/skills/review-code-performance-tests/scripts/report-coverage-gaps.ts',
       '.codex/skills/merge-and-deploy/scripts/function-spec-diff.ts',

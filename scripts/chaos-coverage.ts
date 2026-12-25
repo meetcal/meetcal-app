@@ -11,6 +11,8 @@ export const CHAOS_COVERAGE_BACKLOG_REASON = 'No chaos suite drives it yet';
 export const MAX_CHAOS_SOURCES = 200;
 
 const MUTATION_EXPORT = /^export const ([A-Za-z_$][\w$]*)\s*=\s*(?:internalMutation|mutation)\s*\(/gm;
+const REGISTERED_EXPORT =
+  /^export const ([A-Za-z_$][\w$]*)\s*=\s*(?:query|mutation|action|internalQuery|internalMutation|internalAction|premiumQuery|regionalRecordsAction)\s*\(/gm;
 const MODULE_REEXPORT = /^export \* from ['"]\.\/([\w/.-]+?)(?:\.ts)?['"];?$/gm;
 const FUNCTION_REFERENCE = /\b(?:api|internal)((?:\s*\.\s*[A-Za-z_$][\w$]*)+)/g;
 const QUOTED_FUNCTION_NAME = /['"`]([\w/]+:[A-Za-z_$][\w$]*)['"`]/g;
@@ -44,7 +46,7 @@ const reexportedModules = (source: ConvexSource): string[] => {
   return [...source.text.matchAll(MODULE_REEXPORT)].map(([, target]) => `${dir}${target}`);
 };
 
-export const mutationsOf = (sources: readonly ConvexSource[]): string[] => {
+const exportedFunctions = (sources: readonly ConvexSource[], declaration: RegExp): string[] => {
   const publishedAs = new Map<string, string>();
   for (const source of sources) {
     for (const target of reexportedModules(source)) publishedAs.set(target, publishedAs.get(source.module) ?? source.module);
@@ -52,10 +54,14 @@ export const mutationsOf = (sources: readonly ConvexSource[]): string[] => {
   const names = new Set<string>();
   for (const source of sources) {
     const module = publishedAs.get(source.module) ?? source.module;
-    for (const [, name] of source.text.matchAll(MUTATION_EXPORT)) names.add(`${module}:${name}`);
+    for (const [, name] of source.text.matchAll(declaration)) names.add(`${module}:${name}`);
   }
   return [...names].sort();
 };
+
+export const mutationsOf = (sources: readonly ConvexSource[]): string[] => exportedFunctions(sources, MUTATION_EXPORT);
+
+export const registeredFunctionsOf = (sources: readonly ConvexSource[]): string[] => exportedFunctions(sources, REGISTERED_EXPORT);
 
 export const functionsReferencedIn = (source: string): string[] => {
   const found = new Set<string>();

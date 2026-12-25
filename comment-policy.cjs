@@ -11,6 +11,7 @@ const oxlintLintedPaths = [
   'fingerprint.config.js',
   'jest/',
   'jest.setup.js',
+  'knip.production.ts',
   'lint-ast.cjs',
   'lint-casts.cjs',
   'lint-colors.cjs',

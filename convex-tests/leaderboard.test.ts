@@ -4,7 +4,6 @@ import { passes } from '../convex/accessPass';
 import { setPremiumModeForTests } from '../convex/lib/access';
 import {
   checkLeaderboardArgs,
-  consistentTotal,
   isAskedFederation,
   type LeaderboardArgs,
   type LeaderboardFilters,
@@ -15,7 +14,6 @@ import {
   plausible,
   pruneBests,
   qpoints,
-  rank,
   type RankedFields,
   rowQpoints,
   rowSinclair,
@@ -23,6 +21,7 @@ import {
 } from '../convex/lib/leaderboard';
 import { LEADERBOARD_MAX_PAGES, LEADERBOARD_PAGE_SIZE, leaderboard, leaderboardPage, type LeaderboardAnswer } from '../convex/results';
 import { fakeDb, handlerOf } from './fakeDb';
+import { rankInOnePass } from './support/rankInOnePass';
 import { itemAt } from '../convex/lib/json';
 import { readFromProject } from '@/test-support/project-files';
 
@@ -57,11 +56,11 @@ const rows = (): RankedFields[] => [
 ];
 
 const names = (metric: LeaderboardMetric, filters: LeaderboardFilters = {}, input = rows(), limit = 10) =>
-  rank(input, metric, filters, limit).map(({ row }) => row.name);
+  rankInOnePass(input, metric, filters, limit).map(({ row }) => row.name);
 
 describe('the ranking (the CLI’s `rank`)', () => {
   it('ranks each athlete once, by their best', () => {
-    const ranked = rank(rows(), 'total', {}, 10);
+    const ranked = rankInOnePass(rows(), 'total', {}, 10);
     expect(ranked.map(({ row }) => row.name)).toEqual(['Bo', 'Ada', 'Cy']);
     expect(itemAt(ranked, 1).row.date).toBe('2026-05-01');
     expect(itemAt(ranked, 1).value).toBe(196);
@@ -81,7 +80,7 @@ describe('the ranking (the CLI’s `rank`)', () => {
       row('Zed', '2026-01-01', 'Earlier', "Open Men's 89kg", 88, [100, 0, 0], [120, 0, 0]),
       row('Ann', '2026-02-01', 'Second', "Open Men's 89kg", 88, [100, 0, 0], [120, 0, 0]),
     ];
-    const ranked = rank(tie, 'total', {}, 10);
+    const ranked = rankInOnePass(tie, 'total', {}, 10);
     expect(ranked.map(({ row }) => [row.name, row.meet])).toEqual([
       ['Zed', 'Earlier'],
       ['Ann', 'M'],
@@ -149,7 +148,6 @@ describe('the guards and scores (the CLI’s `stats.rs`)', () => {
 
   it('finds typo’d attempts, lifts over the world records and shifted totals', () => {
     const typo = raw([-63, 633, 65], [85, 90, -95]);
-    expect(consistentTotal(typo)).toBe(true);
     expect(plausible(typo)).toBe(false);
     expect(rowSinclair(typo)).toBeNull();
     expect(plausible(raw([8686, 90, -93], [110, 0, 0]))).toBe(false);
@@ -531,7 +529,7 @@ describe('results:leaderboard', () => {
       ['qpoints', 'Men', 1],
     ] as const) {
       const answer = await run(ctx, { pass: 'today', from: '2026-01-01', to: '2026-06-30', by, gender, limit });
-      const expected = rank(asRows, by, gender ? { gender } : {}, limit);
+      const expected = rankInOnePass(asRows, by, gender ? { gender } : {}, limit);
       expect([by, answer.rows.map((r) => [r.name, r.meet, r.date, r.value])]).toEqual([by, expected.map(({ row, value }) => [row.name, row.meet, row.date, value])]);
     }
   });

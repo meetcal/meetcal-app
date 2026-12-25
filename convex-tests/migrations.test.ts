@@ -8,7 +8,6 @@ import {
   deleteUnmaintainedWsoRecords,
   duplicateMeetNames,
   normalizeAthleteGenders,
-  normalizeReferenceCasing,
   redateEventResults,
 } from '../convex/migrations';
 import { eventDateOutliers, resultDateOutliers, resultDatePage, resultDateProblems, suspectResultDates } from '../convex/resultDateChecks';
@@ -154,21 +153,6 @@ describe('gender migrations (#165)', () => {
     expect(await runPaged('migrations:normalizeAthleteGenders', handlerOf<Paged, void>(normalizeAthleteGenders), store)).toBe(2);
     expect(new Set(store.rows('athletes').map((a) => a.gender))).toEqual(new Set(['Men', 'Women']));
     expect(store.rows('view_hints').map((h) => `${h.kind}:${h.key}`).sort()).toEqual(['meet:Meet A', 'meet:Meet B', 'table:athletes']);
-  });
-
-  it('rewrites a reference table, keeping the newest row where spellings collide', async () => {
-    const store = fakeMutationCtx({
-      standards: [
-        { ageCategory: 'Senior', gender: 'Male', weightClass: '89', standardA: 290, standardB: 270 },
-        { ageCategory: 'Senior', gender: 'Men', weightClass: '89', standardA: 300, standardB: 280 },
-        { ageCategory: 'Senior', gender: 'Female', weightClass: '64', standardA: 200, standardB: 190 },
-      ],
-    });
-    expect(await handlerOf<{ table: string }, unknown>(normalizeReferenceCasing)(store.ctx, { table: 'standards' })).toEqual({ rows: 3, patched: 1, deleted: 1 });
-    expect(store.rows('standards')).toEqual([
-      { ageCategory: 'Senior', gender: 'Men', weightClass: '89', standardA: 300, standardB: 280 },
-      { ageCategory: 'Senior', gender: 'Women', weightClass: '64', standardA: 200, standardB: 190 },
-    ]);
   });
 });
 

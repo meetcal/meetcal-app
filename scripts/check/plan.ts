@@ -44,6 +44,7 @@ export const SUITE_INPUTS: Readonly<Record<Suite, readonly string[]>> = {
     'jest.setup.js',
     'oxlint.config.ts',
     'knip.json',
+    'knip.production.ts',
     'stryker.config.mjs',
     'comment-policy.cjs',
     'comment-policy.d.cts',

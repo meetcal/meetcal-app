@@ -85,7 +85,7 @@ Oxlint lints the app, `convex/`, the tests and the scripts (`oxlint.config.ts`, 
 
 The comment rule covers what Oxlint lints; `scripts/comments/run-comment-check.ts` covers every other tracked file (Rust, Swift, Kotlin, YAML, TOML, shell, CSS, markup, ignore files and the JavaScript and TypeScript Oxlint does not read). Allowed: a suppression with a reason, `@ts-expect-error` with a reason, `/// <reference>`, a shebang, a Jest `@jest-environment` docblock, a Rust `// SAFETY:` directly above `unsafe`, and the generated files in `commentPolicyExemptPaths`.
 
-knip (`bun run test:exports`, `knip.json`) fails on an export nothing imports. A test that reaches a module through `require()` is invisible to it; those modules are listed under `ignoreIssues`.
+knip (`bun run test:exports`) runs twice. With `knip.json` it fails on an export nothing imports, tests included. With `knip.production.ts` it leaves the tests out and reads `convex/` as ordinary modules, so it fails on an export only a test imports: delete it and test the function production calls. A test that reaches a module through `require()` is invisible to the first run; those modules are listed under `ignoreIssues`. The second run's `EXPORTED_FOR_TESTS` names the modules whose exports exist for tests on purpose (resets of module state, constants compared with another source); an entry hides every unused export of its file, so add one only for a file that needs it. knip cannot see a registered Convex function nobody calls; `convex-tests/registeredFunctions.test.ts` does.
 
 ## Duplicate code
 
@@ -145,5 +145,5 @@ The package scripts that start Metro or drive a simulator (`start`, `dev`, `ios`
 ## What not to do
 
 - Do not pad coverage with screenshot-only tests.
-- Do not call a real Convex deployment from Jest; use the transport stub (`src/lib/api/json-transport-stub.ts`).
+- Do not call a real Convex deployment from Jest; use the transport stub (`src/test-support/json-transport-stub.ts`).
 - Do not exercise `convex/scrapers/` network code in the app unit gate (their parsers are tested in `convex-tests/`).

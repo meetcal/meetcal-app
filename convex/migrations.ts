@@ -1,5 +1,5 @@
 import { itemAt, last } from './lib/json';
-import { EVENT_RESULTS_MAX, MEETS_MAX, MEET_ROSTER_MAX, REFERENCE_TABLE_ROWS_MAX, WSO_RECORDS_MAX, readAll } from './lib/boundedRead';
+import { EVENT_RESULTS_MAX, MEETS_MAX, MEET_ROSTER_MAX, WSO_RECORDS_MAX, readAll } from './lib/boundedRead';
 import { USER_SAVED_SESSIONS_MAX } from './users';
 import { v } from 'convex/values';
 import { logInLines } from './lib/logLines';
@@ -8,7 +8,7 @@ import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import { isPlaceholderMemberId, ONE_OFF_MEMBER_ID } from './lib/memberIds';
 import { normalizeName } from './lib/names';
-import { normalizeAgeCategory, normalizeGender } from './lib/normalize';
+import { normalizeGender } from './lib/normalize';
 import { canonicalMeetDate, isValidIsoDate } from './lib/validation';
 import { isMaintainedWso } from './lib/wsoSources';
 import { writeHistories } from './lib/history';
@@ -54,56 +54,6 @@ export const backfillNameKeys = internalMutation({
       cursor: page.continueCursor,
       patched: count,
     });
-  },
-});
-
-export const normalizeReferenceCasing = internalMutation({
-  args: {
-    table: v.union(
-      v.literal('standards'),
-      v.literal('records'),
-      v.literal('wso_records'),
-      v.literal('qualifying_totals'),
-      v.literal('intl_rankings'),
-    ),
-  },
-  handler: async (ctx, { table }) => {
-    const rows = (await readAll(ctx.db.query(table), REFERENCE_TABLE_ROWS_MAX, 'rows of one reference table')).sort((a, b) => b._creationTime - a._creationTime);
-    const naturalKey = (row: Record<string, unknown>): string | null => {
-      switch (table) {
-        case 'standards':
-          return JSON.stringify([row.ageCategory, row.gender, row.weightClass]);
-        case 'records':
-          return JSON.stringify([row.recordType, row.ageCategory, row.gender, row.weightClass]);
-        case 'wso_records':
-          return JSON.stringify([row.wso, row.ageCategory, row.gender, row.weightClass]);
-        case 'qualifying_totals':
-          return JSON.stringify([row.eventName, row.gender, row.ageCategory, row.weightClass]);
-        case 'intl_rankings':
-          return null;
-      }
-    };
-    const seen = new Set<string>();
-    let patched = 0;
-    let deleted = 0;
-    for (const row of rows) {
-      const normalized: { gender?: string; ageCategory?: string } = {};
-      if (typeof row.gender === 'string') normalized.gender = normalizeGender(row.gender);
-      if (typeof row.ageCategory === 'string') normalized.ageCategory = normalizeAgeCategory(row.ageCategory);
-      const key = naturalKey({ ...row, ...normalized });
-      if (key !== null && seen.has(key)) {
-        await ctx.db.delete(row._id);
-        deleted += 1;
-        continue;
-      }
-      if (key !== null) seen.add(key);
-      if (normalized.gender !== row.gender || normalized.ageCategory !== row.ageCategory) {
-        await ctx.db.patch(row._id, normalized);
-        patched += 1;
-      }
-    }
-    if (patched + deleted > 0) await recordWrite(ctx, table, [{ kind: 'table', key: table }]);
-    return { rows: rows.length, patched, deleted };
   },
 });
 

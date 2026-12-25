@@ -1,11 +1,9 @@
-import { MEETS_MAX, MEET_ROSTER_MAX, RECORDS_MAX, readAll } from '../lib/boundedRead';
+import { MEETS_MAX, RECORDS_MAX, readAll } from '../lib/boundedRead';
 import { mapInBatches } from '../lib/concurrency';
 import { v } from 'convex/values';
 import { internalQuery, type QueryCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { meetByName, meetResultTitles, oldestMeet } from '../lib/meetData';
-import { hasNoMemberId } from '../lib/memberIds';
-import { normalizeName } from '../lib/names';
 import { normalizeFederation } from '../lib/normalize';
 import { canonicalMeetDate, isMeetTimeZone } from '../lib/validation';
 import { oneClockCountryZone, usTerritoryTimeZone } from './lib/countries';
@@ -110,40 +108,6 @@ export const meetDataProblems = internalQuery({
   },
 });
 
-const TRUNCATED_NAMES_PAGE_SIZE = 20;
-
-export const truncatedEntryNames = internalQuery({
-  args: { cursor: v.optional(v.union(v.string(), v.null())), numItems: v.optional(v.number()) },
-  handler: async (ctx, { cursor, numItems }) => {
-    const pageSize = Math.min(Math.max(1, Math.floor(numItems ?? TRUNCATED_NAMES_PAGE_SIZE)), TRUNCATED_NAMES_PAGE_SIZE);
-    const page = await ctx.db.query('meets').paginate({ cursor: cursor ?? null, numItems: pageSize });
-    const pairs = [];
-    for (const meet of page.page) {
-      const athletes = await readAll(
-        ctx.db
-          .query('athletes')
-          .withIndex('by_meet', (q) => q.eq('meet', meet.name)),
-        MEET_ROSTER_MAX,
-        'athletes of one meet',
-      );
-      const byKey = new Map<string, typeof athletes>();
-      for (const athlete of athletes) {
-        const key = normalizeName(athlete.name);
-        byKey.set(key, [...(byKey.get(key) ?? []), athlete]);
-      }
-      for (const full of athletes) {
-        const words = normalizeName(full.name).split(' ');
-        for (let n = 2; n < words.length; n++) {
-          for (const short of byKey.get(words.slice(0, n).join(' ')) ?? []) {
-            if (short.memberId !== full.memberId && !(hasNoMemberId(short.memberId) && hasNoMemberId(full.memberId))) continue;
-            pairs.push({ meet: meet.name, truncated: { id: short._id, name: short.name, memberId: short.memberId }, full: { id: full._id, name: full.name, memberId: full.memberId } });
-          }
-        }
-      }
-    }
-    return { pairs, cursor: page.continueCursor, isDone: page.isDone };
-  },
-});
 
 const MEMBER_WSO_READS = 50;
 const MEMBER_LOOKUP_BATCH = 250;
