@@ -17,6 +17,8 @@ afterEach(() => jest.useRealTimers());
 
 const ANN_AND_BO = ['Ann Lee', 'Bo Diaz'];
 
+type World = ReturnType<typeof timelineWorld>;
+
 const annAndBo = () =>
   timelineWorld(ANN_AND_BO, [
     result('Ann Lee', '2025-03-01', 180),
@@ -25,6 +27,15 @@ const annAndBo = () =>
     result('Bo Diaz', '2024-06-01', 220),
     result('Bo Diaz', '2026-11-01', 230),
   ]);
+
+async function builtInSeveralChunks() {
+  const names = Array.from({ length: 32 }, (_, i) => `Lifter ${i}`);
+  const dates = Array.from({ length: 1000 }, (_, day) => new Date(Date.UTC(2024, 0, 1 + day)).toISOString().slice(0, 10));
+  const world = timelineWorld(names, names.flatMap((name) => dates.map((date, i) => result(name, date, 100 + (i % 200)))));
+  await world.build();
+  expect((await world.stored()).chunks).toBeGreaterThan(1);
+  return world;
+}
 
 describe('timelines rebuilt for the entrants whose results changed', () => {
   it.each([
@@ -109,11 +120,7 @@ describe('timelines rebuilt for the entrants whose results changed', () => {
   });
 
   it('equal a full build of a view stored in several chunks', async () => {
-    const names = Array.from({ length: 32 }, (_, i) => `Lifter ${i}`);
-    const dates = Array.from({ length: 1000 }, (_, day) => new Date(Date.UTC(2024, 0, 1 + day)).toISOString().slice(0, 10));
-    const world = timelineWorld(names, names.flatMap((name) => dates.map((date, i) => result(name, date, 100 + (i % 200)))));
-    await world.build();
-    expect((await world.stored()).chunks).toBeGreaterThan(1);
+    const world = await builtInSeveralChunks();
     await world.fake.db.insert('lifting_results', result('Lifter 12', TODAY, 301));
     await world.build(['lifter 12']);
     expect(await world.stored()).toEqual(await world.builtInFull());
@@ -133,22 +140,26 @@ describe('timelines rebuilt for the entrants whose results changed', () => {
 });
 
 describe('timelines are built from the whole roster when the stored view cannot be updated', () => {
-  const storeView = (world: ReturnType<typeof annAndBo>, items: readonly unknown[], horizon?: string) =>
+  const storeView = (world: World, items: readonly unknown[], horizon?: string) =>
     writeView(world.ctx, meetKey(MEET, 'timelines'), jsonChunks(items), [], { meta: horizon });
 
   const staleBo: unknown[] = [['names', ANN_AND_BO], ['ann lee', []], ['bo diaz', []]];
 
   it.each([
     { what: 'there is none', store: async () => {} },
-    { what: 'it has no horizon', store: (world: ReturnType<typeof annAndBo>) => storeView(world, staleBo) },
-    { what: 'its horizon is later than today’s', store: (world: ReturnType<typeof annAndBo>) => storeView(world, staleBo, '2023-12-21') },
-    { what: 'a changed athlete is in neither its names nor its timelines', store: (world: ReturnType<typeof annAndBo>) => storeView(world, [['names', ['Bo Diaz']], ['bo diaz', []]], HORIZON) },
-    { what: 'a changed athlete is missing from its timelines', store: (world: ReturnType<typeof annAndBo>) => storeView(world, [['names', ANN_AND_BO], ['bo diaz', []]], HORIZON) },
-    { what: 'a changed athlete is missing from its names', store: (world: ReturnType<typeof annAndBo>) => storeView(world, [['names', ['Bo Diaz']], ['ann lee', []], ['bo diaz', []]], HORIZON) },
-  ])('because $what', async ({ store }) => {
+    { what: 'it has no horizon', store: (world: World) => storeView(world, staleBo) },
+    { what: 'its horizon is later than today’s', store: (world: World) => storeView(world, staleBo, '2023-12-21') },
+    { what: 'one of several changed athletes is not in it', changed: ['ann lee', 'bo diaz'], store: (world: World) => storeView(world, [['names', ['Bo Diaz']], ['bo diaz', []]], HORIZON) },
+    { what: 'an athlete who did not change is missing from its timelines', store: (world: World) => storeView(world, [['names', ANN_AND_BO], ['ann lee', []]], HORIZON) },
+    { what: 'it holds a timeline of an athlete it does not name', store: (world: World) => storeView(world, [['names', ['Ann Lee']], ['ann lee', []], ['bo diaz', []]], HORIZON) },
+    { what: 'it holds one timeline twice and lacks another', store: (world: World) => storeView(world, [['names', ANN_AND_BO], ['ann lee', []], ['ann lee', []]], HORIZON) },
+    { what: 'a changed athlete is in neither its names nor its timelines', store: (world: World) => storeView(world, [['names', ['Bo Diaz']], ['bo diaz', []]], HORIZON) },
+    { what: 'a changed athlete is missing from its timelines', store: (world: World) => storeView(world, [['names', ANN_AND_BO], ['bo diaz', []]], HORIZON) },
+    { what: 'a changed athlete is missing from its names', store: (world: World) => storeView(world, [['names', ['Bo Diaz']], ['ann lee', []], ['bo diaz', []]], HORIZON) },
+  ])('because $what', async ({ store, changed = ['ann lee'] }: { store: (world: World) => Promise<unknown>; changed?: string[] }) => {
     const world = annAndBo();
     await store(world);
-    await world.build(['ann lee']);
+    await world.build(changed);
     expect(await world.stored()).toEqual(await world.builtInFull());
   });
 
@@ -165,5 +176,22 @@ describe('timelines are built from the whole roster when the stored view cannot 
     expect(await world.stored()).toEqual(await world.builtInFull());
     expect(warn).toHaveBeenCalledWith(expect.stringContaining(`stored timelines of ${MEET}`), expect.any(Error));
     warn.mockRestore();
+  });
+
+  it('because one of its chunks is gone', async () => {
+    const world = await builtInSeveralChunks();
+    const lost = world.fake.docs('view_chunks').find((chunk) => chunk.key === meetKey(MEET, 'timelines') && chunk.index === 1);
+    await world.fake.db.delete(lost?._id ?? '');
+    await world.fake.db.insert('lifting_results', result('Lifter 12', TODAY, 301));
+    await world.build(['lifter 12']);
+    expect(await world.stored()).toEqual(await world.builtInFull());
+  });
+
+  it('without first reading the changed athletes', async () => {
+    const world = annAndBo();
+    await storeView(world, [['names', ['Bo Diaz']], ['bo diaz', []]], HORIZON);
+    const queries = jest.spyOn(world.fake.db, 'query');
+    await world.build(['ann lee', 'bo diaz']);
+    expect(queries.mock.calls.filter(([table]) => table === 'lifting_results')).toHaveLength(2);
   });
 });
