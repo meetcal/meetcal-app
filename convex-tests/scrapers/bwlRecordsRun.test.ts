@@ -110,11 +110,10 @@ describe('bwl-masters-records run', () => {
 
   beforeEach(() => mockPayload.mockReset());
 
-  it('reads the book again after a passing failure, and prunes only the masters groups', async () => {
-    mockPayload.mockRejectedValueOnce(new HttpStatusError(BWL_MASTERS_URL, 503)).mockResolvedValue(book);
+  it('prunes only the masters groups', async () => {
+    mockPayload.mockResolvedValue(book);
     const runMutation = mutations();
     await expect(runMasters(runMutation)).resolves.toMatchObject({ failedSections: [] });
-    expect(mockPayload).toHaveBeenCalledTimes(2);
     expect(calls(runMutation)).toEqual(['prune (dry run)', 'upsert', 'prune']);
     for (const [, args] of runMutation.mock.calls.filter(([, sent]) => 'keep' in sent)) expect(args).toMatchObject({ recordType: 'BWL', groups: MASTERS_GROUPS, allowShrink: false });
   });
@@ -122,7 +121,7 @@ describe('bwl-masters-records run', () => {
   it('writes nothing when the book is refused or incomplete', async () => {
     const runMutation = mutations();
     mockPayload.mockRejectedValue(new HttpStatusError(BWL_MASTERS_URL, 404));
-    await expect(runMasters(runMutation)).rejects.toThrow('failed after 1 attempt(s)');
+    await expect(runMasters(runMutation)).rejects.toThrow('failed with 404');
     mockPayload.mockResolvedValue({ ...book, totalPages: 2 });
     await expect(runMasters(runMutation)).rejects.toThrow('incomplete British Masters record book');
     expect(runMutation).not.toHaveBeenCalled();

@@ -77,6 +77,13 @@ const OWNED_NAMES = [
   },
   {
     kind: 'import',
+    names: ['withRetries', 'retrying'],
+    in: 'convex/scrapers/',
+    owners: ['convex/scrapers/lib/sport80Api.ts', 'convex/scrapers/iwfRecords.ts'],
+    instead: 'fetchText, fetchJson, fetchBytes, fetchPdf, postJson and fetchPageText already retry. Pass retry: THROTTLED_RETRY for a source that limits requests, or retry: "none".',
+  },
+  {
+    kind: 'import',
     names: ['WCH_FEDERATION'],
     in: 'convex/ingest/',
     owners: ['convex/ingest/wchResults.ts', 'convex/ingest/wchEditionRepair.ts'],

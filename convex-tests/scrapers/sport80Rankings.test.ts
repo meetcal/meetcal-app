@@ -1,6 +1,6 @@
 import { daysBetween } from '../../convex/lib/dates';
 import { halvesOf, MAX_RANKINGS_RANGES, RANKINGS_PAGE_ROWS, RANKINGS_UNSPLIT_DAYS, Sport80 } from '../../convex/scrapers/lib/sport80Api';
-import { TRANSIENT_RETRY } from '../../convex/scrapers/lib/transientFetch';
+import { TRANSIENT_RETRY } from '../../convex/scrapers/lib/http';
 
 type Request = { start: string; end: string; rows: number; page: string | null };
 
@@ -217,5 +217,22 @@ describe('a connection Sport80 drops part way through an answer', () => {
     const requests = fakeSport80(() => droppedMidBody());
     await expect((await Sport80.connect('USAW')).rankings(767, '1963-06-09', '2026-11-12')).rejects.toThrow('1963-06-09 to 2026-11-12: terminated');
     expect(requests).toHaveLength(1);
+  });
+});
+
+describe('connecting to Sport80', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('asks for the rankings page again after a dropped connection and a server error', async () => {
+    const answers = jest
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new TypeError('fetch failed', { cause: Object.assign(new Error('reset'), { code: 'ECONNRESET' }) }))
+      .mockResolvedValueOnce(new Response('', { status: 503 }))
+      .mockResolvedValueOnce(new Response('window.env = {"SERVICES_API_PUBLIC_KEY":"k","RANKINGS_DOMAIN_URL":"https://api.test"};'));
+    const connected = Sport80.connect('USAW');
+    await jest.runAllTimersAsync();
+    await expect(connected).resolves.toBeInstanceOf(Sport80);
+    expect(answers).toHaveBeenCalledTimes(TRANSIENT_RETRY.attempts);
   });
 });

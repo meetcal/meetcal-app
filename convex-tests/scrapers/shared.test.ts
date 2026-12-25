@@ -84,9 +84,9 @@ describe('shared scraper helpers', () => {
       expect(permanent).toHaveBeenCalledTimes(1);
     });
 
-    it('retries a throttled (429) or server-failed (5xx) request, not a missing page', async () => {
+    it('counts a throttled (429) or server-failed (5xx) request as passing, not a missing page', async () => {
       global.fetch = jest.fn(async () => new Response('slow down', { status: 429 })) as typeof fetch;
-      const throttled = await fetchText('https://example.test/tab').catch((error: unknown) => error);
+      const throttled = await fetchText('https://example.test/tab', { retry: 'none' }).catch((error: unknown) => error);
       expect(throttled).toBeInstanceOf(HttpStatusError);
       expect(throttled).toMatchObject({ status: 429, message: 'GET https://example.test/tab failed with 429' });
       expect(throttledOrTransient(throttled)).toBe(true);
