@@ -20,6 +20,7 @@ import {
   type ScheduledNotificationSummary,
 } from '@/utils/notifications';
 import { resolvedMeetTimeZone } from '@/utils/timezone';
+import { Platform } from 'react-native';
 
 export const NOTIFICATION_LEAD_MS = 60 * 60 * 1000;
 
@@ -94,6 +95,7 @@ export interface ReminderPlanInput {
   desired: ReadonlyMap<string, DesiredReminder>;
   unresolvedIds: ReadonlySet<string>;
   exactAlarms?: boolean | null;
+  armedIds?: ReadonlySet<string> | null;
 }
 
 export interface ReminderPlan {
@@ -108,6 +110,7 @@ export function planReminderSync({
   desired,
   unresolvedIds,
   exactAlarms = null,
+  armedIds = null,
 }: ReminderPlanInput): ReminderPlan {
   if (policy === 'off') {
     return { cancel: scheduled.map((reminder) => reminder.id), schedule: [] };
@@ -133,18 +136,17 @@ export function planReminderSync({
   for (const [id, reminder] of desired) {
     const current = pending.get(id);
     if (current && current.triggerAtMs === reminder.triggerAtMs) {
+      const firesAt = current.fireAtMs ?? current.triggerAtMs;
       const exactnessChanged = exactAlarms !== null && (current.exact ?? null) !== exactAlarms;
-      if (exactnessChanged && reminder.skewUnknown) {
-        schedule.push({ ...reminder, fireAtMs: current.fireAtMs ?? current.triggerAtMs });
-        continue;
-      }
-      if (exactnessChanged) {
+      if (exactnessChanged && !reminder.skewUnknown) {
         schedule.push(reminder);
         continue;
       }
-      if (reminder.skewUnknown) continue;
-      const firesAt = current.fireAtMs ?? current.triggerAtMs;
-      if (Math.abs(firesAt - reminder.fireAtMs) <= REMINDER_FIRE_TOLERANCE_MS) continue;
+      if (reminder.skewUnknown || Math.abs(firesAt - reminder.fireAtMs) <= REMINDER_FIRE_TOLERANCE_MS) {
+        const alarmMayBeLost = armedIds !== null && !armedIds.has(id);
+        if (exactnessChanged || alarmMayBeLost) schedule.push({ ...reminder, fireAtMs: firesAt });
+        continue;
+      }
     }
     schedule.push(reminder);
   }
@@ -157,7 +159,10 @@ export interface ReminderSyncDeps {
   timeZoneFor: (meet: MeetName) => Promise<string | null>;
   readSchedule: (meet: MeetName) => Promise<ScheduleType>;
   exactAlarms?: () => Promise<boolean | null>;
+  armedReminders?: () => Set<string> | null;
 }
+
+const armedSinceAppStart = new Set<string>();
 
 export const defaultReminderSyncDeps: ReminderSyncDeps = {
   now: () => new Date(),
@@ -171,6 +176,7 @@ export const defaultReminderSyncDeps: ReminderSyncDeps = {
   },
   readSchedule: (meet) => getMeetSchedule(meet),
   exactAlarms: async () => exactAlarmsFromStatus(await readExactAlarmStatus()),
+  armedReminders: () => (Platform.OS === 'android' ? armedSinceAppStart : null),
 };
 
 function pastDateCutoff(now: Date): string {
@@ -289,6 +295,7 @@ export async function syncSessionReminders(
         ? await resolveDesiredReminders(sessions, deps)
         : { desired: new Map<string, DesiredReminder>(), unresolvedIds: new Set<string>() };
     const exactAlarms = policy === 'on' && deps.exactAlarms ? await deps.exactAlarms() : null;
+    const armedIds = deps.armedReminders?.() ?? null;
     const plan = planReminderSync({
       policy,
       scheduled,
@@ -296,6 +303,7 @@ export async function syncSessionReminders(
       desired,
       unresolvedIds,
       exactAlarms,
+      armedIds,
     });
 
     for (const id of plan.cancel) {
@@ -308,6 +316,7 @@ export async function syncSessionReminders(
     for (const reminder of plan.schedule) {
       try {
         await scheduleReminder(reminder, exactAlarms);
+        armedIds?.add(reminder.session.id);
       } catch (error) {
         console.error(`Session reminders: could not schedule ${reminder.session.id}`, error);
       }

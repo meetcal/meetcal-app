@@ -24,6 +24,7 @@ import {
   scheduleNotification,
 } from "@/utils/notifications";
 import { itemAt } from "@/test-support/checked-access";
+import { Platform } from "react-native";
 
 jest.mock("@/utils/notifications", () => ({
   NOTIFICATION_ENABLED_KEY: "notificationsEnabled",
@@ -520,6 +521,89 @@ describe("syncSessionReminders", () => {
       await syncSessionReminders([saved("a")], true, deps({ exactAlarms }));
 
       expect(exactAlarms).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("alarms Android may have dropped (#902)", () => {
+    const triggerAtMs = Date.parse("2099-06-20T10:00:00.000Z");
+    const stored = (overrides: Record<string, unknown> = {}) => [
+      { identifier: "a", data: { kind: SESSION_REMINDER_KIND, triggerAtMs, fireAtMs: triggerAtMs, exact: true, ...overrides } },
+    ];
+    const appStart = (overrides: Partial<ReminderSyncDeps> = {}) => {
+      const armed = new Set<string>();
+      return deps({ exactAlarms: async () => true, armedReminders: () => armed, ...overrides });
+    };
+
+    it.each([true, false])("sets a stored reminder again once per app start (exact: %s)", async (exact) => {
+      mockListScheduled.mockResolvedValue(stored({ exact }));
+      const process = appStart({ exactAlarms: async () => exact });
+
+      await syncSessionReminders([saved("a")], true, process);
+      await syncSessionReminders([saved("a")], true, process);
+      expect(mockScheduleNotification).toHaveBeenCalledTimes(1);
+      const [, , fireAt, id, , extra] = itemAt(mockScheduleNotification.mock.calls, 0);
+      expect([fireAt, id]).toEqual([new Date(triggerAtMs), "a"]);
+      expect(extra).toMatchObject({ kind: SESSION_REMINDER_KIND, exact });
+      expect(mockCancelNotification).not.toHaveBeenCalled();
+
+      await syncSessionReminders([saved("a")], true, appStart({ exactAlarms: async () => exact }));
+      expect(mockScheduleNotification).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not set again a reminder this app start scheduled", async () => {
+      const process = appStart();
+      await syncSessionReminders([saved("a")], true, process);
+      mockListScheduled.mockResolvedValue(stored());
+      await syncSessionReminders([saved("a")], true, process);
+      expect(mockScheduleNotification).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the stored fire time, so a delivered reminder is not moved ahead and fired again", async () => {
+      mockListScheduled.mockResolvedValue(stored({ fireAtMs: triggerAtMs - 30_000 }));
+      await syncSessionReminders([saved("a")], true, appStart());
+      expect(itemAt(mockScheduleNotification.mock.calls, 0)[2]).toEqual(new Date(triggerAtMs - 30_000));
+    });
+
+    it("leaves a reminder whose moment has passed alone", async () => {
+      mockListScheduled.mockResolvedValue(stored());
+      await syncSessionReminders([saved("a")], true, appStart({ now: () => new Date(triggerAtMs + 1) }));
+      expect(mockScheduleNotification).not.toHaveBeenCalled();
+      expect(mockCancelNotification).toHaveBeenCalledWith("a");
+    });
+
+    it("waits for a known subscription, and tries again after the OS refused", async () => {
+      const error = jest.spyOn(console, "error").mockImplementation(() => {});
+      mockListScheduled.mockResolvedValue(stored());
+      const process = appStart();
+
+      await syncSessionReminders([saved("a")], null, process);
+      expect(mockScheduleNotification).not.toHaveBeenCalled();
+
+      mockScheduleNotification.mockRejectedValueOnce(new Error("denied"));
+      await syncSessionReminders([saved("a")], true, process);
+      await syncSessionReminders([saved("a")], true, process);
+      await syncSessionReminders([saved("a")], true, process);
+      expect(mockScheduleNotification).toHaveBeenCalledTimes(2);
+      error.mockRestore();
+    });
+
+    it("sets nothing again when reminders are off", async () => {
+      await AsyncStorage.setItem(NOTIFICATION_ENABLED_KEY, "false");
+      mockListScheduled.mockResolvedValue(stored());
+      await syncSessionReminders([saved("a")], true, appStart());
+      expect(mockScheduleNotification).not.toHaveBeenCalled();
+    });
+
+    it("applies to Android only: the iOS list is the system's own", () => {
+      const original = Platform.OS;
+      try {
+        Platform.OS = "android";
+        expect(defaultReminderSyncDeps.armedReminders?.()).toBeInstanceOf(Set);
+        Platform.OS = "ios";
+        expect(defaultReminderSyncDeps.armedReminders?.()).toBeNull();
+      } finally {
+        Platform.OS = original;
+      }
     });
   });
 
