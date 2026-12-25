@@ -378,9 +378,20 @@ struct ScheduleAnswer {
         }
         self.meet = meet
         self.sessions = sessions
-        self.shown = Array((upcoming.isEmpty ? sessions : upcoming).prefix(SnippetListView.defaultRowLimit))
+        let listed = upcoming.isEmpty ? sessions : upcoming.sorted { Self.startOrder($0) < Self.startOrder($1) }
+        self.shown = Array(listed.prefix(SnippetListView.defaultRowLimit))
         self.hasUpcoming = !upcoming.isEmpty
         self.knowsToday = today != nil
+    }
+
+    private static func startOrder(_ session: SessionEntity) -> (date: String, minute: Int, number: Int, platform: String) {
+        let clock = session.startTime.flatMap(APITimeFormat.parse)
+        return (
+            date: session.date ?? "\u{FFFF}",
+            minute: clock.map { $0.hour * 60 + $0.minute } ?? .max,
+            number: session.sessionNumber,
+            platform: session.platform
+        )
     }
 
     private var isPartial: Bool { shown.count < sessions.count }

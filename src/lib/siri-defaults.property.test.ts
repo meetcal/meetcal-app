@@ -8,17 +8,9 @@ import type { IntlRanking } from "@/lib/database/fetchIntlRankings";
 import { computeDefaultRankingFilters } from "@/lib/rankings-filters";
 import { sortAgeGroups } from "@/lib/sortAgeGroups";
 import { itemAt } from "@/test-support/checked-access";
+import { capture, readIntentSource } from "@/test-support/swift-source";
 
-const INTENTS = path.join(__dirname, "..", "..", "plugins", "ios-app-intents");
-const read = (file: string) => fs.readFileSync(path.join(INTENTS, file), "utf8");
-
-function capture(source: string, pattern: RegExp): string {
-  const match = pattern.exec(source);
-  if (!match) throw new Error(`${pattern} not found`);
-  return itemAt(match, 1);
-}
-
-const swiftDefaults = capture(read("Entities.swift"), /^enum CompDataDefaults \{\n([\s\S]*?)^\}/m);
+const swiftDefaults = capture(readIntentSource("Entities.swift"), /^enum CompDataDefaults \{\n([\s\S]*?)^\}/m);
 const swiftString = (name: string) =>
   capture(swiftDefaults, new RegExp(`static let ${name} = #?"(.*)"#?$`, "m"));
 const swiftList = (name: string) =>
@@ -230,6 +222,35 @@ const SWIFT_STEPS = `    static func totals(in rows: [APIQualifyingTotalRow], gi
     }
 `;
 
+const SPOKEN_NAME_STEPS = `    static func matches(_ spoken: String, in names: [String]) -> [String] {
+        let asked = words(spoken)
+        guard !asked.isEmpty else { return [] }
+        let exact = names.filter { words($0) == asked }
+        guard exact.isEmpty else { return exact }
+        return names.filter { name in
+            let known = words(name)
+            return asked.allSatisfy { word in known.contains { $0.hasPrefix(word) } }
+        }
+    }
+
+    private static func words(_ name: String) -> [String] {
+        name.lowercased()
+            .filter { $0 != "'" && $0 != "’" }
+            .split { !$0.isLetter && !$0.isNumber }
+            .map(String.init)
+    }
+`;
+
+const spokenWords = (name: string) => name.toLowerCase().replace(/['’]/g, "").match(/[\p{L}\p{N}]+/gu) ?? [];
+
+function spokenMatches(spoken: string, names: readonly string[]): string[] {
+  const asked = spokenWords(spoken);
+  if (asked.length === 0) return [];
+  const exact = names.filter((name) => spokenWords(name).join(" ") === asked.join(" "));
+  if (exact.length > 0) return exact;
+  return names.filter((name) => asked.every((word) => spokenWords(name).some((known) => known.startsWith(word))));
+}
+
 const eventArb = fc.oneof(
   fc
     .tuple(
@@ -364,12 +385,39 @@ describe("the list Siri answers from (`CompDataDefaults` in plugins/ios-app-inte
     ["liveRankingsResult", "rankings"],
     ["liveRecordsResult", "records"],
   ])("is the only selection %s makes", (name, choose) => {
-    const body = capture(read("Intents.swift"), new RegExp(`^private func ${name}\\([^\\n]*\\n([\\s\\S]*?)^\\}`, "m"));
+    const body = capture(readIntentSource("Intents.swift"), new RegExp(`^private func ${name}\\([^\\n]*\\n([\\s\\S]*?)^\\}`, "m"));
     expect(body).toMatch(
       new RegExp(`^    let apiRows = try await MeetCalAPI\\.shared\\.\\w+\\(\\)\\n    let list = CompDataDefaults\\.${choose}\\(in: apiRows, given: filters\\)\\n`),
     );
     expect(body.match(/\bapiRows\b(?!\.map\(\\\.age_category\))/g)).toHaveLength(2);
     expect(body).not.toMatch(/\.filter\b|filters\.(?!ageCategory,$)/m);
     expect(body).toContain("subtitle: filterSubtitle(list.labels)");
+  });
+});
+
+describe("the name Siri hears (`SpokenName` in plugins/ios-app-intents/Entities.swift)", () => {
+  const events = ["2027 Nationals (Adaptive)", "2027 Nationals", "2027 Master's Pan Ams"];
+
+  it.each([
+    ["2027 nationals", ["2027 Nationals"]],
+    ["nationals", ["2027 Nationals (Adaptive)", "2027 Nationals"]],
+    ["adaptive nationals", ["2027 Nationals (Adaptive)"]],
+    ["masters pan am", ["2027 Master's Pan Ams"]],
+    ["worlds", []],
+    ["-", []],
+  ])("resolves %p to %p", (spoken, expected) => {
+    expect(spokenMatches(spoken, events)).toEqual(expected);
+  });
+
+  it("answers an event's own name with that event alone, whatever longer names it starts", () => {
+    fc.assert(
+      fc.property(fc.uniqueArray(eventArb, { minLength: 1, selector: (name) => spokenWords(name).join(" ") }), (names) => {
+        for (const name of names) expect(spokenMatches(name.toUpperCase(), names)).toEqual([name]);
+      }),
+    );
+  });
+
+  it("is matched in Swift by the steps this file repeats", () => {
+    expect(capture(readIntentSource("Entities.swift"), /^enum SpokenName \{\n([\s\S]*?)^\}/m)).toBe(SPOKEN_NAME_STEPS);
   });
 });
