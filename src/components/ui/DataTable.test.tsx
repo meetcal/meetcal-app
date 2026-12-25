@@ -15,6 +15,7 @@ type FlashListCall = {
 
 const flashListCalls: FlashListCall[] = [];
 
+jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
 jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => [false, jest.fn()] }));
 jest.mock("@shopify/flash-list", () => ({
   FlashList: (props: FlashListCall) => {
@@ -45,6 +46,7 @@ function renderTable(props: Partial<React.ComponentProps<typeof DataTable<Row>>>
       <DataTable
         columns={COLUMNS}
         subject="rankings table"
+        onRetry={jest.fn()}
         data={makeRows(50)}
         renderRow={renderRow}
         keyExtractor={(item) => String(item.id)}
@@ -91,6 +93,7 @@ describe("DataTable", () => {
       <DataTable
         columns={COLUMNS}
         subject="rankings table"
+        onRetry={jest.fn()}
         data={rows}
         renderRow={renderRow}
         keyExtractor={keyExtractor}

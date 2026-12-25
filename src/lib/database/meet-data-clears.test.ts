@@ -154,6 +154,26 @@ describe("clearImplicitMeetData", () => {
     await expect(getMeetData("Browsed" as never)).resolves.toMatchObject({ athletes: [] });
   });
 
+  it("clears nothing when it cannot read which meets were downloaded", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    await saveMeetAthletes("Downloaded", [athlete("Downloaded")] as never);
+    await markMeetExplicitlyDownloaded("Downloaded" as never, true, { endDate: "2099-06-20" });
+    const getItem = jest.mocked(AsyncStorage.getItem);
+    const read = getItem.getMockImplementation()!;
+    getItem.mockImplementation(async (key) => {
+      if (key === "meetcal_explicit_meet_downloads") throw new Error("disk");
+      return read(key);
+    });
+
+    await clearImplicitMeetData("Opening" as never);
+    getItem.mockImplementation(read);
+
+    await expect(getMeetData("Downloaded" as never)).resolves.toMatchObject({
+      athletes: [expect.objectContaining({ name: "Athlete Downloaded" })],
+    });
+    error.mockRestore();
+  });
+
   it("skips meets the caller says are still downloading", async () => {
     for (const meet of ["Downloading", "Browsed", "Opening"]) {
       await saveMeetAthletes(meet, [athlete(meet)] as never);

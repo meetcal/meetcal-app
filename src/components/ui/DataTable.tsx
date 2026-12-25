@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/ui/EmptyState";
 import { LoadingLabel } from "@/components/ui/LoadingLabel";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
@@ -22,6 +23,7 @@ interface DataTableProps<T> {
   loading?: boolean;
   subject: string;
   error?: string | null;
+  onRetry: () => void;
   emptyMessage?: string;
   loadingContent?: React.ReactNode;
   scrollViewProps?: object;
@@ -37,6 +39,7 @@ export function DataTable<T>({
   loading,
   subject,
   error = null,
+  onRetry,
   emptyMessage = "No data available.",
   loadingContent,
   scrollViewProps,
@@ -80,14 +83,13 @@ export function DataTable<T>({
         ))}
 
       {failure && !loading && (
-        <>
-          <ThemedText style={[styles.errorText, { color: colors.fail }]}>
-            {failure.title}
-          </ThemedText>
-          <ThemedText style={[styles.emptyText, { color: colors.secondaryText }]}>
-            {failure.message}
-          </ThemedText>
-        </>
+        <EmptyState
+          title={failure.title}
+          message={failure.message}
+          actionLabel="Retry"
+          onActionPress={onRetry}
+          style={styles.failure}
+        />
       )}
 
       {!loading && !failure && data.length === 0 && (
@@ -202,10 +204,8 @@ const styles = StyleSheet.create({
     marginTop: 16,
     marginBottom: 16,
   },
-  errorText: {
-    textAlign: "center",
-    marginTop: 16,
-    marginBottom: 16,
+  failure: {
+    flex: 0,
   },
   emptyText: {
     textAlign: "center",

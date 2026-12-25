@@ -20,6 +20,7 @@ type RecordsTableProps = {
   loading: boolean;
   subject: string;
   error?: string | null;
+  onRetry: () => void;
   emptyMessage: string;
 };
 
@@ -30,6 +31,7 @@ export function RecordsTable({
   loading,
   subject,
   error,
+  onRetry,
   emptyMessage,
 }: RecordsTableProps) {
   const colors = useAppColors();
@@ -41,6 +43,7 @@ export function RecordsTable({
       loading={loading}
       subject={subject}
       error={error}
+      onRetry={onRetry}
       emptyMessage={emptyMessage}
       renderRow={(record, index) => (
         <View

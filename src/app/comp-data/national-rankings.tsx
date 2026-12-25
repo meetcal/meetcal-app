@@ -75,6 +75,7 @@ function NationalRankingsScreenContent() {
     data: rankings,
     isInitialLoading: loading,
     error,
+    refresh: retry,
   } = useMutableResource({
     resource: nationalRankingsResource,
     screen: "national-rankings",
@@ -145,6 +146,7 @@ function NationalRankingsScreenContent() {
         loading={loading}
         subject="rankings table"
         error={error}
+        onRetry={retry}
         emptyMessage={
           isOffline
             ? "You're offline. Connect to refresh rankings."

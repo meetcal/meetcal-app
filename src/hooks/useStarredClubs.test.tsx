@@ -144,7 +144,31 @@ describe("useStarredClubs", () => {
     await flush();
     expect(hook.starredClubs).toEqual(["B"]);
     expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["B"]');
-    expect(error).toHaveBeenCalledWith("Error loading starred clubs:", expect.any(Error));
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("Error loading starred clubs"), expect.any(Error));
+    error.mockRestore();
+  });
+
+  it("never writes over the stored clubs while they cannot be read, and saves the star once they can", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    await AsyncStorage.setItem(STARRED_CLUBS_KEY, '["A","B"]');
+    const getItem = jest.mocked(AsyncStorage.getItem);
+    for (let read = 0; read < 4; read += 1) getItem.mockRejectedValueOnce(new Error("disk"));
+    act(() => {
+      tree = create(<Harness />);
+    });
+    await flush();
+    act(() => {
+      hook.toggleStarredClub("C");
+    });
+    await flush();
+    expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["A","B"]');
+
+    act(() => {
+      hook.toggleStarredClub("D");
+    });
+    await flush();
+    expect(hook.starredClubs).toEqual(["A", "B", "C", "D"]);
+    expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["A","B","C","D"]');
     error.mockRestore();
   });
 });

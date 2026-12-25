@@ -58,6 +58,7 @@ function WSORecordsScreenContent() {
     data: availableWSOs,
     isInitialLoading: isWSOLoading,
     error: wsoListError,
+    refresh: retryWsoList,
   } = useMutableResource({
     resource: wsoListResource,
     params: [] as const,
@@ -75,6 +76,7 @@ function WSORecordsScreenContent() {
     data: records,
     isInitialLoading: isRecordsLoading,
     error: recordsError,
+    refresh: retryRecords,
   } = useMutableResource({
     resource: wsoRecordsResource,
     screen: "wso-records",
@@ -191,6 +193,7 @@ function WSORecordsScreenContent() {
         loading={filters.wso ? isRecordsLoading : isWSOLoading || remembered === null}
         subject="WSO records table"
         error={filters.wso ? recordsError : wsoListError}
+        onRetry={filters.wso ? retryRecords : retryWsoList}
         emptyMessage={`No ${filters.wso} records available for ${filters.gender} in the ${formatAgeGroupLabel(filters.ageGroup)} age group.`}
       />
 

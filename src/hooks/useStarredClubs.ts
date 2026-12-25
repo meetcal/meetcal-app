@@ -36,33 +36,49 @@ function persistStarredClubs(list: readonly string[]) {
   });
 }
 
+async function readStoredStars(): Promise<string | null> {
+  try {
+    return await AsyncStorage.getItem(STARRED_CLUBS_KEY);
+  } catch (error) {
+    console.error("Error loading starred clubs, trying once more:", error);
+    return AsyncStorage.getItem(STARRED_CLUBS_KEY);
+  }
+}
+
 export function useStarredClubs() {
   const [starredClubs, setStarredClubs] = useState<string[]>([]);
   const starredRef = useRef<string[]>([]);
   const loadedRef = useRef(false);
+  const loadingRef = useRef(false);
+  const mountedRef = useRef(false);
   const pendingRef = useRef(new Map<string, boolean>());
 
-  useEffect(() => {
-    let isCancelled = false;
-    const settle = (stored: string[]) => {
+  const load = useCallback(async () => {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
+    try {
+      const stored = parseStarredClubs(await readStoredStars());
       loadedRef.current = true;
       const pending = pendingRef.current;
       pendingRef.current = new Map();
       const merged = mergePendingStars(stored, pending);
       starredRef.current = merged;
       if (pending.size > 0) persistStarredClubs(merged);
-      if (!isCancelled) setStarredClubs(merged);
-    };
-    AsyncStorage.getItem(STARRED_CLUBS_KEY)
-      .then((stored) => settle(parseStarredClubs(stored)))
-      .catch((error) => {
-        console.error("Error loading starred clubs:", error);
-        settle([]);
-      });
-    return () => {
-      isCancelled = true;
-    };
+      if (mountedRef.current) setStarredClubs(merged);
+    } catch (error) {
+      console.error("Error loading starred clubs:", error);
+    } finally {
+      loadingRef.current = false;
+    }
   }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    void load();
+    return () => {
+      mountedRef.current = false;
+    };
+  }, [load]);
 
   const toggleStarredClub = useCallback((club: string): string[] => {
     const current = starredRef.current;
@@ -75,9 +91,10 @@ export function useStarredClubs() {
     } else {
       pendingRef.current.delete(club);
       pendingRef.current.set(club, starred);
+      void load();
     }
     return next;
-  }, []);
+  }, [load]);
 
   return { starredClubs, toggleStarredClub };
 }

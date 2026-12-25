@@ -62,6 +62,7 @@ function NewStandardsScreenContent() {
     data: allStandards,
     isInitialLoading,
     error: fetchError,
+    refresh: retry,
   } = useMutableResource({
     resource: standardsResource,
     screen: "new-standards",
@@ -135,6 +136,7 @@ function NewStandardsScreenContent() {
         loading={isInitialLoading}
         subject="standards table"
         error={fetchError}
+        onRetry={retry}
         emptyMessage="No standards found for the selected filters."
         renderRow={(record, index) => (
           <View

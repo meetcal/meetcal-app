@@ -69,6 +69,7 @@ function QualifyingTotalsScreenContent() {
     data: categories,
     isInitialLoading: areCategoriesLoading,
     error: categoriesError,
+    refresh: retryCategories,
   } = useMutableResource({
     resource: qualifyingTotalCategoriesResource,
     params: [] as const,
@@ -82,6 +83,7 @@ function QualifyingTotalsScreenContent() {
     data: totalsData,
     isInitialLoading: areTotalsLoading,
     error: totalsError,
+    refresh: retryTotals,
   } = useMutableResource({
     resource: qualifyingTotalsForEventResource,
     screen: "new-qualifying-totals",
@@ -207,6 +209,7 @@ function QualifyingTotalsScreenContent() {
         loading={isInitialLoading}
         subject="qualifying totals table"
         error={fetchError}
+        onRetry={filters.event ? retryTotals : retryCategories}
         renderRow={(record, index) => (
           <View
             style={[

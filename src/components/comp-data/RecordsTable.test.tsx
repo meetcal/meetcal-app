@@ -3,6 +3,7 @@ import { act, create } from "react-test-renderer";
 
 import { RecordsTable } from "./RecordsTable";
 
+jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
 jest.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
 jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => [false, jest.fn()] }));
 jest.mock("@/hooks/useAppColors", () => ({
@@ -20,6 +21,7 @@ function textOf(records: React.ComponentProps<typeof RecordsTable>["records"], u
         loading={false}
         subject="records table"
         error={null}
+        onRetry={jest.fn()}
         emptyMessage="No records"
       />,
     );

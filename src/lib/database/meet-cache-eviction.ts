@@ -99,7 +99,13 @@ export async function cleanupOldMeetData() {
 
   meets.sort(([, a], [, b]) => b.lastAccessed - a.lastAccessed);
 
-  const explicitlyDownloaded = await getExplicitlyDownloadedMeetIds();
+  let explicitlyDownloaded: Set<string>;
+  try {
+    explicitlyDownloaded = await getExplicitlyDownloadedMeetIds();
+  } catch (error) {
+    console.warn('Could not read which meets were downloaded; evicting none:', error);
+    return;
+  }
 
   let implicitKept = 0;
   const evicted: { meet: MeetName; lastAccessed: number }[] = [];

@@ -359,12 +359,32 @@ function isEventNotFound(error: unknown): boolean {
   return isRecord(error) && EVENT_NOT_FOUND_CODES.has(error.code);
 }
 
-async function calendarEventExists(eventId: string): Promise<boolean> {
+async function storedCalendarEvent(eventId: string): Promise<Calendar.Event | null> {
   try {
     const event = await Calendar.getEventAsync(eventId);
-    return Boolean(event?.id);
+    return event?.id ? event : null;
   } catch (error) {
-    if (isEventNotFound(error)) return false;
+    if (isEventNotFound(error)) return null;
+    throw error;
+  }
+}
+
+async function calendarRefusesChanges(calendarId: string): Promise<boolean> {
+  const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
+  return !calendars.some((calendar) => calendar.id === calendarId && calendar.allowsModifications);
+}
+
+async function updateEarlierEvent(
+  eventId: string,
+  eventInput: Awaited<ReturnType<typeof buildCalendarEventInput>>,
+): Promise<boolean> {
+  const earlier = await storedCalendarEvent(eventId);
+  if (earlier === null) return false;
+  try {
+    await Calendar.updateEventAsync(eventId, eventInput);
+    return true;
+  } catch (error) {
+    if (isEventNotFound(error) || (await calendarRefusesChanges(earlier.calendarId))) return false;
     throw error;
   }
 }
@@ -402,16 +422,7 @@ async function writeCalendarEvents(
       const eventInput = await buildCalendarEventInput(session);
       const key = calendarEventKey(session, calendarId);
       const existingId = eventIds[key] ?? defaultCalendarEventId(eventIds, session);
-      let updated = false;
-      if (existingId && (await calendarEventExists(existingId))) {
-        try {
-          await Calendar.updateEventAsync(existingId, eventInput);
-          updated = true;
-        } catch (updateError) {
-          console.warn("Calendar: could not update the earlier event; adding it again", updateError);
-        }
-      }
-      if (updated) {
+      if (existingId && (await updateEarlierEvent(existingId, eventInput))) {
         result.updated += 1;
       } else {
         eventIds[key] = await Calendar.createEventAsync(calendarId, eventInput);

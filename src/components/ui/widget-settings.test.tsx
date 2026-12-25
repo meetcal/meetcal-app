@@ -7,6 +7,7 @@ import { itemAt } from "@/test-support/checked-access";
 
 let mockSyncable = false;
 
+jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
 jest.mock("@/components/ui/SubscriptionGate", () => jest.requireActual("@/test-support/open-subscription-gate"));
 jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));

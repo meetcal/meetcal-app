@@ -60,6 +60,7 @@ const storedSettings: WidgetSettings = {
   intlRankings: { meet: "Worlds", ageCategory: "Senior", gender: "Men" },
 };
 
+jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
 jest.mock("@/components/ui/SubscriptionGate", () => ({
   SubscriptionGate: ({
     children,

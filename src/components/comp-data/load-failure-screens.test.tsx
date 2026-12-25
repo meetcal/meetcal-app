@@ -14,6 +14,7 @@ import WSORecordsScreen from "@/app/comp-data/wso-records";
 
 const RAW_ERROR = "TypeError: Network request failed";
 let mockIsOffline = false;
+const mockRefresh = jest.fn(async () => true);
 
 jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
@@ -25,7 +26,10 @@ jest.mock("react-native-safe-area-context", () => ({
 }));
 jest.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
 jest.mock("@/components/ui/SubscriptionGate", () => jest.requireActual("@/test-support/open-subscription-gate"));
-jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
+const mockButton = jest.fn((_props: { title: string; onPress: () => void }) => null);
+jest.mock("@/components/ui/Button", () => ({
+  Button: (props: { title: string; onPress: () => void }) => mockButton(props),
+}));
 jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/components/ui/FilterBar", () => ({ FilterBar: () => null }));
 jest.mock("@/components/ui/filters", () => ({ GenericFilterModal: () => null }));
@@ -51,7 +55,7 @@ jest.mock("@/hooks/useMutableResource", () => ({
     data: initialData,
     isInitialLoading: false,
     error: "TypeError: Network request failed",
-    refresh: jest.fn(),
+    refresh: mockRefresh,
   }),
 }));
 
@@ -82,6 +86,16 @@ describe.each<[string, React.ComponentType]>([
     const text = await shownText(Screen);
     expect(text).toContain(`Couldn't load the ${subject}`);
     expect(text).not.toContain(RAW_ERROR);
+  });
+
+  it("loads again when Retry is pressed", async () => {
+    mockIsOffline = false;
+    mockButton.mockClear();
+    mockRefresh.mockClear();
+    await shownText(Screen);
+    const retry = mockButton.mock.calls.map(([props]) => props).find(({ title }) => title === "Retry");
+    retry?.onPress();
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 
   it("names being offline as the reason when it is", async () => {
