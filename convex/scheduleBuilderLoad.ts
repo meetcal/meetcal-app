@@ -13,13 +13,13 @@ import { attempting, computing, runHandler } from './lib/effects';
 import { isAnotherEvent, type MeetStatus } from './lib/meetStatus';
 import { entriesTitle, knownEntries } from './scrapers/entries';
 import { fetchJson, requested } from './scrapers/lib/http';
+import { everyListedMeet } from './scrapers/listedMeets';
 import { canonicalEntriesUrl, entriesEventId, meetPageEventId, type Entry } from './scrapers/parse/entries';
 import { OutOfTime, runBudget } from './scrapers/lib/budget';
 import {
   isAdaptiveListing,
   parseAddress,
   parseDateRange,
-  readAllWidgetPages,
   readWidgetPage,
   transformMeets,
   WIDGET_PAGE_SIZE,
@@ -97,7 +97,7 @@ class StoredMeetMissing extends Data.TaggedError('StoredMeetMissing')<{ message:
 type Listing = Effect.Effect<WidgetRow[], Refusal>;
 
 const upcomingListing = (fromSport80: Sport80Read): Effect.Effect<Listing> =>
-  Effect.cached(fromSport80(requested((signal) => readAllWidgetPages((page) => fetchJson(widgetPageUrl('', page), { signal })))));
+  Effect.cached(fromSport80(everyListedMeet));
 
 const entriesUrlOf = Effect.fnUntraced(function* (link: Sport80Link, listing: Listing) {
   if (link.entriesUrl !== null) return link.entriesUrl;

@@ -171,6 +171,7 @@ import type * as scrapers_lib_wchDownload from "../scrapers/lib/wchDownload.js";
 import type * as scrapers_lib_wchLegacyWorkbook from "../scrapers/lib/wchLegacyWorkbook.js";
 import type * as scrapers_lib_xlsxRead from "../scrapers/lib/xlsxRead.js";
 import type * as scrapers_lifters from "../scrapers/lifters.js";
+import type * as scrapers_listedMeets from "../scrapers/listedMeets.js";
 import type * as scrapers_meets from "../scrapers/meets.js";
 import type * as scrapers_parse_bwlMasters from "../scrapers/parse/bwlMasters.js";
 import type * as scrapers_parse_bwlQualifyingTotals from "../scrapers/parse/bwlQualifyingTotals.js";
@@ -421,6 +422,7 @@ declare const fullApi: ApiFromModules<{
   "scrapers/lib/wchLegacyWorkbook": typeof scrapers_lib_wchLegacyWorkbook;
   "scrapers/lib/xlsxRead": typeof scrapers_lib_xlsxRead;
   "scrapers/lifters": typeof scrapers_lifters;
+  "scrapers/listedMeets": typeof scrapers_listedMeets;
   "scrapers/meets": typeof scrapers_meets;
   "scrapers/parse/bwlMasters": typeof scrapers_parse_bwlMasters;
   "scrapers/parse/bwlQualifyingTotals": typeof scrapers_parse_bwlQualifyingTotals;

@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+import { requested } from '../../convex/scrapers/lib/http';
 import { BACKFILL_ATTEMPTS, BACKFILL_RETRY_DELAY_MS } from '../../convex/scrapers/lib/backfill';
 import { itemAt } from '../../convex/lib/json';
 import { getFunctionName } from 'convex/server';
@@ -29,11 +31,18 @@ const mockApi = {
   athleteResults: jest.fn(async (_athleteId: string): Promise<Dict[]> => []),
 };
 
+const mockAnswer = <A>(answer: () => Promise<A>) => requested(answer);
+const mockEffects = {
+  rankingsTable: () => mockAnswer(() => mockApi.rankingsTable()),
+  rankings: (...asked: Parameters<typeof mockApi.rankings>) => mockAnswer(() => mockApi.rankings(...asked)),
+  athleteResults: (id: string) => Effect.tryPromise({ try: () => mockApi.athleteResults(id), catch: (error) => error }),
+};
+
 let mockClassItems: { text: string; value: number }[] = [];
 
 jest.mock('../../convex/scrapers/lib/sport80Api', () => ({
   ...jest.requireActual('../../convex/scrapers/lib/sport80Api'),
-  Sport80: { connect: jest.fn(async () => mockApi) },
+  Sport80: { connect: jest.fn(() => mockAnswer(async () => mockEffects)) },
 }));
 
 const rankingRow = (athleteId: string, extra: Dict = {}): Dict => ({
@@ -91,7 +100,7 @@ function fakeCtx(
       }
       mutations.push({ name, args });
       if (name === 'ingest:upsertLifters') return { inserted: 2, updated: 0, unchanged: 0, changedKeys: ['taylor johnson'] };
-      if (name === 'ingest:linkLifterResults') return { history: 1, fit: 0, unlinked: 0, changed: 1, stale: [] };
+      if (name === 'ingest:linkLifterResults') return { history: 1, fit: 0, unlinked: 0, changed: 1, stale: [] as string[] };
       if (name === 'ingest:queueLifterRelinks') return null;
       throw new Error(`unexpected mutation ${name}`);
     }),
@@ -234,7 +243,7 @@ describe('the nightly lifter links', () => {
   });
 
   it('links only names with no USAW result while Sport80 is down, queues the rest, and leaves the new USAW results for the next run', async () => {
-    jest.mocked(Sport80.connect).mockRejectedValueOnce(new Error('sport80: rankings page failed with 503'));
+    jest.mocked(Sport80.connect).mockReturnValueOnce(mockAnswer(() => Promise.reject(new Error('sport80: rankings page failed with 503'))));
     const { ctx, mutations } = fakeCtx({
       unlinked: [...unlinked, { nameKey: 'sara rubin', age: "Women's Masters (40-44) 64kg", date: '2025-03-26', federation: 'USAMW', storedAt: 1 }],
       queued: ['ann lee', 'max ray'],
@@ -256,10 +265,12 @@ describe('the nightly lifter links', () => {
   it("still links the USAW names when BWL's Sport80 site is down, and leaves only BWL's results for the next run", async () => {
     mockApi.rankings.mockResolvedValue([rankingRow('1')]);
     mockApi.athleteResults.mockImplementation(async (id: string) => (id === '1' ? [historyRow()] : []));
-    jest.mocked(Sport80.connect).mockImplementation(async (federation: string) => {
-      if (federation === 'BWL') throw new Error('sport80: bwl rankings page failed with 503');
-      return mockApi as never;
-    });
+    jest.mocked(Sport80.connect).mockImplementation((federation) =>
+      mockAnswer(async () => {
+        if (federation === 'BWL') throw new Error('sport80: bwl rankings page failed with 503');
+        return mockEffects as never;
+      }),
+    );
     const { ctx, mutations } = fakeCtx({
       unlinked: [{ nameKey: 'rhys jones', age: "Men's Senior 94Kg", date: '2026-10-18', federation: 'BWL', storedAt: 0 }, ...unlinked],
       lifters: [{ nameKey: 'taylor johnson', athleteIds: ['1'] }],
@@ -422,6 +433,82 @@ describe('the nightly lifter links', () => {
     expect(itemAt(mutations, 1).args.nameKeys).toEqual(queued.slice(NAMES_PER_LINK));
   });
 
+  it('lets the lifter batches being stored finish when one fails, starts no more, and leaves every new result for the next run', async () => {
+    const lifters = SIGHTINGS_PER_STORE * (SPORT80_CONCURRENCY + 3);
+    mockApi.rankings.mockResolvedValue(Array.from({ length: lifters }, (_, i) => rankingRow(String(i))));
+    const { ctx, completes } = fakeCtx({ unlinked, lifters: [{ nameKey: 'taylor johnson', athleteIds: ['1'] }] });
+    let started = 0;
+    let finished = 0;
+    ctx.runMutation.mockImplementation(async (ref: unknown) => {
+      expect(getFunctionName(ref as never)).toBe('ingest:upsertLifters');
+      started += 1;
+      if (started === 1) throw new Error('too many reads');
+      await new Promise((resolve) => setImmediate(resolve));
+      finished += 1;
+      return { inserted: 1, updated: 0, unchanged: 0, changedKeys: [] };
+    });
+    const failure = await handlerOf<{ dryRun?: boolean }, Dict>(run)(ctx, {}).catch((error: unknown) => error);
+    expect(describeFailure(failure).failedSources).toEqual(['rankings']);
+    expect(String(failure)).toContain('too many reads');
+    expect([started, finished]).toEqual([SPORT80_CONCURRENCY, SPORT80_CONCURRENCY - 1]);
+    expect(completes).toEqual([]);
+  });
+
+  it('still links the queued names when the rankings table cannot be read, and leaves the new results for the next run', async () => {
+    mockApi.rankingsTable.mockResolvedValueOnce({ filters: [] });
+    mockApi.athleteResults.mockResolvedValue([historyRow()]);
+    const { ctx, mutations, completes } = fakeCtx({ unlinked, queued: ['ann lee'], lifters: [{ nameKey: 'ann lee', athleteIds: ['3'] }] });
+    const failure = await handlerOf<{ dryRun?: boolean }, Dict>(run)(ctx, {}).catch((error: unknown) => error);
+    expect(mutations.map((m) => [m.name, (m.args.names as Dict[]).map((n) => n.nameKey)])).toEqual([['ingest:linkLifterResults', ['ann lee']]]);
+    expect(describeFailure(failure).failedSources).toEqual(['USAW rankings']);
+    expect(String(failure)).toContain('the rankings table has no weight class filter');
+    expect(completes).toEqual([]);
+  });
+
+  it('leaves the results of a class for the next run when none of its rows can be read', async () => {
+    mockApi.rankings.mockResolvedValue([{ unexpected: true }]);
+    const { ctx, mutations } = fakeCtx({ unlinked, lifters: [{ nameKey: 'taylor johnson', athleteIds: ['1'] }] });
+    const failure = await handlerOf<{ dryRun?: boolean }, Dict>(run)(ctx, {}).catch((error: unknown) => error);
+    expect(mutations).toEqual([]);
+    expect(describeFailure(failure).failedSources).toEqual(["rankings Open Men's 95kg (class 939)"]);
+    expect(String(failure)).toContain('none of 1 rows readable');
+  });
+
+  it('queues a name whose lifters changed while their histories were read, and fails naming it', async () => {
+    mockApi.athleteResults.mockResolvedValue([historyRow()]);
+    const { ctx } = fakeCtx({ queued: ['ann lee'], lifters: [{ nameKey: 'ann lee', athleteIds: ['3'] }] });
+    const requeued: unknown[] = [];
+    ctx.runMutation.mockImplementation(async (ref: unknown, args: Dict) => {
+      if (getFunctionName(ref as never) === 'ingest:queueLifterRelinks') requeued.push(args.nameKeys);
+      return { history: 0, fit: 0, unlinked: 0, changed: 0, stale: ['ann lee'] };
+    });
+    const failure = await handlerOf<{ dryRun?: boolean }, Dict>(run)(ctx, {}).catch((error: unknown) => error);
+    expect(requeued).toEqual([['ann lee']]);
+    expect(describeFailure(failure).failedSources).toEqual(['links of ann lee']);
+  });
+
+  it(`reads ${SPORT80_CONCURRENCY} classes and ${SPORT80_CONCURRENCY} histories at a time`, async () => {
+    const ids = Array.from({ length: SPORT80_CONCURRENCY * 2 }, (_, i) => i + 1);
+    const most = { rankings: 0, histories: 0 };
+    const oneMore = (kind: keyof typeof most) => {
+      let running = 0;
+      return async () => {
+        running += 1;
+        most[kind] = Math.max(most[kind], running);
+        await new Promise((resolve) => setImmediate(resolve));
+        running -= 1;
+        return [];
+      };
+    };
+    mockClassItems = ids.map((id) => ({ text: `Open Men's ${id}kg`, value: id }));
+    mockApi.rankings.mockImplementation(oneMore('rankings'));
+    mockApi.athleteResults.mockImplementation(oneMore('histories'));
+    const names = ids.map((id) => ({ ...itemAt(unlinked, 0), nameKey: `n${id}`, age: `Open Men's ${id}kg` }));
+    const { ctx } = fakeCtx({ unlinked: names, lifters: ids.map((id) => ({ nameKey: `n${id}`, athleteIds: [String(id)] })) });
+    await handlerOf<{ dryRun?: boolean }, Dict>(run)(ctx, {});
+    expect(most).toEqual({ rankings: SPORT80_CONCURRENCY, histories: SPORT80_CONCURRENCY });
+  });
+
   it('stores no lifter in a dry run, and asks for the links as a dry run', async () => {
     mockApi.rankings.mockResolvedValue([rankingRow('1')]);
     const { ctx, mutations } = fakeCtx({ unlinked, lifters: [{ nameKey: 'taylor johnson', athleteIds: ['1'] }] });
@@ -504,7 +591,7 @@ describe('the lifter backfill', () => {
       );
 
     function backfillClass863(ctx: ReturnType<typeof fakeCtx>['ctx'], fails: (start: string, end: string) => boolean | 'drop'): Promise<void> {
-      jest.mocked(Sport80.connect).mockImplementationOnce(async () => (await actual.Sport80.connect('USAW')) as never);
+      jest.mocked(Sport80.connect).mockImplementationOnce(() => actual.Sport80.connect('USAW'));
       jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
         const url = new URL(String(input));
         if (url.pathname === '/public/rankings/') return new Response('window.env = {"SERVICES_API_PUBLIC_KEY":"k","RANKINGS_DOMAIN_URL":"https://api.test"};');
@@ -629,6 +716,13 @@ describe('the lifter backfill', () => {
     expect(last.scheduled).toEqual([]);
     expect(String(failure)).toContain(`stopped after ${BACKFILL_ATTEMPTS} attempts: Convex is restarting`);
     expect(String(failure)).toContain(`with these arguments:\n${JSON.stringify(args)}`);
+  });
+
+  it('tries again a minute later after a throw it did not expect, too', async () => {
+    const { ctx, scheduled } = fakeCtx();
+    ctx.runQuery.mockResolvedValue({ names: null, done: true } as never);
+    await handlerOf<Dict, void>(backfill)(ctx, { stage: 'link', after: '' });
+    expect(scheduled).toEqual([{ name: 'scrapers/lifters:backfill', args: { stage: 'link', after: '', attempt: 2 }, delay: BACKFILL_RETRY_DELAY_MS }]);
   });
 
   it('fails at the end naming the failures the stages carried', async () => {

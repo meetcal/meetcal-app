@@ -1,3 +1,8 @@
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+
+import { settledWithin } from '@/lib/api/network-policy';
+
 export const PREMIUM_QUERY_FUNCTIONS: ReadonlySet<string> = new Set([
   'reference:records',
   'reference:recordCategories',
@@ -76,9 +81,12 @@ export function resetAccessPassSourceForTests(): void {
   sourceDecision = openDecision();
 }
 
-export function readerHasNoEntitlement(): boolean {
-  return source === null || serverRefusedPass;
-}
+class PassMissing extends Data.TaggedError('PassMissing')<{ message: string; entitled: boolean }> {}
+
+const passMissing = Effect.suspend(() => {
+  const entitled = source !== null && !serverRefusedPass;
+  return Effect.fail(new PassMissing({ message: entitled ? 'no access pass arrived in time' : 'the reader has no subscription', entitled }));
+});
 
 export function awaitsAccessPassSource(): boolean {
   return !sourceDecision.made;
@@ -133,80 +141,77 @@ export function isPremiumCall(fn: string, args: Record<string, unknown> = {}): b
   return fn !== 'results:search' || (args.startDate !== undefined && args.endDate !== undefined);
 }
 
+function keepPass(pass: AccessPass | null): void {
+  if (pass === null) {
+    skipUntil = Date.now() + ACCESS_PASS_RETRY_AFTER_MS;
+    return;
+  }
+  held = { pass: pass.pass, until: Math.max(pass.rotatesAt, Date.now() + ACCESS_PASS_MIN_HOLD_MS) };
+  keepStored((target) => target.write(pass));
+}
+
+const fetchedFrom = (from: PassSource): Effect.Effect<AccessPass | null> =>
+  Effect.tryPromise(async () => await from()).pipe(
+    Effect.map((pass) => ({ pass, refused: pass === null })),
+    Effect.catch(() => Effect.succeed({ pass: null, refused: false })),
+    Effect.map(({ pass, refused }) => {
+      if (source === from) {
+        serverRefusedPass = refused;
+        keepPass(pass);
+      }
+      return pass;
+    }),
+  );
+
 function fetchPass(from: PassSource): { startedAt: number; done: Promise<AccessPass | null> } {
   if (fetching?.from === from) return fetching;
   const startedAt = Date.now();
   serverRefusedPass = false;
-  const done = from()
-    .then(
-      (pass) => ({ pass, refused: pass === null }),
-      () => ({ pass: null, refused: false }),
-    )
-    .then(({ pass, refused }) => {
-      if (source === from) {
-        serverRefusedPass = refused;
-        if (pass) {
-          held = { pass: pass.pass, until: Math.max(pass.rotatesAt, Date.now() + ACCESS_PASS_MIN_HOLD_MS) };
-          keepStored((target) => target.write(pass));
-        } else {
-          skipUntil = Date.now() + ACCESS_PASS_RETRY_AFTER_MS;
-        }
-      }
-      if (fetching?.done === done) fetching = null;
-      return pass;
-    });
+  const done = Effect.runPromise(
+    fetchedFrom(from).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          if (fetching?.done === done) fetching = null;
+        }),
+      ),
+    ),
+  );
   fetching = { from, startedAt, done };
   return fetching;
 }
 
-async function until<T>(done: Promise<T>, deadline: number): Promise<T | null> {
-  const wait = deadline - Date.now();
-  if (wait <= 0) return null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), wait);
-  });
-  try {
-    return await Promise.race([done, timeout]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
+type PassRequest = { refused?: string; retry?: boolean };
 
-export async function accessPassFor(
-  fn: string,
-  args: Record<string, unknown> = {},
-  { refused, retry = false }: { refused?: string; retry?: boolean } = {},
-): Promise<string | undefined> {
-  if (!isPremiumCall(fn, args)) return undefined;
-  if (!sourceDecision.made && !retry) await until(sourceDecision.settled, Date.now() + ACCESS_PASS_READY_TIMEOUT_MS);
+export const accessPass = Effect.fnUntraced(function* ({ refused, retry = false }: PassRequest = {}) {
+  if (!sourceDecision.made && !retry) yield* settledWithin(() => sourceDecision.settled, ACCESS_PASS_READY_TIMEOUT_MS);
   const from = source;
-  if (!from) return undefined;
-  if (restoring) {
-    await until(restoring, Date.now() + ACCESS_PASS_RESTORE_TIMEOUT_MS);
-    if (source !== from) return undefined;
+  if (!from) return yield* passMissing;
+  const restore = restoring;
+  if (restore) {
+    yield* settledWithin(() => restore, ACCESS_PASS_RESTORE_TIMEOUT_MS);
+    if (source !== from) return yield* passMissing;
   }
   if (retry && refused !== undefined && held?.pass === refused) {
     held = null;
     keepStored((target) => target.forget());
   }
   if (held && (Date.now() < held.until || (retry && held.pass !== refused))) return held.pass;
-  if (!retry && Date.now() < skipUntil) return held?.pass;
+  if (!retry && Date.now() < skipUntil) return held?.pass ?? (yield* passMissing);
   if (readyTime === null) {
-    const ready = await until(readyAt, Date.now() + ACCESS_PASS_READY_TIMEOUT_MS);
-    if (source !== from) return undefined;
-    if (ready === null) return held?.pass;
+    const ready = yield* settledWithin(() => readyAt, ACCESS_PASS_READY_TIMEOUT_MS);
+    if (source !== from) return yield* passMissing;
+    if (ready === null) return held?.pass ?? (yield* passMissing);
   }
   const { startedAt, done } = fetchPass(from);
   const isLastChance = retry && refused === undefined;
   const deadline = isLastChance
     ? Date.now() + ACCESS_PASS_LAST_WAIT_MS
     : (retry ? Date.now() : startedAt) + ACCESS_PASS_TIMEOUT_MS;
-  const pass = await until(done, deadline);
-  if (source !== from) return undefined;
-  return pass?.pass ?? held?.pass;
-}
+  const pass = yield* settledWithin(() => done, deadline - Date.now());
+  if (source !== from) return yield* passMissing;
+  return pass?.pass ?? held?.pass ?? (yield* passMissing);
+});
 
 export function prefetchAccessPass(): void {
-  void accessPassFor('reference:records');
+  void Effect.runPromise(Effect.ignore(accessPass()));
 }
