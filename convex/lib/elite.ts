@@ -164,8 +164,8 @@ export const isLinkedMemberOrNull = (value: unknown): value is { member: EliteMe
 const mayBeOnePerson = (a: EliteMember, b: EliteMember) =>
   a.gender === b.gender && a.birthYear !== null && b.birthYear !== null && Math.abs(a.birthYear - b.birthYear) <= 1;
 
-export function withoutLotNumberRepeats(namesakes: readonly LinkedMember[]): LinkedMember[] {
-  const linked = namesakes.filter(({ lifter }) => lifter !== null);
+export function withoutLotNumberRepeats(namesakes: readonly LinkedMember[], soleLifter: string | null): LinkedMember[] {
+  const linked = namesakes.filter(({ lifter }) => lifter !== null && (soleLifter === null || lifter === soleLifter));
   return namesakes.filter(({ lifter, member }) => lifter !== null || !linked.some((other) => mayBeOnePerson(member, other.member)));
 }
 

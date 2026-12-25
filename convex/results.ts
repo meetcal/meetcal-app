@@ -277,11 +277,10 @@ export const wsoElite = action({
     const looked = await mapLimited(chunks([...memberIds], ELITE_MEMBER_BATCH), ELITE_CONCURRENCY, async (ids) =>
       parsedAs(await ctx.runQuery(internal.results.eliteMembers, { memberIds: ids }), isListOf(isPairOf(isString, isLinkedMemberOrNull)), 'a batch of members'),
     );
-    const registered: LinkedMember[] = looked
+    const members: LinkedMember[] = looked
       .flat()
       .flatMap(([memberKey, linked]) => (linked === null || !isMemberOf(linked.member, wso) ? [] : [{ memberKey, ...linked }]));
-    const membersByKey = new Map([...groupBy(registered, ({ member }) => normalizeName(member.name))].map(([key, namesakes]) => [key, withoutLotNumberRepeats(namesakes)]));
-    const members = [...membersByKey.values()].flat();
+    const membersByKey = groupBy(members, ({ member }) => normalizeName(member.name));
 
     const [standards, read] = await Promise.all([
       ctx.runQuery(internal.results.eliteStandards, {}),
@@ -291,7 +290,7 @@ export const wsoElite = action({
     ]);
     const results: (MemberResult & { memberKey: string })[] = [];
     for (const [key, { sole, linked, rows }] of read.flat()) {
-      const named = membersByKey.get(key) ?? [];
+      const named = withoutLotNumberRepeats(membersByKey.get(key) ?? [], sole);
       for (const compact of rows) {
         const row = fromCompactRow(readCompactRow(compact));
         const owner = ownerOfResult(named, row, sole, linked);

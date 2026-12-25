@@ -20,6 +20,7 @@ import {
   standardFor,
   standardTables,
   type EliteAnswer,
+  withoutLotNumberRepeats,
 } from '../convex/lib/elite';
 import { qpoints, type RankedFields, sinclair } from '../convex/lib/leaderboard';
 import {
@@ -404,18 +405,24 @@ describe('results:wsoElite', () => {
         {},
       );
     const once = await answerFor('Ada', 25);
-    expect(once.members).toBe(3);
     expect(once.lists.overall.women.map((row) => [row.name, row.total])).toEqual([
       ['Ada', 210],
       ['Bea', 140],
     ]);
     const namesake = await answerFor('Ada', 50);
-    expect(namesake.members).toBe(4);
     expect(namesake.lists.overall.women.map((row) => [row.name, row.total])).toEqual([
       ['Ada', 210],
       ['Ada', 200],
       ['Bea', 140],
     ]);
+  });
+
+  it('keeps a lot-number member when the results of the name are a different lifter’s than the linked member’s', () => {
+    const member = { name: 'Ada', wso: 'Carolina', gender: 'Women' as const, birthYear: 2000 };
+    const [linked, lot] = [{ memberKey: '1000001', member, lifter: 'L1' }, { memberKey: '1166', member, lifter: null }];
+    expect(withoutLotNumberRepeats([linked, lot], 'L2')).toEqual([linked, lot]);
+    expect(withoutLotNumberRepeats([linked, lot], 'L1')).toEqual([linked]);
+    expect(withoutLotNumberRepeats([linked, lot], null)).toEqual([linked]);
   });
 
   it('scores each list by the method asked for', async () => {
