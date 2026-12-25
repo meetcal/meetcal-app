@@ -3,28 +3,18 @@ use crate::shared::{
     address::{HistoryEntry, chosen, query_param, use_page_address},
     filter_row::Filter,
     filters::sort_orders,
-    format::WeightClass,
     loading::{Load, load_query, select_response, table_response},
-    models::RecordLifts,
     reference_table::{ReferenceTable, filters_cleared},
     ui::{DataPage, FilterSelect, RecordLiftCells},
 };
 use crate::utils::api::{queries, query_with};
 use leptos::prelude::*;
-use serde::{Deserialize, Serialize};
+use meetcal_wire::answers::WsoRecord;
+use serde::Serialize;
 
 #[derive(Clone, Serialize)]
 struct WsoRecordsQuery {
     wso: String,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-struct WsoRecord {
-    age_category: String,
-    gender: String,
-    weight_class: WeightClass,
-    #[serde(flatten)]
-    lifts: RecordLifts,
 }
 
 const FILTERS: &[Filter<WsoRecord>] = &[
@@ -66,15 +56,11 @@ pub fn WsoRecords() -> impl IntoView {
     let page = use_page_address(catalog::WSO_RECORDS);
     let wso = query_param("wso");
 
-    let organizations = load_query::<Vec<String>>(queries::WSO_LIST);
+    let organizations = load_query(queries::WSO_LIST);
     let records = Load::new(
         move || chosen(wso.get()),
         |selected_wso| async move {
-            query_with::<Vec<WsoRecord>, _>(
-                queries::WSO_RECORDS,
-                &WsoRecordsQuery { wso: selected_wso },
-            )
-            .await
+            query_with(queries::WSO_RECORDS, &WsoRecordsQuery { wso: selected_wso }).await
         },
     );
 
@@ -113,28 +99,6 @@ pub fn WsoRecords() -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::api::{queries, wire, wire_fixture};
-
-    #[test]
-    fn wso_records_read_the_servers_answer() {
-        let answers: Vec<Vec<WsoRecord>> =
-            wire::read(queries::WSO_RECORDS, wire_fixture!("reference.wsoRecords"));
-        let lifts: Vec<_> = answers
-            .iter()
-            .flatten()
-            .map(|row| {
-                (
-                    row.lifts.snatch_record,
-                    row.lifts.cj_record,
-                    row.lifts.total_by.is_some(),
-                )
-            })
-            .collect();
-        assert_eq!(
-            lifts,
-            [(Some(95.0), Some(118.0), true), (Some(100.0), None, false)]
-        );
-    }
 
     #[test]
     fn wso_query_names_the_organization() {

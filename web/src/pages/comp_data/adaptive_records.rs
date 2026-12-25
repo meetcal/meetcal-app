@@ -3,26 +3,19 @@ use crate::shared::{
     address::{HistoryEntry, query_param, use_page_address},
     filter_row::Filter,
     filters::sort_orders,
-    format::{GENDERS, WeightClass, reference_value},
+    format::{GENDERS, recorded_or_dash},
     loading::{Load, table_response},
     reference_table::{ReferenceTable, filters_cleared},
     ui::{ChoiceSelect, DataPage, SelectOptions},
 };
 use crate::utils::api::{queries, query_with};
 use leptos::prelude::*;
-use serde::{Deserialize, Serialize};
+use meetcal_wire::answers::AdaptiveRecord;
+use serde::Serialize;
 
 #[derive(Clone, Serialize)]
 struct AdaptiveQuery {
     gender: String,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-struct AdaptiveRecord {
-    weight_class: WeightClass,
-    snatch: f64,
-    cj: f64,
-    total: f64,
 }
 
 const FILTERS: &[Filter<AdaptiveRecord>] = &[Filter::weight_class(|row| &row.weight_class)];
@@ -41,9 +34,9 @@ fn record_row(record: &AdaptiveRecord) -> AnyView {
     view! {
         <tr>
             <td>{record.weight_class.to_string()}</td>
-            <td>{reference_value(record.snatch)}</td>
-            <td>{reference_value(record.cj)}</td>
-            <td>{reference_value(record.total)}</td>
+            <td>{recorded_or_dash(record.snatch)}</td>
+            <td>{recorded_or_dash(record.cj)}</td>
+            <td>{recorded_or_dash(record.total)}</td>
         </tr>
     }
     .into_any()
@@ -69,13 +62,7 @@ pub fn AdaptiveRecords() -> impl IntoView {
     });
     let records = Load::new(
         move || Some(gender.get()),
-        |gender| async move {
-            query_with::<Vec<AdaptiveRecord>, _>(
-                queries::ADAPTIVE_RECORDS,
-                &AdaptiveQuery { gender },
-            )
-            .await
-        },
+        |gender| async move { query_with(queries::ADAPTIVE_RECORDS, &AdaptiveQuery { gender }).await },
     );
 
     view! {
@@ -108,17 +95,6 @@ pub fn AdaptiveRecords() -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::api::{queries, wire, wire_fixture};
-
-    #[test]
-    fn adaptive_records_read_the_servers_answer() {
-        let answers: Vec<Vec<AdaptiveRecord>> = wire::read(
-            queries::ADAPTIVE_RECORDS,
-            wire_fixture!("reference.adaptiveRecords"),
-        );
-        let totals: Vec<_> = answers.iter().flatten().map(|row| row.total).collect();
-        assert_eq!(totals, [200.0]);
-    }
 
     #[test]
     fn the_address_gender_is_shown_only_when_the_page_offers_it() {

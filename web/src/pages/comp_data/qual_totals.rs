@@ -3,24 +3,14 @@ use crate::shared::{
     address::use_page_address,
     filter_row::Filter,
     filters::sort_orders,
-    format::WeightClass,
-    loading::{Load, load_query, table_response},
-    narrowed::{Category, Narrowing, narrowed_choices, narrowing_row},
+    loading::{Load, table_response},
+    narrowed::{Narrowing, load_categories, narrowed_choices, narrowing_row},
     reference_table::ReferenceTable,
     ui::DataPage,
 };
 use crate::utils::api::{queries, query_with};
 use leptos::prelude::*;
-use serde::Deserialize;
-
-#[derive(Clone, Debug, Deserialize)]
-struct QualifyingTotal {
-    qualifying_total: f64,
-    event_name: String,
-    gender: String,
-    age_category: String,
-    weight_class: WeightClass,
-}
+use meetcal_wire::answers::QualifyingTotal;
 
 const FILTERS: &[Filter<QualifyingTotal>] = &[Filter::weight_class(|row| &row.weight_class)];
 
@@ -52,16 +42,12 @@ fn total_row(total: &QualifyingTotal) -> AnyView {
 #[component]
 pub fn QualifyingTotals() -> impl IntoView {
     let page = use_page_address(catalog::QUALIFYING_TOTALS);
-    let categories = load_query::<Vec<Category>>(queries::QUALIFYING_TOTAL_CATEGORIES);
+    let categories = load_categories(queries::QUALIFYING_TOTAL_CATEGORIES);
     let chosen = narrowed_choices(NARROWING, categories);
     let totals = Load::new(
         move || Some(chosen.get()),
         |chosen| async move {
-            query_with::<Vec<QualifyingTotal>, _>(
-                queries::QUALIFYING_TOTALS,
-                &NARROWING.arguments(&chosen),
-            )
-            .await
+            query_with(queries::QUALIFYING_TOTALS, &NARROWING.arguments(&chosen)).await
         },
     );
 
@@ -75,25 +61,5 @@ pub fn QualifyingTotals() -> impl IntoView {
                 .into_any()
             })}
         </DataPage>
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::utils::api::{queries, wire, wire_fixture};
-
-    #[test]
-    fn qualifying_totals_read_the_servers_answer() {
-        let answers: Vec<Vec<QualifyingTotal>> = wire::read(
-            queries::QUALIFYING_TOTALS,
-            wire_fixture!("reference.qualifyingTotals"),
-        );
-        let totals: Vec<_> = answers
-            .iter()
-            .flatten()
-            .map(|row| row.qualifying_total)
-            .collect();
-        assert_eq!(totals, [170.0, 260.0]);
     }
 }

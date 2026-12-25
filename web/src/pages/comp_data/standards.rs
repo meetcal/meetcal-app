@@ -2,23 +2,14 @@ use crate::routes::catalog;
 use crate::shared::{
     filter_row::Filter,
     filters::sort_orders,
-    format::{WeightClass, reference_value},
+    format::recorded_or_dash,
     loading::{load_query, table_response},
     reference_table::ReferenceTable,
     ui::DataPage,
 };
 use crate::utils::api::queries;
 use leptos::prelude::*;
-use serde::Deserialize;
-
-#[derive(Clone, Debug, Deserialize)]
-struct Standard {
-    age_category: String,
-    gender: String,
-    standard_a: f64,
-    standard_b: f64,
-    weight_class: WeightClass,
-}
+use meetcal_wire::answers::Standard;
 
 const FILTERS: &[Filter<Standard>] = &[
     Filter::gender(|row| &row.gender),
@@ -41,8 +32,8 @@ fn standard_row(standard: &Standard) -> AnyView {
             <td>{standard.gender.clone()}</td>
             <td>{standard.age_category.clone()}</td>
             <td>{standard.weight_class.to_string()}</td>
-            <td>{reference_value(standard.standard_a)}</td>
-            <td>{reference_value(standard.standard_b)}</td>
+            <td>{recorded_or_dash(standard.standard_a)}</td>
+            <td>{recorded_or_dash(standard.standard_b)}</td>
         </tr>
     }
     .into_any()
@@ -50,7 +41,7 @@ fn standard_row(standard: &Standard) -> AnyView {
 
 #[component]
 pub fn Standards() -> impl IntoView {
-    let standards = load_query::<Vec<Standard>>(queries::STANDARDS);
+    let standards = load_query(queries::STANDARDS);
 
     view! {
         <DataPage
@@ -63,19 +54,5 @@ pub fn Standards() -> impl IntoView {
                 .into_any()
             })}
         </DataPage>
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::utils::api::{queries, wire, wire_fixture};
-
-    #[test]
-    fn standards_read_the_servers_answer() {
-        let answers: Vec<Vec<Standard>> =
-            wire::read(queries::STANDARDS, wire_fixture!("reference.standards"));
-        let a: Vec<_> = answers.iter().flatten().map(|row| row.standard_a).collect();
-        assert_eq!(a, [210.0, 300.0]);
     }
 }

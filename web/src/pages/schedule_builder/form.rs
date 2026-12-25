@@ -4,7 +4,7 @@ use super::models::{
     MAX_PLATFORM_NAME_LENGTH, MAX_SESSIONS_PER_DAY, OptionsForm, SESSION_MINUTES,
     new_platform_name,
 };
-use crate::shared::format::format_us_date;
+use crate::shared::format::us_date;
 use crate::utils::api::{Grouping, SessionOrder};
 use leptos::prelude::*;
 
@@ -82,7 +82,7 @@ pub(crate) fn OptionsPanel(
                                         form.days.get(index).map(|day| day.date.clone())
                                     })
                                     .unwrap_or_default();
-                                let shown = format_us_date(&date);
+                                let shown = us_date(&date);
                                 view! {
                                     <div class="builder-day">
                                         <label class="builder-check">

@@ -1,4 +1,5 @@
 use super::*;
+use meetcal_wire::envelope::sent_or_null;
 use serde::Deserialize;
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -195,10 +196,7 @@ mod tests {
 
     #[test]
     fn a_meets_defaults_read_the_servers_answers() {
-        let answers = wire::read_function::<Defaults>(
-            BUILDER_DEFAULTS,
-            wire_fixture!("scheduleBuilder.defaults"),
-        );
+        let answers = wire::fixture("scheduleBuilder:defaults").read_values::<Defaults>();
         let shapes = answers
             .iter()
             .map(|defaults| {
@@ -217,10 +215,9 @@ mod tests {
 
     #[test]
     fn a_built_schedule_reads_the_servers_answers() {
-        let answers = wire::read_function::<BuiltSchedule>(
-            BUILDER_PREVIEW,
-            wire_fixture!("scheduleBuilder.preview"),
-        );
+        let answers = wire::fixture("scheduleBuilder:preview")
+            .sometimes_omitting(&["changes", "locked", "lockedPlatforms", "withdrawn"])
+            .read_values::<BuiltSchedule>();
         let [published, unpublished] = answers.as_slice() else {
             panic!("two schedules are recorded");
         };
@@ -263,10 +260,9 @@ mod tests {
 
     #[test]
     fn drafts_read_the_servers_answers() {
-        let answers = wire::read_function::<Option<SavedDraft>>(
-            BUILDER_DRAFT,
-            wire_fixture!("scheduleBuilder.draft"),
-        );
+        let answers = wire::fixture("scheduleBuilder:draft")
+            .sometimes_omitting(&["fromSession", "fromPlatform", "occurrence"])
+            .read_values::<Option<SavedDraft>>();
         let bases = answers
             .iter()
             .map(|draft| draft.as_ref().map(|draft| draft.work.basis.base))
@@ -279,19 +275,14 @@ mod tests {
                 None
             ]
         );
-        let listed = wire::read_function::<Vec<DraftSummary>>(
-            BUILDER_DRAFTS,
-            wire_fixture!("scheduleBuilder.drafts"),
-        );
+        let listed = wire::fixture("scheduleBuilder:drafts").read_values::<Vec<DraftSummary>>();
         assert_eq!(listed[0].len(), 2);
     }
 
     #[test]
     fn publishing_reads_the_servers_answers() {
-        let listed = wire::read_function::<Publications>(
-            SCHEDULE_PUBLICATIONS,
-            wire_fixture!("schedulePublications.publications"),
-        );
+        let listed =
+            wire::fixture("schedulePublications:publications").read_values::<Publications>();
         let statuses = listed
             .iter()
             .map(|answer| {
@@ -309,10 +300,8 @@ mod tests {
                 (true, Vec::new())
             ]
         );
-        let published = wire::read_function::<PublishOutcome>(
-            SCHEDULE_PUBLISH,
-            wire_fixture!("schedulePublications.publish"),
-        );
+        let published =
+            wire::fixture("schedulePublications:publish").read_values::<PublishOutcome>();
         let outcomes = published
             .iter()
             .map(|outcome| (outcome.status, outcome.version.as_deref()))
@@ -328,10 +317,7 @@ mod tests {
 
     #[test]
     fn exported_files_read_the_servers_answers() {
-        let files = wire::read_function::<ExportFile>(
-            BUILDER_EXPORT,
-            wire_fixture!("scheduleBuilder.exportFile"),
-        );
+        let files = wire::fixture("scheduleBuilder:exportFile").read_values::<ExportFile>();
         let starts = files
             .iter()
             .map(|file| {

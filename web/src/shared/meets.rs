@@ -1,18 +1,16 @@
 use std::collections::HashSet;
 
-use super::{
-    loading::Load,
-    models::{Meet, UpcomingMeetsQuery},
-};
+use super::{loading::Load, models::UpcomingMeetsQuery};
 use crate::utils::api::{queries, query, query_with};
+use meetcal_wire::answers::Meet;
 
 pub(crate) fn load_meet_catalog() -> Load<(), Vec<Meet>> {
     Load::new(
         || Some(()),
         |()| async {
             let (upcoming, completed) = futures::future::try_join(
-                query_with::<Vec<Meet>, _>(queries::UPCOMING_MEETS, &UpcomingMeetsQuery::current()),
-                query::<Vec<Meet>>(queries::COMPLETED_MEETS),
+                query_with(queries::UPCOMING_MEETS, &UpcomingMeetsQuery::current()),
+                query(queries::COMPLETED_MEETS),
             )
             .await?;
             Ok(meet_catalog(&upcoming, &completed))
@@ -45,16 +43,7 @@ mod tests {
         Meet {
             name: name.to_owned(),
             start_date: start_date.to_owned(),
-            end_date: start_date.to_owned(),
-            time_zone: "America/Los_Angeles".to_owned(),
-            venue_city: String::new(),
-            venue_name: String::new(),
-            venue_state: String::new(),
-            venue_street: String::new(),
-            venue_zip: String::new(),
-            status: "Published".to_owned(),
-            venue_map_pdf_url: None,
-            venue_map_apple_url: None,
+            ..Meet::default()
         }
     }
 
