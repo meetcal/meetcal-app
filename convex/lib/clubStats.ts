@@ -18,6 +18,7 @@ import { compareBytes, compareCollated } from './sort';
 import { TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetReads';
 import { isShownByDefault } from './federations';
 import { groupBy } from './groupBy';
+import { mapInBatches } from './concurrency';
 
 export type StatsRow = {
   key: string;
@@ -90,7 +91,7 @@ async function statsEntries(ctx: QueryCtx, meet: string): Promise<StatsEntry[]> 
 }
 
 async function liftersOfEntries(ctx: QueryCtx, athletes: readonly Doc<'athletes'>[]): Promise<Map<Id<'athletes'>, string>> {
-  const lifters = await Promise.all(athletes.map(async (athlete) => [athlete._id, athlete.memberId ? await lifterOfEntry(ctx, athlete) : null] as const));
+  const lifters = await mapInBatches(athletes, TIMELINE_READ_BATCH, async (athlete) => [athlete._id, athlete.memberId ? await lifterOfEntry(ctx, athlete) : null] as const);
   return new Map(lifters.flatMap(([id, lifter]) => (lifter === null ? [] : [[id, lifter] as const])));
 }
 

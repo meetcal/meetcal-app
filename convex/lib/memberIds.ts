@@ -1,5 +1,3 @@
-import { normalizeName } from './names';
-
 export const PLACEHOLDER_MEMBER_ID_PREFIX = 'noid:';
 
 export function placeholderMemberId(name: string): string {
@@ -15,18 +13,22 @@ export const ONE_OFF_MEMBER_ID = /^[1-9]\d{8}$/;
 
 const SHORTEST_CURRENT_MEMBERSHIP = 6;
 
+const NAME_PARTICLES: ReadonlySet<string> = new Set(['al', 'da', 'de', 'del', 'der', 'di', 'dos', 'du', 'el', 'ii', 'iii', 'iv', 'jr', 'la', 'le', 'los', 'san', 'sr', 'st', 'van', 'von']);
+
 const wordsOf = (name: string) =>
   name
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
     .toLowerCase()
     .split(/[^\p{L}]+/u)
-    .filter((word) => word.length > 1);
+    .filter(Boolean);
+
+const isTelling = (word: string) => word.length > 1 && !NAME_PARTICLES.has(word);
 
 export function memberIdNamesLifter(entry: { memberId: string; name: string }, lifterNameKeys: Iterable<string>): boolean {
-  const nameKeys = [...lifterNameKeys];
-  if (nameKeys.includes(normalizeName(entry.name))) return true;
+  const entered = wordsOf(entry.name);
+  const known = [...lifterNameKeys].map(wordsOf);
+  if (entered.length > 0 && known.some((words) => words.join(' ') === entered.join(' '))) return true;
   if (entry.memberId.length < SHORTEST_CURRENT_MEMBERSHIP) return false;
-  const entered = new Set(wordsOf(entry.name));
-  return nameKeys.some((nameKey) => wordsOf(nameKey).some((word) => entered.has(word)));
+  return known.some((words) => words.some((word) => isTelling(word) && entered.includes(word)));
 }
