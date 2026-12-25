@@ -53,13 +53,22 @@ import { useScheduleTimedSessions } from '@/hooks/saved-sessions/useScheduleTime
 
 export type { SavedSession } from '@/lib/saved-sessions-store';
 
+const NO_SESSIONS: SavedSession[] = [];
+
+function clearWidgetAndReindex(): void {
+  clearSavedWidget();
+  void reindexAppEntities();
+}
+
 export function useSavedSessions() {
   const { user, isLoaded: isClerkLoaded } = useUser();
   const { getToken } = useAuth();
-  const { selectedMeet } = useSelectedMeet();
+  const { selectedMeet, isLoading: isLoadingMeets, isResolvingStoredMeet } = useSelectedMeet();
   const { isSubscribed, confirmedEntitlement } = useSubscription();
-  const [storedSessions, setSavedSessions] = useState<SavedSession[]>([]);
-  const savedSessions = useScheduleTimedSessions(storedSessions, selectedMeet);
+  const [storedSessions, setSavedSessions] = useState<SavedSession[] | null>(null);
+  const savedSessions = useScheduleTimedSessions(storedSessions ?? NO_SESSIONS, selectedMeet);
+  const isMeetSettled = selectedMeet !== null || !(isLoadingMeets || isResolvingStoredMeet);
+  const canSyncWidget = storedSessions !== null && isMeetSettled;
   const [isLoading, setIsLoading] = useState(true);
   const clerkUserId = user?.id;
   const { storageUserId, hasResolvedUser, isSignedOut } = useStorageUser(clerkUserId, Boolean(isClerkLoaded));
@@ -99,7 +108,7 @@ export function useSavedSessions() {
         if (activeUserIdRef.current !== userId) return;
         setSavedSessions([]);
         pendingWriteCountRef.current = 0;
-        clearSavedWidget();
+        clearWidgetAndReindex();
         clearSavedSessionsCache(store.cache);
       }),
     [store],
@@ -112,11 +121,12 @@ export function useSavedSessions() {
     setAuthExpired(false);
     setSyncFailed(false);
     pendingWriteCountRef.current = 0;
-    clearSavedWidget();
+    clearWidgetAndReindex();
     clearSavedSessionsCache(store.cache);
   }, [hasResolvedUser, activeUserId, store]);
 
   useEffect(() => {
+    if (!canSyncWidget) return;
     if (!selectedMeet) {
       syncSavedWidget(null, savedSessions);
       void reindexAppEntities();
@@ -146,7 +156,7 @@ export function useSavedSessions() {
     return () => {
       cancelled = true;
     };
-  }, [selectedMeet, savedSessions]);
+  }, [canSyncWidget, selectedMeet, savedSessions]);
 
   const commitSessions = useCallback(
     (nextSessions: SavedSession[]) => commitStoredSessions(store, activeUserId, nextSessions),
