@@ -16,8 +16,7 @@ const OWNED_NAMES = [
   },
   {
     kind: 'import',
-    names: ['default', '*'],
-    source: 'react-native/Libraries/Modal/Modal',
+    source: 'react-native/Libraries/Modal/*',
     in: 'src/',
     owners: ['src/components/ui/AppModal.tsx'],
     instead: RENDER_APP_MODAL,
@@ -42,9 +41,14 @@ const importedName = (specifier) => {
 
 const memberName = (node) => (node.computed && node.property.type !== 'Literal' ? undefined : nameOf(node.property));
 
+const comesFrom = (row, source) => {
+  if (row.source === undefined) return true;
+  return row.source.endsWith('/*') ? source.startsWith(row.source.slice(0, -1)) : source === row.source;
+};
+
 const declaredNodes = (statement) => {
-  const declaration = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement;
-  if (declaration?.type === 'FunctionDeclaration') return [declaration.id];
+  const declaration = statement.type.startsWith('Export') ? statement.declaration : statement;
+  if (declaration?.type === 'FunctionDeclaration' || declaration?.type === 'ClassDeclaration') return [declaration.id];
   if (declaration?.type === 'VariableDeclaration') return declaration.declarations.map(({ id }) => id);
   return [];
 };
@@ -66,7 +70,7 @@ const oneOwner = {
             owners: { type: 'array', items: { type: 'string' } },
             instead: { type: 'string' },
           },
-          required: ['kind', 'names', 'in', 'owners', 'instead'],
+          required: ['kind', 'in', 'owners', 'instead'],
           additionalProperties: false,
         },
       },
@@ -83,10 +87,10 @@ const oneOwner = {
     const declarations = rowsOf('declaration');
 
     const report = (kindRows, name, node) => {
-      const row = kindRows.find(({ names }) => names.includes(name));
+      const row = kindRows.find(({ names }) => names === undefined || names.includes(name));
       if (row) context.report({ node, messageId: 'oneOwner', data: { name, owners: row.owners.join(' or ') || 'no module', instead: row.instead } });
     };
-    const checkImport = (name, node, source) => report(imports.filter((row) => row.source === undefined || row.source === source), name, node);
+    const checkImport = (name, node, source) => report(imports.filter((row) => comesFrom(row, source)), name, node);
     const checkSpecifiers = (node) => {
       if (typeof node.source?.value !== 'string') return;
       for (const specifier of node.specifiers) checkImport(importedName(specifier), specifier, node.source.value);
@@ -98,7 +102,12 @@ const oneOwner = {
         ExportNamedDeclaration: checkSpecifiers,
         ExportAllDeclaration: (node) => checkImport('*', node, node.source.value),
       }),
-      ...(members.length > 0 && { MemberExpression: (node) => report(members, memberName(node), node.property) }),
+      ...(members.length > 0 && {
+        MemberExpression: (node) => report(members, memberName(node), node.property),
+        ObjectPattern: ({ properties }) => {
+          for (const { type, computed, key } of properties) if (type === 'Property' && !computed) report(members, nameOf(key), key);
+        },
+      }),
       ...(literals.length > 0 && {
         Literal: (node) => report(literals, node.value, node),
         TemplateLiteral: (node) => node.expressions.length === 0 && report(literals, node.quasis[0].value.cooked, node),

@@ -241,7 +241,7 @@ const CHECKS: Record<string, Check> = {
   },
 };
 
-const isAskedByTheApp = (answer: WireAnswer) => answer.hiddenFederations !== true && answer.args.latestOnly !== true;
+const isAskedByTheApp = ({ hiddenFederations, args }: WireAnswer) => hiddenFederations !== true && args.latestOnly !== true;
 
 const CASES = Object.entries(CHECKS).flatMap(([fn, check]) => {
   const fixture = readWireFixture(fn);

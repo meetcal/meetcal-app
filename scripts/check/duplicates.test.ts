@@ -11,6 +11,7 @@ const NO_DUPLICATES = { source: 0, native: 0, tests: 0 };
 const lines = (count: number, line: (index: number) => string) => Array.from({ length: count }, (_, index) => line(index)).join('\n');
 
 const TYPESCRIPT = `export function summarize(rows: number[]) {\n${lines(14, (i) => `  const value${i} = rows[${i}] ?? ${i} * 2;`)}\n  return rows.length;\n}\n`;
+const SHORT_TABLE = `export const TABLE = [\n${lines(3, (row) => lines(10, (i) => `{ id: ${row * 10 + i}, name: 'Row' },`).replaceAll('\n', ' '))}\n];\n`;
 const SWIFT = `func summarize(rows: [Int]) -> Int {\n${lines(14, (i) => `  let value${i} = rows.count > ${i} ? rows[${i}] : ${i} * 2`)}\n  return rows.count\n}\n`;
 const RUST = `pub fn summarize(rows: &[i64]) -> usize {\n${lines(14, (i) => `    let value${i} = rows.get(${i}).copied().unwrap_or(${i} * 2);`)}\n    rows.len()\n}\n`;
 
@@ -34,6 +35,8 @@ const problemsIn = (files: Readonly<Record<string, string>>) =>
 describe('measureDuplication', () => {
   it.each<[string, DuplicateScope, string, string, string]>([
     ['a block pasted in the app', 'source', 'src/lib/one.ts', 'src/lib/two.ts', TYPESCRIPT],
+    ['a helper pasted into a screen', 'source', 'src/lib/one.ts', 'src/app/two.tsx', TYPESCRIPT],
+    ['a table of a few long lines', 'source', 'src/lib/one.ts', 'src/lib/two.ts', SHORT_TABLE],
     ['a block that crosses the website and the CLI', 'source', 'web/src/one.rs', 'cli/src/two.rs', RUST],
     ['a Swift function pasted in the plugins', 'native', 'plugins/ios-app-intents/One.swift', 'targets/SavedWidget/Two.swift', SWIFT],
     ['a pasted test helper', 'tests', 'src/lib/one.test.ts', 'convex-tests/two.test.ts', TYPESCRIPT],

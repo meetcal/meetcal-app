@@ -1,9 +1,10 @@
-import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 
 import { matchesGlob } from './plan';
+import { repositoryFiles } from './repository-files';
 
 export const DUPLICATE_BUDGETS_PATH = 'scripts/check/duplicate-budgets.json';
 export const DUPLICATE_SCOPES = ['source', 'native', 'tests'] as const;
@@ -15,7 +16,6 @@ export type Duplication = { scope: DuplicateScope; duplicatedLines: number; clon
 type ScopeFiles = { reads: readonly string[]; skips: readonly string[] };
 
 const MIN_CLONE_TOKENS = 70;
-const MAX_LISTED_FILES_BYTES = 64 * 1024 * 1024;
 const JSCPD = resolve(__dirname, '..', '..', 'node_modules', '.bin', 'jscpd');
 
 export const DUPLICATE_SCOPE_FILES: Readonly<Record<DuplicateScope, ScopeFiles>> = {
@@ -36,16 +36,6 @@ export const DUPLICATE_SCOPE_FILES: Readonly<Record<DuplicateScope, ScopeFiles>>
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const isLineCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-
-const filesOnDisk = (root: string): string[] => {
-  const listed = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
-    cwd: root,
-    encoding: 'utf8',
-    maxBuffer: MAX_LISTED_FILES_BYTES,
-  });
-  if (listed.status !== 0) throw new Error(`git could not list the files to compare: ${listed.stderr}`);
-  return listed.stdout.split('\0').filter((path) => path !== '' && existsSync(join(root, path)));
-};
 
 export const filesInScope = (scope: DuplicateScope, paths: readonly string[]): string[] => {
   const { reads, skips } = DUPLICATE_SCOPE_FILES[scope];
@@ -76,7 +66,7 @@ const duplicationOf = (root: string, scope: DuplicateScope, report: unknown): Du
 
 const runJscpd = (root: string, output: string, files: readonly string[]): Promise<void> =>
   new Promise((done, fail) => {
-    const args = ['--min-tokens', String(MIN_CLONE_TOKENS), '--absolute', '--reporters', 'json', '--output', output, ...files];
+    const args = ['--min-tokens', String(MIN_CLONE_TOKENS), '--min-lines', '1', '--cross-formats', 'typescript,tsx', '--absolute', '--reporters', 'json', '--output', output, ...files];
     const child = spawn(JSCPD, args, { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] });
     child.on('error', (error) => fail(new Error(`jscpd did not start (run mise run setup): ${error.message}`)));
     child.on('exit', (code) => (code === 0 ? done() : fail(new Error(`jscpd exited with ${code ?? 'a signal'}`))));
@@ -97,7 +87,7 @@ const measureScope = async (root: string, scope: DuplicateScope, paths: readonly
 
 export const measureDuplication = (folder: string): Promise<Duplication[]> => {
   const root = realpathSync(folder);
-  const paths = filesOnDisk(root);
+  const paths = repositoryFiles(root);
   return Promise.all(DUPLICATE_SCOPES.map((scope) => measureScope(root, scope, paths)));
 };
 

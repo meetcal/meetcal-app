@@ -120,6 +120,7 @@ The GitHub checks on the pull request are the gate. While working, run the indiv
 |---|---|---|
 | Comments | `bun scripts/comments/run-comment-check.ts` | Exit 0 |
 | Doc references | `bun scripts/check/doc-refs.ts` | Exit 0 |
+| Convex callers | `bun scripts/check/convex-callers.ts` | Exit 0 |
 | Lint | `bun run lint` | Exit 0 |
 | Unused exports | `bun run test:exports` | Exit 0 |
 | Typecheck | `bun run typecheck` | Exit 0 |

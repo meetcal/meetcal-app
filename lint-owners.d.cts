@@ -1,7 +1,8 @@
-export type OwnedName = {
-  kind: 'import' | 'member' | 'literal' | 'declaration';
-  names: string[];
-  source?: string;
+type OwnedUse =
+  | { kind: 'member' | 'literal' | 'declaration'; names: string[] }
+  | { kind: 'import'; names: string[]; source?: string }
+  | { kind: 'import'; source: string };
+export type OwnedName = OwnedUse & {
   in: string;
   owners: string[];
   instead: string;

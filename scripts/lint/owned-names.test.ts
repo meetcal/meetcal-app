@@ -7,7 +7,7 @@ import { lintProbes, type LintFinding } from './oxlint-probe';
 const LINT_TIMEOUT_MS = 120_000;
 const ROOT = resolve(__dirname, '..', '..');
 
-const row = (kind: OwnedName['kind'], names: string[], rest: Partial<OwnedName> = {}): OwnedName => ({
+const row = <Kind extends OwnedName['kind']>(kind: Kind, names: string[], rest: { source?: string; in?: string; owners?: string[] } = {}) => ({
   kind,
   names,
   in: 'convex/',
@@ -16,9 +16,12 @@ const row = (kind: OwnedName['kind'], names: string[], rest: Partial<OwnedName> 
   ...rest,
 });
 
-const PROBE_ROWS = [
+const ANYTHING_FROM_A_FOLDER: OwnedName = { kind: 'import', source: 'owned-folder/*', in: 'convex/', owners: ['convex/lib/importOwner.ts'], instead: 'Ask the owner.' };
+
+const PROBE_ROWS: OwnedName[] = [
   row('import', ['ownedImport']),
   row('import', ['default'], { source: 'owned-package' }),
+  ANYTHING_FROM_A_FOLDER,
   row('member', ['ownedMember']),
   row('literal', ['owned text']),
   row('declaration', ['ownedDeclaration']),
@@ -37,10 +40,13 @@ const USES = {
   reexport: "export { ownedImport } from './anywhere';\n",
   packageDefault: "import owned from 'owned-package';\nexport { owned };\n",
   member: 'declare const internal: { ownedMember: string };\nexport const used = internal.ownedMember;\n',
+  destructured: 'declare const internal: { ownedMember: string };\nconst { ownedMember } = internal;\nexport { ownedMember };\n',
+  fromFolder: "import { anything } from 'owned-folder/deep/file.js';\nexport { anything };\n",
   literal: "export const used = 'owned text';\n",
   template: 'export const used = `owned text`;\n',
   declaration: 'export const ownedDeclaration = 1;\n',
   functionDeclaration: 'function ownedDeclaration() {}\nexport { ownedDeclaration };\n',
+  defaultFunction: 'export default function ownedDeclaration() {}\n',
   testHelper: 'export const ownedTestHelper = 1;\n',
 };
 
@@ -49,10 +55,13 @@ const REPORTED: [string, string][] = [
   ['convex/reexportUse.ts', USES.reexport],
   ['convex/packageDefaultUse.ts', USES.packageDefault],
   ['convex/memberUse.ts', USES.member],
+  ['convex/destructuredUse.ts', USES.destructured],
+  ['convex/fromFolderUse.ts', USES.fromFolder],
   ['convex/literalUse.ts', USES.literal],
   ['convex/templateUse.ts', USES.template],
   ['convex/declarationUse.ts', USES.declaration],
   ['convex/functionDeclarationUse.ts', USES.functionDeclaration],
+  ['convex/defaultFunctionUse.ts', USES.defaultFunction],
   ['convex-tests/helperCopy.test.ts', USES.testHelper],
 ];
 
@@ -94,10 +103,19 @@ describe('the owned names', () => {
     expect(missing).toEqual([]);
   });
 
+  it('apply in a folder the rule is on for', () => {
+    const config = readFileSync(join(ROOT, 'oxlint.config.ts'), 'utf8');
+    expect(config).toContain('{ files: TYPED_SOURCES, rules: { [owners.ONE_OWNER_RULE]');
+    const typedSources = /const TYPED_SOURCES = \[(.*)\];/.exec(config)?.[1] ?? '';
+    const linted = [...typedSources.matchAll(/'([^'*]+)\*/g)].map(([, folder = '']) => folder);
+    expect(linted).toContain('src/');
+    expect(OWNED_NAMES.filter((owned) => !linted.some((folder) => owned.in.startsWith(folder)))).toEqual([]);
+  });
+
   it('replace restriction lists, which Oxlint overwrites instead of joining when two overrides match a file', () => {
     const config = readFileSync(join(ROOT, 'oxlint.config.ts'), 'utf8');
     for (const rule of ['no-restricted-imports', 'no-restricted-properties']) {
-      expect([rule, config.split(`'${rule}':`).length - 1]).toEqual([rule, 1]);
+      expect([rule, [...config.matchAll(new RegExp(`['"](?:eslint/)?${rule}['"]:`, 'g'))].length]).toEqual([rule, 1]);
     }
   });
 });
