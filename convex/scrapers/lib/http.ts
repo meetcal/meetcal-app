@@ -99,6 +99,8 @@ export const originalError = (error: unknown): unknown => (error instanceof Requ
 
 export const requested = <A>(send: (signal: AbortSignal) => Promise<A>): Effect.Effect<A, RequestError> => Effect.tryPromise({ try: send, catch: requestError });
 
+export const requestedText = (url: string) => requested((signal) => fetchText(url, { signal }));
+
 export function retryable(failure: unknown): boolean {
   const error = originalError(failure);
   if (!(error instanceof Error)) return false;

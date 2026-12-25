@@ -11,7 +11,7 @@ import { chunks } from '../lib/concurrency';
 import { computing } from '../lib/effects';
 import { sourcesFailed, type SourceFailure } from '../lib/cronAlerts';
 import { NOT_REACHED, runBudget, type RunBudget } from './lib/budget';
-import { fetchText, requested } from './lib/http';
+import { requestedText } from './lib/http';
 import { decoding, parsing, runScraper, storing } from './lib/sourceError';
 import { downloadWchFile, workbookHash } from './lib/wchDownload';
 import { pdfRunLines } from './lib/pdf';
@@ -48,12 +48,10 @@ type ParsedFile = { file: ResultFile; contentHash: string; parsed: OwlcmsResults
 
 type SyncOutcome = { files: number; stored: number; failures: SourceFailure[]; notReached: number };
 
-const pageText = (url: string) => requested((signal) => fetchText(url, { signal }));
-
 const listedFiles = Effect.fnUntraced(function* (budget: RunBudget, sources: readonly WchSource[], failures: SourceFailure[]) {
   const byUrl = new Map<string, ResultFile>();
   for (const source of sources) {
-    const listed = yield* Effect.result(budget.beforeHardStop(listFiles(source, pageText), READ_DEADLINE_SHARE));
+    const listed = yield* Effect.result(budget.beforeHardStop(listFiles(source, requestedText), READ_DEADLINE_SHARE));
     if (Result.isFailure(listed)) failures.push({ source: `listing ${source}`, error: listed.failure.message });
     else for (const file of listed.success) if (!byUrl.has(file.url)) byUrl.set(file.url, file);
   }
