@@ -64,6 +64,79 @@ const CORPUS: CorpusEntry[] = [
   },
   {
     rule: 'meetcal-owners/one-owner',
+    file: 'src/hooks/corpus/connection.ts',
+    violation: "import { addEventListener } from '@react-native-community/netinfo';\nexport { addEventListener };\n",
+    clean: "import { onReconnect } from '@/lib/networkUtils';\nexport { onReconnect };\n",
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
+    file: 'src/lib/corpus/sessionStart.ts',
+    violation: "import { convertZonedLocalToUTC } from '@/utils/timezone';\nexport { convertZonedLocalToUTC };\n",
+    clean: "import { sessionStartMs } from '@/utils/timezone';\nexport { sessionStartMs };\n",
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
+    file: 'src/hooks/corpus/meetsList.ts',
+    violation: "import { getCachedMeets } from '@/lib/database/meets-list-cache';\nexport { getCachedMeets };\n",
+    clean: "import { meetsListResource } from '@/lib/database/meets-list-resource';\nexport { meetsListResource };\n",
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
+    file: 'src/contexts/corpus/requiredContext.ts',
+    violation: "import { createContext } from 'react';\nexport const Lift = createContext<string | undefined>(undefined);\n",
+    clean:
+      "import { createRequiredContext } from '@/contexts/createRequiredContext';\nexport const [LiftProvider, useLift] = createRequiredContext<string>('Lift');\n",
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
+    file: 'src/lib/corpus/namespaceMeets.ts',
+    violation: "import * as meetsApi from '@/lib/api/meets-api';\nexport const meets = () => meetsApi.fetchApiMeets();\n",
+    clean: "import * as meetsApi from '@/lib/api/meets-api';\nexport const meet = (name: string) => meetsApi.fetchApiMeetByName(name);\n",
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
+    file: 'src/lib/corpus/namespaceStart.ts',
+    violation: "import * as timezone from '@/utils/timezone';\nexport const start = timezone.convertZonedLocalToUTC('2026-06-20', '9:00 AM', 'America/New_York');\n",
+    clean: "import * as timezone from '@/utils/timezone';\nexport const start = timezone.sessionStartMs;\n",
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
+    file: 'src/lib/corpus/destructuredNamespace.ts',
+    violation: "import * as meetsApi from '@/lib/api/meets-api';\nconst { fetchApiMeets } = meetsApi;\nexport { fetchApiMeets };\n",
+    clean: "import * as meetsApi from '@/lib/api/meets-api';\nconst { fetchApiMeetByName } = meetsApi;\nexport { fetchApiMeetByName };\n",
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
+    file: 'src/lib/corpus/dynamicNetInfo.ts',
+    violation: "export const load = async () => await import('@react-native-community/netinfo');\n",
+    clean: "export const load = async () => await import('@/lib/networkUtils');\n",
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
+    file: 'src/lib/corpus/dynamicMember.ts',
+    violation: "export const load = async () => (await import('@/lib/api/meets-api')).fetchApiMeets();\n",
+    clean: "export const load = async (name: string) => (await import('@/lib/api/meets-api')).fetchApiMeetByName(name);\n",
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
+    file: 'src/lib/corpus/dynamicDestructured.ts',
+    violation: "export async function load() {\n  const { fetchApiMeets } = await import('@/lib/api/meets-api');\n  return fetchApiMeets();\n}\n",
+    clean: "export async function load(name: string) {\n  const { fetchApiMeetByName } = await import('@/lib/api/meets-api');\n  return fetchApiMeetByName(name);\n}\n",
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
+    file: 'src/lib/corpus/dynamicNamespace.ts',
+    violation: "export async function load() {\n  const meetsApi = await import('@/lib/api/meets-api');\n  return meetsApi.fetchApiMeets();\n}\n",
+    clean: "export async function load(name: string) {\n  const meetsApi = await import('@/lib/api/meets-api');\n  return meetsApi.fetchApiMeetByName(name);\n}\n",
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
+    file: 'src/lib/corpus/dynamicThen.ts',
+    violation: "export const load = () => import('@/lib/api/meets-api').then((meetsApi) => meetsApi.fetchApiMeets());\nexport const pick = () => import('@/lib/api/meets-api').then(({ fetchApiMeets }) => fetchApiMeets());\n",
+    clean: "export const load = (name: string) => import('@/lib/api/meets-api').then(({ fetchApiMeetByName }) => fetchApiMeetByName(name));\n",
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
     file: 'convex/scrapers/corpus/directSync.ts',
     violation: "import { internal } from '../../_generated/api';\nexport const upsert = internal.ingest.upsertRecords;\n",
     clean: "import { syncRecordType } from '../lib/recordSync';\nexport const sync = syncRecordType;\n",
@@ -103,6 +176,117 @@ const CORPUS: CorpusEntry[] = [
     file: 'src/components/corpus/namedColor.tsx',
     violation: 'import { ActivityIndicator } from "react-native";\nexport const Spinner = () => <ActivityIndicator color="white" />;\nexport const border = { borderColor: "red" };\n',
     clean: 'import { ActivityIndicator } from "react-native";\nimport { Palette } from "@/constants/Palette";\nexport const Spinner = () => <ActivityIndicator color={Palette.white} />;\nexport const border = { borderColor: "transparent", backgroundPreset: "white" };\n',
+  },
+  {
+    rule: 'meetcal-dates/one-date-parser',
+    file: 'src/lib/corpus/calendarDay.ts',
+    violation: 'export const day = /^(\\d{4})-(\\d{2})-(\\d{2})$/;\n',
+    clean: 'export const isDay = (text: string) => /^\\d{4}-\\d{2}-\\d{2}$/.test(text);\n',
+  },
+  {
+    rule: 'meetcal-dates/one-date-parser',
+    file: 'src/components/corpus/clock.ts',
+    violation: 'export const clock = /^(\\d{1,2}):(\\d{2})\\s*(AM|PM)$/i;\n',
+    clean: "export { parseClockTime } from '@/utils/timezone';\n",
+  },
+  {
+    rule: 'meetcal-dates/one-date-parser',
+    file: 'src/lib/corpus/looseClock.ts',
+    violation: String.raw`export const clock = /^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/;`,
+    clean: String.raw`export const isClock = (text: string) => /^\d{1,2}:\d{2}$/.test(text);
+export const day = /^(\d{4}-\d{2}-\d{2})T/;
+export const time = new RegExp('^\\d{2}:\\d{2}$');`,
+  },
+  {
+    rule: 'meetcal-dates/one-date-parser',
+    file: 'src/lib/corpus/twoDigitClock.ts',
+    violation: String.raw`export const clock = /^(\d{2}):(\d{2})$/;`,
+    clean: String.raw`export const isClock = (text: string) => /^\d{1,2}:\d{2}$/.test(text);
+export const day = /^(\d{4}-\d{2}-\d{2})T/;
+export const time = new RegExp('^\\d{2}:\\d{2}$');`,
+  },
+  {
+    rule: 'meetcal-dates/one-date-parser',
+    file: 'src/lib/corpus/rangeClock.ts',
+    violation: String.raw`export const clock = /^([0-9]+):([0-9]+)$/;`,
+    clean: String.raw`export const isClock = (text: string) => /^\d{1,2}:\d{2}$/.test(text);
+export const day = /^(\d{4}-\d{2}-\d{2})T/;
+export const time = new RegExp('^\\d{2}:\\d{2}$');`,
+  },
+  {
+    rule: 'meetcal-dates/one-date-parser',
+    file: 'src/lib/corpus/namedDay.ts',
+    violation: String.raw`export const day = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/;`,
+    clean: String.raw`export const isClock = (text: string) => /^\d{1,2}:\d{2}$/.test(text);
+export const day = /^(\d{4}-\d{2}-\d{2})T/;
+export const time = new RegExp('^\\d{2}:\\d{2}$');`,
+  },
+  {
+    rule: 'meetcal-dates/one-date-parser',
+    file: 'src/lib/corpus/builtDay.ts',
+    violation: String.raw`export const day = new RegExp('^(\\d{4})-(\\d{2})-(\\d{2})$');`,
+    clean: String.raw`export const isClock = (text: string) => /^\d{1,2}:\d{2}$/.test(text);
+export const day = /^(\d{4}-\d{2}-\d{2})T/;
+export const time = new RegExp('^\\d{2}:\\d{2}$');`,
+  },
+  {
+    rule: 'meetcal-dates/one-date-parser',
+    file: 'src/lib/corpus/calledClock.ts',
+    violation: 'export const clock = RegExp(String.raw`^(\\d{1,2}):(\\d{2})`);',
+    clean: String.raw`export const isClock = (text: string) => /^\d{1,2}:\d{2}$/.test(text);
+export const day = /^(\d{4}-\d{2}-\d{2})T/;
+export const time = new RegExp('^\\d{2}:\\d{2}$');`,
+  },
+  {
+    rule: 'meetcal-dates/one-date-parser',
+    file: 'src/lib/corpus/splitDay.ts',
+    violation: "export const parts = (date: string) => date.split('-').map(Number);\n",
+    clean:
+      "export const words = (slug: string) => slug.split('-').map((word) => word.toUpperCase());\nexport const seat = (id: string) => Number(id.split('-')[1]);\n",
+  },
+  {
+    rule: 'meetcal-dates/one-date-parser',
+    file: 'src/lib/corpus/mappedDay.ts',
+    violation: 'export const parts = (date: string) => date.split(/-/).map((part) => Number.parseInt(part, 10));\n',
+    clean: "export const clock = (time: string) => time.split(' ').map(Number);\n",
+  },
+  {
+    rule: 'meetcal-dates/one-date-parser',
+    file: 'src/lib/corpus/destructuredDay.ts',
+    violation: "export function label(date: string) {\n  const [, month, day] = date.split('-');\n  return `${month}/${day}`;\n}\n",
+    clean: "export function label(key: string) {\n  const [club, meet] = key.split('-');\n  return `${club}/${meet}`;\n}\n",
+  },
+  {
+    rule: 'meetcal-tests/no-async-storage-mock',
+    file: 'src/lib/corpus/templateMock.test.ts',
+    violation: 'jest.mock(`@react-native-async-storage/async-storage`, () => ({ getItem: jest.fn() }));\n',
+    clean: 'jest.doMock(`@/lib/api/meets-api`, () => ({ fetchApiMeets: jest.fn() }));\n',
+  },
+  {
+    rule: 'meetcal-tests/no-async-storage-mock',
+    file: 'src/lib/corpus/storage.test.ts',
+    violation: 'jest.mock("@react-native-async-storage/async-storage", () => ({ getItem: jest.fn() }));\n',
+    clean:
+      'import AsyncStorage from "@react-native-async-storage/async-storage";\njest.spyOn(AsyncStorage, "getItem").mockRejectedValueOnce(new Error("disk"));\n',
+  },
+  {
+    rule: 'meetcal-tests/no-async-storage-mock',
+    file: 'src/lib/corpus/doMock.test.ts',
+    violation: "jest.doMock('@react-native-async-storage/async-storage', () => ({ getItem: jest.fn() }));\n",
+    clean: "jest.doMock('@/lib/api/meets-api', () => ({ fetchApiMeets: jest.fn() }));\n",
+  },
+  {
+    rule: 'meetcal-tests/no-async-storage-mock',
+    file: 'src/lib/corpus/setMock.test.ts',
+    violation: "jest.setMock('@react-native-async-storage/async-storage', { getItem: jest.fn() });\n",
+    clean: "jest.doMock('@/lib/api/meets-api', () => ({ fetchApiMeets: jest.fn() }));\n",
+  },
+  {
+    rule: 'meetcal-tests/shared-waiting',
+    file: 'src/hooks/corpus/waiting.test.tsx',
+    violation: 'const flush = async () => {\n  await Promise.resolve();\n};\nfunction deferred() {}\nexport { deferred, flush };\n',
+    clean:
+      "import { deferred, flushEffects } from '@/test-support/async';\ndeclare const flushOutbox: () => Promise<void>;\nconst flushing = flushOutbox();\nexport { deferred, flushEffects, flushing };\n",
   },
   {
     rule: 'meetcal-layers/layer-order',
@@ -172,13 +356,12 @@ const CORPUS: CorpusEntry[] = [
   },
 ];
 
-const probesOf = (entry: CorpusEntry, index: number): [LintProbe, LintProbe] => {
-  const cleanFile = entry.file.replace(/(\.[a-z]+)$/, `Clean${index}$1`);
-  return [
-    { file: entry.file.replace(/(\.[a-z]+)$/, `${index}$1`), source: entry.violation },
-    { file: cleanFile, source: entry.clean },
-  ];
-};
+const FILE_ENDING = /((?:\.test)?\.[a-z]+)$/;
+
+const probesOf = (entry: CorpusEntry, index: number): [LintProbe, LintProbe] => [
+  { file: entry.file.replace(FILE_ENDING, `${index}$1`), source: entry.violation },
+  { file: entry.file.replace(FILE_ENDING, `Clean${index}$1`), source: entry.clean },
+];
 
 const ruleFindings = (findings: readonly LintFinding[], file: string, rule: string) =>
   findings.filter((finding) => finding.file === file && finding.ruleId === rule);

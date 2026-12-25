@@ -49,7 +49,7 @@ function AllMeetResultsScreenContent() {
   const [answeredQuery, setAnsweredQuery] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [isOffline, setIsOffline] = useIsOffline();
+  const { isOffline } = useIsOffline();
   const searchRequestVersion = useRef(0);
 
   useEffect(() => {
@@ -68,7 +68,6 @@ function AllMeetResultsScreenContent() {
       if (requestVersion !== searchRequestVersion.current) return;
       setError(null);
       setSearchResults([]);
-      setIsOffline(true);
       setIsLoading(false);
       return;
     }

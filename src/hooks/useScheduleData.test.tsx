@@ -5,27 +5,25 @@ import type { Schedule } from "@/types/schedule";
 import { useScheduleData } from "@/hooks/useScheduleData";
 import { useStartupScreenReport } from "@/hooks/useStartupScreenReport";
 import { createStartupTiming, scheduleScreenOutcome } from "@/lib/startup-timing";
-import { primeScheduleCache, resetSchedulePrimeForTests } from "@/lib/database/schedule-resource";
+import {
+  primeScheduleCache,
+  resetSchedulePrimeForTests,
+} from "@/lib/database/schedule-resource";
+import { rawStoredSchedule } from "@/test-support/stored-schedule";
+import { deferred, flushEffects } from "@/test-support/async";
 
 const mockGetMeetSchedule = jest.fn<Promise<Schedule>, [string]>();
-const mockSaveMeetSchedule = jest.fn<Promise<void>, [string, Schedule]>();
 const mockFetchSchedule = jest.fn<Promise<Schedule>, [string]>();
 
 jest.mock("@/lib/database/meet-data-reads", () => ({
   getMeetSchedule: (meet: string) => mockGetMeetSchedule(meet),
 }));
-jest.mock("@/lib/database/meet-data-saves", () => ({
-  saveMeetSchedule: (meet: string, schedule: unknown) =>
-    mockSaveMeetSchedule(meet, schedule as never),
-}));
-jest.mock("@/lib/database/offline-store-index", () => ({ getMeetWriteGeneration: () => 0 }));
-
-jest.mock("@/lib/database/queries", () => ({
-  fetchSchedule: (meet: string) => mockFetchSchedule(meet),
+jest.mock("@/lib/api/meets-api", () => ({
+  fetchApiSchedule: (meet: string) => mockFetchSchedule(meet),
 }));
 
 jest.mock("@/lib/networkUtils", () => ({
-  subscribeToNetworkChanges: jest.fn(() => () => {}),
+  onReconnect: jest.fn(() => () => {}),
 }));
 
 const DAY: Schedule[number] = {
@@ -44,12 +42,6 @@ const DAY: Schedule[number] = {
   ],
 } as unknown as Schedule[number];
 
-const flush = async () => {
-  await act(async () => {
-    for (let i = 0; i < 8; i += 1) await Promise.resolve();
-  });
-};
-
 let captured: ReturnType<typeof useScheduleData> | null = null;
 
 function Harness({ meet }: { meet: string }) {
@@ -60,20 +52,11 @@ function Harness({ meet }: { meet: string }) {
   return null;
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-}
-
 describe("useScheduleData", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     resetSchedulePrimeForTests();
     captured = null;
-    mockSaveMeetSchedule.mockResolvedValue(undefined);
   });
 
   it("paints a primed schedule from the cache while the fetch is pending", async () => {
@@ -86,7 +69,7 @@ describe("useScheduleData", () => {
     act(() => {
       tree = create(<Harness meet="Primed Meet" />);
     });
-    await flush();
+    await flushEffects();
 
     expect(captured?.schedule).toEqual([DAY]);
     expect(captured?.source).toBe("cache");
@@ -135,7 +118,7 @@ describe("useScheduleData", () => {
     act(() => {
       tree.update(<Screen meet="Launch Meet" />);
     });
-    await flush();
+    await flushEffects();
 
     expect(seen).not.toContain("empty-schedule");
     expect(seen.at(-1)).toBe("schedule");
@@ -159,7 +142,7 @@ describe("useScheduleData", () => {
     act(() => {
       tree = create(<Harness meet="Cached Meet" />);
     });
-    await flush();
+    await flushEffects();
 
     expect(mockFetchSchedule).toHaveBeenCalledWith("Cached Meet");
 
@@ -176,9 +159,10 @@ describe("useScheduleData", () => {
     act(() => {
       tree = create(<Harness meet="Empty Response Meet" />);
     });
-    await flush();
+    await flushEffects();
 
-    expect(mockSaveMeetSchedule).not.toHaveBeenCalled();
+    expect(captured!.schedule).toEqual([DAY]);
+    expect(rawStoredSchedule("Empty Response Meet")).toBeNull();
 
     act(() => {
       tree.unmount();
@@ -193,11 +177,9 @@ describe("useScheduleData", () => {
     act(() => {
       tree = create(<Harness meet="Fresh Schedule Meet" />);
     });
-    await flush();
+    await flushEffects();
 
-    expect(mockSaveMeetSchedule).toHaveBeenCalledWith("Fresh Schedule Meet", [
-      DAY,
-    ]);
+    expect(rawStoredSchedule("Fresh Schedule Meet")).toEqual([DAY]);
     expect(captured!.schedule).toEqual([DAY]);
 
     act(() => {
@@ -214,7 +196,7 @@ describe("useScheduleData", () => {
     act(() => {
       tree = create(<Harness meet="Failed Meet" />);
     });
-    await flush();
+    await flushEffects();
 
     expect(captured!.schedule).toEqual([]);
     expect(captured!.loadError).toBe("Network request failed");
@@ -235,7 +217,7 @@ describe("useScheduleData", () => {
     act(() => {
       tree = create(<Harness meet="Unpublished Meet" />);
     });
-    await flush();
+    await flushEffects();
     expect(captured!.schedule).toEqual([]);
     expect(captured!.loadError).toBeNull();
 
@@ -261,7 +243,7 @@ describe("useScheduleData", () => {
     act(() => {
       tree = create(<Harness meet="Cached Failed Meet" />);
     });
-    await flush();
+    await flushEffects();
 
     expect(captured!.schedule).toEqual([DAY]);
     expect(captured!.loadError).toBeNull();

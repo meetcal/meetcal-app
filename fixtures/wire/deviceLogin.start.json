@@ -1,0 +1,18 @@
+{
+  "function": "deviceLogin:start",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "deviceName": "meetcal CLI on fixture (linux)"
+      },
+      "body": {
+        "deviceCode": "fixture-device-code",
+        "userCode": "FIXT-CODE",
+        "verificationUrl": "https://meetcal.app/link",
+        "expiresAt": 1790856600000,
+        "interval": 5
+      }
+    }
+  ]
+}

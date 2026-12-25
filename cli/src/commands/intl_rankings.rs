@@ -1,27 +1,12 @@
 use anyhow::Result;
 use clap::Parser;
-use comfy_table::Table;
-use serde::Deserialize;
 
+use crate::types::rankings::Rankings;
 use crate::utils::backend::{NoArgs, queries, query};
-use crate::utils::filters::{
-    Filter, gender_as_matched, is_gender, no_match, same_ignoring_case_and_surrounding_space,
-};
-use crate::utils::format::display_weight_class;
-use crate::utils::output::{self, Report};
+use crate::utils::cell::Cell;
+use crate::utils::filters::{Criterion, gender_as_matched, narrow};
+use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::stats::Gender;
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct Rankings {
-    pub(crate) ranking: f64,
-    pub(crate) name: String,
-    pub(crate) weight_class: String,
-    pub(crate) percent_a: f64,
-    pub(crate) total: f64,
-    pub(crate) meet: String,
-    pub(crate) gender: String,
-    pub(crate) age_category: String,
-}
 
 #[derive(Parser)]
 #[command(
@@ -32,7 +17,7 @@ pub(crate) struct Rankings {
 #[command(about = "Search for International Rankings for a given age, meet, and gender")]
 pub struct IntlRankingsArgs {
     #[arg(help = "Age group: U15, U17, Youth, Junior, University, or Senior")]
-    #[arg(long, short = 'a')]
+    #[arg(long, short = 'a', value_parser = crate::utils::filters::parse_name)]
     pub age: String,
 
     #[arg(help = "Gender: Men or Women (m, f, male and female work too)")]
@@ -46,67 +31,55 @@ pub struct IntlRankingsArgs {
 
 pub async fn run(args: IntlRankingsArgs) -> Result<()> {
     let rankings: Vec<Rankings> = query(queries::INTL_RANKINGS, &NoArgs {}).await?;
-    let matching = selected(rankings, &args.age, args.gender, &args.meet)?;
+    let matching = narrow(
+        "international rankings",
+        rankings,
+        &criteria(&args.age, args.gender, &args.meet),
+    )?;
 
     output::emit(report(matching));
 
     Ok(())
 }
 
-pub(crate) fn report(rankings: Vec<Rankings>) -> Report {
-    let mut table = Table::new();
-    table.set_header(vec!["Rank", "Name", "Class", "Percent A", "Total"]);
-    for total in best_first(rankings) {
-        table.add_row(vec![
-            total.ranking.to_string(),
-            total.name,
-            display_weight_class(&total.weight_class),
-            total.percent_a.to_string(),
-            total.total.to_string(),
-        ]);
-    }
-    Report::single("intl_rankings", table)
+fn criteria<'a>(age: &'a str, gender: Gender, meet: &'a str) -> [Criterion<'a, Rankings>; 3] {
+    [
+        Criterion {
+            option: "--age",
+            wanted: age,
+            of: |row| &row.age_category,
+        },
+        Criterion {
+            option: "--gender",
+            wanted: gender.label(),
+            of: |row| gender_as_matched(&row.gender),
+        },
+        Criterion {
+            option: "--meet",
+            wanted: meet,
+            of: |row| &row.meet,
+        },
+    ]
 }
 
-pub(crate) fn selected(
-    rankings: Vec<Rankings>,
-    age: &str,
-    gender: Gender,
-    meet: &str,
-) -> Result<Vec<Rankings>> {
-    let same = same_ignoring_case_and_surrounding_space;
-    let (matching, others): (Vec<Rankings>, Vec<Rankings>) =
-        rankings.into_iter().partition(|row| {
-            same(&row.age_category, age) && is_gender(&row.gender, gender) && same(&row.meet, meet)
-        });
-    if matching.is_empty() {
-        let filters = [
-            Filter {
-                option: "--age",
-                value: age,
-            },
-            Filter {
-                option: "--gender",
-                value: gender.label(),
-            },
-            Filter {
-                option: "--meet",
-                value: meet,
-            },
-        ];
-        let rows: Vec<Vec<&str>> = others
-            .iter()
-            .map(|row| {
-                vec![
-                    row.age_category.as_str(),
-                    gender_as_matched(&row.gender),
-                    row.meet.as_str(),
-                ]
-            })
-            .collect();
-        return Err(no_match("international rankings", &filters, &rows));
-    }
-    Ok(matching)
+pub(crate) fn report(rankings: Vec<Rankings>) -> Report {
+    let columns = [
+        column("rank", "Rank"),
+        column("name", "Name"),
+        column("class", "Class"),
+        column("percent_a", "Percent A"),
+        column("total", "Total"),
+    ];
+    let rows = best_first(rankings).into_iter().map(|row| {
+        [
+            Cell::number(row.ranking),
+            Cell::text(row.name),
+            Cell::weight_class(&row.weight_class),
+            Cell::number(row.percent_a).shown_as(row.percent_a.to_string()),
+            Cell::number(row.total),
+        ]
+    });
+    Report::single("intl_rankings", Rows::new(columns, rows))
 }
 
 pub(crate) fn best_first(mut rows: Vec<Rankings>) -> Vec<Rankings> {
@@ -155,17 +128,23 @@ mod tests {
 
     #[test]
     fn rankings_match_ignoring_case_and_space_and_a_miss_names_the_filter_at_fault() {
-        let rankings = || vec![ranked(1.0, "One"), ranked(2.0, "Two")];
-        let matched = selected(rankings(), " senior", Gender::Men, "worlds ").unwrap();
+        let selected = |age: &str, gender: Gender, meet: &str| {
+            narrow(
+                "international rankings",
+                vec![ranked(1.0, "One"), ranked(2.0, "Two")],
+                &criteria(age, gender, meet),
+            )
+        };
+        let matched = selected(" senior", Gender::Men, "worlds ").unwrap();
         assert_eq!(matched.len(), 2);
-        let error = selected(rankings(), "Senior", Gender::Women, "Worlds")
+        let error = selected("Senior", Gender::Women, "Worlds")
             .expect_err("matched nothing")
             .to_string();
         assert_eq!(
             error,
             "No international rankings for --gender \"Women\" with --age Senior. Try one of: Men"
         );
-        let error = selected(rankings(), "Senior", Gender::Men, "World")
+        let error = selected("Senior", Gender::Men, "World")
             .expect_err("matched nothing")
             .to_string();
         assert_eq!(

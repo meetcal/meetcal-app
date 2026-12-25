@@ -1,13 +1,13 @@
-use crate::utils::output::{self, Report};
+use crate::utils::cell::Cell;
+use crate::utils::output::{self, Report, Rows, column, export_only};
 use crate::utils::progress;
 use crate::{
     types::athletes::Athletes,
     types::meets::NamedBests,
     utils::{
         backend::{PassRefused, queries, query},
-        bests::{bests_cell, year_bests},
+        bests::{bests_shown, year_bests},
         filters::gender_as_matched,
-        format::{display_weight_class, kg, time_24h, us_date, us_time},
         names::{NameKind, not_found},
     },
 };
@@ -15,7 +15,6 @@ use std::collections::HashMap;
 
 use anyhow::{Result, bail};
 use clap::Parser;
-use comfy_table::Table;
 
 #[derive(Parser)]
 #[command(
@@ -115,94 +114,51 @@ pub(crate) fn session_platform(platform: Option<&str>) -> Result<Option<String>>
 }
 
 pub(crate) fn report(athletes: &[Athletes], bests: Option<&HashMap<String, NamedBests>>) -> Report {
-    let mut table = Table::new();
-    let mut header = vec![
-        "Name",
-        "Age",
-        "Gender",
-        "Adaptive",
-        "Club",
-        "Class",
-        "Entry Total",
-        "Session",
-        "Date",
-        "Weigh-in",
-        "Start",
+    let columns = [
+        column("name", "Name"),
+        column("age", "Age"),
+        column("gender", "Gender"),
+        column("adaptive", "Adaptive"),
+        column("club", "Club"),
+        column("class", "Class"),
+        column("entry_total", "Entry Total"),
+        column("session", "Session"),
+        export_only("platform"),
+        column("date", "Date"),
+        column("weigh_in", "Weigh-in"),
+        column("start", "Start"),
+        column(
+            "past_year_best_snatch",
+            "Past-year bests\n(Sn / CJ / Total)",
+        )
+        .shown_if(bests.is_some()),
+        export_only("past_year_best_cj"),
+        export_only("past_year_best_total"),
     ];
-    if bests.is_some() {
-        header.push("Past-year bests\n(Sn / CJ / Total)");
-    }
-    table.set_header(header);
-
-    let mut data = Table::new();
-    let data_header = vec![
-        "Name",
-        "Age",
-        "Gender",
-        "Adaptive",
-        "Club",
-        "Class",
-        "Entry Total",
-        "Session",
-        "Platform",
-        "Date",
-        "Weigh-in",
-        "Start",
-        "Past-Year Best Snatch",
-        "Past-Year Best CJ",
-        "Past-Year Best Total",
-    ];
-    data.set_header(data_header);
-
-    for athlete in athletes {
-        let date = athlete.date.clone().unwrap_or_default();
-        let weigh_in = athlete.weigh_in_time.clone().unwrap_or_default();
-        let start = athlete.start_time.clone().unwrap_or_default();
-        let common = vec![
-            athlete.name.clone(),
-            athlete.age.to_string(),
-            gender_as_matched(&athlete.gender).to_string(),
-            athlete.adaptive.to_string(),
-            athlete.club.clone(),
-            display_weight_class(&athlete.weight_class),
-            athlete.entry_total.to_string(),
-        ];
-
-        let mut row = common.clone();
-        row.extend([
-            session_label(athlete.session_number, athlete.session_platform.as_deref()),
-            us_date(&date),
-            us_time(&weigh_in),
-            us_time(&start),
-        ]);
-        let mut data_row = common;
-        data_row.extend([
-            athlete
-                .session_number
-                .map(|number| number.to_string())
-                .unwrap_or_default(),
-            athlete.session_platform.clone().unwrap_or_default(),
-            date,
-            time_24h(&weigh_in),
-            time_24h(&start),
-        ]);
+    let rows = athletes.iter().map(|athlete| {
+        let platform = athlete.session_platform.as_deref();
         let best = bests.and_then(|bests| bests.get(&athlete.name));
-        if bests.is_some() {
-            row.push(bests_cell(best));
-        }
-        data_row.extend(
-            [
-                best.map(|best| best.best_snatch),
-                best.map(|best| best.best_cj),
-                best.map(|best| best.best_total),
-            ]
-            .map(|lift| lift.map(kg).unwrap_or_default()),
-        );
-        table.add_row(row);
-        data.add_row(data_row);
-    }
-
-    Report::new().table_with_data("start_list", table, data)
+        let lift = |of: fn(&NamedBests) -> f64| Cell::if_lifted(best.map_or(0.0, of), "");
+        [
+            Cell::text(&athlete.name),
+            Cell::number(athlete.age),
+            Cell::text(gender_as_matched(&athlete.gender)),
+            Cell::flag(athlete.adaptive),
+            Cell::text(&athlete.club),
+            Cell::weight_class(&athlete.weight_class),
+            Cell::number(athlete.entry_total),
+            Cell::optional(athlete.session_number)
+                .shown_as(session_label(athlete.session_number, platform)),
+            Cell::text(platform.unwrap_or_default()),
+            Cell::date(athlete.date.as_deref().unwrap_or_default()),
+            Cell::time(athlete.weigh_in_time.as_deref().unwrap_or_default()),
+            Cell::time(athlete.start_time.as_deref().unwrap_or_default()),
+            lift(|best| best.best_snatch).shown_as(bests_shown(best)),
+            lift(|best| best.best_cj),
+            lift(|best| best.best_total),
+        ]
+    });
+    Report::single("start_list", Rows::new(columns, rows))
 }
 
 pub(crate) fn empty_session_message(meet: &str, roster: &[Athletes]) -> String {
@@ -252,6 +208,24 @@ pub(crate) fn session_label(number: Option<f64>, platform: Option<&str>) -> Stri
 mod tests {
     use super::*;
 
+    fn seated(name: &str, session: Option<f64>, platform: Option<&str>) -> Athletes {
+        Athletes {
+            adaptive: false,
+            age: 31.0,
+            club: "Test Club".into(),
+            entry_total: 180.0,
+            gender: "Women".into(),
+            name: name.into(),
+            session_number: session,
+            session_platform: platform.map(Into::into),
+            weight_class: "63kg".into(),
+            wso: None,
+            date: None,
+            weigh_in_time: None,
+            start_time: None,
+        }
+    }
+
     #[test]
     fn a_blank_platform_is_an_error_not_the_whole_roster() {
         assert!(session_platform(Some("  ")).is_err());
@@ -272,18 +246,11 @@ mod tests {
 
     #[test]
     fn an_empty_session_lists_the_meet_s_sessions() {
-        let rows = r#"[
-            { "adaptive": false, "age": 31, "club": "C", "entry_total": 180, "gender": "Women",
-              "member_id": "1", "name": "A", "session_number": 2, "session_platform": "Gold",
-              "weight_class": "63kg", "wso": null },
-            { "adaptive": false, "age": 31, "club": "C", "entry_total": 180, "gender": "Women",
-              "member_id": "2", "name": "B", "session_number": 1, "session_platform": "Red",
-              "weight_class": "63kg", "wso": null },
-            { "adaptive": false, "age": 31, "club": "C", "entry_total": 180, "gender": "Women",
-              "member_id": "3", "name": "C", "session_number": 2, "session_platform": "Gold",
-              "weight_class": "63kg", "wso": null }
-        ]"#;
-        let roster: Vec<Athletes> = serde_json::from_str(rows).unwrap();
+        let roster = [
+            seated("A", Some(2.0), Some("Gold")),
+            seated("B", Some(1.0), Some("Red")),
+            seated("C", Some(2.0), Some("Gold")),
+        ];
         assert_eq!(
             empty_session_message("Meet", &roster),
             "No athletes found in that session of meet \"Meet\". Its sessions \
@@ -297,17 +264,16 @@ mod tests {
 
     #[test]
     fn exports_dates_times_session_platform_and_bests_apart() {
-        let rows = r#"[{
-            "adaptive": false, "age": 31, "club": "Test Club", "entry_total": 180,
-            "gender": "Female", "member_id": "9", "name": "Ada Lift", "session_number": 4,
-            "session_platform": "Red", "weight_class": "63kg", "wso": "Florida",
-            "date": "2026-10-03", "start_time": "10:00:00", "weigh_in_time": "08:00"
-        }, {
-            "adaptive": true, "age": 40, "club": "Test Club", "entry_total": 150,
-            "gender": "Male", "member_id": "10", "name": "Bo Lift", "session_number": null,
-            "session_platform": null, "weight_class": "+87", "wso": null
-        }]"#;
-        let athletes: Vec<Athletes> = serde_json::from_str(rows).unwrap();
+        let mut ada = seated("Ada Lift", Some(4.0), Some("Red"));
+        ada.gender = "Female".into();
+        ada.date = Some("2026-10-03".into());
+        ada.start_time = Some("10:00:00".into());
+        ada.weigh_in_time = Some("08:00".into());
+        let mut bo = seated("Bo Lift", None, None);
+        bo.adaptive = true;
+        bo.gender = "Male".into();
+        bo.weight_class = "+87".into();
+        let athletes = [ada, bo];
         let mut bests = HashMap::new();
         bests.insert(
             "Ada Lift".to_string(),

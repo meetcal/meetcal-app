@@ -2,7 +2,7 @@ import { NativeModules } from 'react-native';
 import type { SavedSession } from '@/lib/saved-sessions-store';
 import { MeetName } from '@/data/types/meet';
 import { createSessionDetailsDeepLink } from '@/utils/deepLinks';
-import { convertZonedLocalToUTC, parseClockTime } from '@/utils/timezone';
+import { clockMinutes, parseMeetCalendarDay, sessionStartMs } from '@/utils/timezone';
 import type { SavedWidgetRow } from '@/utils/widgetContract';
 import { devLog } from '@/lib/logger';
 
@@ -12,21 +12,10 @@ export const MAX_WIDGET_SESSIONS = 100;
 
 const LATEST_ZONE_ON_EARTH = 'Etc/GMT+12';
 
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MISSING_DATE_SORT_KEY = '\uffff';
 
-function clockMinutes(time: string | undefined): number {
-  if (!time) return Number.POSITIVE_INFINITY;
-  try {
-    const { hour, minute } = parseClockTime(time);
-    return hour * 60 + minute;
-  } catch {
-    return Number.POSITIVE_INFINITY;
-  }
-}
-
 function isFullyTimed(session: SavedSession): boolean {
-  return ISO_DATE.test(session.date ?? '') && Number.isFinite(clockMinutes(session.startTime));
+  return parseMeetCalendarDay(session.date) !== null && clockMinutes(session.startTime) !== null;
 }
 
 function compareWidgetSessions(a: SavedSession, b: SavedSession): number {
@@ -36,8 +25,8 @@ function compareWidgetSessions(a: SavedSession, b: SavedSession): number {
   const aDate = a.date || MISSING_DATE_SORT_KEY;
   const bDate = b.date || MISSING_DATE_SORT_KEY;
   if (aDate !== bDate) return aDate < bDate ? -1 : 1;
-  const aMinutes = clockMinutes(a.startTime);
-  const bMinutes = clockMinutes(b.startTime);
+  const aMinutes = clockMinutes(a.startTime) ?? Number.POSITIVE_INFINITY;
+  const bMinutes = clockMinutes(b.startTime) ?? Number.POSITIVE_INFINITY;
   if (aMinutes !== bMinutes) return aMinutes < bMinutes ? -1 : 1;
   if (a.sessionNumber !== b.sessionNumber) return a.sessionNumber - b.sessionNumber;
   return (a.platform ?? '').localeCompare(b.platform ?? '');
@@ -66,26 +55,9 @@ const DAY_LABEL_FORMATTER = new Intl.DateTimeFormat('en-US', {
 });
 
 export function formatWidgetDayLabel(date: string | undefined): string | undefined {
-  const match = date ? ISO_DATE.exec(date) : null;
-  if (!match) return undefined;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  if (month < 1 || month > 12 || day < 1 || day > daysInMonth) return undefined;
-  return DAY_LABEL_FORMATTER.format(Date.UTC(year, month - 1, day));
-}
-
-export function widgetSessionStartAtMs(
-  session: Pick<SavedSession, 'date' | 'startTime'>,
-  timeZone: string | null,
-): number | undefined {
-  if (!timeZone || !session.date || !session.startTime) return undefined;
-  try {
-    return convertZonedLocalToUTC(session.date, session.startTime, timeZone).getTime();
-  } catch {
-    return undefined;
-  }
+  const calendarDay = parseMeetCalendarDay(date);
+  if (!calendarDay) return undefined;
+  return DAY_LABEL_FORMATTER.format(Date.UTC(calendarDay.year, calendarDay.month - 1, calendarDay.day));
 }
 
 export function buildSavedWidgetRows(
@@ -115,8 +87,8 @@ export function buildSavedWidgetRows(
         date: session.date,
       }),
     };
-    const startAtMs = widgetSessionStartAtMs(session, startZone);
-    if (startAtMs !== undefined) row.start_at_ms = startAtMs;
+    const startAtMs = sessionStartMs(session, startZone);
+    if (startAtMs !== null) row.start_at_ms = startAtMs;
     const dayLabel = formatWidgetDayLabel(session.date);
     if (dayLabel) row.day_label = dayLabel;
     if (tz) row.time_zone = tz;

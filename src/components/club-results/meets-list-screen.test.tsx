@@ -14,9 +14,7 @@ const mockClubMeets = [
 jest.mock("@/components/ui/SubscriptionGate", () => ({
   SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
 }));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
-jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => [false, jest.fn()] }));
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: false, hasChecked: true }) }));
 jest.mock("@/hooks/useMutableResource", () => ({
   useMutableResource: () => ({
     data: mockClubMeets,
@@ -31,9 +29,6 @@ jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
   useLocalSearchParams: () => ({ club: "Barbell Club" }),
   useRouter: () => ({ push: jest.fn() }),
-}));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
 function texts(tree: ReactTestRenderer): string[] {

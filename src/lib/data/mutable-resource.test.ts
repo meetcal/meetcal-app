@@ -1,12 +1,8 @@
-import {
-  createMutableResource,
-  RECONNECT_REFETCH_JITTER_MAX_MS,
-  reconnectRefetchDelayMs,
-} from "@/lib/data/mutable-resource";
+import { createMutableResource } from "@/lib/data/mutable-resource";
 
 describe("createMutableResource", () => {
   it("persists fresh data when it differs from cached data", async () => {
-    const persistFresh = jest.fn(async (data: { value: number }) => ({
+    const persist = jest.fn(async (data: { value: number }) => ({
       data,
       lastUpdatedAt: 20,
     }));
@@ -16,48 +12,60 @@ describe("createMutableResource", () => {
         data: { value: 1 },
         lastUpdatedAt: 10,
       }),
-      fetchFresh: async () => ({ value: 2 }),
-      persistFresh,
+      source: {
+        kind: "plain",
+        fetch: async () => ({ value: 2 }),
+        persist,
+      },
     });
 
     const result = await resource.revalidate();
 
     expect(result.changed).toBe(true);
     expect(result.data).toEqual({ value: 2 });
-    expect(persistFresh).toHaveBeenCalledWith({ value: 2 });
+    expect(persist).toHaveBeenCalledWith({ value: 2 });
   });
 
   it("does not persist unchanged fresh data", async () => {
-    const persistFresh = jest.fn();
+    const persist = jest.fn();
     const resource = createMutableResource({
       getKey: () => "resource",
       loadCached: async () => ({
         data: { value: 1 },
         lastUpdatedAt: 10,
       }),
-      fetchFresh: async () => ({ value: 1 }),
-      persistFresh,
+      source: {
+        kind: "plain",
+        fetch: async () => ({ value: 1 }),
+        persist,
+      },
     });
 
     const result = await resource.revalidate();
 
     expect(result.changed).toBe(false);
     expect(result.data).toEqual({ value: 1 });
-    expect(persistFresh).not.toHaveBeenCalled();
+    expect(persist).not.toHaveBeenCalled();
   });
 
   it("serves the fresh data when the cache write fails", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const diskFull = new Error("SQLITE_FULL");
     const resource = createMutableResource({
       getKey: () => "unpersistable",
       loadCached: async () => ({ data: { value: 1 }, lastUpdatedAt: 10 }),
-      fetchFresh: async () => ({ value: 2 }),
-      persistFresh: async () => {
-        throw new Error("SQLITE_FULL");
+      source: {
+        kind: "plain",
+        fetch: async () => ({ value: 2 }),
+        persist: async () => {
+          throw diskFull;
+        },
       },
     });
 
     const result = await resource.revalidate();
+
+    expect(result).toMatchObject({ stored: false, storeError: diskFull });
 
     expect(result.data).toEqual({ value: 2 });
     expect(result.changed).toBe(true);
@@ -70,28 +78,34 @@ describe("createMutableResource", () => {
   });
 
   it("keeps the cached data, unpersisted, when keepCached says so", async () => {
-    const persistFresh = jest.fn();
+    const persist = jest.fn();
     const resource = createMutableResource<number[], []>({
       getKey: () => "keep-cached",
       loadCached: async () => ({ data: [1, 2], lastUpdatedAt: 10 }),
-      fetchFresh: async () => [],
-      persistFresh,
+      source: {
+        kind: "plain",
+        fetch: async () => [],
+        persist,
+      },
       keepCached: (_cached, fresh) => fresh.length === 0,
     });
 
     const result = await resource.revalidate();
 
-    expect(result).toEqual({ data: [1, 2], changed: false, lastUpdatedAt: 10, source: "network" });
-    expect(persistFresh).not.toHaveBeenCalled();
+    expect(result).toEqual({ data: [1, 2], changed: false, lastUpdatedAt: 10, source: "network", tag: null });
+    expect(persist).not.toHaveBeenCalled();
   });
 
   it("takes the fresh data when there is no cache, whatever keepCached says", async () => {
-    const persistFresh = jest.fn(async (data: number[]) => ({ data, lastUpdatedAt: 20 }));
+    const persist = jest.fn(async (data: number[]) => ({ data, lastUpdatedAt: 20 }));
     const resource = createMutableResource<number[], []>({
       getKey: () => "keep-cached-empty",
       loadCached: async () => null,
-      fetchFresh: async () => [],
-      persistFresh,
+      source: {
+        kind: "plain",
+        fetch: async () => [],
+        persist,
+      },
       keepCached: () => true,
     });
 
@@ -101,8 +115,51 @@ describe("createMutableResource", () => {
     expect(result.changed).toBe(true);
   });
 
+  describe("data that arrived by another route", () => {
+    function resourceHolding(cached: { value: number }) {
+      const persist = jest.fn(async (_data: { value: number }) => null);
+      const markVerified = jest.fn(async (_key: string) => undefined);
+      const resource = createMutableResource<{ value: number }, [string]>({
+        getKey: (key) => key,
+        loadCached: async () => ({ data: cached, lastUpdatedAt: 10 }),
+        source: { kind: "plain", fetch: async () => cached, persist },
+        markVerified,
+      });
+      const listener = jest.fn();
+      resource.subscribe("key", listener);
+      return { resource, persist, markVerified, listener };
+    }
+
+    it("is stored and handed to every subscriber when it changed", async () => {
+      const { resource, persist, markVerified, listener } = resourceHolding({ value: 1 });
+
+      await expect(resource.publishFresh({ value: 2 }, "key")).resolves.toMatchObject({ changed: true, stored: true });
+
+      expect(persist).toHaveBeenCalledWith({ value: 2 }, "key");
+      expect(markVerified).not.toHaveBeenCalled();
+      expect(listener).toHaveBeenCalledWith(expect.objectContaining({ data: { value: 2 }, changed: true }));
+    });
+
+    it("only marks the stored copy current when it is the same", async () => {
+      const { resource, persist, markVerified } = resourceHolding({ value: 1 });
+
+      await expect(resource.publishFresh({ value: 1 }, "key")).resolves.toMatchObject({ changed: false });
+
+      expect(persist).not.toHaveBeenCalled();
+      expect(markVerified).toHaveBeenCalledWith("key");
+    });
+
+    it("still answers when the mark cannot be written", async () => {
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+      const { resource, markVerified } = resourceHolding({ value: 1 });
+      markVerified.mockRejectedValueOnce(new Error("SQLITE_FULL"));
+      await expect(resource.revalidate("key")).resolves.toMatchObject({ changed: false, data: { value: 1 } });
+      warn.mockRestore();
+    });
+  });
+
   it("dedupes concurrent revalidations by resource key", async () => {
-    const fetchFresh = jest.fn(
+    const fetch = jest.fn(
       async () =>
         await new Promise<{ value: number }>((resolve) =>
           setTimeout(() => resolve({ value: 3 }), 0),
@@ -111,11 +168,14 @@ describe("createMutableResource", () => {
     const resource = createMutableResource({
       getKey: () => "resource",
       loadCached: async () => null,
-      fetchFresh,
-      persistFresh: async (data) => ({
-        data,
-        lastUpdatedAt: 30,
-      }),
+      source: {
+        kind: "plain",
+        fetch,
+        persist: async (data) => ({
+          data,
+          lastUpdatedAt: 30,
+        }),
+      },
     });
 
     const [first, second] = await Promise.all([
@@ -125,21 +185,7 @@ describe("createMutableResource", () => {
 
     expect(first.data).toEqual({ value: 3 });
     expect(second.data).toEqual({ value: 3 });
-    expect(fetchFresh).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
 
-describe("reconnectRefetchDelayMs", () => {
-  it("spreads reconnect refetches over a bounded window", () => {
-    expect(reconnectRefetchDelayMs(() => 0)).toBe(0);
-    expect(reconnectRefetchDelayMs(() => 0.5)).toBe(
-      Math.floor(RECONNECT_REFETCH_JITTER_MAX_MS / 2),
-    );
-    expect(reconnectRefetchDelayMs(() => 1)).toBe(RECONNECT_REFETCH_JITTER_MAX_MS - 1);
-    for (let i = 0; i < 50; i += 1) {
-      const delay = reconnectRefetchDelayMs();
-      expect(delay).toBeGreaterThanOrEqual(0);
-      expect(delay).toBeLessThan(RECONNECT_REFETCH_JITTER_MAX_MS);
-    }
-  });
-});

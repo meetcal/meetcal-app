@@ -2,6 +2,7 @@ import type { SavedSession } from "@/lib/saved-sessions-store";
 import { selectNextSession, STARTED_GRACE_MS } from "@/lib/next-session";
 import { Meet } from "@/data/types/meet";
 import { mapApiMeet } from "@/lib/api/api-meet-mappers";
+import { UNUSABLE_SESSION_STARTS } from "@/test-support/unusable-session-starts";
 
 const MEET_NAME = "Test Meet";
 
@@ -62,6 +63,19 @@ describe("selectNextSession", () => {
     const now = new Date("2026-07-16T18:00:00Z");
     const session = makeSession({ id: "stale", startTime: "1:15 PM" });
     expect(selectNextSession([session], MEET_NAME, makeMeet(), now)).toBeNull();
+  });
+
+  it("skips sessions for other meets", () => {
+    const now = new Date("2026-07-16T18:00:00Z");
+    const otherMeet = makeSession({ id: "other", meet: "Different Meet" });
+    expect(selectNextSession([otherMeet], MEET_NAME, makeMeet(), now)).toBeNull();
+  });
+
+  it.each(UNUSABLE_SESSION_STARTS)("skips a session with %s", (_name, overrides, timeZone) => {
+    const meet = makeMeet();
+    const time = { ...meet.time, timeZoneIdentifier: timeZone as Meet["time"]["timeZoneIdentifier"] };
+    const now = new Date("2026-07-16T18:00:00Z");
+    expect(selectNextSession([makeSession(overrides)], MEET_NAME, { ...meet, time }, now)).toBeNull();
   });
 
   it("treats the meet as today using its timezone even when the UTC date differs (tz behind UTC)", () => {

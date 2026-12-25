@@ -10,6 +10,7 @@ import {
   setAccessPassSource,
   isPremiumCall,
 } from './premium-queries';
+import { flushPromises } from '@/test-support/async';
 
 const NOW = Date.UTC(2026, 9, 13, 12);
 const pass = (value: string, rotatesAt = NOW + 60_000) => ({ pass: value, rotatesAt });
@@ -117,20 +118,16 @@ describe('accessPassFor', () => {
 });
 
 describe('a source that is not ready yet (Clerk loading)', () => {
-  const flush = async () => {
-    for (let i = 0; i < 5; i++) await Promise.resolve();
-  };
-
   it('does not count the wait for readiness against the pass fetch', async () => {
     let ready!: () => void;
     const source = jest.fn(() => new Promise<{ pass: string; rotatesAt: number }>((resolve) => setTimeout(() => resolve(pass('p1')), 500)));
     setAccessPassSource(source, new Promise<void>((resolve) => (ready = resolve)));
     const read = accessPassFor('results:byNames');
     jest.advanceTimersByTime(2800);
-    await flush();
+    await flushPromises();
     expect(source).not.toHaveBeenCalled();
     ready();
-    await flush();
+    await flushPromises();
     expect(source).toHaveBeenCalledTimes(1);
     jest.advanceTimersByTime(500);
     await expect(read).resolves.toBe('p1');
@@ -152,7 +149,7 @@ describe('a source that is not ready yet (Clerk loading)', () => {
     jest.advanceTimersByTime(ACCESS_PASS_TIMEOUT_MS);
     await expect(first).resolves.toBeUndefined();
     const retry = accessPassFor('results:byNames', {}, { retry: true });
-    await flush();
+    await flushPromises();
     resolve(pass('late'));
     await expect(retry).resolves.toBe('late');
   });

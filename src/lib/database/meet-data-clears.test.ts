@@ -8,41 +8,18 @@ import { getMeetData } from "@/lib/database/meet-data-reads";
 import { initStore } from "@/lib/database/offline-store-index";
 import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { captureClearEpoch, registerInFlightPrefetchSettler, resetOfflineClearsForTests, wasClearedSince } from "@/lib/database/offline-clears";
-
-const mockStorage = new Map<string, string>();
+import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys } from "@/test-support/stored";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
 jest.mock("@/lib/api/server-clock", () => ({
+  awaitServerClock: async () => null,
   getTrustedNow: () => mockTrustedNow(),
-}));
-
-jest.mock("@react-native-async-storage/async-storage", () => ({
-  __esModule: true,
-  default: {
-    getItem: jest.fn(async (key: string) => mockStorage.get(key) ?? null),
-    setItem: jest.fn(async (key: string, value: string) => {
-      mockStorage.set(key, value);
-    }),
-    removeItem: jest.fn(async (key: string) => {
-      mockStorage.delete(key);
-    }),
-    setMany: jest.fn(async (entries: Record<string, string>) => {
-      Object.entries(entries).forEach(([key, value]) => mockStorage.set(key, value));
-    }),
-    getMany: jest.fn(async (keys: string[]) =>
-      Object.fromEntries(keys.map((key) => [key, mockStorage.get(key) ?? null])),
-    ),
-    removeMany: jest.fn(async (keys: string[]) => {
-      keys.forEach((key) => mockStorage.delete(key));
-    }),
-    getAllKeys: jest.fn(async () => Array.from(mockStorage.keys())),
-  },
 }));
 
 describe("clearing several meets", () => {
   beforeEach(async () => {
-    mockStorage.clear();
+    clearStorage();
     await initStore();
   });
 
@@ -86,7 +63,7 @@ describe("clearing several meets", () => {
       await seedMeet(meet);
     }
     expect(
-      Array.from(mockStorage.keys()).filter((k) =>
+      storedKeys().filter((k) =>
         k.startsWith("meetcal_session_athletes_"),
       ),
     ).toHaveLength(3);
@@ -94,7 +71,7 @@ describe("clearing several meets", () => {
     await clearAllMeetData();
 
     expect(
-      Array.from(mockStorage.keys()).filter((k) =>
+      storedKeys().filter((k) =>
         k.startsWith("meetcal_session_athletes_"),
       ),
     ).toEqual([]);
@@ -116,13 +93,13 @@ describe("clearing several meets", () => {
     await clearExpiredDownloadedMeets();
 
     expect(AsyncStorage.getAllKeys).not.toHaveBeenCalled();
-    expect(mockStorage.has("meetcal_athletes_Meet A")).toBe(true);
+    expect(isStored("meetcal_athletes_Meet A")).toBe(true);
   });
 });
 
 describe("clearImplicitMeetData", () => {
   beforeEach(async () => {
-    mockStorage.clear();
+    clearStorage();
     await initStore();
   });
 
@@ -172,7 +149,7 @@ describe("clearImplicitMeetData", () => {
 
 describe("clearMeetData and the package ETag", () => {
   beforeEach(async () => {
-    mockStorage.clear();
+    clearStorage();
     resetOfflineClearsForTests();
     registerInFlightPrefetchSettler(null);
     await initStore();
@@ -183,14 +160,14 @@ describe("clearMeetData and the package ETag", () => {
   });
 
   it("drops the meet's ETag and keeps the other meets'", async () => {
-    mockStorage.set(
+    storeItem(
       PACKAGE_ETAG_STORAGE_KEY,
       JSON.stringify({ "Meet A": '"a"', "Meet B": '"b"' }),
     );
 
     await clearMeetData("Meet A" as never);
 
-    expect(JSON.parse(mockStorage.get(PACKAGE_ETAG_STORAGE_KEY) ?? "{}")).toEqual({
+    expect(JSON.parse(storedItem(PACKAGE_ETAG_STORAGE_KEY) ?? "{}")).toEqual({
       "Meet B": '"b"',
     });
   });
@@ -211,12 +188,12 @@ describe("clearMeetData and the package ETag", () => {
     expect(wasClearedSince("Meet A", before)).toBe(true);
     expect(wasClearedSince("Meet B", before)).toBe(false);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(mockStorage.has("meetcal_athletes_Meet A")).toBe(true);
+    expect(isStored("meetcal_athletes_Meet A")).toBe(true);
     release();
     await clearing;
 
     expect(order).toEqual(["settle:Meet A"]);
-    expect(mockStorage.has("meetcal_athletes_Meet A")).toBe(false);
+    expect(isStored("meetcal_athletes_Meet A")).toBe(false);
   });
 
   it("supersedes every download when all athlete history is cleared", async () => {
@@ -235,19 +212,19 @@ describe("clearMeetData and the package ETag", () => {
 
 describe("clearAllMeetData", () => {
   beforeEach(async () => {
-    mockStorage.clear();
+    clearStorage();
     await initStore();
   });
 
   it("finds and clears a meet whose only data is a session's roster", async () => {
     const key = `meetcal_session_athletes_${encodeURIComponent("Saved: Meet")}:3:Red`;
-    mockStorage.set(key, "[]");
+    storeItem(key, "[]");
 
     const { meetIds } = await listStoredMeets();
     expect(meetIds).toContain("Saved: Meet");
 
     await clearAllMeetData();
-    expect(mockStorage.has(key)).toBe(false);
+    expect(isStored(key)).toBe(false);
   });
 
   it("un-marks a downloaded meet even when none of its data is left, and reports no failures", async () => {
@@ -279,7 +256,7 @@ describe("clearMeetData failure order", () => {
   });
 
   beforeEach(async () => {
-    mockStorage.clear();
+    clearStorage();
     await initStore();
     jest.spyOn(console, "error").mockImplementation(() => {});
   });
@@ -295,7 +272,7 @@ describe("clearMeetData failure order", () => {
     const realRemove = removeItem.getMockImplementation();
     removeItem.mockImplementation(async (key: string) => {
       if (key === "meetcal_athletes_Meet A") throw new Error("I/O error");
-      mockStorage.delete(key);
+      removeStoredItem(key);
     });
 
     try {

@@ -5,11 +5,12 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow};
 use reqwest::{Client, Request, Response, StatusCode, header::RETRY_AFTER};
 
-use crate::utils::backend::USER_AGENT;
 use crate::utils::connections::{CountConnections, wait_for_connection};
 use crate::utils::retry::{
     Failure, next_failure_retry_delay, next_retry_delay, parse_retry_after_secs,
 };
+
+pub const USER_AGENT: &str = concat!("meetcal-cli/", env!("CARGO_PKG_VERSION"));
 
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 

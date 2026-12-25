@@ -32,7 +32,7 @@ export function useWrappedSearch() {
     presentSuggestions,
   } = useNameSuggestions(fetchNameSuggestions);
   const [didYouMean, setDidYouMean] = useState(false);
-  const [isOffline] = useIsOffline();
+  const { isOffline } = useIsOffline();
   const searchInFlightRef = useRef(false);
   const pickedNameRef = useRef<string | null>(null);
 

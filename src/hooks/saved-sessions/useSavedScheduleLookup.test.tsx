@@ -9,18 +9,16 @@ import { clearHttpValidatorCache } from "@/lib/api/revalidated-reads";
 import { jsonTransportStub } from "@/test-support/json-transport-stub";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
+import { flushEffects } from "@/test-support/async";
 
 const mockGetMeetSchedule = jest.fn<Promise<Schedule>, [string]>(async () => []);
 
 jest.mock("@/lib/database/meet-data-reads", () => ({
   getMeetSchedule: (meet: string) => mockGetMeetSchedule(meet),
 }));
-jest.mock("@/lib/database/meet-data-saves", () => ({
-  saveMeetSchedule: jest.fn(async () => undefined),
-}));
 
 jest.mock("@/lib/networkUtils", () => ({
-  subscribeToNetworkChanges: jest.fn(() => () => {}),
+  onReconnect: jest.fn(() => () => {}),
 }));
 
 jest.mock("@/config/dev-mock-meet", () => ({
@@ -76,13 +74,6 @@ function Harness({
   return null;
 }
 
-const flush = async () => {
-  await act(async () => {
-    for (let i = 0; i < 20; i += 1) await Promise.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-};
-
 beforeEach(async () => {
   requests = [];
   captured = null;
@@ -104,7 +95,7 @@ describe("useSavedScheduleLookup", () => {
     act(() => {
       tree = create(<Harness saved={SAVED} selectedMeet={"Meet C" as MeetName} />);
     });
-    await flush();
+    await flushEffects();
 
     expect(requests).toEqual(["/meets/schedule?meet=Meet C"]);
     expect(captured!.isLoading).toBe(false);
@@ -123,7 +114,7 @@ describe("useSavedScheduleLookup", () => {
         <Harness saved={[{ meet: "Meet A" }]} selectedMeet={"Meet B" as MeetName} />,
       );
     });
-    await flush();
+    await flushEffects();
 
     expect(requests).toEqual([]);
     expect(captured!.sessionLookupByMeet.size).toBe(0);
@@ -161,7 +152,7 @@ describe("useSavedScheduleLookup", () => {
     act(() => {
       tree = create(<Harness saved={SAVED} selectedMeet={"Meet A" as MeetName} />);
     });
-    await flush();
+    await flushEffects();
 
     expect(captured!.sessionLookupByMeet.get("Meet A" as MeetName)?.get("3-Red")).toEqual(
       expect.objectContaining({ startTime: "10:00 AM", weighInTime: "8:00 AM" }),
@@ -183,7 +174,7 @@ describe("useSavedScheduleLookup", () => {
     act(() => {
       tree = create(<Harness saved={SAVED} selectedMeet={"Meet A" as MeetName} />);
     });
-    await flush();
+    await flushEffects();
 
     expect(captured!.sessionLookupByMeet.size).toBe(0);
     expect(captured!.loadError).not.toBeNull();

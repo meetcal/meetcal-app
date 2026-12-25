@@ -12,15 +12,6 @@ jest.mock("@/components/ui/SubscriptionGate", () => {
     ),
   };
 });
-jest.mock("react-native-reanimated", () => ({
-  __esModule: true,
-  default: { View: jest.requireActual("react-native").View },
-  FadeIn: { duration: () => ({}) },
-  useSharedValue: (value: number) => ({ value }),
-  useAnimatedStyle: () => ({}),
-  withTiming: (value: number) => value,
-  withRepeat: (value: number) => value,
-}));
 jest.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
 jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },

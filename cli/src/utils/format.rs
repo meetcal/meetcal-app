@@ -1,7 +1,7 @@
-use comfy_table::Table;
-
 use crate::types::records::RecordHolder;
-use crate::utils::stats::{number, weight_class};
+use crate::utils::cell::Cell;
+use crate::utils::output::{Rows, column, export_only};
+use crate::utils::weight_class::WeightClass;
 
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -74,36 +74,48 @@ pub(crate) fn time_24h(value: &str) -> String {
     format!("{hour:02}:{minute:02}")
 }
 
-pub(crate) fn kg(value: f64) -> String {
-    if value <= 0.0 {
-        return String::new();
-    }
-    value.to_string()
-}
-
 pub(crate) const NO_VALUE: &str = "—";
 
-pub(crate) fn display_body_weight(kilograms: f64) -> String {
-    if kilograms.is_finite() && kilograms > 0.0 {
-        number(kilograms)
-    } else {
-        NO_VALUE.to_string()
+pub(crate) fn points(value: Option<f64>) -> String {
+    value.map(|value| format!("{value:.2}")).unwrap_or_default()
+}
+
+pub(crate) fn number(value: f64) -> String {
+    if value == 0.0 {
+        return "0".to_string();
     }
+    if value.fract() == 0.0 {
+        format!("{value:.0}")
+    } else {
+        format!("{value:.2}")
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string()
+    }
+}
+
+pub(crate) fn percent(value: Option<f64>) -> String {
+    value
+        .map(|value| format!("{value:.1}%"))
+        .unwrap_or_else(|| "N/A".into())
+}
+
+pub(crate) fn signed_kg(value: Option<f64>) -> String {
+    value
+        .map(|value| {
+            let rounded = (value * 100.0).round() / 100.0;
+            let sign = if rounded > 0.0 { "+" } else { "" };
+            format!("{sign}{}kg", number(rounded))
+        })
+        .unwrap_or_else(|| "N/A".into())
 }
 
 pub(crate) fn display_weight_class(value: &str) -> String {
-    weight_class(value).map_or_else(|| value.trim().to_string(), |class| format!("{class}kg"))
+    WeightClass::parse(value).map_or_else(|| value.trim().to_string(), |class| format!("{class}kg"))
 }
 
-fn record_weight(value: Option<f64>) -> String {
-    value
-        .filter(|value| value.is_finite() && *value > 0.0)
-        .map(|value| value.to_string())
-        .unwrap_or_default()
-}
-
-pub(crate) fn record_cell(value: Option<f64>, holder: Option<&RecordHolder>) -> String {
-    let mut lines = vec![record_weight(value)];
+fn record_shown(weight: &Cell, holder: Option<&RecordHolder>) -> String {
+    let mut lines = vec![weight.shown().to_string()];
     if let Some(holder) = holder {
         lines.push(holder.name.clone());
         let detail: Vec<String> = [holder.date.as_deref().map(us_date), holder.location.clone()]
@@ -133,58 +145,63 @@ pub(crate) struct RecordRow<'a> {
     pub(crate) total: (Option<f64>, Option<&'a RecordHolder>),
 }
 
-pub(crate) fn record_tables<'a>(rows: impl IntoIterator<Item = RecordRow<'a>>) -> (Table, Table) {
-    let mut table = Table::new();
-    table.set_header(vec!["Class", "Snatch", "CJ", "Total"]);
-    let mut data = Table::new();
-    data.set_header(record_data_header());
-    for record in rows {
-        let lifts = [record.snatch, record.cj, record.total];
-        let weight_class = display_weight_class(record.weight_class);
-        let mut row = vec![weight_class.clone()];
-        row.extend(
-            lifts
-                .iter()
-                .map(|(value, holder)| record_cell(*value, *holder)),
-        );
-        table.add_row(row);
-        let mut data_row = vec![weight_class];
-        for (value, holder) in lifts {
-            data_row.extend(record_data_cells(value, holder));
-        }
-        data.add_row(data_row);
-    }
-    (table, data)
+pub(crate) fn record_rows<'a>(rows: impl IntoIterator<Item = RecordRow<'a>>) -> Rows {
+    let columns = [
+        column("class", "Class"),
+        column("snatch", "Snatch"),
+        export_only("snatch_holder"),
+        export_only("snatch_date"),
+        export_only("snatch_location"),
+        column("cj", "CJ"),
+        export_only("cj_holder"),
+        export_only("cj_date"),
+        export_only("cj_location"),
+        column("total", "Total"),
+        export_only("total_holder"),
+        export_only("total_date"),
+        export_only("total_location"),
+    ];
+    let cells = rows.into_iter().map(|record| {
+        let [snatch, snatch_holder, snatch_date, snatch_location] = record_cells(record.snatch);
+        let [cj, cj_holder, cj_date, cj_location] = record_cells(record.cj);
+        let [total, total_holder, total_date, total_location] = record_cells(record.total);
+        [
+            Cell::weight_class(record.weight_class),
+            snatch,
+            snatch_holder,
+            snatch_date,
+            snatch_location,
+            cj,
+            cj_holder,
+            cj_date,
+            cj_location,
+            total,
+            total_holder,
+            total_date,
+            total_location,
+        ]
+    });
+    Rows::new(columns, cells)
 }
 
-pub(crate) fn record_data_header() -> Vec<&'static str> {
-    let mut header = vec!["Class"];
-    for lift in ["Snatch", "CJ", "Total"] {
-        header.extend(match lift {
-            "Snatch" => ["Snatch", "Snatch Holder", "Snatch Date", "Snatch Location"],
-            "CJ" => ["CJ", "CJ Holder", "CJ Date", "CJ Location"],
-            _ => ["Total", "Total Holder", "Total Date", "Total Location"],
-        });
-    }
-    header
-}
-
-pub(crate) fn record_data_cells(value: Option<f64>, holder: Option<&RecordHolder>) -> [String; 4] {
+fn record_cells((value, holder): (Option<f64>, Option<&RecordHolder>)) -> [Cell; 4] {
+    let weight = Cell::if_lifted(value.unwrap_or_default(), "");
+    let shown = record_shown(&weight, holder);
+    let part = |part: fn(&RecordHolder) -> Option<&str>| {
+        Cell::text(holder.and_then(part).unwrap_or_default())
+    };
     [
-        record_weight(value),
-        holder.map(|holder| holder.name.clone()).unwrap_or_default(),
-        holder
-            .and_then(|holder| holder.date.clone())
-            .unwrap_or_default(),
-        holder
-            .and_then(|holder| holder.location.clone())
-            .unwrap_or_default(),
+        weight.shown_as(shown),
+        part(|holder| Some(&holder.name)),
+        part(|holder| holder.date.as_deref()),
+        part(|holder| holder.location.as_deref()),
     ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{Value, json};
 
     #[test]
     fn capitalizing_raises_the_first_letter_whatever_its_alphabet() {
@@ -193,15 +210,6 @@ mod tests {
         assert_eq!(capitalized("Open"), "Open");
         assert_eq!(capitalized("2026"), "2026");
         assert_eq!(capitalized(""), "");
-    }
-
-    #[test]
-    fn a_body_weight_the_source_did_not_record_shows_a_dash_not_zero() {
-        assert_eq!(display_body_weight(70.5), "70.5");
-        assert_eq!(display_body_weight(88.0), "88");
-        assert_eq!(display_body_weight(0.0), "—");
-        assert_eq!(display_body_weight(-1.0), "—");
-        assert_eq!(display_body_weight(f64::NAN), "—");
     }
 
     #[test]
@@ -237,22 +245,43 @@ mod tests {
             date: Some("2025-06-01".to_string()),
             location: Some("Columbus, OH".to_string()),
         };
-        assert_eq!(
-            record_cell(Some(130.0), Some(&holder)),
-            "130\nAda Lift\nJun 1, 2025 · Columbus, OH"
-        );
         let standard = RecordHolder {
             name: "Standard".to_string(),
             date: None,
             location: None,
         };
-        assert_eq!(record_cell(Some(90.0), Some(&standard)), "90\nStandard");
-        assert_eq!(record_cell(None, None), "");
-        assert_eq!(record_cell(Some(0.0), None), "");
-        assert_eq!(record_data_cells(Some(0.0), None)[0], "");
-        assert_eq!(record_data_cells(Some(40.0), None)[0], "40");
-        assert_eq!(kg(0.0), "");
-        assert_eq!(kg(142.5), "142.5");
+        let shown = |value, holder| record_cells((value, holder))[0].shown().to_string();
+        assert_eq!(
+            shown(Some(130.0), Some(&holder)),
+            "130\nAda Lift\nJun 1, 2025 · Columbus, OH"
+        );
+        assert_eq!(shown(Some(90.0), Some(&standard)), "90\nStandard");
+        assert_eq!(shown(Some(142.5), None), "142.5");
+        assert_eq!(shown(Some(0.0), None), "");
+        assert_eq!(shown(None, None), "");
+        let exported =
+            |value, holder| record_cells((value, holder)).map(|cell| cell.exported().clone());
+        assert_eq!(
+            exported(Some(130.0), Some(&holder)),
+            [
+                json!(130),
+                json!("Ada Lift"),
+                json!("2025-06-01"),
+                json!("Columbus, OH")
+            ]
+        );
+        assert_eq!(
+            exported(Some(0.0), Some(&standard)),
+            [Value::Null, json!("Standard"), Value::Null, Value::Null]
+        );
+    }
+
+    #[test]
+    fn numbers_format_compactly() {
+        assert_eq!(number(215.0), "215");
+        assert_eq!(number(88.35), "88.35");
+        assert_eq!(signed_kg(Some(4.5)), "+4.5kg");
+        assert_eq!(percent(None), "N/A");
     }
 }
 
@@ -364,6 +393,27 @@ mod properties {
                 format!("{whole}{plus}{unit}")
             };
             prop_assert_eq!(display_weight_class(&written), format!("{whole}{plus}kg"));
+        }
+
+        #[test]
+        fn a_number_shows_its_value_to_two_places_without_trailing_zeros(value in -1e6_f64..1e6) {
+            let shown = number(value);
+            prop_assert_ne!(shown.as_str(), "-0");
+            prop_assert!(!shown.ends_with('.'));
+            if shown.contains('.') {
+                prop_assert!(!shown.ends_with('0'), "{}", shown);
+            }
+            let read: f64 = shown.parse().unwrap();
+            prop_assert!((read - value).abs() <= 0.005 + 1e-9, "{value} shown as {shown}");
+        }
+
+        #[test]
+        fn signed_kilograms_carry_a_plus_only_above_zero(value in -1e4_f64..1e4) {
+            let shown = signed_kg(Some(value));
+            let rounded = (value * 100.0).round() / 100.0;
+            prop_assert_eq!(shown.starts_with('+'), rounded > 0.0, "{}", shown);
+            prop_assert!(shown.ends_with("kg"));
+            prop_assert!(!shown.starts_with("-0kg"));
         }
     }
 }

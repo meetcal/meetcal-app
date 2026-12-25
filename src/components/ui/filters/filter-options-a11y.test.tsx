@@ -3,8 +3,6 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import FilterModalOptions from "@/components/ui/filters/FilterModalOptions";
 import FilterChipGroup from "@/components/ui/filters/FilterChipGroup";
 
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
-
 const OPTIONS = [
   { value: "Senior", label: "Senior" },
   { value: "Junior", label: "Junior" },

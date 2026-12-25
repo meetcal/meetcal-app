@@ -16,10 +16,6 @@ import { setApiTransportForTests, type ApiCall } from "@/lib/api/transport";
 import { isMaestroE2E } from "@/lib/e2e";
 
 jest.mock("@/lib/e2e", () => ({ isMaestroE2E: jest.fn(() => true) }));
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: async () => true,
-  subscribeToNetworkChanges: () => () => {},
-}));
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 jest.mock("@/contexts/SubscriptionContext", () => ({
   useSubscription: () => ({ isSubscribed: true, isLoading: false }),

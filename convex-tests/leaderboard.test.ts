@@ -253,6 +253,7 @@ describe('the arguments', () => {
       to: '2025-12-31',
       by: 'total',
       limit: 50,
+      group: null,
       filters: { gender: undefined, category: 'Masters 45', division: undefined, federation: 'USAW', adaptive: false },
     });
   });

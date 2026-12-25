@@ -17,7 +17,7 @@ import { useRequirePremium } from "@/hooks/useRequirePremium";
 import { useSavedScheduleLookup } from "@/hooks/saved-sessions/useSavedScheduleLookup";
 import { calendarSessionsFromSaved } from "@/lib/calendar-export";
 import { countSessionsOutsideMeet, savedTabMeetNames } from "@/lib/saved-sessions-list";
-import { LegacySavedSession } from "@/types/saved";
+import type { SavedSession } from "@/lib/saved-sessions-store";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import React, {
   useCallback,
@@ -49,7 +49,6 @@ export default function SavedScreen() {
     syncFailed,
     loadSavedSessions,
     resetAllSessions,
-    migrateLegacySessions,
   } = useSavedSessions();
   const { selectedMeet, availableMeets, meetDetails } = useSelectedMeet();
   const allowedMeetNames = useMemo(
@@ -60,7 +59,6 @@ export default function SavedScreen() {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const [refreshing, setRefreshing] = useState(false);
-  const [hasMigrated, setHasMigrated] = useState(false);
   const { isSubscribed } = useSubscription();
   const { requireAuth, requireCalendarExport } = useRequirePremium();
   const colors = useAppColors();
@@ -124,12 +122,6 @@ export default function SavedScreen() {
   const { sessionLookupByMeet, isLoading: isSchedulesLoading, loadError: scheduleLoadError } =
     useSavedScheduleLookup(savedSessions, selectedMeet, allowedMeetNames);
 
-  const migrateSessions = useCallback(async () => {
-    if (!selectedMeet) return;
-    devLog("Starting session migration");
-    if (await migrateLegacySessions(selectedMeet)) setHasMigrated(true);
-  }, [selectedMeet, migrateLegacySessions]);
-
   const filteredSessions = useMemo(
     () =>
       savedSessions
@@ -186,7 +178,7 @@ export default function SavedScreen() {
   }, [refreshing, loadSavedSessions]);
 
   const handleSessionPress = useCallback(
-    (session: LegacySavedSession) => {
+    (session: SavedSession) => {
       router.push({
         pathname: "/shared-screens/schedule-details",
         params: {
@@ -201,7 +193,7 @@ export default function SavedScreen() {
   );
 
   const renderSession = useCallback(
-    ({ item }: { item: LegacySavedSession }) => {
+    ({ item }: { item: SavedSession }) => {
       return (
         <SessionCard
           item={item}
@@ -221,12 +213,6 @@ export default function SavedScreen() {
       meetZone,
     ],
   );
-
-  useEffect(() => {
-    if (!hasMigrated) {
-      void migrateSessions();
-    }
-  }, [hasMigrated, migrateSessions]);
 
   useLayoutEffect(() => {
     const calendarIconColor = isSchedulesLoading

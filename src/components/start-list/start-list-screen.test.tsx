@@ -11,6 +11,7 @@ import { getLastYearBestsBatch } from "@/lib/start-list-api";
 import { startListAthleteKey } from "@/lib/start-list-utils";
 import { showToast } from "@/components/ui/Toast";
 import { itemAt } from "@/test-support/checked-access";
+import { flushEffects } from "@/test-support/async";
 
 void [Animated, Pressable, ScrollView, TextInput];
 
@@ -108,7 +109,6 @@ jest.mock("@/components/share/ShareScheduleView", () => ({
   __esModule: true,
   default: () => null,
 }));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/components/ui/EmptyState", () => ({ EmptyState: () => null }));
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/components/ui/Toast", () => ({
@@ -126,9 +126,6 @@ jest.mock("@/contexts/SubscriptionContext", () => ({
 jest.mock("@/contexts/SavedSessionsContext", () => ({
   useSavedSessions: () => ({ saveAllFromAthletes: mockSaveSessions }),
 }));
-jest.mock("@/contexts/ThemeContext", () => ({
-  useTheme: () => ({ currentTheme: "light" }),
-}));
 jest.mock("@/hooks/useAuthGuard", () => ({
   useAuthGuard: () => ({ requireAuth: mockRequireAuth }),
 }));
@@ -136,17 +133,15 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush }),
   useNavigation: () => ({ setOptions: jest.fn() }),
 }));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
 jest.mock("@/lib/database/meet-data-reads", () => ({ getMeetData: jest.fn() }));
 jest.mock("@/lib/database/meet-data-saves", () => ({
   saveMeetAthletes: jest.fn(async () => {}),
-  saveMeetSchedule: jest.fn(async () => {}),
 }));
 jest.mock("@/lib/database/queries", () => ({
   fetchAthletesWithSession: jest.fn(async () => []),
-  fetchSchedule: jest.fn(async () => []),
+}));
+jest.mock("@/lib/database/schedule-resource", () => ({
+  scheduleResource: { loadCached: jest.fn(async () => null), revalidate: jest.fn(async () => ({ data: [] })) },
 }));
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => false),
@@ -204,14 +199,6 @@ const ROSTERS: Record<string, LiftResult[]> = {
   ],
 };
 
-const flush = async () => {
-  await act(async () => {
-    for (let i = 0; i < 5; i += 1) {
-      await new Promise<void>((resolve) => setImmediate(resolve));
-    }
-  });
-};
-
 const lastCall = <T,>(mock: jest.Mock<null, [T]>): T => {
   const calls = mock.mock.calls;
   if (calls.length === 0) throw new Error("component was never rendered");
@@ -237,7 +224,7 @@ async function mount() {
   act(() => {
     tree = create(<StartListScreen />);
   });
-  await flush();
+  await flushEffects();
 }
 
 beforeEach(() => {
@@ -280,7 +267,7 @@ describe("Start List filters across meets", () => {
 
     mockMeet.selectedMeet = "Meet B";
     act(() => tree.update(<StartListScreen />));
-    await flush();
+    await flushEffects();
 
     expect(pill("weightClass").value).toBe("");
     expect(pill("sort").value).toBe("");
@@ -357,7 +344,7 @@ describe("Start List best-lift sorts", () => {
     });
     await mount();
     act(() => pillBar().onSelect("sort", "bestSnatch"));
-    await flush();
+    await flushEffects();
     expect(mockPush).not.toHaveBeenCalled();
     expect(pill("sort").value).toBe("bestSnatch");
     expect(shownNames()).toEqual(["Alex Moore", "Jane Doe", "John Smith"]);
@@ -373,14 +360,14 @@ describe("Start List best-lift sorts", () => {
     await mount();
     act(() => lastCall(mockClubModal).onSelectClub("Barbell Club"));
     act(() => pillBar().onSelect("sort", "bestTotal"));
-    await flush();
+    await flushEffects();
 
     expect(getLastYearBestsBatch).toHaveBeenCalledTimes(1);
     expect(getLastYearBestsBatch).toHaveBeenCalledWith(["John Smith", "Alex Moore"]);
     expect(shownNames()).toEqual(["John Smith", "Alex Moore"]);
 
     act(() => lastCall(mockClubModal).onSelectClub(""));
-    await flush();
+    await flushEffects();
     expect(shownNames()).toEqual(["Jane Doe", "John Smith", "Alex Moore"]);
   });
 
@@ -388,11 +375,11 @@ describe("Start List best-lift sorts", () => {
     await mount();
     search("No such name");
     act(() => pillBar().onSelect("sort", "bestCJ"));
-    await flush();
+    await flushEffects();
     expect(getLastYearBestsBatch).not.toHaveBeenCalled();
 
     search("smith");
-    await flush();
+    await flushEffects();
     expect(getLastYearBestsBatch).toHaveBeenCalledWith(["John Smith"]);
     expect(shownNames()).toEqual(["John Smith"]);
   });
@@ -606,7 +593,7 @@ describe("Start List best-lift sort after a lapse", () => {
     });
     await mount();
     act(() => pillBar().onSelect("sort", "bestSnatch"));
-    await flush();
+    await flushEffects();
     expect(shownNames()[0]).toBe("John Smith");
 
     mockSubscription.isSubscribed = false;
@@ -626,7 +613,7 @@ describe("Start List beside an athlete pane", () => {
   const resize = async (width: number) => {
     mockWindow.width = width;
     act(() => tree.update(<StartListScreen />));
-    await flush();
+    await flushEffects();
   };
 
   it("shows no pane on a phone", async () => {

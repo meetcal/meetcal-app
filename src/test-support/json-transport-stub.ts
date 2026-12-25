@@ -1,3 +1,4 @@
+import type { Revalidated } from '../../convex/lib/etag';
 import type { ApiCall, Transport } from '@/lib/api/transport';
 
 export type JsonResponder = (
@@ -24,17 +25,24 @@ export function isClockCall(call: ApiCall): boolean {
 
 const TEXT_ANSWERS: ReadonlySet<string> = new Set([
   'meets:athletes',
-  'meets:athletesSessions',
   'results:byNames',
   'results:recent',
 ]);
 
+const UNUSABLE_ETAG = '';
+
+export function taggedAnswer(body: unknown, etag: string = UNUSABLE_ETAG): Revalidated {
+  return { etag, json: JSON.stringify(body) };
+}
+
+export function encodeAnswer(call: ApiCall, body: unknown, etag?: string): unknown {
+  if (call.conditional) return taggedAnswer(body, etag);
+  return TEXT_ANSWERS.has(call.fn) ? { json: JSON.stringify(body) } : body;
+}
+
 export function jsonTransportStub(respond: JsonResponder): Transport {
   return async (call) => {
     if (isClockCall(call)) return Date.now();
-    const body = await respond(call.path, callQuery(call));
-    if ('cursor' in call.args) return { json: JSON.stringify(body), cursor: 'end', isDone: true };
-    if (call.conditional || TEXT_ANSWERS.has(call.fn)) return { json: JSON.stringify(body) };
-    return body;
+    return encodeAnswer(call, await respond(call.path, callQuery(call)));
   };
 }

@@ -91,35 +91,30 @@ function toComparableMinutes(parts: ZonedDateParts): number {
   );
 }
 
-export function parseClockTime(time: string): { hour: number; minute: number } {
-  const input = time.trim();
+export type ClockTime = { hour: number; minute: number };
 
-  const amPmMatch = /^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AP]M)$/i.exec(input);
-  if (amPmMatch) {
-    const rawHour = Number(amPmMatch[1]);
-    const minute = Number(amPmMatch[2]);
-    const second = Number(amPmMatch[3] ?? "0");
-    const period = (amPmMatch[4] ?? "").toUpperCase();
+const CLOCK_TIME = /^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AP]M)?$/i;
 
-    if (rawHour < 1 || rawHour > 12 || minute < 0 || minute > 59 || second > 59) {
-      throw new Error(`Invalid time: ${time}`);
-    }
+export function parseClockTime(time: string | null | undefined): ClockTime | null {
+  const match = CLOCK_TIME.exec(typeof time === "string" ? time.trim() : "");
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  const second = Number(match[3] ?? "0");
+  const period = match[4]?.toUpperCase();
+  if (minute > 59 || second > 59) return null;
+  if (period === undefined) return hour > 23 ? null : { hour, minute };
+  if (hour < 1 || hour > 12) return null;
+  return { hour: (hour % 12) + (period === "PM" ? 12 : 0), minute };
+}
 
-    let hour = rawHour % 12;
-    if (period === "PM") hour += 12;
-    return { hour, minute };
-  }
+export function clockMinutes(time: string | null | undefined): number | null {
+  const clock = parseClockTime(time);
+  return clock && clock.hour * 60 + clock.minute;
+}
 
-  const twentyFourHourMatch =
-    /^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/.exec(input);
-  if (twentyFourHourMatch) {
-    return {
-      hour: Number(twentyFourHourMatch[1]),
-      minute: Number(twentyFourHourMatch[2]),
-    };
-  }
-
-  throw new Error(`Invalid time: ${time}`);
+export function formatClockTime({ hour, minute }: ClockTime): string {
+  return `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour >= 12 ? "PM" : "AM"}`;
 }
 
 export function getOffsetMinutesAtInstant(
@@ -132,17 +127,18 @@ export function getOffsetMinutesAtInstant(
   return (toUtcTimestamp(zonedParts) - minuteStart) / MS_PER_MINUTE;
 }
 
-export function parseMeetCalendarDay(
-  date: string,
-): { year: number; month: number; day: number } | null {
-  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
-  if (!dateMatch) return null;
-  const year = Number(dateMatch[1]);
-  const month = Number(dateMatch[2]);
-  const day = Number(dateMatch[3]);
+export type CalendarDay = { year: number; month: number; day: number };
+
+export function isRealCalendarDay({ year, month, day }: CalendarDay): boolean {
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  if (month < 1 || month > 12 || day < 1 || day > daysInMonth) return null;
-  return { year, month, day };
+  return month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth;
+}
+
+export function parseMeetCalendarDay(date: string | null | undefined): CalendarDay | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof date === "string" ? date.trim() : "");
+  if (!match) return null;
+  const calendarDay = { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
+  return isRealCalendarDay(calendarDay) ? calendarDay : null;
 }
 
 export function convertZonedLocalToUTC(
@@ -155,7 +151,11 @@ export function convertZonedLocalToUTC(
     throw new Error(`Invalid date: ${date}`);
   }
   const { year, month, day } = calendarDay;
-  const { hour, minute } = parseClockTime(time);
+  const clock = parseClockTime(time);
+  if (!clock) {
+    throw new Error(`Invalid time: ${time}`);
+  }
+  const { hour, minute } = clock;
 
   const naiveUtcTimestamp = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
   const desiredParts: ZonedDateParts = { year, month, day, hour, minute };
@@ -214,6 +214,18 @@ export function convertZonedLocalToUTC(
     throw new Error(`No instant for ${date} ${time} in ${timeZone}`);
   }
   return nearest.candidate;
+}
+
+export function sessionStartMs(
+  session: { date?: string; startTime?: string },
+  timeZone: string | null,
+): number | null {
+  if (!timeZone || !session.date || !session.startTime) return null;
+  try {
+    return convertZonedLocalToUTC(session.date, session.startTime, timeZone).getTime();
+  } catch {
+    return null;
+  }
 }
 
 const ABBREVIATION_FORMATTER_CACHE_LIMIT = 32;

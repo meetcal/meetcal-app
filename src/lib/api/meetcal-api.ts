@@ -23,14 +23,12 @@ export function requireToken(token: string | null | undefined, label: string): s
 export class MeetCalApiError extends Error {
   status: number;
   body: string;
-  retryAfterSeconds?: number;
 
-  constructor(message: string, status: number, body: string, retryAfterSeconds?: number) {
+  constructor(message: string, status: number, body: string) {
     super(message);
     this.name = 'MeetCalApiError';
     this.status = status;
     this.body = body;
-    if (retryAfterSeconds !== undefined) this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -89,7 +87,7 @@ function accessPassRequired(call: ApiCall): MeetCalApiError {
   return new MeetCalApiError(`${call.kind} ${call.path} failed with 401`, 401, body);
 }
 
-export function readFailureFacts(error: unknown): ReadFailureFacts {
+function readFailureFacts(error: unknown): ReadFailureFacts {
   if (error instanceof MeetCalApiTimeoutError) return { status: null, timedOut: true };
   if (error instanceof MeetCalApiError) return { status: error.status, timedOut: false };
   return { status: null, timedOut: false };
@@ -160,12 +158,9 @@ function parseJsonText(text: string, path: string): unknown {
 }
 
 export function decodeJsonText(value: unknown, path: string): unknown {
-  if (isRecord(value) && 'json' in value) {
-    const { json } = value;
-    if (typeof json !== 'string') throw new Error(`${path} returned a non-text json field`);
-    return parseJsonText(json, path);
-  }
-  return value;
+  const json = isRecord(value) ? value.json : undefined;
+  if (typeof json !== 'string') throw new Error(`${path} returned a non-text json field`);
+  return parseJsonText(json, path);
 }
 
 export function userCall(

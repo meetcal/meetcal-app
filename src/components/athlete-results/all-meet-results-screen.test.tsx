@@ -2,32 +2,18 @@ import React from "react";
 import { FlatList, TextInput } from "react-native";
 import { act, create } from "react-test-renderer";
 import AllMeetResultsScreen from "@/app/comp-data/all-meet-results";
-import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/data/mutable-resource";
 import { searchAthletesByName } from "@/lib/database/queries";
+import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/networkUtils";
+import { dropAndRestoreConnection, setConnected } from "@/test-support/network";
 
 jest.mock("@/components/ui/SubscriptionGate", () => ({
   SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
 }));
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
   useRouter: () => ({ push: jest.fn() }),
 }));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
-let mockIsConnected = true;
-const mockNetworkListeners = new Set<(isConnected: boolean) => void>();
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: async () => mockIsConnected,
-  subscribeToNetworkChanges: (listener: (isConnected: boolean) => void) => {
-    mockNetworkListeners.add(listener);
-    listener(mockIsConnected);
-    return () => mockNetworkListeners.delete(listener);
-  },
-}));
 jest.mock("@/lib/database/queries", () => ({ searchAthletesByName: jest.fn() }));
 
 const SEARCH_DEBOUNCE_MS = 500;
@@ -54,16 +40,9 @@ async function advance(ms: number): Promise<void> {
   });
 }
 
-async function setConnected(isConnected: boolean): Promise<void> {
-  mockIsConnected = isConnected;
-  await act(async () => {
-    for (const listener of [...mockNetworkListeners]) listener(isConnected);
-  });
-}
-
 beforeEach(() => {
   jest.useFakeTimers();
-  mockIsConnected = true;
+  setConnected(true);
   mockSearch.mockReset();
 });
 
@@ -221,14 +200,14 @@ it("lets the first tap on a result reach the row while the keyboard is up", asyn
 
 it("runs a search typed offline once the connection returns, and says nothing was found only then", async () => {
   mockSearch.mockResolvedValue([]);
-  mockIsConnected = false;
+  setConnected(false);
   await render();
 
   await type("Smith");
   await advance(SEARCH_DEBOUNCE_MS);
   expect(JSON.stringify(tree.toJSON())).toContain("Offline");
 
-  await setConnected(true);
+  await act(async () => setConnected(true));
   expect(mockSearch).not.toHaveBeenCalled();
   expect(JSON.stringify(tree.toJSON())).not.toContain("No athletes found");
 
@@ -248,8 +227,7 @@ it("tries a failed search again after a lost connection returns", async () => {
   await advance(SEARCH_DEBOUNCE_MS);
   expect(JSON.stringify(tree.toJSON())).toContain("Error loading athletes");
 
-  await setConnected(false);
-  await setConnected(true);
+  await act(async () => dropAndRestoreConnection());
   await advance(RECONNECT_REFETCH_JITTER_MAX_MS);
   await advance(SEARCH_DEBOUNCE_MS);
   expect(JSON.stringify(tree.toJSON())).toContain("Jane Smith");
@@ -262,8 +240,7 @@ it("does not repeat an answered search when the connection returns", async () =>
 
   await type("Smith");
   await advance(SEARCH_DEBOUNCE_MS);
-  await setConnected(false);
-  await setConnected(true);
+  await act(async () => dropAndRestoreConnection());
   await advance(RECONNECT_REFETCH_JITTER_MAX_MS);
   await advance(SEARCH_DEBOUNCE_MS);
 

@@ -77,7 +77,7 @@ export function AthleteResultsList({
   onChooseOther: () => void;
 }) {
   const colors = useAppColors();
-  const [isOffline] = useIsOffline();
+  const { isOffline } = useIsOffline();
   const { loading, athleteResults, details, choice, rowsSource, loadOutcome, retryLoad } = results;
 
   const careerStats = showsCareerStats(rowsSource);

@@ -17,13 +17,7 @@ export interface CalendarExportRow {
 }
 
 export function hasCalendarTimes(date: string, startTime: string): boolean {
-  if (!date || !startTime || !parseMeetCalendarDay(date)) return false;
-  try {
-    parseClockTime(startTime);
-    return true;
-  } catch {
-    return false;
-  }
+  return parseMeetCalendarDay(date) !== null && parseClockTime(startTime) !== null;
 }
 
 export interface CalendarExportPlan {

@@ -1,14 +1,13 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import * as Effect from 'effect/Effect';
 
 import { runCommand } from '../effects/child-process';
+import { dryRunGh, runGh } from '../effects/gh';
 import { runScript } from '../effects/run-script';
 import { attempt, ScriptError } from '../effects/script-error';
 import {
-  dryRunGh,
   fileMutationIssues,
   moduleScores,
   MUTATION_FLOORS_PATH,
@@ -16,7 +15,6 @@ import {
   raisedFloors,
   regressionsBelowFloors,
   renderFloors,
-  type Gh,
   type ModuleScore,
   type MutationFloors,
 } from './ratchet';
@@ -38,9 +36,6 @@ import {
 } from './targets';
 
 const ROOT = resolve(__dirname, '..', '..');
-
-const realGh: Gh = (args) =>
-  attempt(() => execFileSync('gh', [...args], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }));
 
 const prepareStryker = (run: MutationRun, concurrency: number) =>
   attempt(() => {
@@ -95,7 +90,7 @@ const ratchet = Effect.fnUntraced(function* (scores: readonly ModuleScore[], flo
     console.error(`[mutation] ${regression.file} scored ${regression.score}, below its floor of ${regression.floor}`);
   }
   if (regressions.length && options.runUrl) {
-    const gh = options.dryRun ? dryRunGh((line) => console.log(line)) : realGh;
+    const gh = options.dryRun ? dryRunGh((line) => console.log(line)) : runGh;
     for (const action of yield* fileMutationIssues(regressions, scores, options.runUrl, gh)) {
       console.log(`[mutation] ${action.kind} ${action.issue === null ? 'an issue' : `#${action.issue}`} for ${action.fingerprint}`);
     }

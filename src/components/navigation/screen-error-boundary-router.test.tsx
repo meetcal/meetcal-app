@@ -9,14 +9,6 @@ import { ScreenErrorBoundary } from "@/components/navigation/ScreenErrorBoundary
 
 jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("@/lib/haptics", () => ({ lightImpact: jest.fn() }));
-jest.mock("react-native-reanimated", () => ({
-  __esModule: true,
-  default: { View: jest.requireActual("react-native").View },
-  useSharedValue: (value: number) => ({ value }),
-  useAnimatedStyle: () => ({}),
-  withSpring: () => 1,
-}));
-
 function ThrowingSchedule(): React.ReactElement {
   throw new Error("bad row");
 }

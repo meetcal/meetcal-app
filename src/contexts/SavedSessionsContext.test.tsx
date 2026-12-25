@@ -15,7 +15,6 @@ const mockHookValue = {
   removeSession: jest.fn(async () => true),
   isSessionSaved: jest.fn(() => false),
   resetAllSessions: jest.fn(async () => true),
-  migrateLegacySessions: jest.fn(async () => true),
 };
 
 jest.mock("@/hooks/useSavedSessions", () => ({
@@ -65,35 +64,16 @@ describe("SavedSessionsProvider", () => {
     expect(new Set(seen).size).toBe(1);
   });
 
-  it("returns the inert fallback outside a provider and warns once", async () => {
-    let first: ContextValue | null = null;
-    let second: ContextValue | null = null;
-
-    function Orphan({ slot }: { slot: "first" | "second" }) {
-      const value = useSavedSessions();
-      if (slot === "first") first = value;
-      else second = value;
+  it("throws outside the provider", () => {
+    function Orphan() {
+      useSavedSessions();
       return null;
     }
 
-    await act(async () => {
-      create(
-        <>
-          <Orphan slot="first" />
-          <Orphan slot="second" />
-        </>,
-      );
-    });
-
-    expect(first).not.toBeNull();
-    expect(first).toBe(second);
-    await expect(first!.saveSession({} as never)).resolves.toBe(false);
-    expect(first!.isSessionSaved("x")).toBe(false);
-    expect(first!.authExpired).toBe(false);
-    expect(
-      errorSpy.mock.calls.filter(([message]) =>
-        String(message).includes("outside SavedSessionsProvider"),
-      ),
-    ).toHaveLength(1);
+    expect(() =>
+      act(() => {
+        create(<Orphan />);
+      }),
+    ).toThrow("useSavedSessions must be used within a SavedSessionsProvider");
   });
 });

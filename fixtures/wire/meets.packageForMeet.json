@@ -1,0 +1,286 @@
+{
+  "function": "meets:packageForMeet",
+  "encoding": "jsonText",
+  "answers": [
+    {
+      "args": {
+        "meet": "2026 Wire Fixture Open",
+        "historyCutoffDate": "2024-10-01",
+        "include": [
+          "year_bests"
+        ]
+      },
+      "body": {
+        "meet": {
+          "id": "meets:4",
+          "name": "2026 Wire Fixture Open",
+          "federation": "USAW",
+          "status": "upcoming",
+          "start_date": "2026-11-14",
+          "end_date": "2026-11-15",
+          "time_zone": "America/New_York",
+          "venue_name": "Fixture Hall",
+          "venue_street": "1 Fixture Way",
+          "venue_city": "Raleigh",
+          "venue_state": "NC",
+          "venue_zip": "27601",
+          "venue_map_pdf_url": "https://example.com/fixture-map.pdf",
+          "venue_map_apple_url": "https://maps.apple.com/?q=Fixture+Hall"
+        },
+        "schedule": [
+          {
+            "date": "2026-11-14",
+            "sessions": [
+              {
+                "session_id": 1,
+                "start_time": "09:00:00",
+                "weigh_in_time": "07:00:00",
+                "platforms": [
+                  {
+                    "platform": "Red",
+                    "weight_class": "63",
+                    "start_time": "09:00:00",
+                    "weigh_in_time": "07:00:00"
+                  }
+                ]
+              },
+              {
+                "session_id": 2,
+                "start_time": "13:00:00",
+                "weigh_in_time": "11:00:00",
+                "platforms": [
+                  {
+                    "platform": "Blue",
+                    "weight_class": "69",
+                    "start_time": "13:00:00",
+                    "weigh_in_time": "11:00:00"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "athletes": [
+          {
+            "member_id": "100001",
+            "name": "Avery Fixture",
+            "age": 27,
+            "club": "Wire Fixture Barbell",
+            "wso": "Carolina",
+            "gender": "Female",
+            "weight_class": "63",
+            "entry_total": 180,
+            "adaptive": false,
+            "session": {
+              "session_number": 1,
+              "session_platform": "Red",
+              "date": "2026-11-14",
+              "start_time": "09:00:00",
+              "weigh_in_time": "07:00:00"
+            }
+          },
+          {
+            "member_id": "100002",
+            "name": "Blake Fixture",
+            "age": 27,
+            "club": "Wire Fixture Barbell",
+            "wso": null,
+            "gender": "Female",
+            "weight_class": "69",
+            "entry_total": 200,
+            "adaptive": true,
+            "session": {
+              "session_number": 2,
+              "session_platform": "Blue",
+              "date": "2026-11-14",
+              "start_time": "13:00:00",
+              "weigh_in_time": "11:00:00"
+            }
+          },
+          {
+            "member_id": "100003",
+            "name": "Casey Fixture",
+            "age": 31,
+            "club": "Wire Fixture Barbell",
+            "wso": null,
+            "gender": "Male",
+            "weight_class": "88",
+            "entry_total": 260,
+            "adaptive": false,
+            "session": null
+          }
+        ],
+        "meet_results": [],
+        "year_bests": [
+          {
+            "name": "Avery Fixture",
+            "best_snatch": 82,
+            "best_cj": 102,
+            "best_total": 184
+          },
+          {
+            "name": "Blake Fixture",
+            "best_snatch": 88,
+            "best_cj": 112,
+            "best_total": 200
+          },
+          {
+            "name": "Casey Fixture",
+            "best_snatch": 0,
+            "best_cj": 0,
+            "best_total": 0
+          }
+        ]
+      }
+    },
+    {
+      "args": {
+        "meet": "2026 Wire Fixture Classic",
+        "historyCutoffDate": "2024-10-01",
+        "include": [
+          "year_bests"
+        ]
+      },
+      "body": {
+        "meet": {
+          "id": "meets:6",
+          "name": "2026 Wire Fixture Classic",
+          "federation": "USAW",
+          "status": "completed",
+          "start_date": "2026-03-07",
+          "end_date": "2026-03-08",
+          "time_zone": "America/New_York",
+          "venue_name": "Fixture Hall",
+          "venue_street": "1 Fixture Way",
+          "venue_city": "Raleigh",
+          "venue_state": "NC",
+          "venue_zip": "27601",
+          "venue_map_pdf_url": null,
+          "venue_map_apple_url": null
+        },
+        "schedule": [],
+        "athletes": [
+          {
+            "member_id": "100001",
+            "name": "Avery Fixture",
+            "age": 27,
+            "club": "Wire Fixture Barbell",
+            "wso": "Carolina",
+            "gender": "Female",
+            "weight_class": "63",
+            "entry_total": 180,
+            "adaptive": false,
+            "session": null
+          },
+          {
+            "member_id": "100002",
+            "name": "Blake Fixture",
+            "age": 27,
+            "club": "Wire Fixture Barbell",
+            "wso": "Carolina",
+            "gender": "Female",
+            "weight_class": "69",
+            "entry_total": 200,
+            "adaptive": false,
+            "session": null
+          },
+          {
+            "member_id": "100004",
+            "name": "Drew Fixture",
+            "age": 27,
+            "club": "Wire Fixture Barbell",
+            "wso": null,
+            "gender": "Female",
+            "weight_class": "63",
+            "entry_total": 170,
+            "adaptive": false,
+            "session": null
+          }
+        ],
+        "meet_results": [
+          {
+            "id": 9001,
+            "event_id": "2026 Wire Fixture Classic|2026-03-07",
+            "federation": "USAW",
+            "meet": "2026 Wire Fixture Classic",
+            "date": "2026-03-07",
+            "name": "Avery Fixture",
+            "age": "Open Women's 63kg",
+            "body_weight": 63.4,
+            "snatch1": 78,
+            "snatch2": -82,
+            "snatch3": 82,
+            "snatch_best": 82,
+            "cj1": 98,
+            "cj2": 102,
+            "cj3": -105,
+            "cj_best": 102,
+            "total": 184,
+            "adaptive": false,
+            "lifter_id": "30001"
+          },
+          {
+            "id": 0,
+            "event_id": "2026 Wire Fixture Classic|2026-03-08",
+            "federation": "USAW",
+            "meet": "2026 Wire Fixture Classic",
+            "date": "2026-03-08",
+            "name": "Blake Fixture",
+            "age": "Open Women's 69kg",
+            "body_weight": 0,
+            "snatch1": 85,
+            "snatch2": 88,
+            "snatch3": 0,
+            "snatch_best": 88,
+            "cj1": 108,
+            "cj2": 112,
+            "cj3": 0,
+            "cj_best": 112,
+            "total": 200,
+            "adaptive": true
+          },
+          {
+            "id": 0,
+            "event_id": "2026 Wire Fixture Classic|2026-03-07",
+            "federation": "USAW",
+            "meet": "2026 Wire Fixture Classic",
+            "date": "2026-03-07",
+            "name": "Drew Fixture",
+            "age": "Open Women's 63kg",
+            "body_weight": 62.1,
+            "snatch1": 70,
+            "snatch2": -75,
+            "snatch3": -75,
+            "snatch_best": 70,
+            "cj1": -90,
+            "cj2": -90,
+            "cj3": -90,
+            "cj_best": 0,
+            "total": 0,
+            "adaptive": false
+          }
+        ],
+        "year_bests": [
+          {
+            "name": "Avery Fixture",
+            "best_snatch": 82,
+            "best_cj": 102,
+            "best_total": 184
+          },
+          {
+            "name": "Blake Fixture",
+            "best_snatch": 88,
+            "best_cj": 112,
+            "best_total": 200
+          },
+          {
+            "name": "Drew Fixture",
+            "best_snatch": 70,
+            "best_cj": 0,
+            "best_total": 0
+          }
+        ]
+      }
+    }
+  ]
+}

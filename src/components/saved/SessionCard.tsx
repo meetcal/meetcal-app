@@ -3,7 +3,7 @@ import { platformColor } from "@/constants/Colors";
 import { isMeetName } from "@/data/types/meet";
 import { useAppColors } from "@/hooks/useAppColors";
 import { SessionCardProps } from "@/types/saved";
-import { meetCalendarDateAnchor } from "@/utils/dateTime";
+import { meetCalendarDateAnchor, toMeetCalendarDate } from "@/utils/dateTime";
 import { makeLookupKey } from "@/utils/session";
 import { resolveWeighInTime } from "@/utils/time";
 import { meetTimeZoneLabel } from "@/utils/timezone";
@@ -40,7 +40,7 @@ const SessionCard = React.memo<SessionCardProps>(
     const startTime = lookup?.startTime || item.startTime || "";
     const weighInTime =
       lookup?.weighInTime || resolveWeighInTime(item.startTime, item.weighInTime);
-    const dateAnchor = meetCalendarDateAnchor(item.date);
+    const dateAnchor = meetCalendarDateAnchor(toMeetCalendarDate(item.date));
     const displayDate =
       lookup?.displayDate ||
       (dateAnchor

@@ -1,0 +1,112 @@
+{
+  "function": "results:leaderboard",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "from": "2026-01-01",
+        "to": "2026-12-31",
+        "by": "total",
+        "limit": 3
+      },
+      "body": {
+        "rows": [
+          {
+            "name": "Tess Toomany",
+            "date": "2026-01-01",
+            "meet": "Toomany Meet 0",
+            "age": "Open Women's 63kg",
+            "federation": "USAW",
+            "body_weight": 63.4,
+            "snatch_best": 82,
+            "cj_best": 102,
+            "total": 184,
+            "sinclair": 240.61209318054605,
+            "qpoints": 249.99616752212197,
+            "value": 184
+          },
+          {
+            "name": "Avery Fixture",
+            "lifter_id": "30001",
+            "date": "2026-03-07",
+            "meet": "2026 Wire Fixture Classic",
+            "age": "Open Women's 63kg",
+            "federation": "USAW",
+            "body_weight": 63.4,
+            "snatch_best": 82,
+            "cj_best": 102,
+            "total": 184,
+            "sinclair": 240.61209318054605,
+            "qpoints": 249.99616752212197,
+            "value": 184
+          },
+          {
+            "name": "Jordan Twin",
+            "lifter_id": "30003",
+            "date": "2026-02-01",
+            "meet": "Youth Twin Open",
+            "age": "Men's 16-17 Age Group 79kg",
+            "federation": "USAW",
+            "body_weight": 63.4,
+            "snatch_best": 66,
+            "cj_best": 84,
+            "total": 150,
+            "sinclair": 221.81367355312597,
+            "qpoints": null,
+            "value": 150
+          }
+        ],
+        "federations": [
+          "USAW"
+        ]
+      }
+    },
+    {
+      "args": {
+        "from": "2026-01-01",
+        "to": "2026-12-31",
+        "by": "sinclair",
+        "gender": "Women",
+        "club": "Wire Fixture Barbell"
+      },
+      "body": {
+        "rows": "[{\"name\":\"Avery Fixture\",\"lifter_id\":\"30001\",\"date\":\"2026-03-07\",\"meet\":\"2026 Wire Fixture Classic\",\"age\":\"Open Women's 63kg\",\"federation\":\"USAW\",\"body_weight\":63.4,\"snatch_best\":82,\"cj_best\":102,\"total\":184,\"sinclair\":240.61209318054605,\"qpoints\":249.99616752212197,\"value\":240.61209318054605}]",
+        "federations": [
+          "USAW"
+        ]
+      }
+    },
+    {
+      "args": {
+        "from": "2026-01-01",
+        "to": "2026-12-31",
+        "by": "total",
+        "federation": "BWL"
+      },
+      "hiddenFederations": true,
+      "body": {
+        "rows": [
+          {
+            "name": "Rhys Fixture",
+            "lifter_id": "bwl-150",
+            "date": "2026-05-02",
+            "meet": "2026 Wire Fixture British Open",
+            "age": "Men's Senior 94Kg",
+            "federation": "BWL",
+            "body_weight": 92.8,
+            "snatch_best": 130,
+            "cj_best": 160,
+            "total": 290,
+            "sinclair": 343.65387222513124,
+            "qpoints": 355.9611082332922,
+            "value": 290
+          }
+        ],
+        "federations": [
+          "BWL",
+          "USAW"
+        ]
+      }
+    }
+  ]
+}

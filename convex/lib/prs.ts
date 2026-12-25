@@ -1,6 +1,5 @@
 import { itemAt } from './json';
-import { plausible } from './leaderboard';
-import type { ApiLiftingResult } from './results';
+import { plausible, type RankedFields } from './leaderboard';
 import { compareBytes } from './sort';
 
 export type ByLift<T> = { snatch: T; cj: T; total: T };
@@ -16,7 +15,7 @@ const LIFT_FIELDS = [
   ['total', 'total'],
 ] as const;
 
-function oldestFirst(rows: readonly ApiLiftingResult[]): number[] {
+function oldestFirst(rows: readonly RankedFields[]): number[] {
   return rows
     .map((_, index) => index)
     .sort((a, b) => {
@@ -26,7 +25,7 @@ function oldestFirst(rows: readonly ApiLiftingResult[]): number[] {
     });
 }
 
-export function prMarks(rows: readonly ApiLiftingResult[]): PrMarks {
+export function prMarks(rows: readonly RankedFields[]): PrMarks {
   const set: ByLift<number[]> = { snatch: [], cj: [], total: [] };
   const current: ByLift<number | null> = { snatch: null, cj: null, total: null };
   const heaviest: ByLift<number> = { snatch: 0, cj: 0, total: 0 };

@@ -1,25 +1,15 @@
 import React from "react";
 import { Text } from "react-native";
-import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
+import { act, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import type { Meet } from "@/data/types/meet";
 import HeaderSection from "@/components/schedule-details/HeaderSection";
 import { itemAt } from "@/test-support/checked-access";
+import { flushEffects } from "@/test-support/async";
+import { renderTree } from "@/test-support/render";
 
-jest.mock("react-native-reanimated", () => ({
-  __esModule: true,
-  default: { View: jest.requireActual("react-native").View },
-  useSharedValue: (value: number) => ({ value }),
-  useAnimatedStyle: () => ({}),
-  withSequence: () => 1,
-  withSpring: () => 1,
-}));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("expo-store-review", () => ({}));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/utils/calendar", () => ({}));
 let mockSignedIn = true;
 jest.mock("@/hooks/useAuthGuard", () => ({
@@ -58,25 +48,23 @@ async function render(
   meet: string,
   { sessionFullDate = "2099-06-20", platformStartTime = "9:00 AM" } = {},
 ): Promise<ReactTestRenderer> {
-  let renderer!: ReactTestRenderer;
-  await act(async () => {
-    renderer = create(
-      <HeaderSection
-        sessionNumber="3"
-        platform="Red"
-        weightClass="W71"
-        startTime="9:00 AM"
-        meet={meet}
-        currentSchedule={[]}
-        sessionId="s-3"
-        sessionDate="2099-06-20"
-        sessionWeightClass="W71"
-        platformStartTime={platformStartTime}
-        platformWeighInTime="7:00 AM"
-        sessionFullDate={sessionFullDate}
-      />,
-    );
-  });
+  const renderer = renderTree(
+    <HeaderSection
+      sessionNumber="3"
+      platform="Red"
+      weightClass="W71"
+      startTime="9:00 AM"
+      meet={meet}
+      currentSchedule={[]}
+      sessionId="s-3"
+      sessionDate="2099-06-20"
+      sessionWeightClass="W71"
+      platformStartTime={platformStartTime}
+      platformWeighInTime="7:00 AM"
+      sessionFullDate={sessionFullDate}
+    />,
+  );
+  await flushEffects();
   return renderer;
 }
 

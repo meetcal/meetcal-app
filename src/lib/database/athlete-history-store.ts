@@ -1,9 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { AthleteMeetResult } from '@/data/types/athletes';
-import { MeetName } from '@/data/types/meet';
 import { normalizeAthleteName, uniqueAthleteNames } from '@/lib/athletes';
 import { readStoredLiftingResults, writeStoredLiftingResultsBatch, type LiftingResultsWrite } from './lifting-results-blob';
-import { getAthleteHistoryKey, legacyAthleteKeyName } from './offline-storage-keys';
+import { getAthleteHistoryKey, legacyAthleteKeyName, liftingResultsStorageKey } from './offline-storage-keys';
 import { STORAGE_READ_BATCH_SIZE } from './storage-batches';
 import { getStore } from './offline-store-index';
 
@@ -94,8 +93,6 @@ export async function getAllCachedLiftingResultsForAthletes(
 
   try {
     const store = await getStore();
-    const meetIds = Object.keys(store.meets);
-
     const seenByName = new Map<string, Set<string>>();
     const rowIndexByName = new Map<string, number>();
     const namesByNormalized = new Map<string, string[]>();
@@ -108,11 +105,8 @@ export async function getAllCachedLiftingResultsForAthletes(
       else namesByNormalized.set(normalized, [athleteName]);
     }
 
-    for (const meetId of meetIds) {
-      const liftingResultsKey = store.meets[meetId as MeetName]?.liftingResultsKey;
-      if (!liftingResultsKey) continue;
-
-      const meetResults = await readStoredLiftingResults(liftingResultsKey);
+    for (const meetId of Object.keys(store.meets)) {
+      const meetResults = await readStoredLiftingResults(liftingResultsStorageKey(meetId));
       for (const r of meetResults) {
         const targets = namesByNormalized.get(normalizeAthleteName(r.name));
         if (!targets) continue;

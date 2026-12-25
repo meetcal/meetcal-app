@@ -1,10 +1,12 @@
 import React from "react";
 import { RefreshControl } from "react-native";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, type ReactTestRenderer } from "react-test-renderer";
 
 import SessionDetailsScreen from "@/app/shared-screens/schedule-details";
 import type { SessionAthleteSelection } from "@/components/schedule-details/SessionAthletes";
 import { showToast } from "@/components/ui/Toast";
+import { deferred, flushEffects } from "@/test-support/async";
+import { renderTree } from "@/test-support/render";
 
 const mockRefreshSchedule = jest.fn<Promise<void>, []>();
 const mockRefreshAthletes = jest.fn<Promise<boolean>, []>();
@@ -21,13 +23,9 @@ const mockAthletePane = jest.fn((_props: { athlete: { name: string } }) => null)
 jest.mock("@/components/athlete-pane/AthletePane", () => ({
   AthletePane: (props: { athlete: { name: string } }) => mockAthletePane(props),
 }));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
 jest.mock("@/contexts/SelectedMeetContext", () => ({
   useSelectedMeet: () => ({ selectedMeet: "Test Meet" }),
 }));
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 const mockLayout = { showsPane: false, listWidth: 393 };
 jest.mock("@/hooks/useScreenInsets", () => ({
   useScreenHorizontalInsets: () => ({}),
@@ -58,19 +56,9 @@ jest.mock("@/hooks/useMeetAthletes", () => ({
   }),
 }));
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
-
 async function render(): Promise<ReactTestRenderer> {
-  let tree!: ReactTestRenderer;
-  await act(async () => {
-    tree = create(<SessionDetailsScreen />);
-  });
+  const tree = renderTree(<SessionDetailsScreen />);
+  await flushEffects();
   return tree;
 }
 

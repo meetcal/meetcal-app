@@ -6,6 +6,7 @@ import type { AthleteRequest } from "@/lib/api/results-api";
 import type { LifterPick } from "@/lib/athlete-selection";
 import type { PremiumAccess } from "@/lib/premium-access";
 import type { AthleteBestsLookup } from "@/lib/year-bests";
+import { dropAndRestoreConnection } from "@/test-support/network";
 import React, { useState } from "react";
 import { StyleSheet } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -16,7 +17,6 @@ const mockRecheck = jest.fn();
 const mockSave = jest.fn(async (..._args: unknown[]) => {});
 const mockFetch = jest.fn<Promise<AthleteLookup>, [AthleteRequest]>();
 const mockBestsLookup = jest.fn<Promise<AthleteBestsLookup>, [readonly string[]]>();
-const mockNetworkListeners = new Set<(isConnected: boolean) => void>();
 
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "dark" }) }));
 jest.mock("@/contexts/SubscriptionContext", () => ({
@@ -24,13 +24,6 @@ jest.mock("@/contexts/SubscriptionContext", () => ({
 }));
 jest.mock("@/hooks/useRequirePremium", () => ({
   useRequirePremium: () => ({ access: mockAccess, requirePremium: mockRequirePremium }),
-}));
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: async () => true,
-  subscribeToNetworkChanges: (listener: (isConnected: boolean) => void) => {
-    mockNetworkListeners.add(listener);
-    return () => mockNetworkListeners.delete(listener);
-  },
 }));
 jest.mock("@/lib/year-bests", () => ({
   ...jest.requireActual("@/lib/year-bests"),
@@ -50,14 +43,8 @@ jest.mock("@/lib/database/browsed-athlete-results", () => ({
   readBrowsedAthleteResults: jest.fn(async () => null),
   saveBrowsedAthleteResults: (...args: unknown[]) => mockSave(...args),
 }));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
 jest.mock("@/components/athlete-results/RateBar", () => ({ RateBar: () => null }));
-jest.mock("react-native-reanimated", () => ({
-  __esModule: true,
-  default: { View: jest.requireActual("react-native").View },
-  FadeIn: { duration: () => ({}) },
-}));
 jest.mock("@shopify/flash-list", () => {
   const { View } = jest.requireActual("react-native");
   return {
@@ -135,10 +122,6 @@ const settle = async (update: () => void) => {
     await new Promise((resolve) => setTimeout(resolve, 5));
   });
 };
-const setConnected = (isConnected: boolean) =>
-  settle(() => {
-    for (const listener of [...mockNetworkListeners]) listener(isConnected);
-  });
 const text = () => JSON.stringify(tree.toJSON());
 const press = (label: string) =>
   settle(() => {
@@ -194,8 +177,7 @@ describe("AthletePane", () => {
     expect(text()).toContain(LAST_YEAR_BESTS_FAILED_TEXT);
     expect(text()).not.toContain("—");
 
-    await setConnected(false);
-    await setConnected(true);
+    await settle(dropAndRestoreConnection);
     await settle(() => {});
     expect(text()).toContain("Offline Lifter Open");
     expect(mockBestsLookup).toHaveBeenCalledTimes(2);
@@ -210,8 +192,7 @@ describe("AthletePane", () => {
     await settle(() => {
       tree = create(element({ athlete: { ...ABIGAIL, memberId: "10", name: "New Lifter" } }));
     });
-    await setConnected(false);
-    await setConnected(true);
+    await settle(dropAndRestoreConnection);
     expect(text().match(/"—"/g)?.length).toBeGreaterThanOrEqual(3);
     expect(text()).not.toContain(LAST_YEAR_BESTS_FAILED_TEXT);
     expect(mockBestsLookup).toHaveBeenCalledTimes(1);

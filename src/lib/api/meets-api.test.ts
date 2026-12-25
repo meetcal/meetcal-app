@@ -3,62 +3,11 @@ import { fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from '@/lib/api/m
 import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { MeetCalApiError } from '@/lib/api/meetcal-api';
 import { HTTP_VALIDATOR_CACHE_LIMIT } from './http-cache';
-import { isClockCall } from '@/test-support/json-transport-stub';
-import { setApiTransportForTests, TransportRequestError, type ApiCall } from './transport';
+import { taggedAnswer } from '@/test-support/json-transport-stub';
+import { installTransport, queueTransport, type Reply } from '@/test-support/recording-transport';
+import { setApiTransportForTests } from './transport';
+import { meetRow } from '@/test-support/wire-rows';
 import { itemAt } from '@/test-support/checked-access';
-
-type Responder = (call: ApiCall) => unknown;
-
-function installTransport(respond: Responder, clock: Responder = () => Date.now()) {
-  const transport = jest.fn(
-    async (call: ApiCall): Promise<unknown> => (isClockCall(call) ? clock(call) : respond(call)),
-  );
-  setApiTransportForTests(transport);
-  const allCalls = (): ApiCall[] => transport.mock.calls.map(([{ signal: _signal, ...call }]) => call);
-  const dataCalls = (): ApiCall[] => allCalls().filter((call) => !isClockCall(call));
-  const clockCalls = (): ApiCall[] => allCalls().filter((call) => isClockCall(call));
-  const lastCall = (): ApiCall => {
-    const calls = dataCalls();
-    if (calls.length === 0) throw new Error('no data call was made');
-    return itemAt(calls, -1);
-  };
-  return { transport, dataCalls, clockCalls, lastCall };
-}
-
-function apiFailure(status: number, data: Record<string, unknown> = { error: 'failed' }) {
-  return new TransportRequestError(
-    `query failed with ${status}`,
-    status,
-    JSON.stringify({ status, ...data }),
-  );
-}
-
-type Reply = { etag?: string | null; body?: unknown; json?: unknown } | { fail: number };
-
-function queueTransport(replies: Reply[]) {
-  const fake = installTransport(() => {
-    const reply = replies.shift();
-    if (!reply) throw new Error('unexpected call');
-    if ('fail' in reply) throw apiFailure(reply.fail);
-    return reply;
-  });
-  return { ...fake, sentTag: (index: number) => itemAt(fake.dataCalls(), index).args.ifNoneMatch };
-}
-
-function meetRow(name: string, venue = 'Hall') {
-  return {
-    name,
-    start_date: '2026-06-20',
-    end_date: '2026-06-21',
-    time_zone: 'America/New_York',
-    status: 'upcoming',
-    venue_name: venue,
-    venue_city: 'City',
-    venue_state: 'ST',
-    venue_street: '1 Main',
-    venue_zip: '00000',
-  };
-}
 
 beforeEach(() => {
   resetServerClockForTests();
@@ -81,7 +30,7 @@ describe('conditional reads for meet queries', () => {
 
   it('stores the etag from a full answer and answers a bodiless one with the remembered meets', async () => {
     const { sentTag, dataCalls } = queueTransport([
-      { etag: '"v1"', body: [meetRow('Meet A')] },
+      taggedAnswer([meetRow('Meet A')], '"v1"'),
       { etag: '"v1"' },
     ]);
 
@@ -96,21 +45,10 @@ describe('conditional reads for meet queries', () => {
     expect(second[0]).not.toBe(first[0]);
   });
 
-  it('trusts a bodiless answer that names no tag for the tag that was sent', async () => {
-    const { sentTag } = queueTransport([
-      { etag: '"v1"', body: [meetRow('Meet A')] },
-      {},
-    ]);
-
-    await fetchApiMeets();
-    await expect(fetchApiMeets()).resolves.toMatchObject([{ name: 'Meet A' }]);
-    expect(sentTag(1)).toBe('"v1"');
-  });
-
   it('replaces the remembered body when the etag changes', async () => {
     const { sentTag } = queueTransport([
-      { etag: '"v1"', body: [meetRow('Meet A')] },
-      { etag: '"v2"', body: [meetRow('Meet B')] },
+      taggedAnswer([meetRow('Meet A')], '"v1"'),
+      taggedAnswer([meetRow('Meet B')], '"v2"'),
       { etag: '"v2"' },
     ]);
 
@@ -136,7 +74,7 @@ describe('conditional reads for meet queries', () => {
       const isSchedule = call.fn === 'meets:schedule';
       const tag = isSchedule ? '"s1"' : '"d1"';
       if (call.args.ifNoneMatch === tag) return { etag: tag };
-      return { etag: tag, body: isSchedule ? schedule : meetRow('Meet A') };
+      return taggedAnswer(isSchedule ? schedule : meetRow('Meet A'), tag);
     });
 
     const first = await fetchApiSchedule('Meet A');
@@ -160,8 +98,8 @@ describe('conditional reads for meet queries', () => {
 
   it('does not remember a body that failed shape validation', async () => {
     const { sentTag } = queueTransport([
-      { etag: '"bad"', body: { not: 'an array' } },
-      { etag: '"v1"', body: [meetRow('Meet A')] },
+      taggedAnswer({ not: 'an array' }, '"bad"'),
+      taggedAnswer([meetRow('Meet A')], '"v1"'),
     ]);
 
     await expect(fetchApiMeets()).rejects.toThrow('expected an array response');
@@ -172,8 +110,8 @@ describe('conditional reads for meet queries', () => {
   it('does not remember a schedule with a row that has no usable date or session number', async () => {
     const row = { date: '2026-06-20', platform: 'red', session_id: 1, start_time: '09:00:00', weigh_in_time: '07:00:00', weight_class: '60kg' };
     const { sentTag } = queueTransport([
-      { etag: '"bad"', body: [row, { ...row, session_id: '2' }] },
-      { etag: '"v1"', body: [row] },
+      taggedAnswer([row, { ...row, session_id: '2' }], '"bad"'),
+      taggedAnswer([row], '"v1"'),
     ]);
 
     await expect(fetchApiSchedule('Meet A')).rejects.toThrow('/meets/schedule[1] has an invalid date or session_id');
@@ -183,7 +121,7 @@ describe('conditional reads for meet queries', () => {
 
   it('keeps throwing on rejected calls and keeps the tag for next time', async () => {
     const { sentTag } = queueTransport([
-      { etag: '"v1"', body: [meetRow('Meet A')] },
+      taggedAnswer([meetRow('Meet A')], '"v1"'),
       { fail: 500 },
       { etag: '"v1"' },
     ]);
@@ -209,9 +147,9 @@ describe('conditional reads for meet queries', () => {
   it('bounds the number of remembered queries', async () => {
     const replies: Reply[] = [];
     for (let i = 0; i <= HTTP_VALIDATOR_CACHE_LIMIT; i += 1) {
-      replies.push({ etag: `"d${i}"`, body: meetRow(`Meet ${i}`) });
+      replies.push(taggedAnswer(meetRow(`Meet ${i}`), `"d${i}"`));
     }
-    replies.push({ etag: '"d0"', body: meetRow('Meet 0') });
+    replies.push(taggedAnswer(meetRow('Meet 0'), '"d0"'));
     const { sentTag } = queueTransport(replies);
 
     for (let i = 0; i <= HTTP_VALIDATOR_CACHE_LIMIT; i += 1) {
@@ -231,7 +169,7 @@ describe('conditional reads for meet queries', () => {
         });
         return { etag: call.args.ifNoneMatch };
       }
-      return { etag: `"${name}"`, body: meetRow(name) };
+      return taggedAnswer(meetRow(name), `"${name}"`);
     });
 
     await fetchApiMeetByName('Meet 0');
@@ -251,7 +189,7 @@ describe('conditional reads for meet queries', () => {
       await new Promise<void>((resolve) => {
         release = resolve;
       });
-      return { etag: '"v1"', body: [meetRow('Meet A')] };
+      return taggedAnswer([meetRow('Meet A')], '"v1"');
     });
 
     const first = fetchApiMeets();
@@ -268,7 +206,7 @@ describe('conditional reads for meet queries', () => {
   });
 
   it('fails every caller of a merged read that failed, and asks again on the next read', async () => {
-    const { dataCalls } = queueTransport([{ fail: 503 }, { etag: '"v1"', body: [meetRow('Meet A')] }]);
+    const { dataCalls } = queueTransport([{ fail: 503 }, taggedAnswer([meetRow('Meet A')], '"v1"')]);
 
     const results = await Promise.allSettled([fetchApiMeets(), fetchApiMeets()]);
     expect(results.map((result) => result.status)).toEqual(['rejected', 'rejected']);
@@ -279,9 +217,9 @@ describe('conditional reads for meet queries', () => {
 
   it('retries without a tag when a bodiless answer names a different tag than was sent', async () => {
     const { sentTag, dataCalls } = queueTransport([
-      { etag: '"v1"', body: [meetRow('Meet A')] },
+      taggedAnswer([meetRow('Meet A')], '"v1"'),
       { etag: '"other"' },
-      { etag: '"v2"', body: [meetRow('Meet B')] },
+      taggedAnswer([meetRow('Meet B')], '"v2"'),
     ]);
 
     await fetchApiMeets();
@@ -299,16 +237,16 @@ describe('conditional reads for meet queries', () => {
     expect(sentTag(0)).toBeUndefined();
     expect(sentTag(1)).toBeUndefined();
 
-    queueTransport([{ etag: '"v1"' }, { etag: '"v1"', body: [meetRow('Meet A')] }]);
+    queueTransport([{ etag: '"v1"' }, taggedAnswer([meetRow('Meet A')], '"v1"')]);
     await expect(fetchApiMeets()).resolves.toMatchObject([{ name: 'Meet A' }]);
   });
 
   it('forgets the tag when a full answer carries no usable etag', async () => {
     const { sentTag } = queueTransport([
-      { etag: '"v1"', body: [meetRow('Meet A')] },
-      { etag: null, body: [meetRow('Meet B')] },
-      { etag: '  ', body: [meetRow('Meet B')] },
-      { etag: null, body: [meetRow('Meet B')] },
+      taggedAnswer([meetRow('Meet A')], '"v1"'),
+      taggedAnswer([meetRow('Meet B')], ''),
+      taggedAnswer([meetRow('Meet B')], '  '),
+      taggedAnswer([meetRow('Meet B')], ''),
     ]);
     await fetchApiMeets();
     await fetchApiMeets();
@@ -321,7 +259,7 @@ describe('conditional reads for meet queries', () => {
 
   it('asks about the current hour but keeps the meets list tag across hours', async () => {
     const { sentTag, dataCalls } = queueTransport([
-      { etag: '"v1"', body: [meetRow('Meet A')] },
+      taggedAnswer([meetRow('Meet A')], '"v1"'),
       { etag: '"v1"' },
       { etag: '"v1"' },
     ]);

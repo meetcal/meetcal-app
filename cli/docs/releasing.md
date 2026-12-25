@@ -36,7 +36,7 @@ on every pull request against the pull request's base commit. The rule itself is
 
 In `cli/`, run `mise run bump-version -- X.Y.Z`. `cli/Cargo.toml` holds the version; the task writes it there and
 into every copy: `Cargo.lock`, `README.md`'s `cargo install … --tag cli-vX.Y.Z` line, the website's `CARGO_INSTALL` in
-`web/src/pages/home.rs`, and the home page shell in `web/shells/`. Tests fail when a copy differs (`tests/release_version.rs`
+`web/src/pages/home.rs`, and the home page shell in `web/shells/`. Tests fail when a copy differs (`tests/it/release_version.rs`
 for the README, `web/src/pages/home.rs` for the website's line, `web/tests/shells.rs` for the shell). Then rename
 `CHANGELOG.md`'s `## Unreleased` heading to `## X.Y.Z` (its entries are already there: see [The changelog](#the-changelog))
 and run the checks:
@@ -63,7 +63,7 @@ version and that `CHANGELOG.md` has a `## X.Y.Z` section with at least one entry
 A release is therefore always of a commit of `master`: a fix for an older line cannot be
 released from a maintenance branch, and ships in the next release from `master` instead.
 
-The tests and `cargo audit` then run beside the four builds, and nothing is published unless all
+The tests and `cargo audit` then run beside the four builds and the report worker's, and nothing is published unless all
 of them pass. The builds are `darwin-arm64`, `darwin-x64`, `linux-arm64` and
 `linux-x64`, each a `.tar.gz` holding one `meetcal` binary (built stripped, with LTO and one
 codegen unit, by `[profile.release]` in `Cargo.toml`: about 3.2 MB instead of 4.5). The workflow
@@ -120,7 +120,24 @@ gh secret set HOMEBREW_TAP_DEPLOY_KEY --repo meetcal/meetcal-app < tap_key
 rm tap_key tap_key.pub
 ```
 
-## 4. Verify the install
+## 4. The hosted MCP server's report worker
+
+MeetCal's hosted MCP server answers every call with a build of this CLI, which Convex stores. The
+release attaches that build, `report-worker-linux-arm64` (`cli/examples/mcp.rs`, checked by running it
+on the runner), with its line in `SHA256SUMS`, and nothing installs it for you: until you do, MCP clients
+keep the last release's reports and options. In `cli/`, signed in to Convex with access to production:
+
+```sh
+mise run install-report-worker -- 2.1.0 --prod
+mise run report-worker-version          # Production runs the report worker of CLI 2.1.0; ...
+```
+
+The first command is an external action like the release itself. The Report Worker workflow runs the
+second every day and fails while production's worker is older than the newest release. To go back,
+install the earlier version the same way. `docs/backend.md` (Installing the Report Worker) has how the
+server checks and runs it.
+
+## 5. Verify the install
 
 ```sh
 meetcal upgrade        # from 2.4.0 or earlier: brew update && brew upgrade meetcal
