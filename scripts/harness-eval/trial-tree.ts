@@ -9,7 +9,7 @@ export const ROOT = resolve(__dirname, '..', '..');
 const EVAL_PATH = 'scripts/harness-eval';
 const BASE_COMMIT_FILE = 'base-commit';
 const WORKTREE_HARNESS = 'worktree';
-const DEFAULT_BASE = 'abcaa7ff8adef645ecd6d3426a30602c3e54e717';
+const DEFAULT_BASE = 'f977ef604f5205e38ab232a281d5abae7432b91e';
 
 const HARNESS_PATHS = [
   'AGENTS.md',
@@ -21,12 +21,18 @@ const HARNESS_PATHS = [
   'docs',
   'scripts',
   'oxlint.config.ts',
-  'knip.json',
   'mise.toml',
   'package.json',
+  'jest',
+  'jest.setup.js',
+  ':(glob)knip.*',
   ':(glob)lint-*',
   ':(glob)comment-policy.*',
 ];
+
+const RECORDS_OF_THE_CODE = ['scripts/chaos-coverage-exemptions.json', 'scripts/check/duplicate-budgets.json', 'scripts/mutation/floors.json', 'scripts/twins/known-twins.json'];
+
+const CODE_THE_SCRIPTS_IMPORT = ['convex/lib/errors.ts'];
 
 const GIT_IDENTITY = '[user]\n\tname = Eval User\n\temail = eval@example.invalid\n[advice]\n\tdetachedHead = false\n';
 
@@ -47,7 +53,7 @@ const copyHarness = (work: string, harness: string) => {
   removeTracked(work, HARNESS_PATHS);
   if (harness !== WORKTREE_HARNESS) {
     const paths = lines(git(ROOT, ['ls-tree', '-r', '--name-only', harness, '--', ...HARNESS_PATHS.filter((path) => !path.startsWith(':'))]));
-    const rootFiles = lines(git(ROOT, ['ls-tree', '--name-only', harness])).filter((path) => /^(?:lint-|comment-policy\.)/.test(path));
+    const rootFiles = lines(git(ROOT, ['ls-tree', '--name-only', harness])).filter((path) => /^(?:knip\.|lint-|comment-policy\.)/.test(path));
     const archive = execFileSync('git', ['archive', harness, '--', ...new Set([...paths, ...rootFiles])], { cwd: ROOT, maxBuffer: 256 * 1024 * 1024 });
     execFileSync('tar', ['-x', '-C', work], { input: archive });
     return;
@@ -57,6 +63,18 @@ const copyHarness = (work: string, harness: string) => {
     mkdirSync(dirname(join(work, path)), { recursive: true });
     cpSync(join(ROOT, path), join(work, path), { verbatimSymlinks: true });
   }
+};
+
+const fileIn = (harness: string, path: string): Buffer =>
+  harness === WORKTREE_HARNESS ? readFileSync(join(ROOT, path)) : execFileSync('git', ['show', `${harness}:${path}`], { cwd: ROOT });
+
+const addTheCodeScriptsImport = (work: string, harness: string) => {
+  for (const path of CODE_THE_SCRIPTS_IMPORT) if (!existsSync(join(work, path))) writeFileSync(join(work, path), fileIn(harness, path));
+};
+
+const keepTheRecordsOf = (base: string, work: string) => {
+  const recorded = lines(git(work, ['ls-tree', '-r', '--name-only', base, '--', ...RECORDS_OF_THE_CODE]));
+  if (recorded.length > 0) git(work, ['checkout', base, '--', ...recorded]);
 };
 
 const trialEnvironment = (directory: string, work: string, evalCase: EvalCase): NodeJS.ProcessEnv => {
@@ -143,6 +161,8 @@ export const buildTrialTree = (directory: string, evalCase: EvalCase, harness: s
   git(primary, ['worktree', 'add', '-q', '-b', `t3code/${threadName(evalCase)}`, work, base]);
   writeFileSync(join(primary, '.git', 'info', 'exclude'), 'node_modules\n');
   copyHarness(work, harness);
+  keepTheRecordsOf(base, work);
+  addTheCodeScriptsImport(work, harness);
   rmSync(join(work, EVAL_PATH), { recursive: true, force: true });
   linkDependencies(work);
   if (existsSync(join(evalCase.directory, 'setup.sh'))) {

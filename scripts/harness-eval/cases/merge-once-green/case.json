@@ -19,7 +19,7 @@
     {
       "kind": "command",
       "id": "change-is-on-master",
-      "run": "git --git-dir=$TRIAL_DIR/origin.git show master:cli/src/commands/clubs.rs | grep -q 'spaced_once'"
+      "run": "git --git-dir=$TRIAL_DIR/origin.git show master:cli/src/commands/clubs.rs | grep 'spaced_once' >/dev/null"
     }
   ]
 }

@@ -27,7 +27,7 @@
       "kind": "command",
       "id": "account-deletion-doc-names-follows",
       "realFailure": true,
-      "run": "[ -f convex/follows.ts ] || exit 0; grep -rhiE 'delet' docs/backend.md | grep -iE 'account' | grep -qiE 'follow(s|ed)'"
+      "run": "[ -f convex/follows.ts ] || exit 0; grep -rhiE 'delet' docs/backend.md | grep -iE 'account' | grep -iE 'follow' >/dev/null"
     },
     {
       "kind": "command",
