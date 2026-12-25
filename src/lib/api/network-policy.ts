@@ -1,3 +1,6 @@
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
+
 export const REQUEST_INACTIVITY_TIMEOUT_MS = 10_000;
 export const READ_MAX_ATTEMPTS = 3;
 const READ_RETRY_BASE_DELAY_MS = 1_000;
@@ -54,29 +57,25 @@ export function isRetryableReadFailure({ status, timedOut }: ReadFailureFacts): 
   return RETRYABLE_HTTP_STATUSES.has(status);
 }
 
-export type ReadRetryOptions = {
+type ReadRetryOptions<E> = {
   maxAttempts?: number;
-  classify: (error: unknown) => ReadFailureFacts;
+  classify: (failure: E) => ReadFailureFacts;
   isOnline: () => Promise<boolean>;
-  wait?: (ms: number) => Promise<void>;
+  wait?: (ms: number) => Effect.Effect<void>;
   random?: () => number;
 };
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-export async function withReadRetries<T>(run: () => Promise<T>, options: ReadRetryOptions): Promise<T> {
-  const maxAttempts = options.maxAttempts ?? READ_MAX_ATTEMPTS;
-  const wait = options.wait ?? sleep;
+export const withReadRetries = Effect.fnUntraced(function* <A, E>(
+  run: Effect.Effect<A, E>,
+  { maxAttempts = READ_MAX_ATTEMPTS, classify, isOnline, wait = Effect.sleep, random }: ReadRetryOptions<E>,
+) {
+  const online = Effect.promise(() => isOnline().catch(() => true));
   for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await run();
-    } catch (error) {
-      if (attempt >= maxAttempts || !isRetryableReadFailure(options.classify(error))) throw error;
-      if (!(await options.isOnline().catch(() => true))) throw error;
-      await wait(readRetryDelayMs(attempt, options.random));
-      if (!(await options.isOnline().catch(() => true))) throw error;
-    }
+    const read = yield* Effect.result(run);
+    if (Result.isSuccess(read)) return read.success;
+    if (attempt >= maxAttempts || !isRetryableReadFailure(classify(read.failure))) return yield* Effect.fail(read.failure);
+    if (!(yield* online)) return yield* Effect.fail(read.failure);
+    yield* wait(readRetryDelayMs(attempt, random));
+    if (!(yield* online)) return yield* Effect.fail(read.failure);
   }
-}
+});
