@@ -1,16 +1,9 @@
 import { parseHtml } from '../lib/html';
 import { absoluteUrl } from '../lib/http';
 import { recordDate } from './holder';
+import type { RecordClassName } from './recordClass';
 
-export type Standard = {
-  age_category: string;
-  gender: string;
-  weight_class: string;
-  standard_a: number;
-  standard_b: number;
-  validFrom?: string;
-  validUntil?: string;
-};
+export type Standard = RecordClassName & { standardA: number; standardB: number; validFrom?: string; validUntil?: string };
 
 export function findStandardsPdfUrl(html: string, pageUrl: string): string | null {
   const candidates: string[] = [];
@@ -105,15 +98,15 @@ export function parseStandards(pages: string[][]): Standard[] {
           if (total === null) return;
           const key = `${period.validFrom ?? ''}|${period.validUntil ?? ''}|${section!.age}|${section!.gender}|${weightClass}`;
           const standard = byKey.get(key) ?? {
-            age_category: section!.age,
+            ageCategory: section!.age,
             gender: section!.gender,
-            weight_class: weightClass,
-            standard_a: 0,
-            standard_b: 0,
+            weightClass,
+            standardA: 0,
+            standardB: 0,
             ...period,
           };
-          if (section!.isA) standard.standard_a = total;
-          else if (section!.isB) standard.standard_b = total;
+          if (section!.isA) standard.standardA = total;
+          else if (section!.isB) standard.standardB = total;
           byKey.set(key, standard);
         });
         classes = [];
@@ -127,8 +120,8 @@ export function currentStandards(standards: readonly Standard[], today: string):
   const current = standards.filter((s) => (s.validUntil === undefined || today <= s.validUntil) && (s.validFrom === undefined || s.validFrom <= today));
   const seen = new Set<string>();
   for (const s of current) {
-    const key = `${s.age_category}|${s.gender}|${s.weight_class}`;
-    if (seen.has(key)) throw new Error(`two standards in force on ${today} for ${s.age_category} ${s.gender} ${s.weight_class}`);
+    const key = `${s.ageCategory}|${s.gender}|${s.weightClass}`;
+    if (seen.has(key)) throw new Error(`two standards in force on ${today} for ${s.ageCategory} ${s.gender} ${s.weightClass}`);
     seen.add(key);
   }
   return current;

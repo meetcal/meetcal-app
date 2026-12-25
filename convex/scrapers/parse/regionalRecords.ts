@@ -6,25 +6,17 @@ import { recordDate, recordHolder } from './holder';
 import { mastersGroup } from './wchMastersRecords';
 import { documentDay } from './wchDates';
 import { squash, wchRecordDate, wchWeightClass } from './wchRecords';
-import { blankRecord, setLift, type LiftName, type WsoRecord } from './wso/common';
+import { liftNamed, recordClass, setLift, type RecordGroup } from './recordClass';
+import type { WsoRecord } from './wso/common';
 
-type Group = { gender: string; ageCategory: string };
-type Mark = Group & { weightClass: string; lift: string; value: Cell | undefined; name: string; date?: Cell | undefined; location?: string };
+type Mark = RecordGroup & { weightClass: string; lift: string; value: Cell | undefined; name: string; date?: Cell | undefined; location?: string };
 
-export function provincialMasters(gender: string, band: string): Group {
+export function provincialMasters(gender: string, band: string): RecordGroup {
   const match = /^(\d\d)(?:(?:-|–)(\d\d)|\+)?$/.exec(band);
   const group = match && mastersGroup((gender === 'Men' ? 'M' : 'W') + match[1]);
   if (!group || group.gender !== gender || (match?.[2] && Number(match[2]) !== Number(match[1]) + 4))
     throw new Error(`unknown Masters group ${gender} ${band}`);
   return group;
-}
-
-function liftName(label: string): LiftName {
-  const normalized = label.toLowerCase().replace(/[\s&-]+/g, '');
-  if (normalized === 'snatch' || normalized === 'arraché') return 'snatch';
-  if (normalized === 'cj' || normalized === 'cleanjerk' || normalized === 'cleanandjerk' || normalized === 'épauléjeté') return 'cj';
-  if (normalized === 'total') return 'total';
-  throw new Error(`unrecognized record lift ${label}`);
 }
 
 function achievementDate(cell: Cell | undefined) {
@@ -43,21 +35,22 @@ export function regionalTable(wso: string, names: 'unstructured' | 'givenFirst' 
     const label = squash(mark.weightClass).toLowerCase().replace(/\s+/g, '').replace(/kgs$/, 'kg');
     if (!/^(?:[+>]?\d{2,3}\+?(?:kg)?|\d{2,3}kg\+)$/.test(label)) throw new Error(`${wso} has an unreadable weight class ${label}`);
     const weightClass = wchWeightClass(label).replace(/kg$/, '');
-    const field = liftName(mark.lift);
+    const lift = liftNamed(mark.lift);
+    if (!lift) throw new Error(`unrecognized record lift ${mark.lift}`);
     const key = classKey({ gender, ageCategory, weightClass });
-    const unique = key + field;
-    if (seen.has(unique)) throw new Error(`duplicate ${wso} ${field} for ${key}`);
+    const unique = key + lift;
+    if (seen.has(unique)) throw new Error(`duplicate ${wso} ${lift} for ${key}`);
     seen.add(unique);
     const name = squash(mark.name);
     const text = squash(String(mark.value ?? ''))
       .replace(/\s*kg$/i, '')
       .replace(',', '.');
     if ((!text || text === '0') && (!name || /^no record$/i.test(name))) return;
-    if (!/^\d+(?:\.\d+)?$/.test(text) || Number(text) <= 0 || !Number.isFinite(Number(text))) throw new Error(`${wso} ${field} has an invalid mark for ${key}`);
+    if (!/^\d+(?:\.\d+)?$/.test(text) || Number(text) <= 0 || !Number.isFinite(Number(text))) throw new Error(`${wso} ${lift} has an invalid mark for ${key}`);
     const value = Number(text);
-    const entry = classes.get(key) ?? blankRecord(wso, ageCategory, gender, weightClass);
+    const entry = classes.get(key) ?? recordClass({ wso, ageCategory, gender, weightClass });
     const holder = recordHolder(value, names === 'givenFirst' ? name : wchFullName(name), achievementDate(mark.date), mark.location);
-    setLift(entry, field, value, holder);
+    setLift(entry, lift, value, holder);
     classes.set(key, entry);
   }
   function records() {
