@@ -60,6 +60,7 @@ import type * as lib_lifterKeys from "../lib/lifterKeys.js";
 import type * as lib_lifters from "../lib/lifters.js";
 import type * as lib_logLines from "../lib/logLines.js";
 import type * as lib_mcp from "../lib/mcp.js";
+import type * as lib_medals from "../lib/medals.js";
 import type * as lib_meetData from "../lib/meetData.js";
 import type * as lib_meetNameMatch from "../lib/meetNameMatch.js";
 import type * as lib_meetReads from "../lib/meetReads.js";
@@ -305,6 +306,7 @@ declare const fullApi: ApiFromModules<{
   "lib/lifters": typeof lib_lifters;
   "lib/logLines": typeof lib_logLines;
   "lib/mcp": typeof lib_mcp;
+  "lib/medals": typeof lib_medals;
   "lib/meetData": typeof lib_meetData;
   "lib/meetNameMatch": typeof lib_meetNameMatch;
   "lib/meetReads": typeof lib_meetReads;
