@@ -1,7 +1,7 @@
 use crate::components::atlas_hook::AtlasHook;
 use crate::routes::catalog;
 use crate::shared::{
-    address::{HistoryEntry, query_param, use_page_address},
+    address::{HistoryEntry, chosen, query_param, use_page_address},
     format::{NO_VALUE, display_body_weight, display_weight_class, yes_no},
     loading::{Load, LoadState, load_error, load_query, select_response},
     ui::{
@@ -75,37 +75,27 @@ pub fn ClubDashboard() -> impl IntoView {
     let meet = query_param("meet");
     let clubs = load_query::<Vec<String>>(queries::CLUBS);
     let club_meets = Load::new(
-        move || club.get(),
+        move || chosen(club.get()),
         |club| async move {
-            if club.is_empty() {
-                return Ok(MeetChoices::default());
-            }
             query_with::<ClubMeets, _>(queries::CLUB_MEETS, &ClubQuery { club })
                 .await
                 .map(club_meet_choices)
-                .map_err(|error| error.to_string())
         },
     );
     let stats = Load::new(
-        move || StatsQuery {
-            club: club.get(),
-            meet: meet.get(),
+        move || {
+            Some(StatsQuery {
+                club: chosen(club.get())?,
+                meet: chosen(meet.get())?,
+            })
         },
-        |query| async move {
-            if query.club.is_empty() || query.meet.is_empty() {
-                return Ok(None);
-            }
-            query_with::<MeetStats, _>(queries::CLUB_MEET_STATS, &query)
-                .await
-                .map(Some)
-                .map_err(|error| error.to_string())
-        },
+        |query| async move { query_with::<MeetStats, _>(queries::CLUB_MEET_STATS, &query).await },
     );
     view! {
         <DataPage
             page=catalog::CLUB_DASHBOARD
         >
-            {move || select_response(clubs, "Loading clubs…", "clubs", |clubs| view! {
+            {move || select_response(clubs, None, "Loading clubs…", "clubs", |clubs| view! {
                 <div class="data-filters">
                     <FilterSelect
                         label="Club"
@@ -115,33 +105,28 @@ pub fn ClubDashboard() -> impl IntoView {
                         wide=true
                         on_select=move |club: String| page.show(&[("club", &club)], HistoryEntry::Push)
                     />
-                    {move || if club.with(String::is_empty) { ().into_any() } else {
-                        club_meets.with(|state| match state {
+                    {move || club_meets.with(|state| match state {
+                            LoadState::Idle => ().into_any(),
                             LoadState::Ready(choices) if choices.meets.is_empty() => {
-                                view! { <p class="data-status">"This club has no completed meets yet."</p> }.into_any()
+                                view! { <DataStatus message="This club has no completed meets yet." /> }.into_any()
                             }
                             LoadState::Ready(choices) => {
                                 view! {
                                     <FilterSelect label="Meet" placeholder="Choose a completed meet" values=choices.meets.clone() selected=meet wide=true on_select=move |meet: String| page.show(&[("club", &club.get_untracked()), ("meet", &meet)], HistoryEntry::Push) />
-                                    {choices.truncated.then(|| view! { <p class="data-status">"Showing this club’s most recent meets."</p> })}
+                                    {choices.truncated.then(|| view! { <DataStatus message="Showing this club’s most recent meets." /> })}
                                 }.into_any()
                             }
                             LoadState::Failed(error) => load_error("club meets", error, move || club_meets.retry()),
-                            LoadState::Loading => view! { <p class="data-status">"Loading the club’s meets…"</p> }.into_any(),
-                        })
-                    }}
+                            LoadState::Loading => view! { <DataStatus message="Loading the club’s meets…" /> }.into_any(),
+                    })}
                 </div>
             }.into_any())}
-            {move || if club.with(String::is_empty) || meet.with(String::is_empty) {
-                view! { <DataStatus message="Choose a club and completed meet to view its dashboard." /> }.into_any()
-            } else {
-                stats.with(|state| match state {
+            {move || stats.with(|state| match state {
+                    LoadState::Idle => view! { <DataStatus message="Choose a club and completed meet to view its dashboard." /> }.into_any(),
                     LoadState::Loading => view! { <TableSkeleton columns=ATHLETE_HEADERS.len() /> }.into_any(),
                     LoadState::Failed(error) => load_error("club dashboard", error, move || stats.retry()),
-                    LoadState::Ready(Some(stats)) => view! { {dashboard(stats)} <AtlasHook surface=AtlasSurface::CoachView meet=meet.get() /> }.into_any(),
-                    LoadState::Ready(None) => view! { <DataStatus message="Choose a club and completed meet to view its dashboard." /> }.into_any(),
-                })
-            }}
+                    LoadState::Ready(stats) => view! { {dashboard(stats)} <AtlasHook surface=AtlasSurface::CoachView meet=meet.get() /> }.into_any(),
+            })}
         </DataPage>
     }
 }

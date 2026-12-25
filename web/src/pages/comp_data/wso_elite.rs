@@ -269,15 +269,7 @@ pub fn WsoElite() -> impl IntoView {
     let wsos = load_query::<Vec<String>>(queries::REGISTRATION_WSOS);
     let answer = Load::new(
         move || request.get(),
-        |request| async move {
-            let Some(request) = request else {
-                return Ok(None);
-            };
-            premium_action::<EliteAnswer, _>(actions::WSO_ELITE, &request)
-                .await
-                .map(Some)
-                .map_err(|error| error.to_string())
-        },
+        |request| async move { premium_action::<EliteAnswer, _>(actions::WSO_ELITE, &request).await },
     );
 
     view! {
@@ -303,23 +295,19 @@ pub fn WsoElite() -> impl IntoView {
                     />
                 }.into_any(),
                 LoadState::Failed(error) => load_error("WSOs", error, move || wsos.retry()),
-                LoadState::Loading => view! { <DataStatus message="Loading WSOs…" /> }.into_any(),
+                LoadState::Idle | LoadState::Loading => view! { <DataStatus message="Loading WSOs…" /> }.into_any(),
             })}
             <p class="data-help">
                 "An athlete counts for the WSO named on their most recent meet registration that names one; every USAW result of theirs in the range counts. "
                 {GROUP_HELP}
                 " % of A uses the A standard for the class the bodyweight falls in today (Masters against Senior); Q-masters is Q-points times Huebner’s 2025 age factor."
             </p>
-            {move || if request.with(Option::is_none) {
-                view! { <DataStatus message="Choose a WSO to view its elite athletes." /> }.into_any()
-            } else {
-                answer.with(|state| match state {
+            {move || answer.with(|state| match state {
+                    LoadState::Idle => view! { <DataStatus message="Choose a WSO to view its elite athletes." /> }.into_any(),
                     LoadState::Loading => view! { <DataStatus message="Ranking the WSO’s athletes… this can take up to a minute." /><TableSkeleton columns=10 /> }.into_any(),
                     LoadState::Failed(error) => load_error("the elite lists", error, move || answer.retry()),
-                    LoadState::Ready(None) => ().into_any(),
-                    LoadState::Ready(Some(answer)) => methods.with(|methods| elite_lists(answer, methods)),
-                })
-            }}
+                    LoadState::Ready(answer) => methods.with(|methods| elite_lists(answer, methods)),
+            })}
         </DataPage>
     }
 }
@@ -463,7 +451,7 @@ fn elite_lists(answer: &EliteAnswer, methods: &Methods) -> AnyView {
                     {elite_table(&ranking.men, *method)}
                 }
                 .into_any(),
-                None => view! { <p class="data-status">{SCORE_NOT_IN_ANSWER}</p> }.into_any(),
+                None => view! { <DataStatus message=SCORE_NOT_IN_ANSWER /> }.into_any(),
             };
             view! {
                 <h2 class="data-section-title">{heading}</h2>

@@ -27,12 +27,8 @@ pub(crate) fn SavedSchedules() -> impl IntoView {
 fn DraftList(user: String) -> impl IntoView {
     let refreshes = RwSignal::new(0_u64);
     let drafts = Load::new(
-        move || (user.clone(), refreshes.get()),
-        |_: (String, u64)| async move {
-            api::builder_drafts::<Vec<DraftSummary>>()
-                .await
-                .map_err(|error| error.to_string())
-        },
+        move || Some((user.clone(), refreshes.get())),
+        |_: (String, u64)| api::builder_drafts::<Vec<DraftSummary>>(),
     );
     let deleting = RwSignal::new(None::<String>);
     let error = RwSignal::new(None::<String>);
@@ -62,6 +58,7 @@ fn DraftList(user: String) -> impl IntoView {
             {move || {
                 select_response(
                     drafts,
+                    None,
                     "Loading your saved schedules…",
                     "your saved schedules",
                     |rows| {

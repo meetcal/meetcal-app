@@ -113,7 +113,7 @@ pub fn Standards() -> impl IntoView {
         <DataPage
             page=catalog::STANDARDS
         >
-            {move || table_response(standards, HEADERS.len(), "standards", |standards| {
+            {move || table_response(standards, None, HEADERS.len(), "standards", |standards| {
                 view! {
                     <ReferenceTable rows=standards.to_vec() filters=FILTERS headers=HEADERS row=standard_row path="/standards" default_sort=StandardSort::ADesc empty_message="No standards match these filters." />
                 }

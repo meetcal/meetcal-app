@@ -2,7 +2,7 @@ use crate::components::atlas_hook::AtlasHook;
 use crate::routes::catalog::{self, MEET_SEARCH, MEET_SEARCH_PROMPT};
 use crate::routes::{lifter_url, member_url, results_url};
 use crate::shared::{
-    address::{HistoryEntry, query_param, use_page_address},
+    address::{HistoryEntry, chosen, query_param, use_page_address},
     combobox::{Combobox, SuggestionCopy, Suggestions},
     format::{
         NO_VALUE, display_body_weight, display_gender, display_weight_class, format_us_date,
@@ -134,15 +134,15 @@ pub fn MeetCenter() -> impl IntoView {
     });
     let meets = load_meet_catalog();
     let schedule = Load::new(
-        move || meet.get(),
+        move || chosen(meet.get()),
         |meet| load_meet_data::<ScheduleRow>(meet, queries::MEET_SCHEDULE),
     );
     let athletes = Load::new(
-        move || meet.get(),
+        move || chosen(meet.get()),
         |meet| load_meet_data::<Athlete>(meet, queries::MEET_ATHLETES),
     );
     let results = Load::new(
-        move || meet.get(),
+        move || chosen(meet.get()),
         |meet| load_meet_data::<LiftingResult>(meet, queries::MEET_RESULTS),
     );
 
@@ -151,7 +151,7 @@ pub fn MeetCenter() -> impl IntoView {
             page=catalog::MEET_CENTER
         >
             {move || meets.with(|state| match state {
-                LoadState::Loading => view! { <SearchFieldLoading field=MEET_SEARCH /> }.into_any(),
+                LoadState::Idle | LoadState::Loading => view! { <SearchFieldLoading field=MEET_SEARCH /> }.into_any(),
                 LoadState::Failed(error) => load_error("meets", error, move || meets.retry()),
                 LoadState::Ready(meets) => view! { <MeetPicker meets=meets.to_vec() meet show_meet meet_search set_meet_search /> }.into_any(),
             })}
@@ -171,9 +171,9 @@ pub fn MeetCenter() -> impl IntoView {
                 </div>
                 <div role="region" aria-label=move || section.get().label()>
                     {move || match section.get() {
-                        MeetSection::Schedule => table_response(schedule, SCHEDULE_HEADERS.len(), "schedule", table_schedule),
-                        MeetSection::StartList => table_response(athletes, START_LIST_HEADERS.len(), "start list", table_athletes),
-                        MeetSection::Results => table_response(results, RESULTS_HEADERS.len(), "meet results", table_results),
+                        MeetSection::Schedule => table_response(schedule, None, SCHEDULE_HEADERS.len(), "schedule", table_schedule),
+                        MeetSection::StartList => table_response(athletes, None, START_LIST_HEADERS.len(), "start list", table_athletes),
+                        MeetSection::Results => table_response(results, None, RESULTS_HEADERS.len(), "meet results", table_results),
                     }}
                 </div>
                 <AtlasHook surface=AtlasSurface::MeetPage meet=meet.get() />

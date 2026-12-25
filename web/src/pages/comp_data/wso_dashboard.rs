@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use crate::components::atlas_hook::AtlasHook;
 use crate::routes::catalog;
 use crate::shared::{
-    address::{HistoryEntry, query_param, use_page_address},
+    address::{HistoryEntry, chosen, query_param, use_page_address},
     format::{NO_VALUE, display_gender, display_weight_class},
     loading::{Load, LoadState, load_error, load_meet_data, select_response},
     meets::load_meet_catalog,
@@ -65,26 +65,20 @@ pub fn WsoDashboard() -> impl IntoView {
     let wso = query_param("wso");
     let meets = load_meet_catalog();
     let athletes = Load::new(
-        move || meet.get(),
+        move || chosen(meet.get()),
         |meet| load_meet_data::<Athlete>(meet, queries::MEET_ATHLETES),
     );
     let stats = Load::new(
-        move || StatsQuery {
-            wso: wso.get(),
-            meet: meet.get(),
+        move || {
+            Some(StatsQuery {
+                wso: chosen(wso.get())?,
+                meet: chosen(meet.get())?,
+            })
         },
-        |query| async move {
-            if query.wso.is_empty() || query.meet.is_empty() {
-                return Ok(None);
-            }
-            query_with::<WsoMeetStats, _>(queries::WSO_MEET_STATS, &query)
-                .await
-                .map(Some)
-                .map_err(|error| error.to_string())
-        },
+        |query| async move { query_with::<WsoMeetStats, _>(queries::WSO_MEET_STATS, &query).await },
     );
     view! { <DataPage page=catalog::WSO_DASHBOARD>
-        {move || select_response(meets, "Loading meets…", "meets", |meets| {
+        {move || select_response(meets, None, "Loading meets…", "meets", |meets| {
                 let meets = meets.iter().map(|row| row.name.clone()).collect::<Vec<_>>();
                 view! { <div class="data-filters">
                     <FilterSelect
@@ -95,8 +89,8 @@ pub fn WsoDashboard() -> impl IntoView {
                         wide=true
                         on_select=move |meet: String| page.show(&[("meet", &meet)], HistoryEntry::Push)
                     />
-                    {move || if meet.with(String::is_empty) { ().into_any() } else {
-                        athletes.with(|state| match state {
+                    {move || athletes.with(|state| match state {
+                            LoadState::Idle => ().into_any(),
                             LoadState::Ready(rows) => {
                                 let options = roster_wsos(rows);
                                 if options.is_empty() {
@@ -107,20 +101,15 @@ pub fn WsoDashboard() -> impl IntoView {
                             }
                             LoadState::Failed(error) => load_error("the meet’s WSOs", error, move || athletes.retry()),
                             LoadState::Loading => view! { <DataStatus message="Loading the meet’s WSOs…" /> }.into_any(),
-                        })
-                    }}
+                    })}
                 </div> }.into_any()
         })}
-        {move || if meet.with(String::is_empty) || wso.with(String::is_empty) {
-            view! { <DataStatus message="Choose a meet and WSO to view its dashboard." /> }.into_any()
-        } else {
-            stats.with(|state| match state {
+        {move || stats.with(|state| match state {
+                LoadState::Idle => view! { <DataStatus message="Choose a meet and WSO to view its dashboard." /> }.into_any(),
                 LoadState::Loading => view! { <TableSkeleton columns=ATHLETE_HEADERS.len() /> }.into_any(),
                 LoadState::Failed(error) => load_error("WSO dashboard", error, move || stats.retry()),
-                LoadState::Ready(Some(stats)) => view! { {dashboard(stats)} <AtlasHook surface=AtlasSurface::CoachView meet=meet.get() /> }.into_any(),
-                LoadState::Ready(None) => view! { <DataStatus message="Choose a meet and WSO to view its dashboard." /> }.into_any(),
-            })
-        }}
+                LoadState::Ready(stats) => view! { {dashboard(stats)} <AtlasHook surface=AtlasSurface::CoachView meet=meet.get() /> }.into_any(),
+        })}
     </DataPage> }
 }
 

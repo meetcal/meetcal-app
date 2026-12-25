@@ -20,9 +20,30 @@ pub(crate) fn DataPage(
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum StatusTone {
+    #[default]
+    Prompt,
+    Announced,
+    Error,
+}
+
 #[component]
-pub(crate) fn DataStatus(message: &'static str) -> impl IntoView {
-    view! { <p class="data-status">{message}</p> }
+pub(crate) fn DataStatus(
+    #[prop(optional, into)] message: String,
+    #[prop(optional)] tone: StatusTone,
+    #[prop(optional)] children: Option<Children>,
+) -> impl IntoView {
+    let (class, role) = match tone {
+        StatusTone::Prompt => ("data-status", None),
+        StatusTone::Announced => ("data-status", Some("status")),
+        StatusTone::Error => ("data-status error", Some("alert")),
+    };
+    let content = match children {
+        Some(children) => children(),
+        None => message.into_any(),
+    };
+    view! { <p class=class role=role>{content}</p> }
 }
 
 #[component]

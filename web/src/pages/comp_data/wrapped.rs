@@ -4,7 +4,7 @@ use crate::shared::{
     athlete_autocomplete::AthleteAutocomplete,
     format::NO_VALUE,
     loading::{Load, LoadState, load_error},
-    ui::{DataMetric, DataPage, DataStatus, TableSkeleton},
+    ui::{DataMetric, DataPage, DataStatus, StatusTone, TableSkeleton},
 };
 use crate::utils::api::{queries, query_with};
 use leptos::prelude::*;
@@ -135,13 +135,9 @@ pub fn Wrapped() -> impl IntoView {
     let wrapped = Load::new(
         move || request.get(),
         |request| async move {
-            match request {
-                Some(request) => query_with::<WrappedAnswer, _>(queries::WRAPPED, &request)
-                    .await
-                    .map(|answer| Some((request, answer)))
-                    .map_err(|error| error.to_string()),
-                None => Ok(None),
-            }
+            query_with::<WrappedAnswer, _>(queries::WRAPPED, &request)
+                .await
+                .map(|answer| (request, answer))
         },
     );
     let build = move || {
@@ -187,19 +183,17 @@ pub fn Wrapped() -> impl IntoView {
             <label>"Year"<input class="data-filter data-year-input" inputmode="numeric" maxlength="4" prop:value=move || year.get() on:input=move |event| { set_year.set(event_target_value(&event)); set_year_error.set(None); } /></label>
             <button class="data-search-button" type="submit">"Build wrapped"</button>
         </form>
-        {move || year_error.get().map(|message| view! { <p class="data-status error" role="alert">{message}</p> })}
-        {move || if request.with(Option::is_none) {
-            view! { <DataStatus message="Enter an athlete to build their yearly recap." /> }.into_any()
-        } else { wrapped.with(|state| match state {
+        {move || year_error.get().map(|message| view! { <DataStatus message tone=StatusTone::Error /> })}
+        {move || wrapped.with(|state| match state {
+            LoadState::Idle => view! { <DataStatus message="Enter an athlete to build their yearly recap." /> }.into_any(),
             LoadState::Loading => view! { <TableSkeleton columns=3 /> }.into_any(),
             LoadState::Failed(error) => load_error("wrapped", error, move || wrapped.retry()),
-            LoadState::Ready(None) => view! { <DataStatus message="Enter an athlete to build their yearly recap." /> }.into_any(),
-            LoadState::Ready(Some((request, answer))) => match answer {
+            LoadState::Ready((request, answer)) => match answer {
                 WrappedAnswer::Athlete { name, stats } => report(name, request.year, stats),
                 WrappedAnswer::Ambiguous { names, truncated } => choices(&request.query, request.year, names, *truncated, pick),
-                WrappedAnswer::Narrow | WrappedAnswer::TooManyResults { .. } | WrappedAnswer::NoResults { .. } => view! { <p class="data-status error">{format!("Could not build wrapped: {}", unavailable_message(request, answer))}</p> }.into_any(),
+                WrappedAnswer::Narrow | WrappedAnswer::TooManyResults { .. } | WrappedAnswer::NoResults { .. } => view! { <DataStatus message=format!("Could not build wrapped: {}", unavailable_message(request, answer)) tone=StatusTone::Error /> }.into_any(),
             },
-        }) }}
+        })}
     </DataPage> }
 }
 
@@ -248,7 +242,7 @@ fn choices(
         format!("Several athletes match {query}. Pick one.")
     };
     view! {
-        <p class="data-status" role="status">{message}</p>
+        <DataStatus message tone=StatusTone::Announced />
         <div class="wrapped-choices" role="group" aria-label="Matching athletes">
             {names.iter().cloned().map(|name| {
                 let athlete = name.clone();

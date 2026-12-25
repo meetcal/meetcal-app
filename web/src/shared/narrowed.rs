@@ -83,7 +83,7 @@ pub(crate) fn narrowed_choices(
             LoadState::Ready(categories) => {
                 offered(in_address, Some(&narrowing.options(categories)))
             }
-            LoadState::Loading | LoadState::Failed(_) => in_address,
+            LoadState::Idle | LoadState::Loading | LoadState::Failed(_) => in_address,
         })
     })
 }
@@ -100,7 +100,7 @@ pub(crate) fn narrowing_row(
             <NarrowingSelects narrowing options=narrowing.options(categories) chosen page />
         }
         .into_any(),
-        LoadState::Loading => view! {
+        LoadState::Idle | LoadState::Loading => view! {
             <NarrowingSelects narrowing options=Default::default() chosen page />
         }
         .into_any(),

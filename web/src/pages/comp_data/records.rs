@@ -158,19 +158,18 @@ pub fn Records() -> impl IntoView {
     let categories = load_query::<Vec<Category>>(queries::RECORD_CATEGORIES);
     let chosen = narrowed_choices(NARROWING, categories);
     let records = Load::new(
-        move || chosen.get(),
+        move || Some(chosen.get()),
         |chosen| async move {
             query_with::<Vec<Record>, _>(queries::RECORDS, &NARROWING.arguments(&chosen))
                 .await
                 .map(|records| records.into_iter().map(Record::shown).collect())
-                .map_err(|error| error.to_string())
         },
     );
 
     view! {
         <DataPage page=catalog::RECORDS>
             {move || narrowing_row(NARROWING, categories, chosen, page, "record lists")}
-            {move || table_response(records, HEADERS.len(), "records", |records| {
+            {move || table_response(records, None, HEADERS.len(), "records", |records| {
                 view! {
                     <ReferenceTable rows=listed(records) filters=FILTERS headers=HEADERS row=record_row path=PATH default_sort=RecordSort::TotalDesc empty_message="No records match these filters." below_another_filter_row=true />
                 }

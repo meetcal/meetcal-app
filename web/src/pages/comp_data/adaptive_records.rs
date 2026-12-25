@@ -107,7 +107,7 @@ pub fn AdaptiveRecords() -> impl IntoView {
             .to_owned()
     });
     let records = Load::new(
-        move || gender.get(),
+        move || Some(gender.get()),
         |gender| async move {
             let query = AdaptiveQuery {
                 exclude_federation: "BWL",
@@ -116,7 +116,6 @@ pub fn AdaptiveRecords() -> impl IntoView {
             query_with::<Vec<AdaptiveRecord>, _>(queries::ADAPTIVE_RECORDS, &query)
                 .await
                 .map(|records| records.into_iter().map(AdaptiveRecord::shown).collect())
-                .map_err(|error| error.to_string())
         },
     );
 
@@ -141,7 +140,7 @@ pub fn AdaptiveRecords() -> impl IntoView {
                     </select>
                 </label>
             </div>
-            {move || table_response(records, HEADERS.len(), "adaptive records", |records| {
+            {move || table_response(records, None, HEADERS.len(), "adaptive records", |records| {
                 view! {
                     <ReferenceTable rows=records.to_vec() filters=FILTERS headers=HEADERS row=record_row path=PATH default_sort=AdaptiveRecordSort::WeightAsc empty_message="No adaptive records match these filters." below_another_filter_row=true />
                 }

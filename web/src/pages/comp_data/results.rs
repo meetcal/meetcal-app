@@ -1,6 +1,6 @@
 use crate::routes::{catalog, lifter_url, other_results_url, results_url};
 use crate::shared::{
-    address::{HistoryEntry, query_param, use_page_address},
+    address::{HistoryEntry, chosen, query_param, use_page_address},
     athlete_autocomplete::AthleteAutocomplete,
     filters::{SortDirection, sort_numeric, sort_orders, sort_text},
     format::{display_body_weight, format_us_date, yes_no},
@@ -10,9 +10,10 @@ use crate::shared::{
         LiftingResult, MAX_ATHLETE_CHOICES, attempt, distinct_athletes, normalize,
     },
     reference_table::position_in,
-    ui::{DataPage, DataStatus, RowsTable, SortSelect, TableSkeleton},
+    ui::{DataPage, DataStatus, RowsTable, SortSelect, StatusTone, TableSkeleton},
 };
 use crate::utils::api::{queries, query_with};
+use anyhow::Result;
 use js_sys::Date;
 use leptos::prelude::*;
 use leptos_router::components::A;
@@ -155,10 +156,7 @@ fn results_answer(query: &str, response: AthleteSearchResponse) -> ResultsAnswer
     }
 }
 
-fn athlete_answer(
-    query: &AthleteQuery,
-    answer: AthleteAnswer,
-) -> Result<Option<ResultsAnswer>, String> {
+fn athlete_answer(query: &AthleteQuery, answer: AthleteAnswer) -> Result<Option<ResultsAnswer>> {
     match answer {
         AthleteAnswer::Choose {
             name,
@@ -171,8 +169,7 @@ fn athlete_answer(
             other_results,
         })),
         AthleteAnswer::Results { lifter, json } => {
-            let rows: Vec<LiftingResult> =
-                serde_json::from_str(&json).map_err(|error| error.to_string())?;
+            let rows: Vec<LiftingResult> = serde_json::from_str(&json)?;
             if rows.is_empty() && lifter.is_none() && !query.names_one_lifter() {
                 return Ok(None);
             }
@@ -195,17 +192,12 @@ fn athlete_answer(
     }
 }
 
-async fn search_answer(name: String) -> Result<ResultsAnswer, String> {
+async fn search_answer(name: String) -> Result<ResultsAnswer> {
     let (start_date, end_date) = search_date_range();
     let search = AthleteSearchQuery::between(name, start_date, end_date);
     query_with::<AthleteSearchResponse, _>(queries::SEARCH, &search)
         .await
         .map(|response| results_answer(&search.query, response))
-        .map_err(|error| error.to_string())
-}
-
-fn optional_param(value: String) -> Option<String> {
-    (!value.is_empty()).then_some(value)
 }
 
 #[component]
@@ -218,8 +210,8 @@ pub fn Results() -> impl IntoView {
         let athlete = athlete.get();
         (!athlete.is_empty()).then(|| AthleteQuery {
             name: athlete,
-            lifter: optional_param(lifter.get()),
-            membership: optional_param(membership.get()),
+            lifter: chosen(lifter.get()),
+            membership: chosen(membership.get()),
             other: other.get() == "1",
         })
     });
@@ -237,16 +229,11 @@ pub fn Results() -> impl IntoView {
 
     let results = Load::new(
         move || request.get(),
-        |request| async move {
-            let Some(query) = request else {
-                return Ok(None);
-            };
-            let answer = query_with::<AthleteAnswer, _>(queries::ATHLETE, &query)
-                .await
-                .map_err(|error| error.to_string())?;
+        |query| async move {
+            let answer = query_with::<AthleteAnswer, _>(queries::ATHLETE, &query).await?;
             match athlete_answer(&query, answer)? {
-                Some(shown) => Ok(Some(shown)),
-                None => search_answer(query.name).await.map(Some),
+                Some(shown) => Ok(shown),
+                None => search_answer(query.name).await,
             }
         },
     );
@@ -255,35 +242,30 @@ pub fn Results() -> impl IntoView {
         <DataPage page=catalog::RESULTS>
             <ResultsSearchForm name set_name current=athlete narrowed search_again=Callback::new(move |()| results.retry()) />
 
-            {move || if request.with(Option::is_none) {
-                view! { <DataStatus message="Enter an athlete name to search." /> }.into_any()
-            } else { results.with(|state| match state {
+            {move || results.with(|state| match state {
+                LoadState::Idle => view! { <DataStatus message="Enter an athlete name to search." /> }.into_any(),
                 LoadState::Loading => view! { <TableSkeleton columns=14 /> }.into_any(),
                 LoadState::Failed(error) => load_error("results", error, move || results.retry()),
-                LoadState::Ready(None) => view! {
-                    <DataStatus message="Enter an athlete name to search." />
-                }
-                .into_any(),
-                LoadState::Ready(Some(ResultsAnswer::Empty { query, suggestions, cut })) => view! {
-                    <p class="data-status" role="status">{empty_message(query, *cut)}</p>
+                LoadState::Ready(ResultsAnswer::Empty { query, suggestions, cut }) => view! {
+                    <DataStatus message=empty_message(query, *cut) tone=StatusTone::Announced />
                     <Suggestions names=suggestions.clone() />
                 }
                 .into_any(),
-                LoadState::Ready(Some(ResultsAnswer::Choose { query, names, more_than_shown })) => {
+                LoadState::Ready(ResultsAnswer::Choose { query, names, more_than_shown }) => {
                     let message = if *more_than_shown {
                         format!("No athlete is named {query} exactly, and many names contain it. Pick one, or type more of the name.")
                     } else {
                         format!("No athlete is named {query} exactly. Pick one of the athletes whose name contains it.")
                     };
                     view! {
-                        <p class="data-status" role="status">{message}</p>
+                        <DataStatus message tone=StatusTone::Announced />
                         <div class="wrapped-choices" role="group" aria-label="Matching athletes">
                             {names.clone().into_iter().map(|name| view! { <A href=results_url(&name)>{name}</A> }).collect_view()}
                         </div>
                     }
                     .into_any()
                 }
-                LoadState::Ready(Some(ResultsAnswer::Lifters { name, searched, lifters, other_results })) => {
+                LoadState::Ready(ResultsAnswer::Lifters { name, searched, lifters, other_results }) => {
                     let message = format!("Pick which {name} you mean.");
                     let other_url = other_results_url(searched);
                     let other = (*other_results > 0.0).then(|| {
@@ -295,7 +277,7 @@ pub fn Results() -> impl IntoView {
                         .map(|choice| (lifter_url(searched, &choice.lifter.id), lifter_choice_text(choice)))
                         .collect::<Vec<_>>();
                     view! {
-                        <p class="data-status" role="status">{message}</p>
+                        <DataStatus message tone=StatusTone::Announced />
                         <div class="wrapped-choices" role="group" aria-label="Lifters with this name">
                             {choices.into_iter().map(|(href, text)| view! { <A href=href>{text}</A> }).collect_view()}
                             {other}
@@ -303,11 +285,11 @@ pub fn Results() -> impl IntoView {
                     }
                     .into_any()
                 }
-                LoadState::Ready(Some(ResultsAnswer::Athlete { name, label, rows, truncated, suggestions })) => view! {
+                LoadState::Ready(ResultsAnswer::Athlete { name, label, rows, truncated, suggestions }) => view! {
                     <ResultsTable name=name.clone() label=label.clone() rows=rows.clone() truncated=*truncated suggestions=suggestions.clone() sort set_sort />
                 }
                 .into_any(),
-            }) }}
+            })}
         </DataPage>
     }
 }
@@ -353,7 +335,7 @@ fn Suggestions(names: Vec<String>) -> impl IntoView {
                 }
             })
             .collect_view();
-        view! { <p class="data-status">"Try: " {links}</p> }
+        view! { <DataStatus>"Try: " {links}</DataStatus> }
     })
 }
 
@@ -390,9 +372,7 @@ fn ResultsTable(
 ) -> impl IntoView {
     let truncated = truncated.then(|| {
         view! {
-            <p class="data-status">
-                "More results match than one search shows; these are the most recent. Type more of the name to narrow it."
-            </p>
+            <DataStatus message="More results match than one search shows; these are the most recent. Type more of the name to narrow it." />
         }
     });
     let results = StoredValue::new(rows);
@@ -421,7 +401,7 @@ fn ResultsTable(
     });
 
     view! {
-        <p class="data-status">"Results for " <strong>{name}</strong> {(!label.is_empty()).then(|| format!(" · {label}"))}</p>
+        <DataStatus>"Results for " <strong>{name}</strong> {(!label.is_empty()).then(|| format!(" · {label}"))}</DataStatus>
         <Suggestions names=suggestions />
         {truncated}
         <div class="data-filters">

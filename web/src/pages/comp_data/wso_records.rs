@@ -1,12 +1,12 @@
 use crate::routes::catalog;
 use crate::shared::{
-    address::{HistoryEntry, query_param, use_page_address},
+    address::{HistoryEntry, chosen, query_param, use_page_address},
     filters::{compare_weight_classes, sort_orders},
     format::{display_weight_class, reference_value},
     loading::{Load, load_query, select_response, table_response},
     models::RecordHolder,
     reference_table::{Filter, OptionOrder, ReferenceTable, TableSort, filters_cleared},
-    ui::{DataPage, DataStatus, FilterSelect, RecordLift},
+    ui::{DataPage, FilterSelect, RecordLift},
 };
 use crate::utils::api::{queries, query_with};
 use leptos::prelude::*;
@@ -145,18 +145,14 @@ pub fn WsoRecords() -> impl IntoView {
 
     let organizations = load_query::<Vec<String>>(queries::WSO_LIST);
     let records = Load::new(
-        move || wso.get(),
+        move || chosen(wso.get()),
         |selected_wso| async move {
-            if selected_wso.is_empty() {
-                return Ok(Vec::new());
-            }
             query_with::<Vec<WsoRecord>, _>(
                 queries::WSO_RECORDS,
                 &WsoRecordsQuery { wso: selected_wso },
             )
             .await
             .map(|records| records.into_iter().map(WsoRecord::shown).collect())
-            .map_err(|error| error.to_string())
         },
     );
 
@@ -164,7 +160,7 @@ pub fn WsoRecords() -> impl IntoView {
         <DataPage
             page=catalog::WSO_RECORDS
         >
-            {move || select_response(organizations, "Loading organizations…", "WSOs", |organizations| view! {
+            {move || select_response(organizations, None, "Loading organizations…", "WSOs", |organizations| view! {
                 <div class="data-filters">
                     <FilterSelect
                         label="Organization"
@@ -180,10 +176,8 @@ pub fn WsoRecords() -> impl IntoView {
                 </div>
             }.into_any())}
 
-            {move || if wso.get().is_empty() {
-                view! { <DataStatus message="Choose an organization to view its records." /> }.into_any()
-            } else {
-                table_response(records, HEADERS.len(), "WSO records", |records| {
+            {move || {
+                table_response(records, Some("Choose an organization to view its records."), HEADERS.len(), "WSO records", |records| {
                     view! {
                         <ReferenceTable rows=records.to_vec() filters=FILTERS headers=HEADERS row=record_row path=PATH default_sort=WsoRecordSort::TotalDesc empty_message="No WSO records match these filters." below_another_filter_row=true />
                     }

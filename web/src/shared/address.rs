@@ -37,6 +37,10 @@ pub(crate) fn query_param(name: &'static str) -> Memo<String> {
     })
 }
 
+pub(crate) fn chosen(value: String) -> Option<String> {
+    (!value.is_empty()).then_some(value)
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct PageAddress {
     path: &'static str,

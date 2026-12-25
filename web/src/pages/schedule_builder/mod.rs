@@ -8,6 +8,7 @@ mod publish;
 
 use crate::auth::{AuthContext, AuthState};
 use crate::shared::loading::{Load, LoadState, load_error};
+use crate::shared::ui::{DataStatus, StatusTone};
 use crate::utils::api::{
     self, Basis, BuilderEdit, BuilderOptions, ExportFormat, MeetMatches, ScheduleBase,
 };
@@ -291,7 +292,6 @@ fn MeetMatchList(
 
 #[derive(Clone, Debug, PartialEq)]
 enum DraftKey {
-    Waiting,
     SignedOut,
     SignedIn(String),
 }
@@ -308,44 +308,37 @@ fn Workspace(meet: String, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView
     let auth = expect_context::<AuthContext>();
     let meet = StoredValue::new(meet);
     let defaults = Load::new(
-        move || meet.get_value(),
-        |meet: String| async move {
-            api::builder_defaults::<Defaults>(&meet)
-                .await
-                .map_err(|error| error.to_string())
-        },
+        move || Some(meet.get_value()),
+        |meet: String| async move { api::builder_defaults::<Defaults>(&meet).await },
     );
     let draft = Load::new(
         move || match auth.state.get() {
-            AuthState::Loading => DraftKey::Waiting,
-            AuthState::SignedIn(user) => DraftKey::SignedIn(user),
-            AuthState::SignedOut | AuthState::ConfigurationError(_) => DraftKey::SignedOut,
+            AuthState::Loading => None,
+            AuthState::SignedIn(user) => Some(DraftKey::SignedIn(user)),
+            AuthState::SignedOut | AuthState::ConfigurationError(_) => Some(DraftKey::SignedOut),
         },
         move |key: DraftKey| async move {
             match key {
                 DraftKey::SignedIn(_) => {
-                    api::builder_draft::<Option<SavedDraft>>(&meet.get_value())
-                        .await
-                        .map_err(|error| error.to_string())
+                    api::builder_draft::<Option<SavedDraft>>(&meet.get_value()).await
                 }
-                DraftKey::Waiting | DraftKey::SignedOut => Ok(None),
+                DraftKey::SignedOut => Ok(None),
             }
         },
     );
-    let waiting_for_auth = Memo::new(move |_| auth.state.get() == AuthState::Loading);
     let opened = RwSignal::new(None::<Opened>);
     Effect::new(move |_| {
-        if opened.with_untracked(Option::is_some) || waiting_for_auth.get() {
+        if opened.with_untracked(Option::is_some) {
             return;
         }
         let Some(defaults) = defaults.with(|state| match state {
             LoadState::Ready(defaults) => Some(defaults.clone()),
-            LoadState::Loading | LoadState::Failed(_) => None,
+            LoadState::Idle | LoadState::Loading | LoadState::Failed(_) => None,
         }) else {
             return;
         };
         let Some((saved, notice)) = draft.with(|state| match state {
-            LoadState::Loading => None,
+            LoadState::Idle | LoadState::Loading => None,
             LoadState::Ready(saved) => Some((saved.clone(), None)),
             LoadState::Failed(message) => Some((
                 None,
@@ -372,11 +365,9 @@ fn Workspace(meet: String, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView
                         LoadState::Failed(message) => {
                             load_error("the meet", message, move || defaults.retry())
                         }
-                        LoadState::Loading | LoadState::Ready(_) => {
+                        LoadState::Idle | LoadState::Loading | LoadState::Ready(_) => {
                             view! {
-                                <p class="data-status" role="status">
-                                    "Loading the meet…"
-                                </p>
+                                <DataStatus message="Loading the meet…" tone=StatusTone::Announced />
                             }
                                 .into_any()
                         }
@@ -445,22 +436,20 @@ fn Editor(opened: Opened, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView 
                 )
             })
         },
-        |request: Option<(String, BuilderOptions, Vec<BuilderEdit>, Basis, u64)>| async move {
-            match request {
-                Some((meet, options, edits, basis, _)) => {
-                    api::builder_preview::<BuiltSchedule>(&meet, &options, &edits, basis.base)
-                        .await
-                        .map(Some)
-                        .map_err(|error| error.to_string())
-                }
-                None => Ok(None),
-            }
+        |(meet, options, edits, basis, _): (
+            String,
+            BuilderOptions,
+            Vec<BuilderEdit>,
+            Basis,
+            u64,
+        )| async move {
+            api::builder_preview::<BuiltSchedule>(&meet, &options, &edits, basis.base).await
         },
     );
     let last_board = RwSignal::new(None::<BuiltSchedule>);
     Effect::new(move |_| {
         preview.with(|state| {
-            if let LoadState::Ready(Some(schedule)) = state {
+            if let LoadState::Ready(schedule) = state {
                 last_board.set(Some(schedule.clone()));
             }
         });
@@ -498,7 +487,7 @@ fn Editor(opened: Opened, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView 
                     applied.set(Some(options));
                 }
             }
-            LoadState::Loading => {}
+            LoadState::Idle | LoadState::Loading => {}
         });
     });
     let publishing = RwSignal::new(false);
@@ -691,9 +680,7 @@ fn Editor(opened: Opened, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView 
                                     }
                                     None => {
                                         view! {
-                                            <p class="data-status" role="status">
-                                                "Building the schedule…"
-                                            </p>
+                                            <DataStatus message="Building the schedule…" tone=StatusTone::Announced />
                                         }
                                             .into_any()
                                     }
@@ -702,8 +689,8 @@ fn Editor(opened: Opened, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView 
                             LoadState::Failed(message) => {
                                 load_error("the schedule", message, move || preview.retry())
                             }
-                            LoadState::Ready(None) => ().into_any(),
-                            LoadState::Ready(Some(schedule)) => {
+                            LoadState::Idle => ().into_any(),
+                            LoadState::Ready(schedule) => {
                                 view! {
                                     <Warnings schedule=schedule.clone() />
                                     <Board

@@ -100,7 +100,7 @@ pub fn QualifyingTotals() -> impl IntoView {
     let categories = load_query::<Vec<Category>>(queries::QUALIFYING_TOTAL_CATEGORIES);
     let chosen = narrowed_choices(NARROWING, categories);
     let totals = Load::new(
-        move || chosen.get(),
+        move || Some(chosen.get()),
         |chosen| async move {
             query_with::<Vec<QualifyingTotal>, _>(
                 queries::QUALIFYING_TOTALS,
@@ -108,14 +108,13 @@ pub fn QualifyingTotals() -> impl IntoView {
             )
             .await
             .map(|totals| totals.into_iter().map(QualifyingTotal::shown).collect())
-            .map_err(|error| error.to_string())
         },
     );
 
     view! {
         <DataPage page=catalog::QUALIFYING_TOTALS>
             {move || narrowing_row(NARROWING, categories, chosen, page, "events")}
-            {move || table_response(totals, HEADERS.len(), "qualifying totals", |totals| {
+            {move || table_response(totals, None, HEADERS.len(), "qualifying totals", |totals| {
                 view! {
                     <ReferenceTable rows=totals.to_vec() filters=FILTERS headers=HEADERS row=total_row path=PATH default_sort=QualifyingTotalSort::TotalAsc empty_message="No qualifying totals match these filters." below_another_filter_row=true />
                 }

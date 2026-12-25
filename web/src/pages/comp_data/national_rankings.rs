@@ -4,7 +4,7 @@ use crate::shared::{
     filters::{SortDirection, sort_numeric},
     format::{GENDERS, NO_VALUE, format_us_date},
     loading::{Load, LoadState, load_error},
-    ui::{DataPage, DataStatus, SelectOptions, StaticRowsTable, TableSkeleton},
+    ui::{DataPage, DataStatus, SelectOptions, StaticRowsTable, StatusTone, TableSkeleton},
 };
 use crate::utils::api::{queries, query_with};
 use leptos::prelude::*;
@@ -199,18 +199,13 @@ pub fn NationalRankings() -> impl IntoView {
 
     let rankings = Load::new(
         move || request.get(),
-        |request| async move {
-            let Some(query) = request else {
-                return Ok(Vec::new());
-            };
+        |query| async move {
             let convex_query = if query.year.is_some() {
                 queries::NATIONAL_RANKINGS_BY_YEAR
             } else {
                 queries::NATIONAL_RANKINGS
             };
-            query_with::<Vec<NationalRanking>, _>(convex_query, &query)
-                .await
-                .map_err(|error| error.to_string())
+            query_with::<Vec<NationalRanking>, _>(convex_query, &query).await
         },
     );
 
@@ -237,15 +232,12 @@ pub fn NationalRankings() -> impl IntoView {
             />
             <p class="data-help">"Division choices match the gender, age group, and weight classes used in the MeetCal app."</p>
 
-            {move || if request.with(Option::is_none) {
-                view! { <DataStatus message="Enter a division to view its national rankings." /> }.into_any()
-            } else {
-                rankings.with(|state| match state {
+            {move || rankings.with(|state| match state {
+                    LoadState::Idle => view! { <DataStatus message="Enter a division to view its national rankings." /> }.into_any(),
                     LoadState::Loading => view! { <TableSkeleton columns=4 /> }.into_any(),
                     LoadState::Failed(error) => load_error("national rankings", error, move || rankings.retry()),
                     LoadState::Ready(rankings) => view! { <NationalRankingsTable rankings=rankings.clone() /> }.into_any(),
-                })
-            }}
+            })}
         </DataPage>
     }
 }
@@ -379,9 +371,9 @@ fn NationalRankingsForm(
             <label>"Year (optional)"<input class="data-filter data-year-input" inputmode="numeric" maxlength="4" placeholder="All time" prop:value=move || year.get() aria-invalid=move || year_problem.get().map(|_| "true") aria-describedby="national-rankings-year-problem" on:input=move |event| { set_year.set(event_target_value(&event)); set_year_problem.set(None); } /></label>
             <button class="data-search-button" type="submit">"View rankings"</button>
         </form>
-        <p id="national-rankings-year-problem" class="data-status error" role="alert" hidden=move || year_problem.get().is_none()>
-            {move || year_problem.get()}
-        </p>
+        <div id="national-rankings-year-problem">
+            {move || year_problem.get().map(|message| view! { <DataStatus message tone=StatusTone::Error /> })}
+        </div>
     }
 }
 

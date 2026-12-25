@@ -3,6 +3,7 @@ use super::browser::local_date;
 use super::models::{Publications, publication_status_label};
 use crate::auth::{AuthContext, AuthState};
 use crate::shared::loading::{Load, LoadState, load_error};
+use crate::shared::ui::DataStatus;
 use crate::utils::api::{
     self, Basis, BuilderEdit, BuilderOptions, PublishOutcome, PublishStatus, ScheduleBase,
 };
@@ -86,7 +87,7 @@ pub(crate) fn PublishPanel(
                         .into_any()
                 }
                 AuthState::Loading => {
-                    view! { <p class="data-status">"Checking your sign-in…"</p> }.into_any()
+                    view! { <DataStatus message="Checking your sign-in…" /> }.into_any()
                 }
                 AuthState::SignedOut | AuthState::ConfigurationError(_) => {
                     view! {
@@ -144,11 +145,9 @@ fn SignedInPublish(
     let refreshes = RwSignal::new(0_u64);
     let meet = StoredValue::new(meet);
     let publications = Load::new(
-        move || (meet.get_value(), user.clone(), refreshes.get()),
+        move || Some((meet.get_value(), user.clone(), refreshes.get())),
         |(meet, _, _): (String, String, u64)| async move {
-            api::schedule_publications::<Publications>(&meet)
-                .await
-                .map_err(|error| error.to_string())
+            api::schedule_publications::<Publications>(&meet).await
         },
     );
     let email = RwSignal::new(crate::auth::clerk_primary_email().unwrap_or_default());
@@ -279,8 +278,8 @@ fn SignedInPublish(
         {move || {
             publications
                 .with(|state| match state {
-                    LoadState::Loading => {
-                        view! { <p class="data-status">"Loading your publishes…"</p> }.into_any()
+                    LoadState::Idle | LoadState::Loading => {
+                        view! { <DataStatus message="Loading your publishes…" /> }.into_any()
                     }
                     LoadState::Failed(message) => {
                         load_error("your publishes", message, move || publications.retry())

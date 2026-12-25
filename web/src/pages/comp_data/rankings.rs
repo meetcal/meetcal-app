@@ -143,7 +143,7 @@ pub fn Rankings() -> impl IntoView {
         <DataPage
             page=catalog::RANKINGS
         >
-            {move || table_response(rankings, HEADERS.len(), "rankings", |rankings| {
+            {move || table_response(rankings, None, HEADERS.len(), "rankings", |rankings| {
                 view! {
                     <ReferenceTable rows=rankings.to_vec() filters=FILTERS headers=HEADERS row=ranking_row path="/rankings" default_sort=RankingSort::RankAsc empty_message="No rankings match these filters." />
                 }
