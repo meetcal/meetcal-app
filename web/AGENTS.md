@@ -58,7 +58,7 @@ Run before opening or updating a PR that touches this folder:
 | Config | `npm run test:config` | Exit 0 |
 | Browser tests | `npm run typecheck` then `npm run test:e2e` | Exit 0; WebKit runs in CI if it is not installed locally |
 
-CI (`.github/workflows/web.yml` at the root) runs the same gates plus both audits. A UI change should come with a screenshot or a running demo when asked.
+CI (`.github/workflows/web.yml` at the root) runs the same gates except the audits. The Dependency Audit workflow (`.github/workflows/dependency-audit.yml`) runs each audit on a pull request that changes its manifest, lockfile or `cargo-audit` version and every day, and keeps an issue open while the daily run fails. A UI change should come with a screenshot or a running demo when asked.
 
 ## Code Quality
 
