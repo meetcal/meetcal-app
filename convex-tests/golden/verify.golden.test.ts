@@ -66,6 +66,13 @@ describe('a run that read less than it should', () => {
     expect(report.checks[0]).toMatchObject({ severity: 'error', kind: 'nothing-read' });
   });
 
+  it('is not clean when the page that links the qualifying totals file has moved', async () => {
+    const { rows } = await goldenRows('wch-masters-totals');
+    const moved: Transport = async () => ({ status: 200, contentType: 'text/html', body: new TextEncoder().encode('<html><body>We have moved</body></html>') });
+    const { report } = await verifyJob('wch-masters-totals', verifyOptions({ qualifying_totals: rows.qualifying_totals?.after }, moved));
+    expect(report.checks).toContainEqual(expect.objectContaining({ severity: 'error', kind: 'nothing-read', message: expect.stringContaining('208 rows') }));
+  });
+
   it('is not clean when a stored start list is empty at the source', async () => {
     const { exchanges, rows } = await goldenRows('entries');
     const { seed } = loadGolden('entries');
@@ -80,7 +87,7 @@ describe('a run that read less than it should', () => {
 
   it('shows a source the scraper used to read and no longer does', async () => {
     const { transport, rows } = await goldenRows('bwl-standards');
-    const baseline = { label: 'Earlier', documents: [{ url: 'https://a.test/gone.xlsx', title: 'gone', lines: ['Total 200'] }] };
+    const baseline = { label: 'Earlier', documents: [{ key: 'https://a.test/gone.xlsx', url: 'https://a.test/gone.xlsx', title: 'gone', lines: ['Total 200'] }] };
     const { report } = await verifyJob('bwl-standards', { ...verifyOptions({ standards: rows.standards?.after ?? [] }, transport), baseline });
     expect(report.verdict).toBe('changes');
     expect(report.documents.find(({ url }) => url === 'https://a.test/gone.xlsx')).toMatchObject({ title: 'gone (no longer read)', removed: 1 });

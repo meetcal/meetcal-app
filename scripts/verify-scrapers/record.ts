@@ -3,7 +3,7 @@ import * as mupdf from 'mupdf';
 import { isRecord } from '../../convex/lib/json';
 import { fileFormat } from '../../convex/scrapers/lib/fileFormat';
 import { NEW_ENGLAND_ACCESS_TOKENS_URL } from '../../convex/scrapers/parse/wso/newEngland';
-import { documentsOf, EMAIL_ADDRESS } from './documents';
+import { documentsOf, withoutContacts } from './documents';
 import { saveGolden } from './golden';
 import type { TableRows } from './memory-convex';
 import type { Exchange } from './network';
@@ -37,7 +37,7 @@ async function slimmed(exchange: Exchange): Promise<Exchange> {
   if (!response) return exchange;
   if (!isPdf(response.body)) {
     const text = Buffer.from(response.body).toString('latin1');
-    const slim = isText(response.body) ? text.replace(GOOGLE_API_KEY, 'redacted').replace(EMAIL_ADDRESS, 'someone@example.com') : text;
+    const slim = isText(response.body) ? withoutContacts(text.replace(GOOGLE_API_KEY, 'redacted'), 'someone@example.com', '555-555-5555') : text;
     return { ...exchange, response: { ...response, body: new Uint8Array(Buffer.from(slim, 'latin1')) } };
   }
   const slim = { ...exchange, response: { ...response, body: withoutPictures(Uint8Array.from(response.body)) } };

@@ -2,7 +2,7 @@ import type { TableNames } from '../../convex/_generated/dataModel';
 import { DAY_MS, isoDateOf } from '../../convex/lib/dates';
 import { errorMessage } from '../../convex/lib/errors';
 import { WATCHED_PAGES } from '../../convex/scrapers/parse/watchedPages';
-import { brokenLinkCheck, brokenPdfChecks, emptiedStartListChecks, failureChecks, fallbackChecks, refusedRequestChecks, rowChecks, unavailableChecks, unreadChecks, type VerifiedRows } from './checks';
+import { brokenLinkCheck, brokenPdfChecks, emptiedStartListChecks, failureChecks, fallbackChecks, missingFileChecks, refusedRequestChecks, rowChecks, unavailableChecks, unreadChecks, type VerifiedRows } from './checks';
 import { documentReport, documentsOf, noLongerRead, pairedWithOld, type SourceDocument } from './documents';
 import { cronRunOf, VERIFIED_JOBS, type Federation, type VerifiedTable } from './jobs';
 import { memoryConvex, type StoredRow, type TableRows } from './memory-convex';
@@ -75,7 +75,7 @@ function watchedPageReports({ before, after }: { before: StoredRow[]; after: Sto
       checks.push(...failureChecks(new Error(`${name}: ${failure}`)));
       continue;
     }
-    const document = (text: string): SourceDocument => ({ url, title: name, lines: text.split('\n') });
+    const document = (text: string): SourceDocument => ({ key: url, url, title: name, lines: text.split('\n') });
     const [storedText, liveText, previousText] = [textOf(stored, 'text'), textOf(read, 'text'), textOf(stored, 'previousText')];
     const changedAt = Number(stored?.changedAt ?? 0);
     const alreadyAlerted = storedText === liveText && previousText !== '' && changedAt > now - RECENT_CHANGE_DAYS * DAY_MS;
@@ -147,7 +147,7 @@ export async function verifyJob(job: string, { seed, transport, federations, onl
   const run = await runJob(job, { seed, transport, only });
   const { rows, exchanges, refused, result, failure } = run;
   const readChecks = failure ? failureChecks(failure.error) : [...(rows.watched_pages ? [] : unavailableChecks(exchanges)), ...unreadChecks(result, exchanges, only)];
-  const checks = [...readChecks, ...emptiedStartListChecks(result, rows.athletes?.before ?? []), ...refusedRequestChecks(refused), ...fallbackChecks(job, exchanges)];
+  const checks = [...readChecks, ...emptiedStartListChecks(result, rows.athletes?.before ?? []), ...missingFileChecks(result, rows.qualifying_totals?.before.length ?? 0), ...refusedRequestChecks(refused), ...fallbackChecks(job, exchanges)];
   const allowedRows = wasRefused(checks) ? await rowsWithoutRefusal(job, run, { seed, transport, only }) : null;
   const comparedRows = allowedRows ?? rows;
   const changes: RecordChange[] = [];

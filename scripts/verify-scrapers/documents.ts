@@ -17,7 +17,7 @@ const MAX_LINE_LENGTH = 400;
 const MAX_COMPARED_CELLS = 16_000_000;
 const MAX_REPORTED_LINES = 600;
 
-export type SourceDocument = { url: string; title: string; lines: string[] };
+export type SourceDocument = { key: string; url: string; title: string; lines: string[] };
 
 const decoded = (body: Uint8Array) => new TextDecoder().decode(body);
 
@@ -51,10 +51,13 @@ async function bodyLines(body: Uint8Array): Promise<string[]> {
   return sheets.flatMap(({ name, rows }) => [`[${name}]`, ...rows.map((row) => row.join(' | '))]);
 }
 
-export const EMAIL_ADDRESS = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+const EMAIL_ADDRESS = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+const PHONE_NUMBER = /(?<![\w/.-])(?:\+?1[ .-]?)?(?:\(\d{3}\) ?|\d{3}[ .-])\d{3}[ .-]\d{4}(?![\w/-])/g;
+
+export const withoutContacts = (text: string, email: string, phone: string) => text.replace(EMAIL_ADDRESS, email).replace(PHONE_NUMBER, phone);
 const WRAPPED_LINE = new RegExp(`.{1,${MAX_LINE_LENGTH}}(?:\\s|$)|.{${MAX_LINE_LENGTH}}`, 'g');
 
-const wrapped = (line: string) => line.replace(/\s+/g, ' ').trim().replace(EMAIL_ADDRESS, '(email address)').match(WRAPPED_LINE)?.map((part) => part.trim()) ?? [];
+const wrapped = (line: string) => withoutContacts(line.replace(/\s+/g, ' ').trim(), '(email address)', '(phone number)').match(WRAPPED_LINE)?.map((part) => part.trim()) ?? [];
 
 const decodedName = (name: string) => {
   try {
@@ -84,7 +87,8 @@ export async function documentsOf(exchanges: readonly Exchange[]): Promise<Sourc
     if (!response || response.status !== 200 || exchange.url === NEW_ENGLAND_ACCESS_TOKENS_URL) continue;
     const url = pageOf(exchange);
     const lines = await bodyLines(response.body).catch((error: unknown) => [`(unreadable: ${errorMessage(error)})`]);
-    documents.set(requestKey(exchange), { url, title: titleOf(url), lines: lines.flatMap(wrapped) });
+    const key = requestKey(exchange);
+    documents.set(key, { key, url, title: titleOf(url), lines: lines.flatMap(wrapped) });
   }
   return [...documents.values()];
 }
@@ -92,17 +96,17 @@ export async function documentsOf(exchanges: readonly Exchange[]): Promise<Sourc
 const extensionOf = (url: string) => /\.([a-z]+)$/i.exec(new URL(url).pathname)?.[1]?.toLowerCase() ?? '';
 
 export function pairedWithOld(current: readonly SourceDocument[], old: readonly SourceDocument[]): { now: SourceDocument; before: SourceDocument | null }[] {
-  const oldByUrl = new Map(old.map((document) => [document.url, document]));
-  const currentUrls = new Set(current.map((document) => document.url));
-  const replaced = old.filter((document) => !currentUrls.has(document.url));
-  const arrived = current.filter((document) => !oldByUrl.has(document.url));
+  const oldByKey = new Map(old.map((document) => [document.key, document]));
+  const currentKeys = new Set(current.map((document) => document.key));
+  const replaced = old.filter((document) => !currentKeys.has(document.key));
+  const arrived = current.filter((document) => !oldByKey.has(document.key));
   const successorOf = (document: SourceDocument) => {
     const sameKind = (other: SourceDocument) => extensionOf(other.url) === extensionOf(document.url);
     const candidates = replaced.filter(sameKind);
     const rivals = arrived.filter(sameKind);
     return candidates.length === rivals.length ? (candidates[rivals.indexOf(document)] ?? null) : null;
   };
-  return current.map((now) => ({ now, before: oldByUrl.get(now.url) ?? successorOf(now) }));
+  return current.map((now) => ({ now, before: oldByKey.get(now.key) ?? successorOf(now) }));
 }
 
 export function noLongerRead(current: readonly SourceDocument[], old: readonly SourceDocument[]): SourceDocument[] {

@@ -5,7 +5,7 @@ import type { Exchange } from './network';
 import { recordChanges } from './record-diff';
 
 const read = (url: string, body: string): Exchange => ({ method: 'GET', url, body: null, response: { status: 200, contentType: '', body: new TextEncoder().encode(body) } });
-const document = (url: string, ...lines: string[]): SourceDocument => ({ url, title: url, lines });
+const document = (url: string, ...lines: string[]): SourceDocument => ({ key: url, url, title: url, lines });
 
 it('reads HTML, JSON and CSV answers as lines of text', async () => {
   const documents = await documentsOf([
@@ -71,12 +71,18 @@ it('names the documents a run no longer reads', () => {
 });
 
 it('reads an address with a stray percent sign, hides email addresses, and leaves out a site token', async () => {
-  const documents = await documentsOf([read('https://a.test/Totals%202027%.csv', 'Ask jo@club.org'), read(NEW_ENGLAND_ACCESS_TOKENS_URL, '{"token":"secret"}')]);
-  expect(documents.map(({ title, lines }) => [title, lines])).toEqual([['a.test, Totals%202027%.csv', ['Ask (email address)']]]);
+  const documents = await documentsOf([read('https://a.test/Totals%202027%.csv', 'Ask jo@club.org or (514) 555-0100'), read(NEW_ENGLAND_ACCESS_TOKENS_URL, '{"token":"secret"}')]);
+  expect(documents.map(({ title, lines }) => [title, lines])).toEqual([['a.test, Totals%202027%.csv', ['Ask (email address) or (phone number)']]]);
 });
 
 it('keeps every page read through the one Browserless address', async () => {
   const unblocked = (url: string): Exchange => ({ ...read(UNBLOCK_URL, `{"content":"<p>${url}</p>"}`), method: 'POST', body: JSON.stringify({ url }) });
   const documents = await documentsOf([unblocked('https://iwf.sport/men'), unblocked('https://iwf.sport/women')]);
   expect(documents.map(({ url }) => url)).toEqual(['https://iwf.sport/men', 'https://iwf.sport/women']);
+});
+
+it('compares each page of a POST that names its page in the body with the same page', async () => {
+  const page = (offset: number): Exchange => ({ ...read('https://a.test/query', `record ${offset}`), method: 'POST', body: JSON.stringify({ offset }) });
+  const documents = await documentsOf([page(0), page(100)]);
+  expect(pairedWithOld(documents, documents).map(({ now, before }) => now === before)).toEqual([true, true]);
 });

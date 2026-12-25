@@ -8,7 +8,7 @@ import type { Baseline, VerifiedJobRun } from './run';
 
 const Saved = Schema.Struct({
   savedAt: Schema.String,
-  documents: Schema.Array(Schema.Struct({ url: Schema.String, title: Schema.String, lines: Schema.Array(Schema.String) })),
+  documents: Schema.Array(Schema.Struct({ key: Schema.String, url: Schema.String, title: Schema.String, lines: Schema.Array(Schema.String) })),
 });
 const decodeSaved = Schema.decodeUnknownSync(Schema.fromJsonString(Saved));
 

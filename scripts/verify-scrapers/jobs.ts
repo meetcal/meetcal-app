@@ -91,7 +91,9 @@ export function selectedJobs({ federations, jobs }: JobFilter): string[] {
     const reasons = unknown.map((job) => (UNVERIFIED_JOBS[job] ? `${job} (${UNVERIFIED_JOBS[job]})` : job));
     throw new ScriptError({ message: `cannot verify ${reasons.join(', ')}. Jobs: ${Object.keys(VERIFIED_JOBS).join(', ')}` });
   }
-  return Object.entries(VERIFIED_JOBS)
+  const selected = Object.entries(VERIFIED_JOBS)
     .filter(([job, { federations: of }]) => (jobs.length === 0 || jobs.includes(job)) && (federations.length === 0 || of.some((federation) => federations.includes(federation))))
     .map(([job]) => job);
+  if (selected.length === 0) throw new ScriptError({ message: `${jobs.join(', ')} reads no source of ${federations.join(', ')}` });
+  return selected;
 }

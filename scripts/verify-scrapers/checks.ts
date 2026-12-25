@@ -133,6 +133,11 @@ export function unreadChecks(result: unknown, exchanges: readonly Exchange[], on
   return exchanges.length === 0 ? [warning('nothing-read', 'the scraper requested no page')] : [];
 }
 
+export function missingFileChecks(result: unknown, stored: number): Check[] {
+  const foundNoFile = isRecord(result) && result.fileUrl === null && Array.isArray(result.sets) && result.sets.length === 0;
+  return foundNoFile && stored > 0 ? [error('nothing-read', `the scraper found no file to read, but Convex holds ${stored} rows, which the sync keeps`)] : [];
+}
+
 export function emptiedStartListChecks(result: unknown, athletes: readonly Row[]): Check[] {
   if (!Array.isArray(result)) return [];
   return result.filter(isRecord).flatMap(({ meet, entries }) => {

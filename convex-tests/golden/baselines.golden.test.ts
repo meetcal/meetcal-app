@@ -13,7 +13,7 @@ afterEach(() => {
   rmSync(root, { recursive: true });
 });
 
-const run = (line: string) => ({ documents: [{ url: 'https://a.test/', title: 'a', lines: [line] }] });
+const run = (line: string) => ({ documents: [{ key: 'https://a.test/', url: 'https://a.test/', title: 'a', lines: [line] }] });
 
 it('compares with the last accepted run, not the last run', async () => {
   saveLatest(root, '2026-12-01T00:00:00.000Z', 'urlwatch', run('old'));

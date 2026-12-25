@@ -17,6 +17,10 @@ it('has a job for every federation it names', () => {
   for (const federation of FEDERATIONS) expect(selectedJobs({ federations: [federation], jobs: [] })).not.toEqual([]);
 });
 
+it('refuses a job and a federation that do not go together', () => {
+  expect(() => selectedJobs({ federations: ['WCH'], jobs: ['standards'] })).toThrow('standards reads no source of WCH');
+});
+
 it('says why a job cannot be verified', () => {
   expect(() => selectedJobs({ federations: [], jobs: ['results-sport80', 'nonsense'] })).toThrow(/results-sport80 \(compares with the whole results.*nonsense/);
 });
