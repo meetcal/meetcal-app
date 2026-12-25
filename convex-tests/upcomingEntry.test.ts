@@ -145,6 +145,17 @@ describe('meets:upcomingEntry', () => {
     expect((await ask(fakeDb(seed()).db, { name: 'Avery Lifter', now: nextMorning, days: 4 })).map((entry) => entry.meet)).toEqual(['Christmas Meet']);
   });
 
+  it('keeps a meet with no time zone until its last day has ended everywhere, as its status does (#881)', async () => {
+    const { db } = fakeDb(seed({ meets: [meet('Christmas Meet', '2026-12-16', '2026-12-17', { timeZone: '', status: 'ongoing' })] }));
+    const meetsAt = async (now: number) => {
+      jest.spyOn(Date, 'now').mockReturnValue(now);
+      return (await ask(db, { name: 'Avery Lifter', now })).map((entry) => entry.meet);
+    };
+    expect(await meetsAt(Date.UTC(2026, 11, 17, 23))).toEqual(['Christmas Meet']);
+    expect(await meetsAt(Date.UTC(2026, 11, 18, 1))).toEqual(['Christmas Meet']);
+    expect(await meetsAt(Date.UTC(2026, 11, 18, 12))).toEqual([]);
+  });
+
   it('defaults to 14 days and refuses more', async () => {
     const edges = seed({
       meets: [meet('Day Fourteen Open', '2026-12-31', '2026-12-31'), meet('Day Fifteen Open', '2027-01-01', '2027-01-01')],

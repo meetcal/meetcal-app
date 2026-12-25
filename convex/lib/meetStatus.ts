@@ -25,9 +25,11 @@ export function meetStatusAt(
   instant: number,
   formatters: ZoneFormatters = new Map(),
 ): MeetStatus {
-  const zone = meet.timeZone ?? '';
-  const today = zoneFormatter(zone, formatters) ? meetLocalDate(instant, zone, formatters) : earliestLocalDate(instant);
-  return meetStatusOn(meet, today);
+  return meetStatusOn(meet, todayAtMeet(instant, meet.timeZone ?? '', formatters));
+}
+
+export function todayAtMeet(instant: number, timeZone: string, formatters: ZoneFormatters = new Map()): string {
+  return zoneFormatter(timeZone, formatters) ? meetLocalDate(instant, timeZone, formatters) : earliestLocalDate(instant);
 }
 
 const ANYWHERE_ON_EARTH_OFFSET_MS = 12 * 60 * 60 * 1000;
