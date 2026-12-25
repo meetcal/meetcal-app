@@ -3,7 +3,7 @@ import { fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from '@/lib/api/m
 import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { MeetCalApiError } from '@/lib/api/meetcal-api';
 import { HTTP_VALIDATOR_CACHE_LIMIT } from './http-cache';
-import { isClockCall } from './json-transport-stub';
+import { isClockCall } from '@/test-support/json-transport-stub';
 import { setApiTransportForTests, TransportRequestError, type ApiCall } from './transport';
 import { itemAt } from '@/test-support/checked-access';
 
