@@ -219,7 +219,7 @@ describe('conditional reads for meet queries', () => {
     const { dataCalls, sentTag } = queueTransport([taggedAnswer([{ name: 'Meet A' }], '"v1"'), taggedAnswer([meetRow('Meet A')], '"v2"')]);
 
     const failures = await Promise.all([fetchApiMeets(), fetchApiMeets()].map((read) => read.then(() => null, (error: unknown) => error)));
-    expect(failures).toEqual([new Error('/meets[0] missing fields: status'), new Error('/meets[0] missing fields: status')]);
+    expect(failures.map(String)).toEqual(['Error: /meets[0] missing fields: status', 'Error: /meets[0] missing fields: status']);
     expect(dataCalls()).toHaveLength(1);
     await expect(fetchApiMeets()).resolves.toHaveLength(1);
     expect(sentTag(1)).toBeUndefined();

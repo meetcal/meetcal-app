@@ -1,5 +1,5 @@
 import * as Effect from 'effect/Effect';
-import * as Result from 'effect/Result';
+import type * as Result from 'effect/Result';
 
 import { HTTP_VALIDATOR_CACHE_LIMIT, usableEtag, ValidatorCache, type ValidatorEntry } from '@/lib/api/http-cache';
 import { assertObject } from '@/lib/api/api-validators';
@@ -17,7 +17,7 @@ export function readConditional(value: unknown, path: string): ConditionalAnswer
 }
 
 const validatorCache = new ValidatorCache(HTTP_VALIDATOR_CACHE_LIMIT);
-const revalidationsInFlight = new Map<string, Promise<Result.Result<SharedAnswer, ReadFailure>>>();
+const revalidationsInFlight = new Map<string, Promise<Result.Result<ReadOutcome<unknown>, ReadFailure>>>();
 
 let revalidationsStarted = 0;
 
@@ -56,14 +56,11 @@ const revalidated = <T>(
     const key = stableKey(fn, keyArgs);
     const flightKey = `${key}\u0000${knownTag ?? ''}`;
     const joined = revalidationsInFlight.get(flightKey);
-    if (joined) return Effect.promise(() => joined).pipe(Effect.flatMap(Effect.fromResult), Effect.flatMap((shared) => validatedShare(shared, validate)));
+    if (joined) return Effect.promise(() => joined).pipe(Effect.flatMap(Effect.fromResult), Effect.flatMap(({ shared }) => validatedShare(shared, validate)));
     const run = Effect.runPromise(Effect.result(revalidateOnce(key, path, fn, args, validate, knownTag))).finally(() => {
       revalidationsInFlight.delete(flightKey);
     });
-    revalidationsInFlight.set(
-      flightKey,
-      run.then((outcome) => Result.map(outcome, ({ shared }) => shared)),
-    );
+    revalidationsInFlight.set(flightKey, run);
     return Effect.promise(() => run).pipe(
       Effect.flatMap(Effect.fromResult),
       Effect.map(({ answer }) => answer),
