@@ -164,10 +164,6 @@ struct MeetCalSharedSavedSession: Codable {
         id ?? "\(meet ?? "")|\(sessionNumber)|\(platform)|\(date)"
     }
 
-    var formattedStartTime: String {
-        startTime
-    }
-
     var detailLine: String {
         [dayLabel ?? "", weightClass]
             .filter { !$0.isEmpty }
@@ -177,10 +173,6 @@ struct MeetCalSharedSavedSession: Codable {
     func hasStarted(at now: Date) -> Bool {
         guard let startAt else { return false }
         return startAt <= now
-    }
-
-    var isPast: Bool {
-        hasStarted(at: Date())
     }
 }
 
@@ -200,12 +192,9 @@ struct MeetCalSharedDataPayload: Codable {
     let rows: [MeetCalSharedDataRow]
 }
 
-typealias SessionsRowForWidget = MeetCalSharedSavedSessionRow
 typealias WidgetSession = MeetCalSharedSavedSession
 typealias DataWidgetRow = MeetCalSharedDataRow
 typealias DataWidgetPayload = MeetCalSharedDataPayload
 
-typealias SharedSavedSessionRow = MeetCalSharedSavedSessionRow
 typealias SharedSavedSession = MeetCalSharedSavedSession
-typealias SharedDataRow = MeetCalSharedDataRow
 typealias SharedDataPayload = MeetCalSharedDataPayload

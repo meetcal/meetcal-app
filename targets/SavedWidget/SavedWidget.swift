@@ -106,7 +106,7 @@ struct SessionView: View {
         HStack {
             Platform(session: session)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Session \(session.sessionNumber) • \(session.formattedStartTime)")
+                Text("Session \(session.sessionNumber) • \(session.startTime)")
                     .font(.caption)
                     .bold()
                 Text(session.detailLine)
@@ -147,8 +147,9 @@ func linkedSessionView(_ session: WidgetSession, selectedMeet: String) -> some V
     }
 }
 
-struct MediumWidgetView: View {
-    var entry: Provider.Entry
+struct SessionListWidgetView: View {
+    let entry: Provider.Entry
+    let maxRows: Int
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -173,42 +174,7 @@ struct MediumWidgetView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
             } else {
-                ForEach(entry.sessions.prefix(3).indices, id: \.self) { index in
-                    linkedSessionView(entry.sessions[index], selectedMeet: entry.selectedMeet)
-                }
-                Spacer()
-            }
-        }
-    }
-}
-
-struct LargeWidgetView: View {
-    var entry: Provider.Entry
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Image(systemName: "calendar")
-                    .foregroundStyle(.blue)
-                Text(entry.selectedMeet.isEmpty ? "MeetCal" : entry.selectedMeet)
-                    .font(.caption)
-                    .bold()
-                    .foregroundStyle(.blue)
-                    .lineLimit(1)
-                Spacer()
-                Spacer()
-            }
-            .padding(.top)
-
-            Divider()
-
-            if entry.sessions.isEmpty {
-                Text("No saved sessions")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-            } else {
-                ForEach(entry.sessions.prefix(7).indices, id: \.self) { index in
+                ForEach(entry.sessions.prefix(maxRows).indices, id: \.self) { index in
                     linkedSessionView(entry.sessions[index], selectedMeet: entry.selectedMeet)
                 }
                 Spacer()
@@ -352,14 +318,7 @@ struct SavedWidgetEntryView: View {
     @Environment(\.widgetFamily) var family
 
     var body: some View {
-        switch family {
-        case .systemMedium:
-            MediumWidgetView(entry: entry)
-        case .systemLarge:
-            LargeWidgetView(entry: entry)
-        default:
-            MediumWidgetView(entry: entry)
-        }
+        SessionListWidgetView(entry: entry, maxRows: family == .systemLarge ? 7 : 3)
     }
 }
 
