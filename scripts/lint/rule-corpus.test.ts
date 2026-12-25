@@ -339,6 +339,18 @@ export const time = new RegExp('^\\d{2}:\\d{2}$');`,
   },
   {
     rule: 'meetcal-layers/layer-order',
+    file: 'src/app/corpus/screenRequest.ts',
+    violation: "export { searchAthletesByName } from '@/lib/database/queries';\n",
+    clean: "export { useNameSearch } from '@/hooks/useNameSearch';\n",
+  },
+  {
+    rule: 'meetcal-layers/layer-order',
+    file: 'src/app/corpus/screenNetwork.ts',
+    violation: "export { isNetworkAvailable } from '@/lib/networkUtils';\n",
+    clean: "export { useIsOffline } from '@/hooks/useIsOffline';\n",
+  },
+  {
+    rule: 'meetcal-layers/layer-order',
     file: 'convex/lib/corpus/layer.ts',
     violation: "export { thing } from '../../ingest/hints';\n",
     clean: "export { thing } from '../dates';\n",

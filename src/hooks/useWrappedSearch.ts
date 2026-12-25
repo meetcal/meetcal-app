@@ -1,9 +1,8 @@
 import { useCallback, useRef, useState } from "react";
 import { showToast } from "@/lib/toast";
 import { useIsOffline } from "@/hooks/useIsOffline";
-import { useNameSuggestions } from "@/hooks/useNameSuggestions";
+import { useNameSearch } from "@/hooks/useNameSearch";
 import { fetchWrapped } from "@/lib/api/wrapped-api";
-import { searchApi } from "@/lib/api/results-api";
 import { toWrappedStats } from "@/lib/wrapped-stats";
 import type { WrappedStats } from "@/types/wrapped";
 
@@ -13,42 +12,32 @@ export type WrappedYear = {
   yearSearched: number;
 };
 
-async function fetchNameSuggestions(query: string): Promise<string[]> {
-  const { suggestions } = await searchApi(query);
-  return suggestions;
-}
+const MAX_NAME_SUGGESTIONS = 8;
 
 export function useWrappedSearch() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear());
   const [loading, setLoading] = useState(false);
   const [wrapped, setWrapped] = useState<WrappedYear | null>(null);
-  const {
-    suggestions,
-    showSuggestions,
-    loadingSuggestions,
-    onQueryChange,
-    dismissSuggestions,
-    presentSuggestions,
-  } = useNameSuggestions(fetchNameSuggestions);
-  const [didYouMean, setDidYouMean] = useState(false);
+  const { status, names, onQueryChange, cancelSearch } = useNameSearch({ limit: MAX_NAME_SUGGESTIONS });
+  const [possibleNames, setPossibleNames] = useState<string[] | null>(null);
   const { isOffline } = useIsOffline();
   const searchInFlightRef = useRef(false);
   const pickedNameRef = useRef<string | null>(null);
 
   const onSearchTextChange = useCallback((text: string) => {
     setSearchQuery(text);
-    setDidYouMean(false);
+    setPossibleNames(null);
     pickedNameRef.current = null;
     onQueryChange(text);
   }, [onQueryChange]);
 
   const selectSuggestion = useCallback((name: string) => {
     setSearchQuery(name);
-    setDidYouMean(false);
+    setPossibleNames(null);
     pickedNameRef.current = name;
-    dismissSuggestions();
-  }, [dismissSuggestions]);
+    cancelSearch();
+  }, [cancelSearch]);
 
   const searchAthlete = async () => {
     if (searchInFlightRef.current || isOffline) return;
@@ -58,8 +47,8 @@ export function useWrappedSearch() {
     }
 
     searchInFlightRef.current = true;
-    dismissSuggestions();
-    setDidYouMean(false);
+    cancelSearch();
+    setPossibleNames(null);
     setLoading(true);
     const year = selectedYear;
     try {
@@ -88,8 +77,7 @@ export function useWrappedSearch() {
         return;
       }
       if (selection.kind === "ambiguous") {
-        presentSuggestions(selection.names);
-        setDidYouMean(true);
+        setPossibleNames(selection.names.slice(0, MAX_NAME_SUGGESTIONS));
         showToast({
           type: "info",
           message: selection.truncated
@@ -122,10 +110,9 @@ export function useWrappedSearch() {
     setSelectedYear,
     loading,
     isOffline,
-    suggestions,
-    showSuggestions,
-    loadingSuggestions,
-    didYouMean,
+    suggestions: possibleNames ?? names,
+    loadingSuggestions: status === "loading",
+    didYouMean: possibleNames !== null,
     selectSuggestion,
     searchAthlete,
     wrapped,

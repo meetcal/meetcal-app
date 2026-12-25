@@ -18,6 +18,11 @@ const CONVEX_FOUNDATION = ['convex/lib/', 'convex/_generated/', 'convex/schema']
 
 const LAYERS = [
   ...appLayers,
+  {
+    in: 'src/app/',
+    refuses: ['src/lib/networkUtils', 'src/lib/database/queries'],
+    instead: 'A screen draws what a hook answers: call useIsOffline, useNameSearch or useMutableResource, or write the request in a hook in src/hooks.',
+  },
   { in: 'convex/lib/', allows: CONVEX_FOUNDATION, instead: 'convex/lib is what every other Convex folder builds on: move what both need into convex/lib.' },
   { in: 'convex/ingest/', refuses: ['convex/scrapers/'], instead: 'The write path does not depend on a scraper: a rule both need belongs in convex/lib.' },
   { in: 'convex/views/', refuses: ['convex/scrapers/'], instead: 'Views do not depend on a scraper: a rule both need belongs in convex/lib.' },

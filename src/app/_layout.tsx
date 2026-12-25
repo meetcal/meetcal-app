@@ -50,11 +50,10 @@ import {
 } from "@/utils/deepLinks";
 import { tagOneSignalUserAsMeetCal } from "@/utils/oneSignalAppTag";
 import * as Sentry from '@sentry/react-native';
-import { refreshAuthCacheForVerifiedUser } from "@/lib/authCache";
 import { useDataWidgetRefresh } from "@/hooks/useDataWidgetRefresh";
 import { useServerDataAccess } from "@/hooks/useServerDataAccess";
 import { useSiriToken } from "@/hooks/useSiriToken";
-import { isNetworkAvailable } from "@/lib/networkUtils";
+import { useVerifiedAuthCache } from "@/hooks/useVerifiedAuthCache";
 import { checkOnboardingComplete } from "@/lib/onboarding";
 import { isMaestroE2E } from "@/lib/e2e";
 import { ROOT_STACK_SETTINGS } from "@/lib/root-navigation";
@@ -249,17 +248,7 @@ function RootLayoutContent() {
 
   useSiriToken();
 
-  useEffect(() => {
-    if (!isUserLoaded || !user?.id) return;
-    const userId = user.id;
-    void refreshAuthCacheForVerifiedUser(userId, isNetworkAvailable);
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") {
-        void refreshAuthCacheForVerifiedUser(userId, isNetworkAvailable);
-      }
-    });
-    return () => subscription.remove();
-  }, [isUserLoaded, user?.id]);
+  useVerifiedAuthCache();
 
   const openDeepLink = useCallback((value: string | null) => {
     if (!value) return;

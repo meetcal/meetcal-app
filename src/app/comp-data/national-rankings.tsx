@@ -17,12 +17,11 @@ import {
   nationalRankingsResource,
 } from "@/lib/database/fetch-national-rankings";
 import { GENDER_SECTION, pickOption } from "@/lib/comp-data-filters";
-import { isNetworkAvailable } from "@/lib/networkUtils";
 import { FilterState } from "@/types/nat-rankings";
 import { Gender } from "@/types/records";
 import { getWeightClasses, getWeightClassOptions } from "@/utils/nat-rankings";
 import { Stack } from "expo-router";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 
@@ -58,7 +57,6 @@ function NationalRankingsScreenContent() {
     }),
   });
 
-  const [fetchError, setFetchError] = useState<string | null>(null);
   const { isOffline } = useIsOffline();
 
   useEffect(() => {
@@ -81,24 +79,7 @@ function NationalRankingsScreenContent() {
     params: resourceParams,
     initialData: EMPTY_RANKINGS,
   });
-  useEffect(() => {
-    if (!error) {
-      setFetchError(null);
-      return;
-    }
-    let isCancelled = false;
-    void isNetworkAvailable().then((hasNetwork) => {
-      if (isCancelled) return;
-      setFetchError(
-        hasNetwork
-          ? error
-          : "You're offline. Connect to refresh rankings.",
-      );
-    });
-    return () => {
-      isCancelled = true;
-    };
-  }, [error]);
+  const fetchError = error && isOffline ? "You're offline. Connect to refresh rankings." : error;
 
   const buildFilterSections = (
     tempFilters: Record<string, string>,

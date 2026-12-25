@@ -1,17 +1,15 @@
 import { athleteResultsHref } from "@/lib/athlete-results-route";
 import { SLIDE_IN_FROM_RIGHT, stackHeaderOptions } from "@/lib/stack-header-options";
 import { IconSymbol } from "@/components/ui/IconSymbol";
-import { useIsOffline } from "@/hooks/useIsOffline";
 import { SearchField } from "@/components/ui/SearchField";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { useAppColors } from "@/hooks/useAppColors";
-import { searchAthletesByName } from "@/lib/database/queries";
-import { isNetworkAvailable } from "@/lib/networkUtils";
+import { NAME_SEARCH_MIN_LENGTH, useNameSearch } from "@/hooks/useNameSearch";
 import { posthog } from "@/lib/posthog";
 import { Stack, useRouter } from "expo-router";
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -22,9 +20,9 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 
-const MIN_SEARCH_QUERY_LENGTH = 3;
-
-const SEARCH_DEBOUNCE_MS = 500;
+function captureSearch(query: string, names: string[]): void {
+  posthog.capture("athlete_history_searched", { query, results_count: names.length });
+}
 
 export default function AllMeetResultsScreen() {
   return (
@@ -41,11 +39,7 @@ function AllMeetResultsScreenContent() {
   const insets = useSafeAreaInsets();
 
   const [searchText, setSearchText] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-  const [searchResults, setSearchResults] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const { isOffline } = useIsOffline();
-  const searchRequestVersion = useRef(0);
+  const { status, names, onQueryChange } = useNameSearch({ onAnswer: captureSearch });
 
   useEffect(() => {
     posthog.capture("screen_viewed", {
@@ -53,57 +47,13 @@ function AllMeetResultsScreenContent() {
     });
   }, []);
 
-  const performSearch = useEffectEvent(async (query: string) => {
-    const requestVersion = ++searchRequestVersion.current;
-    setSearchResults([]);
-    setIsLoading(true);
-    setError(null);
-    const hasNetwork = await isNetworkAvailable();
-    if (!hasNetwork) {
-      if (requestVersion !== searchRequestVersion.current) return;
-      setError(null);
-      setSearchResults([]);
-      setIsLoading(false);
-      return;
-    }
-
-    try {
-      const results = await searchAthletesByName(query);
-      if (requestVersion !== searchRequestVersion.current) return;
-      setSearchResults(results);
-
-      posthog.capture("athlete_history_searched", {
-        query: query,
-        results_count: results.length,
-      });
-    } catch (err) {
-      if (requestVersion !== searchRequestVersion.current) return;
-      console.error("Error searching athletes:", err);
-      setError("Failed to search athletes");
-      setSearchResults([]);
-    } finally {
-      if (requestVersion !== searchRequestVersion.current) return;
-      setIsLoading(false);
-    }
-  });
-
-  const handleSearchTextChange = useCallback((text: string) => {
-    searchRequestVersion.current += 1;
-    setSearchText(text);
-    setSearchResults([]);
-    setError(null);
-    setIsLoading(text.trim().length >= MIN_SEARCH_QUERY_LENGTH);
-  }, []);
-
-  useEffect(() => {
-    const query = searchText.trim();
-    if (query.length < MIN_SEARCH_QUERY_LENGTH) return;
-    const timer = setTimeout(() => {
-      void performSearch(query);
-    }, SEARCH_DEBOUNCE_MS);
-
-    return () => clearTimeout(timer);
-  }, [searchText]);
+  const handleSearchTextChange = useCallback(
+    (text: string) => {
+      setSearchText(text);
+      onQueryChange(text);
+    },
+    [onQueryChange],
+  );
 
   const handleAthletePress = useCallback(
     (athleteName: string) => {
@@ -117,7 +67,7 @@ function AllMeetResultsScreenContent() {
   );
 
   const renderEmptyState = () => {
-    if (isLoading) {
+    if (status === "loading") {
       return (
         <View style={styles.centerContainer}>
           <ActivityIndicator size="large" color={colors.link} />
@@ -133,7 +83,7 @@ function AllMeetResultsScreenContent() {
       );
     }
 
-    if (error) {
+    if (status === "failed") {
       return (
         <View style={styles.centerContainer}>
           <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
@@ -148,7 +98,7 @@ function AllMeetResultsScreenContent() {
       );
     }
 
-    if (isOffline) {
+    if (status === "offline") {
       return (
         <View style={styles.centerContainer}>
           <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
@@ -163,7 +113,7 @@ function AllMeetResultsScreenContent() {
       );
     }
 
-    if (searchText.trim().length === 0) {
+    if (status === "idle") {
       return (
         <View style={styles.centerContainer}>
           <IconSymbol
@@ -185,10 +135,7 @@ function AllMeetResultsScreenContent() {
       );
     }
 
-    if (
-      searchText.trim().length > 0 &&
-      searchText.trim().length < MIN_SEARCH_QUERY_LENGTH
-    ) {
+    if (status === "too-short") {
       return (
         <View style={styles.centerContainer}>
           <IconSymbol
@@ -202,25 +149,21 @@ function AllMeetResultsScreenContent() {
               { color: colors.secondaryText, marginTop: 16 },
             ]}
           >
-            Type at least {MIN_SEARCH_QUERY_LENGTH} characters to search
+            Type at least {NAME_SEARCH_MIN_LENGTH} characters to search
           </ThemedText>
         </View>
       );
     }
 
-    if (searchResults.length === 0) {
-      return (
-        <View style={styles.centerContainer}>
-          <ThemedText
-            style={[styles.emptyText, { color: colors.secondaryText }]}
-          >
-            No athletes found
-          </ThemedText>
-        </View>
-      );
-    }
-
-    return null;
+    return (
+      <View style={styles.centerContainer}>
+        <ThemedText
+          style={[styles.emptyText, { color: colors.secondaryText }]}
+        >
+          No athletes found
+        </ThemedText>
+      </View>
+    );
   };
 
   const renderAthleteItem = ({ item }: { item: string }) => (
@@ -279,9 +222,9 @@ function AllMeetResultsScreenContent() {
         />
       </View>
 
-      {searchResults.length > 0 ? (
+      {status === "results" && names.length > 0 ? (
         <FlatList
-          data={searchResults}
+          data={names}
           renderItem={renderAthleteItem}
           keyExtractor={(item) => item}
           keyboardShouldPersistTaps="handled"

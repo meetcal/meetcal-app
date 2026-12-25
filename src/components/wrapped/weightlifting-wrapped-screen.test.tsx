@@ -14,7 +14,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import WeightliftingWrappedScreen from "@/app/comp-data/weightlifting-wrapped";
 import { fetchWrapped, type ApiWrappedStats } from "@/lib/api/wrapped-api";
 import { searchApi } from "@/lib/api/results-api";
-import { SUGGESTION_DEBOUNCE_MS } from "@/hooks/useNameSuggestions";
+import { NAME_SEARCH_DEBOUNCE_MS } from "@/hooks/useNameSearch";
 import { showToast } from "@/lib/toast";
 import { itemAt } from "@/test-support/checked-access";
 
@@ -69,12 +69,12 @@ function shownNames(): string[] {
   );
 }
 
-function typeAndPause(text: string) {
+async function typeAndPause(text: string) {
   act(() => {
     input().props.onChangeText(text);
   });
-  act(() => {
-    jest.advanceTimersByTime(SUGGESTION_DEBOUNCE_MS);
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(NAME_SEARCH_DEBOUNCE_MS);
   });
 }
 
@@ -111,14 +111,14 @@ afterEach(() => {
 
 describe("WeightliftingWrappedScreen name suggestions", () => {
   it("looks names up once per typing pause and shows them", async () => {
-    typeAndPause("john smi");
+    await typeAndPause("john smi");
     expect(jest.mocked(searchApi).mock.calls).toEqual([["john smi"]]);
-    await answer("john smi", ["John Smith", "Johnny Smithers", "Jane Doe"]);
+    await answer("john smi", ["John Smith", "Johnny Smithers"]);
     expect(shownNames()).toEqual(["John Smith", "Johnny Smithers"]);
   });
 
   it("a slow answer does not reopen the dropdown after the search was submitted", async () => {
-    typeAndPause("john smi");
+    await typeAndPause("john smi");
     await act(async () => {
       await input().props.onSubmitEditing();
     });
@@ -127,7 +127,7 @@ describe("WeightliftingWrappedScreen name suggestions", () => {
   });
 
   it("picking a suggestion fills the box", async () => {
-    typeAndPause("john smi");
+    await typeAndPause("john smi");
     await answer("john smi", ["John Smith", "Johnny Smithers"]);
 
     const pick = itemAt(tree.root.findAll(

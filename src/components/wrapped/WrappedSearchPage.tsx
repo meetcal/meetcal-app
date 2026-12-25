@@ -36,7 +36,6 @@ export function WrappedSearchPage({ search }: { search: WrappedSearch }) {
     loading,
     isOffline,
     suggestions,
-    showSuggestions,
     loadingSuggestions,
     didYouMean,
     selectSuggestion,
@@ -120,7 +119,7 @@ LIFTING
               <ActivityIndicator size="small" color={WhiteAlpha[50]} style={styles.suggestionsSpinner} />
             )}
           </View>
-          {showSuggestions && suggestions.length > 0 && (
+          {suggestions.length > 0 && (
             <View style={styles.suggestionsContainer}>
               {didYouMean && <Text style={[styles.inputLabel, styles.didYouMeanLabel]}>DID YOU MEAN…</Text>}
               {suggestions.map((name) => (
