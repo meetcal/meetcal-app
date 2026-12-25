@@ -137,7 +137,7 @@ for (const failure of ["answers 503", "cannot be reached"] as const) {
     server.unavailable = false;
     reachable = true;
     await page.getByRole("button", { name: "Try again" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Standards" })).toBeVisible();
+    await expect(page.getByRole("cell", { name: "No standards match these filters." })).toBeVisible();
     expect(passRequests.at(-1)).toBe("Bearer token_user_ci");
     expect(revenueCatRequests).toEqual([]);
   });
@@ -198,6 +198,9 @@ for (const unreachable of ["Convex", "Clerk"] as const) {
     await page.clock.install();
     const { server, passRequests } = await mockAuth(page);
     server.rotatesInMs = 0;
+    await routeQuery(page, "reference:recordCategories", (route) =>
+      route.fulfill(textAnswer([{ record_type: "IWF", gender: "Men", age_category: "Senior" }])),
+    );
     await routeQuery(page, "reference:records", (route) => route.fulfill(textAnswer([])));
     let standardsReads = 0;
     await routeQuery(page, "reference:standards", (route) => {
@@ -206,7 +209,8 @@ for (const unreachable of ["Convex", "Clerk"] as const) {
     });
 
     await page.goto("/records");
-    await expect(page.getByRole("heading", { level: 1, name: "Records" })).toBeVisible();
+    await expect(page.getByRole("cell", { name: "No records match these filters." })).toBeVisible();
+    await expect(page.getByLabel("Organization").getByRole("option", { name: "IWF" })).toBeAttached();
     expect(passRequests).toHaveLength(1);
 
     await page.clock.fastForward("11:00");
@@ -232,7 +236,7 @@ test("a signed-in visit to a public page never asks for the pass; the first data
   expect(passRequests).toEqual([]);
 
   await openFromHeader(page, "/standards");
-  await expect(page.getByRole("heading", { level: 1, name: "Standards" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "No standards match these filters." })).toBeVisible();
   expect(passRequests).toHaveLength(1);
   expect(revenueCatRequests).toEqual([]);
 });
