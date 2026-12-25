@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { resetServerClockForTests } from "@/lib/api/server-clock";
-import { isClockCall } from "@/lib/api/json-transport-stub";
+import { isClockCall } from "@/test-support/json-transport-stub";
 import { setApiTransportForTests, TransportRequestError, type ApiCall } from "@/lib/api/transport";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import {

@@ -114,12 +114,13 @@ Type checking uses [tsrs](https://github.com/oxc-project/tsrs), the Rust port of
 
 ## Verify
 
-The GitHub checks on the pull request are the gate. While working, run the individual commands below, scoped to the files you touched, and leave whole suites to GitHub: do not run `mise run check` or a full Jest suite here to gate a pull request. `mise run check` is the same gate on your machine, for reproducing a failure. It runs only the suites the branch changes need (`scripts/check/plan.ts`): for the app and `convex/`, lint, typecheck, Jest coverage and the coverage-gap inventory; for `web/` and `cli/`, their Cargo format, clippy and tests; and, whenever any suite runs, a duplicate-code report across `src/`, `convex/`, `web/src/` and `cli/src/` (jscpd, tests excluded) that fails when duplicated lines pass 1% of the source. It holds a lock shared by every worktree, so a second gate (or a full Jest run through `mise run app:test`) waits instead of running alongside it; concurrent gates have run this machine out of memory. Run full Jest suites through `mise run check` or `mise run app:test`, not a bare `bunx jest` with no path.
+The GitHub checks on the pull request are the gate. While working, run the individual commands below, scoped to the files you touched, and leave whole suites to GitHub: do not run `mise run check` or a full Jest suite here to gate a pull request. `mise run check` is the same gate on your machine, for reproducing a failure. It runs only the suites the branch changes need (`scripts/check/plan.ts`): for the app and `convex/`, lint, typecheck, Jest coverage and the coverage-gap inventory; for `web/` and `cli/`, their Cargo format, clippy and tests; and, whenever any suite runs, a [duplicate-code check](docs/testing.md#duplicate-code) over the source, the native code and the tests that fails when the duplicated lines differ from `scripts/check/duplicate-budgets.json`. It holds a lock shared by every worktree, so a second gate (or a full Jest run through `mise run app:test`) waits instead of running alongside it; concurrent gates have run this machine out of memory. Run full Jest suites through `mise run check` or `mise run app:test`, not a bare `bunx jest` with no path.
 
 | Gate | Command | Pass when |
 |---|---|---|
 | Comments | `bun scripts/comments/run-comment-check.ts` | Exit 0 |
 | Doc references | `bun scripts/check/doc-refs.ts` | Exit 0 |
+| Convex callers | `bun scripts/check/convex-callers.ts` | Exit 0 |
 | Lint | `bun run lint` | Exit 0 |
 | Unused exports | `bun run test:exports` | Exit 0 |
 | Typecheck | `bun run typecheck` | Exit 0 |
@@ -130,6 +131,18 @@ The GitHub checks on the pull request are the gate. While working, run the indiv
 Jest includes `convex-tests/`, but its coverage report does not measure `convex/` production functions or native widget binaries. Follow `docs/backend.md` for Convex write verification and `docs/testing.md` for test placement and device-timezone behavior. A green local gate does not prove iOS/Android rendering, push delivery, RevenueCat purchases, or production data migrations.
 
 Maestro is optional in CI. Run it when a change touches navigation, auth gates, or a screen a flow already covers.
+
+## Cloud Sessions
+
+In a Claude cloud session (`CLAUDE_CODE_REMOTE=true`), these rules replace the machine rules in this file:
+
+- **Set up first.** Start every session with `bash scripts/cloud-setup.sh`. It installs the pinned toolchain, the dependencies and the Git hooks, and is quick when they are already current. The environment runs it too, but caches the result for days, so a session can start with an old or failed setup.
+- **Work in the clone.** It belongs to this session alone, so make a branch in it, not a worktree.
+- **Checks run in the session's own VM** (4 CPUs, 16 GB), scoped to the files you touched. There is no SSH to the MacBook and no simulator. `web/` and `cli/` have Rust, but not the other tools their `mise.toml` pins (Trunk, `cargo-audit`): their GitHub checks cover those.
+- **Take only work the VM can prove:** Convex, app logic with Jest tests, the CLI, website Rust, scripts, reviews and audits. Anything that must run on a device needs a local session: leave it out, and name it in the pull request.
+- **Never run a scraper, a Convex write or a deploy**, and stop at a draft pull request. Never mark it ready, merge it or release from a cloud session.
+- **GitHub.** The session's proxy refuses GraphQL, so `gh pr` and `gh issue` fail: use the built-in GitHub tools or `gh api repos/meetcal/meetcal-app/...`.
+- **Never install Entire here.** This repository is public, and a fresh install would push its checkpoints. The [Entire](#entire) steps before a push do not apply; read history with `git log` and `git blame`.
 
 ## Device testing
 

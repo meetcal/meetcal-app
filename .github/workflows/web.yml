@@ -40,6 +40,9 @@ jobs:
       - name: Doc references
         run: bun scripts/check/doc-refs.ts
 
+      - name: Convex callers
+        run: bun scripts/check/convex-callers.ts
+
   quality-and-build:
     name: Rust quality and production build
     runs-on: ubuntu-latest

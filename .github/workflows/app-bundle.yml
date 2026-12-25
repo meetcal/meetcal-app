@@ -30,5 +30,20 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Restore Metro's transform cache
+        id: metro_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/metro-cache
+          key: metro-ios-${{ runner.os }}-${{ hashFiles('bun.lock', 'package.json', 'babel.config.js', 'metro.config.js', 'metro/**', 'app.config.js', 'patches/**') }}-${{ github.sha }}
+          restore-keys: metro-ios-${{ runner.os }}-${{ hashFiles('bun.lock', 'package.json', 'babel.config.js', 'metro.config.js', 'metro/**', 'app.config.js', 'patches/**') }}-
+
       - name: Export the iOS bundle and check its budget
         run: bun scripts/check-bundle.ts
+
+      - name: Save Metro's transform cache
+        if: github.event_name != 'pull_request'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/metro-cache
+          key: ${{ steps.metro_cache.outputs.cache-primary-key }}
