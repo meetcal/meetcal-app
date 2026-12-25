@@ -160,11 +160,10 @@ mod tests {
 
     #[test]
     fn classes_show_with_their_unit_in_the_table_and_the_export() {
-        let (table, data) = tables(&[
+        let report = report(&[
             standard("55", 184.0, 170.0),
             standard("+94kg", 310.0, 290.0),
         ]);
-        let report = Report::new().table_with_data("standards", table, data);
         let json = report.to_json();
         assert_eq!(json[0]["class"], "55kg");
         assert_eq!(json[1]["class"], "94+kg");
@@ -173,24 +172,14 @@ mod tests {
 
     #[test]
     fn a_missing_level_is_no_standard() {
-        let report = {
-            let (table, data) = tables(&[standard("55kg", 184.0, 0.0)]);
-            Report::new().table_with_data("standards", table, data)
-        };
-        assert_eq!(report.to_json()[0]["b"], serde_json::Value::Null);
-        assert_eq!(report.to_json()[0]["a"], 184);
+        let mut without_b = standard("94kg", 300.0, 0.0);
+        without_b.standard_b = None;
+        let report = report(&[standard("55kg", 184.0, 0.0), without_b]);
+        let json = report.to_json();
+        assert_eq!(json[0]["a"], 184);
+        assert_eq!(json[0]["b"], serde_json::Value::Null);
+        assert_eq!(json[1]["a"], 300);
+        assert_eq!(json[1]["b"], serde_json::Value::Null);
         assert!(report.to_text().contains('—'));
-    }
-
-    #[test]
-    fn a_standard_without_b_reads_and_shows_no_b() {
-        let standards: Vec<Standards> = serde_json::from_str(
-            r#"[{"federation":"BWL","weight_class":"94kg","standard_a":300,"standard_b":null,"age_category":"U20","gender":"Men"}]"#,
-        )
-        .unwrap();
-        let (table, data) = tables(&standards);
-        let report = Report::new().table_with_data("standards", table, data);
-        assert_eq!(report.to_json()[0]["a"], 300);
-        assert_eq!(report.to_json()[0]["b"], serde_json::Value::Null);
     }
 }

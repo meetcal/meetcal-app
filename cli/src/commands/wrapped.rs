@@ -157,68 +157,12 @@ mod tests {
         }
     }
 
-    fn parse(value: serde_json::Value) -> WrappedAnswer {
-        serde_json::from_value(value).unwrap()
-    }
-
     #[test]
-    fn reads_the_servers_athlete_answer() {
-        let answer = parse(json!({
-            "kind": "athlete",
-            "name": "Maddisen Mohnsen",
-            "stats": {
-                "averageTotal": 262.5, "bestCleanJerk": 150, "bestSnatch": 113, "bestTotal": 263,
-                "favoriteAttempt": 1, "improvementFromFirst": 1, "longestMakeStreak": 8,
-                "makePercentage": 83.33333333333333, "topMeet": "2024 Carolinas WSO Championships",
-                "totalMeets": 2, "totalWeightLifted": 1275, "yearRank": "Rising Star"
-            }
-        }));
-        let (name, read) = athlete_year("maddisen  mohnsen", 2024, answer).unwrap();
-        assert_eq!(name, "Maddisen Mohnsen");
-        assert_eq!(read, stats());
-    }
-
-    #[test]
-    fn reads_nulls_and_every_other_kind() {
-        let answer = parse(json!({
-            "kind": "athlete", "name": "A", "stats": {
-                "averageTotal": 0, "bestCleanJerk": 0, "bestSnatch": 0, "bestTotal": 0,
-                "favoriteAttempt": null, "improvementFromFirst": null, "longestMakeStreak": 0,
-                "makePercentage": 0, "topMeet": null, "totalMeets": 1, "totalWeightLifted": 0,
-                "yearRank": "Rising Star"
-            }
-        }));
-        let WrappedAnswer::Athlete { stats, .. } = answer else {
-            panic!("expected an athlete");
-        };
-        assert_eq!(stats.top_meet, None);
-        assert_eq!(stats.favorite_attempt, None);
-        assert_eq!(stats.improvement_from_first, None);
-
-        assert_eq!(
-            parse(json!({"kind": "ambiguous", "names": ["A", "B"], "truncated": true})),
-            WrappedAnswer::Ambiguous {
-                names: vec!["A".into(), "B".into()],
-                truncated: true
-            }
-        );
-        assert_eq!(parse(json!({"kind": "narrow"})), WrappedAnswer::Narrow);
-        assert_eq!(
-            parse(json!({"kind": "tooManyResults", "name": "A"})),
-            WrappedAnswer::TooManyResults { name: "A".into() }
-        );
-        assert!(serde_json::from_value::<WrappedAnswer>(json!({"kind": "other"})).is_err());
-    }
-
-    #[test]
-    fn refuses_an_answer_missing_a_field_the_server_always_sends() {
+    fn refuses_an_unknown_kind_or_a_missing_field() {
         let refused = |answer| serde_json::from_value::<WrappedAnswer>(answer).is_err();
         assert!(refused(json!({"kind": "ambiguous", "names": ["A", "B"]})));
         assert!(refused(json!({"kind": "none"})));
-        assert!(!refused(
-            json!({"kind": "ambiguous", "names": ["A"], "truncated": false})
-        ));
-        assert!(!refused(json!({"kind": "none", "suggestions": []})));
+        assert!(refused(json!({"kind": "other"})));
     }
 
     #[test]

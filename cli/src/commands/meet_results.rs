@@ -513,31 +513,6 @@ mod tests {
     }
 
     #[test]
-    fn an_edition_summary_reads_the_servers_answer() {
-        let answer: Vec<EditionAnswer> = serde_json::from_value(serde_json::json!([{
-            "meet": "2024 DMV WSO Championships", "year": "2024", "athletes": 118,
-            "bomb_outs": 3, "average_total": 151.4, "make_rate": null,
-            "best_sinclair": {"men": {"score": 401.23, "name": "A Lifter"}, "women": null},
-            "best_qpoints": {"men": null, "women": {"score": 98.4, "name": "B Lifter"}}
-        }]))
-        .unwrap();
-        let edition = EditionSummary::from(answer.into_iter().next().unwrap());
-        assert_eq!(edition.meet, "2024 DMV WSO Championships");
-        assert_eq!(edition.year, "2024");
-        assert_eq!(
-            edition.summary,
-            MeetSummary {
-                athletes: 118,
-                bomb_outs: 3,
-                average_total: Some(151.4),
-                make_rate: None,
-                best_sinclair: [Some((401.23, "A Lifter".to_string())), None],
-                best_qpoints: [None, Some((98.4, "B Lifter".to_string()))],
-            }
-        );
-    }
-
-    #[test]
     fn years_in_names_with_curly_quotes_accents_or_emoji_do_not_panic() {
         assert_eq!(year_in("KC Weightlifting’s Fall Open"), None);
         assert_eq!(year_in("Women’s Open"), None);

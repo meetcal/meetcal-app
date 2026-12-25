@@ -252,6 +252,24 @@ pub(crate) fn session_label(number: Option<f64>, platform: Option<&str>) -> Stri
 mod tests {
     use super::*;
 
+    fn seated(name: &str, session: Option<f64>, platform: Option<&str>) -> Athletes {
+        Athletes {
+            adaptive: false,
+            age: 31.0,
+            club: "Test Club".into(),
+            entry_total: 180.0,
+            gender: "Women".into(),
+            name: name.into(),
+            session_number: session,
+            session_platform: platform.map(Into::into),
+            weight_class: "63kg".into(),
+            wso: None,
+            date: None,
+            weigh_in_time: None,
+            start_time: None,
+        }
+    }
+
     #[test]
     fn a_blank_platform_is_an_error_not_the_whole_roster() {
         assert!(session_platform(Some("  ")).is_err());
@@ -272,18 +290,11 @@ mod tests {
 
     #[test]
     fn an_empty_session_lists_the_meet_s_sessions() {
-        let rows = r#"[
-            { "adaptive": false, "age": 31, "club": "C", "entry_total": 180, "gender": "Women",
-              "member_id": "1", "name": "A", "session_number": 2, "session_platform": "Gold",
-              "weight_class": "63kg", "wso": null },
-            { "adaptive": false, "age": 31, "club": "C", "entry_total": 180, "gender": "Women",
-              "member_id": "2", "name": "B", "session_number": 1, "session_platform": "Red",
-              "weight_class": "63kg", "wso": null },
-            { "adaptive": false, "age": 31, "club": "C", "entry_total": 180, "gender": "Women",
-              "member_id": "3", "name": "C", "session_number": 2, "session_platform": "Gold",
-              "weight_class": "63kg", "wso": null }
-        ]"#;
-        let roster: Vec<Athletes> = serde_json::from_str(rows).unwrap();
+        let roster = [
+            seated("A", Some(2.0), Some("Gold")),
+            seated("B", Some(1.0), Some("Red")),
+            seated("C", Some(2.0), Some("Gold")),
+        ];
         assert_eq!(
             empty_session_message("Meet", &roster),
             "No athletes found in that session of meet \"Meet\". Its sessions \
@@ -297,17 +308,16 @@ mod tests {
 
     #[test]
     fn exports_dates_times_session_platform_and_bests_apart() {
-        let rows = r#"[{
-            "adaptive": false, "age": 31, "club": "Test Club", "entry_total": 180,
-            "gender": "Female", "member_id": "9", "name": "Ada Lift", "session_number": 4,
-            "session_platform": "Red", "weight_class": "63kg", "wso": "Florida",
-            "date": "2026-10-03", "start_time": "10:00:00", "weigh_in_time": "08:00"
-        }, {
-            "adaptive": true, "age": 40, "club": "Test Club", "entry_total": 150,
-            "gender": "Male", "member_id": "10", "name": "Bo Lift", "session_number": null,
-            "session_platform": null, "weight_class": "+87", "wso": null
-        }]"#;
-        let athletes: Vec<Athletes> = serde_json::from_str(rows).unwrap();
+        let mut ada = seated("Ada Lift", Some(4.0), Some("Red"));
+        ada.gender = "Female".into();
+        ada.date = Some("2026-10-03".into());
+        ada.start_time = Some("10:00:00".into());
+        ada.weigh_in_time = Some("08:00".into());
+        let mut bo = seated("Bo Lift", None, None);
+        bo.adaptive = true;
+        bo.gender = "Male".into();
+        bo.weight_class = "+87".into();
+        let athletes = [ada, bo];
         let mut bests = HashMap::new();
         bests.insert(
             "Ada Lift".to_string(),

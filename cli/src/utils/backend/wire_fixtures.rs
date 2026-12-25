@@ -8,9 +8,10 @@ use crate::types::club::ClubMeetStats;
 use crate::types::editions::{EditionAnswer, EditionSummary};
 use crate::types::elite::EliteAnswer;
 use crate::types::group::GroupYears;
+use crate::types::leaderboard::LeaderboardAnswer;
 use crate::types::lifting_results::{AdaptiveRecord, AthleteAnswer, LiftingResults};
-use crate::types::login::{AccessPass, Refreshed};
-use crate::types::meets::{Meet, NamedBests, ScheduleRow};
+use crate::types::login::{AccessPass, PollAnswer, Refreshed, Started};
+use crate::types::meets::{Meet, MeetName, NamedBests, NamesPage, ScheduleRow};
 use crate::types::rankings::{NatRanking, NatRankingYear, Rankings};
 use crate::types::records::Record;
 use crate::types::records::RecordCategory;
@@ -96,9 +97,14 @@ fn meets_read_the_servers_answers() {
     let maps: Vec<_> = upcoming
         .iter()
         .flatten()
-        .map(|meet| meet.venue_map_pdf_url.is_some())
+        .map(|meet| {
+            (
+                meet.venue_map_pdf_url.is_some(),
+                meet.venue_map_apple_url.is_some(),
+            )
+        })
         .collect();
-    assert_eq!(maps, [false, true]);
+    assert_eq!(maps, [(false, false), (true, true)]);
     let completed: Vec<Vec<Meet>> =
         read(queries::COMPLETED_MEETS, wire_fixture!("meets.completed"));
     assert_eq!(completed.iter().flatten().count(), 1);
@@ -486,4 +492,117 @@ fn attendance_reads_a_row_for_each_year_the_name_was_used() {
             (Some("2026"), 0, 3)
         ]
     );
+}
+
+#[test]
+fn leaderboards_read_the_servers_answer() {
+    let answers: Vec<LeaderboardAnswer> = read_function(
+        functions::LEADERBOARD.function,
+        wire_fixture!("results.leaderboard"),
+    );
+    let shapes: Vec<_> = answers
+        .iter()
+        .map(|answer| {
+            let scored = answer.rows.iter().filter(|row| row.sinclair.is_some());
+            (
+                answer.rows.len(),
+                scored.count(),
+                answer.federations.as_slice(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shapes,
+        [
+            (3, 3, ["USAW".to_owned()].as_slice()),
+            (1, 1, &["USAW".to_owned()]),
+            (1, 1, &["BWL".to_owned(), "USAW".to_owned()]),
+        ]
+    );
+}
+
+#[test]
+fn pages_of_meet_names_read_the_servers_answer() {
+    let pages: Vec<NamesPage> = read(queries::MEET_NAMES_PAGE, wire_fixture!("meets.namesPage"));
+    let shapes: Vec<_> = pages
+        .iter()
+        .map(|page| {
+            let names: Vec<MeetName> = serde_json::from_str(&page.json).unwrap();
+            assert!(names.iter().all(|name| !name.meet.is_empty()));
+            (names.len(), page.next.is_some())
+        })
+        .collect();
+    assert_eq!(shapes, [(1, true), (3, false)]);
+}
+
+#[test]
+fn the_device_login_reads_the_servers_answers() {
+    let started: Vec<Started> = read_function(
+        functions::START_DEVICE_LOGIN,
+        wire_fixture!("deviceLogin.start"),
+    );
+    let codes: Vec<_> = started
+        .iter()
+        .map(|answer| (answer.user_code.as_str(), answer.interval))
+        .collect();
+    assert_eq!(codes, [("FIXT-CODE", 5)]);
+    for answer in started {
+        answer.validate().unwrap();
+    }
+    let polled: Vec<PollAnswer> = read_function(
+        functions::POLL_DEVICE_LOGIN,
+        wire_fixture!("deviceLogin.poll"),
+    );
+    let statuses: Vec<_> = polled
+        .iter()
+        .map(|answer| match answer {
+            PollAnswer::Pending => "pending",
+            PollAnswer::SlowDown => "slow_down",
+            PollAnswer::Denied => "denied",
+            PollAnswer::Collected => "collected",
+            PollAnswer::Expired => "expired",
+            PollAnswer::Approved(issued) => issued.token.as_str(),
+        })
+        .collect();
+    assert_eq!(
+        statuses,
+        [
+            "pending",
+            "slow_down",
+            "denied",
+            "collected",
+            "expired",
+            "fixture-token"
+        ]
+    );
+}
+
+#[test]
+fn every_function_in_the_catalog_has_a_recorded_answer() {
+    let catalog = include_str!("catalog.rs");
+    let declared = catalog.split("#[cfg(test)]").next().unwrap();
+    let functions: Vec<&str> = declared
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .filter(|text| text.contains(':'))
+        .collect();
+    for known in [
+        queries::SEARCH.function,
+        functions::LEADERBOARD.function,
+        functions::POLL_DEVICE_LOGIN,
+    ] {
+        assert!(
+            functions.contains(&known),
+            "{known} is not in {functions:?}"
+        );
+    }
+    let recorded = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/wire");
+    for function in functions {
+        let file = format!("{}.json", function.replace(':', "."));
+        assert!(
+            recorded.join(&file).exists(),
+            "{function} has no fixtures/wire/{file}: record it in convex-tests/wireFixtures.test.ts"
+        );
+    }
 }

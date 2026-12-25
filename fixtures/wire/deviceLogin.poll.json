@@ -1,0 +1,57 @@
+{
+  "function": "deviceLogin:poll",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "deviceCode": "fixture-pending"
+      },
+      "body": {
+        "status": "pending"
+      }
+    },
+    {
+      "args": {
+        "deviceCode": "fixture-too-soon"
+      },
+      "body": {
+        "status": "slow_down"
+      }
+    },
+    {
+      "args": {
+        "deviceCode": "fixture-denied"
+      },
+      "body": {
+        "status": "denied"
+      }
+    },
+    {
+      "args": {
+        "deviceCode": "fixture-collected"
+      },
+      "body": {
+        "status": "collected"
+      }
+    },
+    {
+      "args": {
+        "deviceCode": "fixture-unknown"
+      },
+      "body": {
+        "status": "expired"
+      }
+    },
+    {
+      "args": {
+        "deviceCode": "fixture-approved"
+      },
+      "body": {
+        "status": "approved",
+        "token": "fixture-token",
+        "tokenId": "fixture-token-id",
+        "expiresAt": 1798632000000
+      }
+    }
+  ]
+}

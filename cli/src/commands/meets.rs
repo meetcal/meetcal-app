@@ -176,19 +176,4 @@ mod tests {
         assert_eq!(location(&meet("A", "Orlando", "FL")), "Orlando, FL");
         assert_eq!(location(&meet("A", "", "FL")), "FL");
     }
-
-    #[test]
-    fn meets_parse_from_the_api_shape() {
-        let json = r#"[{"id":"m1","name":"Test Meet","federation":"USAW","status":"upcoming",
-            "start_date":"2026-10-03","end_date":"2026-10-04","time_zone":"America/New_York",
-            "venue_name":"Arena","venue_street":"1 Main St","venue_city":"Orlando",
-            "venue_state":"FL","venue_zip":"32801","venue_map_pdf_url":null,
-            "venue_map_apple_url":"https://maps.apple.com/?q=Arena"}]"#;
-        let meets: Vec<Meet> = serde_json::from_str(json).unwrap();
-        assert_eq!(
-            meets[0].venue_map_apple_url.as_deref(),
-            Some("https://maps.apple.com/?q=Arena")
-        );
-        assert_eq!(meets[0].venue_map_pdf_url, None);
-    }
 }

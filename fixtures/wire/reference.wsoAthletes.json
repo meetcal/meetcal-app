@@ -1,0 +1,17 @@
+{
+  "function": "reference:wsoAthletes",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "wso": "Carolina",
+        "cursor": null
+      },
+      "body": {
+        "json": "[{\"name\":\"Blake Fixture\",\"meet\":\"2026 Wire Fixture Classic\",\"club\":\"Wire Fixture Barbell\",\"gender\":\"Female\",\"weight_class\":\"69\",\"entry_total\":200,\"member_id\":\"100002\",\"wso\":\"Carolina\"},{\"name\":\"Avery Fixture\",\"meet\":\"2026 Wire Fixture Open\",\"club\":\"Wire Fixture Barbell\",\"gender\":\"Female\",\"weight_class\":\"63\",\"entry_total\":180,\"member_id\":\"100001\",\"wso\":\"Carolina\"},{\"name\":\"Avery Fixture\",\"meet\":\"2026 Wire Fixture Classic\",\"club\":\"Wire Fixture Barbell\",\"gender\":\"Female\",\"weight_class\":\"63\",\"entry_total\":180,\"member_id\":\"100001\",\"wso\":\"Carolina\"}]",
+        "cursor": "[\"Carolina\",17]",
+        "isDone": true
+      }
+    }
+  ]
+}

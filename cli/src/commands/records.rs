@@ -132,16 +132,18 @@ mod tests {
     use super::*;
 
     fn record(federation: &str, gender: &str, age: &str, class: &str) -> Record {
-        serde_json::from_value(serde_json::json!({
-            "weight_class": class,
-            "snatch_record": 100.0,
-            "cj_record": 120.0,
-            "total_record": 220.0,
-            "gender": gender,
-            "age_category": age,
-            "record_type": federation,
-        }))
-        .unwrap()
+        Record {
+            weight_class: class.into(),
+            snatch_record: 100.0,
+            cj_record: 120.0,
+            total_record: 220.0,
+            gender: gender.into(),
+            age_category: age.into(),
+            record_type: federation.into(),
+            snatch_by: None,
+            cj_by: None,
+            total_by: None,
+        }
     }
 
     fn records() -> Vec<Record> {

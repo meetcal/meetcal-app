@@ -191,28 +191,37 @@ async fn athlete_candidates(name: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::lifting_results::{LifterCard, LifterChoice, PrMarks};
+
+    fn choice(id: &str, label: &str, results: f64, latest_date: &str) -> LifterChoice {
+        LifterChoice {
+            lifter: LifterCard {
+                id: id.into(),
+                name: "Taylor Johnson".into(),
+                label: label.into(),
+            },
+            results,
+            latest_date: latest_date.into(),
+        }
+    }
 
     fn choose() -> AthleteAnswer {
-        serde_json::from_value(json!({
-            "kind": "choose",
-            "name": "Taylor Johnson",
-            "lifters": [
-                { "id": "24655", "name": "Taylor Johnson", "label": "Age 18 · Barbell Club", "results": 2, "latest_date": "2025-06-01" },
-                { "id": "20730", "name": "Taylor Johnson", "label": "", "results": 1, "latest_date": "" },
+        AthleteAnswer::Choose {
+            name: "Taylor Johnson".into(),
+            lifters: vec![
+                choice("24655", "Age 18 · Barbell Club", 2.0, "2025-06-01"),
+                choice("20730", "", 1.0, ""),
             ],
-            "other_results": 3,
-        }))
-        .unwrap()
+            other_results: 3.0,
+        }
     }
 
     fn empty() -> AthleteAnswer {
-        serde_json::from_value(json!({
-            "kind": "results",
-            "lifter": null,
-            "json": "[]",
-            "prs": { "set": { "snatch": [], "cj": [], "total": [] }, "current": { "snatch": null, "cj": null, "total": null } },
-        }))
-        .unwrap()
+        AthleteAnswer::Results {
+            lifter: None,
+            json: "[]".into(),
+            prs: PrMarks::default(),
+        }
     }
 
     #[test]
