@@ -1,8 +1,10 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { readUnknown } from "@/lib/database/cached-shapes";
 import {
   BROWSE_CACHE_KEYS,
   clearBrowseCaches,
   getOfflineCache,
+  getOfflineCacheSyncedAt,
   OFFLINE_CACHE_KEYS,
   readBoundedCacheEntry,
   removeBoundedCacheEntry,
@@ -40,6 +42,13 @@ describe("offline cache", () => {
     mockMemory.set("k", JSON.stringify({ data: { rows: [] } }));
     await expect(getOfflineCache("k", readUnknown)).resolves.toBeNull();
   });
+
+  it("does not report a download it could not read as missing", async () => {
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error("disk"));
+    await expect(getOfflineCacheSyncedAt("k")).rejects.toThrow("disk");
+    mockMemory.set("k", "{damaged");
+    await expect(getOfflineCacheSyncedAt("k")).resolves.toBeNull();
+  });
 });
 
 describe("bounded browse caches", () => {
@@ -64,6 +73,13 @@ describe("bounded browse caches", () => {
     await expect(readBoundedCacheEntry(KEY, "b", readUnknown)).resolves.toMatchObject({ data: "B" });
     await removeBoundedCacheEntry(KEY, "b");
     expect(mockMemory.has(KEY)).toBe(false);
+  });
+
+  it("keeps the stored entries when they cannot be read, and still answers the new one", async () => {
+    await writeBoundedCacheEntry(KEY, "a", "A", 5);
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error("disk"));
+    await expect(writeBoundedCacheEntry(KEY, "b", "B", 5)).resolves.toMatchObject({ data: "B" });
+    await expect(readBoundedCacheEntry(KEY, "a", readUnknown)).resolves.toMatchObject({ data: "A" });
   });
 
   it("reads and caps the unbounded object shape these keys held before", async () => {

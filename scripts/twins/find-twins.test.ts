@@ -21,9 +21,12 @@ describe('findTwins', () => {
     ['have different defaults', "const a = (list: string[], sep = ',') => list.filter(Boolean).join(sep).trim();", "const b = (list: string[], sep = ';') => list.filter(Boolean).join(sep).trim();"],
     ['use a file constant with another value', 'const LIMIT = 5;\nconst a = (list: string[]) => list.filter(Boolean).slice(0, LIMIT);', 'const LIMIT = 500;\nconst b = (list: string[]) => list.filter(Boolean).slice(0, LIMIT);'],
     ['return different shapes', "const a = (name: string) => ({ name: name.trim().replace('a', 'b') });", "const b = (club: string) => ({ club: club.trim().replace('a', 'b') });"],
+    ['use a file list with other entries', "const KINDS = ['a', 'b'];\nconst a = (list: string[]) => list.filter((kind) => KINDS.includes(kind)).length;", "const KINDS = ['c'];\nconst b = (list: string[]) => list.filter((kind) => KINDS.includes(kind)).length;"],
+    ['use a file constant that is cast', "const KIND = 'a' as const;\nconst a = (list: string[]) => list.filter((kind) => kind === KIND).length;", "const KIND = 'b' as const;\nconst b = (list: string[]) => list.filter((kind) => kind === KIND).length;"],
+    ['set different JSX attributes', "const a = (text: string) => <Row title={text} size={4} color='red' />;", "const b = (text: string) => <Row label={text} size={4} color='red' />;"],
     ['return different shapes in shorthand', "const a = (name: string) => { log(name.trim()); return { name }; };", "const b = (club: string) => { log(club.trim()); return { club }; };"],
   ])('keeps functions apart when they %s', (_, first, second) => {
-    expect(namesOf({ path: 'convex/a.ts', text: first }, { path: 'convex/b.ts', text: second })).toEqual([]);
+    expect(namesOf({ path: 'src/a.tsx', text: first }, { path: 'src/b.tsx', text: second })).toEqual([]);
   });
 
   it('still finds copies that share a default and a file constant of the same value', () => {

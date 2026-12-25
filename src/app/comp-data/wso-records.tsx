@@ -25,7 +25,7 @@ import {
 } from "@/types/records";
 import { WsoRecordsFilters } from "@/types/wso-records";
 import { Stack } from "expo-router";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet } from "react-native";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 
@@ -84,12 +84,21 @@ function WSORecordsScreenContent() {
     initialData: EMPTY_RECORDS_DATA,
   });
 
+  const rememberedIsUnread = useRef(false);
+  const pickedInItsPlace = useRef<string | null>(null);
   const [remembered, setRemembered] = useState<{ wso: string | null } | null>(null);
   useEffect(() => {
     let cancelled = false;
-    void readRememberedWso().then((wso) => {
-      if (!cancelled) setRemembered({ wso });
-    });
+    readRememberedWso()
+      .then((wso) => {
+        if (!cancelled) setRemembered({ wso });
+      })
+      .catch((error) => {
+        console.warn("Could not read the remembered WSO", error);
+        if (cancelled) return;
+        rememberedIsUnread.current = true;
+        setRemembered({ wso: null });
+      });
     return () => {
       cancelled = true;
     };
@@ -99,12 +108,15 @@ function WSORecordsScreenContent() {
     if (remembered === null) return;
     const nextWSO = wsoToShow(filters.wso, remembered.wso, availableWSOs);
     if (!nextWSO || nextWSO === filters.wso) return;
+    if (rememberedIsUnread.current) pickedInItsPlace.current = nextWSO;
     setFilters((prev) => ({ ...prev, wso: nextWSO }));
     setTempFilters((prev) => ({ ...prev, wso: nextWSO }));
   }, [availableWSOs, filters.wso, remembered, setFilters, setTempFilters]);
 
   useEffect(() => {
-    if (filters.wso) void rememberWso(filters.wso);
+    if (!filters.wso || filters.wso === pickedInItsPlace.current) return;
+    pickedInItsPlace.current = null;
+    void rememberWso(filters.wso);
   }, [filters.wso]);
 
   const { ageGroupsByWSO, requestAgeGroups } = useWSOAgeGroups(filters.wso);

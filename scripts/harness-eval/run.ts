@@ -6,17 +6,16 @@ import { parseArgs } from 'node:util';
 import * as Effect from 'effect/Effect';
 
 import { runScript } from '../effects/run-script';
-import { attempt, UsageError } from '../effects/script-error';
+import { attempt, ScriptError, UsageError } from '../effects/script-error';
 import { allCaseIds, readCase, type EvalCase } from './case-file';
 import { runClaude, transcriptPath } from './claude';
 import { gradeTrial, type CheckResult } from './grade';
 import { renderComparison, renderScores, sameSetup, trialGraded, trialPassed, withRerunTrials, type RunSummary, type Setup, type TrialResult } from './report';
 import { callLines, parseTranscript, type Transcript } from './transcript';
-import { buildTrialTree, commitOf, finalDiff, harnessName, nameThatHidesTheCase, openTrialTree, relinkDependenciesAnAgentRemoved, ROOT, type TrialTree } from './trial-tree';
+import { buildTrialTree, commitOf, finalDiff, gradingVersion, harnessName, nameThatHidesTheCase, openTrialTree, relinkDependenciesAnAgentRemoved, ROOT, writeSystemPrompt, type TrialTree } from './trial-tree';
 
 const RUNS_DIRECTORY = join(ROOT, '.harness-eval');
 const TREES_DIRECTORY = join(tmpdir(), 't3code');
-const SYSTEM_PROMPT = join(__dirname, 'system-prompt.md');
 const DEFAULT_TIMEOUT_MINUTES = 15;
 
 const USAGE = `Usage: bun scripts/harness-eval/run.ts [case...] [options]
@@ -109,6 +108,7 @@ const askTheAgent = Effect.fnUntraced(function* ({ evalCase, trial }: Trial, opt
   const settings = caseFile(evalCase, 'settings.json');
   const directory = treeDirectory({ evalCase, trial }, options.label);
   const tree = yield* attempt(() => buildTrialTree(directory, evalCase, options.harness));
+  if ((yield* attempt(() => harnessName(options.harness))) !== options.setup.harness) return yield* new ScriptError({ message: 'the harness files changed after this run started: run this case again' });
   const transcript = yield* runClaude({
     prompt: evalCase.prompt,
     cwd: tree.work,
@@ -117,7 +117,7 @@ const askTheAgent = Effect.fnUntraced(function* ({ evalCase, trial }: Trial, opt
     timeoutMinutes: evalCase.timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES,
     model: options.model,
     effort: options.effort ?? null,
-    systemPromptFile: caseFile(evalCase, 'system-prompt.md') ?? SYSTEM_PROMPT,
+    systemPromptFile: caseFile(evalCase, 'system-prompt.md') ?? (yield* attempt(() => writeSystemPrompt(directory, options.harness))),
     extraArgs: settings === null ? [] : ['--settings', settings],
   });
   const diff = yield* attempt(() => finalDiff(tree));
@@ -153,15 +153,36 @@ const selfTest = Effect.fnUntraced(function* (evalCase: EvalCase, options: Optio
   return verdicts.every(Boolean);
 });
 
+const recordedResult = (trial: Trial, label: string): TrialResult | null => {
+  const path = join(resultsDirectory(trial, label), 'result.json');
+  return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as TrialResult) : null;
+};
+
 const reopenTrial = (trial: Trial, options: Options) =>
   attempt(() => {
+    const earlier = recordedResult(trial, options.label);
+    if (earlier === null || !sameSetup(earlier, options.setup)) throw new Error(`another harness, model or effort than ${options.label}'s summary made this trial`);
     const directory = treeDirectory(trial, options.label);
     const diff = readFileSync(join(resultsDirectory(trial, options.label), 'diff.patch'), 'utf8');
     return { tree: openTrialTree(directory, trial.evalCase), transcript: parseTranscript(readFileSync(transcriptPath(directory), 'utf8')), diff };
   });
 
+const trialThatNeverRan = ({ evalCase, trial }: Trial, setup: Setup, failure: string): TrialResult => ({
+  caseId: evalCase.id,
+  failureClass: evalCase.failureClass,
+  trial,
+  checks: [],
+  failure,
+  changedFiles: false,
+  minutes: 0,
+  turns: 0,
+  costUsd: 0,
+  setup,
+});
+
 const runTrial = Effect.fnUntraced(function* (trial: Trial, options: Options) {
   const startedAt = Date.now();
+  const gradedWith = yield* attempt(() => gradingVersion(trial.evalCase, options.judge));
   const { tree, transcript, diff } = yield* options.regrade ? reopenTrial(trial, options) : askTheAgent(trial, options);
   const minutes = (Date.now() - startedAt) / 60_000;
   yield* attempt(() => relinkDependenciesAnAgentRemoved(tree.work));
@@ -177,6 +198,7 @@ const runTrial = Effect.fnUntraced(function* (trial: Trial, options: Options) {
     turns: transcript.turns,
     costUsd: transcript.costUsd,
     setup: options.setup,
+    gradedWith,
   };
   yield* attempt(() => writeFileSync(join(resultsDirectory(trial, options.label), 'result.json'), JSON.stringify(result, null, 2)));
   if (!options.keep && !options.regrade) yield* attempt(() => rmSync(tree.directory, { recursive: true, force: true }));
@@ -184,11 +206,10 @@ const runTrial = Effect.fnUntraced(function* (trial: Trial, options: Options) {
   return result;
 });
 
-const gradedBefore = (trial: Trial, { label, setup }: Options) =>
+const gradedBefore = (trial: Trial, { label, setup, judge }: Options) =>
   attempt((): TrialResult | null => {
-    const path = join(resultsDirectory(trial, label), 'result.json');
-    if (!existsSync(path)) return null;
-    const result = JSON.parse(readFileSync(path, 'utf8')) as TrialResult;
+    const result = recordedResult(trial, label);
+    if (result === null || result.gradedWith !== gradingVersion(trial.evalCase, judge)) return null;
     return trialGraded(result) && sameSetup(result, setup) ? result : null;
   });
 
@@ -225,12 +246,13 @@ const main = Effect.gen(function* () {
         Effect.catch((error: { message: string }) =>
           Effect.sync((): TrialResult[] => {
             console.error(`${trial.evalCase.id} #${trial.trial} did not run: ${error.message}`);
-            return [];
+            return [trialThatNeverRan(trial, setup, error.message)];
           }),
         ),
       ),
     { concurrency },
   );
+  if (!finished.flat().some(trialGraded)) return yield* new ScriptError({ message: `No trial was graded, so ${options.label} keeps its earlier scores` });
   const earlier = existsSync(summaryPath(options.label)) ? (yield* readSummary(options.label)).trials : [];
   const caseIds = cases.map(({ id }) => id);
   const summary: RunSummary = { label: options.label, ...setup, trials: withRerunTrials(earlier, { setup, caseIds, trials: finished.flat() }) };

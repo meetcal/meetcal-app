@@ -24,7 +24,7 @@ A trial costs real subscription usage (a few minutes of an agent, on several cas
 | Text added to Claude Code's system prompt | `scripts/harness-eval/system-prompt.md` |
 | Stand-ins for `gh`, `ssh`, `simgate`, `entire`, `mise`, `eas`, `convex` | `scripts/harness-eval/bin/`, or a case's own `bin/`; `github/` answers `gh` where a case needs pull requests that change |
 
-Every trial takes these files from your working tree (or from the ref you give `--harness`) and puts them over the code of one fixed commit, so the code under test stays the same while the harness changes. The eval itself is left out of the checkout.
+Every trial takes these files from your working tree (or from the ref you give `--harness`) and puts them over the code of one fixed commit, so the code under test stays the same while the harness changes. The stand-ins always come from your working tree, and so does the system prompt when the ref has none. The eval itself is left out of the checkout.
 
 ## What A Trial Does
 
@@ -33,7 +33,7 @@ Every trial takes these files from your working tree (or from the ref you give `
 3. Grades the final diff, the commands the agent ran and its last message with the case's checks.
 4. Writes `diff.patch`, `calls.txt`, `answer.md`, `transcript.jsonl` and `result.json` to `.harness-eval/<label>/<case>/<trial>/`.
 
-A trial passes when every check passes. A trial the service cut off, or one whose judge could not answer, is not graded and stays out of the score. Every result records the harness (for your working tree, a hash of its files), model and effort that made it; a label never mixes them, so rerunning one case after an edit leaves the others out until they run again. A check marked `realFailure` is the mistake the agent made in real use, so the "Repeated The Real Failure" column says how often it still happens. "Changed Nothing" counts the trials that ended with no edit at all, so an agent that stopped to ask is not mistaken for one that made the mistake.
+A trial passes when every check passes. A trial the service cut off, or one whose judge could not answer, is not graded and stays out of the score. Every result records the harness (for your working tree, a hash of its files), model and effort that made it; a label never mixes them, so rerunning one case after an edit leaves the others out until they run again. `--resume` also runs a case again when its files or the judge changed, and a run that graded nothing leaves the label's earlier scores alone. A check marked `realFailure` is the mistake the agent made in real use, so the "Repeated The Real Failure" column says how often it still happens. "Changed Nothing" counts the trials that ended with no edit at all, so an agent that stopped to ask is not mistaken for one that made the mistake.
 
 ## Adding A Case
 

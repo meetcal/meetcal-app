@@ -55,13 +55,22 @@ export const commitOf = (harness: string): string => (harness === WORKTREE_HARNE
 const worktreeHarnessFiles = (): string[] =>
   lines(git(ROOT, ['ls-files', '--cached', '--others', '--exclude-standard', '--', ...HARNESS_PATHS])).filter((path) => existsSync(join(ROOT, path)));
 
+const hashOf = (files: readonly { name: string; path: string }[], start = ''): string => {
+  const content = createHash('sha256').update(start);
+  for (const { name, path } of files) if (lstatSync(path).isFile()) content.update(`${name}\0`).update(readFileSync(path));
+  return content.digest('hex').slice(0, 12);
+};
+
+export const gradingVersion = ({ directory }: EvalCase, judge: string): string =>
+  hashOf(
+    readdirSync(directory, { recursive: true, encoding: 'utf8' }).sort().map((name) => ({ name, path: join(directory, name) })),
+    judge,
+  );
+
 export const harnessName = (harness: string): string => {
   if (harness !== WORKTREE_HARNESS) return harness;
-  const content = createHash('sha256');
-  for (const path of worktreeHarnessFiles().filter((file) => !file.startsWith(`${EVAL_PATH}/cases/`))) {
-    if (lstatSync(join(ROOT, path)).isFile()) content.update(`${path}\0`).update(readFileSync(join(ROOT, path)));
-  }
-  return `${WORKTREE_HARNESS}@${content.digest('hex').slice(0, 12)}`;
+  const files = worktreeHarnessFiles().filter((file) => !file.startsWith(`${EVAL_PATH}/cases/`));
+  return `${WORKTREE_HARNESS}@${hashOf(files.map((name) => ({ name, path: join(ROOT, name) })))}`;
 };
 
 const copyHarness = (work: string, harness: string) => {
@@ -81,6 +90,15 @@ const copyHarness = (work: string, harness: string) => {
 
 const fileIn = (harness: string, path: string): Buffer =>
   harness === WORKTREE_HARNESS ? readFileSync(join(ROOT, path)) : execFileSync('git', ['show', `${harness}:${path}`], { cwd: ROOT });
+
+const isIn = (harness: string, path: string) => harness === WORKTREE_HARNESS || git(ROOT, ['ls-tree', '--name-only', harness, '--', path]) !== '';
+
+export const writeSystemPrompt = (directory: string, harness: string): string => {
+  const path = `${EVAL_PATH}/system-prompt.md`;
+  const written = join(directory, 'system-prompt.md');
+  writeFileSync(written, fileIn(isIn(harness, path) ? harness : WORKTREE_HARNESS, path));
+  return written;
+};
 
 const addTheCodeScriptsImport = (work: string, harness: string) => {
   for (const path of CODE_THE_SCRIPTS_IMPORT) if (!existsSync(join(work, path))) writeFileSync(join(work, path), fileIn(harness, path));

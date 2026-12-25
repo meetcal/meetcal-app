@@ -12,6 +12,7 @@ export type TrialResult = {
   turns: number;
   costUsd: number;
   setup?: Setup;
+  gradedWith?: string;
 };
 export type RunSummary = Setup & { label: string; trials: TrialResult[] };
 

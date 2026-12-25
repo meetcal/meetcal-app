@@ -7,6 +7,7 @@ import { ThemedView } from "@/components/ui/ThemedView";
 import { GenericFilterModal } from "@/components/ui/filters";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useLoadFailure } from "@/hooks/useLoadFailure";
+import { loadFailureCopy } from "@/lib/load-failure";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import {
   EMPTY_QUALIFYING_TOTALS,
@@ -79,7 +80,8 @@ function WidgetSettingsContent() {
   const colors = useAppColors();
   const insets = useSafeAreaInsets();
   const [settings, setSettings] = useState<WidgetSettings>(defaultWidgetSettings);
-  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [settingsLoad, setSettingsLoad] = useState<"loading" | "loaded" | "failed">("loading");
+  const settingsLoaded = settingsLoad === "loaded";
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [isSaving, setIsSaving] = useState(false);
   const lastCommittedSignature = useRef<string | null>(null);
@@ -118,21 +120,22 @@ function WidgetSettingsContent() {
   });
 
   useEffect(() => {
+    if (settingsLoad !== "loading") return;
     let isCancelled = false;
     loadWidgetSettings()
       .then((stored) => {
-        if (!isCancelled) setSettings(stored);
+        if (isCancelled) return;
+        setSettings(stored);
+        setSettingsLoad("loaded");
       })
-      .catch(() => {
-        if (!isCancelled) setSettings(defaultWidgetSettings);
-      })
-      .finally(() => {
-        if (!isCancelled) setSettingsLoaded(true);
+      .catch((loadError) => {
+        console.error("Failed to load widget settings", loadError);
+        if (!isCancelled) setSettingsLoad("failed");
       });
     return () => {
       isCancelled = true;
     };
-  }, []);
+  }, [settingsLoad]);
 
   useEffect(() => {
     if (!settingsLoaded) return;
@@ -149,8 +152,11 @@ function WidgetSettingsContent() {
 
   const loading = totalsLoading || standardsLoading || rankingsLoading;
   const error = totalsError || standardsError || rankingsError;
-  const failure = useLoadFailure("widget data", error);
+  const dataFailure = useLoadFailure("widget data", error);
+  const failure = settingsLoad === "failed" ? loadFailureCopy("widget settings", false) : dataFailure;
+  const isLoadingAnything = loading || settingsLoad === "loading";
   const retryFailed = () => {
+    if (settingsLoad === "failed") setSettingsLoad("loading");
     if (totalsError) void refreshTotals();
     if (standardsError) void refreshStandards();
     if (rankingsError) void refreshRankings();
@@ -274,7 +280,7 @@ function WidgetSettingsContent() {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {loading && (
+        {isLoadingAnything && (
           <View style={[styles.statusRow, { backgroundColor: colors.card }]}>
             <ActivityIndicator color={colors.link} />
             <ThemedText style={[styles.statusText, { color: colors.secondaryText }]}>
@@ -283,7 +289,7 @@ function WidgetSettingsContent() {
           </View>
         )}
 
-        {failure && (
+        {failure && !isLoadingAnything && (
           <View style={[styles.card, { backgroundColor: colors.card }]}>
             <EmptyState
               title={failure.title}
@@ -295,50 +301,54 @@ function WidgetSettingsContent() {
           </View>
         )}
 
-        <View style={[styles.card, { backgroundColor: colors.card }]}>
-          <WidgetSettingsRow
-            title="Qualifying Totals"
-            subtitle={qualifyingTotals.subtitle}
-            onPress={() => setActiveModal("qualifyingTotals")}
-          />
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          <WidgetSettingsRow
-            title="A/B Standards"
-            subtitle={standards.subtitle}
-            onPress={() => setActiveModal("standards")}
-          />
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          <WidgetSettingsRow
-            title="International Rankings"
-            subtitle={rankings.subtitle || "Choose rankings filters"}
-            onPress={() => setActiveModal("intlRankings")}
-          />
-        </View>
-
-        <Pressable
-          disabled={updateDisabled}
-          style={({ pressed }) => [
-            styles.saveButton,
-            { backgroundColor: colors.link },
-            updateDisabled && styles.disabled,
-            pressed && !updateDisabled && { opacity: 0.85 },
-          ]}
-          onPress={() =>
-            void commitWidgets(settings, {
-              interactive: true,
-              announceSuccess: true,
-            })
-          }
-        >
-          {isSaving ? (
-            <ActivityIndicator color={Palette.white} />
-          ) : (
-            <View style={styles.saveButtonContent}>
-              <IconSymbol name="arrow.clockwise" size={18} color={Palette.white} />
-              <ThemedText style={styles.saveButtonText}>Update Widgets</ThemedText>
+        {settingsLoaded && (
+          <>
+            <View style={[styles.card, { backgroundColor: colors.card }]}>
+              <WidgetSettingsRow
+                title="Qualifying Totals"
+                subtitle={qualifyingTotals.subtitle}
+                onPress={() => setActiveModal("qualifyingTotals")}
+              />
+              <View style={[styles.divider, { backgroundColor: colors.border }]} />
+              <WidgetSettingsRow
+                title="A/B Standards"
+                subtitle={standards.subtitle}
+                onPress={() => setActiveModal("standards")}
+              />
+              <View style={[styles.divider, { backgroundColor: colors.border }]} />
+              <WidgetSettingsRow
+                title="International Rankings"
+                subtitle={rankings.subtitle || "Choose rankings filters"}
+                onPress={() => setActiveModal("intlRankings")}
+              />
             </View>
-          )}
-        </Pressable>
+
+            <Pressable
+              disabled={updateDisabled}
+              style={({ pressed }) => [
+                styles.saveButton,
+                { backgroundColor: colors.link },
+                updateDisabled && styles.disabled,
+                pressed && !updateDisabled && { opacity: 0.85 },
+              ]}
+              onPress={() =>
+                void commitWidgets(settings, {
+                  interactive: true,
+                  announceSuccess: true,
+                })
+              }
+            >
+              {isSaving ? (
+                <ActivityIndicator color={Palette.white} />
+              ) : (
+                <View style={styles.saveButtonContent}>
+                  <IconSymbol name="arrow.clockwise" size={18} color={Palette.white} />
+                  <ThemedText style={styles.saveButtonText}>Update Widgets</ThemedText>
+                </View>
+              )}
+            </Pressable>
+          </>
+        )}
       </ScrollView>
 
       <GenericFilterModal

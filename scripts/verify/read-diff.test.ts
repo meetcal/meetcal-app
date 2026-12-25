@@ -1,0 +1,20 @@
+import { APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI } from '../check/plan';
+import { testsThatReadAsText } from './read-diff';
+
+describe('testsThatReadAsText', () => {
+  it.each([
+    ['cli/src/commands/qualify.rs', 'convex-tests/cli-qualify-classes.test.ts'],
+    ['web/src/utils/api/meet_submissions.rs', 'src/lib/meet-submission.test.ts'],
+    ['plugins/ios-app-intents/Entities.swift', 'src/lib/premium-surfaces.test.ts'],
+  ])('finds the test that reads %s, though it never spells the whole path', (path, test) => {
+    expect(testsThatReadAsText([path])).toContain(test);
+  });
+
+  it('finds a test for every website and CLI file the app tests read', () => {
+    expect(APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI.filter((path) => testsThatReadAsText([path]).length === 0)).toEqual([]);
+  });
+
+  it('leaves a file that tests import to Jest', () => {
+    expect(testsThatReadAsText(['src/lib/meet-submission.ts', 'knip.json'])).toEqual([]);
+  });
+});

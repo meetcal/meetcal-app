@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 
 import { diffLines, type DiffLine, type DiffLines } from './diff-lines';
 
@@ -30,4 +31,13 @@ export const whatWasChecked = (): string => {
   const commit = git('rev-parse', '--short', 'HEAD').trim();
   const uncommitted = git('status', '--porcelain', '-z', '--no-renames').split('\0').filter(Boolean).length;
   return uncommitted === 0 ? `Checked commit ${commit}.` : `Checked ${commit} with ${uncommitted} uncommitted files: commit them and run again before you push.`;
+};
+
+const READ_AS_TEXT = /\.(?:rs|swift|kt)$|^(?:web|cli)\/.*\.json$/;
+
+export const testsThatReadAsText = (paths: readonly string[]): string[] => {
+  const names = new Set(paths.filter((path) => READ_AS_TEXT.test(path)).map((path) => basename(path)));
+  return [...names].flatMap((name) =>
+    spawnSync('git', ['grep', '-lwF', '--untracked', '-e', name, '--', '*.test.ts', '*.test.tsx'], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean),
+  );
 };

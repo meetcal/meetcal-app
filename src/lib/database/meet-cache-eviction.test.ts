@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { prefetchCriticalMeetData, prefetchMeetData } from "@/lib/database/meet-manager";
-import { touchMeetAccess } from "@/lib/database/meet-cache-eviction";
+import { cleanupOldMeetData, touchMeetAccess } from "@/lib/database/meet-cache-eviction";
 import type { Schedule } from "@/types/schedule";
 
 jest.mock("@react-native-async-storage/async-storage", () => ({
@@ -503,5 +503,25 @@ describe("eviction during a full prefetch", () => {
     await expect(download).resolves.toBeUndefined();
     expect(mockClearMeetData.mock.calls.map(([name]) => name)).not.toContain("D");
     expect(JSON.parse(store.get(MEET_CACHE_KEY) ?? "{}").meets.D).toBeDefined();
+  });
+
+  it("evicts the meets it can when one cannot be cleared, and never rejects", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const meets = Object.fromEntries(["F", "E", "D", "C", "B", "A"].map((meet, age) => [meet, { lastAccessed: 100 - age, size: 0 }]));
+    const store = useBackedStorage({ [MEET_CACHE_KEY]: JSON.stringify({ totalSize: 0, meets }) });
+    mockClearMeetData.mockRejectedValueOnce(new Error("disk"));
+    await expect(cleanupOldMeetData()).resolves.toBeUndefined();
+    expect(Object.keys(JSON.parse(store.get(MEET_CACHE_KEY) ?? "{}").meets)).toEqual(["F", "E", "D", "C"]);
+    warn.mockRestore();
+  });
+
+  it("does not forget the other meets when the list of them cannot be read", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const stored = JSON.stringify({ totalSize: 0, meets: { A: { lastAccessed: 1, size: 0 } } });
+    const store = useBackedStorage({ [MEET_CACHE_KEY]: stored });
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error("disk"));
+    await touchMeetAccess("B" as any);
+    expect(store.get(MEET_CACHE_KEY)).toBe(stored);
+    error.mockRestore();
   });
 });

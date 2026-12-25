@@ -1,6 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { showToast } from "@/components/ui/Toast";
+
 export const STARRED_CLUBS_KEY = "starredClubs";
 
 export function parseStarredClubs(stored: string | null): string[] {
@@ -67,6 +69,11 @@ export function useStarredClubs() {
       if (mountedRef.current) setStarredClubs(merged);
     } catch (error) {
       console.error("Error loading starred clubs:", error);
+      if (pendingRef.current.size === 0) return;
+      pendingRef.current = new Map();
+      starredRef.current = [];
+      if (mountedRef.current) setStarredClubs([]);
+      showToast({ type: "error", message: "Couldn't save your starred clubs. Please try again." });
     } finally {
       loadingRef.current = false;
     }

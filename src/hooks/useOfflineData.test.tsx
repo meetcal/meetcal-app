@@ -158,6 +158,18 @@ describe("useOfflineData download statuses", () => {
     act(() => tree.unmount());
   });
 
+  it("does not show a download as missing when its copy cannot be read", async () => {
+    const getItem = jest.mocked(AsyncStorage.getItem);
+    const read = getItem.getMockImplementation();
+    getItem.mockImplementation(async () => {
+      throw new Error("I/O error");
+    });
+    const tree = await mount();
+    expect(captured!.statusesLoad).toBe("failed");
+    getItem.mockImplementation(read);
+    act(() => tree.unmount());
+  });
+
   it("refreshes what is downloaded when it runs, not when its confirmation opened", async () => {
     const tree = await mount();
     act(() => captured!.confirmRefreshAll());

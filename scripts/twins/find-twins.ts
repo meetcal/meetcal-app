@@ -57,7 +57,7 @@ const comparedPart = (body: ts.ConciseBody): ts.Node => {
 const isPropertyName = (node: ts.Identifier) => {
   const { parent } = node;
   if (ts.isBindingElement(parent)) return parent.propertyName === node;
-  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent)) && parent.name === node;
+  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isJsxAttribute(parent)) && parent.name === node;
 };
 
 const isShorthand = (node: ts.Identifier) => {
@@ -68,13 +68,26 @@ const isShorthand = (node: ts.Identifier) => {
 
 const isLiteral = (node: ts.Expression) => ts.isLiteralExpression(node) || (ts.isPrefixUnaryExpression(node) && ts.isLiteralExpression(node.operand));
 
+const withoutTypes = (node: ts.Node, file: ts.SourceFile): string => {
+  if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return '';
+  const children = node.getChildren(file);
+  return children.length === 0 ? node.getText(file) : children.map((child) => withoutTypes(child, file)).join(' ');
+};
+
+const valueOf = (node: ts.Expression): ts.Expression => (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node) ? valueOf(node.expression) : node);
+
+const meaningOf = (name: string, initializer: ts.Expression, file: ts.SourceFile): string => {
+  const value = valueOf(initializer);
+  return isLiteral(value) || isFunctionNode(value) ? value.getText(file) : `${name}=${withoutTypes(value, file)}`;
+};
+
 const fileLevelMeanings = (file: ts.SourceFile): Map<string, string> => {
   const meanings = new Map<string, string>();
   for (const statement of file.statements) {
     if (ts.isFunctionDeclaration(statement) && statement.name) meanings.set(statement.name.text, statement.getText(file));
     if (!ts.isVariableStatement(statement)) continue;
     for (const { name, initializer } of statement.declarationList.declarations) {
-      if (ts.isIdentifier(name) && initializer && (isLiteral(initializer) || isFunctionNode(initializer))) meanings.set(name.text, initializer.getText(file));
+      if (ts.isIdentifier(name) && initializer) meanings.set(name.text, meaningOf(name.text, initializer, file));
     }
   }
   return meanings;

@@ -2,6 +2,7 @@ import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import WidgetSettingsScreen from "@/app/schedule-toolbar/widget-settings";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { showToast } from "@/components/ui/Toast";
 import {
   defaultWidgetSettings,
@@ -52,6 +53,7 @@ const mockLoaded: Record<string, ResourceState> = {
 };
 
 let mockResources: Record<string, ResourceState> = mockLoaded;
+const mockRefresh = jest.fn();
 let mockGateProps: { from?: string; feature?: string } | null = null;
 let mockModals: { onApplyFilters: (filters: Record<string, string>) => void }[] = [];
 
@@ -76,8 +78,10 @@ jest.mock("@/components/ui/SubscriptionGate", () => ({
   },
 }));
 jest.mock("@/hooks/useMutableResource", () => ({
-  useMutableResource: ({ resource }: { resource: { id: string } }) =>
-    mockResources[resource.id],
+  useMutableResource: ({ resource }: { resource: { id: string } }) => ({
+    ...mockResources[resource.id],
+    refresh: () => mockRefresh(resource.id),
+  }),
 }));
 jest.mock("@/lib/database/fetch-qualifying-totals", () => ({
   qualifyingTotalsResource: { id: "totals" },
@@ -132,6 +136,12 @@ function updateButton(tree: ReactTestRenderer) {
   );
 }
 
+async function pressRetry(tree: ReactTestRenderer) {
+  const { actionLabel, onActionPress } = tree.root.findByType(EmptyState).props;
+  expect(actionLabel).toBe("Retry");
+  await act(async () => onActionPress());
+}
+
 async function applyQualifyingTotals(filters: Record<string, string>) {
   await act(async () => {
     itemAt(mockModals, -3).onApplyFilters(filters);
@@ -182,6 +192,24 @@ describe("when the widget data failed to load", () => {
     act(() => tree.unmount());
   });
 
+  it("offers Retry, which reads only what failed", async () => {
+    const tree = await render();
+    await pressRetry(tree);
+    expect(mockRefresh.mock.calls).toEqual([["totals"]]);
+    act(() => tree.unmount());
+  });
+
+  it("shows only the loading row while a retry runs", async () => {
+    mockResources = {
+      ...mockLoaded,
+      totals: { data: {}, isInitialLoading: true, error: "TypeError: Network request failed" },
+    };
+    const tree = await render();
+    expect(JSON.stringify(tree.toJSON())).toContain("Loading widget data");
+    expect(tree.root.findAllByType(EmptyState)).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
   it("saves applied filters without blanking the widgets, and says why", async () => {
     const tree = await render();
     await applyQualifyingTotals({ event: "Nationals", gender: "Women", ageGroup: "Junior" });
@@ -198,6 +226,24 @@ describe("when the widget data failed to load", () => {
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: "success" }));
     act(() => tree.unmount());
   });
+});
+
+it("never writes over the stored choices while they cannot be read, and loads them on Retry", async () => {
+  const error = jest.spyOn(console, "error").mockImplementation(() => {});
+  const { loadWidgetSettings } = jest.requireMock("@/utils/dataWidgets");
+  loadWidgetSettings.mockRejectedValueOnce(new Error("disk"));
+  const tree = await render();
+  expect(saveWidgetSettings).not.toHaveBeenCalled();
+  expect(syncDataWidgets).not.toHaveBeenCalled();
+  const text = JSON.stringify(tree.toJSON());
+  expect(text).toContain("widget settings");
+  expect(text).not.toContain("Update Widgets");
+
+  await pressRetry(tree);
+  expect(tree.root.findAllByType(EmptyState)).toHaveLength(0);
+  expect(saveWidgetSettings).toHaveBeenCalledWith(storedSettings);
+  act(() => tree.unmount());
+  error.mockRestore();
 });
 
 it("does not write widgets from data that is still loading", async () => {
