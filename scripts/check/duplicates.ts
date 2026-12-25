@@ -21,7 +21,7 @@ const JSCPD = resolve(__dirname, '..', '..', 'node_modules', '.bin', 'jscpd');
 
 export const DUPLICATE_SCOPE_FILES: Readonly<Record<DuplicateScope, ScopeFiles>> = {
   source: {
-    reads: ['src/**', 'convex/**', 'web/src/**', 'cli/src/**'],
+    reads: ['src/**', 'convex/**', 'web/src/**', 'cli/src/**', 'crates/meetcal-wire/src/**'],
     skips: ['**/*.test.ts', '**/*.test.tsx', '**/test-support/**', '**/tests/**', 'convex/_generated/**'],
   },
   native: {

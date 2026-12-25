@@ -2,7 +2,7 @@ name: Dependency Audit
 
 on:
   pull_request:
-    paths: ["web/Cargo.toml", "web/Cargo.lock", "web/mise.toml", "web/package.json", "web/package-lock.json", "cli/Cargo.toml", "cli/Cargo.lock", "cli/mise.toml", ".github/workflows/dependency-audit.yml"]
+    paths: ["crates/meetcal-wire/Cargo.toml", "crates/meetcal-wire/Cargo.lock", "crates/meetcal-wire/mise.toml", "web/Cargo.toml", "web/Cargo.lock", "web/mise.toml", "web/package.json", "web/package-lock.json", "cli/Cargo.toml", "cli/Cargo.lock", "cli/mise.toml", ".github/workflows/dependency-audit.yml"]
   schedule:
     - cron: "23 7 * * *"
   workflow_dispatch:
@@ -24,18 +24,27 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: Shared crate Rust audit
+            folder: crates/meetcal-wire
+            labels: web,cli
+            manifests: Cargo.toml Cargo.lock mise.toml
+            language: rust
+            command: cargo audit --deny unsound --deny yanked
           - name: Website Rust audit
             folder: web
+            labels: web
             manifests: Cargo.toml Cargo.lock mise.toml
             language: rust
             command: cargo audit
           - name: Website JavaScript audit
             folder: web
+            labels: web
             manifests: package.json package-lock.json
             language: javascript
             command: npm audit --audit-level=high
           - name: CLI Rust audit
             folder: cli
+            labels: cli
             manifests: Cargo.toml Cargo.lock mise.toml
             language: rust
             command: cargo audit --deny unsound --deny yanked
@@ -51,7 +60,7 @@ jobs:
       - name: Check whether the pull request changes these dependencies
         id: scope
         run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- ${{ matrix.manifests }} ../.github/workflows/dependency-audit.yml; then
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- ${{ matrix.manifests }} ":(top).github/workflows/dependency-audit.yml"; then
             echo "Unchanged here; the daily run audits them."
           else
             echo "audit=true" >> "$GITHUB_OUTPUT"
@@ -85,7 +94,7 @@ jobs:
           OUTCOME: ${{ job.status }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          open_issue=$(gh issue list --state open --label ${{ matrix.folder }} --limit 200 --json number,title --jq 'map(select(.title == env.TITLE))[0].number // empty')
+          open_issue=$(gh issue list --state open --label ${{ matrix.labels }} --limit 200 --json number,title --jq 'map(select(.title == env.TITLE))[0].number // empty')
           if [ "$OUTCOME" = success ]; then
             if [ -n "$open_issue" ]; then gh issue close "$open_issue" --comment "The audit passes again: $RUN_URL"; fi
             exit 0
@@ -98,5 +107,5 @@ jobs:
           if [ -n "$open_issue" ]; then
             gh issue edit "$open_issue" --body-file "$RUNNER_TEMP/issue.md"
           else
-            gh issue create --title "$TITLE" --label ${{ matrix.folder }} --body-file "$RUNNER_TEMP/issue.md"
+            gh issue create --title "$TITLE" --label ${{ matrix.labels }} --body-file "$RUNNER_TEMP/issue.md"
           fi

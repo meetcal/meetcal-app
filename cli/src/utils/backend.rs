@@ -1,7 +1,11 @@
 use std::sync::OnceLock;
 
 use anyhow::{Context, Result, anyhow};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+pub use meetcal_wire::envelope::NoArgs;
+use meetcal_wire::envelope::{AnswerText, Request, TAG_ARGUMENT, TextAnswer, read_value};
+use meetcal_wire::query::Body;
+pub use meetcal_wire::query::{PremiumAction, Query};
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::utils::access::{self, Access, HeldPass, Refusal};
@@ -13,14 +17,13 @@ mod catalog;
 mod pages;
 mod wire;
 
-use catalog::Body;
-pub use catalog::{PremiumAction, Query, functions, queries};
+pub(crate) use catalog::{POLL_DEVICE_LOGIN, REVOKE_TOKEN, START_DEVICE_LOGIN};
+pub use catalog::{actions, queries};
 pub(crate) use pages::{
     CONCURRENT_READS, Page, PagesRead, collect_pages_within, in_order, query_each, unfinished,
 };
-pub use wire::NoArgs;
-pub(crate) use wire::{FunctionError, whole_number};
-use wire::{QueryRequest, QueryResponse, answer_value, read_answer, read_function_value};
+pub(crate) use wire::FunctionError;
+use wire::{FunctionAnswer, answer_value, read_function_value};
 
 pub(crate) const CONVEX_URL: &str = "https://disciplined-hare-790.convex.cloud";
 
@@ -75,7 +78,7 @@ impl Endpoint {
     }
 }
 
-pub(crate) async fn query<T, A>(query: Query, args: &A) -> Result<T>
+pub(crate) async fn query<T, A>(query: Query<T>, args: &A) -> Result<T>
 where
     T: DeserializeOwned,
     A: Serialize + ?Sized,
@@ -83,7 +86,12 @@ where
     query_from(&convex_url(), default_access(), query, args).await
 }
 
-pub async fn query_from<T, A>(base_url: &str, access: &Access, query: Query, args: &A) -> Result<T>
+pub async fn query_from<T, A>(
+    base_url: &str,
+    access: &Access,
+    query: Query<T>,
+    args: &A,
+) -> Result<T>
 where
     T: DeserializeOwned,
     A: Serialize + ?Sized,
@@ -140,14 +148,14 @@ where
             .await?
         }
     };
-    match query.body {
-        Body::Revalidated => {
-            let text = revalidated_text(function, answer, kept, shelved.as_ref())?;
-            serde_json::from_str(&text)
-                .with_context(|| format!("Unexpected answer from MeetCal query {function}"))
+    let value = answer_value(function, answer)?;
+    let read = match query.body {
+        Body::Value => read_value(value),
+        Body::JsonText | Body::Revalidated => {
+            serde_json::from_str(&answer_text(function, value, kept, shelved.as_ref())?)
         }
-        Body::Value | Body::JsonText => read_answer(query, answer),
-    }
+    };
+    read.with_context(|| format!("Unexpected answer from MeetCal query {function}"))
 }
 
 struct Shelved<'a> {
@@ -169,45 +177,37 @@ impl Shelved<'_> {
 fn with_tag(args: &Value, etag: Option<&str>) -> Value {
     let mut args = args.clone();
     if let (Some(etag), Some(fields)) = (etag, args.as_object_mut()) {
-        fields.insert(cache::TAG_ARGUMENT.to_owned(), Value::from(etag));
+        fields.insert(TAG_ARGUMENT.to_owned(), Value::from(etag));
     }
     args
 }
 
-#[derive(Deserialize)]
-struct RevalidatedAnswer {
-    #[serde(default)]
-    etag: Option<String>,
-    #[serde(default)]
-    json: Option<String>,
-}
-
-fn revalidated_text(
+fn answer_text(
     function: &str,
-    answer: QueryResponse,
+    value: Value,
     kept: Option<TaggedAnswer>,
     shelved: Option<&Shelved>,
 ) -> Result<String> {
-    let value = answer_value(function, answer)?;
-    let answer: RevalidatedAnswer = serde_json::from_value(value)
+    let answer: TextAnswer = serde_json::from_value(value)
         .with_context(|| format!("Unexpected answer from MeetCal query {function}"))?;
-    match (answer.json, answer.etag, kept) {
-        (Some(json), Some(etag), _) => {
+    let kept_etag = kept.as_ref().map(|kept| kept.etag.as_str());
+    match (answer.text(kept_etag), kept) {
+        (Some(AnswerText::New { json, etag }), _) => {
+            let Some((etag, shelved)) = etag.zip(shelved) else {
+                return Ok(json);
+            };
             let fresh = TaggedAnswer { etag, json };
-            if let Some(shelved) = shelved {
-                shelved.keep(&fresh);
-            }
+            shelved.keep(&fresh);
             Ok(fresh.json)
         }
-        (Some(json), None, _) => Ok(json),
-        (None, Some(etag), Some(kept)) if kept.etag == etag => Ok(kept.json),
-        (None, _, _) => Err(anyhow!(
+        (Some(AnswerText::AsKept), Some(kept)) => Ok(kept.json),
+        (Some(AnswerText::AsKept) | None, _) => Err(anyhow!(
             "MeetCal query {function} answered without its body"
         )),
     }
 }
 
-pub(crate) async fn premium_action<T, A>(action: PremiumAction, args: &A) -> Result<T>
+pub(crate) async fn premium_action<T, A>(action: PremiumAction<T>, args: &A) -> Result<T>
 where
     T: DeserializeOwned,
     A: Serialize + ?Sized,
@@ -218,7 +218,7 @@ where
 pub async fn premium_action_from<T, A>(
     base_url: &str,
     access: &Access,
-    action: PremiumAction,
+    action: PremiumAction<T>,
     args: &A,
 ) -> Result<T>
 where
@@ -258,7 +258,7 @@ async fn premium_answer(
     args: &Value,
     sending: Sending,
     held: HeldPass,
-) -> Result<QueryResponse> {
+) -> Result<FunctionAnswer> {
     if access.requires_pass()
         && let Err(reason) = &held.pass
     {
@@ -274,7 +274,7 @@ async fn premium_answer(
         sending,
     )
     .await?;
-    if !access::is_pass_refusal(answer.function_error_status()) {
+    if !access::is_pass_refusal(answer.status()) {
         return Ok(answer);
     }
     if let Refusal::Fail(message) = access::on_refusal(&held.pass) {
@@ -294,7 +294,7 @@ async fn premium_answer(
         sending,
     )
     .await?;
-    if access::is_pass_refusal(answer.function_error_status()) {
+    if access::is_pass_refusal(answer.status()) {
         return Err(PassRefused(format!(
             "MeetCal did not accept the access pass for {function}; try again in a minute, or run \
              `meetcal login` again"
@@ -346,18 +346,14 @@ async fn call(
     args: &Value,
     token: Option<&str>,
     sending: Sending,
-) -> Result<QueryResponse> {
+) -> Result<FunctionAnswer> {
     let mut builder = transport::client()?
         .post(format!(
             "{}/{}",
             base_url.trim_end_matches('/'),
             endpoint.path()
         ))
-        .json(&QueryRequest {
-            path: function,
-            args,
-            format: "json",
-        });
+        .json(&Request::new(function, args));
     if let Some(token) = token {
         builder = builder.bearer_auth(token);
     }
@@ -381,11 +377,9 @@ mod tests {
 
     #[tokio::test]
     async fn an_action_that_is_not_on_the_premium_list_is_refused_before_any_request() {
-        let unlisted = PremiumAction {
-            function: "results:other",
-            answer_within: Duration::from_secs(1),
-        };
-        let error = premium_action_from::<serde_json::Value, _>(
+        let unlisted: PremiumAction<Value> =
+            PremiumAction::answering_within("results:other", Duration::from_secs(1));
+        let error = premium_action_from(
             "http://127.0.0.1:1",
             &Access::anonymous(),
             unlisted,
@@ -396,6 +390,16 @@ mod tests {
         assert_eq!(
             error.to_string(),
             "results:other is not on the CLI's list of premium actions"
+        );
+    }
+
+    #[test]
+    fn a_text_answer_without_its_body_is_an_error() {
+        let text = |value| answer_text("test:text", value, None, None);
+        assert_eq!(text(json!({"json": "[1]", "etag": "x"})).unwrap(), "[1]");
+        assert_eq!(
+            text(json!({"etag": "x"})).unwrap_err().to_string(),
+            "MeetCal query test:text answered without its body"
         );
     }
 

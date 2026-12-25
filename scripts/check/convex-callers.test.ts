@@ -92,6 +92,8 @@ describe('isCaller', () => {
     ['src/lib/api/meets-api.test.ts', false],
     ['src/test-support/fresh-answer.ts', false],
     ['web/src/utils/api/tests.rs', false],
+    ['crates/meetcal-wire/src/query.rs', true],
+    ['crates/meetcal-wire/src/testing/fixture.rs', false],
     ['convex-tests/meets.test.ts', false],
   ])('%s: %s', (path, expected) => {
     expect(isCaller(path)).toBe(expected);

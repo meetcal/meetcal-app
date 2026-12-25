@@ -2,14 +2,14 @@ use anyhow::Result;
 use clap::Parser;
 use serde_json::json;
 
-use crate::types::standards::Standards;
 use crate::utils::backend::{queries, query};
 use crate::utils::cell::Cell;
 use crate::utils::filters::{Criterion, gender_as_matched, narrow};
 use crate::utils::format::NO_VALUE;
 use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::stats::Gender;
-use crate::utils::weight_class::sort_by_class;
+use meetcal_wire::answers::Standard;
+use meetcal_wire::weight_class::sort_by_class;
 
 #[derive(Parser)]
 #[command(
@@ -44,14 +44,14 @@ pub async fn run(args: StandardsArgs) -> Result<()> {
         Some(federation) => json!({ "federation": federation }),
         None => json!({}),
     };
-    let standards: Vec<Standards> = query(queries::STANDARDS, &filters).await?;
+    let standards: Vec<Standard> = query(queries::STANDARDS, &filters).await?;
     let matching = narrow("standards", standards, &criteria(&args.age, args.gender))?;
     output::emit(report(&lightest_first(matching)));
 
     Ok(())
 }
 
-pub(crate) fn report(standards: &[Standards]) -> Report {
+pub(crate) fn report(standards: &[Standard]) -> Report {
     let columns = [column("class", "Class"), column("a", "A"), column("b", "B")];
     let level = |total: f64| Cell::if_lifted(total, NO_VALUE);
     let rows = standards.iter().map(|row| {
@@ -64,7 +64,7 @@ pub(crate) fn report(standards: &[Standards]) -> Report {
     Report::single("standards", Rows::new(columns, rows))
 }
 
-fn criteria<'a>(age: &'a str, gender: Gender) -> [Criterion<'a, Standards>; 2] {
+fn criteria<'a>(age: &'a str, gender: Gender) -> [Criterion<'a, Standard>; 2] {
     [
         Criterion {
             option: "--age",
@@ -79,7 +79,7 @@ fn criteria<'a>(age: &'a str, gender: Gender) -> [Criterion<'a, Standards>; 2] {
     ]
 }
 
-fn lightest_first(mut standards: Vec<Standards>) -> Vec<Standards> {
+fn lightest_first(mut standards: Vec<Standard>) -> Vec<Standard> {
     standards.sort_by(|a, b| a.standard_a.total_cmp(&b.standard_a));
     sort_by_class(standards, |row| &row.weight_class)
 }
@@ -88,8 +88,8 @@ fn lightest_first(mut standards: Vec<Standards>) -> Vec<Standards> {
 mod tests {
     use super::*;
 
-    fn standard(class: &str, a: f64, b: f64) -> Standards {
-        Standards {
+    fn standard(class: &str, a: f64, b: f64) -> Standard {
+        Standard {
             weight_class: class.into(),
             standard_a: a,
             standard_b: Some(b),
@@ -111,9 +111,9 @@ mod tests {
         let classes: Vec<String> =
             lightest_first(narrow("standards", standards, &criteria(" u15", Gender::Men)).unwrap())
                 .into_iter()
-                .map(|row| row.weight_class)
+                .map(|row| row.weight_class.to_string())
                 .collect();
-        assert_eq!(classes, ["55kg", "56kg", "60kg", "+94kg", "+95kg", "Open"]);
+        assert_eq!(classes, ["55kg", "56kg", "60kg", "94+kg", "95+kg", "Open"]);
     }
 
     #[test]

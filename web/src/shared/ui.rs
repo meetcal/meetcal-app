@@ -1,8 +1,8 @@
 use super::filters::SortOrder;
-use super::format::reference_value;
-use super::models::{RecordHolder, RecordLifts};
+use super::format::{MONTHS, recorded_or_dash};
 use crate::routes::catalog::{DataPageLink, SearchField};
 use leptos::prelude::*;
+use meetcal_wire::answers::{RecordHolder, RecordLifts};
 use wasm_bindgen::JsCast;
 
 #[component]
@@ -202,16 +202,16 @@ pub(crate) fn DataMetric(label: &'static str, value: String) -> impl IntoView {
 #[component]
 pub(crate) fn RecordLiftCells(lifts: RecordLifts) -> impl IntoView {
     view! {
-        <RecordLift value=reference_value(lifts.snatch_record) holder=lifts.snatch_by />
-        <RecordLift value=reference_value(lifts.cj_record) holder=lifts.cj_by />
-        <RecordLift value=reference_value(lifts.total_record) holder=lifts.total_by />
+        <RecordLift value=recorded_or_dash(lifts.snatch_record) holder=lifts.snatch_by />
+        <RecordLift value=recorded_or_dash(lifts.cj_record) holder=lifts.cj_by />
+        <RecordLift value=recorded_or_dash(lifts.total_record) holder=lifts.total_by />
     }
 }
 
 #[component]
 fn RecordLift(value: String, holder: Option<RecordHolder>) -> impl IntoView {
     let holder = holder.map(|holder| {
-        let detail = holder.detail();
+        let detail = holder.detail(MONTHS);
         view! {
             <span class="record-holder">{holder.name}</span>
             {detail.map(|detail| view! { <span class="record-holder-detail">{detail}</span> })}

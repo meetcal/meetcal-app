@@ -18,6 +18,7 @@ ios/
 .github/
 web/
 cli/
+crates/
 .idea/
 .vscode/
 .claude/

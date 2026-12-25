@@ -2,28 +2,15 @@ use crate::routes::catalog;
 use crate::shared::{
     filter_row::Filter,
     filters::sort_orders,
-    format::WeightClass,
     loading::{load_query, table_response},
     reference_table::ReferenceTable,
     ui::DataPage,
 };
 use crate::utils::api::queries;
 use leptos::prelude::*;
-use serde::Deserialize;
+use meetcal_wire::answers::IntlRanking;
 
-#[derive(Clone, Debug, Deserialize)]
-struct Ranking {
-    meet: String,
-    ranking: f64,
-    name: String,
-    weight_class: WeightClass,
-    total: f64,
-    percent_a: f64,
-    gender: String,
-    age_category: String,
-}
-
-const FILTERS: &[Filter<Ranking>] = &[
+const FILTERS: &[Filter<IntlRanking>] = &[
     Filter::text("Meet", "meet", "All Meets", |row| &row.meet),
     Filter::gender(|row| &row.gender),
     Filter::age(|row| &row.age_category),
@@ -41,7 +28,7 @@ const HEADERS: &[&str; catalog::RANKINGS_COLUMNS] = &[
     "Percent A",
 ];
 
-sort_orders!(RankingSort for Ranking {
+sort_orders!(RankingSort for IntlRanking {
     RankAsc => ("rank_asc", "Rank (Low to High)", Ascending by ranking),
     RankDesc => ("rank_desc", "Rank (High to Low)", Descending by ranking),
     PercentADesc => ("percent_a_desc", "Percent A (High to Low)", Descending by percent_a),
@@ -50,7 +37,7 @@ sort_orders!(RankingSort for Ranking {
     TotalAsc => ("total_asc", "Total (Low to High)", Ascending by total),
 });
 
-fn ranking_row(ranking: &Ranking) -> AnyView {
+fn ranking_row(ranking: &IntlRanking) -> AnyView {
     view! {
         <tr>
             <td>{ranking.ranking}</td>
@@ -68,7 +55,7 @@ fn ranking_row(ranking: &Ranking) -> AnyView {
 
 #[component]
 pub fn Rankings() -> impl IntoView {
-    let rankings = load_query::<Vec<Ranking>>(queries::INTL_RANKINGS);
+    let rankings = load_query(queries::INTL_RANKINGS);
 
     view! {
         <DataPage
@@ -81,21 +68,5 @@ pub fn Rankings() -> impl IntoView {
                 .into_any()
             })}
         </DataPage>
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::utils::api::{queries, wire, wire_fixture};
-
-    #[test]
-    fn rankings_read_the_servers_answer() {
-        let answers: Vec<Vec<Ranking>> = wire::read(
-            queries::INTL_RANKINGS,
-            wire_fixture!("reference.intlRankings"),
-        );
-        let percent: Vec<_> = answers.iter().flatten().map(|row| row.percent_a).collect();
-        assert_eq!(percent, [104.5]);
     }
 }

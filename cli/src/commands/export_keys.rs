@@ -6,17 +6,16 @@ use crate::commands::{
     meets, nat_ranking_year, nat_rankings, progress, qual_totals, qualify, records, schedule,
     search, standards, wrapped, wso_records, wsos,
 };
-use crate::types::club::ClubMeetStats;
 use crate::types::editions::{EditionSummary, MeetSummary};
-use crate::types::elite::EliteLists;
 use crate::types::group::GroupYear;
-use crate::types::meets::Meet;
-use crate::types::wrapped::WrappedStats;
 use crate::utils::groups::Group;
 use crate::utils::output::Report;
 use crate::utils::stats::Gender;
 use crate::utils::stats::tests::row;
-use crate::utils::weight_class::WeightClass;
+use meetcal_wire::answers::Meet;
+use meetcal_wire::answers::MeetStats;
+use meetcal_wire::answers::WrappedStats;
+use meetcal_wire::weight_class::WeightClass;
 
 const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -25,7 +24,7 @@ const FIXTURE: &str = concat!(
 
 type Keys = BTreeMap<String, BTreeMap<String, Vec<String>>>;
 
-fn lifter(name: &str) -> crate::types::lifting_results::LiftingResults {
+fn lifter(name: &str) -> meetcal_wire::answers::LiftingResult {
     row(
         name,
         "2026-03-01",
@@ -37,8 +36,8 @@ fn lifter(name: &str) -> crate::types::lifting_results::LiftingResults {
     )
 }
 
-fn club_meet_stats() -> ClubMeetStats {
-    ClubMeetStats {
+fn club_meet_stats() -> MeetStats {
+    MeetStats {
         total_athletes: 1,
         gold_medals: 0,
         silver_medals: 0,
@@ -77,7 +76,7 @@ fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str,
     let trend_years = [group_trends::tests::year("2026", None)];
     let trend_lifters = [group_trends::tests::lifter("Ada")];
     let no_group = GroupYear::default();
-    let edition = |rows: &[crate::types::lifting_results::LiftingResults]| EditionSummary {
+    let edition = |rows: &[meetcal_wire::answers::LiftingResult]| EditionSummary {
         meet: "Open".into(),
         year: "2026".into(),
         summary: MeetSummary {
@@ -128,10 +127,7 @@ fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str,
             "compare",
             compare::comparison_report("Ada", 2025, 2026, &no_stats, &no_stats),
         ),
-        (
-            "elite",
-            elite::report(&EliteLists::default(), &elite::tests::default_methods()),
-        ),
+        ("elite", elite::tests::empty_report()),
         ("h2h", h2h::report(&rows[..1], &rows[1..], "2025-03-01")),
         ("intl-rankings", intl_rankings::report(Vec::new())),
         ("leaderboard", leaderboard::report(&[])),

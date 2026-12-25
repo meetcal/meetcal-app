@@ -1,11 +1,11 @@
 use anyhow::{Result, bail};
 use clap::Parser;
 
-use crate::types::wrapped::{WrappedAnswer, WrappedStats};
 use crate::utils::cell::Cell;
 use crate::utils::filters::current_year;
 use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::wrapped::{get_wrapped, other_names, unscored};
+use meetcal_wire::answers::{WrappedAnswer, WrappedStats};
 
 pub(crate) const WRAPPED_YEARS: std::ops::RangeInclusive<i64> = 1900..=2100;
 

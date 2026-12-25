@@ -1,12 +1,12 @@
 use anyhow::Result;
 use clap::Parser;
 
-use crate::types::rankings::Rankings;
 use crate::utils::backend::{NoArgs, queries, query};
 use crate::utils::cell::Cell;
 use crate::utils::filters::{Criterion, gender_as_matched, narrow};
 use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::stats::Gender;
+use meetcal_wire::answers::IntlRanking;
 
 #[derive(Parser)]
 #[command(
@@ -30,7 +30,7 @@ pub struct IntlRankingsArgs {
 }
 
 pub async fn run(args: IntlRankingsArgs) -> Result<()> {
-    let rankings: Vec<Rankings> = query(queries::INTL_RANKINGS, &NoArgs {}).await?;
+    let rankings: Vec<IntlRanking> = query(queries::INTL_RANKINGS, &NoArgs {}).await?;
     let matching = narrow(
         "international rankings",
         rankings,
@@ -42,7 +42,7 @@ pub async fn run(args: IntlRankingsArgs) -> Result<()> {
     Ok(())
 }
 
-fn criteria<'a>(age: &'a str, gender: Gender, meet: &'a str) -> [Criterion<'a, Rankings>; 3] {
+fn criteria<'a>(age: &'a str, gender: Gender, meet: &'a str) -> [Criterion<'a, IntlRanking>; 3] {
     [
         Criterion {
             option: "--age",
@@ -62,7 +62,7 @@ fn criteria<'a>(age: &'a str, gender: Gender, meet: &'a str) -> [Criterion<'a, R
     ]
 }
 
-pub(crate) fn report(rankings: Vec<Rankings>) -> Report {
+pub(crate) fn report(rankings: Vec<IntlRanking>) -> Report {
     let columns = [
         column("rank", "Rank"),
         column("name", "Name"),
@@ -82,7 +82,7 @@ pub(crate) fn report(rankings: Vec<Rankings>) -> Report {
     Report::single("intl_rankings", Rows::new(columns, rows))
 }
 
-pub(crate) fn best_first(mut rows: Vec<Rankings>) -> Vec<Rankings> {
+pub(crate) fn best_first(mut rows: Vec<IntlRanking>) -> Vec<IntlRanking> {
     rows.sort_by(|a, b| a.ranking.total_cmp(&b.ranking));
     rows
 }
@@ -91,8 +91,8 @@ pub(crate) fn best_first(mut rows: Vec<Rankings>) -> Vec<Rankings> {
 mod tests {
     use super::*;
 
-    fn ranked(ranking: f64, name: &str) -> Rankings {
-        Rankings {
+    fn ranked(ranking: f64, name: &str) -> IntlRanking {
+        IntlRanking {
             ranking,
             name: name.into(),
             weight_class: "88".into(),

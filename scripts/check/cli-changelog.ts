@@ -3,8 +3,8 @@ const UNRELEASED_HEADING = 'Unreleased';
 export const NO_CHANGELOG_TRAILER = 'Changelog';
 const NO_CHANGELOG_VALUE = 'none';
 
-const CLI_SOURCE = /^cli\/src\/.+\.rs$/;
-const TEST_ONLY_MODULE = /#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;/g;
+export const CLI_SOURCE_FOLDERS = ['cli/src', 'crates/meetcal-wire/src'];
+const TEST_ONLY_MODULE = /#\[cfg\((?:test|any\(test, feature = "testing"\))\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;/g;
 const CRATE_ROOTS = new Set(['main.rs', 'lib.rs', 'mod.rs']);
 
 export type RustSource = { path: string; text: string };
@@ -18,16 +18,14 @@ const childModuleDirectory = (path: string): string => {
 
 export function testOnlyModulePaths(sources: readonly RustSource[]): Set<string> {
   const declared = sources.flatMap((source) =>
-    [...source.text.matchAll(TEST_ONLY_MODULE)].flatMap(([, name]) => {
-      const directory = childModuleDirectory(source.path);
-      return [`${directory}/${name}.rs`, `${directory}/${name}/mod.rs`];
-    }),
+    [...source.text.matchAll(TEST_ONLY_MODULE)].map(([, name]) => `${childModuleDirectory(source.path)}/${name}`),
   );
-  const existing = new Set(sources.map((source) => source.path));
-  return new Set(declared.filter((path) => existing.has(path)));
+  const isDeclared = (path: string) => declared.some((module) => path === `${module}.rs` || path.startsWith(`${module}/`));
+  return new Set(sources.map((source) => source.path).filter(isDeclared));
 }
 
-export const isUserFacingCliSource = (path: string, testOnly: ReadonlySet<string>): boolean => CLI_SOURCE.test(path) && !testOnly.has(path);
+export const isUserFacingCliSource = (path: string, testOnly: ReadonlySet<string>): boolean =>
+  path.endsWith('.rs') && CLI_SOURCE_FOLDERS.some((folder) => path.startsWith(`${folder}/`)) && !testOnly.has(path);
 
 const RELEASE_HEADING = /^##\s+(.+?)\s*$/;
 

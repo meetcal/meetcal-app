@@ -1,7 +1,7 @@
-export const CHECK_SUITES = ['app', 'web', 'cli'] as const;
+export const CHECK_SUITES = ['app', 'wire', 'web', 'cli'] as const;
 export type Suite = (typeof CHECK_SUITES)[number];
 
-const AUDITS = ['js', 'web', 'cli'] as const;
+const AUDITS = ['js', 'wire', 'web', 'cli'] as const;
 export type Audit = (typeof AUDITS)[number];
 
 export type CheckPlan = { suites: Suite[]; audits: Audit[]; comments: boolean; reason: string };
@@ -18,10 +18,11 @@ export const APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI = [
   'web/vercel.json',
   'cli/src/utils/access.rs',
   'cli/tests/fixtures/scores.json',
-  'cli/tests/fixtures/weight_classes.json',
 ];
 
 const THE_CLI_CHANGELOG_CHECK = ['scripts/check-cli-changelog.ts', 'scripts/check/cli-changelog.ts'];
+
+const THE_SHARED_CRATE = 'crates/**';
 
 const RUST_TESTS_READ_FROM_THE_APP = ['convex/**', 'fixtures/wire/**', 'jest/fast-check-config.js'];
 
@@ -31,6 +32,7 @@ export const SUITE_INPUTS: Readonly<Record<Suite, readonly string[]>> = {
     'fixtures/wire/**',
     'fixtures/atlas-links.json',
     'fixtures/title-case.json',
+    'fixtures/weight-classes.json',
     'package.json',
     'bun.lock',
     'bunfig.toml',
@@ -55,8 +57,9 @@ export const SUITE_INPUTS: Readonly<Record<Suite, readonly string[]>> = {
     '.codex/skills/*/scripts/**',
     ...APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI,
   ],
-  web: ['web/**', ...RUST_TESTS_READ_FROM_THE_APP, 'fixtures/atlas-links.json', 'fixtures/title-case.json', 'src/lib/meet-submission.ts', 'cli/README.md', 'cli/src/fuzz_config.rs', 'cli/src/title_case.rs'],
-  cli: ['cli/**', 'fixtures/title-case.json', ...RUST_TESTS_READ_FROM_THE_APP, ...THE_CLI_CHANGELOG_CHECK],
+  wire: [THE_SHARED_CRATE, ...RUST_TESTS_READ_FROM_THE_APP, 'fixtures/weight-classes.json'],
+  web: ['web/**', THE_SHARED_CRATE, ...RUST_TESTS_READ_FROM_THE_APP, 'fixtures/atlas-links.json', 'fixtures/title-case.json', 'src/lib/meet-submission.ts', 'cli/README.md', 'cli/src/title_case.rs'],
+  cli: ['cli/**', THE_SHARED_CRATE, 'fixtures/title-case.json', ...RUST_TESTS_READ_FROM_THE_APP, ...THE_CLI_CHANGELOG_CHECK],
 };
 
 const escapeRegExp = (text: string) => text.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
@@ -73,6 +76,7 @@ const UNCHECKED_BY_SUITES = /^(?:\.gitignore|\.prettierignore|\.maestro\/.*|\.gi
 
 const AUDITED_MANIFESTS: Readonly<Record<Audit, RegExp>> = {
   js: /^(?:package\.json|bun\.lock)$/,
+  wire: /^crates\/meetcal-wire\/Cargo\.(?:toml|lock)$/,
   web: /^web\/Cargo\.(?:toml|lock)$/,
   cli: /^cli\/Cargo\.(?:toml|lock)$/,
 };
@@ -137,6 +141,7 @@ const AUDIT_STEPS: Readonly<Record<Audit, CheckStep>> = {
     name: 'JS dependency audit',
     command: ['bun', 'audit', '--audit-level=high', ...JS_AUDIT_EXCEPTIONS.flatMap((advisory) => ['--ignore', advisory])],
   },
+  wire: { name: 'Shared crate dependency audit', command: [...CARGO, 'audit'], cwd: 'crates/meetcal-wire' },
   web: { name: 'Website dependency audit', command: [...CARGO, 'audit'], cwd: 'web' },
   cli: { name: 'CLI dependency audit', command: [...CARGO, 'audit'], cwd: 'cli' },
 };
@@ -173,6 +178,7 @@ export function checkSteps(plan: CheckPlan): CheckStep[] {
   steps.push(DOC_REFERENCES_STEP, CONVEX_CALLERS_STEP);
   for (const audit of plan.audits) steps.push(AUDIT_STEPS[audit]);
   if (plan.suites.includes('app')) steps.push(...appSteps());
+  if (plan.suites.includes('wire')) steps.push(...cargoSteps('Shared crate', 'crates/meetcal-wire'));
   if (plan.suites.includes('web')) steps.push(...cargoSteps('Website', 'web'));
   if (plan.suites.includes('cli')) steps.push(CLI_CHANGELOG_STEP, ...cargoSteps('CLI', 'cli'));
   if (plan.suites.length > 0) steps.push(DUPLICATE_CODE_STEP);

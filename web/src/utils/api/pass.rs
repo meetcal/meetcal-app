@@ -3,15 +3,13 @@ use crate::auth::KeptForUser;
 use crate::utils::http::Failure;
 use anyhow::{Result, anyhow};
 use futures::future::{FutureExt, LocalBoxFuture, Shared};
-use serde::Deserialize;
+use meetcal_wire::answers::{AccessPass, Entitlement};
+use meetcal_wire::envelope::FunctionError;
+use meetcal_wire::query::REFRESH_ENTITLEMENT;
 use serde_json::{Map, Value};
 use std::{cell::RefCell, time::Duration};
 
-pub(super) const ACCESS_PASS: &str = "accessPass:pass";
-
 pub(super) const PASS_ARGUMENT: &str = "pass";
-
-pub(super) const REFRESH_ENTITLEMENT: &str = "entitlements:refresh";
 
 pub(super) const MIN_PASS_HOLD_MS: f64 = 5.0 * 60.0 * 1000.0;
 
@@ -70,11 +68,7 @@ pub(super) async fn read_with_pass(
 }
 
 fn access_pass_required() -> QueryResponse {
-    QueryResponse::Error(FunctionError {
-        status: Some(401),
-        code: None,
-        message: "access pass required".to_owned(),
-    })
+    QueryResponse::Error(FunctionError::refused(401, "access pass required"))
 }
 
 pub(super) fn with_pass(args: &Value, pass: &str) -> Value {
@@ -86,14 +80,7 @@ pub(super) fn with_pass(args: &Value, pass: &str) -> Value {
 }
 
 pub(super) fn is_pass_refused(response: &QueryResponse) -> bool {
-    matches!(function_error_status(response), Some(401 | 403))
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct AccessPass {
-    pub(super) pass: String,
-    pub(super) rotates_at: f64,
+    matches!(response.status(), Some(401 | 403))
 }
 
 #[derive(Debug, PartialEq)]
@@ -114,13 +101,13 @@ pub(crate) const ACCESS_UNAVAILABLE_MESSAGE: &str =
     "MeetCal couldn't check your subscription right now; please try again";
 
 pub(super) fn read_pass_answer(response: QueryResponse) -> Result<PassAnswer> {
-    match function_error_status(&response) {
+    match response.status() {
         Some(403) => return Ok(PassAnswer::SubscriptionRequired),
         Some(401) => return Ok(PassAnswer::SignedOut),
         Some(_) | None => {}
     }
-    let pass: AccessPass = serde_json::from_str(answer_value(response)?.get())?;
-    if pass.pass.is_empty() || !pass.rotates_at.is_finite() {
+    let pass = queries::ACCESS_PASS.read(&*response.value()?)?;
+    if pass.pass.is_empty() {
         return Err(anyhow!("malformed access pass"));
     }
     Ok(PassAnswer::Granted(pass))
@@ -129,7 +116,7 @@ pub(super) fn read_pass_answer(response: QueryResponse) -> Result<PassAnswer> {
 pub(super) async fn request_access_pass(token: &str) -> Result<PassAnswer> {
     let response = post(
         Endpoint::Query,
-        ACCESS_PASS,
+        queries::ACCESS_PASS.function,
         &Value::Object(Map::new()),
         Some(token),
     )
@@ -146,11 +133,6 @@ pub(super) async fn refresh_entitlement(token: &str) -> Result<bool> {
     )
     .await?;
     read_entitlement(response)
-}
-
-#[derive(Deserialize)]
-pub(super) struct Entitlement {
-    active: bool,
 }
 
 pub(super) fn read_entitlement(response: QueryResponse) -> Result<bool> {
@@ -375,7 +357,7 @@ pub(super) fn start_pass_fetch() -> (PassFetch, f64) {
             state.fetching = None;
             match &fetched {
                 Ok(pass) => {
-                    let until = held_until(pass.rotates_at, now);
+                    let until = held_until(pass.rotates_at as f64, now);
                     state.held = Some(HeldPass {
                         pass: pass.pass.clone(),
                         until,

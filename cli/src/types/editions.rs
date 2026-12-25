@@ -1,3 +1,4 @@
+use meetcal_wire::envelope::sent_or_null;
 use serde::Deserialize;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -42,7 +43,9 @@ pub(crate) struct ScoredAthlete {
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct BestByGender {
+    #[serde(deserialize_with = "sent_or_null")]
     pub(crate) men: Option<ScoredAthlete>,
+    #[serde(deserialize_with = "sent_or_null")]
     pub(crate) women: Option<ScoredAthlete>,
 }
 
@@ -58,7 +61,9 @@ pub(crate) struct EditionAnswer {
     pub(crate) year: String,
     pub(crate) athletes: usize,
     pub(crate) bomb_outs: usize,
+    #[serde(deserialize_with = "sent_or_null")]
     pub(crate) average_total: Option<f64>,
+    #[serde(deserialize_with = "sent_or_null")]
     pub(crate) make_rate: Option<f64>,
     pub(crate) best_sinclair: BestByGender,
     pub(crate) best_qpoints: BestByGender,

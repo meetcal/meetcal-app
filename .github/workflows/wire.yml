@@ -1,0 +1,46 @@
+name: Shared Crate CI
+
+on:
+  push:
+    branches: [main, master]
+    paths: ["crates/**", "convex/**", "fixtures/wire/**", "fixtures/weight-classes.json", "jest/fast-check-config.js", ".github/workflows/wire.yml"]
+  pull_request:
+    paths: ["crates/**", "convex/**", "fixtures/wire/**", "fixtures/weight-classes.json", "jest/fast-check-config.js", ".github/workflows/wire.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wire-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: crates/meetcal-wire
+
+jobs:
+  check:
+    name: Format, lint and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/meetcal-wire
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Lint all targets
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Run tests
+        run: cargo test --locked

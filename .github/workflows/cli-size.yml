@@ -3,9 +3,9 @@ name: CLI Size
 on:
   push:
     branches: [main, master]
-    paths: ["cli/**", ".github/workflows/cli-size.yml"]
+    paths: ["cli/**", "crates/**", ".github/workflows/cli-size.yml"]
   pull_request:
-    paths: ["cli/**", ".github/workflows/cli-size.yml"]
+    paths: ["cli/**", "crates/**", ".github/workflows/cli-size.yml"]
   workflow_dispatch:
 
 permissions:
