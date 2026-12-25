@@ -179,10 +179,6 @@ function latency(signal: AbortSignal | undefined): Promise<void> {
   });
 }
 
-function isRetryable(fault: TransportFault): boolean {
-  return fault.kind === 'transient' || (fault.kind === 'status' && (fault.status === 429 || fault.status === 503));
-}
-
 function getsNoAnswer(fault: TransportFault): boolean {
   return fault.kind === 'network' || fault.kind === 'hang';
 }
@@ -199,32 +195,20 @@ function assertRetryPolicy(chaos: ChaosTransport): void {
   for (const request of requests) {
     byBatch.set(request.batch, [...(byBatch.get(request.batch) ?? []), request]);
   }
-  let lastFirstPhaseIndex = -1;
+  let lastFirstAttemptIndex = -1;
   const deferredStarts: number[] = [];
   for (const attempts of byBatch.values()) {
-    const phases: (typeof requests)[] = [];
-    let i = 0;
-    while (i < attempts.length) {
-      const attempt = itemAt(attempts, i);
-      const phase = [attempt];
-      if (isRetryable(attempt.fault)) {
-        expect(attempts[i + 1]?.index).toBe(attempt.index + 1);
-        phase.push(itemAt(attempts, i + 1));
-      }
-      phases.push(phase);
-      i += phase.length;
-    }
-    expect(phases.length).toBeLessThanOrEqual(2);
-    const firstEnd = itemAt(itemAt(phases, 0), -1);
-    lastFirstPhaseIndex = Math.max(lastFirstPhaseIndex, firstEnd.index);
-    if (phases.length === 2) {
-      expect(mayDefer(firstEnd.fault)).toBe(true);
-      deferredStarts.push(itemAt(itemAt(phases, 1), 0).index);
+    expect(attempts.length).toBeLessThanOrEqual(2);
+    const first = itemAt(attempts, 0);
+    lastFirstAttemptIndex = Math.max(lastFirstAttemptIndex, first.index);
+    if (attempts.length === 2) {
+      expect(mayDefer(first.fault)).toBe(true);
+      deferredStarts.push(itemAt(attempts, 1).index);
     } else {
-      expect(getsNoAnswer(firstEnd.fault)).toBe(false);
+      expect(getsNoAnswer(first.fault)).toBe(false);
     }
   }
-  for (const start of deferredStarts) expect(start).toBeGreaterThan(lastFirstPhaseIndex);
+  for (const start of deferredStarts) expect(start).toBeGreaterThan(lastFirstAttemptIndex);
 }
 
 function pendingNames(): unknown {
@@ -342,7 +326,7 @@ async function checkDownloadUnderChaos(
 }
 
 describe('offline meet download under transport and storage chaos', () => {
-  it('keeps history batches sequential, retries only as allowed, marks only complete downloads, and recovers', async () => {
+  it('keeps history batches sequential, defers only batches that got no answer, marks only complete downloads, and recovers', async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.integer({ min: 1, max: NAMES_QUERY_CHUNK_SIZE * 2 + 5 }),
@@ -488,12 +472,11 @@ describe('offline meet download under transport and storage chaos', () => {
     expect(pendingNames()).toEqual(names);
   });
 
-  it('retries a batch once after a 429, then gives up on a second', async () => {
+  it('leaves a refused batch to the read policy and carries on with the next one', async () => {
     const names = Array.from({ length: NAMES_QUERY_CHUNK_SIZE + 1 }, (_, i) => athleteName(i));
     const state: ServerState = { chaos: null, inFlight: 0, maxInFlight: 0, overlapped: false };
     state.chaos = installChaosTransport(backend(names, state), [
       { kind: 'pass' },
-      { kind: 'status', status: 429 },
       { kind: 'status', status: 429 },
     ]);
     try {
@@ -502,7 +485,7 @@ describe('offline meet download under transport and storage chaos', () => {
       state.chaos.restore();
     }
     const byNames = state.chaos.calls.filter(({ call }) => call.fn === BY_NAMES);
-    expect(byNames.map(({ fault }) => fault.kind)).toEqual(['status', 'status', 'pass']);
+    expect(byNames.map(({ fault }) => fault.kind)).toEqual(['status', 'pass']);
     assertRetryPolicy(state.chaos);
     expect(storedJson(ETAG_KEY)[MEET]).toBe(ETAG);
     expect(storedJson(HISTORY_SYNCED_AT_KEY)[MEET]).toBeUndefined();

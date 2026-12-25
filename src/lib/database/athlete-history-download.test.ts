@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { prefetchMeetData } from "@/lib/database/meet-manager";
-import { HISTORY_DEFERRED_RETRY_DELAY_MS, HISTORY_RETRY_AFTER_DEFAULT_MS, HISTORY_RETRY_AFTER_MAX_MS, historyRetryDelayMs } from "@/lib/database/athlete-history-download";
+import { HISTORY_DEFERRED_RETRY_DELAY_MS } from "@/lib/database/athlete-history-download";
 import { itemAt } from "@/test-support/checked-access";
 
 jest.mock("@react-native-async-storage/async-storage", () => ({
@@ -264,49 +264,7 @@ describe("full athlete history download", () => {
     expect(itemAt(mockSaveAthleteHistoryBatch.mock.calls, 1)[0]).toHaveLength(10);
   });
 
-  it("waits once for Retry-After on a 429 mid-download and then completes", async () => {
-    jest.useFakeTimers();
-    try {
-      const { MeetCalApiError } = jest.requireActual("@/lib/api/meetcal-api");
-      const athleteNames = Array.from({ length: 100 }, (_, i) => `Athlete ${i + 1}`);
-      mockFetchApiMeetPackage.mockResolvedValue({
-        meet: {},
-        schedule: [],
-        athletes: athleteNames.map(buildAthlete),
-        meet_results: [{ name: "Athlete 1" }],
-        recent_results_by_name: {},
-        year_bests_by_name: {},
-      });
-      const limited = new MeetCalApiError("POST /lifting-results/by-names failed with 429", 429, "");
-      (limited as { retryAfterSeconds?: number }).retryAfterSeconds = 1;
-      mockFetchApiResultsByNames
-        .mockResolvedValueOnce([])
-        .mockRejectedValueOnce(limited)
-        .mockResolvedValueOnce([{ name: "Athlete 41", date: "2025-01-01" }])
-        .mockResolvedValueOnce([]);
-
-      const prefetch = prefetchMeetData("History Meet Retry" as any);
-      await jest.advanceTimersByTimeAsync(0);
-      expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(2);
-      await jest.advanceTimersByTimeAsync(999);
-      expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(2);
-      await jest.advanceTimersByTimeAsync(1);
-      await expect(prefetch).resolves.toBeUndefined();
-
-      expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(4);
-      expect(itemAt(mockFetchApiResultsByNames.mock.calls, 1)[0]).toEqual(
-        itemAt(mockFetchApiResultsByNames.mock.calls, 2)[0],
-      );
-      expect(mockSaveAthleteHistory).toHaveBeenCalledWith("Athlete 41", [
-        { name: "Athlete 41", date: "2025-01-01" },
-      ]);
-      expect(mockSaveAthleteHistoryBatch).toHaveBeenCalledTimes(3);
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  it("marks history incomplete after a second 429 instead of retrying again", async () => {
+  it("marks history incomplete after a 429, which the read policy has already retried", async () => {
     jest.useFakeTimers();
     try {
       const { MeetCalApiError } = jest.requireActual("@/lib/api/meetcal-api");
@@ -321,12 +279,12 @@ describe("full athlete history download", () => {
       const limited = new MeetCalApiError("POST /lifting-results/by-names failed with 429", 429, "");
       mockFetchApiResultsByNames.mockRejectedValue(limited);
 
-      const prefetch = prefetchMeetData("History Meet Retry Twice" as any);
+      const prefetch = prefetchMeetData("History Meet Limited" as any);
       prefetch.catch(() => undefined);
-      await jest.advanceTimersByTimeAsync(HISTORY_RETRY_AFTER_MAX_MS * 2);
+      await jest.advanceTimersByTimeAsync(HISTORY_DEFERRED_RETRY_DELAY_MS * 2);
       await expect(prefetch).rejects.toThrow(/athlete_history/);
 
-      expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(2);
+      expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(1);
       expect(mockSaveAthleteHistoryBatch).not.toHaveBeenCalled();
     } finally {
       jest.useRealTimers();
@@ -452,45 +410,5 @@ describe("full athlete history download", () => {
 
     await expect(prefetchMeetData("History Meet Write" as any)).rejects.toThrow(/athlete_history/);
     expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("historyRetryDelayMs", () => {
-  const { MeetCalApiError } = jest.requireActual("@/lib/api/meetcal-api");
-  const apiError = (status: number, retryAfterSeconds?: unknown) => {
-    const error = new MeetCalApiError(`failed with ${status}`, status, "");
-    if (retryAfterSeconds !== undefined) {
-      (error as { retryAfterSeconds?: unknown }).retryAfterSeconds = retryAfterSeconds;
-    }
-    return error;
-  };
-
-  it("honors Retry-After seconds on a 429 or 503, capped", () => {
-    expect(historyRetryDelayMs(apiError(429, 2))).toBe(2000);
-    expect(historyRetryDelayMs(apiError(503, "3"))).toBe(3000);
-    expect(historyRetryDelayMs(apiError(429, 120))).toBe(HISTORY_RETRY_AFTER_MAX_MS);
-    expect(HISTORY_RETRY_AFTER_MAX_MS).toBeLessThanOrEqual(5000);
-  });
-
-  it("falls back to the default wait without a usable header", () => {
-    expect(historyRetryDelayMs(apiError(429))).toBe(HISTORY_RETRY_AFTER_DEFAULT_MS);
-    expect(historyRetryDelayMs(apiError(429, "Wed, 21 Oct 2026 07:28:00 GMT"))).toBe(
-      HISTORY_RETRY_AFTER_DEFAULT_MS,
-    );
-    expect(historyRetryDelayMs(apiError(503, -1))).toBe(HISTORY_RETRY_AFTER_DEFAULT_MS);
-  });
-
-  it("does not retry other failures", () => {
-    expect(historyRetryDelayMs(apiError(500, 1))).toBeNull();
-    expect(historyRetryDelayMs(apiError(404))).toBeNull();
-    expect(historyRetryDelayMs(new Error("network"))).toBeNull();
-    expect(historyRetryDelayMs(new Error("[Request ID: 1] Server Error\nUncaught Error: bad name"))).toBeNull();
-  });
-
-  it("retries Convex's own overload failures once, after the default wait", () => {
-    expect(historyRetryDelayMs(new Error("Your request couldn't be completed. Try again later."))).toBe(
-      HISTORY_RETRY_AFTER_DEFAULT_MS,
-    );
-    expect(historyRetryDelayMs(new Error("Too many concurrent requests"))).toBe(HISTORY_RETRY_AFTER_DEFAULT_MS);
   });
 });

@@ -22,14 +22,12 @@ export function requireToken(token: string | null | undefined, label: string): s
 export class MeetCalApiError extends Error {
   status: number;
   body: string;
-  retryAfterSeconds?: number;
 
-  constructor(message: string, status: number, body: string, retryAfterSeconds?: number) {
+  constructor(message: string, status: number, body: string) {
     super(message);
     this.name = 'MeetCalApiError';
     this.status = status;
     this.body = body;
-    if (retryAfterSeconds !== undefined) this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
