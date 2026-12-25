@@ -46,9 +46,9 @@ async function readRemainingRosterNames(
   exceptMeet: string,
 ): Promise<Set<string>> {
   const names = new Set<string>();
-  for (const [meetId, entry] of Object.entries(store.meets)) {
+  for (const meetId of Object.keys(store.meets)) {
     if (meetId === exceptMeet) continue;
-    const roster = await readStoredAthletes(entry.athletesKey, []);
+    const roster = await readStoredAthletes(meetId);
     for (const athlete of roster) {
       const normalized = normalizeAthleteName(athlete.name);
       if (normalized) names.add(normalized);

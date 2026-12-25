@@ -20,7 +20,7 @@ POST https://disciplined-hare-790.convex.cloud/api/query
   - `Body::JsonText`: `{ json }` or `{ etag, json }`, the body as JSON text. Most list answers come
     this way.
   - `Body::Value`: the answer is the body (`results:search`, `reference:clubMeetStats`). Convex
-    writes its numbers as floats; `backend.rs` turns whole numbers back into integers before
+    writes its numbers as floats; `backend/wire.rs` turns whole numbers back into integers before
     parsing.
 - `reference:clubAthletes` and `reference:wsoAthletes` are paged: `query_all_pages` sends
   `cursor: null`, then each returned `cursor`, and concatenates each page's
@@ -160,11 +160,11 @@ another release list (the tests' local server).
 | Wrapped | `wrapped`, `compare` | `results:wrapped` (public: the server scores the year, `convex/lib/wrapped.ts`) |
 | Standards | `qualify` | `results:athlete`, `reference:standards`, `reference:qualifyingTotals` |
 | Meets | `meets`, `meet-info`, `schedule`, `meet`, `meet-results` | `meets:list`, `meets:completed`, `meets:details`, `meets:schedule`, `meets:athletesSessions` with `results:bests`, `results:byMeet` with `results:meetSummaries` (each edition's headline numbers, summarized on the server, `convex/lib/meetSummary.ts`) |
-| Attendance | `attendance` | `meets:namesMatching`, `meets:attendance` |
-| Leaderboard | `leaderboard` | `results:leaderboard`, an action that ranks every athlete in the range on the server (`convex/lib/leaderboard.ts`, the rules `Filters`, `rank` and `stats.rs` hold here); with `--wso`/`--club`, the group's registrations and `results:recent`, ranked here |
+| Attendance | `attendance` | `meets:namesMatching`, `meets:attendance` (`byYear`: a row for each year a name was used, `convex/lib/attendance.ts`) |
+| Leaderboard | `leaderboard` | `results:leaderboard`, an action that ranks every athlete in the range, or with `--wso`/`--club` the group's, on the server (`convex/lib/leaderboard.ts`) |
 | Names | `clubs`, `wsos` | `reference:clubs`, `reference:registrationWsos`, `reference:wsoList`, `reference:wsoAgeGroups` |
-| Clubs | `club-results`, `club-wrapped`, `club-compare`, `club-trends` | `reference:clubMeetStats`, `reference:clubAthletes`, `results:recent`, `results:byNames`, `results:groupMedals` |
-| WSOs | `wso`, `wso-wrapped`, `wso-compare`, `wso-trends` | `reference:wsoMeetStats`, `results:byNames`, `results:groupMedals`, `reference:wsoAthletes`, `results:recent` |
+| Clubs | `club-results`, `club-wrapped`, `club-compare`, `club-trends` | `reference:clubMeetStats`; the other three `results:groupYears` |
+| WSOs | `wso`, `wso-wrapped`, `wso-compare`, `wso-trends` | `reference:wsoMeetStats`; the other three `results:groupYears` |
 | WSO elite | `elite` | `reference:registrationWsos`, then `results:wsoElite`, an action that finds the WSO's members and ranks each list on the server (`convex/lib/elite.ts`) |
 | Reference | `records`, `standards`, `qualifying-totals`, `intl-rankings`, `nat-rankings`, `nat-ranking-year`, `wso-records`, `adaptive-records` | the matching `reference:*` query |
 | Login | `login`, `logout` | `deviceLogin:start`, `deviceLogin:poll` (actions), `accessPass:pass`, `apiTokens:revoke` (mutation) |
@@ -179,28 +179,20 @@ table and filter it here. A division with no national rankings is an error that 
 
 ### Club and WSO reports
 
-`club-wrapped`, `club-compare`, `wso-wrapped` and `wso-compare` share `group_wrapped.rs`:
+`club-wrapped`, `club-compare`, `club-trends` and their `wso-` twins print the answer of
+`results:groupYears`, a premium action that finds the group's members, counts their results and
+answers finished figures for each calendar year (`convex/lib/groupStats.ts`, by the rules of
+`results:wrapped`); trends asks for medals and the top lifters too. The CLI holds no results of a
+group and scores nothing. `leaderboard --club` and `--wso` ask `results:leaderboard` with the group.
+All of them go through `Group::ask` (`src/utils/groups.rs`), which turns the server's 404 (nobody
+entered a meet for that name) into the message with the closest names.
 
-1. Read the group's registrations across meets (`reference:clubAthletes` or
-   `reference:wsoAthletes`, a page at a time). A registration records the club and WSO the athlete entered under at
-   that meet, so an athlete who changed WSOs counts for each at the right meets.
-2. Read those athletes' results since a cutoff (`results:recent`, 50 names per call).
-3. Keep only results from meets where the athlete registered with the group
-   (`filter_membership_results`), then summarize by calendar year (`calculate_wrapped_stats`).
-   This scoring is local because the group's rows are premium data; an athlete's own Wrapped
-   (`wrapped`, `compare`) is the server's `results:wrapped` answer, scored with the app's rules.
-
-Registration events and results meets do not always share a name: USA Weightlifting publishes some
-national events' start lists under one combined name and their results under the individual
-championships. `src/utils/meet_names.rs` matches them (`equivalent_meets`) and lists the results
-meets to read for a registration event (`result_meet_aliases`), deliberately narrowly so one
-national event is never credited to another.
+Which results count is the server's rule: those of meets the lifter entered for the group, found
+under the meet's own name or a results title linked to it (`docs/backend.md`, "Results under another
+name"). An event whose results are published under other titles is linked there, never named here.
 
 `wso` (one WSO at one meet) prints the server's `reference:wsoMeetStats` answer through the same
-report as `club-results` (`club_results::report`); it computes nothing itself. `club-trends` and
-`wso-trends` ask `results:groupMedals` for each meet the group lifted at (every spelling of its
-name, and the members registered there, 2,000 a call): the server places the meet's results
-(`convex/lib/placings.ts`) and answers the members' medals by year.
+report as `club-results` (`group_results::report`); it computes nothing itself.
 
 ### Names and suggestions
 
@@ -231,9 +223,15 @@ earlier, as the app's start list does (`src/utils/bests.rs`, `results:bests`, 10
 
 Commands print through `src/utils/output.rs`: they build a `Report` of named tables (with an
 optional title, headings, and a message for when there are no rows) and call `output::emit`. The
-global `--format` flag picks tables, JSON or CSV. A table whose display packs several values into
-one cell (a record's holder under its weight) carries a flat `data` table for the machine formats.
-Keep `println!` out of commands, or `--format` stops working for them.
+global `--format` flag picks tables, JSON or CSV. A table is `Rows`: its columns, each a key and a
+heading, and a `Cell` per column and row (`src/utils/cell.rs`). A cell holds the value that is
+exported and the text a table shows, and its constructors say what it is (`Cell::text`,
+`Cell::kilograms`, `Cell::date`), so nothing reads a type back out of display text: a club named
+"No" exports as text. What a table packs into one cell (a record's holder under its weight) is
+also a column of its own, `export_only`. A column shown only when some row needs it (`shown_if`)
+is always exported, so the keys never depend on the data. `clippy.toml` refuses
+`comfy_table::Table` outside `output.rs`. Keep `println!` out of commands, or `--format` stops
+working for them.
 
 ### Statistics
 
@@ -242,7 +240,7 @@ Keep `println!` out of commands, or `--format` stops working for them.
 2021–2024 coefficients, in `SINCLAIR_MEN` / `SINCLAIR_WOMEN`: change them there when a newer set is
 confirmed); Q-points (the authors' published formula, `QPOINTS_MEN` / `QPOINTS_WOMEN`, with its
 50/41 kg bodyweight floor; not computed for youth divisions, which the formula does not cover);
-attempt habits; bomb-outs; and PR detection over an athlete's history in date order.
+attempt habits; and bomb-outs. PRs are the server's (`prs` in `results:athlete`).
 Two guards cover source errors: Sinclair and Q-points need a bodyweight of 15–250 kg, and a result whose total
 is not its snatch plus clean & jerk is left out of Sinclair and leaderboards.
 
@@ -250,9 +248,9 @@ is not its snatch plus clean & jerk is left out of Sinclair and leaderboards.
 
 The CLI does not read every result in a range: `leaderboard` asks `results:leaderboard`, an action
 that pages through the range on the server (a month at a time, 2,000 rows per internal query) and
-answers only the ranked rows and the range's federations (for the unknown-federation message). Its
-rules are a port of `Filters::keeps`, `rank` and `stats.rs` (`convex/lib/leaderboard.ts`), which
-still rank `--wso` and `--club` leaderboards here; change both together. `meets:namesPage` lists distinct meet
+answers only the ranked rows and the range's federations (for the unknown-federation message). With
+`--club` or `--wso` it ranks the group's results instead, with no limit on the range or the rows.
+`meets:namesPage` lists distinct meet
 names in the results or the registrations by skipping along the meet index, one read per meet.
 `attendance` asks `meets:namesMatching` for the names holding every word (the server folds names
 and words, `convex/lib/meetNameMatch.ts`), then counts each matched edition with
@@ -265,10 +263,11 @@ edition shows the meet's own dates when they fall in its year, else its results'
 1. A module in `src/commands/` with an `Args` struct (clap `Parser`, with doc comments; they are
    the help text) and `pub async fn run(args) -> Result<()>`.
 2. The subcommand in `src/parser.rs` and its arm in `src/lib.rs`.
-3. Any new Convex query in `queries` (`src/utils/backend.rs`), with the answer type beside the
-   command or in `src/types/`.
-4. Output through `output::emit(Report::…)`, never `println!`, so `--format` works.
-5. Tests: the command's pure logic (stats, filtering) in the module's unit tests, and a row in
-   `tests/arguments.rs` for each argument the command refuses on purpose. Accepted arguments need
-   no test: `tests/help_options.rs` parses every example in every command's help.
+3. Any new Convex query in `queries` (`src/utils/backend/catalog.rs`), with the answer type in `src/types/`. What
+   two commands share goes in `src/utils/`; a command never imports another command.
+4. Output through `output::emit(Report::…)`, with rows of typed `Cell`s, never `println!`, so
+   `--format` works.
+5. Tests: at least one help example (`tests/it/help_options.rs` parses every one and fails for a
+   command without any), a line in `tests/it/arguments.rs` when the command refuses something, and the
+   command's pure logic (filtering, report shape) in the module's unit tests.
 6. The command's section in `README.md`, and a `CHANGELOG.md` entry.

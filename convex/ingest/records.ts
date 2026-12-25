@@ -8,7 +8,7 @@ import { clearedLifts, exceedsShrink, liftCount } from '../lib/shrinkGuard';
 import { recordsFields, wsoRecordsFields } from '../schema';
 import { recordWrite } from './hints';
 import { isInternationalRegion } from '../lib/wsoSources';
-import { type UpsertOutcome, bySpellingOf, classArg, droppedClasses, groupKey, onePerKey } from './shared';
+import { type UpsertOutcome, classArg, droppedClasses, groupKey, onePerKey } from './shared';
 
 const recordRow = v.object(recordsFields);
 const wsoRecordRow = v.object(wsoRecordsFields);
@@ -44,14 +44,12 @@ export const upsertRecords = internalMutation({
     for (const row of rows) {
       const doc = { recordType: row.recordType, ...recordClassDoc(row) };
       const existing = (
-        await bySpellingOf(doc.gender, (gender) =>
-          readAll(
-            ctx.db
-              .query('records')
-              .withIndex('by_type_age_gender', (q) => q.eq('recordType', doc.recordType).eq('ageCategory', doc.ageCategory).eq('gender', gender)),
-            RECORDS_MAX,
-            'records',
-          ),
+        await readAll(
+          ctx.db
+            .query('records')
+            .withIndex('by_type_age_gender', (q) => q.eq('recordType', doc.recordType).eq('ageCategory', doc.ageCategory).eq('gender', doc.gender)),
+          RECORDS_MAX,
+          'records',
         )
       ).find((r) => r.weightClass === doc.weightClass);
       pairs.push({ key: JSON.stringify([doc.recordType, doc.ageCategory, doc.gender, doc.weightClass]), doc, existing });

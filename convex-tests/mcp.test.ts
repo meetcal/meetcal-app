@@ -3,6 +3,7 @@ import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { worker } from '../convex/mcpAccess';
 import { attempting, runHandler } from '../convex/lib/effects';
 import * as protocol from '../convex/lib/mcp';
+import { mcp } from '../convex/mcpHttp';
 import { isRecord } from '../convex/lib/json';
 import { readFromProject } from '@/test-support/project-files';
 
@@ -29,6 +30,36 @@ test('initialization, ping and notifications never start a report', async () => 
   expect((await answer({ ...message, method: 'ping' }, headers, run)).status).toBe(200);
   expect(await answer({ jsonrpc: '2.0', method: 'notifications/initialized' }, headers, run)).toEqual({ status: 202, body: null });
   expect(run).not.toHaveBeenCalled();
+});
+
+describe('the version of the installed report worker', () => {
+  const environment = process.env;
+  beforeEach(() => {
+    process.env = { ...environment, CONVEX_SITE_URL: 'https://disciplined-hare-790.convex.site' };
+  });
+  afterEach(() => {
+    process.env = environment;
+  });
+
+  const metadata = async (): Promise<unknown> => {
+    const request = new Request('https://disciplined-hare-790.convex.site/.well-known/oauth-protected-resource/mcp');
+    const response = await handlerOf(mcp)({}, request);
+    if (!(response instanceof Response)) throw new Error('Expected a response');
+    return response.json();
+  };
+  const serverInfo = async () => (await answer({ ...message, method: 'initialize', params: {} }, headers, run)).body;
+
+  test('is the server version clients see and is public in the resource metadata', async () => {
+    process.env.MCP_WORKER_VERSION = '4.2.0';
+    expect(await serverInfo()).toMatchObject({ result: { serverInfo: { name: 'meetcal', version: '4.2.0' } } });
+    expect(await metadata()).toMatchObject({ scopes_supported: ['read'], report_worker_version: '4.2.0' });
+  });
+
+  test('is unknown until a worker is installed with one', async () => {
+    delete process.env.MCP_WORKER_VERSION;
+    expect(await serverInfo()).toMatchObject({ result: { serverInfo: { version: 'unknown' } } });
+    expect(await metadata()).toMatchObject({ report_worker_version: 'unknown' });
+  });
 });
 
 test('lists the worker catalog and passes only the name and arguments to the worker', async () => {

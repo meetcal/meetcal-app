@@ -16,23 +16,17 @@ export function bareWeightClass(text: string): string {
 export function classLimit(weightClass: string): { limit: number; open: boolean } | null {
   const match = /^\s*(\+)?\s*(\d+(?:\.\d+)?)\s*(\+)?\s*(?:kg)?\s*$/i.exec(weightClass);
   if (!match) return null;
-  return { limit: Number(match[2]), open: match[1] !== undefined || match[3] !== undefined };
+  const [, before, digits, after] = match;
+  const limit = Number(digits);
+  if (!Number.isFinite(limit) || (before && after)) return null;
+  return { limit, open: before !== undefined || after !== undefined };
 }
 
 export type WeightClassSortKey = [unsortable: boolean, kilos: number, plus: boolean];
 
 export function weightClassKey(weightClass: string): WeightClassSortKey {
-  let weight = weightClass;
-  while (weight.endsWith('kg')) weight = weight.slice(0, -2);
-  const isPlus = weight.endsWith('+');
-  while (weight.endsWith('+')) weight = weight.slice(0, -1);
-  if (/^[+-]?\d+$/.test(weight)) {
-    const parsed = Number(weight);
-    if (Number.isSafeInteger(parsed) && parsed >= -(2 ** 31) && parsed < 2 ** 31) {
-      return [false, parsed, isPlus];
-    }
-  }
-  return [true, 0, isPlus];
+  const read = classLimit(weightClass);
+  return read ? [false, read.limit, read.open] : [true, 0, false];
 }
 
 export type ClassPlace = 'atTheEnd' | 'firstOutsideParentheses';

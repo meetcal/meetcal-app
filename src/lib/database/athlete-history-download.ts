@@ -10,12 +10,6 @@ import { markHistorySynced, planHistoryDownload, readHistorySyncedAt, readPendin
 
 const HISTORY_DOWNLOAD_BATCH_SIZE = NAMES_QUERY_CHUNK_SIZE;
 
-export const HISTORY_RETRY_AFTER_MAX_MS = 5000;
-
-export const HISTORY_RETRY_AFTER_DEFAULT_MS = 1000;
-
-const HISTORY_RETRYABLE_STATUSES: ReadonlySet<number> = new Set([429, 503]);
-
 function isConvexTransientError(error: unknown): boolean {
   return (
     error instanceof Error &&
@@ -23,22 +17,6 @@ function isConvexTransientError(error: unknown): boolean {
     !(error instanceof MeetCalApiTimeoutError) &&
     CONVEX_TRANSIENT_MESSAGE.test(error.message)
   );
-}
-
-export function historyRetryDelayMs(error: unknown): number | null {
-  if (isConvexTransientError(error)) return HISTORY_RETRY_AFTER_DEFAULT_MS;
-  if (!(error instanceof MeetCalApiError) || !HISTORY_RETRYABLE_STATUSES.has(error.status)) {
-    return null;
-  }
-  const raw = (error as { retryAfterSeconds?: unknown }).retryAfterSeconds;
-  const seconds =
-    typeof raw === 'number'
-      ? raw
-      : typeof raw === 'string' && raw.trim() !== ''
-        ? Number(raw)
-        : NaN;
-  if (!Number.isFinite(seconds) || seconds < 0) return HISTORY_RETRY_AFTER_DEFAULT_MS;
-  return Math.min(seconds * 1000, HISTORY_RETRY_AFTER_MAX_MS);
 }
 
 function wait(ms: number): Promise<void> {
@@ -79,7 +57,7 @@ async function downloadHistoryBatch(
   throwIfCancelled();
   let batchResults: AthleteMeetResult[];
   try {
-    batchResults = await fetchHistoryBatch(batch);
+    batchResults = await fetchApiResultsByNames([...batch]);
   } catch (historyError) {
     logHistoryBatchFailure(meet, batch, historyError);
     return isNetworkFailure(historyError) ? 'network' : 'failed';
@@ -122,18 +100,6 @@ function logHistoryBatchFailure(meet: MeetName, batch: readonly string[], error:
 function isNetworkFailure(error: unknown): boolean {
   if (error instanceof MeetCalApiTimeoutError) return true;
   return !(error instanceof MeetCalApiError) && !isConvexTransientError(error);
-}
-
-async function fetchHistoryBatch(batch: readonly string[]): Promise<AthleteMeetResult[]> {
-  const names = Array.from(batch);
-  try {
-    return await fetchApiResultsByNames(names);
-  } catch (error) {
-    const delayMs = historyRetryDelayMs(error);
-    if (delayMs === null) throw error;
-    await wait(delayMs);
-    return fetchApiResultsByNames(names);
-  }
 }
 
 export interface HistoryPass {

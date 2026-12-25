@@ -186,11 +186,11 @@ export function meetLocalDate(timeZone: string, instant: Date | number): string 
 }
 
 export function calendarDateParts(date: string): { year: number; month: number; day: number } {
-  const [year, month, day] = date.split('-').map(Number);
-  if (year === undefined || month === undefined || day === undefined) {
+  const midnight = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(midnight.getTime())) {
     throw new Error(`Expected a YYYY-MM-DD date, got ${JSON.stringify(date)}`);
   }
-  return { year, month, day };
+  return { year: midnight.getUTCFullYear(), month: midnight.getUTCMonth() + 1, day: midnight.getUTCDate() };
 }
 
 export function naiveMinutes({ date, hour, minute }: WallClock): number {

@@ -119,11 +119,11 @@ export async function previousBests(ctx: QueryCtx, wanted: readonly PreviousBest
   return out;
 }
 
-export function sameLifterRows<Row extends { lifterId?: string }>(rows: readonly Row[], lifter: string | null): Row[] {
-  const lifters = new Set(rows.flatMap((row) => (row.lifterId ? [row.lifterId] : [])));
-  if (lifter !== null) lifters.add(lifter);
+export function sameLifterRows<Row extends Parameters<typeof apiRowOf>[0]>(rows: readonly Row[], lifter: string | null): Row[] {
+  const lifterOf = (row: Row) => countedLifterOf(apiRowOf(row));
+  const lifters = new Set([lifter, ...rows.map(lifterOf)].filter((id) => id !== null));
   if (lifters.size <= 1) return [...rows];
-  return rows.filter((row) => (lifter === null ? !row.lifterId : row.lifterId === lifter));
+  return rows.filter((row) => lifterOf(row) === lifter);
 }
 
 async function previousBest(ctx: QueryCtx, key: string, before: string, lifter: string | null): Promise<number | null> {
@@ -135,8 +135,9 @@ async function previousBest(ctx: QueryCtx, key: string, before: string, lifter: 
     'results of one athlete',
   );
   let best: number | null = null;
-  for (const p of sameLifterRows(previous, lifter)) {
-    if (!isShownByDefault(p.federation) || p.total === undefined || !(p.total > 0)) continue;
+  const shown = previous.filter((row) => isShownByDefault(row.federation));
+  for (const p of sameLifterRows(shown, lifter)) {
+    if (p.total === undefined || !(p.total > 0)) continue;
     best = best === null ? p.total : Math.max(best, p.total);
   }
   return best;
@@ -172,9 +173,6 @@ export function readStatsViewItems(items: readonly unknown[]): { rows: StatsRow[
   if (Array.isArray(first) && first[0] === 'club_counts' && Array.isArray(first[1])) {
     const counts: unknown = first[1];
     if (isListOf(isStatsRow)(rest) && isClubCounts(counts)) return { rows: rest, club_counts: counts };
-  }
-  if (items.length === 1 && isRecord(first) && isListOf(isStatsRow)(first.rows) && isClubCounts(first.club_counts)) {
-    return { rows: first.rows, club_counts: first.club_counts };
   }
   throw new Error('malformed stats view');
 }

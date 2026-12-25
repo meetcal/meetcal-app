@@ -33,6 +33,14 @@ export async function eventResultDocs({ db }: Db, eventId: string): Promise<Doc<
 
 export const linkedResultTitles = ({ db }: Db, meet: string) => db.query('meet_result_titles').withIndex('by_meet', (q) => q.eq('meet', meet));
 
+export async function meetOfResultTitle({ db }: Db, title: string): Promise<string | null> {
+  const link = await db
+    .query('meet_result_titles')
+    .withIndex('by_title', (q) => q.eq('title', title))
+    .first();
+  return link?.meet ?? null;
+}
+
 export function resultTitlesOf(meet: string, linked: readonly { title: string }[]): string[] {
   return [meet, ...linked.map((row) => row.title).filter((title) => title !== meet)];
 }

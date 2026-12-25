@@ -11,11 +11,7 @@ jest.mock("@/components/ui/SubscriptionGate", () => ({
   SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
 }));
 jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 jest.mock("expo-router", () => ({ Stack: { Screen: () => null } }));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
 jest.mock("@/components/ui/filters", () => ({ GenericFilterModal: () => null }));
 jest.mock("@/hooks/useMutableResource", () => ({
   useMutableResource: ({ initialData }: { initialData: unknown }) => ({

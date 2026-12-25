@@ -49,11 +49,11 @@ export const PREMIUM_FUNCTIONS = [
 
 export type PremiumFunction = (typeof PREMIUM_FUNCTIONS)[number];
 
-export const PREMIUM_ACTIONS = ['results:leaderboard', 'results:wsoElite'] as const;
+export const PREMIUM_ACTIONS = ['results:leaderboard', 'results:groupYears', 'results:wsoElite'] as const;
 
 export type PremiumAction = (typeof PREMIUM_ACTIONS)[number];
 
-export const ENFORCED_FROM_THE_START: ReadonlySet<string> = new Set<PremiumAction>(['results:leaderboard', 'results:wsoElite']);
+export const ENFORCED_FROM_THE_START: ReadonlySet<string> = new Set<PremiumAction>(PREMIUM_ACTIONS);
 
 export type Caller =
   | { kind: 'anonymous' }

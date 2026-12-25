@@ -1,11 +1,10 @@
 use anyhow::Result;
 use clap::Parser;
-use comfy_table::Table;
 
 use crate::types::lifting_results::AdaptiveRecord;
 use crate::utils::backend::{queries, query};
-use crate::utils::format::{display_weight_class, kg};
-use crate::utils::output::{self, Report};
+use crate::utils::cell::Cell;
+use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::stats::Gender;
 use serde_json::json;
 
@@ -30,27 +29,18 @@ pub async fn run(args: AdaptiveArgs) -> Result<()> {
 }
 
 pub(crate) fn report(records: &[AdaptiveRecord]) -> Report {
-    let header = vec!["Weight Class", "Snatch", "CJ", "Total"];
-    let mut table = Table::new();
-    table.set_header(header.clone());
-    let mut unset_records_as_null = Table::new();
-    unset_records_as_null.set_header(header);
-    for record in records {
-        let weight_class = display_weight_class(&record.weight_class);
-        table.add_row(vec![
-            weight_class.clone(),
-            record.snatch.to_string(),
-            record.cj.to_string(),
-            record.total.to_string(),
-        ]);
-        unset_records_as_null.add_row(vec![
-            weight_class,
-            kg(record.snatch),
-            kg(record.cj),
-            kg(record.total),
-        ]);
-    }
-    Report::new().table_with_data("adaptive_records", table, unset_records_as_null)
+    let columns = [
+        column("weight_class", "Weight Class"),
+        column("snatch", "Snatch"),
+        column("cj", "CJ"),
+        column("total", "Total"),
+    ];
+    let rows = records.iter().map(|record| {
+        let [snatch, cj, total] =
+            [record.snatch, record.cj, record.total].map(|weight| Cell::if_lifted(weight, "0"));
+        [Cell::weight_class(&record.weight_class), snatch, cj, total]
+    });
+    Report::single("adaptive_records", Rows::new(columns, rows))
 }
 
 #[cfg(test)]

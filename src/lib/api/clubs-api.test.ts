@@ -1,34 +1,11 @@
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { fetchApiClubMeets } from '@/lib/api/clubs-api';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
-import { isClockCall } from '@/test-support/json-transport-stub';
-import { setApiTransportForTests, type ApiCall } from './transport';
-import { itemAt } from '@/test-support/checked-access';
+import { answer, installTransport } from '@/test-support/recording-transport';
+import { setApiTransportForTests } from './transport';
 import { SUBSCRIBER_PASS, subscribeTestUser } from '@/test-support/subscriber';
 
 beforeEach(subscribeTestUser);
-
-type Responder = (call: ApiCall) => unknown;
-
-function installTransport(respond: Responder, clock: Responder = () => Date.now()) {
-  const transport = jest.fn(
-    async (call: ApiCall): Promise<unknown> => (isClockCall(call) ? clock(call) : respond(call)),
-  );
-  setApiTransportForTests(transport);
-  const allCalls = (): ApiCall[] => transport.mock.calls.map(([{ signal: _signal, ...call }]) => call);
-  const dataCalls = (): ApiCall[] => allCalls().filter((call) => !isClockCall(call));
-  const clockCalls = (): ApiCall[] => allCalls().filter((call) => isClockCall(call));
-  const lastCall = (): ApiCall => {
-    const calls = dataCalls();
-    if (calls.length === 0) throw new Error('no data call was made');
-    return itemAt(calls, -1);
-  };
-  return { transport, dataCalls, clockCalls, lastCall };
-}
-
-function answer(body: unknown, etag: string | null = null): Responder {
-  return (call) => (call.conditional ? { etag, body } : body);
-}
 
 beforeEach(() => {
   resetServerClockForTests();

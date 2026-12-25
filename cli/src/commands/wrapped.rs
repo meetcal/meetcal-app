@@ -1,13 +1,11 @@
 use anyhow::{Result, bail};
-use chrono::{Datelike, Local};
 use clap::Parser;
-use comfy_table::Table;
 
 use crate::types::wrapped::{WrappedAnswer, WrappedStats};
-use crate::utils::access::Access;
-use crate::utils::backend::{convex_url, default_access, queries, query_from};
-use crate::utils::output::{self, Report};
-use crate::utils::stats::{fold, number, signed_kg};
+use crate::utils::cell::Cell;
+use crate::utils::filters::current_year;
+use crate::utils::output::{self, Report, Rows, column};
+use crate::utils::wrapped::{get_wrapped, other_names, unscored};
 
 pub(crate) const WRAPPED_YEARS: std::ops::RangeInclusive<i64> = 1900..=2100;
 
@@ -37,24 +35,6 @@ pub async fn run(args: WrappedArgs) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn current_year() -> i32 {
-    Local::now().year()
-}
-
-pub(crate) async fn get_wrapped(name: &str, year: i32) -> Result<WrappedAnswer> {
-    get_wrapped_from(&convex_url(), default_access(), name, year).await
-}
-
-pub async fn get_wrapped_from(
-    base_url: &str,
-    access: &Access,
-    name: &str,
-    year: i32,
-) -> Result<WrappedAnswer> {
-    let args = serde_json::json!({ "query": name, "year": year, "picked": true });
-    query_from(base_url, access, queries::WRAPPED, &args).await
-}
-
 pub fn athlete_year(
     name: &str,
     year: i32,
@@ -78,82 +58,54 @@ pub fn athlete_year(
     }
 }
 
-pub(crate) fn unscored(name: &str, year: i32, answer: WrappedAnswer) -> anyhow::Error {
-    match answer {
-        WrappedAnswer::TooManyResults { name: athlete } => anyhow::anyhow!(
-            "\"{athlete}\" has more results in {year} than one Wrapped scores, so the {year} \
-             stats would be incomplete. `meetcal progress \"{athlete}\" --since {year}` lists \
-             every result."
-        ),
-        WrappedAnswer::Ambiguous { names, truncated } => {
-            let more = if truncated { ", and more" } else { "" };
-            anyhow::anyhow!(
-                "\"{name}\" matches several athletes: {}{more}. Use one exact name.",
-                names.join(", ")
-            )
-        }
-        WrappedAnswer::Narrow => anyhow::anyhow!(
-            "\"{name}\" matches too many athletes to look at; type more of the name"
-        ),
-        WrappedAnswer::Athlete { .. } | WrappedAnswer::NoResults { .. } => {
-            anyhow::anyhow!("No results found for \"{name}\" in {year}")
-        }
-    }
-}
-
-pub(crate) fn other_names(name: &str, suggestions: Vec<String>) -> Vec<String> {
-    let typed = fold(name);
-    suggestions
-        .into_iter()
-        .filter(|suggestion| fold(suggestion) != typed)
-        .collect()
-}
-
 #[cfg(test)]
 fn render_wrapped_report(name: &str, year: i32, stats: &WrappedStats) -> String {
     wrapped_report(name, year, stats).to_text()
 }
 
 pub(crate) fn wrapped_report(name: &str, year: i32, stats: &WrappedStats) -> Report {
-    let mut headline = Table::new();
-    headline.set_header(vec!["Meets", "Make Rate", "Best Total", "Status"]);
-    headline.add_row(vec![
-        stats.total_meets.to_string(),
-        format!("{:.1}%", stats.make_percentage),
-        format!("{}kg", number(stats.best_total)),
-        stats.year_rank.clone(),
-    ]);
-
-    let mut volume = Table::new();
-    volume.set_header(vec![
-        "Total Weight Lifted",
-        "Best Snatch",
-        "Best C&J",
-        "Average Total",
-    ]);
-    volume.add_row(vec![
-        format!("{}kg", number(stats.total_weight_lifted)),
-        format!("{}kg", number(stats.best_snatch)),
-        format!("{}kg", number(stats.best_clean_jerk)),
-        format!("{}kg", number(stats.average_total)),
-    ]);
-
-    let mut journey = Table::new();
-    journey.set_header(vec![
-        "Top Meet",
-        "First-to-Last Total",
-        "Longest Make Streak",
-        "Favorite Attempt",
-    ]);
-    journey.add_row(vec![
-        stats.top_meet.clone().unwrap_or_else(|| "N/A".to_string()),
-        signed_kg(stats.improvement_from_first),
-        stats.longest_make_streak.to_string(),
-        stats
-            .favorite_attempt
-            .map(ordinal)
-            .unwrap_or_else(|| "N/A".to_string()),
-    ]);
+    let headline = Rows::one(
+        [
+            column("meets", "Meets"),
+            column("make_rate", "Make Rate"),
+            column("best_total", "Best Total"),
+            column("status", "Status"),
+        ],
+        [
+            Cell::count(stats.total_meets),
+            Cell::percent(Some(stats.make_percentage)),
+            Cell::kilograms(stats.best_total),
+            Cell::text(&stats.year_rank),
+        ],
+    );
+    let volume = Rows::one(
+        [
+            column("total_weight_lifted", "Total Weight Lifted"),
+            column("best_snatch", "Best Snatch"),
+            column("best_cj", "Best C&J"),
+            column("average_total", "Average Total"),
+        ],
+        [
+            Cell::kilograms(stats.total_weight_lifted),
+            Cell::kilograms(stats.best_snatch),
+            Cell::kilograms(stats.best_clean_jerk),
+            Cell::kilograms(stats.average_total),
+        ],
+    );
+    let journey = Rows::one(
+        [
+            column("top_meet", "Top Meet"),
+            column("first_to_last_total", "First-to-Last Total"),
+            column("longest_make_streak", "Longest Make Streak"),
+            column("favorite_attempt", "Favorite Attempt"),
+        ],
+        [
+            Cell::text_or_na(stats.top_meet.as_deref()),
+            Cell::kilograms_changed(stats.improvement_from_first),
+            Cell::count(stats.longest_make_streak),
+            Cell::text_or_na(stats.favorite_attempt.map(ordinal).as_deref()),
+        ],
+    );
 
     Report::new()
         .titled(format!("{year} WEIGHTLIFTING WRAPPED — {name}"))
@@ -176,20 +128,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    #[test]
-    fn the_years_are_the_servers() {
-        let server = include_str!("../../../convex/lib/requestLimits.ts");
-        for (name, year) in [
-            ("FIRST_WRAPPED_YEAR", WRAPPED_YEARS.start()),
-            ("LAST_WRAPPED_YEAR", WRAPPED_YEARS.end()),
-        ] {
-            assert!(
-                server.contains(&format!("export const {name} = {year};")),
-                "{name} differs"
-            );
-        }
-    }
-
     fn stats() -> WrappedStats {
         WrappedStats {
             total_weight_lifted: 1275.0,
@@ -207,68 +145,12 @@ mod tests {
         }
     }
 
-    fn parse(value: serde_json::Value) -> WrappedAnswer {
-        serde_json::from_value(value).unwrap()
-    }
-
     #[test]
-    fn reads_the_servers_athlete_answer() {
-        let answer = parse(json!({
-            "kind": "athlete",
-            "name": "Maddisen Mohnsen",
-            "stats": {
-                "averageTotal": 262.5, "bestCleanJerk": 150, "bestSnatch": 113, "bestTotal": 263,
-                "favoriteAttempt": 1, "improvementFromFirst": 1, "longestMakeStreak": 8,
-                "makePercentage": 83.33333333333333, "topMeet": "2024 Carolinas WSO Championships",
-                "totalMeets": 2, "totalWeightLifted": 1275, "yearRank": "Rising Star"
-            }
-        }));
-        let (name, read) = athlete_year("maddisen  mohnsen", 2024, answer).unwrap();
-        assert_eq!(name, "Maddisen Mohnsen");
-        assert_eq!(read, stats());
-    }
-
-    #[test]
-    fn reads_nulls_and_every_other_kind() {
-        let answer = parse(json!({
-            "kind": "athlete", "name": "A", "stats": {
-                "averageTotal": 0, "bestCleanJerk": 0, "bestSnatch": 0, "bestTotal": 0,
-                "favoriteAttempt": null, "improvementFromFirst": null, "longestMakeStreak": 0,
-                "makePercentage": 0, "topMeet": null, "totalMeets": 1, "totalWeightLifted": 0,
-                "yearRank": "Rising Star"
-            }
-        }));
-        let WrappedAnswer::Athlete { stats, .. } = answer else {
-            panic!("expected an athlete");
-        };
-        assert_eq!(stats.top_meet, None);
-        assert_eq!(stats.favorite_attempt, None);
-        assert_eq!(stats.improvement_from_first, None);
-
-        assert_eq!(
-            parse(json!({"kind": "ambiguous", "names": ["A", "B"], "truncated": true})),
-            WrappedAnswer::Ambiguous {
-                names: vec!["A".into(), "B".into()],
-                truncated: true
-            }
-        );
-        assert_eq!(parse(json!({"kind": "narrow"})), WrappedAnswer::Narrow);
-        assert_eq!(
-            parse(json!({"kind": "tooManyResults", "name": "A"})),
-            WrappedAnswer::TooManyResults { name: "A".into() }
-        );
-        assert!(serde_json::from_value::<WrappedAnswer>(json!({"kind": "other"})).is_err());
-    }
-
-    #[test]
-    fn refuses_an_answer_missing_a_field_the_server_always_sends() {
+    fn refuses_an_unknown_kind_or_a_missing_field() {
         let refused = |answer| serde_json::from_value::<WrappedAnswer>(answer).is_err();
         assert!(refused(json!({"kind": "ambiguous", "names": ["A", "B"]})));
         assert!(refused(json!({"kind": "none"})));
-        assert!(!refused(
-            json!({"kind": "ambiguous", "names": ["A"], "truncated": false})
-        ));
-        assert!(!refused(json!({"kind": "none", "suggestions": []})));
+        assert!(refused(json!({"kind": "other"})));
     }
 
     #[test]

@@ -8,6 +8,15 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::any::TypeId;
 
+const VERSION_MARK: &str = concat!("report-worker-version=", env!("CARGO_PKG_VERSION"), ";");
+
+fn version() -> Option<&'static str> {
+    std::hint::black_box(VERSION_MARK)
+        .strip_suffix(';')?
+        .split_once('=')
+        .map(|(_, version)| version)
+}
+
 fn data_commands() -> impl Iterator<Item = Command> {
     let mut root = Cli::command().disable_help_subcommand(true);
     root.build();
@@ -157,7 +166,7 @@ async fn main() -> Result<()> {
     let Some(name) = request.request.name else {
         println!(
             "{}",
-            json!({"tools":data_commands().map(tool).collect::<Vec<_>>()})
+            json!({"version":version(),"tools":data_commands().map(tool).collect::<Vec<_>>()})
         );
         return Ok(());
     };
@@ -204,6 +213,11 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn the_catalog_names_the_version_the_installer_reads_from_the_file() {
+        assert_eq!(version(), Some(env!("CARGO_PKG_VERSION")));
     }
 
     fn call(name: &str, args: Value) -> Result<Cli> {

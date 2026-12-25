@@ -24,13 +24,13 @@ export const MUTATION_TARGETS: Readonly<Record<MutationArea, Readonly<Record<str
     'src/lib/api/api-meet-mappers.ts': [
       'src/lib/api/api-mappers.test.ts',
       'src/lib/api/api-meet-mappers.foreign-zones.test.ts',
-      'src/lib/api/meetcal-api.contract.test.ts',
+      'src/lib/api/meet-package-api.test.ts',
       'src/lib/api/meetcal-api.property.test.ts',
       'src/lib/api/meetcal-api.wire.test.ts',
     ],
     'src/lib/api/api-athlete-mappers.ts': [
       'src/lib/api/api-mappers.test.ts',
-      'src/lib/api/meetcal-api.contract.test.ts',
+      'src/lib/api/meet-package-api.test.ts',
       'src/lib/api/meetcal-api.property.test.ts',
       'src/lib/api/meetcal-api.wire.test.ts',
     ],

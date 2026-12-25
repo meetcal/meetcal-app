@@ -14,7 +14,7 @@ export type ApiSavedSession = {
   updated_at: number;
 };
 
-function mapApiSavedSession(row: unknown, index: number): ApiSavedSession {
+function readApiSavedSession(row: unknown, index: number): ApiSavedSession {
   const obj = assertHasFields(row, `/users/me/saved-sessions[${index}]`, [
     'session_id',
     'meet',
@@ -63,7 +63,7 @@ export async function fetchSavedSessions(token: string): Promise<ApiSavedSession
     (response as { sessions?: unknown }).sessions,
     '/users/me/saved-sessions.sessions',
   );
-  return sessions.map(mapApiSavedSession);
+  return sessions.map(readApiSavedSession);
 }
 
 export interface SavedSessionWriteRevision {

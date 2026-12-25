@@ -1,17 +1,22 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::commands::{
-    adaptive_records, attendance, club_results, clubs, compare, elite, group_trends, group_wrapped,
-    h2h, intl_rankings, leaderboard, meet, meet_info, meet_results, meets, nat_ranking_year,
-    nat_rankings, progress, qual_totals, qualify, records, schedule, search, standards, wrapped,
-    wso_records, wsos,
+    adaptive_records, attendance, clubs, compare, elite, group_compare, group_results,
+    group_trends, group_wrapped, h2h, intl_rankings, leaderboard, meet, meet_info, meet_results,
+    meets, nat_ranking_year, nat_rankings, progress, qual_totals, qualify, records, schedule,
+    search, standards, wrapped, wso_records, wsos,
 };
 use crate::types::club::ClubMeetStats;
+use crate::types::editions::{EditionSummary, MeetSummary};
+use crate::types::elite::EliteLists;
+use crate::types::group::GroupYear;
 use crate::types::meets::Meet;
 use crate::types::wrapped::WrappedStats;
+use crate::utils::groups::Group;
 use crate::utils::output::Report;
 use crate::utils::stats::Gender;
 use crate::utils::stats::tests::row;
+use crate::utils::weight_class::WeightClass;
 
 const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -69,24 +74,25 @@ fn a_meet() -> Meet {
 fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str, Report)> {
     let rows = vec![lifter("Ada"), lifter("Bea")];
     let no_stats = WrappedStats::default();
-    let no_group = group_wrapped::calculate_group_stats(&[]);
-    let edition =
-        |rows: &[crate::types::lifting_results::LiftingResults]| meet_results::EditionSummary {
-            meet: "Open".into(),
-            year: "2026".into(),
-            summary: meet_results::MeetSummary {
-                athletes: rows.len(),
-                bomb_outs: 0,
-                average_total: Some(250.0),
-                make_rate: Some(50.0),
-                best_sinclair: [None, None],
-                best_qpoints: [None, None],
-            },
-        };
+    let trend_years = [group_trends::tests::year("2026", None)];
+    let trend_lifters = [group_trends::tests::lifter("Ada")];
+    let no_group = GroupYear::default();
+    let edition = |rows: &[crate::types::lifting_results::LiftingResults]| EditionSummary {
+        meet: "Open".into(),
+        year: "2026".into(),
+        summary: MeetSummary {
+            athletes: rows.len(),
+            bomb_outs: 0,
+            average_total: Some(250.0),
+            make_rate: Some(50.0),
+            best_sinclair: [None, None],
+            best_qpoints: [None, None],
+        },
+    };
     let target = qualify::Target {
         gender: Gender::Women,
         categories: vec!["Senior".into()],
-        class: "71".into(),
+        class: WeightClass::up_to(71.0),
         retired: None,
     };
     vec![
@@ -94,19 +100,24 @@ fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str,
         ("attendance", attendance::report("open", &[])),
         (
             "club-compare",
-            group_wrapped::group_comparison_report("Club", "C", 2025, 2026, &no_group, &no_group),
+            group_compare::group_comparison_report(
+                "Club",
+                "C",
+                (2025, &no_group),
+                (2026, &no_group),
+            ),
         ),
         (
             "club-results",
-            club_results::report("Club", "C", "Open", &club_meet_stats()),
+            group_results::report(Group::Club("C"), "Open", &club_meet_stats()),
         ),
         (
             "club-trends",
-            group_trends::report("CLUB — C", &rows, &HashSet::new(), Some(&BTreeMap::new())),
+            group_trends::report("CLUB — C", &trend_years, &trend_lifters, true),
         ),
         (
             "club-trends --no-medals",
-            group_trends::report("CLUB — C", &rows, &HashSet::new(), None),
+            group_trends::report("CLUB — C", &trend_years, &trend_lifters, false),
         ),
         (
             "club-wrapped",
@@ -119,10 +130,7 @@ fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str,
         ),
         (
             "elite",
-            elite::report(
-                &elite::EliteLists::default(),
-                &elite::tests::default_methods(),
-            ),
+            elite::report(&EliteLists::default(), &elite::tests::default_methods()),
         ),
         ("h2h", h2h::report(&rows[..1], &rows[1..], "2025-03-01")),
         ("intl-rankings", intl_rankings::report(Vec::new())),
@@ -145,7 +153,7 @@ fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str,
             "progress",
             progress::report("Ada", &rows[..1], &Default::default(), None),
         ),
-        ("qualifying-totals", qual_totals::report(Vec::new())),
+        ("qualifying-totals", qual_totals::report(&[])),
         (
             "qualify",
             qualify::report(&rows[0], &target, (80.0, 100.0, 180.0), &[], &[]),
@@ -157,20 +165,25 @@ fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str,
         ("wrapped", wrapped::wrapped_report("Ada", 2026, &no_stats)),
         (
             "wso",
-            club_results::report("WSO", "W", "Open", &club_meet_stats()),
+            group_results::report(Group::Wso("W"), "Open", &club_meet_stats()),
         ),
         (
             "wso-compare",
-            group_wrapped::group_comparison_report("WSO", "W", 2025, 2026, &no_group, &no_group),
+            group_compare::group_comparison_report(
+                "WSO",
+                "W",
+                (2025, &no_group),
+                (2026, &no_group),
+            ),
         ),
         ("wso-records", wso_records::report(&[])),
         (
             "wso-trends",
-            group_trends::report("WSO — W", &rows, &HashSet::new(), Some(&BTreeMap::new())),
+            group_trends::report("WSO — W", &trend_years, &trend_lifters, true),
         ),
         (
             "wso-trends --no-medals",
-            group_trends::report("WSO — W", &rows, &HashSet::new(), None),
+            group_trends::report("WSO — W", &trend_years, &trend_lifters, false),
         ),
         (
             "wso-wrapped",

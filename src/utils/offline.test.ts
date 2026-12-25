@@ -2,12 +2,6 @@ import { selectDownloadableMeets } from "@/utils/offline";
 
 jest.mock("@/contexts/SelectedMeetContext", () => ({ useSelectedMeet: jest.fn() }));
 jest.mock("@/contexts/SubscriptionContext", () => ({ useSubscription: jest.fn() }));
-jest.mock("@react-native-async-storage/async-storage", () => ({
-  getItem: jest.fn(),
-  setItem: jest.fn(),
-  removeItem: jest.fn(),
-}));
-
 const meet = (start: string, end: string) => ({ dates: { start, end } });
 
 describe("selectDownloadableMeets", () => {

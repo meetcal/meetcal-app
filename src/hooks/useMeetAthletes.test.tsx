@@ -7,7 +7,7 @@ import { fetchAthletesWithSession } from '@/lib/database/queries';
 import type { LiftResult } from '@/data/types/athletes';
 
 jest.mock('@/lib/networkUtils', () => ({
-  subscribeToNetworkChanges: jest.fn(() => () => {}),
+  onReconnect: jest.fn(() => () => {}),
 }));
 jest.mock('@/lib/database/meet-data-reads', () => ({ getMeetData: jest.fn() }));
 jest.mock('@/lib/database/session-roster-cache', () => ({
@@ -47,18 +47,18 @@ it('reports a failed refresh as a load failure after an empty answer', async () 
   expect(current.athletes).toEqual([]);
   expect(current.loadError).toBeNull();
 
-  (fetchAthletesWithSession as jest.Mock).mockRejectedValueOnce(new Error('Offline'));
+  (fetchAthletesWithSession as jest.Mock).mockRejectedValueOnce(new Error('Request failed'));
   await act(async () => { await current.refreshAthletes(); });
 
   expect(current.athletes).toEqual([]);
-  expect(current.loadError).toBe('Offline');
+  expect(current.loadError).toBe('Request failed');
   act(() => { tree.unmount(); });
   jest.restoreAllMocks();
 });
 
 it('reports a failed load when nothing is cached', async () => {
   jest.spyOn(console, 'error').mockImplementation(() => {});
-  (fetchAthletesWithSession as jest.Mock).mockRejectedValueOnce(new Error('Offline'));
+  (fetchAthletesWithSession as jest.Mock).mockRejectedValueOnce(new Error('Request failed'));
   let current!: ReturnType<typeof useSessionAthletes>;
   function Harness() {
     current = useSessionAthletes('Failed Meet', 2, 'Blue');
@@ -67,7 +67,7 @@ it('reports a failed load when nothing is cached', async () => {
   let tree!: ReturnType<typeof create>;
   await act(async () => { tree = create(<Harness />); });
   expect(current.athletes).toEqual([]);
-  expect(current.loadError).toBe('Offline');
+  expect(current.loadError).toBe('Request failed');
   act(() => { tree.unmount(); });
   jest.restoreAllMocks();
 });

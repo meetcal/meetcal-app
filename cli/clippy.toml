@@ -6,3 +6,7 @@ disallowed-methods = [
   { path = "reqwest::ClientBuilder::timeout", reason = "a read times out when no answer arrives or its bytes stop (`Sending` in utils/transport.rs), never after a fixed time from its start" },
   { path = "reqwest::RequestBuilder::timeout", reason = "a read times out when no answer arrives or its bytes stop (`Sending` in utils/transport.rs), never after a fixed time from its start" },
 ]
+
+disallowed-types = [
+  { path = "comfy_table::Table", reason = "a report is typed cells: build Rows and pass them to Report (utils/output.rs)" },
+]

@@ -3,7 +3,7 @@ import type { AthleteLookup, AthleteMeetResult } from '@/data/types/athletes';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 import { assertArray, assertHasFields, assertStringArray } from '@/lib/api/api-validators';
 import { decodeJsonText, readQuery } from '@/lib/api/meetcal-api';
-import { mapApiLiftingResult, mapAthleteLookup, mapApiYearBests, parseNamedBests } from '@/lib/api/api-athlete-mappers';
+import { readApiLiftingResult, readAthleteLookup, mapApiYearBests, parseNamedBests } from '@/lib/api/api-athlete-mappers';
 
 export const NAMES_QUERY_CHUNK_SIZE = 40;
 
@@ -26,7 +26,7 @@ export async function fetchApiResultsByNames(names: string[]): Promise<AthleteMe
       decodeJsonText(await readQuery('/lifting-results/by-names', 'results:byNames', { names: chunk }), '/lifting-results/by-names'),
       '/lifting-results/by-names',
     );
-    rows.push(...part.map(mapApiLiftingResult));
+    rows.push(...part.map(readApiLiftingResult));
   }
   return rows;
 }
@@ -45,7 +45,7 @@ export async function fetchApiRecentResultsByNames(
       ),
       '/lifting-results/recent',
     );
-    rows.push(...part.map(mapApiLiftingResult));
+    rows.push(...part.map(readApiLiftingResult));
   }
   return rows;
 }
@@ -91,7 +91,7 @@ export async function searchApi(query: string, startDate?: string, endDate?: str
   return {
     matchedName: typeof response.matched_name === 'string' ? response.matched_name : null,
     suggestions,
-    results: results.map(mapApiLiftingResult),
+    results: results.map(readApiLiftingResult),
     truncated: response.truncated === true,
   };
 }
@@ -102,5 +102,5 @@ const ATHLETE_PATH = '/lifting-results/athlete';
 
 export async function fetchAthlete({ name, lifter, membership, other }: AthleteRequest): Promise<AthleteLookup> {
   const answer = await readQuery(ATHLETE_PATH, 'results:athlete', { name, lifter, membership, other: other ? true : undefined });
-  return mapAthleteLookup(answer, ATHLETE_PATH, (json) => decodeJsonText({ json }, ATHLETE_PATH));
+  return readAthleteLookup(answer, ATHLETE_PATH, (json) => decodeJsonText({ json }, ATHLETE_PATH));
 }

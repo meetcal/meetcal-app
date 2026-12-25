@@ -1,7 +1,9 @@
 import { v, type ObjectType } from 'convex/values';
+import * as Effect from 'effect/Effect';
 import { internal } from './_generated/api';
 import { action, httpAction, internalMutation, internalQuery, mutation, type ActionCtx, type MutationCtx } from './_generated/server';
 import { isMeetCalToken, meetcalTokenIssuer, refuseDeletedUser } from './lib/access';
+import { attempting, runHandler } from './lib/effects';
 import { parseSigningJwk, publicJwk, signJwt } from './lib/jwt';
 import { apiError } from './lib/validation';
 import { apiTokenFields } from './schema';
@@ -37,40 +39,33 @@ export function tokensConfigured(): boolean {
 
 export type SignedToken = IssuedToken & { row: TokenRow };
 
-export async function signApiToken(userId: string, client: TokenRow['client']): Promise<SignedToken> {
+export const signApiToken = Effect.fnUntraced(function* (userId: string, client: TokenRow['client']) {
   const key = parseSigningJwk(process.env.MEETCAL_TOKEN_SIGNING_KEY);
   const issuer = meetcalTokenIssuer();
   if (!key || !issuer) {
     console.error('apiTokens: MEETCAL_TOKEN_SIGNING_KEY or CONVEX_SITE_URL is not set');
-    throw apiError(503, 'sign-in tokens are not configured');
+    return yield* Effect.fail(apiError(503, 'sign-in tokens are not configured'));
   }
   const tokenId = crypto.randomUUID();
   const createdAt = Date.now();
   const expiresAt = createdAt + API_TOKEN_TTL_MS;
-  const token = await signJwt(key, {
-    iss: issuer,
-    sub: userId,
-    aud: API_TOKEN_AUDIENCE,
-    iat: Math.floor(createdAt / 1000),
-    exp: Math.floor(expiresAt / 1000),
-    tid: tokenId,
-  });
-  return { token, tokenId, expiresAt, row: { tokenId, userId, client, createdAt, expiresAt } };
-}
+  const claims = { iss: issuer, sub: userId, aud: API_TOKEN_AUDIENCE, iat: Math.floor(createdAt / 1000), exp: Math.floor(expiresAt / 1000), tid: tokenId };
+  const token = yield* attempting(() => signJwt(key, claims));
+  const signed: SignedToken = { token, tokenId, expiresAt, row: { tokenId, userId, client, createdAt, expiresAt } };
+  return signed;
+});
 
-export async function mintApiToken(ctx: Pick<ActionCtx, 'runMutation'>, userId: string, client: TokenRow['client']): Promise<IssuedToken> {
-  const { row, ...issued } = await signApiToken(userId, client);
-  await ctx.runMutation(internal.apiTokens.record, row);
+const issueToCaller = Effect.fnUntraced(function* (ctx: Pick<ActionCtx, 'auth' | 'runMutation'>, client: TokenRow['client']) {
+  const identity = yield* attempting(() => ctx.auth.getUserIdentity());
+  if (!identity || isMeetCalToken(identity)) return yield* Effect.fail(apiError(401, 'unauthorized'));
+  const { row, ...issued } = yield* signApiToken(identity.subject, client);
+  yield* attempting(() => ctx.runMutation(internal.apiTokens.record, row));
   return issued;
-}
+});
 
 export const issue = action({
   args: { client: apiTokenFields.client },
-  handler: async (ctx, args): Promise<IssuedToken> => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity || isMeetCalToken(identity)) throw apiError(401, 'unauthorized');
-    return await mintApiToken(ctx, identity.subject, args.client);
-  },
+  handler: (ctx, { client }): Promise<IssuedToken> => runHandler(issueToCaller(ctx, client)),
 });
 
 export const revoke = mutation({

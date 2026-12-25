@@ -26,6 +26,15 @@ run = "cargo clean && rm -rf dist"
 [tasks.check-all]
 description = "Check formatting, run clippy, and run the tests"
 run = "cargo fmt --all -- --check && cargo clippy --all-targets --locked -- -D warnings && cargo test"
+[tasks.build-report-worker]
+description = "Build the hosted MCP server's report worker for Linux ARM64 (needs Zig) into dist/"
+run = "bash scripts/build-report-worker.sh"
+[tasks.install-report-worker]
+description = "Install a release's report worker on a Convex deployment (mise run install-report-worker -- X.Y.Z --prod)"
+run = "bash scripts/install-report-worker.sh"
+[tasks.report-worker-version]
+description = "Print the CLI version of production's report worker, and fail when a newer release is out"
+run = "bun ../scripts/check/report-worker.ts"
 [tasks.bump-version]
 description = "Set the CLI's version everywhere it is written, and regenerate the website's home page shell (mise run bump-version -- X.Y.Z)"
 run = "bash scripts/bump-version.sh"

@@ -1,8 +1,9 @@
 import React from "react";
 import { Modal, StyleSheet, View } from "react-native";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, type ReactTestRenderer } from "react-test-renderer";
 import { ClerkAccountModal } from "@/components/profile/ClerkAccountModal";
 import { UserProfileView } from "@clerk/expo/native-components";
+import { renderTree } from "@/test-support/render";
 
 let mockIsSignedIn: boolean | undefined = true;
 jest.mock("@clerk/expo", () => ({
@@ -21,11 +22,7 @@ jest.mock("react-native-safe-area-context", () => ({
 const mockUserProfileView = UserProfileView as unknown as jest.Mock;
 
 function render(props: { visible: boolean; onClose: () => void; onSignedOut: () => void }) {
-  let tree!: ReactTestRenderer;
-  act(() => {
-    tree = create(<ClerkAccountModal {...props} />);
-  });
-  return tree;
+  return renderTree(<ClerkAccountModal {...props} />);
 }
 
 function rerender(

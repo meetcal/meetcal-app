@@ -1,23 +1,15 @@
 use anyhow::Result;
 use clap::Parser;
-use comfy_table::Table;
-use serde::Deserialize;
+use serde_json::json;
 
+use crate::types::standards::Standards;
 use crate::utils::backend::{queries, query};
-use crate::utils::filters::{Filter, gender_as_matched, is_gender, no_match, server_filters};
-use crate::utils::format::{NO_VALUE, display_weight_class};
-use crate::utils::output::{self, Report};
-use crate::utils::stats::{Gender, number, weight_class};
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct Standards {
-    pub(crate) weight_class: String,
-    pub(crate) standard_a: f64,
-    #[serde(default)]
-    pub(crate) standard_b: Option<f64>,
-    pub(crate) age_category: String,
-    pub(crate) gender: String,
-}
+use crate::utils::cell::Cell;
+use crate::utils::filters::{Criterion, gender_as_matched, narrow};
+use crate::utils::format::NO_VALUE;
+use crate::utils::output::{self, Report, Rows, column};
+use crate::utils::stats::Gender;
+use crate::utils::weight_class::sort_by_class;
 
 #[derive(Parser)]
 #[command(
@@ -35,7 +27,7 @@ pub struct StandardsArgs {
     #[arg(
         help = "Age group: U15, Youth, Junior, or Senior for USAW; U15, U16, U17, U18, U19, U20, U23, or Senior for BWL; Youth, Junior, or Senior for WCH"
     )]
-    #[arg(long, short = 'a')]
+    #[arg(long, short = 'a', value_parser = crate::utils::filters::parse_name)]
     pub age: String,
 
     #[arg(help = "Gender: Men or Women (m, f, male and female work too)")]
@@ -43,97 +35,53 @@ pub struct StandardsArgs {
     pub gender: Gender,
 
     #[arg(help = "Federation: USAW, BWL, or WCH (default: USAW)")]
-    #[arg(long, short = 'f')]
+    #[arg(long, short = 'f', value_parser = crate::utils::filters::parse_name)]
     pub federation: Option<String>,
 }
 
 pub async fn run(args: StandardsArgs) -> Result<()> {
-    let filters = server_filters([("federation", args.federation.as_deref().unwrap_or_default())]);
+    let filters = match &args.federation {
+        Some(federation) => json!({ "federation": federation }),
+        None => json!({}),
+    };
     let standards: Vec<Standards> = query(queries::STANDARDS, &filters).await?;
-    output::emit(report(&selected(standards, &args.age, args.gender)?));
+    let matching = narrow("standards", standards, &criteria(&args.age, args.gender))?;
+    output::emit(report(&lightest_first(matching)));
 
     Ok(())
 }
 
 pub(crate) fn report(standards: &[Standards]) -> Report {
-    let (table, data) = tables(standards);
-    Report::new().table_with_data("standards", table, data)
+    let columns = [column("class", "Class"), column("a", "A"), column("b", "B")];
+    let level = |total: f64| Cell::if_lifted(total, NO_VALUE);
+    let rows = standards.iter().map(|row| {
+        [
+            Cell::weight_class(&row.weight_class),
+            level(row.standard_a),
+            level(row.standard_b.unwrap_or_default()),
+        ]
+    });
+    Report::single("standards", Rows::new(columns, rows))
 }
 
-pub(crate) fn selected(
-    standards: Vec<Standards>,
-    age: &str,
-    gender: Gender,
-) -> Result<Vec<Standards>> {
-    let (filtered, others): (Vec<Standards>, Vec<Standards>) =
-        standards.into_iter().partition(|row| {
-            row.age_category.trim().eq_ignore_ascii_case(age.trim())
-                && is_gender(&row.gender, gender)
-        });
-    if filtered.is_empty() {
-        let filters = [
-            Filter {
-                option: "--age",
-                value: age,
-            },
-            Filter {
-                option: "--gender",
-                value: gender.label(),
-            },
-        ];
-        let rows: Vec<Vec<&str>> = others
-            .iter()
-            .map(|row| vec![row.age_category.as_str(), gender_as_matched(&row.gender)])
-            .collect();
-        return Err(no_match("standards", &filters, &rows));
-    }
-    Ok(lightest_first(filtered))
+fn criteria<'a>(age: &'a str, gender: Gender) -> [Criterion<'a, Standards>; 2] {
+    [
+        Criterion {
+            option: "--age",
+            wanted: age,
+            of: |row| &row.age_category,
+        },
+        Criterion {
+            option: "--gender",
+            wanted: gender.label(),
+            of: |row| gender_as_matched(&row.gender),
+        },
+    ]
 }
 
 fn lightest_first(mut standards: Vec<Standards>) -> Vec<Standards> {
-    standards.sort_by(|a, b| {
-        class_key(&a.weight_class)
-            .partial_cmp(&class_key(&b.weight_class))
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.standard_a.total_cmp(&b.standard_a))
-    });
-    standards
-}
-
-fn class_key(class: &str) -> (bool, f64, bool) {
-    match weight_class(class) {
-        Some(class) => {
-            let plus = class.ends_with('+');
-            let weight = class.trim_end_matches('+').parse().unwrap_or(f64::MAX);
-            (false, weight, plus)
-        }
-        None => (true, 0.0, false),
-    }
-}
-
-fn tables(standards: &[Standards]) -> (Table, Table) {
-    let mut table = Table::new();
-    let mut data = Table::new();
-    table.set_header(vec!["Class", "A", "B"]);
-    data.set_header(vec!["Class", "A", "B"]);
-    let level = |value: Option<f64>, missing: &str| match value {
-        Some(value) if value > 0.0 => number(value),
-        _ => missing.to_string(),
-    };
-    for row in standards {
-        let weight_class = display_weight_class(&row.weight_class);
-        table.add_row(vec![
-            weight_class.clone(),
-            level(Some(row.standard_a), NO_VALUE),
-            level(row.standard_b, NO_VALUE),
-        ]);
-        data.add_row(vec![
-            weight_class,
-            level(Some(row.standard_a), ""),
-            level(row.standard_b, ""),
-        ]);
-    }
-    (table, data)
+    standards.sort_by(|a, b| a.standard_a.total_cmp(&b.standard_a));
+    sort_by_class(standards, |row| &row.weight_class)
 }
 
 #[cfg(test)]
@@ -160,21 +108,20 @@ mod tests {
             standard("55kg", 184.0, 0.0),
             standard("Open", 1.0, 0.0),
         ];
-        let classes: Vec<String> = selected(standards, " u15", Gender::Men)
-            .unwrap()
-            .into_iter()
-            .map(|row| row.weight_class)
-            .collect();
+        let classes: Vec<String> =
+            lightest_first(narrow("standards", standards, &criteria(" u15", Gender::Men)).unwrap())
+                .into_iter()
+                .map(|row| row.weight_class)
+                .collect();
         assert_eq!(classes, ["55kg", "56kg", "60kg", "+94kg", "+95kg", "Open"]);
     }
 
     #[test]
     fn classes_show_with_their_unit_in_the_table_and_the_export() {
-        let (table, data) = tables(&[
+        let report = report(&[
             standard("55", 184.0, 170.0),
             standard("+94kg", 310.0, 290.0),
         ]);
-        let report = Report::new().table_with_data("standards", table, data);
         let json = report.to_json();
         assert_eq!(json[0]["class"], "55kg");
         assert_eq!(json[1]["class"], "94+kg");
@@ -183,24 +130,14 @@ mod tests {
 
     #[test]
     fn a_missing_level_is_no_standard() {
-        let report = {
-            let (table, data) = tables(&[standard("55kg", 184.0, 0.0)]);
-            Report::new().table_with_data("standards", table, data)
-        };
-        assert_eq!(report.to_json()[0]["b"], serde_json::Value::Null);
-        assert_eq!(report.to_json()[0]["a"], 184);
+        let mut without_b = standard("94kg", 300.0, 0.0);
+        without_b.standard_b = None;
+        let report = report(&[standard("55kg", 184.0, 0.0), without_b]);
+        let json = report.to_json();
+        assert_eq!(json[0]["a"], 184);
+        assert_eq!(json[0]["b"], serde_json::Value::Null);
+        assert_eq!(json[1]["a"], 300);
+        assert_eq!(json[1]["b"], serde_json::Value::Null);
         assert!(report.to_text().contains('—'));
-    }
-
-    #[test]
-    fn a_standard_without_b_reads_and_shows_no_b() {
-        let standards: Vec<Standards> = serde_json::from_str(
-            r#"[{"federation":"BWL","weight_class":"94kg","standard_a":300,"standard_b":null,"age_category":"U20","gender":"Men"}]"#,
-        )
-        .unwrap();
-        let (table, data) = tables(&standards);
-        let report = Report::new().table_with_data("standards", table, data);
-        assert_eq!(report.to_json()[0]["a"], 300);
-        assert_eq!(report.to_json()[0]["b"], serde_json::Value::Null);
     }
 }

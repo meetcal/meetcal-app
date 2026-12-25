@@ -1,32 +1,51 @@
 import { ALBERTA_RANKINGS, BC_RECORDS_URL, NOVA_SCOTIA_RECORDS, ON_RECORDS_URL, ON_RESULTS_URL, ONTARIO_MASTERS, ONTARIO_SENIORS, QC_EVENTS_URL, SK_RESULTS_URL } from './wch';
-import { REGIONAL_BOOKS } from './wchRegionalBooks';
-import { ALBERTA_SHEETS, ALBERTA_WORKBOOK, WCH_BOOKS } from './wchBookParts';
 
 type DatedEdition = { title: string; date: string; evidence: string; hashes: string[] };
 
 const edition = (date: string, title: string, evidence: string, ...hashes: [string, ...string[]]): DatedEdition => ({ date, title, evidence, hashes });
 
-export const ALBERTA_2005 = edition(
-  '2005-12-10',
-  '2005 Alberta Junior and Senior Provincials',
-  'https://drive.google.com/uc?export=download&id=172jqH5f8DqKFU6x5tcbPFI65Cn_6Yt02',
-  'b6b211649aa60fc481f580551ae414936f685c5edf8728c0d5023bce3be1de68',
-);
-
-export const SK_JUNIOR_2020 = edition('2020-12-30', '2020 Saskatchewan Junior Provincial Championships', SK_RESULTS_URL, '874187c740f6a265750d2699bc345d0b68a4b18432991692e132b02cd646fba7');
-
-export const BC_PROVINCIALS_2026 = edition(
-  '2026-03-29',
-  '2026 Jr/Sr Provincials',
-  'https://bcweightlifting.ca/event/2026-jr-sr-provincial-championships',
-  '6fdbca450deff6d19d5eb249d70fa563d10f745acc1d6ff2e1681a69b09dbc29',
-);
-
 export const WCH_EDITIONS: DatedEdition[] = [
-  ALBERTA_2005,
+  edition(
+    '2005-12-10',
+    '2005 Alberta Junior and Senior Provincials',
+    'https://drive.google.com/uc?export=download&id=172jqH5f8DqKFU6x5tcbPFI65Cn_6Yt02',
+    'b6b211649aa60fc481f580551ae414936f685c5edf8728c0d5023bce3be1de68',
+  ),
+  edition('2013-01-19', '2013 Canadian Junior Championships', 'https://www.onweightlifting.ca/_files/ugd/3b5e14_13cbc82c964b4334b4e6e7fbadeb356d.pdf', '9dd90b12c3eb2a3848df974c792e51a171dd4cde951190802e9fa96407b37cb6'),
+  edition('2014-04-17', '2014 Ross Shep', 'https://drive.google.com/uc?export=download&id=1DcorEq_ce16CprgDocxhUIn5_LiM_MXO', 'd9fdb3e95ea4ec042408672e86e0a81fead2474b044479fefd1f622fa2c8559d#sheet=10'),
+  edition('2014-09-13', '2014 Maritime Weightlifting Open', 'https://nbweightlifting.wordpress.com/wp-content/uploads/2015/08/maritimeopenresults.pdf', '501b24c3affee8efeca99bcb9c0c9a13018177a3319dfa668b5082646fc1f5a6'),
+  edition('2014-11-29', '2014 Nova Scotia Open', 'https://nbweightlifting.wordpress.com/wp-content/uploads/2015/08/novascotiaopenresults.pdf', '498263dac331ee569cc980bb274704d83623555e512463b481b937859a414df2'),
+  edition('2015-01-17', '2015 Canadian Junior Championships', 'https://www.onweightlifting.ca/_files/ugd/3b5e14_d0467eded74a4404a8771c2bc749687a.pdf', '9ec86366ac6a1257db8a62eda1b32f57dc6cdfe23ec31943d78a64bb2c8ce992'),
+  edition('2015-04-25', '2015 New Brunswick Championships', 'https://nbweightlifting.wordpress.com/wp-content/uploads/2015/08/nbwa-provincials_2015-04-25-2.pdf', '224446b78887b1fdbdaeb97d945ef45b3cc58dcec9e6108f0561e177c217245b'),
+  edition('2018-01-20', '2018 Canadian Junior Championships', 'https://www.onweightlifting.ca/_files/ugd/3b5e14_c798b9d8f43141febd28460a39e1f142.pdf', '39f3a87a91a8a0cf3ec632734eb76fbfb40ca1fe3ffe22264e9838f24ba45190', '5b06ae9e144ddc085de6e6b89efa3fe9681ab55a06fb14ceeb0be79e84997403', '94a25044c518f9112a133dc8b9f4dc981e026e84099e22f09d4613566e35a829'),
+  edition('2018-01-27', '2018 Hokkaido Cup', 'https://drive.google.com/uc?export=download&id=1M_AjvBsvMV8FmKDuEbUWL4JV7WMrk0mQ', '94a25044c518f9112a133dc8b9f4dc981e026e84099e22f09d4613566e35a829#page=17'),
+  edition('2018-02-10', '2018 Gordon Kay Masters', 'https://drive.google.com/uc?export=download&id=1M_AjvBsvMV8FmKDuEbUWL4JV7WMrk0mQ', '94a25044c518f9112a133dc8b9f4dc981e026e84099e22f09d4613566e35a829#page=18'),
+  edition('2018-03-03', '2018 Peak Power Open', 'https://drive.google.com/uc?export=download&id=1M_AjvBsvMV8FmKDuEbUWL4JV7WMrk0mQ', '94a25044c518f9112a133dc8b9f4dc981e026e84099e22f09d4613566e35a829#page=19'),
+  edition('2018-03-24', '2018 Western Canadian Weightlifting Championships', 'https://drive.google.com/uc?export=download&id=1M_AjvBsvMV8FmKDuEbUWL4JV7WMrk0mQ', '0d97d158a1d600d2703547e42faab3fbde1582880d41111971fc8b6c79bab51d', '94a25044c518f9112a133dc8b9f4dc981e026e84099e22f09d4613566e35a829#page=20', 'c44975f29c024da85b9b877a906032517062f4cffa8d193c6a4c7a64875e806f'),
+  edition('2018-04-14', '2018 Farm Strong Open', 'https://drive.google.com/uc?export=download&id=1M_AjvBsvMV8FmKDuEbUWL4JV7WMrk0mQ', '94a25044c518f9112a133dc8b9f4dc981e026e84099e22f09d4613566e35a829#page=55'),
+  edition('2018-04-18', '2018 Edmonton High Schools', 'https://drive.google.com/uc?export=download&id=1M_AjvBsvMV8FmKDuEbUWL4JV7WMrk0mQ', '94a25044c518f9112a133dc8b9f4dc981e026e84099e22f09d4613566e35a829#page=57'),
+  edition('2018-05-20', '2018 Canadian Senior Championships', 'https://drive.google.com/uc?export=download&id=1M_AjvBsvMV8FmKDuEbUWL4JV7WMrk0mQ', '94a25044c518f9112a133dc8b9f4dc981e026e84099e22f09d4613566e35a829#page=58'),
+  edition('2018-06-16', '2018 Olympic Power and Fitness', 'https://drive.google.com/uc?export=download&id=1M_AjvBsvMV8FmKDuEbUWL4JV7WMrk0mQ', '94a25044c518f9112a133dc8b9f4dc981e026e84099e22f09d4613566e35a829#page=66'),
+  edition('2019-01-19', '2019 Canadian Junior Championships', 'https://drive.google.com/uc?export=download&id=11xFKsKC_GLlzKaW800Ku4OuDsJHuG6Lk', 'ad57759a9584f72b7e2adba737008d1014539c7411c21d0c0ac436d3014e70ae', 'b52dd99f8509771ff351c523e69f69690757bbbb29bb54fdc7065694524f4b78'),
+  edition('2019-01-26', '2019 Hokkaido Cup', 'https://drive.google.com/uc?export=download&id=11xFKsKC_GLlzKaW800Ku4OuDsJHuG6Lk', 'ad57759a9584f72b7e2adba737008d1014539c7411c21d0c0ac436d3014e70ae#page=6'),
+  edition('2019-02-09', '2019 Gordon Kay Masters', 'https://drive.google.com/uc?export=download&id=11xFKsKC_GLlzKaW800Ku4OuDsJHuG6Lk', 'ad57759a9584f72b7e2adba737008d1014539c7411c21d0c0ac436d3014e70ae#page=8'),
+  edition('2019-03-23', '2019 Peak Power Cup', 'https://drive.google.com/uc?export=download&id=11xFKsKC_GLlzKaW800Ku4OuDsJHuG6Lk', 'ad57759a9584f72b7e2adba737008d1014539c7411c21d0c0ac436d3014e70ae#page=9'),
+  edition('2019-03-30', '2019 Atlantic Cup', 'https://drive.google.com/uc?export=download&id=1ot6ZuaZP84Yl5kijBWvG50O-pyUrVg9x', 'af99e00754bc6616e651093c703f041de3148b5be55b5c2f9c8849fd497711af#page=4'),
+  edition('2019-03-30', '2019 Classique Haltérophile Québécoise', 'https://drive.google.com/uc?export=download&id=1ot6ZuaZP84Yl5kijBWvG50O-pyUrVg9x', 'af99e00754bc6616e651093c703f041de3148b5be55b5c2f9c8849fd497711af#page=10'),
+  edition('2019-03-30', '2019 Ontario Championships', 'https://drive.google.com/uc?export=download&id=1ot6ZuaZP84Yl5kijBWvG50O-pyUrVg9x', 'af99e00754bc6616e651093c703f041de3148b5be55b5c2f9c8849fd497711af#page=7'),
+  edition('2019-03-30', '2019 Western Canadian Championships', 'https://drive.google.com/uc?export=download&id=11xFKsKC_GLlzKaW800Ku4OuDsJHuG6Lk', 'ad57759a9584f72b7e2adba737008d1014539c7411c21d0c0ac436d3014e70ae#page=11', 'af99e00754bc6616e651093c703f041de3148b5be55b5c2f9c8849fd497711af'),
+  edition('2019-04-13', '2019 Farm Strong Cup', 'https://drive.google.com/uc?export=download&id=11xFKsKC_GLlzKaW800Ku4OuDsJHuG6Lk', 'ad57759a9584f72b7e2adba737008d1014539c7411c21d0c0ac436d3014e70ae#page=14'),
+  edition('2019-04-17', '2019 Alberta High School Championships', 'https://drive.google.com/uc?export=download&id=11xFKsKC_GLlzKaW800Ku4OuDsJHuG6Lk', 'ad57759a9584f72b7e2adba737008d1014539c7411c21d0c0ac436d3014e70ae#page=13'),
+  edition('2019-05-19', '2019 Canadian Senior Championships', 'https://drive.google.com/uc?export=download&id=11xFKsKC_GLlzKaW800Ku4OuDsJHuG6Lk', 'ad57759a9584f72b7e2adba737008d1014539c7411c21d0c0ac436d3014e70ae#page=15'),
+  edition('2019-11-02', '2019 Championnat senior du Québec', 'https://weightliftingcanada.ca/wp-content/uploads/2021/02/Senior-Provincials-2019-Quebec.pdf', '5caba75e6f121a9a49826b15366b99ecb15f144c6e5f7693114e26cb22b42c59'),
+  edition('2019-11-17', '2019 Alberta Junior Provincial Championships', 'https://drive.google.com/uc?export=download&id=11xFKsKC_GLlzKaW800Ku4OuDsJHuG6Lk', 'ad57759a9584f72b7e2adba737008d1014539c7411c21d0c0ac436d3014e70ae#page=25'),
+  edition('2020-02-22', '2020 Championnat Juvénile du Québec', 'https://weightliftingcanada.ca/wp-content/uploads/2021/02/Youth-Provincials-2019-Quebec.pdf', '133569d91bfa843501f586ee725dd69b0a8dfed64ddadeee503e85f757f2a2ed'),
   edition('2021-08-29', '2021 OPF Open', ALBERTA_RANKINGS, '1cf6be233c02016cf23fba7bd696e03908319d02b4d13608c6fde2048d6f84af'),
   edition('2013-11-09', '2013 Ontario Open - Mississauga, ON', ON_RECORDS_URL, 'a6b0bf5548931b248f3e26cd969fcb5c42ea4abd3e13c2ae9826ce3ebfa33712'),
   edition('2014-07-12', '2014 Young Hercules - Ottawa, ON', 'https://drive.google.com/uc?export=download&id=1oVBa3qWudp5ibyphNNLQ2IfiTAbtwSnh', 'e2faee950afb55340ff7d9a875044886fda1663c8dcdfa864d79795fdba3dfb3'),
+  edition('2022-09-10', 'Force Vive test-1', 'https://fedhaltero.qc.ca/gestion/telechargements/docs_fede/Resultat_Club_Force_Vive_test_10_09_2022.pdf', '6f642c8907ccbe12a78837cb4fea1385a390702bfeafe26b683e388d2c1cef05'),
+  edition('2022-11-05', 'Championnats Sénior & Maître du Québec 2022', 'https://fedhaltero.qc.ca/gestion/telechargements/docs_fede/Resultat_sinclair_Hommes.pdf', '9791f9dce5f0be148a01e6ec313e123d31aeb0b5c517e875e79937f683eb34b3', 'fa805f9371c5607efd18a04d38f75b2e29bac94eb24dde6a66d10a4d314808a7'),
+  edition('2023-03-04', '56e Final des Jeux du Québec Rivière du Loup', 'https://fedhaltero.qc.ca/gestion/telechargements/docs_fede/Resultat_par_Categorie_Femme__Homme.pdf', '42d8967bf608419835bf65965fd7951d2184f34d995397dbf5a3c31d737f2c6e'),
   edition('2025-05-03', '2025 Northern Open', ON_RESULTS_URL, 'cf0378e9bea9a17b4ccb1e94b6fdca0e48556a9c4dd89d3633b46e801491206e'),
   edition('2015-11-08', '2015 Fall Classic - Toronto, ON', ON_RESULTS_URL, 'f1d5676d97013faa92d99b0340bdf3c1f8255e4f3b956fc565964440af6bcff1'),
   edition('2016-11-06', '2016 Fall Classic - Mississauga, ON', ON_RESULTS_URL, '3cbe514bbd2fe3534eec92f34679ef7f6b0c1a67077e0660192ce551d772bb05'),
@@ -38,7 +57,7 @@ export const WCH_EDITIONS: DatedEdition[] = [
     '2013 Canadian Senior Championships',
     ONTARIO_SENIORS,
     'df73bb9aea714a8a7d0199188b676d3b780232cf3ce0bc31ef17ab2632615815',
-    ALBERTA_WORKBOOK,
+    'd9fdb3e95ea4ec042408672e86e0a81fead2474b044479fefd1f622fa2c8559d',
   ),
   edition(
     '2014-05-18',
@@ -94,6 +113,7 @@ export const WCH_EDITIONS: DatedEdition[] = [
     '2019 Championnat Junior du Québec',
     'https://weightliftingcanada.ca/wp-content/uploads/2021/02/QC-Junior-Championships.pdf',
     '7237bf237049360793ae78ec9dcf3578273d4102f227b83c22784975988d08de',
+    'a87404ae1e6a8f2cda7af3c110907bb9f52c456961f183b64d6ed3fef536b977',
   ),
   edition(
     '2020-01-18',
@@ -103,7 +123,9 @@ export const WCH_EDITIONS: DatedEdition[] = [
     '6c79243f55cb8d692a36065322f977554b307aa80e08582aa8ffab53cb5ae7a5',
     '2a88598567dc97f339532fe7e64d4647662e7886cd44d1bdf38bb955a02e8b03',
   ),
-  edition('2020-02-22', '2020 Gordon Kay Masters', ALBERTA_RANKINGS, '9de6e87f664a27cf634e3289e8a414260ce1f01e86b1dab02751ad151992f690'),
+  edition('2020-02-22', '2020 Gordon Kay Masters', ALBERTA_RANKINGS, '9de6e87f664a27cf634e3289e8a414260ce1f01e86b1dab02751ad151992f690',
+    '4e47fd6cc851432040b4e4ce0febbac134150e9699411f996b38781f8a276f3c',
+  ),
   edition(
     '2020-10-03',
     '2020 Valhalla Open',
@@ -118,7 +140,7 @@ export const WCH_EDITIONS: DatedEdition[] = [
     '77f260ff2d52b19d1200754a871d6a76030feb0bb7e2ce8e18662e6d8b600a58',
     '68fe8cdaa24e5cef05353a3a4b5daa3cee82a89bebf2945eb2e8aa58ffa1f76a',
   ),
-  SK_JUNIOR_2020,
+  edition('2020-12-30', '2020 Saskatchewan Junior Provincial Championships', SK_RESULTS_URL, '874187c740f6a265750d2699bc345d0b68a4b18432991692e132b02cd646fba7'),
   edition(
     '2021-01-25',
     '2021 A&R Memorial Online Qualifier',
@@ -495,7 +517,12 @@ export const WCH_EDITIONS: DatedEdition[] = [
     'https://www.fedhaltero.qc.ca/Uploads/R____sultats_Classique_S____bastien_Groulx_28_mars_2026.pdf',
     'e8481fc9b43e549e2174eec48035cd4b571950abe7d5835c43a145d5b6444e18',
   ),
-  BC_PROVINCIALS_2026,
+  edition(
+    '2026-03-29',
+    '2026 Jr/Sr Provincials',
+    'https://bcweightlifting.ca/event/2026-jr-sr-provincial-championships',
+    '6fdbca450deff6d19d5eb249d70fa563d10f745acc1d6ff2e1681a69b09dbc29',
+  ),
   edition(
     '2026-04-11',
     'Tournoi Provincial des Jeunes et Minis Louis-Cyr 2026',
@@ -568,23 +595,6 @@ function register(entry: Edition) {
   }
 }
 
-function addParts(hash: string, parts: Iterable<{ title: string; date: string | null; suffix: string; equivalentHashes?: string[] }>) {
-  for (const { title, date, suffix, equivalentHashes = [] } of parts) {
-    if (!date) continue;
-    const section = hash + suffix;
-    const entry = publishedEdition(title, date) ?? editionsByHash.get(section) ?? { title, date, hashes: [] };
-    if (entry.date !== date || entry.title !== title) throw new Error('conflicting Canadian competition metadata');
-    for (const member of [section, ...equivalentHashes]) if (!entry.hashes.includes(member)) entry.hashes.push(member);
-    register(entry);
-  }
-}
-
 for (const entry of WCH_EDITIONS) register(entry);
-for (const { title, date, hash, url } of REGIONAL_BOOKS) {
-  if (publishedEdition(title, date)) addParts(hash, [{ title, date, suffix: '' }]);
-  else register(edition(date, title, url, hash));
-}
-for (const [hash, parts] of WCH_BOOKS) addParts(hash, parts);
-addParts(ALBERTA_WORKBOOK, ALBERTA_SHEETS.values());
 
 export const verifiedEdition = (hash: string) => editionsByHash.get(hash);

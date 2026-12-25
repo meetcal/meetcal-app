@@ -16,16 +16,7 @@ export async function getExplicitMeetDownloads(): Promise<ExplicitMeetDownloads>
   try {
     const raw = await AsyncStorage.getItem(EXPLICIT_MEET_DOWNLOADS_KEY);
     if (!raw) return {};
-    const parsed = JSON.parse(raw);
-
-    if (Array.isArray(parsed)) {
-      return parsed.reduce<ExplicitMeetDownloads>((acc, value) => {
-        if (typeof value !== 'string') return acc;
-        acc[value] = { markedAt: 0 };
-        return acc;
-      }, {});
-    }
-
+    const parsed: unknown = JSON.parse(raw);
     if (isRecord(parsed)) {
       const entries = Object.entries(parsed);
       return entries.reduce<ExplicitMeetDownloads>((acc, [meetId, value]) => {

@@ -1,10 +1,12 @@
 import { eventResultDocs } from './lib/meetReads';
 import { v } from 'convex/values';
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
 import { internalAction, internalQuery, type ActionCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import { MEETS_OF_ONE_NAME_MAX } from './lib/boundedRead';
 import { sourcesFailed } from './lib/cronAlerts';
-import { errorMessage } from './lib/errors';
+import { attempting, computing, runHandler } from './lib/effects';
 import { logInLines } from './lib/logLines';
 import { meetsNamed } from './lib/meetData';
 import { ACCEPTED_RESULT_DATES } from './lib/resultDateBaseline';
@@ -46,11 +48,14 @@ export function suspectResultDates(dates: Record<string, number>): boolean {
   return suspectDateCounts(Object.keys(dates).length, rowCount(dates));
 }
 
-async function eventDateGroups(ctx: ActionCtx): Promise<EventDates[]> {
+type ReadCtx = Pick<ActionCtx, 'runQuery'>;
+
+const eventDateGroups = Effect.fnUntraced(function* (ctx: ReadCtx) {
   const merged = new Map<string, EventDates>();
   let cursor: string | null = null;
   for (;;) {
-    const page: { groups: EventDates[]; cursor: string; isDone: boolean } = await ctx.runQuery(internal.resultDateChecks.resultDatePage, { cursor });
+    const from: string | null = cursor;
+    const page: { groups: EventDates[]; cursor: string; isDone: boolean } = yield* attempting(() => ctx.runQuery(internal.resultDateChecks.resultDatePage, { cursor: from }));
     for (const group of page.groups) {
       const id = JSON.stringify([group.eventId, group.meet]);
       const into = merged.get(id);
@@ -60,7 +65,7 @@ async function eventDateGroups(ctx: ActionCtx): Promise<EventDates[]> {
     if (page.isDone) return [...merged.values()].sort((a, b) => compareBytes(a.eventId, b.eventId) || compareBytes(a.meet, b.meet));
     cursor = page.cursor;
   }
-}
+});
 
 function problemsOf(groups: readonly EventDates[]): ResultDateProblem[] {
   return groups
@@ -73,7 +78,7 @@ function problemsOf(groups: readonly EventDates[]): ResultDateProblem[] {
 
 export const resultDateProblems = internalAction({
   args: {},
-  handler: async (ctx): Promise<ResultDateProblem[]> => problemsOf(await eventDateGroups(ctx)),
+  handler: (ctx): Promise<ResultDateProblem[]> => runHandler(eventDateGroups(ctx).pipe(Effect.map(problemsOf))),
 });
 
 export const eventDateOutliers = internalQuery({
@@ -90,39 +95,40 @@ export const eventDateOutliers = internalQuery({
   },
 });
 
-async function outliersOf(ctx: ActionCtx, groups: readonly EventDates[]): Promise<ResultDateOutliers> {
+const outliersOf = Effect.fnUntraced(function* (ctx: ReadCtx, groups: readonly EventDates[]) {
   const found: ResultDateOutliers = { events: [], unread: [] };
   for (const { eventId, meet, dates } of groups) {
     if (!spansSeveralMeets(dates)) continue;
-    try {
-      const event: EventDateOutliers = await ctx.runQuery(internal.resultDateChecks.eventDateOutliers, { eventId, meet });
-      if (event.clusters.length > 0 || event.unreadable.length > 0) found.events.push(event);
-    } catch (error) {
-      found.unread.push({ eventId, meet, error: errorMessage(error) });
-    }
+    const read = yield* Effect.result(attempting((): Promise<EventDateOutliers> => ctx.runQuery(internal.resultDateChecks.eventDateOutliers, { eventId, meet })));
+    if (Result.isFailure(read)) found.unread.push({ eventId, meet, error: read.failure.message });
+    else if (read.success.clusters.length > 0 || read.success.unreadable.length > 0) found.events.push(read.success);
   }
   return found;
-}
+});
 
 export const resultDateOutliers = internalAction({
   args: {},
-  handler: async (ctx): Promise<ResultDateOutliers> => await outliersOf(ctx, await eventDateGroups(ctx)),
+  handler: (ctx): Promise<ResultDateOutliers> => runHandler(eventDateGroups(ctx).pipe(Effect.flatMap((groups) => outliersOf(ctx, groups)))),
+});
+
+const reviewDates = Effect.fnUntraced(function* (ctx: ReadCtx) {
+  const groups = yield* eventDateGroups(ctx);
+  const found = yield* outliersOf(ctx, groups);
+  const problems = problemsOf(groups);
+  const { failures, cleared } = yield* computing(() => reviewResultDates(found, problems, ACCEPTED_RESULT_DATES));
+  logInLines('result-date-health: fixed since the accepted list was written; trim ACCEPTED_RESULT_DATES', cleared);
+  if (failures.length > 0) {
+    return yield* Effect.fail(
+      sourcesFailed(
+        `result-date-health: ${failures.length} result-date findings need review (npx convex run resultDateChecks:resultDateOutliers, then resultMatches:resultDateMatches; see docs/backend.md)`,
+        failures,
+      ),
+    );
+  }
+  return { outliers: found.events.length, problems: problems.length };
 });
 
 export const health = internalAction({
   args: {},
-  handler: async (ctx): Promise<{ outliers: number; problems: number }> => {
-    const groups = await eventDateGroups(ctx);
-    const found = await outliersOf(ctx, groups);
-    const problems = problemsOf(groups);
-    const { failures, cleared } = reviewResultDates(found, problems, ACCEPTED_RESULT_DATES);
-    logInLines('result-date-health: fixed since the accepted list was written; trim ACCEPTED_RESULT_DATES', cleared);
-    if (failures.length > 0) {
-      throw sourcesFailed(
-        `result-date-health: ${failures.length} result-date findings need review (npx convex run resultDateChecks:resultDateOutliers, then resultMatches:resultDateMatches; see docs/backend.md)`,
-        failures,
-      );
-    }
-    return { outliers: found.events.length, problems: problems.length };
-  },
+  handler: (ctx): Promise<{ outliers: number; problems: number }> => runHandler(reviewDates(ctx)),
 });
