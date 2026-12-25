@@ -123,14 +123,19 @@ it. `tests/e2e/performance.spec.ts` loads each main route, `/schedule-builder`
 included, on a throttled Slow 4G phone and holds it to its entry under
 `slow4gPhone.routes`.
 
-The suite exercises every route in Chromium and WebKit, including Pixel, iPhone,
-and small-phone viewports. It also checks deep links, subscription handoffs,
-route metadata, mobile navigation, text zoom, landscape layouts, viewport
-overflow, touch-target sizing, semantic HTML, and serious or critical WCAG
-issues.
+Every spec but the Slow 4G one runs twice: in `desktop-chromium` and in
+`mobile-webkit`, so each test meets both engines and both screen shapes. The specs
+that depend on the screen (`layout`, `marquee` and `visual`, listed as
+`SCREEN_SPECS` in `playwright.config.ts`) also run in `desktop-webkit`,
+`mobile-chromium` and `small-mobile-chromium`. A new spec that measures layout
+joins that list. The suite also checks deep links, subscription handoffs, route
+metadata, mobile navigation, text zoom, landscape layouts, viewport overflow,
+touch-target sizing, semantic HTML, and serious or critical WCAG issues.
 
-Failed CI runs upload Playwright screenshots, traces, and the HTML report as a
-workflow artifact.
+In CI (`.github/workflows/web.yml`) the browser tests wait only for the production
+build, not for the Rust checks, and run as four jobs: Chromium in one, WebKit, about
+three times slower, in three shards. A failed job uploads its screenshots, traces,
+and HTML report as a workflow artifact named after its engine and shard.
 
 Run one project while iterating (`npm run test:e2e:desktop`,
 `npm run test:e2e:mobile`, or `npx playwright test --project=desktop-chromium`).

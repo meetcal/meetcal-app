@@ -37,8 +37,8 @@ jobs:
       - name: Doc references
         run: bun scripts/check/doc-refs.ts
 
-  quality-and-build:
-    name: Rust quality and production build
+  quality:
+    name: Rust quality
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -46,7 +46,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.99.1"
-          targets: wasm32-unknown-unknown
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
@@ -69,6 +68,21 @@ jobs:
           bash -n scripts/generate-bootstrap.sh
           shellcheck scripts/vercel-build.sh scripts/generate-bootstrap.sh
 
+  build:
+    name: Production build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: web
+
       - name: Install Trunk
         run: cargo install trunk --version 0.22.1 --locked
 
@@ -85,9 +99,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  browser-tests:
-    name: Browser and mobile layout tests
-    needs: quality-and-build
+  site-checks:
+    name: Site configuration and test types
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -112,16 +126,45 @@ jobs:
       - name: Validate deployment and security configuration
         run: npm run test:config
 
-      - name: Install Chromium and WebKit
-        run: npx playwright install --with-deps chromium webkit
+  browser-tests:
+    name: Browser tests (${{ matrix.engine }} ${{ matrix.shard }})
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { engine: chromium, shard: 1/1 }
+          - { engine: webkit, shard: 1/3 }
+          - { engine: webkit, shard: 2/3 }
+          - { engine: webkit, shard: 3/3 }
+    steps:
+      - uses: actions/checkout@v7
 
-      - name: Run Chromium, WebKit, and mobile browser tests
-        run: npm run test:e2e
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: meetcal-web-dist
+          path: web/dist
+
+      - name: Install test dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install the browser
+        run: npx playwright install --with-deps ${{ matrix.engine }} || npx playwright install --with-deps ${{ matrix.engine }}
+
+      - name: Run browser tests
+        run: npm run test:e2e -- --project='*-${{ matrix.engine }}' --shard=${{ matrix.shard }}
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.engine }}-${{ strategy.job-index }}
           path: |
             web/playwright-report
             web/test-results

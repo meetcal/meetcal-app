@@ -81,9 +81,13 @@ test("a request a newer choice replaces is aborted in the browser, not left to f
   await mockSubscribedUser(page);
   await routeQuery(page, "meets:list", (route) => route.fulfill(textAnswer([])));
   await routeQuery(page, "meets:completed", (route) => route.fulfill(textAnswer([meet("Meet Alpha"), meet("Meet Bravo")])));
+  const heldPaths: string[] = [];
   const answer = (rows: (meetName: string) => unknown[]) => async (route: Route, args: Record<string, unknown>) => {
     const meetName = String(args.meet);
-    if (meetName === "Meet Alpha") return;
+    if (meetName === "Meet Alpha") {
+      heldPaths.push(String((route.request().postDataJSON() as { path?: string }).path));
+      return;
+    }
     await route.fulfill(textAnswer(rows(meetName)));
   };
   await routeQuery(page, "meets:schedule", answer((meetName) => [scheduleRow(meetName, "Bravo Platform")]));
@@ -102,6 +106,7 @@ test("a request a newer choice replaces is aborted in the browser, not left to f
   await meetSearch.fill("Meet Alpha");
   await page.getByRole("option", { name: "Meet Alpha" }).click();
   await expect(page.getByLabel("Loading data")).toHaveCount(1);
+  await expect.poll(() => heldPaths).toContain("meets:schedule");
   await meetSearch.fill("Meet Bravo");
   await page.getByRole("option", { name: "Meet Bravo" }).click();
   await expect(page.locator("tbody").first()).toContainText("Bravo Platform");
