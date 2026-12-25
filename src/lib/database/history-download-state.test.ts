@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { MeetName } from "@/data/types/meet";
 import {
   addPendingHistoryNames,
+  forgetHistoryState,
   HISTORY_REFRESH_TTL_MS,
   markHistorySynced,
   planHistoryDownload,
@@ -30,6 +31,13 @@ describe("history state saved for two meets at once", () => {
     await whileFirstReads(() => markHistorySynced(MEETS[0]), () => markHistorySynced(MEETS[1]));
     expect(Object.keys(await readHistorySyncedAt())).toEqual(MEETS);
   });
+});
+
+it("forgets both records, along with a save under way", async () => {
+  clearStorage();
+  await markHistorySynced(MEETS[0]);
+  await whileFirstReads(() => writePendingHistory(MEETS[0], { names: ["Athlete A"], since: Date.now() }), forgetHistoryState);
+  expect(storedItems()).toEqual({});
 });
 
 describe("history state that cannot be read for a moment", () => {
@@ -65,8 +73,12 @@ describe("history state that cannot be read for a moment", () => {
     expect(Object.keys(await readHistorySyncedAt())).toEqual([FIRST]);
   });
 
-  it("reads as nothing recorded", async () => {
-    await expect(readPendingHistory()).resolves.toEqual({});
+  it("says the unfinished downloads could not be read, not that there are none", async () => {
+    await expect(readPendingHistory()).resolves.toBe("unreadable");
+  });
+
+  it("counts every history as due when the sync times could not be read", async () => {
+    await expect(readHistorySyncedAt()).resolves.toEqual({});
   });
 });
 

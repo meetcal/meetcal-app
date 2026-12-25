@@ -4,7 +4,7 @@ import { isRecord } from '@/lib/is-record';
 import { MeetName } from '@/data/types/meet';
 import { normalizeAthleteName } from '@/lib/athletes';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
-import { logged, storedText, storeJson, type StorageFailed } from '@/lib/device-storage';
+import { logged, removeStored, storedText, storeJson, type StorageFailed } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
 
 const HISTORY_SYNCED_AT_KEY = '@meet_history_synced_at_v1';
@@ -78,8 +78,8 @@ function parsePendingHistory(raw: string | null): Record<string, PendingHistory>
 
 const storedPendingHistory = storedText(HISTORY_PENDING_KEY).pipe(Effect.map(parsePendingHistory));
 
-export function readPendingHistory(): Promise<Record<string, PendingHistory>> {
-  return promised(storedPendingHistory.pipe(Effect.catch(() => Effect.succeed({}))));
+export function readPendingHistory(): Promise<Record<string, PendingHistory> | 'unreadable'> {
+  return promised(storedPendingHistory.pipe(Effect.catch(() => Effect.succeed('unreadable' as const))));
 }
 
 export function prunePendingHistory(
@@ -126,6 +126,12 @@ const pendingNamesAdded = Effect.fnUntraced(function* (meet: MeetName, names: re
 
 export async function addPendingHistoryNames(meet: MeetName, names: readonly string[]): Promise<boolean> {
   return names.length === 0 || recorded(pendingNamesAdded(meet, names));
+}
+
+export function forgetHistoryState(): Promise<void> {
+  return promised(
+    inTurn(historyStateWrites, Effect.forEach([HISTORY_SYNCED_AT_KEY, HISTORY_PENDING_KEY], removeStored, { discard: true })),
+  );
 }
 
 export async function planHistoryDownload(input: {

@@ -3,6 +3,7 @@ import { clearAllAthleteHistory, pruneOrphanedAthleteHistory } from "@/lib/datab
 import { clearAllMeetData, clearMeetData } from "@/lib/database/meet-data-clears";
 import { clearExpiredDownloadedMeets } from "@/lib/database/downloaded-meet-expiry";
 import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, saveAthleteHistoryBatch } from "@/lib/database/athlete-history-store";
+import { markHistorySynced, writePendingHistory } from "@/lib/database/history-download-state";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { getStoredAthleteBestsForNames, saveAthleteBestsBatch } from "@/lib/database/athlete-bests-store";
 import { markMeetExplicitlyDownloaded } from "@/lib/database/meet-downloads-registry";
@@ -66,6 +67,15 @@ describe("clearAllAthleteHistory", () => {
       k.startsWith("meetcal_athlete_history_"),
     );
     expect(leftovers).toEqual([]);
+  });
+
+  it("forgets the history state, so a damaged record does not outlive Clear Cache", async () => {
+    await markHistorySynced("Meet A");
+    await writePendingHistory("Meet A", { names: ["Jane Doe"], since: Date.now() });
+
+    await clearAllAthleteHistory();
+
+    expect(storedKeys().filter((key) => key.startsWith("@meet_history_"))).toEqual([]);
   });
 
   it("reaps chunk keys orphaned by an interrupted write", async () => {

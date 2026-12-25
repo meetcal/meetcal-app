@@ -3,7 +3,8 @@ import { readApiLiftingResult } from "@/lib/api/api-athlete-mappers";
 import { READ_MAX_ATTEMPTS, READ_RETRY_MAX_DELAY_MS } from "@/lib/api/network-policy";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { clearAllAthleteHistory, pruneOrphanedAthleteHistory } from "@/lib/database/athlete-history-clears";
-import { HISTORY_DEFERRED_RETRY_DELAY_MS } from "@/lib/database/athlete-history-download";
+import { HISTORY_DEFERRED_RETRY_DELAY_MS, planAthleteHistory } from "@/lib/database/athlete-history-download";
+import { markHistorySynced, writePendingHistory } from "@/lib/database/history-download-state";
 import {
   findAthleteNamesWithoutHistory,
   getAllCachedLiftingResultsForAthlete,
@@ -52,6 +53,26 @@ describe("full athlete history download", () => {
     jest.useRealTimers();
     jest.restoreAllMocks();
     setApiTransportForTests(null);
+  });
+
+  it("downloads the whole roster when the athletes still waiting cannot be read, so none is forgotten", async () => {
+    const meet = "History Meet Waiting";
+    const roster = ["Athlete A", "Athlete B", "Athlete C"];
+    await markHistorySynced(meet);
+    await writePendingHistory(meet, { names: ["Athlete A"], since: Date.now(), full: false });
+    const getItem = jest.mocked(AsyncStorage.getItem);
+    const readStored = getItem.getMockImplementation()!;
+    getItem.mockImplementation(async (key) => {
+      if (key !== HISTORY_PENDING_KEY) return readStored(key);
+      getItem.mockImplementation(readStored);
+      throw new Error("disk");
+    });
+
+    const pass = await planAthleteHistory(meet, roster, { packageChanged: true, changedNames: ["Athlete B"], force: false });
+    getItem.mockImplementation(readStored);
+
+    expect(pass).toMatchObject({ names: roster, fullRefresh: true, recorded: true });
+    expect(storedJson(HISTORY_PENDING_KEY)).toMatchObject({ [meet]: { names: roster } });
   });
 
   it("caches each athlete's full history from /by-names, not the capped recent window", async () => {
