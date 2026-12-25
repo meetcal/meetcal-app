@@ -44,7 +44,6 @@ const ActionModal: React.FC<ActionModalProps> = ({
               pointerEvents="none"
               style={StyleSheet.absoluteFill}
               fallbackColor={colors.card}
-              intensity={64}
             />
             <View
               style={[

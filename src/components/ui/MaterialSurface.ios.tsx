@@ -10,7 +10,6 @@ import type { MaterialSurfaceProps } from "./MaterialSurface.types";
 
 export function MaterialSurface({
   fallbackColor,
-  intensity: _intensity,
   style,
   children,
   ...rest
