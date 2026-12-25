@@ -296,12 +296,12 @@ describe('RevenueCat calls', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('webhook: stops at the first user it cannot update, and logs what failed', async () => {
+  it('webhook: asks about the next user after one it cannot update, and logs what failed', async () => {
     const reset = new Error('socket hang up');
     fetchMock.mockImplementationOnce(async () => Promise.reject(reset));
     const body = JSON.stringify({ event: { app_user_id: A, aliases: ['user_b'] } });
     expect((await webhook(actionCtx(fakeMutationCtx()), request('Bearer hook-secret', body))).status).toBe(500);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(console.error).toHaveBeenCalledTimes(1);
     expect(jest.mocked(console.error).mock.calls[0]?.[1]).toBe(reset);
   });
