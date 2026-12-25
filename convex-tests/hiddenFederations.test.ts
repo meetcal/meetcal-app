@@ -91,6 +91,20 @@ describe('meets hold only the results of federations shown by default', () => {
     const [row] = await computeStatsRows(store.ctx as never, MIXED);
     expect(row).toMatchObject({ total: 210, previous_best: 190 });
   });
+
+  it.each([false, true])("keeps a lifter's own unlinked results in their previous best (a British lifter of the same name: %s) (#879)", async (british) => {
+    const store = fakeMutationCtx({
+      athletes: [{ memberId: 'M1', name: 'Ann Lee', age: 30, club: 'Club A', gender: 'Women', weightClass: '71', entryTotal: 190, meet: MIXED, adaptive: false }],
+      lifting_results: [
+        result('Ann Lee', MIXED, '2026-04-01', 'USAW', { total: 200, lifterId: '77' }),
+        result('Ann Lee', USA_ONLY, '2026-01-10', 'USAW', { total: 190, lifterId: '77' }),
+        result('Ann Lee', 'Old USA Open', '2025-01-10', 'USAW', { total: 210, soleLifterId: '77' }),
+        ...(british ? [result('Ann Lee', BRITISH_ONLY, '2025-05-02', 'BWL', { total: 250, lifterId: 'bwl-150' })] : []),
+      ],
+    });
+    const [row] = await computeStatsRows(store.ctx as never, MIXED);
+    expect(row).toMatchObject({ total: 200, previous_best: 210 });
+  });
 });
 
 describe("an athlete's summary and history answers", () => {
