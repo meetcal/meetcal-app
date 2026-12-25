@@ -3,7 +3,6 @@
   ["convex/lib/meetSummary.ts#attemptsOf", "convex/lib/wrapped.ts#attemptsOf"],
   ["convex/lib/referenceFilters.ts#foldedFilter", "convex/lib/wrapped.ts#meetKey"],
   ["convex/mcpWorker.ts#sha256Of", "convex/scrapers/lib/wchDownload.ts#digest"],
-  ["convex/scrapers/parse/bwlRecords.ts#squash", "convex/scrapers/parse/iwfSite.ts#clean", "convex/scrapers/parse/wchArchives.ts#clean", "convex/scrapers/parse/wchRecords.ts#squash"],
   ["convex/scrapers/parse/homeNationRecords.ts#cell", "convex/scrapers/parse/wchRecords.ts#cellText"],
   ["scripts/check-cli-changelog.ts#nulSeparated", "scripts/check/change-scope.ts#nulSeparated"],
   ["scripts/check/doc-refs.ts#escaped", "scripts/check/plan.ts#escapeRegExp"],
