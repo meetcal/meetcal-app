@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import * as fc from "fast-check";
 
 import { getTodayInMeetTimeZone } from "@/lib/next-session";
@@ -205,11 +208,107 @@ describe("what each Siri answer carries", () => {
 
   it("names a saved session's day in the snippet and in the picker", () => {
     expect(intent("ShowSavedSessionsIntent")).toContain("subtitle: session.detailLine,");
-    expect(declaration("Entities.swift", "struct SavedSessionEntity")).toContain("[platform, detailLine]");
+    expect(declaration("Entities.swift", "struct SavedSessionEntity")).toContain("day: dayLabel,");
   });
 
-  it("names the meet an athlete was found in", () => {
-    expect(intent("SearchAthleteIntent")).toContain("platform at \\(first.meet ?? SharedStore.selectedMeet).");
+  it.each(["struct SavedSessionEntity", "struct SessionEntity"])("gives %s its start time in the picker, through the one line both share", (entity) => {
+    expect(declaration("Entities.swift", entity)).toMatch(/SessionLine\.text\(platform: platform, day: [^\n]+, startTime: startTime, weightClass: weightClass\)/);
+  });
+
+  it("formats a session's start with the shared time helper, and leaves out one that is no time", () => {
+    expect(declaration("Entities.swift", "enum SessionLine")).toContain(
+      "let knownStart = startTime.flatMap { APITimeFormat.parse($0) == nil ? nil : APITimeFormat.display($0) }",
+    );
+  });
+
+  it("writes a session's start time after its day, between the platform and the weight classes", () => {
+    const line = declaration("Entities.swift", "enum SessionLine");
+    expect(line).toContain("let when = [day, knownStart]");
+    expect(line).toContain('return [platform, when, weightClass ?? ""]');
+  });
+
+  it("asks which session to open", () => {
+    expect(intent("OpenSessionDetailsIntent")).toMatch(/@Parameter\(title: "Session", requestValueDialog: "Which session\?"\)\n\s+var session: /);
+  });
+
+  const spokenBranches = (name: string) =>
+    Array.from(intent(name).matchAll(/if ([^{\n]+) \{\n\s+dialog = ([^\n]+)\n|else \{\n\s+dialog = ([^\n]+)\n/g), ([, when = "otherwise", says, last]) => [
+      when,
+      says ?? last,
+    ]);
+
+  it("answers about the one athlete with the asked name, or the one match, and lists the matches otherwise", () => {
+    const search = intent("SearchAthleteIntent");
+    expect(search).toContain("let named = matches.filter { AthleteQuery.sameName($0.name, name) }\n");
+    expect(search).toContain("let closest = named.isEmpty ? matches : named\n");
+    expect(search).toContain("let only = closest.count == 1 ? closest.first : nil\n");
+    expect(spokenBranches("SearchAthleteIntent")).toEqual([
+      ["matches.isEmpty", `"I couldn't find an athlete named \\(name)."`],
+      [
+        "let only, let session = only.sessionNumber, let platform = only.platform",
+        `"\\(only.name) is in session \\(session) on the \\(platform) platform at \\(only.meet ?? SharedStore.selectedMeet)."`,
+      ],
+      ["let only", `"I found \\(only.name)."`],
+      ["otherwise", `ListedMatches.dialog(count: matches.count, of: "athletes matching \\(name)")`],
+    ]);
+  });
+
+  it("puts the asked name before longer ones, so the card's rows never leave out the athlete the answer is about", () => {
+    const query = declaration("Queries.swift", "struct AthleteQuery");
+    expect(query).toContain("athletes.filter { sameName($0.name, name) } + athletes.filter { !sameName($0.name, name) }\n");
+    const matches = capture(query, /^ {4}static func matches\([^\n]*\n([\s\S]*?)^ {4}\}/m);
+    expect(Array.from(matches.matchAll(/return ((?!nil|AthleteEntity)[^\n}]+)/g), ([, returned]) => returned?.trim())).toEqual([
+      "exactNamesFirst(deduped, for: string)",
+      "[]",
+      "exactNamesFirst(found, for: string)",
+    ]);
+  });
+
+  it("keeps two athletes of one name on the start list apart", () => {
+    const query = declaration("Queries.swift", "struct AthleteQuery");
+    expect(query).toContain("let key = match.id\n");
+    expect(query).not.toContain("let key = match.name");
+  });
+
+  it("names the one meet found, and lists the meets otherwise, with a blank search term counting as none", () => {
+    const find = intent("FindMeetsIntent");
+    expect(find).toContain("let term = CompDataFilters.clean(searchTerm)\n");
+    expect(find.match(/\bsearchTerm\b/g)).toHaveLength(2);
+    expect(spokenBranches("FindMeetsIntent")).toEqual([
+      ["meets.isEmpty", `"I couldn't find any matching meets."`],
+      ["meets.count == 1, let only = meets.first", `"I found \\(only.name)."`],
+      ["otherwise", `ListedMatches.dialog(count: meets.count, of: term.map { "meets matching \\($0)" } ?? "upcoming meets")`],
+    ]);
+  });
+
+  it("states a number of matches only below the rows a card draws, since the matches may be cut there", () => {
+    const spoken = declaration("Intents.swift", "enum ListedMatches");
+    expect(spoken).toContain("let limit = SnippetListView.defaultRowLimit\n");
+    expect(spoken.replace(/\s+/g, " ")).toContain(
+      `return count >= limit ? "Here are the first \\(limit) \\(matches)." : "I found \\(count) \\(matches). They're listed here."`,
+    );
+    const suggestions = capture(readFileSync(join(__dirname, "..", "..", "convex", "lib", "nameSearch.ts"), "utf8"), /^const MAX_SEARCH_SUGGESTIONS = (\d+);$/m);
+    expect(Number(suggestions)).toBeGreaterThanOrEqual(ROW_LIMIT);
+  });
+
+  it.each([
+    ["SearchAthleteIntent", "matches"],
+    ["FindMeetsIntent", "meets"],
+  ])("draws in %s as many rows as it says", (name, matches) => {
+    expect(intent(name)).toContain(`let limited = Array(${matches}.prefix(SnippetListView.defaultRowLimit))\n`);
+    expect(intent(name)).not.toContain("rowLimit:");
+    expect(readIntentSource("Intents.swift")).not.toContain(`.prefix(${ROW_LIMIT})`);
+  });
+
+  it.each([
+    ["SearchAthleteIntent", "AthleteQuery.matches"],
+    ["GetAthleteResultsIntent", "MeetCalAPI.shared.athlete("],
+  ])("asks for a blank name in %s before it reads anything", (name, read) => {
+    const perform = capture(intent(name), /( {4}func perform\(\)[\s\S]*)/);
+    const dialog = capture(intent(name), /requestValueDialog: ("[^"]+")/);
+    const guard = perform.indexOf(`guard let name = CompDataFilters.clean(name) else { throw $name.needsValueError(${dialog}) }`);
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(perform.indexOf(read));
   });
 
   it("draws every weight class of totals, standards and records, and limits only the rankings", () => {
@@ -217,6 +316,22 @@ describe("what each Siri answer carries", () => {
     expect(intents).toContain("var rowLimit: Int { self == .rankings ? SnippetListView.defaultRowLimit : .max }\n");
     expect(declaration("Intents.swift", "struct CompDataAnswer")).toContain("rowLimit: set.rowLimit\n");
     expect(readIntentSource("SnippetViews.swift")).toContain("ForEach(rows.prefix(rowLimit)) { row in\n");
+  });
+});
+
+describe("the card Siri draws", () => {
+  const list = capture(readIntentSource("SnippetViews.swift"), /^struct SnippetListView: View \{\n([\s\S]*?)^\}/m);
+
+  it("wraps its title and its rows' text instead of cutting them", () => {
+    expect(list).not.toContain("lineLimit");
+    expect(list.match(/\.fixedSize\(horizontal: false, vertical: true\)/g)).toHaveLength(2);
+  });
+
+  it("keeps the value on the right whole, on one line, and wraps it under the row's text at accessibility text sizes", () => {
+    const rowText = capture(list, /ForEach\(rows\.prefix\(rowLimit\)\)([\s\S]*?)Spacer\(minLength: 4\)/);
+    expect(rowText).toMatch(/if dynamicTypeSize\.isAccessibilitySize \{\n\s+trailingValue\(row\)\n\s+\}\n\s+\}\n\s+\.fixedSize\(horizontal: false, vertical: true\)/);
+    expect(list).toMatch(/Spacer\(minLength: 4\)\n\s+if !dynamicTypeSize\.isAccessibilitySize \{\n\s+trailingValue\(row\)\n\s+\.fixedSize\(\)\n/);
+    expect(list.match(/\.fixedSize\(\)/g)).toHaveLength(1);
   });
 });
 

@@ -111,6 +111,15 @@ struct OpenPremiumFeatureIntent: AppIntent {
     }
 }
 
+enum ListedMatches {
+    static func dialog(count: Int, of matches: String) -> IntentDialog {
+        let limit = SnippetListView.defaultRowLimit
+        return count >= limit
+            ? "Here are the first \(limit) \(matches)."
+            : "I found \(count) \(matches). They're listed here."
+    }
+}
+
 struct FindMeetsIntent: AppIntent {
     static var title: LocalizedStringResource = "Find Meets"
     static var description = IntentDescription("Find upcoming weightlifting meets, optionally filtered by a search term.")
@@ -131,7 +140,8 @@ struct FindMeetsIntent: AppIntent {
         }
         var meets = apiMeets.map { MeetEntity(api: $0) }
 
-        if let term = searchTerm?.trimmingCharacters(in: .whitespacesAndNewlines), !term.isEmpty {
+        let term = CompDataFilters.clean(searchTerm)
+        if let term {
             let needle = term.lowercased()
             meets = meets.filter {
                 $0.name.lowercased().contains(needle) || $0.location.lowercased().contains(needle)
@@ -144,10 +154,10 @@ struct FindMeetsIntent: AppIntent {
         let dialog: IntentDialog
         if meets.isEmpty {
             dialog = "I couldn't find any matching meets."
-        } else if let term = searchTerm, !term.isEmpty {
-            dialog = "I found \(meets.count) meets matching \(term)."
+        } else if meets.count == 1, let only = meets.first {
+            dialog = "I found \(only.name)."
         } else {
-            dialog = "Here are \(meets.count) upcoming meets."
+            dialog = ListedMatches.dialog(count: meets.count, of: term.map { "meets matching \($0)" } ?? "upcoming meets")
         }
 
         return .result(
@@ -155,7 +165,7 @@ struct FindMeetsIntent: AppIntent {
             dialog: dialog,
             view: SnippetListView(
                 title: "Meets",
-                subtitle: searchTerm,
+                subtitle: term,
                 rows: rows,
                 emptyMessage: "No meets found",
                 systemImage: "calendar"
@@ -172,6 +182,7 @@ struct SearchAthleteIntent: AppIntent {
     var name: String
 
     func perform() async throws -> some IntentResult & ReturnsValue<[AthleteEntity]> & ProvidesDialog & ShowsSnippetView {
+        guard let name = CompDataFilters.clean(name) else { throw $name.needsValueError("Which athlete?") }
         let matches: [AthleteEntity]
         do {
             matches = try await AthleteQuery.matches(name)
@@ -200,13 +211,19 @@ struct SearchAthleteIntent: AppIntent {
             )
         }
 
+        let named = matches.filter { AthleteQuery.sameName($0.name, name) }
+        let closest = named.isEmpty ? matches : named
+        let only = closest.count == 1 ? closest.first : nil
+
         let dialog: IntentDialog
         if matches.isEmpty {
             dialog = "I couldn't find an athlete named \(name)."
-        } else if let first = matches.first, let session = first.sessionNumber, let platform = first.platform {
-            dialog = "\(first.name) is in session \(session) on the \(platform) platform at \(first.meet ?? SharedStore.selectedMeet)."
+        } else if let only, let session = only.sessionNumber, let platform = only.platform {
+            dialog = "\(only.name) is in session \(session) on the \(platform) platform at \(only.meet ?? SharedStore.selectedMeet)."
+        } else if let only {
+            dialog = "I found \(only.name)."
         } else {
-            dialog = "I found \(matches.count) athletes matching \(name)."
+            dialog = ListedMatches.dialog(count: matches.count, of: "athletes matching \(name)")
         }
 
         return .result(
@@ -542,6 +559,7 @@ struct GetAthleteResultsIntent: AppIntent {
             let (dialog, view) = PremiumGate.lockedAnswer(.athleteResults)
             return .result(dialog: dialog, view: view)
         }
+        guard let name = CompDataFilters.clean(name) else { throw $name.needsValueError("Whose results do you want?") }
 
         var answer: APIAthleteAnswer
         do {
@@ -932,7 +950,7 @@ struct OpenSessionDetailsIntent: AppIntent {
     static var description = IntentDescription("Open a saved session's details in MeetCal.")
     static var openAppWhenRun = true
 
-    @Parameter(title: "Session")
+    @Parameter(title: "Session", requestValueDialog: "Which session?")
     var session: SavedSessionEntity
 
     func perform() async throws -> some IntentResult {
