@@ -1,11 +1,14 @@
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { httpAction, internalAction, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
+import { httpAction, internalAction, internalMutation, internalQuery, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from './_generated/server';
 import { writeBuiltSchedule } from './ingest/rosters';
 import { requireUserId } from './lib/access';
 import { DAY_MS } from './lib/dates';
-import { EMAIL_RETRY_DELAYS_MS, sendEmail } from './lib/email';
+import { attempting, computing, runHandler, thrownError, type AttemptFailed } from './lib/effects';
+import { sendEmail, sentOrRescheduled } from './lib/email';
 import { checkContactEmail } from './lib/meetSubmissions';
 import { buildFromPublished } from './lib/scheduleBuilder';
 import type { BuiltSchedule } from './lib/scheduleBuilderTypes';
@@ -217,41 +220,43 @@ export const markEmailed = internalMutation({
   },
 });
 
+class SiteUrlMissing extends Data.TaggedError('SiteUrlMissing')<{ message: string }> {
+  override readonly name = 'Error';
+}
+
+const newReviewLink = Effect.fnUntraced(function* (ctx: ActionCtx, publicationId: Id<'schedule_publications'>) {
+  const site = process.env.CONVEX_SITE_URL;
+  if (!site) return yield* new SiteUrlMissing({ message: 'schedule publication email: CONVEX_SITE_URL is not set' });
+  const token = randomHex(32);
+  const stored: boolean = yield* attempting(async () =>
+    ctx.runMutation(internal.schedulePublications.setReviewToken, { publicationId, tokenHash: await sha256Hex(token), expiresAt: Date.now() + REVIEW_TOKEN_TTL_MS }),
+  );
+  return stored ? reviewUrl(site, publicationId, token) : null;
+});
+
+const emailPublication = Effect.fnUntraced(function* (ctx: ActionCtx, { publicationId, attempt }: { publicationId: Id<'schedule_publications'>; attempt: number }) {
+  const to = process.env.MEET_SUBMISSION_EMAIL;
+  if (!to) {
+    console.warn(`schedule publication ${publicationId}: MEET_SUBMISSION_EMAIL is not set, so it was not emailed`);
+    return;
+  }
+  const content = yield* attempting(() => ctx.runQuery(internal.schedulePublications.emailContent, { publicationId }));
+  if (!content || content.emailedAt !== undefined || (content.status !== 'pending' && content.status !== 'live')) return;
+  const link = content.status === 'pending' ? yield* newReviewLink(ctx, publicationId) : undefined;
+  if (link === null) return;
+  const { subject, html } = renderPublicationEmail({ ...content, ...(link ? { reviewUrl: link } : {}) });
+  const sent = yield* sentOrRescheduled({
+    of: `schedule publication ${publicationId}`,
+    attempt,
+    send: () => sendEmail(to, subject, html, { replyTo: content.contactEmail }),
+    retryAfter: (delay) => ctx.scheduler.runAfter(delay, internal.schedulePublications.email, { publicationId, attempt: attempt + 1 }),
+  });
+  if (sent) yield* attempting(() => ctx.runMutation(internal.schedulePublications.markEmailed, { publicationId, emailedAt: Date.now() }));
+});
+
 export const email = internalAction({
   args: { publicationId: v.id('schedule_publications'), attempt: v.number() },
-  handler: async (ctx, { publicationId, attempt }) => {
-    const to = process.env.MEET_SUBMISSION_EMAIL;
-    if (!to) {
-      console.warn(`schedule publication ${publicationId}: MEET_SUBMISSION_EMAIL is not set, so it was not emailed`);
-      return;
-    }
-    const content = await ctx.runQuery(internal.schedulePublications.emailContent, { publicationId });
-    if (!content || content.emailedAt !== undefined || (content.status !== 'pending' && content.status !== 'live')) return;
-    let link: string | undefined;
-    if (content.status === 'pending') {
-      const site = process.env.CONVEX_SITE_URL;
-      if (!site) throw new Error('schedule publication email: CONVEX_SITE_URL is not set');
-      const token = randomHex(32);
-      const stored: boolean = await ctx.runMutation(internal.schedulePublications.setReviewToken, {
-        publicationId,
-        tokenHash: await sha256Hex(token),
-        expiresAt: Date.now() + REVIEW_TOKEN_TTL_MS,
-      });
-      if (!stored) return;
-      link = reviewUrl(site, publicationId, token);
-    }
-    const { subject, html } = renderPublicationEmail({ ...content, ...(link ? { reviewUrl: link } : {}) });
-    try {
-      await sendEmail(to, subject, html, { replyTo: content.contactEmail });
-    } catch (error) {
-      const delay = EMAIL_RETRY_DELAYS_MS[attempt];
-      if (delay === undefined) throw error;
-      console.warn(`schedule publication ${publicationId}: email failed (attempt ${attempt + 1}), retrying in ${delay / 1000}s:`, error);
-      await ctx.scheduler.runAfter(delay, internal.schedulePublications.email, { publicationId, attempt: attempt + 1 });
-      return;
-    }
-    await ctx.runMutation(internal.schedulePublications.markEmailed, { publicationId, emailedAt: Date.now() });
-  },
+  handler: (ctx, args): Promise<void> => runHandler(emailPublication(ctx, args)),
 });
 
 async function decide(ctx: MutationCtx, publication: Doc<'schedule_publications'>, decision: Decision): Promise<DecisionResult> {
@@ -372,36 +377,41 @@ function html(body: string, status = 200): Response {
   return new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
 }
 
-export const reviewPageHttp = httpAction(async (ctx, request) => {
-  const params = new URL(request.url).searchParams;
-  const id = params.get('id') ?? '';
-  const token = params.get('token') ?? '';
-  try {
-    const content = await ctx.runQuery(internal.schedulePublications.reviewByToken, { id, tokenHash: await sha256Hex(token) });
-    if (!content) return html(renderReviewResult('This review link is not valid any more.'), 404);
-    return html(renderReviewPage({ ...content, publicationId: id, token }));
-  } catch (error) {
-    const message = apiErrorText(error);
-    console.error(`schedule review page: ${message}`);
-    return html(renderReviewResult(`This schedule can't be reviewed: ${message}`), 409);
-  }
+const answerOrExplain = (page: Effect.Effect<Response, AttemptFailed>, logged: string, shown: string) =>
+  page.pipe(
+    Effect.catch((failure) =>
+      Effect.sync(() => {
+        const message = apiErrorText(thrownError(failure));
+        console.error(`${logged}: ${message}`);
+        return html(renderReviewResult(`${shown}: ${message}`), 409);
+      }),
+    ),
+  );
+
+const linkExpired = () => html(renderReviewResult('This review link is not valid any more.'), 404);
+
+const reviewPage = Effect.fnUntraced(function* (ctx: ActionCtx, id: string, token: string) {
+  const content = yield* attempting(async () => ctx.runQuery(internal.schedulePublications.reviewByToken, { id, tokenHash: await sha256Hex(token) }));
+  return content ? yield* computing(() => html(renderReviewPage({ ...content, publicationId: id, token }))) : linkExpired();
 });
 
-export const reviewDecisionHttp = httpAction(async (ctx, request) => {
-  const form = new URLSearchParams(await request.text());
+export const reviewPageHttp = httpAction((ctx, request) => {
+  const params = new URL(request.url).searchParams;
+  return runHandler(answerOrExplain(reviewPage(ctx, params.get('id') ?? '', params.get('token') ?? ''), 'schedule review page', "This schedule can't be reviewed"));
+});
+
+const decidedPage = Effect.fnUntraced(function* (ctx: ActionCtx, form: URLSearchParams, decision: Decision) {
+  const result: DecisionResult | null = yield* attempting(async () =>
+    ctx.runMutation(internal.schedulePublications.decideByToken, { id: form.get('id') ?? '', tokenHash: await sha256Hex(form.get('token') ?? ''), decision }),
+  );
+  return result ? html(renderReviewResult(result.message)) : linkExpired();
+});
+
+const decideFromForm = Effect.fnUntraced(function* (ctx: ActionCtx, request: Request) {
+  const form = new URLSearchParams(yield* attempting(() => request.text()));
   const decision = form.get('decision');
   if (decision !== 'approve' && decision !== 'reject') return html(renderReviewResult('Choose Approve or Reject.'), 400);
-  try {
-    const result: DecisionResult | null = await ctx.runMutation(internal.schedulePublications.decideByToken, {
-      id: form.get('id') ?? '',
-      tokenHash: await sha256Hex(form.get('token') ?? ''),
-      decision,
-    });
-    if (!result) return html(renderReviewResult('This review link is not valid any more.'), 404);
-    return html(renderReviewResult(result.message));
-  } catch (error) {
-    const message = apiErrorText(error);
-    console.error(`schedule review: ${message}`);
-    return html(renderReviewResult(`The schedule could not go live: ${message}`), 409);
-  }
+  return yield* answerOrExplain(decidedPage(ctx, form, decision), 'schedule review', 'The schedule could not go live');
 });
+
+export const reviewDecisionHttp = httpAction((ctx, request) => runHandler(decideFromForm(ctx, request)));

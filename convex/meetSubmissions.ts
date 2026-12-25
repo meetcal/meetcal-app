@@ -1,10 +1,12 @@
+import * as Effect from 'effect/Effect';
 import { DAY_MS } from './lib/dates';
 import { readAll } from './lib/boundedRead';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
-import { internalAction, internalMutation, internalQuery, mutation, type MutationCtx } from './_generated/server';
+import { internalAction, internalMutation, internalQuery, mutation, type ActionCtx, type MutationCtx } from './_generated/server';
 import type { Id } from './_generated/dataModel';
-import { EMAIL_RETRY_DELAYS_MS, sendEmail } from './lib/email';
+import { attempting, runHandler } from './lib/effects';
+import { sendEmail, sentOrRescheduled } from './lib/email';
 import { checkMeetSubmission, deleteMeetSubmission, FILE_ALREADY_SUBMITTED_CODE, MAX_MEET_SUBMISSION_FILE_BYTES, MAX_MEET_SUBMISSION_FILES, MAX_MEET_SUBMISSION_UPLOAD_URLS_PER_DAY, MAX_MEET_SUBMISSIONS_PER_DAY, MEET_SUBMISSION_CLEANUP_BATCH, MEET_SUBMISSION_RETENTION_MS, type MeetSubmissionEmailContent, ORPHAN_UPLOAD_MS, renderMeetSubmissionEmail } from './lib/meetSubmissions';
 import { requireUserId } from './lib/access';
 import { apiError } from './lib/validation';
@@ -112,28 +114,27 @@ export const markEmailed = internalMutation({
   },
 });
 
+const emailSubmission = Effect.fnUntraced(function* (ctx: ActionCtx, { submissionId, attempt }: { submissionId: Id<'meet_submissions'>; attempt: number }) {
+  const to = process.env.MEET_SUBMISSION_EMAIL;
+  if (!to) {
+    console.warn(`meet submission ${submissionId}: MEET_SUBMISSION_EMAIL is not set, so it was not emailed`);
+    return;
+  }
+  const content = yield* attempting(() => ctx.runQuery(internal.meetSubmissions.emailContent, { submissionId }));
+  if (!content || content.emailedAt !== undefined) return;
+  const { subject, html } = renderMeetSubmissionEmail(content);
+  const sent = yield* sentOrRescheduled({
+    of: `meet submission ${submissionId}`,
+    attempt,
+    send: () => sendEmail(to, subject, html, { replyTo: content.contactEmail }),
+    retryAfter: (delay) => ctx.scheduler.runAfter(delay, internal.meetSubmissions.email, { submissionId, attempt: attempt + 1 }),
+  });
+  if (sent) yield* attempting(() => ctx.runMutation(internal.meetSubmissions.markEmailed, { submissionId, emailedAt: Date.now() }));
+});
+
 export const email = internalAction({
   args: { submissionId: v.id('meet_submissions'), attempt: v.number() },
-  handler: async (ctx, { submissionId, attempt }) => {
-    const to = process.env.MEET_SUBMISSION_EMAIL;
-    if (!to) {
-      console.warn(`meet submission ${submissionId}: MEET_SUBMISSION_EMAIL is not set, so it was not emailed`);
-      return;
-    }
-    const content = await ctx.runQuery(internal.meetSubmissions.emailContent, { submissionId });
-    if (!content || content.emailedAt !== undefined) return;
-    const { subject, html } = renderMeetSubmissionEmail(content);
-    try {
-      await sendEmail(to, subject, html, { replyTo: content.contactEmail });
-    } catch (error) {
-      const delay = EMAIL_RETRY_DELAYS_MS[attempt];
-      if (delay === undefined) throw error;
-      console.warn(`meet submission ${submissionId}: email failed (attempt ${attempt + 1}), retrying in ${delay / 1000}s:`, error);
-      await ctx.scheduler.runAfter(delay, internal.meetSubmissions.email, { submissionId, attempt: attempt + 1 });
-      return;
-    }
-    await ctx.runMutation(internal.meetSubmissions.markEmailed, { submissionId, emailedAt: Date.now() });
-  },
+  handler: (ctx, args): Promise<void> => runHandler(emailSubmission(ctx, args)),
 });
 
 async function cleanupPass(ctx: MutationCtx, now: number, after: number | null) {
