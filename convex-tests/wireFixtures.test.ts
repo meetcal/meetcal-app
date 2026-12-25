@@ -259,6 +259,7 @@ function seed() {
       ...Array.from({ length: PROLIFIC_ROWS }, (_, i) =>
         result(PROLIFIC, `2026-${String(1 + (i % 12)).padStart(2, '0')}-${String(1 + (i % 28)).padStart(2, '0')}`, `Toomany Meet ${i}`),
       ),
+      ...NARROW_NAMES.map((name) => result(name, '2019-05-04', 'Toomany Meet 0', { total: 0 })),
     ],
     records: [
       {
