@@ -15,7 +15,7 @@ import {
   type ApiQualifyingTotalRow,
 } from '@/lib/api/reference-api';
 import type { ResourceCacheEntry } from '@/lib/data/mutable-resource';
-import { mapTagged, requireNetwork, resourceEntry, untagged } from './tagged-read';
+import { mapTagged, readNewestOffline, requireNetwork, resourceEntry, untagged } from './tagged-read';
 
 
 export type QualifyingTotalsData = {
@@ -84,9 +84,8 @@ export const qualifyingTotalsResource = createMutableResource<
 >({
   getKey: () => OFFLINE_CACHE_KEYS.qualifyingTotals,
   loadCached: () => readQualifyingTotalsCache(),
-  fetchFresh: () => fetchQualifyingTotalsFresh(),
-  persistFresh: (data) => persistQualifyingTotals(data, null),
-  tagged: {
+  source: {
+    kind: 'tagged',
     fetch: (knownTag) => fetchQualifyingTotalsTagged(knownTag),
     persist: (data, tag) => persistQualifyingTotals(data, tag),
   },
@@ -99,22 +98,17 @@ export type QualifyingTotalCategories = {
   ageGroupsByEvent: Record<string, string[]>;
 };
 
-function newestEntry<T>(...entries: (ResourceCacheEntry<T> | null)[]): ResourceCacheEntry<T> | null {
-  let newest: ResourceCacheEntry<T> | null = null;
-  for (const entry of entries) {
-    if (entry && (newest === null || (entry.lastUpdatedAt ?? 0) > (newest.lastUpdatedAt ?? 0))) newest = entry;
-  }
-  return newest;
+async function readDownloadedEventTotals(event: string): Promise<ResourceCacheEntry<QualifyingTotalsData> | null> {
+  const whole = await readQualifyingTotalsCache();
+  const totals = whole?.data[event];
+  return totals ? { data: { [event]: totals }, lastUpdatedAt: whole.lastUpdatedAt } : null;
 }
 
-async function readEventTotalsCache(event: string): Promise<ResourceCacheEntry<QualifyingTotalsData> | null> {
-  const [whole, browsed] = await Promise.all([
-    readQualifyingTotalsCache(),
+function readEventTotalsCache(event: string): Promise<ResourceCacheEntry<QualifyingTotalsData> | null> {
+  return readNewestOffline(
+    readDownloadedEventTotals(event),
     readBoundedCacheEntry(OFFLINE_CACHE_KEYS.qualifyingTotalsBrowse, event, readQualifyingTotalsData),
-  ]);
-  const fromWhole =
-    whole && whole.data[event] ? { data: { [event]: whole.data[event] }, lastUpdatedAt: whole.lastUpdatedAt } : null;
-  return newestEntry(fromWhole, browsed);
+  );
 }
 
 async function fetchEventTotalsTagged(knownTag: string | null, event: string) {
@@ -136,9 +130,8 @@ async function persistEventTotals(event: string, data: QualifyingTotalsData, tag
 export const qualifyingTotalsForEventResource = createMutableResource<QualifyingTotalsData, [string]>({
   getKey: (event) => `${OFFLINE_CACHE_KEYS.qualifyingTotalsBrowse}:${event}`,
   loadCached: (event) => readEventTotalsCache(event),
-  fetchFresh: (event) => untagged(fetchEventTotalsTagged(null, event), '/data/qualifying-totals'),
-  persistFresh: (data, event) => persistEventTotals(event, data, null),
-  tagged: {
+  source: {
+    kind: 'tagged',
     fetch: (knownTag, event) => fetchEventTotalsTagged(knownTag, event),
     persist: (data, tag, event) => persistEventTotals(event, data, tag),
   },
@@ -159,17 +152,18 @@ export function categoriesFromTotals(data: QualifyingTotalsData): QualifyingTota
   return { events: Object.keys(ageGroupsByEvent), ageGroupsByEvent };
 }
 
-async function readCategoriesCache(): Promise<ResourceCacheEntry<QualifyingTotalCategories> | null> {
-  const [whole, stored] = await Promise.all([
-    readQualifyingTotalsCache(),
-    getOfflineCache(OFFLINE_CACHE_KEYS.qualifyingTotalCategories, readQualifyingTotalCategories),
-  ]);
-  const fromWhole =
-    whole && !isQualifyingTotalsDataEmpty(whole.data)
-      ? { data: categoriesFromTotals(whole.data), lastUpdatedAt: whole.lastUpdatedAt }
-      : null;
-  const fromStored = stored ? { data: stored.data, lastUpdatedAt: stored.lastSynced } : null;
-  return newestEntry(fromWhole, fromStored);
+async function readDownloadedCategories(): Promise<ResourceCacheEntry<QualifyingTotalCategories> | null> {
+  const whole = await readQualifyingTotalsCache();
+  if (!whole || isQualifyingTotalsDataEmpty(whole.data)) return null;
+  return { data: categoriesFromTotals(whole.data), lastUpdatedAt: whole.lastUpdatedAt };
+}
+
+async function readBrowsedCategories(): Promise<ResourceCacheEntry<QualifyingTotalCategories> | null> {
+  return resourceEntry(await getOfflineCache(OFFLINE_CACHE_KEYS.qualifyingTotalCategories, readQualifyingTotalCategories));
+}
+
+function readCategoriesCache(): Promise<ResourceCacheEntry<QualifyingTotalCategories> | null> {
+  return readNewestOffline(readDownloadedCategories(), readBrowsedCategories());
 }
 
 async function fetchCategoriesFresh(): Promise<QualifyingTotalCategories> {
@@ -185,6 +179,9 @@ async function persistCategories(data: QualifyingTotalCategories) {
 export const qualifyingTotalCategoriesResource = createMutableResource<QualifyingTotalCategories, []>({
   getKey: () => OFFLINE_CACHE_KEYS.qualifyingTotalCategories,
   loadCached: () => readCategoriesCache(),
-  fetchFresh: () => fetchCategoriesFresh(),
-  persistFresh: (data) => persistCategories(data),
+  source: {
+    kind: 'plain',
+    fetch: () => fetchCategoriesFresh(),
+    persist: (data) => persistCategories(data),
+  },
 });

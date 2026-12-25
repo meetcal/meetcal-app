@@ -1,4 +1,5 @@
-import { isRecord } from '@/lib/is-record';
+import { isRecord } from "@/lib/is-record";
+
 export type ResourceSource = "cache" | "network";
 
 export type ResourceCacheEntry<T> = {
@@ -9,27 +10,27 @@ export type ResourceCacheEntry<T> = {
 
 export type TaggedFresh<T> = { status: "unchanged" } | { status: "fresh"; data: T; tag: string | null };
 
-export type TaggedResourceSource<T, TParams extends readonly unknown[]> = {
-  fetch: (knownTag: string | null, ...params: TParams) => Promise<TaggedFresh<T>>;
-  persist: (
-    data: T,
-    tag: string | null,
-    ...params: TParams
-  ) => Promise<ResourceCacheEntry<T> | null | void>;
-};
+type Stored<T> = ResourceCacheEntry<T> | null | void;
+
+export type ResourceFeed<T, TParams extends readonly unknown[]> =
+  | {
+      kind: "plain";
+      fetch: (...params: TParams) => Promise<T>;
+      persist: (data: T, ...params: TParams) => Promise<Stored<T>>;
+    }
+  | {
+      kind: "tagged";
+      fetch: (knownTag: string | null, ...params: TParams) => Promise<TaggedFresh<T>>;
+      persist: (data: T, tag: string | null, ...params: TParams) => Promise<Stored<T>>;
+    };
 
 export type MutableResourceConfig<T, TParams extends readonly unknown[]> = {
   getKey: (...params: TParams) => string;
   loadCached: (...params: TParams) => Promise<ResourceCacheEntry<T> | null>;
-  fetchFresh: (...params: TParams) => Promise<T>;
-  persistFresh: (
-    data: T,
-    ...params: TParams
-  ) => Promise<ResourceCacheEntry<T> | null | void>;
+  source: ResourceFeed<T, TParams>;
   isEqual?: (left: T, right: T) => boolean;
   isPublishable?: (data: T) => boolean;
   keepCached?: (cached: T, fresh: T) => boolean;
-  tagged?: TaggedResourceSource<T, TParams>;
 };
 
 export type ResourceRevalidation<T> = {
@@ -99,10 +100,22 @@ export function defaultIsEqual<T>(left: T, right: T): boolean {
   return jsonEqual(left, right);
 }
 
+function asTagged<T, TParams extends readonly unknown[]>(
+  source: ResourceFeed<T, TParams>,
+): Extract<ResourceFeed<T, TParams>, { kind: "tagged" }> {
+  if (source.kind === "tagged") return source;
+  return {
+    kind: "tagged",
+    fetch: async (_knownTag, ...params) => ({ status: "fresh", data: await source.fetch(...params), tag: null }),
+    persist: (data, _tag, ...params) => source.persist(data, ...params),
+  };
+}
+
 export function createMutableResource<T, TParams extends readonly unknown[]>(
   config: MutableResourceConfig<T, TParams>,
 ): MutableResource<T, TParams> {
   const isEqual = config.isEqual ?? defaultIsEqual<T>;
+  const source = asTagged(config.source);
   const inFlightRequests = new Map<string, Promise<ResourceRevalidation<T>>>();
   const listeners = new Map<string, Set<(result: ResourceRevalidation<T>) => void>>();
   const publish = (key: string, result: ResourceRevalidation<T>) => {
@@ -128,46 +141,37 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
         ? await config.loadCached(...params)
         : cached;
       const knownTag = cacheEntry?.tag ?? null;
-      let fresh: T;
-      let tag: string | null | undefined;
-      if (config.tagged) {
-        const answer = await config.tagged.fetch(cacheEntry ? knownTag : null, ...params);
-        if (answer.status === "unchanged") {
-          if (!cacheEntry) throw new Error(`${key} answered unchanged with nothing cached`);
-          const result: ResourceRevalidation<T> = {
-            data: cacheEntry.data,
-            changed: false,
-            lastUpdatedAt: cacheEntry.lastUpdatedAt ?? Date.now(),
-            source: "network",
-            tag: knownTag,
-          };
-          publish(key, result);
-          return result;
-        }
-        fresh = answer.data;
-        tag = answer.tag;
-      } else {
-        fresh = await config.fetchFresh(...params);
+      const answer = await source.fetch(knownTag, ...params);
+      if (answer.status === "unchanged") {
+        if (!cacheEntry) throw new Error(`${key} answered unchanged with nothing cached`);
+        const result: ResourceRevalidation<T> = {
+          data: cacheEntry.data,
+          changed: false,
+          lastUpdatedAt: cacheEntry.lastUpdatedAt ?? Date.now(),
+          source: "network",
+          tag: knownTag,
+        };
+        publish(key, result);
+        return result;
       }
+      const { data: fresh, tag } = answer;
       if (cacheEntry && config.keepCached?.(cacheEntry.data, fresh)) {
         return {
           data: cacheEntry.data,
           changed: false,
           lastUpdatedAt: cacheEntry.lastUpdatedAt ?? Date.now(),
-          source: "network" as const,
-          ...(config.tagged ? { tag: knownTag } : {}),
+          source: "network",
+          tag: knownTag,
         };
       }
-      const sameVersion = tag != null && tag === knownTag;
+      const sameVersion = tag !== null && tag === knownTag;
       const changed = !cacheEntry || (!sameVersion && !isEqual(cacheEntry.data, fresh));
-      const retag = config.tagged !== undefined && !changed && tag !== undefined && tag !== knownTag;
-      let persisted: ResourceCacheEntry<T> | null | void = null;
+      const retag = !changed && tag !== knownTag;
+      let persisted: Stored<T> = null;
       let stored = true;
       if (changed || retag) {
         try {
-          persisted = config.tagged
-            ? await config.tagged.persist(fresh, tag ?? null, ...params)
-            : await config.persistFresh(fresh, ...params);
+          persisted = await source.persist(fresh, tag, ...params);
         } catch (persistError) {
           stored = !changed;
           console.warn("Failed to persist fresh resource data; serving it uncached", {
@@ -184,7 +188,7 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
           persisted?.lastUpdatedAt ?? cacheEntry?.lastUpdatedAt ?? Date.now(),
         source: "network",
         stored,
-        ...(config.tagged ? { tag: tag === undefined ? knownTag : tag } : {}),
+        tag,
       };
       publish(key, result);
       return result;

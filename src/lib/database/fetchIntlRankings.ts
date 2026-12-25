@@ -112,9 +112,8 @@ export async function downloadIntlRankingsForOffline(): Promise<void> {
 export const intlRankingsResource = createMutableResource<IntlRanking[], []>({
   getKey: () => OFFLINE_CACHE_KEYS.intlRankings,
   loadCached: () => readIntlRankingsCache(),
-  fetchFresh: () => fetchIntlRankingsFresh(),
-  persistFresh: (data) => persistIntlRankings(data, null),
-  tagged: {
+  source: {
+    kind: 'tagged',
     fetch: (knownTag) => fetchIntlRankingsTagged(knownTag),
     persist: (data, tag) => persistIntlRankings(data, tag),
   },

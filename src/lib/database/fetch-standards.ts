@@ -83,9 +83,8 @@ export async function downloadStandardsForOffline(): Promise<void> {
 export const standardsResource = createMutableResource<StandardsData, []>({
   getKey: () => OFFLINE_CACHE_KEYS.standards,
   loadCached: () => readStandardsCache(),
-  fetchFresh: () => fetchStandardsFresh(),
-  persistFresh: (data) => persistStandards(data, null),
-  tagged: {
+  source: {
+    kind: 'tagged',
     fetch: (knownTag) => fetchStandardsTagged(knownTag),
     persist: (data, tag) => persistStandards(data, tag),
   },

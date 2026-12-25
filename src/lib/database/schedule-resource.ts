@@ -59,14 +59,17 @@ export const scheduleResource = createMutableResource<Schedule, [MeetName]>({
       lastUpdatedAt: null,
     };
   },
-  fetchFresh: (meet) => fetchSchedule(meet),
-  persistFresh: async (data, meet) => {
-    if (data.length === 0) {
-      return null;
-    }
+  source: {
+    kind: "plain",
+    fetch: (meet) => fetchSchedule(meet),
+    persist: async (data, meet) => {
+      if (data.length === 0) {
+        return null;
+      }
 
-    await saveMeetSchedule(meet, data);
-    return { data, lastUpdatedAt: Date.now() };
+      await saveMeetSchedule(meet, data);
+      return { data, lastUpdatedAt: Date.now() };
+    },
   },
   isEqual: defaultIsEqual,
   isPublishable: (data) => data.length > 0,

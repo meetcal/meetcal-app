@@ -11,9 +11,8 @@ import {
   setOfflineCache,
   writeBoundedCacheEntry,
 } from './offline-cache';
-import { isNetworkAvailable } from '@/lib/networkUtils';
 import { fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
-import { mapTagged, requireNetwork, resourceEntry, untagged } from './tagged-read';
+import { mapTagged, requireNetwork, resourceEntry } from './tagged-read';
 
 export const MAX_CACHED_CLUB_MEET_LISTS = 20;
 
@@ -124,19 +123,13 @@ async function fetchAllClubsTagged(knownTag: string | null) {
   return mapTagged(await fetchApiClubNamesTagged(knownTag), (clubs) => clubs);
 }
 
-function fetchAllClubsFresh(): Promise<string[]> {
-  return untagged(fetchAllClubsTagged(null), '/clubs');
-}
-
 async function fetchClubMeetsFresh(club: string): Promise<ClubMeet[]> {
-  const hasNetwork = await isNetworkAvailable();
-  if (!hasNetwork) throw new Error('Offline');
+  await requireNetwork();
   return clubMeetsNewestFirst(await fetchApiClubMeets(club));
 }
 
 async function fetchClubMeetStatsFresh(club: string, meet: string): Promise<ClubMeetStats> {
-  const hasNetwork = await isNetworkAvailable();
-  if (!hasNetwork) throw new Error('Offline');
+  await requireNetwork();
   return clubMeetStatsFromApi(await fetchApiClubMeetStats(club, meet));
 }
 
@@ -162,9 +155,8 @@ function persistClubMeetStats(club: string, meet: string, stats: ClubMeetStats) 
 export const clubsResource = createMutableResource<string[], []>({
   getKey: () => OFFLINE_CACHE_KEYS.clubs,
   loadCached: () => readClubsCache(),
-  fetchFresh: () => fetchAllClubsFresh(),
-  persistFresh: (data) => persistClubs(data, null),
-  tagged: {
+  source: {
+    kind: 'tagged',
     fetch: (knownTag) => fetchAllClubsTagged(knownTag),
     persist: (data, tag) => persistClubs(data, tag),
   },
@@ -173,14 +165,20 @@ export const clubsResource = createMutableResource<string[], []>({
 export const clubMeetsResource = createMutableResource<ClubMeet[], [string]>({
   getKey: (club) => `${OFFLINE_CACHE_KEYS.clubMeets}:${club}`,
   loadCached: (club) => readClubMeetsCache(club),
-  fetchFresh: (club) => fetchClubMeetsFresh(club),
-  persistFresh: (data, club) => persistClubMeets(club, data),
+  source: {
+    kind: 'plain',
+    fetch: (club) => fetchClubMeetsFresh(club),
+    persist: (data, club) => persistClubMeets(club, data),
+  },
 });
 
 export const clubMeetStatsResource = createMutableResource<ClubMeetStats, [string, string]>({
   getKey: (club, meet) => `${OFFLINE_CACHE_KEYS.clubMeetStats}:${club}:${meet}`,
   loadCached: (club, meet) => readClubMeetStatsCache(club, meet),
-  fetchFresh: (club, meet) => fetchClubMeetStatsFresh(club, meet),
-  persistFresh: (data, club, meet) => persistClubMeetStats(club, meet, data),
+  source: {
+    kind: 'plain',
+    fetch: (club, meet) => fetchClubMeetStatsFresh(club, meet),
+    persist: (data, club, meet) => persistClubMeetStats(club, meet, data),
+  },
 });
 
