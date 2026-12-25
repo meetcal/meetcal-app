@@ -130,6 +130,13 @@ describe("cronJobs:run for a job that reads many sources (#622)", () => {
     expect(finished).toEqual([{ job: 'wso-records', error: expect.stringContaining('Ohio: boom'), failedSources: ['Ohio'] }]);
   });
 
+  it("rejects with the job's own error, also when recording it needs no alert", async () => {
+    const refused = new Error('Google refused');
+    const { call, finished } = deployment(async () => Promise.reject(refused));
+    await expect(call({})).rejects.toBe(refused);
+    expect(finished).toEqual([{ job: 'wso-records', error: 'Google refused', failedSources: undefined }]);
+  });
+
   it('names the sources a continuation was sent to reach when it fails as a whole', async () => {
     const { call, finished } = deployment(async () => {
       throw new Error('Google refused');
