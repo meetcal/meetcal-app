@@ -382,6 +382,7 @@ pub(crate) struct Start {
 pub(crate) const STALE_WORK_NOTICE: &str = "Your saved schedule was made before this meet’s schedule last changed, so the builder opens on the schedule as it is now.";
 pub(crate) const UNPUBLISHED_WORK_NOTICE: &str = "Your saved schedule was made on a published schedule that’s no longer on MeetCal, so the builder starts from the meet’s entries.";
 
+pub(crate) const NEWER_DRAFT_NOTICE: &str = "A newer version of this meet’s schedule was published, so your saved draft made on it was opened instead of the changes you made here.";
 pub(crate) const DRAFT_WAITS_NOTICE: &str = "Your saved draft can’t be opened or replaced until you build the options you changed, or change them back.";
 
 pub(crate) fn published_basis(published: &PublishedSchedule) -> Basis {
@@ -396,6 +397,15 @@ pub(crate) fn starting_point(
     draft: Option<SavedDraft>,
     local: Option<LocalWork>,
 ) -> Start {
+    let replaces_unsaved_work = defaults.published.is_some()
+        && draft
+            .as_ref()
+            .zip(local.as_ref())
+            .is_some_and(|(draft, local)| {
+                local.unsaved
+                    && !defaults.fits(&local.basis)
+                    && !local.work().matches(&draft.work())
+            });
     let newest = match (draft, local) {
         (Some(draft), Some(local)) if newer_of(defaults, &draft, &local) != Newer::Draft => {
             let edits_that_draft =
@@ -415,8 +425,11 @@ pub(crate) fn starting_point(
         base: ScheduleBase::Entries,
         base_version: defaults.version.clone(),
     };
+    let fits = newest
+        .as_ref()
+        .is_some_and(|(work, _)| defaults.fits(&work.basis));
     let notice = match (&newest, &defaults.published) {
-        (Some((work, _)), _) if defaults.fits(&work.basis) => None,
+        _ if fits => replaces_unsaved_work.then_some(NEWER_DRAFT_NOTICE),
         (Some(_), Some(_)) => Some(STALE_WORK_NOTICE),
         (Some(_), None) => Some(UNPUBLISHED_WORK_NOTICE),
         (None, _) => None,
@@ -425,7 +438,7 @@ pub(crate) fn starting_point(
         .as_ref()
         .and_then(|(_, baseline)| baseline.draft_updated_at);
     match (newest, defaults.published.as_ref()) {
-        (Some((work, baseline)), published) if notice.is_none() => Start {
+        (Some((work, baseline)), published) if fits => Start {
             options: work.options,
             edits: work.edits,
             basis: if published.is_some() {
@@ -479,6 +492,14 @@ pub(crate) fn delete_unsaved_message(meet: &str) -> String {
     format!(
         "This browser has edits to {meet} that aren’t in the saved schedule. Deleting the schedule discards them too."
     )
+}
+
+pub(crate) fn has_unbuilt_changes(
+    form: &OptionsForm,
+    meet_days: &[BuilderDay],
+    shown: &BuilderOptions,
+) -> bool {
+    *form != form_of(meet_days, shown) && checked_options(form).as_ref() != Ok(shown)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1139,6 +1160,34 @@ mod tests {
         assert_eq!(
             newer_of(&defaults, &draft, &kept_over_the_draft),
             Newer::Draft
+        );
+    }
+
+    #[test]
+    fn a_draft_on_a_newer_schedule_says_so_only_when_it_replaces_unsaved_work() {
+        let defaults = meet_defaults(Some(PublishedSchedule {
+            version: Some("p2".to_owned()),
+            options: options(),
+        }));
+        let on = |version: &str, session_minutes: u32| Work {
+            basis: published_on(version),
+            ..lasting(session_minutes)
+        };
+        let older = Baseline {
+            work: Some(on("p1", 90)),
+            draft_updated_at: None,
+        };
+        let opened_over = |work: Work| {
+            let local = LocalWork::new(work, &older, 1.0);
+            let start = starting_point(&defaults, Some(draft_of(on("p2", 60), 100.0)), Some(local));
+            assert_eq!(start.options.session_minutes, 60);
+            start.notice
+        };
+        assert_eq!(opened_over(on("p1", 100)), Some(NEWER_DRAFT_NOTICE));
+        assert_eq!(opened_over(on("p1", 90)), None);
+        assert_eq!(
+            starting_point(&defaults, Some(draft_of(on("p2", 60), 100.0)), None).notice,
+            None
         );
     }
 

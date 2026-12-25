@@ -79,8 +79,10 @@ pub(crate) async fn submit_meet(submission: &MeetSubmission) -> Result<MeetSubmi
     read_submitted(response)
 }
 
+pub(super) const REFUSAL_STATUSES: [u16; 3] = [400, 413, 429];
+
 fn is_refusal(status: u16) -> bool {
-    matches!(status, 400 | 413 | 429)
+    REFUSAL_STATUSES.contains(&status)
 }
 
 pub(super) fn meet_submission_value(response: QueryResponse) -> Result<Value> {

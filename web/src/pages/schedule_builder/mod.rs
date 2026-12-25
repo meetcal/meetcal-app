@@ -28,8 +28,8 @@ use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_query_map};
 use models::{
     Baseline, BuiltSchedule, DRAFT_WAITS_NOTICE, Defaults, LocalWork, MAX_BUILDER_EDITS, Newer,
-    SavedDraft, Start, Work, checked_options, form_of, is_sport80_link, keep_which_message,
-    match_details, newer_of, rebuild_warning, starting_point, unbuilt_message,
+    SavedDraft, Start, Work, checked_options, form_of, has_unbuilt_changes, is_sport80_link,
+    keep_which_message, match_details, newer_of, rebuild_warning, starting_point, unbuilt_message,
 };
 use publish::PublishPanel;
 
@@ -401,10 +401,10 @@ fn Workspace(meet: String, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView
         let start = starting_point(&defaults, saved, local);
         opened.set(Some(Opened { defaults, start }));
     });
-    let open_draft = Callback::new(move |saved: SavedDraft| {
+    let open_draft = Callback::new(move |(saved, replaced): (SavedDraft, Option<LocalWork>)| {
         opened.update(|opened| {
             if let Some(opened) = opened {
-                opened.start = starting_point(&opened.defaults, Some(saved), None);
+                opened.start = starting_point(&opened.defaults, Some(saved), replaced);
             }
         });
     });
@@ -445,7 +445,7 @@ fn Editor(
     start: Start,
     opened: RwSignal<Option<Opened>>,
     draft: DraftLoad,
-    open_draft: Callback<SavedDraft>,
+    open_draft: Callback<(SavedDraft, Option<LocalWork>)>,
     open_menu: RwSignal<Option<MenuId>>,
 ) -> impl IntoView {
     let auth = expect_context::<AuthContext>();
@@ -564,7 +564,9 @@ fn Editor(
     let draft_settled = RwSignal::new(false);
     let typed_options_wait_to_be_built = move || {
         let shown = applied.get().unwrap_or_else(|| meet_options.get_value());
-        form.with(|form| checked_options(form) != Ok(shown))
+        form.with(|form| {
+            meet_options.with_value(|meet| has_unbuilt_changes(form, &meet.days, &shown))
+        })
     };
     Effect::new(move |_| {
         let answer = draft.with(|state| match state {
@@ -583,10 +585,11 @@ fn Editor(
             draft_settled.set(true);
             return;
         }
-        let newer = on_screen().map_or(Newer::Draft, |work| {
+        let work = on_screen();
+        let newer = work.as_ref().map_or(Newer::Draft, |work| {
             opened.with_untracked(|opened| {
                 opened.as_ref().map_or(Newer::Draft, |opened| {
-                    newer_of(&opened.defaults, &saved, &work)
+                    newer_of(&opened.defaults, &saved, work)
                 })
             })
         });
@@ -595,7 +598,7 @@ fn Editor(
         }
         draft_settled.set(true);
         match newer {
-            Newer::Draft => open_draft.run(saved),
+            Newer::Draft => open_draft.run((saved, work)),
             Newer::Browser => {
                 baseline.update(|baseline| baseline.draft_updated_at = Some(saved.updated_at));
             }
@@ -733,7 +736,7 @@ fn Editor(
                         Signal::stored(false),
                         Callback::new(move |()| {
                             remove_local_work(&meet.get_value());
-                            open_draft.run(saved.clone());
+                            open_draft.run((saved.clone(), None));
                             focus_build_button_once_shown();
                         }),
                         Callback::new(move |()| {

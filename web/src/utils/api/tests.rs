@@ -922,6 +922,15 @@ fn an_upload_is_cancelled_after_the_same_silence_as_the_apps() {
 }
 
 #[test]
+fn a_submission_is_refused_by_the_same_statuses_as_in_the_app() {
+    let app = include_str!("../../../../src/lib/meet-submission.ts");
+    assert!(
+        app.contains(&format!("REFUSAL_STATUSES = {REFUSAL_STATUSES:?};")),
+        "REFUSAL_STATUSES differs from the app's"
+    );
+}
+
+#[test]
 fn the_already_submitted_code_is_the_servers() {
     let server = include_str!("../../../../convex/lib/meetSubmissions.ts");
     assert!(server.contains(&format!(

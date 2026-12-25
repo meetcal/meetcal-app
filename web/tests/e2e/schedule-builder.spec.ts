@@ -106,11 +106,11 @@ type SavedBasis = { base: string; baseVersion: string | null };
 const ON_ENTRIES: SavedBasis = { base: "entries", baseVersion: null };
 const savedDraft = (edits: Edit[], updatedAt: number, options = defaultOptions, basis = ON_ENTRIES) => ({ meet: MEET, options, edits, basis, updatedAt });
 
-type MockSetup = Shape & { published?: boolean; organizer?: boolean; locked?: boolean; signedIn?: boolean; loadError?: string; refuseSessionMinutes?: number[]; matches?: Match[]; truncated?: boolean };
+type MockSetup = Shape & { published?: boolean; organizer?: boolean; locked?: boolean; signedIn?: boolean; loadError?: string; refuseSessionMinutes?: number[]; platforms?: string[]; matches?: Match[]; truncated?: boolean };
 
-async function mockBuilder(page: Page, { published = false, organizer = false, locked = false, signedIn = false, loadError = "", refuseSessionMinutes = [], matches = [], truncated = false, ...shape }: MockSetup = {}) {
+async function mockBuilder(page: Page, { published = false, organizer = false, locked = false, signedIn = false, loadError = "", refuseSessionMinutes = [], platforms = defaultOptions.platforms, matches = [], truncated = false, ...shape }: MockSetup = {}) {
   const meetDays = shape.secondDay ? ["2026-11-21", shape.secondDay] : ["2026-11-21"];
-  const options = { ...defaultOptions, days: meetDays.map((date) => ({ date, firstStart: "09:00" })) };
+  const options = { ...defaultOptions, platforms, days: meetDays.map((date) => ({ date, firstStart: "09:00" })) };
   await mockAuth(page, { signedIn });
   const calls = {
     loads: [] as Call[],
@@ -813,6 +813,7 @@ test("signing in on an open meet opens its saved draft when nothing was built he
 });
 
 const DRAFT_WAITS = "Your saved draft can’t be opened or replaced until you build the options you changed, or change them back.";
+const NEWER_DRAFT = "A newer version of this meet’s schedule was published, so your saved draft made on it was opened instead of the changes you made here.";
 
 test("signing in with options typed but not built leaves them, says the draft waits, and asks once they are built", async ({ page }) => {
   const calls = await mockBuilder(page);
@@ -860,10 +861,35 @@ test("signing in opens a draft made on a schedule published since this page load
   calls.liveVersion = "pub_2";
   calls.draft = savedDraft([moved("1|laney johnson")], Date.now(), defaultOptions, { base: "published", baseVersion: "pub_2" });
   await signIn(page);
+  await expect(page.getByRole("alert")).toHaveText(NEWER_DRAFT);
   await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
   await expect(sessionCard(page, 1)).toContainText("Ava Smith");
   await page.getByRole("button", { name: "Save Draft" }).click();
   await expect.poll(() => calls.saves.map((call) => call.args)).toMatchObject([{ base: "published", baseVersion: "pub_2" }]);
+});
+
+test("a schedule built while a draft on a newer one waits is replaced by it, and the page says so", async ({ page }) => {
+  const calls = await mockBuilder(page, { published: true });
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
+  await page.getByLabel("Session Length (Minutes)").fill("90");
+  calls.liveVersion = "pub_2";
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now(), defaultOptions, { base: "published", baseVersion: "pub_2" });
+  await signIn(page);
+  await expect(page.getByRole("alert")).toHaveText(DRAFT_WAITS);
+  await page.getByRole("button", { name: "Rebuild From Scratch" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Rebuild From Scratch" }).click();
+  await expect(page.getByRole("alert")).toHaveText(NEWER_DRAFT);
+  await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
+});
+
+test("a draft opens at once over untouched published options the form would refuse", async ({ page }) => {
+  const calls = await mockBuilder(page, { published: true, platforms: ["Red", "red"] });
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now(), defaultOptions, { base: "published", baseVersion: "pub_1" });
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
+  await expect(sessionCard(page, 1)).toContainText("Laney Johnson");
+  await signIn(page);
+  await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 test("signing in on an open meet with work of its own asks which schedule to keep before the draft can be replaced", async ({ page }) => {
