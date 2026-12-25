@@ -4,6 +4,7 @@ import type { Gender } from './gender';
 import { YEAR_NAMED } from './dates';
 import { genderOfWord } from './gender';
 import { countedLifterOf, entriesOfLifter } from './lifterKeys';
+import { memberIdNamesLifter } from './memberIds';
 import { normalizeName } from './names';
 import { normalizeGender } from './normalize';
 import { compareBytes } from './sort';
@@ -122,6 +123,23 @@ export function latestRegistration(registrations: readonly EliteRegistration[]):
   return { name: latest.name, wso: named?.wso ?? '', gender: registrationGender(latest.gender), birthYear };
 }
 
+type NumberHolder = { athleteId: string; nameKeys: readonly string[] };
+
+export function peopleOfNumber(memberId: string, registrations: readonly EliteRegistration[], holder: NumberHolder | null): { lifter: string | null; registrations: EliteRegistration[] }[] {
+  const people: { lifter: string | null; names: string[]; registrations: EliteRegistration[] }[] =
+    holder === null ? [] : [{ lifter: holder.athleteId, names: [...holder.nameKeys], registrations: [] }];
+  for (const registration of registrations) {
+    const known = people.find(({ names }) => memberIdNamesLifter({ memberId, name: registration.name }, names));
+    if (known) {
+      if (known.lifter === null) known.names.push(registration.name);
+      known.registrations.push(registration);
+    } else {
+      people.push({ lifter: null, names: [registration.name], registrations: [registration] });
+    }
+  }
+  return people.filter((person) => person.registrations.length > 0).map(({ lifter, registrations: own }) => ({ lifter, registrations: own }));
+}
+
 export const isMemberOf = (member: EliteMember, wso: string) => normalizeName(member.wso) === normalizeName(wso);
 
 export type EliteRow = {
@@ -165,8 +183,13 @@ const mayBeOnePerson = (a: EliteMember, b: EliteMember) =>
   a.gender === b.gender && a.birthYear !== null && b.birthYear !== null && Math.abs(a.birthYear - b.birthYear) <= 1;
 
 export function withoutLotNumberRepeats(namesakes: readonly LinkedMember[], soleLifter: string | null): LinkedMember[] {
-  const linked = namesakes.filter(({ lifter }) => lifter !== null && (soleLifter === null || lifter === soleLifter));
-  return namesakes.filter(({ lifter, member }) => lifter !== null || !linked.some((other) => mayBeOnePerson(member, other.member)));
+  const known = namesakes.filter(({ lifter }) => lifter !== null && (soleLifter === null || lifter === soleLifter));
+  return namesakes.filter((namesake, index) => {
+    if (namesake.lifter !== null) return namesakes.findIndex(({ lifter }) => lifter === namesake.lifter) === index;
+    if (known.some((other) => mayBeOnePerson(namesake.member, other.member))) return false;
+    known.push(namesake);
+    return true;
+  });
 }
 
 export const ownerOfResult = (
