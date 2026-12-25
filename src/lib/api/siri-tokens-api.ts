@@ -16,7 +16,7 @@ export async function issueSiriToken(token: string): Promise<IssuedApiToken> {
   return { token: row.token, tokenId: row.tokenId, expiresAt: row.expiresAt };
 }
 
-export async function revokeApiToken(token: string, tokenId?: string): Promise<void> {
+export async function revokeApiToken(token: string): Promise<void> {
   const authToken = requireToken(token, 'revokeApiToken');
-  await userCall('/api-tokens/revoke', 'apiTokens:revoke', 'mutation', authToken, tokenId === undefined ? {} : { tokenId });
+  await userCall('/api-tokens/revoke', 'apiTokens:revoke', 'mutation', authToken, {});
 }

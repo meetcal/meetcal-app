@@ -4,7 +4,7 @@ import {
   MAX_CACHED_RANKING_CLASSES,
   nationalRankingsResource,
 } from "@/lib/database/fetch-national-rankings";
-import { jsonTransportStub } from "@/lib/api/json-transport-stub";
+import { jsonTransportStub } from "@/test-support/json-transport-stub";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import { itemAt } from "@/test-support/checked-access";
 import { subscribeTestUser } from "@/test-support/subscriber";

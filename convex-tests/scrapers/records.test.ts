@@ -1,4 +1,4 @@
-import { ageCategory, findRecordsPdfUrl, formatWeightClass, parseRecords, parseRecordsReport } from '../../convex/scrapers/parse/records';
+import { ageCategory, findRecordsPdfUrl, formatWeightClass, parseRecordsReport } from '../../convex/scrapers/parse/records';
 import { itemAt } from '../../convex/lib/json';
 
 const PAGE = 'https://www.usaweightlifting.org/american-records';
@@ -15,7 +15,7 @@ describe('records parser (port of usaw/records_scraper)', () => {
       'W40 F 59 SNATCH 70.9 SMITH, Ann 2026-01-01',
       'Open Championships',
     ];
-    expect(parseRecords([lines])).toMatchObject([
+    expect(parseRecordsReport([lines]).records).toMatchObject([
       { recordType: 'USAW', ageCategory: 'senior', gender: 'women', weightClass: '49kg', snatchRecord: 91, cjRecord: 115, totalRecord: 206 },
       { recordType: 'USAW', ageCategory: 'junior', gender: 'men', weightClass: '109+kg', snatchRecord: 180, cjRecord: 0, totalRecord: 0 },
       { recordType: 'USAW', ageCategory: 'Masters 40', gender: 'women', weightClass: '59kg', snatchRecord: 70, cjRecord: 0, totalRecord: 0 },
@@ -32,7 +32,7 @@ describe('records parser (port of usaw/records_scraper)', () => {
       'JR M 60 TOTAL Standard 2026-08-01',
       'W80 F 49 SNATCH 0 Standard 2026-08-01',
     ];
-    const records = parseRecords([lines]);
+    const records = parseRecordsReport([lines]).records;
     const [women49, men60, women80] = [itemAt(records, 0), itemAt(records, 1), itemAt(records, 2)];
     expect(women49.snatchBy).toEqual({ name: 'DOE, Jane', date: '2026-06-20', location: '2026 National Championships, Colorado Springs, CO' });
     expect(women49.cjBy).toEqual({ name: 'DOE, Jane', date: '2026-06-20' });

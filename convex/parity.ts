@@ -19,7 +19,7 @@ import {
 import { directoryNames } from './lib/directory';
 import { suggestionsFromDirectory } from './lib/nameSearch';
 import { cleanNameList, distinctNameKeys } from './lib/names';
-import { parseViewKey, RESULT_NAMES_VIEW, viewDependencies } from './lib/viewKeys';
+import { parseViewKey, RESULT_NAMES_VIEW } from './lib/viewKeys';
 import { joinJsonChunks, readViewTextAnyAge } from './lib/views';
 import {
   ADAPTIVE_RECORDS_SEASON_START,
@@ -295,32 +295,5 @@ export const run = internalAction({
       await compare(`search with all federations ${JSON.stringify(query)}`, ctx.runQuery(api.results.search, inclusive), 'searchSuggestions', inclusive);
     }
     return { checks, mismatches: mismatches.slice(0, 50) };
-  },
-});
-
-const MAX_HINTS_READ = 4000;
-
-export const viewFreshness = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const hints = await ctx.db.query('view_hints').take(MAX_HINTS_READ);
-    const pending = new Set(hints.map((h) => `${h.kind}\u0000${h.key}`));
-    const athletePending = hints.some((h) => h.kind === 'athlete');
-    let fresh = 0;
-    const stale: Record<string, number> = {};
-    for (const header of await readAll(ctx.db.query('views'), VIEW_HEADERS_MAX, 'views')) {
-      const dependencies = viewDependencies(header.key);
-      if (!header.sources || dependencies === null) continue;
-      const isStale =
-        hints.length === MAX_HINTS_READ ||
-        dependencies.hints.some((h) => pending.has(`${h.kind}\u0000${h.key}`)) ||
-        (dependencies.roster !== undefined && athletePending);
-      if (!isStale) fresh += 1;
-      else {
-        const family = header.key.split('|')[0] ?? '';
-        stale[family] = (stale[family] ?? 0) + 1;
-      }
-    }
-    return { fresh, stale, pendingHints: hints.length };
   },
 });
