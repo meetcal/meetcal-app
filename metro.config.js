@@ -9,7 +9,7 @@ const config = withNativeOnlyResolver(
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 config.resolver.blockList = [
   ...[].concat(config.resolver.blockList ?? []),
-  ...["web", "cli"].map((dir) => new RegExp(`^${escapeRegExp(path.join(__dirname, dir) + path.sep)}`)),
+  ...["web", "cli", "crates"].map((dir) => new RegExp(`^${escapeRegExp(path.join(__dirname, dir) + path.sep)}`)),
 ];
 
 module.exports = config;

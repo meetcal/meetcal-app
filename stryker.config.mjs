@@ -17,6 +17,7 @@ export default {
     '/android',
     '/cli/target',
     '/coverage',
+    '/crates/meetcal-wire/target',
     '/ios',
     '/web/dist',
     '/web/node_modules',

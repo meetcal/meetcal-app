@@ -11,10 +11,11 @@ description = "Install dependencies from the lockfile and the pre-commit and pre
 run = ["bun install --frozen-lockfile", "bun scripts/hooks/install-git-hooks.ts"]
 
 [tasks.fuzz]
-description = "Search the property, chaos and simulation suites and the CLI and website Rust properties with a random seed and many cases (FC_NUM_RUNS overrides 5000; FC_SEED replays one)"
+description = "Search the property, chaos and simulation suites and the shared crate's, CLI's and website's Rust properties with a random seed and many cases (FC_NUM_RUNS overrides 5000; FC_SEED replays one)"
 run = [
   "FC_SEED=${FC_SEED:-random} FC_NUM_RUNS=${FC_NUM_RUNS:-5000} bun scripts/check-lock.ts bunx jest --ci --watchman=false --testPathPatterns '\\.(property|chaos)\\.test\\.tsx?$' --testTimeout=600000",
   "mise run chaos",
+  "cd crates/meetcal-wire && FC_SEED=${FC_SEED:-random} FC_NUM_RUNS=${FC_NUM_RUNS:-5000} mise exec -- cargo test --locked --release --lib",
   "cd cli && FC_SEED=${FC_SEED:-random} FC_NUM_RUNS=${FC_NUM_RUNS:-5000} mise exec -- cargo test --locked --release --lib properties",
   "cd web && FC_SEED=${FC_SEED:-random} FC_NUM_RUNS=${FC_NUM_RUNS:-5000} mise exec -- cargo test --locked --release --lib properties",
 ]

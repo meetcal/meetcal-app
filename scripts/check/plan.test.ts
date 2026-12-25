@@ -10,9 +10,9 @@ const names = (plan: CheckPlan) => checkSteps(plan).map((step) => step.name);
 
 describe('planChecks', () => {
   it('runs everything when asked, or when the change scope is unknown', () => {
-    expect(planChecks(['src/app/index.tsx'], true).suites).toEqual(['app', 'web', 'cli']);
-    expect(planChecks(null).suites).toEqual(['app', 'web', 'cli']);
-    expect(planChecks([]).suites).toEqual(['app', 'web', 'cli']);
+    expect(planChecks(['src/app/index.tsx'], true).suites).toEqual(['app', 'wire', 'web', 'cli']);
+    expect(planChecks(null).suites).toEqual(['app', 'wire', 'web', 'cli']);
+    expect(planChecks([]).suites).toEqual(['app', 'wire', 'web', 'cli']);
   });
 
   it('runs only the comment, doc reference and Convex caller checks for documentation, CI workflows, skills or device flows', () => {
@@ -46,7 +46,7 @@ describe('planChecks', () => {
 
   it('audits the dependencies of each manifest that changes', () => {
     expect(planChecks(['bun.lock']).audits).toEqual(['js']);
-    expect(planChecks(['web/Cargo.lock', 'cli/Cargo.toml']).audits).toEqual(['web', 'cli']);
+    expect(planChecks(['web/Cargo.lock', 'cli/Cargo.toml', 'crates/meetcal-wire/Cargo.lock']).audits).toEqual(['wire', 'web', 'cli']);
     expect(planChecks(['src/utils/time.ts']).audits).toEqual([]);
     const audit = checkSteps(planChecks(['package.json'])).find((step) => step.name === 'JS dependency audit');
     expect(audit?.command).toEqual(expect.arrayContaining(['bun', 'audit', '--audit-level=high', '--ignore', 'GHSA-37g9-w4hg-h9qr']));
@@ -80,8 +80,13 @@ describe('planChecks', () => {
     expect(suites(['web/src/utils/api/mod.rs'])).toEqual(['web']);
     expect(suites(['cli/src/commands/meets.rs'])).toEqual(['cli']);
     expect(suites(['web/src/main.rs', 'cli/Cargo.toml', 'src/utils/time.ts'])).toEqual(['app', 'web', 'cli']);
-    expect(suites(['cli/src/fuzz_config.rs'])).toEqual(['web', 'cli']);
-    expect(suites(['jest/fast-check-config.js'])).toEqual(['app', 'web', 'cli']);
+    expect(suites(['jest/fast-check-config.js'])).toEqual(['app', 'wire', 'web', 'cli']);
+  });
+
+  it('runs the shared crate, the website and the CLI when the crate both build on changes', () => {
+    for (const path of ['crates/meetcal-wire/src/envelope.rs', 'crates/meetcal-wire/Cargo.toml', 'crates/meetcal-wire/Cargo.lock']) {
+      expect(suites([path])).toEqual(['wire', 'web', 'cli']);
+    }
   });
 
   it('names each Markdown input by its exact path, since documentation is skipped unless the table lists the file', () => {
@@ -90,32 +95,32 @@ describe('planChecks', () => {
   });
 
   it('runs every suite whose tests read a file, wherever the file lives', () => {
-    expect(suites(['convex/meets.ts'])).toEqual(['app', 'web', 'cli']);
+    expect(suites(['convex/meets.ts'])).toEqual(['app', 'wire', 'web', 'cli']);
     expect(suites(['src/lib/meet-submission.ts'])).toEqual(['app', 'web']);
     expect(suites(['web/src/utils/api/catalog.rs'])).toEqual(['app', 'web']);
     expect(suites(['cli/src/utils/access.rs'])).toEqual(['app', 'cli']);
-    expect(suites(['cli/tests/fixtures/weight_classes.json'])).toEqual(['app', 'cli']);
+    expect(suites(['fixtures/weight-classes.json'])).toEqual(['app', 'wire']);
     expect(suites(['web/vercel.json'])).toEqual(['app', 'web']);
     expect(suites(['cli/README.md'])).toEqual(['web', 'cli']);
     expect(suites(['cli/AGENTS.md'])).toEqual([]);
   });
 
-  it('runs the app, website and CLI suites for a wire fixture, which all three read', () => {
+  it('runs every suite for a wire fixture, which all of them read', () => {
     const plan = planChecks(['fixtures/wire/results.wrapped.json']);
-    expect(plan.suites).toEqual(['app', 'web', 'cli']);
+    expect(plan.suites).toEqual(['app', 'wire', 'web', 'cli']);
     expect(plan.reason).toBe('Branch diff and local changes');
-    expect(suites(['fixtures/wire/meets.list.json', 'docs/backend.md'])).toEqual(['app', 'web', 'cli']);
+    expect(suites(['fixtures/wire/meets.list.json', 'docs/backend.md'])).toEqual(['app', 'wire', 'web', 'cli']);
   });
 
   it('runs everything when the gate or its toolchain changes', () => {
     for (const path of ['scripts/check.ts', 'scripts/check-lock.ts', 'scripts/check/plan.ts', 'mise.toml']) {
-      expect(planChecks([path]).suites).toEqual(['app', 'web', 'cli']);
+      expect(planChecks([path]).suites).toEqual(['app', 'wire', 'web', 'cli']);
     }
   });
 
   it('runs everything for an input it cannot classify', () => {
     const plan = planChecks(['src/app/index.tsx', 'new-tool.config.ts']);
-    expect(plan.suites).toEqual(['app', 'web', 'cli']);
+    expect(plan.suites).toEqual(['app', 'wire', 'web', 'cli']);
     expect(plan.reason).toContain('new-tool.config.ts');
   });
 
@@ -161,11 +166,14 @@ describe('checkSteps', () => {
     for (const run of jestRuns) expect(run).toContain(`--testTimeout=${LOCAL_GATE_TEST_TIMEOUT_MS}`);
   });
 
-  it("runs the website's and CLI's Cargo gates in their own folders, as CI does", () => {
-    const steps = checkSteps({ suites: ['web', 'cli'], audits: [], comments: false, reason: '' });
+  it("runs the shared crate's, the website's and the CLI's Cargo gates in their own folders, as CI does", () => {
+    const steps = checkSteps({ suites: ['wire', 'web', 'cli'], audits: [], comments: false, reason: '' });
     expect(steps.map((step) => [step.name, step.cwd])).toEqual([
       ['Doc references', undefined],
       ['Convex callers', undefined],
+      ['Shared crate format', 'crates/meetcal-wire'],
+      ['Shared crate clippy', 'crates/meetcal-wire'],
+      ['Shared crate tests', 'crates/meetcal-wire'],
       ['Website format', 'web'],
       ['Website clippy', 'web'],
       ['Website tests', 'web'],
@@ -176,7 +184,7 @@ describe('checkSteps', () => {
       ['Duplicate code', undefined],
     ]);
     expect(itemAt(steps, 3).command).toEqual(['mise', 'exec', '--', 'cargo', 'clippy', '--all-targets', '--locked', '--', '-D', 'warnings']);
-    expect(itemAt(steps, 5).command).toEqual(['bun', 'scripts/check-cli-changelog.ts', 'branch']);
+    expect(itemAt(steps, 8).command).toEqual(['bun', 'scripts/check-cli-changelog.ts', 'branch']);
   });
 
   it('checks duplicated code whenever any suite runs, whichever surface changed', () => {
