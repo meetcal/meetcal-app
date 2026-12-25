@@ -1,5 +1,6 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clearMeetData } from "@/lib/database/meet-data-clears";
-import { getMeetData, getMeetSchedule } from "@/lib/database/meet-data-reads";
+import { getMeetData, getMeetLiftingResults, getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { initStore } from "@/lib/database/offline-store-index";
 import { storeSchedule } from "@/test-support/stored-schedule";
 import { clearStorage, storeItem } from "@/test-support/stored";
@@ -59,5 +60,43 @@ describe("offline-store corrupt payload handling", () => {
     storeItem("meetcal_offline_store", "{\"meets\":");
 
     await expect(clearMeetData("Test Meet" as any)).resolves.toBeUndefined();
+  });
+});
+
+describe("when a meet's stored data cannot be read", () => {
+  const disk = new Error("disk I/O error");
+  let logged: jest.SpyInstance;
+
+  beforeEach(async () => {
+    clearStorage();
+    await initStore();
+    logged = jest.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => logged.mockRestore());
+
+  it("reads a damaged roster as empty and keeps the rest of the meet", async () => {
+    storeItem("meetcal_athletes_Test Meet", "{damaged");
+
+    await expect(getMeetData("Test Meet" as never)).resolves.toMatchObject({ athletes: [], schedule: null });
+    expect(logged).toHaveBeenCalledWith("Error reading stored athletes:", expect.any(SyntaxError));
+  });
+
+  it("rejects the whole meet with the storage's own error when its index is unreadable", async () => {
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(disk);
+
+    await expect(getMeetData("Test Meet" as never)).rejects.toBe(disk);
+    expect(logged).toHaveBeenCalledWith("Error getting meet data:", disk);
+  });
+
+  it("answers with no schedule and no results", async () => {
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(disk).mockRejectedValueOnce(disk);
+
+    await expect(getMeetSchedule("Test Meet")).resolves.toEqual([]);
+    await expect(getMeetLiftingResults("Test Meet" as never)).resolves.toEqual([]);
+    expect(logged.mock.calls).toEqual([
+      ["Error getting meet schedule:", disk],
+      ["Error getting meet lifting results:", disk],
+    ]);
   });
 });

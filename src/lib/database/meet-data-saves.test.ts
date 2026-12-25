@@ -1,12 +1,12 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clearMeetData } from "@/lib/database/meet-data-clears";
-import { getMeetData, getMeetSchedule } from "@/lib/database/meet-data-reads";
-import { getMeetAthletesSyncedAt, initStore } from "@/lib/database/offline-store-index";
+import { getMeetData, getMeetLiftingResults, getMeetSchedule } from "@/lib/database/meet-data-reads";
+import { getMeetAthletesSyncedAt, getMeetWriteGeneration, initStore } from "@/lib/database/offline-store-index";
 import { getSessionAthletesFromMeetCache, saveSessionAthletes } from "@/lib/database/session-roster-cache";
-import { markMeetScheduleVerified, saveMeetAthletes } from "@/lib/database/meet-data-saves";
+import { markMeetScheduleVerified, saveMeetAthletes, saveMeetLiftingResults } from "@/lib/database/meet-data-saves";
 import { itemAt } from "@/test-support/checked-access";
 import { storeSchedule } from "@/test-support/stored-schedule";
-import { clearStorage, storeItem, storedItem, storedKeys } from "@/test-support/stored";
+import { clearStorage, failNextWriteOf, storeItem, storedItem, storedKeys } from "@/test-support/stored";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
@@ -121,6 +121,36 @@ describe("offline-store athlete lifting results", () => {
     await expect(
       getSessionAthletesFromMeetCache("Test Meet" as any, 4, "Red"),
     ).resolves.toHaveLength(1);
+  });
+
+  it("never replaces stored results with none", async () => {
+    await saveMeetLiftingResults("Test Meet", [{ name: "Jane Doe" }] as never);
+
+    await saveMeetLiftingResults("Test Meet", []);
+
+    await expect(getMeetLiftingResults("Test Meet")).resolves.toEqual([{ name: "Jane Doe" }]);
+  });
+
+  it("counts a roster as saved when only the time of the save could not be recorded", async () => {
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    failNextWriteOf("meetcal_offline_store");
+
+    await expect(saveMeetAthletes("Test Meet", [{ name: "Jane Doe" }] as never)).resolves.toBe(true);
+
+    expect(storedItem("meetcal_athletes_Test Meet")).toBe('[{"name":"Jane Doe"}]');
+    expect(warned).toHaveBeenCalledWith(
+      "Saved athletes payload but failed to update store metadata:",
+      expect.objectContaining({ message: "SQLITE_FULL" }),
+    );
+    warned.mockRestore();
+  });
+
+  it("lists a stored schedule in the meet's turn, so a clear under way cannot be undone", async () => {
+    storeItem("meetcal_schedule_Unlisted Meet", "[]");
+    const before = getMeetWriteGeneration("Unlisted Meet");
+
+    await expect(markMeetScheduleVerified("Unlisted Meet")).resolves.toBe(true);
+    expect(getMeetWriteGeneration("Unlisted Meet")).not.toBe(before);
   });
 
   it("stores an empty roster when nothing was stored before", async () => {
