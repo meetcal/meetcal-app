@@ -16,7 +16,7 @@ type NameSearch = { status: NameSearchStatus; names: string[] };
 const IDLE: NameSearch = { status: "idle", names: [] };
 
 const statusOffline = (status: NameSearchStatus): NameSearchStatus =>
-  status === "results" || status === "loading" ? status : "offline";
+  status === "failed" ? "offline" : status;
 
 export function useNameSearch({
   limit,

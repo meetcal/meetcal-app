@@ -199,12 +199,19 @@ it("asks nothing while offline, and asks when the network returns", async () => 
   expect(hook.status).toBe("results");
 });
 
-it("says it is offline before anything is typed, and keeps results already found", async () => {
+it("keeps asking for a name while offline, since there is no search to retry", async () => {
+  act(() => setConnected(false));
+  expect(hook.status).toBe("idle");
+  await ask("jo");
+  expect(hook.status).toBe("too-short");
+});
+
+it("calls a failed search offline once the connection drops, and keeps results already found", async () => {
+  await ask("jane");
+  await settle("jane", new Error("timeout"));
   act(() => setConnected(false));
   expect(hook.status).toBe("offline");
-
   act(() => setConnected(true));
-  expect(hook.status).toBe("idle");
 
   await ask("john");
   await settle("john", ["John Smith"]);
