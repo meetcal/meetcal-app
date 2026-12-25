@@ -9,6 +9,7 @@ import {
   decideAfterFreshList,
   decideAfterShownMeetLookup,
   decideAfterStoredMeetLookup,
+  decideBeforeAnyList,
   decideFromFirstList,
   isMeetCompleted,
   type LaunchDecision,
@@ -24,7 +25,9 @@ import { parseStoredMeetNamed } from '@/lib/stored-meet';
 
 type StoredSelection = { name: string | null; detailsRaw: string | null };
 
-type MeetsList = Pick<MutableResourceState<Meet[]>, 'data' | 'source' | 'isInitialLoading'>;
+type StoredMeetLookup = { found: Meet | null; lookupFailed: boolean };
+
+type MeetsList = Pick<MutableResourceState<Meet[]>, 'data' | 'source' | 'isInitialLoading' | 'nothingStored'>;
 
 type LaunchMeetOptions = {
   list: MeetsList;
@@ -62,18 +65,18 @@ async function readStoredSelection(): Promise<StoredSelection> {
   }
 }
 
-async function findStoredMeet(name: string, detailsRaw: string | null, meets: readonly Meet[]): Promise<LaunchDecision> {
-  const lookup = await lookUpMeetForLaunch(name).then(
+function findStoredMeet(name: string, detailsRaw: string | null): Promise<StoredMeetLookup> {
+  return lookUpMeetForLaunch(name).then(
     (found) => ({ found, lookupFailed: false }),
     () => ({ found: parseStoredMeetNamed(detailsRaw, name), lookupFailed: true }),
   );
-  return decideAfterStoredMeetLookup({ stored: name, ...lookup, meets, now: launchNow() });
 }
 
 export function useLaunchMeet({ list, shownMeet, openMeet, updateShownDetails }: LaunchMeetOptions) {
   const [isLoading, setIsLoading] = useState(true);
   const [isResolvingStoredMeet, setIsResolvingStoredMeet] = useState(false);
   const storedSelection = useRef<Promise<StoredSelection> | null>(null);
+  const lookupBeforeAnyList = useRef<Promise<StoredMeetLookup> | null>(null);
   const openedFromCachedList = useRef<Meet | null>(null);
   const work = useRef(Promise.resolve());
 
@@ -115,13 +118,29 @@ export function useLaunchMeet({ list, shownMeet, openMeet, updateShownDetails }:
         setIsResolvingStoredMeet(true);
         setIsLoading(false);
       }
-      const decision = await findStoredMeet(lookUpStoredMeet, stored.detailsRaw, meets);
+      const earlyLookup = await lookupBeforeAnyList.current;
+      const askAgain = earlyLookup?.lookupFailed === true && meets.length > 0;
+      const lookup = earlyLookup && !askAgain ? earlyLookup : await findStoredMeet(lookUpStoredMeet, stored.detailsRaw);
       if (!nothingShown()) return;
+      const decision = decideAfterStoredMeetLookup({ stored: lookUpStoredMeet, ...lookup, meets, now: launchNow() });
       if (fromCache && !decision.persistDetails) openedFromCachedList.current = decision.select;
       await apply(decision, nothingShown);
     },
     [apply, openMeet, shownMeet],
   );
+
+  const openStoredMeetBeforeAnyList = useCallback(async () => {
+    const nothingShown = () => shownMeet.current === null;
+    const { name, detailsRaw } = await (storedSelection.current ??= readStoredSelection());
+    if (!name || !nothingShown()) return;
+
+    const { found } = await (lookupBeforeAnyList.current ??= findStoredMeet(name, detailsRaw));
+    const decision = decideBeforeAnyList(found, launchNow());
+    if (!decision || !nothingShown()) return;
+    startupTiming.setFlags({ meetsCacheHit: false, neededMeetLookup: true });
+    setIsLoading(false);
+    await apply(decision, nothingShown);
+  }, [apply, shownMeet]);
 
   const followFreshList = useCallback(
     async (shown: Meet, freshMeets: Meet[]) => {
@@ -160,7 +179,15 @@ export function useLaunchMeet({ list, shownMeet, openMeet, updateShownDetails }:
     storedSelection.current ??= readStoredSelection();
   }, []);
 
-  const { data: meets, source, isInitialLoading } = list;
+  const { data: meets, source, isInitialLoading, nothingStored } = list;
+  const isWaitingForAnyList = isInitialLoading && nothingStored;
+  useEffect(() => {
+    if (!isWaitingForAnyList) return;
+    openStoredMeetBeforeAnyList().catch((error: unknown) => {
+      console.error('Error opening the stored meet before the meets list:', error);
+    });
+  }, [isWaitingForAnyList, openStoredMeetBeforeAnyList]);
+
   useEffect(() => {
     if (isInitialLoading) return;
     const takeList = async () => {

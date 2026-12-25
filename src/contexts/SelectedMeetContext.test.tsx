@@ -826,6 +826,88 @@ describe("SelectedMeetProvider persisted selection", () => {
     act(() => tree.unmount());
   });
 
+  describe("with no stored list and a connection that hangs", () => {
+    let list = deferred<Meet[]>();
+
+    beforeEach(async () => {
+      list = deferred<Meet[]>();
+      mockFetchApiMeets.mockReturnValue(list.promise);
+      mockGetCachedMeets.mockResolvedValue([]);
+      await AsyncStorage.setItem(SELECTED_MEET_KEY, "Old Meet");
+      await AsyncStorage.setItem(SELECTED_MEET_DETAILS_KEY, JSON.stringify(makeMeet("Old Meet")));
+    });
+
+    afterEach(async () => {
+      list.resolve([]);
+      await flushEffects();
+    });
+
+    it("opens the stored details once the lookup gives up, without waiting for the list to give up too", async () => {
+      mockFetchApiMeetByName.mockRejectedValue(new Error("timed out"));
+
+      const tree = await mount();
+
+      expect(captured!.selectedMeet).toBe("Old Meet");
+      expect(captured!.isLoading).toBe(false);
+      await expect(AsyncStorage.getItem(SELECTED_MEET_KEY)).resolves.toBe("Old Meet");
+      act(() => tree.unmount());
+    });
+
+    it("asks for the stored meet once, and opens it when the list fails first", async () => {
+      const lookup = deferred<Meet | null>();
+      mockFetchApiMeets.mockRejectedValue(new Error("timed out"));
+      mockFetchApiMeetByName.mockReturnValue(lookup.promise);
+      const tree = await mount();
+      expect(captured!.selectedMeet).toBeNull();
+
+      await act(async () => lookup.reject(new Error("timed out")));
+      await flushEffects();
+
+      expect(captured!.selectedMeet).toBe("Old Meet");
+      expect(mockFetchApiMeetByName).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+    });
+
+    it("asks again when the lookup failed but the list arrived without the stored meet", async () => {
+      await AsyncStorage.setItem(SELECTED_MEET_DETAILS_KEY, JSON.stringify(makeEndedMeet("Old Meet")));
+      mockFetchApiMeetByName.mockRejectedValueOnce(new Error("timed out")).mockResolvedValue(makeMeet("Old Meet"));
+      const tree = await mount();
+      expect(captured!.selectedMeet).toBeNull();
+
+      await act(async () => list.resolve([makeMeet("Window Meet")]));
+      await flushEffects();
+
+      expect(captured!.selectedMeet).toBe("Old Meet");
+      act(() => tree.unmount());
+    });
+
+    it("leaves an ended stored meet to the list, which has the meet to open instead", async () => {
+      await AsyncStorage.setItem(SELECTED_MEET_DETAILS_KEY, JSON.stringify(makeEndedMeet("Old Meet")));
+      mockFetchApiMeetByName.mockResolvedValue(makeEndedMeet("Old Meet"));
+      const tree = await mount();
+      expect(captured!.selectedMeet).toBeNull();
+
+      await act(async () => list.resolve([makeMeet("Window Meet")]));
+      await flushEffects();
+
+      expect(captured!.selectedMeet).toBe("Window Meet");
+      act(() => tree.unmount());
+    });
+
+    it("keeps the meet the user picked while the lookup was out", async () => {
+      const lookup = deferred<Meet | null>();
+      mockFetchApiMeetByName.mockImplementation((name) => (name === "Old Meet" ? lookup.promise : Promise.resolve(makeMeet(name))));
+      const tree = await mount();
+      await act(async () => captured!.setSelectedMeet("Deep Link Meet" as MeetName));
+
+      await act(async () => lookup.resolve(makeMeet("Old Meet")));
+      await flushEffects();
+
+      expect(captured!.selectedMeet).toBe("Deep Link Meet");
+      act(() => tree.unmount());
+    });
+  });
+
   it("stops resolving when the lookup fails and nothing can stand in", async () => {
     await AsyncStorage.setItem(SELECTED_MEET_KEY, "Archived Meet");
     mockGetCachedMeets.mockResolvedValue([makeMeet("Window Meet")]);

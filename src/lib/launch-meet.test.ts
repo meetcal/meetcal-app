@@ -4,6 +4,7 @@ import {
   decideAfterFreshList,
   decideAfterShownMeetLookup,
   decideAfterStoredMeetLookup,
+  decideBeforeAnyList,
   decideFromFirstList,
   isMeetCompleted,
 } from '@/lib/launch-meet';
@@ -137,6 +138,17 @@ describe('the launch decisions', () => {
       expect(allOver).toMatchObject({ select: ended, clearStored: false });
       const oneLeft = decideAfterStoredMeetLookup({ stored: 'Ended', found: ended, lookupFailed: true, meets: [ongoing], now });
       expect(oneLeft).toMatchObject({ select: ongoing, clearStored: false });
+    });
+  });
+
+  describe('decideBeforeAnyList', () => {
+    it('opens the stored meet while no list has answered, when it is not over', () => {
+      expect(decideBeforeAnyList(archived, now)).toEqual({ select: archived, persistDetails: archived, clearStored: false });
+    });
+
+    it('waits for the list when the stored meet is over or gone, since the list has the meet to open instead', () => {
+      expect(decideBeforeAnyList(ended, now)).toBeNull();
+      expect(decideBeforeAnyList(null, now)).toBeNull();
     });
   });
 

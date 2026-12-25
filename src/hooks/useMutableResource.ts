@@ -13,6 +13,7 @@ export type MutableResourceState<T> = {
   error: string | null;
   refreshError: string | null;
   isInitialLoading: boolean;
+  nothingStored: boolean;
   isRefreshing: boolean;
   lastUpdatedAt: number | null;
   source: ResourceSource | null;
@@ -50,6 +51,7 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [isInitialLoading, setIsInitialLoading] = useState(enabled);
   const [loadStartedForKey, setLoadStartedForKey] = useState<string | null>(key);
+  const [nothingStored, setNothingStored] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [source, setSource] = useState<ResourceSource | null>(null);
@@ -146,6 +148,7 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
         setRefreshError(null);
         setLastUpdatedAt(null);
         setSource(null);
+        setNothingStored(false);
         setIsInitialLoading(false);
         setIsRefreshing(false);
         return;
@@ -172,6 +175,7 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
       const publishedBefore = publishedCountRef.current;
       const cached = await resource.loadCached(...activeParams);
       if (cancelled) return;
+      setNothingStored(cached === null);
       if (publishedCountRef.current !== publishedBefore) {
         setIsInitialLoading(false);
         return;
@@ -237,6 +241,7 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
     error,
     refreshError,
     isInitialLoading: reportedInitialLoading,
+    nothingStored,
     isRefreshing,
     lastUpdatedAt,
     source,

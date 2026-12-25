@@ -87,6 +87,11 @@ export function decideAfterStoredMeetLookup(input: {
   };
 }
 
+export function decideBeforeAnyList(found: Meet | null, now: Date): LaunchDecision | null {
+  if (!found || isMeetCompleted(found, now)) return null;
+  return { select: found, persistDetails: found, clearStored: false };
+}
+
 export type FreshListDecision =
   | { kind: 'keepShownMeet' }
   | { kind: 'lookUpShownMeet' }
