@@ -169,13 +169,18 @@ describe('one athlete’s results', () => {
     });
   });
 
-  it('answers the lifter a start list’s membership number names, whatever the name', async () => {
+  it('answers the lifter a start list’s membership number names, not only their results under that name', async () => {
     const { ctx } = twoLifters();
     expect(rowsOf(await ask(ctx, { name: 'Taylor Johnson', membership: '555' }))).toEqual([
       ['Youth Nationals', '24655'],
       ['CT Open', '24655'],
       ['Spring Classic', '24655'],
     ]);
+  });
+
+  it('answers by name when a start list’s number is another lifter’s membership number', async () => {
+    const { ctx } = twoLifters([result({ eventId: '500', meet: 'Masters Open', date: '2025-01-01', name: 'Robin Goad', nameKey: 'robin goad' })]);
+    expect(rowsOf(await ask(ctx, { name: 'Robin Goad', membership: '555' }))).toEqual([['Masters Open', undefined]]);
   });
 
   it('offers the choice for a membership number Sport80 has not named', async () => {
@@ -312,7 +317,7 @@ describe('Canadian athlete choices', () => {
   });
 
   it('recognizes a performance appearing in two age divisions and keeps unrelated Sport80 membership lookups separate',async()=>{
-    const ctx=fakeMutationCtx({lifting_results:[canadian(),canadian({age:"Senior Men's 85 kg"}),result({lifterId:'1234'})], lifters:[lifter('1234')],lifter_memberships:[{membership:'123',athleteId:'1234'}]});
+    const ctx=fakeMutationCtx({lifting_results:[canadian(),canadian({age:"Senior Men's 85 kg"}),result({lifterId:'1234'})], lifters:[lifter('1234')],lifter_memberships:[{membership:'123',athleteId:'1234'}],lifter_names:[{nameKey:options.name.toLowerCase(),athleteId:'1234'}]});
     expect(await ask(ctx,options)).toMatchObject({kind:'choose',other_results:0,lifters:expect.arrayContaining([expect.objectContaining({results:2,wso:'Ontario'})])});
     expect(rowsOf(await ask(ctx,{...options,membership:'123'}))).toEqual([['Kentucky Open','1234']]);
   });
