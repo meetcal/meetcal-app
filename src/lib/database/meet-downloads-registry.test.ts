@@ -79,6 +79,9 @@ describe("explicit meet downloads", () => {
     storeItem("meetcal_explicit_meet_downloads", "{oops");
     await markMeetExplicitlyDownloaded("Meet A" as any, true);
     await expect(getExplicitlyDownloadedMeetIds()).resolves.toEqual(new Set(["Meet A"]));
+
+    storeItem("meetcal_explicit_meet_downloads", "{oops");
+    await expect(getExplicitlyDownloadedMeetIds()).resolves.toEqual(new Set());
     error.mockRestore();
   });
 });

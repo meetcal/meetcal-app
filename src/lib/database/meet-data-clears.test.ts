@@ -152,6 +152,17 @@ describe("clearImplicitMeetData", () => {
     error.mockRestore();
   });
 
+  it.each(["{damaged", "null", "[]"])("clears nothing when the list of downloads is damaged (%s)", async (damaged) => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    await saveMeetAthletes("Downloaded", [athlete("Downloaded")] as never);
+    storeItem("meetcal_explicit_meet_downloads", damaged);
+
+    await clearImplicitMeetData("Opening" as never);
+
+    expect(isStored("meetcal_athletes_Downloaded")).toBe(true);
+    error.mockRestore();
+  });
+
   it("skips meets the caller says are still downloading", async () => {
     for (const meet of ["Downloading", "Browsed", "Opening"]) {
       await saveMeetAthletes(meet, [athlete(meet)] as never);

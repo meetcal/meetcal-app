@@ -3,7 +3,7 @@ import * as Effect from 'effect/Effect';
 import { isRecord } from '@/lib/is-record';
 import { MeetName } from '@/data/types/meet';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
-import { loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
+import { decoding, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
 
 const EXPLICIT_MEET_DOWNLOADS_KEY = 'meetcal_explicit_meet_downloads';
@@ -16,30 +16,29 @@ type ExplicitMeetDownloadEntry = {
 type ExplicitMeetDownloads = Record<string, ExplicitMeetDownloadEntry>;
 
 function parseExplicitMeetDownloads(raw: string): ExplicitMeetDownloads {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (isRecord(parsed)) {
-      const entries = Object.entries(parsed);
-      return entries.reduce<ExplicitMeetDownloads>((acc, [meetId, value]) => {
-        if (!value || typeof value !== 'object') return acc;
-        const entry = value as { markedAt?: unknown; endDate?: unknown };
-        acc[meetId] = {
-          markedAt:
-            typeof entry.markedAt === 'number' ? entry.markedAt : Date.now(),
-          ...(typeof entry.endDate === 'string' ? { endDate: entry.endDate } : {}),
-        };
-        return acc;
-      }, {});
-    }
-
-    return {};
-  } catch (error) {
-    console.error('Stored explicit meet downloads are not valid JSON:', error);
-    return {};
+  const parsed: unknown = JSON.parse(raw);
+  if (!isRecord(parsed)) throw new Error('The stored downloads are not a list of meets');
+  const downloads: ExplicitMeetDownloads = {};
+  for (const [meetId, entry] of Object.entries(parsed)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const { markedAt, endDate } = entry as { markedAt?: unknown; endDate?: unknown };
+    downloads[meetId] = {
+      markedAt: typeof markedAt === 'number' ? markedAt : Date.now(),
+      ...(typeof endDate === 'string' ? { endDate } : {}),
+    };
   }
+  return downloads;
 }
 
-export const storedDownloads = storedText(EXPLICIT_MEET_DOWNLOADS_KEY).pipe(Effect.map((raw) => (raw ? parseExplicitMeetDownloads(raw) : {})));
+const readableDownloads = storedText(EXPLICIT_MEET_DOWNLOADS_KEY).pipe(
+  Effect.flatMap((raw) => decoding(() => (raw ? parseExplicitMeetDownloads(raw) : {}))),
+);
+
+export const storedDownloads = readableDownloads.pipe(
+  Effect.catchTag('StoredUnreadable', (failure) =>
+    loggedAs<ExplicitMeetDownloads>({}, 'Stored explicit meet downloads are not valid JSON:')(failure),
+  ),
+);
 
 const explicitDownloadsWrites = createWriteChain();
 
@@ -85,7 +84,11 @@ export function isMeetExplicitlyDownloaded(meetId: MeetName): Promise<boolean> {
   );
 }
 
-export const downloadedMeetIds = storedDownloads.pipe(Effect.map((downloads) => new Set(Object.keys(downloads))));
+const meetIdsOf = (downloads: ExplicitMeetDownloads) => new Set(Object.keys(downloads));
+
+export const downloadedMeetIds = storedDownloads.pipe(Effect.map(meetIdsOf));
+
+export const readableDownloadedMeetIds = readableDownloads.pipe(Effect.map(meetIdsOf));
 
 export function getExplicitlyDownloadedMeetIds(): Promise<Set<string>> {
   return promised(downloadedMeetIds);

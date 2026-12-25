@@ -9,7 +9,7 @@ import { packageEtagCleared } from './package-etags';
 import { runMeetClear } from './offline-clears';
 import { inMeetTurn, offlineStore, storeUpdatedInTurn } from './offline-store-index';
 import { storedAthletes } from './meet-data-reads';
-import { allDownloadsForgotten, downloadedMeetIds, downloadForgotten } from './meet-downloads-registry';
+import { allDownloadsForgotten, downloadedMeetIds, downloadForgotten, readableDownloadedMeetIds } from './meet-downloads-registry';
 import { liftingResultsCleared } from './lifting-results-blob';
 import {
   ATHLETES_KEY_PREFIX,
@@ -120,7 +120,7 @@ export function clearAllMeetData(): Promise<{ failed: number }> {
 
 const implicitMeetDataCleared = Effect.fnUntraced(function* (exceptMeet: MeetName | undefined, skip: (meet: MeetName) => boolean) {
   const { meetIds, storageKeys } = yield* storedMeets();
-  const explicitlyDownloaded = yield* downloadedMeetIds;
+  const explicitlyDownloaded = yield* readableDownloadedMeetIds;
   for (const meetId of meetIds) {
     if (meetId === exceptMeet || explicitlyDownloaded.has(meetId) || skip(meetId)) continue;
     yield* meetDataCleared(meetId, { storageKeys }).pipe(Effect.catch(logged('Error clearing implicit meet:')));

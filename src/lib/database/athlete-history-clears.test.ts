@@ -198,6 +198,59 @@ describe("athlete history pruning", () => {
     });
   });
 
+  describe("when a stored meet cannot be read", () => {
+    const KEPT_ROSTER = "meetcal_athletes_Kept";
+    let logged: jest.SpyInstance;
+
+    beforeEach(async () => {
+      logged = jest.spyOn(console, "error").mockImplementation(() => {});
+      jest.spyOn(console, "warn").mockImplementation(() => {});
+      await saveMeetAthletes("Cleared", [athlete("Cleared", "Shared")] as never);
+      await saveMeetAthletes("Kept", [athlete("Kept", "Shared")] as never);
+      await saveAthleteHistory("Shared", [row("Shared")]);
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each([
+      ["its roster is damaged", KEPT_ROSTER],
+      ["the index of meets is damaged", "meetcal_offline_store"],
+    ])("clears the meet but keeps the histories the other one may need when %s", async (_, damagedKey) => {
+      storeItem(damagedKey, "{damaged");
+      await clearMeetData("Cleared" as never);
+
+      expect(isStored("meetcal_athletes_Cleared")).toBe(false);
+      expect(keysFor("shared")).toHaveLength(2);
+    });
+
+    it.each([
+      ["its roster is damaged", KEPT_ROSTER],
+      ["the index of meets is damaged", "meetcal_offline_store"],
+    ])("prunes none of its histories as orphans when %s", async (_, damagedKey) => {
+      removeStoredItem("meetcal_athletes_Cleared");
+      storeItem(damagedKey, "{damaged");
+
+      await expect(pruneOrphanedAthleteHistory()).resolves.toBe(0);
+      expect(keysFor("shared")).toHaveLength(2);
+    });
+
+    it("clears the meet, keeps the histories and logs why when its roster read fails", async () => {
+      const disk = new Error("disk");
+      const getItem = jest.mocked(AsyncStorage.getItem);
+      const read = getItem.getMockImplementation()!;
+      getItem.mockImplementation((key) => (key === KEPT_ROSTER ? Promise.reject(disk) : read(key)));
+      await clearMeetData("Cleared" as never);
+      getItem.mockImplementation(read);
+
+      expect(isStored("meetcal_athletes_Cleared")).toBe(false);
+      expect(keysFor("shared")).toHaveLength(2);
+      expect(logged).toHaveBeenCalledWith(
+        "Kept a cleared meet's athlete histories; another meet's roster could not be read:",
+        disk,
+      );
+    });
+  });
+
   it("removes exclusive history in bounded removeMany batches", async () => {
     const names = Array.from({ length: 600 }, (_, i) => `Athlete ${i + 1}`);
     await saveMeetAthletes("Big", names.map((name) => athlete("Big", name)) as never);

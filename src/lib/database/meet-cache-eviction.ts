@@ -3,7 +3,7 @@ import * as Effect from 'effect/Effect';
 import { isRecord } from '@/lib/is-record';
 import { MeetName } from '@/data/types/meet';
 import { meetDataCleared } from '@/lib/database/meet-data-clears';
-import { downloadedMeetIds } from '@/lib/database/meet-downloads-registry';
+import { readableDownloadedMeetIds } from '@/lib/database/meet-downloads-registry';
 import { MEETS_LIST_CACHE_KEY } from './meets-list-cache';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
 import { decoding, logged, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
@@ -119,7 +119,7 @@ const oldMeetDataEvicted = Effect.fnUntraced(function* (info: CacheInfo, explici
 export function cleanupOldMeetData(): Promise<void> {
   return promised(
     Effect.gen(function* () {
-      return [yield* cacheInfo, yield* downloadedMeetIds] as const;
+      return [yield* cacheInfo, yield* readableDownloadedMeetIds] as const;
     }).pipe(
       Effect.catch(loggedAs(null, 'Could not read which meets are cached or downloaded; evicting none:', 'warn')),
       Effect.flatMap((read) => (read ? oldMeetDataEvicted(...read) : Effect.void)),

@@ -213,6 +213,17 @@ describe("eviction during a full prefetch", () => {
     warn.mockRestore();
   });
 
+  it("evicts nothing when the list of downloads is damaged", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    openedLongAgo({ F: 100, E: 99, D: 98, C: 97 });
+    seedStorage({ meetcal_explicit_meet_downloads: "{damaged" });
+
+    await cleanupOldMeetData();
+
+    expect(clearedMeets()).toEqual([]);
+    warn.mockRestore();
+  });
+
   it("lands both of two meets opened at once", async () => {
     await whileFirstReads(() => touchMeetAccess("A"), () => touchMeetAccess("B"));
     expect(Object.keys(storedCacheInfo().meets).sort()).toEqual(["A", "B"]);
