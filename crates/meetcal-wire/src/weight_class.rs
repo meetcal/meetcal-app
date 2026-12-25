@@ -3,24 +3,24 @@ use std::fmt;
 
 use serde::Deserialize;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct WeightClass {
-    kilograms: f64,
+    grams: u32,
     open: bool,
 }
 
 impl WeightClass {
     pub const fn up_to(kilograms: f64) -> Self {
         Self {
-            kilograms,
+            grams: (kilograms * 1000.0).round() as u32,
             open: false,
         }
     }
 
     pub const fn over(kilograms: f64) -> Self {
         Self {
-            kilograms,
             open: true,
+            ..Self::up_to(kilograms)
         }
     }
 
@@ -30,42 +30,47 @@ impl WeightClass {
             (Some(rest), _) | (None, Some(rest)) => (true, rest.trim()),
             (None, None) => (false, number),
         };
-        let is_number = digits.starts_with(|character: char| character.is_ascii_digit())
-            && digits.ends_with(|character: char| character.is_ascii_digit())
-            && digits
-                .chars()
-                .all(|character| character.is_ascii_digit() || character == '.');
-        let kilograms = digits
-            .parse()
-            .ok()
-            .filter(|kilograms: &f64| is_number && kilograms.is_finite())?;
-        Some(Self { kilograms, open })
+        grams(digits).map(|grams| Self { grams, open })
     }
 
     pub fn limit(self) -> f64 {
         if self.open {
             f64::INFINITY
         } else {
-            self.kilograms
+            f64::from(self.grams) / 1000.0
         }
-    }
-
-    fn lightest_first(self, other: Self) -> Ordering {
-        self.kilograms
-            .total_cmp(&other.kilograms)
-            .then(self.open.cmp(&other.open))
     }
 }
 
 impl fmt::Display for WeightClass {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "{}{}",
-            self.kilograms,
-            if self.open { "+" } else { "" }
-        )
+        write!(formatter, "{}", self.grams / 1000)?;
+        let thousandths = format!("{:03}", self.grams % 1000);
+        let decimals = thousandths.trim_end_matches('0');
+        if !decimals.is_empty() {
+            write!(formatter, ".{decimals}")?;
+        }
+        formatter.write_str(if self.open { "+" } else { "" })
     }
+}
+
+fn grams(kilograms: &str) -> Option<u32> {
+    let (whole, decimals) = kilograms.split_once('.').unwrap_or((kilograms, "0"));
+    let are_digits =
+        |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    if !are_digits(whole) || !are_digits(decimals) || decimals.len() > 3 {
+        return None;
+    }
+    let beyond_the_whole: u32 = decimals
+        .bytes()
+        .zip([100, 10, 1])
+        .map(|(digit, grams)| u32::from(digit - b'0') * grams)
+        .sum();
+    whole
+        .parse::<u32>()
+        .ok()?
+        .checked_mul(1000)?
+        .checked_add(beyond_the_whole)
 }
 
 fn without_unit(label: &str) -> &str {
@@ -83,7 +88,7 @@ pub fn display_weight_class(label: &str) -> String {
 
 pub fn lightest_first(left: &str, right: &str) -> Ordering {
     match (WeightClass::parse(left), WeightClass::parse(right)) {
-        (Some(left), Some(right)) => left.lightest_first(right),
+        (Some(left), Some(right)) => left.cmp(&right),
         (Some(_), None) => Ordering::Less,
         (None, Some(_)) => Ordering::Greater,
         (None, None) => Ordering::Equal,
@@ -155,8 +160,11 @@ mod tests {
         for class in labels().classes {
             let read = WeightClass::parse(&class.label).expect(&class.label);
             assert_eq!(
-                (read.kilograms, read.open),
-                (class.kilograms, class.open),
+                read,
+                WeightClass {
+                    open: class.open,
+                    ..WeightClass::up_to(class.kilograms)
+                },
                 "{}",
                 class.label
             );
@@ -193,6 +201,21 @@ mod tests {
         }
         assert_eq!(lightest_first("+87kg", "87+"), Ordering::Equal);
         assert_eq!(lightest_first("Open", "N/A"), Ordering::Equal);
+    }
+
+    #[test]
+    fn a_class_is_read_to_the_gram() {
+        for (label, shown) in [
+            ("58.67", Some("58.67")),
+            ("048.500", Some("48.5")),
+            ("0.001", Some("0.001")),
+            ("48.0005", None),
+            ("4294967.296", None),
+        ] {
+            let read = WeightClass::parse(label).map(|class| class.to_string());
+            assert_eq!(read.as_deref(), shown, "{label}");
+        }
+        assert_eq!(WeightClass::parse("58.67").unwrap().limit(), 58.67);
     }
 
     #[test]
@@ -243,8 +266,8 @@ mod tests {
         }
 
         #[test]
-        fn a_class_reads_back_from_how_it_shows(tenths in 1_u32..4000, open in any::<bool>()) {
-            let class = WeightClass { kilograms: f64::from(tenths) / 10.0, open };
+        fn a_class_reads_back_from_how_it_shows(grams in 1_u32..400_000, open in any::<bool>()) {
+            let class = WeightClass { grams, open };
             prop_assert_eq!(WeightClass::parse(&class.to_string()), Some(class));
             prop_assert_eq!(WeightClass::parse(&format!("{class}kg")), Some(class));
         }
