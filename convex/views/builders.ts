@@ -1,7 +1,9 @@
+import * as Effect from 'effect/Effect';
 import { clubAthleteCounts, computeStats, previousBests, statsPreviousBestKeys, statsViewItems, type PreviousBest } from '../lib/clubStats';
 import { rosterDocs } from '../lib/meetReads';
 import { isoDateOf } from '../lib/dates';
 import { chunks } from '../lib/concurrency';
+import { attempting, runHandler, type AttemptFailed } from '../lib/effects';
 import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
@@ -9,7 +11,7 @@ import { athletesWithSessions, computeMeetResults, computeRoster, computeSchedul
 import { storedTimelinesWithChanges } from '../lib/changedTimelines';
 import { normalizeName } from '../lib/names';
 import { countedRowKey } from '../lib/lifterKeys';
-import { ADAPTIVE_RECORDS_SEASON_START, computeAdaptiveRecords, clubNamesPage, computeIntlRankings, bestTotalPerAthlete, type LinkedTotal, nationalRankingPage, rankedTotalOf, type RankedTotal, computeStandards, computeWsoList, computeWsoRows } from '../lib/referenceData';
+import { ADAPTIVE_RECORDS_SEASON_START, computeAdaptiveRecords, clubNamesPage, computeIntlRankings, bestTotalPerAthlete, type LinkedTotal, nationalRankingPage, rankedTotalOf, computeStandards, computeWsoList, computeWsoRows } from '../lib/referenceData';
 import { writeQualifyingTotalsViews, writeRecordsViews } from '../lib/referenceViews';
 import { compareBytes } from '../lib/sort';
 import { sourceVersions } from '../schema';
@@ -33,13 +35,14 @@ export const natPage = internalQuery({
   },
 });
 
-async function readNat(ctx: ActionCtx, args: { federation: string; ageCategory: string }): Promise<{ rows: RankedTotal[]; sources: SourceVersion[] }> {
+type NatPage = { rows: LinkedTotal[]; cursor: string; isDone: boolean; sources: SourceVersion[] };
+
+const readNat = Effect.fnUntraced(function* (ctx: ActionCtx, args: { federation: string; ageCategory: string }) {
   const best = new Map<string, LinkedTotal>();
   let cursor: string | null = null;
   let sources: SourceVersion[] | null = null;
   for (;;) {
-    const page: { rows: LinkedTotal[]; cursor: string; isDone: boolean; sources: SourceVersion[] } =
-      await ctx.runQuery(internal.views.natPage, { ...args, cursor });
+    const page: NatPage = yield* attempting((): Promise<NatPage> => ctx.runQuery(internal.views.natPage, { ...args, cursor }));
     sources ??= page.sources;
     for (const row of page.rows) {
       const key = countedRowKey(row);
@@ -48,15 +51,13 @@ async function readNat(ctx: ActionCtx, args: { federation: string; ageCategory: 
     if (page.isDone) return { rows: bestTotalPerAthlete(best.values()).map(rankedTotalOf), sources };
     cursor = page.cursor;
   }
-}
+});
 
 export const computeNat = internalAction({
   args: natArgs,
   returns: v.object({ chunks: v.array(v.string()), sources: sourceVersions }),
-  handler: async (ctx, args): Promise<{ chunks: string[]; sources: SourceVersion[] }> => {
-    const { rows, sources } = await readNat(ctx, args);
-    return { chunks: jsonChunks(rows), sources };
-  },
+  handler: (ctx, args): Promise<{ chunks: string[]; sources: SourceVersion[] }> =>
+    runHandler(readNat(ctx, args).pipe(Effect.map(({ rows, sources }) => ({ chunks: jsonChunks(rows), sources })))),
 });
 
 export const storeNat = internalMutation({
@@ -71,10 +72,12 @@ export const storeNat = internalMutation({
 export const buildNat = internalAction({
   args: natArgs,
   returns: v.number(),
-  handler: async (ctx, args): Promise<number> => {
-    const { rows, sources } = await readNat(ctx, args);
-    return await ctx.runMutation(internal.views.storeNat, { ...args, chunks: jsonChunks(rows), count: rows.length, sources });
-  },
+  handler: (ctx, args): Promise<number> =>
+    runHandler(
+      readNat(ctx, args).pipe(
+        Effect.flatMap(({ rows, sources }) => attempting((): Promise<number> => ctx.runMutation(internal.views.storeNat, { ...args, chunks: jsonChunks(rows), count: rows.length, sources }))),
+      ),
+    ),
 });
 
 export const buildMeet = internalMutation({
@@ -171,14 +174,16 @@ export const statsPreviousBests = internalQuery({
 
 const STATS_PREVIOUS_BEST_BATCH = 200;
 
-export async function buildStats(ctx: ActionCtx, meet: string): Promise<void> {
-  const { sources, wanted } = await ctx.runQuery(internal.views.statsBuildPlan, { meet });
+type StatsPlan = { sources: SourceVersion[]; wanted: Awaited<ReturnType<typeof statsPreviousBestKeys>> };
+
+export const buildStats = Effect.fnUntraced(function* (ctx: ActionCtx, meet: string): Effect.fn.Return<void, AttemptFailed> {
+  const { sources, wanted } = yield* attempting((): Promise<StatsPlan> => ctx.runQuery(internal.views.statsBuildPlan, { meet }));
   const known: PreviousBest[] = [];
   for (const batch of chunks(wanted, STATS_PREVIOUS_BEST_BATCH)) {
-    known.push(...(await ctx.runQuery(internal.views.statsPreviousBests, { wanted: batch })));
+    known.push(...(yield* attempting((): Promise<PreviousBest[]> => ctx.runQuery(internal.views.statsPreviousBests, { wanted: batch }))));
   }
-  await ctx.runMutation(internal.views.buildMeetStats, { meet, sources, known });
-}
+  yield* attempting(() => ctx.runMutation(internal.views.buildMeetStats, { meet, sources, known }));
+});
 
 async function writeComputed(
   ctx: MutationCtx,
@@ -228,34 +233,32 @@ export const storeClubs = internalMutation({
   },
 });
 
-export const buildClubs = internalAction({
-  args: {},
-  returns: v.null(),
-  handler: async (ctx): Promise<null> => {
-    const { clubs, sources } = await readClubs(ctx);
-    await ctx.runMutation(internal.views.storeClubs, { clubs, sources });
-    return null;
-  },
-});
+type ClubsPage = { clubs: string[]; after: string | null; sources: SourceVersion[] };
 
-async function readClubs(ctx: ActionCtx): Promise<{ clubs: string[]; sources: SourceVersion[] }> {
+const readClubs = Effect.fnUntraced(function* (ctx: ActionCtx) {
   const clubs: string[] = [];
   let sources: SourceVersion[] | null = null;
   let after: string | null = null;
   do {
-    const page: { clubs: string[]; after: string | null; sources: SourceVersion[] } =
-      await ctx.runQuery(internal.views.clubsPage, { after });
+    const page: ClubsPage = yield* attempting((): Promise<ClubsPage> => ctx.runQuery(internal.views.clubsPage, { after }));
     sources ??= page.sources;
     clubs.push(...page.clubs);
     after = page.after;
   } while (after !== null);
   return { clubs, sources };
-}
+});
+
+export const buildClubs = internalAction({
+  args: {},
+  returns: v.null(),
+  handler: (ctx): Promise<null> =>
+    runHandler(readClubs(ctx).pipe(Effect.flatMap(({ clubs, sources }) => attempting((): Promise<null> => ctx.runMutation(internal.views.storeClubs, { clubs, sources }))), Effect.as(null))),
+});
 
 export const computeClubs = internalAction({
   args: {},
   returns: v.string(),
-  handler: async (ctx): Promise<string> => JSON.stringify(clubLabels((await readClubs(ctx)).clubs)),
+  handler: (ctx): Promise<string> => runHandler(readClubs(ctx).pipe(Effect.map(({ clubs }) => JSON.stringify(clubLabels(clubs))))),
 });
 
 export const buildWso = internalMutation({

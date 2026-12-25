@@ -1,12 +1,13 @@
 'use node';
 
-import { WsoResult, WsoSource, replaceWso, syncWsoSources } from './lib/regionalRecords';
+import * as Effect from 'effect/Effect';
+import { type RegionScrape, type WsoResult, type WsoSource, replaceWso, syncWsoSources } from './lib/regionalRecords';
 import type { WsoRecord } from './lib/recordClass';
 import { itemAt } from '../lib/json';
 import { v } from 'convex/values';
 import { internalAction } from '../_generated/server';
-import { absoluteUrl, fetchJson, fetchPdf, fetchText, postJson, SLOW_SITE_TIMEOUT_MS, THROTTLED_RETRY } from './lib/http';
-import { mapLimited } from '../lib/concurrency';
+import { absoluteUrl, fetchJson, fetchPdf, fetchText, postJson, requested, type RequestOptions, SLOW_SITE_TIMEOUT_MS, THROTTLED_RETRY } from './lib/http';
+import { decoding, parsing, runScraper, SourceUnreadable } from './lib/sourceError';
 import { unescapeHtml } from './lib/html';
 import { pdfLines, pdfRunLines } from './lib/pdf';
 import {
@@ -46,18 +47,32 @@ import { runBudget } from './lib/budget';
 
 export const SHEET_CONCURRENCY = 4;
 
-export const fetchSheetText = (url: string) => fetchText(url, { timeoutMs: SLOW_SITE_TIMEOUT_MS, retry: THROTTLED_RETRY });
+const pageText = (url: string, options?: RequestOptions) => requested((signal) => fetchText(url, { ...options, signal }));
 
-async function fetchTabList(sheetId: string): Promise<SheetTab[]> {
-  return sheetTabList(await fetchSheetText(sheetHtmlViewUrl(sheetId)));
-}
+export const sheetText = (url: string) => pageText(url, { timeoutMs: SLOW_SITE_TIMEOUT_MS, retry: THROTTLED_RETRY });
+
+const sheetTexts = (urls: readonly string[]) => Effect.forEach(urls, sheetText, { concurrency: SHEET_CONCURRENCY });
+
+const tabList = Effect.fnUntraced(function* (sheetId: string) {
+  const html = yield* sheetText(sheetHtmlViewUrl(sheetId));
+  return yield* parsing(() => sheetTabList(html));
+});
 
 type TabFetch = { list?: readonly SheetTab[] } & ({ export?: false; headers?: number } | { export: true; headers?: never });
 
-async function fetchTabs(sheetId: string, refs: readonly TabRef[], options: TabFetch = {}): Promise<string[]> {
-  const gids = resolveTabs(options.list ?? (await fetchTabList(sheetId)), refs);
-  const csvUrl = (gid: string) => (options.export ? sheetExportCsvByGid(sheetId, gid) : gvizCsvByGid(sheetId, gid, options.headers));
-  return await mapLimited(gids, SHEET_CONCURRENCY, (gid) => fetchSheetText(csvUrl(gid)));
+const tabTexts = Effect.fnUntraced(function* (sheetId: string, refs: readonly TabRef[], options: TabFetch = {}) {
+  const list = options.list ?? (yield* tabList(sheetId));
+  const gids = yield* parsing(() => resolveTabs(list, refs));
+  return yield* sheetTexts(gids.map((gid) => (options.export ? sheetExportCsvByGid(sheetId, gid) : gvizCsvByGid(sheetId, gid, options.headers))));
+});
+
+const pdfBytes = (url: string, options?: RequestOptions) => requested((signal) => fetchPdf(url, { ...options, signal }));
+
+function flatTab(wso: string, sheetUrl: string, tab: string | undefined): TabRef {
+  if (tab !== undefined) return { name: tab };
+  const gid = gidOf(sheetUrl);
+  if (!gid) throw new Error(`${wso}: the sheet URL names no tab (gid)`);
+  return { gid };
 }
 
 const flat = (
@@ -66,22 +81,19 @@ const flat = (
   { columns = FLAT_COLUMNS, tab, headers }: { columns?: FlatColumns; tab?: string; headers?: number } = {},
 ): WsoSource => ({
   wso,
-  scrape: async () => {
-    const gid = gidOf(sheetUrl);
-    const ref: TabRef | null = tab !== undefined ? { name: tab } : gid ? { gid } : null;
-    if (!ref) throw new Error(`${wso}: the sheet URL names no tab (gid)`);
-    const [csv] = await fetchTabs(sheetIdOf(sheetUrl), [ref], { headers });
-    return parseFlatSheet(csv ?? '', wso, columns);
-  },
+  scrape: Effect.gen(function* () {
+    const { ref, sheetId } = yield* parsing(() => ({ ref: flatTab(wso, sheetUrl, tab), sheetId: sheetIdOf(sheetUrl) }));
+    const [csv] = yield* tabTexts(sheetId, [ref], { headers });
+    return yield* parsing(() => parseFlatSheet(csv ?? '', wso, columns));
+  }),
 });
 
 const californiaSouth = (sheetUrl: string): WsoSource => ({
   wso: 'California South',
-  scrape: async () =>
-    parseFlatSheet(await fetchSheetText(gvizCsvFirstTab(sheetIdOf(sheetUrl))), 'California South', {
-      ...FLAT_COLUMNS,
-      record: 'WSO record',
-    }),
+  scrape: Effect.gen(function* () {
+    const csv = yield* sheetText(yield* parsing(() => gvizCsvFirstTab(sheetIdOf(sheetUrl))));
+    return yield* parsing(() => parseFlatSheet(csv, 'California South', { ...FLAT_COLUMNS, record: 'WSO record' }));
+  }),
 });
 
 type TabParser = (csv: string, wso: string) => WsoRecord[];
@@ -101,10 +113,11 @@ const tabbed = (
   { finish = (records: WsoRecord[]) => records }: { finish?: (records: WsoRecord[]) => WsoRecord[] } = {},
 ): WsoSource => ({
   wso,
-  scrape: async () => {
-    const texts = await fetchTabs(sheetIdOf(sheetUrl), tabs.map(([tab]) => tab));
-    return finish(everyPart(wso, tabs.map(([, parse], i) => parse(texts[i] ?? '', wso)), (i) => tabLabel(itemAt(tabs, i)[0])));
-  },
+  scrape: Effect.gen(function* () {
+    const sheetId = yield* parsing(() => sheetIdOf(sheetUrl));
+    const texts = yield* tabTexts(sheetId, tabs.map(([tab]) => tab));
+    return yield* parsing(() => finish(everyPart(wso, tabs.map(([, parse], i) => parse(texts[i] ?? '', wso)), (i) => tabLabel(itemAt(tabs, i)[0]))));
+  }),
 });
 
 const sideBySide =
@@ -123,16 +136,28 @@ function usawTemplate(csv: string, wso: string): WsoRecord[] {
   return records;
 }
 
-async function newEnglandRows(token: string): Promise<unknown[]> {
+const newEnglandRows = Effect.fnUntraced(function* (token: string) {
   const rows: unknown[] = [];
   for (let page = 0; page < NEW_ENGLAND_MAX_PAGES; page++) {
-    const json = await postJson(NEW_ENGLAND_ITEMS_QUERY_URL, newEnglandItemsQuery(rows.length), { headers: { authorization: `Bearer ${token}` } });
-    const items = newEnglandItemsPage(json);
+    const query = newEnglandItemsQuery(rows.length);
+    const json = yield* requested((signal) => postJson(NEW_ENGLAND_ITEMS_QUERY_URL, query, { headers: { authorization: `Bearer ${token}` }, signal }));
+    const items = yield* parsing(() => newEnglandItemsPage(json));
     rows.push(...items);
     if (items.length < NEW_ENGLAND_PAGE_SIZE) return rows;
   }
-  throw new Error(`New England records run past ${NEW_ENGLAND_MAX_PAGES} pages of ${NEW_ENGLAND_PAGE_SIZE}`);
-}
+  return yield* new SourceUnreadable({ message: `New England records run past ${NEW_ENGLAND_MAX_PAGES} pages of ${NEW_ENGLAND_PAGE_SIZE}` });
+});
+
+type LinkedPdfs<Lines> = { page: string; links: (html: string) => string[]; read: (bytes: Uint8Array) => Promise<Lines>; parse: (lines: Lines, wso: string) => WsoRecord[] };
+
+const everyLinkedPdf = <Lines>(wso: string, { page, links, read, parse }: LinkedPdfs<Lines>): RegionScrape =>
+  Effect.gen(function* () {
+    const html = yield* pageText(page);
+    const urls = yield* parsing(() => links(html));
+    if (!urls.length) return yield* new SourceUnreadable({ message: `No records PDFs found on the ${wso} records page` });
+    const pdfs = yield* Effect.forEach(urls, (url) => pdfBytes(url, { timeoutMs: SLOW_SITE_TIMEOUT_MS }).pipe(Effect.flatMap((bytes) => decoding(() => read(bytes)))), { concurrency: 'unbounded' });
+    return yield* parsing(() => everyPart(wso, pdfs.map((lines) => parse(lines, wso)), (i) => urls[i] ?? ''));
+  });
 
 const DMV_COLUMNS: FlatColumns = { age: 'Age Group', gender: 'Gender', min: 'bodyWeightMin', max: 'Weight Class', lift: 'Lift', record: 'Record', name: 'Name', date: 'Date', location: 'Event' };
 
@@ -174,88 +199,95 @@ export const WSO_SOURCES: WsoSource[] = [
   ),
   {
     wso: 'Tennessee-Kentucky',
-    scrape: async () => {
-      const list = await fetchTabList(TNKY_SHEET_ID);
-      const tabs = tnkyTabs(list);
-      const texts = await fetchTabs(TNKY_SHEET_ID, tabs.map(({ gid }) => ({ gid })), { headers: 1, list });
-      return everyPart('Tennessee-Kentucky', tabs.map((tab, i) => parseTnkyTab(texts[i] ?? '', 'Tennessee-Kentucky', tab.age, tab.gender)), (i) => `tab ${JSON.stringify(itemAt(tabs, i).name)}`);
-    },
+    scrape: Effect.gen(function* () {
+      const list = yield* tabList(TNKY_SHEET_ID);
+      const tabs = yield* parsing(() => tnkyTabs(list));
+      const texts = yield* tabTexts(TNKY_SHEET_ID, tabs.map(({ gid }) => ({ gid })), { headers: 1, list });
+      return yield* parsing(() =>
+        everyPart('Tennessee-Kentucky', tabs.map((tab, i) => parseTnkyTab(texts[i] ?? '', 'Tennessee-Kentucky', tab.age, tab.gender)), (i) => `tab ${JSON.stringify(itemAt(tabs, i).name)}`),
+      );
+    }),
   },
   {
     wso: 'Ohio',
-    scrape: async () => {
-      const texts = await fetchTabs(OHIO_SHEET_ID, OHIO_TABS.map((tab) => ({ gid: OHIO_TAB_GIDS[tab] })));
-      return everyPart('Ohio', OHIO_TABS.map((tab, i) => parseOhioTab(texts[i] ?? '', 'Ohio', tab)), (i) => `tab ${JSON.stringify(OHIO_TABS[i])}`);
-    },
+    scrape: Effect.gen(function* () {
+      const texts = yield* tabTexts(OHIO_SHEET_ID, OHIO_TABS.map((tab) => ({ gid: OHIO_TAB_GIDS[tab] })));
+      return yield* parsing(() => everyPart('Ohio', OHIO_TABS.map((tab, i) => parseOhioTab(texts[i] ?? '', 'Ohio', tab)), (i) => `tab ${JSON.stringify(OHIO_TABS[i])}`));
+    }),
   },
   {
     wso: 'Pennsylvania-West Virginia',
-    scrape: async () => {
+    scrape: Effect.gen(function* () {
       const publishedId = '2PACX-1vR8exp9-mwi8dpkZa9-48G-CUVuZ5rAlpOYdMCiNMka25wZ6V2XPLurpgMDtyiarqnQxYrW6dWfQ042';
-      const texts = await mapLimited(PAWV_TABS, SHEET_CONCURRENCY, (tab) => fetchSheetText(pawvCsvUrl(publishedId, tab.gid)));
-      return everyPart('Pennsylvania-West Virginia', PAWV_TABS.map((tab, i) => parsePawvTab(texts[i] ?? '', 'Pennsylvania-West Virginia', tab)), (i) => `tab gid ${itemAt(PAWV_TABS, i).gid}`);
-    },
+      const texts = yield* sheetTexts(PAWV_TABS.map((tab) => pawvCsvUrl(publishedId, tab.gid)));
+      return yield* parsing(() =>
+        everyPart('Pennsylvania-West Virginia', PAWV_TABS.map((tab, i) => parsePawvTab(texts[i] ?? '', 'Pennsylvania-West Virginia', tab)), (i) => `tab gid ${itemAt(PAWV_TABS, i).gid}`),
+      );
+    }),
   },
   {
     wso: 'Illinois',
-    scrape: async () => {
+    scrape: Effect.gen(function* () {
       const page = 'https://www.illinoisweightlifting.com/';
-      const pdfUrl = absoluteUrl(illinoisPdfHref(unescapeHtml(await fetchText(page))), page);
-      const lines = (await pdfLines(await fetchPdf(pdfUrl))).flat();
-      const { records, warnings } = parseIllinois(lines, 'Illinois');
+      const html = yield* pageText(page);
+      const bytes = yield* pdfBytes(yield* parsing(() => absoluteUrl(illinoisPdfHref(unescapeHtml(html)), page)));
+      const pages = yield* decoding(() => pdfLines(bytes));
+      const { records, warnings } = yield* parsing(() => parseIllinois(pages.flat(), 'Illinois'));
       for (const warning of warnings) console.log(`wso records (Illinois): ${warning}`);
       return records;
-    },
+    }),
   },
   {
     wso: 'Mountain South',
-    scrape: async () => {
-      const urls = mountainSouthPdfUrls(await fetchText('https://mountainsouth.org/records/'));
-      if (!urls.length) throw new Error('No records PDFs found on the Mountain South records page');
-      const pdfs = await Promise.all(urls.map(async (url) => pdfRunLines(await fetchPdf(url, { timeoutMs: SLOW_SITE_TIMEOUT_MS }))));
-      return everyPart('Mountain South', pdfs.map((pages) => parseMountainSouth(pages, 'Mountain South')), (i) => urls[i] ?? '');
-    },
+    scrape: everyLinkedPdf('Mountain South', {
+      page: 'https://mountainsouth.org/records/',
+      links: mountainSouthPdfUrls,
+      read: (bytes) => pdfRunLines(bytes),
+      parse: parseMountainSouth,
+    }),
   },
   {
     wso: 'New York',
-    scrape: async () => {
-      const urls = newYorkPdfUrls(await fetchText('https://www.nywso.com/state-records'));
-      if (!urls.length) throw new Error('No records PDFs found on the New York records page');
-      const pdfs = await Promise.all(urls.map(async (url) => pdfLines(await fetchPdf(url, { timeoutMs: SLOW_SITE_TIMEOUT_MS }))));
-      return everyPart('New York', pdfs.map((pages) => parseNewYork(pages, 'New York')), (i) => urls[i] ?? '');
-    },
+    scrape: everyLinkedPdf('New York', {
+      page: 'https://www.nywso.com/state-records',
+      links: newYorkPdfUrls,
+      read: (bytes) => pdfLines(bytes),
+      parse: parseNewYork,
+    }),
   },
   {
     wso: 'New England',
-    scrape: async () => {
-      const token = newEnglandAccessToken(await fetchJson(NEW_ENGLAND_ACCESS_TOKENS_URL));
-      return parseNewEngland(await newEnglandRows(token), 'New England');
-    },
+    scrape: Effect.gen(function* () {
+      const tokens = yield* requested((signal) => fetchJson(NEW_ENGLAND_ACCESS_TOKENS_URL, { signal }));
+      const rows = yield* newEnglandRows(yield* parsing(() => newEnglandAccessToken(tokens)));
+      return yield* parsing(() => parseNewEngland(rows, 'New England'));
+    }),
   },
   {
     wso: 'Missouri Valley',
-    scrape: async () => parseMissouriValley(missouriValleyLines(await fetchText(MISSOURI_VALLEY_URL, { timeoutMs: SLOW_SITE_TIMEOUT_MS }))),
+    scrape: pageText(MISSOURI_VALLEY_URL, { timeoutMs: SLOW_SITE_TIMEOUT_MS }).pipe(Effect.flatMap((html) => parsing(() => parseMissouriValley(missouriValleyLines(html))))),
   },
   californiaSouth('https://docs.google.com/spreadsheets/d/1PHYJ-lhkXYMrQIIo6YaipePFxruSfbRw1TEUtIoknR0/edit?usp=sharing'),
   {
     wso: 'Minnesota-Dakotas',
-    scrape: async () =>
-      usawTemplate(await fetchSheetText('https://docs.google.com/spreadsheets/d/1tVJuneaIrPigqz5V9dLH9kKMbtU3sQC9/export?format=csv'), 'Minnesota-Dakotas'),
+    scrape: sheetText('https://docs.google.com/spreadsheets/d/1tVJuneaIrPigqz5V9dLH9kKMbtU3sQC9/export?format=csv').pipe(Effect.flatMap((csv) => parsing(() => usawTemplate(csv, 'Minnesota-Dakotas')))),
   },
   {
     wso: 'Texas-Oklahoma',
-    scrape: async () => {
-      const [detailed] = await fetchTabs('1gbLq6S4ebW7SGJy4ZyYJZ7ZjOCLjBedjIJzfp9AqIpI', [{ gid: '1649080864' }], { export: true });
-      return usawTemplate(detailed ?? '', 'Texas-Oklahoma');
-    },
+    scrape: Effect.gen(function* () {
+      const [detailed] = yield* tabTexts('1gbLq6S4ebW7SGJy4ZyYJZ7ZjOCLjBedjIJzfp9AqIpI', [{ gid: '1649080864' }], { export: true });
+      return yield* parsing(() => usawTemplate(detailed ?? '', 'Texas-Oklahoma'));
+    }),
   },
 ];
 
 export const run = internalAction({
   args: { dryRun: v.optional(v.boolean()), only: v.optional(v.array(v.string())), allowShrink: v.optional(v.boolean()) },
   handler: async (ctx, { dryRun, only, allowShrink }): Promise<WsoResult[]> =>
-    await syncWsoSources(
-      WSO_SOURCES.filter((s) => !only || only.includes(s.wso)),
-      { budget: runBudget(), dryRun: dryRun ?? false, store: (wso, records) => replaceWso(ctx, wso, records, allowShrink ?? false) },
+    await runScraper(
+      syncWsoSources(
+        WSO_SOURCES.filter((s) => !only || only.includes(s.wso)),
+        { budget: runBudget(), dryRun: dryRun ?? false, store: (wso, records) => replaceWso(ctx, wso, records, allowShrink ?? false) },
+      ),
     ),
 });

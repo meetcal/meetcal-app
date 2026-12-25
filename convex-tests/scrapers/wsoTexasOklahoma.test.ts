@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fetchText } from '../../convex/scrapers/lib/http';
 import { gvizCsvByGid, sheetExportCsvByGid, sheetHtmlViewUrl } from '../../convex/scrapers/parse/wso/common';
+import { runScraper } from '../../convex/scrapers/lib/sourceError';
 import { WSO_SOURCES } from '../../convex/scrapers/wsoRecords';
 
 jest.mock('../../convex/scrapers/lib/http', () => ({
@@ -43,7 +44,7 @@ describe('Texas-Oklahoma WSO records, with a filter left on the sheet', () => {
   });
 
   it("reads the Detailed tab's export after checking the tab is visible, getting all 298 classes", async () => {
-    const records = await texasOklahoma().scrape();
+    const records = await runScraper(texasOklahoma().scrape);
     expect(records).toHaveLength(298);
     expect(textMock.mock.calls.map(([url]) => url)).toEqual([sheetHtmlViewUrl(SHEET_ID), EXPORT_URL]);
     expect(classesOf(records).size).toBe(298);
@@ -53,7 +54,7 @@ describe('Texas-Oklahoma WSO records, with a filter left on the sheet', () => {
   it('fails when the Detailed tab is no longer visible', async () => {
     const hidden = fixture('sheet-tabs-texas-oklahoma-20261114.html').replaceAll(DETAILED_GID, '1');
     textMock.mockImplementation(async (url: string) => (url === sheetHtmlViewUrl(SHEET_ID) ? hidden : FULL_EXPORT));
-    await expect(texasOklahoma().scrape()).rejects.toThrow(`tab gid ${DETAILED_GID} is not one of the sheet's visible tabs (hidden or deleted?)`);
+    await expect(runScraper(texasOklahoma().scrape)).rejects.toThrow(`tab gid ${DETAILED_GID} is not one of the sheet's visible tabs (hidden or deleted?)`);
     expect(textMock).toHaveBeenCalledTimes(1);
   });
 });
