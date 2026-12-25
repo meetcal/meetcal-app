@@ -99,6 +99,7 @@ import type * as lib_tokens from "../lib/tokens.js";
 import type * as lib_upcomingEntry from "../lib/upcomingEntry.js";
 import type * as lib_userRows from "../lib/userRows.js";
 import type * as lib_validation from "../lib/validation.js";
+import type * as lib_venue from "../lib/venue.js";
 import type * as lib_viewKeys from "../lib/viewKeys.js";
 import type * as lib_views from "../lib/views.js";
 import type * as lib_wch from "../lib/wch.js";
@@ -343,6 +344,7 @@ declare const fullApi: ApiFromModules<{
   "lib/upcomingEntry": typeof lib_upcomingEntry;
   "lib/userRows": typeof lib_userRows;
   "lib/validation": typeof lib_validation;
+  "lib/venue": typeof lib_venue;
   "lib/viewKeys": typeof lib_viewKeys;
   "lib/views": typeof lib_views;
   "lib/wch": typeof lib_wch;
