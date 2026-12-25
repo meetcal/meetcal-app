@@ -1,3 +1,4 @@
+import { verifiedEdition } from '../lib/wchEditions';
 import { v, type Infer } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import { internalMutation, type QueryCtx } from '../_generated/server';
@@ -7,7 +8,6 @@ import { normalizeName } from '../lib/names';
 import { compareBytes } from '../lib/sort';
 import { sha256Hex } from '../lib/tokens';
 import { WCH_FEDERATION, WCH_ID_PREFIX, wchEventId } from '../lib/wch';
-import { verifiedEdition } from '../scrapers/parse/wchEditions';
 import type { WriteHint } from './hints';
 import { deleteResultRows, RESULT_PRUNE_BATCH, resultHints, resultKey, sameResultEntry } from './results';
 import { filesOfEdition, filesOfEvent } from './wchFiles';

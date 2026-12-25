@@ -2,7 +2,7 @@ import { getFunctionName } from 'convex/server';
 import { describeFailure } from '../../convex/lib/cronAlerts';
 import { HARD_STOP_MS, NOT_REACHED, OUT_OF_TIME, RUN_BUDGET_MS } from '../../convex/scrapers/lib/budget';
 import { run } from '../../convex/scrapers/sport80';
-import { handlerOf } from '../fakeDb';
+import { handlerOf } from '../support/fakeDb';
 import { itemAt } from '../../convex/lib/json';
 
 const API = 'https://rankings.example.test';

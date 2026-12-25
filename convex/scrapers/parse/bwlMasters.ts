@@ -1,7 +1,8 @@
 import { isRecord } from '../../lib/json';
 import { regionalTable, requireSections } from './regionalRecords';
 import { mastersGroup, WCHM_AGES } from './wchMastersRecords';
-import { GENDERS, squash } from './wchRecords';
+import { GENDERS } from './wchRecords';
+import { squash } from '../../lib/normalize';
 
 export const BWL_MASTERS_URL =
   'https://www.britishmasterswl.com/hcgi/platform/api/collections/records/records?page=1&perPage=700&sort=id&expand=age_group&fields=sex,weight_group,record_holder_name,record_type,record_weight,Venue,adaptive,expand.age_group.age_group';

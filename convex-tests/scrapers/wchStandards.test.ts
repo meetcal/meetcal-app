@@ -4,7 +4,7 @@ import type { PdfLine } from '../../convex/scrapers/lib/pdf';
 import { markerPdfUrls, parseWchMarkers, WCH_STANDARDS_PAGE, type WchStandard } from '../../convex/scrapers/parse/wchStandards';
 import { run } from '../../convex/scrapers/wchStandards';
 import { JOBS } from '../../convex/cronJobs';
-import { handlerOf } from '../fakeDb';
+import { handlerOf } from '../support/fakeDb';
 
 const MEN_PDF = 'https://weightliftingcanada.ca/wp-content/uploads/2026/04/2026-Markers-Final-Men-v2.pdf';
 const WOMEN_PDF = 'https://weightliftingcanada.ca/wp-content/uploads/2026/04/2026-Markers-Final-Women-v2.pdf';

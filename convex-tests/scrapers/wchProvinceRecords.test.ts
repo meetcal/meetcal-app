@@ -4,7 +4,7 @@ import { parseMbRecords, parseOnRecords, parseQcRecords } from '../../convex/scr
 import { parseQcMasters, parseSkRecords } from '../../convex/scrapers/parse/provinces/sheets';
 import { mbRecordLinks, nsRecordsCsv, onRecordLink, qcRecordLinks, skRecordLinks } from '../../convex/scrapers/parse/provinces/sources';
 import { parseBcRecords, parseNsRecords } from '../../convex/scrapers/parse/provinces/tables';
-import { handlerOf } from '../fakeDb';
+import { handlerOf } from '../support/fakeDb';
 
 const line = (...cells: string[]) => ({ text: cells.join(' '), runs: cells.map((text, x) => ({ text, x, end: x + 1 })) });
 const link = (title: string, href: string) => `<a href="${href}">${title}</a>`;

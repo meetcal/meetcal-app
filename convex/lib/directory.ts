@@ -1,5 +1,6 @@
 import { itemAt } from './json';
 import { normalizeName } from './names';
+import { squash } from './normalize';
 
 export function directoryText(names: readonly string[]): string {
   return names.join('\n');
@@ -55,7 +56,7 @@ export function searchDirectory(directory: string, query: string, limit: number)
 
 export function foldForShards(text: string): string {
   let folded = '';
-  for (const ch of text.trim().replace(/\s+/g, ' ').replace(APOSTROPHE, "'")) {
+  for (const ch of squash(text).replace(APOSTROPHE, "'")) {
     if (ch === 'K') folded += 'k';
     else if (ch === '\u017f') folded += 's';
     else if (ch.charCodeAt(0) < 128) folded += ch.toLowerCase();

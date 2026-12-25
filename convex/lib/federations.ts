@@ -12,6 +12,23 @@ export const includeFederationsArg = v.optional(v.array(v.string()));
 
 export const federationOfRow = (federation: string | null | undefined): string => normalizeFederation(federation ?? DEFAULT_FEDERATION);
 
+export function federationToStore(federation: string | null | undefined): string | undefined {
+  const of = federationOfRow(federation);
+  return of === DEFAULT_FEDERATION ? undefined : of;
+}
+
+type GuardedTable = 'records' | 'qualifyingTotals';
+
+const CHECKED_BY_HAND_BEFORE_THEY_SHRINK: Partial<Record<string, { nation: string } & Record<GuardedTable, boolean>>> = {
+  BWL: { nation: 'British', records: true, qualifyingTotals: true },
+  WCH: { nation: 'Canadian', records: false, qualifyingTotals: true },
+};
+
+export function neverShrinks(table: GuardedTable, federation: string): string | undefined {
+  const guard = CHECKED_BY_HAND_BEFORE_THEY_SHRINK[federation];
+  return guard?.[table] ? guard.nation : undefined;
+}
+
 export type FederationFilter = (federation: string | null | undefined) => boolean;
 
 export function federationFilter(include: readonly string[] = []): FederationFilter {

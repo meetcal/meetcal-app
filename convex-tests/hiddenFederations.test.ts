@@ -1,4 +1,5 @@
-import { computeStatsRows, computeMeetResults, meetHasRows, meetPageBudget, nextMeetRow } from '../convex/lib/meetData';
+import { computeStatsRows } from '../convex/lib/clubStats';
+import { computeMeetResults, meetHasRows, meetPageBudget, nextMeetRow } from '../convex/lib/meetData';
 import { INDEX_RANGES_ONE_QUERY_MAY_READ } from '../convex/lib/readBudget';
 import { MAX_INCLUDED_FEDERATIONS } from '../convex/lib/federations';
 import { readSummaries } from '../convex/lib/history';
@@ -6,7 +7,7 @@ import { meetsWithRows } from '../convex/meetNames';
 import { attendance, namesPage } from '../convex/meets';
 import { qualifyingTotals } from '../convex/reference';
 import { athlete, byNames, eliteResults, recent } from '../convex/results';
-import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { distinctMeetsPage } from '../convex/views/meetIndex';
 
 answerPremiumReadsWithoutAPass();

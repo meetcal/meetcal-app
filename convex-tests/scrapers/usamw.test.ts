@@ -1,8 +1,8 @@
+import type { RecordClass } from '../../convex/scrapers/lib/recordClass';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import type { PdfLine, PdfLineOptions } from '../../convex/scrapers/lib/pdf';
 import { ageCategory, discoverRecordPdfs, parseRecordPages, PDF_OPTIONS } from '../../convex/scrapers/parse/usamw';
-import type { RecordClass } from '../../convex/scrapers/parse/recordClass';
 import { itemAt } from '../../convex/lib/json';
 
 const STORAGE = 'https://storage.googleapis.com/production-ipower-v1-0-4/354/1018354/vixoE8Rk';

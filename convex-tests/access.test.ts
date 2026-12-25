@@ -5,10 +5,11 @@ import * as meets from '../convex/meets';
 import * as reference from '../convex/reference';
 import * as results from '../convex/results';
 import { callerOf, entitlementIsActive, PREMIUM_ACTIONS, PREMIUM_FUNCTIONS, PREMIUM_MODE, premiumRead, setPremiumModeForTests } from '../convex/lib/access';
-import { ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
+import { ANONYMOUS_AUTH, fakeDb, handlerOf } from './support/fakeDb';
 import { readFromProject } from '@/test-support/project-files';
+import { statusOf } from './support/errors';
+import { clerk, meetcal, SITE } from './support/identity';
 
-const SITE = 'https://example.convex.site';
 const NOW = Date.UTC(2026, 9, 13);
 const A = 'user_a';
 
@@ -19,8 +20,6 @@ function ctxFor(identity: Identity, seed: Record<string, Record<string, unknown>
   return { db, auth: { getUserIdentity: async () => identity } } as never;
 }
 
-const clerk = (subject: string) => ({ subject, issuer: 'https://clerk.example.com', tokenIdentifier: `clerk|${subject}` });
-const meetcal = (subject: string, tid: string) => ({ subject, issuer: SITE, tid, tokenIdentifier: `${SITE}|${subject}` });
 const entitlement = (userId: string, extra: Record<string, unknown> = {}) => ({
   userId,
   active: true,
@@ -29,16 +28,6 @@ const entitlement = (userId: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 const token = (tokenId: string, userId: string) => ({ tokenId, userId, client: 'cli', createdAt: 1, expiresAt: NOW + 1 });
-
-async function statusOf(promise: Promise<unknown>): Promise<number | 'ok'> {
-  try {
-    await promise;
-    return 'ok';
-  } catch (error) {
-    if (error instanceof ConvexError) return (error.data as { status: number }).status;
-    throw error;
-  }
-}
 
 let previousSite: string | undefined;
 let log: jest.SpyInstance;

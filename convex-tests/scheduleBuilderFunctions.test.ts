@@ -1,4 +1,3 @@
-import { ConvexError } from 'convex/values';
 import { getFunctionName } from 'convex/server';
 import {
   claimLoad,
@@ -36,7 +35,10 @@ import { entriesMeet } from '../convex/scrapers/queries';
 import { fetchEntriesMeet, readEntries } from '../convex/scrapers/entries';
 import { fetchWidgetPage } from '../convex/scrapers/meets';
 import { defaultBuilderOptions } from '../convex/lib/scheduleBuilderOptions';
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { fakeMutationCtx, handlerOf } from './support/fakeDb';
+import { failureOf } from './support/errors';
+import { builderMeet } from './support/scheduleBuilder';
+import { fakeServer } from './support/server';
 
 jest.mock('../convex/scrapers/entries', () => ({ ...jest.requireActual('../convex/scrapers/entries'), fetchEntriesMeet: jest.fn(), readEntries: jest.fn() }));
 jest.mock('../convex/scrapers/meets', () => ({ ...jest.requireActual('../convex/scrapers/meets'), fetchWidgetPage: jest.fn() }));
@@ -51,21 +53,7 @@ type Args = Record<string, unknown>;
 beforeEach(() => jest.spyOn(Date, 'now').mockReturnValue(NOW));
 afterEach(() => jest.restoreAllMocks());
 
-const meetRow = {
-  name: MEET,
-  venueName: 'Gym',
-  venueStreet: '1 Main St',
-  venueCity: 'Austin',
-  venueState: 'TX',
-  venueZip: '78701',
-  timeZone: 'America/Chicago',
-  startDate: '2027-03-06',
-  endDate: '2027-03-07',
-  status: 'upcoming',
-  federation: 'USAW',
-  sourceId: '15084',
-  updatedAt: 1,
-};
+const meetRow = builderMeet({ name: MEET, endDate: '2027-03-07' });
 
 const athlete = (name: string, gender: string, weightClass: string, entryTotal: number) => ({
   memberId: String(name.length * 1000 + entryTotal),
@@ -79,24 +67,7 @@ const athlete = (name: string, gender: string, weightClass: string, entryTotal: 
   adaptive: false,
 });
 
-function server(seed: Record<string, Record<string, unknown>[]> = {}) {
-  const store = fakeMutationCtx({ meets: [meetRow], ...seed });
-  const as = (subject: string | null) => {
-    const ctx = { ...store.ctx, auth: { getUserIdentity: async () => (subject === null ? null : { subject }) } };
-    return (fn: unknown, args: Args = {}) => handlerOf<Args>(fn)(ctx, args) as Promise<unknown>;
-  };
-  return { ...store, as };
-}
-
-async function failure(promise: Promise<unknown>): Promise<{ status: number; error: string } | 'ok'> {
-  try {
-    await promise;
-    return 'ok';
-  } catch (error) {
-    if (error instanceof ConvexError) return error.data as { status: number; error: string };
-    throw error;
-  }
-}
+const server = (seed: Record<string, Record<string, unknown>[]> = {}) => fakeServer({ meets: [meetRow], ...seed });
 
 const options = () => defaultBuilderOptions(meetRow);
 
@@ -123,12 +94,12 @@ describe('defaults and preview', () => {
     expect(built.sessions.map((s) => s.groups.map((g) => g.gender))).toEqual([['Female'], ['Male']]);
     const labelled = (await as(null)(preview, { meet: MEET, options: options(), edits: [] })) as { sessions: { groups: { label: string }[] }[] };
     expect(labelled.sessions.map((s) => s.groups.map((g) => g.label))).toEqual([['W 58'], ['M 89']]);
-    expect(await failure(as(null)(preview, { meet: 'Nope', options: options(), edits: [] }))).toEqual({ status: 404, error: 'meet not found' });
+    expect(await failureOf(as(null)(preview, { meet: 'Nope', options: options(), edits: [] }))).toEqual({ status: 404, error: 'meet not found' });
   });
 
   it('refuses options outside the limits before reading anything', async () => {
     const { as } = server();
-    expect(await failure(as(null)(preview, { meet: 'Nope', options: { ...options(), platforms: [] }, edits: [] }))).toEqual({
+    expect(await failureOf(as(null)(preview, { meet: 'Nope', options: { ...options(), platforms: [] }, edits: [] }))).toEqual({
       status: 400,
       error: 'platforms must name 1 to 6 platforms',
       max: 6,
@@ -200,9 +171,9 @@ describe('drafts', () => {
   it('needs sign-in and caps how many a user keeps', async () => {
     const held = Array.from({ length: MAX_DRAFTS_PER_USER }, (_, i) => ({ userId: 'user_a', meet: `Meet ${i}`, options: options(), edits: [], updatedAt: i }));
     const { as } = server({ schedule_drafts: held });
-    expect(await failure(as(null)(saveDraft, { meet: MEET, options: options(), edits: [] }))).toEqual({ status: 401, error: 'unauthorized' });
-    expect(await failure(as(null)(drafts))).toEqual({ status: 401, error: 'unauthorized' });
-    expect(await failure(as('user_a')(saveDraft, { meet: MEET, options: options(), edits: [] }))).toEqual({
+    expect(await failureOf(as(null)(saveDraft, { meet: MEET, options: options(), edits: [] }))).toEqual({ status: 401, error: 'unauthorized' });
+    expect(await failureOf(as(null)(drafts))).toEqual({ status: 401, error: 'unauthorized' });
+    expect(await failureOf(as('user_a')(saveDraft, { meet: MEET, options: options(), edits: [] }))).toEqual({
       status: 429,
       error: `at most ${MAX_DRAFTS_PER_USER} saved schedules; delete one first`,
       max: MAX_DRAFTS_PER_USER,
@@ -221,6 +192,19 @@ describe('load bookkeeping', () => {
     expect(await as(null)(claimLoad, { eventId: '15084' })).toEqual({ recentMeet: MEET, loadedAt: NOW });
   });
 
+  it('keeps no trace of a deleted account whose token still works', async () => {
+    const { as, rows } = server({ deleted_users: [{ userId: 'user_gone', deletedAt: NOW - 1 }] });
+    expect(await failureOf(as(null)(claimLoad, { eventId: '15084', userId: 'user_gone' }))).toMatchObject({ status: 403 });
+    expect(await failureOf(as(null)(claimSearch, { userId: 'user_gone' }))).toMatchObject({ status: 403 });
+    expect([...rows('schedule_builder_loads'), ...rows('schedule_builder_searches')]).toEqual([]);
+  });
+
+  it('finishes a load whose claim went with its account', async () => {
+    const { as, rows } = server();
+    expect(await as(null)(finishLoad, { claim: 'schedule_builder_loads:gone', meet: MEET })).toBe(NOW);
+    expect(rows('schedule_builder_loads')).toEqual([]);
+  });
+
   it('loads again after the cooldown', async () => {
     const { as } = server({ schedule_builder_loads: [{ eventId: '15084', meet: MEET, loadedAt: NOW - LOAD_COOLDOWN_MS - 1 }] });
     expect(await as(null)(claimLoad, { eventId: '15084' })).toEqual({ claim: expect.any(String) });
@@ -230,14 +214,14 @@ describe('load bookkeeping', () => {
     const { as, rows } = server();
     for (let i = 0; i < SIGNED_OUT_LOADS_PER_HOUR; i++) await as(null)(finishLoad, { claim: claimOf(await as(null)(claimLoad, { eventId: `e${i}` })), meet: `Meet ${i}` });
     expect(rows('schedule_builder_loads')).toHaveLength(SIGNED_OUT_LOADS_PER_HOUR);
-    expect(await failure(as(null)(claimLoad, { eventId: 'one more' }))).toMatchObject({ status: 429 });
+    expect(await failureOf(as(null)(claimLoad, { eventId: 'one more' }))).toMatchObject({ status: 429 });
   });
 
   it('caps signed-out loads an hour in one shared pool, and prunes day-old rows', async () => {
     const recent = Array.from({ length: SIGNED_OUT_LOADS_PER_HOUR }, (_, i) => ({ eventId: `e${i}`, meet: '', loadedAt: NOW - i }));
     const old = { eventId: 'old', meet: 'Old', loadedAt: NOW - 2 * 24 * 60 * 60 * 1000 };
     const { as, rows } = server({ schedule_builder_loads: [old, ...recent] });
-    expect(await failure(as(null)(claimLoad, { eventId: '15084' }))).toEqual({
+    expect(await failureOf(as(null)(claimLoad, { eventId: '15084' }))).toEqual({
       status: 429,
       error: 'MeetCal is loading many meets right now; sign in or try again in a few minutes',
       max: SIGNED_OUT_LOADS_PER_HOUR,
@@ -250,7 +234,7 @@ describe('load bookkeeping', () => {
     const ann = Array.from({ length: USER_LOADS_PER_HOUR - 1 }, (_, i) => ({ eventId: `a${i}`, meet: '', loadedAt: NOW - i, userId: 'ann' }));
     const { as, rows } = server({ schedule_builder_loads: [...signedOut, ...ann] });
     expect(await as(null)(claimLoad, { eventId: 'ann last', userId: 'ann' })).toEqual({ claim: expect.any(String) });
-    expect(await failure(as(null)(claimLoad, { eventId: 'ann over', userId: 'ann' }))).toEqual({
+    expect(await failureOf(as(null)(claimLoad, { eventId: 'ann over', userId: 'ann' }))).toEqual({
       status: 429,
       error: `you can load ${USER_LOADS_PER_HOUR} meets an hour; try again later`,
       max: USER_LOADS_PER_HOUR,
@@ -294,7 +278,7 @@ describe('reading the pasted URL', () => {
       'that page is not a Sport80 meet page or entries list; open the meet on Sport80 and copy its URL from the address bar',
     ]),
   ])('refuses %s', async (url, error) => {
-    expect(await failure(Promise.resolve().then(() => sport80LinkOf(url)))).toEqual({ status: 400, error });
+    expect(await failureOf(Promise.resolve().then(() => sport80LinkOf(url)))).toEqual({ status: 400, error });
   });
 
   it("explains why a listed event can't be stored", () => {
@@ -321,7 +305,7 @@ describe('entry targets from the builder', () => {
 
   it('refuses a new target past its share of the entries job, leaving room for the synced meets', async () => {
     const store = server({ entry_targets: Array.from({ length: BUILDER_TARGETS_MAX }, (_, i) => ({ label: `T${i}`, url: `u${i}` })) });
-    expect(await failure(add(store, 'new'))).toEqual({
+    expect(await failureOf(add(store, 'new'))).toEqual({
       status: 429,
       error: 'MeetCal is following as many meets as it can right now; try again in a few days',
       max: BUILDER_TARGETS_MAX,
@@ -360,7 +344,7 @@ describe('load', () => {
   const SLOW = { status: 504, error: 'Sport80 is slow right now; try again in a minute' };
 
   async function afterTheBudget(work: Promise<unknown>, budgetMs: number) {
-    const answer = failure(work);
+    const answer = failureOf(work);
     await jest.advanceTimersByTimeAsync(budgetMs);
     return answer;
   }
@@ -396,7 +380,7 @@ describe('load', () => {
 
   it('refuses a completed meet', async () => {
     const store = actionServer({ meets: [{ ...meetRow, status: 'completed' }] });
-    expect(await failure(store.load(URL))).toEqual(OVER);
+    expect(await failureOf(store.load(URL))).toEqual(OVER);
     expect(fetchWidgetPageMock).not.toHaveBeenCalled();
   });
 
@@ -416,14 +400,14 @@ describe('load', () => {
     it('refuses an event listed within the days of the same edition, and leaves the finished meet as it was', async () => {
       const store = actionServer({ meets: [finishedOn('2026-10-01')] });
       const before = store.rows('meets');
-      expect(await failure(store.load(URL))).toEqual(OVER);
+      expect(await failureOf(store.load(URL))).toEqual(OVER);
       expect(store.rows('meets')).toEqual(before);
     });
 
     it('refuses an event Sport80 no longer lists as upcoming', async () => {
       fetchWidgetPageMock.mockResolvedValue({ total: 0, data: [] });
       const store = actionServer({ meets: [finishedOn('2026-08-01')] });
-      expect(await failure(store.load(URL))).toEqual(OVER);
+      expect(await failureOf(store.load(URL))).toEqual(OVER);
     });
   });
 
@@ -431,7 +415,7 @@ describe('load', () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const stored = Array.from({ length: 10 }, (_, i) => athlete(`Lifter ${i}`, 'Women', '58', 70 + i));
     const store = actionServer({ meets: [meetRow], athletes: stored });
-    expect(await failure(store.load(URL))).toEqual({
+    expect(await failureOf(store.load(URL))).toEqual({
       status: 409,
       error: "the meet's entries changed more than MeetCal updates on its own; they'll be checked by hand. Try again later",
     });
@@ -472,7 +456,7 @@ describe('load', () => {
 
     it('refuses an event Sport80 does not list as upcoming', async () => {
       const store = actionServer();
-      expect(await failure(store.load('https://usaweightlifting.sport80.com/public/events/999'))).toEqual({
+      expect(await failureOf(store.load('https://usaweightlifting.sport80.com/public/events/999'))).toEqual({
         status: 422,
         error: "Sport80 doesn't list this event as upcoming, so MeetCal can't add it",
       });
@@ -486,7 +470,7 @@ describe('load', () => {
     ])('says Sport80 shows no entry list yet when the listed row has %s', async (_, answer) => {
       fetchWidgetPageMock.mockResolvedValue(answer);
       const store = actionServer();
-      expect(await failure(store.load(MEET_PAGE))).toEqual({ status: 422, error: "Sport80 doesn't show a public entry list for this meet yet" });
+      expect(await failureOf(store.load(MEET_PAGE))).toEqual({ status: 422, error: "Sport80 doesn't show a public entry list for this meet yet" });
       expect(fetchEntriesMeetMock).not.toHaveBeenCalled();
     });
 
@@ -494,9 +478,9 @@ describe('load', () => {
       jest.spyOn(console, 'error').mockImplementation(() => undefined);
       const store = actionServer();
       fetchWidgetPageMock.mockRejectedValueOnce(new Error('GET widget failed with 500'));
-      expect(await failure(store.load(MEET_PAGE))).toEqual({ status: 502, error: 'Sport80 did not answer; try again in a minute' });
+      expect(await failureOf(store.load(MEET_PAGE))).toEqual({ status: 502, error: 'Sport80 did not answer; try again in a minute' });
       fetchWidgetPageMock.mockResolvedValueOnce({ total: 1, data: 'nope' });
-      expect(await failure(store.load(MEET_PAGE))).toEqual({ status: 502, error: 'Sport80 did not answer; try again in a minute' });
+      expect(await failureOf(store.load(MEET_PAGE))).toEqual({ status: 502, error: 'Sport80 did not answer; try again in a minute' });
       expect(fetchEntriesMeetMock).not.toHaveBeenCalled();
     });
   });
@@ -520,7 +504,7 @@ describe('load', () => {
         return 'Turkey Cup';
       });
       const store = actionServer();
-      expect(await failure(store.load(URL))).toEqual(SLOW);
+      expect(await failureOf(store.load(URL))).toEqual(SLOW);
       expect(readEntriesMock).not.toHaveBeenCalled();
     });
 
@@ -536,9 +520,9 @@ describe('load', () => {
     fetchWidgetPageMock.mockResolvedValue({ total: 0, data: [] });
     const store = actionServer();
     for (let i = 0; i < SIGNED_OUT_LOADS_PER_HOUR; i++) {
-      expect(await failure(store.load(`https://usaweightlifting.sport80.com/public/events/9${i}`))).toMatchObject({ status: 422 });
+      expect(await failureOf(store.load(`https://usaweightlifting.sport80.com/public/events/9${i}`))).toMatchObject({ status: 422 });
     }
-    expect(await failure(store.load('https://usaweightlifting.sport80.com/public/events/999'))).toMatchObject({ status: 429 });
+    expect(await failureOf(store.load('https://usaweightlifting.sport80.com/public/events/999'))).toMatchObject({ status: 429 });
   });
 
   it("records a signed-in caller's load under their Clerk user, and a MeetCal token's in the signed-out pool", async () => {
@@ -559,7 +543,7 @@ describe('load', () => {
     fetchEntriesMeetMock.mockRejectedValueOnce(new Error('timeout'));
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const store = actionServer();
-    expect(await failure(store.load(URL))).toEqual({ status: 502, error: 'Sport80 did not answer; try again in a minute' });
+    expect(await failureOf(store.load(URL))).toEqual({ status: 502, error: 'Sport80 did not answer; try again in a minute' });
     expect(await store.load(URL)).toMatchObject({ meet: 'Turkey Cup', refreshed: true });
   });
 });
@@ -650,7 +634,7 @@ describe('search', () => {
   ])('refuses %j before asking Sport80 or counting it', async (query, error) => {
     pages(0, []);
     const store = searchServer();
-    expect(await failure(store.search(query))).toMatchObject({ status: 400, error });
+    expect(await failureOf(store.search(query))).toMatchObject({ status: 400, error });
     expect(fetchWidgetPageMock).not.toHaveBeenCalled();
     expect(store.rows('schedule_builder_searches')).toEqual([]);
   });
@@ -665,7 +649,7 @@ describe('search', () => {
     const recent = Array.from({ length: SIGNED_OUT_SEARCHES_PER_HOUR - 1 }, (_, i) => ({ searchedAt: NOW - i }));
     const store = searchServer({ schedule_builder_searches: [{ searchedAt: NOW - 2 * 24 * 60 * 60 * 1000 }, ...recent] });
     expect(await store.search('Turkey')).toEqual({ results: [], truncated: false });
-    expect(await failure(store.search('Turkey'))).toEqual({
+    expect(await failureOf(store.search('Turkey'))).toEqual({
       status: 429,
       error: 'MeetCal is searching Sport80 a lot right now; sign in or try again in a few minutes',
       max: SIGNED_OUT_SEARCHES_PER_HOUR,
@@ -680,19 +664,19 @@ describe('search', () => {
     const ann = Array.from({ length: USER_SEARCHES_PER_HOUR - 1 }, (_, i) => ({ searchedAt: NOW - i, userId: 'ann' }));
     const store = searchServer({ schedule_builder_searches: [...signedOut, ...ann] }, { subject: 'ann', issuer: 'https://clerk.meetcal.app' });
     expect(await store.search('Turkey')).toEqual({ results: [], truncated: false });
-    expect(await failure(store.search('Turkey'))).toEqual({
+    expect(await failureOf(store.search('Turkey'))).toEqual({
       status: 429,
       error: `you can search Sport80 ${USER_SEARCHES_PER_HOUR} times an hour; try again later`,
       max: USER_SEARCHES_PER_HOUR,
     });
-    expect(await failure(searchServer({ schedule_builder_searches: signedOut }).search('Turkey'))).toMatchObject({ status: 429 });
+    expect(await failureOf(searchServer({ schedule_builder_searches: signedOut }).search('Turkey'))).toMatchObject({ status: 429 });
   });
 
   it('answers 502 when Sport80 fails or answers something else', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     fetchWidgetPageMock.mockReset().mockRejectedValueOnce(new Error('GET widget failed with 500')).mockResolvedValueOnce({ total: 1, data: 'nope' });
     const store = searchServer();
-    expect(await failure(store.search('Turkey'))).toEqual({ status: 502, error: 'Sport80 did not answer; try again in a minute' });
-    expect(await failure(store.search('Turkey'))).toEqual({ status: 502, error: 'Sport80 did not answer; try again in a minute' });
+    expect(await failureOf(store.search('Turkey'))).toEqual({ status: 502, error: 'Sport80 did not answer; try again in a minute' });
+    expect(await failureOf(store.search('Turkey'))).toEqual({ status: 502, error: 'Sport80 did not answer; try again in a minute' });
   });
 });

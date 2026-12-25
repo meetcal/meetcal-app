@@ -1,10 +1,9 @@
-import { plusYears } from './dates';
 import { genderNamedByWords, type Gender } from './gender';
 import { countedRowKey } from './lifterKeys';
 import { isPlausibleResult, LEADERBOARD_GUARD } from './plausible';
 import type { ApiLiftingResult } from './results';
 import { compareBytes } from './sort';
-import { apiError, isValidIsoDate, requireCountUpTo } from './validation';
+import { apiError, requireCountUpTo, requireDateRange } from './validation';
 import { isShownByDefault } from './federations';
 
 export type LeaderboardMetric = 'total' | 'snatch' | 'cj' | 'sinclair' | 'qpoints';
@@ -374,12 +373,7 @@ export type LeaderboardArgs = {
 export type CheckedLeaderboardArgs = { from: string; to: string; by: LeaderboardMetric; limit: number; filters: LeaderboardFilters };
 
 export function checkLeaderboardArgs(args: LeaderboardArgs): CheckedLeaderboardArgs {
-  if (!isValidIsoDate(args.from)) throw apiError(400, 'from must be a valid YYYY-MM-DD date');
-  if (!isValidIsoDate(args.to)) throw apiError(400, 'to must be a valid YYYY-MM-DD date');
-  if (args.to < args.from) throw apiError(400, 'to must not be before from');
-  if (args.to >= plusYears(args.from, MAX_LEADERBOARD_YEARS)) {
-    throw apiError(400, `a leaderboard covers at most ${MAX_LEADERBOARD_YEARS} years: narrow the range`);
-  }
+  requireDateRange(args, { years: MAX_LEADERBOARD_YEARS, subject: 'a leaderboard covers' });
   const limit = requireCountUpTo('limit', args.limit ?? DEFAULT_LEADERBOARD_LIMIT, MAX_LEADERBOARD_LIMIT);
   if ((args.by === 'sinclair' || args.by === 'qpoints') && args.gender === undefined) {
     throw apiError(400, 'Sinclair and Q-points score men and women on separate scales: add a gender');

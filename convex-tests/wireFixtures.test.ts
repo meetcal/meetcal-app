@@ -13,7 +13,7 @@ import * as meetSubmissions from '../convex/meetSubmissions';
 import * as meets from '../convex/meets';
 import * as reference from '../convex/reference';
 import * as results from '../convex/results';
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { asksForHiddenFederations, readWireFixture, WIRE_FIXTURE_DIR, wireFixtureFile, type WireEncoding } from './wireFixture';
 
 const NOW = Date.UTC(2026, 9, 1, 12);

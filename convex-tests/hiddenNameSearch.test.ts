@@ -6,7 +6,7 @@ import { RESULT_NAMES_VIEW } from '../convex/lib/viewKeys';
 import { textChunks, writeView } from '../convex/lib/views';
 import type { WrappedAnswer } from '../convex/lib/wrapped';
 import { search, wrapped, WRAPPED_FALLBACK_NAMES } from '../convex/results';
-import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './support/fakeDb';
 
 answerPremiumReadsWithoutAPass();
 

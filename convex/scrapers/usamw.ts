@@ -9,7 +9,7 @@ import { pdfRunLines } from './lib/pdf';
 import type { SyncOptions } from './lib/prune';
 import { syncRecordType, type RecordSyncResult } from './lib/recordSync';
 import { decoding, parsing, runScraper } from './lib/sourceError';
-import type { RecordClass } from './parse/recordClass';
+import type { RecordClass } from './lib/recordClass';
 import { discoverRecordPdfs, PAGE_URL, parseRecordPages, PDF_OPTIONS } from './parse/usamw';
 
 const syncUsamwRecords = Effect.fnUntraced(function* (ctx: ActionCtx, { dryRun, allowShrink }: SyncOptions) {

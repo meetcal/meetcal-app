@@ -3,6 +3,7 @@ import { canonicalMeetDate } from '../../lib/validation';
 import { parseHtml } from '../lib/html';
 import { countryTimeZone, usTerritoryTimeZone } from '../lib/countries';
 import { stateCode, usTimeZone } from '../lib/states';
+import { squash } from '../../lib/normalize';
 
 export const EVENTS_URL = 'https://usamasters.net/events';
 
@@ -228,7 +229,7 @@ function readVenue(location: string[], placeBesideName: LocatedPlace | null): Pl
 function nonBlankLines(paragraph: string | undefined): string[] {
   return (paragraph ?? '')
     .split('\n')
-    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .map(squash)
     .filter(Boolean);
 }
 

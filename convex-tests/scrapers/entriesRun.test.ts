@@ -3,7 +3,7 @@ import { describeFailure } from '../../convex/lib/cronAlerts';
 import { fetchEntriesMeet, readEntries, run } from '../../convex/scrapers/entries';
 import { HARD_STOP_MS, NOT_REACHED, OUT_OF_TIME, RUN_BUDGET_MS } from '../../convex/scrapers/lib/budget';
 import { fetchJson } from '../../convex/scrapers/lib/http';
-import { handlerOf } from '../fakeDb';
+import { handlerOf } from '../support/fakeDb';
 
 jest.mock('../../convex/scrapers/lib/http', () => ({ ...jest.requireActual('../../convex/scrapers/lib/http'), fetchJson: jest.fn() }));
 

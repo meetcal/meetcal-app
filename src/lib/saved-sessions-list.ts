@@ -1,12 +1,11 @@
 import { isRecord } from '@/lib/is-record';
 import { LiftResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
-import { isSamePlatform } from '@/lib/athletes';
 import { capAthleteNames } from '@/lib/saved-sessions-outbox';
 import type { SavedSession } from '@/lib/saved-sessions-store';
 import type { Schedule as ScheduleType } from '@/types/schedule';
 import { generateSessionId } from '@/utils/session';
-import { platformSessionTimes } from '@/lib/schedule-lookup';
+import { findSessionPlatform, platformSessionTimes } from '@/lib/schedule-lookup';
 import { resolveWeighInTime } from '@/utils/time';
 
 export interface SessionUpsert {
@@ -78,6 +77,25 @@ export function revertRefusedSave(
   return next;
 }
 
+export function sessionFromSchedule(
+  schedule: ScheduleType,
+  meet: MeetName,
+  sessionNumber: number,
+  platform: string,
+): SavedSession | null {
+  const match = findSessionPlatform(schedule, sessionNumber, platform);
+  if (!match?.platform) return null;
+  return {
+    id: generateSessionId(meet, sessionNumber, platform),
+    meet,
+    sessionNumber,
+    platform,
+    weightClass: match.platform.weightClass,
+    ...platformSessionTimes(match.session, match.platform),
+    date: match.day.fullDate,
+  };
+}
+
 export function sessionsFromAthletes(
   athletes: LiftResult[],
   meet: MeetName,
@@ -91,34 +109,15 @@ export function sessionsFromAthletes(
       const sessionId = generateSessionId(meet, athlete.session!.number, athlete.session!.platform);
 
       if (!sessionMap.has(sessionId)) {
-        const sessionDay = schedule.find(day =>
-          day.sessions.some(s => s.number === athlete.session?.number)
+        const scheduled = sessionFromSchedule(
+          schedule,
+          meet,
+          athlete.session!.number,
+          athlete.session!.platform,
         );
 
-        const scheduleSession = sessionDay?.sessions.find(s =>
-          s.number === athlete.session?.number
-        );
-
-        const platform = scheduleSession?.platforms.find(p =>
-          isSamePlatform(p.platform, athlete.session?.platform)
-        );
-
-        if (sessionDay && scheduleSession && platform) {
-          const { startTime, weighInTime } = platformSessionTimes(scheduleSession, platform);
-          sessionMap.set(sessionId, {
-            session: {
-              id: sessionId,
-              meet,
-              sessionNumber: athlete.session!.number,
-              platform: athlete.session!.platform,
-              weightClass: platform.weightClass,
-              startTime,
-              weighInTime,
-              date: sessionDay.fullDate,
-              athleteNames: []
-            },
-            athletes: []
-          });
+        if (scheduled) {
+          sessionMap.set(sessionId, { session: { ...scheduled, athleteNames: [] }, athletes: [] });
         } else {
           const fallbackStartTime = athlete.session?.startTime ?? '';
           sessionMap.set(sessionId, {

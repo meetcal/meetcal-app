@@ -2,7 +2,7 @@ import { run } from '../../convex/scrapers/umwf';
 import { describeFailure } from '../../convex/lib/cronAlerts';
 import { fetchText } from '../../convex/scrapers/lib/http';
 import { parseUmwfSheet } from '../../convex/scrapers/parse/umwf';
-import { handlerOf } from '../fakeDb';
+import { handlerOf } from '../support/fakeDb';
 
 const mockSheet = [
   ',94 kg Category,Weight,Name,Year Born,Nation,Date,Where,Age',

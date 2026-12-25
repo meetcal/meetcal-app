@@ -4,7 +4,7 @@ import { computeMeetResults } from '../convex/lib/meetData';
 import { athletes, athletesSessions, liveAthletesJson, liveSessionsJson } from '../convex/meets';
 import { bests, byMeet } from '../convex/results';
 import { buildMeet } from '../convex/views';
-import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb, handlerOf } from './support/fakeDb';
 
 answerPremiumReadsWithoutAPass();
 

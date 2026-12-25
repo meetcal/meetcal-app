@@ -2,7 +2,7 @@ import { isRecord } from '../../lib/json';
 import { parseHtml } from '../lib/html';
 import { britishGroups } from './bwlMasters';
 import { BWL_RECORD_AGES } from './bwlRecords';
-import { squash } from './wchRecords';
+import { squash } from '../../lib/normalize';
 
 export const WELSH_RECORDS = 'https://weightlifting.wales/welsh-lifting-records';
 export const SCOTTISH_RECORDS = 'https://www.weightliftingscotland.com/rankings';

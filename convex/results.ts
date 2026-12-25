@@ -1,3 +1,4 @@
+import { meetResultTitles } from './lib/meetReads';
 import { isListOf, isPairOf, isRecord, isString, isStringList, parsedAs, itemAt } from './lib/json';
 import { STANDARDS_MAX, readAll } from './lib/boundedRead';
 import { v } from 'convex/values';
@@ -12,7 +13,7 @@ import { historyRows, latestMeetBests, readSummaries, type Mark, type Summary } 
 import { addBests, type Candidate, checkLeaderboardArgs, fromCompactRow, isAskedFederation, type LeaderboardRow, leaderboardRow, monthSlices, parseCompactRows, pruneBests, rankBests, toCompactRow, readCompactRow } from './lib/leaderboard';
 import { countedLifterOf, soleLifter } from './lib/lifterKeys';
 import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, rankAll, standardTables } from './lib/elite';
-import { byNameThenNewest, computeMeetResults, meetResultTitles } from './lib/meetData';
+import { byNameThenNewest, computeMeetResults } from './lib/meetData';
 import { editionSummaries, newestEditionFirst, type EditionSummary } from './lib/meetSummary';
 import { editionMedals, needsRoster, type EditionMedals, type RosterEntry } from './lib/placings';
 import { takeWithinBudget, tooLargeToRead, type DocumentBudget } from './lib/readBudget';
@@ -51,6 +52,8 @@ import { selectWrapped, type WrappedAnswer } from './lib/wrapped';
 import { meetKey } from './lib/viewKeys';
 import { readFreshView } from './lib/views';
 import { apiError, requireIsoDate, requireNameList, requireNonEmpty, requirePresentIsoDate, requireTextList } from './lib/validation';
+import { groupBy } from './lib/groupBy';
+import { FIRST_WRAPPED_YEAR, LAST_WRAPPED_YEAR } from './lib/requestLimits';
 
 export const MAX_LIMIT_PER_NAME = 200;
 
@@ -241,14 +244,10 @@ export const wsoElite = action({
     const looked = await mapLimited(chunks([...memberIds], ELITE_MEMBER_BATCH), ELITE_CONCURRENCY, async (ids) =>
       parsedAs(await ctx.runQuery(internal.results.eliteMembers, { memberIds: ids }), isListOf(isPairOf(isString, isLinkedMemberOrNull)), 'a batch of members'),
     );
-    const membersByKey = new Map<string, LinkedMember[]>();
-    let members = 0;
-    for (const [memberKey, linked] of looked.flat()) {
-      if (linked === null || !isMemberOf(linked.member, wso)) continue;
-      members += 1;
-      const key = normalizeName(linked.member.name);
-      membersByKey.set(key, [...(membersByKey.get(key) ?? []), { memberKey, ...linked }]);
-    }
+    const members: LinkedMember[] = looked
+      .flat()
+      .flatMap(([memberKey, linked]) => (linked === null || !isMemberOf(linked.member, wso) ? [] : [{ memberKey, ...linked }]));
+    const membersByKey = groupBy(members, ({ member }) => normalizeName(member.name));
 
     const [standards, read] = await Promise.all([
       ctx.runQuery(internal.results.eliteStandards, {}),
@@ -266,7 +265,7 @@ export const wsoElite = action({
       }
     }
 
-    return { wso, from, to, members, ...rankAll(results, methods, standardTables(standards)) };
+    return { wso, from, to, members: members.length, ...rankAll(results, methods, standardTables(standards)) };
   },
 });
 
@@ -552,14 +551,13 @@ export const search = query({
   },
 });
 
-export const WRAPPED_YEARS = { first: 1900, last: 2100 } as const;
 export const WRAPPED_FALLBACK_NAMES = 100;
 
 export const wrapped = query({
   args: { query: v.string(), year: v.number(), picked: v.optional(v.boolean()) },
   handler: async (ctx, args): Promise<WrappedAnswer> => {
     requireNonEmpty('query', args.query);
-    if (!Number.isInteger(args.year) || args.year < WRAPPED_YEARS.first || args.year > WRAPPED_YEARS.last) {
+    if (!Number.isInteger(args.year) || args.year < FIRST_WRAPPED_YEAR || args.year > LAST_WRAPPED_YEAR) {
       throw apiError(400, 'year must be a four-digit year');
     }
     const answer = await datedSearch(ctx, args.query, `${args.year}-01-01`, `${args.year}-12-31`, {

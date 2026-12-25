@@ -10,8 +10,9 @@ import { normalizeName } from './names';
 import { bareWeightClass, classNamedIn } from './weightClass';
 import { athleteGenderLabel, normalizeGender } from './normalize';
 import { compareBytes, compareCollated } from './sort';
-import { TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetData';
+import { TIMELINE_READ_BATCH, meetResultDocs, rosterDocs } from './meetReads';
 import { isShownByDefault } from './federations';
+import { groupBy } from './groupBy';
 
 export type StatsRow = {
   key: string;
@@ -109,14 +110,11 @@ async function statsEntries(ctx: QueryCtx, meet: string): Promise<{ joined: Stat
   const sole = soleLiftersAmong(results.map(apiRowOf));
   const lifterOfEntry = (entry: Doc<'athletes'>) => lifterOfMember.get(entry.memberId) ?? null;
 
-  const roster = new Map<string, Doc<'athletes'>[]>();
-  for (const athlete of [...athletes].sort(
+  const listed = [...athletes].sort(
     (a, b) =>
       compareCollated(a.name, b.name) || compareCollated(a.weightClass, b.weightClass) || compareCollated(a.club, b.club),
-  )) {
-    const key = normalizeName(athlete.name);
-    roster.set(key, [...(roster.get(key) ?? []), athlete]);
-  }
+  );
+  const roster = groupBy(listed, (athlete) => normalizeName(athlete.name));
 
   const best = new Map<string, { key: string; lifter: string | null; row: Doc<'lifting_results'>; athlete: Doc<'athletes'> | undefined }>();
   const members = new Map<string, Map<string, Doc<'lifting_results'>>>();

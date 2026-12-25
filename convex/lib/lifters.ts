@@ -9,6 +9,7 @@ import { normalizeName } from './names';
 import { isDatedResult } from './results';
 import { isShownByDefault } from './federations';
 import { federationOfSiteId, sport80FederationOf, type Sport80Federation } from './sport80Sites';
+import { groupBy } from './groupBy';
 
 export type LifterMatch = Infer<typeof lifterMatch>;
 
@@ -66,8 +67,7 @@ function latestOf<T extends Sighting>(sightings: readonly T[], keep: (sighting: 
 }
 
 export function condenseSightings<T extends SightingWithMembership>(sightings: readonly T[]): T[] {
-  const byAthlete = new Map<string, T[]>();
-  for (const sighting of sightings) byAthlete.set(sighting.athleteId, [...(byAthlete.get(sighting.athleteId) ?? []), sighting]);
+  const byAthlete = groupBy(sightings, (sighting) => sighting.athleteId);
   const kept: T[] = [];
   for (const list of byAthlete.values()) {
     const picks = new Set<T>();

@@ -2,9 +2,10 @@ import { v } from 'convex/values';
 import { randomHex, sha256Hex } from './lib/tokens';
 import { internal } from './_generated/api';
 import { action, internalMutation, mutation, query, type QueryCtx } from './_generated/server';
-import { isMeetCalToken } from './lib/access';
+import { isMeetCalToken, refuseDeletedUser } from './lib/access';
 import { apiError } from './lib/validation';
-import { recordTokenEvictingTheOldest, signApiToken, tokenRow, tokensConfigured, type IssuedToken } from './apiTokens';
+import { recordTokenEvictingTheOldest, signApiToken, tokensConfigured, type IssuedToken } from './apiTokens';
+import { apiTokenFields } from './schema';
 
 export const DEVICE_LOGIN_TTL_MS = 10 * 60 * 1000;
 export const DEVICE_LOGIN_POLL_INTERVAL_S = 5;
@@ -142,7 +143,7 @@ export const claim = internalMutation({
 });
 
 export const collectWithToken = internalMutation({
-  args: { deviceCodeHash: v.string(), now: v.number(), token: v.object(tokenRow) },
+  args: { deviceCodeHash: v.string(), now: v.number(), token: v.object(apiTokenFields) },
   handler: async (ctx, { deviceCodeHash, now, token }): Promise<'approved' | 'denied' | 'expired' | 'collected'> => {
     const row = await loginByDeviceCodeHash(ctx, deviceCodeHash);
     if (!row || row.expiresAt <= now) return 'expired';
@@ -184,11 +185,7 @@ export const approve = mutation({
   args: { userCode: v.string() },
   handler: async (ctx, { userCode }) => {
     const userId = await requireClerkUser(ctx);
-    const deleted = await ctx.db
-      .query('deleted_users')
-      .withIndex('by_userId', (q) => q.eq('userId', userId))
-      .first();
-    if (deleted) throw apiError(403, 'account deleted');
+    await refuseDeletedUser(ctx, userId);
     const row = await pendingLogin(ctx, userCode, Date.now());
     if (!row) throw apiError(404, 'this code has expired or was already used');
     await ctx.db.patch(row._id, { status: 'approved', approvedBy: userId });

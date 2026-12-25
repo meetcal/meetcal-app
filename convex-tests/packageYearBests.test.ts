@@ -1,7 +1,7 @@
 import { packageForMeet } from '../convex/meets';
 import { meetKey } from '../convex/lib/viewKeys';
 import { textChunks, writeView } from '../convex/lib/views';
-import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb, handlerOf } from './support/fakeDb';
 
 answerPremiumReadsWithoutAPass();
 

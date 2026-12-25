@@ -1,3 +1,4 @@
+import { WCH_SOURCES } from '../../convex/lib/wch';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getFunctionName } from 'convex/server';
@@ -8,13 +9,12 @@ import { NOT_REACHED } from '../../convex/scrapers/lib/budget';
 import type { TableLine } from '../../convex/scrapers/parse/owlcms';
 import * as books from '../../convex/scrapers/parse/wchBooks';
 import type { ResultFile } from '../../convex/scrapers/wchListings';
-import { fakeMutationCtx, handlerOf } from '../fakeDb';
-import { WCH_SOURCES } from '../../convex/lib/wch';
+import { fakeMutationCtx, handlerOf } from '../support/fakeDb';
 import { JOBS } from '../../convex/cronJobs';
 
 jest.mock('../../convex/lib/history', () => ({ writeHistories: jest.fn() }));
 jest.mock('../../convex/lib/views', () => ({ bumpVersion: jest.fn() }));
-jest.mock('../../convex/views', () => ({ scheduleRefresh: jest.fn() }));
+jest.mock('../../convex/views/shared', () => ({ scheduleRefresh: jest.fn() }));
 
 const mockListFiles = jest.fn<Promise<ResultFile[]>, [string]>();
 jest.mock('../../convex/scrapers/wchListings', () => ({

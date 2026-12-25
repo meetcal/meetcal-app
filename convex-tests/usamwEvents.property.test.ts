@@ -2,7 +2,7 @@ import * as fc from 'fast-check';
 
 import { syncUsamwEvents } from '../convex/ingest';
 import { isoDaysAfter } from '../convex/lib/dates';
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 
 type Event = { name: string; startDate: string; endDate: string; venueName: string; venueCity: string; venueState: string; timeZone: string };
 type SyncResult = { inserted: string[]; updated: string[] };
