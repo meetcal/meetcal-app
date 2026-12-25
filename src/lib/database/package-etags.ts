@@ -23,7 +23,7 @@ function parsePackageEtags(raw: string): Record<string, string> {
   return etags;
 }
 
-const storedPackageEtags = storedText(PACKAGE_ETAG_STORAGE_KEY).pipe(Effect.map((raw) => (raw ? parsePackageEtags(raw) : {})));
+export const storedPackageEtags = storedText(PACKAGE_ETAG_STORAGE_KEY).pipe(Effect.map((raw) => (raw ? parsePackageEtags(raw) : {})));
 
 export function readStoredPackageEtags(): Promise<Record<string, string>> {
   return promised(storedPackageEtags);

@@ -10,8 +10,9 @@ import {
   markMeetExplicitlyDownloaded,
 } from "@/lib/database/meet-downloads-registry";
 import { initStore } from "@/lib/database/offline-store-index";
+import { savePackageEtag } from "@/lib/database/package-etags";
 import { promised } from "@/lib/effects";
-import { clearStorage, storeItem, whileFirstReads } from "@/test-support/stored";
+import { clearStorage, storedItem, storeItem, whileFirstReads } from "@/test-support/stored";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
@@ -83,5 +84,27 @@ describe("explicit meet downloads", () => {
     storeItem("meetcal_explicit_meet_downloads", "{oops");
     await expect(getExplicitlyDownloadedMeetIds()).resolves.toEqual(new Set());
     error.mockRestore();
+  });
+
+  it("keeps the meets whose packages are stored when a download is added to a damaged list", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    await savePackageEtag("Meet A", '"a"');
+    storeItem("meetcal_explicit_meet_downloads", "{oops");
+    await markMeetExplicitlyDownloaded("Meet B", true);
+    await expect(getExplicitlyDownloadedMeetIds()).resolves.toEqual(new Set(["Meet A", "Meet B"]));
+    error.mockRestore();
+  });
+
+  it("leaves a damaged list as it is when a download is removed", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    storeItem("meetcal_explicit_meet_downloads", "{oops");
+    await markMeetExplicitlyDownloaded("Meet A", false);
+    expect(storedItem("meetcal_explicit_meet_downloads")).toBe("{oops");
+    error.mockRestore();
+  });
+
+  it("keeps a download whose own entry is damaged", async () => {
+    storeItem("meetcal_explicit_meet_downloads", '{"Meet A":null}');
+    await expect(getExplicitlyDownloadedMeetIds()).resolves.toEqual(new Set(["Meet A"]));
   });
 });

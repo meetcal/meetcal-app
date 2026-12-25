@@ -53,12 +53,13 @@ function parseCacheInfo(payload: string): CacheInfo {
   return { totalSize, meets };
 }
 
-const cacheInfo = Effect.gen(function* () {
-  const payload = yield* storedText(MEET_CACHE_KEY);
-  const none: CacheInfo = { totalSize: 0, meets: {} };
-  if (!payload) return none;
-  return yield* decoding(() => parseCacheInfo(payload)).pipe(Effect.catch(loggedAs(none, 'Error getting cache info:')));
-});
+const readableCacheInfo = storedText(MEET_CACHE_KEY).pipe(
+  Effect.flatMap((payload) => decoding((): CacheInfo => (payload ? parseCacheInfo(payload) : { totalSize: 0, meets: {} }))),
+);
+
+const cacheInfo = readableCacheInfo.pipe(
+  Effect.catchTag('StoredUnreadable', (failure) => loggedAs<CacheInfo>({ totalSize: 0, meets: {} }, 'Error getting cache info:')(failure)),
+);
 
 const cacheInfoMutated = Effect.fnUntraced(function* (mutate: (info: CacheInfo) => void) {
   const info = yield* cacheInfo;
@@ -81,7 +82,7 @@ export function touchMeetAccess(meet: MeetName): Promise<void> {
 }
 
 const evictedUnlessUsed = Effect.fnUntraced(function* (meet: MeetName, snapshot: MeetInfo) {
-  const latest = (yield* cacheInfo).meets[meet];
+  const latest = (yield* readableCacheInfo).meets[meet];
   if (latest && latest.lastAccessed !== snapshot.lastAccessed) return false;
   if (isMeetBeingOpened(meet)) return false;
   yield* packageEtagCleared(meet);

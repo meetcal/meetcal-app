@@ -3,8 +3,9 @@ import * as Effect from 'effect/Effect';
 import { isRecord } from '@/lib/is-record';
 import { MeetName } from '@/data/types/meet';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
-import { decoding, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
+import { decoding, logged, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
+import { storedPackageEtags } from './package-etags';
 
 const EXPLICIT_MEET_DOWNLOADS_KEY = 'meetcal_explicit_meet_downloads';
 
@@ -20,8 +21,7 @@ function parseExplicitMeetDownloads(raw: string): ExplicitMeetDownloads {
   if (!isRecord(parsed)) throw new Error('The stored downloads are not a list of meets');
   const downloads: ExplicitMeetDownloads = {};
   for (const [meetId, entry] of Object.entries(parsed)) {
-    if (!entry || typeof entry !== 'object') continue;
-    const { markedAt, endDate } = entry as { markedAt?: unknown; endDate?: unknown };
+    const { markedAt, endDate } = isRecord(entry) ? entry : {};
     downloads[meetId] = {
       markedAt: typeof markedAt === 'number' ? markedAt : Date.now(),
       ...(typeof endDate === 'string' ? { endDate } : {}),
@@ -42,21 +42,38 @@ export const storedDownloads = readableDownloads.pipe(
 
 const explicitDownloadsWrites = createWriteChain();
 
-const downloadMarked = Effect.fnUntraced(function* (meetId: MeetName, downloaded: boolean, endDate: string | undefined) {
-  const downloads = yield* storedDownloads;
-  if (downloaded) {
-    downloads[meetId] = { markedAt: Date.now(), ...(endDate ? { endDate } : {}) };
-  } else {
-    delete downloads[meetId];
-  }
+const meetsWithStoredPackages = storedPackageEtags.pipe(
+  Effect.map((etags): ExplicitMeetDownloads => {
+    const downloads: ExplicitMeetDownloads = {};
+    for (const meetId of Object.keys(etags)) downloads[meetId] = { markedAt: Date.now() };
+    return downloads;
+  }),
+);
+
+const downloadAdded = Effect.fnUntraced(function* (meetId: MeetName, endDate: string | undefined) {
+  const downloads = yield* readableDownloads.pipe(
+    Effect.catchTag('StoredUnreadable', (failure) =>
+      Effect.andThen(logged('Rebuilding the damaged list of downloads from the stored packages:')(failure), meetsWithStoredPackages),
+    ),
+  );
+  downloads[meetId] = { markedAt: Date.now(), ...(endDate ? { endDate } : {}) };
   yield* storeJson(EXPLICIT_MEET_DOWNLOADS_KEY, downloads);
 });
 
-export function markMeetExplicitlyDownloaded(meetId: MeetName, downloaded: boolean, options?: { endDate?: string }): Promise<void> {
-  return promised(inTurn(explicitDownloadsWrites, downloadMarked(meetId, downloaded, options?.endDate)));
-}
+const downloadRemoved = Effect.fnUntraced(function* (meetId: MeetName) {
+  const downloads = yield* readableDownloads;
+  delete downloads[meetId];
+  yield* storeJson(EXPLICIT_MEET_DOWNLOADS_KEY, downloads);
+});
 
-export const downloadForgotten = (meetId: MeetName) => inTurn(explicitDownloadsWrites, downloadMarked(meetId, false, undefined));
+export const downloadForgotten = (meetId: MeetName) =>
+  inTurn(explicitDownloadsWrites, downloadRemoved(meetId)).pipe(
+    Effect.catchTag('StoredUnreadable', logged('Left the damaged list of downloads as it is:')),
+  );
+
+export function markMeetExplicitlyDownloaded(meetId: MeetName, downloaded: boolean, options?: { endDate?: string }): Promise<void> {
+  return promised(downloaded ? inTurn(explicitDownloadsWrites, downloadAdded(meetId, options?.endDate)) : downloadForgotten(meetId));
+}
 
 export const allDownloadsForgotten = inTurn(explicitDownloadsWrites, removeStored(EXPLICIT_MEET_DOWNLOADS_KEY));
 

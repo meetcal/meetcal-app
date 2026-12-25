@@ -213,10 +213,12 @@ describe("athlete history pruning", () => {
     afterEach(() => jest.restoreAllMocks());
 
     it.each([
-      ["its roster is damaged", KEPT_ROSTER],
-      ["the index of meets is damaged", "meetcal_offline_store"],
-    ])("clears the meet but keeps the histories the other one may need when %s", async (_, damagedKey) => {
-      storeItem(damagedKey, "{damaged");
+      ["its roster is damaged", KEPT_ROSTER, "{damaged"],
+      ["its roster is not a list", KEPT_ROSTER, "null"],
+      ["a row of its roster is damaged", KEPT_ROSTER, '[{"name":null}]'],
+      ["the index of meets is damaged", "meetcal_offline_store", "{damaged"],
+    ])("clears the meet but keeps the histories the other one may need when %s", async (_, damagedKey, damaged) => {
+      storeItem(damagedKey, damaged);
       await clearMeetData("Cleared" as never);
 
       expect(isStored("meetcal_athletes_Cleared")).toBe(false);
