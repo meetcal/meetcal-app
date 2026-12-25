@@ -132,6 +132,18 @@ Jest includes `convex-tests/`, but its coverage report does not measure `convex/
 
 Maestro is optional in CI. Run it when a change touches navigation, auth gates, or a screen a flow already covers.
 
+## Cloud Sessions
+
+In a Claude cloud session (`CLAUDE_CODE_REMOTE=true`), these rules replace the machine rules in this file:
+
+- **Set up first.** Start every session with `bash scripts/cloud-setup.sh`. It installs the pinned toolchain, the dependencies and the Git hooks, and is quick when they are already current. The environment runs it too, but caches the result for days, so a session can start with an old or failed setup.
+- **Work in the clone.** It belongs to this session alone, so make a branch in it, not a worktree.
+- **Checks run in the session's own VM** (4 CPUs, 16 GB), scoped to the files you touched. There is no SSH to the MacBook and no simulator. `web/` and `cli/` have Rust, but not the other tools their `mise.toml` pins (Trunk, `cargo-audit`): their GitHub checks cover those.
+- **Take only work the VM can prove:** Convex, app logic with Jest tests, the CLI, website Rust, scripts, reviews and audits. Anything that must run on a device needs a local session: leave it out, and name it in the pull request.
+- **Never run a scraper, a Convex write or a deploy**, and stop at a draft pull request. Never mark it ready, merge it or release from a cloud session.
+- **GitHub.** The session's proxy refuses GraphQL, so `gh pr` and `gh issue` fail: use the built-in GitHub tools or `gh api repos/meetcal/meetcal-app/...`.
+- **Never install Entire here.** This repository is public, and a fresh install would push its checkpoints. The [Entire](#entire) steps before a push do not apply; read history with `git log` and `git blame`.
+
 ## Device testing
 
 A change that affects app behavior is done when it has run on a device and, for a UI change, its screenshots are in your chat reply. The `device-testing` skill is the procedure: picking the machine (the MacBook first), getting the code there, one iOS simulator (the iPhone Duo too for layout), showing the screens, and stopping your Metro the moment you are done.
