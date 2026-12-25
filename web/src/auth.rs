@@ -155,6 +155,10 @@ fn auth_state_for(user_id: Option<String>) -> AuthState {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the token read without its error is this one"
+)]
 pub async fn session_token() -> Option<String> {
     requested_session_token().await.unwrap_or_else(|error| {
         leptos::logging::warn!("{error}");

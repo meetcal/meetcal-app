@@ -1,6 +1,7 @@
 use crate::utils::http::{self, Failure, OK, Post, SERVICE_UNAVAILABLE, TOO_MANY_REQUESTS};
+use crate::utils::text::capitalize_first;
 use anyhow::{Result, anyhow};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use serde_json::value::RawValue;
 use std::time::Duration;
@@ -46,17 +47,60 @@ pub(super) struct QueryRequest<'a, A: Serialize + ?Sized> {
 #[derive(Debug, Deserialize)]
 #[serde(try_from = "Envelope")]
 pub(super) enum QueryResponse {
-    Success {
-        value: Box<RawValue>,
-    },
-    Error {
-        error_message: String,
-        error_data: Option<Value>,
-    },
+    Success { value: Box<RawValue> },
+    Error(FunctionError),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct FunctionError {
+    pub(super) status: Option<u16>,
+    pub(super) code: Option<String>,
+    pub(super) message: String,
+}
+
+impl FunctionError {
+    fn new(message: &str, data: Option<&Value>) -> Self {
+        let text = |field| data?.get(field)?.as_str();
+        Self {
+            status: data.and_then(|data| whole_status(data.get("status")?)),
+            code: text("code").map(str::to_owned),
+            message: match text("error") {
+                Some(said) => said.to_owned(),
+                None => format!("MeetCal could not answer: {message}"),
+            },
+        }
+    }
+
+    pub(super) fn sentence(&self) -> String {
+        capitalize_first(&self.message)
+    }
+}
+
+pub(super) fn over_the_daily_limit(error: FunctionError) -> anyhow::Error {
+    if error.status == Some(TOO_MANY_REQUESTS) {
+        anyhow!("{}. Please try again tomorrow.", error.sentence())
+    } else {
+        error.into()
+    }
+}
+
+impl std::fmt::Display for FunctionError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.sentence())
+    }
+}
+
+impl std::error::Error for FunctionError {}
+
+fn whole_status(status: &Value) -> Option<u16> {
+    status
+        .as_f64()
+        .filter(|status| status.fract() == 0.0 && (0.0..=f64::from(u16::MAX)).contains(status))
+        .map(|status| status as u16)
 }
 
 #[derive(Deserialize)]
-pub(super) struct Envelope {
+struct Envelope {
     status: String,
     #[serde(default)]
     value: Option<Box<RawValue>>,
@@ -78,12 +122,15 @@ impl TryFrom<Envelope> for QueryResponse {
                         .map_err(|error| error.to_string())?,
                 },
             }),
-            "error" => Ok(Self::Error {
-                error_message: envelope
+            "error" => {
+                let message = envelope
                     .error_message
-                    .ok_or_else(|| "an error answer without errorMessage".to_owned())?,
-                error_data: envelope.error_data,
-            }),
+                    .ok_or_else(|| "an error answer without errorMessage".to_owned())?;
+                Ok(Self::Error(FunctionError::new(
+                    &message,
+                    envelope.error_data.as_ref(),
+                )))
+            }
             other => Err(format!("unknown answer status {other}")),
         }
     }
@@ -186,40 +233,65 @@ pub(super) fn whole_numbers_as_integers(value: Value) -> Value {
     }
 }
 
-pub(super) fn answer_value(response: QueryResponse) -> Result<Box<RawValue>> {
+pub(super) fn answer_value(response: QueryResponse) -> Result<Box<RawValue>, FunctionError> {
     match response {
         QueryResponse::Success { value } => Ok(value),
-        QueryResponse::Error {
-            error_message,
-            error_data,
-        } => {
-            let reason = error_data
-                .as_ref()
-                .and_then(|data| data.get("error"))
-                .and_then(Value::as_str)
-                .unwrap_or(&error_message);
-            Err(anyhow!("MeetCal could not answer: {reason}"))
-        }
+        QueryResponse::Error(error) => Err(error),
     }
 }
 
-pub(super) fn answer_json(response: QueryResponse) -> Result<Value> {
-    let value = answer_value(response)?;
-    serde_json::from_str(value.get()).map_err(|error| anyhow!("unreadable answer: {error}"))
+pub(super) fn answered<T: DeserializeOwned>(
+    function: &str,
+    response: QueryResponse,
+) -> Result<Result<T, FunctionError>> {
+    let value = match answer_value(response) {
+        Ok(value) => value,
+        Err(error) => return Ok(Err(error)),
+    };
+    serde_json::from_str::<Value>(value.get())
+        .and_then(|value| serde_json::from_value(whole_numbers_as_integers(value)))
+        .map(Ok)
+        .map_err(|error| user_error(function, UNREADABLE_MESSAGE, error))
+}
+
+pub(super) fn signed_in_answer<T: DeserializeOwned>(
+    function: &str,
+    response: QueryResponse,
+) -> Result<Result<T, FunctionError>> {
+    if function_error_status(&response) == Some(401) {
+        return Err(anyhow!(SESSION_MESSAGE));
+    }
+    answered(function, response)
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the one call that needs a signed-in user asks for their token here"
+)]
+pub(super) async fn signed_in_call<T: DeserializeOwned>(
+    endpoint: Endpoint,
+    function: &'static str,
+    args: impl Serialize,
+) -> Result<Result<T, FunctionError>> {
+    let token = crate::auth::session_token()
+        .await
+        .ok_or_else(|| anyhow!(SESSION_MESSAGE))?;
+    let args = args_of(function, args)?;
+    signed_in_answer(
+        function,
+        post(endpoint, function, &args, Some(&token)).await?,
+    )
+}
+
+pub(super) fn args_of(function: &str, args: impl Serialize) -> Result<Value> {
+    serde_json::to_value(args).map_err(|error| user_error(function, UNREACHABLE_MESSAGE, error))
 }
 
 pub(super) fn function_error_status(response: &QueryResponse) -> Option<u16> {
-    let QueryResponse::Error {
-        error_data: Some(data),
-        ..
-    } = response
-    else {
-        return None;
-    };
-    data.get("status")
-        .and_then(Value::as_f64)
-        .filter(|status| status.fract() == 0.0 && (0.0..=f64::from(u16::MAX)).contains(status))
-        .map(|status| status as u16)
+    match response {
+        QueryResponse::Success { .. } => None,
+        QueryResponse::Error(error) => error.status,
+    }
 }
 
 #[derive(Clone, Copy)]

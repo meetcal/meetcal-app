@@ -1,4 +1,5 @@
 mod catalog;
+mod connectors;
 mod device_login;
 mod kept_answers;
 mod meet_submissions;
@@ -13,6 +14,7 @@ mod transport;
 pub(crate) mod wire;
 
 pub(crate) use catalog::*;
+pub(crate) use connectors::*;
 pub(crate) use device_login::*;
 pub(crate) use kept_answers::*;
 pub(crate) use meet_submissions::*;
@@ -25,7 +27,7 @@ pub(crate) use wire::wire_fixture;
 
 use anyhow::Result;
 use serde::{Serialize, de::DeserializeOwned};
-use serde_json::{Value, value::RawValue};
+use serde_json::value::RawValue;
 
 fn read_response<T: DeserializeOwned>(query: Query, response: QueryResponse) -> Result<T> {
     read_body(query, &answer_value(response)?)
@@ -64,8 +66,7 @@ where
     T: DeserializeOwned,
     A: Serialize + ?Sized,
 {
-    let args = serde_json::to_value(args)
-        .map_err(|error| user_error(query.function, UNREACHABLE_MESSAGE, error))?;
+    let args = args_of(query.function, args)?;
     let premium = carries_pass(query, &args);
     let key = query.revalidates.then(|| answer_key(query.function, &args));
     let kept = match &key {
@@ -102,19 +103,13 @@ where
     A: Serialize + ?Sized,
 {
     let function = action.function;
-    let args = serde_json::to_value(args)
-        .map_err(|error| user_error(function, UNREACHABLE_MESSAGE, error))?;
+    let args = args_of(function, args)?;
     let response = if SUBSCRIPTION_ACTIONS.contains(&function) {
         send_with_pass(Endpoint::Action, function, &args, action.timeout).await?
     } else {
         post_within(Endpoint::Action, function, &args, None, action.timeout).await?
     };
-    read_action_body(function, answer_json(response)?)
-}
-
-pub(crate) fn read_action_body<T: DeserializeOwned>(function: &str, value: Value) -> Result<T> {
-    serde_json::from_value(whole_numbers_as_integers(value))
-        .map_err(|error| user_error(function, UNREADABLE_MESSAGE, error))
+    Ok(answered(function, response)??)
 }
 
 pub(crate) async fn query<T: DeserializeOwned>(query: Query) -> Result<T> {

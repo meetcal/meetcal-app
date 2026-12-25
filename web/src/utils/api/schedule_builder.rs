@@ -1,8 +1,7 @@
 use super::*;
-use crate::utils::text::capitalize_first;
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::time::Duration;
 
 pub(super) const BUILDER_LOAD: &str = "scheduleBuilderLoad:load";
@@ -211,34 +210,6 @@ struct DraftArgs<'a> {
     base_version: Option<&'a str>,
 }
 
-pub(super) fn builder_value(response: QueryResponse) -> Result<Value> {
-    if function_error_status(&response) == Some(401) {
-        return Err(anyhow!(SESSION_MESSAGE));
-    }
-    if let QueryResponse::Error {
-        error_data: Some(data),
-        ..
-    } = &response
-        && let Some(error) = data.get("error").and_then(Value::as_str)
-    {
-        return Err(anyhow!(capitalize_first(error)));
-    }
-    answer_json(response)
-}
-
-pub(super) fn read_builder_answer<T: DeserializeOwned>(
-    function: &str,
-    response: QueryResponse,
-) -> Result<T> {
-    let value = builder_value(response)?;
-    serde_json::from_value(whole_numbers_as_integers(value))
-        .map_err(|error| user_error(function, UNREADABLE_MESSAGE, error))
-}
-
-fn args_of(function: &str, args: impl Serialize) -> Result<Value> {
-    serde_json::to_value(args).map_err(|error| user_error(function, UNREACHABLE_MESSAGE, error))
-}
-
 async fn public_call<T: DeserializeOwned>(
     endpoint: Endpoint,
     function: &str,
@@ -247,9 +218,13 @@ async fn public_call<T: DeserializeOwned>(
 ) -> Result<T> {
     let args = args_of(function, args)?;
     let response = post_within(endpoint, function, &args, None, timeout).await?;
-    read_builder_answer(function, response)
+    Ok(answered(function, response)??)
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a signed-in user has an allowance of their own, and a visitor needs no account"
+)]
 async fn sport80_call<T: DeserializeOwned>(
     function: &str,
     args: Value,
@@ -258,20 +233,7 @@ async fn sport80_call<T: DeserializeOwned>(
     let token = crate::auth::session_token().await;
     let response =
         post_within(Endpoint::Action, function, &args, token.as_deref(), timeout).await?;
-    read_builder_answer(function, response)
-}
-
-async fn signed_in_call<T: DeserializeOwned>(
-    endpoint: Endpoint,
-    function: &str,
-    args: impl Serialize,
-) -> Result<T> {
-    let token = crate::auth::session_token()
-        .await
-        .ok_or_else(|| anyhow!(SESSION_MESSAGE))?;
-    let args = args_of(function, args)?;
-    let response = post(endpoint, function, &args, Some(&token)).await?;
-    read_builder_answer(function, response)
+    Ok(signed_in_answer(function, response)??)
 }
 
 pub(crate) async fn load_builder_meet(url: &str) -> Result<LoadedMeet> {
@@ -349,11 +311,11 @@ pub(crate) async fn builder_export(
 }
 
 pub(crate) async fn builder_drafts<T: DeserializeOwned>() -> Result<T> {
-    signed_in_call(Endpoint::Query, BUILDER_DRAFTS, Map::new()).await
+    Ok(signed_in_call(Endpoint::Query, BUILDER_DRAFTS, NoArgs {}).await??)
 }
 
 pub(crate) async fn builder_draft<T: DeserializeOwned>(meet: &str) -> Result<T> {
-    signed_in_call(Endpoint::Query, BUILDER_DRAFT, MeetArgs { meet }).await
+    Ok(signed_in_call(Endpoint::Query, BUILDER_DRAFT, MeetArgs { meet }).await??)
 }
 
 pub(crate) async fn save_builder_draft(
@@ -373,14 +335,13 @@ pub(crate) async fn save_builder_draft(
             base_version: basis.base_version.as_deref(),
         },
     )
-    .await
-    .map(drop)
+    .await??;
+    Ok(())
 }
 
 pub(crate) async fn delete_builder_draft(meet: &str) -> Result<()> {
-    signed_in_call::<Value>(Endpoint::Mutation, BUILDER_DELETE_DRAFT, MeetArgs { meet })
-        .await
-        .map(drop)
+    signed_in_call::<Value>(Endpoint::Mutation, BUILDER_DELETE_DRAFT, MeetArgs { meet }).await??;
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -413,11 +374,12 @@ pub(crate) async fn publish_schedule(
             contact_email,
         },
     )
-    .await
+    .await?
+    .map_err(over_the_daily_limit)
 }
 
 pub(crate) async fn schedule_publications<T: DeserializeOwned>(meet: &str) -> Result<T> {
-    signed_in_call(Endpoint::Query, SCHEDULE_PUBLICATIONS, MeetArgs { meet }).await
+    Ok(signed_in_call(Endpoint::Query, SCHEDULE_PUBLICATIONS, MeetArgs { meet }).await??)
 }
 
 const BASE64_ALPHABET: &[u8; 64] =

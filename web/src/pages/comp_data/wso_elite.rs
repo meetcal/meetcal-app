@@ -591,7 +591,7 @@ fn elite_csv(shown: &[ShownList<'_>]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::api::{Body, read_action_body, wire, wire_fixture};
+    use crate::utils::api::{Body, wire, wire_fixture};
 
     #[test]
     fn elite_lists_read_the_servers_answer() {
@@ -600,7 +600,7 @@ mod tests {
             Body::Value,
             wire_fixture!("results.wsoElite"),
         ) {
-            let answer: EliteAnswer = read_action_body(actions::WSO_ELITE.function, value).unwrap();
+            let answer: EliteAnswer = wire::read_value(actions::WSO_ELITE.function, value);
             assert_eq!(answer.members, 2);
             let women = answer
                 .rankings

@@ -1,4 +1,4 @@
-use super::{Body, Query, QueryResponse, read_body};
+use super::{Body, Query, QueryResponse, answered, read_body};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json, value::RawValue};
 
@@ -76,6 +76,12 @@ pub(crate) fn read<T: DeserializeOwned>(query: Query, fixture: &str) -> Vec<T> {
         .into_iter()
         .map(|value| read_body(query, &raw(&value)).unwrap())
         .collect()
+}
+
+pub(crate) fn read_value<T: DeserializeOwned>(function: &str, value: Value) -> T {
+    answered(function, QueryResponse::Success { value: raw(&value) })
+        .unwrap()
+        .unwrap()
 }
 
 pub(super) fn responses(function: &str, fixture: &str) -> Vec<QueryResponse> {

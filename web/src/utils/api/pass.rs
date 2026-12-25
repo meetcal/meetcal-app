@@ -4,7 +4,7 @@ use crate::utils::http::Failure;
 use anyhow::{Result, anyhow};
 use futures::future::{FutureExt, LocalBoxFuture, Shared};
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use std::{cell::RefCell, time::Duration};
 
 pub(super) const ACCESS_PASS: &str = "accessPass:pass";
@@ -70,10 +70,11 @@ pub(super) async fn read_with_pass(
 }
 
 fn access_pass_required() -> QueryResponse {
-    QueryResponse::Error {
-        error_message: "Server Error".to_owned(),
-        error_data: Some(json!({"status": 401, "error": "access pass required"})),
-    }
+    QueryResponse::Error(FunctionError {
+        status: Some(401),
+        code: None,
+        message: "access pass required".to_owned(),
+    })
 }
 
 pub(super) fn with_pass(args: &Value, pass: &str) -> Value {
@@ -147,11 +148,14 @@ pub(super) async fn refresh_entitlement(token: &str) -> Result<bool> {
     read_entitlement(response)
 }
 
+#[derive(Deserialize)]
+struct Entitlement {
+    active: bool,
+}
+
 pub(super) fn read_entitlement(response: QueryResponse) -> Result<bool> {
-    answer_json(response)?
-        .get("active")
-        .and_then(Value::as_bool)
-        .ok_or_else(|| anyhow!("answer has no active flag"))
+    let entitlement: Entitlement = answered(REFRESH_ENTITLEMENT, response)??;
+    Ok(entitlement.active)
 }
 
 pub(super) fn unavailable(error: &anyhow::Error) -> PassRefusal {
@@ -168,6 +172,10 @@ pub(super) fn refusal_of(answer: Result<PassAnswer>) -> Result<AccessPass, PassR
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the pass fetch tells a signed-out user from a token that could not be fetched"
+)]
 async fn pass_request_token() -> Result<String, PassRefusal> {
     crate::auth::requested_session_token()
         .await

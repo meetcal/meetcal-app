@@ -6,6 +6,29 @@ use serde_json::Value;
 use serde_json::json;
 use std::{cell::RefCell, time::Duration};
 
+fn refused(data: Value) -> QueryResponse {
+    answer(json!({"status": "error", "errorMessage": "Server Error", "errorData": data}))
+}
+
+fn read<T: serde::de::DeserializeOwned>(response: QueryResponse) -> Result<T> {
+    Ok(signed_in_answer("test:signedIn", response)??)
+}
+
+fn read_upload_url(response: QueryResponse) -> Result<String> {
+    upload_url(signed_in_answer(MEET_SUBMISSION_UPLOAD_URL, response)?)
+}
+
+fn read_submitted(response: QueryResponse) -> Result<MeetSubmissionOutcome> {
+    submission_outcome(signed_in_answer(MEET_SUBMISSION_SUBMIT, response)?)
+}
+
+fn read_device_login_outcome(
+    function: &'static str,
+    response: QueryResponse,
+) -> Result<DeviceLoginOutcome> {
+    device_login_outcome(function, signed_in_answer(function, response)?)
+}
+
 fn answer(value: Value) -> QueryResponse {
     serde_json::from_str(&value.to_string()).unwrap()
 }
@@ -284,7 +307,7 @@ fn read_and_record(
 #[test]
 fn a_read_without_a_pass_waits_for_one_and_is_sent_once_with_it() {
     let (response, sent, renewals) = read_and_record(None, Ok("late"), None);
-    assert_eq!(answer_json(response.unwrap()).unwrap(), json!("read"));
+    assert_eq!(read::<Value>(response.unwrap()).unwrap(), json!("read"));
     assert_eq!(sent, ["late"]);
     assert_eq!(renewals, [None]);
 }
@@ -297,7 +320,7 @@ fn a_read_of_someone_without_an_entitlement_is_never_sent_and_fails_as_convex_wo
         assert_eq!(function_error_status(&response), Some(401));
         assert_eq!(
             answer_value(response).unwrap_err().to_string(),
-            "MeetCal could not answer: access pass required"
+            "Access pass required"
         );
         assert!(sent.is_empty());
     }
@@ -317,7 +340,7 @@ fn a_read_whose_pass_could_not_be_fetched_is_never_sent_and_says_so() {
 #[test]
 fn a_read_refused_for_a_stale_pass_is_sent_once_more_with_a_fresh_one() {
     let (response, sent, renewals) = read_and_record(Some("old"), Ok("new"), Some("old"));
-    assert_eq!(answer_json(response.unwrap()).unwrap(), json!("read"));
+    assert_eq!(read::<Value>(response.unwrap()).unwrap(), json!("read"));
     assert_eq!(sent, ["old", "new"]);
     assert_eq!(renewals, [Some("old".to_owned())]);
 
@@ -413,7 +436,7 @@ fn device_login_calls_send_the_user_code_in_camel_case() {
 #[test]
 fn a_described_login_is_the_pending_one_or_none() {
     assert_eq!(
-        read_pending_device_login(answer(json!({"status": "success", "value": {
+        read::<Option<PendingDeviceLogin>>(answer(json!({"status": "success", "value": {
             "deviceName": "maddisen-laptop",
             "createdAt": 1_800_000_000_000.0,
             "expiresAt": 1_800_000_600_000.0
@@ -426,7 +449,8 @@ fn a_described_login_is_the_pending_one_or_none() {
         })
     );
     assert_eq!(
-        read_pending_device_login(answer(json!({"status": "success", "value": null}))).unwrap(),
+        read::<Option<PendingDeviceLogin>>(answer(json!({"status": "success", "value": null})))
+            .unwrap(),
         None
     );
 }
@@ -439,11 +463,13 @@ fn a_malformed_or_refused_description_is_an_error() {
         json!([]),
         json!("WXYZ-BCDF"),
     ] {
-        let error = read_pending_device_login(answer(json!({"status": "success", "value": value})))
-            .unwrap_err();
+        let error = read::<Option<PendingDeviceLogin>>(answer(
+            json!({"status": "success", "value": value}),
+        ))
+        .unwrap_err();
         assert_eq!(error.to_string(), UNREADABLE_MESSAGE, "{value}");
     }
-    let error = read_pending_device_login(answer(json!({
+    let error = read::<Option<PendingDeviceLogin>>(answer(json!({
         "status": "error",
         "errorMessage": "Server Error",
         "errorData": {"status": 401.0, "error": "unauthorized"}
@@ -511,7 +537,7 @@ fn approving_or_denying_is_done_or_finds_the_code_gone() {
 fn signing_out_cli_logins_answers_how_many_ended() {
     for (ended, count) in [(json!(0), 0), (json!(2.0), 2), (json!(3), 3)] {
         let response = answer(json!({"status": "success", "value": {"ended": ended}}));
-        assert_eq!(read_revoked_count(response).unwrap(), count);
+        assert_eq!(read::<Revoked>(response).unwrap().ended, count);
     }
     for value in [
         json!({}),
@@ -520,7 +546,7 @@ fn signing_out_cli_logins_answers_how_many_ended() {
         json!({"ended": "2"}),
     ] {
         assert_eq!(
-            read_revoked_count(answer(json!({"status": "success", "value": value})))
+            read::<Revoked>(answer(json!({"status": "success", "value": value})))
                 .unwrap_err()
                 .to_string(),
             UNREADABLE_MESSAGE,
@@ -533,9 +559,36 @@ fn signing_out_cli_logins_answers_how_many_ended() {
         "errorData": {"status": 401, "error": "unauthorized"}
     }));
     assert_eq!(
-        read_revoked_count(signed_out).unwrap_err().to_string(),
+        read::<Revoked>(signed_out).unwrap_err().to_string(),
         SESSION_MESSAGE
     );
+}
+
+#[test]
+fn only_a_daily_limit_tells_the_user_to_come_back_tomorrow() {
+    let refusal = |said: &str| FunctionError {
+        status: Some(429),
+        code: None,
+        message: said.to_owned(),
+    };
+    assert_eq!(
+        over_the_daily_limit(refusal("at most 10 schedule publishes a day")).to_string(),
+        "At most 10 schedule publishes a day. Please try again tomorrow."
+    );
+    assert_eq!(
+        read::<Value>(refused(
+            json!({"status": 429, "error": "at most 50 saved schedules; delete one first"})
+        ))
+        .unwrap_err()
+        .to_string(),
+        "At most 50 saved schedules; delete one first"
+    );
+}
+
+#[test]
+fn a_signed_in_call_convex_does_not_recognize_asks_for_a_sign_in() {
+    let error = read::<Value>(refused(json!({"status": 401, "error": "unauthorized"})));
+    assert_eq!(error.unwrap_err().to_string(), SESSION_MESSAGE);
 }
 
 #[test]
@@ -597,10 +650,7 @@ fn function_errors_explain_themselves() {
         })),
     )
     .unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "MeetCal could not answer: year must be a four-digit year"
-    );
+    assert_eq!(error.to_string(), "Year must be a four-digit year");
 
     let error = read_response::<Value>(
         Query::value("test:value"),
@@ -963,10 +1013,7 @@ fn submission_errors_read_as_sentences_a_user_can_act_on() {
             .to_string(),
         SESSION_MESSAGE
     );
-    assert_eq!(
-        message(submission_error(500.0, "boom")),
-        "MeetCal could not answer: boom"
-    );
+    assert_eq!(message(submission_error(500.0, "boom")), "Boom");
 }
 
 #[test]
@@ -991,11 +1038,7 @@ fn builder_error(status: f64, error: &str) -> QueryResponse {
 
 #[test]
 fn schedule_builder_errors_show_the_servers_sentence() {
-    let message = |response| {
-        read_builder_answer::<Value>(BUILDER_LOAD, response)
-            .unwrap_err()
-            .to_string()
-    };
+    let message = |response| read::<Value>(response).unwrap_err().to_string();
     assert_eq!(
         message(builder_error(
             422.0,
@@ -1015,17 +1058,13 @@ fn schedule_builder_errors_show_the_servers_sentence() {
         message(answer(json!({ "status": "error", "errorMessage": "boom" }))),
         "MeetCal could not answer: boom"
     );
-    let loaded: LoadedMeet = read_builder_answer(
-        BUILDER_LOAD,
-        answer(
-            json!({ "status": "success", "value": { "meet": "Turkey Cup", "refreshed": true } }),
-        ),
-    )
+    let loaded: LoadedMeet = read(answer(
+        json!({ "status": "success", "value": { "meet": "Turkey Cup", "refreshed": true } }),
+    ))
     .unwrap();
     assert_eq!(loaded.meet, "Turkey Cup");
     assert!(loaded.refreshed);
-    let reused: LoadedMeet = read_builder_answer(
-        BUILDER_LOAD,
+    let reused: LoadedMeet = read(
         answer(json!({ "status": "success", "value": {
             "meet": "Turkey Cup", "refreshed": false, "checkedAt": 1_794_539_803_443_u64, "nextCheckAt": 1_794_540_403_443_u64
         } })),
@@ -1120,8 +1159,7 @@ fn schedule_options_and_edits_are_sent_as_convex_validates_them() {
 
 #[test]
 fn meet_searches_read_each_match_and_its_entries_list() {
-    let found: MeetMatches = read_builder_answer(
-        BUILDER_SEARCH,
+    let found: MeetMatches = read(
         answer(json!({ "status": "success", "value": {
             "results": [
                 { "eventId": "15084", "name": "Turkey Cup", "startDate": "2026-11-21", "endDate": "2026-11-21", "place": "Saint Joseph, Missouri", "entriesUrl": "https://usaweightlifting.sport80.com/public/events/15084/entries/21962" },
