@@ -1,10 +1,8 @@
 import { bestTotalPerAthlete, nationalRankingPage } from '../convex/lib/referenceData';
 import { buildNat, computeNat } from '../convex/views';
+import { handlerOf } from './support/fakeDb';
 
-function runHandler(fn: unknown, ctx: { runQuery: jest.Mock; runMutation?: jest.Mock }) {
-  if (typeof fn !== 'function' || !('_handler' in fn) || typeof fn._handler !== 'function') throw new Error('Missing handler');
-  return fn._handler(ctx, { federation: 'USAW', ageCategory: 'Open' });
-}
+const runHandler = (registered: unknown, ctx: { runQuery: jest.Mock; runMutation?: jest.Mock }) => handlerOf<Record<string, string>, { chunks: string[] }>(registered)(ctx, { federation: 'USAW', ageCategory: 'Open' });
 
 type Row = { name: string; total?: number };
 function pageCtx(rows: Row[]) {

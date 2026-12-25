@@ -1,9 +1,9 @@
 'use node';
 
+import { fileFormat, type FileFormat } from './fileFormat';
 import { createHash } from 'node:crypto';
 import type { Sheet } from '../../lib/xlsx';
 import { fetchBytes, HttpStatusError } from './http';
-import { fileFormat, type FileFormat } from '../parse/wchResults';
 
 const FILE_TIMEOUT_MS = 60_000;
 const HTML_PROBE_BYTES = 96 * 1024;

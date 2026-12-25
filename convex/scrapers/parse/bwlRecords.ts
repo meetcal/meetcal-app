@@ -1,9 +1,10 @@
+import { LIFT_NAMES, liftNamed, recordClass, type LiftName, type RecordClass, type RecordGroup, type RecordHolder } from '../lib/recordClass';
 import { errorMessage } from '../../lib/errors';
 import { isRecord, itemAt, kindOf } from '../../lib/json';
 import type { SourceFailure } from '../../lib/cronAlerts';
 import { parseHtml, type HTMLElement } from '../lib/html';
-import { recordHolder, type RecordHolder } from './holder';
-import { LIFT_NAMES, liftNamed, recordClass, type LiftName, type RecordClass, type RecordGroup } from './recordClass';
+import { recordHolder } from './holder';
+import { squash } from '../../lib/normalize';
 
 export const BWL_RECORDS_PAGE_API = 'https://britishweightlifting.org/wp-json/wp/v2/pages?slug=results-rankings-and-records';
 
@@ -21,7 +22,6 @@ export function recordsPageHtml(payload: unknown): string {
   return rendered;
 }
 
-const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 export function sectionGroup(title: string): RecordGroup | null {
   const match = /^(Senior|Under (\d+)) (Men|Women)$/i.exec(squash(title));

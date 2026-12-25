@@ -4,6 +4,7 @@ import { normalizeWeightClass } from './standards';
 import { mastersGroup, WCHM_AGES } from './wchMastersRecords';
 import { GENDERS } from './wchRecords';
 import { canadianChampionship, type QualifyingTotalSet } from './wchQualifyingTotals';
+import { squash } from '../../lib/normalize';
 
 export const WCHM_HOME = 'https://wchm.ca/';
 
@@ -15,7 +16,7 @@ const AGES = WCHM_AGES.filter((age) => age <= 90);
 function linkTo(html: string, base: string, pattern: RegExp, year?: number): string | null {
   const links = new Set<string>();
   for (const anchor of parseHtml(html).querySelectorAll('a[href]')) {
-    const label = pattern.exec(anchor.text.replace(/\s+/g, ' ').trim());
+    const label = pattern.exec(squash(anchor.text));
     if (!label || (year !== undefined && Number(label[1]) !== year)) continue;
     const url = new URL(anchor.getAttribute('href') ?? '', base);
     if (url.origin !== new URL(WCHM_HOME).origin || (pattern === TOTALS && !/\.pdf$/i.test(url.pathname)))
@@ -33,7 +34,7 @@ export function parseMastersTotals(pages: readonly (readonly string[])[], year: 
   const rows: QualifyingTotalSet['rows'] = [];
   const genders = new Set<string>();
   for (const page of pages) {
-    const lines = page.map((line) => line.trim().replace(/\s+/g, ' ')).filter(Boolean);
+    const lines = page.map(squash).filter(Boolean);
     const heading = TITLE.exec(lines[0] ?? '');
     const gender = GENDERS.find((g) => g.toLowerCase() === heading?.[2]?.toLowerCase());
     if (!gender || Number(heading?.[1]) !== year || genders.has(gender)) throw new Error(`wch-masters-totals: expected one ${year} page for each gender`);

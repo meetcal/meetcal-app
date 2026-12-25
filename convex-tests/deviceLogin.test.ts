@@ -1,4 +1,3 @@
-import { ConvexError } from 'convex/values';
 import { getFunctionName } from 'convex/server';
 import { MAX_API_TOKENS_PER_USER, record } from '../convex/apiTokens';
 import {
@@ -19,23 +18,13 @@ import {
   userCodeFrom,
 } from '../convex/deviceLogin';
 import { type SigningJwk } from '../convex/lib/jwt';
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { itemAt } from '../convex/lib/json';
+import { statusOf } from './support/errors';
+import { clerk, SITE } from './support/identity';
 
 const A = 'user_a';
-const SITE = 'https://example.convex.site';
-const clerk = (subject: string) => ({ subject, issuer: 'https://clerk.example.com' });
 type Db = ReturnType<typeof fakeMutationCtx>;
-
-async function statusOf(promise: Promise<unknown>): Promise<number | 'ok'> {
-  try {
-    await promise;
-    return 'ok';
-  } catch (error) {
-    if (error instanceof ConvexError) return (error.data as { status: number }).status;
-    throw error;
-  }
-}
 
 const as = (db: Db, identity: Record<string, unknown> | null) => ({ ...db.ctx, auth: { getUserIdentity: async () => identity } });
 

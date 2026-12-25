@@ -3,17 +3,21 @@ import { v, type Infer } from 'convex/values';
 import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
 import { classKey, normalizeAgeCategory, normalizeGender } from '../lib/normalize';
+import { neverShrinks } from '../lib/federations';
 import { clearedLifts, exceedsShrink, liftCount } from '../lib/shrinkGuard';
-import { recordHolder } from '../schema';
+import { recordsFields, wsoRecordsFields } from '../schema';
 import { recordWrite } from './hints';
 import { isInternationalRegion } from '../lib/wsoSources';
 import { type UpsertOutcome, bySpellingOf, classArg, droppedClasses, groupKey, onePerKey } from './shared';
 
-type Holder = { name: string; date?: string; location?: string };
+const recordRow = v.object(recordsFields);
+const wsoRecordRow = v.object(wsoRecordsFields);
 
-type Lifts = { snatchRecord?: number; cjRecord?: number; totalRecord?: number; snatchBy?: Holder; cjBy?: Holder; totalBy?: Holder };
+type RecordRow = Infer<typeof recordRow>;
 
-const holderKey = (holder: Holder | undefined) => (holder ? JSON.stringify([holder.name, holder.date ?? null, holder.location ?? null]) : '');
+type Lifts = Pick<RecordRow, 'snatchRecord' | 'cjRecord' | 'totalRecord' | 'snatchBy' | 'cjBy' | 'totalBy'>;
+
+const holderKey = (holder: Lifts['snatchBy']) => (holder ? JSON.stringify([holder.name, holder.date ?? null, holder.location ?? null]) : '');
 
 function liftsChanged(stored: Lifts, next: Lifts): boolean {
   return (
@@ -32,19 +36,6 @@ function preserveHolders(source: string, key: string, row: Lifts, next: Lifts | 
     if (holder && holder !== 'Standard' && (!next?.[field] || next[field].name === 'Standard')) throw new Error(`refusing to remove the ${source} ${field} holder for ${key}`);
   }
 }
-
-const holderArgs = { snatchBy: v.optional(recordHolder), cjBy: v.optional(recordHolder), totalBy: v.optional(recordHolder) };
-
-const recordRow = v.object({
-  recordType: v.string(),
-  ageCategory: v.string(),
-  gender: v.string(),
-  weightClass: v.string(),
-  snatchRecord: v.optional(v.number()),
-  cjRecord: v.optional(v.number()),
-  totalRecord: v.optional(v.number()),
-  ...holderArgs,
-});
 
 export const upsertRecords = internalMutation({
   args: { rows: v.array(recordRow), allowShrink: v.optional(v.boolean()) },
@@ -69,9 +60,10 @@ export const upsertRecords = internalMutation({
       const final = new Map(pairs.map((pair) => [pair.key, pair]));
       const matched = [...final.values()].filter((pair) => pair.existing !== undefined);
       for (const { doc, existing, key } of matched) {
-        if (doc.recordType !== 'BWL' || !existing) continue;
-        if (clearedLifts(existing, doc)) throw new Error(`refusing to clear British record lifts for ${key}`);
-        preserveHolders('BWL', key, existing, doc);
+        const nation = neverShrinks('records', doc.recordType);
+        if (!nation || !existing) continue;
+        if (clearedLifts(existing, doc)) throw new Error(`refusing to clear ${nation} record lifts for ${key}`);
+        preserveHolders(doc.recordType, key, existing, doc);
       }
       const storedLifts = matched.reduce((sum, { existing }) => sum + liftCount(existing!), 0);
       const cleared = matched.reduce((sum, { doc, existing }) => sum + clearedLifts(existing!, doc), 0);
@@ -119,7 +111,8 @@ export const pruneRecords = internalMutation({
       (row) => scope === null || scope.has(groupKey(row)),
     );
     const dropped = droppedClasses(`${recordType} record`, stored, keep, allowShrink);
-    if (!allowShrink && recordType === 'BWL' && dropped.length) throw new Error(`refusing to remove ${dropped.length} British record classes`);
+    const nation = neverShrinks('records', recordType);
+    if (!allowShrink && nation && dropped.length) throw new Error(`refusing to remove ${dropped.length} ${nation} record classes`);
     if (dryRun) return { deleted: dropped.map((r) => `${r.ageCategory} ${r.gender} ${r.weightClass}`) };
     for (const row of dropped) await ctx.db.delete(row._id);
     if (dropped.length) await recordWrite(ctx, 'records', [{ kind: 'table', key: 'records' }]);
@@ -178,8 +171,6 @@ export async function replaceExactSet<Stored extends StoredClass & { _id: Id<Exa
   return counts;
 }
 
-type RecordRow = Infer<typeof recordRow>;
-
 function recordClassDoc(row: Omit<RecordRow, 'recordType'>) {
   return {
     ageCategory: normalizeAgeCategory(row.ageCategory),
@@ -220,17 +211,6 @@ export const replaceRecordSet = internalMutation({
     if (counts.inserted + counts.updated + counts.deleted > 0) await recordWrite(ctx, 'records', [{ kind: 'table', key: 'records' }]);
     return { ...counts, changes };
   },
-});
-
-const wsoRecordRow = v.object({
-  wso: v.string(),
-  ageCategory: v.string(),
-  gender: v.string(),
-  weightClass: v.string(),
-  snatchRecord: v.optional(v.number()),
-  cjRecord: v.optional(v.number()),
-  totalRecord: v.optional(v.number()),
-  ...holderArgs,
 });
 
 export const replaceWsoRecordSet = internalMutation({

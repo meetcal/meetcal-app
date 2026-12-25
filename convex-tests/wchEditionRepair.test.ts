@@ -1,9 +1,9 @@
+import { verifiedEdition } from '../convex/lib/wchEditions';
 import { reconcileWchEditions } from '../convex/ingest';
 import { canonicalJson, itemAt } from '../convex/lib/json';
 import { sha256Hex } from '../convex/lib/tokens';
 import { wchEventId } from '../convex/lib/wch';
-import { verifiedEdition } from '../convex/scrapers/parse/wchEditions';
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 
 type Pair = { keepEventId: string; removeEventId: string; expectedCount: number };
 const reconcile = handlerOf<{ editions: Pair[]; expectedDigest: string; dryRun: boolean }>(reconcileWchEditions);

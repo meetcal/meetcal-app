@@ -1,13 +1,8 @@
 import { clubNamesPage, distinctCollated } from '../convex/lib/referenceData';
 import { buildClubs } from '../convex/views';
+import { handlerOf } from './support/fakeDb';
 
-function runBuild(ctx: { runQuery: jest.Mock; runMutation: jest.Mock }): Promise<unknown> {
-  const registered: unknown = buildClubs;
-  if (typeof registered !== 'function' || !('_handler' in registered) || typeof registered._handler !== 'function') {
-    throw new Error('Missing Convex action handler');
-  }
-  return registered._handler(ctx, {});
-}
+const runBuild = (ctx: { runQuery: jest.Mock; runMutation: jest.Mock }) => handlerOf(buildClubs)(ctx, {});
 
 function rosterCtx(clubs: string[]) {
   const rows = clubs.map((club) => ({ club })).sort((a, b) => a.club < b.club ? -1 : a.club > b.club ? 1 : 0);

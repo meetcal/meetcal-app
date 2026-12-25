@@ -1,8 +1,8 @@
-import { computeStatsRowsOfWso, registeredWithWso, statsViewItems, wsoStats, type StatsRow } from '../convex/lib/meetData';
+import { computeStatsRowsOfWso, registeredWithWso, statsViewItems, type StatsRow, wsoStats } from '../convex/lib/clubStats';
 import { meetKey } from '../convex/lib/viewKeys';
 import { jsonChunks, writeView } from '../convex/lib/views';
 import { wsoMeetStats } from '../convex/reference';
-import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb, handlerOf } from './support/fakeDb';
 
 answerPremiumReadsWithoutAPass();
 
@@ -10,36 +10,10 @@ beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
 
 type Row = Record<string, unknown>;
 
-function indexedCtx(tables: Record<string, Row[]>) {
-  return {
-    db: {
-      query: (table: string) => ({
-        withIndex: (_index: string, build: (q: unknown) => unknown) => {
-          const filters: ((row: Row) => boolean)[] = [];
-          const q = {
-            eq: (field: string, value: unknown) => {
-              filters.push((row) => row[field] === value);
-              return q;
-            },
-            lt: (field: string, value: string) => {
-              filters.push((row) => String(row[field]) < value);
-              return q;
-            },
-          };
-          build(q);
-          const matching = () => (tables[table] ?? []).filter((row) => filters.every((f) => f(row)));
-          return { collect: async () => matching(), take: async (count: number) => matching().slice(0, count), first: async () => matching()[0] ?? null, unique: async () => matching()[0] ?? null };
-        },
-      }),
-    },
-  } as never;
-}
+const indexedCtx = (tables: Record<string, Row[]>) => ({ db: fakeDb(tables).db }) as never;
 
-let created = 0;
 function result(name: string, snatch: number, cj: number, date = '2026-06-20', meet = 'Open'): Row {
-  created += 1;
   return {
-    _creationTime: created,
     name,
     nameKey: name.toLowerCase(),
     meet,

@@ -1,6 +1,6 @@
 import { HISTORY_READY, readSummaries, summaryOf } from '../convex/lib/history';
 import { toApiLiftingResult } from '../convex/lib/results';
-import { fakeDb } from './fakeDb';
+import { fakeDb } from './support/fakeDb';
 
 type Row = Record<string, unknown>;
 

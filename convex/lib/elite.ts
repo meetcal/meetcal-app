@@ -1,14 +1,13 @@
 import { completeRecord, isRecord, itemAt } from './json';
 import { MAX_LEADERBOARD_YEARS, parseDivision, plausible, qpoints, type RankedFields, sinclair } from './leaderboard';
 import type { Gender } from './gender';
-import { plusYears } from './dates';
 import { genderOfWord } from './gender';
 import { countedLifterOf, entriesOfLifter } from './lifterKeys';
 import { normalizeName } from './names';
 import { normalizeGender } from './normalize';
 import { compareBytes } from './sort';
 import { classLimit } from './weightClass';
-import { apiError, isValidIsoDate, requireNonEmpty } from './validation';
+import { apiError, requireDateRange, requireNonEmpty } from './validation';
 
 
 export type EliteGroup = 'youth' | 'junior' | 'senior' | 'masters';
@@ -267,12 +266,7 @@ export type CheckedEliteArgs = { wso: string; from: string; to: string; methods:
 
 export function checkEliteArgs(args: EliteArgs): CheckedEliteArgs {
   const wso = requireNonEmpty('wso', args.wso).trim();
-  if (!isValidIsoDate(args.from)) throw apiError(400, 'from must be a valid YYYY-MM-DD date');
-  if (!isValidIsoDate(args.to)) throw apiError(400, 'to must be a valid YYYY-MM-DD date');
-  if (args.to < args.from) throw apiError(400, 'to must not be before from');
-  if (args.to >= plusYears(args.from, MAX_LEADERBOARD_YEARS)) {
-    throw apiError(400, `elite lists cover at most ${MAX_LEADERBOARD_YEARS} years: narrow the range`);
-  }
+  requireDateRange(args, { years: MAX_LEADERBOARD_YEARS, subject: 'elite lists cover' });
   const methods = completeRecord(ELITE_LISTS, (list) => {
     const choices = ELITE_METHOD_CHOICES[list];
     const asked = args.methods?.[list];

@@ -1,8 +1,8 @@
 import { ON_RECORDS_URL } from '../../../lib/wch';
 import { parseHtml } from '../../lib/html';
 import { driveDownloadUrl, driveFileId, sheetWorkbookUrl } from '../wchListings';
-import { squash } from '../wchRecords';
 import { gvizCsvFirstTab } from '../wso/common';
+import { squash } from '../../../lib/normalize';
 
 export const PROVINCE_PAGES = {
   ON: ON_RECORDS_URL,

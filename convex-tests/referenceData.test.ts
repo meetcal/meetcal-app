@@ -1,42 +1,11 @@
 import { rosterProblems } from '../convex/lib/roster';
 import { computeNationalRankingsForYear, computeRecords, computeWsoList, computeWsoRows, currentWeightClasses } from '../convex/lib/referenceData';
 import { itemAt } from '../convex/lib/json';
+import { fakeDb } from './support/fakeDb';
 
 type Row = Record<string, unknown>;
 
-function fakeCtx(tables: Record<string, Row[]>) {
-  const ctx = {
-    db: {
-      query: (table: string) => {
-        const all = tables[table] ?? [];
-        return {
-          take: async (count: number) => all.slice(0, count),
-          withIndex: (_index: string, build: (q: unknown) => unknown) => {
-            const filters: ((row: Row) => boolean)[] = [];
-            const q = {
-              eq: (field: string, value: unknown) => {
-                filters.push((row) => row[field] === value);
-                return q;
-              },
-              gte: (field: string, value: string) => {
-                filters.push((row) => String(row[field]) >= value);
-                return q;
-              },
-              lte: (field: string, value: string) => {
-                filters.push((row) => String(row[field]) <= value);
-                return q;
-              },
-            };
-            build(q);
-            const matching = () => all.filter((row) => filters.every((f) => f(row)));
-            return { take: async (count: number) => matching().slice(0, count), first: async () => matching()[0] ?? null, unique: async () => matching()[0] ?? null };
-          },
-        };
-      },
-    },
-  };
-  return ctx as never;
-}
+const fakeCtx = (tables: Record<string, Row[]>) => ({ db: fakeDb(tables).db }) as never;
 
 const lifts = { snatchRecord: 100, cjRecord: 130, totalRecord: 230 };
 

@@ -183,7 +183,8 @@ meetcal search "Maddisen Mohnsen"
 
 When more than one lifter has the name, `search`, `progress` and `qualify` list each one's id,
 age, WSO and club instead; run again with `--lifter <id>`, or `--other` for the name's results no
-one lifter holds. `h2h` takes `--first-lifter` and `--second-lifter`.
+one lifter holds. `h2h` takes `--first-lifter` and `--second-lifter`. A pick with no results is an
+error.
 Canadian histories with a confirmed match have a `wch-` ID. The latest meet and total
 help distinguish them. Their birth years stay private.
 

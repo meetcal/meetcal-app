@@ -1,4 +1,3 @@
-import { ConvexError } from 'convex/values';
 import { changes, defaults, exportFile, NOT_PUBLISHED, preview, saveDraft } from '../convex/scheduleBuilder';
 import { approve, BASE_GONE, decideByToken, emailContent, publish, reviewByToken, STALE_APPROVAL, STALE_BASE, stillListedProblem } from '../convex/schedulePublications';
 import { forgetSport80Entrants, recordSport80Entrants, replaceMeetAthletes, replaceMeetSchedule } from '../convex/ingest';
@@ -11,28 +10,16 @@ import { suggestedPlace } from '../convex/lib/scheduleChanges';
 import { clockLabel, defaultBuilderOptions, HALF_SOURCE, type BuilderEdit, type BuilderOptions } from '../convex/lib/scheduleBuilderOptions';
 import { sessionRows, startListRows } from '../convex/lib/scheduleExport';
 import { joinRoster } from '../convex/lib/meetData';
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { failureOf } from './support/errors';
+import { builderMeet } from './support/scheduleBuilder';
+import { fakeServer } from './support/server';
 
 const NOW = Date.UTC(2027, 0, 10, 12);
 const MEET = 'Turkey Cup';
 type Args = Record<string, unknown>;
 type Row = Record<string, unknown>;
 
-const meetRow = {
-  name: MEET,
-  venueName: 'Gym',
-  venueStreet: '1 Main St',
-  venueCity: 'Saint Joseph',
-  venueState: 'MO',
-  venueZip: '64501',
-  timeZone: 'America/Chicago',
-  startDate: '2027-03-06',
-  endDate: '2027-03-06',
-  status: 'upcoming',
-  federation: 'USAW',
-  sourceId: '15084',
-  updatedAt: 1,
-};
+const meetRow = builderMeet({ name: MEET });
 
 type Lifter = { memberId: string; name: string; gender: string; weightClass: string; entryTotal: number; age?: number };
 
@@ -71,23 +58,9 @@ beforeEach(() => jest.spyOn(Date, 'now').mockReturnValue(NOW));
 afterEach(() => jest.restoreAllMocks());
 
 function server(seed: Record<string, Row[]> = {}) {
-  const store = fakeMutationCtx({ meets: [meetRow], athletes: roster(), session_schedule: publishedRows(), ...seed });
-  const as = (subject: string | null) => {
-    const ctx = { ...store.ctx, auth: { getUserIdentity: async () => (subject === null ? null : { subject }) } };
-    return (fn: unknown, args: Args = {}) => handlerOf<Args>(fn)(ctx, args) as Promise<unknown>;
-  };
-  const record = (rows: Row[]) => as(null)(recordSport80Entrants, { meet: MEET, rows });
-  return { ...store, as, record };
-}
-
-async function failure(promise: Promise<unknown>): Promise<{ status: number; error: string } | 'ok'> {
-  try {
-    await promise;
-    return 'ok';
-  } catch (error) {
-    if (error instanceof ConvexError) return error.data as { status: number; error: string };
-    throw error;
-  }
+  const store = fakeServer({ meets: [meetRow], athletes: roster(), session_schedule: publishedRows(), ...seed });
+  const record = (rows: Row[]) => store.as(null)(recordSport80Entrants, { meet: MEET, rows });
+  return { ...store, record };
 }
 
 type Board = {
@@ -254,7 +227,7 @@ describe('building on the published schedule', () => {
   it('refuses the published base once the meet has no published schedule', async () => {
     const store = server({ athletes: roster().map(({ sessionNumber: _n, sessionPlatform: _p, ...row }) => row) });
     const options = defaultBuilderOptions(meetRow);
-    expect(await failure(store.as(null)(preview, { meet: MEET, options, edits: [], base: 'published' }))).toEqual({ status: 409, error: NOT_PUBLISHED });
+    expect(await failureOf(store.as(null)(preview, { meet: MEET, options, edits: [], base: 'published' }))).toEqual({ status: 409, error: NOT_PUBLISHED });
   });
 });
 
@@ -350,15 +323,15 @@ describe('publishing from the published schedule', () => {
     const store = server(organizer);
     await store.record(sport80Today());
     await publishAs(store, 'user_a', 'published', null);
-    expect(await failure(publishAs(store, 'user_a', 'published', null, foldIn))).toEqual({ status: 409, error: STALE_BASE });
+    expect(await failureOf(publishAs(store, 'user_a', 'published', null, foldIn))).toEqual({ status: 409, error: STALE_BASE });
   });
 
   it('refuses any publish, from scratch too, once a start list or schedule was loaded by hand since it was opened', async () => {
     const store = server(organizer);
     const { version } = await opened(store);
     await store.as(null)(replaceMeetSchedule, { meet: MEET, rows: publishedRows().map((row) => ({ ...row, startTime: '10:00:00' })) });
-    expect(await failure(publishAs(store, 'user_a', 'published', version))).toEqual({ status: 409, error: STALE_BASE });
-    expect(await failure(publishAs(store, 'user_a', 'entries', version))).toEqual({ status: 409, error: STALE_BASE });
+    expect(await failureOf(publishAs(store, 'user_a', 'published', version))).toEqual({ status: 409, error: STALE_BASE });
+    expect(await failureOf(publishAs(store, 'user_a', 'entries', version))).toEqual({ status: 409, error: STALE_BASE });
     expect(await publishAs(store, 'user_a', 'published', '1')).toMatchObject({ status: 'live', version: '2' });
   });
 
@@ -370,7 +343,7 @@ describe('publishing from the published schedule', () => {
       const waiting = pendingId(store);
       if (change === 'publish') await publishAs(store, 'user_a', 'published', null);
       else await store.as(null)(replaceMeetAthletes, { meet: MEET, rows: roster(), allowUnchecked: true });
-      expect(await failure(store.as(null)(approve, { publicationId: waiting }))).toEqual({ status: 409, error: STALE_APPROVAL });
+      expect(await failureOf(store.as(null)(approve, { publicationId: waiting }))).toEqual({ status: 409, error: STALE_APPROVAL });
       expect(store.rows('athletes').map((a) => a.name)).toContain('Dan Fox');
     }
   });
@@ -379,7 +352,7 @@ describe('publishing from the published schedule', () => {
     const store = server(organizer);
     await store.record(sport80Today());
     const takeOffAnn = [{ kind: 'removeAthlete', athlete: keyOf(ann), fromSession: 1, fromPlatform: 'Red', occurrence: 0 }];
-    expect(await failure(publishAs(store, 'user_b', 'published', null, takeOffAnn))).toEqual({ status: 400, error: stillListedProblem(['Ann Lee']) });
+    expect(await failureOf(publishAs(store, 'user_b', 'published', null, takeOffAnn))).toEqual({ status: 400, error: stillListedProblem(['Ann Lee']) });
     expect(stillListedProblem(['Ann Lee'])).toBe('Ann Lee is still on Sport80, and only lifters Sport80 no longer lists can be taken off the start list before the publisher organizes this meet.');
     expect(await publishAs(store, 'user_b', 'published', null, foldIn)).toMatchObject({ status: 'pending', version: null });
     expect(await publishAs(store, 'user_a', 'published', null, takeOffAnn)).toMatchObject({ status: 'live' });
@@ -476,7 +449,7 @@ describe('hand-loaded platform names', () => {
     const { options } = await opened(store);
     expect(options.platforms).toEqual(['Red', 'red', longName]);
     expect((await board(store)).sessions.map((s) => s.groups.map((g) => g.platform))).toEqual([['Red', 'red'], [longName]]);
-    expect(await failure(store.as(null)(preview, { meet: MEET, options, edits: [], base: 'entries' }))).toMatchObject({ status: 400 });
+    expect(await failureOf(store.as(null)(preview, { meet: MEET, options, edits: [], base: 'entries' }))).toMatchObject({ status: 400 });
   });
 });
 
@@ -543,7 +516,7 @@ describe("the schedule's version", () => {
     expect(opened).toMatchObject({ version: null, published: null });
     await store.as(null)(replaceMeetSchedule, { meet: MEET, rows: publishedRows() });
     const options = defaultBuilderOptions(meetRow);
-    expect(await failure(store.as('user_a')(publish, { meet: MEET, options, edits: [], base: 'entries', baseVersion: null }))).toEqual({ status: 409, error: STALE_BASE });
+    expect(await failureOf(store.as('user_a')(publish, { meet: MEET, options, edits: [], base: 'entries', baseVersion: null }))).toEqual({ status: 409, error: STALE_BASE });
   });
 
   it('refuses a publish and an approval once a roster without sessions was loaded by hand', async () => {
@@ -553,8 +526,8 @@ describe("the schedule's version", () => {
     expect(await store.as('user_b')(publish, { meet: MEET, options, edits: [], base: 'entries', baseVersion: '1' })).toMatchObject({ status: 'pending' });
     const waiting = pendingId(store);
     await store.as(null)(replaceMeetAthletes, { meet: MEET, rows: roster().map(({ sessionNumber: _n, sessionPlatform: _p, ...row }) => row), allowUnchecked: true });
-    expect(await failure(store.as('user_a')(publish, { meet: MEET, options, edits: [], base: 'entries', baseVersion: '1' }))).toEqual({ status: 409, error: STALE_BASE });
-    expect(await failure(store.as(null)(approve, { publicationId: waiting }))).toEqual({ status: 409, error: STALE_APPROVAL });
+    expect(await failureOf(store.as('user_a')(publish, { meet: MEET, options, edits: [], base: 'entries', baseVersion: '1' }))).toEqual({ status: 409, error: STALE_BASE });
+    expect(await failureOf(store.as(null)(approve, { publicationId: waiting }))).toEqual({ status: 409, error: STALE_APPROVAL });
   });
 });
 
@@ -588,8 +561,8 @@ describe('a draft on the published schedule', () => {
     const { options } = await opened(store);
     const save = (platforms: string[]) => store.as('user_a')(saveDraft, { meet: MEET, options: { ...options, platforms }, edits: [], base: 'published', baseVersion: null });
     expect(await save(['Red', longName])).toMatchObject({ meet: MEET });
-    expect(await failure(save(['Red', '']))).toMatchObject({ status: 400 });
-    expect(await failure(save(['Red', 'x'.repeat(31)]))).toMatchObject({ status: 400 });
+    expect(await failureOf(save(['Red', '']))).toMatchObject({ status: 400 });
+    expect(await failureOf(save(['Red', 'x'.repeat(31)]))).toMatchObject({ status: 400 });
   });
 });
 
@@ -600,9 +573,9 @@ describe('approving a publication whose published schedule is gone', () => {
     await publishAs(store, 'user_b', 'published', null, foldIn);
     const publicationId = pendingId(store);
     await store.as(null)(replaceMeetAthletes, { meet: MEET, rows: roster().map(({ sessionNumber: _n, sessionPlatform: _p, ...row }) => row), allowUnchecked: true });
-    expect(await failure(store.as(null)(approve, { publicationId }))).toEqual({ status: 409, error: BASE_GONE });
+    expect(await failureOf(store.as(null)(approve, { publicationId }))).toEqual({ status: 409, error: BASE_GONE });
     const token = await withReviewToken(store, publicationId);
-    expect(await failure(store.as(null)(decideByToken, { ...token, decision: 'approve' }))).toEqual({ status: 409, error: BASE_GONE });
+    expect(await failureOf(store.as(null)(decideByToken, { ...token, decision: 'approve' }))).toEqual({ status: 409, error: BASE_GONE });
   });
 });
 
@@ -880,9 +853,9 @@ describe('a platform with several published rows', () => {
   it("refuses a move that names only half of where the lifter comes from, and the lock still catches one that gets past the check", async () => {
     const halfSource: BuilderEdit = { kind: 'moveAthlete', athlete: keyOf(kim), fromSession: 1, toSession: 2, toPlatform: 'Red' };
     const store = locked();
-    expect(await failure(publishAs(store, 'user_a', 'published', null, [halfSource]))).toEqual({ status: 400, error: HALF_SOURCE });
-    expect(await failure(board(store, [halfSource]))).toEqual({ status: 400, error: HALF_SOURCE });
-    expect(await failure(board(store, [{ kind: 'moveAthlete', athlete: keyOf(kim), fromPlatform: 'Red', toSession: 2, toPlatform: 'Red' }]))).toEqual({ status: 400, error: HALF_SOURCE });
+    expect(await failureOf(publishAs(store, 'user_a', 'published', null, [halfSource]))).toEqual({ status: 400, error: HALF_SOURCE });
+    expect(await failureOf(board(store, [halfSource]))).toEqual({ status: 400, error: HALF_SOURCE });
+    expect(await failureOf(board(store, [{ kind: 'moveAthlete', athlete: keyOf(kim), fromPlatform: 'Red', toSession: 2, toPlatform: 'Red' }]))).toEqual({ status: 400, error: HALF_SOURCE });
     expect(sortedRows(store)).toEqual(inRowOrder(flights()));
     const published = { rows: flights(), roster: lifters().map((athlete, i) => ({ ...athlete, _id: String(i) })), sport80: null };
     const built = buildFromPublished(published, sport80Diff(published), { ...defaultBuilderOptions(meetRow), platforms: ['Red', 'Blue'] }, [halfSource]);
@@ -893,7 +866,7 @@ describe('a platform with several published rows', () => {
   it('refuses a new platform named like a published one but for case', async () => {
     const store = locked();
     const options = await publishedOptions(store);
-    expect(await failure(store.as(null)(preview, { meet: MEET, options: { ...options, platforms: [...options.platforms, 'red'] }, edits: [], base: 'published' }))).toEqual({
+    expect(await failureOf(store.as(null)(preview, { meet: MEET, options: { ...options, platforms: [...options.platforms, 'red'] }, edits: [], base: 'published' }))).toEqual({
       status: 400,
       error: 'the platform "red" is listed twice',
     });
@@ -913,14 +886,14 @@ describe('a platform with several published rows', () => {
     for (const edit of touching) {
       const store = locked();
       await store.record([listed(kim), listed(lea), listed(cal), listed(gia), listed(dan), listed(nia)]);
-      expect(await failure(publishAs(store, 'user_a', 'published', null, [edit]))).toEqual({ status: 400, error: LOCKED });
+      expect(await failureOf(publishAs(store, 'user_a', 'published', null, [edit]))).toEqual({ status: 400, error: LOCKED });
       expect(sortedRows(store)).toEqual(inRowOrder(flights()));
     }
     const store = locked();
     await publishAs(store, 'user_b', 'published', null);
     const waiting = pendingId(store);
     await (store.ctx.db as { patch: (id: string, value: Row) => Promise<void> }).patch(waiting, { edits: [touching[0]] });
-    expect(await failure(store.as(null)(approve, { publicationId: waiting }))).toEqual({ status: 409, error: LOCKED });
+    expect(await failureOf(store.as(null)(approve, { publicationId: waiting }))).toEqual({ status: 409, error: LOCKED });
     expect(sortedRows(store)).toEqual(inRowOrder(flights()));
   });
 
@@ -1109,8 +1082,8 @@ describe('reviewing a publication the schedule moved on from', () => {
     await publishAs(store, 'user_a', 'published', version);
     const token = await withReviewToken(store, waiting);
     expect(await store.as(null)(reviewByToken, token)).toMatchObject({ problem: STALE_APPROVAL });
-    expect(await failure(store.as(null)(decideByToken, { ...token, decision: 'approve' }))).toEqual({ status: 409, error: STALE_APPROVAL });
-    expect(await failure(store.as(null)(approve, { publicationId: waiting }))).toEqual({ status: 409, error: STALE_APPROVAL });
+    expect(await failureOf(store.as(null)(decideByToken, { ...token, decision: 'approve' }))).toEqual({ status: 409, error: STALE_APPROVAL });
+    expect(await failureOf(store.as(null)(approve, { publicationId: waiting }))).toEqual({ status: 409, error: STALE_APPROVAL });
     expect(store.docs('schedule_publications').find((p) => String(p._id) === waiting)?.status).toBe('pending');
   });
 });
@@ -1125,7 +1098,7 @@ describe('one platform loaded as two rows that differ only by case', () => {
     const answer = await board(store, [retime]);
     expect(answer.warnings.map((w) => w.code)).toContain('lockedEdit');
     expect((answer.sessions as { lockedPlatforms?: string[] }[]).map((session) => session.lockedPlatforms)).toEqual([['Red', 'red'], undefined]);
-    expect(await failure(publishAs(store, 'user_a', 'published', null, [retime]))).toEqual({
+    expect(await failureOf(publishAs(store, 'user_a', 'published', null, [retime]))).toEqual({
       status: 400,
       error: "Session 1 · Red has several published rows, so it can't be changed here. Use Rebuild From Scratch to regroup it.",
     });

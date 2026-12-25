@@ -3,9 +3,9 @@ import * as Effect from 'effect/Effect';
 
 import { attempt } from '../effects/script-error';
 
-export const IOS_HERMES_BUNDLE_BUDGET_BYTES = 9_200_000;
+const IOS_HERMES_BUNDLE_BUDGET_BYTES = 9_200_000;
 
-export const PACKAGES_BANNED_FROM_THE_IOS_BUNDLE = [
+const PACKAGES_BANNED_FROM_THE_IOS_BUNDLE = [
   '@revenuecat/purchases-js',
   '@revenuecat/purchases-js-hybrid-mappings',
   'react-dom',

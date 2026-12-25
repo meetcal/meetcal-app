@@ -1,14 +1,12 @@
-import { ConvexError } from 'convex/values';
 import { getFunctionName } from 'convex/server';
 import { API_TOKEN_AUDIENCE, API_TOKEN_TTL_MS, issue, jwks, MAX_API_TOKENS_PER_USER, record, revoke, revokeAllCli } from '../convex/apiTokens';
 import { parseSigningJwk, publicJwk, signJwt, type SigningJwk } from '../convex/lib/jwt';
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { itemAt } from '../convex/lib/json';
+import { statusOf } from './support/errors';
+import { clerk, meetcal, SITE } from './support/identity';
 
-const SITE = 'https://example.convex.site';
 const A = 'user_a';
-const clerk = (subject: string) => ({ subject, issuer: 'https://clerk.example.com' });
-const meetcal = (subject: string, tid: string) => ({ subject, issuer: SITE, tid });
 
 async function newSigningKey(kid = 'k1'): Promise<SigningJwk> {
   const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
@@ -23,16 +21,6 @@ async function verify(token: string, key: SigningJwk): Promise<boolean> {
   const { kty, crv, x, y } = publicJwk(key);
   const verifier = await crypto.subtle.importKey('jwk', { kty, crv, x, y }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
   return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, verifier, fromBase64Url(itemAt(token.split('.'), 2)), new TextEncoder().encode(`${header}.${payload}`));
-}
-
-async function statusOf(promise: Promise<unknown>): Promise<number | 'ok'> {
-  try {
-    await promise;
-    return 'ok';
-  } catch (error) {
-    if (error instanceof ConvexError) return (error.data as { status: number }).status;
-    throw error;
-  }
 }
 
 describe('ES256 signing', () => {
