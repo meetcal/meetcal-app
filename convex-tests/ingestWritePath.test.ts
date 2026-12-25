@@ -659,6 +659,45 @@ describe('meet writes', () => {
           expect(outcome).toMatchObject({ updated: [], ambiguousEvents: [{ event: 'B Masters', meets: ['HC Masters'] }] });
         });
 
+        it.each([
+          ['an edition too far off to be the misprinted one is stored', [stored('Howard Cohen Masters', '2027-11-20'), ours], [{ name: 'Howard Cohen Masters', year: 2027 }]],
+          ['that edition is misprinted with no year', [stored('Howard Cohen Masters', '2027-11-20'), ours], [{ name: 'Howard Cohen Masters' }]],
+        ])('keeps the meet when %s', async (_when, meets, undated) => {
+          const { outcome, listed } = await syncNightly(meets, undated);
+          expect(listed).toContainEqual(['HC Masters', '2027-04-10', 'Reno']);
+          expect(outcome).toMatchObject({ updated: [], ambiguousEvents: [{ event: 'B Masters', meets: ['HC Masters'] }] });
+        });
+
+        const inReno = (name: string) => ({ ...on(name, '2027-04-10'), venueCity: 'RENO', venueState: 'NV' });
+        const eitherOrder = (one: Row, other: Row): [string, Row[]][] => [
+          ['first', [one, other]],
+          ['last', [other, one]],
+        ];
+
+        it.each(eitherOrder(inReno('Howard Cohen Masters'), onItsDays))('gives the meet back to its event, listed %s, the night the page corrects its dates', async (_where, corrected) => {
+          const { ctx, rows } = fakeMutationCtx({ meets: [ours] });
+          await sync(ctx, { events: [onItsDays], undated: [{ name: 'Howard Cohen Masters' }] });
+          expect(await sync(ctx, { events: corrected })).toMatchObject({ inserted: ['B Masters'], ambiguousEvents: [] });
+          expect(await sync(ctx, { events: corrected })).toMatchObject({ inserted: [], updated: [], ambiguousEvents: [] });
+          expect(rows('meets').map((m) => [m.name, m.venueCity])).toEqual([
+            ['HC Masters', 'RENO'],
+            ['B Masters', 'Tulsa'],
+          ]);
+        });
+
+        it.each([
+          ['neither has its city', [on('Howard Cohen Masters', '2027-04-10'), onItsDays]],
+          ['both have its city', [inReno('Howard Cohen Masters'), inReno('B Masters')]],
+        ])('leaves the meet alone and names both events when %s', async (_when, events) => {
+          const { ctx, rows } = fakeMutationCtx({ meets: [ours] });
+          const both = [
+            { event: 'Howard Cohen Masters', meets: ['HC Masters'] },
+            { event: 'B Masters', meets: ['HC Masters'] },
+          ];
+          expect(await sync(ctx, { events })).toMatchObject({ inserted: [], updated: [], ambiguousEvents: both });
+          expect(rows('meets').map((m) => [m.name, m.venueCity])).toEqual([['HC Masters', 'Reno']]);
+        });
+
         it('stores an event on days no meet has', async () => {
           const { outcome } = await syncNightly([stored('HC Masters', '2027-06-05')], [{ name: 'Howard Cohen Masters' }]);
           expect(outcome).toMatchObject({ inserted: ['B Masters'], ambiguousEvents: [] });

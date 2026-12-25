@@ -28,7 +28,7 @@ describe('USA Masters events run', () => {
       return describeFailure(await runWith(runMutation).catch((error: unknown) => error));
     };
     expect(await failureFor(['A', 'B'])).toMatchObject({ failedSources: ['event American Masters'], error: expect.stringContaining('matches more than one meet, not updated: American Masters: A / B') });
-    expect((await failureFor(['A'])).error).toContain('may share its days with the meet of an event whose dates could not be read, not updated: American Masters: A');
+    expect((await failureFor(['A'])).error).toContain("shares its days with a meet that may be another event's, not updated: American Masters: A");
   });
 
   it('stores the dated events, then fails naming one whose dates it could not read', async () => {

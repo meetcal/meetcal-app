@@ -309,9 +309,18 @@ async function undatedTitles(ctx: MutationCtx, undated: readonly UndatedEvent[],
 function mayBeMeetOf({ event, meets }: UndatedTitle, meet: Doc<'meets'>, dated: readonly DatedEvent[], claimed: ReadonlySet<Doc<'meets'>['_id']>): boolean {
   if (!isInYearOf(event, meet.startDate)) return false;
   if (dated.some(({ name, startDate }) => isSameTitle(name, event.name) && sameEditionDates(startDate, meet.startDate))) return false;
-  const isEventsOwn = (own: Doc<'meets'>) => (event.year === undefined ? !isAnotherEvent(own, { name: event.name, startDate: meet.startDate }) : isInYearOf(event, own.startDate));
+  const isEventsOwn = (own: Doc<'meets'>) => isInYearOf(event, own.startDate) && sameEditionDates(own.startDate, meet.startDate);
   return !meets.some((own) => !claimed.has(own._id) && isEventsOwn(own));
 }
+
+const sharesDays = (meet: Doc<'meets'>, event: DatedEvent) => meet.startDate <= event.endDate && meet.endDate >= event.startDate;
+
+function hasDaysAndCityOf(meet: Doc<'meets'>, event: DatedEvent & { venueCity: string }): boolean {
+  const city = normalizeName(knownVenuePart(event.venueCity));
+  return meet.startDate === event.startDate && meet.endDate === event.endDate && city !== '' && city === normalizeName(meet.venueCity);
+}
+
+const onlyOne = <T>(items: readonly T[]): T | undefined => (items.length === 1 ? items[0] : undefined);
 
 export const syncUsamwEvents = internalMutation({
   args: {
@@ -351,11 +360,21 @@ export const syncUsamwEvents = internalMutation({
     }
     const byName = matchNearest(listings, now);
     const claimed = new Set(byName.flatMap((meet) => (meet === null ? [] : [meet._id])));
+    const untitled = events.filter((_, i) => itemAt(byName, i) === null);
+    const unclaimed = usamw.filter((meet) => !claimed.has(meet._id));
+    const isMisprintedEvents = (meet: Doc<'meets'>) => misprinted.some((title) => mayBeMeetOf(title, meet, events, claimed));
+    const byDaysAndCity = new Map<DatedEvent, Doc<'meets'>>();
+    for (const event of untitled) {
+      const meet = onlyOne(unclaimed.filter((held) => hasDaysAndCityOf(held, event)));
+      if (meet && onlyOne(untitled.filter((other) => hasDaysAndCityOf(meet, other))) && !isMisprintedEvents(meet)) byDaysAndCity.set(event, meet);
+    }
+    const unmatched = untitled.filter((event) => !byDaysAndCity.has(event));
+    for (const meet of byDaysAndCity.values()) claimed.add(meet._id);
     for (const [i, event] of events.entries()) {
-      let match = itemAt(byName, i) ?? undefined;
+      let match = itemAt(byName, i) ?? byDaysAndCity.get(event);
       if (!match) {
-        const overlapping = usamw.filter((meet) => !claimed.has(meet._id) && meet.startDate <= event.endDate && meet.endDate >= event.startDate);
-        const mayBeAnotherEvents = overlapping.some((meet) => misprinted.some((title) => mayBeMeetOf(title, meet, events, claimed)));
+        const overlapping = usamw.filter((meet) => !claimed.has(meet._id) && sharesDays(meet, event));
+        const mayBeAnotherEvents = overlapping.some((meet) => isMisprintedEvents(meet) || unmatched.some((other) => other !== event && sharesDays(meet, other)));
         if (overlapping.length > 1 || mayBeAnotherEvents) {
           result.ambiguous.push(`${event.name}: ${overlapping.map((meet) => meet.name).join(' / ')}`);
           result.ambiguousEvents.push({ event: event.name, meets: overlapping.map((meet) => meet.name) });

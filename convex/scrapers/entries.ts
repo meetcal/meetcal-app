@@ -13,7 +13,7 @@ import { fetchJson, requested, SLOW_SITE_TIMEOUT_MS, type RequestError, type Req
 import { entriesEndpoint, entryFromRow, meetFromTitle, readEntriesTable, unstoredEntriesMessage, type Entry, type EntryRow } from './parse/entries';
 import { parseDateRange, type WidgetRow } from './parse/meets';
 import { sourcesFailed } from '../lib/cronAlerts';
-import { entriesEventId } from '../lib/sport80Meets';
+import { entriesEventId, isFinishedNamesake } from '../lib/sport80Meets';
 import { NOT_REACHED, runBudget, type RunBudget } from './lib/budget';
 import { parsing, runScraper, SourceUnreadable, storing } from './lib/sourceError';
 
@@ -66,7 +66,11 @@ type Listing = Effect.Effect<WidgetRow[], RequestError | SourceUnreadable>;
 
 export const LISTING_BUDGET_MS = 60_000;
 
-const listingWithinItsBudget: Listing = Effect.timeoutOrElse(everyListedMeet, {
+const someListedMeets: Listing = everyListedMeet.pipe(
+  Effect.filterOrFail((rows) => rows.length > 0, () => new SourceUnreadable({ message: "Sport80's upcoming listing has no events" })),
+);
+
+const listingWithinItsBudget: Listing = Effect.timeoutOrElse(someListedMeets, {
   duration: LISTING_BUDGET_MS,
   orElse: () => Effect.fail(new SourceUnreadable({ message: `Sport80's upcoming listing took more than ${LISTING_BUDGET_MS / 1000} seconds` })),
 });
@@ -82,8 +86,7 @@ const storedTarget = Effect.fnUntraced(function* (ctx: ActionCtx, url: string, l
   const title = yield* entriesTitle(url);
   const eventId = yield* parsing(() => entriesEventId(url));
   const stored = yield* storing((): Promise<StoredMeet | null> => ctx.runQuery(internal.scrapers.queries.entriesMeet, { sourceId: eventId, title }));
-  const isFinishedNamesake = stored !== null && stored.status === 'completed' && !stored.bySource;
-  if (!stored || (isFinishedNamesake && (yield* isListedForLater(stored, eventId, listing)))) {
+  if (!stored || (isFinishedNamesake(stored) && (yield* isListedForLater(stored, eventId, listing)))) {
     return yield* new SourceUnreadable({ message: unstoredEntriesMessage(title, eventId, url) });
   }
   const target: StoredTarget = { meet: stored.name, title, ...(stored.status === 'completed' ? { completedOn: stored.endDate } : {}) };

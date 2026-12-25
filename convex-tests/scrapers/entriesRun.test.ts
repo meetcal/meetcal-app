@@ -151,7 +151,7 @@ describe("a list whose title only a finished meet has (#914)", () => {
   const NOW = Date.UTC(2026, 10, 11, 7, 25);
   const [{ label, url }] = targets as [{ label: string; url: string }];
   const listedAs = (subtitle: string, name = label) => ({ total: 1, data: [{ id: 100, name, address: 'Gym, 1 Main St, Reno, NV, 89501', subtitle }] });
-  const UNLISTED = { total: 0, data: [] };
+  const UNLISTED = { total: 1, data: [{ id: 999, name: 'Another Meet', address: 'Gym, 1 Main St, Reno, NV, 89501', subtitle: '06/05/2027 - 06/06/2027' }] };
 
   function nightly(listing: () => Promise<unknown>, { bySource = false, only = [label], endDate = '2026-06-07' } = {}) {
     const isListing = (address: string) => address.includes('/widget/');
@@ -199,6 +199,12 @@ describe("a list whose title only a finished meet has (#914)", () => {
   it('is kept when the listing cannot be read', async () => {
     const { written, failure } = nightly(async () => Promise.reject(new Error('listing down')));
     expect(await failure()).toMatchObject({ failedSources: [label] });
+    expect(written).toEqual([]);
+  });
+
+  it('is kept when the listing has no events at all', async () => {
+    const { written, failure } = nightly(async () => ({ total: 0, data: [] }));
+    expect((await failure())?.error).toContain("Sport80's upcoming listing has no events");
     expect(written).toEqual([]);
   });
 
