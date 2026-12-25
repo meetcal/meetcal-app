@@ -1,13 +1,16 @@
 'use node';
 
-import { errorMessage } from '../lib/errors';
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
 import { itemAt } from '../lib/json';
 import { v } from 'convex/values';
-import { internalAction } from '../_generated/server';
+import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 import { unifiedDiff } from './lib/diff';
 import { escapeHtml, sendEmail } from '../lib/email';
+import { requested } from './lib/http';
 import { fetchPageText } from './lib/incompleteChain';
+import { parsing, runScraper, SourceUnreadable, storing } from './lib/sourceError';
 import { pageChange, pageText, reportDelivery, WATCHED_PAGES } from './parse/watchedPages';
 
 type PageResult = { name: string; url: string; status: 'new' | 'unchanged' | 'changed' | 'error'; error?: string; diff?: string };
@@ -31,44 +34,54 @@ function emailBody(results: PageResult[]): string {
   return `<div style="font-family:-apple-system,Helvetica,Arial,sans-serif">${sections.join('')}</div>`;
 }
 
+const readPage = Effect.fnUntraced(function* (page: (typeof WATCHED_PAGES)[number]) {
+  const html = yield* requested(() => fetchPageText(page.url, 30_000));
+  const text = yield* parsing(() => pageText(html, page.selector, page));
+  if (!text) return yield* new SourceUnreadable({ message: `"${page.selector}" matched nothing` });
+  return text;
+});
+
+const deliver = Effect.fnUntraced(function* (report: PageResult[]) {
+  const delivery = reportDelivery({ URLWATCH_EMAIL: process.env.URLWATCH_EMAIL, ALERT_EMAIL: process.env.ALERT_EMAIL });
+  if (delivery === 'fail') return yield* Effect.fail(new Error('urlwatch: URLWATCH_EMAIL is not set; not saving, so the changes are reported once it is'));
+  const changed = report.filter((r) => r.status === 'changed').length;
+  const subject = changed ? `urlwatch: ${report.map((r) => r.name.replace('USA Masters Weightlifting ', '')).join(', ')} changed` : `urlwatch: ${itemAt(report, 0).name} failed`;
+  if (delivery === 'send') yield* requested(() => sendEmail(process.env.URLWATCH_EMAIL!, subject, emailBody(report)));
+  else for (const r of report) console.warn(`${subject}: ${r.name} (${r.url}) ${r.status}${r.error ? `: ${r.error}` : ''}`);
+});
+
+const watchPages = Effect.fnUntraced(function* (ctx: ActionCtx, dryRun: boolean | undefined) {
+  const results: PageResult[] = [];
+  const saves: { url: string; text?: string; error?: string }[] = [];
+  const report: PageResult[] = [];
+  for (const page of WATCHED_PAGES) {
+    const previous = yield* storing(() => ctx.runQuery(internal.scrapers.watchedPageState.get, { url: page.url }));
+    const read = yield* Effect.result(readPage(page));
+    if (Result.isFailure(read)) {
+      const error = read.failure.message;
+      const result: PageResult = { name: page.name, url: page.url, status: 'error', error };
+      results.push(result);
+      if (!previous?.error) report.push(result);
+      saves.push({ url: page.url, error });
+      continue;
+    }
+    const text = read.success;
+    const status = pageChange(previous, text);
+    const result: PageResult = { name: page.name, url: page.url, status };
+    if (status === 'changed') {
+      result.diff = unifiedDiff(previous!.text, text);
+      report.push(result);
+    }
+    results.push(result);
+    saves.push({ url: page.url, text });
+  }
+  if (dryRun) return results;
+  if (report.length) yield* deliver(report);
+  for (const save of saves) yield* storing(() => ctx.runMutation(internal.scrapers.watchedPageState.save, save));
+  return results;
+});
+
 export const run = internalAction({
   args: { dryRun: v.optional(v.boolean()) },
-  handler: async (ctx, { dryRun }): Promise<PageResult[]> => {
-    const results: PageResult[] = [];
-    const saves: { url: string; text?: string; error?: string }[] = [];
-    const report: PageResult[] = [];
-    for (const page of WATCHED_PAGES) {
-      const previous = await ctx.runQuery(internal.scrapers.watchedPageState.get, { url: page.url });
-      let text: string;
-      try {
-        text = pageText(await fetchPageText(page.url, 30_000), page.selector, page);
-        if (!text) throw new Error(`"${page.selector}" matched nothing`);
-      } catch (error) {
-        const result: PageResult = { name: page.name, url: page.url, status: 'error', error: errorMessage(error) };
-        results.push(result);
-        if (!previous?.error) report.push(result);
-        saves.push({ url: page.url, error: result.error });
-        continue;
-      }
-      const status = pageChange(previous, text);
-      const result: PageResult = { name: page.name, url: page.url, status };
-      if (status === 'changed') {
-        result.diff = unifiedDiff(previous!.text, text);
-        report.push(result);
-      }
-      results.push(result);
-      saves.push({ url: page.url, text });
-    }
-    if (dryRun) return results;
-    if (report.length) {
-      const delivery = reportDelivery({ URLWATCH_EMAIL: process.env.URLWATCH_EMAIL, ALERT_EMAIL: process.env.ALERT_EMAIL });
-      if (delivery === 'fail') throw new Error('urlwatch: URLWATCH_EMAIL is not set; not saving, so the changes are reported once it is');
-      const changed = report.filter((r) => r.status === 'changed').length;
-      const subject = changed ? `urlwatch: ${report.map((r) => r.name.replace('USA Masters Weightlifting ', '')).join(', ')} changed` : `urlwatch: ${itemAt(report, 0).name} failed`;
-      if (delivery === 'send') await sendEmail(process.env.URLWATCH_EMAIL!, subject, emailBody(report));
-      else for (const r of report) console.warn(`${subject}: ${r.name} (${r.url}) ${r.status}${r.error ? `: ${r.error}` : ''}`);
-    }
-    for (const save of saves) await ctx.runMutation(internal.scrapers.watchedPageState.save, save);
-    return results;
-  },
+  handler: async (ctx, { dryRun }): Promise<PageResult[]> => await runScraper(watchPages(ctx, dryRun)),
 });

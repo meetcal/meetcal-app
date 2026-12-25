@@ -3,6 +3,7 @@ import { describeFailure } from '../../convex/lib/cronAlerts';
 import { handlerOf } from '../fakeDb';
 
 jest.mock('../../convex/scrapers/lib/http', () => ({
+  ...jest.requireActual('../../convex/scrapers/lib/http'),
   fetchText: jest.fn(async () => 'standings page'),
   fetchBytes: jest.fn(async (url: string) => new TextEncoder().encode(url)),
 }));

@@ -22,7 +22,7 @@ const mockText = jest.fn<Promise<string>, [string]>();
 const mockPdf = jest.fn<Promise<string[][]>, []>();
 const markers = (gender: string) => JSON.parse(readFileSync(join(__dirname, `fixtures/wch-markers-${gender}-2026-20261219.json`), 'utf8'));
 const mockMarkers = jest.fn((bytes: Uint8Array) => markers(new TextDecoder().decode(bytes).includes('Women') ? 'women' : 'men'));
-jest.mock('../../convex/scrapers/lib/pdf', () => ({ pdfLines: () => mockPdf(), pdfRunLines: (bytes: Uint8Array) => mockMarkers(bytes) }));
+jest.mock('../../convex/scrapers/lib/pdf', () => ({ pdfLines: async () => mockPdf(), pdfRunLines: async (bytes: Uint8Array) => mockMarkers(bytes) }));
 const mockFile = jest.fn<Promise<Uint8Array>, [string]>();
 jest.mock('../../convex/scrapers/lib/http', () => ({
   ...jest.requireActual('../../convex/scrapers/lib/http'),
