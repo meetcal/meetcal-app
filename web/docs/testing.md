@@ -155,9 +155,24 @@ touch-target sizing, semantic HTML, and WCAG issues.
 
 CI splits the suite across six runners, two for Chromium and four WebKit shards, since
 WebKit is about three times slower (the `browser-tests` matrix in
-`.github/workflows/web.yml`). Every runner tests the one site the `build` job made. A
-project added to `playwright.config.ts` runs in CI only once the matrix names it;
-`tests/config/browser-matrix.test.mjs` fails until it does.
+`.github/workflows/web.yml`). Every runner tests the one site the `build` job made.
+`tests/config/browser-matrix.test.mjs` asks Playwright to list the tests selected by
+each runner and compares the combined list with the full suite, including project
+names and duplicates. Add new projects to the Chromium matrix or the WebKit list in
+`scripts/webkit-shards.mjs`.
+
+Each WebKit runner lists the current tests in both WebKit projects. The script assigns
+the longest tests first, each to the shard with the least estimated work. Each runner
+then passes its own list to Playwright with `--test-list`. To inspect the four lists
+locally, run `RUNNER_TEMP=$(mktemp -d); RUNNER_TEMP=$RUNNER_TEMP node scripts/webkit-shards.mjs`
+and look in `$RUNNER_TEMP`.
+
+`tests/webkit-ms.json` holds median durations of at least three seconds, in milliseconds.
+Shorter tests and new or renamed tests get two seconds, close to the suite median.
+When the shards drift apart, refresh the file from the four WebKit reports of several
+successful full Web CI runs. Group each test's duration by its Playwright list entry
+(`[project] › file › suites › title`, without line or column), take the median and
+keep only current entries at or above 3,000 ms. Stale entries never add tests.
 
 Every job has a time limit, because `master` runs one Web CI at a time and a stuck job would
 hold up the runs behind it. Ubuntu's mirror sometimes serves a runner at a crawl, so a

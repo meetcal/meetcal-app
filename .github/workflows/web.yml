@@ -180,19 +180,19 @@ jobs:
           - name: WebKit 1/4
             artifact: webkit-1
             browser: webkit
-            select: --project=desktop-webkit --project=mobile-webkit --shard=1/4
+            select: --test-list=$RUNNER_TEMP/webkit-1.txt
           - name: WebKit 2/4
             artifact: webkit-2
             browser: webkit
-            select: --project=desktop-webkit --project=mobile-webkit --shard=2/4
+            select: --test-list=$RUNNER_TEMP/webkit-2.txt
           - name: WebKit 3/4
             artifact: webkit-3
             browser: webkit
-            select: --project=desktop-webkit --project=mobile-webkit --shard=3/4
+            select: --test-list=$RUNNER_TEMP/webkit-3.txt
           - name: WebKit 4/4
             artifact: webkit-4
             browser: webkit
-            select: --project=desktop-webkit --project=mobile-webkit --shard=4/4
+            select: --test-list=$RUNNER_TEMP/webkit-4.txt
     steps:
       - uses: actions/checkout@v7
         with:
@@ -220,6 +220,10 @@ jobs:
           echo 'APT::Get::Download-Only "true";' > "$RUNNER_TEMP/download-only.conf"
           up_to_three_times sudo env "PATH=$PATH" "APT_CONFIG=$RUNNER_TEMP/download-only.conf" timeout 240 npx playwright install-deps ${{ matrix.browser }}
           npx playwright install --with-deps --only-shell ${{ matrix.browser }}
+
+      - name: Balance WebKit tests by duration
+        if: matrix.browser == 'webkit'
+        run: node scripts/webkit-shards.mjs
 
       - name: Run browser tests
         run: npm run test:e2e -- ${{ matrix.select }}
