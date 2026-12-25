@@ -220,25 +220,51 @@ describe("what each Siri answer carries", () => {
 });
 
 describe("the Siri actions that open a screen", () => {
-  it("never hand their meetcal:// link to OpenURLIntent, which opens only links to websites", () => {
-    expect(intentSourceFiles().filter((file) => readIntentSource(file).includes("OpenURLIntent"))).toEqual([]);
+  const compact = (source: string) => source.replace(/\s+/g, "");
+  const intents = intentSourceFiles().flatMap((file) =>
+    Array.from(readIntentSource(file).matchAll(/^\s*(?:\w+ )*struct (\w+)\s*:([^{]*\bAppIntent\b[^{]*)\{([\s\S]*?)^\}/gm), ([, name = "", , body = ""]) => ({
+      name,
+      body: compact(body),
+    })),
+  );
+
+  it("each open the link of their own screen from inside the app", () => {
+    const opening = intents.filter(({ body }) => /openAppWhenRun=true|supportedModes|AppLink/.test(body));
+    expect(Object.fromEntries(opening.map(({ name, body }) => [name, /tryawaitAppLink\.open\((.*)\)return\.result\(\)\}$/.exec(body)?.[1]]))).toEqual({
+      OpenPremiumFeatureIntent: "feature.url",
+      OpenSessionDetailsIntent: "session.deepLinkURL??MeetCalDeepLinks.saved",
+      OpenSavedSessionsIntent: "MeetCalDeepLinks.saved",
+      OpenCompDataIntent: "destination.url",
+    });
+    for (const { body } of opening) expect(body).toContain("staticvaropenAppWhenRun=true");
   });
 
-  it("open it from inside the app, through the one helper", () => {
-    const actions = Array.from(
-      readIntentSource("Intents.swift").matchAll(/^struct (\w+): AppIntent \{\n([\s\S]*?)^\}/gm),
-      ([, name, body = ""]) => ({ name, launchesApp: body.includes("openAppWhenRun = true"), opensLink: body.includes("try await AppLink.open(") }),
-    ).filter(({ launchesApp, opensLink }) => launchesApp || opensLink);
-    expect(actions).toEqual(
-      ["OpenPremiumFeatureIntent", "OpenSessionDetailsIntent", "OpenSavedSessionsIntent", "OpenCompDataIntent"].map((name) => ({
-        name,
-        launchesApp: true,
-        opensLink: true,
-      })),
-    );
+  it("open links nowhere but in the one helper, since OpenURLIntent opens only links to websites", () => {
+    expect(intentSourceFiles().filter((file) => /openurl|UIApplication/i.test(readIntentSource(file)))).toEqual(["AppLink.swift"]);
   });
 
-  it("wait for a screen to be in front, so a link that starts the app still arrives", () => {
-    expect(readIntentSource("AppLink.swift")).toContain("if hasForegroundScene, await UIApplication.shared.open(url) { return }");
+  it("wait up to 10 seconds for a screen to be in front, so a link that starts the app still arrives, then say it did not open", () => {
+    const helper = compact(readIntentSource("AppLink.swift"));
+    for (const step of [
+      "let maxAttempts = 100",
+      "let retryDelay = Duration.milliseconds(100)",
+      `for _ in 0..<maxAttempts {
+        if hasForegroundScene, await UIApplication.shared.open(url) { return }
+        try await Task.sleep(for: retryDelay)
+      }
+      throw AppLinkError.notOpened`,
+      `var hasForegroundScene: Bool {
+        UIApplication.shared.connectedScenes.contains {
+          $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive
+        }
+      }`,
+    ]) {
+      expect(helper).toContain(compact(step));
+    }
   });
+});
+
+it("every Swift file of the App Intents is one the config plugin installs, and the reverse", () => {
+  const installed = capture(readIntentSource("../withIOSAppIntents.js"), /^const FILES = \[([\s\S]*?)^\];/m).matchAll(/'(\w+\.swift)'/g);
+  expect(Array.from(installed, ([, file]) => file).sort()).toEqual(intentSourceFiles().sort());
 });
