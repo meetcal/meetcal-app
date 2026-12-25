@@ -1,4 +1,5 @@
 import React from "react";
+import { StyleSheet } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import SessionAthletes from "@/components/schedule-details/SessionAthletes";
@@ -90,7 +91,8 @@ describe("SessionAthletes card", () => {
       session: { number: 4, platform: "Red" },
     } as LiftResult;
     const tree = await render(state({ athletes: [athlete] }));
-    expect(JSON.stringify(tree.toJSON())).toContain("Jane Lifter");
+    const name = tree.root.find((node) => typeof node.type === "string" && node.props.children === "Jane Lifter");
+    expect(StyleSheet.flatten(name.props.style)).toMatchObject({ flex: 1 });
     expect(tree.root.findAllByProps({ testID: "session-athletes-empty" })).toHaveLength(0);
     act(() => tree.unmount());
   });

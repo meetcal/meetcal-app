@@ -28,6 +28,9 @@ const OBJC_MODULE = read("plugins/ios-saved-widget/SavedWidgetModule.m");
 const KOTLIN_SAVED = read("widget/java/SavedWidgetProvider.kt");
 const KOTLIN_DATA = read("widget/java/DataWidgetProvider.kt");
 const KOTLIN_MODULE = read("widget/java/SavedWidgetModule.kt");
+const KOTLIN_DATA_PROVIDERS = ["QualifyingTotals", "Standards", "IntlRankings"]
+  .map((name) => read(`widget/java/${name}WidgetProvider.kt`))
+  .join("\n");
 
 function swiftStructBody(source: string, name: string): string {
   const match = new RegExp(`struct ${name}\\b[^{]*\\{([^}]*)\\}`).exec(source);
@@ -45,6 +48,37 @@ function kotlinReadKeys(source: string): string[] {
     (m) => itemAt(m, 1),
   );
 }
+
+function pairs(source: string, pattern: RegExp): Record<string, string> {
+  return Object.fromEntries(Array.from(source.matchAll(pattern), (m) => [itemAt(m, 1), itemAt(m, 2)]));
+}
+
+function pairsThrough(names: Record<string, string>, values: Record<string, string>): Record<string, string | undefined> {
+  return Object.fromEntries(Object.entries(names).map(([key, name]) => [key, values[name]]));
+}
+
+function blockAfter(source: string, opening: string): string {
+  const start = source.indexOf(opening);
+  if (start === -1) throw new Error(`${opening} not found`);
+  const indent = /[ ]*$/.exec(source.slice(0, start))?.[0] ?? "";
+  const end = source.indexOf(`\n${indent}}`, start);
+  if (end === -1) throw new Error(`${opening} is not closed`);
+  return source.slice(start + opening.length, end).replace(/\s+/g, " ").trim();
+}
+
+const SWIFT_KEYS = pairs(blockAfter(SWIFT_SHARED, "enum Key {"), /static let (\w+) = "([^"]*)"/g);
+const OBJC_KEYS = pairs(OBJC_MODULE, /static NSString \*const (MeetCal\w+Key) = @"([^"]*)";/g);
+const KOTLIN_SAVED_KEYS = pairs(KOTLIN_SAVED, /const val (KEY_\w+) = "([^"]*)"/g);
+const KOTLIN_DATA_KEYS = pairs(KOTLIN_DATA, /const val (KEY_\w+) = "([^"]*)"/g);
+
+const DATA_WIDGET_STORAGE = Object.fromEntries(
+  DATA_WIDGET_PAYLOAD_KEYS.map((key) => [key, WIDGET_STORAGE_KEYS[key]]),
+);
+const STORAGE_BY_DATA_WIDGET_KIND = {
+  QualifyingTotalsWidget: WIDGET_STORAGE_KEYS.qualifyingTotals,
+  StandardsWidget: WIDGET_STORAGE_KEYS.standards,
+  InternationalRankingsWidget: WIDGET_STORAGE_KEYS.intlRankings,
+};
 
 function sorted(values: Iterable<string>): string[] {
   return Array.from(new Set(values)).sort();
@@ -85,6 +119,27 @@ describe("saved-session row contract", () => {
       expect(SAVED_WIDGET_ROW_FIELDS).toContain(key);
     }
     expect(keys).toEqual(expect.arrayContaining(["start_at_ms", "start_time", "day_label"]));
+  });
+
+  it("Swift turns the start's milliseconds into the seconds Date takes", () => {
+    expect(SWIFT_SHARED).toContain("startAt: row.start_at_ms.map { Date(timeIntervalSince1970: $0 / 1000) }");
+  });
+
+  it("Kotlin keeps the start in milliseconds, the unit of the clock it compares with", () => {
+    expect(KOTLIN_SAVED).toContain('val startAtRaw = obj.optDouble("start_at_ms", Double.NaN)');
+    expect(KOTLIN_SAVED).toContain("val startAtMs = if (startAtRaw.isNaN()) null else startAtRaw.toLong()");
+    expect(KOTLIN_SAVED).toContain("val now = System.currentTimeMillis()");
+  });
+
+  it("both widgets count a session as started from its start instant on, and hide it then", () => {
+    expect(blockAfter(SWIFT_SHARED, "func hasStarted(at now: Date) -> Bool {")).toBe(
+      "guard let startAt else { return false } return startAt <= now",
+    );
+    expect(SWIFT_SHARED).toContain(".filter { !$0.hasStarted(at: now) }");
+    expect(blockAfter(KOTLIN_SAVED, "fun hasStarted(now: Long): Boolean {")).toBe(
+      "val start = startAtMs ?: return false return start <= now",
+    );
+    expect(KOTLIN_SAVED).toContain(".filter { !it.hasStarted(now) }");
   });
 
   it("no native side parses the display time as a 24-hour clock", () => {
@@ -148,26 +203,66 @@ describe("data widget payload contract", () => {
     }
   });
 
-  it("both native writers map every payload key", () => {
-    for (const key of DATA_WIDGET_PAYLOAD_KEYS) {
-      expect(OBJC_MODULE).toContain(`@"${key}"`);
-      expect(KOTLIN_MODULE).toContain(`"${key}"`);
-    }
+  it("both native writers store each payload under its own key", () => {
+    const objcMap = pairs(OBJC_MODULE, /@"(\w+)": (MeetCal\w+Key)\b/g);
+    expect(pairsThrough(objcMap, OBJC_KEYS)).toEqual(DATA_WIDGET_STORAGE);
+
+    const kotlinMap = pairs(KOTLIN_MODULE, /"(\w+)" to DataWidgetProvider\.(KEY_\w+)/g);
+    expect(pairsThrough(kotlinMap, KOTLIN_DATA_KEYS)).toEqual(DATA_WIDGET_STORAGE);
+  });
+
+  it("each data widget reads its own payload", () => {
+    const swiftWidgets = pairs(
+      SWIFT_WIDGET,
+      /let kind: String = "(\w+)"(?:(?!let kind)[\s\S])*?defaultsKey: MeetCalShared\.Key\.(\w+)/g,
+    );
+    expect(pairsThrough(swiftWidgets, SWIFT_KEYS)).toEqual(STORAGE_BY_DATA_WIDGET_KIND);
+
+    const kotlinKinds = pairs(KOTLIN_MODULE, /"(\w+)" to (\w+)::class\.java/g);
+    const kotlinProviders = pairs(
+      KOTLIN_DATA_PROVIDERS,
+      /class (\w+) : DataWidgetProvider\(\)[\s\S]*?prefsKey = (KEY_\w+)/g,
+    );
+    const { SavedWidget: savedProvider, ...dataKinds } = pairsThrough(kotlinKinds, {
+      SavedWidgetProvider: "saved",
+      ...pairsThrough(kotlinProviders, KOTLIN_DATA_KEYS),
+    });
+    expect(savedProvider).toBe("saved");
+    expect(dataKinds).toEqual(STORAGE_BY_DATA_WIDGET_KIND);
   });
 });
 
 describe("storage keys and App Group", () => {
-  it("the Swift shared keys match the JS keys", () => {
-    for (const value of Object.values(WIDGET_STORAGE_KEYS)) {
-      expect(SWIFT_SHARED).toContain(`= "${value}"`);
-    }
+  it("each Swift shared key has the value of the same JS key", () => {
+    expect(SWIFT_KEYS).toEqual(WIDGET_STORAGE_KEYS);
   });
 
-  it("the Obj-C writer and the Kotlin providers use the same keys", () => {
-    for (const value of Object.values(WIDGET_STORAGE_KEYS)) {
-      expect(OBJC_MODULE).toContain(`@"${value}"`);
-      expect(KOTLIN_SAVED + KOTLIN_DATA).toContain(`"${value}"`);
-    }
+  it("each Obj-C and Kotlin key has the value of the same JS key", () => {
+    expect(OBJC_KEYS).toEqual({
+      MeetCalSelectedMeetKey: WIDGET_STORAGE_KEYS.selectedMeet,
+      MeetCalSavedSessionsKey: WIDGET_STORAGE_KEYS.savedSessions,
+      MeetCalQualifyingTotalsKey: WIDGET_STORAGE_KEYS.qualifyingTotals,
+      MeetCalStandardsKey: WIDGET_STORAGE_KEYS.standards,
+      MeetCalIntlRankingsKey: WIDGET_STORAGE_KEYS.intlRankings,
+      MeetCalEntitlementHintKey: WIDGET_STORAGE_KEYS.entitlementHint,
+    });
+    expect(KOTLIN_SAVED_KEYS).toEqual({
+      KEY_SELECTED_MEET: WIDGET_STORAGE_KEYS.selectedMeet,
+      KEY_SESSIONS_JSON: WIDGET_STORAGE_KEYS.savedSessions,
+    });
+    expect(KOTLIN_DATA_KEYS).toEqual({
+      KEY_QUALIFYING: WIDGET_STORAGE_KEYS.qualifyingTotals,
+      KEY_STANDARDS: WIDGET_STORAGE_KEYS.standards,
+      KEY_INTL: WIDGET_STORAGE_KEYS.intlRankings,
+      KEY_ENTITLEMENT_HINT: WIDGET_STORAGE_KEYS.entitlementHint,
+    });
+  });
+
+  it("both native writers store the selected meet and the sessions under their own keys", () => {
+    expect(OBJC_MODULE).toContain('setObject:(selectedMeet ?: @"") forKey:MeetCalSelectedMeetKey');
+    expect(OBJC_MODULE).toContain("setObject:data forKey:MeetCalSavedSessionsKey");
+    expect(KOTLIN_MODULE).toContain('KEY_SELECTED_MEET, selectedMeet ?: ""');
+    expect(KOTLIN_MODULE).toContain('KEY_SESSIONS_JSON, sessionsJson ?: "[]"');
   });
 
   it("every iOS reader and writer uses one App Group id", () => {

@@ -100,7 +100,7 @@ The app leverages several native device capabilities through Expo modules:
 - **expo-file-system** — Local file operations for caching
 - **expo-notifications** — Local and scheduled notification handling
 - **expo-updates** — Over-the-air updates via EAS
-- **expo-blur / expo-glass-effect** — Native blur and liquid glass UI effects
+- **expo-glass-effect** — Native liquid glass UI effects on iOS
 
 ## iPhone Duo
 

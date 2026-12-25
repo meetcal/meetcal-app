@@ -70,7 +70,6 @@ export function MeetSelectionModal({
               pointerEvents="none"
               style={StyleSheet.absoluteFill}
               fallbackColor={colors.card}
-              intensity={64}
             />
             <View
               style={[styles.modalHeader, { borderBottomColor: colors.border }]}
