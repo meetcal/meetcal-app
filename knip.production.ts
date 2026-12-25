@@ -22,7 +22,7 @@ const HOLD_MODULE_STATE_TESTS_RESET = [
   'src/utils/calendar.ts',
   'src/utils/notifications.ts',
 ];
-const COMPARED_WITH_ANOTHER_SOURCE_BY_TESTS = ['convex/scrapers/lib/countries.ts', 'src/utils/widgetContract.ts'];
+const COMPARED_WITH_ANOTHER_SOURCE_BY_TESTS = ['convex/scrapers/lib/countries.ts', 'src/utils/watchContract.ts', 'src/utils/widgetContract.ts'];
 const EXPORTED_FOR_TESTS = [...HOLD_MODULE_STATE_TESTS_RESET, ...COMPARED_WITH_ANOTHER_SOURCE_BY_TESTS];
 
 const isProductionGlob = (glob: string) => glob !== TESTS && !TEST_FOLDERS.some((folder) => glob.startsWith(folder));
