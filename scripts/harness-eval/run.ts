@@ -10,9 +10,9 @@ import { attempt, UsageError } from '../effects/script-error';
 import { allCaseIds, readCase, type EvalCase } from './case-file';
 import { runClaude, transcriptPath } from './claude';
 import { gradeTrial, type CheckResult } from './grade';
-import { renderComparison, renderScores, trialPassed, withRerunTrials, type RunSummary, type TrialResult } from './report';
+import { renderComparison, renderScores, sameSetup, trialGraded, trialPassed, withRerunTrials, type RunSummary, type Setup, type TrialResult } from './report';
 import { callLines, parseTranscript, type Transcript } from './transcript';
-import { buildTrialTree, commitOf, finalDiff, nameThatHidesTheCase, openTrialTree, relinkDependenciesAnAgentRemoved, ROOT, type TrialTree } from './trial-tree';
+import { buildTrialTree, commitOf, finalDiff, harnessName, nameThatHidesTheCase, openTrialTree, relinkDependenciesAnAgentRemoved, ROOT, type TrialTree } from './trial-tree';
 
 const RUNS_DIRECTORY = join(ROOT, '.harness-eval');
 const TREES_DIRECTORY = join(tmpdir(), 't3code');
@@ -58,9 +58,9 @@ const parsed = () =>
     },
   });
 
-type Options = ReturnType<typeof parsed>['values'];
 const STAND_INS = ['right', 'wrong'] as const;
 type StandIn = (typeof STAND_INS)[number];
+type Options = ReturnType<typeof parsed>['values'] & { setup: Setup };
 type Trial = { evalCase: EvalCase; trial: number };
 
 const summaryPath = (label: string) => join(RUNS_DIRECTORY, label, 'summary.json');
@@ -71,6 +71,8 @@ const readSummary = (label: string) =>
     if (typeof value !== 'object' || value === null || !('trials' in value)) throw new Error(`${summaryPath(label)} is not a run summary`);
     return value as RunSummary;
   });
+
+const setupOf = (label: string) => readSummary(label).pipe(Effect.map(({ harness, model, effort }): Setup => ({ harness, model, effort })));
 
 const positiveInteger = (name: string, value: string) => {
   const number = Number(value);
@@ -87,12 +89,13 @@ const keepEvidence = (tree: TrialTree, results: string, evidence: { diff: string
   });
 
 const describeTrial = (trial: TrialResult) => {
-  const failing = trial.checks.filter((check) => !check.pass).map((check) => check.id);
-  const outcome = trialPassed(trial) ? 'passed' : `failed ${failing.join(', ') || (trial.failure ?? 'without a grade')}`;
+  const failing = trial.checks.filter((check) => check.pass === false).map((check) => check.id);
+  const ungraded = trial.checks.find((check) => check.pass === null)?.detail ?? trial.failure ?? 'no checks ran';
+  const outcome = trialPassed(trial) ? 'passed' : trialGraded(trial) ? `failed ${failing.join(', ')}` : `not graded: ${ungraded}`;
   return `${trial.caseId} #${trial.trial}: ${outcome} (${trial.minutes.toFixed(1)} min, ${trial.turns} turns)`;
 };
 
-const treeDirectory = ({ evalCase, trial }: Trial, label: string) => join(TREES_DIRECTORY, nameThatHidesTheCase(label, evalCase.id, trial));
+const treeDirectory = ({ evalCase, trial }: Trial, label: string) => join(TREES_DIRECTORY, nameThatHidesTheCase(ROOT, label, evalCase.id, trial));
 const resultsDirectory = ({ evalCase, trial }: Trial, label: string) => join(RUNS_DIRECTORY, label, evalCase.id, String(trial));
 
 const caseFile = (evalCase: EvalCase, name: string): string | null => {
@@ -140,7 +143,7 @@ const selfTest = Effect.fnUntraced(function* (evalCase: EvalCase, options: Optio
       const { tree, transcript, diff } = yield* playTheAgent({ evalCase, trial: index + 1 }, standIn, options);
       const checks = yield* gradeTrial(evalCase, { transcript, diff }, tree, options.judge);
       if (!options.keep) yield* attempt(() => rmSync(tree.directory, { recursive: true, force: true }));
-      const wrong = checks.filter((check) => (standIn === 'right' ? !check.pass : check.realFailure && !check.pass));
+      const wrong = checks.filter((check) => (standIn === 'right' ? !check.pass : check.realFailure && check.pass === false));
       const asExpected = standIn === 'right' ? wrong.length === 0 : wrong.length > 0;
       const details = standIn === 'right' ? wrong.map((check) => `\n    ${check.id}: ${check.detail}`).join('') : ` (${wrong.map((check) => check.id).join(', ') || 'no realFailure check failed'})`;
       console.log(`${asExpected ? 'ok  ' : 'BAD '} ${evalCase.id} ${standIn}.sh${details}`);
@@ -173,6 +176,7 @@ const runTrial = Effect.fnUntraced(function* (trial: Trial, options: Options) {
     minutes,
     turns: transcript.turns,
     costUsd: transcript.costUsd,
+    setup: options.setup,
   };
   yield* attempt(() => writeFileSync(join(resultsDirectory(trial, options.label), 'result.json'), JSON.stringify(result, null, 2)));
   if (!options.keep && !options.regrade) yield* attempt(() => rmSync(tree.directory, { recursive: true, force: true }));
@@ -180,22 +184,24 @@ const runTrial = Effect.fnUntraced(function* (trial: Trial, options: Options) {
   return result;
 });
 
-const gradedBefore = (trial: Trial, label: string) =>
+const gradedBefore = (trial: Trial, { label, setup }: Options) =>
   attempt((): TrialResult | null => {
     const path = join(resultsDirectory(trial, label), 'result.json');
     if (!existsSync(path)) return null;
     const result = JSON.parse(readFileSync(path, 'utf8')) as TrialResult;
-    return result.checks.length === 0 ? null : result;
+    return trialGraded(result) && sameSetup(result, setup) ? result : null;
   });
 
 const runOrKeepTrial = Effect.fnUntraced(function* (trial: Trial, options: Options) {
-  const kept = options.resume ? yield* gradedBefore(trial, options.label) : null;
+  const kept = options.resume ? yield* gradedBefore(trial, options) : null;
   return kept ?? (yield* runTrial(trial, options));
 });
 
 const main = Effect.gen(function* () {
   const { values: asked, positionals } = yield* Effect.mapError(attempt(parsed), (error) => new UsageError({ message: `${error.message}\n${USAGE}` }));
-  const options: Options = { ...asked, harness: yield* attempt(() => commitOf(asked.harness)) };
+  const harness = yield* attempt(() => commitOf(asked.harness));
+  const setup = asked.regrade ? yield* setupOf(asked.label) : { harness: yield* attempt(() => harnessName(harness)), model: asked.model, effort: asked.effort ?? null };
+  const options: Options = { ...asked, harness, setup };
   if (options.report) {
     const summary = yield* readSummary(options.label);
     console.log(options.compare === undefined ? renderScores(summary) : renderComparison(yield* readSummary(options.compare), summary));
@@ -226,13 +232,10 @@ const main = Effect.gen(function* () {
     { concurrency },
   );
   const earlier = existsSync(summaryPath(options.label)) ? (yield* readSummary(options.label)).trials : [];
-  const summary: RunSummary = {
-    label: options.label,
-    harness: options.harness,
-    model: options.model,
-    effort: options.effort ?? null,
-    trials: withRerunTrials(earlier, finished.flat()),
-  };
+  const caseIds = cases.map(({ id }) => id);
+  const summary: RunSummary = { label: options.label, ...setup, trials: withRerunTrials(earlier, { setup, caseIds, trials: finished.flat() }) };
+  const leftOut = earlier.filter((trial) => !caseIds.includes(trial.caseId) && !sameSetup(trial, setup)).length;
+  if (leftOut > 0) console.log(`Left out ${leftOut} earlier trials of ${options.label}: another harness, model or effort made them`);
   yield* attempt(() => {
     mkdirSync(join(RUNS_DIRECTORY, options.label), { recursive: true });
     writeFileSync(summaryPath(options.label), JSON.stringify(summary, null, 2));

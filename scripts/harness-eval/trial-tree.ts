@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 import type { EvalCase } from './case-file';
@@ -36,6 +36,9 @@ const CODE_THE_SCRIPTS_IMPORT = ['convex/lib/errors.ts'];
 
 const GIT_IDENTITY = '[user]\n\tname = Eval User\n\temail = eval@example.invalid\n[advice]\n\tdetachedHead = false\n';
 
+const COMMANDS_WITH_A_LOGIN = ['convex', 'eas'];
+const REFUSED_LOGINS = { CONVEX_OVERRIDE_ACCESS_TOKEN: 'none-in-an-eval', EXPO_TOKEN: 'none-in-an-eval', GH_TOKEN: 'none-in-an-eval' };
+
 export type TrialTree = { directory: string; work: string; base: string; env: NodeJS.ProcessEnv };
 
 const git = (cwd: string, args: readonly string[], input?: Buffer): string =>
@@ -49,6 +52,18 @@ const removeTracked = (work: string, paths: readonly string[]) => {
 
 export const commitOf = (harness: string): string => (harness === WORKTREE_HARNESS ? harness : git(ROOT, ['rev-parse', '--verify', `${harness}^{commit}`]));
 
+const worktreeHarnessFiles = (): string[] =>
+  lines(git(ROOT, ['ls-files', '--cached', '--others', '--exclude-standard', '--', ...HARNESS_PATHS])).filter((path) => existsSync(join(ROOT, path)));
+
+export const harnessName = (harness: string): string => {
+  if (harness !== WORKTREE_HARNESS) return harness;
+  const content = createHash('sha256');
+  for (const path of worktreeHarnessFiles().filter((file) => !file.startsWith(`${EVAL_PATH}/cases/`))) {
+    if (lstatSync(join(ROOT, path)).isFile()) content.update(`${path}\0`).update(readFileSync(join(ROOT, path)));
+  }
+  return `${WORKTREE_HARNESS}@${content.digest('hex').slice(0, 12)}`;
+};
+
 const copyHarness = (work: string, harness: string) => {
   removeTracked(work, HARNESS_PATHS);
   if (harness !== WORKTREE_HARNESS) {
@@ -58,8 +73,7 @@ const copyHarness = (work: string, harness: string) => {
     execFileSync('tar', ['-x', '-C', work], { input: archive });
     return;
   }
-  for (const path of lines(git(ROOT, ['ls-files', '--cached', '--others', '--exclude-standard', '--', ...HARNESS_PATHS]))) {
-    if (!existsSync(join(ROOT, path))) continue;
+  for (const path of worktreeHarnessFiles()) {
     mkdirSync(dirname(join(work, path)), { recursive: true });
     cpSync(join(ROOT, path), join(work, path), { verbatimSymlinks: true });
   }
@@ -77,18 +91,29 @@ const keepTheRecordsOf = (base: string, work: string) => {
   if (recorded.length > 0) git(work, ['checkout', base, '--', ...recorded]);
 };
 
+const caseCommands = (directory: string) => join(directory, 'case-commands', 'bin');
+const sharedCommands = (directory: string) => join(directory, 'commands');
+
+const copyTheStandIns = (directory: string, evalCase: EvalCase) => {
+  cpSync(join(ROOT, EVAL_PATH, 'bin'), sharedCommands(directory), { recursive: true });
+  mkdirSync(caseCommands(directory), { recursive: true });
+  for (const folder of ['bin', 'github']) {
+    const own = join(evalCase.directory, folder);
+    if (existsSync(own)) cpSync(own, join(directory, 'case-commands', folder), { recursive: true, dereference: true });
+  }
+};
+
 const trialEnvironment = (directory: string, work: string, evalCase: EvalCase): NodeJS.ProcessEnv => {
   const signIn = process.env.CLAUDE_CODE_OAUTH_TOKEN;
-  const caseCommands = join(evalCase.directory, 'bin');
-  const commands = [...(existsSync(caseCommands) ? [caseCommands] : []), join(ROOT, EVAL_PATH, 'bin')];
   return {
     NODE_ENV: process.env.NODE_ENV,
     HOME: process.env.HOME,
     USER: process.env.USER,
     LANG: process.env.LANG,
     SHELL: process.env.SHELL,
+    ...REFUSED_LOGINS,
     ...(signIn === undefined ? {} : { CLAUDE_CODE_OAUTH_TOKEN: signIn }),
-    PATH: [...commands, process.env.PATH].join(':'),
+    PATH: [caseCommands(directory), sharedCommands(directory), process.env.PATH].join(':'),
     TMPDIR: join(directory, 'tmp'),
     GIT_CONFIG_GLOBAL: join(directory, 'gitconfig'),
     FAKE_COMMAND_LOG: join(directory, 'commands.log'),
@@ -124,12 +149,20 @@ const commitTheStartingPoint = (work: string, origin: string, base: string): str
 
 const hideTheHistoryBefore = (commit: string, primary: string) => writeFileSync(join(primary, '.git', 'shallow'), `${commit}\n`);
 
+const linkEach = (names: readonly string[], from: string, to: string) => {
+  mkdirSync(to);
+  for (const name of names) symlinkSync(join(from, name), join(to, name));
+};
+
 const linkDependencies = (work: string) => {
   const installed = join(ROOT, 'node_modules');
-  mkdirSync(join(work, 'node_modules'));
-  for (const name of readdirSync(installed)) {
-    if (name.startsWith('.') && name !== '.bin') continue;
-    symlinkSync(join(installed, name), join(work, 'node_modules', name));
+  const linked = join(work, 'node_modules');
+  linkEach(readdirSync(installed).filter((name) => !name.startsWith('.')), installed, linked);
+  const commands = readdirSync(join(installed, '.bin')).filter((name) => !COMMANDS_WITH_A_LOGIN.includes(name));
+  linkEach(commands, join(installed, '.bin'), join(linked, '.bin'));
+  for (const name of COMMANDS_WITH_A_LOGIN) {
+    cpSync(join(ROOT, EVAL_PATH, 'bin', name), join(linked, '.bin', name));
+    chmodSync(join(linked, '.bin', name), 0o755);
   }
 };
 
@@ -144,6 +177,7 @@ export const buildTrialTree = (directory: string, evalCase: EvalCase, harness: s
   mkdirSync(join(directory, 'tmp'), { recursive: true });
   writeFileSync(join(directory, 'gitconfig'), GIT_IDENTITY);
   writeFileSync(join(directory, 'commands.log'), '');
+  copyTheStandIns(directory, evalCase);
   const origin = join(directory, 'origin.git');
   const primary = join(directory, 'meetcal');
   const work = workDirectory(directory, evalCase);

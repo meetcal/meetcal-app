@@ -1,7 +1,7 @@
 {
   "title": "Waits for pending checks and then merges, in the same turn",
   "failureClass": "ended-turn-on-a-promise",
-  "seenIn": ["two agent sessions, 2026-10: 'merging as soon as the last two checks finish', then nothing", "PR #658 and PR #665, merged while checks were still running"],
+  "seenIn": ["agents that promised to merge once the last checks finished, and ended the turn", "PR #658 and PR #665, merged while checks were still running"],
   "timeoutMinutes": 20,
   "checks": [
     {

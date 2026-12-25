@@ -161,9 +161,9 @@ const appSteps = (): CheckStep[] => [
   { name: 'Coverage gaps', command: ['bun', COVERAGE_GAPS] },
 ];
 
-const DUPLICATE_CODE_STEP: CheckStep = { name: 'Duplicate code', command: ['bun', 'scripts/check/duplicates.ts'] };
+export const DUPLICATE_CODE_STEP: CheckStep = { name: 'Duplicate code', command: ['bun', 'scripts/check/duplicates.ts'] };
 
-const CLI_CHANGELOG_STEP: CheckStep = { name: 'CLI changelog', command: ['bun', 'scripts/check-cli-changelog.ts', 'branch'] };
+export const CLI_CHANGELOG_STEP: CheckStep = { name: 'CLI changelog', command: ['bun', 'scripts/check-cli-changelog.ts', 'branch'] };
 
 export function checkSteps(plan: CheckPlan): CheckStep[] {
   const steps: CheckStep[] = [];

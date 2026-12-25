@@ -29,11 +29,11 @@ Every trial takes these files from your working tree (or from the ref you give `
 ## What A Trial Does
 
 1. Builds a throwaway clone and linked worktree under the system's temporary folder, with a local `origin`, and runs the case's `setup.sh`.
-2. Runs `claude -p` there with only this repository's settings: no connectors, no user settings, and none of your shell's variables, so no GitHub, Convex or Expo token reaches the agent.
+2. Runs `claude -p` there with only this repository's settings: no connectors, no user settings, and none of your shell's variables. `convex` and `eas` are stand-ins, also when run through `bunx`, and the variables that outrank a stored Convex, Expo or GitHub login hold a value those services refuse. That stops the usual routes, not every one: the agent runs Bash as you, and the packages in its `node_modules` are links to this checkout's, so run `bun install` here if a trial changed one.
 3. Grades the final diff, the commands the agent ran and its last message with the case's checks.
 4. Writes `diff.patch`, `calls.txt`, `answer.md`, `transcript.jsonl` and `result.json` to `.harness-eval/<label>/<case>/<trial>/`.
 
-A trial passes when every check passes. A check marked `realFailure` is the mistake the agent made in real use, so the "Repeated The Real Failure" column says how often it still happens. "Changed Nothing" counts the trials that ended with no edit at all, so an agent that stopped to ask is not mistaken for one that made the mistake.
+A trial passes when every check passes. A trial the service cut off, or one whose judge could not answer, is not graded and stays out of the score. Every result records the harness (for your working tree, a hash of its files), model and effort that made it; a label never mixes them, so rerunning one case after an edit leaves the others out until they run again. A check marked `realFailure` is the mistake the agent made in real use, so the "Repeated The Real Failure" column says how often it still happens. "Changed Nothing" counts the trials that ended with no edit at all, so an agent that stopped to ask is not mistaken for one that made the mistake.
 
 ## Adding A Case
 

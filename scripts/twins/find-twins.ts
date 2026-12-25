@@ -54,17 +54,48 @@ const comparedPart = (body: ts.ConciseBody): ts.Node => {
   return only && ts.isReturnStatement(only) && only.expression ? only.expression : body;
 };
 
-const isPropertyName = (node: ts.Identifier) => ts.isPropertyAccessExpression(node.parent) && node.parent.name === node;
-
-const tokenOf = (node: ts.Node, file: ts.SourceFile, placeholders: ReadonlyMap<string, string>): string => {
-  const text = node.getText(file);
-  if (ts.isStringLiteralLike(node)) return JSON.stringify(node.text);
-  return ts.isIdentifier(node) && !isPropertyName(node) ? (placeholders.get(text) ?? text) : text;
+const isPropertyName = (node: ts.Identifier) => {
+  const { parent } = node;
+  if (ts.isBindingElement(parent)) return parent.propertyName === node;
+  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent)) && parent.name === node;
 };
 
-const bodyTokens = (node: FunctionNode, file: ts.SourceFile): string[] => {
+const isShorthand = (node: ts.Identifier) => {
+  const { parent } = node;
+  if (ts.isShorthandPropertyAssignment(parent)) return true;
+  return ts.isBindingElement(parent) && parent.name === node && !parent.propertyName && ts.isObjectBindingPattern(parent.parent);
+};
+
+const isLiteral = (node: ts.Expression) => ts.isLiteralExpression(node) || (ts.isPrefixUnaryExpression(node) && ts.isLiteralExpression(node.operand));
+
+const fileLevelMeanings = (file: ts.SourceFile): Map<string, string> => {
+  const meanings = new Map<string, string>();
+  for (const statement of file.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name) meanings.set(statement.name.text, statement.getText(file));
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const { name, initializer } of statement.declarationList.declarations) {
+      if (ts.isIdentifier(name) && initializer && (isLiteral(initializer) || isFunctionNode(initializer))) meanings.set(name.text, initializer.getText(file));
+    }
+  }
+  return meanings;
+};
+
+type Names = { placeholders: ReadonlyMap<string, string>; meanings: ReadonlyMap<string, string> };
+
+const tokenOf = (node: ts.Node, file: ts.SourceFile, { placeholders, meanings }: Names): string => {
+  const text = node.getText(file);
+  if (ts.isStringLiteralLike(node)) return JSON.stringify(node.text);
+  if (!ts.isIdentifier(node) || isPropertyName(node)) return text;
+  const meaning = placeholders.get(text) ?? meanings.get(text) ?? text;
+  return isShorthand(node) ? `${text}:${meaning}` : meaning;
+};
+
+const changesTheMeaning = ({ name, initializer, dotDotDotToken }: ts.ParameterDeclaration) =>
+  !ts.isIdentifier(name) || initializer !== undefined || dotDotDotToken !== undefined;
+
+const bodyTokens = (node: FunctionNode, file: ts.SourceFile, meanings: ReadonlyMap<string, string>): string[] => {
   if (!node.body) return [];
-  const placeholders = namesDeclaredIn(node);
+  const names = { placeholders: namesDeclaredIn(node), meanings };
   const tokens: string[] = [];
   const visit = (child: ts.Node) => {
     if (ts.isTypeNode(child)) return;
@@ -73,10 +104,12 @@ const bodyTokens = (node: FunctionNode, file: ts.SourceFile): string[] => {
       children.forEach(visit);
       return;
     }
-    const token = tokenOf(child, file, placeholders);
+    const token = tokenOf(child, file, names);
     if (token !== '' && token !== ';') tokens.push(token);
   };
   visit(comparedPart(node.body));
+  if (tokens.length < SMALLEST_BODY_TOKENS) return [];
+  node.parameters.filter(changesTheMeaning).forEach(visit);
   return tokens;
 };
 
@@ -84,9 +117,10 @@ export const findTwins = (sources: readonly SourceFile[]): TwinGroup[] => {
   const byBody = new Map<string, NamedFunction[]>();
   for (const { path, text } of sources) {
     const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    const meanings = fileLevelMeanings(file);
     for (const { name, node } of namedFunctions(file)) {
-      const tokens = bodyTokens(node, file);
-      if (tokens.length < SMALLEST_BODY_TOKENS) continue;
+      const tokens = bodyTokens(node, file, meanings);
+      if (tokens.length === 0) continue;
       const key = `${runtimeOf(path)} ${tokens.join(' ')}`;
       const line = file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1;
       byBody.set(key, [...(byBody.get(key) ?? []), { path, line, name }]);

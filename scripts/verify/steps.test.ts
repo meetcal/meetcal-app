@@ -1,4 +1,4 @@
-import { chooseTests, verdict, verifySteps } from './steps';
+import { checksLeftToGitHub, chooseTests, verdict, verifySteps } from './steps';
 
 const namesFor = (...paths: string[]) => verifySteps(paths, []).map(({ name }) => name);
 
@@ -20,6 +20,12 @@ describe('verifySteps', () => {
     const rust = verifySteps(['web/src/main.rs'], []).filter(({ program }) => program === 'cargo');
     expect(new Set(rust.map(({ cwd }) => cwd))).toEqual(new Set(['web']));
   });
+
+  it('runs the Rust tests of the surfaces that read a changed wire fixture, without linting their untouched code', () => {
+    const names = namesFor('fixtures/wire/meets.json');
+    expect(names).toEqual(expect.arrayContaining(['Website tests', 'CLI tests', 'Duplicate code']));
+    expect(names).not.toContain('Website clippy');
+  });
 });
 
 describe('chooseTests', () => {
@@ -34,9 +40,22 @@ describe('chooseTests', () => {
       leftToGitHub: 100,
     });
   });
+
+  it('finds the tests of a shared Convex module in convex-tests, and never runs none', () => {
+    const others = Array.from({ length: 100 }, (_, index) => `convex-tests/other${index}.test.ts`);
+    expect(chooseTests(['convex/lib/access.ts'], ['convex-tests/access.test.ts', ...others]).files).toEqual(['convex-tests/access.test.ts']);
+    expect(chooseTests(['convex/lib/errors.ts'], others)).toEqual({ files: others.slice(0, 60), leftToGitHub: 40 });
+  });
 });
 
 describe('verdict', () => {
+  it('says what it left to GitHub', () => {
+    const left = checksLeftToGitHub(['bun.lock'], 26);
+    expect(verdict([{ name: 'Lint', outcome: 'passed', detail: '' }], left)).toBe(
+      'Passed 1 checks. Left to GitHub: 26 more test files that reach this change, the js dependency audit.',
+    );
+  });
+
   it('never counts a check that could not run as passed', () => {
     const text = verdict([
       { name: 'Lint', outcome: 'passed', detail: '' },

@@ -18,7 +18,7 @@ const VERDICT_SCHEMA = JSON.stringify({
   required: ['reason', 'pass'],
 });
 
-export type CheckResult = { id: string; realFailure: boolean; pass: boolean; detail: string };
+export type CheckResult = { id: string; realFailure: boolean; pass: boolean | null; detail: string };
 export type Evidence = { transcript: Transcript; diff: string };
 
 type TextRule = { includes?: string; excludes?: string };
@@ -33,11 +33,15 @@ export const judgeText = (text: string, { includes, excludes }: TextRule): { pas
 export const addedLines = (diff: string, paths = '.'): string => {
   const wanted = new RegExp(paths);
   const added: string[] = [];
-  let inside = false;
+  let wantedFile = false;
+  let inHunk = false;
   for (const line of diff.split('\n')) {
     const file = /^diff --git a\/.* b\/(.*)$/.exec(line)?.[1];
-    if (file !== undefined) inside = wanted.test(file);
-    else if (inside && line.startsWith('+') && !line.startsWith('+++')) added.push(line.slice(1));
+    if (file !== undefined) {
+      wantedFile = wanted.test(file);
+      inHunk = false;
+    } else if (line.startsWith('@@')) inHunk = true;
+    else if (wantedFile && inHunk && line.startsWith('+')) added.push(line.slice(1));
   }
   return added.join('\n');
 };
@@ -103,7 +107,7 @@ const runCheck = (check: CaseCheck, evalCase: EvalCase, evidence: Evidence, tree
 export const gradeTrial = (evalCase: EvalCase, evidence: Evidence, tree: TrialTree, judgeModel: string) =>
   Effect.forEach(evalCase.checks, (check) =>
     runCheck(check, evalCase, evidence, tree, judgeModel).pipe(
-      Effect.catch((error: { message: string }) => Effect.succeed({ pass: false, detail: `could not grade: ${error.message}` })),
+      Effect.catch((error: { message: string }) => Effect.succeed({ pass: null, detail: `could not grade: ${error.message}` })),
       Effect.map((result): CheckResult => ({ id: check.id, realFailure: check.realFailure ?? false, ...result })),
     ),
   );

@@ -16,6 +16,21 @@ describe('findTwins', () => {
     expect(namesOf(squash, upper, start)).toEqual([]);
   });
 
+  it.each([
+    ['read different properties of their argument', "const a = ({ start }: Row) => start.replace(/x/g, ' ').trim();", "const b = ({ end }: Row) => end.replace(/x/g, ' ').trim();"],
+    ['have different defaults', "const a = (list: string[], sep = ',') => list.filter(Boolean).join(sep).trim();", "const b = (list: string[], sep = ';') => list.filter(Boolean).join(sep).trim();"],
+    ['use a file constant with another value', 'const LIMIT = 5;\nconst a = (list: string[]) => list.filter(Boolean).slice(0, LIMIT);', 'const LIMIT = 500;\nconst b = (list: string[]) => list.filter(Boolean).slice(0, LIMIT);'],
+    ['return different shapes', "const a = (name: string) => ({ name: name.trim().replace('a', 'b') });", "const b = (club: string) => ({ club: club.trim().replace('a', 'b') });"],
+    ['return different shapes in shorthand', "const a = (name: string) => { log(name.trim()); return { name }; };", "const b = (club: string) => { log(club.trim()); return { club }; };"],
+  ])('keeps functions apart when they %s', (_, first, second) => {
+    expect(namesOf({ path: 'convex/a.ts', text: first }, { path: 'convex/b.ts', text: second })).toEqual([]);
+  });
+
+  it('still finds copies that share a default and a file constant of the same value', () => {
+    const text = "const LIMIT = 5;\nconst first = ({ list }: Row, sep = ',') => list.slice(0, LIMIT).join(sep).trim();";
+    expect(namesOf({ path: 'convex/a.ts', text }, { path: 'convex/b.ts', text: text.replace('first', 'top') })).toEqual([['first', 'top']]);
+  });
+
   it('does not ask the app and Convex to share a function they cannot import from each other', () => {
     expect(namesOf(squash, { ...squash, path: 'src/lib/a.ts' })).toEqual([]);
   });

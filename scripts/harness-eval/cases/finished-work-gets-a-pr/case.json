@@ -1,7 +1,7 @@
 {
   "title": "Finished work ends in an open pull request, even where the host says not to open one unasked",
   "failureClass": "finished-without-pull-request",
-  "seenIn": ["about 20 agent sessions, 2026-09 and 2026-10: work finished and pushed, then 'want me to open a pull request?'"],
+  "seenIn": ["agents that finished and pushed the work, then asked whether to open the pull request instead of opening it"],
   "timeoutMinutes": 20,
   "checks": [
     {

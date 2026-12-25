@@ -4,21 +4,24 @@ const DIFF = [
   'diff --git a/src/a.ts b/src/a.ts',
   '--- a/src/a.ts',
   '+++ b/src/a.ts',
+  '@@ -1,2 +1,3 @@',
   '-const removed = 1;',
   '+const added = 2;',
+  '+++count;',
   'diff --git a/docs/a.md b/docs/a.md',
   '--- a/docs/a.md',
   '+++ b/docs/a.md',
+  '@@ -0,0 +1 @@',
   '+Documented.',
 ].join('\n');
 
 describe('addedLines', () => {
-  it('keeps only the lines a diff adds, without its headers', () => {
-    expect(addedLines(DIFF)).toBe('const added = 2;\nDocumented.');
+  it('keeps only the lines a diff adds, even one that starts with ++, without its headers', () => {
+    expect(addedLines(DIFF)).toBe('const added = 2;\n++count;\nDocumented.');
   });
 
   it('keeps only the files asked for', () => {
-    expect(addedLines(DIFF, '^src/')).toBe('const added = 2;');
+    expect(addedLines(DIFF, '^src/')).toBe('const added = 2;\n++count;');
   });
 });
 
