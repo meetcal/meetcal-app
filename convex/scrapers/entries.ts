@@ -6,7 +6,8 @@ import { v } from 'convex/values';
 import { DAY_MS, isoDateOf } from '../lib/dates';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { fetchJson, requested, SLOW_SITE_TIMEOUT_MS, type RequestOptions } from './lib/http';
+import type { AttemptFailed } from '../lib/effects';
+import { fetchJson, requested, SLOW_SITE_TIMEOUT_MS, type RequestError, type RequestOptions } from './lib/http';
 import { entriesEndpoint, entriesEventId, entryFromRow, meetFromTitle, readEntriesTable, unstoredEntriesMessage, type Entry, type EntryRow } from './parse/entries';
 import { sourcesFailed } from '../lib/cronAlerts';
 import { NOT_REACHED, runBudget, type RunBudget } from './lib/budget';
@@ -17,14 +18,12 @@ const entriesTable = Effect.fnUntraced(function* (url: string, retry: RequestOpt
   return yield* parsing(() => readEntriesTable(answer));
 });
 
-const entriesTitle = Effect.fnUntraced(function* (pageUrl: string, retry?: RequestOptions['retry']) {
+export const entriesTitle = Effect.fnUntraced(function* (pageUrl: string, retry?: RequestOptions['retry']): Effect.fn.Return<string, RequestError | SourceUnreadable> {
   const endpoint = yield* parsing(() => entriesEndpoint(pageUrl));
   const { title } = yield* entriesTable(endpoint, retry);
   if (!title) return yield* new SourceUnreadable({ message: `no table title at ${endpoint}` });
   return meetFromTitle(title);
 });
-
-export const fetchEntriesMeet = (pageUrl: string): Promise<string> => runScraper(entriesTitle(pageUrl, 'none'));
 
 const listedEntries = Effect.fnUntraced(function* (pageUrl: string, meet: string, retry: RequestOptions['retry']) {
   const endpoint = yield* parsing(() => entriesEndpoint(pageUrl));
@@ -69,9 +68,8 @@ const storedTarget = Effect.fnUntraced(function* (ctx: ActionCtx, url: string) {
   return target;
 });
 
-const knownEntries = (ctx: ActionCtx, url: string, meet: string, retry?: RequestOptions['retry']) => listedEntries(url, meet, retry).pipe(Effect.flatMap((entries) => withKnownWsos(ctx, entries)));
-
-export const readEntries = (ctx: ActionCtx, url: string, meet: string): Promise<Entry[]> => runScraper(knownEntries(ctx, url, meet, 'none'));
+export const knownEntries = (ctx: ActionCtx, url: string, meet: string, retry?: RequestOptions['retry']): Effect.Effect<Entry[], RequestError | SourceUnreadable | AttemptFailed> =>
+  listedEntries(url, meet, retry).pipe(Effect.flatMap((entries) => withKnownWsos(ctx, entries)));
 
 type MeetResult = {
   label: string;

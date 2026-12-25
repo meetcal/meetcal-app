@@ -1,6 +1,7 @@
 import { getFunctionName } from 'convex/server';
 import { describeFailure } from '../../convex/lib/cronAlerts';
-import { fetchEntriesMeet, readEntries, run } from '../../convex/scrapers/entries';
+import { entriesTitle, knownEntries, run } from '../../convex/scrapers/entries';
+import { runScraper } from '../../convex/scrapers/lib/sourceError';
 import { HARD_STOP_MS, NOT_REACHED, OUT_OF_TIME, RUN_BUDGET_MS } from '../../convex/scrapers/lib/budget';
 import { fetchJson } from '../../convex/scrapers/lib/http';
 import { handlerOf } from '../support/fakeDb';
@@ -11,7 +12,7 @@ const targets = ['A', 'B', 'C'].map((label, i) => ({ label: `Meet ${label}`, url
 const entrant = { id: 1, member_id: '1000001', first_name: 'Ann', last_name: 'Lee', weightlifting_age: 30, club: 'Club', gender: 'Female', weight_class: '63', entry_total: 150 };
 const meetOf = (url: string) => targets.find((target) => url.includes(`/datatable/${/events\/(\d+)/.exec(target.url)![1]}/`))!.label;
 
-function deployment(afterStoring: (meet: string) => void = () => {}) {
+function deployment(afterStoring: (meet: string) => void = () => {}, memberWsos: () => Promise<Record<string, string>> = async () => ({})) {
   const stored: string[] = [];
   const listed: [string, number][] = [];
   const ctx = {
@@ -19,7 +20,7 @@ function deployment(afterStoring: (meet: string) => void = () => {}) {
       const name = getFunctionName(ref as never);
       if (name === 'scrapers/entryTargets:list') return targets;
       if (name === 'scrapers/queries:entriesMeet') return { name: args.title, status: 'upcoming', endDate: '2099-01-01' };
-      return {};
+      return await memberWsos();
     },
     runMutation: async (ref: unknown, args: { meet: string; rows?: unknown[] }) => {
       if (getFunctionName(ref as never) === 'ingest:recordSport80Entrants') {
@@ -146,16 +147,24 @@ describe("the entries run's time budget (#574)", () => {
   });
 });
 
+it("names a target whose members' WSOs could not be looked up, and stores the others", async () => {
+  const memberWsos = jest.fn(async () => ({})).mockRejectedValueOnce(new Error('lookup failed'));
+  const { stored, failedSources } = deployment(undefined, memberWsos);
+  expect(await failedSources()).toEqual(['Meet A']);
+  expect(stored).toEqual(['Meet B', 'Meet C']);
+  expect(console.error).toHaveBeenCalledWith('entries (Meet A): lookup failed');
+});
+
 describe('the reads the schedule builder waits for', () => {
   const url = 'https://usaweightlifting.sport80.com/public/events/100/entries/200';
   const failed = new TypeError('fetch failed');
-  const contextWith = (runQuery: () => Promise<unknown>) => ({ runQuery }) as unknown as Parameters<typeof readEntries>[0];
+  const contextWith = (runQuery: () => Promise<unknown>) => ({ runQuery }) as unknown as Parameters<typeof knownEntries>[0];
 
-  it('ask once, since a person is waiting, while the nightly run retries', async () => {
+  it('ask once when told to, while the nightly run retries', async () => {
     const retries = () => jest.mocked(fetchJson).mock.calls.map(([, options]) => options?.retry);
     jest.mocked(fetchJson).mockClear();
-    await fetchEntriesMeet(url);
-    await readEntries(contextWith(async () => ({})), url, 'Meet A');
+    await runScraper(entriesTitle(url, 'none'));
+    await runScraper(knownEntries(contextWith(async () => ({})), url, 'Meet A', 'none'));
     expect(retries()).toEqual(['none', 'none']);
     jest.mocked(fetchJson).mockClear();
     await deployment().failedSources();
@@ -164,11 +173,11 @@ describe('the reads the schedule builder waits for', () => {
 
   it('reject with the original error when Sport80 or the database fails', async () => {
     const query = jest.fn().mockRejectedValue(failed);
-    await expect(readEntries(contextWith(query), url, 'Meet A')).rejects.toBe(failed);
+    await expect(runScraper(knownEntries(contextWith(query), url, 'Meet A', 'none'))).rejects.toBe(failed);
     expect(query).toHaveBeenCalledTimes(1);
     jest.mocked(fetchJson).mockRejectedValue(failed);
-    await expect(readEntries(contextWith(query), url, 'Meet A')).rejects.toBe(failed);
-    await expect(fetchEntriesMeet(url)).rejects.toBe(failed);
+    await expect(runScraper(knownEntries(contextWith(query), url, 'Meet A', 'none'))).rejects.toBe(failed);
+    await expect(runScraper(entriesTitle(url, 'none'))).rejects.toBe(failed);
     expect(query).toHaveBeenCalledTimes(1);
   });
 });

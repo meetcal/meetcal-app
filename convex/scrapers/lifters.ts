@@ -1,7 +1,10 @@
 'use node';
 
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
+
 import { v, type ObjectType } from 'convex/values';
-import { errorMessage } from '../lib/errors';
+import type { AttemptFailed } from '../lib/effects';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 import { MAX_LIFTER_SIGHTINGS, MAX_LINK_NAMES, MAX_QUEUED_RELINK_NAMES } from '../ingest';
@@ -9,10 +12,12 @@ import { MAX_LIFTER_NAME_LOOKUPS, type LifterName, type UnlinkedResult } from '.
 import { sourcesFailed, type SourceFailure } from '../lib/cronAlerts';
 import { DAY_MS, isoDateOf, isoDaysAfter } from '../lib/dates';
 import { condenseSightings, isSport80Result, needsSourceHistories, SAME_MEET_TOLERANCE_DAYS, SOURCE_DATE_TOLERANCE_DAYS, type SourceResult } from '../lib/lifters';
-import { chunks, mapLimited } from '../lib/concurrency';
+import { chunks } from '../lib/concurrency';
 import { logInLines } from '../lib/logLines';
 import { backfillStateArgs, carryFailures, MAX_REPORTED_FAILURES, runBackfillStep, type BackfillStep } from './lib/backfill';
-import { Sport80, Sport80HttpError, type RankingsReading } from './lib/sport80Api';
+import type { RequestError } from './lib/http';
+import { parsing, runScraper, SourceUnreadable, storing } from './lib/sourceError';
+import { Sport80, Sport80HttpError, type RankingsReading, type Sport80Error } from './lib/sport80Api';
 import { federationOfSiteId, sourceIdOf, sport80FederationArg, sport80FederationOf, SPORT80_FEDERATIONS, type Sport80Federation } from '../lib/sport80Sites';
 import { formatAthleteResults, lifterSighting, rankingClasses, rankingClassIds, type LifterSighting, type RankingClass } from './parse/sport80';
 import { clusterByDate } from '../lib/resultDates';
@@ -43,7 +48,7 @@ const addCounts = (a: LinkCounts, b: LinkCounts): LinkCounts => ({
 
 const today = () => isoDateOf(Date.now());
 
-export async function readSightings(
+const readSightings = Effect.fnUntraced(function* (
   api: Sport80,
   federation: Sport80Federation,
   classes: readonly RankingClass[],
@@ -51,33 +56,35 @@ export async function readSightings(
   to: string,
   failures: SourceFailure[],
   { deadline = Infinity, reading = {} }: { deadline?: number; reading?: RankingsReading } = {},
-): Promise<{ sightings: LifterSighting[]; unread: Set<number>; late: number }> {
+) {
   const unread = new Set<number>();
   let late = 0;
-  const read = await mapLimited(classes, SPORT80_CONCURRENCY, async (rankingClass) => {
-    const source = `rankings ${rankingClass.label} (class ${rankingClass.id})`;
+  const sightingsIn = (rankingClass: RankingClass) =>
+    api.rankings(rankingClass.id, from, to, reading).pipe(
+      Effect.flatMap((rows) =>
+        parsing(() => {
+          const sightings = rows.map((row) => lifterSighting(federation, row)).filter((s): s is LifterSighting => s !== null);
+          if (rows.length > 0 && sightings.length === 0) throw new Error(`none of ${rows.length} rows readable (payload changed?)`);
+          return sightings;
+        }),
+      ),
+    );
+  const readClass = Effect.fnUntraced(function* (rankingClass: RankingClass) {
     if (Date.now() >= deadline) {
       unread.add(rankingClass.id);
       late += 1;
       return [];
     }
-    try {
-      const rows = await api.rankings(rankingClass.id, from, to, reading);
-      const sightings = rows.map((row) => lifterSighting(federation, row)).filter((s): s is LifterSighting => s !== null);
-      if (rows.length > 0 && sightings.length === 0) {
-        failures.push({ source, error: `none of ${rows.length} rows readable (payload changed?)` });
-        unread.add(rankingClass.id);
-      }
-      return sightings;
-    } catch (error) {
-      failures.push({ source, error: errorMessage(error) });
-      unread.add(rankingClass.id);
-      return [];
-    }
+    const sightings = yield* Effect.result(sightingsIn(rankingClass));
+    if (Result.isSuccess(sightings)) return sightings.success;
+    failures.push({ source: `rankings ${rankingClass.label} (class ${rankingClass.id})`, error: sightings.failure.message });
+    unread.add(rankingClass.id);
+    return [];
   });
+  const read = yield* Effect.forEach(classes, readClass, { concurrency: SPORT80_CONCURRENCY });
   if (late > 0) failures.push({ source: 'rankings', error: `${late} of ${classes.length} classes not read in time; read on the next run` });
   return { sightings: read.flat(), unread, late };
-}
+});
 
 export function byAthleteBatches(sightings: readonly LifterSighting[]): LifterSighting[][] {
   const byAthlete = groupBy(sightings, (sighting) => sighting.athleteId);
@@ -94,23 +101,17 @@ export function byAthleteBatches(sightings: readonly LifterSighting[]): LifterSi
   return batches;
 }
 
-async function storeSightings(ctx: ActionCtx, sightings: readonly LifterSighting[], queueRelinks: boolean): Promise<string[]> {
-  const results: { changedKeys: string[] }[] = await mapLimited(byAthleteBatches(condenseSightings(sightings)), SPORT80_CONCURRENCY, (batch) =>
-    ctx.runMutation(internal.ingest.upsertLifters, { sightings: batch, queueRelinks }),
-  );
-  return [...new Set(results.flatMap((result) => result.changedKeys))];
-}
+const storeSightings = Effect.fnUntraced(function* (ctx: ActionCtx, sightings: readonly LifterSighting[], queueRelinks: boolean) {
+  const batches = yield* parsing(() => byAthleteBatches(condenseSightings(sightings)));
+  const storeBatch = (batch: LifterSighting[]) => Effect.uninterruptible(storing((): Promise<unknown> => ctx.runMutation(internal.ingest.upsertLifters, { sightings: batch, queueRelinks })));
+  yield* Effect.forEach(batches, storeBatch, { concurrency: SPORT80_CONCURRENCY, discard: true });
+});
 
 export const MISSING_ATHLETE_STATUS = 404;
 
-export async function sourceHistory(api: Sport80, athleteId: string): Promise<SourceResult[] | null> {
-  let items: Record<string, unknown>[];
-  try {
-    items = await api.athleteResults(sourceIdOf(athleteId));
-  } catch (error) {
-    if (error instanceof Sport80HttpError && error.status === MISSING_ATHLETE_STATUS) return null;
-    throw error;
-  }
+const isMissingAthlete = (error: Sport80Error) => error instanceof Sport80HttpError && error.status === MISSING_ATHLETE_STATUS;
+
+function readableHistory(athleteId: string, items: Record<string, unknown>[]): SourceResult[] {
   const rows = formatAthleteResults(federationOfSiteId(athleteId), items);
   const results: SourceResult[] = [];
   for (const row of rows) {
@@ -121,20 +122,19 @@ export async function sourceHistory(api: Sport80, athleteId: string): Promise<So
   return results;
 }
 
+const sourceHistory = (api: Sport80, athleteId: string): Effect.Effect<SourceResult[] | null, Sport80Error> =>
+  api.athleteResults(sourceIdOf(athleteId)).pipe(
+    Effect.flatMap((items) => parsing((): SourceResult[] | null => readableHistory(athleteId, items))),
+    Effect.catchIf(isMissingAthlete, () => Effect.succeed(null)),
+  );
+
 type NameToLink = { nameKey: string; histories?: { athleteId: string; results: SourceResult[] }[] };
 
-export type Sport80Connection = (federation: Sport80Federation) => Promise<Sport80>;
+type Sport80Connections = Record<Sport80Federation, Effect.Effect<Sport80, RequestError | SourceUnreadable>>;
 
-export function connectOnce(): Sport80Connection {
-  const connections = new Map<Sport80Federation, Promise<Sport80>>();
-  return (federation) => {
-    const known = connections.get(federation);
-    if (known !== undefined) return known;
-    const connection = Sport80.connect(federation);
-    connections.set(federation, connection);
-    return connection;
-  };
-}
+const connectOnce = (federation: Sport80Federation) => Effect.cached(Effect.suspend(() => Sport80.connect(federation)));
+
+const connectEachOnce: Effect.Effect<Sport80Connections> = Effect.all({ USAW: connectOnce('USAW'), BWL: connectOnce('BWL') });
 
 function warnLinkedByFitAlone(names: readonly Pick<LifterName, 'nameKey' | 'athleteIds'>[]): void {
   logInLines(
@@ -144,29 +144,28 @@ function warnLinkedByFitAlone(names: readonly Pick<LifterName, 'nameKey' | 'athl
   );
 }
 
-export type HistoryReads = { answered: boolean; allMissing: LifterName[] };
+type HistoryReads = { answered: boolean; allMissing: LifterName[] };
 
-export const newHistoryReads = (): HistoryReads => ({ answered: false, allMissing: [] });
+const newHistoryReads = (): HistoryReads => ({ answered: false, allMissing: [] });
 
-async function withHistories(
-  sport80: Sport80Connection,
+const withHistories = Effect.fnUntraced(function* (
+  sport80: Sport80Connections,
   name: LifterName,
   failures: SourceFailure[],
   reads: HistoryReads,
   deadline: number,
-): Promise<NameToLink | null> {
+): Effect.fn.Return<NameToLink | null> {
   if (!needsSourceHistories(name.athleteIds.length, name.sport80Results)) return { nameKey: name.nameKey };
   const read: { athleteId: string; results: SourceResult[] | null }[] = [];
   for (const athleteId of name.athleteIds) {
     if (Date.now() >= deadline) return null;
-    try {
-      const results = await sourceHistory(await sport80(federationOfSiteId(athleteId)), athleteId);
-      if (results !== null) reads.answered = true;
-      read.push({ athleteId, results });
-    } catch (error) {
-      failures.push({ source: `history of ${name.nameKey} (athlete ${athleteId})`, error: errorMessage(error) });
+    const history = yield* Effect.result(Effect.flatMap(sport80[federationOfSiteId(athleteId)], (api) => sourceHistory(api, athleteId)));
+    if (Result.isFailure(history)) {
+      failures.push({ source: `history of ${name.nameKey} (athlete ${athleteId})`, error: history.failure.message });
       return null;
     }
+    if (history.success !== null) reads.answered = true;
+    read.push({ athleteId, results: history.success });
   }
   const missing = read.filter((history) => history.results === null).map((history) => history.athleteId);
   if (missing.length === read.length && !reads.answered) {
@@ -175,21 +174,23 @@ async function withHistories(
   }
   if (missing.length > 0) warnLinkedByFitAlone([{ nameKey: name.nameKey, athleteIds: missing }]);
   return { nameKey: name.nameKey, histories: read.map(({ athleteId, results }) => ({ athleteId, results: results ?? [] })) };
-}
+});
 
-async function queueFailedRelinks(ctx: ActionCtx, nameKeys: readonly string[]): Promise<void> {
-  for (const batch of chunks(nameKeys, MAX_QUEUED_RELINK_NAMES)) await ctx.runMutation(internal.ingest.queueLifterRelinks, { nameKeys: batch });
-}
+const queueFailedRelinks = (ctx: ActionCtx, nameKeys: readonly string[]) =>
+  Effect.forEach(chunks(nameKeys, MAX_QUEUED_RELINK_NAMES), (batch) => storing((): Promise<unknown> => ctx.runMutation(internal.ingest.queueLifterRelinks, { nameKeys: batch })), { discard: true });
 
-export async function relink(
+const linkResults = (ctx: ActionCtx, names: readonly NameToLink[], dryRun: boolean) =>
+  storing((): Promise<LinkCounts & { stale: string[] }> => ctx.runMutation(internal.ingest.linkLifterResults, { names: [...names], dryRun }));
+
+const relink = Effect.fnUntraced(function* (
   ctx: ActionCtx,
-  sport80: Sport80Connection,
+  sport80: Sport80Connections,
   names: readonly LifterName[],
   failures: SourceFailure[],
   dryRun: boolean,
   reads: HistoryReads,
-  deadline = Infinity,
-): Promise<LinkCounts> {
+  deadline: number,
+) {
   let counts = NO_LINKS;
   const unfinished: string[] = [];
   for (const batch of chunks(names, NAMES_PER_LINK)) {
@@ -197,20 +198,20 @@ export async function relink(
       unfinished.push(...batch.map((name) => name.nameKey));
       continue;
     }
-    const prepared = await mapLimited(batch, SPORT80_CONCURRENCY, (name) => withHistories(sport80, name, failures, reads, deadline));
+    const prepared = yield* Effect.forEach(batch, (name) => withHistories(sport80, name, failures, reads, deadline), { concurrency: SPORT80_CONCURRENCY });
     const ready = prepared.filter((name): name is NameToLink => name !== null);
     unfinished.push(...batch.filter((_, i) => prepared[i] === null).map((name) => name.nameKey));
     if (ready.length === 0) continue;
-    const result: LinkCounts & { stale: string[] } = await ctx.runMutation(internal.ingest.linkLifterResults, { names: ready, dryRun });
+    const result = yield* linkResults(ctx, ready, dryRun);
     for (const nameKey of result.stale) failures.push({ source: `links of ${nameKey}`, error: 'its lifters changed while their histories were read; queued for the next run' });
     unfinished.push(...result.stale);
     counts = addCounts(counts, result);
   }
-  if (!dryRun && unfinished.length > 0) await queueFailedRelinks(ctx, unfinished);
+  if (!dryRun && unfinished.length > 0) yield* queueFailedRelinks(ctx, unfinished);
   return counts;
-}
+});
 
-export async function settleAllMissing(ctx: ActionCtx, reads: HistoryReads, failures: SourceFailure[], dryRun: boolean): Promise<LinkCounts> {
+const settleAllMissing = Effect.fnUntraced(function* (ctx: ActionCtx, reads: HistoryReads, failures: SourceFailure[], dryRun: boolean) {
   const names = reads.allMissing.splice(0);
   if (!reads.answered) {
     for (const name of names) {
@@ -222,32 +223,32 @@ export async function settleAllMissing(ctx: ActionCtx, reads: HistoryReads, fail
   warnLinkedByFitAlone(names);
   for (const batch of chunks(names, NAMES_PER_LINK)) {
     const ready = batch.map((name) => ({ nameKey: name.nameKey, histories: name.athleteIds.map((athleteId) => ({ athleteId, results: [] })) }));
-    const result: LinkCounts & { stale: string[] } = await ctx.runMutation(internal.ingest.linkLifterResults, { names: ready, dryRun });
+    const result = yield* linkResults(ctx, ready, dryRun);
     for (const nameKey of result.stale) failures.push({ source: `links of ${nameKey}`, error: 'its lifters changed while their histories were read; queued for the next run' });
-    if (!dryRun && result.stale.length > 0) await queueFailedRelinks(ctx, result.stale);
+    if (!dryRun && result.stale.length > 0) yield* queueFailedRelinks(ctx, result.stale);
     counts = addCounts(counts, result);
   }
   return counts;
-}
+});
 
-async function readUnlinked(ctx: ActionCtx, insertedSince: number): Promise<UnlinkedResult[]> {
+type UnlinkedPage = { rows: UnlinkedResult[]; cursor: string; isDone: boolean };
+
+const readUnlinked = Effect.fnUntraced(function* (ctx: ActionCtx, insertedSince: number) {
   const rows: UnlinkedResult[] = [];
   let cursor: string | null = null;
   for (;;) {
-    const page: { rows: UnlinkedResult[]; cursor: string; isDone: boolean } = await ctx.runQuery(internal.lifters.unlinkedResultsPage, { insertedSince, cursor });
+    const position = { insertedSince, cursor };
+    const page: UnlinkedPage = yield* storing((): Promise<UnlinkedPage> => ctx.runQuery(internal.lifters.unlinkedResultsPage, position));
     rows.push(...page.rows);
     if (page.isDone) return rows;
     cursor = page.cursor;
   }
-}
+});
 
-async function liftersOf(ctx: ActionCtx, nameKeys: readonly string[]): Promise<LifterName[]> {
-  const found: LifterName[] = [];
-  for (const batch of chunks(nameKeys, MAX_LIFTER_NAME_LOOKUPS)) {
-    found.push(...(await ctx.runQuery(internal.lifters.liftersByName, { nameKeys: batch })));
-  }
-  return found;
-}
+const liftersOf = (ctx: ActionCtx, nameKeys: readonly string[]) =>
+  Effect.forEach(chunks(nameKeys, MAX_LIFTER_NAME_LOOKUPS), (batch) => storing((): Promise<LifterName[]> => ctx.runQuery(internal.lifters.liftersByName, { nameKeys: batch }))).pipe(
+    Effect.map((found) => found.flat()),
+  );
 
 const isRanked = (row: UnlinkedResult) => isSport80Result(row);
 
@@ -281,21 +282,25 @@ const reported = (failures: readonly SourceFailure[]) => failures.slice(0, MAX_R
 
 type SightingsRead = { classes: number; sightings: number; unreadRows: UnlinkedResult[] };
 
-async function sightingsAround(
-  sport80: Sport80Connection,
+const sightingsAround = Effect.fnUntraced(function* (
+  sport80: Sport80Connections,
   windows: readonly RankingsWindow[],
   failures: SourceFailure[],
-  store: (sightings: LifterSighting[]) => Promise<void>,
+  store: (sightings: LifterSighting[]) => Effect.Effect<void, AttemptFailed | SourceUnreadable>,
   deadline: number,
-): Promise<SightingsRead> {
+) {
   const read: SightingsRead = { classes: 0, sightings: 0, unreadRows: [] };
   if (windows.length === 0) return read;
-  const classesOf = new Map<Sport80Federation, Promise<RankingClass[]>>();
-  const knownClasses = (federation: Sport80Federation, api: Sport80) => {
-    const known = classesOf.get(federation) ?? api.rankingsTable().then(rankingClasses);
-    classesOf.set(federation, known);
-    return known;
-  };
+  const sites = new Map<Sport80Federation, { api: Sport80; classes: RankingClass[] }>();
+  const siteOf = Effect.fnUntraced(function* (federation: Sport80Federation) {
+    const known = sites.get(federation);
+    if (known !== undefined) return known;
+    const api = yield* sport80[federation];
+    const table = yield* api.rankingsTable();
+    const site = { api, classes: yield* parsing(() => rankingClasses(table)) };
+    sites.set(federation, site);
+    return site;
+  });
   let skipped = 0;
   const unreachable = new Set<Sport80Federation>();
   for (const window of oldestStoredFirst(windows)) {
@@ -308,22 +313,19 @@ async function sightingsAround(
       read.unreadRows.push(...window.rows);
       continue;
     }
-    let api: Sport80;
-    let known: RankingClass[];
-    try {
-      api = await sport80(window.federation);
-      known = await knownClasses(window.federation, api);
-    } catch (error) {
+    const site = yield* Effect.result(siteOf(window.federation));
+    if (Result.isFailure(site)) {
       unreachable.add(window.federation);
-      failures.push({ source: `${window.federation} rankings`, error: errorMessage(error) });
+      failures.push({ source: `${window.federation} rankings`, error: site.failure.message });
       read.unreadRows.push(...window.rows);
       continue;
     }
+    const { api, classes: known } = site.success;
     const { picked, unknown } = classesOfResults(window.rows, known);
     for (const age of unknown) failures.push({ source: `rankings class ${JSON.stringify(age)}`, error: `no ${window.federation} Sport80 rankings class has this name, so its results are not linked` });
-    const classRead = await readSightings(api, window.federation, picked, window.from, window.to, failures, { deadline });
+    const classRead = yield* readSightings(api, window.federation, picked, window.from, window.to, failures, { deadline });
     read.classes += picked.length - classRead.late;
-    await store(classRead.sightings);
+    yield* store(classRead.sightings);
     read.sightings += classRead.sightings.length;
     read.unreadRows.push(
       ...window.rows.filter((row) => {
@@ -335,7 +337,7 @@ async function sightingsAround(
   }
   if (skipped > 0) failures.push({ source: 'rankings', error: `${skipped} of ${windows.length} date windows not read in time; read on the next run` });
   return read;
-}
+});
 
 const earliestStored = (window: RankingsWindow) => Math.min(...window.rows.map((row) => row.storedAt));
 
@@ -343,47 +345,53 @@ export function oldestStoredFirst(windows: readonly RankingsWindow[]): RankingsW
   return [...windows].sort((a, b) => earliestStored(a) - earliestStored(b));
 }
 
+type LinkedRun = { unlinked: number; queued: number; deferred: number; classes: number; sightings: number; names: number; links: LinkCounts };
+
+const linkRecent = Effect.fnUntraced(function* (ctx: ActionCtx, dryRun: boolean) {
+  const now = Date.now();
+  const lastComplete = yield* storing((): Promise<number | null> => ctx.runQuery(internal.lifters.lastCompleteRun, {}));
+  const recordComplete = storing((): Promise<unknown> => ctx.runMutation(internal.lifters.recordCompleteRun, { startedAt: now }));
+  const insertedSince = Math.max(now - RECENT_INSERT_DAYS * DAY_MS, (lastComplete ?? 0) - IN_FLIGHT_WRITE_MS);
+  const rows = yield* readUnlinked(ctx, insertedSince);
+  const failures: SourceFailure[] = [];
+  const sport80 = yield* connectEachOnce;
+  const windows = rankingsWindows(rows, isoDateOf(now));
+  const store = (found: LifterSighting[]) => (dryRun ? Effect.void : storeSightings(ctx, found, true));
+  const read = yield* sightingsAround(sport80, windows, failures, store, now + NIGHTLY_READ_BUDGET_MS).pipe(
+    Effect.catch((error) =>
+      Effect.sync((): SightingsRead => {
+        failures.push({ source: 'rankings', error: error.message });
+        return { classes: 0, sightings: 0, unreadRows: windows.flatMap((window) => window.rows) };
+      }),
+    ),
+  );
+  const { classes, sightings, unreadRows } = read;
+  const queued = yield* storing((): Promise<string[]> => ctx.runQuery(internal.lifters.queuedRelinks, {}));
+  const deferred = new Set(unreadRows.map((row) => row.nameKey));
+  const nameKeys = [...new Set([...rows.map((row) => row.nameKey), ...queued])].filter((nameKey) => !deferred.has(nameKey));
+  if (nameKeys.length === 0) {
+    if (failures.length > 0) return yield* Effect.fail(sourcesFailed(`lifters: ${failures.length} problem(s), nothing linked`, reported(failures)));
+    if (!dryRun) yield* recordComplete;
+    const nothingLinked: LinkedRun = { unlinked: rows.length, queued: queued.length, deferred: deferred.size, classes, sightings, names: 0, links: NO_LINKS };
+    return nothingLinked;
+  }
+  const names = yield* liftersOf(ctx, nameKeys);
+  const reads = newHistoryReads();
+  const relinked = yield* relink(ctx, sport80, names, failures, dryRun, reads, Date.now() + NIGHTLY_LINK_BUDGET_MS);
+  const links = addCounts(relinked, yield* settleAllMissing(ctx, reads, failures, dryRun));
+  console.log(
+    `lifters: ${rows.length} unlinked results stored since ${new Date(insertedSince).toISOString()}, ${queued.length} names queued for relinking, ${classes} classes read, ${sightings} sightings, ${deferred.size} names left for the next run, ` +
+      `${names.length} names relinked: ${links.history} by history, ${links.fit} by fit, ${links.unlinked} unlinked, ${links.changed} changed`,
+  );
+  if (failures.length > 0) return yield* Effect.fail(sourcesFailed(`lifters: ${failures.length} problem(s), the rest was linked`, reported(failures)));
+  if (!dryRun) yield* recordComplete;
+  const linked: LinkedRun = { unlinked: rows.length, queued: queued.length, deferred: deferred.size, classes, sightings, names: names.length, links };
+  return linked;
+});
+
 export const run = internalAction({
   args: { dryRun: v.optional(v.boolean()) },
-  handler: async (ctx, { dryRun }) => {
-    const now = Date.now();
-    const lastComplete: number | null = await ctx.runQuery(internal.lifters.lastCompleteRun, {});
-    const insertedSince = Math.max(now - RECENT_INSERT_DAYS * DAY_MS, (lastComplete ?? 0) - IN_FLIGHT_WRITE_MS);
-    const rows = await readUnlinked(ctx, insertedSince);
-    const failures: SourceFailure[] = [];
-    const sport80 = connectOnce();
-    const windows = rankingsWindows(rows, isoDateOf(now));
-    const store = async (found: LifterSighting[]) => {
-      if (!dryRun) await storeSightings(ctx, found, true);
-    };
-    let read: SightingsRead = { classes: 0, sightings: 0, unreadRows: [] };
-    try {
-      read = await sightingsAround(sport80, windows, failures, store, now + NIGHTLY_READ_BUDGET_MS);
-    } catch (error) {
-      failures.push({ source: 'rankings', error: errorMessage(error) });
-      read = { ...read, unreadRows: windows.flatMap((window) => window.rows) };
-    }
-    const { classes, sightings, unreadRows } = read;
-    const queued: string[] = await ctx.runQuery(internal.lifters.queuedRelinks, {});
-    const deferred = new Set(unreadRows.map((row) => row.nameKey));
-    const nameKeys = [...new Set([...rows.map((row) => row.nameKey), ...queued])].filter((nameKey) => !deferred.has(nameKey));
-    if (nameKeys.length === 0) {
-      if (failures.length > 0) throw sourcesFailed(`lifters: ${failures.length} problem(s), nothing linked`, reported(failures));
-      if (!dryRun) await ctx.runMutation(internal.lifters.recordCompleteRun, { startedAt: now });
-      return { unlinked: rows.length, queued: queued.length, deferred: deferred.size, classes, sightings, names: 0, links: NO_LINKS };
-    }
-    const names = await liftersOf(ctx, nameKeys);
-    const reads = newHistoryReads();
-    const relinked = await relink(ctx, sport80, names, failures, dryRun ?? false, reads, Date.now() + NIGHTLY_LINK_BUDGET_MS);
-    const links = addCounts(relinked, await settleAllMissing(ctx, reads, failures, dryRun ?? false));
-    console.log(
-      `lifters: ${rows.length} unlinked results stored since ${new Date(insertedSince).toISOString()}, ${queued.length} names queued for relinking, ${classes} classes read, ${sightings} sightings, ${deferred.size} names left for the next run, ` +
-        `${names.length} names relinked: ${links.history} by history, ${links.fit} by fit, ${links.unlinked} unlinked, ${links.changed} changed`,
-    );
-    if (failures.length > 0) throw sourcesFailed(`lifters: ${failures.length} problem(s), the rest was linked`, reported(failures));
-    if (!dryRun) await ctx.runMutation(internal.lifters.recordCompleteRun, { startedAt: now });
-    return { unlinked: rows.length, queued: queued.length, deferred: deferred.size, classes, sightings, names: names.length, links };
-  },
+  handler: async (ctx, { dryRun }): Promise<LinkedRun> => await runScraper(linkRecent(ctx, dryRun ?? false)),
 });
 
 const linkCountsArg = v.object({ history: v.number(), fit: v.number(), unlinked: v.number(), changed: v.number() });
@@ -401,11 +409,12 @@ const backfillArgs = {
 };
 
 type BackfillArgs = ObjectType<typeof backfillArgs>;
+type NamesPage = { names: string[]; done: boolean; end: string };
 type Backfilled = { links: LinkCounts; failureCount: number; failures: SourceFailure[] };
 
-async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<BackfillStep<BackfillArgs, Backfilled>> {
+const backfillStep = Effect.fnUntraced(function* (ctx: ActionCtx, args: BackfillArgs): Effect.fn.Return<BackfillStep<BackfillArgs, Backfilled>, AttemptFailed | Sport80Error> {
   const failures: SourceFailure[] = [];
-  const sport80 = connectOnce();
+  const sport80 = yield* connectEachOnce;
   const carried = (links: LinkCounts) => {
     logInLines('lifters backfill: failed', failures.map(({ source, error }) => `${source}: ${error}`), console.warn);
     return {
@@ -417,8 +426,9 @@ async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<Backfil
   };
   const federation = args.federation ?? 'USAW';
   if ((args.stage ?? 'rankings') === 'rankings') {
-    const api = await sport80(federation);
-    const all = rankingClasses(await api.rankingsTable());
+    const api = yield* sport80[federation];
+    const table = yield* api.rankingsTable();
+    const all = yield* parsing(() => rankingClasses(table));
     const wanted = args.classIds === undefined ? null : new Set(args.classIds);
     const classes = wanted === null ? all : all.filter((c) => wanted.has(c.id));
     const offset = args.offset ?? 0;
@@ -430,12 +440,12 @@ async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<Backfil
     let read = 0;
     while (read < slice.length && Date.now() - startedAt < BACKFILL_RUN_BUDGET_MS) {
       const batch = slice.slice(read, read + SPORT80_CONCURRENCY);
-      const classRead = await readSightings(api, federation, batch, BACKFILL_FROM, today(), failures, { reading });
+      const classRead = yield* readSightings(api, federation, batch, BACKFILL_FROM, today(), failures, { reading });
       sightings.push(...classRead.sightings);
       for (const id of classRead.unread) unread.add(id);
       read += batch.length;
     }
-    await storeSightings(ctx, sightings, !args.previewLinks);
+    yield* storeSightings(ctx, sightings, !args.previewLinks);
     const reached = offset + read;
     console.log(`lifters backfill: rankings classes ${offset + 1}-${reached} of ${classes.length}, ${sightings.length} sightings, ${failures.length} failed`);
     const links = args.links ?? NO_LINKS;
@@ -451,38 +461,40 @@ async function backfillStep(ctx: ActionCtx, args: BackfillArgs): Promise<Backfil
     }
     return { next: { ...carried(links), stage: 'link', after: '' } };
   }
-  const page: { names: string[]; done: boolean; end: string } = await ctx.runQuery(internal.lifters.lifterNamesPage, { after: args.after ?? '', federation: args.federation });
-  const candidates = await liftersOf(ctx, page.names);
+  const page = yield* storing((): Promise<NamesPage> => ctx.runQuery(internal.lifters.lifterNamesPage, { after: args.after ?? '', federation: args.federation }));
+  const candidates = yield* liftersOf(ctx, page.names);
   const startedAt = Date.now();
   let links = args.links ?? NO_LINKS;
   let linked = 0;
   const reads = newHistoryReads();
   while (linked < candidates.length && Date.now() - startedAt < BACKFILL_RUN_BUDGET_MS) {
     const batch = candidates.slice(linked, linked + NAMES_PER_LINK);
-    links = addCounts(links, await relink(ctx, sport80, batch, failures, args.previewLinks ?? false, reads, startedAt + BACKFILL_RUN_BUDGET_MS));
+    links = addCounts(links, yield* relink(ctx, sport80, batch, failures, args.previewLinks ?? false, reads, startedAt + BACKFILL_RUN_BUDGET_MS));
     linked += batch.length;
   }
-  links = addCounts(links, await settleAllMissing(ctx, reads, failures, args.previewLinks ?? false));
+  links = addCounts(links, yield* settleAllMissing(ctx, reads, failures, args.previewLinks ?? false));
   const shared = candidates.slice(0, linked).filter((name) => name.athleteIds.length > 1).length;
   console.log(`lifters backfill: linked ${linked} names (${shared} shared) after ${JSON.stringify(args.after ?? '')}; so far ${JSON.stringify(links)}`);
   if (linked < candidates.length) return { next: { ...carried(links), stage: 'link', after: candidates[linked - 1]?.nameKey ?? args.after ?? '' } };
   if (!page.done) return { next: { ...carried(links), stage: 'link', after: page.end } };
   return { done: carried(links) };
-}
+});
+
+const backfillLinks = Effect.fnUntraced(function* (ctx: ActionCtx, args: BackfillArgs) {
+  const done = yield* runBackfillStep({
+    job: 'lifters',
+    functionName: 'scrapers/lifters:backfill',
+    args,
+    step: (position) => backfillStep(ctx, position),
+    schedule: (delayMs, next) => storing(() => ctx.scheduler.runAfter(delayMs, internal.scrapers.lifters.backfill, next)),
+  });
+  if (done === null) return;
+  const { links, failureCount, failures } = done;
+  console.log(`lifters backfill done${args.previewLinks ? ' (links previewed, not written)' : ''}: ${JSON.stringify(links)}, ${failureCount} failure(s)`);
+  if (failureCount > 0) return yield* Effect.fail(sourcesFailed(`lifters backfill: ${failureCount} problem(s), the rest was stored`, failures));
+});
 
 export const backfill = internalAction({
   args: backfillArgs,
-  handler: async (ctx, args): Promise<void> => {
-    const done = await runBackfillStep({
-      job: 'lifters',
-      functionName: 'scrapers/lifters:backfill',
-      args,
-      step: (position) => backfillStep(ctx, position),
-      schedule: (delayMs, next) => ctx.scheduler.runAfter(delayMs, internal.scrapers.lifters.backfill, next),
-    });
-    if (done === null) return;
-    const { links, failureCount, failures } = done;
-    console.log(`lifters backfill done${args.previewLinks ? ' (links previewed, not written)' : ''}: ${JSON.stringify(links)}, ${failureCount} failure(s)`);
-    if (failureCount > 0) throw sourcesFailed(`lifters backfill: ${failureCount} problem(s), the rest was stored`, failures);
-  },
+  handler: async (ctx, args): Promise<void> => await runScraper(backfillLinks(ctx, args)),
 });
