@@ -1,18 +1,18 @@
 import { readWireFixture, wireAnswer, type WireAnswer } from '../../../convex-tests/wireFixture';
 import { clubMeetStatsFromApi } from '@/lib/database/fetch-club-stats';
-import { fetchApiClubMeetStats, fetchApiClubMeets, fetchApiClubNames } from './clubs-api';
+import { fetchApiClubMeetStats, fetchApiClubMeets, fetchApiClubNamesTagged } from './clubs-api';
 import { fetchAccessPass, refreshServerEntitlement } from './entitlement-api';
 import { generateMeetSubmissionUploadUrl, submitMeet } from './meet-submissions-api';
 import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from './meets-api';
-import { fetchApiAdaptiveRecords, fetchApiIntlRankings, fetchApiNationalRankings, fetchApiQualifyingTotalCategories, fetchApiQualifyingTotals, fetchApiRecordCategories, fetchApiRecords, fetchApiStandards, fetchApiWsoAgeGroups, fetchApiWsoList, fetchApiWsoRecords } from './reference-api';
+import { fetchApiAdaptiveRecords, fetchApiIntlRankingsTagged, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalCategories, fetchApiQualifyingTotalsTagged, fetchApiRecordCategories, fetchApiRecords, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged } from './reference-api';
 import { fetchApiRecentResultsByNames, fetchApiResultsByNames, fetchApiYearBestsByNames, fetchAthlete, searchApi } from './results-api';
 import { clearHttpValidatorCache } from './revalidated-reads';
 import { resetServerClockForTests } from './server-clock';
-import { revokeApiToken } from './siri-tokens-api';
 import { fetchWrapped } from './wrapped-api';
-import { isClockCall } from './json-transport-stub';
+import { isClockCall } from '@/test-support/json-transport-stub';
 import { setApiTransportForTests, type ApiCall } from './transport';
 import { subscribeTestUser } from '@/test-support/subscriber';
+import { freshAnswer } from '@/test-support/fresh-answer';
 
 beforeEach(subscribeTestUser);
 
@@ -138,7 +138,7 @@ const CHECKS: Record<string, Check> = {
     );
   },
   'results:byNames': async (args, body) => {
-    const results = await fetchApiResultsByNames(names(args), { latestOnly: args.latestOnly === true });
+    const results = await fetchApiResultsByNames(names(args));
     expect(results).toEqual(rows(body).map((sent) => omit(sent, RESULT_FIELDS_THE_APP_DROPS)));
   },
   'results:athlete': async (args, body) => {
@@ -192,21 +192,21 @@ const CHECKS: Record<string, Check> = {
     expect(await fetchWrapped(text(args, 'query'), year, args.picked === true)).toEqual(body);
   },
   'reference:records': async (_args, body) => expectSameRowsOnTheirKeys(await fetchApiRecords(), body),
-  'reference:standards': async (_args, body) => expectSameRowsOnTheirKeys(await fetchApiStandards(), body),
-  'reference:qualifyingTotals': async (_args, body) => expectSameRowsOnTheirKeys(await fetchApiQualifyingTotals(), body),
+  'reference:standards': async (_args, body) => expectSameRowsOnTheirKeys(await freshAnswer(fetchApiStandardsTagged(null)), body),
+  'reference:qualifyingTotals': async (_args, body) => expectSameRowsOnTheirKeys(await freshAnswer(fetchApiQualifyingTotalsTagged(null)), body),
   'reference:recordCategories': async (_args, body) => expectSameRowsOnTheirKeys(await fetchApiRecordCategories(), body),
   'reference:qualifyingTotalCategories': async (_args, body) =>
     expectSameRowsOnTheirKeys(await fetchApiQualifyingTotalCategories(), body),
-  'reference:intlRankings': async (_args, body) => expectSameRowsOnTheirKeys(await fetchApiIntlRankings(), body),
+  'reference:intlRankings': async (_args, body) => expectSameRowsOnTheirKeys(await freshAnswer(fetchApiIntlRankingsTagged(null)), body),
   'reference:nationalRankings': async (args, body) =>
-    expectSameRowsOnTheirKeys(await fetchApiNationalRankings(text(args, 'federation'), text(args, 'ageCategory')), body),
+    expectSameRowsOnTheirKeys(await freshAnswer(fetchApiNationalRankingsTagged(null, text(args, 'federation'), text(args, 'ageCategory'))), body),
   'reference:wsoRecords': async (args, body) =>
-    expectSameRowsOnTheirKeys(await fetchApiWsoRecords(text(args, 'wso'), optionalText(args, 'ageCategory'), optionalText(args, 'gender')), body),
+    expectSameRowsOnTheirKeys(await freshAnswer(fetchApiWsoRecordsTagged(null, text(args, 'wso'), optionalText(args, 'ageCategory'), optionalText(args, 'gender'))), body),
   'reference:adaptiveRecords': async (args, body) =>
     expectSameRowsOnTheirKeys(await fetchApiAdaptiveRecords(text(args, 'gender'), text(args, 'excludeFederation')), body),
-  'reference:wsoList': async (_args, body) => expect(await fetchApiWsoList()).toEqual(body),
+  'reference:wsoList': async (_args, body) => expect(await freshAnswer(fetchApiWsoListTagged(null))).toEqual(body),
   'reference:wsoAgeGroups': async (args, body) => expect(await fetchApiWsoAgeGroups(text(args, 'wso'))).toEqual(body),
-  'reference:clubs': async (_args, body) => expect(await fetchApiClubNames()).toEqual(body),
+  'reference:clubs': async (_args, body) => expect(await freshAnswer(fetchApiClubNamesTagged(null))).toEqual(body),
   'reference:clubMeets': async (args, body) =>
     expect(await fetchApiClubMeets(text(args, 'club'))).toEqual(rows(row(body).meets).map((sent) => pick(sent, ['meet', 'date']))),
   'reference:clubMeetStats': async (args, body) => {
@@ -226,10 +226,6 @@ const CHECKS: Record<string, Check> = {
   },
   'accessPass:pass': async (_args, body) => expect(await fetchAccessPass(TOKEN)).toEqual(body),
   'entitlements:refresh': async (_args, body) => expect(await refreshServerEntitlement(TOKEN)).toEqual(body),
-  'apiTokens:revoke': async (args, body) => {
-    expect(body).toBeNull();
-    await expect(revokeApiToken(TOKEN, optionalText(args, 'tokenId'))).resolves.toBeUndefined();
-  },
   'meetSubmissions:generateUploadUrl': async (_args, body) => expect(await generateMeetSubmissionUploadUrl(TOKEN)).toBe(row(body).uploadUrl),
   'meetSubmissions:submit': async (args) => {
     const files = rows(args.files).map((file) => ({ storageId: text(file, 'storageId'), name: text(file, 'name') }));
@@ -245,9 +241,11 @@ const CHECKS: Record<string, Check> = {
   },
 };
 
+const isAskedByTheApp = ({ hiddenFederations, args }: WireAnswer) => hiddenFederations !== true && args.latestOnly !== true;
+
 const CASES = Object.entries(CHECKS).flatMap(([fn, check]) => {
   const fixture = readWireFixture(fn);
-  return fixture.answers.filter((answer) => answer.hiddenFederations !== true).map((answer, index) => ({ fn, index, answer, check, encode: (body: unknown) => wireAnswer(fixture, body) }));
+  return fixture.answers.filter(isAskedByTheApp).map((answer, index) => ({ fn, index, answer, check, encode: (body: unknown) => wireAnswer(fixture, body) }));
 });
 
 describe("the app reads the server's answers (fixtures/wire)", () => {

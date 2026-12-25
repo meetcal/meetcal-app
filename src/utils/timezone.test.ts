@@ -498,6 +498,9 @@ describe("formatGmtOffset", () => {
     [345, "GMT+5:45"],
     [-570, "GMT-9:30"],
     [-5, "GMT-0:05"],
+    [-210, "GMT-3:30"],
+    [-660, "GMT-11"],
+    [840, "GMT+14"],
   ])("writes %i minutes as %p", (offsetMinutes, label) => {
     expect(formatGmtOffset(offsetMinutes)).toBe(label);
   });
