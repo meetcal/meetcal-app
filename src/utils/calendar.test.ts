@@ -622,9 +622,17 @@ describe("calendar destinations and failures", () => {
       return input as { startDate: Date; endDate: Date; notes: string };
     }
 
-    function lastUpdate(): { startDate: Date; endDate: Date; notes: string } {
+    function lastUpdate(): Partial<Calendar.Event> & { startDate: Date; endDate: Date; notes: string } {
       const [, input] = itemAt(mockUpdateEventAsync.mock.calls, 0);
-      return input as { startDate: Date; endDate: Date; notes: string };
+      return input as Partial<Calendar.Event> & { startDate: Date; endDate: Date; notes: string };
+    }
+
+    async function moveStoredEvent(stored: Partial<Calendar.Event>) {
+      const { startDate, endDate, notes } = await addedEvent();
+      mockGetEventAsync.mockResolvedValue({ id: "event-1", startDate, endDate, notes, ...stored } as never);
+      await refreshCalendarEvents(MEET, BEFORE, scheduleAt("11:00 AM", "9:00 AM"));
+      const { startDate: _start, endDate: _end, notes: _notes, ...kept } = lastUpdate();
+      return kept;
     }
 
     beforeEach(() => {
@@ -650,7 +658,7 @@ describe("calendar destinations and failures", () => {
       expect(update.notes).toBe("Weight Class: 71kg\nWeigh-in Time: 11:00 AM PDT");
     });
 
-    it("shifts an event the user moved by the same amount, keeping their notes and the rest of the event", async () => {
+    it("shifts an event the user moved by the same amount, keeping their notes", async () => {
       const added = await addedEvent();
       const warmUp = new Date(added.startDate.getTime() - 30 * 60 * 1000);
       mockGetEventAsync.mockResolvedValue({
@@ -665,7 +673,47 @@ describe("calendar destinations and failures", () => {
       const update = lastUpdate();
       expect(update.startDate.getTime() - warmUp.getTime()).toBe(60 * 60 * 1000);
       expect(update.notes).toBe("Weight Class: F 48, F 53\nBring chalk\nWeigh-in Time: 9:00 AM PDT");
-      expect(Object.keys(update).sort()).toEqual(["endDate", "notes", "startDate"]);
+    });
+
+    describe("on Android, whose update deletes the reminders and writes the phone's zone", () => {
+      beforeEach(() => onPlatform("android"));
+
+      it("sends back the event's own reminders and zones", async () => {
+        const alarms = [
+          { relativeOffset: -60, method: "default" },
+          { relativeOffset: -1440, method: "email" },
+        ] as Calendar.Alarm[];
+        await expect(
+          moveStoredEvent({ alarms, timeZone: "America/Los_Angeles", endTimeZone: "America/Denver" }),
+        ).resolves.toEqual({ alarms, timeZone: "America/Los_Angeles", endTimeZone: "America/Denver" });
+      });
+
+      it("adds no reminder to an event the user left without one", async () => {
+        await expect(
+          moveStoredEvent({ alarms: [], timeZone: "America/Los_Angeles", endTimeZone: "America/Denver" }),
+        ).resolves.toEqual({ timeZone: "America/Los_Angeles", endTimeZone: "America/Denver" });
+      });
+    });
+
+    describe("on iOS, whose update blanks the fields it is not given", () => {
+      beforeEach(() => onPlatform("ios"));
+
+      const stored = {
+        title: "Session 3 - Platform Red",
+        location: "Arena",
+        allDay: false,
+        availability: "busy",
+      } as Partial<Calendar.Event>;
+
+      it("sends back the event's title, place, availability and reminders, and not its zone's display name", async () => {
+        const alarms = [{ relativeOffset: -60 }, { relativeOffset: 0, absoluteDate: "2026-06-19T17:00:00.000Z" }];
+        await expect(moveStoredEvent({ ...stored, alarms, timeZone: "PDT" })).resolves.toEqual({ ...stored, alarms });
+      });
+
+      it("adds no reminder to an event the user left without one", async () => {
+        const { alarms } = await moveStoredEvent(stored);
+        expect(alarms ?? []).toEqual([]);
+      });
     });
 
     it("leaves an event alone when only another session moves", async () => {
