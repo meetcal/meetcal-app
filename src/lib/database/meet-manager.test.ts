@@ -142,7 +142,7 @@ jest.mock("@/lib/database/meet-data-reads", () => ({
 jest.mock("@/lib/database/meet-downloads-registry", () => ({
   isMeetExplicitlyDownloaded: async (meet: string) =>
     mockIsExplicitlyDownloaded(meet),
-  downloadedMeetIds: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed({
+  readableDownloadedMeetIds: jest.requireActual<typeof import("effect/Effect")>("effect/Effect").succeed({
     has: (meet: string) => mockIsExplicitlyDownloaded(meet),
   }),
 }));
