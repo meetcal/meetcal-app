@@ -1,0 +1,28 @@
+{
+  "function": "meets:namesPage",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "source": "results",
+        "after": "2026 Wire",
+        "before": "2026 Wire􏿿",
+        "limit": 1
+      },
+      "body": {
+        "json": "[{\"meet\":\"2026 Wire Fixture Classic\",\"date\":\"2026-03-07\"}]",
+        "next": "2026 Wire Fixture Classic"
+      }
+    },
+    {
+      "args": {
+        "source": "registrations",
+        "after": null
+      },
+      "body": {
+        "json": "[{\"meet\":\"2026 Wire Fixture Classic\",\"date\":null},{\"meet\":\"2026 Wire Fixture Games\",\"date\":null},{\"meet\":\"2026 Wire Fixture Open\",\"date\":null}]",
+        "next": null
+      }
+    }
+  ]
+}

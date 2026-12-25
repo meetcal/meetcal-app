@@ -2,15 +2,14 @@ use std::collections::BTreeMap;
 
 use anyhow::Result;
 use clap::Parser;
-use comfy_table::Table;
 use serde_json::json;
 
 use crate::types::meets::ScheduleRow;
 use crate::utils::backend::{queries, query};
-use crate::utils::filters::{Filter, no_match, parse_date};
-use crate::utils::format::{time_24h, us_date, us_time};
+use crate::utils::cell::Cell;
+use crate::utils::filters::{Criterion, narrow, parse_date};
 use crate::utils::names::{NameKind, not_found};
-use crate::utils::output::{self, Report};
+use crate::utils::output::{self, Report, Rows, column};
 
 #[derive(Parser)]
 #[command(
@@ -59,91 +58,47 @@ pub async fn run(args: ScheduleArgs) -> Result<()> {
         value.as_deref().filter(|value| !value.is_empty())
     }
     let (date, platform) = (given(&args.date), given(&args.platform));
-    let sessions: Vec<Session> = all
-        .iter()
-        .filter(|session| date.is_none_or(|date| session.date == date))
-        .filter(|session| {
-            platform.is_none_or(|platform| session.platform.eq_ignore_ascii_case(platform.trim()))
-        })
-        .cloned()
-        .collect();
-    if sessions.is_empty() {
-        type ValueOfSession = fn(&Session) -> &str;
-        let given_filters: Vec<(Filter, ValueOfSession)> = [
-            date.map(|value| {
-                let filter = Filter {
-                    option: "--date",
-                    value,
-                };
-                (filter, (|session| session.date.as_str()) as ValueOfSession)
-            }),
-            platform.map(|value| {
-                let filter = Filter {
-                    option: "--platform",
-                    value,
-                };
-                (
-                    filter,
-                    (|session| session.platform.as_str()) as ValueOfSession,
-                )
-            }),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
-        let rows: Vec<Vec<&str>> = all
-            .iter()
-            .map(|session| {
-                given_filters
-                    .iter()
-                    .map(|(_, value)| value(session))
-                    .collect()
-            })
-            .collect();
-        let filters: Vec<Filter> = given_filters
-            .into_iter()
-            .map(|(filter, _)| filter)
-            .collect();
-        return Err(no_match("sessions", &filters, &rows));
-    }
+    let criteria: Vec<Criterion<Session>> = [
+        date.map(|wanted| Criterion {
+            option: "--date",
+            wanted,
+            of: |session: &Session| &session.date,
+        }),
+        platform.map(|wanted| Criterion {
+            option: "--platform",
+            wanted,
+            of: |session: &Session| &session.platform,
+        }),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let sessions = narrow("sessions", all, &criteria)?;
 
-    output::emit(report(&sessions).when_empty("No sessions match those filters."));
+    output::emit(report(&sessions));
     Ok(())
 }
 
 pub(crate) fn report(sessions: &[Session]) -> Report {
-    Report::new().table_with_data(
-        "sessions",
-        table(sessions, us_date, us_time),
-        table(sessions, str::to_string, time_24h),
-    )
-}
-
-pub(crate) fn table(
-    sessions: &[Session],
-    date: fn(&str) -> String,
-    time: fn(&str) -> String,
-) -> Table {
-    let mut table = Table::new();
-    table.set_header(vec![
-        "Date",
-        "Session",
-        "Platform",
-        "Weigh-in",
-        "Start",
-        "Weight classes",
-    ]);
-    for session in sessions {
-        table.add_row(vec![
-            date(&session.date),
-            session.session.to_string(),
-            session.platform.clone(),
-            time(&session.weigh_in_time),
-            time(&session.start_time),
-            session.weight_classes.join(", "),
-        ]);
-    }
-    table
+    let columns = [
+        column("date", "Date"),
+        column("session", "Session"),
+        column("platform", "Platform"),
+        column("weigh_in", "Weigh-in"),
+        column("start", "Start"),
+        column("weight_classes", "Weight classes"),
+    ];
+    let rows = sessions.iter().map(|session| {
+        [
+            Cell::date(&session.date),
+            Cell::number(session.session.into()),
+            Cell::text(&session.platform),
+            Cell::time(&session.weigh_in_time),
+            Cell::time(&session.start_time),
+            Cell::text(session.weight_classes.join(", ")),
+        ]
+    });
+    Report::single("sessions", Rows::new(columns, rows))
 }
 
 pub(crate) fn sessions(rows: Vec<ScheduleRow>) -> Vec<Session> {

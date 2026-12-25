@@ -1,4 +1,4 @@
-import { meetResultTitles } from './lib/meetReads';
+import { meetOfResultTitle, meetResultTitles } from './lib/meetReads';
 import { isListOf, isPairOf, isRecord, isString, isStringList, parsedAs, itemAt } from './lib/json';
 import { STANDARDS_MAX, readAll } from './lib/boundedRead';
 import { v } from 'convex/values';
@@ -10,7 +10,10 @@ import { internal } from './_generated/api';
 import { canadianLifters } from './lib/wchLifters';
 import { WCH_FEDERATION, WCH_ID_PREFIX } from './lib/wch';
 import { historyRows, latestMeetBests, readSummaries, type Mark, type Summary } from './lib/history';
-import { addBests, type Candidate, checkLeaderboardArgs, fromCompactRow, isAskedFederation, type LeaderboardRow, leaderboardRow, monthSlices, parseCompactRows, pruneBests, rankBests, toCompactRow, readCompactRow } from './lib/leaderboard';
+import { addBests, type Candidate, checkLeaderboardArgs, fromCompactRow, isAskedFederation, type LeaderboardRow, leaderboardRow, monthSlices, parseCompactRows, pruneBests, rankBests, type RankedFields, toCompactRow, readCompactRow } from './lib/leaderboard';
+import { askedGroup } from './lib/group';
+import { ALL_TIME, readGroup, readGroupMedals } from './lib/groupReads';
+import { type GroupLifter, type GroupYear, groupYears as yearsOfGroup, medalsByYear, topLifters } from './lib/groupStats';
 import { countedLifterOf, soleLifter } from './lib/lifterKeys';
 import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, rankAll, standardTables } from './lib/elite';
 import { byNameThenNewest, computeMeetResults } from './lib/meetData';
@@ -84,6 +87,8 @@ export const leaderboardPage = internalQuery({
 
 export type LeaderboardAnswer = { rows: LeaderboardRow[]; federations: string[] };
 
+export type GroupLeaderboardAnswer = { rows: string; federations: string[] };
+
 export const leaderboard = action({
   args: {
     from: v.string(),
@@ -95,32 +100,59 @@ export const leaderboard = action({
     federation: v.optional(v.string()),
     adaptive: v.optional(v.boolean()),
     limit: v.optional(v.number()),
+    club: v.optional(v.string()),
+    wso: v.optional(v.string()),
     pass: v.optional(v.string()),
   },
-  handler: async (ctx, { pass, ...args }): Promise<LeaderboardAnswer> => {
+  handler: async (ctx, { pass, ...args }): Promise<LeaderboardAnswer | GroupLeaderboardAnswer> => {
     checkPass('results:leaderboard', pass, await ctx.runQuery(internal.accessPass.passes, {}));
-    const { from, to, by, limit, filters } = checkLeaderboardArgs(args);
-    const slices = monthSlices(from, to);
+    const { from, to, by, limit, group, filters } = checkLeaderboardArgs(args);
     const best = new Map<string, Candidate>();
     const federations = new Set<string>();
-    const readSlice = async ([start, end]: (typeof slices)[number]) => {
+    const rank = (rows: readonly RankedFields[]) => {
+      for (const row of rows) federations.add(row.federation);
+      addBests(best, rows, by, filters);
+      pruneBests(best, limit);
+    };
+    const readSlice = async ([start, end]: [string, string]) => {
       let cursor: string | null = null;
       for (let pages = 0; pages < LEADERBOARD_MAX_PAGES; pages++) {
         const page: LeaderboardPage = await ctx.runQuery(internal.results.leaderboardPage, { start, end, cursor });
-        const rows = parseCompactRows(page.json);
-        for (const row of rows) federations.add(row.federation);
-        addBests(best, rows, by, filters);
-        pruneBests(best, limit);
+        rank(parseCompactRows(page.json));
         if (page.isDone) return;
         cursor = page.continueCursor;
       }
       throw apiError(500, `results from ${start} to ${end} did not finish within ${LEADERBOARD_MAX_PAGES} pages`);
     };
-    await mapLimited(slices, LEADERBOARD_CONCURRENCY, readSlice);
-    return {
-      rows: rankBests(best.values(), limit).map(leaderboardRow),
-      federations: [...federations].filter((federation) => federation.trim() !== '' && (isShownByDefault(federation) || isAskedFederation(filters, federation))).sort(compareBytes),
-    };
+    if (group === null) await mapLimited(monthSlices(from, to), LEADERBOARD_CONCURRENCY, readSlice);
+    else rank((await readGroup(ctx, group, { from, to })).results.map(({ row }) => row));
+    const rows = rankBests(best.values(), limit).map(leaderboardRow);
+    const shown = [...federations].filter((federation) => federation.trim() !== '' && (isShownByDefault(federation) || isAskedFederation(filters, federation))).sort(compareBytes);
+    return group === null ? { rows, federations: shown } : { rows: JSON.stringify(rows), federations: shown };
+  },
+});
+
+export type GroupYearsAnswer = { years: GroupYear[]; top_lifters: GroupLifter[] | null };
+
+export const groupYears = action({
+  args: {
+    club: v.optional(v.string()),
+    wso: v.optional(v.string()),
+    from: v.optional(v.string()),
+    to: v.optional(v.string()),
+    medals: v.optional(v.boolean()),
+    topLifters: v.optional(v.boolean()),
+    pass: v.optional(v.string()),
+  },
+  handler: async (ctx, { pass, medals, topLifters: withTopLifters, ...args }): Promise<GroupYearsAnswer> => {
+    checkPass('results:groupYears', pass, await ctx.runQuery(internal.accessPass.passes, {}));
+    const group = askedGroup(args);
+    if (group === null) throw apiError(400, 'club or wso is required');
+    requireIsoDate('from', args.from);
+    requireIsoDate('to', args.to);
+    const { members, results } = await readGroup(ctx, group, { from: args.from ?? ALL_TIME.from, to: args.to ?? ALL_TIME.to });
+    const won = medals === true ? medalsByYear(await readGroupMedals(ctx, members, results, pass)) : null;
+    return { years: yearsOfGroup(results, won), top_lifters: withTopLifters === true ? topLifters(results) : null };
   },
 });
 
@@ -323,7 +355,8 @@ export const groupMedals = premiumQuery('results:groupMedals', {
     const results = await resultRowsOfTitles(ctx, await titlesSpelledLike(ctx, meets), budget, meets);
     const roster: RosterEntry[] = [];
     if (needsRoster(results)) {
-      for (const meet of new Set(meets)) {
+      const entered = await Promise.all(meets.map((meet) => meetOfResultTitle(ctx, meet)));
+      for (const meet of new Set([...meets, ...entered.filter((meet) => meet !== null)])) {
         roster.push(
           ...(await rowsWithinBudget(budget, meets, (limit) =>
             ctx.db

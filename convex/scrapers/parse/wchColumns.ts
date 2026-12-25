@@ -26,7 +26,6 @@ export type Header = {
   names: 'firstLast' | 'lastFirst' | 'full';
   nameX: number;
   firstNameX?: number;
-  snatchRankX?: number;
   rankPositions: number[];
   beforeName?: number;
   category?: number;
@@ -45,7 +44,7 @@ export function pdfCells(run: { text: string; x: number; end: number }): TableCe
   const text = run.text.trim();
   if (!text) return [];
   const parts = HEADER_PARTS.test(text) ? COLUMN_PARTS : JOINED_MISSES.test(text) || ATTEMPT_AND_BLANK.test(text) ? /\S+/g : null;
-  if (!parts) return [{ text, x: run.x }];
+  if (!parts) return [{ text, x: run.x, end: run.end }];
   return [...text.matchAll(parts)].map((part) => ({ text: part[0], x: run.x + ((run.end - run.x) * part.index) / text.length }));
 }
 
@@ -132,10 +131,7 @@ export function headerAt(lines: readonly TableLine[], index: number): Header | n
   if (!total) return null;
   const columns = labels.length ? liftColumns(labels, total) : summaryColumns(context, total);
   if (columns.length === 0) return null;
-  const snatch = columns.find((column) => column.field === 'snatchBest');
-  const cj = columns.find((column) => column.field === 'cj1');
   const rankPositions = candidates.filter((cell) => cell.x > (columns[0]?.x ?? total.x) && cell.x < total.x && /^(?:rank|rang|rg\.?|g|#)$/i.test(cell.text)).map((cell) => cell.x);
-  const snatchRankX = snatch && cj && rankPositions.find((x) => x > snatch.x && x < cj.x);
   const nameX = Math.min(last.x, first?.x ?? last.x);
   const beforeName = [...line].reverse().find((cell) => cell.x < nameX && /^(?:sort|tirage|draw|lot|tas|# fed\.)$/i.test(cell.text))?.x;
   const label = (pattern: RegExp) => candidates.find((cell) => cell.x < (columns[0]?.x ?? total.x) && pattern.test(cell.text));
@@ -155,7 +151,6 @@ export function headerAt(lines: readonly TableLine[], index: number): Header | n
     names: first ? (first.x < last.x ? 'firstLast' : 'lastFirst') : 'full',
     nameX,
     firstNameX: first?.x,
-    snatchRankX,
     rankPositions,
     beforeName,
     category,
@@ -201,16 +196,6 @@ export function belongsToNeighbour(line: TableLine, header: Header, cell: TableC
   return neighbours.some((x) => x !== undefined && x !== column && Math.abs(x - cell.x) <= distance && nearestCell(line, x, tolerance) === cell);
 }
 
-export function snatchRank(line: TableLine, header: Header, tolerance: number): number | null {
-  const x = header.snatchRankX;
-  if (x === undefined) return null;
-  const rank = nearestCell(line, x, tolerance);
-  if (!rank || !/^(?:\(\d+\)|\d+)$/.test(rank.text)) return null;
-  const gap = Math.abs(rank.x - x);
-  if (header.columns.some((column) => Math.abs(column.x - rank.x) <= gap)) return null;
-  return Number(rank.text.replace(/[()]/g, ''));
-}
-
 export function alignedHeader(line: TableLine, header: Header, tolerance: number): Header {
   if (!tolerance || header.body === undefined) return header;
   if (header.columns.length === 7 && !header.rankPositions.length) {
@@ -245,7 +230,6 @@ export function alignedHeader(line: TableLine, header: Header, tolerance: number
     province: header.province !== undefined && header.province === header.team ? header.born : undefined,
     born: birth.x,
     rankPositions: header.rankPositions.map((x) => x + shift),
-    snatchRankX: header.snatchRankX === undefined ? undefined : header.snatchRankX + shift,
     columns: header.columns.map((column) => ({ ...column, x: column.x + shift })),
   };
 }

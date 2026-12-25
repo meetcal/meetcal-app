@@ -1,6 +1,5 @@
-use unicode_normalization::UnicodeNormalization;
-
 use crate::types::lifting_results::{LiftingResults, PrMarks};
+use crate::utils::weight_class::WeightClass;
 
 pub(crate) const SINCLAIR_MEN: (f64, f64) = (0.722_762_521, 193.609);
 pub(crate) const SINCLAIR_WOMEN: (f64, f64) = (0.787_004_341, 153.757);
@@ -43,7 +42,7 @@ impl Gender {
 pub struct Division {
     pub gender: Option<Gender>,
     pub category: Option<String>,
-    pub(crate) weight_class: Option<String>,
+    pub(crate) weight_class: Option<WeightClass>,
 }
 
 impl Division {
@@ -52,7 +51,10 @@ impl Division {
         Division {
             gender: gender(&lower),
             category: category(&lower),
-            weight_class: division.split_whitespace().last().and_then(weight_class),
+            weight_class: division
+                .split_whitespace()
+                .last()
+                .and_then(WeightClass::parse),
         }
     }
 }
@@ -108,28 +110,6 @@ fn category(lower: &str) -> Option<String> {
         }
     }
     None
-}
-
-pub(crate) fn weight_class(value: &str) -> Option<String> {
-    let trimmed = value.trim();
-    let number = ["kg", "KG", "Kg"]
-        .into_iter()
-        .find_map(|unit| trimmed.strip_suffix(unit))
-        .unwrap_or(trimmed)
-        .trim();
-    let (open, digits) = match (number.strip_prefix('+'), number.strip_suffix('+')) {
-        (Some(rest), _) | (None, Some(rest)) => (true, rest),
-        (None, None) => (false, number),
-    };
-    let is_class = digits.starts_with(|character: char| character.is_ascii_digit())
-        && digits
-            .chars()
-            .all(|character| character.is_ascii_digit() || character == '.');
-    match (is_class, open) {
-        (true, true) => Some(format!("{digits}+")),
-        (true, false) => Some(digits.to_string()),
-        (false, _) => None,
-    }
 }
 
 pub(crate) const PLAUSIBLE_BODY_WEIGHT: std::ops::RangeInclusive<f64> = 15.0..=250.0;
@@ -244,10 +224,6 @@ pub(crate) fn valid_lift(row: &LiftingResults, lift: Lift) -> Option<f64> {
     (best > 0.0 && plausible(row)).then_some(best)
 }
 
-pub(crate) fn points(value: Option<f64>) -> String {
-    value.map(|value| format!("{value:.2}")).unwrap_or_default()
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Lift {
     Snatch,
@@ -354,30 +330,6 @@ impl PrFlags {
     }
 }
 
-pub(crate) fn pr_flags(rows: &[&LiftingResults]) -> Vec<PrFlags> {
-    let mut best = (0.0f64, 0.0f64, 0.0f64);
-    let mut seen = false;
-    rows.iter()
-        .map(|row| {
-            if !plausible(row) {
-                return PrFlags::default();
-            }
-            let flags = PrFlags {
-                snatch: seen && row.snatch_best > best.0,
-                cj: seen && row.cj_best > best.1,
-                total: seen && row.total > best.2,
-            };
-            best = (
-                best.0.max(row.snatch_best),
-                best.1.max(row.cj_best),
-                best.2.max(row.total),
-            );
-            seen = true;
-            flags
-        })
-        .collect()
-}
-
 fn oldest_first(a: &LiftingResults, b: &LiftingResults) -> std::cmp::Ordering {
     a.date.cmp(&b.date).then_with(|| a.meet.cmp(&b.meet))
 }
@@ -400,80 +352,6 @@ pub(crate) fn pr_flags_at(prs: &PrMarks, index: usize) -> PrFlags {
         cj: prs.set.cj.contains(&index),
         total: prs.set.total.contains(&index),
     }
-}
-
-pub(crate) fn fold(value: &str) -> String {
-    if value.is_ascii() {
-        let mut folded = String::with_capacity(value.len());
-        for word in value.split_whitespace() {
-            if !folded.is_empty() {
-                folded.push(' ');
-            }
-            folded.extend(word.chars().map(|character| character.to_ascii_lowercase()));
-        }
-        return folded;
-    }
-    value
-        .nfc()
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
-}
-
-pub(crate) fn folded_words(value: &str) -> String {
-    fold(value)
-        .chars()
-        .map(|character| {
-            if character.is_alphanumeric() {
-                character
-            } else {
-                ' '
-            }
-        })
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-pub(crate) fn number(value: f64) -> String {
-    if value == 0.0 {
-        return "0".to_string();
-    }
-    if value.fract() == 0.0 {
-        format!("{value:.0}")
-    } else {
-        format!("{value:.2}")
-            .trim_end_matches('0')
-            .trim_end_matches('.')
-            .to_string()
-    }
-}
-
-pub(crate) fn percentage(part: usize, whole: usize) -> f64 {
-    if whole == 0 {
-        0.0
-    } else {
-        part as f64 / whole as f64 * 100.0
-    }
-}
-
-pub(crate) fn percent(value: Option<f64>) -> String {
-    value
-        .map(|value| format!("{value:.1}%"))
-        .unwrap_or_else(|| "N/A".into())
-}
-
-pub(crate) fn signed_kg(value: Option<f64>) -> String {
-    value
-        .map(|value| {
-            let rounded = (value * 100.0).round() / 100.0;
-            let sign = if rounded > 0.0 { "+" } else { "" };
-            format!("{sign}{}kg", number(rounded))
-        })
-        .unwrap_or_else(|| "N/A".into())
 }
 
 #[cfg(test)]
@@ -508,8 +386,6 @@ pub(crate) mod tests {
             cj_best: cb,
             total: if sb > 0.0 && cb > 0.0 { sb + cb } else { 0.0 },
             adaptive: false,
-            lifter_id: None,
-            sole_lifter_id: None,
         }
     }
 
@@ -518,11 +394,11 @@ pub(crate) mod tests {
         let open = Division::parse("Open Men's 89kg");
         assert_eq!(open.gender, Some(Gender::Men));
         assert_eq!(open.category.as_deref(), Some("Senior"));
-        assert_eq!(open.weight_class.as_deref(), Some("89"));
+        assert_eq!(open.weight_class, Some(WeightClass::up_to(89.0)));
         let masters = Division::parse("Women's Masters (40-44) +87kg");
         assert_eq!(masters.gender, Some(Gender::Women));
         assert_eq!(masters.category.as_deref(), Some("Masters 40"));
-        assert_eq!(masters.weight_class.as_deref(), Some("87+"));
+        assert_eq!(masters.weight_class, Some(WeightClass::over(87.0)));
         assert_eq!(
             Division::parse("Men's 16-17 Age Group 81kg")
                 .category
@@ -545,33 +421,6 @@ pub(crate) mod tests {
             Division::parse("Junior Women's 64kg").category.as_deref(),
             Some("Junior")
         );
-        assert_eq!(weight_class("110+kg").as_deref(), Some("110+"));
-        assert_eq!(weight_class("+110kg").as_deref(), Some("110+"));
-        assert_eq!(weight_class("Open"), None);
-    }
-
-    #[test]
-    fn weight_classes_parse_as_the_website_reads_them() {
-        for (raw, class) in [
-            ("69", Some("69")),
-            ("86+", Some("86+")),
-            ("+86", Some("86+")),
-            ("110+", Some("110+")),
-            ("+110", Some("110+")),
-            ("71kg", Some("71")),
-            ("+86kg", Some("86+")),
-            ("86+kg", Some("86+")),
-            ("+110KG", Some("110+")),
-            ("45Kg", Some("45")),
-            (" 63 ", Some("63")),
-            ("+110+", None),
-            (".5", None),
-            ("69kgkg", None),
-            ("", None),
-            ("Open", None),
-        ] {
-            assert_eq!(weight_class(raw).as_deref(), class, "{raw:?}");
-        }
     }
 
     #[test]
@@ -724,53 +573,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn prs_are_lifts_beating_everything_before() {
-        let first = row(
-            "A",
-            "2026-01-01",
-            "M1",
-            "Open Men's 89kg",
-            88.0,
-            [100.0, 0.0, 0.0],
-            [130.0, 0.0, 0.0],
-        );
-        let second = row(
-            "A",
-            "2026-02-01",
-            "M2",
-            "Open Men's 89kg",
-            88.0,
-            [105.0, 0.0, 0.0],
-            [125.0, 0.0, 0.0],
-        );
-        let third = row(
-            "A",
-            "2026-03-01",
-            "M3",
-            "Open Men's 89kg",
-            88.0,
-            [101.0, 0.0, 0.0],
-            [131.0, 0.0, 0.0],
-        );
-        let flags = pr_flags(&[&first, &second, &third]);
-        assert_eq!(flags[0], PrFlags::default());
-        assert_eq!(
-            flags[1],
-            PrFlags {
-                snatch: true,
-                cj: false,
-                total: false
-            }
-        );
-        assert_eq!(
-            flags[2],
-            PrFlags {
-                snatch: false,
-                cj: true,
-                total: true
-            }
-        );
-        assert_eq!(flags[2].marks(), "CJ T");
+    fn pr_marks_name_the_lifts_in_order() {
+        let flags = PrFlags {
+            snatch: false,
+            cj: true,
+            total: true,
+        };
+        assert_eq!(flags.marks(), "CJ T");
+        assert_eq!(PrFlags::default().marks(), "");
     }
 
     pub(crate) fn raw_row(snatch: [f64; 3], cj: [f64; 3]) -> LiftingResults {
@@ -819,33 +629,6 @@ pub(crate) mod tests {
             Some(100.0)
         );
     }
-
-    #[test]
-    fn a_typo_is_no_pr_and_does_not_block_later_prs() {
-        let first = raw_row([60.0, 63.0, 65.0], [85.0, 90.0, 95.0]);
-        let typo = raw_row([-63.0, 633.0, 65.0], [85.0, 90.0, -95.0]);
-        let real = raw_row([66.0, 68.0, 70.0], [90.0, 95.0, 98.0]);
-        let flags = pr_flags(&[&first, &typo, &real]);
-        assert_eq!(flags[1], PrFlags::default());
-        assert!(flags[2].snatch && flags[2].cj && flags[2].total);
-    }
-
-    #[test]
-    fn fold_composes_accents_like_the_server() {
-        assert_eq!(fold("Jose\u{301}  Garci\u{301}a"), fold("JOSÉ García"));
-        assert_eq!(fold(" Jane   Doe "), "jane doe");
-        assert_eq!(fold("\tJANE\x0bDoe\r\n"), "jane doe");
-        assert_eq!(fold(""), "");
-        assert_eq!(fold("ΣΟΦΙΑ  Παπαδοπουλος"), "σοφια παπαδοπουλος");
-    }
-
-    #[test]
-    fn numbers_format_compactly() {
-        assert_eq!(number(215.0), "215");
-        assert_eq!(number(88.35), "88.35");
-        assert_eq!(signed_kg(Some(4.5)), "+4.5kg");
-        assert_eq!(percent(None), "N/A");
-    }
 }
 
 #[cfg(test)]
@@ -862,30 +645,6 @@ mod properties {
         #![proptest_config(fuzz_config())]
 
         #[test]
-        fn a_folded_name_folds_to_itself_with_single_spaces(name in ".{0,24}") {
-            let folded = fold(&name);
-            prop_assert_eq!(fold(&folded), folded.clone());
-            prop_assert_eq!(folded.trim(), folded.as_str());
-            prop_assert!(!folded.contains("  "));
-            let words = folded_words(&name);
-            prop_assert_eq!(folded_words(&words), words);
-        }
-
-        #[test]
-        fn names_differing_only_in_case_and_spacing_fold_alike(
-            words in prop::collection::vec("[A-Za-zÀ-ÖØ-Þà-öø-þ'-]{1,8}", 1..4),
-            spaces in prop::collection::vec("[ \t\n]{1,3}", 0..5),
-        ) {
-            let plain = words.join(" ");
-            let mut spaced = spaces.first().cloned().unwrap_or_default();
-            for (index, word) in words.iter().enumerate() {
-                spaced.push_str(&word.to_uppercase());
-                spaced.push_str(spaces.get(index + 1).map_or(" ", String::as_str));
-            }
-            prop_assert_eq!(fold(&spaced), fold(&plain));
-        }
-
-        #[test]
         fn a_gender_reads_back_from_its_label(gender in gender()) {
             prop_assert_eq!(Gender::parse(gender.label()), Some(gender));
             prop_assert_eq!(Gender::parse(&format!("  {}  ", gender.label().to_uppercase())), Some(gender));
@@ -895,7 +654,7 @@ mod properties {
         fn any_division_parses_without_failing(division in ".{0,40}") {
             let parsed = Division::parse(&division);
             if let Some(class) = parsed.weight_class {
-                prop_assert_eq!(weight_class(&class), Some(class));
+                prop_assert_eq!(WeightClass::parse(&class.to_string()), Some(class));
             }
         }
 
@@ -917,29 +676,7 @@ mod properties {
             let parsed = Division::parse(&format!("{} {label} {class}{plus}kg", age.0));
             prop_assert_eq!(parsed.gender, Some(gender));
             prop_assert_eq!(parsed.category.as_deref(), Some(age.1));
-            prop_assert_eq!(parsed.weight_class, Some(format!("{class}{plus}")));
-        }
-
-        #[test]
-        fn a_number_shows_its_value_to_two_places_without_trailing_zeros(value in -1e6_f64..1e6) {
-            let shown = number(value);
-            prop_assert_ne!(shown.as_str(), "-0");
-            prop_assert!(!shown.ends_with('.'));
-            if shown.contains('.') {
-                prop_assert!(!shown.ends_with('0'), "{}", shown);
-            }
-            let read: f64 = shown.parse().unwrap();
-            prop_assert!((read - value).abs() <= 0.005 + 1e-9, "{value} shown as {shown}");
-            prop_assert_eq!(crate::utils::output::value(&shown).as_f64(), Some(read));
-        }
-
-        #[test]
-        fn signed_kilograms_carry_a_plus_only_above_zero(value in -1e4_f64..1e4) {
-            let shown = signed_kg(Some(value));
-            let rounded = (value * 100.0).round() / 100.0;
-            prop_assert_eq!(shown.starts_with('+'), rounded > 0.0, "{}", shown);
-            prop_assert!(shown.ends_with("kg"));
-            prop_assert!(!shown.starts_with("-0kg"));
+            prop_assert_eq!(parsed.weight_class.map(|class| class.to_string()), Some(format!("{class}{plus}")));
         }
 
         #[test]

@@ -174,9 +174,6 @@ export function readStatsViewItems(items: readonly unknown[]): { rows: StatsRow[
     const counts: unknown = first[1];
     if (isListOf(isStatsRow)(rest) && isClubCounts(counts)) return { rows: rest, club_counts: counts };
   }
-  if (items.length === 1 && isRecord(first) && isListOf(isStatsRow)(first.rows) && isClubCounts(first.club_counts)) {
-    return { rows: first.rows, club_counts: first.club_counts };
-  }
   throw new Error('malformed stats view');
 }
 

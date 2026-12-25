@@ -6,20 +6,13 @@ import type { Doc } from '../_generated/dataModel';
 import { federationOfRow } from '../lib/federations';
 import { disambiguatedMeetName, MAX_DISAMBIGUATED_NAMES, oldestMeet, type ZoneFormatters } from '../lib/meetData';
 import { sameEditionDates } from '../lib/dates';
+import { meetOfResultTitle } from '../lib/meetReads';
 import { isAnotherEvent, matchNearest, meetStatusAt, nextMeetStatus, type DatedEvent, type ListedEvent, type MeetStatus } from '../lib/meetStatus';
 import { normalizeName } from '../lib/names';
 import { isMeetTimeZone } from '../lib/validation';
 import { knownVenuePart } from '../lib/venue';
 import { type WriteHint, recordWrite } from './hints';
 import { type UpsertOutcome } from './shared';
-
-async function linkedMeetOfTitle(ctx: MutationCtx, title: string): Promise<string | null> {
-  const link = await ctx.db
-    .query('meet_result_titles')
-    .withIndex('by_title', (q) => q.eq('title', title))
-    .first();
-  return link?.meet ?? null;
-}
 
 async function ownEventData(ctx: MutationCtx, meet: string): Promise<string[]> {
   const [roster, schedule, savedSessions] = await Promise.all([
@@ -75,7 +68,7 @@ export const setMeetResultTitles = internalMutation({
     if (!meetRow) throw new Error(`no meet named ${JSON.stringify(meet)}`);
     const wanted = [...new Set(titles.map((title) => title.trim()))];
     if (wanted.some((title) => title === '' || title === meet)) throw new Error("a results title must be non-empty and not the meet's own name");
-    const parent = wanted.length > 0 ? await linkedMeetOfTitle(ctx, meet) : null;
+    const parent = wanted.length > 0 ? await meetOfResultTitle(ctx, meet) : null;
     if (parent !== null) throw new Error(`${JSON.stringify(meet)} is a results title of ${JSON.stringify(parent)}, so it cannot have results titles of its own`);
     for (const title of wanted) await refuseUnlinkableTitle(ctx, meet, title);
     const existing = await readAll(

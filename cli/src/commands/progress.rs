@@ -2,16 +2,16 @@ use std::collections::HashSet;
 
 use anyhow::Result;
 use clap::Parser;
-use comfy_table::Table;
 
 use crate::types::lifting_results::LiftingResults;
 use crate::types::lifting_results::PrMarks;
 use crate::utils::athletes::{LifterPick, history};
-use crate::utils::format::{display_body_weight, us_date};
-use crate::utils::output::{self, Report};
+use crate::utils::cell::Cell;
+use crate::utils::folding::fold;
+use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::stats::{
-    Lift, QPOINTS_LABEL, SINCLAIR_LABEL, attempt_habits, bombed_out, chronological_indexes, fold,
-    number, percent, points, pr_flags_at, row_qpoints, row_sinclair, signed_kg, valid_total,
+    Lift, QPOINTS_LABEL, SINCLAIR_LABEL, attempt_habits, bombed_out, chronological_indexes,
+    pr_flags_at, row_qpoints, row_sinclair, valid_total,
 };
 
 #[derive(Parser)]
@@ -63,62 +63,42 @@ pub(crate) fn report(
         .collect();
     let rows: Vec<&LiftingResults> = shown.iter().map(|(row, _)| *row).collect();
 
-    let header = vec![
-        "Date",
-        "Meet",
-        "Division",
-        "BW",
-        "Snatch",
-        "C&J",
-        "Total",
-        SINCLAIR_LABEL,
-        QPOINTS_LABEL,
-        "PRs",
+    let columns = [
+        column("date", "Date"),
+        column("meet", "Meet"),
+        column("division", "Division"),
+        column("bw", "BW"),
+        column("snatch", "Snatch"),
+        column("cj", "C&J"),
+        column("total", "Total"),
+        column("sinclair", SINCLAIR_LABEL),
+        column("q_points", QPOINTS_LABEL),
+        column("prs", "PRs"),
     ];
-    let mut results = Table::new();
-    results.set_header(header.clone());
-    let mut results_data = Table::new();
-    results_data.set_header(header);
-    for (row, flags) in &shown {
-        let cells = vec![
-            row.meet.clone(),
-            row.age.clone(),
-            display_body_weight(row.body_weight),
-            number(row.snatch_best),
-            number(row.cj_best),
-            number(row.total),
-            points(row_sinclair(row)),
-            points(row_qpoints(row)),
-            flags.marks(),
-        ];
-        results.add_row([vec![us_date(&row.date)], cells.clone()].concat());
-        results_data.add_row([vec![row.date.clone()], cells].concat());
-    }
+    let results = shown.iter().map(|(row, flags)| {
+        [
+            Cell::date(&row.date),
+            Cell::text(&row.meet),
+            Cell::text(&row.age),
+            Cell::body_weight(row.body_weight),
+            Cell::number(row.snatch_best),
+            Cell::number(row.cj_best),
+            Cell::number(row.total),
+            Cell::points(row_sinclair(row)),
+            Cell::points(row_qpoints(row)),
+            Cell::text(flags.marks()),
+        ]
+    });
 
-    let (mut trend, mut trend_data) = trend(&rows);
-    let mut attempts = attempts(&rows);
-    if rows.is_empty() {
-        for table in [&mut trend, &mut trend_data, &mut attempts] {
-            *table = header_only(table);
-        }
-    }
     Report::new()
         .titled(format!("PROGRESSION — {name}"))
-        .table_with_data("results", results, results_data)
-        .headed_with_data("trend", "TREND", trend, trend_data)
-        .headed("attempts", "ATTEMPT HABITS", attempts)
+        .table("results", Rows::new(columns, results))
+        .headed("trend", "TREND", trend(&rows))
+        .headed("attempts", "ATTEMPT HABITS", attempts(&rows))
         .when_empty(format!("No results for {name} in that range."))
 }
 
-fn header_only(table: &Table) -> Table {
-    let mut empty = Table::new();
-    if let Some(header) = table.header() {
-        empty.set_header(header.cell_iter().map(|cell| cell.content()));
-    }
-    empty
-}
-
-fn trend(rows: &[&LiftingResults]) -> (Table, Table) {
+fn trend(rows: &[&LiftingResults]) -> Rows {
     let totals: Vec<&&LiftingResults> = rows
         .iter()
         .filter(|row| valid_total(row).is_some())
@@ -147,73 +127,63 @@ fn trend(rows: &[&LiftingResults]) -> (Table, Table) {
         .map(|row| (fold(&row.meet), row.date.as_str()))
         .collect();
 
-    let header = vec![
-        "Meets",
-        "First Meet",
-        "Latest Total",
-        "Best Total",
-        "Best Total Date",
-        "Best Sinclair",
-        "Best Q-points",
-        "First-to-Latest Total",
-        "Bomb-outs",
+    let total = |row: Option<&&LiftingResults>| Cell::optional(row.map(|row| row.total));
+    let date = |row: Option<&&LiftingResults>| Cell::date(row.map_or("", |row| &row.date));
+    let columns = [
+        column("meets", "Meets"),
+        column("first_meet", "First Meet"),
+        column("latest_total", "Latest Total"),
+        column("best_total", "Best Total"),
+        column("best_total_date", "Best Total Date"),
+        column("best_sinclair", "Best Sinclair"),
+        column("best_q_points", "Best Q-points"),
+        column("first_to_latest_total", "First-to-Latest Total"),
+        column("bomb_outs", "Bomb-outs"),
     ];
-    let first_date = rows.first().map(|row| row.date.clone()).unwrap_or_default();
-    let best_date = best.map(|row| row.date.clone()).unwrap_or_default();
-    let cells = |first_date: String, best_date: String, bombs: String| {
-        vec![
-            meets.len().to_string(),
-            first_date,
-            totals
-                .last()
-                .map(|row| number(row.total))
-                .unwrap_or_default(),
-            best.map(|row| number(row.total)).unwrap_or_default(),
-            best_date,
-            points(best_sinclair.map(|(score, _)| score)),
-            points(best_qpoints),
-            signed_kg(change),
-            bombs,
+    let row = rows.first().map(|first| {
+        [
+            Cell::count(meets.len()),
+            date(Some(first)),
+            total(totals.last().copied()),
+            total(best.copied()),
+            date(best.copied()),
+            Cell::points(best_sinclair.map(|(score, _)| score)),
+            Cell::points(best_qpoints),
+            Cell::kilograms_changed(change),
+            Cell::count(bombs).shown_as(format!("{bombs} of {}", rows.len())),
         ]
-    };
-
-    let mut table = Table::new();
-    table.set_header(header.clone());
-    table.add_row(cells(
-        us_date(&first_date),
-        us_date(&best_date),
-        format!("{bombs} of {}", rows.len()),
-    ));
-    let mut data = Table::new();
-    data.set_header(header);
-    data.add_row(cells(first_date, best_date, bombs.to_string()));
-    (table, data)
+    });
+    Rows::new(columns, row)
 }
 
-pub(crate) fn attempts(rows: &[&LiftingResults]) -> Table {
-    let mut table = Table::new();
-    table.set_header(vec![
-        "Lift",
-        "1st Make Rate",
-        "2nd Make Rate",
-        "3rd Make Rate",
-        "Avg Jump 1st-2nd",
-        "Avg Jump 2nd-3rd",
-        "Opener % of Best",
-    ]);
-    for lift in [Lift::Snatch, Lift::CleanAndJerk] {
-        let habits = attempt_habits(rows, lift);
-        table.add_row(vec![
-            lift.label().to_string(),
-            percent(habits.make_rate(0)),
-            percent(habits.make_rate(1)),
-            percent(habits.make_rate(2)),
-            signed_kg(habits.jump_1_2),
-            signed_kg(habits.jump_2_3),
-            percent(habits.opener_share),
-        ]);
-    }
-    table
+pub(crate) fn attempts(rows: &[&LiftingResults]) -> Rows {
+    let columns = [
+        column("lift", "Lift"),
+        column("1st_make_rate", "1st Make Rate"),
+        column("2nd_make_rate", "2nd Make Rate"),
+        column("3rd_make_rate", "3rd Make Rate"),
+        column("avg_jump_1st_2nd", "Avg Jump 1st-2nd"),
+        column("avg_jump_2nd_3rd", "Avg Jump 2nd-3rd"),
+        column("opener_of_best", "Opener % of Best"),
+    ];
+    let lifts: &[Lift] = if rows.is_empty() {
+        &[]
+    } else {
+        &[Lift::Snatch, Lift::CleanAndJerk]
+    };
+    let habits = lifts.iter().map(|lift| {
+        let habits = attempt_habits(rows, *lift);
+        [
+            Cell::text(lift.label()),
+            Cell::percent(habits.make_rate(0)),
+            Cell::percent(habits.make_rate(1)),
+            Cell::percent(habits.make_rate(2)),
+            Cell::kilograms_changed(habits.jump_1_2),
+            Cell::kilograms_changed(habits.jump_2_3),
+            Cell::percent(habits.opener_share),
+        ]
+    });
+    Rows::new(columns, habits)
 }
 
 #[cfg(test)]
