@@ -11,18 +11,37 @@ import {
   readPendingHistory,
   writePendingHistory,
 } from "@/lib/database/history-download-state";
-import { clearStorage, storedItems } from "@/test-support/stored";
+import { clearStorage, storedItems, whileFirstReads } from "@/test-support/stored";
+
+const MEETS = ["Meet A", "Meet B"] as [MeetName, MeetName];
+
+describe("history state saved for two meets at once", () => {
+  beforeEach(clearStorage);
+
+  it("keeps both unfinished downloads", async () => {
+    await whileFirstReads(
+      () => writePendingHistory(MEETS[0], { names: ["Athlete A"], since: Date.now() }),
+      () => addPendingHistoryNames(MEETS[1], ["Athlete B"]),
+    );
+    expect(Object.keys(await readPendingHistory())).toEqual(MEETS);
+  });
+
+  it("keeps both sync times", async () => {
+    await whileFirstReads(() => markHistorySynced(MEETS[0]), () => markHistorySynced(MEETS[1]));
+    expect(Object.keys(await readHistorySyncedAt())).toEqual(MEETS);
+  });
+});
 
 describe("history state that cannot be read for a moment", () => {
-  const FIRST = "Meet A" as MeetName;
-  const SECOND = "Meet B" as MeetName;
+  const [FIRST, SECOND] = MEETS;
+  const disk = new Error("disk");
 
   beforeEach(async () => {
     clearStorage();
     jest.spyOn(console, "warn").mockImplementation(() => {});
     await writePendingHistory(FIRST, { names: ["Athlete A"], since: Date.now() });
     await markHistorySynced(FIRST);
-    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error("disk"));
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(disk);
   });
 
   afterEach(() => {
@@ -36,6 +55,7 @@ describe("history state that cannot be read for a moment", () => {
   ])("is kept, and %s says it was not saved", async (_, save) => {
     const before = { ...storedItems() };
     await expect(save()).resolves.toBe(false);
+    expect(jest.mocked(console.warn).mock.lastCall?.[1]).toBe(disk);
     expect(storedItems()).toEqual(before);
     await expect(readPendingHistory()).resolves.toHaveProperty([FIRST]);
   });
