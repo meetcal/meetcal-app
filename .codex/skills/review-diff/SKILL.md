@@ -21,6 +21,21 @@ You review one change and report; you do not fix, commit, push, merge or spawn s
 - **Twins.** For each row of the source map, search for the same rule already written under another name, as AGENTS.md's [One Source Across Surfaces](../../../AGENTS.md#one-source-across-surfaces) describes, in the Rust website and CLI and the Swift intents too. A twin the change should have generalized is a finding.
 - **Tests.** Each changed behavior has a test that would fail without the change, asserting results and stored state, not implementation details.
 
+## Trace Every Change
+
+The bugs reviews miss sit in paths the author never ran. Go through the diff hunk by hunk and answer each question that applies, by reading the code it leads to. An answer you cannot give from the code is a test to run.
+
+| The diff adds or changes | Ask |
+| --- | --- |
+| An `await`, a write, a request | When it rejects, which later steps in the same `try`, loop or function never run, and who needed them? What do the screen, memory and storage each hold afterwards, and does the next identical run repair it? When it finishes last, what does it overwrite? |
+| A `catch`, a default, a fallback | Follow the value to the screen or the write that uses it. Can the reader tell it from a real answer? Can it be saved over a good one? |
+| A comparison, a `Set` or `Map` key, a lookup by name, a dedupe, a delete | Name two different things that match, and one thing that does not match itself. For lifters: namesakes. For meets: the same event in another year. |
+| An order, "latest", "most recent" | Ordered by which field? Insertion order is not date order; rows are deleted and inserted again. |
+| A limit, a page, a loop, a `Promise.all` | Work out the largest real input (a national meet has 1,500 entrants) and compare it with Convex's limits per function: 1,000 operations at once, 4,096 index ranges, 32,000 documents read. What is dropped after the limit, and does an item that always fails block the ones behind it? |
+| A key, a format, a normalizer, a rule behind stored data | What is already stored under the old one, on phones and in Convex? Who reads it on the first run after the update? |
+| A table, a stored key, a flag, a field | `rg` every reader and writer of the thing it joins or replaces, on all four surfaces, and say which ones the diff left out. Read the module's other exports: a sibling often lists the cases this one misses. |
+| A guard, check or comparison taken out or moved | What did the old one catch that nothing catches now? |
+
 ## Report
 
 List only findings you confirmed by reading the code or running a focused test, most severe first. Give each one the file and line, what goes wrong, the input or state that triggers it, and the fix you would make. Then list what you checked and found sound, so the author knows the review's reach. Write "No findings" when nothing survived confirmation.
