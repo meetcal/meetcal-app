@@ -1,4 +1,4 @@
-import { computeStatsRows } from '../convex/lib/clubStats';
+import { computeStats } from '../convex/lib/clubStats';
 import { recordWrite, setMeetResultTitles, setMeetStatus, upsertMeets } from '../convex/ingest';
 import { byMeet } from '../convex/results';
 import { attendance, attendanceRows } from '../convex/meets';
@@ -57,7 +57,7 @@ describe('results titles of a meet (#362)', () => {
     const after = JSON.parse((await handlerOf<{ meet: string }, { json: string }>(byMeet)(store.ctx, { meet: NATIONALS })).json) as { name: string }[];
     expect(after.map((row) => row.name).sort()).toEqual(['Ann Senior', 'Bo Junior', 'Cy Youth']);
 
-    const stats = await computeStatsRows(store.ctx as never, NATIONALS);
+    const stats = (await computeStats(store.ctx as never, NATIONALS)).rows;
     expect(stats.map((row) => [row.name, row.club, row.total]).sort()).toEqual([
       ['Ann Senior', 'Club A', 200],
       ['Bo Junior', 'Club A', 180],
@@ -181,7 +181,7 @@ describe('a combined meet whose results title is a meet of its own (#608)', () =
     });
     expect(await resultsOf(store, COMBINED)).toEqual([`${UNIVERSITY}|Bo Student`, `${MASTERS}|Ann Master`, `${MASTERS}|Ann Too`]);
     expect(await resultsOf(store, MASTERS)).toEqual([`${MASTERS}|Ann Master`, `${MASTERS}|Ann Too`]);
-    const stats = await computeStatsRows(store.ctx as never, COMBINED);
+    const stats = (await computeStats(store.ctx as never, COMBINED)).rows;
     expect(stats.map((row) => [row.name, row.total]).sort()).toEqual([
       ['Ann Master', 160],
       ['Bo Student', 170],

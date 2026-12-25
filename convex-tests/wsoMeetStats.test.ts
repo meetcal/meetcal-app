@@ -1,4 +1,4 @@
-import { computeStatsRowsOfWso, registeredWithWso, statsViewItems, type StatsRow, wsoStats } from '../convex/lib/clubStats';
+import { computeStats, registeredWithWso, statsViewItems, type StatsRow, wsoStats } from '../convex/lib/clubStats';
 import { meetKey } from '../convex/lib/viewKeys';
 import { jsonChunks, writeView } from '../convex/lib/views';
 import { wsoMeetStats } from '../convex/reference';
@@ -61,7 +61,7 @@ describe("a WSO's meet stats", () => {
 
   it("count the WSO's registered athletes, and its medals, PRs and make rates as a club's are counted", async () => {
     const ctx = indexedCtx({ athletes: ROSTER, lifting_results: RESULTS });
-    const rows = await computeStatsRowsOfWso(ctx, 'Open', 'Carolina');
+    const rows = (await computeStats(ctx, 'Open', (entry) => registeredWithWso(entry, 'Carolina'))).rows;
     expect(rows.map((row) => row.name).sort()).toEqual(['Ann', 'Bea']);
 
     const stats = wsoStats(rows, ROSTER as never, 'Carolina');

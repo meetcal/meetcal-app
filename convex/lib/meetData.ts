@@ -13,6 +13,7 @@ import { accumulateBests, bestsSince, namedBests, toApiLiftingResult, ZERO_BESTS
 import { compareBytes, compareCollated } from './sort';
 import { liftersAtRows } from './startList';
 import { isMeetTimeZone } from './validation';
+import { knownVenuePart } from './venue';
 import { HIDDEN_FEDERATIONS, isShownByDefault } from './federations';
 import { INDEX_RANGES_ONE_QUERY_MAY_READ } from './readBudget';
 
@@ -42,11 +43,11 @@ export function toApiMeet(meet: Doc<'meets'>): ApiMeet {
     start_date: meet.startDate,
     end_date: meet.endDate,
     time_zone: meet.timeZone,
-    venue_name: meet.venueName,
-    venue_street: meet.venueStreet,
-    venue_city: meet.venueCity,
-    venue_state: meet.venueState,
-    venue_zip: meet.venueZip,
+    venue_name: knownVenuePart(meet.venueName),
+    venue_street: knownVenuePart(meet.venueStreet),
+    venue_city: knownVenuePart(meet.venueCity),
+    venue_state: knownVenuePart(meet.venueState),
+    venue_zip: knownVenuePart(meet.venueZip),
     venue_map_pdf_url: meet.venueMapPdfUrl ?? null,
     venue_map_apple_url: meet.venueMapAppleUrl ?? null,
   };
