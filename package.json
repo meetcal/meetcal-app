@@ -12,6 +12,7 @@
     "test:coverage": "jest --ci --watchman=false --coverage --coverageDirectory=coverage --coverageReporters=text-summary --coverageReporters=lcov",
     "typecheck": "tsrs --noEmit",
     "verify": "bun scripts/verify.ts",
+    "verify:questions": "bun scripts/verify/ask.ts",
     "typecheck:convex": "tsrs --noEmit -p convex/tsconfig.json",
     "test:exports": "knip --no-progress",
     "test:twins": "bun scripts/twins/run-twin-check.ts",
