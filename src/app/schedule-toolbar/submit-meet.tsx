@@ -10,7 +10,7 @@ import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { returnToOrigin } from "@/utils/returnToOrigin";
 import { Stack, useRouter } from "expo-router";
 import React from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function SubmitMeetScreen() {
@@ -45,12 +45,10 @@ export default function SubmitMeetScreen() {
           />
         </View>
       ) : (
-        <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-          <SubmitMeetForm
-            onDone={() => returnToOrigin(router, undefined)}
-            bottomInset={Math.max(40, insets.bottom + 24)}
-          />
-        </KeyboardAvoidingView>
+        <SubmitMeetForm
+          onDone={() => returnToOrigin(router, undefined)}
+          bottomInset={Math.max(40, insets.bottom + 24)}
+        />
       )}
     </ThemedView>
   );

@@ -7,7 +7,7 @@ import { internalAction, internalMutation, internalQuery, mutation, type ActionC
 import type { Id } from './_generated/dataModel';
 import { attempting, runHandler } from './lib/effects';
 import { sendEmail, sentOrRescheduled } from './lib/email';
-import { checkMeetSubmission, deleteMeetSubmission, FILE_ALREADY_SUBMITTED_CODE, MAX_MEET_SUBMISSION_FILE_BYTES, MAX_MEET_SUBMISSION_FILES, MAX_MEET_SUBMISSION_UPLOAD_URLS_PER_DAY, MAX_MEET_SUBMISSIONS_PER_DAY, MEET_SUBMISSION_CLEANUP_BATCH, MEET_SUBMISSION_RETENTION_MS, type MeetSubmissionEmailContent, ORPHAN_UPLOAD_MS, renderMeetSubmissionEmail } from './lib/meetSubmissions';
+import { checkMeetSubmission, deleteMeetSubmission, FILE_ALREADY_SUBMITTED_CODE, FILE_NOT_UPLOADED_CODE, MAX_MEET_SUBMISSION_FILE_BYTES, MAX_MEET_SUBMISSION_FILES, MAX_MEET_SUBMISSION_UPLOAD_URLS_PER_DAY, MAX_MEET_SUBMISSIONS_PER_DAY, MEET_SUBMISSION_CLEANUP_BATCH, MEET_SUBMISSION_RETENTION_MS, type MeetSubmissionEmailContent, ORPHAN_UPLOAD_MS, renderMeetSubmissionEmail } from './lib/meetSubmissions';
 import { requireUserId } from './lib/access';
 import { apiError } from './lib/validation';
 
@@ -58,12 +58,11 @@ export const submit = mutation({
     const checked = checkMeetSubmission(args);
     const userId = await requireUserId(ctx);
     const now = Date.now();
-    await requireSubmissionsLeft(ctx, userId, now);
     const files: { storageId: Id<'_storage'>; name: string; size: number }[] = [];
     for (const file of checked.files) {
       const storageId = ctx.db.system.normalizeId('_storage', file.storageId);
       const stored = storageId === null || storageId === process.env.MCP_WORKER_ID ? null : await ctx.db.system.get('_storage', storageId);
-      if (storageId === null || stored === null) throw apiError(400, `file not uploaded: ${file.name}`);
+      if (storageId === null || stored === null) throw apiError(400, `file not uploaded: ${file.name}`, { code: FILE_NOT_UPLOADED_CODE });
       if (stored.size > MAX_MEET_SUBMISSION_FILE_BYTES) {
         throw apiError(413, `file is larger than 20 MB: ${file.name}`, { max: MAX_MEET_SUBMISSION_FILE_BYTES });
       }
@@ -74,6 +73,7 @@ export const submit = mutation({
       if (claimed) throw apiError(400, `file already submitted: ${file.name}`, { code: FILE_ALREADY_SUBMITTED_CODE });
       files.push({ storageId, name: file.name, size: stored.size });
     }
+    await requireSubmissionsLeft(ctx, userId, now);
     const submissionId = await ctx.db.insert('meet_submissions', {
       userId,
       contactEmail: checked.contactEmail,
