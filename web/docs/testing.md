@@ -145,6 +145,10 @@ once the matrix names it; `tests/config/browser-matrix.test.mjs` fails until it 
 
 Each runner uploads its Playwright screenshots, traces, and HTML report as its own
 workflow artifact, `playwright-report-<shard>`.
+Recording a trace slows every test, so only a test's first retry records one: CI retries a
+failure, and a local run does not. A test that fails once and passes on retry leaves the
+first failure's error and screenshot, and a trace of the passing run only. To trace a local
+failure, run that test again with `--trace on`.
 
 Run one project while iterating (`npm run test:e2e:desktop`,
 `npm run test:e2e:mobile`, or `npx playwright test --project=desktop-chromium`).
