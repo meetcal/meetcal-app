@@ -95,7 +95,7 @@ export const findTwins = (sources: readonly SourceFile[]): TwinGroup[] => {
   return [...byBody.values()].filter((group) => group.length > 1);
 };
 
-export const twinId = ({ path, name }: NamedFunction): string => `${path}#${name}`;
+const twinId = ({ path, name }: NamedFunction): string => `${path}#${name}`;
 
 export const newTwins = (groups: readonly TwinGroup[], known: readonly (readonly string[])[]): TwinGroup[] => {
   const knownTogether = known.map((ids) => new Set(ids));

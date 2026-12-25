@@ -8,6 +8,7 @@
     "convex/scrapers/*.ts",
     "scripts/check.ts",
     "scripts/generate-token-signing-key.ts",
+    "scripts/harness-eval/cases/*/github/gh.ts",
     "scripts/hooks/run-git-hook.ts",
     "scripts/maestro-session.ts",
     "scripts/usamw-results.ts",
