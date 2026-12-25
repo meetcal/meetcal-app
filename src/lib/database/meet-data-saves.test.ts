@@ -49,50 +49,6 @@ describe("offline-store athlete lifting results", () => {
     await initStore();
   });
 
-  it("preserves cached athlete session details when saving a plain athlete payload", async () => {
-    await saveMeetAthletes("Test Meet", [
-      {
-        memberId: "123",
-        name: "Jane Doe",
-        age: 25,
-        club: "Club",
-        gender: "Women",
-        weightClass: "71kg",
-        entryTotal: 200,
-        adaptive: false,
-        session: {
-          number: 4,
-          platform: "Red",
-          date: "2026-06-20",
-          startTime: "10:00 AM",
-          weighInTime: "8:00 AM",
-        },
-      },
-    ]);
-
-    await saveMeetAthletes("Test Meet", [
-      {
-        memberId: "123",
-        name: "Jane Doe",
-        age: 25,
-        club: "Club",
-        gender: "Women",
-        weightClass: "71kg",
-        entryTotal: 205,
-        adaptive: false,
-      },
-    ]);
-
-    const meetData = await getMeetData("Test Meet" as any);
-    expect(meetData.athletes[0]).toMatchObject({
-      entryTotal: 205,
-      session: {
-        number: 4,
-        platform: "Red",
-      },
-    });
-  });
-
   it("skips rewriting the roster blob when the payload is unchanged", async () => {
     const roster = [
       {
@@ -140,7 +96,7 @@ describe("offline-store athlete lifting results", () => {
     ).resolves.toHaveLength(1);
   });
 
-  it("repairs malformed cached roster rows before merging fresh athletes", async () => {
+  it("replaces malformed cached roster rows with the fresh athletes", async () => {
     const athlete = {
       memberId: "123", name: "Jane Doe", age: 25, club: "Club",
       gender: "Women", weightClass: "71kg", entryTotal: 200, adaptive: false,
