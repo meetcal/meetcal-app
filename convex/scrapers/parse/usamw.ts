@@ -1,6 +1,6 @@
+import { liftNamed, liftOf, recordClass, setLift, type LiftName, type RecordClass, type RecordHolder } from '../lib/recordClass';
 import { itemAt } from '../../lib/json';
-import { recordHolder, type RecordHolder } from './holder';
-import { liftNamed, liftOf, recordClass, setLift, type LiftName, type RecordClass } from './recordClass';
+import { recordHolder } from './holder';
 import { MONTH_NUMBERS, pad2 } from '../../lib/dates';
 import { unescapeHtml } from '../lib/html';
 import type { PdfLine, PdfLineOptions } from '../lib/pdf';

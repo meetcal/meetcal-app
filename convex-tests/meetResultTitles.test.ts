@@ -1,9 +1,9 @@
+import { computeStatsRows } from '../convex/lib/clubStats';
 import { recordWrite, setMeetResultTitles, setMeetStatus, upsertMeets } from '../convex/ingest';
-import { computeStatsRows } from '../convex/lib/meetData';
 import { byMeet } from '../convex/results';
 import { attendance, attendanceRows } from '../convex/meets';
 import { meetDataProblems } from '../convex/scrapers/queries';
-import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './support/fakeDb';
 
 answerPremiumReadsWithoutAPass();
 

@@ -1,3 +1,5 @@
+import { fileFormat } from '../../convex/scrapers/lib/fileFormat';
+import { BC_PROVINCIALS_2026, WCH_EDITIONS } from '../../convex/lib/wchEditions';
 import { utils, write } from 'xlsx';
 import type { Cell, Sheet } from '../../convex/lib/xlsx';
 import { isValidIsoDate } from '../../convex/lib/validation';
@@ -8,10 +10,9 @@ import { parseWchArchive, parseOnArchive, parseOnChallenges } from '../../convex
 import { readWchBook, readWchWorkbook } from '../../convex/scrapers/parse/wchBooks';
 import { pdfCells } from '../../convex/scrapers/parse/wchColumns';
 import { documentDay, findDate, seasonDate } from '../../convex/scrapers/parse/wchDates';
-import { BC_PROVINCIALS_2026, WCH_EDITIONS } from '../../convex/scrapers/parse/wchEditions';
 import type { ResultFile } from '../../convex/scrapers/parse/wchListings';
 import { resultPages } from '../../convex/scrapers/parse/wchPages';
-import { fileFormat, meetIdentity, storedResults } from '../../convex/scrapers/parse/wchResults';
+import { meetIdentity, storedResults } from '../../convex/scrapers/parse/wchResults';
 
 const meet = { meet: 'Test Open', date: '2024-05-19', eventId: 'wch-20240519-test' };
 const file: ResultFile = { source: 'ab', url: 'https://example.org/book.pdf', date: null, title: 'Combined Results', format: 'pdf' };

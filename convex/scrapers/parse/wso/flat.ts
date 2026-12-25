@@ -1,8 +1,7 @@
+import { liftNamed, recordClass, setLift, type WsoRecord } from '../../lib/recordClass';
 import { parseCsvDicts } from '../../lib/csv';
 import { isoDateOf } from '../../../lib/dates';
 import { recordDate, recordHolder, recordLift } from '../holder';
-import { liftNamed, recordClass, setLift } from '../recordClass';
-import type { WsoRecord } from './common';
 
 export function normalizeAgeGroup(raw: string): string {
   const ageGroup = raw.trim();

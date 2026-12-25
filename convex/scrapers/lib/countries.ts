@@ -1,3 +1,5 @@
+import { squash } from '../../lib/normalize';
+
 const US_TERRITORIES: Record<string, string> = {
   'puerto rico': 'America/Puerto_Rico', guam: 'Pacific/Guam', 'american samoa': 'Pacific/Pago_Pago',
   'samoa (american)': 'Pacific/Pago_Pago', 'northern mariana islands': 'Pacific/Saipan',
@@ -74,7 +76,7 @@ const MAINLAND = new Map(Object.entries(MAINLAND_ZONE));
 const US_NAMES = new Set(['united states of america', 'united states', 'usa', 'u.s.a.', 'us', 'u.s.']);
 
 const fold = (text: string) =>
-  text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[’‘]/g, "'").trim().replace(/\s+/g, ' ').toLowerCase();
+  squash(text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[’‘]/g, "'")).toLowerCase();
 
 export function isUnitedStates(name: string): boolean {
   return US_NAMES.has(fold(name));

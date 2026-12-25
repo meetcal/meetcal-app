@@ -1,3 +1,5 @@
+import { squash } from '../../lib/normalize';
+
 const EASTERN = 'America/New_York';
 const CENTRAL = 'America/Chicago';
 const MOUNTAIN = 'America/Denver';
@@ -41,7 +43,7 @@ const BY_CODE = new Map(Object.values(STATES).map(([code, zone]) => [code, zone]
 const BY_NAME = new Map(Object.entries(STATES).map(([name, entry]) => [name.toLowerCase(), entry]));
 const OTHER_ZONE = new Map(Object.entries(OTHER_ZONE_CITIES).map(([code, [zone, cities]]) => [code, { zone, cities: new Set(cities) }]));
 
-const fold = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
+const fold = (text: string) => squash(text).toLowerCase();
 
 export function stateCode(state: string): string | null {
   const folded = fold(state);

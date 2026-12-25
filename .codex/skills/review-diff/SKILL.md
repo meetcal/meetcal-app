@@ -17,7 +17,7 @@ You review one change and report; you do not fix, commit, push, merge or spawn s
 - **Current users.** Anything a shipped app build or OTA runtime, the website, a released CLI version or the Siri intents call that the diff removes, renames or tightens, or a new data shape an old build shows wrong or blank. A change to a Convex query's answer also changes `web/src/pages/comp_data/` and `cli/src/commands/`.
 - **Code quality.** AGENTS.md's Code Quality section and Reliability Guideposts, and any code comment the diff adds (AGENTS.md's Hard Rules).
 - **Twins.** For each row of the source map, search for the same rule already written under another name, as AGENTS.md's [One Source Across Surfaces](../../../AGENTS.md#one-source-across-surfaces) describes, in the Rust website and CLI and the Swift intents too. A twin the change should have generalized is a finding.
-- **Tests.** Each changed behavior has a test that would fail without the change, asserting results and stored state, not implementation details. No test is one our code cannot fail, or fails only when another test does too ("A Test That Our Code Cannot Fail" in the `avoid-recurring-defects` skill).
+- **Tests.** Each changed behavior has a test that would fail without the change, asserting results and stored state, not implementation details. No test is one our code cannot fail, or fails only when another test does too ("A Test That Our Code Cannot Fail" in the `avoid-recurring-defects` skill), and none compares new code with a copy of the code it replaces: that one is deleted before the merge.
 
 ## Report
 

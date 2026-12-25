@@ -6,7 +6,7 @@ import { BRITISH_SOURCES, run } from '../../convex/scrapers/bwlHomeNationRecords
 import { parseBritishMasters, MASTERS_GROUPS } from '../../convex/scrapers/parse/bwlMasters';
 import { parseNorthernIrelandRecords, parseScottishRecords, parseWelshRecords } from '../../convex/scrapers/parse/homeNationRecords';
 import { northernIrelandRecordLink, scottishRecordLinks, welshRecordLinks } from '../../convex/scrapers/parse/homeNationSources';
-import { fakeDb, handlerOf } from '../fakeDb';
+import { fakeDb, handlerOf } from '../support/fakeDb';
 
 const lifts = ['Snatch', 'Clean & Jerk', 'Total'];
 const marks = [74, 89, 160];

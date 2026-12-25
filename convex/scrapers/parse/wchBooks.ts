@@ -1,13 +1,14 @@
+import { ON_JUNIOR_2015, REGIONAL_BOOKS } from '../../lib/wchRegionalBooks';
+import { ALBERTA_2005, BC_PROVINCIALS_2026, SK_JUNIOR_2020, verifiedEdition } from '../../lib/wchEditions';
+import { ALBERTA_SHEETS, ALBERTA_WORKBOOK, WCH_BOOKS } from '../../lib/wchBookParts';
 import type { PdfLine } from '../lib/pdf';
 import type { ResultFile } from './wchListings';
 import type { Cell, Sheet } from '../../lib/xlsx';
 import { IWF_SENIOR_CLASSES_2025 } from '../../lib/weightClass';
 import { owlcmsPdfResults, owlcmsXlsxResults, type OwlcmsResults } from './owlcms';
 import { ontarioTemplateDate, yearOf } from './wchDates';
-import { ALBERTA_SHEETS, ALBERTA_WORKBOOK, WCH_BOOKS } from './wchBookParts';
-import { ALBERTA_2005, BC_PROVINCIALS_2026, SK_JUNIOR_2020, verifiedEdition } from './wchEditions';
 import { archivedOntario, publishedGroup } from './wchArchivedDivisions';
-import { documentedDivision, hasSignedAttempts, ON_JUNIOR_2015, REGIONAL_BOOKS, verifiedAttemptPages } from './wchRegionalArchive';
+import { documentedDivision, hasSignedAttempts, verifiedAttemptPages } from './wchRegionalArchive';
 import type { Header } from './wchColumns';
 
 const BLUE_MOUNTAIN_2013 = '608a73d92941f7f927541103d1dbebf86cde73baf10433c8215d6e38d5d1156e';

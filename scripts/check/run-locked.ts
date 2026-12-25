@@ -13,7 +13,7 @@ import {
 } from './lock';
 import { processTree, signalProcesses } from './process-tree';
 
-export const LEASE_EXPIRED_EXIT_CODE = 124;
+const LEASE_EXPIRED_EXIT_CODE = 124;
 const LEASE_WARNING_MS = 2 * 60_000;
 const LEASE_KILL_GRACE_MS = 10_000;
 

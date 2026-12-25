@@ -1,5 +1,6 @@
 import { Inflate } from 'pako';
 import type { Cell, Sheet } from '../../lib/xlsx';
+import { DAY_MS } from '../../lib/dates';
 
 const END_OF_DIRECTORY = 0x06054b50;
 const DIRECTORY_ENTRY = 0x02014b50;
@@ -181,7 +182,6 @@ export function readWorkbook(bytes: Uint8Array): Sheet[] {
 }
 
 const EXCEL_EPOCH_DAY = Date.UTC(1899, 11, 30);
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function excelDate(serial: number): string {
   return new Date(EXCEL_EPOCH_DAY + Math.round(serial) * DAY_MS).toISOString().slice(0, 10);

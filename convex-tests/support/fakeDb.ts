@@ -1,7 +1,7 @@
 import { getFunctionName } from 'convex/server';
-import schema from '../convex/schema';
-import { itemAt } from '../convex/lib/json';
-import { setPremiumModeForTests } from '../convex/lib/access';
+import schema from '../../convex/schema';
+import { itemAt } from '../../convex/lib/json';
+import { setPremiumModeForTests } from '../../convex/lib/access';
 
 type Doc = Record<string, unknown> & { _id: string; _creationTime: number };
 type Predicate = (doc: Doc) => boolean;

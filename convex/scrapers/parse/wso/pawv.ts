@@ -1,7 +1,7 @@
+import { NO_LIFTS, liftNamed, recordClass, type ReadLifts, type WsoRecord } from '../../lib/recordClass';
 import { itemAt } from '../../../lib/json';
 import { parseCsv } from '../../lib/csv';
-import { liftNamed, NO_LIFTS, recordClass, type ReadLifts } from '../recordClass';
-import { columnDLift, type WsoRecord } from './common';
+import { columnDLift } from './common';
 
 export type PawvTab = { gid: string; gender: 'Men' | 'Women'; base: 'Youth' | 'Junior' | 'Senior' | 'Masters' };
 

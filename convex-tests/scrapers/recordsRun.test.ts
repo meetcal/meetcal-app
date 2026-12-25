@@ -1,6 +1,6 @@
 import { run } from '../../convex/scrapers/records';
 import { describeFailure } from '../../convex/lib/cronAlerts';
-import { handlerOf } from '../fakeDb';
+import { handlerOf } from '../support/fakeDb';
 import { itemAt } from '../../convex/lib/json';
 
 const mockPdfLines = jest.fn<Promise<string[][]>, []>();

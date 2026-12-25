@@ -32,7 +32,7 @@ import {
   eliteStandards,
   wsoElite,
 } from '../convex/results';
-import { fakeDb, handlerOf } from './fakeDb';
+import { fakeDb, handlerOf } from './support/fakeDb';
 import { itemAt } from '../convex/lib/json';
 
 function result(date: string, division: string, bw: number, snatch: number, cj: number, extra: Partial<RankedFields> = {}): RankedFields {

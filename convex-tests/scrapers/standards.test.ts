@@ -1,7 +1,7 @@
+import { itemAt } from '../../convex/lib/json';
 import { JOBS } from '../../convex/cronJobs';
 import { usawToday } from '../../convex/scrapers/standards';
 import { currentStandards, findStandardsPdfUrl, normalizeWeightClass, parseStandards, standardsPeriod } from '../../convex/scrapers/parse/standards';
-import { itemAt } from '../../convex/lib/json';
 
 const PAGE_1 = [
   "Women's A & B Standards for IWF Bodyweight Categories through July 31, 2026",

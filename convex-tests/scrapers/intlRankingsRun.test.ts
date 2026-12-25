@@ -3,7 +3,7 @@ import { pdfLines } from '../../convex/scrapers/lib/pdf';
 import { parseMeetInfo } from '../../convex/scrapers/parse/intlRankings';
 import { run } from '../../convex/scrapers/intlRankings';
 import { describeFailure } from '../../convex/lib/cronAlerts';
-import { handlerOf } from '../fakeDb';
+import { handlerOf } from '../support/fakeDb';
 
 jest.mock('../../convex/scrapers/lib/http', () => ({
   ...jest.requireActual('../../convex/scrapers/lib/http'),

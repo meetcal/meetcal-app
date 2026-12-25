@@ -11,6 +11,7 @@ import { escapeHtml, sendEmail } from './lib/email';
 import { pingHeartbeat } from './lib/heartbeat';
 import { SPORT80_SITES } from './lib/sport80Sites';
 import { WCH_SOURCES } from './lib/wch';
+import { groupBy } from './lib/groupBy';
 
 type Job = {
   schedule: string;
@@ -103,9 +104,9 @@ async function alert(notices: Notice[]): Promise<void> {
 }
 
 async function markAllSent(ctx: ActionCtx, notices: readonly Notice[]): Promise<void> {
-  const byJob = new Map<string, { kind: string; detail: string }[]>();
-  for (const { job, kind, detail } of notices) byJob.set(job, [...(byJob.get(job) ?? []), { kind, detail }]);
-  for (const [job, sent] of byJob) await ctx.runMutation(internal.cronStatus.markSent, { job, sent });
+  for (const [job, sent] of groupBy(notices, (notice) => notice.job)) {
+    await ctx.runMutation(internal.cronStatus.markSent, { job, sent: sent.map(({ kind, detail }) => ({ kind, detail })) });
+  }
 }
 
 async function finishRun(ctx: ActionCtx, job: string, outcome: RunFailure | undefined, extra: Notice[] = []): Promise<boolean> {

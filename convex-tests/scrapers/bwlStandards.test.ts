@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { latestStandardsPdf, parseBwlStandards, type BwlStandard } from '../../convex/scrapers/parse/bwlStandards';
 import { run } from '../../convex/scrapers/bwlStandards';
 import { JOBS } from '../../convex/cronJobs';
-import { handlerOf } from '../fakeDb';
+import { handlerOf } from '../support/fakeDb';
 
 jest.mock('../../convex/scrapers/lib/http', () => ({
   ...jest.requireActual('../../convex/scrapers/lib/http'),

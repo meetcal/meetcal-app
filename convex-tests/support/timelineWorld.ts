@@ -2,7 +2,7 @@ import { normalizeName } from '../../convex/lib/names';
 import { meetKey } from '../../convex/lib/viewKeys';
 import { readViewJsonAnyAge, viewHeader } from '../../convex/lib/views';
 import { buildMeetTimelines } from '../../convex/views';
-import { fakeDb, handlerOf } from '../fakeDb';
+import { fakeDb, handlerOf } from './fakeDb';
 
 export type Row = Record<string, unknown>;
 

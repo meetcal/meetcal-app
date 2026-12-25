@@ -1,3 +1,4 @@
+import { WCH_EDITIONS } from '../../convex/lib/wchEditions';
 import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
 import { internal } from '../../convex/_generated/api';
@@ -5,7 +6,6 @@ import { wchEditionDigest } from '../../convex/ingest/wchEditionRepair';
 import { itemAt } from '../../convex/lib/json';
 import { normalizeName } from '../../convex/lib/names';
 import { WCH_FEDERATION, wchEventId } from '../../convex/lib/wch';
-import { WCH_EDITIONS } from '../../convex/scrapers/parse/wchEditions';
 import { historyMismatches } from './viewOracle';
 import { chaosBackend } from './world';
 
