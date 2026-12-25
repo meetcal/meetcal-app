@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 
 import { diffLines, type DiffLine, type DiffLines } from './diff-lines';
@@ -36,6 +36,10 @@ export const whatWasChecked = (): string => {
 const READ_AS_TEXT = /\.(?:rs|swift|kt)$|^(?:web|cli)\/.*\.json$/;
 
 const nativeFolder = (path: string): string[] => /^(?:plugins|targets)\/([^/]+)\//.exec(path)?.slice(1) ?? [];
+
+const LINT_RULES = /^(?:lint-[\w-]+\.cjs|oxlint\.config\.ts|comment-policy\.cjs)$/;
+
+export const lintRuleTests = (paths: readonly string[]): string[] => (paths.some((path) => LINT_RULES.test(path)) ? globSync('scripts/lint/*.test.ts') : []);
 
 export const testsThatReadAsText = (paths: readonly string[]): string[] => {
   const names = new Set(paths.filter((path) => READ_AS_TEXT.test(path)).flatMap((path) => [basename(path), ...nativeFolder(path)]));

@@ -76,7 +76,15 @@ export const verifySteps = (paths: readonly string[], tests: readonly string[]):
   ];
 };
 
+const LOADED_BY_EVERY_UNIT_TEST = /^(?:jest\.setup\.js|jest\/[\w-]+\.js|babel\.config\.js|package\.json|bun\.lock)$/;
+
+const everyUnitTest = (paths: readonly string[]): string[] => {
+  const loaded = paths.filter((path) => LOADED_BY_EVERY_UNIT_TEST.test(path));
+  return loaded.length > 0 ? [`every unit test, since each one loads ${loaded.join(' and ')}`] : [];
+};
+
 export const checksLeftToGitHub = (paths: readonly string[], testFilesLeft: number): string[] => [
+  ...everyUnitTest(paths),
   ...(testFilesLeft > 0 ? [`${testFilesLeft} more test files that reach this change`] : []),
   ...planChecks(paths).audits.map((audit) => `the ${audit} dependency audit`),
 ];

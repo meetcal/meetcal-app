@@ -277,6 +277,24 @@ describe("clearAllMeetData", () => {
 
     expect(await getExplicitlyDownloadedMeetIds()).toEqual(new Set());
   });
+
+  it("clears every stored meet, and the marks, when the list of downloads cannot be read", async () => {
+    const key = `meetcal_session_athletes_${encodeURIComponent("Meet A")}:3:Red`;
+    mockStorage.set(key, "[]");
+    await markMeetExplicitlyDownloaded("Meet A" as never, true, { endDate: "2099-06-20" });
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    const getItem = jest.mocked(AsyncStorage.getItem);
+    const read = getItem.getMockImplementation();
+    getItem.mockImplementation(async (name: string) => {
+      if (name === "meetcal_explicit_meet_downloads") throw new Error("I/O error");
+      return read?.(name) ?? null;
+    });
+
+    await expect(clearAllMeetData()).resolves.toEqual({ failed: 0 });
+    getItem.mockImplementation(read);
+    expect(mockStorage.has(key)).toBe(false);
+    expect(mockStorage.has("meetcal_explicit_meet_downloads")).toBe(false);
+  });
 });
 
 describe("clearMeetData failure order", () => {

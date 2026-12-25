@@ -1,3 +1,4 @@
+import { dirname, join } from 'node:path';
 import ts from 'typescript';
 
 export type SourceFile = { path: string; text: string };
@@ -88,8 +89,24 @@ const meaningOf = (name: string, initializer: ts.Expression, file: ts.SourceFile
   return isLiteral(value) || isFunctionNode(value) ? withoutTypes(value, file) : `${name}=${withoutTypes(value, file)}`;
 };
 
+const importedModule = (specifier: string, importer: string): string => {
+  if (specifier.startsWith('@/')) return `src/${specifier.slice(2)}`;
+  return specifier.startsWith('.') ? join(dirname(importer), specifier) : specifier;
+};
+
+const importedMeanings = (file: ts.SourceFile): [string, string][] =>
+  file.statements.flatMap((statement): [string, string][] => {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) return [];
+    const from = importedModule(statement.moduleSpecifier.text, file.fileName);
+    const { name: defaultName, namedBindings } = statement.importClause ?? {};
+    const byDefault: [string, string][] = defaultName ? [[defaultName.text, `${from}#default`]] : [];
+    if (!namedBindings) return byDefault;
+    if (ts.isNamespaceImport(namedBindings)) return [...byDefault, [namedBindings.name.text, `${from}#*`]];
+    return [...byDefault, ...namedBindings.elements.map(({ name, propertyName }): [string, string] => [name.text, `${from}#${(propertyName ?? name).text}`])];
+  });
+
 const fileLevelMeanings = (file: ts.SourceFile): Map<string, string> => {
-  const meanings = new Map<string, string>();
+  const meanings = new Map<string, string>(importedMeanings(file));
   for (const statement of file.statements) {
     if (ts.isFunctionDeclaration(statement) && statement.name) meanings.set(statement.name.text, withoutTypes(statement, file));
     if (!ts.isVariableStatement(statement)) continue;

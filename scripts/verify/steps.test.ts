@@ -55,10 +55,15 @@ describe('chooseTests', () => {
 
 describe('verdict', () => {
   it('says what it left to GitHub', () => {
-    const left = checksLeftToGitHub(['bun.lock'], 26);
+    const left = checksLeftToGitHub(['web/Cargo.lock'], 26);
     expect(verdict([{ name: 'Lint', outcome: 'passed', detail: '' }], left)).toBe(
-      'Passed 1 checks. Left to GitHub: 26 more test files that reach this change, the js dependency audit.',
+      'Passed 1 checks. Left to GitHub: 26 more test files that reach this change, the web dependency audit.',
     );
+  });
+
+  it('says that a file every unit test loads needs the whole suite', () => {
+    expect(checksLeftToGitHub(['jest.setup.js'], 0)).toEqual(['every unit test, since each one loads jest.setup.js']);
+    expect(checksLeftToGitHub(['src/lib/logger.ts'], 0)).toEqual([]);
   });
 
   it('never counts a check that could not run as passed', () => {

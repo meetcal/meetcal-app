@@ -4,7 +4,7 @@ import { clearPackageEtag } from './package-etags';
 import { runMeetClear } from './offline-clears';
 import { emptyMeetEntry, getStore, meetDataWrites, updateStore } from './offline-store-index';
 import { readStoredAthletes } from './meet-data-reads';
-import { getExplicitlyDownloadedMeetIds, markMeetExplicitlyDownloaded } from './meet-downloads-registry';
+import { forgetAllMeetDownloads, getExplicitlyDownloadedMeetIds, markMeetExplicitlyDownloaded } from './meet-downloads-registry';
 import { clearStoredLiftingResultsValue } from './lifting-results-blob';
 import { ATHLETES_KEY_PREFIX, LIFTING_RESULTS_CHUNK_MARKER, LIFTING_RESULTS_KEY_PREFIX, SCHEDULE_KEY_PREFIX, SESSION_ATHLETES_KEY_PREFIX } from './offline-storage-keys';
 import { removeManyBatched } from './storage-batches';
@@ -22,6 +22,7 @@ export async function clearMeetData(
   options?: {
     storageKeys?: readonly string[];
     pruneHistory?: boolean;
+    downloadsForgotten?: boolean;
   },
 ): Promise<void> {
   return runMeetClear(meet, () => meetDataWrites(meet, async () => {
@@ -40,7 +41,7 @@ export async function clearMeetData(
         options?.pruneHistory === false || primaryAthletesKey === undefined
           ? []
           : (await readStoredAthletes(primaryAthletesKey, [])).map((athlete) => athlete.name);
-      await markMeetExplicitlyDownloaded(meet, false);
+      if (!options?.downloadsForgotten) await markMeetExplicitlyDownloaded(meet, false);
       for (const key of [...scheduleKeys, ...athletesKeys]) {
         await AsyncStorage.removeItem(key);
       }
@@ -105,13 +106,17 @@ export async function listStoredMeets(
 
 export async function clearAllMeetData(): Promise<{ failed: number }> {
   try {
-    const downloaded = await getExplicitlyDownloadedMeetIds();
-    const { meetIds, storageKeys } = await listStoredMeets(Array.from(downloaded));
+    const downloaded = await getExplicitlyDownloadedMeetIds().catch((error) => {
+      console.error('Clearing the meets found in storage; the list of downloads could not be read:', error);
+      return [];
+    });
+    const { meetIds, storageKeys } = await listStoredMeets([...downloaded]);
+    await forgetAllMeetDownloads();
 
     let failed = 0;
     for (const meetId of meetIds) {
       try {
-        await clearMeetData(meetId, { storageKeys, pruneHistory: false });
+        await clearMeetData(meetId, { storageKeys, pruneHistory: false, downloadsForgotten: true });
       } catch (error) {
         failed += 1;
         console.error('Error clearing meet data during clear-all:', error);

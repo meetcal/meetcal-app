@@ -78,6 +78,10 @@ export async function markMeetExplicitlyDownloaded(
   });
 }
 
+export async function forgetAllMeetDownloads(): Promise<void> {
+  await explicitDownloadsWrites(() => AsyncStorage.removeItem(EXPLICIT_MEET_DOWNLOADS_KEY));
+}
+
 export async function updateDownloadEndDates(endDates: ReadonlyMap<string, string>): Promise<void> {
   await explicitDownloadsWrites(async () => {
     const downloads = await getExplicitMeetDownloads();

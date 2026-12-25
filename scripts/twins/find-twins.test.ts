@@ -23,6 +23,7 @@ describe('findTwins', () => {
     ['return different shapes', "const a = (name: string) => ({ name: name.trim().replace('a', 'b') });", "const b = (club: string) => ({ club: club.trim().replace('a', 'b') });"],
     ['use a file list with other entries', "const KINDS = ['a', 'b'];\nconst a = (list: string[]) => list.filter((kind) => KINDS.includes(kind)).length;", "const KINDS = ['c'];\nconst b = (list: string[]) => list.filter((kind) => KINDS.includes(kind)).length;"],
     ['use a file constant that is cast', "const KIND = 'a' as const;\nconst a = (list: string[]) => list.filter((kind) => kind === KIND).length;", "const KIND = 'b' as const;\nconst b = (list: string[]) => list.filter((kind) => kind === KIND).length;"],
+    ['use the same name imported from different modules', "import { LIMIT } from './x';\nconst a = (list: string[]) => list.filter(Boolean).slice(0, LIMIT);", "import { LIMIT } from './y';\nconst b = (list: string[]) => list.filter(Boolean).slice(0, LIMIT);"],
     ['set different JSX attributes', "const a = (text: string) => <Row title={text} size={4} color='red' />;", "const b = (text: string) => <Row label={text} size={4} color='red' />;"],
     ['return different shapes in shorthand', "const a = (name: string) => { log(name.trim()); return { name }; };", "const b = (club: string) => { log(club.trim()); return { club }; };"],
   ])('keeps functions apart when they %s', (_, first, second) => {
@@ -44,6 +45,13 @@ describe('findTwins', () => {
     const text = "const tidy = (s: string) => { return s.trim(); };\nconst first = (list: string[]) => ['a', 'b'].concat(list).map(tidy).join(',');";
     const reformatted = text.replace("['a', 'b']", "['a', 'b',]").replace('.trim();', '.trim()').replace('first', 'top');
     expect(namesOf({ path: 'src/a.ts', text }, { path: 'src/b.ts', text: reformatted })).toEqual([['first', 'top']]);
+  });
+
+  it('still finds copies that import the same value by another path or name', () => {
+    const body = (limit: string) => `(list: string[]) => list.filter(Boolean).slice(0, ${limit});`;
+    const first = { path: 'src/lib/a.ts', text: `import { LIMIT } from './x';\nconst first = ${body('LIMIT')}` };
+    const top = { path: 'src/hooks/b.ts', text: `import { LIMIT as MOST } from '@/lib/x';\nconst top = ${body('MOST')}` };
+    expect(namesOf(first, top)).toEqual([['first', 'top']]);
   });
 
   it('does not ask the app and Convex to share a function they cannot import from each other', () => {

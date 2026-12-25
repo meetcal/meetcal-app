@@ -9,7 +9,7 @@ import { runScript } from './effects/run-script';
 import { attempt, ScriptError } from './effects/script-error';
 import { temporaryDirectory } from './effects/temporary-directory';
 import { askToRead, questionsFor } from './verify/questions';
-import { linesChangedSinceMaster, linesThatRead, testsThatReadAsText, unmergedPaths, whatWasChecked } from './verify/read-diff';
+import { lintRuleTests, linesChangedSinceMaster, linesThatRead, testsThatReadAsText, unmergedPaths, whatWasChecked } from './verify/read-diff';
 import { checksLeftToGitHub, chooseTests, isTestFile, verdict, verifySteps, type StepResult, type VerifyStep } from './verify/steps';
 
 const CHECKS_AT_ONCE = 3;
@@ -18,14 +18,14 @@ const FAILURE_LINES_SHOWN = 60;
 const isInstalled = (program: string) => spawnSync(program, ['--version'], { stdio: 'ignore' }).status === 0;
 
 const testsThatImport = (paths: readonly string[]): string[] => {
-  const sources = paths.filter((path) => /\.(?:tsx?|json|sql)$/.test(path) && existsSync(path));
+  const sources = paths.filter((path) => /\.(?:[cm]?[jt]sx?|json|sql)$/.test(path) && existsSync(path));
   if (sources.length === 0) return [];
   const listed = execFileSync('bunx', ['jest', '--ci', '--watchman=false', '--listTests', '--findRelatedTests', ...sources], { encoding: 'utf8' });
   return listed.split('\n').filter(Boolean).map((path) => relative(process.cwd(), path)).filter(isTestFile);
 };
 
 const relatedTests = (paths: readonly string[]): string[] => {
-  return [...new Set([...testsThatImport(paths), ...testsThatReadAsText(paths)])];
+  return [...new Set([...testsThatImport(paths), ...testsThatReadAsText(paths), ...lintRuleTests(paths)])];
 };
 
 const withOutputIn = <A, E>(path: string, run: (output: number) => Effect.Effect<A, E>) =>
