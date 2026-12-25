@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::types::lifting_results::LiftingResults;
-use crate::utils::stats::folded_words;
+use crate::utils::folding::folded_words;
 
 pub(crate) const SPONSOR_WORDS: &[&str] = &["nike"];
 

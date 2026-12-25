@@ -5,10 +5,11 @@ use serde::de::IgnoredAny;
 
 use crate::types::club::ClubMeetStats;
 use crate::utils::backend::{queries, query};
-use crate::utils::format::{NO_VALUE, capitalized, display_body_weight, display_weight_class};
+use crate::utils::format::{
+    NO_VALUE, capitalized, display_body_weight, display_weight_class, number,
+};
 use crate::utils::names::{NameKind, clubs, not_found, not_found_message};
 use crate::utils::output::{self, Report};
-use crate::utils::stats::number;
 
 #[derive(Parser)]
 #[command(

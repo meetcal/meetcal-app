@@ -6,12 +6,11 @@ use crate::types::lifting_results::{
     AthleteAnswer, LifterCard, LifterChoice, LiftingResults, PrMarks,
 };
 use crate::types::wrapped::SearchResponse;
-use crate::utils::backend::{
-    CONCURRENT_READS, FunctionError, HIDDEN_FEDERATIONS, in_order, queries, query,
-};
+use crate::utils::backend::{CONCURRENT_READS, FunctionError, in_order, queries, query};
+use crate::utils::federations::HIDDEN_FEDERATIONS;
+use crate::utils::folding::fold;
 use crate::utils::format::us_date;
 use crate::utils::names::{MAX_SUGGESTIONS, closest};
-use crate::utils::stats::fold;
 
 const UNKNOWN_LIFTER_STATUS: u16 = 404;
 

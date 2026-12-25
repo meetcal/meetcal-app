@@ -20,7 +20,7 @@ POST https://disciplined-hare-790.convex.cloud/api/query
   - `Body::JsonText`: `{ json }` or `{ etag, json }`, the body as JSON text. Most list answers come
     this way.
   - `Body::Value`: the answer is the body (`results:search`, `reference:clubMeetStats`). Convex
-    writes its numbers as floats; `backend.rs` turns whole numbers back into integers before
+    writes its numbers as floats; `backend/wire.rs` turns whole numbers back into integers before
     parsing.
 - `reference:clubAthletes` and `reference:wsoAthletes` are paged: `query_all_pages` sends
   `cursor: null`, then each returned `cursor`, and concatenates each page's
@@ -257,7 +257,7 @@ edition shows the meet's own dates when they fall in its year, else its results'
 1. A module in `src/commands/` with an `Args` struct (clap `Parser`, with doc comments; they are
    the help text) and `pub async fn run(args) -> Result<()>`.
 2. The subcommand in `src/parser.rs` and its arm in `src/lib.rs`.
-3. Any new Convex query in `queries` (`src/utils/backend.rs`), with the answer type beside the
+3. Any new Convex query in `queries` (`src/utils/backend/catalog.rs`), with the answer type beside the
    command or in `src/types/`.
 4. Output through `output::emit(Report::…)`, never `println!`, so `--format` works.
 5. Tests: at least one help example (`tests/it/help_options.rs` parses every one and fails for a

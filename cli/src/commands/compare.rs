@@ -4,8 +4,8 @@ use comfy_table::Table;
 
 use crate::commands::wrapped::{current_year, get_wrapped, other_names, unscored};
 use crate::types::wrapped::{WrappedAnswer, WrappedStats};
+use crate::utils::format::number;
 use crate::utils::output::{self, Report};
-use crate::utils::stats::number;
 
 #[derive(Parser)]
 #[command(

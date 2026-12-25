@@ -5,17 +5,16 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::commands::wrapped::current_year;
-use crate::utils::backend::{HIDDEN_FEDERATIONS, functions, premium_action};
+use crate::utils::backend::{functions, premium_action};
+use crate::utils::federations::HIDDEN_FEDERATIONS;
 use crate::utils::filters::{
     CATEGORY_HELP, category, parse_date, plus_years, unknown_federation, year_range,
 };
-use crate::utils::format::{display_body_weight, us_date};
+use crate::utils::format::{display_body_weight, number, points, us_date};
 use crate::utils::groups::Group;
 use crate::utils::output::{self, Report};
 use crate::utils::progress::Progress;
-use crate::utils::stats::{
-    Gender, QPOINTS_LABEL, SINCLAIR_LABEL, SINCLAIR_WITH_COEFFICIENTS, number, points,
-};
+use crate::utils::stats::{Gender, QPOINTS_LABEL, SINCLAIR_LABEL, SINCLAIR_WITH_COEFFICIENTS};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum Metric {

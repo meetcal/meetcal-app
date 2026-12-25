@@ -4,7 +4,8 @@ use clap::Parser;
 use crate::{
     types::wso::WSORecord,
     utils::{
-        backend::{HIDDEN_FEDERATIONS, queries, query},
+        backend::{queries, query},
+        federations::HIDDEN_FEDERATIONS,
         format::{RecordRow, record_tables},
         names::{RECORD_REGION_HELP, unknown_record_region, wso_age_groups},
         output::{self, Report},

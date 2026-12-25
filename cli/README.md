@@ -639,7 +639,7 @@ deployment, with `MEETCAL_CONVEX_URL`:
 MEETCAL_CONVEX_URL=https://utmost-retriever-826.convex.cloud cargo run -- records --age Senior --gender Men --federation USAW
 ```
 
-Every Convex query the CLI reads is listed in `src/utils/backend.rs`.
+Every Convex query the CLI reads is listed in `src/utils/backend/catalog.rs`.
 
 How the CLI works is in [docs/architecture.md](docs/architecture.md), testing in
 [docs/testing.md](docs/testing.md), and release builds and Homebrew publishing in

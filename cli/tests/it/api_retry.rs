@@ -2,7 +2,8 @@ use crate::support::server::{
     DROPPED, FUNCTION_FAILED, NOT_FOUND, OK, RATE_LIMITED, UNAVAILABLE, reply, serve,
 };
 use meetcal::utils::access::Access;
-use meetcal::utils::backend::{Endpoint, USER_AGENT, call_function, queries, query_from};
+use meetcal::utils::backend::{Endpoint, call_function, queries, query_from};
+use meetcal::utils::transport::USER_AGENT;
 use serde_json::{Value, json};
 
 async fn fetch(base_url: &str) -> anyhow::Result<Value> {

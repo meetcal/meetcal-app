@@ -5,10 +5,10 @@ use serde_json::Map;
 
 use crate::types::group::{GroupLifter, GroupYear, GroupYears};
 use crate::utils::backend::functions;
-use crate::utils::format::us_date;
+use crate::utils::format::{number, percent, points, us_date};
 use crate::utils::groups::Group;
 use crate::utils::output::{self, Report};
-use crate::utils::stats::{SINCLAIR_LABEL, number, percent, points};
+use crate::utils::stats::SINCLAIR_LABEL;
 
 #[derive(Parser)]
 #[command(

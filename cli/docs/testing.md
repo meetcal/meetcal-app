@@ -15,7 +15,7 @@ every change to `cli/` or `convex/`.
 - **Unit tests**, in a `#[cfg(test)] mod tests` at the bottom of each module: answer parsing
   (including rows missing optional fields), report arithmetic (club and WSO Wrapped stats, make rates,
   comparisons and percentage changes), weight-class sorting, meet-name matching, the retry policy,
-  and the Convex transport (`src/utils/backend.rs`: both answer forms, function errors, whole-number
+  and the Convex transport (`src/utils/backend/`: both answer forms, function errors, whole-number
   floats).
 - **Integration tests** in `tests/it/`, one crate: `tests/it/help_options.rs` parses every example in every command's
   help, so no command needs a parse test of its own, and pins `--version` to the crate;

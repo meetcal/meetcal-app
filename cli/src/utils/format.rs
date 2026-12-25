@@ -1,7 +1,7 @@
 use comfy_table::Table;
 
 use crate::types::records::RecordHolder;
-use crate::utils::stats::{number, weight_class};
+use crate::utils::stats::weight_class;
 
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -82,6 +82,40 @@ pub(crate) fn kg(value: f64) -> String {
 }
 
 pub(crate) const NO_VALUE: &str = "—";
+
+pub(crate) fn points(value: Option<f64>) -> String {
+    value.map(|value| format!("{value:.2}")).unwrap_or_default()
+}
+
+pub(crate) fn number(value: f64) -> String {
+    if value == 0.0 {
+        return "0".to_string();
+    }
+    if value.fract() == 0.0 {
+        format!("{value:.0}")
+    } else {
+        format!("{value:.2}")
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string()
+    }
+}
+
+pub(crate) fn percent(value: Option<f64>) -> String {
+    value
+        .map(|value| format!("{value:.1}%"))
+        .unwrap_or_else(|| "N/A".into())
+}
+
+pub(crate) fn signed_kg(value: Option<f64>) -> String {
+    value
+        .map(|value| {
+            let rounded = (value * 100.0).round() / 100.0;
+            let sign = if rounded > 0.0 { "+" } else { "" };
+            format!("{sign}{}kg", number(rounded))
+        })
+        .unwrap_or_else(|| "N/A".into())
+}
 
 pub(crate) fn display_body_weight(kilograms: f64) -> String {
     if kilograms.is_finite() && kilograms > 0.0 {
@@ -254,6 +288,14 @@ mod tests {
         assert_eq!(kg(0.0), "");
         assert_eq!(kg(142.5), "142.5");
     }
+
+    #[test]
+    fn numbers_format_compactly() {
+        assert_eq!(number(215.0), "215");
+        assert_eq!(number(88.35), "88.35");
+        assert_eq!(signed_kg(Some(4.5)), "+4.5kg");
+        assert_eq!(percent(None), "N/A");
+    }
 }
 
 #[cfg(test)]
@@ -364,6 +406,28 @@ mod properties {
                 format!("{whole}{plus}{unit}")
             };
             prop_assert_eq!(display_weight_class(&written), format!("{whole}{plus}kg"));
+        }
+
+        #[test]
+        fn a_number_shows_its_value_to_two_places_without_trailing_zeros(value in -1e6_f64..1e6) {
+            let shown = number(value);
+            prop_assert_ne!(shown.as_str(), "-0");
+            prop_assert!(!shown.ends_with('.'));
+            if shown.contains('.') {
+                prop_assert!(!shown.ends_with('0'), "{}", shown);
+            }
+            let read: f64 = shown.parse().unwrap();
+            prop_assert!((read - value).abs() <= 0.005 + 1e-9, "{value} shown as {shown}");
+            prop_assert_eq!(crate::utils::output::value(&shown).as_f64(), Some(read));
+        }
+
+        #[test]
+        fn signed_kilograms_carry_a_plus_only_above_zero(value in -1e4_f64..1e4) {
+            let shown = signed_kg(Some(value));
+            let rounded = (value * 100.0).round() / 100.0;
+            prop_assert_eq!(shown.starts_with('+'), rounded > 0.0, "{}", shown);
+            prop_assert!(shown.ends_with("kg"));
+            prop_assert!(!shown.starts_with("-0kg"));
         }
     }
 }

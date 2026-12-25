@@ -7,11 +7,12 @@ use comfy_table::Table;
 use crate::types::lifting_results::LiftingResults;
 use crate::types::lifting_results::PrMarks;
 use crate::utils::athletes::{LifterPick, history};
-use crate::utils::format::{display_body_weight, us_date};
+use crate::utils::folding::fold;
+use crate::utils::format::{display_body_weight, number, percent, points, signed_kg, us_date};
 use crate::utils::output::{self, Report};
 use crate::utils::stats::{
-    Lift, QPOINTS_LABEL, SINCLAIR_LABEL, attempt_habits, bombed_out, chronological_indexes, fold,
-    number, percent, points, pr_flags_at, row_qpoints, row_sinclair, signed_kg, valid_total,
+    Lift, QPOINTS_LABEL, SINCLAIR_LABEL, attempt_habits, bombed_out, chronological_indexes,
+    pr_flags_at, row_qpoints, row_sinclair, valid_total,
 };
 
 #[derive(Parser)]

@@ -10,14 +10,15 @@ use crate::{
     types::lifting_results::LiftingResults,
     utils::{
         backend::{queries, query, query_each},
-        format::{capitalized, display_body_weight},
+        folding::fold,
+        format::{capitalized, display_body_weight, number, percent, points},
         make_rate::make_rate_tables,
         meet_names::{SPONSOR_WORDS, editions_by_year, series_name},
         names::{MAX_NAME_PAGES, NameKind, just_before, meet_names_between, not_found},
         output::{self, Report},
         stats::{
-            Division, Gender, Lift, QPOINTS_LABEL, SINCLAIR_LABEL, fold, number, percent, points,
-            row_qpoints, row_sinclair, valid_lift, valid_total,
+            Division, Gender, Lift, QPOINTS_LABEL, SINCLAIR_LABEL, row_qpoints, row_sinclair,
+            valid_lift, valid_total,
         },
     },
 };

@@ -6,8 +6,9 @@ use comfy_table::Table;
 use crate::types::wrapped::{WrappedAnswer, WrappedStats};
 use crate::utils::access::Access;
 use crate::utils::backend::{convex_url, default_access, queries, query_from};
+use crate::utils::folding::fold;
+use crate::utils::format::{number, signed_kg};
 use crate::utils::output::{self, Report};
-use crate::utils::stats::{fold, number, signed_kg};
 
 pub(crate) const WRAPPED_YEARS: std::ops::RangeInclusive<i64> = 1900..=2100;
 

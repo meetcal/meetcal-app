@@ -6,9 +6,9 @@ use crate::commands::club_results::{meet_has_results, report, results_only_messa
 use crate::types::athletes::Athletes;
 use crate::types::club::ClubMeetStats;
 use crate::utils::backend::{queries, query};
+use crate::utils::folding::fold;
 use crate::utils::names::{NameKind, not_found};
 use crate::utils::output;
-use crate::utils::stats::fold;
 
 #[derive(Parser)]
 #[command(

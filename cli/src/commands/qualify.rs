@@ -8,13 +8,14 @@ use crate::commands::qual_totals::QualifyingTotal;
 use crate::commands::standards::Standards;
 use crate::types::lifting_results::LiftingResults;
 use crate::utils::athletes::{LifterPick, history};
-use crate::utils::backend::{NoArgs, is_hidden_federation, queries, query};
+use crate::utils::backend::{NoArgs, queries, query};
 use crate::utils::bests::{YEAR_BESTS_YEARS, cutoff_date};
+use crate::utils::federations::is_hidden_federation;
 use crate::utils::filters;
-use crate::utils::format::{NO_VALUE, us_date};
+use crate::utils::format::{NO_VALUE, number, us_date};
 use crate::utils::output::{self, Report};
 use crate::utils::stats::{
-    Division, Gender, Lift, PLAUSIBLE_BODY_WEIGHT, chronological, number, valid_lift, valid_total,
+    Division, Gender, Lift, PLAUSIBLE_BODY_WEIGHT, chronological, valid_lift, valid_total,
     weight_class,
 };
 

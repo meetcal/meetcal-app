@@ -7,11 +7,14 @@ use serde_json::json;
 use crate::commands::leaderboard::MAX_YEARS;
 use crate::utils::backend::{functions, premium_action};
 use crate::utils::filters::{parse_date, plus_years};
-use crate::utils::format::{capitalized, display_body_weight, display_weight_class, us_date};
+use crate::utils::folding::fold;
+use crate::utils::format::{
+    capitalized, display_body_weight, display_weight_class, number, percent, points, us_date,
+};
 use crate::utils::names::{NameKind, not_found, registration_wsos};
 use crate::utils::output::{self, Report};
 use crate::utils::progress::Progress;
-use crate::utils::stats::{SINCLAIR_WITH_COEFFICIENTS, fold, number, percent, points};
+use crate::utils::stats::SINCLAIR_WITH_COEFFICIENTS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Method {

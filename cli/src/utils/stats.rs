@@ -1,5 +1,3 @@
-use unicode_normalization::UnicodeNormalization;
-
 use crate::types::lifting_results::{LiftingResults, PrMarks};
 
 pub(crate) const SINCLAIR_MEN: (f64, f64) = (0.722_762_521, 193.609);
@@ -244,10 +242,6 @@ pub(crate) fn valid_lift(row: &LiftingResults, lift: Lift) -> Option<f64> {
     (best > 0.0 && plausible(row)).then_some(best)
 }
 
-pub(crate) fn points(value: Option<f64>) -> String {
-    value.map(|value| format!("{value:.2}")).unwrap_or_default()
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Lift {
     Snatch,
@@ -376,72 +370,6 @@ pub(crate) fn pr_flags_at(prs: &PrMarks, index: usize) -> PrFlags {
         cj: prs.set.cj.contains(&index),
         total: prs.set.total.contains(&index),
     }
-}
-
-pub(crate) fn fold(value: &str) -> String {
-    if value.is_ascii() {
-        let mut folded = String::with_capacity(value.len());
-        for word in value.split_whitespace() {
-            if !folded.is_empty() {
-                folded.push(' ');
-            }
-            folded.extend(word.chars().map(|character| character.to_ascii_lowercase()));
-        }
-        return folded;
-    }
-    value
-        .nfc()
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
-}
-
-pub(crate) fn folded_words(value: &str) -> String {
-    fold(value)
-        .chars()
-        .map(|character| {
-            if character.is_alphanumeric() {
-                character
-            } else {
-                ' '
-            }
-        })
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-pub(crate) fn number(value: f64) -> String {
-    if value == 0.0 {
-        return "0".to_string();
-    }
-    if value.fract() == 0.0 {
-        format!("{value:.0}")
-    } else {
-        format!("{value:.2}")
-            .trim_end_matches('0')
-            .trim_end_matches('.')
-            .to_string()
-    }
-}
-
-pub(crate) fn percent(value: Option<f64>) -> String {
-    value
-        .map(|value| format!("{value:.1}%"))
-        .unwrap_or_else(|| "N/A".into())
-}
-
-pub(crate) fn signed_kg(value: Option<f64>) -> String {
-    value
-        .map(|value| {
-            let rounded = (value * 100.0).round() / 100.0;
-            let sign = if rounded > 0.0 { "+" } else { "" };
-            format!("{sign}{}kg", number(rounded))
-        })
-        .unwrap_or_else(|| "N/A".into())
 }
 
 #[cfg(test)]
@@ -746,23 +674,6 @@ pub(crate) mod tests {
             Some(100.0)
         );
     }
-
-    #[test]
-    fn fold_composes_accents_like_the_server() {
-        assert_eq!(fold("Jose\u{301}  Garci\u{301}a"), fold("JOSÉ García"));
-        assert_eq!(fold(" Jane   Doe "), "jane doe");
-        assert_eq!(fold("\tJANE\x0bDoe\r\n"), "jane doe");
-        assert_eq!(fold(""), "");
-        assert_eq!(fold("ΣΟΦΙΑ  Παπαδοπουλος"), "σοφια παπαδοπουλος");
-    }
-
-    #[test]
-    fn numbers_format_compactly() {
-        assert_eq!(number(215.0), "215");
-        assert_eq!(number(88.35), "88.35");
-        assert_eq!(signed_kg(Some(4.5)), "+4.5kg");
-        assert_eq!(percent(None), "N/A");
-    }
 }
 
 #[cfg(test)]
@@ -777,30 +688,6 @@ mod properties {
 
     proptest! {
         #![proptest_config(fuzz_config())]
-
-        #[test]
-        fn a_folded_name_folds_to_itself_with_single_spaces(name in ".{0,24}") {
-            let folded = fold(&name);
-            prop_assert_eq!(fold(&folded), folded.clone());
-            prop_assert_eq!(folded.trim(), folded.as_str());
-            prop_assert!(!folded.contains("  "));
-            let words = folded_words(&name);
-            prop_assert_eq!(folded_words(&words), words);
-        }
-
-        #[test]
-        fn names_differing_only_in_case_and_spacing_fold_alike(
-            words in prop::collection::vec("[A-Za-zÀ-ÖØ-Þà-öø-þ'-]{1,8}", 1..4),
-            spaces in prop::collection::vec("[ \t\n]{1,3}", 0..5),
-        ) {
-            let plain = words.join(" ");
-            let mut spaced = spaces.first().cloned().unwrap_or_default();
-            for (index, word) in words.iter().enumerate() {
-                spaced.push_str(&word.to_uppercase());
-                spaced.push_str(spaces.get(index + 1).map_or(" ", String::as_str));
-            }
-            prop_assert_eq!(fold(&spaced), fold(&plain));
-        }
 
         #[test]
         fn a_gender_reads_back_from_its_label(gender in gender()) {
@@ -835,28 +722,6 @@ mod properties {
             prop_assert_eq!(parsed.gender, Some(gender));
             prop_assert_eq!(parsed.category.as_deref(), Some(age.1));
             prop_assert_eq!(parsed.weight_class, Some(format!("{class}{plus}")));
-        }
-
-        #[test]
-        fn a_number_shows_its_value_to_two_places_without_trailing_zeros(value in -1e6_f64..1e6) {
-            let shown = number(value);
-            prop_assert_ne!(shown.as_str(), "-0");
-            prop_assert!(!shown.ends_with('.'));
-            if shown.contains('.') {
-                prop_assert!(!shown.ends_with('0'), "{}", shown);
-            }
-            let read: f64 = shown.parse().unwrap();
-            prop_assert!((read - value).abs() <= 0.005 + 1e-9, "{value} shown as {shown}");
-            prop_assert_eq!(crate::utils::output::value(&shown).as_f64(), Some(read));
-        }
-
-        #[test]
-        fn signed_kilograms_carry_a_plus_only_above_zero(value in -1e4_f64..1e4) {
-            let shown = signed_kg(Some(value));
-            let rounded = (value * 100.0).round() / 100.0;
-            prop_assert_eq!(shown.starts_with('+'), rounded > 0.0, "{}", shown);
-            prop_assert!(shown.ends_with("kg"));
-            prop_assert!(!shown.starts_with("-0kg"));
         }
 
         #[test]

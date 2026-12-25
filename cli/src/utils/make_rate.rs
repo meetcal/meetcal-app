@@ -1,7 +1,8 @@
 use comfy_table::Table;
 
 use crate::types::lifting_results::LiftingResults;
-use crate::utils::stats::{Lift, attempt_habits, percent};
+use crate::utils::format::percent;
+use crate::utils::stats::{Lift, attempt_habits};
 
 pub(crate) fn make_rate_tables(rows: &[&LiftingResults]) -> (Table, Table) {
     let snatch = attempt_habits(rows, Lift::Snatch);

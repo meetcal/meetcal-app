@@ -5,9 +5,9 @@ use serde::Deserialize;
 
 use crate::utils::backend::{queries, query};
 use crate::utils::filters::{Filter, gender_as_matched, is_gender, no_match, server_filters};
-use crate::utils::format::{NO_VALUE, display_weight_class};
+use crate::utils::format::{NO_VALUE, display_weight_class, number};
 use crate::utils::output::{self, Report};
-use crate::utils::stats::{Gender, number, weight_class};
+use crate::utils::stats::{Gender, weight_class};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct Standards {

@@ -9,9 +9,9 @@ use crate::commands::compare::{
 use crate::types::group::{GroupYear, GroupYears};
 use crate::utils::backend::functions;
 use crate::utils::filters::year_range;
+use crate::utils::format::number;
 use crate::utils::groups::Group;
 use crate::utils::output::{self, Report};
-use crate::utils::stats::number;
 
 async fn years(group: Group<'_>, first: i32, last: i32) -> Result<Vec<GroupYear>> {
     let mut fields = Map::new();

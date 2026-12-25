@@ -6,10 +6,11 @@ use tokio::task::JoinSet;
 
 use crate::types::meets::Meet;
 use crate::utils::backend::{
-    HIDDEN_FEDERATIONS, NoArgs, Page, PagesRead, collect_pages_within, queries, query, unfinished,
+    NoArgs, Page, PagesRead, collect_pages_within, queries, query, unfinished,
 };
+use crate::utils::federations::HIDDEN_FEDERATIONS;
+use crate::utils::folding::folded_words;
 use crate::utils::format::capitalized;
-use crate::utils::stats::folded_words;
 
 pub(crate) const MAX_SUGGESTIONS: usize = 5;
 
@@ -565,7 +566,7 @@ mod tests {
 mod properties {
     use super::*;
     use crate::fuzz_config::fuzz_config;
-    use crate::utils::stats::fold;
+    use crate::utils::folding::fold;
     use proptest::prelude::*;
 
     proptest! {

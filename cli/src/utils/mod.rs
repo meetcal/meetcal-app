@@ -7,7 +7,9 @@ pub mod connections;
 pub mod credentials;
 pub mod device_login;
 pub mod dirs;
+pub(crate) mod federations;
 pub mod filters;
+pub(crate) mod folding;
 pub mod format;
 pub mod groups;
 pub mod make_rate;
@@ -22,3 +24,22 @@ pub mod stats;
 pub mod transport;
 pub mod update_notice;
 pub mod upgrade;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_lower_module_never_imports_the_one_built_on_it() {
+        for (module, source, refused) in [
+            ("transport.rs", include_str!("transport.rs"), "backend"),
+            ("stats.rs", include_str!("stats.rs"), "format"),
+        ] {
+            let code = source.split("#[cfg(test)]").next().unwrap_or_default();
+            assert!(
+                !code.contains(&format!("{refused}::"))
+                    && !code.contains(&format!("utils::{refused}")),
+                "utils/{module} reads utils::{refused}, which is built on it: move what they share \
+                 into {module} or a module of its own"
+            );
+        }
+    }
+}

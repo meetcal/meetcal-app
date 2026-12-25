@@ -6,12 +6,12 @@ use comfy_table::Table;
 use crate::types::lifting_results::LiftingResults;
 use crate::utils::athletes::{LifterPick, history};
 use crate::utils::bests::{YEAR_BESTS_YEARS, cutoff_date};
-use crate::utils::format::us_date;
+use crate::utils::folding::fold;
+use crate::utils::format::{number, points, us_date};
 use crate::utils::meet_names::result_year;
 use crate::utils::output::{self, Report};
 use crate::utils::stats::{
-    Lift, SINCLAIR_LABEL, chronological, fold, number, points, row_qpoints, row_sinclair,
-    valid_lift, valid_total,
+    Lift, SINCLAIR_LABEL, chronological, row_qpoints, row_sinclair, valid_lift, valid_total,
 };
 
 #[derive(Parser)]

@@ -4,7 +4,8 @@ use comfy_table::Table;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::utils::backend::{HIDDEN_FEDERATIONS, queries, query};
+use crate::utils::backend::{queries, query};
+use crate::utils::federations::HIDDEN_FEDERATIONS;
 use crate::utils::filters::{
     Filter, gender_as_matched, is_gender, no_match, same_ignoring_case_and_surrounding_space,
     server_filters,
