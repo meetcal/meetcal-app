@@ -41,11 +41,14 @@ export function requireDateRange({ from, to }: { from: string; to: string }, lon
   if (to >= plusYears(from, longest.years)) throw apiError(400, `${longest.subject} at most ${longest.years} years: narrow the range`);
 }
 
-export function canonicalMeetDate(value: string): string | null {
+export function paddedMeetDate(value: string): string | null {
   const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(value.trim());
-  if (!match) return null;
-  const date = `${groupOf(match, 1)}-${groupOf(match, 2).padStart(2, '0')}-${groupOf(match, 3).padStart(2, '0')}`;
-  return isValidIsoDate(date) ? date : null;
+  return match && `${groupOf(match, 1)}-${groupOf(match, 2).padStart(2, '0')}-${groupOf(match, 3).padStart(2, '0')}`;
+}
+
+export function canonicalMeetDate(value: string): string | null {
+  const date = paddedMeetDate(value);
+  return date !== null && isValidIsoDate(date) ? date : null;
 }
 
 export function isKnownTimeZone(timeZone: string): boolean {

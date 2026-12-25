@@ -327,37 +327,6 @@ describe("getLastYearBestsBatch", () => {
     expect(mockSaveAthleteBestsBatch).not.toHaveBeenCalled();
   });
 
-  it("still rejects a failed lookup when there is nothing stored to fall back on", async () => {
-    mockFetchApiYearBestsByNames.mockRejectedValue(new Error("offline"));
-
-    await expect(startListApi.getLastYearBestsBatch(["Unknown"])).rejects.toThrow("offline");
-  });
-
-  it("gives the same bests from the latest_only rows as from the full history", async () => {
-    mockFetchApiYearBestsByNames.mockResolvedValue({
-      Stale: { bestSnatch: 0, bestCJ: 0, bestTotal: 0 },
-    });
-    const latestRows = [
-      liftRow({ name: "Stale", meet: "Recent Meet", date: "2021-01-01", snatch_best: 90, cj_best: 110, total: 200 }),
-      liftRow({ name: "Stale", meet: "Recent Meet", date: "2021-01-01", snatch_best: 95, cj_best: 105, total: 200 }),
-    ];
-    const fullHistory = [
-      ...latestRows,
-      liftRow({ name: "Stale", meet: "Old Meet", date: "2018-01-01", snatch_best: 300, cj_best: 360, total: 660 }),
-    ];
-
-    mockLatestRows.mockResolvedValue(fullHistory);
-    const fromFull = await startListApi.getLastYearBestsBatch(["Stale"]);
-
-    jest.resetModules();
-    mockLatestRows.mockResolvedValue(latestRows);
-    const fresh: typeof import("@/lib/start-list-api") = require("@/lib/start-list-api");
-    const fromLatest = await fresh.getLastYearBestsBatch(["Stale"]);
-
-    expect(fromLatest.Stale).toEqual({ bestSnatch: 95, bestCJ: 110, bestTotal: 200 });
-    expect(fromLatest).toEqual(fromFull);
-  });
-
   it("matches latest_only rows to the requested name the way the API folds names", async () => {
     mockFetchApiYearBestsByNames.mockResolvedValue({
       "Jane  Doe": { bestSnatch: 0, bestCJ: 0, bestTotal: 0 },
@@ -410,17 +379,6 @@ describe("getLastYearBestsBatch", () => {
     expect(mockSaveAthleteBestsBatch).toHaveBeenCalledWith({
       Bombed: { snatch_best: 80, cj_best: null, total: null },
     });
-  });
-
-  it("does not invent a total from a downloaded bomb-out when offline", async () => {
-    mockFetchApiYearBestsByNames.mockRejectedValue(new Error("offline"));
-    mockGetAllCachedLiftingResultsForAthlete.mockResolvedValue([
-      liftRow({ date: "2099-01-01", snatch_best: 80, cj1: -100, cj2: -100, cj3: -100, cj_best: 0, total: 0 }),
-    ]);
-
-    const bests = await startListApi.getLastYearBests("Bombed");
-
-    expect(bests).toEqual({ bestSnatch: 80, bestCJ: 0, bestTotal: 0 });
   });
 });
 

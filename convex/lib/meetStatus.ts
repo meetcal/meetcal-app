@@ -1,7 +1,7 @@
 import type { Doc } from '../_generated/dataModel';
 import { HOUR_MS, isoDateOf } from './dates';
 import { meetLocalDate, zoneFormatter, type ZoneFormatters } from './meetData';
-import { canonicalMeetDate } from './validation';
+import { paddedMeetDate } from './validation';
 
 export type MeetStatus = Doc<'meets'>['status'];
 
@@ -16,7 +16,7 @@ export function nextMeetStatus(stored: MeetStatus | undefined, dated: MeetStatus
 }
 
 export function paddedDate(date: string): string {
-  return canonicalMeetDate(date) ?? date;
+  return paddedMeetDate(date) ?? date;
 }
 
 export function meetStatusAt(

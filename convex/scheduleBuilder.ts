@@ -2,7 +2,7 @@ import { rosterDocs, sessionDocs, sport80EntrantDocs } from './lib/meetReads';
 import { v } from 'convex/values';
 import { internalMutation, mutation, query, type QueryCtx } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
-import { requireUserId } from './lib/access';
+import { refuseDeletedUser, requireUserId } from './lib/access';
 import { meetByName } from './lib/meetData';
 import { hasSession } from './lib/roster';
 import { apiError, requireNonEmpty } from './lib/validation';
@@ -281,6 +281,7 @@ function refuseOver(allowance: HourlyAllowance, used: number) {
 export const claimLoad = internalMutation({
   args: { eventId: v.string(), userId: v.optional(v.string()) },
   handler: async (ctx, { eventId, userId }): Promise<{ recentMeet: string; loadedAt: number } | { claim: Id<'schedule_builder_loads'> }> => {
+    if (userId !== undefined) await refuseDeletedUser(ctx, userId);
     const now = Date.now();
     const stale = await ctx.db
       .query('schedule_builder_loads')
@@ -308,7 +309,7 @@ export const finishLoad = internalMutation({
   args: { claim: v.id('schedule_builder_loads'), meet: v.string() },
   handler: async (ctx, { claim, meet }): Promise<number> => {
     const loadedAt = Date.now();
-    await ctx.db.patch(claim, { meet, loadedAt });
+    if (await ctx.db.get(claim)) await ctx.db.patch(claim, { meet, loadedAt });
     return loadedAt;
   },
 });
@@ -316,6 +317,7 @@ export const finishLoad = internalMutation({
 export const claimSearch = internalMutation({
   args: { userId: v.optional(v.string()) },
   handler: async (ctx, { userId }) => {
+    if (userId !== undefined) await refuseDeletedUser(ctx, userId);
     const now = Date.now();
     const stale = await ctx.db
       .query('schedule_builder_searches')

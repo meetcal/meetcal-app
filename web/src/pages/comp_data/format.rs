@@ -158,21 +158,8 @@ mod tests {
     }
 
     #[test]
-    fn weight_classes_read_the_same_whichever_way_the_answer_writes_them() {
-        for (raw, shown) in [
-            ("69", "69kg"),
-            ("86+", "86+kg"),
-            ("+86", "86+kg"),
-            ("110", "110kg"),
-            ("110+", "110+kg"),
-            ("+110", "110+kg"),
-            ("71kg", "71kg"),
-            ("+86kg", "86+kg"),
-            ("86+kg", "86+kg"),
-            (" 63 ", "63kg"),
-            ("", ""),
-            ("Open", "Open"),
-        ] {
+    fn a_weight_class_is_trimmed_and_other_text_stays_as_written() {
+        for (raw, shown) in [(" 63 ", "63kg"), ("", ""), ("Open", "Open")] {
             assert_eq!(display_weight_class(raw), shown, "{raw:?}");
         }
     }

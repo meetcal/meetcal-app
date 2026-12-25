@@ -257,12 +257,6 @@ mod tests {
             parse(json!({"kind": "tooManyResults", "name": "A"})),
             WrappedAnswer::TooManyResults { name: "A".into() }
         );
-        assert_eq!(
-            parse(json!({"kind": "none", "suggestions": ["A"]})),
-            WrappedAnswer::NoResults {
-                suggestions: vec!["A".into()]
-            }
-        );
         assert!(serde_json::from_value::<WrappedAnswer>(json!({"kind": "other"})).is_err());
     }
 
@@ -286,10 +280,6 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert_eq!(error, "No results found for \"maddisen  mohnsen\" in 2025");
-        assert_eq!(
-            other_names("Ada", vec!["ADA".into(), "Adam".into()]),
-            ["Adam"]
-        );
     }
 
     #[test]

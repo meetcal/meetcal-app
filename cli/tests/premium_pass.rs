@@ -365,14 +365,17 @@ async fn a_refused_premium_action_without_a_login_says_to_log_in() {
     assert_eq!(request_paths(&requests), ["/api/action"]);
 }
 
+const PORT_NO_TEST_CAN_BE_GIVEN: &str = "http://127.0.0.1:1";
+
 #[tokio::test]
 async fn a_dead_link_fails_the_pass_and_the_read_together() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let base_url = format!("http://{}", listener.local_addr().unwrap());
-    drop(listener);
-    let access = Access::from_file(saved_login("dead-link", &base_url, FAR_FUTURE));
+    let access = Access::from_file(saved_login(
+        "dead-link",
+        PORT_NO_TEST_CAN_BE_GIVEN,
+        FAR_FUTURE,
+    ));
 
-    let error = read_club(&base_url, &access)
+    let error = read_club(PORT_NO_TEST_CAN_BE_GIVEN, &access)
         .await
         .expect_err("nothing listens there");
 

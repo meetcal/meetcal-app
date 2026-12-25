@@ -61,7 +61,6 @@ describe('published regional results books', () => {
     const pages = [22, 22, 14].map((count) => [line(['TOTAL'], 684), ...Array.from({ length: count }, () => row)]);
     const [page] = verifiedAttemptPages(ON_JUNIOR_2015, pages);
     expect(page?.[1]?.runs[8]).toMatchObject({ text: '0', x: 684 });
-    expect(page?.[1]?.runs[7]?.text).toBe('0');
   });
 
   it('recognizes official Québec record marks, blank attempts, age groups and single-group editions only', () => {

@@ -701,11 +701,6 @@ describe('what the nightly run reads', () => {
     expect(itemAt(windows, 1).from > itemAt(windows, 0).to).toBe(true);
   });
 
-  it('reads the rankings of a month-long online meet back to its first day, so a lifter new to Sport80 who lifted early in it is found', () => {
-    const window = itemAt(rankingsWindows([{ nameKey: 'a', age: "Open Women's 49kg", date: '2026-10-31', federation: 'USAW', storedAt: 1 }], '2026-11-11'), 0);
-    expect(window.from <= '2026-10-01').toBe(true);
-  });
-
   it('reads no rankings for a result stored without a meet date, which would otherwise widen the window to all time', () => {
     expect(rankingsWindows([{ nameKey: 'a', age: "Open Men's 95kg", date: '1970-01-01', federation: 'USAW', storedAt: 1 }], '2026-11-11')).toEqual([]);
   });

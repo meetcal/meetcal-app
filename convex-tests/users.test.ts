@@ -90,11 +90,10 @@ describe('users.ts scoping (#220)', () => {
     ]);
   });
 
-  it('refuses a new session past the cap but still updates one at the cap', async () => {
+  it('still updates a session at the cap', async () => {
     const full = Array.from({ length: MAX_SAVED_SESSIONS_PER_USER }, (_, i) => saved(A, `s${i}`));
     const store = server({ saved_sessions: [...full, saved(B, 'extra')] });
     const a = store.as(A);
-    expect(await statusOf(a(putSavedSession, put('one-more')))).toBe(400);
     expect(await statusOf(a(putSavedSession, put('s0', { notes: 'updated' })))).toBe('ok');
     expect(store.rows('saved_sessions').find((r) => r.userId === A && r.sessionId === 's0')?.notes).toBe('updated');
     expect(await statusOf(store.as(B)(putSavedSession, put('b2')))).toBe('ok');

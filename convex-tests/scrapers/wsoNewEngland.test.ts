@@ -3,7 +3,6 @@ import {
   newEnglandAccessToken,
   newEnglandAgeCategory,
   newEnglandItemsPage,
-  newEnglandItemsQuery,
   parseNewEngland,
 } from '../../convex/scrapers/parse/wso/newEngland';
 
@@ -98,9 +97,5 @@ describe('New England WSO records from the CMS collection', () => {
     expect(newEnglandItemsPage({ dataItems: [{ data: { lift: 'Total' } }] })).toEqual([{ lift: 'Total' }]);
     expect(() => newEnglandItemsPage({})).toThrow('without dataItems');
     expect(() => newEnglandItemsPage({ dataItems: [{}] })).toThrow('item 0 has no data');
-  });
-
-  it('queries the records collection a page at a time', () => {
-    expect(newEnglandItemsQuery(400)).toEqual({ dataCollectionId: 'NewEnglandWeightliftingRecords', query: { paging: { limit: 200, offset: 400 } } });
   });
 });

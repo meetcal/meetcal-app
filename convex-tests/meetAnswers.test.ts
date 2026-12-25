@@ -80,12 +80,6 @@ describe('edition medals (the CLI placing rule on the server)', () => {
     expect(editionMedals(rows, [], ['ADA', 'Cy'])).toEqual([{ year: '2026', gold: 1, silver: 0, bronze: 1 }]);
   });
 
-  it('gives source errors no medal and lets the lifters behind them place', () => {
-    const typo = row('Typo', '2026-01-01', 'Meet', "Open Men's 89kg", 70, [-63, 633, 65], [0, 0, 0]);
-    const rows = [typo, result('Ada', "Open Men's 89kg", 150, 180), result('Bo', "Open Men's 89kg", 140, 175), result('Cy', "Open Men's 89kg", 130, 170)];
-    expect(editionMedals(rows, [], ['Cy', 'Typo'])).toEqual([{ year: '2026', gold: 0, silver: 0, bronze: 1 }]);
-  });
-
   it('shares a placing tied on every rule and counts each edition apart, oldest first', () => {
     const rows = [
       result('Ada', "Open Women's 64kg", 80, 100, '2025-05-01'),

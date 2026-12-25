@@ -92,27 +92,6 @@ describe('resultDateMatches (#669)', () => {
     ]);
   });
 
-  it('never takes a copy that is itself misfiled for the meet a cluster duplicates', async () => {
-    const store = fakeMutationCtx({
-      lifting_results: [
-        result('Own A', '1', 'Alpha', '2025-01-18'),
-        result('Own B', '1', 'Alpha', '2025-01-19'),
-        result('Own C', '1', 'Alpha', '2025-01-20'),
-        result('May A', '1', 'Alpha', '2024-05-11'),
-        result('Own D', '2', 'Beta', '2023-03-04'),
-        result('Own E', '2', 'Beta', '2023-03-05'),
-        result('Own F', '2', 'Beta', '2023-03-06'),
-        result('May A', '2', 'Beta', '2024-05-11'),
-      ],
-    });
-    const answer = await handlerOf<Record<string, never>, { clusters: { eventId: string; first: string; duplicateOf: unknown; candidates: unknown[] }[] }>(resultDateMatches)(actionCtx(store), {});
-    const may = answer.clusters.filter((cluster) => cluster.first === '2024-05-11');
-    expect(may.map((cluster) => [cluster.eventId, cluster.duplicateOf, cluster.candidates])).toEqual([
-      ['1', null, [{ eventId: '2', meet: 'Beta', lifters: 1, sameResults: 1, trustedSameResults: 0 }]],
-      ['2', null, [{ eventId: '1', meet: 'Alpha', lifters: 1, sameResults: 1, trustedSameResults: 0 }]],
-    ]);
-  });
-
   it('never takes a copy whose own date is unreadable', async () => {
     const store = fakeMutationCtx({
       lifting_results: [

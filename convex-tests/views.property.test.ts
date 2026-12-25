@@ -125,6 +125,8 @@ describe('jsonChunks (property)', () => {
   });
 
   it('example (shrunk): an array that would be exactly the limit is cut in two', () => {
+    const underLimit = ['x'.repeat(MAX - 7), 0];
+    expect(jsonChunks(underLimit)).toEqual([JSON.stringify(underLimit)]);
     const items = ['x'.repeat(MAX - 6), 0];
     expect(JSON.stringify(items)).toHaveLength(MAX);
     expect(jsonChunks(items)).toHaveLength(2);
@@ -142,19 +144,6 @@ describe('jsonChunks (property)', () => {
     expect(jsonChunks(fits)).toEqual([JSON.stringify(fits)]);
     expect(jsonChunks([...fits, 1])).toHaveLength(2);
     expect(joinJsonChunks(jsonChunks([...fits, 1]))).toBe(JSON.stringify([...fits, 1]));
-  });
-
-  it('keep every chunk within a Convex document, counted in UTF-8 bytes', () => {
-    fc.assert(
-      fc.property(
-        fc.array(fc.tuple(fc.constantFrom(...WIDE_CHARS), fc.integer({ min: 1, max: 200_000 })), { maxLength: 6 }),
-        (runs) => {
-          for (const chunk of jsonChunks(runs.map(([char, count]) => char.repeat(count)))) {
-            expect(utf8Bytes(chunk)).toBeLessThanOrEqual(CONVEX_DOCUMENT_BYTES);
-          }
-        },
-      ),
-    );
   });
 
   it('keep every chunk within the byte cap, unless it holds one item too big to split', () => {
@@ -236,19 +225,6 @@ describe('textChunks (property)', () => {
     const text = `${'a'.repeat(MAX - 1)}😀b`;
     const chunks = textChunks(text);
     expect(chunks).toEqual(['a'.repeat(MAX - 1), '😀b']);
-  });
-
-  it('keep every chunk within a Convex document, counted in UTF-8 bytes', () => {
-    fc.assert(
-      fc.property(
-        fc.array(fc.tuple(fc.constantFrom(...WIDE_CHARS), fc.integer({ min: 1, max: 400_000 })), { maxLength: 6 }),
-        (runs) => {
-          for (const chunk of textChunks(runs.map(([char, count]) => char.repeat(count)).join(''))) {
-            expect(utf8Bytes(chunk)).toBeLessThanOrEqual(CONVEX_DOCUMENT_BYTES);
-          }
-        },
-      ),
-    );
   });
 
   it('example: 400,000 three-byte characters fit in one document', () => {

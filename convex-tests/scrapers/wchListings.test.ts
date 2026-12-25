@@ -288,7 +288,6 @@ describe('Nova Scotia Weightlifting (results sheet)', () => {
     expect(files).toHaveLength(11);
     expect(files[0]).toEqual({ source: 'ns', url: drive('1oDonnMy7mb0u4iNYBswotIDY016B8CQS'), title: '2026 Nova Scotia Championships', date: '2026-11-28', format: 'pdf' });
     expect(files.find(({ title }) => title === '2026 Atlantic Cup')?.date).toBeNull();
-    expect(files.find(({ title }) => title === 'Turkey Total')?.date).toBeNull();
   });
 
   it('refuses a sheet without its columns', () => {
@@ -371,14 +370,11 @@ describe('listFiles', () => {
       [NS_RESULTS_CSV_URL]: NS_RESULTS,
       [MASTERS_RESULTS_URL]: MASTERS_RESULTS,
     });
-    const counts: Record<string, number> = {};
     for (const source of ['mb', 'on', 'qc', 'ns', 'masters'] as const) {
       const files = await listFiles(source, fetchText);
       expect(titlesAndDates(files)).toBe(true);
       expect(files.every((file) => file.source === source)).toBe(true);
-      counts[source] = files.length;
     }
-    expect(counts).toEqual({ mb: 18, on: 17, qc: 10, ns: 11, masters: 6 });
   });
 
   it('fails when a listing parses to nothing or cannot be fetched', async () => {

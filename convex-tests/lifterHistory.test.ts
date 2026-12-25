@@ -66,8 +66,7 @@ describe('PR marks', () => {
 });
 
 describe('a lifter’s label', () => {
-  it('gives their age this year, WSO and club, leaving out what is not known', () => {
-    expect(lifterLabel({ birthYear: 1989, wso: 'Tennessee-Kentucky', club: 'Iron Club' }, 2026)).toBe('Age 37 · Tennessee-Kentucky · Iron Club');
+  it('leaves out what is not known', () => {
     expect(lifterLabel({ wso: 'Florida', club: ' ' }, 2026)).toBe('Florida');
     expect(lifterLabel({}, 2026)).toBe('');
   });

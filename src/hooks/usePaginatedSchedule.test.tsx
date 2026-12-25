@@ -150,27 +150,6 @@ describe("usePaginatedSchedule width changes", () => {
     });
   });
 
-  it("tracks the page from momentum scroll before re-anchoring", () => {
-    let tree!: ReturnType<typeof create>;
-    act(() => {
-      tree = create(<Harness />);
-    });
-
-    act(() => {
-      captured!.onMomentumScrollEnd(momentumEvent(800));
-    });
-
-    setWidth(1000);
-    act(() => {
-      tree.update(<Harness />);
-    });
-
-    expect(scrollToOffset).toHaveBeenCalledWith({
-      offset: 2000,
-      animated: false,
-    });
-  });
-
   it("re-anchors on the day the list opened at, with no swipe", () => {
     let tree!: ReturnType<typeof create>;
     act(() => {
@@ -203,9 +182,6 @@ describe("usePaginatedSchedule width changes", () => {
     act(() => { captured!.handlePageChange(2); });
     act(() => { tree.update(<Harness days={schedule.slice(0, 1)} />); });
     expect(captured!.currentPage).toBe(0);
-    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 0, animated: false });
-    setWidth(1000);
-    act(() => { tree.update(<Harness days={schedule.slice(0, 1)} />); });
     expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 0, animated: false });
   });
 

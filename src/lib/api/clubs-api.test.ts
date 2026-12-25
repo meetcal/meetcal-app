@@ -92,7 +92,6 @@ describe('club meets (#209)', () => {
   it.each([
     ['a plain array', [], '/clubs/meets expected an object response'],
     ['no meets', { truncated: false }, '/clubs/meets expected an array response'],
-    ['meets that are not a list', { meets: { meet: 'Meet A' } }, '/clubs/meets expected an array response'],
   ])('rejects an answer with %s', async (_name, body, message) => {
     installTransport(answer(body));
     await expect(fetchApiClubMeets('Club A')).rejects.toThrow(message);

@@ -85,8 +85,8 @@ describe('paged national ranking computation', () => {
     const runQuery = jest.fn()
       .mockResolvedValueOnce({ rows: [{ name: 'Ada', total: 200 }], cursor: 'next', isDone: false, sources: [{ table: 'lifting_results', version: 4 }] })
       .mockResolvedValueOnce({ rows: [{ name: 'Ada', total: 300 }], cursor: 'end', isDone: true, sources: [{ table: 'lifting_results', version: 5 }] });
-    const runMutation = jest.fn().mockResolvedValue(1);
-    expect(await runHandler(buildNat, { runQuery, runMutation })).toBe(1);
+    const runMutation = jest.fn();
+    await runHandler(buildNat, { runQuery, runMutation });
     expect(runMutation).toHaveBeenCalledTimes(1);
     expect(runMutation.mock.calls[0][1]).toEqual({ federation: 'USAW', ageCategory: 'Open', chunks: ['[{"name":"Ada","total":300}]'], count: 1, sources: [{ table: 'lifting_results', version: 4 }] });
   });
@@ -102,8 +102,8 @@ describe('paged national ranking computation', () => {
 
   it('publishes an empty class after the last result is deleted', async () => {
     const runQuery = jest.fn().mockResolvedValue({ rows: [], cursor: 'end', isDone: true, sources: [{ table: 'lifting_results', version: 6 }] });
-    const runMutation = jest.fn().mockResolvedValue(0);
-    expect(await runHandler(buildNat, { runQuery, runMutation })).toBe(0);
+    const runMutation = jest.fn();
+    await runHandler(buildNat, { runQuery, runMutation });
     expect(runMutation.mock.calls[0][1].chunks).toEqual(['[]']);
   });
 

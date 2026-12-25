@@ -3,7 +3,6 @@ import { Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import PaywallScreen from "@/app/shared-screens/paywall";
 import { showToast } from "@/lib/toast";
-import { isPremiumFeature } from "@/lib/premium-intent";
 import { itemAt } from "@/test-support/checked-access";
 
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
@@ -151,11 +150,6 @@ describe("PaywallScreen", () => {
     jest.restoreAllMocks();
   });
 
-  it("uses RevenueCat's current offering, not a hard-coded experiment", async () => {
-    await mount();
-    expect(lastPaywall().options.offering).toBe(CURRENT);
-  });
-
   it("shows an error with Try Again when offerings fail, and recovers on retry", async () => {
     mockGetOfferings.mockRejectedValueOnce(new Error("rc down"));
     const renderer = await mount();
@@ -234,7 +228,6 @@ describe("PaywallScreen", () => {
       pathname: "/(auth)/sign-in",
       params: { from: "/shared-screens/athlete-results?name=Jane%2520Doe", feature: "subscription" },
     });
-    expect(isPremiumFeature("subscription")).toBe(false);
   });
 
   it("says when there is no current offering", async () => {

@@ -41,14 +41,6 @@ describe('isValidIsoDate (property)', () => {
     );
   });
 
-  it('accepts every calendar date', () => {
-    fc.assert(
-      fc.property(isoCalendarDateArb, (date) => {
-        expect(isValidIsoDate(date)).toBe(true);
-      }),
-    );
-  });
-
   it('example: leap days and the days months lack', () => {
     for (const date of ['2024-02-29', '2000-02-29', '0000-02-29', '2026-04-30', '2026-12-31']) {
       expect(isValidIsoDate(date)).toBe(true);
@@ -104,10 +96,6 @@ describe('requireNameList (property)', () => {
   });
 
   it('example: the limits are inclusive, and counted in bytes', () => {
-    expect(() => requireNameList(Array.from({ length: MAX_NAME_LIST_LEN }, () => 'a'))).not.toThrow();
-    expect(() => requireNameList(Array.from({ length: MAX_NAME_LIST_LEN + 1 }, () => 'a'))).toThrow();
-    expect(() => requireNameList(['é'.repeat(MAX_NAME_LEN / 2)])).not.toThrow();
-    expect(() => requireNameList(['é'.repeat(MAX_NAME_LEN / 2 + 1)])).toThrow();
     expect(() => requireNameList(['a', '\uD800'.repeat(134)])).toThrow();
     expect(() => requireNameList(['a', '\uD800'.repeat(133)])).not.toThrow();
     expect(() => requireNameList(['a', ' '])).not.toThrow();

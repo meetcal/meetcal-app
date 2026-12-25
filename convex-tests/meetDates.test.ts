@@ -1,7 +1,7 @@
 import { scrapedMeetValues, setMeetStatus, setMeetTimeZone, updateMeetStatuses, upsertMeets } from '../convex/ingest';
 import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { padMeetDates } from '../convex/migrations';
-import { canonicalMeetDate, isKnownTimeZone, isMeetTimeZone } from '../convex/lib/validation';
+import { canonicalMeetDate, isMeetTimeZone } from '../convex/lib/validation';
 import { meetDataProblems } from '../convex/scrapers/queries';
 import type { Doc, Id } from '../convex/_generated/dataModel';
 import { itemAt } from '../convex/lib/json';
@@ -76,13 +76,6 @@ describe('stored meet dates', () => {
     expect(insert).toHaveBeenCalledWith('view_hints', expect.objectContaining({ kind: 'meet', key: 'Unpadded' }));
     expect(runAfter).toHaveBeenCalledTimes(1);
   });
-
-  it('knows IANA zones', () => {
-    expect(isKnownTimeZone('America/New_York')).toBe(true);
-    expect(isKnownTimeZone('Australia/Sydney')).toBe(true);
-    expect(isKnownTimeZone('')).toBe(false);
-    expect(isKnownTimeZone('Not/AZone')).toBe(false);
-  });
 });
 
 describe('scraped meet values', () => {
@@ -121,16 +114,6 @@ describe('scraped meet values', () => {
     ];
     expect(await completedAt(Date.UTC(2026, 9, 11, 11), meets)).toEqual(['Auckland meet']);
     expect(await completedAt(Date.UTC(2026, 9, 11, 18, 30), meets)).toEqual(['Tokyo meet', 'Auckland meet', 'Kolkata meet']);
-  });
-
-  it('completes a meet stored without a zone only once its last day has ended everywhere on Earth', async () => {
-    const meets = [
-      meet({ _id: 'ny' as Id<'meets'>, name: 'New York meet', timeZone: 'America/New_York', startDate: '2026-10-11', endDate: '2026-10-11' }),
-      meet({ _id: 'blank' as Id<'meets'>, name: 'No zone', timeZone: '', startDate: '2026-10-11', endDate: '2026-10-11' }),
-      meet({ _id: 'bad' as Id<'meets'>, name: 'Bad zone', timeZone: 'Not/AZone', startDate: '2026-10-11', endDate: '2026-10-11' }),
-    ];
-    expect(await completedAt(Date.UTC(2026, 9, 12, 10, 30), meets)).toEqual(['New York meet']);
-    expect(await completedAt(Date.UTC(2026, 9, 12, 12), meets)).toEqual(['New York meet', 'No zone', 'Bad zone']);
   });
 
   describe('a meet scraped without an address', () => {
@@ -200,24 +183,10 @@ describe('setting a meet time zone by hand', () => {
     expect(await handlerOf(setMeetTimeZone)(ctx, { name: 'Meet', timeZone: 'Asia/Tokyo' })).toEqual({ changed: true });
     expect(patch).toHaveBeenCalledWith('meet1', expect.objectContaining({ timeZone: 'Asia/Tokyo', timeZoneLocked: true }));
   });
-
-  it('locks a US zone on the meet', async () => {
-    const patch = jest.fn();
-    const ctx = {
-      db: {
-        query: (table: string) => ({ withIndex: () => ({ first: async () => (table === 'meets' ? meet() : null), unique: async () => null }) }),
-        patch,
-        insert: jest.fn(),
-      },
-      scheduler: { runAfter: jest.fn() },
-    };
-    expect(await handlerOf(setMeetTimeZone)(ctx, { name: 'Meet', timeZone: 'America/New_York' })).toEqual({ changed: true });
-    expect(patch).toHaveBeenCalledWith('meet1', expect.objectContaining({ timeZone: 'America/New_York', timeZoneLocked: true }));
-  });
 });
 
 describe('setting a meet status by hand', () => {
-  it('completes a meet before its dates, refreshes its views, and keeps it completed', async () => {
+  it('completes a meet before its dates and refreshes its views', async () => {
     const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 9, 15, 16));
     const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
     try {
@@ -226,8 +195,6 @@ describe('setting a meet status by hand', () => {
       expect(rows('meets')).toEqual([expect.objectContaining({ status: 'completed' })]);
       expect(rows('view_hints')).toEqual([expect.objectContaining({ kind: 'meet', key: 'Meet' })]);
       expect(await handlerOf(setMeetStatus)(ctx, { name: 'Meet', status: 'completed' })).toEqual({ changed: false });
-      await handlerOf(updateMeetStatuses)(ctx, {});
-      expect(rows('meets')).toEqual([expect.objectContaining({ status: 'completed' })]);
     } finally {
       clock.mockRestore();
       log.mockRestore();

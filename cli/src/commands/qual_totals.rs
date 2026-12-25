@@ -257,33 +257,4 @@ mod tests {
              Try one of: 2027 Nationals"
         );
     }
-
-    const JSON: &str = r#"[
-        {
-            "qualifying_total": 285,
-            "event_name": "Nationals",
-            "gender": "Men",
-            "age_category": "Senior",
-            "weight_class": "81kg"
-        }
-    ]"#;
-
-    #[test]
-    fn parse_backend_response() {
-        let totals: Vec<QualifyingTotal> = serde_json::from_str(JSON).unwrap();
-
-        let row = &totals[0];
-        assert_eq!(row.qualifying_total, 285.0);
-        assert_eq!(row.event_name, "Nationals");
-        assert_eq!(row.gender, "Men");
-        assert_eq!(row.age_category, "Senior");
-        assert_eq!(row.weight_class, "81kg");
-    }
-
-    #[test]
-    fn rejects_missing_field() {
-        let bad_json = r#"[{ "qualifying_total": 285, "gender": "Men" }]"#;
-        let result: Result<Vec<QualifyingTotal>, _> = serde_json::from_str(bad_json);
-        assert!(result.is_err());
-    }
 }

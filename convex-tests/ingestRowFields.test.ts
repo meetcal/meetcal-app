@@ -2,7 +2,24 @@ import type { ValidatorJSON } from 'convex/values';
 import * as ingest from '../convex/ingest';
 import schema, { lifterLinkFields } from '../convex/schema';
 
-const WRITTEN_BY_ANOTHER_FUNCTION: Record<string, readonly string[]> = { lifting_results: Object.keys(lifterLinkFields) };
+const LARGEST_KEY_FIELDS = 3;
+
+const FINDS_STORED_ROWS = ['deleteLiftingResults.keys', 'linkLifterResults.names.histories.results', 'pruneEventResults.keep'];
+
+const LINKED_LATER = Object.keys(lifterLinkFields);
+
+const ADDED_BY_HAND = ['venueMapPdfUrl', 'venueMapAppleUrl', 'timeZoneLocked'];
+
+const SET_BY_THE_MUTATION_OR_LATER: Record<string, readonly string[]> = {
+  'upsertLiftingResults.rows': LINKED_LATER,
+  'removeWchResultCopies.files.pairs.expected': LINKED_LATER,
+  'settleWchResultFile.rows': LINKED_LATER,
+  'settleWchResultFile.file': ['attempts', 'firstSeenAt', 'checkedAt'],
+  'syncUsamwEvents.events': ['venueStreet', 'venueZip', ...ADDED_BY_HAND, 'status', 'federation', 'sourceName', 'sourceId', 'updatedAt'],
+  'upsertMeets.rows': [...ADDED_BY_HAND, 'sourceName', 'updatedAt'],
+  'replaceIntlRankingsGroup.rankings': ['legacyId', 'meet', 'gender', 'ageCategory'],
+  'replaceQualifyingTotalSet.rows': ['federation', 'eventName'],
+};
 
 type RowArgument = { argument: string; fields: string[] };
 
@@ -14,30 +31,36 @@ function rowArguments(node: ValidatorJSON, argument: string): RowArgument[] {
   return [{ argument, fields: Object.keys(node.value) }, ...nested];
 }
 
-const tables = Object.entries(schema.tables).map(([table, { validator }]) => {
-  const fields = Object.entries(validator.fields);
-  return { table, fields: fields.map(([name]) => name), required: fields.filter(([, field]) => field.isOptional === 'required').map(([name]) => name) };
-});
-
 type Registered = { exportArgs(): string };
 
 const isRegistered = (value: unknown): value is Registered => typeof value === 'function' && 'exportArgs' in value;
 
+const tables = Object.entries(schema.tables).map(([table, { validator }]) => ({ table, columns: Object.keys(validator.fields) }));
+
+function closestTable(fields: readonly string[]) {
+  const [closest] = tables
+    .filter(({ columns }) => fields.every((field) => columns.includes(field)))
+    .map(({ table, columns }) => ({ table, leftOut: columns.filter((column) => !fields.includes(column)) }))
+    .sort((a, b) => a.leftOut.length - b.leftOut.length);
+  return closest;
+}
+
 const writers = Object.entries(ingest)
   .flatMap(([name, value]) => (isRegistered(value) ? rowArguments(JSON.parse(value.exportArgs()) as ValidatorJSON, name) : []))
-  .flatMap(({ argument, fields }) =>
-    tables.filter(({ required }) => required.length > 0 && required.every((field) => fields.includes(field))).map((table) => ({ argument, fields, table })),
-  );
+  .filter(({ argument, fields }) => fields.length > LARGEST_KEY_FIELDS && !FINDS_STORED_ROWS.includes(argument))
+  .flatMap(({ argument, fields }) => {
+    const closest = closestTable(fields);
+    return closest ? [{ argument, ...closest }] : [];
+  });
 
 describe('row arguments of the ingest mutations', () => {
   it('finds the mutations that take whole rows', () => {
-    expect(writers.map(({ table }) => table.table)).toEqual(
-      expect.arrayContaining(['athletes', 'lifting_results', 'records', 'session_schedule', 'sport80_entrants', 'standards', 'wso_records']),
+    expect(writers.map(({ table }) => table)).toEqual(
+      expect.arrayContaining(['athletes', 'intl_rankings', 'lifting_results', 'meets', 'qualifying_totals', 'records', 'session_schedule', 'sport80_entrants', 'standards', 'wso_records']),
     );
   });
 
-  it.each(writers.map((writer) => [writer.argument, writer.table.table, writer] as const))('%s takes every field of %s', (_argument, _table, { fields, table }) => {
-    const elsewhere = WRITTEN_BY_ANOTHER_FUNCTION[table.table] ?? [];
-    expect(table.fields.filter((field) => !fields.includes(field) && !elsewhere.includes(field))).toEqual([]);
+  it.each(writers.map((writer) => [writer.argument, writer.table, writer.leftOut] as const))('%s takes every field of %s but the ones listed here', (argument, _table, leftOut) => {
+    expect([...leftOut].sort()).toEqual([...(SET_BY_THE_MUTATION_OR_LATER[argument] ?? [])].sort());
   });
 });

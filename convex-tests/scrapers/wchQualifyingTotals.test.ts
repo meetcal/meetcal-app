@@ -302,4 +302,7 @@ it('protects the official Canadian set from missing classes or a later marker fa
   await expect(replace(ctx, { ...args, rows: [{ ...cls, weightClass: '65kg' }] })).rejects.toThrow('refusing to remove');
   await expect(replace(ctx, { ...args, onlyIfAbsent: true, rows: [cls, { ...cls, weightClass: '65kg' }] })).rejects.toThrow('incomplete');
   expect(rows('qualifying_totals')).toEqual([row]);
+
+  const invited = fakeMutationCtx({ qualifying_totals: [{ ...row, invitationTotal: 230 }] });
+  await expect(replace(invited.ctx, args)).rejects.toThrow('refusing to remove Canadian invitation totals');
 });

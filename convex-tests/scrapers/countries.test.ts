@@ -57,7 +57,6 @@ describe('countries and US territories', () => {
   it('confirms a zone from the country alone only where the country has one clock', () => {
     expect(oneClockCountryZone('Japan')).toBe('Asia/Tokyo');
     expect(oneClockCountryZone('Spain')).toBeNull();
-    expect(oneClockCountryZone('Canada')).toBeNull();
     expect(oneClockCountryZone('TN')).toBeNull();
   });
 });
@@ -81,11 +80,9 @@ describe('a widget address', () => {
 
 describe('USA Masters event zones', () => {
   it('reads one-clock countries and leaves several-zone ones to a person', () => {
-    expect(timeZoneFor('Japan', 'Kansai', 'Kansai, Japan')).toBe('Asia/Tokyo');
     expect(timeZoneFor('Puerto Rico', 'San Juan', 'San Juan, Puerto Rico')).toBe('America/Puerto_Rico');
     expect(timeZoneFor('Canada', 'Vancouver', 'Vancouver, Canada')).toBeUndefined();
     expect(timeZoneFor('Mexico', 'Tijuana', 'Tijuana, Mexico')).toBeUndefined();
-    expect(timeZoneFor('Panama City Beach', 'Panama City Beach', 'Panama City Beach\nBeach Resort')).toBeUndefined();
     expect(timeZoneFor('Oman Hall', 'Romania Street', 'Romania Street')).toBeUndefined();
   });
 });

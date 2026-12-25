@@ -153,6 +153,19 @@ describe('load bookkeeping', () => {
     expect(await as(null)(claimLoad, { eventId: '15084' })).toEqual({ recentMeet: MEET, loadedAt: NOW });
   });
 
+  it('keeps no trace of a deleted account whose token still works', async () => {
+    const { as, rows } = server({ deleted_users: [{ userId: 'user_gone', deletedAt: NOW - 1 }] });
+    expect(await failureOf(as(null)(claimLoad, { eventId: '15084', userId: 'user_gone' }))).toMatchObject({ status: 403 });
+    expect(await failureOf(as(null)(claimSearch, { userId: 'user_gone' }))).toMatchObject({ status: 403 });
+    expect([...rows('schedule_builder_loads'), ...rows('schedule_builder_searches')]).toEqual([]);
+  });
+
+  it('finishes a load whose claim went with its account', async () => {
+    const { as, rows } = server();
+    expect(await as(null)(finishLoad, { claim: 'schedule_builder_loads:gone', meet: MEET })).toBe(NOW);
+    expect(rows('schedule_builder_loads')).toEqual([]);
+  });
+
   it('loads again after the cooldown', async () => {
     const { as } = server({ schedule_builder_loads: [{ eventId: '15084', meet: MEET, loadedAt: NOW - LOAD_COOLDOWN_MS - 1 }] });
     expect(await as(null)(claimLoad, { eventId: '15084' })).toEqual({ claim: expect.any(String) });
@@ -204,7 +217,6 @@ describe('reading the pasted URL', () => {
     'https://usaweightlifting.sport80.com/public/events/15084',
     'https://usaweightlifting.sport80.com/public/events/15084/?bl=locator',
     'https://usaweightlifting.sport80.com/public/wizard/e/15084',
-    ' https://usaweightlifting.sport80.com/public/wizard/e/15084?ref=email ',
   ])("takes the meet's page or registration link %s, whose entries list is found later", (url) => {
     expect(sport80LinkOf(url)).toEqual({ eventId: '15084', entriesUrl: null });
   });

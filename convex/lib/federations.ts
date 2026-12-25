@@ -17,12 +17,17 @@ export function federationToStore(federation: string | null | undefined): string
   return of === DEFAULT_FEDERATION ? undefined : of;
 }
 
-const NEVER_SHRINKS: Record<'records' | 'qualifyingTotals', Partial<Record<string, string>>> = {
-  records: { BWL: 'British' },
-  qualifyingTotals: { BWL: 'British', WCH: 'Canadian' },
+type GuardedTable = 'records' | 'qualifyingTotals';
+
+const CHECKED_BY_HAND_BEFORE_THEY_SHRINK: Partial<Record<string, { nation: string } & Record<GuardedTable, boolean>>> = {
+  BWL: { nation: 'British', records: true, qualifyingTotals: true },
+  WCH: { nation: 'Canadian', records: false, qualifyingTotals: true },
 };
 
-export const neverShrinks = (table: keyof typeof NEVER_SHRINKS, federation: string): string | undefined => NEVER_SHRINKS[table][federation];
+export function neverShrinks(table: GuardedTable, federation: string): string | undefined {
+  const guard = CHECKED_BY_HAND_BEFORE_THEY_SHRINK[federation];
+  return guard?.[table] ? guard.nation : undefined;
+}
 
 export type FederationFilter = (federation: string | null | undefined) => boolean;
 

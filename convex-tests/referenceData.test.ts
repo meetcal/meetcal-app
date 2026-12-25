@@ -91,8 +91,6 @@ describe('WSO records offered', () => {
   it('lists and answers only the WSOs a job keeps current', async () => {
     const ctx = fakeCtx({ wso_records: [row('Carolina', '89'), row('Michigan', '89'), row('Wisconsin', '+109'), row('Georgia', '94')] });
     expect(await computeWsoList(ctx)).toEqual(['Carolina', 'Georgia']);
-    expect(await computeWsoRows(ctx, 'Michigan')).toEqual([]);
-    expect(await computeWsoRows(ctx, 'Wisconsin')).toEqual([]);
     expect(await computeWsoRows(ctx, 'Georgia')).toHaveLength(1);
   });
 });

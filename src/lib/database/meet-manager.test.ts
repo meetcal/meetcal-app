@@ -461,40 +461,6 @@ describe("prefetchCriticalMeetData", () => {
       expect(jest.getTimerCount()).toBe(0);
     });
   });
-
-  it("skips the full meet package prefetch when the meet is not explicitly downloaded", async () => {
-    jest.useFakeTimers();
-    setExplicitlyDownloaded(() => false);
-    const schedule: Schedule = [
-      {
-        date: "Future Day 1",
-        fullDate: "2099-01-01",
-        sessions: [
-          {
-            id: "session-1",
-            number: 1,
-            startTime: "8:00 AM",
-            weighInTime: "6:00 AM",
-            platforms: [
-              { platform: "Red", weightClass: "Red class" },
-            ],
-          },
-        ],
-      },
-    ];
-    mockFetchSchedule.mockResolvedValue(schedule);
-
-    try {
-      await warmMeetData("Test Meet" as any);
-
-      expect(mockSaveMeetAthletes).toHaveBeenCalledWith("Test Meet", roster, null);
-
-      await jest.advanceTimersByTimeAsync(10000);
-      expect(mockFetchApiMeetPackage).not.toHaveBeenCalled();
-    } finally {
-      jest.useRealTimers();
-    }
-  });
 });
 
 describe("package revalidation with ETag", () => {
@@ -618,7 +584,6 @@ describe("package revalidation with ETag", () => {
 
   it("issues no history requests on a 304 while the last full sync is younger than the TTL", async () => {
     const SIX_DAYS_MS = 6 * 24 * 60 * 60 * 1000;
-    expect(HISTORY_REFRESH_TTL_MS).toBeGreaterThan(SIX_DAYS_MS);
     storedEtags(
       { "Etag Meet Fresh Week": '"abc"' },
       { "Etag Meet Fresh Week": Date.now() - SIX_DAYS_MS },

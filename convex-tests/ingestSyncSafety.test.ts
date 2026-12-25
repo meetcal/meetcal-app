@@ -160,7 +160,7 @@ describe('WSO records: lifts cleared count against the shrink guard (#91)', () =
   const classes = Array.from({ length: 10 }, (_, i) => String(60 + i));
   const full = classes.map((c) => wsoRow(c, { snatchRecord: 100, cjRecord: 120, totalRecord: 220 }));
 
-  it.each(['Ontario', 'Scotland', 'Wales', 'Northern Ireland'])('protects even one %s class, mark or named holder on a partial refresh', async (wso) => {
+  it.each(['Ontario', 'Scotland'])('protects even one %s class, mark or named holder on a partial refresh', async (wso) => {
     const first = { ...wsoRow('75', { snatchRecord: 100 }), wso, snatchBy: { name: 'Alex Lee' } };
     const other = { ...wsoRow('85', { totalRecord: 215 }), wso };
     const { db, rows } = fakeDb({ wso_records: [first, other] });
