@@ -337,7 +337,7 @@ Convex's answer.
   line saying so (`NEWER_DRAFT_NOTICE`, `UNPUBLISHED_CHANGES_NOTICE`). A draft that
   would open over options typed but not built waits, with a line saying so, until they are built or
   changed back. Save Draft waits for the draft to be read and that choice made, and a draft that
-  could not be read shows an error with Try again.
+  could not be read shows an error with Try Again.
 - Export opens a list of CSV, Excel and PDF. CSV and Excel save `scheduleBuilder:exportFile`'s
   answer as a file (an Excel workbook arrives as base64). PDF prints the page: the print styles in
   `styles.css` hide the header, footer, options and every control (`.no-print`) and keep each
