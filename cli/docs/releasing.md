@@ -120,7 +120,24 @@ gh secret set HOMEBREW_TAP_DEPLOY_KEY --repo meetcal/meetcal-app < tap_key
 rm tap_key tap_key.pub
 ```
 
-## 4. Verify the install
+## 4. The hosted MCP server's report worker
+
+MeetCal's hosted MCP server answers every call with a build of this CLI, which Convex stores. The
+release attaches that build, `report-worker-linux-arm64` (`cli/examples/mcp.rs`, checked by running it
+on the runner), with its line in `SHA256SUMS`, and nothing installs it for you: until you do, MCP clients
+keep the last release's reports and options. In `cli/`, signed in to Convex with access to production:
+
+```sh
+mise run install-report-worker -- 2.1.0 --prod
+mise run report-worker-version          # Production runs the report worker of CLI 2.1.0; ...
+```
+
+The first command is an external action like the release itself. The Report Worker workflow runs the
+second every day and fails while production's worker is older than the newest release. To go back,
+install the earlier version the same way. `docs/backend.md` (Installing the Report Worker) has how the
+server checks and runs it.
+
+## 5. Verify the install
 
 ```sh
 meetcal upgrade        # from 2.4.0 or earlier: brew update && brew upgrade meetcal

@@ -157,7 +157,7 @@ async fn main() -> Result<()> {
     let Some(name) = request.request.name else {
         println!(
             "{}",
-            json!({"tools":data_commands().map(tool).collect::<Vec<_>>()})
+            json!({"version":env!("CARGO_PKG_VERSION"),"tools":data_commands().map(tool).collect::<Vec<_>>()})
         );
         return Ok(());
     };

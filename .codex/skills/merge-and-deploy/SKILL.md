@@ -7,7 +7,7 @@ description: Merge MeetCal pull requests and deploy Convex to production safely:
 
 Merge only a pull request that passes every [merge gate](../finish-work/SKILL.md#merge-gates) (your own), a documentation-only one (no gates but green GitHub checks, no deploy), or one the user asked in the current task to merge. Deploy Convex to production only when what is being merged changes what Convex runs (anything under `convex/`, scrapers included), or when the user asks. A single pull request is a batch of one: its branch is the integration tree. Deploy once from a tree that contains every pull request being merged, so one pull request's deploy never drops another's functions, and merge right after the deploy, so the next OTA never calls a function prod lacks. The website deploys only when someone deploys it (`web/docs/architecture.md`, Deploying), so the live site can be older than `master`: before removing or tightening a function, check the deployed site does not call it, not only `master`'s.
 
-This skill deploys Convex code only. It never publishes an OTA update, submits a store build, releases the CLI, or writes production documents: a migration, backfill or derived-data rebuild (`docs/backend.md`) needs the user's explicit go-ahead with the payload shown first.
+This skill deploys Convex code only. It never publishes an OTA update, submits a store build, releases the CLI, installs the hosted report worker, or writes production documents: a migration, backfill or derived-data rebuild (`docs/backend.md`) needs the user's explicit go-ahead with the payload shown first.
 
 ## 1. Build The Integration Tree
 
@@ -31,7 +31,7 @@ bun .codex/skills/merge-and-deploy/scripts/function-spec-diff.ts before.json aft
 Deploy only when:
 
 - **Removed** is empty. A function only prod has usually means another session deployed an unmerged branch; merge that branch into the tree, or ask the user, before deploying over it.
-- Every **Changed** entry only loosens: `args` gain optional fields, `returns` gain fields (shipped apps, the website and released CLIs ignore extra fields), nothing a shipped app, the Siri intents or a released CLI calls is renamed or tightened.
+- Every **Changed** entry only loosens: `args` gain optional fields, `returns` gain fields (shipped apps, the website, released CLIs and the report worker ignore extra fields), nothing a shipped app, the Siri intents, a released CLI or the hosted MCP server's report worker calls is renamed or tightened. The worker is a CLI build installed by hand, so it can be older than the newest release: `mise run report-worker-version` in `cli/` prints its version.
 - No schema change needs a backfill or migration that writes documents; those need the user's explicit go-ahead.
 - The push printed no `[-]` index line you cannot explain.
 
@@ -49,4 +49,4 @@ For each pull request: bring in `origin/master` as finish-work step 5 says, repe
 - When the merged pull requests change `web/` and the user asked for the site to go out, deploy it as `web/docs/architecture.md` (Deploying) says; otherwise say in the report that the live site does not have the change yet.
 - Push `origin/master` back to dev from a clean detached worktree, and remove the integration and branch worktrees.
 
-Report what was deployed (added and changed functions), the merge commits, and anything a shipped app, the website or a released CLI will see differently.
+Report what was deployed (added and changed functions), the merge commits, and anything a shipped app, the website, a released CLI or the hosted report worker will see differently.

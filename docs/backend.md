@@ -354,27 +354,14 @@ Convex stores hashes of the opaque MCP tokens. They expire after 90 days. Users 
 
 ### Installing the Report Worker
 
-Build the worker from the same commit as the server whenever CLI reports or options change. MeetCal's hosted Convex Node runtime uses Linux ARM64. Build a static musl worker with Rust, Zig and llvm-ar so it runs independently of the host libc. The following commands target a configured development deployment after the Convex functions have been pushed. Run them from the repository root. The upload URL is a short-lived credential. Keep it out of logs.
+The report worker is `cli/examples/mcp.rs`, the CLI built for the machine Convex's Node runtime uses: Linux ARM64, static musl, so it runs independently of the host libc. Every CLI release builds it (`cli/scripts/build-report-worker.sh`) and attaches it as `report-worker-linux-arm64`, with its line in `SHA256SUMS`. Nothing installs it on its own, since that needs a Convex deploy key: after a CLI release, run this in `cli/`, with the release's version:
 
 ```sh
-set -eu
-(
-  cd cli
-  mise exec -- rustup target add aarch64-unknown-linux-musl
-  compiler=$(mktemp)
-  trap 'rm -f "$compiler"' EXIT
-  printf '%s\n' '#!/bin/bash' 'exec zig cc -fno-sanitize=undefined -target aarch64-linux-musl "${@/--target=aarch64-unknown-linux-musl/--target=aarch64-linux-musl}"' > "$compiler"
-  chmod 700 "$compiler"
-  export CC_aarch64_unknown_linux_musl="$compiler"
-  export AR_aarch64_unknown_linux_musl=llvm-ar
-  mise exec -- cargo rustc --locked --release --target aarch64-unknown-linux-musl --example mcp -- -C linker=rust-lld
-)
-worker=cli/target/aarch64-unknown-linux-musl/release/examples/mcp
-digest=$(sha256sum "$worker" | cut -d' ' -f1)
-upload=$(mise exec -- bunx convex run mcpAccess:uploadUrl | jq -er .)
-file=$(curl -fsS -H 'Content-Type: application/octet-stream' --data-binary "@$worker" "$upload" | jq -er .storageId)
-mise exec -- bunx convex env set MCP_WORKER_ID "$file"
-mise exec -- bunx convex env set MCP_WORKER_SHA256 "$digest"
+mise run install-report-worker -- X.Y.Z --prod
 ```
 
-Only install a trusted build. The server downloads the file once per warm Convex container, checks it against the pinned SHA-256 and writes it read-only to a private temporary directory, and before every run checks that the file on disk still holds exactly the verified bytes; a missing or changed copy, or a new worker ID or checksum, brings a fresh download. A download that takes longer than 30 seconds fails that call, and the next call downloads again. Each call starts its own worker process. A mismatched pair disables reports until both settings match. The abandoned-upload cleanup preserves the configured worker and removes superseded uploads after the grace period. Keep the previous binary for rollback. Verify discovery, a 401 challenge without a token, and a signed-in tool list against the target deployment. Check `meets` as a free user and `leaderboard` as both a free user and a subscriber. A successful local action alone does not establish hosted execution permission or binary compatibility.
+It downloads the release's worker, checks it against `SHA256SUMS`, uploads it through `mcpAccess:uploadUrl` and sets `MCP_WORKER_ID`, `MCP_WORKER_SHA256` and `MCP_WORKER_VERSION` in one change. The options after the version name the deployment and go to the Convex CLI, which runs at the repository root: `--env-file <file>` in place of `--prod` targets another deployment. To try unreleased CLI changes on development, push the Convex functions there, build the worker (Zig must be installed) and install the file: `mise run build-report-worker`, then `mise run install-report-worker -- X.Y.Z-dev --file dist/report-worker-linux-arm64 --env-file <file>`, with the worker's path relative to `cli/`.
+
+`MCP_WORKER_VERSION` is the version MCP clients see (`serverInfo.version`), and the public resource metadata carries it as `report_worker_version`. In `cli/`, `mise run report-worker-version` prints the version production runs and fails when a newer CLI release is out, or when no version is set; the Report Worker workflow (`.github/workflows/report-worker.yml`) runs the same check every day.
+
+Only install a trusted build: a release's worker, or one you built. The server downloads the file once per warm Convex container, checks it against the pinned SHA-256 and writes it read-only to a private temporary directory, and before every run checks that the file on disk still holds exactly the verified bytes; a missing or changed copy, or a new worker ID or checksum, brings a fresh download. A download that takes longer than 30 seconds fails that call, and the next call downloads again. Each call starts its own worker process. A mismatched pair disables reports until both settings match. The abandoned-upload cleanup preserves the configured worker and removes superseded uploads after the grace period. Keep the previous binary for rollback. Verify discovery, a 401 challenge without a token, and a signed-in tool list against the target deployment. Check `meets` as a free user and `leaderboard` as both a free user and a subscriber. A successful local action alone does not establish hosted execution permission or binary compatibility.
