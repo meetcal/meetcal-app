@@ -13,6 +13,12 @@ function line(y: number, texts: string[], xs?: number[]): PdfWord[] {
   return texts.map((text, i) => ({ text: text.replace(/\*$/, ''), x: xs ? itemAt(xs, i) : 20 + i * 40, y, isRed: text.endsWith('*') }));
 }
 
+const Q_MASTERS_COLUMNS = [20, 40, 80, 130, 200, 290, 330, 360, 390, 420, 450, 480, 510, 540, 580];
+const Q_MASTERS_WITH_ONE_LIFTER = [
+  ...line(10, ['Age', 'Group', 'W70']),
+  ...line(20, ['1', '113', 'PASKIEWICZ', 'Lynn', 'Unattached', '66.20', '70', '38', '40*', '40*', '48', '50', '52', '90', '266.665'], Q_MASTERS_COLUMNS),
+];
+
 describe('USAMW result PDFs (port of usamw_results.py)', () => {
   it('normalizes names, classes and event ids', () => {
     expect(normalizeResultName('GUNTHER Susan')).toBe('Susan Gunther');
@@ -30,11 +36,9 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
   });
 
   it('reads the QMasters attempt table, red attempts negative and the class from body weight', () => {
-    const xs = [20, 40, 80, 130, 200, 290, 330, 360, 390, 420, 450, 480, 510, 540, 580];
     const page = [
-      ...line(10, ['Age', 'Group', 'W70']),
-      ...line(20, ['1', '113', 'PASKIEWICZ', 'Lynn', 'Unattached', '66.20', '70', '38', '40*', '40*', '48', '50', '52', '90', '266.665'], xs),
-      ...line(30, ['2', '123', 'SOUTHARD', 'Marlene', 'Boise', '66.64', '73', '30', '33*', '34*', '40', '-', '46', '76', '242.260'], xs),
+      ...Q_MASTERS_WITH_ONE_LIFTER,
+      ...line(30, ['2', '123', 'SOUTHARD', 'Marlene', 'Boise', '66.64', '73', '30', '33*', '34*', '40', '-', '46', '76', '242.260'], Q_MASTERS_COLUMNS),
     ];
     const rows = parseUsamwRows([page], '2026 Elite Invitational', '2026-07-09').rows.map(({ row }) => row);
     expect(rows.map((r) => [r.name, r.age, r.bodyWeight, r.snatch1, r.snatch2, r.snatch3, r.snatchBest, r.cj2, r.cjBest, r.total])).toEqual([
@@ -112,12 +116,10 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
     ]);
     expect(checkUsamwRows(parsed).unread).toEqual(parsed.unread);
 
-    const xs = [20, 40, 80, 130, 200, 290, 330, 360, 390, 420, 450, 480, 510, 540, 580];
     const qMasters = [
-      ...line(10, ['Age', 'Group', 'W70']),
-      ...line(20, ['1', '113', 'PASKIEWICZ', 'Lynn', 'Unattached', '66.20', '70', '38', '40*', '40*', '48', '50', '52', '90', '266.665'], xs),
-      ...line(30, ['2', '123', 'SOUTHARD', 'Marlene', 'Boise', '66.64', '73', '30', '33*', '34*', '40', 'x', '46', '76', '242.260'], xs),
-      ...line(40, ['3', '124', 'DOWNS', 'Jane', 'Boise', '6664', '73', '30', '33', '34', '40', '42', '46', '80', '24226'], xs),
+      ...Q_MASTERS_WITH_ONE_LIFTER,
+      ...line(30, ['2', '123', 'SOUTHARD', 'Marlene', 'Boise', '66.64', '73', '30', '33*', '34*', '40', 'x', '46', '76', '242.260'], Q_MASTERS_COLUMNS),
+      ...line(40, ['3', '124', 'DOWNS', 'Jane', 'Boise', '6664', '73', '30', '33', '34', '40', '42', '46', '80', '24226'], Q_MASTERS_COLUMNS),
     ];
     expect(parseUsamwRows([qMasters], 'Meet', '2026-07-09').unread.map(({ problem }) => problem)).toEqual(['not a number: x', 'no body weight in its column']);
 
