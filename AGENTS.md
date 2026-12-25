@@ -140,7 +140,8 @@ In a Claude cloud session (`CLAUDE_CODE_REMOTE=true`), these rules replace the m
 - **Work in the clone.** It belongs to this session alone, so make a branch in it, not a worktree.
 - **Checks run in the session's own VM** (4 CPUs, 16 GB), scoped to the files you touched. There is no SSH to the MacBook and no simulator. `web/` and `cli/` have Rust, but not the other tools their `mise.toml` pins (Trunk, `cargo-audit`): their GitHub checks cover those.
 - **Take only work the VM can prove:** Convex, app logic with Jest tests, the CLI, website Rust, scripts, reviews and audits. Anything that must run on a device needs a local session: leave it out, and name it in the pull request.
-- **Never run a scraper, a Convex write or a deploy**, and stop at a draft pull request. Never mark it ready, merge it or release from a cloud session.
+- **Never run a scraper, a Convex write or a deploy**, and stop at a draft pull request. Never mark it ready, merge it or release from a cloud session. The user can lift any of these for the current task.
+- **Production Convex is `PROD_` and nothing else.** `PROD_CONVEX_URL`, `PROD_CONVEX_SITE_URL` and `PROD_CONVEX_DEPLOY_KEY` reach live users' data, and the key can deploy and write. Use them only when the user asks for production in the current task, for that one command: `CONVEX_DEPLOY_KEY="$PROD_CONVEX_DEPLOY_KEY" mise exec -- bunx convex …`. Never export the key as `CONVEX_DEPLOY_KEY`, print it, or write it to a file. Deploy with it only through the `merge-and-deploy` skill.
 - **GitHub.** The session's proxy refuses GraphQL, so `gh pr` and `gh issue` fail: use the built-in GitHub tools or `gh api repos/meetcal/meetcal-app/...`.
 - **Never install Entire here.** This repository is public, and a fresh install would push its checkpoints. The [Entire](#entire) steps before a push do not apply; read history with `git log` and `git blame`.
 
