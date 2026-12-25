@@ -66,7 +66,8 @@ accessibility.
 the header links, uploading each file in turn (with the progress and the
 disabled button while an upload is held) and the submission's arguments and
 token, a blank end date as `null`, the form's checks before anything uploads, a
-refused submission keeping the form filled, accessibility, and a small phone.
+refused submission keeping the form filled, a retry after a lost answer (unchanged, and
+corrected), accessibility, and a small phone.
 
 `src/utils/api/` tests the Schedule Builder's calls: the options and edits as
 Convex's validators take them (camelCase, edits tagged by `kind`), reading a

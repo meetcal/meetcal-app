@@ -237,6 +237,14 @@ test("a refused submission shows why and keeps the form filled", async ({ page }
   expect(calls.submits).toHaveLength(1);
 });
 
+async function submitAndLoseTheAnswer(page: Page) {
+  await page.goto("/submit-meet");
+  await fillMeet(page);
+  await files(page).setInputFiles([pdf]);
+  await page.getByRole("button", { name: "Submit meet" }).click();
+  await expect(page.getByRole("alert")).toContainText("MeetCal couldn't be reached");
+}
+
 test("a retry the server answers with its already-submitted code counts as sent, whatever the words", async ({ page }) => {
   await mockAuth(page);
   const { calls } = await mockSubmissions(page);
@@ -247,16 +255,43 @@ test("a retry the server answers with its already-submitted code counts as sent,
     return route.fulfill(errorAnswer("Server Error", { status: 400, error: "that file is in another submission", code: "already_submitted" }));
   });
 
-  await page.goto("/submit-meet");
-  await fillMeet(page);
-  await files(page).setInputFiles([pdf]);
-  await page.getByRole("button", { name: "Submit meet" }).click();
-  await expect(page.getByRole("alert")).toContainText("MeetCal couldn't be reached");
+  await submitAndLoseTheAnswer(page);
   await page.getByRole("button", { name: "Submit meet" }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "Thanks! We’ll add it soon." })).toBeVisible();
   expect(submits).toBe(2);
   expect(calls.uploadUrls).toHaveLength(1);
+});
+
+test("a retry corrected after a lost answer uploads its files again and sends the meet as new", async ({ page }) => {
+  await mockAuth(page);
+  const { calls } = await mockSubmissions(page);
+  const stored: Record<string, unknown>[] = [];
+  const claimed = new Set<string>();
+  await routeMutation(page, "meetSubmissions:submit", (route, args) => {
+    const sent = args.files as { storageId: string; name: string }[];
+    const taken = sent.find(({ storageId }) => claimed.has(storageId));
+    if (taken) return route.fulfill(errorAnswer("Server Error", { status: 400, error: `file already submitted: ${taken.name}`, code: "already_submitted" }));
+    sent.forEach(({ storageId }) => claimed.add(storageId));
+    stored.push(args);
+    return stored.length === 1 ? route.abort("failed") : route.fulfill(valueAnswer({ submitted: true }));
+  });
+
+  await submitAndLoseTheAnswer(page);
+  await page.getByLabel(/End date/).fill("2026-11-16");
+  await files(page).setInputFiles([sheet]);
+  await page.getByRole("button", { name: "Submit meet" }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: "Thanks! We’ll add it soon." })).toBeVisible();
+  expect(calls.uploads.map(({ token }) => token)).toEqual(["t1", "t2", "t3"]);
+  expect(stored).toHaveLength(2);
+  expect(stored[1]).toMatchObject({
+    endDate: "2026-11-16",
+    files: [
+      { storageId: "storage_t2", name: "schedule.pdf" },
+      { storageId: "storage_t3", name: "start list.csv" },
+    ],
+  });
 });
 
 test("a first try the server answers with its already-submitted code shows why", async ({ page }) => {

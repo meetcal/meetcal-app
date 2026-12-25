@@ -269,10 +269,13 @@ in the sitemap.
 - A function error's `{ status, error }` is shown as a sentence: 400 (invalid input) and 413 (a file
   over 20 MB) show the server's `error`, 429 (5 submissions, or the upload URLs, a day) adds "Please
   try again tomorrow.", and 401 says MeetCal couldn't confirm the sign-in and asks the user to sign in again, as
-  `/link` does. A submit refused with `code: "already_submitted"` (the files are already in a
-  submission) counts as sent when it is a retry that reused files an earlier try uploaded: that try
-  was stored after all. On a first try it shows the server's `error`. On any error the form keeps
-  what the user entered. Done, the page thanks the user and offers to send another meet.
+  `/link` does. The form remembers what its last try sent (`Tries`). A retry with the same fields and
+  files sends the same uploads, so a refusal with `code: "already_submitted"` (the files are already
+  in a submission) means that try was stored after all, and counts as sent. A retry that changed a
+  field or the set of files uploads them again and is a new submission: a second email, and one more
+  of the day's five. The app follows the same rule (`sendMeetSubmission` in
+  `../src/lib/meet-submission.ts`). On a first try the refusal shows the server's `error`. On any
+  error the form keeps what the user entered. Done, the page thanks the user and offers to send another meet.
 - Upload URLs are on the Convex deployment's own origin, which the CSP's `connect-src` already allows.
 
 ## Building a meet's schedule: `/schedule-builder`

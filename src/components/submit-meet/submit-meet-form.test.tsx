@@ -112,7 +112,7 @@ describe("SubmitMeetForm", () => {
         ],
       },
       "lifter@example.com",
-      expect.any(Map),
+      { unsentUploads: new Map(), lastSent: null },
       expect.any(Function),
     );
     expect(text(tree)).toContain("Thanks!");
