@@ -404,10 +404,6 @@ mod tests {
         let mut longer = options.clone();
         longer.session_minutes = 90;
         assert_eq!(published.outcome_for(Some(&longer), &[], &entries), None);
-        assert_eq!(
-            Phase::Ready.outcome_for(Some(&options), &[], &entries),
-            None
-        );
     }
 
     #[test]

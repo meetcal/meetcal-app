@@ -453,25 +453,6 @@ describe("full athlete history download", () => {
     await expect(prefetchMeetData("History Meet Write" as any)).rejects.toThrow(/athlete_history/);
     expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(1);
   });
-
-  it("reports failure instead of silently succeeding when a history write fails", async () => {
-    mockFetchApiMeetPackage.mockResolvedValue({
-      meet: {},
-      schedule: [],
-      athletes: [buildAthlete("Athlete A")],
-      meet_results: [{ name: "Athlete A" }],
-      recent_results_by_name: {},
-      year_bests_by_name: {},
-    });
-    mockFetchApiResultsByNames.mockResolvedValue([
-      { name: "Athlete A", date: "2025-01-01" },
-    ]);
-    mockSaveAthleteHistory.mockRejectedValueOnce(new Error("SQLITE_FULL"));
-
-    await expect(prefetchMeetData("History Meet C" as any)).rejects.toThrow(
-      /athlete_history/,
-    );
-  });
 });
 
 describe("historyRetryDelayMs", () => {

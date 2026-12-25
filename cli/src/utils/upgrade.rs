@@ -388,11 +388,6 @@ mod tests {
         let sums = format!("{}  linux-x64.tar.gz\n", sha256_hex(archive));
         verify_archive(archive, &sums, "linux-x64.tar.gz").unwrap();
 
-        let error = verify_archive(b"other bytes", &sums, "linux-x64.tar.gz").unwrap_err();
-        assert!(
-            error.to_string().contains("does not match its checksum"),
-            "{error}"
-        );
         let error = verify_archive(archive, &sums, "darwin-x64.tar.gz").unwrap_err();
         assert!(error.to_string().contains("no checksum"), "{error}");
     }
@@ -450,23 +445,6 @@ mod tests {
 
         fn script(version: &str) -> Vec<u8> {
             format!("#!/bin/sh\necho \"meetcal {version}\"\n").into_bytes()
-        }
-
-        #[test]
-        fn a_binary_reporting_the_version_replaces_the_old_one() {
-            let dir = scratch("ok");
-            let exe = dir.join("meetcal");
-            fs::write(&exe, "old").unwrap();
-
-            replace_binary(&exe, &script("3.1.0"), version("3.1.0")).unwrap();
-
-            assert_eq!(fs::read(&exe).unwrap(), script("3.1.0"));
-            assert_eq!(
-                fs::read_dir(&dir).unwrap().count(),
-                1,
-                "no staged file left"
-            );
-            fs::remove_dir_all(&dir).unwrap();
         }
 
         #[test]

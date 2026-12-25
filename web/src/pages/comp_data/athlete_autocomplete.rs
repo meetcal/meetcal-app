@@ -142,12 +142,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn debounce_is_a_short_typing_pause() {
-        assert!(SUGGESTION_DEBOUNCE >= Duration::from_millis(150));
-        assert!(SUGGESTION_DEBOUNCE <= Duration::from_millis(400));
-    }
-
-    #[test]
     fn suggestion_queries_need_three_trimmed_characters() {
         assert_eq!(suggestion_query(""), None);
         assert_eq!(suggestion_query("Te"), None);

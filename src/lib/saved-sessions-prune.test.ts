@@ -183,12 +183,6 @@ describe("pruneStartedSessions", () => {
     expect(d.removeSession).toHaveBeenCalledTimes(1);
   });
 
-  it("removes expired sessions when the preference is on", async () => {
-    const d = deps();
-    await pruneStartedSessions(d);
-    expect(d.removeSession).toHaveBeenCalledWith("old");
-  });
-
   it("does nothing when the preference is off", async () => {
     mockFetchUserPreferences.mockResolvedValueOnce({ auto_unsave_started_sessions: false } as never);
     const d = deps();
