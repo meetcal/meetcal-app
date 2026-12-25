@@ -1,0 +1,17 @@
+[
+  ["convex/lib/history.ts#isMark", "convex/lib/meetData.ts#isTimelinePoint"],
+  ["convex/lib/meetSummary.ts#attemptsOf", "convex/lib/wrapped.ts#attemptsOf"],
+  ["convex/lib/referenceFilters.ts#foldedFilter", "convex/lib/wrapped.ts#meetKey"],
+  ["convex/mcpWorker.ts#sha256Of", "convex/scrapers/lib/wchDownload.ts#digest"],
+  ["convex/scrapers/parse/bwlRecords.ts#squash", "convex/scrapers/parse/iwfSite.ts#clean", "convex/scrapers/parse/wchArchives.ts#clean", "convex/scrapers/parse/wchRecords.ts#squash"],
+  ["convex/scrapers/parse/homeNationRecords.ts#cell", "convex/scrapers/parse/wchRecords.ts#cellText"],
+  ["scripts/check-cli-changelog.ts#nulSeparated", "scripts/check/change-scope.ts#nulSeparated"],
+  ["scripts/check/doc-refs.ts#escaped", "scripts/check/plan.ts#escapeRegExp"],
+  ["src/hooks/useScreenTiming.ts#monotonicNow", "src/lib/startup-timing.ts#monotonicNow"],
+  ["src/lib/api/api-validators.ts#nullableNumber", "src/lib/database/cached-shapes.ts#finiteNumber", "src/lib/saved-sessions-reminders.ts#finiteOrNull"],
+  ["src/lib/api/chaos-transport.ts#abortError", "src/lib/api/progress-fetch.ts#abortError"],
+  ["src/lib/api/network-policy.ts#sleep", "src/lib/database/athlete-history-download.ts#wait"],
+  ["src/lib/database/fetch-club-stats.ts#isNonEmptyString", "src/lib/schedule-shape.ts#isNonEmptyText"],
+  ["src/lib/database/offline-activity.ts#subscribeOfflineActivity", "src/lib/deleted-accounts.ts#onAccountDeleted", "src/lib/reminder-preference.ts#subscribeToReminderPreference"],
+  ["src/lib/start-list-api.ts#toStoredBests", "src/lib/year-bests.ts#fromApiBests"]
+]

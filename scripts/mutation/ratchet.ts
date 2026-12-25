@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
+import { isRecord } from '../check/is-record';
 import { attempt, type ScriptError } from '../effects/script-error';
 
 export const MUTATION_FLOORS_PATH = 'scripts/mutation/floors.json';
@@ -24,9 +25,6 @@ export type Gh = (args: readonly string[]) => Effect.Effect<string, ScriptError>
 export type IssueAction = { kind: 'created' | 'commented'; fingerprint: string; issue: number | null };
 
 export class RatchetInputInvalid extends Data.TaggedError('RatchetInputInvalid')<{ message: string }> {}
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export const scoreFloor = (detected: number, undetected: number): number => {
   const total = detected + undetected;

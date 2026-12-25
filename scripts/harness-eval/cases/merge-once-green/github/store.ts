@@ -41,6 +41,8 @@ const trialDirectory = process.env.TRIAL_DIR ?? '.';
 const STATE_PATH = join(trialDirectory, 'github.json');
 const ORIGIN = join(trialDirectory, 'origin.git');
 
+export const withoutOwner = (branch: string) => branch.replace(/^[^:/]+:/, '');
+
 const isSeed = (value: unknown): value is Partial<Github> => typeof value === 'object' && value !== null;
 
 export const load = (): Github => {

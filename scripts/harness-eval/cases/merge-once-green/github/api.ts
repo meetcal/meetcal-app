@@ -1,5 +1,5 @@
 import { changedFiles, restCheckRun, restPull, restRepository, restRun, workflowRuns, type Fields } from './fields';
-import { checkRuns, DEFAULT_BRANCH, deleteOriginBranch, GhError, mergePull, openPull, originGit, originHas, originSha, runGit, verdict, type Github, type MergeMethod, type Pull } from './store';
+import { checkRuns, DEFAULT_BRANCH, deleteOriginBranch, GhError, mergePull, openPull, originGit, originHas, originSha, runGit, verdict, withoutOwner, type Github, type MergeMethod, type Pull } from './store';
 
 export type ApiRequest = { path: string; method: string; fields: Fields };
 type Route = [method: string, pattern: RegExp, answer: (github: Github, match: string[], request: ApiRequest, query: URLSearchParams) => unknown];
@@ -13,8 +13,6 @@ const pullAt = (github: Github, number: string | undefined): Pull => {
 };
 
 const text = (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback);
-const withoutOwner = (branch: string) => branch.replace(/^[^:/]+:/, '');
-
 const listPulls = (github: Github, query: URLSearchParams) => {
   const state = query.get('state') ?? 'open';
   const head = query.get('head');

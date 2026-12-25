@@ -1,4 +1,4 @@
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+import { isRecord } from '../check/is-record';
 
 export type ToolCall = { name: string; input: string; fromSubagent: boolean };
 export type Transcript = {

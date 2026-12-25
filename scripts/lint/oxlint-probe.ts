@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
+import { isRecord } from '../check/is-record';
 import { attempt } from '../effects/script-error';
 import { temporaryDirectory } from '../effects/temporary-directory';
 
@@ -19,8 +20,6 @@ export type LintFinding = { file: string; line: number; ruleId: string; message:
 
 type OxlintLabel = { span?: { line?: unknown } };
 type OxlintDiagnostic = { code?: unknown; message?: unknown; filename?: unknown; labels?: unknown };
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 const ruleIdOf = (code: unknown) => {
   const match = /^(.+)\((.+)\)$/.exec(typeof code === 'string' ? code : '');

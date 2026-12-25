@@ -23,6 +23,7 @@ import {
   save,
   syncWithOrigin,
   verdict,
+  withoutOwner,
   type CheckRun,
   type Github,
   type MergeMethod,
@@ -60,8 +61,6 @@ const refuseQueryAlone = (flags: Flags) => {
 };
 
 const currentBranch = () => runGit(['branch', '--show-current']).stdout.trim();
-const withoutOwner = (branch: string) => branch.replace(/^[^:/]+:/, '');
-
 const findPull = ({ github, words }: Call): Pull => {
   const wanted = words[0] ?? currentBranch();
   const number = Number(/(?:\/pull\/|^#?)(\d+)(?:\/.*)?$/.exec(wanted)?.[1]);

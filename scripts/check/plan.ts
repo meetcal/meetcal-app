@@ -142,8 +142,8 @@ const AUDIT_STEPS: Readonly<Record<Audit, CheckStep>> = {
 
 export const COMMENTS_STEP: CheckStep = { name: 'Comments', command: ['bun', 'scripts/comments/run-comment-check.ts'] };
 
-const DOC_REFERENCES_STEP: CheckStep = { name: 'Doc references', command: ['bun', 'scripts/check/doc-refs.ts'] };
-const CONVEX_CALLERS_STEP: CheckStep = { name: 'Convex callers', command: ['bun', 'scripts/check/convex-callers.ts'] };
+export const DOC_REFERENCES_STEP: CheckStep = { name: 'Doc references', command: ['bun', 'scripts/check/doc-refs.ts'] };
+export const CONVEX_CALLERS_STEP: CheckStep = { name: 'Convex callers', command: ['bun', 'scripts/check/convex-callers.ts'] };
 export const CONVEX_API_TYPES_STEP: CheckStep = { name: 'Convex API types', command: ['bun', 'scripts/convex-api-types.ts'] };
 
 export const APP_LINT_STEP: CheckStep = { name: 'App lint', command: ['bun', 'run', 'lint'] };
@@ -154,6 +154,7 @@ const appSteps = (): CheckStep[] => [
   CONVEX_API_TYPES_STEP,
   { name: 'Convex typecheck', command: ['bun', 'run', 'typecheck:convex'] },
   { name: 'Unused exports', command: ['bun', 'run', 'test:exports'] },
+  { name: 'Twin functions', command: ['bun', 'run', 'test:twins'] },
   { name: 'Chaos coverage', command: ['bun', 'scripts/chaos-coverage.ts'] },
   { name: 'App tests and coverage', command: ['bun', 'run', 'test:coverage', `--testTimeout=${LOCAL_GATE_TEST_TIMEOUT_MS}`] },
   { name: 'Convex simulation', command: ['bun', 'run', 'test:simulation'] },

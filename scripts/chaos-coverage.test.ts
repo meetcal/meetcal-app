@@ -50,7 +50,7 @@ describe('chaos coverage', () => {
 
   it('refuses a mutation no suite reaches and the list does not name', () => {
     expect(chaosCoverageProblems(['users:putSavedSession'], new Set(), {})).toEqual([
-      `users:putSavedSession is a mutation no chaos suite reaches: drive it from a convex-tests/chaos/*.chaos.integration.test.ts suite, or list it in ${CHAOS_COVERAGE_EXEMPTIONS_PATH} with a reason`,
+      `users:putSavedSession is a mutation no chaos suite reaches: drive it from a convex-tests/chaos/*.chaos.integration.test.ts suite (add its writes to the suite's commands, as the ones there do). ${CHAOS_COVERAGE_EXEMPTIONS_PATH} only holds mutations older than this check; do not add to it`,
     ]);
   });
 
