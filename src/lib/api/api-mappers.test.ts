@@ -1,6 +1,6 @@
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
-import { formatApiTime, mapApiMeet, mapApiSchedule, mapPackageSchedule } from '@/lib/api/api-meet-mappers';
-import { mapApiAthlete, mapApiAthletes, mapApiLiftingResult, mapApiYearBests } from '@/lib/api/api-athlete-mappers';
+import { formatApiTime, mapApiMeet, mapApiSchedule, normalizePlatform, readPackageSchedule } from '@/lib/api/api-meet-mappers';
+import { readApiAthlete, readApiAthletes, readApiLiftingResult, mapApiYearBests } from '@/lib/api/api-athlete-mappers';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { setApiTransportForTests } from './transport';
 import { UNKNOWN_PLATFORM } from '@/data/types/athletes';
@@ -65,7 +65,7 @@ describe('meetcal API mappers', () => {
       platformWeighInTime: '11:30 AM',
     });
 
-    const athlete = mapApiAthlete({
+    const athlete = readApiAthlete({
       member_id: '123',
       adaptive: false,
       age: 24,
@@ -86,7 +86,7 @@ describe('meetcal API mappers', () => {
       session: { number: 2, platform: 'Blue' },
     });
 
-    expect(mapApiLiftingResult({
+    expect(readApiLiftingResult({
       id: 10,
       event_id: 'event-1',
       federation: 'USAW',
@@ -123,42 +123,28 @@ describe('meetcal API mappers', () => {
     });
   });
 
-  it('maps package schedules into existing offline schedule shape', () => {
-    const schedule = mapPackageSchedule({
-      meet: {
-        id: 'meet-1',
-        name: 'Test Meet',
-        federation: 'USAW',
-        status: 'upcoming',
-        start_date: '2026-06-20',
-        end_date: '2026-06-21',
-        time_zone: 'America/New_York',
-        venue_name: 'Test Venue',
-        venue_street: '1 Main',
-        venue_city: 'Columbus',
-        venue_state: 'OH',
-        venue_zip: '43215',
-      },
-      schedule: [
-        {
-          date: '2026-06-20',
-          sessions: [
-            {
-              session_id: 1,
-              start_time: '08:00:00',
-              weigh_in_time: '06:00:00',
-              platforms: [
-                { platform: 'Red', weight_class: '60kg' },
-                { platform: 'White', weight_class: '65kg' },
-              ],
-            },
-          ],
-        },
-      ],
-      athletes: [],
-      meet_results: [],
-      year_bests_by_name: {},
-    });
+  it('reads package schedules into the rows the schedule itself is mapped from', () => {
+    const schedule = mapApiSchedule(
+      readPackageSchedule(
+        [
+          {
+            date: '2026-06-20',
+            sessions: [
+              {
+                session_id: 1,
+                start_time: '08:00:00',
+                weigh_in_time: '06:00:00',
+                platforms: [
+                  { platform: 'Red', weight_class: '60kg' },
+                  { platform: 'White', weight_class: '65kg' },
+                ],
+              },
+            ],
+          },
+        ],
+        'schedule',
+      ),
+    );
 
     expect(schedule).toHaveLength(1);
     expect(itemAt(itemAt(schedule, 0).sessions, 0).platforms).toHaveLength(2);
@@ -183,14 +169,14 @@ describe('meetcal API mappers', () => {
       member_id: '1', name: 'Athlete A', adaptive: false, age: 24, club: 'Club',
       entry_total: 250, gender: 'Men', weight_class: '73kg', session_number: 4,
     };
-    const red = mapApiAthlete({ ...base, session_platform: 'Red' });
-    const gold = mapApiAthlete({ ...base, member_id: '2', name: 'Athlete B', session_platform: 'Gold' });
+    const red = readApiAthlete({ ...base, session_platform: 'Red' });
+    const gold = readApiAthlete({ ...base, member_id: '2', name: 'Athlete B', session_platform: 'Gold' });
     expect(red.session?.platform).toBe('Red');
     expect(gold.session?.platform).toBe('Gold');
   });
 
   it('keeps lifting-result age as the API category string', () => {
-    expect(mapApiLiftingResult({
+    expect(readApiLiftingResult({
       meet: 'Test Meet',
       date: '2026-06-20',
       name: 'Athlete A',
@@ -220,18 +206,18 @@ describe('meetcal API mappers', () => {
         entry_total: 250, gender: 'Men', weight_class: '73kg',
         ...invalid,
       };
-      expect(() => mapApiAthlete(row as never)).toThrow(/athlete/);
+      expect(() => readApiAthlete(row as never)).toThrow(/athlete/);
     },
   );
 
   it('defaults nullable club and entry total instead of failing the row', () => {
-    const athlete = mapApiAthlete({
+    const athlete = readApiAthlete({
       member_id: '123', name: 'Athlete A', adaptive: false, age: 24,
       club: null, entry_total: null, gender: 'Men', weight_class: '73kg',
     } as never);
     expect(athlete.club).toBe('');
     expect(athlete.entryTotal).toBe(0);
-    expect(mapApiAthlete({
+    expect(readApiAthlete({
       member_id: '123', name: 'Athlete A', adaptive: false, age: 24,
       club: 'Club', entry_total: '250', gender: 'Men', weight_class: '73kg',
     } as never).entryTotal).toBe(250);
@@ -243,7 +229,7 @@ describe('meetcal API mappers', () => {
       member_id: '1', adaptive: false, age: 24, club: 'Club',
       entry_total: 250, gender: 'Men', weight_class: '73kg',
     };
-    const athletes = mapApiAthletes(
+    const athletes = readApiAthletes(
       [
         { ...base, name: 'Athlete A' },
         { ...base, name: '' },
@@ -259,7 +245,7 @@ describe('meetcal API mappers', () => {
   });
 
   it('coerces missing athlete ages to 0 rather than NaN', () => {
-    expect(mapApiAthlete({
+    expect(readApiAthlete({
       member_id: '123',
       adaptive: false,
       age: Number.NaN,
@@ -398,11 +384,11 @@ describe('meetcal API mappers', () => {
       snatch1: 0, snatch2: 0, snatch3: 0, snatch_best: 0,
       cj1: 0, cj2: 0, cj3: 0, cj_best: 0, total: 0,
     };
-    expect(mapApiLiftingResult({ ...base, event_id: 'evt-1' }).event_id).toBe('evt-1');
-    const derived = mapApiLiftingResult({ ...base }).event_id;
+    expect(readApiLiftingResult({ ...base, event_id: 'evt-1' }).event_id).toBe('evt-1');
+    const derived = readApiLiftingResult({ ...base }).event_id;
     expect(derived).not.toBe('');
-    expect(derived).toBe(mapApiLiftingResult({ ...base, event_id: '' }).event_id);
-    expect(derived).not.toBe(mapApiLiftingResult({ ...base, date: '2026-06-21' }).event_id);
+    expect(derived).toBe(readApiLiftingResult({ ...base, event_id: '' }).event_id);
+    expect(derived).not.toBe(readApiLiftingResult({ ...base, date: '2026-06-21' }).event_id);
   });
 });
 

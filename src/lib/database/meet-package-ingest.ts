@@ -4,8 +4,8 @@ import { getMeetData, getMeetLiftingResults } from '@/lib/database/meet-data-rea
 import { saveAthleteBestsBatch } from '@/lib/database/athlete-bests-store';
 import { saveMeetAthletes, saveMeetLiftingResults } from '@/lib/database/meet-data-saves';
 import { type ApiMeetPackage, fetchApiMeetPackageConditional } from '@/lib/api/meet-package-api';
-import { mapApiAthletes, mapApiLiftingResult } from '@/lib/api/api-athlete-mappers';
-import { mapPackageSchedule } from '@/lib/api/api-meet-mappers';
+import { readApiAthletes, readApiLiftingResult } from '@/lib/api/api-athlete-mappers';
+import { mapApiSchedule } from '@/lib/api/api-meet-mappers';
 import { clearPackageEtag, getStoredPackageEtag } from './package-etags';
 import { namesWithChangedPackageData, packageYearBests, readPackageBestsSnapshot, writePackageBestsSnapshot } from './package-bests-snapshot';
 import { addPendingHistoryNames } from './history-download-state';
@@ -73,10 +73,10 @@ export async function ingestMeetPackage(
   pkg: ApiMeetPackage,
   options: { findChanges: boolean } = { findChanges: false },
 ): Promise<{ rosterNames: string[]; changedNames: string[] | null }> {
-  const schedule = mapPackageSchedule(pkg);
-  const athletes = mapApiAthletes(pkg.athletes, '/meets/package');
+  const schedule = mapApiSchedule(pkg.schedule);
+  const athletes = readApiAthletes(pkg.athletes, '/meets/package');
   const athleteNames = uniqueAthleteNames(athletes);
-  const liftingResults = pkg.meet_results.map(mapApiLiftingResult);
+  const liftingResults = pkg.meet_results.map(readApiLiftingResult);
   const yearBests = packageYearBests(pkg);
 
   let changedNames: string[] | null = null;

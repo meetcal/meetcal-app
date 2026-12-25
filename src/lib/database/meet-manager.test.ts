@@ -4,7 +4,7 @@ import { HISTORY_DEFERRED_RETRY_DELAY_MS } from "@/lib/database/athlete-history-
 import { HISTORY_REFRESH_TTL_MS } from "@/lib/database/history-download-state";
 import { PrefetchCancelledError } from "@/lib/database/prefetch-requests";
 import { runHistoryClear, runMeetClear } from "@/lib/database/offline-clears";
-import { mapApiLiftingResult } from "@/lib/api/api-athlete-mappers";
+import { readApiLiftingResult } from "@/lib/api/api-athlete-mappers";
 import { itemAt } from "@/test-support/checked-access";
 
 jest.mock("@react-native-async-storage/async-storage", () => ({
@@ -800,7 +800,7 @@ describe("package revalidation with ETag", () => {
       return null;
     });
     const unchanged = { name: "Athlete A", date: "2026-10-10", total: 200 };
-    mockGetMeetLiftingResults.mockResolvedValueOnce([mapApiLiftingResult(unchanged as any)]);
+    mockGetMeetLiftingResults.mockResolvedValueOnce([readApiLiftingResult(unchanged as any)]);
     mockFetchApiMeetPackageConditional.mockResolvedValueOnce({
       status: "fresh",
       etag: '"new"',

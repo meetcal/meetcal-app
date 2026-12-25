@@ -7,7 +7,7 @@ import { getRevalidated, revalidateTagged, type TaggedAnswer } from '@/lib/api/r
 import { mapApiMeet, mapApiSchedule, validateApiMeetDetails, validateApiMeets, validateApiSchedule } from '@/lib/api/api-meet-mappers';
 import { MeetCalApiError, decodeJsonText, readQuery } from '@/lib/api/meetcal-api';
 import { assertArray } from '@/lib/api/api-validators';
-import { mapApiAthletes } from '@/lib/api/api-athlete-mappers';
+import { readApiAthletes } from '@/lib/api/api-athlete-mappers';
 
 function meetsWindowNow(): number {
   const hourMs = 60 * 60 * 1000;
@@ -40,7 +40,7 @@ export async function fetchApiAthletes(meet: MeetName): Promise<LiftResult[]> {
     decodeJsonText(await readQuery('/meets/athletes', 'meets:athletes', { meet }), '/meets/athletes'),
     '/meets/athletes',
   );
-  return mapApiAthletes(rows, '/meets/athletes');
+  return readApiAthletes(rows, '/meets/athletes');
 }
 
 function validateApiAthletesWithSession(json: unknown): unknown[] {
@@ -56,7 +56,7 @@ export async function fetchApiRosterTagged(meet: MeetName, knownTag: string | nu
     { knownTag, acceptsBareValue: true },
   );
   if (answer.status === 'unchanged') return answer;
-  return { status: 'fresh', value: mapApiAthletes(answer.value, '/meets/athletes-sessions'), tag: answer.tag };
+  return { status: 'fresh', value: readApiAthletes(answer.value, '/meets/athletes-sessions'), tag: answer.tag };
 }
 
 export async function fetchApiAthletesWithSession(
@@ -77,6 +77,6 @@ export async function fetchApiAthletesWithSession(
     undefined,
     true,
   );
-  const athletes = mapApiAthletes(rows, '/meets/athletes-sessions');
+  const athletes = readApiAthletes(rows, '/meets/athletes-sessions');
   return filterLocally ? filterSessionAthletes(athletes, sessionNumber, platform) : athletes;
 }

@@ -3,7 +3,7 @@ import * as fc from 'fast-check';
 
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { jsonTransportStub } from '@/test-support/json-transport-stub';
-import { mapApiAthletes, mapApiLiftingResult } from '@/lib/api/api-athlete-mappers';
+import { readApiAthletes, readApiLiftingResult } from '@/lib/api/api-athlete-mappers';
 import { NAMES_QUERY_CHUNK_SIZE } from '@/lib/api/results-api';
 import type { ApiCall, Transport } from '@/lib/api/transport';
 import { prefetchMeetData, warmMeetData } from '@/lib/database/meet-manager';
@@ -68,7 +68,7 @@ function serverRows(name: string): Record<string, unknown>[] {
 }
 
 function expectedHistory(name: string): AthleteMeetResult[] {
-  return serverRows(name).map((row) => mapApiLiftingResult(row as never));
+  return serverRows(name).map((row) => readApiLiftingResult(row as never));
 }
 
 function packageFor(names: readonly string[]) {
@@ -282,7 +282,7 @@ async function checkDownloadUnderChaos(
 ): Promise<void> {
     await AsyncStorage.clear();
     const names = Array.from({ length: athleteCount }, (_, i) => athleteName(i));
-    expect(mapApiAthletes(packageFor(names).athletes as never, 'test')).toHaveLength(athleteCount);
+    expect(readApiAthletes(packageFor(names).athletes as never, 'test')).toHaveLength(athleteCount);
     if (entry === 'warm') await markMeetExplicitlyDownloaded(MEET, true);
 
     const state: ServerState = { chaos: null, inFlight: 0, maxInFlight: 0, overlapped: false };

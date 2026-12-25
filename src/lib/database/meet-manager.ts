@@ -7,7 +7,7 @@ import { pruneOrphanedAthleteHistory } from '@/lib/database/athlete-history-clea
 import { markMeetAthletesCurrent, saveMeetAthletes } from '@/lib/database/meet-data-saves';
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { fetchApiMeetPackageConditional } from '@/lib/api/meet-package-api';
-import { mapApiAthletes } from '@/lib/api/api-athlete-mappers';
+import { readApiAthletes } from '@/lib/api/api-athlete-mappers';
 import { fetchRosterTagged } from './queries';
 import { requireStored, scheduleResource } from './schedule-resource';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from '@/utils/dateTime';
@@ -129,7 +129,7 @@ async function prefetchMeetDataUncached(
           throw new Error(`Unexpected 304 for ${meet} without a validator`);
         }
         await pruneOrphanedAthleteHistory({
-          keepNames: uniqueAthleteNames(mapApiAthletes(refetched.package.athletes, '/meets/package')),
+          keepNames: uniqueAthleteNames(readApiAthletes(refetched.package.athletes, '/meets/package')),
         });
         rosterNames = (await ingestMeetPackage(meet, refetched.package)).rosterNames;
         changedNames = null;

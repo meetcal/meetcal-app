@@ -86,7 +86,7 @@ MEETCAL_UPDATE_FIXTURES=1 bun run test:scrapers
 
 Risk cases that belong in unit tests:
 
-- API mapper validation (malformed JSON, empty lists, missing fields)
+- API reader validation (malformed JSON, empty lists, missing fields). In `src/lib/api/`, only a `read…` or `validate…` function takes `unknown`, and it answers a typed row; a `map…` function takes the typed row, so a payload is checked once
 - Auth cache and saved-session payloads
 - Meet timezone conversion (DST, invalid clock strings)
 - Error propagation from `MeetCalApiError` vs timeout vs 404

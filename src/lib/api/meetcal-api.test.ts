@@ -97,6 +97,14 @@ function meetRow(name: string, venue = 'Hall') {
   };
 }
 
+const PACKAGE_MEET = {
+  id: 'meet-a',
+  federation: 'USAW',
+  ...meetRow('Meet A'),
+  venue_map_pdf_url: null,
+  venue_map_apple_url: null,
+};
+
 beforeEach(() => {
   resetServerClockForTests();
   clearHttpValidatorCache();
@@ -356,7 +364,7 @@ describe('meetcal API client', () => {
   });
 
   it('asks the package for the year-bests section only and tolerates the rest being absent', async () => {
-    const { lastCall } = installTransport(answer({ meet: {}, schedule: [], athletes: [], meet_results: [] }));
+    const { lastCall } = installTransport(answer({ meet: PACKAGE_MEET, schedule: [], athletes: [], meet_results: [] }));
 
     const fetched = await fetchApiMeetPackageConditional('Test Meet', '2024-01-01', null);
     expect(fetched.status).toBe('fresh');
@@ -370,8 +378,46 @@ describe('meetcal API client', () => {
     expect(lastCall().args.include).not.toBe(MEET_PACKAGE_INCLUDE);
   });
 
+  it('returns the package and its etag on a fresh answer', async () => {
+    const pkg = { meet: PACKAGE_MEET, schedule: [], athletes: [], meet_results: [] };
+    const { lastCall } = installTransport(answer(pkg, '"def"'));
+
+    await expect(
+      fetchApiMeetPackageConditional('Test Meet' as never, '2024-01-01', null),
+    ).resolves.toEqual({ status: 'fresh', etag: '"def"', package: pkg });
+    expect(lastCall().args.ifNoneMatch).toBeUndefined();
+  });
+
   it('turns the package year_bests list into the name-keyed map the app reads', async () => {
-    installTransport(answer({ meet: {}, schedule: [], athletes: [], meet_results: [], year_bests: [] }));
+    const wire = {
+      meet: PACKAGE_MEET,
+      schedule: [],
+      athletes: [],
+      meet_results: [],
+      year_bests: [
+        { name: 'Andrés Álvarez', best_snatch: 95, best_cj: 110, best_total: 205 },
+        { name: 'Athlete B', best_snatch: 0, best_cj: 0, best_total: 0 },
+      ],
+    };
+    installTransport(answer(wire, '"pkg"'));
+
+    const fetched = await fetchApiMeetPackageConditional('Test Meet' as never, '2024-01-01', null);
+
+    if (fetched.status !== 'fresh') throw new Error('expected a fresh package');
+    expect(fetched.etag).toBe('"pkg"');
+    expect(fetched.package).toEqual({
+      meet: PACKAGE_MEET,
+      schedule: [],
+      athletes: [],
+      meet_results: [],
+      year_bests_by_name: {
+        'Andrés Álvarez': { best_snatch: 95, best_cj: 110, best_total: 205 },
+        'Athlete B': { best_snatch: 0, best_cj: 0, best_total: 0 },
+      },
+    });
+    expect('year_bests' in fetched.package).toBe(false);
+
+    installTransport(answer({ ...wire, year_bests: [] }));
     const empty = await fetchApiMeetPackageConditional('Test Meet' as never);
     expect(empty.status === 'fresh' && empty.package.year_bests_by_name).toEqual({});
   });
@@ -382,7 +428,7 @@ describe('meetcal API client', () => {
     ['a non-string name', [{ name: 7, best_snatch: 1, best_cj: 1, best_total: 2 }], '/meets/package.year_bests[0] has invalid name'],
     ['a non-object row', [null], '/meets/package.year_bests[0] expected an object response'],
   ])('rejects a package whose year_bests is %s', async (_case, yearBests, message) => {
-    installTransport(answer({ meet: {}, schedule: [], athletes: [], meet_results: [], year_bests: yearBests }));
+    installTransport(answer({ meet: PACKAGE_MEET, schedule: [], athletes: [], meet_results: [], year_bests: yearBests }));
 
     await expect(fetchApiMeetPackageConditional('Test Meet' as never)).rejects.toThrow(message);
   });
@@ -941,7 +987,7 @@ describe('meetcal API client error and auth boundaries', () => {
 
   it('rejects meet packages whose collection fields are not arrays', async () => {
     installTransport(answer({
-      meet: { name: 'Meet' },
+      meet: PACKAGE_MEET,
       schedule: [],
       athletes: { nope: true },
       meet_results: [],
@@ -963,7 +1009,7 @@ describe('meetcal API client error and auth boundaries', () => {
       '/meets/package.schedule[0].sessions[0].platforms[0] expected an object response',
     ],
   ])('rejects a meet package whose schedule is malformed, naming the field', async (schedule, message) => {
-    installTransport(answer({ meet: { name: 'Meet' }, schedule, athletes: [], meet_results: [] }));
+    installTransport(answer({ meet: PACKAGE_MEET, schedule, athletes: [], meet_results: [] }));
     await expect(fetchApiMeetPackageConditional('Test Meet')).rejects.toThrow(message);
   });
 
@@ -1092,7 +1138,7 @@ describe('JSON text answers', () => {
 
   it('decodes an { etag, json } meet package and answers not_modified for the stored tag', async () => {
     const wire = {
-      meet: meetRow('Meet A'),
+      meet: PACKAGE_MEET,
       schedule: [],
       athletes: [athleteRow],
       meet_results: [resultRow],
@@ -1187,7 +1233,7 @@ describe('JSON text answers', () => {
   it('coerces package year_bests values that are not finite numbers to 0, and parses numeric text', async () => {
     installTransport(
       answer({
-        meet: {},
+        meet: PACKAGE_MEET,
         schedule: [],
         athletes: [],
         meet_results: [],

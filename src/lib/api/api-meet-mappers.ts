@@ -5,7 +5,6 @@ import type { Schedule } from '@/types/schedule';
 import { getTimeZoneAbbreviation, meetCalendarDateAnchor } from '@/utils/dateTime';
 import { convertZonedLocalToUTC, getOffsetMinutesAtInstant, isValidTimeZone, parseClockTime } from '@/utils/timezone';
 import { assertArray, assertHasFields, assertObject, nullableString } from '@/lib/api/api-validators';
-import type { ApiMeetPackage } from '@/lib/api/meet-package-api';
 
 const MEET_DATE_OFFSET_PROBE_TIME = '12:00';
 
@@ -93,47 +92,43 @@ function formatScheduleDay(date: string): string {
 
 export type MappedMeet = Meet & { timeZoneUnknown: boolean };
 
-export function mapApiMeet(row: unknown): MappedMeet {
-  assertObject(row, 'meet');
-  const name = nullableString(row.name) ?? '';
-  const timeZone = nullableString(row.time_zone) ?? '';
-  const startDate = nullableString(row.start_date) ?? '';
-  const { identifier: timeZoneIdentifier, known } = resolveTimeZoneIdentifier(timeZone);
-  const meetInstant = instantForMeetDate(startDate, timeZoneIdentifier);
+export function mapApiMeet(row: ApiMeet): MappedMeet {
+  const { identifier: timeZoneIdentifier, known } = resolveTimeZoneIdentifier(row.time_zone);
+  const meetInstant = instantForMeetDate(row.start_date, timeZoneIdentifier);
   const status =
     row.status === 'ongoing' || row.status === 'completed' || row.status === 'upcoming'
       ? row.status
       : 'upcoming';
   return {
-    id: nullableString(row.id) || name,
-    name,
+    id: row.id || row.name,
+    name: row.name,
     venue: {
-      name: nullableString(row.venue_name) ?? '',
+      name: row.venue_name ?? '',
       address: {
-        street: nullableString(row.venue_street) ?? '',
-        city: nullableString(row.venue_city) ?? '',
-        state: nullableString(row.venue_state) ?? '',
-        zip: nullableString(row.venue_zip) ?? '',
+        street: row.venue_street ?? '',
+        city: row.venue_city ?? '',
+        state: row.venue_state ?? '',
+        zip: row.venue_zip ?? '',
       },
     },
-    venueMapPdfUrl: nullableString(row.venue_map_pdf_url),
-    venueMapAppleUrl: nullableString(row.venue_map_apple_url),
+    venueMapPdfUrl: row.venue_map_pdf_url ?? null,
+    venueMapAppleUrl: row.venue_map_apple_url ?? null,
     time: {
-      timeZone,
+      timeZone: row.time_zone,
       timeZoneIdentifier,
       abbreviation: getTimeZoneAbbreviation(timeZoneIdentifier, meetInstant),
       utcOffset: getUTCOffsetHours(timeZoneIdentifier, meetInstant),
     },
     dates: {
-      start: startDate,
-      end: nullableString(row.end_date) ?? '',
+      start: row.start_date,
+      end: row.end_date,
     },
     status,
     timeZoneUnknown: !known,
   };
 }
 
-function assertApiScheduleRow(row: unknown, label: string): ApiScheduleRow {
+function readApiScheduleRow(row: unknown, label: string): ApiScheduleRow {
   assertObject(row, label);
   const { date, session_id } = row;
   if (typeof date !== 'string' || typeof session_id !== 'number' || !Number.isFinite(session_id)) {
@@ -150,15 +145,14 @@ function assertApiScheduleRow(row: unknown, label: string): ApiScheduleRow {
   };
 }
 
-export function mapApiSchedule(rows: readonly unknown[]): Schedule {
+export function mapApiSchedule(rows: readonly ApiScheduleRow[]): Schedule {
   const scheduleMap = new Map<string, {
     date: string;
     fullDate: string;
     sessions: Map<number, Schedule[number]['sessions'][number]>;
   }>();
 
-  rows.forEach((unchecked, index) => {
-    const row = assertApiScheduleRow(unchecked, `schedule[${index}]`);
+  rows.forEach((row) => {
     if (!scheduleMap.has(row.date)) {
       scheduleMap.set(row.date, {
         date: formatScheduleDay(row.date),
@@ -179,7 +173,7 @@ export function mapApiSchedule(rows: readonly unknown[]): Schedule {
     const session = dayData.sessions.get(row.session_id)!;
     session.platforms.push({
       platform: normalizePlatform(row.platform),
-      weightClass: nullableString(row.weight_class) ?? '',
+      weightClass: row.weight_class ?? '',
       platformStartTime: formatApiTime(row.start_time),
       platformWeighInTime: formatApiTime(row.weigh_in_time),
     });
@@ -192,33 +186,34 @@ export function mapApiSchedule(rows: readonly unknown[]): Schedule {
   }));
 }
 
-export function mapPackageSchedule(pkg: ApiMeetPackage): Schedule {
-  const meet = nullableString(pkg.meet.name) ?? '';
-  const rows: Record<string, unknown>[] = [];
-  pkg.schedule.forEach((day, dayIndex) => {
-    const dayLabel = `/meets/package.schedule[${dayIndex}]`;
+export function readPackageSchedule(json: unknown, label: string): ApiScheduleRow[] {
+  return assertArray(json, label).flatMap((day, dayIndex) => {
+    const dayLabel = `${label}[${dayIndex}]`;
     assertObject(day, dayLabel);
-    assertArray(day.sessions, `${dayLabel}.sessions`).forEach((session, sessionIndex) => {
+    return assertArray(day.sessions, `${dayLabel}.sessions`).flatMap((session, sessionIndex) => {
       const sessionLabel = `${dayLabel}.sessions[${sessionIndex}]`;
       assertObject(session, sessionLabel);
-      assertArray(session.platforms, `${sessionLabel}.platforms`).forEach((platform, platformIndex) => {
-        assertObject(platform, `${sessionLabel}.platforms[${platformIndex}]`);
-        rows.push({
-          date: day.date,
-          meet,
-          platform: platform.platform,
-          session_id: session.session_id,
-          start_time: platform.start_time ?? session.start_time,
-          weigh_in_time: platform.weigh_in_time ?? session.weigh_in_time,
-          weight_class: platform.weight_class,
-        });
+      return assertArray(session.platforms, `${sessionLabel}.platforms`).map((platform, platformIndex) => {
+        const platformLabel = `${sessionLabel}.platforms[${platformIndex}]`;
+        assertObject(platform, platformLabel);
+        return readApiScheduleRow(
+          {
+            date: day.date,
+            platform: platform.platform,
+            session_id: session.session_id,
+            start_time: platform.start_time ?? session.start_time,
+            weigh_in_time: platform.weigh_in_time ?? session.weigh_in_time,
+            weight_class: platform.weight_class,
+          },
+          platformLabel,
+        );
       });
     });
   });
-  return mapApiSchedule(rows);
 }
 
-function readApiMeet(row: Record<string, unknown>, label: string): ApiMeet {
+export function readApiMeet(json: unknown, label: string): ApiMeet {
+  const row = assertHasFields(json, label, ['name', 'start_date', 'end_date', 'time_zone']);
   const { name, start_date, end_date, time_zone } = row;
   if (typeof name !== 'string' || typeof start_date !== 'string' || typeof end_date !== 'string' || typeof time_zone !== 'string') {
     const invalid = ['name', 'start_date', 'end_date', 'time_zone'].filter((field) => typeof row[field] !== 'string');
@@ -244,22 +239,16 @@ function readApiMeet(row: Record<string, unknown>, label: string): ApiMeet {
 
 export function validateApiMeets(json: unknown): ApiMeet[] {
   return assertArray(json, '/meets').map((row, index) =>
-    readApiMeet(
-      assertHasFields(row, `/meets[${index}]`, ['name', 'start_date', 'end_date', 'time_zone', 'status']),
-      `/meets[${index}]`,
-    ),
+    readApiMeet(assertHasFields(row, `/meets[${index}]`, ['status']), `/meets[${index}]`),
   );
 }
 
 export function validateApiMeetDetails(json: unknown): ApiMeet {
-  return readApiMeet(
-    assertHasFields(json, '/meets/details', ['name', 'start_date', 'end_date', 'time_zone']),
-    '/meets/details',
-  );
+  return readApiMeet(json, '/meets/details');
 }
 
 export function validateApiSchedule(json: unknown): ApiScheduleRow[] {
   return assertArray(json, '/meets/schedule').map((row, index) =>
-    assertApiScheduleRow(row, `/meets/schedule[${index}]`),
+    readApiScheduleRow(row, `/meets/schedule[${index}]`),
   );
 }

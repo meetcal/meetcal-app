@@ -60,7 +60,7 @@ export type ApiYearBests = {
   best_total: number;
 };
 
-export function mapApiAthlete(row: unknown): LiftResult {
+export function readApiAthlete(row: unknown): LiftResult {
   assertObject(row, 'athlete');
   const session = isRecord(row.session) ? row.session : {};
   const scheduleRow = isRecord(row.schedule_row) ? row.schedule_row : {};
@@ -95,12 +95,12 @@ export function mapApiAthlete(row: unknown): LiftResult {
   return athlete;
 }
 
-export function mapApiAthletes(rows: readonly unknown[], source: string): LiftResult[] {
+export function readApiAthletes(rows: readonly unknown[], source: string): LiftResult[] {
   const athletes: LiftResult[] = [];
   let dropped = 0;
   for (const row of rows) {
     try {
-      athletes.push(mapApiAthlete(row));
+      athletes.push(readApiAthlete(row));
     } catch {
       dropped += 1;
     }
@@ -115,7 +115,7 @@ function fallbackEventId(meet: string, date: string, name: string): string {
   return `${meet}|${date}|${name}`;
 }
 
-export function mapApiLiftingResult(row: unknown): AthleteMeetResult {
+export function readApiLiftingResult(row: unknown): AthleteMeetResult {
   assertObject(row, 'lifting result');
   const meet = nullableString(row.meet) ?? '';
   const date = nullableString(row.date) ?? '';
@@ -147,44 +147,44 @@ function requiredString(value: unknown, label: string): string {
   return value;
 }
 
-function mapLifterCard(value: unknown, label: string): LifterCard {
+function readLifterCard(value: unknown, label: string): LifterCard {
   const card = assertHasFields(value, label, ['id', 'name', 'label']);
   return { id: requiredString(card.id, `${label}.id`), name: requiredString(card.name, `${label}.name`), label: requiredString(card.label, `${label}.label`) };
 }
 
-function mapLifterChoice(value: unknown, label: string): LifterChoice {
+function readLifterChoice(value: unknown, label: string): LifterChoice {
   const choice = assertHasFields(value, label, ['results', 'latest_date']);
-  return { ...mapLifterCard(choice, label), results: toFiniteNumber(choice.results), latestDate: nullableString(choice.latest_date) ?? '' };
+  return { ...readLifterCard(choice, label), results: toFiniteNumber(choice.results), latestDate: nullableString(choice.latest_date) ?? '' };
 }
 
 function prIndex(value: unknown, rowCount: number): number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < rowCount ? value : NO_PR;
 }
 
-function mapCurrentBests(prs: unknown, rowCount: number, label: string): PRIndexes {
+function readCurrentBests(prs: unknown, rowCount: number, label: string): PRIndexes {
   const current = assertHasFields(assertHasFields(prs, label, ['current']).current, `${label}.current`, ['snatch', 'cj', 'total']);
   return { snatch: prIndex(current.snatch, rowCount), cj: prIndex(current.cj, rowCount), total: prIndex(current.total, rowCount) };
 }
 
-export function mapAthleteLookup(value: unknown, label: string, decodeRows: (json: unknown) => unknown): AthleteLookup {
+export function readAthleteLookup(value: unknown, label: string, decodeRows: (json: unknown) => unknown): AthleteLookup {
   const answer = assertHasFields(value, label, ['kind']);
   if (answer.kind === 'choose') {
     const choice = assertHasFields(answer, label, ['name', 'lifters', 'other_results']);
     return {
       kind: 'choose',
       name: requiredString(choice.name, `${label}.name`),
-      lifters: assertArray(choice.lifters, `${label}.lifters`).map((row, index) => mapLifterChoice(row, `${label}.lifters[${index}]`)),
+      lifters: assertArray(choice.lifters, `${label}.lifters`).map((row, index) => readLifterChoice(row, `${label}.lifters[${index}]`)),
       otherResults: toFiniteNumber(choice.other_results),
     };
   }
   if (answer.kind !== 'results') throw new Error(`${label} answered an unknown kind`);
   const results = assertHasFields(answer, label, ['lifter', 'json', 'prs']);
-  const rows = assertArray(decodeRows(results.json), `${label}.json`).map(mapApiLiftingResult);
+  const rows = assertArray(decodeRows(results.json), `${label}.json`).map(readApiLiftingResult);
   return {
     kind: 'results',
-    lifter: results.lifter === null ? null : mapLifterCard(results.lifter, `${label}.lifter`),
+    lifter: results.lifter === null ? null : readLifterCard(results.lifter, `${label}.lifter`),
     rows,
-    prs: mapCurrentBests(results.prs, rows.length, `${label}.prs`),
+    prs: readCurrentBests(results.prs, rows.length, `${label}.prs`),
   };
 }
 

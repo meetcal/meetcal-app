@@ -10,8 +10,9 @@ import { fetchApiRecentResultsByNames, fetchApiResultsByNames, searchApi } from 
 import { fetchSavedSessions } from '@/lib/api/saved-sessions-api';
 import { fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
 import { fetchApiRecords, fetchApiWsoAgeGroups } from '@/lib/api/reference-api';
-import { formatApiTime, mapApiMeet, mapApiSchedule, mapPackageSchedule, normalizePlatform, type ApiMeet, type ApiScheduleRow } from '@/lib/api/api-meet-mappers';
-import { mapApiAthletes, mapApiLiftingResult, mapApiYearBests, type ApiAthleteWithSession, type ApiLiftingResult, type ApiYearBests } from '@/lib/api/api-athlete-mappers';
+import { fetchUserPreferences } from '@/lib/api/user-preferences-api';
+import { formatApiTime, mapApiMeet, mapApiSchedule, normalizePlatform, readApiMeet, validateApiSchedule, type ApiMeet, type ApiScheduleRow } from '@/lib/api/api-meet-mappers';
+import { readApiAthlete, readApiAthletes, readApiLiftingResult, mapApiYearBests, type ApiAthleteWithSession, type ApiLiftingResult, type ApiYearBests } from '@/lib/api/api-athlete-mappers';
 import { MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { callQuery, isClockCall, jsonTransportStub, type JsonResponder } from '@/test-support/json-transport-stub';
@@ -212,7 +213,7 @@ function expectSchedule(schedule: unknown): void {
 }
 
 function expectLiftingResult(row: unknown): void {
-  const r = row as ReturnType<typeof mapApiLiftingResult>;
+  const r = row as ReturnType<typeof readApiLiftingResult>;
   expect(isString(r.event_id) && r.event_id.length > 0).toBe(true);
   expect(isString(r.meet) && isString(r.date) && isString(r.name)).toBe(true);
   expect(isString(r.age) || isFiniteNumber(r.age)).toBe(true);
@@ -311,7 +312,7 @@ describe('meetcal API mappers (properties)', () => {
   it('keeps every valid athlete row as a LiftResult with its name and session', () => {
     fc.assert(
       fc.property(fc.array(apiAthleteArb, { maxLength: 6 }), (rows) => {
-        const athletes = mapApiAthletes(rows, 'property');
+        const athletes = readApiAthletes(rows, 'property');
         expect(athletes).toHaveLength(rows.length);
         athletes.forEach((athlete, index) => {
           const row = itemAt(rows, index);
@@ -327,7 +328,7 @@ describe('meetcal API mappers (properties)', () => {
   it('maps a valid lifting result field for field', () => {
     fc.assert(
       fc.property(apiLiftingResultArb, (row) => {
-        const result = mapApiLiftingResult(row);
+        const result = readApiLiftingResult(row);
         expectLiftingResult(result);
         const { id: _serverId, federation: _federation, adaptive: _adaptive, ...kept } = row;
         expect(result).toEqual(kept);
@@ -370,6 +371,42 @@ describe('meetcal API mappers (properties)', () => {
     );
   });
 });
+
+describe('meetcal API readers and mappers are pure (properties)', () => {
+  it('maps the same row to the same value twice and never writes to it', () => {
+    fc.assert(
+      fc.property(
+        fc.oneof(apiMeetArb, corruptedArb({ name: 'Meet', start_date: '2026-06-20', end_date: '2026-06-21', time_zone: 'America/Chicago', status: 'upcoming' })),
+        fc.array(apiScheduleRowArb, { maxLength: 6 }),
+        apiAthleteArb.chain((row) => fc.oneof(fc.constant<unknown>(row), corruptedArb(row))),
+        apiLiftingResultArb.chain((row) => fc.oneof(fc.constant<unknown>(row), corruptedArb(row))),
+        yearBestsArb.chain((row) => fc.oneof(fc.constant<unknown>(row), corruptedArb(row))),
+        (meetRow, scheduleRows, athleteRow, resultRow, bestsRow) => {
+          const inputs = deepFreeze(structuredClone({ meetRow, scheduleRows, athleteRow, resultRow, bestsRow }));
+          const snapshot = structuredClone(inputs);
+          const run = () => ({
+            meet: settle(() => mapApiMeet(readApiMeet(inputs.meetRow, 'meet'))),
+            schedule: settle(() => mapApiSchedule(validateApiSchedule(inputs.scheduleRows))),
+            athlete: settle(() => readApiAthlete(inputs.athleteRow)),
+            result: settle(() => readApiLiftingResult(inputs.resultRow)),
+            bests: settle(() => mapApiYearBests(inputs.bestsRow as ApiYearBests)),
+          });
+          expect(run()).toEqual(run());
+          expect(inputs).toEqual(snapshot);
+        },
+      ),
+    );
+  });
+});
+
+function settle(map: () => unknown): unknown {
+  try {
+    return { value: map() };
+  } catch (error) {
+    expect(error).toBeInstanceOf(Error);
+    return { threw: (error as Error).message };
+  }
+}
 
 describe('meetcal API boundary under corrupted payloads (properties)', () => {
   const corrupt = <T>(arb: fc.Arbitrary<T>) => arb.chain((valid) => corruptedArb(valid));
@@ -475,9 +512,9 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
             const pkg = fetched.package;
             return {
               meet: mapApiMeet(pkg.meet),
-              schedule: mapPackageSchedule(pkg),
-              athletes: mapApiAthletes(pkg.athletes, 'property'),
-              results: pkg.meet_results.map(mapApiLiftingResult),
+              schedule: mapApiSchedule(pkg.schedule),
+              athletes: readApiAthletes(pkg.athletes, 'property'),
+              results: pkg.meet_results.map(readApiLiftingResult),
               bests: Object.values(pkg.year_bests_by_name ?? {}),
             };
           },
@@ -582,24 +619,23 @@ describe('meetcal API boundary counterexamples', () => {
     await expect(fetchApiMeets()).rejects.toThrow('/meets[0] has invalid fields: name');
   });
 
-  it('reads a package meet whose name is not text as blank, and its missing venue as blank', () => {
+  it('rejects a package meet whose name is not text, and reads its missing venue as blank', () => {
     const { venue_name: _venueName, ...withoutVenue } = MEET;
-    const meet = mapApiMeet({ ...withoutVenue, name: {} } as unknown as ApiMeet);
-    expect(meet.name).toBe('');
-    expect(meet.id).toBe('');
-    expect(meet.venue.name).toBe('');
+    expect(() => readApiMeet({ ...withoutVenue, name: {} }, 'meet')).toThrow('meet has invalid fields: name');
+    expect(mapApiMeet(readApiMeet(withoutVenue, 'meet')).venue.name).toBe('');
   });
 
   it('rejects a schedule row that is not an object instead of making a day titled undefined', () => {
     const row = { date: '1990-01-01', platform: 'Red', session_id: 1, start_time: '00:00', weigh_in_time: '00:00:00', weight_class: '60kg' };
-    expect(() => mapApiSchedule([[row]] as unknown as ApiScheduleRow[])).toThrow('schedule[0] expected an object response');
-    expect(() => mapApiSchedule([{ ...row, session_id: '1' }] as unknown as ApiScheduleRow[])).toThrow(
-      'schedule[0] has an invalid date or session_id',
+    expect(() => validateApiSchedule([[row]])).toThrow('/meets/schedule[0] expected an object response');
+    expect(() => validateApiSchedule([{ ...row, session_id: '1' }])).toThrow(
+      '/meets/schedule[0] has an invalid date or session_id',
     );
   });
 
-  it('reads a text lift as null', () => {
-    const result = mapApiLiftingResult({ id: 7, meet: 'M', date: '1990-01-01', name: 'A', snatch1: '100' } as unknown as ApiLiftingResult);
+  it('leaves the server id out of a lifting result, and reads a text lift as null', () => {
+    const result = readApiLiftingResult({ id: 7, meet: 'M', date: '1990-01-01', name: 'A', snatch1: '100' } as unknown as ApiLiftingResult);
+    expect(result).not.toHaveProperty('id');
     expect(result.snatch1).toBeNull();
   });
 
