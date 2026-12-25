@@ -41,7 +41,7 @@ function ShareResultsByClubScreenContent() {
   const insets = useSafeAreaInsets();
 
   const [searchText, setSearchText] = useState("");
-  const [isOffline] = useIsOffline();
+  const { isOffline } = useIsOffline();
   const {
     data: allClubs,
     isInitialLoading: isLoading,

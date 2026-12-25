@@ -98,6 +98,12 @@ describe('issuing and revoking', () => {
     delete process.env.MEETCAL_TOKEN_SIGNING_KEY;
     jest.spyOn(console, 'error').mockImplementation(() => {});
     expect(await statusOf(issueAs(fakeMutationCtx(), clerk(A)))).toBe(503);
+    expect(console.error).toHaveBeenCalledWith('apiTokens: MEETCAL_TOKEN_SIGNING_KEY or CONVEX_SITE_URL is not set');
+  });
+
+  it('does not call a reader signed out when their identity could not be read', async () => {
+    const unreachable = new Error('identity service is down');
+    await expect(handlerOf(issue)({ auth: { getUserIdentity: async () => Promise.reject(unreachable) } }, { client: 'cli' })).rejects.toBe(unreachable);
   });
 
   it("refuses a deleted account, and keeps a user's tokens under the cap by dropping the oldest", async () => {

@@ -4,7 +4,6 @@ import { createMutableResource } from '@/lib/data/mutable-resource';
 import {
   getOfflineCache,
   OFFLINE_CACHE_KEYS,
-  replaceOfflineCache,
   setOfflineCache,
 } from './offline-cache';
 import { fetchApiIntlRankingsTagged, type ApiIntlRankingRow } from '@/lib/api/reference-api';
@@ -106,15 +105,14 @@ export async function downloadIntlRankingsForOffline(): Promise<void> {
   if (isIntlRankingsEmpty(rankings)) {
     throw new Error('International rankings download returned no rows');
   }
-  await replaceOfflineCache(OFFLINE_CACHE_KEYS.intlRankings, rankings);
+  await setOfflineCache(OFFLINE_CACHE_KEYS.intlRankings, rankings);
 }
 
 export const intlRankingsResource = createMutableResource<IntlRanking[], []>({
   getKey: () => OFFLINE_CACHE_KEYS.intlRankings,
   loadCached: () => readIntlRankingsCache(),
-  fetchFresh: () => fetchIntlRankingsFresh(),
-  persistFresh: (data) => persistIntlRankings(data, null),
-  tagged: {
+  source: {
+    kind: 'tagged',
     fetch: (knownTag) => fetchIntlRankingsTagged(knownTag),
     persist: (data, tag) => persistIntlRankings(data, tag),
   },

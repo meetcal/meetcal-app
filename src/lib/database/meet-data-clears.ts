@@ -2,11 +2,20 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MeetName } from '@/data/types/meet';
 import { clearPackageEtag } from './package-etags';
 import { runMeetClear } from './offline-clears';
-import { emptyMeetEntry, getStore, meetDataWrites, updateStore } from './offline-store-index';
+import { getStore, meetDataWrites, updateStore } from './offline-store-index';
 import { readStoredAthletes } from './meet-data-reads';
 import { forgetAllMeetDownloads, getExplicitlyDownloadedMeetIds, markMeetExplicitlyDownloaded } from './meet-downloads-registry';
 import { clearStoredLiftingResultsValue } from './lifting-results-blob';
-import { ATHLETES_KEY_PREFIX, LIFTING_RESULTS_CHUNK_MARKER, LIFTING_RESULTS_KEY_PREFIX, SCHEDULE_KEY_PREFIX, SESSION_ATHLETES_KEY_PREFIX } from './offline-storage-keys';
+import {
+  ATHLETES_KEY_PREFIX,
+  athletesStorageKey,
+  LIFTING_RESULTS_CHUNK_MARKER,
+  LIFTING_RESULTS_KEY_PREFIX,
+  liftingResultsStorageKey,
+  SCHEDULE_KEY_PREFIX,
+  scheduleStorageKey,
+  SESSION_ATHLETES_KEY_PREFIX,
+} from './offline-storage-keys';
 import { removeManyBatched } from './storage-batches';
 import { pruneAthleteHistoryExclusiveToRoster } from './athlete-history-clears';
 
@@ -28,33 +37,18 @@ export async function clearMeetData(
   return runMeetClear(meet, () => meetDataWrites(meet, async () => {
     try {
       await clearPackageEtag(meet);
-      const data = await getStore();
-      const entry = data.meets[meet];
-      const fixed = emptyMeetEntry(meet);
-      const keysFor = (stored: string | undefined, fallback: string) =>
-        Array.from(new Set([stored, fallback].filter((key): key is string => Boolean(key))));
-      const scheduleKeys = keysFor(entry?.scheduleKey, fixed.scheduleKey);
-      const athletesKeys = keysFor(entry?.athletesKey, fixed.athletesKey);
-      const liftingResultsKeys = keysFor(entry?.liftingResultsKey, fixed.liftingResultsKey);
-      const [primaryAthletesKey] = athletesKeys;
       const rosterNames =
-        options?.pruneHistory === false || primaryAthletesKey === undefined
-          ? []
-          : (await readStoredAthletes(primaryAthletesKey, [])).map((athlete) => athlete.name);
+        options?.pruneHistory === false ? [] : (await readStoredAthletes(meet)).map((athlete) => athlete.name);
       if (!options?.downloadsForgotten) await markMeetExplicitlyDownloaded(meet, false);
-      for (const key of [...scheduleKeys, ...athletesKeys]) {
-        await AsyncStorage.removeItem(key);
-      }
-      for (const liftingResultsKey of liftingResultsKeys) {
-        await clearStoredLiftingResultsValue(liftingResultsKey);
-      }
+      await AsyncStorage.removeItem(scheduleStorageKey(meet));
+      await AsyncStorage.removeItem(athletesStorageKey(meet));
+      const liftingResultsKey = liftingResultsStorageKey(meet);
+      await clearStoredLiftingResultsValue(liftingResultsKey);
       const keys = options?.storageKeys ?? (await AsyncStorage.getAllKeys());
       const sessionAthletesPrefix = `${SESSION_ATHLETES_KEY_PREFIX}${encodeURIComponent(meet)}:`;
-      const chunkPrefixes = liftingResultsKeys.map((key) => `${key}${LIFTING_RESULTS_CHUNK_MARKER}`);
+      const chunkPrefix = `${liftingResultsKey}${LIFTING_RESULTS_CHUNK_MARKER}`;
       const leftoverKeys = keys.filter(
-        (key) =>
-          key.startsWith(sessionAthletesPrefix) ||
-          chunkPrefixes.some((prefix) => key.startsWith(prefix)),
+        (key) => key.startsWith(sessionAthletesPrefix) || key.startsWith(chunkPrefix),
       );
       await removeManyBatched(leftoverKeys);
       if (rosterNames.length > 0) {

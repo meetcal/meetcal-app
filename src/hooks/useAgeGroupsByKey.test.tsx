@@ -1,26 +1,12 @@
-import React from "react";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act } from "react-test-renderer";
 
 import { useAgeGroupsByKey } from "./useAgeGroupsByKey";
+import { flushEffects } from "@/test-support/async";
+import { renderHook } from "@/test-support/render";
 
 const fetchAgeGroups = jest.fn<Promise<string[]>, [string]>();
 
-let hook!: ReturnType<typeof useAgeGroupsByKey>;
-function Harness({ currentKey }: { currentKey: string }) {
-  const value = useAgeGroupsByKey(fetchAgeGroups, currentKey);
-  React.useEffect(() => {
-    hook = value;
-  });
-  return null;
-}
-
-const flush = () =>
-  act(async () => {
-    await new Promise<void>((resolve) => setImmediate(resolve));
-  });
-
 describe("useAgeGroupsByKey", () => {
-  let tree!: ReactTestRenderer;
   let error: jest.SpyInstance;
 
   beforeEach(() => {
@@ -29,37 +15,32 @@ describe("useAgeGroupsByKey", () => {
   });
 
   afterEach(() => {
-    act(() => tree.unmount());
     error.mockRestore();
   });
 
   it("requests nothing until a key is asked for when there is no current key", async () => {
-    act(() => {
-      tree = create(<Harness currentKey="" />);
-    });
-    await flush();
+    const hook = renderHook(() => useAgeGroupsByKey(fetchAgeGroups, ""));
+    await flushEffects();
 
     expect(fetchAgeGroups).not.toHaveBeenCalled();
-    expect(hook.ageGroupsByKey).toEqual({});
+    expect(hook.current.ageGroupsByKey).toEqual({});
   });
 
   it("fetches a federation again after its first fetch fails, and then only once", async () => {
     fetchAgeGroups.mockRejectedValueOnce(new Error("offline"));
     fetchAgeGroups.mockResolvedValue(["Senior", "Youth", "Junior"]);
-    act(() => {
-      tree = create(<Harness currentKey="" />);
-    });
+    const hook = renderHook(() => useAgeGroupsByKey(fetchAgeGroups, ""));
 
-    act(() => hook.requestAgeGroups("IWF"));
-    await flush();
-    expect(hook.ageGroupsByKey.IWF).toBeUndefined();
+    act(() => hook.current.requestAgeGroups("IWF"));
+    await flushEffects();
+    expect(hook.current.ageGroupsByKey.IWF).toBeUndefined();
 
-    act(() => hook.requestAgeGroups("IWF"));
-    await flush();
-    act(() => hook.requestAgeGroups("IWF"));
-    await flush();
+    act(() => hook.current.requestAgeGroups("IWF"));
+    await flushEffects();
+    act(() => hook.current.requestAgeGroups("IWF"));
+    await flushEffects();
 
     expect(fetchAgeGroups).toHaveBeenCalledTimes(2);
-    expect(hook.ageGroupsByKey.IWF).toEqual(["Youth", "Junior", "Senior"]);
+    expect(hook.current.ageGroupsByKey.IWF).toEqual(["Youth", "Junior", "Senior"]);
   });
 });

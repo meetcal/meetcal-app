@@ -1,9 +1,8 @@
 import { clearMeetData } from "@/lib/database/meet-data-clears";
 import { getMeetData, getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { initStore } from "@/lib/database/offline-store-index";
-import { saveMeetSchedule } from "@/lib/database/meet-data-saves";
-
-const mockStorage = new Map<string, string>();
+import { storeSchedule } from "@/test-support/stored-schedule";
+import { clearStorage, storeItem } from "@/test-support/stored";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
@@ -11,32 +10,9 @@ jest.mock("@/lib/api/server-clock", () => ({
   getTrustedNow: () => mockTrustedNow(),
 }));
 
-jest.mock("@react-native-async-storage/async-storage", () => ({
-  __esModule: true,
-  default: {
-    getItem: jest.fn(async (key: string) => mockStorage.get(key) ?? null),
-    setItem: jest.fn(async (key: string, value: string) => {
-      mockStorage.set(key, value);
-    }),
-    removeItem: jest.fn(async (key: string) => {
-      mockStorage.delete(key);
-    }),
-    setMany: jest.fn(async (entries: Record<string, string>) => {
-      Object.entries(entries).forEach(([key, value]) => mockStorage.set(key, value));
-    }),
-    getMany: jest.fn(async (keys: string[]) =>
-      Object.fromEntries(keys.map((key) => [key, mockStorage.get(key) ?? null])),
-    ),
-    removeMany: jest.fn(async (keys: string[]) => {
-      keys.forEach((key) => mockStorage.delete(key));
-    }),
-    getAllKeys: jest.fn(async () => Array.from(mockStorage.keys())),
-  },
-}));
-
 describe("offline-store corrupt payload handling", () => {
   beforeEach(async () => {
-    mockStorage.clear();
+    clearStorage();
     await initStore();
   });
 
@@ -46,7 +22,7 @@ describe("offline-store corrupt payload handling", () => {
     ["a day with no sessions list", "[{\"date\":\"2026-06-20\",\"fullDate\":\"2026-06-20\"}]"],
     ["a session with no platforms list", "[{\"date\":\"2026-06-20\",\"fullDate\":\"2026-06-20\",\"sessions\":[{\"id\":\"1\",\"number\":1}]}]"],
   ])("reads no cached schedule when the payload is %s", async (_label, payload) => {
-    await saveMeetSchedule("Test Meet", [
+    await storeSchedule("Test Meet", [
       {
         date: "2026-06-20",
         fullDate: "2026-06-20",
@@ -67,7 +43,7 @@ describe("offline-store corrupt payload handling", () => {
         ],
       },
     ] as never);
-    mockStorage.set("meetcal_schedule_Test Meet", payload);
+    storeItem("meetcal_schedule_Test Meet", payload);
 
     await expect(getMeetSchedule("Test Meet")).resolves.toEqual([]);
     await expect(
@@ -80,7 +56,7 @@ describe("offline-store corrupt payload handling", () => {
   });
 
   it("survives a truncated store payload when clearing a meet", async () => {
-    mockStorage.set("meetcal_offline_store", "{\"meets\":");
+    storeItem("meetcal_offline_store", "{\"meets\":");
 
     await expect(clearMeetData("Test Meet" as any)).resolves.toBeUndefined();
   });

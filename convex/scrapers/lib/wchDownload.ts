@@ -1,11 +1,13 @@
 'use node';
 
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
 import { fileFormat, type FileFormat } from './fileFormat';
 import { createHash } from 'node:crypto';
 import type { Sheet } from '../../lib/xlsx';
-import { fetchBytes, HttpStatusError } from './http';
+import { fetchBytes, HttpStatusError, requested, type RequestError, SLOW_SITE_TIMEOUT_MS } from './http';
+import { parsing, SourceUnreadable } from './sourceError';
 
-const FILE_TIMEOUT_MS = 60_000;
 const HTML_PROBE_BYTES = 96 * 1024;
 
 const REPLACEMENTS = new Map([
@@ -88,21 +90,19 @@ function unavailablePage(url: URL, bytes: Uint8Array): string | null {
   return null;
 }
 
-async function download(url: string): Promise<Download> {
-  const target = new URL(url);
-  let bytes: Uint8Array;
-  try {
-    bytes = await fetchBytes(url, FILE_TIMEOUT_MS);
-  } catch (error) {
-    if (error instanceof HttpStatusError) {
-      if (error.status === 410 || (error.status === 404 && (googleDocument(target.hostname) || [...PUBLIC_COPIES.values()].some((copy) => copy.official === url))))
-        return { unavailable: `document unavailable (HTTP ${error.status})` };
-      if (error.status === 403 && target.hostname === 'cdnmastersweightlifting.org' && /^\/wp-content\/uploads\/201[89]\//.test(target.pathname)) {
-        return { unavailable: 'retired Masters archive blocks downloads (HTTP 403)' };
-      }
-    }
-    throw error;
+function retiredMessage(url: string, target: URL, failure: RequestError): string | null {
+  if (!(failure instanceof HttpStatusError)) return null;
+  const { status } = failure;
+  if (status === 410 || (status === 404 && (googleDocument(target.hostname) || [...PUBLIC_COPIES.values()].some((copy) => copy.official === url)))) {
+    return `document unavailable (HTTP ${status})`;
   }
+  if (status === 403 && target.hostname === 'cdnmastersweightlifting.org' && /^\/wp-content\/uploads\/201[89]\//.test(target.pathname)) {
+    return 'retired Masters archive blocks downloads (HTTP 403)';
+  }
+  return null;
+}
+
+function readDownload(target: URL, bytes: Uint8Array): Download {
   const format = fileFormat(bytes);
   if (format) return { bytes, format, contentHash: digest(bytes) };
   const unavailable = unavailablePage(target, bytes);
@@ -110,13 +110,23 @@ async function download(url: string): Promise<Download> {
   throw new Error(`not a PDF or workbook (${bytes.length} bytes)`);
 }
 
-export async function downloadWchFile(url: string): Promise<Download> {
+const download = Effect.fnUntraced(function* (url: string) {
+  const target = yield* parsing(() => new URL(url));
+  const answer = yield* Effect.result(requested((signal) => fetchBytes(url, { timeoutMs: SLOW_SITE_TIMEOUT_MS, signal })));
+  if (Result.isSuccess(answer)) return yield* parsing(() => readDownload(target, answer.success));
+  const unavailable = retiredMessage(url, target, answer.failure);
+  if (unavailable === null) return yield* Effect.fail(answer.failure);
+  const retired: Download = { unavailable };
+  return retired;
+});
+
+export const downloadWchFile = Effect.fnUntraced(function* (url: string) {
   const copy = PUBLIC_COPIES.get(url);
-  if (!copy) return await download(REPLACEMENTS.get(url) ?? url);
-  const live = await download(copy.official);
+  if (!copy) return yield* download(REPLACEMENTS.get(url) ?? url);
+  const live = yield* download(copy.official);
   if (!('unavailable' in live)) return live;
-  const saved = await download(copy.snapshot);
+  const saved = yield* download(copy.snapshot);
   if ('unavailable' in saved) return saved;
-  if (saved.format !== 'pdf' || saved.contentHash !== copy.sha256) throw new Error('archived PDF differs from the verified public copy');
+  if (saved.format !== 'pdf' || saved.contentHash !== copy.sha256) return yield* new SourceUnreadable({ message: 'archived PDF differs from the verified public copy' });
   return saved;
-}
+});

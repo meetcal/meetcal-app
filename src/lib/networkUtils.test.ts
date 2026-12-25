@@ -1,6 +1,6 @@
 type NetInfoMock = {
   fetch: jest.Mock;
-  addEventListener: jest.Mock;
+  __listeners: Set<(state: State) => void>;
 };
 
 let NetInfo: NetInfoMock;
@@ -111,35 +111,117 @@ describe("isNetworkAvailable", () => {
   });
 });
 
-describe("subscribeToNetworkChanges", () => {
-  it("invokes the callback with connectivity and returns the unsubscribe fn", () => {
-    const unsubscribe = jest.fn();
-    NetInfo.addEventListener.mockReturnValue(unsubscribe);
+type State = { isConnected?: boolean; isInternetReachable: boolean | null };
 
-    const callback = jest.fn();
-    const returned = networkUtils.subscribeToNetworkChanges(callback);
+const ONLINE: State = { isInternetReachable: true };
+const OFFLINE: State = { isInternetReachable: false };
 
-    const listener =
-      NetInfo.addEventListener.mock.calls[
-        NetInfo.addEventListener.mock.calls.length - 1
-      ][0];
-    listener({ isInternetReachable: true });
-    listener({ isInternetReachable: false });
-    listener({ isInternetReachable: null });
+function report(...states: State[]) {
+  for (const state of states) for (const listener of [...NetInfo.__listeners]) listener(state);
+}
 
-    expect(callback.mock.calls).toEqual([[true], [false], [true]]);
-    expect(returned).toBe(unsubscribe);
+const settleFirstCheck = () => networkUtils.isNetworkAvailable();
+
+describe("watchNetworkStatus", () => {
+  it("reports the first check, then each change once", async () => {
+    NetInfo.fetch.mockResolvedValue(ONLINE);
+    const listener = jest.fn();
+    networkUtils.watchNetworkStatus(listener);
+    expect(listener).not.toHaveBeenCalled();
+    await settleFirstCheck();
+    expect(listener.mock.calls).toEqual([[true]]);
+
+    report(ONLINE, OFFLINE, OFFLINE, { isInternetReachable: null }, { isConnected: false, isInternetReachable: null });
+    expect(listener.mock.calls).toEqual([[true], [false], [true], [false]]);
   });
 
-  it("does not contradict simulated offline mode with a live listener", () => {
+  it.each([true, false])("drops a first check of %s that arrives after an event", async (firstCheck) => {
+    let finishCheck!: (state: State) => void;
+    NetInfo.fetch.mockReturnValue(new Promise((resolve) => { finishCheck = resolve; }));
+    const listener = jest.fn();
+    networkUtils.watchNetworkStatus(listener);
+    report(firstCheck ? OFFLINE : ONLINE);
+    finishCheck(firstCheck ? ONLINE : OFFLINE);
+    await settleFirstCheck();
+    expect(listener.mock.calls).toEqual([[!firstCheck]]);
+  });
+
+  it("reports nothing once stopped, the first check included", async () => {
+    NetInfo.fetch.mockResolvedValue(ONLINE);
+    const listener = jest.fn();
+    const listenersBefore = NetInfo.__listeners.size;
+    networkUtils.watchNetworkStatus(listener)();
+    expect(NetInfo.__listeners.size).toBe(listenersBefore);
+    await settleFirstCheck();
+    report(OFFLINE);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("reports offline, and listens to nothing, while offline mode is simulated", async () => {
     isOfflineModeSimulated.mockReturnValue(true);
-    const callsBefore = NetInfo.addEventListener.mock.calls.length;
+    const listenersBefore = NetInfo.__listeners.size;
+    const listener = jest.fn();
+    networkUtils.watchNetworkStatus(listener);
+    await settleFirstCheck();
+    expect(listener.mock.calls).toEqual([[false]]);
+    expect(NetInfo.__listeners.size).toBe(listenersBefore);
+  });
+});
 
-    const callback = jest.fn();
-    const unsubscribe = networkUtils.subscribeToNetworkChanges(callback);
+describe("onReconnect", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
 
-    expect(NetInfo.addEventListener.mock.calls.length).toBe(callsBefore);
-    expect(callback).not.toHaveBeenCalled();
-    expect(() => unsubscribe()).not.toThrow();
+  const passJitter = () => jest.advanceTimersByTime(networkUtils.RECONNECT_REFETCH_JITTER_MAX_MS);
+
+  it("fires once for a flapping connection, after the jitter", () => {
+    const listener = jest.fn();
+    networkUtils.onReconnect(listener);
+    report(OFFLINE, ONLINE, OFFLINE, ONLINE);
+    expect(listener).not.toHaveBeenCalled();
+    passJitter();
+    expect(listener).toHaveBeenCalledTimes(1);
+    report(OFFLINE, ONLINE);
+    passJitter();
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores an online report that no offline report came before", () => {
+    const listener = jest.fn();
+    networkUtils.onReconnect(listener);
+    report(ONLINE, ONLINE);
+    passJitter();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("fires at once without the jitter", () => {
+    const listener = jest.fn();
+    networkUtils.onReconnect(listener, { jitter: false });
+    report(OFFLINE, ONLINE);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a waiting call when it is stopped", () => {
+    const listener = jest.fn();
+    const stop = networkUtils.onReconnect(listener);
+    report(OFFLINE, ONLINE);
+    stop();
+    passJitter();
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+describe("reconnectRefetchDelayMs", () => {
+  it("spreads reconnect refetches over a bounded window", () => {
+    expect(networkUtils.reconnectRefetchDelayMs(() => 0)).toBe(0);
+    expect(networkUtils.reconnectRefetchDelayMs(() => 0.5)).toBe(
+      Math.floor(networkUtils.RECONNECT_REFETCH_JITTER_MAX_MS / 2),
+    );
+    expect(networkUtils.reconnectRefetchDelayMs(() => 1)).toBe(networkUtils.RECONNECT_REFETCH_JITTER_MAX_MS - 1);
+    for (let i = 0; i < 50; i += 1) {
+      const delay = networkUtils.reconnectRefetchDelayMs();
+      expect(delay).toBeGreaterThanOrEqual(0);
+      expect(delay).toBeLessThan(networkUtils.RECONNECT_REFETCH_JITTER_MAX_MS);
+    }
   });
 });

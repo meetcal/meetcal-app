@@ -94,7 +94,7 @@ describe('planChecks', () => {
     expect(suites(['src/lib/meet-submission.ts'])).toEqual(['app', 'web']);
     expect(suites(['web/src/utils/api/catalog.rs'])).toEqual(['app', 'web']);
     expect(suites(['cli/src/utils/access.rs'])).toEqual(['app', 'cli']);
-    expect(suites(['cli/src/commands/qualify.rs'])).toEqual(['app', 'cli']);
+    expect(suites(['cli/tests/fixtures/weight_classes.json'])).toEqual(['app', 'cli']);
     expect(suites(['web/vercel.json'])).toEqual(['app', 'web']);
     expect(suites(['cli/README.md'])).toEqual(['web', 'cli']);
     expect(suites(['cli/AGENTS.md'])).toEqual([]);

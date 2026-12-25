@@ -50,7 +50,7 @@ function MeetResultsByClubScreenContent() {
   const [showPreview, setShowPreview] = useState(false);
   const [generatedImageUri, setGeneratedImageUri] = useState<string | null>(null);
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
-  const [isOffline] = useIsOffline();
+  const { isOffline } = useIsOffline();
   const params = useMemo<[string, string] | null>(
     () => (club && meet ? [club, meet] : null),
     [club, meet],

@@ -1,12 +1,14 @@
 import { MeetName } from '@/data/types/meet';
 import { parseNamedBests, type ApiYearBests } from '@/lib/api/api-athlete-mappers';
-import { assertArray, assertHasFields, assertObject } from '@/lib/api/api-validators';
+import { readApiMeet, readPackageSchedule, type ApiMeet, type ApiScheduleRow } from '@/lib/api/api-meet-mappers';
+import { assertArray, assertHasFields } from '@/lib/api/api-validators';
+import { usableEtag } from '@/lib/api/http-cache';
 import { readConditional } from '@/lib/api/revalidated-reads';
 import { request } from '@/lib/api/meetcal-api';
 
 export type ApiMeetPackage = {
-  meet: Record<string, unknown>;
-  schedule: unknown[];
+  meet: ApiMeet;
+  schedule: ApiScheduleRow[];
   athletes: unknown[];
   meet_results: unknown[];
   year_bests_by_name?: Record<string, ApiYearBests>;
@@ -21,20 +23,6 @@ export const MEET_PACKAGE_INCLUDE = ['year_bests'] as const;
 export type MeetPackageFetch =
   | { status: 'fresh'; etag: string | null; package: ApiMeetPackage }
   | { status: 'not_modified' };
-
-function assertPackageSchedule(schedule: unknown): void {
-  assertArray(schedule, '/meets/package.schedule').forEach((day, dayIndex) => {
-    const dayLabel = `/meets/package.schedule[${dayIndex}]`;
-    assertObject(day, dayLabel);
-    assertArray(day.sessions, `${dayLabel}.sessions`).forEach((session, sessionIndex) => {
-      const sessionLabel = `${dayLabel}.sessions[${sessionIndex}]`;
-      assertObject(session, sessionLabel);
-      assertArray(session.platforms, `${sessionLabel}.platforms`).forEach((platform, platformIndex) =>
-        assertObject(platform, `${sessionLabel}.platforms[${platformIndex}]`),
-      );
-    });
-  });
-}
 
 export async function fetchApiMeetPackageConditional(
   meet: MeetName,
@@ -59,19 +47,16 @@ export async function fetchApiMeetPackageConditional(
     ),
     '/meets/package',
   );
-  if (!answer.hasBody) {
-    if (ifNoneMatch && (answer.etag == null || answer.etag === ifNoneMatch)) {
+  if (answer.status === 'unchanged') {
+    if (ifNoneMatch && answer.etag === ifNoneMatch) {
       return { status: 'not_modified' };
     }
     throw new Error('/meets/package answered without a body');
   }
   const pkg = assertHasFields(answer.body, '/meets/package', MEET_PACKAGE_FIELDS);
-  assertObject(pkg.meet, '/meets/package.meet');
-  const schedule = assertArray(pkg.schedule, '/meets/package.schedule');
-  assertPackageSchedule(schedule);
   const built: ApiMeetPackage = {
-    meet: pkg.meet,
-    schedule,
+    meet: readApiMeet(pkg.meet, '/meets/package.meet'),
+    schedule: readPackageSchedule(pkg.schedule, '/meets/package.schedule'),
     athletes: assertArray(pkg.athletes, '/meets/package.athletes'),
     meet_results: assertArray(pkg.meet_results, '/meets/package.meet_results'),
   };
@@ -83,5 +68,5 @@ export async function fetchApiMeetPackageConditional(
     }
     built.year_bests_by_name = byName;
   }
-  return { status: 'fresh', etag: answer.etag, package: built };
+  return { status: 'fresh', etag: usableEtag(answer.etag), package: built };
 }

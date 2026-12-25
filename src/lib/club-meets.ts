@@ -1,4 +1,4 @@
-import { meetCalendarDateAnchor } from "@/utils/dateTime";
+import { meetCalendarDateAnchor, toMeetCalendarDate } from "@/utils/dateTime";
 
 export interface ClubMeet {
   meet: string;
@@ -13,7 +13,7 @@ function nameYear(meet: string): number {
 export function clubMeetsNewestFirst(meets: readonly { meet: string; date?: string | null }[]): ClubMeet[] {
   const dates = new Map<string, string | null>();
   for (const { meet, date: given } of meets) {
-    const date = meetCalendarDateAnchor(given) ? given! : null;
+    const date = toMeetCalendarDate(given) || null;
     if (!dates.has(meet) || (dates.get(meet) === null && date !== null)) dates.set(meet, date);
   }
   return [...dates]

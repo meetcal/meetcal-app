@@ -9,13 +9,9 @@ import {
 } from "@/lib/toast";
 import { itemAt } from "@/test-support/checked-access";
 
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/lib/haptics", () => ({
   successNotification: jest.fn(),
   errorNotification: jest.fn(),
-}));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock("react-native-reanimated", () => ({
   __esModule: true,

@@ -1,15 +1,16 @@
 use anyhow::{Error, Result, anyhow};
 use chrono::Utc;
-use serde::Deserialize;
 use serde_json::json;
 use tokio::task::JoinSet;
 
 use crate::types::meets::Meet;
+use crate::types::meets::{MeetName, NamesPage};
 use crate::utils::backend::{
-    HIDDEN_FEDERATIONS, NoArgs, Page, PagesRead, collect_pages_within, queries, query, unfinished,
+    NoArgs, Page, PagesRead, collect_pages_within, queries, query, unfinished,
 };
+use crate::utils::federations::HIDDEN_FEDERATIONS;
+use crate::utils::folding::folded_words;
 use crate::utils::format::capitalized;
-use crate::utils::stats::folded_words;
 
 pub(crate) const MAX_SUGGESTIONS: usize = 5;
 
@@ -79,17 +80,6 @@ pub(crate) async fn wsos() -> Result<Vec<String>> {
 
 pub(crate) async fn registration_wsos() -> Result<Vec<String>> {
     query(queries::REGISTRATION_WSOS, &NoArgs {}).await
-}
-
-#[derive(Deserialize)]
-struct NamesPage {
-    json: String,
-    next: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct MeetName {
-    meet: String,
 }
 
 pub(crate) async fn meet_names_between(
@@ -174,7 +164,7 @@ pub(crate) fn meet_prefixes(input: &str) -> Vec<String> {
     prefixes
 }
 
-async fn results_meets_with_prefixes(prefixes: Vec<String>) -> Vec<String> {
+async fn results_meets_with_prefixes(prefixes: Vec<String>) -> Result<Vec<String>> {
     let mut tasks = JoinSet::new();
     for prefix in prefixes {
         tasks.spawn(meet_names_between(
@@ -187,11 +177,9 @@ async fn results_meets_with_prefixes(prefixes: Vec<String>) -> Vec<String> {
     }
     let mut names = Vec::new();
     while let Some(result) = tasks.join_next().await {
-        if let Ok(Ok(found)) = result {
-            names.extend(found);
-        }
+        names.extend(result??);
     }
-    names
+    Ok(names)
 }
 
 pub(crate) const RECORD_REGION_HELP: &str =
@@ -218,7 +206,7 @@ pub(crate) async fn known_names(kind: NameKind, input: &str) -> Result<Vec<Strin
                 if kind == NameKind::ResultsMeet {
                     results_meets_with_prefixes(meet_prefixes(input)).await
                 } else {
-                    Vec::new()
+                    Ok(Vec::new())
                 }
             };
             let (upcoming, completed, results_meets) =
@@ -227,7 +215,7 @@ pub(crate) async fn known_names(kind: NameKind, input: &str) -> Result<Vec<Strin
                 .into_iter()
                 .chain(completed?)
                 .map(|meet| meet.name)
-                .chain(results_meets)
+                .chain(results_meets?)
                 .collect();
             names.sort();
             names.dedup();
@@ -240,10 +228,13 @@ pub(crate) async fn known_names(kind: NameKind, input: &str) -> Result<Vec<Strin
 }
 
 pub(crate) async fn not_found(kind: NameKind, input: &str, message: String) -> Error {
-    let Ok(candidates) = known_names(kind, input).await else {
-        return anyhow!(message);
-    };
-    anyhow!(not_found_message(kind, input, &candidates, message))
+    match known_names(kind, input).await {
+        Ok(candidates) => anyhow!(not_found_message(kind, input, &candidates, message)),
+        Err(error) => anyhow!(
+            "{message}\nThe {} names could not be read to suggest one: {error}",
+            kind.label()
+        ),
+    }
 }
 
 pub(crate) fn not_found_message(
@@ -565,7 +556,7 @@ mod tests {
 mod properties {
     use super::*;
     use crate::fuzz_config::fuzz_config;
-    use crate::utils::stats::fold;
+    use crate::utils::folding::fold;
     use proptest::prelude::*;
 
     proptest! {

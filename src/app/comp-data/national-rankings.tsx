@@ -57,7 +57,7 @@ function NationalRankingsScreenContent() {
     }),
   });
 
-  const [isOffline] = useIsOffline();
+  const { isOffline } = useIsOffline();
 
   useEffect(() => {
     const classes = getWeightClasses(genderOr(filters.gender, "Men"), filters.ageGroup);

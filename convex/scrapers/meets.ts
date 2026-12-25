@@ -1,19 +1,19 @@
 'use node';
 
-import { errorMessage } from '../lib/errors';
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
+
 import { itemAt } from '../lib/json';
 import { v } from 'convex/values';
 import { isoDateOf } from '../lib/dates';
-import { internalAction } from '../_generated/server';
+import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { fetchJson, withRetries } from './lib/http';
-import { listedMeetTitle, readAllWidgetPages, renamedMeetMessage, transformMeets, widgetPageUrl, type ScrapedMeet, type TransformedMeets } from './parse/meets';
+import { everyListedMeet } from './listedMeets';
+import { runScraper, storing } from './lib/sourceError';
+import { listedMeetTitle, renamedMeetMessage, transformMeets, type ScrapedMeet, type TransformedMeets } from './parse/meets';
 import { sourcesFailed, type SourceFailure } from '../lib/cronAlerts';
 import type { ZoneFormatters } from '../lib/meetData';
 import { meetStatusAt } from '../lib/meetStatus';
-
-export const fetchWidgetPage = (url: string): Promise<unknown> =>
-  withRetries(() => fetchJson(url, { timeoutMs: 30_000 }), { attempts: 3, delayMs: (attempt) => 2 ** attempt * 1000 });
 
 const LISTING = 'widget';
 
@@ -32,61 +32,64 @@ type SyncResult = Omit<TransformedMeets, 'meets'> & {
   inserted: string[];
   updated: number;
   unlisted: string[];
-  error?: string;
 };
+
+type SyncView = {
+  stored: ({ name: string; status: string; bySource: boolean } | null)[];
+  unlisted: { name: string; sourceId: string; startDate: string }[];
+};
+type StoredMeet = { wasInsert: boolean; wasChanged: boolean; storedAs?: string; retitledFrom?: string };
+
+const syncMeets = Effect.fnUntraced(function* (ctx: ActionCtx, dryRun: boolean) {
+  const result: SyncResult = { fetched: 0, meets: [], rejected: [], undated: [], unknownZone: [], skippedCompleted: [], inserted: [], updated: 0, unlisted: [] };
+  const listed = yield* Effect.result(everyListedMeet);
+  if (Result.isFailure(listed)) {
+    const error = listed.failure.message;
+    console.error(`meets: fetch failed: ${error}`);
+    return yield* Effect.fail(sourcesFailed('meets', [{ source: LISTING, error }]));
+  }
+  const rows = listed.success;
+  result.fetched = rows.length;
+  const today = isoDateOf(Date.now());
+  const { stored, unlisted } = yield* storing(
+    (): Promise<SyncView> => ctx.runQuery(internal.scrapers.queries.meetsForSync, { rows: rows.map((row) => ({ name: row.name, sourceId: row.id })), today }),
+  );
+  const statusOf = new Map<string, string>();
+  const picked = rows.filter((row, i) => {
+    const meet = stored[i];
+    if (meet) statusOf.set(row.name, meet.status);
+    return listedMeetTitle(row.name) || meet?.bySource === true;
+  });
+  Object.assign(result, transformMeets(picked));
+  for (const problem of result.rejected) console.error(`meets: not synced: ${problem}`);
+  if (result.undated.length) console.log(`meets: dates not set yet, not synced: ${result.undated.join('; ')}`);
+  for (const problem of result.unknownZone) console.warn(`meets: no time zone for ${problem}`);
+  const failed: SourceFailure[] = result.rejected.map((problem) => ({ source: LISTING, error: problem }));
+  for (const meet of unlisted) {
+    result.unlisted.push(meet.name);
+    failed.push({ source: `meet ${meet.name}`, error: unlistedMeetMessage(meet.sourceId, meet.startDate) });
+  }
+  if (!dryRun && result.meets.length > 0) {
+    const now = Date.now();
+    const formatters: ZoneFormatters = new Map();
+    const skipped = (m: ScrapedMeet) => statusOf.get(m.name) === 'completed' && meetStatusAt(m, now, formatters) === 'completed';
+    result.skippedCompleted = result.meets.filter(skipped).map((m) => m.name);
+    const toIngest = result.meets.filter((m) => !skipped(m));
+    const outcomes = yield* storing((): Promise<StoredMeet[]> => ctx.runMutation(internal.ingest.upsertMeets, { rows: toIngest }));
+    result.inserted = toIngest.filter((_, i) => itemAt(outcomes, i).wasInsert).map((m) => m.name);
+    toIngest.forEach((m, i) => {
+      const { wasInsert, storedAs, retitledFrom } = itemAt(outcomes, i);
+      if (wasInsert && storedAs) failed.push({ source: `meet ${m.name}`, error: renamedMeetMessage(m.name, storedAs) });
+      if (retitledFrom !== undefined) failed.push({ source: `meet ${storedAs ?? m.name}`, error: retitledMeetMessage(retitledFrom, m.name, storedAs ?? m.name) });
+    });
+    result.updated = outcomes.filter((o) => !o.wasInsert && o.wasChanged).length;
+    console.log(`meets: ${result.fetched} listed, ${toIngest.length} synced, ${result.inserted.length} new, ${result.updated} updated`);
+  }
+  if (failed.length && !dryRun) return yield* Effect.fail(sourcesFailed('meets', failed));
+  return result;
+});
 
 export const run = internalAction({
   args: { dryRun: v.optional(v.boolean()) },
-  handler: async (ctx, { dryRun }): Promise<SyncResult> => {
-    const result: SyncResult = { fetched: 0, meets: [], rejected: [], undated: [], unknownZone: [], skippedCompleted: [], inserted: [], updated: 0, unlisted: [] };
-    let rows;
-    try {
-      rows = await readAllWidgetPages((page) => fetchWidgetPage(widgetPageUrl('', page)));
-    } catch (error) {
-      result.error = errorMessage(error);
-      console.error(`meets: fetch failed: ${result.error}`);
-      throw sourcesFailed('meets', [{ source: LISTING, error: result.error }]);
-    }
-    result.fetched = rows.length;
-    const today = isoDateOf(Date.now());
-    const { stored, unlisted }: {
-      stored: ({ name: string; status: string; bySource: boolean } | null)[];
-      unlisted: { name: string; sourceId: string; startDate: string }[];
-    } = await ctx.runQuery(internal.scrapers.queries.meetsForSync, { rows: rows.map((row) => ({ name: row.name, sourceId: row.id })), today });
-    const statusOf = new Map<string, string>();
-    const picked = rows.filter((row, i) => {
-      const meet = stored[i];
-      if (meet) statusOf.set(row.name, meet.status);
-      return listedMeetTitle(row.name) || meet?.bySource === true;
-    });
-    Object.assign(result, transformMeets(picked));
-    for (const problem of result.rejected) console.error(`meets: not synced: ${problem}`);
-    if (result.undated.length) console.log(`meets: dates not set yet, not synced: ${result.undated.join('; ')}`);
-    for (const problem of result.unknownZone) console.warn(`meets: no time zone for ${problem}`);
-    const failed: SourceFailure[] = result.rejected.map((problem) => ({ source: LISTING, error: problem }));
-    for (const meet of unlisted) {
-      result.unlisted.push(meet.name);
-      failed.push({ source: `meet ${meet.name}`, error: unlistedMeetMessage(meet.sourceId, meet.startDate) });
-    }
-    if (!dryRun && result.meets.length > 0) {
-      const now = Date.now();
-      const formatters: ZoneFormatters = new Map();
-      const skipped = (m: ScrapedMeet) => statusOf.get(m.name) === 'completed' && meetStatusAt(m, now, formatters) === 'completed';
-      result.skippedCompleted = result.meets.filter(skipped).map((m) => m.name);
-      const toIngest = result.meets.filter((m) => !skipped(m));
-      const outcomes: { wasInsert: boolean; wasChanged: boolean; storedAs?: string; retitledFrom?: string }[] = await ctx.runMutation(internal.ingest.upsertMeets, {
-        rows: toIngest,
-      });
-      result.inserted = toIngest.filter((_, i) => itemAt(outcomes, i).wasInsert).map((m) => m.name);
-      toIngest.forEach((m, i) => {
-        const { wasInsert, storedAs, retitledFrom } = itemAt(outcomes, i);
-        if (wasInsert && storedAs) failed.push({ source: `meet ${m.name}`, error: renamedMeetMessage(m.name, storedAs) });
-        if (retitledFrom !== undefined) failed.push({ source: `meet ${storedAs ?? m.name}`, error: retitledMeetMessage(retitledFrom, m.name, storedAs ?? m.name) });
-      });
-      result.updated = outcomes.filter((o) => !o.wasInsert && o.wasChanged).length;
-      console.log(`meets: ${result.fetched} listed, ${toIngest.length} synced, ${result.inserted.length} new, ${result.updated} updated`);
-    }
-    if (failed.length && !dryRun) throw sourcesFailed('meets', failed);
-    return result;
-  },
+  handler: async (ctx, { dryRun }): Promise<SyncResult> => await runScraper(syncMeets(ctx, dryRun ?? false)),
 });

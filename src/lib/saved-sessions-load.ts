@@ -2,6 +2,7 @@ import { MeetName } from '@/data/types/meet';
 import { type ApiSavedSession, fetchSavedSessions } from '@/lib/api/saved-sessions-api';
 import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { devLog, devWarn } from '@/lib/logger';
+import { readOldFormat } from '@/lib/old-formats';
 import {
   adoptPreOutboxSessions,
   currentDeliverySeq,
@@ -186,10 +187,8 @@ async function mergeFetchedList(
   return deps.queue.run(async () => {
     if (!isCurrent()) return { adopted: 0, merged: false };
     const currentLocal = await deps.readStoredSessions(true);
-    const adopted = await adoptPreOutboxSessions(
-      userId,
-      serverSessions.length === 0,
-      currentLocal,
+    const adopted = await readOldFormat('savedSessionsBeforeTheOutbox', () =>
+      adoptPreOutboxSessions(userId, serverSessions.length === 0, currentLocal),
     );
     const outbox = await readOutbox(userId);
     if (refusedSince(userId, fetchStartedAt)) return { adopted, merged: false };

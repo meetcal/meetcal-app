@@ -1,6 +1,7 @@
 import { daysBetween } from '../../convex/lib/dates';
 import { halvesOf, MAX_RANKINGS_RANGES, RANKINGS_PAGE_ROWS, RANKINGS_UNSPLIT_DAYS, Sport80 } from '../../convex/scrapers/lib/sport80Api';
-import { TRANSIENT_RETRY } from '../../convex/scrapers/lib/transientFetch';
+import { TRANSIENT_RETRY } from '../../convex/scrapers/lib/http';
+import { runScraper } from '../../convex/scrapers/lib/sourceError';
 
 type Request = { start: string; end: string; rows: number; page: string | null };
 
@@ -16,6 +17,11 @@ function fakeSport80(answer: (request: Request) => Response) {
   });
   return requests;
 }
+
+type Asked = Parameters<Sport80['rankings']>;
+const connected = () => runScraper(Sport80.connect('USAW'));
+const read = (api: Sport80, ...asked: Asked) => runScraper(api.rankings(...asked));
+const rankings = async (...asked: Asked) => await read(await connected(), ...asked);
 
 const rowsFor = ({ start, end }: Request) => Response.json({ data: [{ lifter: `${start}..${end}` }], total: 1 });
 const failsOverAYear = (request: Request) =>
@@ -51,14 +57,14 @@ describe('halving a rankings date range', () => {
 describe('reading a class whose full range Sport80 cannot answer', () => {
   it('reads it in halves and joins their rows in date order', async () => {
     const requests = fakeSport80((request) => (request.start === '2020-01-01' && request.end === '2023-12-31' ? new Response('', { status: 502 }) : rowsFor(request)));
-    const rows = await (await Sport80.connect('USAW')).rankings(938, '2020-01-01', '2023-12-31');
+    const rows = await rankings(938, '2020-01-01', '2023-12-31');
     expect(rows).toEqual([{ lifter: '2020-01-01..2021-12-31' }, { lifter: '2022-01-01..2023-12-31' }]);
     expect(requests.filter((r) => r.start === '2020-01-01' && r.end === '2023-12-31').map((r) => r.rows)).toEqual([RANKINGS_PAGE_ROWS[0]]);
   });
 
   it('halves again until each part answers, reaching every day of a long range', async () => {
     fakeSport80(failsOverAYear);
-    const rows = await (await Sport80.connect('USAW')).rankings(938, '2011-01-01', '2026-11-12');
+    const rows = await rankings(938, '2011-01-01', '2026-11-12');
     const bounds = rows.flatMap((row) => String(row.lifter).split('..'));
     expect(bounds.at(0)).toBe('2011-01-01');
     expect(bounds.at(-1)).toBe('2026-11-12');
@@ -69,13 +75,13 @@ describe('reading a class whose full range Sport80 cannot answer', () => {
 
   it('tries smaller pages on a range of a year or less, then fails naming the status', async () => {
     const requests = fakeSport80(() => new Response('', { status: 502 }));
-    await expect((await Sport80.connect('USAW')).rankings(938, '2026-01-01', '2026-06-30')).rejects.toThrow('2026-01-01 to 2026-06-30: POST /api/categories/all/rankings/table/data failed with 502');
+    await expect(rankings(938, '2026-01-01', '2026-06-30')).rejects.toThrow('2026-01-01 to 2026-06-30: POST /api/categories/all/rankings/table/data failed with 502');
     expect(requests.map((r) => r.rows)).toEqual([...RANKINGS_PAGE_ROWS]);
   });
 
   it('does not split on an error that is not the server failing', async () => {
     const requests = fakeSport80(() => new Response('', { status: 403 }));
-    await expect((await Sport80.connect('USAW')).rankings(938, '2020-01-01', '2023-12-31')).rejects.toThrow('failed with 403');
+    await expect(rankings(938, '2020-01-01', '2023-12-31')).rejects.toThrow('failed with 403');
     expect(requests).toHaveLength(1);
   });
 });
@@ -83,7 +89,7 @@ describe('reading a class whose full range Sport80 cannot answer', () => {
 describe('the bounds on one class read', () => {
   it(`asks at most ${MAX_RANKINGS_RANGES} ranges, then fails naming the first it did not read`, async () => {
     const requests = fakeSport80(failsOverAYear);
-    await expect((await Sport80.connect('USAW')).rankings(938, '1900-01-01', '2026-11-12')).rejects.toThrow(`still not read after ${MAX_RANKINGS_RANGES} ranges were asked`);
+    await expect(rankings(938, '1900-01-01', '2026-11-12')).rejects.toThrow(`still not read after ${MAX_RANKINGS_RANGES} ranges were asked`);
     expect(requests).toHaveLength(MAX_RANKINGS_RANGES);
   });
 
@@ -94,9 +100,9 @@ describe('the bounds on one class read', () => {
       now += 1;
       return failsOverAYear(request);
     });
-    const api = await Sport80.connect('USAW');
+    const api = await connected();
     now = 0;
-    await expect(api.rankings(938, '1900-01-01', '2026-11-12', { deadline: 2 })).rejects.toThrow('1900-01-01 to 1931-09-20: not read in time, with 2 more range(s) after it');
+    await expect(read(api, 938, '1900-01-01', '2026-11-12', { deadline: 2 })).rejects.toThrow('1900-01-01 to 1931-09-20: not read in time, with 2 more range(s) after it');
     expect(requests).toHaveLength(2);
   });
 });
@@ -110,20 +116,20 @@ describe('a range whose rows shift between pages', () => {
 
   it('is read as it comes on a night, as before', async () => {
     fakeSport80(shiftedOverAWeek);
-    const rows = await (await Sport80.connect('USAW')).rankings(938, '2026-09-01', '2026-11-12');
+    const rows = await rankings(938, '2026-09-01', '2026-11-12');
     expect(rows).toEqual([{ lifter: 'first' }, { lifter: 'tied' }, { lifter: 'tied' }]);
   });
 
   it('is read again in halves by the backfill, as a lifter tied at the page break may be missing from it', async () => {
     fakeSport80(shiftedOverAWeek);
-    const rows = await (await Sport80.connect('USAW')).rankings(938, '2026-09-01', '2026-11-12', { wholeTables: true });
+    const rows = await rankings(938, '2026-09-01', '2026-11-12', { wholeTables: true });
     expect(rows.length).toBeGreaterThan(1);
     expect(rows.every((row) => String(row.lifter).includes('..'))).toBe(true);
   });
 
   it('fails the backfill’s read at once, without splitting, when the table reports no row count', async () => {
     const requests = fakeSport80(() => Response.json({ data: [{ lifter: 'only' }] }));
-    await expect((await Sport80.connect('USAW')).rankings(938, '2026-09-01', '2026-11-12', { wholeTables: true })).rejects.toThrow(
+    await expect(rankings(938, '2026-09-01', '2026-11-12', { wholeTables: true })).rejects.toThrow(
       '2026-09-01 to 2026-11-12: the table reports no row count',
     );
     expect(requests).toHaveLength(1);
@@ -135,7 +141,7 @@ describe('a range whose rows shift between pages', () => {
         ? Response.json({ data: [{ lifter: 'tied' }] })
         : Response.json({ data: [{ lifter: 'first' }, { lifter: 'tied' }], total: 3, next_page_url: 'https://api.test/x?page=2' }),
     );
-    await expect((await Sport80.connect('USAW')).rankings(938, '2026-11-12', '2026-11-12', { wholeTables: true })).rejects.toThrow(
+    await expect(rankings(938, '2026-11-12', '2026-11-12', { wholeTables: true })).rejects.toThrow(
       '2026-11-12 to 2026-11-12: a row came back on two pages (their order shifted)',
     );
   });
@@ -167,14 +173,27 @@ describe('a connection Sport80 drops part way through an answer', () => {
       dropped = true;
       return droppedMidBody();
     });
-    const rows = await (await Sport80.connect('USAW')).rankings(767, '1963-06-09', '2026-11-12', { retryDroppedConnections: true });
+    const rows = await rankings(767, '1963-06-09', '2026-11-12', { retryDroppedConnections: true });
     expect(rows).toEqual([{ lifter: '1963-06-09..2026-11-12' }]);
     expect(requests).toHaveLength(2);
   });
 
+  it('asks a later page again too, and joins it to the first', async () => {
+    let dropped = false;
+    const requests = fakeSport80((request) => {
+      if (request.page === null) return Response.json({ data: [{ lifter: 'first' }], total: 2, next_page_url: 'https://api.test/api/categories/all/rankings/table/data?page=2' });
+      if (dropped) return Response.json({ data: [{ lifter: 'second' }] });
+      dropped = true;
+      return droppedMidBody();
+    });
+    const rows = await rankings(767, '2026-01-01', '2026-11-12', { retryDroppedConnections: true });
+    expect(rows).toEqual([{ lifter: 'first' }, { lifter: 'second' }]);
+    expect(requests.map(({ page }) => page)).toEqual([null, '2', '2']);
+  });
+
   it('reads in halves a long range whose connection keeps dropping, as it would one Sport80 answers with a 5xx', async () => {
     const requests = fakeSport80((request) => (request.start === '1963-06-09' && request.end === '2026-11-12' ? droppedMidBody() : rowsFor(request)));
-    const rows = await (await Sport80.connect('USAW')).rankings(767, '1963-06-09', '2026-11-12', { retryDroppedConnections: true });
+    const rows = await rankings(767, '1963-06-09', '2026-11-12', { retryDroppedConnections: true });
     expect(rows).toEqual([{ lifter: '1963-06-09..1995-02-24' }, { lifter: '1995-02-25..2026-11-12' }]);
     expect(askedFor(requests, '1963-06-09', '2026-11-12')).toBe(TRANSIENT_RETRY.attempts);
   });
@@ -188,13 +207,13 @@ describe('a connection Sport80 drops part way through an answer', () => {
       droppedOnce = true;
       return droppedMidBody();
     });
-    const rows = await (await Sport80.connect('USAW')).rankings(767, '1963-06-09', '2026-11-12', { retryDroppedConnections: true });
+    const rows = await rankings(767, '1963-06-09', '2026-11-12', { retryDroppedConnections: true });
     expect(rows).toEqual([{ lifter: '1963-06-09..1995-02-24' }, { lifter: '1995-02-25..2026-11-12' }]);
   });
 
   it('fails the class naming the range, the tries and the socket error when even a year keeps dropping', async () => {
     const requests = fakeSport80(() => droppedMidBody());
-    await expect((await Sport80.connect('USAW')).rankings(767, '2026-01-01', '2026-11-12', { retryDroppedConnections: true })).rejects.toThrow(
+    await expect(rankings(767, '2026-01-01', '2026-11-12', { retryDroppedConnections: true })).rejects.toThrow(
       `2026-01-01 to 2026-11-12: POST /api/categories/all/rankings/table/data failed after ${TRANSIENT_RETRY.attempts} attempt(s): terminated (UND_ERR_SOCKET: other side closed)`,
     );
     expect(requests).toHaveLength(TRANSIENT_RETRY.attempts);
@@ -207,15 +226,32 @@ describe('a connection Sport80 drops part way through an answer', () => {
       now = 10;
       return droppedMidBody();
     });
-    const api = await Sport80.connect('USAW');
+    const api = await connected();
     now = 0;
-    await expect(api.rankings(767, '2026-01-01', '2026-11-12', { deadline: 10, retryDroppedConnections: true })).rejects.toThrow('terminated');
+    await expect(read(api, 767, '2026-01-01', '2026-11-12', { deadline: 10, retryDroppedConnections: true })).rejects.toThrow('terminated');
     expect(requests).toHaveLength(1);
   });
 
   it('fails a nightly read at once, as before', async () => {
     const requests = fakeSport80(() => droppedMidBody());
-    await expect((await Sport80.connect('USAW')).rankings(767, '1963-06-09', '2026-11-12')).rejects.toThrow('1963-06-09 to 2026-11-12: terminated');
+    await expect(rankings(767, '1963-06-09', '2026-11-12')).rejects.toThrow('1963-06-09 to 2026-11-12: terminated');
     expect(requests).toHaveLength(1);
+  });
+});
+
+describe('connecting to Sport80', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('asks for the rankings page again after a dropped connection and a server error', async () => {
+    const answers = jest
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new TypeError('fetch failed', { cause: Object.assign(new Error('reset'), { code: 'ECONNRESET' }) }))
+      .mockResolvedValueOnce(new Response('', { status: 503 }))
+      .mockResolvedValueOnce(new Response('window.env = {"SERVICES_API_PUBLIC_KEY":"k","RANKINGS_DOMAIN_URL":"https://api.test"};'));
+    const connecting = connected();
+    await jest.runAllTimersAsync();
+    await expect(connecting).resolves.toBeInstanceOf(Sport80);
+    expect(answers).toHaveBeenCalledTimes(TRANSIENT_RETRY.attempts);
   });
 });

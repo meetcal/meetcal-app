@@ -3,7 +3,7 @@
 import * as Effect from 'effect/Effect';
 import { v } from 'convex/values';
 import { internalAction, type ActionCtx } from '../_generated/server';
-import { fetchBytes, fetchText, requested } from './lib/http';
+import { fetchBytes, fetchText, requested, LARGE_FILE_TIMEOUT_MS } from './lib/http';
 import { pdfLines } from './lib/pdf';
 import type { SyncOptions } from './lib/prune';
 import { syncRecordType, type RecordSyncResult } from './lib/recordSync';
@@ -21,7 +21,7 @@ const syncUsawRecords = Effect.fnUntraced(function* (ctx: ActionCtx, { dryRun, a
   const page = yield* requested(() => fetchText(PAGE_URL));
   const pdfUrl = yield* parsing(() => findRecordsPdfUrl(page, PAGE_URL));
   if (!pdfUrl) return yield* new SourceUnreadable({ message: 'records: no current American Records PDF on the page' });
-  const bytes = yield* requested(() => fetchBytes(pdfUrl, 120_000));
+  const bytes = yield* requested(() => fetchBytes(pdfUrl, { timeoutMs: LARGE_FILE_TIMEOUT_MS }));
   const lines = yield* decoding(() => pdfLines(bytes));
   const { records, unknownAgeGroups } = yield* parsing(() => parseRecordsReport(lines));
   const failures = unknownAgeGroups.map(unknownAgeFailure);

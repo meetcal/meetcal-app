@@ -5,6 +5,7 @@ import ClubFilterModal from "@/components/ui/filters/ClubFilterModal";
 import { STARRED_CLUBS_FILTER } from "@/lib/start-list-utils";
 import type { LiftResult } from "@/data/types/athletes";
 import { itemAt } from "@/test-support/checked-access";
+import { renderTree } from "@/test-support/render";
 
 void [Modal, Platform, Pressable, StyleSheet, Text, TextInput, View];
 
@@ -24,11 +25,6 @@ jest.mock("@shopify/flash-list", () => ({
   },
 }));
 
-jest.mock("react-native-safe-area-context", () => ({
-  SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
-
 function makeAthletes(clubCount: number): LiftResult[] {
   return Array.from({ length: clubCount }, (_, i) => ({
     memberId: String(i),
@@ -38,22 +34,18 @@ function makeAthletes(clubCount: number): LiftResult[] {
 }
 
 function renderModal(props: Partial<React.ComponentProps<typeof ClubFilterModal>> = {}) {
-  let tree!: ReturnType<typeof create>;
-  act(() => {
-    tree = create(
-      <ClubFilterModal
-        visible
-        onClose={jest.fn()}
-        athletes={makeAthletes(500)}
-        starredClubs={[]}
-        onToggleStarredClub={jest.fn()}
-        selectedClub=""
-        onSelectClub={jest.fn()}
-        {...props}
-      />,
-    );
-  });
-  return tree;
+  return renderTree(
+    <ClubFilterModal
+      visible
+      onClose={jest.fn()}
+      athletes={makeAthletes(500)}
+      starredClubs={[]}
+      onToggleStarredClub={jest.fn()}
+      selectedClub=""
+      onSelectClub={jest.fn()}
+      {...props}
+    />,
+  );
 }
 
 function renderToJson(node: React.ReactNode): string {

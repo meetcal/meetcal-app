@@ -1,8 +1,11 @@
 import React from "react";
 import { type ModalProps, Platform, View } from "react-native";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, type ReactTestRenderer } from "react-test-renderer";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { AppModal } from "@/components/ui/AppModal";
+import { renderTree } from "@/test-support/render";
+
+jest.mock("react-native-safe-area-context", () => jest.requireActual("react-native-safe-area-context"));
 
 const WINDOW_INSETS = { top: 0, bottom: 21, left: 0, right: 84 };
 const realPlatform = Platform.OS;
@@ -12,17 +15,13 @@ afterEach(() => {
 });
 
 function open(presentationStyle?: ModalProps["presentationStyle"]) {
-  let tree!: ReactTestRenderer;
-  act(() => {
-    tree = create(
-      <SafeAreaInsetsContext.Provider value={WINDOW_INSETS}>
-        <AppModal visible presentationStyle={presentationStyle}>
-          {(screenInsets) => <View testID="content" style={screenInsets} />}
-        </AppModal>
-      </SafeAreaInsetsContext.Provider>,
-    );
-  });
-  return tree;
+  return renderTree(
+    <SafeAreaInsetsContext.Provider value={WINDOW_INSETS}>
+      <AppModal visible presentationStyle={presentationStyle}>
+        {(screenInsets) => <View testID="content" style={screenInsets} />}
+      </AppModal>
+    </SafeAreaInsetsContext.Provider>,
+  );
 }
 
 const contentInsets = (tree: ReactTestRenderer) =>

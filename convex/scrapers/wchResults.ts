@@ -1,18 +1,24 @@
 'use node';
 
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
 import type { FileFormat } from './lib/fileFormat';
-import { v } from 'convex/values';
+import type { FunctionReturnType } from 'convex/server';
+import { type ObjectType, v } from 'convex/values';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { errorMessage } from '../lib/errors';
+import { chunks } from '../lib/concurrency';
+import { computing } from '../lib/effects';
 import { sourcesFailed, type SourceFailure } from '../lib/cronAlerts';
 import { NOT_REACHED, runBudget, type RunBudget } from './lib/budget';
-import { fetchText } from './lib/http';
+import { fetchText, requested } from './lib/http';
+import { decoding, parsing, runScraper, storing } from './lib/sourceError';
 import { downloadWchFile, workbookHash } from './lib/wchDownload';
 import { pdfRunLines } from './lib/pdf';
 import { readLegacyWorkbook } from './lib/wchLegacyWorkbook';
 import { readWorkbook } from './lib/xlsxRead';
-import { readWchBook, readWchWorkbook, type ParsedFile } from './parse/wchBooks';
+import type { OwlcmsResults } from './parse/owlcms';
+import { readWchBook, readWchWorkbook } from './parse/wchBooks';
 import { isDue, matchSample, matchWindow, meetIdentity, meetTitle, storedResults, type LedgerEntry } from './parse/wchResults';
 import { listFiles, type ResultFile } from './wchListings';
 import { WCH_SOURCES, type WchSource } from '../lib/wch';
@@ -38,218 +44,203 @@ type Settled = {
   error?: string;
 };
 
+type ParsedFile = { file: ResultFile; contentHash: string; parsed: OwlcmsResults };
+
 type SyncOutcome = { files: number; stored: number; failures: SourceFailure[]; notReached: number };
 
-async function listedFiles(budget: RunBudget, sources: readonly WchSource[], failures: SourceFailure[]): Promise<ResultFile[]> {
+const pageText = (url: string) => requested((signal) => fetchText(url, { signal }));
+
+const listedFiles = Effect.fnUntraced(function* (budget: RunBudget, sources: readonly WchSource[], failures: SourceFailure[]) {
   const byUrl = new Map<string, ResultFile>();
   for (const source of sources) {
-    try {
-      for (const file of await budget.orStop(listFiles(source, (url) => fetchText(url)), READ_DEADLINE_SHARE)) if (!byUrl.has(file.url)) byUrl.set(file.url, file);
-    } catch (error) {
-      failures.push({ source: `listing ${source}`, error: errorMessage(error) });
-    }
+    const listed = yield* Effect.result(budget.beforeHardStop(listFiles(source, pageText), READ_DEADLINE_SHARE));
+    if (Result.isFailure(listed)) failures.push({ source: `listing ${source}`, error: listed.failure.message });
+    else for (const file of listed.success) if (!byUrl.has(file.url)) byUrl.set(file.url, file);
   }
   return [...byUrl.values()];
-}
+});
 
-async function ledgerOf(ctx: ActionCtx, urls: readonly string[]): Promise<Map<string, LedgerEntry>> {
+const ledgerOf = Effect.fnUntraced(function* (ctx: ActionCtx, urls: readonly string[]) {
   const ledger = new Map<string, LedgerEntry>();
-  for (let i = 0; i < urls.length; i += LEDGER_BATCH) {
-    const entries = await ctx.runQuery(internal.ingest.wchResultFiles, { urls: urls.slice(i, i + LEDGER_BATCH) });
+  for (const batch of chunks(urls, LEDGER_BATCH)) {
+    const entries = yield* storing((): Promise<(LedgerEntry & { url: string })[]> => ctx.runQuery(internal.ingest.wchResultFiles, { urls: batch }));
     for (const { url, ...entry } of entries) ledger.set(url, entry);
   }
   return ledger;
-}
+});
 
-async function parsedFiles(budget: RunBudget, file: ResultFile, format: FileFormat, bytes: Uint8Array, contentHash: string): Promise<ParsedFile[]> {
+const parsedFile = Effect.fnUntraced(function* (budget: RunBudget, file: ResultFile, format: FileFormat, bytes: Uint8Array, contentHash: string) {
   if (format === 'pdf') {
-    const pages = await budget.orStop(pdfRunLines(bytes.slice(), { asDisplayed: true, includeY: true }), READ_DEADLINE_SHARE);
-    return readWchBook(file, contentHash, pages);
+    const pages = yield* budget.beforeHardStop(decoding(() => pdfRunLines(bytes.slice(), { asDisplayed: true, includeY: true })), READ_DEADLINE_SHARE);
+    const book: ParsedFile = { file, contentHash, parsed: yield* parsing(() => readWchBook(file, pages)) };
+    return book;
   }
-  const sheets = format === 'xls' ? readLegacyWorkbook(bytes) : readWorkbook(bytes);
-  return readWchWorkbook(file, workbookHash(file.url, sheets, contentHash), sheets);
-}
+  return yield* parsing((): ParsedFile => {
+    const sheets = format === 'xls' ? readLegacyWorkbook(bytes) : readWorkbook(bytes);
+    return { file, contentHash: workbookHash(file.url, sheets, contentHash), parsed: readWchWorkbook(file, sheets) };
+  });
+});
 
 type WritePolicy = { allowShrink: boolean; preserve: boolean };
+type FileOutcome = { stored: boolean; failure?: SourceFailure };
 
-async function settle(ctx: ActionCtx, file: Settled, policy: WritePolicy): Promise<{ deleted: number; status: Settled['status'] }> {
-  return await ctx.runMutation(internal.ingest.settleWchResultFile, { file, ...policy });
-}
+const NOT_STORED: FileOutcome = { stored: false };
+
+const settle = (ctx: ActionCtx, file: Settled, policy: WritePolicy) =>
+  storing((): Promise<{ deleted: number; status: Settled['status'] }> => ctx.runMutation(internal.ingest.settleWchResultFile, { file, ...policy }));
 
 const emptyFile = (file: ResultFile) => ({ url: file.url, source: file.source, eventId: null, meet: null, date: file.date, contentHash: null, results: [] });
 
-async function syncFile(ctx: ActionCtx, budget: RunBudget, file: ResultFile, policy: WritePolicy, selected?: Set<string>): Promise<{ stored: boolean; failure?: SourceFailure }> {
-  const failed = async (error: string) => {
-    if (selected && !selected.has(file.url)) return { stored: false, failure: { source: file.url, error } };
-    const { status } = await settle(ctx, { ...emptyFile(file), status: 'failed', error }, policy);
-    return { stored: false, failure: { source: file.url, error: status === 'unreadable' ? `${error} (given up on after repeated failures)` : error } };
-  };
-  const unavailable = async (error: string) => {
-    if (selected && !selected.has(file.url)) return { stored: false, failure: { source: file.url, error } };
-    await settle(ctx, { ...emptyFile(file), status: 'unreadable', error }, policy);
-    return { stored: false };
-  };
-  if (/\b(?:IWF\b.*(?:world|mondia)|world masters championships|pan[ -]?american (?:masters )?championships)/i.test(file.title) || new URL(file.url).hostname === 'iwf.sport') {
-    return await unavailable('international results book without a separate Canadian field');
-  }
-  let document: Awaited<ReturnType<typeof downloadWchFile>>;
-  try {
-    document = await budget.orStop(downloadWchFile(file.url), READ_DEADLINE_SHARE);
-  } catch (error) {
-    return await failed(`not downloaded: ${errorMessage(error)}`);
-  }
-  if ('unavailable' in document) return await unavailable(document.unavailable);
-  const { bytes, format, contentHash } = document;
-  if (file.expectedHash && (format !== file.format || contentHash !== file.expectedHash)) return { stored: false, failure: { source: file.url, error: 'archived Canadian result document has changed' } };
-  let parts: ParsedFile[];
-  try {
-    parts = await parsedFiles(budget, file, format, bytes, contentHash);
-  } catch (error) {
-    return await failed(`not read as ${format}: ${errorMessage(error)}`);
-  }
-  if (selected) {
-    for (const url of selected) {
-      if (!parts.some((part) => part.file.url === url)) return { stored: false, failure: { source: url, error: 'requested part not found in this edition' } };
-    }
-    if (!selected.has(file.url) || policy.allowShrink) parts = parts.filter((part) => selected.has(part.file.url));
-  }
-  let stored = false;
-  for (const part of parts.reverse()) {
-    const outcome = await syncPart(ctx, budget, part, policy);
-    if (outcome.failure) return outcome;
-    stored ||= outcome.stored;
-  }
-  return { stored };
-}
+const INTERNATIONAL_BOOK = /\b(?:IWF\b.*(?:world|mondia)|world masters championships|pan[ -]?american (?:masters )?championships)/i;
+const isInternational = (file: ResultFile) => INTERNATIONAL_BOOK.test(file.title) || new URL(file.url).hostname === 'iwf.sport';
 
-async function syncPart(ctx: ActionCtx, budget: RunBudget, { file, contentHash, parsed }: ParsedFile, policy: WritePolicy): Promise<{ stored: boolean; failure?: SourceFailure }> {
-  const draft = storedResults(parsed.results, { eventId: '', meet: '', date: '' });
+const syncFile = Effect.fnUntraced(function* (ctx: ActionCtx, budget: RunBudget, file: ResultFile, policy: WritePolicy) {
+  const failed = (error: string) =>
+    settle(ctx, { ...emptyFile(file), status: 'failed', error }, policy).pipe(
+      Effect.map(({ status }): FileOutcome => ({ stored: false, failure: { source: file.url, error: status === 'unreadable' ? `${error} (given up on after repeated failures)` : error } })),
+    );
+  const unavailable = (error: string) => settle(ctx, { ...emptyFile(file), status: 'unreadable', error }, policy).pipe(Effect.as(NOT_STORED));
+  if (yield* parsing(() => isInternational(file))) return yield* unavailable('international results book without a separate Canadian field');
+  const download = yield* Effect.result(budget.beforeHardStop(downloadWchFile(file.url), READ_DEADLINE_SHARE));
+  if (Result.isFailure(download)) return yield* failed(`not downloaded: ${download.failure.message}`);
+  if ('unavailable' in download.success) return yield* unavailable(download.success.unavailable);
+  const { bytes, format, contentHash } = download.success;
+  const original = yield* storing((): Promise<string | null> => ctx.runQuery(internal.ingest.finalWchFileWithHash, { contentHash }));
+  if (original !== null) {
+    yield* settle(ctx, { ...emptyFile(file), contentHash, status: 'mirror', error: `same file as ${original}` }, policy);
+    return NOT_STORED;
+  }
+  const part = yield* Effect.result(parsedFile(budget, file, format, bytes, contentHash));
+  if (Result.isFailure(part)) return yield* failed(`not read as ${format}: ${part.failure.message}`);
+  return yield* syncPart(ctx, budget, part.success, policy);
+});
+
+type FileContext = FunctionReturnType<typeof internal.ingest.wchFileContext>;
+
+const syncPart = Effect.fnUntraced(function* (ctx: ActionCtx, budget: RunBudget, { file, contentHash, parsed }: ParsedFile, policy: WritePolicy) {
+  const draft = yield* parsing(() => storedResults(parsed.results, { eventId: '', meet: '', date: '' }));
   if (draft.length === 0) {
-    await settle(ctx, { ...emptyFile(file), contentHash, status: 'empty' }, policy);
-    return { stored: false };
+    yield* settle(ctx, { ...emptyFile(file), contentHash, status: 'empty' }, policy);
+    return NOT_STORED;
   }
-  const identity = meetIdentity(file, parsed, contentHash);
-  const context = await ctx.runQuery(internal.ingest.wchFileContext, {
-    preserve: policy.preserve,
-    url: file.url,
-    source: file.source,
-    contentHash,
-    identity: identity === null ? null : { eventId: identity.eventId, meet: identity.title, date: identity.date },
-    results: draft.map((row) => ({ name: row.name, age: row.age })),
-    sample: matchSample(draft),
-    window: matchWindow(identity, meetTitle(file.title)),
+  const asked = yield* parsing(() => {
+    const identity = meetIdentity(file, parsed, contentHash);
+    return {
+      preserve: policy.preserve,
+      url: file.url,
+      source: file.source,
+      contentHash,
+      identity: identity === null ? null : { eventId: identity.eventId, meet: identity.title, date: identity.date },
+      results: draft.map((row) => ({ name: row.name, age: row.age })),
+      sample: matchSample(draft),
+      window: matchWindow(identity, meetTitle(file.title)),
+    };
   });
-  if (context.refusal !== null && !policy.allowShrink) return { stored: false, failure: { source: file.url, error: context.refusal } };
+  const context = yield* storing((): Promise<FileContext> => ctx.runQuery(internal.ingest.wchFileContext, asked));
+  if (context.refusal !== null && !policy.allowShrink) {
+    const refused: FileOutcome = { stored: false, failure: { source: file.url, error: context.refusal } };
+    return refused;
+  }
   if (context.mirrorOf !== null) {
-    await settle(ctx, { ...emptyFile(file), contentHash, status: 'mirror', error: `same file as ${context.mirrorOf}` }, policy);
-    return { stored: false };
+    yield* settle(ctx, { ...emptyFile(file), contentHash, status: 'mirror', error: `same file as ${context.mirrorOf}` }, policy);
+    return NOT_STORED;
   }
-  const event = context.event;
-  if (event === null) {
+  if (context.event === null) {
     const error = 'neither the file nor its listing dates the meet, and no stored meet holds its lifters';
-    await settle(ctx, { ...emptyFile(file), contentHash, status: 'unreadable', error }, policy);
-    return { stored: false };
+    yield* settle(ctx, { ...emptyFile(file), contentHash, status: 'unreadable', error }, policy);
+    return NOT_STORED;
   }
-  const { eventId, meet, date } = event;
-  const snatchRanks = draft.map((row) => row.snatchRank ?? null);
-  const rows = draft.map(({ snatchRank: _rank, ...row }) => ({ ...row, eventId, meet, date }));
-  budget.writeOnlyBeforeTheHardStop();
+  const { eventId, meet, date } = context.event;
+  const rows = draft.map((row) => ({ ...row, eventId, meet, date }));
   const results = rows.map((row) => ({ name: row.name, age: row.age }));
   const entry = { url: file.url, source: file.source, status: 'stored' as const, eventId, meet, date, contentHash, results };
-  const batch = { file: entry, rows, snatchRanks, ...policy };
-  try {
-    await ctx.runMutation(internal.ingest.settleWchResultFile, batch);
-  } catch (error) {
-    if (!MUTATION_TIMEOUT.test(errorMessage(error))) throw error;
-    budget.writeOnlyBeforeTheHardStop();
-    await ctx.runMutation(internal.ingest.settleWchResultFile, batch);
-  }
-  return { stored: true };
-}
+  const write = computing(() => budget.writeOnlyBeforeTheHardStop()).pipe(
+    Effect.andThen(storing((): Promise<unknown> => ctx.runMutation(internal.ingest.settleWchResultFile, { file: entry, rows, ...policy }))),
+  );
+  yield* write.pipe(Effect.catchIf((error) => MUTATION_TIMEOUT.test(error.message), () => write));
+  const stored: FileOutcome = { stored: true };
+  return stored;
+});
 
 const newestFirst = (a: ResultFile, b: ResultFile) => (b.date ?? '').localeCompare(a.date ?? '');
 
 type SyncOptions = { sources: readonly WchSource[]; only?: readonly string[]; allowShrink: boolean; checkedSince?: number };
 
-function requestedFiles(listed: ResultFile[], only: readonly string[] | undefined, failures: SourceFailure[]): Map<string, Set<string>> | undefined {
-  if (!only) return undefined;
+function reportUnavailable(listed: ResultFile[], only: readonly string[], ledger: Map<string, LedgerEntry>, failures: SourceFailure[]) {
   const urls = new Set(listed.map((file) => file.url));
-  const requested = new Map<string, Set<string>>();
-  for (const url of only) {
-    const parent = urls.has(url) ? url : url.replace(/#(?:sheet|page)=[1-9]\d*$/, '');
-    if (!urls.has(parent)) {
-      failures.push({ source: url, error: 'asked for, but no listing read links it' });
-      continue;
-    }
-    const parts = requested.get(parent) ?? new Set<string>();
-    parts.add(url);
-    requested.set(parent, parts);
+  for (const source of new Set(only)) {
+    if (!urls.has(source)) failures.push({ source, error: 'asked for, but no listing read links it' });
+    else if (ledger.get(source)?.final) failures.push({ source, error: 'asked for, but its stored results are final' });
   }
-  return requested;
 }
 
-async function syncFiles(ctx: ActionCtx, { sources, only, allowShrink, checkedSince }: SyncOptions): Promise<SyncOutcome> {
+const syncFiles = Effect.fnUntraced(function* (ctx: ActionCtx, { sources, only, allowShrink, checkedSince }: SyncOptions) {
   const budget = runBudget();
   const failures: SourceFailure[] = [];
-  const listed = await listedFiles(budget, sources, failures);
-  const requested = requestedFiles(listed, only, failures);
-  const ledger = requested ? null : await ledgerOf(ctx, listed.map((file) => file.url));
+  const listed = yield* listedFiles(budget, sources, failures);
+  const ledger = yield* ledgerOf(ctx, listed.map((file) => file.url));
+  if (only) reportUnavailable(listed, only, ledger, failures);
   const now = Date.now();
-  const due = listed.filter((file) => (requested ? requested.has(file.url) : isDue(ledger?.get(file.url), now, checkedSince))).sort(newestFirst);
+  const readable = (file: ResultFile) => (only ? only.includes(file.url) && !ledger.get(file.url)?.final : isDue(ledger.get(file.url), now, checkedSince));
+  const due = listed.filter(readable).sort(newestFirst);
   let stored = 0;
   let notReached = 0;
   for (const file of due) {
-    const selected = requested?.get(file.url);
     if (budget.spent(READ_SHARE)) {
-      for (const source of selected ?? [file.url]) {
-        failures.push({ source, error: NOT_REACHED, notReached: true });
-        notReached += 1;
-      }
+      failures.push({ source: file.url, error: NOT_REACHED, notReached: true });
+      notReached += 1;
       continue;
     }
-    try {
-      const outcome = await syncFile(ctx, budget, file, { allowShrink, preserve: checkedSince !== undefined }, selected);
-      if (outcome.stored) stored += 1;
-      if (outcome.failure) failures.push(outcome.failure);
-    } catch (error) {
-      failures.push({ source: file.url, error: errorMessage(error) });
-    }
+    const synced = yield* Effect.result(syncFile(ctx, budget, file, { allowShrink, preserve: checkedSince !== undefined }));
+    const outcome: FileOutcome = Result.isSuccess(synced) ? synced.success : { stored: false, failure: { source: file.url, error: synced.failure.message } };
+    if (outcome.stored) stored += 1;
+    if (outcome.failure) failures.push(outcome.failure);
   }
   console.log(`wch-results: ${listed.length} files listed, ${due.length} due, ${stored} stored, ${notReached} not reached, ${failures.length - notReached} problem(s)`);
-  return { files: due.length, stored, failures, notReached };
-}
+  const outcome: SyncOutcome = { files: due.length, stored, failures, notReached };
+  return outcome;
+});
+
+type RunAnswer = { files: number; stored: number };
+
+const syncResults = Effect.fnUntraced(function* (ctx: ActionCtx, options: SyncOptions) {
+  const { files, stored, failures } = yield* syncFiles(ctx, options);
+  if (failures.length) return yield* Effect.fail(sourcesFailed(`wch-results: ${failures.length} problem(s), ${stored} of ${files} file(s) stored`, failures));
+  const answer: RunAnswer = { files, stored };
+  return answer;
+});
 
 export const run = internalAction({
   args: { sources: v.optional(v.array(wchSource)), only: v.optional(v.array(v.string())), allowShrink: v.optional(v.boolean()) },
-  handler: async (ctx, { sources = WCH_SOURCES, only, allowShrink }): Promise<{ files: number; stored: number }> => {
-    const { files, stored, failures } = await syncFiles(ctx, { sources, only, allowShrink: allowShrink ?? false });
-    if (failures.length) throw sourcesFailed(`wch-results: ${failures.length} problem(s), ${stored} of ${files} file(s) stored`, failures);
-    return { files, stored };
-  },
+  handler: async (ctx, { sources = WCH_SOURCES, only, allowShrink }): Promise<RunAnswer> => await runScraper(syncResults(ctx, { sources, only, allowShrink: allowShrink ?? false })),
+});
+
+const backfillArgs = {
+  sources: v.optional(v.array(wchSource)),
+  startedAt: v.optional(v.number()),
+  link: v.optional(v.number()),
+  stored: v.optional(v.number()),
+  problems: v.optional(v.number()),
+};
+
+const backfillSource = Effect.fnUntraced(function* (ctx: ActionCtx, args: ObjectType<typeof backfillArgs>) {
+  const [source, ...later] = args.sources ?? WCH_SOURCES;
+  if (source === undefined) return;
+  const link = args.link ?? 1;
+  const startedAt = args.startedAt ?? Date.now();
+  const { stored, failures, notReached } = yield* syncFiles(ctx, { sources: [source], allowShrink: false, checkedSince: startedAt });
+  const problems = (args.problems ?? 0) + failures.length - notReached;
+  for (const failure of failures.filter((f) => !f.notReached)) console.error(`wch-results backfill: ${failure.source}: ${failure.error}`);
+  const total = (args.stored ?? 0) + stored;
+  const remaining = notReached > 0 ? [source, ...later] : later;
+  if (remaining.length > 0 && link < MAX_BACKFILL_LINKS) {
+    yield* storing(() => ctx.scheduler.runAfter(BACKFILL_DELAY_MS, internal.scrapers.wchResults.backfill, { sources: remaining, startedAt, link: link + 1, stored: total, problems }));
+    return;
+  }
+  console.log(`wch-results backfill done after ${link} link(s): ${total} files stored, ${problems} problem(s), ${notReached} file(s) of ${source} still not reached`);
 });
 
 export const backfill = internalAction({
-  args: {
-    sources: v.optional(v.array(wchSource)),
-    startedAt: v.optional(v.number()),
-    link: v.optional(v.number()),
-    stored: v.optional(v.number()),
-    problems: v.optional(v.number()),
-  },
-  handler: async (ctx, args): Promise<void> => {
-    const [source, ...later] = args.sources ?? WCH_SOURCES;
-    if (source === undefined) return;
-    const link = args.link ?? 1;
-    const startedAt = args.startedAt ?? Date.now();
-    const { stored, failures, notReached } = await syncFiles(ctx, { sources: [source], allowShrink: false, checkedSince: startedAt });
-    const problems = (args.problems ?? 0) + failures.length - notReached;
-    for (const failure of failures.filter((f) => !f.notReached)) console.error(`wch-results backfill: ${failure.source}: ${failure.error}`);
-    const total = (args.stored ?? 0) + stored;
-    const remaining = notReached > 0 ? [source, ...later] : later;
-    if (remaining.length > 0 && link < MAX_BACKFILL_LINKS) {
-      await ctx.scheduler.runAfter(BACKFILL_DELAY_MS, internal.scrapers.wchResults.backfill, { sources: remaining, startedAt, link: link + 1, stored: total, problems });
-      return;
-    }
-    console.log(`wch-results backfill done after ${link} link(s): ${total} files stored, ${problems} problem(s), ${notReached} file(s) of ${source} still not reached`);
-  },
+  args: backfillArgs,
+  handler: async (ctx, args): Promise<void> => await runScraper(backfillSource(ctx, args)),
 });

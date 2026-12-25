@@ -7,7 +7,7 @@ import { randomHex, sha256Hex } from './lib/tokens';
 import { isRecord } from './lib/json';
 import { internal } from './_generated/api';
 import { httpAction, type ActionCtx } from './_generated/server';
-import { answer, rpcError } from './lib/mcp';
+import { answer, rpcError, workerVersion } from './lib/mcp';
 
 const MAX_BYTES = 64 * 1024;
 const METADATA = '/.well-known/oauth-protected-resource';
@@ -71,7 +71,15 @@ export const mcp = httpAction(async (ctx, request) => {
   const respond: Respond = (status, body = null, extra = {}) =>
     new Response(body === null ? null : JSON.stringify(body), { status, headers: { ...headers, ...extra } });
   if (request.method === 'OPTIONS') return respond(204);
-  if (metadata) return respond(200, { resource, authorization_servers: [publicOrigin], scopes_supported: ['read'], bearer_methods_supported: ['header'] });
+  if (metadata) {
+    return respond(200, {
+      resource,
+      authorization_servers: [publicOrigin],
+      scopes_supported: ['read'],
+      bearer_methods_supported: ['header'],
+      report_worker_version: workerVersion(),
+    });
+  }
   const unavailable = () => respond(503, rpcError(null, -32603, 'MeetCal is temporarily unavailable').body);
   return runHandler(answerCall(ctx, request, publicOrigin, respond).pipe(Effect.catchCause(() => Effect.sync(unavailable))));
 });

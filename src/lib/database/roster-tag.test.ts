@@ -2,7 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import type { LiftResult } from "@/data/types/athletes";
 import type { Schedule } from "@/types/schedule";
-import { markMeetAthletesCurrent, saveMeetAthletes, saveMeetSchedule } from "@/lib/database/meet-data-saves";
+import { markMeetAthletesCurrent, saveMeetAthletes } from "@/lib/database/meet-data-saves";
+import { storeSchedule } from "@/test-support/stored-schedule";
 import { getMeetAthletesSyncedAt, getMeetAthletesTag } from "@/lib/database/offline-store-index";
 
 let mockBundle = "update-1:42:3.0.0";
@@ -53,7 +54,7 @@ describe("the roster's tag", () => {
 
   it("survives a schedule write to the same meet", async () => {
     await saveMeetAthletes(MEET, [athlete("A Lifter")], '"r1"');
-    await saveMeetSchedule(MEET, schedule);
+    await storeSchedule(MEET, schedule);
     await expect(getMeetAthletesTag(MEET)).resolves.toBe('"r1"');
   });
 

@@ -27,7 +27,7 @@ jest.mock("@/lib/database/meet-manager", () => ({
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
-  subscribeToNetworkChanges: () => () => {},
+  onReconnect: () => () => {},
 }));
 
 const mockIsNetworkAvailable = isNetworkAvailable as jest.MockedFunction<

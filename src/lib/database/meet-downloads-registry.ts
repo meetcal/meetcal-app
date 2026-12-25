@@ -15,15 +15,6 @@ type ExplicitMeetDownloads = Record<string, ExplicitMeetDownloadEntry>;
 function parseExplicitMeetDownloads(raw: string): ExplicitMeetDownloads {
   try {
     const parsed: unknown = JSON.parse(raw);
-
-    if (Array.isArray(parsed)) {
-      return parsed.reduce<ExplicitMeetDownloads>((acc, value) => {
-        if (typeof value !== 'string') return acc;
-        acc[value] = { markedAt: 0 };
-        return acc;
-      }, {});
-    }
-
     if (isRecord(parsed)) {
       const entries = Object.entries(parsed);
       return entries.reduce<ExplicitMeetDownloads>((acc, [meetId, value]) => {

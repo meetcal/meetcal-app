@@ -1,5 +1,5 @@
 import React from "react";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, type ReactTestRenderer } from "react-test-renderer";
 import AuthRoutesLayout from "@/app/(auth)/_layout";
 import { clearAuthCache } from "@/lib/authCache";
 import {
@@ -7,6 +7,8 @@ import {
   forgetRevenueCatIdentity,
   resetPremiumIntentState,
 } from "@/lib/premium-intent";
+import { flushEffects } from "@/test-support/async";
+import { renderTree } from "@/test-support/render";
 
 const mockSecureStore = new Map<string, string>();
 jest.mock("expo-secure-store", () => ({
@@ -28,7 +30,8 @@ jest.mock("@clerk/expo/native-components", () => ({ AuthView: () => null }));
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
-  subscribeToNetworkChanges: () => () => {},
+  onReconnect: () => () => {},
+  watchNetworkStatus: () => () => {},
 }));
 
 const mockRouter = {
@@ -64,18 +67,9 @@ jest.mock("expo-router", () => ({
 
 const AUTH_CACHE_KEY = "auth_state_cache";
 
-async function flush(): Promise<void> {
-  await act(async () => {
-    for (let i = 0; i < 20; i += 1) await Promise.resolve();
-  });
-}
-
 async function mountLayout(): Promise<ReactTestRenderer> {
-  let renderer!: ReactTestRenderer;
-  await act(async () => {
-    renderer = create(<AuthRoutesLayout />);
-  });
-  await flush();
+  const renderer = renderTree(<AuthRoutesLayout />);
+  await flushEffects();
   return renderer;
 }
 
@@ -85,7 +79,7 @@ async function signIn(renderer: ReactTestRenderer): Promise<void> {
   await act(async () => {
     renderer.update(<AuthRoutesLayout />);
   });
-  await flush();
+  await flushEffects();
 }
 
 describe("sign-in return path", () => {

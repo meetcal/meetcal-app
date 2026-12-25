@@ -8,6 +8,7 @@ import { saveMeetLiftingResults } from '@/lib/database/meet-data-saves';
 import { faultPlanArb, installStorageChaos, storageFaultArb, type StorageFault } from '@/test-support/chaos';
 import { bulkyLiftResults, liftResultArb, liftResultsArb } from '@/test-support/lift-result-arbitraries';
 import { itemAt } from '@/test-support/checked-access';
+import { storedItems, storedKeys } from '@/test-support/stored';
 
 jest.mock('@/lib/api/server-clock', () => ({ getTrustedNow: () => null }));
 
@@ -19,6 +20,7 @@ const asyncStorageModule: unknown = jest.requireMock('@react-native-async-storag
 function restartedStore(): RestartedStore {
   let store: RestartedStore | undefined;
   jest.isolateModules(() => {
+    // oxlint-disable-next-line meetcal-tests/no-async-storage-mock -- the restarted store reads the same in-memory storage, not a new empty one
     jest.doMock('@react-native-async-storage/async-storage', () => asyncStorageModule);
     const reads = jest.requireActual<typeof import('@/lib/database/meet-data-reads')>('@/lib/database/meet-data-reads');
     const saves = jest.requireActual<typeof import('@/lib/database/meet-data-saves')>('@/lib/database/meet-data-saves');
@@ -36,8 +38,6 @@ jest.setTimeout(Math.max(30_000, PER_CASE_BUDGET_MS));
 const BUDGET_WHEN_EVERY_CASE_RELOADS_THE_STORE_MS = Math.max(60_000, PER_CASE_BUDGET_MS);
 
 const MEET = 'Chaos Test Meet';
-
-type Storage = { __INTERNAL_MOCK_STORAGE__: Record<string, string> };
 
 const honestFaultArb: fc.Arbitrary<StorageFault> = fc.constantFrom<StorageFault>(
   { kind: 'pass' },
@@ -192,7 +192,7 @@ describe('meet lifting results under storage chaos', () => {
 
   it('writes past every chunk generation on disk when the manifest is unreadable, then prunes them', async () => {
     const { getMeetLiftingResults, saveMeetLiftingResults } = restartedStore();
-    const storage = (AsyncStorage as unknown as Storage).__INTERNAL_MOCK_STORAGE__;
+    const storage = storedItems();
     const chunkKeys = () => Object.keys(storage).filter((key) => key.includes('__chunk_')).sort();
     const previous = [{ ...itemAt(bulkyLiftResults(1, 1), 0), name: 'Previous Lifter' }];
     const next = [{ ...itemAt(bulkyLiftResults(2, 1), 0), name: 'Next Lifter' }];
@@ -286,9 +286,7 @@ describe('meet lifting results under storage chaos', () => {
     });
     void saveMeetLiftingResults(MEET, next);
     for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
-    expect(Object.keys((AsyncStorage as unknown as Storage).__INTERNAL_MOCK_STORAGE__)).toContain(
-      `meetcal_lifting_results_${MEET}__chunk_0_g1`,
-    );
+    expect(storedKeys()).toContain(`meetcal_lifting_results_${MEET}__chunk_0_g1`);
     expect(await getMeetLiftingResults(MEET)).toEqual(previous);
   });
 });

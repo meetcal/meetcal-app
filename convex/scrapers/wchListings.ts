@@ -1,3 +1,4 @@
+import * as Effect from 'effect/Effect';
 import { ON_RESULTS_URL, QC_EVENTS_URL, SK_RESULTS_URL, type WchSource } from '../lib/wch';
 import {
   AB_ROOT_FOLDER_ID,
@@ -23,12 +24,13 @@ import {
   type ResultFile,
 } from './parse/wchListings';
 import { ON_CHALLENGES, ON_NATIONAL_PAGES, parseOnArchive, parseOnChallenges, parseWchArchive } from './parse/wchArchives';
-import { regionalArchive } from './parse/wchRegionalArchive';
 import { WCH_RECORDS_PAGE } from './parse/wchRecords';
+import type { RequestError } from './lib/http';
+import { parsing, SourceUnreadable } from './lib/sourceError';
 
 export type { ResultFile, WchSource };
 
-export type FetchText = (url: string) => Promise<string>;
+export type ReadText = (url: string) => Effect.Effect<string, RequestError>;
 
 export const MAX_BC_MEET_PAGES = 300;
 export const MAX_DRIVE_FOLDERS = 60;
@@ -40,74 +42,73 @@ function atMost<Item>(items: Item[], limit: number, what: string): Item[] {
   return items;
 }
 
-export type ListOptions = { pause?: (ms: number) => Promise<void> };
-
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-async function listBc(fetchText: FetchText, pause: (ms: number) => Promise<void>): Promise<ResultFile[]> {
-  const pages = atMost(parseBcIndex(await fetchText(BC_RESULTS_URL)), MAX_BC_MEET_PAGES, 'bc meet pages');
+const listBc = Effect.fnUntraced(function* (readText: ReadText) {
+  const index = yield* readText(BC_RESULTS_URL);
+  const pages = yield* parsing(() => atMost(parseBcIndex(index), MAX_BC_MEET_PAGES, 'bc meet pages'));
   const files: ResultFile[] = [];
   for (const page of pages) {
-    await pause(BC_PAGE_PAUSE_MS);
-    files.push(...parseBcMeetPage(await fetchText(page), page));
+    yield* Effect.sleep(BC_PAGE_PAUSE_MS);
+    const html = yield* readText(page);
+    files.push(...(yield* parsing(() => parseBcMeetPage(html, page))));
   }
   return files;
-}
+});
 
-async function listDriveTree(source: WchSource, rootId: string, fetchText: FetchText): Promise<ResultFile[]> {
+const listDriveTree = Effect.fnUntraced(function* (source: WchSource, rootId: string, readText: ReadText) {
   const folders: { id: string; title: string }[] = [{ id: rootId, title: '' }];
   const files: ResultFile[] = [];
-  for (let at = 0; at < folders.length; at++) {
-    atMost(folders, MAX_DRIVE_FOLDERS, `${source} Drive folders`);
-    const folder = folders[at] ?? { id: rootId, title: '' };
-    const listed = parseDriveFolder(await fetchText(driveFolderUrl(folder.id)));
+  for (const folder of folders) {
+    yield* parsing(() => atMost(folders, MAX_DRIVE_FOLDERS, `${source} Drive folders`));
+    const html = yield* readText(driveFolderUrl(folder.id));
+    const listed = yield* parsing(() => parseDriveFolder(html));
     for (const entry of listed) if (entry.isFolder && !folders.some(({ id }) => id === entry.id)) folders.push({ id: entry.id, title: entry.title });
-    files.push(...driveFolderFiles(source, listed, folder.title));
+    files.push(...(yield* parsing(() => driveFolderFiles(source, listed, folder.title))));
   }
   return files;
-}
+});
 
-async function listSk(fetchText: FetchText): Promise<ResultFile[]> {
-  const { files, driveFiles } = parseSkResults(await fetchText(SK_RESULTS_URL));
+const listSk = Effect.fnUntraced(function* (readText: ReadText) {
+  const html = yield* readText(SK_RESULTS_URL);
+  const { files, driveFiles } = yield* parsing(() => parseSkResults(html));
   const checked: ResultFile[] = [];
-  for (const file of atMost(driveFiles, MAX_DRIVE_FILE_CHECKS, 'sk Drive files')) {
-    const format = driveViewFormat(await fetchText(driveViewUrl(file.id)).catch(() => ''));
+  for (const file of yield* parsing(() => atMost(driveFiles, MAX_DRIVE_FILE_CHECKS, 'sk Drive files'))) {
+    const view = yield* readText(driveViewUrl(file.id)).pipe(Effect.catch(() => Effect.succeed('')));
+    const format = yield* parsing(() => driveViewFormat(view));
     if (format) checked.push(checkedDriveFile(file, format));
   }
   return [...files, ...checked];
-}
+});
 
-async function listSource(source: WchSource, fetchText: FetchText, pause: (ms: number) => Promise<void>): Promise<ResultFile[]> {
+function listSource(source: WchSource, readText: ReadText): Effect.Effect<ResultFile[], RequestError | SourceUnreadable> {
+  const listedOn = (url: string, parse: (text: string) => ResultFile[]) => readText(url).pipe(Effect.flatMap((text) => parsing(() => parse(text))));
   switch (source) {
     case 'bc':
-      return await listBc(fetchText, pause);
+      return listBc(readText);
     case 'ab':
-      return await listDriveTree('ab', AB_ROOT_FOLDER_ID, fetchText);
+      return listDriveTree('ab', AB_ROOT_FOLDER_ID, readText);
     case 'sk':
-      return await listSk(fetchText);
+      return listSk(readText);
     case 'mb':
-      return parseMbPage(await fetchText(MB_PAGE_API_URL));
+      return listedOn(MB_PAGE_API_URL, parseMbPage);
     case 'on':
-      return parseOnResults(await fetchText(ON_RESULTS_URL));
+      return listedOn(ON_RESULTS_URL, parseOnResults);
     case 'qc':
-      return parseQcEvents(await fetchText(QC_EVENTS_URL));
+      return listedOn(QC_EVENTS_URL, parseQcEvents);
     case 'ns':
-      return parseNsResults(await fetchText(NS_RESULTS_CSV_URL));
+      return listedOn(NS_RESULTS_CSV_URL, parseNsResults);
     case 'masters':
-      return parseMastersResults(await fetchText(MASTERS_RESULTS_URL));
-    case 'regionalArchive':
-      return regionalArchive();
+      return listedOn(MASTERS_RESULTS_URL, parseMastersResults);
     case 'national':
-      return parseWchArchive(await fetchText(WCH_RECORDS_PAGE));
+      return listedOn(WCH_RECORDS_PAGE, parseWchArchive);
     case 'ontarioArchive':
-      return (await Promise.all(ON_NATIONAL_PAGES.map(async (page) => parseOnArchive(await fetchText(page), page)))).flat();
+      return Effect.forEach(ON_NATIONAL_PAGES, (page) => listedOn(page, (html) => parseOnArchive(html, page)), { concurrency: 'unbounded' }).pipe(Effect.map((pages) => pages.flat()));
     case 'clubChallenge':
-      return parseOnChallenges(await fetchText(ON_CHALLENGES));
+      return listedOn(ON_CHALLENGES, parseOnChallenges);
   }
 }
 
-export async function listFiles(source: WchSource, fetchText: FetchText, { pause = sleep }: ListOptions = {}): Promise<ResultFile[]> {
-  const files = uniqueByUrl(await listSource(source, fetchText, pause));
-  if (files.length === 0) throw new Error(`${source}: the results listing parsed to no files (layout changed?)`);
+export const listFiles = Effect.fnUntraced(function* (source: WchSource, readText: ReadText) {
+  const files = uniqueByUrl(yield* listSource(source, readText));
+  if (files.length === 0) return yield* new SourceUnreadable({ message: `${source}: the results listing parsed to no files (layout changed?)` });
   return files;
-}
+});

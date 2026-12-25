@@ -24,6 +24,9 @@ import {
   scheduleNotification,
 } from "@/utils/notifications";
 import { itemAt } from "@/test-support/checked-access";
+import { UNUSABLE_SESSION_STARTS } from "@/test-support/unusable-session-starts";
+import { clearMeetConfigCache } from "@/data/meets/config";
+import { fetchMeetByName } from "@/lib/database/meets-fetch";
 
 jest.mock("@/utils/notifications", () => ({
   NOTIFICATION_ENABLED_KEY: "notificationsEnabled",
@@ -39,15 +42,7 @@ jest.mock("@/lib/exact-alarms", () => ({
 
 jest.mock("@/lib/database/meet-data-reads", () => ({ getMeetSchedule: jest.fn(async () => []) }));
 
-jest.mock("@/data/meets/config", () => ({
-  getMeetConfig: jest.fn(),
-  convertToUTC: jest.fn((time: string, date: string) => {
-    const match = /^(\d{1,2}):(\d{2}) (AM|PM)$/.exec(time);
-    if (!match) throw new Error(`bad time ${time}`);
-    const hour = (Number(match[1]) % 12) + (match[3] === "PM" ? 12 : 0);
-    return new Date(`${date}T${String(hour).padStart(2, "0")}:${match[2]}:00.000Z`);
-  }),
-}));
+jest.mock("@/lib/database/meets-fetch", () => ({ fetchMeetByName: jest.fn() }));
 
 const mockScheduleNotification = scheduleNotification as jest.MockedFunction<
   typeof scheduleNotification
@@ -106,6 +101,7 @@ function reminder(id: string, triggerAtMs: number, fireAtMs = triggerAtMs): Desi
 
 beforeEach(async () => {
   await AsyncStorage.clear();
+  clearMeetConfigCache();
   jest.clearAllMocks();
   mockListScheduled.mockResolvedValue([]);
 });
@@ -265,6 +261,23 @@ describe("resolveDesiredReminders", () => {
     );
     expect(desired.size).toBe(0);
     expect([...unresolvedIds].sort()).toEqual(["a", "b"]);
+  });
+
+  it("reads the start time in the meet's own zone", async () => {
+    const { desired } = await resolveDesiredReminders(
+      [saved("a")],
+      deps({ timeZoneFor: jest.fn(async () => "America/Los_Angeles") }),
+    );
+    expect(desired.get("a")?.triggerAtMs).toBe(Date.parse("2099-06-20T17:00:00.000Z"));
+  });
+
+  it.each(UNUSABLE_SESSION_STARTS)("leaves a session with %s unresolved", async (_name, overrides, timeZone) => {
+    const { desired, unresolvedIds } = await resolveDesiredReminders(
+      [saved("a", { date: "2099-07-20", ...overrides })],
+      deps({ timeZoneFor: jest.fn(async () => timeZone) }),
+    );
+    expect(desired.size).toBe(0);
+    expect([...unresolvedIds]).toEqual(["a"]);
   });
 
   it("wants no reminder once its moment has passed", async () => {
@@ -448,13 +461,10 @@ describe("syncSessionReminders", () => {
   });
 
   it("schedules nothing for a meet with no known zone (the default dependency)", async () => {
-    const { getMeetConfig } = jest.requireMock("@/data/meets/config") as {
-      getMeetConfig: jest.Mock;
-    };
-    getMeetConfig.mockResolvedValue({
+    jest.mocked(fetchMeetByName).mockResolvedValue({
       time: { timeZone: "", timeZoneIdentifier: "America/New_York" },
       timeZoneUnknown: true,
-    });
+    } as never);
 
     await syncSessionReminders([saved("a")], true, {
       ...deps(),

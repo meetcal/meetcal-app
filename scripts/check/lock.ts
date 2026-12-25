@@ -21,7 +21,6 @@ export type LockOwner = {
   pidStartedAt?: string;
   childPid?: number;
   childStartedAt?: string;
-  leaseEndsAtMs?: number;
 };
 
 type AcquireAttempt = { acquired: true } | { acquired: false; owner: LockOwner | undefined };
@@ -49,8 +48,7 @@ const isLockOwner = (value: unknown): value is LockOwner => {
     owner.token.length > 0 &&
     (owner.childPid === undefined || (Number.isSafeInteger(owner.childPid) && (owner.childPid as number) > 0)) &&
     (owner.pidStartedAt === undefined || typeof owner.pidStartedAt === 'string') &&
-    (owner.childStartedAt === undefined || typeof owner.childStartedAt === 'string') &&
-    (owner.leaseEndsAtMs === undefined || Number.isFinite(owner.leaseEndsAtMs))
+    (owner.childStartedAt === undefined || typeof owner.childStartedAt === 'string')
   );
 };
 
@@ -169,26 +167,14 @@ export const sweepLeftovers = (lockPath: string, nowMs = Date.now()): void => {
   }
 };
 
-export const describeOwner = (owner: LockOwner | undefined, nowMs: number) => {
+const describeOwner = (owner: LockOwner | undefined, nowMs: number) => {
   if (!owner) return 'another checkout';
   const minutes = Math.floor((nowMs - owner.startedAtMs) / 60_000);
-  const lease =
-    owner.leaseEndsAtMs === undefined
-      ? ''
-      : `, lease ends in ${Math.max(0, Math.ceil((owner.leaseEndsAtMs - nowMs) / 60_000))}m`;
-  return `${owner.worktree} (pid ${owner.pid}, running ${minutes}m${lease})`;
+  return `${owner.worktree} (pid ${owner.pid}, running ${minutes}m)`;
 };
-
-export class LockHeldByWorktreeError extends Error {
-  constructor(readonly owner: LockOwner) {
-    super(`already held by this worktree (pid ${owner.pid})`);
-    this.name = 'LockHeldByWorktreeError';
-  }
-}
 
 type WaitOptions = {
   label?: string;
-  refuseWorktree?: string;
   pollIntervalMs?: number;
   reportIntervalMs?: number;
   report?: (message: string) => void;
@@ -203,7 +189,6 @@ export const acquireLock = async (
   owner: LockOwner,
   {
     label = 'mise run check',
-    refuseWorktree,
     pollIntervalMs = POLL_INTERVAL_MS,
     reportIntervalMs = REPORT_INTERVAL_MS,
     report = (message) => console.error(message),
@@ -222,9 +207,6 @@ export const acquireLock = async (
       reclaimStaleLock(lockPath, attempt.owner);
       unreadablePolls = 0;
       continue;
-    }
-    if (refuseWorktree !== undefined && attempt.owner?.worktree === refuseWorktree) {
-      throw new LockHeldByWorktreeError(attempt.owner);
     }
     const nowMs = Date.now();
     if (nowMs - lastReportMs >= reportIntervalMs) {

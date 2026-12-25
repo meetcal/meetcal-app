@@ -6,7 +6,6 @@ import {
   getOfflineCache,
   OFFLINE_CACHE_KEYS,
   readBoundedCacheEntry,
-  replaceOfflineCache,
   setOfflineCache,
   writeBoundedCacheEntry,
 } from './offline-cache';
@@ -16,7 +15,7 @@ import {
   fetchApiWsoRecordsTagged,
   type ApiWsoRecordRow,
 } from '@/lib/api/reference-api';
-import { mapTagged, requireNetwork, resourceEntry, untagged } from './tagged-read';
+import { mapTagged, readNewestOffline, requireNetwork, resourceEntry, untagged } from './tagged-read';
 import { filterRecordsData } from './records-filter';
 import { weightClassSort } from './weight-class-sort';
 
@@ -40,28 +39,20 @@ async function readWSORecordsCache(wso: string) {
   return data ? { data, lastUpdatedAt: cached.lastSynced } : null;
 }
 
-async function readFilteredWSORecordsCache(
-  wso: string,
-  ageGroup: string,
-  gender: 'Men' | 'Women',
-) {
-  const [browsed, downloaded] = await Promise.all([
+async function readDownloadedWSORecordsView(wso: string, ageGroup: string, gender: 'Men' | 'Women') {
+  const downloaded = await readWSORecordsCache(wso);
+  return downloaded ? { ...downloaded, data: filterRecordsData(downloaded.data, ageGroup, gender) } : null;
+}
+
+function readFilteredWSORecordsCache(wso: string, ageGroup: string, gender: 'Men' | 'Women') {
+  return readNewestOffline(
+    readDownloadedWSORecordsView(wso, ageGroup, gender),
     readBoundedCacheEntry(
       OFFLINE_CACHE_KEYS.wsoRecordsFiltered,
       getFilteredCacheKey(wso, ageGroup, gender),
       readRecordsData,
     ),
-    readWSORecordsCache(wso),
-  ]);
-  const fromDownload = downloaded
-    ? {
-        data: filterRecordsData(downloaded.data, ageGroup, gender),
-        lastUpdatedAt: downloaded.lastUpdatedAt,
-      }
-    : null;
-  if (!browsed) return fromDownload;
-  if (!fromDownload) return browsed;
-  return browsed.lastUpdatedAt > fromDownload.lastUpdatedAt ? browsed : fromDownload;
+  );
 }
 
 async function fetchWSORecordsTagged(
@@ -125,19 +116,19 @@ function sortWsoNames(wsos: readonly string[]): string[] {
   return [...wsos].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
 }
 
-async function readWSOListCache() {
-  const [browsedNames, downloaded] = await Promise.all([
-    getOfflineCache(OFFLINE_CACHE_KEYS.wsoList, readStringList),
-    readWSOCache(),
-  ]);
-  const downloadedNames = sortWsoNames(Object.keys(downloaded?.data || {}));
-  const fromDownload =
-    downloaded && downloadedNames.length > 0 ? { data: downloadedNames, lastSynced: downloaded.lastSynced } : null;
-  const newest =
-    browsedNames && browsedNames.data.length > 0 && (!fromDownload || browsedNames.lastSynced >= fromDownload.lastSynced)
-      ? browsedNames
-      : fromDownload;
-  return resourceEntry(newest);
+async function readDownloadedWSOList() {
+  const downloaded = await readWSOCache();
+  const names = sortWsoNames(Object.keys(downloaded?.data ?? {}));
+  return downloaded && names.length > 0 ? { data: names, lastUpdatedAt: downloaded.lastSynced } : null;
+}
+
+async function readBrowsedWSOList() {
+  const browsed = await getOfflineCache(OFFLINE_CACHE_KEYS.wsoList, readStringList);
+  return browsed && browsed.data.length > 0 ? resourceEntry(browsed) : null;
+}
+
+function readWSOListCache() {
+  return readNewestOffline(readDownloadedWSOList(), readBrowsedWSOList());
 }
 
 async function persistWSOList(wsos: string[], tag: string | null) {
@@ -199,16 +190,14 @@ export async function downloadWSORecordsForOffline(): Promise<void> {
   for (const wso of wsos) {
     nextCache[wso] = await fetchWSORecordsFresh(wso);
   }
-  await replaceOfflineCache(OFFLINE_CACHE_KEYS.wsoRecords, nextCache);
+  await setOfflineCache(OFFLINE_CACHE_KEYS.wsoRecords, nextCache);
 }
 
 export const wsoRecordsResource = createMutableResource<RecordsData, [string, string, 'Men' | 'Women']>({
   getKey: (wso, ageGroup, gender) => `${OFFLINE_CACHE_KEYS.wsoRecords}:${wso}:${ageGroup}:${gender}`,
   loadCached: (wso, ageGroup, gender) => readFilteredWSORecordsCache(wso, ageGroup, gender),
-  fetchFresh: (wso, ageGroup, gender) => fetchWSORecordsFresh(wso, ageGroup, gender),
-  persistFresh: (data, wso, ageGroup, gender) =>
-    persistFilteredWSORecords(wso, ageGroup, gender, data, null),
-  tagged: {
+  source: {
+    kind: 'tagged',
     fetch: (knownTag, wso, ageGroup, gender) => fetchWSORecordsTagged(knownTag, wso, ageGroup, gender),
     persist: (data, tag, wso, ageGroup, gender) => persistFilteredWSORecords(wso, ageGroup, gender, data, tag),
   },
@@ -217,9 +206,8 @@ export const wsoRecordsResource = createMutableResource<RecordsData, [string, st
 export const wsoListResource = createMutableResource<string[], []>({
   getKey: () => `${OFFLINE_CACHE_KEYS.wsoRecords}:list`,
   loadCached: () => readWSOListCache(),
-  fetchFresh: () => fetchWSOListFresh(),
-  persistFresh: (data) => persistWSOList(data, null),
-  tagged: {
+  source: {
+    kind: 'tagged',
     fetch: (knownTag) => fetchWSOListTagged(knownTag),
     persist: (data, tag) => persistWSOList(data, tag),
   },

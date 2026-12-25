@@ -11,27 +11,12 @@ import {
   removeBoundedCacheEntry,
   writeBoundedCacheEntry,
 } from "@/lib/database/offline-cache";
-
-const mockMemory = new Map<string, string>();
-let mockReadGate: Promise<void> | null = null;
-
-jest.mock("@react-native-async-storage/async-storage", () => ({
-  getItem: jest.fn(async (key: string) => {
-    const value = mockMemory.get(key) ?? null;
-    if (mockReadGate) await mockReadGate;
-    return value;
-  }),
-  setItem: jest.fn(async (key: string, value: string) => {
-    mockMemory.set(key, value);
-  }),
-  removeItem: jest.fn(async (key: string) => {
-    mockMemory.delete(key);
-  }),
-}));
+import { deferred } from "@/test-support/async";
+import { clearStorage, isStored, storeItem, storedItem, storedKeys } from "@/test-support/stored";
 
 describe("offline cache", () => {
   beforeEach(() => {
-    mockMemory.clear();
+    clearStorage();
     jest.spyOn(console, "error").mockImplementation(() => {});
   });
 
@@ -40,14 +25,14 @@ describe("offline cache", () => {
   });
 
   it("returns null when lastSynced is missing", async () => {
-    mockMemory.set("k", JSON.stringify({ data: { rows: [] } }));
+    storeItem("k", JSON.stringify({ data: { rows: [] } }));
     await expect(getOfflineCache("k", readUnknown)).resolves.toBeNull();
   });
 
   it("does not report a download it could not read as missing", async () => {
     jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error("disk"));
     await expect(getOfflineCacheSyncedAt("k")).rejects.toThrow("disk");
-    mockMemory.set("k", "{damaged");
+    storeItem("k", "{damaged");
     await expect(getOfflineCacheSyncedAt("k")).resolves.toBeNull();
   });
 });
@@ -56,8 +41,7 @@ describe("bounded browse caches", () => {
   const KEY = "@offline_cache/bounded";
 
   beforeEach(() => {
-    mockMemory.clear();
-    mockReadGate = null;
+    clearStorage();
     jest.spyOn(Date, "now").mockReturnValue(1000);
   });
 
@@ -73,7 +57,7 @@ describe("bounded browse caches", () => {
     await expect(readBoundedCacheEntry(KEY, "a", readUnknown)).resolves.toBeNull();
     await expect(readBoundedCacheEntry(KEY, "b", readUnknown)).resolves.toMatchObject({ data: "B" });
     await removeBoundedCacheEntry(KEY, "b");
-    expect(mockMemory.has(KEY)).toBe(false);
+    expect(isStored(KEY)).toBe(false);
   });
 
   describe("when the cache cannot be read before a write", () => {
@@ -117,7 +101,7 @@ describe("bounded browse caches", () => {
   });
 
   it("reads and caps the unbounded object shape these keys held before", async () => {
-    mockMemory.set(
+    storeItem(
       KEY,
       JSON.stringify({ data: { old1: [1], old2: [2], old3: [3] }, lastSynced: 50 }),
     );
@@ -134,7 +118,7 @@ describe("bounded browse caches", () => {
   });
 
   it("skips malformed records and rejects a cap below one", async () => {
-    mockMemory.set(
+    storeItem(
       KEY,
       JSON.stringify({ data: [{ key: "x" }, null, { key: "y", data: 1, lastSynced: 5 }], lastSynced: 5 }),
     );
@@ -144,10 +128,10 @@ describe("bounded browse caches", () => {
   });
 
   it("clearBrowseCaches removes every browse cache and nothing downloaded", async () => {
-    for (const key of BROWSE_CACHE_KEYS) mockMemory.set(key, "{}");
-    mockMemory.set(OFFLINE_CACHE_KEYS.records, "{}");
+    for (const key of BROWSE_CACHE_KEYS) storeItem(key, "{}");
+    storeItem(OFFLINE_CACHE_KEYS.records, "{}");
     await clearBrowseCaches();
-    expect([...mockMemory.keys()]).toEqual([OFFLINE_CACHE_KEYS.records]);
+    expect(storedKeys()).toEqual([OFFLINE_CACHE_KEYS.records]);
     expect(BROWSE_CACHE_KEYS).toEqual(
       expect.arrayContaining([
         OFFLINE_CACHE_KEYS.recordsBrowse,
@@ -174,18 +158,20 @@ describe("bounded browse caches", () => {
     const cacheKey = OFFLINE_CACHE_KEYS.nationalRankings;
     await writeBoundedCacheEntry(cacheKey, "old", "browsed before the clear", 5);
 
-    let openGate = () => {};
-    mockReadGate = new Promise<void>((resolve) => {
-      openGate = resolve;
+    const gate = deferred<void>();
+    const getItem = jest.mocked(AsyncStorage.getItem);
+    getItem.mockImplementationOnce(async (key) => {
+      const value = storedItem(key) ?? null;
+      await gate.promise;
+      return value;
     });
     const write = writeBoundedCacheEntry(cacheKey, "new", "in flight", 5);
     const clear = clearBrowseCaches();
     await new Promise((resolve) => setImmediate(resolve));
-    openGate();
+    gate.resolve();
     await Promise.all([write, clear]);
-    mockReadGate = null;
 
-    expect(mockMemory.has(cacheKey)).toBe(false);
+    expect(isStored(cacheKey)).toBe(false);
     await expect(readBoundedCacheEntry(cacheKey, "old", readUnknown)).resolves.toBeNull();
   });
 });

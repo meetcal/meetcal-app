@@ -5,8 +5,6 @@ import type { AthleteLookup, AthleteMeetResult } from "@/data/types/athletes";
 import { getAllCachedLiftingResultsForAthlete } from "@/lib/database/athlete-history-store";
 import { readBrowsedAthleteResults } from "@/lib/database/browsed-athlete-results";
 
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
-
 let mockName = "First Athlete";
 jest.mock("@/components/ui/SubscriptionGate", () => jest.requireActual("@/test-support/open-subscription-gate"));
 let mockLifter: string | undefined;
@@ -17,10 +15,6 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush }),
 }));
 jest.mock("@/components/athlete-results/RateBar", () => ({ RateBar: () => null }));
-jest.mock("react-native-reanimated", () => ({
-  __esModule: true, default: { View: require("react-native").View },
-  FadeIn: { duration: () => ({}) },
-}));
 jest.mock("@shopify/flash-list", () => {
   const { View } = require("react-native");
   return {
@@ -38,9 +32,6 @@ jest.mock("@shopify/flash-list", () => {
     ),
   };
 });
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
 jest.mock("@/lib/database/athlete-history-store", () => ({
   getAllCachedLiftingResultsForAthlete: jest.fn(async () => []),
 }));
@@ -58,18 +49,17 @@ jest.mock("@/lib/database/browsed-athlete-results", () => ({
   readBrowsedAthleteResults: jest.fn(async () => null),
   saveBrowsedAthleteResults: jest.fn(async () => {}),
 }));
-let mockNetworkListeners: ((isConnected: boolean) => void)[] = [];
+let mockReconnectListeners: (() => void)[] = [];
 jest.mock("@/lib/networkUtils", () => ({
-  subscribeToNetworkChanges: (listener: (isConnected: boolean) => void) => {
-    mockNetworkListeners.push(listener);
+  onReconnect: (listener: () => void) => {
+    mockReconnectListeners.push(listener);
     return () => {
-      mockNetworkListeners = mockNetworkListeners.filter((l) => l !== listener);
+      mockReconnectListeners = mockReconnectListeners.filter((l) => l !== listener);
     };
   },
 }));
-jest.mock("@/lib/data/mutable-resource", () => ({ reconnectRefetchDelayMs: () => 0 }));
 let mockIsOffline = true;
-jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => [mockIsOffline, () => {}] }));
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: mockIsOffline, hasChecked: true }) }));
 jest.mock("@/components/ui/EmptyState", () => {
   const { Pressable, Text, View } = require("react-native");
   return {
@@ -252,8 +242,7 @@ it("loads the full history when the connection comes back", async () => {
 
   jest.mocked(mockFetchRows).mockResolvedValueOnce(apiRows(mockName));
   await act(async () => {
-    mockNetworkListeners.forEach((listener) => listener(false));
-    mockNetworkListeners.forEach((listener) => listener(true));
+    mockReconnectListeners.forEach((listener) => listener());
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   });
   await act(async () => { await new Promise<void>((resolve) => setImmediate(resolve)); });
@@ -335,8 +324,7 @@ it("says a history saved on an earlier visit may be out of date when it cannot r
 
   jest.mocked(mockFetchRows).mockResolvedValueOnce(apiRows(mockName));
   await act(async () => {
-    mockNetworkListeners.forEach((listener) => listener(false));
-    mockNetworkListeners.forEach((listener) => listener(true));
+    mockReconnectListeners.forEach((listener) => listener());
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   });
   await act(async () => { await new Promise<void>((resolve) => setImmediate(resolve)); });

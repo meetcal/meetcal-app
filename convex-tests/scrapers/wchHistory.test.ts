@@ -1,7 +1,7 @@
 import { fileFormat } from '../../convex/scrapers/lib/fileFormat';
-import { BC_PROVINCIALS_2026, WCH_EDITIONS } from '../../convex/lib/wchEditions';
+import { WCH_EDITIONS } from '../../convex/lib/wchEditions';
 import { utils, write } from 'xlsx';
-import type { Cell, Sheet } from '../../convex/lib/xlsx';
+import type { Cell } from '../../convex/lib/xlsx';
 import { isValidIsoDate } from '../../convex/lib/validation';
 import type { PdfLine } from '../../convex/scrapers/lib/pdf';
 import { readLegacyWorkbook } from '../../convex/scrapers/lib/wchLegacyWorkbook';
@@ -105,17 +105,6 @@ describe('historical WCH results', () => {
     }
   });
 
-  it('leaves October Senior and Masters tabs out of the verified December Junior workbook', () => {
-    const hash = WCH_EDITIONS.find(({ title }) => title === '2020 Saskatchewan Junior Provincial Championships')?.hashes[0];
-    if (!hash) throw new Error('missing junior championship workbook');
-    const sheets = ['Female YJR', 'Male YJRM', 'Male Master', 'Senior FemaleMale', 'Masters FemaleMale'].map((name, index) => ({
-      name, rows: [['Surname', 'Firstname', 'Cat.', 'Snatch', 'CJ', 'Total'], ['Lee', ['Alex', 'Blair', 'Casey', 'Drew', 'Evan'][index] ?? '', 'F 55', 30, 40, 70]],
-    }));
-    const book = { ...file, source: 'sk', format: 'xlsx' } as const;
-    expect(readWchWorkbook(book, hash, sheets)[0]?.parsed.results.map((result) => result.name)).toEqual(['Alex Lee', 'Blair Lee']);
-    expect(() => readWchWorkbook(book, hash, sheets.slice(1))).toThrow('missing Saskatchewan');
-  });
-
   it('uses the explicit month in a two-day slash range in either a listing or a results header', () => {
     const text = 'Spring Open June 8/9/2024';
     expect(findDate(text, () => null)).toEqual({ date: '2024-06-09', index: 12, length: 13 });
@@ -202,7 +191,7 @@ describe('historical WCH results', () => {
       ['Last Name', 'First Name', 'Cat.', 'B.W.', 1, 2, 3, 'Best', 'Rank', 1, 2, 3, 'Best', 'Total'],
       ['Lee', 'Alex', 'SR F 55', 54.6, 40, 45, -50, 50, 1, 65, -70, 70, 70, 120],
     ]);
-    expect(results[0]).toMatchObject({ snatch1: undefined, snatch2: undefined, snatch3: undefined, snatchBest: 50, snatchRank: 1, cj1: 65, cj2: -70, cj3: 70, total: 120 });
+    expect(results[0]).toMatchObject({ snatch1: undefined, snatch2: undefined, snatch3: undefined, snatchBest: 50, cj1: 65, cj2: -70, cj3: 70, total: 120 });
   });
 
   it('reads a compound surname and a separated class marker on both versions of a club sheet', () => {
@@ -229,8 +218,8 @@ describe('historical WCH results', () => {
     if (!(raw instanceof ArrayBuffer)) throw new Error('expected BIFF bytes');
     const bytes = new Uint8Array(raw);
     expect(fileFormat(bytes)).toBe('xls');
-    const parsed = readWchWorkbook({ ...file, format: 'xls', title: '2018 Open' }, 'ordinary', readLegacyWorkbook(bytes));
-    const results = storedResults(parsed[0]?.parsed.results ?? [], meet);
+    const parsed = readWchWorkbook({ ...file, format: 'xls', title: '2018 Open' }, readLegacyWorkbook(bytes));
+    const results = storedResults(parsed.results, meet);
     expect(results).toHaveLength(2);
     expect(results[0]).toMatchObject({
       name: 'Ann Lee',
@@ -309,21 +298,6 @@ describe('historical WCH results', () => {
     const read = (row: TableLine) => owlcmsResults([header, row], 18).results[0];
     expect(read(line)).toMatchObject({ bodyWeight: 54, snatch1: 54, snatch2: 55, snatch3: 60 });
     expect(read(line.filter((cell) => cell.x !== 196))).toMatchObject({ bodyWeight: 54, snatch1: null, snatch2: 55, snatch3: 60 });
-  });
-
-  it('separates Blue Mountain sessions, keeping a joined miss and leaving an unlabelled session without a gender', () => {
-    const book = { ...file, title: 'Blue Mountain Open' };
-    const hash = '608a73d92941f7f927541103d1dbebf86cde73baf10433c8215d6e38d5d1156e';
-    const session = (title: string, name: string) => [
-      pageLine(title, 0),
-      pageLine('LOT NAME Age Province CLASS BDW SN SN SN C&J C&J C&J TOTAL FORMULA TOTAL', 1),
-      { text: name, y: 2, runs: [name, '24', '77', '76.5', 'x70', '70 x78', '100', '105', 'x111', '175', '1.2', '210'].map((text, x) => ({ text, x, end: x + 1 })) },
-    ];
-    const pages = [session('Session 1- Men', '36 Pat Lee'), session('Session 2', '14 Ann Roy')];
-    const parsed = readWchBook(book, hash, pages)[0]?.parsed;
-    expect(parsed?.results[0]).toMatchObject({ name: 'Pat Lee', category: 'M 77', snatch1: -70, snatch2: 70, snatch3: -78, total: 175 });
-    expect(parsed?.results[1]).toMatchObject({ name: 'Ann Roy', category: '77kg', born: null, total: 175 });
-    expect(() => readWchBook(book, hash, [[]])).toThrow('session columns');
   });
 
   it('accepts a summary without a birth year and leaves unknown attempts, body weight and gender absent', () => {
@@ -408,7 +382,7 @@ describe('historical WCH results', () => {
     expect(owlcmsResults([header, result], 18).results[0]).toMatchObject({ name: 'Ann Lee', snatchBest: 42, snatch3: -45, cj1: 50, cj2: -52, cj3: 55, cjBest: 55, total: 97 });
     for (const omitted of [[12], [12, 16]]) {
       const partial = result.filter((_, index) => !omitted.includes(index));
-      expect(owlcmsResults([header, partial], 18).results[0]).toMatchObject({ snatchRank: 1, cj1: null, cj2: -52, cj3: 55, cjBest: 55, total: 97 });
+      expect(owlcmsResults([header, partial], 18).results[0]).toMatchObject({ cj1: null, cj2: -52, cj3: 55, cjBest: 55, total: 97 });
     }
   });
 
@@ -420,7 +394,7 @@ describe('historical WCH results', () => {
       ...pdfCells({ text: '(132) (136)', x: 540, end: 592 }),
       ...tableLine(columns.slice(12), [136, 136, 4, 248]),
     ];
-    expect(owlcmsResults([header, result], 18).results[0]).toMatchObject({ snatchRank: 3, cj1: -132, cj2: -136, cj3: 136, cjBest: 136, total: 248 });
+    expect(owlcmsResults([header, result], 18).results[0]).toMatchObject({ cj1: -132, cj2: -136, cj3: 136, cjBest: 136, total: 248 });
     expect(pdfCells({ text: '132 (136)', x: 540, end: 592 })).toHaveLength(1);
   });
 
@@ -481,7 +455,7 @@ describe('Canadian archives and editions', () => {
   it('only applies the legacy Ontario date order to its own matching competition header and season', () => {
     const book: ResultFile = { ...file, source: 'on', title: '2015 Fall Classic' };
     const page = [pageLine('COMPETITION : Fall Classic', 5), pageLine('SITE : Variety Village CITY : Toronto', 15), pageLine('DATE : 11/07/15 - 11/08/15 ORGANIZER : OWA', 25)];
-    const day = (source: ResultFile, lines = page) => readWchBook(source, 'edition', [lines])[0]?.parsed.date;
+    const day = (source: ResultFile, lines = page) => readWchBook(source, [lines]).date;
     expect(day(book)).toBe('2015-11-08');
     expect(day({ ...book, source: 'mb' })).toBeNull();
     expect(day({ ...book, title: '2016 Fall Classic' })).toBeNull();
@@ -506,7 +480,7 @@ describe('Canadian archives and editions', () => {
       expect(isValidIsoDate(edition.date)).toBe(true);
       expect(new URL(edition.evidence).protocol).toMatch(/^https?:$/);
       for (const hash of edition.hashes) {
-        expect(hash).toMatch(/^[a-f0-9]{64}$/);
+        expect(hash).toMatch(/^[a-f0-9]{64}(?:#(?:page|sheet)=\d+)?$/);
         expect(hashes.has(hash)).toBe(false);
         hashes.add(hash);
         expect(meetIdentity(file, { date: null, title: null }, hash)).toMatchObject({ date: edition.date, title: edition.title });
@@ -602,31 +576,7 @@ describe('Canadian archives and editions', () => {
     expect(owlcmsResults([closeHeader, noClass], 18).results.map((row) => row.category)).not.toContain('56');
   });
 
-  const pdfRow = (cells: string[]) => ({
-    text: cells.join(' '),
-    runs: cells.map((text, i) => ({ text, x: 100 * i, end: 100 * i + 80 })),
-  });
-
-  it('handles the repeated women’s heading over the junior men only in the March BC provincial book', () => {
-    const book = { ...file, title: BC_PROVINCIALS_2026.title };
-    const page = [
-      pdfRow(["Women's Results"]),
-      pdfRow(['Name', 'Cat.', 'Snatch', 'CJ', 'Total']),
-      pdfRow(['Ann Lee', 'JR 58', '45', '65', '110']),
-      pdfRow(['Sam Doe', 'JR 60', '55', '75', '130']),
-      pdfRow(['Pat Roy', 'SR M 71', '60', '75', '135']),
-    ];
-    const grades = (hash: string) => readWchBook(book, hash, [page])[0]?.parsed.results.map((row) => categoryLabel(row.category));
-    expect(grades(BC_PROVINCIALS_2026.hashes[0] ?? '')).toEqual(["Junior Women's 58kg", "Junior Men's 60kg", "Senior Men's 71kg"]);
-    expect(grades('new-edition')).not.toContain("Junior Men's 60kg");
-  });
-
-  it('corrects misleading name headers only in the verified edition and keeps names joined to lot numbers', () => {
-    const page = [pdfRow(['Lot', 'Surname', 'Firstname', 'Cat', 'Snatch', 'C & J', 'Total']), pdfRow(['3', 'Ann', 'Lee', 'F 58', '45', '65', '110'])];
-    const book = { ...file, title: '2014 Blue Mountain Open' };
-    const name = (hash: string) => readWchBook(book, hash, [page])[0]?.parsed.results[0]?.name;
-    expect(name('2aa4539dececdd7f04a92456433fa454f860776556f4210886ca225aef1cce2e')).toBe('Ann Lee');
-    expect(name('new-edition')).toBe('Lee Ann');
+  it('keeps names joined to their lot numbers', () => {
     const labels = tableLine([60, 120, 230, 300, 370, 440], ['Lot', 'Name', 'Cat', 'Snatch', 'C & J', 'Total']);
     const joined = tableLine([58, 230, 300, 370, 440], ['004 DOE  Beth', 'F 58', 45, 65, 110]);
     expect(owlcmsResults([labels, joined], 18).results[0]?.name).toBe('Beth DOE');
@@ -636,35 +586,9 @@ describe('Canadian archives and editions', () => {
     expect(meetIdentity({ ...file, date: '2022-04-02' }, { title: null, date: '2022-02-04' })).toMatchObject({ date: '2022-04-02' });
   });
 
-  it('separates competitions in one PDF and refuses to apply page boundaries to a revised book', () => {
-    const hash = 'af99e00754bc6616e651093c703f041de3148b5be55b5c2f9c8849fd497711af';
-    const pages = Array.from({ length: 12 }, () => [pageLine('Header', 10)]);
-    const parts = readWchBook(file, hash, pages);
-    expect(parts.map((part) => part.file.url)).toEqual([file.url, file.url + '#page=4', file.url + '#page=7', file.url + '#page=10']);
-    expect(new Set(parts.map((part) => part.contentHash)).size).toBe(4);
-    expect(parts[1]?.parsed).toMatchObject({ title: '2019 Atlantic Cup', date: '2019-03-30' });
-    expect(() => readWchBook(file, 'changed', pages)).toThrow('boundaries');
-    expect(() => readWchBook(file, hash, pages.slice(0, 5))).toThrow('incomplete');
-  });
-
-  it('splits the Alberta workbook by competition, supplies the missing total heading, and does not date an undated sheet', () => {
-    const book: ResultFile = { ...file, format: 'xlsx', title: 'Other Comps without Dedicated Files' };
-    const hash = 'd9fdb3e95ea4ec042408672e86e0a81fead2474b044479fefd1f622fa2c8559d';
-    const sheets: Sheet[] = ['2013 senior nats', '2014 ross shep', '2013 ofp'].map((name) => ({
-      name,
-      rows: [
-        ['Last Name', 'First Name', 'CAT.', 'Snatch', 'C & J', '', 'RANK'],
-        ['Lee', 'Ann', 'F48', 35, 45, 80, 1],
-      ],
-    }));
-    const parts = readWchWorkbook(book, hash, sheets);
-    expect(parts.map((p) => p.parsed.date)).toEqual(['2013-05-19', '2014-04-17', null]);
-    expect(parts.map((p) => p.parsed.results[0]?.total)).toEqual([80, 80, 80]);
-    expect(parts[1]?.file.url).toBe(file.url + '#sheet=10');
-    expect(meetIdentity(file, { title: null, date: null }, parts[1]?.contentHash)).toMatchObject({ date: '2014-04-17', title: '2014 Ross Shep' });
-    expect(meetIdentity(file, { title: null, date: null }, parts[2]?.contentHash)).toBeNull();
-    expect(() => readWchWorkbook(book, 'changed', sheets)).toThrow('boundaries');
-    expect(() => readWchWorkbook(book, hash, [{ name: 'Other', rows: [] }])).toThrow('unrecognized');
+  it('refuses to read a file that combines several meets as one', () => {
+    expect(() => readWchBook(file, [[pageLine('Header', 10)]])).toThrow('several meets');
+    expect(() => readWchWorkbook({ ...file, format: 'xlsx', title: 'Other Comps without Dedicated Files' }, [])).toThrow('several meets');
   });
 
   it('joins split PDF columns by unambiguous vertical position only', () => {

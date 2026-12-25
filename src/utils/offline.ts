@@ -2,6 +2,7 @@ import {
   toMeetCalendarDate,
   utcCalendarDate,
 } from "@/utils/dateTime";
+import { parseMeetCalendarDay } from "@/utils/timezone";
 import {
   formatDistanceToNow,
 } from "date-fns";
@@ -14,19 +15,12 @@ export type DownloadStatus = {
 
 export type DownloadStatusesLoad = "loading" | "loaded" | "failed";
 
-export type DownloadItem = {
-  id: string;
-  title: string;
-  onDownload: () => Promise<void>;
-  onDelete: () => Promise<void>;
-  status: DownloadStatus | undefined;
-  isDownloading: boolean;
-};
-
 const DOWNLOADABLE_MEET_WINDOW_DAYS = 21;
 
 function shiftCalendarDate(from: string, days: number): string {
-  const [year = NaN, month = NaN, day = NaN] = from.split("-").map(Number);
+  const calendarDay = parseMeetCalendarDay(from);
+  if (!calendarDay) throw new Error(`Invalid date: ${from}`);
+  const { year, month, day } = calendarDay;
   return utcCalendarDate(new Date(Date.UTC(year, month - 1, day + days)));
 }
 
@@ -65,13 +59,3 @@ export function isRowStatusKnown(
 }
 
 export const getMeetDownloadId = (meetName: string) => `meet:${meetName}`;
-
-export const getMeetNameFromDownloadId = (
-  id: string,
-  meetNames: string[],
-): string | null => {
-  if (!id.startsWith("meet:")) return null;
-  const meetName = id.slice("meet:".length);
-  return meetNames.includes(meetName) ? meetName : null;
-};
-

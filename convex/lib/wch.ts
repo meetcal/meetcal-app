@@ -5,7 +5,7 @@ import { groupBy } from './groupBy';
 
 export const WCH_FEDERATION = 'WCH';
 
-export const WCH_SOURCES = ['bc', 'ab', 'sk', 'mb', 'on', 'qc', 'ns', 'masters', 'national', 'ontarioArchive', 'clubChallenge', 'regionalArchive'] as const;
+export const WCH_SOURCES = ['bc', 'ab', 'sk', 'mb', 'on', 'qc', 'ns', 'masters', 'national', 'ontarioArchive', 'clubChallenge'] as const;
 export type WchSource = (typeof WCH_SOURCES)[number];
 
 export const ALBERTA_RANKINGS = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQANNdom0Tcg8SnjQck6d2VCHBO07yaC9eR6szFPugmAAY_iRbaqbuOHAv4HhodWWKyYIr95AO5EAm7/pubhtml';

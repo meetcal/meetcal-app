@@ -4,7 +4,7 @@ export const HTTP_VALIDATOR_CACHE_LIMIT = 64;
 
 export type ValidatorEntry = {
   etag: string;
-  body: unknown;
+  decoded: unknown;
   started?: number;
 };
 

@@ -1,12 +1,13 @@
 'use node';
 
-import { regionalRecordsAction } from './lib/regionalRecords';
-import type { WsoRecord } from './lib/recordClass';
+import * as Effect from 'effect/Effect';
+import { regionalRecordsAction, type RegionScrape } from './lib/regionalRecords';
 import { typedKeys } from '../lib/json';
 import { BC_RECORDS_URL, NOVA_SCOTIA_RECORDS } from '../lib/wch';
 import { RECORD_PROVINCES } from '../lib/wsoSources';
 import { pdfRunLines } from './lib/pdf';
-import { fetchTextRetrying } from './lib/transientFetch';
+import { fetchText, requested } from './lib/http';
+import { decoding, parsing, SourceUnreadable } from './lib/sourceError';
 import { downloadWchFile } from './lib/wchDownload';
 import { readWorkbook } from './lib/xlsxRead';
 import { parseMbRecords, parseOnRecords, parseQcRecords } from './parse/provinces/pdfs';
@@ -14,46 +15,57 @@ import { parseQcMasters, parseSkRecords } from './parse/provinces/sheets';
 import { PROVINCE_PAGES, mbRecordLinks, nsRecordsCsv, onRecordLink, qcRecordLinks, skRecordLinks } from './parse/provinces/sources';
 import { parseBcRecords, parseNsRecords } from './parse/provinces/tables';
 
-async function bytes(url: string, format: 'pdf' | 'xlsx') {
-  const response = await downloadWchFile(url);
-  if ('unavailable' in response) throw new Error(response.unavailable);
-  if (response.format !== format) throw new Error(`expected a ${format} provincial record file`);
-  return response.bytes;
-}
+const bytes = Effect.fnUntraced(function* (url: string, format: 'pdf' | 'xlsx') {
+  const file = yield* downloadWchFile(url);
+  if ('unavailable' in file) return yield* new SourceUnreadable({ message: file.unavailable });
+  if (file.format !== format) return yield* new SourceUnreadable({ message: `expected a ${format} provincial record file` });
+  return file.bytes;
+});
 
-const pdf = async (url: string) => await pdfRunLines(await bytes(url, 'pdf'), { asDisplayed: true });
-const sheets = async (url: string) => readWorkbook(await bytes(url, 'xlsx'));
-const page = (source: keyof typeof PROVINCE_PAGES) => fetchTextRetrying(PROVINCE_PAGES[source]);
+const pdf = (url: string) => bytes(url, 'pdf').pipe(Effect.flatMap((file) => decoding(() => pdfRunLines(file, { asDisplayed: true }))));
+const sheets = (url: string) => bytes(url, 'xlsx').pipe(Effect.flatMap((file) => parsing(() => readWorkbook(file))));
+const text = (url: string) => requested((signal) => fetchText(url, { signal }));
+const page = (source: keyof typeof PROVINCE_PAGES) => text(PROVINCE_PAGES[source]);
 
-async function ontario() {
-  return parseOnRecords(await pdf(onRecordLink(await page('ON'))));
-}
+const AT_ONCE = { concurrency: 'unbounded' } as const;
 
-async function novaScotia() {
-  const link = nsRecordsCsv(await fetchTextRetrying(NOVA_SCOTIA_RECORDS));
-  return parseNsRecords(await fetchTextRetrying(link));
-}
+const britishColumbia = text(BC_RECORDS_URL).pipe(Effect.flatMap((html) => parsing(() => parseBcRecords(html))));
 
-async function quebec() {
-  const links = qcRecordLinks(await page('QC'));
-  const [men, women, masters] = await Promise.all([pdf(links.men), pdf(links.women), sheets(links.masters)]);
-  return [...parseQcRecords(men, 'Men'), ...parseQcRecords(women, 'Women'), ...parseQcMasters(masters)];
-}
+const ontario = Effect.gen(function* () {
+  const html = yield* page('ON');
+  const pages = yield* pdf(yield* parsing(() => onRecordLink(html)));
+  return yield* parsing(() => parseOnRecords(pages));
+});
 
-async function manitoba() {
-  const links = mbRecordLinks(...(await Promise.all([page('MB'), page('MB_MASTERS')])));
-  const [men, women, masters] = await Promise.all([pdf(links.men), pdf(links.women), pdf(links.masters)]);
-  return [...parseMbRecords(men, 'Men'), ...parseMbRecords(women, 'Women'), ...parseMbRecords(masters, 'Masters')];
-}
+const novaScotia = Effect.gen(function* () {
+  const html = yield* text(NOVA_SCOTIA_RECORDS);
+  const csv = yield* text(yield* parsing(() => nsRecordsCsv(html)));
+  return yield* parsing(() => parseNsRecords(csv));
+});
 
-async function saskatchewan() {
-  const links = skRecordLinks(await page('SK'));
-  const [men, women, masters] = await Promise.all([sheets(links.men), sheets(links.women), sheets(links.masters)]);
-  return [...parseSkRecords(men, 'Men'), ...parseSkRecords(women, 'Women'), ...parseSkRecords(masters, 'Masters')];
-}
+const quebec = Effect.gen(function* () {
+  const html = yield* page('QC');
+  const links = yield* parsing(() => qcRecordLinks(html));
+  const [men, women, masters] = yield* Effect.all([pdf(links.men), pdf(links.women), sheets(links.masters)], AT_ONCE);
+  return yield* parsing(() => [...parseQcRecords(men, 'Men'), ...parseQcRecords(women, 'Women'), ...parseQcMasters(masters)]);
+});
 
-const scrapers: Record<keyof typeof RECORD_PROVINCES, () => Promise<WsoRecord[]>> = {
-  BC: async () => parseBcRecords(await fetchTextRetrying(BC_RECORDS_URL)),
+const manitoba = Effect.gen(function* () {
+  const [records, mastersRecords] = yield* Effect.all([page('MB'), page('MB_MASTERS')], AT_ONCE);
+  const links = yield* parsing(() => mbRecordLinks(records, mastersRecords));
+  const [men, women, masters] = yield* Effect.all([pdf(links.men), pdf(links.women), pdf(links.masters)], AT_ONCE);
+  return yield* parsing(() => [...parseMbRecords(men, 'Men'), ...parseMbRecords(women, 'Women'), ...parseMbRecords(masters, 'Masters')]);
+});
+
+const saskatchewan = Effect.gen(function* () {
+  const html = yield* page('SK');
+  const links = yield* parsing(() => skRecordLinks(html));
+  const [men, women, masters] = yield* Effect.all([sheets(links.men), sheets(links.women), sheets(links.masters)], AT_ONCE);
+  return yield* parsing(() => [...parseSkRecords(men, 'Men'), ...parseSkRecords(women, 'Women'), ...parseSkRecords(masters, 'Masters')]);
+});
+
+const scrapers: Record<keyof typeof RECORD_PROVINCES, RegionScrape> = {
+  BC: britishColumbia,
   MB: manitoba,
   NS: novaScotia,
   ON: ontario,

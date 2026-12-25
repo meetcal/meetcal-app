@@ -10,17 +10,14 @@ import { saveAthleteHistoryBatch } from "@/lib/database/athlete-history-store";
 import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { saveSessionAthletes } from "@/lib/database/session-roster-cache";
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from "@/utils/dateTime";
+import { flushEffects } from "@/test-support/async";
 
 void [Animated, Pressable, ScrollView];
 
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 jest.mock("@/components/ui/SubscriptionGate", () => jest.requireActual("@/test-support/open-subscription-gate"));
 jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
   useLocalSearchParams: () => ({ meet: "test-meet", sessionNumber: "1", platform: "Red" }),
-}));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock("@/lib/database/session-roster-cache", () => ({
   getSessionAthletesFromMeetCache: jest.fn(async () => []),
@@ -49,14 +46,6 @@ const athlete = (name: string, number: number, platform: "Red" | "Blue") => ({
   session: { number, platform },
 });
 
-const flush = async () => {
-  await act(async () => {
-    for (let i = 0; i < 5; i += 1) {
-      await new Promise<void>((resolve) => setImmediate(resolve));
-    }
-  });
-};
-
 describe("attempt estimator history fetch", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -76,7 +65,7 @@ describe("attempt estimator history fetch", () => {
     await act(async () => {
       tree = create(<AttemptEstimatorScreen />);
     });
-    await flush();
+    await flushEffects();
 
     expect(fetchAthletesWithSession).toHaveBeenCalledTimes(1);
     expect(fetchAthletesWithSession).toHaveBeenCalledWith("test-meet", 1, "Red");
@@ -111,7 +100,7 @@ describe("attempt estimator history fetch", () => {
     await act(async () => {
       tree = create(<AttemptEstimatorScreen />);
     });
-    await flush();
+    await flushEffects();
 
     expect(fetchRecentAthleteHistoryForNames).toHaveBeenCalledWith(
       ["Session Lifter A"],

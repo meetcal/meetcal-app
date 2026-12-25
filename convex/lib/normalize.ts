@@ -18,12 +18,6 @@ export function normalizeGender(value: string): string {
   return genderOfWord(normalized.toLowerCase(), 'stored') ?? titleCase(normalized);
 }
 
-export function storedGenderSpellings(gender: string): string[] {
-  if (gender === 'Men') return ['Men', 'Male'];
-  if (gender === 'Women') return ['Women', 'Female'];
-  return [gender];
-}
-
 export function athleteGenderLabel(stored: string): string {
   const gender = normalizeGender(stored);
   if (gender === 'Men') return 'Male';

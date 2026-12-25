@@ -1,21 +1,12 @@
 import { isRecord } from '@/lib/is-record';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { Schedule } from '@/types/schedule';
-import type { LiftResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
 import { createKeyedWriteChain, createWriteChain } from '@/lib/data/write-chain';
-import { normalizeLiftResults } from '@/lib/athletes';
-import { ATHLETES_KEY_PREFIX, LIFTING_RESULTS_KEY_PREFIX, SCHEDULE_KEY_PREFIX } from './offline-storage-keys';
 import { decodePersistedTag } from './persisted-tag';
 
 const STORE_KEY = 'meetcal_offline_store';
 
-export interface MeetData {
-  schedule: Schedule | null;
-  scheduleKey: string;
-  athletesKey: string;
-  athletes: LiftResult[];
-  liftingResultsKey: string;
+export interface MeetIndexEntry {
   lastSyncTime: number;
   athletesSyncedAt?: number;
   athletesTag?: string;
@@ -23,7 +14,7 @@ export interface MeetData {
 
 export interface OfflineStore {
   meets: {
-    [meetId: string]: MeetData;
+    [meetId: string]: MeetIndexEntry;
   };
 }
 
@@ -45,23 +36,27 @@ export function meetDataWrites<T>(meetId: string, task: () => Promise<T>): Promi
   return run;
 }
 
-export function emptyMeetEntry(meetId: string): MeetData {
-  return {
-    schedule: null,
-    scheduleKey: `${SCHEDULE_KEY_PREFIX}${meetId}`,
-    athletesKey: `${ATHLETES_KEY_PREFIX}${meetId}`,
-    athletes: [],
-    liftingResultsKey: `${LIFTING_RESULTS_KEY_PREFIX}${meetId}`,
-    lastSyncTime: 0,
-  };
-}
-
 export async function updateStore(mutate: (store: OfflineStore) => void): Promise<void> {
   await storeWrites(async () => {
     const store = await getStore();
     mutate(store);
     await AsyncStorage.setItem(STORE_KEY, JSON.stringify(store));
   });
+}
+
+export async function updateMeetEntry(
+  meetId: string,
+  change: (current: MeetIndexEntry | undefined) => Partial<MeetIndexEntry> | null,
+): Promise<boolean> {
+  let changed = false;
+  await updateStore((store) => {
+    const current = store.meets[meetId];
+    const next = change(current);
+    if (!next) return;
+    store.meets[meetId] = { lastSyncTime: 0, ...current, ...next };
+    changed = true;
+  });
+  return changed;
 }
 
 export async function initStore(): Promise<void> {
@@ -106,29 +101,13 @@ export async function getLastSyncTime(meet: MeetName): Promise<number | null> {
   return (await getStore()).meets[meet]?.lastSyncTime || null;
 }
 
-function toStoredMeetData(meetId: string, value: unknown): MeetData | null {
+function toMeetIndexEntry(value: unknown): MeetIndexEntry | null {
   if (!isRecord(value)) return null;
-  const entry = value;
-  const stringOr = (candidate: unknown, fallback: string) =>
-    typeof candidate === 'string' && candidate.length > 0 ? candidate : fallback;
+  const timeOrZero = (time: unknown) => (typeof time === 'number' && Number.isFinite(time) ? time : 0);
   return {
-    schedule: null,
-    scheduleKey: stringOr(entry.scheduleKey, `${SCHEDULE_KEY_PREFIX}${meetId}`),
-    athletesKey: stringOr(entry.athletesKey, `${ATHLETES_KEY_PREFIX}${meetId}`),
-    athletes: Array.isArray(entry.athletes) ? normalizeLiftResults(entry.athletes) : [],
-    liftingResultsKey: stringOr(
-      entry.liftingResultsKey,
-      `${LIFTING_RESULTS_KEY_PREFIX}${meetId}`,
-    ),
-    lastSyncTime:
-      typeof entry.lastSyncTime === 'number' && Number.isFinite(entry.lastSyncTime)
-        ? entry.lastSyncTime
-        : 0,
-    athletesSyncedAt:
-      typeof entry.athletesSyncedAt === 'number' && Number.isFinite(entry.athletesSyncedAt)
-        ? entry.athletesSyncedAt
-        : 0,
-    ...(typeof entry.athletesTag === 'string' && entry.athletesTag.length > 0 ? { athletesTag: entry.athletesTag } : {}),
+    lastSyncTime: timeOrZero(value.lastSyncTime),
+    athletesSyncedAt: timeOrZero(value.athletesSyncedAt),
+    ...(typeof value.athletesTag === 'string' && value.athletesTag.length > 0 ? { athletesTag: value.athletesTag } : {}),
   };
 }
 
@@ -141,9 +120,9 @@ function toOfflineStore(value: unknown): OfflineStore | null {
   const meets: OfflineStore['meets'] = {};
   let dropped = 0;
   for (const [meetId, entry] of Object.entries(meetsValue)) {
-    const meetData = toStoredMeetData(meetId, entry);
-    if (meetData) {
-      meets[meetId] = meetData;
+    const stored = toMeetIndexEntry(entry);
+    if (stored) {
+      meets[meetId] = stored;
     } else {
       dropped += 1;
     }

@@ -1,4 +1,5 @@
-import { fetchBytes, HttpStatusError } from '../../convex/scrapers/lib/http';
+import { fetchBytes, HttpStatusError, SLOW_SITE_TIMEOUT_MS } from '../../convex/scrapers/lib/http';
+import { runScraper } from '../../convex/scrapers/lib/sourceError';
 import { downloadWchFile, workbookHash } from '../../convex/scrapers/lib/wchDownload';
 
 jest.mock('../../convex/scrapers/lib/http', () => ({
@@ -33,7 +34,7 @@ it.each([
   ['https://www.fedhaltero.qc.ca/Uploads/old.xls', 'Fédération d’haltérophilie du Québec'],
 ])('recognizes an inaccessible document at %s from the page returned', async (url, title) => {
   fetchFile.mockResolvedValueOnce(bytes(`<!doctype html><html><title>${title}</title></html>`));
-  await expect(downloadWchFile(url)).resolves.toHaveProperty('unavailable');
+  await expect(runScraper(downloadWchFile(url))).resolves.toHaveProperty('unavailable');
 });
 
 it.each([
@@ -42,34 +43,34 @@ it.each([
   ['https://example.org/results.pdf', 410],
 ] as const)('recognizes a retired document at %s', async (url, status) => {
   fetchFile.mockRejectedValueOnce(new HttpStatusError(url, status));
-  await expect(downloadWchFile(url)).resolves.toHaveProperty('unavailable');
+  await expect(runScraper(downloadWchFile(url))).resolves.toHaveProperty('unavailable');
 });
 
 it.each([403, 429, 503])('reports an unexpected HTTP %d', async (status) => {
   fetchFile.mockRejectedValueOnce(new HttpStatusError(drive, status));
-  await expect(downloadWchFile(drive)).rejects.toMatchObject({ status });
+  await expect(runScraper(downloadWchFile(drive))).rejects.toMatchObject({ status });
 });
 
 it('keeps a maintenance page visible to the alert', async () => {
   fetchFile.mockResolvedValueOnce(bytes('<html><title>Temporarily unavailable</title></html>'));
-  await expect(downloadWchFile(drive)).rejects.toThrow('not a PDF or workbook');
+  await expect(runScraper(downloadWchFile(drive))).rejects.toThrow('not a PDF or workbook');
 });
 
 it('uses a current official copy in preference to an archived one', async () => {
   fetchFile.mockResolvedValueOnce(bytes('%PDF-1.5'));
-  await expect(downloadWchFile(oldJunior)).resolves.toMatchObject({ format: 'pdf' });
+  await expect(runScraper(downloadWchFile(oldJunior))).resolves.toMatchObject({ format: 'pdf' });
   expect(fetchFile).toHaveBeenCalledTimes(1);
-  expect(fetchFile).toHaveBeenCalledWith(currentJunior, expect.any(Number));
+  expect(fetchFile).toHaveBeenCalledWith(currentJunior, { timeoutMs: SLOW_SITE_TIMEOUT_MS, signal: expect.any(AbortSignal) });
 });
 
 it('requires a byte-for-byte match when falling back to an archived public PDF', async () => {
   fetchFile.mockRejectedValueOnce(new HttpStatusError(currentJunior, 404)).mockResolvedValueOnce(bytes('%PDF-different'));
-  await expect(downloadWchFile(oldJunior)).rejects.toThrow('differs');
-  expect(fetchFile).toHaveBeenLastCalledWith(expect.stringContaining('https://web.archive.org/web/20200920134220id_/'), expect.any(Number));
+  await expect(runScraper(downloadWchFile(oldJunior))).rejects.toThrow('differs');
+  expect(fetchFile).toHaveBeenLastCalledWith(expect.stringContaining('https://web.archive.org/web/20200920134220id_/'), { timeoutMs: SLOW_SITE_TIMEOUT_MS, signal: expect.any(AbortSignal) });
 });
 
 it('does not request a snapshot for an outage', async () => {
   fetchFile.mockRejectedValueOnce(new HttpStatusError(currentJunior, 503));
-  await expect(downloadWchFile(oldJunior)).rejects.toMatchObject({ status: 503 });
+  await expect(runScraper(downloadWchFile(oldJunior))).rejects.toMatchObject({ status: 503 });
   expect(fetchFile).toHaveBeenCalledTimes(1);
 });

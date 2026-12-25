@@ -1,8 +1,7 @@
-import { convertToUTC } from "@/data/meets/config";
 import { Meet, MeetName } from "@/data/types/meet";
 import { SavedSession } from "@/lib/saved-sessions-store";
 import { getCalendarDateInTimeZone } from "@/utils/dateTime";
-import { resolvedMeetTimeZone } from "@/utils/timezone";
+import { resolvedMeetTimeZone, sessionStartMs } from "@/utils/timezone";
 
 export const STARTED_GRACE_MS = 30 * 60 * 1000;
 
@@ -42,19 +41,8 @@ export function selectNextSession(
   let best: NextSessionSelection | null = null;
   for (const session of savedSessions) {
     if (session.meet !== selectedMeet) continue;
-    if (!session.startTime || !session.date) continue;
-
-    let startMs: number;
-    try {
-      startMs = convertToUTC(
-        session.startTime,
-        session.date,
-        timeZoneIdentifier,
-      ).getTime();
-    } catch {
-      continue;
-    }
-    if (Number.isNaN(startMs)) continue;
+    const startMs = sessionStartMs(session, timeZoneIdentifier);
+    if (startMs === null) continue;
     if (startMs <= nowMs - STARTED_GRACE_MS) continue;
 
     if (!best || startMs < best.startMs) {

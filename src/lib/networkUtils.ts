@@ -54,7 +54,7 @@ export async function isNetworkAvailable(): Promise<boolean> {
   }
 }
 
-export function subscribeToNetworkChanges(
+function subscribeToNetworkChanges(
   callback: (isConnected: boolean) => void
 ): () => void {
   if (isOfflineModeSimulated()) {
@@ -64,4 +64,57 @@ export function subscribeToNetworkChanges(
   return addEventListener(state => {
     callback(isReachable(state));
   });
+}
+
+export function watchNetworkStatus(listener: (isConnected: boolean) => void): () => void {
+  let stopped = false;
+  let reported: boolean | null = null;
+  const report = (isConnected: boolean) => {
+    if (stopped || reported === isConnected) return;
+    reported = isConnected;
+    listener(isConnected);
+  };
+
+  const unsubscribe = subscribeToNetworkChanges(report);
+  void isNetworkAvailable().then((isConnected) => {
+    if (reported === null) report(isConnected);
+  });
+
+  return () => {
+    stopped = true;
+    unsubscribe();
+  };
+}
+
+export const RECONNECT_REFETCH_JITTER_MAX_MS = 1500;
+
+export function reconnectRefetchDelayMs(random: () => number = Math.random): number {
+  const value = Math.floor(random() * RECONNECT_REFETCH_JITTER_MAX_MS);
+  return Math.min(Math.max(value, 0), RECONNECT_REFETCH_JITTER_MAX_MS - 1);
+}
+
+export type ReconnectOptions = { jitter?: boolean };
+
+export function onReconnect(listener: () => void, { jitter = true }: ReconnectOptions = {}): () => void {
+  let wasConnected: boolean | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const unsubscribe = subscribeToNetworkChanges((isConnected) => {
+    const cameBack = isConnected && wasConnected === false;
+    wasConnected = isConnected;
+    if (!cameBack || timer !== null) return;
+    if (!jitter) {
+      listener();
+      return;
+    }
+    timer = setTimeout(() => {
+      timer = null;
+      listener();
+    }, reconnectRefetchDelayMs());
+  });
+
+  return () => {
+    if (timer !== null) clearTimeout(timer);
+    unsubscribe();
+  };
 }

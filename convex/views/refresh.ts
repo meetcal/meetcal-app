@@ -1,6 +1,9 @@
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
 import { syncMeetNames } from '../meetNames';
 import { isStringList, isTextPair, parsedAs } from '../lib/json';
 import { chunks } from '../lib/concurrency';
+import { attempting, computing, rejectionOf, runHandler, type AttemptFailed } from '../lib/effects';
 import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
@@ -11,7 +14,8 @@ import { buildStats } from './builders';
 import { loadMeetIndex } from './meetIndex';
 import { rebuildMeet, startRebuild } from './rebuild';
 import { applyPendingShardChanges } from './searchDirectory';
-import { type Hint, type HintPage, REBUILD_STAGES, REFRESH_DELAY_MS, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RefreshBegin, STAGE_BUDGET_MS, beginOrRetry, deleteHandled, refreshState } from './shared';
+import { beginOrRetry, deleteHandled, holdingLease } from './lease';
+import { type Hint, type HintPage, REBUILD_STAGES, REFRESH_DELAY_MS, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RefreshBegin, STAGE_BUDGET_MS, refreshState } from './shared';
 import { HOUR_MS } from '../lib/dates';
 
 const MAX_TARGETED_HINTS = 2000;
@@ -26,10 +30,10 @@ const MEETS_PER_EXISTENCE_CHECK = 200;
 
 const REFRESH_LEASE_MS = 11 * 60 * 1000;
 
-function storedPosition(position: { stage: string; offset: number; after?: string; cursor?: string; startedAt?: number; again: boolean } | undefined): RebuildPosition | null {
-  if (!position || position.startedAt === undefined) return null;
+function storedPosition(position: { stage: string; offset: number; after?: string; cursor?: string; startedAt: number; again: boolean } | undefined): RebuildPosition | null {
+  if (!position) return null;
   const stage = REBUILD_STAGES.find((s) => s === position.stage);
-  return stage === undefined ? null : { ...position, stage, startedAt: position.startedAt };
+  return stage === undefined ? null : { ...position, stage };
 }
 
 export const beginRefresh = internalMutation({
@@ -149,9 +153,11 @@ export const clearRebuildFailures = internalMutation({
   },
 });
 
+type Counts = Record<string, number>;
+
 export const refresh = internalAction({
   args: { after: v.optional(v.number()) },
-  handler: async (ctx, { after }): Promise<Record<string, number>> => await runRefresh(ctx, after),
+  handler: (ctx, { after }): Promise<Counts> => runHandler(runRefresh(ctx, after)),
 });
 
 const HINT_BACKLOG_ALERT_MS = 2 * HOUR_MS;
@@ -161,67 +167,66 @@ const REBUILD_RESTART_ALERT = 2;
 export const refreshHealth = internalQuery({
   args: {},
   handler: async (ctx) => {
-    const legacy = await ctx.db
-      .query('view_hints')
-      .withIndex('by_updatedAt', (q) => q.eq('updatedAt', undefined))
-      .first();
-    const dated = await ctx.db
-      .query('view_hints')
-      .withIndex('by_updatedAt', (q) => q.gte('updatedAt', 0))
-      .first();
-    const oldest = [legacy?._creationTime, dated?.updatedAt].filter((t): t is number => t !== undefined);
+    const oldest = await ctx.db.query('view_hints').withIndex('by_updatedAt').first();
     const state = await refreshState(ctx);
     return {
-      oldestHintAt: oldest.length ? Math.min(...oldest) : null,
+      oldestHintAt: oldest?.updatedAt ?? null,
       rebuildRestarts: state?.rebuildRestarts ?? 0,
       rebuildFailures: state?.rebuildFailures ?? 0,
     };
   },
 });
 
-export const refreshJob = internalAction({
-  args: {},
-  handler: async (ctx): Promise<Record<string, number>> => {
-    const result = await runRefresh(ctx);
-    if ((await ctx.runQuery(internal.views.jsonViewAnyAge, { key: SEARCH_SHARD_SIZES_VIEW })) === null) {
-      result.searchShards = await ctx.runAction(internal.views.buildSearchShards, {});
-    }
-    const health: { oldestHintAt: number | null; rebuildRestarts: number; rebuildFailures: number } = await ctx.runQuery(
-      internal.views.refreshHealth,
-      {},
-    );
-    const problems: string[] = [];
-    if ((result.failed ?? 0) > 0) {
-      problems.push(`${result.failed} view build(s) failed and stay pending`);
-    }
-    if (health.oldestHintAt !== null && Date.now() - health.oldestHintAt > HINT_BACKLOG_ALERT_MS) {
-      problems.push(`a write has waited ${Math.round((Date.now() - health.oldestHintAt) / 60_000)} minutes for its views to refresh`);
-    }
-    if (health.rebuildFailures > 0) {
-      problems.push(`the last full rebuild could not build ${health.rebuildFailures} group(s) of views, and no refresh has rebuilt them since`);
-    }
-    if (health.rebuildRestarts >= REBUILD_RESTART_ALERT) {
-      problems.push(`the full rebuild has stopped and been restarted ${health.rebuildRestarts} times`);
-    }
-    if (problems.length) throw new Error(`views are behind: ${problems.join('; ')} (see the Convex logs for views:refresh and views:rebuildStage)`);
-    return result;
-  },
-});
+type RefreshHealth = { oldestHintAt: number | null; rebuildRestarts: number; rebuildFailures: number };
 
-async function runRefresh(ctx: ActionCtx, after?: number): Promise<Record<string, number>> {
-  const begin = await beginOrRetry(ctx, internal.views.refresh);
-  if (begin.busy) return { busy: 1 };
-  try {
-    return await refreshWith(ctx, begin, after);
-  } finally {
-    if (begin.lease !== null) await ctx.runMutation(internal.views.releaseRefresh, { lease: begin.lease });
-  }
+class ViewsBehind extends Data.TaggedError('ViewsBehind')<{ message: string }> {
+  override readonly name = 'Error';
 }
 
-async function refreshWith(ctx: ActionCtx, begin: RefreshBegin, after: number | undefined): Promise<Record<string, number>> {
+const refreshAndCheck = Effect.fnUntraced(function* (ctx: ActionCtx) {
+  const result = yield* runRefresh(ctx);
+  const shardSizes = yield* attempting((): Promise<string | null> => ctx.runQuery(internal.views.jsonViewAnyAge, { key: SEARCH_SHARD_SIZES_VIEW }));
+  if (shardSizes === null) result.searchShards = yield* attempting((): Promise<number> => ctx.runAction(internal.views.buildSearchShards, {}));
+  const health = yield* attempting((): Promise<RefreshHealth> => ctx.runQuery(internal.views.refreshHealth, {}));
+  const problems: string[] = [];
+  if ((result.failed ?? 0) > 0) {
+    problems.push(`${result.failed} view build(s) failed and stay pending`);
+  }
+  if (health.oldestHintAt !== null && Date.now() - health.oldestHintAt > HINT_BACKLOG_ALERT_MS) {
+    problems.push(`a write has waited ${Math.round((Date.now() - health.oldestHintAt) / 60_000)} minutes for its views to refresh`);
+  }
+  if (health.rebuildFailures > 0) {
+    problems.push(`the last full rebuild could not build ${health.rebuildFailures} group(s) of views, and no refresh has rebuilt them since`);
+  }
+  if (health.rebuildRestarts >= REBUILD_RESTART_ALERT) {
+    problems.push(`the full rebuild has stopped and been restarted ${health.rebuildRestarts} times`);
+  }
+  if (problems.length) return yield* new ViewsBehind({ message: `views are behind: ${problems.join('; ')} (see the Convex logs for views:refresh and views:rebuildStage)` });
+  return result;
+});
+
+export const refreshJob = internalAction({
+  args: {},
+  handler: (ctx): Promise<Counts> => runHandler(refreshAndCheck(ctx)),
+});
+
+const runRefresh = Effect.fnUntraced(function* (ctx: ActionCtx, after?: number): Effect.fn.Return<Counts, AttemptFailed> {
+  const begin = yield* beginOrRetry(ctx, internal.views.refresh);
+  if (begin.busy) return { busy: 1 };
+  return yield* holdingLease(ctx, begin, refreshWith(ctx, begin, after));
+});
+
+const syncDirectory = Effect.fnUntraced(function* (ctx: ActionCtx, names: string[]) {
+  for (const batch of chunks(names, RESULT_NAMES_SYNC_BATCH)) {
+    yield* attempting(() => ctx.runMutation(internal.views.syncResultNames, { names: batch }));
+  }
+  yield* applyPendingShardChanges(ctx);
+});
+
+const refreshWith = Effect.fnUntraced(function* (ctx: ActionCtx, begin: RefreshBegin, after: number | undefined): Effect.fn.Return<Counts, AttemptFailed> {
   const rebuildAlive = begin.rebuildHeartbeat !== null && Date.now() - begin.rebuildHeartbeat < REBUILD_STALE_MS;
   if (begin.rebuilding && rebuildAlive) {
-    await ctx.runMutation(internal.views.queueRefresh, { delayMs: REBUILD_WAIT_MS });
+    yield* attempting(() => ctx.runMutation(internal.views.queueRefresh, { delayMs: REBUILD_WAIT_MS }));
     return { waiting: 1 };
   }
   if (begin.rebuilding) {
@@ -230,26 +235,27 @@ async function refreshWith(ctx: ActionCtx, begin: RefreshBegin, after: number | 
       `views: the full rebuild stopped (last stage began ${begin.rebuildHeartbeat === null ? 'never' : new Date(begin.rebuildHeartbeat).toISOString()}); ` +
         (from ? `resuming it at ${from.stage}@${from.offset}${from.after !== undefined ? ` after ${from.after}` : ''}` : 'starting it again'),
     );
-    await startRebuild(ctx, { again: true, restarted: true, from });
+    yield* startRebuild(ctx, { again: true, restarted: true, from });
     return { restarted: 1 };
   }
-  const page: HintPage = await ctx.runQuery(internal.views.pendingHints, after === undefined ? {} : { after });
+  const page = yield* attempting((): Promise<HintPage> => ctx.runQuery(internal.views.pendingHints, after === undefined ? {} : { after }));
   if (page.hints.length === 0) return { hints: 0 };
   if (page.overflow) {
-    await startRebuild(ctx, { again: true });
+    yield* startRebuild(ctx, { again: true });
     return { full: 1 };
   }
-  const result = await refreshTargets(ctx, page.hints);
-  if (page.more && result.deferred === 0 && page.lastRead !== null) {
-    await ctx.scheduler.runAfter(0, internal.views.refresh, { after: page.lastRead });
+  const result = yield* refreshTargets(ctx, page.hints);
+  const { lastRead } = page;
+  if (page.more && result.deferred === 0 && lastRead !== null) {
+    yield* attempting(() => ctx.scheduler.runAfter(0, internal.views.refresh, { after: lastRead }));
     return { ...result, more: 1 };
   }
   return result;
-}
+});
 
 const REFERENCE_TABLES: ReadonlySet<string> = new Set(['records', 'standards', 'qualifying_totals', 'intl_rankings']);
 
-async function refreshTargets(ctx: ActionCtx, hints: readonly Hint[]): Promise<Record<string, number>> {
+const refreshTargets = Effect.fnUntraced(function* (ctx: ActionCtx, hints: readonly Hint[]): Effect.fn.Return<Counts, AttemptFailed> {
   const started = Date.now();
   const overBudget = () => Date.now() - started > STAGE_BUDGET_MS;
   let deferred = false;
@@ -257,22 +263,25 @@ async function refreshTargets(ctx: ActionCtx, hints: readonly Hint[]): Promise<R
   let handled = 0;
   let kept = 0;
   const failed: string[] = [];
-  const build = async (label: string, run: () => Promise<unknown>): Promise<boolean> => {
-    try {
-      await run();
-      rebuilt += 1;
-      return true;
-    } catch (error) {
-      console.error(`views: could not rebuild ${label}; its changes stay pending`, error);
-      failed.push(label);
-      return false;
-    }
-  };
-  const done = async (covered: readonly Hint[]) => {
-    const outcome = await deleteHandled(ctx, covered);
-    handled += outcome.deleted;
-    kept += outcome.kept;
-  };
+  const build = <E>(label: string, work: Effect.Effect<unknown, E>): Effect.Effect<boolean> =>
+    Effect.matchCause(work, {
+      onSuccess: () => {
+        rebuilt += 1;
+        return true;
+      },
+      onFailure: (cause) => {
+        console.error(`views: could not rebuild ${label}; its changes stay pending`, rejectionOf(cause));
+        failed.push(label);
+        return false;
+      },
+    });
+  const done = (covered: readonly Hint[]) =>
+    deleteHandled(ctx, covered).pipe(
+      Effect.map((outcome) => {
+        handled += outcome.deleted;
+        kept += outcome.kept;
+      }),
+    );
   const inBudget = () => {
     if (!deferred && overBudget()) deferred = true;
     return !deferred;
@@ -282,45 +291,45 @@ async function refreshTargets(ctx: ActionCtx, hints: readonly Hint[]): Promise<R
   const natCovered: Hint[] = [];
   for (const hint of ofKind('nat')) {
     if (!inBudget()) break;
-    const [federation, ageCategory] = parsedAs(hint.key, isTextPair, 'a national ranking hint');
-    if (await build(natKey(federation, ageCategory), () => ctx.runAction(internal.views.buildNat, { federation, ageCategory }))) {
+    const [federation, ageCategory] = yield* computing(() => parsedAs(hint.key, isTextPair, 'a national ranking hint'));
+    if (yield* build(natKey(federation, ageCategory), attempting(() => ctx.runAction(internal.views.buildNat, { federation, ageCategory })))) {
       natCovered.push(hint);
     }
   }
-  await done(natCovered);
+  yield* done(natCovered);
 
   const meetHints = ofKind('meet');
   const athleteHints = ofKind('athlete');
-  const index = meetHints.length + athleteHints.length > 0 && inBudget() ? await loadMeetIndex(ctx) : [];
+  const index = meetHints.length + athleteHints.length > 0 && inBudget() ? yield* loadMeetIndex(ctx) : [];
   const failedMeets = new Set<string>();
   const hintedMeets = new Set(meetHints.map((h) => h.key));
   if (meetHints.length > 0 && inBudget()) {
     const hinted = [...hintedMeets].sort(compareBytes);
     const known = new Set<string>();
     for (let i = 0; i < hinted.length; i += MEETS_PER_EXISTENCE_CHECK) {
-      const found: string[] = await ctx.runQuery(internal.views.meetsWithViews, { meets: hinted.slice(i, i + MEETS_PER_EXISTENCE_CHECK) });
+      const found = yield* attempting((): Promise<string[]> => ctx.runQuery(internal.views.meetsWithViews, { meets: hinted.slice(i, i + MEETS_PER_EXISTENCE_CHECK) }));
       for (const meet of found) known.add(meet);
     }
     const unlisted = hinted.filter((meet) => !known.has(meet));
     const indexed = new Set(index);
     const add = [...known].filter((meet) => !indexed.has(meet));
     const remove = unlisted.filter((meet) => indexed.has(meet));
-    if (add.length + remove.length > 0) await ctx.runMutation(internal.views.patchMeetIndex, { add, remove });
+    if (add.length + remove.length > 0) yield* attempting(() => ctx.runMutation(internal.views.patchMeetIndex, { add, remove }));
     const covered = new Set<string>();
     for (let i = 0; i < unlisted.length; i += 50) {
       const batch = unlisted.slice(i, i + 50);
-      if (await build(`views of ${batch.length} meet(s) with no row or roster`, () => ctx.runMutation(internal.views.deleteMeetViews, { meets: batch }))) {
+      if (yield* build(`views of ${batch.length} meet(s) with no row or roster`, attempting(() => ctx.runMutation(internal.views.deleteMeetViews, { meets: batch })))) {
         batch.forEach((meet) => covered.add(meet));
       }
     }
     for (const meet of hinted) {
       if (!known.has(meet)) continue;
       if (!inBudget()) break;
-      if (await build(`meet ${meet}`, () => rebuildMeet(ctx, meet))) covered.add(meet);
+      if (yield* build(`meet ${meet}`, rebuildMeet(ctx, meet))) covered.add(meet);
       else failedMeets.add(meet);
     }
-    const meetNamesSynced = await build('meet name index', () => syncMeetNames(ctx, hinted));
-    await done(meetHints.filter((h) => meetNamesSynced && covered.has(h.key)));
+    const meetNamesSynced = yield* build('meet name index', attempting(() => syncMeetNames(ctx, hinted)));
+    yield* done(meetHints.filter((h) => meetNamesSynced && covered.has(h.key)));
   }
 
   if (athleteHints.length > 0 && inBudget()) {
@@ -329,7 +338,7 @@ async function refreshTargets(ctx: ActionCtx, hints: readonly Hint[]): Promise<R
     const keys = [...since.keys()];
     const listings: RosterListing[] = [];
     for (let i = 0; i < index.length && inBudget(); i += MEETS_PER_KEY_CHECK) {
-      listings.push(...(await ctx.runQuery(internal.views.meetsListingAny, { meets: index.slice(i, i + MEETS_PER_KEY_CHECK), keys })));
+      listings.push(...(yield* attempting((): Promise<RosterListing[]> => ctx.runQuery(internal.views.meetsListingAny, { meets: index.slice(i, i + MEETS_PER_KEY_CHECK), keys }))));
     }
     if (!deferred) {
       const blocked = new Set<string>();
@@ -343,47 +352,42 @@ async function refreshTargets(ctx: ActionCtx, hints: readonly Hint[]): Promise<R
           continue;
         }
         const stats = listing.keys.some((key) => athleteChangeAffects('stats', since.get(key), listing.statsMeta ?? undefined));
-        const ok = await build(`${stats ? 'timelines and stats' : 'timelines'} of ${listing.meet}`, async () => {
-          await ctx.runMutation(internal.views.buildMeetTimelines, { meet: listing.meet, changed: listing.keys });
-          if (stats) await buildStats(ctx, listing.meet);
-        });
+        const timelines = attempting(() => ctx.runMutation(internal.views.buildMeetTimelines, { meet: listing.meet, changed: listing.keys }));
+        const ok = yield* build(
+          `${stats ? 'timelines and stats' : 'timelines'} of ${listing.meet}`,
+          stats ? Effect.andThen(timelines, buildStats(ctx, listing.meet)) : timelines,
+        );
         if (!ok) listing.keys.forEach((key) => blocked.add(key));
       }
-      await done(athleteHints.filter((h) => !blocked.has(h.key)));
+      yield* done(athleteHints.filter((h) => !blocked.has(h.key)));
     }
   }
 
   const tableHints = ofKind('table');
   const referenceHints = [...tableHints.filter((h) => REFERENCE_TABLES.has(h.key)), ...ofKind('adaptive')];
   if (referenceHints.length > 0 && inBudget()) {
-    if (await build('reference tables', () => ctx.runMutation(internal.views.buildReferenceTables, {}))) await done(referenceHints);
+    if (yield* build('reference tables', attempting(() => ctx.runMutation(internal.views.buildReferenceTables, {})))) yield* done(referenceHints);
   }
   const clubHints = tableHints.filter((h) => h.key === 'athletes');
   if (clubHints.length > 0 && inBudget()) {
-    if (await build('club list', () => ctx.runAction(internal.views.buildClubs, {}))) await done(clubHints);
+    if (yield* build('club list', attempting(() => ctx.runAction(internal.views.buildClubs, {})))) yield* done(clubHints);
   }
   const wsoHints = tableHints.filter((h) => h.key === 'wso_records');
   if (wsoHints.length > 0 && inBudget()) {
-    if (await build('WSO records', () => ctx.runMutation(internal.views.buildWso, {}))) await done(wsoHints);
+    if (yield* build('WSO records', attempting(() => ctx.runMutation(internal.views.buildWso, {})))) yield* done(wsoHints);
   }
 
   const nameHints = ofKind('name');
   if (nameHints.length > 0 && inBudget()) {
     const names = [...new Set(nameHints.map((h) => h.key))];
-    const ok = await build('search directory', async () => {
-      for (const batch of chunks(names, RESULT_NAMES_SYNC_BATCH)) {
-        await ctx.runMutation(internal.views.syncResultNames, { names: batch });
-      }
-      await applyPendingShardChanges(ctx);
-    });
-    if (ok) await done(nameHints);
+    if (yield* build('search directory', syncDirectory(ctx, names))) yield* done(nameHints);
   }
 
   const readKinds = new Set(['nat', 'meet', 'athlete', 'adaptive', 'name']);
   const builtTables = new Set([...REFERENCE_TABLES, 'athletes', 'wso_records']);
-  await done(hints.filter((h) => (h.kind === 'table' ? !builtTables.has(h.key) : !readKinds.has(h.kind))));
+  yield* done(hints.filter((h) => (h.kind === 'table' ? !builtTables.has(h.key) : !readKinds.has(h.kind))));
 
-  if (deferred || kept > 0) await ctx.runMutation(internal.views.queueRefresh, { delayMs: REFRESH_DELAY_MS });
-  if (!deferred && failed.length === 0) await ctx.runMutation(internal.views.clearRebuildFailures, {});
+  if (deferred || kept > 0) yield* attempting(() => ctx.runMutation(internal.views.queueRefresh, { delayMs: REFRESH_DELAY_MS }));
+  if (!deferred && failed.length === 0) yield* attempting(() => ctx.runMutation(internal.views.clearRebuildFailures, {}));
   return { hints: hints.length, handled, kept, rebuilt, failed: failed.length, deferred: deferred ? 1 : 0 };
-}
+});

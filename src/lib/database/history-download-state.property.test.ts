@@ -4,11 +4,6 @@ import { HISTORY_REFRESH_TTL_MS, pruneHistorySyncedAt } from '@/lib/database/his
 
 jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true) }));
 
-jest.mock('@/lib/database/queries', () => ({
-  fetchSchedule: jest.fn(async () => []),
-  fetchAthletesWithSession: jest.fn(async () => []),
-}));
-
 beforeEach(async () => {
   await AsyncStorage.clear();
   jest.spyOn(console, 'error').mockImplementation(() => {});

@@ -1,16 +1,20 @@
 jest.mock("@react-native-async-storage/async-storage", () => require("./jest/async-storage-mock"));
 
-jest.mock("react-native-reanimated", () => require("./jest/reanimated-mock"));
-
 jest.mock("unpdf", () => ({
   getDocumentProxy: () => {
     throw new Error("unpdf is ESM only and does not load in Jest; parse PDFs with convex-tests/scrapers/pdfRunLines.mjs");
   },
 }));
 
-jest.mock("@react-native-community/netinfo", () =>
-  require("@react-native-community/netinfo/jest/netinfo-mock.js"),
-);
+jest.mock("@react-native-community/netinfo", () => require("./jest/netinfo-mock"));
+
+jest.mock("react-native-reanimated", () => require("./jest/reanimated-mock"));
+jest.mock("react-native-safe-area-context", () => require("./jest/safe-area-mock"));
+jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
+jest.mock("@/contexts/ThemeContext", () => ({
+  ...jest.requireActual("@/contexts/ThemeContext"),
+  useTheme: () => ({ currentTheme: "light" }),
+}));
 
 const fastCheckParameters = require("./jest/fast-check-config").fastCheckParameters(process.env);
 require("fast-check").configureGlobal(fastCheckParameters);

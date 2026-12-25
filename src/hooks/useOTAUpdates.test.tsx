@@ -7,6 +7,7 @@ import {
   useOTAUpdates,
 } from "@/hooks/useOTAUpdates";
 import { itemAt } from "@/test-support/checked-access";
+import { flushEffects } from "@/test-support/async";
 
 const mockCheckForUpdate = jest.fn();
 const mockFetchUpdate = jest.fn(async () => ({ isNew: true }));
@@ -32,12 +33,6 @@ function available(id: string) {
   return { isAvailable: true, manifest: { id }, isRollBackToEmbedded: false };
 }
 
-async function flush(): Promise<void> {
-  await act(async () => {
-    for (let i = 0; i < 10; i += 1) await Promise.resolve();
-  });
-}
-
 let rerender: () => Promise<void> = async () => {};
 
 async function mount() {
@@ -51,14 +46,14 @@ async function mount() {
   await act(async () => {
     renderer = create(<Harness tick={0} />);
   });
-  await flush();
+  await flushEffects();
   let tick = 0;
   rerender = async () => {
     tick += 1;
     await act(async () => {
       renderer.update(<Harness tick={tick} />);
     });
-    await flush();
+    await flushEffects();
   };
   return ref;
 }
@@ -73,7 +68,7 @@ async function foreground(): Promise<void> {
   await act(async () => {
     appStateListener?.("active");
   });
-  await flush();
+  await flushEffects();
 }
 
 describe("useOTAUpdates", () => {

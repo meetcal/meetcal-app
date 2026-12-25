@@ -11,10 +11,11 @@ import { squash } from '../../lib/normalize';
 
 export const RECHECK_DAYS = 21;
 
-export type LedgerEntry = { status: 'stored' | 'empty' | 'mirror' | 'failed' | 'unreadable'; attempts: number; date: string | null; checkedAt: number };
+export type LedgerEntry = { status: 'stored' | 'empty' | 'mirror' | 'failed' | 'unreadable'; attempts: number; date: string | null; checkedAt: number; final?: true };
 
 export function isDue(entry: LedgerEntry | undefined, now: number, checkedSince?: number): boolean {
   if (entry === undefined) return true;
+  if (entry.final) return false;
   if (checkedSince !== undefined) return entry.checkedAt < checkedSince;
   if (entry.status === 'unreadable') return false;
   if (entry.status === 'failed' && entry.attempts < MAX_FILE_ATTEMPTS) return true;
@@ -102,7 +103,6 @@ export type StoredResult = {
   date: string;
   name: string;
   age: string;
-  snatchRank?: number | { age: string; rank: number }[];
   bodyWeight?: number;
   snatch1?: number;
   snatch2?: number;
@@ -132,7 +132,6 @@ function storedResult(result: OwlcmsResult, meet: { eventId: string; meet: strin
     ...(result.province ? { wchProvince: result.province } : {}),
     ...(result.affiliationConflict ? { wchAffiliationConflict: result.affiliationConflict } : {}),
     ...(result.born && result.born >= 1900 && result.born <= new Date(Date.now()).getUTCFullYear() ? { wchBirthYear: result.born } : {}),
-    ...(result.snatchRank ? { snatchRank: result.snatchRank } : {}),
     bodyWeight: present(result.bodyWeight),
     snatch1: present(result.snatch1),
     snatch2: present(result.snatch2),
@@ -163,8 +162,6 @@ export function storedResults(results: readonly OwlcmsResult[], meet: { eventId:
   for (const group of wchPerformanceGroups(rows, (r) => r.age)) {
     const row = group.reduce((kept, next) => (narrowerCategory(next.age, kept.age) ? next : kept));
     if (group.length > 1) {
-      const ranks = group.flatMap((entry) => (typeof entry.snatchRank === 'number' ? [{ age: entry.age, rank: entry.snatchRank }] : []));
-      if (ranks.some((entry) => entry.age !== row.age)) row.snatchRank = ranks;
       const { province, born } = sharedAffiliation(group);
       if (province) row.wchProvince = province;
       else delete row.wchProvince;

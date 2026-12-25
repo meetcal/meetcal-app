@@ -1,0 +1,22 @@
+{
+  "function": "users:setAutoUnsave",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "enabled": true
+      },
+      "body": {
+        "auto_unsave_started_sessions": true
+      }
+    },
+    {
+      "args": {
+        "enabled": false
+      },
+      "body": {
+        "auto_unsave_started_sessions": false
+      }
+    }
+  ]
+}

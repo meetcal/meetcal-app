@@ -42,7 +42,7 @@ function ClubMeetsListScreenContent() {
   const { club } = useLocalSearchParams<{ club: string }>();
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [isOffline] = useIsOffline();
+  const { isOffline } = useIsOffline();
   const params = useMemo<[string] | null>(() => (club ? [club] : null), [club]);
   const {
     data: allMeets,

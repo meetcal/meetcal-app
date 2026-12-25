@@ -78,8 +78,8 @@ describe('toMeetCalendarDate', () => {
 describe('meetCalendarDateAnchor', () => {
   it('anchors a real date at noon UTC on that date', () => {
     fc.assert(
-      fc.property(isoCalendarDateArb, isoDateSuffixOrNoneArb, (date, suffix) => {
-        expect(meetCalendarDateAnchor(`${date}${suffix}`)?.toISOString()).toBe(`${date}T12:00:00.000Z`);
+      fc.property(isoCalendarDateArb, (date) => {
+        expect(meetCalendarDateAnchor(date)?.toISOString()).toBe(`${date}T12:00:00.000Z`);
       }),
     );
   });

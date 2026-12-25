@@ -6,7 +6,11 @@ import { isRecord } from './json';
 const LEGACY = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const CURRENT = '2026-07-28';
 const VERSION_KEY = 'io.modelcontextprotocol/protocolVersion';
-const INFO = { name: 'meetcal', title: 'MeetCal', version: '1.0.0' };
+const NO_WORKER_VERSION = 'unknown';
+
+export const workerVersion = (): string => process.env.MCP_WORKER_VERSION ?? NO_WORKER_VERSION;
+
+const serverInfo = () => ({ name: 'meetcal', title: 'MeetCal', version: workerVersion() });
 const CAPABILITIES = { tools: {} };
 export type ReportAnswer = { ok: boolean; text: string; warning?: string };
 type Run = (call: string) => Effect.Effect<ReportAnswer, AttemptFailed>;
@@ -59,10 +63,10 @@ export const answer = Effect.fnUntraced(function* (message: unknown, headers: He
   });
   if (method === 'initialize' && !modern) {
     const protocolVersion = LEGACY.find((value) => value === params.protocolVersion) ?? LEGACY[0];
-    return success({ protocolVersion, capabilities: CAPABILITIES, serverInfo: INFO });
+    return success({ protocolVersion, capabilities: CAPABILITIES, serverInfo: serverInfo() });
   }
   if (method === 'server/discover' && modern) {
-    return success({ supportedVersions: [CURRENT], capabilities: CAPABILITIES, _meta: { 'io.modelcontextprotocol/serverInfo': INFO } });
+    return success({ supportedVersions: [CURRENT], capabilities: CAPABILITIES, _meta: { 'io.modelcontextprotocol/serverInfo': serverInfo() } });
   }
   if (method === 'ping') return success({});
   if (method === 'tools/list') {

@@ -1,7 +1,7 @@
 import { getFunctionName } from 'convex/server';
 import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { JOBS } from '../convex/cronJobs';
-import { eventDateOutliers, health, resultDatePage, suspectDateCounts } from '../convex/resultDateChecks';
+import { eventDateOutliers, health, resultDatePage, resultDateProblems, suspectDateCounts } from '../convex/resultDateChecks';
 import { describeFailure } from '../convex/lib/cronAlerts';
 import { ACCEPTED_RESULT_DATES } from '../convex/lib/resultDateBaseline';
 import { reviewResultDates, resultDateSource, type ResultDateProblem } from '../convex/lib/resultDateReview';
@@ -138,5 +138,18 @@ describe('result-date-health job (#669)', () => {
     const described = describeFailure(failure);
     expect(described.failedSources).toEqual([resultDateSource('6706', 'Wicked Wintah Warmah'), resultDateSource('9100', 'Birthday Meet')]);
     expect(described.error).toContain('result-date-health: 2 result-date findings need review');
+  });
+
+  it('reads every page, adding up an event split across two, and fails when a page cannot be read', async () => {
+    const pages = [
+      { groups: [{ eventId: '1', meet: 'Split', dates: { '2024-01-01': 1, '2024-01-02': 1, '2024-01-03': 1 } }], cursor: 'page-2', isDone: false },
+      { groups: [{ eventId: '1', meet: 'Split', dates: { '2024-01-03': 1, '2024-01-04': 1, '2024-01-05': 1 } }], cursor: 'end', isDone: true },
+    ];
+    const runQuery = jest.fn(async (_ref: unknown, { cursor }: { cursor: string | null }) => pages[cursor === null ? 0 : 1]);
+    expect(await handlerOf<Record<string, never>, unknown>(resultDateProblems)({ runQuery }, {})).toEqual([{ eventId: '1', meet: 'Split', rows: 6, dates: 5, first: '2024-01-01', last: '2024-01-05' }]);
+    expect(runQuery.mock.calls.map(([, args]) => args.cursor)).toEqual([null, 'page-2']);
+    const lost = new Error('page is gone');
+    runQuery.mockImplementation(async (_ref, { cursor }) => (cursor === null ? pages[0] : Promise.reject(lost)));
+    await expect(handlerOf(health)({ runQuery }, {})).rejects.toBe(lost);
   });
 });

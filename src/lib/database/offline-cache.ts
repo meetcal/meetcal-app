@@ -109,16 +109,6 @@ export async function getOfflineCacheSyncedAt(key: string): Promise<number | nul
 
 export async function setOfflineCache<T>(key: string, data: T, tag: string | null = null): Promise<OfflineCacheEntry<T>> {
   const entry: OfflineCacheEntry<T> = withTag({ data, lastSynced: Date.now() }, tag);
-  try {
-    await AsyncStorage.setItem(key, JSON.stringify(storedEntry(entry)));
-  } catch (error) {
-    console.error('Error writing offline cache:', error);
-  }
-  return entry;
-}
-
-export async function replaceOfflineCache<T>(key: string, data: T, tag: string | null = null): Promise<OfflineCacheEntry<T>> {
-  const entry: OfflineCacheEntry<T> = withTag({ data, lastSynced: Date.now() }, tag);
   await AsyncStorage.setItem(key, JSON.stringify(storedEntry(entry)));
   return entry;
 }
