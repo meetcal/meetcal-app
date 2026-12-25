@@ -599,6 +599,41 @@ describe('meet writes', () => {
         ]);
       });
 
+      describe('and whose meet is stored under a title of our own (#921)', () => {
+        const ours = stored('HC Masters');
+        const onItsDays = on('B Masters', '2027-04-10');
+        const syncOnce = async (meets: Row[], undated: Row[]) => {
+          const { ctx, rows } = fakeMutationCtx({ meets });
+          const outcome = await sync(ctx, { events: [onItsDays], undated });
+          return { outcome, listed: rows('meets').map((m) => [m.name, m.startDate, m.venueCity]) };
+        };
+
+        it.each([
+          ['its year', { name: 'Howard Cohen Masters', year: 2027 }],
+          ['no year', { name: 'Howard Cohen Masters' }],
+        ])('keeps the meet from an event on the same days, and names both, when it names %s', async (_how, undated) => {
+          const { outcome, listed } = await syncOnce([ours], [undated]);
+          expect(listed).toEqual([['HC Masters', '2027-04-10', 'Reno']]);
+          expect(outcome).toMatchObject({ inserted: [], updated: [], ambiguousEvents: [{ event: 'B Masters', meets: ['HC Masters'] }] });
+        });
+
+        it.each([
+          ['nothing is misprinted', [ours], []],
+          ['the misprinted event has a meet of its own', [ours, stored('C Masters', '2027-06-05')], [{ name: 'C Masters', year: 2027 }]],
+          ['the meet of the misprinted event is already over', [ours, stored('C Masters', '2027-01-02', { status: 'completed' })], [{ name: 'C Masters' }]],
+          ['the misprinted event is in another year', [ours], [{ name: 'C Masters', year: 2028 }]],
+        ])('still takes a retitled event on its days when %s', async (_when, meets, undated) => {
+          const { outcome, listed } = await syncOnce(meets, undated);
+          expect(outcome).toMatchObject({ inserted: [], ambiguousEvents: [] });
+          expect(listed[0]).toEqual(['HC Masters', '2027-04-10', 'Tulsa']);
+        });
+
+        it('stores an event on days no meet has', async () => {
+          const { outcome } = await syncOnce([stored('HC Masters', '2027-06-05')], [{ name: 'Howard Cohen Masters' }]);
+          expect(outcome).toMatchObject({ inserted: ['B Masters'], ambiguousEvents: [] });
+        });
+      });
+
       it.each([
         ['another year', [{ name: 'A Masters', year: 2028 }]],
         ['the same year', [{ name: 'A Masters', year: 2027 }]],

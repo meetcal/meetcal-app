@@ -7,8 +7,11 @@ import { DAY_MS, isoDateOf } from '../lib/dates';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 import type { AttemptFailed } from '../lib/effects';
+import { isAnotherEvent, type MeetStatus } from '../lib/meetStatus';
+import { everyListedMeet } from './listedMeets';
 import { fetchJson, requested, SLOW_SITE_TIMEOUT_MS, type RequestError, type RequestOptions } from './lib/http';
 import { entriesEndpoint, entriesEventId, entryFromRow, meetFromTitle, readEntriesTable, unstoredEntriesMessage, type Entry, type EntryRow } from './parse/entries';
+import { transformMeets } from './parse/meets';
 import { sourcesFailed } from '../lib/cronAlerts';
 import { NOT_REACHED, runBudget, type RunBudget } from './lib/budget';
 import { parsing, runScraper, SourceUnreadable, storing } from './lib/sourceError';
@@ -57,13 +60,24 @@ const withKnownWsos = Effect.fnUntraced(function* (ctx: ActionCtx, entries: Entr
 });
 
 type StoredTarget = { meet: string; title: string; completedOn?: string };
-type StoredMeet = { name: string; status: string; endDate: string };
+type StoredMeet = { name: string; status: MeetStatus; startDate: string; endDate: string; bySource: boolean };
+type Listing = typeof everyListedMeet;
 
-const storedTarget = Effect.fnUntraced(function* (ctx: ActionCtx, url: string) {
+const isListedAsAnotherEvent = Effect.fnUntraced(function* (meet: StoredMeet, eventId: string, listing: Listing) {
+  const row = (yield* listing).find(({ id }) => id === eventId);
+  if (!row) return false;
+  const { meets } = yield* parsing(() => transformMeets([row]));
+  return meets.length === 0 || meets.some((event) => isAnotherEvent(meet, event));
+});
+
+const storedTarget = Effect.fnUntraced(function* (ctx: ActionCtx, url: string, listing: Listing) {
   const title = yield* entriesTitle(url);
   const eventId = yield* parsing(() => entriesEventId(url));
   const stored = yield* storing((): Promise<StoredMeet | null> => ctx.runQuery(internal.scrapers.queries.entriesMeet, { sourceId: eventId, title }));
-  if (!stored) return yield* new SourceUnreadable({ message: unstoredEntriesMessage(title, eventId, url) });
+  const isFinishedNamesake = stored !== null && stored.status === 'completed' && !stored.bySource;
+  if (!stored || (isFinishedNamesake && (yield* isListedAsAnotherEvent(stored, eventId, listing)))) {
+    return yield* new SourceUnreadable({ message: unstoredEntriesMessage(title, eventId, url) });
+  }
   const target: StoredTarget = { meet: stored.name, title, ...(stored.status === 'completed' ? { completedOn: stored.endDate } : {}) };
   return target;
 });
@@ -94,8 +108,8 @@ type Options = { dryRun?: boolean; only?: string[]; allowShrink?: boolean };
 type Target = { label: string; url: string };
 type EntryCounts = Required<Pick<MeetResult, 'inserted' | 'updated' | 'unchanged' | 'sessionSkipped' | 'notOnStartList' | 'rejected' | 'deleted'>>;
 
-const syncTarget = Effect.fnUntraced(function* (ctx: ActionCtx, target: Target, result: MeetResult, budget: RunBudget, { dryRun, allowShrink }: Options) {
-  const stored = yield* budget.beforeHardStop(storedTarget(ctx, target.url));
+const syncTarget = Effect.fnUntraced(function* (ctx: ActionCtx, target: Target, result: MeetResult, budget: RunBudget, listing: Listing, { dryRun, allowShrink }: Options) {
+  const stored = yield* budget.beforeHardStop(storedTarget(ctx, target.url, listing));
   result.meet = stored.meet;
   if (stored.title !== stored.meet) result.title = stored.title;
   if (stored.completedOn !== undefined) {
@@ -125,6 +139,7 @@ const syncEntries = Effect.fnUntraced(function* (ctx: ActionCtx, options: Option
   const targets = listed.filter((t) => !only || only.includes(t.label) || only.includes(t.url));
   const results: MeetResult[] = [];
   const budget = runBudget();
+  const listing = yield* Effect.cached(everyListedMeet);
   for (const target of targets) {
     const result: MeetResult = { label: target.label };
     results.push(result);
@@ -133,7 +148,7 @@ const syncEntries = Effect.fnUntraced(function* (ctx: ActionCtx, options: Option
       result.notReached = true;
       continue;
     }
-    const synced = yield* Effect.result(syncTarget(ctx, target, result, budget, options));
+    const synced = yield* Effect.result(syncTarget(ctx, target, result, budget, listing, options));
     if (Result.isFailure(synced)) {
       result.error = synced.failure.message;
       console.error(`entries (${target.label}): ${result.error}`);

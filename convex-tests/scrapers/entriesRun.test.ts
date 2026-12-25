@@ -19,7 +19,7 @@ function deployment(afterStoring: (meet: string) => void = () => {}, memberWsos:
     runQuery: async (ref: unknown, args: { title?: string }) => {
       const name = getFunctionName(ref as never);
       if (name === 'scrapers/entryTargets:list') return targets;
-      if (name === 'scrapers/queries:entriesMeet') return { name: args.title, status: 'upcoming', endDate: '2099-01-01' };
+      if (name === 'scrapers/queries:entriesMeet') return { name: args.title, status: 'upcoming', startDate: '2099-01-01', endDate: '2099-01-01', bySource: true };
       return await memberWsos();
     },
     runMutation: async (ref: unknown, args: { meet: string; rows?: unknown[] }) => {
@@ -144,6 +144,71 @@ describe("the entries run's time budget (#574)", () => {
     expect(text).toContain(`Meet C: ${NOT_REACHED}`);
     expect(stored).toEqual([]);
     expect(jest.mocked(fetchJson).mock.lastCall?.[1]?.signal?.aborted).toBe(true);
+  });
+});
+
+describe("a list whose title only a finished meet has (#914)", () => {
+  const NOW = Date.UTC(2026, 10, 11, 7, 25);
+  const [{ label, url }] = targets as [{ label: string; url: string }];
+  const listedAs = (subtitle: string) => ({ total: 1, data: [{ id: 100, name: label, address: 'Gym, 1 Main St, Reno, NV, 89501', subtitle }] });
+  const UNLISTED = { total: 0, data: [] };
+
+  function nightly(listing: () => Promise<unknown>, { bySource = false, only = [label], endDate = '2026-06-07' } = {}) {
+    const isListing = (address: string) => address.includes('/widget/');
+    jest.mocked(fetchJson).mockReset();
+    jest.mocked(fetchJson).mockImplementation(async (address: string) => {
+      if (isListing(address)) return await listing();
+      return address.includes('?') ? { total: 1, data: [entrant] } : { title: `${meetOf(address)} - Members` };
+    });
+    const written: string[] = [];
+    const ctx = {
+      runQuery: async (ref: unknown, args: { title?: string }) => {
+        const name = getFunctionName(ref as never);
+        if (name === 'scrapers/entryTargets:list') return targets;
+        return name === 'scrapers/queries:entriesMeet' ? { name: args.title, status: 'completed', startDate: endDate, endDate, bySource } : {};
+      },
+      runMutation: async (ref: unknown) => written.push(getFunctionName(ref as never)),
+    };
+    const failure = () => handlerOf<{ only: string[] }>(run)(ctx, { only }).then(() => null, (error: unknown) => describeFailure(error));
+    const listingReads = () => jest.mocked(fetchJson).mock.calls.filter(([address]) => isListing(address)).length;
+    return { written, failure, listingReads };
+  }
+
+  beforeEach(() => jest.setSystemTime(NOW));
+
+  it.each([
+    ["next year's dates", '06/05/2027 - 06/06/2027'],
+    ['no dates yet', 'TBD'],
+  ])('is kept, and reported, while Sport80 lists its event with %s', async (_with, dates) => {
+    const { written, failure } = nightly(async () => listedAs(dates));
+    expect((await failure())?.error).toContain(`(Sport80 event 100) is no stored meet`);
+    expect(written).toEqual([]);
+  });
+
+  it.each([
+    ['no longer lists its event', UNLISTED],
+    ['still lists it with the dates it had', listedAs('06/06/2026 - 06/07/2026')],
+  ])('is dropped when Sport80 %s', async (_what, listing) => {
+    const { written, failure } = nightly(async () => listing);
+    expect(await failure()).toBeNull();
+    expect(written).toEqual(['scrapers/entryTargets:remove', 'ingest:forgetSport80Entrants']);
+  });
+
+  it('is kept when the listing cannot be read', async () => {
+    const { written, failure } = nightly(async () => Promise.reject(new Error('listing down')));
+    expect(await failure()).toMatchObject({ failedSources: [label] });
+    expect(written).toEqual([]);
+  });
+
+  it('reads the listing once a run, and not at all for a meet stored under the event id', async () => {
+    const all = targets.map((target) => target.label);
+    const byTitle = nightly(async () => UNLISTED, { only: all });
+    await byTitle.failure();
+    expect(byTitle.listingReads()).toBe(1);
+    const byId = nightly(async () => UNLISTED, { only: [url], bySource: true });
+    expect(await byId.failure()).toBeNull();
+    expect(byId.listingReads()).toBe(0);
+    expect(byId.written).toContain('scrapers/entryTargets:remove');
   });
 });
 

@@ -290,12 +290,27 @@ export const setMeetStatus = internalMutation({
 
 const isSameTitle = (a: string, b: string) => normalizeName(a) === normalizeName(b);
 
-function isMeetOfUndated(meet: Doc<'meets'>, undated: readonly { name: string; year?: number }[], dated: readonly DatedEvent[]): boolean {
-  return undated.some(({ name, year }) => {
-    const isInYear = (date: string) => year === undefined || date.startsWith(`${year}-`);
+type UndatedEvent = { name: string; year?: number };
+
+const isInYearOf = ({ year }: UndatedEvent, date: string) => year === undefined || date.startsWith(`${year}-`);
+
+function isMeetOfUndated(meet: Doc<'meets'>, undated: readonly UndatedEvent[], dated: readonly DatedEvent[]): boolean {
+  return undated.some((listed) => {
+    const { name } = listed;
+    const isInYear = (date: string) => isInYearOf(listed, date);
     const isOwnMeetOf = (event: DatedEvent) => !isInYear(meet.startDate) || (isInYear(event.startDate) && sameEditionDates(meet.startDate, event.startDate));
     return isSameTitle(titleOf(meet), name) && !dated.some((event) => isSameTitle(event.name, name) && isOwnMeetOf(event));
   });
+}
+
+async function undatedWithoutMeet(ctx: MutationCtx, undated: readonly UndatedEvent[], stored: readonly Doc<'meets'>[]): Promise<UndatedEvent[]> {
+  const unstored: UndatedEvent[] = [];
+  for (const event of undated) {
+    const { namesakes } = await namesakesOf(ctx, { name: event.name, startDate: '' }, 'USAMW');
+    const isItsMeet = (meet: Doc<'meets'>) => isSameTitle(titleOf(meet), event.name) && isInYearOf(event, meet.startDate);
+    if (![...stored, ...namesakes].some(isItsMeet)) unstored.push(event);
+  }
+  return unstored;
 }
 
 export const syncUsamwEvents = internalMutation({
@@ -317,7 +332,7 @@ export const syncUsamwEvents = internalMutation({
       renamedEvents: [] as { event: string; storedAs: string }[],
     };
     const earliest = events.reduce((min, e) => (e.startDate < min ? e.startDate : min), '9999-12-31');
-    const usamw = (
+    const stored = (
       await readAll(
         ctx.db
           .query('meets')
@@ -325,7 +340,9 @@ export const syncUsamwEvents = internalMutation({
         MEETS_MAX,
         'meets',
       )
-    ).filter((meet) => federationOfRow(meet.federation) === 'USAMW' && !isMeetOfUndated(meet, undated, events));
+    ).filter((meet) => federationOfRow(meet.federation) === 'USAMW');
+    const usamw = stored.filter((meet) => !isMeetOfUndated(meet, undated, events));
+    const unstoredUndated = await undatedWithoutMeet(ctx, undated, stored);
     const listings: { event: DatedEvent; namesakes: Doc<'meets'>[] }[] = [];
     for (const event of events) {
       const namesakes = (await namesakesOf(ctx, event, 'USAMW')).namesakes.filter((meet) => !isMeetOfUndated(meet, undated, events));
@@ -338,7 +355,8 @@ export const syncUsamwEvents = internalMutation({
       let match = itemAt(byName, i) ?? undefined;
       if (!match) {
         const overlapping = usamw.filter((meet) => !claimed.has(meet._id) && meet.startDate <= event.endDate && meet.endDate >= event.startDate);
-        if (overlapping.length > 1) {
+        const mayBeAnotherEvents = overlapping.some((meet) => unstoredUndated.some((other) => isInYearOf(other, meet.startDate)));
+        if (overlapping.length > 1 || mayBeAnotherEvents) {
           result.ambiguous.push(`${event.name}: ${overlapping.map((meet) => meet.name).join(' / ')}`);
           result.ambiguousEvents.push({ event: event.name, meets: overlapping.map((meet) => meet.name) });
           continue;
