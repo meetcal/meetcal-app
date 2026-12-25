@@ -2,7 +2,7 @@ import { getFunctionName } from 'convex/server';
 import { sendEmail } from '../../convex/lib/email';
 import { fetchPageText } from '../../convex/scrapers/lib/incompleteChain';
 import { run } from '../../convex/scrapers/urlwatch';
-import { handlerOf } from '../fakeDb';
+import { handlerOf } from '../support/fakeDb';
 
 jest.mock('../../convex/scrapers/lib/incompleteChain', () => ({ fetchPageText: jest.fn() }));
 jest.mock('../../convex/lib/email', () => ({ ...jest.requireActual('../../convex/lib/email'), sendEmail: jest.fn(async () => 'sent') }));

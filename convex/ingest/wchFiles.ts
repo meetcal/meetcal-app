@@ -1,7 +1,7 @@
+import { publishedEdition, type Edition, verifiedEdition } from '../lib/wchEditions';
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { readAll } from '../lib/boundedRead';
-import { publishedEdition, verifiedEdition, type Edition } from '../scrapers/parse/wchEditions';
 
 export const WCH_FILES_OF_ONE_KEY_MAX = 50;
 

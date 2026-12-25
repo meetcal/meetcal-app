@@ -6,14 +6,14 @@ import { internal } from '../_generated/api';
 import { HISTORY_READY, writeHistories } from '../lib/history';
 import { normalizeName } from '../lib/names';
 import { compareBytes, compareCollated } from '../lib/sort';
+import { sourceVersions } from '../schema';
 import { INTERNAL_VIEW_PREFIXES, natKey, RESULT_NAMES_VIEW, viewDependencies } from '../lib/viewKeys';
 import { deleteHeaderAndChunks, jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeView } from '../lib/views';
 import { directoryNames, directoryText } from '../lib/directory';
 import { buildStats } from './builders';
 import { discoverMeets, loadMeetIndex } from './meetIndex';
-import { beginOrRetry, deleteHandled, refreshState, scheduleRefresh } from './refresh';
 import { rebuildSearchShards } from './searchDirectory';
-import { HINT_DELETE_BATCH, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RebuildStage, STAGE_BUDGET_MS } from './shared';
+import { HINT_DELETE_BATCH, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RebuildStage, STAGE_BUDGET_MS, beginOrRetry, deleteHandled, refreshState, scheduleRefresh } from './shared';
 
 const PAGE_SIZE = 8000;
 
@@ -75,15 +75,13 @@ const SCAN_NAMES_VIEW = 'rebuild|scan-names';
 
 const SCAN_CLASSES_VIEW = 'rebuild|scan-classes';
 
-const sourceVersion = v.object({ table: v.string(), version: v.number() });
-
 const rebuildStageArgs = {
   stage: v.union(...REBUILD_STAGES.map((stage) => v.literal(stage))),
   offset: v.number(),
   after: v.optional(v.string()),
   cursor: v.optional(v.string()),
   hints: v.optional(v.array(v.object({ id: v.string(), seq: v.number() }))),
-  versions: v.optional(v.array(sourceVersion)),
+  versions: v.optional(sourceVersions),
   again: v.boolean(),
   startedAt: v.optional(v.number()),
 };

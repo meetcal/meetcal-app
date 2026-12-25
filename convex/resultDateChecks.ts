@@ -1,7 +1,8 @@
+import { eventResultDocs } from './lib/meetReads';
 import { v } from 'convex/values';
 import { internalAction, internalQuery, type ActionCtx } from './_generated/server';
 import { internal } from './_generated/api';
-import { EVENT_RESULTS_MAX, MEETS_OF_ONE_NAME_MAX, readAll } from './lib/boundedRead';
+import { MEETS_OF_ONE_NAME_MAX } from './lib/boundedRead';
 import { sourcesFailed } from './lib/cronAlerts';
 import { errorMessage } from './lib/errors';
 import { logInLines } from './lib/logLines';
@@ -79,11 +80,7 @@ export const eventDateOutliers = internalQuery({
   args: { eventId: v.string(), meet: v.string() },
   handler: async (ctx, { eventId, meet }): Promise<EventDateOutliers> => {
     const rows = (
-      await readAll(
-        ctx.db.query('lifting_results').withIndex('by_event_and_name', (q) => q.eq('eventId', eventId)),
-        EVENT_RESULTS_MAX,
-        'results of one event',
-      )
+      await eventResultDocs(ctx, eventId)
     )
       .filter((row) => row.meet === meet)
       .map((row) => ({ id: row._id, name: row.name, date: row.date, division: row.age ?? null, total: row.total ?? null }))

@@ -10,7 +10,7 @@ import { WCH_2027_MARKERS } from '../../convex/scrapers/parse/wchStandards';
 import { run, masters } from '../../convex/scrapers/wchQualifyingTotals';
 import { replaceQualifyingTotalSet } from '../../convex/ingest';
 import { JOBS } from '../../convex/cronJobs';
-import { fakeMutationCtx, handlerOf } from '../fakeDb';
+import { fakeMutationCtx, handlerOf } from '../support/fakeDb';
 
 const FILE_2026 = 'https://weightliftingcanada.ca/wp-content/uploads/2026/02/2026-National-and-JR-Standards.xlsx';
 const FILE_2027 = 'https://weightliftingcanada.ca/wp-content/uploads/2027/02/2027-National-and-JR-Standards.xlsx';
@@ -302,4 +302,7 @@ it('protects the official Canadian set from missing classes or a later marker fa
   await expect(replace(ctx, { ...args, rows: [{ ...cls, weightClass: '65kg' }] })).rejects.toThrow('refusing to remove');
   await expect(replace(ctx, { ...args, onlyIfAbsent: true, rows: [cls, { ...cls, weightClass: '65kg' }] })).rejects.toThrow('incomplete');
   expect(rows('qualifying_totals')).toEqual([row]);
+
+  const invited = fakeMutationCtx({ qualifying_totals: [{ ...row, invitationTotal: 230 }] });
+  await expect(replace(invited.ctx, args)).rejects.toThrow('refusing to remove Canadian invitation totals');
 });

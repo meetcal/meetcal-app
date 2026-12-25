@@ -9,7 +9,7 @@ import { fetchText, requested } from './lib/http';
 import type { SyncOptions } from './lib/prune';
 import { syncRecordType, type RecordSyncResult } from './lib/recordSync';
 import { parsing, runScraper, SourceUnreadable } from './lib/sourceError';
-import type { RecordClass, RecordGroup } from './parse/recordClass';
+import type { RecordClass, RecordGroup } from './lib/recordClass';
 import { MEN_BASE_URL, MEN_SHEETS, parseUmwfSheet, sheetCsvUrl, WOMEN_BASE_URL, WOMEN_SHEETS } from './parse/umwf';
 
 const BOOKS = [

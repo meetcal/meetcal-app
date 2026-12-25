@@ -1,5 +1,5 @@
 import { getFunctionName } from 'convex/server';
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { JOBS } from '../convex/cronJobs';
 import { eventDateOutliers, health, resultDatePage, suspectDateCounts } from '../convex/resultDateChecks';
 import { describeFailure } from '../convex/lib/cronAlerts';

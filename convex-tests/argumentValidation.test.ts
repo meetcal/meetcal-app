@@ -1,13 +1,14 @@
-import { ConvexError } from 'convex/values';
+import { isPlaceholderMeet } from '../convex/lib/meetData';
 import { AGE_GROUPS } from '../src/constants/nat-rankings';
 import { getWeightClasses } from '../src/utils/nat-rankings';
-import { completed as completedMeets, isPlaceholderMeet, list as listMeets, packageForMeet, upcomingWindowNow } from '../convex/meets';
-import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb } from './fakeDb';
+import { completed as completedMeets, list as listMeets, packageForMeet, upcomingWindowNow } from '../convex/meets';
+import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb, handlerOf } from './support/fakeDb';
 import { adaptiveRecords, nationalRankings, nationalRankingsByYear } from '../convex/reference';
 import { RANKING_DIVISIONS, isRankingDivision, requireAdaptiveGender, requireKnownRankingClass } from '../convex/lib/referenceData';
 import { requireSavedSessionWhen } from '../convex/users';
 import { toSavedSessionBody } from '../src/lib/saved-sessions-outbox';
 import type { SavedSession } from '../src/lib/saved-sessions-store';
+import { statusOf } from './support/errors';
 
 answerPremiumReadsWithoutAPass();
 
@@ -15,37 +16,10 @@ beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
 
 type Row = Record<string, unknown>;
 
-function handlerOf(fn: unknown): (ctx: unknown, args: Record<string, unknown>) => Promise<unknown> {
-  return (fn as { _handler: (ctx: unknown, args: Record<string, unknown>) => Promise<unknown> })._handler;
-}
-
-function fakeCtx(tables: Record<string, Row[]> = {}) {
-  const reads = { count: 0 };
-  const ctx = {
-    db: {
-      query: (table: string) => ({
-        first: async () => null,
-        withIndex: (_index: string, build: (q: unknown) => unknown) => {
-          const filters: ((row: Row) => boolean)[] = [];
-          const q = {
-            eq: (field: string, value: unknown) => {
-              filters.push((row) => row[field] === value);
-              return q;
-            },
-          };
-          build(q);
-          return {
-            first: async () => {
-              reads.count += 1;
-              return (tables[table] ?? []).find((row) => filters.every((f) => f(row))) ?? null;
-            },
-          };
-        },
-      }),
-    },
-  };
-  return { ctx: { ...ctx, auth: ANONYMOUS_AUTH } as never, reads };
-}
+const fakeCtx = (tables: Record<string, Row[]> = {}) => {
+  const { db, reads } = fakeDb(tables);
+  return { ctx: { db, auth: ANONYMOUS_AUTH } as never, reads };
+};
 
 const NO_DB = {
   db: {
@@ -56,16 +30,6 @@ const NO_DB = {
   },
   auth: ANONYMOUS_AUTH,
 } as never;
-
-async function statusOf(promise: Promise<unknown> | (() => unknown)): Promise<number | 'ok'> {
-  try {
-    await (typeof promise === 'function' ? promise() : promise);
-    return 'ok';
-  } catch (error) {
-    if (error instanceof ConvexError) return (error.data as { status: number }).status;
-    throw error;
-  }
-}
 
 describe('reference:adaptiveRecords gender', () => {
   it.each(['men', 'Men', 'WOMEN', 'women'])('accepts %p', (gender) => {

@@ -1,4 +1,4 @@
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { pruneStandards, upsertStandards } from '../convex/ingest';
 
 type Row = Record<string, unknown>;

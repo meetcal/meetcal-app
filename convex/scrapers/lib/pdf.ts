@@ -1,4 +1,5 @@
 import { getDocumentProxy } from 'unpdf';
+import { squash } from '../../lib/normalize';
 
 export type PdfLineOptions = {
   yTolerance?: number;
@@ -64,7 +65,7 @@ export async function pdfRunLines(bytes: Uint8Array, options: PdfLineOptions = {
             text += run.text;
             end = Math.max(end, run.end);
           }
-          return { ...(options.includeY ? { y: line.y } : {}), text: text.replace(/\s+/g, ' ').trim(), runs: line.runs.map((run) => ({ text: run.text, x: run.x, end: run.end })) };
+          return { ...(options.includeY ? { y: line.y } : {}), text: squash(text), runs: line.runs.map((run) => ({ text: run.text, x: run.x, end: run.end })) };
         }),
     );
   }

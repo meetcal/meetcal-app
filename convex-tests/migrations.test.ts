@@ -1,5 +1,5 @@
 import { getFunctionName } from 'convex/server';
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import {
   backfillNameKeys,
   cleanupRosterRows,

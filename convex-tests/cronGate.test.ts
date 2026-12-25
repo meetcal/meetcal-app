@@ -1,6 +1,6 @@
 import { scheduledCleanup } from '../convex/connectors';
 import { run, watchdog } from '../convex/cronJobs';
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 
 const expiredRows = () => ({
   connector_clients: [{ name: 'Old', redirects: [], expiresAt: 0 }],

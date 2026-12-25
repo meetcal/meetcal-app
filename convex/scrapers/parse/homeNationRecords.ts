@@ -1,9 +1,10 @@
+import type { WsoRecord } from '../lib/recordClass';
 import type { Cell, Sheet } from '../../lib/xlsx';
 import { recordDate } from './holder';
 import { regionalTable, requireSections } from './regionalRecords';
 import { mastersGroup } from './wchMastersRecords';
-import { GENDERS, squash } from './wchRecords';
-import type { WsoRecord } from './wso/common';
+import { GENDERS } from './wchRecords';
+import { squash } from '../../lib/normalize';
 
 const LIFTS = ['Snatch', 'Clean & Jerk', 'Total'];
 const SCOTTISH_TABS = ['Senior', 'Under 23', 'Junior', 'Under 18', 'Youth', 'Under 16', 'Under 15', 'Under 14'];

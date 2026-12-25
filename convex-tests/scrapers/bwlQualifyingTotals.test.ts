@@ -2,7 +2,7 @@ import { JOBS } from '../../convex/cronJobs';
 import { replaceQualifyingTotalSet } from '../../convex/ingest';
 import { IWF_SENIOR_CLASSES_2026 } from '../../convex/lib/weightClass';
 import { BWL_CHAMPIONSHIP_PAGES, britishTotalsFiles, parseBritishTotals } from '../../convex/scrapers/parse/bwlQualifyingTotals';
-import { fakeMutationCtx, handlerOf } from '../fakeDb';
+import { fakeMutationCtx, handlerOf } from '../support/fakeDb';
 
 const classes = IWF_SENIOR_CLASSES_2026;
 const link = 'https://britishweightlifting.org/wp-content/uploads/2026/12/EAG-QS-2027.pdf';

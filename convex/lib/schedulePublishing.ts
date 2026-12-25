@@ -1,10 +1,10 @@
-import { isoDateOf } from './dates';
+import { DAY_MS, isoDateOf } from './dates';
 import { escapeHtml } from './email';
 import { clockLabel, meetDays } from './scheduleBuilderOptions';
 import type { BuiltGroup, BuiltSchedule, LockedPlace, PublishedPart, RowTimes } from './scheduleBuilderTypes';
 
 export const MAX_PUBLISHES_PER_DAY = 10;
-export const REVIEW_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const REVIEW_TOKEN_TTL_MS = 7 * DAY_MS;
 
 export type PublicationStatus = 'pending' | 'live' | 'approved' | 'rejected' | 'superseded' | 'expired';
 

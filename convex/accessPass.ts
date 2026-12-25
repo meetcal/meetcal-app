@@ -5,8 +5,9 @@ import { internalAction, internalMutation, internalQuery, query, type QueryCtx }
 import { callerOf, currentPasses, type Passes } from './lib/access';
 import { apiError } from './lib/validation';
 import { secretsMatch } from './lib/webhookSignature';
+import { DAY_MS } from './lib/dates';
 
-export const ACCESS_PASS_ROTATION_MS = 24 * 60 * 60 * 1000;
+export const ACCESS_PASS_ROTATION_MS = DAY_MS;
 
 type PassAnswer = { pass: string; rotatesAt: number };
 
