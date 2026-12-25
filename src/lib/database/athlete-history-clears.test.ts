@@ -255,6 +255,16 @@ describe("athlete history pruning", () => {
     expect(AsyncStorage.getAllKeys).toHaveBeenCalledTimes(1);
   });
 
+  it("prunes nothing, and does not reject, when it cannot tell what is stored", async () => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    const disk = new Error("disk");
+    jest.mocked(AsyncStorage.getAllKeys).mockRejectedValueOnce(disk);
+
+    await expect(pruneOrphanedAthleteHistory()).resolves.toBe(0);
+    expect(logged).toHaveBeenCalledWith("Error pruning orphaned athlete history:", disk);
+    logged.mockRestore();
+  });
+
   it("returns 0 without reading rosters when no history is stored", async () => {
     await saveMeetAthletes("Kept", [athlete("Kept", "On Roster")] as never);
     jest.clearAllMocks();

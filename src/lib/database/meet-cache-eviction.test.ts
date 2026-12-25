@@ -1,22 +1,25 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Effect from "effect/Effect";
 import { setApiTransportForTests } from "@/lib/api/transport";
-import { cleanupOldMeetData, touchMeetAccess } from "@/lib/database/meet-cache-eviction";
-import { clearMeetData } from "@/lib/database/meet-data-clears";
+import { cleanupOldMeetData, clearCachedMeetsList, touchMeetAccess } from "@/lib/database/meet-cache-eviction";
+import { meetDataCleared } from "@/lib/database/meet-data-clears";
 import { markMeetExplicitlyDownloaded } from "@/lib/database/meet-downloads-registry";
 import { prefetchCriticalMeetData, prefetchMeetData } from "@/lib/database/meet-manager";
 import { initStore } from "@/lib/database/offline-store-index";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
+import { StorageFailed } from "@/lib/device-storage";
+import { caught } from "@/lib/effects";
 import { deferred, until } from "@/test-support/async";
 import { installMeetServer, taggedPackage } from "@/test-support/meet-server";
-import { clearStorage, seedStorage, storedJson } from "@/test-support/stored";
+import { clearStorage, seedStorage, storedJson, whileFirstReads } from "@/test-support/stored";
 import { subscribeTestUser } from "@/test-support/subscriber";
 
 jest.mock("@/lib/database/meet-data-clears", () => {
   const actual = jest.requireActual("@/lib/database/meet-data-clears");
-  return { ...actual, clearMeetData: jest.fn(actual.clearMeetData) };
+  return { ...actual, meetDataCleared: jest.fn(actual.meetDataCleared) };
 });
 
-const mockClearMeetData = jest.mocked(clearMeetData);
+const mockMeetDataCleared = jest.mocked(meetDataCleared);
 
 const MEET_CACHE_KEY = "@meet_cache_info";
 
@@ -35,7 +38,7 @@ function openedLongAgo(meets: Record<string, number>): void {
   });
 }
 
-const clearedMeets = () => mockClearMeetData.mock.calls.map(([meet]) => meet);
+const clearedMeets = () => mockMeetDataCleared.mock.calls.map(([meet]) => meet);
 
 beforeEach(async () => {
   jest.clearAllMocks();
@@ -87,11 +90,11 @@ describe("cache eviction during prefetch", () => {
       installMeetServer();
       openedLongAgo({ "Meet E": 5, "Meet D": 4, "Meet B": 2 });
       const clearing = deferred();
-      mockClearMeetData.mockImplementationOnce(() => clearing.promise);
+      mockMeetDataCleared.mockReturnValueOnce(Effect.promise(() => clearing.promise));
 
       const opening = prefetchCriticalMeetData("Meet F");
-      await until(() => mockClearMeetData.mock.calls.length > 0);
-      expect(mockClearMeetData).toHaveBeenCalledWith("Meet B");
+      await until(() => mockMeetDataCleared.mock.calls.length > 0);
+      expect(mockMeetDataCleared).toHaveBeenCalledWith("Meet B");
       await touchMeetAccess(openedMeanwhile);
       clearing.resolve();
       await opening;
@@ -133,7 +136,7 @@ describe("cache eviction during prefetch", () => {
       etagWrite.resolve();
       await openingF;
 
-      expect(mockClearMeetData).not.toHaveBeenCalledWith("Meet B");
+      expect(mockMeetDataCleared).not.toHaveBeenCalledWith("Meet B");
       roster.resolve([]);
       await openingB;
       expect(storedCacheInfo().meets["Meet B"]).toBeDefined();
@@ -150,7 +153,7 @@ describe("cache eviction during prefetch", () => {
     const openingB = prefetchCriticalMeetData("Meet B");
     await prefetchCriticalMeetData("Meet F");
 
-    expect(mockClearMeetData).not.toHaveBeenCalledWith("Meet B");
+    expect(mockMeetDataCleared).not.toHaveBeenCalledWith("Meet B");
     roster.resolve([]);
     await openingB;
   });
@@ -182,10 +185,47 @@ describe("eviction during a full prefetch", () => {
   it("evicts the meets it can when one cannot be cleared, and never rejects", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     openedLongAgo({ F: 100, E: 99, D: 98, C: 97, B: 96, A: 95 });
-    mockClearMeetData.mockRejectedValueOnce(new Error("disk"));
+    mockMeetDataCleared.mockReturnValueOnce(Effect.fail(new StorageFailed(caught(new Error("disk")))));
     await expect(cleanupOldMeetData()).resolves.toBeUndefined();
     expect(Object.keys(storedCacheInfo().meets)).toEqual(["F", "E", "D", "C"]);
     warn.mockRestore();
+  });
+
+  it("does not evict a meet opened since the sweep read the list", async () => {
+    openedLongAgo({ F: 100, E: 99, D: 98, C: 97, B: 96 });
+    mockMeetDataCleared.mockImplementationOnce(() => Effect.promise(() => touchMeetAccess("B")));
+
+    await cleanupOldMeetData();
+
+    expect(clearedMeets()).toEqual(["C"]);
+    expect(Object.keys(storedCacheInfo().meets).sort()).toEqual(["B", "D", "E", "F"]);
+  });
+
+  it("evicts nothing when it cannot tell which meets were downloaded", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const disk = new Error("disk");
+    openedLongAgo({ F: 100, E: 99, D: 98, C: 97 });
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(disk);
+
+    await expect(cleanupOldMeetData()).resolves.toBeUndefined();
+    expect(clearedMeets()).toEqual([]);
+    expect(warn).toHaveBeenCalledWith("Could not read which meets are cached or downloaded; evicting none:", disk);
+    warn.mockRestore();
+  });
+
+  it("lands both of two meets opened at once", async () => {
+    await whileFirstReads(() => touchMeetAccess("A"), () => touchMeetAccess("B"));
+    expect(Object.keys(storedCacheInfo().meets).sort()).toEqual(["A", "B"]);
+  });
+
+  it("does not reject when the cached list cannot be removed", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const disk = new Error("disk");
+    jest.mocked(AsyncStorage.removeMany).mockRejectedValueOnce(disk);
+
+    await expect(clearCachedMeetsList()).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalledWith("Error clearing cached meets list:", disk);
+    error.mockRestore();
   });
 
   it("does not forget the other meets when the list of them cannot be read", async () => {

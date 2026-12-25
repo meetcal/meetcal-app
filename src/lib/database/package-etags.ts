@@ -63,10 +63,10 @@ export function savePackageEtag(meet: MeetName, etag: string | null): Promise<vo
   return promised(inTurn(packageEtagWrites, packageEtagSaved(meet, etag)));
 }
 
+export const packageEtagCleared = (meet: MeetName) => inTurn(packageEtagWrites, packageEtagSaved(meet, null));
+
 export function clearPackageEtag(meet: MeetName): Promise<void> {
-  return savePackageEtag(meet, null);
+  return promised(packageEtagCleared(meet));
 }
 
-export function clearAllPackageEtags(): Promise<void> {
-  return promised(inTurn(packageEtagWrites, removeStored(PACKAGE_ETAG_STORAGE_KEY)));
-}
+export const allPackageEtagsCleared = inTurn(packageEtagWrites, removeStored(PACKAGE_ETAG_STORAGE_KEY));

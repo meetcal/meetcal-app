@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
-import { clearAllMeetData, clearImplicitMeetData, clearMeetData, listStoredMeets } from "@/lib/database/meet-data-clears";
+import { clearAllMeetData, clearImplicitMeetData, clearMeetData, storedMeets } from "@/lib/database/meet-data-clears";
+import { promised } from "@/lib/effects";
 import { clearExpiredDownloadedMeets } from "@/lib/database/downloaded-meet-expiry";
 import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { getExplicitlyDownloadedMeetIds, markMeetExplicitlyDownloaded } from "@/lib/database/meet-downloads-registry";
@@ -240,7 +241,7 @@ describe("clearAllMeetData", () => {
     const key = `meetcal_session_athletes_${encodeURIComponent("Saved: Meet")}:3:Red`;
     storeItem(key, "[]");
 
-    const { meetIds } = await listStoredMeets();
+    const { meetIds } = await promised(storedMeets());
     expect(meetIds).toContain("Saved: Meet");
 
     await clearAllMeetData();
@@ -327,6 +328,36 @@ describe("clearMeetData failure order", () => {
     (AsyncStorage.removeMany as jest.Mock).mockRejectedValueOnce(new Error("SQLITE_BUSY"));
 
     await expect(clearMeetData("Meet A" as never)).rejects.toThrow("SQLITE_BUSY");
+    expect(console.error).toHaveBeenCalledWith("Error clearing meet data:", expect.objectContaining({ message: "SQLITE_BUSY" }));
+  });
+
+  describe("when one meet cannot be cleared", () => {
+    const UNNAMEABLE = "Meet \ud800";
+
+    beforeEach(async () => {
+      storeItem("meetcal_offline_store", JSON.stringify({ meets: { [UNNAMEABLE]: { lastSyncTime: 1 }, "Meet B": { lastSyncTime: 1 } } }));
+      storeItem("meetcal_athletes_Meet B", "[]");
+    });
+
+    it("clears the rest and counts the failure when everything is cleared", async () => {
+      await expect(clearAllMeetData()).resolves.toEqual({ failed: 1 });
+      expect(isStored("meetcal_athletes_Meet B")).toBe(false);
+      expect(console.error).toHaveBeenCalledWith("Error clearing meet data during clear-all:", expect.any(URIError));
+    });
+
+    it("clears the rest of the meets that were not downloaded", async () => {
+      await expect(clearImplicitMeetData()).resolves.toBeUndefined();
+      expect(isStored("meetcal_athletes_Meet B")).toBe(false);
+      expect(console.error).toHaveBeenCalledWith("Error clearing implicit meet:", expect.any(URIError));
+    });
+  });
+
+  it("reports a failure when it cannot tell what is stored", async () => {
+    const disk = new Error("disk");
+    jest.mocked(AsyncStorage.getAllKeys).mockRejectedValueOnce(disk);
+
+    await expect(clearAllMeetData()).resolves.toEqual({ failed: 1 });
+    expect(console.error).toHaveBeenCalledWith("Error clearing all meet data:", disk);
   });
 
   it("lands both of two concurrent download marks", async () => {

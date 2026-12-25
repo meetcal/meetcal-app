@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { MeetName } from "@/data/types/meet";
 import {
   addPendingHistoryNames,
-  forgetHistoryState,
+  historyStateForgotten,
   HISTORY_REFRESH_TTL_MS,
   markHistorySynced,
   planHistoryDownload,
@@ -12,6 +12,7 @@ import {
   readPendingHistory,
   writePendingHistory,
 } from "@/lib/database/history-download-state";
+import { promised } from "@/lib/effects";
 import { clearStorage, storedItems, whileFirstReads } from "@/test-support/stored";
 
 const MEETS = ["Meet A", "Meet B"] as [MeetName, MeetName];
@@ -36,7 +37,7 @@ describe("history state saved for two meets at once", () => {
 it("forgets both records, along with a save under way", async () => {
   clearStorage();
   await markHistorySynced(MEETS[0]);
-  await whileFirstReads(() => writePendingHistory(MEETS[0], { names: ["Athlete A"], since: Date.now() }), forgetHistoryState);
+  await whileFirstReads(() => writePendingHistory(MEETS[0], { names: ["Athlete A"], since: Date.now() }), () => promised(historyStateForgotten));
   expect(storedItems()).toEqual({});
 });
 

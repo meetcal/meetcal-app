@@ -1,9 +1,10 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { clearAllMeetData, clearMeetData, listStoredMeets } from "@/lib/database/meet-data-clears";
+import { clearAllMeetData, clearMeetData, storedMeets } from "@/lib/database/meet-data-clears";
 import { getMeetData, getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { getMeetWriteGeneration, initStore, updateMeetEntry } from "@/lib/database/offline-store-index";
 import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { storeSchedule } from "@/test-support/stored-schedule";
+import { promised } from "@/lib/effects";
 import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys, whileFirstReads } from "@/test-support/stored";
 
 let mockTrustedNow: () => Date | null = () => new Date();
@@ -250,7 +251,7 @@ describe("store index writes", () => {
     storeItem("meetcal_schedule_Orphaned", "[]");
     storeItem("meetcal_lifting_results_Orphaned__chunk_0", "abc");
 
-    const { meetIds } = await listStoredMeets(["In Window"]);
+    const { meetIds } = await promised(storedMeets(["In Window"]));
     expect([...meetIds].sort()).toEqual(["In Window", "Indexed", "Orphaned"]);
 
     await clearAllMeetData();

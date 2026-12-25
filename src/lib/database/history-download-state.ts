@@ -128,9 +128,7 @@ export async function addPendingHistoryNames(meet: MeetName, names: readonly str
   return names.length === 0 || recorded(pendingNamesAdded(meet, names));
 }
 
-export function forgetHistoryState(): Promise<void> {
-  return promised(inTurn(historyStateWrites, removeStored(HISTORY_SYNCED_AT_KEY, HISTORY_PENDING_KEY)));
-}
+export const historyStateForgotten = inTurn(historyStateWrites, removeStored(HISTORY_SYNCED_AT_KEY, HISTORY_PENDING_KEY));
 
 export async function planHistoryDownload(input: {
   rosterNames: readonly string[];

@@ -48,11 +48,7 @@ const storeUpdated = Effect.fnUntraced(function* (mutate: (store: OfflineStore) 
   yield* storeJson(STORE_KEY, store);
 });
 
-const storeUpdatedInTurn = (mutate: (store: OfflineStore) => void) => inTurn(storeWrites, storeUpdated(mutate));
-
-export function updateStore(mutate: (store: OfflineStore) => void): Promise<void> {
-  return promised(storeUpdatedInTurn(mutate));
-}
+export const storeUpdatedInTurn = (mutate: (store: OfflineStore) => void) => inTurn(storeWrites, storeUpdated(mutate));
 
 type MeetEntryChange = (current: MeetIndexEntry | undefined) => Partial<MeetIndexEntry> | null;
 
