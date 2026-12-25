@@ -2,6 +2,7 @@ import { athleteResultsStyles as styles } from "@/components/athlete-results/ath
 import { ThemedText } from "@/components/ui/ThemedText";
 import type { AppColors } from "@/hooks/useAppColors";
 import { formatResultDate } from "@/lib/athlete-result-display";
+import { attemptsOf } from "@/lib/athletes";
 import type { AthleteMeetResult } from "@/types/athlete-results";
 import React from "react";
 import { View } from "react-native";
@@ -102,12 +103,12 @@ export const MeetResultCard = React.memo(function MeetResultCard({
 
       <LiftAttemptsSection
         label="Snatch"
-        attempts={[result.snatch1, result.snatch2, result.snatch3]}
+        attempts={attemptsOf(result, 'snatch')}
         colors={colors}
       />
       <LiftAttemptsSection
         label="Clean & Jerk"
-        attempts={[result.cj1, result.cj2, result.cj3]}
+        attempts={attemptsOf(result, 'cj')}
         colors={colors}
       />
 

@@ -16,7 +16,6 @@ import {
   type ApiRecordRow,
 } from '@/lib/api/reference-api';
 import { mapTagged, readNewestOffline, requireNetwork } from './tagged-read';
-import { weightClassSort } from './weight-class-sort';
 
 type RecordsCache = Record<string, RecordsData>;
 
@@ -53,40 +52,7 @@ function mapRowsToRecordsData(rows: readonly CompleteRecordsRow[]): RecordsData 
     });
   });
 
-  Object.values(result).forEach((group) => {
-    group.Men.sort((a, b) => weightClassSort(a.weightClass, b.weightClass));
-    group.Women.sort((a, b) => weightClassSort(a.weightClass, b.weightClass));
-  });
-
   return result;
-}
-
-function ageGroupSort(a: string, b: string): number {
-  const order = ['u11', 'u13', 'u15', 'u17', 'youth', 'collegiate', 'junior', 'senior'];
-  const aLower = a.toLowerCase();
-  const bLower = b.toLowerCase();
-
-  const aIdx = order.indexOf(aLower);
-  const bIdx = order.indexOf(bLower);
-
-  if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
-  if (aIdx !== -1) return -1;
-  if (bIdx !== -1) return 1;
-
-  const mastersRegex = /^masters (?:\+)?(\d{2})(?:-(\d{2})|\+)?$/i;
-
-  const matchA = aLower.match(mastersRegex);
-  const matchB = bLower.match(mastersRegex);
-
-  if (matchA && matchB) {
-    const numA = parseInt(matchA[1] ?? '', 10);
-    const numB = parseInt(matchB[1] ?? '', 10);
-    return numA - numB;
-  }
-  if (matchA) return 1;
-  if (matchB) return -1;
-
-  return a.localeCompare(b, undefined, { sensitivity: 'base' });
 }
 
 async function readRecordsCache() {
@@ -169,11 +135,11 @@ export async function fetchAgeGroups(federation: string): Promise<string[]> {
     const ageGroups = new Set(
       categories.filter((category) => category.record_type === federation).map((category) => category.age_category),
     );
-    return [...ageGroups].sort(ageGroupSort);
+    return [...ageGroups];
   } catch (error) {
     const cached = await readFederationRecordsCache(federation);
     if (cached?.data) {
-      return Object.keys(cached.data).sort(ageGroupSort);
+      return Object.keys(cached.data);
     }
     console.error(`Error fetching age groups for ${federation}:`, error);
     throw error;

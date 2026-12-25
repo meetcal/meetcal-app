@@ -14,14 +14,10 @@ describe("sortAgeGroups", () => {
     expect(sortAgeGroups(["Senior", "U15"])).toEqual(["U15", "Senior"]);
   });
 
-  it("includes extended groups only when requested", () => {
-    const groups = ["senior", "u23", "junior"];
-    expect(sortAgeGroups(groups)).toEqual(["junior", "senior", "u23"]);
-    expect(sortAgeGroups(groups, { includeExtended: true })).toEqual([
-      "junior",
-      "u23",
-      "senior",
-    ]);
+  it("places collegiate, university, U23 and U25 between youth and senior", () => {
+    expect(
+      sortAgeGroups(["Senior", "U25", "U23", "University", "Junior", "Collegiate", "Youth"]),
+    ).toEqual(["Youth", "Collegiate", "Junior", "University", "U23", "U25", "Senior"]);
   });
 
   it("sorts masters groups numerically and after standard groups", () => {
@@ -44,12 +40,14 @@ describe("formatAgeGroupLabel", () => {
     expect(formatAgeGroupLabel("u15")).toBe("U15");
     expect(formatAgeGroupLabel("u17")).toBe("U17");
     expect(formatAgeGroupLabel("u23")).toBe("U23");
+    expect(formatAgeGroupLabel("U25")).toBe("U25");
   });
 
   it("capitalises word groups, including ones starting with u", () => {
     expect(formatAgeGroupLabel("senior")).toBe("Senior");
     expect(formatAgeGroupLabel("youth")).toBe("Youth");
     expect(formatAgeGroupLabel("university")).toBe("University");
+    expect(formatAgeGroupLabel("University")).toBe("University");
   });
 
   it("returns an empty string for a missing age group", () => {

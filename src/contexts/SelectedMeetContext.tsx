@@ -103,6 +103,12 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
     };
 
     const listed = availableMeets.find((candidate) => candidate.name === meet);
+    const storeChoice = (details: Meet) => (listed ? storeListedMeet(meet) : storeUnlistedMeet(meet, details));
+    if (shownMeet.current?.name === meet) {
+      await storeChoice(shownMeet.current);
+      return;
+    }
+
     let details = listed ?? null;
     if (!details) {
       try {
@@ -123,7 +129,7 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
     const previousDetails = shownMeet.current;
     try {
       activateMeet(details);
-      await (listed ? storeListedMeet(meet) : storeUnlistedMeet(meet, details));
+      await storeChoice(details);
       warmMeet(meet);
     } catch (error) {
       console.error('Error saving selected meet:', error);

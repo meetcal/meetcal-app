@@ -76,6 +76,6 @@ mod tests {
         let answers: Vec<Vec<Standard>> =
             wire::read(queries::STANDARDS, wire_fixture!("reference.standards"));
         let a: Vec<_> = answers.iter().flatten().map(|row| row.standard_a).collect();
-        assert_eq!(a, [210.0, 300.0]);
+        assert_eq!(a, [210.0, 300.0, 305.0, 312.0]);
     }
 }

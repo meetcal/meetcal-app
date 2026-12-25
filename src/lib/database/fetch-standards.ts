@@ -8,7 +8,6 @@ import {
 } from './offline-cache';
 import { fetchApiStandardsTagged, type ApiStandardRow } from '@/lib/api/reference-api';
 import { mapTagged, requireNetwork, resourceEntry, untagged } from './tagged-read';
-import { weightClassSort } from './weight-class-sort';
 
 type CompleteStandardsRow = Readonly<ApiStandardRow> & {
   age_category: string;
@@ -38,11 +37,6 @@ function mapRows(rows: readonly CompleteStandardsRow[]): StandardsData {
       a: row.standard_a,
       b: row.standard_b,
     });
-  });
-
-  Object.values(result).forEach((group) => {
-    group.men?.sort((a, b) => weightClassSort(a.weightClass, b.weightClass));
-    group.women?.sort((a, b) => weightClassSort(a.weightClass, b.weightClass));
   });
 
   return result;

@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import type { LiftResult } from "@/data/types/athletes";
 import { getMeetData, getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { markMeetAthletesCurrent, saveMeetAthletes } from "@/lib/database/meet-data-saves";
@@ -17,7 +17,7 @@ import { useScheduleData } from "./useScheduleData";
 import { useStartListData } from "./useStartListData";
 import { flushEffects } from "@/test-support/async";
 
-jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
+jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/lib/database/meet-data-reads", () => ({
   getMeetData: jest.fn(),
   getMeetSchedule: jest.fn(async () => []),

@@ -1,4 +1,5 @@
 import { IconSymbol } from "@/components/ui/IconSymbol";
+import type { AppIconName } from "@/components/ui/ionicon-for-sf-symbol";
 import { Radius, Shadows, Spacing, Type } from "@/constants/Layout";
 import { useAppColors } from "@/hooks/useAppColors";
 import { errorNotification, successNotification } from "@/lib/haptics";
@@ -28,8 +29,6 @@ import {
   type ToastType,
 } from "@/lib/toast";
 
-export { showToast, type ToastOptions, type ToastType } from "@/lib/toast";
-
 interface ToastData extends ToastOptions {
   id: number;
   alreadyAnnounced: boolean;
@@ -46,7 +45,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-function getToastVisual(type: ToastType, colors: ReturnType<typeof useAppColors>) {
+function getToastVisual(
+  type: ToastType,
+  colors: ReturnType<typeof useAppColors>,
+): { backgroundColor: string; icon: AppIconName } {
   switch (type) {
     case "success":
       return { backgroundColor: colors.success, icon: "checkmark.circle.fill" };

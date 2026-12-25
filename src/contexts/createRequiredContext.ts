@@ -11,3 +11,8 @@ export function createRequiredContext<T>(name: string): [Provider<T | undefined>
 
   return [Context.Provider, useRequiredContext];
 }
+
+export function createOptionalContext<T>(): [Provider<T | undefined>, () => T | undefined] {
+  const Context = createContext<T | undefined>(undefined);
+  return [Context.Provider, () => useContext(Context)];
+}

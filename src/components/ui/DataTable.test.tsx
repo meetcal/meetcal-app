@@ -1,6 +1,6 @@
 import React from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { act, create } from "react-test-renderer";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DataTable } from "@/components/ui/DataTable";
 import { itemAt } from "@/test-support/checked-access";
 
@@ -38,9 +38,10 @@ function makeRows(count: number): Row[] {
   }));
 }
 
+let tree: ReactTestRenderer;
+
 function renderTable(props: Partial<React.ComponentProps<typeof DataTable<Row>>>) {
   const renderRow = jest.fn((item: Row) => <Text>{item.name}</Text>);
-  let tree!: ReturnType<typeof create>;
   act(() => {
     tree = create(
       <DataTable
@@ -60,6 +61,8 @@ function renderTable(props: Partial<React.ComponentProps<typeof DataTable<Row>>>
 beforeEach(() => {
   flashListCalls.length = 0;
 });
+
+afterEach(() => act(() => tree.unmount()));
 
 describe("DataTable", () => {
   it("mounts every row when not virtualized", () => {
@@ -100,7 +103,6 @@ describe("DataTable", () => {
         virtualized
       />
     );
-    let tree!: ReturnType<typeof create>;
     act(() => {
       tree = create(build());
     });

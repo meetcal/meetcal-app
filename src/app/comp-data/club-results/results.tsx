@@ -3,27 +3,26 @@ import { ClubRecapStats } from "@/components/club-results/ClubRecapStats";
 import { ClubRecapTopBar } from "@/components/club-results/ClubRecapTopBar";
 import { RecapPreviewModal } from "@/components/club-results/RecapPreviewModal";
 import { ShareableRecapView } from "@/components/club-results/ShareableRecapView";
+import { CenteredLoading } from "@/components/ui/CenteredLoading";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { useIsOffline } from "@/hooks/useIsOffline";
+import { LoadFailureState } from "@/components/ui/LoadFailureState";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
-import { EmptyState } from "@/components/ui/EmptyState";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import { useRecapEntryAnimation } from "@/hooks/useRecapEntryAnimation";
 import { clubMeetStatsResource } from "@/lib/database/fetch-club-stats";
-import { loadFailureCopy } from "@/lib/load-failure";
 import { posthog } from "@/lib/posthog";
 import { captureViewAsPng, shareImageFile } from "@/lib/share-image";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import type { ClubMeetStats } from "@/types/club";
 import { Stack, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -58,7 +57,6 @@ function MeetResultsByClubScreenContent() {
   const {
     data: clubStats,
     isInitialLoading: isLoading,
-    error,
     refresh,
   } = useMutableResource({
     resource: clubMeetStatsResource,
@@ -121,33 +119,16 @@ function MeetResultsByClubScreenContent() {
     }
   };
 
-  if (isLoading) {
+  if (!clubStats) {
     return (
       <ThemedView style={[styles.container, { backgroundColor: colors.background }, screenInsets]}>
         <Stack.Screen options={{ headerShown: false }} />
         <ClubRecapTopBar />
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={colors.link} />
-          <ThemedText style={[styles.emptyText, { color: colors.secondaryText, marginTop: 16 }]}>
-            Loading statistics...
-          </ThemedText>
-        </View>
-      </ThemedView>
-    );
-  }
-
-  if (error || !clubStats) {
-    const failure = loadFailureCopy("Meet Recap", isOffline);
-    return (
-      <ThemedView style={[styles.container, { backgroundColor: colors.background }, screenInsets]}>
-        <Stack.Screen options={{ headerShown: false }} />
-        <ClubRecapTopBar />
-        <EmptyState
-          title={failure.title}
-          message={failure.message}
-          actionLabel="Retry"
-          onActionPress={loadStats}
-        />
+        {isLoading ? (
+          <CenteredLoading label="Loading statistics..." />
+        ) : (
+          <LoadFailureState subject="Meet Recap" isOffline={isOffline} onRetry={loadStats} />
+        )}
       </ThemedView>
     );
   }
@@ -213,7 +194,7 @@ function MeetResultsByClubScreenContent() {
               ) : (
                 <View style={styles.mainShareButtonContent}>
                   <IconSymbol
-                    name={Platform.OS === "ios" ? "square.and.arrow.up" : "share"}
+                    name="square.and.arrow.up"
                     size={20}
                     color={Palette.white}
                   />
@@ -253,16 +234,6 @@ const styles = StyleSheet.create({
   },
   scrollView: {
     flex: 1,
-  },
-  centerContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
-  },
-  emptyText: {
-    fontSize: 14,
-    textAlign: "center",
   },
   shareButtonContainer: {
     paddingHorizontal: 16,

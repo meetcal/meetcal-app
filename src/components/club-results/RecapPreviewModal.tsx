@@ -1,5 +1,5 @@
 import React from "react";
-import { Image, Platform, Pressable, StyleSheet } from "react-native";
+import { Image, Pressable, StyleSheet } from "react-native";
 import { PreviewModalShell } from "@/components/share/PreviewModalShell";
 import { RECAP_IMAGE_HEIGHT, RECAP_IMAGE_WIDTH } from "@/components/club-results/ShareableRecapView";
 import { IconSymbol } from "@/components/ui/IconSymbol";
@@ -41,7 +41,7 @@ export function RecapPreviewModal({
             accessibilityRole="button"
           >
             <IconSymbol
-              name={Platform.OS === "ios" ? "square.and.arrow.up" : "share"}
+              name="square.and.arrow.up"
               size={20}
               color={Palette.white}
             />

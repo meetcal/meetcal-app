@@ -1,10 +1,19 @@
 import {
   defaultQualifyingEvent,
+  intlRankingsFilterSections,
+  pickOption,
+  qualifyingTotalsFilterSections,
   selectQualifyingTotals,
   selectStandards,
   sortQualifyingEvents,
 } from '@/lib/comp-data-filters';
-import type { QualifyingTotalsData } from '@/lib/database/fetch-qualifying-totals';
+import {
+  categoriesFromRows,
+  categoriesFromTotals,
+  type QualifyingTotalsData,
+} from '@/lib/database/fetch-qualifying-totals';
+import type { IntlRanking } from '@/lib/database/fetchIntlRankings';
+import type { FilterSection } from '@/types/filters';
 import type { StandardsData } from '@/types/standards';
 
 const STANDARDS: StandardsData = {
@@ -93,5 +102,85 @@ describe('defaultQualifyingEvent', () => {
     expect(defaultQualifyingEvent(['Virus Series', 'Nationals'])).toBe('Nationals');
     expect(defaultQualifyingEvent(['IMWA Worlds', '2027 Series'])).toBe('2027 Series');
     expect(defaultQualifyingEvent([])).toBe('');
+  });
+});
+
+const optionValues = (sections: readonly FilterSection[]) =>
+  Object.fromEntries(sections.map((section) => [section.id, section.options.map((option) => option.value)]));
+
+describe('pickOption', () => {
+  it('keeps an offered choice, then the preferred one, then the first', () => {
+    expect(pickOption('Junior', ['Senior', 'Junior'], 'Senior')).toBe('Junior');
+    expect(pickOption('U13', ['Junior', 'Senior'], 'Senior')).toBe('Senior');
+    expect(pickOption('U13', ['Junior', 'Youth'], 'Senior')).toBe('Junior');
+  });
+
+  it('keeps the choice while there is nothing to choose from', () => {
+    expect(pickOption('Senior', [])).toBe('Senior');
+  });
+});
+
+describe('qualifyingTotalsFilterSections', () => {
+  const totals: QualifyingTotalsData = {
+    'American Open': { Senior: { Men: { '89kg': 280 }, Women: {} } },
+    '2027 Nationals': {
+      Senior: { Men: { '89kg': 300 }, Women: {} },
+      University: { Men: { '89kg': 260 }, Women: {} },
+      Junior: { Men: { '89kg': 250 }, Women: {} },
+    },
+  };
+
+  it("offers the widget's loaded totals and the screen's categories the same options, in the same order", () => {
+    const rows = Object.entries(totals).flatMap(([event_name, ageGroups]) =>
+      Object.keys(ageGroups).map((age_category) => ({ event_name, age_category, gender: 'Men' })),
+    );
+    const forWidget = qualifyingTotalsFilterSections(categoriesFromTotals(totals), '2027 Nationals');
+    expect(qualifyingTotalsFilterSections(categoriesFromRows(rows), '2027 Nationals')).toEqual(forWidget);
+    expect(optionValues(forWidget)).toEqual({
+      event: ['2027 Nationals', 'American Open'],
+      gender: ['Men', 'Women'],
+      ageGroup: ['Junior', 'University', 'Senior'],
+    });
+  });
+
+  it('offers no age group for an unknown event', () => {
+    expect(optionValues(qualifyingTotalsFilterSections(categoriesFromTotals({}), ''))).toEqual({
+      event: [],
+      gender: ['Men', 'Women'],
+      ageGroup: [],
+    });
+  });
+});
+
+describe('intlRankingsFilterSections', () => {
+  const ranking = (over: Partial<IntlRanking>): IntlRanking => ({
+    ranking: 1,
+    name: 'Athlete',
+    meet: 'Worlds',
+    ageCategory: 'Senior',
+    gender: 'Men',
+    weightClass: '89',
+    total: 300,
+    percentA: 100,
+    ...over,
+  });
+  const rankings = [
+    ranking({}),
+    ranking({ ageCategory: 'Junior', gender: 'Women' }),
+    ranking({ meet: 'Pan Ams', gender: 'Women' }),
+  ];
+
+  it("lists each meet and gender once, and the chosen meet's age categories youngest first", () => {
+    expect(optionValues(intlRankingsFilterSections(rankings, 'Worlds'))).toEqual({
+      meet: ['Pan Ams', 'Worlds'],
+      ageCategory: ['Junior', 'Senior'],
+      gender: ['Men', 'Women'],
+    });
+    expect(optionValues(intlRankingsFilterSections(rankings, 'Pan Ams')).ageCategory).toEqual(['Senior']);
+  });
+
+  it('lists every age category before a meet is chosen, and nothing without rankings', () => {
+    expect(optionValues(intlRankingsFilterSections(rankings, '')).ageCategory).toEqual(['Junior', 'Senior']);
+    expect(optionValues(intlRankingsFilterSections([], ''))).toEqual({ meet: [], ageCategory: [], gender: [] });
   });
 });

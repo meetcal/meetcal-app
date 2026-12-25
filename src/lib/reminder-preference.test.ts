@@ -1,6 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Notifications from "expo-notifications";
 import {
   readReminderPreference,
+  requestReminderPermission,
   resolveRemindersPolicy,
   setRemindersEnabled,
   subscribeToReminderPreference,
@@ -9,6 +11,12 @@ import { NOTIFICATION_ENABLED_KEY } from "@/utils/notifications";
 
 jest.mock("@/utils/notifications", () => ({
   NOTIFICATION_ENABLED_KEY: "notificationsEnabled",
+  NOTIFICATION_PROMPT_SHOWN_KEY: "notificationPromptShown",
+  ensureReminderChannel: jest.fn(async () => undefined),
+}));
+jest.mock("expo-notifications", () => ({
+  getPermissionsAsync: jest.fn(),
+  requestPermissionsAsync: jest.fn(),
 }));
 
 beforeEach(async () => {
@@ -48,5 +56,25 @@ describe("the stored preference", () => {
 
     await expect(readReminderPreference()).resolves.toBe(false);
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("requestReminderPermission", () => {
+  const phoneAnswers = (current: string, asked: string) => {
+    jest.mocked(Notifications.getPermissionsAsync).mockResolvedValue({ status: current } as never);
+    jest.mocked(Notifications.requestPermissionsAsync).mockReset().mockResolvedValue({ status: asked } as never);
+  };
+
+  it("asks once, then says the phone's settings block it", async () => {
+    phoneAnswers("undetermined", "denied");
+    await expect(requestReminderPermission()).resolves.toBe("declined");
+    await expect(requestReminderPermission()).resolves.toBe("blocked");
+    expect(Notifications.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("is granted without asking when the phone already allows it", async () => {
+    phoneAnswers("granted", "denied");
+    await expect(requestReminderPermission()).resolves.toBe("granted");
+    expect(Notifications.requestPermissionsAsync).not.toHaveBeenCalled();
   });
 });

@@ -19,6 +19,10 @@ function midSentence(name: string): string {
     .join(' ');
 }
 
+export function loadFailureTitle(name: string): string {
+  return `Couldn't Load the ${name}`;
+}
+
 export function loadFailureCopy(name: string, isOffline: boolean): LoadFailureCopy {
   if (isOffline) {
     return {
@@ -27,7 +31,7 @@ export function loadFailureCopy(name: string, isOffline: boolean): LoadFailureCo
     };
   }
   return {
-    title: `Couldn't Load the ${name}`,
+    title: loadFailureTitle(name),
     message: 'Something went wrong while loading. Check your connection and try again.',
   };
 }

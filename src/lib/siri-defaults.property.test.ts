@@ -30,6 +30,7 @@ const NOT_IN_RECORDS_ORDER = Array.from(
   (match) => itemAt(match, 1),
 );
 const RECORDS_AGE_ORDER = AGE_ORDER.filter((age) => !NOT_IN_RECORDS_ORDER.includes(age));
+const isInRecordsOrder = (age: string) => !NOT_IN_RECORDS_ORDER.includes(age.toLowerCase());
 
 const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
 const distinct = (values: string[]) => Array.from(new Set(values));
@@ -83,11 +84,11 @@ function siriChoice(rows: readonly Row[], given: Given, preferred: Preferred, or
   return { list, ageCategory, gender: genders.includes(GENDER) ? GENDER : genders.sort(byName)[0] };
 }
 
-function screenChoice(rows: readonly Row[], given: Given, defaultList: (lists: string[]) => string, extended: boolean): Choice {
+function screenChoice(rows: readonly Row[], given: Given, defaultList: (lists: string[]) => string): Choice {
   const matching = matchingRows(rows, given);
   const list = defaultList(distinct(matching.map((row) => row.list)));
   const listRows = matching.filter((row) => row.list === list);
-  const ages = sortAgeGroups(distinct(listRows.map((row) => row.ageCategory)), { includeExtended: extended });
+  const ages = sortAgeGroups(distinct(listRows.map((row) => row.ageCategory)));
   const ageCategory = ages.includes("Senior") ? "Senior" : itemAt(ages, 0);
   const genders = distinct(listRows.filter((row) => row.ageCategory === ageCategory).map((row) => row.gender));
   return { list, ageCategory, gender: genders.includes("Men") ? "Men" : "Women" };
@@ -315,7 +316,7 @@ describe("the list Siri answers from (`CompDataDefaults` in plugins/ios-app-inte
   it("is the app's default qualifying event, age group and gender among the rows that match what was asked", () => {
     fc.assert(
       fc.property(askedArb(eventArb, ageArb), ({ rows, given }) => {
-        expect(siriChoice(rows, given, siriEvent)).toEqual(screenChoice(rows, given, defaultQualifyingEvent, true));
+        expect(siriChoice(rows, given, siriEvent)).toEqual(screenChoice(rows, given, defaultQualifyingEvent));
       }),
     );
   });
@@ -324,7 +325,7 @@ describe("the list Siri answers from (`CompDataDefaults` in plugins/ios-app-inte
     fc.assert(
       fc.property(askedArb(fc.constantFrom("Worlds", "Pan Ams", "Youth Cup"), rankingAgeArb), ({ rows, given }) => {
         const { list, ageCategory, gender } = siriChoice(rows, given, (meets) => meets[0]);
-        expect({ meet: list, age_category: ageCategory, gender }).toEqual(
+        expect({ meet: list, ageCategory, gender }).toEqual(
           computeDefaultRankingFilters(matchingRows(rows, given).map(asRanking)),
         );
       }),
@@ -336,9 +337,9 @@ describe("the list Siri answers from (`CompDataDefaults` in plugins/ios-app-inte
     const appFederation = (types: string[]) =>
       types.includes(DEFAULT_RECORD_FEDERATION) ? DEFAULT_RECORD_FEDERATION : itemAt(types.sort(byName), 0);
     fc.assert(
-      fc.property(askedArb(fc.constantFrom("USAW", "UMWF", "IWF"), ageArb), ({ rows, given }) => {
+      fc.property(askedArb(fc.constantFrom("USAW", "UMWF", "IWF"), ageArb.filter(isInRecordsOrder)), ({ rows, given }) => {
         expect(siriChoice(rows, given, siriRecordType, RECORDS_AGE_ORDER)).toEqual(
-          screenChoice(rows, given, appFederation, false),
+          screenChoice(rows, given, appFederation),
         );
       }),
     );
@@ -357,8 +358,9 @@ describe("the list Siri answers from (`CompDataDefaults` in plugins/ios-app-inte
     expect([...AGE_ORDER].reverse().sort(siriAgeOrder(AGE_ORDER))).toEqual(AGE_ORDER);
     fc.assert(
       fc.property(fc.uniqueArray(ageArb, { minLength: 1 }), (ages) => {
-        expect([...ages].sort(siriAgeOrder(AGE_ORDER))).toEqual(sortAgeGroups(ages, { includeExtended: true }));
-        expect([...ages].sort(siriAgeOrder(RECORDS_AGE_ORDER))).toEqual(sortAgeGroups(ages));
+        expect([...ages].sort(siriAgeOrder(AGE_ORDER))).toEqual(sortAgeGroups(ages));
+        const inRecordsOrder = ages.filter(isInRecordsOrder);
+        expect([...inRecordsOrder].sort(siriAgeOrder(RECORDS_AGE_ORDER))).toEqual(sortAgeGroups(inRecordsOrder));
       }),
     );
   });

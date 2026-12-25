@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import React from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { ThemedText } from "@/components/ui/ThemedText";
@@ -34,7 +34,7 @@ export function ClubRecapTopBar() {
         accessibilityLabel="Back"
       >
         <IconSymbol
-          name={Platform.OS === "ios" ? "chevron.left" : "arrow.back"}
+          name="chevron.left"
           size={24}
           color={colors.text}
         />
