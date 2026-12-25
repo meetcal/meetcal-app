@@ -4,7 +4,7 @@ MeetCal Web uses complementary Rust and browser test layers. Run every command b
 `web/`. CI (`.github/workflows/web.yml` at the repository root) runs all of them except the
 dependency audits on every change to `web/`; the audits have their own workflow
 (`.github/workflows/dependency-audit.yml`), which runs one when a pull request changes its
-manifest or lockfile, and all of them every day. A pull request that changes only what the
+manifest, lockfile or `cargo-audit` version, and all of them every day. A pull request that changes only what the
 Rust tests read from elsewhere (`convex/`, the wire fixtures) runs the Rust checks and skips
 the site build, the config tests and the browser tests: the site is built and tested in the
 browser from `web/` alone, which CI enforces by checking out no other folder for those two
