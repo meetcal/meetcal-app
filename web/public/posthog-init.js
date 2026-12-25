@@ -63,9 +63,42 @@
     };
   })(document, window.posthog || []);
 
+  function withoutQuery(text) {
+    return text.split(window.location.origin).map(function (part, index) {
+      return index === 0 ? part : part.replace(/^([^?#\s"]*)[?#][^\s"]*/, "$1");
+    }).join(window.location.origin);
+  }
+
+  function withoutPageQueries(value) {
+    if (typeof value === "string") return withoutQuery(value);
+    if (Array.isArray(value)) return value.map(withoutPageQueries);
+    if (!value || Object.prototype.toString.call(value) !== "[object Object]") return value;
+    return Object.fromEntries(Object.entries(value).map(function (entry) {
+      return [withoutQuery(entry[0]), withoutPageQueries(entry[1])];
+    }));
+  }
+
+  var KEPT_ELEMENT_FIELDS = ["tag_name", "classes", "attr__class", "nth_child", "nth_of_type"];
+
+  function withoutElementContent(event) {
+    var properties = event && event.properties;
+    if (!properties || !properties.$elements) return event;
+    var kept = Object.assign({}, properties, {
+      $elements: properties.$elements.map(function (element) {
+        return Object.fromEntries(Object.entries(element).filter(function (entry) {
+          return KEPT_ELEMENT_FIELDS.includes(entry[0]);
+        }));
+      })
+    });
+    delete kept.$elements_chain;
+    delete kept.$el_text;
+    return Object.assign({}, event, { properties: kept });
+  }
+
   window.posthog.init(apiKey, {
     api_host: apiHost,
     autocapture: true,
+    before_send: [withoutElementContent, withoutPageQueries],
     capture_pageview: "history_change",
     capture_performance: { web_vitals: true, network_timing: false },
     capture_dead_clicks: false,

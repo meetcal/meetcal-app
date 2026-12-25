@@ -1,7 +1,11 @@
 use crate::components::feature::FeatureSection;
 use crate::components::store_links::{APP_STORE_URL, PLAY_STORE_URL};
-use leptos::prelude::*;
+use crate::shared::send::{Leaving, Send};
+use anyhow::bail;
+use leptos::{html, prelude::*};
 use leptos_router::components::A;
+use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen_futures::JsFuture;
 
 #[component]
 pub fn Home() -> impl IntoView {
@@ -95,15 +99,48 @@ pub fn InteractionSection() -> impl IntoView {
 const HOMEBREW_INSTALL: &str = "brew tap meetcal/tap && brew install meetcal";
 const CARGO_INSTALL: &str = "cargo install --locked --git https://github.com/meetcal/meetcal-app.git --tag cli-v4.1.0 meetcal";
 
+async fn copy_text(text: &str) -> Result<(), JsValue> {
+    let window = web_sys::window().ok_or(JsValue::NULL)?;
+    let clipboard = js_sys::Reflect::get(&window.navigator(), &"clipboard".into())?
+        .dyn_into::<web_sys::Clipboard>()?;
+    JsFuture::from(clipboard.write_text(text)).await.map(drop)
+}
+
+fn select_text(element: &web_sys::Element) {
+    if let Some(selection) = web_sys::window().and_then(|window| window.get_selection().ok()?) {
+        let _ = selection.select_all_children(element);
+    }
+}
+
 #[component]
 fn CopyCommand(label: &'static str, command: &'static str) -> impl IntoView {
     let (copied, set_copied) = signal(false);
+    let shown_command = NodeRef::<html::Code>::new();
+    let copy = Send::new(
+        move |()| async move {
+            if copy_text(command).await.is_err() {
+                if let Some(shown) = shown_command.get_untracked() {
+                    select_text(&shown);
+                }
+                bail!("the browser refused the copy");
+            }
+            set_copied.try_set(true);
+            leptos::leptos_dom::helpers::set_timeout(
+                move || {
+                    set_copied.try_set(false);
+                },
+                std::time::Duration::from_millis(1800),
+            );
+            Ok(())
+        },
+        Leaving::Cancel,
+    );
 
     view! {
         <div class="cli-command">
             <span class="cli-command-label">{label}</span>
             <div class="cli-command-box">
-                <code>{command}</code>
+                <code node_ref=shown_command>{command}</code>
                 <button
                     class="copy-command-button"
                     type="button"
@@ -112,17 +149,7 @@ fn CopyCommand(label: &'static str, command: &'static str) -> impl IntoView {
                     } else {
                         format!("Copy {label} install command")
                     }
-                    on:click=move |_| {
-                        if let Some(window) = leptos::web_sys::window() {
-                            let _ = window.navigator().clipboard().write_text(command);
-                        }
-
-                        set_copied.set(true);
-                        leptos::leptos_dom::helpers::set_timeout(
-                            move || set_copied.set(false),
-                            std::time::Duration::from_millis(1800),
-                        );
-                    }
+                    on:click=move |_| copy.ask(())
                 >
                     <svg
                         class=move || if copied.get() { "copy-icon is-hidden" } else { "copy-icon" }

@@ -1,5 +1,6 @@
 import { LoadFailureState } from "@/components/ui/LoadFailureState";
 import { LoadingLabel } from "@/components/ui/LoadingLabel";
+import { TableValue } from "@/components/ui/TableText";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useIsOffline } from "@/hooks/useIsOffline";
@@ -63,7 +64,7 @@ export function DataTable<T>({
   const header = (
     <View style={[styles.headerRow, { borderBottomColor: colors.border }]}>
       {columns.map((col, i) => (
-        <ThemedText
+        <TableValue
           key={col.label + i}
           style={[
             styles.headerCell,
@@ -73,7 +74,7 @@ export function DataTable<T>({
           ]}
         >
           {col.label}
-        </ThemedText>
+        </TableValue>
       ))}
     </View>
   );

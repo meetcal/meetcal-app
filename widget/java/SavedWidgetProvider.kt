@@ -13,6 +13,7 @@ import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
 import __PACKAGE_NAME__.R
+import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -184,7 +185,8 @@ class SavedWidgetProvider : AppWidgetProvider() {
     private fun rowViews(context: Context, session: WidgetSession, requestCode: Int): RemoteViews =
       RemoteViews(context.packageName, R.layout.widget_row_saved).apply {
         setTextViewText(R.id.platform, session.platform)
-        session.platformColor?.let { setInt(R.id.platform_chip, "setColorFilter", it) }
+        val chipColor = session.platformColor ?: colorOfRowStoredWithoutOne(context, session.platform)
+        chipColor?.let { setInt(R.id.platform_chip, "setColorFilter", it) }
         setTextViewText(R.id.title, "Session ${session.sessionNumber} • ${session.startTime}")
         setTextViewText(R.id.subtitle, session.detailLine())
         deepLinkPendingIntent(context, session.url, requestCode)?.let {
@@ -227,6 +229,17 @@ class SavedWidgetProvider : AppWidgetProvider() {
         emptyList()
       }
     }
+
+    private fun colorOfRowStoredWithoutOne(context: Context, platform: String): Int? =
+      when (platform.trim().lowercase(Locale.ROOT)) {
+        "red" -> R.color.platform_red
+        "white" -> R.color.platform_white
+        "blue" -> R.color.platform_blue
+        "stars" -> R.color.platform_stars
+        "stripes" -> R.color.platform_stripes
+        "rogue" -> R.color.platform_rogue
+        else -> null
+      }?.let(context::getColor)
 
     private fun parseColor(hex: String): Int? =
       try {

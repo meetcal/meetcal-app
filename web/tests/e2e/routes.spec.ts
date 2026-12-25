@@ -96,6 +96,28 @@ test("the CLI card's Cargo command installs a release from this repository", asy
   );
 });
 
+async function answerCopies(page: Page, isAllowed: boolean) {
+  await page.addInitScript((allowed) => {
+    const writeText = () => (allowed ? Promise.resolve() : Promise.reject(new DOMException("denied", "NotAllowedError")));
+    Object.defineProperty(Clipboard.prototype, "writeText", { value: writeText });
+  }, isAllowed);
+}
+
+test("a copy button says copied only when the command reached the clipboard", async ({ page }) => {
+  await answerCopies(page, true);
+  await openApp(page, "/");
+  await page.getByRole("button", { name: "Copy Homebrew install command" }).click();
+  await expect(page.getByRole("button", { name: "Homebrew install command copied" })).toBeVisible();
+});
+
+test("a refused copy selects the command instead of saying copied", async ({ page }) => {
+  await answerCopies(page, false);
+  await openApp(page, "/");
+  await page.getByRole("button", { name: "Copy Homebrew install command" }).click();
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe("brew tap meetcal/tap && brew install meetcal");
+  await expect(page.getByRole("button", { name: "Homebrew install command copied" })).toHaveCount(0);
+});
+
 test("legal pages expose the declared privacy services and cross-link", async ({ page }) => {
   await page.goto("/privacy");
   await expect(page.getByText("Clerk, for authentication and account management.", { exact: true })).toBeVisible();

@@ -110,7 +110,7 @@ export function WrappedSearchPage({ search }: { search: WrappedSearch }) {
           )}
           <Animated.View entering={FadeInDown.duration(600).delay(100)}>
             <Text style={styles.searchPreTitle}>YOUR</Text>
-            <Text style={styles.searchTitle}>
+            <Text numberOfLines={2} adjustsFontSizeToFit style={styles.searchTitle}>
 YEAR IN
 {"\n"}
 LIFTING

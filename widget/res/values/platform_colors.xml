@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="platform_red">#FF3B30</color>
+  <color name="platform_white">#8E8E93</color>
+  <color name="platform_blue">#007AFF</color>
+  <color name="platform_stars">#AF52DE</color>
+  <color name="platform_stripes">#34C759</color>
+  <color name="platform_rogue">#000000</color>
+</resources>

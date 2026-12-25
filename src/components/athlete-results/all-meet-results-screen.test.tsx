@@ -5,6 +5,7 @@ import AllMeetResultsScreen from "@/app/comp-data/all-meet-results";
 import { NAME_SEARCH_DEBOUNCE_MS } from "@/hooks/useNameSearch";
 import { searchAthletesByName } from "@/lib/database/queries";
 import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/networkUtils";
+import { posthog } from "@/lib/posthog";
 import { dropAndRestoreConnection, setConnected } from "@/test-support/network";
 
 jest.mock("@/components/ui/SubscriptionGate", () => jest.requireActual("@/test-support/open-subscription-gate"));
@@ -180,4 +181,19 @@ it("does not repeat an answered search when the connection returns", async () =>
 
   expect(mockSearch).toHaveBeenCalledTimes(1);
   expect(JSON.stringify(tree.toJSON())).toContain("No Athletes Found");
+});
+
+it("tells analytics how many lifters a search found and that one was opened, never who", async () => {
+  mockSearch.mockResolvedValue(["Jane Smith"]);
+  await render();
+  await type("smith");
+  await advance(NAME_SEARCH_DEBOUNCE_MS);
+  await act(async () => {
+    const list = tree.root.findByType(FlatList);
+    list.props.renderItem({ item: "Jane Smith" }).props.onPress();
+  });
+  const events = jest.mocked(posthog.capture).mock.calls;
+  expect(events).toContainEqual(["athlete_history_searched", { results_count: 1 }]);
+  expect(events).toContainEqual(["athlete_history_viewed"]);
+  expect(JSON.stringify(events)).not.toMatch(/smith/i);
 });
