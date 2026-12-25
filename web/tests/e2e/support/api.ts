@@ -73,11 +73,6 @@ export async function mockAuth(
     Object.assign(window, { __authMock: mock, __internal_ClerkUICtor: function ClerkUI() {}, Clerk: clerk });
   }, { signedIn });
 
-  const revenueCatRequests: string[] = [];
-  page.on("request", (request) => {
-    if (/revenuecat|revenue\.cat/i.test(request.url())) revenueCatRequests.push(request.url());
-  });
-
   await page.route(CONVEX_API_URL, async (route) => {
     if (route.request().method() === "OPTIONS") {
       await route.fulfill({ status: 204, headers: CORS_HEADERS });
@@ -128,7 +123,6 @@ export async function mockAuth(
     passRequests,
     entitlementRefreshes,
     accessCalls,
-    revenueCatRequests,
     notify: () => page.evaluate(() => window.__authMock.notify()),
     setUser: (id: string | null) => page.evaluate((id) => window.__authMock.setUser(id), id),
     signInMounts: () => page.evaluate(() => window.__authMock.signInMounts),

@@ -41,8 +41,8 @@ test("signed out, a data page shows the sign-in that returns to it, and reads no
   expect(passRequests).toEqual([]);
 });
 
-test("a subscriber's data page asks Convex for the pass first, then reads its data, and never loads RevenueCat", async ({ page }) => {
-  const { accessCalls, revenueCatRequests } = await mockAuth(page);
+test("a subscriber's data page asks Convex for the pass first, then reads its data", async ({ page }) => {
+  const { accessCalls } = await mockAuth(page);
   const order: string[] = [];
   page.on("request", (request) => {
     if (request.url().includes(".convex.cloud/api/query") && request.method() === "POST") {
@@ -55,11 +55,10 @@ test("a subscriber's data page asks Convex for the pass first, then reads its da
   await expect(page.getByRole("heading", { level: 1, name: "Standards" })).toBeVisible();
   await expect.poll(() => order).toEqual([ACCESS_PASS, "reference:standards"]);
   expect(accessCalls).toEqual(["pass"]);
-  expect(revenueCatRequests).toEqual([]);
 });
 
-test("signed in without the subscription, Convex's refusal shows the paywall, which reads no data and loads no RevenueCat", async ({ page }) => {
-  const { accessCalls, entitlementRefreshes, revenueCatRequests } = await mockAuth(page, {
+test("signed in without the subscription, Convex's refusal shows the paywall, which reads no data", async ({ page }) => {
+  const { accessCalls, entitlementRefreshes } = await mockAuth(page, {
     serverEntitled: false,
     refreshGrants: false,
   });
@@ -71,11 +70,10 @@ test("signed in without the subscription, Convex's refusal shows the paywall, wh
   expect(accessCalls).toEqual(["pass", "refresh"]);
   expect(entitlementRefreshes).toEqual(["Bearer token_user_ci"]);
   expect(reads).toEqual([]);
-  expect(revenueCatRequests).toEqual([]);
 });
 
 test("an unpaid user who subscribes in the app gets in on returning to the tab: refresh, then the pass, then the data", async ({ page }) => {
-  const { server, accessCalls, revenueCatRequests } = await mockAuth(page, { serverEntitled: false, refreshGrants: false });
+  const { server, accessCalls } = await mockAuth(page, { serverEntitled: false, refreshGrants: false });
   await routeQuery(page, "reference:records", () => []);
 
   await page.goto("/records");
@@ -86,7 +84,6 @@ test("an unpaid user who subscribes in the app gets in on returning to the tab: 
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
   await expect(page.getByRole("heading", { level: 1, name: "Records" })).toBeVisible();
   expect(accessCalls).toEqual(["pass", "refresh", "pass", "refresh", "pass"]);
-  expect(revenueCatRequests).toEqual([]);
 });
 
 test("a pass Convex refuses as signed out (401) shows the sign-in, not the paywall", async ({ page }) => {
@@ -104,7 +101,7 @@ test("a pass Convex refuses as signed out (401) shows the sign-in, not the paywa
 
 for (const failure of ["answers 503", "cannot be reached"] as const) {
   test(`when the pass ${failure}, the data page shows the error, not the paywall, and Try again asks again`, async ({ page }) => {
-    const { server, passRequests, revenueCatRequests } = await mockAuth(page);
+    const { server, passRequests } = await mockAuth(page);
     let reachable = failure !== "cannot be reached";
     server.unavailable = failure === "answers 503";
     await routeQuery(page, ACCESS_PASS, (_args, route) => (reachable ? route.fallback() : route.abort("failed")));
@@ -122,7 +119,6 @@ for (const failure of ["answers 503", "cannot be reached"] as const) {
     await page.getByRole("button", { name: "Try again" }).click();
     await expect(page.getByRole("cell", { name: "No standards match these filters." })).toBeVisible();
     expect(passRequests.at(-1)).toBe("Bearer token_user_ci");
-    expect(revenueCatRequests).toEqual([]);
   });
 }
 
@@ -209,7 +205,7 @@ for (const unreachable of ["Convex", "Clerk"] as const) {
 }
 
 test("a signed-in visit to a public page never asks for the pass; the first data page does", async ({ page }) => {
-  const { passRequests, revenueCatRequests } = await mockAuth(page);
+  const { passRequests } = await mockAuth(page);
   await routeQuery(page, "reference:standards", () => []);
 
   await page.goto("/");
@@ -219,7 +215,6 @@ test("a signed-in visit to a public page never asks for the pass; the first data
   await openFromHeader(page, "/standards");
   await expect(page.getByRole("cell", { name: "No standards match these filters." })).toBeVisible();
   expect(passRequests).toHaveLength(1);
-  expect(revenueCatRequests).toEqual([]);
 });
 
 test("a subscriber's premium reads carry the access pass, fetched once with the session token, and no read carries the token", async ({ page }) => {

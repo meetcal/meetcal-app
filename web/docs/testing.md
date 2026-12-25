@@ -211,9 +211,8 @@ await routeQuery(page, "results:search", (args) => nameSuggestions([String(args.
   (`{ active: server.refreshGrants }`, which also makes `server.entitled`
   true), so a premium read's `args` include `pass: "pass_test"`. It returns
   `server` (a test may change any of its fields, for a rotation, a purchase
-  or an outage), the Authorization header of each call (`passRequests`,
-  `entitlementRefreshes`) and `revenueCatRequests`, every RevenueCat request
-  the page made, which the site never makes. Any other Convex call a test does
+  or an outage) and the Authorization header of each call (`passRequests`,
+  `entitlementRefreshes`). Any other Convex call a test does
   not route fails with an `errorAnswer` naming the function, instead of
   reaching production (gated pages read only after `mockAuth`, so this covers
   every read).
