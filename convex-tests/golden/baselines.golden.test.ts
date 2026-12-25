@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -26,4 +26,10 @@ it('compares with the last accepted run, not the last run', async () => {
 it('falls back to the golden snapshot, except where its names were replaced', async () => {
   await expect(baselineOf(root, 'wch-standards')).resolves.toMatchObject({ label: expect.stringMatching(/^Snapshot of \d{4}-\d{2}-\d{2}$/) });
   await expect(baselineOf(root, 'entries')).resolves.toBeNull();
+});
+
+it('ignores an accepted run it cannot read', async () => {
+  mkdirSync(join(root, 'accepted'));
+  writeFileSync(join(root, 'accepted', 'urlwatch.json'), '{"savedAt":"2026-12-01","documents":[{"url":"https://a.test/"}]}');
+  await expect(baselineOf(root, 'urlwatch')).resolves.toBeNull();
 });

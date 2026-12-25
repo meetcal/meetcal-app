@@ -81,7 +81,7 @@ bun run verify-scrapers --record --job standards
 MEETCAL_UPDATE_FIXTURES=1 bun run test:scrapers
 ```
 
-`--record` replaces a start list's names, ids and clubs, keeps only the fields the parser reads of the meet listing (it carries organizers' phone numbers), replaces email addresses and phone numbers in text answers, removes Google API keys, and drops a PDF's pictures when its text reads the same without them. `entries` takes `--only` with the address of a stored meet's start list page. New England's WSO records are not in the `wso-records` snapshot, because reading them needs a site token; `--record` refuses it. Jest ignores the folder.
+`--record` replaces a start list's names, ids and clubs, keeps only the fields the parser reads of the meet listing (it carries organizers' phone numbers), replaces email addresses and phone numbers in text answers and Excel workbooks, removes Google API keys, and drops a PDF's pictures when its text reads the same without them. `entries` takes `--only` with the address of a stored meet's start list page. New England's WSO records are not in the `wso-records` snapshot, because reading them needs a site token; `--record` refuses it. Jest ignores the folder.
 
 Risk cases that belong in unit tests:
 

@@ -1,5 +1,6 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
 import { documentsOf } from './documents';
@@ -10,7 +11,7 @@ const Saved = Schema.Struct({
   savedAt: Schema.String,
   documents: Schema.Array(Schema.Struct({ key: Schema.String, url: Schema.String, title: Schema.String, lines: Schema.Array(Schema.String) })),
 });
-const decodeSaved = Schema.decodeUnknownSync(Schema.fromJsonString(Saved));
+const decodeSaved = Schema.decodeUnknownOption(Schema.fromJsonString(Saved));
 
 const GOLDENS_WITHOUT_THE_REAL_TEXT: ReadonlySet<string> = new Set(['entries', 'meet-sync']);
 
@@ -30,8 +31,9 @@ export function acceptLatest(root: string, jobs: readonly string[]): string[] {
 
 export async function baselineOf(root: string, job: string): Promise<Baseline | null> {
   const file = join(accepted(root), `${job}.json`);
-  if (existsSync(file)) {
-    const { savedAt, documents } = decodeSaved(readFileSync(file, 'utf8'));
+  const saved = existsSync(file) ? Option.getOrNull(decodeSaved(readFileSync(file, 'utf8'))) : null;
+  if (saved) {
+    const { savedAt, documents } = saved;
     return { label: `Accepted ${savedAt.slice(0, 10)}`, documents: documents.map((document) => ({ ...document, lines: [...document.lines] })) };
   }
   if (!goldenNames().includes(job) || GOLDENS_WITHOUT_THE_REAL_TEXT.has(job)) return null;

@@ -1,4 +1,5 @@
 import * as mupdf from 'mupdf';
+import { CFB } from 'xlsx';
 
 import { isRecord } from '../../convex/lib/json';
 import { fileFormat } from '../../convex/scrapers/lib/fileFormat';
@@ -32,12 +33,26 @@ function withoutPictures(pdf: Uint8Array): Uint8Array {
 const isText = (body: Uint8Array) => fileFormat(body) === null;
 const isPdf = (body: Uint8Array) => Buffer.from(body.subarray(0, 4)).toString('latin1') === '%PDF';
 
+const withPlaceholderContacts = (text: string) => withoutContacts(text, 'someone@example.com', '555-555-5555');
+
+function workbookWithoutContacts(body: Uint8Array): Uint8Array {
+  const archive = CFB.read(Buffer.from(body), { type: 'buffer' });
+  const strings = CFB.find(archive, '/xl/sharedStrings.xml');
+  if (!strings) return body;
+  const text = Buffer.from(strings.content).toString('utf8');
+  const slim = withPlaceholderContacts(text);
+  if (slim === text) return body;
+  strings.content = Buffer.from(slim);
+  return Uint8Array.from(Buffer.from(CFB.write(archive, { type: 'buffer', fileType: 'zip', compression: true })));
+}
+
 async function slimmed(exchange: Exchange): Promise<Exchange> {
   const { response } = exchange;
   if (!response) return exchange;
+  if (fileFormat(response.body) === 'xlsx') return { ...exchange, response: { ...response, body: workbookWithoutContacts(response.body) } };
   if (!isPdf(response.body)) {
     const text = Buffer.from(response.body).toString('latin1');
-    const slim = isText(response.body) ? withoutContacts(text.replace(GOOGLE_API_KEY, 'redacted'), 'someone@example.com', '555-555-5555') : text;
+    const slim = isText(response.body) ? withPlaceholderContacts(text.replace(GOOGLE_API_KEY, 'redacted')) : text;
     return { ...exchange, response: { ...response, body: new Uint8Array(Buffer.from(slim, 'latin1')) } };
   }
   const slim = { ...exchange, response: { ...response, body: withoutPictures(Uint8Array.from(response.body)) } };
