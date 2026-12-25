@@ -20,7 +20,10 @@ const actionCtx = (runMutation: ReturnType<typeof mutations>) => ({ runMutation:
 const steps = (runMutation: ReturnType<typeof mutations>) => runMutation.mock.calls.map(([, args]) => ('rows' in args ? 'upsert' : args.dryRun ? 'preview' : 'prune'));
 const caught = (run: Promise<unknown>) => run.then(() => { throw new Error('the sync did not fail'); }, (error: unknown) => describeFailure(error));
 
-beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
+beforeEach(() => {
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+});
 afterEach(() => jest.restoreAllMocks());
 
 describe('the record sync every federation runs (#754)', () => {
@@ -47,9 +50,17 @@ describe('the record sync every federation runs (#754)', () => {
     expect(steps(runMutation)).toEqual(['preview']);
   });
 
+  it('names the sync as what failed when every section was read and the prune refuses, so the alert says why', async () => {
+    const runMutation = mutations({ refuse: true });
+    expect(await caught(syncRecordType(actionCtx(runMutation), base))).toMatchObject({ error: expect.stringContaining('refusing to delete'), failedSources: ['sync'] });
+    expect(steps(runMutation)).toEqual(['preview']);
+  });
+
   it('reports a dry run without failing, and writes nothing', async () => {
     const runMutation = mutations({ refuse: true });
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => {});
     await expect(syncRecordType(actionCtx(runMutation), { ...base, failures: unread, dryRun: true })).resolves.toMatchObject({ inserted: 0, deleted: [], failedSections: ['U15 Women'] });
+    expect(logged).toHaveBeenCalledWith('test-records: U15 Women: not on the page');
     expect(steps(runMutation)).toEqual([]);
     await expect(syncRecordType(actionCtx(runMutation), { ...base, dryRun: true })).resolves.toMatchObject({ deleted: ['Senior Men 56kg'], pruneRefused: expect.stringContaining('refusing') });
     expect(steps(runMutation)).toEqual(['preview', 'preview']);

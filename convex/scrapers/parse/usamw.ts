@@ -1,6 +1,6 @@
 import { itemAt } from '../../lib/json';
 import { recordHolder, type RecordHolder } from './holder';
-import { liftOf, recordClass, setLift, type LiftName, type RecordClass } from './recordClass';
+import { liftNamed, liftOf, recordClass, setLift, type LiftName, type RecordClass } from './recordClass';
 import { MONTH_NUMBERS, pad2 } from '../../lib/dates';
 import { unescapeHtml } from '../lib/html';
 import type { PdfLine, PdfLineOptions } from '../lib/pdf';
@@ -34,7 +34,7 @@ export function ageCategory(text: string): string | null {
   return open ? `Masters ${open[1]}` : null;
 }
 
-const LIFT_CODES: Readonly<Record<string, LiftName>> = { SNA: 'snatch', SNATCH: 'snatch', CNJ: 'cj', 'C&J': 'cj', CLEAN: 'cj', TOT: 'total', TOTAL: 'total' };
+const LIFTS_USAMW_ABBREVIATES: Readonly<Record<string, LiftName>> = { SNA: 'snatch', CNJ: 'cj', CLEAN: 'cj', TOT: 'total' };
 const LINE = /^(\d+\+?)\s+(SNA|SNATCH|CNJ|C&J|CLEAN|TOT|TOTAL)\s+(\d+(?:\.\d+)?)\b/i;
 
 const LATEST_TWO_DIGIT_YEAR_IN_THE_2000S = 50;
@@ -158,7 +158,7 @@ export function parseRecordPages(pages: (string | PdfLine)[][], gender: string, 
       const key = `${age}|${gender}|${weightClass}`;
       const record = byKey.get(key) ?? recordClass({ ageCategory: age, gender, weightClass });
       const value = Math.trunc(Number(match[3]));
-      const lift = LIFT_CODES[itemAt(match, 2).toUpperCase()];
+      const lift = LIFTS_USAMW_ABBREVIATES[itemAt(match, 2).toUpperCase()] ?? liftNamed(itemAt(match, 2));
       if (lift) setLift(record, lift, value, lineHolder(value, line.slice(match[0].length), cells));
       byKey.set(key, record);
     }

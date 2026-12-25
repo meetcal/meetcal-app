@@ -11,7 +11,7 @@ jest.mock('../../convex/scrapers/lib/http', () => ({
 }));
 jest.mock('../../convex/scrapers/lib/pdf', () => ({ pdfLines: () => mockPdfLines() }));
 
-type Result = { deleted: string[]; unknownAgeGroups: string[]; pruneRefused?: string };
+type Result = { deleted: string[]; pruneRefused?: string };
 
 function mutations(refuse = false) {
   return jest.fn(async (_ref: unknown, args: Record<string, unknown>) => {

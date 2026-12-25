@@ -1,4 +1,4 @@
-import { v } from 'convex/values';
+import { v, type ObjectType } from 'convex/values';
 import type { SourceFailure } from '../../lib/cronAlerts';
 import { errorMessage } from '../../lib/errors';
 
@@ -14,10 +14,9 @@ export const backfillStateArgs = {
   attempt: v.optional(v.number()),
 };
 
-type FailuresSoFar = { failures?: SourceFailure[]; failureCount?: number };
-type CarriedFailures = Required<FailuresSoFar>;
+type FailuresSoFar = Omit<ObjectType<typeof backfillStateArgs>, 'attempt'>;
 
-export function carryFailures(soFar: FailuresSoFar, failures: readonly SourceFailure[]): CarriedFailures {
+export function carryFailures(soFar: FailuresSoFar, failures: readonly SourceFailure[]): Required<FailuresSoFar> {
   return {
     failureCount: (soFar.failureCount ?? 0) + failures.length,
     failures: [...(soFar.failures ?? []), ...failures.map(({ source, error }) => ({ source, error }))].slice(0, MAX_REPORTED_FAILURES),

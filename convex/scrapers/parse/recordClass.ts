@@ -6,7 +6,7 @@ export type LiftName = (typeof LIFT_NAMES)[number];
 export type RecordGroup = { ageCategory: string; gender: string };
 export type RecordClassName = RecordGroup & { weightClass: string };
 
-export type RecordClass<Lift extends number | null = number | null> = RecordClassName & Record<`${LiftName}Record`, Lift> & Partial<Record<`${LiftName}By`, RecordHolder>>;
+export type RecordClass = RecordClassName & Record<`${LiftName}Record`, number | null> & Partial<Record<`${LiftName}By`, RecordHolder>>;
 
 export type ReadLift = { value: number | null; by?: RecordHolder | undefined };
 export type ReadLifts = Record<LiftName, ReadLift>;

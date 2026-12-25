@@ -27,6 +27,7 @@ export async function syncRecordType(
   { job, recordType, source, records, failures, dryRun, allowShrink = false, groups, onFailure = 'keepStale' }: RecordSync,
 ): Promise<RecordSyncResult> {
   const failedSections = failures.map((failure) => failure.source);
+  for (const { source: section, error } of failures) console.error(`${job}: ${section}: ${error}`);
   const keepsStale = failures.length > 0 && onFailure === 'keepStale';
   if (records.length === 0) {
     if (failures.length) throw sourcesFailed(`${job}: nothing read from ${source}`, failures);
@@ -48,7 +49,7 @@ export async function syncRecordType(
     return { ...tally(written), deleted };
   };
   const stored = await store().catch((error: unknown) => {
-    throw failures.length ? sourcesFailed(`${job}: nothing stored`, [...failures, { source: 'sync', error: errorMessage(error) }]) : error;
+    throw sourcesFailed(`${job}: nothing stored`, [...failures, { source: 'sync', error: errorMessage(error) }]);
   });
   console.log(syncSummary(job, `${records.length} parsed`, stored));
   if (failures.length) {

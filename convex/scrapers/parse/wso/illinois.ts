@@ -139,7 +139,7 @@ function checkTotal(r: WsoRecord, identity: string, warnings: string[]) {
     r.totalRecord = correction.total;
     return;
   }
-  const { snatchRecord: snatch, cjRecord: cj, totalRecord: total } = r;
+  const [snatch, cj, total] = [r.snatchRecord, r.cjRecord, r.totalRecord];
   if (!snatch || !cj || !total || total <= snatch + cj || r.totalBy?.name === 'Standard') return;
   warnings.push(`Source total (${total}) is above snatch + clean & jerk (${snatch + cj}); kept as written: ${identity}`);
 }
