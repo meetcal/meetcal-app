@@ -11,50 +11,35 @@ export function useFilterState<T extends Record<string, string>>(
 ) {
   const { defaultFilters, onReset, resetKey } = options;
   const [filters, setFilters] = useState<T>(defaultFilters);
-  const [tempFilters, setTempFilters] = useState<T>(defaultFilters);
   const [showFilterModal, setShowFilterModal] = useState(false);
   const [appliedResetKey, setAppliedResetKey] = useState(resetKey);
   if (resetKey !== appliedResetKey) {
     setAppliedResetKey(resetKey);
     setFilters(defaultFilters);
-    setTempFilters(defaultFilters);
     setShowFilterModal(false);
   }
 
-  const openFilters = useCallback(() => {
-    setTempFilters(filters);
-    setShowFilterModal(true);
-  }, [filters]);
+  const openFilters = useCallback(() => setShowFilterModal(true), []);
 
-  const closeFilterModal = useCallback(() => {
-    setShowFilterModal(false);
-  }, []);
+  const closeFilterModal = useCallback(() => setShowFilterModal(false), []);
 
   const applyFilters = useCallback((newFilters: Record<string, string>) => {
     setFilters((previous) => ({ ...previous, ...newFilters }));
-    setTempFilters((previous) => ({ ...previous, ...newFilters }));
     setShowFilterModal(false);
   }, []);
 
   const resetFilters = useCallback(() => {
-    const resetValues = onReset ? onReset() : defaultFilters;
-    setFilters(resetValues);
-    setTempFilters(resetValues);
+    setFilters(onReset ? onReset() : defaultFilters);
   }, [onReset, defaultFilters]);
 
   return {
     filters,
     setFilters,
-    tempFilters,
-    setTempFilters,
-    showFilterModal,
     openFilters,
-    applyFilters,
-    resetFilters,
     filterModalProps: {
       visible: showFilterModal,
       onClose: closeFilterModal,
-      filters: tempFilters as Record<string, string>,
+      filters,
       onApplyFilters: applyFilters,
       onResetFilters: resetFilters,
     },

@@ -60,8 +60,7 @@ function QualifyingTotalsScreenContent() {
     routeParams.gender,
     routeParams.ageGroup,
   ]);
-  const { filters, setFilters, setTempFilters, openFilters, filterModalProps } =
-    useFilterState<QualifyingTotalsFilters>({
+  const { filters, setFilters, openFilters, filterModalProps } = useFilterState<QualifyingTotalsFilters>({
     defaultFilters,
     resetKey: filterResetKey,
   });
@@ -134,17 +133,11 @@ function QualifyingTotalsScreenContent() {
       event: nextEvent,
       ageGroup: nextAgeGroup,
     }));
-    setTempFilters((prev) => ({
-      ...prev,
-      event: nextEvent,
-      ageGroup: nextAgeGroup,
-    }));
   }, [
     eventOptions,
     filters.ageGroup,
     filters.event,
     setFilters,
-    setTempFilters,
     categories,
   ]);
 

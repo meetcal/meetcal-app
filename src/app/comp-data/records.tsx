@@ -59,7 +59,6 @@ function RecordsScreenContent() {
   const {
     filters,
     setFilters,
-    setTempFilters,
     openFilters,
     filterModalProps,
   } = useFilterState<RecordsFilters>({
@@ -97,8 +96,7 @@ function RecordsScreenContent() {
       ageGroup: "Senior",
     };
     setFilters(defaults);
-    setTempFilters(defaults);
-  }, [filters.federation, setFilters, setTempFilters]);
+  }, [filters.federation, setFilters]);
 
   const ageGroupsForFederation = useMemo(
     () => sortAgeGroups(Object.keys(allRecords)),
@@ -112,14 +110,12 @@ function RecordsScreenContent() {
     }
     if (!ageGroupsForFederation.includes(filters.ageGroup)) {
       setFilters((prev) => ({ ...prev, ageGroup: firstAgeGroup }));
-      setTempFilters((prev) => ({ ...prev, ageGroup: firstAgeGroup }));
     }
   }, [
     ageGroupsForFederation,
     filters.ageGroup,
     filters.federation,
     setFilters,
-    setTempFilters,
   ]);
 
   const displayAgeGroup = useMemo(() => {

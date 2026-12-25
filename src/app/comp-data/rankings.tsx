@@ -61,17 +61,6 @@ function IntlRankingsScreenContent() {
     routeParams.gender,
   ]);
   const {
-    filters,
-    setFilters,
-    setTempFilters,
-    openFilters,
-    filterModalProps,
-  } = useFilterState<RankingsFilters>({
-    defaultFilters,
-    resetKey: filterResetKey,
-  });
-
-  const {
     data: intlRankings,
     isInitialLoading: loading,
     error: fetchError,
@@ -82,14 +71,18 @@ function IntlRankingsScreenContent() {
     initialData: EMPTY_INTL_RANKINGS,
   });
 
+  const { filters, setFilters, openFilters, filterModalProps } = useFilterState<RankingsFilters>({
+    defaultFilters,
+    onReset: () => computeDefaultRankingFilters(intlRankings),
+    resetKey: filterResetKey,
+  });
+
   const [hasSetDefaultFilters, setHasSetDefaultFilters] = useState(hasRouteFilters);
   const [defaultsResetKey, setDefaultsResetKey] = useState(filterResetKey);
   if (defaultsResetKey !== filterResetKey) {
     setDefaultsResetKey(filterResetKey);
     if (!hasRouteFilters && intlRankings.length > 0) {
-      const defaults = computeDefaultRankingFilters(intlRankings);
-      setFilters(defaults);
-      setTempFilters(defaults);
+      setFilters(computeDefaultRankingFilters(intlRankings));
       setHasSetDefaultFilters(true);
     } else {
       setHasSetDefaultFilters(hasRouteFilters);
@@ -97,9 +90,7 @@ function IntlRankingsScreenContent() {
   }
   useEffect(() => {
     if (!hasSetDefaultFilters && intlRankings.length > 0) {
-      const defaults = computeDefaultRankingFilters(intlRankings);
-      setFilters(defaults);
-      setTempFilters(defaults);
+      setFilters(computeDefaultRankingFilters(intlRankings));
       setHasSetDefaultFilters(true);
     }
     // oxlint-disable-next-line react/exhaustive-deps -- sets the default filters once, when the rankings first arrive
@@ -141,12 +132,6 @@ function IntlRankingsScreenContent() {
       [filters.meet, filters.age_category, filters.gender],
       "All rankings",
     );
-
-  const handleResetFilters = () => {
-    const resetFilters = computeDefaultRankingFilters(intlRankings);
-    setFilters(resetFilters);
-    setTempFilters(resetFilters);
-  };
 
   const buildFilterSections = (
     modalTempFilters: Record<string, string>,
@@ -250,7 +235,6 @@ function IntlRankingsScreenContent() {
       <GenericFilterModal
         {...filterModalProps}
         sections={buildFilterSections}
-        onResetFilters={handleResetFilters}
         resultCount={(modalTempFilters) =>
           filterIntlRankings(intlRankings, modalTempFilters).length
         }

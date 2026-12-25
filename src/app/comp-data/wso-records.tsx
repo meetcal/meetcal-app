@@ -47,7 +47,6 @@ function WSORecordsScreenContent() {
   const {
     filters,
     setFilters,
-    setTempFilters,
     openFilters,
     filterModalProps,
   } = useFilterState<WsoRecordsFilters>({
@@ -98,8 +97,7 @@ function WSORecordsScreenContent() {
     const nextWSO = wsoToShow(filters.wso, remembered.wso, availableWSOs);
     if (!nextWSO || nextWSO === filters.wso) return;
     setFilters((prev) => ({ ...prev, wso: nextWSO }));
-    setTempFilters((prev) => ({ ...prev, wso: nextWSO }));
-  }, [availableWSOs, filters.wso, remembered, setFilters, setTempFilters]);
+  }, [availableWSOs, filters.wso, remembered, setFilters]);
 
   useEffect(() => {
     if (filters.wso) void rememberWso(filters.wso);
@@ -113,8 +111,7 @@ function WSORecordsScreenContent() {
     if (!loadedAgeGroups || nextAgeGroup === undefined) return;
     if (loadedAgeGroups.includes(filters.ageGroup)) return;
     setFilters((prev) => ({ ...prev, ageGroup: nextAgeGroup }));
-    setTempFilters((prev) => ({ ...prev, ageGroup: nextAgeGroup }));
-  }, [loadedAgeGroups, filters.ageGroup, setFilters, setTempFilters]);
+  }, [loadedAgeGroups, filters.ageGroup, setFilters]);
 
   const currentRecords = useMemo<WeightClassRecord[]>(() => {
     return (
