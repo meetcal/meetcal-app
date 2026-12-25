@@ -88,6 +88,17 @@ describe("premium surfaces", () => {
     }
   });
 
+  it("every Siri intent that reads premium data answers a failure from its reason, not always as a lost connection", () => {
+    expect(declarations.get("liveOrUnreachable")).toContain("PremiumGate.failedAnswer(error, for: feature)");
+    for (const [name, body] of intentBodies.filter(([, text]) => text.includes("PremiumGate.isUnlocked"))) {
+      expect({
+        name,
+        blamesTheConnection: body.includes("IntentFailure."),
+        usesTheReason: /PremiumGate\.failedAnswer\(error|liveOrUnreachable\(\.\w+\)/.test(body),
+      }).toEqual({ name, blamesTheConnection: false, usesTheReason: true });
+    }
+  });
+
   it("the premium tables are only fetched by the gated lookups", () => {
     const helpers = new Set([
       "liveQualifyingTotalsResult",

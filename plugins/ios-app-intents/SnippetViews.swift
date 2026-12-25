@@ -50,12 +50,15 @@ struct SnippetRow: Identifiable {
 }
 
 struct SnippetListView: View {
+    nonisolated static let defaultRowLimit = 8
+
     let title: String
     let subtitle: String?
     let rows: [SnippetRow]
     let emptyMessage: String
     var systemImage: String = "calendar"
     var subscribeFeature: PremiumFeature? = nil
+    var rowLimit = SnippetListView.defaultRowLimit
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -71,7 +74,7 @@ struct SnippetListView: View {
                         Text(subtitle)
                             .font(.caption)
                             .foregroundStyle(.primary.opacity(0.7))
-                            .lineLimit(1)
+                            .lineLimit(2)
                     }
                 }
                 Spacer()
@@ -90,7 +93,7 @@ struct SnippetListView: View {
                     .buttonStyle(.borderedProminent)
                 }
             } else {
-                ForEach(rows.prefix(8)) { row in
+                ForEach(rows.prefix(rowLimit)) { row in
                     HStack(alignment: .center, spacing: 8) {
                         if !row.leading.isEmpty {
                             SnippetChip(text: row.leading, color: row.leadingColor)
