@@ -1578,7 +1578,7 @@ describe("saved widget at launch", () => {
     restoreStorage = () => getItem.mockImplementation(readStorage);
     return async () => {
       release();
-      await flush();
+      await flushEffects();
     };
   }
   let restoreStorage = () => {};
@@ -1599,7 +1599,7 @@ describe("saved widget at launch", () => {
     restoreStorage = () => {};
     releaseToken();
     releaseToken = () => {};
-    await flush();
+    await flushEffects();
     mockSelectedMeet = null;
     mockIsLoadingMeets = false;
     mockIsResolvingStoredMeet = false;
@@ -1664,7 +1664,7 @@ describe("saved widget at launch", () => {
     await act(async () => {
       void hook.current.removeSession("Test-Meet-1-Red");
     });
-    await flush();
+    await flushEffects();
 
     expect(hook.current.isLoading).toBe(true);
     expect(widgetWrites().at(-1)).toEqual({ meet: "Test Meet", sessionIds: [] });
