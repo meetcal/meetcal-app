@@ -5,12 +5,14 @@ const ASYNC_STORAGE = '@react-native-async-storage/async-storage';
 
 const SHARED_HELPER_NAMES = new Set(['deferred', 'flush', 'flushEffects', 'flushMicrotasks']);
 
+const MOCK_CALLS = new Set(['mock', 'doMock', 'setMock', 'unstable_mockModule']);
+
 const isJestMockCall = (node) =>
   node.callee.type === 'MemberExpression' &&
   node.callee.object.type === 'Identifier' &&
   node.callee.object.name === 'jest' &&
   node.callee.property.type === 'Identifier' &&
-  node.callee.property.name === 'mock';
+  MOCK_CALLS.has(node.callee.property.name);
 
 const isFunction = (node) => node?.type === 'ArrowFunctionExpression' || node?.type === 'FunctionExpression';
 

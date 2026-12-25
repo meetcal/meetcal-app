@@ -70,13 +70,6 @@ const OWNED_NAMES = [
   },
   {
     kind: 'member',
-    names: ['createContext'],
-    in: 'src/',
-    owners: [REQUIRED_CONTEXT],
-    instead: MAKE_A_REQUIRED_CONTEXT,
-  },
-  {
-    kind: 'member',
     names: ['pruneRecords', 'upsertRecords', 'pruneStandards', 'upsertStandards'],
     in: 'convex/',
     owners: ['convex/scrapers/lib/recordSync.ts', 'convex/scrapers/lib/federationStandards.ts'],
@@ -184,6 +177,16 @@ const comesFrom = (row, source) => {
   return row.source.endsWith('/*') ? source.startsWith(row.source.slice(0, -1)) : source === row.source;
 };
 
+const moduleNamed = (node) => {
+  if (node?.type === 'Literal' && typeof node.value === 'string') return node.value;
+  return node?.type === 'TemplateLiteral' && node.expressions.length === 0 ? node.quasis[0].value.cooked : undefined;
+};
+
+const isFunction = (node) => node?.type === 'ArrowFunctionExpression' || node?.type === 'FunctionExpression';
+
+const patternNames = (pattern) =>
+  pattern.properties.filter(({ type, computed }) => type === 'Property' && !computed).map(({ key }) => ({ name: nameOf(key), node: key }));
+
 const declaredNodes = (statement) => {
   const declaration = statement.type.startsWith('Export') ? statement.declaration : statement;
   if (declaration?.type === 'FunctionDeclaration' || declaration?.type === 'ClassDeclaration') return [declaration.id];
@@ -229,21 +232,71 @@ const oneOwner = {
       if (row) context.report({ node, messageId: 'oneOwner', data: { name, owners: row.owners.join(' or ') || 'no module', instead: row.instead } });
     };
     const checkImport = (name, node, source) => report(imports.filter((row) => comesFrom(row, source)), name, node);
+    const ownsWholeModule = (source) =>
+      imports.some((row) => comesFrom(row, source) && (row.names === undefined || row.names.includes('*')));
+
+    const checkBinding = (declaration, binding, source) => {
+      if (binding.type === 'ObjectPattern') {
+        for (const { name, node } of patternNames(binding)) checkImport(name, node, source);
+        return;
+      }
+      if (binding.type !== 'Identifier') return;
+      const variable = context.sourceCode.getDeclaredVariables(declaration).find(({ name }) => name === binding.name);
+      for (const { identifier } of variable?.references ?? []) checkModuleValue(identifier, source);
+    };
+    const checkModuleValue = (value, source) => {
+      const { parent } = value;
+      if (parent.type === 'MemberExpression' && parent.object === value) checkImport(memberName(parent), parent.property, source);
+      if (parent.type === 'VariableDeclarator' && parent.init === value) checkBinding(parent, parent.id, source);
+    };
+    const checkLoadedModule = (value, source) => {
+      if (ownsWholeModule(source)) checkImport('*', value, source);
+      else checkModuleValue(value, source);
+    };
+    const checkDynamicImport = (node) => {
+      const source = moduleNamed(node.source);
+      if (source === undefined) return;
+      const { parent } = node;
+      if (parent.type === 'AwaitExpression') {
+        checkLoadedModule(parent, source);
+        return;
+      }
+      if (ownsWholeModule(source)) {
+        checkImport('*', node, source);
+        return;
+      }
+      const isThen = parent.type === 'MemberExpression' && parent.object === node && memberName(parent) === 'then';
+      const callback = isThen && parent.parent.type === 'CallExpression' ? parent.parent.arguments[0] : undefined;
+      if (isFunction(callback) && callback.params[0]) checkBinding(callback, callback.params[0], source);
+    };
+    const checkRequire = (node) => {
+      const source = node.callee.type === 'Identifier' && node.callee.name === 'require' ? moduleNamed(node.arguments[0]) : undefined;
+      if (source !== undefined) checkLoadedModule(node, source);
+    };
     const checkSpecifiers = (node) => {
       if (typeof node.source?.value !== 'string') return;
       for (const specifier of node.specifiers) checkImport(importedName(specifier), specifier, node.source.value);
     };
+    const checkImportDeclaration = (node) => {
+      checkSpecifiers(node);
+      if (ownsWholeModule(node.source.value)) return;
+      for (const specifier of node.specifiers) {
+        if (specifier.type !== 'ImportSpecifier') checkBinding(specifier, specifier.local, node.source.value);
+      }
+    };
 
     return {
       ...(imports.length > 0 && {
-        ImportDeclaration: checkSpecifiers,
+        ImportDeclaration: checkImportDeclaration,
+        ImportExpression: checkDynamicImport,
+        CallExpression: checkRequire,
         ExportNamedDeclaration: checkSpecifiers,
         ExportAllDeclaration: (node) => checkImport('*', node, node.source.value),
       }),
       ...(members.length > 0 && {
         MemberExpression: (node) => report(members, memberName(node), node.property),
-        ObjectPattern: ({ properties }) => {
-          for (const { type, computed, key } of properties) if (type === 'Property' && !computed) report(members, nameOf(key), key);
+        ObjectPattern: (pattern) => {
+          for (const { name, node } of patternNames(pattern)) report(members, name, node);
         },
       }),
       ...(literals.length > 0 && {

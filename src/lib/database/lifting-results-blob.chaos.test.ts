@@ -20,6 +20,7 @@ const asyncStorageModule: unknown = jest.requireMock('@react-native-async-storag
 function restartedStore(): RestartedStore {
   let store: RestartedStore | undefined;
   jest.isolateModules(() => {
+    // oxlint-disable-next-line meetcal-tests/no-async-storage-mock -- the restarted store reads the same in-memory storage, not a new empty one
     jest.doMock('@react-native-async-storage/async-storage', () => asyncStorageModule);
     const reads = jest.requireActual<typeof import('@/lib/database/meet-data-reads')>('@/lib/database/meet-data-reads');
     const saves = jest.requireActual<typeof import('@/lib/database/meet-data-saves')>('@/lib/database/meet-data-saves');
