@@ -54,5 +54,5 @@ test("rows a function sends as JSON text are compared too", () => {
 });
 
 test("a function without a recorded answer cannot be mocked", () => {
-  assert.throws(() => assertRecordedKeys("reference:clubAthletes", []), /reference:clubAthletes has no recorded answer/);
+  assert.throws(() => assertRecordedKeys("reference:neverRecorded", []), /reference:neverRecorded has no recorded answer/);
 });
