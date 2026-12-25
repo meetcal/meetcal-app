@@ -859,8 +859,8 @@ describe('JSON text answers', () => {
       'fetchApiNationalRankingsTagged',
       () => freshAnswer(fetchApiNationalRankingsTagged(null, 'USAW', 'Senior 89')),
       'reference:nationalRankings',
-      [{ name: 'Athlete A', total: 380 }],
-      [{ name: 'Athlete A', total: 380 }],
+      [{ rank: 1, name: 'Athlete A', total: 380 }],
+      [{ rank: 1, name: 'Athlete A', total: 380 }],
     ],
     [
       'fetchApiWsoRecordsTagged',
