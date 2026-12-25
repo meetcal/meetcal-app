@@ -58,37 +58,38 @@ const ActionModal: React.FC<ActionModalProps> = ({
       visible={visible}
       onClose={onClose}
       isTranslucent
-    >
-      <View
-        style={[
-          styles.saveModalHeader,
-          { borderBottomColor: colors.border },
-        ]}
-      >
-        <ThemedText style={[styles.saveModalTitle, { color: colors.text }]}>
-          Save{" "}
-          {athleteCount}
-          {" "}
-          Athletes
-        </ThemedText>
-        <Pressable
-          style={({ pressed }) => [
-            styles.closeButton,
-            pressed && { opacity: 0.8 },
+      header={
+        <View
+          style={[
+            styles.saveModalHeader,
+            { borderBottomColor: colors.border },
           ]}
-          onPress={onClose}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
         >
-          <IconSymbol
-            name="xmark"
-            size={20}
-            color={colors.secondaryText}
-          />
-        </Pressable>
-      </View>
-
+          <ThemedText style={[styles.saveModalTitle, { color: colors.text }]}>
+            Save{" "}
+            {athleteCount}
+            {" "}
+            Athletes
+          </ThemedText>
+          <Pressable
+            style={({ pressed }) => [
+              styles.closeButton,
+              pressed && { opacity: 0.8 },
+            ]}
+            onPress={onClose}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+          >
+            <IconSymbol
+              name="xmark"
+              size={20}
+              color={colors.secondaryText}
+            />
+          </Pressable>
+        </View>
+      }
+    >
       {options.map(({ act, ...row }, index) => (
         <ListRow
           key={row.label}

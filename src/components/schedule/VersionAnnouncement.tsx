@@ -11,7 +11,6 @@ import { markVersionAnnouncementSeen } from "@/lib/onboarding";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useEffect, useState } from "react";
 import {
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -73,8 +72,7 @@ export function VersionAnnouncement() {
       visible={isVisible}
       onClose={() => void handleDismiss()}
       placement="bottom"
-    >
-      <View style={styles.content}>
+      header={
         <View style={styles.header}>
           <View style={styles.headerContent}>
             <Text style={[styles.title, { color: colors.text }]}>
@@ -99,39 +97,37 @@ export function VersionAnnouncement() {
             />
           </TouchableOpacity>
         </View>
-
-        <ScrollView
-          style={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-        >
-          <Text style={[styles.message, { color: colors.text }]}>
-            {announcement.message}
-          </Text>
-
-          {announcement.features && announcement.features.length > 0 && (
-            <View style={styles.featuresContainer}>
-              {announcement.features.map((feature) => (
-                <View key={feature} style={styles.featureItem}>
-                  <IconSymbol
-                    name="checkmark.circle.fill"
-                    size={18}
-                    color={colors.link}
-                  />
-                  <Text style={[styles.featureText, { color: colors.text }]}>
-                    {feature}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          )}
-        </ScrollView>
-
+      }
+      footer={
         <TouchableOpacity
           style={[styles.dismissButton, { backgroundColor: colors.link }]}
           onPress={handleDismiss}
         >
           <Text style={styles.dismissButtonText}>Got it</Text>
         </TouchableOpacity>
+      }
+    >
+      <View style={styles.content}>
+        <Text style={[styles.message, { color: colors.text }]}>
+          {announcement.message}
+        </Text>
+
+        {announcement.features && announcement.features.length > 0 && (
+          <View style={styles.featuresContainer}>
+            {announcement.features.map((feature) => (
+              <View key={feature} style={styles.featureItem}>
+                <IconSymbol
+                  name="checkmark.circle.fill"
+                  size={18}
+                  color={colors.link}
+                />
+                <Text style={[styles.featureText, { color: colors.text }]}>
+                  {feature}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
       </View>
     </ModalCard>
   );
@@ -139,11 +135,11 @@ export function VersionAnnouncement() {
 
 const styles = StyleSheet.create({
   content: {
-    flexShrink: 1,
     paddingHorizontal: 20,
-    paddingTop: 20,
   },
   header: {
+    paddingHorizontal: 20,
+    paddingTop: 20,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-start",
@@ -165,9 +161,6 @@ const styles = StyleSheet.create({
   },
   closeButton: {
     padding: 4,
-  },
-  scrollContent: {
-    flexGrow: 0,
   },
   message: {
     fontSize: 16,
@@ -191,6 +184,7 @@ const styles = StyleSheet.create({
   },
   dismissButton: {
     marginTop: 20,
+    marginHorizontal: 20,
     paddingVertical: 16,
     borderRadius: 12,
     alignItems: "center",

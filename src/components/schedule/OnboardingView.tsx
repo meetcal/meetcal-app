@@ -211,44 +211,48 @@ export function OnboardingView({ visible, onComplete }: OnboardingViewProps) {
       onClose={skip}
       placement="bottom"
       closeOnBackdrop={false}
+      bodyKey={pageCounter}
+      footer={
+        <View style={styles.buttons}>
+          <Pressable
+            style={({ pressed }) => [
+              styles.button,
+              pressed && styles.buttonPressed,
+            ]}
+            onPress={() => {
+              if (isLastPage) {
+                void requestPermissions();
+              } else {
+                setPageCounter(prev => prev + 1);
+              }
+            }}
+          >
+            <ThemedText style={styles.buttonText}>
+              {isLastPage ? "Done" : "Next"}
+            </ThemedText>
+          </Pressable>
+
+          {!isLastPage && (
+            <Pressable
+              style={({ pressed }) => [
+                styles.skipButton,
+                pressed && styles.buttonPressed,
+              ]}
+              onPress={skip}
+              accessibilityRole="button"
+              accessibilityLabel="Skip the tour"
+              hitSlop={8}
+            >
+              <ThemedText style={[styles.skipButtonText, { color: colors.secondaryText }]}>
+                Skip
+              </ThemedText>
+            </Pressable>
+          )}
+        </View>
+      }
     >
       <View style={styles.content}>
         <OnboardingPage pageCounter={pageCounter} />
-
-        <Pressable
-          style={({ pressed }) => [
-            styles.button,
-            pressed && styles.buttonPressed,
-          ]}
-          onPress={() => {
-            if (isLastPage) {
-              void requestPermissions();
-            } else {
-              setPageCounter(prev => prev + 1);
-            }
-          }}
-        >
-          <ThemedText style={styles.buttonText}>
-            {isLastPage ? "Done" : "Next"}
-          </ThemedText>
-        </Pressable>
-
-        {!isLastPage && (
-          <Pressable
-            style={({ pressed }) => [
-              styles.skipButton,
-              pressed && styles.buttonPressed,
-            ]}
-            onPress={skip}
-            accessibilityRole="button"
-            accessibilityLabel="Skip the tour"
-            hitSlop={8}
-          >
-            <ThemedText style={[styles.skipButtonText, { color: colors.secondaryText }]}>
-              Skip
-            </ThemedText>
-          </Pressable>
-        )}
       </View>
     </ModalCard>
   );
@@ -258,6 +262,9 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: 24,
     paddingTop: 24,
+  },
+  buttons: {
+    paddingHorizontal: 24,
   },
   pageContent: {
     alignItems: "flex-start",

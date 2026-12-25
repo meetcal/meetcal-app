@@ -172,13 +172,32 @@ export default function EventInfoScreen() {
         testID="venue-map-chooser"
         visible={showVenueMapModal}
         onClose={() => setShowVenueMapModal(false)}
+        header={
+          <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
+            <ThemedText style={[styles.modalTitle, { color: colors.text }]}>
+              Venue Map
+            </ThemedText>
+          </View>
+        }
+        footer={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Cancel"
+            style={({ pressed }) => [
+              styles.modalOption,
+              styles.modalCancel,
+              pressed && { backgroundColor: colors.pressed },
+            ]}
+            onPress={() => setShowVenueMapModal(false)}
+          >
+            <ThemedText
+              style={[styles.modalOptionText, { color: colors.secondaryText }]}
+            >
+              Cancel
+            </ThemedText>
+          </Pressable>
+        }
       >
-        <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
-          <ThemedText style={[styles.modalTitle, { color: colors.text }]}>
-            Venue Map
-          </ThemedText>
-        </View>
-
         <Pressable
           testID="venue-map-pdf-option"
           accessibilityRole="button"
@@ -214,23 +233,6 @@ export default function EventInfoScreen() {
         >
           <ThemedText style={[styles.modalOptionText, { color: colors.link }]}>
             Apple Maps
-          </ThemedText>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Cancel"
-          style={({ pressed }) => [
-            styles.modalOption,
-            styles.modalCancel,
-            pressed && { backgroundColor: colors.pressed },
-          ]}
-          onPress={() => setShowVenueMapModal(false)}
-        >
-          <ThemedText
-            style={[styles.modalOptionText, { color: colors.secondaryText }]}
-          >
-            Cancel
           </ThemedText>
         </Pressable>
       </ModalCard>

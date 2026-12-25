@@ -4,7 +4,7 @@ import { ToastHost } from "@/components/ui/Toast";
 import { MODAL_CARD_MAX_WIDTH, Radius, Spacing } from "@/constants/Layout";
 import { useAppColors } from "@/hooks/useAppColors";
 import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, type RefreshControlProps, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type ModalCardProps = {
@@ -14,6 +14,10 @@ type ModalCardProps = {
   closeOnBackdrop?: boolean;
   isTranslucent?: boolean;
   testID?: string;
+  header?: React.ReactNode;
+  footer?: React.ReactNode;
+  refreshControl?: React.ReactElement<RefreshControlProps>;
+  bodyKey?: React.Key;
   children: React.ReactNode;
 };
 
@@ -24,6 +28,10 @@ export function ModalCard({
   closeOnBackdrop = true,
   isTranslucent = false,
   testID,
+  header,
+  footer,
+  refreshControl,
+  bodyKey,
   children,
 }: ModalCardProps) {
   const colors = useAppColors();
@@ -79,7 +87,16 @@ export function ModalCard({
                   intensity={64}
                 />
               )}
-              {children}
+              {header}
+              <ScrollView
+                key={bodyKey}
+                style={styles.body}
+                alwaysBounceVertical={refreshControl !== undefined}
+                refreshControl={refreshControl}
+              >
+                {children}
+              </ScrollView>
+              {footer}
             </View>
           </View>
           <ToastHost />
@@ -105,6 +122,10 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: MODAL_CARD_MAX_WIDTH,
     overflow: "hidden",
+  },
+  body: {
+    flexGrow: 0,
+    flexShrink: 1,
   },
   centeredCard: {
     borderRadius: Radius.lg,

@@ -47,7 +47,7 @@ const OWNED_NAMES = [
       'src/components/share/PreviewModalShell.tsx',
       'src/components/profile/ClerkAccountModal.tsx',
     ],
-    instead: 'Render ModalCard from @/components/ui/ModalCard for a card or a bottom sheet: it caps the width, clears the iPhone Duo side band and closes from the backdrop. A new menu, sheet or full-screen view adds its file here.',
+    instead: 'Render ModalCard from @/components/ui/ModalCard for a card or a bottom sheet: it caps the width, clears the iPhone Duo side band, scrolls its content between a fixed header and footer, and closes from the backdrop. A new menu, sheet or full-screen view adds its file here.',
   },
   {
     kind: 'import',
