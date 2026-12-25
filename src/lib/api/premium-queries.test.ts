@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+
 import { PREMIUM_FUNCTIONS } from '../../../convex/lib/access';
 import {
   ACCESS_PASS_MIN_HOLD_MS,
@@ -5,11 +7,12 @@ import {
   ACCESS_PASS_RESTORE_TIMEOUT_MS,
   ACCESS_PASS_RETRY_AFTER_MS,
   ACCESS_PASS_TIMEOUT_MS,
-  accessPassFor,
+  accessPass,
   PREMIUM_QUERY_FUNCTIONS,
   setAccessPassSource,
   isPremiumCall,
 } from './premium-queries';
+import { passForRead } from '@/test-support/subscriber';
 import { flushPromises } from '@/test-support/async';
 
 const NOW = Date.UTC(2026, 9, 13, 12);
@@ -34,86 +37,121 @@ describe('premium queries', () => {
   });
 });
 
-describe('accessPassFor', () => {
+describe('a read that gets no pass', () => {
+  const missing = () => Effect.runPromise(Effect.flip(accessPass()));
+
+  it('says whether the reader has a subscription that could still give one', async () => {
+    setAccessPassSource(null);
+    await expect(missing()).resolves.toMatchObject({ _tag: 'PassMissing', entitled: false });
+    setAccessPassSource(async () => null);
+    await expect(missing()).resolves.toMatchObject({ entitled: false });
+    setAccessPassSource(async () => {
+      throw new Error('Network request failed');
+    });
+    await expect(missing()).resolves.toMatchObject({ entitled: true });
+  });
+});
+
+describe('accessPass', () => {
   it('fetches the pass once for every read until it rotates, then fetches the next', async () => {
     const rotatesAt = NOW + 2 * ACCESS_PASS_MIN_HOLD_MS;
     const source = jest.fn().mockResolvedValueOnce(pass('p1', rotatesAt)).mockResolvedValueOnce(pass('p2', rotatesAt + 60_000));
     setAccessPassSource(source);
-    await expect(Promise.all([accessPassFor('results:byNames'), accessPassFor('reference:records')])).resolves.toEqual(['p1', 'p1']);
-    await expect(accessPassFor('results:bests')).resolves.toBe('p1');
+    await expect(Promise.all([passForRead(), passForRead()])).resolves.toEqual(['p1', 'p1']);
+    await expect(passForRead()).resolves.toBe('p1');
     expect(source).toHaveBeenCalledTimes(1);
     jest.setSystemTime(rotatesAt);
-    await expect(accessPassFor('results:bests')).resolves.toBe('p2');
+    await expect(passForRead()).resolves.toBe('p2');
     expect(source).toHaveBeenCalledTimes(2);
   });
 
   it('holds a pass a few minutes even when its rotation time has passed (a clock ahead, a late rotation)', async () => {
     const source = jest.fn(async () => pass('p1', NOW - 1000));
     setAccessPassSource(source);
-    for (let i = 0; i < 5; i++) await expect(accessPassFor('results:byNames')).resolves.toBe('p1');
+    for (let i = 0; i < 5; i++) await expect(passForRead()).resolves.toBe('p1');
     expect(source).toHaveBeenCalledTimes(1);
     jest.setSystemTime(NOW + ACCESS_PASS_MIN_HOLD_MS);
-    await accessPassFor('results:byNames');
+    await passForRead();
     expect(source).toHaveBeenCalledTimes(2);
   });
 
   it('fetches a new pass for a refused one, unless another read already replaced it', async () => {
     const source = jest.fn().mockResolvedValueOnce(pass('p1')).mockResolvedValueOnce(pass('p2'));
     setAccessPassSource(source);
-    await accessPassFor('results:byNames');
-    await expect(accessPassFor('results:byNames', {}, { refused: 'p1', retry: true })).resolves.toBe('p2');
-    await expect(accessPassFor('results:byNames', {}, { refused: 'p1', retry: true })).resolves.toBe('p2');
+    await passForRead();
+    await expect(passForRead({ refused: 'p1', retry: true })).resolves.toBe('p2');
+    await expect(passForRead({ refused: 'p1', retry: true })).resolves.toBe('p2');
     expect(source).toHaveBeenCalledTimes(2);
   });
 
   it('keeps using a rotated pass, still accepted for a day, while a new one cannot be had', async () => {
     const source = jest.fn().mockResolvedValueOnce(pass('p1')).mockResolvedValueOnce(null);
     setAccessPassSource(source);
-    await accessPassFor('results:byNames');
+    await passForRead();
     jest.setSystemTime(NOW + ACCESS_PASS_MIN_HOLD_MS);
-    await expect(accessPassFor('results:byNames')).resolves.toBe('p1');
+    await expect(passForRead()).resolves.toBe('p1');
+  });
+
+  it('goes on using a rotated pass while it waits to ask again, and asks at once for a refused one', async () => {
+    const source = jest.fn().mockResolvedValueOnce(pass('p1')).mockResolvedValueOnce(null).mockResolvedValueOnce(pass('p2'));
+    setAccessPassSource(source);
+    await passForRead();
+    jest.setSystemTime(NOW + ACCESS_PASS_MIN_HOLD_MS);
+    await passForRead();
+    await expect(passForRead()).resolves.toBe('p1');
+    expect(source).toHaveBeenCalledTimes(2);
+    await expect(passForRead({ refused: 'p1', retry: true })).resolves.toBe('p2');
+  });
+
+  it('gives a refused read its own full wait for a new pass, counted from the refusal', async () => {
+    const source = jest.fn().mockResolvedValueOnce(pass('p1')).mockImplementation(() => new Promise(() => {}));
+    setAccessPassSource(source);
+    await passForRead();
+    let settled = false;
+    const first = passForRead({ refused: 'p1', retry: true });
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_TIMEOUT_MS - 1000);
+    const second = passForRead({ refused: 'p1', retry: true }).finally(() => (settled = true));
+    await jest.advanceTimersByTimeAsync(1000);
+    await expect(first).resolves.toBeUndefined();
+    await jest.advanceTimersByTimeAsync(ACCESS_PASS_TIMEOUT_MS - 1001);
+    expect(settled).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(second).resolves.toBeUndefined();
   });
 
   it('keeps a pass that arrives after the reads stopped waiting for it', async () => {
     let resolve!: (value: { pass: string; rotatesAt: number }) => void;
     const source = jest.fn(() => new Promise<{ pass: string; rotatesAt: number }>((r) => (resolve = r)));
     setAccessPassSource(source);
-    const first = accessPassFor('results:byNames');
+    const first = passForRead();
     jest.advanceTimersByTime(ACCESS_PASS_TIMEOUT_MS);
     await expect(first).resolves.toBeUndefined();
-    await expect(accessPassFor('results:byNames')).resolves.toBeUndefined();
+    await expect(passForRead()).resolves.toBeUndefined();
     resolve(pass('late'));
-    await Promise.resolve();
-    await expect(accessPassFor('results:byNames')).resolves.toBe('late');
+    await flushPromises();
+    await expect(passForRead()).resolves.toBe('late');
     expect(source).toHaveBeenCalledTimes(1);
   });
 
   it('gives reads no pass when there is none, and does not ask again for a while', async () => {
     const source = jest.fn(async () => null);
     setAccessPassSource(source);
-    await expect(accessPassFor('results:byNames')).resolves.toBeUndefined();
-    await expect(accessPassFor('results:byNames')).resolves.toBeUndefined();
+    await expect(passForRead()).resolves.toBeUndefined();
+    await expect(passForRead()).resolves.toBeUndefined();
     expect(source).toHaveBeenCalledTimes(1);
     jest.setSystemTime(NOW + ACCESS_PASS_RETRY_AFTER_MS);
-    await accessPassFor('results:byNames');
+    await passForRead();
     expect(source).toHaveBeenCalledTimes(2);
   });
 
   it("drops a pass fetched for a previous user", async () => {
     let resolve!: (value: { pass: string; rotatesAt: number }) => void;
     setAccessPassSource(() => new Promise((r) => (resolve = r)));
-    const stale = accessPassFor('results:byNames');
+    const stale = passForRead();
     setAccessPassSource(async () => pass('theirs'));
     resolve(pass('mine'));
     await expect(stale).resolves.toBeUndefined();
-    await expect(accessPassFor('results:byNames')).resolves.toBe('theirs');
-  });
-
-  it('gives a non-premium read nothing, without asking', async () => {
-    const source = jest.fn(async () => pass('p1'));
-    setAccessPassSource(source);
-    await expect(accessPassFor('meets:schedule')).resolves.toBeUndefined();
-    expect(source).not.toHaveBeenCalled();
+    await expect(passForRead()).resolves.toBe('theirs');
   });
 });
 
@@ -122,7 +160,7 @@ describe('a source that is not ready yet (Clerk loading)', () => {
     let ready!: () => void;
     const source = jest.fn(() => new Promise<{ pass: string; rotatesAt: number }>((resolve) => setTimeout(() => resolve(pass('p1')), 500)));
     setAccessPassSource(source, new Promise<void>((resolve) => (ready = resolve)));
-    const read = accessPassFor('results:byNames');
+    const read = passForRead();
     jest.advanceTimersByTime(2800);
     await flushPromises();
     expect(source).not.toHaveBeenCalled();
@@ -136,7 +174,7 @@ describe('a source that is not ready yet (Clerk loading)', () => {
   it('goes without a pass when the source is not ready in time, and fetches nothing', async () => {
     const source = jest.fn(async () => pass('p1'));
     setAccessPassSource(source, new Promise<void>(() => {}));
-    const read = accessPassFor('results:byNames');
+    const read = passForRead();
     jest.advanceTimersByTime(ACCESS_PASS_READY_TIMEOUT_MS);
     await expect(read).resolves.toBeUndefined();
     expect(source).not.toHaveBeenCalled();
@@ -145,10 +183,10 @@ describe('a source that is not ready yet (Clerk loading)', () => {
   it('gives a refused read a fresh wait on a fetch still running', async () => {
     let resolve!: (value: { pass: string; rotatesAt: number }) => void;
     setAccessPassSource(() => new Promise((r) => (resolve = r)));
-    const first = accessPassFor('results:byNames');
+    const first = passForRead();
     jest.advanceTimersByTime(ACCESS_PASS_TIMEOUT_MS);
     await expect(first).resolves.toBeUndefined();
-    const retry = accessPassFor('results:byNames', {}, { retry: true });
+    const retry = passForRead({ retry: true });
     await flushPromises();
     resolve(pass('late'));
     await expect(retry).resolves.toBe('late');
@@ -174,10 +212,10 @@ describe('a stored pass', () => {
     const store = memoryStore(pass('kept', NOW + 60_000));
     const source = jest.fn(async () => pass('fresh', NOW + 10 * 60_000));
     setAccessPassSource(source, undefined, store);
-    await expect(accessPassFor('reference:records')).resolves.toBe('kept');
+    await expect(passForRead()).resolves.toBe('kept');
     expect(source).not.toHaveBeenCalled();
     jest.setSystemTime(NOW + 60_000);
-    await expect(accessPassFor('reference:records')).resolves.toBe('fresh');
+    await expect(passForRead()).resolves.toBe('fresh');
     await Promise.resolve();
     expect(store.current()).toEqual(pass('fresh', NOW + 10 * 60_000));
   });
@@ -185,8 +223,8 @@ describe('a stored pass', () => {
   it('is forgotten when the server refuses it', async () => {
     const store = memoryStore(pass('kept', NOW + 60_000));
     setAccessPassSource(async () => pass('fresh'), undefined, store);
-    await expect(accessPassFor('reference:records')).resolves.toBe('kept');
-    await expect(accessPassFor('reference:records', {}, { refused: 'kept', retry: true })).resolves.toBe('fresh');
+    await expect(passForRead()).resolves.toBe('kept');
+    await expect(passForRead({ refused: 'kept', retry: true })).resolves.toBe('fresh');
     expect(store.forget).toHaveBeenCalled();
   });
 
@@ -197,7 +235,7 @@ describe('a stored pass', () => {
       forget: jest.fn(async () => {}),
     };
     setAccessPassSource(async () => pass('fresh'), undefined, store);
-    const pending = accessPassFor('reference:records');
+    const pending = passForRead();
     await jest.advanceTimersByTimeAsync(ACCESS_PASS_RESTORE_TIMEOUT_MS);
     await expect(pending).resolves.toBe('fresh');
   });
@@ -206,6 +244,6 @@ describe('a stored pass', () => {
     const store = memoryStore(pass('kept', NOW + 60_000));
     setAccessPassSource(async () => pass('fresh'), undefined, store);
     setAccessPassSource(async () => pass('other'));
-    await expect(accessPassFor('reference:records')).resolves.toBe('other');
+    await expect(passForRead()).resolves.toBe('other');
   });
 });

@@ -1,4 +1,5 @@
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
 
 export const REQUEST_INACTIVITY_TIMEOUT_MS = 10_000;
@@ -38,6 +39,9 @@ export function startInactivityTimer(limitMs: number, onSilence: () => void): In
     },
   };
 }
+
+export const settledWithin = <A>(settling: () => Promise<A>, ms: number): Effect.Effect<A | null> =>
+  ms <= 0 ? Effect.succeed(null) : Effect.promise(settling).pipe(Effect.timeoutOption(ms), Effect.map(Option.getOrNull));
 
 export function readRetryDelayMs(failedAttempt: number, random: () => number = Math.random): number {
   const exponential = READ_RETRY_BASE_DELAY_MS * 2 ** Math.max(0, failedAttempt - 1);

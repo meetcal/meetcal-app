@@ -1,8 +1,9 @@
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
 
 import { isRecord } from '@/lib/is-record';
-import { accessPassFor, awaitsAccessPassSource, isPremiumCall, readerHasNoEntitlement } from '@/lib/api/premium-queries';
+import { accessPass, awaitsAccessPassSource, isPremiumCall } from '@/lib/api/premium-queries';
 import {
   REQUEST_INACTIVITY_TIMEOUT_MS,
   startInactivityTimer,
@@ -70,27 +71,25 @@ function accessPassRequired(call: ApiCall): MeetCalApiError {
 
 const isPassRefusal = (failure: ApiFailure) => failure instanceof MeetCalApiError && (failure.status === 401 || failure.status === 403);
 
-const passFor = (call: ApiCall, options?: { refused?: string; retry?: boolean }) => Effect.promise(() => accessPassFor(call.fn, call.args, options));
-
 const failWhenOffline = Effect.promise(() => isNetworkAvailable()).pipe(Effect.flatMap((online) => (online ? Effect.void : Effect.fail(connectionFailure()))));
 
-const passAfterWaiting = Effect.fnUntraced(function* (call: ApiCall) {
-  yield* failWhenOffline;
-  const pass = yield* passFor(call, { retry: true });
-  if (pass === undefined) return yield* Effect.fail(readerHasNoEntitlement() ? accessPassRequired(call) : connectionFailure());
-  return pass;
-});
+const passAfterWaiting = (call: ApiCall) =>
+  failWhenOffline.pipe(
+    Effect.andThen(accessPass({ retry: true }).pipe(Effect.mapError(({ entitled }) => (entitled ? connectionFailure() : accessPassRequired(call))))),
+  );
 
 const requested = Effect.fnUntraced(function* (call: ApiCall, timeoutMs: number) {
   if (call.kind !== 'query' || call.token || !isPremiumCall(call.fn, call.args)) return yield* sentWithPolicy(call, timeoutMs);
   const sentWith = (pass: string) => sentWithPolicy({ ...call, args: { ...call.args, pass } }, timeoutMs);
   if (awaitsAccessPassSource()) yield* failWhenOffline;
-  const pass = yield* passFor(call);
-  if (pass === undefined) return yield* sentWith(yield* passAfterWaiting(call));
+  const held = yield* Effect.result(accessPass());
+  if (Result.isFailure(held)) return yield* sentWith(yield* passAfterWaiting(call));
+  const pass = held.success;
   return yield* sentWith(pass).pipe(
     Effect.catchIf(isPassRefusal, (refusal) =>
-      passFor(call, { refused: pass, retry: true }).pipe(
-        Effect.flatMap((fresh) => (fresh === undefined || fresh === pass ? Effect.fail(refusal) : sentWith(fresh))),
+      accessPass({ refused: pass, retry: true }).pipe(
+        Effect.mapError(() => refusal),
+        Effect.flatMap((fresh) => (fresh === pass ? Effect.fail(refusal) : sentWith(fresh))),
       ),
     ),
   );
