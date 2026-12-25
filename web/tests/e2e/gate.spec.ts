@@ -137,7 +137,7 @@ for (const failure of ["answers 503", "cannot be reached"] as const) {
     server.unavailable = false;
     reachable = true;
     await page.getByRole("button", { name: "Try again" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Standards" })).toBeVisible();
+    await expect(page.getByRole("cell", { name: "No standards match these filters." })).toBeVisible();
     expect(passRequests.at(-1)).toBe("Bearer token_user_ci");
     expect(revenueCatRequests).toEqual([]);
   });
@@ -236,7 +236,7 @@ test("a signed-in visit to a public page never asks for the pass; the first data
   expect(passRequests).toEqual([]);
 
   await openFromHeader(page, "/standards");
-  await expect(page.getByRole("heading", { level: 1, name: "Standards" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "No standards match these filters." })).toBeVisible();
   expect(passRequests).toHaveLength(1);
   expect(revenueCatRequests).toEqual([]);
 });
