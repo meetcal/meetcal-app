@@ -69,6 +69,7 @@ Convex deploys with `npx convex deploy`, the website deploys on Vercel when some
 - **File-based routing** — Expo Router with feature-grouped folders, tab navigation, and modal screen stacks
 - **Push notification system** — Scheduled reminders for weigh-ins and competition sessions with user-configurable timing; remote messaging via OneSignal
 - **Home screen widgets** — Native iOS and Android widget support with app group data sharing
+- **Apple Watch** — Saved sessions, the meet's schedule and a next-session complication
 
 ## Key Features
 

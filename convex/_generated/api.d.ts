@@ -41,6 +41,7 @@ import type * as lib_cronGate from "../lib/cronGate.js";
 import type * as lib_cronSchedule from "../lib/cronSchedule.js";
 import type * as lib_dates from "../lib/dates.js";
 import type * as lib_directory from "../lib/directory.js";
+import type * as lib_effects from "../lib/effects.js";
 import type * as lib_elite from "../lib/elite.js";
 import type * as lib_email from "../lib/email.js";
 import type * as lib_errors from "../lib/errors.js";
@@ -284,6 +285,7 @@ declare const fullApi: ApiFromModules<{
   "lib/cronSchedule": typeof lib_cronSchedule;
   "lib/dates": typeof lib_dates;
   "lib/directory": typeof lib_directory;
+  "lib/effects": typeof lib_effects;
   "lib/elite": typeof lib_elite;
   "lib/email": typeof lib_email;
   "lib/errors": typeof lib_errors;

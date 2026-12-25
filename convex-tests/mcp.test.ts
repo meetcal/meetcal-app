@@ -1,9 +1,13 @@
 /** @jest-environment node */
 import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { worker } from '../convex/mcpAccess';
-import { answer } from '../convex/lib/mcp';
+import { attempting, runHandler } from '../convex/lib/effects';
+import * as protocol from '../convex/lib/mcp';
 import { isRecord } from '../convex/lib/json';
 import { readFromProject } from '@/test-support/project-files';
+
+const answer = (message: unknown, headers: Headers, run: (call: string) => Promise<protocol.ReportAnswer>) =>
+  runHandler(protocol.answer(message, headers, (call) => attempting(() => run(call))));
 
 const run = jest.fn(async (_call: string) => ({ ok: true, text: '[{"total":200}]' }));
 const message = { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'search', arguments: { name: 'A' } } };

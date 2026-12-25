@@ -4,12 +4,13 @@ import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import { typedKeys } from '../lib/json';
 import { v } from 'convex/values';
+import type { AttemptFailed } from '../lib/effects';
 import { errorMessage } from '../lib/errors';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 import { fetchJson, requested, retrying, throttledOrTransient, type RetryPolicy } from './lib/http';
 import { BrowserlessKeyError, BrowserlessQuotaError, ChallengeError, unblockedHtml } from './lib/browserless';
-import { parsing, runScraper, SourceUnreadable, storing, type StoreFailed } from './lib/sourceError';
+import { parsing, runScraper, SourceUnreadable, storing } from './lib/sourceError';
 import { sourcesFailed } from '../lib/cronAlerts';
 import { classKey } from '../lib/normalize';
 import { LIFT_NAMES, liftOf, setLift, type RecordClassName } from './lib/recordClass';
@@ -130,7 +131,7 @@ const storeWikipedia = (ctx: ActionCtx, token: string | undefined, dryRun: boole
         return undefined;
       }),
     ),
-    Effect.flatMap((found): Effect.Effect<RunResult, StoreFailed> => (found ? store(ctx, token, found, dryRun) : Effect.succeed(SKIPPED))),
+    Effect.flatMap((found): Effect.Effect<RunResult, AttemptFailed> => (found ? store(ctx, token, found, dryRun) : Effect.succeed(SKIPPED))),
   );
 
 const syncWorldRecords = Effect.fnUntraced(function* (ctx: ActionCtx, dryRun: boolean | undefined) {
