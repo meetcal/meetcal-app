@@ -9,18 +9,10 @@ import {
   hasSessionPassedAutoUnsaveWindow,
   WEIGH_IN_LEAD_HOURS,
 } from '@/utils/time';
-import { parseClockTime } from '@/utils/timezone';
+import { clockMinutes, parseClockTime } from '@/utils/timezone';
 
 const TWELVE_HOUR_DISPLAY = /^(?:[1-9]|1[0-2]):[0-5]\d (?:AM|PM)$/;
 const MINUTES_PER_DAY = 24 * 60;
-
-function tryParse(text: string): { hour: number; minute: number } | null {
-  try {
-    return parseClockTime(text);
-  } catch {
-    return null;
-  }
-}
 
 const anyClockTextArb: fc.Arbitrary<string> = fc.oneof(
   parsedClockArb.map(({ text }) => text),
@@ -43,7 +35,7 @@ describe('formatTo12Hour', () => {
     fc.assert(
       fc.property(anyClockTextArb, (text) => {
         const shown = formatTo12Hour(text);
-        if (tryParse(text) === null) expect(tryParse(shown)).toBeNull();
+        if (parseClockTime(text) === null) expect(parseClockTime(shown)).toBeNull();
         expect(formatTo12Hour(shown)).toBe(shown);
       }),
     );
@@ -70,8 +62,7 @@ describe('calculateWeighInTime', () => {
         expect(weighIn).toMatch(TWELVE_HOUR_DISPLAY);
         const expected =
           (((hour - WEIGH_IN_LEAD_HOURS) * 60 + minute) % MINUTES_PER_DAY + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-        const parsed = parseClockTime(weighIn);
-        expect(parsed.hour * 60 + parsed.minute).toBe(expected);
+        expect(clockMinutes(weighIn)).toBe(expected);
       }),
     );
   });
@@ -79,7 +70,7 @@ describe('calculateWeighInTime', () => {
   it('knows a weigh-in exactly when parseClockTime accepts the start time', () => {
     fc.assert(
       fc.property(anyClockTextArb, (text) => {
-        expect(calculateWeighInTime(text) !== '').toBe(tryParse(text) !== null);
+        expect(calculateWeighInTime(text) !== '').toBe(parseClockTime(text) !== null);
       }),
     );
   });

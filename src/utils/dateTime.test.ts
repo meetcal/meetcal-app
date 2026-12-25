@@ -81,10 +81,27 @@ describe("formatIsoDateTitle", () => {
 });
 
 describe("meetCalendarDateAnchor", () => {
-  it("accepts a full ISO timestamp and rejects anything else", () => {
-    expect(meetCalendarDateAnchor("2026-06-20T00:00:00Z")?.toISOString()).toBe(
-      "2026-06-20T12:00:00.000Z",
-    );
+  it("anchors at noon UTC so every US meet zone reads back the same day", () => {
+    const anchor = meetCalendarDateAnchor("2026-06-20")!;
+    expect(anchor.toISOString()).toBe("2026-06-20T12:00:00.000Z");
+    for (const timeZone of [
+      "America/New_York",
+      "America/Chicago",
+      "America/Denver",
+      "America/Los_Angeles",
+      "America/Anchorage",
+      "Pacific/Honolulu",
+      "UTC",
+    ]) {
+      expect(
+        anchor.toLocaleDateString("en-US", { timeZone, day: "numeric" }),
+      ).toBe("20");
+    }
+  });
+
+  it("reads a calendar day and nothing longer", () => {
+    expect(meetCalendarDateAnchor("2026-06-20T00:00:00Z")).toBeNull();
+    expect(meetCalendarDateAnchor("2026-06-20 anything")).toBeNull();
     expect(meetCalendarDateAnchor("TBD")).toBeNull();
     expect(meetCalendarDateAnchor(null)).toBeNull();
   });

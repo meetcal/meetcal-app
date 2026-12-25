@@ -1,5 +1,5 @@
 import { MeetName } from '@/data/types/meet';
-import { meetCalendarDateAnchor } from '@/utils/dateTime';
+import { meetCalendarDateAnchor, toMeetCalendarDate } from '@/utils/dateTime';
 import { getTrustedNow } from '@/lib/api/server-clock';
 import { devLog } from '@/lib/logger';
 import { getCachedMeets } from './meets-list-cache';
@@ -11,7 +11,7 @@ const WESTERNMOST_MEET_OFFSET_MS = 12 * 60 * 60 * 1000;
 const NOON_TO_NEXT_MIDNIGHT_MS = 12 * 60 * 60 * 1000;
 
 export function hasMeetEnded(endDate: string, now: number): boolean {
-  const anchor = meetCalendarDateAnchor(endDate);
+  const anchor = meetCalendarDateAnchor(toMeetCalendarDate(endDate));
   if (!anchor) return false;
   const endOfMeetDay =
     anchor.getTime() + NOON_TO_NEXT_MIDNIGHT_MS + WESTERNMOST_MEET_OFFSET_MS;

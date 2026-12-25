@@ -1,4 +1,5 @@
 import {
+  clockMinutes,
   convertZonedLocalToUTC,
   formatGmtOffset,
   getOffsetMinutesAtInstant,
@@ -20,19 +21,31 @@ describe("timezone utilities", () => {
     });
 
   it("rejects invalid clock strings", () => {
-    expect(() => parseClockTime("not-a-time")).toThrow("Invalid time");
+    expect(parseClockTime("25:00")).toBeNull();
+    expect(parseClockTime("not-a-time")).toBeNull();
   });
 
   it.each(["13:00 PM", "12:30:60 PM", "x3:00 PM", "3:00 PMx", "x13:30", "13:30x"])(
     "rejects %p",
     (time) => {
-      expect(() => parseClockTime(time)).toThrow("Invalid time");
+      expect(parseClockTime(time)).toBeNull();
     },
   );
 
   it("reads a lowercase period and ignores surrounding whitespace", () => {
     expect(parseClockTime("  3:05 pm ")).toEqual({ hour: 15, minute: 5 });
     expect(parseClockTime("11:59PM")).toEqual({ hour: 23, minute: 59 });
+  });
+
+  it.each([undefined, null, "", "  "])("reads the missing time %p as null", (time) => {
+    expect(parseClockTime(time)).toBeNull();
+    expect(clockMinutes(time)).toBeNull();
+  });
+
+  it("counts the minutes since midnight", () => {
+    expect(clockMinutes("12:00 AM")).toBe(0);
+    expect(clockMinutes("9:30 AM")).toBe(9 * 60 + 30);
+    expect(clockMinutes("14:45:00")).toBe(14 * 60 + 45);
   });
   });
 

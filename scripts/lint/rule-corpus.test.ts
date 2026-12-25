@@ -111,6 +111,18 @@ const CORPUS: CorpusEntry[] = [
     clean: 'import { ActivityIndicator } from "react-native";\nimport { Palette } from "@/constants/Palette";\nexport const Spinner = () => <ActivityIndicator color={Palette.white} />;\nexport const border = { borderColor: "transparent", backgroundPreset: "white" };\n',
   },
   {
+    rule: 'meetcal-dates/one-date-parser',
+    file: 'src/lib/corpus/calendarDay.ts',
+    violation: 'export const day = /^(\\d{4})-(\\d{2})-(\\d{2})$/;\n',
+    clean: 'export const isDay = (text: string) => /^\\d{4}-\\d{2}-\\d{2}$/.test(text);\n',
+  },
+  {
+    rule: 'meetcal-dates/one-date-parser',
+    file: 'src/components/corpus/clock.ts',
+    violation: 'export const clock = /^(\\d{1,2}):(\\d{2})\\s*(AM|PM)$/i;\n',
+    clean: "export { parseClockTime } from '@/utils/timezone';\n",
+  },
+  {
     rule: 'meetcal-layers/layer-order',
     file: 'src/utils/corpus/layer.ts',
     violation: "export { thing } from '@/components/ui/Button';\n",

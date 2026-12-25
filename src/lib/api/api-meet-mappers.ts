@@ -2,8 +2,8 @@ import { canonicalizePlatform } from '@/lib/athletes';
 import { Platform } from '@/data/types/athletes';
 import { Meet } from '@/data/types/meet';
 import type { Schedule } from '@/types/schedule';
-import { getTimeZoneAbbreviation, meetCalendarDateAnchor } from '@/utils/dateTime';
-import { convertZonedLocalToUTC, getOffsetMinutesAtInstant, isValidTimeZone, parseClockTime } from '@/utils/timezone';
+import { getTimeZoneAbbreviation, meetCalendarDateAnchor, toMeetCalendarDate } from '@/utils/dateTime';
+import { convertZonedLocalToUTC, formatClockTime, getOffsetMinutesAtInstant, isValidTimeZone, parseClockTime } from '@/utils/timezone';
 import { assertArray, assertHasFields, assertObject, nullableString } from '@/lib/api/api-validators';
 
 const MEET_DATE_OFFSET_PROBE_TIME = '12:00';
@@ -68,19 +68,12 @@ export function normalizePlatform(platform: string | null | undefined): Platform
 }
 
 export function formatApiTime(time: string | null | undefined): string {
-  if (!time) return '';
-  try {
-    const { hour, minute } = parseClockTime(time);
-    const period = hour >= 12 ? 'PM' : 'AM';
-    const displayHours = hour % 12 || 12;
-    return `${displayHours}:${minute.toString().padStart(2, '0')} ${period}`;
-  } catch {
-    return '';
-  }
+  const clock = parseClockTime(time);
+  return clock ? formatClockTime(clock) : '';
 }
 
 function formatScheduleDay(date: string): string {
-  const anchor = meetCalendarDateAnchor(date);
+  const anchor = meetCalendarDateAnchor(toMeetCalendarDate(date));
   if (!anchor) return date;
   return anchor.toLocaleDateString('en-US', {
     month: 'long',
