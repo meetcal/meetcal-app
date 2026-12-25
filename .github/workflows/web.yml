@@ -40,8 +40,21 @@ jobs:
   quality-and-build:
     name: Rust quality and production build
     runs-on: ubuntu-latest
+    outputs:
+      site_changed: ${{ steps.site.outputs.changed }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Check whether the pull request changes the site
+        id: site
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- :/web :/.github/workflows/web.yml; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -88,6 +101,7 @@ jobs:
   browser-tests:
     name: Browser and mobile layout tests
     needs: quality-and-build
+    if: github.event_name != 'pull_request' || needs.quality-and-build.outputs.site_changed != 'false'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

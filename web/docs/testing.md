@@ -2,7 +2,12 @@
 
 MeetCal Web uses complementary Rust and browser test layers. Run every command
 below from `web/`. CI (`.github/workflows/web.yml` at the repository root) runs
-all of them on every change to `web/` or `convex/`.
+the Rust checks and the production build on every change to `web/`, `convex/`
+and the other files the Rust tests read. The browser job (the type check, the
+config tests and Playwright) runs on a pull request only when it changes `web/`
+or the workflow itself, since the built site and its browser tests read nothing
+else. A push to `master` that starts the workflow always runs it, and so does a
+manual run (`gh workflow run web.yml --ref <branch>`).
 
 ## Rust checks
 

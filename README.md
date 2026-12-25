@@ -29,7 +29,7 @@ For agent and contributor workflow, see [AGENTS.md](AGENTS.md). Tool versions an
 | Workflow | Runs on | Does |
 |---|---|---|
 | `.github/workflows/ci.yml` | App changes | Lint, typecheck, Jest with coverage |
-| `.github/workflows/web.yml` | Changes to `web/` or `convex/` | Rust checks, production build, Playwright (Chromium and WebKit, desktop and mobile) |
+| `.github/workflows/web.yml` | Changes to `web/` or `convex/` | Rust checks, production build, Playwright (Chromium and WebKit, desktop and mobile; on a pull request, only when it changes `web/` or this workflow) |
 | `.github/workflows/cli.yml` | Changes to `cli/` or `convex/` | `cargo fmt`, `clippy`, tests |
 | `.github/workflows/cli-release.yml` | A `cli-vX.Y.Z` tag | Builds the CLI for macOS and Linux and publishes the release |
 
