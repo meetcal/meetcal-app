@@ -28,6 +28,7 @@ import {
   hasResults,
   lifterById,
   lifterCard,
+  holderOfNumber,
   lifterOfEntry,
   newestFirst,
   registrationsOfMember,
@@ -191,7 +192,7 @@ export const eliteMembers = internalQuery({
     };
     const members = await Promise.all(
       memberIds.map(async (memberId): Promise<[string, { member: EliteMember; lifter: string | null }][]> => {
-        const rows = await registrationsOfMember(ctx, memberId);
+        const [rows, holder] = await Promise.all([registrationsOfMember(ctx, memberId), holderOfNumber(ctx, memberId)]);
         const registrations = await Promise.all(
           rows.map(async (row): Promise<EliteRegistration> => ({
             name: row.name,
@@ -203,13 +204,10 @@ export const eliteMembers = internalQuery({
             created: row._creationTime,
           })),
         );
-        const people = peopleOfNumber(memberId, registrations).map(latestRegistration).filter((member) => member !== null);
-        return await Promise.all(
-          people.map(async (member): Promise<[string, { member: EliteMember; lifter: string | null }]> => [
-            memberId,
-            { member, lifter: await lifterOfEntry(ctx, { memberId, name: member.name }) },
-          ]),
-        );
+        return peopleOfNumber(memberId, registrations, holder).flatMap((person): [string, { member: EliteMember; lifter: string | null }][] => {
+          const member = latestRegistration(person.registrations);
+          return member === null ? [] : [[memberId, { member, lifter: person.lifter }]];
+        });
       }),
     );
     return JSON.stringify(members.flat());
@@ -305,7 +303,8 @@ export const wsoElite = action({
       }
     }
 
-    const people = [...membersByKey.values()].flatMap((namesakes) => withoutLotNumberRepeats(namesakes, null));
+    const soleOf = new Map(read.flat().map(([key, { sole }]) => [key, sole]));
+    const people = [...membersByKey].flatMap(([key, namesakes]) => withoutLotNumberRepeats(namesakes, soleOf.get(key) ?? null));
     return { wso, from, to, members: people.length, ...rankAll(results, methods, standardTables(standards)) };
   },
 });

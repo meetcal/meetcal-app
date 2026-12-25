@@ -449,8 +449,31 @@ describe('results:wsoElite', () => {
   it('keeps one person’s registrations together under their membership number when their name changes', () => {
     const at = (name: string) => ({ name, wso: 'Carolina', gender: 'Women', age: 25, meet: 'Open 2026', meetDate: '2026-02-01', created: 1 });
     const [maiden, married, stranger] = [at('Keighly Farr'), at('Keighly Sheridan'), at('Layla Pratt')];
-    expect(peopleOfNumber('1082917', [maiden, stranger, married])).toEqual([[maiden, married], [stranger]]);
-    expect(peopleOfNumber('365', [maiden, married])).toEqual([[maiden], [married]]);
+    const holder = { athleteId: 'L1', nameKeys: ['keighly farr', 'keighly sheridan'] };
+    const peopleOf = (memberId: string, by: typeof holder | null) => peopleOfNumber(memberId, [maiden, stranger, married], by).map(({ lifter, registrations }) => [lifter, registrations]);
+    expect(peopleOf('1082917', null)).toEqual([[null, [maiden, married]], [null, [stranger]]]);
+    expect(peopleOf('365', holder)).toEqual([['L1', [maiden, married]], [null, [stranger]]]);
+    expect(peopleOf('365', null)).toEqual([[null, [maiden]], [null, [stranger]], [null, [married]]]);
+  });
+
+  it('ranks a lifter once whose short membership number carries both their names', async () => {
+    const more = {
+      athletes: [registration('12345', 'Kay Farr', 'Carolina', 'Nationals 2025', 25), registration('12345', 'Kay Sheridan', 'Carolina', 'Open 2026', 26)],
+      lifter_memberships: [{ membership: '12345', athleteId: 'L9' }],
+      lifter_names: [{ nameKey: 'kay farr', athleteId: 'L9' }, { nameKey: 'kay sheridan', athleteId: 'L9' }],
+      lifting_results: [
+        { ...stored('Kay Farr', '2025-04-01', "Open Women's 63kg", 62, 60, 85), lifterId: 'L9' },
+        { ...stored('Kay Sheridan', '2025-08-01', "Open Women's 63kg", 62, 65, 90), lifterId: 'L9' },
+      ],
+    };
+    const answer = await run(actionCtx(more), {});
+    expect(answer.members).toBe(4);
+    expect(answer.lists.overall.women.map((row) => row.name)).toEqual(['Ada', 'Kay Sheridan', 'Bea']);
+  });
+
+  it('joins lot-number namesakes only with one it kept', () => {
+    const bornIn = (birthYear: number) => ({ memberKey: String(birthYear), member: { name: 'Ada', wso: 'Carolina', gender: 'Women' as const, birthYear }, lifter: null });
+    expect(withoutLotNumberRepeats([bornIn(2000), bornIn(2001), bornIn(2002)], null)).toEqual([bornIn(2000), bornIn(2002)]);
   });
 
   it('keeps a lot-number member when the results of the name are a different lifter’s than the linked member’s', () => {
