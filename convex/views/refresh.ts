@@ -1,6 +1,7 @@
 import { syncMeetNames } from '../meetNames';
 import { isStringList, isTextPair, parsedAs } from '../lib/json';
 import { chunks } from '../lib/concurrency';
+import type { FunctionReference } from 'convex/server';
 import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
@@ -262,17 +263,17 @@ export const refreshJob = internalAction({
   },
 });
 
-async function beginOrRetry(ctx: ActionCtx): Promise<RefreshBegin> {
+export async function beginOrRetry(ctx: ActionCtx, job: FunctionReference<'action', 'internal'>, options: { retry?: boolean } = {}): Promise<RefreshBegin> {
   try {
-    return await ctx.runMutation(internal.views.beginRefresh, { lease: true });
+    return await ctx.runMutation(internal.views.beginRefresh, { lease: true, ...options });
   } catch (error) {
-    await ctx.scheduler.runAfter(REFRESH_BUSY_RETRY_MS, internal.views.refresh, {});
+    await ctx.scheduler.runAfter(REFRESH_BUSY_RETRY_MS, job, {});
     throw error;
   }
 }
 
 async function runRefresh(ctx: ActionCtx, after?: number): Promise<Record<string, number>> {
-  const begin = await beginOrRetry(ctx);
+  const begin = await beginOrRetry(ctx, internal.views.refresh);
   if (begin.busy) return { busy: 1 };
   try {
     return await refreshWith(ctx, begin, after);

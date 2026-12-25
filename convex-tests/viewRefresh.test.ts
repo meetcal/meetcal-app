@@ -558,6 +558,34 @@ describe('full rebuild', () => {
       expect(itemAt(h.fake.rows('view_state'), 0).rebuildRequested).toBeUndefined();
     });
 
+    it.each([
+      {
+        what: 'the one asked for during another rebuild',
+        request: async (h: ReturnType<typeof harness>) => {
+          await handlerOf(views.requestAnotherRebuild)(h.ctx, {});
+          await handlerOf(views.setRebuilding)(h.ctx, { rebuilding: false });
+        },
+        rebuilding: true,
+      },
+      { what: 'the one backfillNameKeys schedules', request: (h: ReturnType<typeof harness>) => handlerOf(backfillNameKeys)(h.ctx, {}), rebuilding: false },
+    ])('is tried again when beginning it fails: $what', async ({ request, rebuilding }) => {
+      const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const stubs: Record<string, Stub> = {
+        beginRefresh: () => {
+          throw new Error('view_state changed while this mutation was being run');
+        },
+      };
+      const h = harness({ view_state: [{ ...runningPastTheMeets(), rebuilding }] }, stubs);
+      await request(h);
+      log.mockRestore();
+      expect(h.scheduled).toEqual([{ name: 'views:rebuildAll', args: {} }]);
+      h.scheduled.length = 0;
+      await expect(handlerOf(views.rebuildAll)(h.ctx, {})).rejects.toThrow('view_state changed');
+      expect(h.scheduled).toEqual([{ name: 'views:rebuildAll', args: {} }]);
+      delete stubs.beginRefresh;
+      expect(rebuildsStarted(await runScheduledJobs(h))).toBe(1);
+    });
+
     it('is answered by any rebuild that starts from the beginning, but not by one that resumes', async () => {
       const position = { stage: 'meets', offset: 40, startedAt: 5, again: false };
       const stateAfterRefresh = async (rebuildPosition?: typeof position) => {
@@ -576,6 +604,20 @@ describe('full rebuild', () => {
       await handlerOf(views.requestAnotherRebuild)(h.ctx, {});
       expect(h.scheduled).toEqual([{ name: 'views:rebuildAll', args: {} }]);
     });
+  });
+
+  it('forgets where an earlier rebuild stopped when one starts from the beginning, so losing its first stage cannot resume there', async () => {
+    const h = harness({
+      view_state: [{ name: 'refresh', scheduled: false, baseline: [], rebuilding: true, rebuildHeartbeat: 1, rebuildPosition: { stage: 'reference', offset: 0, startedAt: 5, again: false } }],
+    });
+    expect(await handlerOf(views.rebuildAll)(h.ctx, {})).toBe('scheduled');
+    expect(itemAt(h.fake.rows('view_state'), 0).rebuildPosition).toBeUndefined();
+    await h.fake.db.patch(itemAt(h.fake.docs('view_state'), 0)._id, { rebuildHeartbeat: 1 });
+    h.scheduled.length = 0;
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await refresh(h)).toEqual({ restarted: 1 });
+    error.mockRestore();
+    expect(h.scheduled.find((s) => s.name === 'views:rebuildStage')?.args).toMatchObject({ stage: 'scan', offset: 0 });
   });
 
   it('counts the builds a rebuild left pending', async () => {

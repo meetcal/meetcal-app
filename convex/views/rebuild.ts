@@ -11,9 +11,9 @@ import { deleteHeaderAndChunks, jsonChunks, readViewJsonAnyAge, readViewTextAnyA
 import { directoryNames, directoryText } from '../lib/directory';
 import { buildStats } from './builders';
 import { discoverMeets, loadMeetIndex } from './meetIndex';
-import { deleteHandled, refreshState, scheduleRefresh } from './refresh';
+import { beginOrRetry, deleteHandled, refreshState, scheduleRefresh } from './refresh';
 import { rebuildSearchShards } from './searchDirectory';
-import { HINT_DELETE_BATCH, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RebuildStage, type RefreshBegin, STAGE_BUDGET_MS } from './shared';
+import { HINT_DELETE_BATCH, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RebuildStage, STAGE_BUDGET_MS } from './shared';
 
 const PAGE_SIZE = 8000;
 
@@ -186,7 +186,7 @@ export const setRebuilding = internalMutation({
       ...(restarted ? { rebuildRestarts: (state?.rebuildRestarts ?? 0) + 1 } : rebuilding ? {} : { rebuildRestarts: undefined }),
       ...(fresh ? { rebuildFailures: undefined } : {}),
       ...(fresh || !rebuilding ? { rebuildRequested: undefined } : {}),
-      ...(position ? { rebuildPosition: position } : rebuilding ? {} : { rebuildPosition: undefined }),
+      ...(position ? { rebuildPosition: position } : rebuilding && !fresh ? {} : { rebuildPosition: undefined }),
     };
     if (state) await ctx.db.patch(state._id, fields);
     else await ctx.db.insert('view_state', { name: 'refresh', scheduled: false, baseline: [], ...fields });
@@ -366,7 +366,7 @@ export async function startRebuild(ctx: ActionCtx, options: { again: boolean; re
 export const rebuildAll = internalAction({
   args: {},
   handler: async (ctx): Promise<string> => {
-    const begin: RefreshBegin = await ctx.runMutation(internal.views.beginRefresh, { lease: true, retry: false });
+    const begin = await beginOrRetry(ctx, internal.views.rebuildAll, { retry: false });
     if (begin.busy) {
       await ctx.scheduler.runAfter(REFRESH_BUSY_RETRY_MS, internal.views.rebuildAll, {});
       return 'a refresh is running; the rebuild starts when it ends';
