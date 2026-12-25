@@ -2,7 +2,7 @@ use crate::components::atlas_hook::AtlasHook;
 use crate::routes::catalog;
 use crate::shared::{
     address::{HistoryEntry, chosen, query_param, use_page_address},
-    format::{NO_VALUE, display_body_weight, display_weight_class, yes_no},
+    format::{NO_VALUE, display_weight_class, reference_value, yes_no},
     loading::{Load, LoadState, load_error, load_query, select_response},
     ui::{
         DataMetric, DataPage, DataStatus, DataTable, EmptyTableRow, FilterSelect, TableHead,
@@ -73,7 +73,7 @@ struct AthleteResult {
 
 #[component]
 pub fn ClubDashboard() -> impl IntoView {
-    let page = use_page_address("/club-dashboard");
+    let page = use_page_address(catalog::CLUB_DASHBOARD);
     let club = query_param("club");
     let meet = query_param("meet");
     let clubs = load_query::<Vec<String>>(queries::CLUBS);
@@ -208,7 +208,7 @@ fn athlete_cells(row: &AthleteResult) -> [String; ATHLETE_COLUMNS] {
     [
         row.name.clone(),
         display_weight_class(&row.weight_class),
-        display_body_weight(row.body_weight),
+        reference_value(row.body_weight),
         row.snatch_best.to_string(),
         medal(&row.snatch_medal),
         row.cj_best.to_string(),

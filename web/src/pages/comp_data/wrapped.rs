@@ -72,7 +72,6 @@ fn wrapped_year(text: &str) -> Result<i32, String> {
     }
 }
 
-const WRAPPED_PATH: &str = "/wrapped";
 const PICKED_FROM_THE_MATCHES: &str = "1";
 
 fn wrapped_request(
@@ -120,7 +119,7 @@ impl WrappedFields {
 #[component]
 pub fn Wrapped() -> impl IntoView {
     let current_year = crate::utils::page::this_year();
-    let page = use_page_address(WRAPPED_PATH);
+    let page = use_page_address(catalog::WRAPPED);
     let athlete_in_address = query_param("athlete");
     let year_in_address = query_param("year");
     let picked_in_address = query_param("picked");

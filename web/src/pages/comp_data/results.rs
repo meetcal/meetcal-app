@@ -2,14 +2,14 @@ use crate::routes::{catalog, lifter_url, other_results_url, results_url};
 use crate::shared::{
     address::{chosen, draft_of, query_param, use_page_address},
     athlete_autocomplete::AthleteAutocomplete,
-    filters::{SortDirection, sort_numeric, sort_orders, sort_text},
-    format::{display_body_weight, format_us_date, yes_no},
+    filters::sort_orders,
+    format::{format_us_date, reference_value, yes_no},
     loading::{Load, LoadState, load_error},
     models::{
         AthleteAnswer, AthleteChoice, AthleteQuery, AthleteSearchQuery, AthleteSearchResponse,
         LifterChoice, LiftingResult, attempt,
     },
-    reference_table::position_in,
+    reference_table::order_shown,
     ui::{DataPage, DataStatus, RowsTable, SortSelect, StatusTone, TableSkeleton},
 };
 use crate::utils::api::{queries, query_with};
@@ -38,11 +38,11 @@ fn format_date(date: &Date) -> String {
     )
 }
 
-sort_orders!(ResultSort {
-    DateDesc => ("date_desc", "Date: newest first"),
-    DateAsc => ("date_asc", "Date: oldest first"),
-    TotalDesc => ("total_desc", "Total: high to low"),
-    TotalAsc => ("total_asc", "Total: low to high"),
+sort_orders!(ResultSort for LiftingResult {
+    DateDesc => ("date_desc", "Date: newest first", Descending by date),
+    DateAsc => ("date_asc", "Date: oldest first", Ascending by date),
+    TotalDesc => ("total_desc", "Total: high to low", Descending by total),
+    TotalAsc => ("total_asc", "Total: low to high", Ascending by total),
 });
 
 fn results_count(count: f64) -> String {
@@ -176,7 +176,7 @@ async fn search_answer(name: String) -> Result<ResultsAnswer> {
 
 #[component]
 pub fn Results() -> impl IntoView {
-    let page = use_page_address("/results");
+    let page = use_page_address(catalog::RESULTS);
     let athlete = query_param("athlete");
     let lifter = query_param("lifter");
     let membership = query_param("membership");
@@ -319,7 +319,7 @@ const RESULT_HEADERS: &[&str] = &[
 ];
 
 fn result_row(row: &LiftingResult) -> AnyView {
-    view! { <tr><td>{format_us_date(&row.date)}</td><td>{row.meet.clone()}</td><td>{row.age.clone()}</td><td>{display_body_weight(row.body_weight)}</td><td>{attempt(row.snatch1)}</td><td>{attempt(row.snatch2)}</td><td>{attempt(row.snatch3)}</td><td>{row.snatch_best}</td><td>{attempt(row.cj1)}</td><td>{attempt(row.cj2)}</td><td>{attempt(row.cj3)}</td><td>{row.cj_best}</td><td>{row.total}</td><td>{yes_no(row.adaptive)}</td></tr> }.into_any()
+    view! { <tr><td>{format_us_date(&row.date)}</td><td>{row.meet.clone()}</td><td>{row.age.clone()}</td><td>{reference_value(row.body_weight)}</td><td>{attempt(row.snatch1)}</td><td>{attempt(row.snatch2)}</td><td>{attempt(row.snatch3)}</td><td>{row.snatch_best}</td><td>{attempt(row.cj1)}</td><td>{attempt(row.cj2)}</td><td>{attempt(row.cj3)}</td><td>{row.cj_best}</td><td>{row.total}</td><td>{yes_no(row.adaptive)}</td></tr> }.into_any()
 }
 
 #[component]
@@ -340,26 +340,7 @@ fn ResultsTable(
     let results = StoredValue::new(rows);
     let order = Memo::new(move |_| {
         let order = sort.get();
-        results.with_value(|results| {
-            let mut rows = results.iter().collect::<Vec<_>>();
-            match order {
-                ResultSort::DateAsc => {
-                    sort_text(&mut rows, |row| &row.date, SortDirection::Ascending)
-                }
-                ResultSort::TotalDesc => {
-                    sort_numeric(&mut rows, |row| row.total, SortDirection::Descending)
-                }
-                ResultSort::TotalAsc => {
-                    sort_numeric(&mut rows, |row| row.total, SortDirection::Ascending)
-                }
-                ResultSort::DateDesc => {
-                    sort_text(&mut rows, |row| &row.date, SortDirection::Descending)
-                }
-            }
-            rows.into_iter()
-                .map(|row| position_in(results, row))
-                .collect::<Vec<_>>()
-        })
+        results.with_value(|results| order_shown(results, &[], &[], order))
     });
 
     view! {
@@ -517,10 +498,5 @@ mod tests {
         let message = empty_message(&query, cut);
         assert!(message.contains("Type more of the name"), "{message}");
         assert!(!message.starts_with("No results found"), "{message}");
-    }
-
-    #[test]
-    fn every_sort_order_in_the_menu_is_one_the_table_sorts_by() {
-        crate::shared::filters::assert_each_sort_order_parses_to_itself::<ResultSort>();
     }
 }

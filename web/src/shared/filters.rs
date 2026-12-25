@@ -1,3 +1,4 @@
+use super::format::WeightClass;
 use std::cmp::Ordering;
 
 pub(crate) fn filter_options<'a>(values: impl Iterator<Item = &'a str>) -> Vec<String> {
@@ -47,14 +48,53 @@ fn weight_class_key(value: &str) -> (Option<u32>, bool) {
     (digits.parse().ok(), value.contains('+'))
 }
 
-pub(crate) fn matches_filter(value: &str, selected: &str) -> bool {
-    selected.is_empty() || value == selected
+#[derive(Clone, Copy)]
+pub(crate) enum SortDirection {
+    Ascending,
+    Descending,
+}
+
+pub(crate) trait SortKey {
+    fn order(&self, other: &Self) -> Ordering;
+
+    fn compare(&self, other: &Self, direction: SortDirection) -> Ordering {
+        match direction {
+            SortDirection::Ascending => self.order(other),
+            SortDirection::Descending => self.order(other).reverse(),
+        }
+    }
+}
+
+impl SortKey for f64 {
+    fn order(&self, other: &Self) -> Ordering {
+        self.total_cmp(other)
+    }
+}
+
+impl SortKey for Option<f64> {
+    fn order(&self, other: &Self) -> Ordering {
+        self.unwrap_or_default().order(&other.unwrap_or_default())
+    }
+}
+
+impl SortKey for String {
+    fn order(&self, other: &Self) -> Ordering {
+        self.cmp(other)
+    }
+}
+
+impl SortKey for WeightClass {
+    fn order(&self, other: &Self) -> Ordering {
+        compare_weight_classes(self.as_str(), other.as_str())
+    }
 }
 
 pub(crate) trait SortOrder: Copy + PartialEq + Send + Sync + 'static {
+    type Row: Send + Sync + 'static;
     const ALL: &'static [Self];
     fn value(self) -> &'static str;
     fn label(self) -> &'static str;
+    fn compare(self, left: &Self::Row, right: &Self::Row) -> Ordering;
     fn parse(value: &str) -> Option<Self> {
         Self::ALL
             .iter()
@@ -64,13 +104,16 @@ pub(crate) trait SortOrder: Copy + PartialEq + Send + Sync + 'static {
 }
 
 macro_rules! sort_orders {
-    ($name:ident { $($variant:ident => ($value:literal, $label:literal)),+ $(,)? }) => {
+    ($name:ident for $row:ty {
+        $($variant:ident => ($value:literal, $label:literal, $direction:ident by $($field:ident).+)),+ $(,)?
+    }) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         enum $name {
             $($variant),+
         }
 
         impl $crate::shared::filters::SortOrder for $name {
+            type Row = $row;
             const ALL: &'static [Self] = &[$(Self::$variant),+];
 
             fn value(self) -> &'static str {
@@ -84,55 +127,19 @@ macro_rules! sort_orders {
                     $(Self::$variant => $label),+
                 }
             }
+
+            fn compare(self, left: &$row, right: &$row) -> std::cmp::Ordering {
+                use $crate::shared::filters::{SortDirection, SortKey};
+                match self {
+                    $(Self::$variant => {
+                        SortKey::compare(&left.$($field).+, &right.$($field).+, SortDirection::$direction)
+                    })+
+                }
+            }
         }
     };
 }
 pub(crate) use sort_orders;
-
-#[cfg(test)]
-pub(crate) fn assert_each_sort_order_parses_to_itself<S: SortOrder + std::fmt::Debug>() {
-    let mut values = S::ALL.iter().map(|order| order.value()).collect::<Vec<_>>();
-    values.sort_unstable();
-    values.dedup();
-    assert_eq!(values.len(), S::ALL.len(), "two sort orders share a value");
-    for order in S::ALL {
-        assert_eq!(S::parse(order.value()), Some(*order));
-        assert!(!order.label().is_empty());
-    }
-    assert_eq!(S::parse("not_a_sort_order"), None);
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum SortDirection {
-    Ascending,
-    Descending,
-}
-
-pub(crate) fn sort_numeric<T, F>(rows: &mut [&T], value: F, direction: SortDirection)
-where
-    F: Fn(&T) -> f64,
-{
-    rows.sort_by(|left, right| {
-        let ordering = value(left).total_cmp(&value(right));
-        match direction {
-            SortDirection::Ascending => ordering,
-            SortDirection::Descending => ordering.reverse(),
-        }
-    });
-}
-
-pub(crate) fn sort_text<T, F>(rows: &mut [&T], value: F, direction: SortDirection)
-where
-    F: Fn(&T) -> &str,
-{
-    rows.sort_by(|left, right| {
-        let ordering = value(left).cmp(value(right));
-        match direction {
-            SortDirection::Ascending => ordering,
-            SortDirection::Descending => ordering.reverse(),
-        }
-    });
-}
 
 #[cfg(test)]
 mod tests {
@@ -150,36 +157,50 @@ mod tests {
         );
     }
 
-    #[test]
-    fn empty_selection_matches_everything() {
-        assert!(matches_filter("Senior", ""));
-        assert!(matches_filter("Senior", "Senior"));
-        assert!(!matches_filter("Junior", "Senior"));
+    #[derive(Debug)]
+    struct Lift {
+        name: String,
+        total: Option<f64>,
+        class: WeightClass,
+    }
+
+    sort_orders!(LiftSort for Lift {
+        TotalDesc => ("total_desc", "Total: high to low", Descending by total),
+        TotalAsc => ("total_asc", "Total: low to high", Ascending by total),
+        NameAsc => ("name_asc", "Name: A to Z", Ascending by name),
+        ClassAsc => ("class_asc", "Weight class", Ascending by class),
+    });
+
+    fn sorted(order: LiftSort) -> Vec<String> {
+        let mut lifts = [
+            ("Bravo", Some(200.0), "110+"),
+            ("Alpha", None, "65"),
+            ("Delta", Some(250.0), "110"),
+        ]
+        .map(|(name, total, class)| Lift {
+            name: name.to_owned(),
+            total,
+            class: WeightClass::from(class.to_owned()),
+        });
+        lifts.sort_by(|left, right| order.compare(left, right));
+        lifts.map(|lift| lift.name).to_vec()
     }
 
     #[test]
-    fn generic_sort_helpers_handle_both_directions() {
-        struct Row {
-            name: &'static str,
-            total: f64,
+    fn each_sort_order_compares_its_own_field_in_its_direction() {
+        assert_eq!(sorted(LiftSort::TotalDesc), ["Delta", "Bravo", "Alpha"]);
+        assert_eq!(sorted(LiftSort::TotalAsc), ["Alpha", "Bravo", "Delta"]);
+        assert_eq!(sorted(LiftSort::NameAsc), ["Alpha", "Bravo", "Delta"]);
+        assert_eq!(sorted(LiftSort::ClassAsc), ["Alpha", "Delta", "Bravo"]);
+    }
+
+    #[test]
+    fn every_sort_order_in_the_menu_reads_back_from_the_address() {
+        for order in LiftSort::ALL {
+            assert_eq!(LiftSort::parse(order.value()), Some(*order));
+            assert!(!order.label().is_empty());
         }
-        let rows = [
-            Row {
-                name: "Bravo",
-                total: 200.0,
-            },
-            Row {
-                name: "Alpha",
-                total: 250.0,
-            },
-        ];
-        let mut sorted = rows.iter().collect::<Vec<_>>();
-
-        sort_numeric(&mut sorted, |row| row.total, SortDirection::Descending);
-        assert_eq!(sorted[0].total, 250.0);
-
-        sort_text(&mut sorted, |row| row.name, SortDirection::Ascending);
-        assert_eq!(sorted[0].name, "Alpha");
+        assert_eq!(LiftSort::parse("not_a_sort_order"), None);
     }
 }
 
@@ -248,7 +269,7 @@ mod properties {
         }
 
         #[test]
-        fn sorting_rows_gives_the_same_order_of_values_from_any_starting_order(
+        fn sorting_gives_the_same_order_of_values_from_any_starting_order(
             (values, reordered) in shuffled(prop::collection::vec(
                 prop_oneof![any::<f64>(), -500.0_f64..500.0, Just(0.0), Just(-0.0)],
                 0..16,
@@ -257,9 +278,9 @@ mod properties {
         ) {
             let direction = if descending { SortDirection::Descending } else { SortDirection::Ascending };
             let sorted = |values: &[f64]| {
-                let mut rows: Vec<&f64> = values.iter().collect();
-                sort_numeric(&mut rows, |value| *value, direction);
-                rows.into_iter().map(|value| value.to_bits()).collect::<Vec<_>>()
+                let mut values = values.to_vec();
+                values.sort_by(|left, right| left.compare(right, direction));
+                values.into_iter().map(f64::to_bits).collect::<Vec<_>>()
             };
             let first = sorted(&values);
             prop_assert_eq!(sorted(&reordered), first.clone());
@@ -268,14 +289,6 @@ mod properties {
                 if descending { ordering != Ordering::Less } else { ordering != Ordering::Greater }
             });
             prop_assert!(ordered);
-            let texts: Vec<String> = values.iter().map(f64::to_string).collect();
-            let reordered_texts: Vec<String> = reordered.iter().map(f64::to_string).collect();
-            let sorted_text = |texts: &[String]| {
-                let mut rows: Vec<&String> = texts.iter().collect();
-                sort_text(&mut rows, String::as_str, direction);
-                rows.into_iter().cloned().collect::<Vec<_>>()
-            };
-            prop_assert_eq!(sorted_text(&texts), sorted_text(&reordered_texts));
         }
     }
 }

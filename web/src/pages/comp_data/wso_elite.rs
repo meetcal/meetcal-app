@@ -256,7 +256,7 @@ const GROUP_HELP: &str = "Youth 17 and under, Junior 18–20, Senior 21–34, Ma
 
 #[component]
 pub fn WsoElite() -> impl IntoView {
-    let page = use_page_address("/wso-elite");
+    let page = use_page_address(catalog::WSO_ELITE);
     let wso_in_address = query_param("wso");
     let from_in_address = query_param("from");
     let to_in_address = query_param("to");

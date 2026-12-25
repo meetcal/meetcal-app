@@ -230,7 +230,7 @@ fn DivisionOptions(groups: Vec<DivisionGroup>, selected: String) -> impl IntoVie
 
 #[component]
 pub fn NationalRankings() -> impl IntoView {
-    let page = use_page_address("/national-rankings");
+    let page = use_page_address(catalog::NATIONAL_RANKINGS);
     let federation_in_address = query_param("federation");
     let division_in_address = query_param("division");
     let year_in_address = query_param("year");

@@ -1,5 +1,6 @@
 use super::filters::SortOrder;
-use super::models::RecordHolder;
+use super::format::reference_value;
+use super::models::{RecordHolder, RecordLifts};
 use crate::routes::catalog::{DataPageLink, SearchField};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
@@ -199,7 +200,16 @@ pub(crate) fn DataMetric(label: &'static str, value: String) -> impl IntoView {
 }
 
 #[component]
-pub(crate) fn RecordLift(value: String, holder: Option<RecordHolder>) -> impl IntoView {
+pub(crate) fn RecordLiftCells(lifts: RecordLifts) -> impl IntoView {
+    view! {
+        <RecordLift value=reference_value(lifts.snatch_record) holder=lifts.snatch_by />
+        <RecordLift value=reference_value(lifts.cj_record) holder=lifts.cj_by />
+        <RecordLift value=reference_value(lifts.total_record) holder=lifts.total_by />
+    }
+}
+
+#[component]
+fn RecordLift(value: String, holder: Option<RecordHolder>) -> impl IntoView {
     let holder = holder.map(|holder| {
         let detail = holder.detail();
         view! {

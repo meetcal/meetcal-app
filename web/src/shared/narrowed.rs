@@ -1,7 +1,6 @@
-use super::address::{HistoryEntry, PageAddress, query_param};
-use super::filters::filter_options;
+use super::address::{PageAddress, query_param};
+use super::filter_row::{Filter, FilterRow, known_choices};
 use super::loading::{Load, LoadState, load_error};
-use super::ui::FilterSelect;
 use leptos::prelude::*;
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -16,73 +15,69 @@ pub(crate) struct Category {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Narrowing {
-    pub kind_label: &'static str,
-    pub kind_param: &'static str,
-    pub kind_placeholder: &'static str,
-    pub kind_argument: &'static str,
+    kind: Filter<Category>,
+    kind_argument: &'static str,
 }
 
-pub(crate) const GENDER_PARAM: &str = "gender";
-pub(crate) const AGE_PARAM: &str = "age";
-
-pub(crate) type Choices = [String; 3];
-
 impl Narrowing {
-    pub(crate) fn params(self) -> [&'static str; 3] {
-        [self.kind_param, GENDER_PARAM, AGE_PARAM]
+    pub(crate) const fn by(
+        label: &'static str,
+        param: &'static str,
+        placeholder: &'static str,
+        argument: &'static str,
+    ) -> Self {
+        Self {
+            kind: Filter::text(label, param, placeholder, |category| &category.kind),
+            kind_argument: argument,
+        }
     }
 
-    pub(crate) fn options(categories: &[Category]) -> [Vec<String>; 3] {
+    fn filters_and_arguments(self) -> [(Filter<Category>, &'static str); 3] {
         [
-            filter_options(categories.iter().map(|category| category.kind.as_str())),
-            filter_options(categories.iter().map(|category| category.gender.as_str())),
-            filter_options(
-                categories
-                    .iter()
-                    .map(|category| category.age_category.as_str()),
+            (self.kind, self.kind_argument),
+            (Filter::gender(|category| &category.gender), "gender"),
+            (
+                Filter::age(|category| &category.age_category),
+                "ageCategory",
             ),
         ]
     }
 
-    pub(crate) fn arguments(self, choices: &Choices) -> Value {
-        let mut arguments = Map::new();
-        for (name, choice) in [self.kind_argument, "gender", "ageCategory"]
+    fn filters(self) -> [Filter<Category>; 3] {
+        self.filters_and_arguments().map(|(filter, _)| filter)
+    }
+
+    fn options(self, categories: &[Category]) -> Vec<Vec<String>> {
+        self.filters()
+            .map(|filter| filter.options(categories))
+            .to_vec()
+    }
+
+    pub(crate) fn arguments(self, choices: &[String]) -> Value {
+        self.filters_and_arguments()
             .into_iter()
             .zip(choices)
-        {
-            if !choice.is_empty() {
-                arguments.insert(name.to_owned(), Value::from(choice.as_str()));
-            }
-        }
-        Value::Object(arguments)
+            .filter(|(_, choice)| !choice.is_empty())
+            .map(|((_, argument), choice)| (argument.to_owned(), Value::from(choice.as_str())))
+            .collect::<Map<_, _>>()
+            .into()
     }
-}
-
-pub(crate) fn offered(choices: Choices, options: Option<&[Vec<String>; 3]>) -> Choices {
-    let Some(options) = options else {
-        return choices;
-    };
-    let mut offered = choices;
-    for (choice, values) in offered.iter_mut().zip(options) {
-        if !values.contains(choice) {
-            choice.clear();
-        }
-    }
-    offered
 }
 
 pub(crate) fn narrowed_choices(
     narrowing: Narrowing,
     categories: Load<(), Vec<Category>>,
-) -> Memo<Choices> {
-    let [kind, gender, age] = narrowing.params().map(query_param);
+) -> Memo<Vec<String>> {
+    let in_address = narrowing
+        .filters()
+        .map(|filter| query_param(filter.param()));
     Memo::new(move |_| {
-        let in_address = [kind.get(), gender.get(), age.get()];
+        let in_address = in_address.map(|choice| choice.get());
         categories.with(|state| match state {
             LoadState::Ready(categories) => {
-                offered(in_address, Some(&Narrowing::options(categories)))
+                known_choices(&narrowing.options(categories), &in_address)
             }
-            LoadState::Idle | LoadState::Loading | LoadState::Failed(_) => in_address,
+            LoadState::Idle | LoadState::Loading | LoadState::Failed(_) => in_address.to_vec(),
         })
     })
 }
@@ -90,54 +85,24 @@ pub(crate) fn narrowed_choices(
 pub(crate) fn narrowing_row(
     narrowing: Narrowing,
     categories: Load<(), Vec<Category>>,
-    chosen: Memo<Choices>,
+    chosen: Memo<Vec<String>>,
     page: PageAddress,
     label: &'static str,
 ) -> AnyView {
+    let row = |categories: &[Category]| {
+        let filters = narrowing
+            .filters()
+            .into_iter()
+            .zip(narrowing.options(categories))
+            .map(|(filter, options)| filter.offering(options))
+            .collect::<Vec<_>>();
+        view! { <FilterRow filters chosen page /> }.into_any()
+    };
     categories.with(|state| match state {
-        LoadState::Ready(categories) => view! {
-            <NarrowingSelects narrowing options=Narrowing::options(categories) chosen page />
-        }
-        .into_any(),
-        LoadState::Idle | LoadState::Loading => view! {
-            <NarrowingSelects narrowing options=Default::default() chosen page />
-        }
-        .into_any(),
+        LoadState::Ready(categories) => row(categories),
+        LoadState::Idle | LoadState::Loading => row(&[]),
         LoadState::Failed(error) => load_error(label, error, move || categories.retry()),
     })
-}
-
-#[component]
-pub(crate) fn NarrowingSelects(
-    narrowing: Narrowing,
-    options: [Vec<String>; 3],
-    chosen: Memo<Choices>,
-    page: PageAddress,
-) -> impl IntoView {
-    let [kinds, genders, ages] = options;
-    let labels = [
-        (narrowing.kind_label, narrowing.kind_placeholder),
-        ("Gender", "All genders"),
-        ("Age", "All ages"),
-    ];
-    let selects = [kinds, genders, ages]
-        .into_iter()
-        .zip(labels)
-        .zip(narrowing.params())
-        .enumerate()
-        .map(|(index, ((values, (label, placeholder)), param))| {
-            view! {
-                <FilterSelect
-                    label
-                    placeholder
-                    values
-                    selected=Signal::derive(move || chosen.with(|chosen| chosen.get(index).cloned().unwrap_or_default()))
-                    on_select=move |value: String| page.change(&[(param, value.as_str())], HistoryEntry::Push)
-                />
-            }
-        })
-        .collect_view();
-    view! { <div class="data-filters">{selects}</div> }
 }
 
 #[cfg(test)]
@@ -145,12 +110,12 @@ mod tests {
     use super::*;
     use crate::utils::api::{queries, wire, wire_fixture};
 
-    const RECORDS: Narrowing = Narrowing {
-        kind_label: "Organization",
-        kind_param: "organization",
-        kind_placeholder: "All organizations",
-        kind_argument: "federation",
-    };
+    const RECORDS: Narrowing = Narrowing::by(
+        "Organization",
+        "organization",
+        "All organizations",
+        "federation",
+    );
 
     fn category(kind: &str, gender: &str, age: &str) -> Category {
         Category {
@@ -182,7 +147,7 @@ mod tests {
 
     #[test]
     fn the_options_are_the_listed_categories_values_once_each() {
-        let options = Narrowing::options(&[
+        let options = RECORDS.options(&[
             category("USAW", "Women", "Senior"),
             category("IWF", "Men", "Junior"),
             category("USAW", "Men", "Senior"),
@@ -190,21 +155,6 @@ mod tests {
         assert_eq!(options[0], ["IWF", "USAW"]);
         assert_eq!(options[1], ["Men", "Women"]);
         assert_eq!(options[2], ["Junior", "Senior"]);
-    }
-
-    #[test]
-    fn a_choice_the_categories_do_not_offer_reads_as_no_filter_once_they_are_known() {
-        let choices = ["USAW".to_owned(), "Nobody".to_owned(), String::new()];
-        assert_eq!(offered(choices.clone(), None), choices);
-        let options = [
-            vec!["USAW".to_owned()],
-            vec!["Women".to_owned()],
-            Vec::new(),
-        ];
-        assert_eq!(
-            offered(choices, Some(&options)),
-            ["USAW".to_owned(), String::new(), String::new()]
-        );
     }
 
     #[test]

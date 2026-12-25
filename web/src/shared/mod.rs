@@ -1,6 +1,7 @@
 pub(crate) mod address;
 pub(crate) mod athlete_autocomplete;
 pub(crate) mod combobox;
+pub(crate) mod filter_row;
 pub(crate) mod filters;
 pub(crate) mod format;
 pub(crate) mod loading;

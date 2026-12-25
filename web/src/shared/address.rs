@@ -4,6 +4,7 @@ use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_location, use_navigate, use_query_map};
 use leptos_router::params::ParamsMap;
 
+use crate::routes::catalog::DataPageLink;
 use crate::utils::url::address;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,11 +131,11 @@ fn write_to_history(to: &str, entry: HistoryEntry) {
     };
 }
 
-pub(crate) fn use_page_address(path: &'static str) -> PageAddress {
+pub(crate) fn use_page_address(page: DataPageLink) -> PageAddress {
     let navigate = use_navigate();
     let location = use_location();
     PageAddress {
-        path,
+        path: page.path,
         query: use_query_map(),
         go: Callback::new(move |(to, entry): (String, HistoryEntry)| {
             let browser_before = browser_address();

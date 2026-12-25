@@ -199,6 +199,22 @@ impl UpcomingMeetsQuery {
     }
 }
 
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct RecordLifts {
+    #[serde(deserialize_with = "sent_or_null")]
+    pub snatch_record: Option<f64>,
+    #[serde(deserialize_with = "sent_or_null")]
+    pub cj_record: Option<f64>,
+    #[serde(deserialize_with = "sent_or_null")]
+    pub total_record: Option<f64>,
+    #[serde(deserialize_with = "sent_or_null")]
+    pub snatch_by: Option<RecordHolder>,
+    #[serde(deserialize_with = "sent_or_null")]
+    pub cj_by: Option<RecordHolder>,
+    #[serde(deserialize_with = "sent_or_null")]
+    pub total_by: Option<RecordHolder>,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub(crate) struct RecordHolder {
     pub name: String,

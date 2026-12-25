@@ -1,9 +1,10 @@
 use crate::routes::catalog;
 use crate::shared::{
-    filters::{SortDirection, sort_numeric, sort_orders},
-    format::{display_weight_class, reference_value},
-    loading::{load_rows, table_response},
-    reference_table::{Filter, OptionOrder, ReferenceTable, TableSort},
+    filter_row::Filter,
+    filters::sort_orders,
+    format::{WeightClass, reference_value},
+    loading::{load_query, table_response},
+    reference_table::ReferenceTable,
     ui::DataPage,
 };
 use crate::utils::api::queries;
@@ -16,90 +17,32 @@ struct Standard {
     gender: String,
     standard_a: f64,
     standard_b: f64,
-    weight_class: String,
-}
-
-impl Standard {
-    fn shown(self) -> Self {
-        Self {
-            weight_class: display_weight_class(&self.weight_class),
-            ..self
-        }
-    }
-}
-
-fn gender(standard: &Standard) -> &str {
-    &standard.gender
-}
-
-fn age(standard: &Standard) -> &str {
-    &standard.age_category
-}
-
-fn weight_class(standard: &Standard) -> &str {
-    &standard.weight_class
+    weight_class: WeightClass,
 }
 
 const FILTERS: &[Filter<Standard>] = &[
-    Filter {
-        label: "Gender",
-        param: "gender",
-        placeholder: "All genders",
-        value: gender,
-        order: OptionOrder::Alphabetical,
-    },
-    Filter {
-        label: "Age",
-        param: "age",
-        placeholder: "All ages",
-        value: age,
-        order: OptionOrder::Alphabetical,
-    },
-    Filter {
-        label: "Weight class",
-        param: "class",
-        placeholder: "All classes",
-        value: weight_class,
-        order: OptionOrder::ByWeight,
-    },
+    Filter::gender(|row| &row.gender),
+    Filter::age(|row| &row.age_category),
+    Filter::weight_class(|row| &row.weight_class),
 ];
 
 const HEADERS: &[&str; catalog::STANDARDS_COLUMNS] = &["Gender", "Age", "Weight class", "A", "B"];
 
-sort_orders!(StandardSort {
-    ADesc => ("standard_a_desc", "A: high to low"),
-    AAsc => ("standard_a_asc", "A: low to high"),
-    BDesc => ("standard_b_desc", "B: high to low"),
-    BAsc => ("standard_b_asc", "B: low to high"),
+sort_orders!(StandardSort for Standard {
+    ADesc => ("standard_a_desc", "A: high to low", Descending by standard_a),
+    AAsc => ("standard_a_asc", "A: low to high", Ascending by standard_a),
+    BDesc => ("standard_b_desc", "B: high to low", Descending by standard_b),
+    BAsc => ("standard_b_asc", "B: low to high", Ascending by standard_b),
 });
-
-impl TableSort<Standard> for StandardSort {
-    fn sort(self, rows: &mut [&Standard]) {
-        match self {
-            StandardSort::AAsc => {
-                sort_numeric(rows, |row| row.standard_a, SortDirection::Ascending)
-            }
-            StandardSort::BDesc => {
-                sort_numeric(rows, |row| row.standard_b, SortDirection::Descending)
-            }
-            StandardSort::BAsc => {
-                sort_numeric(rows, |row| row.standard_b, SortDirection::Ascending)
-            }
-            StandardSort::ADesc => {
-                sort_numeric(rows, |row| row.standard_a, SortDirection::Descending)
-            }
-        }
-    }
-}
 
 fn standard_row(standard: &Standard) -> AnyView {
     view! {
         <tr>
             <td>{standard.gender.clone()}</td>
             <td>{standard.age_category.clone()}</td>
-            <td>{standard.weight_class.clone()}</td>
-            <td>{reference_value(Some(standard.standard_a))}</td>
-            <td>{reference_value(Some(standard.standard_b))}</td>
+            <td>{standard.weight_class.to_string()}</td>
+            <td>{reference_value(standard.standard_a)}</td>
+            <td>{reference_value(standard.standard_b)}</td>
         </tr>
     }
     .into_any()
@@ -107,7 +50,7 @@ fn standard_row(standard: &Standard) -> AnyView {
 
 #[component]
 pub fn Standards() -> impl IntoView {
-    let standards = load_rows(queries::STANDARDS, Standard::shown);
+    let standards = load_query::<Vec<Standard>>(queries::STANDARDS);
 
     view! {
         <DataPage
@@ -115,7 +58,7 @@ pub fn Standards() -> impl IntoView {
         >
             {move || table_response(standards, None, HEADERS.len(), "standards", |standards| {
                 view! {
-                    <ReferenceTable rows=standards.to_vec() filters=FILTERS headers=HEADERS row=standard_row path="/standards" default_sort=StandardSort::ADesc empty_message="No standards match these filters." />
+                    <ReferenceTable rows=standards.to_vec() filters=FILTERS headers=HEADERS row=standard_row page=catalog::STANDARDS default_sort=StandardSort::ADesc empty_message="No standards match these filters." />
                 }
                 .into_any()
             })}
@@ -134,10 +77,5 @@ mod tests {
             wire::read(queries::STANDARDS, wire_fixture!("reference.standards"));
         let a: Vec<_> = answers.iter().flatten().map(|row| row.standard_a).collect();
         assert_eq!(a, [210.0, 300.0]);
-    }
-
-    #[test]
-    fn every_sort_order_in_the_menu_is_one_the_table_sorts_by() {
-        crate::shared::filters::assert_each_sort_order_parses_to_itself::<StandardSort>();
     }
 }

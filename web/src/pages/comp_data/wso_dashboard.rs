@@ -60,7 +60,7 @@ enum WsoCoverage {
 
 #[component]
 pub fn WsoDashboard() -> impl IntoView {
-    let page = use_page_address("/wso-dashboard");
+    let page = use_page_address(catalog::WSO_DASHBOARD);
     let meet = query_param("meet");
     let wso = query_param("wso");
     let meets = load_meet_catalog();

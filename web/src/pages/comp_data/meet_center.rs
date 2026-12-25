@@ -5,8 +5,8 @@ use crate::shared::{
     address::{HistoryEntry, chosen, query_param, use_page_address},
     combobox::{Combobox, SuggestionCopy, Suggestions},
     format::{
-        NO_VALUE, display_body_weight, display_gender, display_weight_class, format_us_date,
-        format_us_time, yes_no,
+        NO_VALUE, display_gender, display_weight_class, format_us_date, format_us_time,
+        reference_value, yes_no,
     },
     loading::{Load, LoadState, load_error, load_meet_data, table_response},
     meets::load_meet_catalog,
@@ -106,7 +106,7 @@ impl MeetSection {
 
 #[component]
 pub fn MeetCenter() -> impl IntoView {
-    let page = use_page_address("/meet-center");
+    let page = use_page_address(catalog::MEET_CENTER);
     let meet = query_param("meet");
     let section_in_address = query_param(SECTION_PARAM);
     let section =
@@ -300,7 +300,7 @@ fn result_row(row: &LiftingResult) -> AnyView {
         || results_url(&row.name),
         |lifter| lifter_url(&row.name, lifter),
     );
-    view! { <tr><td><a class="data-athlete-link" href=athlete_url>{row.name.clone()}</a></td><td><strong>{row.total}</strong></td><td>{row.age.clone()}</td><td>{display_body_weight(row.body_weight)}</td><td>{attempt(row.snatch1)}</td><td>{attempt(row.snatch2)}</td><td>{attempt(row.snatch3)}</td><td>{row.snatch_best}</td><td>{attempt(row.cj1)}</td><td>{attempt(row.cj2)}</td><td>{attempt(row.cj3)}</td><td>{row.cj_best}</td><td>{yes_no(row.adaptive)}</td></tr> }.into_any()
+    view! { <tr><td><a class="data-athlete-link" href=athlete_url>{row.name.clone()}</a></td><td><strong>{row.total}</strong></td><td>{row.age.clone()}</td><td>{reference_value(row.body_weight)}</td><td>{attempt(row.snatch1)}</td><td>{attempt(row.snatch2)}</td><td>{attempt(row.snatch3)}</td><td>{row.snatch_best}</td><td>{attempt(row.cj1)}</td><td>{attempt(row.cj2)}</td><td>{attempt(row.cj3)}</td><td>{row.cj_best}</td><td>{yes_no(row.adaptive)}</td></tr> }.into_any()
 }
 
 fn table_schedule(rows: &[ScheduleRow]) -> AnyView {

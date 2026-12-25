@@ -160,20 +160,6 @@ where
     )
 }
 
-pub(crate) fn load_rows<T>(query: Query, shown: fn(T) -> T) -> Load<(), Vec<T>>
-where
-    T: serde::de::DeserializeOwned + Send + Sync + 'static,
-{
-    Load::new(
-        || Some(()),
-        move |()| async move {
-            crate::utils::api::query::<Vec<T>>(query)
-                .await
-                .map(|rows| rows.into_iter().map(shown).collect())
-        },
-    )
-}
-
 pub(crate) async fn load_meet_data<T: serde::de::DeserializeOwned>(
     meet: String,
     query: Query,
