@@ -1,5 +1,7 @@
 use crate::utils::api::{
-    Basis, BuilderDay, BuilderEdit, BuilderOptions, Grouping, MeetMatch, ScheduleBase, SessionOrder,
+    Basis, BuilderDay, BuilderOptions, BuiltSession, Defaults, Grouping, MeetMatch,
+    PublicationStatus, PublishedSchedule, SavedDraft, ScheduleBase, SessionOrder, Work,
+    place_label,
 };
 use serde::{Deserialize, Serialize};
 
@@ -43,154 +45,6 @@ pub(crate) const MAX_SESSIONS_PER_DAY: Limit = Limit {
     max: 30,
 };
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct PublishedSchedule {
-    pub version: Option<String>,
-    pub options: BuilderOptions,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Defaults {
-    pub meet: String,
-    pub options: BuilderOptions,
-    #[serde(default)]
-    pub sport80_link: Option<String>,
-    #[serde(default)]
-    pub version: Option<String>,
-    #[serde(default)]
-    pub published: Option<PublishedSchedule>,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub(crate) struct BuilderWarning {
-    pub code: String,
-    pub message: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct BuiltAthlete {
-    pub key: String,
-    pub name: String,
-    pub age: f64,
-    pub club: String,
-    pub weight_class: String,
-    pub entry_total: f64,
-    #[serde(default)]
-    pub withdrawn: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub(crate) struct BoardPlace {
-    pub session: u32,
-    pub number: u32,
-    pub platform: String,
-}
-
-impl BoardPlace {
-    pub(crate) fn label(&self) -> String {
-        place_label(self.number, &self.platform)
-    }
-}
-
-pub(crate) fn place_label(number: u32, place: &str) -> String {
-    format!("Session {number} · {place}")
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub(crate) struct AddedEntrant {
-    pub athlete: BuiltAthlete,
-    pub suggestion: Option<BoardPlace>,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Sport80Changes {
-    pub checked_at: Option<f64>,
-    pub added: Vec<AddedEntrant>,
-    #[serde(default)]
-    pub added_note: String,
-    #[serde(default)]
-    pub withdrawn_note: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct BuiltGroup {
-    pub platform: String,
-    pub label: String,
-    pub weight_classes: Vec<String>,
-    pub athletes: Vec<BuiltAthlete>,
-    #[serde(default)]
-    pub own_times: Option<String>,
-    #[serde(default)]
-    pub locked: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct BuiltSession {
-    pub id: u32,
-    pub number: u32,
-    pub date: String,
-    pub start_time: String,
-    pub weigh_in_time: String,
-    pub groups: Vec<BuiltGroup>,
-    #[serde(default)]
-    pub locked_platforms: Vec<String>,
-}
-
-impl BuiltSession {
-    pub(crate) fn is_locked(&self) -> bool {
-        !self.locked_platforms.is_empty()
-    }
-
-    pub(crate) fn is_scheduled(&self) -> bool {
-        !self.start_time.is_empty() && !self.date.is_empty()
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub(crate) struct BuiltSchedule {
-    pub athletes: u32,
-    pub sessions: Vec<BuiltSession>,
-    pub warnings: Vec<BuilderWarning>,
-    #[serde(default)]
-    pub changes: Option<Sport80Changes>,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct DraftSummary {
-    pub meet: String,
-    pub updated_at: f64,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SavedDraft {
-    pub options: BuilderOptions,
-    pub edits: Vec<BuilderEdit>,
-    pub basis: Basis,
-    pub updated_at: f64,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Publication {
-    pub id: String,
-    pub status: String,
-    pub created_at: f64,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub(crate) struct Publications {
-    pub organizer: bool,
-    pub publications: Vec<Publication>,
-}
-
 pub(crate) fn is_sport80_link(text: &str) -> bool {
     let text = text.trim().to_ascii_lowercase();
     text.starts_with("http://") || text.starts_with("https://") || text.contains("sport80.com/")
@@ -218,33 +72,29 @@ pub(crate) fn unbuilt_message(kept_edits: usize, message: &str) -> String {
     }
 }
 
-pub(crate) fn publication_status_label(status: &str) -> &'static str {
+pub(crate) fn publication_status_label(status: PublicationStatus) -> &'static str {
     match status {
-        "pending" => "In Review",
-        "live" => "Live",
-        "approved" => "Approved",
-        "rejected" => "Rejected",
-        "superseded" => "Replaced",
-        "expired" => "Expired",
-        _ => "Unknown",
+        PublicationStatus::Pending => "In Review",
+        PublicationStatus::Live => "Live",
+        PublicationStatus::Approved => "Approved",
+        PublicationStatus::Rejected => "Rejected",
+        PublicationStatus::Superseded => "Replaced",
+        PublicationStatus::Expired => "Expired",
+        PublicationStatus::Unknown => "Unknown",
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LocalWork {
-    pub options: BuilderOptions,
-    pub edits: Vec<BuilderEdit>,
-    #[serde(default)]
-    pub basis: Basis,
+    #[serde(flatten)]
+    pub work: Work,
     pub saved_at: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Start {
-    pub options: BuilderOptions,
-    pub edits: Vec<BuilderEdit>,
-    pub basis: Basis,
+    pub work: Work,
     pub built: bool,
     pub notice: Option<&'static str>,
 }
@@ -265,11 +115,9 @@ pub(crate) fn starting_point(
     local: Option<LocalWork>,
 ) -> Start {
     let newest = match (draft, local) {
-        (Some(draft), Some(local)) if local.saved_at > draft.updated_at => {
-            Some((local.options, local.edits, local.basis))
-        }
-        (Some(draft), _) => Some((draft.options, draft.edits, draft.basis)),
-        (None, Some(local)) => Some((local.options, local.edits, local.basis)),
+        (Some(draft), Some(local)) if local.saved_at > draft.updated_at => Some(local.work),
+        (Some(draft), _) => Some(draft.work),
+        (None, Some(local)) => Some(local.work),
         (None, None) => None,
     };
     let fits = |basis: &Basis| match &defaults.published {
@@ -281,37 +129,35 @@ pub(crate) fn starting_point(
         base_version: defaults.version.clone(),
     };
     let notice = match (&newest, &defaults.published) {
-        (Some((_, _, basis)), _) if fits(basis) => None,
+        (Some(work), _) if fits(&work.basis) => None,
         (Some(_), Some(_)) => Some(STALE_WORK_NOTICE),
         (Some(_), None) => Some(UNPUBLISHED_WORK_NOTICE),
         (None, _) => None,
     };
-    match (newest, defaults.published.as_ref()) {
-        (Some((options, edits, basis)), published) if notice.is_none() => Start {
-            options,
-            edits,
-            basis: if published.is_some() {
-                basis
-            } else {
-                entries_now
+    let unedited = |options: &BuilderOptions, basis| Work {
+        options: options.clone(),
+        edits: Vec::new(),
+        basis,
+    };
+    let (work, built) = match (newest, defaults.published.as_ref()) {
+        (Some(work), Some(_)) if notice.is_none() => (work, true),
+        (Some(work), None) if notice.is_none() => (
+            Work {
+                basis: entries_now,
+                ..work
             },
-            built: true,
-            notice,
-        },
-        (_, Some(published)) => Start {
-            options: published.options.clone(),
-            edits: Vec::new(),
-            basis: published_basis(published),
-            built: true,
-            notice,
-        },
-        (_, None) => Start {
-            options: defaults.options.clone(),
-            edits: Vec::new(),
-            basis: entries_now,
-            built: false,
-            notice,
-        },
+            true,
+        ),
+        (_, Some(published)) => (
+            unedited(&published.options, published_basis(published)),
+            true,
+        ),
+        (_, None) => (unedited(&defaults.options, entries_now), false),
+    };
+    Start {
+        work,
+        built,
+        notice,
     }
 }
 
@@ -581,6 +427,7 @@ pub(crate) fn session_when(session: &BuiltSession) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::api::{BoardPlace, BuilderEdit, BuiltGroup, BuiltSchedule, Publications};
 
     #[test]
     fn links_load_and_anything_else_searches_by_name() {
@@ -850,7 +697,7 @@ mod tests {
             "savedAt": 1
         }))
         .unwrap();
-        let sent = serde_json::to_value(&saved.options).unwrap();
+        let sent = serde_json::to_value(&saved.work.options).unwrap();
         assert_eq!(sent.get("weighInMinutes"), None);
         assert_eq!(sent.get("sessionMinutes"), Some(&serde_json::json!(120)));
     }
@@ -894,36 +741,37 @@ mod tests {
         drafted.session_minutes = 90;
         let mut local = options();
         local.session_minutes = 100;
-        let draft = |at: f64| SavedDraft {
-            options: drafted.clone(),
+        let unedited = |options: &BuilderOptions| Work {
+            options: options.clone(),
             edits: Vec::new(),
             basis: entries_basis(),
+        };
+        let draft = |at: f64| SavedDraft {
+            work: unedited(&drafted),
             updated_at: at,
         };
         let work = |at: f64| LocalWork {
-            options: local.clone(),
-            edits: Vec::new(),
-            basis: entries_basis(),
+            work: unedited(&local),
             saved_at: at,
         };
         assert_eq!(
             starting_point(&defaults, None, None),
             Start {
-                options: options(),
-                edits: Vec::new(),
-                basis: entries_basis(),
+                work: unedited(&options()),
                 built: false,
                 notice: None,
             }
         );
         assert_eq!(
             starting_point(&defaults, Some(draft(2.0)), Some(work(1.0)))
+                .work
                 .options
                 .session_minutes,
             90
         );
         assert_eq!(
             starting_point(&defaults, Some(draft(1.0)), Some(work(2.0)))
+                .work
                 .options
                 .session_minutes,
             100
@@ -944,50 +792,52 @@ mod tests {
             with_session: 2,
         };
         let work = |basis: Basis| LocalWork {
-            options: options(),
-            edits: vec![edit.clone()],
-            basis,
+            work: Work {
+                options: options(),
+                edits: vec![edit.clone()],
+                basis,
+            },
             saved_at: 1.0,
         };
         let fresh = starting_point(&defaults, None, None);
-        assert_eq!(fresh.options, published_options);
-        assert_eq!(fresh.basis, published_on("p2"));
-        assert!(fresh.built && fresh.notice.is_none() && fresh.edits.is_empty());
+        assert_eq!(fresh.work.options, published_options);
+        assert_eq!(fresh.work.basis, published_on("p2"));
+        assert!(fresh.built && fresh.notice.is_none() && fresh.work.edits.is_empty());
         let resumed = starting_point(&defaults, None, Some(work(published_on("p2"))));
-        assert_eq!(resumed.edits, vec![edit.clone()]);
+        assert_eq!(resumed.work.edits, vec![edit.clone()]);
         assert_eq!(resumed.notice, None);
         let from_scratch = Basis {
             base: ScheduleBase::Entries,
             base_version: Some("p2".to_owned()),
         };
         let rebuilt = starting_point(&defaults, None, Some(work(from_scratch.clone())));
-        assert_eq!(rebuilt.basis, from_scratch);
-        assert_eq!(rebuilt.edits, vec![edit.clone()]);
+        assert_eq!(rebuilt.work.basis, from_scratch);
+        assert_eq!(rebuilt.work.edits, vec![edit.clone()]);
         assert_eq!(rebuilt.notice, None);
         for stale in [published_on("p1"), entries_basis()] {
             let start = starting_point(&defaults, None, Some(work(stale)));
-            assert_eq!(start.basis, published_on("p2"));
-            assert!(start.edits.is_empty());
+            assert_eq!(start.work.basis, published_on("p2"));
+            assert!(start.work.edits.is_empty());
             assert_eq!(start.notice, Some(STALE_WORK_NOTICE));
         }
         let mut unpublished = meet_defaults(None);
         unpublished.version = Some("p3".to_owned());
         let gone = starting_point(&unpublished, None, Some(work(published_on("p2"))));
-        assert_eq!(gone.basis.base_version.as_deref(), Some("p3"));
-        assert!(!gone.built && gone.edits.is_empty());
+        assert_eq!(gone.work.basis.base_version.as_deref(), Some("p3"));
+        assert!(!gone.built && gone.work.edits.is_empty());
         assert_eq!(gone.notice, Some(UNPUBLISHED_WORK_NOTICE));
         let entries_work = starting_point(&unpublished, None, Some(work(from_scratch)));
         assert_eq!(
-            entries_work.basis,
+            entries_work.work.basis,
             Basis {
                 base: ScheduleBase::Entries,
                 base_version: Some("p3".to_owned())
             }
         );
-        assert_eq!(entries_work.edits, vec![edit.clone()]);
+        assert_eq!(entries_work.work.edits, vec![edit.clone()]);
         assert_eq!(entries_work.notice, None);
         let opened_fresh = starting_point(&unpublished, None, None);
-        assert_eq!(opened_fresh.basis.base_version.as_deref(), Some("p3"));
+        assert_eq!(opened_fresh.work.basis.base_version.as_deref(), Some("p3"));
         let saved: SavedDraft = serde_json::from_value(serde_json::json!({
             "options": serde_json::to_value(options()).unwrap(),
             "edits": [],
@@ -995,14 +845,14 @@ mod tests {
             "updatedAt": 1
         }))
         .unwrap();
-        assert_eq!(saved.basis, published_on("p2"));
+        assert_eq!(saved.work.basis, published_on("p2"));
         let older: LocalWork = serde_json::from_value(serde_json::json!({
             "options": serde_json::to_value(options()).unwrap(),
             "edits": [],
             "savedAt": 1
         }))
         .unwrap();
-        assert_eq!(older.basis, entries_basis());
+        assert_eq!(older.work.basis, entries_basis());
     }
 
     #[test]
@@ -1172,7 +1022,7 @@ mod tests {
             publications
                 .publications
                 .first()
-                .map(|publication| publication_status_label(&publication.status)),
+                .map(|publication| publication_status_label(publication.status)),
             Some("In Review")
         );
     }

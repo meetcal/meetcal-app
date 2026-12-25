@@ -2,8 +2,8 @@ use super::board::{
     BoardActions, Menu, MenuId, alert_line, athlete_details, edit_button, move_items,
 };
 use super::browser::local_date_time;
-use super::models::{AddedEntrant, BuiltSchedule, MoveTarget, cooldown_note, place_targets};
-use crate::utils::api::{self, BuilderEdit};
+use super::models::{MoveTarget, cooldown_note, place_targets};
+use crate::utils::api::{self, AddedEntrant, BuilderEdit, BuiltSchedule};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 

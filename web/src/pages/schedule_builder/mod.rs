@@ -2,6 +2,7 @@ mod board;
 mod browser;
 mod changes;
 mod drafts;
+mod editor_state;
 mod form;
 mod models;
 mod publish;
@@ -10,7 +11,8 @@ use crate::auth::{AuthContext, AuthState};
 use crate::shared::loading::{Load, LoadState, load_error};
 use crate::shared::ui::{DataStatus, StatusTone};
 use crate::utils::api::{
-    self, Basis, BuilderEdit, BuilderOptions, ExportFormat, MeetMatches, ScheduleBase,
+    self, BuilderEdit, BuilderOptions, BuiltSchedule, Defaults, ExportFormat, MeetMatches,
+    ScheduleBase, Work,
 };
 use board::{Board, BoardActions, Menu, MenuId, UNDO_BUTTON_ID, alert_line};
 use browser::{
@@ -18,6 +20,7 @@ use browser::{
 };
 use changes::sport80_panel;
 use drafts::{SavedSchedules, builder_path};
+use editor_state::EditorState;
 use form::{BUILD_BUTTON_ID, OptionsPanel};
 use futures::future::{AbortHandle, abortable};
 use leptos::prelude::*;
@@ -25,8 +28,8 @@ use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_query_map};
 use models::{
-    BuiltSchedule, Defaults, LocalWork, MAX_BUILDER_EDITS, SavedDraft, Start, checked_options,
-    form_of, is_sport80_link, match_details, rebuild_warning, starting_point, unbuilt_message,
+    LocalWork, Start, checked_options, form_of, is_sport80_link, match_details, rebuild_warning,
+    starting_point, unbuilt_message,
 };
 use publish::PublishPanel;
 
@@ -309,7 +312,7 @@ fn Workspace(meet: String, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView
     let meet = StoredValue::new(meet);
     let defaults = Load::new(
         move || Some(meet.get_value()),
-        |meet: String| async move { api::builder_defaults::<Defaults>(&meet).await },
+        |meet: String| async move { api::builder_defaults(&meet).await },
     );
     let draft = Load::new(
         move || match auth.state.get() {
@@ -319,9 +322,7 @@ fn Workspace(meet: String, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView
         },
         move |key: DraftKey| async move {
             match key {
-                DraftKey::SignedIn(_) => {
-                    api::builder_draft::<Option<SavedDraft>>(&meet.get_value()).await
-                }
+                DraftKey::SignedIn(_) => api::builder_draft(&meet.get_value()).await,
                 DraftKey::SignedOut => Ok(None),
             }
         },
@@ -389,35 +390,33 @@ fn Editor(opened: Opened, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView 
     } = opened;
     let meet = StoredValue::new(defaults.meet.clone());
     let meet_name = defaults.meet.clone();
-    let form = RwSignal::new(form_of(&defaults.options.days, &start.options));
+    let form = RwSignal::new(form_of(&defaults.options.days, &start.work.options));
     let meet_defaults = StoredValue::new(defaults.options);
     let sport80_link = defaults.sport80_link;
-    let applied = RwSignal::new(start.built.then(|| start.options.clone()));
-    let edits = RwSignal::new(start.edits);
-    let basis = RwSignal::new(start.basis);
-    let on_published =
-        Memo::new(move |_| basis.with(|basis| basis.base == ScheduleBase::Published));
+    let state = RwSignal::new(EditorState::opened(start));
+    let work = Memo::new(move |_| state.with(|state| state.work().cloned()));
+    let on_published = Memo::new(move |_| {
+        work.with(|work| {
+            work.as_ref()
+                .is_some_and(|work| work.basis.base == ScheduleBase::Published)
+        })
+    });
     let checks = RwSignal::new(0_u64);
     let form_error = RwSignal::new(None::<String>);
     let edit_error = RwSignal::new(None::<String>);
     let pending_rebuild = RwSignal::new(None::<BuilderOptions>);
-    let replaced = RwSignal::new(None::<(BuilderOptions, Vec<BuilderEdit>, Basis)>);
 
     Effect::new(move |previous: Option<()>| {
-        let options = applied.get();
-        let changes = edits.get();
-        let basis = basis.get();
-        let rebuilding = replaced.with(Option::is_some);
+        let work = work.get();
+        let rebuilding = state.with(EditorState::is_rebuilding);
         if previous.is_none() || rebuilding {
             return;
         }
-        if let Some(options) = options {
+        if let Some(work) = work {
             write_local_work(
                 &meet.get_value(),
                 &LocalWork {
-                    options,
-                    edits: changes,
-                    basis,
+                    work,
                     saved_at: now_ms(),
                 },
             );
@@ -425,25 +424,9 @@ fn Editor(opened: Opened, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView 
     });
 
     let preview = Load::new(
-        move || {
-            applied.get().map(|options| {
-                (
-                    meet.get_value(),
-                    options,
-                    edits.get(),
-                    basis.get(),
-                    checks.get(),
-                )
-            })
-        },
-        |(meet, options, edits, basis, _): (
-            String,
-            BuilderOptions,
-            Vec<BuilderEdit>,
-            Basis,
-            u64,
-        )| async move {
-            api::builder_preview::<BuiltSchedule>(&meet, &options, &edits, basis.base).await
+        move || work.get().map(|work| (work, checks.get())),
+        move |(work, _): (Work, u64)| async move {
+            api::builder_preview(&meet.get_value(), &work).await
         },
     );
     let last_board = RwSignal::new(None::<BuiltSchedule>);
@@ -458,33 +441,20 @@ fn Editor(opened: Opened, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView 
     let apply = move |options: BuilderOptions| {
         pending_rebuild.set(None);
         edit_error.set(None);
-        if replaced.with_untracked(Option::is_none)
-            && let Some(previous) = applied.get_untracked()
-        {
-            replaced.set(Some((
-                previous,
-                edits.get_untracked(),
-                basis.get_untracked(),
-            )));
-        }
-        edits.set(Vec::new());
-        basis.update(|basis| basis.base = ScheduleBase::Entries);
-        applied.set(Some(options));
+        state.update(|state| state.apply(options));
     };
     Effect::new(move |_| {
-        preview.with(|state| match state {
+        preview.with(|answer| match answer {
             LoadState::Ready(_) => {
-                if replaced.with_untracked(Option::is_some) {
-                    replaced.set(None);
+                if state.with_untracked(EditorState::is_rebuilding) {
+                    state.update(EditorState::built);
                 }
             }
             LoadState::Failed(message) => {
-                if let Some((options, kept, kept_basis)) = replaced.get_untracked() {
-                    replaced.set(None);
-                    form_error.set(Some(unbuilt_message(kept.len(), message)));
-                    edits.set(kept);
-                    basis.set(kept_basis);
-                    applied.set(Some(options));
+                if state.with_untracked(EditorState::is_rebuilding)
+                    && let Some(kept) = state.try_update(EditorState::restore).flatten()
+                {
+                    form_error.set(Some(unbuilt_message(kept, message)));
                 }
             }
             LoadState::Idle | LoadState::Loading => {}
@@ -507,21 +477,24 @@ fn Editor(opened: Opened, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView 
             pending_rebuild.set(Some(options));
             return;
         }
-        if applied.with_untracked(|applied| applied.as_ref() == Some(&options)) {
+        let (unchanged, edited) = work.with_untracked(|work| {
+            work.as_ref().map_or((false, false), |work| {
+                (work.options == options, !work.edits.is_empty())
+            })
+        });
+        if unchanged {
             pending_rebuild.set(None);
             preview.retry_failed();
-            return;
-        }
-        if applied.with_untracked(Option::is_none) || edits.with_untracked(Vec::is_empty) {
-            apply(options);
-        } else {
+        } else if edited {
             pending_rebuild.set(Some(options));
+        } else {
+            apply(options);
         }
     };
     let build_label = Signal::derive(move || {
         if on_published.get() {
             "Rebuild From Scratch"
-        } else if applied.with(Option::is_none) {
+        } else if work.with(Option::is_none) {
             "Build Schedule"
         } else {
             "Build Again"
@@ -531,15 +504,17 @@ fn Editor(opened: Opened, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView 
         if publishing.get_untracked() {
             return false;
         }
-        if edits.with_untracked(Vec::len) >= MAX_BUILDER_EDITS {
-            edit_error.set(Some(format!(
-                "A schedule holds at most {MAX_BUILDER_EDITS} edits. Build again to start over."
-            )));
-            return false;
+        match state.try_update(|state| state.add_edit(edit)) {
+            Some(Ok(())) => {
+                edit_error.set(None);
+                true
+            }
+            Some(Err(message)) => {
+                edit_error.set(Some(message));
+                false
+            }
+            None => false,
         }
-        edit_error.set(None);
-        edits.update(|edits| edits.push(edit));
-        true
     });
     let actions = BoardActions {
         open_menu,
@@ -572,7 +547,9 @@ fn Editor(opened: Opened, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView 
             pending_rebuild
                 .get()
                 .map(|options| {
-                    let count = edits.with_untracked(Vec::len);
+                    let count = work.with_untracked(|work| {
+                        work.as_ref().map_or(0, |work| work.edits.len())
+                    });
                     let published = on_published.get_untracked();
                     let options = StoredValue::new(options);
                     view! {
@@ -628,10 +605,11 @@ fn Editor(opened: Opened, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView 
                     sport80_panel(
                         last_board,
                         Signal::derive(move || {
-                            applied
-                                .with(|applied| {
-                                    applied.as_ref().map(|o| o.platforms.clone()).unwrap_or_default()
-                                })
+                            work.with(|work| {
+                                work.as_ref()
+                                    .map(|work| work.options.platforms.clone())
+                                    .unwrap_or_default()
+                            })
                         }),
                         sport80_link.clone(),
                         checks,
@@ -640,7 +618,7 @@ fn Editor(opened: Opened, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView 
                     )
                 })
         }}
-        <Show when=move || applied.with(Option::is_some)>
+        <Show when=move || work.with(Option::is_some)>
             <section class="builder-sessions" aria-labelledby="builder-sessions-heading">
                 <div class="builder-sessions-head">
                     <h2 id="builder-sessions-heading">"Sessions"</h2>
@@ -661,12 +639,12 @@ fn Editor(opened: Opened, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView 
                         }}
                     </p>
                 </div>
-                <Toolbar meet applied edits basis publishing open_menu />
+                <Toolbar meet work undo=Callback::new(move |()| state.update(EditorState::undo)) publishing open_menu />
                 {move || alert_line(edit_error.get(), "access-inline-error no-print")}
                 {move || {
-                    let options = applied
+                    let options = work
                         .get_untracked()
-                        .unwrap_or_else(|| meet_defaults.get_value());
+                        .map_or_else(|| meet_defaults.get_value(), |work| work.options);
                     preview
                         .with(|state| match state {
                             LoadState::Loading => {
@@ -705,7 +683,14 @@ fn Editor(opened: Opened, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView 
                         })
                 }}
             </section>
-            <PublishPanel meet=meet.get_value() applied edits basis publishing />
+            <PublishPanel
+                meet=meet.get_value()
+                work
+                on_published=Callback::new(move |work| {
+                    state.try_update(|state| state.published(work));
+                })
+                publishing
+            />
         </Show>
         {move || {
             matches!(auth.state.get(), AuthState::SignedOut)
@@ -746,7 +731,7 @@ fn Warnings(schedule: BuiltSchedule) -> impl IntoView {
 enum DraftSave {
     Idle,
     Saving,
-    Saved(BuilderOptions, Vec<BuilderEdit>, Basis),
+    Saved(Work),
 }
 
 const EXPORT_BUTTON_ID: &str = "builder-export";
@@ -788,9 +773,8 @@ fn preparing_label(format: ExportFormat) -> &'static str {
 #[component]
 fn Toolbar(
     meet: StoredValue<String>,
-    applied: RwSignal<Option<BuilderOptions>>,
-    edits: RwSignal<Vec<BuilderEdit>>,
-    basis: RwSignal<Basis>,
+    work: Memo<Option<Work>>,
+    undo: Callback<()>,
     publishing: RwSignal<bool>,
     open_menu: RwSignal<Option<MenuId>>,
 ) -> impl IntoView {
@@ -798,58 +782,45 @@ fn Toolbar(
     let exporting = RwSignal::new(None::<ExportFormat>);
     let problem = RwSignal::new(None::<String>);
     let draft = RwSignal::new(DraftSave::Idle);
-    let download =
-        move |format: ExportFormat| {
-            let Some(options) = applied.get_untracked() else {
-                return;
-            };
-            if exporting.with_untracked(Option::is_some) {
-                return;
-            }
-            let changes = edits.get_untracked();
-            let base = basis.with_untracked(|basis| basis.base);
-            problem.set(None);
-            exporting.set(Some(format));
-            spawn_local(async move {
-                let saved =
-                    match api::builder_export(&meet.get_value(), &options, &changes, base, format)
-                        .await
-                    {
-                        Ok(file) => save_download(&file),
-                        Err(error) => Err(error.to_string()),
-                    };
-                if let Err(message) = saved {
-                    problem.try_set(Some(message));
-                }
-                exporting.try_set(None);
-            });
+    let download = move |format: ExportFormat| {
+        let Some(work) = work.get_untracked() else {
+            return;
         };
+        if exporting.with_untracked(Option::is_some) {
+            return;
+        }
+        problem.set(None);
+        exporting.set(Some(format));
+        spawn_local(async move {
+            let saved = match api::builder_export(&meet.get_value(), &work, format).await {
+                Ok(file) => save_download(&file),
+                Err(error) => Err(error.to_string()),
+            };
+            if let Err(message) = saved {
+                problem.try_set(Some(message));
+            }
+            exporting.try_set(None);
+        });
+    };
     let is_saved = Memo::new(move |_| {
         draft.with(|draft| match draft {
-            DraftSave::Saved(options, saved_edits, saved_basis) => {
-                applied.with(|applied| applied.as_ref() == Some(options))
-                    && edits.with(|edits| edits == saved_edits)
-                    && basis.with(|basis| basis == saved_basis)
-            }
+            DraftSave::Saved(saved) => work.with(|work| work.as_ref() == Some(saved)),
             DraftSave::Idle | DraftSave::Saving => false,
         })
     });
     let save_draft = move || {
-        let Some(options) = applied.get_untracked() else {
+        let Some(work) = work.get_untracked() else {
             return;
         };
         if draft.with_untracked(|draft| *draft == DraftSave::Saving) {
             return;
         }
-        let changes = edits.get_untracked();
-        let kept_basis = basis.get_untracked();
         problem.set(None);
         draft.set(DraftSave::Saving);
         spawn_local(async move {
-            match api::save_builder_draft(&meet.get_value(), &options, &changes, &kept_basis).await
-            {
+            match api::save_builder_draft(&meet.get_value(), &work).await {
                 Ok(()) => {
-                    draft.try_set(DraftSave::Saved(options, changes, kept_basis));
+                    draft.try_set(DraftSave::Saved(work));
                 }
                 Err(error) => {
                     problem.try_set(Some(error.to_string()));
@@ -864,13 +835,11 @@ fn Toolbar(
                 id=UNDO_BUTTON_ID
                 class="builder-button-quiet"
                 type="button"
-                disabled=move || publishing.get() || edits.with(Vec::is_empty)
-                on:click=move |_| {
-                    edits
-                        .update(|edits| {
-                            edits.pop();
-                        })
+                disabled=move || {
+                    publishing.get()
+                        || work.with(|work| work.as_ref().is_none_or(|work| work.edits.is_empty()))
                 }
+                on:click=move |_| undo.run(())
             >
                 "Undo"
             </button>

@@ -1,6 +1,5 @@
 use super::board::alert_line;
 use super::browser::{local_date, remove_local_work};
-use super::models::DraftSummary;
 use crate::auth::{AuthContext, AuthState};
 use crate::shared::loading::{Load, select_response};
 use crate::utils::api;
@@ -28,7 +27,7 @@ fn DraftList(user: String) -> impl IntoView {
     let refreshes = RwSignal::new(0_u64);
     let drafts = Load::new(
         move || Some((user.clone(), refreshes.get())),
-        |_: (String, u64)| api::builder_drafts::<Vec<DraftSummary>>(),
+        |_: (String, u64)| api::builder_drafts(),
     );
     let deleting = RwSignal::new(None::<String>);
     let error = RwSignal::new(None::<String>);

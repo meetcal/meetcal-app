@@ -119,6 +119,14 @@ pub(crate) struct Basis {
     pub base_version: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Work {
+    pub options: BuilderOptions,
+    pub edits: Vec<BuilderEdit>,
+    #[serde(default)]
+    pub basis: Basis,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum ExportFormat {
@@ -200,14 +208,32 @@ struct ScheduleArgs<'a> {
     base: ScheduleBase,
 }
 
+impl<'a> ScheduleArgs<'a> {
+    fn new(meet: &'a str, work: &'a Work) -> Self {
+        Self {
+            meet,
+            options: &work.options,
+            edits: &work.edits,
+            base: work.basis.base,
+        }
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DraftArgs<'a> {
-    meet: &'a str,
-    options: &'a BuilderOptions,
-    edits: &'a [BuilderEdit],
-    base: ScheduleBase,
+    #[serde(flatten)]
+    schedule: ScheduleArgs<'a>,
     base_version: Option<&'a str>,
+}
+
+impl<'a> DraftArgs<'a> {
+    fn new(meet: &'a str, work: &'a Work) -> Self {
+        Self {
+            schedule: ScheduleArgs::new(meet, work),
+            base_version: work.basis.base_version.as_deref(),
+        }
+    }
 }
 
 async fn public_call<T: DeserializeOwned>(
@@ -249,7 +275,7 @@ pub(crate) async fn search_builder_meets(query: &str) -> Result<MeetMatches> {
     .await
 }
 
-pub(crate) async fn builder_defaults<T: DeserializeOwned>(meet: &str) -> Result<T> {
+pub(crate) async fn builder_defaults(meet: &str) -> Result<Defaults> {
     public_call(
         Endpoint::Query,
         BUILDER_DEFAULTS,
@@ -259,21 +285,11 @@ pub(crate) async fn builder_defaults<T: DeserializeOwned>(meet: &str) -> Result<
     .await
 }
 
-pub(crate) async fn builder_preview<T: DeserializeOwned>(
-    meet: &str,
-    options: &BuilderOptions,
-    edits: &[BuilderEdit],
-    base: ScheduleBase,
-) -> Result<T> {
+pub(crate) async fn builder_preview(meet: &str, work: &Work) -> Result<BuiltSchedule> {
     public_call(
         Endpoint::Query,
         BUILDER_PREVIEW,
-        ScheduleArgs {
-            meet,
-            options,
-            edits,
-            base,
-        },
+        ScheduleArgs::new(meet, work),
         REQUEST_TIMEOUT,
     )
     .await
@@ -281,28 +297,21 @@ pub(crate) async fn builder_preview<T: DeserializeOwned>(
 
 #[derive(Serialize)]
 struct ExportArgs<'a> {
-    meet: &'a str,
-    options: &'a BuilderOptions,
-    edits: &'a [BuilderEdit],
-    base: ScheduleBase,
+    #[serde(flatten)]
+    schedule: ScheduleArgs<'a>,
     format: ExportFormat,
 }
 
 pub(crate) async fn builder_export(
     meet: &str,
-    options: &BuilderOptions,
-    edits: &[BuilderEdit],
-    base: ScheduleBase,
+    work: &Work,
     format: ExportFormat,
 ) -> Result<ExportFile> {
     public_call(
         Endpoint::Query,
         BUILDER_EXPORT,
         ExportArgs {
-            meet,
-            options,
-            edits,
-            base,
+            schedule: ScheduleArgs::new(meet, work),
             format,
         },
         REQUEST_TIMEOUT,
@@ -310,32 +319,17 @@ pub(crate) async fn builder_export(
     .await
 }
 
-pub(crate) async fn builder_drafts<T: DeserializeOwned>() -> Result<T> {
+pub(crate) async fn builder_drafts() -> Result<Vec<DraftSummary>> {
     Ok(signed_in_call(Endpoint::Query, BUILDER_DRAFTS, NoArgs {}).await??)
 }
 
-pub(crate) async fn builder_draft<T: DeserializeOwned>(meet: &str) -> Result<T> {
+pub(crate) async fn builder_draft(meet: &str) -> Result<Option<SavedDraft>> {
     Ok(signed_in_call(Endpoint::Query, BUILDER_DRAFT, MeetArgs { meet }).await??)
 }
 
-pub(crate) async fn save_builder_draft(
-    meet: &str,
-    options: &BuilderOptions,
-    edits: &[BuilderEdit],
-    basis: &Basis,
-) -> Result<()> {
-    signed_in_call::<Value>(
-        Endpoint::Mutation,
-        BUILDER_SAVE_DRAFT,
-        DraftArgs {
-            meet,
-            options,
-            edits,
-            base: basis.base,
-            base_version: basis.base_version.as_deref(),
-        },
-    )
-    .await??;
+pub(crate) async fn save_builder_draft(meet: &str, work: &Work) -> Result<()> {
+    let args = DraftArgs::new(meet, work);
+    signed_in_call::<Value>(Endpoint::Mutation, BUILDER_SAVE_DRAFT, args).await??;
     Ok(())
 }
 
@@ -347,38 +341,26 @@ pub(crate) async fn delete_builder_draft(meet: &str) -> Result<()> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PublishArgs<'a> {
-    meet: &'a str,
-    options: &'a BuilderOptions,
-    edits: &'a [BuilderEdit],
-    base: ScheduleBase,
-    base_version: Option<&'a str>,
+    #[serde(flatten)]
+    draft: DraftArgs<'a>,
     contact_email: Option<&'a str>,
 }
 
 pub(crate) async fn publish_schedule(
     meet: &str,
-    options: &BuilderOptions,
-    edits: &[BuilderEdit],
-    basis: &Basis,
+    work: &Work,
     contact_email: Option<&str>,
 ) -> Result<PublishOutcome> {
-    signed_in_call(
-        Endpoint::Mutation,
-        SCHEDULE_PUBLISH,
-        PublishArgs {
-            meet,
-            options,
-            edits,
-            base: basis.base,
-            base_version: basis.base_version.as_deref(),
-            contact_email,
-        },
-    )
-    .await?
-    .map_err(over_the_daily_limit)
+    let args = PublishArgs {
+        draft: DraftArgs::new(meet, work),
+        contact_email,
+    };
+    signed_in_call(Endpoint::Mutation, SCHEDULE_PUBLISH, args)
+        .await?
+        .map_err(over_the_daily_limit)
 }
 
-pub(crate) async fn schedule_publications<T: DeserializeOwned>(meet: &str) -> Result<T> {
+pub(crate) async fn schedule_publications(meet: &str) -> Result<Publications> {
     Ok(signed_in_call(Endpoint::Query, SCHEDULE_PUBLICATIONS, MeetArgs { meet }).await??)
 }
 
@@ -433,5 +415,61 @@ impl ExportFile {
             ExportEncoding::Base64 => decode_base64(&self.content)
                 .ok_or_else(|| user_error(BUILDER_EXPORT, UNREADABLE_MESSAGE, "bad base64")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_call_sends_only_the_parts_of_the_work_convex_takes() {
+        let work = Work {
+            options: BuilderOptions {
+                days: Vec::new(),
+                session_minutes: 120,
+                break_minutes: 0,
+                max_athletes_per_platform: 15,
+                max_sessions_per_day: None,
+                platforms: vec!["Red".to_owned()],
+                grouping: Grouping::WeightClass,
+                separate_age_groups: true,
+                order: SessionOrder::WomenThenMen,
+            },
+            edits: vec![BuilderEdit::SwapSessions {
+                session: 1,
+                with_session: 2,
+            }],
+            basis: Basis {
+                base: ScheduleBase::Published,
+                base_version: Some("p2".to_owned()),
+            },
+        };
+        let options = serde_json::to_value(&work.options).unwrap();
+        let edits = json!([{ "kind": "swapSessions", "session": 1, "withSession": 2 }]);
+        assert_eq!(
+            serde_json::to_value(ScheduleArgs::new("Turkey Cup", &work)).unwrap(),
+            json!({ "meet": "Turkey Cup", "options": options, "edits": edits, "base": "published" })
+        );
+        assert_eq!(
+            serde_json::to_value(ExportArgs {
+                schedule: ScheduleArgs::new("Turkey Cup", &work),
+                format: ExportFormat::Csv,
+            })
+            .unwrap(),
+            json!({ "meet": "Turkey Cup", "options": options, "edits": edits, "base": "published", "format": "csv" })
+        );
+        assert_eq!(
+            serde_json::to_value(DraftArgs::new("Turkey Cup", &work)).unwrap(),
+            json!({ "meet": "Turkey Cup", "options": options, "edits": edits, "base": "published", "baseVersion": "p2" })
+        );
+        assert_eq!(
+            serde_json::to_value(PublishArgs {
+                draft: DraftArgs::new("Turkey Cup", &work),
+                contact_email: None,
+            })
+            .unwrap(),
+            json!({ "meet": "Turkey Cup", "options": options, "edits": edits, "base": "published", "baseVersion": "p2", "contactEmail": null })
+        );
     }
 }

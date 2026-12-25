@@ -6,6 +6,7 @@ mod meet_submissions;
 mod pass;
 #[cfg(test)]
 mod properties;
+mod schedule_answers;
 mod schedule_builder;
 #[cfg(test)]
 mod tests;
@@ -20,6 +21,7 @@ pub(crate) use kept_answers::*;
 pub(crate) use meet_submissions::*;
 pub use pass::forget_kept_for_user;
 pub(crate) use pass::*;
+pub(crate) use schedule_answers::*;
 pub(crate) use schedule_builder::*;
 pub(crate) use transport::*;
 #[cfg(test)]
