@@ -37,6 +37,26 @@ jobs:
       - name: Doc references
         run: bun scripts/check/doc-refs.ts
 
+  changes:
+    name: Site changes
+    runs-on: ubuntu-latest
+    outputs:
+      site: ${{ steps.detect.outputs.site }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Detect whether the pull request can change the built site or its browser tests
+        id: detect
+        working-directory: .
+        run: |
+          site=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- web .github/workflows/web.yml; then
+            site=false
+          fi
+          echo "site=$site" | tee -a "$GITHUB_OUTPUT"
+
   quality:
     name: Rust quality
     runs-on: ubuntu-latest
@@ -70,9 +90,13 @@ jobs:
 
   build:
     name: Production build
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.site != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          sparse-checkout: web
 
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -160,6 +184,8 @@ jobs:
             select: --project=mobile-webkit --shard=2/2
     steps:
       - uses: actions/checkout@v7
+        with:
+          sparse-checkout: web
 
       - uses: actions/setup-node@v7
         with:
