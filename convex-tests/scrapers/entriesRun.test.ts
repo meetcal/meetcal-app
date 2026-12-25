@@ -46,6 +46,12 @@ function deployment(afterStoring: (meet: string) => void = () => {}) {
   return { stored, listed, failedSources, failureText, unreached, dryRun };
 }
 
+function holdLists() {
+  let arrive: (page: unknown) => void = () => {};
+  jest.mocked(fetchJson).mockImplementation(async (url: string) => (url.includes('?') ? new Promise((resolve) => (arrive = resolve)) : { title: `${meetOf(url)} - Members` }));
+  return (page: unknown) => arrive(page);
+}
+
 beforeEach(() => {
   jest.useFakeTimers({ now: Date.UTC(2026, 10, 11, 7, 25) });
   jest.spyOn(console, 'error').mockImplementation(() => {});
@@ -96,8 +102,7 @@ describe("the entries run's time budget (#574)", () => {
   });
 
   it('stores nothing for a target whose list arrives after the run gave up on it', async () => {
-    let listArrives: (page: unknown) => void = () => {};
-    jest.mocked(fetchJson).mockImplementation(async (url: string) => (url.includes('?') ? new Promise((resolve) => (listArrives = resolve)) : { title: `${meetOf(url)} - Members` }));
+    const listArrives = holdLists();
     const { stored, failureText } = deployment();
     const failure = failureText();
     await jest.advanceTimersByTimeAsync(HARD_STOP_MS);
@@ -105,6 +110,17 @@ describe("the entries run's time budget (#574)", () => {
     listArrives({ total: 1, data: [entrant] });
     await jest.advanceTimersByTimeAsync(0);
     expect(stored).toEqual([]);
+  });
+
+  it('asks Sport80 for no more pages of a list it gave up on', async () => {
+    const listArrives = holdLists();
+    const failure = deployment().failureText();
+    await jest.advanceTimersByTimeAsync(HARD_STOP_MS);
+    expect(await failure).toContain(`Meet A: ${OUT_OF_TIME}`);
+    const asked = jest.mocked(fetchJson).mock.calls.length;
+    listArrives({ total: 2, data: [entrant] });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(jest.mocked(fetchJson).mock.calls).toHaveLength(asked);
   });
 
   it('stops waiting for a target still reading at the hard stop, so the run ends and names it', async () => {
