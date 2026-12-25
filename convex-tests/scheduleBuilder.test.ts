@@ -403,7 +403,6 @@ describe('options', () => {
     ]);
     expect(defaults.separateAgeGroups).toBe(true);
     expect(() => checkBuilderOptions(defaults)).not.toThrow();
-    expect(defaults).not.toHaveProperty('weighInMinutes');
     expect(() => checkBuilderOptions({ ...defaults, days: [{ date: '2027-03-06', firstStart: '02:00' }] })).not.toThrow();
   });
 

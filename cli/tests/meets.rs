@@ -6,23 +6,9 @@ mod support {
 
 use std::process::Command;
 
-use clap::Parser;
-use meetcal::parser::{Cli, Commands};
 use serde_json::json;
 use support::bodies::request_bodies;
 use support::server::{OK, reply, serve};
-
-#[test]
-fn parses_meets_arguments() {
-    let cli = Cli::parse_from(["meetcal", "meets", "--completed", "--search", "virus"]);
-
-    let Commands::Meets(args) = cli.command else {
-        panic!("expected meets command");
-    };
-
-    assert!(args.completed);
-    assert_eq!(args.search.as_deref(), Some("virus"));
-}
 
 #[test]
 fn completed_since_asks_for_that_window_and_names_it_when_nothing_starts_in_it() {

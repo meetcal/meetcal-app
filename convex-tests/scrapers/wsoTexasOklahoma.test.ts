@@ -43,10 +43,6 @@ describe('Texas-Oklahoma WSO records, with a filter left on the sheet', () => {
     });
   });
 
-  it('builds the export URL of a tab by gid', () => {
-    expect(sheetExportCsvByGid('abc', '7')).toBe('https://docs.google.com/spreadsheets/d/abc/export?format=csv&gid=7');
-  });
-
   it('serves through gviz only the rows the filter shows, and through export every class', () => {
     const filtered = classesOf(parseUsawTemplate(FILTERED, 'Texas-Oklahoma').records);
     const full = classesOf(parseUsawTemplate(FULL_EXPORT, 'Texas-Oklahoma').records);

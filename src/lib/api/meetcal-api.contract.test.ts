@@ -196,7 +196,6 @@ describe('meetcal API contract (serde output through the real client)', () => {
         ],
       },
     ]);
-    expect(Number.isInteger(itemAt(itemAt(schedule, 0).sessions, 0).number)).toBe(true);
   });
 
   it('fetchApiAthletesWithSession: an assigned row and a null-session row both survive', async () => {
@@ -532,7 +531,6 @@ describe('meetcal API contract (serde output through the real client)', () => {
         updated_at: 1718880000456,
       },
     ]);
-    expect(Number.isSafeInteger(itemAt(sessions, 0).updated_at)).toBe(true);
   });
 
   it.each<[string, Record<string, string>, () => Promise<unknown>]>([

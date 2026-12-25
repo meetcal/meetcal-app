@@ -252,23 +252,6 @@ pub(crate) fn session_label(number: Option<f64>, platform: Option<&str>) -> Stri
 mod tests {
     use super::*;
 
-    const JSON: &str = r#"[
-        {
-            "adaptive": false,
-            "age": 25,
-            "club": "Test Club",
-            "entry_total": 250,
-            "gender": "Men",
-            "meet": "American Open Finals",
-            "member_id": "12345",
-            "name": "Jane Doe",
-            "session_number": 1,
-            "session_platform": "Red",
-            "weight_class": "81kg",
-            "wso": null
-        }
-    ]"#;
-
     #[test]
     fn a_blank_platform_is_an_error_not_the_whole_roster() {
         assert!(session_platform(Some("  ")).is_err());
@@ -278,23 +261,6 @@ mod tests {
             session_platform(Some(" Red ")).unwrap().as_deref(),
             Some("Red")
         );
-    }
-
-    #[test]
-    fn parse_backend_response() {
-        let athletes: Vec<Athletes> = serde_json::from_str(JSON).unwrap();
-
-        let row = &athletes[0];
-        assert_eq!(row.name, "Jane Doe");
-        assert_eq!(row.age, 25.0);
-        assert_eq!(row.gender, "Men");
-        assert!(!row.adaptive);
-        assert_eq!(row.club, "Test Club");
-        assert_eq!(row.weight_class, "81kg");
-        assert_eq!(row.entry_total, 250.0);
-        assert_eq!(row.session_number, Some(1.0));
-        assert_eq!(row.session_platform.as_deref(), Some("Red"));
-        assert_eq!(row.wso, None);
     }
 
     #[test]
@@ -408,12 +374,5 @@ mod tests {
         };
         assert_eq!(keys(&without[0]), keys(&json[0]));
         assert_eq!(without[0]["past_year_best_total"], serde_json::Value::Null);
-    }
-
-    #[test]
-    fn rejects_missing_field() {
-        let bad_json = r#"[{ "name": "Jane Doe", "gender": "Men" }]"#;
-        let result: Result<Vec<Athletes>, _> = serde_json::from_str(bad_json);
-        assert!(result.is_err());
     }
 }

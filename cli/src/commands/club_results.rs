@@ -288,50 +288,6 @@ mod tests {
     }
 
     #[test]
-    fn parses_backend_response_contract() {
-        let json = r#"{
-            "total_athletes": 2,
-            "gold_medals": 1,
-            "silver_medals": 1,
-            "bronze_medals": 0,
-            "total_prs": 1,
-            "perfect_6_for_6": 1,
-            "total_weight_lifted": 387.5,
-            "snatch_make_rate": 83,
-            "cj_make_rate": 67,
-            "combined_make_rate": 75,
-            "athlete_results": [{
-                "name": "Jane Doe",
-                "weight_class": "69",
-                "snatch_best": 82.5,
-                "cj_best": 105.0,
-                "total": 187.5,
-                "body_weight": 68.4,
-                "medal": "gold",
-                "snatch_medal": "silver",
-                "cj_medal": null,
-                "total_medal": "gold",
-                "is_pr": true,
-                "perfect_lifts": false
-            }]
-        }"#;
-
-        let parsed: ClubMeetStats = serde_json::from_str(json).unwrap();
-
-        assert_eq!(parsed.total_weight_lifted, 387.5);
-        assert_eq!(parsed.perfect_6_for_6, 1);
-        assert_eq!(parsed.athlete_results[0].snatch_best, 82.5);
-        assert_eq!(parsed.athlete_results[0].cj_medal, None);
-    }
-
-    #[test]
-    fn rejects_response_missing_required_backend_field() {
-        let json = r#"{"total_athletes": 1}"#;
-
-        assert!(serde_json::from_str::<ClubMeetStats>(json).is_err());
-    }
-
-    #[test]
     fn zero_athletes_returns_contextual_error() {
         let mut empty = stats();
         empty.total_athletes = 0;

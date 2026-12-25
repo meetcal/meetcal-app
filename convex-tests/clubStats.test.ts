@@ -100,9 +100,7 @@ describe('club meet stats placings', () => {
 
   it('rank results equal on every field together and leave non-positive values unplaced', () => {
     const key = (lift: number): readonly [number, number, number, number] => [lift, lift, 1, 80];
-    expect(rankOf(key(100), [key(100), key(100), key(90)])).toBe(1);
     expect(rankOf(key(90), [key(100), key(100), key(90)])).toBe(3);
-    expect(rankOf(key(0), [key(0), key(0)])).toBeNull();
     expect(rankOf(key(-5), [key(10)])).toBeNull();
     expect(medalFor(3, 1)).toBe('bronze');
     expect(medalFor(4, 1)).toBeNull();

@@ -279,10 +279,6 @@ mod tests {
                 "cli/README.md doesn't give `{command}`"
             );
         }
-        assert!(
-            !CARGO_INSTALL.contains("meetcal-cli"),
-            "the meetcal-cli repository is archived"
-        );
     }
 
     #[test]

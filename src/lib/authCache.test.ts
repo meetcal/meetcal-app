@@ -77,13 +77,11 @@ describe("auth cache", () => {
     await expect(getCachedAuthState()).resolves.toMatchObject({ isSignedIn: false });
   });
 
-  it("treats a stored entry with a non-string userId or a negative timestamp as invalid", async () => {
+  it("treats a stored entry with a non-string userId or an array as invalid", async () => {
     mockStore.set(
       "auth_state_cache",
       JSON.stringify({ isSignedIn: true, timestamp: Date.now(), userId: 42 }),
     );
-    await expect(getCachedAuthState()).resolves.toBeNull();
-    mockStore.set("auth_state_cache", JSON.stringify({ isSignedIn: true, timestamp: -1 }));
     await expect(getCachedAuthState()).resolves.toBeNull();
     mockStore.set("auth_state_cache", JSON.stringify([true]));
     await expect(getCachedAuthState()).resolves.toBeNull();

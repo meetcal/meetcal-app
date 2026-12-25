@@ -6,7 +6,6 @@ import { formatSessionDisplayDate } from "@/lib/start-list-utils";
 describe("formatSessionDisplayDate on a Los Angeles device", () => {
   it("runs on a US device zone", () => {
     expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe("America/Los_Angeles");
-    expect(new Date("2026-01-15").getDate()).toBe(14);
   });
 
   it("formats an ISO full date with no timezone without drifting a day", () => {

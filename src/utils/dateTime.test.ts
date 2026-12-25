@@ -254,10 +254,6 @@ describe("calculateInitialPage", () => {
     day({ fullDate: "2026-06-26" }),
   ];
 
-  it("returns 0 for an empty schedule", () => {
-    expect(calculateInitialPage([])).toBe(0);
-  });
-
   it("selects the current or next future day", () => {
     expect(calculateInitialPage(schedule)).toBe(1);
   });

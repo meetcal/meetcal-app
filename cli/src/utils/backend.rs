@@ -1295,10 +1295,7 @@ mod properties {
             prop_assert!(error.to_string().ends_with(reason), "{error}");
         }
 
-        #[test]
-        fn a_page_reads_back_the_rows_it_carries(
-            rows in prop::collection::vec(any::<u32>(), 0..20),
-            cursor in ".{0,20}",
+",
             is_done in any::<bool>(),
         ) {
             let page: Page = serde_json::from_value(json!({

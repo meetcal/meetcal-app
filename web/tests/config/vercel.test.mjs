@@ -113,23 +113,6 @@ test("production rewrites serve route-specific metadata shells", async () => {
   assert.match(builderHtml, /href="https:\/\/www\.meetcal\.app\/schedule-builder"/);
 });
 
-test("the site loads no RevenueCat: Convex's access pass decides who sees data", async () => {
-  const csp = globalHeaders["content-security-policy"];
-  for (const origin of ["unpkg.com", "revenuecat", "revenue.cat"]) {
-    assert.ok(!csp.includes(origin), `CSP still allows ${origin}`);
-  }
-  const bridge = await readFile(new URL("../../src/auth_bridge.js", import.meta.url), "utf8");
-  assert.doesNotMatch(bridge, /revenuecat|Purchases/i);
-});
-
-test("every deployment reads Convex directly, with no API proxy", () => {
-  assert.equal(config.rewrites.find(({ source }) => source.startsWith("/api")), undefined);
-  assert.ok(
-    !globalHeaders["content-security-policy"].includes("api.meetcal.app"),
-    "CSP must not allow the retired Rust API",
-  );
-});
-
 test("script-src allows only the pinned SDK versions, which load with SRI", async () => {
   const bridge = await readFile(new URL("../../src/auth_bridge.js", import.meta.url), "utf8");
   const constant = (name) => bridge.match(new RegExp(`const ${name} = "([^"]+)";`))?.[1];

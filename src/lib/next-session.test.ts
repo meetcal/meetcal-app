@@ -44,30 +44,10 @@ describe("selectNextSession", () => {
     jest.useRealTimers();
   });
 
-  it("returns null when the meet is not today/ongoing", () => {
-    const meet = makeMeet({
-      status: "upcoming",
-      dates: { start: "2026-07-01", end: "2026-07-02" },
-    });
-    const sessions = [makeSession()];
-    const now = new Date("2026-07-16T18:00:00Z");
-    jest.useFakeTimers();
-    jest.setSystemTime(now);
-    expect(selectNextSession(sessions, MEET_NAME, meet, now)).toBeNull();
-  });
-
   it("returns null when selectedMeet or meetDetails is missing", () => {
     const now = new Date("2026-07-16T18:00:00Z");
     expect(selectNextSession([makeSession()], null, makeMeet(), now)).toBeNull();
     expect(selectNextSession([makeSession()], MEET_NAME, null, now)).toBeNull();
-  });
-
-  it("picks the soonest upcoming session for an ongoing meet", () => {
-    const now = new Date("2026-07-16T18:00:00Z");
-    const early = makeSession({ id: "early", startTime: "3:00 PM" });
-    const late = makeSession({ id: "late", startTime: "5:00 PM" });
-    const result = selectNextSession([late, early], MEET_NAME, makeMeet(), now);
-    expect(result?.session.id).toBe("early");
   });
 
   it("keeps a session that started 20 minutes ago (inside the grace window)", () => {

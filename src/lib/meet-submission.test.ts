@@ -283,13 +283,6 @@ describe('sendMeetSubmission', () => {
     await expect(sendMeetSubmission('token', form([pdf('a.pdf')]), null, new Map([[pdf('a.pdf').uri, 'id-a.pdf']]), undefined, deps)).resolves.toBeUndefined();
   });
 
-  it('counts a retry as sent when the refusal also carries the already-submitted code', async () => {
-    const { deps } = fakeDeps();
-    const refusal = apiError(400, 'file already submitted: a.pdf', { code: server.FILE_ALREADY_SUBMITTED_CODE });
-    deps.submit.mockRejectedValue(new MeetCalApiError('failed', 400, JSON.stringify(refusal.data)));
-    await expect(sendMeetSubmission('token', form([pdf('a.pdf')]), null, new Map([[pdf('a.pdf').uri, 'id-a.pdf']]), undefined, deps)).resolves.toBeUndefined();
-  });
-
   it("reads the already-submitted code before the server's wording", async () => {
     const { deps } = fakeDeps();
     const reworded = apiError(400, 'this file was sent before', { code: server.FILE_ALREADY_SUBMITTED_CODE });

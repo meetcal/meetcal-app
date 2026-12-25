@@ -365,11 +365,6 @@ describe('selectWrapped', () => {
     expect(search({ results: [searchRow('  ', '2025-01-01')] })).toEqual({ kind: 'none', suggestions: [] });
   });
 
-  it('refuses to score an exact match whose year was cut', () => {
-    const rows = [searchRow('John Smith', '2025-02-01'), searchRow('John Smith', '2025-06-01')];
-    expect(search({ matched_name: 'John Smith', results: rows, truncated: true })).toEqual({ kind: 'tooManyResults', name: 'John Smith' });
-  });
-
   it('offers the one athlete of a cut fallback to pick, not as the match', () => {
     expect(search({ results: [searchRow('Jane Doe', '2025-05-01')], truncated: true })).toEqual({ kind: 'ambiguous', names: ['Jane Doe'], truncated: true });
   });

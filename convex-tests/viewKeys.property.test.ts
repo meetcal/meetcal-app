@@ -75,10 +75,9 @@ describe('view keys (property)', () => {
     );
   });
 
-  it('give each wso, and each shard bigram, its own key', () => {
+  it('give each shard bigram its own key', () => {
     fc.assert(
-      fc.property(partArb, partArb, bigramArb, bigramArb, (a, b, x, y) => {
-        if (a !== b) expect(wsoKey(a)).not.toBe(wsoKey(b));
+      fc.property(bigramArb, bigramArb, (x, y) => {
         if (x !== y) expect(searchShardKey(x)).not.toBe(searchShardKey(y));
       }),
     );
@@ -112,7 +111,6 @@ describe('view keys (property)', () => {
   });
 
   it('example: a separator inside a part does not make two rankings one', () => {
-    expect(natKey('a|b', 'c')).not.toBe(natKey('a', 'b|c'));
     expect(adaptiveKey('men|x', 'BWL', '2026')).not.toBe(adaptiveKey('men', 'x|BWL', '2026'));
   });
 

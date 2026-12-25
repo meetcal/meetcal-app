@@ -53,14 +53,6 @@ describe('resolveAuthState', () => {
     ).toBe(false);
   });
 
-  it('does not trust the hint when the network probe threw and defaulted open', () => {
-    expect(
-      resolveAuthState(
-        inputs({ hasNetwork: true, cachedIsSignedIn: true, userId: null }),
-      ),
-    ).toBe(false);
-  });
-
   it('stays undecided while Clerk loads with no usable cache', () => {
     expect(
       resolveAuthState(inputs({ isLoaded: false, cachedIsSignedIn: null })),

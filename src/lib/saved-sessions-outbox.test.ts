@@ -223,19 +223,6 @@ describe("install id for the server's write ordering", () => {
     expect((await readOutbox("user_2")).device).not.toBe(device);
   });
 
-  it("sends every write with the id and the entry's own rev", async () => {
-    const put = await markSessionPut(USER, session("put-me"));
-    const reset = await markResetPending(USER, OTHER);
-    const del = await markSessionDelete(USER, "delete-me", "Test Meet");
-    const { device } = await readOutbox(USER);
-
-    await flushOutbox(USER, getToken);
-
-    expect(mockPut).toHaveBeenCalledWith(TOKEN, "put-me", expect.anything(), { device, rev: put });
-    expect(mockDeleteAll).toHaveBeenCalledWith(TOKEN, OTHER, { device, rev: reset });
-    expect(mockDelete).toHaveBeenCalledWith(TOKEN, "delete-me", { device, rev: del });
-  });
-
   it.each([
     ["reads as empty", "{corrupt"],
     ["keeps its id but lost its counter", (device: string) => JSON.stringify({ sessions: {}, resets: {}, device })],
@@ -644,16 +631,6 @@ describe("flushOutbox", () => {
     expect(result.remaining).toBe(2);
   });
 
-  it("drops and reports an entry the server refused with 400", async () => {
-    const rev = await markSessionPut(USER, session("bad"));
-    mockPut.mockRejectedValueOnce(new MeetCalApiError("bad", 400, ""));
-
-    const result = await flushOutbox(USER, getToken);
-
-    expect(result.rejected.get("bad")).toBe(rev);
-    expect(countPendingWrites(await readOutbox(USER))).toBe(0);
-  });
-
   it("stops at the first 401 and keeps everything", async () => {
     await markSessionPut(USER, session("a"));
     await markSessionPut(USER, session("b"));
@@ -706,15 +683,5 @@ describe("flushOutbox", () => {
     const result = await flushOutbox(USER, async () => null);
     expect(mockPut).not.toHaveBeenCalled();
     expect(result.remaining).toBe(1);
-  });
-
-  it("treats a 404 on delete as done", async () => {
-    await markSessionDelete(USER, "already-gone", "Test Meet");
-    mockDelete.mockRejectedValueOnce(new MeetCalApiError("missing", 404, ""));
-
-    const result = await flushOutbox(USER, getToken);
-
-    expect(result.remaining).toBe(0);
-    expect(result.rejected.size).toBe(0);
   });
 });

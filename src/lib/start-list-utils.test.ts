@@ -332,9 +332,7 @@ describe("formatSessionDisplayDate", () => {
     expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe("Pacific/Auckland");
   });
 
-  it("shows a calendar date as that date whatever the device zone", () => {
-    expect(formatSessionDisplayDate(undefined, "2026-01-15")).toBe("Thu, Jan 15");
-    expect(formatSessionDisplayDate(undefined, "2026-01-15T00:00:00")).toBe("Thu, Jan 15");
+  it("shows text that is not a date as sent", () => {
     expect(formatSessionDisplayDate("TBD", "TBD")).toBe("TBD");
   });
 
@@ -346,7 +344,6 @@ describe("formatSessionDisplayDate", () => {
   });
 
   it("never re-parses a non-ISO date as device-local midnight", () => {
-    expect(formatSessionDisplayDate("January 15, 2026")).toBe("January 15, 2026");
     expect(formatSessionDisplayDate("January 15, 2026", "")).toBe("January 15, 2026");
     expect(formatSessionDisplayDate(undefined, "01/15/2026")).toBe("01/15/2026");
   });

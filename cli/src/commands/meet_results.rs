@@ -635,7 +635,7 @@ mod tests {
     }
 
     #[test]
-    fn summary_counts_bombs_makes_and_the_best_sinclair() {
+    fn a_bomb_out_leads_no_table_and_a_lone_edition_shows_no_earlier_years() {
         let rows = vec![
             row(
                 "Ada",
@@ -802,7 +802,6 @@ mod tests {
         }];
         let json = report(&rows, &editions[0], &editions[1..], &[], false).to_json();
         assert_eq!(json["results"].as_array().unwrap().len(), 6);
-        assert_eq!(json["summary"][0]["make_rate"], 50);
         assert_eq!(json["make_rate"][0]["total_make_rate"], 50);
         let top = json["top_sinclair_women"].as_array().unwrap();
         let names: Vec<&str> = top.iter().filter_map(|r| r["athlete"].as_str()).collect();

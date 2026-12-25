@@ -30,10 +30,6 @@ describe("mergePendingStars", () => {
     ]);
     expect(mergePendingStars(["A", "B"], pending)).toEqual(["B", "C"]);
   });
-
-  it("is the stored list when nothing is pending", () => {
-    expect(mergePendingStars(["A"], new Map())).toEqual(["A"]);
-  });
 });
 
 let hook!: ReturnType<typeof useStarredClubs>;

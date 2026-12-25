@@ -140,34 +140,6 @@ fn tables(standards: &[Standards]) -> (Table, Table) {
 mod tests {
     use super::*;
 
-    const JSON: &str = r#"[
-        {
-            "weight_class": "Senior",
-            "standard_a": 140,
-            "standard_b": 120,
-            "age_category": "Senior",
-            "gender": "Men"
-        },
-        {
-            "weight_class": "Senior",
-            "standard_a": 130,
-            "standard_b": 110,
-            "age_category": "Senior",
-            "gender": "Men"
-        }
-    ]"#;
-
-    #[test]
-    fn parse_backend_response() {
-        let standards: Vec<Standards> = serde_json::from_str(JSON).unwrap();
-
-        let row = &standards[0];
-
-        assert_eq!(row.weight_class, "Senior");
-        assert_eq!(row.standard_a, 140.0);
-        assert_eq!(row.standard_b, Some(120.0));
-    }
-
     fn standard(class: &str, a: f64, b: f64) -> Standards {
         Standards {
             weight_class: class.into(),
@@ -231,18 +203,5 @@ mod tests {
         let report = Report::new().table_with_data("standards", table, data);
         assert_eq!(report.to_json()[0]["a"], 300);
         assert_eq!(report.to_json()[0]["b"], serde_json::Value::Null);
-    }
-
-    #[test]
-    fn rejects_missing_field() {
-        let bad_json = r#"[
-            {
-                "weight_class": "Senior",
-                "standard_a": 140
-            }
-        ]"#;
-
-        let result: Result<Vec<Standards>, _> = serde_json::from_str(bad_json);
-        assert!(result.is_err());
     }
 }

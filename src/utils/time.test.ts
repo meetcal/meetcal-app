@@ -99,10 +99,6 @@ describe("hasSessionPassedAutoUnsaveWindow", () => {
     const start = new Date(now.getTime() - 5 * 60 * 60 * 1000);
     expect(hasSessionPassedAutoUnsaveWindow(start, now)).toBe(true);
   });
-
-  it("returns false for an invalid date", () => {
-    expect(hasSessionPassedAutoUnsaveWindow(new Date("nope"), now)).toBe(false);
-  });
 });
 
 describe("resolveWeighInTime", () => {

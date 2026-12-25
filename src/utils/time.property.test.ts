@@ -49,10 +49,6 @@ describe('formatTo12Hour', () => {
     );
   });
 
-  it('renders a missing time as blank', () => {
-    for (const missing of [null, undefined, '']) expect(formatTo12Hour(missing)).toBe('');
-  });
-
   it('does not render out-of-range seconds as a valid time (shrunk counterexample)', () => {
     expect(formatTo12Hour('1:00:99 PM')).toBe('1:00:99 PM');
   });

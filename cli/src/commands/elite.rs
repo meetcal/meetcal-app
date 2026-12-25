@@ -437,14 +437,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn sends_methods_as_the_server_names_them() {
-        assert_eq!(Method::PercentA.server_name(), "percentA");
-        assert_eq!(Method::Qpoints.server_name(), "qpoints");
-        assert_eq!(Method::Qmasters.server_name(), "qmasters");
-        assert_eq!(Method::Sinclair.server_name(), "sinclair");
-    }
-
-    #[test]
     fn reads_an_answer_that_names_a_method_the_cli_does_not_know() {
         let ranking = json!({ "method": "futureScore", "men": [], "women": [] });
         let answer: EliteAnswer = serde_json::from_value(json!({

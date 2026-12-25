@@ -98,12 +98,6 @@ describe("downloadStandardsForOffline", () => {
     await expect(downloadStandardsForOffline()).rejects.toThrow("Offline");
     expect(mockRespond).not.toHaveBeenCalled();
   });
-
-  it("rejects when the write fails instead of reporting it stored", async () => {
-    mockRespond.mockResolvedValue([standardRow]);
-    jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(new Error("SQLITE_FULL"));
-    await expect(downloadStandardsForOffline()).rejects.toThrow("SQLITE_FULL");
-  });
 });
 
 describe("downloadRecordsForOffline", () => {

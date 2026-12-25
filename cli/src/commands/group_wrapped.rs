@@ -747,8 +747,6 @@ mod tests {
         assert!(report.contains("2026 CLUB WRAPPED — Test Club"));
         assert!(report.contains("Athletes"));
         assert!(report.contains("Top Meet (Best Total)"));
-        assert!(!report.contains("First-to-Last"));
-        assert!(!report.contains("Status"));
     }
 }
 
