@@ -7,10 +7,10 @@ import {
   setPreferredAndroidCalendarId,
   type CalendarDestination,
 } from "@/utils/calendar";
-import { showToast } from "@/components/ui/Toast";
+import { ListRow } from "@/components/ui/ListRow";
+import { showToast } from "@/lib/toast";
 import React, { useCallback, useEffect, useState } from "react";
 import { Alert } from "react-native";
-import { ProfileActionSetting } from "./ProfileActionSetting";
 
 export function AndroidCalendarSetting() {
   const [isLoading, setIsLoading] = useState(true);
@@ -111,8 +111,9 @@ export function AndroidCalendarSetting() {
 
   return (
     <React.Fragment>
-      <ProfileActionSetting
+      <ListRow
         label="Default Calendar"
+        isLast
         value={isLoading ? "Loading..." : selectedCalendar?.title || "Not set"}
         onPress={() => {
           void loadDestinations();

@@ -20,7 +20,7 @@ jest.mock("@/lib/networkUtils", () => ({
   watchNetworkStatus: jest.fn(() => () => {}),
 }));
 
-jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
+jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 
 jest.mock("expo-updates", () => ({ __esModule: true, updateId: "fixed-update" }));
 

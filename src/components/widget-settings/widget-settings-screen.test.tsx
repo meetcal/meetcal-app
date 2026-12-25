@@ -3,7 +3,7 @@ import { act, type ReactTestRenderer } from "react-test-renderer";
 
 import WidgetSettingsScreen from "@/app/schedule-toolbar/widget-settings";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import {
   defaultWidgetSettings,
   saveWidgetSettings,
@@ -86,6 +86,7 @@ jest.mock("@/hooks/useMutableResource", () => ({
   }),
 }));
 jest.mock("@/lib/database/fetch-qualifying-totals", () => ({
+  ...jest.requireActual("@/lib/database/fetch-qualifying-totals"),
   qualifyingTotalsResource: { id: "totals" },
 }));
 jest.mock("@/lib/database/fetch-standards", () => ({
@@ -100,7 +101,7 @@ jest.mock("@/utils/dataWidgets", () => ({
   saveWidgetSettings: jest.fn(async () => {}),
   syncDataWidgets: jest.fn(),
 }));
-jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
+jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/components/ui/filters", () => ({
   GenericFilterModal: (props: {
     onApplyFilters: (filters: Record<string, string>) => void;
@@ -123,9 +124,11 @@ async function render(): Promise<ReactTestRenderer> {
 function updateButton(tree: ReactTestRenderer) {
   return itemAt(
     tree.root.findAll(
-      (node) => typeof node.props.onPress === "function" && typeof node.props.disabled === "boolean",
+      (node) =>
+        typeof node.props.onPress === "function" &&
+        node.findAll((child) => child.props.children === "Update Widgets").length > 0,
     ),
-    0,
+    -1,
   );
 }
 

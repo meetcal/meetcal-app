@@ -2,6 +2,8 @@ import { addEventListener, configure, fetch as fetchNetInfo, type NetInfoState }
 import { isOfflineModeSimulated } from '@/config/development';
 import { devLog } from './logger';
 
+const REACHABILITY_TIMEOUT_MS = 3000;
+
 function isReachable(state: NetInfoState): boolean {
   if (state.isConnected === false) return false;
   return state.isInternetReachable !== false;
@@ -11,7 +13,6 @@ let lastKnownNetwork: boolean | null = null;
 let lastCheckedAt = 0;
 let inFlightCheck: Promise<boolean> | null = null;
 const NETWORK_CACHE_MS = 3000;
-const REACHABILITY_TIMEOUT_MS = 3000;
 
 configure({
   reachabilityUrl: 'https://clients3.google.com/generate_204',

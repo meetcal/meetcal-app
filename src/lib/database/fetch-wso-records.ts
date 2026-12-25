@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { readRecordsData, readRecordsDataByKey, readStringList } from './cached-shapes';
 import { createMutableResource } from '@/lib/data/mutable-resource';
-import { RecordsData, AgeGroupRecords, WeightClassRecord } from '@/types/records';
+import { RecordsData } from '@/types/records';
 import {
   getOfflineCache,
   OFFLINE_CACHE_KEYS,
@@ -17,7 +17,6 @@ import {
 } from '@/lib/api/reference-api';
 import { mapTagged, readNewestOffline, requireNetwork, resourceEntry, untagged } from './tagged-read';
 import { filterRecordsData } from './records-filter';
-import { weightClassSort } from './weight-class-sort';
 
 type WSORecordsCache = Record<string, RecordsData>;
 
@@ -93,11 +92,6 @@ function mapWsoRecordRows(rows: readonly Readonly<ApiWsoRecordRow>[]): RecordsDa
       cjRecord: row.cj_record,
       totalRecord: row.total_record,
     });
-  });
-
-  Object.values(result).forEach((group: AgeGroupRecords) => {
-    group.Men.sort((a: WeightClassRecord, b: WeightClassRecord) => weightClassSort(a.weightClass, b.weightClass));
-    group.Women.sort((a: WeightClassRecord, b: WeightClassRecord) => weightClassSort(a.weightClass, b.weightClass));
   });
 
   return result;

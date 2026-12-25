@@ -1,8 +1,6 @@
 import type { CustomerInfo } from "react-native-purchases";
-import { getSimulatedSubscriptionStatus } from "@/config/development";
+import { isSubscribedPlan, planFromCustomerInfo } from "@/lib/subscription-status";
 import { isInternalRoutePath } from "@/utils/deepLinks";
-
-export const SUBSCRIPTION_ENTITLEMENT_ID = "Subscriptions";
 
 export const PREMIUM_INTENT_TTL_MS = 30_000;
 
@@ -44,9 +42,7 @@ export function isPremiumFeature(feature: unknown): feature is string {
 }
 
 export function hasSubscriptionEntitlement(info: CustomerInfo): boolean {
-  const simulated = getSimulatedSubscriptionStatus();
-  if (simulated !== null) return simulated;
-  return info.entitlements.active[SUBSCRIPTION_ENTITLEMENT_ID] != null;
+  return isSubscribedPlan(planFromCustomerInfo(info));
 }
 
 function settle(now: number): PremiumIntent | null {

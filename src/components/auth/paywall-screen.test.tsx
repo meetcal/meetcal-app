@@ -2,6 +2,7 @@ import React from "react";
 import { Text } from "react-native";
 import { act, type ReactTestRenderer } from "react-test-renderer";
 import PaywallScreen from "@/app/shared-screens/paywall";
+import { PaywallView } from "@/components/paywall/PaywallView";
 import { showToast } from "@/lib/toast";
 import { itemAt } from "@/test-support/checked-access";
 import { flushEffects } from "@/test-support/async";
@@ -149,7 +150,7 @@ describe("PaywallScreen", () => {
 
   it.each([
     ["routed", <PaywallScreen key="routed" />],
-    ["inline", <PaywallScreen
+    ["inline", <PaywallView
       key="inline" from="/comp-data/records" feature="records"
       inline
     />],
@@ -186,7 +187,7 @@ describe("PaywallScreen", () => {
   it("replaces the title a premium screen set before its entitlement lapsed", async () => {
     mockGetOfferings.mockRejectedValue(new Error("rc down"));
     const renderer = await mount(
-      <PaywallScreen from="/shared-screens/athlete-results" feature="athlete-results" inline />,
+      <PaywallView from="/shared-screens/athlete-results" feature="athlete-results" inline />,
     );
     expect(texts(renderer)).toContain("Couldn't Load Plans");
 
@@ -201,7 +202,7 @@ describe("PaywallScreen", () => {
   it("inline and signed out, signs in back to the gated screen without queueing a second paywall", async () => {
     mockUser = { user: null, isLoaded: true };
     await mount(
-      <PaywallScreen
+      <PaywallView
         from="/shared-screens/athlete-results?name=Jane%20Doe"
         feature="athlete-results"
         inline
@@ -242,7 +243,7 @@ describe("PaywallScreen", () => {
   });
 
   it("inline: leaves navigation alone after a purchase so the gate re-renders", async () => {
-    await mount(<PaywallScreen from="/(tabs)/records" feature="records" inline />);
+    await mount(<PaywallView from="/(tabs)/records" feature="records" inline />);
     act(() => lastPaywall().onPurchaseCompleted({ customerInfo: customerInfo(true) }));
     expect(mockRouter.dismissTo).not.toHaveBeenCalled();
     expect(mockRouter.back).not.toHaveBeenCalled();
@@ -251,7 +252,7 @@ describe("PaywallScreen", () => {
   });
 
   it("inline: closing leaves the gated screen", async () => {
-    await mount(<PaywallScreen from="/(tabs)/records" feature="records" inline />);
+    await mount(<PaywallView from="/(tabs)/records" feature="records" inline />);
     act(() => lastPaywall().onDismiss());
     expect(mockRouter.back).toHaveBeenCalledTimes(1);
     expect(mockRouter.dismissTo).not.toHaveBeenCalled();

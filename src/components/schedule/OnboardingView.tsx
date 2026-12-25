@@ -1,25 +1,18 @@
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
 import { OnboardingViewProps } from "@/types/schedule";
-import {
-  ensureReminderChannel,
-  NOTIFICATION_PROMPT_SHOWN_KEY,
-} from "@/utils/notifications";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { requestReminderPermission } from "@/lib/reminder-preference";
 import * as Calendar from "expo-calendar/legacy";
-import * as Notifications from "expo-notifications";
 import React, { useState } from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { devLog } from "@/lib/logger";
 import {
   completeOnboarding,
   ONBOARDING_PAGE_COUNT,
   onboardingSkipAction,
 } from "@/lib/onboarding";
-import { BlackAlpha, Palette } from "@/constants/Palette";
-import { AppModal } from "@/components/ui/AppModal";
-
-export { checkOnboardingComplete, resetOnboarding } from "@/lib/onboarding";
+import { Palette } from "@/constants/Palette";
+import { ModalCard } from "@/components/ui/ModalCard";
 
 function OnboardingPage({ pageCounter }: { pageCounter: number }) {
   const colors = useAppColors();
@@ -82,7 +75,7 @@ function OnboardingPage({ pageCounter }: { pageCounter: number }) {
             📸 Share Start Lists
           </ThemedText>
           <ThemedText style={[styles.description, { color: colors.text }]}>
-            Pro members can also create and share Start Lists for their club
+            Premium members can also create and share Start Lists for their club
             on this page. Easily share when and where your athletes will be
             lifting.
           </ThemedText>
@@ -174,14 +167,7 @@ export function OnboardingView({ visible, onComplete }: OnboardingViewProps) {
 
   const requestNotificationAccess = async () => {
     try {
-      await ensureReminderChannel();
-
-      const { status } = await Notifications.requestPermissionsAsync();
-      const granted = status === "granted";
-      devLog(
-        granted ? "Notification access granted" : "Notification access denied",
-      );
-      await AsyncStorage.setItem(NOTIFICATION_PROMPT_SHOWN_KEY, "true");
+      devLog(`Notification access ${await requestReminderPermission()}`);
     } catch (error) {
       if (__DEV__) {
         console.error("Notification permission error:", error);
@@ -219,81 +205,66 @@ export function OnboardingView({ visible, onComplete }: OnboardingViewProps) {
   const isLastPage = pageCounter === ONBOARDING_PAGE_COUNT;
 
   return (
-    <AppModal
+    <ModalCard
+      testID="onboarding"
       visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={skip}
-    >
-      {(screenInsets) => (
-        <Pressable style={[styles.modalOverlay, screenInsets]}>
+      onClose={skip}
+      placement="bottom"
+      closeOnBackdrop={false}
+      bodyKey={pageCounter}
+      footer={
+        <View style={styles.buttons}>
           <Pressable
-            style={[styles.container, { backgroundColor: colors.card }]}
-            onPress={(e) => e.stopPropagation()}
+            style={({ pressed }) => [
+              styles.button,
+              pressed && styles.buttonPressed,
+            ]}
+            onPress={() => {
+              if (isLastPage) {
+                void requestPermissions();
+              } else {
+                setPageCounter(prev => prev + 1);
+              }
+            }}
           >
-            <OnboardingPage pageCounter={pageCounter} />
+            <ThemedText style={styles.buttonText}>
+              {isLastPage ? "Done" : "Next"}
+            </ThemedText>
+          </Pressable>
 
+          {!isLastPage && (
             <Pressable
               style={({ pressed }) => [
-                styles.button,
+                styles.skipButton,
                 pressed && styles.buttonPressed,
               ]}
-              onPress={() => {
-                if (isLastPage) {
-                  void requestPermissions();
-                } else {
-                  setPageCounter(prev => prev + 1);
-                }
-              }}
+              onPress={skip}
+              accessibilityRole="button"
+              accessibilityLabel="Skip the tour"
+              hitSlop={8}
             >
-              <ThemedText style={styles.buttonText}>
-                {isLastPage ? "Done" : "Next"}
+              <ThemedText style={[styles.skipButtonText, { color: colors.secondaryText }]}>
+                Skip
               </ThemedText>
             </Pressable>
-
-            {!isLastPage && (
-              <Pressable
-                style={({ pressed }) => [
-                  styles.skipButton,
-                  pressed && styles.buttonPressed,
-                ]}
-                onPress={skip}
-                accessibilityRole="button"
-                accessibilityLabel="Skip the tour"
-                hitSlop={8}
-              >
-                <ThemedText style={[styles.skipButtonText, { color: colors.secondaryText }]}>
-                  Skip
-                </ThemedText>
-              </Pressable>
-            )}
-          </Pressable>
-        </Pressable>
-      )}
-    </AppModal>
+          )}
+        </View>
+      }
+    >
+      <View style={styles.content}>
+        <OnboardingPage pageCounter={pageCounter} />
+      </View>
+    </ModalCard>
   );
 }
 
 const styles = StyleSheet.create({
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: BlackAlpha[50],
-    justifyContent: "flex-end",
-  },
-  container: {
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+  content: {
     paddingHorizontal: 24,
     paddingTop: 24,
-    paddingBottom: Platform.OS === "ios" ? 40 : 24,
-    shadowColor: Palette.shadow,
-    shadowOffset: {
-      width: 0,
-      height: -2,
-    },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 5,
+  },
+  buttons: {
+    paddingHorizontal: 24,
   },
   pageContent: {
     alignItems: "flex-start",

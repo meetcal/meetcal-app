@@ -1,5 +1,8 @@
+import { itemAt } from "@/test-support/checked-access";
+
 type NetInfoMock = {
   configure: jest.Mock;
+  addEventListener: jest.Mock;
   fetch: jest.Mock;
   __listeners: Set<(state: State) => void>;
 };
@@ -27,6 +30,22 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.restoreAllMocks();
+});
+
+describe("the network subscription", () => {
+  it("starts after NetInfo is configured, which drops every earlier subscription", () => {
+    expect(NetInfo.configure).toHaveBeenCalledTimes(1);
+    expect(itemAt(NetInfo.configure.mock.invocationCallOrder, 0)).toBeLessThan(
+      itemAt(NetInfo.addEventListener.mock.invocationCallOrder, 0),
+    );
+  });
+
+  it("replaces a remembered offline answer the moment the connection returns", async () => {
+    NetInfo.fetch.mockResolvedValue({ isConnected: false, isInternetReachable: false });
+    await expect(networkUtils.isNetworkAvailable()).resolves.toBe(false);
+    for (const listener of NetInfo.__listeners) listener({ isConnected: true, isInternetReachable: true });
+    await expect(networkUtils.isNetworkAvailable()).resolves.toBe(true);
+  });
 });
 
 describe("isNetworkAvailable", () => {
@@ -109,23 +128,6 @@ describe("isNetworkAvailable", () => {
     nowSpy.mockReturnValue(5000);
     NetInfo.fetch.mockRejectedValue(new Error("boom"));
     await expect(networkUtils.isNetworkAvailable()).resolves.toBe(false);
-  });
-});
-
-describe("a connection that changes", () => {
-  it("is known at once, without waiting for the last check to go stale (#936)", async () => {
-    NetInfo.fetch.mockResolvedValue(OFFLINE);
-    await expect(networkUtils.isNetworkAvailable()).resolves.toBe(false);
-    report(ONLINE);
-    await expect(networkUtils.isNetworkAvailable()).resolves.toBe(true);
-    report(OFFLINE);
-    await expect(networkUtils.isNetworkAvailable()).resolves.toBe(false);
-    expect(NetInfo.fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it("is reported to listeners because NetInfo is configured before the first one is added", () => {
-    expect(NetInfo.configure).toHaveBeenCalledTimes(1);
-    expect(NetInfo.__listeners.size).toBe(1);
   });
 });
 

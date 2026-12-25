@@ -132,7 +132,12 @@ mod tests {
             .collect();
         assert_eq!(
             lifts,
-            [(Some(95.0), Some(118.0), true), (Some(100.0), None, false)]
+            [
+                (Some(95.0), Some(118.0), true),
+                (Some(100.0), None, false),
+                (Some(126.0), Some(155.0), false),
+                (Some(130.0), Some(160.0), false)
+            ]
         );
     }
 

@@ -57,10 +57,10 @@ describe("federationRecordsResource and fetchAgeGroups", () => {
     jest.restoreAllMocks();
   });
 
-  it("drops rows without their keys, keeps the requested federation, and sorts weight classes", async () => {
+  it("drops rows without their keys, keeps the requested federation, and keeps the server's weight-class order", async () => {
     mockGetJsonArray.mockResolvedValue([
-      row({}),
       row({ weight_class: "67kg", snatch_record: 140, cj_record: 170, total_record: 300 }),
+      row({}),
       row({ gender: "women", weight_class: "71kg" }),
       row({ record_type: "IWF" }),
       row({ age_category: null }),
@@ -141,21 +141,13 @@ describe("federationRecordsResource and fetchAgeGroups", () => {
     });
   });
 
-  it("orders age groups youth-first, then masters by age", async () => {
+  it("lists each age group once, and none without a federation", async () => {
     mockGetJsonArray.mockResolvedValue([
-      row({ age_category: "Masters 45-49" }),
       row({ age_category: "Senior" }),
       row({ age_category: "Masters 35-39" }),
-      row({ age_category: "U15" }),
-      row({ age_category: "Zed" }),
+      row({ age_category: "Senior" }),
     ]);
-    await expect(fetchAgeGroups("USAW")).resolves.toEqual([
-      "U15",
-      "Senior",
-      "Zed",
-      "Masters 35-39",
-      "Masters 45-49",
-    ]);
+    await expect(fetchAgeGroups("USAW")).resolves.toEqual(["Senior", "Masters 35-39"]);
     await expect(fetchAgeGroups("")).resolves.toEqual([]);
   });
 
@@ -172,7 +164,7 @@ describe("federationRecordsResource and fetchAgeGroups", () => {
     });
     storeItem(OFFLINE_CACHE_KEYS.records, downloaded);
 
-    await expect(fetchAgeGroups("USAW")).resolves.toEqual(["Junior", "Senior"]);
+    await expect(fetchAgeGroups("USAW")).resolves.toEqual(["Senior", "Junior"]);
     await expect(fetchRecords("USAW")).rejects.toThrow("down");
     expect(storedItem(OFFLINE_CACHE_KEYS.records)).toBe(downloaded);
     expect(isStored(OFFLINE_CACHE_KEYS.recordsBrowse)).toBe(false);
@@ -204,14 +196,14 @@ describe("fetchRecordFederations", () => {
     await expect(fetchRecordFederations()).resolves.toEqual(["USAW", "IMWA", "IWF", "UMWF"]);
   });
 
-  it("lists one federation's age groups from the categories, in age order", async () => {
+  it("lists one federation's age groups from the categories", async () => {
     mockGetJsonArray.mockImplementation(async () => [
       { record_type: "USAW", gender: "Men", age_category: "Senior" },
       { record_type: "USAW", gender: "Women", age_category: "Senior" },
       { record_type: "USAW", gender: "Men", age_category: "U15" },
       { record_type: "IWF", gender: "Men", age_category: "Junior" },
     ]);
-    await expect(fetchAgeGroups("USAW")).resolves.toEqual(["U15", "Senior"]);
+    await expect(fetchAgeGroups("USAW")).resolves.toEqual(["Senior", "U15"]);
   });
 
   it("asks the server for one federation's records only", async () => {

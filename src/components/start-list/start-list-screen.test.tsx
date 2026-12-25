@@ -7,9 +7,9 @@ import type { PillFilterConfig } from "@/components/ui/filters";
 import type { LifterPick } from "@/lib/athlete-selection";
 import type { LiftResult } from "@/data/types/athletes";
 import { getMeetData } from "@/lib/database/meet-data-reads";
-import { getLastYearBestsBatch } from "@/lib/start-list-api";
+import { loadBests } from "@/lib/athlete-bests";
 import { startListAthleteKey } from "@/lib/start-list-utils";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { itemAt } from "@/test-support/checked-access";
 import { flushEffects } from "@/test-support/async";
 
@@ -111,9 +111,6 @@ jest.mock("@/components/share/ShareScheduleView", () => ({
 }));
 jest.mock("@/components/ui/EmptyState", () => ({ EmptyState: () => null }));
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
-jest.mock("@/components/ui/Toast", () => ({
-  showToast: jest.requireMock("@/lib/toast").showToast,
-}));
 jest.mock("@/contexts/SelectedMeetContext", () => ({
   useSelectedMeet: () => ({
     selectedMeet: mockMeet.selectedMeet,
@@ -146,8 +143,8 @@ jest.mock("@/lib/database/schedule-resource", () => ({
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => false),
 }));
-jest.mock("@/lib/start-list-api", () => ({
-  getLastYearBestsBatch: jest.fn(async () => ({})),
+jest.mock("@/lib/athlete-bests", () => ({
+  loadBests: jest.fn(async () => ({})),
   preloadYearBests: jest.fn(),
 }));
 jest.mock("@/lib/share-image", () => ({ captureViewAsPng: jest.fn() }));
@@ -157,7 +154,7 @@ jest.mock("@/lib/haptics", () => ({
 }));
 jest.mock("@/utils/calendar", () => ({
   requestCalendarPermissions: jest.fn(),
-  createCalendarEvents: jest.fn(),
+  addToDefaultIosCalendar: jest.fn(),
   createCalendarEventsToCalendar: jest.fn(),
   getWritableCalendars: jest.fn(),
   resolvePreferredAndroidCalendar: jest.fn(),
@@ -229,7 +226,7 @@ async function mount() {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.mocked(getLastYearBestsBatch).mockResolvedValue({});
+  jest.mocked(loadBests).mockResolvedValue({});
   mockMeet.selectedMeet = "Meet A";
   mockSubscription.isSubscribed = true;
   mockWindow.width = 393;
@@ -338,9 +335,9 @@ describe("Start List best-lift sorts", () => {
   });
 
   it("sorts a subscriber's list by the bests", async () => {
-    jest.mocked(getLastYearBestsBatch).mockResolvedValue({
-      "Jane Doe": { bestSnatch: 90, bestCJ: 110, bestTotal: 200 },
-      "Alex Moore": { bestSnatch: 120, bestCJ: 150, bestTotal: 270 },
+    jest.mocked(loadBests).mockResolvedValue({
+      "Jane Doe": { snatch_best: 90, cj_best: 110, total: 200 },
+      "Alex Moore": { snatch_best: 120, cj_best: 150, total: 270 },
     });
     await mount();
     act(() => pillBar().onSelect("sort", "bestSnatch"));
@@ -351,10 +348,10 @@ describe("Start List best-lift sorts", () => {
   });
 
   it("looks up only matching athletes and includes newly visible names when a filter clears", async () => {
-    jest.mocked(getLastYearBestsBatch).mockImplementation(async (names) => {
+    jest.mocked(loadBests).mockImplementation(async (names) => {
       const totals = new Map([["John Smith", 250], ["Jane Doe", 300], ["Alex Moore", 200]]);
       return Object.fromEntries(names.map((name) => [
-        name, { bestSnatch: 0, bestCJ: 0, bestTotal: totals.get(name) ?? 0 },
+        name, { snatch_best: null, cj_best: null, total: totals.get(name) ?? 0 },
       ]));
     });
     await mount();
@@ -362,8 +359,8 @@ describe("Start List best-lift sorts", () => {
     act(() => pillBar().onSelect("sort", "bestTotal"));
     await flushEffects();
 
-    expect(getLastYearBestsBatch).toHaveBeenCalledTimes(1);
-    expect(getLastYearBestsBatch).toHaveBeenCalledWith(["John Smith", "Alex Moore"]);
+    expect(loadBests).toHaveBeenCalledTimes(1);
+    expect(loadBests).toHaveBeenCalledWith(["John Smith", "Alex Moore"]);
     expect(shownNames()).toEqual(["John Smith", "Alex Moore"]);
 
     act(() => lastCall(mockClubModal).onSelectClub(""));
@@ -376,11 +373,11 @@ describe("Start List best-lift sorts", () => {
     search("No such name");
     act(() => pillBar().onSelect("sort", "bestCJ"));
     await flushEffects();
-    expect(getLastYearBestsBatch).not.toHaveBeenCalled();
+    expect(loadBests).not.toHaveBeenCalled();
 
     search("smith");
     await flushEffects();
-    expect(getLastYearBestsBatch).toHaveBeenCalledWith(["John Smith"]);
+    expect(loadBests).toHaveBeenCalledWith(["John Smith"]);
     expect(shownNames()).toEqual(["John Smith"]);
   });
 });
@@ -588,8 +585,8 @@ describe("Start List row results link", () => {
 
 describe("Start List best-lift sort after a lapse", () => {
   it("falls back to A-Z when the subscription is no longer confirmed", async () => {
-    jest.mocked(getLastYearBestsBatch).mockResolvedValue({
-      "John Smith": { bestSnatch: 150, bestCJ: 180, bestTotal: 330 },
+    jest.mocked(loadBests).mockResolvedValue({
+      "John Smith": { snatch_best: 150, cj_best: 180, total: 330 },
     });
     await mount();
     act(() => pillBar().onSelect("sort", "bestSnatch"));

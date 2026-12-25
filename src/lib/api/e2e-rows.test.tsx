@@ -21,7 +21,7 @@ jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "
 jest.mock("@/contexts/SubscriptionContext", () => ({
   useSubscription: () => ({ isSubscribed: true, isLoading: false }),
 }));
-jest.mock("@/app/shared-screens/paywall", () => ({ __esModule: true, default: () => null }));
+jest.mock("@/components/paywall/PaywallView", () => ({ PaywallView: () => null }));
 jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
 jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/components/ui/filters", () => ({ GenericFilterModal: () => null }));

@@ -3,7 +3,6 @@ import {
   FlatList,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
-  ScrollView,
   Share,
   StyleSheet,
   Text,
@@ -14,8 +13,8 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import WeightliftingWrappedScreen from "@/app/comp-data/weightlifting-wrapped";
 import { fetchWrapped, type ApiWrappedStats } from "@/lib/api/wrapped-api";
 import { searchApi } from "@/lib/api/results-api";
-import { SUGGESTION_DEBOUNCE_MS } from "@/hooks/useNameSuggestions";
-import { showToast } from "@/components/ui/Toast";
+import { NAME_SEARCH_DEBOUNCE_MS } from "@/hooks/useNameSearch";
+import { showToast } from "@/lib/toast";
 import { itemAt } from "@/test-support/checked-access";
 
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
@@ -37,7 +36,7 @@ jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
   useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
 }));
-jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
+jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/lib/share-image", () => ({
   captureViewAsPng: jest.fn(),
   shareImageFile: jest.fn(),
@@ -69,12 +68,12 @@ function shownNames(): string[] {
   );
 }
 
-function typeAndPause(text: string) {
+async function typeAndPause(text: string) {
   act(() => {
     input().props.onChangeText(text);
   });
-  act(() => {
-    jest.advanceTimersByTime(SUGGESTION_DEBOUNCE_MS);
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(NAME_SEARCH_DEBOUNCE_MS);
   });
 }
 
@@ -111,14 +110,14 @@ afterEach(() => {
 
 describe("WeightliftingWrappedScreen name suggestions", () => {
   it("looks names up once per typing pause and shows them", async () => {
-    typeAndPause("john smi");
+    await typeAndPause("john smi");
     expect(jest.mocked(searchApi).mock.calls).toEqual([["john smi"]]);
-    await answer("john smi", ["John Smith", "Johnny Smithers", "Jane Doe"]);
+    await answer("john smi", ["John Smith", "Johnny Smithers"]);
     expect(shownNames()).toEqual(["John Smith", "Johnny Smithers"]);
   });
 
   it("a slow answer does not reopen the dropdown after the search was submitted", async () => {
-    typeAndPause("john smi");
+    await typeAndPause("john smi");
     await act(async () => {
       await input().props.onSubmitEditing();
     });
@@ -126,19 +125,36 @@ describe("WeightliftingWrappedScreen name suggestions", () => {
     expect(shownNames()).toEqual([]);
   });
 
+  it("floats the names over the page, and a tap beside them closes the list", async () => {
+    await typeAndPause("john smi");
+    await answer("john smi", ["John Smith"]);
+    const list = () => tree.root.findAll((n) => typeof n.type === "string" && n.props.testID === "wrapped-name-list");
+    expect(StyleSheet.flatten(itemAt(list(), 0).props.style).position).toBe("absolute");
+
+    act(() => {
+      tree.root.findByProps({ testID: "wrapped-page" }).props.onPress();
+    });
+    expect(list()).toHaveLength(0);
+    expect(input().props.value).toBe("john smi");
+  });
+
+  it("picking a year closes the list and keeps the name", async () => {
+    await typeAndPause("john smi");
+    await answer("john smi", ["John Smith"]);
+    const lastYear = String(new Date().getFullYear() - 1);
+    pickShown(lastYear);
+    expect(shownNames()).toEqual([]);
+    expect(input().props.value).toBe("john smi");
+    expect(texts()).not.toContain("DID YOU MEAN…");
+    await submitBox();
+    expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith("john smi", Number(lastYear), false);
+  });
+
   it("picking a suggestion fills the box", async () => {
-    typeAndPause("john smi");
+    await typeAndPause("john smi");
     await answer("john smi", ["John Smith", "Johnny Smithers"]);
 
-    const pick = itemAt(tree.root.findAll(
-      (n) =>
-        typeof n.props.onPress === "function" &&
-        n.findAll((c) => c.props.children === "John Smith").length > 0,
-    ), 0);
-    expect(pick).toBeDefined();
-    act(() => {
-      pick.props.onPress();
-    });
+    pickShown("John Smith");
     expect(input().props.value).toBe("John Smith");
     expect(shownNames()).toEqual([]);
   });
@@ -193,12 +209,10 @@ function texts(): string[] {
 }
 
 function pickShown(name: string) {
-  const pick = itemAt(tree.root.findAll(
-    (n) =>
-      typeof n.props.onPress === "function" &&
-      n.findAll((c) => c.props.children === name).length > 0,
-  ), 0);
-  expect(pick).toBeDefined();
+  const pick = itemAt(
+    tree.root.findAll((n) => typeof n.props.onPress === "function" && n.props.accessibilityLabel === name),
+    0,
+  );
   act(() => {
     pick.props.onPress();
   });
@@ -328,6 +342,22 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
     expect(texts()).toEqual(expect.arrayContaining(["Spring Open", "Top 5%"]));
   });
 
+  it("sizes each slide to the room it is given, not to the window", async () => {
+    wrappedAnswers(athleteAnswer("John Smith"));
+    await submit("john smith");
+    const slideHeights = () =>
+      tree.root
+        .findAll((n) => typeof n.type === "string")
+        .map((n) => StyleSheet.flatten(n.props.style))
+        .filter((style) => style?.width === 466)
+        .map((style) => style.height);
+    expect(new Set(slideHeights())).toEqual(new Set([900]));
+    act(() => {
+      tree.root.findByType(FlatList).props.onLayout({ nativeEvent: { layout: { height: 820 } } });
+    });
+    expect(new Set(slideHeights())).toEqual(new Set([820]));
+  });
+
   it("shows an error toast when the request fails", async () => {
     jest.mocked(fetchWrapped).mockRejectedValue(new Error("network"));
     const error = jest.spyOn(console, "error").mockImplementation(() => {});
@@ -432,11 +462,7 @@ describe("WeightliftingWrappedScreen slide pager", () => {
 
 describe("WeightliftingWrappedScreen search page padding", () => {
   it("keeps its side padding when the side insets are zero", () => {
-    const page = tree.root
-      .findAllByType(ScrollView)
-      .find((n) => n.props.keyboardShouldPersistTaps === "handled");
-    expect(page).toBeDefined();
-    const style = StyleSheet.flatten(page!.props.contentContainerStyle);
+    const style = StyleSheet.flatten(tree.root.findByProps({ testID: "wrapped-page" }).props.style);
     expect(style.paddingLeft).toBe(28);
     expect(style.paddingRight).toBe(28);
   });

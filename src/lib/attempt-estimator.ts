@@ -1,16 +1,27 @@
 import { LiftResult, AthleteMeetResult } from '@/data/types/athletes';
-import {
-  maxSuccessfulAttempt,
-  normalizeAthleteName,
-  wasAttemptMade,
-  wasAttemptTaken,
-} from '@/lib/athletes';
+import { rateAttemptSlot } from '@/lib/athlete-make-rates';
+import { attemptsOf, normalizeAthleteName, type Lift } from '@/lib/athletes';
+import { deriveBestsFromResults } from '@/lib/year-bests';
 import {
   ATTEMPT_HISTORY_YEARS,
   getHistoryCutoffDate,
   toMeetCalendarDate,
   utcCalendarDate,
 } from '@/utils/dateTime';
+
+const OPENER_SHARE_OF_BEST = 0.93;
+const EXPECTED_SHARE_OF_ENTRY_TOTAL = 0.93;
+
+const LIFT_POLICY = {
+  snatch: { shareOfTotal: 0.43, defaultJumpKg: 3 },
+  cj: { shareOfTotal: 0.57, defaultJumpKg: 4 },
+} as const satisfies Record<Lift, { shareOfTotal: number; defaultJumpKg: number }>;
+
+type Jumps = { first: number; second: number };
+
+type MeasuredJumps = { first: number | null; second: number | null };
+
+type LiftHistory = { best: number | null; jumps: MeasuredJumps; makeRate: number | null };
 
 export interface AthleteAttemptEstimate {
   id: string;
@@ -19,10 +30,10 @@ export interface AthleteAttemptEstimate {
   cjEstimates: number[];
   snatchAttemptsOut: number | null;
   cjAttemptsOut: number | null;
-  averageSnatchIncrease: { first: number; second: number };
-  averageCJIncrease: { first: number; second: number };
-  snatchMakeRate: number;
-  cjMakeRate: number;
+  averageSnatchIncrease: MeasuredJumps;
+  averageCJIncrease: MeasuredJumps;
+  snatchMakeRate: number | null;
+  cjMakeRate: number | null;
   bestSnatch: number | null;
   bestCJ: number | null;
 }
@@ -33,83 +44,71 @@ interface AttemptData {
   attemptNumber: number;
 }
 
-enum LiftType {
-  Snatch = 'snatch',
-  CleanJerk = 'cj'
+function roundedMean(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  return Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
 }
 
-function getSnatchBest(result: AthleteMeetResult): number | null {
-  if (typeof result.snatch_best === "number" && result.snatch_best > 0) {
-    return result.snatch_best;
-  }
-  return maxSuccessfulAttempt([result.snatch1, result.snatch2, result.snatch3]);
+function jumpBetween(from: number | null | undefined, to: number | null | undefined): number[] {
+  return from != null && to != null && from > 0 && to > 0 ? [Math.abs(to - from)] : [];
 }
 
-function getCJBest(result: AthleteMeetResult): number | null {
-  if (typeof result.cj_best === "number" && result.cj_best > 0) {
-    return result.cj_best;
-  }
-  return maxSuccessfulAttempt([result.cj1, result.cj2, result.cj3]);
+function liftHistory(rows: readonly AthleteMeetResult[], lift: Lift): LiftHistory {
+  const attempts = rows.map((row) => attemptsOf(row, lift));
+  const openers = rateAttemptSlot(attempts, 0);
+  const bests = deriveBestsFromResults(rows);
+  return {
+    best: lift === 'snatch' ? bests.snatch_best : bests.cj_best,
+    jumps: {
+      first: roundedMean(attempts.flatMap(([one, two]) => jumpBetween(one, two))),
+      second: roundedMean(attempts.flatMap(([, two, three]) => jumpBetween(two, three))),
+    },
+    makeRate: openers.total > 0 ? openers.makes / openers.total : null,
+  };
 }
 
-function calculateAverageIncrease(
-  results: AthleteMeetResult[],
-  liftType: LiftType
-): { first: number; second: number } {
-  const firstToSecondIncreases: number[] = [];
-  const secondToThirdIncreases: number[] = [];
-
-  for (const result of results) {
-    if (liftType === LiftType.Snatch) {
-      if (result.snatch1 != null && result.snatch2 != null && result.snatch1 > 0 && result.snatch2 > 0) {
-        firstToSecondIncreases.push(Math.abs(result.snatch2 - result.snatch1));
-      }
-      if (result.snatch2 != null && result.snatch3 != null && result.snatch2 > 0 && result.snatch3 > 0) {
-        secondToThirdIncreases.push(Math.abs(result.snatch3 - result.snatch2));
-      }
-    } else {
-      if (result.cj1 != null && result.cj2 != null && result.cj1 > 0 && result.cj2 > 0) {
-        firstToSecondIncreases.push(Math.abs(result.cj2 - result.cj1));
-      }
-      if (result.cj2 != null && result.cj3 != null && result.cj2 > 0 && result.cj3 > 0) {
-        secondToThirdIncreases.push(Math.abs(result.cj3 - result.cj2));
-      }
-    }
-  }
-
-  const avgFirstToSecond = firstToSecondIncreases.length === 0
-    ? 3
-    : Math.round(firstToSecondIncreases.reduce((a, b) => a + b, 0) / firstToSecondIncreases.length);
-
-  const avgSecondToThird = secondToThirdIncreases.length === 0
-    ? 3
-    : Math.round(secondToThirdIncreases.reduce((a, b) => a + b, 0) / secondToThirdIncreases.length);
-
-  return { first: avgFirstToSecond, second: avgSecondToThird };
+function withDefaults({ first, second }: MeasuredJumps, lift: Lift): Jumps {
+  const { defaultJumpKg } = LIFT_POLICY[lift];
+  return { first: first ?? defaultJumpKg, second: second ?? defaultJumpKg };
 }
 
-function calculateMakeRates(results: AthleteMeetResult[]): { snatch: number; cj: number } {
-  let snatchFirstAttempts = 0;
-  let snatchFirstMakes = 0;
-  let cjFirstAttempts = 0;
-  let cjFirstMakes = 0;
+const measured = (jumps: readonly (number | null)[]): number[] => jumps.filter((jump) => jump !== null);
 
-  for (const result of results) {
-    if (wasAttemptTaken(result.snatch1)) {
-      snatchFirstAttempts++;
-      if (wasAttemptMade(result.snatch1)) snatchFirstMakes++;
-    }
+function sessionJumps(histories: readonly LiftHistory[], lift: Lift): Jumps {
+  return withDefaults(
+    {
+      first: roundedMean(measured(histories.map(({ jumps }) => jumps.first))),
+      second: roundedMean(measured(histories.map(({ jumps }) => jumps.second))),
+    },
+    lift,
+  );
+}
 
-    if (wasAttemptTaken(result.cj1)) {
-      cjFirstAttempts++;
-      if (wasAttemptMade(result.cj1)) cjFirstMakes++;
-    }
-  }
+function openerFor(best: number | null, entryTotal: number, lift: Lift): number | null {
+  if (best !== null) return Math.round(best * OPENER_SHARE_OF_BEST);
+  if (!(entryTotal > 0)) return null;
+  const expectedTotal = Math.round(entryTotal * EXPECTED_SHARE_OF_ENTRY_TOTAL);
+  return Math.round(expectedTotal * LIFT_POLICY[lift].shareOfTotal);
+}
 
-  const snatchRate = snatchFirstAttempts > 0 ? snatchFirstMakes / snatchFirstAttempts : 0.0;
-  const cjRate = cjFirstAttempts > 0 ? cjFirstMakes / cjFirstAttempts : 0.0;
+function estimateWeights(history: LiftHistory, session: Jumps, entryTotal: number, lift: Lift): number[] {
+  const opener = openerFor(history.best, entryTotal, lift);
+  if (opener === null) return [];
+  const jumps = history.best === null ? session : withDefaults(history.jumps, lift);
+  const second = opener + jumps.first;
+  return [opener, second, second + jumps.second];
+}
 
-  return { snatch: snatchRate, cj: cjRate };
+function estimateLifts(
+  histories: readonly LiftHistory[],
+  athletes: readonly LiftResult[],
+  lift: Lift,
+): (LiftHistory & { weights: number[] })[] {
+  const session = sessionJumps(histories, lift);
+  return histories.map((history, index) => ({
+    ...history,
+    weights: estimateWeights(history, session, athletes[index]?.entryTotal ?? 0, lift),
+  }));
 }
 
 function compareAttemptOrder(a: AttemptData, b: AttemptData): number {
@@ -184,141 +183,67 @@ function normalizeDate(raw: string | null | undefined): string {
   return utcCalendarDate(parsed);
 }
 
+function recentRowsByAthlete(rows: readonly AthleteMeetResult[]): Map<string, AthleteMeetResult[]> {
+  const cutoffDate = getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS);
+  const byName = new Map<string, AthleteMeetResult[]>();
+  for (const row of rows) {
+    if (normalizeDate(row.date) < cutoffDate) continue;
+    const key = normalizeAthleteName(row.name);
+    const stored = byName.get(key);
+    if (stored) stored.push(row);
+    else byName.set(key, [row]);
+  }
+  return byName;
+}
+
 export function calculateEstimates(
   athletes: LiftResult[],
-  athleteResults: AthleteMeetResult[]
+  athleteResults: AthleteMeetResult[],
 ): AthleteAttemptEstimate[] {
-  const historyCutoffDate = getHistoryCutoffDate(ATTEMPT_HISTORY_YEARS);
+  const rowsByName = recentRowsByAthlete(athleteResults);
+  const rowsPerAthlete = athletes.map(({ name }) => rowsByName.get(normalizeAthleteName(name)) ?? []);
+  const estimated = (lift: Lift) =>
+    estimateLifts(rowsPerAthlete.map((rows) => liftHistory(rows, lift)), athletes, lift);
+  const snatches = estimated('snatch');
+  const cleanAndJerks = estimated('cj');
 
-  const tempEstimates: {
-    athlete: LiftResult;
-    history: AthleteMeetResult[];
-    bestSnatch: number | null;
-    bestCJ: number | null;
-    avgSnatchIncrease: { first: number; second: number };
-    avgCJIncrease: { first: number; second: number };
-    snatchMakeRate: number;
-    cjMakeRate: number;
-  }[] = [];
+  return calculateAttemptsOutForEstimates(
+    athletes.flatMap((athlete, index): AthleteAttemptEstimate[] => {
+      const snatch = snatches[index];
+      const cj = cleanAndJerks[index];
+      if (!snatch || !cj) return [];
+      return [
+        {
+          id: athlete.memberId || athlete.name,
+          athleteName: athlete.name,
+          snatchEstimates: snatch.weights,
+          cjEstimates: cj.weights,
+          snatchAttemptsOut: null,
+          cjAttemptsOut: null,
+          averageSnatchIncrease: snatch.jumps,
+          averageCJIncrease: cj.jumps,
+          bestSnatch: snatch.best,
+          bestCJ: cj.best,
+          snatchMakeRate: snatch.makeRate,
+          cjMakeRate: cj.makeRate,
+        },
+      ];
+    }),
+  );
+}
 
-  const historyByName = new Map<string, AthleteMeetResult[]>();
-  for (const result of athleteResults) {
-    if (normalizeDate(result.date) < historyCutoffDate) continue;
-    const key = normalizeAthleteName(result.name);
-    const rows = historyByName.get(key);
-    if (rows) rows.push(result);
-    else historyByName.set(key, [result]);
+function liftNote(
+  jumps: MeasuredJumps,
+  makeRate: number | null,
+  { lift, name }: { lift: string; name: string | null },
+): string | null {
+  const jumpKg = roundedMean(measured([jumps.first, jumps.second]));
+  const rate = makeRate === null ? null : `${Math.round(makeRate * 100)}% opener make rate`;
+  if (jumpKg === null) {
+    return rate && `${name ? `${name} has` : 'They have'} a ${rate} in the ${lift}`;
   }
-
-  for (const athlete of athletes) {
-    const athleteHistory = [...(historyByName.get(normalizeAthleteName(athlete.name)) ?? [])];
-
-    const bestSnatchCandidates = athleteHistory
-      .map((r) => getSnatchBest(r))
-      .filter((v): v is number => v != null && v > 0);
-    const bestCJCandidates = athleteHistory
-      .map((r) => getCJBest(r))
-      .filter((v): v is number => v != null && v > 0);
-    const bestSnatch =
-      bestSnatchCandidates.length > 0 ? Math.max(...bestSnatchCandidates) : null;
-    const bestCJ =
-      bestCJCandidates.length > 0 ? Math.max(...bestCJCandidates) : null;
-
-    const avgSnatchIncrease = calculateAverageIncrease(athleteHistory, LiftType.Snatch);
-    const avgCJIncrease = calculateAverageIncrease(athleteHistory, LiftType.CleanJerk);
-    const makeRates = calculateMakeRates(athleteHistory);
-
-    tempEstimates.push({
-      athlete,
-      history: athleteHistory,
-      bestSnatch: bestSnatch && bestSnatch > 0 ? bestSnatch : null,
-      bestCJ: bestCJ && bestCJ > 0 ? bestCJ : null,
-      avgSnatchIncrease,
-      avgCJIncrease,
-      snatchMakeRate: makeRates.snatch,
-      cjMakeRate: makeRates.cj
-    });
-  }
-
-  const sessionSnatchJumps = tempEstimates
-    .filter(e => e.bestSnatch !== null && e.bestSnatch > 0)
-    .map(e => e.avgSnatchIncrease);
-
-  const sessionCJJumps = tempEstimates
-    .filter(e => e.bestCJ !== null && e.bestCJ > 0)
-    .map(e => e.avgCJIncrease);
-
-  const sessionAvgSnatchJump1to2 = sessionSnatchJumps.length === 0
-    ? 3
-    : Math.round(sessionSnatchJumps.reduce((sum, j) => sum + j.first, 0) / sessionSnatchJumps.length);
-
-  const sessionAvgSnatchJump2to3 = sessionSnatchJumps.length === 0
-    ? 3
-    : Math.round(sessionSnatchJumps.reduce((sum, j) => sum + j.second, 0) / sessionSnatchJumps.length);
-
-  const sessionAvgCJJump1to2 = sessionCJJumps.length === 0
-    ? 4
-    : Math.round(sessionCJJumps.reduce((sum, j) => sum + j.first, 0) / sessionCJJumps.length);
-
-  const sessionAvgCJJump2to3 = sessionCJJumps.length === 0
-    ? 4
-    : Math.round(sessionCJJumps.reduce((sum, j) => sum + j.second, 0) / sessionCJJumps.length);
-
-  const estimates: AthleteAttemptEstimate[] = [];
-
-  for (const tempEstimate of tempEstimates) {
-    const { athlete, bestSnatch, bestCJ, avgSnatchIncrease, avgCJIncrease, snatchMakeRate, cjMakeRate } = tempEstimate;
-
-    let snatchEstimates: number[] = [];
-    let cjEstimates: number[] = [];
-    let finalAvgSnatchIncrease = avgSnatchIncrease;
-    let finalAvgCJIncrease = avgCJIncrease;
-
-    if (bestSnatch !== null && bestSnatch > 0) {
-      const firstAttempt = Math.round(bestSnatch * 0.93);
-      const secondAttempt = firstAttempt + avgSnatchIncrease.first;
-      const thirdAttempt = secondAttempt + avgSnatchIncrease.second;
-      snatchEstimates = [firstAttempt, secondAttempt, thirdAttempt];
-    } else if (athlete.entryTotal > 0) {
-      const estimatedTotal = Math.round(athlete.entryTotal * 0.93);
-      const snatchOpener = Math.round(estimatedTotal * 0.43);
-      const secondAttempt = snatchOpener + sessionAvgSnatchJump1to2;
-      const thirdAttempt = secondAttempt + sessionAvgSnatchJump2to3;
-      snatchEstimates = [snatchOpener, secondAttempt, thirdAttempt];
-      finalAvgSnatchIncrease = { first: sessionAvgSnatchJump1to2, second: sessionAvgSnatchJump2to3 };
-    }
-
-    if (bestCJ !== null && bestCJ > 0) {
-      const firstAttempt = Math.round(bestCJ * 0.93);
-      const secondAttempt = firstAttempt + avgCJIncrease.first;
-      const thirdAttempt = secondAttempt + avgCJIncrease.second;
-      cjEstimates = [firstAttempt, secondAttempt, thirdAttempt];
-    } else if (athlete.entryTotal > 0) {
-      const estimatedTotal = Math.round(athlete.entryTotal * 0.93);
-      const cjOpener = Math.round(estimatedTotal * 0.57);
-      const secondAttempt = cjOpener + sessionAvgCJJump1to2;
-      const thirdAttempt = secondAttempt + sessionAvgCJJump2to3;
-      cjEstimates = [cjOpener, secondAttempt, thirdAttempt];
-      finalAvgCJIncrease = { first: sessionAvgCJJump1to2, second: sessionAvgCJJump2to3 };
-    }
-
-    estimates.push({
-      id: athlete.memberId || athlete.name,
-      athleteName: athlete.name,
-      snatchEstimates,
-      cjEstimates,
-      snatchAttemptsOut: null,
-      cjAttemptsOut: null,
-      averageSnatchIncrease: finalAvgSnatchIncrease,
-      averageCJIncrease: finalAvgCJIncrease,
-      bestSnatch,
-      bestCJ,
-      snatchMakeRate,
-      cjMakeRate
-    });
-  }
-
-  return calculateAttemptsOutForEstimates(estimates);
+  const habit = `${name ? `${name} typically takes` : 'They take'} ${jumpKg}kg jumps in the ${lift}`;
+  return rate ? `${habit}, ${rate}` : habit;
 }
 
 export function generateAthleteNotes(estimate: AthleteAttemptEstimate): string {
@@ -326,27 +251,16 @@ export function generateAthleteNotes(estimate: AthleteAttemptEstimate): string {
     return "No data within the past 2 years. Estimates are based on entry total.";
   }
 
-  const notes: string[] = [];
-
-  const averageSnatchIncrease = Math.round(
-    (estimate.averageSnatchIncrease.first + estimate.averageSnatchIncrease.second) / 2
-  );
-
-  const averageCJIncrease = Math.round(
-    (estimate.averageCJIncrease.first + estimate.averageCJIncrease.second) / 2
-  );
-
-  if ((estimate.snatchEstimates[0] ?? 0) > 0) {
-    notes.push(
-      `${estimate.athleteName} typically takes ${averageSnatchIncrease}kg jumps in the Snatch, ${Math.round(estimate.snatchMakeRate * 100)}% opener make rate`
-    );
-  }
-
-  if ((estimate.cjEstimates[0] ?? 0) > 0) {
-    notes.push(
-      `They take ${averageCJIncrease}kg jumps in the Clean & Jerk, ${Math.round(estimate.cjMakeRate * 100)}% opener make rate`
-    );
-  }
-
-  return notes.length === 0 ? "No data available" : notes.join(". ") + ".";
+  const snatch = liftNote(estimate.averageSnatchIncrease, estimate.snatchMakeRate, {
+    lift: 'Snatch',
+    name: estimate.athleteName,
+  });
+  const cj = liftNote(estimate.averageCJIncrease, estimate.cjMakeRate, {
+    lift: 'Clean & Jerk',
+    name: snatch === null ? estimate.athleteName : null,
+  });
+  const notes = [snatch, cj].filter((note) => note !== null);
+  return notes.length === 0
+    ? 'No attempts within the past 2 years. Estimates are based on best lifts.'
+    : `${notes.join('. ')}.`;
 }

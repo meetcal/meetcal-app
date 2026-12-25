@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 
 import {
   mergePendingStars,
@@ -12,7 +12,7 @@ import {
 } from "./useStarredClubs";
 import { flushEffects } from "@/test-support/async";
 
-jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
+jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 
 describe("parseStarredClubs", () => {
   it("keeps the strings of a JSON array and drops everything else", () => {

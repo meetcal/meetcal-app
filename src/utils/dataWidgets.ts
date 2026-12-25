@@ -3,12 +3,20 @@ import { filterSummary } from "@/lib/filter-summary";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { NativeModules, Platform } from "react-native";
 
-import type { FilterSection } from "@/types/filters";
-import { defaultQualifyingEvent, sortQualifyingEvents } from "@/lib/comp-data-filters";
-import { QualifyingTotalsData } from "@/lib/database/fetch-qualifying-totals";
+import {
+  defaultQualifyingEvent,
+  pickOption,
+  qualifyingAgeGroups,
+  rankingAgeCategories,
+  rankingGenders,
+  rankingMeets,
+  selectQualifyingTotals,
+  selectStandards,
+} from "@/lib/comp-data-filters";
+import { categoriesFromTotals, type QualifyingTotalsData } from "@/lib/database/fetch-qualifying-totals";
+import { computeDefaultRankingFilters, filterIntlRankings } from "@/lib/rankings-filters";
 import { IntlRanking } from "@/lib/database/fetchIntlRankings";
-import { computeDefaultRankingFilters } from "@/lib/rankings-filters";
-import { sortAgeGroups } from "@/lib/sortAgeGroups";
+import { formatAgeGroupLabel } from "@/lib/sortAgeGroups";
 import { formatReferenceKg } from "@/lib/reference-values";
 import { StandardsData } from "@/types/standards";
 import {
@@ -208,24 +216,21 @@ export function buildQualifyingTotalsWidgetPayload(
   totalsData: QualifyingTotalsData,
   settings: WidgetSettings["qualifyingTotals"],
 ): DataWidgetPayload {
-  const totals =
-    totalsData[settings.event]?.[settings.ageGroup]?.[settings.gender] ?? {};
-
   return {
     title: "Qualifying Totals",
     subtitle: filterSummary(
-      [settings.event, settings.gender, formatAgeGroup(settings.ageGroup)],
+      [settings.event, settings.gender, formatAgeGroupLabel(settings.ageGroup)],
       "",
     ),
     emptyMessage: "No qualifying totals",
     linkURL: createQualifyingTotalsDeepLink(settings),
     maxRows: QUALIFYING_TOTALS_WIDGET_MAX_ROWS,
-    rows: Object.entries(totals)
+    rows: selectQualifyingTotals(totalsData, settings)
       .slice(0, WIDGET_PAYLOAD_ROW_LIMIT)
-      .map(([weightClass, total]) => ({
-        leading: weightClass,
+      .map(({ bodyweightDivision, qt }) => ({
+        leading: bodyweightDivision,
         title: "",
-        trailing: `${total}kg`,
+        trailing: `${qt}kg`,
       })),
   };
 }
@@ -234,12 +239,12 @@ export function buildStandardsWidgetPayload(
   standardsData: StandardsData,
   settings: WidgetSettings["standards"],
 ): DataWidgetPayload {
-  const standards = standardsData[settings.ageGroup]?.[settings.gender] ?? [];
+  const standards = selectStandards(standardsData, settings);
 
   return {
     title: "A/B Standards",
     subtitle: filterSummary(
-      [formatGender(settings.gender), formatAgeGroup(settings.ageGroup)],
+      [formatGender(settings.gender), formatAgeGroupLabel(settings.ageGroup)],
       "",
     ),
     emptyMessage: "No standards",
@@ -257,14 +262,7 @@ export function buildIntlRankingsWidgetPayload(
   rankings: IntlRanking[],
   settings: WidgetSettings["intlRankings"],
 ): DataWidgetPayload {
-  const rows = rankings
-    .filter(
-      (ranking) =>
-        (!settings.meet || ranking.meet === settings.meet) &&
-        (!settings.ageCategory || ranking.ageCategory === settings.ageCategory) &&
-        (!settings.gender || ranking.gender === settings.gender),
-    )
-    .sort((a, b) => a.ranking - b.ranking)
+  const rows = filterIntlRankings(rankings, settings)
     .slice(0, WIDGET_PAYLOAD_ROW_LIMIT)
     .map((ranking) => ({
       leading: `#${ranking.ranking}`,
@@ -403,67 +401,8 @@ export function syncPremiumEntitlementHint(isSubscribed: boolean | null): void {
   }
 }
 
-export function formatAgeGroup(ageGroup: string) {
-  if (!ageGroup) return "";
-  const upper = ageGroup.toUpperCase();
-  if (upper.startsWith("U")) return upper;
-  return ageGroup.charAt(0).toUpperCase() + ageGroup.slice(1);
-}
-
 function formatGender(gender: string) {
   return gender === "men" ? "Men" : "Women";
-}
-
-const OPTION_COLLATOR_OPTIONS: Intl.CollatorOptions = { sensitivity: "base" };
-
-function compareOptionLabels(left: string, right: string): number {
-  return left.localeCompare(right, undefined, OPTION_COLLATOR_OPTIONS);
-}
-
-function sortedUnique<T extends string>(values: readonly (T | undefined | null)[]): T[] {
-  return Array.from(new Set(values))
-    .filter((value): value is T => Boolean(value))
-    .sort(compareOptionLabels);
-}
-
-export type WidgetFilterOptions = {
-  events: string[];
-  rankingMeets: string[];
-  rankingGenders: IntlRanking["gender"][];
-};
-
-export function buildWidgetFilterOptions(
-  totalsData: QualifyingTotalsData,
-  intlRankings: IntlRanking[],
-): WidgetFilterOptions {
-  return {
-    events: sortQualifyingEvents(sortedUnique(Object.keys(totalsData))),
-    rankingMeets: sortedUnique(intlRankings.map((ranking) => ranking.meet)),
-    rankingGenders: sortedUnique(intlRankings.map((ranking) => ranking.gender)),
-  };
-}
-
-export function buildTotalsAgeGroupOptions(
-  totalsData: QualifyingTotalsData,
-  event: string,
-): string[] {
-  if (!event) return [];
-  return sortAgeGroups(Object.keys(totalsData[event] ?? {}), {
-    includeExtended: true,
-  });
-}
-
-export function buildRankingAgeCategoryOptions(
-  intlRankings: IntlRanking[],
-  meet: string,
-): string[] {
-  const ageCategories = intlRankings
-    .filter((ranking) => !meet || ranking.meet === meet)
-    .map((ranking) => ranking.ageCategory)
-    .filter(Boolean);
-  return sortAgeGroups(Array.from(new Set(ageCategories)), {
-    includeExtended: true,
-  });
 }
 
 export function areWidgetSettingsEqual(
@@ -473,51 +412,30 @@ export function areWidgetSettingsEqual(
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-function pickOption<T extends string>(
-  current: T,
-  options: readonly T[],
-  preferred?: T,
-): T {
-  if (options.includes(current)) return current;
-  if (preferred && options.includes(preferred)) return preferred;
-  return options[0] ?? current;
-}
-
 export function normalizeWidgetSettings(
   settings: WidgetSettings,
   totalsData: QualifyingTotalsData,
   intlRankings: IntlRanking[],
 ): WidgetSettings {
-  const { events, rankingMeets, rankingGenders } = buildWidgetFilterOptions(
-    totalsData,
-    intlRankings,
-  );
-
+  const categories = categoriesFromTotals(totalsData);
   const event = pickOption(
     settings.qualifyingTotals.event,
-    events,
-    defaultQualifyingEvent(events),
+    categories.events,
+    defaultQualifyingEvent(categories.events),
   );
-  const ageGroup = pickOption(
-    settings.qualifyingTotals.ageGroup,
-    buildTotalsAgeGroupOptions(totalsData, event),
-  );
+  const ageGroup = pickOption(settings.qualifyingTotals.ageGroup, qualifyingAgeGroups(categories, event));
 
   const meet = pickOption(
     settings.intlRankings.meet,
-    rankingMeets,
+    rankingMeets(intlRankings),
     computeDefaultRankingFilters(intlRankings).meet,
   );
   const ageCategory = pickOption(
     settings.intlRankings.ageCategory,
-    buildRankingAgeCategoryOptions(intlRankings, meet),
+    rankingAgeCategories(intlRankings, meet),
     "Senior",
   );
-  const gender = pickOption(
-    settings.intlRankings.gender,
-    rankingGenders,
-    "Men",
-  );
+  const gender = pickOption(settings.intlRankings.gender, rankingGenders(intlRankings), "Men");
 
   const normalized: WidgetSettings = {
     qualifyingTotals: { ...settings.qualifyingTotals, event, ageGroup },
@@ -534,25 +452,20 @@ export function hasResolvedWidgetFilters(
   standardsData: StandardsData,
   intlRankings: IntlRanking[],
 ): boolean {
-  const { events, rankingMeets } = buildWidgetFilterOptions(
-    totalsData,
-    intlRankings,
-  );
+  const categories = categoriesFromTotals(totalsData);
   if (
-    events.length === 0 ||
+    categories.events.length === 0 ||
     Object.keys(standardsData).length === 0 ||
     intlRankings.length === 0
   ) {
     return false;
   }
 
+  const { event, ageGroup } = settings.qualifyingTotals;
   return (
-    events.includes(settings.qualifyingTotals.event) &&
-    buildTotalsAgeGroupOptions(
-      totalsData,
-      settings.qualifyingTotals.event,
-    ).includes(settings.qualifyingTotals.ageGroup) &&
-    rankingMeets.includes(settings.intlRankings.meet)
+    categories.events.includes(event) &&
+    qualifyingAgeGroups(categories, event).includes(ageGroup) &&
+    rankingMeets(intlRankings).includes(settings.intlRankings.meet)
   );
 }
 
@@ -572,92 +485,3 @@ export function canSyncDataWidgets(state: {
     state.intlRankings,
   );
 }
-
-function toFilterOptions(values: string[], label?: (value: string) => string) {
-  return values.map((value) => ({
-    value,
-    label: label ? label(value) : value,
-  }));
-}
-
-export function buildQualifyingTotalsFilterSections(
-  totalsData: QualifyingTotalsData,
-  selectedEvent: string,
-): FilterSection[] {
-  return [
-    {
-      id: "event",
-      title: "Event",
-      options: toFilterOptions(buildWidgetFilterOptions(totalsData, []).events),
-    },
-    {
-      id: "gender",
-      title: "Gender",
-      options: [
-        { value: "Men", label: "Men" },
-        { value: "Women", label: "Women" },
-      ],
-    },
-    {
-      id: "ageGroup",
-      title: "Age Group",
-      options: toFilterOptions(
-        buildTotalsAgeGroupOptions(totalsData, selectedEvent),
-        formatAgeGroup,
-      ),
-      dependsOn: ["event"],
-    },
-  ];
-}
-
-export function buildIntlRankingsFilterSections(
-  intlRankings: IntlRanking[],
-  selectedMeet: string,
-): FilterSection[] {
-  const { rankingMeets, rankingGenders } = buildWidgetFilterOptions(
-    {},
-    intlRankings,
-  );
-
-  return [
-    {
-      id: "meet",
-      title: "Meet",
-      options: toFilterOptions(rankingMeets),
-    },
-    {
-      id: "ageCategory",
-      title: "Age Category",
-      options: toFilterOptions(
-        buildRankingAgeCategoryOptions(intlRankings, selectedMeet),
-      ),
-      dependsOn: ["meet"],
-    },
-    {
-      id: "gender",
-      title: "Gender",
-      options: toFilterOptions(rankingGenders),
-    },
-  ];
-}
-
-export const STANDARDS_FILTER_SECTIONS: FilterSection[] = [
-  {
-    id: "gender",
-    title: "Gender",
-    options: [
-      { value: "men", label: "Men" },
-      { value: "women", label: "Women" },
-    ],
-  },
-  {
-    id: "ageGroup",
-    title: "Age Group",
-    options: [
-      { value: "u15", label: "U15" },
-      { value: "youth", label: "Youth" },
-      { value: "junior", label: "Junior" },
-      { value: "senior", label: "Senior" },
-    ],
-  },
-];

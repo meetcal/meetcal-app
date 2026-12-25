@@ -1,25 +1,23 @@
-import { IconSymbol } from "@/components/ui/IconSymbol";
-import { getChevronIcon } from "@/lib/start-list-utils";
-import { useIsOffline } from "@/hooks/useIsOffline";
-import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
+import { ClubScreenHeader } from "@/components/club-results/ClubScreenHeader";
+import { CenteredLoading } from "@/components/ui/CenteredLoading";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { IconSymbol } from "@/components/ui/IconSymbol";
+import { useIsOffline } from "@/hooks/useIsOffline";
+import { LoadFailureState } from "@/components/ui/LoadFailureState";
+import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import { formatClubMeetDate, type ClubMeet } from "@/lib/club-meets";
 import { clubMeetsResource } from "@/lib/database/fetch-club-stats";
-import { loadFailureCopy } from "@/lib/load-failure";
 import { posthog } from "@/lib/posthog";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   FlatList,
-  Platform,
   Pressable,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -90,60 +88,14 @@ function ClubMeetsListScreenContent() {
   );
 
   const renderEmptyState = () => {
-    if (isLoading) {
-      return (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={colors.link} />
-          <ThemedText
-            style={[
-              styles.emptyText,
-              { color: colors.secondaryText, marginTop: 16 },
-            ]}
-          >
-            Loading meets...
-          </ThemedText>
-        </View>
-      );
+    if (isLoading) return <CenteredLoading label="Loading meets..." />;
+    if (allMeets.length > 0) {
+      return <EmptyState title={`No Meets Match "${meetQuery}"`} message="Try a different search." />;
     }
-
-    if (error) {
-      const failure = loadFailureCopy("Meet List", isOffline);
-      return (
-        <EmptyState
-          title={failure.title}
-          message={failure.message}
-          actionLabel="Retry"
-          onActionPress={loadMeets}
-        />
-      );
+    if (error || isOffline) {
+      return <LoadFailureState subject="Meet List" isOffline={isOffline} onRetry={loadMeets} />;
     }
-
-    if (uniqueMeets.length === 0 && allMeets.length > 0) {
-      return (
-        <View style={styles.centerContainer}>
-          <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {`No Meets Match "${meetQuery}"`}
-          </ThemedText>
-          <ThemedText
-            style={[styles.emptyText, { color: colors.secondaryText }]}
-          >
-            Try a different search.
-          </ThemedText>
-        </View>
-      );
-    }
-
-    if (uniqueMeets.length === 0) {
-      return (
-        <View style={styles.centerContainer}>
-          <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {`No Meets Found for ${club}`}
-          </ThemedText>
-        </View>
-      );
-    }
-
-    return null;
+    return <EmptyState title={`No Meets Found for ${club}`} />;
   };
 
   const renderMeetItem = ({ item }: { item: ClubMeet }) => {
@@ -174,7 +126,7 @@ function ClubMeetsListScreenContent() {
         ) : null}
       </View>
       <IconSymbol
-        name={getChevronIcon("right")}
+        name="chevron.right"
         size={20}
         color={colors.link}
       />
@@ -192,77 +144,11 @@ function ClubMeetsListScreenContent() {
         }}
       />
 
-      <View
-        style={[
-          styles.searchWrapper,
-          {
-            backgroundColor: colors.background,
-            borderBottomColor: colors.border,
-            paddingTop: insets.top + 12,
-          },
-        ]}
-      >
-        <View style={styles.searchRow}>
-          <Pressable
-            onPress={() => router.back()}
-            style={({ pressed }) => [
-              styles.backButton,
-              pressed && { opacity: 0.7 },
-            ]}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-          >
-            <IconSymbol
-              name={Platform.OS === "ios" ? "chevron.left" : "arrow.back"}
-              size={24}
-              color={colors.text}
-            />
-          </Pressable>
-          <View style={[styles.searchContainer, { flex: 1 }]}>
-            <View
-              style={[
-                styles.searchInputContainer,
-                { backgroundColor: colors.card },
-              ]}
-            >
-              <IconSymbol
-                name={Platform.OS === "ios" ? "magnifyingglass" : "search"}
-                size={18}
-                color={colors.secondaryText}
-              />
-              <TextInput
-                style={[styles.searchInput, { color: colors.text }]}
-                placeholder="Search meets..."
-                placeholderTextColor={colors.secondaryText}
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                autoCapitalize="none"
-                autoCorrect={false}
-                spellCheck={false}
-              />
-              {searchQuery.length > 0 && (
-                <Pressable
-                  onPress={() => setSearchQuery("")}
-                  hitSlop={13}
-                  accessibilityRole="button"
-                  accessibilityLabel="Clear search"
-                >
-                  <IconSymbol
-                    name={
-                      Platform.OS === "ios"
-                        ? "xmark.circle.fill"
-                        : "close-circle"
-                    }
-                    size={18}
-                    color={colors.secondaryText}
-                  />
-                </Pressable>
-              )}
-            </View>
-          </View>
-        </View>
-      </View>
+      <ClubScreenHeader
+        search={searchQuery}
+        onChangeSearch={setSearchQuery}
+        placeholder="Search meets..."
+      />
 
       {uniqueMeets.length > 0 ? (
         <FlatList
@@ -291,54 +177,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  searchWrapper: {
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-  },
-  searchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  backButton: {
-    paddingVertical: 8,
-    paddingRight: 4,
-  },
-  searchContainer: {
-    marginBottom: 0,
-  },
-  searchInputContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 10,
-    gap: 8,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 16,
-    paddingVertical: 0,
-  },
   listContent: {
     padding: 16,
     gap: 12,
-  },
-  centerContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: "600",
-    marginBottom: 8,
-  },
-  emptyText: {
-    fontSize: 14,
-    textAlign: "center",
   },
   meetItem: {
     borderRadius: 12,

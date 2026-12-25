@@ -1,5 +1,10 @@
 import { isRecord } from '@/lib/is-record';
-import { UNKNOWN_PLATFORM, type LiftResult, type Platform } from '@/data/types/athletes';
+import {
+  UNKNOWN_PLATFORM,
+  type AthleteMeetResult,
+  type LiftResult,
+  type Platform,
+} from '@/data/types/athletes';
 
 const OPTIONAL_SESSION_FIELDS = ['date', 'startTime', 'weighInTime', 'displayDate'];
 
@@ -124,6 +129,22 @@ export function filterSessionAthletes(
 
 export function freshRosterReplacesShown(freshCount: number, shownCount: number): boolean {
   return freshCount > 0 || shownCount === 0;
+}
+
+export type Lift = 'snatch' | 'cj';
+
+type AttemptWeights = Pick<
+  AthleteMeetResult,
+  'snatch1' | 'snatch2' | 'snatch3' | 'cj1' | 'cj2' | 'cj3'
+>;
+
+export function attemptsOf<Row extends Partial<AttemptWeights>>(
+  row: Row,
+  lift: Lift,
+): readonly [Row['snatch1' | 'cj1'], Row['snatch2' | 'cj2'], Row['snatch3' | 'cj3']] {
+  return lift === 'snatch'
+    ? [row.snatch1, row.snatch2, row.snatch3]
+    : [row.cj1, row.cj2, row.cj3];
 }
 
 export function maxSuccessfulAttempt(

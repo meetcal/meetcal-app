@@ -1,24 +1,19 @@
-import { showToast } from "@/components/ui/Toast";
+import { useRequirePremium } from "@/hooks/useRequirePremium";
 import { fetchUserPreferences, patchAutoUnsavePreference } from "@/lib/api/user-preferences-api";
-import { premiumActionFor, type PremiumAccess } from "@/lib/premium-access";
-import { AuthGuardOptions } from "@/utils/authGuard";
+import { showToast } from "@/lib/toast";
 import { useAuth, useUser } from "@clerk/expo";
-import type { useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import { ProfileSwitchSetting } from "./ProfileSwitchSetting";
 
-interface AutoUnsaveSettingProps {
-  premiumAccess: PremiumAccess;
-  requireAuth: (options: AuthGuardOptions) => boolean | null;
-  router: ReturnType<typeof useRouter>;
-}
+const AUTO_UNSAVE_GUARD = {
+  feature: "auto-unsave-started-sessions",
+  message: "Sign in to manage saved session cleanup.",
+  returnPath: "/schedule-toolbar/profile",
+};
 
-export function AutoUnsaveSetting({
-  premiumAccess,
-  requireAuth,
-  router,
-}: AutoUnsaveSettingProps) {
-  const isSubscribed = premiumAccess === "granted";
+export function AutoUnsaveSetting() {
+  const { requireAuth, requirePremium, access } = useRequirePremium();
+  const isSubscribed = access === "granted";
   const { user } = useUser();
   const { getToken } = useAuth();
   const [isEnabled, setIsEnabled] = useState(false);
@@ -66,14 +61,7 @@ export function AutoUnsaveSetting({
 
   const handleToggle = async () => {
     if (savingRef.current) return;
-    const authResult = requireAuth({
-      feature: "auto-unsave-started-sessions",
-      message: "Sign in to manage saved session cleanup.",
-      returnPath: "/schedule-toolbar/profile",
-    });
-    if (authResult === null || authResult === false) {
-      return;
-    }
+    if (!requireAuth(AUTO_UNSAVE_GUARD)) return;
 
     if (loadFailed) {
       showToast({
@@ -84,23 +72,7 @@ export function AutoUnsaveSetting({
     }
 
     const nextValue = !isEnabled;
-    if (nextValue) {
-      const premium = premiumActionFor(premiumAccess);
-      if (premium.kind === "notify") {
-        showToast(premium.toast);
-        return;
-      }
-      if (premium.kind === "paywall") {
-        router.push({
-          pathname: "/shared-screens/paywall",
-          params: {
-            from: "/schedule-toolbar/profile",
-            feature: "auto-unsave-started-sessions",
-          },
-        });
-        return;
-      }
-    }
+    if (nextValue && !requirePremium(AUTO_UNSAVE_GUARD)) return;
 
     savingRef.current = true;
     setIsSaving(true);
@@ -123,7 +95,7 @@ export function AutoUnsaveSetting({
     }
   };
 
-  const isPaused = isEnabled && premiumAccess === "denied" && !loadFailed;
+  const isPaused = isEnabled && access === "denied" && !loadFailed;
 
   return (
     <ProfileSwitchSetting

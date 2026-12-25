@@ -8,7 +8,7 @@ import {
   calendarEventKey,
   type CalendarSession,
   clearUnpersistedCalendarEventIds,
-  createCalendarEvents,
+  addToDefaultIosCalendar,
   createCalendarEventsToCalendar,
   describeCalendarWrite,
   getWritableCalendars,
@@ -317,39 +317,6 @@ describe("calendar destinations and failures", () => {
       await setPreferredAndroidCalendarId(stored);
       await expect(resolvePreferredAndroidCalendar()).resolves.toBeNull();
       await expect(AsyncStorage.getItem(PREFERRED_KEY)).resolves.toBeNull();
-    });
-  });
-
-  describe("createCalendarEvents on Android", () => {
-    beforeEach(() => onPlatform("android"));
-
-    it("asks for a default calendar when none is chosen, writing nothing", async () => {
-      mockGetCalendarsAsync.mockResolvedValue([sdkCalendar({ id: "7" })]);
-      await expect(createCalendarEvents([SESSION])).rejects.toThrow(
-        "Choose a default calendar on this device before adding sessions.",
-      );
-      expect(mockCreateEventAsync).not.toHaveBeenCalled();
-    });
-
-    it("writes to the stored calendar", async () => {
-      mockGetCalendarsAsync.mockResolvedValue([sdkCalendar({ id: "7" })]);
-      await setPreferredAndroidCalendarId("7");
-      await expect(createCalendarEvents([SESSION])).resolves.toEqual({
-        total: 1,
-        created: 1,
-        updated: 0,
-        failed: 0,
-      });
-      expect(itemAt(mockCreateEventAsync.mock.calls, 0)[0]).toBe("7");
-    });
-
-    it("shows the platform copy, not the SDK's text, when the SDK rejects", async () => {
-      mockCreateEventAsync.mockRejectedValue(new Error("Cannot find calendar with id 17"));
-      const failure = (await createCalendarEvents([SESSION], "17").catch((e: unknown) => e)) as Error;
-      expect(failure.message).toBe(
-        "Could not add events to calendar. Please make sure you have a calendar account configured and try again.",
-      );
-      expect(failure.message).not.toContain("id 17");
     });
   });
 
@@ -762,7 +729,7 @@ describe("calendar destinations and failures", () => {
     });
   });
 
-  describe("createCalendarEvents on iOS", () => {
+  describe("addToDefaultIosCalendar", () => {
     beforeEach(() => onPlatform("ios"));
 
     it("falls back to the first writable calendar, never a read-only one", async () => {
@@ -771,7 +738,7 @@ describe("calendar destinations and failures", () => {
         sdkCalendar({ id: "subscribed", allowsModifications: false }),
         sdkCalendar({ id: "home" }),
       ]);
-      await createCalendarEvents([SESSION]);
+      await addToDefaultIosCalendar([SESSION]);
       expect(itemAt(mockCreateEventAsync.mock.calls, 0)[0]).toBe("home");
     });
 
@@ -780,7 +747,7 @@ describe("calendar destinations and failures", () => {
       mockGetCalendarsAsync.mockResolvedValue([
         sdkCalendar({ id: "subscribed", allowsModifications: false }),
       ]);
-      await expect(createCalendarEvents([SESSION])).rejects.toThrow("No suitable calendar found");
+      await expect(addToDefaultIosCalendar([SESSION])).rejects.toThrow("No suitable calendar found");
       expect(mockCreateEventAsync).not.toHaveBeenCalled();
     });
 
@@ -793,14 +760,14 @@ describe("calendar destinations and failures", () => {
       });
       const timeZoneMessage =
         "This meet's time zone isn't known yet, so its sessions can't be added to your calendar. Try again later.";
-      await expect(createCalendarEvents([SESSION])).rejects.toThrow(timeZoneMessage);
+      await expect(addToDefaultIosCalendar([SESSION])).rejects.toThrow(timeZoneMessage);
       expect(mockCreateEventAsync).not.toHaveBeenCalled();
     });
 
     it("shows the iOS copy when the SDK rejects", async () => {
       mockGetDefaultCalendarAsync.mockResolvedValue(sdkCalendar({ id: "home" }) as never);
       mockCreateEventAsync.mockRejectedValue(new Error("EKErrorDomain error 1"));
-      await expect(createCalendarEvents([SESSION])).rejects.toThrow(
+      await expect(addToDefaultIosCalendar([SESSION])).rejects.toThrow(
         /^Could not add events to calendar\. Please try again\.$/,
       );
     });

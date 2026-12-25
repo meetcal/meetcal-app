@@ -15,6 +15,7 @@ import {
   fetchAgeGroups,
   fetchRecordFederations,
 } from "@/lib/database/fetch-records";
+import { ageGroupOptions, GENDER_SECTION, pickOption } from "@/lib/comp-data-filters";
 import { filterSummary } from "@/lib/filter-summary";
 import { formatAgeGroupLabel, sortAgeGroups } from "@/lib/sortAgeGroups";
 import { RecordsFilters, Gender, RecordsData, WeightClassRecord } from "@/types/records";
@@ -59,7 +60,6 @@ function RecordsScreenContent() {
   const {
     filters,
     setFilters,
-    setTempFilters,
     openFilters,
     filterModalProps,
   } = useFilterState<RecordsFilters>({
@@ -98,8 +98,7 @@ function RecordsScreenContent() {
       ageGroup: "Senior",
     };
     setFilters(defaults);
-    setTempFilters(defaults);
-  }, [filters.federation, setFilters, setTempFilters]);
+  }, [filters.federation, setFilters]);
 
   const ageGroupsForFederation = useMemo(
     () => sortAgeGroups(Object.keys(allRecords)),
@@ -107,28 +106,17 @@ function RecordsScreenContent() {
   );
 
   useEffect(() => {
-    const firstAgeGroup = ageGroupsForFederation[0];
-    if (!filters.federation || firstAgeGroup === undefined) {
-      return;
-    }
-    if (!ageGroupsForFederation.includes(filters.ageGroup)) {
-      setFilters((prev) => ({ ...prev, ageGroup: firstAgeGroup }));
-      setTempFilters((prev) => ({ ...prev, ageGroup: firstAgeGroup }));
-    }
+    const ageGroup = pickOption(filters.ageGroup, ageGroupsForFederation);
+    if (!filters.federation || ageGroup === filters.ageGroup) return;
+    setFilters((prev) => ({ ...prev, ageGroup }));
   }, [
     ageGroupsForFederation,
     filters.ageGroup,
     filters.federation,
     setFilters,
-    setTempFilters,
   ]);
 
-  const displayAgeGroup = useMemo(() => {
-    if (ageGroupsForFederation.includes(filters.ageGroup)) {
-      return filters.ageGroup;
-    }
-    return ageGroupsForFederation[0] || filters.ageGroup || "";
-  }, [ageGroupsForFederation, filters.ageGroup]);
+  const displayAgeGroup = pickOption(filters.ageGroup, ageGroupsForFederation);
 
   const currentRecords = useMemo<WeightClassRecord[]>(() => {
     return allRecords[displayAgeGroup]?.[genderOr(filters.gender, "Men")] ?? [];
@@ -164,21 +152,11 @@ function RecordsScreenContent() {
             label: fed,
           })),
         },
-        {
-          id: "gender",
-          title: "Gender",
-          options: [
-            { value: "Men", label: "Men" },
-            { value: "Women", label: "Women" },
-          ],
-        },
+        GENDER_SECTION,
         {
           id: "ageGroup",
           title: "Age Group",
-          options: modalAgeGroups.map((ageGroup) => ({
-            value: ageGroup,
-            label: formatAgeGroupLabel(ageGroup),
-          })),
+          options: ageGroupOptions(modalAgeGroups),
           dependsOn: ["federation"],
         },
       ];

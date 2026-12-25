@@ -1,7 +1,7 @@
 import { PlatformBadge } from "@/components/schedule-details/PlatformBadge";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { ThemedText } from "@/components/ui/ThemedText";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { useSavedSessions } from "@/contexts/SavedSessionsContext";
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { useAppColors } from "@/hooks/useAppColors";
@@ -69,14 +69,12 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
   });
 
   const handleSavePress = async () => {
-    const authResult = requireAuth({
+    const isAllowed = requireAuth({
       feature: "save-session",
       message: "Sign in to save sessions and sync them across your devices.",
       returnPath,
     });
-    if (authResult === null || authResult === false) {
-      return;
-    }
+    if (!isAllowed) return;
 
     if (isSaved) {
       const removed = await removeSession(sessionId);

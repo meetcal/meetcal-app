@@ -1,6 +1,7 @@
 import React from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { IconSymbol } from "@/components/ui/IconSymbol";
+import type { AppIconName } from "@/components/ui/ionicon-for-sf-symbol";
 import { ThemedText } from "@/components/ui/ThemedText";
 import type { AppColors } from "@/hooks/useAppColors";
 import { formatMakeRate } from "@/lib/club-recap";
@@ -15,7 +16,7 @@ function PremiumStatCard({
 }: {
   title: string;
   value: string;
-  icon: string;
+  icon: AppIconName;
   accentColor: string;
   colors: AppColors;
 }) {
@@ -75,28 +76,28 @@ export function ClubRecapStats({ stats, colors }: { stats: ClubMeetStats; colors
         <PremiumStatCard
           title="Athletes"
           value={stats.totalAthletes.toString()}
-          icon={Platform.OS === "ios" ? "person.3.fill" : "people"}
+          icon="person.3.fill"
           accentColor={colors.link}
           colors={colors}
         />
         <PremiumStatCard
           title="Total Weight"
           value={`${Math.round(stats.totalWeightLifted)} kg`}
-          icon={Platform.OS === "ios" ? "scalemass.fill" : "barbell"}
+          icon="scalemass.fill"
           accentColor={colors.totalColor}
           colors={colors}
         />
         <PremiumStatCard
           title="Comp PRs"
           value={stats.totalPRs.toString()}
-          icon={Platform.OS === "ios" ? "star.fill" : "star"}
+          icon="star.fill"
           accentColor={colors.prColor}
           colors={colors}
         />
         <PremiumStatCard
           title="Perfect 6/6"
           value={stats.perfect6for6.toString()}
-          icon={Platform.OS === "ios" ? "checkmark.circle.fill" : "checkmark-circle"}
+          icon="checkmark.circle.fill"
           accentColor={colors.success}
           colors={colors}
         />
