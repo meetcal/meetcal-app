@@ -7,6 +7,7 @@ import { MODAL_CARD_MAX_WIDTH } from "@/constants/Layout";
 import { renderTree } from "@/test-support/render";
 
 jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual<object>("react-native-safe-area-context"),
   useSafeAreaInsets: () => ({ top: 0, bottom: 34, left: 84, right: 0 }),
 }));
 

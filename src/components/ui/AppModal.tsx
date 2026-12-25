@@ -1,6 +1,7 @@
 import React from "react";
 import { Modal, type ModalProps, Platform } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SafeAreaInsetsContext, SafeAreaProvider } from "react-native-safe-area-context";
+import { useWindowInsets } from "@/contexts/WindowInsetsContext";
 import { type HorizontalInsets, useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 
 type ModalContent = (screenInsets: HorizontalInsets) => React.ReactNode;
@@ -10,11 +11,16 @@ export type AppModalProps = Omit<ModalProps, "children"> & {
 };
 
 export function AppModal({ children, ...modalProps }: AppModalProps) {
+  const windowInsets = useWindowInsets();
   const isNativeSheet = Platform.OS === "ios" && modalProps.presentationStyle === "pageSheet";
   const content = <InsetContent render={children} />;
   return (
     <Modal {...modalProps}>
-      {isNativeSheet ? <SafeAreaProvider>{content}</SafeAreaProvider> : content}
+      {isNativeSheet ? (
+        <SafeAreaProvider>{content}</SafeAreaProvider>
+      ) : (
+        <SafeAreaInsetsContext.Provider value={windowInsets}>{content}</SafeAreaInsetsContext.Provider>
+      )}
     </Modal>
   );
 }

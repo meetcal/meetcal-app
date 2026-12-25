@@ -96,6 +96,7 @@ export function WrappedSearchPage({ search }: { search: WrappedSearch }) {
         <Pressable
           testID="wrapped-page"
           accessible={false}
+          focusable={false}
           onPress={leaveSearchField}
           style={styles.searchPage}
         >
@@ -127,13 +128,17 @@ LIFTING
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.yearRow}
               style={styles.yearScroll}
+              keyboardShouldPersistTaps="handled"
             >
               {YEARS.map((year) => {
                 const isSelected = selectedYear === year;
                 return (
                   <Pressable
                     key={year}
-                    onPress={() => setSelectedYear(year)}
+                    onPress={() => {
+                      leaveSearchField();
+                      setSelectedYear(year);
+                    }}
                     disabled={loading}
                     style={[styles.yearPill, isSelected && styles.yearPillActive]}
                     accessibilityRole="button"

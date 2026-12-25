@@ -7,8 +7,8 @@ import { renderTree } from "@/test-support/render";
 
 let pull!: ReturnType<typeof usePullToRefresh>;
 
-function Harness({ refresh }: { refresh: () => Promise<unknown> }) {
-  const value = usePullToRefresh(refresh);
+function Harness({ refresh, meet = null }: { refresh: () => Promise<unknown>; meet?: string | null }) {
+  const value = usePullToRefresh(refresh, meet);
   React.useEffect(() => {
     pull = value;
   });
@@ -30,6 +30,31 @@ it("spins from the pull until its refresh ends, and ignores a second pull meanwh
 
   await act(async () => {
     work.resolve();
+  });
+  expect(pull.refreshing).toBe(false);
+  act(() => tree.unmount());
+});
+
+it("starts clean on another meet, and the first meet's answer does not stop its spinner", async () => {
+  const first = deferred<void>();
+  const second = deferred<void>();
+  const tree = renderTree(<Harness refresh={() => first.promise} meet="Meet A" />);
+  await act(async () => {
+    void pull.onRefresh();
+  });
+  act(() => tree.update(<Harness refresh={() => second.promise} meet="Meet B" />));
+  expect(pull.refreshing).toBe(false);
+
+  await act(async () => {
+    void pull.onRefresh();
+  });
+  expect(pull.refreshing).toBe(true);
+  await act(async () => {
+    first.resolve();
+  });
+  expect(pull.refreshing).toBe(true);
+  await act(async () => {
+    second.resolve();
   });
   expect(pull.refreshing).toBe(false);
   act(() => tree.unmount());

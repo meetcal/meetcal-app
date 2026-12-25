@@ -173,7 +173,7 @@ export function useStartListData(selectedMeet: string | null) {
   }, [athletes.length, loading, schedule.length, selectedMeet]);
 
   const reload = useCallback(() => load(true), [load]);
-  const { refreshing, onRefresh: refresh } = usePullToRefresh(reload);
+  const { refreshing, onRefresh: refresh } = usePullToRefresh(reload, selectedMeet);
 
   return { athletes, schedule, loading, refreshing, refresh, loadFailure };
 }

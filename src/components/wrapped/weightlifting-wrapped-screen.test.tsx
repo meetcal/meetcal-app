@@ -139,6 +139,18 @@ describe("WeightliftingWrappedScreen name suggestions", () => {
     expect(input().props.value).toBe("john smi");
   });
 
+  it("picking a year closes the list and keeps the name", async () => {
+    await typeAndPause("john smi");
+    await answer("john smi", ["John Smith"]);
+    const lastYear = String(new Date().getFullYear() - 1);
+    pickShown(lastYear);
+    expect(shownNames()).toEqual([]);
+    expect(input().props.value).toBe("john smi");
+    expect(texts()).not.toContain("DID YOU MEAN…");
+    await submitBox();
+    expect(jest.mocked(fetchWrapped)).toHaveBeenLastCalledWith("john smi", Number(lastYear), false);
+  });
+
   it("picking a suggestion fills the box", async () => {
     await typeAndPause("john smi");
     await answer("john smi", ["John Smith", "Johnny Smithers"]);
@@ -329,6 +341,22 @@ describe("WeightliftingWrappedScreen athlete selection", () => {
     expect(tree.root.findAllByType(FlatList)).toHaveLength(1);
     expect(texts()).toContain("JOHN SMITH");
     expect(texts()).toEqual(expect.arrayContaining(["Spring Open", "Top 5%"]));
+  });
+
+  it("sizes each slide to the room it is given, not to the window", async () => {
+    wrappedAnswers(athleteAnswer("John Smith"));
+    await submit("john smith");
+    const slideHeights = () =>
+      tree.root
+        .findAll((n) => typeof n.type === "string")
+        .map((n) => StyleSheet.flatten(n.props.style))
+        .filter((style) => style?.width === 466)
+        .map((style) => style.height);
+    expect(new Set(slideHeights())).toEqual(new Set([900]));
+    act(() => {
+      tree.root.findByType(FlatList).props.onLayout({ nativeEvent: { layout: { height: 820 } } });
+    });
+    expect(new Set(slideHeights())).toEqual(new Set([820]));
   });
 
   it("shows an error toast when the request fails", async () => {

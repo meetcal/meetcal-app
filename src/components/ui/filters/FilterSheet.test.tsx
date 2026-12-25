@@ -5,6 +5,7 @@ import FilterSheet from "@/components/ui/filters/FilterSheet.ios";
 import { WindowInsetsProvider } from "@/contexts/WindowInsetsContext";
 
 jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual<object>("react-native-safe-area-context"),
   SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 84, right: 0 }),
 }));

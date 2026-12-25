@@ -15,7 +15,7 @@ import { IconSymbol } from "@/components/ui/IconSymbol";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
 import { Palette, WhiteAlpha, WrappedPalette } from "@/constants/Palette";
 import type { WrappedSearch } from "@/hooks/useWrappedSearch";
-import { dropdownFit } from "@/lib/dropdown-fit";
+import { DROPDOWN_GAP, dropdownFit } from "@/lib/dropdown-fit";
 
 type WrappedNameFieldProps = {
   search: WrappedSearch;
@@ -152,7 +152,7 @@ const styles = StyleSheet.create({
     top: "100%",
     left: 0,
     right: 0,
-    marginTop: 6,
+    marginTop: DROPDOWN_GAP,
     backgroundColor: WrappedPalette.midnight,
     borderRadius: 12,
     borderWidth: 1,

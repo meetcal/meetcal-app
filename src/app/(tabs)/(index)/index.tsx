@@ -68,7 +68,6 @@ export default function ScheduleScreen() {
   const { isOffline } = useIsOffline();
   const { onboardingStatus, completeOnboarding } = useOnboardingStatus();
   const [showFilterModal, setShowFilterModal] = useState(false);
-  const [isRefreshingMeets, setIsRefreshingMeets] = useState(false);
   const [isChangingMeet, setIsChangingMeet] = useState(false);
 
   const {
@@ -80,7 +79,7 @@ export default function ScheduleScreen() {
     refreshSchedule,
   } = useScheduleData(selectedMeet, resolvedMeetTimeZone(meetDetails) ?? undefined);
 
-  const { refreshing, onRefresh } = usePullToRefresh(refreshSchedule);
+  const { refreshing, onRefresh } = usePullToRefresh(refreshSchedule, selectedMeet);
 
   const onScheduleLayout = useStartupScreenReport(
     {
@@ -149,8 +148,7 @@ export default function ScheduleScreen() {
     setHeaderTitle,
   });
 
-  const handleRefreshMeets = useCallback(async () => {
-    setIsRefreshingMeets(true);
+  const refreshMeetsOrWarn = useCallback(async () => {
     try {
       await refreshAvailableMeets();
     } catch (error) {
@@ -159,10 +157,10 @@ export default function ScheduleScreen() {
         type: "error",
         message: "Couldn't load meets. Check your connection and try again.",
       });
-    } finally {
-      setIsRefreshingMeets(false);
     }
   }, [refreshAvailableMeets]);
+  const { refreshing: isRefreshingMeets, onRefresh: handleRefreshMeets } =
+    usePullToRefresh(refreshMeetsOrWarn);
 
   const handleSelectMeet = useCallback(
     async (meetName: string) => {

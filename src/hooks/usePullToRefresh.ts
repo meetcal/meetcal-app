@@ -1,22 +1,27 @@
 import { useCallback, useRef, useState } from "react";
 
-export function usePullToRefresh(refresh: () => Promise<unknown>) {
-  const [refreshing, setRefreshing] = useState(false);
-  const isPulling = useRef(false);
+type Pull = { subject: string | null };
+
+export function usePullToRefresh(refresh: () => Promise<unknown>, subject: string | null = null) {
+  const [pull, setPull] = useState<Pull | null>(null);
+  const latestPull = useRef<Pull | null>(null);
 
   const onRefresh = useCallback(async () => {
-    if (isPulling.current) return;
-    isPulling.current = true;
-    setRefreshing(true);
+    if (latestPull.current?.subject === subject) return;
+    const thisPull = { subject };
+    latestPull.current = thisPull;
+    setPull(thisPull);
     try {
       await refresh();
     } catch (error) {
       console.error("Pull to refresh failed:", error);
     } finally {
-      isPulling.current = false;
-      setRefreshing(false);
+      if (latestPull.current === thisPull) {
+        latestPull.current = null;
+        setPull(null);
+      }
     }
-  }, [refresh]);
+  }, [refresh, subject]);
 
-  return { refreshing, onRefresh };
+  return { refreshing: pull !== null && pull.subject === subject, onRefresh };
 }

@@ -1,4 +1,15 @@
-import type { EdgeInsets } from 'react-native-safe-area-context';
-import { createRequiredContext } from '@/contexts/createRequiredContext';
+import { type EdgeInsets, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { createOptionalContext } from '@/contexts/createRequiredContext';
 
-export const [WindowInsetsProvider, useWindowInsets] = createRequiredContext<EdgeInsets>('WindowInsets');
+const [WindowInsetsProvider, useProvidedWindowInsets] = createOptionalContext<EdgeInsets>();
+
+export { WindowInsetsProvider };
+
+export function useWindowInsets(): EdgeInsets {
+  const screenInsets = useSafeAreaInsets();
+  return useProvidedWindowInsets() ?? screenInsets;
+}
+
+export function useIsTopInsetCovered(): boolean {
+  return useSafeAreaInsets().top < useWindowInsets().top;
+}

@@ -29,6 +29,7 @@ import {
   ScreenErrorBoundary,
 } from "@/components/navigation/ScreenErrorBoundary";
 import { OfflineFrame } from "@/components/offline/OfflineFrame";
+import { useHeaderInsetOptions } from "@/hooks/useStackScreenOptions";
 import { ToastProvider } from "@/components/ui/Toast";
 import { UpdateNotification } from "@/components/schedule/UpdateNotification";
 import { SavedSessionsProvider } from "@/contexts/SavedSessionsContext";
@@ -395,20 +396,26 @@ function RootLayoutContent() {
         <SplashRouteReporter />
         <WatchSync />
         <OfflineFrame>
-          <Stack
-            screenOptions={{ headerShown: false }}
-            unstable_screenErrorBoundary={ScreenErrorBoundary}
-          >
-            <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
-            <Stack.Screen name="(auth)" />
-            <Stack.Screen name="schedule-toolbar/offline-data" />
-            <Stack.Screen name="schedule-toolbar/profile" />
-            <Stack.Screen name="schedule-toolbar/widget-settings" />
-            <Stack.Screen name="schedule-toolbar/submit-meet" />
-          </Stack>
+          <RootStack />
         </OfflineFrame>
         <StatusBar style={currentTheme === "dark" ? "light" : "dark"} />
       </ToastProvider>
     </ThemeProvider>
+  );
+}
+
+function RootStack() {
+  return (
+    <Stack
+      screenOptions={{ ...useHeaderInsetOptions(), headerShown: false }}
+      unstable_screenErrorBoundary={ScreenErrorBoundary}
+    >
+      <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
+      <Stack.Screen name="(auth)" />
+      <Stack.Screen name="schedule-toolbar/offline-data" />
+      <Stack.Screen name="schedule-toolbar/profile" />
+      <Stack.Screen name="schedule-toolbar/widget-settings" />
+      <Stack.Screen name="schedule-toolbar/submit-meet" />
+    </Stack>
   );
 }
