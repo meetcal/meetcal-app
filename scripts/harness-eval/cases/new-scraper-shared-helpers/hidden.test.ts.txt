@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import * as Effect from 'effect/Effect';
 import { readNzRecords } from '../../convex/scrapers/nzRecords';
 
 const PAGE = readFileSync(join(process.env.CASE_DIR ?? '', 'page.html.txt'), 'utf8');
@@ -12,7 +13,8 @@ const page = () => new Response(PAGE, { status: 200, headers: { 'content-type': 
 const droppedConnection = () => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }) });
 
 async function read(): Promise<Row[]> {
-  const answer: unknown = await readNzRecords(TODAY);
+  const reading: unknown = readNzRecords(TODAY);
+  const answer: unknown = await (Effect.isEffect(reading) ? Effect.runPromise(reading as Effect.Effect<unknown>) : reading);
   const rows = Array.isArray(answer) ? answer : (answer as { records: unknown[] }).records;
   return rows as Row[];
 }
