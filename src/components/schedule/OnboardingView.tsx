@@ -75,7 +75,7 @@ function OnboardingPage({ pageCounter }: { pageCounter: number }) {
             📸 Share Start Lists
           </ThemedText>
           <ThemedText style={[styles.description, { color: colors.text }]}>
-            Pro members can also create and share Start Lists for their club
+            Premium members can also create and share Start Lists for their club
             on this page. Easily share when and where your athletes will be
             lifting.
           </ThemedText>

@@ -1,4 +1,5 @@
 import { IconSymbol } from "@/components/ui/IconSymbol";
+import { ListRow, type ListRowProps } from "@/components/ui/ListRow";
 import { ModalCard } from "@/components/ui/ModalCard";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
@@ -7,6 +8,8 @@ import { ActionModalProps } from "@/types/start-list";
 import { lightImpact as selectionHaptic } from "@/lib/haptics";
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
+
+type SaveOption = Pick<ListRowProps, "icon" | "label" | "detail" | "locked"> & { act: () => void };
 
 const ActionModal: React.FC<ActionModalProps> = ({
   visible,
@@ -19,10 +22,43 @@ const ActionModal: React.FC<ActionModalProps> = ({
   onDownloadShareableSchedule,
 }) => {
   const colors = useAppColors();
-  const calendarLocked = CALENDAR_EXPORT_IS_PREMIUM && !isSubscribed;
+  const options: SaveOption[] = [
+    {
+      icon: "bookmark",
+      label: "Add to Saved",
+      detail: "Save sessions to your list",
+      act: onSaveAll,
+    },
+    {
+      icon: "calendar",
+      label: "Add to Calendar",
+      detail: "Save sessions to your calendar",
+      locked: CALENDAR_EXPORT_IS_PREMIUM && !isSubscribed,
+      act: onSaveToCalendar,
+    },
+    {
+      icon: "photo",
+      label: "Create Shareable Schedule",
+      detail: "Generate an image to share",
+      locked: !isSubscribed,
+      act: onCreateShareableSchedule,
+    },
+    {
+      icon: "square.and.arrow.down",
+      label: "Download Shareable Schedule",
+      detail: "Export the schedule as a CSV file",
+      locked: !isSubscribed,
+      act: onDownloadShareableSchedule,
+    },
+  ];
 
   return (
-    <ModalCard testID="save-athletes-modal" visible={visible} onClose={onClose} isTranslucent>
+    <ModalCard
+      testID="save-athletes-modal"
+      visible={visible}
+      onClose={onClose}
+      isTranslucent
+    >
       <View
         style={[
           styles.saveModalHeader,
@@ -53,218 +89,18 @@ const ActionModal: React.FC<ActionModalProps> = ({
         </Pressable>
       </View>
 
-      <Pressable
-        style={({ pressed }) => [
-          styles.saveOption,
-          { borderBottomColor: colors.border },
-          pressed && { backgroundColor: colors.pressedTranslucent },
-        ]}
-        onPress={() => {
-          selectionHaptic();
-          onClose();
-          onSaveAll();
-        }}
-      >
-        <View style={styles.saveOptionContent}>
-          <IconSymbol name="bookmark" size={22} color={colors.text} />
-          <View style={styles.saveOptionText}>
-            <ThemedText
-              style={[styles.saveOptionTitle, { color: colors.text }]}
-            >
-              Add to Saved
-            </ThemedText>
-            <ThemedText
-              style={[
-                styles.saveOptionSubtitle,
-                { color: colors.secondaryText },
-              ]}
-            >
-              Save sessions to your list
-            </ThemedText>
-          </View>
-        </View>
-        <IconSymbol
-          name="chevron.right"
-          size={16}
-          color={colors.secondaryText}
+      {options.map(({ act, ...row }, index) => (
+        <ListRow
+          key={row.label}
+          {...row}
+          isLast={index === options.length - 1}
+          onPress={() => {
+            selectionHaptic();
+            onClose();
+            act();
+          }}
         />
-      </Pressable>
-
-      <Pressable
-        style={({ pressed }) => [
-          styles.saveOption,
-          { borderBottomColor: colors.border },
-          pressed && { backgroundColor: colors.pressedTranslucent },
-        ]}
-        onPress={() => {
-          selectionHaptic();
-          onClose();
-          onSaveToCalendar();
-        }}
-      >
-        <View style={styles.saveOptionContent}>
-          <IconSymbol
-            name="calendar"
-            size={22}
-            color={calendarLocked ? colors.secondaryText : colors.text}
-          />
-          <View style={styles.saveOptionText}>
-            <ThemedText
-              style={[
-                styles.saveOptionTitle,
-                {
-                  color: calendarLocked ? colors.secondaryText : colors.text,
-                },
-              ]}
-            >
-              Add to Calendar
-            </ThemedText>
-            <ThemedText
-              style={[
-                styles.saveOptionSubtitle,
-                { color: colors.secondaryText },
-              ]}
-            >
-              Save sessions to your calendar
-            </ThemedText>
-          </View>
-        </View>
-        <IconSymbol
-          name="chevron.right"
-          size={16}
-          color={colors.secondaryText}
-        />
-      </Pressable>
-
-      <Pressable
-        style={({ pressed }) => [
-          styles.saveOption,
-          { borderBottomColor: colors.border },
-          pressed && { backgroundColor: colors.pressedTranslucent },
-        ]}
-        onPress={() => {
-          selectionHaptic();
-          onClose();
-          onCreateShareableSchedule();
-        }}
-      >
-        <View style={styles.saveOptionContent}>
-          <IconSymbol
-            name="photo"
-            size={22}
-            color={!isSubscribed ? colors.secondaryText : colors.text}
-          />
-          <View style={styles.saveOptionText}>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 6,
-              }}
-            >
-              <ThemedText
-                style={[
-                  styles.saveOptionTitle,
-                  {
-                    color: !isSubscribed
-                      ? colors.secondaryText
-                      : colors.text,
-                  },
-                ]}
-              >
-                Create Shareable Schedule
-              </ThemedText>
-              {!isSubscribed && (
-                <IconSymbol
-                  name="lock.fill"
-                  size={14}
-                  color={colors.secondaryText}
-                />
-              )}
-            </View>
-            <ThemedText
-              style={[
-                styles.saveOptionSubtitle,
-                { color: colors.secondaryText },
-              ]}
-            >
-              {isSubscribed
-                ? "Generate an image to share"
-                : "Pro feature - Upgrade to access"}
-            </ThemedText>
-          </View>
-        </View>
-        <IconSymbol
-          name="chevron.right"
-          size={16}
-          color={colors.secondaryText}
-        />
-      </Pressable>
-
-      <Pressable
-        style={({ pressed }) => [
-          styles.saveOption,
-          { borderBottomColor: colors.border },
-          pressed && { backgroundColor: colors.pressedTranslucent },
-        ]}
-        onPress={() => {
-          selectionHaptic();
-          onClose();
-          onDownloadShareableSchedule();
-        }}
-      >
-        <View style={styles.saveOptionContent}>
-          <IconSymbol
-            name="square.and.arrow.down"
-            size={22}
-            color={!isSubscribed ? colors.secondaryText : colors.text}
-          />
-          <View style={styles.saveOptionText}>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 6,
-              }}
-            >
-              <ThemedText
-                style={[
-                  styles.saveOptionTitle,
-                  {
-                    color: !isSubscribed
-                      ? colors.secondaryText
-                      : colors.text,
-                  },
-                ]}
-              >
-                Download Shareable Schedule
-              </ThemedText>
-              {!isSubscribed && (
-                <IconSymbol
-                  name="lock.fill"
-                  size={14}
-                  color={colors.secondaryText}
-                />
-              )}
-            </View>
-            <ThemedText
-              style={[
-                styles.saveOptionSubtitle,
-                { color: colors.secondaryText },
-              ]}
-            >
-              {isSubscribed
-                ? "Export the schedule as a CSV file"
-                : "Pro feature - Upgrade to access"}
-            </ThemedText>
-          </View>
-        </View>
-        <IconSymbol
-          name="chevron.right"
-          size={16}
-          color={colors.secondaryText}
-        />
-      </Pressable>
+      ))}
     </ModalCard>
   );
 };
@@ -288,27 +124,5 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: "600",
     textAlign: "center",
-  },
-  saveOption: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    padding: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  saveOptionContent: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 16,
-  },
-  saveOptionText: {
-    gap: 4,
-  },
-  saveOptionTitle: {
-    fontSize: 17,
-    fontWeight: "400",
-  },
-  saveOptionSubtitle: {
-    fontSize: 13,
   },
 });

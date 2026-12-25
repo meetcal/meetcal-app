@@ -1,5 +1,6 @@
 import { SLIDE_IN_FROM_RIGHT, stackHeaderOptions } from "@/lib/stack-header-options";
 import { IconSymbol } from "@/components/ui/IconSymbol";
+import { ListRow } from "@/components/ui/ListRow";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { GenericFilterModal } from "@/components/ui/filters";
@@ -283,21 +284,20 @@ function WidgetSettingsContent() {
         )}
 
         <View style={[styles.card, { backgroundColor: colors.card }]}>
-          <WidgetSettingsRow
-            title="Qualifying Totals"
-            subtitle={qualifyingTotals.subtitle}
+          <ListRow
+            label="Qualifying Totals"
+            detail={qualifyingTotals.subtitle}
             onPress={() => setActiveModal("qualifyingTotals")}
           />
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          <WidgetSettingsRow
-            title="A/B Standards"
-            subtitle={standards.subtitle}
+          <ListRow
+            label="A/B Standards"
+            detail={standards.subtitle}
             onPress={() => setActiveModal("standards")}
           />
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          <WidgetSettingsRow
-            title="International Rankings"
-            subtitle={rankings.subtitle || "Choose rankings filters"}
+          <ListRow
+            label="International Rankings"
+            detail={rankings.subtitle || "Choose rankings filters"}
+            isLast
             onPress={() => setActiveModal("intlRankings")}
           />
         </View>
@@ -393,49 +393,6 @@ function WidgetSettingsContent() {
       />
     </ThemedView>
   );
-
-}
-
-function WidgetSettingsRow({
-  title,
-  subtitle,
-  onPress,
-}: {
-  title: string;
-  subtitle: string;
-  onPress: () => void;
-}) {
-  const colors = useAppColors();
-
-  return (
-    <Pressable
-      style={({ pressed }) => [
-        styles.row,
-        pressed && { backgroundColor: colors.pressed },
-      ]}
-      onPress={onPress}
-    >
-      <View style={styles.rowText}>
-        <ThemedText style={[styles.rowTitle, { color: colors.text }]}>
-          {title}
-        </ThemedText>
-        <ThemedText
-          numberOfLines={1}
-          ellipsizeMode="tail"
-          style={[styles.rowSubtitle, { color: colors.secondaryText }]}
-        >
-          {subtitle}
-        </ThemedText>
-      </View>
-      <View style={styles.rowTrailing}>
-        <IconSymbol
-          name="chevron.right"
-          size={20}
-          color={colors.link}
-        />
-      </View>
-    </Pressable>
-  );
 }
 
 const styles = StyleSheet.create({
@@ -470,35 +427,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 2,
     elevation: 2,
-  },
-  row: {
-    minHeight: 76,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  rowText: {
-    flex: 1,
-    minWidth: 0,
-    marginRight: 12,
-  },
-  rowTitle: {
-    fontSize: 17,
-    fontWeight: "500",
-    marginBottom: 4,
-  },
-  rowSubtitle: {
-    fontSize: 14,
-  },
-  rowTrailing: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    marginLeft: 16,
   },
   saveButton: {
     minHeight: 52,
