@@ -1,4 +1,5 @@
 import React from "react";
+import { StyleSheet } from "react-native";
 import { act, create } from "react-test-renderer";
 import AthleteResultsScreen from "@/app/shared-screens/athlete-results";
 import type { AthleteLookup, AthleteMeetResult } from "@/data/types/athletes";
@@ -164,7 +165,8 @@ it("shows PRs and success rates, with no partial note, from the API history", as
   await act(async () => { tree = create(<AthleteResultsScreen />); });
 
   const rendered = JSON.stringify(tree.toJSON());
-  expect(rendered).toContain("API Open");
+  const meetName = tree.root.find((node) => typeof node.type === "string" && node.props.children === "API Open");
+  expect(StyleSheet.flatten(meetName.props.style)).toMatchObject({ flex: 1 });
   expect(rendered).toContain("Success Rates");
   expect(rendered).toContain('"PR"');
   expect(tree.root.findAllByProps({ testID: "athlete-results-partial-status" })).toHaveLength(0);

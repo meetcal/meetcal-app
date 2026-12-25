@@ -7,6 +7,7 @@ import type { FilterSection } from "@/types/filters";
 import { defaultQualifyingEvent, sortQualifyingEvents } from "@/lib/comp-data-filters";
 import { QualifyingTotalsData } from "@/lib/database/fetch-qualifying-totals";
 import { IntlRanking } from "@/lib/database/fetchIntlRankings";
+import { computeDefaultRankingFilters } from "@/lib/rankings-filters";
 import { sortAgeGroups } from "@/lib/sortAgeGroups";
 import { formatReferenceKg } from "@/lib/reference-values";
 import { StandardsData } from "@/types/standards";
@@ -502,7 +503,11 @@ export function normalizeWidgetSettings(
     buildTotalsAgeGroupOptions(totalsData, event),
   );
 
-  const meet = pickOption(settings.intlRankings.meet, rankingMeets);
+  const meet = pickOption(
+    settings.intlRankings.meet,
+    rankingMeets,
+    computeDefaultRankingFilters(intlRankings).meet,
+  );
   const ageCategory = pickOption(
     settings.intlRankings.ageCategory,
     buildRankingAgeCategoryOptions(intlRankings, meet),

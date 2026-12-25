@@ -168,13 +168,11 @@ describe("getLastYearBests", () => {
     expect(mockFetchApiYearBestsByNames).not.toHaveBeenCalled();
   });
 
-  it("returns zeros and does not crash when the full-history fetch throws", async () => {
+  it("rejects, rather than answering \"no results\", when the lookup fails with nothing stored", async () => {
     answerWindow({ bestSnatch: 0, bestCJ: 0, bestTotal: 0 });
     mockLatestRows.mockRejectedValue(new Error("network down"));
 
-    const result = await startListApi.getLastYearBests("Erroring Athlete");
-
-    expect(result).toEqual({ bestSnatch: 0, bestCJ: 0, bestTotal: 0 });
+    await expect(startListApi.getLastYearBests("Erroring Athlete")).rejects.toThrow("network down");
     expect(mockSaveAthleteBestsBatch).not.toHaveBeenCalled();
   });
 
@@ -455,6 +453,22 @@ describe("preloadYearBests", () => {
     pending.resolve({ Jane: jane });
     await expect(row).resolves.toEqual(jane);
     await expect(batch).resolves.toEqual({ Jane: jane });
+  });
+
+  it("leaves no rejection unhandled when a joined warm-up fails before the batch's own lookup answers", async () => {
+    const warmUp = Promise.withResolvers<Record<string, YearBests>>();
+    const own = Promise.withResolvers<Record<string, YearBests>>();
+    mockFetchApiYearBestsByNames.mockReturnValueOnce(warmUp.promise).mockReturnValueOnce(own.promise);
+
+    startListApi.preloadYearBests(["Jane"]);
+    await flushPromises();
+    const batch = startListApi.getLastYearBestsBatch(["Jane", "Amy"]);
+    await flushPromises();
+    warmUp.reject(new Error("offline"));
+    await flushPromises();
+    const amy = { bestSnatch: 90, bestCJ: 110, bestTotal: 200 };
+    own.resolve({ Amy: amy });
+    await expect(batch).resolves.toEqual({ Amy: amy });
   });
 
   it("lets a row look itself up rather than wait for a roster-sized batch", async () => {

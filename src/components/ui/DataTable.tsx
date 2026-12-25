@@ -48,7 +48,9 @@ export function DataTable<T>({
 }: DataTableProps<T>) {
   const colors = useAppColors();
   const failure = useLoadFailure(subject, error);
-  const hasRows = !loading && !failure && data.length > 0;
+  const state = loading ? "loading" : failure ? "error" : data.length > 0 ? "rows" : "empty";
+  const hasRows = state === "rows";
+  const stateTestID = `${testID}-${state}`;
 
   const renderItem = useCallback(
     ({ item, index }: { item: T; index: number }) => (
@@ -104,7 +106,7 @@ export function DataTable<T>({
     return (
       <View
         style={[styles.scrollView, styles.scrollContent]}
-        testID={testID}
+        testID={stateTestID}
       >
         <View
           style={[
@@ -133,7 +135,7 @@ export function DataTable<T>({
   return (
     <ScrollView
       style={styles.scrollView}
-      testID={testID}
+      testID={stateTestID}
       contentContainerStyle={styles.scrollContent}
       contentInsetAdjustmentBehavior="automatic"
       {...scrollViewProps}
