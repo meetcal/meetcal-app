@@ -2,7 +2,7 @@ import { NativeModules } from 'react-native';
 import type { SavedSession } from '@/lib/saved-sessions-store';
 import { MeetName } from '@/data/types/meet';
 import { createSessionDetailsDeepLink } from '@/utils/deepLinks';
-import { clockMinutes, convertZonedLocalToUTC, parseMeetCalendarDay } from '@/utils/timezone';
+import { clockMinutes, parseMeetCalendarDay, sessionStartMs } from '@/utils/timezone';
 import type { SavedWidgetRow } from '@/utils/widgetContract';
 import { devLog } from '@/lib/logger';
 
@@ -60,18 +60,6 @@ export function formatWidgetDayLabel(date: string | undefined): string | undefin
   return DAY_LABEL_FORMATTER.format(Date.UTC(calendarDay.year, calendarDay.month - 1, calendarDay.day));
 }
 
-export function widgetSessionStartAtMs(
-  session: Pick<SavedSession, 'date' | 'startTime'>,
-  timeZone: string | null,
-): number | undefined {
-  if (!timeZone || !session.date || !session.startTime) return undefined;
-  try {
-    return convertZonedLocalToUTC(session.date, session.startTime, timeZone).getTime();
-  } catch {
-    return undefined;
-  }
-}
-
 export function buildSavedWidgetRows(
   sessions: SavedSession[],
   eventTimezone: string | null,
@@ -99,8 +87,8 @@ export function buildSavedWidgetRows(
         date: session.date,
       }),
     };
-    const startAtMs = widgetSessionStartAtMs(session, startZone);
-    if (startAtMs !== undefined) row.start_at_ms = startAtMs;
+    const startAtMs = sessionStartMs(session, startZone);
+    if (startAtMs !== null) row.start_at_ms = startAtMs;
     const dayLabel = formatWidgetDayLabel(session.date);
     if (dayLabel) row.day_label = dayLabel;
     if (tz) row.time_zone = tz;

@@ -70,6 +70,12 @@ const CORPUS: CorpusEntry[] = [
   },
   {
     rule: 'meetcal-owners/one-owner',
+    file: 'src/lib/corpus/sessionStart.ts',
+    violation: "import { convertZonedLocalToUTC } from '@/utils/timezone';\nexport { convertZonedLocalToUTC };\n",
+    clean: "import { sessionStartMs } from '@/utils/timezone';\nexport { sessionStartMs };\n",
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
     file: 'convex/scrapers/corpus/directSync.ts',
     violation: "import { internal } from '../../_generated/api';\nexport const upsert = internal.ingest.upsertRecords;\n",
     clean: "import { syncRecordType } from '../lib/recordSync';\nexport const sync = syncRecordType;\n",

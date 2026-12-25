@@ -216,6 +216,18 @@ export function convertZonedLocalToUTC(
   return nearest.candidate;
 }
 
+export function sessionStartMs(
+  session: { date?: string; startTime?: string },
+  timeZone: string | null,
+): number | null {
+  if (!timeZone || !session.date || !session.startTime) return null;
+  try {
+    return convertZonedLocalToUTC(session.date, session.startTime, timeZone).getTime();
+  } catch {
+    return null;
+  }
+}
+
 const ABBREVIATION_FORMATTER_CACHE_LIMIT = 32;
 
 const abbreviationFormatterCache = new Map<string, Intl.DateTimeFormat>();

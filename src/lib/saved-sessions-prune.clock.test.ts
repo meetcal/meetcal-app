@@ -1,14 +1,12 @@
-import { getMeetConfig } from "@/data/meets/config";
+import { clearMeetConfigCache } from "@/data/meets/config";
 import { fetchApiMeets } from "@/lib/api/meets-api";
+import { fetchMeetByName } from "@/lib/database/meets-fetch";
 import { resetServerClockForTests } from "@/lib/api/server-clock";
 import { setApiTransportForTests, type ApiCall } from "@/lib/api/transport";
 import { pruneStartedSessions } from "@/lib/saved-sessions-prune";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 
-jest.mock("@/data/meets/config", () => ({
-  getMeetConfig: jest.fn(),
-  convertToUTC: jest.fn((time: string) => new Date(time)),
-}));
+jest.mock("@/lib/database/meets-fetch", () => ({ fetchMeetByName: jest.fn() }));
 
 function jwtFor(sub: string): string {
   const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -21,7 +19,7 @@ const expired: SavedSession = {
   sessionNumber: 1,
   platform: "Red",
   weightClass: "",
-  startTime: "2000-01-01T00:00:00.000Z",
+  startTime: "8:00 AM",
   weighInTime: "",
   date: "2000-01-01",
 };
@@ -33,7 +31,8 @@ describe("pruneStartedSessions with the real server clock", () => {
     jest.useFakeTimers({ now: new Date("2099-06-20T12:00:00.000Z") });
     resetServerClockForTests();
     calls.length = 0;
-    (getMeetConfig as jest.Mock).mockResolvedValue({ time: { timeZoneIdentifier: "America/New_York" } });
+    clearMeetConfigCache();
+    jest.mocked(fetchMeetByName).mockResolvedValue({ time: { timeZoneIdentifier: "America/New_York" } } as never);
     setApiTransportForTests(async (call: ApiCall) => {
       calls.push(call.kind === "clock" ? "clock" : call.fn);
       if (call.kind === "clock") return Date.now();

@@ -32,6 +32,13 @@ const OWNED_NAMES = [
     instead: 'Call isNetworkAvailable, watchNetworkStatus or onReconnect from @/lib/networkUtils, or useIsOffline or useRetryOnReconnect in a component.',
   },
   {
+    kind: 'import',
+    names: ['convertZonedLocalToUTC'],
+    in: 'src/',
+    owners: ['src/utils/calendar.ts', 'src/lib/api/api-meet-mappers.ts'],
+    instead: 'Call sessionStartMs from @/utils/timezone for when a session starts; it answers null when that is unknown.',
+  },
+  {
     kind: 'member',
     names: ['pruneRecords', 'upsertRecords', 'pruneStandards', 'upsertStandards'],
     in: 'convex/',

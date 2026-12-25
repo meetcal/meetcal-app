@@ -1,15 +1,11 @@
-import { convertToUTC, getMeetConfig } from "@/data/meets/config";
+import { clearMeetConfigCache } from "@/data/meets/config";
 import { fetchUserPreferences } from "@/lib/api/user-preferences-api";
 import { findExpiredSessionIds, pruneStartedSessions } from "@/lib/saved-sessions-prune";
+import { fetchMeetByName } from "@/lib/database/meets-fetch";
 import type { SavedSession } from "@/lib/saved-sessions-store";
+import { UNUSABLE_SESSION_STARTS } from "@/test-support/unusable-session-starts";
 
-jest.mock("@/data/meets/config", () => ({
-  getMeetConfig: jest.fn(),
-  convertToUTC: jest.fn((time: string) => {
-    if (time === "bad") throw new Error("bad time");
-    return new Date(time);
-  }),
-}));
+jest.mock("@/lib/database/meets-fetch", () => ({ fetchMeetByName: jest.fn() }));
 
 let mockServerClock: () => { skewMs: number; sampledAt: number } | null = () => ({
   skewMs: 0,
@@ -23,8 +19,7 @@ jest.mock("@/lib/api/server-clock", () => ({
   MAX_PLAUSIBLE_CLOCK_SKEW_MS: 15 * 60 * 1000,
 }));
 
-const mockGetMeetConfig = getMeetConfig as jest.MockedFunction<typeof getMeetConfig>;
-const mockConvertToUTC = convertToUTC as jest.MockedFunction<typeof convertToUTC>;
+const mockFetchMeetByName = jest.mocked(fetchMeetByName);
 const mockFetchUserPreferences = fetchUserPreferences as jest.MockedFunction<
   typeof fetchUserPreferences
 >;
@@ -49,8 +44,9 @@ function jwtFor(sub: string): string {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  clearMeetConfigCache();
   mockServerClock = () => ({ skewMs: 0, sampledAt: Date.now() });
-  mockGetMeetConfig.mockResolvedValue({
+  mockFetchMeetByName.mockResolvedValue({
     time: { timeZoneIdentifier: "America/New_York" },
   } as never);
 });
@@ -59,94 +55,68 @@ describe("findExpiredSessionIds", () => {
   it("returns sessions at least two hours past their start", async () => {
     const ids = await findExpiredSessionIds(
       [
-        session("old", "2099-06-20T09:00:00.000Z"),
-        session("edge", "2099-06-20T10:00:00.000Z"),
-        session("recent", "2099-06-20T11:00:00.000Z"),
+        session("old", "5:00 AM"),
+        session("edge", "6:00 AM"),
+        session("recent", "7:00 AM"),
       ],
       NOW,
     );
     expect(ids).toEqual(["old", "edge"]);
   });
 
-  it("keeps rows with no time or date, or a time that does not convert", async () => {
-    const ids = await findExpiredSessionIds(
-      [session("no-time", ""), { ...session("no-date", "2000-01-01T00:00:00.000Z"), date: "" }, session("bad", "bad")],
-      NOW,
-    );
-    expect(ids).toEqual([]);
-  });
-
-  it("keeps a session whose stored date does not exist instead of rolling it into the past", async () => {
-    const actual = jest.requireActual("@/data/meets/config") as typeof import("@/data/meets/config");
-    mockConvertToUTC.mockImplementation(actual.convertToUTC);
-    try {
-      const ids = await findExpiredSessionIds(
-        [
-          { ...session("impossible", "10:00 AM"), date: "2099-00-10" },
-          { ...session("past", "10:00 AM"), date: "2099-06-19" },
-        ],
-        NOW,
-      );
-      expect(ids).toEqual(["past"]);
-    } finally {
-      mockConvertToUTC.mockImplementation((time: string) => {
-        if (time === "bad") throw new Error("bad time");
-        return new Date(time);
-      });
-    }
+  it.each(UNUSABLE_SESSION_STARTS)("keeps a session with %s", async (_name, overrides, timeZone) => {
+    mockFetchMeetByName.mockResolvedValue({ time: { timeZoneIdentifier: timeZone } } as never);
+    const past = { ...session("a", "10:00 AM"), date: "2099-02-01" };
+    expect(await findExpiredSessionIds([past], NOW)).toEqual(timeZone === "America/New_York" ? ["a"] : []);
+    expect(await findExpiredSessionIds([{ ...past, ...overrides }], NOW)).toEqual([]);
   });
 
   it("looks each meet's time zone up once and keeps a meet's rows when its zone cannot be resolved", async () => {
-    mockGetMeetConfig.mockRejectedValueOnce(new Error("offline"));
+    mockFetchMeetByName.mockRejectedValueOnce(new Error("offline"));
     const ids = await findExpiredSessionIds(
       [
-        session("a1", "2000-01-01T00:00:00.000Z", "Meet A"),
-        session("a2", "2000-01-01T00:00:00.000Z", "Meet A"),
-        session("b1", "2000-01-01T00:00:00.000Z", "Meet B"),
+        session("a1", "4:00 AM", "Meet A"),
+        session("a2", "4:00 AM", "Meet A"),
+        session("b1", "4:00 AM", "Meet B"),
       ],
       NOW,
     );
     expect(ids).toEqual(["b1"]);
-    expect(mockGetMeetConfig).toHaveBeenCalledTimes(2);
-    expect(mockConvertToUTC.mock.calls.map(([, , zone]) => zone)).toEqual([
-      "America/New_York",
-    ]);
+    expect(mockFetchMeetByName).toHaveBeenCalledTimes(2);
   });
 
   it("deletes nothing for a meet whose zone the API left blank", async () => {
-    mockGetMeetConfig.mockResolvedValue({
+    mockFetchMeetByName.mockResolvedValue({
       time: { timeZone: "", timeZoneIdentifier: "America/New_York" },
       timeZoneUnknown: true,
     } as never);
     const ids = await findExpiredSessionIds(
-      [session("a1", "2000-01-01T00:00:00.000Z"), session("a2", "2099-06-20T09:00:00.000Z")],
+      [session("a1", "4:00 AM"), session("a2", "5:00 AM")],
       NOW,
     );
     expect(ids).toEqual([]);
-    expect(mockConvertToUTC).not.toHaveBeenCalled();
   });
 
   it("deletes nothing for a blank zone even without the flag (a meet cached before it)", async () => {
-    mockGetMeetConfig.mockResolvedValue({
+    mockFetchMeetByName.mockResolvedValue({
       time: { timeZone: "  ", timeZoneIdentifier: "America/New_York" },
     } as never);
-    const ids = await findExpiredSessionIds([session("a1", "2000-01-01T00:00:00.000Z")], NOW);
+    const ids = await findExpiredSessionIds([session("a1", "4:00 AM")], NOW);
     expect(ids).toEqual([]);
   });
 
   it("keeps a meet's rows when its config has no time zone", async () => {
-    mockGetMeetConfig.mockResolvedValueOnce({ time: { timeZoneIdentifier: "" } } as never);
+    mockFetchMeetByName.mockResolvedValueOnce({ time: { timeZoneIdentifier: "" } } as never);
     const ids = await findExpiredSessionIds(
-      [session("a1", "2000-01-01T00:00:00.000Z", "Meet A")],
+      [session("a1", "4:00 AM", "Meet A")],
       NOW,
     );
     expect(ids).toEqual([]);
-    expect(mockConvertToUTC).not.toHaveBeenCalled();
   });
 });
 
 describe("pruneStartedSessions", () => {
-  const expired = session("old", "2000-01-01T00:00:00.000Z");
+  const expired = { ...session("old", "4:00 AM"), date: "2000-01-01" };
 
   function deps(overrides: Partial<Parameters<typeof pruneStartedSessions>[0]> = {}) {
     return {
@@ -210,7 +180,7 @@ describe("pruneStartedSessions", () => {
 
   describe("on the server's clock", () => {
     const HOUR_MS = 60 * 60 * 1000;
-    const recent = (serverNow: number) => session("recent", new Date(serverNow - 90 * 60 * 1000).toISOString());
+    const recent = session("recent", "6:30 AM");
 
     afterEach(() => {
       jest.useRealTimers();
@@ -221,7 +191,7 @@ describe("pruneStartedSessions", () => {
       const serverNow = Date.parse("2099-06-20T12:00:00.000Z");
       jest.setSystemTime(serverNow + 3 * HOUR_MS);
       mockServerClock = () => ({ skewMs: -3 * HOUR_MS, sampledAt: Date.now() });
-      const d = deps({ readStoredSessions: async () => [recent(serverNow), expired] });
+      const d = deps({ readStoredSessions: async () => [recent, expired] });
 
       await pruneStartedSessions(d);
 
@@ -233,7 +203,7 @@ describe("pruneStartedSessions", () => {
       const serverNow = Date.parse("2099-06-20T12:00:00.000Z");
       jest.setSystemTime(serverNow);
       mockServerClock = () => ({ skewMs: 0, sampledAt: Date.now() });
-      const d = deps({ readStoredSessions: async () => [recent(serverNow), expired] });
+      const d = deps({ readStoredSessions: async () => [recent, expired] });
 
       await pruneStartedSessions(d);
 
@@ -246,7 +216,7 @@ describe("pruneStartedSessions", () => {
       const serverNow = Date.parse("2099-06-20T12:00:00.000Z");
       jest.setSystemTime(serverNow + 10 * 60 * 1000);
       mockServerClock = () => ({ skewMs: -10 * 60 * 1000, sampledAt: Date.now() });
-      const edge = session("edge", new Date(serverNow - 115 * 60 * 1000).toISOString());
+      const edge = session("edge", "6:05 AM");
       const d = deps({ readStoredSessions: async () => [edge, expired] });
 
       await pruneStartedSessions(d);
@@ -310,28 +280,28 @@ describe("findExpiredSessionIds with the current schedule", () => {
 
   it("keeps a session the schedule moved later, though its saved time has passed", async () => {
     const ids = await findExpiredSessionIds(
-      [session("moved", "2099-06-20T09:00:00.000Z")],
+      [session("moved", "5:00 AM")],
       NOW,
-      async () => scheduleAt("2099-06-20T14:00:00.000Z"),
+      async () => scheduleAt("10:00 AM"),
     );
     expect(ids).toEqual([]);
   });
 
   it("waits for the later of the two when the schedule moved it earlier", async () => {
     const ids = await findExpiredSessionIds(
-      [session("earlier", "2099-06-20T11:00:00.000Z")],
+      [session("earlier", "7:00 AM")],
       NOW,
-      async () => scheduleAt("2099-06-20T08:00:00.000Z"),
+      async () => scheduleAt("4:00 AM"),
     );
     expect(ids).toEqual([]);
   });
 
   it("still prunes when both times are past the window, reading each meet's schedule once", async () => {
-    const readSchedule = jest.fn(async () => scheduleAt("2099-06-20T08:00:00.000Z"));
+    const readSchedule = jest.fn(async () => scheduleAt("4:00 AM"));
     const ids = await findExpiredSessionIds(
       [
-        session("a", "2099-06-20T09:00:00.000Z"),
-        { ...session("b", "2099-06-20T09:00:00.000Z"), sessionNumber: 2 },
+        session("a", "5:00 AM"),
+        { ...session("b", "5:00 AM"), sessionNumber: 2 },
       ],
       NOW,
       readSchedule,
@@ -356,14 +326,14 @@ describe("findExpiredSessionIds with the current schedule", () => {
               {
                 id: "s1",
                 number: 1,
-                startTime: "2099-06-20T09:00:00.000Z",
+                startTime: "5:00 AM",
                 weighInTime: "",
                 platforms: [{ platform: "Red", weightClass: "" }],
               },
               {
                 id: "s2",
                 number: 2,
-                startTime: "2099-06-20T11:00:00.000Z",
+                startTime: "7:00 AM",
                 weighInTime: "",
                 platforms: [{ platform: "Red", weightClass: "" }],
               },
@@ -385,7 +355,7 @@ describe("findExpiredSessionIds with the current schedule", () => {
 
   it("falls back to the saved time when the schedule cannot be read", async () => {
     const ids = await findExpiredSessionIds(
-      [session("a", "2099-06-20T09:00:00.000Z")],
+      [session("a", "5:00 AM")],
       NOW,
       async () => {
         throw new Error("storage");

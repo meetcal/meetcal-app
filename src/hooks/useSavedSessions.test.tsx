@@ -17,7 +17,8 @@ import { deleteSavedSession, deleteSavedSessions, fetchSavedSessions, putSavedSe
 import { fetchUserPreferences } from "@/lib/api/user-preferences-api";
 import { MeetCalApiError } from "@/lib/api/meetcal-api";
 import { getMeetSchedule } from "@/lib/database/meet-data-reads";
-import { convertToUTC, getMeetConfig } from "@/data/meets/config";
+import { clearMeetConfigCache } from "@/data/meets/config";
+import { fetchMeetByName } from "@/lib/database/meets-fetch";
 import { clearSavedWidget, syncSavedWidget } from "@/utils/savedWidget";
 import { reindexAppEntities } from "@/utils/appIntents";
 import {
@@ -121,11 +122,8 @@ jest.mock("@/utils/notifications", () => ({
   listScheduledNotifications: jest.fn(async () => []),
 }));
 
-jest.mock("@/data/meets/config", () => ({
-  getMeetConfig: jest.fn(async () => ({
-    time: { timeZoneIdentifier: "America/New_York" },
-  })),
-  convertToUTC: jest.fn(() => new Date("2099-01-01T15:00:00.000Z")),
+jest.mock("@/lib/database/meets-fetch", () => ({
+  fetchMeetByName: jest.fn(async () => ({ time: { timeZoneIdentifier: "America/New_York" } })),
 }));
 
 jest.mock("@/lib/api/meetcal-api", () => {
@@ -178,10 +176,9 @@ const mockDeleteSavedSessions = deleteSavedSessions as jest.MockedFunction<
   typeof deleteSavedSessions
 >;
 const mockGetMeetSchedule = jest.mocked(getMeetSchedule);
-const mockConvertToUTC = convertToUTC as jest.MockedFunction<typeof convertToUTC>;
 
 beforeEach(() => {
-  mockConvertToUTC.mockReturnValue(new Date("2099-01-01T15:00:00.000Z"));
+  clearMeetConfigCache();
   mockClerkLoaded = false;
   mockIsNetworkAvailable = true;
   mockIsSubscribed = true;
@@ -292,6 +289,8 @@ function makeSession(id: string, overrides: Partial<Hook["savedSessions"][number
     ...overrides,
   };
 }
+
+const STARTED = { date: "2000-01-01" };
 
 function apiRow(id: string) {
   return {
@@ -568,7 +567,6 @@ describe("server reconcile with the pending-writes outbox", () => {
     mockFetchSavedSessions.mockReset();
     mockFetchSavedSessions.mockResolvedValue([]);
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: false });
-    mockConvertToUTC.mockReturnValue(new Date("2099-01-01T15:00:00.000Z"));
     await AsyncStorage.clear();
   });
 
@@ -902,9 +900,8 @@ describe("server reconcile with the pending-writes outbox", () => {
     mockListScheduled.mockResolvedValue([
       { identifier: "Test-Meet-1-Red", data: { identifier: "Test-Meet-1-Red" } },
     ]);
-    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red", STARTED)]));
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
-    mockConvertToUTC.mockReturnValue(new Date("2000-01-01T15:00:00.000Z"));
 
     const hook = await mountHook();
 
@@ -913,9 +910,8 @@ describe("server reconcile with the pending-writes outbox", () => {
   });
 
   it("prunes only once RevenueCat confirms the subscription, not on the cached hint", async () => {
-    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red", STARTED)]));
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
-    mockConvertToUTC.mockReturnValue(new Date("2000-01-01T15:00:00.000Z"));
     mockConfirmedIsSubscribed = null;
 
     const hook = await mountHook();
@@ -929,9 +925,8 @@ describe("server reconcile with the pending-writes outbox", () => {
   });
 
   it("never prunes on the previous account's confirmed subscription after a switch", async () => {
-    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red", STARTED)]));
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
-    mockConvertToUTC.mockReturnValue(new Date("2000-01-01T15:00:00.000Z"));
     mockConfirmedFor = "user_0";
 
     const hook = await mountHook();
@@ -960,9 +955,8 @@ describe("server reconcile with the pending-writes outbox", () => {
   });
 
   it("never prunes for a lapse RevenueCat reports, though the cache says subscribed", async () => {
-    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red", STARTED)]));
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
-    mockConvertToUTC.mockReturnValue(new Date("2000-01-01T15:00:00.000Z"));
     mockConfirmedIsSubscribed = false;
 
     const hook = await mountHook();
@@ -1003,6 +997,19 @@ describe("server reconcile with the pending-writes outbox", () => {
     expect(mockFetchSavedSessions).not.toHaveBeenCalled();
     expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-1-Red"]);
     expect(JSON.parse((await AsyncStorage.getItem(SESSION_KEY)) ?? "[]")).toHaveLength(1);
+  });
+
+  it("does not prune with a token issued for a different user", async () => {
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red", STARTED)]));
+    mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
+    mockGetToken.mockResolvedValue(jwtFor("user_2"));
+
+    const hook = await mountHook();
+
+    expect(mockFetchUserPreferences).not.toHaveBeenCalled();
+    expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-1-Red"]);
+    expect((await readOutbox("user_1")).sessions["Test-Meet-1-Red"]?.op).not.toBe("delete");
+    expect(mockPutSavedSession).not.toHaveBeenCalled();
   });
 
   it("serialises concurrent saves so neither row is lost", async () => {
@@ -1468,7 +1475,7 @@ describe("sync failures", () => {
 });
 
 describe("saved widget sync", () => {
-  const mockGetMeetConfig = getMeetConfig as jest.MockedFunction<typeof getMeetConfig>;
+  const mockFetchMeetByName = jest.mocked(fetchMeetByName);
   const mockSyncSavedWidget = syncSavedWidget as jest.MockedFunction<typeof syncSavedWidget>;
 
   beforeEach(async () => {
@@ -1480,14 +1487,14 @@ describe("saved widget sync", () => {
 
   afterEach(() => {
     mockSelectedMeet = null;
-    mockGetMeetConfig.mockImplementation((async () => ({
+    mockFetchMeetByName.mockImplementation((async () => ({
       time: { timeZoneIdentifier: "America/New_York" },
     })) as never);
   });
 
   it("does not let a slow config lookup for the previous meet repaint the widget", async () => {
     let resolveMeetA: (value: unknown) => void = () => {};
-    mockGetMeetConfig.mockImplementation(((meet: string) =>
+    mockFetchMeetByName.mockImplementation(((meet: string) =>
       meet === "Meet A"
         ? new Promise((resolve) => {
             resolveMeetA = resolve;
@@ -1512,7 +1519,7 @@ describe("saved widget sync", () => {
 
   it("still updates the widget with no zone when the meet config cannot be read", async () => {
     const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
-    mockGetMeetConfig.mockRejectedValue(new Error("Meet not found"));
+    mockFetchMeetByName.mockRejectedValue(new Error("Meet not found"));
     mockSelectedMeet = "Meet C";
     await mountHook();
 
@@ -1523,14 +1530,15 @@ describe("saved widget sync", () => {
 
   it("keeps the meet's last known zone when a later config lookup fails", async () => {
     const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
-    mockGetMeetConfig.mockResolvedValue({ time: { timeZoneIdentifier: "America/Denver" } } as never);
+    mockFetchMeetByName.mockResolvedValue({ time: { timeZoneIdentifier: "America/Denver" } } as never);
     mockSelectedMeet = "Meet F";
     const hook = await mountHook();
     expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet F", expect.any(Array), "America/Denver");
 
     mockSelectedMeet = "Meet G";
     await hook.rerender();
-    mockGetMeetConfig.mockRejectedValue(new Error("offline"));
+    clearMeetConfigCache();
+    mockFetchMeetByName.mockRejectedValue(new Error("offline"));
     mockSelectedMeet = "Meet F";
     await hook.rerender();
     await flush();
@@ -1540,7 +1548,7 @@ describe("saved widget sync", () => {
   });
 
   it("passes no zone when the meet config has none", async () => {
-    mockGetMeetConfig.mockResolvedValue({ time: { timeZoneIdentifier: "" } } as never);
+    mockFetchMeetByName.mockResolvedValue({ time: { timeZoneIdentifier: "" } } as never);
     mockSelectedMeet = "Meet D";
     await mountHook();
 
@@ -1548,7 +1556,7 @@ describe("saved widget sync", () => {
   });
 
   it("passes no zone for a meet whose zone is unknown, not the Eastern fallback", async () => {
-    mockGetMeetConfig.mockResolvedValue({
+    mockFetchMeetByName.mockResolvedValue({
       time: { timeZone: "", timeZoneIdentifier: "America/New_York" },
       timeZoneUnknown: true,
     } as never);

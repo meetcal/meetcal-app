@@ -10,8 +10,10 @@ import {
   parseClockTime,
   parseMeetCalendarDay,
   resolvedMeetTimeZone,
+  sessionStartMs,
 } from "@/utils/timezone";
 import { itemAt } from '@/test-support/checked-access';
+import { UNUSABLE_SESSION_STARTS } from "@/test-support/unusable-session-starts";
 
 describe("timezone utilities", () => {
   describe("parseClockTime", () => {
@@ -468,5 +470,22 @@ describe("getTimeZoneAbbreviation", () => {
 
   it("is Local for a zone Intl does not know", () => {
     expect(getTimeZoneAbbreviation("Mars/Olympus", new Date("2026-07-15T12:00:00Z"))).toBe("Local");
+  });
+});
+
+describe("sessionStartMs", () => {
+  const SESSION = { date: "2026-06-20", startTime: "9:00 AM" };
+
+  it("reads the wall-clock time in the meet's zone, not the device's", () => {
+    expect(sessionStartMs(SESSION, "America/Los_Angeles")).toBe(Date.UTC(2026, 5, 20, 16, 0));
+    expect(sessionStartMs(SESSION, "Asia/Kolkata")).toBe(Date.UTC(2026, 5, 20, 3, 30));
+  });
+
+  it("is null without a zone", () => {
+    expect(sessionStartMs(SESSION, null)).toBeNull();
+  });
+
+  it.each(UNUSABLE_SESSION_STARTS)("is null for %s", (_name, overrides, timeZone) => {
+    expect(sessionStartMs({ ...SESSION, ...overrides }, timeZone)).toBeNull();
   });
 });
