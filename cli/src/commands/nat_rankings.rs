@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::Parser;
 use comfy_table::Table;
 use serde::Deserialize;
@@ -37,6 +37,9 @@ pub async fn run(args: NatRankingsArgs) -> Result<()> {
 
     let query_args = json!({ "ageCategory": class, "federation": federation });
     let rankings: Vec<NatRanking> = query(queries::NATIONAL_RANKINGS, &query_args).await?;
+    if rankings.is_empty() {
+        bail!("No national rankings for \"{class}\" with --federation {federation}.");
+    }
     output::emit(report(rankings));
 
     Ok(())
