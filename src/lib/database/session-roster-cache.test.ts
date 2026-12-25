@@ -72,6 +72,27 @@ describe("per-session roster caches", () => {
     logged.mockRestore();
   });
 
+  it("answers with nobody, not an error, for a platform a link gave twice", async () => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    await saveMeetAthletes("Merge Meet", [lifter("Ann", "Red")] as never);
+
+    await expect(getSessionAthletesFromMeetCache("Merge Meet" as never, 12, ["Red", "Red"] as never)).resolves.toEqual([]);
+    logged.mockRestore();
+  });
+
+  it("logs why a meet name that cannot be a storage key was not saved", async () => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    const roster = [lifter("Ann", "Red")] as never;
+
+    await expect(saveSessionAthletes("Meet \ud800", 12, "Red", roster)).rejects.toThrow(URIError);
+    await expect(saveMeetAthletes("Meet \ud800", roster)).rejects.toThrow(URIError);
+    expect(logged.mock.calls).toEqual([
+      ["Error saving session athletes:", expect.any(URIError)],
+      ["Error saving meet athletes:", expect.any(URIError)],
+    ]);
+    logged.mockRestore();
+  });
+
   it("saves one session's athletes in the meet's turn, so a clear under way cannot be undone", async () => {
     const before = getMeetWriteGeneration("Merge Meet");
     const saving = saveSessionAthletes("Merge Meet", 12, "Red", [lifter("Ann", "Red")] as never);

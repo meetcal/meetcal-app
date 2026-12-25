@@ -3,7 +3,7 @@ import { clearMeetData } from "@/lib/database/meet-data-clears";
 import { getMeetData, getMeetLiftingResults, getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { getMeetAthletesSyncedAt, getMeetWriteGeneration, initStore } from "@/lib/database/offline-store-index";
 import { getSessionAthletesFromMeetCache, saveSessionAthletes } from "@/lib/database/session-roster-cache";
-import { markMeetScheduleVerified, saveMeetAthletes, saveMeetLiftingResults } from "@/lib/database/meet-data-saves";
+import { markMeetAthletesCurrent, markMeetScheduleVerified, saveMeetAthletes, saveMeetLiftingResults } from "@/lib/database/meet-data-saves";
 import { itemAt } from "@/test-support/checked-access";
 import { storeSchedule } from "@/test-support/stored-schedule";
 import { clearStorage, failNextWriteOf, storeItem, storedItem, storedKeys } from "@/test-support/stored";
@@ -143,6 +143,14 @@ describe("offline-store athlete lifting results", () => {
       expect.objectContaining({ message: "SQLITE_FULL" }),
     );
     warned.mockRestore();
+  });
+
+  it("marks a roster current in the meet's turn, so a clear under way cannot be undone", async () => {
+    const before = getMeetWriteGeneration("Test Meet");
+    const marking = markMeetAthletesCurrent("Test Meet");
+
+    expect(getMeetWriteGeneration("Test Meet")).not.toBe(before);
+    await marking;
   });
 
   it("lists a stored schedule in the meet's turn, so a clear under way cannot be undone", async () => {
