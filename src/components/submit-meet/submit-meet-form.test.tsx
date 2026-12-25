@@ -131,6 +131,20 @@ describe("SubmitMeetForm", () => {
     expect(text(tree)).toContain("schedule.pdf");
   });
 
+  it("hands a second try what the first one learned", async () => {
+    const tree = await render();
+    await fill(tree, { name: "Example Open", start: "03062027" });
+    await addFile(tree);
+    sendMock.mockRejectedValueOnce(new Error("the answer was lost")).mockResolvedValueOnce(undefined);
+    await press(tree, "submit-meet-send");
+    await fill(tree, { start: "03072027" });
+    await press(tree, "submit-meet-send");
+    expect(text(tree)).toContain("Thanks!");
+    const [firstTries, secondTries] = sendMock.mock.calls.map(([, , , tries]) => tries);
+    expect(firstTries).toBeDefined();
+    expect(secondTries).toBe(firstTries);
+  });
+
   it("asks the user to sign in again when Clerk has no token, without sending", async () => {
     mockGetToken.mockResolvedValue(null);
     const tree = await render();
