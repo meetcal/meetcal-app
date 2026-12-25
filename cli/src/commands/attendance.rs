@@ -277,7 +277,7 @@ pub(crate) fn report(search: &str, editions: &[Edition]) -> Report {
     sorted.sort_by(|a, b| {
         a.year()
             .cmp(&b.year())
-            .then_with(|| dates(a).cmp(&dates(b)))
+            .then_with(|| dates(a).0.cmp(dates(b).0))
             .then_with(|| a.meet.cmp(&b.meet))
     });
 
@@ -601,6 +601,13 @@ mod tests {
             .collect()
     }
 
+    fn listed_meets(editions: &[Edition]) -> Vec<String> {
+        exported_dates(editions)
+            .into_iter()
+            .map(|(meet, _, _)| meet)
+            .collect()
+    }
+
     #[test]
     fn an_edition_shows_its_meets_dates_and_without_them_its_results_dates() {
         let editions = [
@@ -675,11 +682,22 @@ mod tests {
                 Some(("2026-03-25", "2026-03-29")),
             ),
         ];
-        let meets: Vec<String> = exported_dates(&editions)
-            .into_iter()
-            .map(|(meet, _, _)| meet)
-            .collect();
-        assert_eq!(meets, ["Masters Nationals", "Spring Nationals"]);
+        assert_eq!(
+            listed_meets(&editions),
+            ["Masters Nationals", "Spring Nationals"]
+        );
+    }
+
+    #[test]
+    fn editions_that_start_together_are_listed_by_name() {
+        let editions = [
+            dated("Youth Nationals", ("2026-06-26", "2026-06-26"), None),
+            dated("Junior Nationals", ("2026-06-26", "2026-06-28"), None),
+        ];
+        assert_eq!(
+            listed_meets(&editions),
+            ["Junior Nationals", "Youth Nationals"]
+        );
     }
 
     #[test]
