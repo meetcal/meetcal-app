@@ -41,7 +41,7 @@ Another session may have merged and deployed since step 1, so fetch again and de
 
 ## 5. Merge In Order
 
-For each pull request: bring in `origin/master` as finish-work step 5 says, repeat the conflict resolution from step 1, confirm with `git diff --stat <branch> <integration tree>` that the branch matches the deployed tree outside the files of pull requests still to land, check `entire status` (finish-work, step 4), `git push`, wait for `gh pr checks <number>` to go green, then `gh pr merge <number> --squash`. A conflict-free update that touches none of the branch's files needs no new checks.
+For each pull request: bring in `origin/master` as finish-work step 5 says, repeat the conflict resolution from step 1, confirm with `git diff --stat <branch> <integration tree>` that the branch matches the deployed tree outside the files of pull requests still to land, check `entire status` (finish-work, step 4), `git push`, wait for `gh pr checks <number>` to go green, then `gh pr merge <number> --squash`. Run `bun run verify` after each update, conflict or not, before the push.
 
 ## 6. Confirm
 

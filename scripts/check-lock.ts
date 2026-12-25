@@ -6,4 +6,4 @@ if (command.length === 0) {
   console.error('Usage: bun scripts/check-lock.ts <command> [args...]');
   process.exit(2);
 }
-void runLocked(command, { lockPath: defaultLockPath(), label: 'mise run check' });
+void runLocked(command, { lockPath: defaultLockPath(), label: 'local checks' });

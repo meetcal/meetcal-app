@@ -12,18 +12,29 @@ export interface ToastDelivery {
 
 type ToastHandler = (options: ToastOptions, delivery?: ToastDelivery) => void;
 
-const handlers: ToastHandler[] = [];
+type ShownToast = { options: ToastOptions; alreadyAnnounced: boolean };
 
-export function registerToastHandler(handler: ToastHandler): () => void {
-  handlers.push(handler);
+type TakeShownToast = () => ShownToast | null;
+
+type ToastSurface = { show: ToastHandler; takeShown: TakeShownToast };
+
+const surfaces: ToastSurface[] = [];
+
+const moveToTopSurface = (shown: ShownToast | null | undefined) => {
+  if (shown) surfaces.at(-1)?.show(shown.options, { alreadyAnnounced: shown.alreadyAnnounced });
+};
+
+export function registerToastHandler(show: ToastHandler, takeShown: TakeShownToast = () => null): () => void {
+  const surface = { show, takeShown };
+  const shownBelow = surfaces.at(-1)?.takeShown();
+  surfaces.push(surface);
+  moveToTopSurface(shownBelow);
   return () => {
-    const index = handlers.lastIndexOf(handler);
-    if (index >= 0) handlers.splice(index, 1);
+    const index = surfaces.lastIndexOf(surface);
+    if (index < 0) return;
+    surfaces.splice(index, 1);
+    moveToTopSurface(surface.takeShown());
   };
-}
-
-export function handOffToast(options: ToastOptions, alreadyAnnounced: boolean): void {
-  handlers[handlers.length - 1]?.(options, { alreadyAnnounced });
 }
 
 export const DEFAULT_TOAST_DURATION_MS = 3500;
@@ -38,9 +49,9 @@ export function toastDurationMs(options: ToastOptions, isScreenReaderEnabled: bo
 }
 
 export function showToast(options: ToastOptions) {
-  const handler = handlers[handlers.length - 1];
-  if (handler) {
-    handler(options);
+  const surface = surfaces.at(-1);
+  if (surface) {
+    surface.show(options);
   } else if (__DEV__) {
     console.warn("showToast called before ToastProvider was mounted");
   }

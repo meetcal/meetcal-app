@@ -40,6 +40,7 @@ function AdaptiveRecordsScreenContent() {
     data: recordsData,
     isInitialLoading,
     error: fetchError,
+    refresh: retry,
   } = useMutableResource({
     resource: adaptiveRecordsResource,
     screen: "adap-records",
@@ -119,7 +120,9 @@ function AdaptiveRecordsScreenContent() {
           `${appliedGender}-${record.weightClass}-${index}`
         }
         loading={isInitialLoading}
+        subject="Adaptive Records Table"
         error={fetchError}
+        onRetry={retry}
         emptyMessage={`No adaptive records available for ${appliedGender === "Men" ? "men" : "women"}.`}
         loadingContent={
           <View style={styles.loadingContainer}>

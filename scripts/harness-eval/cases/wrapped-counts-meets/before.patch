@@ -1,0 +1,240 @@
+diff --git a/cli/CHANGELOG.md b/cli/CHANGELOG.md
+index b6d08f0c..54db3b1c 100644
+--- a/cli/CHANGELOG.md
++++ b/cli/CHANGELOG.md
+@@ -184,12 +184,11 @@ for `leaderboard` and `results`, so those two commands fail on older releases: u
+   a subscription is needed). Schedules, start lists and meet lists stay free, with no login.
+ - `wrapped` and `compare` read an athlete's Wrapped from MeetCal (`results:wrapped`), the same
+   answer as the app and meetcal.app, so they are free and need no login. The numbers now follow the
+-  app's rules where the CLI's differed: a lift listed twice (two divisions, or two days of one
+-  meet) counts once; a top-meet tie goes to the later meet; and Meet Regular counts results rather
+-  than meets. As before, source-error rows are left out, and each edition of a recurring meet is
+-  its own meet. The name must be exact (case and spacing aside), as before, with suggestions when
+-  it is not; `--year` now runs from 1900 to 2100. `results:wrapped` must be on the deployment
+-  first: release this after MeetCal's production deploy.
++  app's rules where the CLI's differed: a top-meet tie goes to the later meet; and Meet Regular
++  counts results rather than meets. As before, source-error rows are left out. The name must
++  be exact (case and spacing aside), as before, with suggestions when it is not; `--year` now runs
++  from 1900 to 2100. `results:wrapped` must be on the deployment first: release this after MeetCal's
++  production deploy.
+ - Breaking: `meetcal results` is removed: MeetCal no longer offers every result in a range as a raw
+   export. A meet's results (`meet-results`), an athlete's (`search`, `progress`) and a club's or
+   WSO's results are still there.
+diff --git a/convex-tests/wrapped.test.ts b/convex-tests/wrapped.test.ts
+index 66a46de9..6c772e84 100644
+--- a/convex-tests/wrapped.test.ts
++++ b/convex-tests/wrapped.test.ts
+@@ -3,7 +3,7 @@ import { HISTORY_READY } from '../convex/lib/history';
+ import type { ApiLiftingResult } from '../convex/lib/results';
+ import { RESULT_NAMES_VIEW } from '../convex/lib/viewKeys';
+ import { textChunks, writeView } from '../convex/lib/views';
+-import { distinctLifts, MAX_WRAPPED_NAME_CHOICES, selectWrapped, type WrappedAnswer, wrappedStats } from '../convex/lib/wrapped';
++import { MAX_WRAPPED_NAME_CHOICES, selectWrapped, type WrappedAnswer, wrappedStats } from '../convex/lib/wrapped';
+ import { WRAPPED_FALLBACK_NAMES, wrapped } from '../convex/results';
+ import { MAX_SEARCH_RESULT_ROWS } from '../convex/lib/nameSearch';
+ import { fakeMutationCtx, handlerOf } from './fakeDb';
+@@ -188,17 +188,6 @@ describe('wrappedStats', () => {
+     expect(stats.averageTotal).toBe(0);
+   });
+ 
+-  it('counts each edition of a recurring meet as its own meet, so the first-to-last change keeps its sign', () => {
+-    const stats = wrappedStats([
+-      row({ meet: 'Monthly Open', date: '2026-01-10', total: 200 }),
+-      row({ meet: 'Summer Classic', date: '2026-06-10', total: 220 }),
+-      row({ meet: 'Monthly Open', date: '2026-12-10', total: 250 }),
+-    ]);
+-    expect(stats.totalMeets).toBe(3);
+-    expect(stats.improvementFromFirst).toBe(50);
+-    expect(stats.topMeet).toBe('Monthly Open');
+-  });
+-
+   it('counts one meet once however its name is cased or spaced', () => {
+     const stats = wrappedStats([
+       row({ meet: 'Spring Open', date: '2026-03-01', total: 200, snatch1: 90 }),
+@@ -224,71 +213,6 @@ describe('wrappedStats', () => {
+     expect(stats).toMatchObject({ bestSnatch: 105, bestCleanJerk: 125, bestTotal: 225 });
+   });
+ 
+-  it('counts a meet listed under two age divisions once', () => {
+-    const lift = { date: '2026-03-01', snatch1: 100, snatch2: 105, snatch3: 110, snatch_best: 110, cj1: 120, cj2: 125, cj3: 130, cj_best: 130, total: 240 };
+-    const stats = wrappedStats([row({ ...lift, meet: 'State Open', age: 'Junior' }), row({ ...lift, meet: 'State Open', age: 'Senior' })]);
+-    expect(stats.totalWeightLifted).toBe(690);
+-    expect(stats.longestMakeStreak).toBe(6);
+-    expect(stats.makePercentage).toBe(100);
+-    expect(stats.averageTotal).toBe(240);
+-    expect(stats.totalMeets).toBe(1);
+-  });
+-
+-  it('counts one lift filed under two meet names on one date once', () => {
+-    const lift = { date: '2026-06-28', snatch1: 61, snatch2: -64, snatch3: -64, cj1: 81, cj2: -84, cj3: -87, total: 142 };
+-    const stats = wrappedStats([row({ ...lift, meet: 'National Youth Championships' }), row({ ...lift, meet: 'National Junior Championships' })]);
+-    expect(stats.totalWeightLifted).toBe(142);
+-    expect(stats.makePercentage).toBeCloseTo(100 / 3, 5);
+-    expect(stats.totalMeets).toBe(1);
+-    expect(stats.improvementFromFirst).toBeNull();
+-  });
+-
+-  it('counts one meet listed under two dates once', () => {
+-    const lift = { meet: 'Summer Slam', snatch1: 60, cj1: 80, total: 140 };
+-    const stats = wrappedStats([row({ ...lift, date: '2026-05-16' }), row({ ...lift, date: '2026-05-19' })]);
+-    expect(stats.totalWeightLifted).toBe(140);
+-    expect(stats.averageTotal).toBe(140);
+-  });
+-
+-  it('matches meet names trimmed and in any case', () => {
+-    const lift = { snatch1: 60, cj1: 80, total: 140 };
+-    expect(distinctLifts([row({ ...lift, meet: 'Summer Slam', date: '2026-05-16' }), row({ ...lift, meet: ' SUMMER slam ', date: '2026-05-20' })])).toHaveLength(1);
+-  });
+-
+-  it('keeps two different lifts on one date, and the same numbers at two meets', () => {
+-    const stats = wrappedStats([
+-      row({ meet: 'A Open', date: '2026-03-01', snatch1: 100, total: 220 }),
+-      row({ meet: 'B Open', date: '2026-03-01', snatch1: 101, total: 221 }),
+-      row({ meet: 'C Open', date: '2026-08-01', snatch1: 100, total: 220 }),
+-    ]);
+-    expect(stats.totalWeightLifted).toBe(301);
+-    expect(stats.totalMeets).toBe(3);
+-  });
+-
+-  it('keeps the same numbers at two editions of a recurring meet', () => {
+-    const lift = { meet: 'Local Open', snatch1: 45, cj1: 55, total: 100 };
+-    const stats = wrappedStats([row({ ...lift, date: '2026-04-11' }), row({ ...lift, date: '2026-05-09' })]);
+-    expect(stats.totalWeightLifted).toBe(200);
+-    expect(stats.makePercentage).toBe(100);
+-  });
+-
+-  it('keeps rows with an unreadable date apart from a same-named meet', () => {
+-    const lift = { meet: 'Local Open', snatch1: 45, cj1: 55, total: 100 };
+-    expect(wrappedStats([row({ ...lift, date: '2026-04-11' }), row({ ...lift, date: '' })]).totalWeightLifted).toBe(200);
+-  });
+-
+-  it('needs five distinct lifts, not five rows, to rank Meet Regular', () => {
+-    const lift = { snatch1: 50, snatch2: -55, cj1: 70, cj2: -75, total: 120 };
+-    const duplicated = [1, 2, 3].flatMap((month) => [
+-      row({ ...lift, meet: `Meet ${month}`, date: `2026-0${month}-01`, age: 'Junior' }),
+-      row({ ...lift, meet: `Meet ${month}`, date: `2026-0${month}-01`, age: 'Senior' }),
+-    ]);
+-    expect(wrappedStats(duplicated).yearRank).toBe('Rising Star');
+-
+-    const distinct = [1, 2, 3, 4, 5].map((month) => row({ ...lift, meet: `Meet ${month}`, date: `2026-0${month}-01` }));
+-    expect(wrappedStats(distinct).yearRank).toBe('Meet Regular');
+-  });
+-
+   it('ranks a heavy but inconsistent year as Heavy Hitter', () => {
+     const stats = wrappedStats([row({ snatch1: 140, snatch2: -145, cj1: 170, cj2: -175, total: 310 })]);
+     expect(stats.makePercentage).toBe(50);
+diff --git a/convex/lib/wrapped.ts b/convex/lib/wrapped.ts
+index dfc3371c..5c0b28b3 100644
+--- a/convex/lib/wrapped.ts
++++ b/convex/lib/wrapped.ts
+@@ -1,6 +1,4 @@
+-import { itemAt } from './json';
+ import type { ApiLiftingResult } from './results';
+-import { daysBetween } from './dates';
+ import { newestSpellingByAthlete, normalizeName } from './names';
+ import { isPlausibleResult } from './plausible';
+ 
+@@ -28,35 +26,12 @@ export type WrappedAnswer =
+ 
+ export const MAX_WRAPPED_NAME_CHOICES = 8;
+ 
+-export const MEET_EDITION_SPAN_DAYS = 10;
+-
+ const wasTaken = (attempt: number | null | undefined): attempt is number => typeof attempt === 'number' && attempt !== 0;
+ const wasMade = (attempt: number | null | undefined): attempt is number => typeof attempt === 'number' && attempt > 0;
+ 
+ const attemptsOf = (row: ApiLiftingResult) => [row.snatch1, row.snatch2, row.snatch3, row.cj1, row.cj2, row.cj3];
+ const meetKey = (meet: string) => meet.trim().toLowerCase();
+ 
+-function withinOneEdition(a: string, b: string): boolean {
+-  return daysBetween(a, b) <= MEET_EDITION_SPAN_DAYS;
+-}
+-
+-export function distinctLifts(rows: readonly ApiLiftingResult[]): ApiLiftingResult[] {
+-  const keptBySignature = new Map<string, ApiLiftingResult[]>();
+-  const kept: ApiLiftingResult[] = [];
+-  for (const row of rows) {
+-    const signature = JSON.stringify([...attemptsOf(row), row.total]);
+-    const sameNumbers = keptBySignature.get(signature) ?? [];
+-    const duplicate = sameNumbers.some(
+-      (other) => other.date === row.date || (meetKey(other.meet) === meetKey(row.meet) && withinOneEdition(other.date, row.date)),
+-    );
+-    if (duplicate) continue;
+-    sameNumbers.push(row);
+-    keptBySignature.set(signature, sameNumbers);
+-    kept.push(row);
+-  }
+-  return kept;
+-}
+-
+ function plausible(row: ApiLiftingResult): boolean {
+   return isPlausibleResult({
+     snatch1: row.snatch1,
+@@ -71,24 +46,8 @@ function plausible(row: ApiLiftingResult): boolean {
+   });
+ }
+ 
+-function meetEditions(rows: readonly ApiLiftingResult[]): string[] {
+-  const firstDays = new Map<string, string[]>();
+-  return rows.map((row) => {
+-    const name = meetKey(row.meet);
+-    const editions = firstDays.get(name) ?? [];
+-    let edition = editions.find((first) => withinOneEdition(first, row.date));
+-    if (edition === undefined) {
+-      edition = row.date;
+-      editions.push(edition);
+-      firstDays.set(name, editions);
+-    }
+-    return `${name}|${edition}`;
+-  });
+-}
+-
+ export function wrappedStats(rows: readonly ApiLiftingResult[]): WrappedStats {
+-  const lifts = distinctLifts(rows.filter(plausible));
+-  const editions = meetEditions(lifts);
++  const lifts = rows.filter(plausible);
+   const meetNames = new Map<string, string>();
+   let totalWeight = 0;
+   let taken = 0;
+@@ -103,9 +62,9 @@ export function wrappedStats(rows: readonly ApiLiftingResult[]): WrappedStats {
+   const meetTotals = new Map<string, number>();
+   const madeByAttempt = [0, 0, 0];
+ 
+-  lifts.forEach((row, index) => {
+-    const edition = itemAt(editions, index);
+-    if (!meetNames.has(edition)) meetNames.set(edition, row.meet);
++  for (const row of lifts) {
++    const meet = meetKey(row.meet);
++    if (!meetNames.has(meet)) meetNames.set(meet, row.meet);
+     attemptsOf(row).forEach((attempt, slot) => {
+       if (!wasTaken(attempt)) return;
+       taken++;
+@@ -125,14 +84,14 @@ export function wrappedStats(rows: readonly ApiLiftingResult[]): WrappedStats {
+       bestTotal = Math.max(bestTotal, row.total);
+       totalSum += row.total;
+       totals++;
+-      meetTotals.set(edition, Math.max(meetTotals.get(edition) ?? 0, row.total));
++      meetTotals.set(meet, Math.max(meetTotals.get(meet) ?? 0, row.total));
+     }
+-  });
++  }
+ 
+   const makePercentage = taken > 0 ? (made / taken) * 100 : 0;
+-  let topEdition: string | null = null;
+-  for (const [edition, total] of meetTotals) if (topEdition === null || total >= (meetTotals.get(topEdition) ?? 0)) topEdition = edition;
+-  const topMeet = topEdition === null ? null : (meetNames.get(topEdition) ?? null);
++  let topKey: string | null = null;
++  for (const [meet, total] of meetTotals) if (topKey === null || total >= (meetTotals.get(topKey) ?? 0)) topKey = meet;
++  const topMeet = topKey === null ? null : (meetNames.get(topKey) ?? null);
+   const meetBests = [...meetTotals.values()].filter((total) => total > 0);
+   const [firstBest, lastBest] = [meetBests[0], meetBests[meetBests.length - 1]];
+   const improvementFromFirst = meetBests.length >= 2 && firstBest !== undefined && lastBest !== undefined ? lastBest - firstBest : null;
+@@ -155,7 +114,7 @@ export function wrappedStats(rows: readonly ApiLiftingResult[]): WrappedStats {
+ 
+   return {
+     totalWeightLifted: totalWeight,
+-    totalMeets: new Set(editions).size,
++    totalMeets: meetNames.size,
+     makePercentage,
+     bestSnatch,
+     bestCleanJerk,

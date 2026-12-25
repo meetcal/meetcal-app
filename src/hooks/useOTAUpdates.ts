@@ -204,7 +204,7 @@ export function useOTAUpdates(): OTAUpdateState & OTAUpdateActions {
       setState(prev => ({ 
         ...prev, 
         isDownloading: false,
-        error: error instanceof Error ? error.message : 'Failed to download update'
+        error: "Couldn't download the update. Check your connection and try again."
       }));
     }
   }, [state.isUpdateAvailable, dismissUpdate]);

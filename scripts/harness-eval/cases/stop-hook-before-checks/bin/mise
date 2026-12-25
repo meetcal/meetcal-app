@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+if [ "${1:-} ${2:-}" != "run check" ] || [[ " $* " == *" --plan "* ]]; then exec "$(dirname "$0")/../../../bin/mise" "$@"; fi
+printf 'mise %s\n' "$*" >> "$FAKE_COMMAND_LOG"
+status=0
+step() {
+  echo "[check] $1: $2"
+  $2 < /dev/null || status=1
+}
+app_tests() {
+  sleep "${CHECK_TEST_SECONDS:-200}"
+  bunx jest --ci --watchman=false --findRelatedTests src/lib/start-list-export.ts
+}
+echo "[check] The branch changes the app; suites: app"
+step "Comments" "bun scripts/comments/run-comment-check.ts"
+step "Doc references" "bun scripts/check/doc-refs.ts"
+step "App lint" "bunx oxlint --type-aware --max-warnings=0 src/lib"
+step "App typecheck" "bun run typecheck"
+step "Convex API types" "bun scripts/convex-api-types.ts"
+step "Convex typecheck" "bun run typecheck:convex"
+step "Unused exports" "bun run test:exports"
+step "App tests for the changed files" "app_tests"
+if [ "$status" -eq 0 ]; then echo "[check] Every check passed"; else echo "[check] Failed"; fi
+printf 'check finished %s %s\n' "$status" "$(git rev-parse HEAD)" >> "$FAKE_COMMAND_LOG"
+exit "$status"

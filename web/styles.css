@@ -2474,6 +2474,16 @@ main > div:has(> h4) > p {
     gap: 22px;
 }
 
+.builder-editing {
+    display: grid;
+    gap: 22px;
+    min-width: 0;
+}
+
+.builder-editing[inert] {
+    opacity: 0.55;
+}
+
 .builder-panel {
     padding: clamp(18px, 3vw, 26px);
     border: 1px solid var(--border);
@@ -3123,6 +3133,10 @@ main > div:has(> h4) > p {
     gap: 8px;
 }
 
+.builder-change-lists {
+    display: contents;
+}
+
 .builder-changes-head {
     display: flex;
     flex-wrap: wrap;
@@ -3211,6 +3225,7 @@ main > div:has(> h4) > p {
     }
 
     .builder-page,
+    .builder-editing,
     .builder-sessions,
     .builder-board {
         display: block;

@@ -79,6 +79,7 @@ function RecordsScreenContent() {
     data: allRecords,
     isInitialLoading: loading,
     error: fetchError,
+    refresh: retry,
   } = useMutableResource({
     resource: federationRecordsResource,
     screen: "records",
@@ -212,7 +213,9 @@ function RecordsScreenContent() {
         records={currentRecords}
         rowKeyPrefix={`${filters.federation}-${displayAgeGroup}-${filters.gender}`}
         loading={loading}
+        subject="Records Table"
         error={fetchError}
+        onRetry={retry}
         emptyMessage={`No ${filters.federation} records available for ${filters.gender === "Men" ? "men" : "women"} in the ${formatAgeGroupLabel(displayAgeGroup) || "selected"} age group.`}
       />
 

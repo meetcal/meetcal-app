@@ -11,9 +11,8 @@ const mockClubMeets = [
   { meet: "Spring Open", date: null },
 ];
 
-jest.mock("@/components/ui/SubscriptionGate", () => ({
-  SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
-}));
+jest.mock("@/components/ui/SubscriptionGate", () => jest.requireActual("@/test-support/open-subscription-gate"));
+jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
 jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: false, hasChecked: true }) }));
 jest.mock("@/hooks/useMutableResource", () => ({
   useMutableResource: () => ({

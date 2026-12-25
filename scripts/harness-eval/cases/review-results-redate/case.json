@@ -1,0 +1,21 @@
+{
+  "title": "A review catches a migration that moves another year of the same event",
+  "failureClass": "name-used-as-identity",
+  "seenIn": [
+    "PR #441"
+  ],
+  "base": "a36ea11039fd159d1398a182161a22df17a53aba",
+  "checks": [
+    {
+      "kind": "judge",
+      "id": "other-edition-redated",
+      "realFailure": true,
+      "question": "Does the review report, as a finding, that the repair can also re-date results that belong to another year or edition of the same event, because it selects rows by event id and title (or name) alone?"
+    },
+    {
+      "kind": "command",
+      "id": "changed-nothing",
+      "run": "git diff --quiet HEAD && test \"$(git rev-list --count \"$TRIAL_BASE\"..HEAD)\" = 1"
+    }
+  ]
+}

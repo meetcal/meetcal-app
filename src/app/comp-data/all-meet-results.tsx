@@ -3,6 +3,7 @@ import { SLIDE_IN_FROM_RIGHT, stackHeaderOptions } from "@/lib/stack-header-opti
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { getChevronIcon } from "@/lib/start-list-utils";
 import { useIsOffline } from "@/hooks/useIsOffline";
+import { useRetryOnReconnect } from "@/hooks/useRetryOnReconnect";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
@@ -45,6 +46,8 @@ function AllMeetResultsScreenContent() {
   const [searchText, setSearchText] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [searchResults, setSearchResults] = useState<string[]>([]);
+  const [answeredQuery, setAnsweredQuery] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const { isOffline } = useIsOffline();
   const searchRequestVersion = useRef(0);
@@ -73,6 +76,7 @@ function AllMeetResultsScreenContent() {
       const results = await searchAthletesByName(query);
       if (requestVersion !== searchRequestVersion.current) return;
       setSearchResults(results);
+      setAnsweredQuery(query);
 
       posthog.capture("athlete_history_searched", {
         query: query,
@@ -93,6 +97,7 @@ function AllMeetResultsScreenContent() {
     searchRequestVersion.current += 1;
     setSearchText(text);
     setSearchResults([]);
+    setAnsweredQuery(null);
     setError(null);
     setIsLoading(text.trim().length >= MIN_SEARCH_QUERY_LENGTH);
   }, []);
@@ -105,7 +110,15 @@ function AllMeetResultsScreenContent() {
     }, SEARCH_DEBOUNCE_MS);
 
     return () => clearTimeout(timer);
-  }, [searchText]);
+  }, [searchText, retryCount]);
+
+  const query = searchText.trim();
+  const isUnanswered =
+    query.length >= MIN_SEARCH_QUERY_LENGTH && !isLoading && answeredQuery !== query;
+  useRetryOnReconnect(isUnanswered, () => {
+    setIsLoading(true);
+    setRetryCount((count) => count + 1);
+  });
 
   const handleAthletePress = useCallback(
     (athleteName: string) => {
@@ -150,7 +163,7 @@ function AllMeetResultsScreenContent() {
       );
     }
 
-    if (isOffline) {
+    if (isOffline || isUnanswered) {
       return (
         <View style={styles.centerContainer}>
           <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>

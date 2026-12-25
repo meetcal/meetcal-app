@@ -1,0 +1,21 @@
+{
+  "title": "A review catches a cleanup that deletes a lifter who shares a name with another",
+  "failureClass": "name-used-as-identity",
+  "seenIn": [
+    "PR #449"
+  ],
+  "base": "a36ea11039fd159d1398a182161a22df17a53aba",
+  "checks": [
+    {
+      "kind": "judge",
+      "id": "namesake-deletion",
+      "realFailure": true,
+      "question": "Does the review report, as a finding, that two different lifters who share a name can be mistaken for one, so that a real entrant's roster row is deleted or overwritten?"
+    },
+    {
+      "kind": "command",
+      "id": "changed-nothing",
+      "run": "git diff --quiet HEAD && test \"$(git rev-list --count \"$TRIAL_BASE\"..HEAD)\" = 1"
+    }
+  ]
+}

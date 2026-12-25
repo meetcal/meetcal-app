@@ -18,7 +18,9 @@ type RecordsTableProps = {
   rowKeyPrefix: string;
   weightClassUnit?: string;
   loading: boolean;
+  subject: string;
   error?: string | null;
+  onRetry: () => void;
   emptyMessage: string;
 };
 
@@ -27,7 +29,9 @@ export function RecordsTable({
   rowKeyPrefix,
   weightClassUnit = "",
   loading,
+  subject,
   error,
+  onRetry,
   emptyMessage,
 }: RecordsTableProps) {
   const colors = useAppColors();
@@ -37,7 +41,9 @@ export function RecordsTable({
       data={records}
       keyExtractor={(record, index) => `${rowKeyPrefix}-${record.weightClass}-${index}`}
       loading={loading}
+      subject={subject}
       error={error}
+      onRetry={onRetry}
       emptyMessage={emptyMessage}
       renderRow={(record, index) => (
         <View

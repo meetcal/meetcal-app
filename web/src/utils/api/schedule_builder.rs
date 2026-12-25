@@ -330,10 +330,16 @@ pub(crate) async fn builder_draft(meet: &str) -> Result<Option<SavedDraft>> {
     Ok(signed_in_call(Endpoint::Query, BUILDER_DRAFT, MeetArgs { meet }).await??)
 }
 
-pub(crate) async fn save_builder_draft(meet: &str, work: &Work) -> Result<()> {
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DraftSaved {
+    updated_at: f64,
+}
+
+pub(crate) async fn save_builder_draft(meet: &str, work: &Work) -> Result<f64> {
     let args = DraftArgs::new(meet, work);
-    signed_in_call::<Value>(Endpoint::Mutation, BUILDER_SAVE_DRAFT, args).await??;
-    Ok(())
+    let saved: DraftSaved = signed_in_call(Endpoint::Mutation, BUILDER_SAVE_DRAFT, args).await??;
+    Ok(saved.updated_at)
 }
 
 pub(crate) async fn delete_builder_draft(meet: &str) -> Result<()> {

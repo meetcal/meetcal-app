@@ -6,12 +6,14 @@ import { ShareableRecapView } from "@/components/club-results/ShareableRecapView
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { useIsOffline } from "@/hooks/useIsOffline";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import { useRecapEntryAnimation } from "@/hooks/useRecapEntryAnimation";
 import { clubMeetStatsResource } from "@/lib/database/fetch-club-stats";
+import { loadFailureCopy } from "@/lib/load-failure";
 import { posthog } from "@/lib/posthog";
 import { captureViewAsPng, shareImageFile } from "@/lib/share-image";
 import { showToast } from "@/components/ui/Toast";
@@ -135,29 +137,17 @@ function MeetResultsByClubScreenContent() {
   }
 
   if (error || !clubStats) {
+    const failure = loadFailureCopy("Meet Recap", isOffline);
     return (
       <ThemedView style={[styles.container, { backgroundColor: colors.background }, screenInsets]}>
         <Stack.Screen options={{ headerShown: false }} />
         <ClubRecapTopBar />
-        <View style={styles.centerContainer}>
-          <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {isOffline ? "Offline" : "Error Loading Statistics"}
-          </ThemedText>
-          <ThemedText style={[styles.emptyText, { color: colors.secondaryText }]}>
-            {isOffline
-              ? "Meet results are not available without an internet connection"
-              : error || "Unknown error"}
-          </ThemedText>
-          {!isOffline && (
-            <Pressable
-              style={[styles.retryButton, { backgroundColor: colors.link }]}
-              onPress={loadStats}
-              accessibilityRole="button"
-            >
-              <ThemedText style={styles.retryButtonText}>Retry</ThemedText>
-            </Pressable>
-          )}
-        </View>
+        <EmptyState
+          title={failure.title}
+          message={failure.message}
+          actionLabel="Retry"
+          onActionPress={loadStats}
+        />
       </ThemedView>
     );
   }
@@ -270,25 +260,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     padding: 20,
   },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: "600",
-    marginBottom: 8,
-  },
   emptyText: {
     fontSize: 14,
     textAlign: "center",
-  },
-  retryButton: {
-    marginTop: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 10,
-  },
-  retryButtonText: {
-    color: Palette.white,
-    fontSize: 16,
-    fontWeight: "600",
   },
   shareButtonContainer: {
     paddingHorizontal: 16,

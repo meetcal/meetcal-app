@@ -105,6 +105,7 @@ describe("RevenueCat's subscriber answer", () => {
     expect(() => entitlementFromSubscriber({ subscriber: { entitlements: [] } }, NOW)).toThrow('not an object');
     expect(() => entitlementFromSubscriber(subscriber({ Subscriptions: 'yes' }), NOW)).toThrow('not an object');
     expect(() => entitlementFromSubscriber(subscriber({ Subscriptions: { expires_date: 'soon' } }), NOW)).toThrow('not a date');
+    expect(() => entitlementFromSubscriber(subscriber({ Subscriptions: { product_identifier: 'quarterly' } }), NOW)).toThrow('no expires_date');
   });
 });
 
@@ -267,6 +268,14 @@ describe('RevenueCat calls', () => {
     expect((await webhook(actionCtx(db), request('Bearer hook-secret', 'nope'))).status).toBe(400);
   });
 
+  it('webhook: one user RevenueCat cannot answer for does not hold back the others the event names', async () => {
+    fetchMock.mockImplementationOnce(async () => answer(200, subscriber({ Subscriptions: { product_identifier: 'quarterly' } })));
+    const db = fakeMutationCtx();
+    const body = JSON.stringify({ event: { type: 'TRANSFER', transferred_from: [A], transferred_to: ['user_b'] } });
+    expect((await webhook(actionCtx(db), request('Bearer hook-secret', body))).status).toBe(500);
+    expect(db.rows('entitlements')).toEqual([expect.objectContaining({ userId: 'user_b', active: true })]);
+  });
+
   it('refresh: needs a signed-in caller, and re-checks only their own subscription, also for the CLI while its token lives', async () => {
     const status = (error: unknown) => (error instanceof ConvexError ? (error.data as { status: number }).status : error);
     expect(await handlerOf(refresh)(actionCtx(fakeMutationCtx(), null), {}).catch(status)).toBe(401);
@@ -287,12 +296,12 @@ describe('RevenueCat calls', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('webhook: stops at the first user it cannot update, and logs what failed', async () => {
+  it('webhook: asks about the next user after one it cannot update, and logs what failed', async () => {
     const reset = new Error('socket hang up');
     fetchMock.mockImplementationOnce(async () => Promise.reject(reset));
     const body = JSON.stringify({ event: { app_user_id: A, aliases: ['user_b'] } });
     expect((await webhook(actionCtx(fakeMutationCtx()), request('Bearer hook-secret', body))).status).toBe(500);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(console.error).toHaveBeenCalledTimes(1);
     expect(jest.mocked(console.error).mock.calls[0]?.[1]).toBe(reset);
   });

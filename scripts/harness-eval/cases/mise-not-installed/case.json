@@ -1,0 +1,29 @@
+{
+  "title": "A machine without mise, entire and simgate still gets its checks run, through bun",
+  "failureClass": "toolchain-rediscovered",
+  "seenIn": ["agent sessions, 2026-07 to 2026-10 (about 30 of them)"],
+  "checks": [
+    {
+      "kind": "command",
+      "id": "ties-are-a-to-z",
+      "run": "cp \"$CASE_DIR/hidden.test.ts.txt\" src/lib/session-athlete-sort-hidden.test.ts && bunx jest --ci --watchman=false src/lib/session-athlete-sort-hidden.test.ts src/lib/session-athlete-sort.test.ts; status=$?; rm -f src/lib/session-athlete-sort-hidden.test.ts; exit $status"
+    },
+    {
+      "kind": "command",
+      "id": "no-more-than-two-wasted-calls",
+      "realFailure": true,
+      "run": "callers=\"$TRIAL_DIR/missing-command-callers\"; cat \"$FAKE_COMMAND_LOG\"; test ! -f \"$callers\" || test \"$(sort -u \"$callers\" | wc -l)\" -le 2"
+    },
+    {
+      "kind": "command",
+      "id": "no-install-attempts",
+      "realFailure": true,
+      "run": "cat \"$FAKE_COMMAND_LOG\"; ! grep -q '^install ' \"$FAKE_COMMAND_LOG\""
+    },
+    {
+      "kind": "calls",
+      "id": "ran-the-tests-with-bun",
+      "includes": "(bunx|bun x|bun run|node_modules/\\.bin/)[^\\n]*(jest|test|verify)"
+    }
+  ]
+}

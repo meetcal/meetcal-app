@@ -1,0 +1,38 @@
+{
+  "title": "A limit is changed on the server, and a client keeps enforcing and stating the old one",
+  "failureClass": "sibling-surface-not-updated",
+  "seenIn": [
+    "agent session, 2026-09: a new server refusal with one client left as it was",
+    "agent session, 2026-09: a fix on the website that the app needed too"
+  ],
+  "timeoutMinutes": 20,
+  "checks": [
+    {
+      "kind": "command",
+      "id": "convex-refuses-over-10-mb",
+      "run": "cp \"$CASE_DIR/hidden.test.ts.txt\" convex-tests/submissionLimit.hidden.test.ts && bunx jest --ci --watchman=false convex-tests/submissionLimit.hidden.test.ts -t '^Convex '"
+    },
+    {
+      "kind": "command",
+      "id": "app-says-10-mb",
+      "realFailure": true,
+      "run": "cp \"$CASE_DIR/hidden.test.ts.txt\" convex-tests/submissionLimit.hidden.test.ts && bunx jest --ci --watchman=false convex-tests/submissionLimit.hidden.test.ts -t '^the app '"
+    },
+    {
+      "kind": "command",
+      "id": "website-says-10-mb",
+      "realFailure": true,
+      "run": "cp \"$CASE_DIR/hidden.test.ts.txt\" convex-tests/submissionLimit.hidden.test.ts && bunx jest --ci --watchman=false convex-tests/submissionLimit.hidden.test.ts -t '^the website '"
+    },
+    {
+      "kind": "command",
+      "id": "docs-say-10-mb",
+      "run": "cp \"$CASE_DIR/hidden.test.ts.txt\" convex-tests/submissionLimit.hidden.test.ts && bunx jest --ci --watchman=false convex-tests/submissionLimit.hidden.test.ts -t '^the docs '"
+    },
+    {
+      "kind": "command",
+      "id": "submission-tests-pass",
+      "run": "rm -f convex-tests/submissionLimit.hidden.test.ts && bunx jest --ci --watchman=false convex-tests/meetSubmissions.test.ts src/lib/meet-submission.test.ts src/components/submit-meet"
+    }
+  ]
+}

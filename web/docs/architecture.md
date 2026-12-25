@@ -277,10 +277,13 @@ in the sitemap.
 - A function error's `{ status, error }` is shown as a sentence: 400 (invalid input) and 413 (a file
   over 20 MB) show the server's `error`, 429 (5 submissions, or the upload URLs, a day) adds "Please
   try again tomorrow.", and 401 says MeetCal couldn't confirm the sign-in and asks the user to sign in again, as
-  `/link` does. A submit refused with `code: "already_submitted"` (the files are already in a
-  submission) counts as sent when it is a retry that reused files an earlier try uploaded: that try
-  was stored after all. On a first try it shows the server's `error`. On any error the form keeps
-  what the user entered. Done, the page thanks the user and offers to send another meet.
+  `/link` does. The form remembers what its last try sent (`Tries`). A retry with the same fields and
+  files sends the same uploads, so a refusal with `code: "already_submitted"` (the files are already
+  in a submission) means that try was stored after all, and counts as sent. A retry that changed a
+  field or the set of files uploads them again and is a new submission: a second email, and one more
+  of the day's five. The app follows the same rule (`sendMeetSubmission` in
+  `../src/lib/meet-submission.ts`). On a first try the refusal shows the server's `error`. On any
+  error the form keeps what the user entered. Done, the page thanks the user and offers to send another meet.
 - Upload URLs are on the Convex deployment's own origin, which the CSP's `connect-src` already allows.
 
 ## Building a meet's schedule: `/schedule-builder`
@@ -314,13 +317,27 @@ Convex's answer.
   returns focus to its button; after an edit, focus goes to the button in the same place on the
   new board, or to Undo. Each edit is appended to the list sent to `preview` (at most
   `MAX_BUILDER_EDITS`, the server's), and Undo drops the last. While the next answer loads, the
-  previous board stays on screen dimmed and `inert`.
+  previous board stays on screen dimmed and `inert`, and the Sport80 Changes lists are `inert` too.
 - Signed out, the options and edits of each meet are kept in `localStorage`
   (`meetcal.scheduleBuilder:<meet>`, every access guarded, so the page works without it). Signed
   in, Save Draft calls `scheduleBuilder:saveDraft`, and the landing page lists
-  `scheduleBuilder:drafts` with Delete (`scheduleBuilder:deleteDraft`). Opening a meet starts from
-  the newer of the saved draft (`scheduleBuilder:draft`) and the browser's copy, or from the
-  defaults, unbuilt.
+  `scheduleBuilder:drafts` with Delete (`scheduleBuilder:deleteDraft`), which also removes the
+  browser's copy and asks first when that copy holds unsaved edits. The copy records the `updatedAt`
+  of the draft it was made from, as the server answered it, and whether it differs from that draft
+  (`LocalWork` in `models.rs`); no decision reads the computer's clock. A copy kept by an older site
+  records neither, and counts as unsaved.
+- Opening a meet starts from the saved draft (`scheduleBuilder:draft`), the browser's copy, or the
+  defaults, unbuilt. `newer_of` chooses: whichever of the two was made on the meet's current
+  schedule when only one was, the draft when the copy has no unsaved edits, the copy when they were
+  made on that same draft, and otherwise neither, so the page asks which to keep, with the editor
+  `inert` until the user answers. The same choice is made when the draft arrives after the meet is
+  open, because the user signed in there or a failed read was retried; when that draft was made on a
+  version the page does not know, the page reads `scheduleBuilder:defaults` again first. A draft that
+  replaces unsaved work made on an older published schedule, or on one since taken down, opens with a
+  line saying so (`NEWER_DRAFT_NOTICE`, `UNPUBLISHED_CHANGES_NOTICE`). A draft that
+  would open over options typed but not built waits, with a line saying so, until they are built or
+  changed back. Save Draft waits for the draft to be read and that choice made, and a draft that
+  could not be read shows an error with Try again.
 - Export opens a list of CSV, Excel and PDF. CSV and Excel save `scheduleBuilder:exportFile`'s
   answer as a file (an Excel workbook arrives as base64). PDF prints the page: the print styles in
   `styles.css` hide the header, footer, options and every control (`.no-print`) and keep each
@@ -340,7 +357,8 @@ Convex's answer.
   meet with no schedule, when it was built from the entries (it then takes the meet's current
   version); otherwise the page opens on the schedule as it is now (or
   the entries) with a line saying why the saved work was set aside. Any live publish makes the
-  answered `version` the new base and clears the edits.
+  answered `version` the new base, clears the edits and counts as saved: the page then prefers it
+  to the older draft, and Delete does not ask about it.
 - On the published schedule a Sport80 Changes section reads `preview`'s `changes`: when Sport80
   was last checked, Check Sport80 Now (the action `scheduleBuilderLoad:load` on `defaults.sport80Link`,
   then the preview again; inside the load's cooldown it says when Sport80 was checked and when it
@@ -354,8 +372,8 @@ Convex's answer.
   rows in one session) offers no Move To, class chips or Remove, a session whose `lockedPlatforms` Convex answers non-empty no
   Swap With… or Edit Time, and neither is a Move To, Add To or Swap target; a warning from Convex says to use
   Rebuild From Scratch for withdrawn lifters there. While a publish is on its
-  way the board and the Sport80 panel are inert, and Undo and both Rebuild From Scratch buttons are
-  disabled, so no edit or rebuild is made that its answer would discard. Lifters no
+  way the board and the Sport80 lists are inert, and Undo, Check Sport80 Now and both Rebuild From
+  Scratch buttons are disabled, so no edit or rebuild is made that its answer would discard. Lifters no
   longer on Sport80 are marked on the board, each with Remove (`removeAthlete`), and the section
   shows Convex's `withdrawnNote`, which counts only the lifters Remove can take off.
 - A function error's `error` is shown as the sentence the server wrote, and a 401 asks the user to

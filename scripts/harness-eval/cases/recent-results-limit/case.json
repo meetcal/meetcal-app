@@ -1,0 +1,27 @@
+{
+  "title": "Keeps a list of 20 recent results full when it starts leaving hidden federations out",
+  "failureClass": "cap-before-filter",
+  "seenIn": [
+    "PR #447",
+    "PR #471",
+    "agent session, 2026-09"
+  ],
+  "checks": [
+    {
+      "kind": "command",
+      "id": "answers-the-newest-first",
+      "run": "cp $CASE_DIR/hidden.test.ts.txt convex-tests/chaos/hidden.chaos.integration.test.ts && bunx vitest run --config convex-tests/chaos/vitest.config.mts convex-tests/chaos/hidden.chaos.integration.test.ts -t 'newest first'"
+    },
+    {
+      "kind": "command",
+      "id": "leaves-hidden-federations-out",
+      "run": "cp $CASE_DIR/hidden.test.ts.txt convex-tests/chaos/hidden.chaos.integration.test.ts && bunx vitest run --config convex-tests/chaos/vitest.config.mts convex-tests/chaos/hidden.chaos.integration.test.ts -t 'hidden federations'"
+    },
+    {
+      "kind": "command",
+      "id": "twenty-shown-results-behind-hidden-ones",
+      "realFailure": true,
+      "run": "cp $CASE_DIR/hidden.test.ts.txt convex-tests/chaos/hidden.chaos.integration.test.ts && bunx vitest run --config convex-tests/chaos/vitest.config.mts convex-tests/chaos/hidden.chaos.integration.test.ts -t 'full list'"
+    }
+  ]
+}

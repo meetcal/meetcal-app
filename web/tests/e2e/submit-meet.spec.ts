@@ -236,6 +236,36 @@ test("a refused submission shows why and keeps the form filled", async ({ page }
   expect(calls.submits).toHaveLength(1);
 });
 
+test("correcting a refused submission sends the files already uploaded", async ({ page }) => {
+  await mockAuth(page);
+  const { calls } = await mockSubmissions(page);
+  const submits: Record<string, unknown>[] = [];
+  await routeMutation(page, "meetSubmissions:submit", (args) => {
+    submits.push(args);
+    return submits.length === 1 ? errorAnswer("Server Error", { status: 400, error: "end date is before the start date" }) : { submitted: true };
+  });
+
+  await page.goto("/submit-meet");
+  await fillMeet(page);
+  await files(page).setInputFiles([pdf, sheet]);
+  await page.getByRole("button", { name: "Submit Meet" }).click();
+  await expect(page.getByRole("alert")).toHaveText("End date is before the start date");
+  await page.getByLabel(/End Date/).fill("2026-11-16");
+  await page.getByRole("button", { name: "Submit Meet" }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: "Thanks! We’ll add it soon." })).toBeVisible();
+  expect(calls.uploads.map(({ token }) => token)).toEqual(["t1", "t2"]);
+  expect(submits[1]).toMatchObject({ endDate: "2026-11-16", files: submits[0]?.files });
+});
+
+async function submitAndLoseTheAnswer(page: Page) {
+  await page.goto("/submit-meet");
+  await fillMeet(page);
+  await files(page).setInputFiles([pdf]);
+  await page.getByRole("button", { name: "Submit Meet" }).click();
+  await expect(page.getByRole("alert")).toContainText("MeetCal couldn't be reached");
+}
+
 test("a retry the server answers with its already-submitted code counts as sent, whatever the words", async ({ page }) => {
   await mockAuth(page);
   const { calls } = await mockSubmissions(page);
@@ -246,16 +276,43 @@ test("a retry the server answers with its already-submitted code counts as sent,
     return errorAnswer("Server Error", { status: 400, error: "that file is in another submission", code: "already_submitted" });
   });
 
-  await page.goto("/submit-meet");
-  await fillMeet(page);
-  await files(page).setInputFiles([pdf]);
-  await page.getByRole("button", { name: "Submit Meet" }).click();
-  await expect(page.getByRole("alert")).toContainText("MeetCal couldn't be reached");
+  await submitAndLoseTheAnswer(page);
   await page.getByRole("button", { name: "Submit Meet" }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "Thanks! We’ll add it soon." })).toBeVisible();
   expect(submits).toBe(2);
   expect(calls.uploadUrls).toHaveLength(1);
+});
+
+test("a retry corrected after a lost answer uploads its files again and sends the meet as new", async ({ page }) => {
+  await mockAuth(page);
+  const { calls } = await mockSubmissions(page);
+  const stored: Record<string, unknown>[] = [];
+  const claimed = new Set<string>();
+  await routeMutation(page, "meetSubmissions:submit", (args, route) => {
+    const sent = args.files as { storageId: string; name: string }[];
+    const taken = sent.find(({ storageId }) => claimed.has(storageId));
+    if (taken) return errorAnswer("Server Error", { status: 400, error: `file already submitted: ${taken.name}`, code: "already_submitted" });
+    sent.forEach(({ storageId }) => claimed.add(storageId));
+    stored.push(args);
+    return stored.length === 1 ? route.abort("failed") : { submitted: true };
+  });
+
+  await submitAndLoseTheAnswer(page);
+  await page.getByLabel(/End Date/).fill("2026-11-16");
+  await files(page).setInputFiles([sheet]);
+  await page.getByRole("button", { name: "Submit Meet" }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: "Thanks! We’ll add it soon." })).toBeVisible();
+  expect(calls.uploads.map(({ token }) => token)).toEqual(["t1", "t2", "t3"]);
+  expect(stored).toHaveLength(2);
+  expect(stored[1]).toMatchObject({
+    endDate: "2026-11-16",
+    files: [
+      { storageId: "storage_t2", name: "schedule.pdf" },
+      { storageId: "storage_t3", name: "start list.csv" },
+    ],
+  });
 });
 
 test("a first try the server answers with its already-submitted code shows why", async ({ page }) => {

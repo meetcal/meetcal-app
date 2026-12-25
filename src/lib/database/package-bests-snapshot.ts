@@ -6,7 +6,7 @@ import { normalizeAthleteName } from '@/lib/athletes';
 import { type ApiMeetPackage } from '@/lib/api/meet-package-api';
 import { createWriteChain } from '@/lib/data/write-chain';
 import { stableSerialize } from '@/lib/data/mutable-resource';
-import { readPackageEtags } from './package-etags';
+import { readStoredPackageEtags } from './package-etags';
 
 type PackageBests = { snatch_best: number | null; cj_best: number | null; total: number | null };
 
@@ -71,10 +71,9 @@ function isBestsSnapshot(value: unknown): value is BestsSnapshot {
   );
 }
 
-async function readPackageBestsSnapshots(): Promise<Record<string, BestsSnapshot>> {
+function parsePackageBestsSnapshots(raw: string): Record<string, BestsSnapshot> {
   try {
-    const raw = await AsyncStorage.getItem(PACKAGE_BESTS_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed)) return {};
     const out: Record<string, BestsSnapshot> = {};
     for (const [meet, snapshot] of Object.entries(parsed)) {
@@ -86,10 +85,29 @@ async function readPackageBestsSnapshots(): Promise<Record<string, BestsSnapshot
   }
 }
 
+async function readPackageBestsSnapshots(): Promise<Record<string, BestsSnapshot>> {
+  const raw = await AsyncStorage.getItem(PACKAGE_BESTS_KEY);
+  return raw ? parsePackageBestsSnapshots(raw) : {};
+}
+
+async function meetsWithEtags(): Promise<Record<string, string> | null> {
+  try {
+    return await readStoredPackageEtags();
+  } catch (error) {
+    console.warn('Keeping every meet\'s year bests; the package etags could not be read:', error);
+    return null;
+  }
+}
+
 export async function readPackageBestsSnapshot(
   meet: MeetName,
 ): Promise<Record<string, { bests: AthleteBests }> | null> {
-  const snapshot = (await readPackageBestsSnapshots())[meet];
+  let snapshot: BestsSnapshot | undefined;
+  try {
+    snapshot = (await readPackageBestsSnapshots())[meet];
+  } catch (error) {
+    console.warn('Could not read the package year bests:', error);
+  }
   if (!snapshot) return null;
   const byName: Record<string, { bests: AthleteBests }> = {};
   for (const [name, [snatch, cj, total]] of Object.entries(snapshot)) {
@@ -110,10 +128,10 @@ export async function writePackageBestsSnapshot(
   }
   try {
     await packageBestsWrites(async () => {
-      const [current, etags] = await Promise.all([readPackageBestsSnapshots(), readPackageEtags()]);
+      const [current, etags] = await Promise.all([readPackageBestsSnapshots(), meetsWithEtags()]);
       const next: Record<string, BestsSnapshot> = {};
       for (const [other, value] of Object.entries(current)) {
-        if (other !== meet && etags[other] !== undefined) next[other] = value;
+        if (other !== meet && (etags === null || etags[other] !== undefined)) next[other] = value;
       }
       next[meet] = snapshot;
       await AsyncStorage.setItem(PACKAGE_BESTS_KEY, JSON.stringify(next));

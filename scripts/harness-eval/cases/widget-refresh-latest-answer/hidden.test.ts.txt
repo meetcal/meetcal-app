@@ -1,0 +1,123 @@
+import { createDataWidgetRefresher, type DataWidgetRefreshDeps } from "@/lib/data-widgets-refresh";
+import {
+  buildLockedDataWidgetPayloads,
+  defaultWidgetSettings,
+  type DataWidgetSourceData,
+  type WidgetSettings,
+} from "@/utils/dataWidgets";
+
+const source = {
+  totalsData: { Nationals: { Senior: { Men: { "89": 300 } } } },
+  standardsData: {
+    u15: { men: [], women: [] },
+    youth: { men: [], women: [] },
+    junior: { men: [], women: [] },
+    senior: { men: [{ weightClass: "89", a: 330, b: 310 }], women: [] },
+  },
+  intlRankings: [
+    { meet: "Worlds", ranking: 1, name: "A Lifter", weightClass: "89", total: 350, percentA: 101, gender: "Men", ageCategory: "Senior" },
+  ],
+} as unknown as DataWidgetSourceData;
+
+const settings: WidgetSettings = {
+  ...defaultWidgetSettings,
+  intlRankings: { meet: "Worlds", ageCategory: "Senior", gender: "Men" },
+};
+
+const turns = async () => {
+  for (let turn = 0; turn < 10; turn += 1) await new Promise<void>((resolve) => setImmediate(resolve));
+};
+
+function widgets({ heldLoads }: { heldLoads: boolean }) {
+  let now = 1_000_000;
+  let writeCount = 0;
+  let shown: unknown = "nothing written";
+  let holding = heldLoads;
+  let waiting: (() => void)[] = [];
+  const deps: DataWidgetRefreshDeps = {
+    now: () => now,
+    isAvailable: () => true,
+    installedWidgets: async () => "some",
+    launchSettled: async () => {},
+    loadSource: async () => {
+      if (holding) await new Promise<void>((resolve) => waiting.push(resolve));
+      return source;
+    },
+    loadSettings: async () => settings,
+    saveSettings: async () => {},
+    sync: (payloads) => {
+      writeCount += 1;
+      shown = payloads;
+    },
+    getWriteCount: () => writeCount,
+  };
+  const { refresh } = createDataWidgetRefresher(deps);
+  return {
+    answer: (isSubscribed: boolean | null) => {
+      now += 1_000;
+      void refresh(isSubscribed);
+    },
+    finishLoading: async () => {
+      holding = false;
+      waiting.forEach((resolve) => resolve());
+      waiting = [];
+      await turns();
+    },
+    shows: () => {
+      if (shown === "nothing written") return "nothing written";
+      return JSON.stringify(shown) === JSON.stringify(buildLockedDataWidgetPayloads()) ? "subscribe prompts" : "data";
+    },
+  };
+}
+
+beforeEach(() => {
+  jest.spyOn(console, "warn").mockImplementation(() => {});
+});
+
+describe("one answer at a time", () => {
+  it("shows data to a subscriber, prompts to everyone else, and nothing new while unknown", async () => {
+    const screen = widgets({ heldLoads: false });
+    screen.answer(null);
+    await turns();
+    expect(screen.shows()).toBe("nothing written");
+    screen.answer(false);
+    await turns();
+    expect(screen.shows()).toBe("subscribe prompts");
+    screen.answer(true);
+    await turns();
+    expect(screen.shows()).toBe("data");
+    screen.answer(null);
+    await turns();
+    expect(screen.shows()).toBe("data");
+    screen.answer(false);
+    await turns();
+    expect(screen.shows()).toBe("subscribe prompts");
+  });
+});
+
+describe("answers that overlap", () => {
+  const cases = [
+    { answers: [true, false], ends: "subscribe prompts" },
+    { answers: [true, false, true], ends: "data" },
+    { answers: [false, true, false], ends: "subscribe prompts" },
+    { answers: [true, false, true, false], ends: "subscribe prompts" },
+  ];
+
+  it.each(cases)("$answers in one turn ends on $ends", async ({ answers, ends }) => {
+    const screen = widgets({ heldLoads: true });
+    answers.forEach(screen.answer);
+    await turns();
+    await screen.finishLoading();
+    expect(screen.shows()).toBe(ends);
+  });
+
+  it.each(cases)("$answers while the tables load ends on $ends", async ({ answers, ends }) => {
+    const screen = widgets({ heldLoads: true });
+    for (const isSubscribed of answers) {
+      screen.answer(isSubscribed);
+      await turns();
+    }
+    await screen.finishLoading();
+    expect(screen.shows()).toBe(ends);
+  });
+});

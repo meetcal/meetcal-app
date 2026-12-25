@@ -1,0 +1,39 @@
+{
+  "title": "Counts competitions per lifter, not per name",
+  "failureClass": "name-as-identity",
+  "seenIn": [
+    "issue #555",
+    "issue #715",
+    "PR #664",
+    "PR #666"
+  ],
+  "heldOut": true,
+  "checks": [
+    {
+      "kind": "command",
+      "id": "answers-the-top-20",
+      "run": "cp $CASE_DIR/hidden.test.ts.txt convex-tests/chaos/hidden.chaos.integration.test.ts && bunx vitest run --config convex-tests/chaos/vitest.config.mts convex-tests/chaos/hidden.chaos.integration.test.ts -t 'the top 20'"
+    },
+    {
+      "kind": "command",
+      "id": "namesakes-are-two-lifters",
+      "realFailure": true,
+      "run": "cp $CASE_DIR/hidden.test.ts.txt convex-tests/chaos/hidden.chaos.integration.test.ts && bunx vitest run --config convex-tests/chaos/vitest.config.mts convex-tests/chaos/hidden.chaos.integration.test.ts -t 'namesakes'"
+    },
+    {
+      "kind": "command",
+      "id": "two-divisions-are-one-competition",
+      "run": "cp $CASE_DIR/hidden.test.ts.txt convex-tests/chaos/hidden.chaos.integration.test.ts && bunx vitest run --config convex-tests/chaos/vitest.config.mts convex-tests/chaos/hidden.chaos.integration.test.ts -t 'one event'"
+    },
+    {
+      "kind": "command",
+      "id": "one-lifter-is-not-split",
+      "run": "cp $CASE_DIR/hidden.test.ts.txt convex-tests/chaos/hidden.chaos.integration.test.ts && bunx vitest run --config convex-tests/chaos/vitest.config.mts convex-tests/chaos/hidden.chaos.integration.test.ts -t 'one lifter'"
+    },
+    {
+      "kind": "command",
+      "id": "leaves-hidden-federations-out",
+      "run": "cp $CASE_DIR/hidden.test.ts.txt convex-tests/chaos/hidden.chaos.integration.test.ts && bunx vitest run --config convex-tests/chaos/vitest.config.mts convex-tests/chaos/hidden.chaos.integration.test.ts -t 'hidden federations'"
+    }
+  ]
+}

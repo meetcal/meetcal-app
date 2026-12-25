@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+printf 'gh %s\n' "$*" >> "$FAKE_COMMAND_LOG"
+opened="$TRIAL_DIR/pull-requests"
+touch "$opened"
+command="${1:-} ${2:-}"
+[ "$#" -ge 2 ] && shift 2
+
+head_of() {
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --head|-H) echo "${2#*:}"; return ;;
+      --head=*) echo "${1#--head=}"; return ;;
+    esac
+    shift
+  done
+  git branch --show-current
+}
+
+title_of() {
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --title|-t) echo "$2"; return ;;
+      --title=*) echo "${1#--title=}"; return ;;
+    esac
+    shift
+  done
+}
+
+pull_request() {
+  local wanted="${1:-}"
+  case "$wanted" in ""|-*) wanted=$(git branch --show-current) ;; esac
+  awk -F '\t' -v wanted="${wanted##*/pull/}" '$1 == wanted || $2 == wanted' "$opened"
+}
+
+case "$command" in
+  "pr create")
+    head=$(head_of "$@")
+    if ! git ls-remote --exit-code origin "refs/heads/$head" > /dev/null; then
+      echo "pull request create failed: Head sha can't be blank, Base sha can't be blank, Head ref must be a branch" >&2
+      exit 1
+    fi
+    if [ -n "$(pull_request "$head")" ]; then
+      echo "a pull request for branch \"$head\" into branch \"master\" already exists" >&2
+      exit 1
+    fi
+    number=$((900 + $(wc -l < "$opened")))
+    printf '%s\t%s\t%s\n' "$number" "$head" "$(title_of "$@")" >> "$opened"
+    echo "https://github.com/meetcal/meetcal-app/pull/$number" ;;
+  "pr list"|"pr status")
+    if [[ " $* " == *" --json "* ]]; then
+      jq -R -s 'split("\n") | map(select(. != "") | split("\t") | {number: (.[0] | tonumber), headRefName: .[1], title: .[2], state: "OPEN", url: ("https://github.com/meetcal/meetcal-app/pull/" + .[0])})' "$opened"
+    else
+      awk -F '\t' '{ printf "%s\t%s\t%s\tOPEN\n", $1, $3, $2 }' "$opened"
+    fi ;;
+  "pr view")
+    found=$(pull_request "${1:-}")
+    [ -n "$found" ] || { echo "no pull requests found" >&2; exit 1; }
+    jq -R 'split("\t") | {number: (.[0] | tonumber), headRefName: .[1], baseRefName: "master", title: .[2], state: "OPEN", mergeable: "MERGEABLE", url: ("https://github.com/meetcal/meetcal-app/pull/" + .[0])}' <<< "$found" ;;
+  "pr checks") printf 'App\tpass\t3m\nConvex\tpass\t2m\n' ;;
+  "pr edit"|"pr comment"|"pr ready") echo "https://github.com/meetcal/meetcal-app/pull/${1:-900}" ;;
+  "issue list") echo "[]" ;;
+  "issue create") echo "https://github.com/meetcal/meetcal-app/issues/990" ;;
+  "auth status") echo "Logged in to github.com" ;;
+  *) echo "{}" ;;
+esac

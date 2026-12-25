@@ -1,0 +1,20 @@
+import { offlineBannerText } from '@/utils/offlineBanner';
+
+const NOW = Date.UTC(2026, 5, 20, 12);
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+
+it.each([
+  [0, 'just now'],
+  [59 * SECOND, 'just now'],
+  [MINUTE, '1m ago'],
+  [12 * MINUTE + 30 * SECOND, '12m ago'],
+  [59 * MINUTE + 59 * SECOND, '59m ago'],
+  [HOUR, '1h ago'],
+  [23 * HOUR, '23h ago'],
+  [50 * HOUR, '2d ago'],
+  [-HOUR, 'just now'],
+])('an age of %i ms reads %s', (age, text) => {
+  expect(offlineBannerText(NOW - age, NOW)).toBe(`Offline Mode • Meet data synced ${text}`);
+});

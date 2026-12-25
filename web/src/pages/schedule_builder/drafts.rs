@@ -1,5 +1,7 @@
 use super::board::alert_line;
-use super::browser::{local_date, remove_local_work};
+use super::browser::{focus_element, local_date, read_local_work, remove_local_work};
+use super::confirm::{Question, confirm_panel};
+use super::models::delete_unsaved_message;
 use crate::auth::{AuthContext, AuthState};
 use crate::shared::loading::{Load, select_response};
 use crate::shared::send::{Leaving, Send, SendState};
@@ -38,7 +40,34 @@ fn DraftList(user: String) -> impl IntoView {
         },
         Leaving::Finish,
     );
+    let unsaved_delete = RwSignal::new(None::<String>);
+    let pressed_delete = StoredValue::new(String::new());
+    let delete_now = move |meet: String| {
+        unsaved_delete.set(None);
+        delete.ask(meet);
+    };
     view! {
+        {move || {
+            unsaved_delete
+                .get()
+                .map(|meet| {
+                    confirm_panel(
+                        Question {
+                            message_id: "builder-delete-message",
+                            title: "Delete your unsaved edits too?",
+                            message: delete_unsaved_message(&meet),
+                            confirm: "Delete Schedule and Edits",
+                            keep: "Keep Schedule",
+                        },
+                        Signal::stored(false),
+                        Callback::new(move |()| delete_now(meet.clone())),
+                        Callback::new(move |()| {
+                            unsaved_delete.set(None);
+                            focus_element(&pressed_delete.get_value());
+                        }),
+                    )
+                })
+        }}
         <section class="builder-panel builder-drafts" aria-labelledby="builder-drafts-heading">
             <h2 id="builder-drafts-heading">"Saved Schedules"</h2>
             {move || alert_line(delete.failure(), "access-inline-error")}
@@ -57,7 +86,10 @@ fn DraftList(user: String) -> impl IntoView {
                             <ul class="builder-list">
                                 {rows
                                     .iter()
-                                    .map(|draft| {
+                                    .enumerate()
+                                    .map(|(row, draft)| {
+                                        let id = format!("builder-delete-{row}");
+                                        let pressed = id.clone();
                                         let meet = draft.meet.clone();
                                         let label = meet.clone();
                                         let busy = meet.clone();
@@ -70,6 +102,7 @@ fn DraftList(user: String) -> impl IntoView {
                                                     {format!("Saved {}", local_date(draft.updated_at))}
                                                 </span>
                                                 <button
+                                                    id=id
                                                     type="button"
                                                     class="builder-button-quiet"
                                                     aria-label=format!("Delete the saved schedule for {label}")
@@ -77,7 +110,14 @@ fn DraftList(user: String) -> impl IntoView {
                                                         delete
                                                             .with(|state| state == SendState::Sending(&busy))
                                                     }
-                                                    on:click=move |_| delete.ask(meet.clone())
+                                                    on:click=move |_| {
+                                                        if read_local_work(&meet).is_some_and(|work| work.unsaved) {
+                                                            pressed_delete.set_value(pressed.clone());
+                                                            unsaved_delete.set(Some(meet.clone()));
+                                                        } else {
+                                                            delete_now(meet.clone());
+                                                        }
+                                                    }
                                                 >
                                                     "Delete"
                                                 </button>

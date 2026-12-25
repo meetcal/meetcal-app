@@ -4,8 +4,10 @@ import {
   BROWSE_CACHE_KEYS,
   clearBrowseCaches,
   getOfflineCache,
+  getOfflineCacheSyncedAt,
   OFFLINE_CACHE_KEYS,
   readBoundedCacheEntry,
+  readBoundedCacheKeys,
   removeBoundedCacheEntry,
   writeBoundedCacheEntry,
 } from "@/lib/database/offline-cache";
@@ -25,6 +27,13 @@ describe("offline cache", () => {
   it("returns null when lastSynced is missing", async () => {
     storeItem("k", JSON.stringify({ data: { rows: [] } }));
     await expect(getOfflineCache("k", readUnknown)).resolves.toBeNull();
+  });
+
+  it("does not report a download it could not read as missing", async () => {
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error("disk"));
+    await expect(getOfflineCacheSyncedAt("k")).rejects.toThrow("disk");
+    storeItem("k", "{damaged");
+    await expect(getOfflineCacheSyncedAt("k")).resolves.toBeNull();
   });
 });
 
@@ -49,6 +58,46 @@ describe("bounded browse caches", () => {
     await expect(readBoundedCacheEntry(KEY, "b", readUnknown)).resolves.toMatchObject({ data: "B" });
     await removeBoundedCacheEntry(KEY, "b");
     expect(isStored(KEY)).toBe(false);
+  });
+
+  describe("when the cache cannot be read before a write", () => {
+    const at = (now: number) => jest.spyOn(Date, "now").mockReturnValue(now);
+    const failReads = (times: number) => {
+      for (let n = 0; n < times; n += 1) jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error("disk"));
+    };
+    const MINUTES = 60 * 1000;
+
+    beforeEach(async () => {
+      jest.spyOn(console, "error").mockImplementation(() => {});
+      await writeBoundedCacheEntry(KEY, "a", "A", 5);
+    });
+
+    it("keeps what is stored through several writes in one short outage", async () => {
+      failReads(2);
+      await expect(writeBoundedCacheEntry(KEY, "b", "B", 5)).resolves.toMatchObject({ data: "B" });
+      await writeBoundedCacheEntry(KEY, "c", "C", 5);
+      await writeBoundedCacheEntry(KEY, "d", "D", 5);
+      await expect(readBoundedCacheKeys(KEY)).resolves.toEqual(["a", "d"]);
+    });
+
+    it("keeps what is stored when it was read in between two failures", async () => {
+      failReads(1);
+      await writeBoundedCacheEntry(KEY, "b", "B", 5);
+      await readBoundedCacheKeys(KEY);
+      at(1000 + 60 * MINUTES);
+      failReads(1);
+      await writeBoundedCacheEntry(KEY, "c", "C", 5);
+      await expect(readBoundedCacheKeys(KEY)).resolves.toEqual(["a"]);
+    });
+
+    it("replaces a cache that has stayed unreadable, so it works again", async () => {
+      failReads(1);
+      await writeBoundedCacheEntry(KEY, "b", "B", 5);
+      at(1000 + 5 * MINUTES);
+      failReads(1);
+      await writeBoundedCacheEntry(KEY, "c", "C", 5);
+      await expect(readBoundedCacheKeys(KEY)).resolves.toEqual(["c"]);
+    });
   });
 
   it("reads and caps the unbounded object shape these keys held before", async () => {

@@ -6,7 +6,7 @@ import { typedKeys } from '../lib/json';
 import { BC_RECORDS_URL, NOVA_SCOTIA_RECORDS } from '../lib/wch';
 import { RECORD_PROVINCES } from '../lib/wsoSources';
 import { pdfRunLines } from './lib/pdf';
-import { fetchText, requested } from './lib/http';
+import { requestedText } from './lib/http';
 import { decoding, parsing, SourceUnreadable } from './lib/sourceError';
 import { downloadWchFile } from './lib/wchDownload';
 import { readWorkbook } from './lib/xlsxRead';
@@ -24,12 +24,11 @@ const bytes = Effect.fnUntraced(function* (url: string, format: 'pdf' | 'xlsx') 
 
 const pdf = (url: string) => bytes(url, 'pdf').pipe(Effect.flatMap((file) => decoding(() => pdfRunLines(file, { asDisplayed: true }))));
 const sheets = (url: string) => bytes(url, 'xlsx').pipe(Effect.flatMap((file) => parsing(() => readWorkbook(file))));
-const text = (url: string) => requested((signal) => fetchText(url, { signal }));
-const page = (source: keyof typeof PROVINCE_PAGES) => text(PROVINCE_PAGES[source]);
+const page = (source: keyof typeof PROVINCE_PAGES) => requestedText(PROVINCE_PAGES[source]);
 
 const AT_ONCE = { concurrency: 'unbounded' } as const;
 
-const britishColumbia = text(BC_RECORDS_URL).pipe(Effect.flatMap((html) => parsing(() => parseBcRecords(html))));
+const britishColumbia = requestedText(BC_RECORDS_URL).pipe(Effect.flatMap((html) => parsing(() => parseBcRecords(html))));
 
 const ontario = Effect.gen(function* () {
   const html = yield* page('ON');
@@ -38,8 +37,8 @@ const ontario = Effect.gen(function* () {
 });
 
 const novaScotia = Effect.gen(function* () {
-  const html = yield* text(NOVA_SCOTIA_RECORDS);
-  const csv = yield* text(yield* parsing(() => nsRecordsCsv(html)));
+  const html = yield* requestedText(NOVA_SCOTIA_RECORDS);
+  const csv = yield* requestedText(yield* parsing(() => nsRecordsCsv(html)));
   return yield* parsing(() => parseNsRecords(csv));
 });
 

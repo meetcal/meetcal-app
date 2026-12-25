@@ -1,0 +1,35 @@
+import { expect, it } from 'vitest';
+import { internal } from '../../convex/_generated/api';
+import { chaosBackend, installChaosClock, type ChaosBackend } from './world';
+
+installChaosClock(Date.parse('2026-06-20T01:00:00Z'));
+
+const submission = (t: ChaosBackend, meetName: string) =>
+  t.run(async (ctx) => {
+    const submissionId = await ctx.db.insert('meet_submissions', { userId: 'user_test', meetName, startDate: '2026-09-05', createdAt: Date.now() });
+    const storageIds = [];
+    for (const name of ['one.pdf', 'two.pdf']) {
+      const storageId = await ctx.storage.store(new Blob([meetName + name]));
+      storageIds.push(storageId);
+      await ctx.db.insert('meet_submission_files', { submissionId, storageId, name, size: 10 });
+    }
+    return { submissionId, storageIds };
+  });
+
+const stored = (t: ChaosBackend) =>
+  t.run(async ({ db }) => ({
+    submissions: (await db.query('meet_submissions').take(10)).map((row) => row.meetName),
+    files: (await db.query('meet_submission_files').take(10)).length,
+    blobs: (await db.system.query('_storage').take(10)).length,
+  }));
+
+it('deletes one submission with its files, once', async () => {
+  const t = chaosBackend();
+  const junk = await submission(t, 'Junk Open');
+  await submission(t, 'Real Open');
+  await expect(t.mutation(internal.meetSubmissions.reject, { submissionId: junk.submissionId })).resolves.toMatchObject({ rejected: true });
+  expect(await stored(t)).toEqual({ submissions: ['Real Open'], files: 2, blobs: 2 });
+  await expect(t.mutation(internal.meetSubmissions.reject, { submissionId: junk.submissionId })).resolves.toMatchObject({ rejected: false });
+  expect(await stored(t)).toEqual({ submissions: ['Real Open'], files: 2, blobs: 2 });
+  expect(await t.query(internal.meetSubmissions.emailContent, { submissionId: junk.submissionId })).toBeNull();
+});

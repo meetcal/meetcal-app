@@ -1,0 +1,108 @@
+import React from "react";
+import { StyleSheet } from "react-native";
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
+import { CalendarDestinationPickerModal } from "@/components/calendar/CalendarDestinationPickerModal";
+import EventInfoScreen from "@/components/info/EventInfoScreen";
+import ActionModal from "@/components/start-list/ActionModal";
+
+const WIDEST_READABLE_CARD = 600;
+
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({ width: 951, height: 700, scale: 3, fontScale: 1 }),
+}));
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 84, right: 0 }),
+  useSafeAreaFrame: () => ({ x: 0, y: 0, width: 951, height: 700 }),
+  SafeAreaProvider: ({ children }: { children: unknown }) => children,
+}));
+jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
+jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
+jest.mock("@/components/ui/MaterialSurface", () => ({ MaterialSurface: () => null }));
+jest.mock("@/components/ui/Toast", () => ({ ToastHost: () => null }));
+jest.mock("@/contexts/SelectedMeetContext", () => ({
+  useSelectedMeet: () => ({
+    isLoading: false,
+    meetDetails: {
+      name: "Nationals",
+      venue: { name: "Hall", address: { street: "1 Main", city: "Reno", state: "NV", zip: "1" } },
+      venueMapPdfUrl: "https://example.com/map.pdf",
+      venueMapAppleUrl: "https://maps.apple.com/?q=hall",
+    },
+  }),
+}));
+
+type BoxStyle = { maxWidth?: unknown; width?: unknown; alignSelf?: unknown; alignItems?: unknown; marginHorizontal?: unknown; marginLeft?: unknown };
+
+const trees: ReactTestRenderer[] = [];
+afterEach(() => act(() => trees.splice(0).forEach((tree) => tree.unmount())));
+
+function render(element: React.ReactElement): ReactTestRenderer {
+  let tree!: ReactTestRenderer;
+  act(() => {
+    tree = create(element);
+  });
+  trees.push(tree);
+  return tree;
+}
+
+const styleOf = (node: ReactTestInstance): BoxStyle => {
+  const style: unknown = node.props.style;
+  return (StyleSheet.flatten((typeof style === "function" ? style({ pressed: false }) : style) as never) ?? {}) as BoxStyle;
+};
+
+function boxesAround(node: ReactTestInstance): BoxStyle[] {
+  const boxes: BoxStyle[] = [];
+  for (let at: ReactTestInstance | null = node; at !== null; at = at.parent) {
+    if (typeof at.type === "string") boxes.push(styleOf(at));
+  }
+  return boxes;
+}
+
+const isCapped = ({ maxWidth, width }: BoxStyle) =>
+  [maxWidth, width].some((size) => typeof size === "number" && size > 200 && size <= WIDEST_READABLE_CARD);
+
+const button = (tree: ReactTestRenderer, matches: (node: ReactTestInstance) => boolean) => {
+  const [found] = tree.root.findAll((node) => typeof node.type === "string" && matches(node));
+  if (found === undefined) throw new Error("the card did not render");
+  return found;
+};
+
+const inCard = (label: string) => (node: ReactTestInstance) => node.props.accessibilityLabel === label;
+
+it("the calendar picker keeps a readable width in the middle of the screen", () => {
+  const tree = render(
+    <CalendarDestinationPickerModal visible title="Calendar" destinations={[]} onClose={jest.fn()} onSelect={jest.fn()} />,
+  );
+  const boxes = boxesAround(button(tree, inCard("Close")));
+  const card = boxes.findIndex(isCapped);
+  expect(card).toBeGreaterThanOrEqual(0);
+  const { alignSelf, marginHorizontal, marginLeft } = boxes[card] ?? {};
+  const centered = alignSelf === "center" || marginHorizontal === "auto" || marginLeft === "auto" || boxes[card + 1]?.alignItems === "center";
+  expect(centered).toBe(true);
+});
+
+it("the Start List action card, which also stretched, is capped", () => {
+  const tree = render(
+    <ActionModal
+      visible
+      onClose={jest.fn()}
+      athleteCount={3}
+      isSubscribed
+      onSaveAll={jest.fn()}
+      onSaveToCalendar={jest.fn()}
+      onCreateShareableSchedule={jest.fn()}
+      onDownloadShareableSchedule={jest.fn()}
+    />,
+  );
+  expect(boxesAround(button(tree, inCard("Close"))).some(isCapped)).toBe(true);
+});
+
+it("the venue map chooser, which also stretched, is capped", () => {
+  const tree = render(<EventInfoScreen />);
+  const [open] = tree.root.findAll((node) => node.props.testID === "info-venue-map" && typeof node.props.onPress === "function");
+  act(() => {
+    open?.props.onPress();
+  });
+  expect(boxesAround(button(tree, inCard("Apple Maps"))).some(isCapped)).toBe(true);
+});

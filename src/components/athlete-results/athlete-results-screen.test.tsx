@@ -1,4 +1,5 @@
 import React from "react";
+import { StyleSheet } from "react-native";
 import { act, create } from "react-test-renderer";
 import AthleteResultsScreen from "@/app/shared-screens/athlete-results";
 import type { AthleteLookup, AthleteMeetResult } from "@/data/types/athletes";
@@ -6,9 +7,7 @@ import { getAllCachedLiftingResultsForAthlete } from "@/lib/database/athlete-his
 import { readBrowsedAthleteResults } from "@/lib/database/browsed-athlete-results";
 
 let mockName = "First Athlete";
-jest.mock("@/components/ui/SubscriptionGate", () => ({
-  SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
-}));
+jest.mock("@/components/ui/SubscriptionGate", () => jest.requireActual("@/test-support/open-subscription-gate"));
 let mockLifter: string | undefined;
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({
@@ -166,7 +165,8 @@ it("shows PRs and success rates, with no partial note, from the API history", as
   await act(async () => { tree = create(<AthleteResultsScreen />); });
 
   const rendered = JSON.stringify(tree.toJSON());
-  expect(rendered).toContain("API Open");
+  const meetName = tree.root.find((node) => typeof node.type === "string" && node.props.children === "API Open");
+  expect(StyleSheet.flatten(meetName.props.style)).toMatchObject({ flex: 1 });
   expect(rendered).toContain("Success Rates");
   expect(rendered).toContain('"PR"');
   expect(tree.root.findAllByProps({ testID: "athlete-results-partial-status" })).toHaveLength(0);

@@ -1,0 +1,12 @@
+diff --git a/src/lib/next-session.ts b/src/lib/next-session.ts
+--- a/src/lib/next-session.ts
++++ b/src/lib/next-session.ts
+@@ -55,7 +55,7 @@ export function selectNextSession(
+       continue;
+     }
+     if (Number.isNaN(startMs)) continue;
+-    if (startMs < nowMs - STARTED_GRACE_MS) continue;
++    if (startMs <= nowMs - STARTED_GRACE_MS) continue;
+ 
+     if (!best || startMs < best.startMs) {
+       best = { session, startMs };

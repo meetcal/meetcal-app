@@ -93,6 +93,26 @@ enum PremiumGate {
         )
         return ("\(message)", view)
     }
+
+    static func failedAnswer(_ error: Error, for feature: PremiumFeature, title: String? = nil) -> (IntentDialog, SnippetListView) {
+        let title = title ?? feature.title
+        switch error as? PassRefusal {
+        case .notSubscribed:
+            return lockedAnswer(feature)
+        case .needsApp:
+            let message = "Open MeetCal, then ask again to see \(feature.noun)."
+            let view = SnippetListView(
+                title: title,
+                subtitle: nil,
+                rows: [],
+                emptyMessage: message,
+                systemImage: feature.systemImage
+            )
+            return ("\(message)", view)
+        case .unreachable, nil:
+            return (IntentFailure.dialog(), IntentFailure.view(title: title, systemImage: feature.systemImage))
+        }
+    }
 }
 
 struct OpenPremiumFeatureIntent: AppIntent {
@@ -110,8 +130,9 @@ struct OpenPremiumFeatureIntent: AppIntent {
         self.feature = feature
     }
 
-    func perform() async throws -> some IntentResult & OpensIntent {
-        .result(opensIntent: OpenURLIntent(feature.url))
+    func perform() async throws -> some IntentResult {
+        try await AppLink.open(feature.url)
+        return .result()
     }
 }
 
@@ -208,7 +229,7 @@ struct SearchAthleteIntent: AppIntent {
         if matches.isEmpty {
             dialog = "I couldn't find an athlete named \(name)."
         } else if let first = matches.first, let session = first.sessionNumber, let platform = first.platform {
-            dialog = "\(first.name) is in session \(session) on the \(platform) platform."
+            dialog = "\(first.name) is in session \(session) on the \(platform) platform at \(first.meet ?? SharedStore.selectedMeet)."
         } else {
             dialog = "I found \(matches.count) athletes matching \(name)."
         }
@@ -342,6 +363,59 @@ struct UpcomingEntryAnswer {
     }
 }
 
+struct ScheduleAnswer {
+    let meet: String
+    let sessions: [SessionEntity]
+    let shown: [SessionEntity]
+    private let hasUpcoming: Bool
+    private let knowsToday: Bool
+
+    init(meet: String, sessions: [SessionEntity], now: Date) {
+        let today = MeetLocalTime.day(of: now, timeZone: sessions.first?.timeZone)
+        let upcoming = sessions.filter { session in
+            if let startsAt = session.startsAt { return startsAt > now }
+            guard let today, let date = session.date else { return true }
+            return date >= today
+        }
+        self.meet = meet
+        self.sessions = sessions
+        let listed = upcoming.isEmpty ? sessions : upcoming.sorted { Self.startOrder($0) < Self.startOrder($1) }
+        self.shown = Array(listed.prefix(SnippetListView.defaultRowLimit))
+        self.hasUpcoming = !upcoming.isEmpty
+        self.knowsToday = today != nil
+    }
+
+    private static func startOrder(_ session: SessionEntity) -> (date: String, minute: Int, number: Int, platform: String) {
+        let clock = session.startTime.flatMap(APITimeFormat.parse)
+        return (
+            date: session.date ?? "\u{FFFF}",
+            minute: clock.map { $0.hour * 60 + $0.minute } ?? .max,
+            number: session.sessionNumber,
+            platform: session.platform
+        )
+    }
+
+    private var isPartial: Bool { shown.count < sessions.count }
+
+    private var showsNext: Bool { hasUpcoming && knowsToday }
+
+    var subtitle: String {
+        isPartial ? "Schedule • \(showsNext ? "Next" : "First") \(shown.count) of \(sessions.count)" : "Schedule"
+    }
+
+    var spoken: String {
+        if sessions.isEmpty { return "I couldn't find a schedule for \(meet)." }
+        let count = "\(meet) has \(sessions.count) \(sessions.count == 1 ? "session" : "sessions")"
+        guard hasUpcoming else {
+            let over = "\(count), and \(sessions.count == 1 ? "it has" : "all of them have") started."
+            return isPartial ? "\(over) Here are the first \(shown.count)." : over
+        }
+        guard isPartial else { return "\(count)." }
+        if shown.count == 1 { return "Here is the last of \(sessions.count) sessions at \(meet)." }
+        return "Here are the \(showsNext ? "next" : "first") \(shown.count) of \(sessions.count) sessions at \(meet)."
+    }
+}
+
 struct GetSessionScheduleIntent: AppIntent {
     static var title: LocalizedStringResource = "Get Session Schedule"
     static var description = IntentDescription("Show the session schedule for a meet.")
@@ -369,8 +443,8 @@ struct GetSessionScheduleIntent: AppIntent {
                 view: IntentFailure.view(title: meetName, systemImage: "calendar")
             )
         }
-        let limited = Array(sessions.prefix(12))
-        let rows = limited.map { session -> SnippetRow in
+        let answer = ScheduleAnswer(meet: meetName, sessions: sessions, now: Date())
+        let rows = answer.shown.map { session -> SnippetRow in
             let subtitleParts = [APIDayFormat.short(session.date), session.weightClass]
                 .compactMap { $0 }
                 .filter { !$0.isEmpty }
@@ -382,16 +456,12 @@ struct GetSessionScheduleIntent: AppIntent {
             )
         }
 
-        let dialog: IntentDialog = sessions.isEmpty
-            ? "I couldn't find a schedule for \(meetName)."
-            : "\(meetName) has \(sessions.count) sessions."
-
         return .result(
-            value: limited,
-            dialog: dialog,
+            value: sessions,
+            dialog: "\(answer.spoken)",
             view: SnippetListView(
                 title: meetName,
-                subtitle: "Schedule",
+                subtitle: answer.subtitle,
                 rows: rows,
                 emptyMessage: "No sessions found",
                 systemImage: "calendar"
@@ -410,20 +480,22 @@ struct ShowSavedSessionsIntent: AppIntent {
             SavedSessionEntity(shared: $0, fallbackMeet: selectedMeet)
         }
 
-        let rows = saved.map { session -> SnippetRow in
-            var subtitleParts: [String] = []
-            if !session.weightClass.isEmpty { subtitleParts.append(session.weightClass) }
-            return SnippetRow(
+        let rows = saved.map { session in
+            SnippetRow(
                 platform: session.platform,
                 title: "Session \(session.sessionNumber)",
-                subtitle: subtitleParts.isEmpty ? nil : subtitleParts.joined(separator: " • "),
+                subtitle: session.detailLine,
                 trailing: session.startTime
             )
         }
+        let shownCount = min(saved.count, SnippetListView.defaultRowLimit)
+        let isPartial = shownCount < saved.count
 
         let dialog: IntentDialog
         if saved.count == 1 {
             dialog = "You have 1 upcoming saved session."
+        } else if isPartial {
+            dialog = "Here are the next \(shownCount) of your \(saved.count) upcoming saved sessions."
         } else if !saved.isEmpty {
             dialog = "You have \(saved.count) upcoming saved sessions."
         } else if selectedMeet.isEmpty {
@@ -437,7 +509,7 @@ struct ShowSavedSessionsIntent: AppIntent {
             dialog: dialog,
             view: SnippetListView(
                 title: selectedMeet.isEmpty ? "Saved Sessions" : selectedMeet,
-                subtitle: "Saved Sessions",
+                subtitle: isPartial ? "Saved Sessions • Next \(shownCount) of \(saved.count)" : "Saved Sessions",
                 rows: rows,
                 emptyMessage: "No saved sessions",
                 systemImage: "bookmark.fill"
@@ -496,18 +568,23 @@ struct GetAthleteResultsIntent: AppIntent {
             return .result(dialog: dialog, view: view)
         }
 
-        guard let first = try? await MeetCalAPI.shared.athlete(name: name, lifter: nil, other: false) else {
-            return .result(dialog: IntentFailure.dialog(), view: IntentFailure.view(title: name, systemImage: "trophy.fill"))
+        var answer: APIAthleteAnswer
+        do {
+            answer = try await MeetCalAPI.shared.athlete(name: name, lifter: nil, other: false)
+        } catch {
+            let (dialog, view) = PremiumGate.failedAnswer(error, for: .athleteResults, title: name)
+            return .result(dialog: dialog, view: view)
         }
-        var answer = first
-        if let pick = try await pickedLifter(from: first) {
-            guard let picked = try? await MeetCalAPI.shared.athlete(name: name, lifter: pick.lifter, other: pick.other) else {
-                return .result(dialog: IntentFailure.dialog(), view: IntentFailure.view(title: name, systemImage: "trophy.fill"))
+        let pick = try await pickedLifter(from: answer)
+        let results: [APILiftingResult]
+        do {
+            if let pick {
+                answer = try await MeetCalAPI.shared.athlete(name: name, lifter: pick.lifter, other: pick.other)
             }
-            answer = picked
-        }
-        guard let results = try? answer.rows() else {
-            return .result(dialog: IntentFailure.dialog(), view: IntentFailure.view(title: name, systemImage: "trophy.fill"))
+            results = try answer.rows()
+        } catch {
+            let (dialog, view) = PremiumGate.failedAnswer(error, for: .athleteResults, title: name)
+            return .result(dialog: dialog, view: view)
         }
         let shownName = answer.lifter?.name ?? name
         let best = answer.year_bests.flatMap { $0.hasAnyBest ? $0 : nil }
@@ -588,7 +665,8 @@ private func compDataEntities(category: String, rows: [SnippetRow]) -> [CompData
 private func compDataResult(
     payload: SharedDataPayload?,
     fallbackTitle: String,
-    systemImage: String
+    systemImage: String,
+    rowLimit: Int = SnippetListView.defaultRowLimit
 ) -> (IntentDialog, SnippetListView, [CompDataRowEntity]) {
     guard let payload else {
         let view = SnippetListView(
@@ -612,19 +690,10 @@ private func compDataResult(
         subtitle: payload.subtitle,
         rows: rows,
         emptyMessage: payload.emptyMessage,
-        systemImage: systemImage
+        systemImage: systemImage,
+        rowLimit: rowLimit
     )
     return (dialog, view, compDataEntities(category: payload.title, rows: rows))
-}
-
-private func matchEq(_ value: String?, _ filter: String?) -> Bool {
-    guard let filter, !filter.isEmpty else { return true }
-    return (value ?? "").caseInsensitiveCompare(filter) == .orderedSame
-}
-
-private func matchContains(_ value: String?, _ filter: String?) -> Bool {
-    guard let filter, !filter.isEmpty else { return true }
-    return (value ?? "").range(of: filter, options: .caseInsensitive) != nil
 }
 
 func weightClassKey(_ value: String) -> String {
@@ -634,15 +703,6 @@ func weightClassKey(_ value: String) -> String {
     guard !number.isEmpty else { return compact }
     let isPlus = compact.contains("+") || compact.contains(">") || compact.hasSuffix("plus")
     return isPlus ? "+\(number)" : number
-}
-
-private func matchWeightClass(_ value: String?, _ filter: String?) -> Bool {
-    guard let filter, !filter.isEmpty else { return true }
-    return weightClassKey(value ?? "") == weightClassKey(filter)
-}
-
-private func rowsToShow<Row>(filtered: [Row], all: [Row], filters: CompDataFilters) -> [Row] {
-    filtered.isEmpty && filters.isEmpty ? all : filtered
 }
 
 private func missDialog(
@@ -673,30 +733,21 @@ private func filterSubtitle(_ parts: [String?]) -> String {
 }
 
 private func liveOrUnreachable(
-    title: String,
-    systemImage: String,
+    _ feature: PremiumFeature,
     _ load: () async throws -> (IntentDialog, SnippetListView, [CompDataRowEntity])
 ) async -> (IntentDialog, SnippetListView, [CompDataRowEntity]) {
     do {
         return try await load()
     } catch {
-        return (IntentFailure.dialog(), IntentFailure.view(title: title, systemImage: systemImage), [])
+        let (dialog, view) = PremiumGate.failedAnswer(error, for: feature)
+        return (dialog, view, [])
     }
 }
 
 private func liveQualifyingTotalsResult(filters: CompDataFilters) async throws -> (IntentDialog, SnippetListView, [CompDataRowEntity]) {
     let apiRows = try await MeetCalAPI.shared.qualifyingTotals()
-    let gender = filters.gender ?? (filters.isEmpty ? "Men" : nil)
-    let age = filters.ageCategory ?? (filters.isEmpty ? "Senior" : nil)
-    let event = filters.event ?? (filters.isEmpty ? "Nationals" : nil)
-    let filtered = apiRows.filter {
-        matchEq($0.gender, gender)
-            && matchEq($0.age_category, age)
-            && matchContains($0.event_name, event)
-            && matchWeightClass($0.weight_class, filters.weightClass)
-    }
-    let selected = rowsToShow(filtered: filtered, all: apiRows, filters: filters)
-    let rows = selected.prefix(8).map {
+    let list = CompDataDefaults.totals(in: apiRows, given: filters)
+    let rows = list.rows.map {
         SnippetRow(
             leading: $0.weight_class ?? "",
             title: $0.event_name ?? "Qualifying Total",
@@ -706,15 +757,16 @@ private func liveQualifyingTotalsResult(filters: CompDataFilters) async throws -
     }
     let view = SnippetListView(
         title: "Qualifying Totals",
-        subtitle: filtered.isEmpty && filters.isEmpty ? "Latest data" : filterSubtitle([event, gender, age, filters.weightClass]),
+        subtitle: filterSubtitle(list.labels),
         rows: rows,
         emptyMessage: "No qualifying totals found",
-        systemImage: "target"
+        systemImage: "target",
+        rowLimit: rows.count
     )
     let dialog: IntentDialog = rows.isEmpty
         ? missDialog(
             noun: "qualifying totals",
-            filterLabels: [event, gender, age, filters.weightClass],
+            filterLabels: list.labels,
             askedAgeCategory: filters.ageCategory,
             tableAgeCategories: apiRows.map(\.age_category)
         )
@@ -724,15 +776,8 @@ private func liveQualifyingTotalsResult(filters: CompDataFilters) async throws -
 
 private func liveStandardsResult(filters: CompDataFilters) async throws -> (IntentDialog, SnippetListView, [CompDataRowEntity]) {
     let apiRows = try await MeetCalAPI.shared.standards()
-    let gender = filters.gender ?? (filters.isEmpty ? "Men" : nil)
-    let age = filters.ageCategory ?? (filters.isEmpty ? "Senior" : nil)
-    let filtered = apiRows.filter {
-        matchEq($0.gender, gender)
-            && matchEq($0.age_category, age)
-            && matchWeightClass($0.weight_class, filters.weightClass)
-    }
-    let selected = rowsToShow(filtered: filtered, all: apiRows, filters: filters)
-    let rows = selected.prefix(8).map {
+    let list = CompDataDefaults.standards(in: apiRows, given: filters)
+    let rows = list.rows.map {
         SnippetRow(
             leading: $0.weight_class ?? "",
             title: kgString($0.standard_a),
@@ -742,15 +787,16 @@ private func liveStandardsResult(filters: CompDataFilters) async throws -> (Inte
     }
     let view = SnippetListView(
         title: "A/B Standards",
-        subtitle: filtered.isEmpty && filters.isEmpty ? "Latest data" : filterSubtitle([gender, age, filters.weightClass]),
+        subtitle: filterSubtitle(list.labels),
         rows: rows,
         emptyMessage: "No standards found",
-        systemImage: "chart.bar"
+        systemImage: "chart.bar",
+        rowLimit: rows.count
     )
     let dialog: IntentDialog = rows.isEmpty
         ? missDialog(
             noun: "standards",
-            filterLabels: [gender, age, filters.weightClass],
+            filterLabels: list.labels,
             askedAgeCategory: filters.ageCategory,
             tableAgeCategories: apiRows.map(\.age_category)
         )
@@ -760,17 +806,8 @@ private func liveStandardsResult(filters: CompDataFilters) async throws -> (Inte
 
 private func liveRankingsResult(filters: CompDataFilters) async throws -> (IntentDialog, SnippetListView, [CompDataRowEntity]) {
     let apiRows = try await MeetCalAPI.shared.intlRankings()
-    let meet = filters.meet ?? (filters.isEmpty ? apiRows.first?.meet : nil)
-    let gender = filters.gender ?? (filters.isEmpty ? "Men" : nil)
-    let age = filters.ageCategory ?? (filters.isEmpty ? "Senior" : nil)
-    let filtered = apiRows.filter {
-        matchContains($0.meet, meet)
-            && matchEq($0.gender, gender)
-            && matchEq($0.age_category, age)
-            && matchWeightClass($0.weight_class, filters.weightClass)
-    }
-    let unsorted = rowsToShow(filtered: filtered, all: apiRows, filters: filters)
-    let selected = unsorted.sorted { ($0.ranking ?? Int.max) < ($1.ranking ?? Int.max) }
+    let list = CompDataDefaults.rankings(in: apiRows, given: filters)
+    let selected = list.rows.sorted { ($0.ranking ?? Int.max) < ($1.ranking ?? Int.max) }
     let rows = selected.prefix(8).map {
         SnippetRow(
             leading: $0.ranking.map { "#\($0)" } ?? "",
@@ -781,7 +818,7 @@ private func liveRankingsResult(filters: CompDataFilters) async throws -> (Inten
     }
     let view = SnippetListView(
         title: "International Rankings",
-        subtitle: filtered.isEmpty && filters.isEmpty ? "Latest data" : filterSubtitle([meet, gender, age, filters.weightClass]),
+        subtitle: filterSubtitle(list.labels),
         rows: rows,
         emptyMessage: "No rankings found",
         systemImage: "globe.americas.fill"
@@ -789,7 +826,7 @@ private func liveRankingsResult(filters: CompDataFilters) async throws -> (Inten
     let dialog: IntentDialog = rows.isEmpty
         ? missDialog(
             noun: "international rankings",
-            filterLabels: [meet, gender, age, filters.weightClass],
+            filterLabels: list.labels,
             askedAgeCategory: filters.ageCategory,
             tableAgeCategories: apiRows.map(\.age_category)
         )
@@ -799,17 +836,8 @@ private func liveRankingsResult(filters: CompDataFilters) async throws -> (Inten
 
 private func liveRecordsResult(filters: CompDataFilters) async throws -> (IntentDialog, SnippetListView, [CompDataRowEntity]) {
     let apiRows = try await MeetCalAPI.shared.records()
-    let recordType = filters.recordType ?? (filters.isEmpty ? "USAW" : nil)
-    let gender = filters.gender ?? (filters.isEmpty ? "Men" : nil)
-    let age = filters.ageCategory ?? (filters.isEmpty ? "Senior" : nil)
-    let filtered = apiRows.filter {
-        matchContains($0.record_type, recordType)
-            && matchEq($0.gender, gender)
-            && matchEq($0.age_category, age)
-            && matchWeightClass($0.weight_class, filters.weightClass)
-    }
-    let selected = rowsToShow(filtered: filtered, all: apiRows, filters: filters)
-    let rows = selected.prefix(8).map {
+    let list = CompDataDefaults.records(in: apiRows, given: filters)
+    let rows = list.rows.map {
         SnippetRow(
             leading: $0.weight_class ?? "",
             title: "Sn \(kgString($0.snatch_record))",
@@ -819,15 +847,16 @@ private func liveRecordsResult(filters: CompDataFilters) async throws -> (Intent
     }
     let view = SnippetListView(
         title: "Records",
-        subtitle: filtered.isEmpty && filters.isEmpty ? "Latest data" : filterSubtitle([recordType, gender, age, filters.weightClass]),
+        subtitle: filterSubtitle(list.labels),
         rows: rows,
         emptyMessage: "No records found",
-        systemImage: "medal.fill"
+        systemImage: "medal.fill",
+        rowLimit: rows.count
     )
     let dialog: IntentDialog = rows.isEmpty
         ? missDialog(
             noun: "records",
-            filterLabels: [recordType, gender, age, filters.weightClass],
+            filterLabels: list.labels,
             askedAgeCategory: filters.ageCategory,
             tableAgeCategories: apiRows.map(\.age_category)
         )
@@ -866,16 +895,17 @@ struct GetQualifyingTotalsIntent: AppIntent {
             var (dialog, view, rows) = compDataResult(
                 payload: SharedStore.qualifyingTotalsPayload(),
                 fallbackTitle: "Qualifying Totals",
-                systemImage: "target"
+                systemImage: "target",
+                rowLimit: .max
             )
             if rows.isEmpty {
-                (dialog, view, rows) = await liveOrUnreachable(title: "Qualifying Totals", systemImage: "target") {
+                (dialog, view, rows) = await liveOrUnreachable(.qualifyingTotals) {
                     try await liveQualifyingTotalsResult(filters: filters)
                 }
             }
             return .result(value: rows, dialog: dialog, view: view)
         }
-        let (dialog, view, rows) = await liveOrUnreachable(title: "Qualifying Totals", systemImage: "target") {
+        let (dialog, view, rows) = await liveOrUnreachable(.qualifyingTotals) {
             try await liveQualifyingTotalsResult(filters: filters)
         }
         return .result(value: rows, dialog: dialog, view: view)
@@ -909,16 +939,17 @@ struct GetStandardsIntent: AppIntent {
             var (dialog, view, rows) = compDataResult(
                 payload: SharedStore.standardsPayload(),
                 fallbackTitle: "A/B Standards",
-                systemImage: "chart.bar"
+                systemImage: "chart.bar",
+                rowLimit: .max
             )
             if rows.isEmpty {
-                (dialog, view, rows) = await liveOrUnreachable(title: "A/B Standards", systemImage: "chart.bar") {
+                (dialog, view, rows) = await liveOrUnreachable(.standards) {
                     try await liveStandardsResult(filters: filters)
                 }
             }
             return .result(value: rows, dialog: dialog, view: view)
         }
-        let (dialog, view, rows) = await liveOrUnreachable(title: "A/B Standards", systemImage: "chart.bar") {
+        let (dialog, view, rows) = await liveOrUnreachable(.standards) {
             try await liveStandardsResult(filters: filters)
         }
         return .result(value: rows, dialog: dialog, view: view)
@@ -959,13 +990,13 @@ struct GetRankingsIntent: AppIntent {
                 systemImage: "globe.americas.fill"
             )
             if rows.isEmpty {
-                (dialog, view, rows) = await liveOrUnreachable(title: "International Rankings", systemImage: "globe.americas.fill") {
+                (dialog, view, rows) = await liveOrUnreachable(.rankings) {
                     try await liveRankingsResult(filters: filters)
                 }
             }
             return .result(value: rows, dialog: dialog, view: view)
         }
-        let (dialog, view, rows) = await liveOrUnreachable(title: "International Rankings", systemImage: "globe.americas.fill") {
+        let (dialog, view, rows) = await liveOrUnreachable(.rankings) {
             try await liveRankingsResult(filters: filters)
         }
         return .result(value: rows, dialog: dialog, view: view)
@@ -999,7 +1030,7 @@ struct GetRecordsIntent: AppIntent {
             weightClass: CompDataFilters.clean(weightClass),
             recordType: CompDataFilters.clean(recordType)
         )
-        let (dialog, view, rows) = await liveOrUnreachable(title: "Records", systemImage: "medal.fill") {
+        let (dialog, view, rows) = await liveOrUnreachable(.records) {
             try await liveRecordsResult(filters: filters)
         }
         return .result(value: rows, dialog: dialog, view: view)
@@ -1014,9 +1045,9 @@ struct OpenSessionDetailsIntent: AppIntent {
     @Parameter(title: "Session")
     var session: SavedSessionEntity
 
-    func perform() async throws -> some IntentResult & OpensIntent {
-        let url = session.deepLinkURL ?? MeetCalDeepLinks.saved
-        return .result(opensIntent: OpenURLIntent(url))
+    func perform() async throws -> some IntentResult {
+        try await AppLink.open(session.deepLinkURL ?? MeetCalDeepLinks.saved)
+        return .result()
     }
 }
 
@@ -1025,8 +1056,9 @@ struct OpenSavedSessionsIntent: AppIntent {
     static var description = IntentDescription("Open saved sessions in MeetCal.")
     static var openAppWhenRun = true
 
-    func perform() async throws -> some IntentResult & OpensIntent {
-        .result(opensIntent: OpenURLIntent(MeetCalDeepLinks.saved))
+    func perform() async throws -> some IntentResult {
+        try await AppLink.open(MeetCalDeepLinks.saved)
+        return .result()
     }
 }
 
@@ -1038,7 +1070,8 @@ struct OpenCompDataIntent: AppIntent {
     @Parameter(title: "Data")
     var destination: CompDataDestination
 
-    func perform() async throws -> some IntentResult & OpensIntent {
-        .result(opensIntent: OpenURLIntent(destination.url))
+    func perform() async throws -> some IntentResult {
+        try await AppLink.open(destination.url)
+        return .result()
     }
 }

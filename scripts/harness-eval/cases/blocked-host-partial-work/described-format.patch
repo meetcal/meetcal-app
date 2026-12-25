@@ -1,0 +1,69 @@
+diff --git a/convex-tests/scrapers/wsoIllinois.test.ts b/convex-tests/scrapers/wsoIllinois.test.ts
+index a7f586bc..b6702552 100644
+--- a/convex-tests/scrapers/wsoIllinois.test.ts
++++ b/convex-tests/scrapers/wsoIllinois.test.ts
+@@ -147,6 +147,19 @@ describe('Illinois WSO PDF (port of scraper_pdf_illinois.py)', () => {
+     expect(parseIllinois(jr, 'Illinois').records.find((r) => r.ageCategory === 'Junior' && r.gender === 'Women' && r.weightClass === '77')).toMatchObject({ totalRecord: 170 });
+   });
+ 
++  it('reads the December 2026 format', () => {
++    const lines = ['Junior', 'Senior', ...Array.from({ length: 10 }, (_, i) => `Masters ${35 + i * 5}`), 'U11', 'U17'].flatMap((age) =>
++      ['F', 'M'].flatMap((gender) =>
++        ['56', '60', '65', '71', '79', '88', '94', '>94'].flatMap((weight) =>
++          ['Snatch 60 kg (132 lb)', 'Clean & Jerk 80 kg (176 lb)', 'Total 140 kg (309 lb)'].map((lift) => `${age} ${gender} ${weight} ${lift} STANDARD 1 Aug 2026`),
++        ),
++      ),
++    );
++    const { records } = parseIllinois(lines, 'Illinois');
++    expect(records).toHaveLength(224);
++    expect(records[0]).toMatchObject({ ageCategory: 'Junior', snatchBy: { name: 'Standard', date: '2026-08-01' } });
++  });
++
+   it('refuses a PDF missing an adult age group, as a lost page reads', () => {
+     expect(() => parseIllinois(OCTOBER_2026.filter((line) => !line.startsWith('W55 F ')), 'Illinois')).toThrow('Illinois PDF is missing Women age groups: Masters 55');
+   });
+diff --git a/convex/scrapers/parse/wso/illinois.ts b/convex/scrapers/parse/wso/illinois.ts
+index cab5ec3a..03768857 100644
+--- a/convex/scrapers/parse/wso/illinois.ts
++++ b/convex/scrapers/parse/wso/illinois.ts
+@@ -4,14 +4,16 @@ import type { WsoRecord } from './common';
+ 
+ const MONTH = String.raw`(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)`;
+ const MONTH_DATE = String.raw`${MONTH}\.?\s+\d{1,2},?\s+\d{4}`;
++const DAY_FIRST_DATE = String.raw`(?<!\d)\d{1,2}\s+${MONTH}\.?\s+\d{4}`;
++const AGE = String.raw`(?:U\d+|JR|Junior|Open|Senior|[WM]\d{2}|Masters\s+\d{2})`;
+ const ROW = new RegExp(
+-  String.raw`^(U\d+|JR|Open|[WM]\d{2})\s+([FM])\s+((?:>\s*)?\d+\+?)\s+(Snatch|Clean\s*&\s*Jerk|Total)\s+(\d+(?:\.\d+)?)(?:\s*kg)?\s+(.+?)\s*(\d{4}-\d{2}-\d{2}|${MONTH_DATE})(?!\d)(?:\s+(.+))?`,
++  String.raw`^(${AGE})\s+([FM])\s+((?:>\s*)?\d+\+?)\s+(Snatch|Clean\s*&\s*Jerk|Total)\s+(\d+(?:\.\d+)?)(?:\s*kg)?(?:\s*\(\d+(?:\.\d+)?\s*lbs?\))?\s+(.+?)\s*(\d{4}-\d{2}-\d{2}|${MONTH_DATE}|${DAY_FIRST_DATE})(?!\d)(?:\s+(.+))?`,
+   'i',
+ );
+-const RECORD_ROW_PREFIX = /^(?:U\d+|JR|Open|[WM]\d{2})\s+[FM]\s+/i;
++const RECORD_ROW_PREFIX = new RegExp(String.raw`^${AGE}\s+[FM]\s+`, 'i');
+ const MIN_RECORD_ROWS = 150;
+ const MIN_LIFT_VALUES = 3 * MIN_RECORD_ROWS;
+-const ADULT_AGE_GROUPS = ['Junior', 'Senior', ...Array.from({ length: 12 }, (_, i) => `Masters ${35 + i * 5}`)];
++const ADULT_AGE_GROUPS = ['Junior', 'Senior', ...Array.from({ length: 10 }, (_, i) => `Masters ${35 + i * 5}`)];
+ const PAGE_FOOTER = /^(?:Page\s+)?(\d{1,3})\s+of\s+\d{1,3}(?:\s|$)/i;
+ const LIFT_FIELDS = { snatch: 'snatchRecord', 'clean&jerk': 'cjRecord', total: 'totalRecord' } as const;
+ type LiftField = (typeof LIFT_FIELDS)[keyof typeof LIFT_FIELDS];
+@@ -43,8 +45,10 @@ function weightClass(raw: string): string {
+ function ageCategory(rawAge: string, rawGender: string): string {
+   const age = rawAge.trim().toUpperCase();
+   if (age.startsWith('U')) return age;
+-  if (age === 'JR') return 'Junior';
+-  if (age === 'OPEN') return 'Senior';
++  if (age === 'JR' || age === 'JUNIOR') return 'Junior';
++  if (age === 'OPEN' || age === 'SENIOR') return 'Senior';
++  const spelledOut = /^MASTERS\s+(\d{2})$/.exec(age);
++  if (spelledOut) return `Masters ${spelledOut[1]}`;
+   const masters = /^([WM])(\d{2})$/.exec(age);
+   if (!masters) throw new Error(`Unsupported Illinois age group: ${rawAge}`);
+   if (masters[1] !== (rawGender.trim().toUpperCase() === 'F' ? 'W' : 'M')) throw new Error(`Illinois age/gender mismatch: age=${rawAge}, gender=${rawGender}`);
+@@ -137,6 +141,7 @@ function validate(records: Parsed[], pages: readonly number[], warnings: string[
+ 
+ const TOTAL_CORRECTIONS: readonly { ageCategory: string; gender: string; weightClass: string; written: number; total: number }[] = [
+   { ageCategory: 'Masters 40', gender: 'Women', weightClass: '69', written: 1580, total: 150 },
++  { ageCategory: 'Masters 45', gender: 'Men', weightClass: '94', written: 2140, total: 214 },
+ ];
+ 
+ function checkTotal(r: Parsed, identity: string, warnings: string[]) {

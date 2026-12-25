@@ -2,12 +2,14 @@ import { IconSymbol } from "@/components/ui/IconSymbol";
 import { getChevronIcon } from "@/lib/start-list-utils";
 import { useIsOffline } from "@/hooks/useIsOffline";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import { formatClubMeetDate, type ClubMeet } from "@/lib/club-meets";
 import { clubMeetsResource } from "@/lib/database/fetch-club-stats";
+import { loadFailureCopy } from "@/lib/load-failure";
 import { posthog } from "@/lib/posthog";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -105,28 +107,14 @@ function ClubMeetsListScreenContent() {
     }
 
     if (error) {
+      const failure = loadFailureCopy("Meet List", isOffline);
       return (
-        <View style={styles.centerContainer}>
-          <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {isOffline ? "Offline" : "Error Loading Meets"}
-          </ThemedText>
-          <ThemedText
-            style={[styles.emptyText, { color: colors.secondaryText }]}
-          >
-            {isOffline
-              ? "Meet results are not available without an internet connection"
-              : error}
-          </ThemedText>
-          {!isOffline && (
-            <Pressable
-              style={[styles.retryButton, { backgroundColor: colors.link }]}
-              onPress={loadMeets}
-              accessibilityRole="button"
-            >
-              <ThemedText style={styles.retryButtonText}>Retry</ThemedText>
-            </Pressable>
-          )}
-        </View>
+        <EmptyState
+          title={failure.title}
+          message={failure.message}
+          actionLabel="Retry"
+          onActionPress={loadMeets}
+        />
       );
     }
 
@@ -377,16 +365,5 @@ const styles = StyleSheet.create({
   meetDate: {
     fontSize: 13,
     marginTop: 2,
-  },
-  retryButton: {
-    marginTop: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 8,
-  },
-  retryButtonText: {
-    color: Palette.white,
-    fontSize: 16,
-    fontWeight: "600",
   },
 });

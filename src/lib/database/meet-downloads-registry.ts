@@ -12,10 +12,8 @@ type ExplicitMeetDownloadEntry = {
 
 type ExplicitMeetDownloads = Record<string, ExplicitMeetDownloadEntry>;
 
-export async function getExplicitMeetDownloads(): Promise<ExplicitMeetDownloads> {
+function parseExplicitMeetDownloads(raw: string): ExplicitMeetDownloads {
   try {
-    const raw = await AsyncStorage.getItem(EXPLICIT_MEET_DOWNLOADS_KEY);
-    if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (isRecord(parsed)) {
       const entries = Object.entries(parsed);
@@ -33,9 +31,14 @@ export async function getExplicitMeetDownloads(): Promise<ExplicitMeetDownloads>
 
     return {};
   } catch (error) {
-    console.error('Error reading explicit meet downloads:', error);
+    console.error('Stored explicit meet downloads are not valid JSON:', error);
     return {};
   }
+}
+
+export async function getExplicitMeetDownloads(): Promise<ExplicitMeetDownloads> {
+  const raw = await AsyncStorage.getItem(EXPLICIT_MEET_DOWNLOADS_KEY);
+  return raw ? parseExplicitMeetDownloads(raw) : {};
 }
 
 async function saveExplicitMeetDownloads(downloads: ExplicitMeetDownloads): Promise<void> {
@@ -66,6 +69,10 @@ export async function markMeetExplicitlyDownloaded(
   });
 }
 
+export async function forgetAllMeetDownloads(): Promise<void> {
+  await explicitDownloadsWrites(() => AsyncStorage.removeItem(EXPLICIT_MEET_DOWNLOADS_KEY));
+}
+
 export async function updateDownloadEndDates(endDates: ReadonlyMap<string, string>): Promise<void> {
   await explicitDownloadsWrites(async () => {
     const downloads = await getExplicitMeetDownloads();
@@ -81,8 +88,12 @@ export async function updateDownloadEndDates(endDates: ReadonlyMap<string, strin
 }
 
 export async function isMeetExplicitlyDownloaded(meetId: MeetName): Promise<boolean> {
-  const downloads = await getExplicitMeetDownloads();
-  return Boolean(downloads[meetId]);
+  try {
+    return Boolean((await getExplicitMeetDownloads())[meetId]);
+  } catch (error) {
+    console.warn('Could not read whether the meet was downloaded:', error);
+    return false;
+  }
 }
 
 export async function getExplicitlyDownloadedMeetIds(): Promise<Set<string>> {

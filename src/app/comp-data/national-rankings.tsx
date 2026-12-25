@@ -16,12 +16,11 @@ import {
   NationalRanking,
   nationalRankingsResource,
 } from "@/lib/database/fetch-national-rankings";
-import { isNetworkAvailable } from "@/lib/networkUtils";
 import { FilterState } from "@/types/nat-rankings";
 import { Gender } from "@/types/records";
 import { getWeightClasses, getWeightClassOptions } from "@/utils/nat-rankings";
 import { Stack } from "expo-router";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 
@@ -57,7 +56,6 @@ function NationalRankingsScreenContent() {
     }),
   });
 
-  const [fetchError, setFetchError] = useState<string | null>(null);
   const { isOffline } = useIsOffline();
 
   useEffect(() => {
@@ -76,30 +74,13 @@ function NationalRankingsScreenContent() {
     data: rankings,
     isInitialLoading: loading,
     error,
+    refresh: retry,
   } = useMutableResource({
     resource: nationalRankingsResource,
     screen: "national-rankings",
     params: resourceParams,
     initialData: EMPTY_RANKINGS,
   });
-  useEffect(() => {
-    if (!error) {
-      setFetchError(null);
-      return;
-    }
-    let isCancelled = false;
-    void isNetworkAvailable().then((hasNetwork) => {
-      if (isCancelled) return;
-      setFetchError(
-        hasNetwork
-          ? error
-          : "You're offline. Connect to refresh rankings.",
-      );
-    });
-    return () => {
-      isCancelled = true;
-    };
-  }, [error]);
 
   const buildFilterSections = (
     tempFilters: Record<string, string>,
@@ -158,7 +139,9 @@ function NationalRankingsScreenContent() {
         virtualized
         keyExtractor={(athlete, index) => `${athlete.id}-${index}`}
         loading={loading}
-        error={fetchError}
+        subject="Rankings Table"
+        error={error}
+        onRetry={retry}
         emptyMessage={
           isOffline
             ? "You're offline. Connect to refresh rankings."

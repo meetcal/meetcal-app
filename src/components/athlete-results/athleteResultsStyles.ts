@@ -23,7 +23,9 @@ export const athleteResultsStyles = StyleSheet.create({
   meetName: {
     fontSize: 20,
     fontWeight: "600",
-    flexShrink: 1,
+  },
+  meetNameInRow: {
+    flex: 1,
   },
   prBadge: {
     paddingHorizontal: 8,

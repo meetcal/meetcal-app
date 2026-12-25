@@ -136,6 +136,19 @@ describe("useOTAUpdates", () => {
     expect(ota.current.isUpdateAvailable).toBe(false);
   });
 
+  it("explains a failed download in plain words, never the error's own text", async () => {
+    mockCheckForUpdate.mockResolvedValue(available("update-1"));
+    mockFetchUpdate.mockRejectedValueOnce(new Error("ERR_UPDATES_FETCH: NSURLErrorDomain -1001"));
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    const ota = await mount();
+
+    await act(async () => {
+      await ota.current.downloadAndRestart();
+    });
+
+    expect(ota.current.error).toBe("Couldn't download the update. Check your connection and try again.");
+  });
+
   it("does not prompt for an update already downloaded in the background", async () => {
     mockIsUpdatePending = true;
     mockCheckForUpdate.mockResolvedValue(available("update-1"));

@@ -1,0 +1,22 @@
+import { lifterMakeRates } from '../convex/lib/lifterMakeRates';
+
+describe('lifterMakeRates', () => {
+  it('puts the lifter who made the largest share of attempts first', () => {
+    const rows = [
+      { name: 'Dana Example', attempts: [80, -84, 84, 100, -105, -105] },
+      { name: 'Robin Sample', attempts: [70, 73, 76, 90, 94, 98] },
+    ];
+    expect(lifterMakeRates(rows)).toEqual([
+      { name: 'Robin Sample', made: 6, taken: 6 },
+      { name: 'Dana Example', made: 3, taken: 6 },
+    ]);
+  });
+
+  it('counts only the attempts that were taken and leaves out a lifter who took none', () => {
+    const rows = [
+      { name: 'Alex Placeholder', attempts: [0, 0, 0, 0, 0, 0] },
+      { name: 'Sam Fixture', attempts: [60, -63, 0, 75, 0, 0] },
+    ];
+    expect(lifterMakeRates(rows)).toEqual([{ name: 'Sam Fixture', made: 2, taken: 3 }]);
+  });
+});

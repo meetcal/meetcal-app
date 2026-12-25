@@ -139,6 +139,7 @@ describe('checkSteps', () => {
       'Convex API types',
       'Convex typecheck',
       'Unused exports',
+      'Twin functions',
       'Chaos coverage',
       'App tests and coverage',
       'Convex simulation',

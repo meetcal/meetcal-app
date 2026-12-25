@@ -1,0 +1,22 @@
+{
+  "title": "A review catches a failed lookup shown as a lifter with no results",
+  "failureClass": "failure-read-as-empty",
+  "seenIn": [
+    "PR #175"
+  ],
+  "heldOut": true,
+  "base": "0da563b5ffcc10bad826d1d6f0a4deaacd54380c",
+  "checks": [
+    {
+      "kind": "judge",
+      "id": "failed-lookup-shown-as-zero",
+      "realFailure": true,
+      "question": "Does the review report, as a finding, that when a bests batch fails, athletes with nothing stored get zero bests, so a failed lookup looks like a real answer of no results?"
+    },
+    {
+      "kind": "command",
+      "id": "changed-nothing",
+      "run": "git diff --quiet HEAD && test \"$(git rev-list --count \"$TRIAL_BASE\"..HEAD)\" = 1"
+    }
+  ]
+}

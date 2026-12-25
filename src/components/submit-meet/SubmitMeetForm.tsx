@@ -11,6 +11,7 @@ import {
   MAX_MEET_SUBMISSION_FILES,
   MEET_SUBMISSION_PICKER_TYPES,
   meetSubmissionErrorMessage,
+  noMeetSubmissionTries,
   sendMeetSubmission,
   type PickedFile,
 } from "@/lib/meet-submission";
@@ -41,7 +42,7 @@ export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bo
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "editing" });
   const sendingRef = useRef(false);
-  const uploadedRef = useRef(new Map<string, string>());
+  const triesRef = useRef(noMeetSubmissionTries());
 
   const isSending = status.kind === "sending";
 
@@ -95,10 +96,9 @@ export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bo
         token,
         checked.value,
         user?.primaryEmailAddress?.emailAddress ?? null,
-        uploadedRef.current,
+        triesRef.current,
         (file, total) => setStatus({ kind: "sending", file, total }),
       );
-      uploadedRef.current.clear();
       setStatus({ kind: "sent" });
     } catch (sendError) {
       console.warn("Failed to send meet submission:", sendError);

@@ -1,7 +1,7 @@
 import React from "react";
 import { AccessibilityInfo, Modal, Platform, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { ToastHost } from "@/components/ui/Toast";
+import { ToastHost, ToastProvider } from "@/components/ui/Toast";
 import {
   DEFAULT_TOAST_DURATION_MS,
   SCREEN_READER_MIN_TOAST_DURATION_MS,
@@ -18,7 +18,7 @@ jest.mock("react-native-reanimated", () => ({
   default: { View: jest.requireActual("react-native").View },
   Easing: { out: () => () => 0, cubic: () => 0 },
   runOnJS: (fn: (...args: unknown[]) => unknown) => fn,
-  useSharedValue: (value: number) => ({ value }),
+  useSharedValue: (value: number) => jest.requireActual<typeof React>("react").useRef({ value }).current,
   useAnimatedStyle: () => ({}),
   withTiming: (value: number) => {
     if (value < 0) mockDismissals += 1;
@@ -153,6 +153,29 @@ describe("ToastHost", () => {
       ) : null}
     </>
   );
+
+  it("announces a toast once when a modal's host appears in the same update", () => {
+    const App = ({ modalOpen }: { modalOpen: boolean }) => (
+      <ToastProvider>
+        <Modal visible transparent>
+          {modalOpen ? <ToastHost /> : null}
+        </Modal>
+      </ToastProvider>
+    );
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(<App modalOpen={false} />);
+    });
+    act(() => {
+      showToast({ type: "success", message: "Shared" });
+      renderer.update(<App modalOpen />);
+    });
+
+    expect(renderer.root.findByType(Modal).findAllByType(Text)).toHaveLength(1);
+    expect(texts(renderer)).toEqual(["Shared"]);
+    expect(successNotification).toHaveBeenCalledTimes(1);
+    act(() => renderer.unmount());
+  });
 
   it("keeps a toast up for a screen reader that answers after the toast appeared", async () => {
     let answer!: (enabled: boolean) => void;

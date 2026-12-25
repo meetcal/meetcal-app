@@ -19,7 +19,7 @@ pub(crate) fn sport80_panel(
     platforms: Signal<Vec<String>>,
     sport80_link: Option<String>,
     checks: RwSignal<u64>,
-    publishing: RwSignal<bool>,
+    busy: Signal<bool>,
     actions: BoardActions,
 ) -> AnyView {
     let no_link = sport80_link.is_none();
@@ -35,7 +35,6 @@ pub(crate) fn sport80_panel(
     view! {
         <section
             class="builder-panel builder-changes no-print"
-            inert=publishing
             aria-labelledby="builder-changes-heading"
             data-testid="sport80-changes"
         >
@@ -58,8 +57,12 @@ pub(crate) fn sport80_panel(
                     class="builder-button-quiet"
                     type="button"
                     hidden=no_link
-                    disabled=move || check.is_sending()
-                    on:click=move |_| check.ask(())
+                    disabled=move || check.is_sending() || busy.get()
+                    on:click=move |_| {
+                        if !busy.get_untracked() {
+                            check.ask(());
+                        }
+                    }
                 >
                     {move || if check.is_sending() { "Checking…" } else { "Check Sport80 Now" }}
                 </button>
@@ -84,7 +87,9 @@ pub(crate) fn sport80_panel(
                         })
                 }}
             </p>
-            {move || board.with(|board| change_lists(board.as_ref(), platforms, actions))}
+            <div class="builder-change-lists" inert=busy>
+                {move || board.with(|board| change_lists(board.as_ref(), platforms, actions))}
+            </div>
         </section>
     }
     .into_any()

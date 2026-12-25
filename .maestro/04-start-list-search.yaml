@@ -12,13 +12,28 @@ name: Start list athlete search and clear
     visible:
       id: "start-list-screen"
     timeout: 60000
-- assertVisible:
-    id: "start-list-search"
+- extendedWaitUntil:
+    visible:
+      id: "start-list-athlete-row"
+    timeout: 60000
 - tapOn:
     id: "start-list-search"
 - inputText: "a"
-- assertVisible: "a"
-- tapOn:
-    id: "start-list-search"
+- extendedWaitUntil:
+    visible:
+      id: "start-list-athlete-row"
+      text: ".*a.*"
+    timeout: 15000
 - eraseText
+- inputText: "zzqxzzqx"
+- extendedWaitUntil:
+    visible: "No athletes match your filters"
+    timeout: 15000
+- assertNotVisible:
+    id: "start-list-athlete-row"
+- eraseText
+- extendedWaitUntil:
+    visible:
+      id: "start-list-athlete-row"
+    timeout: 15000
 - assertVisible: "Search athletes..."
