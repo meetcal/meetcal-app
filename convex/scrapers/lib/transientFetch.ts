@@ -6,7 +6,9 @@ import { fetchJson, fetchPdf, fetchText, originalError, postJson, requested, ret
 
 export const TRANSIENT_RETRY: RetryPolicy = { attempts: 3, delayMs: (attempt) => 1_000 * attempt, retryIf: throttledOrTransient };
 
-export class RequestGaveUp extends Data.TaggedError('RequestGaveUp')<{ message: string; cause: unknown }> {}
+export class RequestGaveUp extends Data.TaggedError('RequestGaveUp')<{ message: string; cause: unknown }> {
+  override readonly name = 'Error';
+}
 
 export function gaveUp(url: string, method = 'GET') {
   return (failure: unknown, attempts: number): RequestGaveUp => {

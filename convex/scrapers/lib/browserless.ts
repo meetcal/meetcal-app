@@ -2,7 +2,7 @@ import * as Effect from 'effect/Effect';
 
 import { isRecord } from '../../lib/json';
 import { botChallengeOf } from './botChallenge';
-import { HttpStatusError, requestError, type RequestError } from './http';
+import { HttpStatusError, requested, requestSignal } from './http';
 import { SourceUnreadable } from './sourceError';
 
 export const UNBLOCK_URL = 'https://production-sfo.browserless.io/unblock';
@@ -50,26 +50,24 @@ const refusal = (status: number, text: string): HttpStatusError => {
   return new HttpStatusError(UNBLOCK_URL, status);
 };
 
-export const unblockedHtml = (url: string, token: string, timeoutMs: number): Effect.Effect<string, RequestError | ChallengeError | SourceUnreadable> =>
-  Effect.gen(function* () {
-    if (!token) return yield* new SourceUnreadable({ message: 'unblockedHtml: empty Browserless token' });
-    const response = yield* Effect.tryPromise({
-      try: (interrupted) =>
-        fetch(UNBLOCK_URL, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url, content: true, cookies: false, screenshot: false, browserWSEndpoint: false }),
-          signal: AbortSignal.any([interrupted, AbortSignal.timeout(timeoutMs)]),
-        }),
-      catch: requestError,
-    });
-    if (!response.ok) {
-      const text = yield* Effect.promise(() => response.text().catch(() => ''));
-      return yield* Effect.fail(refusal(response.status, text));
-    }
-    const body: unknown = yield* Effect.tryPromise({ try: () => response.json(), catch: requestError });
-    const content = isRecord(body) ? body.content : undefined;
-    if (typeof content !== 'string' || content.length === 0) return yield* new SourceUnreadable({ message: `Browserless ${url}: no content` });
-    if (botChallengeOf(content) !== null) return yield* Effect.fail(new ChallengeError(url));
-    return content;
-  });
+export const unblockedHtml = Effect.fnUntraced(function* (url: string, token: string, timeoutMs: number) {
+  if (!token) return yield* new SourceUnreadable({ message: 'unblockedHtml: empty Browserless token' });
+  const signal = yield* requestSignal(timeoutMs);
+  const response = yield* requested(() =>
+    fetch(UNBLOCK_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, content: true, cookies: false, screenshot: false, browserWSEndpoint: false }),
+      signal,
+    }),
+  );
+  if (!response.ok) {
+    const text = yield* requested(() => response.text()).pipe(Effect.orElseSucceed(() => ''));
+    return yield* Effect.fail(refusal(response.status, text));
+  }
+  const body: unknown = yield* requested(() => response.json());
+  const content = isRecord(body) ? body.content : undefined;
+  if (typeof content !== 'string' || content.length === 0) return yield* new SourceUnreadable({ message: `Browserless ${url}: no content` });
+  if (botChallengeOf(content) !== null) return yield* Effect.fail(new ChallengeError(url));
+  return content;
+}, Effect.scoped);

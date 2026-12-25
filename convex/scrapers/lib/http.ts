@@ -1,6 +1,7 @@
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Schedule from 'effect/Schedule';
+import type { Scope } from 'effect/Scope';
 
 import { errorMessage } from '../../lib/errors';
 
@@ -80,6 +81,21 @@ export const requestError = (error: unknown): RequestError =>
 export const originalError = (error: unknown): unknown => (error instanceof RequestFailed ? error.cause : error);
 
 export const requested = <A>(send: () => Promise<A>): Effect.Effect<A, RequestError> => Effect.tryPromise({ try: send, catch: requestError });
+
+const timedOut = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+
+export const requestSignal = (timeoutMs: number): Effect.Effect<AbortSignal, never, Scope> =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const controller = new AbortController();
+      return { controller, timer: setTimeout(() => controller.abort(timedOut()), timeoutMs) };
+    }),
+    ({ controller, timer }) =>
+      Effect.sync(() => {
+        clearTimeout(timer);
+        controller.abort();
+      }),
+  ).pipe(Effect.map(({ controller }) => controller.signal));
 
 export function retryable(failure: unknown): boolean {
   const error = originalError(failure);

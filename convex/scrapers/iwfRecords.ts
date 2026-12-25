@@ -9,7 +9,7 @@ import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 import { fetchJson, requested, retrying, throttledOrTransient, type RetryPolicy } from './lib/http';
 import { BrowserlessKeyError, BrowserlessQuotaError, ChallengeError, unblockedHtml } from './lib/browserless';
-import { parsing, SourceUnreadable } from './lib/sourceError';
+import { parsing, runScraper, SourceUnreadable } from './lib/sourceError';
 import { sourcesFailed } from '../lib/cronAlerts';
 import { classKey } from '../lib/normalize';
 import type { RecordHolder } from './parse/holder';
@@ -149,5 +149,5 @@ const syncWorldRecords = Effect.fnUntraced(function* (ctx: ActionCtx, dryRun: bo
 
 export const run = internalAction({
   args: { dryRun: v.optional(v.boolean()) },
-  handler: async (ctx, { dryRun }): Promise<RunResult> => await Effect.runPromise(syncWorldRecords(ctx, dryRun)),
+  handler: async (ctx, { dryRun }): Promise<RunResult> => await runScraper(syncWorldRecords(ctx, dryRun)),
 });
