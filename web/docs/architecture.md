@@ -324,9 +324,9 @@ Convex's answer.
   made on that same draft, and otherwise neither, so the page asks which to keep, with the editor
   `inert` until the user answers. The same choice is made when the draft arrives after the meet is
   open, because the user signed in there or a failed read was retried; when that draft was made on a
-  version the page does not know, the page reads `scheduleBuilder:defaults` again first. A draft on
-  the published schedule that replaces unsaved work made on an older one opens with a line saying so
-  (`NEWER_DRAFT_NOTICE`). A draft that
+  version the page does not know, the page reads `scheduleBuilder:defaults` again first. A draft that
+  replaces unsaved work made on an older published schedule, or on one since taken down, opens with a
+  line saying so (`NEWER_DRAFT_NOTICE`, `UNPUBLISHED_CHANGES_NOTICE`). A draft that
   would open over options typed but not built waits, with a line saying so, until they are built or
   changed back. Save Draft waits for the draft to be read and that choice made, and a draft that
   could not be read shows an error with Try again.

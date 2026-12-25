@@ -383,6 +383,7 @@ pub(crate) const STALE_WORK_NOTICE: &str = "Your saved schedule was made before 
 pub(crate) const UNPUBLISHED_WORK_NOTICE: &str = "Your saved schedule was made on a published schedule that’s no longer on MeetCal, so the builder starts from the meet’s entries.";
 
 pub(crate) const NEWER_DRAFT_NOTICE: &str = "A newer version of this meet’s schedule was published, so your saved draft made on it was opened instead of the changes you made here.";
+pub(crate) const UNPUBLISHED_CHANGES_NOTICE: &str = "The changes you made here were on a published schedule that’s no longer on MeetCal, so your saved draft was opened instead.";
 pub(crate) const DRAFT_WAITS_NOTICE: &str = "Your saved draft can’t be opened or replaced until you build the options you changed, or change them back.";
 
 pub(crate) fn published_basis(published: &PublishedSchedule) -> Basis {
@@ -397,15 +398,12 @@ pub(crate) fn starting_point(
     draft: Option<SavedDraft>,
     local: Option<LocalWork>,
 ) -> Start {
-    let replaces_unsaved_work = defaults.published.is_some()
-        && draft
-            .as_ref()
-            .zip(local.as_ref())
-            .is_some_and(|(draft, local)| {
-                local.unsaved
-                    && !defaults.fits(&local.basis)
-                    && !local.work().matches(&draft.work())
-            });
+    let replaces_unsaved_work = draft
+        .as_ref()
+        .zip(local.as_ref())
+        .is_some_and(|(draft, local)| {
+            local.unsaved && !defaults.fits(&local.basis) && !local.work().matches(&draft.work())
+        });
     let newest = match (draft, local) {
         (Some(draft), Some(local)) if newer_of(defaults, &draft, &local) != Newer::Draft => {
             let edits_that_draft =
@@ -429,7 +427,8 @@ pub(crate) fn starting_point(
         .as_ref()
         .is_some_and(|(work, _)| defaults.fits(&work.basis));
     let notice = match (&newest, &defaults.published) {
-        _ if fits => replaces_unsaved_work.then_some(NEWER_DRAFT_NOTICE),
+        (_, Some(_)) if fits => replaces_unsaved_work.then_some(NEWER_DRAFT_NOTICE),
+        (_, None) if fits => replaces_unsaved_work.then_some(UNPUBLISHED_CHANGES_NOTICE),
         (Some(_), Some(_)) => Some(STALE_WORK_NOTICE),
         (Some(_), None) => Some(UNPUBLISHED_WORK_NOTICE),
         (None, _) => None,
@@ -1189,6 +1188,16 @@ mod tests {
             starting_point(&defaults, Some(draft_of(on("p2", 60), 100.0)), None).notice,
             None
         );
+
+        let taken_down = |work: Work| {
+            let local = LocalWork::new(work, &older, 1.0);
+            let draft = draft_of(lasting(60), 100.0);
+            let start = starting_point(&meet_defaults(None), Some(draft), Some(local));
+            assert_eq!(start.options.session_minutes, 60);
+            start.notice
+        };
+        assert_eq!(taken_down(on("p1", 100)), Some(UNPUBLISHED_CHANGES_NOTICE));
+        assert_eq!(taken_down(on("p1", 90)), None);
     }
 
     #[test]
