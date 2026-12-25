@@ -392,12 +392,13 @@ test("a bootstrap that never loads still offers a reload", async ({ page }) => {
   await page.goto("/standards");
   const reload = page.getByRole("link", { name: "Reload the page" });
   await expect(reload).toBeHidden();
-  const revealDelayMs = await page.locator(".app-loading-slow").evaluate((element) => {
-    const [reveal] = element.getAnimations();
-    reveal.finish();
-    return reveal.effect?.getTiming().delay;
+  const reveal = await page.locator(".app-loading-slow").evaluate((element) => {
+    const [animation] = element.getAnimations();
+    const { playState, effect } = animation;
+    animation.finish();
+    return { playState, delayMs: effect?.getTiming().delay };
   });
-  expect(revealDelayMs).toBe(10_000);
+  expect(reveal).toEqual({ playState: "running", delayMs: 10_000 });
   await expect(reload).toBeVisible();
   await expect(reload).toHaveCSS("color", await page.evaluate(() => {
     const probe = document.createElement("span");
