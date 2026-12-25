@@ -14,6 +14,7 @@ import { fetchApiStandardsTagged } from "@/lib/api/reference-api";
 import { clearHttpValidatorCache } from "@/lib/api/revalidated-reads";
 import { setApiTransportForTests, type ApiCall } from "@/lib/api/transport";
 import { isMaestroE2E } from "@/lib/e2e";
+import { flushEffects } from "@/test-support/async";
 
 jest.mock("@/lib/e2e", () => ({ isMaestroE2E: jest.fn(() => true) }));
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
@@ -65,11 +66,8 @@ async function tableState(Screen: ComponentType): Promise<string[]> {
   await act(async () => {
     tree = create(<Screen />);
   });
-  for (let turn = 0; turn < 10; turn += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setImmediate(resolve));
-    });
-  }
+  await flushEffects();
+  await flushEffects();
   const states = tree.root
     .findAll((node) => typeof node.type === "string" && String(node.props.testID).startsWith("data-table-"))
     .map((node) => String(node.props.testID));

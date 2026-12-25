@@ -188,14 +188,17 @@ describe("AthletePane", () => {
   });
 
   it("shows dashes, and asks once, for a lifter with no bests", async () => {
+    const jitter = jest.spyOn(Math, "random").mockReturnValue(0);
     mockBestsLookup.mockImplementation(async (names) => bestsFor(names, null));
     await settle(() => {
       tree = create(element({ athlete: { ...ABIGAIL, memberId: "10", name: "New Lifter" } }));
     });
     await settle(dropAndRestoreConnection);
+    await settle(() => {});
     expect(text().match(/"—"/g)?.length).toBeGreaterThanOrEqual(3);
     expect(text()).not.toContain(LAST_YEAR_BESTS_FAILED_TEXT);
     expect(mockBestsLookup).toHaveBeenCalledTimes(1);
+    jitter.mockRestore();
   });
 
   it("replaces the previous athlete's meets when another is selected", async () => {
