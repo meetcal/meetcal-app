@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { clearAllPackageEtags } from './package-etags';
+import { forgetHistoryState } from './history-download-state';
 import { runHistoryClear } from './offline-clears';
 import { normalizeAthleteName } from '@/lib/athletes';
 import { ATHLETE_BESTS_KEY_PREFIX, ATHLETE_HISTORY_KEY_PREFIX, LIFTING_RESULTS_CHUNK_MARKER } from './offline-storage-keys';
@@ -117,6 +118,7 @@ async function removeAllAthleteHistory(): Promise<void> {
   const athleteHistoryKeys = keys.filter(
     (k) => k.startsWith(ATHLETE_HISTORY_KEY_PREFIX) || k.startsWith(ATHLETE_BESTS_KEY_PREFIX),
   );
-  await removeManyBatched(athleteHistoryKeys);
-  await clearAllPackageEtags();
+  const removals = await Promise.allSettled([removeManyBatched(athleteHistoryKeys), clearAllPackageEtags(), forgetHistoryState()]);
+  const failed = removals.find((removal) => removal.status === 'rejected');
+  if (failed) throw failed.reason;
 }
