@@ -12,7 +12,7 @@ import { writeQualifyingTotalsViews, writeRecordsViews } from '../lib/referenceV
 import { compareBytes } from '../lib/sort';
 import { everyFederation } from '../lib/federations';
 import { adaptiveKey, ADAPTIVE_VIEW_ARGS, MEET_PART_SOURCES, meetKey, meetSessionKey, meetSessionPrefix, natKey, REF_VIEWS, VIEW_SOURCES, wsoKey } from '../lib/viewKeys';
-import { deleteView, deleteViewsWithPrefix, jsonChunks, snapshotVersions, textChunks, writeView, type SourceTable, type SourceVersion, viewKeysWithPrefix as keysWithPrefix } from '../lib/views';
+import { deleteViewsWithPrefix, jsonChunks, snapshotVersions, textChunks, writeView, type SourceTable, type SourceVersion } from '../lib/views';
 import { clubLabels, clubSpellingGroups } from '../lib/clubs';
 
 const TIMELINE_YEARS = 3;
@@ -98,7 +98,6 @@ export const buildMeet = internalMutation({
     } else {
       await deleteViewsWithPrefix(ctx, meetKey(meet, 'package_static'));
     }
-    await deleteViewsWithPrefix(ctx, meetSessionPrefix(meet));
     const bySession = new Map<number, ReturnType<typeof athletesWithSessions>>();
     for (const row of athletesWithSessions(roster)) {
       if (row.session_number === null || row.date === null) continue;
@@ -106,9 +105,13 @@ export const buildMeet = internalMutation({
       list.push(row);
       bySession.set(row.session_number, list);
     }
+    const written = new Set<string>();
     for (const [sessionNumber, rows] of bySession) {
-      await writeView(ctx, meetSessionKey(meet, sessionNumber), jsonChunks(rows), pick('sessions'));
+      const key = meetSessionKey(meet, sessionNumber);
+      await writeView(ctx, key, jsonChunks(rows), pick('sessions'));
+      written.add(key);
     }
+    await deleteViewsWithPrefix(ctx, meetSessionPrefix(meet), written);
     return { athletes: roster.length, results: results.length, sessions: bySession.size };
   },
 });
@@ -271,10 +274,7 @@ export const buildWso = internalMutation({
     for (const wso of wsos) {
       await writeView(ctx, wsoKey(wso), jsonChunks(await computeWsoRows(ctx, wso, everyFederation)), sources);
     }
-    const current = new Set(wsos.map(wsoKey));
-    for (const key of await keysWithPrefix(ctx, 'wso|')) {
-      if (!current.has(key)) await deleteView(ctx, key);
-    }
+    await deleteViewsWithPrefix(ctx, 'wso|', new Set(wsos.map(wsoKey)));
     return wsos.length;
   },
 });
