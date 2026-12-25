@@ -129,13 +129,24 @@ describe('submit', () => {
 
   it('refuses a file that was not uploaded, is too large, or is already submitted', async () => {
     const store = server({}, [file('f1'), file('big', MAX_MEET_SUBMISSION_FILE_BYTES + 1)]);
-    expect(await failureOf(store.as(A)(submit, meet({ files: [{ storageId: 'nope', name: 'a.pdf' }] })))).toMatchObject({ status: 400 });
-    expect(await failureOf(store.as(A)(submit, meet({ files: [{ storageId: '_storage:gone', name: 'a.pdf' }] })))).toMatchObject({ status: 400 });
+    for (const storageId of ['nope', '_storage:gone']) {
+      expect(await failureOf(store.as(A)(submit, meet({ files: [{ storageId, name: 'a.pdf' }] })))).toEqual({ status: 400, error: 'file not uploaded: a.pdf', code: 'not_uploaded' });
+    }
     expect(await failureOf(store.as(A)(submit, meet({ files: [{ storageId: '_storage:big', name: 'a.pdf' }] })))).toMatchObject({ status: 413 });
     expect(await store.as(A)(submit, meet())).toEqual({ submitted: true });
     expect(await failureOf(store.as(B)(submit, meet()))).toEqual({ status: 400, error: 'file already submitted: Schedule.PDF', code: 'already_submitted' });
-    expect(await failureOf(store.as(A)(submit, meet({ files: [{ storageId: 'nope', name: 'a.pdf' }] })))).not.toHaveProperty('code');
     expect(store.rows('meet_submissions')).toHaveLength(1);
+  });
+
+  it("knows the day's last meet when it is sent again, and still refuses one more (#927)", async () => {
+    const store = server(
+      { meet_submissions: Array.from({ length: MAX_MEET_SUBMISSIONS_PER_DAY - 1 }, () => ({ userId: A, meetName: 'M', startDate: '2027-01-01', createdAt: NOW - 1000 })) },
+      [file('f1'), file('f2')],
+    );
+    expect(await store.as(A)(submit, meet())).toEqual({ submitted: true });
+    expect(await failureOf(store.as(A)(submit, meet()))).toMatchObject({ status: 400, code: 'already_submitted' });
+    expect(await failureOf(store.as(A)(submit, meet({ files: [{ storageId: '_storage:f2', name: 'b.pdf' }] })))).toMatchObject({ status: 429 });
+    expect(store.rows('meet_submissions')).toHaveLength(MAX_MEET_SUBMISSIONS_PER_DAY);
   });
 
   it('needs a signed-in user, checking the arguments first', async () => {

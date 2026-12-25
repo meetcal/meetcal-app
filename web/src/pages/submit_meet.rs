@@ -247,6 +247,18 @@ impl Tries {
         self.unsent_uploads.clear();
         self.last_sent = Some(sent);
     }
+
+    fn keeps_uploads_of(&self, checked: &CheckedSubmission, picked: &[u64]) -> bool {
+        self.files_if_unchanged(checked, picked).is_some()
+            || picked.iter().any(|id| self.unsent_uploads.contains_key(id))
+    }
+
+    fn forget_uploads_of(&mut self, checked: &CheckedSubmission, picked: &[u64]) {
+        if self.files_if_unchanged(checked, picked).is_some() {
+            self.last_sent = None;
+        }
+        self.unsent_uploads.clear();
+    }
 }
 
 #[component]
@@ -502,8 +514,35 @@ async fn send_submission(
     tries: StoredValue<Tries>,
 ) -> Result<()> {
     let ids = picked.iter().map(|picked| picked.id).collect::<Vec<_>>();
+    let keeps_uploads = tries
+        .try_with_value(|tries| tries.keeps_uploads_of(&checked, &ids))
+        .unwrap_or_default();
+    let mut tried = try_submission(&checked, &picked, &ids, progress, tries).await?;
+    if keeps_uploads
+        && matches!(
+            tried.outcome,
+            MeetSubmissionOutcome::FilesNotUploaded { .. }
+        )
+    {
+        tried = try_submission(&checked, &picked, &ids, progress, tries).await?;
+    }
+    sent_or_why_not(tried.outcome, tried.is_unchanged_retry).map_err(anyhow::Error::msg)
+}
+
+struct Tried {
+    outcome: MeetSubmissionOutcome,
+    is_unchanged_retry: bool,
+}
+
+async fn try_submission(
+    checked: &CheckedSubmission,
+    picked: &[PickedFile],
+    ids: &[u64],
+    progress: RwSignal<String>,
+    tries: StoredValue<Tries>,
+) -> Result<Tried> {
     let unchanged = tries
-        .try_with_value(|tries| tries.files_if_unchanged(&checked, &ids))
+        .try_with_value(|tries| tries.files_if_unchanged(checked, ids))
         .flatten();
     let is_unchanged_retry = unchanged.is_some();
     let files = match unchanged {
@@ -519,27 +558,32 @@ async fn send_submission(
         files: files.clone(),
     };
     let outcome = api::submit_meet(&submission).await;
-    if !matches!(outcome, Ok(MeetSubmissionOutcome::Refused { .. })) {
-        tries.try_update_value(|tries| {
-            tries.remember(SentTry {
-                checked,
-                picked: ids,
-                files,
-            });
-        });
-    }
-    sent_or_why_not(outcome?, is_unchanged_retry).map_err(anyhow::Error::msg)
+    tries.try_update_value(|tries| match outcome {
+        Ok(MeetSubmissionOutcome::Refused { .. }) => {}
+        Ok(MeetSubmissionOutcome::FilesNotUploaded { .. }) => {
+            tries.forget_uploads_of(checked, ids);
+        }
+        _ => tries.remember(SentTry {
+            checked: checked.clone(),
+            picked: ids.to_vec(),
+            files,
+        }),
+    });
+    Ok(Tried {
+        outcome: outcome?,
+        is_unchanged_retry,
+    })
 }
 
 async fn upload_files(
-    picked: Vec<PickedFile>,
+    picked: &[PickedFile],
     names: &[String],
     progress: RwSignal<String>,
     tries: StoredValue<Tries>,
 ) -> Result<Vec<MeetSubmissionFile>> {
     let total = picked.len();
     let mut files = Vec::with_capacity(total);
-    for (index, (picked, name)) in picked.into_iter().zip(names.iter().cloned()).enumerate() {
+    for (index, (picked, name)) in picked.iter().zip(names.iter().cloned()).enumerate() {
         progress.try_set(upload_progress(index + 1, total));
         if let Some(storage_id) = tries
             .try_with_value(|tries| tries.unsent_uploads.get(&picked.id).cloned())
@@ -570,6 +614,7 @@ fn sent_or_why_not(outcome: MeetSubmissionOutcome, is_unchanged_retry: bool) -> 
         MeetSubmissionOutcome::Submitted => Ok(()),
         MeetSubmissionOutcome::FilesAlreadySubmitted { .. } if is_unchanged_retry => Ok(()),
         MeetSubmissionOutcome::FilesAlreadySubmitted { server_said }
+        | MeetSubmissionOutcome::FilesNotUploaded { server_said }
         | MeetSubmissionOutcome::Refused { server_said } => Err(server_said),
     }
 }
@@ -634,6 +679,32 @@ mod tests {
             ],
             LIMITS_ONLY_THE_SERVER_ENFORCES,
         );
+    }
+
+    #[test]
+    fn missing_files_drop_every_kept_upload_but_not_another_meet_whose_answer_was_lost() {
+        let one = [file("a.pdf", 1.0)];
+        let sent = check("Meet", "2026-11-14", "", &one).unwrap();
+        let corrected = check("Meet", "2026-11-21", "", &one).unwrap();
+        let mut tries = Tries::default();
+        assert!(!tries.keeps_uploads_of(&sent, &[1]));
+
+        tries.remember(SentTry {
+            checked: sent.clone(),
+            picked: vec![1],
+            files: vec![],
+        });
+        assert!(tries.keeps_uploads_of(&sent, &[1]));
+        assert!(!tries.keeps_uploads_of(&corrected, &[1]));
+
+        tries.unsent_uploads.insert(1, "gone".to_owned());
+        assert!(tries.keeps_uploads_of(&corrected, &[1]));
+        tries.forget_uploads_of(&corrected, &[1]);
+        assert!(!tries.keeps_uploads_of(&corrected, &[1]));
+        assert!(tries.keeps_uploads_of(&sent, &[1]));
+
+        tries.forget_uploads_of(&sent, &[1]);
+        assert!(!tries.keeps_uploads_of(&sent, &[1]));
     }
 
     #[test]
