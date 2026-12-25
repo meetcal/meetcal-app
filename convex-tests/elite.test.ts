@@ -389,6 +389,35 @@ describe('results:wsoElite', () => {
     ).toEqual(['Bea']);
   });
 
+  it('lists a lifter once who is registered under their membership number and under a lot number', async () => {
+    const answerFor = (lotName: string, lotAge: number) =>
+      run(
+        actionCtx({
+          athletes: [registration('1166', lotName, 'Carolina', 'Nationals 2025', lotAge)],
+          lifter_memberships: [{ membership: '1', athleteId: 'L1' }],
+          lifter_names: [{ nameKey: 'ada', athleteId: 'L1' }],
+          lifting_results: [
+            { ...stored('Ada', '2025-06-01', "Open Women's 63kg", 62, 95, 115), lifterId: 'L1' },
+            { ...stored('Ada', '2023-06-01', "Open Women's 63kg", 62, 70, 90), lifterId: 'L2' },
+          ],
+        }),
+        {},
+      );
+    const once = await answerFor('Ada', 25);
+    expect(once.members).toBe(3);
+    expect(once.lists.overall.women.map((row) => [row.name, row.total])).toEqual([
+      ['Ada', 210],
+      ['Bea', 140],
+    ]);
+    const namesake = await answerFor('Ada', 50);
+    expect(namesake.members).toBe(4);
+    expect(namesake.lists.overall.women.map((row) => [row.name, row.total])).toEqual([
+      ['Ada', 210],
+      ['Ada', 200],
+      ['Bea', 140],
+    ]);
+  });
+
   it('scores each list by the method asked for', async () => {
     const answer = await run(actionCtx(), { methods: { masters: 'percentA', overall: 'sinclair' } });
     expect(itemAt(answer.lists.masters.women, 0).score).toBe(70);

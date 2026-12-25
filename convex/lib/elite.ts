@@ -161,6 +161,14 @@ export type LinkedMember = { memberKey: string; member: EliteMember; lifter: str
 export const isLinkedMemberOrNull = (value: unknown): value is { member: EliteMember; lifter: string | null } | null =>
   value === null || (isRecord(value) && isEliteMember(value.member) && (value.lifter === null || typeof value.lifter === 'string'));
 
+const mayBeOnePerson = (a: EliteMember, b: EliteMember) =>
+  a.gender === b.gender && a.birthYear !== null && b.birthYear !== null && Math.abs(a.birthYear - b.birthYear) <= 1;
+
+export function withoutLotNumberRepeats(namesakes: readonly LinkedMember[]): LinkedMember[] {
+  const linked = namesakes.filter(({ lifter }) => lifter !== null);
+  return namesakes.filter(({ lifter, member }) => lifter !== null || !linked.some((other) => mayBeOnePerson(member, other.member)));
+}
+
 export const ownerOfResult = (
   members: readonly LinkedMember[],
   row: Pick<RankedFields, 'lifter_id' | 'sole_lifter_id'>,

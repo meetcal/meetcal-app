@@ -48,10 +48,10 @@ export function targetExpired(endDate: string, now: number, days = TARGET_RETENT
 }
 
 const withKnownWsos = Effect.fnUntraced(function* (ctx: ActionCtx, entries: Entry[]) {
-  const ids = entries.map((entry) => entry.memberId);
+  const members = entries.map(({ memberId, name }) => ({ memberId, name }));
   const wsos: Record<string, string> = {};
-  for (let i = 0; i < ids.length; i += 500) {
-    Object.assign(wsos, yield* storing((): Promise<Record<string, string>> => ctx.runQuery(internal.scrapers.queries.memberWsos, { memberIds: ids.slice(i, i + 500) })));
+  for (let i = 0; i < members.length; i += 500) {
+    Object.assign(wsos, yield* storing((): Promise<Record<string, string>> => ctx.runQuery(internal.scrapers.queries.memberWsos, { members: members.slice(i, i + 500) })));
   }
   return entries.map((entry): Entry => (wsos[entry.memberId] ? { ...entry, wso: wsos[entry.memberId] } : entry));
 });
