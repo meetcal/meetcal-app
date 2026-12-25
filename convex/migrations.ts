@@ -10,6 +10,7 @@ import { isPlaceholderMemberId, ONE_OFF_MEMBER_ID } from './lib/memberIds';
 import { normalizeName } from './lib/names';
 import { normalizeGender } from './lib/normalize';
 import { canonicalMeetDate, isValidIsoDate } from './lib/validation';
+import { sameEditionDates } from './lib/dates';
 import { isMaintainedWso } from './lib/wsoSources';
 import { writeHistories } from './lib/history';
 import { hasSession, isJunkEntrant, isJunkMeetName } from './lib/roster';
@@ -22,7 +23,6 @@ import {
   eventResultsByKey,
   recordWrite,
   resultHints,
-  sameEditionDates,
   sameResultEntry,
   type WriteHint,
 } from './ingest';

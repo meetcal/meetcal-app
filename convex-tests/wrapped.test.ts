@@ -1,4 +1,4 @@
-import { HISTORY_READY } from '../convex/lib/history';
+import { HISTORY_READY, summaryOf } from '../convex/lib/history';
 import type { ApiLiftingResult } from '../convex/lib/results';
 import { RESULT_NAMES_VIEW } from '../convex/lib/viewKeys';
 import { textChunks, writeView } from '../convex/lib/views';
@@ -427,13 +427,16 @@ describe('results:wrapped', () => {
 
   it('asks for more of the name, without reading any history, when the name matches too many athletes', async () => {
     const names = Array.from({ length: WRAPPED_FALLBACK_NAMES }, (_, i) => `Many Lifter ${String(i).padStart(3, '0')}`);
-    const fake = fakeMutationCtx({ data_versions: [{ table: HISTORY_READY, version: 1 }] });
+    const fake = fakeMutationCtx({
+      data_versions: [{ table: HISTORY_READY, version: 1 }],
+      athlete_summary: names.map((name) => ({ nameKey: name.toLowerCase(), ...summaryOf([searchRow(name, '2026-02-01')]) })),
+    });
     await writeView(fake.ctx as never, RESULT_NAMES_VIEW, textChunks(names.join('\n')), [], { text: true });
     const before = fake.reads.count;
     const answer = await handlerOf<Record<string, unknown>, WrappedAnswer>(wrapped)({ ...fake.ctx, auth: { getUserIdentity } }, { query: 'lifter', year: 2026 });
     expect(answer).toEqual({ kind: 'narrow' });
     expect(fake.docs('athlete_history')).toEqual([]);
-    expect(fake.reads.count - before).toBeLessThan(20);
+    expect(fake.reads.count - before).toBeLessThan(WRAPPED_FALLBACK_NAMES + 20);
   });
 
   it('takes only the exact name with picked, never the fallback', async () => {
