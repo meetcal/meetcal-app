@@ -43,6 +43,7 @@ export function parseDates(text: string, fallbackYear: number | null): { startDa
 
 const MONTH = `(?:${Object.keys(MONTHS).join('|')})[a-z]*`;
 const UNREAD_DATE = new RegExp(`\\b${MONTH}\\.?\\s+\\d|\\b\\d{1,2}\\w*\\s+${MONTH}\\b|\\bTB[AD]\\b`, 'i');
+const STARTS_WITH_DATE = new RegExp(`^(?:${MONTH}\\.?\\s+\\d|\\d{1,2}\\S*\\s+${MONTH}\\b)`, 'i');
 
 const UNKNOWN = 'TBD';
 const MAX_ADDRESS_LINE_LENGTH = 60;
@@ -244,8 +245,10 @@ function dateLineOf(venue: string[]): number {
   return belowName === -1 ? venue.length : belowName;
 }
 
-function undatedEvent(name: string, dateLine: string): UndatedEvent {
-  const year = YEAR_NAMED.test(name) ? undefined : YEAR_NAMED.exec(dateLine)?.[0];
+const isEventDate = (line: string) => STARTS_WITH_DATE.test(line) && !NOTE.test(line) && !PAGE_LINK.test(line);
+
+function undatedEvent(name: string, belowName: string): UndatedEvent {
+  const year = !YEAR_NAMED.test(name) && isEventDate(belowName) ? YEAR_NAMED.exec(belowName)?.[0] : undefined;
   return { name, ...(year === undefined ? {} : { year: Number(year) }) };
 }
 

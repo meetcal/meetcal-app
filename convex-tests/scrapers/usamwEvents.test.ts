@@ -71,6 +71,10 @@ describe('USA Masters events (usamasters.net)', () => {
     ['the day before the month', 'A Masters<br>21-25 April<br>Hotels', { name: 'A Masters' }],
     ['dates to be announced', 'A Masters<br>Dates TBD<br>Hotels', { name: 'A Masters' }],
     ['no date, above a note', 'A Masters<br>Registration opens soon', { name: 'A Masters' }],
+    ['no date, above a note that names years', 'A Masters<br>Qualification period is from May 28, 2026 to Mayo 31, 2027.', { name: 'A Masters' }],
+    ['no date, above a note that starts with one', 'A Masters<br>May 28, 2026 registration opens', { name: 'A Masters' }],
+    ['the day and year of a date in words', 'A Masters<br>21-25 April 2027<br>Hotels', { name: 'A Masters', year: 2027 }],
+    ['no date, above a deadline', 'A Masters<br>Registration deadline June 15, 2026', { name: 'A Masters' }],
   ])('returns an event with %s as undated, beside the dated ones', (_case, venue, undated) => {
     const html = [block(venue, 'Reno, NV'), block('2027 B Masters<br>Mar 3, 2027', 'Reno, NV'), block('Training Camp<br>Feb 30, 2027', 'Reno, NV'), block('', '')].join('');
     expect(parseUsamwEvents(html)).toEqual({ events: [expect.objectContaining({ name: '2027 B Masters' })], undated: [undated] });
