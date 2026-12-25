@@ -1,9 +1,12 @@
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
 import { connectorIssuer, ACCESS_SECONDS } from './connectors';
+import { attempting, computing, runHandler } from './lib/attempt';
 import { base64Url } from './lib/jwt';
 import { randomHex, sha256Hex } from './lib/tokens';
 import { isRecord } from './lib/json';
 import { internal } from './_generated/api';
-import { httpAction } from './_generated/server';
+import { httpAction, type ActionCtx } from './_generated/server';
 import { answer, rpcError } from './lib/mcp';
 
 const MAX_BYTES = 64 * 1024;
@@ -37,6 +40,26 @@ async function readBody(request: Request, limit: number) {
   return body + decoder.decode();
 }
 
+const parsedBody = Effect.fnUntraced(function* (request: Request, limit: number) {
+  const body = yield* attempting(() => readBody(request, limit));
+  return body === undefined ? undefined : yield* computing((): unknown => JSON.parse(body));
+});
+
+type Respond = (status: number, body?: unknown, extra?: Record<string, string>) => Response;
+
+const answerCall = Effect.fnUntraced(function* (ctx: ActionCtx, request: Request, publicOrigin: string, respond: Respond) {
+  const token = request.headers.get('authorization')?.match(/^Bearer (mc_mcp_[a-f0-9]{64})$/i)?.[1];
+  const userId = token && (yield* attempting(async () => ctx.runQuery(internal.connectors.owner, { key: await sha256Hex(token) })));
+  if (!userId) return respond(401, { error: 'invalid_token' }, { 'WWW-Authenticate': `Bearer resource_metadata="${publicOrigin}${METADATA}${PATH}"` });
+  if (request.method !== 'POST') return respond(405, null, { Allow: 'POST, OPTIONS' });
+  if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return respond(415);
+  const message = yield* Effect.result(parsedBody(request, MAX_BYTES));
+  if (Result.isFailure(message)) return respond(400, rpcError(null, -32700, 'Invalid JSON').body);
+  if (message.success === undefined) return respond(413);
+  const { status, body } = yield* answer(message.success, request.headers, (call) => attempting(() => ctx.runAction(internal.mcpWorker.run, { userId, call })));
+  return respond(status, body);
+});
+
 export const mcp = httpAction(async (ctx, request) => {
   const publicOrigin = connectorIssuer();
   const resource = publicOrigin + PATH;
@@ -45,36 +68,12 @@ export const mcp = httpAction(async (ctx, request) => {
   const trusted = [publicOrigin, ...(process.env.MCP_ALLOWED_ORIGINS ?? '').split(',')];
   if (!metadata && origin && !trusted.includes(origin)) return new Response(null, { status: 403 });
   const headers = { ...HEADERS, 'Access-Control-Allow-Origin': metadata ? '*' : (origin ?? publicOrigin) };
-  const respond = (status: number, body: unknown = null, extra = {}) =>
+  const respond: Respond = (status, body = null, extra = {}) =>
     new Response(body === null ? null : JSON.stringify(body), { status, headers: { ...headers, ...extra } });
   if (request.method === 'OPTIONS') return respond(204);
   if (metadata) return respond(200, { resource, authorization_servers: [publicOrigin], scopes_supported: ['read'], bearer_methods_supported: ['header'] });
-  try {
-    const token = request.headers.get('authorization')?.match(/^Bearer (mc_mcp_[a-f0-9]{64})$/i)?.[1];
-    const userId = token && await ctx.runQuery(internal.connectors.owner, { key: await sha256Hex(token) });
-    if (!userId)
-      return respond(
-        401,
-        { error: 'invalid_token' },
-        {
-          'WWW-Authenticate': `Bearer resource_metadata="${publicOrigin}${METADATA}${PATH}"`,
-        },
-      );
-    if (request.method !== 'POST') return respond(405, null, { Allow: 'POST, OPTIONS' });
-    if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return respond(415);
-    let message: unknown;
-    try {
-      const body = await readBody(request, MAX_BYTES);
-      if (body !== undefined) message = JSON.parse(body);
-    } catch {
-      return respond(400, rpcError(null, -32700, 'Invalid JSON').body);
-    }
-    if (message === undefined) return respond(413);
-    const { status, body } = await answer(message, request.headers, (call) => ctx.runAction(internal.mcpWorker.run, { userId, call }));
-    return respond(status, body);
-  } catch {
-    return respond(503, rpcError(null, -32603, 'MeetCal is temporarily unavailable').body);
-  }
+  const unavailable = () => respond(503, rpcError(null, -32603, 'MeetCal is temporarily unavailable').body);
+  return runHandler(answerCall(ctx, request, publicOrigin, respond).pipe(Effect.catchCause(() => Effect.sync(unavailable))));
 });
 
 export function registerMcp(router: import('convex/server').HttpRouter) {
@@ -124,9 +123,9 @@ function invalid(error = 'invalid_request', status = 400) {
   return oauthJson({ error }, status);
 }
 
-export const oauth = httpAction(async (ctx, request): Promise<Response> => {
+const answerLogin = Effect.fnUntraced(function* (ctx: ActionCtx, request: Request) {
   if (request.method === 'OPTIONS') return oauthJson(null, 204);
-  const issuer = connectorIssuer();
+  const issuer = yield* computing(connectorIssuer);
   const { pathname, searchParams } = new URL(request.url);
   if (pathname === SERVER) return oauthJson({
     issuer, authorization_endpoint: issuer + AUTHORIZE, token_endpoint: issuer + TOKEN,
@@ -135,18 +134,12 @@ export const oauth = httpAction(async (ctx, request): Promise<Response> => {
     token_endpoint_auth_methods_supported: ['none'], code_challenge_methods_supported: ['S256'],
     authorization_response_iss_parameter_supported: true,
   });
-  const raw = request.method === 'POST' ? await readBody(request, OAUTH_BYTES) : '';
+  const raw = request.method === 'POST' ? yield* attempting(() => readBody(request, OAUTH_BYTES)) : '';
   if (raw === undefined || request.url.length > OAUTH_BYTES) return invalid();
   if (pathname === REGISTER) {
-    let data: unknown;
-    try {
-      data = JSON.parse(raw);
-    } catch {
-      return invalid('invalid_client_metadata');
-    }
-    const client = registeredClient(data);
+    const client = yield* computing(() => registeredClient(JSON.parse(raw))).pipe(Effect.orElseSucceed(() => null));
     if (!client) return invalid('invalid_client_metadata');
-    const id = await ctx.runMutation(internal.connectors.register, client);
+    const id = yield* attempting(() => ctx.runMutation(internal.connectors.register, client));
     if (!id) return invalid('temporarily_unavailable', 429);
     return oauthJson({ ...PUBLIC_CLIENT, client_id: id, client_name: client.name, redirect_uris: client.redirects }, 201);
   }
@@ -162,9 +155,8 @@ export const oauth = httpAction(async (ctx, request): Promise<Response> => {
         !/^[\w-]{43}$/.test(challenge) || state.length > 1024) return invalid();
     if (params.get('scope') && params.get('scope') !== 'read') return invalid('invalid_scope');
     const requestId = randomHex(32);
-    const result = await ctx.runMutation(internal.connectors.start, {
-      key: await sha256Hex(requestId), clientId, redirect, state, challenge,
-    });
+    const result = yield* attempting(async () =>
+      ctx.runMutation(internal.connectors.start, { key: await sha256Hex(requestId), clientId, redirect, state, challenge }));
     if (result === 'busy') return invalid('temporarily_unavailable', 429);
     if (result !== 'ok') return invalid();
     const website = process.env.MCP_CONSENT_ORIGIN ?? issuer;
@@ -176,10 +168,12 @@ export const oauth = httpAction(async (ctx, request): Promise<Response> => {
   const verifier = params.get('code_verifier') ?? '';
   const code = params.get('code') ?? '';
   if (!/^[\w.~-]{43,128}$/.test(verifier) || !/^[a-f0-9]{64}$/.test(code)) return invalid('invalid_grant');
-  const challenge = base64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+  const digest = yield* attempting(() => crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  const challenge = base64Url(new Uint8Array(digest));
   const token = 'mc_mcp_' + randomHex(32);
-  const exchanged = await ctx.runMutation(internal.connectors.exchange, {
-    key: await sha256Hex(code), clientId, redirect, challenge, tokenHash: await sha256Hex(token),
-  });
+  const exchanged = yield* attempting(async () =>
+    ctx.runMutation(internal.connectors.exchange, { key: await sha256Hex(code), clientId, redirect, challenge, tokenHash: await sha256Hex(token) }));
   return exchanged ? oauthJson({ access_token: token, token_type: 'Bearer', expires_in: ACCESS_SECONDS, scope: 'read' }) : invalid('invalid_grant');
 });
+
+export const oauth = httpAction((ctx, request): Promise<Response> => runHandler(answerLogin(ctx, request)));

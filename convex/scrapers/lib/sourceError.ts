@@ -1,6 +1,7 @@
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
+import { AttemptFailed, attempting, thrownError } from '../../lib/attempt';
 import { errorMessage } from '../../lib/errors';
 import { originalError } from './http';
 
@@ -14,13 +15,10 @@ export const parsing = <A>(parse: () => A): Effect.Effect<A, SourceUnreadable> =
 
 export const decoding = <A>(decode: () => Promise<A>): Effect.Effect<A, SourceUnreadable> => Effect.tryPromise({ try: decode, catch: unreadable });
 
-export class StoreFailed extends Data.TaggedError('StoreFailed')<{ message: string; cause: unknown }> {}
-
-export const storing = <A>(store: () => Promise<A>): Effect.Effect<A, StoreFailed> =>
-  Effect.tryPromise({ try: store, catch: (cause) => new StoreFailed({ message: errorMessage(cause), cause }) });
+export const storing = attempting;
 
 function errorToReport(failure: unknown): unknown {
-  if (failure instanceof StoreFailed) return failure.cause;
+  if (failure instanceof AttemptFailed) return thrownError(failure);
   if (failure instanceof SourceUnreadable && failure.cause !== undefined) return failure.cause;
   return originalError(failure);
 }

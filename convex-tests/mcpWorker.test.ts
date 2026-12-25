@@ -2,7 +2,11 @@
 import { createHash } from 'node:crypto';
 import { chmod, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { installedWorkerPath, WORKER_DOWNLOAD_TIMEOUT_MS, type WorkerSource } from '../convex/mcpWorker';
+import { runHandler } from '../convex/lib/attempt';
+import * as mcpWorker from '../convex/mcpWorker';
+import { WORKER_DOWNLOAD_TIMEOUT_MS, type WorkerSource } from '../convex/mcpWorker';
+
+const installedWorkerPath = (source: WorkerSource) => runHandler(mcpWorker.installedWorkerPath(source));
 
 const ELF_MACHINE: Readonly<Record<string, number>> = { arm64: 183, x64: 62 };
 
