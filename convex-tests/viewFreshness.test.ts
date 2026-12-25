@@ -13,7 +13,7 @@ import {
 } from '../convex/lib/viewKeys';
 import { jsonChunks, readFreshView, readViewAnyAge, writeView } from '../convex/lib/views';
 import { recordWrite } from '../convex/ingest';
-import { fakeDb } from './fakeDb';
+import { fakeDb } from './support/fakeDb';
 
 const STAMP = [{ table: 'lifting_results', version: 1 }];
 

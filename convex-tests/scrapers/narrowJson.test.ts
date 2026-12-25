@@ -1,8 +1,8 @@
+import { pageRows, readSport80Env, readTablePage } from '../../convex/scrapers/lib/sport80Pages';
 import { itemAt, kindOf } from '../../convex/lib/json';
 import { entryFromRow, readEntriesTable } from '../../convex/scrapers/parse/entries';
 import { wikitextOf } from '../../convex/scrapers/parse/iwfRecords';
 import { readWidgetPage } from '../../convex/scrapers/parse/meets';
-import { pageRows, readSport80Env, readTablePage } from '../../convex/scrapers/parse/sport80';
 import { joinPages, tableComplete } from '../../convex/scrapers/lib/sport80Api';
 
 describe('naming what a value is', () => {

@@ -3,7 +3,7 @@ import { run } from '../../convex/scrapers/iwfRecords';
 import { UNBLOCK_URL } from '../../convex/scrapers/lib/browserless';
 import { parseIwfWikitext } from '../../convex/scrapers/parse/iwfRecords';
 import { parseIwfSiteHtml } from '../../convex/scrapers/parse/iwfSite';
-import { handlerOf } from '../fakeDb';
+import { handlerOf } from '../support/fakeDb';
 
 jest.mock('../../convex/scrapers/parse/iwfRecords', () => ({ ...jest.requireActual('../../convex/scrapers/parse/iwfRecords'), parseIwfWikitext: jest.fn() }));
 jest.mock('../../convex/scrapers/parse/iwfSite', () => ({ ...jest.requireActual('../../convex/scrapers/parse/iwfSite'), parseIwfSiteHtml: jest.fn() }));
@@ -13,7 +13,7 @@ const siteParser = jest.mocked(parseIwfSiteHtml);
 const runMutation = jest.fn();
 const runQuery = jest.fn();
 const runJob = () => handlerOf<object, { source: string }>(run)({ runMutation, runQuery }, {});
-const failureOf = (outcome: Promise<unknown>) => outcome.then(() => undefined, (error: unknown) => error);
+const rejectionOf = (outcome: Promise<unknown>) => outcome.then(() => undefined, (error: unknown) => error);
 
 function serve(browserless: () => Response) {
   jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) => (url === UNBLOCK_URL ? browserless() : Response.json({ parse: { wikitext: 'wiki' } })));
@@ -48,27 +48,27 @@ it('fails with the error the parser threw, so Sentry and the cron email show its
   wikitextParser.mockImplementation(() => {
     throw layoutChanged;
   });
-  expect(await failureOf(runJob())).toBe(layoutChanged);
+  expect(await rejectionOf(runJob())).toBe(layoutChanged);
   expect(runMutation).not.toHaveBeenCalled();
 });
 
 it('fails with the error a refused write or read threw', async () => {
   const refusedWrite = new Error('replaceRecordSet: too many deletions');
   runMutation.mockRejectedValue(refusedWrite);
-  expect(await failureOf(runJob())).toBe(refusedWrite);
+  expect(await rejectionOf(runJob())).toBe(refusedWrite);
 
   siteParser.mockImplementation(() => {
     throw new Error('no records table');
   });
   const refusedRead = new Error('storedRecords timed out');
   runQuery.mockRejectedValue(refusedRead);
-  expect(await failureOf(runJob())).toBe(refusedRead);
+  expect(await rejectionOf(runJob())).toBe(refusedRead);
 });
 
 it('names the refused token and the write when both fail', async () => {
   serve(() => new Response('Invalid API key.', { status: 401 }));
   runMutation.mockRejectedValue(new Error('replaceRecordSet: too many deletions'));
-  const failure = describeFailure(await failureOf(runJob()));
+  const failure = describeFailure(await rejectionOf(runJob()));
   expect(failure.failedSources).toEqual(['browserless', 'wikipedia']);
   expect(failure.error).toContain('replaceRecordSet: too many deletions');
 });

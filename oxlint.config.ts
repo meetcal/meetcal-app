@@ -121,7 +121,6 @@ const CONVEX_SOURCE = ['convex/**/*.ts'];
 const TYPED_SOURCES = ['src/**/*.{ts,tsx}', 'convex/**/*.ts', 'convex-tests/**/*.ts', 'scripts/**/*.ts'];
 const THE_TRANSPORT_THAT_RUNS_THE_INACTIVITY_TIMER = ['src/lib/api/network-policy.ts', 'src/lib/api/transport.ts'];
 const THE_MODULES_THAT_NAME_COLORS = ['src/constants/**'];
-const APP_LAYERS_BELOW_THE_UI = ['src/lib/**/*.{ts,tsx}', 'src/utils/**/*.{ts,tsx}'];
 const NODE_FILES = ['plugins/**/*.js', 'metro/**/*.js', 'jest/**/*.js', 'targets/**/*.js', '*.config.js', '*.cjs', '.prettierrc.js', 'jest.setup.js'];
 const JEST_FILES = ['jest.setup.js', 'jest/**/*.js', ...TESTS];
 
@@ -159,11 +158,8 @@ const PRODUCTION_SOURCE_OVERRIDES: OxlintOverride[] = [
     excludeFiles: [...TESTS, ...TEST_SUPPORT, ...THE_MODULES_THAT_NAME_COLORS],
     rules: { [colors.NO_COLOR_LITERAL_RULE]: 'error' },
   },
-  {
-    files: APP_LAYERS_BELOW_THE_UI,
-    excludeFiles: TESTS,
-    rules: { [layers.LIB_BELOW_UI_RULE]: 'error' },
-  },
+  { files: TYPED_SOURCES, excludeFiles: TESTS, rules: { [layers.LAYER_ORDER_RULE]: 'error' } },
+  { files: CONVEX_SOURCE, excludeFiles: ['convex/_generated/**'], rules: { 'import/no-cycle': ['error', { ignoreTypes: true }] } },
   {
     files: CONVEX_SOURCE,
     excludeFiles: ['convex/_generated/**'],

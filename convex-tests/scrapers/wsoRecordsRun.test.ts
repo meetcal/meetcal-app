@@ -1,7 +1,7 @@
-import { recordClass } from '../../convex/scrapers/parse/recordClass';
+import { syncWsoSources, type WsoSource } from '../../convex/scrapers/lib/regionalRecords';
+import { recordClass } from '../../convex/scrapers/lib/recordClass';
 import { describeFailure } from '../../convex/lib/cronAlerts';
 import { NOT_REACHED, OUT_OF_TIME, runBudget } from '../../convex/scrapers/lib/budget';
-import { syncWsoSources, type WsoSource } from '../../convex/scrapers/wsoRecords';
 
 const record = (wso: string) =>
   recordClass({ wso, ageCategory: 'Senior', gender: 'Men', weightClass: '94kg' }, { snatch: { value: 100 }, cj: { value: 120 }, total: { value: 220 } });

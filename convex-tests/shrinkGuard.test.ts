@@ -4,7 +4,7 @@ import { targetExpired } from '../convex/scrapers/entries';
 import { MAX_UNREADABLE_SHARE, run as sport80Run, tooManyUnreadable } from '../convex/scrapers/sport80';
 import { joinPages, tableComplete } from '../convex/scrapers/lib/sport80Api';
 import { recordLift } from '../convex/scrapers/parse/holder';
-import { handlerOf } from './fakeDb';
+import { handlerOf } from './support/fakeDb';
 import { itemAt } from '../convex/lib/json';
 
 describe('shrink guard', () => {

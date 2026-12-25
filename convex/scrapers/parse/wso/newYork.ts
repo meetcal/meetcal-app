@@ -1,6 +1,6 @@
-import { recordHolder, recordLift, type RecordHolder } from '../holder';
-import { liftNamed, recordClass, setLift } from '../recordClass';
-import { plusLast, type WsoRecord } from './common';
+import { liftNamed, recordClass, setLift, type RecordHolder, type WsoRecord } from '../../lib/recordClass';
+import { recordHolder, recordLift } from '../holder';
+import { plusLast } from './common';
 
 export function newYorkPdfUrls(html: string): string[] {
   let start = html.indexOf('id="current-records"');

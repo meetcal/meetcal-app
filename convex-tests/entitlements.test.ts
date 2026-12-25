@@ -18,7 +18,7 @@ import {
   webhookUserIds,
 } from '../convex/entitlements';
 import { isLive } from '../convex/apiTokens';
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { itemAt } from '../convex/lib/json';
 
 const NOW = Date.UTC(2026, 9, 13, 12);

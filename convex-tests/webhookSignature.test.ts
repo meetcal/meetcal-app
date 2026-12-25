@@ -1,3 +1,4 @@
+import { handlerOf } from './support/fakeDb';
 import { verifyWebhook, webhookSignature, WEBHOOK_TOLERANCE_S } from '../convex/lib/webhookSignature';
 
 const SECRET = `whsec_${Buffer.from('a test secret of some length').toString('base64')}`;
@@ -36,7 +37,7 @@ describe('Clerk webhook endpoint (#250)', () => {
   const { clerkWebhook } = jest.requireActual('../convex/http') as typeof import('../convex/http');
   const call = async (request: Request) => {
     const runMutation = jest.fn().mockResolvedValue({});
-    const handler = (clerkWebhook as unknown as { _handler: (ctx: unknown, request: Request) => Promise<Response> })._handler;
+    const handler = handlerOf<Request, Response>(clerkWebhook);
     return { response: await handler({ runMutation }, request), runMutation };
   };
   const post = async (payload: string, secret = SECRET) => {

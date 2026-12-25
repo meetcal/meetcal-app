@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { worker } from '../convex/mcpAccess';
 import { attempting, runHandler } from '../convex/lib/effects';
 import * as protocol from '../convex/lib/mcp';

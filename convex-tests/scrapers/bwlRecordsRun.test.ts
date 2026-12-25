@@ -4,7 +4,7 @@ import { masters, run } from '../../convex/scrapers/bwlRecords';
 import { HttpStatusError } from '../../convex/scrapers/lib/http';
 import { BWL_MASTERS_URL, MASTERS_GROUPS } from '../../convex/scrapers/parse/bwlMasters';
 import { describeFailure } from '../../convex/lib/cronAlerts';
-import { handlerOf } from '../fakeDb';
+import { handlerOf } from '../support/fakeDb';
 
 const mockPayload = jest.fn<Promise<unknown>, []>();
 jest.mock('../../convex/scrapers/lib/http', () => ({
