@@ -90,6 +90,15 @@ describe("nationalRankingsResource", () => {
     await expect(AsyncStorage.getItem(OFFLINE_CACHE_KEYS.nationalRankings)).resolves.toBe(before);
   });
 
+  it("keeps the saved rankings when an answer comes without ranks", async () => {
+    mockGetJson.mockResolvedValueOnce([{ name: "Athlete A", total: 250, rank: 1 }]);
+    const saved = await nationalRankingsResource.revalidate("Open Men's 89kg");
+    mockGetJson.mockResolvedValue([{ name: "Athlete A", total: 250 }]);
+
+    await expect(nationalRankingsResource.revalidate("Open Men's 89kg")).rejects.toThrow("missing fields: rank");
+    await expect(nationalRankingsResource.loadCached("Open Men's 89kg")).resolves.toMatchObject({ data: saved.data });
+  });
+
   it(`keeps only the ${MAX_CACHED_RANKING_CLASSES} most recently viewed classes`, async () => {
     mockGetJson.mockResolvedValue([{ name: "Athlete A", total: 250, rank: 1 }]);
     for (let i = 0; i <= MAX_CACHED_RANKING_CLASSES; i += 1) {

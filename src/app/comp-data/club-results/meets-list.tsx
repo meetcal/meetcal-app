@@ -134,7 +134,7 @@ function ClubMeetsListScreenContent() {
       return (
         <View style={styles.centerContainer}>
           <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {`No meets match "${meetQuery}"`}
+            {`No Meets Match "${meetQuery}"`}
           </ThemedText>
           <ThemedText
             style={[styles.emptyText, { color: colors.secondaryText }]}
@@ -149,7 +149,7 @@ function ClubMeetsListScreenContent() {
       return (
         <View style={styles.centerContainer}>
           <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {`No meets found for ${club}`}
+            {`No Meets Found for ${club}`}
           </ThemedText>
         </View>
       );

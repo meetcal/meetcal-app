@@ -164,7 +164,7 @@ describe('conditional reads for reference data', () => {
       const key = [call.args.ageCategory ?? '', call.args.gender ?? '', call.args.wso ?? ''].join('|');
       const tag = `"${key}"`;
       if (call.args.ifNoneMatch === tag) return { etag: tag };
-      return taggedAnswer([{ name: key, total: 1, weight_class: '71kg', snatch: 1, cj: 1 }], tag);
+      return taggedAnswer([{ name: key, rank: 1, total: 1, weight_class: '71kg', snatch: 1, cj: 1 }], tag);
     });
 
     for (let pass = 0; pass < 2; pass += 1) {

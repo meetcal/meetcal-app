@@ -1,4 +1,4 @@
-import { nullableNumber, nullableString, validateRows, validateStringList } from '@/lib/api/api-validators';
+import { assertHasFields, nullableNumber, nullableString, validateRows, validateStringList } from '@/lib/api/api-validators';
 import { copiedList, freshValue, getRevalidated, revalidateTagged, type TaggedAnswer } from '@/lib/api/revalidated-reads';
 
 export type ApiRecordRow = {
@@ -111,10 +111,11 @@ function validateApiIntlRankings(json: unknown): readonly Readonly<ApiIntlRankin
 function validateApiNationalRankings(
   json: unknown,
 ): readonly Readonly<ApiNationalRankingRow>[] {
-  return validateRows(json, '/data/nat-rankings', (row) => ({
+  const label = '/data/nat-rankings';
+  return validateRows(json, label, (row) => ({
     name: nullableString(row.name),
     total: nullableNumber(row.total),
-    rank: nullableNumber(row.rank),
+    rank: nullableNumber(assertHasFields(row, label, ['rank']).rank),
   }));
 }
 
