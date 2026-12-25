@@ -3,7 +3,7 @@ import type { Schedule } from '@/types/schedule';
 import type { LiftResult, AthleteMeetResult } from '@/data/types/athletes';
 import { devLog } from '@/lib/logger';
 import { isSchedule, scheduleShapeProblem } from '@/lib/schedule-shape';
-import { normalizeLiftResults, normalizeAthleteName } from '@/lib/athletes';
+import { normalizeLiftResults } from '@/lib/athletes';
 import { emptyMeetEntry, getStore, meetDataWrites, updateStore } from './offline-store-index';
 import { ATHLETES_KEY_PREFIX, LIFTING_RESULTS_KEY_PREFIX, SCHEDULE_KEY_PREFIX } from './offline-storage-keys';
 import { saveSessionAthleteCaches } from './session-roster-cache';
@@ -129,26 +129,11 @@ export async function saveMeetAthletes(meetId: string, athletes: LiftResult[], t
         devLog('Roster answered with no athletes; keeping the stored roster', { meetId });
         return false;
       }
-      const athleteKey = (athlete: LiftResult) =>
-        athlete.memberId || normalizeAthleteName(athlete.name);
-      const existingByKey = new Map(
-        existingAthletes.map((athlete) => [athleteKey(athlete), athlete]),
-      );
-      const mergedAthletes = athletes.map((athlete) => {
-        if (athlete.session) return athlete;
-        const existing = existingByKey.get(athleteKey(athlete));
-        return existing?.session
-          ? {
-              ...athlete,
-              session: existing.session,
-            }
-          : athlete;
-      });
-      const mergedPayload = JSON.stringify(mergedAthletes);
-      const payloadUnchanged = mergedPayload === existingPayload;
+      const payload = JSON.stringify(athletes);
+      const payloadUnchanged = payload === existingPayload;
       if (!payloadUnchanged) {
-        await AsyncStorage.setItem(athletesKey, mergedPayload);
-        await saveSessionAthleteCaches(meetId, mergedAthletes);
+        await AsyncStorage.setItem(athletesKey, payload);
+        await saveSessionAthleteCaches(meetId, athletes);
       }
 
       try {
