@@ -3,12 +3,14 @@ import { readUnknown } from "@/lib/database/cached-shapes";
 import {
   BROWSE_CACHE_KEYS,
   clearBrowseCaches,
+  clearOfflineCache,
   getOfflineCache,
   getOfflineCacheSyncedAt,
   OFFLINE_CACHE_KEYS,
   readBoundedCacheEntry,
   readBoundedCacheKeys,
   removeBoundedCacheEntry,
+  setOfflineCache,
   writeBoundedCacheEntry,
 } from "@/lib/database/offline-cache";
 import { deferred } from "@/test-support/async";
@@ -34,6 +36,22 @@ describe("offline cache", () => {
     await expect(getOfflineCacheSyncedAt("k")).rejects.toThrow("disk");
     storeItem("k", "{damaged");
     await expect(getOfflineCacheSyncedAt("k")).resolves.toBeNull();
+  });
+
+  it("gives a refused write's caller the error storage threw", async () => {
+    const full = new Error("SQLITE_FULL");
+    jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(full);
+    await expect(setOfflineCache("k", [1]).catch((error: unknown) => error)).resolves.toBe(full);
+  });
+
+  it("logs the error storage threw when a read or a clear fails, and goes on", async () => {
+    const broken = new Error("disk");
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(broken);
+    await expect(getOfflineCache("k", readUnknown)).resolves.toBeNull();
+    expect(console.error).toHaveBeenLastCalledWith("Error reading offline cache:", broken);
+    jest.mocked(AsyncStorage.removeItem).mockRejectedValueOnce(broken);
+    await expect(clearOfflineCache("k")).resolves.toBeUndefined();
+    expect(console.error).toHaveBeenLastCalledWith("Error clearing offline cache:", broken);
   });
 });
 
@@ -152,6 +170,17 @@ describe("bounded browse caches", () => {
 
     await expect(readBoundedCacheEntry(KEY, "a", readUnknown)).resolves.toMatchObject({ data: "A" });
     await expect(readBoundedCacheEntry(KEY, "b", readUnknown)).resolves.toMatchObject({ data: "B" });
+  });
+
+  it("a refused write fails its own caller only, and the next write goes ahead", async () => {
+    const full = new Error("SQLITE_FULL");
+    jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(full);
+    const refused = writeBoundedCacheEntry(KEY, "a", "A", 5).catch((error: unknown) => error);
+    const next = writeBoundedCacheEntry(KEY, "b", "B", 5);
+
+    await expect(refused).resolves.toBe(full);
+    await expect(next).resolves.toMatchObject({ data: "B" });
+    await expect(readBoundedCacheKeys(KEY)).resolves.toEqual(["b"]);
   });
 
   it("a write in progress when a clear starts does not write the cleared entries back", async () => {
