@@ -122,6 +122,13 @@ describe('deleting a meet', () => {
     expect(store.rows('entry_targets')).toEqual([target]);
   });
 
+  it('matches a target whose URL is no entries page by its label, so it never blocks another deletion', async () => {
+    const unreadable = (label: string) => ({ label, url: `https://example.com/${label}` });
+    const store = fakeMutationCtx({ meets: [meetRow(MEET, EVENT)], entry_targets: [unreadable(MEET), unreadable(SIBLING)] });
+    expect((await run(store.ctx, { meets: MEET, dryRun: false })).deleted.entry_targets).toBe(1);
+    expect(store.rows('entry_targets')).toEqual([unreadable(SIBLING)]);
+  });
+
   it("keeps the link from another meet to results under the deleted meet's title", async () => {
     const link = { meet: 'Nationals', title: MEET };
     const store = fakeMutationCtx({ meets: [meetRow(MEET)], meet_result_titles: [link] });
