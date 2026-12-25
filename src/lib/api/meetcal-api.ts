@@ -52,11 +52,20 @@ function methodLabel(call: ApiCall): string {
   return call.kind === 'mutation' || call.kind === 'action' ? 'POST' : 'GET';
 }
 
+const errorMessage = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+
 class RequestDropped extends Data.TaggedError('RequestDropped')<{ message: string; cause: unknown }> {}
 
 type ApiFailure = MeetCalApiError | MeetCalApiTimeoutError | RequestDropped;
 
-const requestDropped = (cause: unknown) => new RequestDropped({ message: cause instanceof Error ? cause.message : String(cause), cause });
+class AnswerUnreadable extends Data.TaggedError('AnswerUnreadable')<{ message: string; cause: unknown }> {}
+
+export type ReadFailure = ApiFailure | AnswerUnreadable;
+
+export const reading = <A>(read: () => A): Effect.Effect<A, AnswerUnreadable> =>
+  Effect.try({ try: read, catch: (cause) => new AnswerUnreadable({ message: errorMessage(cause), cause }) });
+
+const requestDropped = (cause: unknown) => new RequestDropped({ message: errorMessage(cause), cause });
 
 const connectionFailure = () => requestDropped(new TypeError('Network request failed'));
 
@@ -79,7 +88,7 @@ const passAfterWaiting = (call: ApiCall) =>
     Effect.andThen(accessPass({ retry: true }).pipe(Effect.mapError(({ entitled }) => (entitled ? connectionFailure() : accessPassRequired(call))))),
   );
 
-const requested = Effect.fnUntraced(function* (call: ApiCall, timeoutMs: number) {
+export const requested = Effect.fnUntraced(function* (call: ApiCall, timeoutMs: number = REQUEST_INACTIVITY_TIMEOUT_MS) {
   if (call.kind !== 'query' || call.token || !isPremiumCall(call.fn, call.args)) return yield* sentWithPolicy(call, timeoutMs);
   const sample = e2eAnswer(call.fn);
   if (sample) return sample;
@@ -98,8 +107,11 @@ const requested = Effect.fnUntraced(function* (call: ApiCall, timeoutMs: number)
   );
 });
 
-export function request(call: ApiCall, timeoutMs: number = REQUEST_INACTIVITY_TIMEOUT_MS): Promise<unknown> {
-  return Effect.runPromise(requested(call, timeoutMs).pipe(Effect.mapError((failure) => (failure instanceof RequestDropped ? failure.cause : failure))));
+export const promised = <A>(read: Effect.Effect<A, ReadFailure>): Promise<A> =>
+  Effect.runPromise(read.pipe(Effect.mapError((failure) => (failure instanceof RequestDropped || failure instanceof AnswerUnreadable ? failure.cause : failure))));
+
+export function request(call: ApiCall, timeoutMs?: number): Promise<unknown> {
+  return promised(requested(call, timeoutMs));
 }
 
 function readFailureFacts(failure: ApiFailure): ReadFailureFacts {
