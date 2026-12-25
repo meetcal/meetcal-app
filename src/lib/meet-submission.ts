@@ -215,27 +215,58 @@ const DEFAULT_DEPS: MeetSubmissionDeps = {
   submit: submitMeet,
 };
 
+const REFUSAL_STATUSES = [400, 413, 429];
+
+export interface MeetSubmissionTries {
+  unsentUploads: Map<string, string>;
+  lastSent: { form: CheckedMeetSubmissionForm; files: MeetSubmissionBody['files'] } | null;
+}
+
+export function noMeetSubmissionTries(): MeetSubmissionTries {
+  return { unsentUploads: new Map(), lastSent: null };
+}
+
+function isSameMeetSubmission(a: CheckedMeetSubmissionForm, b: CheckedMeetSubmissionForm): boolean {
+  const uris = new Set(a.files.map((file) => file.uri));
+  return (
+    a.meetName === b.meetName &&
+    a.startDate === b.startDate &&
+    a.endDate === b.endDate &&
+    a.files.length === b.files.length &&
+    b.files.every((file) => uris.has(file.uri))
+  );
+}
+
+async function uploadMeetSubmissionFiles(
+  token: string,
+  picked: PickedFile[],
+  unsentUploads: Map<string, string>,
+  onProgress: (file: number, total: number) => void,
+  deps: MeetSubmissionDeps,
+): Promise<MeetSubmissionBody['files']> {
+  const files: MeetSubmissionBody['files'] = [];
+  for (const [index, file] of picked.entries()) {
+    onProgress(index + 1, picked.length);
+    let storageId = unsentUploads.get(file.uri);
+    if (storageId === undefined) {
+      storageId = await deps.uploadFile(await deps.generateUploadUrl(token), file);
+      unsentUploads.set(file.uri, storageId);
+    }
+    files.push({ storageId, name: file.name });
+  }
+  return files;
+}
+
 export async function sendMeetSubmission(
   token: string,
   form: CheckedMeetSubmissionForm,
   contactEmail: string | null,
-  uploaded: Map<string, string>,
+  tries: MeetSubmissionTries,
   onProgress: (file: number, total: number) => void = () => {},
   deps: MeetSubmissionDeps = DEFAULT_DEPS,
 ): Promise<void> {
-  const files: MeetSubmissionBody['files'] = [];
-  let reused = false;
-  for (const [index, file] of form.files.entries()) {
-    onProgress(index + 1, form.files.length);
-    let storageId = uploaded.get(file.uri);
-    if (storageId === undefined) {
-      storageId = await deps.uploadFile(await deps.generateUploadUrl(token), file);
-      uploaded.set(file.uri, storageId);
-    } else {
-      reused = true;
-    }
-    files.push({ storageId, name: file.name });
-  }
+  const unchangedSince = tries.lastSent !== null && isSameMeetSubmission(tries.lastSent.form, form) ? tries.lastSent : null;
+  const files = unchangedSince?.files ?? (await uploadMeetSubmissionFiles(token, form.files, tries.unsentUploads, onProgress, deps));
   try {
     await deps.submit(token, {
       meetName: form.meetName,
@@ -245,9 +276,16 @@ export async function sendMeetSubmission(
       files,
     });
   } catch (error) {
-    const alreadySent = reused && error instanceof MeetCalApiError && error.status === 400 && isAlreadySubmittedRefusal(error.body);
-    if (!alreadySent) throw error;
+    const refused = error instanceof MeetCalApiError && REFUSAL_STATUSES.includes(error.status);
+    const filesAlreadySubmitted = refused && isAlreadySubmittedRefusal(error.body);
+    if (!refused || filesAlreadySubmitted) {
+      tries.lastSent = { form, files };
+      tries.unsentUploads.clear();
+    }
+    if (!filesAlreadySubmitted || unchangedSince === null) throw error;
   }
+  tries.lastSent = null;
+  tries.unsentUploads.clear();
 }
 
 export function meetSubmissionErrorMessage(error: unknown): string {
