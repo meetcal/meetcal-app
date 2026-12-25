@@ -4,17 +4,13 @@ import { splashGate } from "@/lib/startup-splash";
 import { useEffect } from "react";
 import {
   ActivityIndicator,
-  Platform,
-  Pressable,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
-import { BlackAlpha, Palette } from "@/constants/Palette";
-import { AppModal } from "@/components/ui/AppModal";
-
-const BACKDROP_PADDING = 24;
+import { Palette } from "@/constants/Palette";
+import { ModalCard } from "@/components/ui/ModalCard";
 
 export function UpdateNotification() {
   const {
@@ -36,116 +32,82 @@ export function UpdateNotification() {
     return null;
   }
 
+  const closeUnlessDownloading = () => {
+    if (!isDownloading) dismissUpdate();
+  };
+
   return (
-    <AppModal
+    <ModalCard
+      testID="update-notification"
       visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={() => { if (!isDownloading) dismissUpdate(); }}
-      statusBarTranslucent
-      {...(Platform.OS === "ios" && { presentationStyle: "overFullScreen" })}
+      onClose={closeUnlessDownloading}
+      closeOnBackdrop={!isDownloading}
     >
-      {(screenInsets) => (
-        <Pressable
-          testID="update-notification-backdrop"
-          style={[
-            styles.backdrop,
-            {
-              paddingLeft: BACKDROP_PADDING + screenInsets.paddingLeft,
-              paddingRight: BACKDROP_PADDING + screenInsets.paddingRight,
-            },
-          ]}
-          onPress={() => { if (!isDownloading) dismissUpdate(); }}
-        >
-          <Pressable
-            style={[styles.modalCard, { backgroundColor: colors.card }]}
-            onPress={(e) => e.stopPropagation()}
+      {error ? (
+        <View style={styles.content}>
+          <Text style={[styles.title, { color: colors.danger }]}>
+            Update Error
+          </Text>
+          <Text style={[styles.message, { color: colors.text }]}>
+            {error}
+          </Text>
+          <TouchableOpacity
+            style={[styles.button, styles.dismissButton]}
+            onPress={dismissUpdate}
           >
-            {error ? (
-              <View style={styles.content}>
-                <Text style={[styles.title, { color: colors.danger }]}>
-                  Update Error
-                </Text>
-                <Text style={[styles.message, { color: colors.text }]}>
-                  {error}
-                </Text>
-                <TouchableOpacity
-                  style={[styles.button, styles.dismissButton]}
-                  onPress={dismissUpdate}
-                >
-                  <Text style={styles.dismissButtonText}>Dismiss</Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={styles.content}>
-                <Text style={[styles.title, { color: colors.success }]}>
-                  Update Available
-                </Text>
-                <Text style={[styles.message, { color: colors.text }]}>
-                  A new version of the app is available. Update now for the latest
-                  features and improvements.
-                </Text>
+            <Text style={styles.dismissButtonText}>Dismiss</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <View style={styles.content}>
+          <Text style={[styles.title, { color: colors.success }]}>
+            Update Available
+          </Text>
+          <Text style={[styles.message, { color: colors.text }]}>
+            A new version of the app is available. Update now for the latest
+            features and improvements.
+          </Text>
 
-                <View style={styles.buttonContainer}>
-                  <TouchableOpacity
-                    style={[styles.button, styles.laterButton]}
-                    onPress={dismissUpdate}
-                    disabled={isDownloading}
-                  >
-                    <Text
-                      style={[styles.laterButtonText, { color: colors.link }]}
-                    >
-                      Later
-                    </Text>
-                  </TouchableOpacity>
+          <View style={styles.buttonContainer}>
+            <TouchableOpacity
+              style={[styles.button, styles.laterButton]}
+              onPress={dismissUpdate}
+              disabled={isDownloading}
+            >
+              <Text
+                style={[styles.laterButtonText, { color: colors.link }]}
+              >
+                Later
+              </Text>
+            </TouchableOpacity>
 
-                  <TouchableOpacity
-                    style={[
-                      styles.button,
-                      styles.updateButton,
-                      { backgroundColor: colors.link },
-                      isDownloading && styles.disabledButton,
-                    ]}
-                    onPress={downloadAndRestart}
-                    disabled={isDownloading}
-                  >
-                    {isDownloading ? (
-                      <View style={styles.loadingContainer}>
-                        <ActivityIndicator color={Palette.white} size="small" />
-                        <Text style={styles.updateButtonText}>Updating...</Text>
-                      </View>
-                    ) : (
-                      <Text style={styles.updateButtonText}>Update Now</Text>
-                    )}
-                  </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.button,
+                styles.updateButton,
+                { backgroundColor: colors.link },
+                isDownloading && styles.disabledButton,
+              ]}
+              onPress={downloadAndRestart}
+              disabled={isDownloading}
+            >
+              {isDownloading ? (
+                <View style={styles.loadingContainer}>
+                  <ActivityIndicator color={Palette.white} size="small" />
+                  <Text style={styles.updateButtonText}>Updating...</Text>
                 </View>
-              </View>
-            )}
-          </Pressable>
-        </Pressable>
+              ) : (
+                <Text style={styles.updateButtonText}>Update Now</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
       )}
-    </AppModal>
+    </ModalCard>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: BlackAlpha[50],
-    justifyContent: "center",
-    alignItems: "center",
-    paddingVertical: BACKDROP_PADDING,
-  },
-  modalCard: {
-    width: "100%",
-    maxWidth: 340,
-    borderRadius: 12,
-    shadowColor: Palette.shadow,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 5,
-  },
   content: {
     padding: 16,
   },

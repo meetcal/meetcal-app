@@ -3,7 +3,7 @@ const { relative } = require('node:path');
 const ONE_OWNER_RULE = 'meetcal-owners/one-owner';
 
 const RENDER_APP_MODAL =
-  'Render AppModal from @/components/ui/AppModal: it hands its content the iPhone Duo side band to clear (useScreenHorizontalInsets).';
+  'Render ModalCard from @/components/ui/ModalCard, or AppModal for a menu, sheet or full-screen view: it hands its content the iPhone Duo side band to clear (useScreenHorizontalInsets).';
 
 const TEST_SUPPORT = 'convex-tests/support/';
 const NETINFO_CONFIGURATION_AND_CONNECTION_TYPE = ['src/app/_layout.tsx', 'src/lib/device-facts.ts'];
@@ -33,6 +33,21 @@ const OWNED_NAMES = [
     in: 'src/',
     owners: ['src/components/ui/AppModal.tsx'],
     instead: RENDER_APP_MODAL,
+  },
+  {
+    kind: 'import',
+    names: ['AppModal'],
+    in: 'src/',
+    owners: [
+      'src/components/ui/ModalCard.tsx',
+      'src/components/ui/filters/FilterSheet.tsx',
+      'src/components/ui/filters/FilterSheet.ios.tsx',
+      'src/components/ui/filters/FilterPillBar.tsx',
+      'src/components/schedule-details/sessionSort/SessionSortControl.tsx',
+      'src/components/share/PreviewModalShell.tsx',
+      'src/components/profile/ClerkAccountModal.tsx',
+    ],
+    instead: 'Render ModalCard from @/components/ui/ModalCard for a card or a bottom sheet: it caps the width, clears the iPhone Duo side band and closes from the backdrop. A new menu, sheet or full-screen view adds its file here.',
   },
   {
     kind: 'import',

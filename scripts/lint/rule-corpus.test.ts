@@ -48,19 +48,25 @@ const CORPUS: CorpusEntry[] = [
     rule: 'meetcal-owners/one-owner',
     file: 'src/components/corpus/sheet.tsx',
     violation: 'import { Modal } from "react-native";\nexport { Modal };\n',
-    clean: 'import { AppModal } from "@/components/ui/AppModal";\nimport { View } from "react-native";\nexport { AppModal, View };\n',
+    clean: 'import { ModalCard } from "@/components/ui/ModalCard";\nimport { View } from "react-native";\nexport { ModalCard, View };\n',
   },
   {
     rule: 'meetcal-owners/one-owner',
     file: 'src/components/corpus/defaultSheet.tsx',
     violation: 'import ReactNative from "react-native";\nexport const Sheet = ReactNative.Modal;\n',
-    clean: 'import { AppModal } from "@/components/ui/AppModal";\nimport { View } from "react-native";\nexport { AppModal, View };\n',
+    clean: 'import { ModalCard } from "@/components/ui/ModalCard";\nimport { View } from "react-native";\nexport { ModalCard, View };\n',
   },
   {
     rule: 'meetcal-owners/one-owner',
     file: 'src/components/corpus/deepSheet.tsx',
     violation: 'import Modal from "react-native/Libraries/Modal/Modal";\nexport { Modal };\n',
-    clean: 'import { AppModal } from "@/components/ui/AppModal";\nimport { View } from "react-native";\nexport { AppModal, View };\n',
+    clean: 'import { ModalCard } from "@/components/ui/ModalCard";\nimport { View } from "react-native";\nexport { ModalCard, View };\n',
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
+    file: 'src/components/corpus/handBuiltCard.tsx',
+    violation: 'import { AppModal } from "@/components/ui/AppModal";\nexport { AppModal };\n',
+    clean: 'import { ModalCard } from "@/components/ui/ModalCard";\nexport { ModalCard };\n',
   },
   {
     rule: 'meetcal-owners/one-owner',
