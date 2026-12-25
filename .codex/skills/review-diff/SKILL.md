@@ -23,7 +23,7 @@ You review one change and report; you do not fix, commit, push, merge or spawn s
 
 ## Trace Every Change
 
-The bugs reviews miss sit in paths the author never ran. Go through the diff hunk by hunk and answer each question that applies, by reading the code it leads to. An answer you cannot give from the code is a test to run. "It is unlikely" is not an answer: when an input the code accepts can lose, hide or corrupt data, that is a finding, with a low severity if it is rare.
+The bugs reviews miss sit in paths the author never ran. Go through the diff hunk by hunk and answer each question that applies, by reading the code it leads to. Start with `bun run verify:questions`, which prints the lines of the diff that hold the most common of these, each with its question; each line it prints gets a row in the trace. An answer you cannot give from the code is a test to run. "It is unlikely" is not an answer: when an input the code accepts can lose, hide or corrupt data, that is a finding, with a low severity if it is rare.
 
 | The diff adds or changes | Ask |
 | --- | --- |
