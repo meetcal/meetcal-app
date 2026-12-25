@@ -1,8 +1,12 @@
 import type { ActionCtx } from '../../convex/_generated/server';
 import { describeFailure } from '../../convex/lib/cronAlerts';
-import { storeFederationStandards } from '../../convex/scrapers/lib/federationStandards';
-import { syncRecordType } from '../../convex/scrapers/lib/recordSync';
+import * as federationStandards from '../../convex/scrapers/lib/federationStandards';
+import * as recordSync from '../../convex/scrapers/lib/recordSync';
+import { runScraper } from '../../convex/scrapers/lib/sourceError';
 import { recordClass } from '../../convex/scrapers/parse/recordClass';
+
+const syncRecordType = (...args: Parameters<typeof recordSync.syncRecordType>) => runScraper(recordSync.syncRecordType(...args));
+const storeFederationStandards = (...args: Parameters<typeof federationStandards.storeFederationStandards>) => runScraper(federationStandards.storeFederationStandards(...args));
 
 const seniorMen = { ageCategory: 'Senior', gender: 'Men' };
 const records = [recordClass({ ...seniorMen, weightClass: '60kg' }, { snatch: { value: 120 }, cj: { value: 150 }, total: { value: 270 } })];
