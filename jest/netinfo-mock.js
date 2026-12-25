@@ -9,4 +9,6 @@ mock.addEventListener.mockImplementation((listener) => {
   };
 });
 
+mock.configure.mockImplementation(() => listeners.clear());
+
 module.exports = { ...mock, __listeners: listeners };

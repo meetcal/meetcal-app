@@ -11,6 +11,7 @@ export const MAX_MEET_SUBMISSION_FILES = 10;
 export const MAX_MEET_SUBMISSION_FILE_BYTES = 20 * 1024 * 1024;
 export const MAX_MEET_SUBMISSIONS_PER_DAY = 5;
 export const FILE_ALREADY_SUBMITTED_CODE = 'already_submitted';
+export const FILE_NOT_UPLOADED_CODE = 'not_uploaded';
 export const MAX_MEET_SUBMISSION_NAME_LEN = 200;
 export const MAX_MEET_SUBMISSION_FILE_NAME_LEN = 200;
 export const MEET_SUBMISSION_FILE_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'heic', 'heif', 'webp', 'xlsx', 'xls', 'csv', 'doc', 'docx'] as const;
@@ -266,6 +267,7 @@ export async function sendMeetSubmission(
   deps: MeetSubmissionDeps = DEFAULT_DEPS,
 ): Promise<void> {
   const unchangedSince = tries.lastSent !== null && isSameMeetSubmission(tries.lastSent.form, form) ? tries.lastSent : null;
+  const reusesUploads = unchangedSince !== null || form.files.some((file) => tries.unsentUploads.has(file.uri));
   const files = unchangedSince?.files ?? (await uploadMeetSubmissionFiles(token, form.files, tries.unsentUploads, onProgress, deps));
   try {
     await deps.submit(token, {
@@ -277,6 +279,12 @@ export async function sendMeetSubmission(
     });
   } catch (error) {
     const refused = error instanceof MeetCalApiError && REFUSAL_STATUSES.includes(error.status);
+    if (refused && serverErrorData(error.body)?.code === FILE_NOT_UPLOADED_CODE) {
+      tries.unsentUploads.clear();
+      if (unchangedSince !== null) tries.lastSent = null;
+      if (!reusesUploads) throw error;
+      return sendMeetSubmission(token, form, contactEmail, tries, onProgress, deps);
+    }
     const filesAlreadySubmitted = refused && isAlreadySubmittedRefusal(error.body);
     if (!refused || filesAlreadySubmitted) {
       tries.lastSent = { form, files };

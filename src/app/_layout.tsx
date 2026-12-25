@@ -3,7 +3,6 @@ import { currentNetworkType, deviceFacts } from "@/lib/device-facts";
 import { setScreenTimingSender } from "@/lib/screen-timing";
 import { ClerkProvider, useUser } from "@clerk/expo";
 import { tokenCache } from "@clerk/expo/token-cache";
-import { configure as configureNetInfo } from "@react-native-community/netinfo";
 import {
   DarkTheme,
   DefaultTheme,
@@ -177,16 +176,7 @@ setScreenTimingSender((event, properties) => {
 
 if (isMaestroE2E()) LogBox.ignoreAllLogs();
 
-const REACHABILITY_TIMEOUT_MS = 3000;
-
 const PUSH_PERMISSION_PROMPT_DELAY_MS = 8000;
-
-configureNetInfo({
-  reachabilityUrl: "https://clients3.google.com/generate_204",
-  reachabilityRequestTimeout: REACHABILITY_TIMEOUT_MS,
-  reachabilityShortTimeout: REACHABILITY_TIMEOUT_MS,
-  useNativeReachability: true,
-});
 
 const ONESIGNAL_APP_ID =
   process.env.EXPO_PUBLIC_ONESIGNAL_APP_ID ??

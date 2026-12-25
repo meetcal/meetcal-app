@@ -1,4 +1,5 @@
 type NetInfoMock = {
+  configure: jest.Mock;
   fetch: jest.Mock;
   __listeners: Set<(state: State) => void>;
 };
@@ -108,6 +109,23 @@ describe("isNetworkAvailable", () => {
     nowSpy.mockReturnValue(5000);
     NetInfo.fetch.mockRejectedValue(new Error("boom"));
     await expect(networkUtils.isNetworkAvailable()).resolves.toBe(false);
+  });
+});
+
+describe("a connection that changes", () => {
+  it("is known at once, without waiting for the last check to go stale (#936)", async () => {
+    NetInfo.fetch.mockResolvedValue(OFFLINE);
+    await expect(networkUtils.isNetworkAvailable()).resolves.toBe(false);
+    report(ONLINE);
+    await expect(networkUtils.isNetworkAvailable()).resolves.toBe(true);
+    report(OFFLINE);
+    await expect(networkUtils.isNetworkAvailable()).resolves.toBe(false);
+    expect(NetInfo.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("is reported to listeners because NetInfo is configured before the first one is added", () => {
+    expect(NetInfo.configure).toHaveBeenCalledTimes(1);
+    expect(NetInfo.__listeners.size).toBe(1);
   });
 });
 

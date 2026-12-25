@@ -11,6 +11,7 @@ import {
   MAX_MEET_SUBMISSION_FILES,
   MAX_MEET_SUBMISSION_NAME_LEN,
   FILE_ALREADY_SUBMITTED_CODE,
+  FILE_NOT_UPLOADED_CODE,
   MAX_MEET_SUBMISSIONS_PER_DAY,
   MEET_SUBMISSION_FILE_EXTENSIONS,
   meetSubmissionErrorMessage,
@@ -50,6 +51,7 @@ describe('meet submission limits', () => {
     expect(MAX_MEET_SUBMISSION_FILE_BYTES).toBe(server.MAX_MEET_SUBMISSION_FILE_BYTES);
     expect(MAX_MEET_SUBMISSIONS_PER_DAY).toBe(server.MAX_MEET_SUBMISSIONS_PER_DAY);
     expect(FILE_ALREADY_SUBMITTED_CODE).toBe(server.FILE_ALREADY_SUBMITTED_CODE);
+    expect(FILE_NOT_UPLOADED_CODE).toBe(server.FILE_NOT_UPLOADED_CODE);
     expect(MAX_MEET_SUBMISSION_NAME_LEN).toBe(server.MAX_MEET_SUBMISSION_NAME_LEN);
     expect(MAX_MEET_SUBMISSION_FILE_NAME_LEN).toBe(server.MAX_MEET_SUBMISSION_FILE_NAME_LEN);
     expect(MEET_SUBMISSION_FILE_EXTENSIONS).toEqual(server.MEET_SUBMISSION_FILE_EXTENSIONS);
@@ -342,6 +344,43 @@ describe('sendMeetSubmission', () => {
     await sendMeetSubmission('token', { ...form([...twoFiles.files, pdf('c.pdf')]), startDate: '2027-04-10' }, null, tries, undefined, deps);
     expect(events).toEqual(['url', 'upload c.pdf', 'submit']);
     expect(tries).toEqual(noMeetSubmissionTries());
+  });
+
+  const filesGone = new MeetCalApiError('failed', 400, JSON.stringify(apiError(400, 'file not uploaded: a.pdf', { code: server.FILE_NOT_UPLOADED_CODE }).data));
+
+  it.each([
+    ['refused', new MeetCalApiError('failed', 429, JSON.stringify({ status: 429, error: 'refused' }))],
+    ['whose answer was lost', new TypeError('Network request failed')],
+  ])('uploads again and sends a meet %s once the server deleted its files (#928)', async (_how, failure) => {
+    const { events, deps } = fakeDeps();
+    const tries = noMeetSubmissionTries();
+    deps.submit.mockRejectedValueOnce(failure).mockRejectedValueOnce(filesGone);
+    await expect(sendMeetSubmission('token', twoFiles, null, tries, undefined, deps)).rejects.toBe(failure);
+    events.length = 0;
+    await sendMeetSubmission('token', twoFiles, null, tries, undefined, deps);
+    expect(events).toEqual(['url', 'upload a.pdf', 'url', 'upload b.pdf', 'submit']);
+    expect(deps.submit).toHaveBeenCalledTimes(3);
+    expect(tries).toEqual(noMeetSubmissionTries());
+  });
+
+  it('shows why when files it just uploaded are not there, and uploads them on the next try', async () => {
+    const { events, deps } = fakeDeps();
+    const tries = noMeetSubmissionTries();
+    deps.submit.mockRejectedValueOnce(filesGone);
+    await expect(sendMeetSubmission('token', twoFiles, null, tries, undefined, deps)).rejects.toBe(filesGone);
+    events.length = 0;
+    await sendMeetSubmission('token', twoFiles, null, tries, undefined, deps);
+    expect(events).toEqual(['url', 'upload a.pdf', 'url', 'upload b.pdf', 'submit']);
+  });
+
+  it('still knows the meet whose answer was lost after the files of a corrected retry are gone', async () => {
+    const { stored, deps } = serverThatLosesItsFirstAnswer();
+    const tries = noMeetSubmissionTries();
+    await expect(sendMeetSubmission('token', twoFiles, null, tries, undefined, deps)).rejects.toThrow('Network request failed');
+    deps.submit.mockRejectedValueOnce(filesGone);
+    await expect(sendMeetSubmission('token', { ...twoFiles, startDate: '2027-04-10' }, null, tries, undefined, deps)).rejects.toBe(filesGone);
+    await sendMeetSubmission('token', twoFiles, null, tries, undefined, deps);
+    expect(stored).toHaveLength(1);
   });
 
   it('still knows the meet whose answer was lost after a corrected retry is refused', async () => {

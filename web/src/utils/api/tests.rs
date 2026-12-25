@@ -931,11 +931,30 @@ fn a_submission_is_refused_by_the_same_statuses_as_in_the_app() {
 }
 
 #[test]
-fn the_already_submitted_code_is_the_servers() {
+fn files_the_server_no_longer_has_are_known_by_its_code() {
+    let response = |data: Value| {
+        answer(json!({"status": "error", "errorMessage": "Server Error", "errorData": data}))
+    };
+    assert_eq!(
+        read_submitted(response(
+            json!({"status": 400.0, "error": "file not uploaded: a.pdf", "code": "not_uploaded"})
+        ))
+        .unwrap(),
+        MeetSubmissionOutcome::FilesNotUploaded {
+            server_said: "File not uploaded: a.pdf".to_owned()
+        }
+    );
+}
+
+#[test]
+fn the_submission_codes_are_the_servers() {
     let server = include_str!("../../../../convex/lib/meetSubmissions.ts");
-    assert!(server.contains(&format!(
-        "FILE_ALREADY_SUBMITTED_CODE = '{FILE_ALREADY_SUBMITTED_CODE}'"
-    )));
+    for (name, code) in [
+        ("FILE_ALREADY_SUBMITTED_CODE", FILE_ALREADY_SUBMITTED_CODE),
+        ("FILE_NOT_UPLOADED_CODE", FILE_NOT_UPLOADED_CODE),
+    ] {
+        assert!(server.contains(&format!("{name} = '{code}'")), "{name}");
+    }
 }
 
 #[test]

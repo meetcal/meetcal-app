@@ -259,6 +259,47 @@ test("correcting a refused submission sends the files already uploaded", async (
   expect(submits[1]).toMatchObject({ endDate: "2026-11-16", files: submits[0]?.files });
 });
 
+test("a refused form sent again after its uploads were deleted uploads its files again and sends the meet", async ({ page }) => {
+  await mockAuth(page);
+  const { calls } = await mockSubmissions(page);
+  const submits: Record<string, unknown>[] = [];
+  const refusals = [
+    { status: 429, error: "at most 5 meet submissions a day" },
+    { status: 400, error: "file not uploaded: schedule.pdf", code: "not_uploaded" },
+  ];
+  await routeMutation(page, "meetSubmissions:submit", (route, args) => {
+    const refusal = refusals[submits.length];
+    submits.push(args);
+    return route.fulfill(refusal ? errorAnswer("Server Error", refusal) : valueAnswer({ submitted: true }));
+  });
+
+  await page.goto("/submit-meet");
+  await fillMeet(page);
+  await files(page).setInputFiles([pdf]);
+  await page.getByRole("button", { name: "Submit meet" }).click();
+  await expect(page.getByRole("alert")).toHaveText("At most 5 meet submissions a day. Please try again tomorrow.");
+  await page.getByRole("button", { name: "Submit meet" }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: "Thanks! We’ll add it soon." })).toBeVisible();
+  expect(calls.uploads.map(({ token }) => token)).toEqual(["t1", "t2"]);
+  expect(submits.map(({ files }) => files)).toEqual(["t1", "t1", "t2"].map((token) => [{ storageId: `storage_${token}`, name: "schedule.pdf" }]));
+});
+
+test("files the server says it never got are reported once, not uploaded forever", async ({ page }) => {
+  await mockAuth(page);
+  const { calls } = await mockSubmissions(page);
+  await routeMutation(page, "meetSubmissions:submit", (route) =>
+    route.fulfill(errorAnswer("Server Error", { status: 400, error: "file not uploaded: schedule.pdf", code: "not_uploaded" })),
+  );
+
+  await page.goto("/submit-meet");
+  await fillMeet(page);
+  await files(page).setInputFiles([pdf]);
+  await page.getByRole("button", { name: "Submit meet" }).click();
+  await expect(page.getByRole("alert")).toHaveText("File not uploaded: schedule.pdf");
+  expect(calls.uploads).toHaveLength(1);
+});
+
 async function submitAndLoseTheAnswer(page: Page) {
   await page.goto("/submit-meet");
   await fillMeet(page);

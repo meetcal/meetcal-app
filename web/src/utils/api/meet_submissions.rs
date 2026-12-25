@@ -67,10 +67,12 @@ pub(crate) async fn upload_meet_submission_file(
 pub(crate) enum MeetSubmissionOutcome {
     Submitted,
     FilesAlreadySubmitted { server_said: String },
+    FilesNotUploaded { server_said: String },
     Refused { server_said: String },
 }
 
 pub(super) const FILE_ALREADY_SUBMITTED_CODE: &str = "already_submitted";
+pub(super) const FILE_NOT_UPLOADED_CODE: &str = "not_uploaded";
 
 pub(crate) async fn submit_meet(submission: &MeetSubmission) -> Result<MeetSubmissionOutcome> {
     let args = serde_json::to_value(submission)
@@ -134,7 +136,7 @@ pub(super) fn read_storage_id(body: &[u8]) -> Result<String> {
         })
 }
 
-pub(super) fn files_already_submitted(response: &QueryResponse) -> Option<String> {
+fn refusal_coded(response: &QueryResponse, code: &str) -> Option<String> {
     let QueryResponse::Error {
         error_data: Some(data),
         ..
@@ -142,7 +144,7 @@ pub(super) fn files_already_submitted(response: &QueryResponse) -> Option<String
     else {
         return None;
     };
-    (data.get("code").and_then(Value::as_str) == Some(FILE_ALREADY_SUBMITTED_CODE)).then(|| {
+    (data.get("code").and_then(Value::as_str) == Some(code)).then(|| {
         capitalize_first(
             data.get("error")
                 .and_then(Value::as_str)
@@ -152,8 +154,11 @@ pub(super) fn files_already_submitted(response: &QueryResponse) -> Option<String
 }
 
 pub(super) fn read_submitted(response: QueryResponse) -> Result<MeetSubmissionOutcome> {
-    if let Some(server_said) = files_already_submitted(&response) {
+    if let Some(server_said) = refusal_coded(&response, FILE_ALREADY_SUBMITTED_CODE) {
         return Ok(MeetSubmissionOutcome::FilesAlreadySubmitted { server_said });
+    }
+    if let Some(server_said) = refusal_coded(&response, FILE_NOT_UPLOADED_CODE) {
+        return Ok(MeetSubmissionOutcome::FilesNotUploaded { server_said });
     }
     let refused = function_error_status(&response).is_some_and(is_refusal);
     let value = match meet_submission_value(response) {

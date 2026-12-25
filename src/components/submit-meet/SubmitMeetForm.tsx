@@ -151,6 +151,8 @@ export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bo
   return (
     <ScrollView
       contentContainerStyle={[styles.content, { paddingBottom: bottomInset }]}
+      automaticallyAdjustKeyboardInsets
+      keyboardDismissMode="on-drag"
       keyboardShouldPersistTaps="handled"
       testID="submit-meet-form"
     >

@@ -1,4 +1,4 @@
-import { addEventListener, fetch as fetchNetInfo, type NetInfoState } from '@react-native-community/netinfo';
+import { addEventListener, configure, fetch as fetchNetInfo, type NetInfoState } from '@react-native-community/netinfo';
 import { isOfflineModeSimulated } from '@/config/development';
 import { devLog } from './logger';
 
@@ -11,6 +11,14 @@ let lastKnownNetwork: boolean | null = null;
 let lastCheckedAt = 0;
 let inFlightCheck: Promise<boolean> | null = null;
 const NETWORK_CACHE_MS = 3000;
+const REACHABILITY_TIMEOUT_MS = 3000;
+
+configure({
+  reachabilityUrl: 'https://clients3.google.com/generate_204',
+  reachabilityRequestTimeout: REACHABILITY_TIMEOUT_MS,
+  reachabilityShortTimeout: REACHABILITY_TIMEOUT_MS,
+  useNativeReachability: true,
+});
 
 addEventListener(state => {
   lastKnownNetwork = isReachable(state);
