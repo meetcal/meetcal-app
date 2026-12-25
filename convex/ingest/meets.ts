@@ -5,7 +5,7 @@ import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { federationOfRow } from '../lib/federations';
 import { disambiguatedMeetName, MAX_DISAMBIGUATED_NAMES, oldestMeet, type ZoneFormatters } from '../lib/meetData';
-import { sameEditionDates } from '../lib/dates';
+import { isoDateOf, sameEditionDates, YEAR_NAMED } from '../lib/dates';
 import { meetOfResultTitle } from '../lib/meetReads';
 import { isAnotherEvent, matchNearest, meetStatusAt, nextMeetStatus, type DatedEvent, type ListedEvent, type MeetStatus } from '../lib/meetStatus';
 import { normalizeName } from '../lib/names';
@@ -303,11 +303,15 @@ function isMeetOfUndated(meet: Doc<'meets'>, undated: readonly UndatedEvent[], d
   });
 }
 
-async function undatedWithoutMeet(ctx: MutationCtx, undated: readonly UndatedEvent[], stored: readonly Doc<'meets'>[]): Promise<UndatedEvent[]> {
+const withTitleYear = ({ name, year = Number(YEAR_NAMED.exec(name)?.[0]) || undefined }: UndatedEvent): UndatedEvent => ({ name, year });
+
+async function undatedWithoutMeet(ctx: MutationCtx, undated: readonly UndatedEvent[], dated: readonly DatedEvent[], stored: readonly Doc<'meets'>[], today: string): Promise<UndatedEvent[]> {
   const unstored: UndatedEvent[] = [];
-  for (const event of undated) {
+  for (const event of undated.map(withTitleYear)) {
+    if (dated.some(({ name, startDate }) => isSameTitle(name, event.name) && isInYearOf(event, startDate))) continue;
     const { namesakes } = await namesakesOf(ctx, { name: event.name, startDate: '' }, 'USAMW');
-    const isItsMeet = (meet: Doc<'meets'>) => isSameTitle(titleOf(meet), event.name) && isInYearOf(event, meet.startDate);
+    const isThisEdition = (meet: Doc<'meets'>) => (event.year === undefined ? !isAnotherEvent(meet, { name: event.name, startDate: today }) : isInYearOf(event, meet.startDate));
+    const isItsMeet = (meet: Doc<'meets'>) => isSameTitle(titleOf(meet), event.name) && isThisEdition(meet);
     if (![...stored, ...namesakes].some(isItsMeet)) unstored.push(event);
   }
   return unstored;
@@ -342,7 +346,7 @@ export const syncUsamwEvents = internalMutation({
       )
     ).filter((meet) => federationOfRow(meet.federation) === 'USAMW');
     const usamw = stored.filter((meet) => !isMeetOfUndated(meet, undated, events));
-    const unstoredUndated = await undatedWithoutMeet(ctx, undated, stored);
+    const unstoredUndated = await undatedWithoutMeet(ctx, undated, events, stored, isoDateOf(now));
     const listings: { event: DatedEvent; namesakes: Doc<'meets'>[] }[] = [];
     for (const event of events) {
       const namesakes = (await namesakesOf(ctx, event, 'USAMW')).namesakes.filter((meet) => !isMeetOfUndated(meet, undated, events));

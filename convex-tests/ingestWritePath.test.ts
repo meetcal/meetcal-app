@@ -610,6 +610,7 @@ describe('meet writes', () => {
 
         it.each([
           ['its year', { name: 'Howard Cohen Masters', year: 2027 }],
+          ['its year in its title', { name: '2027 Howard Cohen Masters' }],
           ['no year', { name: 'Howard Cohen Masters' }],
         ])('keeps the meet from an event on the same days, and names both, when it names %s', async (_how, undated) => {
           const { outcome, listed } = await syncOnce([ours], [undated]);
@@ -622,10 +623,19 @@ describe('meet writes', () => {
           ['the misprinted event has a meet of its own', [ours, stored('C Masters', '2027-06-05')], [{ name: 'C Masters', year: 2027 }]],
           ['the meet of the misprinted event is already over', [ours, stored('C Masters', '2027-01-02', { status: 'completed' })], [{ name: 'C Masters' }]],
           ['the misprinted event is in another year', [ours], [{ name: 'C Masters', year: 2028 }]],
+          ['the misprinted event names another year in its title', [ours], [{ name: '2028 C Masters' }]],
+          ['the page lists that event with its dates too', [ours], [{ name: 'B Masters', year: 2027 }]],
         ])('still takes a retitled event on its days when %s', async (_when, meets, undated) => {
           const { outcome, listed } = await syncOnce(meets, undated);
           expect(outcome).toMatchObject({ inserted: [], ambiguousEvents: [] });
           expect(listed[0]).toEqual(['HC Masters', '2027-04-10', 'Tulsa']);
+        });
+
+        it("is not fooled by last year's edition, stored under the page's title", async () => {
+          const lastYear = stored('Howard Cohen Masters', '2026-04-11', { status: 'completed' });
+          const { outcome, listed } = await syncOnce([lastYear, ours], [{ name: 'Howard Cohen Masters' }]);
+          expect(listed).toContainEqual(['HC Masters', '2027-04-10', 'Reno']);
+          expect(outcome).toMatchObject({ updated: [], ambiguousEvents: [{ event: 'B Masters', meets: ['HC Masters'] }] });
         });
 
         it('stores an event on days no meet has', async () => {

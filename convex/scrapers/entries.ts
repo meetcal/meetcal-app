@@ -7,11 +7,11 @@ import { DAY_MS, isoDateOf } from '../lib/dates';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 import type { AttemptFailed } from '../lib/effects';
-import { isAnotherEvent, type MeetStatus } from '../lib/meetStatus';
+import { paddedDate } from '../lib/meetStatus';
 import { everyListedMeet } from './listedMeets';
 import { fetchJson, requested, SLOW_SITE_TIMEOUT_MS, type RequestError, type RequestOptions } from './lib/http';
 import { entriesEndpoint, entriesEventId, entryFromRow, meetFromTitle, readEntriesTable, unstoredEntriesMessage, type Entry, type EntryRow } from './parse/entries';
-import { transformMeets } from './parse/meets';
+import { parseDateRange, type WidgetRow } from './parse/meets';
 import { sourcesFailed } from '../lib/cronAlerts';
 import { NOT_REACHED, runBudget, type RunBudget } from './lib/budget';
 import { parsing, runScraper, SourceUnreadable, storing } from './lib/sourceError';
@@ -60,14 +60,21 @@ const withKnownWsos = Effect.fnUntraced(function* (ctx: ActionCtx, entries: Entr
 });
 
 type StoredTarget = { meet: string; title: string; completedOn?: string };
-type StoredMeet = { name: string; status: MeetStatus; startDate: string; endDate: string; bySource: boolean };
-type Listing = typeof everyListedMeet;
+type StoredMeet = { name: string; status: string; endDate: string; bySource: boolean };
+type Listing = Effect.Effect<WidgetRow[], RequestError | SourceUnreadable>;
 
-const isListedAsAnotherEvent = Effect.fnUntraced(function* (meet: StoredMeet, eventId: string, listing: Listing) {
+export const LISTING_BUDGET_MS = 60_000;
+
+const listingWithinItsBudget: Listing = Effect.timeoutOrElse(everyListedMeet, {
+  duration: LISTING_BUDGET_MS,
+  orElse: () => Effect.fail(new SourceUnreadable({ message: `Sport80's upcoming listing took more than ${LISTING_BUDGET_MS / 1000} seconds` })),
+});
+
+const isListedForLater = Effect.fnUntraced(function* (meet: StoredMeet, eventId: string, listing: Listing) {
   const row = (yield* listing).find(({ id }) => id === eventId);
   if (!row) return false;
-  const { meets } = yield* parsing(() => transformMeets([row]));
-  return meets.length === 0 || meets.some((event) => isAnotherEvent(meet, event));
+  const dates = parseDateRange(row.subtitle ?? '');
+  return dates === null || dates.startDate > paddedDate(meet.endDate);
 });
 
 const storedTarget = Effect.fnUntraced(function* (ctx: ActionCtx, url: string, listing: Listing) {
@@ -75,7 +82,7 @@ const storedTarget = Effect.fnUntraced(function* (ctx: ActionCtx, url: string, l
   const eventId = yield* parsing(() => entriesEventId(url));
   const stored = yield* storing((): Promise<StoredMeet | null> => ctx.runQuery(internal.scrapers.queries.entriesMeet, { sourceId: eventId, title }));
   const isFinishedNamesake = stored !== null && stored.status === 'completed' && !stored.bySource;
-  if (!stored || (isFinishedNamesake && (yield* isListedAsAnotherEvent(stored, eventId, listing)))) {
+  if (!stored || (isFinishedNamesake && (yield* isListedForLater(stored, eventId, listing)))) {
     return yield* new SourceUnreadable({ message: unstoredEntriesMessage(title, eventId, url) });
   }
   const target: StoredTarget = { meet: stored.name, title, ...(stored.status === 'completed' ? { completedOn: stored.endDate } : {}) };
@@ -139,7 +146,7 @@ const syncEntries = Effect.fnUntraced(function* (ctx: ActionCtx, options: Option
   const targets = listed.filter((t) => !only || only.includes(t.label) || only.includes(t.url));
   const results: MeetResult[] = [];
   const budget = runBudget();
-  const listing = yield* Effect.cached(everyListedMeet);
+  const listing = yield* Effect.cached(listingWithinItsBudget);
   for (const target of targets) {
     const result: MeetResult = { label: target.label };
     results.push(result);

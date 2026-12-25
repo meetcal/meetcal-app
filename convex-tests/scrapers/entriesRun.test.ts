@@ -1,6 +1,6 @@
 import { getFunctionName } from 'convex/server';
 import { describeFailure } from '../../convex/lib/cronAlerts';
-import { entriesTitle, knownEntries, run } from '../../convex/scrapers/entries';
+import { entriesTitle, knownEntries, LISTING_BUDGET_MS, run } from '../../convex/scrapers/entries';
 import { runScraper } from '../../convex/scrapers/lib/sourceError';
 import { HARD_STOP_MS, NOT_REACHED, OUT_OF_TIME, RUN_BUDGET_MS } from '../../convex/scrapers/lib/budget';
 import { fetchJson } from '../../convex/scrapers/lib/http';
@@ -150,7 +150,7 @@ describe("the entries run's time budget (#574)", () => {
 describe("a list whose title only a finished meet has (#914)", () => {
   const NOW = Date.UTC(2026, 10, 11, 7, 25);
   const [{ label, url }] = targets as [{ label: string; url: string }];
-  const listedAs = (subtitle: string) => ({ total: 1, data: [{ id: 100, name: label, address: 'Gym, 1 Main St, Reno, NV, 89501', subtitle }] });
+  const listedAs = (subtitle: string, name = label) => ({ total: 1, data: [{ id: 100, name, address: 'Gym, 1 Main St, Reno, NV, 89501', subtitle }] });
   const UNLISTED = { total: 0, data: [] };
 
   function nightly(listing: () => Promise<unknown>, { bySource = false, only = [label], endDate = '2026-06-07' } = {}) {
@@ -178,6 +178,7 @@ describe("a list whose title only a finished meet has (#914)", () => {
 
   it.each([
     ["next year's dates", '06/05/2027 - 06/06/2027'],
+    ['dates a few months after the finished meet', '12/05/2026 - 12/06/2026'],
     ['no dates yet', 'TBD'],
   ])('is kept, and reported, while Sport80 lists its event with %s', async (_with, dates) => {
     const { written, failure } = nightly(async () => listedAs(dates));
@@ -188,6 +189,7 @@ describe("a list whose title only a finished meet has (#914)", () => {
   it.each([
     ['no longer lists its event', UNLISTED],
     ['still lists it with the dates it had', listedAs('06/06/2026 - 06/07/2026')],
+    ['still lists it as an adaptive meet with the dates it had', listedAs('06/06/2026 - 06/07/2026', `Adaptive ${label}`)],
   ])('is dropped when Sport80 %s', async (_what, listing) => {
     const { written, failure } = nightly(async () => listing);
     expect(await failure()).toBeNull();
@@ -197,6 +199,16 @@ describe("a list whose title only a finished meet has (#914)", () => {
   it('is kept when the listing cannot be read', async () => {
     const { written, failure } = nightly(async () => Promise.reject(new Error('listing down')));
     expect(await failure()).toMatchObject({ failedSources: [label] });
+    expect(written).toEqual([]);
+  });
+
+  it('is kept when the listing takes too long, and the targets after it are still read', async () => {
+    const { written, failure, listingReads } = nightly(() => new Promise(() => {}), { only: targets.map((target) => target.label) });
+    const failed = failure();
+    await jest.advanceTimersByTimeAsync(LISTING_BUDGET_MS);
+    expect((await failed)?.error).toContain('took more than 60 seconds');
+    expect((await failed)?.error).not.toContain(NOT_REACHED);
+    expect(listingReads()).toBe(1);
     expect(written).toEqual([]);
   });
 
