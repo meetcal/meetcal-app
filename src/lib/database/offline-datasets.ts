@@ -26,14 +26,24 @@ export const OFFLINE_DATASETS = [
   { id: 'wsoRecords', title: 'WSO Records', cacheKey: OFFLINE_CACHE_KEYS.wsoRecords, download: downloadWSORecordsForOffline },
 ] as const satisfies readonly OfflineDataset[];
 
-export async function offlineDatasetStatuses(): Promise<Record<string, DownloadStatus>> {
+export type OfflineDatasetId = (typeof OFFLINE_DATASETS)[number]['id'];
+
+type DatasetStatuses = Record<OfflineDatasetId, DownloadStatus>;
+
+function coversEveryDataset(statuses: Partial<DatasetStatuses>): statuses is DatasetStatuses {
+  return OFFLINE_DATASETS.every(({ id }) => statuses[id] !== undefined);
+}
+
+export async function offlineDatasetStatuses(): Promise<DatasetStatuses> {
   const entries = await Promise.all(
-    OFFLINE_DATASETS.map(async ({ id, cacheKey }): Promise<[string, DownloadStatus]> => {
+    OFFLINE_DATASETS.map(async ({ id, cacheKey }): Promise<[OfflineDatasetId, DownloadStatus]> => {
       const lastSynced = await getOfflineCacheSyncedAt(cacheKey);
       return [id, { isDownloaded: lastSynced !== null, lastSynced }];
     }),
   );
-  return Object.fromEntries(entries);
+  const statuses: Partial<DatasetStatuses> = Object.fromEntries(entries);
+  if (!coversEveryDataset(statuses)) throw new Error('An offline dataset has no download status');
+  return statuses;
 }
 
 export async function clearOfflineDatasets(): Promise<void> {

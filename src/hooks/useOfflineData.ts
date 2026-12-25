@@ -80,7 +80,7 @@ export const useOfflineData = () => {
   );
 
       const loadStatuses = useCallback(async () => {
-        const nextStatuses = await offlineDatasetStatuses();
+        const nextStatuses: Record<string, DownloadStatus> = await offlineDatasetStatuses();
 
         const downloadedMeetIds = await getExplicitlyDownloadedMeetIds();
         for (const meet of availableMeets) {

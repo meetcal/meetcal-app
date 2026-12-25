@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { BROWSE_CACHE_KEYS, OFFLINE_CACHE_KEYS } from '@/lib/database/offline-cache';
-import { clearOfflineDatasets, OFFLINE_DATASETS, offlineDatasetStatuses } from '@/lib/database/offline-datasets';
+import { clearOfflineDatasets, OFFLINE_DATASETS, type OfflineDatasetId, offlineDatasetStatuses } from '@/lib/database/offline-datasets';
+import type { DownloadStatus } from '@/utils/offline';
 
 beforeEach(async () => {
   await AsyncStorage.clear();
@@ -23,7 +24,7 @@ describe('offlineDatasetStatuses', () => {
   it('reads one status for each dataset', async () => {
     await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.records, JSON.stringify({ data: { any: 'rows' }, lastSynced: 7 }));
 
-    const statuses = await offlineDatasetStatuses();
+    const statuses: Record<OfflineDatasetId, DownloadStatus> = await offlineDatasetStatuses();
 
     expect(Object.keys(statuses)).toEqual(OFFLINE_DATASETS.map(({ id }) => id));
     expect(statuses.records).toEqual({ isDownloaded: true, lastSynced: 7 });
