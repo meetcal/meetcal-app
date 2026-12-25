@@ -1,4 +1,5 @@
 import { isRecord } from '@/lib/is-record';
+import { readOldFormat } from '@/lib/old-formats';
 import type { AgeGroupRecords, RecordsData, WeightClassRecord } from '@/types/records';
 import type { StandardsData } from '@/types/standards';
 
@@ -94,19 +95,23 @@ export const readQualifyingTotalCategories = (value: unknown) => {
   return { events, ageGroupsByEvent };
 };
 
-const readRankedRows = arrayOf((value) => {
+const readTotals = arrayOf((value) => {
   if (!isRecord(value) || typeof value.name !== 'string') return undefined;
   const id = finiteNumber(value.id);
   const total = finiteNumber(value.total);
-  const rank = finiteNumber(value.rank);
-  if (id === null || total === null || rank === null) return undefined;
-  return { id, name: value.name, total, rank };
+  if (id === null || total === null) return undefined;
+  return { id, name: value.name, total, rank: finiteNumber(value.rank) };
 });
 
-export function readNationalRankings(value: unknown) {
-  const rankings = readRankedRows(value);
-  return Array.isArray(value) && rankings?.length === value.length ? rankings : undefined;
-}
+type RankedRow = { id: number; name: string; total: number; rank: number };
+
+export const readNationalRankings: ReadCached<RankedRow[]> = (value) => {
+  const rows = readTotals(value);
+  return rows?.map(({ rank, ...row }) => ({
+    ...row,
+    rank: rank ?? readOldFormat('rankingsWithoutRank', () => rows.findIndex(({ total }) => total === row.total) + 1),
+  }));
+};
 
 export const readClubMeets = arrayOf((value) => {
   if (!isRecord(value) || typeof value.meet !== 'string' || value.meet.length === 0) return undefined;

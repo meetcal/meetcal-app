@@ -60,13 +60,18 @@ describe("nationalRankingsResource", () => {
     });
   });
 
-  it("serves the cached rankings for one class, reads a list cached without ranks as a miss, and rejects a failed refresh", async () => {
+  it("serves the cached rankings for one class, ranks a list cached before Convex sent ranks, and rejects a failed refresh", async () => {
     await AsyncStorage.setItem(
       OFFLINE_CACHE_KEYS.nationalRankings,
       JSON.stringify({
         data: {
           "Open Women's 71kg": [{ id: 0, name: "Cached Athlete", total: 220, rank: 1 }],
-          "Open Men's 89kg": [{ id: 0, name: "Cached Before Ranks", total: 300 }],
+          "Open Men's 89kg": [
+            { id: 0, name: "Cached First", total: 300 },
+            { id: 1, name: "Cached Second", total: 290 },
+            { id: 2, name: "Cached Second Too", total: 290 },
+            { id: 3, name: "Cached Fourth", total: 280 },
+          ],
         },
         lastSynced: 1,
       }),
@@ -77,7 +82,8 @@ describe("nationalRankingsResource", () => {
       data: [{ id: 0, name: "Cached Athlete", total: 220, rank: 1 }],
       lastUpdatedAt: 1,
     });
-    await expect(nationalRankingsResource.loadCached("Open Men's 89kg")).resolves.toBeNull();
+    const cachedWithoutRanks = await nationalRankingsResource.loadCached("Open Men's 89kg");
+    expect(cachedWithoutRanks?.data.map(({ rank }) => rank)).toEqual([1, 2, 2, 4]);
     await expect(nationalRankingsResource.loadCached("Open Men's 102kg")).resolves.toBeNull();
     const before = await AsyncStorage.getItem(OFFLINE_CACHE_KEYS.nationalRankings);
     await expect(nationalRankingsResource.revalidate("Open Women's 71kg")).rejects.toThrow();
