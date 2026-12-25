@@ -8,9 +8,8 @@ void [FlatList, Text, TextInput];
 
 const mockClubs = ["Catalyst Athletics", "Barbell Club", "Catalyst North"];
 
-jest.mock("@/components/ui/SubscriptionGate", () => ({
-  SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
-}));
+jest.mock("@/components/ui/SubscriptionGate", () => jest.requireActual("@/test-support/open-subscription-gate"));
+jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
 jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => [false, jest.fn()] }));

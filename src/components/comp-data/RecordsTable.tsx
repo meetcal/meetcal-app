@@ -1,7 +1,6 @@
 import { DataTable, dataTableStyles } from "@/components/ui/DataTable";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
-import type { LoadFailureCopy } from "@/lib/load-failure";
 import { formatReferenceKg } from "@/lib/reference-values";
 import type { WeightClassRecord } from "@/types/records";
 import React from "react";
@@ -19,7 +18,8 @@ type RecordsTableProps = {
   rowKeyPrefix: string;
   weightClassUnit?: string;
   loading: boolean;
-  failure?: LoadFailureCopy | null;
+  subject: string;
+  error?: string | null;
   emptyMessage: string;
 };
 
@@ -28,7 +28,8 @@ export function RecordsTable({
   rowKeyPrefix,
   weightClassUnit = "",
   loading,
-  failure,
+  subject,
+  error,
   emptyMessage,
 }: RecordsTableProps) {
   const colors = useAppColors();
@@ -38,7 +39,8 @@ export function RecordsTable({
       data={records}
       keyExtractor={(record, index) => `${rowKeyPrefix}-${record.weightClass}-${index}`}
       loading={loading}
-      failure={failure}
+      subject={subject}
+      error={error}
       emptyMessage={emptyMessage}
       renderRow={(record, index) => (
         <View

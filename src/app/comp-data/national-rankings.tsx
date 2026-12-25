@@ -11,7 +11,6 @@ import { FilterSection, GenericFilterModal } from "@/components/ui/filters";
 import { AGE_GROUPS } from "@/constants/nat-rankings";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useFilterState } from "@/hooks/useFilterState";
-import { useLoadFailure } from "@/hooks/useLoadFailure";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import {
   NationalRanking,
@@ -86,7 +85,6 @@ function NationalRankingsScreenContent() {
     () => competitionRanks(rankings.map((athlete) => athlete.total)),
     [rankings],
   );
-  const failure = useLoadFailure("rankings table", error);
 
   const buildFilterSections = (
     tempFilters: Record<string, string>,
@@ -145,7 +143,8 @@ function NationalRankingsScreenContent() {
         virtualized
         keyExtractor={(athlete, index) => `${athlete.id}-${index}`}
         loading={loading}
-        failure={failure}
+        subject="rankings table"
+        error={error}
         emptyMessage={
           isOffline
             ? "You're offline. Connect to refresh rankings."

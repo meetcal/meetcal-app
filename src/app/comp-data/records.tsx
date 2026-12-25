@@ -8,7 +8,6 @@ import { FilterSection, GenericFilterModal } from "@/components/ui/filters";
 import { useAgeGroupsByKey } from "@/hooks/useAgeGroupsByKey";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useFilterState } from "@/hooks/useFilterState";
-import { useLoadFailure } from "@/hooks/useLoadFailure";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import {
   DEFAULT_RECORD_FEDERATION,
@@ -86,7 +85,6 @@ function RecordsScreenContent() {
     params: recordsParams,
     initialData: EMPTY_RECORDS_DATA,
   });
-  const failure = useLoadFailure("records table", fetchError);
 
   useEffect(() => {
     if (filters.federation) {
@@ -214,7 +212,8 @@ function RecordsScreenContent() {
         records={currentRecords}
         rowKeyPrefix={`${filters.federation}-${displayAgeGroup}-${filters.gender}`}
         loading={loading}
-        failure={failure}
+        subject="records table"
+        error={fetchError}
         emptyMessage={`No ${filters.federation} records available for ${filters.gender === "Men" ? "men" : "women"} in the ${formatAgeGroupLabel(displayAgeGroup) || "selected"} age group.`}
       />
 

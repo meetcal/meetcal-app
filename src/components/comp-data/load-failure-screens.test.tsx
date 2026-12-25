@@ -24,9 +24,8 @@ jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
-jest.mock("@/components/ui/SubscriptionGate", () => ({
-  SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
-}));
+jest.mock("@/components/ui/SubscriptionGate", () => jest.requireActual("@/test-support/open-subscription-gate"));
+jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
 jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/components/ui/FilterBar", () => ({ FilterBar: () => null }));
 jest.mock("@/components/ui/filters", () => ({ GenericFilterModal: () => null }));

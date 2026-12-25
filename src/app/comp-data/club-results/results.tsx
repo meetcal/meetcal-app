@@ -6,6 +6,7 @@ import { ShareableRecapView } from "@/components/club-results/ShareableRecapView
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { useIsOffline } from "@/hooks/useIsOffline";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { useAppColors } from "@/hooks/useAppColors";
@@ -141,23 +142,12 @@ function MeetResultsByClubScreenContent() {
       <ThemedView style={[styles.container, { backgroundColor: colors.background }, screenInsets]}>
         <Stack.Screen options={{ headerShown: false }} />
         <ClubRecapTopBar />
-        <View style={styles.centerContainer}>
-          <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {failure.title}
-          </ThemedText>
-          <ThemedText style={[styles.emptyText, { color: colors.secondaryText }]}>
-            {failure.message}
-          </ThemedText>
-          {!isOffline && (
-            <Pressable
-              style={[styles.retryButton, { backgroundColor: colors.link }]}
-              onPress={loadStats}
-              accessibilityRole="button"
-            >
-              <ThemedText style={styles.retryButtonText}>Retry</ThemedText>
-            </Pressable>
-          )}
-        </View>
+        <EmptyState
+          title={failure.title}
+          message={failure.message}
+          actionLabel="Retry"
+          onActionPress={loadStats}
+        />
       </ThemedView>
     );
   }
@@ -270,25 +260,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     padding: 20,
   },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: "600",
-    marginBottom: 8,
-  },
   emptyText: {
     fontSize: 14,
     textAlign: "center",
-  },
-  retryButton: {
-    marginTop: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 10,
-  },
-  retryButtonText: {
-    color: Palette.white,
-    fontSize: 16,
-    fontWeight: "600",
   },
   shareButtonContainer: {
     paddingHorizontal: 16,

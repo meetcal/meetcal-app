@@ -4,9 +4,7 @@ import { act, create } from "react-test-renderer";
 import AllMeetResultsScreen from "@/app/comp-data/all-meet-results";
 import { searchAthletesByName } from "@/lib/database/queries";
 
-jest.mock("@/components/ui/SubscriptionGate", () => ({
-  SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
-}));
+jest.mock("@/components/ui/SubscriptionGate", () => jest.requireActual("@/test-support/open-subscription-gate"));
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },

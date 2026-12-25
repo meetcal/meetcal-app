@@ -23,9 +23,7 @@ jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
   useLocalSearchParams: () => mockParams,
 }));
-jest.mock("@/components/ui/SubscriptionGate", () => ({
-  SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
-}));
+jest.mock("@/components/ui/SubscriptionGate", () => jest.requireActual("@/test-support/open-subscription-gate"));
 jest.mock("@/components/ui/DataTable", () => ({
   DataTable: ({ data }: { data: unknown[] }) => {
     mockTableRenders.push(data.length);

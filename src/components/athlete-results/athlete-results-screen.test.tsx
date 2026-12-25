@@ -8,9 +8,7 @@ import { readBrowsedAthleteResults } from "@/lib/database/browsed-athlete-result
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 
 let mockName = "First Athlete";
-jest.mock("@/components/ui/SubscriptionGate", () => ({
-  SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
-}));
+jest.mock("@/components/ui/SubscriptionGate", () => jest.requireActual("@/test-support/open-subscription-gate"));
 let mockLifter: string | undefined;
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({

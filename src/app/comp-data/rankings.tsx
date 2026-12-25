@@ -9,7 +9,6 @@ import { useAppColors } from "@/hooks/useAppColors";
 import { useFilterState } from "@/hooks/useFilterState";
 import { useRouteFilterKey } from "@/hooks/useRouteFilterKey";
 import { DEEP_LINKS } from "@/utils/deepLinks";
-import { useLoadFailure } from "@/hooks/useLoadFailure";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import {
   IntlRanking,
@@ -82,7 +81,6 @@ function IntlRankingsScreenContent() {
     params: [] as const,
     initialData: EMPTY_INTL_RANKINGS,
   });
-  const failure = useLoadFailure("rankings table", fetchError);
 
   const [hasSetDefaultFilters, setHasSetDefaultFilters] = useState(hasRouteFilters);
   const [defaultsResetKey, setDefaultsResetKey] = useState(filterResetKey);
@@ -222,7 +220,8 @@ function IntlRankingsScreenContent() {
         data={filteredRankings}
         keyExtractor={(_ranking, index) => String(index)}
         loading={loading}
-        failure={failure}
+        subject="rankings table"
+        error={fetchError}
         emptyMessage="No rankings available."
         renderRow={(ranking, index) => (
           <View

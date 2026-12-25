@@ -15,6 +15,7 @@ type FlashListCall = {
 
 const flashListCalls: FlashListCall[] = [];
 
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => [false, jest.fn()] }));
 jest.mock("@shopify/flash-list", () => ({
   FlashList: (props: FlashListCall) => {
     flashListCalls.push(props);
@@ -43,6 +44,7 @@ function renderTable(props: Partial<React.ComponentProps<typeof DataTable<Row>>>
     tree = create(
       <DataTable
         columns={COLUMNS}
+        subject="rankings table"
         data={makeRows(50)}
         renderRow={renderRow}
         keyExtractor={(item) => String(item.id)}
@@ -88,6 +90,7 @@ describe("DataTable", () => {
     const build = () => (
       <DataTable
         columns={COLUMNS}
+        subject="rankings table"
         data={rows}
         renderRow={renderRow}
         keyExtractor={keyExtractor}
@@ -122,13 +125,13 @@ describe("DataTable", () => {
   it("shows the error instead of a list when the fetch failed", () => {
     const { tree } = renderTable({
       virtualized: true,
-      failure: { title: "Couldn't load the rankings table", message: "Check your connection." },
+      error: "TypeError: Network request failed",
     });
 
     expect(flashListCalls).toHaveLength(0);
     const text = JSON.stringify(tree.toJSON());
     expect(text).toContain("Couldn't load the rankings table");
-    expect(text).toContain("Check your connection.");
+    expect(text).not.toContain("TypeError");
   });
 
   it("shows loading instead of a list while loading", () => {

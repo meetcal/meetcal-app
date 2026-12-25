@@ -1,7 +1,7 @@
 import { LoadingLabel } from "@/components/ui/LoadingLabel";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
-import type { LoadFailureCopy } from "@/lib/load-failure";
+import { useLoadFailure } from "@/hooks/useLoadFailure";
 import { FlashList } from "@shopify/flash-list";
 import React, { useCallback } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -20,7 +20,8 @@ interface DataTableProps<T> {
   renderRow: (item: T, index: number) => React.ReactNode;
   keyExtractor: (item: T, index: number) => string;
   loading?: boolean;
-  failure?: LoadFailureCopy | null;
+  subject: string;
+  error?: string | null;
   emptyMessage?: string;
   loadingContent?: React.ReactNode;
   scrollViewProps?: object;
@@ -34,7 +35,8 @@ export function DataTable<T>({
   renderRow,
   keyExtractor,
   loading,
-  failure,
+  subject,
+  error = null,
   emptyMessage = "No data available.",
   loadingContent,
   scrollViewProps,
@@ -42,6 +44,7 @@ export function DataTable<T>({
   virtualized = false,
 }: DataTableProps<T>) {
   const colors = useAppColors();
+  const failure = useLoadFailure(subject, error);
   const hasRows = !loading && !failure && data.length > 0;
 
   const renderItem = useCallback(

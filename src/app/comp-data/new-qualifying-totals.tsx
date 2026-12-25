@@ -9,7 +9,6 @@ import { useAppColors } from "@/hooks/useAppColors";
 import { useFilterState } from "@/hooks/useFilterState";
 import { useRouteFilterKey } from "@/hooks/useRouteFilterKey";
 import { DEEP_LINKS } from "@/utils/deepLinks";
-import { useLoadFailure } from "@/hooks/useLoadFailure";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import {
   EMPTY_QUALIFYING_TOTALS,
@@ -91,7 +90,6 @@ function QualifyingTotalsScreenContent() {
   });
   const isInitialLoading = filters.event ? areTotalsLoading : areCategoriesLoading;
   const fetchError = filters.event ? totalsError : categoriesError;
-  const failure = useLoadFailure("qualifying totals table", fetchError);
   const ageGroupsOf = (event: string) =>
     sortAgeGroups(categories.ageGroupsByEvent[event] ?? [], { includeExtended: true });
 
@@ -207,7 +205,8 @@ function QualifyingTotalsScreenContent() {
         data={totals}
         keyExtractor={(record) => record.bodyweightDivision}
         loading={isInitialLoading}
-        failure={failure}
+        subject="qualifying totals table"
+        error={fetchError}
         renderRow={(record, index) => (
           <View
             style={[
