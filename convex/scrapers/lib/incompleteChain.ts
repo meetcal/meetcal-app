@@ -2,7 +2,7 @@
 
 import https from 'node:https';
 import { rootCertificates } from 'node:tls';
-import { answered, fetchText, HttpStatusError, PAGE_TIMEOUT_MS, USER_AGENT, type RequestOptions } from './http';
+import { answered, deadline, fetchText, HttpStatusError, PAGE_TIMEOUT_MS, USER_AGENT, type RequestOptions } from './http';
 
 const MISSING_INTERMEDIATES: Record<string, string> = {
   'usamasters.net': `-----BEGIN CERTIFICATE-----
@@ -43,11 +43,10 @@ export function missingIntermediate(url: string): string | undefined {
 export async function fetchPageText(url: string, options: RequestOptions = {}): Promise<string> {
   const intermediate = missingIntermediate(url);
   if (!intermediate) return await fetchText(url, options);
-  return await answered(url, options.retry, () => readWithIntermediate(url, intermediate, options.timeoutMs ?? PAGE_TIMEOUT_MS));
+  return await answered(url, options, () => readWithIntermediate(url, intermediate, deadline(options.timeoutMs ?? PAGE_TIMEOUT_MS, options.signal)));
 }
 
-function readWithIntermediate(url: string, intermediate: string, timeoutMs: number): Promise<string> {
-  const signal = AbortSignal.timeout(timeoutMs);
+function readWithIntermediate(url: string, intermediate: string, signal: AbortSignal): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     const failed = (error: Error) => reject(signal.aborted ? signal.reason : error);
     const req = https.request(url, { headers: { 'User-Agent': USER_AGENT }, ca: [...rootCertificates, intermediate], signal }, (response) => {

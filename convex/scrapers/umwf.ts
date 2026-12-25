@@ -5,7 +5,8 @@ import * as Result from 'effect/Result';
 import { v } from 'convex/values';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import type { SourceFailure } from '../lib/cronAlerts';
-import { fetchText, requested } from './lib/http';
+import { NOT_REACHED, runBudget } from './lib/budget';
+import { fetchText, requested, THROTTLED_RETRY } from './lib/http';
 import type { SyncOptions } from './lib/prune';
 import { syncRecordType, type RecordSyncResult } from './lib/recordSync';
 import { parsing, runScraper, SourceUnreadable } from './lib/sourceError';
@@ -18,7 +19,7 @@ const BOOKS = [
 ] as const;
 
 const readTab = Effect.fnUntraced(function* (url: string, ageCategory: string, gender: (typeof BOOKS)[number]['gender']) {
-  const csv = yield* requested(() => fetchText(url));
+  const csv = yield* requested((signal) => fetchText(url, { retry: THROTTLED_RETRY, signal }));
   const tab = yield* parsing(() => parseUmwfSheet(csv, ageCategory, gender));
   if (tab.length === 0) return yield* new SourceUnreadable({ message: 'parsed 0 records (layout changed?)' });
   return tab;
@@ -28,11 +29,17 @@ const syncUmwfRecords = Effect.fnUntraced(function* (ctx: ActionCtx, { dryRun, a
   const records: RecordClass[] = [];
   const groups: RecordGroup[] = [];
   const failures: SourceFailure[] = [];
+  const budget = runBudget();
   for (const { gender, baseUrl, sheets } of BOOKS) {
     for (const [ageCategory, gid] of sheets) {
-      const tab = yield* Effect.result(readTab(sheetCsvUrl(baseUrl, gid), ageCategory, gender));
+      const source = `${gender} ${ageCategory}`;
+      if (budget.spent()) {
+        failures.push({ source, error: NOT_REACHED, notReached: true });
+        continue;
+      }
+      const tab = yield* Effect.result(budget.beforeHardStop(readTab(sheetCsvUrl(baseUrl, gid), ageCategory, gender)));
       if (Result.isFailure(tab)) {
-        failures.push({ source: `${gender} ${ageCategory}`, error: tab.failure.message });
+        failures.push({ source, error: tab.failure.message });
         continue;
       }
       records.push(...tab.success);

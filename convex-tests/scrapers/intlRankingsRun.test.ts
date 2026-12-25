@@ -1,3 +1,4 @@
+import { HARD_STOP_MS, NOT_REACHED, OUT_OF_TIME, RUN_BUDGET_MS } from '../../convex/scrapers/lib/budget';
 import { fetchBytes } from '../../convex/scrapers/lib/http';
 import { pdfLines } from '../../convex/scrapers/lib/pdf';
 import { parseMeetInfo } from '../../convex/scrapers/parse/intlRankings';
@@ -63,6 +64,32 @@ describe('intl-rankings run (#218)', () => {
     const failure = await handlerOf<Args>(run)({ runMutation }, {}).catch((error: unknown) => error);
     expect(runMutation.mock.calls.map(([, args]) => `${args.meet} ${args.gender}`)).toEqual(['Worlds Women', 'Pan Ams Men']);
     expect(describeFailure(failure)).toMatchObject({ failedSources: ['Worlds - Men'], error: expect.stringContaining('https://cdn.test/men.pdf: cannot be read') });
+  });
+
+  describe('the time budget', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    const stores = () => jest.fn(async (_ref: unknown, _args: { meet?: string; gender?: string }) => ({ inserted: 1, updated: 0, unchanged: 0, deleted: 0 }));
+    const storedBy = (runMutation: ReturnType<typeof stores>) => runMutation.mock.calls.map(([, args]) => `${args.meet} ${args.gender}`);
+
+    it('stores the PDFs read in time and names the ones it did not reach', async () => {
+      jest.mocked(fetchBytes).mockImplementationOnce(async (url) => {
+        jest.advanceTimersByTime(RUN_BUDGET_MS);
+        return new TextEncoder().encode(url);
+      });
+      const runMutation = stores();
+      const failure = await handlerOf<Args>(run)({ runMutation }, {}).catch((error: unknown) => error);
+      expect(storedBy(runMutation)).toEqual(['Worlds Women']);
+      expect(describeFailure(failure)).toMatchObject({ failedSources: ['Pan Ams - Men', 'Worlds - Men'], error: expect.stringContaining(NOT_REACHED) });
+    });
+
+    it('stops a PDF still downloading at the hard stop, and its request with it', async () => {
+      jest.mocked(fetchBytes).mockImplementationOnce(() => new Promise(() => {}));
+      const failure = handlerOf<Args>(run)({ runMutation: stores() }, {}).catch((error: unknown) => error);
+      await jest.advanceTimersByTimeAsync(HARD_STOP_MS);
+      expect(describeFailure(await failure).error).toContain(OUT_OF_TIME);
+      expect(jest.mocked(fetchBytes).mock.lastCall?.[1]?.signal?.aborted).toBe(true);
+    });
   });
 
   it('prunes when every group was stored', async () => {

@@ -9,22 +9,25 @@ export const PAGE_TIMEOUT_MS = 30_000;
 export const SLOW_SITE_TIMEOUT_MS = 60_000;
 export const LARGE_FILE_TIMEOUT_MS = 120_000;
 
-export type RequestOptions = { timeoutMs?: number; retry?: RetryPolicy | 'none' };
+export type RequestOptions = { timeoutMs?: number; retry?: RetryPolicy | 'none'; signal?: AbortSignal };
 type JsonOptions = RequestOptions & { headers?: Record<string, string> };
 
-async function send(url: string, timeoutMs: number, headers: Record<string, string> = {}, post?: { body: string }): Promise<Response> {
+export function deadline(timeoutMs: number, signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return signal ? AbortSignal.any([timeout, signal]) : timeout;
+}
+
+async function send(url: string, { timeoutMs = PAGE_TIMEOUT_MS, headers, signal }: JsonOptions, post?: { body: string }): Promise<Response> {
   const method = post ? 'POST' : 'GET';
   const response = await fetch(url, {
     method,
     headers: { 'User-Agent': USER_AGENT, ...headers },
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: deadline(timeoutMs, signal),
     ...(post && { body: post.body }),
   });
   if (!response.ok) throw new HttpStatusError(url, response.status, method);
   return response;
 }
-
-const get = (url: string, timeoutMs: number, headers?: Record<string, string>) => send(url, timeoutMs, headers);
 
 export class HttpStatusError extends Error {
   constructor(
@@ -37,19 +40,29 @@ export class HttpStatusError extends Error {
   }
 }
 
-const getting = <T>(url: string, { timeoutMs = PAGE_TIMEOUT_MS, retry, headers }: JsonOptions, read: (response: Response) => Promise<T>): Promise<T> =>
-  answered(url, retry, async () => read(await get(url, timeoutMs, headers)));
+const getting = <T>(url: string, options: JsonOptions, read: (response: Response) => Promise<T>): Promise<T> =>
+  answered(url, options, async () => read(await send(url, options)));
+
+async function jsonOf(response: Response, request: string): Promise<unknown> {
+  const text = await response.text();
+  try {
+    const answer: unknown = JSON.parse(text);
+    return answer;
+  } catch (error) {
+    throw Object.assign(new Error(`${request} did not answer with JSON: ${errorMessage(error)}`), { cause: error });
+  }
+}
 
 export const fetchJson = (url: string, { headers, ...options }: JsonOptions = {}): Promise<unknown> =>
-  getting(url, { ...options, headers: { accept: 'application/json', ...headers } }, (response) => response.json());
+  getting(url, { ...options, headers: { accept: 'application/json', ...headers } }, (response) => jsonOf(response, `GET ${url}`));
 
-export const postJson = (url: string, body: unknown, { timeoutMs = PAGE_TIMEOUT_MS, retry, headers }: JsonOptions = {}): Promise<unknown> =>
+export const postJson = (url: string, body: unknown, { headers, ...options }: JsonOptions = {}): Promise<unknown> =>
   answered(
     url,
-    retry,
+    options,
     async () => {
-      const response = await send(url, timeoutMs, { accept: 'application/json', 'content-type': 'application/json', ...headers }, { body: JSON.stringify(body) });
-      return (await response.json()) as unknown;
+      const json = { accept: 'application/json', 'content-type': 'application/json', ...headers };
+      return await jsonOf(await send(url, { ...options, headers: json }, { body: JSON.stringify(body) }), `POST ${url}`);
     },
     'POST',
   );
@@ -84,13 +97,13 @@ export const requestError = (error: unknown): RequestError =>
 
 export const originalError = (error: unknown): unknown => (error instanceof RequestFailed ? error.cause : error);
 
-export const requested = <A>(send: () => Promise<A>): Effect.Effect<A, RequestError> => Effect.tryPromise({ try: send, catch: requestError });
+export const requested = <A>(send: (signal: AbortSignal) => Promise<A>): Effect.Effect<A, RequestError> => Effect.tryPromise({ try: send, catch: requestError });
 
 export function retryable(failure: unknown): boolean {
   const error = originalError(failure);
   if (!(error instanceof Error)) return false;
   if (error.name === 'TimeoutError') return true;
-  const coded = error instanceof TypeError ? error.cause : error;
+  const coded = error instanceof TypeError && 'cause' in error ? error.cause : error;
   return coded instanceof Error && 'code' in coded && TRANSIENT_CODES.has(String(coded.code));
 }
 
@@ -125,8 +138,8 @@ export const retrying = <A, E, F = E>(
     );
   });
 
-export const withRetries = <T>(run: () => Promise<T>, policy: RetryPolicy, giveUp?: (error: unknown, attempts: number) => unknown): Promise<T> =>
-  Effect.runPromise(retrying(Effect.tryPromise({ try: run, catch: (error) => error }), policy, giveUp));
+export const withRetries = <T>(run: () => Promise<T>, policy: RetryPolicy, giveUp?: (error: unknown, attempts: number) => unknown, signal?: AbortSignal): Promise<T> =>
+  Effect.runPromise(retrying(Effect.tryPromise({ try: run, catch: (error) => error }), policy, giveUp), { signal });
 
 export const TRANSIENT_RETRY: RetryPolicy = { attempts: 3, delayMs: (attempt) => 1_000 * attempt, retryIf: throttledOrTransient };
 
@@ -145,7 +158,8 @@ export function gaveUp(url: string, method = 'GET') {
   };
 }
 
-export function answered<T>(url: string, retry: RetryPolicy | 'none' = TRANSIENT_RETRY, read: () => Promise<T>, method = 'GET'): Promise<T> {
+export function answered<T>(url: string, { retry = TRANSIENT_RETRY, signal }: RequestOptions, read: () => Promise<T>, method = 'GET'): Promise<T> {
   if (retry === 'none') return read();
-  return withRetries(read, retry, (error, attempts) => (throttledOrTransient(error) || error instanceof TypeError ? gaveUp(url, method)(error, attempts) : error));
+  const giveUp = (error: unknown, attempts: number) => (throttledOrTransient(error) || error instanceof TypeError ? gaveUp(url, method)(error, attempts) : error);
+  return withRetries(read, retry, giveUp, signal);
 }

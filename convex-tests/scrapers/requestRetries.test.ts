@@ -1,6 +1,7 @@
+import * as Effect from 'effect/Effect';
 import { request } from 'node:https';
 import { EventEmitter } from 'node:events';
-import { fetchBytes, fetchJson, fetchPdf, fetchText, HttpStatusError, postJson, TRANSIENT_RETRY, type RequestOptions } from '../../convex/scrapers/lib/http';
+import { fetchBytes, fetchJson, fetchPdf, fetchText, HttpStatusError, postJson, requested, TRANSIENT_RETRY, type RequestOptions } from '../../convex/scrapers/lib/http';
 import { fetchPageText } from '../../convex/scrapers/lib/incompleteChain';
 
 jest.mock('node:https', () => ({ ...jest.requireActual('node:https'), request: jest.fn() }));
@@ -84,6 +85,28 @@ it('asks again after a timeout, and after a body that breaks off', async () => {
   await expect(result).resolves.toBe('page');
 });
 
+it('names the request when the answer is not JSON', async () => {
+  fetchMock.mockImplementation(async () => new Response('<h1>Maintenance</h1>'));
+  await expect(fetchJson(URL_ASKED)).rejects.toThrow(`GET ${URL_ASKED} did not answer with JSON`);
+  await expect(postJson(URL_ASKED, QUERY)).rejects.toThrow(`POST ${URL_ASKED} did not answer with JSON`);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it('sends no more requests, and drops the open one, once the work that asked is stopped', async () => {
+  const signals: AbortSignal[] = [];
+  fetchMock.mockImplementation(async (_url, init) => {
+    if (init?.signal) signals.push(init.signal);
+    if (fetchMock.mock.calls.length === 1) throw timeout();
+    return await new Promise<Response>(() => {});
+  });
+  const stopped = Effect.runPromise(requested((signal) => fetchText(URL_ASKED, { signal })).pipe(Effect.timeoutOrElse({ duration: 5_000, orElse: () => Effect.succeed('stopped') })));
+  await jest.advanceTimersByTimeAsync(5_000);
+  await expect(stopped).resolves.toBe('stopped');
+  expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+  await jest.runAllTimersAsync();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
 it('asks once, and says why, when a certificate is for another host', async () => {
   const error = socketFailure('ERR_TLS_CERT_ALTNAME_INVALID');
   fetchMock.mockRejectedValue(error);
@@ -94,13 +117,9 @@ it('asks once, and says why, when a certificate is for another host', async () =
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
-it('asks a site with an incomplete certificate chain again after a connection reset', async () => {
+describe('a site with an incomplete certificate chain', () => {
   const requestMock = jest.mocked(request);
-  requestMock.mockImplementationOnce(() => {
-    const req = Object.assign(new EventEmitter(), { end: () => void Promise.resolve().then(() => req.emit('error', coded('ECONNRESET'))) });
-    return req as never;
-  });
-  requestMock.mockImplementationOnce((...args: unknown[]) => {
+  const page = (...args: unknown[]) => {
     const response = Object.assign(new EventEmitter(), { statusCode: 200 });
     const answer = args.at(-1) as (response: unknown) => void;
     const end = () => {
@@ -109,9 +128,30 @@ it('asks a site with an incomplete certificate chain again after a connection re
       response.emit('end');
     };
     return Object.assign(new EventEmitter(), { end }) as never;
+  };
+  beforeEach(() => requestMock.mockReset());
+
+  it('is asked again after a connection reset', async () => {
+    requestMock.mockImplementationOnce(() => {
+      const req = Object.assign(new EventEmitter(), { end: () => void Promise.resolve().then(() => req.emit('error', coded('ECONNRESET'))) });
+      return req as never;
+    });
+    requestMock.mockImplementationOnce(page);
+    const result = fetchPageText('https://usamasters.net/events');
+    await jest.runAllTimersAsync();
+    await expect(result).resolves.toBe('page');
+    expect(requestMock).toHaveBeenCalledTimes(2);
   });
-  const result = fetchPageText('https://usamasters.net/events');
-  await jest.runAllTimersAsync();
-  await expect(result).resolves.toBe('page');
-  expect(requestMock).toHaveBeenCalledTimes(2);
+
+  it('is asked again after a timeout, which Node reports as an abort', async () => {
+    jest.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(AbortSignal.abort(timeout()));
+    requestMock.mockImplementationOnce(() => {
+      const req = Object.assign(new EventEmitter(), { end: () => void req.emit('error', Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })) });
+      return req as never;
+    });
+    requestMock.mockImplementationOnce(page);
+    const result = fetchPageText('https://usamasters.net/events');
+    await jest.runAllTimersAsync();
+    await expect(result).resolves.toBe('page');
+  });
 });

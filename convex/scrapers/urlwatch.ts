@@ -19,7 +19,7 @@ import { pageChange, pageText, reportDelivery, WATCHED_PAGES } from './parse/wat
 type PageResult = { name: string; url: string; status: 'new' | 'unchanged' | 'changed' | 'error'; error?: string; diff?: string };
 
 const MAX_DIFF = 60_000;
-const RETRY_SHARE = 0.5;
+const RETRY_SHARE = 0.35;
 
 function emailBody(results: PageResult[]): string {
   const sections = results.map((r) => {

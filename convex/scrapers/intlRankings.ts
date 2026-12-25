@@ -27,7 +27,7 @@ type GroupCounts = Omit<GroupResult, 'meet' | 'gender' | 'ageCategory' | 'pruned
 type DeletedGroups = { deletedGroups: { meet: string; gender: string; ageCategory: string; deleted: number }[] };
 
 const readPdf = Effect.fnUntraced(function* (title: string, url: string) {
-  const bytes = yield* requested(() => fetchBytes(url, { timeoutMs: SLOW_SITE_TIMEOUT_MS }));
+  const bytes = yield* requested((signal) => fetchBytes(url, { timeoutMs: SLOW_SITE_TIMEOUT_MS, signal }));
   const pages = yield* decoding(() => pdfLines(bytes));
   return yield* parsing((): ParsedPdf => {
     const lines = pages.flat();

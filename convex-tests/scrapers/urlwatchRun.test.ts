@@ -1,5 +1,6 @@
 import { getFunctionName } from 'convex/server';
 import { sendEmail } from '../../convex/lib/email';
+import { RUN_BUDGET_MS } from '../../convex/scrapers/lib/budget';
 import { fetchPageText } from '../../convex/scrapers/lib/incompleteChain';
 import { run } from '../../convex/scrapers/urlwatch';
 import { handlerOf } from '../support/fakeDb';
@@ -14,10 +15,13 @@ jest.mock('../../convex/scrapers/parse/watchedPages', () => ({
 type Snapshot = { text: string; error?: string } | null;
 type Save = { url: string; text?: string; error?: string };
 
-function deployment(stored: Snapshot) {
+function deployment(stored: Snapshot, beforeReading = () => {}) {
   const saves: Save[] = [];
   const ctx = {
-    runQuery: async () => stored,
+    runQuery: async () => {
+      beforeReading();
+      return stored;
+    },
     runMutation: async (ref: unknown, args: Save) => {
       if (getFunctionName(ref as never) === 'scrapers/watchedPageState:save') saves.push(args);
     },
@@ -46,6 +50,17 @@ afterEach(() => {
 });
 
 describe('urlwatch run (#576)', () => {
+  it.each([
+    ['retries a page', 0, {}],
+    ['asks once, so the run ends in time,', RUN_BUDGET_MS / 2, { retry: 'none' }],
+  ])('%s when %i ms of its budget are gone', async (_does, elapsed, options) => {
+    const started = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(started);
+    const { runOnce } = deployment(null, () => clock.mockReturnValue(started + elapsed));
+    await runOnce();
+    expect(fetchPageText).toHaveBeenLastCalledWith('https://example.test/events', options);
+  });
+
   it('records a page first read after failed runs without reporting it, even where a report would fail', async () => {
     process.env.ALERT_EMAIL = 'alerts@example.test';
     const { saves, runOnce } = deployment({ text: '', error: 'GET failed with 503' });

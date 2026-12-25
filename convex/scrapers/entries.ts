@@ -13,7 +13,7 @@ import { NOT_REACHED, runBudget, type RunBudget } from './lib/budget';
 import { parsing, runScraper, SourceUnreadable, storing } from './lib/sourceError';
 
 const entriesTable = Effect.fnUntraced(function* (url: string, retry: RequestOptions['retry']) {
-  const answer = yield* requested(() => fetchJson(url, { timeoutMs: SLOW_SITE_TIMEOUT_MS, retry }));
+  const answer = yield* requested((signal) => fetchJson(url, { timeoutMs: SLOW_SITE_TIMEOUT_MS, retry, signal }));
   return yield* parsing(() => readEntriesTable(answer));
 });
 
