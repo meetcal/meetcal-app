@@ -6,9 +6,15 @@ jest.mock("unpdf", () => ({
   },
 }));
 
-jest.mock("@react-native-community/netinfo", () =>
-  require("@react-native-community/netinfo/jest/netinfo-mock.js"),
-);
+jest.mock("@react-native-community/netinfo", () => require("./jest/netinfo-mock"));
+
+jest.mock("react-native-reanimated", () => require("./jest/reanimated-mock"));
+jest.mock("react-native-safe-area-context", () => require("./jest/safe-area-mock"));
+jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
+jest.mock("@/contexts/ThemeContext", () => ({
+  ...jest.requireActual("@/contexts/ThemeContext"),
+  useTheme: () => ({ currentTheme: "light" }),
+}));
 
 const fastCheckParameters = require("./jest/fast-check-config").fastCheckParameters(process.env);
 require("fast-check").configureGlobal(fastCheckParameters);

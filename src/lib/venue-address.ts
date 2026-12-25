@@ -1,10 +1,11 @@
 import type { Venue } from '@/data/types/meet';
+import { readOldFormat } from '@/lib/old-formats';
 
 const PLACEHOLDER_PART = 'unknown';
 
 function realPart(value: string | null | undefined): string {
   const trimmed = typeof value === 'string' ? value.trim() : '';
-  return trimmed.toLowerCase() === PLACEHOLDER_PART ? '' : trimmed;
+  return readOldFormat('unknownVenueParts', () => (trimmed.toLowerCase() === PLACEHOLDER_PART ? '' : trimmed));
 }
 
 export interface VenueAddressLines {

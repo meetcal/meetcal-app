@@ -3,11 +3,10 @@ import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, s
 import { getMeetLiftingResults } from "@/lib/database/meet-data-reads";
 import { initStore } from "@/lib/database/offline-store-index";
 import { saveMeetLiftingResults } from "@/lib/database/meet-data-saves";
+import { clearStorage, isStored, removeStoredItem, storeItem, storedItem, storedKeys } from "@/test-support/stored";
 
 const saveAthleteHistory = (name: string, results: Parameters<typeof saveAthleteHistoryBatch>[0][number]["results"]) =>
   saveAthleteHistoryBatch([{ name, results }]);
-
-const mockStorage = new Map<string, string>();
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
@@ -15,32 +14,9 @@ jest.mock("@/lib/api/server-clock", () => ({
   getTrustedNow: () => mockTrustedNow(),
 }));
 
-jest.mock("@react-native-async-storage/async-storage", () => ({
-  __esModule: true,
-  default: {
-    getItem: jest.fn(async (key: string) => mockStorage.get(key) ?? null),
-    setItem: jest.fn(async (key: string, value: string) => {
-      mockStorage.set(key, value);
-    }),
-    removeItem: jest.fn(async (key: string) => {
-      mockStorage.delete(key);
-    }),
-    setMany: jest.fn(async (entries: Record<string, string>) => {
-      Object.entries(entries).forEach(([key, value]) => mockStorage.set(key, value));
-    }),
-    getMany: jest.fn(async (keys: string[]) =>
-      Object.fromEntries(keys.map((key) => [key, mockStorage.get(key) ?? null])),
-    ),
-    removeMany: jest.fn(async (keys: string[]) => {
-      keys.forEach((key) => mockStorage.delete(key));
-    }),
-    getAllKeys: jest.fn(async () => Array.from(mockStorage.keys())),
-  },
-}));
-
 describe("cached lifting result row validation", () => {
   beforeEach(async () => {
-    mockStorage.clear();
+    clearStorage();
     await initStore();
   });
 
@@ -78,7 +54,7 @@ describe("lifting results manifest bounds", () => {
   const HISTORY_KEY = "meetcal_athlete_history_jane doe";
 
   beforeEach(() => {
-    mockStorage.clear();
+    clearStorage();
     jest.spyOn(console, "error").mockImplementation(() => {});
   });
 
@@ -92,7 +68,7 @@ describe("lifting results manifest bounds", () => {
   ])("reads %s as no cached history without allocating per chunk", async (_label, chunks) => {
     const getMany = AsyncStorage.getMany as jest.Mock;
     getMany.mockClear();
-    mockStorage.set(
+    storeItem(
       HISTORY_KEY,
       `{"format":"deflate-base64-chunks-v1","chunks":${chunks}}`,
     );
@@ -107,7 +83,7 @@ describe("lifting results manifest bounds", () => {
   it("replaces a corrupt manifest without iterating its chunk count", async () => {
     const removeMany = AsyncStorage.removeMany as jest.Mock;
     removeMany.mockClear();
-    mockStorage.set(HISTORY_KEY, '{"format":"deflate-base64-chunks-v1","chunks":1000000000}');
+    storeItem(HISTORY_KEY, '{"format":"deflate-base64-chunks-v1","chunks":1000000000}');
 
     await saveAthleteHistory("Jane Doe", [
       { name: "Jane Doe", meet: "M", date: "2026-01-01", total: 200 } as never,
@@ -136,10 +112,10 @@ describe("batched athlete history writes", () => {
     removeItem: (AsyncStorage.removeItem as jest.Mock).mock.calls.length,
   });
   const historyKeys = () =>
-    Array.from(mockStorage.keys()).filter((k) => k.startsWith(HISTORY_PREFIX)).sort();
+    storedKeys().filter((k) => k.startsWith(HISTORY_PREFIX)).sort();
 
   beforeEach(async () => {
-    mockStorage.clear();
+    clearStorage();
     await initStore();
     jest.clearAllMocks();
     jest.spyOn(console, "error").mockImplementation(() => {});
@@ -194,12 +170,12 @@ describe("batched athlete history writes", () => {
 
   it("restores the previous manifest when a chunk did not persist", async () => {
     await saveAthleteHistory("Jane Doe", [row("Jane Doe", "2025-01-01")]);
-    const previousManifest = mockStorage.get(`${HISTORY_PREFIX}jane doe`);
+    const previousManifest = storedItem(`${HISTORY_PREFIX}jane doe`);
     (AsyncStorage.setMany as jest.Mock).mockImplementationOnce(
       async (entries: Record<string, string>) => {
         Object.entries(entries)
           .filter(([key]) => !key.includes("__chunk_"))
-          .forEach(([key, value]) => mockStorage.set(key, value));
+          .forEach(([key, value]) => storeItem(key, value));
       },
     );
 
@@ -207,7 +183,7 @@ describe("batched athlete history writes", () => {
       saveAthleteHistory("Jane Doe", [row("Jane Doe", "2026-01-01")]),
     ).rejects.toThrow(/Chunk 0 failed to persist/);
 
-    expect(mockStorage.get(`${HISTORY_PREFIX}jane doe`)).toBe(previousManifest);
+    expect(storedItem(`${HISTORY_PREFIX}jane doe`)).toBe(previousManifest);
     await expect(getAllCachedLiftingResultsForAthlete("Jane Doe")).resolves.toEqual([
       expect.objectContaining({ date: "2025-01-01" }),
     ]);
@@ -223,12 +199,12 @@ describe("batched athlete history writes", () => {
 
   it("puts legacy rows back when a chunk fails but the new manifest lands", async () => {
     const legacy = JSON.stringify([row("Jane Doe", "2024-01-01")]);
-    mockStorage.set(`${HISTORY_PREFIX}jane doe`, legacy);
+    storeItem(`${HISTORY_PREFIX}jane doe`, legacy);
     (AsyncStorage.setMany as jest.Mock).mockImplementationOnce(
       async (entries: Record<string, string>) => {
         Object.entries(entries)
           .filter(([key]) => !key.includes("__chunk_"))
-          .forEach(([key, value]) => mockStorage.set(key, value));
+          .forEach(([key, value]) => storeItem(key, value));
         throw new Error("SQLITE_FULL");
       },
     );
@@ -237,7 +213,7 @@ describe("batched athlete history writes", () => {
       saveAthleteHistory("Jane Doe", [row("Jane Doe", "2026-01-01")]),
     ).rejects.toThrow("SQLITE_FULL");
 
-    expect(mockStorage.get(`${HISTORY_PREFIX}jane doe`)).toBe(legacy);
+    expect(storedItem(`${HISTORY_PREFIX}jane doe`)).toBe(legacy);
     await expect(getAllCachedLiftingResultsForAthlete("Jane Doe")).resolves.toEqual([
       expect.objectContaining({ date: "2024-01-01" }),
     ]);
@@ -245,7 +221,7 @@ describe("batched athlete history writes", () => {
 
   it("does not prune another athlete's manifest whose key reads as a chunk key", async () => {
     await saveAthleteHistory("a__chunk_1", [row("a__chunk_1", "2025-01-01")]);
-    mockStorage.set(`${HISTORY_PREFIX}a`, JSON.stringify([row("a", "2024-01-01")]));
+    storeItem(`${HISTORY_PREFIX}a`, JSON.stringify([row("a", "2024-01-01")]));
 
     await saveAthleteHistory("a", [row("a", "2026-01-01")]);
 
@@ -260,17 +236,17 @@ describe("batched athlete history writes", () => {
   it("wraps a chunk generation past the largest a manifest can name", async () => {
     const max = Number.MAX_SAFE_INTEGER;
     await saveAthleteHistory("Jane Doe", [row("Jane Doe", "2025-01-01")]);
-    mockStorage.set(
+    storeItem(
       `${HISTORY_PREFIX}jane doe`,
       `{"format":"deflate-base64-chunks-v1","chunks":1,"generation":${max}}`,
     );
-    mockStorage.set(
+    storeItem(
       `${HISTORY_PREFIX}jane doe__chunk_0_g${max}`,
-      mockStorage.get(`${HISTORY_PREFIX}jane doe__chunk_0`) ?? "",
+      storedItem(`${HISTORY_PREFIX}jane doe__chunk_0`) ?? "",
     );
-    mockStorage.delete(`${HISTORY_PREFIX}jane doe__chunk_0`);
-    mockStorage.set(`${HISTORY_PREFIX}john roe`, JSON.stringify([row("John Roe", "2024-01-01")]));
-    mockStorage.set(`${HISTORY_PREFIX}john roe__chunk_0_g${max}`, "orphan");
+    removeStoredItem(`${HISTORY_PREFIX}jane doe__chunk_0`);
+    storeItem(`${HISTORY_PREFIX}john roe`, JSON.stringify([row("John Roe", "2024-01-01")]));
+    storeItem(`${HISTORY_PREFIX}john roe__chunk_0_g${max}`, "orphan");
 
     await saveAthleteHistoryBatch([
       { name: "Jane Doe", results: [row("Jane Doe", "2026-01-01")] },
@@ -308,10 +284,10 @@ describe("batched athlete history writes", () => {
 
   it("still reads a pre-generation manifest and its `__chunk_<n>` keys", async () => {
     await saveAthleteHistory("Jane Doe", [row("Jane Doe", "2025-01-01")]);
-    expect(mockStorage.get(`${HISTORY_PREFIX}jane doe`)).toBe(
+    expect(storedItem(`${HISTORY_PREFIX}jane doe`)).toBe(
       '{"format":"deflate-base64-chunks-v1","chunks":1}',
     );
-    expect(mockStorage.has(`${HISTORY_PREFIX}jane doe__chunk_0`)).toBe(true);
+    expect(isStored(`${HISTORY_PREFIX}jane doe__chunk_0`)).toBe(true);
 
     await expect(getAllCachedLiftingResultsForAthlete("Jane Doe")).resolves.toHaveLength(1);
   });

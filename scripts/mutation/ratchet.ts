@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
-import { attempt, type ScriptError } from '../effects/script-error';
+import type { Gh } from '../effects/gh';
+import { attempt } from '../effects/script-error';
 
 export const MUTATION_FLOORS_PATH = 'scripts/mutation/floors.json';
 export const MUTATION_ISSUE_LABEL = 'mutation';
@@ -20,7 +21,6 @@ export type Survivor = { file: string; line: number; mutator: string; replacemen
 export type ModuleScore = { file: string; detected: number; undetected: number; score: number; survivors: Survivor[] };
 export type MutationFloors = Readonly<Record<string, number>>;
 export type Regression = { file: string; floor: number; score: number; survivors: Survivor[]; fingerprint: string };
-export type Gh = (args: readonly string[]) => Effect.Effect<string, ScriptError>;
 export type IssueAction = { kind: 'created' | 'commented'; fingerprint: string; issue: number | null };
 
 export class RatchetInputInvalid extends Data.TaggedError('RatchetInputInvalid')<{ message: string }> {}
@@ -249,11 +249,3 @@ export const fileMutationIssues = Effect.fnUntraced(function* (
   });
   return yield* Effect.forEach(regressions, fileIssue);
 });
-
-export const dryRunGh =
-  (log: (line: string) => void): Gh =>
-  (args) =>
-    Effect.sync(() => {
-      log(`[dry run] gh ${args.map((arg) => JSON.stringify(arg)).join(' ')}`);
-      return args[0] === 'issue' && args[1] === 'list' ? '[]' : '';
-    });

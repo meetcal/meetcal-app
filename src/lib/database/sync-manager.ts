@@ -1,6 +1,5 @@
 import { AppState, type NativeEventSubscription } from 'react-native';
 import type { MeetName } from '@/data/types/meet';
-import { markMeetScheduleVerified } from '@/lib/database/meet-data-saves';
 import { scheduleResource } from '@/lib/database/schedule-resource';
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { devLog } from '../logger';
@@ -65,8 +64,7 @@ export class SyncManager {
       }
       this.lastSyncStartedAt = Date.now();
 
-      const result = await scheduleResource.revalidate(this.meetId);
-      if (!result.changed) await markMeetScheduleVerified(this.meetId);
+      await scheduleResource.revalidate(this.meetId);
     } catch (error) {
       this.lastSyncStartedAt = previousSyncStartedAt;
       console.error('Sync failed:', error);

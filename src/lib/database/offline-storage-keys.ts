@@ -1,5 +1,6 @@
 import { MeetName } from '@/data/types/meet';
 import { normalizeAthleteName, normalizePlatformKey } from '@/lib/athletes';
+import { readOldFormat } from '@/lib/old-formats';
 
 export const SCHEDULE_KEY_PREFIX = 'meetcal_schedule_';
 
@@ -8,6 +9,18 @@ export const ATHLETES_KEY_PREFIX = 'meetcal_athletes_';
 export const SESSION_ATHLETES_KEY_PREFIX = 'meetcal_session_athletes_';
 
 export const LIFTING_RESULTS_KEY_PREFIX = 'meetcal_lifting_results_';
+
+export function scheduleStorageKey(meetId: string): string {
+  return `${SCHEDULE_KEY_PREFIX}${meetId}`;
+}
+
+export function athletesStorageKey(meetId: string): string {
+  return `${ATHLETES_KEY_PREFIX}${meetId}`;
+}
+
+export function liftingResultsStorageKey(meetId: string): string {
+  return `${LIFTING_RESULTS_KEY_PREFIX}${meetId}`;
+}
 
 export const ATHLETE_HISTORY_KEY_PREFIX = 'meetcal_athlete_history_';
 
@@ -22,8 +35,10 @@ export function getAthleteBestsKey(normalizedName: string): string {
 }
 
 export function legacyAthleteKeyName(name: string): string | null {
-  const legacy = name.trim().toLowerCase().replace(/\s+/g, ' ');
-  return legacy.length > 0 && legacy !== normalizeAthleteName(name) ? legacy : null;
+  return readOldFormat('athleteKeysBeforeNfc', () => {
+    const legacy = name.trim().toLowerCase().replace(/\s+/g, ' ');
+    return legacy.length > 0 && legacy !== normalizeAthleteName(name) ? legacy : null;
+  });
 }
 
 export function getSessionAthletesKey(
@@ -33,4 +48,5 @@ export function getSessionAthletesKey(
 ): string {
   return `${SESSION_ATHLETES_KEY_PREFIX}${encodeURIComponent(meetId)}:${sessionNumber}:${encodeURIComponent(normalizePlatformKey(platform))}`;
 }
+
 export const LIFTING_RESULTS_CHUNK_MARKER = '__chunk_';

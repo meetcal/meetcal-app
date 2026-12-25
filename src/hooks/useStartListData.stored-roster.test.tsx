@@ -7,16 +7,17 @@ import { useSessionAthletes } from "@/hooks/useMeetAthletes";
 import { useStartListData } from "@/hooks/useStartListData";
 import { clearHttpValidatorCache } from "@/lib/api/revalidated-reads";
 import { setApiTransportForTests } from "@/lib/api/transport";
-import { saveMeetAthletes, saveMeetSchedule } from "@/lib/database/meet-data-saves";
-import { fetchApiRosterTagged } from "@/lib/api/meets-api";
-import { fetchSchedule } from "@/lib/database/queries";
+import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
+import { fetchApiRosterTagged, fetchApiSchedule } from "@/lib/api/meets-api";
 import { getSessionAthletesFromMeetCache } from "@/lib/database/session-roster-cache";
 import { isNetworkAvailable } from "@/lib/networkUtils";
 import { sessionsFromAthletes } from "@/lib/saved-sessions-list";
+import { storeSchedule } from "@/test-support/stored-schedule";
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
-  subscribeToNetworkChanges: jest.fn(() => () => {}),
+  onReconnect: jest.fn(() => () => {}),
+  watchNetworkStatus: jest.fn(() => () => {}),
 }));
 
 jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
@@ -193,7 +194,7 @@ describe("a wrong copy an earlier version stored beside the current tag", () => 
     const published = await fetchApiRosterTagged(MEET, null);
     if (published.status !== "fresh") throw new Error("expected a whole roster");
     const runningUpdate = jest.replaceProperty(Updates, "updateId", "earlier-update");
-    await saveMeetSchedule(MEET, await fetchSchedule(MEET));
+    await storeSchedule(MEET, await fetchApiSchedule(MEET));
     await saveMeetAthletes(MEET, published.value, REPUBLISHED.etag);
     runningUpdate.restore();
     served = REPUBLISHED;

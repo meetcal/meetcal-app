@@ -33,16 +33,19 @@ const sessionAthletesResource = createMutableResource<
       ? { data: athletes, lastUpdatedAt: Date.now() }
       : null;
   },
-  fetchFresh: async (meet, sessionNumber, platform) =>
-    filterSessionAthletes(
-      await fetchAthletesWithSession(meet, sessionNumber, platform),
-      sessionNumber,
-      platform,
-    ),
-  persistFresh: async (data, meet, sessionNumber, platform) => {
-    if (data.length === 0) return null;
-    await saveSessionAthletes(meet, sessionNumber, platform, data);
-    return { data, lastUpdatedAt: Date.now() };
+  source: {
+    kind: "plain",
+    fetch: async (meet, sessionNumber, platform) =>
+      filterSessionAthletes(
+        await fetchAthletesWithSession(meet, sessionNumber, platform),
+        sessionNumber,
+        platform,
+      ),
+    persist: async (data, meet, sessionNumber, platform) => {
+      if (data.length === 0) return null;
+      await saveSessionAthletes(meet, sessionNumber, platform, data);
+      return { data, lastUpdatedAt: Date.now() };
+    },
   },
   keepCached: (cached, fresh) =>
     !freshRosterReplacesShown(fresh.length, cached.length),

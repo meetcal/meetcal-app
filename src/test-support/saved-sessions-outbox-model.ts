@@ -14,7 +14,6 @@ import {
   chaosGetToken,
   installChaosTransport,
   installStorageChaos,
-  setNetInfoState,
   settlingTransportFaultArb,
   storageFaultArb,
   tokenFaultArb,
@@ -24,6 +23,7 @@ import {
   type TokenFault,
   type TransportFault,
 } from '@/test-support/chaos';
+import { setNetInfoState } from '@/test-support/network';
 import { itemAt } from '@/test-support/checked-access';
 
 export type OutboxModule = typeof import('@/lib/saved-sessions-outbox');

@@ -1,22 +1,12 @@
 import React from "react";
-import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
+import { act, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import * as DocumentPicker from "expo-document-picker";
 import { SubmitMeetForm } from "@/components/submit-meet/SubmitMeetForm";
 import { MeetCalApiError } from "@/lib/api/meetcal-api";
 import { sendMeetSubmission } from "@/lib/meet-submission";
+import { flushEffects } from "@/test-support/async";
+import { renderTree } from "@/test-support/render";
 
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
-jest.mock("react-native-reanimated", () => ({
-  __esModule: true,
-  default: { View: jest.requireActual("react-native").View },
-  useSharedValue: (value: number) => ({ value }),
-  useAnimatedStyle: () => ({}),
-  withSpring: (value: number) => value,
-}));
 jest.mock("expo-document-picker", () => ({ getDocumentAsync: jest.fn() }));
 const mockGetToken = jest.fn();
 jest.mock("@clerk/expo", () => ({
@@ -50,10 +40,8 @@ const text = (tree: ReactTestRenderer) =>
     .join("\n");
 
 async function render(onDone = jest.fn()) {
-  let tree!: ReactTestRenderer;
-  await act(async () => {
-    tree = create(<SubmitMeetForm onDone={onDone} bottomInset={0} />);
-  });
+  const tree = renderTree(<SubmitMeetForm onDone={onDone} bottomInset={0} />);
+  await flushEffects();
   return tree;
 }
 

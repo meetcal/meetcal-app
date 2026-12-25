@@ -2,60 +2,16 @@ import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { fetchApiMeets } from '@/lib/api/meets-api';
 import { awaitServerClock, getServerClockSample, getTrustedNow, MAX_PLAUSIBLE_CLOCK_SKEW_MS, SERVER_CLOCK_DECISION_GRACE_MS, resetServerClockForTests, SERVER_CLOCK_RESAMPLE_MS } from '@/lib/api/server-clock';
 import { MeetCalApiError, readQuery } from '@/lib/api/meetcal-api';
-import { isClockCall } from '@/test-support/json-transport-stub';
-import { setApiTransportForTests, TransportRequestError, type ApiCall } from './transport';
-import { itemAt } from '@/test-support/checked-access';
+import { answer, apiFailure, installTransport } from '@/test-support/recording-transport';
+import { setApiTransportForTests } from './transport';
+import { deferred, flushPromises } from '@/test-support/async';
 
 const readPublicNames = () => readQuery('/names', 'meets:names');
 
 const HOUR_MS = 60 * 60 * 1000;
 
-type Responder = (call: ApiCall) => unknown;
-
-function installTransport(respond: Responder, clock: Responder = () => Date.now()) {
-  const transport = jest.fn(
-    async (call: ApiCall): Promise<unknown> => (isClockCall(call) ? clock(call) : respond(call)),
-  );
-  setApiTransportForTests(transport);
-  const allCalls = (): ApiCall[] => transport.mock.calls.map(([{ signal: _signal, ...call }]) => call);
-  const dataCalls = (): ApiCall[] => allCalls().filter((call) => !isClockCall(call));
-  const clockCalls = (): ApiCall[] => allCalls().filter((call) => isClockCall(call));
-  const lastCall = (): ApiCall => {
-    const calls = dataCalls();
-    if (calls.length === 0) throw new Error('no data call was made');
-    return itemAt(calls, -1);
-  };
-  return { transport, dataCalls, clockCalls, lastCall };
-}
-
-function answer(body: unknown, etag: string | null = null): Responder {
-  return (call) => (call.conditional ? { etag, body } : body);
-}
-
-function apiFailure(status: number, data: Record<string, unknown> = { error: 'failed' }) {
-  return new TransportRequestError(
-    `query failed with ${status}`,
-    status,
-    JSON.stringify({ status, ...data }),
-  );
-}
-
 function never(): Promise<never> {
   return new Promise<never>(() => {});
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
-async function flushMicrotasks(): Promise<void> {
-  for (let i = 0; i < 20; i += 1) await Promise.resolve();
 }
 
 beforeEach(() => {
@@ -130,7 +86,7 @@ describe('server clock', () => {
     expect(getServerClockSample()?.skewMs).toBe(5000);
 
     refresh.resolve(Date.now() + 7000);
-    await flushMicrotasks();
+    await flushPromises();
     expect(getServerClockSample()).toEqual({
       skewMs: 7000,
       sampledAt: T0 + SERVER_CLOCK_RESAMPLE_MS + 1,
@@ -151,12 +107,12 @@ describe('server clock', () => {
 
     for (let i = 0; i < 3; i += 1) {
       await expect(readPublicNames()).resolves.toEqual(['Club A']);
-      await flushMicrotasks();
+      await flushPromises();
       expect(getServerClockSample()).toBeNull();
       expect(getTrustedNow()).toBeNull();
     }
     await readPublicNames();
-    await flushMicrotasks();
+    await flushPromises();
 
     expect(clockCalls()).toHaveLength(4);
     expect(getServerClockSample()?.skewMs).toBe(30_000);
@@ -172,7 +128,7 @@ describe('server clock', () => {
     );
 
     await expect(fetchApiMeets()).rejects.toBeInstanceOf(MeetCalApiError);
-    await flushMicrotasks();
+    await flushPromises();
     expect(getServerClockSample()?.skewMs).toBe(60_000);
   });
 
@@ -191,7 +147,7 @@ describe('server clock', () => {
     expect(clockCalls()).toHaveLength(1);
     expect(dataCalls()).toHaveLength(2);
 
-    await flushMicrotasks();
+    await flushPromises();
     expect(firstSettled).toBe(true);
     expect(secondSettled).toBe(true);
     await expect(first).resolves.toEqual(['Club A']);
@@ -211,10 +167,10 @@ describe('server clock', () => {
     expect(clockCalls()).toHaveLength(1);
 
     jest.advanceTimersByTime(1);
-    await flushMicrotasks();
+    await flushPromises();
     clockAnswer = () => Date.now() + 42_000;
     await expect(readPublicNames()).resolves.toEqual(['Club A']);
-    await flushMicrotasks();
+    await flushPromises();
     expect(clockCalls()).toHaveLength(2);
     expect(getServerClockSample()).toEqual({ skewMs: 42_000, sampledAt: T0 + SAMPLE_TIMEOUT_MS });
   });
@@ -228,7 +184,7 @@ describe('server clock', () => {
     await expect(readPublicNames()).resolves.toEqual(['Club A']);
     jest.advanceTimersByTime(MAX_ROUND_TRIP_MS + 1);
     clock.resolve(Date.now() + 60_000);
-    await flushMicrotasks();
+    await flushPromises();
     expect(getServerClockSample()).toBeNull();
 
     const sentAt = Date.now();
@@ -236,7 +192,7 @@ describe('server clock', () => {
     await readPublicNames();
     jest.advanceTimersByTime(MAX_ROUND_TRIP_MS);
     clock.resolve(Date.now() + 60_000);
-    await flushMicrotasks();
+    await flushPromises();
     expect(clockCalls()).toHaveLength(2);
     expect(getServerClockSample()).toEqual({
       skewMs: 60_000 + MAX_ROUND_TRIP_MS / 2,
@@ -249,7 +205,7 @@ describe('server clock', () => {
       jest.useFakeTimers({ now: T0 });
       const { clockCalls } = installTransport(answer([]), () => T0 + 5000);
       await readPublicNames();
-      await flushMicrotasks();
+      await flushPromises();
       expect(clockCalls()).toHaveLength(1);
 
       await expect(awaitServerClock()).resolves.toEqual({ skewMs: 5000, sampledAt: T0 });
@@ -266,11 +222,11 @@ describe('server clock', () => {
       void awaitServerClock().then((value) => {
         sample = value;
       });
-      await flushMicrotasks();
+      await flushPromises();
       expect(sample).toBe('pending');
 
       clock.resolve(T0 + 7000);
-      await flushMicrotasks();
+      await flushPromises();
       expect(sample).toEqual({ skewMs: 7000, sampledAt: T0 });
       expect(clockCalls()).toHaveLength(1);
     });
@@ -292,9 +248,9 @@ describe('server clock', () => {
         settled = true;
       });
 
-      await flushMicrotasks();
+      await flushPromises();
       jest.advanceTimersByTime(SERVER_CLOCK_DECISION_GRACE_MS - 1);
-      await flushMicrotasks();
+      await flushPromises();
       expect(settled).toBe(false);
 
       jest.advanceTimersByTime(1);

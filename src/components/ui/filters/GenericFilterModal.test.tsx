@@ -7,12 +7,7 @@ import GenericFilterModal, {
 } from "@/components/ui/filters/GenericFilterModal";
 import { defined, itemAt } from "@/test-support/checked-access";
 
-jest.mock("react-native-safe-area-context", () => ({
-  SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
 jest.mock("@/lib/haptics", () => ({ lightImpact: jest.fn() }));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 
 const AGE_GROUPS: Record<string, string[]> = {
   USAW: ["U13", "U15", "Youth", "Junior", "Senior"],
