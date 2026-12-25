@@ -129,9 +129,7 @@ export async function addPendingHistoryNames(meet: MeetName, names: readonly str
 }
 
 export function forgetHistoryState(): Promise<void> {
-  return promised(
-    inTurn(historyStateWrites, Effect.forEach([HISTORY_SYNCED_AT_KEY, HISTORY_PENDING_KEY], removeStored, { discard: true })),
-  );
+  return promised(inTurn(historyStateWrites, removeStored(HISTORY_SYNCED_AT_KEY, HISTORY_PENDING_KEY)));
 }
 
 export async function planHistoryDownload(input: {

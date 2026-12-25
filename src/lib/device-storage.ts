@@ -13,7 +13,8 @@ export const storedText = (key: string) => storage(() => AsyncStorage.getItem(ke
 
 export const storeJson = (key: string, value: unknown) => storage(() => AsyncStorage.setItem(key, JSON.stringify(value)));
 
-export const removeStored = (key: string) => storage(() => AsyncStorage.removeItem(key));
+export const removeStored = (...keys: readonly [string, ...string[]]) =>
+  storage(() => (keys.length === 1 ? AsyncStorage.removeItem(keys[0]) : AsyncStorage.removeMany([...keys])));
 
 export const logged = (message: string, level: 'error' | 'warn' = 'error') => (failure: StorageFailed) =>
   Effect.sync(() => console[level](message, failure.cause));

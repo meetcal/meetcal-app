@@ -118,7 +118,7 @@ async function removeAllAthleteHistory(): Promise<void> {
   const athleteHistoryKeys = keys.filter(
     (k) => k.startsWith(ATHLETE_HISTORY_KEY_PREFIX) || k.startsWith(ATHLETE_BESTS_KEY_PREFIX),
   );
-  await removeManyBatched(athleteHistoryKeys);
-  await clearAllPackageEtags();
-  await forgetHistoryState();
+  const removals = await Promise.allSettled([removeManyBatched(athleteHistoryKeys), clearAllPackageEtags(), forgetHistoryState()]);
+  const failed = removals.find((removal) => removal.status === 'rejected');
+  if (failed) throw failed.reason;
 }
