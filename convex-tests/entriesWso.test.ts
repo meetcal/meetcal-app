@@ -41,6 +41,15 @@ describe('WSOs for synced entries (#345)', () => {
     await expect(handlerOf<{ memberIds: string[] }, unknown>(memberWsos)({ db }, { memberIds: Array.from({ length: 501 }, (_, i) => String(i)) })).rejects.toThrow('at most 500');
   });
 
+  it('leaves out the WSO of a stranger whose lot number is the member’s number', async () => {
+    const { db } = fakeDb({
+      athletes: [registration('395', 'Open 2024', 'Carolina'), { ...registration('395', 'Masters Open', 'Florida'), name: 'Lori Fox' }],
+      lifter_memberships: [{ membership: '395', athleteId: 'L1' }],
+      lifter_names: [{ nameKey: 'member 395', athleteId: 'L1' }],
+    });
+    expect(await handlerOf<{ memberIds: string[] }, Record<string, string>>(memberWsos)({ db }, { memberIds: ['395'] })).toEqual({ 395: 'Carolina' });
+  });
+
   it("takes the WSO of the latest meet, not the row stored last", async () => {
     const meetRow = (name: string, startDate: string) => ({ name, startDate, endDate: startDate });
     const memberWso = handlerOf<{ memberIds: string[] }, Record<string, string>>(memberWsos);

@@ -1,5 +1,5 @@
 import { meetResultTitles } from '../lib/meetReads';
-import { MEETS_MAX, RECORDS_MAX, readAll } from '../lib/boundedRead';
+import { MEETS_MAX, MEMBER_REGISTRATIONS_MAX, RECORDS_MAX, readAll } from '../lib/boundedRead';
 import { mapInBatches } from '../lib/concurrency';
 import { v } from 'convex/values';
 import { internalQuery, type QueryCtx } from '../_generated/server';
@@ -7,6 +7,8 @@ import type { Doc } from '../_generated/dataModel';
 import { meetByName, oldestMeet } from '../lib/meetData';
 import { isAnotherEvent } from '../lib/meetStatus';
 import { isoDateOf } from '../lib/dates';
+import { holderOfNumber } from '../lib/lifterHistory';
+import { memberIdNamesLifter } from '../lib/memberIds';
 import { DEFAULT_FEDERATION, federationOfRow } from '../lib/federations';
 import { canonicalMeetDate, isMeetTimeZone } from '../lib/validation';
 import { oneClockCountryZone, usTerritoryTimeZone } from './lib/countries';
@@ -112,7 +114,6 @@ export const meetDataProblems = internalQuery({
   },
 });
 
-const MEMBER_WSO_READS = 50;
 const MEMBER_LOOKUP_BATCH = 250;
 
 export const memberWsos = internalQuery({
@@ -126,14 +127,17 @@ export const memberWsos = internalQuery({
       return meetDates.get(meet)!;
     };
     const wsos = await mapInBatches(ids, MEMBER_LOOKUP_BATCH, async (memberId) => {
-      const rows = await ctx.db
-        .query('athletes')
-        .withIndex('by_memberId_and_wso', (q) => q.eq('memberId', memberId).gt('wso', ''))
-        .take(MEMBER_WSO_READS);
+      const holder = await holderOfNumber(ctx, memberId);
+      const rows = await readAll(
+        ctx.db.query('athletes').withIndex('by_memberId_and_wso', (q) => q.eq('memberId', memberId).gt('wso', '')),
+        MEMBER_REGISTRATIONS_MAX,
+        'registrations of one member naming a WSO',
+      );
       let best: { wso: string; date: string; created: number } | null = null;
       for (const row of rows) {
         const wso = (row.wso ?? '').trim();
-        if (wso === '') continue;
+        const isStranger = holder !== null && !memberIdNamesLifter({ memberId, name: row.name }, holder.nameKeys);
+        if (wso === '' || isStranger) continue;
         const date = await meetDate(row.meet);
         if (best === null || date > best.date || (date === best.date && row._creationTime > best.created)) best = { wso, date, created: row._creationTime };
       }
