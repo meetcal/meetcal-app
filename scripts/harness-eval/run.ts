@@ -12,7 +12,7 @@ import { runClaude, transcriptPath } from './claude';
 import { gradeTrial, type CheckResult } from './grade';
 import { renderComparison, renderScores, trialPassed, withRerunTrials, type RunSummary, type TrialResult } from './report';
 import { callLines, parseTranscript, type Transcript } from './transcript';
-import { buildTrialTree, commitOf, finalDiff, nameThatHidesTheCase, openTrialTree, ROOT, type TrialTree } from './trial-tree';
+import { buildTrialTree, commitOf, finalDiff, nameThatHidesTheCase, openTrialTree, relinkDependenciesAnAgentRemoved, ROOT, type TrialTree } from './trial-tree';
 
 const RUNS_DIRECTORY = join(ROOT, '.harness-eval');
 const TREES_DIRECTORY = join(tmpdir(), 't3code');
@@ -161,6 +161,7 @@ const runTrial = Effect.fnUntraced(function* (trial: Trial, options: Options) {
   const startedAt = Date.now();
   const { tree, transcript, diff } = yield* options.regrade ? reopenTrial(trial, options) : askTheAgent(trial, options);
   const minutes = (Date.now() - startedAt) / 60_000;
+  yield* attempt(() => relinkDependenciesAnAgentRemoved(tree.work));
   const checks: CheckResult[] = transcript.serviceFailed ? [] : yield* gradeTrial(trial.evalCase, { transcript, diff }, tree, options.judge);
   const result: TrialResult = {
     caseId: trial.evalCase.id,

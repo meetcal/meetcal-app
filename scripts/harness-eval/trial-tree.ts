@@ -115,6 +115,12 @@ const linkDependencies = (work: string) => {
   }
 };
 
+export const relinkDependenciesAnAgentRemoved = (work: string) => {
+  if (existsSync(join(work, 'node_modules', 'jest-expo'))) return;
+  rmSync(join(work, 'node_modules'), { recursive: true, force: true });
+  linkDependencies(work);
+};
+
 export const buildTrialTree = (directory: string, evalCase: EvalCase, harness: string): TrialTree => {
   rmSync(directory, { recursive: true, force: true });
   mkdirSync(join(directory, 'tmp'), { recursive: true });
