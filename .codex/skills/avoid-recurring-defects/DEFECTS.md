@@ -126,14 +126,8 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Looks like:** a re-export file with no importers, a field nothing reads (a result `id` that is always 0), public items only tests use, a comment describing code that was replaced.
 
-**Do instead:** delete what the change orphans, in the same pull request.
+A feature moves to another tool and its options stay behind (the simulator lease left in the gate's lock after simgate took over). A client keeps handling an answer the server stopped sending (`Retry-After`, from the retired Rust API).
 
-**Search:** `entire graph neighbors --repo . --head --format agent --symbol <Name> --direction in` for each export you stop using; `rg "allow\(dead_code\)" web/src cli/src`.
+**Do instead:** delete what the change orphans, in the same pull request. When a feature moves, read every caller of the function it used: an option none of them passes goes with the feature.
 
-## A Test That Our Code Cannot Fail
-
-**Looks like:** a test that parses a literal and asserts the same literal in the matching field (clap, serde, JSON), sorts or sums a list with code written in the test, asserts a value its own helper built, checks that a removed command, flag or string is still gone, compares today's code with a copy of the code it replaced, or repeats a case that another test already fails for. Seen as one parse file for each CLI command, hand-written JSON beside the wire fixtures, and one browser spec run in five projects that differ in nothing it checks.
-
-**Do instead:** before writing a test, name the one-line change to our code that would make it fail, and check that no other test fails for that change. If there is none, do not write it. A comparison with replaced code belongs to the pull request that replaces it, and is deleted before the merge.
-
-**Search:** `rg -l "parse_from" cli/tests`, `rg "not\.toContain|doesNotMatch|assert!\(!" -g '*test*'` for strings that no longer exist in the source, and `rg "\b(old|legacy|previous)[A-Z]\w+ = \(|function (old|legacy)" convex-tests src scripts -g '*test*'`.
+**Search:** `entire graph neighbors --repo . --head --format agent --symbol <Name> --direction in` for each export you stop using; `rg "allow\(dead_code\)" web/src cli/src`; `rg "runLocked\("` (the callers of the function a moved feature used, for options none of them passes); `rg "Retry-After|retryAfter" src web cli` for what remains of the Rust API.

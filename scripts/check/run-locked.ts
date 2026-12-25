@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 
 import { exitStatusOf, NOT_STARTED_EXIT_CODE, SIGNAL_EXIT_CODES } from './exit-status';
 import {
-  LockHeldByWorktreeError,
   acquireLock,
   processStartTime,
   recordChildPid,
@@ -11,27 +10,10 @@ import {
   sweepLeftovers,
   type LockOwner,
 } from './lock';
-import { processTree, signalProcesses } from './process-tree';
 
-const LEASE_EXPIRED_EXIT_CODE = 124;
-const LEASE_WARNING_MS = 2 * 60_000;
-const LEASE_KILL_GRACE_MS = 10_000;
+export type RunLockedOptions = { lockPath: string; label: string };
 
-export type RunLockedOptions = {
-  lockPath: string;
-  label: string;
-  refuseSameWorktree?: boolean;
-  leaseMs?: number;
-  leaseHint?: string;
-  beforeRun?: () => Promise<string | undefined>;
-};
-
-const minutes = (ms: number) => `${Math.round((ms / 60_000) * 10) / 10}m`;
-
-export async function runLocked(
-  command: string[],
-  { lockPath, label, refuseSameWorktree = false, leaseMs, leaseHint = '', beforeRun }: RunLockedOptions,
-): Promise<never> {
+export async function runLocked(command: string[], { lockPath, label }: RunLockedOptions): Promise<never> {
   const [program, ...args] = command;
   if (program === undefined) {
     console.error(`${label}: no command to run`);
@@ -54,44 +36,12 @@ export async function runLocked(
   }
 
   sweepLeftovers(lockPath);
-  try {
-    await acquireLock(lockPath, owner, { label, refuseWorktree: refuseSameWorktree ? owner.worktree : undefined });
-  } catch (error) {
-    if (!(error instanceof LockHeldByWorktreeError)) throw error;
-    console.error(`${label} is already running in this worktree (pid ${error.owner.pid}); stop it first.`);
-    process.exit(1);
-  }
+  await acquireLock(lockPath, owner, { label });
   process.on('exit', () => releaseLock(lockPath, owner));
 
-  const problem = await beforeRun?.();
-  if (problem !== undefined) {
-    console.error(problem);
-    process.exit(1);
-  }
-
-  if (leaseMs !== undefined) owner.leaseEndsAtMs = Date.now() + leaseMs;
   const started = spawn(program, args, { stdio: 'inherit' });
   child = started;
   if (started.pid !== undefined) recordChildPid(lockPath, owner, started.pid);
-
-  let leaseExpired = false;
-  if (leaseMs !== undefined && started.pid !== undefined) {
-    const pid = started.pid;
-    const hint = leaseHint ? ` ${leaseHint}` : '';
-    if (leaseMs > LEASE_WARNING_MS) {
-      setTimeout(
-        () => console.error(`${label}: the lock's ${minutes(leaseMs)} lease ends in 2 minutes.${hint}`),
-        leaseMs - LEASE_WARNING_MS,
-      ).unref();
-    }
-    setTimeout(() => {
-      leaseExpired = true;
-      console.error(`${label}: the lock's ${minutes(leaseMs)} lease ended; stopping it for the next waiter.${hint}`);
-      const tree = processTree(pid);
-      signalProcesses(tree, 'SIGTERM');
-      setTimeout(() => signalProcesses(tree, 'SIGKILL'), LEASE_KILL_GRACE_MS).unref();
-    }, leaseMs).unref();
-  }
 
   const [code, signal] = await new Promise<[number | null, NodeJS.Signals | null]>((resolve) => {
     started.on('error', (error) => {
@@ -100,6 +50,5 @@ export async function runLocked(
     });
     started.on('exit', (exitCode, exitSignal) => resolve([exitCode, exitSignal]));
   });
-  if (leaseExpired) process.exit(LEASE_EXPIRED_EXIT_CODE);
   process.exit(exitStatusOf(code, signal));
 }

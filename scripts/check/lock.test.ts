@@ -5,9 +5,7 @@ import { join } from 'node:path';
 
 import {
   LOCK_NAME,
-  LockHeldByWorktreeError,
   acquireLock,
-  describeOwner,
   isOwnerAlive,
   isProcessAlive,
   processStartTime,
@@ -203,22 +201,9 @@ describe('acquireLock', () => {
     expect(reports[0]).toMatch(/^Waiting for Metro in \/work\/busy \(pid 1, running /);
   });
 
-  it("refuses to wait on a live holder in the caller's own worktree", async () => {
-    tryAcquireLock(lockPath, owner(1, 'busy'));
-    await expect(
-      acquireLock(lockPath, owner(2, 'next'), {
-        refuseWorktree: '/work/busy',
-        isAlive: () => true,
-        sleep: () => Promise.reject(new Error('should not wait')),
-      }),
-    ).rejects.toBeInstanceOf(LockHeldByWorktreeError);
-    expect(readLockOwner(lockPath)?.token).toBe('busy');
-  });
-
   it('takes over a lock from its own worktree whose holder has exited', async () => {
     tryAcquireLock(lockPath, owner(1, 'busy'));
-    await acquireLock(lockPath, owner(2, 'next'), {
-      refuseWorktree: '/work/busy',
+    await acquireLock(lockPath, { ...owner(2, 'next'), worktree: '/work/busy' }, {
       isAlive: () => false,
       sleep: () => Promise.reject(new Error('should not wait')),
     });
@@ -242,20 +227,6 @@ describe('acquireLock', () => {
     });
     await Promise.all(waiters);
     expect(holders).toEqual(['done', 'done', 'done']);
-  });
-});
-
-describe('describeOwner', () => {
-  it('says when a leased holder will let go', () => {
-    const leased = { ...owner(1, 'busy'), startedAtMs: 0, leaseEndsAtMs: 30 * 60_000 };
-    expect(describeOwner(leased, 5 * 60_000)).toBe('/work/busy (pid 1, running 5m, lease ends in 25m)');
-    expect(describeOwner(leased, 40 * 60_000)).toBe('/work/busy (pid 1, running 40m, lease ends in 0m)');
-    expect(describeOwner(owner(1, 'busy'), 60_000)).toBe('/work/busy (pid 1, running 1m)');
-  });
-
-  it('keeps a lease in the owner file it reads back', () => {
-    tryAcquireLock(lockPath, { ...owner(1, 'a'), leaseEndsAtMs: 5 });
-    expect(readLockOwner(lockPath)?.leaseEndsAtMs).toBe(5);
   });
 });
 
