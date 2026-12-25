@@ -197,7 +197,7 @@ pub(crate) fn is_sport80_link(text: &str) -> bool {
 }
 
 pub(crate) fn match_details(found: &MeetMatch) -> String {
-    use crate::pages::comp_data::format::format_us_date;
+    use crate::shared::format::format_us_date;
     let dates = match (found.start_date.as_str(), found.end_date.as_str()) {
         ("", _) => String::new(),
         (start, end) if end.is_empty() || end == start => format_us_date(start),
@@ -409,7 +409,7 @@ pub(crate) fn is_clock(text: &str) -> bool {
 }
 
 pub(crate) fn checked_options(form: &OptionsForm) -> Result<BuilderOptions, String> {
-    use crate::pages::comp_data::format::format_us_date;
+    use crate::shared::format::format_us_date;
     let mut days = Vec::new();
     for day in form.days.iter().filter(|day| day.included) {
         let first_start = day.first_start.trim();
@@ -566,7 +566,7 @@ pub(crate) fn cooldown_note(checked_at: &str, next_check_at: &str) -> String {
 }
 
 pub(crate) fn session_when(session: &BuiltSession) -> String {
-    use crate::pages::comp_data::format::{format_us_date, format_us_time};
+    use crate::shared::format::{format_us_date, format_us_time};
     if session.is_scheduled() {
         format!(
             "{} · {}",

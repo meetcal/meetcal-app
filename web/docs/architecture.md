@@ -121,7 +121,7 @@ deploy.
 
 ## Tables
 
-Every long table renders through `RowsTable` (`src/pages/comp_data/ui.rs`): the first
+Every long table renders through `RowsTable` (`src/shared/ui.rs`): the first
 `ROWS_SHOWN_FIRST` (100) rows of the current filter and sort, and a Show More button that adds
 `ROWS_ADDED_BY_SHOW_MORE` (100) more; a new filter or sort starts again from the first rows. Rows
 are keyed by their place in the answer (`<For>`), so a new sort moves the rows already drawn
@@ -384,7 +384,7 @@ Each route needs a document that search engines and link previews can read befor
 - `vercel.json` rewrites each route to its shell (`/records` to `/seo/records.html`).
 - Once the app runs, `RouteMetadata` (`src/components/seo.rs`) keeps the title and meta tags in
   step as the user navigates. Data pages take theirs from `DATA_PAGES` in
-  `src/pages/comp_data/catalog.rs`.
+  `src/routes/catalog.rs`.
 
 ### Adding a page
 
@@ -392,7 +392,7 @@ For a new competition data page, all of these change together:
 
 1. `src/pages/comp_data/<page>.rs` (and `mod.rs`).
 2. `src/app.rs`: the route, inside `SubscriptionGate page=catalog::<PAGE>`.
-3. `src/pages/comp_data/catalog.rs`: a `const` for the page (its label, heading, intro,
+3. `src/routes/catalog.rs`: a `const` for the page (its label, heading, intro,
    description and SEO title, `access: Access::Subscription`) listed in `DATA_PAGES`. The page
    reads its heading and intro from it (`<DataPage page=catalog::<PAGE>>`), and so do the gate and
    the page's prerendered shell; it also adds the page to the header menu, the data home and the

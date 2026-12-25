@@ -1,8 +1,8 @@
 use leptos::prelude::*;
 use leptos_router::components::A;
 
-use crate::app::link_rel;
 use crate::components::store_links::{APP_STORE_URL, PLAY_STORE_URL};
+use crate::routes::link_rel;
 
 #[component]
 pub fn Footer() -> impl IntoView {

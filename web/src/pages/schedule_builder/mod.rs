@@ -7,7 +7,7 @@ mod models;
 mod publish;
 
 use crate::auth::{AuthContext, AuthState};
-use crate::pages::comp_data::loading::{Load, LoadState, load_error};
+use crate::shared::loading::{Load, LoadState, load_error};
 use crate::utils::api::{
     self, Basis, BuilderEdit, BuilderOptions, ExportFormat, MeetMatches, ScheduleBase,
 };

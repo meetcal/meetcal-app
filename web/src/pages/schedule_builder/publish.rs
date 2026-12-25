@@ -2,7 +2,7 @@ use super::board::alert_line;
 use super::browser::local_date;
 use super::models::{Publications, publication_status_label};
 use crate::auth::{AuthContext, AuthState};
-use crate::pages::comp_data::loading::{Load, LoadState, load_error};
+use crate::shared::loading::{Load, LoadState, load_error};
 use crate::utils::api::{
     self, Basis, BuilderEdit, BuilderOptions, PublishOutcome, PublishStatus, ScheduleBase,
 };
@@ -151,7 +151,7 @@ fn SignedInPublish(
                 .map_err(|error| error.to_string())
         },
     );
-    let email = RwSignal::new(crate::auth::primary_email().unwrap_or_default());
+    let email = RwSignal::new(crate::auth::clerk_primary_email().unwrap_or_default());
     let phase = RwSignal::new(Phase::Ready);
     let error = RwSignal::new(None::<String>);
     let in_flight = StoredValue::new_local(None::<AbortHandle>);

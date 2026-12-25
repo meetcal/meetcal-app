@@ -1,7 +1,7 @@
-use super::{
+use crate::routes::catalog;
+use crate::shared::{
     address::{HistoryEntry, query_param, use_page_address},
     athlete_autocomplete::AthleteAutocomplete,
-    catalog,
     format::NO_VALUE,
     loading::{Load, LoadState, load_error},
     ui::{DataMetric, DataPage, DataStatus, TableSkeleton},

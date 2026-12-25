@@ -1,4 +1,4 @@
-use crate::app::link_rel;
+use crate::routes::link_rel;
 use leptos::prelude::*;
 use leptos_router::components::A;
 

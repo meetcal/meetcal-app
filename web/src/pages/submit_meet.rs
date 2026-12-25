@@ -502,7 +502,7 @@ async fn send_submission(
         meet_name: checked.meet_name,
         start_date: checked.start_date,
         end_date: checked.end_date,
-        contact_email: crate::auth::primary_email(),
+        contact_email: crate::auth::clerk_primary_email(),
         files,
     };
     let outcome = api::submit_meet(&submission)

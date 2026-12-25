@@ -1,9 +1,12 @@
+use crate::js::error_message;
 use anyhow::{Result, anyhow};
 use leptos::prelude::*;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
 use wasm_bindgen_futures::JsFuture;
 
 pub const CLERK_PUBLISHABLE_KEY: Option<&str> = option_env!("CLERK_PUBLISHABLE_KEY");
+
+const UNREACHABLE: &str = "The authentication service could not be reached.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AuthState {
@@ -18,22 +21,29 @@ pub struct AuthContext {
     pub state: ReadSignal<AuthState>,
     set_state: WriteSignal<AuthState>,
     started: StoredValue<bool>,
+    forget: fn(KeptForUser),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeptForUser {
+    AccessPass,
+    PremiumAnswers,
 }
 
 #[wasm_bindgen(module = "/src/auth_bridge.js")]
 extern "C" {
     fn initialize_clerk(publishable_key: &str, callback: &js_sys::Function) -> js_sys::Promise;
     fn clerk_may_be_signed_in() -> bool;
-    fn clerk_signed_in_user() -> Option<String>;
+    pub(crate) fn clerk_signed_in_user() -> Option<String>;
 
-    fn mount_clerk_user_button(element: &web_sys::HtmlElement);
-    fn unmount_clerk_user_button(element: &web_sys::HtmlElement);
-    fn mount_clerk_sign_in(element: &web_sys::HtmlElement);
-    fn unmount_clerk_sign_in(element: &web_sys::HtmlElement);
+    pub(crate) fn mount_clerk_user_button(element: &web_sys::HtmlElement);
+    pub(crate) fn unmount_clerk_user_button(element: &web_sys::HtmlElement);
+    pub(crate) fn mount_clerk_sign_in(element: &web_sys::HtmlElement);
+    pub(crate) fn unmount_clerk_sign_in(element: &web_sys::HtmlElement);
     fn open_clerk_sign_in() -> js_sys::Promise;
 
     fn clerk_session_token() -> js_sys::Promise;
-    fn clerk_primary_email() -> Option<String>;
+    pub(crate) fn clerk_primary_email() -> Option<String>;
 }
 
 impl AuthContext {
@@ -43,6 +53,7 @@ impl AuthContext {
             state,
             set_state,
             started: StoredValue::new(false),
+            forget: |_| {},
         }
     }
 
@@ -66,26 +77,31 @@ impl AuthContext {
         if self.state.get_untracked() != AuthState::Loading {
             self.set_state.set(AuthState::Loading);
         }
-        let state = self.state;
         let set_state = self.set_state;
         let callback = Closure::<dyn Fn(JsValue)>::new(move |user_id: JsValue| {
-            let next = auth_state_for(user_id.as_string());
-            let previous = state.get_untracked();
-            if previous != next {
-                crate::utils::api::forget_access_pass();
-                if leaves_premium_answers_behind(&previous, &next) {
-                    crate::utils::api::forget_premium_answers_kept();
-                }
-                set_state.set(next);
-            }
+            self.show(auth_state_for(user_id.as_string()), self.forget);
         });
         let initialization = initialize_clerk(publishable_key, callback.as_ref().unchecked_ref());
         callback.forget();
         leptos::task::spawn_local(async move {
             if let Err(error) = JsFuture::from(initialization).await {
-                set_state.set(AuthState::ConfigurationError(js_error_message(error)));
+                set_state.set(AuthState::ConfigurationError(error_message(&error, || {
+                    UNREACHABLE.to_owned()
+                })));
             }
         });
+    }
+
+    fn show(self, next: AuthState, forget: impl Fn(KeptForUser)) {
+        let previous = self.state.get_untracked();
+        if previous == next {
+            return;
+        }
+        forget(KeptForUser::AccessPass);
+        if leaves_premium_answers_behind(&previous, &next) {
+            forget(KeptForUser::PremiumAnswers);
+        }
+        self.set_state.set(next);
     }
 
     pub fn open_sign_in(self) {
@@ -93,15 +109,21 @@ impl AuthContext {
         let opening = open_clerk_sign_in();
         leptos::task::spawn_local(async move {
             if let Err(error) = JsFuture::from(opening).await {
-                leptos::logging::warn!("Clerk sign-in did not open: {}", js_error_message(error));
+                leptos::logging::warn!(
+                    "Clerk sign-in did not open: {}",
+                    error_message(&error, || UNREACHABLE.to_owned())
+                );
             }
         });
     }
 }
 
-pub fn provide_auth(path: &str) {
-    let loads_now = route_needs_sign_in(path) || clerk_may_be_signed_in();
-    let auth = AuthContext::new(initial_auth_state(loads_now));
+pub fn provide_auth(needs_sign_in: bool, forget: fn(KeptForUser)) {
+    let loads_now = needs_sign_in || clerk_may_be_signed_in();
+    let auth = AuthContext {
+        forget,
+        ..AuthContext::new(initial_auth_state(loads_now))
+    };
     provide_context(auth);
     if loads_now {
         auth.require_sign_in();
@@ -116,17 +138,6 @@ pub fn initial_auth_state(loads_clerk_now: bool) -> AuthState {
     }
 }
 
-pub const SIGNED_IN_ROUTES: [&str; 2] = ["/link", "/submit-meet"];
-
-pub fn route_needs_sign_in(path: &str) -> bool {
-    use crate::pages::comp_data::catalog::{Access, DATA_HOME, DATA_PAGES};
-    SIGNED_IN_ROUTES.contains(&path)
-        || DATA_PAGES
-            .iter()
-            .chain([&DATA_HOME])
-            .any(|page| page.path == path && page.access == Access::Subscription)
-}
-
 pub fn leaves_premium_answers_behind(previous: &AuthState, next: &AuthState) -> bool {
     match next {
         AuthState::SignedOut => true,
@@ -137,31 +148,11 @@ pub fn leaves_premium_answers_behind(previous: &AuthState, next: &AuthState) -> 
     }
 }
 
-pub fn signed_in_user() -> Option<String> {
-    clerk_signed_in_user()
-}
-
 fn auth_state_for(user_id: Option<String>) -> AuthState {
     match user_id {
         Some(user_id) => AuthState::SignedIn(user_id),
         None => AuthState::SignedOut,
     }
-}
-
-pub fn mount_user_button(element: &web_sys::HtmlElement) {
-    mount_clerk_user_button(element);
-}
-
-pub fn unmount_user_button(element: &web_sys::HtmlElement) {
-    unmount_clerk_user_button(element);
-}
-
-pub fn mount_sign_in(element: &web_sys::HtmlElement) {
-    mount_clerk_sign_in(element);
-}
-
-pub fn unmount_sign_in(element: &web_sys::HtmlElement) {
-    unmount_clerk_sign_in(element);
 }
 
 pub async fn session_token() -> Option<String> {
@@ -176,51 +167,48 @@ pub async fn requested_session_token() -> Result<Option<String>> {
         Ok(token) => Ok(token.as_string().filter(|token| !token.is_empty())),
         Err(error) => Err(anyhow!(
             "No Clerk session token: {}",
-            js_error_message(error)
+            error_message(&error, || UNREACHABLE.to_owned())
         )),
     }
-}
-
-pub fn primary_email() -> Option<String> {
-    clerk_primary_email()
-}
-
-fn js_error_message(error: JsValue) -> String {
-    js_sys::Reflect::get(&error, &JsValue::from_str("message"))
-        .ok()
-        .and_then(|message| message.as_string())
-        .or_else(|| error.as_string())
-        .unwrap_or_else(|| "The authentication service could not be reached.".to_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
 
     #[test]
-    fn only_routes_that_need_an_account_load_clerk_for_a_visitor_without_a_session() {
-        for path in [
-            "/records",
-            "/comp-data",
-            "/meet-center",
-            "/link",
-            "/submit-meet",
-        ] {
-            assert!(route_needs_sign_in(path), "{path}");
-        }
-        for path in [
-            "/",
-            "/features",
-            "/privacy",
-            "/terms",
-            "/wrapped",
-            "/subscription",
-            "/missing",
-        ] {
-            assert!(!route_needs_sign_in(path), "{path}");
-        }
+    fn auth_starts_loading_only_when_clerk_is_loaded_at_once() {
         assert_eq!(initial_auth_state(true), AuthState::Loading);
         assert_eq!(initial_auth_state(false), AuthState::SignedOut);
+    }
+
+    #[test]
+    fn what_was_kept_for_a_user_is_forgotten_before_the_next_state_is_visible() {
+        let owner = Owner::new();
+        owner.set();
+        let ada = AuthState::SignedIn("user_ada".to_owned());
+        let bo = AuthState::SignedIn("user_bo".to_owned());
+        let auth = AuthContext::new(ada.clone());
+        let forgotten = RefCell::new(Vec::new());
+        let forget = |kept: KeptForUser| {
+            forgotten
+                .borrow_mut()
+                .push((kept, auth.state.get_untracked()));
+        };
+
+        auth.show(ada.clone(), forget);
+        assert!(forgotten.borrow().is_empty());
+
+        auth.show(bo.clone(), forget);
+        assert_eq!(
+            forgotten.take(),
+            [
+                (KeptForUser::AccessPass, ada.clone()),
+                (KeptForUser::PremiumAnswers, ada)
+            ]
+        );
+        assert_eq!(auth.state.get_untracked(), bo);
     }
 
     #[test]

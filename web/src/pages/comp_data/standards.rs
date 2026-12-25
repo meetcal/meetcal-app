@@ -1,5 +1,5 @@
-use super::{
-    catalog,
+use crate::routes::catalog;
+use crate::shared::{
     filters::{SortDirection, sort_numeric, sort_orders},
     format::{display_weight_class, reference_value},
     loading::{load_rows, table_response},
@@ -64,7 +64,7 @@ const FILTERS: &[Filter<Standard>] = &[
     },
 ];
 
-pub(crate) const HEADERS: &[&str] = &["Gender", "Age", "Weight class", "A", "B"];
+const HEADERS: &[&str; catalog::STANDARDS_COLUMNS] = &["Gender", "Age", "Weight class", "A", "B"];
 
 sort_orders!(StandardSort {
     ADesc => ("standard_a_desc", "A: high to low"),
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn every_sort_order_in_the_menu_is_one_the_table_sorts_by() {
-        crate::pages::comp_data::filters::assert_each_sort_order_parses_to_itself::<StandardSort>();
+        crate::shared::filters::assert_each_sort_order_parses_to_itself::<StandardSort>();
     }
 
     #[test]

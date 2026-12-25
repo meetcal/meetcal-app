@@ -199,7 +199,7 @@ pub(super) fn keep_answer(key: String, kept: KeptAnswer, premium: bool) {
     KEPT_ANSWERS.with_borrow_mut(|answers| answers.insert(key, kept, premium));
 }
 
-pub(crate) fn forget_premium_answers_kept() {
+pub(super) fn forget_premium_answers_kept() {
     KEPT_ANSWERS.with_borrow_mut(KeptInMemory::forget_premium);
     let _ = forget_premium_answers();
 }

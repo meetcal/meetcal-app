@@ -1,6 +1,6 @@
-use super::{
+use crate::routes::catalog;
+use crate::shared::{
     address::{HistoryEntry, query_param, use_page_address},
-    catalog,
     filters::{SortDirection, sort_numeric},
     format::{GENDERS, NO_VALUE, format_us_date},
     loading::{Load, LoadState, load_error},

@@ -2,7 +2,7 @@ use super::board::alert_line;
 use super::browser::{local_date, remove_local_work};
 use super::models::DraftSummary;
 use crate::auth::{AuthContext, AuthState};
-use crate::pages::comp_data::loading::{Load, select_response};
+use crate::shared::loading::{Load, select_response};
 use crate::utils::api;
 use leptos::prelude::*;
 use leptos::task::spawn_local;

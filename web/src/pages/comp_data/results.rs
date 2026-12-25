@@ -1,7 +1,7 @@
-use super::{
+use crate::routes::{catalog, lifter_url, other_results_url, results_url};
+use crate::shared::{
     address::{HistoryEntry, query_param, use_page_address},
     athlete_autocomplete::AthleteAutocomplete,
-    catalog,
     filters::{SortDirection, sort_numeric, sort_orders, sort_text},
     format::{display_body_weight, format_us_date, yes_no},
     loading::{Load, LoadState, load_error},
@@ -13,7 +13,6 @@ use super::{
     ui::{DataPage, DataStatus, RowsTable, SortSelect, TableSkeleton},
 };
 use crate::utils::api::{queries, query_with};
-use crate::utils::url::address;
 use js_sys::Date;
 use leptos::prelude::*;
 use leptos_router::components::A;
@@ -42,25 +41,6 @@ sort_orders!(ResultSort {
     TotalDesc => ("total_desc", "Total: high to low"),
     TotalAsc => ("total_asc", "Total: low to high"),
 });
-
-pub(crate) fn results_url(athlete: &str) -> String {
-    address("/results", &[("athlete", athlete)])
-}
-
-pub(crate) fn lifter_url(athlete: &str, lifter: &str) -> String {
-    address("/results", &[("athlete", athlete), ("lifter", lifter)])
-}
-
-pub(crate) fn member_url(athlete: &str, membership: &str) -> String {
-    address(
-        "/results",
-        &[("athlete", athlete), ("membership", membership)],
-    )
-}
-
-fn other_results_url(athlete: &str) -> String {
-    address("/results", &[("athlete", athlete), ("other", "1")])
-}
 
 fn results_count(count: f64) -> String {
     if count == 1.0 {
@@ -455,39 +435,11 @@ fn ResultsTable(
 mod tests {
     use super::*;
 
-    #[test]
-    fn an_athletes_results_link_is_built_like_every_other_page_address() {
-        assert_eq!(
-            results_url("  O'Neil & José "),
-            address("/results", &[("athlete", "O'Neil & José")])
-        );
-        assert_eq!(
-            results_url("O'Neil & José"),
-            "/results?athlete=O%27Neil%20%26%20Jos%C3%A9"
-        );
-    }
-
     fn lookup(name: &str) -> AthleteQuery {
         AthleteQuery {
             name: name.to_owned(),
             ..AthleteQuery::default()
         }
-    }
-
-    #[test]
-    fn a_lifters_links_name_the_lifter_or_the_membership_beside_the_name() {
-        assert_eq!(
-            lifter_url("Taylor Johnson", "20730"),
-            "/results?athlete=Taylor%20Johnson&lifter=20730"
-        );
-        assert_eq!(
-            member_url("Taylor Johnson", "555"),
-            "/results?athlete=Taylor%20Johnson&membership=555"
-        );
-        assert_eq!(
-            other_results_url("Taylor Johnson"),
-            "/results?athlete=Taylor%20Johnson&other=1"
-        );
     }
 
     #[test]
@@ -705,6 +657,6 @@ mod tests {
 
     #[test]
     fn every_sort_order_in_the_menu_is_one_the_table_sorts_by() {
-        crate::pages::comp_data::filters::assert_each_sort_order_parses_to_itself::<ResultSort>();
+        crate::shared::filters::assert_each_sort_order_parses_to_itself::<ResultSort>();
     }
 }

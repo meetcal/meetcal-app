@@ -1,6 +1,6 @@
-use super::{
+use crate::routes::catalog;
+use crate::shared::{
     address::{HistoryEntry, query_param, use_page_address},
-    catalog,
     filters::{compare_weight_classes, sort_orders},
     format::{display_weight_class, reference_value},
     loading::{Load, load_query, select_response, table_response},
@@ -239,8 +239,7 @@ mod tests {
 
     #[test]
     fn every_sort_order_in_the_menu_is_one_the_table_sorts_by() {
-        crate::pages::comp_data::filters::assert_each_sort_order_parses_to_itself::<WsoRecordSort>(
-        );
+        crate::shared::filters::assert_each_sort_order_parses_to_itself::<WsoRecordSort>();
     }
 
     #[test]

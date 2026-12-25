@@ -175,7 +175,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pages::comp_data::filters::sort_orders;
+    use crate::shared::filters::sort_orders;
 
     struct Lift {
         gender: &'static str,

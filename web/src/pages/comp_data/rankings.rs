@@ -1,5 +1,5 @@
-use super::{
-    catalog,
+use crate::routes::catalog;
+use crate::shared::{
     filters::{SortDirection, sort_numeric, sort_orders},
     format::display_weight_class,
     loading::{load_rows, table_response},
@@ -78,7 +78,7 @@ const FILTERS: &[Filter<Ranking>] = &[
     },
 ];
 
-pub(crate) const HEADERS: &[&str] = &[
+const HEADERS: &[&str; catalog::RANKINGS_COLUMNS] = &[
     "Rank",
     "Athlete",
     "Meet",
@@ -170,6 +170,6 @@ mod tests {
 
     #[test]
     fn every_sort_order_in_the_menu_is_one_the_table_sorts_by() {
-        crate::pages::comp_data::filters::assert_each_sort_order_parses_to_itself::<RankingSort>();
+        crate::shared::filters::assert_each_sort_order_parses_to_itself::<RankingSort>();
     }
 }

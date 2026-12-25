@@ -70,7 +70,7 @@ macro_rules! sort_orders {
             $($variant),+
         }
 
-        impl $crate::pages::comp_data::filters::SortOrder for $name {
+        impl $crate::shared::filters::SortOrder for $name {
             const ALL: &'static [Self] = &[$(Self::$variant),+];
 
             fn value(self) -> &'static str {

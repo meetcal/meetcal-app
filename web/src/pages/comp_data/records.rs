@@ -1,6 +1,6 @@
-use super::{
+use crate::routes::catalog;
+use crate::shared::{
     address::use_page_address,
-    catalog,
     filters::{SortDirection, sort_numeric, sort_orders},
     format::{display_weight_class, reference_value},
     loading::{Load, load_query, table_response},
@@ -81,7 +81,7 @@ const NARROWING: Narrowing = Narrowing {
     kinds_left_out: FEDERATIONS_NOT_LISTED,
 };
 
-pub(crate) const HEADERS: &[&str] = &[
+const HEADERS: &[&str; catalog::RECORDS_COLUMNS] = &[
     "Type",
     "Gender",
     "Age",
@@ -235,6 +235,6 @@ mod tests {
 
     #[test]
     fn every_sort_order_in_the_menu_is_one_the_table_sorts_by() {
-        crate::pages::comp_data::filters::assert_each_sort_order_parses_to_itself::<RecordSort>();
+        crate::shared::filters::assert_each_sort_order_parses_to_itself::<RecordSort>();
     }
 }

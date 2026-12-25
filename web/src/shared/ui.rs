@@ -1,6 +1,6 @@
-use super::catalog::{DataPageLink, SearchField};
 use super::filters::SortOrder;
 use super::models::RecordHolder;
+use crate::routes::catalog::{DataPageLink, SearchField};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
@@ -337,20 +337,50 @@ mod tests {
             ("wso_elite.rs", "the top 20 of each list"),
         ];
         for (name, page) in [
-            ("adaptive_records.rs", include_str!("adaptive_records.rs")),
-            ("club_dashboard.rs", include_str!("club_dashboard.rs")),
-            ("meet_center.rs", include_str!("meet_center.rs")),
-            ("national_rankings.rs", include_str!("national_rankings.rs")),
-            ("qual_totals.rs", include_str!("qual_totals.rs")),
-            ("rankings.rs", include_str!("rankings.rs")),
-            ("records.rs", include_str!("records.rs")),
+            (
+                "adaptive_records.rs",
+                include_str!("../pages/comp_data/adaptive_records.rs"),
+            ),
+            (
+                "club_dashboard.rs",
+                include_str!("../pages/comp_data/club_dashboard.rs"),
+            ),
+            (
+                "meet_center.rs",
+                include_str!("../pages/comp_data/meet_center.rs"),
+            ),
+            (
+                "national_rankings.rs",
+                include_str!("../pages/comp_data/national_rankings.rs"),
+            ),
+            (
+                "qual_totals.rs",
+                include_str!("../pages/comp_data/qual_totals.rs"),
+            ),
+            (
+                "rankings.rs",
+                include_str!("../pages/comp_data/rankings.rs"),
+            ),
+            ("records.rs", include_str!("../pages/comp_data/records.rs")),
             ("reference_table.rs", include_str!("reference_table.rs")),
-            ("results.rs", include_str!("results.rs")),
-            ("standards.rs", include_str!("standards.rs")),
-            ("wrapped.rs", include_str!("wrapped.rs")),
-            ("wso_dashboard.rs", include_str!("wso_dashboard.rs")),
-            ("wso_elite.rs", include_str!("wso_elite.rs")),
-            ("wso_records.rs", include_str!("wso_records.rs")),
+            ("results.rs", include_str!("../pages/comp_data/results.rs")),
+            (
+                "standards.rs",
+                include_str!("../pages/comp_data/standards.rs"),
+            ),
+            ("wrapped.rs", include_str!("../pages/comp_data/wrapped.rs")),
+            (
+                "wso_dashboard.rs",
+                include_str!("../pages/comp_data/wso_dashboard.rs"),
+            ),
+            (
+                "wso_elite.rs",
+                include_str!("../pages/comp_data/wso_elite.rs"),
+            ),
+            (
+                "wso_records.rs",
+                include_str!("../pages/comp_data/wso_records.rs"),
+            ),
         ] {
             let own_rows = page.contains("<tbody>");
             let allowed = bounded.iter().any(|(bounded, _)| *bounded == name);

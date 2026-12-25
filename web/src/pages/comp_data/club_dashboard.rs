@@ -1,6 +1,7 @@
-use super::{
+use crate::components::atlas_hook::AtlasHook;
+use crate::routes::catalog;
+use crate::shared::{
     address::{HistoryEntry, query_param, use_page_address},
-    catalog,
     format::{NO_VALUE, display_body_weight, display_weight_class, yes_no},
     loading::{Load, LoadState, load_error, load_query, select_response},
     ui::{
@@ -8,7 +9,6 @@ use super::{
         TableSkeleton,
     },
 };
-use crate::components::atlas_hook::AtlasHook;
 use crate::utils::api::{queries, query_with};
 use crate::utils::atlas::AtlasSurface;
 use crate::utils::text::capitalize_first;

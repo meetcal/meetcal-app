@@ -1,6 +1,6 @@
-use super::{
+use crate::routes::catalog;
+use crate::shared::{
     address::use_page_address,
-    catalog,
     filters::{SortDirection, sort_numeric, sort_orders, sort_text},
     format::display_weight_class,
     loading::{Load, load_query, table_response},
@@ -52,7 +52,8 @@ const NARROWING: Narrowing = Narrowing {
 
 const PATH: &str = "/qualifying-totals";
 
-pub(crate) const HEADERS: &[&str] = &["Event", "Gender", "Age", "Weight class", "Total"];
+const HEADERS: &[&str; catalog::QUALIFYING_TOTALS_COLUMNS] =
+    &["Event", "Gender", "Age", "Weight class", "Total"];
 
 sort_orders!(QualifyingTotalSort {
     TotalAsc => ("total_asc", "Total: low to high"),
@@ -145,9 +146,7 @@ mod tests {
 
     #[test]
     fn every_sort_order_in_the_menu_is_one_the_table_sorts_by() {
-        crate::pages::comp_data::filters::assert_each_sort_order_parses_to_itself::<
-            QualifyingTotalSort,
-        >();
+        crate::shared::filters::assert_each_sort_order_parses_to_itself::<QualifyingTotalSort>();
     }
 
     #[test]

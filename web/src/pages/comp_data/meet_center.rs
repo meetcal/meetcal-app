@@ -1,6 +1,8 @@
-use super::{
+use crate::components::atlas_hook::AtlasHook;
+use crate::routes::catalog::{self, MEET_SEARCH, MEET_SEARCH_PROMPT};
+use crate::routes::{lifter_url, member_url, results_url};
+use crate::shared::{
     address::{HistoryEntry, query_param, use_page_address},
-    catalog::{self, MEET_SEARCH, MEET_SEARCH_PROMPT},
     combobox::{Combobox, SuggestionCopy, Suggestions},
     format::{
         NO_VALUE, display_body_weight, display_gender, display_weight_class, format_us_date,
@@ -9,10 +11,8 @@ use super::{
     loading::{Load, LoadState, load_error, load_meet_data, table_response},
     meets::load_meet_catalog,
     models::{Athlete, LiftingResult, Meet, ScheduleRow, attempt},
-    results::{lifter_url, member_url, results_url},
     ui::{DataPage, DataStatus, SearchFieldLoading, StaticRowsTable},
 };
-use crate::components::atlas_hook::AtlasHook;
 use crate::utils::api::queries;
 use crate::utils::atlas::AtlasSurface;
 use leptos::prelude::*;

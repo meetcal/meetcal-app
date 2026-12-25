@@ -1,6 +1,6 @@
-use super::{
+use crate::routes::catalog;
+use crate::shared::{
     address::{HistoryEntry, query_param, use_page_address},
-    catalog,
     filters::{compare_weight_classes, sort_orders},
     format::{GENDERS, display_weight_class, reference_value},
     loading::{Load, table_response},
@@ -47,7 +47,8 @@ const FILTERS: &[Filter<AdaptiveRecord>] = &[Filter {
     order: OptionOrder::ByWeight,
 }];
 
-pub(crate) const HEADERS: &[&str] = &["Weight class", "Snatch", "Clean & jerk", "Total"];
+const HEADERS: &[&str; catalog::ADAPTIVE_RECORDS_COLUMNS] =
+    &["Weight class", "Snatch", "Clean & jerk", "Total"];
 
 sort_orders!(AdaptiveRecordSort {
     WeightAsc => ("weight_asc", "Weight class"),
@@ -198,8 +199,6 @@ mod tests {
 
     #[test]
     fn every_sort_order_in_the_menu_is_one_the_table_sorts_by() {
-        crate::pages::comp_data::filters::assert_each_sort_order_parses_to_itself::<
-            AdaptiveRecordSort,
-        >();
+        crate::shared::filters::assert_each_sort_order_parses_to_itself::<AdaptiveRecordSort>();
     }
 }

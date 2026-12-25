@@ -16,6 +16,7 @@ pub(crate) use catalog::*;
 pub(crate) use device_login::*;
 pub(crate) use kept_answers::*;
 pub(crate) use meet_submissions::*;
+pub use pass::forget_kept_for_user;
 pub(crate) use pass::*;
 pub(crate) use schedule_builder::*;
 pub(crate) use transport::*;

@@ -45,7 +45,7 @@ of a file the browser gives none, the progress text and file sizes.
 `src/pages/comp_data/wrapped.rs` tests reading every `results:wrapped` answer
 kind through `read_body` (so its whole-number floats, such as `totalMeets: 3.0`,
 are covered), the arguments it sends, and the messages for answers with no
-Wrapped. `src/pages/comp_data/catalog.rs` checks each data page's route, shell
+Wrapped. `src/routes/catalog.rs` checks each data page's route, shell
 and sitemap entry against its `Access`.
 
 `tests/e2e/wrapped.spec.ts` covers `/wrapped` against a mocked

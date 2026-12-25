@@ -1,15 +1,15 @@
 use std::collections::HashSet;
 
-use super::{
+use crate::components::atlas_hook::AtlasHook;
+use crate::routes::catalog;
+use crate::shared::{
     address::{HistoryEntry, query_param, use_page_address},
-    catalog,
     format::{NO_VALUE, display_gender, display_weight_class},
     loading::{Load, LoadState, load_error, load_meet_data, select_response},
     meets::load_meet_catalog,
     models::{Athlete, normalize},
     ui::{DataMetric, DataPage, DataStatus, FilterSelect, StaticRowsTable, TableSkeleton},
 };
-use crate::components::atlas_hook::AtlasHook;
 use crate::utils::api::{queries, query_with};
 use crate::utils::atlas::AtlasSurface;
 use leptos::prelude::*;

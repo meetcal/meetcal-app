@@ -1,4 +1,5 @@
 use super::*;
+use crate::auth::KeptForUser;
 use crate::utils::http::Failure;
 use anyhow::{Result, anyhow};
 use futures::future::{FutureExt, LocalBoxFuture, Shared};
@@ -305,7 +306,7 @@ async fn recalled_pass() -> Option<String> {
         state.stored_pass_read = true;
         first.then_some(state.generation)
     })?;
-    let user = crate::auth::signed_in_user()?;
+    let user = crate::auth::clerk_signed_in_user()?;
     let stored = read_store(stored_pass(&user, js_sys::Date::now())).await?;
     let pass = js_text(&stored, "pass")?;
     let until = js_sys::Reflect::get(&stored, &wasm_bindgen::JsValue::from_str("until"))
@@ -368,7 +369,7 @@ pub(super) fn start_pass_fetch() -> (PassFetch, f64) {
                         until,
                     });
                     state.failed_at = None;
-                    if let Some(user) = crate::auth::signed_in_user() {
+                    if let Some(user) = crate::auth::clerk_signed_in_user() {
                         let _ = store_pass(&user, &pass.pass, until);
                     }
                 }
@@ -404,11 +405,18 @@ pub(crate) async fn check_access() -> Result<(), PassRefusal> {
     fetch.await.map(|_| ())
 }
 
-pub(crate) fn forget_access_pass() {
+fn forget_access_pass() {
     ACCESS_PASS_STATE.with_borrow_mut(|state| {
         *state = PassState {
             generation: state.generation + 1,
             ..PassState::default()
         };
     });
+}
+
+pub fn forget_kept_for_user(kept: KeptForUser) {
+    match kept {
+        KeptForUser::AccessPass => forget_access_pass(),
+        KeptForUser::PremiumAnswers => forget_premium_answers_kept(),
+    }
 }

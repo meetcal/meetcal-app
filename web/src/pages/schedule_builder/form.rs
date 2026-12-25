@@ -3,7 +3,7 @@ use super::models::{
     BREAK_MINUTES, Limit, MAX_ATHLETES_PER_PLATFORM, MAX_BUILDER_PLATFORMS, MAX_SESSIONS_PER_DAY,
     OptionsForm, SESSION_MINUTES, new_platform_name,
 };
-use crate::pages::comp_data::format::format_us_date;
+use crate::shared::format::format_us_date;
 use crate::utils::api::{Grouping, SessionOrder};
 use leptos::prelude::*;
 

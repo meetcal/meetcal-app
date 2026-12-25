@@ -1,10 +1,9 @@
 use crate::{
-    auth::{AuthContext, AuthState, mount_sign_in, unmount_sign_in},
+    auth::{AuthContext, AuthState, mount_clerk_sign_in, unmount_clerk_sign_in},
+    components::clerk_mount::ClerkMount,
     components::store_links::{APP_STORE_URL, PLAY_STORE_URL},
-    pages::comp_data::{
-        catalog::{DataPageLink, FirstView},
-        ui::{DataPage, DataStatus, SearchFieldLoading, TableSkeleton},
-    },
+    routes::catalog::{DataPageLink, FirstView},
+    shared::ui::{DataPage, DataStatus, SearchFieldLoading, TableSkeleton},
     utils::{
         api::{PassRefusal, check_access},
         page,
@@ -254,20 +253,7 @@ fn AccessShell(children: Children) -> impl IntoView {
 
 #[component]
 pub fn ClerkSignIn() -> impl IntoView {
-    let container = NodeRef::<leptos::html::Div>::new();
-
-    Effect::new(move |_| {
-        if let Some(element) = container.get() {
-            mount_sign_in(&element);
-        }
-    });
-    on_cleanup(move || {
-        if let Some(element) = container.get_untracked() {
-            unmount_sign_in(&element);
-        }
-    });
-
-    view! { <div class="clerk-sign-in" node_ref=container></div> }
+    view! { <ClerkMount class="clerk-sign-in" mount=mount_clerk_sign_in unmount=unmount_clerk_sign_in /> }
 }
 
 #[component]

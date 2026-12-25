@@ -1,6 +1,7 @@
-use crate::app::link_rel;
-use crate::auth::{AuthContext, AuthState, mount_user_button, unmount_user_button};
-use crate::pages::comp_data::catalog::DATA_PAGES;
+use crate::auth::{AuthContext, AuthState, mount_clerk_user_button, unmount_clerk_user_button};
+use crate::components::clerk_mount::ClerkMount;
+use crate::routes::catalog::DATA_PAGES;
+use crate::routes::link_rel;
 use crate::utils::atlas::ATLAS_HEADER_URL;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
@@ -135,7 +136,7 @@ pub fn Header() -> impl IntoView {
                     </a>
                 </nav>
                 {move || match auth.state.get() {
-                    AuthState::SignedIn(_) => view! { <ClerkUserButton /> }.into_any(),
+                    AuthState::SignedIn(_) => view! { <ClerkMount class="clerk-user-button" mount=mount_clerk_user_button unmount=unmount_clerk_user_button /> }.into_any(),
                     AuthState::Loading => view! {
                         <span class="auth-button-placeholder" aria-hidden="true"></span>
                     }.into_any(),
@@ -163,22 +164,4 @@ fn blur_focus_inside(container: &web_sys::Element) {
     {
         let _ = focused.blur();
     }
-}
-
-#[component]
-fn ClerkUserButton() -> impl IntoView {
-    let container = NodeRef::<leptos::html::Div>::new();
-
-    Effect::new(move |_| {
-        if let Some(element) = container.get() {
-            mount_user_button(&element);
-        }
-    });
-    on_cleanup(move || {
-        if let Some(element) = container.get_untracked() {
-            unmount_user_button(&element);
-        }
-    });
-
-    view! { <div class="clerk-user-button" node_ref=container></div> }
 }

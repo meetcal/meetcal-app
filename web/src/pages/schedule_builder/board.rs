@@ -3,7 +3,7 @@ use super::models::{
     BuiltAthlete, BuiltGroup, BuiltSchedule, BuiltSession, MoveTarget, is_clock, move_targets,
     place_label, session_when,
 };
-use crate::pages::comp_data::format::{
+use crate::shared::format::{
     display_weight_class, format_us_date, format_us_time, reference_value,
 };
 use crate::utils::api::{BuilderEdit, BuilderOptions};
