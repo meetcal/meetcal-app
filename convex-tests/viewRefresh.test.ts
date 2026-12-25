@@ -803,3 +803,130 @@ describe('search shards after a change to the fold (#348)', () => {
   });
 });
 
+const MINUTE = 60_000;
+const outOfTimeAfter = (name: string, answer: Stub) => {
+  let skipped = 0;
+  const real = Date.now.bind(Date);
+  const clock = jest.spyOn(Date, 'now').mockImplementation(() => real() + skipped);
+  const stub: Stub = (args) => { skipped += 4 * MINUTE; return answer(args); };
+  return { stubs: { [name]: stub }, restore: () => clock.mockRestore() };
+};
+const stage = (h: ReturnType<typeof harness>, args: Record<string, unknown>) => handlerOf<Record<string, unknown>>(views.rebuildStage)(h.ctx, { offset: 0, again: false, startedAt: 5, ...args });
+
+describe('each step a refresh and a rebuild rely on', () => {
+  it('releases the lease when a refresh meets an answer it cannot read', async () => {
+    const h = harness({}, builders({ pendingHints: () => null }));
+    await expect(refresh(h)).rejects.toThrow(TypeError);
+    expect(h.called('releaseRefresh')).toHaveLength(1);
+    expect(itemAt(h.fake.rows('view_state'), 0).refreshLease).toBeUndefined();
+  });
+
+  it('waits half a minute before it tries again to begin', async () => {
+    const h = harness({}, builders({ beginRefresh: () => Promise.reject(new Error('conflict')) }));
+    await expect(refresh(h)).rejects.toThrow('conflict');
+    expect(h.ctx.scheduler.runAfter.mock.calls.map(([delay]) => delay)).toEqual([views.REFRESH_BUSY_RETRY_MS]);
+  });
+
+  it('queues itself again while a full rebuild runs', async () => {
+    const h = harness({ view_hints: [hint('table', 'records')], view_state: [{ name: 'refresh', scheduled: true, baseline: [], rebuilding: true, rebuildHeartbeat: Date.now() }] }, builders());
+    expect(await refresh(h)).toEqual({ waiting: 1 });
+    expect(h.scheduled.map((s) => s.name)).toEqual(['views:refresh']);
+    expect(h.hints()).toEqual(['table:records']);
+  });
+
+  it('keeps a meet hint whose name could not be indexed', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const h = harness({ meets: [{ name: 'Known Meet' }], view_hints: [hint('meet', 'Known Meet')] }, builders({ 'meetNames:buildMeetNames': () => Promise.reject(new Error('too many reads')) }));
+    expect(await refresh(h)).toMatchObject({ failed: 1, handled: 0 });
+    error.mockRestore();
+    expect(h.hints()).toEqual(['meet:Known Meet']);
+  });
+
+  it('puts a new name in the search shards and clears the pending change', async () => {
+    const h = harness({ lifting_results: [{ ...result('Ada', '2026-01-01', 100) }], view_hints: [hint('name', 'Ada')] }, builders());
+    expect(await refresh(h)).toMatchObject({ handled: 1, failed: 0 });
+    expect(await readViewTextAnyAge(h.ctx as never, searchShardKey('ad'))).toBe('Ada');
+    expect(h.fake.rows('search_shard_pending')).toEqual([]);
+  });
+
+  it('fails the hourly job with the plain error name its alert shows', async () => {
+    const h = harness({}, builders({ jsonViewAnyAge: () => '[]', refreshHealth: () => ({ oldestHintAt: null, rebuildRestarts: 2, rebuildFailures: 0 }) }));
+    const failure: unknown = await handlerOf(views.refreshJob)(h.ctx, {}).catch((error: unknown) => error);
+    expect(String(failure)).toMatch(/^Error: views are behind: the full rebuild has stopped and been restarted 2 times/);
+  });
+
+  it('fails a rebuild stage that can neither build a group nor leave its hint', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const h = harness({}, builders({ buildReferenceTables: () => Promise.reject(new Error('a')), requeueHints: () => Promise.reject(new Error('b')) }));
+    await expect(stage(h, { stage: 'reference' })).rejects.toThrow('b');
+    error.mockRestore();
+    expect(h.scheduled).toEqual([]);
+  });
+
+  it('runs every stage of a full rebuild, storing what each one owes the next', async () => {
+    const pages = [{ meets: ['June Open'], after: 'June Open' }, { meets: ['Roster Meet'], after: null }];
+    let page = 0;
+    const row = { ...result('Ada', '2026-01-01', 100), age: 'Open' };
+    const h = harness({ meets: [JUNE_OPEN], lifting_results: [row] }, builders({ distinctMeetsPage: ({ table }) => table === 'athletes' && page < 2 ? pages[page++] : { meets: [], after: null } }));
+    await writeView(h.ctx as never, searchShardKey('zz'), textChunks('Gone'), [], { text: true });
+    const ran: string[] = [];
+    await handlerOf(views.rebuildAll)(h.ctx, {});
+    for (const { name, args } of h.scheduled) if (name === 'views:rebuildStage') ran.push(await handlerOf<Record<string, unknown>, string>(views.rebuildStage)(h.ctx, args));
+    expect(ran).toEqual(['scan -> histories@0', 'histories -> prune@0', 'prune -> nat@0', 'nat -> meets@0', 'meets -> reference@0', 'reference -> sweep@0', 'done']);
+    expect(h.scheduled[h.scheduled.length - 1]?.name).toBe('views:refresh');
+    expect(await readViewTextAnyAge(h.ctx as never, searchShardKey('ad'))).toBe('Ada');
+    expect(h.called('deleteSearchShards')).toEqual([{ keys: [searchShardKey('zz')] }]);
+    expect(h.fake.rows('data_versions')).toContainEqual({ table: 'athlete_history_ready', version: 1 });
+    expect(JSON.parse((await readViewJsonAnyAge(h.ctx as never, MEET_INDEX_VIEW)) ?? 'null')).toEqual(['June Open', 'Roster Meet']);
+    expect(h.called('buildNat')).toEqual([{ federation: 'USAW', ageCategory: 'Open' }]);
+  });
+
+  it('resumes a scan that ran out of time from its cursor, with the names and classes it had read', async () => {
+    const pages = [{ names: ['Ada'], classes: [nat('Open')], cursor: 'second', isDone: false }, { names: ['Bo'], classes: [nat('Youth')], cursor: 'end', isDone: true }];
+    const { stubs, restore } = outOfTimeAfter('scanResultsPage', ({ cursor }) => pages[cursor === 'second' ? 1 : 0]);
+    const h = harness({}, builders(stubs));
+    expect(await stage(h, { stage: 'scan' })).toBe('scan -> scan@0');
+    const next = itemAt(h.scheduled, 0).args;
+    expect(next).toMatchObject({ stage: 'scan', cursor: 'second', startedAt: 5 });
+    await handlerOf<Record<string, unknown>>(views.rebuildStage)(h.ctx, next);
+    restore();
+    expect(await readViewTextAnyAge(h.ctx as never, RESULT_NAMES_VIEW)).toBe('Ada\nBo');
+    expect(JSON.parse((await readViewJsonAnyAge(h.ctx as never, 'rebuild|classes')) ?? 'null')).toEqual([nat('Open'), nat('Youth')]);
+  });
+
+  it.each([
+    ['prune', 'summaryKeysAfter', () => Array.from({ length: 4000 }, (_, i) => `k${i}`), 'k3999'],
+    ['sweep', 'sweepViewsPage', () => ({ after: 'nat|b', deleted: 0 }), 'nat|b'],
+  ])('resumes a %s that ran out of time after the last key it read', async (name, call, answer, after) => {
+    const { stubs, restore } = outOfTimeAfter(call, answer);
+    const h = harness({}, builders({ ...stubs, buildHistories: () => 0 }));
+    await stage(h, { stage: name });
+    restore();
+    expect(h.scheduled.map((s) => s.args)).toEqual([expect.objectContaining({ stage: name, after })]);
+  });
+
+  it('sweeps every full batch of old hints', async () => {
+    const answers = [1000, 1000, 3];
+    const h = harness({}, builders({ deleteHintsUpdatedBefore: () => answers.shift() }));
+    await stage(h, { stage: 'sweep' });
+    expect(h.called('deleteHintsUpdatedBefore')).toHaveLength(3);
+  });
+
+  it('stores the search shards a megabyte and a half at a time, losing none', async () => {
+    const names = Array.from({ length: 9000 }, (_, i) => `${'ab cd ef '.repeat(8)}${i}`);
+    const stored: string[] = [];
+    const h = harness({}, builders({ textViewAnyAge: () => names.join('\n'), storeSearchShards: ({ shards }) => { stored.push(...(shards as { bigram: string }[]).map(({ bigram }) => bigram)); }, storeSearchShardSizes: () => null }));
+    await handlerOf(views.buildSearchShards)(h.ctx, {});
+    expect(h.called('storeSearchShards').length).toBeGreaterThan(1);
+    const [{ sizes }] = h.called('storeSearchShardSizes') as [{ sizes: { bigram: string }[] }];
+    expect(stored).toEqual(sizes.map(({ bigram }) => bigram));
+  });
+
+  it('hands the stats build every previous best it asked for, read 200 at a time', async () => {
+    const wanted = Array.from({ length: 201 }, (_, i) => ({ key: `lifter ${i}`, before: '2026-06-20' }));
+    const h = harness({}, builders({ statsBuildPlan: () => ({ sources: STAMP, wanted }), statsPreviousBests: (args) => (args.wanted as typeof wanted).map((one) => ({ ...one, best: 100 })) }));
+    await runHandler(rebuildMeet(h.ctx as never, 'June Open'));
+    expect(h.called('statsPreviousBests').map((args) => (args.wanted as unknown[]).length)).toEqual([200, 1]);
+    expect(h.called('buildMeetStats')).toEqual([{ meet: 'June Open', sources: STAMP, known: wanted.map((one) => ({ ...one, best: 100 })) }]);
+  });
+});

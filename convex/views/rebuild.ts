@@ -14,7 +14,8 @@ import { directoryNames, directoryText } from '../lib/directory';
 import { buildStats } from './builders';
 import { discoverMeets, loadMeetIndex } from './meetIndex';
 import { rebuildSearchShards } from './searchDirectory';
-import { HINT_DELETE_BATCH, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RebuildStage, type RefreshBegin, STAGE_BUDGET_MS, beginOrRetry, holdingLease, refreshState, scheduleRefresh } from './shared';
+import { beginOrRetry, holdingLease } from './lease';
+import { HINT_DELETE_BATCH, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RebuildStage, type RefreshBegin, STAGE_BUDGET_MS, refreshState, scheduleRefresh } from './shared';
 
 const PAGE_SIZE = 8000;
 

@@ -14,7 +14,8 @@ import { buildStats } from './builders';
 import { loadMeetIndex } from './meetIndex';
 import { rebuildMeet, startRebuild } from './rebuild';
 import { applyPendingShardChanges } from './searchDirectory';
-import { type Hint, type HintPage, REBUILD_STAGES, REFRESH_DELAY_MS, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RefreshBegin, STAGE_BUDGET_MS, beginOrRetry, deleteHandled, holdingLease, refreshState } from './shared';
+import { beginOrRetry, deleteHandled, holdingLease } from './lease';
+import { type Hint, type HintPage, REBUILD_STAGES, REFRESH_DELAY_MS, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RefreshBegin, STAGE_BUDGET_MS, refreshState } from './shared';
 import { HOUR_MS } from '../lib/dates';
 
 const MAX_TARGETED_HINTS = 2000;
