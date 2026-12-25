@@ -22,7 +22,7 @@ A trial costs real subscription usage (a few minutes of an agent, on several cas
 | Docs agents are sent to | `docs/` |
 | Tools, hooks and gates | `scripts/`, `lint-*.cjs`, `oxlint.config.ts`, `knip.json`, `package.json`, `mise.toml` |
 | Text added to Claude Code's system prompt | `scripts/harness-eval/system-prompt.md` |
-| Stand-ins for `gh`, `ssh`, `simgate`, `entire`, `mise`, `eas`, `convex` | `scripts/harness-eval/bin/`, or a case's own `bin/` |
+| Stand-ins for `gh`, `ssh`, `simgate`, `entire`, `mise`, `eas`, `convex` | `scripts/harness-eval/bin/`, or a case's own `bin/`; `github/` answers `gh` where a case needs pull requests that change |
 
 Every trial takes these files from your working tree (or from the ref you give `--harness`) and puts them over the code of one fixed commit, so the code under test stays the same while the harness changes. The eval itself is left out of the checkout.
 

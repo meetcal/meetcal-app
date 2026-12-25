@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 import type { EvalCase } from './case-file';
@@ -96,11 +96,11 @@ const sharedCommands = (directory: string) => join(directory, 'commands');
 
 const copyTheStandIns = (directory: string, evalCase: EvalCase) => {
   cpSync(join(ROOT, EVAL_PATH, 'bin'), sharedCommands(directory), { recursive: true });
+  cpSync(join(ROOT, EVAL_PATH, 'github'), join(directory, 'case-commands', 'github'), { recursive: true });
   mkdirSync(caseCommands(directory), { recursive: true });
-  for (const folder of ['bin', 'github']) {
-    const own = join(evalCase.directory, folder);
-    if (existsSync(own)) cpSync(own, join(directory, 'case-commands', folder), { recursive: true, dereference: true });
-  }
+  const own = join(evalCase.directory, 'bin');
+  if (!existsSync(own)) return;
+  for (const name of readdirSync(own)) copyFileSync(join(own, name), join(caseCommands(directory), name));
 };
 
 const trialEnvironment = (directory: string, work: string, evalCase: EvalCase): NodeJS.ProcessEnv => {
