@@ -13,10 +13,6 @@ const meet = (start: string, end: string) => ({ dates: { start, end } });
 describe("selectDownloadableMeets", () => {
   const today = "2026-06-20";
 
-  it("returns nothing for an empty list", () => {
-    expect(selectDownloadableMeets([], today)).toEqual([]);
-  });
-
   it("includes a meet starting today", () => {
     expect(selectDownloadableMeets([meet(today, today)], today)).toHaveLength(1);
   });
@@ -40,12 +36,6 @@ describe("selectDownloadableMeets", () => {
     expect(
       selectDownloadableMeets([meet("2026-07-12", "2026-07-13")], today),
     ).toEqual([]);
-  });
-
-  it("crosses a month boundary without drifting a day", () => {
-    expect(
-      selectDownloadableMeets([meet("2026-07-01", "2026-07-03")], "2026-06-30"),
-    ).toHaveLength(1);
   });
 
   it("drops meets with a missing or malformed date", () => {

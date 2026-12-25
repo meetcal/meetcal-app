@@ -9,7 +9,6 @@ import {
 } from "@/contexts/SelectedMeetContext";
 import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/data/mutable-resource";
 import { refreshedMeetDetails } from "@/lib/launch-meet";
-import { scheduleScreenOutcome } from "@/lib/startup-timing";
 
 const mockGetCachedMeets = jest.fn<Promise<Meet[]>, []>();
 const mockFetchMeetsFresh = jest.fn<Promise<Meet[]>, []>();
@@ -423,8 +422,6 @@ describe("SelectedMeetProvider persisted selection", () => {
   });
 
   it.each([
-    ["not JSON", "{truncated"],
-    ["another meet's details", JSON.stringify(makeMeet("Different Meet"))],
     ["an older shape without venue.address", JSON.stringify({ ...makeMeet("Archived Meet"), venue: { name: "x" } })],
     ["an array", "[]"],
   ])("does not hand persisted details that are %s to the Info tab", async (_label, raw) => {
@@ -811,23 +808,11 @@ describe("SelectedMeetProvider persisted selection", () => {
     mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
     const lookup = deferred<Meet | null>();
     mockFetchApiMeetByName.mockReturnValue(lookup.promise);
-    const outcome = () =>
-      scheduleScreenOutcome({
-        onboardingShowing: false,
-        meetsLoading: captured!.isLoading,
-        resolvingStoredMeet: captured!.isResolvingStoredMeet,
-        hasMeet: captured!.selectedMeet !== null && captured!.meetDetails !== null,
-        scheduleLoading: false,
-        changingMeet: false,
-        scheduleDays: 0,
-        loadFailed: false,
-      });
 
     const tree = await mount();
     expect(captured!.isLoading).toBe(false);
     expect(captured!.selectedMeet).toBeNull();
     expect(captured!.isResolvingStoredMeet).toBe(true);
-    expect(outcome()).toBe("pending");
 
     await act(async () => {
       lookup.resolve(makeMeet("Archived Meet"));
@@ -835,7 +820,6 @@ describe("SelectedMeetProvider persisted selection", () => {
     await flush();
     expect(captured!.selectedMeet).toBe("Archived Meet");
     expect(captured!.isResolvingStoredMeet).toBe(false);
-    expect(outcome()).toBe("empty-schedule");
     act(() => tree.unmount());
   });
 

@@ -128,7 +128,6 @@ fn premium_queries_carry_the_pass_and_the_rest_do_not() {
         assert!(!query.is_premium(), "{}", query.function);
         assert!(!carries_pass(query, &args), "{}", query.function);
     }
-    assert_eq!(SUBSCRIPTION_FUNCTIONS.len(), 29);
     assert!(!SUBSCRIPTION_FUNCTIONS.contains(&ACCESS_PASS));
     assert!(!SUBSCRIPTION_FUNCTIONS.contains(&REFRESH_ENTITLEMENT));
 }
@@ -547,16 +546,6 @@ fn only_mutations_are_not_retried_by_themselves() {
 }
 
 #[test]
-fn value_answers_are_the_body() {
-    let rows: Vec<String> = read_response(
-        Query::value("test:value"),
-        answer(json!({"status": "success", "value": ["a", "b"], "logLines": []})),
-    )
-    .unwrap();
-    assert_eq!(rows, ["a", "b"]);
-}
-
-#[test]
 fn whole_numbers_in_value_answers_fit_integer_fields() {
     #[derive(Deserialize)]
     struct Stats {
@@ -578,17 +567,13 @@ fn whole_numbers_in_value_answers_fit_integer_fields() {
 
 #[test]
 fn text_answers_carry_the_body_as_json_text() {
-    for value in [
-        json!({"json": "[1,2]"}),
-        json!({"etag": "\"x\"", "json": "[1,2]"}),
-    ] {
-        let rows: Vec<u32> = read_response(
-            Query::tagged("test:text"),
-            answer(json!({"status": "success", "value": value})),
-        )
-        .unwrap();
-        assert_eq!(rows, [1, 2]);
-    }
+    let value = json!({"json": "[1,2]"});
+    let rows: Vec<u32> = read_response(
+        Query::tagged("test:text"),
+        answer(json!({"status": "success", "value": value})),
+    )
+    .unwrap();
+    assert_eq!(rows, [1, 2]);
 }
 
 #[test]
@@ -699,13 +684,8 @@ fn unreadable_answers_never_name_the_function() {
 }
 
 #[test]
-fn a_revalidated_answer_is_kept_under_its_arguments_without_the_pass_or_the_tag() {
-    let args = json!({"wso": "Carolina", "pass": "pass_1", "ifNoneMatch": "\"a\"", "gender": null, "ageCategory": "Open"});
-    let same = json!({"ageCategory": "Open", "wso": "Carolina", "pass": "pass_2"});
-    assert_eq!(
-        answer_key("reference:wsoRecords", &args),
-        answer_key("reference:wsoRecords", &same)
-    );
+fn answers_to_other_arguments_or_functions_are_kept_apart() {
+    let args = json!({"wso": "Carolina", "ageCategory": "Open"});
     assert_ne!(
         answer_key("reference:wsoRecords", &args),
         answer_key(

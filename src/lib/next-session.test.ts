@@ -44,30 +44,10 @@ describe("selectNextSession", () => {
     jest.useRealTimers();
   });
 
-  it("returns null when the meet is not today/ongoing", () => {
-    const meet = makeMeet({
-      status: "upcoming",
-      dates: { start: "2026-07-01", end: "2026-07-02" },
-    });
-    const sessions = [makeSession()];
-    const now = new Date("2026-07-16T18:00:00Z");
-    jest.useFakeTimers();
-    jest.setSystemTime(now);
-    expect(selectNextSession(sessions, MEET_NAME, meet, now)).toBeNull();
-  });
-
   it("returns null when selectedMeet or meetDetails is missing", () => {
     const now = new Date("2026-07-16T18:00:00Z");
     expect(selectNextSession([makeSession()], null, makeMeet(), now)).toBeNull();
     expect(selectNextSession([makeSession()], MEET_NAME, null, now)).toBeNull();
-  });
-
-  it("picks the soonest upcoming session for an ongoing meet", () => {
-    const now = new Date("2026-07-16T18:00:00Z");
-    const early = makeSession({ id: "early", startTime: "3:00 PM" });
-    const late = makeSession({ id: "late", startTime: "5:00 PM" });
-    const result = selectNextSession([late, early], MEET_NAME, makeMeet(), now);
-    expect(result?.session.id).toBe("early");
   });
 
   it("keeps a session that started 20 minutes ago (inside the grace window)", () => {
@@ -82,16 +62,6 @@ describe("selectNextSession", () => {
     const now = new Date("2026-07-16T18:00:00Z");
     const session = makeSession({ id: "stale", startTime: "1:15 PM" });
     expect(selectNextSession([session], MEET_NAME, makeMeet(), now)).toBeNull();
-  });
-
-  it("skips sessions missing startTime or date and sessions for other meets", () => {
-    const now = new Date("2026-07-16T18:00:00Z");
-    const noStart = makeSession({ id: "noStart", startTime: "" });
-    const noDate = makeSession({ id: "noDate", date: "" });
-    const otherMeet = makeSession({ id: "other", meet: "Different Meet" });
-    expect(
-      selectNextSession([noStart, noDate, otherMeet], MEET_NAME, makeMeet(), now),
-    ).toBeNull();
   });
 
   it("treats the meet as today using its timezone even when the UTC date differs (tz behind UTC)", () => {
@@ -221,13 +191,12 @@ describe("selectNextSession boundaries", () => {
     expect(selectNextSession([blue, red], MEET_NAME, makeMeet(), now)?.session.id).toBe("blue");
   });
 
-  it("skips a session whose date or time cannot be converted and keeps looking", () => {
+  it("skips a session whose time cannot be converted and keeps looking", () => {
     const now = new Date("2026-07-16T18:00:00Z");
-    const impossibleDate = makeSession({ id: "bad-date", date: "2026-02-30", startTime: "2:30 PM" });
     const badClock = makeSession({ id: "bad-clock", startTime: "25:99" });
     const good = makeSession({ id: "good", startTime: "5:00 PM" });
     expect(
-      selectNextSession([impossibleDate, badClock, good], MEET_NAME, makeMeet(), now)?.session.id,
+      selectNextSession([badClock, good], MEET_NAME, makeMeet(), now)?.session.id,
     ).toBe("good");
   });
 

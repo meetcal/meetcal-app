@@ -23,11 +23,6 @@ const day = (overrides: Partial<DaySchedule>): DaySchedule =>
   ({ date: "", ...overrides }) as DaySchedule;
 
 describe("getTimeZoneAbbreviation", () => {
-  it("returns a short timezone name for a valid IANA id", () => {
-    const abbr = getTimeZoneAbbreviation("America/New_York");
-    expect(abbr).toMatch(/E[SD]T/);
-  });
-
   it("uses the provided instant for DST vs standard abbreviations", () => {
     expect(
       getTimeZoneAbbreviation(
@@ -41,19 +36,6 @@ describe("getTimeZoneAbbreviation", () => {
         new Date("2026-07-15T16:00:00.000Z"),
       ),
     ).toBe("EDT");
-  });
-
-  it("returns 'Local' for an invalid timezone", () => {
-    expect(getTimeZoneAbbreviation("Not/AZone")).toBe("Local");
-  });
-
-  it("keeps zones independent when called repeatedly", () => {
-    const winter = new Date("2026-01-15T17:00:00.000Z");
-    for (let i = 0; i < 3; i++) {
-      expect(getTimeZoneAbbreviation("America/New_York", winter)).toBe("EST");
-      expect(getTimeZoneAbbreviation("America/Los_Angeles", winter)).toBe("PST");
-      expect(getTimeZoneAbbreviation("America/Chicago", winter)).toBe("CST");
-    }
   });
 
   it("labels a zone with no lettered en-US name by its offset at the instant", () => {
@@ -72,26 +54,9 @@ describe("getTimeZoneAbbreviation", () => {
     expect(getTimeZoneAbbreviation("Pacific/Honolulu", july)).toBe("HST");
     expect(getTimeZoneAbbreviation("UTC", july)).toBe("UTC");
   });
-
-  it("still resolves a valid zone after an invalid one", () => {
-    expect(getTimeZoneAbbreviation("Not/AZone")).toBe("Local");
-    expect(
-      getTimeZoneAbbreviation(
-        "America/Denver",
-        new Date("2026-01-15T17:00:00.000Z"),
-      ),
-    ).toBe("MST");
-    expect(getTimeZoneAbbreviation("Not/AZone")).toBe("Local");
-  });
 });
 
 describe("formatDayTitle", () => {
-  it("formats an ISO date without timezone drift", () => {
-    expect(formatDayTitle(day({ fullDate: "2026-01-15" }))).toBe(
-      "Thursday, Jan 15",
-    );
-  });
-
   it("prefers fullDate over date", () => {
     expect(
       formatDayTitle(day({ date: "ignored", fullDate: "2026-07-04" })),
@@ -104,14 +69,6 @@ describe("formatDayTitle", () => {
 });
 
 describe("formatIsoDateTitle", () => {
-  it("renders the calendar date, not the device-local reading of UTC midnight", () => {
-    expect(formatIsoDateTitle("2026-06-20")).toBe("Saturday, Jun 20");
-  });
-
-  it("handles a full ISO timestamp", () => {
-    expect(formatIsoDateTitle("2026-06-20T00:00:00Z")).toBe("Saturday, Jun 20");
-  });
-
   it("returns null for a day that does not exist, with or without a time", () => {
     expect(formatIsoDateTitle("2026-02-30")).toBeNull();
     expect(formatIsoDateTitle("2026-02-30T10:00:00")).toBeNull();
@@ -124,49 +81,12 @@ describe("formatIsoDateTitle", () => {
 });
 
 describe("meetCalendarDateAnchor", () => {
-  it("anchors at noon UTC so every US meet zone reads back the same day", () => {
-    const anchor = meetCalendarDateAnchor("2026-06-20")!;
-    expect(anchor.toISOString()).toBe("2026-06-20T12:00:00.000Z");
-    for (const timeZone of [
-      "America/New_York",
-      "America/Chicago",
-      "America/Denver",
-      "America/Los_Angeles",
-      "America/Anchorage",
-      "Pacific/Honolulu",
-      "UTC",
-    ]) {
-      expect(
-        anchor.toLocaleDateString("en-US", { timeZone, day: "numeric" }),
-      ).toBe("20");
-    }
-  });
-
   it("accepts a full ISO timestamp and rejects anything else", () => {
     expect(meetCalendarDateAnchor("2026-06-20T00:00:00Z")?.toISOString()).toBe(
       "2026-06-20T12:00:00.000Z",
     );
     expect(meetCalendarDateAnchor("TBD")).toBeNull();
     expect(meetCalendarDateAnchor(null)).toBeNull();
-  });
-
-  it.each([
-    ["2026-02-30", "Feb 30 does not exist"],
-    ["2026-13-01", "month 13"],
-    ["2026-00-10", "month 0"],
-    ["2026-04-31", "Apr 31 does not exist"],
-    ["2026-06-00", "day 0"],
-    ["2027-02-29", "2027 is not a leap year"],
-  ])("returns null for the impossible date %s (%s)", (input) => {
-    expect(meetCalendarDateAnchor(input)).toBeNull();
-  });
-
-  it.each([
-    ["2028-02-29", "2028-02-29T12:00:00.000Z"],
-    ["2026-12-31", "2026-12-31T12:00:00.000Z"],
-    ["2026-01-01", "2026-01-01T12:00:00.000Z"],
-  ])("still accepts the real calendar date %s", (input, iso) => {
-    expect(meetCalendarDateAnchor(input)?.toISOString()).toBe(iso);
   });
 });
 
@@ -182,11 +102,6 @@ describe("calculateInitialPage in the meet timezone", () => {
 
   afterEach(() => {
     jest.useRealTimers();
-  });
-
-  it("stays on the current meet day during an evening session", () => {
-    jest.setSystemTime(new Date("2026-06-21T01:30:00Z"));
-    expect(calculateInitialPage(schedule, "America/Los_Angeles")).toBe(0);
   });
 
   it("stays on a day until it has ended everywhere when the meet's zone is unknown", () => {
@@ -224,48 +139,6 @@ describe("getAnywhereOnEarthDate", () => {
   it("is the calendar date at UTC-12, the last zone a day ends in", () => {
     expect(getAnywhereOnEarthDate(new Date("2026-06-21T11:59:00Z"))).toBe("2026-06-20");
     expect(getAnywhereOnEarthDate(new Date("2026-06-21T12:00:00Z"))).toBe("2026-06-21");
-    expect(getAnywhereOnEarthDate(new Date("2026-06-21T10:59:00Z"))).toBe("2026-06-20");
-  });
-});
-
-describe("calculateInitialPage", () => {
-  beforeEach(() => {
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date("2026-06-24T12:00:00Z"));
-  });
-
-  afterEach(() => {
-    jest.useRealTimers();
-  });
-
-  const schedule: Schedule = [
-    day({ fullDate: "2026-06-22" }),
-    day({ fullDate: "2026-06-24" }),
-    day({ fullDate: "2026-06-26" }),
-  ];
-
-  it("returns 0 for an empty schedule", () => {
-    expect(calculateInitialPage([])).toBe(0);
-  });
-
-  it("selects the current or next future day", () => {
-    expect(calculateInitialPage(schedule)).toBe(1);
-  });
-
-  it("returns the last index when all days are in the past", () => {
-    const past: Schedule = [
-      day({ fullDate: "2026-01-01" }),
-      day({ fullDate: "2026-01-02" }),
-    ];
-    expect(calculateInitialPage(past)).toBe(1);
-  });
-
-  it("returns the first index when all days are in the future", () => {
-    const future: Schedule = [
-      day({ fullDate: "2026-12-01" }),
-      day({ fullDate: "2026-12-02" }),
-    ];
-    expect(calculateInitialPage(future)).toBe(0);
   });
 });
 

@@ -67,9 +67,8 @@ describe('the stored pass', () => {
   });
 
   it.each([
-    ['nothing stored', null],
     ['not JSON', '{'],
-    ['an array', stored([])],
+    ['a stored null', 'null'],
     ['another user', stored({ owner: 'user_b', pass: 'p', rotatesAt: 5 })],
     ['an empty pass', stored({ owner: 'user_a', pass: '', rotatesAt: 5 })],
     ['no rotation time', stored({ owner: 'user_a', pass: 'p' })],

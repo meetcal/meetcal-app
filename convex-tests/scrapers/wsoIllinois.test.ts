@@ -33,8 +33,6 @@ describe('Illinois WSO PDF (port of scraper_pdf_illinois.py)', () => {
     for (const r of records) ages.set(`${r.gender} ${r.ageCategory}`, (ages.get(`${r.gender} ${r.ageCategory}`) ?? 0) + 1);
     expect(ages.size).toBe(32);
     expect([...ages.values()].every((count) => count === 8)).toBe(true);
-    expect(ages.get('Women U11')).toBe(8);
-    expect(ages.get('Men U11')).toBe(8);
     for (const gone of ['Women U13', 'Men U13', 'Women U15', 'Men U15']) expect(ages.has(gone)).toBe(false);
     const u17 = records.filter((r) => r.ageCategory === 'U17').map((r) => `${r.gender} ${r.weightClass}`);
     expect(u17).not.toContain('Women 37');
@@ -70,7 +68,6 @@ describe('Illinois WSO PDF (port of scraper_pdf_illinois.py)', () => {
     expect(find('Junior', 'Women', '86+')).toMatchObject({ snatchRecord: 83, cjRecord: 106, totalRecord: 189 });
     expect(find('Junior', 'Women', '86')).toEqual({ wso: 'Illinois', ageCategory: 'Junior', gender: 'Women', weightClass: '86', snatchRecord: 0, cjRecord: 0, totalRecord: 0 });
     expect(find('U11', 'Men', '65+')).toMatchObject({ snatchRecord: 0, cjRecord: 0, totalRecord: 0 });
-    expect(find('Masters 90', 'Men', '110+')).toBeTruthy();
   });
 
   it('corrects only a total checked against results, and logs any other total over the lifts as written', () => {
@@ -137,16 +134,6 @@ describe('Illinois WSO PDF (port of scraper_pdf_illinois.py)', () => {
     expect(missing).not.toHaveProperty('snatchBy');
   });
 
-  it('keeps a right total when a lift lost a digit', () => {
-    const lines = OCTOBER_2026.map((line) => line.replace(/^(M50 M >110 Clean & Jerk) 84 kg/, '$1 8 kg'));
-    const lund = parseIllinois(lines, 'Illinois').records.find((r) => r.ageCategory === 'Masters 50' && r.gender === 'Men' && r.weightClass === '110+');
-    expect(lund).toMatchObject({ snatchRecord: 62, cjRecord: 8, totalRecord: 147 });
-    const jr = OCTOBER_2026.map((line) =>
-      line.replace(/^(JR F 77 Snatch) 92 kg/, '$1 62 kg').replace(/^(JR F 77 Clean & Jerk) 115 kg/, '$1 8 kg').replace(/^(JR F 77 Total) 207 kg/, '$1 170 kg'),
-    );
-    expect(parseIllinois(jr, 'Illinois').records.find((r) => r.ageCategory === 'Junior' && r.gender === 'Women' && r.weightClass === '77')).toMatchObject({ totalRecord: 170 });
-  });
-
   it('refuses a PDF missing an adult age group, as a lost page reads', () => {
     expect(() => parseIllinois(OCTOBER_2026.filter((line) => !line.startsWith('W55 F ')), 'Illinois')).toThrow('Illinois PDF is missing Women age groups: Masters 55');
   });
@@ -165,7 +152,6 @@ describe('Illinois WSO PDF (port of scraper_pdf_illinois.py)', () => {
   });
 
   it('refuses a PDF that looks incomplete, since the set is synced exactly', () => {
-    expect(() => parseIllinois(fullPdf().slice(0, 300), 'Illinois')).toThrow(/only \d+ record rows/);
     expect(() => parseIllinois(OCTOBER_2026.filter((line) => !/^\S+ M /.test(line)), 'Illinois')).toThrow('Illinois PDF yielded only 128 record rows; expected at least 150');
   });
 

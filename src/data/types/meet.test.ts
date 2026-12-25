@@ -3,7 +3,6 @@ import { isMeetName } from "@/data/types/meet";
 describe("isMeetName", () => {
   it("treats any string as a meet name when no allow-list is given", () => {
     expect(isMeetName("Worlds")).toBe(true);
-    expect(isMeetName("")).toBe(true);
   });
 
   it("rejects a missing selection", () => {

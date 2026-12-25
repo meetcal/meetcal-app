@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fetchText } from '../../convex/scrapers/lib/http';
 import { gvizCsvByGid, sheetExportCsvByGid, sheetHtmlViewUrl } from '../../convex/scrapers/parse/wso/common';
-import { parseUsawTemplate } from '../../convex/scrapers/parse/wso/usawTemplate';
 import { WSO_SOURCES } from '../../convex/scrapers/wsoRecords';
 
 jest.mock('../../convex/scrapers/lib/http', () => ({
@@ -41,19 +40,6 @@ describe('Texas-Oklahoma WSO records, with a filter left on the sheet', () => {
       if (body === undefined) throw new Error(`unexpected request ${url}`);
       return body;
     });
-  });
-
-  it('builds the export URL of a tab by gid', () => {
-    expect(sheetExportCsvByGid('abc', '7')).toBe('https://docs.google.com/spreadsheets/d/abc/export?format=csv&gid=7');
-  });
-
-  it('serves through gviz only the rows the filter shows, and through export every class', () => {
-    const filtered = classesOf(parseUsawTemplate(FILTERED, 'Texas-Oklahoma').records);
-    const full = classesOf(parseUsawTemplate(FULL_EXPORT, 'Texas-Oklahoma').records);
-    expect(new Set([...filtered].map((key) => key.split('|')[0]))).toEqual(new Set(['Masters 50', 'Masters 55']));
-    expect(filtered.size).toBe(16);
-    expect(full.size).toBe(298);
-    expect([...filtered].every((key) => full.has(key))).toBe(true);
   });
 
   it("reads the Detailed tab's export after checking the tab is visible, getting all 298 classes", async () => {

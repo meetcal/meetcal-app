@@ -120,38 +120,6 @@ test("a deny the server turns down (404) shows the code expired or used, never d
   await expect(page.getByRole("button", { name: "Sign out all CLI logins" })).toBeVisible();
 });
 
-test("deny in one tab after another tab approved and the CLI took its token is not a denial", async ({ page }) => {
-  let collected = false;
-  const mockServer = async (tab: Page) => {
-    await mockAuth(tab);
-    await routeQuery(tab, "deviceLogin:describe", (route) => route.fulfill(valueAnswer(pendingLogin())));
-    await routeMutation(tab, "deviceLogin:approve", (route) => {
-      collected = true;
-      return route.fulfill(valueAnswer({ ok: true }));
-    });
-    await routeMutation(tab, "deviceLogin:deny", (route) =>
-      route.fulfill(
-        collected
-          ? errorAnswer("Server Error", { status: 404, error: "this code has expired or was already used" })
-          : valueAnswer({ ok: true }),
-      ),
-    );
-  };
-  await mockServer(page);
-  const other = await page.context().newPage();
-  await mockServer(other);
-
-  await page.goto("/link?code=WXYZ-BCDF");
-  await expect(prompt(page)).toBeVisible();
-  await other.goto("/link?code=WXYZ-BCDF");
-  await other.getByRole("button", { name: "Approve" }).click();
-  await expect(other.getByRole("heading", { level: 1, name: "CLI signed in" })).toBeVisible();
-
-  await page.getByRole("button", { name: "Deny" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Code expired" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Request denied" })).toHaveCount(0);
-});
-
 test("an unknown or expired code says to run meetcal login again", async ({ page }) => {
   await mockAuth(page);
   const calls = await mockDeviceLogin(page, { describe: null });

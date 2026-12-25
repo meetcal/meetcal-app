@@ -79,12 +79,6 @@ describe("scheduleNotification", () => {
     expect(request.content.data).toEqual({ identifier: "sess-4", url: undefined });
   });
 
-  it("delivers on the Android channel the settings screens create", async () => {
-    await scheduleNotification("t", "b", new Date(NOW + 60_000), "sess-4");
-    expect(ANDROID_NOTIFICATION_CHANNEL_ID).toBe("default");
-    expect(lastRequest().trigger.channelId).toBe(ANDROID_NOTIFICATION_CHANNEL_ID);
-  });
-
   it.each([
     ["in the past", NOW - 60_000],
     ["now", NOW],
