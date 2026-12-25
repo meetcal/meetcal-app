@@ -129,8 +129,13 @@ route metadata, mobile navigation, text zoom, landscape layouts, viewport
 overflow, touch-target sizing, semantic HTML, and serious or critical WCAG
 issues.
 
-Failed CI runs upload Playwright screenshots, traces, and the HTML report as a
-workflow artifact.
+CI splits the suite across six runners by project, with each WebKit project in two
+shards (the `browser-tests` matrix in `.github/workflows/web.yml`). Every runner tests the
+one site the `build` job made. A project added to `playwright.config.ts` runs in CI only
+once the matrix names it; `tests/config/browser-matrix.test.mjs` fails until it does.
+
+Each runner uploads its Playwright screenshots, traces, and HTML report as its own
+workflow artifact, `playwright-report-<shard>`.
 
 Run one project while iterating (`npm run test:e2e:desktop`,
 `npm run test:e2e:mobile`, or `npx playwright test --project=desktop-chromium`).

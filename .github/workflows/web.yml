@@ -127,14 +127,13 @@ jobs:
         run: npm run test:config
 
   browser-tests:
-    name: Browser tests (${{ matrix.shard.name }}, ${{ matrix.workers }} workers)
+    name: Browser tests (${{ matrix.name }})
     needs: build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        workers: [2, 4]
-        shard:
+        include:
           - name: desktop and small phone Chromium
             artifact: desktop-chromium
             browser: chromium
@@ -177,15 +176,15 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Install the browser
-        run: npx playwright install --with-deps --only-shell ${{ matrix.shard.browser }}
+        run: npx playwright install --with-deps --only-shell ${{ matrix.browser }}
 
       - name: Run browser tests
-        run: nproc; npm run test:e2e -- --workers=${{ matrix.workers }} ${{ matrix.shard.select }}
+        run: npm run test:e2e -- ${{ matrix.select }}
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: playwright-report-${{ matrix.shard.artifact }}-${{ matrix.workers }}
+          name: playwright-report-${{ matrix.artifact }}
           path: |
             web/playwright-report
             web/test-results
