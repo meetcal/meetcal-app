@@ -6,6 +6,7 @@ import {
   withReadRetries,
   type ReadFailureFacts,
 } from '@/lib/api/network-policy';
+import { e2eAnswer } from '@/lib/api/e2e-rows';
 import { callApi, retriesReads, TransportRequestError, type ApiCall } from '@/lib/api/transport';
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { sampleServerClockWhenStale } from '@/lib/api/server-clock';
@@ -51,6 +52,8 @@ function methodLabel(call: ApiCall): string {
 
 export async function request(call: ApiCall, timeoutMs: number = REQUEST_INACTIVITY_TIMEOUT_MS): Promise<unknown> {
   if (call.kind !== 'query' || call.token || !isPremiumCall(call.fn, call.args)) return sendWithPolicy(call, timeoutMs);
+  const answer = e2eAnswer(call.fn);
+  if (answer) return answer;
   if (awaitsAccessPassSource()) await failWhenOffline();
   const pass = await accessPassFor(call.fn, call.args);
   if (pass === undefined) {

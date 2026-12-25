@@ -73,6 +73,7 @@ export const AthleteItem = React.memo(function AthleteItem({
   return (
     <View style={[styles.athleteCard, { backgroundColor: colors.card }]}>
       <Pressable
+        testID="start-list-athlete-row"
         style={({ pressed }) => [
           styles.athleteButton,
           pressed && { backgroundColor: colors.pressed },
