@@ -39,7 +39,9 @@ POST https://disciplined-hare-790.convex.cloud/api/query
   and the read after it fail together; a request dropped before its answer, an answer that stops
   arriving (20 seconds without a byte) or one cut short is sent again twice; a read with no answer
   within 60 seconds is not. Other actions and mutations are sent once (`Endpoint::retries`): one
-  may have done its work before its answer was lost.
+  may have done its work before its answer was lost. A request sent once neither marks the
+  deployment unreachable nor heeds the mark (`Sending::shares_unreachable_mark`), so every poll of a
+  waiting `login` is really sent.
 - The first request to a deployment goes alone: requests started beside it wait until its
   connection is made (`src/utils/connections.rs` counts the connections reqwest's connector
   completes), not for its answer, then share that HTTP/2 connection instead of each opening one.

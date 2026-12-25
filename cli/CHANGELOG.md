@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `login` keeps waiting for approval when the connection drops for a moment. One refused connection
+  used to end it; now it takes five failed checks in a row.
+
 ## 4.1.0
 
 ### Added
