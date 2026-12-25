@@ -4,7 +4,7 @@ import * as Result from 'effect/Result';
 import { isRecord } from '@/lib/is-record';
 import type { MeetName } from '@/data/types/meet';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
-import { logged, removeStored, storedText, storeJson } from '@/lib/device-storage';
+import { logged, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
 
 export const PACKAGE_ETAG_STORAGE_KEY = '@meet_package_etag_v1';
@@ -36,7 +36,7 @@ export function getStoredPackageEtag(meet: MeetName): Promise<string | null> {
         const etag = etags[meet];
         return typeof etag === 'string' && etag.length > 0 ? etag : null;
       }),
-      Effect.catch((failure) => logged('Error reading package etags:')(failure).pipe(Effect.as(null))),
+      Effect.catch(loggedAs(null, 'Error reading package etags:')),
     ),
   );
 }

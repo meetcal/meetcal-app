@@ -1,7 +1,8 @@
-import { initStore } from "@/lib/database/offline-store-index";
-import { getSessionAthletesFromMeetCache } from "@/lib/database/session-roster-cache";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { getMeetWriteGeneration, initStore } from "@/lib/database/offline-store-index";
+import { getSessionAthletesFromMeetCache, saveSessionAthletes } from "@/lib/database/session-roster-cache";
 import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
-import { clearStorage, storedKeys } from "@/test-support/stored";
+import { clearStorage, storeItem, storedKeys } from "@/test-support/stored";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
@@ -46,5 +47,57 @@ describe("per-session roster caches", () => {
     await saveMeetAthletes("Merge Meet", [lifter("Ann", "Red")] as never);
 
     await expect(getSessionAthletesFromMeetCache("Other Meet" as never, 12, "Blue")).resolves.toHaveLength(1);
+  });
+
+  it.each([
+    ["has a row that is not an athlete", JSON.stringify([lifter("Ann", "Red"), { name: 5 }])],
+    ["is damaged", "{damaged"],
+  ])("uses the meet's whole roster when the session's own %s", async (_, payload) => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    await saveMeetAthletes("Merge Meet", [lifter("Ann", "Red"), lifter("Bea", "Red")] as never);
+    storeItem("meetcal_session_athletes_Merge%20Meet:12:red", payload);
+
+    await expect(getSessionAthletesFromMeetCache("Merge Meet" as never, 12, "Red")).resolves.toHaveLength(2);
+    logged.mockRestore();
+  });
+
+  it("answers with nobody, not an error, when storage cannot be read at all", async () => {
+    const disk = new Error("disk I/O error");
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(disk).mockRejectedValueOnce(disk);
+
+    await expect(getSessionAthletesFromMeetCache("Merge Meet" as never, 12, "Red")).resolves.toEqual([]);
+    expect(logged).toHaveBeenCalledWith("Error getting session athletes from cache:", disk);
+    expect(logged).toHaveBeenCalledWith("Error getting session athletes from meet cache:", disk);
+    logged.mockRestore();
+  });
+
+  it("answers with nobody, not an error, for a platform a link gave twice", async () => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    await saveMeetAthletes("Merge Meet", [lifter("Ann", "Red")] as never);
+
+    await expect(getSessionAthletesFromMeetCache("Merge Meet" as never, 12, ["Red", "Red"] as never)).resolves.toEqual([]);
+    logged.mockRestore();
+  });
+
+  it("logs why a meet name that cannot be a storage key was not saved", async () => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    const roster = [lifter("Ann", "Red")] as never;
+
+    await expect(saveSessionAthletes("Meet \ud800", 12, "Red", roster)).rejects.toThrow(URIError);
+    await expect(saveMeetAthletes("Meet \ud800", roster)).rejects.toThrow(URIError);
+    expect(logged.mock.calls).toEqual([
+      ["Error saving session athletes:", expect.any(URIError)],
+      ["Error saving meet athletes:", expect.any(URIError)],
+    ]);
+    logged.mockRestore();
+  });
+
+  it("saves one session's athletes in the meet's turn, so a clear under way cannot be undone", async () => {
+    const before = getMeetWriteGeneration("Merge Meet");
+    const saving = saveSessionAthletes("Merge Meet", 12, "Red", [lifter("Ann", "Red")] as never);
+
+    expect(getMeetWriteGeneration("Merge Meet")).not.toBe(before);
+    await saving;
   });
 });

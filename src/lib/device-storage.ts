@@ -6,8 +6,13 @@ import { caught, thrownError, type Caught } from '@/lib/effects';
 
 export class StorageFailed extends Data.TaggedError('StorageFailed')<Caught> {}
 
+export class StoredUnreadable extends Data.TaggedError('StoredUnreadable')<Caught> {}
+
 export const storage = <A>(use: () => Promise<A>): Effect.Effect<A, StorageFailed> =>
   Effect.tryPromise({ try: use, catch: (cause) => new StorageFailed(caught(cause)) });
+
+export const decoding = <A>(read: () => A): Effect.Effect<A, StoredUnreadable> =>
+  Effect.try({ try: read, catch: (cause) => new StoredUnreadable(caught(cause)) });
 
 export const storedText = (key: string) => storage(() => AsyncStorage.getItem(key));
 
@@ -18,3 +23,6 @@ export const removeStored = (...keys: readonly [string, ...string[]]) =>
 
 export const logged = (message: string, level: 'error' | 'warn' = 'error') => (failure: unknown) =>
   Effect.sync(() => console[level](message, thrownError(failure)));
+
+export const loggedAs = <A>(fallback: A, message: string, level?: 'error' | 'warn') => (failure: unknown) =>
+  logged(message, level)(failure).pipe(Effect.as(fallback));

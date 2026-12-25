@@ -37,7 +37,3 @@ export const storeTexts = Effect.fnUntraced(function* (pairs: readonly [string, 
 export function removeManyBatched(keys: readonly string[]): Promise<void> {
   return promised(removeAllStored(keys));
 }
-
-export function setManyBatched(pairs: readonly [string, string][]): Promise<void> {
-  return promised(storeTexts(pairs));
-}

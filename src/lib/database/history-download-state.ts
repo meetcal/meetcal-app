@@ -4,7 +4,7 @@ import { isRecord } from '@/lib/is-record';
 import { MeetName } from '@/data/types/meet';
 import { normalizeAthleteName } from '@/lib/athletes';
 import { createWriteChain, inTurn } from '@/lib/data/write-chain';
-import { logged, removeStored, storedText, storeJson, type StorageFailed } from '@/lib/device-storage';
+import { logged, loggedAs, removeStored, storedText, storeJson, type StorageFailed } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
 
 const HISTORY_SYNCED_AT_KEY = '@meet_history_synced_at_v1';
@@ -97,7 +97,7 @@ const recorded = (change: Effect.Effect<void, StorageFailed>): Promise<boolean> 
   promised(
     inTurn(historyStateWrites, change).pipe(
       Effect.as(true),
-      Effect.catch((failure) => logged('Could not record pending athlete history:', 'warn')(failure).pipe(Effect.as(false))),
+      Effect.catch(loggedAs(false, 'Could not record pending athlete history:', 'warn')),
     ),
   );
 

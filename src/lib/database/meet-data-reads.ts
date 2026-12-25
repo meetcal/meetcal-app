@@ -1,12 +1,15 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Effect from 'effect/Effect';
+
 import type { Schedule } from '@/types/schedule';
 import type { LiftResult, AthleteMeetResult } from '@/data/types/athletes';
 import { MeetName } from '@/data/types/meet';
 import { isSchedule, scheduleShapeProblem } from '@/lib/schedule-shape';
 import { normalizeLiftResults } from '@/lib/athletes';
-import { getStore } from './offline-store-index';
+import { decoding, logged, loggedAs, storedText } from '@/lib/device-storage';
+import { promised } from '@/lib/effects';
+import { offlineStore } from './offline-store-index';
 import { athletesStorageKey, liftingResultsStorageKey, scheduleStorageKey } from './offline-storage-keys';
-import { readStoredLiftingResults } from './lifting-results-blob';
+import { storedLiftingResults } from './lifting-results-blob';
 
 export interface MeetData {
   schedule: Schedule | null;
@@ -15,39 +18,44 @@ export interface MeetData {
   athletesSyncedAt: number;
 }
 
-export async function readStoredAthletes(meetId: string): Promise<LiftResult[]> {
-  try {
-    const athletesString = await AsyncStorage.getItem(athletesStorageKey(meetId));
-    if (!athletesString) return [];
-    const parsed: unknown = JSON.parse(athletesString);
+export const athletesFromPayload = (payload: string) =>
+  decoding(() => {
+    const parsed: unknown = JSON.parse(payload);
     return Array.isArray(parsed) ? normalizeLiftResults(parsed) : [];
-  } catch (error) {
-    console.error('Error reading stored athletes:', error);
-    return [];
-  }
+  });
+
+const storedAthletes = Effect.fnUntraced(
+  function* (meetId: string) {
+    const payload = yield* storedText(athletesStorageKey(meetId));
+    return payload ? yield* athletesFromPayload(payload) : [];
+  },
+  (work) => work.pipe(Effect.catch(loggedAs<LiftResult[]>([], 'Error reading stored athletes:'))),
+);
+
+export function readStoredAthletes(meetId: string): Promise<LiftResult[]> {
+  return promised(storedAthletes(meetId));
 }
 
-async function readCachedSchedule(meetId: string): Promise<Schedule | null> {
-  const scheduleString = await AsyncStorage.getItem(scheduleStorageKey(meetId));
-  if (!scheduleString) return null;
-  try {
-    const parsed: unknown = JSON.parse(scheduleString);
-    if (isSchedule(parsed)) return parsed;
-    console.warn('Ignoring cached schedule:', scheduleShapeProblem(parsed));
-    return null;
-  } catch (parseError) {
-    console.warn('Ignoring invalid cached schedule payload:', parseError);
-    return null;
-  }
+function parseSchedule(payload: string): Schedule | null {
+  const parsed: unknown = JSON.parse(payload);
+  if (isSchedule(parsed)) return parsed;
+  console.warn('Ignoring cached schedule:', scheduleShapeProblem(parsed));
+  return null;
 }
 
-export async function getMeetData(meetId: MeetName): Promise<MeetData> {
-  try {
-    const [store, schedule, athletes] = await Promise.all([
-      getStore(),
-      readCachedSchedule(meetId),
-      readStoredAthletes(meetId),
-    ]);
+const storedSchedule = Effect.fnUntraced(function* (meetId: string) {
+  const payload = yield* storedText(scheduleStorageKey(meetId));
+  if (!payload) return null;
+  return yield* decoding(() => parseSchedule(payload)).pipe(
+    Effect.catch(loggedAs(null, 'Ignoring invalid cached schedule payload:', 'warn')),
+  );
+});
+
+export const storedMeetData = Effect.fnUntraced(
+  function* (meetId: MeetName) {
+    const [store, schedule, athletes] = yield* Effect.all([offlineStore, storedSchedule(meetId), storedAthletes(meetId)], {
+      concurrency: 'unbounded',
+    });
     const entry = store.meets[meetId];
     return {
       schedule,
@@ -55,26 +63,27 @@ export async function getMeetData(meetId: MeetName): Promise<MeetData> {
       lastSyncTime: entry?.lastSyncTime ?? 0,
       athletesSyncedAt: entry?.athletesSyncedAt ?? 0,
     };
-  } catch (error) {
-    console.error('Error getting meet data:', error);
-    throw error;
-  }
+  },
+  (work) => work.pipe(Effect.tapError(logged('Error getting meet data:'))),
+);
+
+export function getMeetData(meetId: MeetName): Promise<MeetData> {
+  return promised(storedMeetData(meetId));
 }
 
-export async function getMeetLiftingResults(meetId: MeetName): Promise<AthleteMeetResult[]> {
-  try {
-    return await readStoredLiftingResults(liftingResultsStorageKey(meetId));
-  } catch (error) {
-    console.error('Error getting meet lifting results:', error);
-    return [];
-  }
+export function getMeetLiftingResults(meetId: MeetName): Promise<AthleteMeetResult[]> {
+  return promised(
+    storedLiftingResults(liftingResultsStorageKey(meetId)).pipe(
+      Effect.catch(loggedAs<AthleteMeetResult[]>([], 'Error getting meet lifting results:')),
+    ),
+  );
 }
 
-export async function getMeetSchedule(meetId: string): Promise<Schedule> {
-  try {
-    return (await readCachedSchedule(meetId)) ?? [];
-  } catch (error) {
-    console.error('Error getting meet schedule:', error);
-    return [];
-  }
+export function getMeetSchedule(meetId: string): Promise<Schedule> {
+  return promised(
+    storedSchedule(meetId).pipe(
+      Effect.map((schedule) => schedule ?? []),
+      Effect.catch(loggedAs<Schedule>([], 'Error getting meet schedule:')),
+    ),
+  );
 }

@@ -2,7 +2,7 @@ import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
 import { createKeyedWriteChain, inTurn } from '@/lib/data/write-chain';
-import { logged, removeStored, storedText, storeJson } from '@/lib/device-storage';
+import { logged, loggedAs, removeStored, storedText, storeJson } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 import { decodePersistedTag, encodePersistedTag } from '@/lib/database/persisted-tag';
@@ -88,7 +88,7 @@ function parseStoredEntry(stored: string): OfflineCacheEntry<unknown> | null {
 const readStoredEntry = (key: string) => readRaw(key).pipe(Effect.map((stored) => (stored ? parseStoredEntry(stored) : null)));
 
 const readEntryIfPossible = (key: string) =>
-  readStoredEntry(key).pipe(Effect.catch((failure) => logged('Error reading offline cache:')(failure).pipe(Effect.as(null))));
+  readStoredEntry(key).pipe(Effect.catch(loggedAs(null, 'Error reading offline cache:')));
 
 const written = Effect.fnUntraced(function* <T>(key: string, data: T, tag: string | null = null) {
   const entry: OfflineCacheEntry<T> = withTag({ data, lastSynced: Date.now() }, tag);

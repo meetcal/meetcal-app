@@ -1,19 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { normalizeAthleteName, uniqueAthleteNames } from '@/lib/athletes';
-import { logged, storage } from '@/lib/device-storage';
-import { caught, promised, type Caught } from '@/lib/effects';
+import { decoding, logged, loggedAs, storage } from '@/lib/device-storage';
+import { promised } from '@/lib/effects';
 import { liftingResultsStored, storedLiftingResults, type LiftingResultsWrite } from './lifting-results-blob';
 import { getAthleteHistoryKey, legacyAthleteKeyName, liftingResultsStorageKey } from './offline-storage-keys';
 import { STORAGE_READ_BATCH_SIZE } from './storage-batches';
 import { offlineStore } from './offline-store-index';
-
-class MeetRowsUnreadable extends Data.TaggedError('MeetRowsUnreadable')<Caught> {}
-
-const readingRows = <A>(read: () => A) => Effect.try({ try: read, catch: (cause) => new MeetRowsUnreadable(caught(cause)) });
 
 export type AthleteHistoryEntry = {
   name: string;
@@ -91,30 +86,26 @@ const resultsFromSavedMeets = Effect.fnUntraced(function* (athleteNames: readonl
   const store = yield* offlineStore;
   for (const meetId of Object.keys(store.meets)) {
     const meetResults = yield* storedLiftingResults(liftingResultsStorageKey(meetId));
-    yield* readingRows(() => addMatchingRows(matchesByName, meetResults));
+    yield* decoding(() => addMatchingRows(matchesByName, meetResults));
   }
-  return yield* readingRows(() =>
+  return yield* decoding(() =>
     athleteNames.map((name) => [name, newestFirst(matchesByName.get(normalizeAthleteName(name))?.rows ?? [])] as const),
   );
 });
 
-const logUnreadableResults = logged('Error getting cached lifting results for athlete:');
+const RESULTS_UNREADABLE = 'Error getting cached lifting results for athlete:';
 
 const cachedResults = Effect.fnUntraced(function* (athleteNames: readonly string[]) {
   const byName: Record<string, AthleteMeetResult[]> = {};
   const withoutHistory: string[] = [];
   for (const athleteName of new Set(athleteNames)) {
-    const history = yield* storedHistory(athleteName).pipe(
-      Effect.catch((failure) => logUnreadableResults(failure).pipe(Effect.as(null))),
-    );
+    const history = yield* storedHistory(athleteName).pipe(Effect.catch(loggedAs(null, RESULTS_UNREADABLE)));
     byName[athleteName] = history ?? [];
     if (history?.length === 0) withoutHistory.push(athleteName);
   }
   if (withoutHistory.length === 0) return byName;
 
-  const fromMeets = yield* resultsFromSavedMeets(withoutHistory).pipe(
-    Effect.catch((failure) => logUnreadableResults(failure).pipe(Effect.as([]))),
-  );
+  const fromMeets = yield* resultsFromSavedMeets(withoutHistory).pipe(Effect.catch(loggedAs([], RESULTS_UNREADABLE)));
   for (const [athleteName, results] of fromMeets) byName[athleteName] = results;
   return byName;
 });

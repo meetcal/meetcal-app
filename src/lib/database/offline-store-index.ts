@@ -39,22 +39,26 @@ export function meetDataWrites<T>(meetId: string, task: () => Promise<T>): Promi
   return run;
 }
 
+export const inMeetTurn = <A, E>(meetId: string, work: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+  inTurn((task) => meetDataWrites(meetId, task), work);
+
 const storeUpdated = Effect.fnUntraced(function* (mutate: (store: OfflineStore) => void) {
   const store = parseStore(yield* storedText(STORE_KEY));
   mutate(store);
   yield* storeJson(STORE_KEY, store);
 });
 
+const storeUpdatedInTurn = (mutate: (store: OfflineStore) => void) => inTurn(storeWrites, storeUpdated(mutate));
+
 export function updateStore(mutate: (store: OfflineStore) => void): Promise<void> {
-  return promised(inTurn(storeWrites, storeUpdated(mutate)));
+  return promised(storeUpdatedInTurn(mutate));
 }
 
-export async function updateMeetEntry(
-  meetId: string,
-  change: (current: MeetIndexEntry | undefined) => Partial<MeetIndexEntry> | null,
-): Promise<boolean> {
+type MeetEntryChange = (current: MeetIndexEntry | undefined) => Partial<MeetIndexEntry> | null;
+
+export const meetEntryUpdated = Effect.fnUntraced(function* (meetId: string, change: MeetEntryChange) {
   let changed = false;
-  await updateStore((store) => {
+  yield* storeUpdatedInTurn((store) => {
     const current = store.meets[meetId];
     const next = change(current);
     if (!next) return;
@@ -62,6 +66,10 @@ export async function updateMeetEntry(
     changed = true;
   });
   return changed;
+});
+
+export function updateMeetEntry(meetId: string, change: MeetEntryChange): Promise<boolean> {
+  return promised(meetEntryUpdated(meetId, change));
 }
 
 const storeCreated = Effect.gen(function* () {
