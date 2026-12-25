@@ -1,0 +1,31 @@
+name: Report Worker
+
+on:
+  schedule:
+    - cron: "43 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: report-worker
+  cancel-in-progress: true
+
+jobs:
+  version:
+    name: Production runs the newest release's worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+
+      - name: Compare the installed worker with the newest CLI release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bun scripts/check/report-worker.ts

@@ -35,3 +35,14 @@ pub(crate) struct NamedBests {
     pub(crate) best_cj: f64,
     pub(crate) best_total: f64,
 }
+
+#[derive(Deserialize)]
+pub(crate) struct NamesPage {
+    pub(crate) json: String,
+    pub(crate) next: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct MeetName {
+    pub(crate) meet: String,
+}

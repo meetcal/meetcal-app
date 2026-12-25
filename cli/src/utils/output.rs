@@ -1,10 +1,11 @@
-use crate::utils::format::NO_VALUE;
+use std::borrow::Cow;
 use std::io::{self, Write};
 use std::sync::OnceLock;
 
 use clap::ValueEnum;
-use comfy_table::{ContentArrangement, Table};
 use serde_json::{Map, Value};
+
+use crate::utils::cell::Cell;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum Format {
@@ -31,26 +32,166 @@ pub(crate) fn format() -> Format {
     FORMAT.get().copied().unwrap_or_default()
 }
 
-pub(crate) struct Section {
-    pub(crate) key: String,
-    pub(crate) heading: Option<String>,
-    pub(crate) table: Table,
-    pub(crate) data: Option<Table>,
-    pub(crate) shown: Shown,
+#[derive(Clone, Debug)]
+pub(crate) struct Column {
+    key: &'static str,
+    heading: Option<Cow<'static, str>>,
+}
+
+pub(crate) const fn column(key: &'static str, heading: &'static str) -> Column {
+    Column {
+        key,
+        heading: Some(Cow::Borrowed(heading)),
+    }
+}
+
+pub(crate) const fn export_only(key: &'static str) -> Column {
+    Column { key, heading: None }
+}
+
+impl Column {
+    pub(crate) fn headed(mut self, heading: impl Into<String>) -> Self {
+        self.heading = Some(Cow::Owned(heading.into()));
+        self
+    }
+
+    pub(crate) fn shown_if(self, shown: bool) -> Self {
+        if shown { self } else { export_only(self.key) }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Rows {
+    columns: Vec<Column>,
+    cells: Vec<Vec<Cell>>,
+}
+
+impl Rows {
+    pub(crate) fn new<const N: usize>(
+        columns: [Column; N],
+        rows: impl IntoIterator<Item = [Cell; N]>,
+    ) -> Self {
+        Self {
+            columns: columns.into(),
+            cells: rows.into_iter().map(Vec::from).collect(),
+        }
+    }
+
+    pub(crate) fn one<const N: usize>(columns: [Column; N], cells: [Cell; N]) -> Self {
+        Self::new(columns, [cells])
+    }
+
+    pub(crate) fn names(
+        column: Column,
+        names: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        Self::new([column], names.into_iter().map(|name| [Cell::text(name)]))
+    }
+
+    fn is_empty(&self) -> bool {
+        self.cells.is_empty()
+    }
+
+    fn keys(&self) -> Vec<&'static str> {
+        self.columns.iter().map(|column| column.key).collect()
+    }
+
+    fn headings(&self) -> Vec<&str> {
+        self.columns
+            .iter()
+            .filter_map(|column| column.heading.as_deref())
+            .collect()
+    }
+
+    fn shown_cells<'a>(&'a self, row: &'a [Cell]) -> impl Iterator<Item = &'a str> {
+        self.columns
+            .iter()
+            .zip(row)
+            .filter(|(column, _)| column.heading.is_some())
+            .map(|(_, cell)| cell.shown())
+    }
+
+    fn as_table(&self) -> String {
+        let rows = self
+            .cells
+            .iter()
+            .map(|row| self.shown_cells(row).collect())
+            .collect();
+        drawn(self.headings(), rows).to_string()
+    }
+
+    fn as_list(&self) -> String {
+        let mut lines = self
+            .cells
+            .iter()
+            .flat_map(|row| self.headings().into_iter().zip(self.shown_cells(row)))
+            .map(|(heading, value)| vec![heading, value]);
+        let first = lines.next().unwrap_or_default();
+        let rest = lines
+            .filter(|line| line.iter().all(|part| !part.trim().is_empty()))
+            .collect();
+        drawn(first, rest).to_string()
+    }
+
+    fn to_json(&self) -> Value {
+        self.cells
+            .iter()
+            .map(|row| {
+                let fields = self.keys().into_iter().zip(row);
+                fields
+                    .map(|(key, cell)| (key.to_string(), cell.exported().clone()))
+                    .collect::<Map<_, _>>()
+            })
+            .collect()
+    }
+
+    fn to_csv(&self) -> String {
+        let lines = self.cells.iter().map(|row| {
+            let fields: Vec<String> = row.iter().map(|cell| csv_value(cell.exported())).collect();
+            fields.join(",")
+        });
+        let mut csv = self.keys().join(",") + "\n";
+        for line in lines {
+            csv.push_str(&line);
+            csv.push('\n');
+        }
+        csv
+    }
+}
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "the one place a report's typed cells become a table"
+)]
+fn drawn(header: Vec<&str>, rows: Vec<Vec<&str>>) -> comfy_table::Table {
+    let mut table = comfy_table::Table::new();
+    table
+        .set_content_arrangement(comfy_table::ContentArrangement::Dynamic)
+        .set_header(header)
+        .add_rows(rows);
+    table
+}
+
+struct Section {
+    key: String,
+    heading: Option<String>,
+    rows: Rows,
+    shown: Shown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Shown {
+enum Shown {
     Always,
+    AsList,
     WithRows,
     Never,
 }
 
 #[derive(Default)]
 pub(crate) struct Report {
-    pub(crate) title: Option<String>,
-    pub(crate) sections: Vec<Section>,
-    pub(crate) empty_message: Option<String>,
+    title: Option<String>,
+    sections: Vec<Section>,
+    empty_message: Option<String>,
 }
 
 impl Report {
@@ -58,8 +199,8 @@ impl Report {
         Self::default()
     }
 
-    pub(crate) fn single(key: &str, table: Table) -> Self {
-        Self::new().table(key, table)
+    pub(crate) fn single(key: &str, rows: Rows) -> Self {
+        Self::new().table(key, rows)
     }
 
     pub(crate) fn titled(mut self, title: impl Into<String>) -> Self {
@@ -67,50 +208,31 @@ impl Report {
         self
     }
 
-    pub(crate) fn table(self, key: &str, table: Table) -> Self {
-        self.section(key, None, table, None, Shown::Always)
+    pub(crate) fn table(self, key: &str, rows: Rows) -> Self {
+        self.section(key, None, rows, Shown::Always)
     }
 
-    pub(crate) fn headed(self, key: &str, heading: impl Into<String>, table: Table) -> Self {
-        self.section(key, Some(heading.into()), table, None, Shown::Always)
+    pub(crate) fn list(self, key: &str, rows: Rows) -> Self {
+        self.section(key, None, rows, Shown::AsList)
     }
 
-    pub(crate) fn table_with_data(self, key: &str, table: Table, data: Table) -> Self {
-        self.section(key, None, table, Some(data), Shown::Always)
+    pub(crate) fn headed(self, key: &str, heading: impl Into<String>, rows: Rows) -> Self {
+        self.section(key, Some(heading.into()), rows, Shown::Always)
     }
 
-    pub(crate) fn headed_with_data(
-        self,
-        key: &str,
-        heading: impl Into<String>,
-        table: Table,
-        data: Table,
-    ) -> Self {
-        self.section(key, Some(heading.into()), table, Some(data), Shown::Always)
+    pub(crate) fn headed_if_any(self, key: &str, heading: impl Into<String>, rows: Rows) -> Self {
+        self.section(key, Some(heading.into()), rows, Shown::WithRows)
     }
 
-    pub(crate) fn headed_if_any(self, key: &str, heading: impl Into<String>, table: Table) -> Self {
-        self.section(key, Some(heading.into()), table, None, Shown::WithRows)
+    pub(crate) fn exported(self, key: &str, rows: Rows) -> Self {
+        self.section(key, None, rows, Shown::Never)
     }
 
-    pub(crate) fn exported(self, key: &str, table: Table) -> Self {
-        self.section(key, None, table, None, Shown::Never)
-    }
-
-    fn section(
-        mut self,
-        key: &str,
-        heading: Option<String>,
-        mut table: Table,
-        data: Option<Table>,
-        shown: Shown,
-    ) -> Self {
-        table.set_content_arrangement(ContentArrangement::Dynamic);
+    fn section(mut self, key: &str, heading: Option<String>, rows: Rows, shown: Shown) -> Self {
         self.sections.push(Section {
             key: key.to_string(),
             heading,
-            table,
-            data,
+            rows,
             shown,
         });
         self
@@ -122,9 +244,7 @@ impl Report {
     }
 
     fn is_empty(&self) -> bool {
-        self.sections
-            .iter()
-            .all(|section| section.table.row_iter().next().is_none())
+        self.sections.iter().all(|section| section.rows.is_empty())
     }
 
     pub(crate) fn to_text(&self) -> String {
@@ -132,18 +252,16 @@ impl Report {
             return message.clone();
         }
         let mut parts = Vec::new();
-        if let Some(title) = &self.title {
-            parts.push(title.clone());
-        }
+        parts.extend(self.title.clone());
         for section in &self.sections {
-            let has_rows = section.table.row_iter().next().is_some();
-            if section.shown == Shown::Never || (section.shown == Shown::WithRows && !has_rows) {
-                continue;
-            }
-            if let Some(heading) = &section.heading {
-                parts.push(heading.clone());
-            }
-            parts.push(section.table.to_string());
+            let drawn = match section.shown {
+                Shown::Never => continue,
+                Shown::WithRows if section.rows.is_empty() => continue,
+                Shown::Always | Shown::WithRows => section.rows.as_table(),
+                Shown::AsList => section.rows.as_list(),
+            };
+            parts.extend(section.heading.clone());
+            parts.push(drawn);
         }
         parts.join("\n")
     }
@@ -152,22 +270,22 @@ impl Report {
     pub(crate) fn export_keys(&self) -> std::collections::BTreeMap<String, Vec<String>> {
         self.sections
             .iter()
-            .map(|section| (section.key.clone(), headers(export_table(section))))
+            .map(|section| {
+                let keys = section.rows.keys().into_iter().map(String::from);
+                (section.key.clone(), keys.collect())
+            })
             .collect()
     }
 
     pub(crate) fn to_json(&self) -> Value {
         if let [only_table] = self.sections.as_slice() {
-            return Value::Array(rows(export_table(only_table)));
+            return only_table.rows.to_json();
         }
-        let mut object = Map::new();
-        for section in &self.sections {
-            object.insert(
-                section.key.clone(),
-                Value::Array(rows(export_table(section))),
-            );
-        }
-        Value::Object(object)
+        self.sections
+            .iter()
+            .map(|section| (section.key.clone(), section.rows.to_json()))
+            .collect::<Map<_, _>>()
+            .into()
     }
 
     pub(crate) fn to_csv(&self) -> String {
@@ -175,7 +293,7 @@ impl Report {
         self.sections
             .iter()
             .map(|section| {
-                let csv = csv_table(export_table(section));
+                let csv = section.rows.to_csv();
                 if several {
                     format!("# {}\n{csv}", section.key)
                 } else {
@@ -212,95 +330,10 @@ pub(crate) fn write(out: &mut impl Write, report: &Report, format: Format) -> io
     }
 }
 
-pub(crate) fn list(header: &str, values: impl IntoIterator<Item = impl Into<String>>) -> Table {
-    let mut table = Table::new();
-    table.set_header(vec![header]);
-    for value in values {
-        table.add_row(vec![value.into()]);
-    }
-    table
-}
-
-fn export_table(section: &Section) -> &Table {
-    section.data.as_ref().unwrap_or(&section.table)
-}
-
-fn headers(table: &Table) -> Vec<String> {
-    table
-        .header()
-        .map(|header| {
-            header
-                .cell_iter()
-                .map(|cell| key(&cell.content()))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-fn cells(table: &Table) -> Vec<Vec<String>> {
-    table
-        .row_iter()
-        .map(|row| row.cell_iter().map(|cell| cell.content()).collect())
-        .collect()
-}
-
-fn rows(table: &Table) -> Vec<Value> {
-    let headers = headers(table);
-    cells(table)
-        .into_iter()
-        .map(|row| {
-            let mut object = Map::new();
-            for (index, cell) in row.into_iter().enumerate() {
-                let name = headers
-                    .get(index)
-                    .cloned()
-                    .unwrap_or_else(|| format!("column_{}", index + 1));
-                let cell = export_value(&name, &cell);
-                object.insert(name, cell);
-            }
-            Value::Object(object)
-        })
-        .collect()
-}
-
-fn export_value(name: &str, cell: &str) -> Value {
-    let holds_weight_classes = name.contains("class");
-    let exported = value(cell);
-    if holds_weight_classes && !exported.is_null() {
-        text_value(cell)
-    } else {
-        exported
-    }
-}
-
-fn csv_table(table: &Table) -> String {
-    let headers = headers(table);
-    let mut lines = vec![
-        headers
-            .iter()
-            .map(|h| csv_field(h))
-            .collect::<Vec<_>>()
-            .join(","),
-    ];
-    for row in cells(table) {
-        lines.push(
-            row.iter()
-                .enumerate()
-                .map(|(index, cell)| {
-                    let name = headers.get(index).map(String::as_str).unwrap_or_default();
-                    csv_field(&csv_value(name, cell))
-                })
-                .collect::<Vec<_>>()
-                .join(","),
-        );
-    }
-    lines.join("\n") + "\n"
-}
-
-fn csv_value(name: &str, cell: &str) -> String {
-    match export_value(name, cell) {
+fn csv_value(value: &Value) -> String {
+    match value {
         Value::Null => String::new(),
-        Value::String(text) => text,
+        Value::String(text) => csv_field(text),
         other @ (Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_)) => {
             other.to_string()
         }
@@ -316,236 +349,139 @@ fn csv_field(value: &str) -> String {
     }
 }
 
-fn without_parenthesised_notes(header: &str) -> String {
-    let mut depth = 0usize;
-    header
-        .chars()
-        .filter(|c| match c {
-            '(' => {
-                depth += 1;
-                false
-            }
-            ')' => {
-                depth = depth.saturating_sub(1);
-                false
-            }
-            _ => depth == 0,
-        })
-        .collect()
-}
-
-pub(crate) fn key(header: &str) -> String {
-    let mut key = String::new();
-    for c in without_parenthesised_notes(header).chars() {
-        if c == '&' {
-            continue;
-        }
-        if c.is_alphanumeric() {
-            key.extend(c.to_lowercase());
-        } else if !key.is_empty() && !key.ends_with('_') {
-            key.push('_');
-        }
-    }
-    key.trim_end_matches('_').to_string()
-}
-
-fn text_value(cell: &str) -> Value {
-    let text = cell.trim();
-    if text.is_empty() {
-        Value::Null
-    } else {
-        Value::String(text.to_string())
-    }
-}
-
-pub(crate) fn value(cell: &str) -> Value {
-    let text = cell.trim();
-    if text.is_empty()
-        || text.eq_ignore_ascii_case("n/a")
-        || matches!(text, NO_VALUE | "–" | "-" | "?")
-    {
-        return Value::Null;
-    }
-    match text {
-        "true" | "Yes" => return Value::Bool(true),
-        "false" | "No" => return Value::Bool(false),
-        _ => {}
-    }
-    let number = text
-        .strip_suffix("kg")
-        .or_else(|| text.strip_suffix('%'))
-        .unwrap_or(text)
-        .trim()
-        .trim_start_matches('+');
-    if let Ok(number) = number.parse::<f64>()
-        && number.is_finite()
-        && !number.is_nan()
-        && !text.contains(' ')
-    {
-        if number.fract() == 0.0 && number.abs() < 9e15 {
-            return Value::from(number as i64);
-        }
-        return Value::from(number);
-    }
-    Value::String(text.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
 
-    fn table(header: &[&str], rows: &[&[&str]]) -> Table {
-        let mut table = Table::new();
-        table.set_header(header.to_vec());
-        for row in rows {
-            table.add_row(row.to_vec());
-        }
-        table
+    const MEET: [Column; 1] = [column("meet", "Meet")];
+
+    fn meets(names: &[&str]) -> Rows {
+        Rows::new(MEET, names.iter().map(|name| [Cell::text(*name)]))
+    }
+
+    fn athletes() -> Rows {
+        Rows::one([column("athletes", "Athletes")], [Cell::count(3)])
     }
 
     #[test]
-    fn keys_are_snake_case() {
-        assert_eq!(key("% Difference"), "difference");
-        assert_eq!(key("Lifters With Results"), "lifters_with_results");
-        assert_eq!(key("Q-points"), "q_points");
-    }
-
-    #[test]
-    fn clean_and_jerk_has_one_key_however_the_header_spells_it() {
-        assert_eq!(key("C&J"), "cj");
-        assert_eq!(key("CJ"), "cj");
-        assert_eq!(key("Best C&J"), "best_cj");
-        assert_eq!(key("C&J Make Rate"), key("CJ Make Rate"));
-    }
-
-    #[test]
-    fn a_parenthesised_note_in_a_header_is_not_part_of_its_key() {
-        assert_eq!(key("Sinclair (2021-24)"), "sinclair");
-        assert_eq!(key("Best Sinclair (2021-24)"), "best_sinclair");
-        assert_eq!(key("Sinclair (2025-28)"), key("Sinclair (2021-24)"));
-        assert_eq!(key("Top Meet (Best Total)"), "top_meet");
-        assert_eq!(key("Past-year bests\n(Sn / CJ / Total)"), "past_year_bests");
-    }
-
-    #[test]
-    fn cells_become_numbers_nulls_or_text() {
-        assert_eq!(value("142.5"), json!(142.5));
-        assert_eq!(value("74kg"), json!(74));
-        assert_eq!(value("83.3%"), json!(83.3));
-        assert_eq!(value("+12kg"), json!(12));
-        assert_eq!(value("-103"), json!(-103));
-        assert_eq!(value("N/A"), Value::Null);
-        assert_eq!(value(""), Value::Null);
-        assert_eq!(value("Jun 20, 2026"), json!("Jun 20, 2026"));
-        assert_eq!(value("2026"), json!(2026));
-        assert_eq!(value("95 / 120 / 215"), json!("95 / 120 / 215"));
+    fn a_club_named_no_and_a_platform_named_42_export_as_text() {
+        let report = Report::single(
+            "start_list",
+            Rows::one(
+                [column("club", "Club"), column("platform", "Platform")],
+                [Cell::text("No"), Cell::text("42")],
+            ),
+        );
+        assert_eq!(
+            report.to_json(),
+            json!([{ "club": "No", "platform": "42" }])
+        );
+        assert_eq!(report.to_csv(), "club,platform\nNo,42\n");
     }
 
     #[test]
     fn one_table_is_an_array_and_several_an_object() {
-        let one = Report::single(
-            "meets",
-            table(&["Meet", "Athletes", "Class"], &[&["A", "12", "60kg"]]),
-        );
         assert_eq!(
-            one.to_json(),
-            json!([{ "meet": "A", "athletes": 12, "class": "60kg" }])
+            Report::single("meets", meets(&["A"])).to_json(),
+            json!([{ "meet": "A" }])
         );
-
         let two = Report::new()
-            .table("summary", table(&["Meets"], &[&["3"]]))
-            .table("lifts", table(&["Best Total"], &[&["215kg"]]));
+            .table("summary", athletes())
+            .table("meets", meets(&["A"]));
         assert_eq!(
             two.to_json(),
-            json!({ "summary": [{ "meets": 3 }], "lifts": [{ "best_total": 215 }] })
+            json!({ "summary": [{ "athletes": 3 }], "meets": [{ "meet": "A" }] })
         );
     }
 
     #[test]
-    fn csv_quotes_what_needs_it_and_exports_data_tables() {
-        let shown = table(&["Snatch"], &[&["130\nAda\nJun 1, 2025"]]);
-        let data = table(&["Snatch", "Snatch Holder"], &[&["130", "Lift, Ada"]]);
-        let report = Report::new().table_with_data("records", shown, data);
-        assert_eq!(report.to_csv(), "snatch,snatch_holder\n130,\"Lift, Ada\"\n");
-    }
-
-    #[test]
-    fn csv_carries_the_values_json_does() {
+    fn a_table_shows_what_reads_well_and_an_export_carries_the_values() {
         let report = Report::single(
-            "editions",
-            table(
-                &[
-                    "Registered",
-                    "Lifters",
-                    "Adaptive",
-                    "Lifted",
-                    "Change",
-                    "Meet",
+            "records",
+            Rows::one(
+                [
+                    column("snatch", "Snatch"),
+                    export_only("snatch_holder"),
+                    column("registered", "Registered"),
+                    column("adaptive", "Adaptive"),
                 ],
-                &[&["—", "174", "Yes", "620kg", "N/A", "Ohio Open"]],
+                [
+                    Cell::number(130.0).shown_as("130\nLift, Ada"),
+                    Cell::text("Lift, Ada"),
+                    Cell::missing().shown_as("—"),
+                    Cell::yes_no(true),
+                ],
             ),
+        );
+        let text = report.to_text();
+        for shown in ["| Snatch ", "| 130 ", "| Lift, Ada ", "| — ", "| Yes "] {
+            assert!(text.contains(shown), "{text}");
+        }
+        assert!(!text.contains("holder"), "{text}");
+        assert_eq!(
+            report.to_json(),
+            json!([{
+                "snatch": 130, "snatch_holder": "Lift, Ada", "registered": null, "adaptive": true
+            }])
         );
         assert_eq!(
             report.to_csv(),
-            "registered,lifters,adaptive,lifted,change,meet\n,174,true,620,,Ohio Open\n"
+            "snatch,snatch_holder,registered,adaptive\n130,\"Lift, Ada\",,true\n"
         );
     }
 
     #[test]
-    fn weight_classes_are_text_in_csv_as_in_json() {
-        let report = Report::single(
-            "records",
-            table(
-                &["Class", "Snatch"],
-                &[&["60kg", "126kg"], &["110+kg", "190"]],
+    fn a_column_left_out_of_the_table_is_still_exported() {
+        let columns = |shown| [column("gold", "Gold").shown_if(shown), MEET[0].clone()];
+        let report = |shown| {
+            let cells = [Cell::missing(), Cell::text("A")];
+            Report::single("years", Rows::one(columns(shown), cells))
+        };
+        assert!(report(true).to_text().contains("Gold"));
+        assert!(!report(false).to_text().contains("Gold"));
+        assert_eq!(report(true).to_json(), report(false).to_json());
+    }
+
+    #[test]
+    fn a_list_puts_each_column_on_a_line_and_leaves_blank_ones_out() {
+        let report = Report::new().list(
+            "meet",
+            Rows::one(
+                [
+                    column("meet", "Meet"),
+                    column("start_date", "Dates"),
+                    export_only("end_date"),
+                    column("venue", "Venue"),
+                ],
+                [
+                    Cell::text("Ohio Open"),
+                    Cell::text("2026-06-20").shown_as("Jun 20 – 21, 2026"),
+                    Cell::text("2026-06-21"),
+                    Cell::missing(),
+                ],
             ),
         );
-        assert_eq!(
-            report.to_json(),
-            json!([
-                { "class": "60kg", "snatch": 126 },
-                { "class": "110+kg", "snatch": 190 },
-            ])
-        );
-        assert_eq!(report.to_csv(), "class,snatch\n60kg,126\n110+kg,190\n");
-    }
-
-    #[test]
-    fn a_placeholder_in_a_weight_class_column_is_null_in_both_formats() {
-        let report = Report::single(
-            "records",
-            table(&["Class", "Snatch"], &[&["N/A", "126"], &["—", "190"]]),
-        );
-        assert_eq!(
-            report.to_json(),
-            json!([{ "class": null, "snatch": 126 }, { "class": null, "snatch": 190 }])
-        );
-        assert_eq!(report.to_csv(), "class,snatch\n,126\n,190\n");
-    }
-
-    #[test]
-    fn placeholders_become_null_and_yes_no_booleans() {
-        assert_eq!(value("?"), Value::Null);
-        assert_eq!(value("-"), Value::Null);
-        assert_eq!(value("true"), json!(true));
-        assert_eq!(value("false"), json!(false));
-        assert_eq!(value("No"), json!(false));
-        assert_eq!(value("Not set"), json!("Not set"));
+        let text = report.to_text();
+        assert!(text.contains("| Meet  | Ohio Open "), "{text}");
+        assert!(text.contains("| Dates | Jun 20 – 21, 2026 "), "{text}");
+        assert!(!text.contains("Venue"), "{text}");
+        assert_eq!(report.to_json()[0]["venue"], Value::Null);
+        assert_eq!(report.to_json()[0]["end_date"], "2026-06-21");
     }
 
     #[test]
     fn optional_tables_are_always_exported_but_shown_only_with_rows() {
         let report = Report::new()
-            .headed("summary", "SUMMARY", table(&["Athletes"], &[&["3"]]))
-            .headed_if_any("medals", "MEDALS", table(&["Athlete", "Place"], &[]));
+            .headed("summary", "SUMMARY", athletes())
+            .headed_if_any("medals", "MEDALS", meets(&[]));
         assert_eq!(
             report.to_json(),
             json!({ "summary": [{ "athletes": 3 }], "medals": [] })
         );
         assert_eq!(
             report.to_csv(),
-            "# summary\nathletes\n3\n\n# medals\nathlete,place\n"
+            "# summary\nathletes\n3\n\n# medals\nmeet\n"
         );
         assert!(!report.to_text().contains("MEDALS"));
     }
@@ -553,9 +489,8 @@ mod tests {
     #[test]
     fn tables_wrap_to_the_width_they_are_given() {
         let long = "A meet name long enough to need wrapping in a narrow terminal";
-        let mut report = Report::single("meets", table(&["Meet", "Dates"], &[&[long, "Jun 1"]]));
-        report.sections[0].table.set_width(40);
-        let text = report.to_text();
+        let mut table = drawn(vec!["Meet", "Dates"], vec![vec![long, "Jun 1"]]);
+        let text = table.set_width(40).to_string();
         assert!(text.lines().count() > 3, "{text}");
         assert!(
             text.lines().all(|line| line.chars().count() <= 40),
@@ -574,7 +509,7 @@ mod tests {
                 Ok(())
             }
         }
-        let report = Report::single("meets", table(&["Meet"], &[&["A"]]));
+        let report = Report::single("meets", meets(&["A"]));
         let error = write(&mut Closed, &report, Format::Csv).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
     }
@@ -583,10 +518,10 @@ mod tests {
     fn text_keeps_titles_headings_and_the_empty_message() {
         let report = Report::new()
             .titled("TITLE")
-            .headed("a", "HEADING", table(&["X"], &[&["1"]]));
+            .headed("a", "HEADING", athletes());
         let text = report.to_text();
         assert!(text.starts_with("TITLE\nHEADING\n"));
-        let empty = Report::single("meets", table(&["Meet"], &[])).when_empty("No meets.");
+        let empty = Report::single("meets", meets(&[])).when_empty("No meets.");
         assert_eq!(empty.to_text(), "No meets.");
         assert_eq!(empty.to_json(), json!([]));
     }
@@ -634,42 +569,18 @@ mod properties {
         fn every_csv_cell_reads_back_as_one_field_on_its_row(
             rows in prop::collection::vec(prop::collection::vec(".{0,12}", 2), 0..6),
         ) {
-            let mut table = Table::new();
-            table.set_header(vec!["Name", "Note"]);
-            for row in &rows {
-                table.add_row(row.clone());
-            }
-            let csv = Report::single("rows", table).to_csv();
+            let columns = [column("name", "Name"), column("note", "Note")];
+            let cells = rows.iter().map(|row| [Cell::text(&row[0]), Cell::text(&row[1])]);
+            let csv = Report::single("rows", Rows::new(columns, cells)).to_csv();
             let read = read_csv(&csv);
             prop_assert_eq!(read.len(), rows.len() + 1, "{:?}", csv);
             for (written, read) in rows.iter().zip(read.iter().skip(1)) {
                 prop_assert_eq!(read.len(), 2, "{:?}", csv);
-                for (index, cell) in written.iter().enumerate() {
-                    let header = if index == 0 { "name" } else { "note" };
-                    prop_assert_eq!(&read[index], &csv_value(header, cell).replace("\r\n", " ").replace(['\r', '\n'], " "));
+                for (written, read) in written.iter().zip(read) {
+                    let one_line = written.trim().replace("\r\n", " ").replace(['\r', '\n'], " ");
+                    prop_assert_eq!(read, &one_line);
                 }
             }
-        }
-
-        #[test]
-        fn a_json_key_is_snake_case_and_keys_itself(header in ".{0,24}") {
-            let made = key(&header);
-            prop_assert_eq!(key(&made), made.clone());
-            prop_assert!(!made.starts_with('_') && !made.ends_with('_') && !made.contains("__"));
-            prop_assert!(made.chars().all(|character| character == '_' || character.is_alphanumeric()), "{}", made);
-        }
-
-        #[test]
-        fn an_exported_cell_is_null_a_flag_a_number_or_its_trimmed_text(cell in ".{0,16}") {
-            if let Value::String(text) = value(&cell) {
-                prop_assert_eq!(text, cell.trim());
-            }
-        }
-
-        #[test]
-        fn a_whole_number_cell_exports_as_that_integer(number in -9_000_000_000_000_000_i64..9_000_000_000_000_000) {
-            prop_assert_eq!(value(&number.to_string()), Value::from(number));
-            prop_assert_eq!(value(&format!("{number}kg")), Value::from(number));
         }
     }
 }

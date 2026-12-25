@@ -1,0 +1,98 @@
+{
+  "function": "results:groupYears",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "club": "Wire Fixture Barbell",
+        "medals": true,
+        "topLifters": true
+      },
+      "body": {
+        "years": [
+          {
+            "year": "2026",
+            "athletes": 3,
+            "meets": 1,
+            "results": 3,
+            "make_rate": 56.25,
+            "weight_lifted": 823,
+            "best_snatch": 88,
+            "best_cj": 112,
+            "best_total": 200,
+            "average_total": 192,
+            "top_meet": "2026 Wire Fixture Classic",
+            "total_prs": 1,
+            "medals": {
+              "gold": 2,
+              "silver": 0,
+              "bronze": 0
+            }
+          }
+        ],
+        "top_lifters": [
+          {
+            "name": "Blake Fixture",
+            "best_total": 200,
+            "age": "Open Women's 69kg",
+            "date": "2026-03-08",
+            "best_sinclair": null,
+            "best_qpoints": null,
+            "results": 1,
+            "first": "2026-03-08",
+            "latest": "2026-03-08"
+          },
+          {
+            "name": "Avery Fixture",
+            "best_total": 184,
+            "age": "Open Women's 63kg",
+            "date": "2026-03-07",
+            "best_sinclair": 240.61209318054605,
+            "best_qpoints": 249.99616752212197,
+            "results": 1,
+            "first": "2026-03-07",
+            "latest": "2026-03-07"
+          }
+        ]
+      }
+    },
+    {
+      "args": {
+        "wso": "Carolina",
+        "from": "2026-01-01",
+        "to": "2026-12-31"
+      },
+      "body": {
+        "years": [
+          {
+            "year": "2026",
+            "athletes": 2,
+            "meets": 1,
+            "results": 2,
+            "make_rate": 80,
+            "weight_lifted": 753,
+            "best_snatch": 88,
+            "best_cj": 112,
+            "best_total": 200,
+            "average_total": 192,
+            "top_meet": "2026 Wire Fixture Classic",
+            "total_prs": 1,
+            "medals": null
+          }
+        ],
+        "top_lifters": null
+      }
+    },
+    {
+      "args": {
+        "club": "Wire Fixture Barbell",
+        "from": "2024-01-01",
+        "to": "2024-12-31"
+      },
+      "body": {
+        "years": [],
+        "top_lifters": null
+      }
+    }
+  ]
+}

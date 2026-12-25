@@ -3,12 +3,16 @@ import { join } from 'node:path';
 import { getFunctionName } from 'convex/server';
 import * as accessPass from '../convex/accessPass';
 import * as apiTokens from '../convex/apiTokens';
+import * as deviceLogin from '../convex/deviceLogin';
 import * as entitlements from '../convex/entitlements';
 import { PREMIUM_ACTIONS, PREMIUM_FUNCTIONS } from '../convex/lib/access';
 import { directoryText } from '../convex/lib/directory';
+import { isRecord } from '../convex/lib/json';
+import { sha256Hex } from '../convex/lib/tokens';
 import { compareBytes } from '../convex/lib/sort';
 import { MEET_NAMES_VIEW, RESULT_NAMES_VIEW } from '../convex/lib/viewKeys';
 import { jsonChunks, textChunks, writeView } from '../convex/lib/views';
+import * as groupResults from '../convex/groupResults';
 import * as meetSubmissions from '../convex/meetSubmissions';
 import * as meets from '../convex/meets';
 import * as reference from '../convex/reference';
@@ -21,25 +25,30 @@ const PASS = 'fixture-pass';
 const USER = 'user_fixture';
 const CLERK_IDENTITY = { subject: USER, issuer: 'https://clerk.example.com' };
 
-const MODULES: Record<string, Record<string, unknown>> = { accessPass, apiTokens, entitlements, meetSubmissions, meets, reference, results };
+const MODULES: Record<string, Record<string, unknown>> = { accessPass, apiTokens, deviceLogin, entitlements, groupResults, meetSubmissions, meets, reference, results };
 
 type Kind = 'query' | 'mutation' | 'action';
 
 const SHARED_FUNCTIONS: Record<string, Kind> = {
   'accessPass:pass': 'query',
   'apiTokens:revoke': 'mutation',
+  'deviceLogin:poll': 'action',
+  'deviceLogin:start': 'action',
   'entitlements:refresh': 'action',
   'meetSubmissions:generateUploadUrl': 'mutation',
   'meetSubmissions:submit': 'mutation',
   'meets:athletes': 'query',
   'meets:athletesSessions': 'query',
+  'meets:attendance': 'query',
   'meets:completed': 'query',
   'meets:details': 'query',
   'meets:list': 'query',
   'meets:namesMatching': 'query',
+  'meets:namesPage': 'query',
   'meets:schedule': 'query',
   'meets:upcomingEntry': 'query',
   'reference:adaptiveRecords': 'query',
+  'reference:clubAthletes': 'query',
   'reference:clubMeetStats': 'query',
   'reference:clubMeets': 'query',
   'reference:clubs': 'query',
@@ -53,6 +62,7 @@ const SHARED_FUNCTIONS: Record<string, Kind> = {
   'reference:registrationWsos': 'query',
   'reference:standards': 'query',
   'reference:wsoAgeGroups': 'query',
+  'reference:wsoAthletes': 'query',
   'reference:wsoList': 'query',
   'reference:wsoMeetStats': 'query',
   'reference:wsoRecords': 'query',
@@ -61,6 +71,8 @@ const SHARED_FUNCTIONS: Record<string, Kind> = {
   'results:athlete': 'query',
   'results:byNames': 'query',
   'results:groupMedals': 'query',
+  'results:groupYears': 'action',
+  'results:leaderboard': 'action',
   'results:meetSummaries': 'query',
   'results:recent': 'query',
   'results:search': 'query',
@@ -71,6 +83,7 @@ const SHARED_FUNCTIONS: Record<string, Kind> = {
 const UPCOMING = '2026 Wire Fixture Open';
 const ONGOING = '2026 Wire Fixture Games';
 const COMPLETED = '2026 Wire Fixture Classic';
+const YEARLY = 'Wire Fixture Yearly Open';
 const CLUB = 'Wire Fixture Barbell';
 const ONGOING_CLUB = 'Wire Fixture Games Club';
 const WSO = 'Carolina';
@@ -223,6 +236,8 @@ function seed() {
         cjBest: 0,
         total: 0,
       }),
+      result('Yearly Fixture', '2024-05-04', YEARLY, { age: 'Exhibition' }),
+      result('Yearly Fixture', '2025-05-03', YEARLY, { age: 'Exhibition' }),
       result(LIFTER, '2025-11-01', '2025 Wire Fixture Fall Open', { legacyId: 8001, snatchBest: 80, total: 182, snatch3: -84, lifterId: LIFTER_ID, lifterMatch: 'history' }),
       result(BRITISH_LIFTER, '2026-05-02', BRITISH_MEET, {
         eventId: 'bwl-1049',
@@ -309,8 +324,45 @@ function seed() {
   };
 }
 
+const LOGIN_CODES = {
+  'fixture-pending': { status: 'pending' },
+  'fixture-too-soon': { status: 'pending', lastPolledAt: NOW - 1_000 },
+  'fixture-denied': { status: 'denied' },
+  'fixture-collected': { status: 'collected', approvedBy: USER },
+  'fixture-approved': { status: 'approved', approvedBy: USER },
+} as const;
+
+async function deviceLogins() {
+  return await Promise.all(
+    Object.entries(LOGIN_CODES).map(async ([deviceCode, standing]) => ({
+      deviceCodeHash: await sha256Hex(deviceCode),
+      userCode: deviceCode,
+      deviceName: 'fixture',
+      createdAt: NOW - 60_000,
+      expiresAt: NOW + 60_000,
+      ...standing,
+    })),
+  );
+}
+
+const RANDOM_FIELDS: Record<string, Record<string, string>> = {
+  'deviceLogin:start': { deviceCode: 'fixture-device-code', userCode: 'FIXT-CODE' },
+  'deviceLogin:poll': { token: 'fixture-token', tokenId: 'fixture-token-id' },
+};
+
+function withoutLiveCodes(fn: string, body: unknown): unknown {
+  if (!isRecord(body)) return body;
+  const fixed = Object.entries(RANDOM_FIELDS[fn] ?? {}).filter(([field]) => typeof body[field] === 'string' && body[field] !== '');
+  return { ...body, ...Object.fromEntries(fixed) };
+}
+
+async function signingKey(): Promise<string> {
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  return JSON.stringify({ ...(await crypto.subtle.exportKey('jwk', pair.privateKey)), kid: 'fixture' });
+}
+
 async function seededContext() {
-  const store = fakeMutationCtx(seed(), [{ _id: '_storage:fixture', _creationTime: NOW - 1_000, size: 52_000, contentType: 'application/pdf' }]);
+  const store = fakeMutationCtx({ ...seed(), device_logins: await deviceLogins() }, [{ _id: '_storage:fixture', _creationTime: NOW - 1_000, size: 52_000, contentType: 'application/pdf' }]);
   await writeView(
     { db: store.db } as never,
     RESULT_NAMES_VIEW,
@@ -357,6 +409,20 @@ function decoded(value: unknown): { encoding: WireEncoding; body: unknown } {
   return { encoding: 'value', body: value === undefined ? null : value };
 }
 
+const environment = { MEETCAL_TOKEN_SIGNING_KEY: '', CONVEX_SITE_URL: 'https://fixture.convex.site', DEVICE_LOGIN_URL: '' };
+const environmentBefore = new Map(Object.keys(environment).map((name) => [name, process.env[name]]));
+
+beforeAll(async () => {
+  Object.assign(process.env, environment, { MEETCAL_TOKEN_SIGNING_KEY: await signingKey() });
+});
+
+afterAll(() => {
+  for (const [name, value] of environmentBefore) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+});
+
 const updating = process.env.MEETCAL_UPDATE_FIXTURES === '1';
 const files = readdirSync(WIRE_FIXTURE_DIR).filter((file) => file.endsWith('.json')).sort();
 
@@ -369,7 +435,7 @@ afterEach(() => {
 });
 
 describe('wire fixtures', () => {
-  it('cover every function two or more clients read, one file each', () => {
+  it('cover every function a client reads, one file each', () => {
     expect(files).toEqual(Object.keys(SHARED_FUNCTIONS).map(wireFixtureFile).sort());
   });
 
@@ -378,7 +444,7 @@ describe('wire fixtures', () => {
     const answers = [];
     const encodings = new Set<WireEncoding>();
     for (const { args, hiddenFederations, body } of fixture.answers) {
-      const live = decoded(await answer(fn, args));
+      const live = decoded(withoutLiveCodes(fn, await answer(fn, args)));
       const optIn = asksForHiddenFederations(args) ? { hiddenFederations: true } : {};
       encodings.add(live.encoding);
       if (!updating) {

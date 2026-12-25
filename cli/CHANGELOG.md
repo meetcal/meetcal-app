@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+### Changed
+
+- `club-wrapped`, `club-compare`, `club-trends` and the `wso-` commands print figures MeetCal's
+  servers score by the rules of an athlete's own Wrapped. A result published twice (under a youth and
+  a senior division) counts once, in Total PRs too, and a result with a source error does not count,
+  so results, weight lifted, make rate, average total, meets and Total PRs change for groups with such
+  rows. An athlete whose results are all source errors is no longer counted, and a year holding only
+  such results is no longer listed. When two meets tie for the top meet, the later one is shown.
+- What counts as a source error in those reports changed, and their best lifts with it. Snatches of
+  230 to 240 kg, clean & jerks of 275 to 290 kg, totals of 500 to 520 kg and jumps of less than 20 kg
+  between attempts now count. A result with any attempt above 240 kg in the snatch or 290 kg in the
+  clean & jerk, made or missed, no longer counts, nor does one with both lifts made and no total, or a
+  total from one lift.
+- Those reports count results under one meet name more than 10 days apart as separate meets.
+- `club-compare`, `wso-compare`, `club-wrapped` and `wso-wrapped` show N/A for the make rate of a year
+  with no recorded attempts, as `club-trends` and `wso-trends` do, instead of 0%.
+- `leaderboard --club` and `--wso` are ranked on the servers by the same rules as every other
+  leaderboard, still with no limit on the range or the rows; `--to`'s help now says so.
+- `club-trends` and `wso-trends` list lifters tied on their best total by who set it first.
+- `attendance` counts a name used every year without downloading its results, so it no longer needs a
+  subscription for one.
+- `attendance` no longer joins a start list and results whose names differ only in case or punctuation,
+  such as "2026 VIRUS Weightlifting Series 1" and "2026 Virus Weightlifting Series 1", unless MeetCal
+  has linked them. Unlinked, they are listed as two meets.
+- `records`, `standards`, `qualifying-totals` and `intl-rankings` refuse a blank `--age`, and `records`
+  and `standards` a blank `--federation`, instead of asking the server about nothing.
+- `--format json` and `csv` carry numbers in full precision, such as a make rate of 83.33333333333334
+  or a Sinclair of 240.612093, instead of rounded as the tables show them.
+- `qualifying-totals --format json` and `csv` always have `invitation` and `federation`, null when an
+  event has none, instead of only for some events.
+- Asking for a club or WSO nobody has registered with gives one message in every club and WSO report.
+
 ### Fixed
 
 - `login` keeps waiting for approval when the connection drops for a moment. One refused connection
@@ -13,6 +45,17 @@
   the dates on its results, which can all be the last day. Meets of one year are listed by those dates.
 - `nat-rankings` and `nat-ranking-year` fail and name the division, federation and year when nobody is
   ranked, instead of printing an empty table.
+- `--format json` and `csv` keep a name as text whatever it looks like: a club named "No" or a platform
+  named "42" is no longer exported as `false` or a number.
+- Club and WSO reports and leaderboards count meets whose results are published under another name,
+  such as the 2026 New Jersey WSO Championship.
+- When a name finds nothing and the names to suggest cannot be read, the error says so. A misspelled
+  meet used to be told that no meet is named like it.
+- Record and standard tables list an open class after the closed one however its label is written:
+  `+87kg` comes after `87kg`, and `48KG` beside `48kg`.
+- `leaderboard --help` names every age category it accepts, Masters 30 to Masters 95.
+- `club-results` and `wso` show a failed read as the failure it is, instead of reporting that the meet
+  has no athletes.
 
 ## 4.1.0
 

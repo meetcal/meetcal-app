@@ -109,9 +109,10 @@ closest ones it does; `meets`, `clubs` and `wsos` list them.
 ### Output formats
 
 Every command prints tables by default. `--format json` or `--format csv` prints the same data for
-other tools: each table's rows keyed by its column headers in snake_case, numbers as numbers (a
-`kg` or `%` unit dropped; weight classes stay text, `60kg` and `110+kg`), and empty or `N/A` cells
-as null. A table's keys are the same whatever flags the command was given. A command with several
+other tools: each table's rows keyed by its column headers in snake_case, numbers as numbers in full
+precision (tables round them and add `kg` or `%`), text as text (weight classes too, `60kg` and
+`110+kg`), dates as `2026-06-20` and values nobody has as null. A table's keys are the same whatever
+flags the command was given and whatever rows it found. A command with several
 tables prints a JSON object keyed by table, or CSV sections headed `# <table>`.
 
 A key is its column header in snake_case, without a parenthesised note (`Sinclair (2021-24)` is
@@ -332,15 +333,15 @@ Options:
 
 - `--by`, `-b`: `total` (default), `snatch`, `cj`, `sinclair` or `qpoints`
 - `--year`, `-y`, or `--from` and `--to` (`YYYY-MM-DD`): the range; defaults to the current year
-- `--gender`, `-g`; `--category`, `-a` (`Senior`, `Junior`, `U17`, `U15`, `U13`, `U11`, `Masters 35` …); `--division`, `-d` (text the division contains, e.g. `89kg`); `--federation`, `-f`
+- `--gender`, `-g`; `--category`, `-a` (`Senior`, `Junior`, `U17`, `U15`, `U13`, `U11`, `Masters 30` … `Masters 95`); `--division`, `-d` (text the division contains, e.g. `89kg`); `--federation`, `-f`
   (`USAW`, `USAMW`, `BWL` or `WCH`; without it, every federation but British Weightlifting, `BWL`, and Weightlifting Canada, `WCH`). `--by sinclair` and `--by qpoints` need `--gender`: men and women score on separate scales.
 - `--wso`, `-w` or `--club`: only athletes registered with it at the meet
 - `--adaptive`: include adaptive results
 - `--limit`, `-n`: rows to show (default 25; at most 500 without `--wso` or `--club`)
 
 Without `--wso` or `--club`, MeetCal ranks every athlete on its servers and sends the top rows: it
-needs `meetcal login` with a MeetCal subscription, and a range of less than five years. With them,
-the CLI reads the group's results and ranks them itself, with no limit on the range or the rows.
+needs `meetcal login` with a MeetCal subscription, and a range of less than five years. With them, it
+ranks the group's results, with no limit on the range or the rows.
 
 ### Club reports
 
@@ -399,7 +400,7 @@ meetcal club-trends "Texas Barbell Club"
 
 Options:
 
-- `--no-medals`: Skip medals (one lookup per meet)
+- `--no-medals`: Leave out the medals, which take the longest to count
 
 #### `club-compare`
 
@@ -639,7 +640,7 @@ deployment, with `MEETCAL_CONVEX_URL`:
 MEETCAL_CONVEX_URL=https://utmost-retriever-826.convex.cloud cargo run -- records --age Senior --gender Men --federation USAW
 ```
 
-Every Convex query the CLI reads is listed in `src/utils/backend.rs`.
+Every Convex query the CLI reads is listed in `src/utils/backend/catalog.rs`.
 
 How the CLI works is in [docs/architecture.md](docs/architecture.md), testing in
 [docs/testing.md](docs/testing.md), and release builds and Homebrew publishing in
