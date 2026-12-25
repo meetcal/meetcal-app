@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use crate::types::lifting_results::LiftingResults;
-use crate::utils::folding::folded_words;
+use crate::utils::names::folded_words;
+use meetcal_wire::answers::LiftingResult;
 
 pub(crate) const SPONSOR_WORDS: &[&str] = &["nike"];
 
@@ -27,12 +27,12 @@ pub(crate) fn year_of(date: &str) -> &str {
     date.get(..4).unwrap_or(date)
 }
 
-pub(crate) fn result_year(row: &LiftingResults) -> String {
+pub(crate) fn result_year(row: &LiftingResult) -> String {
     year_of(&row.date).to_string()
 }
 
-pub(crate) fn editions_by_year(rows: Vec<LiftingResults>) -> BTreeMap<String, Vec<LiftingResults>> {
-    let mut years: BTreeMap<String, Vec<LiftingResults>> = BTreeMap::new();
+pub(crate) fn editions_by_year(rows: Vec<LiftingResult>) -> BTreeMap<String, Vec<LiftingResult>> {
+    let mut years: BTreeMap<String, Vec<LiftingResult>> = BTreeMap::new();
     for row in rows {
         years.entry(result_year(&row)).or_default().push(row);
     }

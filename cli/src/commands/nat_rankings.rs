@@ -1,10 +1,10 @@
 use anyhow::{Result, bail};
 use clap::Parser;
 
-use crate::types::rankings::NatRanking;
 use crate::utils::backend::{queries, query};
 use crate::utils::cell::Cell;
 use crate::utils::output::{self, Report, Rows, column};
+use meetcal_wire::answers::NationalRanking;
 use serde_json::json;
 
 #[derive(Parser)]
@@ -30,7 +30,7 @@ pub async fn run(args: NatRankingsArgs) -> Result<()> {
     let federation = args.federation.to_ascii_uppercase();
 
     let query_args = json!({ "ageCategory": class, "federation": federation });
-    let rankings: Vec<NatRanking> = query(queries::NATIONAL_RANKINGS, &query_args).await?;
+    let rankings: Vec<NationalRanking> = query(queries::NATIONAL_RANKINGS, &query_args).await?;
     if rankings.is_empty() {
         bail!("No national rankings for \"{class}\" with --federation {federation}.");
     }
@@ -39,7 +39,7 @@ pub async fn run(args: NatRankingsArgs) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn report(rankings: Vec<NatRanking>) -> Report {
+pub(crate) fn report(rankings: Vec<NationalRanking>) -> Report {
     let columns = [
         column("rank", "Rank"),
         column("name", "Name"),
@@ -47,7 +47,7 @@ pub(crate) fn report(rankings: Vec<NatRanking>) -> Report {
     ];
     let rows = rankings.into_iter().map(|row| {
         [
-            Cell::number(row.rank),
+            Cell::count(row.rank),
             Cell::text(row.name),
             Cell::number(row.total),
         ]

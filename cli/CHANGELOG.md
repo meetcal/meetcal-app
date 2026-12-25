@@ -37,6 +37,9 @@
 - `qualifying-totals --format json` and `csv` always have `invitation` and `federation`, null when an
   event has none, instead of only for some events.
 - Asking for a club or WSO nobody has registered with gives one message in every club and WSO report.
+- `elite`'s headings name its scores in full, as meetcal.app does: "% of A Standard", "% of Senior A
+  Standard" for the Masters list, and "Q-points (Masters: Q-masters)" for the Overall list. The score
+  follows a colon instead of standing in brackets.
 
 ### Fixed
 
@@ -57,6 +60,8 @@
   meet used to be told that no meet is named like it.
 - Record and standard tables list an open class after the closed one however its label is written:
   `+87kg` comes after `87kg`, and `48KG` beside `48kg`.
+- `elite` fails when MeetCal did not rank a list by the score asked for, instead of printing an empty
+  list.
 - `leaderboard --help` names every age category it accepts, Masters 30 to Masters 95.
 - `club-results` and `wso` show a failed read as the failure it is, instead of reporting that the meet
   has no athletes.

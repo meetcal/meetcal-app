@@ -1,10 +1,10 @@
-use meetcal::types::lifting_results::LiftingResults;
 use meetcal::utils::stats::{Division, plausible, row_qpoints, row_sinclair};
+use meetcal_wire::answers::LiftingResult;
 use serde_json::{Value, json};
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/scores.json");
 
-fn expected(row: &LiftingResults) -> Value {
+fn expected(row: &LiftingResult) -> Value {
     let division = Division::parse(&row.age);
     let score = |value: Option<f64>| value.map(|value| format!("{value:?}"));
     json!({
@@ -24,7 +24,7 @@ fn the_shared_fixture_holds_what_stats_computes() {
     assert!(entries.len() > 200, "{} rows", entries.len());
     let update = std::env::var_os("MEETCAL_UPDATE_FIXTURES").is_some();
     for entry in entries.iter_mut() {
-        let row: LiftingResults = serde_json::from_value(entry["row"].clone()).expect("a row");
+        let row: LiftingResult = serde_json::from_value(entry["row"].clone()).expect("a row");
         let computed = expected(&row);
         if update {
             entry["expected"] = computed;

@@ -15,7 +15,7 @@ pub(crate) const CREDENTIALS_FILE: &str = "credentials.json";
 pub struct Credentials {
     pub token: String,
     pub token_id: String,
-    #[serde(deserialize_with = "crate::utils::backend::whole_number")]
+    #[serde(deserialize_with = "meetcal_wire::envelope::whole_number")]
     pub expires_at: i64,
     pub deployment: String,
 }

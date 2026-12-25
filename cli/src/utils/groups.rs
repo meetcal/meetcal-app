@@ -2,8 +2,8 @@ use anyhow::{Error, Result};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-use crate::types::group::{GroupYear, GroupYears};
-use crate::utils::backend::{FunctionError, PremiumAction, functions, premium_action};
+use crate::types::group::GroupYear;
+use crate::utils::backend::{FunctionError, PremiumAction, actions, premium_action};
 use crate::utils::filters::year_range;
 use crate::utils::names::{NameKind, not_found};
 use crate::utils::progress::Progress;
@@ -61,7 +61,7 @@ impl Group<'_> {
 
     pub(crate) async fn ask<T: DeserializeOwned>(
         &self,
-        action: PremiumAction,
+        action: PremiumAction<T>,
         mut fields: Map<String, Value>,
         doing: &'static str,
     ) -> Result<T> {
@@ -81,9 +81,9 @@ pub(crate) async fn years(group: Group<'_>, first: i32, last: i32) -> Result<Vec
     let mut fields = Map::new();
     fields.insert("from".into(), Value::String(year_range(first).0));
     fields.insert("to".into(), Value::String(year_range(last).1));
-    let answer: GroupYears = group
+    let answer = group
         .ask(
-            functions::GROUP_YEARS,
+            actions::GROUP_YEARS,
             fields,
             "Reading the group's results on MeetCal",
         )

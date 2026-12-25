@@ -27,6 +27,7 @@ const triggers = (filters: readonly string[], path: string) =>
   filters.reduce((hit, filter) => (filter.startsWith('!') ? hit && !matchesGlob(path, filter.slice(1)) : hit || matchesGlob(path, filter)), false);
 
 const OWN_FOLDER_WORKFLOWS: readonly [string, Suite][] = [
+  ['wire.yml', 'wire'],
   ['web.yml', 'web'],
   ['cli.yml', 'cli'],
 ];
@@ -52,7 +53,7 @@ describe('workflow path filters', () => {
 
   it('run CI on exactly the website and CLI files its tests read', () => {
     for (const event of EVENTS) {
-      const named = pathFilters('ci.yml', event).filter((filter) => /^(?:web|cli)\//.test(filter));
+      const named = pathFilters('ci.yml', event).filter((filter) => /^(?:web|cli|crates)\//.test(filter));
       expect(named.sort()).toEqual([...APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI].sort());
     }
   });
@@ -65,7 +66,7 @@ describe('workflow path filters', () => {
     }
   });
 
-  it("skip CI only for files the website's or the CLI's workflow checks instead", () => {
+  it("skip CI only for files the shared crate's, the website's or the CLI's workflow checks instead", () => {
     for (const event of EVENTS) {
       const skipped = tracked.filter((path) => !triggers(pathFilters('ci.yml', event), path));
       const unchecked = skipped.filter(

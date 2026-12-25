@@ -1,17 +1,16 @@
 use anyhow::{Result, anyhow, bail};
 use clap::Parser;
-use serde::de::IgnoredAny;
 use serde_json::json;
 
-use crate::types::athletes::Athletes;
-use crate::types::club::ClubMeetStats;
 use crate::utils::backend::{queries, query};
 use crate::utils::cell::Cell;
-use crate::utils::folding::fold;
 use crate::utils::format::{NO_VALUE, capitalized};
 use crate::utils::groups::Group;
 use crate::utils::names::{NameKind, clubs, not_found, not_found_message};
 use crate::utils::output::{self, Report, Rows, column};
+use meetcal_wire::answers::Athlete;
+use meetcal_wire::answers::MeetStats;
+use meetcal_wire::names::fold;
 
 #[derive(Parser)]
 #[command(
@@ -67,20 +66,21 @@ pub async fn run_club(args: ClubResultsArgs) -> Result<()> {
 }
 
 pub async fn run_wso(args: WsoResultsArgs) -> Result<()> {
-    let stats: ClubMeetStats = query(
+    let answer = query(
         queries::WSO_MEET_STATS,
         &json!({ "wso": args.wso, "meet": args.meet }),
     )
     .await?;
+    let stats = &answer.stats;
     if stats.total_athletes == 0 {
         return Err(nobody_registered(&args.wso, &args.meet).await?);
     }
-    output::emit(report(Group::Wso(&args.wso), &args.meet, &stats));
+    output::emit(report(Group::Wso(&args.wso), &args.meet, stats));
     Ok(())
 }
 
 async fn nobody_registered(wso: &str, meet: &str) -> Result<anyhow::Error> {
-    let roster: Vec<Athletes> = query(queries::MEET_ATHLETES, &json!({ "meet": meet })).await?;
+    let roster = query(queries::MEET_ATHLETES, &json!({ "meet": meet })).await?;
     if !roster.is_empty() {
         return Ok(anyhow!(no_athletes_message(&roster, wso, meet)));
     }
@@ -91,7 +91,7 @@ async fn nobody_registered(wso: &str, meet: &str) -> Result<anyhow::Error> {
     Ok(not_found(NameKind::Meet, meet, message).await)
 }
 
-pub(crate) fn no_athletes_message(roster: &[Athletes], wso: &str, meet: &str) -> String {
+pub(crate) fn no_athletes_message(roster: &[Athlete], wso: &str, meet: &str) -> String {
     let mut wsos_at_the_meet: Vec<&str> = roster
         .iter()
         .filter_map(|athlete| athlete.wso.as_deref())
@@ -113,12 +113,12 @@ pub(crate) fn club_known(clubs: &[String], club: &str) -> bool {
 }
 
 async fn meet_has_only_results(meet: &str) -> Result<bool> {
-    let roster: Vec<IgnoredAny> = query(queries::MEET_ATHLETES, &json!({ "meet": meet })).await?;
+    let roster = query(queries::MEET_ATHLETES, &json!({ "meet": meet })).await?;
     Ok(roster.is_empty() && meet_has_results(meet).await?)
 }
 
 pub(crate) async fn meet_has_results(meet: &str) -> Result<bool> {
-    let rows: Vec<IgnoredAny> = query(queries::MEET_RESULTS, &json!({ "meet": meet })).await?;
+    let rows = query(queries::MEET_RESULTS, &json!({ "meet": meet })).await?;
     Ok(!rows.is_empty())
 }
 
@@ -129,7 +129,7 @@ pub(crate) fn results_only_message(command: &str, meet: &str) -> String {
     )
 }
 
-pub(crate) async fn get_club_meet_stats(club: &str, meet: &str) -> Result<ClubMeetStats> {
+pub(crate) async fn get_club_meet_stats(club: &str, meet: &str) -> Result<MeetStats> {
     query(
         queries::CLUB_MEET_STATS,
         &json!({ "club": club, "meet": meet }),
@@ -137,7 +137,7 @@ pub(crate) async fn get_club_meet_stats(club: &str, meet: &str) -> Result<ClubMe
     .await
 }
 
-pub(crate) fn validate_stats(stats: &ClubMeetStats, club: &str, meet: &str) -> Result<()> {
+pub(crate) fn validate_stats(stats: &MeetStats, club: &str, meet: &str) -> Result<()> {
     if stats.total_athletes == 0 {
         bail!("No athletes found for club \"{club}\" in meet \"{meet}\"");
     }
@@ -146,11 +146,11 @@ pub(crate) fn validate_stats(stats: &ClubMeetStats, club: &str, meet: &str) -> R
 }
 
 #[cfg(test)]
-fn render_report(club: &str, meet: &str, stats: &ClubMeetStats) -> String {
+fn render_report(club: &str, meet: &str, stats: &MeetStats) -> String {
     report(Group::Club(club), meet, stats).to_text()
 }
 
-pub(crate) fn report(group: Group<'_>, meet: &str, stats: &ClubMeetStats) -> Report {
+pub(crate) fn report(group: Group<'_>, meet: &str, stats: &MeetStats) -> Report {
     let summary = Rows::one(
         [
             column(group.argument(), group.label()),
@@ -245,12 +245,12 @@ fn medal(won: Option<&str>) -> Cell {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::club::AthleteMeetResult;
+    use meetcal_wire::answers::AthleteMeetResult;
 
     fn athlete_result() -> AthleteMeetResult {
         AthleteMeetResult {
             name: "Jane Doe".to_string(),
-            weight_class: "69".to_string(),
+            weight_class: "69".into(),
             snatch_best: 82.5,
             cj_best: 105.0,
             total: 187.5,
@@ -263,8 +263,8 @@ mod tests {
         }
     }
 
-    fn stats() -> ClubMeetStats {
-        ClubMeetStats {
+    fn stats() -> MeetStats {
+        MeetStats {
             total_athletes: 2,
             gold_medals: 1,
             silver_medals: 1,
@@ -329,7 +329,7 @@ mod tests {
     fn athletes_show_the_class_with_its_unit_and_a_dash_for_an_unrecorded_body_weight() {
         let mut unweighed = stats();
         unweighed.athlete_results[0].body_weight = 0.0;
-        unweighed.athlete_results[0].weight_class = "+110".to_string();
+        unweighed.athlete_results[0].weight_class = "+110".into();
         unweighed.athlete_results.push(athlete_result());
         let json = report(Group::Club("Test Club"), "Test Meet", &unweighed).to_json();
         assert_eq!(json["athletes"][0]["class"], "110+kg");
@@ -370,21 +370,11 @@ mod tests {
         assert_eq!(medal(Some("bronze")), Cell::text("Bronze"));
     }
 
-    fn athlete(name: &str, wso: Option<&str>) -> Athletes {
-        Athletes {
-            adaptive: false,
-            age: 25.0,
-            club: "Club".to_string(),
-            entry_total: 200.0,
-            gender: "Female".to_string(),
+    fn athlete(name: &str, wso: Option<&str>) -> Athlete {
+        Athlete {
             name: name.to_string(),
-            session_number: None,
-            session_platform: None,
-            weight_class: "69".to_string(),
             wso: wso.map(str::to_string),
-            date: None,
-            weigh_in_time: None,
-            start_time: None,
+            ..Athlete::default()
         }
     }
 

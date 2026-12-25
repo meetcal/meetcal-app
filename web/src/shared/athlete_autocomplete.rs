@@ -1,5 +1,5 @@
 use super::combobox::{Combobox, SuggestionCopy, Suggestions};
-use super::models::{AthleteSearchQuery, AthleteSearchResponse};
+use super::models::AthleteSearchQuery;
 use crate::utils::api::{queries, query_with};
 use leptos::leptos_dom::helpers::{TimeoutHandle, set_timeout_with_handle};
 use leptos::prelude::*;
@@ -76,11 +76,8 @@ pub(crate) fn AthleteAutocomplete(
 
         let search = move || {
             spawn_local(async move {
-                let response = query_with::<AthleteSearchResponse, _>(
-                    queries::SEARCH,
-                    &AthleteSearchQuery::suggestions(query),
-                )
-                .await;
+                let response =
+                    query_with(queries::SEARCH, &AthleteSearchQuery::suggestions(query)).await;
                 let is_current = sequence
                     .try_with_value(|sequence| sequence.is_current(request))
                     .unwrap_or(false);

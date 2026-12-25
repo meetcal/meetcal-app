@@ -5,8 +5,8 @@ import { convexSources, functionsReferencedIn, publishedModules, registeredDecla
 import { isScannedDoc } from './doc-refs';
 import { repositoryFiles } from './repository-files';
 
-const CLIENT_OR_SCRIPT = /^(?:src|scripts|web\/src|cli\/src|plugins)\/.*\.(?:tsx?|rs|swift)$/;
-const TEST_CODE = /(?:\.test\.tsx?$|^src\/test-support\/|(?:^|\/)tests\/|\/(?:tests|properties)\.rs$)/;
+const CLIENT_OR_SCRIPT = /^(?:src|scripts|web\/src|cli\/src|crates\/meetcal-wire\/src|plugins)\/.*\.(?:tsx?|rs|swift)$/;
+const TEST_CODE = /(?:\.test\.tsx?$|^src\/test-support\/|(?:^|\/)tests\/|^crates\/meetcal-wire\/src\/testing\/|\/(?:tests|properties)\.rs$)/;
 const FUNCTION_NAME_IN_PROSE = /\b[a-z][\w/]*:\w+/g;
 const INLINE_RUST_TESTS = /^#\[cfg\(test\)\]\n(?:#\[.*\]\n)*(?:pub(?:\([^)]*\))? )?mod \w+ \{[^]*?^\}/gm;
 const PREMIUM_FUNCTION_LIST = /\b(?:ENFORCED_FROM_THE_START|(?:PREMIUM|SUBSCRIPTION)_(?:\w+_)?(?:FUNCTIONS|ACTIONS)|premiumFunctions)\b[^=\n]*=\s*(?:new Set\()?&?\[[^\]]*\]/g;

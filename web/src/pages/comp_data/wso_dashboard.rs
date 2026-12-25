@@ -4,58 +4,22 @@ use crate::components::atlas_hook::AtlasHook;
 use crate::routes::catalog;
 use crate::shared::{
     address::{HistoryEntry, chosen, query_param, use_page_address},
-    format::{NO_VALUE, display_gender, display_weight_class},
+    format::{NO_VALUE, display_gender},
     loading::{Load, LoadState, load_error, load_meet_data, select_response},
     meets::load_meet_catalog,
-    models::{Athlete, normalize},
     ui::{DataMetric, DataPage, DataStatus, FilterSelect, StaticRowsTable, TableSkeleton},
 };
-use crate::utils::api::{queries, query_with, sent_or_null};
+use crate::utils::api::{queries, query_with};
 use crate::utils::atlas::AtlasSurface;
 use leptos::prelude::*;
-use serde::{Deserialize, Serialize, de::IgnoredAny};
+use meetcal_wire::answers::{Athlete, WsoCoverage, WsoMeetStats, WsoMember};
+use meetcal_wire::names::fold;
+use serde::Serialize;
 
 #[derive(Clone, PartialEq, Serialize)]
 struct StatsQuery {
     wso: String,
     meet: String,
-}
-
-#[derive(Clone, Deserialize)]
-struct WsoMeetStats {
-    total_athletes: usize,
-    total_weight_lifted: f64,
-    snatch_make_rate: i64,
-    cj_make_rate: i64,
-    combined_make_rate: i64,
-    athlete_results: Vec<IgnoredAny>,
-    #[serde(deserialize_with = "sent_or_null")]
-    meet_athletes: Option<usize>,
-    wso_coverage: WsoCoverage,
-    members: Vec<WsoMember>,
-}
-
-#[derive(Clone, Deserialize)]
-struct WsoMember {
-    name: String,
-    gender: String,
-    weight_class: String,
-    club: String,
-    entry_total: f64,
-    #[serde(deserialize_with = "sent_or_null")]
-    snatch_best: Option<f64>,
-    #[serde(deserialize_with = "sent_or_null")]
-    cj_best: Option<f64>,
-    #[serde(deserialize_with = "sent_or_null")]
-    total: Option<f64>,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-enum WsoCoverage {
-    None,
-    Partial,
-    Full,
 }
 
 #[component]
@@ -66,7 +30,7 @@ pub fn WsoDashboard() -> impl IntoView {
     let meets = load_meet_catalog();
     let athletes = Load::new(
         move || chosen(meet.get()),
-        |meet| load_meet_data::<Athlete>(meet, queries::MEET_ATHLETES),
+        |meet| load_meet_data(meet, queries::MEET_ATHLETES),
     );
     let stats = Load::new(
         move || {
@@ -75,7 +39,7 @@ pub fn WsoDashboard() -> impl IntoView {
                 meet: chosen(meet.get())?,
             })
         },
-        |query| async move { query_with::<WsoMeetStats, _>(queries::WSO_MEET_STATS, &query).await },
+        |query| async move { query_with(queries::WSO_MEET_STATS, &query).await },
     );
     view! { <DataPage page=catalog::WSO_DASHBOARD>
         {move || select_response(meets, None, "Loading meets…", "meets", |meets| {
@@ -119,10 +83,10 @@ fn roster_wsos(athletes: &[Athlete]) -> Vec<String> {
         .iter()
         .filter_map(|athlete| athlete.wso.as_deref())
         .map(str::trim)
-        .filter(|wso| !wso.is_empty() && seen.insert(normalize(wso)))
+        .filter(|wso| !wso.is_empty() && seen.insert(fold(wso)))
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    wsos.sort_by_key(|wso| normalize(wso));
+    wsos.sort_by_key(|wso| fold(wso));
     wsos
 }
 
@@ -150,9 +114,10 @@ fn empty_message(coverage: WsoCoverage) -> &'static str {
     }
 }
 
-fn dashboard_metrics(stats: &WsoMeetStats) -> Vec<(&'static str, String)> {
+fn dashboard_metrics(answer: &WsoMeetStats) -> Vec<(&'static str, String)> {
+    let stats = &answer.stats;
     let lifted = !stats.athlete_results.is_empty();
-    let rate = |rate: i64| {
+    let rate = |rate: usize| {
         if lifted {
             format!("{rate}%")
         } else {
@@ -162,13 +127,13 @@ fn dashboard_metrics(stats: &WsoMeetStats) -> Vec<(&'static str, String)> {
     vec![
         (
             "Meet Athletes",
-            stats
+            answer
                 .meet_athletes
                 .map_or_else(|| NO_VALUE.to_owned(), |count| count.to_string()),
         ),
         (
             "WSO Athletes",
-            wso_count(stats.total_athletes, stats.wso_coverage),
+            wso_count(stats.total_athletes, answer.wso_coverage),
         ),
         ("Snatch Makes", rate(stats.snatch_make_rate)),
         ("C&J Makes", rate(stats.cj_make_rate)),
@@ -205,13 +170,13 @@ const ATHLETE_HEADERS: &[&str] = &[
 ];
 
 fn athlete_row(row: &WsoMember) -> AnyView {
-    view! { <tr><td>{row.name.clone()}</td><td>{display_gender(&row.gender)}</td><td>{display_weight_class(&row.weight_class)}</td><td>{row.club.clone()}</td><td>{row.entry_total}</td><td>{lift(row.snatch_best)}</td><td>{lift(row.cj_best)}</td><td>{lift(row.total)}</td></tr> }.into_any()
+    view! { <tr><td>{row.name.clone()}</td><td>{display_gender(&row.gender)}</td><td>{row.weight_class.to_string()}</td><td>{row.club.clone()}</td><td>{row.entry_total}</td><td>{lift(row.snatch_best)}</td><td>{lift(row.cj_best)}</td><td>{lift(row.total)}</td></tr> }.into_any()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::api::{wire, wire_fixture};
+    use crate::utils::api::wire;
 
     fn stats(json: &str) -> WsoMeetStats {
         serde_json::from_str(json).unwrap()
@@ -220,23 +185,8 @@ mod tests {
     const NO_RESULTS: &str = r#"{"total_athletes":1,"gold_medals":0,"silver_medals":0,"bronze_medals":0,"total_prs":0,"perfect_6_for_6":0,"total_weight_lifted":0,"snatch_make_rate":0,"cj_make_rate":0,"combined_make_rate":0,"athlete_results":[]"#;
 
     #[test]
-    fn a_wsos_stats_read_the_servers_answer() {
-        let answers: Vec<WsoMeetStats> = wire::read(
-            queries::WSO_MEET_STATS,
-            wire_fixture!("reference.wsoMeetStats"),
-        );
-        let shapes: Vec<_> = answers
-            .iter()
-            .map(|stats| {
-                (
-                    stats.total_athletes,
-                    stats.meet_athletes,
-                    stats.wso_coverage,
-                    stats.members.len(),
-                )
-            })
-            .collect();
-        assert_eq!(shapes, [(2, Some(3), WsoCoverage::Partial, 2)]);
+    fn a_wsos_metrics_show_the_servers_answer() {
+        let answers = wire::read(queries::WSO_MEET_STATS);
         let metrics = dashboard_metrics(&answers[0]);
         assert_eq!(
             metrics,
@@ -294,17 +244,9 @@ mod tests {
 
     fn entrant(name: &str, wso: Option<&str>) -> Athlete {
         Athlete {
-            member_id: String::new(),
             name: name.to_owned(),
-            age: 25.0,
-            club: "Club".to_owned(),
             wso: wso.map(str::to_owned),
-            gender: "Female".to_owned(),
-            weight_class: "69".to_owned(),
-            entry_total: 200.0,
-            adaptive: false,
-            session_number: None,
-            session_platform: None,
+            ..Athlete::default()
         }
     }
 

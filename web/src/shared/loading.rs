@@ -1,10 +1,11 @@
 use super::models::MeetQuery;
 use super::ui::{DataStatus, TableSkeleton};
-use crate::utils::api::{Query, query_with};
+use crate::utils::api::query_with;
 use anyhow::Result;
 use futures::future::{AbortHandle, LocalBoxFuture, abortable};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use meetcal_wire::query::Query;
 use std::fmt::Display;
 use std::future::Future;
 
@@ -150,7 +151,7 @@ fn current_state<'a, K: PartialEq, T>(
     }
 }
 
-pub(crate) fn load_query<T>(query: Query) -> Load<(), T>
+pub(crate) fn load_query<T>(query: Query<T>) -> Load<(), T>
 where
     T: serde::de::DeserializeOwned + Send + Sync + 'static,
 {
@@ -162,7 +163,7 @@ where
 
 pub(crate) async fn load_meet_data<T: serde::de::DeserializeOwned>(
     meet: String,
-    query: Query,
+    query: Query<Vec<T>>,
 ) -> Result<Vec<T>> {
     query_with(query, &MeetQuery { meet }).await
 }

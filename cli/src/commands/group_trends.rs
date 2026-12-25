@@ -2,8 +2,8 @@ use anyhow::Result;
 use clap::Parser;
 use serde_json::Map;
 
-use crate::types::group::{GroupLifter, GroupYear, GroupYears, Medals};
-use crate::utils::backend::functions;
+use crate::types::group::{GroupLifter, GroupYear, Medals};
+use crate::utils::backend::actions;
 use crate::utils::cell::Cell;
 use crate::utils::groups::Group;
 use crate::utils::output::{self, Report, Rows, column};
@@ -59,9 +59,9 @@ async fn run(group: Group<'_>, with_medals: bool) -> Result<()> {
     let mut fields = Map::new();
     fields.insert("medals".into(), with_medals.into());
     fields.insert("topLifters".into(), true.into());
-    let answer: GroupYears = group
+    let answer = group
         .ask(
-            functions::GROUP_YEARS,
+            actions::GROUP_YEARS,
             fields,
             "Reading the group's results on MeetCal",
         )

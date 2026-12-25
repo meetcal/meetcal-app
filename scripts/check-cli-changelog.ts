@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import {
   CLI_CHANGELOG_PATH,
+  CLI_SOURCE_FOLDERS,
   NO_CHANGELOG_TRAILER,
   branchChangelogVerdict,
   releaseChangelogVerdict,
@@ -40,7 +41,7 @@ const bumpedVersion = (base: string): string | null => {
 };
 
 const cliRustSources = () =>
-  nulSeparated(git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'cli/src/*.rs'))
+  nulSeparated(git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...CLI_SOURCE_FOLDERS.map((folder) => `${folder}/*.rs`)))
     .filter((path) => existsSync(join(ROOT, path)))
     .map((path) => ({ path, text: readFileSync(join(ROOT, path), 'utf8') }));
 
