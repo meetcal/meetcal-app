@@ -137,22 +137,42 @@ const isPlaced = ([place = '', lot = '', ...others]: readonly string[]) =>
 
 const NO_HEADING = 'no age group heading above it on its page';
 
-function underHeading<Heading>(heading: Heading | null): Heading {
-  if (heading === null) throw new Error(NO_HEADING);
-  return heading;
-}
-
 function requireLot(texts: readonly string[]): void {
   if (!LOT.test(texts[1] ?? '')) throw new Error('no lot number after the place');
 }
 
-function readLine(into: ParsedResults, words: readonly PdfWord[], read: () => UsamwResult): void {
-  const line = wordsText(words);
+type HeadedTable<Heading> = { anyHeading: Heading; read: (heading: Heading, line: readonly PdfWord[]) => UsamwResult };
+
+function problemOf(read: () => unknown): string | null {
   try {
-    into.rows.push({ row: read(), line });
+    read();
+    return null;
   } catch (error) {
-    into.unread.push({ line, problem: errorMessage(error) });
+    return errorMessage(error);
   }
+}
+
+function readPage<Heading>(into: ParsedResults, words: readonly PdfWord[], headingAt: (text: string) => Heading | null | undefined, { anyHeading, read }: HeadedTable<Heading>): void {
+  let heading: Heading | null = null;
+  let continuesATable = false;
+  const headless: UnreadLine[] = [];
+  for (const line of groupLines(words)) {
+    const texts = line.map((word) => word.text);
+    const next = headingAt(texts.join(' '));
+    if (next !== undefined) {
+      heading = next;
+      continue;
+    }
+    if (!isPlaced(texts)) continue;
+    const text = wordsText(line);
+    const problem = problemOf(() => read(heading ?? anyHeading, line));
+    if (heading === null) {
+      continuesATable ||= problem === null;
+      headless.push({ line: text, problem: problem ?? NO_HEADING });
+    } else if (problem === null) into.rows.push({ row: read(heading, line), line: text });
+    else into.unread.push({ line: text, problem });
+  }
+  if (continuesATable) into.unread.push(...headless);
 }
 
 function classTableResult(ctx: Context, age: string, line: readonly PdfWord[]): UsamwResult {
@@ -186,20 +206,8 @@ function classOfHeading(text: string): string | null {
 
 function parseClassTables(pages: readonly PdfWord[][], ctx: Context): ParsedResults {
   const parsed: ParsedResults = { rows: [], unread: [] };
-  for (const words of pages) {
-    let age: string | null = null;
-    for (const line of groupLines(words)) {
-      const texts = line.map((word) => word.text);
-      const text = texts.join(' ');
-      if (startsClass(text)) {
-        age = classOfHeading(text);
-        continue;
-      }
-      if (!isPlaced(texts)) continue;
-      const tableAge = age;
-      readLine(parsed, line, () => classTableResult(ctx, underHeading(tableAge), line));
-    }
-  }
+  const headingAt = (text: string) => (startsClass(text) ? classOfHeading(text) : undefined);
+  for (const words of pages) readPage(parsed, words, headingAt, { anyHeading: '', read: (age, line) => classTableResult(ctx, age, line) });
   return parsed;
 }
 
@@ -223,25 +231,13 @@ function qMastersResult(ctx: Context, ageCode: string, age: string, line: readon
 
 function parseQMasters(pages: readonly PdfWord[][], ctx: Context): ParsedResults {
   const parsed: ParsedResults = { rows: [], unread: [] };
-  for (const words of pages) {
-    let table: { ageCode: string; age: string } | null = null;
-    for (const line of groupLines(words)) {
-      const texts = line.map((word) => word.text);
-      const text = texts.join(' ');
-      if (AGE_HEADING.test(text)) {
-        const ageCode = /\bAge Group ([MW]\d+)\b/.exec(text)?.[1] ?? '';
-        const age = masters(ageCode);
-        table = age ? { ageCode, age } : null;
-        continue;
-      }
-      if (!isPlaced(texts)) continue;
-      const lineTable = table;
-      readLine(parsed, line, () => {
-        const { ageCode, age } = underHeading(lineTable);
-        return qMastersResult(ctx, ageCode, age, line);
-      });
-    }
-  }
+  const headingAt = (text: string) => {
+    if (!AGE_HEADING.test(text)) return undefined;
+    const ageCode = /\bAge Group ([MW]\d+)\b/.exec(text)?.[1] ?? '';
+    const age = masters(ageCode);
+    return age === null ? null : { ageCode, age };
+  };
+  for (const words of pages) readPage(parsed, words, headingAt, { anyHeading: { ageCode: '', age: '' }, read: ({ ageCode, age }, line) => qMastersResult(ctx, ageCode, age, line) });
   return parsed;
 }
 
