@@ -55,7 +55,6 @@ describe('owlcms results sheet', () => {
       snatch2: 48,
       snatch3: 50,
       snatchBest: 50,
-      snatchRank: 1,
       cj1: 65,
       cj2: 67,
       cj3: -70,

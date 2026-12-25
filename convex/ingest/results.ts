@@ -95,11 +95,7 @@ type IncomingResult = Infer<typeof liftingResult>;
 
 const ATTEMPT_NUMBERS = [1, 2, 3] as const;
 
-type CanadianReplay = { snatchRanks: ReadonlyMap<string, number>; guardedKeys?: ReadonlySet<string> };
-
-export function cjWasSnatchRank(row: ResultIdentity & { cj1?: number }, ranks?: ReadonlyMap<string, number>): boolean {
-  return row.cj1 !== undefined && ranks?.get(resultKey(row)) === Math.abs(row.cj1);
-}
+type CanadianReplay = { guardedKeys?: ReadonlySet<string> };
 
 function verifiedWeight(previous: number | undefined, incoming: number | undefined, guarded: boolean) {
   if (incoming === undefined) return previous;
@@ -143,12 +139,10 @@ function keepVerifiedLifts(incoming: IncomingResult, previous: Doc<'lifting_resu
     for (const number of ATTEMPT_NUMBERS) {
       const field = `${lift}${number}` as const;
       if (previous[field] === undefined) continue;
-      const wasRank = field === 'cj1' && cjWasSnatchRank(previous, replay?.snatchRanks);
       if (incoming[field] !== undefined) {
-        if (guarded && previous[field] !== incoming[field] && !wasRank) throw new Error('conflicting Canadian attempts on a guarded replay');
+        if (guarded && previous[field] !== incoming[field]) throw new Error('conflicting Canadian attempts on a guarded replay');
         continue;
       }
-      if (wasRank && previous[field] !== best) continue;
       if (priorBest !== best) {
         if (!plausible) continue;
         throw new Error('conflicting partial Canadian result would clear a recorded attempt');
@@ -194,8 +188,7 @@ export async function writeResults(ctx: MutationCtx, rows: IncomingResult[], all
     const stored = matches.length ? pickStored(matches, row.name) : null;
     const next = stored && row.federation === WCH_FEDERATION ? keepVerifiedLifts(row, stored, replay) : row;
     if (stored && !allowShrink) {
-      const removedRank = row.federation === WCH_FEDERATION && next.cj1 === undefined && cjWasSnatchRank(stored, replay?.snatchRanks);
-      updates.push({ stored: removedRank ? { ...stored, cj1: undefined } : stored, next });
+      updates.push({ stored, next });
     }
     prepared.push(next);
   }

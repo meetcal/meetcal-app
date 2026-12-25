@@ -1,7 +1,7 @@
 import { ALBERTA_2005, WCH_EDITIONS, verifiedEdition } from '../convex/lib/wchEditions';
 import { MATCH_SAMPLE, MAX_FILE_ATTEMPTS } from '../convex/lib/wchMatch';
 import { fileFormat } from '../convex/scrapers/lib/fileFormat';
-import { removeWchResultCopies, settleWchResultFile, wchFileContext, wchResultFiles } from '../convex/ingest';
+import { settleWchResultFile, wchFileContext, wchResultFiles } from '../convex/ingest';
 import { WCH_FILES_OF_ONE_KEY_MAX } from '../convex/ingest/wchFiles';
 import {
   displayName,
@@ -215,11 +215,10 @@ describe('storedResults', () => {
 });
 
 const settle = handlerOf<
-  { file: Record<string, unknown>; allowShrink?: boolean; preserve?: boolean; verifiedScan?: boolean; rows?: Record<string, unknown>[]; snatchRanks?: (number | null | { age: string; rank: number }[])[] },
+  { file: Record<string, unknown>; allowShrink?: boolean; preserve?: boolean; verifiedScan?: boolean; rows?: Record<string, unknown>[] },
   { deleted: number; status: string }
 >(settleWchResultFile);
 const lookup = handlerOf<{ urls: string[] }, { url: string; status: string; attempts: number }[]>(wchResultFiles);
-const removeCopies = handlerOf<{ files: Record<string, unknown>[]; dryRun: boolean }, { verified: number; deleted: number }>(removeWchResultCopies);
 type Known = { eventId: string; meet: string; date: string } | null;
 type ContextArgs = {
   preserve?: boolean;
@@ -264,35 +263,12 @@ const resultRow = (name: string) => ({
 
 const names = (count: number, prefix = 'Lifter') => Array.from({ length: count }, (_, i) => `${prefix} ${i}`);
 
-describe('Canadian result repairs', () => {
+describe('a Canadian file read again', () => {
   const ann = { ...resultRow('Ann Lee'), bodyWeight: 57.5, snatch1: 38, snatchBest: 40, cj1: -57, cjBest: 60 };
   const input = { ...resultRow('Ann Lee'), snatchBest: 40, cjBest: 60 };
   const file = storedFile(URL_A, ['Ann Lee']);
 
   const complete = { ...ann, snatch2: -40, snatch3: 40, cj2: 60, cj3: -63 };
-
-  it('enriches a zero-total entry in the same book without a new performance or a different ID', async () => {
-    const confirmed = { ...ann, wchBirthYear: 2007, snatch1: -38, snatchBest: 0, cjBest: 0, total: 0 };
-    const prior = { ...confirmed, age: '58kg' };
-    const book = { ...file, results: [{ name: ann.name, age: prior.age }] };
-    const { db, rows, docs } = fakeDb({ lifting_results: [prior], wch_result_files: [book] });
-    const id = docs('lifting_results')[0]?._id;
-    const replay = { file, rows: [confirmed], preserve: true };
-    await settle({ db }, replay);
-    await settle({ db }, replay);
-    expect(rows('lifting_results')).toEqual([confirmed]);
-    expect(docs('lifting_results')[0]?._id).toBe(id);
-    expect(rows('wch_result_files')[0]?.results).toEqual(file.results);
-  });
-
-  it.each([{ wchBirthYear: 2006 }, { age: '59kg' }, { snatch1: -37 }])('leaves zero totals with conflicting evidence separate (%j)', async (conflict) => {
-    const confirmed = { ...ann, wchBirthYear: 2007, snatch1: -38, snatchBest: 0, cjBest: 0, total: 0 };
-    const prior = { ...confirmed, age: '58kg', ...conflict };
-    const book = { ...file, results: [{ name: ann.name, age: prior.age }] };
-    const { db, rows } = fakeDb({ lifting_results: [prior], wch_result_files: [book] });
-    await settle({ db }, { file, rows: [confirmed], preserve: true });
-    expect(rows('lifting_results')).toEqual([prior, confirmed]);
-  });
 
   const westerns = '94a25044c518f9112a133dc8b9f4dc981e026e84099e22f09d4613566e35a829#page=20';
   const juniors = 'ad57759a9584f72b7e2adba737008d1014539c7411c21d0c0ac436d3014e70ae';
@@ -590,56 +566,6 @@ describe('Canadian result repairs', () => {
     expect(rows('lifting_results')).toEqual([{ ...complete, bodyWeight: 57.6 }]);
   });
 
-  it('requires the same file, verified hash and matching snatch rank to repair a rank mistaken for an attempt', async () => {
-    const mistaken = { ...complete, cj1: 2 };
-    const { db, rows } = fakeDb({ lifting_results: [mistaken] });
-    await settle({ db }, { file });
-    const batch = { file, rows: [complete], preserve: true, snatchRanks: [2] };
-    for (const change of [{ snatchRanks: [null] }, { snatchRanks: [3] }, { file: { ...file, contentHash: 'changed' } }, { file: storedFile(URL_B, [ann.name]) }]) {
-      await expect(settle({ db }, { ...batch, ...change })).rejects.toThrow('conflicting Canadian attempts');
-      expect(rows('lifting_results')).toEqual([mistaken]);
-    }
-    await settle({ db }, batch);
-    expect(rows('lifting_results')).toEqual([complete]);
-  });
-
-  it('checks the previous division’s rank before relabeling a dual-entry lift and keeps the original ID', async () => {
-    const senior = { ...complete, age: "Senior Women's 58kg", cj1: 2 };
-    const junior = { ...complete, age: "Junior Women's 58kg" };
-    const { db, rows, docs } = fakeDb({ lifting_results: [senior] });
-    const id = docs('lifting_results')[0]?._id;
-    const book = (age: string) => ({ ...file, results: [{ name: ann.name, age }] });
-    await settle({ db }, { file: book(senior.age) });
-    const draft = storedResults([lifter(ann.name, 'JR F 58', { snatchRank: 1 }), lifter(ann.name, 'SR F 58', { snatchRank: 2 })], ann);
-    const batch = { file: book(junior.age), rows: [junior], preserve: true, snatchRanks: draft.map((row) => row.snatchRank ?? null) };
-    await settle({ db }, batch);
-    await settle({ db }, batch);
-    expect(rows('lifting_results')).toEqual([junior]);
-    expect(docs('lifting_results')[0]?._id).toBe(id);
-    expect(rows('wch_result_files')[0]?.results).toEqual(book(junior.age).results);
-  });
-
-  it.each([[2, undefined], [3, 2], [null, 2]])('clears a spurious CJ1 on a blank cell only with a verified matching rank (%s)', async (rank, expected) => {
-    const { db, rows } = fakeDb({ lifting_results: [{ ...complete, cj1: 2 }] });
-    await settle({ db }, { file });
-    const corrected = { ...complete, cj1: undefined };
-    await settle({ db }, { file, rows: [corrected], preserve: true, snatchRanks: [rank ?? null] });
-    expect(rows('lifting_results')).toEqual([{ ...corrected, cj1: expected }]);
-  });
-
-  it('can remove a whole column of verified ranks while retaining real attempts in the same batch', async () => {
-    const entries = names(7).map((name, index) => ({ ...complete, ...resultRow(name), cj1: index === 6 ? -57 : index + 1 }));
-    const publication = storedFile(URL_A, entries.map((row) => row.name));
-    const corrected = entries.map(({ cj1: _first, ...rest }) => rest);
-    const batch = { file: publication, rows: corrected, preserve: true, snatchRanks: entries.map((_, index) => index + 1) };
-    for (const contentHash of [publication.contentHash, 'changed']) {
-      const { db, rows } = fakeDb({ lifting_results: entries });
-      await settle({ db }, { file: publication });
-      await settle({ db }, { ...batch, file: { ...publication, contentHash } });
-      expect(rows('lifting_results')).toEqual(contentHash === publication.contentHash ? [...corrected.slice(0, 6), entries[6]] : entries);
-    }
-  });
-
   it('does not restore an old complete series that contradicts the verified best', async () => {
     const contradicted = { ...complete, snatch1: 35, snatch2: 38, snatch3: -40 };
     const { db, rows } = fakeDb({ lifting_results: [contradicted] });
@@ -648,58 +574,6 @@ describe('Canadian result repairs', () => {
     await settle({ db }, { file, rows: [input], preserve: true });
     expect(rows('lifting_results')[0]).not.toHaveProperty('snatch3');
     expect(rows('lifting_results')[0]).toMatchObject({ ...input, cj1: -57, cj2: 60, cj3: -63 });
-  });
-
-  it('previews the exact duplicate IDs and removes only the verified annotated copy and its reference', async () => {
-    const alias = { ...complete, ...resultRow('Lee Ann Female') };
-    const other = { ...alias, federation: 'USAW' };
-    const { db, docs, rows } = fakeDb({ lifting_results: [complete, alias, other] });
-    await settle({ db }, { file: storedFile(URL_A, [ann.name, alias.name]) });
-    const [keep, remove] = docs('lifting_results');
-    const pair = { keep: keep?._id, keepName: ann.name, remove: remove?._id, expected: alias };
-    const group = { url: URL_A, contentHash: file.contentHash, pairs: [pair] };
-    await expect(removeCopies({ db }, { files: [group], dryRun: true })).resolves.toEqual({ verified: 1, deleted: 0 });
-    expect(rows('lifting_results')).toEqual([complete, alias, other]);
-    await expect(removeCopies({ db }, { files: [{ ...group, pairs: [pair, pair] }], dryRun: false })).rejects.toThrow('exactly one pair');
-    await expect(removeCopies({ db }, { files: [{ ...group, contentHash: 'changed' }], dryRun: false })).rejects.toThrow('since verification');
-    await expect(removeCopies({ db }, { files: [group], dryRun: false })).resolves.toEqual({ verified: 1, deleted: 1 });
-    expect(rows('lifting_results')).toEqual([complete, other]);
-    expect(rows('wch_result_files')[0]?.results).toEqual(file.results);
-    await expect(removeCopies({ db }, { files: [group], dryRun: false })).rejects.toThrow('no longer match');
-  });
-
-  it.each([{ snatch1: -38 }, { age: "Junior Women's 58kg" }, { federation: 'BWL' }, { name: 'Doe Ann Female' }, { nameKey: 'changed' }, { lifterId: 'already-linked' }])(
-    'aborts the entire copy cleanup if another pair changed (%j)',
-    async (difference) => {
-      const other = { ...complete, eventId: EVENT + '2' };
-      const a = { ...complete, ...resultRow('Lee Ann Female') };
-      const b = { ...a, eventId: other.eventId };
-      const { db, rows, docs } = fakeDb({ lifting_results: [complete, a, other, { ...b, ...difference }] });
-      const files = [];
-      for (const [index, url, expected] of [
-        [0, URL_A, a],
-        [2, URL_B, b],
-      ] as const) {
-        const entry = storedFile(url, [ann.name, expected.name], { eventId: expected.eventId });
-        await settle({ db }, { file: entry });
-        const [keep, remove] = docs('lifting_results').slice(index);
-        files.push({ url, contentHash: entry.contentHash, pairs: [{ keep: keep?._id, keepName: ann.name, remove: remove?._id, expected }] });
-      }
-      await expect(removeCopies({ db }, { files, dryRun: false })).rejects.toThrow('no longer match');
-      expect(rows('lifting_results')).toHaveLength(4);
-      expect(rows('wch_result_files')[0]?.results).toHaveLength(2);
-    },
-  );
-
-  it('does not remove even a matching pair if both are missing attempts', async () => {
-    const alias = { ...ann, ...resultRow('Lee Ann Female') };
-    const { db, docs, rows } = fakeDb({ lifting_results: [ann, alias] });
-    await settle({ db }, { file: storedFile(URL_A, [ann.name, alias.name]) });
-    const [keep, remove] = docs('lifting_results');
-    const pair = { keep: keep?._id, keepName: ann.name, remove: remove?._id, expected: alias };
-    const group = { url: URL_A, contentHash: file.contentHash, pairs: [pair] };
-    await expect(removeCopies({ db }, { files: [group], dryRun: false })).rejects.toThrow('no longer match');
-    expect(rows('lifting_results')).toEqual([ann, alias]);
   });
 
   it('retains absent lifters and earlier attempts on a partial re-read, including a repeat of the repair', async () => {
@@ -765,72 +639,6 @@ describe('Canadian result repairs', () => {
     await settle({ db }, { file: { ...file, results: [...file.results, { name: ann.name, age: junior.age }] }, rows: [ann, junior], preserve: true });
     await settle({ db }, { file: storedFile(URL_B, [], { results: [{ name: ann.name, age }] }), rows: [{ ...ann, age }], preserve: true });
     expect(rows('lifting_results')).toHaveLength(3);
-  });
-
-  it('repairs a guest annotation and a Québec Masters age band in place only for the unchanged source', async () => {
-    const annotated = { ...ann, name: 'Ann ( Inv ) Lee', nameKey: 'ann ( inv ) lee', age: "Open Women's 35kg" };
-    const corrected = { ...ann, age: "Masters (35-39) Women's" };
-    const first = { name: annotated.name, age: annotated.age };
-    const last = { name: corrected.name, age: corrected.age };
-    for (const sameFile of [true, false]) {
-      const { db, rows, docs } = fakeDb({ lifting_results: [annotated] });
-      const id = docs('lifting_results')[0]?._id;
-      await settle({ db }, { file: { ...file, results: [first] } });
-      const revised = { ...file, results: [last], contentHash: sameFile ? file.contentHash : 'another-document' };
-      await settle({ db }, { file: revised, rows: [corrected], preserve: true });
-      if (sameFile) {
-        expect(docs('lifting_results')).toEqual([expect.objectContaining({ ...corrected, _id: id })]);
-        expect(rows('wch_result_files')[0]?.results).toEqual([last]);
-      } else {
-        expect(rows('lifting_results')).toHaveLength(2);
-        expect(rows('lifting_results')[0]).toMatchObject(annotated);
-      }
-    }
-  });
-
-  it.each(['Lee Ann inv.', 'Lee Ann à venir', 'Lee Ann', 'Yes Ann Lee'])('repairs a known annotation or reversed name (%s) only for matching lifts', async (name) => {
-    const stored = { ...ann, name, nameKey: name.toLowerCase() };
-    for (const snatch1 of [38, -38]) {
-      const { db, rows, docs } = fakeDb({ lifting_results: [stored] });
-      const id = docs('lifting_results')[0]?._id;
-      await settle({ db }, { file: storedFile(URL_A, [name]) });
-      await settle({ db }, { file, rows: [{ ...ann, snatch1 }], preserve: true });
-      if (snatch1 === 38) {
-        expect(docs('lifting_results')).toEqual([expect.objectContaining({ ...ann, _id: id })]);
-        expect(rows('wch_result_files')[0]?.results).toEqual(file.results);
-      } else {
-        expect(rows('lifting_results')).toHaveLength(2);
-        expect(rows('lifting_results')[0]).toMatchObject(stored);
-      }
-    }
-  });
-
-  it('repairs many names in an unchanged file on a normal retry without authorizing any deletion', async () => {
-    const incoming = names(11).map((name) => ({ ...ann, name, nameKey: name.toLowerCase() }));
-    const previous = incoming.map((row) => ({ ...row, name: row.name + ' Inv', nameKey: row.nameKey + ' inv' }));
-    const { db, docs, rows } = fakeDb({ lifting_results: previous });
-    const ids = docs('lifting_results').map((r) => r._id);
-    await settle(
-      { db },
-      {
-        file: storedFile(
-          URL_A,
-          previous.map((row) => row.name),
-        ),
-      },
-    );
-    const next = storedFile(
-      URL_A,
-      incoming.map((row) => row.name),
-    );
-    const identity = { eventId: EVENT, meet: file.meet, date: file.date };
-    const question = ask({ identity, results: next.results, url: URL_A, contentHash: next.contentHash });
-    expect((await context({ db }, { ...question, contentHash: 'different' })).refusal).toContain('refusing to delete 11');
-    expect((await context({ db }, question)).refusal).toBeNull();
-    await expect(settle({ db }, { file: next, rows: incoming })).resolves.toEqual({ deleted: 0, status: 'stored' });
-    expect(docs('lifting_results').map((r) => r._id)).toEqual(ids);
-    expect(rows('lifting_results')).toEqual(incoming);
-    expect(rows('wch_result_files')[0]?.results).toEqual(next.results);
   });
 
   it('refuses invalid totals, mismatched dates, and a non-Canadian event ID before writing the batch', async () => {

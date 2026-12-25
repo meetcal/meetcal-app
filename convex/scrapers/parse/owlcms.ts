@@ -11,7 +11,6 @@ import {
   pdfCells,
   liftCells,
   nearestCell,
-  snatchRank,
   PDF_COLUMN_TOLERANCE,
   type Header,
 } from './wchColumns';
@@ -33,7 +32,6 @@ export type OwlcmsResult = Performance & {
   province?: string;
   affiliationConflict?: true;
   born: number | null;
-  snatchRank?: number;
 };
 
 export type OwlcmsResults = { title: string | null; date: string | null; results: OwlcmsResult[] };
@@ -357,7 +355,6 @@ function rowAt(line: TableLine, header: Header, tolerance: number, section: Sect
   const born = birth === null ? null : Number(birth[1] ?? birth[2]);
   const team = columnText(line, header, header.team, tolerance);
   const province = canadianRegion(columnText(line, header, header.province, tolerance));
-  const place = result.cj1 === null && cells.get('cj1') ? null : snatchRank(line, header, tolerance);
   return {
     name,
     category,
@@ -365,7 +362,6 @@ function rowAt(line: TableLine, header: Header, tolerance: number, section: Sect
     team: /\p{L}/u.test(team) ? team : null,
     ...(province ? { province } : {}),
     born,
-    ...(place ? { snatchRank: place } : {}),
     ...result,
   };
 }

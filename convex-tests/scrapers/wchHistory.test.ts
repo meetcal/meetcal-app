@@ -202,7 +202,7 @@ describe('historical WCH results', () => {
       ['Last Name', 'First Name', 'Cat.', 'B.W.', 1, 2, 3, 'Best', 'Rank', 1, 2, 3, 'Best', 'Total'],
       ['Lee', 'Alex', 'SR F 55', 54.6, 40, 45, -50, 50, 1, 65, -70, 70, 70, 120],
     ]);
-    expect(results[0]).toMatchObject({ snatch1: undefined, snatch2: undefined, snatch3: undefined, snatchBest: 50, snatchRank: 1, cj1: 65, cj2: -70, cj3: 70, total: 120 });
+    expect(results[0]).toMatchObject({ snatch1: undefined, snatch2: undefined, snatch3: undefined, snatchBest: 50, cj1: 65, cj2: -70, cj3: 70, total: 120 });
   });
 
   it('reads a compound surname and a separated class marker on both versions of a club sheet', () => {
@@ -408,7 +408,7 @@ describe('historical WCH results', () => {
     expect(owlcmsResults([header, result], 18).results[0]).toMatchObject({ name: 'Ann Lee', snatchBest: 42, snatch3: -45, cj1: 50, cj2: -52, cj3: 55, cjBest: 55, total: 97 });
     for (const omitted of [[12], [12, 16]]) {
       const partial = result.filter((_, index) => !omitted.includes(index));
-      expect(owlcmsResults([header, partial], 18).results[0]).toMatchObject({ snatchRank: 1, cj1: null, cj2: -52, cj3: 55, cjBest: 55, total: 97 });
+      expect(owlcmsResults([header, partial], 18).results[0]).toMatchObject({ cj1: null, cj2: -52, cj3: 55, cjBest: 55, total: 97 });
     }
   });
 
@@ -420,7 +420,7 @@ describe('historical WCH results', () => {
       ...pdfCells({ text: '(132) (136)', x: 540, end: 592 }),
       ...tableLine(columns.slice(12), [136, 136, 4, 248]),
     ];
-    expect(owlcmsResults([header, result], 18).results[0]).toMatchObject({ snatchRank: 3, cj1: -132, cj2: -136, cj3: 136, cjBest: 136, total: 248 });
+    expect(owlcmsResults([header, result], 18).results[0]).toMatchObject({ cj1: -132, cj2: -136, cj3: 136, cjBest: 136, total: 248 });
     expect(pdfCells({ text: '132 (136)', x: 540, end: 592 })).toHaveLength(1);
   });
 
