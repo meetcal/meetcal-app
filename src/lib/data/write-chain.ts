@@ -1,3 +1,6 @@
+import * as Effect from 'effect/Effect';
+import type * as Result from 'effect/Result';
+
 export type WriteChain = <T>(task: () => Promise<T>) => Promise<T>;
 
 export function createWriteChain(): WriteChain {
@@ -24,3 +27,9 @@ export function createKeyedWriteChain(): KeyedWriteChain {
     return run;
   };
 }
+
+export const inTurn = <A, E>(
+  enqueue: (task: () => Promise<Result.Result<A, E>>) => Promise<Result.Result<A, E>>,
+  work: Effect.Effect<A, E>,
+): Effect.Effect<A, E> =>
+  Effect.promise(() => enqueue(() => Effect.runPromise(Effect.result(work)))).pipe(Effect.flatMap(Effect.fromResult));

@@ -2,6 +2,7 @@ import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
+import { caught, promised, type Caught } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 import { accessPass, awaitsAccessPassSource, isPremiumCall } from '@/lib/api/premium-queries';
 import {
@@ -52,20 +53,18 @@ function methodLabel(call: ApiCall): string {
   return call.kind === 'mutation' || call.kind === 'action' ? 'POST' : 'GET';
 }
 
-const errorMessage = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
-
-class RequestDropped extends Data.TaggedError('RequestDropped')<{ message: string; cause: unknown }> {}
+class RequestDropped extends Data.TaggedError('RequestDropped')<Caught> {}
 
 type ApiFailure = MeetCalApiError | MeetCalApiTimeoutError | RequestDropped;
 
-class AnswerUnreadable extends Data.TaggedError('AnswerUnreadable')<{ message: string; cause: unknown }> {}
+class AnswerUnreadable extends Data.TaggedError('AnswerUnreadable')<Caught> {}
 
 export type ReadFailure = ApiFailure | AnswerUnreadable;
 
 export const reading = <A>(read: () => A): Effect.Effect<A, AnswerUnreadable> =>
-  Effect.try({ try: read, catch: (cause) => new AnswerUnreadable({ message: errorMessage(cause), cause }) });
+  Effect.try({ try: read, catch: (cause) => new AnswerUnreadable(caught(cause)) });
 
-const requestDropped = (cause: unknown) => new RequestDropped({ message: errorMessage(cause), cause });
+const requestDropped = (cause: unknown) => new RequestDropped(caught(cause));
 
 const connectionFailure = () => requestDropped(new TypeError('Network request failed'));
 
@@ -106,9 +105,6 @@ export const requested = Effect.fnUntraced(function* (call: ApiCall, timeoutMs: 
     ),
   );
 });
-
-export const promised = <A>(read: Effect.Effect<A, ReadFailure>): Promise<A> =>
-  Effect.runPromise(read.pipe(Effect.mapError((failure) => (failure instanceof RequestDropped || failure instanceof AnswerUnreadable ? failure.cause : failure))));
 
 export function request(call: ApiCall, timeoutMs?: number): Promise<unknown> {
   return promised(requested(call, timeoutMs));

@@ -3,7 +3,8 @@ import type * as Result from 'effect/Result';
 
 import { HTTP_VALIDATOR_CACHE_LIMIT, usableEtag, ValidatorCache, type ValidatorEntry } from '@/lib/api/http-cache';
 import { assertObject } from '@/lib/api/api-validators';
-import { decodeJsonText, promised, reading, requested, type ReadFailure } from '@/lib/api/meetcal-api';
+import { decodeJsonText, reading, requested, type ReadFailure } from '@/lib/api/meetcal-api';
+import { promised } from '@/lib/effects';
 
 type ConditionalAnswer =
   | { status: 'full'; body: unknown; etag: string | null }
