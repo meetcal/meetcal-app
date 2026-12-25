@@ -16,6 +16,7 @@ export function nextMeetStatus(stored: MeetStatus | undefined, dated: MeetStatus
 }
 
 export type ListedEvent = { name: string; startDate: string; sourceId?: string; timeZone?: string };
+export type DatedEvent = ListedEvent & { endDate: string };
 
 export function isAnotherEvent(namesake: Pick<Doc<'meets'>, 'status' | 'startDate' | 'sourceId'>, event: ListedEvent): boolean {
   if (namesake.sourceId !== undefined && event.sourceId !== undefined) return namesake.sourceId !== event.sourceId;
@@ -31,14 +32,14 @@ function daysApart(meet: StoredMeet, event: ListedEvent): number {
   return held === null || listed === null ? Number.MAX_SAFE_INTEGER : daysBetween(held, listed);
 }
 
-export function matchNearest<T extends StoredMeet>(listings: readonly { event: ListedEvent; namesakes: readonly T[] }[], instant: number): (T | null)[] {
+export function matchNearest<T extends StoredMeet>(listings: readonly { event: DatedEvent; namesakes: readonly T[] }[], instant: number): (T | null)[] {
   const formatters: ZoneFormatters = new Map();
   const nearestFirst = listings
     .flatMap(({ event, namesakes }, listing) => {
-      const isAhead = paddedDate(event.startDate) >= todayAtMeet(instant, event.timeZone ?? '', formatters);
+      const isUnfinished = paddedDate(event.endDate) >= todayAtMeet(instant, event.timeZone ?? '', formatters);
       return namesakes.map((meet) => {
         const days = daysApart(meet, event);
-        return { listing, meet, days, finishedEarlier: isAhead && meet.status === 'completed' && days > 0 ? 1 : 0 };
+        return { listing, meet, days, finishedEarlier: isUnfinished && meet.status === 'completed' && days > 0 ? 1 : 0 };
       });
     })
     .sort((a, b) => a.finishedEarlier - b.finishedEarlier || a.days - b.days || a.meet._creationTime - b.meet._creationTime);

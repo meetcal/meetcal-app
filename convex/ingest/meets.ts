@@ -5,7 +5,8 @@ import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { federationOfRow } from '../lib/federations';
 import { disambiguatedMeetName, MAX_DISAMBIGUATED_NAMES, oldestMeet, type ZoneFormatters } from '../lib/meetData';
-import { isAnotherEvent, matchNearest, meetStatusAt, nextMeetStatus, type ListedEvent, type MeetStatus } from '../lib/meetStatus';
+import { sameEditionDates } from '../lib/dates';
+import { isAnotherEvent, matchNearest, meetStatusAt, nextMeetStatus, type DatedEvent, type ListedEvent, type MeetStatus } from '../lib/meetStatus';
 import { normalizeName } from '../lib/names';
 import { isMeetTimeZone } from '../lib/validation';
 import { type WriteHint, recordWrite } from './hints';
@@ -295,9 +296,22 @@ export const setMeetStatus = internalMutation({
 
 const PLACEHOLDERS = new Set(['', 'TBD', 'Unknown']);
 
+const isSameTitle = (a: string, b: string) => normalizeName(a) === normalizeName(b);
+
+function isMeetOfUndated(meet: Doc<'meets'>, undated: readonly { name: string; year?: number }[], dated: readonly DatedEvent[]): boolean {
+  return undated.some(({ name, year }) => {
+    const isInYear = (date: string) => year === undefined || date.startsWith(`${year}-`);
+    const isOwnMeetOf = (event: DatedEvent) => !isInYear(meet.startDate) || (isInYear(event.startDate) && sameEditionDates(meet.startDate, event.startDate));
+    return isSameTitle(titleOf(meet), name) && !dated.some((event) => isSameTitle(event.name, name) && isOwnMeetOf(event));
+  });
+}
+
 export const syncUsamwEvents = internalMutation({
-  args: { events: v.array(v.object({ name: v.string(), startDate: v.string(), endDate: v.string(), venueName: v.string(), venueCity: v.string(), venueState: v.string(), timeZone: v.optional(v.string()) })) },
-  handler: async (ctx, { events }) => {
+  args: {
+    events: v.array(v.object({ name: v.string(), startDate: v.string(), endDate: v.string(), venueName: v.string(), venueCity: v.string(), venueState: v.string(), timeZone: v.optional(v.string()) })),
+    undated: v.optional(v.array(v.object({ name: v.string(), year: v.optional(v.number()) }))),
+  },
+  handler: async (ctx, { events, undated = [] }) => {
     const now = Date.now();
     const formatters: ZoneFormatters = new Map();
     const hints: WriteHint[] = [];
@@ -319,11 +333,11 @@ export const syncUsamwEvents = internalMutation({
         MEETS_MAX,
         'meets',
       )
-    ).filter((meet) => federationOfRow(meet.federation) === 'USAMW');
-    const listings: { event: ListedEvent; namesakes: Doc<'meets'>[] }[] = [];
+    ).filter((meet) => federationOfRow(meet.federation) === 'USAMW' && !isMeetOfUndated(meet, undated, events));
+    const listings: { event: DatedEvent; namesakes: Doc<'meets'>[] }[] = [];
     for (const event of events) {
-      const { namesakes } = await namesakesOf(ctx, event, 'USAMW');
-      const spelledAnotherWay = usamw.filter((meet) => normalizeName(titleOf(meet)) === normalizeName(event.name) && !isAnotherEvent(meet, event));
+      const namesakes = (await namesakesOf(ctx, event, 'USAMW')).namesakes.filter((meet) => !isMeetOfUndated(meet, undated, events));
+      const spelledAnotherWay = usamw.filter((meet) => isSameTitle(titleOf(meet), event.name) && !isAnotherEvent(meet, event));
       listings.push({ event, namesakes: [...namesakes, ...spelledAnotherWay] });
     }
     const byName = matchNearest(listings, now);

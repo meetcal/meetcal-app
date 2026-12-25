@@ -16,6 +16,7 @@ export type UsamwEvent = {
   venueState: string;
   timeZone?: string;
 };
+export type UndatedEvent = { name: string; year?: number };
 
 export function timeZoneFor(state: string, city = '', locationText = state): string | undefined {
   const zone = usTimeZone(state, city) ?? usTerritoryTimeZone(state);
@@ -39,6 +40,9 @@ export function parseDates(text: string, fallbackYear: number | null): { startDa
   const endDate = canonicalMeetDate(`${endYear}-${pad(endMonth)}-${pad(Number(endDay ?? startDay))}`);
   return startDate !== null && endDate !== null ? { startDate, endDate } : null;
 }
+
+const MONTH = `(?:${Object.keys(MONTHS).join('|')})[a-z]*`;
+const UNREAD_DATE = new RegExp(`\\b${MONTH}\\.?\\s+\\d|\\b\\d{1,2}\\w*\\s+${MONTH}\\b|\\bTB[AD]\\b`, 'i');
 
 const UNKNOWN = 'TBD';
 const MAX_ADDRESS_LINE_LENGTH = 60;
@@ -233,21 +237,35 @@ function nonBlankLines(paragraph: string | undefined): string[] {
     .filter(Boolean);
 }
 
-export function parseUsamwEvents(html: string): UsamwEvent[] {
+function dateLineOf(venue: string[]): number {
+  const dated = venue.findIndex((line) => DATE.test(line));
+  if (dated !== -1) return dated;
+  const belowName = venue.findIndex((line, i) => i > 0 && (UNREAD_DATE.test(line) || isNote(line)));
+  return belowName === -1 ? venue.length : belowName;
+}
+
+function undatedEvent(name: string, dateLine: string): UndatedEvent {
+  const year = YEAR_NAMED.test(name) ? undefined : YEAR_NAMED.exec(dateLine)?.[0];
+  return { name, ...(year === undefined ? {} : { year: Number(year) }) };
+}
+
+export function parseUsamwEvents(html: string): { events: UsamwEvent[]; undated: UndatedEvent[] } {
   const root = parseHtml(html.replace(/<br\s*\/?>/gi, '\n'));
   const events: UsamwEvent[] = [];
+  const undated: UndatedEvent[] = [];
   for (const block of root.querySelectorAll('.kv-ee-event')) {
     const venue = nonBlankLines(block.querySelector('.kv-ee-venue p')?.text);
     const location = nonBlankLines(block.querySelector('.kv-ee-location p')?.text);
-    const dateAt = venue.findIndex((line) => DATE.test(line));
-    if (dateAt <= 0) continue;
+    const dateAt = dateLineOf(venue);
+    if (dateAt === 0) continue;
     const head = venue.slice(0, dateAt).filter((line, i) => i === 0 || !PAGE_LINK.test(line));
     const placeAt = head.findIndex((line, i) => i > 0 && !isNote(line) && COMMA_PLACE.test(line));
     const name = (placeAt === -1 ? head : head.slice(0, placeAt)).join(' ');
     if (/training camp|cruise/i.test(name)) continue;
-    const dates = parseDates(venue[dateAt] ?? '', Number(/^(\d{4})\b/.exec(name)?.[1]) || null);
-    if (!dates) continue;
-    events.push({ name, ...dates, ...readVenue(location, locateOnOneLine(head[placeAt] ?? '')) });
+    const dateLine = venue[dateAt] ?? '';
+    const dates = parseDates(dateLine, Number(/^(\d{4})\b/.exec(name)?.[1]) || null);
+    if (dates) events.push({ name, ...dates, ...readVenue(location, locateOnOneLine(head[placeAt] ?? '')) });
+    else undated.push(undatedEvent(name, dateLine));
   }
-  return events;
+  return { events, undated };
 }
