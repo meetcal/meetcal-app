@@ -18,6 +18,9 @@ const MAKE_A_REQUIRED_CONTEXT =
 
 const PAYWALL_ROUTE = '/shared-screens/paywall';
 
+const RENDER_IMAGE_TEXT =
+  "Render ImageText from @/components/share/ImageText: a shared picture has a fixed size, so its text must not follow the phone's text size.";
+
 const OWNED_NAMES = [
   {
     kind: 'import',
@@ -64,6 +67,14 @@ const OWNED_NAMES = [
     owners: [],
     instead: 'Render SlideText from @/components/wrapped/SlideText: a slide has a fixed size and never scrolls, so its text stops growing before it is cut off.',
   },
+  ...['src/components/club-results/ShareableRecapView.tsx', 'src/components/share/ShareScheduleView.tsx'].map((picture) => ({
+    kind: 'import',
+    names: ['Text'],
+    source: 'react-native',
+    in: picture,
+    owners: [],
+    instead: RENDER_IMAGE_TEXT,
+  })),
   {
     kind: 'import',
     names: ['TextInput'],
