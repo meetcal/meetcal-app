@@ -540,6 +540,38 @@ describe('load', () => {
       expect(logged).not.toHaveBeenCalled();
     });
 
+    const answersAfter = <T,>(ms: number, value: T) => () => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
+
+    it('answers 504 when the listing hangs', async () => {
+      withMovingClock();
+      fetchWidgetPageMock.mockReset().mockReturnValue(new Promise(() => {}));
+      expect(await afterTheBudget(Promise.race([actionServer().load(URL), answersAfter(1.5 * LOAD_BUDGET_MS, 'still waiting')()]), 2 * LOAD_BUDGET_MS)).toEqual(SLOW);
+    });
+
+    it('answers 504 when the entries hang', async () => {
+      withMovingClock();
+      readEntriesMock.mockReset().mockReturnValue(new Promise(() => {}));
+      expect(await afterTheBudget(Promise.race([actionServer().load(URL), answersAfter(1.5 * LOAD_BUDGET_MS, 'still waiting')()]), 2 * LOAD_BUDGET_MS)).toEqual(SLOW);
+    });
+
+    it('shares one budget between the reads of a load', async () => {
+      withMovingClock();
+      fetchEntriesMeetMock.mockImplementation(answersAfter(0.6 * LOAD_BUDGET_MS, 'Turkey Cup'));
+      readEntriesMock.mockReset().mockImplementation(answersAfter(0.6 * LOAD_BUDGET_MS, []));
+      const answer = failureOf(actionServer({ meets: [meetRow] }).load(URL));
+      await jest.advanceTimersByTimeAsync(2 * LOAD_BUDGET_MS);
+      expect(await answer).toEqual(SLOW);
+    });
+
+    it('shares one budget between the pages of a search', async () => {
+      withMovingClock();
+      const full = Array.from({ length: 20 }, (_, i) => ({ ...listedRow, id: String(i) }));
+      fetchWidgetPageMock.mockReset().mockImplementation(answersAfter(0.6 * SEARCH_BUDGET_MS, { total: 40, data: full }));
+      const answer = failureOf(actionServer().search('Turkey Cup'));
+      await jest.advanceTimersByTimeAsync(2 * SEARCH_BUDGET_MS);
+      expect(await answer).toEqual(SLOW);
+    });
+
     it(`answers 504 when a search takes ${SEARCH_BUDGET_MS / 1000} seconds`, async () => {
       withMovingClock();
       fetchJsonMock.mockReset().mockReturnValueOnce(new Promise(() => {}));
@@ -610,6 +642,48 @@ describe('load', () => {
     const untouched = () => Promise.reject(new Error('no entries to store'));
     const store = actionServer({}, null, { 'ingest:upsertEntryAthletes': untouched, 'ingest:recordSport80Entrants': untouched });
     expect(await store.load(URL)).toMatchObject({ meet: 'Turkey Cup', refreshed: true });
+  });
+
+  it('logs why the entries were not stored, and leaves the claim open', async () => {
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const store = actionServer({}, null, { 'ingest:upsertEntryAthletes': () => Promise.reject(new Error('would drop 9 of 10')) });
+    expect(await failureOf(store.load(URL))).toMatchObject({ status: 409 });
+    expect(logged.mock.calls).toEqual([['scheduleBuilder load (Turkey Cup): would drop 9 of 10']]);
+    expect(store.rows('schedule_builder_loads').map((row) => row.meet)).toEqual(['']);
+  });
+
+  it('says why a listed event a finished meet has the title of cannot be stored', async () => {
+    const { sourceId: _sourceId, ...withoutId } = meetRow;
+    fetchWidgetPageMock.mockResolvedValue({ total: 1, data: [{ ...listedRow, subtitle: 'TBD' }] });
+    const store = actionServer({ meets: [{ ...withoutId, name: 'Turkey Cup', startDate: '2026-08-01', endDate: '2026-08-01', status: 'completed' }] });
+    expect(await failureOf(store.load(URL))).toEqual({ status: 422, error: "Sport80 hasn't set this meet's dates yet" });
+  });
+
+  it('adds no target for a completed meet', async () => {
+    const store = actionServer({ meets: [{ ...meetRow, status: 'completed' }] });
+    await failureOf(store.load(URL));
+    expect(store.rows('entry_targets')).toEqual([]);
+  });
+
+  it('answers a load within the cooldown with the stored name', async () => {
+    const store = actionServer({ meets: [{ ...meetRow, name: 'Stored Cup' }] });
+    await store.load(URL);
+    expect(await store.load(URL)).toMatchObject({ meet: 'Stored Cup', refreshed: false });
+  });
+
+  it('fails with the error of the identity check itself, claiming nothing', async () => {
+    const failed = new Error('auth failed');
+    const ctx = { ...fakeMutationCtx({}).ctx, auth: { getUserIdentity: () => Promise.reject(failed) }, runMutation: jest.fn() };
+    await expect(handlerOf<Args>(load)(ctx, { url: URL })).rejects.toBe(failed);
+    await expect(handlerOf<Args>(search)(ctx, { query: 'Turkey' })).rejects.toBe(failed);
+    expect(ctx.runMutation).not.toHaveBeenCalled();
+  });
+
+  it('logs a failed search as a search', async () => {
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    fetchWidgetPageMock.mockReset().mockRejectedValue(new Error('GET widget failed with 500'));
+    await failureOf(actionServer().search('Turkey'));
+    expect(logged.mock.calls).toEqual([['scheduleBuilder search: GET widget failed with 500']]);
   });
 
   it('answers 502 when Sport80 does not answer, and lets the next try load', async () => {
