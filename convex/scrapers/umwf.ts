@@ -1,11 +1,14 @@
 'use node';
 
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
 import { v } from 'convex/values';
-import { internalAction } from '../_generated/server';
+import { internalAction, type ActionCtx } from '../_generated/server';
 import type { SourceFailure } from '../lib/cronAlerts';
-import { errorMessage } from '../lib/errors';
-import { fetchText } from './lib/http';
+import { fetchText, requested } from './lib/http';
+import type { SyncOptions } from './lib/prune';
 import { syncRecordType, type RecordSyncResult } from './lib/recordSync';
+import { parsing, runScraper, SourceUnreadable } from './lib/sourceError';
 import type { RecordClass, RecordGroup } from './parse/recordClass';
 import { MEN_BASE_URL, MEN_SHEETS, parseUmwfSheet, sheetCsvUrl, WOMEN_BASE_URL, WOMEN_SHEETS } from './parse/umwf';
 
@@ -14,24 +17,32 @@ const BOOKS = [
   { gender: 'Women', baseUrl: WOMEN_BASE_URL, sheets: WOMEN_SHEETS },
 ] as const;
 
+const readTab = Effect.fnUntraced(function* (url: string, ageCategory: string, gender: (typeof BOOKS)[number]['gender']) {
+  const csv = yield* requested(() => fetchText(url));
+  const tab = yield* parsing(() => parseUmwfSheet(csv, ageCategory, gender));
+  if (tab.length === 0) return yield* new SourceUnreadable({ message: 'parsed 0 records (layout changed?)' });
+  return tab;
+});
+
+const syncUmwfRecords = Effect.fnUntraced(function* (ctx: ActionCtx, { dryRun, allowShrink }: SyncOptions) {
+  const records: RecordClass[] = [];
+  const groups: RecordGroup[] = [];
+  const failures: SourceFailure[] = [];
+  for (const { gender, baseUrl, sheets } of BOOKS) {
+    for (const [ageCategory, gid] of sheets) {
+      const tab = yield* Effect.result(readTab(sheetCsvUrl(baseUrl, gid), ageCategory, gender));
+      if (Result.isFailure(tab)) {
+        failures.push({ source: `${gender} ${ageCategory}`, error: tab.failure.message });
+        continue;
+      }
+      records.push(...tab.success);
+      groups.push({ ageCategory, gender });
+    }
+  }
+  return yield* syncRecordType(ctx, { job: 'umwf', recordType: 'UMWF', source: 'the UMWF record sheets', records, failures, groups, onFailure: 'pruneReadGroups', dryRun, allowShrink });
+});
+
 export const run = internalAction({
   args: { dryRun: v.optional(v.boolean()), allowShrink: v.optional(v.boolean()) },
-  handler: async (ctx, { dryRun, allowShrink }): Promise<RecordSyncResult> => {
-    const records: RecordClass[] = [];
-    const groups: RecordGroup[] = [];
-    const failures: SourceFailure[] = [];
-    for (const { gender, baseUrl, sheets } of BOOKS) {
-      for (const [ageCategory, gid] of sheets) {
-        try {
-          const tab = parseUmwfSheet(await fetchText(sheetCsvUrl(baseUrl, gid)), ageCategory, gender);
-          if (tab.length === 0) throw new Error('parsed 0 records (layout changed?)');
-          records.push(...tab);
-          groups.push({ ageCategory, gender });
-        } catch (error) {
-          failures.push({ source: `${gender} ${ageCategory}`, error: errorMessage(error) });
-        }
-      }
-    }
-    return await syncRecordType(ctx, { job: 'umwf', recordType: 'UMWF', source: 'the UMWF record sheets', records, failures, groups, onFailure: 'pruneReadGroups', dryRun, allowShrink });
-  },
+  handler: async (ctx, options): Promise<RecordSyncResult> => await runScraper(syncUmwfRecords(ctx, options)),
 });

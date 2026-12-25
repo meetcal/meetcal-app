@@ -1,8 +1,10 @@
 'use node';
 
+import * as Effect from 'effect/Effect';
 import { v } from 'convex/values';
-import { internalAction } from '../_generated/server';
-import { fetchBytes, fetchJson, fetchText } from './lib/http';
+import { internalAction, type ActionCtx } from '../_generated/server';
+import { fetchBytes, fetchJson, fetchText, requested, type RequestError } from './lib/http';
+import type { SyncOptions } from './lib/prune';
 import { readWorkbook } from './lib/xlsxRead';
 import {
   WCH_RECORDS_MEDIA_API,
@@ -14,38 +16,47 @@ import {
 } from './parse/wchRecords';
 import { WCHM_RECORDS_PAGE, parseWchMastersRecords } from './parse/wchMastersRecords';
 import { WCH_FEDERATION } from '../lib/wch';
-import { errorMessage } from '../lib/errors';
 import { syncRecordType, type RecordSyncResult } from './lib/recordSync';
+import { parsing, runScraper, type SourceUnreadable } from './lib/sourceError';
 
 const SOURCE_TIMEOUT_MS = 60_000;
 
-async function recordsWorkbookUrl(): Promise<string> {
-  return recordsWorkbookLink(await fetchText(WCH_RECORDS_PAGE, SOURCE_TIMEOUT_MS)) ?? newestRecordsWorkbook(await fetchJson(WCH_RECORDS_MEDIA_API, { timeoutMs: SOURCE_TIMEOUT_MS }));
-}
+const recordsWorkbookUrl = Effect.gen(function* () {
+  const page = yield* requested(() => fetchText(WCH_RECORDS_PAGE, SOURCE_TIMEOUT_MS));
+  const linked = yield* parsing(() => recordsWorkbookLink(page));
+  if (linked !== null) return linked;
+  const media = yield* requested(() => fetchJson(WCH_RECORDS_MEDIA_API, { timeoutMs: SOURCE_TIMEOUT_MS }));
+  return yield* parsing(() => newestRecordsWorkbook(media));
+});
 
-async function readSource(source: string, read: () => Promise<ParsedWchRecords>): Promise<ParsedWchRecords> {
-  try {
-    return await read();
-  } catch (error) {
-    return { records: [], failures: [{ source, error: errorMessage(error) }] };
-  }
-}
+const nationalRecords = Effect.gen(function* () {
+  const url = yield* recordsWorkbookUrl;
+  const bytes = yield* requested(() => fetchBytes(url, SOURCE_TIMEOUT_MS));
+  return yield* parsing(() => parseWchNationalRecords(readWorkbook(bytes)));
+});
+
+const mastersRecords = Effect.gen(function* () {
+  const page = yield* requested(() => fetchText(WCHM_RECORDS_PAGE, SOURCE_TIMEOUT_MS));
+  return yield* parsing(() => parseWchMastersRecords(page));
+});
+
+const readSource = (source: string, read: Effect.Effect<ParsedWchRecords, RequestError | SourceUnreadable>): Effect.Effect<ParsedWchRecords> =>
+  read.pipe(Effect.catch((error) => Effect.succeed({ records: [], failures: [{ source, error: error.message }] })));
+
+const syncWchRecords = Effect.fnUntraced(function* (ctx: ActionCtx, { dryRun, allowShrink }: SyncOptions) {
+  const sources = [yield* readSource('national records', nationalRecords), yield* readSource('masters records', mastersRecords)];
+  return yield* syncRecordType(ctx, {
+    job: 'wch-records',
+    recordType: WCH_FEDERATION,
+    source: 'the Canadian records',
+    records: sources.flatMap((source) => source.records),
+    failures: sources.flatMap((source) => source.failures),
+    dryRun,
+    allowShrink,
+  });
+});
 
 export const run = internalAction({
   args: { dryRun: v.optional(v.boolean()), allowShrink: v.optional(v.boolean()) },
-  handler: async (ctx, { dryRun, allowShrink }): Promise<RecordSyncResult> => {
-    const sources = [
-      await readSource('national records', async () => parseWchNationalRecords(readWorkbook(await fetchBytes(await recordsWorkbookUrl(), SOURCE_TIMEOUT_MS)))),
-      await readSource('masters records', async () => parseWchMastersRecords(await fetchText(WCHM_RECORDS_PAGE, SOURCE_TIMEOUT_MS))),
-    ];
-    return await syncRecordType(ctx, {
-      job: 'wch-records',
-      recordType: WCH_FEDERATION,
-      source: 'the Canadian records',
-      records: sources.flatMap((source) => source.records),
-      failures: sources.flatMap((source) => source.failures),
-      dryRun,
-      allowShrink,
-    });
-  },
+  handler: async (ctx, options): Promise<RecordSyncResult> => await runScraper(syncWchRecords(ctx, options)),
 });
