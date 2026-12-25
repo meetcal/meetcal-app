@@ -220,6 +220,25 @@ async function moveToSession2(page: Page, name: string) {
   await expect(sessionCard(page, 2)).toContainText(name);
 }
 
+async function holdPreviews(page: Page) {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await routeQuery(page, "scheduleBuilder:preview", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  return () => release();
+}
+
+async function deleteWithoutBeingAsked(page: Page) {
+  await page.getByRole("link", { name: "Load Another Meet" }).click();
+  await page.getByRole("button", { name: `Delete the saved schedule for ${MEET}` }).click();
+  await expect(page.getByText("No saved schedules yet.")).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+}
+
 const keptWork = (page: Page) => page.evaluate((meet) => localStorage.getItem(`meetcal.scheduleBuilder:${meet}`), MEET);
 
 test("signed out, a meet loads, builds, takes an edit, exports and prints", async ({ page }) => {
@@ -399,14 +418,7 @@ test("the board's menus open, choose and close from the keyboard, and focus foll
 test("the board is inert while the next answer loads", async ({ page }) => {
   await mockBuilder(page);
   await loadAndBuild(page);
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await routeQuery(page, "scheduleBuilder:preview", async (route) => {
-    await held;
-    await route.fallback();
-  });
+  const release = await holdPreviews(page);
   await page.getByRole("button", { name: "Laney Johnson: Move To…" }).click();
   await page.getByRole("group", { name: "Move To…" }).getByRole("button", { name: "Session 2 · Red" }).click();
   await expect(page.getByTestId("schedule-board")).toHaveAttribute("inert", "");
@@ -781,10 +793,7 @@ test("a saved schedule with no newer edits in the browser is deleted at once", a
   await moveToSession2(page, "Laney Johnson");
   await page.getByRole("button", { name: "Save Draft" }).click();
   await expect(page.getByRole("button", { name: "Saved" })).toBeDisabled();
-  await page.getByRole("link", { name: "Load Another Meet" }).click();
-  await page.getByRole("button", { name: `Delete the saved schedule for ${MEET}` }).click();
-  await expect(page.getByText("No saved schedules yet.")).toBeVisible();
-  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await deleteWithoutBeingAsked(page);
   expect(calls.deletes).toHaveLength(1);
   expect(await keptWork(page)).toBeNull();
 });
@@ -888,10 +897,7 @@ test("a schedule published live opens again on what was published, and its older
   await expect(page.getByTestId("schedule-board")).toBeVisible();
   await expect(page.getByText("was made before this meet’s schedule last changed")).toHaveCount(0);
   expect(calls.previews.at(-1)?.args).toMatchObject({ base: "published", edits: [] });
-  await page.getByRole("link", { name: "Load Another Meet" }).click();
-  await page.getByRole("button", { name: `Delete the saved schedule for ${MEET}` }).click();
-  await expect(page.getByText("No saved schedules yet.")).toBeVisible();
-  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await deleteWithoutBeingAsked(page);
   expect(calls.deletes).toHaveLength(1);
 });
 
@@ -934,17 +940,12 @@ test("a Sport80 check that comes too soon is announced while the schedule reload
   await expect(changes).toContainText("1 new lifter isn’t placed");
   const checkedAt = Date.UTC(2026, 10, 12, 17, 30);
   await routeAction(page, "scheduleBuilderLoad:load", (route) => route.fulfill(valueAnswer({ meet: MEET, refreshed: false, checkedAt, nextCheckAt: checkedAt + 10 * 60 * 1000 })));
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await routeQuery(page, "scheduleBuilder:preview", async (route) => {
-    await held;
-    await route.fallback();
-  });
+  const release = await holdPreviews(page);
   await changes.getByRole("button", { name: "Check Sport80 Now" }).click();
+  const announcement = changes.getByText("a few minutes ago. Check again after");
+  await expect(announcement).toHaveRole("status");
+  expect(await announcement.evaluate((element) => element.closest("[inert]") !== null), "the announcement is inert").toBe(false);
   await expect(changes.locator(".builder-change-lists")).toHaveAttribute("inert", "");
-  await expect(changes.getByRole("status")).toContainText("a few minutes ago. Check again after");
   release();
   await expect(changes.locator(".builder-change-lists")).not.toHaveAttribute("inert");
 });
@@ -980,14 +981,7 @@ test("a second press of Add before the preview answers adds the lifter once", as
   const changes = page.getByRole("region", { name: "Sport80 Changes" });
   const add = changes.getByRole("button", { name: "Ella Late: Add to Session 1 · Red" });
   await expect(add).toBeVisible();
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await routeQuery(page, "scheduleBuilder:preview", async (route) => {
-    await held;
-    await route.fallback();
-  });
+  const release = await holdPreviews(page);
   await add.evaluate((button: HTMLElement) => {
     button.click();
     button.click();

@@ -309,7 +309,7 @@ Convex's answer.
   returns focus to its button; after an edit, focus goes to the button in the same place on the
   new board, or to Undo. Each edit is appended to the list sent to `preview` (at most
   `MAX_BUILDER_EDITS`, the server's), and Undo drops the last. While the next answer loads, the
-  previous board stays on screen dimmed and `inert`, and so does the Sport80 Changes section.
+  previous board stays on screen dimmed and `inert`, and the Sport80 Changes lists are `inert` too.
 - Signed out, the options and edits of each meet are kept in `localStorage`
   (`meetcal.scheduleBuilder:<meet>`, every access guarded, so the page works without it). Signed
   in, Save Draft calls `scheduleBuilder:saveDraft`, and the landing page lists
@@ -319,11 +319,13 @@ Convex's answer.
   (`LocalWork` in `models.rs`); no decision reads the computer's clock. A copy kept by an older site
   records neither, and counts as unsaved.
 - Opening a meet starts from the saved draft (`scheduleBuilder:draft`), the browser's copy, or the
-  defaults, unbuilt. `newer_of` chooses: the draft when the copy has no unsaved edits, the copy when
-  they were made on that same draft, and otherwise neither, so the page asks which to keep, with the
-  editor `inert` until the user answers. The same choice is made when the draft arrives after the
-  meet is open, because the user signed in there. Save Draft waits for the draft to be read, and a
-  draft that could not be read shows an error with Try again.
+  defaults, unbuilt. `newer_of` chooses: the copy when only it was made on the meet's current
+  schedule, the draft when the copy has no unsaved edits, the copy when they were made on that same
+  draft, and otherwise neither, so the page asks which to keep, with the editor `inert` until the
+  user answers. The same choice is made when the draft arrives after the meet is open, because the
+  user signed in there. Save Draft waits for the draft to be read, and a draft that could not be read
+  shows an error with Try again. When a retry, the button's or the automatic one on reconnect, then
+  reads a draft that would open over options typed but not built, the draft waits until they are.
 - Export opens a list of CSV, Excel and PDF. CSV and Excel save `scheduleBuilder:exportFile`'s
   answer as a file (an Excel workbook arrives as base64). PDF prints the page: the print styles in
   `styles.css` hide the header, footer, options and every control (`.no-print`) and keep each
@@ -343,7 +345,8 @@ Convex's answer.
   meet with no schedule, when it was built from the entries (it then takes the meet's current
   version); otherwise the page opens on the schedule as it is now (or
   the entries) with a line saying why the saved work was set aside. Any live publish makes the
-  answered `version` the new base and clears the edits.
+  answered `version` the new base, clears the edits and counts as saved: the page then prefers it
+  to the older draft, and Delete does not ask about it.
 - On the published schedule a Sport80 Changes section reads `preview`'s `changes`: when Sport80
   was last checked, Check Sport80 Now (the action `scheduleBuilderLoad:load` on `defaults.sport80Link`,
   then the preview again; inside the load's cooldown it says when Sport80 was checked and when it
@@ -357,8 +360,8 @@ Convex's answer.
   rows in one session) offers no Move To, class chips or Remove, a session whose `lockedPlatforms` Convex answers non-empty no
   Swap With… or Edit Time, and neither is a Move To, Add To or Swap target; a warning from Convex says to use
   Rebuild From Scratch for withdrawn lifters there. While a publish is on its
-  way the board and the Sport80 panel are inert, and Undo and both Rebuild From Scratch buttons are
-  disabled, so no edit or rebuild is made that its answer would discard. Lifters no
+  way the board and the Sport80 lists are inert, and Undo, Check Sport80 Now and both Rebuild From
+  Scratch buttons are disabled, so no edit or rebuild is made that its answer would discard. Lifters no
   longer on Sport80 are marked on the board, each with Remove (`removeAthlete`), and the section
   shows Convex's `withdrawnNote`, which counts only the lifters Remove can take off.
 - A function error's `error` is shown as the sentence the server wrote, and a 401 asks the user to
