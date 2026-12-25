@@ -1,11 +1,3 @@
-pub fn capitalize_first(text: &str) -> String {
-    let mut characters = text.trim().chars();
-    match characters.next() {
-        Some(first) => first.to_uppercase().chain(characters).collect(),
-        None => String::new(),
-    }
-}
-
 pub fn slug(text: &str) -> String {
     text.to_lowercase()
         .split(|character: char| !character.is_alphanumeric())
@@ -17,16 +9,6 @@ pub fn slug(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_the_first_letter_is_capitalized() {
-        assert_eq!(capitalize_first("gold"), "Gold");
-        assert_eq!(capitalize_first("  file too large "), "File too large");
-        assert_eq!(capitalize_first("Already Capital"), "Already Capital");
-        assert_eq!(capitalize_first("éclair"), "Éclair");
-        assert_eq!(capitalize_first(""), "");
-        assert_eq!(capitalize_first("   "), "");
-    }
 
     #[test]
     fn slugs_match_the_app() {

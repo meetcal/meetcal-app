@@ -1,4 +1,4 @@
-use super::format::WeightClass;
+use meetcal_wire::weight_class::{ClassLabel, lightest_first, sort_by_class};
 use std::cmp::Ordering;
 
 pub(crate) fn filter_options<'a>(values: impl Iterator<Item = &'a str>) -> Vec<String> {
@@ -13,39 +13,7 @@ pub(crate) fn filter_options<'a>(values: impl Iterator<Item = &'a str>) -> Vec<S
 }
 
 pub(crate) fn weight_class_options<'a>(values: impl Iterator<Item = &'a str>) -> Vec<String> {
-    let mut options = values
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
-    options.sort_by(|left, right| compare_weight_classes(left, right));
-    options.dedup();
-    options
-}
-
-pub(crate) fn compare_weight_classes(left: &str, right: &str) -> Ordering {
-    let left_key = weight_class_key(left);
-    let right_key = weight_class_key(right);
-
-    match (left_key.0, right_key.0) {
-        (Some(left_weight), Some(right_weight)) => left_weight
-            .cmp(&right_weight)
-            .then_with(|| left_key.1.cmp(&right_key.1))
-            .then_with(|| left.cmp(right)),
-        (Some(_), None) => Ordering::Less,
-        (None, Some(_)) => Ordering::Greater,
-        (None, None) => left.cmp(right),
-    }
-}
-
-fn weight_class_key(value: &str) -> (Option<u32>, bool) {
-    let digits = value
-        .chars()
-        .skip_while(|character| !character.is_ascii_digit())
-        .take_while(char::is_ascii_digit)
-        .collect::<String>();
-
-    (digits.parse().ok(), value.contains('+'))
+    sort_by_class(filter_options(values), String::as_str)
 }
 
 #[derive(Clone, Copy)]
@@ -83,9 +51,9 @@ impl SortKey for String {
     }
 }
 
-impl SortKey for WeightClass {
+impl SortKey for ClassLabel {
     fn order(&self, other: &Self) -> Ordering {
-        compare_weight_classes(self.as_str(), other.as_str())
+        lightest_first(self, other)
     }
 }
 
@@ -146,14 +114,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn weight_classes_sort_by_weight_with_open_classes_last() {
+    fn weight_class_options_sort_by_weight_with_open_and_unread_classes_after() {
         let options = weight_class_options(
-            ["110+kg", "32kg", "110kg", "63+kg", "30kg", "63kg", "32kg"].into_iter(),
+            [
+                "Open", "110+kg", "46kg", "32kg", "110kg", "45.5kg", "N/A", "110+kg", "",
+            ]
+            .into_iter(),
         );
 
         assert_eq!(
             options,
-            ["30kg", "32kg", "63kg", "63+kg", "110kg", "110+kg"]
+            ["32kg", "45.5kg", "46kg", "110kg", "110+kg", "N/A", "Open"]
         );
     }
 
@@ -161,7 +132,7 @@ mod tests {
     struct Lift {
         name: String,
         total: Option<f64>,
-        class: WeightClass,
+        class: ClassLabel,
     }
 
     sort_orders!(LiftSort for Lift {
@@ -180,7 +151,7 @@ mod tests {
         .map(|(name, total, class)| Lift {
             name: name.to_owned(),
             total,
-            class: WeightClass::from(class.to_owned()),
+            class: ClassLabel::from(class),
         });
         lifts.sort_by(|left, right| order.compare(left, right));
         lifts.map(|lift| lift.name).to_vec()
@@ -207,17 +178,8 @@ mod tests {
 #[cfg(test)]
 mod properties {
     use super::*;
-    use crate::fuzz_config::fuzz_config;
+    use meetcal_wire::testing::fuzz_config;
     use proptest::prelude::*;
-
-    fn class() -> impl Strategy<Value = String> {
-        prop_oneof![
-            (1_u32..400, prop::sample::select(vec!["", "+", "kg", "+kg"]))
-                .prop_map(|(weight, suffix)| format!("{weight}{suffix}")),
-            (1_u32..400).prop_map(|weight| format!("+{weight}kg")),
-            ".{0,8}",
-        ]
-    }
 
     fn shuffled<T: Clone + std::fmt::Debug>(
         items: impl Strategy<Value = Vec<T>>,
@@ -239,33 +201,6 @@ mod properties {
                 prop_assert!(options.iter().any(|option| option == value));
             }
             prop_assert_eq!(filter_options(reordered.iter().map(String::as_str)), options);
-        }
-
-        #[test]
-        fn weight_class_options_are_ordered_and_unique_in_any_order(
-            (values, reordered) in shuffled(prop::collection::vec(class(), 0..16)),
-        ) {
-            let options = weight_class_options(values.iter().map(String::as_str));
-            let strictly_ordered = options
-                .windows(2)
-                .all(|pair| compare_weight_classes(&pair[0], &pair[1]) == Ordering::Less);
-            prop_assert!(strictly_ordered, "{options:?}");
-            prop_assert_eq!(weight_class_options(reordered.iter().map(String::as_str)), options);
-        }
-
-        #[test]
-        fn weight_classes_compare_as_a_total_order(left in class(), middle in class(), right in class()) {
-            prop_assert_eq!(compare_weight_classes(&left, &left), Ordering::Equal);
-            prop_assert_eq!(
-                compare_weight_classes(&left, &middle),
-                compare_weight_classes(&middle, &left).reverse()
-            );
-            prop_assert_eq!(compare_weight_classes(&left, &middle) == Ordering::Equal, left == middle);
-            if compare_weight_classes(&left, &middle) != Ordering::Greater
-                && compare_weight_classes(&middle, &right) != Ordering::Greater
-            {
-                prop_assert_ne!(compare_weight_classes(&left, &right), Ordering::Greater);
-            }
         }
 
         #[test]

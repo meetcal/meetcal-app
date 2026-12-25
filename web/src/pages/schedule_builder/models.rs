@@ -77,11 +77,11 @@ pub(crate) fn is_sport80_link(text: &str) -> bool {
 }
 
 pub(crate) fn match_details(found: &MeetMatch) -> String {
-    use crate::shared::format::format_us_date;
+    use crate::shared::format::us_date;
     let dates = match (found.start_date.as_str(), found.end_date.as_str()) {
         ("", _) => String::new(),
-        (start, end) if end.is_empty() || end == start => format_us_date(start),
-        (start, end) => format!("{} – {}", format_us_date(start), format_us_date(end)),
+        (start, end) if end.is_empty() || end == start => us_date(start),
+        (start, end) => format!("{} – {}", us_date(start), us_date(end)),
     };
     [dates, found.place.clone()]
         .into_iter()
@@ -445,14 +445,14 @@ pub(crate) fn is_clock(text: &str) -> bool {
 }
 
 pub(crate) fn checked_options(form: &OptionsForm) -> Result<BuilderOptions, String> {
-    use crate::shared::format::format_us_date;
+    use crate::shared::format::us_date;
     let mut days = Vec::new();
     for day in form.days.iter().filter(|day| day.included) {
         let first_start = day.first_start.trim();
         if !is_clock(first_start) {
             return Err(format!(
                 "Enter a first start time for {}.",
-                format_us_date(&day.date)
+                us_date(&day.date)
             ));
         }
         days.push(BuilderDay {
@@ -483,14 +483,14 @@ pub(crate) fn checked_options(form: &OptionsForm) -> Result<BuilderOptions, Stri
         if start < WEIGH_IN_MINUTES {
             return Err(format!(
                 "The first start on {} leaves no time for its weigh-in {} hours before.",
-                format_us_date(&day.date),
+                us_date(&day.date),
                 WEIGH_IN_MINUTES / 60
             ));
         }
         if start + session_minutes > MINUTES_PER_DAY {
             return Err(format!(
                 "The first session on {} would end after midnight.",
-                format_us_date(&day.date)
+                us_date(&day.date)
             ));
         }
     }
@@ -602,12 +602,12 @@ pub(crate) fn cooldown_note(checked_at: &str, next_check_at: &str) -> String {
 }
 
 pub(crate) fn session_when(session: &BuiltSession) -> String {
-    use crate::shared::format::{format_us_date, format_us_time};
+    use crate::shared::format::{us_date, us_time};
     if session.is_scheduled() {
         format!(
             "{} · {}",
-            format_us_date(&session.date),
-            format_us_time(&session.start_time)
+            us_date(&session.date),
+            us_time(&session.start_time)
         )
     } else {
         "No Time".to_owned()

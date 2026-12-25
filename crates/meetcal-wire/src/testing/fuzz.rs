@@ -5,13 +5,13 @@ use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed};
 use serde_json::Value;
 
-pub(crate) const GATE_SEED: u64 = 20_261_204;
-pub(crate) const GATE_RUNS: u32 = 100;
+pub const GATE_SEED: u64 = 20_261_204;
+pub const GATE_RUNS: u32 = 100;
 const RANDOM_SEED: &str = "random";
 
 static RUN_SEED: OnceLock<u64> = OnceLock::new();
 
-pub(crate) fn fuzz_config() -> Config {
+pub fn fuzz_config() -> Config {
     let seed = *RUN_SEED.get_or_init(|| seed(std::env::var("FC_SEED").ok().as_deref()));
     eprintln!("FC_SEED={seed}");
     Config {
@@ -22,7 +22,7 @@ pub(crate) fn fuzz_config() -> Config {
     }
 }
 
-pub(crate) fn json_value() -> impl Strategy<Value = Value> {
+pub fn json_value() -> impl Strategy<Value = Value> {
     let leaf = prop_oneof![
         Just(Value::Null),
         any::<bool>().prop_map(Value::from),
@@ -42,14 +42,14 @@ pub(crate) fn json_value() -> impl Strategy<Value = Value> {
     })
 }
 
-pub(crate) fn powers_of_two() -> impl Strategy<Value = f64> {
+pub fn powers_of_two() -> impl Strategy<Value = f64> {
     (any::<bool>(), 0_i32..80).prop_map(|(negative, exponent)| {
         let power = 2_f64.powi(exponent);
         if negative { -power } else { power }
     })
 }
 
-pub(crate) fn same_numbers(sent: &Value, read: &Value) -> bool {
+pub fn same_numbers(sent: &Value, read: &Value) -> bool {
     match (sent, read) {
         (Value::Number(sent), Value::Number(read)) => match (sent.as_f64(), read.as_i64()) {
             (Some(float), Some(whole)) if sent.is_f64() => {
@@ -110,7 +110,7 @@ fn random_seed() -> u64 {
 mod tests {
     use super::*;
 
-    const JS_SEED_POLICY: &str = include_str!("../../jest/fast-check-config.js");
+    const JS_SEED_POLICY: &str = include_str!("../../../../jest/fast-check-config.js");
 
     fn js_constant(name: &str) -> u64 {
         let line = JS_SEED_POLICY

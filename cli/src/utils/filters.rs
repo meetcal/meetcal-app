@@ -389,9 +389,9 @@ mod tests {
 #[cfg(test)]
 mod properties {
     use super::*;
-    use crate::fuzz_config::fuzz_config;
     use crate::utils::format::us_date;
     use chrono::Datelike;
+    use meetcal_wire::testing::fuzz_config;
     use proptest::prelude::*;
 
     fn date() -> impl Strategy<Value = NaiveDate> {

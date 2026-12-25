@@ -1,12 +1,12 @@
 use anyhow::Result;
 use clap::Parser;
 
-use crate::types::meets::Meet;
 use crate::utils::cell::Cell;
 use crate::utils::filters::parse_date;
 use crate::utils::format::date_range;
 use crate::utils::names::{completed_meets, completed_meets_since, upcoming_meets};
 use crate::utils::output::{self, Report, Rows, column, export_only};
+use meetcal_wire::answers::Meet;
 
 #[derive(Parser)]
 #[command(

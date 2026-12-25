@@ -392,7 +392,7 @@ mod tests {
 #[cfg(test)]
 mod properties {
     use super::*;
-    use crate::fuzz_config::fuzz_config;
+    use meetcal_wire::testing::fuzz_config;
     use proptest::prelude::*;
 
     proptest! {

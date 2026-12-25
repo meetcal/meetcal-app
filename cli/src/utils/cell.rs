@@ -1,7 +1,9 @@
+use meetcal_wire::format::recorded;
+use meetcal_wire::weight_class::display_weight_class;
 use serde_json::Value;
 
 use crate::utils::format::{
-    NO_VALUE, display_weight_class, number, percent, points, signed_kg, time_24h, us_date, us_time,
+    NO_VALUE, number, percent, points, signed_kg, time_24h, us_date, us_time,
 };
 
 const LARGEST_WHOLE_NUMBER: f64 = 9e15;
@@ -99,11 +101,7 @@ impl Cell {
     }
 
     pub(crate) fn if_lifted(kilograms: f64, otherwise: &str) -> Self {
-        if kilograms.is_finite() && kilograms > 0.0 {
-            Self::number(kilograms)
-        } else {
-            Self::missing().shown_as(otherwise)
-        }
+        recorded(kilograms).map_or_else(|| Self::missing().shown_as(otherwise), Self::number)
     }
 
     pub(crate) fn weight_class(label: &str) -> Self {

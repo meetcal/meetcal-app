@@ -10,7 +10,7 @@ async fn fetch(base_url: &str) -> anyhow::Result<Value> {
     query_from(
         base_url,
         &Access::anonymous(),
-        queries::CLUB_MEET_STATS,
+        queries::CLUB_MEET_STATS.reading::<Value>(),
         &json!({ "club": "Test Barbell" }),
     )
     .await

@@ -26,6 +26,7 @@
     "node_modules",
     "expo-env.d.ts",
     "web",
-    "cli"
+    "cli",
+    "crates"
   ]
 }

@@ -1,247 +1,26 @@
 use crate::routes::catalog;
 use crate::shared::{
     address::{draft_of, query_param, use_page_address},
-    format::{NO_VALUE, display_weight_class, format_us_date},
+    format::{NO_VALUE, recorded_or_dash, us_date},
     loading::{Load, LoadState, load_error, load_query},
     ui::{
         ChoiceSelect, DataMetric, DataPage, DataStatus, DataTable, EmptyTableRow, FilterSelect,
         LabeledOptions, TableSkeleton,
     },
 };
-use crate::utils::api::{actions, premium_action, queries, sent_or_null};
-use crate::utils::text::{capitalize_first, slug};
+use crate::utils::api::{actions, premium_action, queries};
+use crate::utils::text::slug;
 use leptos::prelude::*;
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Method {
-    PercentA,
-    Qpoints,
-    Qmasters,
-    Sinclair,
-}
-
-impl Method {
-    fn value(self) -> &'static str {
-        match self {
-            Method::PercentA => "percentA",
-            Method::Qpoints => "qpoints",
-            Method::Qmasters => "qmasters",
-            Method::Sinclair => "sinclair",
-        }
-    }
-
-    fn parse(value: &str) -> Option<Self> {
-        [
-            Method::PercentA,
-            Method::Qpoints,
-            Method::Qmasters,
-            Method::Sinclair,
-        ]
-        .into_iter()
-        .find(|method| method.value() == value)
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Method::PercentA => "% of A Standard",
-            Method::Qpoints => "Q-points",
-            Method::Qmasters => "Q-masters",
-            Method::Sinclair => "Sinclair",
-        }
-    }
-
-    fn score(self, value: f64) -> String {
-        match self {
-            Method::PercentA => format!("{value:.1}%"),
-            Method::Qpoints | Method::Qmasters | Method::Sinclair => format!("{value:.2}"),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum EliteList {
-    Overall,
-    Youth,
-    Junior,
-    Senior,
-    Masters,
-}
-
-impl EliteList {
-    const IN_PAGE_ORDER: [Self; 5] = [
-        Self::Overall,
-        Self::Youth,
-        Self::Junior,
-        Self::Senior,
-        Self::Masters,
-    ];
-
-    fn key(self) -> &'static str {
-        match self {
-            Self::Overall => "overall",
-            Self::Youth => "youth",
-            Self::Junior => "junior",
-            Self::Senior => "senior",
-            Self::Masters => "masters",
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Overall => "Overall",
-            Self::Youth => "Youth",
-            Self::Junior => "Junior",
-            Self::Senior => "Senior",
-            Self::Masters => "Masters",
-        }
-    }
-
-    fn default_then_other_methods(self) -> (Method, &'static [Method]) {
-        match self {
-            Self::Overall => (Method::PercentA, &[Method::Sinclair, Method::Qpoints]),
-            Self::Youth => (Method::PercentA, &[Method::Sinclair]),
-            Self::Junior | Self::Senior => (Method::PercentA, &[Method::Qpoints, Method::Sinclair]),
-            Self::Masters => (Method::Qmasters, &[Method::PercentA, Method::Sinclair]),
-        }
-    }
-
-    fn methods_default_first(self) -> impl Iterator<Item = Method> {
-        let (default, others) = self.default_then_other_methods();
-        std::iter::once(default).chain(others.iter().copied())
-    }
-
-    fn default_method(self) -> Method {
-        self.default_then_other_methods().0
-    }
-}
-
-fn choice_label(list: EliteList, method: Method) -> &'static str {
-    match (list, method) {
-        (EliteList::Overall, Method::Qpoints) => "Q-points (Masters: Q-masters)",
-        (EliteList::Masters, Method::PercentA) => "% of Senior A Standard",
-        _ => method.label(),
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Methods {
-    overall: Method,
-    youth: Method,
-    junior: Method,
-    senior: Method,
-    masters: Method,
-}
-
-impl Default for Methods {
-    fn default() -> Self {
-        Self {
-            overall: EliteList::Overall.default_method(),
-            youth: EliteList::Youth.default_method(),
-            junior: EliteList::Junior.default_method(),
-            senior: EliteList::Senior.default_method(),
-            masters: EliteList::Masters.default_method(),
-        }
-    }
-}
-
-impl Methods {
-    fn get(&self, list: EliteList) -> Method {
-        match list {
-            EliteList::Overall => self.overall,
-            EliteList::Youth => self.youth,
-            EliteList::Junior => self.junior,
-            EliteList::Senior => self.senior,
-            EliteList::Masters => self.masters,
-        }
-    }
-
-    fn set(&mut self, list: EliteList, method: Method) {
-        match list {
-            EliteList::Overall => self.overall = method,
-            EliteList::Youth => self.youth = method,
-            EliteList::Junior => self.junior = method,
-            EliteList::Senior => self.senior = method,
-            EliteList::Masters => self.masters = method,
-        }
-    }
-}
+use meetcal_wire::answers::{EliteAnswer, EliteRow, ShownRanking};
+use meetcal_wire::elite::{ByList, EliteList, Method};
+use meetcal_wire::format::capitalized;
+use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 struct EliteQuery {
     wso: String,
     from: String,
     to: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-struct EliteRow {
-    name: String,
-    date: String,
-    meet: String,
-    division: String,
-    group: String,
-    age: i64,
-    body_weight: f64,
-    snatch_best: f64,
-    cj_best: f64,
-    total: f64,
-    score: f64,
-    #[serde(deserialize_with = "sent_or_null")]
-    weight_class: Option<String>,
-    #[serde(deserialize_with = "sent_or_null")]
-    standard_a: Option<f64>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-struct EliteRanking {
-    men: Vec<EliteRow>,
-    women: Vec<EliteRow>,
-}
-
-type RankingsByMethodName = HashMap<String, EliteRanking>;
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-struct EliteRankings {
-    overall: RankingsByMethodName,
-    youth: RankingsByMethodName,
-    junior: RankingsByMethodName,
-    senior: RankingsByMethodName,
-    masters: RankingsByMethodName,
-}
-
-type ShownList<'a> = (EliteList, Method, Option<&'a EliteRanking>);
-
-impl EliteRankings {
-    fn of(&self, list: EliteList) -> &RankingsByMethodName {
-        match list {
-            EliteList::Overall => &self.overall,
-            EliteList::Youth => &self.youth,
-            EliteList::Junior => &self.junior,
-            EliteList::Senior => &self.senior,
-            EliteList::Masters => &self.masters,
-        }
-    }
-
-    fn shown<'a>(&'a self, methods: &Methods) -> Vec<ShownList<'a>> {
-        EliteList::IN_PAGE_ORDER
-            .into_iter()
-            .map(|list| {
-                let method = methods.get(list);
-                (list, method, self.of(list).get(method.value()))
-            })
-            .collect()
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-struct EliteAnswer {
-    wso: String,
-    from: String,
-    to: String,
-    members: i64,
-    rankings: EliteRankings,
 }
 
 fn calendar_year(year: u32) -> (String, String) {
@@ -279,11 +58,11 @@ pub fn WsoElite() -> impl IntoView {
             this_year(),
         )
     });
-    let methods = RwSignal::new(Methods::default());
-    let wsos = load_query::<Vec<String>>(queries::REGISTRATION_WSOS);
+    let methods = RwSignal::new(ByList::each(EliteList::default_method));
+    let wsos = load_query(queries::REGISTRATION_WSOS);
     let answer = Load::new(
         move || request.get(),
-        |request| async move { premium_action::<EliteAnswer, _>(actions::WSO_ELITE, &request).await },
+        |request| async move { premium_action(actions::WSO_ELITE, &request).await },
     );
 
     view! {
@@ -375,21 +154,22 @@ fn EliteForm(
     wsos: Vec<String>,
     shown: Memo<Option<EliteQuery>>,
     submit: Callback<EliteQuery>,
-    methods: RwSignal<Methods>,
+    methods: RwSignal<ByList<Method>>,
 ) -> impl IntoView {
     let fields = draft_of(move || shown.with(|shown| elite_fields(shown.as_ref(), this_year())));
 
-    let pickers = EliteList::IN_PAGE_ORDER
+    let pickers = EliteList::ALL
         .into_iter()
         .map(|list| {
             let options = list
-                .methods_default_first()
-                .map(|method| (method.value().to_owned(), choice_label(list, method).to_owned()))
+                .methods()
+                .iter()
+                .map(|method| (method.value().to_owned(), list.method_label(*method).to_owned()))
                 .collect();
             view! {
                 <ChoiceSelect
                     label=format!("{} Score", list.label())
-                    selected=Signal::derive(move || methods.with(|methods| methods.get(list).value().to_owned()))
+                    selected=Signal::derive(move || methods.with(|methods| methods.of(list).value().to_owned()))
                     on_choose=move |value: String| {
                         if let Some(method) = Method::parse(&value) {
                             methods.update(|methods| methods.set(list, method));
@@ -421,7 +201,7 @@ fn EliteForm(
     }
 }
 
-fn elite_lists(answer: &EliteAnswer, methods: &Methods) -> AnyView {
+fn elite_lists(answer: &EliteAnswer, methods: &ByList<Method>) -> AnyView {
     let shown = answer.rankings.shown(methods);
     let csv = elite_csv(&shown);
     let href = format!(
@@ -437,7 +217,7 @@ fn elite_lists(answer: &EliteAnswer, methods: &Methods) -> AnyView {
     let sections = shown
         .iter()
         .map(|(list, method, ranking)| {
-            let heading = format!("{} — {}", list.label(), choice_label(*list, *method));
+            let heading = format!("{} — {}", list.label(), list.method_label(*method));
             let tables = match ranking {
                 Some(ranking) => view! {
                     <h3 class="elite-gender">"Women"</h3>
@@ -457,7 +237,7 @@ fn elite_lists(answer: &EliteAnswer, methods: &Methods) -> AnyView {
     view! {
         <div class="data-metric-grid">
             <DataMetric label="WSO Athletes" value=answer.members.to_string() />
-            <DataMetric label="Range" value=format!("{} – {}", format_us_date(&answer.from), format_us_date(&answer.to)) />
+            <DataMetric label="Range" value=format!("{} – {}", us_date(&answer.from), us_date(&answer.to)) />
         </div>
         <p><a class="data-retry-button elite-download" href=href download=file>"Download CSV"</a></p>
         {sections}
@@ -471,7 +251,7 @@ const COLUMNS: usize = 10;
 
 fn a_standard_cell(row: &EliteRow) -> String {
     match (&row.weight_class, row.standard_a) {
-        (Some(class), Some(standard)) => format!("{standard} ({})", display_weight_class(class)),
+        (Some(class), Some(standard)) => format!("{standard} ({class})"),
         _ => NO_VALUE.to_owned(),
     }
 }
@@ -486,14 +266,14 @@ fn elite_table(rows: &[EliteRow], method: Method) -> AnyView {
                 <tr>
                     <td>{rank}</td>
                     <td>{row.name.clone()}</td>
-                    <td>{format!("{} ({})", capitalize_first(&row.group), row.age)}</td>
-                    <td>{row.body_weight}</td>
+                    <td>{format!("{} ({})", capitalized(&row.group), row.age)}</td>
+                    <td>{recorded_or_dash(row.body_weight)}</td>
                     <td>{row.snatch_best}</td>
                     <td>{row.cj_best}</td>
                     <td>{row.total}</td>
                     <td><strong>{method.score(row.score)}</strong></td>
                     <td>{standard}</td>
-                    <td>{format!("{} · {}", format_us_date(&row.date), row.meet)}</td>
+                    <td>{format!("{} · {}", us_date(&row.date), row.meet)}</td>
                 </tr>
             }
         })
@@ -527,7 +307,7 @@ fn csv_cell(value: &str) -> String {
     }
 }
 
-fn elite_csv(shown: &[ShownList<'_>]) -> String {
+fn elite_csv(shown: &[ShownRanking<'_>]) -> String {
     let mut lines = vec![
         "list,gender,rank,athlete,group,age,body_weight,snatch,cj,total,method,score,weight_class,standard_a,date,meet"
             .to_owned(),
@@ -551,7 +331,7 @@ fn elite_csv(shown: &[ShownList<'_>]) -> String {
                     row.total.to_string(),
                     method.value().to_owned(),
                     format!("{:.2}", row.score),
-                    row.weight_class.clone().unwrap_or_default(),
+                    row.weight_class.as_deref().unwrap_or_default().to_owned(),
                     row.standard_a
                         .map(|value| value.to_string())
                         .unwrap_or_default(),
@@ -575,6 +355,7 @@ fn elite_csv(shown: &[ShownList<'_>]) -> String {
 mod tests {
     use super::*;
     use crate::utils::sources::server_constant;
+    use meetcal_wire::answers::{EliteRanking, RankingsByMethod};
 
     #[test]
     fn the_age_groups_are_the_servers() {
@@ -590,24 +371,6 @@ mod tests {
             group_help(),
             "Youth 17 and under, Junior 18–20, Senior 21–34, Masters 35 and over, by weightlifting age in the result’s year."
         );
-    }
-    use crate::utils::api::{wire, wire_fixture};
-
-    #[test]
-    fn elite_lists_read_the_servers_answer() {
-        for answer in wire::read_function::<EliteAnswer>(
-            actions::WSO_ELITE.function,
-            wire_fixture!("results.wsoElite"),
-        ) {
-            assert_eq!(answer.members, 2);
-            let women = answer
-                .rankings
-                .overall
-                .values()
-                .map(|ranking| ranking.women.len())
-                .sum::<usize>();
-            assert!(women > 0);
-        }
     }
 
     #[test]
@@ -631,7 +394,7 @@ mod tests {
             cj_best: 110.0,
             total: 200.0,
             score,
-            weight_class: Some("63kg".to_owned()),
+            weight_class: Some("63kg".into()),
             standard_a: Some(200.0),
         }
     }
@@ -640,13 +403,12 @@ mod tests {
         EliteRanking { men: vec![], women }
     }
 
-    fn rankings() -> EliteRankings {
-        let only =
-            |method: Method, women| HashMap::from([(method.value().to_owned(), ranking(women))]);
-        EliteRankings {
-            overall: HashMap::from([
-                ("percentA".to_owned(), ranking(vec![row("Ada", 100.0)])),
-                ("sinclair".to_owned(), ranking(vec![row("Ada", 262.1)])),
+    fn rankings() -> ByList<RankingsByMethod> {
+        let only = |method, women| RankingsByMethod::from_iter([(method, ranking(women))]);
+        ByList {
+            overall: RankingsByMethod::from_iter([
+                (Method::PercentA, ranking(vec![row("Ada", 100.0)])),
+                (Method::Sinclair, ranking(vec![row("Ada", 262.1)])),
             ]),
             youth: only(Method::PercentA, vec![]),
             junior: only(Method::PercentA, vec![]),
@@ -658,7 +420,7 @@ mod tests {
     #[test]
     fn the_a_standard_cell_shows_the_class_as_every_other_table_does() {
         let mut open = row("Clair Callahan", 76.8);
-        open.weight_class = Some("+86kg".to_owned());
+        open.weight_class = Some("+86kg".into());
         open.standard_a = Some(237.0);
         assert_eq!(a_standard_cell(&open), "237 (86+kg)");
         assert_eq!(a_standard_cell(&row("Ada", 100.0)), "200 (63kg)");
@@ -708,8 +470,8 @@ mod tests {
     #[test]
     fn shows_each_list_by_its_picked_method() {
         let rankings = rankings();
-        let mut methods = Methods::default();
-        let women = |list: &ShownList<'_>| list.2.map(|ranking| ranking.women.clone());
+        let mut methods = ByList::each(EliteList::default_method);
+        let women = |list: &ShownRanking<'_>| list.2.map(|ranking| ranking.women.clone());
         assert_eq!(women(&rankings.shown(&methods)[0]).unwrap()[0].score, 100.0);
         methods.set(EliteList::Overall, Method::Sinclair);
         let shown = rankings.shown(&methods);
@@ -722,7 +484,7 @@ mod tests {
     #[test]
     fn a_picked_method_the_answer_lacks_is_missing_not_an_empty_ranking() {
         let rankings = rankings();
-        let mut methods = Methods::default();
+        let mut methods = ByList::each(EliteList::default_method);
         methods.set(EliteList::Overall, Method::Qpoints);
         let shown = rankings.shown(&methods);
         assert_eq!(shown[0].2, None);
@@ -731,23 +493,9 @@ mod tests {
     }
 
     #[test]
-    fn a_method_the_page_does_not_know_does_not_make_the_answer_unreadable() {
-        let empty = serde_json::json!({ "men": [], "women": [] });
-        let lists: EliteRankings = serde_json::from_value(serde_json::json!({
-            "overall": { "percentA": empty, "robi": empty },
-            "youth": { "percentA": empty },
-            "junior": { "percentA": empty },
-            "senior": { "percentA": empty },
-            "masters": { "qmasters": empty }
-        }))
-        .unwrap();
-        assert!(lists.shown(&Methods::default())[0].2.is_some());
-    }
-
-    #[test]
     fn writes_the_shown_lists_to_one_csv_quoting_where_needed() {
         let rankings = rankings();
-        let mut methods = Methods::default();
+        let mut methods = ByList::each(EliteList::default_method);
         methods.set(EliteList::Senior, Method::Sinclair);
         let csv = elite_csv(&rankings.shown(&methods));
         let lines: Vec<&str> = csv.lines().collect();
@@ -762,57 +510,11 @@ mod tests {
     }
 
     #[test]
-    fn shows_scores_and_names_files() {
-        assert_eq!(Method::PercentA.score(98.345), "98.3%");
-        assert_eq!(Method::Sinclair.score(251.236), "251.24");
+    fn a_csv_is_named_after_its_wso() {
         assert_eq!(
             file_slug("California North Central"),
             "california-north-central"
         );
         assert_eq!(file_slug("  "), "wso");
-        assert_eq!(
-            choice_label(EliteList::Overall, Method::Qpoints),
-            "Q-points (Masters: Q-masters)"
-        );
-        assert_eq!(
-            choice_label(EliteList::Masters, Method::PercentA),
-            "% of Senior A Standard"
-        );
-        assert_eq!(Method::parse("qmasters"), Some(Method::Qmasters));
-        assert_eq!(Method::parse("nope"), None);
-    }
-
-    #[test]
-    fn each_lists_methods_default_first_are_the_servers() {
-        let server = include_str!("../../../../convex/lib/elite.ts");
-        let choices = server
-            .split_once("export const ELITE_METHOD_CHOICES")
-            .and_then(|(_, rest)| rest.split_once("};"))
-            .map(|(choices, _)| choices)
-            .expect("convex/lib/elite.ts declares ELITE_METHOD_CHOICES");
-        for list in EliteList::IN_PAGE_ORDER {
-            let line = choices
-                .lines()
-                .find(|line| line.trim_start().starts_with(&format!("{}:", list.key())))
-                .unwrap_or_else(|| panic!("the server has no {} list", list.key()));
-            let server_methods = line.split('\'').skip(1).step_by(2).collect::<Vec<_>>();
-            let page_methods = list
-                .methods_default_first()
-                .map(Method::value)
-                .collect::<Vec<_>>();
-            assert_eq!(page_methods, server_methods, "{}", list.key());
-        }
-    }
-
-    #[test]
-    fn defaults_match_the_servers() {
-        let defaults = Methods::default();
-        for list in EliteList::IN_PAGE_ORDER {
-            assert_eq!(
-                Some(defaults.get(list)),
-                list.methods_default_first().next()
-            );
-        }
-        assert_eq!(defaults.masters, Method::Qmasters);
     }
 }

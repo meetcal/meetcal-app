@@ -3,26 +3,14 @@ use crate::shared::{
     address::use_page_address,
     filter_row::Filter,
     filters::sort_orders,
-    format::WeightClass,
-    loading::{Load, load_query, table_response},
-    models::RecordLifts,
-    narrowed::{Category, Narrowing, narrowed_choices, narrowing_row},
+    loading::{Load, table_response},
+    narrowed::{Narrowing, load_categories, narrowed_choices, narrowing_row},
     reference_table::ReferenceTable,
     ui::{DataPage, RecordLiftCells},
 };
 use crate::utils::api::{queries, query_with};
 use leptos::prelude::*;
-use serde::Deserialize;
-
-#[derive(Clone, Debug, Deserialize)]
-struct Record {
-    age_category: String,
-    gender: String,
-    weight_class: WeightClass,
-    record_type: String,
-    #[serde(flatten)]
-    lifts: RecordLifts,
-}
+use meetcal_wire::answers::Record;
 
 const FILTERS: &[Filter<Record>] = &[Filter::weight_class(|row| &row.weight_class)];
 
@@ -68,13 +56,11 @@ fn record_row(record: &Record) -> AnyView {
 #[component]
 pub fn Records() -> impl IntoView {
     let page = use_page_address(catalog::RECORDS);
-    let categories = load_query::<Vec<Category>>(queries::RECORD_CATEGORIES);
+    let categories = load_categories(queries::RECORD_CATEGORIES);
     let chosen = narrowed_choices(NARROWING, categories);
     let records = Load::new(
         move || Some(chosen.get()),
-        |chosen| async move {
-            query_with::<Vec<Record>, _>(queries::RECORDS, &NARROWING.arguments(&chosen)).await
-        },
+        |chosen| async move { query_with(queries::RECORDS, &NARROWING.arguments(&chosen)).await },
     );
 
     view! {
@@ -87,31 +73,5 @@ pub fn Records() -> impl IntoView {
                 .into_any()
             })}
         </DataPage>
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::utils::api::{queries, wire, wire_fixture};
-
-    #[test]
-    fn records_read_the_servers_answer() {
-        let answers: Vec<Vec<Record>> =
-            wire::read(queries::RECORDS, wire_fixture!("reference.records"));
-        let holders: Vec<_> = answers
-            .iter()
-            .flatten()
-            .map(|record| (record.lifts.snatch_by.is_some(), record.lifts.total_record))
-            .collect();
-        assert_eq!(
-            holders,
-            [
-                (true, Some(250.0)),
-                (false, Some(260.0)),
-                (false, Some(353.0)),
-                (false, Some(366.0))
-            ]
-        );
     }
 }

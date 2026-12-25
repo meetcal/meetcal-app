@@ -2,17 +2,17 @@ use anyhow::{Result, bail};
 use chrono::Utc;
 use clap::Parser;
 
-use crate::types::lifting_results::LiftingResults;
 use crate::utils::athletes::{LifterPick, history};
 use crate::utils::bests::{YEAR_BESTS_YEARS, cutoff_date};
 use crate::utils::cell::Cell;
-use crate::utils::folding::fold;
 use crate::utils::format::number;
 use crate::utils::meet_names::result_year;
 use crate::utils::output::{self, Report, Rows, column, export_only};
 use crate::utils::stats::{
     Lift, SINCLAIR_LABEL, chronological, row_qpoints, row_sinclair, valid_lift, valid_total,
 };
+use meetcal_wire::answers::LiftingResult;
+use meetcal_wire::names::fold;
 
 #[derive(Parser)]
 #[command(
@@ -62,13 +62,13 @@ pub async fn run(args: H2hArgs) -> Result<()> {
 
 #[derive(Debug)]
 pub(crate) struct Meeting<'a> {
-    pub(crate) first: &'a LiftingResults,
-    pub(crate) second: &'a LiftingResults,
+    pub(crate) first: &'a LiftingResult,
+    pub(crate) second: &'a LiftingResult,
 }
 
 pub(crate) fn meetings<'a>(
-    first: &'a [LiftingResults],
-    second: &'a [LiftingResults],
+    first: &'a [LiftingResult],
+    second: &'a [LiftingResult],
 ) -> Vec<Meeting<'a>> {
     let second = best_per_meet(second);
     best_per_meet(first)
@@ -85,12 +85,12 @@ pub(crate) fn meetings<'a>(
         .collect()
 }
 
-fn meet_key(row: &LiftingResults) -> (String, String) {
+fn meet_key(row: &LiftingResult) -> (String, String) {
     (fold(&row.meet), result_year(row))
 }
 
-fn best_per_meet(rows: &[LiftingResults]) -> Vec<&LiftingResults> {
-    let mut best: Vec<&LiftingResults> = Vec::new();
+fn best_per_meet(rows: &[LiftingResult]) -> Vec<&LiftingResult> {
+    let mut best: Vec<&LiftingResult> = Vec::new();
     for row in chronological(rows) {
         match best.iter_mut().find(|kept| meet_key(kept) == meet_key(row)) {
             Some(kept) if row.total > kept.total => *kept = row,
@@ -101,9 +101,9 @@ fn best_per_meet(rows: &[LiftingResults]) -> Vec<&LiftingResults> {
     best
 }
 
-pub(crate) fn report(first: &[LiftingResults], second: &[LiftingResults], cutoff: &str) -> Report {
+pub(crate) fn report(first: &[LiftingResult], second: &[LiftingResult], cutoff: &str) -> Report {
     let name_of =
-        |rows: &[LiftingResults]| rows.first().map(|row| row.name.clone()).unwrap_or_default();
+        |rows: &[LiftingResult]| rows.first().map(|row| row.name.clone()).unwrap_or_default();
     let first_name = name_of(first);
     let second_name = name_of(second);
     let meetings = meetings(first, second);
@@ -125,7 +125,7 @@ pub(crate) fn report(first: &[LiftingResults], second: &[LiftingResults], cutoff
             }
             _ => "Tie".into(),
         };
-        let total_in = |lift: &LiftingResults| {
+        let total_in = |lift: &LiftingResult| {
             Cell::number(lift.total).shown_as(format!("{} ({})", number(lift.total), lift.age))
         };
         compared.push([
@@ -163,7 +163,7 @@ pub(crate) fn report(first: &[LiftingResults], second: &[LiftingResults], cutoff
         (&second_name, second, second_wins),
     ] {
         let max =
-            |f: fn(&LiftingResults) -> Option<f64>| rows.iter().filter_map(f).fold(0.0, f64::max);
+            |f: fn(&LiftingResult) -> Option<f64>| rows.iter().filter_map(f).fold(0.0, f64::max);
         let best_sinclair = rows
             .iter()
             .filter_map(row_sinclair)

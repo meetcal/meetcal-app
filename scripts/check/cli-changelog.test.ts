@@ -8,7 +8,7 @@ import {
   waivesChangelog,
 } from './cli-changelog';
 
-const TEST_ONLY = new Set(['cli/src/fuzz_config.rs']);
+const TEST_ONLY = new Set(['cli/src/commands/export_keys.rs']);
 
 const RELEASED = ['# Changelog', '', '## 4.0.1', '', '### Fixed', '', '- Club reports count each lifter once.', ''].join('\n');
 
@@ -31,8 +31,10 @@ const branch = (overrides: Partial<Parameters<typeof branchChangelogVerdict>[0]>
 describe('testOnlyModulePaths', () => {
   it('finds the files of modules declared under #[cfg(test)], wherever they are declared', () => {
     const sources = [
-      { path: 'cli/src/lib.rs', text: '#[cfg(test)]\nmod fuzz_config;\npub mod commands;\n' },
-      { path: 'cli/src/fuzz_config.rs', text: '' },
+      { path: 'crates/meetcal-wire/src/lib.rs', text: 'pub mod names;\n#[cfg(any(test, feature = "testing"))]\n#[allow(clippy::panic, reason = "tests")]\npub mod testing;\n' },
+      { path: 'crates/meetcal-wire/src/names.rs', text: '' },
+      { path: 'crates/meetcal-wire/src/testing/mod.rs', text: 'mod fixture;\n' },
+      { path: 'crates/meetcal-wire/src/testing/fixture.rs', text: '' },
       { path: 'cli/src/commands/mod.rs', text: 'pub mod meet;\n#[cfg(test)]\nmod export_keys;\n' },
       { path: 'cli/src/commands/export_keys.rs', text: '' },
       { path: 'cli/src/commands/meet.rs', text: '' },
@@ -41,20 +43,22 @@ describe('testOnlyModulePaths', () => {
     ];
     expect([...testOnlyModulePaths(sources)].sort()).toEqual([
       'cli/src/commands/export_keys.rs',
-      'cli/src/fuzz_config.rs',
       'cli/src/utils/backend/wire_fixtures.rs',
+      'crates/meetcal-wire/src/testing/fixture.rs',
+      'crates/meetcal-wire/src/testing/mod.rs',
     ]);
   });
 });
 
 describe('isUserFacingCliSource', () => {
-  it('counts the CLI crate sources and leaves out its tests, docs and test-only modules', () => {
+  it('counts the sources the CLI is built from and leaves out tests, docs and test-only modules', () => {
     expect(isUserFacingCliSource('cli/src/commands/meet.rs', TEST_ONLY)).toBe(true);
     expect(isUserFacingCliSource('cli/src/main.rs', TEST_ONLY)).toBe(true);
+    expect(isUserFacingCliSource('crates/meetcal-wire/src/format.rs', TEST_ONLY)).toBe(true);
     expect(isUserFacingCliSource('cli/tests/parser.rs', TEST_ONLY)).toBe(false);
     expect(isUserFacingCliSource('cli/CHANGELOG.md', TEST_ONLY)).toBe(false);
     expect(isUserFacingCliSource('cli/docs/releasing.md', TEST_ONLY)).toBe(false);
-    expect(isUserFacingCliSource('cli/src/fuzz_config.rs', TEST_ONLY)).toBe(false);
+    expect(isUserFacingCliSource('cli/src/commands/export_keys.rs', TEST_ONLY)).toBe(false);
     expect(isUserFacingCliSource('web/src/main.rs', TEST_ONLY)).toBe(false);
   });
 });

@@ -2,12 +2,12 @@ use anyhow::Result;
 use clap::Parser;
 use serde_json::json;
 
-use crate::types::meets::Meet;
 use crate::utils::backend::{FunctionError, queries, query};
 use crate::utils::cell::Cell;
 use crate::utils::format::date_range;
 use crate::utils::names::{NameKind, not_found};
 use crate::utils::output::{self, Report, Rows, column, export_only};
+use meetcal_wire::answers::Meet;
 
 #[derive(Parser)]
 #[command(

@@ -1,16 +1,13 @@
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Result, anyhow};
 use serde::Serialize;
 use serde_json::json;
 
-use crate::types::lifting_results::{
-    AthleteAnswer, LifterCard, LifterChoice, LiftingResults, PrMarks,
-};
-use crate::types::wrapped::SearchResponse;
 use crate::utils::backend::{CONCURRENT_READS, FunctionError, in_order, queries, query};
 use crate::utils::federations::HIDDEN_FEDERATIONS;
-use crate::utils::folding::fold;
 use crate::utils::format::us_date;
 use crate::utils::names::{MAX_SUGGESTIONS, closest};
+use meetcal_wire::answers::{AthleteAnswer, LifterCard, LifterChoice, LiftingResult, PrMarks};
+use meetcal_wire::names::fold;
 
 const UNKNOWN_LIFTER_STATUS: u16 = 404;
 
@@ -39,7 +36,7 @@ struct AthleteArgs<'a> {
 #[derive(Debug)]
 pub(crate) struct AthleteHistory {
     pub(crate) lifter: Option<LifterCard>,
-    pub(crate) rows: Vec<LiftingResults>,
+    pub(crate) rows: Vec<LiftingResult>,
     pub(crate) prs: PrMarks,
 }
 
@@ -50,7 +47,7 @@ pub(crate) async fn history(name: &str, pick: &LifterPick) -> Result<AthleteHist
         lifter: pick.lifter.as_deref(),
         other: pick.other,
     };
-    let answer = match query::<AthleteAnswer, _>(queries::ATHLETE, &args).await {
+    let answer = match query(queries::ATHLETE, &args).await {
         Ok(answer) => answer,
         Err(error) if FunctionError::status_of(&error) == Some(UNKNOWN_LIFTER_STATUS) => {
             return Err(nobody_picked(name, pick).unwrap_or(error));
@@ -88,26 +85,21 @@ pub(crate) fn athlete_history(answer: AthleteAnswer) -> Result<Option<AthleteHis
             lifters,
             other_results,
         } => Err(anyhow!(shared_name(&name, &lifters, other_results))),
-        AthleteAnswer::Results { lifter, json, prs } => {
-            let rows: Vec<LiftingResults> =
-                serde_json::from_str(&json).context("reading an athlete's results")?;
-            if rows.is_empty() {
-                return Ok(None);
-            }
-            Ok(Some(AthleteHistory { lifter, rows, prs }))
+        AthleteAnswer::Results { lifter, rows, prs } => {
+            Ok((!rows.is_empty()).then_some(AthleteHistory { lifter, rows, prs }))
         }
     }
 }
 
-fn results_count(count: f64) -> String {
-    if count == 1.0 {
+fn results_count(count: usize) -> String {
+    if count == 1 {
         "1 result".to_owned()
     } else {
         format!("{count} results")
     }
 }
 
-pub(crate) fn shared_name(name: &str, lifters: &[LifterChoice], other_results: f64) -> String {
+pub(crate) fn shared_name(name: &str, lifters: &[LifterChoice], other_results: usize) -> String {
     let mut lines = vec![format!(
         "\"{name}\" could be more than one lifter. Run again with one of:"
     )];
@@ -127,7 +119,7 @@ pub(crate) fn shared_name(name: &str, lifters: &[LifterChoice], other_results: f
             about.join(", ")
         ));
     }
-    if other_results > 0.0 {
+    if other_results > 0 {
         lines.push(format!(
             "  --other  {} no one lifter holds",
             results_count(other_results)
@@ -166,7 +158,7 @@ pub(crate) fn search_pieces(name: &str) -> Vec<String> {
 
 async fn athlete_candidates(name: &str) -> Vec<String> {
     let searches = search_pieces(name).into_iter().map(|piece| async move {
-        Ok(query::<SearchResponse, _>(
+        Ok(query(
             queries::SEARCH,
             &json!({ "query": piece, "includeFederations": HIDDEN_FEDERATIONS }),
         )
@@ -191,9 +183,8 @@ async fn athlete_candidates(name: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::lifting_results::{LifterCard, LifterChoice, PrMarks};
 
-    fn choice(id: &str, label: &str, results: f64, latest_date: &str) -> LifterChoice {
+    fn choice(id: &str, label: &str, results: usize, latest_date: &str) -> LifterChoice {
         LifterChoice {
             lifter: LifterCard {
                 id: id.into(),
@@ -209,17 +200,17 @@ mod tests {
         AthleteAnswer::Choose {
             name: "Taylor Johnson".into(),
             lifters: vec![
-                choice("24655", "Age 18 · Barbell Club", 2.0, "2025-06-01"),
-                choice("20730", "", 1.0, ""),
+                choice("24655", "Age 18 · Barbell Club", 2, "2025-06-01"),
+                choice("20730", "", 1, ""),
             ],
-            other_results: 3.0,
+            other_results: 3,
         }
     }
 
     fn empty() -> AthleteAnswer {
         AthleteAnswer::Results {
             lifter: None,
-            json: "[]".into(),
+            rows: Vec::new(),
             prs: PrMarks::default(),
         }
     }
