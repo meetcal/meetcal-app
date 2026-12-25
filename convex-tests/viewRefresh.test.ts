@@ -1,6 +1,8 @@
 import { getFunctionName } from 'convex/server';
 import * as meetNames from '../convex/meetNames';
 import * as views from '../convex/views';
+import { rebuildMeet } from '../convex/views/rebuild';
+import { upsertLiftingResults } from '../convex/ingest';
 import { LEGACY_SEARCH_SHARD_SIZES_VIEWS, MEET_INDEX_VIEW, meetKey, natKey, RESULT_NAMES_VIEW, SEARCH_SHARD_SIZES_VIEW, searchShardKey } from '../convex/lib/viewKeys';
 import { search } from '../convex/results';
 import { live } from '../convex/parity';
@@ -8,6 +10,7 @@ import { jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeVi
 import { fakeDb, handlerOf } from './fakeDb';
 import { itemAt } from '../convex/lib/json';
 import { normalizeName } from '../convex/lib/names';
+import { entrant } from './support/timelineWorld';
 
 const STAMP = [{ table: 'lifting_results', version: 1 }];
 type Stub = (args: Record<string, unknown>) => unknown;
@@ -196,6 +199,62 @@ describe('targeted refresh', () => {
     expect(h.called('statsBuildPlan').map((a) => a.meet)).toEqual(['June Open']);
     expect(h.called('buildMeetTimelines').some((a) => a.meet === 'Bo Only')).toBe(false);
     expect(h.hints()).toEqual([]);
+  });
+
+  it('rebuilds the timelines of only the changed athletes each meet lists, and a hinted meet’s from its whole roster', async () => {
+    const h = harness(
+      {
+        meets: [{ name: 'Hinted Open' }],
+        view_hints: [hint('meet', 'Hinted Open'), hint('athlete', 'ada', '2026-05-01'), hint('athlete', 'bo', '2026-05-02'), hint('athlete', 'not entered')],
+      },
+      builders(),
+    );
+    await seedMeets(h, { 'April Open': { keys: ['ada', 'bo', 'cy'] }, 'Bo Only': { keys: ['bo', 'cy'] }, 'Cy Only': { keys: ['cy'] }, 'Hinted Open': { keys: ['ada', 'cy'] } });
+    await refresh(h);
+    expect(h.called('buildMeetTimelines')).toEqual([{ meet: 'Hinted Open' }, { meet: 'April Open', changed: ['ada', 'bo'] }, { meet: 'Bo Only', changed: ['bo'] }]);
+    expect(h.hints()).toEqual([]);
+  });
+
+  it('keeps an athlete’s hint a result renewed while the timelines were being built, and the next refresh adds that result', async () => {
+    const live: Record<string, Stub> = {};
+    const h = harness({ athletes: ['Ada', 'Bo'].map((name) => entrant(name, 'June Open')) }, live);
+    const add = (name: string, date: string, total: number) => handlerOf(upsertLiftingResults)(h.ctx, { rows: [{ eventId: date, meet: `Meet of ${date}`, name, date, federation: 'USAW', adaptive: false, total }] });
+    const pointsStored = async () => {
+      const [, ...timelines] = JSON.parse((await readViewJsonAnyAge(h.ctx as never, meetKey('June Open', 'timelines'))) ?? '[]') as [string, [string, number, number, number][]][];
+      return timelines.map(([key, points]) => [key, points.map(([, , , total]) => total)]);
+    };
+    const [first, second, third] = [30, 20, 10].map((days) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10)) as [string, string, string];
+    await writeView(h.ctx as never, MEET_INDEX_VIEW, jsonChunks(['June Open']), []);
+    await rebuildMeet(h.ctx as never, 'June Open');
+    await add('Ada', first, 100);
+    const { buildMeetTimelines: build } = views;
+    live.buildMeetTimelines = async (args) => {
+      const built = await handlerOf(build)(h.ctx, args);
+      if (args.meet === 'June Open' && h.called('buildMeetTimelines').length === 2) {
+        await add('Ada', second, 110);
+        await add('Bo', third, 120);
+      }
+      return built;
+    };
+    await refresh(h);
+    expect(h.called('buildMeetTimelines')).toEqual([{ meet: 'June Open' }, { meet: 'June Open', changed: ['ada'] }]);
+    expect(await pointsStored()).toEqual([['ada', [100]], ['bo', []]]);
+    expect(h.hints()).toEqual(expect.arrayContaining(['athlete:ada', 'athlete:bo']));
+    await refresh(h);
+    expect(h.called('buildMeetTimelines')).toHaveLength(3);
+    expect(await pointsStored()).toEqual([['ada', [100, 110]], ['bo', [120]]]);
+    expect(h.hints()).toEqual([]);
+  });
+
+  it('gives a meet whose roster changed the timelines of its new entrant, though a result of another entrant changed too', async () => {
+    const h = harness({ meets: [{ name: 'June Open' }], athletes: [entrant('Ada', 'June Open')], lifting_results: [] });
+    await writeView(h.ctx as never, MEET_INDEX_VIEW, jsonChunks(['June Open']), []);
+    await rebuildMeet(h.ctx as never, 'June Open');
+    await h.fake.db.insert('athletes', entrant('Bo', 'June Open'));
+    for (const row of [hint('meet', 'June Open'), hint('athlete', 'ada')]) await h.fake.db.insert('view_hints', row);
+    await refresh(h);
+    expect(h.called('buildMeetTimelines')).toEqual([{ meet: 'June Open' }, { meet: 'June Open' }]);
+    expect(JSON.parse((await readViewJsonAnyAge(h.ctx as never, meetKey('June Open', 'timelines'))) ?? '[]')).toEqual([['names', ['Ada', 'Bo']], ['ada', []], ['bo', []]]);
   });
 
   it('keeps the hints of athletes on a roster whose rebuild failed', async () => {

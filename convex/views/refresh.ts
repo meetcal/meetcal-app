@@ -407,7 +407,7 @@ async function refreshTargets(ctx: ActionCtx, hints: readonly Hint[]): Promise<R
         }
         const stats = listing.keys.some((key) => athleteChangeAffects('stats', since.get(key), listing.statsMeta ?? undefined));
         const ok = await build(`${stats ? 'timelines and stats' : 'timelines'} of ${listing.meet}`, async () => {
-          await ctx.runMutation(internal.views.buildMeetTimelines, { meet: listing.meet });
+          await ctx.runMutation(internal.views.buildMeetTimelines, { meet: listing.meet, changed: listing.keys });
           if (stats) await buildStats(ctx, listing.meet);
         });
         if (!ok) listing.keys.forEach((key) => blocked.add(key));

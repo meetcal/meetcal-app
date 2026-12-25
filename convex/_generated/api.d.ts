@@ -32,6 +32,7 @@ import type * as lib_access from "../lib/access.js";
 import type * as lib_attempts from "../lib/attempts.js";
 import type * as lib_base64 from "../lib/base64.js";
 import type * as lib_boundedRead from "../lib/boundedRead.js";
+import type * as lib_changedTimelines from "../lib/changedTimelines.js";
 import type * as lib_clubStats from "../lib/clubStats.js";
 import type * as lib_clubs from "../lib/clubs.js";
 import type * as lib_concurrency from "../lib/concurrency.js";
@@ -263,6 +264,7 @@ declare const fullApi: ApiFromModules<{
   "lib/attempts": typeof lib_attempts;
   "lib/base64": typeof lib_base64;
   "lib/boundedRead": typeof lib_boundedRead;
+  "lib/changedTimelines": typeof lib_changedTimelines;
   "lib/clubStats": typeof lib_clubStats;
   "lib/clubs": typeof lib_clubs;
   "lib/concurrency": typeof lib_concurrency;
