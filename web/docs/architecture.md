@@ -441,7 +441,8 @@ instead; `/submit-meet`, which the header links to, has its own spec.
 
 ## Deploying
 
-Vercel's project `meetcal-web` builds this folder (project root `web/`) with
+Vercel's project `meetcal-web` builds this folder (project root `web/`), with "Include source files
+outside of the Root Directory in the Build Step" on so that it finds `../crates/meetcal-wire/`, with
 `scripts/vercel-build.sh`: it installs Rust, downloads Trunk's prebuilt Linux binary from its GitHub
 release and stops the build unless the archive has the SHA-256 the script pins, writes
 `public/posthog-env.js` from `POSTHOG_API_KEY`, and runs `trunk build --release --locked` into
