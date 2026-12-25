@@ -69,22 +69,22 @@ async function shownText(Screen: React.ComponentType): Promise<string> {
   return text;
 }
 
-describe.each<[string, React.ComponentType]>([
-  ["club list", ClubsListScreen],
-  ["meet list", ClubMeetsListScreen],
-  ["meet recap", ClubMeetResultsScreen],
-  ["adaptive records table", AdaptiveRecordsScreen],
-  ["records table", RecordsScreen],
-  ["WSO records table", WSORecordsScreen],
-  ["rankings table", IntlRankingsScreen],
-  ["rankings table", NationalRankingsScreen],
-  ["standards table", StandardsScreen],
-  ["qualifying totals table", QualifyingTotalsScreen],
-])("the %s when its load failed", (subject, Screen) => {
+describe.each<[string, string, React.ComponentType]>([
+  ["Club List", "club list", ClubsListScreen],
+  ["Meet List", "meet list", ClubMeetsListScreen],
+  ["Meet Recap", "meet recap", ClubMeetResultsScreen],
+  ["Adaptive Records Table", "adaptive records table", AdaptiveRecordsScreen],
+  ["Records Table", "records table", RecordsScreen],
+  ["WSO Records Table", "WSO records table", WSORecordsScreen],
+  ["Rankings Table", "rankings table", IntlRankingsScreen],
+  ["Rankings Table", "rankings table", NationalRankingsScreen],
+  ["Standards Table", "standards table", StandardsScreen],
+  ["Qualifying Totals Table", "qualifying totals table", QualifyingTotalsScreen],
+])("the %s when its load failed", (name, inSentence, Screen) => {
   it("says so in plain words, never the error's own text", async () => {
     mockIsOffline = false;
     const text = await shownText(Screen);
-    expect(text).toContain(`Couldn't load the ${subject}`);
+    expect(text).toContain(`Couldn't Load the ${name}`);
     expect(text).not.toContain(RAW_ERROR);
   });
 
@@ -101,8 +101,8 @@ describe.each<[string, React.ComponentType]>([
   it("names being offline as the reason when it is", async () => {
     mockIsOffline = true;
     const text = await shownText(Screen);
-    expect(text).toContain("You're offline");
-    expect(text).toContain(`The ${subject} isn't saved on this device yet.`);
+    expect(text).toContain("You're Offline");
+    expect(text).toContain(`The ${inSentence} isn't saved on this device yet.`);
     expect(text).not.toContain(RAW_ERROR);
   });
 });

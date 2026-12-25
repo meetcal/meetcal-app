@@ -203,7 +203,7 @@ function WSORecordsScreenContent() {
         rowKeyPrefix={`${filters.wso}-${filters.ageGroup}-${filters.gender}`}
         weightClassUnit="kg"
         loading={filters.wso ? isRecordsLoading : isWSOLoading || remembered === null}
-        subject="WSO records table"
+        subject="WSO Records Table"
         error={filters.wso ? recordsError : wsoListError}
         onRetry={filters.wso ? retryRecords : retryWsoList}
         emptyMessage={`No ${filters.wso} records available for ${filters.gender} in the ${formatAgeGroupLabel(filters.ageGroup)} age group.`}

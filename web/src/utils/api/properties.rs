@@ -1,11 +1,12 @@
 use super::*;
 use crate::fuzz_config::{fuzz_config, json_value, powers_of_two, same_numbers};
+use crate::utils::text::capitalize_first;
 use proptest::prelude::*;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::rc::Rc;
 
-const READ: Query = Query::value("properties:read");
-const READ_TEXT: Query = Query::tagged("properties:readText");
+const READ: Query = queries::ATHLETE;
+const READ_TEXT: Query = queries::RECORDS;
 
 fn answer(value: Value) -> QueryResponse {
     serde_json::from_str(&value.to_string()).unwrap()
@@ -53,7 +54,7 @@ proptest! {
         }
         let success = answer(json!({ "status": "success", "value": value }));
         prop_assert!(function_error_status(&success).is_none());
-        prop_assert_eq!(answer_json(success).unwrap(), sent);
+        prop_assert_eq!(answered::<Value>("test:value", success).unwrap().unwrap(), whole_numbers_as_integers(sent));
     }
 
     #[test]
@@ -69,9 +70,12 @@ proptest! {
         let status = status_in(&data);
         prop_assert_eq!(function_error_status(&failed), status);
         prop_assert_eq!(is_pass_refused(&failed), matches!(status, Some(401 | 403)));
-        let reason = data.get("error").and_then(Value::as_str).unwrap_or(&message).to_owned();
+        let reason = data
+            .get("error")
+            .and_then(Value::as_str)
+            .map_or_else(|| format!("MeetCal could not answer: {message}"), str::to_owned);
         let error = answer_value(failed).unwrap_err().to_string();
-        prop_assert!(error.ends_with(&reason), "{error}");
+        prop_assert_eq!(error, capitalize_first(&reason));
     }
 
     #[test]

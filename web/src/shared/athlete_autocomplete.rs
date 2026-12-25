@@ -38,10 +38,14 @@ impl RequestSequence {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "suggestions are searched as the user types, and only the latest search is shown"
+)]
 #[component]
 pub(crate) fn AthleteAutocomplete(
-    value: ReadSignal<String>,
-    set_value: WriteSignal<String>,
+    #[prop(into)] value: Signal<String>,
+    #[prop(into)] on_change: Callback<String>,
     input_id: &'static str,
     #[prop(default = "")] wrapper_class: &'static str,
 ) -> impl IntoView {
@@ -126,11 +130,11 @@ pub(crate) fn AthleteAutocomplete(
             }
             on_input=move |next: String| {
                 schedule_search(&next);
-                set_value.set(next);
+                on_change.run(next);
             }
             on_select=move |name: String| {
                 schedule_search("");
-                set_value.set(name);
+                on_change.run(name);
             }
             on_dismiss=move |()| stop_search()
         />

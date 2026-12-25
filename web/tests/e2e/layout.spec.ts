@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { errorAnswer, mockSubscribedUser, routeQuery, textAnswer } from "./support/api";
+import { errorAnswer, mockSubscribedUser, routeQuery } from "./support/api";
 import { publicRoutes } from "./support/routes";
 import { openApp } from "./support/app";
 
@@ -46,7 +46,7 @@ test("mobile navigation opens and supports internal navigation", async ({ page, 
   await expect(page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Terms" })).toHaveCount(0);
   await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Features" }).click();
   await expect(page).toHaveURL(/\/features$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Everything you need before the bar is loaded" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Everything You Need Before the Bar Is Loaded" })).toBeVisible();
   await expect(page.locator("details.mobile-nav")).not.toHaveAttribute("open", "");
 });
 
@@ -85,7 +85,7 @@ test("mobile subscription actions are full-width touch targets", async ({ page, 
 test("authenticated mobile headers fit at narrow widths", async ({ page, isMobile }) => {
   test.skip(!isMobile, "Mobile-only authenticated layout assertion");
   await mockSubscribedUser(page);
-  await routeQuery(page, "reference:qualifyingTotals", async (route) => route.fulfill(textAnswer([])));
+  await routeQuery(page, "reference:qualifyingTotals", () => []);
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto("/qualifying-totals");
   await expect(page.getByRole("heading", { name: "Qualifying Totals" })).toBeVisible();
@@ -106,9 +106,9 @@ test("mobile layouts tolerate landscape and enlarged text", async ({ page, isMob
 test("competition loading and error states stay contained", async ({ page, isMobile }) => {
   test.skip(!isMobile, "Mobile-only data-state layout assertion");
   await mockSubscribedUser(page);
-  await routeQuery(page, "reference:qualifyingTotals", async (route) => {
+  await routeQuery(page, "reference:qualifyingTotals", async () => {
     await new Promise((resolve) => setTimeout(resolve, 1_500));
-    await route.fulfill(errorAnswer("unavailable"));
+    return errorAnswer("unavailable");
   });
   await openApp(page, "/qualifying-totals");
   await expect(page.locator(".data-table-skeleton")).toBeVisible();

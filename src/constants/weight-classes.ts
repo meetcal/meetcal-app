@@ -9,7 +9,7 @@ export interface WeightClassEra {
 
 export const WEIGHT_CLASS_ERAS: readonly WeightClassEra[] = [
   {
-    label: "Current classes",
+    label: "Current Classes",
     classes: {
       senior: {
         Men: ["60", "65", "70", "75", "85", "95", "110", "110+"],
@@ -30,7 +30,7 @@ export const WEIGHT_CLASS_ERAS: readonly WeightClassEra[] = [
     },
   },
   {
-    label: "2025 classes (before Aug 1, 2026)",
+    label: "2025 Classes (Before Aug 1, 2026)",
     classes: {
       senior: {
         Men: ["60", "65", "71", "79", "88", "94", "110", "110+"],

@@ -1,0 +1,17 @@
+{
+  "function": "scheduleBuilderLoad:load",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "url": "https://usaweightlifting.sport80.com/public/events/15084"
+      },
+      "body": {
+        "meet": "2026 Wire Fixture Builder Open",
+        "refreshed": false,
+        "checkedAt": 1790855940000,
+        "nextCheckAt": 1790856540000
+      }
+    }
+  ]
+}

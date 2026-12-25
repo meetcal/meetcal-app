@@ -224,7 +224,7 @@ describe("OfflineDataScreen", () => {
 
     expect(row(tree, "Meet A").props.subtitle).toBe("Checking…");
     expect(rowPressable(tree, "Meet A").props.disabled).toBe(true);
-    expect(headerItem("Refresh all offline data").disabled).toBe(true);
+    expect(headerItem("Refresh All Offline Data").disabled).toBe(true);
     await pressRow(tree, "Meet A");
     expect(mockPrefetchMeetData).not.toHaveBeenCalled();
 
@@ -232,7 +232,7 @@ describe("OfflineDataScreen", () => {
     await flushEffects();
     expect(row(tree, "Meet A").props.isDownloaded).toBe(true);
     expect(rowPressable(tree, "Meet A").props.disabled).toBe(false);
-    expect(headerItem("Refresh all offline data").disabled).toBe(false);
+    expect(headerItem("Refresh All Offline Data").disabled).toBe(false);
     act(() => tree.unmount());
   });
 
@@ -256,7 +256,7 @@ describe("OfflineDataScreen", () => {
       expect(pressableIn(r).props.disabled).toBe(false);
     }
 
-    act(() => headerItem("Refresh all offline data").onPress());
+    act(() => headerItem("Refresh All Offline Data").onPress());
     await act(async () => {
       void lastAlertButtons().find((b) => b.text === "Refresh All")?.onPress?.();
       await new Promise((r) => setTimeout(r, 0));
@@ -268,8 +268,8 @@ describe("OfflineDataScreen", () => {
       expect(pressable.props.disabled).toBe(true);
       expect(pressable.props.accessibilityState).toEqual({ disabled: true });
     }
-    expect(headerItem("Refresh all offline data").disabled).toBe(true);
-    expect(headerItem("Delete all offline data").disabled).toBe(true);
+    expect(headerItem("Refresh All Offline Data").disabled).toBe(true);
+    expect(headerItem("Delete All Offline Data").disabled).toBe(true);
 
     const alertsBefore = alertSpy.mock.calls.length;
     await pressRow(tree, "Meet B");
@@ -286,7 +286,7 @@ describe("OfflineDataScreen", () => {
     for (const r of rows(tree)) {
       expect(pressableIn(r).props.disabled).toBe(false);
     }
-    expect(headerItem("Refresh all offline data").disabled).toBe(false);
+    expect(headerItem("Refresh All Offline Data").disabled).toBe(false);
     act(() => tree.unmount());
   });
 
@@ -352,7 +352,7 @@ describe("OfflineDataScreen", () => {
     const tree = await mount();
     expect(rows(tree)).toHaveLength(0);
     expect(mockPaywallProps).toEqual([]);
-    expect(JSON.stringify(tree.toJSON())).toContain("Can't confirm your subscription");
+    expect(JSON.stringify(tree.toJSON())).toContain("Can't Confirm Your Subscription");
     act(() => tree.unmount());
   });
 

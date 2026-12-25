@@ -4,8 +4,7 @@
   "answers": [
     {
       "args": {
-        "gender": "Women",
-        "excludeFederation": "BWL"
+        "gender": "Women"
       },
       "body": [
         {

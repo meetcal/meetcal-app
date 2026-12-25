@@ -45,7 +45,7 @@ function renderTable(props: Partial<React.ComponentProps<typeof DataTable<Row>>>
     tree = create(
       <DataTable
         columns={COLUMNS}
-        subject="rankings table"
+        subject="Rankings Table"
         onRetry={jest.fn()}
         data={makeRows(50)}
         renderRow={renderRow}
@@ -92,7 +92,7 @@ describe("DataTable", () => {
     const build = () => (
       <DataTable
         columns={COLUMNS}
-        subject="rankings table"
+        subject="Rankings Table"
         onRetry={jest.fn()}
         data={rows}
         renderRow={renderRow}
@@ -133,7 +133,7 @@ describe("DataTable", () => {
 
     expect(flashListCalls).toHaveLength(0);
     const text = JSON.stringify(tree.toJSON());
-    expect(text).toContain("Couldn't load the rankings table");
+    expect(text).toContain("Couldn't Load the Rankings Table");
     expect(text).not.toContain("TypeError");
   });
 

@@ -24,7 +24,7 @@ const E2E_ROWS: ReadonlyMap<string, readonly unknown[]> = new Map<string, readon
   ['reference:wsoAgeGroups', [SENIOR_MEN.age_category]],
   ['reference:wsoRecords', [{ ...SENIOR_MEN, weight_class: '88', ...LIFT_RECORDS, wso: E2E_WSO }] satisfies ApiWsoRecordRow[]],
   ['reference:adaptiveRecords', [{ weight_class: '88', snatch: 150, cj: 180, total: 330 }] satisfies ApiAdaptiveRecordRow[]],
-  ['reference:nationalRankings', [{ name: 'E2E Lifter', total: 330 }] satisfies ApiNationalRankingRow[]],
+  ['reference:nationalRankings', [{ name: 'E2E Lifter', total: 330, rank: 1 }] satisfies ApiNationalRankingRow[]],
   ['reference:qualifyingTotalCategories', [{ ...SENIOR_MEN, event_name: E2E_EVENT }] satisfies ApiQualifyingTotalCategory[]],
   ['reference:qualifyingTotals', [{ ...SENIOR_MEN_88, event_name: E2E_EVENT, qualifying_total: 300 }] satisfies ApiQualifyingTotalRow[]],
   ['reference:standards', [{ ...SENIOR_MEN_88, standard_a: 340, standard_b: 320 }] satisfies ApiStandardRow[]],

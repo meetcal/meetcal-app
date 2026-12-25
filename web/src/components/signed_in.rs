@@ -16,14 +16,14 @@ pub fn SignedInOnly(
         AuthState::Loading => view! {
             <div class="access-status" role="status" aria-live="polite">
                 <span class="access-spinner" aria-hidden="true"></span>
-                <h1>"Checking your sign-in"</h1>
+                <h1>"Checking Your Sign-In"</h1>
             </div>
         }
         .into_any(),
         AuthState::SignedOut => view! {
             <div class="access-heading">
                 <p class="data-eyebrow">{eyebrow}</p>
-                <h1>"Sign in to continue"</h1>
+                <h1>"Sign In to Continue"</h1>
                 <p>{sign_in_prompt.run()}</p>
             </div>
             <ClerkSignIn />
@@ -31,10 +31,10 @@ pub fn SignedInOnly(
         .into_any(),
         AuthState::ConfigurationError(message) => view! {
             <div class="access-status access-error" role="alert">
-                <h1>"Sign-in isn’t available"</h1>
+                <h1>"Sign-In Isn’t Available"</h1>
                 <p>{message}</p>
                 <button class="access-button" type="button" on:click=move |_| page::reload()>
-                    "Try again"
+                    "Try Again"
                 </button>
             </div>
         }

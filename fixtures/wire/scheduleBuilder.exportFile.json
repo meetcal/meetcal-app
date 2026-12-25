@@ -1,0 +1,80 @@
+{
+  "function": "scheduleBuilder:exportFile",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "meet": "2026 Wire Fixture Builder Open",
+        "options": {
+          "days": [
+            {
+              "date": "2026-11-14",
+              "firstStart": "09:00"
+            },
+            {
+              "date": "2026-11-15",
+              "firstStart": "09:00"
+            }
+          ],
+          "sessionMinutes": 120,
+          "breakMinutes": 0,
+          "maxAthletesPerPlatform": 15,
+          "maxSessionsPerDay": null,
+          "platforms": [
+            "Red",
+            "Blue"
+          ],
+          "grouping": "weightClass",
+          "separateAgeGroups": true,
+          "order": "womenThenMen"
+        },
+        "edits": [],
+        "base": "published",
+        "format": "csv"
+      },
+      "body": {
+        "fileName": "2026-wire-fixture-builder-open-schedule.csv",
+        "contentType": "text/csv; charset=utf-8",
+        "encoding": "utf8",
+        "content": "﻿Session,Platform,Date,Weigh-In,Start Time,Group,Name,Gender,Age,Weight Class,Entry Total,Club,Member ID\r\n1,Red,2026-11-14,7:00 AM,9:00 AM,58,Dee Builder,Female,27,58,145,Wire Fixture Barbell,200004\r\n1,Red,2026-11-14,7:00 AM,9:00 AM,58,Ana Builder,Female,27,58,150,Wire Fixture Barbell,200001\r\n1,Blue,2026-11-14,7:30 AM,9:30 AM,69,Bea Builder,Female,27,69,180,Wire Fixture Barbell,200002\r\n2,Red,2026-11-14,11:00 AM,1:00 PM,79,Cal Builder,Male,27,79,240,Wire Fixture Barbell,200003\r\n2,Red,2026-11-14,11:30 AM,1:30 PM,88,Cal Builder,Male,27,79,240,Wire Fixture Barbell,200003"
+      }
+    },
+    {
+      "args": {
+        "meet": "2026 Wire Fixture Builder Open",
+        "options": {
+          "days": [
+            {
+              "date": "2026-11-14",
+              "firstStart": "09:00"
+            },
+            {
+              "date": "2026-11-15",
+              "firstStart": "09:00"
+            }
+          ],
+          "sessionMinutes": 120,
+          "breakMinutes": 0,
+          "maxAthletesPerPlatform": 15,
+          "maxSessionsPerDay": null,
+          "platforms": [
+            "Red",
+            "Blue"
+          ],
+          "grouping": "weightClass",
+          "separateAgeGroups": true,
+          "order": "womenThenMen"
+        },
+        "edits": [],
+        "base": "published",
+        "format": "xlsx"
+      },
+      "body": {
+        "fileName": "2026-wire-fixture-builder-open-schedule.xlsx",
+        "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "encoding": "base64",
+        "content": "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"
+      }
+    }
+  ]
+}

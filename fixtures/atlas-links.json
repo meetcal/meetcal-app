@@ -2,11 +2,11 @@
   "copy": {
     "coach": {
       "lead": "Coaching athletes at this meet? Program their peak in Atlas.",
-      "action": "Start free"
+      "action": "Start Free"
     },
     "meet": {
       "lead": "Coaching athletes for this meet? Plan their meet prep in Atlas.",
-      "action": "Start free"
+      "action": "Start Free"
     }
   },
   "slugs": [

@@ -1,0 +1,10 @@
+{
+  "function": "connectors:revoke",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {},
+      "body": 1
+    }
+  ]
+}

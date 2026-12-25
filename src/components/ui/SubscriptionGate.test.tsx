@@ -273,7 +273,7 @@ describe("SubscriptionGate", () => {
       const renderer = await mountGate();
 
       expect(mockGetCustomerInfo).not.toHaveBeenCalled();
-      expect(texts(renderer)).toContain("Can't confirm your subscription");
+      expect(texts(renderer)).toContain("Can't Confirm Your Subscription");
       expect(texts(renderer)).not.toContain("Paywall");
       expect(mounts).toBe(0);
       expect(mockScreenOptions).toMatchObject({ headerShown: true, headerBackTitle: "Back" });

@@ -84,9 +84,9 @@ pub(crate) fn report(sessions: &[Session]) -> Report {
         column("date", "Date"),
         column("session", "Session"),
         column("platform", "Platform"),
-        column("weigh_in", "Weigh-in"),
+        column("weigh_in", "Weigh-In"),
         column("start", "Start"),
-        column("weight_classes", "Weight classes"),
+        column("weight_classes", "Weight Classes"),
     ];
     let rows = sessions.iter().map(|session| {
         [

@@ -1,8 +1,8 @@
 use crate::components::signed_in::SignedInOnly;
+use crate::shared::send::{Leaving, Send, SendState};
 use crate::utils::api::{self, MeetSubmission, MeetSubmissionFile, MeetSubmissionOutcome};
-use futures::future::{AbortHandle, abortable};
+use anyhow::{Result, anyhow};
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use std::collections::HashMap;
 use wasm_bindgen_futures::JsFuture;
 
@@ -13,7 +13,6 @@ pub const MAX_FILE_NAME_CHARS: usize = 200;
 pub const FILE_EXTENSIONS: [&str; 12] = [
     "pdf", "jpg", "jpeg", "png", "heic", "heif", "webp", "xlsx", "xls", "csv", "doc", "docx",
 ];
-pub const ACCEPT: &str = ".pdf,.jpg,.jpeg,.png,.heic,.heif,.webp,.xlsx,.xls,.csv,.doc,.docx";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileInfo {
@@ -36,16 +35,34 @@ pub fn file_extension(name: &str) -> String {
     }
 }
 
-pub fn file_problem(file: &FileInfo) -> Option<&'static str> {
+fn accepted_types() -> String {
+    FILE_EXTENSIONS
+        .map(|extension| format!(".{extension}"))
+        .join(",")
+}
+
+fn files_help() -> String {
+    format!(
+        "PDFs, photos, spreadsheets or Word documents: up to {MAX_FILES} files, {} each.",
+        megabytes(MAX_FILE_BYTES)
+    )
+}
+
+pub fn file_problem(file: &FileInfo) -> Option<String> {
     let name = file.name.trim();
     if name.is_empty() {
-        Some("The file has no name")
+        Some("The file has no name".to_owned())
     } else if name.chars().count() > MAX_FILE_NAME_CHARS {
-        Some("File names must be 200 characters or fewer")
+        Some(format!(
+            "File names must be {MAX_FILE_NAME_CHARS} characters or fewer"
+        ))
     } else if !FILE_EXTENSIONS.contains(&file_extension(name).as_str()) {
-        Some("Only PDFs, photos, spreadsheets and Word documents can be sent")
+        Some("Only PDFs, photos, spreadsheets and Word documents can be sent".to_owned())
     } else if file.size > MAX_FILE_BYTES {
-        Some("Each file must be 20 MB or smaller")
+        Some(format!(
+            "Each file must be {} or smaller",
+            megabytes(MAX_FILE_BYTES)
+        ))
     } else {
         None
     }
@@ -88,7 +105,9 @@ pub fn check_submission(
         return Err("Enter the meet’s name.".to_owned());
     }
     if meet_name.chars().count() > MAX_MEET_NAME_CHARS {
-        return Err("The meet’s name must be 200 characters or fewer.".to_owned());
+        return Err(format!(
+            "The meet’s name must be {MAX_MEET_NAME_CHARS} characters or fewer."
+        ));
     }
     let start_date = start_date.trim();
     if start_date.is_empty() {
@@ -160,13 +179,19 @@ pub fn upload_progress(number: usize, total: usize) -> String {
     format!("Uploading {number} of {total}…")
 }
 
+const BYTES_PER_MEGABYTE: f64 = 1024.0 * 1024.0;
+
+fn megabytes(bytes: f64) -> String {
+    format!("{} MB", bytes / BYTES_PER_MEGABYTE)
+}
+
 pub fn format_size(bytes: f64) -> String {
     if bytes < 1024.0 {
         format!("{} B", bytes.max(0.0).round())
-    } else if bytes < 1024.0 * 1024.0 {
+    } else if bytes < BYTES_PER_MEGABYTE {
         format!("{} KB", (bytes / 1024.0).round())
     } else {
-        format!("{:.1} MB", bytes / (1024.0 * 1024.0))
+        format!("{:.1} MB", bytes / BYTES_PER_MEGABYTE)
     }
 }
 
@@ -176,10 +201,8 @@ pub fn SubmitMeetPage() -> impl IntoView {
         <div class="access-page">
             <section class="access-card submit-card">
                 <SignedInOnly
-                    eyebrow="Submit a meet"
-                    sign_in_prompt=|| {
-                        "Sign in to your MeetCal account to send us the schedule or start lists of a meet MeetCal doesn’t cover yet."
-                    }
+                    eyebrow="Submit a Meet"
+                    sign_in_prompt=|| "Sign in to your MeetCal account to send us the schedule or start lists of a meet MeetCal doesn’t cover yet."
                 >
                     <SubmitMeetForm />
                 </SignedInOnly>
@@ -193,13 +216,6 @@ struct PickedFile {
     id: u64,
     file: web_sys::File,
     info: FileInfo,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-enum Phase {
-    Editing,
-    Working(String),
-    Sent,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -241,16 +257,22 @@ fn SubmitMeetForm() -> impl IntoView {
     let files = RwSignal::new_local(Vec::<PickedFile>::new());
     let next_id = StoredValue::new(0_u64);
     let tries = StoredValue::new(Tries::default());
-    let send_in_flight = StoredValue::new_local(None::<AbortHandle>);
-    on_cleanup(move || {
-        if let Some(send) = send_in_flight.try_update_value(Option::take).flatten() {
-            send.abort();
-        }
-    });
-    let phase = RwSignal::new(Phase::Editing);
-    let error = RwSignal::new(None::<String>);
-    let working = Memo::new(move |_| matches!(phase.get(), Phase::Working(_)));
-    let sent = Memo::new(move |_| phase.get() == Phase::Sent);
+    let progress = RwSignal::new(String::new());
+    let unchecked = RwSignal::new(None::<String>);
+    let send = Send::new(
+        move |(checked, picked): (CheckedSubmission, Vec<PickedFile>)| async move {
+            send_submission(checked, picked, progress, tries).await?;
+            tries.try_update_value(|tries| *tries = Tries::default());
+            Ok(())
+        },
+        Leaving::Cancel,
+    );
+    let working = Memo::new(move |_| send.is_sending());
+    let sent = Memo::new(move |_| send.with(|state| matches!(state, SendState::Done(()))));
+    let clear_error = move || {
+        unchecked.set(None);
+        send.reset();
+    };
 
     let add_files = move |input: web_sys::HtmlInputElement| {
         if let Some(list) = input.files() {
@@ -270,7 +292,7 @@ fn SubmitMeetForm() -> impl IntoView {
             });
         }
         input.set_value("");
-        error.set(None);
+        clear_error();
     };
 
     let submit = move || {
@@ -290,29 +312,14 @@ fn SubmitMeetForm() -> impl IntoView {
         ) {
             Ok(checked) => checked,
             Err(message) => {
-                error.set(Some(message));
+                clear_error();
+                unchecked.set(Some(message));
                 return;
             }
         };
-        error.set(None);
-        phase.set(Phase::Working(upload_progress(1, picked.len())));
-        let (send, abort_send) = abortable(send_submission(checked, picked, phase, tries));
-        send_in_flight.set_value(Some(abort_send));
-        spawn_local(async move {
-            let Ok(sent) = send.await else {
-                return;
-            };
-            match sent {
-                Ok(()) => {
-                    tries.try_update_value(|tries| *tries = Tries::default());
-                    phase.try_set(Phase::Sent);
-                }
-                Err(message) => {
-                    error.try_set(Some(message));
-                    phase.try_set(Phase::Editing);
-                }
-            }
-        });
+        unchecked.set(None);
+        progress.set(upload_progress(1, picked.len()));
+        send.ask((checked, picked));
     };
 
     let reset = move || {
@@ -320,8 +327,7 @@ fn SubmitMeetForm() -> impl IntoView {
         start_date.set(String::new());
         end_date.set(String::new());
         files.set(Vec::new());
-        error.set(None);
-        phase.set(Phase::Editing);
+        clear_error();
     };
 
     view! {
@@ -330,8 +336,8 @@ fn SubmitMeetForm() -> impl IntoView {
             fallback=move || {
                 view! {
                     <div class="access-heading">
-                        <p class="data-eyebrow">"Submit a meet"</p>
-                        <h1>"Send us a meet"</h1>
+                        <p class="data-eyebrow">"Submit a Meet"</p>
+                        <h1>"Send Us a Meet"</h1>
                         <p>
                             "Have the schedule or start lists for a meet MeetCal doesn’t cover yet? Send them here and we’ll add the meet."
                         </p>
@@ -346,7 +352,7 @@ fn SubmitMeetForm() -> impl IntoView {
                         }
                     >
                         <label class="submit-field">
-                            <span>"Meet name"</span>
+                            <span>"Meet Name"</span>
                             <input
                                 class="submit-input"
                                 type="text"
@@ -359,7 +365,7 @@ fn SubmitMeetForm() -> impl IntoView {
                         </label>
                         <div class="submit-dates">
                             <label class="submit-field">
-                                <span>"Start date"</span>
+                                <span>"Start Date"</span>
                                 <input
                                     class="submit-input"
                                     type="date"
@@ -369,7 +375,7 @@ fn SubmitMeetForm() -> impl IntoView {
                                 />
                             </label>
                             <label class="submit-field">
-                                <span>"End date " <small>"(optional)"</small></span>
+                                <span>"End Date " <small>"(Optional)"</small></span>
                                 <input
                                     class="submit-input"
                                     type="date"
@@ -381,16 +387,16 @@ fn SubmitMeetForm() -> impl IntoView {
                             </label>
                         </div>
                         <div class="submit-field">
-                            <span id="submit-files-label">"Schedules and start lists"</span>
+                            <span id="submit-files-label">"Schedules and Start Lists"</span>
                             <p id="submit-files-help" class="submit-help">
-                                "PDFs, photos, spreadsheets or Word documents: up to 10 files, 20 MB each."
+                                {files_help()}
                             </p>
                             <input
                                 id="submit-files"
                                 class="submit-file-input visually-hidden"
                                 type="file"
                                 multiple=true
-                                accept=ACCEPT
+                                accept=accepted_types()
                                 aria-labelledby="submit-files-label submit-files-button"
                                 aria-describedby="submit-files-help"
                                 disabled=move || working.get()
@@ -405,11 +411,7 @@ fn SubmitMeetForm() -> impl IntoView {
                                 class:submit-disabled=move || working.get()
                             >
                                 {move || {
-                                    if files.with(Vec::is_empty) {
-                                        "Choose files"
-                                    } else {
-                                        "Add more files"
-                                    }
+                                    if files.with(Vec::is_empty) { "Choose Files" } else { "Add More Files" }
                                 }}
                             </label>
                             <Show when=move || !files.with(Vec::is_empty)>
@@ -421,12 +423,10 @@ fn SubmitMeetForm() -> impl IntoView {
                                             .map(|picked| {
                                                 let id = picked.id;
                                                 let problem = file_problem(&picked.info);
+                                                let invalid = problem.is_some();
                                                 let name = picked.info.name.clone();
                                                 view! {
-                                                    <li
-                                                        class="submit-file"
-                                                        class:submit-file-invalid=problem.is_some()
-                                                    >
+                                                    <li class="submit-file" class:submit-file-invalid=invalid>
                                                         <span class="submit-file-name">{name.clone()}</span>
                                                         <span class="submit-file-size">
                                                             {format_size(picked.info.size)}
@@ -446,7 +446,7 @@ fn SubmitMeetForm() -> impl IntoView {
                                                             disabled=move || working.get()
                                                             on:click=move |_| {
                                                                 files.update(|files| files.retain(|file| file.id != id));
-                                                                error.set(None);
+                                                                clear_error();
                                                             }
                                                         >
                                                             "Remove"
@@ -460,8 +460,9 @@ fn SubmitMeetForm() -> impl IntoView {
                             </Show>
                         </div>
                         {move || {
-                            error
+                            unchecked
                                 .get()
+                                .or_else(|| send.failure())
                                 .map(|message| {
                                     view! {
                                         <p class="access-inline-error submit-error" role="alert">
@@ -471,17 +472,10 @@ fn SubmitMeetForm() -> impl IntoView {
                                 })
                         }}
                         <p class="submit-progress" role="status" aria-live="polite">
-                            {move || match phase.get() {
-                                Phase::Working(progress) => progress,
-                                Phase::Editing | Phase::Sent => String::new(),
-                            }}
+                            {move || working.get().then(|| progress.get())}
                         </p>
-                        <button
-                            class="access-button submit-button"
-                            type="submit"
-                            disabled=move || working.get()
-                        >
-                            {move || if working.get() { "Sending…" } else { "Submit meet" }}
+                        <button class="access-button submit-button" type="submit" disabled=move || working.get()>
+                            {move || if working.get() { "Sending…" } else { "Submit Meet" }}
                         </button>
                     </form>
                 }
@@ -494,7 +488,7 @@ fn SubmitMeetForm() -> impl IntoView {
                 <h1>"Thanks! We’ll add it soon."</h1>
                 <p>"We got the meet and its files."</p>
                 <button class="access-button" type="button" on:click=move |_| reset()>
-                    "Send another meet"
+                    "Send Another Meet"
                 </button>
             </div>
         </Show>
@@ -504,9 +498,9 @@ fn SubmitMeetForm() -> impl IntoView {
 async fn send_submission(
     checked: CheckedSubmission,
     picked: Vec<PickedFile>,
-    phase: RwSignal<Phase>,
+    progress: RwSignal<String>,
     tries: StoredValue<Tries>,
-) -> Result<(), String> {
+) -> Result<()> {
     let ids = picked.iter().map(|picked| picked.id).collect::<Vec<_>>();
     let unchanged = tries
         .try_with_value(|tries| tries.files_if_unchanged(&checked, &ids))
@@ -514,14 +508,14 @@ async fn send_submission(
     let is_unchanged_retry = unchanged.is_some();
     let files = match unchanged {
         Some(files) => files,
-        None => upload_files(picked, &checked.file_names, phase, tries).await?,
+        None => upload_files(picked, &checked.file_names, progress, tries).await?,
     };
-    phase.try_set(Phase::Working("Sending the meet…".to_owned()));
+    progress.try_set("Sending the meet…".to_owned());
     let submission = MeetSubmission {
         meet_name: checked.meet_name.clone(),
         start_date: checked.start_date.clone(),
         end_date: checked.end_date.clone(),
-        contact_email: crate::auth::primary_email(),
+        contact_email: crate::auth::clerk_primary_email(),
         files: files.clone(),
     };
     let outcome = api::submit_meet(&submission).await;
@@ -534,22 +528,19 @@ async fn send_submission(
             });
         });
     }
-    sent_or_why_not(
-        outcome.map_err(|error| error.to_string())?,
-        is_unchanged_retry,
-    )
+    sent_or_why_not(outcome?, is_unchanged_retry).map_err(anyhow::Error::msg)
 }
 
 async fn upload_files(
     picked: Vec<PickedFile>,
     names: &[String],
-    phase: RwSignal<Phase>,
+    progress: RwSignal<String>,
     tries: StoredValue<Tries>,
-) -> Result<Vec<MeetSubmissionFile>, String> {
+) -> Result<Vec<MeetSubmissionFile>> {
     let total = picked.len();
     let mut files = Vec::with_capacity(total);
     for (index, (picked, name)) in picked.into_iter().zip(names.iter().cloned()).enumerate() {
-        phase.try_set(Phase::Working(upload_progress(index + 1, total)));
+        progress.try_set(upload_progress(index + 1, total));
         if let Some(storage_id) = tries
             .try_with_value(|tries| tries.unsent_uploads.get(&picked.id).cloned())
             .flatten()
@@ -557,17 +548,15 @@ async fn upload_files(
             files.push(MeetSubmissionFile { storage_id, name });
             continue;
         }
-        let upload_url = api::meet_submission_upload_url()
-            .await
-            .map_err(|error| error.to_string())?;
+        let upload_url = api::meet_submission_upload_url().await?;
         let buffer = JsFuture::from(picked.file.array_buffer())
             .await
-            .map_err(|_| format!("{name} couldn’t be read. Choose it again and retry."))?;
+            .map_err(|_| anyhow!("{name} couldn’t be read. Choose it again and retry."))?;
         let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
         let content_type = upload_content_type(&name, &picked.file.type_());
         let storage_id = api::upload_meet_submission_file(&upload_url, &content_type, bytes)
             .await
-            .map_err(|error| format!("{name} couldn’t be uploaded. {error}"))?;
+            .map_err(|error| anyhow!("{name} couldn’t be uploaded. {error}"))?;
         tries.try_update_value(|tries| {
             tries.unsent_uploads.insert(picked.id, storage_id.clone());
         });
@@ -588,6 +577,7 @@ fn sent_or_why_not(outcome: MeetSubmissionOutcome, is_unchanged_retry: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::sources::{assert_server_limits, quoted_list};
 
     fn file(name: &str, size: f64) -> FileInfo {
         FileInfo {
@@ -618,6 +608,31 @@ mod tests {
         assert_eq!(
             sent_or_why_not(already(), false),
             Err("File already submitted: a.pdf".to_owned())
+        );
+    }
+
+    const SERVER: &str = include_str!("../../../convex/lib/meetSubmissions.ts");
+    const LIMITS_ONLY_THE_SERVER_ENFORCES: &[&str] = &[
+        "MAX_MEET_SUBMISSIONS_PER_DAY",
+        "MAX_MEET_SUBMISSION_UPLOAD_URLS_PER_DAY",
+        "MAX_MEET_SUBMISSION_EMAIL_LEN",
+    ];
+
+    #[test]
+    fn the_limits_are_the_servers() {
+        assert_server_limits(
+            SERVER,
+            "MAX_MEET_SUBMISSION",
+            &[
+                ("MAX_MEET_SUBMISSION_FILES", MAX_FILES as f64),
+                ("MAX_MEET_SUBMISSION_FILE_BYTES", MAX_FILE_BYTES),
+                ("MAX_MEET_SUBMISSION_NAME_LEN", MAX_MEET_NAME_CHARS as f64),
+                (
+                    "MAX_MEET_SUBMISSION_FILE_NAME_LEN",
+                    MAX_FILE_NAME_CHARS as f64,
+                ),
+            ],
+            LIMITS_ONLY_THE_SERVER_ENFORCES,
         );
     }
 
@@ -671,22 +686,21 @@ mod tests {
 
     #[test]
     fn the_picker_accepts_exactly_the_servers_extensions() {
-        let accept = FILE_EXTENSIONS
-            .iter()
-            .map(|extension| format!(".{extension}"))
-            .collect::<Vec<_>>()
-            .join(",");
-        assert_eq!(ACCEPT, accept);
-        let server = include_str!("../../../convex/lib/meetSubmissions.ts");
-        let listed = FILE_EXTENSIONS
-            .iter()
-            .map(|extension| format!("'{extension}'"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        assert!(
-            server.contains(&format!("MEET_SUBMISSION_FILE_EXTENSIONS = [{listed}]")),
-            "FILE_EXTENSIONS differs from the server's"
+        assert_eq!(
+            quoted_list(SERVER, "MEET_SUBMISSION_FILE_EXTENSIONS"),
+            FILE_EXTENSIONS
         );
+        assert!(accepted_types().starts_with(".pdf,.jpg,"));
+        assert_eq!(accepted_types().split(',').count(), FILE_EXTENSIONS.len());
+    }
+
+    #[test]
+    fn the_help_text_names_the_limits() {
+        let help = files_help();
+        assert!(help.contains(&format!("up to {MAX_FILES} files")), "{help}");
+        assert!(help.contains(&megabytes(MAX_FILE_BYTES)), "{help}");
+        assert_eq!(megabytes(20.0 * BYTES_PER_MEGABYTE), "20 MB");
+        assert_eq!(megabytes(2.5 * BYTES_PER_MEGABYTE), "2.5 MB");
     }
 
     #[test]
@@ -742,16 +756,22 @@ mod tests {
     }
 
     #[test]
-    fn the_meet_name_is_required_and_at_most_200_characters() {
+    fn the_meet_name_is_required_and_has_a_longest_length() {
         let files = [file("a.pdf", 1.0)];
         assert_eq!(
             check("   ", "2026-11-14", "", &files).unwrap_err(),
             "Enter the meet’s name."
         );
-        assert!(check(&"é".repeat(200), "2026-11-14", "", &files).is_ok());
+        assert!(check(&"é".repeat(MAX_MEET_NAME_CHARS), "2026-11-14", "", &files).is_ok());
         assert_eq!(
-            check(&"x".repeat(201), "2026-11-14", "", &files).unwrap_err(),
-            "The meet’s name must be 200 characters or fewer."
+            check(
+                &"x".repeat(MAX_MEET_NAME_CHARS + 1),
+                "2026-11-14",
+                "",
+                &files
+            )
+            .unwrap_err(),
+            format!("The meet’s name must be {MAX_MEET_NAME_CHARS} characters or fewer.")
         );
     }
 
@@ -798,17 +818,17 @@ mod tests {
     }
 
     #[test]
-    fn one_to_ten_files_may_be_sent() {
+    fn at_least_one_file_and_at_most_the_limit_may_be_sent() {
         assert_eq!(
             check("Meet", "2026-11-14", "", &[]).unwrap_err(),
             "Add at least one schedule or start list."
         );
-        let ten = vec![file("a.pdf", 1.0); MAX_FILES];
-        assert!(check("Meet", "2026-11-14", "", &ten).is_ok());
-        let eleven = vec![file("a.pdf", 1.0); MAX_FILES + 1];
+        let most = vec![file("a.pdf", 1.0); MAX_FILES];
+        assert!(check("Meet", "2026-11-14", "", &most).is_ok());
+        let too_many = vec![file("a.pdf", 1.0); MAX_FILES + 1];
         assert_eq!(
-            check("Meet", "2026-11-14", "", &eleven).unwrap_err(),
-            "Add at most 10 files."
+            check("Meet", "2026-11-14", "", &too_many).unwrap_err(),
+            format!("Add at most {MAX_FILES} files.")
         );
     }
 
@@ -818,17 +838,25 @@ mod tests {
         assert_eq!(file_problem(&file("photo.JPEG", MAX_FILE_BYTES)), None);
         assert_eq!(
             file_problem(&file("photo.jpg", MAX_FILE_BYTES + 1.0)),
-            Some("Each file must be 20 MB or smaller")
+            Some(format!(
+                "Each file must be {} or smaller",
+                megabytes(MAX_FILE_BYTES)
+            ))
         );
         assert_eq!(
             file_problem(&file("results.zip", 1.0)),
-            Some("Only PDFs, photos, spreadsheets and Word documents can be sent")
+            Some("Only PDFs, photos, spreadsheets and Word documents can be sent".to_owned())
         );
-        assert_eq!(file_problem(&file("  ", 1.0)), Some("The file has no name"));
+        assert_eq!(
+            file_problem(&file("  ", 1.0)),
+            Some("The file has no name".to_owned())
+        );
         let long = format!("{}.pdf", "x".repeat(MAX_FILE_NAME_CHARS - 3));
         assert_eq!(
             file_problem(&file(&long, 1.0)),
-            Some("File names must be 200 characters or fewer")
+            Some(format!(
+                "File names must be {MAX_FILE_NAME_CHARS} characters or fewer"
+            ))
         );
         assert_eq!(file_problem(&file(&long[1..], 1.0)), None);
 
@@ -847,10 +875,13 @@ mod tests {
                 "Meet",
                 "2026-11-14",
                 "",
-                &[file("big.pdf", 30.0 * 1024.0 * 1024.0)]
+                &[file("big.pdf", MAX_FILE_BYTES * 2.0)]
             )
             .unwrap_err(),
-            "big.pdf: Each file must be 20 MB or smaller."
+            format!(
+                "big.pdf: Each file must be {} or smaller.",
+                megabytes(MAX_FILE_BYTES)
+            )
         );
     }
 
@@ -883,6 +914,6 @@ mod tests {
         assert_eq!(format_size(512.0), "512 B");
         assert_eq!(format_size(340.0 * 1024.0), "340 KB");
         assert_eq!(format_size(1.25 * 1024.0 * 1024.0), "1.2 MB");
-        assert_eq!(format_size(MAX_FILE_BYTES), "20.0 MB");
+        assert_eq!(format_size(20.0 * BYTES_PER_MEGABYTE), "20.0 MB");
     }
 }

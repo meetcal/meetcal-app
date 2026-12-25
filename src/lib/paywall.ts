@@ -29,17 +29,17 @@ export function paywallErrorCopy(error: PaywallLoadError): { title: string; mess
   switch (error) {
     case "offline":
       return {
-        title: "You're offline",
+        title: "You're Offline",
         message: "Connect to the internet to see subscription plans.",
       };
     case "empty":
       return {
-        title: "No plans available",
+        title: "No Plans Available",
         message: "Subscription plans aren't available right now. Please try again later.",
       };
     case "failed":
       return {
-        title: "Couldn't load plans",
+        title: "Couldn't Load Plans",
         message: "Something went wrong loading subscription plans.",
       };
   }

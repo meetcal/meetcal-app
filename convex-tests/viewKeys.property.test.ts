@@ -55,7 +55,7 @@ describe('view keys (property)', () => {
           wsoKey(wso),
           searchShardKey(bigram),
           natKey(wso, wso),
-          adaptiveKey(wso, wso, wso),
+          adaptiveKey(wso, wso),
           recordsOfFederationKey(wso),
           qualifyingTotalsOfEventKey(wso),
         ];
@@ -100,11 +100,11 @@ describe('view keys (property)', () => {
 
   it('parse every key family back into the arguments that built it', () => {
     fc.assert(
-      fc.property(partArb, partArb, partArb, sessionArb, partNameArb, (x, y, z, n, part) => {
+      fc.property(partArb, partArb, sessionArb, partNameArb, (x, y, n, part) => {
         expect(parseViewKey(meetKey(x, part))).toEqual({ family: 'meet', meet: x, part });
         expect(parseViewKey(meetSessionKey(x, n))).toEqual({ family: 'session', meet: x, sessionNumber: n });
         expect(parseViewKey(natKey(x, y))).toEqual({ family: 'nat', federation: x, ageCategory: y });
-        expect(parseViewKey(adaptiveKey(x, y, z))).toEqual({ family: 'adaptive', gender: x.toLowerCase(), excludeFederation: y, season: z });
+        expect(parseViewKey(adaptiveKey(x, y))).toEqual({ family: 'adaptive', gender: x.toLowerCase(), season: y });
         expect(parseViewKey(wsoKey(x))).toEqual({ family: 'wso', wso: x });
         expect(viewDependencies(meetKey(x, part))?.hints).toEqual([{ kind: 'meet', key: x }]);
         expect(viewDependencies(meetSessionKey(x, n))?.hints).toEqual([{ kind: 'meet', key: x }]);
@@ -125,18 +125,17 @@ describe('view keys (property)', () => {
       sessionPrefix: (meet: string) => `meet|${meet}|session|`,
       meetPrefix: (meet: string) => `meet|${meet}|`,
       wso: (wso: string) => `wso|${wso}`,
-      adaptive: (gender: string, excludeFederation: string, season: string) =>
-        `adaptive|${gender.toLowerCase()}|${excludeFederation}|${season}`,
+      adaptive: (gender: string, season: string) => `adaptive|${gender.toLowerCase()}|${season}`,
     };
     fc.assert(
-      fc.property(plainPartArb, plainPartArb, plainPartArb, sessionArb, partNameArb, (x, y, z, n, part) => {
+      fc.property(plainPartArb, plainPartArb, sessionArb, partNameArb, (x, y, n, part) => {
         expect(natKey(x, y)).toBe(old.nat(x, y));
         expect(meetKey(x, part)).toBe(old.meet(x, part));
         expect(meetSessionKey(x, n)).toBe(old.session(x, n));
         expect(meetSessionPrefix(x)).toBe(old.sessionPrefix(x));
         expect(meetViewsPrefix(x)).toBe(old.meetPrefix(x));
         expect(wsoKey(x)).toBe(old.wso(x));
-        expect(adaptiveKey(x, y, z)).toBe(old.adaptive(x, y, z));
+        expect(adaptiveKey(x, y)).toBe(old.adaptive(x, y));
       }),
     );
   });

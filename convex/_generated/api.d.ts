@@ -31,6 +31,7 @@ import type * as ingest_wchEditionRepair from "../ingest/wchEditionRepair.js";
 import type * as ingest_wchFiles from "../ingest/wchFiles.js";
 import type * as ingest_wchResults from "../ingest/wchResults.js";
 import type * as lib_access from "../lib/access.js";
+import type * as lib_athleteChoice from "../lib/athleteChoice.js";
 import type * as lib_attempts from "../lib/attempts.js";
 import type * as lib_attendance from "../lib/attendance.js";
 import type * as lib_base64 from "../lib/base64.js";
@@ -283,6 +284,7 @@ declare const fullApi: ApiFromModules<{
   "ingest/wchFiles": typeof ingest_wchFiles;
   "ingest/wchResults": typeof ingest_wchResults;
   "lib/access": typeof lib_access;
+  "lib/athleteChoice": typeof lib_athleteChoice;
   "lib/attempts": typeof lib_attempts;
   "lib/attendance": typeof lib_attendance;
   "lib/base64": typeof lib_base64;

@@ -1,0 +1,36 @@
+{
+  "function": "scheduleBuilder:saveDraft",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "meet": "2026 Wire Fixture Builder Classic",
+        "options": {
+          "days": [
+            {
+              "date": "2026-12-05",
+              "firstStart": "09:00"
+            }
+          ],
+          "sessionMinutes": 120,
+          "breakMinutes": 0,
+          "maxAthletesPerPlatform": 15,
+          "maxSessionsPerDay": null,
+          "platforms": [
+            "Red"
+          ],
+          "grouping": "weightClass",
+          "separateAgeGroups": true,
+          "order": "womenThenMen"
+        },
+        "edits": [],
+        "base": "entries",
+        "baseVersion": null
+      },
+      "body": {
+        "meet": "2026 Wire Fixture Builder Classic",
+        "updatedAt": 1790856000000
+      }
+    }
+  ]
+}

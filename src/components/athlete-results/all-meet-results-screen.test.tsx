@@ -223,7 +223,7 @@ it("tries a failed search again after a lost connection returns", async () => {
 
   await type("Smith");
   await advance(SEARCH_DEBOUNCE_MS);
-  expect(JSON.stringify(tree.toJSON())).toContain("Error loading athletes");
+  expect(JSON.stringify(tree.toJSON())).toContain("Error Loading Athletes");
 
   await act(async () => dropAndRestoreConnection());
   await advance(RECONNECT_REFETCH_JITTER_MAX_MS);

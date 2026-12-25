@@ -1,11 +1,14 @@
-use super::{
-    address::{HistoryEntry, query_param, use_page_address},
-    catalog,
+use crate::routes::catalog;
+use crate::shared::{
+    address::{draft_of, query_param, use_page_address},
     format::{NO_VALUE, display_weight_class, format_us_date},
     loading::{Load, LoadState, load_error, load_query},
-    ui::{DataMetric, DataPage, DataStatus, DataTable, EmptyTableRow, FilterSelect, TableSkeleton},
+    ui::{
+        ChoiceSelect, DataMetric, DataPage, DataStatus, DataTable, EmptyTableRow, FilterSelect,
+        LabeledOptions, TableSkeleton,
+    },
 };
-use crate::utils::api::{actions, premium_action, queries};
+use crate::utils::api::{actions, premium_action, queries, sent_or_null};
 use crate::utils::text::{capitalize_first, slug};
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -42,7 +45,7 @@ impl Method {
 
     fn label(self) -> &'static str {
         match self {
-            Method::PercentA => "% of A standard",
+            Method::PercentA => "% of A Standard",
             Method::Qpoints => "Q-points",
             Method::Qmasters => "Q-masters",
             Method::Sinclair => "Sinclair",
@@ -117,7 +120,7 @@ impl EliteList {
 fn choice_label(list: EliteList, method: Method) -> &'static str {
     match (list, method) {
         (EliteList::Overall, Method::Qpoints) => "Q-points (Masters: Q-masters)",
-        (EliteList::Masters, Method::PercentA) => "% of Senior A standard",
+        (EliteList::Masters, Method::PercentA) => "% of Senior A Standard",
         _ => method.label(),
     }
 }
@@ -185,9 +188,9 @@ struct EliteRow {
     cj_best: f64,
     total: f64,
     score: f64,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     weight_class: Option<String>,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     standard_a: Option<f64>,
 }
 
@@ -249,11 +252,22 @@ fn this_year() -> (String, String) {
     calendar_year(js_sys::Date::new_0().get_full_year())
 }
 
-const GROUP_HELP: &str = "Youth 17 and under, Junior 18–20, Senior 21–34, Masters 35 and over, by weightlifting age in the result’s year.";
+const YOUTH_MAX_AGE: u32 = 17;
+const JUNIOR_MAX_AGE: u32 = 20;
+const MASTERS_MIN_AGE: u32 = 35;
+
+fn group_help() -> String {
+    format!(
+        "Youth {YOUTH_MAX_AGE} and under, Junior {}–{JUNIOR_MAX_AGE}, Senior {}–{}, Masters {MASTERS_MIN_AGE} and over, by weightlifting age in the result’s year.",
+        YOUTH_MAX_AGE + 1,
+        JUNIOR_MAX_AGE + 1,
+        MASTERS_MIN_AGE - 1,
+    )
+}
 
 #[component]
 pub fn WsoElite() -> impl IntoView {
-    let page = use_page_address("/wso-elite");
+    let page = use_page_address(catalog::WSO_ELITE);
     let wso_in_address = query_param("wso");
     let from_in_address = query_param("from");
     let to_in_address = query_param("to");
@@ -269,15 +283,7 @@ pub fn WsoElite() -> impl IntoView {
     let wsos = load_query::<Vec<String>>(queries::REGISTRATION_WSOS);
     let answer = Load::new(
         move || request.get(),
-        |request| async move {
-            let Some(request) = request else {
-                return Ok(None);
-            };
-            premium_action::<EliteAnswer, _>(actions::WSO_ELITE, &request)
-                .await
-                .map(Some)
-                .map_err(|error| error.to_string())
-        },
+        |request| async move { premium_action::<EliteAnswer, _>(actions::WSO_ELITE, &request).await },
     );
 
     view! {
@@ -290,36 +296,29 @@ pub fn WsoElite() -> impl IntoView {
                         wsos=wsos.clone()
                         shown=request
                         submit=Callback::new(move |query: EliteQuery| {
-                            if request.get_untracked().as_ref() == Some(&query) {
-                                answer.retry();
-                            } else {
-                                page.show(
-                                    &[("wso", &query.wso), ("from", &query.from), ("to", &query.to)],
-                                    HistoryEntry::Push,
-                                );
-                            }
+                            page.ask(
+                                answer,
+                                &query,
+                                &[("wso", &query.wso), ("from", &query.from), ("to", &query.to)],
+                            );
                         })
                         methods
                     />
                 }.into_any(),
                 LoadState::Failed(error) => load_error("WSOs", error, move || wsos.retry()),
-                LoadState::Loading => view! { <DataStatus message="Loading WSOs…" /> }.into_any(),
+                LoadState::Idle | LoadState::Loading => view! { <DataStatus message="Loading WSOs…" /> }.into_any(),
             })}
             <p class="data-help">
                 "An athlete counts for the WSO named on their most recent meet registration that names one; every USAW result of theirs in the range counts. "
-                {GROUP_HELP}
+                {group_help()}
                 " % of A uses the A standard for the class the bodyweight falls in today (Masters against Senior); Q-masters is Q-points times Huebner’s 2025 age factor."
             </p>
-            {move || if request.with(Option::is_none) {
-                view! { <DataStatus message="Choose a WSO to view its elite athletes." /> }.into_any()
-            } else {
-                answer.with(|state| match state {
+            {move || answer.with(|state| match state {
+                    LoadState::Idle => view! { <DataStatus message="Choose a WSO to view its elite athletes." /> }.into_any(),
                     LoadState::Loading => view! { <DataStatus message="Ranking the WSO’s athletes… this can take up to a minute." /><TableSkeleton columns=10 /> }.into_any(),
                     LoadState::Failed(error) => load_error("the elite lists", error, move || answer.retry()),
-                    LoadState::Ready(None) => ().into_any(),
-                    LoadState::Ready(Some(answer)) => methods.with(|methods| elite_lists(answer, methods)),
-                })
-            }}
+                    LoadState::Ready(answer) => methods.with(|methods| elite_lists(answer, methods)),
+            })}
         </DataPage>
     }
 }
@@ -360,14 +359,15 @@ fn elite_request(
     })
 }
 
-fn form_range(shown: Option<&EliteQuery>) -> (String, String, String) {
-    match shown {
-        Some(shown) => (shown.wso.clone(), shown.from.clone(), shown.to.clone()),
-        None => {
-            let (from, to) = this_year();
-            (String::new(), from, to)
+fn elite_fields(shown: Option<&EliteQuery>, default_range: (String, String)) -> EliteQuery {
+    shown.cloned().unwrap_or_else(|| {
+        let (from, to) = default_range;
+        EliteQuery {
+            wso: String::new(),
+            from,
+            to,
         }
-    }
+    })
 }
 
 #[component]
@@ -377,44 +377,27 @@ fn EliteForm(
     submit: Callback<EliteQuery>,
     methods: RwSignal<Methods>,
 ) -> impl IntoView {
-    let (first_wso, first_from, first_to) =
-        shown.with_untracked(|shown| form_range(shown.as_ref()));
-    let (wso, set_wso) = signal(first_wso);
-    let (from, set_from) = signal(first_from);
-    let (to, set_to) = signal(first_to);
-    Effect::new(move |earlier: Option<()>| {
-        let (shown_wso, shown_from, shown_to) = shown.with(|shown| form_range(shown.as_ref()));
-        if earlier.is_some() {
-            set_wso.set(shown_wso);
-            set_from.set(shown_from);
-            set_to.set(shown_to);
-        }
-    });
+    let fields = draft_of(move || shown.with(|shown| elite_fields(shown.as_ref(), this_year())));
 
     let pickers = EliteList::IN_PAGE_ORDER
         .into_iter()
         .map(|list| {
             let options = list
                 .methods_default_first()
-                .map(|method| {
-                    view! { <option value=method.value() selected=method == list.default_method()>{choice_label(list, method)}</option> }
-                })
-                .collect_view();
+                .map(|method| (method.value().to_owned(), choice_label(list, method).to_owned()))
+                .collect();
             view! {
-                <label>
-                    {format!("{} score", list.label())}
-                    <select
-                        class="data-filter"
-                        prop:value=move || methods.with(|methods| methods.get(list).value())
-                        on:change=move |event| {
-                            if let Some(method) = Method::parse(&event_target_value(&event)) {
-                                methods.update(|methods| methods.set(list, method));
-                            }
+                <ChoiceSelect
+                    label=format!("{} Score", list.label())
+                    selected=Signal::derive(move || methods.with(|methods| methods.get(list).value().to_owned()))
+                    on_choose=move |value: String| {
+                        if let Some(method) = Method::parse(&value) {
+                            methods.update(|methods| methods.set(list, method));
                         }
-                    >
-                        {options}
-                    </select>
-                </label>
+                    }
+                >
+                    <LabeledOptions options selected=list.default_method().value().to_owned() />
+                </ChoiceSelect>
             }
         })
         .collect_view();
@@ -422,17 +405,17 @@ fn EliteForm(
     view! {
         <form class="data-query-form" on:submit=move |event| {
             event.prevent_default();
-            let chosen = wso.get();
-            if !chosen.is_empty() {
-                submit.run(EliteQuery { wso: chosen, from: from.get(), to: to.get() });
+            let query = fields.get_untracked();
+            if !query.wso.is_empty() {
+                submit.run(query);
             }
         }>
             <div class="data-filters">
-                <FilterSelect label="WSO" placeholder="Choose a WSO" values=wsos selected=wso wide=true on_select=move |value| set_wso.set(value) />
+                <FilterSelect label="WSO" placeholder="Choose a WSO" values=wsos selected=Signal::derive(move || fields.with(|fields| fields.wso.clone())) wide=true on_select=move |wso| fields.update(|fields| fields.wso = wso) />
             </div>
-            <label>"From"<input class="data-filter" type="date" required=true prop:value=move || from.get() on:input=move |event| set_from.set(event_target_value(&event)) /></label>
-            <label>"To"<input class="data-filter" type="date" required=true prop:value=move || to.get() on:input=move |event| set_to.set(event_target_value(&event)) /></label>
-            <button class="data-search-button" type="submit">"View elite lists"</button>
+            <label>"From"<input class="data-filter" type="date" required=true prop:value=move || fields.with(|fields| fields.from.clone()) on:input=move |event| fields.update(|fields| fields.from = event_target_value(&event)) /></label>
+            <label>"To"<input class="data-filter" type="date" required=true prop:value=move || fields.with(|fields| fields.to.clone()) on:input=move |event| fields.update(|fields| fields.to = event_target_value(&event)) /></label>
+            <button class="data-search-button" type="submit">"View Elite Lists"</button>
         </form>
         <div class="data-query-form elite-scores">{pickers}</div>
     }
@@ -463,7 +446,7 @@ fn elite_lists(answer: &EliteAnswer, methods: &Methods) -> AnyView {
                     {elite_table(&ranking.men, *method)}
                 }
                 .into_any(),
-                None => view! { <p class="data-status">{SCORE_NOT_IN_ANSWER}</p> }.into_any(),
+                None => view! { <DataStatus message=SCORE_NOT_IN_ANSWER /> }.into_any(),
             };
             view! {
                 <h2 class="data-section-title">{heading}</h2>
@@ -473,7 +456,7 @@ fn elite_lists(answer: &EliteAnswer, methods: &Methods) -> AnyView {
         .collect_view();
     view! {
         <div class="data-metric-grid">
-            <DataMetric label="WSO athletes" value=answer.members.to_string() />
+            <DataMetric label="WSO Athletes" value=answer.members.to_string() />
             <DataMetric label="Range" value=format!("{} – {}", format_us_date(&answer.from), format_us_date(&answer.to)) />
         </div>
         <p><a class="data-retry-button elite-download" href=href download=file>"Download CSV"</a></p>
@@ -520,7 +503,7 @@ fn elite_table(rows: &[EliteRow], method: Method) -> AnyView {
         .then(|| view! { <EmptyTableRow columns=COLUMNS message="No results in this range." /> });
     view! {
         <DataTable>
-            <thead><tr><th>"Rank"</th><th>"Athlete"</th><th>"Group (age)"</th><th>"BW"</th><th>"Snatch"</th><th>"C&J"</th><th>"Total"</th><th>"Score"</th><th>"A standard"</th><th>"Result"</th></tr></thead>
+            <thead><tr><th>"Rank"</th><th>"Athlete"</th><th>"Group (Age)"</th><th>"BW"</th><th>"Snatch"</th><th>"C&J"</th><th>"Total"</th><th>"Score"</th><th>"A Standard"</th><th>"Result"</th></tr></thead>
             <tbody>{empty}{body}</tbody>
         </DataTable>
     }
@@ -591,16 +574,31 @@ fn elite_csv(shown: &[ShownList<'_>]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::api::{Body, read_action_body, wire, wire_fixture};
+    use crate::utils::sources::server_constant;
+
+    #[test]
+    fn the_age_groups_are_the_servers() {
+        let server = include_str!("../../../../convex/lib/elite.ts");
+        for (name, age) in [
+            ("YOUTH_MAX_AGE", YOUTH_MAX_AGE),
+            ("JUNIOR_MAX_AGE", JUNIOR_MAX_AGE),
+            ("MASTERS_MIN_AGE", MASTERS_MIN_AGE),
+        ] {
+            assert_eq!(server_constant(server, name), f64::from(age), "{name}");
+        }
+        assert_eq!(
+            group_help(),
+            "Youth 17 and under, Junior 18–20, Senior 21–34, Masters 35 and over, by weightlifting age in the result’s year."
+        );
+    }
+    use crate::utils::api::{wire, wire_fixture};
 
     #[test]
     fn elite_lists_read_the_servers_answer() {
-        for value in wire::answers(
+        for answer in wire::read_function::<EliteAnswer>(
             actions::WSO_ELITE.function,
-            Body::Value,
             wire_fixture!("results.wsoElite"),
         ) {
-            let answer: EliteAnswer = read_action_body(actions::WSO_ELITE.function, value).unwrap();
             assert_eq!(answer.members, 2);
             let women = answer
                 .rankings
@@ -708,42 +706,6 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_actions_rankings() {
-        let ada = serde_json::json!({
-            "name": "Ada", "date": "2025-03-01", "meet": "M", "division": "Open Women's 63kg", "gender": "Women",
-            "group": "senior", "age": 26, "body_weight": 62.4, "snatch_best": 90, "cj_best": 110, "total": 200,
-            "score": 100, "weight_class": "63kg", "standard_a": 200
-        });
-        let bea = serde_json::json!({
-            "name": "Bea", "date": "2025-04-01", "meet": "M", "division": "Masters", "gender": "Women",
-            "group": "masters", "age": 46, "body_weight": 62, "snatch_best": 60, "cj_best": 80, "total": 140,
-            "score": 260.5, "weight_class": null, "standard_a": null
-        });
-        let empty = serde_json::json!({ "men": [], "women": [] });
-        let value = serde_json::json!({
-            "wso": "Carolina", "from": "2025-01-01", "to": "2025-12-31", "members": 1,
-            "lists": { "overall": { "method": "percentA", "men": [], "women": [ada] } },
-            "rankings": {
-                "overall": { "percentA": { "men": [], "women": [ada] }, "sinclair": empty, "qpoints": empty },
-                "youth": { "percentA": empty, "sinclair": empty },
-                "junior": { "percentA": empty, "qpoints": empty, "sinclair": empty },
-                "senior": { "percentA": empty, "qpoints": empty, "sinclair": empty },
-                "masters": { "qmasters": { "men": [], "women": [bea] }, "percentA": empty, "sinclair": empty }
-            }
-        });
-        let answer: EliteAnswer = serde_json::from_value(value).unwrap();
-        assert_eq!(answer.rankings.overall.len(), 3);
-        assert_eq!(
-            answer.rankings.overall["percentA"].women[0].standard_a,
-            Some(200.0)
-        );
-        assert_eq!(
-            answer.rankings.masters["qmasters"].women[0].weight_class,
-            None
-        );
-    }
-
-    #[test]
     fn shows_each_list_by_its_picked_method() {
         let rankings = rankings();
         let mut methods = Methods::default();
@@ -814,7 +776,7 @@ mod tests {
         );
         assert_eq!(
             choice_label(EliteList::Masters, Method::PercentA),
-            "% of Senior A standard"
+            "% of Senior A Standard"
         );
         assert_eq!(Method::parse("qmasters"), Some(Method::Qmasters));
         assert_eq!(Method::parse("nope"), None);

@@ -138,7 +138,7 @@ fn trend(rows: &[&LiftingResults]) -> Rows {
         column("best_sinclair", "Best Sinclair"),
         column("best_q_points", "Best Q-points"),
         column("first_to_latest_total", "First-to-Latest Total"),
-        column("bomb_outs", "Bomb-outs"),
+        column("bomb_outs", "Bomb-Outs"),
     ];
     let row = rows.first().map(|first| {
         [

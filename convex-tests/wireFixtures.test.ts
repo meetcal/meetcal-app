@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { getFunctionName } from 'convex/server';
 import * as accessPass from '../convex/accessPass';
 import * as apiTokens from '../convex/apiTokens';
+import * as connectors from '../convex/connectors';
 import * as deviceLogin from '../convex/deviceLogin';
 import * as entitlements from '../convex/entitlements';
 import { PREMIUM_ACTIONS, PREMIUM_FUNCTIONS } from '../convex/lib/access';
@@ -17,10 +18,18 @@ import * as meetSubmissions from '../convex/meetSubmissions';
 import * as meets from '../convex/meets';
 import * as reference from '../convex/reference';
 import * as results from '../convex/results';
+import * as scheduleBuilder from '../convex/scheduleBuilder';
+import * as scheduleBuilderLoad from '../convex/scheduleBuilderLoad';
+import * as schedulePublications from '../convex/schedulePublications';
+import { fetchJson } from '../convex/scrapers/lib/http';
 import * as system from '../convex/system';
 import * as users from '../convex/users';
 import { fakeMutationCtx, handlerOf } from './support/fakeDb';
+import { SPORT80_LISTING, websiteSeed } from './support/websiteWorld';
 import { asksForHiddenFederations, readWireFixture, WIRE_FIXTURE_DIR, wireFixtureFile, type WireEncoding } from './wireFixture';
+
+jest.mock('../convex/scrapers/lib/http', () => ({ ...jest.requireActual<object>('../convex/scrapers/lib/http'), fetchJson: jest.fn() }));
+const fetchJsonMock = jest.mocked(fetchJson);
 
 const NOW = Date.UTC(2026, 9, 1, 12);
 const PASS = 'fixture-pass';
@@ -35,7 +44,23 @@ jest.mock('../convex/lib/jwt', () => ({
   signJwt: async () => MADE_UP_TOKEN,
 }));
 
-const MODULES: Record<string, Record<string, unknown>> = { accessPass, apiTokens, deviceLogin, entitlements, groupResults, meetSubmissions, meets, reference, results, system, users };
+const MODULES: Record<string, Record<string, unknown>> = {
+  accessPass,
+  apiTokens,
+  connectors,
+  deviceLogin,
+  entitlements,
+  groupResults,
+  meetSubmissions,
+  meets,
+  reference,
+  results,
+  scheduleBuilder,
+  scheduleBuilderLoad,
+  schedulePublications,
+  system,
+  users,
+};
 
 type Kind = 'query' | 'mutation' | 'action';
 
@@ -99,6 +124,29 @@ const RECORDED_FUNCTIONS: Record<string, Kind> = {
   'users:savedSessions': 'query',
   'users:setAutoUnsave': 'mutation',
 };
+
+const WEBSITE_FUNCTIONS: Record<string, Kind> = {
+  'apiTokens:revokeAllCli': 'mutation',
+  'connectors:decide': 'mutation',
+  'connectors:describe': 'query',
+  'connectors:revoke': 'mutation',
+  'deviceLogin:approve': 'mutation',
+  'deviceLogin:deny': 'mutation',
+  'deviceLogin:describe': 'query',
+  'scheduleBuilder:defaults': 'query',
+  'scheduleBuilder:deleteDraft': 'mutation',
+  'scheduleBuilder:draft': 'query',
+  'scheduleBuilder:drafts': 'query',
+  'scheduleBuilder:exportFile': 'query',
+  'scheduleBuilder:preview': 'query',
+  'scheduleBuilder:saveDraft': 'mutation',
+  'scheduleBuilderLoad:load': 'action',
+  'scheduleBuilderLoad:search': 'action',
+  'schedulePublications:publications': 'query',
+  'schedulePublications:publish': 'mutation',
+};
+
+const HELD_FUNCTIONS: Record<string, Kind> = { ...RECORDED_FUNCTIONS, ...WEBSITE_FUNCTIONS };
 
 const UPCOMING = '2026 Wire Fixture Open';
 const ONGOING = '2026 Wire Fixture Games';
@@ -399,8 +447,9 @@ async function signingKey(): Promise<string> {
   return JSON.stringify({ ...(await crypto.subtle.exportKey('jwk', pair.privateKey)), kid: 'fixture' });
 }
 
-async function seededContext() {
-  const store = fakeMutationCtx({ ...seed(), device_logins: await deviceLogins() }, [{ _id: '_storage:fixture', _creationTime: NOW - 1_000, size: 52_000, contentType: 'application/pdf' }]);
+async function seededContext(fn: string) {
+  const world = fn in WEBSITE_FUNCTIONS ? await websiteSeed(USER, NOW) : { ...seed(), device_logins: await deviceLogins() };
+  const store = fakeMutationCtx(world, [{ _id: '_storage:fixture', _creationTime: NOW - 1_000, size: 52_000, contentType: 'application/pdf' }]);
   await writeView(
     { db: store.db } as never,
     RESULT_NAMES_VIEW,
@@ -423,11 +472,11 @@ function registered(fn: string): unknown {
 }
 
 async function answer(fn: string, args: Record<string, unknown>): Promise<unknown> {
-  const store = await seededContext();
+  const store = await seededContext(fn);
   const auth = { getUserIdentity: async () => CLERK_IDENTITY };
   const ctx = { ...store.ctx, auth };
   const run = (ref: unknown, runArgs: unknown) => handlerOf(registered(getFunctionName(ref as never)))(ctx, runArgs);
-  const kind = RECORDED_FUNCTIONS[fn];
+  const kind = HELD_FUNCTIONS[fn];
   const called = PREMIUM.has(fn) ? { ...args, pass: PASS } : args;
   if (kind === 'action') return await handlerOf(registered(fn))({ auth, runQuery: run, runMutation: run }, called);
   return await handlerOf(registered(fn))(ctx, called);
@@ -470,6 +519,7 @@ beforeEach(() => {
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
   jest.spyOn(crypto, 'randomUUID').mockReturnValue(MADE_UP_TOKEN_ID);
   process.env.CONVEX_SITE_URL = 'https://fixture.convex.site';
+  fetchJsonMock.mockResolvedValue(SPORT80_LISTING);
 });
 
 afterEach(() => {
@@ -491,7 +541,7 @@ function functionsTheAppCalls(): string[] {
 
 describe('wire fixtures', () => {
   it('are one file for each recorded function', () => {
-    expect(files).toEqual(Object.keys(RECORDED_FUNCTIONS).map(wireFixtureFile).sort());
+    expect(files).toEqual(Object.keys(HELD_FUNCTIONS).map(wireFixtureFile).sort());
   });
 
   it('cover every function the app calls', () => {
@@ -500,7 +550,7 @@ describe('wire fixtures', () => {
     expect(called.filter((fn) => !files.includes(wireFixtureFile(fn)))).toEqual([]);
   });
 
-  it.each(Object.keys(RECORDED_FUNCTIONS))('%s answers what its fixture holds', async (fn) => {
+  it.each(Object.keys(HELD_FUNCTIONS))('%s answers what its fixture holds', async (fn) => {
     const fixture = readWireFixture(fn);
     const answers = [];
     const encodings = new Set<WireEncoding>();

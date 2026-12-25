@@ -79,7 +79,7 @@ export default function ScheduleScreen() {
     source: scheduleSource,
     refreshSchedule,
   } = useScheduleData(selectedMeet, resolvedMeetTimeZone(meetDetails) ?? undefined);
-  const scheduleFailure = loadError ? loadFailureCopy("schedule", isOffline) : null;
+  const scheduleFailure = loadError ? loadFailureCopy("Schedule", isOffline) : null;
 
   const onScheduleLayout = useStartupScreenReport(
     {
@@ -354,7 +354,7 @@ export default function ScheduleScreen() {
             <EmptyState
               image={require("@/assets/images/MeetCal-no-bg.png")}
               imageSize={144}
-              title="No schedule yet"
+              title="No Schedule Yet"
               message="No data has been loaded yet for this meet. Check back soon!"
             />
           )}

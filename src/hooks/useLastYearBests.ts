@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 const IDLE_TIMEOUT_MS = 500;
 
-export const LAST_YEAR_BESTS_FAILED_TEXT = loadFailureCopy("bests", false).title;
+export const LAST_YEAR_BESTS_FAILED_TEXT = loadFailureCopy("Bests", false).title;
 
 export type LastYearBests = YearBests | "failed" | null;
 

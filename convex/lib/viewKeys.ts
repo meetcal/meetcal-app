@@ -50,8 +50,7 @@ export const recordsOfFederationKey = (federation: string) => `${RECORDS_OF_FEDE
 export const qualifyingTotalsOfEventKey = (event: string) => `${QUALIFYING_TOTALS_OF_EVENT_PREFIX}${escapeKeyPart(foldedFilter(event))}`;
 
 export const wsoKey = (wso: string) => `wso|${escapeKeyPart(wso)}`;
-export const adaptiveKey = (gender: string, excludeFederation: string, season: string) =>
-  `adaptive|${escapeKeyPart(gender.toLowerCase())}|${escapeKeyPart(excludeFederation)}|${escapeKeyPart(season)}`;
+export const adaptiveKey = (gender: string, season: string) => `adaptive|${escapeKeyPart(gender.toLowerCase())}|${escapeKeyPart(season)}`;
 
 export const MEET_INDEX_VIEW = 'index|meets';
 
@@ -94,10 +93,7 @@ export const MEET_PART_SOURCES: Record<MeetViewPart, readonly SourceTable[]> = {
   results: VIEW_SOURCES.meetResults,
 };
 
-export const ADAPTIVE_VIEW_ARGS = [
-  { gender: 'men', excludeFederation: 'BWL' },
-  { gender: 'women', excludeFederation: 'BWL' },
-] as const;
+export const ADAPTIVE_VIEW_GENDERS = ['men', 'women'] as const;
 
 export type HintId = { kind: string; key: string };
 
@@ -110,7 +106,7 @@ export type ParsedViewKey =
   | { family: 'meet'; meet: string; part: MeetViewPart }
   | { family: 'session'; meet: string; sessionNumber: number }
   | { family: 'nat'; federation: string; ageCategory: string }
-  | { family: 'adaptive'; gender: string; excludeFederation: string; season: string }
+  | { family: 'adaptive'; gender: string; season: string }
   | { family: 'wso'; wso: string }
   | { family: 'recordsOfFederation'; federation: string }
   | { family: 'qualifyingTotalsOfEvent'; event: string };
@@ -118,7 +114,7 @@ export type ParsedViewKey =
 const MEET_PART_PATTERN = new RegExp(`^meet\\|([^|]*)\\|(${MEET_VIEW_PARTS.join('|')})$`);
 const MEET_SESSION_PATTERN = /^meet\|([^|]*)\|session\|(\d+)$/;
 const NAT_PATTERN = /^nat\|([^|]*)\|([^|]*)$/;
-const ADAPTIVE_PATTERN = /^adaptive\|([^|]*)\|([^|]*)\|([^|]*)$/;
+const ADAPTIVE_PATTERN = /^adaptive\|([^|]*)\|([^|]*)$/;
 const WSO_PATTERN = /^wso\|([^|]*)$/;
 const RECORDS_OF_FEDERATION_PATTERN = /^records\|([^|]*)$/;
 const QUALIFYING_TOTALS_OF_EVENT_PATTERN = /^qualifying_totals\|([^|]*)$/;
@@ -133,8 +129,8 @@ export function parseViewKey(key: string): ParsedViewKey | null {
   if (nat) return { family: 'nat', federation: unescapeKeyPart(groupOf(nat, 1)), ageCategory: unescapeKeyPart(groupOf(nat, 2)) };
   const adaptive = ADAPTIVE_PATTERN.exec(key);
   if (adaptive) {
-    const [gender = '', excludeFederation = '', season = ''] = adaptive.slice(1).map(unescapeKeyPart);
-    return { family: 'adaptive', gender, excludeFederation, season };
+    const [gender = '', season = ''] = adaptive.slice(1).map(unescapeKeyPart);
+    return { family: 'adaptive', gender, season };
   }
   const wso = WSO_PATTERN.exec(key);
   if (wso) return { family: 'wso', wso: unescapeKeyPart(groupOf(wso, 1)) };

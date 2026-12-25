@@ -1,5 +1,7 @@
 use crate::utils::api::{
-    Basis, BuilderDay, BuilderEdit, BuilderOptions, Grouping, MeetMatch, ScheduleBase, SessionOrder,
+    Basis, BuilderDay, BuilderEdit, BuilderOptions, BuiltSession, Defaults, Grouping, MeetMatch,
+    PublicationStatus, PublishedSchedule, SavedDraft, ScheduleBase, SessionOrder, Work,
+    place_label,
 };
 use serde::{Deserialize, Serialize};
 
@@ -13,55 +15,35 @@ pub(crate) const WEIGH_IN_MINUTES: u32 = 120;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Limit {
     pub field: &'static str,
-    pub label: &'static str,
+    pub name: &'static str,
     pub min: u32,
     pub max: u32,
 }
 
 pub(crate) const SESSION_MINUTES: Limit = Limit {
     field: "sessionMinutes",
-    label: "Session length",
+    name: "Session length",
     min: 15,
     max: 480,
 };
 pub(crate) const BREAK_MINUTES: Limit = Limit {
     field: "breakMinutes",
-    label: "Break between sessions",
+    name: "Break between sessions",
     min: 0,
     max: 240,
 };
 pub(crate) const MAX_ATHLETES_PER_PLATFORM: Limit = Limit {
     field: "maxAthletesPerPlatform",
-    label: "Max athletes per platform",
+    name: "Max athletes per platform",
     min: 1,
     max: 60,
 };
 pub(crate) const MAX_SESSIONS_PER_DAY: Limit = Limit {
     field: "maxSessionsPerDay",
-    label: "Max sessions per day",
+    name: "Max sessions per day",
     min: 1,
     max: 30,
 };
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct PublishedSchedule {
-    pub version: Option<String>,
-    pub options: BuilderOptions,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Defaults {
-    pub meet: String,
-    pub options: BuilderOptions,
-    #[serde(default)]
-    pub sport80_link: Option<String>,
-    #[serde(default)]
-    pub version: Option<String>,
-    #[serde(default)]
-    pub published: Option<PublishedSchedule>,
-}
 
 impl Defaults {
     pub(crate) fn fits(&self, basis: &Basis) -> bool {
@@ -80,149 +62,13 @@ impl Defaults {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub(crate) struct BuilderWarning {
-    pub code: String,
-    pub message: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct BuiltAthlete {
-    pub key: String,
-    pub name: String,
-    pub age: f64,
-    pub club: String,
-    pub weight_class: String,
-    pub entry_total: f64,
-    #[serde(default)]
-    pub withdrawn: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub(crate) struct BoardPlace {
-    pub session: u32,
-    pub number: u32,
-    pub platform: String,
-}
-
-impl BoardPlace {
-    pub(crate) fn label(&self) -> String {
-        place_label(self.number, &self.platform)
-    }
-}
-
-pub(crate) fn place_label(number: u32, place: &str) -> String {
-    format!("Session {number} · {place}")
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub(crate) struct AddedEntrant {
-    pub athlete: BuiltAthlete,
-    pub suggestion: Option<BoardPlace>,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Sport80Changes {
-    pub checked_at: Option<f64>,
-    pub added: Vec<AddedEntrant>,
-    #[serde(default)]
-    pub added_note: String,
-    #[serde(default)]
-    pub withdrawn_note: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct BuiltGroup {
-    pub platform: String,
-    pub label: String,
-    pub weight_classes: Vec<String>,
-    pub athletes: Vec<BuiltAthlete>,
-    #[serde(default)]
-    pub own_times: Option<String>,
-    #[serde(default)]
-    pub locked: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct BuiltSession {
-    pub id: u32,
-    pub number: u32,
-    pub date: String,
-    pub start_time: String,
-    pub weigh_in_time: String,
-    pub groups: Vec<BuiltGroup>,
-    #[serde(default)]
-    pub locked_platforms: Vec<String>,
-}
-
-impl BuiltSession {
-    pub(crate) fn is_locked(&self) -> bool {
-        !self.locked_platforms.is_empty()
-    }
-
-    pub(crate) fn is_scheduled(&self) -> bool {
-        !self.start_time.is_empty() && !self.date.is_empty()
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub(crate) struct BuiltSchedule {
-    pub athletes: u32,
-    pub sessions: Vec<BuiltSession>,
-    pub warnings: Vec<BuilderWarning>,
-    #[serde(default)]
-    pub changes: Option<Sport80Changes>,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct DraftSummary {
-    pub meet: String,
-    pub updated_at: f64,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SavedDraft {
-    pub options: BuilderOptions,
-    pub edits: Vec<BuilderEdit>,
-    pub basis: Basis,
-    pub updated_at: f64,
-}
-
 impl SavedDraft {
-    pub(crate) fn work(&self) -> Work {
-        Work {
-            options: self.options.clone(),
-            edits: self.edits.clone(),
-            basis: self.basis.clone(),
-        }
-    }
-
     pub(crate) fn baseline(&self) -> Baseline {
         Baseline {
-            work: Some(self.work()),
+            work: Some(self.work.clone()),
             draft_updated_at: Some(self.updated_at),
         }
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Publication {
-    pub id: String,
-    pub status: String,
-    pub created_at: f64,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub(crate) struct Publications {
-    pub organizer: bool,
-    pub publications: Vec<Publication>,
 }
 
 pub(crate) fn is_sport80_link(text: &str) -> bool {
@@ -231,7 +77,7 @@ pub(crate) fn is_sport80_link(text: &str) -> bool {
 }
 
 pub(crate) fn match_details(found: &MeetMatch) -> String {
-    use crate::pages::comp_data::format::format_us_date;
+    use crate::shared::format::format_us_date;
     let dates = match (found.start_date.as_str(), found.end_date.as_str()) {
         ("", _) => String::new(),
         (start, end) if end.is_empty() || end == start => format_us_date(start),
@@ -252,23 +98,16 @@ pub(crate) fn unbuilt_message(kept_edits: usize, message: &str) -> String {
     }
 }
 
-pub(crate) fn publication_status_label(status: &str) -> &'static str {
+pub(crate) fn publication_status_label(status: PublicationStatus) -> &'static str {
     match status {
-        "pending" => "In Review",
-        "live" => "Live",
-        "approved" => "Approved",
-        "rejected" => "Rejected",
-        "superseded" => "Replaced",
-        "expired" => "Expired",
-        _ => "Unknown",
+        PublicationStatus::Pending => "In Review",
+        PublicationStatus::Live => "Live",
+        PublicationStatus::Approved => "Approved",
+        PublicationStatus::Rejected => "Rejected",
+        PublicationStatus::Superseded => "Replaced",
+        PublicationStatus::Expired => "Expired",
+        PublicationStatus::Unknown => "Unknown",
     }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Work {
-    pub options: BuilderOptions,
-    pub edits: Vec<BuilderEdit>,
-    pub basis: Basis,
 }
 
 impl Work {
@@ -288,16 +127,12 @@ pub(crate) struct Baseline {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "StoredWork")]
 pub(crate) struct LocalWork {
-    pub options: BuilderOptions,
-    pub edits: Vec<BuilderEdit>,
-    #[serde(default)]
-    pub basis: Basis,
+    #[serde(flatten)]
+    pub work: Work,
     pub saved_at: f64,
-    #[serde(default)]
     pub draft_updated_at: Option<f64>,
-    #[serde(default = "unsaved_until_known")]
     pub unsaved: bool,
 }
 
@@ -312,26 +147,16 @@ impl LocalWork {
             .as_ref()
             .is_some_and(|baseline| baseline.matches(&work));
         Self {
-            options: work.options,
-            edits: work.edits,
-            basis: work.basis,
+            work,
             saved_at,
             draft_updated_at: baseline.draft_updated_at,
             unsaved,
         }
     }
 
-    pub(crate) fn work(&self) -> Work {
-        Work {
-            options: self.options.clone(),
-            edits: self.edits.clone(),
-            basis: self.basis.clone(),
-        }
-    }
-
     fn baseline(&self) -> Baseline {
         Baseline {
-            work: (!self.unsaved).then(|| self.work()),
+            work: (!self.unsaved).then(|| self.work.clone()),
             draft_updated_at: self.draft_updated_at,
         }
     }
@@ -345,11 +170,11 @@ pub(crate) enum Newer {
 }
 
 pub(crate) fn newer_of(defaults: &Defaults, draft: &SavedDraft, local: &LocalWork) -> Newer {
-    if local.work().matches(&draft.work()) {
+    if local.work.matches(&draft.work) {
         return Newer::Draft;
     }
-    let local_fits = defaults.fits(&local.basis);
-    if local_fits != defaults.fits(&draft.basis) {
+    let local_fits = defaults.fits(&local.work.basis);
+    if local_fits != defaults.fits(&draft.work.basis) {
         return if local_fits {
             Newer::Browser
         } else {
@@ -369,11 +194,38 @@ pub(crate) fn newer_of(defaults: &Defaults, draft: &SavedDraft, local: &LocalWor
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredWork {
+    options: BuilderOptions,
+    edits: Vec<BuilderEdit>,
+    #[serde(default)]
+    basis: Basis,
+    saved_at: f64,
+    #[serde(default)]
+    draft_updated_at: Option<f64>,
+    #[serde(default = "unsaved_until_known")]
+    unsaved: bool,
+}
+
+impl From<StoredWork> for LocalWork {
+    fn from(stored: StoredWork) -> Self {
+        Self {
+            work: Work {
+                options: stored.options,
+                edits: stored.edits,
+                basis: stored.basis,
+            },
+            saved_at: stored.saved_at,
+            draft_updated_at: stored.draft_updated_at,
+            unsaved: stored.unsaved,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Start {
-    pub options: BuilderOptions,
-    pub edits: Vec<BuilderEdit>,
-    pub basis: Basis,
+    pub work: Work,
     pub built: bool,
     pub notice: Option<&'static str>,
     pub baseline: Baseline,
@@ -402,7 +254,7 @@ pub(crate) fn starting_point(
         .as_ref()
         .zip(local.as_ref())
         .is_some_and(|(draft, local)| {
-            local.unsaved && !defaults.fits(&local.basis) && !local.work().matches(&draft.work())
+            local.unsaved && !defaults.fits(&local.work.basis) && !local.work.matches(&draft.work)
         });
     let newest = match (draft, local) {
         (Some(draft), Some(local)) if newer_of(defaults, &draft, &local) != Newer::Draft => {
@@ -413,10 +265,10 @@ pub(crate) fn starting_point(
             } else {
                 local.baseline()
             };
-            Some((local.work(), baseline))
+            Some((local.work.clone(), baseline))
         }
-        (Some(draft), _) => Some((draft.work(), draft.baseline())),
-        (None, Some(local)) => Some((local.work(), local.baseline())),
+        (Some(draft), _) => Some((draft.work.clone(), draft.baseline())),
+        (None, Some(local)) => Some((local.work.clone(), local.baseline())),
         (None, None) => None,
     };
     let entries_now = Basis {
@@ -433,50 +285,48 @@ pub(crate) fn starting_point(
         (Some(_), None) => Some(UNPUBLISHED_WORK_NOTICE),
         (None, _) => None,
     };
-    let draft_updated_at = newest
-        .as_ref()
-        .and_then(|(_, baseline)| baseline.draft_updated_at);
+    let baseline = Baseline {
+        work: None,
+        draft_updated_at: newest
+            .as_ref()
+            .and_then(|(_, baseline)| baseline.draft_updated_at),
+    };
+    let unedited = |options: &BuilderOptions, basis| Work {
+        options: options.clone(),
+        edits: Vec::new(),
+        basis,
+    };
     match (newest, defaults.published.as_ref()) {
         (Some((work, baseline)), published) if fits => Start {
-            options: work.options,
-            edits: work.edits,
-            basis: if published.is_some() {
-                work.basis
-            } else {
-                entries_now
+            work: Work {
+                basis: if published.is_some() {
+                    work.basis
+                } else {
+                    entries_now
+                },
+                ..work
             },
             built: true,
             notice,
             baseline,
         },
         (_, Some(published)) => {
-            let work = Work {
-                options: published.options.clone(),
-                edits: Vec::new(),
-                basis: published_basis(published),
-            };
+            let work = unedited(&published.options, published_basis(published));
             Start {
-                options: work.options.clone(),
-                edits: Vec::new(),
-                basis: work.basis.clone(),
+                baseline: Baseline {
+                    work: Some(work.clone()),
+                    ..baseline
+                },
+                work,
                 built: true,
                 notice,
-                baseline: Baseline {
-                    work: Some(work),
-                    draft_updated_at,
-                },
             }
         }
         (_, None) => Start {
-            options: defaults.options.clone(),
-            edits: Vec::new(),
-            basis: entries_now,
+            work: unedited(&defaults.options, entries_now),
             built: false,
             notice,
-            baseline: Baseline {
-                work: None,
-                draft_updated_at,
-            },
+            baseline,
         },
     }
 }
@@ -567,7 +417,7 @@ fn whole_number(text: &str, limit: Limit) -> Result<u32, String> {
         .ok_or_else(|| {
             format!(
                 "{} must be a whole number from {} to {}.",
-                limit.label, limit.min, limit.max
+                limit.name, limit.min, limit.max
             )
         })
 }
@@ -595,7 +445,7 @@ pub(crate) fn is_clock(text: &str) -> bool {
 }
 
 pub(crate) fn checked_options(form: &OptionsForm) -> Result<BuilderOptions, String> {
-    use crate::pages::comp_data::format::format_us_date;
+    use crate::shared::format::format_us_date;
     let mut days = Vec::new();
     for day in form.days.iter().filter(|day| day.included) {
         let first_start = day.first_start.trim();
@@ -752,7 +602,7 @@ pub(crate) fn cooldown_note(checked_at: &str, next_check_at: &str) -> String {
 }
 
 pub(crate) fn session_when(session: &BuiltSession) -> String {
-    use crate::pages::comp_data::format::{format_us_date, format_us_time};
+    use crate::shared::format::{format_us_date, format_us_time};
     if session.is_scheduled() {
         format!(
             "{} · {}",
@@ -767,6 +617,7 @@ pub(crate) fn session_when(session: &BuiltSession) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::sources::assert_server_limits;
 
     #[test]
     fn links_load_and_anything_else_searches_by_name() {
@@ -864,19 +715,19 @@ mod tests {
             );
             assert!(server.contains(&written), "{} differs", limit.field);
         }
-        for (name, value) in [
-            ("MAX_BUILDER_DAYS", MAX_BUILDER_DAYS),
-            ("MAX_BUILDER_PLATFORMS", MAX_BUILDER_PLATFORMS),
-            ("MAX_PLATFORM_NAME_LENGTH", MAX_PLATFORM_NAME_LENGTH),
-            ("MAX_BUILDER_EDITS", MAX_BUILDER_EDITS),
-        ] {
-            assert!(
-                server.contains(&format!("export const {name} = {value};")),
-                "{name} differs"
-            );
-        }
-        assert!(server.contains("export const MINUTES_PER_DAY = 24 * 60;"));
-        assert!(server.contains("export const WEIGH_IN_MINUTES = 120;"));
+        assert_server_limits(
+            server,
+            "MAX_",
+            &[
+                ("MAX_BUILDER_DAYS", MAX_BUILDER_DAYS as f64),
+                ("MAX_BUILDER_PLATFORMS", MAX_BUILDER_PLATFORMS as f64),
+                ("MAX_PLATFORM_NAME_LENGTH", MAX_PLATFORM_NAME_LENGTH as f64),
+                ("MAX_BUILDER_EDITS", MAX_BUILDER_EDITS as f64),
+                ("MINUTES_PER_DAY", f64::from(MINUTES_PER_DAY)),
+                ("WEIGH_IN_MINUTES", f64::from(WEIGH_IN_MINUTES)),
+            ],
+            &[],
+        );
     }
 
     #[test]
@@ -1036,7 +887,7 @@ mod tests {
             "savedAt": 1
         }))
         .unwrap();
-        let sent = serde_json::to_value(&saved.options).unwrap();
+        let sent = serde_json::to_value(&saved.work.options).unwrap();
         assert_eq!(sent.get("weighInMinutes"), None);
         assert_eq!(sent.get("sessionMinutes"), Some(&serde_json::json!(120)));
     }
@@ -1084,12 +935,7 @@ mod tests {
     }
 
     fn draft_of(work: Work, updated_at: f64) -> SavedDraft {
-        SavedDraft {
-            options: work.options,
-            edits: work.edits,
-            basis: work.basis,
-            updated_at,
-        }
+        SavedDraft { work, updated_at }
     }
 
     const DEVICE_CLOCK_FAR_BEHIND: f64 = 1.0;
@@ -1179,7 +1025,7 @@ mod tests {
         let opened_over = |work: Work| {
             let local = LocalWork::new(work, &older, 1.0);
             let start = starting_point(&defaults, Some(draft_of(on("p2", 60), 100.0)), Some(local));
-            assert_eq!(start.options.session_minutes, 60);
+            assert_eq!(start.work.options.session_minutes, 60);
             start.notice
         };
         assert_eq!(opened_over(on("p1", 100)), Some(NEWER_DRAFT_NOTICE));
@@ -1193,7 +1039,7 @@ mod tests {
             let local = LocalWork::new(work, &older, 1.0);
             let draft = draft_of(lasting(60), 100.0);
             let start = starting_point(&meet_defaults(None), Some(draft), Some(local));
-            assert_eq!(start.options.session_minutes, 60);
+            assert_eq!(start.work.options.session_minutes, 60);
             start.notice
         };
         assert_eq!(taken_down(on("p1", 100)), Some(UNPUBLISHED_CHANGES_NOTICE));
@@ -1221,7 +1067,7 @@ mod tests {
         assert!(!kept.unsaved);
         assert_eq!(newer_of(&defaults, &draft, &kept), Newer::Browser);
         let reopened = starting_point(&defaults, Some(draft.clone()), Some(kept));
-        assert_eq!(reopened.options.session_minutes, 100);
+        assert_eq!(reopened.work.options.session_minutes, 100);
         assert_eq!(reopened.notice, None);
         assert_eq!(reopened.baseline, published);
 
@@ -1244,7 +1090,7 @@ mod tests {
             "savedAt": 1
         }))
         .unwrap();
-        assert_eq!(older.basis, entries_basis());
+        assert_eq!(older.work.basis, entries_basis());
         assert_eq!(older.draft_updated_at, None);
         assert!(older.unsaved);
         assert_eq!(
@@ -1259,9 +1105,11 @@ mod tests {
         assert_eq!(
             starting_point(&defaults, None, None),
             Start {
-                options: options(),
-                edits: Vec::new(),
-                basis: entries_basis(),
+                work: Work {
+                    options: options(),
+                    edits: Vec::new(),
+                    basis: entries_basis(),
+                },
                 built: false,
                 notice: None,
                 baseline: Baseline::default(),
@@ -1269,12 +1117,12 @@ mod tests {
         );
         let draft = draft_of(lasting(90), 100.0);
         let opened = starting_point(&defaults, Some(draft.clone()), None);
-        assert_eq!(opened.options.session_minutes, 90);
+        assert_eq!(opened.work.options.session_minutes, 90);
         assert_eq!(opened.baseline, draft.baseline());
 
         let edited = LocalWork::new(lasting(100), &draft.baseline(), 1.0);
         let resumed = starting_point(&defaults, Some(draft.clone()), Some(edited.clone()));
-        assert_eq!(resumed.options.session_minutes, 100);
+        assert_eq!(resumed.work.options.session_minutes, 100);
         assert_eq!(resumed.baseline, draft.baseline());
 
         let signed_out = starting_point(&defaults, None, Some(edited));
@@ -1288,7 +1136,7 @@ mod tests {
         let saved_elsewhere = draft_of(lasting(60), 200.0);
         let own_work = LocalWork::new(lasting(100), &draft.baseline(), 1.0);
         let undecided = starting_point(&defaults, Some(saved_elsewhere), Some(own_work));
-        assert_eq!(undecided.options.session_minutes, 100);
+        assert_eq!(undecided.work.options.session_minutes, 100);
         assert_eq!(undecided.baseline.draft_updated_at, Some(100.0));
     }
 
@@ -1305,52 +1153,54 @@ mod tests {
             with_session: 2,
         };
         let work = |basis: Basis| LocalWork {
-            options: options(),
-            edits: vec![edit.clone()],
-            basis,
+            work: Work {
+                options: options(),
+                edits: vec![edit.clone()],
+                basis,
+            },
             saved_at: 1.0,
             draft_updated_at: None,
             unsaved: true,
         };
         let fresh = starting_point(&defaults, None, None);
-        assert_eq!(fresh.options, published_options);
-        assert_eq!(fresh.basis, published_on("p2"));
-        assert!(fresh.built && fresh.notice.is_none() && fresh.edits.is_empty());
+        assert_eq!(fresh.work.options, published_options);
+        assert_eq!(fresh.work.basis, published_on("p2"));
+        assert!(fresh.built && fresh.notice.is_none() && fresh.work.edits.is_empty());
         let resumed = starting_point(&defaults, None, Some(work(published_on("p2"))));
-        assert_eq!(resumed.edits, vec![edit.clone()]);
+        assert_eq!(resumed.work.edits, vec![edit.clone()]);
         assert_eq!(resumed.notice, None);
         let from_scratch = Basis {
             base: ScheduleBase::Entries,
             base_version: Some("p2".to_owned()),
         };
         let rebuilt = starting_point(&defaults, None, Some(work(from_scratch.clone())));
-        assert_eq!(rebuilt.basis, from_scratch);
-        assert_eq!(rebuilt.edits, vec![edit.clone()]);
+        assert_eq!(rebuilt.work.basis, from_scratch);
+        assert_eq!(rebuilt.work.edits, vec![edit.clone()]);
         assert_eq!(rebuilt.notice, None);
         for stale in [published_on("p1"), entries_basis()] {
             let start = starting_point(&defaults, None, Some(work(stale)));
-            assert_eq!(start.basis, published_on("p2"));
-            assert!(start.edits.is_empty());
+            assert_eq!(start.work.basis, published_on("p2"));
+            assert!(start.work.edits.is_empty());
             assert_eq!(start.notice, Some(STALE_WORK_NOTICE));
         }
         let mut unpublished = meet_defaults(None);
         unpublished.version = Some("p3".to_owned());
         let gone = starting_point(&unpublished, None, Some(work(published_on("p2"))));
-        assert_eq!(gone.basis.base_version.as_deref(), Some("p3"));
-        assert!(!gone.built && gone.edits.is_empty());
+        assert_eq!(gone.work.basis.base_version.as_deref(), Some("p3"));
+        assert!(!gone.built && gone.work.edits.is_empty());
         assert_eq!(gone.notice, Some(UNPUBLISHED_WORK_NOTICE));
         let entries_work = starting_point(&unpublished, None, Some(work(from_scratch)));
         assert_eq!(
-            entries_work.basis,
+            entries_work.work.basis,
             Basis {
                 base: ScheduleBase::Entries,
                 base_version: Some("p3".to_owned())
             }
         );
-        assert_eq!(entries_work.edits, vec![edit.clone()]);
+        assert_eq!(entries_work.work.edits, vec![edit.clone()]);
         assert_eq!(entries_work.notice, None);
         let opened_fresh = starting_point(&unpublished, None, None);
-        assert_eq!(opened_fresh.basis.base_version.as_deref(), Some("p3"));
+        assert_eq!(opened_fresh.work.basis.base_version.as_deref(), Some("p3"));
         let saved: SavedDraft = serde_json::from_value(serde_json::json!({
             "options": serde_json::to_value(options()).unwrap(),
             "edits": [],
@@ -1358,7 +1208,7 @@ mod tests {
             "updatedAt": 1
         }))
         .unwrap();
-        assert_eq!(saved.basis, published_on("p2"));
+        assert_eq!(saved.work.basis, published_on("p2"));
     }
 
     #[test]
@@ -1382,52 +1232,6 @@ mod tests {
         assert_eq!(
             cooldown_note("7:20 PM", "7:30 PM"),
             "Sport80 was checked at 7:20 PM, a few minutes ago. Check again after 7:30 PM."
-        );
-    }
-
-    #[test]
-    fn a_published_base_answer_parses_with_its_sport80_changes() {
-        let preview: BuiltSchedule = serde_json::from_value(serde_json::json!({
-            "athletes": 1,
-            "sessions": [{
-                "id": 3, "number": 1, "date": "2026-11-14", "startTime": "09:00:00", "weighInTime": "07:00:00",
-                "groups": [{
-                    "platform": "Red", "gender": "Female", "ageGroup": "open", "split": "", "label": "W 48",
-                    "weightClasses": ["48"],
-                    "athletes": [{ "key": "1|ann", "memberId": "1", "name": "Ann", "age": 25, "club": "Club", "gender": "Female", "weightClass": "48", "entryTotal": 100, "withdrawn": true }]
-                }]
-            }],
-            "warnings": [],
-            "changes": {
-                "checkedAt": 1700000000000_u64,
-                "added": [{
-                    "athlete": { "key": "2|bea", "memberId": "2", "name": "Bea", "age": 22, "club": "", "gender": "Female", "weightClass": "48", "entryTotal": 90 },
-                    "suggestion": { "session": 3, "number": 1, "platform": "Red" }
-                }],
-                "withdrawn": [{
-                    "athlete": { "key": "1|ann", "memberId": "1", "name": "Ann", "age": 25, "club": "Club", "gender": "Female", "weightClass": "48", "entryTotal": 100, "withdrawn": true },
-                    "place": { "session": 3, "number": 1, "platform": "Red" },
-                    "occurrence": 0
-                }],
-                "addedNote": "1 new lifter isn’t placed, so they stay off the start list when you publish.",
-                "withdrawnNote": "1 lifter is marked on the board. Remove takes them off the start list when you publish."
-            }
-        }))
-        .unwrap();
-        let athlete = &preview.sessions[0].groups[0].athletes[0];
-        assert!(athlete.withdrawn);
-        let changes = preview.changes.unwrap();
-        assert_eq!(
-            changes.added[0]
-                .suggestion
-                .as_ref()
-                .map(BoardPlace::label)
-                .as_deref(),
-            Some("Session 1 · Red")
-        );
-        assert_eq!(
-            changes.withdrawn_note,
-            "1 lifter is marked on the board. Remove takes them off the start list when you publish."
         );
     }
 
@@ -1477,59 +1281,11 @@ mod tests {
     }
 
     #[test]
-    fn a_platform_reads_its_own_times_from_the_answer() {
-        let answer: BuiltGroup = serde_json::from_value(serde_json::json!({
-            "platform": "Blue", "label": "M 89", "weightClasses": ["89"], "athletes": [],
-            "ownTimes": "Weigh-In 8:00 AM · Start 9:30 AM"
-        }))
-        .unwrap();
-        assert_eq!(
-            answer.own_times.as_deref(),
-            Some("Weigh-In 8:00 AM · Start 9:30 AM")
-        );
-        let same: BuiltGroup = serde_json::from_value(serde_json::json!({
-            "platform": "Red", "label": "W 58", "weightClasses": ["58"], "athletes": [], "ownTimes": null
-        }))
-        .unwrap();
-        assert_eq!(same.own_times, None);
-    }
-
-    #[test]
     fn an_unscheduled_session_says_so() {
         let mut unscheduled = session(1, 1);
         unscheduled.start_time = String::new();
         unscheduled.date = String::new();
         assert_eq!(session_when(&unscheduled), "No Time");
         assert_eq!(session_when(&session(1, 1)), "November 14, 2026 · 9:00 AM");
-    }
-
-    #[test]
-    fn the_servers_answers_parse() {
-        let preview: BuiltSchedule = serde_json::from_value(serde_json::json!({
-            "athletes": 1,
-            "sessions": [{
-                "id": 3, "number": 1, "date": "2026-11-14", "startTime": "09:00:00", "weighInTime": "07:00:00",
-                "groups": [{
-                    "platform": "Red", "gender": "Female", "ageGroup": "youth", "split": "", "label": "W 48 (Youth)",
-                    "weightClasses": ["48"],
-                    "athletes": [{ "key": "1|ann", "memberId": "1", "name": "Ann", "age": 15, "club": "Club", "gender": "Female", "weightClass": "48", "entryTotal": 100 }]
-                }]
-            }],
-            "warnings": [{ "code": "unscheduled", "message": "1 session did not fit." }]
-        }))
-        .unwrap();
-        assert_eq!(preview.sessions.len(), 1);
-        let publications: Publications = serde_json::from_value(serde_json::json!({
-            "organizer": false,
-            "publications": [{ "id": "p1", "status": "pending", "createdAt": 1, "decidedAt": null }]
-        }))
-        .unwrap();
-        assert_eq!(
-            publications
-                .publications
-                .first()
-                .map(|publication| publication_status_label(&publication.status)),
-            Some("In Review")
-        );
     }
 }
