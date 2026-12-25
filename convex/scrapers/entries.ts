@@ -8,8 +8,9 @@ import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 import type { AttemptFailed } from '../lib/effects';
 import { fetchJson, requested, SLOW_SITE_TIMEOUT_MS, type RequestError, type RequestOptions } from './lib/http';
-import { entriesEndpoint, entriesEventId, entryFromRow, meetFromTitle, readEntriesTable, unstoredEntriesMessage, type Entry, type EntryRow } from './parse/entries';
+import { entriesEndpoint, entryFromRow, meetFromTitle, readEntriesTable, unstoredEntriesMessage, type Entry, type EntryRow } from './parse/entries';
 import { sourcesFailed } from '../lib/cronAlerts';
+import { entriesEventId } from '../lib/sport80Meets';
 import { NOT_REACHED, runBudget, type RunBudget } from './lib/budget';
 import { parsing, runScraper, SourceUnreadable, storing } from './lib/sourceError';
 

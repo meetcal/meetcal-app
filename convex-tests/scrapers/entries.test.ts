@@ -1,6 +1,5 @@
 import {
   entriesEndpoint,
-  entriesEventId,
   entryFromRow,
   lastNameOf,
   meetFromTitle,
@@ -8,6 +7,7 @@ import {
 } from '../../convex/scrapers/parse/entries';
 import { truncatedEntryRow } from '../../convex/ingest';
 import { placeholderMemberId } from '../../convex/lib/memberIds';
+import { entriesEventId } from '../../convex/lib/sport80Meets';
 import { entriesMeet, meetsForSync } from '../../convex/scrapers/queries';
 import { fakeMutationCtx, handlerOf } from '../support/fakeDb';
 
