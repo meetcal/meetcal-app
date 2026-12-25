@@ -1,8 +1,8 @@
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
-import type { LiftResult } from "@/data/types/athletes";
-import { getLastYearBestsBatch, preloadYearBests, type YearBests } from "@/lib/start-list-api";
+import type { AthleteBests, LiftResult } from "@/data/types/athletes";
+import { loadBests, preloadYearBests } from "@/lib/athlete-bests";
 import {
   usePreloadYearBests,
   useYearBestsForSort,
@@ -11,17 +11,17 @@ import {
 } from "./useStartListBests";
 import { itemAt } from "@/test-support/checked-access";
 
-jest.mock("@/lib/start-list-api", () => ({
-  getLastYearBestsBatch: jest.fn(),
+jest.mock("@/lib/athlete-bests", () => ({
+  loadBests: jest.fn(),
   preloadYearBests: jest.fn(),
 }));
 
 const lifter = (name: string) => ({ name }) as unknown as LiftResult;
-const bests = (total: number): YearBests => ({ bestSnatch: 0, bestCJ: 0, bestTotal: total });
+const bests = (total: number): AthleteBests => ({ snatch_best: null, cj_best: null, total: total });
 const scores = (rows: LiftResult[], total: number) =>
   Object.fromEntries(rows.map(({ name }) => [name, bests(total)]));
 
-let result: Record<string, YearBests> = {};
+let result: Record<string, AthleteBests> = {};
 function BestsHarness({ athletes, enabled }: { athletes: LiftResult[]; enabled: boolean }) {
   const value = useYearBestsForSort(athletes, enabled);
   React.useEffect(() => {
@@ -39,7 +39,7 @@ let tree!: ReactTestRenderer;
 
 beforeEach(() => {
   jest.resetAllMocks();
-  jest.mocked(getLastYearBestsBatch).mockResolvedValue({});
+  jest.mocked(loadBests).mockResolvedValue({});
   result = {};
 });
 
@@ -53,19 +53,19 @@ describe("useYearBestsForSort", () => {
     act(() => {
       tree = create(<BestsHarness athletes={[lifter("A")]} enabled={false} />);
     });
-    expect(getLastYearBestsBatch).not.toHaveBeenCalled();
+    expect(loadBests).not.toHaveBeenCalled();
   });
 
   it("keeps a running sort lookup when typing narrows the list to names it already covers", async () => {
-    const pending = Promise.withResolvers<Record<string, YearBests>>();
-    jest.mocked(getLastYearBestsBatch).mockReturnValue(pending.promise);
+    const pending = Promise.withResolvers<Record<string, AthleteBests>>();
+    jest.mocked(loadBests).mockReturnValue(pending.promise);
     const athletes = [lifter("Jane"), lifter("John"), lifter("Alex")];
     act(() => {
       tree = create(<BestsHarness athletes={athletes} enabled />);
     });
     act(() => tree.update(<BestsHarness athletes={athletes.slice(0, 2)} enabled />));
     act(() => tree.update(<BestsHarness athletes={athletes.slice(1, 2)} enabled />));
-    expect(getLastYearBestsBatch).toHaveBeenCalledTimes(1);
+    expect(loadBests).toHaveBeenCalledTimes(1);
 
     await act(async () => pending.resolve({ John: bests(210) }));
     expect(result.John).toEqual(bests(210));
@@ -73,10 +73,10 @@ describe("useYearBestsForSort", () => {
 
   it("coalesces a widening search while more than one chunk of bests is in flight", async () => {
     const athletes = Array.from({ length: 300 }, (_, index) => lifter(`Athlete ${index}`));
-    const pending = Promise.withResolvers<Record<string, YearBests>>();
+    const pending = Promise.withResolvers<Record<string, AthleteBests>>();
     const first = athletes.slice(0, 150);
     const rest = athletes.slice(150);
-    jest.mocked(getLastYearBestsBatch)
+    jest.mocked(loadBests)
       .mockReturnValueOnce(pending.promise)
       .mockResolvedValueOnce(scores(rest, 250));
     act(() => {
@@ -84,18 +84,18 @@ describe("useYearBestsForSort", () => {
     });
     act(() => tree.update(<BestsHarness athletes={athletes.slice(0, 225)} enabled />));
     act(() => tree.update(<BestsHarness athletes={athletes} enabled />));
-    expect(getLastYearBestsBatch).toHaveBeenCalledTimes(1);
+    expect(loadBests).toHaveBeenCalledTimes(1);
     expect(result).toEqual({});
 
     await act(async () => pending.resolve(scores(first, 200)));
-    expect(getLastYearBestsBatch).toHaveBeenCalledTimes(2);
-    expect(getLastYearBestsBatch).toHaveBeenLastCalledWith(rest.map(({ name }) => name));
+    expect(loadBests).toHaveBeenCalledTimes(2);
+    expect(loadBests).toHaveBeenLastCalledWith(rest.map(({ name }) => name));
     expect(result).toEqual({ ...scores(first, 200), ...scores(rest, 250) });
   });
 
   it("reuses loaded rows across sorts and searches but checks a refreshed roster again", async () => {
     const athletes = [lifter("Jane"), lifter("John")];
-    jest.mocked(getLastYearBestsBatch)
+    jest.mocked(loadBests)
       .mockResolvedValueOnce({ Jane: bests(210), John: bests(205) })
       .mockResolvedValueOnce({ Jane: bests(215), John: bests(205) });
     await act(async () => {
@@ -103,7 +103,7 @@ describe("useYearBestsForSort", () => {
     });
     await act(async () => tree.update(<BestsHarness athletes={athletes.slice(0, 1)} enabled />));
     await act(async () => tree.update(<BestsHarness athletes={[...athletes]} enabled />));
-    expect(getLastYearBestsBatch).toHaveBeenCalledTimes(1);
+    expect(loadBests).toHaveBeenCalledTimes(1);
     expect(result.Jane).toEqual(bests(210));
 
     const refreshed = [lifter("Jane"), lifter("John")];
@@ -112,10 +112,10 @@ describe("useYearBestsForSort", () => {
   });
 
   it("loads the current selection if a smaller pending search fails", async () => {
-    const pending = Promise.withResolvers<Record<string, YearBests>>();
+    const pending = Promise.withResolvers<Record<string, AthleteBests>>();
     const john = lifter("John");
     const everyone = [john, lifter("Jane")];
-    jest.mocked(getLastYearBestsBatch)
+    jest.mocked(loadBests)
       .mockReturnValueOnce(pending.promise)
       .mockResolvedValueOnce({ Jane: bests(220), John: bests(210) });
     act(() => {
@@ -123,17 +123,17 @@ describe("useYearBestsForSort", () => {
     });
     act(() => tree.update(<BestsHarness athletes={everyone} enabled />));
     await act(async () => pending.reject(new Error("offline")));
-    expect(getLastYearBestsBatch).toHaveBeenLastCalledWith(["John", "Jane"]);
-    expect(getLastYearBestsBatch).toHaveBeenCalledTimes(2);
+    expect(loadBests).toHaveBeenLastCalledWith(["John", "Jane"]);
+    expect(loadBests).toHaveBeenCalledTimes(2);
     expect(result).toEqual({ Jane: bests(220), John: bests(210) });
   });
 
   it("reuses unsettled lookups when switching between two large groups", async () => {
     const first = Array.from({ length: 150 }, (_, index) => lifter(`A${index}`));
     const second = Array.from({ length: 150 }, (_, index) => lifter(`B${index}`));
-    const a = Promise.withResolvers<Record<string, YearBests>>();
-    const b = Promise.withResolvers<Record<string, YearBests>>();
-    jest.mocked(getLastYearBestsBatch)
+    const a = Promise.withResolvers<Record<string, AthleteBests>>();
+    const b = Promise.withResolvers<Record<string, AthleteBests>>();
+    jest.mocked(loadBests)
       .mockReturnValueOnce(a.promise)
       .mockReturnValueOnce(b.promise);
     act(() => {
@@ -141,17 +141,17 @@ describe("useYearBestsForSort", () => {
     });
     act(() => tree.update(<BestsHarness athletes={second} enabled />));
     act(() => tree.update(<BestsHarness athletes={[...first]} enabled />));
-    expect(getLastYearBestsBatch).toHaveBeenCalledTimes(2);
+    expect(loadBests).toHaveBeenCalledTimes(2);
     await act(async () => a.resolve(scores(first, 220)));
     await act(async () => b.resolve(scores(second, 230)));
     expect(result).toEqual(scores(first, 220));
-    expect(getLastYearBestsBatch).toHaveBeenCalledTimes(2);
+    expect(loadBests).toHaveBeenCalledTimes(2);
   });
 
   it("does not rank a previously filtered group ahead of athletes still being loaded", async () => {
-    const pending = Promise.withResolvers<Record<string, YearBests>>();
+    const pending = Promise.withResolvers<Record<string, AthleteBests>>();
     const john = lifter("John");
-    jest.mocked(getLastYearBestsBatch)
+    jest.mocked(loadBests)
       .mockResolvedValueOnce({ John: bests(210) })
       .mockReturnValueOnce(pending.promise);
     await act(async () => {
@@ -161,7 +161,7 @@ describe("useYearBestsForSort", () => {
 
     const everyone = [lifter("Jane"), john];
     act(() => tree.update(<BestsHarness athletes={everyone} enabled />));
-    expect(getLastYearBestsBatch).toHaveBeenLastCalledWith(["Jane"]);
+    expect(loadBests).toHaveBeenLastCalledWith(["Jane"]);
     expect(result).toEqual({});
     await act(async () => pending.resolve({ Jane: bests(250) }));
     expect(result).toEqual({ John: bests(210), Jane: bests(250) });
@@ -170,8 +170,8 @@ describe("useYearBestsForSort", () => {
   it("keeps known offline scores when widening fails and retries missing names on the next filter", async () => {
     const zoe = lifter("Zoe");
     const amy = lifter("Amy");
-    const pending = Promise.withResolvers<Record<string, YearBests>>();
-    jest.mocked(getLastYearBestsBatch)
+    const pending = Promise.withResolvers<Record<string, AthleteBests>>();
+    jest.mocked(loadBests)
       .mockResolvedValueOnce({ Zoe: bests(210) })
       .mockReturnValueOnce(pending.promise)
       .mockResolvedValueOnce({ Amy: bests(230) });
@@ -182,19 +182,19 @@ describe("useYearBestsForSort", () => {
     expect(result).toEqual({});
     await act(async () => pending.reject(new Error("offline")));
     expect(result).toEqual({ Zoe: bests(210) });
-    expect(getLastYearBestsBatch).toHaveBeenCalledTimes(2);
+    expect(loadBests).toHaveBeenCalledTimes(2);
 
     await act(async () => tree.update(<BestsHarness athletes={[amy]} enabled />));
-    expect(getLastYearBestsBatch).toHaveBeenLastCalledWith(["Amy"]);
+    expect(loadBests).toHaveBeenLastCalledWith(["Amy"]);
     expect(result.Amy).toEqual(bests(230));
   });
 
   it("retries missing names once when a joined lookup only returns filtered-out scores", async () => {
     const zoe = lifter("Zoe");
     const others = [lifter("Amy"), lifter("Bill")];
-    const pending = Promise.withResolvers<Record<string, YearBests>>();
+    const pending = Promise.withResolvers<Record<string, AthleteBests>>();
     const recovered = { Amy: bests(230), Bill: bests(220) };
-    jest.mocked(getLastYearBestsBatch)
+    jest.mocked(loadBests)
       .mockResolvedValueOnce({ Zoe: bests(210) })
       .mockReturnValueOnce(pending.promise)
       .mockResolvedValueOnce(recovered);
@@ -203,17 +203,17 @@ describe("useYearBestsForSort", () => {
     });
     act(() => tree.update(<BestsHarness athletes={[zoe, ...others]} enabled />));
     act(() => tree.update(<BestsHarness athletes={others} enabled />));
-    expect(getLastYearBestsBatch).toHaveBeenCalledTimes(2);
+    expect(loadBests).toHaveBeenCalledTimes(2);
     await act(async () => pending.reject(new Error("offline")));
-    expect(getLastYearBestsBatch).toHaveBeenCalledTimes(3);
-    expect(getLastYearBestsBatch).toHaveBeenLastCalledWith(["Amy", "Bill"]);
+    expect(loadBests).toHaveBeenCalledTimes(3);
+    expect(loadBests).toHaveBeenLastCalledWith(["Amy", "Bill"]);
     expect(result).toEqual(recovered);
   });
 
   it("retries the same names after a failed sort lookup", async () => {
     const warning = jest.spyOn(console, "warn").mockImplementation(() => {});
     const athletes = [lifter("Jane")];
-    jest.mocked(getLastYearBestsBatch)
+    jest.mocked(loadBests)
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValueOnce({ Jane: bests(210) });
     await act(async () => {
@@ -227,15 +227,15 @@ describe("useYearBestsForSort", () => {
   });
 
   it("drops a batch for a roster that has since been replaced", async () => {
-    const pending: ((value: Record<string, YearBests>) => void)[] = [];
+    const pending: ((value: Record<string, AthleteBests>) => void)[] = [];
     jest
-      .mocked(getLastYearBestsBatch)
+      .mocked(loadBests)
       .mockImplementation(() => new Promise((resolve) => pending.push(resolve)));
     const first = [lifter("Old"), lifter("Old")];
     act(() => {
       tree = create(<BestsHarness athletes={first} enabled />);
     });
-    expect(getLastYearBestsBatch).toHaveBeenLastCalledWith(["Old"]);
+    expect(loadBests).toHaveBeenLastCalledWith(["Old"]);
 
     act(() => tree.update(<BestsHarness athletes={[lifter("New")]} enabled />));
     await act(async () => {

@@ -1,6 +1,5 @@
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { useAppColors } from "@/hooks/useAppColors";
-import { getSaveIcon } from "@/lib/start-list-utils";
 import { useNavigation } from "expo-router";
 import React, { useLayoutEffect } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
@@ -35,7 +34,7 @@ export function useDownloadOptionsHeaderButton(onPress: () => void): void {
             accessibilityRole="button"
             accessibilityLabel={DOWNLOAD_OPTIONS_LABEL}
           >
-            <IconSymbol name={getSaveIcon()} size={24} color={colors.text} />
+            <IconSymbol name="square.and.arrow.down" size={24} color={colors.text} />
           </Pressable>
         </View>
       ),

@@ -1,5 +1,4 @@
 import { IconSymbol } from "@/components/ui/IconSymbol";
-import { getChevronIcon } from "@/lib/start-list-utils";
 import { useIsOffline } from "@/hooks/useIsOffline";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { ThemedText } from "@/components/ui/ThemedText";
@@ -14,7 +13,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  Platform,
   Pressable,
   StyleSheet,
   TextInput,
@@ -186,7 +184,7 @@ function ClubMeetsListScreenContent() {
         ) : null}
       </View>
       <IconSymbol
-        name={getChevronIcon("right")}
+        name="chevron.right"
         size={20}
         color={colors.link}
       />
@@ -226,7 +224,7 @@ function ClubMeetsListScreenContent() {
             accessibilityLabel="Back"
           >
             <IconSymbol
-              name={Platform.OS === "ios" ? "chevron.left" : "arrow.back"}
+              name="chevron.left"
               size={24}
               color={colors.text}
             />
@@ -239,7 +237,7 @@ function ClubMeetsListScreenContent() {
               ]}
             >
               <IconSymbol
-                name={Platform.OS === "ios" ? "magnifyingglass" : "search"}
+                name="magnifyingglass"
                 size={18}
                 color={colors.secondaryText}
               />
@@ -261,11 +259,7 @@ function ClubMeetsListScreenContent() {
                   accessibilityLabel="Clear search"
                 >
                   <IconSymbol
-                    name={
-                      Platform.OS === "ios"
-                        ? "xmark.circle.fill"
-                        : "close-circle"
-                    }
+                    name="xmark.circle.fill"
                     size={18}
                     color={colors.secondaryText}
                   />

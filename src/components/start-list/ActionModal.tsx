@@ -3,11 +3,10 @@ import { MaterialSurface } from "@/components/ui/MaterialSurface";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
 import { CALENDAR_EXPORT_IS_PREMIUM } from "@/lib/premium-access";
-import { getChevronIcon, getCloseIcon } from "@/lib/start-list-utils";
 import { ActionModalProps } from "@/types/start-list";
 import { lightImpact as selectionHaptic } from "@/lib/haptics";
 import React from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { AppModal } from "@/components/ui/AppModal";
 
 const ActionModal: React.FC<ActionModalProps> = ({
@@ -69,7 +68,7 @@ const ActionModal: React.FC<ActionModalProps> = ({
                 accessibilityLabel="Close"
               >
                 <IconSymbol
-                  name={getCloseIcon()}
+                  name="xmark"
                   size={20}
                   color={colors.secondaryText}
                 />
@@ -107,7 +106,7 @@ const ActionModal: React.FC<ActionModalProps> = ({
                 </View>
               </View>
               <IconSymbol
-                name={getChevronIcon("right")}
+                name="chevron.right"
                 size={16}
                 color={colors.secondaryText}
               />
@@ -153,7 +152,7 @@ const ActionModal: React.FC<ActionModalProps> = ({
                 </View>
               </View>
               <IconSymbol
-                name={getChevronIcon("right")}
+                name="chevron.right"
                 size={16}
                 color={colors.secondaryText}
               />
@@ -173,12 +172,7 @@ const ActionModal: React.FC<ActionModalProps> = ({
             >
               <View style={styles.saveOptionContent}>
                 <IconSymbol
-                  name={
-                    Platform.select({
-                      ios: "photo",
-                      android: "image",
-                    }) || "photo"
-                  }
+                  name="photo"
                   size={22}
                   color={!isSubscribed ? colors.secondaryText : colors.text}
                 />
@@ -204,12 +198,7 @@ const ActionModal: React.FC<ActionModalProps> = ({
                     </ThemedText>
                     {!isSubscribed && (
                       <IconSymbol
-                        name={
-                          Platform.select({
-                            ios: "lock.fill",
-                            android: "lock",
-                          }) || "lock.fill"
-                        }
+                        name="lock.fill"
                         size={14}
                         color={colors.secondaryText}
                       />
@@ -228,7 +217,7 @@ const ActionModal: React.FC<ActionModalProps> = ({
                 </View>
               </View>
               <IconSymbol
-                name={getChevronIcon("right")}
+                name="chevron.right"
                 size={16}
                 color={colors.secondaryText}
               />
@@ -248,12 +237,7 @@ const ActionModal: React.FC<ActionModalProps> = ({
             >
               <View style={styles.saveOptionContent}>
                 <IconSymbol
-                  name={
-                    Platform.select({
-                      ios: "square.and.arrow.down",
-                      android: "download",
-                    }) || "square.and.arrow.down"
-                  }
+                  name="square.and.arrow.down"
                   size={22}
                   color={!isSubscribed ? colors.secondaryText : colors.text}
                 />
@@ -279,12 +263,7 @@ const ActionModal: React.FC<ActionModalProps> = ({
                     </ThemedText>
                     {!isSubscribed && (
                       <IconSymbol
-                        name={
-                          Platform.select({
-                            ios: "lock.fill",
-                            android: "lock",
-                          }) || "lock.fill"
-                        }
+                        name="lock.fill"
                         size={14}
                         color={colors.secondaryText}
                       />
@@ -303,7 +282,7 @@ const ActionModal: React.FC<ActionModalProps> = ({
                 </View>
               </View>
               <IconSymbol
-                name={getChevronIcon("right")}
+                name="chevron.right"
                 size={16}
                 color={colors.secondaryText}
               />

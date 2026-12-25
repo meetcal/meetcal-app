@@ -46,7 +46,7 @@
     "nsExports": "error"
   },
   "ignoreIssues": {
-    "src/lib/start-list-api.ts": [
+    "src/lib/athlete-bests.ts": [
       "exports"
     ],
     "src/utils/notifications.ts": [

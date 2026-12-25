@@ -1,5 +1,4 @@
 import { IconSymbol } from "@/components/ui/IconSymbol";
-import { getCloseIcon } from "@/lib/start-list-utils";
 import { MaterialSurface } from "@/components/ui/MaterialSurface";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
@@ -89,7 +88,7 @@ export function MeetSelectionModal({
                 onPress={onClose}
               >
                 <IconSymbol
-                  name={getCloseIcon()}
+                  name="xmark"
                   size={20}
                   color={colors.secondaryText}
                 />

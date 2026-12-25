@@ -1,5 +1,4 @@
 import { IconSymbol } from "@/components/ui/IconSymbol";
-import { getChevronIcon } from "@/lib/start-list-utils";
 import { useIsOffline } from "@/hooks/useIsOffline";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { ThemedText } from "@/components/ui/ThemedText";
@@ -14,7 +13,6 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  Platform,
   Pressable,
   StyleSheet,
   TextInput,
@@ -173,7 +171,7 @@ function ShareResultsByClubScreenContent() {
         {item}
       </ThemedText>
       <IconSymbol
-        name={getChevronIcon("right")}
+        name="chevron.right"
         size={20}
         color={colors.link}
       />
@@ -213,7 +211,7 @@ function ShareResultsByClubScreenContent() {
             accessibilityLabel="Back"
           >
             <IconSymbol
-              name={Platform.OS === "ios" ? "chevron.left" : "arrow.back"}
+              name="chevron.left"
               size={24}
               color={colors.text}
             />
@@ -229,12 +227,7 @@ function ShareResultsByClubScreenContent() {
               ]}
             >
               <IconSymbol
-                name={
-                  Platform.select({
-                    ios: "magnifyingglass",
-                    android: "search",
-                  }) || "magnifyingglass"
-                }
+                name="magnifyingglass"
                 size={16}
                 color={colors.secondaryText}
               />
@@ -259,12 +252,7 @@ function ShareResultsByClubScreenContent() {
                   accessibilityLabel="Clear search"
                 >
                   <IconSymbol
-                    name={
-                      Platform.select({
-                        ios: "xmark.circle.fill",
-                        android: "close",
-                      }) || "xmark.circle.fill"
-                    }
+                    name="xmark.circle.fill"
                     size={16}
                     color={colors.secondaryText}
                   />

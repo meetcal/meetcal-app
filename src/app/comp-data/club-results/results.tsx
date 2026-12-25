@@ -21,7 +21,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ActivityIndicator,
   Animated,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -223,7 +222,7 @@ function MeetResultsByClubScreenContent() {
               ) : (
                 <View style={styles.mainShareButtonContent}>
                   <IconSymbol
-                    name={Platform.OS === "ios" ? "square.and.arrow.up" : "share"}
+                    name="square.and.arrow.up"
                     size={20}
                     color={Palette.white}
                   />

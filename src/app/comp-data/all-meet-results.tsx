@@ -1,7 +1,6 @@
 import { athleteResultsHref } from "@/lib/athlete-results-route";
 import { SLIDE_IN_FROM_RIGHT, stackHeaderOptions } from "@/lib/stack-header-options";
 import { IconSymbol } from "@/components/ui/IconSymbol";
-import { getChevronIcon } from "@/lib/start-list-utils";
 import { useIsOffline } from "@/hooks/useIsOffline";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { ThemedText } from "@/components/ui/ThemedText";
@@ -15,7 +14,6 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import {
   ActivityIndicator,
   FlatList,
-  Platform,
   Pressable,
   StyleSheet,
   TextInput,
@@ -169,7 +167,7 @@ function AllMeetResultsScreenContent() {
       return (
         <View style={styles.centerContainer}>
           <IconSymbol
-            name={Platform.OS === "ios" ? "magnifyingglass" : "search"}
+            name="magnifyingglass"
             size={48}
             color={colors.secondaryText}
           />
@@ -194,7 +192,7 @@ function AllMeetResultsScreenContent() {
       return (
         <View style={styles.centerContainer}>
           <IconSymbol
-            name={Platform.OS === "ios" ? "magnifyingglass" : "search"}
+            name="magnifyingglass"
             size={48}
             color={colors.secondaryText}
           />
@@ -244,7 +242,7 @@ function AllMeetResultsScreenContent() {
         {item}
       </ThemedText>
       <IconSymbol
-        name={getChevronIcon("right")}
+        name="chevron.right"
         size={20}
         color={colors.link}
       />
@@ -268,7 +266,7 @@ function AllMeetResultsScreenContent() {
           styles.searchContainer,
           {
             backgroundColor: colors.background,
-            paddingTop: Platform.OS === "android" ? 12 : 12,
+            paddingTop: 12,
           },
         ]}
       >
@@ -282,7 +280,7 @@ function AllMeetResultsScreenContent() {
           ]}
         >
           <IconSymbol
-            name={Platform.OS === "ios" ? "magnifyingglass" : "search"}
+            name="magnifyingglass"
             size={20}
             color={colors.secondaryText}
           />
@@ -303,9 +301,7 @@ function AllMeetResultsScreenContent() {
               style={styles.clearButton}
             >
               <IconSymbol
-                name={
-                  Platform.OS === "ios" ? "xmark.circle.fill" : "close-circle"
-                }
+                name="xmark.circle.fill"
                 size={20}
                 color={colors.secondaryText}
               />

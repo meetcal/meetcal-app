@@ -1,5 +1,4 @@
 import { IconSymbol } from "@/components/ui/IconSymbol";
-import { getCloseIcon } from "@/lib/start-list-utils";
 import {
   CURRENT_VERSION,
   getAnnouncementForVersion,
@@ -115,7 +114,7 @@ export function VersionAnnouncement() {
                 accessibilityLabel="Close"
               >
                 <IconSymbol
-                  name={getCloseIcon()}
+                  name="xmark"
                   size={20}
                   color={colors.secondaryText}
                 />

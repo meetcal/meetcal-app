@@ -1,24 +1,25 @@
-import { getLastYearBests, type YearBests } from "@/lib/start-list-api";
+import type { AthleteBests } from "@/data/types/athletes";
+import { loadBests } from "@/lib/athlete-bests";
+import { emptyBests } from "@/lib/year-bests";
 import { useEffect, useState } from "react";
 
 const IDLE_TIMEOUT_MS = 500;
-const NO_BESTS: YearBests = { bestSnatch: 0, bestCJ: 0, bestTotal: 0 };
 
-export function useLastYearBests(name: string, enabled: boolean): YearBests | null {
-  const [loaded, setLoaded] = useState<{ name: string; bests: YearBests } | null>(null);
+export function useLastYearBests(name: string, enabled: boolean): AthleteBests | null {
+  const [loaded, setLoaded] = useState<{ name: string; bests: AthleteBests } | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    const show = (bests: YearBests) => {
+    const show = (bests: AthleteBests) => {
       if (!cancelled) setLoaded({ name, bests });
     };
     const handle = requestIdleCallback(
       () => {
         if (cancelled) return;
-        getLastYearBests(name).then(show, (error: unknown) => {
+        loadBests([name]).then((byName) => show(byName[name] ?? emptyBests()), (error: unknown) => {
           if (__DEV__ && !cancelled) console.warn("Could not load last-year bests", error);
-          show(NO_BESTS);
+          show(emptyBests());
         });
       },
       { timeout: IDLE_TIMEOUT_MS },

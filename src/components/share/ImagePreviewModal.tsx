@@ -6,7 +6,7 @@ import { shareImageFile } from "@/lib/share-image";
 import { useAppColors } from "@/hooks/useAppColors";
 import { ImagePreviewModalProps } from "@/types/start-list";
 import React from "react";
-import { Image, Platform, Pressable, StyleSheet, View } from "react-native";
+import { Image, Pressable, StyleSheet, View } from "react-native";
 import { Palette, SharePreviewPalette } from "@/constants/Palette";
 
 export default function ImagePreviewModal({
@@ -168,12 +168,7 @@ export default function ImagePreviewModal({
             onPress={handleShare}
           >
             <IconSymbol
-              name={
-                Platform.select({
-                  ios: "square.and.arrow.up",
-                  android: "share",
-                }) || "square.and.arrow.up"
-              }
+              name="square.and.arrow.up"
               size={20}
               color={Palette.white}
             />

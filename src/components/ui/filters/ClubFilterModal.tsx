@@ -2,10 +2,10 @@ import { IconSymbol } from "@/components/ui/IconSymbol";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { LiftResult } from "@/data/types/athletes";
 import { useAppColors } from "@/hooks/useAppColors";
-import { createNameComparator, getCloseIcon, STARRED_CLUBS_FILTER } from "@/lib/start-list-utils";
+import { createNameComparator, STARRED_CLUBS_FILTER } from "@/lib/start-list-utils";
 import { FlashList } from "@shopify/flash-list";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import FilterSheet from "./FilterSheet";
 import { Palette } from "@/constants/Palette";
@@ -226,7 +226,7 @@ const ClubFilterModal: React.FC<ClubFilterModalProps> = ({
             accessibilityRole="button"
             accessibilityLabel="Close club filter"
           >
-            <IconSymbol name={getCloseIcon()} size={18} color={colors.text} />
+            <IconSymbol name="xmark" size={18} color={colors.text} />
           </Pressable>
         </View>
       }
@@ -247,12 +247,7 @@ const ClubFilterModal: React.FC<ClubFilterModalProps> = ({
           ]}
         >
           <IconSymbol
-            name={
-              Platform.select({
-                ios: "magnifyingglass",
-                android: "search",
-              }) || "magnifyingglass"
-            }
+            name="magnifyingglass"
             size={16}
             color={colors.secondaryText}
           />
@@ -274,12 +269,7 @@ const ClubFilterModal: React.FC<ClubFilterModalProps> = ({
               ]}
             >
               <IconSymbol
-                name={
-                  Platform.select({
-                    ios: "xmark.circle.fill",
-                    android: "close",
-                  }) || "xmark.circle.fill"
-                }
+                name="xmark.circle.fill"
                 size={16}
                 color={colors.secondaryText}
               />

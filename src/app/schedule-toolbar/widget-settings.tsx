@@ -1,6 +1,5 @@
 import { SLIDE_IN_FROM_RIGHT, stackHeaderOptions } from "@/lib/stack-header-options";
 import { IconSymbol } from "@/components/ui/IconSymbol";
-import { getChevronIcon } from "@/lib/start-list-utils";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { GenericFilterModal } from "@/components/ui/filters";
@@ -427,7 +426,7 @@ function WidgetSettingsRow({
       </View>
       <View style={styles.rowTrailing}>
         <IconSymbol
-          name={getChevronIcon("right")}
+          name="chevron.right"
           size={20}
           color={colors.link}
         />

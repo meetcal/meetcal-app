@@ -1,6 +1,5 @@
 import { useAppColors } from "@/hooks/useAppColors";
 import React from "react";
-import { getChevronIcon } from "@/lib/start-list-utils";
 import { Pressable, StyleSheet, View } from "react-native";
 import { IconSymbol } from "../ui/IconSymbol";
 import { ThemedText } from "../ui/ThemedText";
@@ -58,7 +57,7 @@ export function ProfileActionSetting({
         )}
         <View style={styles.chevronContainer}>
           <IconSymbol
-            name={getChevronIcon("right")}
+            name="chevron.right"
             size={20}
             color={colors.link}
           />

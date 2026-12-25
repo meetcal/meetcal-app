@@ -1,6 +1,5 @@
 import { stackHeaderOptions } from "@/lib/stack-header-options";
 import { AndroidCalendarSetting } from "@/components/profile/AndroidCalendarSetting";
-import { getChevronIcon } from "@/lib/start-list-utils";
 import { AutoUnsaveSetting } from "@/components/profile/AutoUnsaveSetting";
 import { ClerkAccountModal } from "@/components/profile/ClerkAccountModal";
 import { NotificationSettings } from "@/components/profile/NotificationSettings";
@@ -81,7 +80,7 @@ function ProfileField({
           </ThemedText>
         </View>
         <IconSymbol
-          name={getChevronIcon("right")}
+          name="chevron.right"
           size={20}
           color={colors.link}
         />
@@ -289,7 +288,7 @@ export default function ProfileScreen() {
                 Customer Support
               </ThemedText>
               <IconSymbol
-                name={getChevronIcon("right")}
+                name="chevron.right"
                 size={20}
                 color={colors.link}
               />
@@ -313,7 +312,7 @@ export default function ProfileScreen() {
                 Submit a Meet
               </ThemedText>
               <IconSymbol
-                name={getChevronIcon("right")}
+                name="chevron.right"
                 size={20}
                 color={colors.link}
               />
@@ -336,7 +335,7 @@ export default function ProfileScreen() {
                 Submit Feedback
               </ThemedText>
               <IconSymbol
-                name={getChevronIcon("right")}
+                name="chevron.right"
                 size={20}
                 color={colors.link}
               />
@@ -376,7 +375,7 @@ export default function ProfileScreen() {
                 <ActivityIndicator size="small" color={colors.link} />
               ) : (
                 <IconSymbol
-                  name={getChevronIcon("right")}
+                  name="chevron.right"
                   size={20}
                   color={colors.link}
                 />

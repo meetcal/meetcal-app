@@ -3,7 +3,7 @@ import { SubscriptionUnknownNotice } from "@/components/ui/SubscriptionUnknownNo
 import { ThemedText } from "@/components/ui/ThemedText";
 import type { AppColors } from "@/hooks/useAppColors";
 import type { PremiumAccess } from "@/lib/premium-access";
-import type { YearBests } from "@/lib/start-list-api";
+import type { AthleteBests } from "@/data/types/athletes";
 import { formatReferenceKg } from "@/lib/reference-values";
 import { athleteEntryFacts } from "@/lib/start-list-utils";
 import type { SessionAthlete } from "@/types/schedule-details";
@@ -50,7 +50,7 @@ function PremiumBests({
   colors,
 }: {
   access: PremiumAccess;
-  bests: YearBests | null;
+  bests: AthleteBests | null;
   onUnlock: () => void;
   colors: AppColors;
 }) {
@@ -79,9 +79,9 @@ function PremiumBests({
         Bests From The Last Year
       </ThemedText>
       <View style={styles.row}>
-        <Fact label="Snatch" value={formatReferenceKg(bests.bestSnatch)} colors={colors} />
-        <Fact label="CJ" value={formatReferenceKg(bests.bestCJ)} colors={colors} />
-        <Fact label="Total" value={formatReferenceKg(bests.bestTotal)} colors={colors} />
+        <Fact label="Snatch" value={formatReferenceKg(bests.snatch_best)} colors={colors} />
+        <Fact label="CJ" value={formatReferenceKg(bests.cj_best)} colors={colors} />
+        <Fact label="Total" value={formatReferenceKg(bests.total)} colors={colors} />
       </View>
     </>
   );
@@ -98,7 +98,7 @@ export function AthleteFactsCard({
   athlete: SessionAthlete;
   session: PaneSession | null;
   access: PremiumAccess;
-  bests: YearBests | null;
+  bests: AthleteBests | null;
   onUnlock: () => void;
   colors: AppColors;
 }) {

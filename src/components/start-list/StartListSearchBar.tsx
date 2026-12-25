@@ -1,5 +1,5 @@
 import React from "react";
-import { Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, TextInput, View } from "react-native";
 
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { Palette } from "@/constants/Palette";
@@ -23,10 +23,7 @@ export function StartListSearchBar({
         ]}
       >
         <IconSymbol
-          name={
-            Platform.select({ ios: "magnifyingglass", android: "search" }) ||
-            "magnifyingglass"
-          }
+          name="magnifyingglass"
           size={16}
           color={colors.secondaryText}
         />
@@ -49,10 +46,7 @@ export function StartListSearchBar({
             accessibilityLabel="Clear search"
           >
             <IconSymbol
-              name={
-                Platform.select({ ios: "xmark.circle.fill", android: "close" }) ||
-                "xmark.circle.fill"
-              }
+              name="xmark.circle.fill"
               size={16}
               color={colors.secondaryText}
             />

@@ -12,7 +12,7 @@ const mockRequirePremium = jest.fn((_options: { feature: string; returnPath: str
 const mockRecheck = jest.fn();
 const mockSave = jest.fn(async (..._args: unknown[]) => {});
 const mockFetch = jest.fn<Promise<AthleteLookup>, [AthleteRequest]>();
-const mockBests = jest.fn(async (_name: string) => ({ bestSnatch: 101, bestCJ: 125, bestTotal: 226 }));
+const mockBests = jest.fn(async (_name: string) => ({ snatch_best: 101, cj_best: 125, total: 226 }));
 
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "dark" }) }));
 jest.mock("@/contexts/SubscriptionContext", () => ({
@@ -23,7 +23,9 @@ jest.mock("@/hooks/useRequirePremium", () => ({
 }));
 jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: false, hasChecked: true }) }));
 jest.mock("@/hooks/useRetryOnReconnect", () => ({ useRetryOnReconnect: jest.fn() }));
-jest.mock("@/lib/start-list-api", () => ({ getLastYearBests: (name: string) => mockBests(name) }));
+jest.mock("@/lib/athlete-bests", () => ({
+  loadBests: async ([name = ""]: string[]) => ({ [name]: await mockBests(name) }),
+}));
 jest.mock("@/lib/database/queries", () => ({
   fetchAthleteResults: (request: AthleteRequest) => mockFetch(request),
 }));
