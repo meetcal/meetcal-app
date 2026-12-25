@@ -130,8 +130,9 @@ struct OpenPremiumFeatureIntent: AppIntent {
         self.feature = feature
     }
 
-    func perform() async throws -> some IntentResult & OpensIntent {
-        .result(opensIntent: OpenURLIntent(feature.url))
+    func perform() async throws -> some IntentResult {
+        try await AppLink.open(feature.url)
+        return .result()
     }
 }
 
@@ -1044,9 +1045,9 @@ struct OpenSessionDetailsIntent: AppIntent {
     @Parameter(title: "Session")
     var session: SavedSessionEntity
 
-    func perform() async throws -> some IntentResult & OpensIntent {
-        let url = session.deepLinkURL ?? MeetCalDeepLinks.saved
-        return .result(opensIntent: OpenURLIntent(url))
+    func perform() async throws -> some IntentResult {
+        try await AppLink.open(session.deepLinkURL ?? MeetCalDeepLinks.saved)
+        return .result()
     }
 }
 
@@ -1055,8 +1056,9 @@ struct OpenSavedSessionsIntent: AppIntent {
     static var description = IntentDescription("Open saved sessions in MeetCal.")
     static var openAppWhenRun = true
 
-    func perform() async throws -> some IntentResult & OpensIntent {
-        .result(opensIntent: OpenURLIntent(MeetCalDeepLinks.saved))
+    func perform() async throws -> some IntentResult {
+        try await AppLink.open(MeetCalDeepLinks.saved)
+        return .result()
     }
 }
 
@@ -1068,7 +1070,8 @@ struct OpenCompDataIntent: AppIntent {
     @Parameter(title: "Data")
     var destination: CompDataDestination
 
-    func perform() async throws -> some IntentResult & OpensIntent {
-        .result(opensIntent: OpenURLIntent(destination.url))
+    func perform() async throws -> some IntentResult {
+        try await AppLink.open(destination.url)
+        return .result()
     }
 }

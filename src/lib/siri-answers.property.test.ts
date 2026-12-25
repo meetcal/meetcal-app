@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 
 import { getTodayInMeetTimeZone } from "@/lib/next-session";
 import type { SavedSession } from "@/lib/saved-sessions-store";
-import { capture, readIntentSource } from "@/test-support/swift-source";
+import { capture, intentSourceFiles, readIntentSource } from "@/test-support/swift-source";
 import { capWidgetSessions } from "@/utils/savedWidget";
 import { convertZonedLocalToUTC } from "@/utils/timezone";
 
@@ -216,5 +216,29 @@ describe("what each Siri answer carries", () => {
     const body = declaration("Intents.swift", `func ${name}`);
     expect(body).toContain("rowLimit: rows.count\n");
     expect(body).not.toContain(".prefix(");
+  });
+});
+
+describe("the Siri actions that open a screen", () => {
+  it("never hand their meetcal:// link to OpenURLIntent, which opens only links to websites", () => {
+    expect(intentSourceFiles().filter((file) => readIntentSource(file).includes("OpenURLIntent"))).toEqual([]);
+  });
+
+  it("open it from inside the app, through the one helper", () => {
+    const actions = Array.from(
+      readIntentSource("Intents.swift").matchAll(/^struct (\w+): AppIntent \{\n([\s\S]*?)^\}/gm),
+      ([, name, body = ""]) => ({ name, launchesApp: body.includes("openAppWhenRun = true"), opensLink: body.includes("try await AppLink.open(") }),
+    ).filter(({ launchesApp, opensLink }) => launchesApp || opensLink);
+    expect(actions).toEqual(
+      ["OpenPremiumFeatureIntent", "OpenSessionDetailsIntent", "OpenSavedSessionsIntent", "OpenCompDataIntent"].map((name) => ({
+        name,
+        launchesApp: true,
+        opensLink: true,
+      })),
+    );
+  });
+
+  it("wait for a screen to be in front, so a link that starts the app still arrives", () => {
+    expect(readIntentSource("AppLink.swift")).toContain("if hasForegroundScene, await UIApplication.shared.open(url) { return }");
   });
 });
