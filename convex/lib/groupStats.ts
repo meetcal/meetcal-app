@@ -4,6 +4,7 @@ import { itemAt } from './json';
 import { beats, type Candidate, qpointsOf, rankBests, type RankedFields, sinclairOf } from './leaderboard';
 import { countedRowKey } from './lifterKeys';
 import { foldedWords } from './meetNameMatch';
+import type { MedalCounts } from './medals';
 import { normalizeName } from './names';
 import type { EditionMedals } from './placings';
 import { prMarks } from './prs';
@@ -74,10 +75,8 @@ export function meetsOf(results: readonly GroupResult[]): GroupMeet[] {
   return [...meets.values()].map(({ titles, years }) => ({ titles: [...titles].sort(compareBytes), years: [...years] }));
 }
 
-export type Medals = Omit<EditionMedals, 'year'>;
-
-export function medalsByYear(answers: readonly { years: readonly string[]; medals: readonly EditionMedals[] }[]): Map<string, Medals> {
-  const byYear = new Map<string, Medals>();
+export function medalsByYear(answers: readonly { years: readonly string[]; medals: readonly EditionMedals[] }[]): Map<string, MedalCounts> {
+  const byYear = new Map<string, MedalCounts>();
   for (const { years, medals } of answers) {
     for (const { year, gold, silver, bronze } of medals) {
       if (!years.includes(year)) continue;
@@ -101,7 +100,7 @@ export type GroupYear = {
   average_total: number;
   top_meet: string | null;
   total_prs: number;
-  medals: Medals | null;
+  medals: MedalCounts | null;
 };
 
 function liftsInDateOrder(results: readonly GroupResult[]): { lifters: number; lifts: RankedFields[] } {
@@ -112,7 +111,7 @@ function liftsInDateOrder(results: readonly GroupResult[]): { lifters: number; l
   return { lifters: lifters.length, lifts: inDateOrder(lifters.flat()) };
 }
 
-export function groupYears(results: readonly GroupResult[], medals: ReadonlyMap<string, Medals> | null): GroupYear[] {
+export function groupYears(results: readonly GroupResult[], medals: ReadonlyMap<string, MedalCounts> | null): GroupYear[] {
   const prs = new Set(results.filter(({ totalPr }) => totalPr).map(({ row }) => row));
   return [...groupBy(results, ({ row }) => yearOf(row.date))]
     .sort(([a], [b]) => compareBytes(a, b))
