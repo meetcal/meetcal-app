@@ -11,10 +11,12 @@ const allChecks = (reason: string): CheckPlan => ({ suites: [...CHECK_SUITES], a
 
 const GATE_FILES = /^(?:scripts\/check(?:-lock)?\.ts|scripts\/check\/.*|mise\.toml)$/;
 
-const APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI = [
+export const APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI = [
   'web/src/utils/api/catalog.rs',
   'web/src/utils/api/meet_submissions.rs',
   'web/src/pages/comp_data/ranking_divisions.json',
+  'web/vercel.json',
+  'cli/src/commands/qualify.rs',
   'cli/src/utils/access.rs',
   'cli/tests/fixtures/scores.json',
 ];
@@ -42,6 +44,7 @@ export const SUITE_INPUTS: Readonly<Record<Suite, readonly string[]>> = {
     'jest.setup.js',
     'oxlint.config.ts',
     'knip.json',
+    'knip.production.ts',
     'stryker.config.mjs',
     'comment-policy.cjs',
     'comment-policy.d.cts',
@@ -140,6 +143,7 @@ const AUDIT_STEPS: Readonly<Record<Audit, CheckStep>> = {
 export const COMMENTS_STEP: CheckStep = { name: 'Comments', command: ['bun', 'scripts/comments/run-comment-check.ts'] };
 
 const DOC_REFERENCES_STEP: CheckStep = { name: 'Doc references', command: ['bun', 'scripts/check/doc-refs.ts'] };
+const CONVEX_CALLERS_STEP: CheckStep = { name: 'Convex callers', command: ['bun', 'scripts/check/convex-callers.ts'] };
 export const CONVEX_API_TYPES_STEP: CheckStep = { name: 'Convex API types', command: ['bun', 'scripts/convex-api-types.ts'] };
 
 export const APP_LINT_STEP: CheckStep = { name: 'App lint', command: ['bun', 'run', 'lint'] };
@@ -156,33 +160,14 @@ const appSteps = (): CheckStep[] => [
   { name: 'Coverage gaps', command: ['bun', COVERAGE_GAPS] },
 ];
 
-const DUPLICATE_CODE_SURFACES = ['src', 'convex', 'web/src', 'cli/src'];
-const DUPLICATE_CODE_IGNORED = ['**/*.test.ts', '**/*.test.tsx', '**/test-support/**', '**/tests/**', 'convex/_generated/**'];
-const DUPLICATE_CODE_MAX_PERCENT = 1;
-
-const DUPLICATE_CODE_STEP: CheckStep = {
-  name: 'Duplicate code',
-  command: [
-    'bunx',
-    'jscpd@5.4.2',
-    '--min-tokens',
-    '70',
-    '--reporters',
-    'console',
-    '--threshold',
-    String(DUPLICATE_CODE_MAX_PERCENT),
-    '--ignore',
-    DUPLICATE_CODE_IGNORED.join(','),
-    ...DUPLICATE_CODE_SURFACES,
-  ],
-};
+const DUPLICATE_CODE_STEP: CheckStep = { name: 'Duplicate code', command: ['bun', 'scripts/check/duplicates.ts'] };
 
 const CLI_CHANGELOG_STEP: CheckStep = { name: 'CLI changelog', command: ['bun', 'scripts/check-cli-changelog.ts', 'branch'] };
 
 export function checkSteps(plan: CheckPlan): CheckStep[] {
   const steps: CheckStep[] = [];
   if (plan.comments) steps.push(COMMENTS_STEP);
-  steps.push(DOC_REFERENCES_STEP);
+  steps.push(DOC_REFERENCES_STEP, CONVEX_CALLERS_STEP);
   for (const audit of plan.audits) steps.push(AUDIT_STEPS[audit]);
   if (plan.suites.includes('app')) steps.push(...appSteps());
   if (plan.suites.includes('web')) steps.push(...cargoSteps('Website', 'web'));

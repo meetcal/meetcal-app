@@ -9,7 +9,6 @@ import { getMeetAthletesTag } from "@/lib/database/offline-store-index";
 import { fetchRosterTagged, fetchSchedule } from "@/lib/database/queries";
 import { useRetryOnReconnect } from "@/hooks/useRetryOnReconnect";
 import {
-  FRESH_SNAPSHOT_TTL_MS,
   freshRosterReplacesShown,
   isSnapshotFresh,
 } from "@/lib/athletes";
@@ -17,8 +16,6 @@ import { emptyLoadFailure, type LoadFailure } from "@/lib/load-failure";
 import { devInfo } from "@/lib/logger";
 import { isNetworkAvailable } from "@/lib/networkUtils";
 import type { Schedule } from "@/types/schedule";
-
-export { FRESH_SNAPSHOT_TTL_MS, isSnapshotFresh };
 
 const REFRESH_FAILED_MESSAGE = "Failed to refresh start list data. Please try again.";
 
