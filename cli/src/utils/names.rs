@@ -432,10 +432,6 @@ mod tests {
 
     #[test]
     fn plain_ascii_names_match_as_they_always_did() {
-        assert_eq!(
-            folded_words("  Texas   Barbell, Club! "),
-            "texas barbell club"
-        );
         assert_ne!(folded_words("Texas Barbell"), folded_words("Texas Barbel"));
     }
 

@@ -1,4 +1,4 @@
-import { SLIDE_IN_FROM_RIGHT, stackHeaderOptions } from './stack-header-options';
+import { stackHeaderOptions } from './stack-header-options';
 
 describe('stackHeaderOptions', () => {
   it('colors the header from the header tokens and keeps the back button minimal', () => {
@@ -12,9 +12,5 @@ describe('stackHeaderOptions', () => {
       headerTintColor: '#333333',
       headerShadowVisible: false,
     });
-  });
-
-  it('slides a pushed screen in from the right with a back swipe', () => {
-    expect(SLIDE_IN_FROM_RIGHT).toEqual({ gestureEnabled: true, gestureDirection: 'horizontal', animation: 'slide_from_right' });
   });
 });

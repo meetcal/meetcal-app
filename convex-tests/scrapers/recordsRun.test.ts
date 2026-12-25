@@ -11,7 +11,7 @@ jest.mock('../../convex/scrapers/lib/http', () => ({
 }));
 jest.mock('../../convex/scrapers/lib/pdf', () => ({ pdfLines: () => mockPdfLines() }));
 
-type Result = { deleted: string[]; unknownAgeGroups: string[]; pruneRefused?: string };
+type Result = { deleted: string[]; pruneRefused?: string };
 
 function mutations(refuse = false) {
   return jest.fn(async (_ref: unknown, args: Record<string, unknown>) => {
@@ -26,12 +26,12 @@ const calls = (runMutation: ReturnType<typeof mutations>) =>
   runMutation.mock.calls.map(([, args]) => ('recordType' in args ? `prune${args.dryRun ? ' (dry run)' : ''}` : 'upsert'));
 
 describe('records run (#406, #255)', () => {
-  it('sends a lift the PDF leaves unset as 0, which is how USAW records store no record (#573)', async () => {
+  it('sends a lift the PDF leaves unset as missing, as every other record source does (#573, #754)', async () => {
     mockPdfLines.mockResolvedValue([['OPEN F 49 TOTAL 206 DOE, Jane 2026-06-20']]);
     const runMutation = mutations();
     await handlerOf<Record<string, never>, Result>(run)({ runMutation }, {});
     const upsert = runMutation.mock.calls.map(([, args]) => args).find((args) => 'rows' in args) as { rows: Record<string, unknown>[] };
-    expect(upsert.rows).toEqual([expect.objectContaining({ recordType: 'USAW', weightClass: '49kg', snatchRecord: 0, cjRecord: 0, totalRecord: 206 })]);
+    expect(upsert.rows).toEqual([expect.objectContaining({ recordType: 'USAW', gender: 'Women', weightClass: '49kg', snatchRecord: undefined, cjRecord: undefined, totalRecord: 206 })]);
   });
 
   it('prunes the classes the PDF no longer lists when every age group was read', async () => {
@@ -43,8 +43,8 @@ describe('records run (#406, #255)', () => {
     const prune = runMutation.mock.calls.find(([, args]) => 'recordType' in args)?.[1];
     expect(prune).toMatchObject({ recordType: 'USAW', allowShrink: false });
     expect(prune?.keep).toEqual([
-      { ageCategory: 'u17', gender: 'men', weightClass: '85kg' },
-      { ageCategory: 'senior', gender: 'women', weightClass: '49kg' },
+      { ageCategory: 'u17', gender: 'Men', weightClass: '85kg' },
+      { ageCategory: 'senior', gender: 'Women', weightClass: '49kg' },
     ]);
   });
 

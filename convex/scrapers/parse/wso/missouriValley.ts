@@ -1,21 +1,23 @@
 import { itemAt } from '../../../lib/json';
 import { parseHtml } from '../../lib/html';
 import { recordHolder } from '../holder';
+import { liftNamed, recordClass, setLift, type LiftName } from '../recordClass';
 import type { WsoRecord } from './common';
 
 export const MISSOURI_VALLEY_URL = 'https://missourivalleyweightlifting.org/records/';
 
 const GENDERS: Record<string, 'Men' | 'Women'> = { women: 'Women', girls: 'Women', men: 'Men', boys: 'Men' };
-const LIFTS: Record<string, 'snatch' | 'cj' | 'total'> = {
-  'SNATCH:': 'snatch',
-  '5NATCH:': 'snatch',
-  'CLEAN & JERK:': 'cj',
-  'TOTAL:': 'total',
+const MISPRINTED_SNATCH = '5NATCH:';
+
+const liftHeading = (line: string): LiftName | null => {
+  const heading = line.toUpperCase();
+  if (heading === MISPRINTED_SNATCH) return 'snatch';
+  return heading.endsWith(':') ? liftNamed(heading) : null;
 };
 
 function isHeading(line: string): boolean {
   return (
-    Boolean(GENDERS[line.toLowerCase()] || LIFTS[line.toUpperCase()] || missouriValleyAge(line)) ||
+    Boolean(GENDERS[line.toLowerCase()] || liftHeading(line) || missouriValleyAge(line)) ||
     /^(\d+\+?)\s*kg$/i.test(line) ||
     /^(?:no records set|find a club|tbd)$/i.test(line)
   );
@@ -51,7 +53,7 @@ export function parseMissouriValley(lines: readonly string[], wso = 'Missouri Va
     const key = JSON.stringify([age, gender, weightClass]);
     let entry = records.get(key);
     if (!entry) {
-      entry = { wso, ageCategory: age, gender, weightClass: weightClass, snatchRecord: null, cjRecord: null, totalRecord: null };
+      entry = recordClass({ wso, ageCategory: age, gender, weightClass });
       records.set(key, entry);
     }
     return entry;
@@ -80,7 +82,7 @@ export function parseMissouriValley(lines: readonly string[], wso = 'Missouri Va
       record();
       continue;
     }
-    const lift = LIFTS[line.toUpperCase()];
+    const lift = liftHeading(line);
     if (!lift || !gender) continue;
     const value = lines[i + 1] ?? '';
     i += 1;
@@ -95,11 +97,8 @@ export function parseMissouriValley(lines: readonly string[], wso = 'Missouri Va
       name = lines[i + 1];
       i += 1;
     }
-    const entry = record();
     const kilos = Math.trunc(Number(kg[1]));
-    entry[`${lift}Record`] = kilos;
-    const by = recordHolder(kilos, name);
-    if (by) entry[`${lift}By`] = by;
+    setLift(record(), lift, kilos, recordHolder(kilos, name));
   }
   return [...records.values()];
 }

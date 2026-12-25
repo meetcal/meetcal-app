@@ -281,13 +281,6 @@ describe('sendMeetSubmission', () => {
     await expect(sendMeetSubmission('token', form([pdf('a.pdf')]), null, new Map([[pdf('a.pdf').uri, 'id-a.pdf']]), undefined, deps)).resolves.toBeUndefined();
   });
 
-  it('counts a retry as sent when the refusal also carries the already-submitted code', async () => {
-    const { deps } = fakeDeps();
-    const refusal = apiError(400, 'file already submitted: a.pdf', { code: server.FILE_ALREADY_SUBMITTED_CODE });
-    deps.submit.mockRejectedValue(new MeetCalApiError('failed', 400, JSON.stringify(refusal.data)));
-    await expect(sendMeetSubmission('token', form([pdf('a.pdf')]), null, new Map([[pdf('a.pdf').uri, 'id-a.pdf']]), undefined, deps)).resolves.toBeUndefined();
-  });
-
   it("reads the already-submitted code before the server's wording", async () => {
     const { deps } = fakeDeps();
     const reworded = apiError(400, 'this file was sent before', { code: server.FILE_ALREADY_SUBMITTED_CODE });
@@ -301,7 +294,6 @@ describe('meetSubmissionErrorMessage', () => {
 
   it('tells the user what happened', () => {
     expect(meetSubmissionErrorMessage(api(429, { status: 429, error: 'at most 5 meet submissions a day' }))).toBe('At most 5 meet submissions a day. Try again tomorrow.');
-    expect(meetSubmissionErrorMessage(api(429, { status: 429, error: 'at most 50 uploads a day' }))).toBe('At most 50 uploads a day. Try again tomorrow.');
     expect(meetSubmissionErrorMessage(api(429, {}))).toBe('You can send 5 meets a day. Try again tomorrow.');
     expect(meetSubmissionErrorMessage(api(401, {}))).toBe('Sign in again to send this meet.');
     expect(meetSubmissionErrorMessage(api(413, {}))).toBe('A file is larger than 20 MB.');

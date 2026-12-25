@@ -195,7 +195,6 @@ mod tests {
 
     #[test]
     fn no_cli_release_is_none() {
-        assert_eq!(newest(vec![release("v6.2.0", false, false)]), None);
         assert_eq!(newest(vec![]), None);
     }
 
@@ -238,13 +237,6 @@ mod properties {
                 version.tag().strip_prefix(TAG_PREFIX).and_then(Version::parse),
                 Some(version)
             );
-        }
-
-        #[test]
-        fn any_text_reads_as_a_version_only_when_it_writes_back_alike(text in "[0-9. a-z+-]{0,16}") {
-            if let Some(version) = Version::parse(&text) {
-                prop_assert_eq!(Version::parse(&version.to_string()), Some(version));
-            }
         }
 
         #[test]

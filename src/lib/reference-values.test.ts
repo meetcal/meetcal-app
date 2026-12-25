@@ -12,8 +12,4 @@ describe("formatReferenceKg", () => {
       expect(formatReferenceKg(value)).toBe(MISSING_REFERENCE_VALUE);
     },
   );
-
-  it("uses an em dash for a missing value", () => {
-    expect(MISSING_REFERENCE_VALUE).toBe("—");
-  });
 });

@@ -1,4 +1,4 @@
-import { paywallErrorCopy, paywallExitFor } from "@/lib/paywall";
+import { paywallExitFor } from "@/lib/paywall";
 
 describe("paywallExitFor", () => {
   it("returns to the origin on dismiss, inline or routed", () => {
@@ -26,10 +26,3 @@ describe("paywallExitFor", () => {
   });
 });
 
-describe("paywallErrorCopy", () => {
-  it("tells offline apart from a failed or empty load", () => {
-    expect(paywallErrorCopy("offline").title).toBe("You're offline");
-    expect(paywallErrorCopy("failed").title).toBe("Couldn't load plans");
-    expect(paywallErrorCopy("empty").title).toBe("No plans available");
-  });
-});

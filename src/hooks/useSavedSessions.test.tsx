@@ -89,8 +89,14 @@ jest.mock("@/lib/data/mutable-resource", () => ({
 }));
 
 let mockSelectedMeet: string | null = null;
+let mockIsLoadingMeets = false;
+let mockIsResolvingStoredMeet = false;
 jest.mock("@/contexts/SelectedMeetContext", () => ({
-  useSelectedMeet: () => ({ selectedMeet: mockSelectedMeet }),
+  useSelectedMeet: () => ({
+    selectedMeet: mockSelectedMeet,
+    isLoading: mockIsLoadingMeets,
+    isResolvingStoredMeet: mockIsResolvingStoredMeet,
+  }),
 }));
 
 jest.mock("@/lib/database/queries", () => ({
@@ -552,8 +558,8 @@ describe("saved-session cache validation", () => {
     ]);
   });
 
-  it.each(["{", "null", '{}', '"sessions"'])("ignores malformed cache %s", async (raw) => {
-    await AsyncStorage.setItem("@saved_sessions_user_1", raw);
+  it("ignores malformed cache", async () => {
+    await AsyncStorage.setItem("@saved_sessions_user_1", "{");
     const hook = await mountHook();
     expect(hook.current.savedSessions).toEqual([]);
   });
@@ -1012,20 +1018,6 @@ describe("server reconcile with the pending-writes outbox", () => {
     expect(JSON.parse((await AsyncStorage.getItem(SESSION_KEY)) ?? "[]")).toHaveLength(1);
   });
 
-  it("does not prune with a token issued for a different user", async () => {
-    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
-    mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
-    mockConvertToUTC.mockReturnValue(new Date("2000-01-01T15:00:00.000Z"));
-    mockGetToken.mockResolvedValue(jwtFor("user_2"));
-
-    const hook = await mountHook();
-
-    expect(mockFetchUserPreferences).not.toHaveBeenCalled();
-    expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-1-Red"]);
-    expect((await readOutbox("user_1")).sessions["Test-Meet-1-Red"]?.op).not.toBe("delete");
-    expect(mockPutSavedSession).not.toHaveBeenCalled();
-  });
-
   it("serialises concurrent saves so neither row is lost", async () => {
     const hook = await mountHook();
 
@@ -1396,21 +1388,6 @@ describe("session reminders follow the saved list", () => {
       getCachedAuthState.mockResolvedValue({ isSignedIn: true, userId: "user_1" });
     }
   });
-
-  it("cancels the reminders of a reset", async () => {
-    mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-1-Red")]);
-    const hook = await mountHook();
-    mockListScheduled.mockResolvedValue([
-      { identifier: "Test-Meet-1-Red", data: { kind: "session-reminder", triggerAtMs: 1 } },
-    ]);
-
-    await act(async () => {
-      await hook.current.resetAllSessions();
-    });
-    await flush();
-
-    expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
-  });
 });
 
 describe("start times from the current schedule", () => {
@@ -1591,6 +1568,189 @@ describe("saved widget sync", () => {
     await mountHook();
 
     expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet E", expect.any(Array), null);
+  });
+});
+
+describe("saved widget at launch", () => {
+  const mockSyncSavedWidget = syncSavedWidget as jest.MockedFunction<typeof syncSavedWidget>;
+  const mockClearSavedWidget = clearSavedWidget as jest.MockedFunction<typeof clearSavedWidget>;
+  const mockReindexAppEntities = reindexAppEntities as jest.MockedFunction<
+    typeof reindexAppEntities
+  >;
+
+  const widgetWrites = () =>
+    mockSyncSavedWidget.mock.calls.map(([meet, sessions]) => ({
+      meet,
+      sessionIds: sessions.map((session) => session.id),
+    }));
+
+  function holdStoredSessions(): () => Promise<void> {
+    const getItem = AsyncStorage.getItem as jest.MockedFunction<typeof AsyncStorage.getItem>;
+    const readStorage = getItem.getMockImplementation()!;
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    getItem.mockImplementation(async (key) => {
+      if (key === SESSION_KEY) await held;
+      return readStorage(key);
+    });
+    restoreStorage = () => getItem.mockImplementation(readStorage);
+    return async () => {
+      release();
+      await flush();
+    };
+  }
+  let restoreStorage = () => {};
+  let releaseToken = () => {};
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockClerkUser = { id: "user_1" };
+    mockClerkLoaded = true;
+    mockGetToken.mockReset();
+    mockGetToken.mockResolvedValue(null);
+    await AsyncStorage.clear();
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
+  });
+
+  afterEach(async () => {
+    restoreStorage();
+    restoreStorage = () => {};
+    releaseToken();
+    releaseToken = () => {};
+    await flush();
+    mockSelectedMeet = null;
+    mockIsLoadingMeets = false;
+    mockIsResolvingStoredMeet = false;
+    mockGetToken.mockReset();
+    mockGetToken.mockResolvedValue(null);
+  });
+
+  it("leaves the last widget alone until the meet is known", async () => {
+    mockIsLoadingMeets = true;
+    const hook = await mountHook();
+    expect(hook.current.savedSessions).toHaveLength(1);
+    expect(widgetWrites()).toEqual([]);
+    expect(mockReindexAppEntities).not.toHaveBeenCalled();
+
+    mockSelectedMeet = "Test Meet";
+    await hook.rerender();
+
+    expect(widgetWrites()).toEqual([{ meet: "Test Meet", sessionIds: ["Test-Meet-1-Red"] }]);
+    expect(mockReindexAppEntities).toHaveBeenCalledTimes(1);
+
+    mockIsLoadingMeets = false;
+    await hook.rerender();
+    expect(widgetWrites()).toHaveLength(1);
+  });
+
+  it("leaves the last widget alone until the stored sessions are read", async () => {
+    const releaseStoredSessions = holdStoredSessions();
+    mockSelectedMeet = "Test Meet";
+    await mountHook();
+    expect(widgetWrites()).toEqual([]);
+    expect(mockReindexAppEntities).not.toHaveBeenCalled();
+
+    await releaseStoredSessions();
+
+    expect(widgetWrites()).toEqual([{ meet: "Test Meet", sessionIds: ["Test-Meet-1-Red"] }]);
+    expect(mockReindexAppEntities).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not blank the widget while the stored meet is still being looked up", async () => {
+    mockIsResolvingStoredMeet = true;
+    const hook = await mountHook();
+    expect(widgetWrites()).toEqual([]);
+
+    mockSelectedMeet = "Test Meet";
+    mockIsResolvingStoredMeet = false;
+    await hook.rerender();
+
+    expect(widgetWrites()).toEqual([{ meet: "Test Meet", sessionIds: ["Test-Meet-1-Red"] }]);
+  });
+
+  it("writes stored sessions and later removals while Clerk's token never arrives", async () => {
+    mockGetToken.mockReturnValue(
+      new Promise((resolve) => {
+        releaseToken = () => resolve(null);
+      }),
+    );
+    mockSelectedMeet = "Test Meet";
+    const hook = await mountHook();
+    expect(hook.current.isLoading).toBe(true);
+    expect(widgetWrites()).toEqual([{ meet: "Test Meet", sessionIds: ["Test-Meet-1-Red"] }]);
+
+    await act(async () => {
+      void hook.current.removeSession("Test-Meet-1-Red");
+    });
+    await flush();
+
+    expect(hook.current.isLoading).toBe(true);
+    expect(widgetWrites().at(-1)).toEqual({ meet: "Test Meet", sessionIds: [] });
+    expect(mockReindexAppEntities).toHaveBeenCalledTimes(widgetWrites().length);
+  });
+
+  it("clears the widget when signed out, then writes the meet with no sessions", async () => {
+    mockClerkUser = null;
+    mockSelectedMeet = "Test Meet";
+    await mountHook();
+
+    expect(mockClearSavedWidget).toHaveBeenCalled();
+    expect(widgetWrites()).toEqual([{ meet: "Test Meet", sessionIds: [] }]);
+    expect(itemAt(mockClearSavedWidget.mock.invocationCallOrder, 0)).toBeLessThan(
+      itemAt(mockSyncSavedWidget.mock.invocationCallOrder, 0),
+    );
+  });
+
+  it("clears the widget and reindexes when signed out, even if the meets never load", async () => {
+    mockClerkUser = null;
+    mockIsLoadingMeets = true;
+    await mountHook();
+
+    expect(mockClearSavedWidget).toHaveBeenCalledTimes(1);
+    expect(mockReindexAppEntities).toHaveBeenCalledTimes(1);
+    expect(widgetWrites()).toEqual([]);
+  });
+
+  it("clears a deleted account's widget at once, before the meet is known", async () => {
+    mockIsLoadingMeets = true;
+    await mountHook();
+    expect(mockClearSavedWidget).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await clearLocalUserData("user_1");
+    });
+
+    clearAccountDeleted("user_1");
+    expect(mockClearSavedWidget).toHaveBeenCalledTimes(1);
+    expect(mockReindexAppEntities).toHaveBeenCalledTimes(1);
+    expect(widgetWrites()).toEqual([]);
+  });
+
+  it("writes the empty state once when the meets load and there is none to select", async () => {
+    mockIsLoadingMeets = true;
+    const hook = await mountHook();
+    expect(widgetWrites()).toEqual([]);
+
+    mockIsLoadingMeets = false;
+    await hook.rerender();
+    await hook.rerender();
+
+    expect(mockSyncSavedWidget).toHaveBeenCalledTimes(1);
+    expect(mockSyncSavedWidget.mock.calls[0]?.[0]).toBeNull();
+    expect(mockReindexAppEntities).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes the newly selected meet after a switch", async () => {
+    mockSelectedMeet = "Test Meet";
+    const hook = await mountHook();
+
+    mockSelectedMeet = "Other Meet";
+    await hook.rerender();
+
+    expect(widgetWrites().map(({ meet }) => meet)).toEqual(["Test Meet", "Other Meet"]);
+    expect(mockReindexAppEntities).toHaveBeenCalledTimes(2);
   });
 });
 

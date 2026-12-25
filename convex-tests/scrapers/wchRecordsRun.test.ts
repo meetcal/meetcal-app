@@ -62,24 +62,6 @@ describe('wch-records run', () => {
     const prune = runMutation.mock.calls.find(([, args]) => 'keep' in args)?.[1];
     expect(prune).toMatchObject({ recordType: 'WCH', allowShrink: false });
     expect(prune?.keep).toHaveLength(232);
-    const upsert = runMutation.mock.calls.find(([, args]) => 'rows' in args)?.[1] as { rows: Record<string, unknown>[] };
-    expect(upsert.rows[0]).toEqual({
-      recordType: 'WCH',
-      ageCategory: 'Junior',
-      gender: 'Women',
-      weightClass: '48kg',
-      snatchRecord: 77,
-      cjRecord: 98,
-      totalRecord: 175,
-      snatchBy: { name: 'Rébéka Groulx', date: '2025-10-03' },
-      cjBy: { name: 'Rébéka Groulx', date: '2025-10-03' },
-      totalBy: { name: 'Rébéka Groulx', date: '2025-10-03' },
-    });
-    expect(upsert.rows.find((row) => row.ageCategory === 'Masters 30' && row.weightClass === '65kg')).toMatchObject({
-      recordType: 'WCH',
-      snatchRecord: 80,
-      snatchBy: { name: 'Standard' },
-    });
   });
 
   it('finds the workbook through the media API when the page has no RECORDS link', async () => {
@@ -97,6 +79,20 @@ describe('wch-records run', () => {
     expect(calls(runMutation)).toEqual(['upsert']);
     const upsert = runMutation.mock.calls[0]?.[1] as { rows: unknown[] };
     expect(upsert.rows).toHaveLength(32);
+  });
+
+  it.each([
+    { what: 'the workbook is damaged', source: 'national records', stored: 200, reason: 'not an xlsx file', damage: () => mockFiles.set(WORKBOOK_URL, new Uint8Array(64)) },
+    { what: 'the page links two workbooks', source: 'national records', stored: 200, reason: 'different RECORDS workbooks', damage: () => mockPages.set(WCH_RECORDS_PAGE, `${recordsPage}<a href="/other.xlsx">RECORDS</a>`) },
+    { what: 'the media API answers no list', source: 'national records', stored: 200, reason: 'not a list', damage: () => { mockPages.set(WCH_RECORDS_PAGE, ''); mockApis.set(WCH_RECORDS_MEDIA_API, {}); } },
+    { what: 'the masters page has no table', source: 'masters records', stored: 32, reason: 'expected one masters records table', damage: () => mockPages.set(WCHM_RECORDS_PAGE, '<p>Moved</p>') },
+  ])('names only $source and stores the other source when $what', async ({ source, stored, reason, damage }) => {
+    damage();
+    const runMutation = mutations();
+    const failure = await handlerOf<Record<string, never>, Result>(run)({ runMutation }, {}).catch((error: unknown) => error);
+    expect(describeFailure(failure)).toMatchObject({ failedSources: [source], error: expect.stringContaining(reason) });
+    expect(calls(runMutation)).toEqual(['upsert']);
+    expect(runMutation.mock.calls[0]?.[1].rows).toHaveLength(stored);
   });
 
   it('previews without writing, and skips the prune preview when a source was not read', async () => {

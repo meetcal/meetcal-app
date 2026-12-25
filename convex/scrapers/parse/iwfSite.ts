@@ -1,15 +1,10 @@
 import { parseHtml } from '../lib/html';
 import { recordHolder } from './holder';
-import type { IwfAge, IwfRecord } from './iwfRecords';
-
-export type IwfGender = IwfRecord['gender'];
+import { iwfRecords, type IwfAge, type IwfClass, type IwfGender, type IwfRecord } from './iwfRecords';
+import { liftNamed } from './recordClass';
 
 export const iwfSiteUrl = (age: IwfAge, gender: IwfGender) =>
   `https://iwf.sport/results/world-records/?ranking_curprog=current&ranking_agegroup=${age}&ranking_gender=${gender === 'Men' ? 'm' : 'w'}`;
-
-type Lift = 'snatch' | 'cj' | 'total';
-
-const LIFTS: Record<string, Lift> = { snatch: 'snatch', 'c&j': 'cj', 'clean & jerk': 'cj', total: 'total' };
 
 const clean = (text: string) => text.replace(/\s+/g, ' ').trim();
 
@@ -17,8 +12,7 @@ export function parseIwfSiteHtml(html: string, ageCategory: IwfAge, gender: IwfG
   const where = `iwf.sport ${ageCategory} ${gender}`;
   const list = parseHtml(html).querySelector('#ranking_list');
   if (!list) throw new Error(`${where}: no records list (still behind the bot challenge?)`);
-  type ClassRow = { weightClass: string; lifts: Partial<Record<Lift, { value: number; by: IwfRecord['snatchBy'] }>> };
-  const classes: ClassRow[] = [];
+  const classes: IwfClass[] = [];
   for (const element of list.querySelectorAll('.results__title h2, .cards > .card')) {
     if (element.tagName === 'H2') {
       classes.push({ weightClass: clean(element.text).replace(/\s+/g, ''), lifts: {} });
@@ -31,7 +25,7 @@ export function parseIwfSiteHtml(html: string, ageCategory: IwfAge, gender: IwfG
     const cells = element.querySelectorAll('p').map((p) => clean(p.text));
     if (cells.length !== 6) throw new Error(`${where} ${current.weightClass}: a record with ${cells.length} cells, expected 6`);
     const [liftName = '', value = '', athlete = '', , , event = ''] = cells;
-    const lift = LIFTS[liftName.toLowerCase()];
+    const lift = liftNamed(liftName);
     const kg = /^(\d+) kg$/.exec(value);
     if (!lift || !kg) throw new Error(`${where} ${current.weightClass}: unreadable record "${liftName}: ${value}"`);
     if (current.lifts[lift]) throw new Error(`${where} ${current.weightClass}: ${liftName} listed twice`);
@@ -40,14 +34,5 @@ export function parseIwfSiteHtml(html: string, ageCategory: IwfAge, gender: IwfG
     const by = standard ? { name: 'Standard' } : recordHolder(Number(kg[1]), athlete, date, place.join(' - '));
     current.lifts[lift] = { value: Number(kg[1]), by };
   }
-  if (classes.length !== 8) throw new Error(`${where}: ${classes.length} weight classes, expected 8`);
-  return classes.map(({ weightClass, lifts: { snatch, cj, total } }) => {
-    if (!/^\+?\d+kg$/.test(weightClass)) throw new Error(`${where}: unexpected class "${weightClass}"`);
-    if (!snatch || !cj || !total) throw new Error(`${where} ${weightClass}: missing a lift`);
-    const record: IwfRecord = { ageCategory, gender, weightClass, snatchRecord: snatch.value, cjRecord: cj.value, totalRecord: total.value };
-    if (snatch.by) record.snatchBy = snatch.by;
-    if (cj.by) record.cjBy = cj.by;
-    if (total.by) record.totalBy = total.by;
-    return record;
-  });
+  return iwfRecords(where, { ageCategory, gender }, classes);
 }

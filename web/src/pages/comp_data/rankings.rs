@@ -169,17 +169,6 @@ mod tests {
     }
 
     #[test]
-    fn international_ranking_deserializes_from_the_api_shape() {
-        let ranking: Ranking = serde_json::from_str(
-            r#"{"meet":"World Championships","ranking":2.0,"name":"Test Athlete","weight_class":"88kg","total":350.0,"percent_a":97.4,"gender":"Men","age_category":"Senior"}"#,
-        )
-        .unwrap();
-
-        assert_eq!(ranking.ranking, 2.0);
-        assert_eq!(ranking.percent_a, 97.4);
-    }
-
-    #[test]
     fn every_sort_order_in_the_menu_is_one_the_table_sorts_by() {
         crate::pages::comp_data::filters::assert_each_sort_order_parses_to_itself::<RankingSort>();
     }

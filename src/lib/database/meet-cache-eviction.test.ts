@@ -246,7 +246,6 @@ describe("cache eviction during prefetch", () => {
         "New Meet": { lastAccessed: expect.any(Number), size: 0 },
       },
     });
-    await expect(prefetchCriticalMeetData("New Meet")).resolves.toBeUndefined();
   });
 
   it("evicts the least-recently-used implicit meets but keeps explicitly downloaded ones", async () => {

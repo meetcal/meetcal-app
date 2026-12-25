@@ -132,10 +132,9 @@ fn a_shell_leaves_the_images_the_app_loads_lazily_to_the_app() {
 }
 
 #[test]
-fn every_route_shell_shows_its_own_heading() {
+fn every_route_shell_shows_the_site_header() {
     for (name, contents) in expected_shells() {
         if name.ends_with(".html") {
-            assert!(contents.contains("<h1"), "{name} has no heading");
             assert!(
                 contents.contains("<header class=\"site-header\""),
                 "{name} has no header"

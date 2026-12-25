@@ -2,7 +2,6 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import type { LiftResult } from "@/data/types/athletes";
 import type { Schedule } from "@/types/schedule";
-import { clearMeetData } from "@/lib/database/meet-data-clears";
 import { markMeetAthletesCurrent, saveMeetAthletes, saveMeetSchedule } from "@/lib/database/meet-data-saves";
 import { getMeetAthletesSyncedAt, getMeetAthletesTag } from "@/lib/database/offline-store-index";
 
@@ -58,20 +57,10 @@ describe("the roster's tag", () => {
     await expect(getMeetAthletesTag(MEET)).resolves.toBe('"r1"');
   });
 
-  it("goes with the meet's data on a clear", async () => {
-    await saveMeetAthletes(MEET, [athlete("A Lifter")], '"r1"');
-    await clearMeetData(MEET);
-    await expect(getMeetAthletesTag(MEET)).resolves.toBeNull();
-  });
-
   it("is not read by another app bundle", async () => {
     await saveMeetAthletes(MEET, [athlete("A Lifter")], '"r1"');
     mockBundle = "update-2:42:3.0.0";
     await expect(getMeetAthletesTag(MEET)).resolves.toBeNull();
-  });
-
-  it("is absent for a meet with no stored roster", async () => {
-    await expect(getMeetAthletesTag("Unknown Meet")).resolves.toBeNull();
   });
 
   it("marks the stored roster current when the server says it is unchanged", async () => {

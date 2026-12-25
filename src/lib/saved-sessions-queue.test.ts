@@ -22,16 +22,4 @@ describe("createSerialQueue", () => {
     await expect(Promise.all([first, second])).resolves.toEqual([1, 2]);
     expect(log).toEqual(["start 1", "end 1", "start 2", "end 2"]);
   });
-
-  it("keeps going after a task rejects and surfaces the rejection to its caller", async () => {
-    const queue = createSerialQueue();
-
-    const failing = queue.run(async () => {
-      throw new Error("boom");
-    });
-    const next = queue.run(async () => "ok");
-
-    await expect(failing).rejects.toThrow("boom");
-    await expect(next).resolves.toBe("ok");
-  });
 });

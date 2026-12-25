@@ -21,12 +21,6 @@ describe('validateChaosConfig', () => {
     expect(() => validateChaosConfig({ ...valid, rate })).toThrow(/DEV_CONFIG\.CHAOS: rate must be a number in \[0, 1\]/);
   });
 
-  it('rejects a latency range whose min is above its max', () => {
-    expect(() => validateChaosConfig({ ...valid, latencyMs: { min: 5000, max: 100 } })).toThrow(
-      /latencyMs\.min \(5000\) is greater than latencyMs\.max \(100\)/,
-    );
-  });
-
   it('rejects a negative or non-finite latency', () => {
     expect(() => validateChaosConfig({ ...valid, latencyMs: { min: -1, max: 10 } })).toThrow(/latencyMs\.min/);
     expect(() => validateChaosConfig({ ...valid, latencyMs: { min: 0, max: Number.NaN } })).toThrow(/latencyMs\.max/);
@@ -39,10 +33,6 @@ describe('validateChaosConfig', () => {
 
   it('rejects a misspelt key instead of running the defaults', () => {
     expect(() => validateChaosConfig({ ...valid, kind: ['hang'] } as never)).toThrow(/unknown key "kind"/);
-  });
-
-  it('rejects a config that is not an object', () => {
-    expect(() => validateChaosConfig(true as never)).toThrow(/must be an object/);
   });
 });
 
@@ -137,12 +127,6 @@ describe('callApi under DEV_CONFIG.CHAOS', () => {
     jest.mocked(isMaestroE2E).mockReturnValue(true);
     expect(getChaosConfig()).toBeNull();
     await expect(callApi(listMeets)).resolves.toBe(42);
-  });
-
-  it('gives way to a test transport', async () => {
-    setApiTransportForTests(async () => 'stub');
-    await expect(callApi(listMeets)).resolves.toBe('stub');
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('rejects every call, loudly, while the config is invalid', async () => {

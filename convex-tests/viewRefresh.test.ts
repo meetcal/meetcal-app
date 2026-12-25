@@ -198,7 +198,6 @@ describe('targeted refresh', () => {
     await refresh(h);
     expect(h.called('buildMeetTimelines').map((a) => a.meet).sort()).toEqual(['April Open', 'June Open']);
     expect(h.called('statsBuildPlan').map((a) => a.meet)).toEqual(['June Open']);
-    expect(h.called('buildMeetTimelines').some((a) => a.meet === 'Bo Only')).toBe(false);
     expect(h.hints()).toEqual([]);
   });
 

@@ -176,7 +176,7 @@ describe("SubscriptionProvider", () => {
     await expect(AsyncStorage.getItem(LEGACY_KEY)).resolves.toBeNull();
   });
 
-  it.each(["{", "[]", '{"isSubscribed":"yes","timestamp":1}', '{"isSubscribed":true}'])(
+  it.each(["{", "null", '{"isSubscribed":"yes","timestamp":1}', '{"isSubscribed":true}'])(
     "treats a malformed cache %s as no cache",
     async (raw) => {
       mockSecureStore.set(SECURE_KEY, raw);

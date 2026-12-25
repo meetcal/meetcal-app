@@ -222,8 +222,7 @@ async function expectFiltersWithin(browser: Browser, testInfo: TestInfo, loaded:
 }
 
 test.describe("throttled budgets on a Slow 4G phone", () => {
-  test.beforeEach(({ browserName }, testInfo) => {
-    test.skip(browserName !== "chromium" || testInfo.project.name !== "mobile-chromium", "Chromium's DevTools protocol throttles one phone project");
+  test.beforeEach(() => {
     test.setTimeout(120_000);
   });
 

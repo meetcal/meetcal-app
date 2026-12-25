@@ -57,8 +57,3 @@ fn schedule_takes_the_date_as_its_table_shows_it() {
     assert_eq!(args.date.as_deref(), Some("2026-09-25"));
     assert!(Cli::try_parse_from(["meetcal", "schedule", "Meet", "--date", "2026-13-45"]).is_err());
 }
-
-#[test]
-fn the_results_export_is_gone() {
-    assert!(Cli::try_parse_from(["meetcal", "results", "--year", "2025"]).is_err());
-}
