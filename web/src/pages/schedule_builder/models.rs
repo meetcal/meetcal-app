@@ -63,6 +63,23 @@ pub(crate) struct Defaults {
     pub published: Option<PublishedSchedule>,
 }
 
+impl Defaults {
+    pub(crate) fn fits(&self, basis: &Basis) -> bool {
+        match &self.published {
+            Some(published) => basis.base_version == published.version,
+            None => basis.base == ScheduleBase::Entries,
+        }
+    }
+
+    pub(crate) fn publish(&mut self, live: &Work) {
+        self.version.clone_from(&live.basis.base_version);
+        self.published = Some(PublishedSchedule {
+            version: live.basis.base_version.clone(),
+            options: live.options.clone(),
+        });
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub(crate) struct BuilderWarning {
     pub code: String,
@@ -177,6 +194,23 @@ pub(crate) struct SavedDraft {
     pub updated_at: f64,
 }
 
+impl SavedDraft {
+    pub(crate) fn work(&self) -> Work {
+        Work {
+            options: self.options.clone(),
+            edits: self.edits.clone(),
+            basis: self.basis.clone(),
+        }
+    }
+
+    pub(crate) fn baseline(&self) -> Baseline {
+        Baseline {
+            work: Some(self.work()),
+            draft_updated_at: Some(self.updated_at),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Publication {
@@ -230,6 +264,29 @@ pub(crate) fn publication_status_label(status: &str) -> &'static str {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Work {
+    pub options: BuilderOptions,
+    pub edits: Vec<BuilderEdit>,
+    pub basis: Basis,
+}
+
+impl Work {
+    pub(crate) fn matches(&self, other: &Work) -> bool {
+        let both_from_entries =
+            self.basis.base == ScheduleBase::Entries && other.basis.base == ScheduleBase::Entries;
+        self.options == other.options
+            && self.edits == other.edits
+            && (both_from_entries || self.basis == other.basis)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Baseline {
+    pub work: Option<Work>,
+    pub draft_updated_at: Option<f64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LocalWork {
@@ -238,6 +295,78 @@ pub(crate) struct LocalWork {
     #[serde(default)]
     pub basis: Basis,
     pub saved_at: f64,
+    #[serde(default)]
+    pub draft_updated_at: Option<f64>,
+    #[serde(default = "unsaved_until_known")]
+    pub unsaved: bool,
+}
+
+fn unsaved_until_known() -> bool {
+    true
+}
+
+impl LocalWork {
+    pub(crate) fn new(work: Work, baseline: &Baseline, saved_at: f64) -> Self {
+        let unsaved = !baseline
+            .work
+            .as_ref()
+            .is_some_and(|baseline| baseline.matches(&work));
+        Self {
+            options: work.options,
+            edits: work.edits,
+            basis: work.basis,
+            saved_at,
+            draft_updated_at: baseline.draft_updated_at,
+            unsaved,
+        }
+    }
+
+    pub(crate) fn work(&self) -> Work {
+        Work {
+            options: self.options.clone(),
+            edits: self.edits.clone(),
+            basis: self.basis.clone(),
+        }
+    }
+
+    fn baseline(&self) -> Baseline {
+        Baseline {
+            work: (!self.unsaved).then(|| self.work()),
+            draft_updated_at: self.draft_updated_at,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Newer {
+    Draft,
+    Browser,
+    Unclear,
+}
+
+pub(crate) fn newer_of(defaults: &Defaults, draft: &SavedDraft, local: &LocalWork) -> Newer {
+    if local.work().matches(&draft.work()) {
+        return Newer::Draft;
+    }
+    let local_fits = defaults.fits(&local.basis);
+    if local_fits != defaults.fits(&draft.basis) {
+        return if local_fits {
+            Newer::Browser
+        } else {
+            Newer::Draft
+        };
+    }
+    if !local.unsaved {
+        return Newer::Draft;
+    }
+    if local.draft_updated_at == Some(draft.updated_at) {
+        return Newer::Browser;
+    }
+    if local_fits {
+        Newer::Unclear
+    } else {
+        Newer::Draft
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -247,10 +376,15 @@ pub(crate) struct Start {
     pub basis: Basis,
     pub built: bool,
     pub notice: Option<&'static str>,
+    pub baseline: Baseline,
 }
 
 pub(crate) const STALE_WORK_NOTICE: &str = "Your saved schedule was made before this meet’s schedule last changed, so the builder opens on the schedule as it is now.";
 pub(crate) const UNPUBLISHED_WORK_NOTICE: &str = "Your saved schedule was made on a published schedule that’s no longer on MeetCal, so the builder starts from the meet’s entries.";
+
+pub(crate) const NEWER_DRAFT_NOTICE: &str = "A newer version of this meet’s schedule was published, so your saved draft made on it was opened instead of the changes you made here.";
+pub(crate) const UNPUBLISHED_CHANGES_NOTICE: &str = "The changes you made here were on a published schedule that’s no longer on MeetCal, so your saved draft was opened instead.";
+pub(crate) const DRAFT_WAITS_NOTICE: &str = "Your saved draft can’t be opened or replaced until you build the options you changed, or change them back.";
 
 pub(crate) fn published_basis(published: &PublishedSchedule) -> Basis {
     Basis {
@@ -264,55 +398,107 @@ pub(crate) fn starting_point(
     draft: Option<SavedDraft>,
     local: Option<LocalWork>,
 ) -> Start {
+    let replaces_unsaved_work = draft
+        .as_ref()
+        .zip(local.as_ref())
+        .is_some_and(|(draft, local)| {
+            local.unsaved && !defaults.fits(&local.basis) && !local.work().matches(&draft.work())
+        });
     let newest = match (draft, local) {
-        (Some(draft), Some(local)) if local.saved_at > draft.updated_at => {
-            Some((local.options, local.edits, local.basis))
+        (Some(draft), Some(local)) if newer_of(defaults, &draft, &local) != Newer::Draft => {
+            let edits_that_draft =
+                local.unsaved && local.draft_updated_at == Some(draft.updated_at);
+            let baseline = if edits_that_draft {
+                draft.baseline()
+            } else {
+                local.baseline()
+            };
+            Some((local.work(), baseline))
         }
-        (Some(draft), _) => Some((draft.options, draft.edits, draft.basis)),
-        (None, Some(local)) => Some((local.options, local.edits, local.basis)),
+        (Some(draft), _) => Some((draft.work(), draft.baseline())),
+        (None, Some(local)) => Some((local.work(), local.baseline())),
         (None, None) => None,
-    };
-    let fits = |basis: &Basis| match &defaults.published {
-        Some(published) => basis.base_version == published.version,
-        None => basis.base == ScheduleBase::Entries,
     };
     let entries_now = Basis {
         base: ScheduleBase::Entries,
         base_version: defaults.version.clone(),
     };
+    let fits = newest
+        .as_ref()
+        .is_some_and(|(work, _)| defaults.fits(&work.basis));
     let notice = match (&newest, &defaults.published) {
-        (Some((_, _, basis)), _) if fits(basis) => None,
+        (_, Some(_)) if fits => replaces_unsaved_work.then_some(NEWER_DRAFT_NOTICE),
+        (_, None) if fits => replaces_unsaved_work.then_some(UNPUBLISHED_CHANGES_NOTICE),
         (Some(_), Some(_)) => Some(STALE_WORK_NOTICE),
         (Some(_), None) => Some(UNPUBLISHED_WORK_NOTICE),
         (None, _) => None,
     };
+    let draft_updated_at = newest
+        .as_ref()
+        .and_then(|(_, baseline)| baseline.draft_updated_at);
     match (newest, defaults.published.as_ref()) {
-        (Some((options, edits, basis)), published) if notice.is_none() => Start {
-            options,
-            edits,
+        (Some((work, baseline)), published) if fits => Start {
+            options: work.options,
+            edits: work.edits,
             basis: if published.is_some() {
-                basis
+                work.basis
             } else {
                 entries_now
             },
             built: true,
             notice,
+            baseline,
         },
-        (_, Some(published)) => Start {
-            options: published.options.clone(),
-            edits: Vec::new(),
-            basis: published_basis(published),
-            built: true,
-            notice,
-        },
+        (_, Some(published)) => {
+            let work = Work {
+                options: published.options.clone(),
+                edits: Vec::new(),
+                basis: published_basis(published),
+            };
+            Start {
+                options: work.options.clone(),
+                edits: Vec::new(),
+                basis: work.basis.clone(),
+                built: true,
+                notice,
+                baseline: Baseline {
+                    work: Some(work),
+                    draft_updated_at,
+                },
+            }
+        }
         (_, None) => Start {
             options: defaults.options.clone(),
             edits: Vec::new(),
             basis: entries_now,
             built: false,
             notice,
+            baseline: Baseline {
+                work: None,
+                draft_updated_at,
+            },
         },
     }
+}
+
+pub(crate) fn keep_which_message(draft_saved: &str) -> String {
+    format!(
+        "You saved a draft of this meet on {draft_saved}, and this browser has a schedule that isn’t in it. Opening the draft discards this browser’s schedule. Keeping this one replaces the draft when you save."
+    )
+}
+
+pub(crate) fn delete_unsaved_message(meet: &str) -> String {
+    format!(
+        "This browser has edits to {meet} that aren’t in the saved schedule. Deleting the schedule discards them too."
+    )
+}
+
+pub(crate) fn has_unbuilt_changes(
+    form: &OptionsForm,
+    meet_days: &[BuilderDay],
+    shown: &BuilderOptions,
+) -> bool {
+    *form != form_of(meet_days, shown) && checked_options(form).as_ref() != Ok(shown)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -887,25 +1073,189 @@ mod tests {
         }
     }
 
+    fn lasting(session_minutes: u32) -> Work {
+        let mut options = options();
+        options.session_minutes = session_minutes;
+        Work {
+            options,
+            edits: Vec::new(),
+            basis: entries_basis(),
+        }
+    }
+
+    fn draft_of(work: Work, updated_at: f64) -> SavedDraft {
+        SavedDraft {
+            options: work.options,
+            edits: work.edits,
+            basis: work.basis,
+            updated_at,
+        }
+    }
+
+    const DEVICE_CLOCK_FAR_BEHIND: f64 = 1.0;
+    const DEVICE_CLOCK_FAR_AHEAD: f64 = 9_000.0;
+
     #[test]
-    fn the_newest_saved_work_wins_and_none_starts_unbuilt() {
+    fn the_drafts_version_decides_which_work_is_newer_whatever_the_device_clock_says() {
         let defaults = meet_defaults(None);
-        let mut drafted = options();
-        drafted.session_minutes = 90;
-        let mut local = options();
-        local.session_minutes = 100;
-        let draft = |at: f64| SavedDraft {
-            options: drafted.clone(),
-            edits: Vec::new(),
-            basis: entries_basis(),
-            updated_at: at,
+        let opened = draft_of(lasting(90), 100.0);
+        let saved_elsewhere = draft_of(lasting(60), 200.0);
+        for clock in [DEVICE_CLOCK_FAR_BEHIND, DEVICE_CLOCK_FAR_AHEAD] {
+            let untouched = LocalWork::new(lasting(90), &opened.baseline(), clock);
+            assert!(!untouched.unsaved);
+            assert_eq!(newer_of(&defaults, &opened, &untouched), Newer::Draft);
+            assert_eq!(
+                newer_of(&defaults, &saved_elsewhere, &untouched),
+                Newer::Draft
+            );
+            let edited = LocalWork::new(lasting(100), &opened.baseline(), clock);
+            assert!(edited.unsaved);
+            assert_eq!(newer_of(&defaults, &opened, &edited), Newer::Browser);
+            assert_eq!(
+                newer_of(&defaults, &saved_elsewhere, &edited),
+                Newer::Unclear
+            );
+            let never_saved = LocalWork::new(lasting(100), &Baseline::default(), clock);
+            assert_eq!(newer_of(&defaults, &opened, &never_saved), Newer::Unclear);
+            assert_eq!(
+                newer_of(&defaults, &draft_of(lasting(100), 200.0), &never_saved),
+                Newer::Draft
+            );
+        }
+    }
+
+    #[test]
+    fn work_that_no_longer_fits_the_meet_is_not_worth_asking_about() {
+        let defaults = meet_defaults(None);
+        let gone = Work {
+            basis: published_on("p1"),
+            ..lasting(100)
         };
-        let work = |at: f64| LocalWork {
-            options: local.clone(),
-            edits: Vec::new(),
-            basis: entries_basis(),
-            saved_at: at,
+        let unfit_copy = LocalWork::new(gone.clone(), &Baseline::default(), 1.0);
+        assert_eq!(
+            newer_of(&defaults, &draft_of(lasting(90), 100.0), &unfit_copy),
+            Newer::Draft
+        );
+        let copy = LocalWork::new(lasting(90), &Baseline::default(), 1.0);
+        assert_eq!(
+            newer_of(&defaults, &draft_of(gone, 100.0), &copy),
+            Newer::Browser
+        );
+    }
+
+    #[test]
+    fn a_draft_on_the_meets_schedule_beats_edits_made_on_an_older_one() {
+        let defaults = meet_defaults(Some(PublishedSchedule {
+            version: Some("p2".to_owned()),
+            options: options(),
+        }));
+        let on = |version: &str, session_minutes: u32| Work {
+            basis: published_on(version),
+            ..lasting(session_minutes)
         };
+        let draft = draft_of(on("p2", 90), 100.0);
+        let kept_over_the_draft = LocalWork::new(on("p1", 100), &draft.baseline(), 1.0);
+        assert!(kept_over_the_draft.unsaved);
+        assert_eq!(
+            newer_of(&defaults, &draft, &kept_over_the_draft),
+            Newer::Draft
+        );
+    }
+
+    #[test]
+    fn a_draft_on_a_newer_schedule_says_so_only_when_it_replaces_unsaved_work() {
+        let defaults = meet_defaults(Some(PublishedSchedule {
+            version: Some("p2".to_owned()),
+            options: options(),
+        }));
+        let on = |version: &str, session_minutes: u32| Work {
+            basis: published_on(version),
+            ..lasting(session_minutes)
+        };
+        let older = Baseline {
+            work: Some(on("p1", 90)),
+            draft_updated_at: None,
+        };
+        let opened_over = |work: Work| {
+            let local = LocalWork::new(work, &older, 1.0);
+            let start = starting_point(&defaults, Some(draft_of(on("p2", 60), 100.0)), Some(local));
+            assert_eq!(start.options.session_minutes, 60);
+            start.notice
+        };
+        assert_eq!(opened_over(on("p1", 100)), Some(NEWER_DRAFT_NOTICE));
+        assert_eq!(opened_over(on("p1", 90)), None);
+        assert_eq!(
+            starting_point(&defaults, Some(draft_of(on("p2", 60), 100.0)), None).notice,
+            None
+        );
+
+        let taken_down = |work: Work| {
+            let local = LocalWork::new(work, &older, 1.0);
+            let draft = draft_of(lasting(60), 100.0);
+            let start = starting_point(&meet_defaults(None), Some(draft), Some(local));
+            assert_eq!(start.options.session_minutes, 60);
+            start.notice
+        };
+        assert_eq!(taken_down(on("p1", 100)), Some(UNPUBLISHED_CHANGES_NOTICE));
+        assert_eq!(taken_down(on("p1", 90)), None);
+    }
+
+    #[test]
+    fn work_just_published_live_is_saved_and_newer_than_the_draft_it_came_from() {
+        let mut defaults = meet_defaults(Some(PublishedSchedule {
+            version: Some("p1".to_owned()),
+            options: options(),
+        }));
+        let on = |version: &str, session_minutes: u32| Work {
+            basis: published_on(version),
+            ..lasting(session_minutes)
+        };
+        let draft = draft_of(on("p1", 90), 100.0);
+        let live = on("p2", 100);
+        defaults.publish(&live);
+        let published = Baseline {
+            work: Some(live.clone()),
+            draft_updated_at: Some(100.0),
+        };
+        let kept = LocalWork::new(live, &published, 1.0);
+        assert!(!kept.unsaved);
+        assert_eq!(newer_of(&defaults, &draft, &kept), Newer::Browser);
+        let reopened = starting_point(&defaults, Some(draft.clone()), Some(kept));
+        assert_eq!(reopened.options.session_minutes, 100);
+        assert_eq!(reopened.notice, None);
+        assert_eq!(reopened.baseline, published);
+
+        let draft_never_read = Baseline {
+            draft_updated_at: None,
+            ..published
+        };
+        let edited = LocalWork::new(on("p2", 110), &draft_never_read, 1.0);
+        assert!(edited.unsaved);
+        assert_eq!(newer_of(&defaults, &draft, &edited), Newer::Browser);
+        let saved_since = draft_of(on("p2", 60), 200.0);
+        assert_eq!(newer_of(&defaults, &saved_since, &edited), Newer::Unclear);
+    }
+
+    #[test]
+    fn a_copy_kept_by_an_older_site_counts_as_unsaved_work() {
+        let older: LocalWork = serde_json::from_value(serde_json::json!({
+            "options": serde_json::to_value(options()).unwrap(),
+            "edits": [],
+            "savedAt": 1
+        }))
+        .unwrap();
+        assert_eq!(older.basis, entries_basis());
+        assert_eq!(older.draft_updated_at, None);
+        assert!(older.unsaved);
+        assert_eq!(
+            newer_of(&meet_defaults(None), &draft_of(lasting(90), 100.0), &older),
+            Newer::Unclear
+        );
+    }
+
+    #[test]
+    fn a_meet_opens_on_the_newer_work_and_remembers_what_is_saved() {
+        let defaults = meet_defaults(None);
         assert_eq!(
             starting_point(&defaults, None, None),
             Start {
@@ -914,21 +1264,32 @@ mod tests {
                 basis: entries_basis(),
                 built: false,
                 notice: None,
+                baseline: Baseline::default(),
             }
         );
-        assert_eq!(
-            starting_point(&defaults, Some(draft(2.0)), Some(work(1.0)))
-                .options
-                .session_minutes,
-            90
-        );
-        assert_eq!(
-            starting_point(&defaults, Some(draft(1.0)), Some(work(2.0)))
-                .options
-                .session_minutes,
-            100
-        );
-        assert!(starting_point(&defaults, None, Some(work(1.0))).built);
+        let draft = draft_of(lasting(90), 100.0);
+        let opened = starting_point(&defaults, Some(draft.clone()), None);
+        assert_eq!(opened.options.session_minutes, 90);
+        assert_eq!(opened.baseline, draft.baseline());
+
+        let edited = LocalWork::new(lasting(100), &draft.baseline(), 1.0);
+        let resumed = starting_point(&defaults, Some(draft.clone()), Some(edited.clone()));
+        assert_eq!(resumed.options.session_minutes, 100);
+        assert_eq!(resumed.baseline, draft.baseline());
+
+        let signed_out = starting_point(&defaults, None, Some(edited));
+        assert!(signed_out.built);
+        assert_eq!(signed_out.baseline.work, None);
+        assert_eq!(signed_out.baseline.draft_updated_at, Some(100.0));
+        let untouched = LocalWork::new(lasting(90), &draft.baseline(), 1.0);
+        let signed_out = starting_point(&defaults, None, Some(untouched));
+        assert_eq!(signed_out.baseline, draft.baseline());
+
+        let saved_elsewhere = draft_of(lasting(60), 200.0);
+        let own_work = LocalWork::new(lasting(100), &draft.baseline(), 1.0);
+        let undecided = starting_point(&defaults, Some(saved_elsewhere), Some(own_work));
+        assert_eq!(undecided.options.session_minutes, 100);
+        assert_eq!(undecided.baseline.draft_updated_at, Some(100.0));
     }
 
     #[test]
@@ -948,6 +1309,8 @@ mod tests {
             edits: vec![edit.clone()],
             basis,
             saved_at: 1.0,
+            draft_updated_at: None,
+            unsaved: true,
         };
         let fresh = starting_point(&defaults, None, None);
         assert_eq!(fresh.options, published_options);
@@ -996,13 +1359,6 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(saved.basis, published_on("p2"));
-        let older: LocalWork = serde_json::from_value(serde_json::json!({
-            "options": serde_json::to_value(options()).unwrap(),
-            "edits": [],
-            "savedAt": 1
-        }))
-        .unwrap();
-        assert_eq!(older.basis, entries_basis());
     }
 
     #[test]
