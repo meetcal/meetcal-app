@@ -228,7 +228,7 @@ struct SearchAthleteIntent: AppIntent {
         if matches.isEmpty {
             dialog = "I couldn't find an athlete named \(name)."
         } else if let first = matches.first, let session = first.sessionNumber, let platform = first.platform {
-            dialog = "\(first.name) is in session \(session) on the \(platform) platform."
+            dialog = "\(first.name) is in session \(session) on the \(platform) platform at \(first.meet ?? SharedStore.selectedMeet)."
         } else {
             dialog = "I found \(matches.count) athletes matching \(name)."
         }
@@ -362,6 +362,43 @@ struct UpcomingEntryAnswer {
     }
 }
 
+struct ScheduleAnswer {
+    let meet: String
+    let sessions: [SessionEntity]
+    let shown: [SessionEntity]
+    private let hasUpcoming: Bool
+    private let knowsStarts: Bool
+
+    init(meet: String, sessions: [SessionEntity], now: Date) {
+        let upcoming = sessions.filter { session in session.startsAt.map { $0 > now } ?? true }
+        self.meet = meet
+        self.sessions = sessions
+        self.shown = Array((upcoming.isEmpty ? sessions : upcoming).prefix(SnippetListView.defaultRowLimit))
+        self.hasUpcoming = !upcoming.isEmpty
+        self.knowsStarts = sessions.contains { $0.startsAt != nil }
+    }
+
+    private var isPartial: Bool { shown.count < sessions.count }
+
+    private var showsNext: Bool { hasUpcoming && knowsStarts }
+
+    var subtitle: String {
+        isPartial ? "Schedule • \(showsNext ? "Next" : "First") \(shown.count) of \(sessions.count)" : "Schedule"
+    }
+
+    var spoken: String {
+        if sessions.isEmpty { return "I couldn't find a schedule for \(meet)." }
+        let count = "\(meet) has \(sessions.count) \(sessions.count == 1 ? "session" : "sessions")"
+        guard hasUpcoming else {
+            let over = "\(count), and \(sessions.count == 1 ? "it has" : "all of them have") started."
+            return isPartial ? "\(over) Here are the first \(shown.count)." : over
+        }
+        guard isPartial else { return "\(count)." }
+        if shown.count == 1 { return "Here is the last of \(sessions.count) sessions at \(meet)." }
+        return "Here are the \(showsNext ? "next" : "first") \(shown.count) of \(sessions.count) sessions at \(meet)."
+    }
+}
+
 struct GetSessionScheduleIntent: AppIntent {
     static var title: LocalizedStringResource = "Get Session Schedule"
     static var description = IntentDescription("Show the session schedule for a meet.")
@@ -389,8 +426,8 @@ struct GetSessionScheduleIntent: AppIntent {
                 view: IntentFailure.view(title: meetName, systemImage: "calendar")
             )
         }
-        let limited = Array(sessions.prefix(12))
-        let rows = limited.map { session -> SnippetRow in
+        let answer = ScheduleAnswer(meet: meetName, sessions: sessions, now: Date())
+        let rows = answer.shown.map { session -> SnippetRow in
             let subtitleParts = [APIDayFormat.short(session.date), session.weightClass]
                 .compactMap { $0 }
                 .filter { !$0.isEmpty }
@@ -402,16 +439,12 @@ struct GetSessionScheduleIntent: AppIntent {
             )
         }
 
-        let dialog: IntentDialog = sessions.isEmpty
-            ? "I couldn't find a schedule for \(meetName)."
-            : "\(meetName) has \(sessions.count) sessions."
-
         return .result(
-            value: limited,
-            dialog: dialog,
+            value: sessions,
+            dialog: "\(answer.spoken)",
             view: SnippetListView(
                 title: meetName,
-                subtitle: "Schedule",
+                subtitle: answer.subtitle,
                 rows: rows,
                 emptyMessage: "No sessions found",
                 systemImage: "calendar"
@@ -430,20 +463,22 @@ struct ShowSavedSessionsIntent: AppIntent {
             SavedSessionEntity(shared: $0, fallbackMeet: selectedMeet)
         }
 
-        let rows = saved.map { session -> SnippetRow in
-            var subtitleParts: [String] = []
-            if !session.weightClass.isEmpty { subtitleParts.append(session.weightClass) }
-            return SnippetRow(
+        let rows = saved.map { session in
+            SnippetRow(
                 leading: session.platform,
                 title: "Session \(session.sessionNumber)",
-                subtitle: subtitleParts.isEmpty ? nil : subtitleParts.joined(separator: " • "),
+                subtitle: session.detailLine,
                 trailing: session.startTime
             )
         }
+        let shownCount = min(saved.count, SnippetListView.defaultRowLimit)
+        let isPartial = shownCount < saved.count
 
         let dialog: IntentDialog
         if saved.count == 1 {
             dialog = "You have 1 upcoming saved session."
+        } else if isPartial {
+            dialog = "Here are the next \(shownCount) of your \(saved.count) upcoming saved sessions."
         } else if !saved.isEmpty {
             dialog = "You have \(saved.count) upcoming saved sessions."
         } else if selectedMeet.isEmpty {
@@ -457,7 +492,7 @@ struct ShowSavedSessionsIntent: AppIntent {
             dialog: dialog,
             view: SnippetListView(
                 title: selectedMeet.isEmpty ? "Saved Sessions" : selectedMeet,
-                subtitle: "Saved Sessions",
+                subtitle: isPartial ? "Saved Sessions • Next \(shownCount) of \(saved.count)" : "Saved Sessions",
                 rows: rows,
                 emptyMessage: "No saved sessions",
                 systemImage: "bookmark.fill"

@@ -435,6 +435,7 @@ struct SavedSessionEntity: AppEntity, Identifiable {
     var startTime: String
     var weighInTime: String?
     var date: String
+    var detailLine: String
     var url: String?
 
     var deepLinkURL: URL? {
@@ -452,11 +453,9 @@ struct SavedSessionEntity: AppEntity, Identifiable {
     }
 
     var displayRepresentation: DisplayRepresentation {
-        var subtitleParts: [String] = [platform]
-        if !weightClass.isEmpty { subtitleParts.append(weightClass) }
-        return DisplayRepresentation(
+        DisplayRepresentation(
             title: "Session \(sessionNumber)",
-            subtitle: "\(subtitleParts.joined(separator: " • "))"
+            subtitle: "\([platform, detailLine].filter { !$0.isEmpty }.joined(separator: " • "))"
         )
     }
 
@@ -469,6 +468,7 @@ struct SavedSessionEntity: AppEntity, Identifiable {
         self.startTime = session.startTime
         self.weighInTime = session.weighInTime
         self.date = session.date
+        self.detailLine = session.detailLine
         self.url = session.url
     }
 }
