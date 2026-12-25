@@ -1,6 +1,5 @@
 import { itemAt, last } from './lib/json';
-import { EVENT_RESULTS_MAX, MEETS_MAX, MEET_ROSTER_MAX, REFERENCE_TABLE_ROWS_MAX, WSO_RECORDS_MAX, readAll } from './lib/boundedRead';
-import { USER_SAVED_SESSIONS_MAX } from './users';
+import { EVENT_RESULTS_MAX, MEETS_MAX, MEET_ROSTER_MAX, WSO_RECORDS_MAX, readAll } from './lib/boundedRead';
 import { v } from 'convex/values';
 import { logInLines } from './lib/logLines';
 import { internalMutation, internalQuery } from './_generated/server';
@@ -8,7 +7,7 @@ import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import { isPlaceholderMemberId, ONE_OFF_MEMBER_ID } from './lib/memberIds';
 import { normalizeName } from './lib/names';
-import { normalizeAgeCategory, normalizeGender } from './lib/normalize';
+import { normalizeGender } from './lib/normalize';
 import { canonicalMeetDate, isValidIsoDate } from './lib/validation';
 import { isMaintainedWso } from './lib/wsoSources';
 import { writeHistories } from './lib/history';
@@ -57,56 +56,6 @@ export const backfillNameKeys = internalMutation({
   },
 });
 
-export const normalizeReferenceCasing = internalMutation({
-  args: {
-    table: v.union(
-      v.literal('standards'),
-      v.literal('records'),
-      v.literal('wso_records'),
-      v.literal('qualifying_totals'),
-      v.literal('intl_rankings'),
-    ),
-  },
-  handler: async (ctx, { table }) => {
-    const rows = (await readAll(ctx.db.query(table), REFERENCE_TABLE_ROWS_MAX, 'rows of one reference table')).sort((a, b) => b._creationTime - a._creationTime);
-    const naturalKey = (row: Record<string, unknown>): string | null => {
-      switch (table) {
-        case 'standards':
-          return JSON.stringify([row.ageCategory, row.gender, row.weightClass]);
-        case 'records':
-          return JSON.stringify([row.recordType, row.ageCategory, row.gender, row.weightClass]);
-        case 'wso_records':
-          return JSON.stringify([row.wso, row.ageCategory, row.gender, row.weightClass]);
-        case 'qualifying_totals':
-          return JSON.stringify([row.eventName, row.gender, row.ageCategory, row.weightClass]);
-        case 'intl_rankings':
-          return null;
-      }
-    };
-    const seen = new Set<string>();
-    let patched = 0;
-    let deleted = 0;
-    for (const row of rows) {
-      const normalized: { gender?: string; ageCategory?: string } = {};
-      if (typeof row.gender === 'string') normalized.gender = normalizeGender(row.gender);
-      if (typeof row.ageCategory === 'string') normalized.ageCategory = normalizeAgeCategory(row.ageCategory);
-      const key = naturalKey({ ...row, ...normalized });
-      if (key !== null && seen.has(key)) {
-        await ctx.db.delete(row._id);
-        deleted += 1;
-        continue;
-      }
-      if (key !== null) seen.add(key);
-      if (normalized.gender !== row.gender || normalized.ageCategory !== row.ageCategory) {
-        await ctx.db.patch(row._id, normalized);
-        patched += 1;
-      }
-    }
-    if (patched + deleted > 0) await recordWrite(ctx, table, [{ kind: 'table', key: table }]);
-    return { rows: rows.length, patched, deleted };
-  },
-});
-
 const COUNTED_TABLES = v.union(
   v.literal('athletes'),
   v.literal('lifting_results'),
@@ -126,30 +75,6 @@ export const countPage = internalQuery({
   handler: async (ctx, { table, cursor }) => {
     const page = await ctx.db.query(table).paginate({ cursor: cursor ?? null, numItems: 8000 });
     return { count: page.page.length, cursor: page.continueCursor, isDone: page.isDone };
-  },
-});
-
-export const normalizeAthleteGenders = internalMutation({
-  args: { cursor: v.optional(v.union(v.string(), v.null())), patched: v.optional(v.number()) },
-  handler: async (ctx, { cursor, patched = 0 }) => {
-    const page = await ctx.db.query('athletes').paginate({ cursor: cursor ?? null, numItems: BACKFILL_PAGE_SIZE });
-    const meets = new Set<string>();
-    let count = patched;
-    for (const row of page.page) {
-      const gender = normalizeGender(row.gender);
-      if (gender === row.gender) continue;
-      await ctx.db.patch(row._id, { gender });
-      meets.add(row.meet);
-      count += 1;
-    }
-    if (meets.size > 0) {
-      await recordWrite(ctx, 'athletes', [...[...meets].map((meet) => ({ kind: 'meet', key: meet })), { kind: 'table', key: 'athletes' }]);
-    }
-    if (page.isDone) {
-      console.log(`normalizeAthleteGenders: done, ${count} athletes patched`);
-      return;
-    }
-    await ctx.scheduler.runAfter(0, internal.migrations.normalizeAthleteGenders, { cursor: page.continueCursor, patched: count });
   },
 });
 
@@ -361,56 +286,6 @@ export const cleanupRosterRows = internalMutation({
       lastMeet: page.page[page.page.length - 1]?.meet ?? lastMeet,
       deleted: count,
       ...(dryRun ? {} : { dryRun }),
-    });
-  },
-});
-
-export const dedupeSavedSessions = internalMutation({
-  args: {
-    cursor: v.optional(v.union(v.string(), v.null())),
-    lastGroup: v.optional(v.string()),
-    deleted: v.optional(v.number()),
-    dryRun: v.optional(v.boolean()),
-  },
-  handler: async (ctx, { cursor, lastGroup, deleted = 0, dryRun = false }) => {
-    const page = await ctx.db
-      .query('saved_sessions')
-      .withIndex('by_sessionId_and_userId')
-      .paginate({ cursor: cursor ?? null, numItems: BACKFILL_PAGE_SIZE });
-    const groups = new Map<string, { sessionId: string; userId: string }>();
-    const groupKey = (row: { sessionId: string; userId: string }) => `${row.sessionId}\u0000${row.userId}`;
-    for (const row of page.page) {
-      const key = groupKey(row);
-      if (key !== lastGroup) groups.set(key, { sessionId: row.sessionId, userId: row.userId });
-    }
-    let removed = 0;
-    for (const { sessionId, userId } of groups.values()) {
-      const rows = await readAll(
-        ctx.db
-          .query('saved_sessions')
-          .withIndex('by_sessionId_and_userId', (q) => q.eq('sessionId', sessionId).eq('userId', userId)),
-        USER_SAVED_SESSIONS_MAX,
-        'saved sessions of one user',
-      );
-      if (rows.length < 2) continue;
-      const kept = rows.reduce((newest, row) => (row.updatedAt > newest.updatedAt ? row : newest));
-      for (const row of rows) {
-        if (row._id === kept._id) continue;
-        removed += 1;
-        if (!dryRun) await ctx.db.delete(row._id);
-      }
-    }
-    const total = deleted + removed;
-    if (page.isDone) {
-      console.log(`dedupeSavedSessions: done${dryRun ? ' (dry run)' : ''}, ${total} duplicate rows ${dryRun ? 'to delete' : 'deleted'}`);
-      return;
-    }
-    const lastRow = page.page[page.page.length - 1];
-    await ctx.scheduler.runAfter(0, internal.migrations.dedupeSavedSessions, {
-      cursor: page.continueCursor,
-      ...(lastRow ? { lastGroup: groupKey(lastRow) } : lastGroup === undefined ? {} : { lastGroup }),
-      deleted: total,
-      ...(dryRun ? { dryRun } : {}),
     });
   },
 });

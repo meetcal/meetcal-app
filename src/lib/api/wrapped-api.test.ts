@@ -1,7 +1,7 @@
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { fetchWrapped } from '@/lib/api/wrapped-api';
-import { isClockCall } from './json-transport-stub';
+import { isClockCall } from '@/test-support/json-transport-stub';
 import { setAccessPassSource } from './premium-queries';
 import { setApiTransportForTests, type ApiCall } from './transport';
 import { itemAt } from '@/test-support/checked-access';

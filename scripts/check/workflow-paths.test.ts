@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { matchesGlob, SUITE_INPUTS, type Suite } from './plan';
+import { DUPLICATE_BUDGETS_PATH, DUPLICATE_SCOPES, filesInScope } from './duplicates';
+import { APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI, matchesGlob, SUITE_INPUTS, type Suite } from './plan';
 
 const ROOT = join(__dirname, '..', '..');
 const EVENTS = ['push', 'pull_request'] as const;
@@ -46,6 +47,21 @@ describe('workflow path filters', () => {
     const appInputs = [...tracked, ...SUITE_INPUTS.app.map(anyFileMatching)].filter((path) => reads('app', path));
     for (const event of EVENTS) {
       expect(appInputs.filter((path) => !triggers(pathFilters('ci.yml', event), path))).toEqual([]);
+    }
+  });
+
+  it('run CI on exactly the website and CLI files its tests read', () => {
+    for (const event of EVENTS) {
+      const named = pathFilters('ci.yml', event).filter((filter) => /^(?:web|cli)\//.test(filter));
+      expect(named.sort()).toEqual([...APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI].sort());
+    }
+  });
+
+  it('compare duplicated code when any compared file, budget or tool changes', () => {
+    const compared = DUPLICATE_SCOPES.flatMap((scope) => filesInScope(scope, tracked));
+    const inputs = [...compared, DUPLICATE_BUDGETS_PATH, 'scripts/check/duplicates.ts', 'scripts/check/plan.ts', 'package.json', 'bun.lock'];
+    for (const event of EVENTS) {
+      expect(inputs.filter((path) => !triggers(pathFilters('duplicate-code.yml', event), path))).toEqual([]);
     }
   });
 

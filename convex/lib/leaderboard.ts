@@ -1,7 +1,7 @@
 import { plusYears } from './dates';
 import { genderNamedByWords, type Gender } from './gender';
 import { countedRowKey } from './lifterKeys';
-import { isPlausibleResult, LEADERBOARD_GUARD, totalAddsUp } from './plausible';
+import { isPlausibleResult, LEADERBOARD_GUARD } from './plausible';
 import type { ApiLiftingResult } from './results';
 import { compareBytes } from './sort';
 import { apiError, isValidIsoDate, requireCountUpTo } from './validation';
@@ -140,8 +140,6 @@ export type RankedFields = Pick<
   | 'lifter_id'
   | 'sole_lifter_id'
 >;
-
-export const consistentTotal = (row: RankedFields): boolean => totalAddsUp(row.total, row.snatch_best, row.cj_best, LEADERBOARD_GUARD.total);
 
 export const plausible = (row: RankedFields): boolean =>
   [row.total, row.snatch_best, row.cj_best].every(Number.isFinite) &&
@@ -325,12 +323,6 @@ export function rankBests(bests: Iterable<Candidate>, limit: number): Candidate[
   return [...bests]
     .sort((a, b) => b.value - a.value || compareBytes(a.row.date, b.row.date) || compareBytes(a.row.name, b.row.name))
     .slice(0, limit);
-}
-
-export function rank(rows: Iterable<RankedFields>, metric: LeaderboardMetric, filters: LeaderboardFilters, limit: number): Candidate[] {
-  const best = new Map<string, Candidate>();
-  addBests(best, rows, metric, filters);
-  return rankBests(best.values(), limit);
 }
 
 export type LeaderboardRow = {
