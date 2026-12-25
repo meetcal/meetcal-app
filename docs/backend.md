@@ -155,7 +155,7 @@ npx convex run migrations:backfillNameKeys    # fills lifting_results.nameKey, t
 
 A view is fresh while no change it reads is pending, whatever the code that built it. So a deploy that changes what a view holds (a field added to `/data/records`, say) serves the old answer until the view is rebuilt: rebuild the views built by the function you changed, such as `npx convex run views:buildReferenceTables` (records, standards, qualifying totals, international rankings, adaptive records, and the per-federation records, per-event totals and their category lists) or `npx convex run views:buildWso` (WSO records), or start `views:rebuildAll`.
 
-Check the result with `npx convex run parity:run`. It compares every fast path (views, histories, summaries, search shards) with a live computation from the raw tables and should report 0 mismatches. A meet package's year bests are recomputed from every entrant's results (`timelinesFromResults`), so it also finds a summary that has fallen behind them. `migrations:countPage` counts a table a page at a time, for checking a load against its source.
+Check the result with `npx convex run parity:run`. It compares every fast path (views, histories, summaries, search shards) with a live computation from the raw tables and should report 0 mismatches. A meet package's year bests are recomputed from every entrant's results (`timelinesFromResults`), so it also finds a summary that has fallen behind them, but only where that changes a best of the last 12 months. `migrations:countPage` counts a table a page at a time, for checking a load against its source.
 
 ## Saved sessions
 

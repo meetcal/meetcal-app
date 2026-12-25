@@ -134,7 +134,7 @@ describe("a meet's year-best timelines", () => {
     expect(queried).not.toContain('lifting_results');
   });
 
-  it('spend at most two index ranges on an athlete with no results, so a roster of newcomers stays under the query limit', async () => {
+  it('spend at most two index ranges in computeTimelines on an athlete with no results', async () => {
     const names = Array.from({ length: 30 }, (_, i) => `Newcomer ${i}`);
     const { ctx, queried } = await storeWith([]);
     await computeTimelines(ctx as never, names, HORIZON);
