@@ -1,143 +1,128 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { normalizeAthleteName, uniqueAthleteNames } from '@/lib/athletes';
-import { readStoredLiftingResults, writeStoredLiftingResultsBatch, type LiftingResultsWrite } from './lifting-results-blob';
+import { logged, storage } from '@/lib/device-storage';
+import { caught, promised, type Caught } from '@/lib/effects';
+import { liftingResultsStored, storedLiftingResults, type LiftingResultsWrite } from './lifting-results-blob';
 import { getAthleteHistoryKey, legacyAthleteKeyName, liftingResultsStorageKey } from './offline-storage-keys';
 import { STORAGE_READ_BATCH_SIZE } from './storage-batches';
-import { getStore } from './offline-store-index';
+import { offlineStore } from './offline-store-index';
+
+class MeetRowsUnreadable extends Data.TaggedError('MeetRowsUnreadable')<Caught> {}
 
 export type AthleteHistoryEntry = {
   name: string;
   results: AthleteMeetResult[];
 };
 
-export async function saveAthleteHistoryBatch(
-  entries: readonly AthleteHistoryEntry[],
-): Promise<number> {
-  try {
-    const writesByKey = new Map<string, LiftingResultsWrite>();
-    for (const entry of entries) {
-      const normalized = normalizeAthleteName(entry.name);
-      if (normalized.length === 0) continue;
-      writesByKey.set(getAthleteHistoryKey(normalized), {
-        key: getAthleteHistoryKey(normalized),
-        results: entry.results,
-      });
-    }
-    return await writeStoredLiftingResultsBatch(Array.from(writesByKey.values()));
-  } catch (error) {
-    console.error('Error saving athlete history:', error);
-    throw error;
+export function saveAthleteHistoryBatch(entries: readonly AthleteHistoryEntry[]): Promise<number> {
+  const writesByKey = new Map<string, LiftingResultsWrite>();
+  for (const entry of entries) {
+    const normalized = normalizeAthleteName(entry.name);
+    if (normalized.length === 0) continue;
+    const key = getAthleteHistoryKey(normalized);
+    writesByKey.set(key, { key, results: entry.results });
   }
+  return promised(
+    liftingResultsStored(Array.from(writesByKey.values())).pipe(Effect.tapError(logged('Error saving athlete history:'))),
+  );
 }
 
-export async function findAthleteNamesWithoutHistory(
-  athleteNames: readonly string[],
-): Promise<string[]> {
+const storedKeysAmong = Effect.fnUntraced(function* (keys: string[]) {
+  if (keys.length === 0) return new Set<string>();
+  const entries = yield* storage(() => AsyncStorage.getMany(keys));
+  return new Set(keys.filter((key) => entries[key]));
+});
+
+const namesWithoutHistory = Effect.fnUntraced(function* (athleteNames: readonly string[]) {
   const uniqueNames = uniqueAthleteNames(athleteNames);
   const missing: string[] = [];
   for (let offset = 0; offset < uniqueNames.length; offset += STORAGE_READ_BATCH_SIZE) {
-    const batch = uniqueNames.slice(offset, offset + STORAGE_READ_BATCH_SIZE);
-    const entries = await AsyncStorage.getMany(
-      batch.map((name) => getAthleteHistoryKey(normalizeAthleteName(name))),
-    );
-    const stillMissing = batch.filter(
-      (name) => !entries[getAthleteHistoryKey(normalizeAthleteName(name))],
-    );
-    const legacy = stillMissing.flatMap((name) => {
-      const legacyName = legacyAthleteKeyName(name);
-      return legacyName ? [{ name, key: getAthleteHistoryKey(legacyName) }] : [];
-    });
-    const legacyEntries =
-      legacy.length > 0 ? await AsyncStorage.getMany(legacy.map(({ key }) => key)) : {};
-    const foundLegacy = new Set(
-      legacy.filter(({ key }) => legacyEntries[key]).map(({ name }) => name),
-    );
-    for (const name of stillMissing) {
-      if (!foundLegacy.has(name)) missing.push(name);
+    const named = uniqueNames
+      .slice(offset, offset + STORAGE_READ_BATCH_SIZE)
+      .map((name) => ({ name, key: getAthleteHistoryKey(normalizeAthleteName(name)) }));
+    const current = yield* storedKeysAmong(named.map(({ key }) => key));
+    const unfound = named
+      .filter(({ key }) => !current.has(key))
+      .map(({ name }) => ({ name, legacyName: legacyAthleteKeyName(name) }));
+    const legacy = yield* storedKeysAmong(unfound.flatMap(({ legacyName }) => (legacyName ? [getAthleteHistoryKey(legacyName)] : [])));
+    for (const { name, legacyName } of unfound) {
+      if (!legacyName || !legacy.has(getAthleteHistoryKey(legacyName))) missing.push(name);
     }
   }
   return missing;
+});
+
+export function findAthleteNamesWithoutHistory(athleteNames: readonly string[]): Promise<string[]> {
+  return promised(namesWithoutHistory(athleteNames));
 }
 
-export async function getAllCachedLiftingResultsForAthletes(
-  athleteNames: string[],
-): Promise<Record<string, AthleteMeetResult[]>> {
-  const uniqueNames = Array.from(new Set(athleteNames));
+const storedHistory = Effect.fnUntraced(function* (athleteName: string) {
+  const history = yield* storedLiftingResults(getAthleteHistoryKey(normalizeAthleteName(athleteName)));
+  const legacyName = legacyAthleteKeyName(athleteName);
+  if (history.length > 0 || !legacyName) return history;
+  return yield* storedLiftingResults(getAthleteHistoryKey(legacyName));
+});
+
+type MeetRowsMatch = { rows: AthleteMeetResult[]; seen: Set<string>; unidentifiedRows: number };
+
+function addMatchingRows(matchesByName: ReadonlyMap<string, MeetRowsMatch>, meetResults: readonly AthleteMeetResult[]): void {
+  for (const result of meetResults) {
+    const match = matchesByName.get(normalizeAthleteName(result.name));
+    if (!match) continue;
+    let dedupeKey = `${result.event_id || result.meet}-${result.date}-${result.name}`;
+    if (dedupeKey === 'undefined-undefined-undefined') {
+      dedupeKey = `${dedupeKey}-${match.unidentifiedRows}`;
+      match.unidentifiedRows += 1;
+    }
+    if (match.seen.has(dedupeKey)) continue;
+    match.seen.add(dedupeKey);
+    match.rows.push(result);
+  }
+}
+
+const newestFirst = (rows: readonly AthleteMeetResult[]) => [...rows].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+
+const resultsFromSavedMeets = Effect.fnUntraced(function* (athleteNames: readonly string[]) {
+  const matchesByName = new Map<string, MeetRowsMatch>();
+  for (const name of athleteNames) matchesByName.set(normalizeAthleteName(name), { rows: [], seen: new Set(), unidentifiedRows: 0 });
+
+  const store = yield* offlineStore;
+  for (const meetId of Object.keys(store.meets)) {
+    addMatchingRows(matchesByName, yield* storedLiftingResults(liftingResultsStorageKey(meetId)));
+  }
+  return yield* Effect.try({
+    try: () => athleteNames.map((name) => [name, newestFirst(matchesByName.get(normalizeAthleteName(name))?.rows ?? [])] as const),
+    catch: (cause) => new MeetRowsUnreadable(caught(cause)),
+  });
+});
+
+const logUnreadableResults = logged('Error getting cached lifting results for athlete:');
+
+const cachedResults = Effect.fnUntraced(function* (athleteNames: readonly string[]) {
   const byName: Record<string, AthleteMeetResult[]> = {};
-  if (uniqueNames.length === 0) return byName;
-
-  const needsMeetScan: string[] = [];
-  for (const athleteName of uniqueNames) {
-    byName[athleteName] = [];
-    try {
-      let fromHistory = await readStoredLiftingResults(
-        getAthleteHistoryKey(normalizeAthleteName(athleteName)),
-      );
-      const legacyName = legacyAthleteKeyName(athleteName);
-      if (fromHistory.length === 0 && legacyName) {
-        fromHistory = await readStoredLiftingResults(getAthleteHistoryKey(legacyName));
-      }
-      if (fromHistory.length > 0) {
-        byName[athleteName] = fromHistory;
-        continue;
-      }
-    } catch (error) {
-      console.error('Error getting cached lifting results for athlete:', error);
-      continue;
-    }
-    needsMeetScan.push(athleteName);
+  const withoutHistory: string[] = [];
+  for (const athleteName of new Set(athleteNames)) {
+    const history = yield* storedHistory(athleteName).pipe(
+      Effect.catch((failure) => logUnreadableResults(failure).pipe(Effect.as(null))),
+    );
+    byName[athleteName] = history ?? [];
+    if (history?.length === 0) withoutHistory.push(athleteName);
   }
+  if (withoutHistory.length === 0) return byName;
 
-  if (needsMeetScan.length === 0) return byName;
-
-  try {
-    const store = await getStore();
-    const seenByName = new Map<string, Set<string>>();
-    const rowIndexByName = new Map<string, number>();
-    const namesByNormalized = new Map<string, string[]>();
-    for (const athleteName of needsMeetScan) {
-      seenByName.set(athleteName, new Set());
-      rowIndexByName.set(athleteName, 0);
-      const normalized = normalizeAthleteName(athleteName);
-      const bucket = namesByNormalized.get(normalized);
-      if (bucket) bucket.push(athleteName);
-      else namesByNormalized.set(normalized, [athleteName]);
-    }
-
-    for (const meetId of Object.keys(store.meets)) {
-      const meetResults = await readStoredLiftingResults(liftingResultsStorageKey(meetId));
-      for (const r of meetResults) {
-        const targets = namesByNormalized.get(normalizeAthleteName(r.name));
-        if (!targets) continue;
-        const baseKey = `${r.event_id || r.meet}-${r.date}-${r.name}`;
-        const isSentinelKey = baseKey === 'undefined-undefined-undefined';
-        for (const athleteName of targets) {
-          const seen = seenByName.get(athleteName)!;
-          let dedupeKey = baseKey;
-          if (isSentinelKey) {
-            const rowIndex = rowIndexByName.get(athleteName)!;
-            dedupeKey = `${baseKey}-${rowIndex}`;
-            rowIndexByName.set(athleteName, rowIndex + 1);
-          }
-          if (seen.has(dedupeKey)) continue;
-          seen.add(dedupeKey);
-          byName[athleteName]?.push(r);
-        }
-      }
-    }
-
-    for (const athleteName of needsMeetScan) {
-      byName[athleteName]?.sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
-    }
-  } catch (error) {
-    console.error('Error getting cached lifting results for athlete:', error);
-    for (const athleteName of needsMeetScan) {
-      byName[athleteName] = [];
-    }
-  }
-
+  const fromMeets = yield* resultsFromSavedMeets(withoutHistory).pipe(
+    Effect.catch((failure) => logUnreadableResults(failure).pipe(Effect.as([]))),
+  );
+  for (const [athleteName, results] of fromMeets) byName[athleteName] = results;
   return byName;
+});
+
+export function getAllCachedLiftingResultsForAthletes(athleteNames: string[]): Promise<Record<string, AthleteMeetResult[]>> {
+  return promised(cachedResults(athleteNames));
 }
 
 export async function getAllCachedLiftingResultsForAthlete(

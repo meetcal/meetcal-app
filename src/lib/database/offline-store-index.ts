@@ -145,6 +145,8 @@ function parseStore(stored: string | null): OfflineStore {
   return { meets: {} };
 }
 
+export const offlineStore = storedText(STORE_KEY).pipe(Effect.map(parseStore));
+
 export function getStore(): Promise<OfflineStore> {
-  return promised(storedText(STORE_KEY).pipe(Effect.map(parseStore)));
+  return promised(offlineStore);
 }

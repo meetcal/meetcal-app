@@ -1,9 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+
 import type { AthleteMeetResult } from '@/data/types/athletes';
+import { logged, removeStored, storage, storedText } from '@/lib/device-storage';
+import { caught, promised, type Caught } from '@/lib/effects';
 import { readOldFormat } from '@/lib/old-formats';
 import { Buffer } from 'buffer';
 import { deflate, inflate } from 'pako';
-import { getManyBatched, removeManyBatched, setManyBatched } from './storage-batches';
+import { removeAllStored, storedTexts, storeTexts } from './storage-batches';
 import { LIFTING_RESULTS_CHUNK_MARKER } from './offline-storage-keys';
 
 const LIFTING_RESULTS_CHUNK_SIZE = 180_000;
@@ -11,6 +16,14 @@ const LIFTING_RESULTS_CHUNK_SIZE = 180_000;
 const MAX_LIFTING_RESULTS_CHUNKS = 256;
 
 const LIFTING_RESULTS_FORMAT = 'deflate-base64-chunks-v1';
+
+class ResultsUnreadable extends Data.TaggedError('ResultsUnreadable')<Caught> {}
+
+class ResultsUnencodable extends Data.TaggedError('ResultsUnencodable')<Caught> {}
+
+class ResultsNotStored extends Data.TaggedError('ResultsNotStored')<{ message: string }> {
+  override readonly name = 'Error';
+}
 
 interface LiftingResultsManifest {
   format: typeof LIFTING_RESULTS_FORMAT;
@@ -118,57 +131,42 @@ function decodeLiftingResults(encoded: string): AthleteMeetResult[] {
   return toCachedLiftResults(parsed);
 }
 
-export async function clearStoredLiftingResultsValue(liftingResultsKey: string): Promise<void> {
-  const current = await AsyncStorage.getItem(liftingResultsKey);
-  if (!current) {
-    return;
-  }
-
+const liftingResultsCleared = Effect.fnUntraced(function* (liftingResultsKey: string) {
+  const current = yield* storedText(liftingResultsKey);
+  if (!current) return;
   const manifest = parseLiftingResultsManifest(current);
-  if (manifest) {
-    await removeManyBatched([
-      liftingResultsKey,
-      ...getManifestChunkKeys(liftingResultsKey, manifest),
-    ]);
-    return;
-  }
+  if (manifest) yield* removeAllStored([liftingResultsKey, ...getManifestChunkKeys(liftingResultsKey, manifest)]);
+  else yield* removeStored(liftingResultsKey);
+});
 
-  await AsyncStorage.removeItem(liftingResultsKey);
+export function clearStoredLiftingResultsValue(liftingResultsKey: string): Promise<void> {
+  return promised(liftingResultsCleared(liftingResultsKey));
 }
 
-export async function readStoredLiftingResults(
-  liftingResultsKey: string,
-): Promise<AthleteMeetResult[]> {
-  const payload = await AsyncStorage.getItem(liftingResultsKey);
-  if (!payload) {
-    return [];
-  }
+const decoding = <A>(read: () => A) => Effect.try({ try: read, catch: (cause) => new ResultsUnreadable(caught(cause)) });
 
-  try {
-    const parsed: unknown = JSON.parse(payload);
+const payloadRead = Effect.fnUntraced(function* (liftingResultsKey: string, payload: string) {
+  const parsed = yield* decoding((): unknown => JSON.parse(payload));
+  if (Array.isArray(parsed)) return yield* decoding(() => toCachedLiftResults(parsed));
+  if (!isLiftingResultsManifest(parsed) || parsed.chunks <= 0) return [];
 
-    if (Array.isArray(parsed)) {
-      return toCachedLiftResults(parsed);
-    }
+  const chunkKeys = getManifestChunkKeys(liftingResultsKey, parsed);
+  const chunkEntries = yield* storage(() => AsyncStorage.getMany(chunkKeys));
+  const chunkValues = chunkKeys.map((key) => chunkEntries[key] ?? '');
+  if (chunkValues.some((value) => value.length === 0)) return [];
+  return yield* decoding(() => decodeLiftingResults(chunkValues.join('')));
+});
 
-    if (!isLiftingResultsManifest(parsed) || parsed.chunks <= 0) {
-      return [];
-    }
+export const storedLiftingResults = Effect.fnUntraced(function* (liftingResultsKey: string) {
+  const payload = yield* storedText(liftingResultsKey);
+  if (!payload) return [];
+  return yield* payloadRead(liftingResultsKey, payload).pipe(
+    Effect.catch((failure) => logged('Error reading stored lifting results:')(failure).pipe(Effect.map((): AthleteMeetResult[] => []))),
+  );
+});
 
-    const chunkKeys = getManifestChunkKeys(liftingResultsKey, parsed);
-    const chunkEntries = await AsyncStorage.getMany(chunkKeys);
-    const chunkValues = chunkKeys.map((key) => chunkEntries[key] ?? '');
-
-    const emptyChunks = chunkValues.filter((v) => v.length === 0).length;
-    if (emptyChunks > 0) {
-      return [];
-    }
-
-    return decodeLiftingResults(chunkValues.join(''));
-  } catch (error) {
-    console.error('Error reading stored lifting results:', error);
-    return [];
-  }
+export function readStoredLiftingResults(liftingResultsKey: string): Promise<AthleteMeetResult[]> {
+  return promised(storedLiftingResults(liftingResultsKey));
 }
 
 export type LiftingResultsWrite = {
@@ -226,19 +224,20 @@ function nextChunkGeneration(taken: ReadonlySet<number>): number {
   return generation;
 }
 
-export async function writeStoredLiftingResultsBatch(
-  writes: readonly LiftingResultsWrite[],
-): Promise<number> {
+const encoded = (results: AthleteMeetResult[]) =>
+  Effect.try({ try: () => encodeLiftingResults(results), catch: (cause) => new ResultsUnencodable(caught(cause)) });
+
+export const liftingResultsStored = Effect.fnUntraced(function* (writes: readonly LiftingResultsWrite[]) {
   if (writes.length === 0) return 0;
   const keys = writes.map((write) => write.key);
-  const previousPayloads = await getManyBatched(keys);
+  const previousPayloads = yield* storedTexts(keys);
 
   const encodedByKey = new Map<string, string>();
   const previousManifests = new Map<string, LiftingResultsManifest>();
   const previousChunkKeys: string[] = [];
   const unverifiedKeys: string[] = [];
   for (const write of writes) {
-    encodedByKey.set(write.key, encodeLiftingResults(write.results));
+    encodedByKey.set(write.key, yield* encoded(write.results));
     const payload = previousPayloads.get(write.key) ?? null;
     const previous = parseLiftingResultsManifest(payload);
     if (previous) {
@@ -250,14 +249,14 @@ export async function writeStoredLiftingResultsBatch(
   }
   const listedChunks =
     unverifiedKeys.length > 0
-      ? listLiftingResultsChunks(await AsyncStorage.getAllKeys(), unverifiedKeys)
+      ? listLiftingResultsChunks(yield* storage(() => AsyncStorage.getAllKeys()), unverifiedKeys)
       : new Map<string, ListedLiftingResultsChunks>();
   for (const listed of listedChunks.values()) previousChunkKeys.push(...listed.chunkKeys);
 
-  const previousChunks = await getManyBatched(previousChunkKeys);
+  const previousChunks = yield* storedTexts(previousChunkKeys);
   const planned: PlannedLiftingResultsWrite[] = [];
   for (const write of writes) {
-    const encoded = encodedByKey.get(write.key) ?? '';
+    const payload = encodedByKey.get(write.key) ?? '';
     const previous = previousManifests.get(write.key) ?? null;
     const listed = listedChunks.get(write.key);
     const oldChunkKeys = previous
@@ -265,15 +264,15 @@ export async function writeStoredLiftingResultsBatch(
       : (listed?.chunkKeys ?? []).filter((chunkKey) => isStoredChunk(previousChunks.get(chunkKey)));
     if (previous) {
       const oldChunks = oldChunkKeys.map((chunkKey) => previousChunks.get(chunkKey));
-      if (oldChunks.every((chunk) => typeof chunk === 'string') && oldChunks.join('') === encoded) {
+      if (oldChunks.every((chunk) => typeof chunk === 'string') && oldChunks.join('') === payload) {
         continue;
       }
     }
-    const chunks = splitIntoChunks(encoded, LIFTING_RESULTS_CHUNK_SIZE);
+    const chunks = splitIntoChunks(payload, LIFTING_RESULTS_CHUNK_SIZE);
     if (chunks.length > MAX_LIFTING_RESULTS_CHUNKS) {
-      throw new Error(
-        `Lifting results for ${write.key} need ${chunks.length} chunks (max ${MAX_LIFTING_RESULTS_CHUNKS})`,
-      );
+      return yield* new ResultsNotStored({
+        message: `Lifting results for ${write.key} need ${chunks.length} chunks (max ${MAX_LIFTING_RESULTS_CHUNKS})`,
+      });
     }
     const generation = nextChunkGeneration(
       previous ? new Set([previous.generation ?? 0]) : (listed?.generations ?? new Set()),
@@ -311,65 +310,53 @@ export async function writeStoredLiftingResultsBatch(
     pairs.push([plan.key, plan.manifestPayload]);
   }
 
-  try {
-    await setManyBatched(pairs);
-    const written = await getManyBatched(
-      planned.flatMap((plan) => [...plan.chunkKeys, plan.key]),
-    );
-    for (const plan of planned) {
-      const missingChunk = plan.chunkKeys.findIndex((chunkKey) => !written.get(chunkKey));
-      if (missingChunk !== -1) {
-        throw new Error(`Chunk ${missingChunk} failed to persist for ${plan.key}`);
-      }
-      if (written.get(plan.key) !== plan.manifestPayload) {
-        throw new Error(`Manifest failed to persist for ${plan.key}`);
-      }
-    }
-  } catch (error) {
-    await restorePreviousManifests(planned);
-    throw error;
-  }
+  yield* storeTexts(pairs).pipe(
+    Effect.andThen(checkedAsStored(planned)),
+    Effect.tapError(() => previousManifestsRestored(planned)),
+  );
 
   const currentChunkKeys = new Set(planned.flatMap((plan) => plan.chunkKeys));
-  await removeManyBatched(
+  yield* removeAllStored(
     planned.flatMap((plan) =>
       plan.previousChunkKeys.filter((chunkKey) => !currentChunkKeys.has(chunkKey)),
     ),
   );
   return planned.length;
-}
+});
 
-async function restorePreviousManifests(planned: readonly PlannedLiftingResultsWrite[]): Promise<void> {
+const checkedAsStored = Effect.fnUntraced(function* (planned: readonly PlannedLiftingResultsWrite[]) {
+  const stored = yield* storedTexts(planned.flatMap((plan) => [...plan.chunkKeys, plan.key]));
+  for (const plan of planned) {
+    const missingChunk = plan.chunkKeys.findIndex((chunkKey) => !stored.get(chunkKey));
+    if (missingChunk !== -1) return yield* new ResultsNotStored({ message: `Chunk ${missingChunk} failed to persist for ${plan.key}` });
+    if (stored.get(plan.key) !== plan.manifestPayload) return yield* new ResultsNotStored({ message: `Manifest failed to persist for ${plan.key}` });
+  }
+});
+
+const previousManifestsRestored = Effect.fnUntraced(function* (planned: readonly PlannedLiftingResultsWrite[]) {
   const restore: [string, string][] = [];
   const remove: string[] = [];
   for (const plan of planned) {
     if (plan.previous.kind === 'kept') restore.push([plan.key, plan.previous.payload]);
     else if (plan.previous.kind === 'absent') remove.push(plan.key);
   }
-  try {
-    await setManyBatched(restore);
-    await removeManyBatched(remove);
-  } catch (restoreError) {
-    console.error('Could not restore previous lifting results manifests:', restoreError);
-  }
-  try {
-    await setManyBatched(await unverifiedRewritesToUndo(planned));
-  } catch (restoreError) {
-    console.error('Could not restore previous lifting results payloads:', restoreError);
-  }
-}
+  yield* storeTexts(restore).pipe(
+    Effect.andThen(removeAllStored(remove)),
+    Effect.catch(logged('Could not restore previous lifting results manifests:')),
+  );
+  yield* unverifiedRewritesToUndo(planned).pipe(
+    Effect.flatMap(storeTexts),
+    Effect.catch(logged('Could not restore previous lifting results payloads:')),
+  );
+});
 
-async function unverifiedRewritesToUndo(
-  planned: readonly PlannedLiftingResultsWrite[],
-): Promise<[string, string][]> {
+const unverifiedRewritesToUndo = Effect.fnUntraced(function* (planned: readonly PlannedLiftingResultsWrite[]) {
   const unverified: { plan: PlannedLiftingResultsWrite; payload: string }[] = [];
   for (const plan of planned) {
     if (plan.previous.kind === 'unverified') unverified.push({ plan, payload: plan.previous.payload });
   }
   if (unverified.length === 0) return [];
-  const current = await getManyBatched(
-    unverified.flatMap(({ plan }) => [...plan.chunkKeys, plan.key]),
-  );
+  const current = yield* storedTexts(unverified.flatMap(({ plan }) => [...plan.chunkKeys, plan.key]));
   return unverified
     .filter(
       ({ plan }) =>
@@ -377,11 +364,8 @@ async function unverifiedRewritesToUndo(
         plan.chunkKeys.some((chunkKey) => !current.get(chunkKey)),
     )
     .map(({ plan, payload }): [string, string] => [plan.key, payload]);
-}
+});
 
-export async function writeStoredLiftingResults(
-  liftingResultsKey: string,
-  liftingResults: AthleteMeetResult[],
-): Promise<void> {
-  await writeStoredLiftingResultsBatch([{ key: liftingResultsKey, results: liftingResults }]);
+export async function writeStoredLiftingResults(liftingResultsKey: string, liftingResults: AthleteMeetResult[]): Promise<void> {
+  await promised(liftingResultsStored([{ key: liftingResultsKey, results: liftingResults }]));
 }
