@@ -7,6 +7,8 @@ import type { Doc } from '../_generated/dataModel';
 import { meetByName, oldestMeet } from '../lib/meetData';
 import { isAnotherEvent } from '../lib/meetStatus';
 import { isoDateOf } from '../lib/dates';
+import { holderOfNumber } from '../lib/lifterHistory';
+import { memberIdNamesLifter } from '../lib/memberIds';
 import { DEFAULT_FEDERATION, federationOfRow } from '../lib/federations';
 import { canonicalMeetDate, isMeetTimeZone } from '../lib/validation';
 import { oneClockCountryZone, usTerritoryTimeZone } from './lib/countries';
@@ -126,6 +128,7 @@ export const memberWsos = internalQuery({
       return meetDates.get(meet)!;
     };
     const wsos = await mapInBatches(ids, MEMBER_LOOKUP_BATCH, async (memberId) => {
+      const holder = await holderOfNumber(ctx, memberId);
       const rows = await ctx.db
         .query('athletes')
         .withIndex('by_memberId_and_wso', (q) => q.eq('memberId', memberId).gt('wso', ''))
@@ -133,7 +136,8 @@ export const memberWsos = internalQuery({
       let best: { wso: string; date: string; created: number } | null = null;
       for (const row of rows) {
         const wso = (row.wso ?? '').trim();
-        if (wso === '') continue;
+        const isStranger = holder !== null && !memberIdNamesLifter({ memberId, name: row.name }, holder.nameKeys);
+        if (wso === '' || isStranger) continue;
         const date = await meetDate(row.meet);
         if (best === null || date > best.date || (date === best.date && row._creationTime > best.created)) best = { wso, date, created: row._creationTime };
       }

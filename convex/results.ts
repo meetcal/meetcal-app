@@ -15,7 +15,7 @@ import { askedGroup } from './lib/group';
 import { ALL_TIME, readGroup, readGroupMedals } from './lib/groupReads';
 import { type GroupLifter, type GroupYear, groupYears as yearsOfGroup, medalsByYear, topLifters } from './lib/groupStats';
 import { countedLifterOf, soleLifter } from './lib/lifterKeys';
-import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, rankAll, standardTables, withoutLotNumberRepeats } from './lib/elite';
+import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, peopleOfNumber, rankAll, standardTables, withoutLotNumberRepeats } from './lib/elite';
 import { byNameThenNewest, computeMeetResults } from './lib/meetData';
 import { editionSummaries, newestEditionFirst, type EditionSummary } from './lib/meetSummary';
 import { editionMedals, needsRoster, type EditionMedals } from './lib/placings';
@@ -190,7 +190,7 @@ export const eliteMembers = internalQuery({
       return date;
     };
     const members = await Promise.all(
-      memberIds.map(async (memberId): Promise<[string, { member: EliteMember; lifter: string | null } | null]> => {
+      memberIds.map(async (memberId): Promise<[string, { member: EliteMember; lifter: string | null }][]> => {
         const rows = await registrationsOfMember(ctx, memberId);
         const registrations = await Promise.all(
           rows.map(async (row): Promise<EliteRegistration> => ({
@@ -203,11 +203,16 @@ export const eliteMembers = internalQuery({
             created: row._creationTime,
           })),
         );
-        const member = latestRegistration(registrations);
-        return [memberId, member === null ? null : { member, lifter: await lifterOfEntry(ctx, { memberId, name: member.name }) }];
+        const people = peopleOfNumber(memberId, registrations).map(latestRegistration).filter((member) => member !== null);
+        return await Promise.all(
+          people.map(async (member): Promise<[string, { member: EliteMember; lifter: string | null }]> => [
+            memberId,
+            { member, lifter: await lifterOfEntry(ctx, { memberId, name: member.name }) },
+          ]),
+        );
       }),
     );
-    return JSON.stringify(members);
+    return JSON.stringify(members.flat());
   },
 });
 
@@ -279,7 +284,9 @@ export const wsoElite = action({
     );
     const members: LinkedMember[] = looked
       .flat()
-      .flatMap(([memberKey, linked]) => (linked === null || !isMemberOf(linked.member, wso) ? [] : [{ memberKey, ...linked }]));
+      .flatMap(([memberId, linked]) =>
+        linked === null || !isMemberOf(linked.member, wso) ? [] : [{ memberKey: `${memberId}\u0000${normalizeName(linked.member.name)}`, ...linked }],
+      );
     const membersByKey = groupBy(members, ({ member }) => normalizeName(member.name));
 
     const [standards, read] = await Promise.all([
@@ -298,7 +305,8 @@ export const wsoElite = action({
       }
     }
 
-    return { wso, from, to, members: members.length, ...rankAll(results, methods, standardTables(standards)) };
+    const people = [...membersByKey.values()].flatMap((namesakes) => withoutLotNumberRepeats(namesakes, null));
+    return { wso, from, to, members: people.length, ...rankAll(results, methods, standardTables(standards)) };
   },
 });
 

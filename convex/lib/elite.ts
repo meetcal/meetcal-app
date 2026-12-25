@@ -4,6 +4,7 @@ import type { Gender } from './gender';
 import { YEAR_NAMED } from './dates';
 import { genderOfWord } from './gender';
 import { countedLifterOf, entriesOfLifter } from './lifterKeys';
+import { memberIdNamesLifter } from './memberIds';
 import { normalizeName } from './names';
 import { normalizeGender } from './normalize';
 import { compareBytes } from './sort';
@@ -122,6 +123,16 @@ export function latestRegistration(registrations: readonly EliteRegistration[]):
   return { name: latest.name, wso: named?.wso ?? '', gender: registrationGender(latest.gender), birthYear };
 }
 
+export function peopleOfNumber(memberId: string, registrations: readonly EliteRegistration[]): EliteRegistration[][] {
+  const people: EliteRegistration[][] = [];
+  for (const registration of registrations) {
+    const known = people.find((person) => memberIdNamesLifter({ memberId, name: registration.name }, person.map(({ name }) => name)));
+    if (known) known.push(registration);
+    else people.push([registration]);
+  }
+  return people;
+}
+
 export const isMemberOf = (member: EliteMember, wso: string) => normalizeName(member.wso) === normalizeName(wso);
 
 export type EliteRow = {
@@ -166,7 +177,11 @@ const mayBeOnePerson = (a: EliteMember, b: EliteMember) =>
 
 export function withoutLotNumberRepeats(namesakes: readonly LinkedMember[], soleLifter: string | null): LinkedMember[] {
   const linked = namesakes.filter(({ lifter }) => lifter !== null && (soleLifter === null || lifter === soleLifter));
-  return namesakes.filter(({ lifter, member }) => lifter !== null || !linked.some((other) => mayBeOnePerson(member, other.member)));
+  return namesakes.filter(({ lifter, member }, index) => {
+    if (lifter !== null) return true;
+    const unlinkedBefore = namesakes.slice(0, index).filter((other) => other.lifter === null);
+    return ![...linked, ...unlinkedBefore].some((other) => mayBeOnePerson(member, other.member));
+  });
 }
 
 export const ownerOfResult = (
