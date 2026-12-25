@@ -125,6 +125,8 @@ describe('jsonChunks (property)', () => {
   });
 
   it('example (shrunk): an array that would be exactly the limit is cut in two', () => {
+    const underLimit = ['x'.repeat(MAX - 7), 0];
+    expect(jsonChunks(underLimit)).toEqual([JSON.stringify(underLimit)]);
     const items = ['x'.repeat(MAX - 6), 0];
     expect(JSON.stringify(items)).toHaveLength(MAX);
     expect(jsonChunks(items)).toHaveLength(2);
