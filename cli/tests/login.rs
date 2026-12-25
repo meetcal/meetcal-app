@@ -4,11 +4,13 @@ mod support {
     pub(crate) mod bodies;
     pub(crate) mod failures;
     pub(crate) mod headers;
+    pub(crate) mod outage;
     pub(crate) mod retries;
     pub(crate) mod server;
 }
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use clap::CommandFactory;
 use meetcal::commands::login::{login, logout};
@@ -18,6 +20,7 @@ use serde_json::json;
 use support::bodies::request_bodies;
 use support::failures::FUNCTION_FAILED;
 use support::headers::{authorizations, request_paths};
+use support::outage::serve_around_an_outage;
 use support::retries::{RATE_LIMITED, UNAVAILABLE};
 use support::server::{OK, reply, serve};
 
@@ -234,6 +237,18 @@ async fn an_approval_whose_answer_was_lost_says_so() {
     assert_eq!(credentials::load(&path).unwrap(), None);
 }
 
+async fn assert_logs_in(base_url: &str, test: &str) {
+    let path = scratch(test);
+    login(base_url, &path, DEVICE, false, &mut Vec::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        credentials::load(&path).unwrap(),
+        Some(saved("new", base_url))
+    );
+    std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap()).unwrap();
+}
+
 #[tokio::test]
 async fn a_poll_that_fails_is_not_resent_but_polled_again_later() {
     let (base_url, requests) = serve(vec![
@@ -242,18 +257,51 @@ async fn a_poll_that_fails_is_not_resent_but_polled_again_later() {
         reply(OK, None, approved("new")),
         reply(OK, None, SUBSCRIBED),
     ]);
-    let path = scratch("poll-failed");
 
-    login(&base_url, &path, DEVICE, false, &mut Vec::new())
-        .await
-        .unwrap();
+    assert_logs_in(&base_url, "poll-failed").await;
 
-    assert_eq!(
-        credentials::load(&path).unwrap(),
-        Some(saved("new", &base_url))
-    );
     assert_eq!(requests.lock().unwrap().len(), 4);
-    std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap()).unwrap();
+}
+
+#[tokio::test]
+async fn polls_refused_during_a_short_outage_do_not_end_the_login() {
+    let (base_url, requests) = serve_around_an_outage(
+        vec![
+            reply(OK, None, started(1)),
+            reply(OK, None, polled("pending")),
+        ],
+        Duration::from_millis(2500),
+        vec![
+            reply(OK, None, approved("new")),
+            reply(OK, None, SUBSCRIBED),
+        ],
+    );
+
+    assert_logs_in(&base_url, "outage").await;
+
+    assert_eq!(requests.lock().unwrap().len(), 4);
+}
+
+#[tokio::test]
+async fn a_login_whose_polls_are_all_refused_ends_after_five() {
+    let (base_url, requests) = serve_around_an_outage(
+        vec![reply(OK, None, started(1))],
+        Duration::from_secs(60),
+        Vec::new(),
+    );
+    let path = scratch("offline-polls");
+    let began = Instant::now();
+
+    let error = login(&base_url, &path, DEVICE, false, &mut Vec::new())
+        .await
+        .unwrap_err();
+
+    assert!(began.elapsed() >= Duration::from_secs(5));
+    let error = error.to_string();
+    assert!(error.contains("Lost touch with MeetCal"), "{error}");
+    assert!(!error.contains("earlier in this run"), "{error}");
+    assert_eq!(requests.lock().unwrap().len(), 1);
+    assert_eq!(credentials::load(&path).unwrap(), None);
 }
 
 #[tokio::test]

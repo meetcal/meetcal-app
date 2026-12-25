@@ -147,6 +147,7 @@ const INTERRUPTIBLE_STEPS = [
   'views:queueRefresh',
   'views:refreshHealth',
   'views:releaseRefresh',
+  'views:requestAnotherRebuild',
   'views:requeueHints',
   'views:scanResultsPage',
   'views:setRebuilding',

@@ -123,9 +123,6 @@ pub async fn run(args: QualifyArgs) -> Result<()> {
         query::<Vec<Standards>, _>(queries::STANDARDS, &NoArgs {}),
         query::<Vec<QualifyingTotal>, _>(queries::QUALIFYING_TOTALS, &NoArgs {}),
     )?;
-    if athlete.rows.is_empty() {
-        bail!("No results found for athlete \"{}\"", args.name);
-    }
     let rows = usa_results(athlete.rows);
     let Some(latest) = chronological(&rows).last().copied() else {
         bail!(
