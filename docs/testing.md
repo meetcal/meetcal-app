@@ -10,7 +10,7 @@ bun run test:coverage
 bun .codex/skills/review-code-performance-tests/scripts/report-coverage-gaps.ts
 ```
 
-CI (`.github/workflows/ci.yml`) runs the doc reference check, the comment check, lint, both typechecks, unused exports, twin functions, chaos coverage, Jest coverage, the Convex simulation and the coverage-gap inventory with the Bun version pinned in `mise.toml`. The `test` script is watch mode and is not the CI gate.
+CI (`.github/workflows/ci.yml`) runs the doc reference check, the comment check, lint, both typechecks, unused exports, twin functions, chaos coverage, Jest coverage, the Convex simulation and the coverage-gap inventory with the Bun version pinned in `mise.toml`. It runs them as two jobs, the static checks with the Convex simulation in one and Jest in the other, and Jest starts from the transform cache the last `master` run saved for the same lockfile, `package.json`, `babel.config.js`, `jest/` and `patches/`. The `test` script is watch mode and is not the CI gate.
 
 While working, run `bun run verify` (`scripts/verify.ts`). It reads what changed since `origin/master`, runs the checks that change needs three at a time without `mise`, prints each as passed, failed or not run (a Rust check where `cargo` is not installed), and exits 1 when one failed. When more than 60 test files reach the change it runs the ones beside the changed modules and says how many it left to GitHub.
 
@@ -38,7 +38,7 @@ Put tests next to the module they cover (`src/lib/api/meetcal-api.test.ts`, not 
 
 ### Cold-cache timeouts and the UI warm-up
 
-`react-native`'s exports are lazy getters. On a cold transform cache (every CI run) the first access to `Animated` costs about 2.3s and `ScrollView`/`Pressable` about 0.7s, which used to land inside whichever test rendered first and push it past Jest's 5s timeout. `jest.setup.js` touches those modules during setup, outside any test's timeout, in `.tsx`/`.jsx` suites only; the environment sets `__MEETCAL_WARM_RN_UI__` from the test path so `.ts` suites skip the cost. A test that renders React Native UI must therefore live in a `.tsx` file. When a test is slow on CI, find what it pays for on first use; do not raise its timeout. To approximate a CI runner: `bunx jest --ci --watchman=false --no-cache --maxWorkers=2`.
+`react-native`'s exports are lazy getters. On a cold transform cache (a CI run with no saved cache to restore) the first access to `Animated` costs about 2.3s and `ScrollView`/`Pressable` about 0.7s, which used to land inside whichever test rendered first and push it past Jest's 5s timeout. `jest.setup.js` touches those modules during setup, outside any test's timeout, in `.tsx`/`.jsx` suites only; the environment sets `__MEETCAL_WARM_RN_UI__` from the test path so `.ts` suites skip the cost. A test that renders React Native UI must therefore live in a `.tsx` file. When a test is slow on CI, find what it pays for on first use; do not raise its timeout. To approximate a CI runner: `bunx jest --ci --watchman=false --no-cache --maxWorkers=2`.
 
 `mise run check`, `mise run app:test` and `mise run app:test:coverage` run Jest with a 20s default timeout (`LOCAL_GATE_TEST_TIMEOUT_MS` in `scripts/check/plan.ts`, and the same flag in `mise.toml`), because they run on a machine many agents share and a load average of 40 or more pushes ordinary tests past 5s. CI keeps Jest's 5s, so it stays the check that a test is fast; a test that hangs still fails locally. A file's own `jest.setTimeout` replaces that default, so a file that sets one sets at least 20s.
 

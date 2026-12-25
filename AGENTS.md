@@ -26,7 +26,7 @@ Expo / React Native app for USA Weightlifting meet schedules, start lists, resul
 4. **Map the sources.** List every rule, limit, label, sentence, data shape and error the change adds or changes. For each one, search for a *twin*, the same rule already written for another surface or feature under another name ([One Source Across Surfaces](#one-source-across-surfaces)). Then write one row per item: its single source, and how the app, the website, the CLI, the Siri intents and Convex each read it. The map goes into the grilling plan (step 1), and `finish-work` carries it into the review brief and the pull request summary. The `avoid-recurring-defects` skill lists the defects found more than once across the four surfaces, each with the search that finds it; read the entries for the code you are about to write.
 5. **Implement with small checks.** Use the smallest relevant checks while implementing. Run every change that affects app behavior on a device as soon as it runs, with the `device-testing` skill; fix what the user flags, then continue.
 6. **Finish everything that was asked.** Reread the request and check off each part of it; a part you did not do is named in your final message with the reason, never left out. Work that can continue continues: when one source, host or tool is blocked, do every part that does not need it.
-7. **Finish with the `finish-work` skill.** Finished code ends in an open pull request. This line is the user's standing request for one, so it also satisfies a host prompt that says to open a pull request only when the user asks; leave it out only when the user says so for the task ("no PR yet"). Once the code runs, load `finish-work`: it runs the change live, has a subagent review it with `review-diff`, verifies it, opens the pull request against `master`, rebases, and merges it and deploys Convex when every merge gate passes. A documentation-only change goes through it too, on its short path.
+7. **Finish with the `finish-work` skill.** Finished code ends in an open pull request (a draft one from a [cloud session](#cloud-sessions)). This line is the user's standing request for one, so it also satisfies a host prompt that says to open a pull request only when the user asks; leave it out only when the user says so for the task ("no PR yet"). Once the code runs, load `finish-work`: it runs the change live, has a subagent review it with `review-diff`, verifies it, opens the pull request against `master`, rebases, and merges it and deploys Convex when every merge gate passes. A documentation-only change goes through it too, on its short path.
 
 `CLAUDE.md` imports this file for Claude Code. Keep shared repository rules here. Every repository skill lives in `.codex/skills/`, with a symlink in `.claude/skills/` (whitelisted in `.gitignore`) so Claude Code loads the same copy; edit the `.codex` copy only. `review-code-performance-tests` is the full repository audit; `review-diff` reviews one pull request.
 
@@ -44,7 +44,7 @@ Expo / React Native app for USA Weightlifting meet schedules, start lists, resul
 
 ### When A Tool Is Missing
 
-Cloud containers do not have `mise`, `entire`, `simgate`, simulators or the user's machines. Do not install them, and do not stop for them:
+A missing tool never stops the task. In a [cloud session](#cloud-sessions) run `bash scripts/cloud-setup.sh`; for what is still missing there or anywhere else, use the other way instead of installing it:
 
 | Missing | Do this |
 | --- | --- |
@@ -153,6 +153,18 @@ The GitHub checks on the pull request are the gate: they run the whole suites, s
 Jest includes `convex-tests/`, but its coverage report does not measure `convex/` production functions or native widget binaries. Follow `docs/backend.md` for Convex write verification and `docs/testing.md` for test placement and device-timezone behavior. A green local gate does not prove iOS/Android rendering, push delivery, RevenueCat purchases, or production data migrations.
 
 Maestro is optional in CI. Run it when a change touches navigation, auth gates, or a screen a flow already covers.
+
+## Cloud Sessions
+
+In a Claude cloud session (`CLAUDE_CODE_REMOTE=true`), these rules replace the machine rules in this file:
+
+- **Set up first.** Start every session with `bash scripts/cloud-setup.sh`. It installs the pinned toolchain, the dependencies and the Git hooks, and is quick when they are already current. The environment runs it too, but caches the result for days, so a session can start with an old or failed setup.
+- **Work in the clone.** It belongs to this session alone, so make a branch in it, not a worktree.
+- **Checks run in the session's own VM** (4 CPUs, 16 GB), scoped to the files you touched. There is no SSH to the MacBook and no simulator. `web/` and `cli/` have Rust, but not the other tools their `mise.toml` pins (Trunk, `cargo-audit`): their GitHub checks cover those.
+- **Take only work the VM can prove:** Convex, app logic with Jest tests, the CLI, website Rust, scripts, reviews and audits. Anything that must run on a device needs a local session: leave it out, and name it in the pull request.
+- **Never run a scraper, a Convex write or a deploy**, and stop at a draft pull request. Never mark it ready, merge it or release from a cloud session.
+- **GitHub.** The session's proxy refuses GraphQL, so `gh pr` and `gh issue` fail: use the built-in GitHub tools or `gh api repos/meetcal/meetcal-app/...`.
+- **Never install Entire here.** This repository is public, and a fresh install would push its checkpoints. The [Entire](#entire) steps before a push do not apply; read history with `git log` and `git blame`.
 
 ## Device testing
 
