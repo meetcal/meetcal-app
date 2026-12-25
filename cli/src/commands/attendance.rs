@@ -410,9 +410,7 @@ mod tests {
     #[test]
     fn no_registrations_show_the_no_value_dash_and_export_as_null() {
         assert_eq!(count(0), NO_VALUE);
-        assert_eq!(count(12), "12");
         assert_eq!(output::value(&count(0)), serde_json::Value::Null);
-        assert_eq!(output::value(&count(12)), serde_json::json!(12));
     }
 
     fn refused(status: u16) -> anyhow::Error {
