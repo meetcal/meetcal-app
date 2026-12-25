@@ -1,5 +1,5 @@
-import { isOwnKey } from '../../../lib/json';
 import { recordHolder } from '../holder';
+import { LIFT_NAMES, liftNamed, liftOf, recordClass, setLift, type LiftName } from '../recordClass';
 import type { WsoRecord } from './common';
 
 const MONTH = String.raw`(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)`;
@@ -13,11 +13,6 @@ const MIN_RECORD_ROWS = 150;
 const MIN_LIFT_VALUES = 3 * MIN_RECORD_ROWS;
 const ADULT_AGE_GROUPS = ['Junior', 'Senior', ...Array.from({ length: 12 }, (_, i) => `Masters ${35 + i * 5}`)];
 const PAGE_FOOTER = /^(?:Page\s+)?(\d{1,3})\s+of\s+\d{1,3}(?:\s|$)/i;
-const LIFT_FIELDS = { snatch: 'snatchRecord', 'clean&jerk': 'cjRecord', total: 'totalRecord' } as const;
-type LiftField = (typeof LIFT_FIELDS)[keyof typeof LIFT_FIELDS];
-const HOLDER_FIELDS = { snatchRecord: 'snatchBy', cjRecord: 'cjBy', totalRecord: 'totalBy' } as const;
-type Parsed = Omit<WsoRecord, LiftField> & Partial<Record<LiftField, number>>;
-
 const VIEW_RECORDS_LINK = /<a[^>]+href="([^"]+\.pdf)"[^>]*>\s*View(?:\s+the)?\s+Records\s*<\/a>/gi;
 const RECORDS_HEADING = /<h[1-6][^>]*>\s*Illinois State Records\s*<\/h[1-6]>/i;
 const FILE_DATE = /(20\d{6})[^/]*\.pdf$/i;
@@ -53,7 +48,7 @@ function ageCategory(rawAge: string, rawGender: string): string {
 
 export function parseIllinois(lines: readonly string[], wso: string): { records: WsoRecord[]; warnings: string[] } {
   const warnings: string[] = [];
-  const grouped = new Map<string, Parsed>();
+  const grouped = new Map<string, WsoRecord>();
   const unparsed: string[] = [];
   const pages: number[] = [];
   for (const raw of lines) {
@@ -68,41 +63,37 @@ export function parseIllinois(lines: readonly string[], wso: string): { records:
       if (RECORD_ROW_PREFIX.test(line)) unparsed.push(line);
       continue;
     }
-    const [, age = '', rawGender = '', weight = '', lift = '', value, holder, date, place] = match;
+    const [, age = '', rawGender = '', weight = '', liftLabel = '', value, holder, date, place] = match;
     const gender = rawGender.toUpperCase() === 'F' ? 'Women' : 'Men';
-    const record: Parsed = { wso, ageCategory: ageCategory(age, rawGender.toUpperCase()), gender, weightClass: weightClass(weight) };
+    const record = recordClass({ wso, ageCategory: ageCategory(age, rawGender.toUpperCase()), gender, weightClass: weightClass(weight) });
     const key = JSON.stringify([record.ageCategory, gender, record.weightClass]);
     const entry = grouped.get(key) ?? record;
     grouped.set(key, entry);
-    const liftName = lift.toLowerCase().replace(/\s+/g, '');
-    if (!isOwnKey(LIFT_FIELDS, liftName)) throw new Error(`${wso}: unknown lift ${JSON.stringify(lift)}`);
-    const field = LIFT_FIELDS[liftName];
+    const lift = liftNamed(liftLabel);
+    if (!lift) throw new Error(`${wso}: unknown lift ${JSON.stringify(liftLabel)}`);
     const parsed = Number(value);
-    const existing = entry[field];
-    if (existing === undefined || (existing === 0 && parsed > 0)) {
+    const existing = liftOf(entry, lift).value;
+    if (existing === null || (existing === 0 && parsed > 0)) {
       if (existing === 0) warnings.push(`Preferred non-zero duplicate (${parsed}) over zero: ${line}`);
-      entry[field] = parsed;
-      entry[HOLDER_FIELDS[field]] = recordHolder(parsed, holder, date, place);
+      setLift(entry, lift, parsed, recordHolder(parsed, holder, date, place));
     } else if (existing !== parsed) {
       if (parsed === 0) warnings.push(`Ignored zero duplicate in favor of ${existing}: ${line}`);
-      else throw new Error(`Conflicting Illinois values for ${field}: ${existing} and ${parsed}: ${line}`);
+      else throw new Error(`Conflicting Illinois values for ${lift}: ${existing} and ${parsed}: ${line}`);
     }
   }
   if (unparsed.length) throw new Error(`Could not parse ${unparsed.length} Illinois record rows:\n${unparsed.slice(0, 5).join('\n')}`);
 
-  const parsedRecords = [...grouped.values()];
-  validate(parsedRecords, pages, warnings);
-  const records = parsedRecords.map((r) => ({ ...r, snatchRecord: r.snatchRecord ?? null, cjRecord: r.cjRecord ?? null, totalRecord: r.totalRecord ?? null }));
+  const records = [...grouped.values()];
+  validate(records, pages, warnings);
   return { records, warnings };
 }
 
-function validate(records: Parsed[], pages: readonly number[], warnings: string[]) {
+function validate(records: WsoRecord[], pages: readonly number[], warnings: string[]) {
   const seen = new Set(pages);
   const gaps = Array.from({ length: Math.max(0, ...pages) }, (_, i) => i + 1).filter((page) => !seen.has(page));
   if (gaps.length) throw new Error(`Illinois PDF is missing pages ${gaps.join(', ')} (by its page footers)`);
   if (records.length < MIN_RECORD_ROWS) throw new Error(`Illinois PDF yielded only ${records.length} record rows; expected at least ${MIN_RECORD_ROWS}`);
-  const fields = Object.values(LIFT_FIELDS);
-  const liftValues = records.reduce((count, r) => count + fields.filter((f) => r[f] !== undefined).length, 0);
+  const liftValues = records.reduce((count, r) => count + LIFT_NAMES.filter((lift) => liftOf(r, lift).value !== null).length, 0);
   if (liftValues < MIN_LIFT_VALUES) throw new Error(`Illinois PDF yielded only ${liftValues} lift values; expected at least ${MIN_LIFT_VALUES}`);
   for (const gender of ['Men', 'Women']) {
     const actual = new Set(records.filter((r) => r.gender === gender).map((r) => r.ageCategory));
@@ -118,16 +109,16 @@ function validate(records: Parsed[], pages: readonly number[], warnings: string[
   for (const [age, { Women, Men }] of classes) {
     if (Women !== Men) throw new Error(`Illinois PDF has ${Women} Women and ${Men} Men ${age} classes (part of the PDF not read?)`);
   }
-  const labels: [LiftField, string][] = [
-    ['snatchRecord', 'snatch'],
-    ['cjRecord', 'clean & jerk'],
-    ['totalRecord', 'total'],
+  const labels: readonly [LiftName, string][] = [
+    ['snatch', 'snatch'],
+    ['cj', 'clean & jerk'],
+    ['total', 'total'],
   ];
   for (const r of records) {
     const identity = `${r.ageCategory} ${r.gender} ${r.weightClass}`;
-    const missing = labels.filter(([field]) => r[field] === undefined).map(([, label]) => label);
+    const missing = labels.filter(([lift]) => liftOf(r, lift).value === null).map(([, label]) => label);
     if (missing.length) warnings.push(`Source row is missing ${missing.join(', ')}: ${identity}`);
-    const lifts = [r.snatchRecord, r.cjRecord].filter((x): x is number => x !== undefined);
+    const lifts = [r.snatchRecord, r.cjRecord].filter((x): x is number => x !== null);
     if (r.totalRecord && lifts.length && r.totalRecord < Math.max(...lifts)) {
       warnings.push(`Source total (${r.totalRecord}) is below an individual lift (${Math.max(...lifts)}): ${identity}`);
     }
@@ -139,7 +130,7 @@ const TOTAL_CORRECTIONS: readonly { ageCategory: string; gender: string; weightC
   { ageCategory: 'Masters 40', gender: 'Women', weightClass: '69', written: 1580, total: 150 },
 ];
 
-function checkTotal(r: Parsed, identity: string, warnings: string[]) {
+function checkTotal(r: WsoRecord, identity: string, warnings: string[]) {
   const correction = TOTAL_CORRECTIONS.find(
     (c) => c.ageCategory === r.ageCategory && c.gender === r.gender && c.weightClass === r.weightClass && c.written === r.totalRecord,
   );
@@ -148,7 +139,7 @@ function checkTotal(r: Parsed, identity: string, warnings: string[]) {
     r.totalRecord = correction.total;
     return;
   }
-  const { snatchRecord: snatch, cjRecord: cj, totalRecord: total } = r;
+  const [snatch, cj, total] = [r.snatchRecord, r.cjRecord, r.totalRecord];
   if (!snatch || !cj || !total || total <= snatch + cj || r.totalBy?.name === 'Standard') return;
   warnings.push(`Source total (${total}) is above snatch + clean & jerk (${snatch + cj}); kept as written: ${identity}`);
 }

@@ -39,6 +39,9 @@ indexing_slicing = "deny"
 panic = "deny"
 wildcard_enum_match_arm = "deny"
 
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 strip = true
 lto = true
