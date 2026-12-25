@@ -1,6 +1,7 @@
 import { getFunctionName } from 'convex/server';
 import { describeFailure } from '../../convex/lib/cronAlerts';
-import { fetchEntriesMeet, readEntries, run } from '../../convex/scrapers/entries';
+import { entriesTitle, knownEntries, run } from '../../convex/scrapers/entries';
+import { runScraper } from '../../convex/scrapers/lib/sourceError';
 import { HARD_STOP_MS, NOT_REACHED, OUT_OF_TIME, RUN_BUDGET_MS } from '../../convex/scrapers/lib/budget';
 import { fetchJson } from '../../convex/scrapers/lib/http';
 import { handlerOf } from '../support/fakeDb';
@@ -149,13 +150,13 @@ describe("the entries run's time budget (#574)", () => {
 describe('the reads the schedule builder waits for', () => {
   const url = 'https://usaweightlifting.sport80.com/public/events/100/entries/200';
   const failed = new TypeError('fetch failed');
-  const contextWith = (runQuery: () => Promise<unknown>) => ({ runQuery }) as unknown as Parameters<typeof readEntries>[0];
+  const contextWith = (runQuery: () => Promise<unknown>) => ({ runQuery }) as unknown as Parameters<typeof knownEntries>[0];
 
-  it('ask once, since a person is waiting, while the nightly run retries', async () => {
+  it('ask once when told to, while the nightly run retries', async () => {
     const retries = () => jest.mocked(fetchJson).mock.calls.map(([, options]) => options?.retry);
     jest.mocked(fetchJson).mockClear();
-    await fetchEntriesMeet(url);
-    await readEntries(contextWith(async () => ({})), url, 'Meet A');
+    await runScraper(entriesTitle(url, 'none'));
+    await runScraper(knownEntries(contextWith(async () => ({})), url, 'Meet A', 'none'));
     expect(retries()).toEqual(['none', 'none']);
     jest.mocked(fetchJson).mockClear();
     await deployment().failedSources();
@@ -164,11 +165,11 @@ describe('the reads the schedule builder waits for', () => {
 
   it('reject with the original error when Sport80 or the database fails', async () => {
     const query = jest.fn().mockRejectedValue(failed);
-    await expect(readEntries(contextWith(query), url, 'Meet A')).rejects.toBe(failed);
+    await expect(runScraper(knownEntries(contextWith(query), url, 'Meet A', 'none'))).rejects.toBe(failed);
     expect(query).toHaveBeenCalledTimes(1);
     jest.mocked(fetchJson).mockRejectedValue(failed);
-    await expect(readEntries(contextWith(query), url, 'Meet A')).rejects.toBe(failed);
-    await expect(fetchEntriesMeet(url)).rejects.toBe(failed);
+    await expect(runScraper(knownEntries(contextWith(query), url, 'Meet A', 'none'))).rejects.toBe(failed);
+    await expect(runScraper(entriesTitle(url, 'none'))).rejects.toBe(failed);
     expect(query).toHaveBeenCalledTimes(1);
   });
 });
