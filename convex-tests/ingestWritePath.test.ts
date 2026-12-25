@@ -602,9 +602,9 @@ describe('meet writes', () => {
       describe('and whose meet is stored under a title of our own (#921)', () => {
         const ours = stored('HC Masters');
         const onItsDays = on('B Masters', '2027-04-10');
-        const syncOnce = async (meets: Row[], undated: Row[]) => {
+        const syncOnce = async (meets: Row[], undated: Row[], alsoListed: Row[] = []) => {
           const { ctx, rows } = fakeMutationCtx({ meets });
-          const outcome = await sync(ctx, { events: [onItsDays], undated });
+          const outcome = await sync(ctx, { events: [onItsDays, ...alsoListed], undated });
           return { outcome, listed: rows('meets').map((m) => [m.name, m.startDate, m.venueCity]) };
         };
 
@@ -631,9 +631,18 @@ describe('meet writes', () => {
           expect(listed[0]).toEqual(['HC Masters', '2027-04-10', 'Tulsa']);
         });
 
-        it("is not fooled by last year's edition, stored under the page's title", async () => {
-          const lastYear = stored('Howard Cohen Masters', '2026-04-11', { status: 'completed' });
+        it.each(['2026-04-11', '2026-10-10'])("is not fooled by last year's edition of %s, stored under the page's title", async (startDate) => {
+          const lastYear = stored('Howard Cohen Masters', startDate, { status: 'completed' });
           const { outcome, listed } = await syncOnce([lastYear, ours], [{ name: 'Howard Cohen Masters' }]);
+          expect(listed).toContainEqual(['HC Masters', '2027-04-10', 'Reno']);
+          expect(outcome).toMatchObject({ updated: [], ambiguousEvents: [{ event: 'B Masters', meets: ['HC Masters'] }] });
+        });
+
+        it.each([
+          ['the next year', '2028-04-08', { name: 'Howard Cohen Masters' }],
+          ['later that year', '2027-10-09', { name: 'Howard Cohen Masters', year: 2027 }],
+        ])('is not fooled by an edition the page dates %s', async (_when, startDate, undated) => {
+          const { outcome, listed } = await syncOnce([ours], [undated], [on('Howard Cohen Masters', startDate)]);
           expect(listed).toContainEqual(['HC Masters', '2027-04-10', 'Reno']);
           expect(outcome).toMatchObject({ updated: [], ambiguousEvents: [{ event: 'B Masters', meets: ['HC Masters'] }] });
         });

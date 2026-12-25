@@ -5,7 +5,7 @@ import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { federationOfRow } from '../lib/federations';
 import { disambiguatedMeetName, MAX_DISAMBIGUATED_NAMES, oldestMeet, type ZoneFormatters } from '../lib/meetData';
-import { isoDateOf, sameEditionDates, YEAR_NAMED } from '../lib/dates';
+import { sameEditionDates, YEAR_NAMED } from '../lib/dates';
 import { meetOfResultTitle } from '../lib/meetReads';
 import { isAnotherEvent, matchNearest, meetStatusAt, nextMeetStatus, type DatedEvent, type ListedEvent, type MeetStatus } from '../lib/meetStatus';
 import { normalizeName } from '../lib/names';
@@ -305,16 +305,22 @@ function isMeetOfUndated(meet: Doc<'meets'>, undated: readonly UndatedEvent[], d
 
 const withTitleYear = ({ name, year = Number(YEAR_NAMED.exec(name)?.[0]) || undefined }: UndatedEvent): UndatedEvent => ({ name, year });
 
-async function undatedWithoutMeet(ctx: MutationCtx, undated: readonly UndatedEvent[], dated: readonly DatedEvent[], stored: readonly Doc<'meets'>[], today: string): Promise<UndatedEvent[]> {
-  const unstored: UndatedEvent[] = [];
+type UndatedTitle = { event: UndatedEvent; meets: Doc<'meets'>[] };
+
+async function undatedTitles(ctx: MutationCtx, undated: readonly UndatedEvent[], stored: readonly Doc<'meets'>[]): Promise<UndatedTitle[]> {
+  const titles: UndatedTitle[] = [];
   for (const event of undated.map(withTitleYear)) {
-    if (dated.some(({ name, startDate }) => isSameTitle(name, event.name) && isInYearOf(event, startDate))) continue;
     const { namesakes } = await namesakesOf(ctx, { name: event.name, startDate: '' }, 'USAMW');
-    const isThisEdition = (meet: Doc<'meets'>) => (event.year === undefined ? !isAnotherEvent(meet, { name: event.name, startDate: today }) : isInYearOf(event, meet.startDate));
-    const isItsMeet = (meet: Doc<'meets'>) => isSameTitle(titleOf(meet), event.name) && isThisEdition(meet);
-    if (![...stored, ...namesakes].some(isItsMeet)) unstored.push(event);
+    titles.push({ event, meets: [...stored, ...namesakes].filter((meet) => isSameTitle(titleOf(meet), event.name)) });
   }
-  return unstored;
+  return titles;
+}
+
+function mayBeMeetOf({ event, meets }: UndatedTitle, meet: Doc<'meets'>, dated: readonly DatedEvent[]): boolean {
+  if (!isInYearOf(event, meet.startDate)) return false;
+  if (dated.some(({ name, startDate }) => isSameTitle(name, event.name) && sameEditionDates(startDate, meet.startDate))) return false;
+  const isEventsOwn = (own: Doc<'meets'>) => (event.year === undefined ? !isAnotherEvent(own, { name: event.name, startDate: meet.startDate }) : isInYearOf(event, own.startDate));
+  return !meets.some(isEventsOwn);
 }
 
 export const syncUsamwEvents = internalMutation({
@@ -346,7 +352,7 @@ export const syncUsamwEvents = internalMutation({
       )
     ).filter((meet) => federationOfRow(meet.federation) === 'USAMW');
     const usamw = stored.filter((meet) => !isMeetOfUndated(meet, undated, events));
-    const unstoredUndated = await undatedWithoutMeet(ctx, undated, events, stored, isoDateOf(now));
+    const misprinted = await undatedTitles(ctx, undated, stored);
     const listings: { event: DatedEvent; namesakes: Doc<'meets'>[] }[] = [];
     for (const event of events) {
       const namesakes = (await namesakesOf(ctx, event, 'USAMW')).namesakes.filter((meet) => !isMeetOfUndated(meet, undated, events));
@@ -359,7 +365,7 @@ export const syncUsamwEvents = internalMutation({
       let match = itemAt(byName, i) ?? undefined;
       if (!match) {
         const overlapping = usamw.filter((meet) => !claimed.has(meet._id) && meet.startDate <= event.endDate && meet.endDate >= event.startDate);
-        const mayBeAnotherEvents = overlapping.some((meet) => unstoredUndated.some((other) => isInYearOf(other, meet.startDate)));
+        const mayBeAnotherEvents = overlapping.some((meet) => misprinted.some((title) => mayBeMeetOf(title, meet, events)));
         if (overlapping.length > 1 || mayBeAnotherEvents) {
           result.ambiguous.push(`${event.name}: ${overlapping.map((meet) => meet.name).join(' / ')}`);
           result.ambiguousEvents.push({ event: event.name, meets: overlapping.map((meet) => meet.name) });

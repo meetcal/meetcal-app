@@ -178,7 +178,7 @@ describe("a list whose title only a finished meet has (#914)", () => {
 
   it.each([
     ["next year's dates", '06/05/2027 - 06/06/2027'],
-    ['dates a few months after the finished meet', '12/05/2026 - 12/06/2026'],
+    ['dates a few months after the finished meet', '11/28/2026 - 11/29/2026'],
     ['no dates yet', 'TBD'],
   ])('is kept, and reported, while Sport80 lists its event with %s', async (_with, dates) => {
     const { written, failure } = nightly(async () => listedAs(dates));
