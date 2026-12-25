@@ -47,8 +47,12 @@ describe('shared scraper helpers', () => {
       global.fetch = fetchMock as typeof fetch;
       expect(await fetchJson('https://example.test/a', { headers: { 'User-Agent': 'MeetCal' } })).toEqual({ a: 1 });
       expect(fetchMock).toHaveBeenCalledWith('https://example.test/a', expect.objectContaining({ headers: { 'User-Agent': 'MeetCal', accept: 'application/json' } }));
+      jest.useFakeTimers();
       global.fetch = jest.fn(async () => new Response('down', { status: 503 })) as typeof fetch;
-      await expect(fetchJson('https://example.test/b')).rejects.toThrow('GET https://example.test/b failed with 503');
+      const failed = expect(fetchJson('https://example.test/b')).rejects.toThrow('GET https://example.test/b failed with 503');
+      await jest.runAllTimersAsync();
+      await failed;
+      expect(global.fetch).toHaveBeenCalledTimes(3);
     });
 
     it('asks for a PDF with a browser User-Agent, refusing a refusal page and a body that is not a PDF', async () => {

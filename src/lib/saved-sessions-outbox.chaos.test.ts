@@ -20,6 +20,8 @@ import {
   type Harness,
 } from '@/test-support/saved-sessions-outbox-model';
 
+jest.mock('expo-crypto', () => ({ randomUUID: jest.fn() }));
+
 const MAX_COMMANDS = 30;
 const NUM_RUNS = Number(process.env.FC_NUM_RUNS) || 100;
 const MODEL_TIMEOUT_MS = Math.max(180_000, NUM_RUNS * 500);
