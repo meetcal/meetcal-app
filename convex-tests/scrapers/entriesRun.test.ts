@@ -1,6 +1,6 @@
 import { getFunctionName } from 'convex/server';
 import { describeFailure } from '../../convex/lib/cronAlerts';
-import { run } from '../../convex/scrapers/entries';
+import { fetchEntriesMeet, readEntries, run } from '../../convex/scrapers/entries';
 import { HARD_STOP_MS, NOT_REACHED, OUT_OF_TIME, RUN_BUDGET_MS } from '../../convex/scrapers/lib/budget';
 import { fetchJson } from '../../convex/scrapers/lib/http';
 import { handlerOf } from '../fakeDb';
@@ -101,6 +101,15 @@ describe("the entries run's time budget (#574)", () => {
     expect(await deployment(slowFirstTarget).unreached()).toEqual(['Meet B', 'Meet C']);
   });
 
+  it('finishes storing a target whose write runs past the hard stop, since only reads are cancelled', async () => {
+    const { stored, listed, failedSources } = deployment((meet) => {
+      if (meet === 'Meet A') jest.advanceTimersByTime(HARD_STOP_MS);
+    });
+    expect(await failedSources()).toEqual(['Meet B', 'Meet C']);
+    expect(stored).toEqual(['Meet A']);
+    expect(listed).toEqual([['Meet A', 1]]);
+  });
+
   it('stores nothing for a target whose list arrives after the run gave up on it', async () => {
     const listArrives = holdLists();
     const { stored, failureText } = deployment();
@@ -133,5 +142,21 @@ describe("the entries run's time budget (#574)", () => {
     expect(text).toContain(`Meet B: ${NOT_REACHED}`);
     expect(text).toContain(`Meet C: ${NOT_REACHED}`);
     expect(stored).toEqual([]);
+  });
+});
+
+describe('the reads the schedule builder waits for', () => {
+  const url = 'https://usaweightlifting.sport80.com/public/events/100/entries/200';
+  const failed = new TypeError('fetch failed');
+  const contextWith = (runQuery: () => Promise<unknown>) => ({ runQuery }) as unknown as Parameters<typeof readEntries>[0];
+
+  it('reject with the original error when Sport80 or the database fails', async () => {
+    const query = jest.fn().mockRejectedValue(failed);
+    await expect(readEntries(contextWith(query), url, 'Meet A')).rejects.toBe(failed);
+    expect(query).toHaveBeenCalledTimes(1);
+    jest.mocked(fetchJson).mockRejectedValue(failed);
+    await expect(readEntries(contextWith(query), url, 'Meet A')).rejects.toBe(failed);
+    await expect(fetchEntriesMeet(url)).rejects.toBe(failed);
+    expect(query).toHaveBeenCalledTimes(1);
   });
 });

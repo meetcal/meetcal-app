@@ -34,7 +34,7 @@ const listedEntries = Effect.fnUntraced(function* (pageUrl: string, meet: string
     const table = yield* entriesTable(`${endpoint}?data=1&p=${page}&l=100&sort=&d=asc&s=`);
     total = table.total ?? 0;
     if (!table.data?.length) break;
-    rows.push(...table.data);
+    for (const row of table.data) rows.push(row);
   }
   const ids = new Set(rows.map((row) => row.id));
   if (rows.length !== total || ids.size !== rows.length) return yield* new SourceUnreadable({ message: `${meet}: read ${rows.length} rows (${ids.size} distinct) of ${total}` });

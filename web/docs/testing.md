@@ -6,7 +6,8 @@ all of them on every change to `web/`. A pull request that changes only what the
 Rust tests read from elsewhere (`convex/`, the wire fixtures) runs the Rust checks
 and the audits, and skips the site build, the config tests and the browser tests: the site is built and
 tested in the browser from `web/` alone, which CI enforces by checking out no other
-folder for those two jobs. Pushes to `master` always run everything.
+folder for those two jobs. Pushes to `master` always run everything, and a newer
+push waits for the run in progress instead of cancelling it.
 
 ## Rust checks
 

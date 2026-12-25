@@ -7,8 +7,9 @@ import { fetchPdf, fetchText } from './lib/http';
 import { pdfRunLines } from './lib/pdf';
 import { markerPdfUrls, parseWchMarkers, WCH_STANDARDS_PAGE, type WchStandard } from './parse/wchStandards';
 import { storeFederationStandards } from './lib/federationStandards';
+import type { SyncCounts } from './lib/recordRows';
 
-type RunResult = { pdfUrls: string[]; standards: WchStandard[]; inserted: number; updated: number; deleted: string[]; pruneRefused?: string };
+type RunResult = SyncCounts & { pdfUrls: string[]; standards: WchStandard[] };
 
 async function readMarkers(pdfUrls: readonly string[]): Promise<WchStandard[]> {
   const standards: WchStandard[] = [];
@@ -24,11 +25,6 @@ export const run = internalAction({
     const pdfUrls = markerPdfUrls(await fetchText(WCH_STANDARDS_PAGE), WCH_STANDARDS_PAGE);
     if (pdfUrls.length !== 2) throw new Error(`wch-standards: the qualifying standards page links ${pdfUrls.length} marker PDFs of its newest year, not 2 (${pdfUrls.join(', ')})`);
     const standards = await readMarkers(pdfUrls);
-    const stored = await storeFederationStandards(ctx, WCH_FEDERATION, standards, { dryRun: dryRun ?? false, allowShrink: allowShrink ?? false });
-    if (!dryRun) {
-      const { inserted, updated, deleted } = stored;
-      console.log(`wch-standards: ${standards.length} parsed from ${pdfUrls.join(', ')}, ${inserted} inserted, ${updated} updated, ${deleted.length} deleted${deleted.length ? ` (${deleted.join(', ')})` : ''}`);
-    }
-    return { pdfUrls, standards, ...stored };
+    return { pdfUrls, standards, ...(await storeFederationStandards(ctx, { job: 'wch-standards', federation: WCH_FEDERATION, read: `parsed from ${pdfUrls.join(', ')}`, standards, dryRun, allowShrink })) };
   },
 });

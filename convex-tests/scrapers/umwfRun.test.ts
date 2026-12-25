@@ -35,7 +35,7 @@ function mutations(refuse = false) {
 }
 
 describe('UMWF run (#414, #255)', () => {
-  it('sends a lift the sheet leaves at 0 as missing, since UMWF writes 0 for no record (#573)', async () => {
+  it('sends a lift the sheet leaves empty as missing (#573)', async () => {
     const runMutation = mutations();
     await handlerOf<Record<string, never>>(run)({ runMutation }, {}).catch(() => {});
     const upsert = runMutation.mock.calls.map(([, args]) => args).find((args) => 'rows' in args) as { rows: Record<string, unknown>[] };
@@ -50,19 +50,19 @@ describe('UMWF run (#414, #255)', () => {
   it('prunes only the tabs it read, leaves out the retired class, and still fails naming the tab it could not read', async () => {
     const runMutation = mutations();
     const failure = await handlerOf<Record<string, never>>(run)({ runMutation }, {}).catch((error: unknown) => error);
-    expect(describeFailure(failure).failedSources).toEqual(['men Masters 55']);
+    expect(describeFailure(failure).failedSources).toEqual(['Men Masters 55']);
     const prune = runMutation.mock.calls.map(([, args]) => args).find((args) => 'recordType' in args && !args.dryRun);
     expect(prune).toMatchObject({
       recordType: 'UMWF',
-      groups: [{ ageCategory: 'Masters 50', gender: 'men' }],
-      keep: [{ ageCategory: 'Masters 50', gender: 'men', weightClass: '94kg' }],
+      groups: [{ ageCategory: 'Masters 50', gender: 'Men' }],
+      keep: [{ ageCategory: 'Masters 50', gender: 'Men', weightClass: '94kg' }],
     });
   });
 
   it('keeps the failed tabs in the alert when the prune refuses, and writes nothing', async () => {
     const runMutation = mutations(true);
     const failure = await handlerOf<Record<string, never>>(run)({ runMutation }, {}).catch((error: unknown) => error);
-    expect(describeFailure(failure).failedSources).toEqual(['men Masters 55', 'sync']);
+    expect(describeFailure(failure).failedSources).toEqual(['Men Masters 55', 'sync']);
     expect(runMutation.mock.calls.every(([, args]) => 'recordType' in args && args.dryRun)).toBe(true);
   });
 });

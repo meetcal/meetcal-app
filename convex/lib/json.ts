@@ -52,8 +52,6 @@ export const typedKeys = <Shape extends object>(object: Shape): Extract<keyof Sh
   return keys;
 };
 
-export const isOwnKey = <Shape extends object>(object: Shape, key: PropertyKey): key is keyof Shape => Object.prototype.hasOwnProperty.call(object, key);
-
 export const textOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : value === null || value === undefined ? null : String(value));
 
 export function changedFields<Shape extends object>(next: Shape, current: { [Key in keyof Shape]?: unknown }): Partial<Shape> {
