@@ -89,6 +89,7 @@ describe('meet status from dates (#158, #160)', () => {
     expect(meetStatusOn({ startDate: '2026-9-24', endDate: '2026-9-25' }, '2026-10-12')).toBe('completed');
     expect(meetStatusOn({ startDate: '2026-10-5', endDate: '2026-10-13' }, '2026-10-12')).toBe('ongoing');
     expect(meetStatusOn({ startDate: '2026-11-1', endDate: '2026-11-2' }, '2026-10-12')).toBe('upcoming');
+    expect(meetStatusOn({ startDate: '2026-2-30', endDate: '2026-2-30' }, '2026-10-12')).toBe('completed');
   });
 
   it('never reopens a completed meet', () => {

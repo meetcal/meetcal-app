@@ -54,10 +54,25 @@ const writers = Object.entries(ingest)
   });
 
 describe('row arguments of the ingest mutations', () => {
-  it('finds the mutations that take whole rows', () => {
-    expect(writers.map(({ table }) => table)).toEqual(
-      expect.arrayContaining(['athletes', 'intl_rankings', 'lifting_results', 'meets', 'qualifying_totals', 'records', 'session_schedule', 'sport80_entrants', 'standards', 'wso_records']),
-    );
+  it('finds the arguments that take whole rows', () => {
+    expect(writers.map(({ argument, table }) => `${argument} -> ${table}`).sort()).toEqual([
+      'recordSport80Entrants.rows -> sport80_entrants',
+      'removeWchResultCopies.files.pairs.expected -> lifting_results',
+      'replaceIntlRankingsGroup.rankings -> intl_rankings',
+      'replaceMeetAthletes.rows -> athletes',
+      'replaceMeetSchedule.rows -> session_schedule',
+      'replaceQualifyingTotalSet.rows -> qualifying_totals',
+      'replaceRecordSet.rows -> records',
+      'replaceWsoRecordSet.rows -> wso_records',
+      'settleWchResultFile.file -> wch_result_files',
+      'settleWchResultFile.rows -> lifting_results',
+      'syncUsamwEvents.events -> meets',
+      'upsertEntryAthletes.rows -> sport80_entrants',
+      'upsertLiftingResults.rows -> lifting_results',
+      'upsertMeets.rows -> meets',
+      'upsertRecords.rows -> records',
+      'upsertStandards.rows -> standards',
+    ]);
   });
 
   it.each(writers.map((writer) => [writer.argument, writer.table, writer.leftOut] as const))('%s takes every field of %s but the ones listed here', (argument, _table, leftOut) => {
