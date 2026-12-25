@@ -1,5 +1,6 @@
-import { recordHolder, type RecordHolder } from '../holder';
-import { blankRecord, intOrNull, plusLast, setLift, type WsoRecord } from './common';
+import { recordHolder, recordLift, type RecordHolder } from '../holder';
+import { liftNamed, recordClass, setLift } from '../recordClass';
+import { plusLast, type WsoRecord } from './common';
 
 export function newYorkPdfUrls(html: string): string[] {
   let start = html.indexOf('id="current-records"');
@@ -36,7 +37,7 @@ const LIFT_LINE = /^(?:(\+?\d+\+?)\s+)?(Snatch|Clean and Jerk|Clean & Jerk|C&J|T
 function liftValue(rest: string): number | null {
   const value = /^(\S+?)\s*kg\b/.exec(rest)?.[1];
   if (!value) return null;
-  const parsed = intOrNull(value);
+  const parsed = recordLift(value);
   return parsed ? parsed : null;
 }
 
@@ -64,18 +65,20 @@ export function parseNewYork(pages: readonly (readonly string[])[], wso: string)
         section = newYorkSection(line) ?? section;
         continue;
       }
-      const lift = LIFT_LINE.exec(line);
+      const liftLine = LIFT_LINE.exec(line);
+      const lift = liftNamed(liftLine?.[2] ?? '');
       const bareClass = /^\+?\d+\+?$/.exec(line)?.[0];
       if (!lift && !bareClass) continue;
-      if (!block || lift?.[2] === 'Snatch') {
-        block = blankRecord(wso, section?.[0] ?? '', section?.[1] ?? 'Men');
+      if (!block || lift === 'snatch') {
+        block = recordClass({ wso, ageCategory: section?.[0] ?? '', gender: section?.[1] ?? 'Men', weightClass: '' });
         blocks.push(block);
       }
-      const label = lift?.[1] ?? bareClass;
+      const label = liftLine?.[1] ?? bareClass;
       if (label) block.weightClass = plusLast(label);
       if (!lift) continue;
-      const value = liftValue(lift[3] ?? '');
-      setLift(block, lift[2] === 'Snatch' ? 'snatch' : lift[2] === 'Total' ? 'total' : 'cj', value, liftHolder(value, lift[3] ?? ''));
+      const rest = liftLine?.[3] ?? '';
+      const value = liftValue(rest);
+      setLift(block, lift, value, liftHolder(value, rest));
     }
     records.push(...blocks.filter((b) => b.weightClass && b.ageCategory));
   }
