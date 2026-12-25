@@ -1,3 +1,6 @@
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+
 import { isRecord } from '@/lib/is-record';
 import { accessPassFor, awaitsAccessPassSource, isPremiumCall, readerHasNoEntitlement } from '@/lib/api/premium-queries';
 import {
@@ -49,36 +52,16 @@ function methodLabel(call: ApiCall): string {
   return call.kind === 'mutation' || call.kind === 'action' ? 'POST' : 'GET';
 }
 
-export async function request(call: ApiCall, timeoutMs: number = REQUEST_INACTIVITY_TIMEOUT_MS): Promise<unknown> {
-  if (call.kind !== 'query' || call.token || !isPremiumCall(call.fn, call.args)) return sendWithPolicy(call, timeoutMs);
-  if (awaitsAccessPassSource()) await failWhenOffline();
-  const pass = await accessPassFor(call.fn, call.args);
-  if (pass === undefined) {
-    await failWhenOffline();
-    const awaited = await accessPassFor(call.fn, call.args, { retry: true });
-    if (awaited === undefined) throw readerHasNoEntitlement() ? accessPassRequired(call) : connectionFailure();
-    return await sendWithPolicy(withPass(call, awaited), timeoutMs);
-  }
-  try {
-    return await sendWithPolicy(withPass(call, pass), timeoutMs);
-  } catch (error) {
-    if (!(error instanceof MeetCalApiError) || (error.status !== 401 && error.status !== 403)) throw error;
-    const fresh = await accessPassFor(call.fn, call.args, { refused: pass, retry: true });
-    if (fresh === undefined || fresh === pass) throw error;
-    return await sendWithPolicy(withPass(call, fresh), timeoutMs);
-  }
-}
+class RequestDropped extends Data.TaggedError('RequestDropped')<{ cause: unknown }> {}
 
-function withPass(call: ApiCall, pass: string): ApiCall {
-  return { ...call, args: { ...call.args, pass } };
-}
+type ApiFailure = MeetCalApiError | MeetCalApiTimeoutError | RequestDropped;
 
-async function failWhenOffline(): Promise<void> {
-  if (!(await isNetworkAvailable())) throw connectionFailure();
-}
+const connectionFailure = () => new RequestDropped({ cause: new TypeError('Network request failed') });
 
-function connectionFailure(): TypeError {
-  return new TypeError('Network request failed');
+function apiFailure(error: unknown): ApiFailure {
+  if (error instanceof TransportRequestError) return new MeetCalApiError(error.message, error.status, error.body);
+  if (error instanceof MeetCalApiError || error instanceof MeetCalApiTimeoutError) return error;
+  return new RequestDropped({ cause: error });
 }
 
 function accessPassRequired(call: ApiCall): MeetCalApiError {
@@ -86,18 +69,45 @@ function accessPassRequired(call: ApiCall): MeetCalApiError {
   return new MeetCalApiError(`${call.kind} ${call.path} failed with 401`, 401, body);
 }
 
-export function readFailureFacts(error: unknown): ReadFailureFacts {
-  if (error instanceof MeetCalApiTimeoutError) return { status: null, timedOut: true };
-  if (error instanceof MeetCalApiError) return { status: error.status, timedOut: false };
-  return { status: null, timedOut: false };
+const isPassRefusal = (failure: ApiFailure) => failure instanceof MeetCalApiError && (failure.status === 401 || failure.status === 403);
+
+const passFor = (call: ApiCall, options?: { refused?: string; retry?: boolean }) => Effect.promise(() => accessPassFor(call.fn, call.args, options));
+
+const failWhenOffline = Effect.promise(() => isNetworkAvailable()).pipe(Effect.flatMap((online) => (online ? Effect.void : Effect.fail(connectionFailure()))));
+
+const passAfterWaiting = Effect.fnUntraced(function* (call: ApiCall) {
+  yield* failWhenOffline;
+  const pass = yield* passFor(call, { retry: true });
+  if (pass === undefined) return yield* Effect.fail(readerHasNoEntitlement() ? accessPassRequired(call) : connectionFailure());
+  return pass;
+});
+
+const requested = Effect.fnUntraced(function* (call: ApiCall, timeoutMs: number) {
+  if (call.kind !== 'query' || call.token || !isPremiumCall(call.fn, call.args)) return yield* sentWithPolicy(call, timeoutMs);
+  const sentWith = (pass: string) => sentWithPolicy({ ...call, args: { ...call.args, pass } }, timeoutMs);
+  if (awaitsAccessPassSource()) yield* failWhenOffline;
+  const pass = yield* passFor(call);
+  if (pass === undefined) return yield* sentWith(yield* passAfterWaiting(call));
+  return yield* sentWith(pass).pipe(
+    Effect.catchIf(isPassRefusal, (refusal) =>
+      passFor(call, { refused: pass, retry: true }).pipe(
+        Effect.flatMap((fresh) => (fresh === undefined || fresh === pass ? Effect.fail(refusal) : sentWith(fresh))),
+      ),
+    ),
+  );
+});
+
+export function request(call: ApiCall, timeoutMs: number = REQUEST_INACTIVITY_TIMEOUT_MS): Promise<unknown> {
+  return Effect.runPromise(requested(call, timeoutMs).pipe(Effect.mapError((failure) => (failure instanceof RequestDropped ? failure.cause : failure))));
 }
 
-function sendWithPolicy(call: ApiCall, timeoutMs: number): Promise<unknown> {
-  if (call.kind !== 'query' || !retriesReads()) return send(call, timeoutMs);
-  return withReadRetries(() => send(call, timeoutMs), {
-    classify: readFailureFacts,
-    isOnline: isNetworkAvailable,
-  });
+function readFailureFacts(failure: ApiFailure): ReadFailureFacts {
+  return { status: failure instanceof MeetCalApiError ? failure.status : null, timedOut: failure instanceof MeetCalApiTimeoutError };
+}
+
+function sentWithPolicy(call: ApiCall, timeoutMs: number): Effect.Effect<unknown, ApiFailure> {
+  if (call.kind !== 'query' || !retriesReads()) return sent(call, timeoutMs);
+  return withReadRetries(sent(call, timeoutMs), { classify: readFailureFacts, isOnline: isNetworkAvailable });
 }
 
 function now(): number {
@@ -110,38 +120,39 @@ export function apiRequestsStarted(): number {
   return requestsSent;
 }
 
-async function send(call: ApiCall, timeoutMs: number): Promise<unknown> {
-  requestsSent += 1;
-  const startedAt = now();
-  const abort = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  let rejectTimeout: (error: Error) => void = () => undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    rejectTimeout = reject;
+const answerBeforeSilence = (call: ApiCall, timeoutMs: number) =>
+  Effect.callback<unknown, ApiFailure>((resume) => {
+    const abort = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const watchdog = startInactivityTimer(timeoutMs, () => {
+      resume(Effect.fail(new MeetCalApiTimeoutError(methodLabel(call), call.path, timeoutMs)));
+      abort?.abort();
+    });
+    sampleServerClockWhenStale();
+    const answer = async () => callApi({ ...call, onProgress: watchdog.touch, ...(abort ? { signal: abort.signal } : {}) });
+    answer()
+      .finally(watchdog.stop)
+      .then(
+        (value) => resume(Effect.succeed(value)),
+        (error: unknown) => resume(Effect.fail(apiFailure(error))),
+      );
+    return Effect.sync(() => {
+      watchdog.stop();
+      abort?.abort();
+    });
   });
-  const watchdog = startInactivityTimer(timeoutMs, () => {
-    rejectTimeout(new MeetCalApiTimeoutError(methodLabel(call), call.path, timeoutMs));
-    abort?.abort();
-  });
-  sampleServerClockWhenStale();
 
-  try {
-    const sent: ApiCall = { ...call, onProgress: watchdog.touch, ...(abort ? { signal: abort.signal } : {}) };
-    return await Promise.race([callApi(sent), timeout]);
-  } catch (error) {
-    if (error instanceof TransportRequestError) {
-      throw new MeetCalApiError(error.message, error.status, error.body);
-    }
-    throw error;
-  } finally {
-    watchdog.stop();
-    if (typeof __DEV__ !== 'undefined' && __DEV__) {
-      const elapsedMs = Math.round(now() - startedAt);
-      if (elapsedMs >= SLOW_API_LOG_THRESHOLD_MS) {
-        console.info('[perf] slow api request', { elapsedMs, path: call.path, fn: call.fn });
-      }
-    }
-  }
+function logWhenSlow(call: ApiCall, startedAt: number): void {
+  if (typeof __DEV__ === 'undefined' || !__DEV__) return;
+  const elapsedMs = Math.round(now() - startedAt);
+  if (elapsedMs >= SLOW_API_LOG_THRESHOLD_MS) console.info('[perf] slow api request', { elapsedMs, path: call.path, fn: call.fn });
 }
+
+const sent = (call: ApiCall, timeoutMs: number): Effect.Effect<unknown, ApiFailure> =>
+  Effect.suspend(() => {
+    requestsSent += 1;
+    const startedAt = now();
+    return answerBeforeSilence(call, timeoutMs).pipe(Effect.ensuring(Effect.sync(() => logWhenSlow(call, startedAt))));
+  });
 
 export function readQuery(path: string, fn: string, args: Record<string, unknown> = {}): Promise<unknown> {
   return request({ path, fn, kind: 'query', args });
