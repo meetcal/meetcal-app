@@ -257,7 +257,8 @@ const main = Effect.gen(function* () {
     { concurrency },
   );
   const earlier = existsSync(summaryPath(options.label)) ? (yield* readSummary(options.label)).trials : [];
-  if (earlier.some(trialGraded) && !finished.flat().some(trialGraded)) return yield* new ScriptError({ message: `No trial was graded, so ${options.label} keeps its earlier scores` });
+  const nothingGraded = !finished.flat().some(trialGraded);
+  if (nothingGraded && earlier.some(trialGraded)) return yield* new ScriptError({ message: `No trial was graded, so ${options.label} keeps its earlier scores` });
   const caseIds = cases.map(({ id }) => id);
   const summary: RunSummary = { label: options.label, ...setup, trials: withRerunTrials(earlier, { setup, caseIds, trials: finished.flat() }) };
   const leftOut = earlier.filter((trial) => !caseIds.includes(trial.caseId) && !sameSetup(trial, setup)).length;
@@ -266,6 +267,7 @@ const main = Effect.gen(function* () {
     mkdirSync(join(RUNS_DIRECTORY, options.label), { recursive: true });
     writeFileSync(summaryPath(options.label), JSON.stringify(summary, null, 2));
   });
+  if (nothingGraded) return yield* new ScriptError({ message: `No trial of ${options.label} was graded, so it has no scores` });
   console.log(`\n${renderScores(summary)}`);
   if (options.compare !== undefined) console.log(`\n${renderComparison(yield* readSummary(options.compare), summary)}`);
   return 0;

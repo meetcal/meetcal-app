@@ -68,13 +68,17 @@ const isShorthand = (node: ts.Identifier) => {
 
 const isLiteral = (node: ts.Expression) => ts.isLiteralExpression(node) || (ts.isPrefixUnaryExpression(node) && ts.isLiteralExpression(node.operand));
 
+const isPunctuationThatChangesNothing = (child: ts.Node, siblings: readonly ts.Node[]) =>
+  child.kind === ts.SyntaxKind.SemicolonToken || (child.kind === ts.SyntaxKind.CommaToken && child === siblings.at(-1));
+
+const meaningfulChildren = (node: ts.Node, file: ts.SourceFile): ts.Node[] =>
+  node.getChildren(file).filter((child, _, siblings) => !isPunctuationThatChangesNothing(child, siblings));
+
 const withoutTypes = (node: ts.Node, file: ts.SourceFile): string => {
   if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return '';
   if (ts.isStringLiteralLike(node)) return JSON.stringify(node.text);
-  const children = node.getChildren(file);
-  if (children.length === 0) return node.getText(file);
-  const isTrailingComma = (child: ts.Node) => child.kind === ts.SyntaxKind.CommaToken && child === children.at(-1);
-  return children.filter((child) => !isTrailingComma(child)).map((child) => withoutTypes(child, file)).join(' ');
+  if (node.getChildCount(file) === 0) return node.getText(file);
+  return meaningfulChildren(node, file).map((child) => withoutTypes(child, file)).join(' ');
 };
 
 const valueOf = (node: ts.Expression): ts.Expression => (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node) ? valueOf(node.expression) : node);
@@ -115,13 +119,12 @@ const bodyTokens = (node: FunctionNode, file: ts.SourceFile, meanings: ReadonlyM
   const tokens: string[] = [];
   const visit = (child: ts.Node) => {
     if (ts.isTypeNode(child)) return;
-    const children = child.getChildren(file);
-    if (children.length > 0) {
-      children.forEach(visit);
+    if (child.getChildCount(file) > 0) {
+      meaningfulChildren(child, file).forEach(visit);
       return;
     }
     const token = tokenOf(child, file, names);
-    if (token !== '' && token !== ';') tokens.push(token);
+    if (token !== '') tokens.push(token);
   };
   visit(comparedPart(node.body));
   if (tokens.length < SMALLEST_BODY_TOKENS) return [];

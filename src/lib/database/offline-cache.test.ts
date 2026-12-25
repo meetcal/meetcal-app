@@ -7,6 +7,7 @@ import {
   getOfflineCacheSyncedAt,
   OFFLINE_CACHE_KEYS,
   readBoundedCacheEntry,
+  readBoundedCacheKeys,
   removeBoundedCacheEntry,
   writeBoundedCacheEntry,
 } from "@/lib/database/offline-cache";
@@ -75,19 +76,21 @@ describe("bounded browse caches", () => {
     expect(mockMemory.has(KEY)).toBe(false);
   });
 
-  it("replaces a cache that can never be read, so it works again", async () => {
-    await writeBoundedCacheEntry(KEY, "a", "A", 5);
+  it("keeps what is stored through a write that cannot read it, and replaces it when the next one cannot either", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
     const getItem = jest.mocked(AsyncStorage.getItem);
-    getItem.mockRejectedValueOnce(new Error("disk")).mockRejectedValueOnce(new Error("disk"));
-    await writeBoundedCacheEntry(KEY, "b", "B", 5);
-    await expect(readBoundedCacheEntry(KEY, "b", readUnknown)).resolves.toMatchObject({ data: "B" });
-  });
-
-  it("keeps the stored entries when one read of them fails", async () => {
     await writeBoundedCacheEntry(KEY, "a", "A", 5);
-    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error("disk"));
+
+    getItem.mockRejectedValueOnce(new Error("disk"));
     await expect(writeBoundedCacheEntry(KEY, "b", "B", 5)).resolves.toMatchObject({ data: "B" });
-    await expect(readBoundedCacheEntry(KEY, "a", readUnknown)).resolves.toMatchObject({ data: "A" });
+    await writeBoundedCacheEntry(KEY, "c", "C", 5);
+    await expect(readBoundedCacheKeys(KEY)).resolves.toEqual(["a", "c"]);
+
+    getItem.mockRejectedValueOnce(new Error("disk"));
+    await writeBoundedCacheEntry(KEY, "d", "D", 5);
+    getItem.mockRejectedValueOnce(new Error("disk"));
+    await writeBoundedCacheEntry(KEY, "e", "E", 5);
+    await expect(readBoundedCacheKeys(KEY)).resolves.toEqual(["e"]);
   });
 
   it("reads and caps the unbounded object shape these keys held before", async () => {

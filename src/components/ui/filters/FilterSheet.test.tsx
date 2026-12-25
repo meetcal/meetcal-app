@@ -1,6 +1,6 @@
 import React from "react";
 import { Modal, StyleSheet, Text, View } from "react-native";
-import { act, create } from "react-test-renderer";
+import { act, create, type ReactTestInstance } from "react-test-renderer";
 import { showToast, ToastHost } from "@/components/ui/Toast";
 import FilterSheet from "@/components/ui/filters/FilterSheet.ios";
 
@@ -76,29 +76,53 @@ describe("FilterSheet (Android)", () => {
   });
 });
 
+const alerts = (root: ReactTestInstance) =>
+  root.findAll((node) => typeof node.type === "string" && node.props?.accessibilityRole === "alert");
+
+const COULD_NOT_SAVE = { type: "error", message: "Couldn't save your starred clubs. Please try again." } as const;
+
 describe.each([
   ["iOS", FilterSheet],
   ["Android", AndroidFilterSheet],
 ])("a message raised while the %s sheet is open", (_, Sheet) => {
-  it("shows on the sheet, not behind it", () => {
-    jest.useFakeTimers();
-    let tree!: ReturnType<typeof create>;
-    act(() => {
-      tree = create(
-        <>
-          <ToastHost />
-          <Sheet visible onClose={jest.fn()}>
-            <Text>Body</Text>
-          </Sheet>
-        </>,
-      );
-    });
-    act(() => showToast({ type: "error", message: "Couldn't save your starred clubs. Please try again." }));
+  const app = (isOpen: boolean) => (
+    <>
+      <ToastHost />
+      <Sheet visible={isOpen} onClose={jest.fn()}>
+        <Text>Body</Text>
+      </Sheet>
+    </>
+  );
+  let tree!: ReturnType<typeof create>;
 
-    const messages = (root: typeof tree.root) => root.findAll((node) => typeof node.type === "string" && node.props?.accessibilityRole === "alert");
-    expect(messages(tree.root.findByType(Modal))).toHaveLength(1);
-    expect(messages(tree.root)).toHaveLength(1);
+  beforeEach(() => {
+    jest.useFakeTimers();
+    act(() => {
+      tree = create(app(true));
+    });
+  });
+
+  afterEach(() => {
     act(() => tree.unmount());
     jest.useRealTimers();
+  });
+
+  it("shows on the sheet, and moves to the screen when the sheet closes", () => {
+    act(() => {
+      tree.root.findByType(Modal).props.onShow();
+    });
+    act(() => showToast(COULD_NOT_SAVE));
+    expect(alerts(tree.root.findByType(Modal))).toHaveLength(1);
+    expect(alerts(tree.root)).toHaveLength(1);
+
+    act(() => tree.update(app(false)));
+    expect(alerts(tree.root.findByType(Modal))).toHaveLength(0);
+    expect(alerts(tree.root)).toHaveLength(1);
+  });
+
+  it("stays on the screen when the system never presents the sheet", () => {
+    act(() => showToast(COULD_NOT_SAVE));
+    expect(alerts(tree.root.findByType(Modal))).toHaveLength(0);
+    expect(alerts(tree.root)).toHaveLength(1);
   });
 });

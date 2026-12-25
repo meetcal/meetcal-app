@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Modal, type ModalProps, Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ToastHost } from "@/components/ui/Toast";
@@ -10,16 +10,24 @@ export type AppModalProps = Omit<ModalProps, "children"> & {
   children: ModalContent;
 };
 
-export function AppModal({ children, ...modalProps }: AppModalProps) {
+export function AppModal({ children, onShow, ...modalProps }: AppModalProps) {
+  const [isOnScreen, setIsOnScreen] = useState(false);
+  if (isOnScreen && !modalProps.visible) setIsOnScreen(false);
   const isNativeSheet = Platform.OS === "ios" && modalProps.presentationStyle === "pageSheet";
   const content = (
     <>
       <InsetContent render={children} />
-      <ToastHost />
+      {isOnScreen && modalProps.visible && <ToastHost />}
     </>
   );
   return (
-    <Modal {...modalProps}>
+    <Modal
+      {...modalProps}
+      onShow={(event) => {
+        setIsOnScreen(true);
+        void onShow?.(event);
+      }}
+    >
       {isNativeSheet ? <SafeAreaProvider>{content}</SafeAreaProvider> : content}
     </Modal>
   );

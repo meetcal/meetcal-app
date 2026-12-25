@@ -40,6 +40,12 @@ describe('findTwins', () => {
     expect(namesOf({ path: 'src/a.ts', text: list }, { path: 'src/b.ts', text: reformatted })).toEqual([['first', 'top']]);
   });
 
+  it('still finds copies whose bodies differ only in a trailing comma or a semicolon', () => {
+    const text = "const tidy = (s: string) => { return s.trim(); };\nconst first = (list: string[]) => ['a', 'b'].concat(list).map(tidy).join(',');";
+    const reformatted = text.replace("['a', 'b']", "['a', 'b',]").replace('.trim();', '.trim()').replace('first', 'top');
+    expect(namesOf({ path: 'src/a.ts', text }, { path: 'src/b.ts', text: reformatted })).toEqual([['first', 'top']]);
+  });
+
   it('does not ask the app and Convex to share a function they cannot import from each other', () => {
     expect(namesOf(squash, { ...squash, path: 'src/lib/a.ts' })).toEqual([]);
   });

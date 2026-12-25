@@ -154,6 +154,8 @@ export async function readBoundedCacheKeys(cacheKey: string): Promise<string[]> 
   return readBoundedRecords(await readEntryIfPossible(cacheKey)).map((r) => r.key);
 }
 
+const cachesUnreadableAtLastWrite = new Set<string>();
+
 export async function writeBoundedCacheEntry<T>(
   cacheKey: string,
   entryKey: string,
@@ -166,14 +168,25 @@ export async function writeBoundedCacheEntry<T>(
   }
   return browseCacheWrites(cacheKey, async () => {
     const lastSynced = Date.now();
-    const stored = await readStoredEntry(cacheKey).catch(() => readEntryIfPossible(cacheKey));
+    const written = withTag({ data, lastUpdatedAt: lastSynced }, tag);
+    let stored: OfflineCacheEntry<unknown> | null = null;
+    try {
+      stored = await readStoredEntry(cacheKey);
+    } catch (error) {
+      console.error(`Could not read ${cacheKey} before writing to it:`, error);
+      if (!cachesUnreadableAtLastWrite.has(cacheKey)) {
+        cachesUnreadableAtLastWrite.add(cacheKey);
+        return written;
+      }
+    }
+    cachesUnreadableAtLastWrite.delete(cacheKey);
     const kept = readBoundedRecords(stored).filter((r) => r.key !== entryKey);
     const storedTag = encodePersistedTag(tag);
     const record: BoundedCacheRecord =
       storedTag === undefined ? { key: entryKey, data, lastSynced } : { key: entryKey, data, lastSynced, tag: storedTag };
     const next: BoundedCacheRecord[] = [...kept.slice(Math.max(0, kept.length - (maxEntries - 1))), record];
     await setOfflineCache(cacheKey, next);
-    return withTag({ data, lastUpdatedAt: lastSynced }, tag);
+    return written;
   });
 }
 
