@@ -128,27 +128,23 @@ export async function readSummaries(ctx: QueryCtx, keys: readonly string[]): Pro
           .unique();
         if (doc) return [key, parse(doc.latest, doc.marks)];
       }
-      const history = (await readHistories(ctx, [key])).get(key) ?? [];
-      const derived = summaryOf(history);
+      const derived = summaryOf(await readHistory(ctx, key, ready));
       return [key, parse(derived.latest, derived.marks)];
     },
   );
   return new Map(entries);
 }
 
+async function readHistory(ctx: QueryCtx, key: string, ready: boolean): Promise<ApiLiftingResult[]> {
+  if (!ready) return await computeHistory(ctx, key);
+  const doc = await ctx.db
+    .query('athlete_history')
+    .withIndex('by_nameKey', (q) => q.eq('nameKey', key))
+    .unique();
+  return doc ? parsedAs(doc.json, isApiLiftingResults, 'an athlete history') : [];
+}
+
 export async function readHistories(ctx: QueryCtx, keys: readonly string[]): Promise<Map<string, ApiLiftingResult[]>> {
   const ready = await historiesReady(ctx);
-  const entries = await mapInBatches(
-    keys,
-    READ_BATCH,
-    async (key): Promise<[string, ApiLiftingResult[]]> => {
-      if (!ready) return [key, await computeHistory(ctx, key)];
-      const doc = await ctx.db
-        .query('athlete_history')
-        .withIndex('by_nameKey', (q) => q.eq('nameKey', key))
-        .unique();
-      return [key, doc ? parsedAs(doc.json, isApiLiftingResults, 'an athlete history') : []];
-    },
-  );
-  return new Map(entries);
+  return new Map(await mapInBatches(keys, READ_BATCH, async (key) => [key, await readHistory(ctx, key, ready)] as const));
 }

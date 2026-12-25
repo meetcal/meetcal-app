@@ -428,6 +428,7 @@ export async function livePackageJson(
   apiMeet: ReturnType<typeof toApiMeet>,
   bestsSince: string | undefined,
   wantBests: boolean,
+  timelinesOf = computeTimelines,
 ): Promise<string> {
   const schedule = await computeScheduleRows(ctx, meet);
   const roster = await computeRoster(ctx, meet, schedule);
@@ -436,7 +437,7 @@ export async function livePackageJson(
     const names = roster.map((a) => a.name);
     yearBests =
       bestsSince !== undefined && names.length > 0
-        ? yearBestsFromTimelines(names, await computeTimelines(ctx, names, bestsSince), bestsSince)
+        ? yearBestsFromTimelines(names, await timelinesOf(ctx, names, bestsSince), bestsSince)
         : [];
   }
   const staticText = packageStaticText(apiMeet, schedule, roster.map(packageAthlete), await computeMeetResults(ctx, meet));

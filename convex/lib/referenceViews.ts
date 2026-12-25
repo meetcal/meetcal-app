@@ -11,7 +11,7 @@ import {
   REF_VIEWS,
   VIEW_SOURCES,
 } from './viewKeys';
-import { deleteView, jsonChunks, snapshotVersions, viewKeysWithPrefix, writeView, type SourceVersion } from './views';
+import { deleteViewsWithPrefix, jsonChunks, snapshotVersions, writeView, type SourceVersion } from './views';
 
 async function replaceViewsOfEachValue<T>(
   ctx: MutationCtx,
@@ -27,9 +27,7 @@ async function replaceViewsOfEachValue<T>(
     await writeView(ctx, key, jsonChunks(group), sources);
     written.add(key);
   }
-  for (const key of await viewKeysWithPrefix(ctx, prefix)) {
-    if (!written.has(key)) await deleteView(ctx, key);
-  }
+  await deleteViewsWithPrefix(ctx, prefix, written);
 }
 
 export async function writeRecordsViews(ctx: MutationCtx): Promise<void> {
