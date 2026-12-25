@@ -24,6 +24,7 @@ import "react-native-reanimated";
 
 import { PostHogScreenTracker } from "@/components/navigation/PostHogScreenTracker";
 import { SplashRouteReporter } from "@/components/navigation/SplashRouteReporter";
+import { WatchSync } from "@/components/navigation/WatchSync";
 import {
   RootErrorBoundary,
   ScreenErrorBoundary,
@@ -414,6 +415,7 @@ function RootLayoutContent() {
         <OfflineIndicator />
         <PostHogScreenTracker />
         <SplashRouteReporter />
+        <WatchSync />
         <Stack
           screenOptions={{ headerShown: false }}
           unstable_screenErrorBoundary={ScreenErrorBoundary}

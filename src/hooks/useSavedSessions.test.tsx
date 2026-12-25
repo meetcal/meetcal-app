@@ -1380,9 +1380,11 @@ describe("session reminders follow the saved list", () => {
     try {
       const hook = await mountHook();
       expect(cancelNotification).not.toHaveBeenCalled();
+      expect(hook.current).toMatchObject({ userId: null, isLoading: false, isUserConfirmed: false });
 
       mockClerkLoaded = true;
       await hook.rerender();
+      expect(hook.current.isUserConfirmed).toBe(true);
       expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
     } finally {
       getCachedAuthState.mockResolvedValue({ isSignedIn: true, userId: "user_1" });

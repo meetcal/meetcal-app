@@ -9,9 +9,11 @@ export function useStorageUser(
 ): {
   storageUserId: string | null;
   hasResolvedUser: boolean;
+  isSignedOut: boolean;
 } {
   const [storageUserId, setStorageUserId] = useState<string | null>(null);
   const [hasResolvedUser, setHasResolvedUser] = useState(false);
+  const [isSignedOut, setIsSignedOut] = useState(false);
   const [onlineEpoch, setOnlineEpoch] = useState(0);
 
   useEffect(() => {
@@ -31,6 +33,7 @@ export function useStorageUser(
       if (clerkUserId) {
         if (!cancelled) {
           setStorageUserId(clerkUserId);
+          setIsSignedOut(false);
           setHasResolvedUser(true);
         }
         return;
@@ -53,6 +56,7 @@ export function useStorageUser(
               : null,
         }),
       );
+      setIsSignedOut(isClerkLoaded && hasNetwork);
       setHasResolvedUser(true);
     };
 
@@ -62,5 +66,5 @@ export function useStorageUser(
     };
   }, [clerkUserId, isClerkLoaded, onlineEpoch]);
 
-  return { storageUserId, hasResolvedUser };
+  return { storageUserId, hasResolvedUser, isSignedOut };
 }

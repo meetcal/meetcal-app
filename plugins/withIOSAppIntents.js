@@ -8,18 +8,14 @@ const {
 } = require('@expo/config-plugins/build/ios');
 
 const TEMPLATE_DIR = path.join(__dirname, 'ios-app-intents');
-const SHARED_MODEL_FILE = path.join(
-  __dirname,
-  '..',
-  'targets',
-  'SavedWidget',
-  'MeetCalSharedModels.swift',
-);
+const SHARED_DIR = path.join(__dirname, '..', 'targets', 'SavedWidget');
+const SHARED_FILES = ['MeetCalSharedModels.swift', 'MeetCalPlatforms.swift'];
 
 const FILES = [
-  'MeetCalSharedModels.swift',
+  ...SHARED_FILES,
   'SharedStore.swift',
   'MeetCalAPI.swift',
+  'MeetSchedule.swift',
   'Entities.swift',
   'Queries.swift',
   'Intents.swift',
@@ -54,10 +50,7 @@ const withIOSAppIntents = (config) => {
       const projectName = path.basename(sourceRoot);
 
       for (const file of FILES) {
-        const src =
-          file === 'MeetCalSharedModels.swift'
-            ? SHARED_MODEL_FILE
-            : path.join(TEMPLATE_DIR, file);
+        const src = path.join(SHARED_FILES.includes(file) ? SHARED_DIR : TEMPLATE_DIR, file);
         const dest = path.join(sourceRoot, file);
         if (!fs.existsSync(src)) {
           throw new Error(

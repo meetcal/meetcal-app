@@ -85,7 +85,7 @@ enum MeetCalDeepLinks {
     }
 }
 
-struct MeetCalSharedSavedSessionRow: Codable {
+struct MeetCalSharedSavedSessionRow: Codable, Equatable {
     let id: String?
     let meet: String?
     let platform: String

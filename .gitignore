@@ -59,3 +59,4 @@ push-notification-send.md
 .direnv/
 .mutation/
 reports/
+targets/*/Assets.xcassets/
