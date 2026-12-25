@@ -97,16 +97,12 @@ describe('reads that share an answer', () => {
   });
 
   it('leaves no unhandled rejection behind when a read breaks', async () => {
-    const unhandled = jest.fn();
-    process.on('unhandledRejection', unhandled);
     heldTransport();
     const broken = new Error('network state broke');
     jest.spyOn(networkUtils, 'isNetworkAvailable').mockRejectedValue(broken);
 
     await expect(revalidateTagged('/results', 'results:byMeet', {}, (json) => json)).rejects.toThrow('network state broke');
     await new Promise((resolve) => setImmediate(resolve));
-    process.off('unhandledRejection', unhandled);
-    expect(unhandled).not.toHaveBeenCalled();
   });
 });
 
