@@ -13,7 +13,6 @@ pub const MAX_FILE_NAME_CHARS: usize = 200;
 pub const FILE_EXTENSIONS: [&str; 12] = [
     "pdf", "jpg", "jpeg", "png", "heic", "heif", "webp", "xlsx", "xls", "csv", "doc", "docx",
 ];
-pub const ACCEPT: &str = ".pdf,.jpg,.jpeg,.png,.heic,.heif,.webp,.xlsx,.xls,.csv,.doc,.docx";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileInfo {
@@ -36,16 +35,34 @@ pub fn file_extension(name: &str) -> String {
     }
 }
 
-pub fn file_problem(file: &FileInfo) -> Option<&'static str> {
+fn accepted_types() -> String {
+    FILE_EXTENSIONS
+        .map(|extension| format!(".{extension}"))
+        .join(",")
+}
+
+fn files_help() -> String {
+    format!(
+        "PDFs, photos, spreadsheets or Word documents: up to {MAX_FILES} files, {} each.",
+        megabytes(MAX_FILE_BYTES)
+    )
+}
+
+pub fn file_problem(file: &FileInfo) -> Option<String> {
     let name = file.name.trim();
     if name.is_empty() {
-        Some("The file has no name")
+        Some("The file has no name".to_owned())
     } else if name.chars().count() > MAX_FILE_NAME_CHARS {
-        Some("File names must be 200 characters or fewer")
+        Some(format!(
+            "File names must be {MAX_FILE_NAME_CHARS} characters or fewer"
+        ))
     } else if !FILE_EXTENSIONS.contains(&file_extension(name).as_str()) {
-        Some("Only PDFs, photos, spreadsheets and Word documents can be sent")
+        Some("Only PDFs, photos, spreadsheets and Word documents can be sent".to_owned())
     } else if file.size > MAX_FILE_BYTES {
-        Some("Each file must be 20 MB or smaller")
+        Some(format!(
+            "Each file must be {} or smaller",
+            megabytes(MAX_FILE_BYTES)
+        ))
     } else {
         None
     }
@@ -88,7 +105,9 @@ pub fn check_submission(
         return Err("Enter the meet’s name.".to_owned());
     }
     if meet_name.chars().count() > MAX_MEET_NAME_CHARS {
-        return Err("The meet’s name must be 200 characters or fewer.".to_owned());
+        return Err(format!(
+            "The meet’s name must be {MAX_MEET_NAME_CHARS} characters or fewer."
+        ));
     }
     let start_date = start_date.trim();
     if start_date.is_empty() {
@@ -160,13 +179,19 @@ pub fn upload_progress(number: usize, total: usize) -> String {
     format!("Uploading {number} of {total}…")
 }
 
+const BYTES_PER_MEGABYTE: f64 = 1024.0 * 1024.0;
+
+fn megabytes(bytes: f64) -> String {
+    format!("{} MB", bytes / BYTES_PER_MEGABYTE)
+}
+
 pub fn format_size(bytes: f64) -> String {
     if bytes < 1024.0 {
         format!("{} B", bytes.max(0.0).round())
-    } else if bytes < 1024.0 * 1024.0 {
+    } else if bytes < BYTES_PER_MEGABYTE {
         format!("{} KB", (bytes / 1024.0).round())
     } else {
-        format!("{:.1} MB", bytes / (1024.0 * 1024.0))
+        format!("{:.1} MB", bytes / BYTES_PER_MEGABYTE)
     }
 }
 
@@ -333,14 +358,14 @@ fn SubmitMeetForm() -> impl IntoView {
                         <div class="submit-field">
                             <span id="submit-files-label">"Schedules and start lists"</span>
                             <p id="submit-files-help" class="submit-help">
-                                "PDFs, photos, spreadsheets or Word documents: up to 10 files, 20 MB each."
+                                {files_help()}
                             </p>
                             <input
                                 id="submit-files"
                                 class="submit-file-input visually-hidden"
                                 type="file"
                                 multiple=true
-                                accept=ACCEPT
+                                accept=accepted_types()
                                 aria-labelledby="submit-files-label submit-files-button"
                                 aria-describedby="submit-files-help"
                                 disabled=move || working.get()
@@ -367,9 +392,10 @@ fn SubmitMeetForm() -> impl IntoView {
                                             .map(|picked| {
                                                 let id = picked.id;
                                                 let problem = file_problem(&picked.info);
+                                                let invalid = problem.is_some();
                                                 let name = picked.info.name.clone();
                                                 view! {
-                                                    <li class="submit-file" class:submit-file-invalid=problem.is_some()>
+                                                    <li class="submit-file" class:submit-file-invalid=invalid>
                                                         <span class="submit-file-name">{name.clone()}</span>
                                                         <span class="submit-file-size">
                                                             {format_size(picked.info.size)}
@@ -501,6 +527,7 @@ fn sent_or_why_not(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::sources::{assert_server_limits, quoted_list};
 
     fn file(name: &str, size: f64) -> FileInfo {
         FileInfo {
@@ -534,24 +561,48 @@ mod tests {
         );
     }
 
+    const SERVER: &str = include_str!("../../../convex/lib/meetSubmissions.ts");
+    const LIMITS_ONLY_THE_SERVER_ENFORCES: &[&str] = &[
+        "MAX_MEET_SUBMISSIONS_PER_DAY",
+        "MAX_MEET_SUBMISSION_UPLOAD_URLS_PER_DAY",
+        "MAX_MEET_SUBMISSION_EMAIL_LEN",
+    ];
+
+    #[test]
+    fn the_limits_are_the_servers() {
+        assert_server_limits(
+            SERVER,
+            "MAX_MEET_SUBMISSION",
+            &[
+                ("MAX_MEET_SUBMISSION_FILES", MAX_FILES as f64),
+                ("MAX_MEET_SUBMISSION_FILE_BYTES", MAX_FILE_BYTES),
+                ("MAX_MEET_SUBMISSION_NAME_LEN", MAX_MEET_NAME_CHARS as f64),
+                (
+                    "MAX_MEET_SUBMISSION_FILE_NAME_LEN",
+                    MAX_FILE_NAME_CHARS as f64,
+                ),
+            ],
+            LIMITS_ONLY_THE_SERVER_ENFORCES,
+        );
+    }
+
     #[test]
     fn the_picker_accepts_exactly_the_servers_extensions() {
-        let accept = FILE_EXTENSIONS
-            .iter()
-            .map(|extension| format!(".{extension}"))
-            .collect::<Vec<_>>()
-            .join(",");
-        assert_eq!(ACCEPT, accept);
-        let server = include_str!("../../../convex/lib/meetSubmissions.ts");
-        let listed = FILE_EXTENSIONS
-            .iter()
-            .map(|extension| format!("'{extension}'"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        assert!(
-            server.contains(&format!("MEET_SUBMISSION_FILE_EXTENSIONS = [{listed}]")),
-            "FILE_EXTENSIONS differs from the server's"
+        assert_eq!(
+            quoted_list(SERVER, "MEET_SUBMISSION_FILE_EXTENSIONS"),
+            FILE_EXTENSIONS
         );
+        assert!(accepted_types().starts_with(".pdf,.jpg,"));
+        assert_eq!(accepted_types().split(',').count(), FILE_EXTENSIONS.len());
+    }
+
+    #[test]
+    fn the_help_text_names_the_limits() {
+        let help = files_help();
+        assert!(help.contains(&format!("up to {MAX_FILES} files")), "{help}");
+        assert!(help.contains(&megabytes(MAX_FILE_BYTES)), "{help}");
+        assert_eq!(megabytes(20.0 * BYTES_PER_MEGABYTE), "20 MB");
+        assert_eq!(megabytes(2.5 * BYTES_PER_MEGABYTE), "2.5 MB");
     }
 
     #[test]
@@ -607,16 +658,22 @@ mod tests {
     }
 
     #[test]
-    fn the_meet_name_is_required_and_at_most_200_characters() {
+    fn the_meet_name_is_required_and_has_a_longest_length() {
         let files = [file("a.pdf", 1.0)];
         assert_eq!(
             check("   ", "2026-11-14", "", &files).unwrap_err(),
             "Enter the meet’s name."
         );
-        assert!(check(&"é".repeat(200), "2026-11-14", "", &files).is_ok());
+        assert!(check(&"é".repeat(MAX_MEET_NAME_CHARS), "2026-11-14", "", &files).is_ok());
         assert_eq!(
-            check(&"x".repeat(201), "2026-11-14", "", &files).unwrap_err(),
-            "The meet’s name must be 200 characters or fewer."
+            check(
+                &"x".repeat(MAX_MEET_NAME_CHARS + 1),
+                "2026-11-14",
+                "",
+                &files
+            )
+            .unwrap_err(),
+            format!("The meet’s name must be {MAX_MEET_NAME_CHARS} characters or fewer.")
         );
     }
 
@@ -663,17 +720,17 @@ mod tests {
     }
 
     #[test]
-    fn one_to_ten_files_may_be_sent() {
+    fn at_least_one_file_and_at_most_the_limit_may_be_sent() {
         assert_eq!(
             check("Meet", "2026-11-14", "", &[]).unwrap_err(),
             "Add at least one schedule or start list."
         );
-        let ten = vec![file("a.pdf", 1.0); MAX_FILES];
-        assert!(check("Meet", "2026-11-14", "", &ten).is_ok());
-        let eleven = vec![file("a.pdf", 1.0); MAX_FILES + 1];
+        let most = vec![file("a.pdf", 1.0); MAX_FILES];
+        assert!(check("Meet", "2026-11-14", "", &most).is_ok());
+        let too_many = vec![file("a.pdf", 1.0); MAX_FILES + 1];
         assert_eq!(
-            check("Meet", "2026-11-14", "", &eleven).unwrap_err(),
-            "Add at most 10 files."
+            check("Meet", "2026-11-14", "", &too_many).unwrap_err(),
+            format!("Add at most {MAX_FILES} files.")
         );
     }
 
@@ -683,17 +740,25 @@ mod tests {
         assert_eq!(file_problem(&file("photo.JPEG", MAX_FILE_BYTES)), None);
         assert_eq!(
             file_problem(&file("photo.jpg", MAX_FILE_BYTES + 1.0)),
-            Some("Each file must be 20 MB or smaller")
+            Some(format!(
+                "Each file must be {} or smaller",
+                megabytes(MAX_FILE_BYTES)
+            ))
         );
         assert_eq!(
             file_problem(&file("results.zip", 1.0)),
-            Some("Only PDFs, photos, spreadsheets and Word documents can be sent")
+            Some("Only PDFs, photos, spreadsheets and Word documents can be sent".to_owned())
         );
-        assert_eq!(file_problem(&file("  ", 1.0)), Some("The file has no name"));
+        assert_eq!(
+            file_problem(&file("  ", 1.0)),
+            Some("The file has no name".to_owned())
+        );
         let long = format!("{}.pdf", "x".repeat(MAX_FILE_NAME_CHARS - 3));
         assert_eq!(
             file_problem(&file(&long, 1.0)),
-            Some("File names must be 200 characters or fewer")
+            Some(format!(
+                "File names must be {MAX_FILE_NAME_CHARS} characters or fewer"
+            ))
         );
         assert_eq!(file_problem(&file(&long[1..], 1.0)), None);
 
@@ -712,10 +777,13 @@ mod tests {
                 "Meet",
                 "2026-11-14",
                 "",
-                &[file("big.pdf", 30.0 * 1024.0 * 1024.0)]
+                &[file("big.pdf", MAX_FILE_BYTES * 2.0)]
             )
             .unwrap_err(),
-            "big.pdf: Each file must be 20 MB or smaller."
+            format!(
+                "big.pdf: Each file must be {} or smaller.",
+                megabytes(MAX_FILE_BYTES)
+            )
         );
     }
 
@@ -748,6 +816,6 @@ mod tests {
         assert_eq!(format_size(512.0), "512 B");
         assert_eq!(format_size(340.0 * 1024.0), "340 KB");
         assert_eq!(format_size(1.25 * 1024.0 * 1024.0), "1.2 MB");
-        assert_eq!(format_size(MAX_FILE_BYTES), "20.0 MB");
+        assert_eq!(format_size(20.0 * BYTES_PER_MEGABYTE), "20.0 MB");
     }
 }

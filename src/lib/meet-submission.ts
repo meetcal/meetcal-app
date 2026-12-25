@@ -96,7 +96,7 @@ export function parseUsDate(text: string): string | null {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-function formatMegabytes(bytes: number): string {
+export function formatMegabytes(bytes: number): string {
   return `${Math.round(bytes / (1024 * 1024))} MB`;
 }
 

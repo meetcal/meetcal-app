@@ -252,7 +252,18 @@ fn this_year() -> (String, String) {
     calendar_year(js_sys::Date::new_0().get_full_year())
 }
 
-const GROUP_HELP: &str = "Youth 17 and under, Junior 18–20, Senior 21–34, Masters 35 and over, by weightlifting age in the result’s year.";
+const YOUTH_MAX_AGE: u32 = 17;
+const JUNIOR_MAX_AGE: u32 = 20;
+const MASTERS_MIN_AGE: u32 = 35;
+
+fn group_help() -> String {
+    format!(
+        "Youth {YOUTH_MAX_AGE} and under, Junior {}–{JUNIOR_MAX_AGE}, Senior {}–{}, Masters {MASTERS_MIN_AGE} and over, by weightlifting age in the result’s year.",
+        YOUTH_MAX_AGE + 1,
+        JUNIOR_MAX_AGE + 1,
+        MASTERS_MIN_AGE - 1,
+    )
+}
 
 #[component]
 pub fn WsoElite() -> impl IntoView {
@@ -299,7 +310,7 @@ pub fn WsoElite() -> impl IntoView {
             })}
             <p class="data-help">
                 "An athlete counts for the WSO named on their most recent meet registration that names one; every USAW result of theirs in the range counts. "
-                {GROUP_HELP}
+                {group_help()}
                 " % of A uses the A standard for the class the bodyweight falls in today (Masters against Senior); Q-masters is Q-points times Huebner’s 2025 age factor."
             </p>
             {move || answer.with(|state| match state {
@@ -563,6 +574,23 @@ fn elite_csv(shown: &[ShownList<'_>]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::sources::server_constant;
+
+    #[test]
+    fn the_age_groups_are_the_servers() {
+        let server = include_str!("../../../../convex/lib/elite.ts");
+        for (name, age) in [
+            ("YOUTH_MAX_AGE", YOUTH_MAX_AGE),
+            ("JUNIOR_MAX_AGE", JUNIOR_MAX_AGE),
+            ("MASTERS_MIN_AGE", MASTERS_MIN_AGE),
+        ] {
+            assert_eq!(server_constant(server, name), f64::from(age), "{name}");
+        }
+        assert_eq!(
+            group_help(),
+            "Youth 17 and under, Junior 18–20, Senior 21–34, Masters 35 and over, by weightlifting age in the result’s year."
+        );
+    }
     use crate::utils::api::{wire, wire_fixture};
 
     #[test]

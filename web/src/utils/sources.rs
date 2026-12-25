@@ -47,6 +47,70 @@ pub(crate) fn quoted_list<'a>(source: &'a str, name: &str) -> Vec<&'a str> {
     items.split('\'').skip(1).step_by(2).collect()
 }
 
+fn exported<'a>(source: &'a str, name: &str) -> &'a str {
+    source
+        .lines()
+        .find_map(|line| {
+            line.strip_prefix("export const ")?
+                .strip_prefix(name)?
+                .strip_prefix(" = ")?
+                .strip_suffix(';')
+        })
+        .unwrap_or_else(|| panic!("no value is exported as {name}"))
+}
+
+fn exported_names(source: &str) -> impl Iterator<Item = &str> {
+    source
+        .lines()
+        .filter_map(|line| line.strip_prefix("export const ")?.split([' ', ':']).next())
+}
+
+pub(crate) fn server_constant(source: &str, name: &str) -> f64 {
+    exported(source, name)
+        .split(" * ")
+        .map(|factor| {
+            let number = factor.replace('_', "").parse();
+            number.unwrap_or_else(|_| server_constant(source, factor))
+        })
+        .product()
+}
+
+pub(crate) fn assert_server_limits(
+    source: &str,
+    prefix: &str,
+    compared: &[(&str, f64)],
+    not_used_here: &[&str],
+) {
+    for (name, value) in compared {
+        assert_eq!(server_constant(source, name), *value, "{name}");
+    }
+    for name in exported_names(source).filter(|name| name.starts_with(prefix)) {
+        assert!(
+            compared.iter().any(|(compared, _)| *compared == name) || not_used_here.contains(&name),
+            "{name} is a limit of the server's that this test does not compare"
+        );
+    }
+}
+
+#[test]
+fn a_server_constant_may_be_a_product_and_name_another() {
+    let source = "export const FILES = 10;\nexport const BYTES = 20 * 1_024;\nexport const DAILY = FILES * 5;\n";
+    assert_eq!(server_constant(source, "FILES"), 10.0);
+    assert_eq!(server_constant(source, "BYTES"), 20_480.0);
+    assert_eq!(server_constant(source, "DAILY"), 50.0);
+}
+
+#[test]
+#[should_panic(expected = "MAX_ROWS is a limit of the server's that this test does not compare")]
+fn a_new_server_limit_has_to_be_compared_or_named_as_unused() {
+    assert_server_limits(
+        "export const MAX_FILES = 10;\nexport const MAX_ROWS = 5;\nexport const MAX_MAILS = 2;\n",
+        "MAX_",
+        &[("MAX_FILES", 10.0)],
+        &["MAX_MAILS"],
+    );
+}
+
 #[test]
 fn no_page_names_a_federation_convex_hides() {
     let hidden = quoted_list(

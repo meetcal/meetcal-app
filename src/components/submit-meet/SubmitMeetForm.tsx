@@ -6,6 +6,8 @@ import { useAppColors } from "@/hooks/useAppColors";
 import {
   checkMeetSubmissionForm,
   formatDateEntry,
+  formatMegabytes,
+  MAX_MEET_SUBMISSION_FILE_BYTES,
   MAX_MEET_SUBMISSION_FILES,
   MEET_SUBMISSION_PICKER_TYPES,
   meetSubmissionErrorMessage,
@@ -204,7 +206,7 @@ export function SubmitMeetForm({ onDone, bottomInset }: { onDone: () => void; bo
 
       <ThemedText style={[styles.label, { color: colors.text }]}>Files</ThemedText>
       <ThemedText style={[styles.hint, { color: colors.secondaryText }]}>
-        {`PDFs, photos, spreadsheets or Word documents. Up to ${MAX_MEET_SUBMISSION_FILES} files, 20 MB each.`}
+        {`PDFs, photos, spreadsheets or Word documents. Up to ${MAX_MEET_SUBMISSION_FILES} files, ${formatMegabytes(MAX_MEET_SUBMISSION_FILE_BYTES)} each.`}
       </ThemedText>
       {files.length > 0 && (
         <View style={[styles.fileList, { backgroundColor: colors.card, borderColor: colors.border }]}>

@@ -450,6 +450,7 @@ pub(crate) fn session_when(session: &BuiltSession) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::sources::assert_server_limits;
 
     #[test]
     fn links_load_and_anything_else_searches_by_name() {
@@ -547,19 +548,19 @@ mod tests {
             );
             assert!(server.contains(&written), "{} differs", limit.field);
         }
-        for (name, value) in [
-            ("MAX_BUILDER_DAYS", MAX_BUILDER_DAYS),
-            ("MAX_BUILDER_PLATFORMS", MAX_BUILDER_PLATFORMS),
-            ("MAX_PLATFORM_NAME_LENGTH", MAX_PLATFORM_NAME_LENGTH),
-            ("MAX_BUILDER_EDITS", MAX_BUILDER_EDITS),
-        ] {
-            assert!(
-                server.contains(&format!("export const {name} = {value};")),
-                "{name} differs"
-            );
-        }
-        assert!(server.contains("export const MINUTES_PER_DAY = 24 * 60;"));
-        assert!(server.contains("export const WEIGH_IN_MINUTES = 120;"));
+        assert_server_limits(
+            server,
+            "MAX_",
+            &[
+                ("MAX_BUILDER_DAYS", MAX_BUILDER_DAYS as f64),
+                ("MAX_BUILDER_PLATFORMS", MAX_BUILDER_PLATFORMS as f64),
+                ("MAX_PLATFORM_NAME_LENGTH", MAX_PLATFORM_NAME_LENGTH as f64),
+                ("MAX_BUILDER_EDITS", MAX_BUILDER_EDITS as f64),
+                ("MINUTES_PER_DAY", f64::from(MINUTES_PER_DAY)),
+                ("WEIGH_IN_MINUTES", f64::from(WEIGH_IN_MINUTES)),
+            ],
+            &[],
+        );
     }
 
     #[test]

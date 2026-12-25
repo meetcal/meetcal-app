@@ -567,6 +567,16 @@ fn RevokeConnections() -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::sources::server_constant;
+
+    #[test]
+    fn a_user_code_is_as_long_as_the_servers() {
+        let server = include_str!("../../../convex/deviceLogin.ts");
+        assert_eq!(
+            server_constant(server, "USER_CODE_LENGTH"),
+            USER_CODE_LENGTH as f64
+        );
+    }
 
     const MINUTE: f64 = 60_000.0;
 
