@@ -49,13 +49,16 @@ Clubs are stored as each registrant typed them. A club is every spelling that fo
 
 ### Medals
 
-`lib/medals.ts` decides every medal Convex answers, for `reference:clubMeetStats`, `reference:wsoMeetStats` and `results:groupMedals`, so a club's page for a meet and its medal history agree (`convex-tests/medals.test.ts`):
+`lib/medals.ts` decides every medal Convex answers, for `reference:clubMeetStats`, `reference:wsoMeetStats` and `results:groupMedals`, so a club's page for a meet and its medal history follow one set of rules (`convex-tests/medals.test.ts`):
 
+- **One edition.** A meet title can be reused every year. The club page reads the results of the years of the meet's own dates (the newest year when the meet has no record), and the history answers one row for each year, so no year's lifters are ranked against another's.
 - **Group** (`medalGroupOf`): the lifters of one division, its name folded. A division that names no weight class is split by the gender and class of the lifter's roster entry, and a lifter with no entry has no place in it.
 - **Best row** (`bestRowOf`): a lifter is placed once in each group, by the higher total, then the later date, then the row that wins the tie.
 - **Source errors take no place.** A result whose numbers cannot be real (`isPlausibleResult`) is not ranked, so the lifter behind it moves up.
-- **Every division counts.** A lifter who places in two divisions gives the club both sets of medals. The club's page still lists the lifter once, with their better result and the medals of that result, so the counts can be higher than the medals in the list.
+- **Every division counts.** A lifter who places in two divisions gives the club both sets of medals. The club's page still lists the lifter once, with their better result and the medals of that result, so the counts can be higher than the medals in the list. A lifter entered for two clubs is listed once for each, with the result and medals of that entry.
 - **Places** (`rankOf`) and **medals** (`medalFor`): equal results share a place, and a lift or total of zero has none.
+
+Two inputs still give different counts. The history ranks each results title apart, while the club page ranks the titles linked to a meet together. And in a division that names no class, the history knows a lifter by name only, so two lifters who share a name share a roster entry there.
 
 Club and WSO stats are stored in views, so after a deploy that changes these rules, rebuild them (`views:rebuildAll`).
 

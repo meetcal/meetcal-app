@@ -1,5 +1,6 @@
 import { countMedals, divisionNamesItsClass, inRosterOrder, medalGroupOf, placeLifters, type MedalCounts, type RankedResult, type RosterEntry } from './medals';
 import { groupBy } from './groupBy';
+import { yearOf } from './dates';
 import { countedRowKey } from './lifterKeys';
 import { normalizeName } from './names';
 import type { ApiLiftingResult } from './results';
@@ -27,8 +28,6 @@ export function rankedResultOf(row: ApiLiftingResult): RankedResult {
   };
 }
 
-const yearOf = (row: ApiLiftingResult) => row.date.slice(0, 4);
-
 function firstEntryOfEachName(roster: readonly RosterEntry[]): Map<string, RosterEntry> {
   const entries = new Map<string, RosterEntry>();
   for (const entry of [...roster].sort(inRosterOrder)) {
@@ -45,7 +44,7 @@ export function editionMedals(rows: readonly ApiLiftingResult[], roster: readonl
     const group = medalGroupOf(row.age, entries.get(normalizeName(row.name)));
     return group === null ? null : JSON.stringify([normalizeName(row.meet), group]);
   };
-  return [...groupBy(rows, yearOf)]
+  return [...groupBy(rows, (row) => yearOf(row.date))]
     .sort(([a], [b]) => compareBytes(a, b))
     .map(([year, edition]) => {
       const placed = placeLifters(edition, { groupOf, lifterOf: countedRowKey, resultOf: rankedResultOf });

@@ -35,11 +35,14 @@ function result(name: string, age: string, snatches: [number, number, number], c
   };
 }
 
+const THIS_YEAR = { name: MEET, startDate: DAY, endDate: DAY };
+
 async function totalMedalsBothWays(athletes: Row[], results: Row[], member: string) {
-  const { db, rows } = fakeDb({ athletes, lifting_results: results });
+  const { db, rows } = fakeDb({ meets: [THIS_YEAR], athletes, lifting_results: results });
   const stats = (await computeStats({ db } as never, MEET)).rows.filter((row) => row.name.toLowerCase() === member.toLowerCase());
   const clubPage = countMedals(stats.flatMap((row) => [row.placings[2], ...(row.other_divisions ?? []).map((placings) => placings[2])]));
-  const [history] = editionMedals(rows('lifting_results').map((row) => toApiLiftingResult(row as never)), rows('athletes') as never, [member]);
+  const editions = editionMedals(rows('lifting_results').map((row) => toApiLiftingResult(row as never)), rows('athletes') as never, [member]);
+  const history = editions.find(({ year }) => year === DAY.slice(0, 4));
   return { clubPage, history: { gold: history?.gold, silver: history?.silver, bronze: history?.bronze } };
 }
 
@@ -52,6 +55,25 @@ describe('a club page and a medal history give one meet the same total medals (#
     expect(await totalMedalsBothWays(athletes, results, 'Typo')).toEqual({ clubPage: none, history: none });
     const gold = { gold: 1, silver: 0, bronze: 0 };
     expect(await totalMedalsBothWays(athletes, results, 'Ada')).toEqual({ clubPage: gold, history: gold });
+  });
+
+  it('gives a total no place when the source has no snatch for it', async () => {
+    const results = [result('Ada', OPEN_64, [90, 0, 0], [110, 0, 0], { snatchBest: undefined })];
+    const none = { gold: 0, silver: 0, bronze: 0 };
+    expect(await totalMedalsBothWays(athletes, results, 'Ada')).toEqual({ clubPage: none, history: none });
+  });
+
+  it('counts one edition of a title that is reused every year, and ranks nobody against another year', async () => {
+    const results = [
+      result('Ada', JUNIOR_64, [70, 0, 0], [90, 0, 0], { date: '2024-06-22' }),
+      result('Ada', OPEN_64, [95, 0, 0], [115, 0, 0], { date: '2025-06-21' }),
+      result('Ada', OPEN_64, [80, 0, 0], [100, 0, 0]),
+      result('Bea', OPEN_64, [90, 0, 0], [110, 0, 0]),
+    ];
+    const silver = { gold: 0, silver: 1, bronze: 0 };
+    expect(await totalMedalsBothWays(athletes, results, 'Ada')).toEqual({ clubPage: silver, history: silver });
+    const gold = { gold: 1, silver: 0, bronze: 0 };
+    expect(await totalMedalsBothWays(athletes, results, 'Bea')).toEqual({ clubPage: gold, history: gold });
   });
 
   it('counts the medal of every division a lifter places in', async () => {
@@ -102,4 +124,43 @@ it('a club counts the snatch, clean & jerk and total medals of a second division
   const stats = clubStats((await computeStats({ db } as never, MEET)).rows, 'North', 1);
   expect(stats).toMatchObject({ gold_medals: 3, silver_medals: 3, bronze_medals: 0, total_weight_lifted: 200 });
   expect(stats.athlete_results.map((row) => [row.name, row.total, row.total_medal])).toEqual([['Ada', 200, 'silver']]);
+});
+
+async function clubPageOf(club: string, tables: Record<string, Row[]>) {
+  const { db } = fakeDb({ meets: [THIS_YEAR], ...tables });
+  return clubStats((await computeStats({ db } as never, MEET)).rows, club, 1);
+}
+
+it('an upcoming meet shows no medals of the editions before it', async () => {
+  const lastYear = result('Ada', OPEN_64, [90, 0, 0], [110, 0, 0], { date: '2025-06-21' });
+  expect(await clubPageOf('North', { athletes: [entrant('Ada', 'North')], lifting_results: [lastYear] })).toMatchObject({ gold_medals: 0, athlete_results: [] });
+});
+
+it('a meet with no record of its own shows its newest edition', async () => {
+  const results = [result('Ada', OPEN_64, [90, 0, 0], [110, 0, 0], { date: '2024-06-21' }), result('Ada', OPEN_64, [80, 0, 0], [100, 0, 0], { date: '2025-06-21' })];
+  expect(await clubPageOf('North', { meets: [], athletes: [entrant('Ada', 'North')], lifting_results: results })).toMatchObject({ gold_medals: 3, total_weight_lifted: 180 });
+});
+
+it('a lifter entered for two clubs wins for each club the medals of its own entry', async () => {
+  const tables = {
+    athletes: [entrant('Ada', 'North', '64'), entrant('Ada', 'South', '71')].map((entry) => ({ ...entry, memberId: '7' })),
+    lifter_memberships: [{ membership: '7', athleteId: 'ada' }],
+    lifting_results: [result('Ada', OPEN_64, [90, 0, 0], [110, 0, 0], { lifterId: 'ada' }), result('Ada', "Open Women's 71kg", [80, 0, 0], [100, 0, 0], { lifterId: 'ada' })],
+  };
+  expect(await clubPageOf('North', tables)).toMatchObject({ gold_medals: 3, total_weight_lifted: 200 });
+  expect(await clubPageOf('South', tables)).toMatchObject({ gold_medals: 3, total_weight_lifted: 180 });
+});
+
+it('lists a lifter with the result that can be real, and with the later of two equal totals', async () => {
+  const typo = result('Ada', JUNIOR_64, [-63, 633, 65], [80, 85, 90]);
+  const [first, second] = [result('Ada', OPEN_64, [60, 0, 0], [80, 0, 0]), result('Ada', "Senior Women's 64kg", [62, 0, 0], [78, 0, 0], { date: '2026-06-21' })];
+  const shown = async (results: Row[]) => (await clubPageOf('North', { athletes: [entrant('Ada', 'North')], lifting_results: results })).athlete_results.map((row) => row.snatch_best);
+  expect(await shown([typo, first])).toEqual([60]);
+  expect(await shown([first, second])).toEqual([62]);
+  expect(await shown([second, first])).toEqual([62]);
+});
+
+it('a medal history gives the titles of one year their own medals', () => {
+  const rows = ['Open Day 1', 'Open Day 2'].map((meet, i) => toApiLiftingResult(result(i === 0 ? 'Ada' : 'Bea', OPEN_64, [80 + i, 0, 0], [100, 0, 0], { meet }) as never));
+  expect(editionMedals(rows, [], ['Ada', 'Bea'])).toEqual([{ year: '2026', gold: 2, silver: 0, bronze: 0 }]);
 });
