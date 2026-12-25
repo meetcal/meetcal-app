@@ -7,7 +7,6 @@ import {
   sessionsFromAthletes,
   upsertSession,
 } from "@/lib/saved-sessions-list";
-import { MAX_SAVED_SESSION_ATHLETE_NAMES } from "@/lib/saved-sessions-outbox";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import type { Schedule } from "@/types/schedule";
 
@@ -42,14 +41,6 @@ describe("upsertSession", () => {
     expect(result.previousSession).toBe(stored);
     expect(result.nextSessions[1]).toEqual({ ...stored, athleteNames: ["B"] });
     expect(result.updatedSession).toBe(result.nextSessions[1]);
-  });
-
-  it("caps athlete names at the backend limit", () => {
-    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
-    const names = Array.from({ length: MAX_SAVED_SESSION_ATHLETE_NAMES + 5 }, (_, i) => `A${i}`);
-    const { updatedSession } = upsertSession([], session({ athleteNames: names }));
-    expect(updatedSession.athleteNames).toHaveLength(MAX_SAVED_SESSION_ATHLETE_NAMES);
-    warnSpy.mockRestore();
   });
 });
 

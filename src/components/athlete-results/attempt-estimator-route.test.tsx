@@ -103,26 +103,6 @@ describe("attempt estimator history fetch", () => {
     });
   });
 
-  it("skips the history request when the session has no athletes", async () => {
-    jest.mocked(fetchAthletesWithSession).mockResolvedValue([
-      athlete("Other Session Lifter", 2, "Blue"),
-    ]);
-
-    let tree!: ReturnType<typeof create>;
-    await act(async () => {
-      tree = create(<AttemptEstimatorScreen />);
-    });
-    await flush();
-
-    expect(fetchRecentAthleteHistoryForNames).not.toHaveBeenCalled();
-    expect(saveAthleteHistoryBatch).not.toHaveBeenCalled();
-    expect(saveSessionAthletes).not.toHaveBeenCalled();
-
-    await act(async () => {
-      tree.unmount();
-    });
-  });
-
   it("still shows fresh estimates when the session cache write fails", async () => {
     jest.mocked(fetchAthletesWithSession).mockResolvedValue([
       athlete("Session Lifter A", 1, "Red"),

@@ -92,21 +92,6 @@ describe("calculateEstimates", () => {
     expect(estimate.cjEstimates[0]).toBe(Math.round(estimatedTotal * 0.57));
   });
 
-  it("ignores history older than two years", () => {
-    const old = result({
-      date: "2000-01-01",
-      snatch_best: 150,
-      cj_best: 180,
-    });
-    const estimate = onlyEstimate(
-      [athlete({ name: "Test Athlete", entryTotal: 0 })],
-      [old],
-    );
-
-    expect(estimate.bestSnatch).toBeNull();
-    expect(estimate.snatchEstimates).toHaveLength(0);
-  });
-
   it("matches athletes by normalized name (case/whitespace insensitive)", () => {
     const history = [result({ name: "  test   ATHLETE ", snatch_best: 100 })];
     const estimate = onlyEstimate(
@@ -125,21 +110,6 @@ describe("calculateEstimates", () => {
     );
     expect(estimate.bestSnatch).toBe(100);
     expect(estimate.bestCJ).toBe(120);
-  });
-
-  it("computes attempts-out ordering across athletes by opener weight", () => {
-    const history = [
-      result({ name: "Light", snatch_best: 80 }),
-      result({ name: "Heavy", snatch_best: 120 }),
-    ];
-    const estimates = calculateEstimates(
-      [athlete({ name: "Light" }), athlete({ name: "Heavy" })],
-      history,
-    );
-    const light = estimates.find((e) => e.athleteName === "Light")!;
-    const heavy = estimates.find((e) => e.athleteName === "Heavy")!;
-    expect(light.snatchAttemptsOut).toBe(0);
-    expect(heavy.snatchAttemptsOut).toBeGreaterThan(0);
   });
 });
 

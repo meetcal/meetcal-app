@@ -27,23 +27,23 @@ describe('standards parser (port of usaw/standards_scraper)', () => {
     const until = { validUntil: '2026-07-31' };
     const from = { validFrom: '2026-08-01' };
     expect(parseStandards([PAGE_1, PAGE_3])).toEqual([
-      { age_category: 'Senior', gender: 'Women', weight_class: '48kg', standard_a: 181, standard_b: 172, ...until },
-      { age_category: 'Senior', gender: 'Women', weight_class: '53kg', standard_a: 199, standard_b: 189, ...until },
-      { age_category: 'Senior', gender: 'Women', weight_class: '+86kg', standard_a: 263, standard_b: 250, ...until },
-      { age_category: 'U15', gender: 'Women', weight_class: '44kg', standard_a: 113, standard_b: 0, ...until },
-      { age_category: 'U15', gender: 'Women', weight_class: '48kg', standard_a: 127, standard_b: 0, ...until },
-      { age_category: 'Senior', gender: 'Women', weight_class: '49kg', standard_a: 185, standard_b: 0, ...from },
-      { age_category: 'Senior', gender: 'Women', weight_class: '53kg', standard_a: 200, standard_b: 0, ...from },
+      { ageCategory: 'Senior', gender: 'Women', weightClass: '48kg', standardA: 181, standardB: 172, ...until },
+      { ageCategory: 'Senior', gender: 'Women', weightClass: '53kg', standardA: 199, standardB: 189, ...until },
+      { ageCategory: 'Senior', gender: 'Women', weightClass: '+86kg', standardA: 263, standardB: 250, ...until },
+      { ageCategory: 'U15', gender: 'Women', weightClass: '44kg', standardA: 113, standardB: 0, ...until },
+      { ageCategory: 'U15', gender: 'Women', weightClass: '48kg', standardA: 127, standardB: 0, ...until },
+      { ageCategory: 'Senior', gender: 'Women', weightClass: '49kg', standardA: 185, standardB: 0, ...from },
+      { ageCategory: 'Senior', gender: 'Women', weightClass: '53kg', standardA: 200, standardB: 0, ...from },
     ]);
   });
 
   it('keeps only the half in force, so retired classes are never listed beside current ones (#408)', () => {
     const parsed = parseStandards([PAGE_1, PAGE_3]);
-    const classes = (today: string) => currentStandards(parsed, today).map((s) => `${s.weight_class} ${s.standard_a}`);
+    const classes = (today: string) => currentStandards(parsed, today).map((s) => `${s.weightClass} ${s.standardA}`);
     expect(classes('2026-10-12')).toEqual(['49kg 185', '53kg 200']);
     expect(classes('2026-07-31')).toEqual(['48kg 181', '53kg 199', '+86kg 263', '44kg 113', '48kg 127']);
     expect(currentStandards(parseStandards([PAGE_1.slice(1)]), '2030-01-01')).toHaveLength(5);
-    expect(() => currentStandards([...parsed, { ...itemAt(parsed, 5), standard_a: 1 }], '2026-10-12')).toThrow('two standards in force');
+    expect(() => currentStandards([...parsed, { ...itemAt(parsed, 5), standardA: 1 }], '2026-10-12')).toThrow('two standards in force');
   });
 
   it("switches on USA Weightlifting's date, not UTC's", () => {
@@ -66,7 +66,7 @@ describe('standards parser (port of usaw/standards_scraper)', () => {
 
   it('ignores Total lines before any section and values past the class list', () => {
     expect(parseStandards([['Total 1 2 3', "Junior Men's A Standards", 'Category 60', 'Total 253 999']])).toEqual([
-      { age_category: 'Junior', gender: 'Men', weight_class: '60kg', standard_a: 253, standard_b: 0 },
+      { ageCategory: 'Junior', gender: 'Men', weightClass: '60kg', standardA: 253, standardB: 0 },
     ]);
   });
 

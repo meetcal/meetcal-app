@@ -21,6 +21,20 @@ const OWNED_NAMES = [
     owners: ['src/components/ui/AppModal.tsx'],
     instead: RENDER_APP_MODAL,
   },
+  {
+    kind: 'member',
+    names: ['pruneRecords', 'upsertRecords', 'pruneStandards', 'upsertStandards'],
+    in: 'convex/',
+    owners: ['convex/scrapers/lib/recordSync.ts', 'convex/scrapers/lib/federationStandards.ts'],
+    instead: 'Call syncRecordType or storeFederationStandards: they check the prune before they write, and refuse one that would empty a set.',
+  },
+  {
+    kind: 'literal',
+    names: ['snatchRecord', 'snatchBy'],
+    in: 'convex/scrapers/',
+    owners: ['convex/scrapers/parse/recordClass.ts'],
+    instead: 'Use RecordClass, LIFT_NAMES, liftNamed, liftOf and setLift instead of another lift type or map.',
+  },
 ];
 
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;

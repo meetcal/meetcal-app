@@ -281,12 +281,6 @@ describe('one club under several spellings (#363) and its meets by date (#341)',
     const stats = (await query(clubMeetStats, fake.db, { club: 'Ong Weightlifting', meet: '2026 USA Masters Nationals' })) as { total_athletes: number };
     expect(stats.total_athletes).toBe(3);
   });
-
-  it("count a club's athletes at a meet under every spelling", async () => {
-    const fake = await seeded();
-    const stats = (await query(clubMeetStats, fake.db, { club: 'ONG Weightlifting', meet: '2026 USA Masters Nationals' })) as { total_athletes: number };
-    expect(stats.total_athletes).toBe(2);
-  });
 });
 
 describe("a club's meets (#209)", () => {

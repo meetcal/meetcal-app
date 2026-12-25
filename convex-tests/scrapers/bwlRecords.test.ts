@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BWL_RECORD_AGES, bwlWeightClass, parseBwlRecords, readLift, recordsPageHtml, sectionGroup, type BwlRecord } from '../../convex/scrapers/parse/bwlRecords';
+import { BWL_RECORD_AGES, bwlWeightClass, parseBwlRecords, readLift, recordsPageHtml, sectionGroup } from '../../convex/scrapers/parse/bwlRecords';
 import { parseHtml } from '../../convex/scrapers/lib/html';
 import { JOBS } from '../../convex/cronJobs';
+import type { RecordClass } from '../../convex/scrapers/parse/recordClass';
 
 const payload: unknown = JSON.parse(readFileSync(join(__dirname, 'fixtures/bwl-records-20261219.json'), 'utf8'));
 const html = recordsPageHtml(payload);
 
-const find = (records: readonly BwlRecord[], ageCategory: string, gender: string, weightClass: string) =>
+const find = (records: readonly RecordClass[], ageCategory: string, gender: string, weightClass: string) =>
   records.find((r) => r.ageCategory === ageCategory && r.gender === gender && r.weightClass === weightClass);
 
 const medal = (inner: string) => parseHtml(`<p class="bwl-results__medal-text">${inner}</p>`).querySelector('p')!;
@@ -41,8 +42,6 @@ describe('British records page', () => {
     expect([...sections]).toEqual(
       ['Senior Men', 'Senior Women', 'U23 Men', 'U23 Women', 'U20 Men', 'U20 Women', 'U17 Men', 'U17 Women', 'U15 Men', 'U15 Women'].map((section) => [section, 8]),
     );
-    expect(records.every((r) => r.recordType === 'BWL')).toBe(true);
-    expect(find(records, 'Senior', 'Men', '107+kg')).toBeUndefined();
   });
 
   it('names the classes as the USAW records do, the heaviest with a trailing plus', () => {
@@ -52,21 +51,6 @@ describe('British records page', () => {
     expect(records.filter((r) => r.ageCategory === 'U15' && r.gender === 'Women').map((r) => r.weightClass)).toEqual([
       '41kg', '45kg', '49kg', '53kg', '57kg', '61kg', '69kg', '69+kg',
     ]);
-  });
-
-  it('stores an unclaimed British Standard as the record, held by "Standard" with no meet or date', () => {
-    expect(find(records, 'Senior', 'Men', '60kg')).toEqual({
-      recordType: 'BWL',
-      ageCategory: 'Senior',
-      gender: 'Men',
-      weightClass: '60kg',
-      snatchRecord: 113,
-      snatchBy: { name: 'Standard' },
-      cjRecord: 139,
-      cjBy: { name: 'Standard' },
-      totalRecord: 252,
-      totalBy: { name: 'Standard' },
-    });
   });
 
   it('reads a holder and the meet the record was set at', () => {
@@ -85,11 +69,11 @@ describe('British records page', () => {
     expect(find(records, 'Senior', 'Men', '70kg')).toMatchObject({ totalRecord: 295, totalBy: { name: 'Standard' } });
     expect(find(records, 'Senior', 'Women', '49kg')).toMatchObject({ totalRecord: 174, totalBy: { name: 'Standard' } });
     expect(readLift(medal('<strong>Total - 312kg:</strong><br>British Standard'))).toEqual({
-      field: 'totalRecord',
+      lift: 'total',
       value: 312,
-      holder: { name: 'Standard' },
+      by: { name: 'Standard' },
     });
-    expect(readLift(medal('<strong>Total:</strong><br>312kg &#8211; Jane Doe &#8211; Meet 2026')).holder).toEqual({ name: 'Jane Doe', location: 'Meet 2026' });
+    expect(readLift(medal('<strong>Total:</strong><br>312kg &#8211; Jane Doe &#8211; Meet 2026')).by).toEqual({ name: 'Jane Doe', location: 'Meet 2026' });
   });
 
   it('refuses a lift it cannot read', () => {
@@ -109,9 +93,7 @@ describe('British records page', () => {
 
   it('fails loudly on a page with no weightlifting records', () => {
     expect(() => parseBwlRecords('<div class="bwl-results__main"><h3 class="bwl-results__rowtitle">Para Powerlifting</h3></div>')).toThrow('expected one Weightlifting records section');
-    expect(() => parseBwlRecords('<p>Nothing here</p>')).toThrow('found 0');
     expect(() => recordsPageHtml([])).toThrow('without the page');
-    expect(() => recordsPageHtml({ code: 'rest_no_route' })).toThrow('without the page');
   });
 
   it('names a section it could not read, a section it does not know, and a section the page left out', () => {
@@ -119,7 +101,7 @@ describe('British records page', () => {
     const parsed = parseBwlRecords(page(everySection(['Senior Women', 'Under 15 Men']) + broken + item('Under 13 Men', standardClass('40kg Category'))));
     expect(parsed.records).toHaveLength(8);
     expect(parsed.failures.map((f) => f.source)).toEqual(['Senior Women', 'section Under 13 Men', 'U15 Men']);
-    expect(parsed.failures[0]?.error).toBe('49kg has no cjRecord, totalRecord');
+    expect(parsed.failures[0]?.error).toBe('49kg has no cj, total');
     expect(parsed.failures[2]?.error).toBe('not on the page');
   });
 

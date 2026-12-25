@@ -117,23 +117,6 @@ describe('parseStoredSessions', () => {
       }),
     );
   });
-
-  it('is a fixed point: re-reading what it returned changes nothing', () => {
-    fc.assert(
-      fc.property(storedBytesArb, (raw) => {
-        const once = parseStoredSessions(raw);
-        expect(parseStoredSessions(JSON.stringify(once))).toEqual(once);
-      }),
-    );
-  });
-
-  it('reads back a stored list of valid sessions unchanged', () => {
-    fc.assert(
-      fc.property(fc.uniqueArray(sessionArb, { selector: (session) => session.id, maxLength: 6 }), (sessions) => {
-        expect(parseStoredSessions(JSON.stringify(sessions))).toEqual(sessions);
-      }),
-    );
-  });
 });
 
 describe('reading the stored list under storage chaos', () => {

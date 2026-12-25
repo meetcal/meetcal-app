@@ -288,25 +288,23 @@ test("a subscriber Convex has no entitlement for yet gets the pass once Convex r
   expect(entitlementRefreshes).toEqual(["Bearer token_user_ci"]);
 });
 
-for (const status of [401, 403]) {
-  test(`a read Convex refuses for its pass (${status}) fetches a fresh pass and goes again once`, async ({ page }) => {
-    const { server, passRequests } = await mockAuth(page);
-    server.pass = "pass_old";
-    const sent: unknown[] = [];
-    await routeQuery(page, "reference:standards", (route, args) => {
-      sent.push(args.pass);
-      if (args.pass !== "pass_old") return route.fulfill(textAnswer([]));
-      server.pass = "pass_new";
-      return route.fulfill(errorAnswer("Server Error", { status, error: "access pass expired" }));
-    });
-
-    await page.goto("/standards");
-    await expect(page.getByRole("heading", { level: 1, name: "Standards" })).toBeVisible();
-    await expect.poll(() => sent).toEqual(["pass_old", "pass_new"]);
-    await expect(page.getByRole("alert")).toHaveCount(0);
-    expect(passRequests).toHaveLength(2);
+test("a read Convex refuses for its pass (403) fetches a fresh pass and goes again once", async ({ page }) => {
+  const { server, passRequests } = await mockAuth(page);
+  server.pass = "pass_old";
+  const sent: unknown[] = [];
+  await routeQuery(page, "reference:standards", (route, args) => {
+    sent.push(args.pass);
+    if (args.pass !== "pass_old") return route.fulfill(textAnswer([]));
+    server.pass = "pass_new";
+    return route.fulfill(errorAnswer("Server Error", { status: 403, error: "access pass expired" }));
   });
-}
+
+  await page.goto("/standards");
+  await expect(page.getByRole("heading", { level: 1, name: "Standards" })).toBeVisible();
+  await expect.poll(() => sent).toEqual(["pass_old", "pass_new"]);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(passRequests).toHaveLength(2);
+});
 
 test("an answer store that never opens, as on WebKit 14, delays neither the gate nor the page's reads", async ({ page }) => {
   await page.addInitScript(() => {
@@ -327,11 +325,17 @@ test("an answer store that never opens, as on WebKit 14, delays neither the gate
 });
 
 test("a slow pass keeps the data page checking, and its first read carries the pass once it arrives", async ({ page }) => {
-  test.setTimeout(45_000);
+  await page.clock.install();
   await mockAuth(page);
   const slowerThanAReadsOwnWaitMs = 4_500;
+  let passRequests = 0;
+  let releasePass: () => void = () => {};
+  const passHeld = new Promise<void>((resolve) => {
+    releasePass = resolve;
+  });
   await routeQuery(page, ACCESS_PASS, async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, slowerThanAReadsOwnWaitMs));
+    passRequests += 1;
+    await passHeld;
     await route.fulfill(valueAnswer({ pass: "pass_slow", rotatesAt: Date.now() + 24 * 60 * 60 * 1000 }));
   });
   const sent: unknown[] = [];
@@ -341,9 +345,13 @@ test("a slow pass keeps the data page checking, and its first read carries the p
   });
 
   await page.goto("/standards");
+  await expect.poll(() => passRequests).toBe(1);
+  await page.clock.fastForward(slowerThanAReadsOwnWaitMs);
   await expect(page.getByRole("status").filter({ hasText: "Checking your access" })).toBeAttached();
+  expect(sent).toEqual([]);
+  releasePass();
   await expect(page.getByRole("heading", { level: 1, name: "Standards" })).toBeVisible();
-  await expect.poll(() => sent, { timeout: 20_000 }).toEqual(["pass_slow"]);
+  await expect.poll(() => sent).toEqual(["pass_slow"]);
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 

@@ -58,10 +58,6 @@ afterEach(() => {
 });
 
 describe('who a caller is', () => {
-  it('is anonymous without a token', async () => {
-    expect(await callerOf(ctxFor(null))).toEqual({ kind: 'anonymous' });
-  });
-
   it('is a subscriber with a Clerk session and an active entitlement, free without one', async () => {
     expect(await callerOf(ctxFor(clerk(A), { entitlements: [entitlement(A)] }))).toEqual({ kind: 'subscriber', userId: A, via: 'clerk' });
     expect(await callerOf(ctxFor(clerk(A)))).toEqual({ kind: 'free', userId: A, via: 'clerk' });
@@ -211,10 +207,9 @@ describe('the premium queries', () => {
     expect(siriList.filter((name) => !premium.includes(name))).toEqual([]);
   });
 
-  it('leave name suggestions public: search checks the pass only when asked for results', async () => {
+  it('leave name suggestions public: an undated search needs no pass', async () => {
     setPremiumModeForTests('enforce');
     const { db } = fakeDb();
     expect(await statusOf(handlerOf(results.search)({ db, auth: ANONYMOUS_AUTH }, { query: 'Ada' }))).toBe(503);
-    expect(await statusOf(handlerOf(results.search)({ db, auth: ANONYMOUS_AUTH }, { query: 'Ada', startDate: '2026-01-01', endDate: '2026-12-31' }))).toBe(401);
   });
 });

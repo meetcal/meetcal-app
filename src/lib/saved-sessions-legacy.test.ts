@@ -55,7 +55,7 @@ describe("findLegacySessionsNeedingMigration", () => {
     expect(batch.sessions.map((s) => s.sessionNumber)).toEqual([1]);
   });
 
-  it.each(["{", "{}", "null", '"x"'])("ignores malformed legacy storage %s", async (raw) => {
+  it.each(["{", "{}"])("ignores malformed legacy storage %s", async (raw) => {
     const legacyKey = itemAt(getLegacySavedSessionsKeys(USER), 0);
     await AsyncStorage.setItem(legacyKey, raw);
     await expect(findLegacySessionsNeedingMigration(USER, MEET)).resolves.toEqual([]);

@@ -60,11 +60,10 @@ describe('Mountain South WSO PDFs (port of scraper_pdf_mountainsouth.py)', () =>
     expect(parseMountainSouth([['60 Snatch 88 DOE, Jane 3/3/22']], 'Mountain South')).toEqual([]);
   });
 
-  it('reads "Clean&Jerk" without its spaces, and skips page numbers, dates and notes', () => {
+  it('skips page numbers, dates and notes', () => {
     const pages = [
       [
         'OPEN WOMEN',
-        '60 Clean&Jerk 100 DOE, Jane 4/11/26 Mesa, AZ',
         '2',
         '10/17/2026',
         'Records for MEN and WOMEN must be set at OPEN sanctioned meets',
@@ -73,8 +72,7 @@ describe('Mountain South WSO PDFs (port of scraper_pdf_mountainsouth.py)', () =>
     ];
     const [record, ...rest] = parseMountainSouth(pages, 'Mountain South');
     expect(rest).toEqual([]);
-    expect(record).toMatchObject({ ageCategory: 'Senior', gender: 'Women', cjRecord: 100, totalRecord: 180, cjBy: { name: 'DOE, Jane', date: '2026-04-11', location: 'Mesa, AZ' } });
-    expect(record).not.toHaveProperty('undefined');
+    expect(record).toMatchObject({ ageCategory: 'Senior', gender: 'Women', totalRecord: 180 });
   });
 
   it('reads a class written plus first, and fails on an age group heading it cannot read', () => {

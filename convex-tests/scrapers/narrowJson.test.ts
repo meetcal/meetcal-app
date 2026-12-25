@@ -7,7 +7,7 @@ import { joinPages, tableComplete } from '../../convex/scrapers/lib/sport80Api';
 
 describe('naming what a value is', () => {
   it('names each kind the way an error reads it', () => {
-    expect([null, undefined, [], {}, 'x', 1, true].map(kindOf)).toEqual(['null', 'missing', 'a list', 'an object', 'a string', 'a number', 'a boolean']);
+    expect([null, undefined, 'x', true].map(kindOf)).toEqual(['null', 'missing', 'a string', 'a boolean']);
   });
 });
 

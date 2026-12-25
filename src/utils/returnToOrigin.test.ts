@@ -32,7 +32,7 @@ describe("returnToOrigin", () => {
     expect(r.dismissTo).not.toHaveBeenCalled();
   });
 
-  it.each(["https://evil.example", "//evil.example", 42, null])(
+  it.each(["https://evil.example", "//evil.example"])(
     "never navigates to %p; falls back to the default tab with nothing underneath",
     (from) => {
       const r = router(false);

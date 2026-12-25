@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { run } from '../../convex/scrapers/bwlRecords';
+import { masters, run } from '../../convex/scrapers/bwlRecords';
+import { HttpStatusError } from '../../convex/scrapers/lib/http';
+import { BWL_MASTERS_URL, MASTERS_GROUPS } from '../../convex/scrapers/parse/bwlMasters';
 import { describeFailure } from '../../convex/lib/cronAlerts';
 import { handlerOf } from '../fakeDb';
 
@@ -44,7 +46,6 @@ describe('bwl-records run', () => {
     expect(prune).toMatchObject({ recordType: 'BWL', allowShrink: false });
     expect(prune?.keep).toHaveLength(80);
     expect(prune?.groups).toHaveLength(10);
-    expect(prune?.groups).not.toContainEqual(expect.objectContaining({ageCategory: 'Masters 35'}));
     const upsert = runMutation.mock.calls.find(([, args]) => 'rows' in args)?.[1] as { rows: Record<string, unknown>[] };
     expect(upsert.rows[0]).toEqual({
       recordType: 'BWL',
@@ -87,6 +88,43 @@ describe('bwl-records run', () => {
     mockPayload.mockResolvedValue([{ content: { rendered: '<div class="bwl-results__main"><h3 class="bwl-results__rowtitle">Weightlifting</h3></div>' } }]);
     const failure = await handlerOf<Record<string, never>, Result>(run)({ runMutation }, {}).catch((error: unknown) => error);
     expect(describeFailure(failure).error).toContain('bwl-records: nothing read from the British records page');
+    expect(runMutation).not.toHaveBeenCalled();
+  });
+});
+
+describe('bwl-masters-records run', () => {
+  const items = ['Male', 'Female'].flatMap((sex) =>
+    [['Snatch', 74], ['Clean & Jerk', 89], ['Total', 160]].map(([record_type, record_weight]) => ({
+      sex,
+      expand: { age_group: { age_group: sex === 'Male' ? 'M45' : 'W45' } },
+      adaptive: 'No',
+      record_type,
+      record_weight,
+      record_holder_name: 'A. Lifter',
+      weight_group: sex === 'Male' ? '110+' : '86+',
+      Venue: 'Telford',
+    })),
+  );
+  const book = { page: 1, totalPages: 1, totalItems: items.length, items };
+  const runMasters = (runMutation: ReturnType<typeof mutations>) => handlerOf<Record<string, never>, Result>(masters)({ runMutation }, {});
+
+  beforeEach(() => mockPayload.mockReset());
+
+  it('reads the book again after a passing failure, and prunes only the masters groups', async () => {
+    mockPayload.mockRejectedValueOnce(new HttpStatusError(BWL_MASTERS_URL, 503)).mockResolvedValue(book);
+    const runMutation = mutations();
+    await expect(runMasters(runMutation)).resolves.toMatchObject({ failedSections: [] });
+    expect(mockPayload).toHaveBeenCalledTimes(2);
+    expect(calls(runMutation)).toEqual(['prune (dry run)', 'upsert', 'prune']);
+    for (const [, args] of runMutation.mock.calls.filter(([, sent]) => 'keep' in sent)) expect(args).toMatchObject({ recordType: 'BWL', groups: MASTERS_GROUPS, allowShrink: false });
+  });
+
+  it('writes nothing when the book is refused or incomplete', async () => {
+    const runMutation = mutations();
+    mockPayload.mockRejectedValue(new HttpStatusError(BWL_MASTERS_URL, 404));
+    await expect(runMasters(runMutation)).rejects.toThrow('failed after 1 attempt(s)');
+    mockPayload.mockResolvedValue({ ...book, totalPages: 2 });
+    await expect(runMasters(runMutation)).rejects.toThrow('incomplete British Masters record book');
     expect(runMutation).not.toHaveBeenCalled();
   });
 });

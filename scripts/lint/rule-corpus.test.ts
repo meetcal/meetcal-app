@@ -63,6 +63,18 @@ const CORPUS: CorpusEntry[] = [
     clean: 'import { AppModal } from "@/components/ui/AppModal";\nimport { View } from "react-native";\nexport { AppModal, View };\n',
   },
   {
+    rule: 'meetcal-owners/one-owner',
+    file: 'convex/scrapers/corpus/directSync.ts',
+    violation: "import { internal } from '../../_generated/api';\nexport const upsert = internal.ingest.upsertRecords;\n",
+    clean: "import { syncRecordType } from '../lib/recordSync';\nexport const sync = syncRecordType;\n",
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
+    file: 'convex/scrapers/parse/corpus/liftUnion.ts',
+    violation: "export type LiftField = 'snatchRecord' | 'cjRecord' | 'totalRecord';\n",
+    clean: "import type { LiftName, RecordClass } from '../recordClass';\nexport const snatchOf = (record: RecordClass) => record.snatchRecord;\nexport type Lift = LiftName;\n",
+  },
+  {
     rule: 'eslint/no-restricted-imports',
     file: 'src/components/corpus/effectImport.tsx',
     violation: "import { Effect } from 'effect';\nexport const one = Effect.succeed(1);\n",

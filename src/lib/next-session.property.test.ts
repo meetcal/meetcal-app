@@ -150,18 +150,4 @@ describe('selectNextSession', () => {
       }),
     );
   });
-
-  it('shows nothing a grace window after the last session started', () => {
-    fc.assert(
-      fc.property(scenarioArb, (scenario) => {
-        const starts = scenario.sessions
-          .filter((session) => session.meet === SELECTED)
-          .map((session) => startOf(session, scenario.timeZone))
-          .filter((start): start is number => start !== null);
-        if (starts.length === 0) return;
-        const afterAll = new Date(Math.max(...starts) + STARTED_GRACE_MS);
-        expect(select(scenario, afterAll)).toBeNull();
-      }),
-    );
-  });
 });

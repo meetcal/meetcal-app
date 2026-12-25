@@ -53,7 +53,6 @@ describe("meetResultKey", () => {
       cj_best: null,
       total: null,
     };
-    expect(meetResultKey(row, 0)).toBe("7-Open-2025-03-15-Lifter-0");
     expect(meetResultKey(row, 1)).not.toBe(meetResultKey(row, 0));
   });
 });

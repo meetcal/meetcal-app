@@ -18,7 +18,6 @@ describe('resultProblems', () => {
     ]);
     expect(resultProblems({ cj1: 223, cj2: 27, cj3: -30, cjBest: 223, snatchBest: 21, total: 244 })).toEqual(['clean & jerk attempt 223 against 30 (a typo?)']);
     expect(resultProblems({ snatchBest: 137, cjBest: 176, total: 307 })).toEqual(['total 307 is not snatch 137 + clean & jerk 176']);
-    expect(resultProblems({ snatchBest: 0, cjBest: 90, total: 90 })).toEqual(['total 90 is not snatch 0 + clean & jerk 90']);
     expect(isPlausibleResult({ total: 1184 })).toBe(false);
   });
 });

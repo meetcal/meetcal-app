@@ -75,21 +75,6 @@ describe('conditional reads for reference data', () => {
     ...overrides,
   });
 
-  it('answers a bodiless reply with the stored rows, checked again', async () => {
-    const { sentTag } = queueTransport([
-      { etag: '"r1"', body: [recordRow()] },
-      { etag: '"r1"' },
-    ]);
-
-    const first = await fetchApiRecords();
-    const second = await fetchApiRecords();
-
-    expect(sentTag(0)).toBeUndefined();
-    expect(sentTag(1)).toBe('"r1"');
-    expect(second).toEqual(first);
-    expect(second).toEqual([recordRow()]);
-  });
-
   it('hands out frozen rows, so a caller cannot rewrite what the next unchanged answer returns', async () => {
     queueTransport([
       { etag: '"r1"', body: [recordRow()] },

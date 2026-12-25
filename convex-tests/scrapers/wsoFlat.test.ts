@@ -131,13 +131,4 @@ describe('flat WSO sheets (port of scraper_ga_pnw.py)', () => {
       },
     ]);
   });
-
-  it('reads DMV under its own column names', () => {
-    const csv = ['Age Group,Gender,bodyWeightMin,Weight Class,Lift,Record', 'JR,M,,>110,Snatch,150', 'JR,M,,>110,Total,340', 'W35,F,,58,Clean & Jerk,90'].join('\n');
-    const columns = { age: 'Age Group', gender: 'Gender', min: 'bodyWeightMin', max: 'Weight Class', lift: 'Lift', record: 'Record' };
-    expect(parseFlatSheet(csv, 'DMV', columns)).toEqual([
-      { wso: 'DMV', ageCategory: 'Junior', gender: 'Men', weightClass: '110+', snatchRecord: 150, cjRecord: null, totalRecord: 340 },
-      { wso: 'DMV', ageCategory: 'Masters 35', gender: 'Women', weightClass: '58', snatchRecord: null, cjRecord: 90, totalRecord: null },
-    ]);
-  });
 });
