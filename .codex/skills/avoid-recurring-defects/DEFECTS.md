@@ -10,6 +10,14 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Search:** `rg "export (const|function) (format|parse|sort|compare|normalize|chunk|is[A-Z])\w*" src convex`, then the same verbs in `web/src cli/src`; `rg "fn (format|parse|sort|normalize)_\w+" web/src cli/src`.
 
+## A Filter Written Twice
+
+**Looks like:** a filter built for one surface when another already offers it. Seen as Qualifying Totals, Standards and International Rankings, each with one list of sections on its screen and another in Widget Settings; the two sorted and labelled the same age groups differently, and the rankings filter had two keys for one field.
+
+**Do instead:** build the sections in `src/lib/comp-data-filters.ts` and import them in both places. Replace a choice the data no longer offers with its `pickOption`, and choose rows with the shared selectors.
+
+**Search:** `rg "FilterSection\[\]" src`. A list that both a screen and a widget offer lives in `src/lib/comp-data-filters.ts`.
+
 ## A Client Re-Implements A Server Rule
 
 **Looks like:** the website or CLI computing something Convex already answers: medals, PRs and make rates in a CLI command, a ranking or tie rule on a page. The copies drift, and the surfaces then disagree about the same athlete.

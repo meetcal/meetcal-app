@@ -16,6 +16,7 @@ import {
   NationalRanking,
   nationalRankingsResource,
 } from "@/lib/database/fetch-national-rankings";
+import { GENDER_SECTION, pickOption } from "@/lib/comp-data-filters";
 import { isNetworkAvailable } from "@/lib/networkUtils";
 import { FilterState } from "@/types/nat-rankings";
 import { Gender } from "@/types/records";
@@ -62,10 +63,8 @@ function NationalRankingsScreenContent() {
 
   useEffect(() => {
     const classes = getWeightClasses(genderOr(filters.gender, "Men"), filters.ageGroup);
-    const firstClass = classes[0];
-    if (firstClass !== undefined && !classes.includes(filters.weightClass)) {
-      setFilters((prev) => ({ ...prev, weightClass: firstClass }));
-    }
+    const weightClass = pickOption(filters.weightClass, classes);
+    if (weightClass !== filters.weightClass) setFilters((prev) => ({ ...prev, weightClass }));
   }, [filters.gender, filters.ageGroup, filters.weightClass, setFilters]);
 
   const resourceParams = useMemo<[string] | null>(
@@ -109,14 +108,7 @@ function NationalRankingsScreenContent() {
     const weightClassOptions = getWeightClassOptions(gender, ageGroup);
 
     return [
-      {
-        id: "gender",
-        title: "Gender",
-        options: [
-          { value: "Men", label: "Men" },
-          { value: "Women", label: "Women" },
-        ],
-      },
+      GENDER_SECTION,
       {
         id: "ageGroup",
         title: "Age Group",

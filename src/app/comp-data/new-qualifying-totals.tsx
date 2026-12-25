@@ -4,7 +4,7 @@ import { FilterBar } from "@/components/ui/FilterBar";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
-import { FilterSection, GenericFilterModal } from "@/components/ui/filters";
+import { GenericFilterModal } from "@/components/ui/filters";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useFilterState } from "@/hooks/useFilterState";
 import { useRouteFilterKey } from "@/hooks/useRouteFilterKey";
@@ -18,11 +18,13 @@ import {
 } from "@/lib/database/fetch-qualifying-totals";
 import {
   defaultQualifyingEvent,
+  pickOption,
+  qualifyingAgeGroups,
+  qualifyingTotalsFilterSections,
   selectQualifyingTotals,
-  sortQualifyingEvents,
 } from "@/lib/comp-data-filters";
 import { filterSummary } from "@/lib/filter-summary";
-import { formatAgeGroupLabel, sortAgeGroups } from "@/lib/sortAgeGroups";
+import { formatAgeGroupLabel } from "@/lib/sortAgeGroups";
 import { QualifyingTotalsFilters } from "@/types/qual_totals";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo } from "react";
@@ -89,9 +91,6 @@ function QualifyingTotalsScreenContent() {
   });
   const isInitialLoading = filters.event ? areTotalsLoading : areCategoriesLoading;
   const fetchError = filters.event ? totalsError : categoriesError;
-  const ageGroupsOf = (event: string) =>
-    sortAgeGroups(categories.ageGroupsByEvent[event] ?? []);
-
   const getFilterDisplayText = () =>
     filterSummary(
       [filters.event, filters.gender, formatAgeGroupLabel(filters.ageGroup)],
@@ -103,71 +102,19 @@ function QualifyingTotalsScreenContent() {
     [totalsData, filters],
   );
 
-  const eventOptions = useMemo(() => sortQualifyingEvents(categories.events), [categories]);
-
   useEffect(() => {
-    if (eventOptions.length === 0) {
-      return;
-    }
+    if (categories.events.length === 0) return;
 
-    const nextEvent = eventOptions.includes(filters.event)
-      ? filters.event
-      : defaultQualifyingEvent(eventOptions);
-    const nextAgeGroups = nextEvent
-      ? sortAgeGroups(categories.ageGroupsByEvent[nextEvent] ?? [])
-      : [];
-    const nextAgeGroup = nextAgeGroups.includes(filters.ageGroup)
-      ? filters.ageGroup
-      : (nextAgeGroups[0] ?? "");
+    const event = pickOption(
+      filters.event,
+      categories.events,
+      defaultQualifyingEvent(categories.events),
+    );
+    const ageGroup = pickOption(filters.ageGroup, qualifyingAgeGroups(categories, event));
+    if (event === filters.event && ageGroup === filters.ageGroup) return;
 
-    if (nextEvent === filters.event && nextAgeGroup === filters.ageGroup) {
-      return;
-    }
-
-    setFilters((prev) => ({
-      ...prev,
-      event: nextEvent,
-      ageGroup: nextAgeGroup,
-    }));
-  }, [
-    eventOptions,
-    filters.ageGroup,
-    filters.event,
-    setFilters,
-    categories,
-  ]);
-
-  const buildFilterSections = (
-    modalTempFilters: Record<string, string>,
-  ): FilterSection[] => {
-    const selectedEvent = modalTempFilters.event || filters.event;
-    const modalAgeGroupOptions = selectedEvent ? ageGroupsOf(selectedEvent) : [];
-
-    return [
-      {
-        id: "event",
-        title: "Event",
-        options: eventOptions.map((event) => ({ value: event, label: event })),
-      },
-      {
-        id: "gender",
-        title: "Gender",
-        options: [
-          { value: "Men", label: "Men" },
-          { value: "Women", label: "Women" },
-        ],
-      },
-      {
-        id: "ageGroup",
-        title: "Age Group",
-        options: modalAgeGroupOptions.map((age) => ({
-          value: age,
-          label: formatAgeGroupLabel(age),
-        })),
-        dependsOn: ["event"],
-      },
-    ];
-  };
+    setFilters((prev) => ({ ...prev, event, ageGroup }));
+  }, [filters.ageGroup, filters.event, setFilters, categories]);
 
   return (
     <ThemedView
@@ -218,7 +165,9 @@ function QualifyingTotalsScreenContent() {
 
       <GenericFilterModal
         {...filterModalProps}
-        sections={buildFilterSections}
+        sections={(modalTempFilters) =>
+          qualifyingTotalsFilterSections(categories, modalTempFilters.event || filters.event)
+        }
         resultCount={(modalTempFilters) =>
           modalTempFilters.event === filters.event
             ? selectQualifyingTotals(totalsData, modalTempFilters).length

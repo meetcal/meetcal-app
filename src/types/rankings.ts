@@ -1,6 +1,6 @@
 export interface RankingsFilters {
   [key: string]: string;
   meet: string;
-  age_category: string;
+  ageCategory: string;
   gender: string;
 }

@@ -6,6 +6,12 @@ import { GenericFilterModal } from "@/components/ui/filters";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import {
+  intlRankingsFilterSections,
+  qualifyingTotalsFilterSections,
+  STANDARDS_FILTER_SECTIONS,
+} from "@/lib/comp-data-filters";
+import {
+  categoriesFromTotals,
   EMPTY_QUALIFYING_TOTALS,
   qualifyingTotalsResource,
 } from "@/lib/database/fetch-qualifying-totals";
@@ -18,9 +24,7 @@ import { EMPTY_STANDARDS } from "@/types/standards";
 import {
   applyWidgetFilters,
   buildDataWidgetPayloads,
-  buildIntlRankingsFilterSections,
   buildIntlRankingsWidgetPayload,
-  buildQualifyingTotalsFilterSections,
   buildQualifyingTotalsWidgetPayload,
   buildStandardsWidgetPayload,
   DataWidgetPayloads,
@@ -31,7 +35,6 @@ import {
   normalizeWidgetSettings,
   readWidgetFilters,
   saveWidgetSettings,
-  STANDARDS_FILTER_SECTIONS,
   syncDataWidgets,
   WidgetKind,
   WidgetSettings,
@@ -334,8 +337,8 @@ function WidgetSettingsContent() {
           handleApply("qualifyingTotals", defaultWidgetSettings.qualifyingTotals)
         }
         sections={(tempFilters) =>
-          buildQualifyingTotalsFilterSections(
-            totalsData,
+          qualifyingTotalsFilterSections(
+            categoriesFromTotals(totalsData),
             tempFilters.event || settings.qualifyingTotals.event,
           )
         }
@@ -375,7 +378,7 @@ function WidgetSettingsContent() {
           handleApply("intlRankings", defaultWidgetSettings.intlRankings)
         }
         sections={(tempFilters) =>
-          buildIntlRankingsFilterSections(
+          intlRankingsFilterSections(
             intlRankings,
             tempFilters.meet || settings.intlRankings.meet,
           )

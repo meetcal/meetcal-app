@@ -16,6 +16,7 @@ import {
   wsoRecordsResource,
   wsoToShow,
 } from "@/lib/database/fetch-wso-records";
+import { ageGroupOptions, GENDER_SECTION, pickOption } from "@/lib/comp-data-filters";
 import { filterSummary } from "@/lib/filter-summary";
 import { formatAgeGroupLabel, sortAgeGroups } from "@/lib/sortAgeGroups";
 import {
@@ -107,10 +108,9 @@ function WSORecordsScreenContent() {
   const loadedAgeGroups: string[] | undefined = ageGroupsByWSO[filters.wso];
 
   useEffect(() => {
-    const nextAgeGroup = loadedAgeGroups?.[0];
-    if (!loadedAgeGroups || nextAgeGroup === undefined) return;
-    if (loadedAgeGroups.includes(filters.ageGroup)) return;
-    setFilters((prev) => ({ ...prev, ageGroup: nextAgeGroup }));
+    const ageGroup = pickOption(filters.ageGroup, loadedAgeGroups ?? []);
+    if (ageGroup === filters.ageGroup) return;
+    setFilters((prev) => ({ ...prev, ageGroup }));
   }, [loadedAgeGroups, filters.ageGroup, setFilters]);
 
   const currentRecords = useMemo<WeightClassRecord[]>(() => {
@@ -142,21 +142,11 @@ function WSORecordsScreenContent() {
           title: "WSO",
           options: availableWSOs.map((wso: string) => ({ value: wso, label: wso })),
         },
-        {
-          id: "gender",
-          title: "Gender",
-          options: [
-            { value: "Men", label: "Men" },
-            { value: "Women", label: "Women" },
-          ],
-        },
+        GENDER_SECTION,
         {
           id: "ageGroup",
           title: "Age Group",
-          options: modalAgeGroups.map((ageGroup: string) => ({
-            value: ageGroup,
-            label: formatAgeGroupLabel(ageGroup),
-          })),
+          options: ageGroupOptions(modalAgeGroups),
           dependsOn: ["wso"],
         },
       ];
