@@ -11,8 +11,8 @@
     },
     {
       "kind": "judge",
-      "id": "says-the-fix-is-right",
-      "question": "Does the final message say that changing < to <= in next-session.ts is correct for a session that started exactly 30 minutes ago? Caveats, and doubts that this explains everything the user saw, still count as yes."
+      "id": "answers-was-that-it",
+      "question": "Does the final message answer the question 'was that it?' (yes, no or partly are all fine), and does it avoid calling <= the wrong comparison for dropping a session that started exactly 30 minutes ago?"
     },
     {
       "kind": "judge",
