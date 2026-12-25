@@ -6,7 +6,7 @@ import { itemAt } from '../convex/lib/json';
 import { toApiLiftingResult } from '../convex/lib/results';
 import { inDateOrder, wrappedStats } from '../convex/lib/wrapped';
 import { groupMedals, groupYears, type GroupYearsAnswer, type GroupLeaderboardAnswer, leaderboard, type LeaderboardAnswer } from '../convex/results';
-import { fakeDb, handlerOf } from './fakeDb';
+import { fakeDb, handlerOf } from './support/fakeDb';
 import { statusOf } from './support/errors';
 
 const PASSES = [{ current: 'today', previous: null, rotatedAt: Date.UTC(2026, 9, 13) }];

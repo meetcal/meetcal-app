@@ -94,6 +94,11 @@ describe('results titles of a meet (#362)', () => {
       ]);
     });
 
+    it("keeping a meet over New Year on its results' year, with its own dates and registrations", async () => {
+      const store = spring({ lifting_results: [held('Ada', '2026-01-01')], meets: [{ name: EVERY_YEAR, startDate: '2025-12-30', endDate: '2026-01-01', status: 'completed' }] });
+      expect(await byYear(store, [EVERY_YEAR])).toMatchObject([{ year: '2026', lifters: 1, registrations: 2, start_date: '2025-12-30', end_date: '2026-01-01' }]);
+    });
+
     it('with the registrations on the newest year when the meet has no start date', async () => {
       expect((await byYear(spring(), [EVERY_YEAR])).map((row) => [row.year, row.registrations])).toEqual([
         ['2023', 0],

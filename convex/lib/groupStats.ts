@@ -1,6 +1,8 @@
+import { yearOf } from './dates';
+import { groupBy } from './groupBy';
 import { itemAt } from './json';
 import { beats, type Candidate, qpointsOf, rankBests, type RankedFields, sinclairOf } from './leaderboard';
-import { countedRowKey, type LifterKey } from './lifterKeys';
+import { countedRowKey } from './lifterKeys';
 import { foldedWords } from './meetNameMatch';
 import { normalizeName } from './names';
 import type { EditionMedals } from './placings';
@@ -47,27 +49,16 @@ export class GroupMembers {
   }
 }
 
-function byLifter<Item>(items: readonly Item[], rowOf: (item: Item) => RankedFields): Map<LifterKey, Item[]> {
-  const lifters = new Map<LifterKey, Item[]>();
-  for (const item of items) {
-    const key = countedRowKey(rowOf(item));
-    const own = lifters.get(key);
-    if (own) own.push(item);
-    else lifters.set(key, [item]);
-  }
-  return lifters;
-}
+const lifterOf = ({ row }: GroupResult) => countedRowKey(row);
 
 const liftOf = (row: RankedFields) => `${row.date} ${numbersLifted(row)}`;
 
 export function withTotalPrs(history: readonly RankedFields[]): GroupResult[] {
-  return [...byLifter(history, (row) => row).values()].flatMap((rows) => {
+  return [...groupBy(history, countedRowKey).values()].flatMap((rows) => {
     const prs = new Set(prMarks(rows).set.total.map((index) => liftOf(itemAt(rows, index))));
     return rows.map((row) => ({ row, totalPr: prs.has(liftOf(row)) }));
   });
 }
-
-const yearOf = (date: string) => date.slice(0, 4);
 
 export type GroupMeet = { titles: string[]; years: string[] };
 
@@ -114,7 +105,7 @@ export type GroupYear = {
 };
 
 function liftsInDateOrder(results: readonly GroupResult[]): { lifters: number; lifts: RankedFields[] } {
-  const lifters = [...byLifter(results, ({ row }) => row)]
+  const lifters = [...groupBy(results, lifterOf)]
     .sort(([a], [b]) => compareBytes(a, b))
     .map(([, own]) => countedLifts(inDateOrder(own.map(({ row }) => row))))
     .filter((lifts) => lifts.length > 0);
@@ -123,14 +114,7 @@ function liftsInDateOrder(results: readonly GroupResult[]): { lifters: number; l
 
 export function groupYears(results: readonly GroupResult[], medals: ReadonlyMap<string, Medals> | null): GroupYear[] {
   const prs = new Set(results.filter(({ totalPr }) => totalPr).map(({ row }) => row));
-  const byYear = new Map<string, GroupResult[]>();
-  for (const result of results) {
-    const year = yearOf(result.row.date);
-    const own = byYear.get(year);
-    if (own) own.push(result);
-    else byYear.set(year, [result]);
-  }
-  return [...byYear]
+  return [...groupBy(results, ({ row }) => yearOf(row.date))]
     .sort(([a], [b]) => compareBytes(a, b))
     .flatMap(([year, rows]) => {
       const { lifters, lifts } = liftsInDateOrder(rows);
@@ -180,7 +164,7 @@ function bestTotal(counted: readonly RankedFields[]): Candidate | null {
 
 export function topLifters(results: readonly GroupResult[]): GroupLifter[] {
   const counted = results.map(({ row }) => row).filter(isCounted);
-  const own = byLifter(counted, (row) => row);
+  const own = groupBy(counted, countedRowKey);
   const bests = [...own.values()].map(bestTotal).filter((best) => best !== null);
   return rankBests(bests, TOP_GROUP_LIFTERS).map(({ row }) => {
     const rows = own.get(countedRowKey(row)) ?? [];

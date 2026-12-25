@@ -1,3 +1,4 @@
+import { yearOf } from './dates';
 import { countedRowKey, type CountedRow } from './lifterKeys';
 import { compareBytes } from './sort';
 
@@ -38,17 +39,20 @@ export function attendanceOf({ meet, titles, results, registrations, scheduled }
   };
 }
 
-const yearOf = (date: string) => date.slice(0, 4);
-
 const yearNamedIn = (meet: string): string | null =>
   meet.split(/[^0-9]+/).find((digits) => digits.length === 4 && digits >= '1950' && digits <= '2100') ?? null;
 
-const scheduledYear = (startDate: string | undefined): string | null => /^[0-9]{4}(?=-)/.exec(startDate ?? '')?.[0] ?? null;
+const calendarYear = (date: string): string | null => /^[0-9]{4}(?=-)/.exec(date)?.[0] ?? null;
+
+function enteredYear(scheduled: AttendanceFacts['scheduled'], held: readonly string[]): string | null {
+  const [start = null, end = null] = scheduled === null ? [] : [calendarYear(scheduled.startDate), calendarYear(scheduled.endDate)];
+  return held.find((year) => year === start) ?? held.find((year) => year === end) ?? start ?? held.at(-1) ?? null;
+}
 
 export function attendanceByYear(facts: AttendanceFacts): YearAttendance[] {
   const { meet, results, registrations, scheduled } = facts;
   const years = [...new Set(results.map((row) => yearOf(row.date)))].sort(compareBytes);
-  const entered = scheduledYear(scheduled?.startDate) ?? years.at(-1) ?? null;
+  const entered = enteredYear(scheduled, years);
   const held = years.map((year) => ({
     year,
     ...attendanceOf({

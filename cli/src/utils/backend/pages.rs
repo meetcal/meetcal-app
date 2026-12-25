@@ -274,15 +274,3 @@ mod tests {
         );
     }
 }
-
-#[cfg(test)]
-mod properties {
-    use super::*;
-    use crate::fuzz_config::fuzz_config;
-    use proptest::prelude::*;
-    use serde_json::json;
-
-    proptest! {
-        #![proptest_config(fuzz_config())]
-    }
-}

@@ -1,6 +1,5 @@
 import { api, internal } from '../_generated/api';
 import type { ActionCtx } from '../_generated/server';
-import type { GroupPage } from '../groupResults';
 import { chunks, mapLimited } from './concurrency';
 import { type Group, groupLabel } from './group';
 import { GroupMembers, type GroupResult, meetsOf, type Registration } from './groupStats';
@@ -17,6 +16,8 @@ export const GROUP_MEDAL_MEMBERS = 2000;
 export const GROUP_READ_CONCURRENCY = 8;
 
 export const ALL_TIME = { from: '', to: '\uffff' } as const;
+
+export type GroupPage = { json: string; isDone: boolean; continueCursor: string };
 
 type Reader = Pick<ActionCtx, 'runQuery'>;
 

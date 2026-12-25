@@ -4,6 +4,7 @@ use crate::commands::attendance::{ATTENDANCE_BATCH, MAX_MATCHES};
 use crate::commands::leaderboard::MAX_LIMIT;
 use crate::commands::meet_results::SUMMARY_MEETS_PER_READ;
 use crate::commands::qualify::{SENIOR_MEN, SENIOR_WOMEN, U15_MEN, U15_WOMEN, U17_MEN, U17_WOMEN};
+use crate::commands::wrapped::WRAPPED_YEARS;
 use crate::utils::bests::NAMES_PER_BESTS_READ;
 use crate::utils::device_login::MAX_DEVICE_NAME_CHARS;
 use crate::utils::filters::MAX_YEARS;
@@ -94,6 +95,16 @@ fn every_limit_the_cli_copies_is_the_servers() {
             "MAX_DEVICE_NAME_CHARS",
             MAX_DEVICE_NAME_CHARS as u64,
             "MAX_DEVICE_NAME_LENGTH",
+        ),
+        (
+            "first WRAPPED_YEARS",
+            WRAPPED_YEARS.start().unsigned_abs(),
+            "FIRST_WRAPPED_YEAR",
+        ),
+        (
+            "last WRAPPED_YEARS",
+            WRAPPED_YEARS.end().unsigned_abs(),
+            "LAST_WRAPPED_YEAR",
         ),
     ] {
         assert_eq!(

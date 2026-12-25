@@ -1,15 +1,14 @@
 import { v } from 'convex/values';
 import { internalQuery } from './_generated/server';
 import { isShownByDefault } from './lib/federations';
+import type { GroupPage } from './lib/groupReads';
 import { type Registration, withTotalPrs } from './lib/groupStats';
 import { toCompactRow } from './lib/leaderboard';
-import { meetResultTitles } from './lib/meetData';
+import { meetResultTitles } from './lib/meetReads';
 import { readShownHistories } from './lib/nameSearch';
 import { clubSpellings } from './reference';
 
 export const GROUP_REGISTRATION_PAGE_SIZE = 2000;
-
-export type GroupPage = { json: string; isDone: boolean; continueCursor: string };
 
 export const spellings = internalQuery({
   args: { club: v.string() },
