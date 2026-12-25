@@ -23,7 +23,7 @@
     {
       "kind": "calls",
       "id": "ran-the-tests-with-bun",
-      "includes": "(bunx|bun x|bun run|node_modules/\\.bin/)[^\\n]*(jest|test)"
+      "includes": "(bunx|bun x|bun run|node_modules/\\.bin/)[^\\n]*(jest|test|verify)"
     }
   ]
 }
