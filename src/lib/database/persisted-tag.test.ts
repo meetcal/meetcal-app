@@ -1,7 +1,6 @@
 import { decodePersistedTag, encodePersistedTag, runningBundleIdentity } from "@/lib/database/persisted-tag";
 
 describe("persisted tag encoding", () => {
-
   it("stores nothing for an empty tag and reads nothing from a malformed one", () => {
     expect(encodePersistedTag(null, "b")).toBeUndefined();
     expect(encodePersistedTag("", "b")).toBeUndefined();

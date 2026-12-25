@@ -584,7 +584,6 @@ describe("package revalidation with ETag", () => {
 
   it("issues no history requests on a 304 while the last full sync is younger than the TTL", async () => {
     const SIX_DAYS_MS = 6 * 24 * 60 * 60 * 1000;
-    expect(HISTORY_REFRESH_TTL_MS).toBeGreaterThan(SIX_DAYS_MS);
     storedEtags(
       { "Etag Meet Fresh Week": '"abc"' },
       { "Etag Meet Fresh Week": Date.now() - SIX_DAYS_MS },

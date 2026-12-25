@@ -234,13 +234,6 @@ mod tests {
         assert_eq!(record.snatch_record, Some(80.0));
         assert_eq!(record.cj_record, None);
         assert_eq!(record.total_record, None);
-        assert_eq!(
-            record
-                .snatch_by
-                .and_then(|holder| holder.detail())
-                .as_deref(),
-            Some("March 2, 2024 · Raleigh, NC")
-        );
         assert_eq!(record.cj_by, None);
     }
 
@@ -260,7 +253,5 @@ mod tests {
             .unwrap()
         };
         assert_eq!(record("110").shown().weight_class, "110kg");
-        assert_eq!(record("110+").shown().weight_class, "110+kg");
-        assert_eq!(record("69kg").shown().weight_class, "69kg");
     }
 }

@@ -37,7 +37,6 @@ describe("loadReviewPromptState", () => {
 });
 
 describe("requestStoreReview", () => {
-
   it("never rejects", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     jest.mocked(StoreReview.requestReview).mockRejectedValueOnce(new Error("no"));

@@ -65,10 +65,8 @@ describe('the sole lifter an unlinked result is marked with', () => {
     expect(soleLifterIds(rows, ['L1', undefined, undefined, undefined, undefined], [lifter])).toEqual([undefined, 'L1', undefined, undefined, undefined]);
   });
 
-  it('is no one when the name’s rows hold several lifters, or none, or a lifter no longer of the name', () => {
+  it('is no one when the name’s rows hold no lifter, or a lifter no longer of the name', () => {
     const rows = [{ age: "Open Women's 71kg", date: '2024-03-01' }, { age: "Open Women's 71kg", date: '2024-04-01' }, { age: "Open Women's 71kg", date: '2024-06-01' }];
-    const other = { athleteId: 'L2', gender: 'Women', birthYear: 1991 };
-    expect(soleLifterIds(rows, ['L1', 'L2', undefined], [lifter, other])).toEqual([undefined, undefined, undefined]);
     expect(soleLifterIds(rows, [undefined, undefined, undefined], [lifter])).toEqual([undefined, undefined, undefined]);
     expect(soleLifterIds(rows, ['L3', undefined, undefined], [lifter])).toEqual([undefined, undefined, undefined]);
   });

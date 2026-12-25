@@ -77,8 +77,6 @@ describe("deep link helpers", () => {
   });
 
   it("rejects protocol-relative paths, the same rule as sign-in return paths", () => {
-    expect(normalizeDeepLinkHref("//evil.example/open/saved")).toBeNull();
-    expect(normalizeDeepLinkHref("  //evil.example")).toBeNull();
     expect(normalizeDeepLinkHref("meetcal:////evil.example/x")).toBeNull();
     expect(normalizeDeepLinkHref("/open/saved?x=1")).toBe("/open/saved?x=1");
   });

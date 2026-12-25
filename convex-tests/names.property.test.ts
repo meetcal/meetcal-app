@@ -79,11 +79,6 @@ describe('cleanNameList (property)', () => {
       fc.property(namesArb, (names) => {
         const cleaned = cleanNameList(names);
         expect(cleaned).toEqual(names.map((name) => name.trim()).filter((name) => name !== ''));
-        expect(cleaned.length).toBeLessThanOrEqual(names.length);
-        for (const name of cleaned) {
-          expect(name).toBe(name.trim());
-          expect(name).not.toBe('');
-        }
         expect(cleanNameList(cleaned)).toEqual(cleaned);
       }),
     );

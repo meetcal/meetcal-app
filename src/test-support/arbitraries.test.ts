@@ -3,7 +3,6 @@ import * as fc from 'fast-check';
 import { corruptedArb } from '@/test-support/arbitraries';
 
 describe('shared arbitraries', () => {
-
   it('corrupts a copy, never the original', () => {
     const valid = { meet: 'Nationals', sessions: [{ id: 1, platform: 'Red' }] };
     const snapshot = structuredClone(valid);

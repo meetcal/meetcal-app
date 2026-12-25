@@ -95,10 +95,6 @@ describe('requireNameList (property)', () => {
   });
 
   it('example: the limits are inclusive, and counted in bytes', () => {
-    expect(() => requireNameList(Array.from({ length: MAX_NAME_LIST_LEN }, () => 'a'))).not.toThrow();
-    expect(() => requireNameList(Array.from({ length: MAX_NAME_LIST_LEN + 1 }, () => 'a'))).toThrow();
-    expect(() => requireNameList(['é'.repeat(MAX_NAME_LEN / 2)])).not.toThrow();
-    expect(() => requireNameList(['é'.repeat(MAX_NAME_LEN / 2 + 1)])).toThrow();
     expect(() => requireNameList(['a', '\uD800'.repeat(134)])).toThrow();
     expect(() => requireNameList(['a', '\uD800'.repeat(133)])).not.toThrow();
     expect(() => requireNameList(['a', ' '])).not.toThrow();

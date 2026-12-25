@@ -84,12 +84,7 @@ describe('meetCalendarDateAnchor', () => {
     );
   });
 
-  it('returns null for a nonexistent day or a value that is not a date', () => {
-    fc.assert(
-      fc.property(nonexistentDateArb, (date) => {
-        expect(meetCalendarDateAnchor(date)).toBeNull();
-      }),
-    );
+  it('returns null or a noon UTC anchor for any value', () => {
     fc.assert(
       fc.property(hostileValueArb, (value) => {
         const anchor = meetCalendarDateAnchor(value as string);

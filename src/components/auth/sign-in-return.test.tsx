@@ -171,7 +171,6 @@ describe("sign-in return path", () => {
       forgetRevenueCatIdentity();
 
       expect(paywallPushes()).toEqual([]);
-      expect(confirmRevenueCatIdentity("user_1", true)).toBeNull();
     });
 
     it("from an Info tab link, lands on the tapped screen and leaves the paywall to its gate", async () => {

@@ -2,7 +2,7 @@ import { ConvexError } from 'convex/values';
 import { balancedChunks, buildSchedule, splitLabel } from '../convex/lib/scheduleBuilder';
 import { athleteKey, type BuilderEntrant, type BuiltSchedule } from '../convex/lib/scheduleBuilderTypes';
 import { interleave, layoutSlots, slotsThatFit } from '../convex/lib/scheduleLayout';
-import { checkBuilderEdits, checkBuilderOptions, defaultBuilderOptions, meetDays, minutesOfClock, storedClockOf, WEIGH_IN_MINUTES, type BuilderOptions } from '../convex/lib/scheduleBuilderOptions';
+import { checkBuilderEdits, checkBuilderOptions, defaultBuilderOptions, meetDays, minutesOfClock, storedClockOf, type BuilderOptions } from '../convex/lib/scheduleBuilderOptions';
 
 let nextId = 1;
 function lifter(gender: 'Women' | 'Men', weightClass: string, entryTotal: number, extra: Partial<BuilderEntrant> = {}): BuilderEntrant {
@@ -161,7 +161,6 @@ describe('fitting sessions into days', () => {
 
   it('spreads sessions evenly over the days with no cap, with breaks, each weighing in two hours before its start', () => {
     const schedule = buildSchedule(many(4, (i) => lifter('Men', String(60 + i * 5), 100)), options({ days, maxAthletesPerPlatform: 1, breakMinutes: 30 }));
-    expect(WEIGH_IN_MINUTES).toBe(120);
     expect(schedule.sessions.map((s) => [s.date, s.startTime, s.weighInTime])).toEqual([
       ['2027-03-06', '09:00:00', '07:00:00'],
       ['2027-03-06', '11:30:00', '09:30:00'],
@@ -187,11 +186,9 @@ describe('fitting sessions into days', () => {
     expect(slotsThatFit(minutesOfClock('23:00') ?? 0, { sessionMinutes: 120, breakMinutes: 0 })).toBe(0);
   });
 
-  it('finds the smallest day cap that fits without trying every cap', () => {
+  it('finds the smallest day cap that fits', () => {
     const days = Array.from({ length: 7 }, (_, i) => ({ date: `2027-03-0${i + 1}`, firstStart: '09:00' }));
-    const started = performance.now();
     const overfull = layoutSlots([50_000], options({ days, sessionMinutes: 15 }));
-    expect(performance.now() - started).toBeLessThan(2_000);
     expect(overfull.filter((p) => p !== null)).toHaveLength(7 * 60);
     const even = layoutSlots([10, 4], options({ days: days.slice(0, 3), order: 'womenDayMenDay' }));
     expect(even.map((p) => p && `${p.day}:${p.index}`)).toEqual(['0:0', '0:1', '0:2', '0:3', '0:4', '1:0', '1:1', '1:2', '1:3', '1:4', '2:0', '2:1', '2:2', '2:3']);

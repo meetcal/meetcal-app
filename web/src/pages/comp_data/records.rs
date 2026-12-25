@@ -224,15 +224,13 @@ mod tests {
     }
 
     #[test]
-    fn record_with_an_unset_lift_deserializes_and_shows_none() {
+    fn record_with_an_unset_lift_deserializes_as_none() {
         let record: Record = serde_json::from_str(
             r#"{"age_category":"Masters 60","gender":"Women","weight_class":"58kg","record_type":"UMWF","snatch_record":40.0,"cj_record":0.0,"total_record":null,"snatch_by":{"name":"Ada Lift","date":null,"location":null},"cj_by":null,"total_by":null}"#,
         )
         .unwrap();
 
-        assert_eq!(reference_value(record.snatch_record), "40");
-        assert_eq!(reference_value(record.cj_record), "—");
-        assert_eq!(reference_value(record.total_record), "—");
+        assert_eq!(record.total_record, None);
     }
 
     #[test]

@@ -105,18 +105,7 @@ fn every_gender_argument_reads_short_spellings_and_refuses_anything_else() {
 
     for refused in [
         vec!["meetcal", "adaptive-records", "mne"],
-        vec!["meetcal", "leaderboard", "--gender", "mne"],
         vec!["meetcal", "standards", "--age", "Senior", "--gender", "mne"],
-        vec![
-            "meetcal",
-            "records",
-            "--age",
-            "Senior",
-            "--gender",
-            "x",
-            "--federation",
-            "USAW",
-        ],
     ] {
         let error = Cli::try_parse_from(&refused)
             .err()

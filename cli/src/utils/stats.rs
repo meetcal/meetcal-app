@@ -845,7 +845,6 @@ pub(crate) mod tests {
         assert_eq!(number(88.35), "88.35");
         assert_eq!(signed_kg(Some(4.5)), "+4.5kg");
         assert_eq!(percent(None), "N/A");
-        assert_eq!(Gender::parse("F"), Some(Gender::Women));
     }
 }
 

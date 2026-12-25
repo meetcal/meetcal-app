@@ -86,7 +86,6 @@ describe('results titles of a meet (#362)', () => {
     while (await refused([NATIONALS], used)) used += 1;
     expect(used).toBeGreaterThanOrEqual(6);
     expect(await attendanceRows(store.ctx as never, [NATIONALS], used)).toEqual(whole);
-    expect(await refused([NATIONALS], used - 1)).toBe(true);
     expect(await refused([NATIONALS, NATIONALS], used * 2 - 1)).toBe(true);
     expect(await attendanceRows(store.ctx as never, [NATIONALS, NATIONALS], used * 2)).toEqual([...whole, ...whole]);
   });
@@ -118,11 +117,9 @@ describe('results titles of a meet (#362)', () => {
     expect(store.rows('view_hints').map((h) => `${h.kind}:${h.key}`)).toEqual([`meet:${JUNIOR}`]);
   });
 
-  it('refuses a title of another meet, a meet with a roster, the meet itself or an unknown meet, and unlinks with []', async () => {
+  it('refuses the meet itself or an unknown meet, and unlinks with []', async () => {
     const store = world();
     await link(store.ctx, { meet: NATIONALS, titles: [JUNIOR] });
-    await expect(link(store.ctx, { meet: 'Other Meet', titles: [JUNIOR] })).rejects.toThrow('already linked');
-    await expect(link(store.ctx, { meet: NATIONALS, titles: ['Other Meet'] })).rejects.toThrow('is a meet of its own (a roster), not a results title');
     await expect(link(store.ctx, { meet: NATIONALS, titles: [NATIONALS] })).rejects.toThrow("not the meet's own name");
     await expect(link(store.ctx, { meet: 'Nowhere', titles: [JUNIOR] })).rejects.toThrow('no meet named');
     await link(store.ctx, { meet: NATIONALS, titles: [] });

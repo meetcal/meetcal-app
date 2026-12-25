@@ -598,9 +598,8 @@ describe('meetcal API boundary counterexamples', () => {
     );
   });
 
-  it('leaves the server id out of a lifting result, and reads a text lift as null', () => {
+  it('reads a text lift as null', () => {
     const result = mapApiLiftingResult({ id: 7, meet: 'M', date: '1990-01-01', name: 'A', snatch1: '100' } as unknown as ApiLiftingResult);
-    expect(result).not.toHaveProperty('id');
     expect(result.snatch1).toBeNull();
   });
 

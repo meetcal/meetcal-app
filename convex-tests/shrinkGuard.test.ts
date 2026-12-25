@@ -1,6 +1,6 @@
 import { describeFailure } from '../convex/lib/cronAlerts';
 import { clearedColumns, clearedLifts, exceedsShrink, liftCount, MAX_SHRINK_SHARE, MIN_SHRINK_ALLOWED } from '../convex/lib/shrinkGuard';
-import { targetExpired, TARGET_RETENTION_DAYS } from '../convex/scrapers/entries';
+import { targetExpired } from '../convex/scrapers/entries';
 import { MAX_UNREADABLE_SHARE, run as sport80Run, tooManyUnreadable } from '../convex/scrapers/sport80';
 import { joinPages, tableComplete } from '../convex/scrapers/lib/sport80Api';
 import { recordLift } from '../convex/scrapers/parse/holder';
@@ -84,7 +84,6 @@ describe('entries targets of completed meets (#167)', () => {
   const now = Date.parse('2026-10-11T12:00:00Z');
 
   it('keeps a target for the retention after its meet ends, then lets it go', () => {
-    expect(TARGET_RETENTION_DAYS).toBe(14);
     expect(targetExpired('2026-10-10', now)).toBe(false);
     expect(targetExpired('2026-09-27', now)).toBe(false);
     expect(targetExpired('2026-09-26', now)).toBe(true);

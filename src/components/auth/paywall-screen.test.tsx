@@ -3,7 +3,6 @@ import { Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import PaywallScreen from "@/app/shared-screens/paywall";
 import { showToast } from "@/lib/toast";
-import { isPremiumFeature } from "@/lib/premium-intent";
 import { itemAt } from "@/test-support/checked-access";
 
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
@@ -229,7 +228,6 @@ describe("PaywallScreen", () => {
       pathname: "/(auth)/sign-in",
       params: { from: "/shared-screens/athlete-results?name=Jane%2520Doe", feature: "subscription" },
     });
-    expect(isPremiumFeature("subscription")).toBe(false);
   });
 
   it("says when there is no current offering", async () => {

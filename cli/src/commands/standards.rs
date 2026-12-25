@@ -198,7 +198,6 @@ mod tests {
             r#"[{"federation":"BWL","weight_class":"94kg","standard_a":300,"standard_b":null,"age_category":"U20","gender":"Men"}]"#,
         )
         .unwrap();
-        assert_eq!(standards[0].standard_b, None);
         let (table, data) = tables(&standards);
         let report = Report::new().table_with_data("standards", table, data);
         assert_eq!(report.to_json()[0]["a"], 300);

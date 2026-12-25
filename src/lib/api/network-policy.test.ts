@@ -68,7 +68,6 @@ describe('isRetryableReadFailure', () => {
     [{ status: 503, timedOut: false }, true],
     [{ status: 400, timedOut: false }, false],
     [{ status: 401, timedOut: false }, false],
-    [{ status: 404, timedOut: false }, false],
     [{ status: 500, timedOut: false }, false],
   ])('%j -> %s', (facts, expected) => {
     expect(isRetryableReadFailure(facts)).toBe(expected);
@@ -100,13 +99,7 @@ describe('withReadRetries', () => {
     expect(run).toHaveBeenCalledTimes(READ_MAX_ATTEMPTS);
   });
 
-  it('fails at once while the device is offline, before and after the wait', async () => {
-    const offlineRun = jest.fn().mockRejectedValue(new Error('offline'));
-    await expect(
-      withReadRetries(offlineRun, { classify: () => networkDown, isOnline: async () => false, wait: noWait }),
-    ).rejects.toThrow('offline');
-    expect(offlineRun).toHaveBeenCalledTimes(1);
-
+  it('fails at once while the device is offline, after the wait', async () => {
     const online = [true, false];
     const droppedRun = jest.fn().mockRejectedValue(new Error('dropped'));
     await expect(

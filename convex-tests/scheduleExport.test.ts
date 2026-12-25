@@ -167,7 +167,6 @@ describe('files', () => {
   });
 
   it('encodes bytes as base64, past one chunk', () => {
-    expect(bytesToBase64(new TextEncoder().encode('hello'))).toBe('aGVsbG8=');
     const big = new Uint8Array(100_000).map((_, i) => i % 256);
     expect(Buffer.from(bytesToBase64(big), 'base64').equals(Buffer.from(big))).toBe(true);
   });

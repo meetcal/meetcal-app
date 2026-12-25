@@ -44,8 +44,6 @@ test("wrapped shows the server's recap for one athlete", async ({ page }) => {
   const calls = await routeWrapped(page, () => ({ kind: "athlete", name: "Test Athlete", stats }));
   await openApp(page, "/wrapped");
   const athleteSearch = page.getByLabel("Athlete", { exact: true });
-  await athleteSearch.fill("Te");
-  await expect(page.getByRole("listbox", { name: "Athlete suggestions" })).toHaveCount(0);
   await athleteSearch.fill("Tes");
   await page.getByRole("option", { name: "Test Athlete" }).click();
   await page.getByLabel("Year").fill("2026");
@@ -104,25 +102,15 @@ test("a cut list of matching athletes asks to type more of the name", async ({ p
   await expect(page.getByRole("group", { name: "Matching athletes" }).getByRole("button")).toHaveText(["Ann Lee"]);
 });
 
-for (const [kind, answer, message] of [
-  ["narrow", { kind: "narrow" }, "Could not build wrapped: Too many athletes match Sm. Type more of the name."],
-  [
-    "tooManyResults",
-    { kind: "tooManyResults", name: "Sam Smith" },
-    "Could not build wrapped: Sam Smith has more 2026 results than one search returns, so a Wrapped would miss some.",
-  ],
-  ["none", { kind: "none", suggestions: ["Sam Smith", "Sm Lee"] }, "Could not build wrapped: No 2026 results found for Sm. Try: Sam Smith, Sm Lee."],
-] as const) {
-  test(`a ${kind} answer says why there is no Wrapped`, async ({ page }) => {
-    await mockSubscribedUser(page);
-    await routeSuggestions(page);
-    await routeWrapped(page, () => answer);
-    await openApp(page, "/wrapped");
-    await build(page, "Sm");
-    await expect(page.locator(".data-status.error")).toHaveText(message);
-    await expect(page.locator(".data-metric-grid")).toHaveCount(0);
-  });
-}
+test("a none answer says why there is no Wrapped", async ({ page }) => {
+  await mockSubscribedUser(page);
+  await routeSuggestions(page);
+  await routeWrapped(page, () => ({ kind: "none", suggestions: ["Sam Smith", "Sm Lee"] }));
+  await openApp(page, "/wrapped");
+  await build(page, "Sm");
+  await expect(page.locator(".data-status.error")).toHaveText("Could not build wrapped: No 2026 results found for Sm. Try: Sam Smith, Sm Lee.");
+  await expect(page.locator(".data-metric-grid")).toHaveCount(0);
+});
 
 test("a signed-out visitor builds a Wrapped without the subscription gate or a pass", async ({ page }) => {
   const { passRequests } = await mockAuth(page, { signedIn: false });

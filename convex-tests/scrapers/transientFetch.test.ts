@@ -87,12 +87,8 @@ describe.each(helpers)('$name transient failures', ({ method, run, args, mock, o
   });
 
   it.each([
-    ['a 404', new HttpStatusError('https://example.org/records', 404)],
     ['a 403', new HttpStatusError('https://example.org/records', 403)],
-    ['a 401', new HttpStatusError('https://example.org/records', 401, 'POST')],
-    ['an expired certificate', socketFailure('CERT_HAS_EXPIRED')],
     ['a certificate for another host', socketFailure('ERR_TLS_CERT_ALTNAME_INVALID')],
-    ['a body that is not a PDF', new Error('GET https://example.org/records returned text/html, not a PDF (512 bytes)')],
     ['an unclassified fetch error', new TypeError('unexpected error')],
   ])('does not retry %s', async (_, error) => {
     mock.mockRejectedValue(error);

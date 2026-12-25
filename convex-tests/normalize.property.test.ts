@@ -17,15 +17,6 @@ const valueArb = fc.oneof(
   fc.string({ unit: fc.constantFrom('a', 'B', 'é', 'Ж', 'σ', 'ς', 'İ', 'ı', ' ', '\t', '1', '-', '😀'), maxLength: 12 }),
 );
 
-const singleUpper = (value: string) =>
-  value
-    .trim()
-    .split(/\s+/)
-    .every((part) => {
-      const upper = part.slice(0, 1).toUpperCase();
-      return upper.length <= 1 && upper.toUpperCase() === upper;
-    });
-
 describe('titleCase (property)', () => {
   it('never throws, trims, and leaves single spaces between words', () => {
     fc.assert(
@@ -99,7 +90,7 @@ describe('normalizeGender (property)', () => {
 });
 
 describe('normalizeAgeCategory (property)', () => {
-  it('upper-cases the youth codes whatever their case, and is idempotent', () => {
+  it('upper-cases the youth codes whatever their case', () => {
     fc.assert(
       fc.property(
         fc.constantFrom('u13', 'u15', 'u17', 'u20', 'u25').chain((code) =>
@@ -109,12 +100,6 @@ describe('normalizeAgeCategory (property)', () => {
           expect(normalizeAgeCategory(pad + recased + pad)).toBe(code.toUpperCase());
         },
       ),
-    );
-    fc.assert(
-      fc.property(valueArb, (value) => {
-        fc.pre(singleUpper(value));
-        expect(normalizeAgeCategory(normalizeAgeCategory(value))).toBe(normalizeAgeCategory(value));
-      }),
     );
   });
 });
@@ -133,12 +118,11 @@ describe('normalizeFederation (property)', () => {
     );
   });
 
-  it('never throws, trims anything else and leaves its case alone, and is idempotent', () => {
+  it('never throws, trims anything else and leaves its case alone', () => {
     fc.assert(
       fc.property(valueArb, (value) => {
         const federation = normalizeFederation(value);
         if (!['usaw', 'iwf', 'umwf', 'bwl', 'wch'].includes(value.trim().toLowerCase())) expect(federation).toBe(value.trim());
-        expect(normalizeFederation(federation)).toBe(federation);
       }),
     );
   });

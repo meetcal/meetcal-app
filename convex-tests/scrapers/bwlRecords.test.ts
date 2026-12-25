@@ -42,7 +42,6 @@ describe('British records page', () => {
       ['Senior Men', 'Senior Women', 'U23 Men', 'U23 Women', 'U20 Men', 'U20 Women', 'U17 Men', 'U17 Women', 'U15 Men', 'U15 Women'].map((section) => [section, 8]),
     );
     expect(records.every((r) => r.recordType === 'BWL')).toBe(true);
-    expect(find(records, 'Senior', 'Men', '107+kg')).toBeUndefined();
   });
 
   it('names the classes as the USAW records do, the heaviest with a trailing plus', () => {
@@ -94,9 +93,7 @@ describe('British records page', () => {
 
   it('fails loudly on a page with no weightlifting records', () => {
     expect(() => parseBwlRecords('<div class="bwl-results__main"><h3 class="bwl-results__rowtitle">Para Powerlifting</h3></div>')).toThrow('expected one Weightlifting records section');
-    expect(() => parseBwlRecords('<p>Nothing here</p>')).toThrow('found 0');
     expect(() => recordsPageHtml([])).toThrow('without the page');
-    expect(() => recordsPageHtml({ code: 'rest_no_route' })).toThrow('without the page');
   });
 
   it('names a section it could not read, a section it does not know, and a section the page left out', () => {

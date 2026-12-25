@@ -123,7 +123,6 @@ describe('branchChangelogVerdict', () => {
 });
 
 describe('releaseChangelogVerdict', () => {
-
   it('fails a version with no section, or with an empty one', () => {
     expect(releaseChangelogVerdict(RELEASED, '4.1.0')).toEqual({ ok: false, problem: expect.stringContaining('no "## 4.1.0" section') });
     expect(releaseChangelogVerdict('## 4.1.0\n\n### Fixed\n\n## 4.0.1\n- a\n', '4.1.0')).toEqual({

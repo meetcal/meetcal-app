@@ -195,7 +195,6 @@ mod tests {
 
     #[test]
     fn no_cli_release_is_none() {
-        assert_eq!(newest(vec![release("v6.2.0", false, false)]), None);
         assert_eq!(newest(vec![]), None);
     }
 

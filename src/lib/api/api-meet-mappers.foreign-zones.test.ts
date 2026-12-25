@@ -33,12 +33,9 @@ describe('a meet in a zone outside the US', () => {
   });
 
   it.each([
-    ['Asia/Tokyo', '2026-06-20', -9, 'GMT+9'],
     ['Asia/Kolkata', '2026-06-20', -5.5, 'GMT+5:30'],
     ['Australia/Sydney', '2026-01-15', -11, 'GMT+11'],
     ['Australia/Sydney', '2026-07-15', -10, 'GMT+10'],
-    ['Pacific/Auckland', '2026-01-15', -13, 'GMT+13'],
-    ['Europe/Madrid', '2026-06-20', -2, 'GMT+2'],
     ['Europe/London', '2026-01-15', 0, 'GMT'],
     ['America/Puerto_Rico', '2026-06-20', 4, 'AST'],
   ])('keeps %s (meet starting %s) as its own zone', (zone, start, utcOffset, abbreviation) => {

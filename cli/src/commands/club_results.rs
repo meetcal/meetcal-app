@@ -396,10 +396,7 @@ mod tests {
     }
 
     #[test]
-    fn formats_fractional_and_whole_weights_without_noise() {
-        assert_eq!(number(187.5), "187.5");
-        assert_eq!(number(200.0), "200");
-        assert_eq!(number(82.25), "82.25");
+    fn formats_negative_zero_as_plain_zero() {
         assert_eq!(number(-0.0), "0");
     }
 

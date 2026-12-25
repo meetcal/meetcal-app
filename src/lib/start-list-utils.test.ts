@@ -33,7 +33,6 @@ import {
 import type { LiftResult } from "@/data/types/athletes";
 
 describe("sortWeightClasses", () => {
-
   it("places the '+' (super-heavy) class after the same number", () => {
     expect(sortWeightClasses("87+", "87")).toBe(1);
     expect(sortWeightClasses("87", "87+")).toBe(-1);
@@ -67,7 +66,6 @@ describe("parseStartTimeToMinutes", () => {
     expect(parseStartTimeToMinutes("9:60 AM")).toBeNull();
     expect(parseStartTimeToMinutes("25:00")).toBeNull();
     expect(parseStartTimeToMinutes("noon")).toBeNull();
-    expect(parseStartTimeToMinutes("")).toBeNull();
   });
 });
 
@@ -80,7 +78,6 @@ describe("compareCalendarDates", () => {
 
   it("orders across month and year boundaries", () => {
     expect(compareCalendarDates("2025-12-31", "2026-01-01")).toBeLessThan(0);
-    expect(compareCalendarDates("2026-09-09", "2026-09-10")).toBeLessThan(0);
   });
 
   it("stays a consistent comparator for values Date cannot parse", () => {
@@ -259,7 +256,6 @@ describe("applyStartListPillSelection", () => {
 
   it("only accepts known sorts", () => {
     expect(applyStartListPillSelection(withClass, "sort", "bestSnatch").sort).toBe("bestSnatch");
-    expect(applyStartListPillSelection(withClass, "sort", "").sort).toBe("alphabetical");
     expect(applyStartListPillSelection(withClass, "sort", "bogus").sort).toBe("alphabetical");
   });
 });

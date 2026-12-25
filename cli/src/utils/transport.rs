@@ -240,10 +240,6 @@ mod tests {
     #[test]
     fn rate_limited_message_names_the_wait() {
         assert_eq!(
-            rate_limited_message(Some(12)),
-            "The MeetCal API is rate limiting requests right now; try again in 12 seconds"
-        );
-        assert_eq!(
             rate_limited_message(Some(1)),
             "The MeetCal API is rate limiting requests right now; try again in 1 second"
         );

@@ -27,7 +27,6 @@ describe("getUpcomingMeetsWindow", () => {
 });
 
 describe("toMeetCalendarDate", () => {
-
   it("rejects anything that isn't a calendar date", () => {
     expect(toMeetCalendarDate("TBD")).toBe("");
     expect(toMeetCalendarDate(undefined)).toBe("");

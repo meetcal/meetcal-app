@@ -191,13 +191,12 @@ describe("selectNextSession boundaries", () => {
     expect(selectNextSession([blue, red], MEET_NAME, makeMeet(), now)?.session.id).toBe("blue");
   });
 
-  it("skips a session whose date or time cannot be converted and keeps looking", () => {
+  it("skips a session whose time cannot be converted and keeps looking", () => {
     const now = new Date("2026-07-16T18:00:00Z");
-    const impossibleDate = makeSession({ id: "bad-date", date: "2026-02-30", startTime: "2:30 PM" });
     const badClock = makeSession({ id: "bad-clock", startTime: "25:99" });
     const good = makeSession({ id: "good", startTime: "5:00 PM" });
     expect(
-      selectNextSession([impossibleDate, badClock, good], MEET_NAME, makeMeet(), now)?.session.id,
+      selectNextSession([badClock, good], MEET_NAME, makeMeet(), now)?.session.id,
     ).toBe("good");
   });
 

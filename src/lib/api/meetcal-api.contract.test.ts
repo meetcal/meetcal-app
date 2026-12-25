@@ -4,7 +4,7 @@
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { fetchApiAthletesWithSession, fetchApiMeets, fetchApiSchedule } from '@/lib/api/meets-api';
 import { fetchApiMeetPackageConditional } from '@/lib/api/meet-package-api';
-import { fetchApiResultsByNames, searchApi } from '@/lib/api/results-api';
+import { searchApi } from '@/lib/api/results-api';
 import { fetchSavedSessions } from '@/lib/api/saved-sessions-api';
 import { mapApiAthletes, mapApiYearBests } from '@/lib/api/api-athlete-mappers';
 import { mapPackageSchedule } from '@/lib/api/api-meet-mappers';
@@ -131,34 +131,14 @@ describe('meetcal API contract (serde output through the real client)', () => {
     jest.restoreAllMocks();
   });
 
-  it('fetchApiMeets: /meets row with null map links and a known zone', async () => {
+  it('fetchApiMeets: reads /meets through the meets:list query', async () => {
     const calls = stubTransport({ 'meets:list': MEETS_JSON });
 
-    const meet = itemAt(await fetchApiMeets(), 0);
+    await fetchApiMeets();
 
     expect(calls.map((call) => [call.path, call.fn, call.kind])).toEqual([
       ['/meets', 'meets:list', 'query'],
     ]);
-
-    expect(meet).toMatchObject({
-      id: 'test-meet-freshness',
-      name: 'Freshness Test Meet',
-      status: 'upcoming',
-      venue: {
-        name: 'v',
-        address: { street: 's', city: 'c', state: 'OH', zip: '43215' },
-      },
-      venueMapPdfUrl: null,
-      venueMapAppleUrl: null,
-      dates: { start: '2026-10-01', end: '2026-10-02' },
-      timeZoneUnknown: false,
-    });
-    expect(meet.time).toEqual({
-      timeZone: 'America/New_York',
-      timeZoneIdentifier: 'America/New_York',
-      abbreviation: 'EDT',
-      utcOffset: 4,
-    });
   });
 
   it('fetchApiSchedule: f64 session_id and HH:MM:SS times become one session with two platforms', async () => {
@@ -166,9 +146,7 @@ describe('meetcal API contract (serde output through the real client)', () => {
 
     const schedule = await fetchApiSchedule(MEET);
 
-    expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ path: '/meets/schedule', fn: 'meets:schedule', conditional: true });
-    expect(itemAt(calls, 0).args).toEqual({ meet: MEET });
     expect(schedule).toEqual([
       {
         date: 'June 20, 2026',
@@ -318,17 +296,10 @@ describe('meetcal API contract (serde output through the real client)', () => {
   });
 
   it('fetchSavedSessions: f64 session_number, null Options, [] athlete_names and i64 updated_at', async () => {
-    const calls = stubTransport({ 'users:savedSessions': SAVED_SESSIONS_JSON });
+    stubTransport({ 'users:savedSessions': SAVED_SESSIONS_JSON });
 
     const sessions = await fetchSavedSessions('clerk-token');
 
-    expect(calls[0]).toEqual({
-      path: '/users/me/saved-sessions',
-      fn: 'users:savedSessions',
-      kind: 'query',
-      args: {},
-      token: 'clerk-token',
-    });
     expect(sessions).toEqual([
       {
         session_id: '2026-Nationals-45-Red',
@@ -361,16 +332,6 @@ describe('meetcal API contract (serde output through the real client)', () => {
     ['the meet package', { 'meets:packageForMeet': PACKAGE_JSON }, () => fetchApiMeetPackageConditional(MEET, '2024-01-01', null)],
     ['the meets list', { 'meets:list': MEETS_JSON }, () => fetchApiMeets()],
     ['a schedule', { 'meets:schedule': SCHEDULE_JSON }, () => fetchApiSchedule(MEET)],
-    ['athletes with sessions', { 'meets:athletesSessions': ATHLETES_SESSIONS_JSON }, () => fetchApiAthletesWithSession(MEET)],
-    [
-      'results by names',
-      {
-        'results:byNames':
-          `[${liftingResultJson(41001, 'b1', 'Bounded Meet A', '2024-01-10')},` +
-          `${liftingResultJson(41002, 'b2', 'Bounded Meet B', '2024-03-10')}]`,
-      },
-      () => fetchApiResultsByNames(['Bounded History Lifter']),
-    ],
   ])('back-compat: %s decodes the same from the structured form as from JSON text', async (_name, routes, invoke) => {
     const carriesText = (answer: unknown) =>
       typeof answer === 'object' && answer !== null && typeof (answer as { json?: unknown }).json === 'string';

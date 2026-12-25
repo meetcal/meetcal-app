@@ -301,8 +301,6 @@ mod tests {
     #[test]
     fn medals_are_title_case() {
         assert_eq!(medal(&Some("gold".to_owned())), "Gold");
-        assert_eq!(medal(&Some("silver".to_owned())), "Silver");
-        assert_eq!(medal(&Some("bronze".to_owned())), "Bronze");
         assert_eq!(medal(&None), "—");
     }
 

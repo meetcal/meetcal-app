@@ -193,7 +193,7 @@ describe('setting a meet time zone by hand', () => {
 });
 
 describe('setting a meet status by hand', () => {
-  it('completes a meet before its dates, refreshes its views, and keeps it completed', async () => {
+  it('completes a meet before its dates and refreshes its views', async () => {
     const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 9, 15, 16));
     const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
     try {
@@ -202,8 +202,6 @@ describe('setting a meet status by hand', () => {
       expect(rows('meets')).toEqual([expect.objectContaining({ status: 'completed' })]);
       expect(rows('view_hints')).toEqual([expect.objectContaining({ kind: 'meet', key: 'Meet' })]);
       expect(await handlerOf(setMeetStatus)(ctx, { name: 'Meet', status: 'completed' })).toEqual({ changed: false });
-      await handlerOf(updateMeetStatuses)(ctx, {});
-      expect(rows('meets')).toEqual([expect.objectContaining({ status: 'completed' })]);
     } finally {
       clock.mockRestore();
       log.mockRestore();

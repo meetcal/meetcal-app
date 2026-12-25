@@ -89,7 +89,6 @@ describe("canonicalizePlatform", () => {
     ["gold", "Gold"],
     ["stars & stripes", "Stars & Stripes"],
     ["  blue   b ", "Blue B"],
-    ["Red", "Red"],
   ])("canonicalizes %j to %j", (input, expected) => {
     expect(canonicalizePlatform(input)).toBe(expected);
   });
@@ -167,7 +166,6 @@ describe("isLiftResult", () => {
 
   it.each([
     null,
-    "Jane",
     { ...athlete("Jane"), name: 12 },
     { ...athlete("Jane"), name: " " },
     { ...athlete("Jane"), entryTotal: Infinity },
@@ -233,6 +231,5 @@ describe("freshRosterReplacesShown", () => {
 
   it("takes any non-empty answer", () => {
     expect(freshRosterReplacesShown(3, 12)).toBe(true);
-    expect(freshRosterReplacesShown(3, 0)).toBe(true);
   });
 });

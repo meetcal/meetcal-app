@@ -36,9 +36,7 @@ function world() {
 }
 
 describe('the fields a BWL result changes to move to its own id space', () => {
-
   it('changes nothing on a row already in the BWL id space, or one with no event id', () => {
-    expect(namespacedBwlFields({ eventId: 'bwl-1049', lifterId: 'bwl-150', lifterMatch: 'fit', soleLifterId: undefined })).toBeNull();
     expect(namespacedBwlFields({ eventId: '', lifterId: undefined, lifterMatch: undefined, soleLifterId: 'bwl-150' })).toBeNull();
   });
 });

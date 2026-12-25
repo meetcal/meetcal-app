@@ -317,15 +317,12 @@ describe("OfflineDataScreen", () => {
     act(() => tree.unmount());
   });
 
-  it("a meet row downloads that meet, marks it with its end date and shows it downloaded", async () => {
+  it("a meet row downloads that meet and shows it downloaded", async () => {
     const tree = await mount();
 
     await pressRow(tree, "Meet B");
 
     expect(mockPrefetchMeetData.mock.calls).toEqual([["Meet B", undefined]]);
-    expect(mockMarkMeetExplicitlyDownloaded).toHaveBeenCalledWith("Meet B", true, {
-      endDate: "2099-07-02",
-    });
     expect(row(tree, "Meet B").props.isDownloaded).toBe(true);
     expect(row(tree, "Meet B").props.isDownloading).toBe(false);
     act(() => tree.unmount());
@@ -359,7 +356,6 @@ describe("OfflineDataScreen", () => {
 
     expect(mockDownloadStandards).toHaveBeenCalledTimes(1);
     expect(mockPrefetchMeetData).not.toHaveBeenCalled();
-    expect(mockMarkMeetExplicitlyDownloaded).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
 

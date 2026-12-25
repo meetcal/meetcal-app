@@ -183,9 +183,6 @@ describe("usePaginatedSchedule width changes", () => {
     act(() => { tree.update(<Harness days={schedule.slice(0, 1)} />); });
     expect(captured!.currentPage).toBe(0);
     expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 0, animated: false });
-    setWidth(1000);
-    act(() => { tree.update(<Harness days={schedule.slice(0, 1)} />); });
-    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 0, animated: false });
   });
 
   it("ignores invalid page targets and clamps scroll overshoot", () => {

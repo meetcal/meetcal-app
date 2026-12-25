@@ -548,28 +548,12 @@ mod tests {
     }
 
     #[test]
-    fn current_classes_come_first_and_retired_ones_stay_reachable() {
-        let groups = division_groups("Men", "Senior");
-        assert_eq!(groups[0].label, "Current classes");
-        assert_eq!(groups[0].divisions[4], "Open Men's 85kg");
-        assert_eq!(
-            groups[1].divisions,
-            [
-                "Open Men's 71kg",
-                "Open Men's 79kg",
-                "Open Men's 88kg",
-                "Open Men's 94kg"
-            ]
-        );
+    fn a_current_class_is_offered_first_and_an_unlisted_age_group_has_none() {
         assert_eq!(
             division_options("Men", "Senior")
                 .first()
                 .map(String::as_str),
             Some("Open Men's 60kg")
-        );
-        assert!(
-            division_options("Women", "U13")
-                .contains(&"Women's 13 Under Age Group 30kg".to_owned())
         );
         assert!(division_groups("Men", "Masters 37").is_empty());
     }

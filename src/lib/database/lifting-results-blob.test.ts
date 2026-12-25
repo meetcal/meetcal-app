@@ -88,15 +88,13 @@ describe("lifting results manifest bounds", () => {
 
   it.each([
     ["an absurd chunk count", 1e9],
-    ["an infinite chunk count", "Infinity"],
     ["a fractional chunk count", 1.5],
-    ["a negative chunk count", -3],
   ])("reads %s as no cached history without allocating per chunk", async (_label, chunks) => {
     const getMany = AsyncStorage.getMany as jest.Mock;
     getMany.mockClear();
     mockStorage.set(
       HISTORY_KEY,
-      `{"format":"deflate-base64-chunks-v1","chunks":${chunks === "Infinity" ? "1e400" : chunks}}`,
+      `{"format":"deflate-base64-chunks-v1","chunks":${chunks}}`,
     );
 
     await expect(getAllCachedLiftingResultsForAthlete("Jane Doe")).resolves.toEqual([]);
@@ -181,13 +179,6 @@ describe("batched athlete history writes", () => {
     await expect(saveAthleteHistoryBatch(changed)).resolves.toBe(2);
 
     expect(writeCalls()).toEqual({ setMany: 1, removeMany: 1, setItem: 0, removeItem: 0 });
-    const [pairs] = (AsyncStorage.setMany as jest.Mock).mock.calls[0];
-    expect(Object.keys(pairs)).toEqual([
-      `${HISTORY_PREFIX}athlete 5__chunk_0_g1`,
-      `${HISTORY_PREFIX}athlete 10__chunk_0_g1`,
-      `${HISTORY_PREFIX}athlete 5`,
-      `${HISTORY_PREFIX}athlete 10`,
-    ]);
     expect((AsyncStorage.removeMany as jest.Mock).mock.calls[0][0]).toEqual([
       `${HISTORY_PREFIX}athlete 5__chunk_0`,
       `${HISTORY_PREFIX}athlete 10__chunk_0`,

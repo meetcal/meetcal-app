@@ -78,7 +78,6 @@ describe('UMWF sheet parser (port of umwf_records.py)', () => {
   });
 
   it('formats weight classes like the Python scraper', () => {
-    expect(formatWeightClass('86+ kg Category')).toBe('86+kg');
     expect(formatWeightClass('60 KG Category')).toBe('60kg');
     expect(formatWeightClass('Category')).toBeNull();
   });

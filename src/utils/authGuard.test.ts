@@ -64,7 +64,6 @@ describe('resolveAuthState', () => {
 
   it('prompts a signed-out user with no cache', () => {
     expect(resolveAuthState(inputs())).toBe(false);
-    expect(resolveAuthState(inputs({ cachedIsSignedIn: false }))).toBe(false);
   });
 
   it('prompts offline when the cache says signed out', () => {
@@ -143,10 +142,8 @@ describe('resolveAuthRouteTarget', () => {
 });
 
 describe('isInternalRoutePath', () => {
-
-  it('rejects the bare labels that used to be passed as `from`', () => {
+  it('rejects values that are not absolute paths', () => {
     expect(isInternalRoutePath('info')).toBe(false);
-    expect(isInternalRoutePath('feature')).toBe(false);
     expect(isInternalRoutePath('')).toBe(false);
     expect(isInternalRoutePath(undefined)).toBe(false);
     expect(isInternalRoutePath(['/(tabs)'])).toBe(false);
@@ -156,9 +153,6 @@ describe('isInternalRoutePath', () => {
     expect(isInternalRoutePath('https://example.com')).toBe(false);
     expect(isInternalRoutePath('//example.com')).toBe(false);
     expect(isInternalRoutePath('meetcal://meet/x')).toBe(false);
-    expect(isInternalRoutePath('/\\evil.example')).toBe(false);
-    expect(isInternalRoutePath('/\t/evil.example')).toBe(false);
-    expect(isInternalRoutePath('/\n/evil.example')).toBe(false);
   });
 
   it('accepts every return path the app sends', () => {

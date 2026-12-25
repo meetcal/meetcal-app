@@ -24,7 +24,6 @@ async function render(platform: string) {
 }
 
 describe("PlatformBadge", () => {
-
   it("shows Gold with its own color, not Red", async () => {
     expect(await render("Gold")).toEqual({ backgroundColor: PlatformPalette.gold, label: "Gold" });
   });

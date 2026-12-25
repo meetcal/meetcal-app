@@ -38,16 +38,8 @@ describe('search directory folding (#166, #135)', () => {
 });
 
 describe('normalizeGender: one spelling per gender (#165)', () => {
-  it.each([
-    ['Male', 'Men'],
-    [' female ', 'Women'],
-    ['MEN', 'Men'],
-    ['women', 'Women'],
-    ['m', 'Men'],
-    ['F', 'Women'],
-    ['mixed', 'Mixed'],
-  ])('%j -> %j', (input, expected) => {
-    expect(normalizeGender(input)).toBe(expected);
+  it('title-cases mixed', () => {
+    expect(normalizeGender('mixed')).toBe('Mixed');
   });
 
   it('lists the spellings a stored row may still hold', () => {

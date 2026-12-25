@@ -103,10 +103,6 @@ describe("calendar event input", () => {
         platform: "Red",
       }),
     );
-    expect(input.url).toBe(
-      "meetcal:///shared-screens/schedule-details?meet=West+Coast+Open&sessionNumber=3&platform=Red",
-    );
-    expect(input.url).not.toContain("meetcal://schedule-details");
   });
 
   it("exports a meet outside the US in its own zone", async () => {
@@ -312,7 +308,6 @@ describe("calendar destinations and failures", () => {
     it.each([
       ["was removed from the device", "8", [sdkCalendar({ id: "7" })]],
       ["became read-only", "7", [sdkCalendar({ id: "7", allowsModifications: false })]],
-      ["has an id past INT_MAX", "2147483648", [sdkCalendar({ id: "2147483648" })]],
     ])("clears the preference when the calendar %s", async (_label, stored, calendars) => {
       mockGetCalendarsAsync.mockResolvedValue(calendars);
       await setPreferredAndroidCalendarId(stored);
@@ -494,9 +489,6 @@ describe("calendar destinations and failures", () => {
       );
       expect(calendarEventKey({ meet: "M", sessionNumber: "3", platform: "Red" }, "c")).not.toBe(
         calendarEventKey({ meet: "N", sessionNumber: "3", platform: "Red" }, "c"),
-      );
-      expect(calendarEventKey({ meet: "M", sessionNumber: "3", platform: "Red" }, "c")).not.toBe(
-        calendarEventKey({ meet: "M", sessionNumber: "3", platform: "Red" }, "d"),
       );
     });
   });

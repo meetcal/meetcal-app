@@ -9,7 +9,6 @@ function faulty(fault: TransportFault): Transport {
 }
 
 describe('withTransportFaults', () => {
-
   it('cuts the JSON text short', async () => {
     await expect(faulty({ kind: 'truncate' })(call)).resolves.toEqual({ json: '{"meets"' });
   });

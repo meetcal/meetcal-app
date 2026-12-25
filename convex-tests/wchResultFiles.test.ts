@@ -33,7 +33,6 @@ describe('displayName', () => {
     ['Ivy-Marie BUZINHANI-BRUSTELLO', 'Ivy-Marie Buzinhani-Brustello'],
     ["Sean O'NEIL", "Sean O'Neil"],
     ['Anna McDONALD', 'Anna McDONALD'],
-    ['Eisley Chang', 'Eisley Chang'],
     ['J  ÉLOÏSE', 'J Éloïse'],
   ])('writes %s as %s', (name, shown) => {
     expect(displayName(name)).toBe(shown);

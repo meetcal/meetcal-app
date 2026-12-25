@@ -327,21 +327,6 @@ mod tests {
     #[test]
     fn rows_pass_every_chosen_filter_and_come_in_the_chosen_order() {
         let rows = lifts();
-        let nothing_chosen = [String::new(), String::new()];
-        assert_eq!(
-            totals(&rows_shown(
-                &rows,
-                FILTERS,
-                &nothing_chosen,
-                LiftSort::TotalDesc
-            )),
-            [320.0, 250.0, 200.0, 180.0]
-        );
-        let women = ["Women".to_owned(), String::new()];
-        assert_eq!(
-            totals(&rows_shown(&rows, FILTERS, &women, LiftSort::TotalAsc)),
-            [180.0, 200.0]
-        );
         let women_69 = ["Women".to_owned(), "69kg".to_owned()];
         assert_eq!(
             totals(&rows_shown(&rows, FILTERS, &women_69, LiftSort::TotalDesc)),

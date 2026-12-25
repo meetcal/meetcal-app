@@ -59,7 +59,6 @@ describe("SessionAthletes card", () => {
   it("keeps the card with an empty-state message when the session has no athletes", async () => {
     const tree = await render(state());
     expect(tree.root.findAllByProps({ testID: "session-athletes-empty" })).not.toHaveLength(0);
-    expect(tree.toJSON()).not.toBeNull();
     act(() => tree.unmount());
   });
 

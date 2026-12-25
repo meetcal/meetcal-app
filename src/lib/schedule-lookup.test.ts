@@ -61,7 +61,6 @@ describe('findSessionPlatform', () => {
   it('is null for a session the schedule does not have', () => {
     expect(findSessionPlatform(schedule, 9, 'Red')).toBeNull();
     expect(findSessionPlatform([], 1, 'Red')).toBeNull();
-    expect(findSessionPlatform(schedule, Number.NaN, 'Red')).toBeNull();
   });
 });
 

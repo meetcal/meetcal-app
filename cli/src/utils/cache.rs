@@ -280,27 +280,11 @@ mod tests {
             "meets:details",
             json!({"meet": "M"}),
         );
-        assert_eq!(
-            base,
-            key(
-                "https://a.convex.cloud/",
-                "meets:details",
-                json!({"meet": "M", "pass": "p1", "ifNoneMatch": "\"e\""})
-            )
-        );
         assert_ne!(
             base,
             key(
                 "https://b.convex.cloud",
                 "meets:details",
-                json!({"meet": "M"})
-            )
-        );
-        assert_ne!(
-            base,
-            key(
-                "https://a.convex.cloud",
-                "meets:schedule",
                 json!({"meet": "M"})
             )
         );

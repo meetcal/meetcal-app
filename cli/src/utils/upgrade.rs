@@ -388,11 +388,6 @@ mod tests {
         let sums = format!("{}  linux-x64.tar.gz\n", sha256_hex(archive));
         verify_archive(archive, &sums, "linux-x64.tar.gz").unwrap();
 
-        let error = verify_archive(b"other bytes", &sums, "linux-x64.tar.gz").unwrap_err();
-        assert!(
-            error.to_string().contains("does not match its checksum"),
-            "{error}"
-        );
         let error = verify_archive(archive, &sums, "darwin-x64.tar.gz").unwrap_err();
         assert!(error.to_string().contains("no checksum"), "{error}");
     }

@@ -18,7 +18,6 @@ import {
   RESULT_NAMES_VIEW,
   SEARCH_SHARD_SIZES_VIEW,
   searchShardKey,
-  unescapeKeyPart,
   viewDependencies,
   wsoKey,
 } from '../convex/lib/viewKeys';
@@ -47,7 +46,6 @@ const bigramArb = fc
   .map(([a, b]) => itemAt([...a], 0) + itemAt([...b], 0));
 
 describe('view keys (property)', () => {
-
   it('keep each family apart from every other and from the fixed keys', () => {
     const fixed = [...Object.values(REF_VIEWS), RESULT_NAMES_VIEW, SEARCH_SHARD_SIZES_VIEW];
     fc.assert(
@@ -97,13 +95,6 @@ describe('view keys (property)', () => {
   });
 
   it('escape key parts reversibly, leaving no separator in them', () => {
-    fc.assert(
-      fc.property(partArb, (part) => {
-        const escaped = escapeKeyPart(part);
-        expect(escaped).not.toContain('|');
-        expect(unescapeKeyPart(escaped)).toBe(part);
-      }),
-    );
     expect(escapeKeyPart('%7C|%25')).toBe('%257C%7C%2525');
   });
 

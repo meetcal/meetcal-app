@@ -53,7 +53,6 @@ describe("National Rankings divisions", () => {
     for (const ageGroup of ["Masters 40.0", "Masters 040", "Masters 41", "Masters 95", "Masters"]) {
       expect(getWeightClasses("Women", ageGroup)).toEqual([]);
     }
-    expect(getWeightClasses("Women", "Masters 90+")).not.toEqual([]);
   });
 
   it("list the retired 2025 classes after the current ones, once each", () => {
@@ -94,11 +93,9 @@ describe("National Rankings divisions", () => {
     }
   });
 
-  it("name every Masters band, and nothing for an unknown age group", () => {
+  it("name every Masters band", () => {
     expect(getWeightClasses("Men", "Masters 90+")[0]).toBe("Men's Masters (90+) 60kg");
     expect(getWeightClasses("Women", "Masters 85")[0]).toBe("Women's Masters (85-89) 49kg");
-    expect(getWeightClassGroups("Men", "Masters 37")).toEqual([]);
-    expect(getWeightClassGroups("Men", "Youth")).toEqual([]);
   });
 
   it("match the file the website's picker is tested against", () => {

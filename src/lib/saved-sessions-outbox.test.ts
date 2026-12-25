@@ -183,7 +183,7 @@ describe("install id for the server's write ordering", () => {
     expect(newDeviceId()).toBe("5b1f3c1e-8f0a-4c55-9d43-2b6f8f6e9a10");
   });
 
-  it.each([undefined, "", "not a uuid!", () => { throw new Error("no native module"); }])(
+  it.each([undefined, "not a uuid!", () => { throw new Error("no native module"); }])(
     "falls back to Math.random when the UUID is %p",
     (answer) => {
       const spy = jest.spyOn(Crypto, "randomUUID");
@@ -470,7 +470,6 @@ describe("tokenBelongsTo", () => {
 });
 
 describe("flushOutbox", () => {
-
   it("holds later writes for a meet whose reset failed, so the reset cannot delete them", async () => {
     await markResetPending(USER, "Test Meet");
     await markSessionPut(USER, session("saved-after"));

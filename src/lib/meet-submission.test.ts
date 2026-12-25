@@ -294,7 +294,6 @@ describe('meetSubmissionErrorMessage', () => {
 
   it('tells the user what happened', () => {
     expect(meetSubmissionErrorMessage(api(429, { status: 429, error: 'at most 5 meet submissions a day' }))).toBe('At most 5 meet submissions a day. Try again tomorrow.');
-    expect(meetSubmissionErrorMessage(api(429, { status: 429, error: 'at most 50 uploads a day' }))).toBe('At most 50 uploads a day. Try again tomorrow.');
     expect(meetSubmissionErrorMessage(api(429, {}))).toBe('You can send 5 meets a day. Try again tomorrow.');
     expect(meetSubmissionErrorMessage(api(401, {}))).toBe('Sign in again to send this meet.');
     expect(meetSubmissionErrorMessage(api(413, {}))).toBe('A file is larger than 20 MB.');

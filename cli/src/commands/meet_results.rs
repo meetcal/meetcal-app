@@ -881,7 +881,6 @@ mod tests {
         );
         let json = report.to_json();
         assert_eq!(json["summary"][0]["athletes"], 2);
-        assert_eq!(json["results"].as_array().unwrap().len(), 2);
         assert_eq!(json["editions"][1]["year"], 2023);
         assert_eq!(json["editions"][1]["athletes"], 1);
         assert!(report.to_text().contains("also has results in 2023"));

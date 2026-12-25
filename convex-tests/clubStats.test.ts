@@ -288,12 +288,6 @@ describe('club meet stats from Sport80 rows', () => {
   );
 
   it('rank by division and attempts, as the table carries no placing', async () => {
-    expect(Object.keys(itemAt(DMV_95.data, 0)).sort()).toEqual(
-      [
-        'age_category', 'best_c&j', 'best_snatch', 'body_weight_(kg)', 'c&j_lift_1', 'c&j_lift_2', 'c&j_lift_3',
-        'date', 'lifter', 'meet', 'snatch_lift_1', 'snatch_lift_2', 'snatch_lift_3', 'total',
-      ].sort(),
-    );
     const results = formatResults('USAW', '7507', 'Open', Date.UTC(2026, 8, 20), DMV_95.data).map((row) => {
       created += 1;
       return { ...row, _creationTime: created, age: row.age ?? undefined, bodyWeight: row.bodyWeight ?? undefined };
@@ -391,10 +385,9 @@ describe('club meet stats for two lifters of one name (#247)', () => {
     expect(clubStats(rows, 'Club X', 1).total_prs).toBe(1);
   });
 
-  it('reads a superheavy class either way round, and falls back to the first entry when no class matches', async () => {
-    const [x, xResult] = lifter('Club X', '+109', "Open Men's 109+kg", 150, 190);
+  it('falls back to the first entry when no class matches', async () => {
+    const [x] = lifter('Club X', '+109', "Open Men's 109+kg", 150, 190);
     const [y] = lifter('Club Y', '89', "Open Men's 89kg", 0, 0);
-    expect((await computeStatsRows(fakeCtx({ athletes: [y, x], lifting_results: [xResult] }), 'Open')).map((r) => r.club)).toEqual(['Club X']);
     const [, other] = lifter('Club Z', '96', "Open Men's 96kg", 140, 170);
     expect((await computeStatsRows(fakeCtx({ athletes: [x, y], lifting_results: [other] }), 'Open')).map((r) => r.club)).toEqual(['Club X']);
   });

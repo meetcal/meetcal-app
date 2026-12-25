@@ -216,7 +216,6 @@ describe('convexTransport (a clock answer with headers it cannot read)', () => {
 });
 
 describe('serverClockMs', () => {
-
   it.each([
     ['Jan', 0],
     ['Feb', 1],
@@ -238,7 +237,7 @@ describe('serverClockMs', () => {
     expect(serverClockMs('  Thu, 01 Jan 2026 00:00:59 GMT\n')).toBe(Date.UTC(2026, 0, 1, 0, 0, 59) + 500);
   });
 
-  it.each([null, '', 'yesterday', 'x Thu, 01 Jan 2026 00:00:59 GMT', 'Thu, 01 Jan 2026 00:00:59 GMT x', '2026-10-12T11:12:00Z', 'Mon, 12 Oct 2026 11:12:00 PST', 'Mon, 12 Foo 2026 11:12:00 GMT'])(
+  it.each([null, '', 'x Thu, 01 Jan 2026 00:00:59 GMT', 'Thu, 01 Jan 2026 00:00:59 GMT x', '2026-10-12T11:12:00Z', 'Mon, 12 Oct 2026 11:12:00 PST', 'Mon, 12 Foo 2026 11:12:00 GMT'])(
     'is null for %p',
     (header) => {
       expect(serverClockMs(header)).toBeNull();

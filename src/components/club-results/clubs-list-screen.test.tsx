@@ -53,7 +53,6 @@ afterEach(() => {
 });
 
 describe("Clubs list search", () => {
-
   it("matches every word of the query, in any order", () => {
     search("athletics catalyst");
     expect(shownClubs()).toEqual(["Catalyst Athletics"]);
