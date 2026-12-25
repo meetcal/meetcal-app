@@ -1,0 +1,152 @@
+{
+  "job": "bwl-home-nation-records",
+  "only": null,
+  "recordedAt": "2026-12-25T06:23:24.528Z",
+  "seed": {},
+  "exchanges": [
+    {
+      "method": "GET",
+      "url": "https://www.weightliftingscotland.com/rankings",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=UTF-8",
+      "file": "01.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.weightliftingscotland.com/_files/ugd/27d64b_8bc979ccb8044836a834a4363f3d0cae.xlsx?dn=Scottish%20Master%20Records-%20MALE%20-%20M-35%20To%20M-85%20New%20Format.xlsx",
+      "body": null,
+      "status": 200,
+      "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "file": "02.bin.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.weightliftingscotland.com/_files/ugd/27d64b_31cf67ccb49146b3a708fe8bce1edafc.xlsx?dn=2026%20Female%20Masters%20Records.xlsx",
+      "body": null,
+      "status": 200,
+      "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "file": "03.bin.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.weightliftingscotland.com/_files/ugd/27d64b_26cc6b80c1964f4cb7c0647b5764ff43.xls?dn=Scottish%20%20Records-%20MALE%20-%20%20New%20Format.xls",
+      "body": null,
+      "status": 200,
+      "contentType": "application/vnd.ms-excel",
+      "file": "04.bin.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.weightliftingscotland.com/_files/ugd/27d64b_e5d3a8f03e994e4496b7c44ff5eaf2ca.xlsx?dn=Scottish%20%20Records-%20FEMALE%20-%20%20New%20Format.xlsx",
+      "body": null,
+      "status": 200,
+      "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "file": "05.bin.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://weightlifting.wales/welsh-lifting-records",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=UTF-8",
+      "file": "06.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://d2n00kviw8ahc6.cloudfront.net/docs/uploads/Female-Senior-WL-Records-September-2026.pdf.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "07.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://d2n00kviw8ahc6.cloudfront.net/docs/uploads/WL-Records-Senior-male-November-2026.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "08.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://d2n00kviw8ahc6.cloudfront.net/docs/uploads/Female-Under-23-WL-Records-September-2026.pdf.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "09.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://d2n00kviw8ahc6.cloudfront.net/docs/uploads/WL-Records-U23-male-November-2026.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "10.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://d2n00kviw8ahc6.cloudfront.net/docs/uploads/WL-Records-U20-female-November-2026.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "11.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://d2n00kviw8ahc6.cloudfront.net/docs/uploads/WL-Records-U20-male-November-2026.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "12.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://d2n00kviw8ahc6.cloudfront.net/docs/uploads/WL-Records-U17-female-September-2026.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "13.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://d2n00kviw8ahc6.cloudfront.net/docs/uploads/WL-Records-U17-male-November-2026.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "14.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://d2n00kviw8ahc6.cloudfront.net/docs/uploads/WL-Records-U15-female-October-2026.p.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "15.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://d2n00kviw8ahc6.cloudfront.net/docs/uploads/WL-Records-U15-male-October-2026.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "16.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://niweightlifting.com/wp-json/wp/v2/media?search=record&per_page=100&_fields=title,date,source_url",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json; charset=UTF-8",
+      "file": "17.json.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://niweightlifting.com/wp-content/uploads/2026/11/NI-Records-New-Classes.xlsx",
+      "body": null,
+      "status": 200,
+      "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "file": "18.bin.gz"
+    }
+  ]
+}

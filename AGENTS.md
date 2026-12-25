@@ -101,6 +101,8 @@ Package manager is **bun**, pinned in `mise.toml`. Do not use npm.
 | Deep property search | `mise run fuzz` (random seed, 5,000 cases; `FC_SEED` replays one) |
 | Mutation testing | `mise run mutation` (floors in `scripts/mutation/floors.json`; name an area to run one) |
 | iOS bundle budget | `mise run app:bundle` (exports iOS and checks `scripts/bundle/budget.ts`: the Hermes bundle's size and the packages it must not carry; the App Bundle workflow (`.github/workflows/app-bundle.yml`) runs it when an input of the bundle changes, `mise run check` does not, since an export takes minutes) |
+| Scraper check | `bun run verify-scrapers` (`--federation WCH`, `--job usamw-events`, `--prod`): what each scraper would change in Convex, read-only; `bun run verify-scrapers:view` opens the side-by-side page ([docs/backend.md](docs/backend.md#checking-a-source-before-a-sync-writes)) |
+| Golden scraper snapshots | `bun run test:scrapers` |
 | Maestro | `bun run maestro:test` (needs a booted simulator; starts its own E2E Metro; see `docs/maestro.md`) |
 | iOS / Android | `bun run ios` / `bun run android` |
 | iOS for iPhone Duo | `bun run ios --device <duo-udid>` (needs the iOS 27.1 SDK or later; the MacBook's default Xcode 27.2 has it; see `docs/iphone-duo.md`) |
@@ -126,6 +128,7 @@ The GitHub checks on the pull request are the gate. While working, run the indiv
 | Typecheck | `bun run typecheck` | Exit 0 |
 | Unit tests | `bunx jest --ci --watchman=false <test file>` | Exit 0 |
 | Convex simulation | `bun run test:simulation` | Exit 0 |
+| Golden scraper snapshots | `bun run test:scrapers` | Exit 0 |
 | Coverage inventory | `bun run test:coverage` then the gaps script | Report printed; no new untested auth/API/timezone holes in files you touched |
 
 Jest includes `convex-tests/`, but its coverage report does not measure `convex/` production functions or native widget binaries. Follow `docs/backend.md` for Convex write verification and `docs/testing.md` for test placement and device-timezone behavior. A green local gate does not prove iOS/Android rendering, push delivery, RevenueCat purchases, or production data migrations.
@@ -192,7 +195,7 @@ Code that does asynchronous work, can fail or parses outside data is moving to [
 - **Fail with typed errors.** Declare them with `Data.TaggedError`, one class per failure a caller treats differently, always with a `message`. Never throw inside an Effect; wrap code that throws in `Effect.try` or `Effect.tryPromise`.
 - **Leave pure functions plain.** A function that only computes, and React rendering, gain nothing from Effect.
 - **Run Effects at the edge**: a script's last line, a hook, a Convex handler. Everything below it returns an Effect. A module whose callers are not converted yet may also export a Promise version, deleted with its last caller.
-- **Release what you acquire** with `Effect.acquireRelease`, and give `fetch` a signal that a timeout or an interruption aborts until the body is read: `requestSignal` in a scraper. The `signal` that `Effect.tryPromise` passes covers only its own promise, so use it only when that promise reads the body too.
+- **Release what you acquire** with `Effect.acquireRelease`, and give `fetch` a signal that a timeout or an interruption aborts until the body is read: `requestSignal` (`convex/lib/effects.ts`) inside `Effect.scoped`. The `signal` that `Effect.tryPromise` passes covers only its own promise, so use it only when that promise reads the body too.
 - **Scripts that run before `bun install` stay plain TypeScript**: `scripts/check.ts`, `scripts/check-lock.ts`, `scripts/check-cli-changelog.ts` and everything in `scripts/check/` and `scripts/hooks/`. CI and documentation-only gates run them without `node_modules`.
 - **Short synchronous scripts stay plain too** when their only failure is to stop with a message, such as `scripts/chaos-coverage.ts` and `scripts/convex-api-types.ts`: the commit hook and the gate run them, and Effect would only slow their start.
 

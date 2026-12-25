@@ -11,7 +11,6 @@ import {
   pdfCells,
   liftCells,
   nearestCell,
-  snatchRank,
   PDF_COLUMN_TOLERANCE,
   type Header,
 } from './wchColumns';
@@ -22,7 +21,7 @@ import type { Cell } from '../../lib/xlsx';
 import type { PdfLine } from '../lib/pdf';
 import { squash } from '../../lib/normalize';
 
-export type TableCell = { text: string; x: number };
+export type TableCell = { text: string; x: number; end?: number };
 export type TableLine = readonly TableCell[];
 
 export type OwlcmsResult = Performance & {
@@ -33,7 +32,6 @@ export type OwlcmsResult = Performance & {
   province?: string;
   affiliationConflict?: true;
   born: number | null;
-  snatchRank?: number;
 };
 
 export type OwlcmsResults = { title: string | null; date: string | null; results: OwlcmsResult[] };
@@ -242,6 +240,20 @@ function rowDivision(line: TableLine, header: Header, tolerance: number, section
   return { ...section, age, sex: sexOf(explicit ?? '') || sexOf(marker ?? '') || section.sex };
 }
 
+function acrossNameColumns(cell: TableCell, { names, firstNameX }: Header): TableCell[] {
+  if (names !== 'lastFirst' || firstNameX === undefined || cell.end === undefined || cell.x >= firstNameX || cell.end <= firstNameX) return [cell];
+  const width = (cell.end - cell.x) / cell.text.length;
+  const starts = [...cell.text.matchAll(/\s(?=\S)/g)].map(({ index }) => index + 1);
+  const [first, ...others] = starts;
+  if (first === undefined || cell.text.includes(',')) return [cell];
+  const distance = (start: number) => Math.abs(cell.x + start * width - firstNameX);
+  const split = others.reduce((best, start) => (distance(start) < distance(best) ? start : best), first);
+  return [
+    { text: cell.text.slice(0, split).trim(), x: cell.x },
+    { text: cell.text.slice(split), x: firstNameX },
+  ];
+}
+
 function nameOf(line: TableLine, header: Header, tolerance: number): string | null {
   const end = Math.min(
     ...[header.category, header.sex, header.team, header.body, header.born, header.columns[0]?.x].filter((x): x is number => x !== undefined && x > header.nameX),
@@ -253,7 +265,8 @@ function nameOf(line: TableLine, header: Header, tolerance: number): string | nu
     ...[header.category, header.sex].filter((x): x is number => x !== undefined && x < header.nameX).map((x) => nearestCell(line, x, tolerance)?.x ?? x),
   );
   const before = line.filter((c) => c.x > start && c.x < limit && !(c.x < header.nameX && /^[CYJS]$/i.test(c.text)) && /\p{L}/u.test(c.text) && !/^[MWF]\d{2}\+?$/i.test(c.text));
-  const parts = before.filter((cell) => !sexOf(cell.text) && !(cell.x < header.nameX && ROW_GROUP.test(cell.text)));
+  const cells = before.filter((cell) => !sexOf(cell.text) && !(cell.x < header.nameX && ROW_GROUP.test(cell.text)));
+  const parts = cells.length === 1 ? cells.flatMap((cell) => acrossNameColumns(cell, header)) : cells;
   const names = parts
     .map((cell) =>
       withoutWchNotes(cell.text)
@@ -267,7 +280,7 @@ function nameOf(line: TableLine, header: Header, tolerance: number): string | nu
     .filter(Boolean);
   if (names.length === 4 && /^[À-ÿ]$/u.test(names[1] ?? '') && /^\p{Ll}/u.test(names[2] ?? '')) names.splice(0, 3, names.slice(0, 3).join(''));
   if (!names.length) return null;
-  if (header.names === 'full') {
+  if (header.names === 'full' || (names.length === 1 && names[0]?.includes(','))) {
     return wchFullName(names.join(' '));
   }
   if (names.length < 2) return null;
@@ -342,7 +355,6 @@ function rowAt(line: TableLine, header: Header, tolerance: number, section: Sect
   const born = birth === null ? null : Number(birth[1] ?? birth[2]);
   const team = columnText(line, header, header.team, tolerance);
   const province = canadianRegion(columnText(line, header, header.province, tolerance));
-  const place = result.cj1 === null && cells.get('cj1') ? null : snatchRank(line, header, tolerance);
   return {
     name,
     category,
@@ -350,7 +362,6 @@ function rowAt(line: TableLine, header: Header, tolerance: number, section: Sect
     team: /\p{L}/u.test(team) ? team : null,
     ...(province ? { province } : {}),
     born,
-    ...(place ? { snatchRank: place } : {}),
     ...result,
   };
 }
@@ -481,7 +492,7 @@ function assignProvincialTeams(teams: OwlcmsResult[]) {
   if (provinceOnly || withGuests) for (const { row, province } of recognized) row.province = province;
 }
 
-function readResults(lines: readonly TableLine[], tolerance: number, names?: Header['names'], signedAttempts = false): OwlcmsResult[] {
+function readResults(lines: readonly TableLine[], tolerance: number): OwlcmsResult[] {
   const results: OwlcmsResult[] = [];
   const teams: OwlcmsResult[] = [];
   let header: Header | null = null;
@@ -491,8 +502,6 @@ function readResults(lines: readonly TableLine[], tolerance: number, names?: Hea
     if (isNameHeader(line)) {
       rankedMasters = false;
       const found = headerAt(lines, index);
-      if (found && names) found.names = names;
-      if (found && signedAttempts) found.unsigned = false;
       if (found || !isNameHeader(lines[index - 1] ?? [])) header = found;
       continue;
     }
@@ -506,12 +515,12 @@ function readResults(lines: readonly TableLine[], tolerance: number, names?: Hea
   return results;
 }
 
-export function owlcmsResults(lines: readonly TableLine[], tolerance: number, listingYear: number | null = null, names?: Header['names'], signedAttempts = false): OwlcmsResults {
-  return { ...meetFacts(lines, listingYear), results: completeRows(readResults(lines, tolerance, names, signedAttempts)) };
+export function owlcmsResults(lines: readonly TableLine[], tolerance: number, listingYear: number | null = null): OwlcmsResults {
+  return { ...meetFacts(lines, listingYear), results: completeRows(readResults(lines, tolerance)) };
 }
 
-export const owlcmsPdfResults = (pages: readonly (readonly PdfLine[])[], listingYear: number | null = null, names?: Header['names'], signedAttempts = false): OwlcmsResults =>
-  owlcmsResults(pdfTableLines(resultPages(pages)), PDF_COLUMN_TOLERANCE, listingYear, names, signedAttempts);
+export const owlcmsPdfResults = (pages: readonly (readonly PdfLine[])[], listingYear: number | null = null): OwlcmsResults =>
+  owlcmsResults(pdfTableLines(resultPages(pages)), PDF_COLUMN_TOLERANCE, listingYear);
 
 export function owlcmsXlsxResults(sheets: readonly { name: string; rows: readonly (readonly Cell[])[] }[], listingYear: number | null = null): OwlcmsResults {
   const hasResults = sheets.some((sheet) => /^((wo)?men'?s? )?results?$/i.test(sheet.name));

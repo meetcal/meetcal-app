@@ -16,9 +16,9 @@ export const APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI = [
   'web/src/utils/api/meet_submissions.rs',
   'web/src/pages/comp_data/ranking_divisions.json',
   'web/vercel.json',
-  'cli/src/commands/qualify.rs',
   'cli/src/utils/access.rs',
   'cli/tests/fixtures/scores.json',
+  'cli/tests/fixtures/weight_classes.json',
 ];
 
 const THE_CLI_CHANGELOG_CHECK = ['scripts/check-cli-changelog.ts', 'scripts/check/cli-changelog.ts'];
@@ -157,6 +157,7 @@ const appSteps = (): CheckStep[] => [
   { name: 'Chaos coverage', command: ['bun', 'scripts/chaos-coverage.ts'] },
   { name: 'App tests and coverage', command: ['bun', 'run', 'test:coverage', `--testTimeout=${LOCAL_GATE_TEST_TIMEOUT_MS}`] },
   { name: 'Convex simulation', command: ['bun', 'run', 'test:simulation'] },
+  { name: 'Golden scraper snapshots', command: ['bun', 'run', 'test:scrapers'] },
   { name: 'Coverage gaps', command: ['bun', COVERAGE_GAPS] },
 ];
 

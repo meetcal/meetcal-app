@@ -111,14 +111,23 @@ describe("an entries list's meet (#413, #252)", () => {
 
   it('is the meet stored under the list event id, whatever Sport80 titles the list now', async () => {
     const { ctx } = fakeMutationCtx({ meets: [meet(NJ, { sourceId: '14836' })] });
-    expect(await lookup(ctx, { sourceId: '14836', title: NJ_NEW })).toEqual({ name: NJ, status: 'upcoming', endDate: '2026-10-25' });
+    expect(await lookup(ctx, { sourceId: '14836', title: NJ_NEW })).toEqual({ name: NJ, status: 'upcoming', startDate: '2026-10-24', endDate: '2026-10-25', bySource: true });
   });
 
   it("is the meet named by the list's title, unless Sport80 knows that meet by another id", async () => {
     const { ctx } = fakeMutationCtx({ meets: [meet(NJ), meet('Halloweenie', { sourceId: '13000' })] });
-    expect(await lookup(ctx, { sourceId: '14836', title: NJ })).toMatchObject({ name: NJ });
+    expect(await lookup(ctx, { sourceId: '14836', title: NJ })).toMatchObject({ name: NJ, bySource: false });
     expect(await lookup(ctx, { sourceId: '15060', title: 'Halloweenie' })).toBeNull();
     expect(await lookup(ctx, { sourceId: '14836', title: NJ_NEW })).toBeNull();
+  });
+
+  it('is never a meet of that title that finished an edition ago (#878)', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2027, 4, 1));
+    const finished = (name: string, startDate: string) => meet(name, { status: 'completed', startDate, endDate: startDate });
+    const { ctx } = fakeMutationCtx({ meets: [finished('River City Open', '2026-06-01'), finished('Lake City Open', '2027-04-24')] });
+    expect(await lookup(ctx, { sourceId: '16001', title: 'River City Open' })).toBeNull();
+    expect(await lookup(ctx, { sourceId: '16002', title: 'Lake City Open' })).toMatchObject({ name: 'Lake City Open', status: 'completed' });
+    jest.restoreAllMocks();
   });
 
   it('says how to tie a retitled list to its stored meet, or drop the target', () => {

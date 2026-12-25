@@ -2,7 +2,7 @@ use anyhow::Result;
 use clap::Parser;
 
 use crate::utils::names::{MAX_SUGGESTIONS, clubs};
-use crate::utils::output::{self, Report};
+use crate::utils::output::{self, Report, Rows, column};
 
 #[derive(Parser)]
 #[command(
@@ -50,7 +50,7 @@ pub async fn run(args: ClubsArgs) -> Result<()> {
 }
 
 pub(crate) fn report(names: impl IntoIterator<Item = impl Into<String>>) -> Report {
-    Report::single("clubs", output::list("Club", names))
+    Report::single("clubs", Rows::names(column("club", "Club"), names))
 }
 
 pub(crate) fn matching<'a>(names: &'a [String], search: &str) -> Vec<&'a str> {

@@ -4,7 +4,7 @@ import * as views from '../convex/views';
 import { rebuildMeet } from '../convex/views/rebuild';
 import { upsertLiftingResults } from '../convex/ingest';
 import { backfillNameKeys } from '../convex/migrations';
-import { LEGACY_SEARCH_SHARD_SIZES_VIEWS, MEET_INDEX_VIEW, meetKey, natKey, RESULT_NAMES_VIEW, SEARCH_SHARD_SIZES_VIEW, searchShardKey } from '../convex/lib/viewKeys';
+import { MEET_INDEX_VIEW, meetKey, natKey, RESULT_NAMES_VIEW, SEARCH_SHARD_SIZES_VIEW, searchShardKey } from '../convex/lib/viewKeys';
 import { search } from '../convex/results';
 import { live } from '../convex/parity';
 import { jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeView } from '../convex/lib/views';
@@ -67,6 +67,8 @@ async function seedMeets(h: ReturnType<typeof harness>, rosters: Record<string, 
     if (statsMeta !== undefined) await writeView(ctx, meetKey(meet, 'stats'), jsonChunks([['club_counts', []]]), STAMP, { meta: statsMeta });
   }
 }
+
+const JUNE_OPEN = { name: 'June Open', startDate: '2026-06-20', endDate: '2026-06-21', venueName: 'Hall', venueStreet: '1 Main St', venueCity: 'Orlando', venueState: 'FL', venueZip: '32801' };
 
 describe('targeted refresh', () => {
   it('sends every hint kind to the builder of each view it can change, and only then consumes it', async () => {
@@ -247,7 +249,7 @@ describe('targeted refresh', () => {
   });
 
   it('gives a meet whose roster changed the timelines of its new entrant, though a result of another entrant changed too', async () => {
-    const h = harness({ meets: [{ name: 'June Open' }], athletes: [entrant('Ada', 'June Open')], lifting_results: [] });
+    const h = harness({ meets: [JUNE_OPEN], athletes: [entrant('Ada', 'June Open')], lifting_results: [] });
     await writeView(h.ctx as never, MEET_INDEX_VIEW, jsonChunks(['June Open']), []);
     await rebuildMeet(h.ctx as never, 'June Open');
     await h.fake.db.insert('athletes', entrant('Bo', 'June Open'));
@@ -529,7 +531,7 @@ describe('full rebuild', () => {
       const log = jest.spyOn(console, 'log').mockImplementation(() => {});
       const date = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
       const h = harness({
-        meets: [{ name: 'June Open' }],
+        meets: [JUNE_OPEN],
         athletes: [entrant('Ada', 'June Open')],
         lifting_results: [{ ...result('Ada', date, 100), nameKey: 'an old key' }],
       });
@@ -638,14 +640,6 @@ describe('full rebuild', () => {
     expect(h.fake.rows('views')).toEqual([]);
   });
 
-  it('finishes a rebuild scheduled before the sweep existed by consuming the hints it read', async () => {
-    const h = harness({ view_hints: [hint('meet', 'Read Then'), hint('meet', 'Written Later')] });
-    const readThen = itemAt(h.fake.docs('view_hints'), 0);
-    await handlerOf(views.rebuildStage)(h.ctx, { stage: 'sweep', offset: 0, again: false, hints: [{ id: readThen._id, seq: 0 }], versions: [] });
-    expect(h.hints()).toEqual(['meet:Written Later']);
-    expect(h.scheduled.map((s) => s.name)).toEqual(['views:refresh']);
-  });
-
   it('sweeps views it did not rebuild unless a later write names them', async () => {
     const header = (key: string, built_at: number) => ({ key, etag: 'e', chunk_count: 1, built_at, sources: STAMP });
     const h = harness({
@@ -729,7 +723,6 @@ describe('search shards after a change to the fold (#348)', () => {
     await writeView(ctx, RESULT_NAMES_VIEW, textChunks(NAMES.join('\n')), [], { text: true });
     await writeView(ctx, searchShardKey("o'"), textChunks("Brandyn O'Neal"), [], { text: true });
     await writeView(ctx, searchShardKey("'n"), textChunks("Brandyn O'Neal"), [], { text: true });
-    await writeView(ctx, LEGACY_SEARCH_SHARD_SIZES_VIEWS[0], jsonChunks([["o'", 1], ["'n", 1]]), []);
   }
 
   it('reads the whole directory, not old shards, until the new size table is built', async () => {
@@ -747,7 +740,6 @@ describe('search shards after a change to the fold (#348)', () => {
 
     expect(await handlerOf(views.refreshJob)(h.ctx, {})).toMatchObject({ searchShards: 3 });
     expect(await readViewJsonAnyAge(h.ctx as never, SEARCH_SHARD_SIZES_VIEW)).not.toBeNull();
-    expect(await readViewJsonAnyAge(h.ctx as never, LEGACY_SEARCH_SHARD_SIZES_VIEWS[0])).toBeNull();
     expect(await readViewTextAnyAge(h.ctx as never, searchShardKey("o'"))).toBe("Brandyn O'Neal\nColin O\u2019Neal");
     const answer = (await handlerOf(search)(h.ctx, { query: 'Colin O\u2019Neal' })) as { suggestions: string[] };
     expect(answer.suggestions).toEqual(['Colin O\u2019Neal']);

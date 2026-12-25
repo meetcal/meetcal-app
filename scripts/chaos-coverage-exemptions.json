@@ -41,7 +41,6 @@
   "migrations:cleanupRosterRows": "No chaos suite drives it yet",
   "migrations:dedupeLiftingResults": "No chaos suite drives it yet",
   "migrations:deleteUnmaintainedWsoRecords": "No chaos suite drives it yet",
-  "migrations:namespaceBwlResults": "A one-time migration of the BWL rows stored before the bwl- prefix; convex-tests/namespaceBwlResults.test.ts covers it",
   "migrations:padMeetDates": "No chaos suite drives it yet",
   "migrations:redateEventResults": "No chaos suite drives it yet",
   "scheduleBuilder:claimLoad": "No chaos suite drives it yet",

@@ -12,9 +12,8 @@ const ADDED_BY_HAND = ['venueMapPdfUrl', 'venueMapAppleUrl', 'timeZoneLocked'];
 
 const SET_BY_THE_MUTATION_OR_LATER: Record<string, readonly string[]> = {
   'upsertLiftingResults.rows': LINKED_LATER,
-  'removeWchResultCopies.files.pairs.expected': LINKED_LATER,
   'settleWchResultFile.rows': LINKED_LATER,
-  'settleWchResultFile.file': ['attempts', 'firstSeenAt', 'checkedAt'],
+  'settleWchResultFile.file': ['attempts', 'final', 'firstSeenAt', 'checkedAt'],
   'syncUsamwEvents.events': ['venueStreet', 'venueZip', ...ADDED_BY_HAND, 'status', 'federation', 'sourceName', 'sourceId', 'updatedAt'],
   'upsertMeets.rows': [...ADDED_BY_HAND, 'sourceName', 'updatedAt'],
   'replaceIntlRankingsGroup.rankings': ['legacyId', 'meet', 'gender', 'ageCategory'],
@@ -57,7 +56,6 @@ describe('row arguments of the ingest mutations', () => {
   it('finds the arguments that take whole rows', () => {
     expect(writers.map(({ argument, table }) => `${argument} -> ${table}`).sort()).toEqual([
       'recordSport80Entrants.rows -> sport80_entrants',
-      'removeWchResultCopies.files.pairs.expected -> lifting_results',
       'replaceIntlRankingsGroup.rankings -> intl_rankings',
       'replaceMeetAthletes.rows -> athletes',
       'replaceMeetSchedule.rows -> session_schedule',

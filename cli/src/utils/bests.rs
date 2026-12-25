@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::types::meets::NamedBests;
 use crate::utils::backend::{queries, query_each};
-use crate::utils::format::kg;
+use crate::utils::format::number;
 
 pub(crate) const YEAR_BESTS_YEARS: i32 = 1;
 
@@ -37,18 +37,23 @@ pub(crate) async fn year_bests(names: &[String]) -> Result<HashMap<String, Named
     Ok(bests)
 }
 
-pub(crate) fn bests_cell(bests: Option<&NamedBests>) -> String {
-    match bests {
-        Some(bests) if bests.best_total > 0.0 || bests.best_snatch > 0.0 || bests.best_cj > 0.0 => {
-            format!(
-                "{} / {} / {}",
-                kg(bests.best_snatch),
-                kg(bests.best_cj),
-                kg(bests.best_total)
-            )
-        }
-        _ => String::new(),
+pub(crate) fn bests_shown(bests: Option<&NamedBests>) -> String {
+    let Some(bests) = bests else {
+        return String::new();
+    };
+    let lifts = [bests.best_snatch, bests.best_cj, bests.best_total];
+    if lifts.iter().all(|lift| *lift <= 0.0) {
+        return String::new();
     }
+    lifts
+        .map(|lift| {
+            if lift > 0.0 {
+                number(lift)
+            } else {
+                String::new()
+            }
+        })
+        .join(" / ")
 }
 
 #[cfg(test)]
@@ -64,21 +69,21 @@ mod tests {
     }
 
     #[test]
-    fn bests_cells_show_the_three_lifts() {
+    fn bests_showns_show_the_three_lifts() {
         let bests = NamedBests {
             name: "Ada".to_string(),
             best_snatch: 95.0,
             best_cj: 120.0,
             best_total: 215.0,
         };
-        assert_eq!(bests_cell(Some(&bests)), "95 / 120 / 215");
+        assert_eq!(bests_shown(Some(&bests)), "95 / 120 / 215");
         let none = NamedBests {
             best_snatch: 0.0,
             best_cj: 0.0,
             best_total: 0.0,
             ..bests
         };
-        assert_eq!(bests_cell(Some(&none)), "");
-        assert_eq!(bests_cell(None), "");
+        assert_eq!(bests_shown(Some(&none)), "");
+        assert_eq!(bests_shown(None), "");
     }
 }

@@ -1,0 +1,32 @@
+{
+  "job": "iwf-world-records",
+  "only": null,
+  "recordedAt": "2026-12-25T06:29:54.789Z",
+  "seed": {},
+  "exchanges": [
+    {
+      "method": "GET",
+      "url": "https://en.wikipedia.org/w/api.php?action=parse&page=List_of_world_records_in_Olympic_weightlifting&prop=wikitext&section=1&format=json&formatversion=2",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "file": "01.json.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://en.wikipedia.org/w/api.php?action=parse&page=List_of_junior_world_records_in_Olympic_weightlifting&prop=wikitext&section=1&format=json&formatversion=2",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "file": "02.json.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://en.wikipedia.org/w/api.php?action=parse&page=List_of_youth_world_records_in_Olympic_weightlifting&prop=wikitext&section=1&format=json&formatversion=2",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "file": "03.json.gz"
+    }
+  ]
+}

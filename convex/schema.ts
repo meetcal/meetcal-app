@@ -79,6 +79,7 @@ export const wchResultFileFields = {
     date: v.union(v.string(), v.null()),
     contentHash: v.union(v.string(), v.null()),
     results: v.array(v.object({ name: v.string(), age: v.string() })),
+    final: v.optional(v.literal(true)),
     attempts: v.number(),
     error: v.optional(v.string()),
     firstSeenAt: v.number(),
@@ -448,6 +449,7 @@ export default defineSchema({
   watched_pages: defineTable({
     url: v.string(),
     text: v.string(),
+    previousText: v.optional(v.string()),
     error: v.optional(v.string()),
     checkedAt: v.number(),
     changedAt: v.number(),
@@ -489,7 +491,7 @@ export default defineSchema({
     kind: v.string(),
     key: v.string(),
     seq: v.optional(v.number()),
-    updatedAt: v.optional(v.number()),
+    updatedAt: v.number(),
     since: v.optional(v.string()),
     retry: v.optional(v.boolean()),
   })
@@ -511,7 +513,7 @@ export default defineSchema({
         offset: v.number(),
         after: v.optional(v.string()),
         cursor: v.optional(v.string()),
-        startedAt: v.optional(v.number()),
+        startedAt: v.number(),
         again: v.boolean(),
       }),
     ),

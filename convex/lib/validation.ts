@@ -34,11 +34,11 @@ export function isValidIsoDate(value: string): boolean {
   return days !== undefined && day >= 1 && day <= days;
 }
 
-export function requireDateRange({ from, to }: { from: string; to: string }, longest: { years: number; subject: string }): void {
+export function requireDateRange({ from, to }: { from: string; to: string }, longest: { years: number; subject: string } | null): void {
   if (!isValidIsoDate(from)) throw apiError(400, 'from must be a valid YYYY-MM-DD date');
   if (!isValidIsoDate(to)) throw apiError(400, 'to must be a valid YYYY-MM-DD date');
   if (to < from) throw apiError(400, 'to must not be before from');
-  if (to >= plusYears(from, longest.years)) throw apiError(400, `${longest.subject} at most ${longest.years} years: narrow the range`);
+  if (longest !== null && to >= plusYears(from, longest.years)) throw apiError(400, `${longest.subject} at most ${longest.years} years: narrow the range`);
 }
 
 export function paddedMeetDate(value: string): string | null {

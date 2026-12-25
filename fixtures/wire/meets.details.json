@@ -36,10 +36,10 @@
         "end_date": "2026-10-02",
         "time_zone": "America/New_York",
         "venue_name": "Fixture Hall",
-        "venue_street": "1 Fixture Way",
-        "venue_city": "Raleigh",
-        "venue_state": "NC",
-        "venue_zip": "27601",
+        "venue_street": "",
+        "venue_city": "",
+        "venue_state": "",
+        "venue_zip": "",
         "venue_map_pdf_url": null,
         "venue_map_apple_url": null
       }

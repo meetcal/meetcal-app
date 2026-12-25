@@ -1,4 +1,5 @@
-import { MONTH_NUMBERS as MONTHS, pad2 as pad } from '../../lib/dates';
+import { MONTH_NUMBERS as MONTHS, pad2 as pad, YEAR_NAMED } from '../../lib/dates';
+import { canonicalMeetDate } from '../../lib/validation';
 import { parseHtml } from '../lib/html';
 import { countryTimeZone, usTerritoryTimeZone } from '../lib/countries';
 import { stateCode, usTimeZone } from '../lib/states';
@@ -15,6 +16,7 @@ export type UsamwEvent = {
   venueState: string;
   timeZone?: string;
 };
+export type UndatedEvent = { name: string; year?: number };
 
 export function timeZoneFor(state: string, city = '', locationText = state): string | undefined {
   const zone = usTimeZone(state, city) ?? usTerritoryTimeZone(state);
@@ -34,11 +36,18 @@ export function parseDates(text: string, fallbackYear: number | null): { startDa
   const year = yearText ? Number(yearText) : fallbackYear;
   if (!startMonth || !endMonth || !year) return null;
   const endYear = endMonth < startMonth ? year + 1 : year;
-  return {
-    startDate: `${year}-${pad(startMonth)}-${pad(Number(startDay))}`,
-    endDate: `${endYear}-${pad(endMonth)}-${pad(Number(endDay ?? startDay))}`,
-  };
+  const startDate = canonicalMeetDate(`${year}-${pad(startMonth)}-${pad(Number(startDay))}`);
+  const endDate = canonicalMeetDate(`${endYear}-${pad(endMonth)}-${pad(Number(endDay ?? startDay))}`);
+  return startDate !== null && endDate !== null ? { startDate, endDate } : null;
 }
+
+const MONTH = `(?:${Object.keys(MONTHS).join('|')})[a-z]*`;
+const UNREAD_DATE = new RegExp(`\\b${MONTH}\\.?\\s+\\d|\\b\\d{1,2}\\w*\\s+${MONTH}\\b|\\bTB[AD]\\b`, 'i');
+const MONTH_NAME = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
+const WEEKDAY = '(?:mon|tue|tues|wed|wednes|thu|thur|thurs|fri|sat|satur|sun)(?:day)?';
+const DATE_WORD = `(?:${MONTH_NAME}|${WEEKDAY}|\\d{1,2}(?:st|nd|rd|th)?|\\d{4}|dates?|to|through|till|until|and|tb[acd]|tentative)\\b`;
+const DATE_PUNCTUATION = '[\\s,.:;&*!()/–—-]';
+const ONLY_A_DATE = new RegExp(`^(?!${DATE_PUNCTUATION}*(?:to|through|till|until)\\b)(?:${DATE_WORD}|${DATE_PUNCTUATION})+$`, 'i');
 
 const UNKNOWN = 'TBD';
 const MAX_ADDRESS_LINE_LENGTH = 60;
@@ -47,7 +56,6 @@ const VENUE_PLACES: ReadonlyMap<string, string> = new Map([['valley forge resort
 
 const PAGE_LINK = /\b(?:live ?stream|loader|schedules?|start ?lists?|sign[ -]?up|web ?site|event (?:page|site)|hotel (?:link|block|map|reservations?)|cancellations?|policy|policies|gallery|directions|parking|deadlift event|team scores|weigh[ -]?in(?: times)?|(?:non-?)?refund(?:s|able)?|(?:non-?)?transfer(?:s|able)?|hosted by)\b|\bresults?(?:$|\s*\(|\s+(?:here|pdf|page|link|day|men|women)\b)|^(?:host )?hotels?$|^photos?$/i;
 const NOTE = /[$:@!?*]|\bwww\.|\w\.(?:com|net|org)\b|\b(?:add[ -]on|entry|entries|registration|register|fees?|qualif\w*|deadlines?|info|information|rules?|singlets?|medals?|tickets?|technical officials?|supertotal|click|book (?:a |your )?(?:hotel|room)s?|fly|flights?|shuttles?|travel (?:info\w*|advice|guide|to|from)|bring|pickup|open to|near|coming soon|this is|selection process|to be (?:announced|determined))\b|\bairport\s*,|^(?:wo)?men\s*,|^(?:(?:location|venue) )?(?:tba|tbd)$/i;
-const YEAR = /\b(?:19|20)\d{2}\b/;
 const STREET = /^\d+\s.*\b(?:st|street|rd|road|ave|avenue|blvd|boulevard|dr|drive|ln|lane|way|pkwy|parkway|hwy|highway|ct|court|cir|circle|pl|place|sq|square|pike)\b/i;
 const VENUE_WORD = /\b(?:hall(?! in )|gym|gymnasium|arena|cent(?:er|re)|palace|resort|casino|hotel|expo|stadium|facility|plaza|club|school|university|college|fitness)\b/i;
 const ZIP = /\s+\d{5}(?:-\d{4})?$/;
@@ -178,7 +186,7 @@ function locateInAddress(address: string[]): LocatedPlace | null {
   );
 }
 
-const hasYear = (line: string) => YEAR.test(line) && !STREET.test(line) && !ZIP.test(line);
+const hasYear = (line: string) => YEAR_NAMED.test(line) && !STREET.test(line) && !ZIP.test(line);
 const isNote = (line: string) => line.length > MAX_ADDRESS_LINE_LENGTH || PAGE_LINK.test(line) || NOTE.test(line) || hasYear(line);
 
 function firstRunWithoutNotes(lines: string[]): string[] {
@@ -234,21 +242,35 @@ function nonBlankLines(paragraph: string | undefined): string[] {
     .filter(Boolean);
 }
 
-export function parseUsamwEvents(html: string): UsamwEvent[] {
+function dateLineOf(venue: string[]): number {
+  const dated = venue.findIndex((line) => DATE.test(line));
+  if (dated !== -1) return dated;
+  const belowName = venue.findIndex((line, i) => i > 0 && (UNREAD_DATE.test(line) || isNote(line)));
+  return belowName === -1 ? venue.length : belowName;
+}
+
+function undatedEvent(name: string, belowName: string): UndatedEvent {
+  const year = !YEAR_NAMED.test(name) && ONLY_A_DATE.test(belowName) ? YEAR_NAMED.exec(belowName)?.[0] : undefined;
+  return { name, ...(year === undefined ? {} : { year: Number(year) }) };
+}
+
+export function parseUsamwEvents(html: string): { events: UsamwEvent[]; undated: UndatedEvent[] } {
   const root = parseHtml(html.replace(/<br\s*\/?>/gi, '\n'));
   const events: UsamwEvent[] = [];
+  const undated: UndatedEvent[] = [];
   for (const block of root.querySelectorAll('.kv-ee-event')) {
     const venue = nonBlankLines(block.querySelector('.kv-ee-venue p')?.text);
     const location = nonBlankLines(block.querySelector('.kv-ee-location p')?.text);
-    const dateAt = venue.findIndex((line) => DATE.test(line));
-    if (dateAt <= 0) continue;
+    const dateAt = dateLineOf(venue);
+    if (dateAt === 0) continue;
     const head = venue.slice(0, dateAt).filter((line, i) => i === 0 || !PAGE_LINK.test(line));
     const placeAt = head.findIndex((line, i) => i > 0 && !isNote(line) && COMMA_PLACE.test(line));
     const name = (placeAt === -1 ? head : head.slice(0, placeAt)).join(' ');
     if (/training camp|cruise/i.test(name)) continue;
-    const dates = parseDates(venue[dateAt] ?? '', Number(/^(\d{4})\b/.exec(name)?.[1]) || null);
-    if (!dates) continue;
-    events.push({ name, ...dates, ...readVenue(location, locateOnOneLine(head[placeAt] ?? '')) });
+    const dateLine = venue[dateAt] ?? '';
+    const dates = parseDates(dateLine, Number(/^(\d{4})\b/.exec(name)?.[1]) || null);
+    if (dates) events.push({ name, ...dates, ...readVenue(location, locateOnOneLine(head[placeAt] ?? '')) });
+    else undated.push(undatedEvent(name, dateLine));
   }
-  return events;
+  return { events, undated };
 }

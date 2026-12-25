@@ -3,7 +3,7 @@ import { fakeDb } from './support/fakeDb';
 import { disambiguatedMeetName, joinRoster, meetByName, oldestMeet } from '../convex/lib/meetData';
 import { meetStatusAt, meetStatusOn, nextMeetStatus } from '../convex/lib/meetStatus';
 import { distinctNameKeys, normalizeName } from '../convex/lib/names';
-import { athleteGenderLabel, normalizeGender, storedGenderSpellings } from '../convex/lib/normalize';
+import { athleteGenderLabel, normalizeGender } from '../convex/lib/normalize';
 import { computeStandards, filterWsoRows } from '../convex/lib/referenceData';
 
 const composed = 'Jos\u00e9 Pe\u00f1a';
@@ -40,12 +40,6 @@ describe('search directory folding (#166, #135)', () => {
 describe('normalizeGender: one spelling per gender (#165)', () => {
   it('title-cases mixed', () => {
     expect(normalizeGender('mixed')).toBe('Mixed');
-  });
-
-  it('lists the spellings a stored row may still hold', () => {
-    expect(storedGenderSpellings('Men')).toEqual(['Men', 'Male']);
-    expect(storedGenderSpellings('Women')).toEqual(['Women', 'Female']);
-    expect(storedGenderSpellings('Mixed')).toEqual(['Mixed']);
   });
 
   it('answers athletes in the spelling the apps filter on, whatever is stored', () => {

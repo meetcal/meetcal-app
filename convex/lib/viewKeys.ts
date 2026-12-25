@@ -63,7 +63,6 @@ export const RESULT_NAMES_VIEW = 'search|names';
 export const SEARCH_SHARD_PREFIX = 'search|bigram|';
 export const searchShardKey = (bigram: string) => `${SEARCH_SHARD_PREFIX}${encodeURIComponent(bigram)}`;
 export const SEARCH_SHARD_SIZES_VIEW = 'search|bigram-sizes|v2';
-export const LEGACY_SEARCH_SHARD_SIZES_VIEWS = ['search|bigram-sizes'] as const;
 
 export const VIEW_SOURCES = {
   nat: ['lifting_results'],
@@ -72,7 +71,7 @@ export const VIEW_SOURCES = {
   meetRoster: ['athletes', 'session_schedule'],
   meetAthletes: ['athletes'],
   meetTimelines: ['athletes', 'lifting_results'],
-  meetStats: ['athletes', 'lifting_results'],
+  meetStats: ['meets', 'athletes', 'lifting_results'],
   meetKeys: ['athletes'],
   meetResults: ['lifting_results'],
   records: ['records'],
