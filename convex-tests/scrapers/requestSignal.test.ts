@@ -1,6 +1,7 @@
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 
+import { unblockedHtml } from '../../convex/scrapers/lib/browserless';
 import { requested, requestSignal, retryable } from '../../convex/scrapers/lib/http';
 
 const neverAnswers = (signal: AbortSignal) =>
@@ -20,7 +21,10 @@ function pageWhoseBodyStalls(timeoutMs: number) {
 }
 
 beforeEach(() => jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] }));
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
 
 it('fails a read whose body stalls with a timeout that is tried again', async () => {
   const { read } = pageWhoseBodyStalls(1_000);
@@ -42,4 +46,12 @@ it('cancels the request when the job stops while the body is arriving', async ()
 it('leaves no timer behind once the read is answered', async () => {
   await Effect.runPromise(Effect.scoped(Effect.andThen(requestSignal(60_000), requested(async () => 'page'))));
   expect(jest.getTimerCount()).toBe(0);
+});
+
+it('gives up on a Browserless page that stalls past its timeout', async () => {
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => (init?.signal ? neverAnswers(init.signal) : Promise.resolve(Response.json({ content: 'page' }))));
+  const failure = Effect.runPromise(Effect.flip(unblockedHtml('https://iwf.sport/records', 'browserless-test-token', 1_000)));
+  await jest.advanceTimersByTimeAsync(1_000);
+  expect(await failure).toMatchObject({ _tag: 'RequestFailed', message: 'The operation was aborted due to timeout' });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });
