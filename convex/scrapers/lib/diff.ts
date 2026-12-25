@@ -1,16 +1,15 @@
 import { itemAt } from '../../lib/json';
 
-export function unifiedDiff(before: string, after: string, context = 3): string {
-  const a = before.split('\n');
-  const b = after.split('\n');
+export type LineOp = { kind: ' ' | '-' | '+'; text: string; aLine: number; bLine: number };
+
+export function lineDiff(a: readonly string[], b: readonly string[]): LineOp[] {
   const lcs = Array.from({ length: a.length + 1 }, () => new Int32Array(b.length + 1));
   const common = (i: number, j: number) => lcs[i]?.[j] ?? 0;
   for (let i = a.length - 1; i >= 0; i--) {
     const row = itemAt(lcs, i);
     for (let j = b.length - 1; j >= 0; j--) row[j] = a[i] === b[j] ? common(i + 1, j + 1) + 1 : Math.max(common(i + 1, j), common(i, j + 1));
   }
-  type Op = { kind: ' ' | '-' | '+'; text: string; aLine: number; bLine: number };
-  const ops: Op[] = [];
+  const ops: LineOp[] = [];
   let i = 0;
   let j = 0;
   while (i < a.length || j < b.length) {
@@ -27,8 +26,11 @@ export function unifiedDiff(before: string, after: string, context = 3): string 
       ops.push({ kind: '+', text: added, aLine: i, bLine: j });
     }
   }
+  return ops;
+}
+
+export function hunksOf(ops: readonly LineOp[], context: number): [start: number, end: number][] {
   const changed = ops.map((op, index) => (op.kind === ' ' ? -1 : index)).filter((index) => index >= 0);
-  if (changed.length === 0) return '';
   const hunks: [number, number][] = [];
   for (const index of changed) {
     const start = Math.max(0, index - context);
@@ -37,8 +39,13 @@ export function unifiedDiff(before: string, after: string, context = 3): string 
     if (last && start <= last[1] + 1) last[1] = end;
     else hunks.push([start, end]);
   }
+  return hunks;
+}
+
+export function unifiedDiff(before: string, after: string, context = 3): string {
+  const ops = lineDiff(before.split('\n'), after.split('\n'));
   const out: string[] = [];
-  for (const [start, end] of hunks) {
+  for (const [start, end] of hunksOf(ops, context)) {
     const slice = ops.slice(start, end + 1);
     const aCount = slice.filter((op) => op.kind !== '+').length;
     const bCount = slice.filter((op) => op.kind !== '-').length;

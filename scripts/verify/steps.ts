@@ -48,6 +48,7 @@ const rustSteps = (label: string, cwd: string, paths: readonly string[]): Verify
 const appSteps = (paths: readonly string[], tests: readonly string[]): VerifyStep[] => {
   const touched = paths.filter(isScript);
   const touchesSimulatedFunctions = paths.some((path) => /^(?:convex\/(?!scrapers\/)|convex-tests\/chaos\/)/.test(path));
+  const touchesScrapedRows = paths.some((path) => /^(?:convex\/|convex-tests\/golden\/|scripts\/verify-scrapers)/.test(path));
   return [
     { name: 'Lint', command: ['bun', 'run', 'lint'] },
     { name: 'Typecheck', command: ['bun', 'run', 'typecheck'] },
@@ -58,6 +59,7 @@ const appSteps = (paths: readonly string[], tests: readonly string[]): VerifySte
     { name: 'Chaos coverage', command: ['bun', 'scripts/chaos-coverage.ts'] },
     ...(tests.length > 0 ? [{ name: `Unit tests (${tests.length} files)`, command: ['bunx', 'jest', '--ci', '--watchman=false', `--testTimeout=${LOCAL_GATE_TEST_TIMEOUT_MS}`, '--runTestsByPath', ...tests] }] : []),
     ...(touchesSimulatedFunctions ? [{ name: 'Convex simulation', command: ['bun', 'run', 'test:simulation'] }] : []),
+    ...(touchesScrapedRows ? [{ name: 'Golden scraper snapshots', command: ['bun', 'run', 'test:scrapers'] }] : []),
   ];
 };
 

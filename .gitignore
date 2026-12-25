@@ -61,3 +61,4 @@ push-notification-send.md
 .harness-eval/
 reports/
 targets/*/Assets.xcassets/
+.verify-scrapers/

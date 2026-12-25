@@ -1,0 +1,32 @@
+{
+  "job": "wch-records",
+  "only": null,
+  "recordedAt": "2026-12-25T06:23:23.286Z",
+  "seed": {},
+  "exchanges": [
+    {
+      "method": "GET",
+      "url": "https://weightliftingcanada.ca/events-results/",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=UTF-8",
+      "file": "01.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://weightliftingcanada.ca/wp-content/uploads/2026/01/WCH-Records.xlsx",
+      "body": null,
+      "status": 200,
+      "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "file": "02.bin.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://wchm.ca/wchm-weightlifting-records/",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=UTF-8",
+      "file": "03.html.gz"
+    }
+  ]
+}

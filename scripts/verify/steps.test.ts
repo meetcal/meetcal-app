@@ -16,6 +16,11 @@ describe('verifySteps', () => {
     expect(namesFor('convex/scrapers/usamw.ts')).not.toContain('Convex simulation');
   });
 
+  it('replays the golden scraper snapshots for a scraper, the ingest it writes through and the replay itself', () => {
+    for (const path of ['convex/scrapers/usamw.ts', 'convex/ingest.ts', 'scripts/verify-scrapers/run.ts']) expect(namesFor(path)).toContain('Golden scraper snapshots');
+    expect(namesFor('src/lib/logger.ts')).not.toContain('Golden scraper snapshots');
+  });
+
   it('checks each Rust surface a change touches in its own folder', () => {
     const rust = verifySteps(['web/src/main.rs'], []).filter(({ program }) => program === 'cargo');
     expect(new Set(rust.map(({ cwd }) => cwd))).toEqual(new Set(['web']));

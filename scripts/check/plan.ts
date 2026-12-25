@@ -158,6 +158,7 @@ const appSteps = (): CheckStep[] => [
   { name: 'Chaos coverage', command: ['bun', 'scripts/chaos-coverage.ts'] },
   { name: 'App tests and coverage', command: ['bun', 'run', 'test:coverage', `--testTimeout=${LOCAL_GATE_TEST_TIMEOUT_MS}`] },
   { name: 'Convex simulation', command: ['bun', 'run', 'test:simulation'] },
+  { name: 'Golden scraper snapshots', command: ['bun', 'run', 'test:scrapers'] },
   { name: 'Coverage gaps', command: ['bun', COVERAGE_GAPS] },
 ];
 

@@ -1,0 +1,120 @@
+{
+  "job": "entries",
+  "only": null,
+  "recordedAt": "2026-12-25T06:30:30.172Z",
+  "seed": {
+    "entry_targets": [
+      {
+        "label": "2027 USA Weightlifting National Championships & Virus Weightlifting Series 1",
+        "url": "https://usaweightlifting.sport80.com/public/events/15046/entries/21922"
+      }
+    ],
+    "meets": [
+      {
+        "endDate": "2027-03-07",
+        "federation": "USAW",
+        "name": "2027 USA Weightlifting National Championships & Virus Weightlifting Series 1",
+        "sourceId": "15046",
+        "startDate": "2027-03-04",
+        "status": "upcoming",
+        "timeZone": "America/New_York",
+        "updatedAt": 1790917542813,
+        "venueCity": "Columbus",
+        "venueName": "Greater Columbus Convention Center",
+        "venueState": "OH",
+        "venueStreet": "400 N High St",
+        "venueZip": "43215"
+      }
+    ]
+  },
+  "exchanges": [
+    {
+      "method": "GET",
+      "url": "https://usaweightlifting.sport80.com/api/public/events/datatable/15046/entries/21922",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json",
+      "file": "01.json.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://usaweightlifting.sport80.com/api/public/events/datatable/15046/entries/21922?data=1&p=0&l=100&sort=&d=asc&s=",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json",
+      "file": "02.json.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://usaweightlifting.sport80.com/api/public/events/datatable/15046/entries/21922?data=1&p=1&l=100&sort=&d=asc&s=",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json",
+      "file": "03.json.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://usaweightlifting.sport80.com/api/public/events/datatable/15046/entries/21922?data=1&p=2&l=100&sort=&d=asc&s=",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json",
+      "file": "04.json.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://usaweightlifting.sport80.com/api/public/events/datatable/15046/entries/21922?data=1&p=3&l=100&sort=&d=asc&s=",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json",
+      "file": "05.json.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://usaweightlifting.sport80.com/api/public/events/datatable/15046/entries/21922?data=1&p=4&l=100&sort=&d=asc&s=",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json",
+      "file": "06.json.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://usaweightlifting.sport80.com/api/public/events/datatable/15046/entries/21922?data=1&p=5&l=100&sort=&d=asc&s=",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json",
+      "file": "07.json.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://usaweightlifting.sport80.com/api/public/events/datatable/15046/entries/21922?data=1&p=6&l=100&sort=&d=asc&s=",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json",
+      "file": "08.json.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://usaweightlifting.sport80.com/api/public/events/datatable/15046/entries/21922?data=1&p=7&l=100&sort=&d=asc&s=",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json",
+      "file": "09.json.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://usaweightlifting.sport80.com/api/public/events/datatable/15046/entries/21922?data=1&p=8&l=100&sort=&d=asc&s=",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json",
+      "file": "10.json.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://usaweightlifting.sport80.com/api/public/events/datatable/15046/entries/21922?data=1&p=9&l=100&sort=&d=asc&s=",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json",
+      "file": "11.json.gz"
+    }
+  ]
+}

@@ -143,6 +143,7 @@ describe('checkSteps', () => {
       'Chaos coverage',
       'App tests and coverage',
       'Convex simulation',
+      'Golden scraper snapshots',
       'Coverage gaps',
       'Duplicate code',
     ]);
