@@ -21,7 +21,7 @@ rustup target add wasm32-unknown-unknown
 
 trunk_dir="$(mktemp -d)"
 trunk_archive="${trunk_dir}/trunk.tar.gz"
-curl --proto '=https' --tlsv1.2 -fsSL -o "${trunk_archive}" \
+curl --proto '=https' --tlsv1.2 --retry 3 -fsSL -o "${trunk_archive}" \
   "https://github.com/trunk-rs/trunk/releases/download/v${trunk_version}/trunk-x86_64-unknown-linux-musl.tar.gz"
 echo "${trunk_sha256}  ${trunk_archive}" | sha256sum -c -
 tar -xzf "${trunk_archive}" -C "${trunk_dir}" trunk

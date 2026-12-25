@@ -29,7 +29,10 @@ test("local builds and CI use the Trunk the deploy installs", () => {
   assert.equal(miseTools["cargo:trunk"], deployed);
 });
 
-test("the deploy pins the SHA-256 of the Trunk it downloads", () => {
+test("the deploy downloads the Trunk it pins, by version and SHA-256, and compiles none", () => {
+  const release = only(vercelBuild, /trunk-rs\/trunk\/releases\/download\/([^/]+)\//g, "Trunk release in vercel-build.sh");
+  assert.equal(release, "v${trunk_version}");
+  assert.doesNotMatch(vercelBuild, /cargo install/);
   const digest = only(vercelBuild, /^trunk_sha256="([^"]+)"$/gm, "Trunk SHA-256 in vercel-build.sh");
   assert.match(digest, /^[0-9a-f]{64}$/);
 });
