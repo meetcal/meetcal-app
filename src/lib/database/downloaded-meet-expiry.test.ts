@@ -8,8 +8,10 @@ import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
 const mockStorage = new Map<string, string>();
 
 let mockTrustedNow: () => Date | null = () => new Date();
+let mockAwaitServerClock = async (): Promise<void> => {};
 
 jest.mock("@/lib/api/server-clock", () => ({
+  awaitServerClock: () => mockAwaitServerClock(),
   getTrustedNow: () => mockTrustedNow(),
 }));
 
@@ -59,6 +61,20 @@ describe("downloaded meet expiry on the server's clock", () => {
   afterEach(() => {
     jest.useRealTimers();
     mockTrustedNow = () => new Date();
+    mockAwaitServerClock = async () => {};
+  });
+
+  it("waits for the server clock sample before it decides", async () => {
+    await saveMeetAthletes("Ended", [athlete("Ended")] as never);
+    await markMeetExplicitlyDownloaded("Ended" as never, true, { endDate: "2020-01-01" });
+    mockTrustedNow = () => null;
+    mockAwaitServerClock = async () => {
+      mockTrustedNow = () => new Date();
+    };
+
+    await clearExpiredDownloadedMeets();
+
+    await expect(isMeetExplicitlyDownloadedFor("Ended")).resolves.toBe(false);
   });
 
   it("leaves an ended meet alone when there is no server clock sample yet", async () => {

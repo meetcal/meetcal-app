@@ -8,6 +8,10 @@ const RENDER_APP_MODAL =
 const TEST_SUPPORT = 'convex-tests/support/';
 const NETINFO_CONFIGURATION_AND_CONNECTION_TYPE = ['src/app/_layout.tsx', 'src/lib/device-facts.ts'];
 
+const MEETS_LIST_RESOURCE = 'src/lib/database/meets-list-resource.ts';
+const READ_THE_MEETS_LIST =
+  'Read availableMeets from useSelectedMeet, or meetsListResource, which keeps the stored list, shares one request and ignores an empty answer.';
+
 const OWNED_NAMES = [
   {
     kind: 'import',
@@ -37,6 +41,20 @@ const OWNED_NAMES = [
     in: 'src/',
     owners: ['src/utils/calendar.ts', 'src/lib/api/api-meet-mappers.ts'],
     instead: 'Call sessionStartMs from @/utils/timezone for when a session starts; it answers null when that is unknown.',
+  },
+  {
+    kind: 'import',
+    names: ['getCachedMeets'],
+    in: 'src/',
+    owners: [MEETS_LIST_RESOURCE, 'src/lib/database/meets-fetch.ts', 'src/lib/database/downloaded-meet-expiry.ts'],
+    instead: READ_THE_MEETS_LIST,
+  },
+  {
+    kind: 'import',
+    names: ['setCachedMeets', 'fetchApiMeets'],
+    in: 'src/',
+    owners: [MEETS_LIST_RESOURCE],
+    instead: READ_THE_MEETS_LIST,
   },
   {
     kind: 'member',

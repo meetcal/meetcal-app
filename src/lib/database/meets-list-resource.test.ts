@@ -1,8 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { fetchApiMeets } from "@/lib/api/meets-api";
-import { fetchMeetsFresh } from "@/lib/database/meets-fetch";
 import { getCachedMeets, MEETS_LIST_CACHE_KEY } from "@/lib/database/meets-list-cache";
+import { meetsListResource } from "@/lib/database/meets-list-resource";
 import { isOfflineError } from "@/lib/database/tagged-read";
 import { isNetworkAvailable } from "@/lib/networkUtils";
 
@@ -18,18 +18,20 @@ const meet = (name: string) =>
 
 const storedList = () => AsyncStorage.getItem(MEETS_LIST_CACHE_KEY);
 
-describe("fetchMeetsFresh and the cached meets list", () => {
+describe("meetsListResource", () => {
   beforeEach(async () => {
     await AsyncStorage.clear();
     jest.mocked(isNetworkAvailable).mockResolvedValue(true);
     jest.mocked(fetchApiMeets).mockReset();
   });
 
-  it("keeps the cached list when /meets answers with no meets, but still returns none", async () => {
+  it("keeps the cached list when /meets answers with no meets, and answers with it", async () => {
     await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, JSON.stringify([meet("Meet A"), meet("Meet B")]));
     jest.mocked(fetchApiMeets).mockResolvedValueOnce([]);
 
-    await expect(fetchMeetsFresh()).resolves.toEqual([]);
+    const answer = await meetsListResource.revalidate();
+
+    expect(answer.data.map((m) => m.name)).toEqual(["Meet A", "Meet B"]);
 
     expect((await getCachedMeets()).map((m) => m.name)).toEqual(["Meet A", "Meet B"]);
     expect(JSON.parse((await storedList()) ?? "[]")).toHaveLength(2);
@@ -39,7 +41,7 @@ describe("fetchMeetsFresh and the cached meets list", () => {
     await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, JSON.stringify([meet("Meet A"), meet("Meet B")]));
     jest.mocked(fetchApiMeets).mockResolvedValueOnce([meet("Meet C")]);
 
-    await fetchMeetsFresh();
+    await meetsListResource.revalidate();
 
     expect(JSON.parse((await storedList()) ?? "[]").map((m: { name: string }) => m.name)).toEqual(["Meet C"]);
   });
@@ -47,16 +49,26 @@ describe("fetchMeetsFresh and the cached meets list", () => {
   it("writes an empty answer when there was no cache to lose", async () => {
     jest.mocked(fetchApiMeets).mockResolvedValueOnce([]);
 
-    await fetchMeetsFresh();
+    await meetsListResource.revalidate();
 
     await expect(storedList()).resolves.toBe("[]");
+  });
+
+  it("stores the list again after Clear Cache removed it, though it has not changed", async () => {
+    jest.mocked(fetchApiMeets).mockResolvedValue([meet("Meet A")]);
+    await meetsListResource.revalidate();
+    await AsyncStorage.removeItem(MEETS_LIST_CACHE_KEY);
+
+    await meetsListResource.revalidate();
+
+    expect((await getCachedMeets()).map((m) => m.name)).toEqual(["Meet A"]);
   });
 
   it("asks nothing offline and does not report the missing connection as an error", async () => {
     const reported = jest.spyOn(console, "error").mockImplementation(() => {});
     jest.mocked(isNetworkAvailable).mockResolvedValue(false);
 
-    expect(isOfflineError(await fetchMeetsFresh().catch((error: unknown) => error))).toBe(true);
+    expect(isOfflineError(await meetsListResource.revalidate().catch((error: unknown) => error))).toBe(true);
 
     expect(fetchApiMeets).not.toHaveBeenCalled();
     expect(reported).not.toHaveBeenCalled();

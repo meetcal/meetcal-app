@@ -1,6 +1,6 @@
 import { MeetName } from '@/data/types/meet';
 import { meetCalendarDateAnchor, toMeetCalendarDate } from '@/utils/dateTime';
-import { getTrustedNow } from '@/lib/api/server-clock';
+import { awaitServerClock, getTrustedNow } from '@/lib/api/server-clock';
 import { devLog } from '@/lib/logger';
 import { getCachedMeets } from './meets-list-cache';
 import { getExplicitMeetDownloads, updateDownloadEndDates } from './meet-downloads-registry';
@@ -20,6 +20,7 @@ export function hasMeetEnded(endDate: string, now: number): boolean {
 
 export async function clearExpiredDownloadedMeets(): Promise<void> {
   try {
+    await awaitServerClock();
     const trustedNow = getTrustedNow();
     if (!trustedNow) {
       devLog('Skipping downloaded meet expiry: no server clock sample yet');

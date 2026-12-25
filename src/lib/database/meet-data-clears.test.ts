@@ -14,6 +14,7 @@ const mockStorage = new Map<string, string>();
 let mockTrustedNow: () => Date | null = () => new Date();
 
 jest.mock("@/lib/api/server-clock", () => ({
+  awaitServerClock: async () => null,
   getTrustedNow: () => mockTrustedNow(),
 }));
 
