@@ -205,13 +205,17 @@ test("a load that failed offline explains it plainly and loads again on reconnec
 
 test("a request that never answers times out with a clear error", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "The 20 s timeout is the same in every browser.");
-  test.setTimeout(60_000);
+  await page.clock.install();
   await mockSubscribedUser(page);
+  let reads = 0;
   await routeQuery(page, "reference:standards", () => {
+    reads += 1;
   });
 
   await page.goto("/standards");
-  await expect(page.getByRole("alert")).toContainText("MeetCal took too long to answer", { timeout: 30_000 });
+  await expect.poll(() => reads).toBe(1);
+  await page.clock.fastForward(20_000);
+  await expect(page.getByRole("alert")).toContainText("MeetCal took too long to answer");
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
@@ -388,7 +392,13 @@ test("a bootstrap that never loads still offers a reload", async ({ page }) => {
   await page.goto("/standards");
   const reload = page.getByRole("link", { name: "Reload the page" });
   await expect(reload).toBeHidden();
-  await expect(reload).toBeVisible({ timeout: 15_000 });
+  const revealDelayMs = await page.locator(".app-loading-slow").evaluate((element) => {
+    const [reveal] = element.getAnimations();
+    reveal.finish();
+    return reveal.effect?.getTiming().delay;
+  });
+  expect(revealDelayMs).toBe(10_000);
+  await expect(reload).toBeVisible();
   await expect(reload).toHaveCSS("color", await page.evaluate(() => {
     const probe = document.createElement("span");
     probe.style.color = "var(--text)";
