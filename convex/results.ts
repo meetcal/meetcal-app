@@ -20,6 +20,7 @@ import {
   athleteResults,
   choiceOf,
   choicesInOrder,
+  hasResults,
   lifterById,
   lifterCard,
   lifterOfMembership,
@@ -28,6 +29,7 @@ import {
   rowsOfLifter,
   unlinked,
   type AthleteAnswer,
+  type AthleteResults,
 } from './lib/lifterHistory';
 import { cleanNameList, distinctNameKeys, newestSpelling, normalizeName, requestedNamesByKey } from './lib/names';
 import {
@@ -487,20 +489,28 @@ export const athlete = premiumQuery('results:athlete', {
       const [lifter, rows] = await Promise.all([lifterById(ctx, athleteId), rowsOfLifter(ctx, athleteId, [nameKey])]);
       return athleteResults(lifterCard(athleteId, lifter, rows, year), rows, args.cutoffDate);
     };
+    let memberWithoutResults: AthleteResults | null = null;
     if (args.lifter !== undefined) {
       requireNonEmpty('lifter', args.lifter);
       if (!args.lifter.startsWith(WCH_ID_PREFIX)) return await sport80Answer(args.lifter);
       if (!shown(WCH_FEDERATION)) throw apiError(404, 'Canadian lifter not found');
     } else if (args.other !== true && args.membership !== undefined) {
       const member = await lifterOfMembership(ctx, args.membership);
-      if (member !== null && shown(federationOfSiteId(member))) return await sport80Answer(member);
+      if (member !== null && shown(federationOfSiteId(member))) {
+        const own = await sport80Answer(member);
+        if (hasResults(own)) return own;
+        memberWithoutResults = own;
+      }
     }
     const cached = args.lifter === undefined ? (await readShownHistories(ctx, [nameKey], shown)).get(nameKey) ?? [] : [];
     const canada = args.lifter !== undefined || cached.some((row) => row.federation === WCH_FEDERATION)
       ? await canadianLifters(await historyRows(ctx, nameKey))
       : null;
     const history = canada ? newestFirst([...cached.filter((row) => row.federation !== WCH_FEDERATION), ...canada.results]) : cached;
-    if (args.other === true && args.lifter === undefined) return athleteResults(null, history.filter(unlinked), args.cutoffDate);
+    if (memberWithoutResults !== null || (args.other === true && args.lifter === undefined)) {
+      const others = athleteResults(null, history.filter(unlinked), args.cutoffDate);
+      return memberWithoutResults !== null && !hasResults(others) ? memberWithoutResults : others;
+    }
     const byLifter = rowsByLifter(history);
     const answer = async (id: string) => {
       if (!id.startsWith(WCH_ID_PREFIX)) return await sport80Answer(id);

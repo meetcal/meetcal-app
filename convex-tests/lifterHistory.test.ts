@@ -184,6 +184,42 @@ describe('one athlete’s results', () => {
     expect(await ask(ctx, { name: 'Taylor Johnson', membership: '999' })).toMatchObject({ kind: 'choose' });
   });
 
+  describe('a member none of whose results is linked (#880)', () => {
+    const unlinkedMember = (results: Row[]) =>
+      fakeMutationCtx({
+        lifters: [lifter('20730'), lifter('77', { name: 'Taylor Johnson' })],
+        lifter_memberships: [{ membership: '900', athleteId: '77' }],
+        lifter_names: [{ nameKey: 'taylor johnson', athleteId: '77' }],
+        lifting_results: results,
+      }).ctx;
+    const old = result({ eventId: '500', meet: 'Old Meet', date: '2001-01-01' });
+    const others = result({ lifterId: '20730', lifterMatch: 'history' });
+
+    it('gets the results no lifter holds under the name, as the name alone answers them', async () => {
+      const ctx = unlinkedMember([old]);
+      const answer = await ask(ctx, { name: 'Taylor Johnson', membership: '900', cutoffDate: '2000-01-01' });
+      expect(rowsOf(answer)).toEqual([['Old Meet', undefined]]);
+      expect(answer).toEqual(await ask(ctx, { name: 'Taylor Johnson', cutoffDate: '2000-01-01' }));
+    });
+
+    it('never gets a result linked to a different lifter', async () => {
+      expect(rowsOf(await ask(unlinkedMember([old, others]), { name: 'Taylor Johnson', membership: '900' }))).toEqual([['Old Meet', undefined]]);
+      const onlyOthers = await ask(unlinkedMember([others]), { name: 'Taylor Johnson', membership: '900' });
+      expect(onlyOthers).toMatchObject({ kind: 'results', lifter: { id: '77' }, json: '[]' });
+    });
+
+    it('gets only their own results once one is linked, and a lifter asked for by id is answered as before', async () => {
+      const own = result({ eventId: '600', meet: 'Own Meet', date: '2024-01-01', lifterId: '77', lifterMatch: 'history' });
+      expect(rowsOf(await ask(unlinkedMember([old, own]), { name: 'Taylor Johnson', membership: '900' }))).toEqual([['Own Meet', '77']]);
+      expect(await ask(unlinkedMember([old]), { name: 'Taylor Johnson', lifter: '77' })).toMatchObject({ lifter: { id: '77' }, json: '[]' });
+    });
+
+    it('leaves out a hidden federation’s unlinked results', async () => {
+      const british = result({ federation: 'BWL', eventId: 'bwl-1', meet: 'British Open' });
+      expect(rowsOf(await ask(unlinkedMember([old, british]), { name: 'Taylor Johnson', membership: '900' }))).toEqual([['Old Meet', undefined]]);
+    });
+  });
+
   it('answers the results no lifter holds when asked for the others', async () => {
     const { ctx } = twoLifters([result({ eventId: '500', meet: 'Old Meet', date: '2001-01-01' })]);
     const answer = await ask(ctx, { name: 'Taylor Johnson', other: true });
