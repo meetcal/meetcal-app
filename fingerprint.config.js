@@ -15,10 +15,11 @@ const config = {
   extraSources: [
     nativeSource("plugins/ios-app-intents", "iOS App Intents sources"),
     nativeSource("plugins/ios-saved-widget", "iOS saved-sessions widget bridge"),
-    nativeSource("targets", "iOS widget extension"),
+    nativeSource("plugins/ios-watch-sync", "Apple Watch connectivity bridge"),
+    nativeSource("targets", "iOS widget extension and Apple Watch targets"),
     nativeSource("widget", "Android widget sources"),
   ],
-  ignorePaths: ["targets/*/generated.entitlements"],
+  ignorePaths: ["targets/*/generated.entitlements", "targets/*/Assets.xcassets/**"],
 };
 
 module.exports = config;
