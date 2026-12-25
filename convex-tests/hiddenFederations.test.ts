@@ -1,4 +1,4 @@
-import { computeStatsRows } from '../convex/lib/clubStats';
+import { computeStats } from '../convex/lib/clubStats';
 import { computeMeetResults, meetHasRows, meetPageBudget, nextMeetRow } from '../convex/lib/meetData';
 import { INDEX_RANGES_ONE_QUERY_MAY_READ } from '../convex/lib/readBudget';
 import { MAX_INCLUDED_FEDERATIONS } from '../convex/lib/federations';
@@ -80,14 +80,14 @@ describe('meets hold only the results of federations shown by default', () => {
     const store = world();
     expect((await computeMeetResults(store.ctx as never, MIXED)).map((row) => [row.name, row.federation])).toEqual([['Ann Lee', 'USAW']]);
     expect(await computeMeetResults(store.ctx as never, BRITISH_ONLY)).toEqual([]);
-    expect((await computeStatsRows(store.ctx as never, MIXED)).map((row) => row.name)).toEqual(['Ann Lee']);
+    expect(((await computeStats(store.ctx as never, MIXED)).rows).map((row) => row.name)).toEqual(['Ann Lee']);
     const answer = await handlerOf<{ meets: string[] }, { json: string }>(attendance)(store.ctx, { meets: [MIXED] });
     expect(JSON.parse(answer.json)).toEqual([expect.objectContaining({ meet: MIXED, lifters: 1 })]);
   });
 
   it("reads a lifter's previous best from USAW results only", async () => {
     const store = world();
-    const [row] = await computeStatsRows(store.ctx as never, MIXED);
+    const [row] = (await computeStats(store.ctx as never, MIXED)).rows;
     expect(row).toMatchObject({ total: 210, previous_best: 190 });
   });
 
@@ -101,7 +101,7 @@ describe('meets hold only the results of federations shown by default', () => {
         ...(british ? [result('Ann Lee', BRITISH_ONLY, '2025-05-02', 'BWL', { total: 250, lifterId: 'bwl-150' })] : []),
       ],
     });
-    const [row] = await computeStatsRows(store.ctx as never, MIXED);
+    const [row] = (await computeStats(store.ctx as never, MIXED)).rows;
     expect(row).toMatchObject({ total: 200, previous_best: 210 });
   });
 });

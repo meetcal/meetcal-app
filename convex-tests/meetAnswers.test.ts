@@ -1,4 +1,5 @@
-import { editionMedals, needsRoster, type RosterEntry } from '../convex/lib/placings';
+import type { RosterEntry } from '../convex/lib/medals';
+import { editionMedals, needsRoster } from '../convex/lib/placings';
 import { summarizeEdition } from '../convex/lib/meetSummary';
 import { meetNameMatches, meetNameWords, matchingMeetNames } from '../convex/lib/meetNameMatch';
 import type { ApiLiftingResult } from '../convex/lib/results';

@@ -1,5 +1,5 @@
 import { fakeDb } from './support/fakeDb';
-import { computeStatsRows, previousBests, statsPreviousBestKeys, type PreviousBest } from '../convex/lib/clubStats';
+import { computeStats, previousBests, statsPreviousBestKeys, type PreviousBest } from '../convex/lib/clubStats';
 
 type Row = Record<string, unknown>;
 
@@ -36,7 +36,7 @@ const tables = {
 async function statsRows(known?: PreviousBest[], club?: string) {
   const { db } = fakeDb(tables);
   const query = jest.spyOn(db, 'query');
-  const rows = await computeStatsRows({ db } as never, 'Nationals', club, known);
+  const rows = (await computeStats({ db } as never, 'Nationals', club === undefined ? undefined : (entry) => entry.club === club, known)).rows;
   return { rows, resultReads: query.mock.calls.filter(([table]) => table === 'lifting_results').length };
 }
 

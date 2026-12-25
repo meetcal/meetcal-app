@@ -9,6 +9,7 @@ import { sameEditionDates } from '../lib/dates';
 import { isAnotherEvent, matchNearest, meetStatusAt, nextMeetStatus, type DatedEvent, type ListedEvent, type MeetStatus } from '../lib/meetStatus';
 import { normalizeName } from '../lib/names';
 import { isMeetTimeZone } from '../lib/validation';
+import { knownVenuePart } from '../lib/venue';
 import { type WriteHint, recordWrite } from './hints';
 import { type UpsertOutcome } from './shared';
 
@@ -294,8 +295,6 @@ export const setMeetStatus = internalMutation({
   },
 });
 
-const PLACEHOLDERS = new Set(['', 'TBD', 'Unknown']);
-
 const isSameTitle = (a: string, b: string) => normalizeName(a) === normalizeName(b);
 
 function isMeetOfUndated(meet: Doc<'meets'>, undated: readonly { name: string; year?: number }[], dated: readonly DatedEvent[]): boolean {
@@ -377,7 +376,8 @@ export const syncUsamwEvents = internalMutation({
       }
       const site: Partial<Doc<'meets'>> = { startDate: event.startDate, endDate: event.endDate };
       for (const field of ['venueName', 'venueCity', 'venueState'] as const) {
-        if (!PLACEHOLDERS.has(event[field])) site[field] = event[field];
+        const known = knownVenuePart(event[field]);
+        if (known) site[field] = known;
       }
       if (site.venueState && !match.timeZoneLocked) {
         if (event.timeZone?.trim()) site.timeZone = event.timeZone;

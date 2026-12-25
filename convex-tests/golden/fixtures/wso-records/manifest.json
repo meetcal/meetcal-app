@@ -1,0 +1,817 @@
+{
+  "job": "wso-records",
+  "only": [
+    "California South",
+    "Georgia",
+    "Pacific Northwest",
+    "California North",
+    "DMV",
+    "Florida",
+    "Carolina",
+    "Tennessee-Kentucky",
+    "Ohio",
+    "Pennsylvania-West Virginia",
+    "Illinois",
+    "Mountain South",
+    "New York",
+    "Missouri Valley",
+    "Minnesota-Dakotas",
+    "Texas-Oklahoma"
+  ],
+  "recordedAt": "2026-12-25T06:24:25.939Z",
+  "seed": {},
+  "exchanges": [
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1HM1H51pUmhoWDdSUp2RT-mCaUX2a8NB7aUSYVwWT0AU/htmlview",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "file": "01.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1HM1H51pUmhoWDdSUp2RT-mCaUX2a8NB7aUSYVwWT0AU/gviz/tq?tqx=out:csv&gid=908416148",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "02.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1pmZ1j3KJyms0Dlk3xz_VVf6mWq6tqdZj/htmlview",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "file": "03.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1pmZ1j3KJyms0Dlk3xz_VVf6mWq6tqdZj/gviz/tq?tqx=out:csv&gid=1648178012",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "04.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1ZAs27jQCPYTVgLuQ-feBHSO-BgGjGCewUs0djG23pXQ/htmlview",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "file": "05.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1ZAs27jQCPYTVgLuQ-feBHSO-BgGjGCewUs0djG23pXQ/gviz/tq?tqx=out:csv&headers=1&gid=245473531",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "06.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1vYD2H6si9FyEO-Tc24DoFZOmST0r5hCn/htmlview",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "file": "07.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1vYD2H6si9FyEO-Tc24DoFZOmST0r5hCn/gviz/tq?tqx=out:csv&gid=799684986",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "08.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/htmlview",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "file": "09.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/gviz/tq?tqx=out:csv&gid=490899077",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "10.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/gviz/tq?tqx=out:csv&gid=1300164988",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "11.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/gviz/tq?tqx=out:csv&gid=1950298087",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "12.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/gviz/tq?tqx=out:csv&gid=660284224",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "13.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/gviz/tq?tqx=out:csv&gid=662417948",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "14.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/gviz/tq?tqx=out:csv&gid=1222085467",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "15.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/gviz/tq?tqx=out:csv&gid=1267986954",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "16.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/gviz/tq?tqx=out:csv&gid=411054882",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "17.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/gviz/tq?tqx=out:csv&gid=1758139651",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "18.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/gviz/tq?tqx=out:csv&gid=1041309770",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "19.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/gviz/tq?tqx=out:csv&gid=1879007867",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "20.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/gviz/tq?tqx=out:csv&gid=1005330611",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "21.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/gviz/tq?tqx=out:csv&gid=1193133330",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "22.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/gviz/tq?tqx=out:csv&gid=373452428",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "23.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/gviz/tq?tqx=out:csv&gid=851164639",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "24.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/gviz/tq?tqx=out:csv&gid=1894058438",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "25.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/16sNrOTnGrGeXE4L5skgCfE5vLTA7ggpaHWfMQNh0DfQ/gviz/tq?tqx=out:csv&gid=575067900",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "26.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1rKFzpkLCT-FE2SzM0qpUOoZ788YHl7dg/htmlview",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "file": "27.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1rKFzpkLCT-FE2SzM0qpUOoZ788YHl7dg/gviz/tq?tqx=out:csv&gid=1785893123",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "28.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1rKFzpkLCT-FE2SzM0qpUOoZ788YHl7dg/gviz/tq?tqx=out:csv&gid=1157313505",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "29.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1rKFzpkLCT-FE2SzM0qpUOoZ788YHl7dg/gviz/tq?tqx=out:csv&gid=2109027801",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "30.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1rKFzpkLCT-FE2SzM0qpUOoZ788YHl7dg/gviz/tq?tqx=out:csv&gid=448005775",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "31.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/htmlview",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "file": "32.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=1779755129",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "33.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=27063885",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "34.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=667043464",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "35.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=1045185509",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "36.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=851531892",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "37.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=584936465",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "38.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=960378566",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "39.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=128232849",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "40.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=2093527596",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "41.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=1907373828",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "42.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=512441557",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "43.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=2064602107",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "44.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=1491194743",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "45.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=1239321925",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "46.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=774289343",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "47.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=277057087",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "48.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=2131213334",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "49.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=2071588805",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "50.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=1519130003",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "51.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=1957881328",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "52.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=1372277448",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "53.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=27806393",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "54.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=1291308692",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "55.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=1568992671",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "56.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=632748505",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "57.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=834676091",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "58.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=1265186696",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "59.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=807979329",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "60.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=69227190",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "61.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=1773916496",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "62.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=498006525",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "63.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=132448598",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "64.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=1822141030",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "65.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r/gviz/tq?tqx=out:csv&headers=1&gid=101457918",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "66.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1fX-Ft3PuLn8BCE2thhwPEXFTEUTN7yJGxWi7LMajAD8/htmlview",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "file": "67.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1fX-Ft3PuLn8BCE2thhwPEXFTEUTN7yJGxWi7LMajAD8/gviz/tq?tqx=out:csv&gid=0",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "68.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1fX-Ft3PuLn8BCE2thhwPEXFTEUTN7yJGxWi7LMajAD8/gviz/tq?tqx=out:csv&gid=746965671",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "69.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1fX-Ft3PuLn8BCE2thhwPEXFTEUTN7yJGxWi7LMajAD8/gviz/tq?tqx=out:csv&gid=1263051690",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "70.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1fX-Ft3PuLn8BCE2thhwPEXFTEUTN7yJGxWi7LMajAD8/gviz/tq?tqx=out:csv&gid=2144687196",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "71.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1fX-Ft3PuLn8BCE2thhwPEXFTEUTN7yJGxWi7LMajAD8/gviz/tq?tqx=out:csv&gid=727485978",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "72.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1fX-Ft3PuLn8BCE2thhwPEXFTEUTN7yJGxWi7LMajAD8/gviz/tq?tqx=out:csv&gid=1922990492",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "73.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1fX-Ft3PuLn8BCE2thhwPEXFTEUTN7yJGxWi7LMajAD8/gviz/tq?tqx=out:csv&gid=277965842",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "74.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1fX-Ft3PuLn8BCE2thhwPEXFTEUTN7yJGxWi7LMajAD8/gviz/tq?tqx=out:csv&gid=2131432096",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "75.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR8exp9-mwi8dpkZa9-48G-CUVuZ5rAlpOYdMCiNMka25wZ6V2XPLurpgMDtyiarqnQxYrW6dWfQ042/pub?gid=908123897&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "76.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR8exp9-mwi8dpkZa9-48G-CUVuZ5rAlpOYdMCiNMka25wZ6V2XPLurpgMDtyiarqnQxYrW6dWfQ042/pub?gid=1470799505&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "77.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR8exp9-mwi8dpkZa9-48G-CUVuZ5rAlpOYdMCiNMka25wZ6V2XPLurpgMDtyiarqnQxYrW6dWfQ042/pub?gid=1650165633&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "78.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR8exp9-mwi8dpkZa9-48G-CUVuZ5rAlpOYdMCiNMka25wZ6V2XPLurpgMDtyiarqnQxYrW6dWfQ042/pub?gid=80509707&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "79.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR8exp9-mwi8dpkZa9-48G-CUVuZ5rAlpOYdMCiNMka25wZ6V2XPLurpgMDtyiarqnQxYrW6dWfQ042/pub?gid=1381991871&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "80.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR8exp9-mwi8dpkZa9-48G-CUVuZ5rAlpOYdMCiNMka25wZ6V2XPLurpgMDtyiarqnQxYrW6dWfQ042/pub?gid=1545069771&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "81.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR8exp9-mwi8dpkZa9-48G-CUVuZ5rAlpOYdMCiNMka25wZ6V2XPLurpgMDtyiarqnQxYrW6dWfQ042/pub?gid=14757518&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "82.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vR8exp9-mwi8dpkZa9-48G-CUVuZ5rAlpOYdMCiNMka25wZ6V2XPLurpgMDtyiarqnQxYrW6dWfQ042/pub?gid=846901037&single=true&output=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "83.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.illinoisweightlifting.com/",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html;charset=utf-8",
+      "file": "84.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.illinoisweightlifting.com/s/IL-WSO-Records-20261214-9m5r.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "85.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://mountainsouth.org/records/",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=UTF-8",
+      "file": "86.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://mountainsouth.org/wp-content/uploads/2026/11/Mountain-South-WSO-Records-2026-11-01-MEN.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "87.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://mountainsouth.org/wp-content/uploads/2026/11/Mountain-South-WSO-Records-2026-11-01-WOMEN.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "88.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.nywso.com/state-records",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=UTF-8",
+      "file": "89.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.nywso.com/_files/ugd/aba8a0_ebdd0656434a4f2992b52d73d92979c5.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "90.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.nywso.com/_files/ugd/aba8a0_faf442aae41d4c2db053f19eb5458d2e.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "91.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.nywso.com/_files/ugd/aba8a0_2afcfb4af4d34261a782369d65ca3047.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "92.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.nywso.com/_files/ugd/aba8a0_b3502df44b7f46469e9e0f0caf57130e.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "93.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.nywso.com/_files/ugd/aba8a0_50a5d46a9fdc4a9fab9067c518408ba6.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "94.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://missourivalleyweightlifting.org/records/",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=UTF-8",
+      "file": "95.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1PHYJ-lhkXYMrQIIo6YaipePFxruSfbRw1TEUtIoknR0/gviz/tq?tqx=out:csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "96.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1tVJuneaIrPigqz5V9dLH9kKMbtU3sQC9/export?format=csv",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "97.csv.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1gbLq6S4ebW7SGJy4ZyYJZ7ZjOCLjBedjIJzfp9AqIpI/htmlview",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "file": "98.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://docs.google.com/spreadsheets/d/1gbLq6S4ebW7SGJy4ZyYJZ7ZjOCLjBedjIJzfp9AqIpI/export?format=csv&gid=1649080864",
+      "body": null,
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "file": "99.csv.gz"
+    }
+  ]
+}

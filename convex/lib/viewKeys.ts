@@ -72,7 +72,7 @@ export const VIEW_SOURCES = {
   meetRoster: ['athletes', 'session_schedule'],
   meetAthletes: ['athletes'],
   meetTimelines: ['athletes', 'lifting_results'],
-  meetStats: ['athletes', 'lifting_results'],
+  meetStats: ['meets', 'athletes', 'lifting_results'],
   meetKeys: ['athletes'],
   meetResults: ['lifting_results'],
   records: ['records'],
