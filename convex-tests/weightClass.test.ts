@@ -1,12 +1,12 @@
 import { classLimit, weightClassKey } from '../convex/lib/weightClass';
 import { sortByWeightClass } from '../convex/lib/sort';
-import { readFromProject } from '@/test-support/project-files';
+import shared from '../fixtures/weight-classes.json';
 
 type Labels = { classes: { label: string; kilograms: number; open: boolean }[]; not_classes: string[]; lightest_first: string[] };
 
-const labels = JSON.parse(readFromProject('cli', 'tests/fixtures/weight_classes.json')) as Labels;
+const labels: Labels = shared;
 
-describe('weight classes, read as the CLI reads them (`cli/tests/fixtures/weight_classes.json`)', () => {
+describe('weight classes, read as the website and the CLI read them (`fixtures/weight-classes.json`)', () => {
   it.each(labels.classes)('reads $label as $kilograms kg', ({ label, kilograms, open }) => {
     expect(classLimit(label)).toEqual({ limit: kilograms, open });
     expect(weightClassKey(label)).toEqual([false, kilograms, open]);
