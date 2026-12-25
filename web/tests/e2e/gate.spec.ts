@@ -198,6 +198,9 @@ for (const unreachable of ["Convex", "Clerk"] as const) {
     await page.clock.install();
     const { server, passRequests } = await mockAuth(page);
     server.rotatesInMs = 0;
+    await routeQuery(page, "reference:recordCategories", (route) =>
+      route.fulfill(textAnswer([{ record_type: "IWF", gender: "Men", age_category: "Senior" }])),
+    );
     await routeQuery(page, "reference:records", (route) => route.fulfill(textAnswer([])));
     let standardsReads = 0;
     await routeQuery(page, "reference:standards", (route) => {
@@ -206,7 +209,8 @@ for (const unreachable of ["Convex", "Clerk"] as const) {
     });
 
     await page.goto("/records");
-    await expect(page.getByRole("heading", { level: 1, name: "Records" })).toBeVisible();
+    await expect(page.getByRole("cell", { name: "No records match these filters." })).toBeVisible();
+    await expect(page.getByLabel("Organization").getByRole("option", { name: "IWF" })).toBeAttached();
     expect(passRequests).toHaveLength(1);
 
     await page.clock.fastForward("11:00");
