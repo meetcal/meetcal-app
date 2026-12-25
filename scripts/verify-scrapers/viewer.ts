@@ -41,7 +41,8 @@ table{border-collapse:collapse;width:100%}
 .records th,.records td{text-align:left;vertical-align:top;padding:6px 10px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .records th{font-weight:600;border-top:0;color:var(--quiet)}
 .kind{font-weight:600;white-space:nowrap}
-.add .kind,.add .new{color:var(--green)}
+.records td:nth-child(2){white-space:nowrap;overflow-wrap:normal}
+.add .kind,.new{color:var(--green)}
 .remove .kind,.old{color:var(--red)}
 .update .kind{color:var(--blue)}
 .source{table-layout:fixed;font:13px/1.55 ui-monospace,"SF Mono",Consolas,monospace;margin-bottom:12px}
