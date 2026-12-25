@@ -253,6 +253,23 @@ describe("what each Siri answer carries", () => {
     ]);
   });
 
+  it("puts the asked name before longer ones, so the card's rows never leave out the athlete the answer is about", () => {
+    const query = declaration("Queries.swift", "struct AthleteQuery");
+    expect(query).toContain("athletes.filter { sameName($0.name, name) } + athletes.filter { !sameName($0.name, name) }\n");
+    const matches = capture(query, /^ {4}static func matches\([^\n]*\n([\s\S]*?)^ {4}\}/m);
+    expect(Array.from(matches.matchAll(/return ((?!nil|AthleteEntity)[^\n}]+)/g), ([, returned]) => returned?.trim())).toEqual([
+      "exactNamesFirst(deduped, for: string)",
+      "[]",
+      "exactNamesFirst(found, for: string)",
+    ]);
+  });
+
+  it("keeps two athletes of one name on the start list apart", () => {
+    const query = declaration("Queries.swift", "struct AthleteQuery");
+    expect(query).toContain("let key = match.id\n");
+    expect(query).not.toContain("let key = match.name");
+  });
+
   it("names the one meet found, and lists the meets otherwise, with a blank search term counting as none", () => {
     const find = intent("FindMeetsIntent");
     expect(find).toContain("let term = CompDataFilters.clean(searchTerm)\n");
