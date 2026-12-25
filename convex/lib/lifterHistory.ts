@@ -107,13 +107,17 @@ export async function lifterById(ctx: QueryCtx, athleteId: string): Promise<Doc<
     .unique();
 }
 
-export async function lifterOfEntry(ctx: QueryCtx, entry: { memberId: string; name: string }): Promise<string | null> {
+export async function holderOfNumber(ctx: QueryCtx, memberId: string): Promise<{ athleteId: string; nameKeys: string[] } | null> {
   const membership = await ctx.db
     .query('lifter_memberships')
-    .withIndex('by_membership', (q) => q.eq('membership', entry.memberId))
+    .withIndex('by_membership', (q) => q.eq('membership', memberId))
     .first();
-  if (membership === null) return null;
-  return memberIdNamesLifter(entry, await namesOfLifter(ctx, membership.athleteId)) ? membership.athleteId : null;
+  return membership && { athleteId: membership.athleteId, nameKeys: await namesOfLifter(ctx, membership.athleteId) };
+}
+
+export async function lifterOfEntry(ctx: QueryCtx, entry: { memberId: string; name: string }): Promise<string | null> {
+  const holder = await holderOfNumber(ctx, entry.memberId);
+  return holder !== null && memberIdNamesLifter(entry, holder.nameKeys) ? holder.athleteId : null;
 }
 
 export async function membershipsOfLifter(ctx: QueryCtx, athleteId: string): Promise<string[]> {
