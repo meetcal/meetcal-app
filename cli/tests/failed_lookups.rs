@@ -224,3 +224,34 @@ fn other_results_that_do_not_exist_are_a_failure() {
         "No results found for athlete \"Avery Fixture\" that no one lifter holds",
     );
 }
+
+#[test]
+fn a_division_with_no_rankings_says_what_matched_nothing() {
+    let division = "Open Men's 65kg";
+    let output = run_logged_in(
+        "rankings",
+        &["nat-rankings", division, "--federation", "usaw"],
+        vec![text(json!([]))],
+    );
+    assert_fails_with(
+        &output,
+        "No national rankings for \"Open Men's 65kg\" with --federation USAW.",
+    );
+
+    let output = run_logged_in(
+        "rankings-year",
+        &[
+            "nat-ranking-year",
+            division,
+            "--federation",
+            "USAW",
+            "--year",
+            "2019",
+        ],
+        vec![text(json!([]))],
+    );
+    assert_fails_with(
+        &output,
+        "No national rankings for \"Open Men's 65kg\" with --federation USAW --year 2019.",
+    );
+}

@@ -11,6 +11,8 @@
   nobody.
 - `attendance` shows a meet's own dates, in the table and in `--format json` and `csv`, instead of
   the dates on its results, which can all be the last day. Meets of one year are listed by those dates.
+- `nat-rankings` and `nat-ranking-year` fail and name the division, federation and year when nobody is
+  ranked, instead of printing an empty table.
 
 ## 4.1.0
 

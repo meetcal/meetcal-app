@@ -175,7 +175,7 @@ another release list (the tests' local server).
 or `reference:qualifyingTotalCategories` (every federation, gender and age group; every event,
 gender and age group) names the values to try. `wso-records`, `nat-rankings` and
 `adaptive-records` take their filters the same way; `standards` and `intl-rankings` read the whole
-table and filter it here.
+table and filter it here. A division with no national rankings is an error that names the filters.
 
 ### Club and WSO reports
 
