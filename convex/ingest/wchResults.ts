@@ -271,7 +271,7 @@ function uniqueWeighIn(row: Incoming, candidates: readonly StoredRow[] | undefin
   return match;
 }
 
-async function reconcileResultKeys(ctx: MutationCtx, file: SettledFile, rows: Incoming[], hints: WriteHint[]): Promise<{ file: SettledFile; rows: Incoming[] }> {
+async function reconcileResultKeys(ctx: MutationCtx, file: SettledFile, rows: Incoming[], hints: WriteHint[], finalOnly: boolean): Promise<{ file: SettledFile; rows: Incoming[] }> {
   const { eventId, meet } = file;
   if (!eventId || !meet) return { file, rows };
   const siblings = await filesOfEvent(ctx, eventId);
@@ -329,12 +329,14 @@ async function reconcileResultKeys(ctx: MutationCtx, file: SettledFile, rows: In
       continue;
     }
     const incomingIsNarrower = narrowerCategory(row.age, old.age);
-    if (narrowerCategory(old.age, row.age) || (incomingIsNarrower && finalKeys.has(resultKey(old)))) {
+    const storedIsNarrower = narrowerCategory(old.age, row.age);
+    const isFinal = finalKeys.has(resultKey(old));
+    if (isFinal ? incomingIsNarrower || storedIsNarrower : storedIsNarrower && !finalOnly) {
       updated.push({ ...row, age: old.age });
       keys.add(resultKey(old));
       continue;
     }
-    if (incomingIsNarrower) {
+    if (incomingIsNarrower && !finalOnly) {
       const ref = { name: row.name, age: row.age };
       changed.set(resultKey(old), ref);
       await ctx.db.patch(old._id, { ...ref, nameKey: normalizeName(row.name) });
@@ -422,7 +424,6 @@ export const settleWchResultFile = internalMutation({
       checkScan(file, previous, stored?.eventId);
     }
     const holdsResults = !!previous?.results.length;
-    if (allowShrink && file.status === 'empty' && holdsResults) throw new Error('a read that finds no results cannot delete the stored ones');
     if (file.status === 'failed' || file.status === 'unreadable') {
       if (preserve && holdsResults && file.status === 'failed') {
         await ctx.db.patch(previous._id, { checkedAt: now, error: file.error });
@@ -441,6 +442,7 @@ export const settleWchResultFile = internalMutation({
       await ctx.db.patch(previous._id, { checkedAt: now, error: 'kept previous results after an empty or duplicate read' });
       return { deleted: 0, status: previous.status };
     }
+    if (file.status === 'empty' && holdsResults) throw new Error('a read that finds no results cannot delete the stored ones');
     if (keep && previous.eventId !== file.eventId) throw new Error('backfill cannot move existing Canadian results');
     const sourceFile = stored ?? (keep ? previous : null);
     if (rows && file.contentHash && file.eventId) {
@@ -455,8 +457,8 @@ export const settleWchResultFile = internalMutation({
       }
     }
     const hints = sourceFile && rows ? await correctEdition(ctx, sourceFile, file) : [];
-    if (rows && !allowShrink) {
-      const agreed = await reconcileResultKeys(ctx, file, rows, hints);
+    if (rows) {
+      const agreed = await reconcileResultKeys(ctx, file, rows, hints, allowShrink ?? false);
       file = agreed.file;
       rows = agreed.rows;
     }
@@ -492,11 +494,11 @@ export const finishWchFiles = internalMutation({
     if (files.length > WCH_FINAL_FILES_MAX) throw new Error(`at most ${WCH_FINAL_FILES_MAX} files a call, got ${files.length}`);
     for (const { url, results } of files) {
       const entry = await ledgerEntry(ctx, url);
-      if (entry?.status !== 'stored' || !entry.eventId) throw new Error(`no stored Canadian results for ${url}`);
+      if (!entry?.eventId || !['stored', 'failed', 'unreadable'].includes(entry.status)) throw new Error(`no stored Canadian results for ${url}`);
       const stored = await eventResultsByKey(ctx, entry.eventId);
       const held = keysOf(entry).filter((key) => stored.get(resultKey(key))?.some((row) => row.federation === WCH_FEDERATION)).length;
       if (entry.results.length !== results || held !== results) throw new Error(`expected ${results} results of ${url}, the ledger lists ${entry.results.length} and ${held} are stored`);
-      await ctx.db.patch(entry._id, { final: true });
+      await ctx.db.patch(entry._id, { status: 'stored', attempts: 0, error: undefined, final: true });
     }
     return { files: files.length };
   },
