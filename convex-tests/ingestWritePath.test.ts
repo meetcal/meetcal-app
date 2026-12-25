@@ -689,6 +689,7 @@ describe('meet writes', () => {
         it.each([
           ['neither has its city', [on('Howard Cohen Masters', '2027-04-10'), onItsDays]],
           ['both have its city', [inReno('Howard Cohen Masters'), inReno('B Masters')]],
+          ['the city of one is unknown', [{ ...inReno('Howard Cohen Masters'), venueCity: 'TBD', venueState: 'TBD' }, inReno('B Masters')]],
           ['the other one in its city has its exact days', [{ ...inReno('Howard Cohen Masters'), endDate: '2027-04-11' }, inReno('B Masters')]],
           ['the other one is in a city of that name in another state', [{ ...inReno('Howard Cohen Masters'), endDate: '2027-04-11' }, { ...inReno('B Masters'), venueState: 'TX' }]],
         ])('leaves the meet alone and names both events when %s', async (_when, events) => {

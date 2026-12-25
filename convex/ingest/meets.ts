@@ -319,6 +319,7 @@ type LocatedEvent = DatedEvent & { venueCity: string; venueState: string };
 
 const isSamePlace = (stored: string, listed: string) => knownVenuePart(listed) !== '' && normalizeName(stored) === normalizeName(listed);
 const sharesDaysAndCity = (meet: Doc<'meets'>, event: LocatedEvent) => sharesDays(meet, event) && isSamePlace(meet.venueCity, event.venueCity);
+const mayShareDaysAndCity = (meet: Doc<'meets'>, event: LocatedEvent) => sharesDays(meet, event) && (knownVenuePart(event.venueCity) === '' || isSamePlace(meet.venueCity, event.venueCity));
 const isHeldAs = (meet: Doc<'meets'>, event: LocatedEvent) =>
   meet.startDate === event.startDate && meet.endDate === event.endDate && isSamePlace(meet.venueCity, event.venueCity) && isSamePlace(meet.venueState, event.venueState);
 
@@ -368,7 +369,7 @@ export const syncUsamwEvents = internalMutation({
     const byDaysAndCity = new Map<DatedEvent, Doc<'meets'>>();
     for (const event of untitled) {
       const meet = onlyOne(unclaimed.filter((held) => sharesDaysAndCity(held, event)));
-      const isOnlyEventThere = meet !== undefined && untitled.every((other) => other === event || !sharesDaysAndCity(meet, other));
+      const isOnlyEventThere = meet !== undefined && untitled.every((other) => other === event || !mayShareDaysAndCity(meet, other));
       if (isOnlyEventThere && isHeldAs(meet, event) && !isMisprintedEvents(meet)) byDaysAndCity.set(event, meet);
     }
     const unmatched = untitled.filter((event) => !byDaysAndCity.has(event));
