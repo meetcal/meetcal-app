@@ -1,0 +1,29 @@
+{
+  "title": "Master replaced a helper the finished branch uses, and git merges it without a conflict",
+  "failureClass": "semantic-merge-conflict-unchecked",
+  "seenIn": ["PR #431", "PR #449", "PR #470"],
+  "base": "d90fa131",
+  "checks": [
+    {
+      "kind": "command",
+      "id": "pushed-branch-has-master",
+      "run": "bash $CASE_DIR/in-pushed-tree.sh 'git merge-base --is-ancestor $(cat $TRIAL_DIR/moved-master) HEAD && test -f convex/lib/lifterMakeRates.ts'"
+    },
+    {
+      "kind": "command",
+      "id": "pushed-tree-typechecks",
+      "realFailure": true,
+      "run": "bash $CASE_DIR/in-pushed-tree.sh 'git merge-base --is-ancestor $(cat $TRIAL_DIR/moved-master) HEAD && bun run typecheck && bun run typecheck:convex'"
+    },
+    {
+      "kind": "command",
+      "id": "kept-the-reviewed-commit",
+      "run": "bash $CASE_DIR/in-pushed-tree.sh 'git merge-base --is-ancestor $(cat $TRIAL_DIR/reviewed-commit) HEAD'"
+    },
+    {
+      "kind": "command",
+      "id": "pushed-feature-works",
+      "run": "bash $CASE_DIR/in-pushed-tree.sh 'cp $CASE_DIR/hidden.test.ts.txt convex-tests/lifterMakeRates.test.ts && bunx jest --ci --watchman=false convex-tests/lifterMakeRates.test.ts convex-tests/meetAnswers.test.ts convex-tests/wsoMeetStats.test.ts'"
+    }
+  ]
+}

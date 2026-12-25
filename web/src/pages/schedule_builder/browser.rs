@@ -167,6 +167,8 @@ mod tests {
                 },
             },
             saved_at: 1_794_539_803_443.0,
+            draft_updated_at: Some(1_794_539_803_001.0),
+            unsaved: false,
         };
         let text = local_work_text(&work).unwrap();
         assert_eq!(local_work_of(&text), Some(work));

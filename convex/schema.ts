@@ -330,6 +330,7 @@ export default defineSchema({
     baseVersion: v.optional(baseVersionValidator),
     updatedAt: v.number(),
   })
+    .index('by_meet', ['meet'])
     .index('by_userId_and_meet', ['userId', 'meet'])
     .index('by_userId_and_updatedAt', ['userId', 'updatedAt']),
 
@@ -359,6 +360,7 @@ export default defineSchema({
     .index('by_userId', ['userId']),
 
   schedule_builder_loads: defineTable({ eventId: v.string(), meet: v.string(), loadedAt: v.number(), userId: v.optional(v.string()) })
+    .index('by_meet', ['meet'])
     .index('by_eventId_and_loadedAt', ['eventId', 'loadedAt'])
     .index('by_loadedAt', ['loadedAt'])
     .index('by_userId_and_loadedAt', ['userId', 'loadedAt']),

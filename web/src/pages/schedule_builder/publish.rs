@@ -41,7 +41,7 @@ fn after_publish(work: Work, outcome: &PublishOutcome) -> Work {
 pub(crate) fn PublishPanel(
     meet: String,
     work: Memo<Option<Work>>,
-    on_published: Callback<Work>,
+    on_live: Callback<Work>,
     publishing: RwSignal<bool>,
 ) -> impl IntoView {
     let auth = expect_context::<AuthContext>();
@@ -54,7 +54,7 @@ pub(crate) fn PublishPanel(
             <h2 id="builder-publish-heading">"Publish to MeetCal"</h2>
             {move || match auth.state.get() {
                 AuthState::SignedIn(user) => {
-                    view! { <SignedInPublish meet=meet.get_value() user work on_published in_flight_edits=publishing /> }
+                    view! { <SignedInPublish meet=meet.get_value() user work on_live in_flight_edits=publishing /> }
                         .into_any()
                 }
                 AuthState::Loading => {
@@ -109,7 +109,7 @@ fn SignedInPublish(
     meet: String,
     user: String,
     work: Memo<Option<Work>>,
-    on_published: Callback<Work>,
+    on_live: Callback<Work>,
     in_flight_edits: RwSignal<bool>,
 ) -> impl IntoView {
     let refreshes = RwSignal::new(0_u64);
@@ -130,7 +130,9 @@ fn SignedInPublish(
             untouched();
             let outcome = answer?;
             let work = after_publish(sent, &outcome);
-            on_published.run(work.clone());
+            if outcome.status == PublishStatus::Live {
+                on_live.run(work.clone());
+            }
             refreshes.try_update(|count| *count += 1);
             Ok(Published { outcome, work })
         },

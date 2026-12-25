@@ -99,13 +99,18 @@ function publishedBoard(edits: Edit[], checkedAt: number, locked = false) {
   };
 }
 
-type MockSetup = Shape & { published?: boolean; locked?: boolean; signedIn?: boolean; loadError?: string; refuseSessionMinutes?: number[]; matches?: Match[]; truncated?: boolean };
+type SavedBasis = { base: string; baseVersion: string | null };
+const ON_ENTRIES: SavedBasis = { base: "entries", baseVersion: null };
+const savedDraft = (edits: Edit[], updatedAt: number, options = defaultOptions, basis = ON_ENTRIES) => ({ meet: MEET, options, edits, basis, updatedAt });
 
-async function mockBuilder(page: Page, { published = false, locked = false, signedIn = false, loadError = "", refuseSessionMinutes = [], matches = [], truncated = false, ...shape }: MockSetup = {}) {
+type MockSetup = Shape & { published?: boolean; organizer?: boolean; locked?: boolean; signedIn?: boolean; loadError?: string; refuseSessionMinutes?: number[]; platforms?: string[]; matches?: Match[]; truncated?: boolean };
+
+async function mockBuilder(page: Page, { published = false, organizer = false, locked = false, signedIn = false, loadError = "", refuseSessionMinutes = [], platforms = defaultOptions.platforms, matches = [], truncated = false, ...shape }: MockSetup = {}) {
   const meetDays = shape.secondDay ? ["2026-11-21", shape.secondDay] : ["2026-11-21"];
-  const options = { ...defaultOptions, days: meetDays.map((date) => ({ date, firstStart: "09:00" })) };
-  await mockAuth(page, { signedIn });
+  const options = { ...defaultOptions, platforms, days: meetDays.map((date) => ({ date, firstStart: "09:00" })) };
+  const { setUser } = await mockAuth(page, { signedIn });
   const calls = {
+    signIn: () => setUser("user_ci"),
     loads: [] as Call[],
     searches: [] as Call[],
     previews: [] as Call[],
@@ -114,7 +119,9 @@ async function mockBuilder(page: Page, { published = false, locked = false, sign
     publishes: [] as Call[],
     publications: [] as Call[],
     deletes: [] as Call[],
+    draft: null as ReturnType<typeof savedDraft> | null,
     sport80: { checkedAt: Date.UTC(2026, 10, 12, 15) },
+    liveVersion: published ? "pub_1" : null,
   };
   const record = (list: Call[], route: { request(): { headers(): Record<string, string> } }, args: Record<string, unknown>) =>
     list.push({ args, authorization: route.request().headers().authorization });
@@ -135,8 +142,8 @@ async function mockBuilder(page: Page, { published = false, locked = false, sign
       timeZone: "America/Chicago",
       options,
       sport80Link: MEET_PAGE_URL,
-      version: published ? "pub_1" : null,
-      published: published ? { version: "pub_1", options } : null,
+      version: calls.liveVersion,
+      published: calls.liveVersion ? { version: calls.liveVersion, options } : null,
     }),
   );
   await routeQuery(page, "scheduleBuilder:preview", (args, route) => {
@@ -159,13 +166,14 @@ async function mockBuilder(page: Page, { published = false, locked = false, sign
         content: Buffer.from("PK\u0003\u0004workbook").toString("base64"),
       };
   });
-  await routeQuery(page, "scheduleBuilder:draft", () => null);
+  await routeQuery(page, "scheduleBuilder:draft", () => calls.draft);
   await routeQuery(page, "scheduleBuilder:drafts", () =>
     calls.deletes.length > 0 ? [] : [{ meet: MEET, updatedAt: Date.UTC(2026, 10, 10) }],
   );
   await routeMutation(page, "scheduleBuilder:saveDraft", (args, route) => {
     record(calls.saves, route, args);
-    return { meet: MEET, updatedAt: Date.now() };
+    calls.draft = savedDraft(args.edits as Edit[], Date.now(), args.options as Options, { base: args.base as string, baseVersion: args.baseVersion as string | null });
+    return { meet: MEET, updatedAt: calls.draft.updatedAt };
   });
   await routeMutation(page, "scheduleBuilder:deleteDraft", (args, route) => {
     record(calls.deletes, route, args);
@@ -173,12 +181,14 @@ async function mockBuilder(page: Page, { published = false, locked = false, sign
   });
   await routeMutation(page, "schedulePublications:publish", (args, route) => {
     record(calls.publishes, route, args);
-    return { status: "pending", sessions: 2, athletes: 3, version: "pub_1" };
+    if (!organizer) return { status: "pending", sessions: 2, athletes: 3, version: "pub_1" };
+    calls.liveVersion = `pub_${calls.publishes.length + 1}`;
+    return { status: "live", sessions: 2, athletes: 3, version: calls.liveVersion };
   });
   await routeQuery(page, "schedulePublications:publications", (args, route) => {
     record(calls.publications, route, args);
-    const publications = calls.publishes.map((_, i) => ({ id: `pub_${i}`, status: "pending", createdAt: Date.UTC(2026, 10, 12), decidedAt: null }));
-    return { organizer: false, publications };
+    const publications = calls.publishes.map((_, i) => ({ id: `pub_${i}`, status: organizer ? "approved" : "pending", createdAt: Date.UTC(2026, 10, 12), decidedAt: null }));
+    return { organizer, publications };
   });
   return calls;
 }
@@ -195,6 +205,32 @@ async function loadAndBuild(page: Page, link = ENTRIES_URL) {
 
 const sessionCard = (page: Page, number: number) =>
   page.locator("article.builder-session").filter({ has: page.getByRole("heading", { level: 3, name: `Session ${number}`, exact: true }) });
+
+const moved = (athleteKey: string): Edit => ({ kind: "moveAthlete", athlete: athleteKey, fromSession: 1, fromPlatform: "Red", occurrence: 0, toSession: 2, toPlatform: "Red" });
+
+async function moveToSession2(page: Page, name: string) {
+  await page.getByRole("button", { name: `${name}: Move To…` }).click();
+  await page.getByRole("group", { name: "Move To…" }).getByRole("button", { name: "Session 2 · Red" }).click();
+  await expect(sessionCard(page, 2)).toContainText(name);
+}
+
+async function holdPreviews(page: Page) {
+  const { held, release } = heldAnswer();
+  await routeQuery(page, "scheduleBuilder:preview", async (_args, route) => {
+    await held;
+    await route.fallback();
+  });
+  return release;
+}
+
+async function deleteWithoutBeingAsked(page: Page) {
+  await page.getByRole("link", { name: "Load Another Meet" }).click();
+  await page.getByRole("button", { name: `Delete the saved schedule for ${MEET}` }).click();
+  await expect(page.getByText("No saved schedules yet.")).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+}
+
+const keptWork = (page: Page) => page.evaluate((meet) => localStorage.getItem(`meetcal.scheduleBuilder:${meet}`), MEET);
 
 test("signed out, a meet loads, builds, takes an edit, exports and prints", async ({ page }) => {
   const calls = await mockBuilder(page);
@@ -373,11 +409,7 @@ test("the board's menus open, choose and close from the keyboard, and focus foll
 test("the board is inert while the next answer loads", async ({ page }) => {
   await mockBuilder(page);
   await loadAndBuild(page);
-  const { held, release } = heldAnswer();
-  await routeQuery(page, "scheduleBuilder:preview", async (_args, route) => {
-    await held;
-    await route.fallback();
-  });
+  const release = await holdPreviews(page);
   await page.getByRole("button", { name: "Laney Johnson: Move To…" }).click();
   await page.getByRole("group", { name: "Move To…" }).getByRole("button", { name: "Session 2 · Red" }).click();
   await expect(page.getByTestId("schedule-board")).toHaveAttribute("inert", "");
@@ -660,7 +692,7 @@ test("a publish on its way holds Rebuild From Scratch and the Sport80 changes to
   await expect(changes).toContainText("1 new lifter isn’t placed");
   const rebuild = page.locator(".builder-options").getByRole("button", { name: "Rebuild From Scratch" });
   await rebuild.click();
-  const confirm = page.getByRole("alertdialog", { name: "Rebuild from scratch?" });
+  const confirm = page.getByRole("alertdialog", { name: "Rebuild From Scratch?" });
   const confirmRebuild = confirm.getByRole("button", { name: "Rebuild From Scratch" });
   await expect(confirmRebuild).toBeEnabled();
   const { held, release } = heldAnswer();
@@ -673,10 +705,11 @@ test("a publish on its way holds Rebuild From Scratch and the Sport80 changes to
   await expect(publish.getByRole("button", { name: "Publishing…" })).toBeDisabled();
   await expect(rebuild).toBeDisabled();
   await expect(confirmRebuild).toBeDisabled();
-  await expect(changes).toHaveAttribute("inert", "");
+  await expect(changes.locator(".builder-change-lists")).toHaveAttribute("inert", "");
+  await expect(changes.getByRole("button", { name: "Check Sport80 Now" })).toBeDisabled();
   release();
   await expect(publish.getByRole("heading", { name: "Sent for Review" })).toBeVisible();
-  await expect(changes).not.toHaveAttribute("inert", "");
+  await expect(changes.locator(".builder-change-lists")).not.toHaveAttribute("inert", "");
   await expect(rebuild).toBeEnabled();
   expect(calls.publishes.at(-1)?.args).toMatchObject({ base: "published", edits: [] });
   expect(calls.previews.every((call) => call.args.base === "published")).toBe(true);
@@ -716,9 +749,301 @@ test("signed in, drafts save and list, and a publish is sent for review", async 
   await expect(publish.getByText("In Review")).toHaveCount(2);
 
   await page.getByRole("link", { name: "Load Another Meet" }).click();
-  await drafts.getByRole("button", { name: `Delete the saved schedule for ${MEET}` }).click();
+  const deleteButton = drafts.getByRole("button", { name: `Delete the saved schedule for ${MEET}` });
+  await deleteButton.click();
+  const confirm = page.getByRole("alertdialog", { name: "Delete Your Unsaved Edits Too?" });
+  await expect(confirm).toContainText("This browser has edits to Turkey Cup that aren’t in the saved schedule.");
+  await confirm.getByRole("button", { name: "Keep Schedule" }).click();
+  await expect(deleteButton).toBeFocused();
+  expect(calls.deletes).toEqual([]);
+  expect(await keptWork(page)).not.toBeNull();
+  await deleteButton.click();
+  await confirm.getByRole("button", { name: "Delete Schedule and Edits" }).click();
   await expect(drafts).toContainText("No saved schedules yet.");
   expect(calls.deletes.map((call) => call.args)).toEqual([{ meet: MEET }]);
+  expect(await keptWork(page)).toBeNull();
+});
+
+test("a saved schedule with no newer edits in the browser is deleted at once", async ({ page }) => {
+  const calls = await mockBuilder(page, { signedIn: true });
+  await loadAndBuild(page);
+  await moveToSession2(page, "Laney Johnson");
+  await page.getByRole("button", { name: "Save Draft" }).click();
+  await expect(page.getByRole("button", { name: "Saved" })).toBeDisabled();
+  await deleteWithoutBeingAsked(page);
+  expect(calls.deletes).toHaveLength(1);
+  expect(await keptWork(page)).toBeNull();
+});
+
+test("signing in on an open meet opens its saved draft when nothing was built here", async ({ page }) => {
+  const calls = await mockBuilder(page);
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now() - 60_000);
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
+  await expect(page.getByRole("button", { name: "Build Schedule" })).toBeVisible();
+  await calls.signIn();
+  await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Save Draft" }).click();
+  await expect.poll(() => calls.saves.map((call) => call.args.edits)).toEqual([[moved("1|laney johnson")]]);
+});
+
+const DRAFT_WAITS = "Your saved draft can’t be opened or replaced until you build the options you changed, or change them back.";
+const NEWER_DRAFT = "A newer version of this meet’s schedule was published, so your saved draft made on it was opened instead of the changes you made here.";
+
+test("signing in with options typed but not built leaves them, says the draft waits, and asks once they are built", async ({ page }) => {
+  const calls = await mockBuilder(page);
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now() - 60_000);
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
+  const minutes = page.getByLabel("Session Length (Minutes)");
+  await minutes.fill("90");
+  await calls.signIn();
+  await expect(page.getByText(DRAFT_WAITS)).toBeVisible();
+  await expect(minutes).toHaveValue("90");
+  await expect(page.getByTestId("schedule-board")).toHaveCount(0);
+  await expectAccessible(page, { include: ".builder-page" });
+  await page.getByRole("button", { name: "Build Schedule" }).click();
+  await expect(page.getByRole("alertdialog", { name: "Which Schedule Do You Want to Keep?" })).toBeVisible();
+  await expect(page.getByText(DRAFT_WAITS)).toHaveCount(0);
+});
+
+test("a waiting draft opens once the typed options are changed back", async ({ page }) => {
+  const calls = await mockBuilder(page, { signedIn: true });
+  await loadAndBuild(page);
+  await page.getByRole("button", { name: "Save Draft" }).click();
+  await expect(page.getByRole("button", { name: "Saved" })).toBeDisabled();
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now() + 60_000);
+  const draft = await holdDraft(page);
+  await page.reload();
+  await expect(page.getByRole("alert")).toContainText("Could not load your saved draft");
+  const minutes = page.getByLabel("Session Length (Minutes)");
+  await minutes.fill("90");
+  draft.unreachable = false;
+  await page.getByRole("button", { name: "Try Again" }).click();
+  await expect(page.getByText(DRAFT_WAITS)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save Draft" })).toBeDisabled();
+  await expect(sessionCard(page, 1)).toContainText("Laney Johnson");
+  await minutes.fill("120");
+  await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
+  await expect(page.getByText(DRAFT_WAITS)).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+});
+
+test("signing in opens a draft made on a schedule published since this page loaded", async ({ page }) => {
+  const calls = await mockBuilder(page, { published: true });
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
+  await moveToSession2(page, "Ava Smith");
+  calls.liveVersion = "pub_2";
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now(), defaultOptions, { base: "published", baseVersion: "pub_2" });
+  await calls.signIn();
+  await expect(page.getByRole("alert")).toHaveText(NEWER_DRAFT);
+  await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
+  await expect(sessionCard(page, 1)).toContainText("Ava Smith");
+  await page.getByRole("button", { name: "Save Draft" }).click();
+  await expect.poll(() => calls.saves.map((call) => call.args)).toMatchObject([{ base: "published", baseVersion: "pub_2" }]);
+});
+
+test("a schedule built while a draft on a newer one waits is replaced by it, and the page says so", async ({ page }) => {
+  const calls = await mockBuilder(page, { published: true });
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
+  await page.getByLabel("Session Length (Minutes)").fill("90");
+  calls.liveVersion = "pub_2";
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now(), defaultOptions, { base: "published", baseVersion: "pub_2" });
+  await calls.signIn();
+  await expect(page.getByRole("alert")).toHaveText(DRAFT_WAITS);
+  await page.getByRole("button", { name: "Rebuild From Scratch" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Rebuild From Scratch" }).click();
+  await expect(page.getByRole("alert")).toHaveText(NEWER_DRAFT);
+  await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
+});
+
+test("a draft opens at once over untouched published options the form would refuse", async ({ page }) => {
+  const calls = await mockBuilder(page, { published: true, platforms: ["Red", "red"] });
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now(), defaultOptions, { base: "published", baseVersion: "pub_1" });
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
+  await expect(sessionCard(page, 1)).toContainText("Laney Johnson");
+  await calls.signIn();
+  await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("signing in on an open meet with work of its own asks which schedule to keep before the draft can be replaced", async ({ page }) => {
+  const calls = await mockBuilder(page);
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now() - 60_000);
+  await loadAndBuild(page);
+  await moveToSession2(page, "Ava Smith");
+  await calls.signIn();
+  const ask = page.getByRole("alertdialog", { name: "Which Schedule Do You Want to Keep?" });
+  await expect(ask.getByRole("button", { name: "Keep This Schedule" })).toBeFocused();
+  await expect(ask).toHaveAccessibleDescription(/^You saved a draft of this meet on .* replaces the draft when you save\.$/);
+  await expect(page.locator(".builder-editing")).toHaveAttribute("inert", "");
+  await expectAccessible(page, { include: ".builder-page" });
+
+  await page.reload();
+  await expect(page.getByTestId("schedule-board")).toBeVisible();
+  await calls.signIn();
+  await ask.getByRole("button", { name: "Keep This Schedule" }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Build Again" })).toBeFocused();
+  await expect(sessionCard(page, 2)).toContainText("Ava Smith");
+  expect(calls.saves).toEqual([]);
+
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now());
+  await page.reload();
+  await expect(page.getByTestId("schedule-board")).toBeVisible();
+  await calls.signIn();
+  await ask.getByRole("button", { name: "Open Saved Draft" }).click();
+  await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
+  await expect(sessionCard(page, 1)).toContainText("Ava Smith");
+  expect(await keptWork(page)).toBeNull();
+});
+
+test("a draft that can't be read can't be replaced until it is", async ({ page }) => {
+  const calls = await mockBuilder(page);
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now() - 60_000);
+  let unreachable = true;
+  await routeQuery(page, "scheduleBuilder:draft", (_args, route) => (unreachable ? errorAnswer("Server Error") : route.fallback()));
+  await loadAndBuild(page);
+  await calls.signIn();
+  await expect(page.getByRole("alert")).toContainText("Could not load your saved draft");
+  await expect(page.getByRole("button", { name: "Save Draft" })).toBeDisabled();
+  unreachable = false;
+  await page.getByRole("button", { name: "Try Again" }).click();
+  await expect(page.getByRole("alertdialog", { name: "Which Schedule Do You Want to Keep?" })).toBeVisible();
+});
+
+async function holdDraft(page: Page) {
+  const draft = { unreachable: true };
+  await routeQuery(page, "scheduleBuilder:draft", (_args, route) => (draft.unreachable ? errorAnswer("Server Error") : route.fallback()));
+  return draft;
+}
+
+async function publishLive(page: Page) {
+  const publish = page.getByRole("region", { name: "Publish to MeetCal" });
+  await publish.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(publish.getByRole("heading", { name: "Live on MeetCal" })).toBeVisible();
+}
+
+test("edits made after a live publish are not replaced by the older draft once it can be read", async ({ page }) => {
+  const calls = await mockBuilder(page, { signedIn: true, published: true, organizer: true });
+  calls.draft = savedDraft([moved("2|ava smith")], Date.now() - 60_000, defaultOptions, { base: "published", baseVersion: "pub_1" });
+  const draft = await holdDraft(page);
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
+  await expect(page.getByRole("alert")).toContainText("Could not load your saved draft");
+  await publishLive(page);
+  await moveToSession2(page, "Laney Johnson");
+  draft.unreachable = false;
+  await page.getByRole("button", { name: "Try Again" }).click();
+  await expect(page.getByRole("button", { name: "Save Draft" })).toBeEnabled();
+  await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
+  await expect(sessionCard(page, 1)).toContainText("Ava Smith");
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+});
+
+test("a schedule published live opens again on what was published, and its older draft is deleted at once", async ({ page }) => {
+  const calls = await mockBuilder(page, { signedIn: true, published: true, organizer: true });
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
+  await moveToSession2(page, "Laney Johnson");
+  await page.getByRole("button", { name: "Save Draft" }).click();
+  await expect(page.getByRole("button", { name: "Saved" })).toBeDisabled();
+  await publishLive(page);
+  await page.reload();
+  await expect(page.getByTestId("schedule-board")).toBeVisible();
+  await expect(page.getByText("was made before this meet’s schedule last changed")).toHaveCount(0);
+  expect(calls.previews.at(-1)?.args).toMatchObject({ base: "published", edits: [] });
+  await deleteWithoutBeingAsked(page);
+  expect(calls.deletes).toHaveLength(1);
+});
+
+test("a reconnect that reads the draft keeps options typed but not built, and asks once they are", async ({ page }) => {
+  const calls = await mockBuilder(page, { signedIn: true });
+  calls.draft = savedDraft([moved("1|laney johnson")], Date.now() - 60_000);
+  const draft = await holdDraft(page);
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
+  await expect(page.getByRole("alert")).toContainText("Could not load your saved draft");
+  const minutes = page.getByLabel("Session Length (Minutes)");
+  await minutes.fill("90");
+  draft.unreachable = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByRole("alert")).toHaveText(DRAFT_WAITS);
+  await expect(minutes).toHaveValue("90");
+  await expect(page.getByTestId("schedule-board")).toHaveCount(0);
+  await page.getByRole("button", { name: "Build Schedule" }).click();
+  const ask = page.getByRole("alertdialog", { name: "Which Schedule Do You Want to Keep?" });
+  await ask.getByRole("button", { name: "Keep This Schedule" }).click();
+  await expect(minutes).toHaveValue("90");
+  expect(calls.saves).toEqual([]);
+});
+
+test("an unread draft's error stays off the printed schedule", async ({ page }) => {
+  await mockBuilder(page, { signedIn: true, published: true });
+  await holdDraft(page);
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
+  const error = page.getByText("Could not load your saved draft");
+  await expect(error).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByTestId("schedule-board")).toBeVisible();
+  await expect(error).toBeHidden();
+  await expect(page.getByRole("button", { name: "Try Again" })).toBeHidden();
+});
+
+test("a Sport80 check that comes too soon is announced while the schedule reloads", async ({ page }) => {
+  await mockBuilder(page, { published: true });
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
+  const changes = page.getByRole("region", { name: "Sport80 Changes" });
+  await expect(changes).toContainText("1 new lifter isn’t placed");
+  const checkedAt = Date.UTC(2026, 10, 12, 17, 30);
+  await routeAction(page, "scheduleBuilderLoad:load", () => ({ meet: MEET, refreshed: false, checkedAt, nextCheckAt: checkedAt + 10 * 60 * 1000 }));
+  const release = await holdPreviews(page);
+  await changes.getByRole("button", { name: "Check Sport80 Now" }).click();
+  const announcement = changes.getByText("a few minutes ago. Check again after");
+  await expect(announcement).toHaveRole("status");
+  expect(await announcement.evaluate((element) => element.closest("[inert]") !== null), "the announcement is inert").toBe(false);
+  await expect(changes.locator(".builder-change-lists")).toHaveAttribute("inert", "");
+  release();
+  await expect(changes.locator(".builder-change-lists")).not.toHaveAttribute("inert");
+});
+
+for (const minutes of [-5, 5]) {
+  test(`with the computer's clock ${minutes} minutes off, a reload keeps edits made after Save Draft and opens a newer draft from elsewhere`, async ({ page }) => {
+    await page.addInitScript((skew) => {
+      const now = Date.now.bind(Date);
+      Date.now = () => now() + skew;
+    }, minutes * 60_000);
+    const calls = await mockBuilder(page, { signedIn: true });
+    await loadAndBuild(page);
+    await page.getByRole("button", { name: "Save Draft" }).click();
+    await expect(page.getByRole("button", { name: "Saved" })).toBeDisabled();
+    await moveToSession2(page, "Laney Johnson");
+    await page.reload();
+    await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Save Draft" }).click();
+    await expect(page.getByRole("button", { name: "Saved" })).toBeDisabled();
+    calls.draft = savedDraft([moved("2|ava smith")], Date.now());
+    await page.reload();
+    await expect(sessionCard(page, 2)).toContainText("Ava Smith");
+    await expect(sessionCard(page, 1)).toContainText("Laney Johnson");
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  });
+}
+
+test("a second press of Add before the preview answers adds the lifter once", async ({ page }) => {
+  const calls = await mockBuilder(page, { published: true });
+  await openApp(page, "/schedule-builder?meet=Turkey%20Cup");
+  const changes = page.getByRole("region", { name: "Sport80 Changes" });
+  const add = changes.getByRole("button", { name: "Ella Late: Add to Session 1 · Red" });
+  await expect(add).toBeVisible();
+  const release = await holdPreviews(page);
+  await add.evaluate((button: HTMLElement) => {
+    button.click();
+    button.click();
+  });
+  await expect(changes.locator(".builder-change-lists")).toHaveAttribute("inert", "");
+  release();
+  await expect(sessionCard(page, 1)).toContainText("Ella Late");
+  await expect(changes.locator(".builder-change-lists")).not.toHaveAttribute("inert");
+  expect(calls.previews.at(-1)?.args.edits).toEqual([{ kind: "addAthlete", athlete: "9|ella late", toSession: 1, toPlatform: "Red" }]);
 });
 
 test("a published meet opens on its schedule, folds in Sport80's changes, and asks before rebuilding from scratch", async ({ page }) => {
@@ -774,14 +1099,14 @@ test("a published meet opens on its schedule, folds in Sport80's changes, and as
   expect(calls.publishes.at(-1)?.args).toMatchObject({ base: "published", baseVersion: "pub_1", edits: [{ kind: "addAthlete", athlete: "9|ella late", toSession: 2, toPlatform: "Red" }] });
 
   await page.getByRole("button", { name: "Rebuild From Scratch" }).click();
-  const confirm = page.getByRole("alertdialog", { name: "Rebuild from scratch?" });
+  const confirm = page.getByRole("alertdialog", { name: "Rebuild From Scratch?" });
   await expect(confirm).toContainText(
     "Rebuilding from scratch regroups the start list, with Sport80’s new lifters added and the lifters it no longer lists taken off, and replaces the published sessions when you publish. It also discards your edit.",
   );
   await confirm.getByRole("button", { name: "Keep Editing" }).click();
   await expect(confirm).toHaveCount(0);
   await page.getByRole("button", { name: "Rebuild From Scratch" }).click();
-  await page.getByRole("alertdialog", { name: "Rebuild from scratch?" }).getByRole("button", { name: "Rebuild From Scratch" }).click();
+  await page.getByRole("alertdialog", { name: "Rebuild From Scratch?" }).getByRole("button", { name: "Rebuild From Scratch" }).click();
   await expect.poll(() => calls.previews.at(-1)?.args).toEqual({ meet: MEET, options: defaultOptions, edits: [], base: "entries" });
   await expect(changes).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Build Again" })).toBeVisible();
@@ -799,7 +1124,7 @@ test("a Sport80 check still on its way when the schedule is rebuilt brings the n
   await changes.getByRole("button", { name: "Check Sport80 Now" }).click();
   await expect(changes.getByRole("button", { name: "Checking…" })).toBeDisabled();
   await page.getByRole("button", { name: "Rebuild From Scratch" }).click();
-  await page.getByRole("alertdialog", { name: "Rebuild from scratch?" }).getByRole("button", { name: "Rebuild From Scratch" }).click();
+  await page.getByRole("alertdialog", { name: "Rebuild From Scratch?" }).getByRole("button", { name: "Rebuild From Scratch" }).click();
   await expect(changes).toHaveCount(0);
   await expect.poll(() => calls.previews.at(-1)?.args.base).toBe("entries");
   const previewsBeforeTheAnswer = calls.previews.length;

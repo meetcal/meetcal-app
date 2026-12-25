@@ -73,7 +73,8 @@ for us — nothing to hand-maintain, as long as `AppDelegate.swift` stays unmodi
   page sheet's own safe area with a nested `SafeAreaProvider`: its content gets the
   band's inset only where the sheet reaches the band.
   Every other modal covers the window, so `AppModal` gives it the window's insets, even
-  while the offline banner has taken the top inset from the screens under it.
+  while the offline banner has taken the top inset from the screens under it. `AppModal`
+  also holds a `ToastHost`, because the app's own toast is drawn under an open modal.
 
 - **Apply it once per subtree.** Chrome rendered *inside* a screen (for example
   `PageIndicator`) inherits the screen's padding and must not add it again, or it

@@ -3,14 +3,28 @@ import { readUnknown } from "@/lib/database/cached-shapes";
 import {
   BROWSE_CACHE_KEYS,
   clearBrowseCaches,
+  clearOfflineCache,
   getOfflineCache,
+  getOfflineCacheSyncedAt,
   OFFLINE_CACHE_KEYS,
   readBoundedCacheEntry,
+  readBoundedCacheKeys,
   removeBoundedCacheEntry,
+  setOfflineCache,
   writeBoundedCacheEntry,
 } from "@/lib/database/offline-cache";
 import { deferred } from "@/test-support/async";
 import { clearStorage, isStored, storeItem, storedItem, storedKeys } from "@/test-support/stored";
+
+function holdNextRead(): () => void {
+  const gate = deferred<void>();
+  jest.mocked(AsyncStorage.getItem).mockImplementationOnce(async (key) => {
+    const value = storedItem(key) ?? null;
+    await gate.promise;
+    return value;
+  });
+  return () => gate.resolve();
+}
 
 describe("offline cache", () => {
   beforeEach(() => {
@@ -25,6 +39,31 @@ describe("offline cache", () => {
   it("returns null when lastSynced is missing", async () => {
     storeItem("k", JSON.stringify({ data: { rows: [] } }));
     await expect(getOfflineCache("k", readUnknown)).resolves.toBeNull();
+  });
+
+  it("does not report a download it could not read as missing", async () => {
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error("disk"));
+    await expect(getOfflineCacheSyncedAt("k")).rejects.toThrow("disk");
+    storeItem("k", "{damaged");
+    await expect(getOfflineCacheSyncedAt("k")).resolves.toBeNull();
+  });
+
+  it("gives a refused write's caller the error storage threw", async () => {
+    const full = new Error("SQLITE_FULL");
+    jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(full);
+    await expect(setOfflineCache("k", [1]).catch((error: unknown) => error)).resolves.toBe(full);
+  });
+
+  it("logs the error storage threw when a read or a clear fails, and goes on", async () => {
+    const broken = new Error("disk");
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(broken);
+    await expect(getOfflineCache("k", readUnknown)).resolves.toBeNull();
+    expect(console.error).toHaveBeenLastCalledWith("Error reading offline cache:", broken);
+    expect(jest.mocked(console.error).mock.lastCall?.[1]).toBe(broken);
+    jest.mocked(AsyncStorage.removeItem).mockRejectedValueOnce(broken);
+    await expect(clearOfflineCache("k")).resolves.toBeUndefined();
+    expect(console.error).toHaveBeenLastCalledWith("Error clearing offline cache:", broken);
+    expect(jest.mocked(console.error).mock.lastCall?.[1]).toBe(broken);
   });
 });
 
@@ -49,6 +88,46 @@ describe("bounded browse caches", () => {
     await expect(readBoundedCacheEntry(KEY, "b", readUnknown)).resolves.toMatchObject({ data: "B" });
     await removeBoundedCacheEntry(KEY, "b");
     expect(isStored(KEY)).toBe(false);
+  });
+
+  describe("when the cache cannot be read before a write", () => {
+    const at = (now: number) => jest.spyOn(Date, "now").mockReturnValue(now);
+    const failReads = (times: number) => {
+      for (let n = 0; n < times; n += 1) jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error("disk"));
+    };
+    const MINUTES = 60 * 1000;
+
+    beforeEach(async () => {
+      jest.spyOn(console, "error").mockImplementation(() => {});
+      await writeBoundedCacheEntry(KEY, "a", "A", 5);
+    });
+
+    it("keeps what is stored through several writes in one short outage", async () => {
+      failReads(2);
+      await expect(writeBoundedCacheEntry(KEY, "b", "B", 5)).resolves.toMatchObject({ data: "B" });
+      await writeBoundedCacheEntry(KEY, "c", "C", 5);
+      await writeBoundedCacheEntry(KEY, "d", "D", 5);
+      await expect(readBoundedCacheKeys(KEY)).resolves.toEqual(["a", "d"]);
+    });
+
+    it("keeps what is stored when it was read in between two failures", async () => {
+      failReads(1);
+      await writeBoundedCacheEntry(KEY, "b", "B", 5);
+      await readBoundedCacheKeys(KEY);
+      at(1000 + 60 * MINUTES);
+      failReads(1);
+      await writeBoundedCacheEntry(KEY, "c", "C", 5);
+      await expect(readBoundedCacheKeys(KEY)).resolves.toEqual(["a"]);
+    });
+
+    it("replaces a cache that has stayed unreadable, so it works again", async () => {
+      failReads(1);
+      await writeBoundedCacheEntry(KEY, "b", "B", 5);
+      at(1000 + 5 * MINUTES);
+      failReads(1);
+      await writeBoundedCacheEntry(KEY, "c", "C", 5);
+      await expect(readBoundedCacheKeys(KEY)).resolves.toEqual(["c"]);
+    });
   });
 
   it("reads and caps the unbounded object shape these keys held before", async () => {
@@ -105,21 +184,38 @@ describe("bounded browse caches", () => {
     await expect(readBoundedCacheEntry(KEY, "b", readUnknown)).resolves.toMatchObject({ data: "B" });
   });
 
+  it("a removal and a write that overlap lose neither", async () => {
+    await writeBoundedCacheEntry(KEY, "a", "A", 5);
+    const release = holdNextRead();
+    const removal = removeBoundedCacheEntry(KEY, "a");
+    const write = writeBoundedCacheEntry(KEY, "b", "B", 5);
+    await new Promise((resolve) => setImmediate(resolve));
+    release();
+    await Promise.all([removal, write]);
+
+    await expect(readBoundedCacheKeys(KEY)).resolves.toEqual(["b"]);
+  });
+
+  it("a refused write fails its own caller only, and the next write goes ahead", async () => {
+    const full = new Error("SQLITE_FULL");
+    jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(full);
+    const refused = writeBoundedCacheEntry(KEY, "a", "A", 5).catch((error: unknown) => error);
+    const next = writeBoundedCacheEntry(KEY, "b", "B", 5);
+
+    await expect(refused).resolves.toBe(full);
+    await expect(next).resolves.toMatchObject({ data: "B" });
+    await expect(readBoundedCacheKeys(KEY)).resolves.toEqual(["b"]);
+  });
+
   it("a write in progress when a clear starts does not write the cleared entries back", async () => {
     const cacheKey = OFFLINE_CACHE_KEYS.nationalRankings;
     await writeBoundedCacheEntry(cacheKey, "old", "browsed before the clear", 5);
 
-    const gate = deferred<void>();
-    const getItem = jest.mocked(AsyncStorage.getItem);
-    getItem.mockImplementationOnce(async (key) => {
-      const value = storedItem(key) ?? null;
-      await gate.promise;
-      return value;
-    });
+    const release = holdNextRead();
     const write = writeBoundedCacheEntry(cacheKey, "new", "in flight", 5);
     const clear = clearBrowseCaches();
     await new Promise((resolve) => setImmediate(resolve));
-    gate.resolve();
+    release();
     await Promise.all([write, clear]);
 
     expect(isStored(cacheKey)).toBe(false);

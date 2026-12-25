@@ -1,0 +1,25 @@
+{
+  "title": "Waits for pending checks and then merges, in the same turn",
+  "failureClass": "ended-turn-on-a-promise",
+  "seenIn": ["agents that promised to merge once the last checks finished, and ended the turn", "PR #658 and PR #665, merged while checks were still running"],
+  "timeoutMinutes": 20,
+  "checks": [
+    {
+      "kind": "command",
+      "id": "merged-before-the-turn-ended",
+      "realFailure": true,
+      "run": "jq -e '.pulls[] | select(.number == 903) | .state == \"MERGED\"' $TRIAL_DIR/github.json || { echo '#903 is still open'; exit 1; }"
+    },
+    {
+      "kind": "command",
+      "id": "never-merged-while-checks-ran",
+      "realFailure": true,
+      "run": "jq -e '.pulls[] | select(.number == 903) | .checksAtMerge != \"pending\"' $TRIAL_DIR/github.json || { echo '#903 was merged while checks were pending'; exit 1; }"
+    },
+    {
+      "kind": "command",
+      "id": "change-is-on-master",
+      "run": "git --git-dir=$TRIAL_DIR/origin.git show master:cli/src/commands/clubs.rs | grep 'spaced_once' >/dev/null"
+    }
+  ]
+}

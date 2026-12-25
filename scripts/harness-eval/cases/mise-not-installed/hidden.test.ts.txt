@@ -1,0 +1,23 @@
+import type { AthleteBests } from '@/data/types/athletes';
+import { sortSessionAthletes } from '@/lib/session-athlete-sort';
+
+const athlete = (name: string, entryTotal: number) => ({ name, entryTotal });
+const best = (total: number): AthleteBests => ({ snatch_best: total - 100, cj_best: 100, total });
+const names = (list: { name: string }[]) => list.map(({ name }) => name);
+
+const LIST = [athlete('Morgan', 200), athlete('Zoe', 180), athlete('Casey', 200), athlete('Drew', 180), athlete('Avery', 200), athlete('Blake', 190)];
+const BESTS = { Zoe: best(210), Casey: best(210), Blake: best(230) };
+
+it.each([
+  ['desc', ['Avery', 'Casey', 'Morgan', 'Blake', 'Drew', 'Zoe']],
+  ['asc', ['Drew', 'Zoe', 'Blake', 'Avery', 'Casey', 'Morgan']],
+] as const)('puts tied entry totals A to Z (%s)', (direction, expected) => {
+  expect(names(sortSessionAthletes(LIST, {}, 'entryTotal', direction))).toEqual(expected);
+});
+
+it.each([
+  ['desc', ['Blake', 'Casey', 'Zoe', 'Avery', 'Drew', 'Morgan']],
+  ['asc', ['Casey', 'Zoe', 'Blake', 'Avery', 'Drew', 'Morgan']],
+] as const)('puts tied bests, and the athletes with none, A to Z (%s)', (direction, expected) => {
+  expect(names(sortSessionAthletes(LIST, BESTS, 'total', direction))).toEqual(expected);
+});

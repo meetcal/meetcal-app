@@ -3,15 +3,13 @@
 import * as Effect from 'effect/Effect';
 import { regionalRecordsAction, type RegionScrape } from './lib/regionalRecords';
 import { HOME_NATIONS } from '../lib/wsoSources';
-import { fetchBytes, fetchJson, fetchPdf, fetchText, requested } from './lib/http';
+import { fetchBytes, fetchJson, fetchPdf, requested, requestedText } from './lib/http';
 import { pdfLines } from './lib/pdf';
 import { decoding, parsing } from './lib/sourceError';
 import { readLegacyWorkbook } from './lib/wchLegacyWorkbook';
 import { readWorkbook } from './lib/xlsxRead';
 import { parseNorthernIrelandRecords, parseScottishRecords, parseWelshRecords } from './parse/homeNationRecords';
 import { NI_RECORDS, northernIrelandRecordLink, SCOTTISH_RECORDS, scottishRecordLinks, WELSH_RECORDS, welshRecordLinks } from './parse/homeNationSources';
-
-const pageText = (url: string) => requested((signal) => fetchText(url, { signal }));
 
 const sheets = Effect.fnUntraced(function* (url: string) {
   const bytes = yield* requested((signal) => fetchBytes(url, { signal }));
@@ -24,13 +22,13 @@ const everyLink = <L>(links: readonly L[], read: (link: L) => RegionScrape): Reg
   Effect.forEach(links, read, { concurrency: MAX_DOWNLOADS }).pipe(Effect.map((parts) => parts.flat()));
 
 const scotland = Effect.gen(function* () {
-  const html = yield* pageText(SCOTTISH_RECORDS);
+  const html = yield* requestedText(SCOTTISH_RECORDS);
   const links = yield* parsing(() => scottishRecordLinks(html));
   return yield* everyLink(links, ({ url, gender, masters }) => sheets(url).pipe(Effect.flatMap((book) => parsing(() => parseScottishRecords(book, gender, masters)))));
 });
 
 const wales = Effect.gen(function* () {
-  const html = yield* pageText(WELSH_RECORDS);
+  const html = yield* requestedText(WELSH_RECORDS);
   const links = yield* parsing(() => welshRecordLinks(html));
   return yield* everyLink(links, (link) =>
     requested((signal) => fetchPdf(link.url, { signal })).pipe(

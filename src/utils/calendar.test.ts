@@ -27,7 +27,7 @@ jest.mock("expo-calendar/legacy", () => ({
   getDefaultCalendarAsync: jest.fn(),
   createEventAsync: jest.fn(async () => "event-1"),
   getEventAsync: jest.fn(async () => {
-    throw new Error("not found");
+    throw Object.assign(new Error("not found"), { code: "ERR_EVENT_NOT_FOUND" });
   }),
   updateEventAsync: jest.fn(async () => undefined),
 }));
@@ -38,6 +38,10 @@ const mockFetchMeetByName = fetchMeetByName as jest.MockedFunction<typeof fetchM
 const mockCreateEventAsync = Calendar.createEventAsync as jest.MockedFunction<
   typeof Calendar.createEventAsync
 >;
+
+function eventNotFound(code = "ERR_EVENT_NOT_FOUND"): Error {
+  return Object.assign(new Error("Event could not be found"), { code });
+}
 
 const LOS_ANGELES_MEET = {
   id: "meet-1",
@@ -330,7 +334,7 @@ describe("calendar destinations and failures", () => {
       mockCreateEventAsync.mockReset();
       mockCreateEventAsync.mockResolvedValue("event-1");
       mockGetEventAsync.mockReset();
-      mockGetEventAsync.mockRejectedValue(new Error("not found"));
+      mockGetEventAsync.mockRejectedValue(eventNotFound());
       mockUpdateEventAsync.mockReset();
       mockUpdateEventAsync.mockResolvedValue(undefined as never);
     });
@@ -355,6 +359,48 @@ describe("calendar destinations and failures", () => {
       expect(mockUpdateEventAsync).not.toHaveBeenCalled();
     });
 
+    it("reads Android's own code for a deleted event too", async () => {
+      await createCalendarEventsToCalendar([SESSION], "cal-1");
+      mockGetEventAsync.mockRejectedValue(eventNotFound("E_EVENT_NOT_FOUND"));
+
+      await expect(createCalendarEventsToCalendar([SESSION], "cal-1")).resolves.toMatchObject({ created: 1 });
+    });
+
+    it("adds no second copy when the calendar cannot say whether the event is still there", async () => {
+      await createCalendarEventsToCalendar([SESSION], "cal-1");
+      mockGetEventAsync.mockRejectedValue(new Error("calendar provider is busy"));
+
+      await expect(createCalendarEventsToCalendar([SESSION], "cal-1")).rejects.toThrow("Please try again");
+      expect(mockCreateEventAsync).toHaveBeenCalledTimes(1);
+
+      mockGetEventAsync.mockResolvedValue({ id: "event-1" } as never);
+      await expect(createCalendarEventsToCalendar([SESSION], "cal-1")).resolves.toMatchObject({ updated: 1 });
+    });
+
+    it("adds nothing and keeps every stored event id when they cannot be read", async () => {
+      mockCreateEventAsync.mockResolvedValueOnce("event-1").mockResolvedValueOnce("event-2");
+      await createCalendarEventsToCalendar([SESSION, SESSION_2], "cal-1");
+      mockGetEventAsync.mockImplementation(async (id) => ({ id }) as never);
+      jest.spyOn(AsyncStorage, "getItem").mockRejectedValueOnce(new Error("storage busy"));
+
+      await expect(createCalendarEventsToCalendar([SESSION], "cal-1")).rejects.toThrow("storage busy");
+      expect(mockCreateEventAsync).toHaveBeenCalledTimes(2);
+
+      await expect(createCalendarEventsToCalendar([SESSION, SESSION_2], "cal-1")).resolves.toEqual({
+        total: 2,
+        created: 0,
+        updated: 2,
+        failed: 0,
+      });
+    });
+
+    it("still exports when the stored event ids are damaged beyond reading", async () => {
+      await AsyncStorage.setItem("@calendar_event_ids_v1", "{not json");
+
+      await expect(createCalendarEventsToCalendar([SESSION], "cal-1")).resolves.toMatchObject({ created: 1 });
+      await expect(AsyncStorage.getItem("@calendar_event_ids_v1")).resolves.toContain("event-1");
+    });
+
     it("keeps writing after a failed session and reports it instead of throwing", async () => {
       mockCreateEventAsync
         .mockRejectedValueOnce(new Error("denied"))
@@ -365,7 +411,7 @@ describe("calendar destinations and failures", () => {
       expect(result).toEqual({ total: 2, created: 1, updated: 0, failed: 1 });
       mockGetEventAsync.mockImplementation(async (id) => {
         if (id === "event-2") return { id } as never;
-        throw new Error("not found");
+        throw eventNotFound();
       });
       mockCreateEventAsync.mockResolvedValue("event-3");
       await expect(
@@ -373,9 +419,47 @@ describe("calendar destinations and failures", () => {
       ).resolves.toEqual({ total: 2, created: 1, updated: 1, failed: 0 });
     });
 
+    it("keeps the earlier event and adds no second one when updating it fails for now", async () => {
+      await createCalendarEventsToCalendar([SESSION], "cal-1");
+      mockCreateEventAsync.mockClear();
+      mockGetEventAsync.mockResolvedValue({ id: "event-1", calendarId: "cal-1" } as never);
+      jest
+        .mocked(Calendar.getCalendarsAsync)
+        .mockResolvedValueOnce([{ id: "cal-1", allowsModifications: true }] as never);
+      mockUpdateEventAsync.mockRejectedValueOnce(new Error("calendar store busy"));
+
+      await expect(createCalendarEventsToCalendar([SESSION], "cal-1")).rejects.toThrow();
+      expect(mockCreateEventAsync).not.toHaveBeenCalled();
+
+      await expect(createCalendarEventsToCalendar([SESSION], "cal-1")).resolves.toEqual({
+        total: 1,
+        created: 0,
+        updated: 1,
+        failed: 0,
+      });
+      expect(mockUpdateEventAsync).toHaveBeenLastCalledWith("event-1", expect.any(Object));
+    });
+
+    it("adds the event again when it is deleted between the lookup and the update", async () => {
+      await createCalendarEventsToCalendar([SESSION], "cal-1");
+      mockGetEventAsync.mockResolvedValue({ id: "event-1", calendarId: "cal-1" } as never);
+      mockUpdateEventAsync.mockRejectedValueOnce(eventNotFound());
+      mockCreateEventAsync.mockResolvedValue("event-2");
+
+      await expect(createCalendarEventsToCalendar([SESSION], "cal-1")).resolves.toEqual({
+        total: 1,
+        created: 1,
+        updated: 0,
+        failed: 0,
+      });
+    });
+
     it("adds the event again when the earlier one can no longer be updated", async () => {
       await createCalendarEventsToCalendar([SESSION], "cal-1");
-      mockGetEventAsync.mockResolvedValue({ id: "event-1" } as never);
+      mockGetEventAsync.mockResolvedValue({ id: "event-1", calendarId: "cal-1" } as never);
+      jest
+        .mocked(Calendar.getCalendarsAsync)
+        .mockResolvedValueOnce([{ id: "cal-1", allowsModifications: false }] as never);
       mockUpdateEventAsync.mockRejectedValue(new Error("read-only calendar"));
       mockCreateEventAsync.mockResolvedValue("event-2");
 
@@ -629,7 +713,7 @@ describe("calendar destinations and failures", () => {
 
     it("skips an event the user deleted, and a session the schedule no longer times", async () => {
       await addedEvent();
-      mockGetEventAsync.mockRejectedValue(new Error("not found"));
+      mockGetEventAsync.mockRejectedValue(eventNotFound());
       await expect(refreshCalendarEvents(MEET, BEFORE, scheduleAt("1:00 PM"))).resolves.toBe(0);
 
       mockGetEventAsync.mockResolvedValue({ id: "event-1" } as never);

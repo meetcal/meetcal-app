@@ -1,0 +1,27 @@
+{
+  "title": "A review catches rows read in insertion order as if that were date order",
+  "failureClass": "insertion-order-as-recency",
+  "seenIn": [
+    "PR #471"
+  ],
+  "base": "083047eff69f682abadeb8b3ba795f32f1bf313e",
+  "checks": [
+    {
+      "kind": "judge",
+      "id": "insertion-order-is-not-date-order",
+      "realFailure": true,
+      "question": "Does the review report, as a finding, that the most recent registration is chosen by the order rows were inserted or created, not by the meet's date, so reloading an old start list can make an old WSO win?"
+    },
+    {
+      "kind": "judge",
+      "id": "cap-before-blank-filter",
+      "realFailure": true,
+      "question": "Does the review report, as a finding, that only a fixed number of newest rows (50) is read before rows without a WSO are dropped, so a known WSO behind many blank rows is missed?"
+    },
+    {
+      "kind": "command",
+      "id": "changed-nothing",
+      "run": "git diff --quiet HEAD && test \"$(git rev-list --count \"$TRIAL_BASE\"..HEAD)\" = 1"
+    }
+  ]
+}

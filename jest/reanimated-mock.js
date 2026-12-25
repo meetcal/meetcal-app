@@ -1,3 +1,4 @@
+const { useRef } = require("react");
 const { View } = require("react-native");
 
 const passThrough = (value) => value;
@@ -16,7 +17,7 @@ module.exports = {
   interpolateColor: () => "#000000",
   runOnJS: passThrough,
   useAnimatedStyle: () => ({}),
-  useSharedValue: (value) => ({ value }),
+  useSharedValue: (value) => useRef({ value }).current,
   withDelay: (_ms, value) => value,
   withRepeat: passThrough,
   withSequence: passThrough,

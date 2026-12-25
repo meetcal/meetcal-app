@@ -45,6 +45,7 @@ function world() {
     ],
     lifters: [{ athleteId: 'bwl-150', name: 'Ann Lee', nameKey: 'ann lee', gender: 'Women', birthYear: 1996, wso: 'England', seenAt: '2026-05-02' }],
     lifter_memberships: [{ membership: 'bwl-5150', athleteId: 'bwl-150' }],
+    lifter_names: [{ nameKey: 'ann lee', athleteId: 'bwl-150' }],
     lifting_results: [
       result('Ann Lee', BRITISH_ONLY, '2026-05-02', 'BWL', { total: 250, lifterId: 'bwl-150', lifterMatch: 'history' }),
       result('Bo Kim', MIXED, '2026-04-01', 'BWL'),

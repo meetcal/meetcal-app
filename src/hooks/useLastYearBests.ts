@@ -1,17 +1,24 @@
 import type { AthleteBests } from "@/data/types/athletes";
+import { useRetryOnReconnect } from "@/hooks/useRetryOnReconnect";
 import { loadBests } from "@/lib/athlete-bests";
+import { loadFailureTitle } from "@/lib/load-failure";
 import { emptyBests } from "@/lib/year-bests";
 import { useEffect, useState } from "react";
 
 const IDLE_TIMEOUT_MS = 500;
 
-export function useLastYearBests(name: string, enabled: boolean): AthleteBests | null {
-  const [loaded, setLoaded] = useState<{ name: string; bests: AthleteBests } | null>(null);
+export const LAST_YEAR_BESTS_FAILED_TEXT = loadFailureTitle("Bests");
+
+export type LastYearBests = AthleteBests | "failed" | null;
+
+export function useLastYearBests(name: string, enabled: boolean): LastYearBests {
+  const [loaded, setLoaded] = useState<{ name: string; bests: AthleteBests | "failed" } | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    const show = (bests: AthleteBests) => {
+    const show = (bests: AthleteBests | "failed") => {
       if (!cancelled) setLoaded({ name, bests });
     };
     const handle = requestIdleCallback(
@@ -19,7 +26,7 @@ export function useLastYearBests(name: string, enabled: boolean): AthleteBests |
         if (cancelled) return;
         loadBests([name]).then((byName) => show(byName[name] ?? emptyBests()), (error: unknown) => {
           if (__DEV__ && !cancelled) console.warn("Could not load last-year bests", error);
-          show(emptyBests());
+          show("failed");
         });
       },
       { timeout: IDLE_TIMEOUT_MS },
@@ -28,7 +35,9 @@ export function useLastYearBests(name: string, enabled: boolean): AthleteBests |
       cancelled = true;
       cancelIdleCallback(handle);
     };
-  }, [enabled, name]);
+  }, [enabled, name, retryCount]);
 
-  return loaded?.name === name ? loaded.bests : null;
+  const bests = loaded?.name === name ? loaded.bests : null;
+  useRetryOnReconnect(enabled && bests === "failed", () => setRetryCount((count) => count + 1));
+  return bests;
 }

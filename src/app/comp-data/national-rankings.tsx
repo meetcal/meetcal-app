@@ -73,13 +73,13 @@ function NationalRankingsScreenContent() {
     data: rankings,
     isInitialLoading: loading,
     error,
+    refresh: retry,
   } = useMutableResource({
     resource: nationalRankingsResource,
     screen: "national-rankings",
     params: resourceParams,
     initialData: EMPTY_RANKINGS,
   });
-  const fetchError = error && isOffline ? "You're offline. Connect to refresh rankings." : error;
 
   const buildFilterSections = (
     tempFilters: Record<string, string>,
@@ -131,7 +131,9 @@ function NationalRankingsScreenContent() {
         virtualized
         keyExtractor={(athlete, index) => `${athlete.id}-${index}`}
         loading={loading}
-        error={fetchError}
+        subject="Rankings Table"
+        error={error}
+        onRetry={retry}
         emptyMessage={
           isOffline
             ? "You're offline. Connect to refresh rankings."

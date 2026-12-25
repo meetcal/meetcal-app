@@ -52,14 +52,14 @@ function seed(extra: Record<string, Record<string, unknown>[]> = {}) {
     athletes: [
       entrant('Christmas Meet', '500', 'Avery  Lifter', { sessionNumber: 3, sessionPlatform: 'Red' }),
       entrant('Christmas Meet', '501', 'Someone Else', { sessionNumber: 3, sessionPlatform: 'Red' }),
-      entrant('New Year Open', '777', 'Avery Lifter-Married', { weightClass: '69', sessionNumber: 1, sessionPlatform: 'Blue' }),
+      entrant('New Year Open', '1000777', 'Avery Lifter-Married', { weightClass: '69', sessionNumber: 1, sessionPlatform: 'Blue' }),
       entrant('Ongoing Classic', '888', 'Avery Maiden', { sessionNumber: 2, sessionPlatform: 'White' }),
       entrant('Spring Open', '500', 'Avery Lifter', { sessionNumber: 1, sessionPlatform: 'Red' }),
       entrant('Stale Open', '500', 'Avery Lifter'),
       entrant('Placeholder Meet', '500', 'Avery Lifter'),
     ],
     lifter_memberships: [
-      { membership: '777', athleteId: LIFTER_ID },
+      { membership: '1000777', athleteId: LIFTER_ID },
       { membership: '501', athleteId: '40002' },
     ],
     lifter_names: [
@@ -121,7 +121,7 @@ describe('meets:upcomingEntry', () => {
     expect(entries.map((entry) => [entry.meet, entry.name, entry.member_id])).toEqual([
       ['Ongoing Classic', 'Avery Maiden', '888'],
       ['Christmas Meet', 'Avery  Lifter', '500'],
-      ['New Year Open', 'Avery Lifter-Married', '777'],
+      ['New Year Open', 'Avery Lifter-Married', '1000777'],
     ]);
   });
 
@@ -224,7 +224,20 @@ describe('meets:upcomingEntry', () => {
   it('finds a membership entered under a name the fresh roster keys cannot match', async () => {
     const store = await seedWithBuiltMeets();
     const entries = await ask(store.db, { name: 'Nobody Here', lifter: LIFTER_ID, now: NOW });
-    expect(entries.map((entry) => [entry.meet, entry.name, entry.member_id])).toContainEqual(['New Year Open', 'Avery Lifter-Married', '777']);
+    expect(entries.map((entry) => [entry.meet, entry.name, entry.member_id])).toContainEqual(['New Year Open', 'Avery Lifter-Married', '1000777']);
+  });
+
+  it('leaves out an entry whose lot number is the lifter’s membership number, and one listed with their number by mistake', async () => {
+    const { db } = fakeDb(
+      seed({
+        athletes: [entrant('Christmas Meet', '3152', 'Someone Else'), entrant('New Year Open', '1000777', 'Someone Else')],
+        lifter_memberships: [
+          { membership: '3152', athleteId: LIFTER_ID },
+          { membership: '1000777', athleteId: LIFTER_ID },
+        ],
+      }),
+    );
+    expect(await ask(db, { name: 'Avery Lifter', lifter: LIFTER_ID, now: NOW })).toEqual([]);
   });
 
   it('finds a name lifter_names holds among the fresh roster keys', async () => {

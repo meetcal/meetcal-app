@@ -84,7 +84,6 @@ export function ModalCard({
                   pointerEvents="none"
                   style={StyleSheet.absoluteFill}
                   fallbackColor={colors.card}
-                  intensity={64}
                 />
               )}
               {header}

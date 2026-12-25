@@ -191,7 +191,7 @@ export function calendarEventDetails(
   return { location, notes: withWeighInNote(`Weight Class: ${session.weightClass}`, weighInNote(session)) };
 }
 
-function mapCalendarError(error: unknown): CalendarError {
+export function mapCalendarError(error: unknown): CalendarError {
   if (error instanceof CalendarError) return error;
 
   const errorMessage = Platform.select({
@@ -303,23 +303,24 @@ export function clearUnpersistedCalendarEventIds(): void {
   unpersistedEventIds = {};
 }
 
-async function readCalendarEventIds(): Promise<Record<string, string>> {
+function parseCalendarEventIds(raw: string): Record<string, string> {
   try {
-    const raw = await AsyncStorage.getItem(CALENDAR_EVENT_IDS_KEY);
-    if (!raw) return { ...unpersistedEventIds };
     const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) {
-      return { ...unpersistedEventIds };
-    }
+    if (!isRecord(parsed)) return {};
     const ids: Record<string, string> = {};
     for (const [key, value] of Object.entries(parsed)) {
       if (typeof value === "string" && value) ids[key] = value;
     }
-    return { ...ids, ...unpersistedEventIds };
+    return ids;
   } catch (error) {
-    console.warn("Calendar: could not read stored event ids", error);
-    return { ...unpersistedEventIds };
+    console.warn("Calendar: stored event ids are not valid JSON", error);
+    return {};
   }
+}
+
+async function readCalendarEventIds(): Promise<Record<string, string>> {
+  const raw = await AsyncStorage.getItem(CALENDAR_EVENT_IDS_KEY);
+  return { ...(raw ? parseCalendarEventIds(raw) : {}), ...unpersistedEventIds };
 }
 
 async function writeCalendarEventIds(ids: Record<string, string>): Promise<void> {
@@ -332,12 +333,42 @@ async function writeCalendarEventIds(ids: Record<string, string>): Promise<void>
   }
 }
 
-async function calendarEventExists(eventId: string): Promise<boolean> {
+const EVENT_NOT_FOUND_CODES: ReadonlySet<unknown> = new Set([
+  "ERR_EVENT_NOT_FOUND",
+  "E_EVENT_NOT_FOUND",
+]);
+
+function isEventNotFound(error: unknown): boolean {
+  return isRecord(error) && EVENT_NOT_FOUND_CODES.has(error.code);
+}
+
+async function storedCalendarEvent(eventId: string): Promise<Calendar.Event | null> {
   try {
     const event = await Calendar.getEventAsync(eventId);
-    return Boolean(event?.id);
-  } catch {
-    return false;
+    return event?.id ? event : null;
+  } catch (error) {
+    if (isEventNotFound(error)) return null;
+    throw error;
+  }
+}
+
+async function calendarRefusesChanges(calendarId: string): Promise<boolean> {
+  const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
+  return !calendars.some((calendar) => calendar.id === calendarId && calendar.allowsModifications);
+}
+
+async function updateEarlierEvent(
+  eventId: string,
+  eventInput: Awaited<ReturnType<typeof buildCalendarEventInput>>,
+): Promise<boolean> {
+  const earlier = await storedCalendarEvent(eventId);
+  if (earlier === null) return false;
+  try {
+    await Calendar.updateEventAsync(eventId, eventInput);
+    return true;
+  } catch (error) {
+    if (isEventNotFound(error) || (await calendarRefusesChanges(earlier.calendarId))) return false;
+    throw error;
   }
 }
 
@@ -374,16 +405,7 @@ async function writeCalendarEvents(
       const eventInput = await buildCalendarEventInput(session);
       const key = calendarEventKey(session, calendarId);
       const existingId = eventIds[key] ?? defaultCalendarEventId(eventIds, session);
-      let updated = false;
-      if (existingId && (await calendarEventExists(existingId))) {
-        try {
-          await Calendar.updateEventAsync(existingId, eventInput);
-          updated = true;
-        } catch (updateError) {
-          console.warn("Calendar: could not update the earlier event; adding it again", updateError);
-        }
-      }
-      if (updated) {
+      if (existingId && (await updateEarlierEvent(existingId, eventInput))) {
         result.updated += 1;
       } else {
         eventIds[key] = await Calendar.createEventAsync(calendarId, eventInput);

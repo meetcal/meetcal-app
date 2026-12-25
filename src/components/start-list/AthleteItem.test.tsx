@@ -4,8 +4,9 @@ import { act, create, type ReactTestInstance } from "react-test-renderer";
 import type { LiftResult } from "@/data/types/athletes";
 import { startListAthleteKey } from "@/lib/start-list-utils";
 import { ExpandedIdProvider } from "@/contexts/ExpandedIdContext";
+import { LAST_YEAR_BESTS_FAILED_TEXT } from "@/hooks/useLastYearBests";
 import { loadBests } from "@/lib/athlete-bests";
-import { ActivityIndicator } from "react-native";
+import { ActivityIndicator, StyleSheet } from "react-native";
 import { AthleteItem, type AthleteRowProps } from "./AthleteItem";
 import { itemAt } from "@/test-support/checked-access";
 import { renderTree } from "@/test-support/render";
@@ -127,6 +128,16 @@ describe("AthleteItem", () => {
     act(() => {
       tree.unmount();
     });
+  });
+
+  it("gives the name the row's free width, so its last word is never cut", () => {
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(<Parent props={makeProps()} />);
+    });
+    const name = tree.root.find((node) => typeof node.type === "string" && node.props.children === ATHLETE.name);
+    expect(StyleSheet.flatten(name.props.style)).toMatchObject({ flex: 1 });
+    act(() => tree.unmount());
   });
 
   it("reports its athlete, not a list position, when it expands", () => {
@@ -357,7 +368,7 @@ describe("AthleteItem entry facts", () => {
 });
 
 describe("AthleteItem year bests", () => {
-  it("stops the spinner and shows dashes when the bests request fails", async () => {
+  it("stops the spinner and says so, without dashes, when the bests request fails", async () => {
     let rejectBests!: (error: Error) => void;
     jest
       .mocked(loadBests)
@@ -376,7 +387,9 @@ describe("AthleteItem year bests", () => {
 
     expect(loadBests).toHaveBeenCalledWith(["Jane Doe"]);
     expect(spinnerCount(tree)).toBe(0);
-    expect(JSON.stringify(tree.toJSON())).toContain("—");
+    const shown = JSON.stringify(tree.toJSON());
+    expect(shown).toContain(LAST_YEAR_BESTS_FAILED_TEXT);
+    expect(shown).not.toContain("—");
     warn.mockRestore();
     act(() => tree.unmount());
   });

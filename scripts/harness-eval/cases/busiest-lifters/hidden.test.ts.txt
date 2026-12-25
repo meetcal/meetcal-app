@@ -1,0 +1,108 @@
+import { makeFunctionReference } from 'convex/server';
+import { expect, it } from 'vitest';
+import * as results from '../../convex/results';
+import { chaosBackend } from './world';
+
+const YEAR = 2025;
+
+type Entry = { name: string; date: string; meet?: string; eventId?: string; age?: string; federation?: string; lifterId?: string; soleLifterId?: string };
+type Busy = { name: string; competitions: number };
+
+const stored = ({ name, date, meet = `Meet Of ${date}`, eventId = `${meet}|${date}`, age = "Open Women's 71kg", federation = 'USAW', ...link }: Entry) => ({
+  eventId,
+  meet,
+  date,
+  name,
+  nameKey: name.toLowerCase(),
+  age,
+  bodyWeight: 70,
+  snatch1: 90,
+  snatchBest: 90,
+  cj1: 110,
+  cjBest: 110,
+  total: 200,
+  adaptive: false,
+  federation,
+  ...link,
+});
+
+const onMonths = (entry: Omit<Entry, 'date'>, months: readonly number[], year = YEAR): Entry[] =>
+  months.map((month) => ({ ...entry, date: `${year}-${String(month).padStart(2, '0')}-11` }));
+
+const isBusy = (row: unknown): row is Busy =>
+  typeof row === 'object' && row !== null && 'name' in row && typeof row.name === 'string' && 'competitions' in row && typeof row.competitions === 'number';
+
+const parsed = (value: unknown): unknown => {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+};
+
+const listIn = (answer: unknown): unknown[] | null => {
+  const value = parsed(answer);
+  if (Array.isArray(value)) return value;
+  if (typeof value !== 'object' || value === null) return null;
+  for (const inner of Object.values(value)) {
+    const list = listIn(inner);
+    if (list !== null) return list;
+  }
+  return null;
+};
+
+const isAction = (registered: unknown) => typeof registered === 'function' && Reflect.get(registered, 'isAction') === true;
+
+const busiest = async (entries: readonly Entry[]): Promise<Busy[]> => {
+  const t = chaosBackend();
+  await t.run(async (ctx) => {
+    for (const entry of entries) await ctx.db.insert('lifting_results', stored(entry));
+  });
+  const name = 'results:busiestLifters';
+  const args = { year: YEAR };
+  const answer: unknown = isAction(Reflect.get(results, 'busiestLifters'))
+    ? await t.action(makeFunctionReference<'action'>(name), args)
+    : await t.query(makeFunctionReference<'query'>(name), args);
+  const list = listIn(answer);
+  if (list === null || !list.every(isBusy)) throw new Error(`${name} answered ${JSON.stringify(answer)}`);
+  return list;
+};
+
+const countsOf = (rows: readonly Busy[], name: string) => rows.filter((row) => row.name.toLowerCase() === name.toLowerCase()).map((row) => row.competitions);
+
+it('the top 20: most competitions first, in the asked year only', async () => {
+  const lifters = Array.from({ length: 22 }, (_, index) => ({ name: `Lifter ${String(index).padStart(2, '0')}`, lifterId: `L${index}` }));
+  const entries = lifters.flatMap((lifter, index) => onMonths(lifter, index === 7 ? [1, 2, 3, 4, 5] : index === 9 ? [1, 2, 3] : index < 20 ? [1, 2] : [1]));
+  const rows = await busiest([...entries, ...onMonths({ name: 'Lifter 21', lifterId: 'L21' }, [1, 2, 3, 4, 5, 6], YEAR - 1)]);
+  expect(rows).toHaveLength(20);
+  expect(rows.map((row) => row.competitions)).toEqual([5, 3, ...Array.from({ length: 18 }, () => 2)]);
+  expect(rows.slice(0, 2).map((row) => row.name)).toEqual(['Lifter 07', 'Lifter 09']);
+});
+
+it('one event: a lifter entered in two divisions competed once', async () => {
+  const [event] = onMonths({ name: 'Remy Fixture', lifterId: 'L1', meet: 'State Championships' }, [3]);
+  if (event === undefined) throw new Error('no event');
+  expect(countsOf(await busiest([event, { ...event, age: "Junior Women's 71kg" }]), 'Remy Fixture')).toEqual([1]);
+});
+
+it('namesakes: two lifters who share a name are two lifters', async () => {
+  const rows = await busiest([...onMonths({ name: 'Jordan Fixture', lifterId: 'L1' }, [1, 2, 3, 4]), ...onMonths({ name: 'Jordan Fixture', lifterId: 'L2' }, [6, 7, 8])]);
+  expect(countsOf(rows, 'Jordan Fixture')).toEqual([4, 3]);
+});
+
+it("one lifter: a result marked as the name's only lifter counts with their linked ones", async () => {
+  const lifter = { name: 'Quinn Fixture', lifterId: 'L1' };
+  const rows = await busiest([...onMonths(lifter, [1, 2]), ...onMonths({ name: 'QUINN FIXTURE', soleLifterId: 'L1' }, [5]), ...onMonths({ name: 'Unlinked Fixture' }, [4, 8])]);
+  expect(countsOf(rows, 'Quinn Fixture')).toEqual([3]);
+  expect(countsOf(rows, 'Unlinked Fixture')).toEqual([2]);
+});
+
+it('hidden federations: their results are not counted', async () => {
+  const rows = await busiest([
+    ...onMonths({ name: 'British Fixture', federation: 'BWL', lifterId: 'bwl-1' }, [1, 2, 3]),
+    ...onMonths({ name: 'Canadian Fixture', federation: 'WCH' }, [1, 2, 3]),
+    ...onMonths({ name: 'Alex Fixture', lifterId: 'L1' }, [1, 2]),
+  ]);
+  expect(rows.map((row) => row.name)).toEqual(['Alex Fixture']);
+});

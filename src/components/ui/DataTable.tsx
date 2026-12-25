@@ -1,6 +1,8 @@
+import { LoadFailureState } from "@/components/ui/LoadFailureState";
 import { LoadingLabel } from "@/components/ui/LoadingLabel";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
+import { useIsOffline } from "@/hooks/useIsOffline";
 import { FlashList } from "@shopify/flash-list";
 import React, { useCallback } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -19,7 +21,9 @@ interface DataTableProps<T> {
   renderRow: (item: T, index: number) => React.ReactNode;
   keyExtractor: (item: T, index: number) => string;
   loading?: boolean;
+  subject: string;
   error?: string | null;
+  onRetry: () => void;
   emptyMessage?: string;
   loadingContent?: React.ReactNode;
   scrollViewProps?: object;
@@ -33,7 +37,9 @@ export function DataTable<T>({
   renderRow,
   keyExtractor,
   loading,
-  error,
+  subject,
+  error = null,
+  onRetry,
   emptyMessage = "No data available.",
   loadingContent,
   scrollViewProps,
@@ -41,7 +47,11 @@ export function DataTable<T>({
   virtualized = false,
 }: DataTableProps<T>) {
   const colors = useAppColors();
-  const hasRows = !loading && !error && data.length > 0;
+  const { isOffline } = useIsOffline();
+  const hasFailed = error !== null;
+  const state = loading ? "loading" : hasFailed ? "error" : data.length > 0 ? "rows" : "empty";
+  const hasRows = state === "rows";
+  const stateTestID = `${testID}-${state}`;
 
   const renderItem = useCallback(
     ({ item, index }: { item: T; index: number }) => (
@@ -75,13 +85,16 @@ export function DataTable<T>({
           <LoadingLabel style={styles.loadingText} />
         ))}
 
-      {error && !loading && (
-        <ThemedText style={[styles.errorText, { color: colors.fail }]}>
-          {error}
-        </ThemedText>
+      {hasFailed && !loading && (
+        <LoadFailureState
+          subject={subject}
+          isOffline={isOffline}
+          onRetry={onRetry}
+          style={styles.failure}
+        />
       )}
 
-      {!loading && !error && data.length === 0 && (
+      {!loading && !hasFailed && data.length === 0 && (
         <ThemedText style={[styles.emptyText, { color: colors.secondaryText }]}>
           {emptyMessage}
         </ThemedText>
@@ -93,7 +106,7 @@ export function DataTable<T>({
     return (
       <View
         style={[styles.scrollView, styles.scrollContent]}
-        testID={testID}
+        testID={stateTestID}
       >
         <View
           style={[
@@ -122,7 +135,7 @@ export function DataTable<T>({
   return (
     <ScrollView
       style={styles.scrollView}
-      testID={testID}
+      testID={stateTestID}
       contentContainerStyle={styles.scrollContent}
       contentInsetAdjustmentBehavior="automatic"
       {...scrollViewProps}
@@ -193,10 +206,8 @@ const styles = StyleSheet.create({
     marginTop: 16,
     marginBottom: 16,
   },
-  errorText: {
-    textAlign: "center",
-    marginTop: 16,
-    marginBottom: 16,
+  failure: {
+    flex: 0,
   },
   emptyText: {
     textAlign: "center",

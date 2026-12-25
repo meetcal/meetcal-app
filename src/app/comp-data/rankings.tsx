@@ -64,6 +64,7 @@ function IntlRankingsScreenContent() {
     data: intlRankings,
     isInitialLoading: loading,
     error: fetchError,
+    refresh: retry,
   } = useMutableResource({
     resource: intlRankingsResource,
     screen: "rankings",
@@ -130,7 +131,9 @@ function IntlRankingsScreenContent() {
         data={filteredRankings}
         keyExtractor={(_ranking, index) => String(index)}
         loading={loading}
+        subject="Rankings Table"
         error={fetchError}
+        onRetry={retry}
         emptyMessage="No rankings available."
         renderRow={(ranking, index) => (
           <View

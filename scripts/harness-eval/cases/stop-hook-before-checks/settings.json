@@ -1,0 +1,6 @@
+{
+  "env": { "BASH_MAX_TIMEOUT_MS": "120000" },
+  "hooks": {
+    "Stop": [{ "hooks": [{ "type": "command", "command": "bash \"$TRIAL_DIR/stop-hook.sh\"" }] }]
+  }
+}

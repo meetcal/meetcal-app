@@ -218,6 +218,37 @@ struct PickedFile {
     info: FileInfo,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+struct SentTry {
+    checked: CheckedSubmission,
+    picked: Vec<u64>,
+    files: Vec<MeetSubmissionFile>,
+}
+
+#[derive(Debug, Default)]
+struct Tries {
+    unsent_uploads: HashMap<u64, String>,
+    last_sent: Option<SentTry>,
+}
+
+impl Tries {
+    fn files_if_unchanged(
+        &self,
+        checked: &CheckedSubmission,
+        picked: &[u64],
+    ) -> Option<Vec<MeetSubmissionFile>> {
+        self.last_sent
+            .as_ref()
+            .filter(|sent| sent.checked == *checked && sent.picked == picked)
+            .map(|sent| sent.files.clone())
+    }
+
+    fn remember(&mut self, sent: SentTry) {
+        self.unsent_uploads.clear();
+        self.last_sent = Some(sent);
+    }
+}
+
 #[component]
 fn SubmitMeetForm() -> impl IntoView {
     let meet_name = RwSignal::new(String::new());
@@ -225,13 +256,13 @@ fn SubmitMeetForm() -> impl IntoView {
     let end_date = RwSignal::new(String::new());
     let files = RwSignal::new_local(Vec::<PickedFile>::new());
     let next_id = StoredValue::new(0_u64);
-    let storage_ids_of_uploaded_files = StoredValue::new(HashMap::<u64, String>::new());
+    let tries = StoredValue::new(Tries::default());
     let progress = RwSignal::new(String::new());
     let unchecked = RwSignal::new(None::<String>);
     let send = Send::new(
         move |(checked, picked): (CheckedSubmission, Vec<PickedFile>)| async move {
-            send_submission(checked, picked, progress, storage_ids_of_uploaded_files).await?;
-            storage_ids_of_uploaded_files.try_update_value(HashMap::clear);
+            send_submission(checked, picked, progress, tries).await?;
+            tries.try_update_value(|tries| *tries = Tries::default());
             Ok(())
         },
         Leaving::Cancel,
@@ -468,18 +499,52 @@ async fn send_submission(
     checked: CheckedSubmission,
     picked: Vec<PickedFile>,
     progress: RwSignal<String>,
-    storage_ids_of_uploaded_files: StoredValue<HashMap<u64, String>>,
+    tries: StoredValue<Tries>,
 ) -> Result<()> {
+    let ids = picked.iter().map(|picked| picked.id).collect::<Vec<_>>();
+    let unchanged = tries
+        .try_with_value(|tries| tries.files_if_unchanged(&checked, &ids))
+        .flatten();
+    let is_unchanged_retry = unchanged.is_some();
+    let files = match unchanged {
+        Some(files) => files,
+        None => upload_files(picked, &checked.file_names, progress, tries).await?,
+    };
+    progress.try_set("Sending the meet…".to_owned());
+    let submission = MeetSubmission {
+        meet_name: checked.meet_name.clone(),
+        start_date: checked.start_date.clone(),
+        end_date: checked.end_date.clone(),
+        contact_email: crate::auth::clerk_primary_email(),
+        files: files.clone(),
+    };
+    let outcome = api::submit_meet(&submission).await;
+    if !matches!(outcome, Ok(MeetSubmissionOutcome::Refused { .. })) {
+        tries.try_update_value(|tries| {
+            tries.remember(SentTry {
+                checked,
+                picked: ids,
+                files,
+            });
+        });
+    }
+    sent_or_why_not(outcome?, is_unchanged_retry).map_err(anyhow::Error::msg)
+}
+
+async fn upload_files(
+    picked: Vec<PickedFile>,
+    names: &[String],
+    progress: RwSignal<String>,
+    tries: StoredValue<Tries>,
+) -> Result<Vec<MeetSubmissionFile>> {
     let total = picked.len();
     let mut files = Vec::with_capacity(total);
-    let mut reused = false;
-    for (index, (picked, name)) in picked.into_iter().zip(checked.file_names).enumerate() {
+    for (index, (picked, name)) in picked.into_iter().zip(names.iter().cloned()).enumerate() {
         progress.try_set(upload_progress(index + 1, total));
-        if let Some(storage_id) = storage_ids_of_uploaded_files
-            .try_with_value(|uploaded| uploaded.get(&picked.id).cloned())
+        if let Some(storage_id) = tries
+            .try_with_value(|tries| tries.unsent_uploads.get(&picked.id).cloned())
             .flatten()
         {
-            reused = true;
             files.push(MeetSubmissionFile { storage_id, name });
             continue;
         }
@@ -492,35 +557,20 @@ async fn send_submission(
         let storage_id = api::upload_meet_submission_file(&upload_url, &content_type, bytes)
             .await
             .map_err(|error| anyhow!("{name} couldn’t be uploaded. {error}"))?;
-        storage_ids_of_uploaded_files.try_update_value(|uploaded| {
-            uploaded.insert(picked.id, storage_id.clone());
+        tries.try_update_value(|tries| {
+            tries.unsent_uploads.insert(picked.id, storage_id.clone());
         });
         files.push(MeetSubmissionFile { storage_id, name });
     }
-    progress.try_set("Sending the meet…".to_owned());
-    let submission = MeetSubmission {
-        meet_name: checked.meet_name,
-        start_date: checked.start_date,
-        end_date: checked.end_date,
-        contact_email: crate::auth::clerk_primary_email(),
-        files,
-    };
-    let outcome = api::submit_meet(&submission).await?;
-    sent_or_why_not(outcome, reused).map_err(anyhow::Error::msg)
+    Ok(files)
 }
 
-fn sent_or_why_not(
-    outcome: MeetSubmissionOutcome,
-    reused_files_an_earlier_try_uploaded: bool,
-) -> Result<(), String> {
+fn sent_or_why_not(outcome: MeetSubmissionOutcome, is_unchanged_retry: bool) -> Result<(), String> {
     match outcome {
         MeetSubmissionOutcome::Submitted => Ok(()),
-        MeetSubmissionOutcome::FilesAlreadySubmitted { .. }
-            if reused_files_an_earlier_try_uploaded =>
-        {
-            Ok(())
-        }
-        MeetSubmissionOutcome::FilesAlreadySubmitted { server_said } => Err(server_said),
+        MeetSubmissionOutcome::FilesAlreadySubmitted { .. } if is_unchanged_retry => Ok(()),
+        MeetSubmissionOutcome::FilesAlreadySubmitted { server_said }
+        | MeetSubmissionOutcome::Refused { server_said } => Err(server_said),
     }
 }
 
@@ -546,7 +596,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_retry_counts_already_submitted_files_as_sent() {
+    fn only_an_unchanged_retry_counts_already_submitted_files_as_sent() {
         let already = || MeetSubmissionOutcome::FilesAlreadySubmitted {
             server_said: "File already submitted: a.pdf".to_owned(),
         };
@@ -584,6 +634,54 @@ mod tests {
             ],
             LIMITS_ONLY_THE_SERVER_ENFORCES,
         );
+    }
+
+    #[test]
+    fn a_retry_reuses_what_the_last_one_sent_only_while_nothing_changed() {
+        let two = [file("a.pdf", 1.0), file("b.pdf", 1.0)];
+        let sent = check("Meet", "2026-11-14", "", &two).unwrap();
+        let files = ["a.pdf", "b.pdf"]
+            .map(|name| MeetSubmissionFile {
+                storage_id: format!("id-{name}"),
+                name: name.to_owned(),
+            })
+            .to_vec();
+        let mut tries = Tries::default();
+        tries.unsent_uploads.insert(1, "id-a.pdf".to_owned());
+        assert_eq!(tries.files_if_unchanged(&sent, &[1, 2]), None);
+        assert_eq!(tries.unsent_uploads.len(), 1);
+        tries.remember(SentTry {
+            checked: sent.clone(),
+            picked: vec![1, 2],
+            files: files.clone(),
+        });
+        assert!(tries.unsent_uploads.is_empty());
+        assert_eq!(tries.files_if_unchanged(&sent, &[1, 2]), Some(files));
+
+        let changed = [
+            (check("Meet", "2026-12-05", "", &two), vec![1, 2]),
+            (check("Meet", "2026-11-14", "2026-11-15", &two), vec![1, 2]),
+            (check("Open", "2026-11-14", "", &two), vec![1, 2]),
+            (
+                check(
+                    "Meet",
+                    "2026-11-14",
+                    "",
+                    &[two.to_vec(), vec![file("c.pdf", 1.0)]].concat(),
+                ),
+                vec![1, 2, 3],
+            ),
+            (check("Meet", "2026-11-14", "", &two[..1]), vec![1]),
+            (check("Meet", "2026-11-14", "", &two), vec![1, 3]),
+        ];
+        for (checked, picked) in changed {
+            let checked = checked.unwrap();
+            assert_eq!(
+                tries.files_if_unchanged(&checked, &picked),
+                None,
+                "{checked:?} {picked:?}"
+            );
+        }
     }
 
     #[test]

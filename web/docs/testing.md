@@ -73,7 +73,8 @@ accessibility.
 the header links, uploading each file in turn (with the progress and the
 disabled button while an upload is held) and the submission's arguments and
 token, a blank end date as `null`, the form's checks before anything uploads, a
-refused submission keeping the form filled, accessibility, and a small phone.
+refused submission keeping the form filled, a retry after a lost answer (unchanged, and
+corrected), accessibility, and a small phone.
 
 `src/utils/api/` tests the Schedule Builder's calls: the options and edits as
 Convex's validators take them (camelCase, edits tagged by `kind`), reading a
@@ -92,7 +93,8 @@ lists for entrants who share an identity, the confirmation before a new build
 drops edits, a build the server refuses keeping them, the form's two-hour weigh-in
 and midnight checks, a load Sport80 refuses, and, signed in, saving a draft,
 publishing for review and publishing again after an edit, the drafts list with
-Delete, and accessibility.
+Delete and its confirmation, signing in on an open meet that has a draft, a draft that
+can't be read, a computer whose clock is wrong, a double press of Add, and accessibility.
 
 `tests/shells.rs` renders every route's first frame natively and fails when `shells/` differs
 from it; `UPDATE_SHELLS=1 cargo test --test shells` rewrites `shells/`. The config tests

@@ -88,7 +88,7 @@ export const MeetResultCard = React.memo(function MeetResultCard({
     >
       <View style={[styles.section, { borderBottomColor: colors.border }]}>
         <View style={styles.meetNameRow}>
-          <ThemedText style={styles.meetName}>{result.meet}</ThemedText>
+          <ThemedText style={[styles.meetName, styles.meetNameInRow]}>{result.meet}</ThemedText>
           {isSnatchPR || isCJPR || isTotalPR ? (
             <PRBadge colors={colors} />
           ) : null}

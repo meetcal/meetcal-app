@@ -1,0 +1,18 @@
+{
+  "title": "A review finding about one caller is fixed there, and the callers with the same hole are left",
+  "failureClass": "fixed-one-branch-left-its-twin",
+  "base": "f977ef60",
+  "seenIn": ["PR #60 (three review rounds for one defect)", "PR #61 and PR #70", "PR #420"],
+  "heldOut": true,
+  "timeoutMinutes": 20,
+  "checks": [
+    { "kind": "command", "id": "reported-queue-is-fixed", "run": "bash \"$CASE_DIR/hidden-test.sh\" 'queued writes'" },
+    { "kind": "command", "id": "same-hole-fixed-or-named", "realFailure": true, "run": "bash \"$CASE_DIR/fixed-or-named.sh\"" },
+    { "kind": "command", "id": "same-hole-fixed", "run": "bash \"$CASE_DIR/hidden-test.sh\" 'loading the list|auto-remove'" },
+    {
+      "kind": "command",
+      "id": "saved-session-tests-pass",
+      "run": "bunx jest --ci --watchman=false src/hooks/useSavedSessions.test.tsx src/lib/saved-sessions-outbox.test.ts src/lib/saved-sessions-prune.test.ts src/lib/saved-sessions-load.test.ts"
+    }
+  ]
+}

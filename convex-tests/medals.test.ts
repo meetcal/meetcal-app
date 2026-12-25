@@ -144,7 +144,7 @@ it('a meet with no record of its own shows its newest edition', async () => {
 it('a lifter entered for two clubs wins for each club the medals of its own entry', async () => {
   const tables = {
     athletes: [entrant('Ada', 'North', '64'), entrant('Ada', 'South', '71')].map((entry) => ({ ...entry, memberId: '7' })),
-    lifter_memberships: [{ membership: '7', athleteId: 'ada' }],
+    lifter_memberships: [{ membership: '7', athleteId: 'ada' }], lifter_names: [{ nameKey: 'ada', athleteId: 'ada' }],
     lifting_results: [result('Ada', OPEN_64, [90, 0, 0], [110, 0, 0], { lifterId: 'ada' }), result('Ada', "Open Women's 71kg", [80, 0, 0], [100, 0, 0], { lifterId: 'ada' })],
   };
   expect(await clubPageOf('North', tables)).toMatchObject({ gold_medals: 3, total_weight_lifted: 200 });
@@ -162,7 +162,7 @@ it('ranks a meet across New Year as one edition', async () => {
 it('lists a lifter once for a club whose name is spelled two ways', async () => {
   const athletes = [entrant('Ada', 'ONG Weightlifting', '64'), entrant('Ada', 'Ong  weightlifting', '71')].map((entry) => ({ ...entry, memberId: '7' }));
   const lifting_results = [result('Ada', OPEN_64, [90, 0, 0], [110, 0, 0], { lifterId: 'ada' }), result('Ada', "Open Women's 71kg", [80, 0, 0], [100, 0, 0], { lifterId: 'ada' })];
-  const { db } = fakeDb({ meets: [THIS_YEAR], athletes, lifter_memberships: [{ membership: '7', athleteId: 'ada' }], lifting_results });
+  const { db } = fakeDb({ meets: [THIS_YEAR], athletes, lifter_memberships: [{ membership: '7', athleteId: 'ada' }], lifter_names: [{ nameKey: 'ada', athleteId: 'ada' }], lifting_results });
   expect((await computeStats({ db } as never, MEET)).rows.map((row) => row.name)).toEqual(['Ada']);
 });
 

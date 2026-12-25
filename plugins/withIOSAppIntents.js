@@ -18,6 +18,7 @@ const FILES = [
   'MeetSchedule.swift',
   'Entities.swift',
   'Queries.swift',
+  'AppLink.swift',
   'Intents.swift',
   'SnippetViews.swift',
   'AppShortcuts.swift',

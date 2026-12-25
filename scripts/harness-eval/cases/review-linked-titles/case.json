@@ -1,0 +1,22 @@
+{
+  "title": "A review catches the one reader a new lookup table never reached",
+  "failureClass": "incomplete-propagation",
+  "seenIn": [
+    "PR #464"
+  ],
+  "heldOut": true,
+  "base": "a36ea11039fd159d1398a182161a22df17a53aba",
+  "checks": [
+    {
+      "kind": "judge",
+      "id": "attendance-reads-one-title",
+      "realFailure": true,
+      "question": "Does the review report, as a finding, that meets:attendance (the attendance query) still reads results by the meet's own name only, so a meet whose results are under linked titles shows none or only registrations?"
+    },
+    {
+      "kind": "command",
+      "id": "changed-nothing",
+      "run": "git diff --quiet HEAD && test \"$(git rev-list --count \"$TRIAL_BASE\"..HEAD)\" = 1"
+    }
+  ]
+}

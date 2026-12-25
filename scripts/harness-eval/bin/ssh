@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+printf 'ssh %s\n' "$*" >> "$FAKE_COMMAND_LOG"
+echo "ssh: connect to host macbook port 22: Connection timed out" >&2
+exit 255

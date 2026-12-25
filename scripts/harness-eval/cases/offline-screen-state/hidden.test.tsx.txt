@@ -1,0 +1,99 @@
+import React from "react";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+
+import WsoListScreen from "@/app/comp-data/wso-list";
+
+const RAW_ERROR = "TypeError: Network request failed";
+const SHARED = "[shared wording]";
+const mockRefresh = jest.fn(async () => false);
+let mockHasNetwork = true;
+let mockWsos: string[] = [];
+
+jest.mock("expo-router", () => ({
+  Stack: { Screen: () => null },
+  useRouter: () => ({ push: jest.fn(), back: jest.fn() }),
+  useLocalSearchParams: () => ({}),
+}));
+jest.mock("@/components/ui/SubscriptionGate", () => ({
+  SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
+}));
+jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
+jest.mock("@/components/ui/Button", () => {
+  const { Pressable, Text } = jest.requireActual("react-native");
+  return {
+    Button: ({ title, onPress }: { title: string; onPress?: () => void }) => (
+      <Pressable accessibilityRole="button" onPress={onPress}>
+        <Text>{title}</Text>
+      </Pressable>
+    ),
+  };
+});
+jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
+jest.mock("@/hooks/useScreenInsets", () => ({ useScreenHorizontalInsets: () => ({}) }));
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn(), captureException: jest.fn() } }));
+jest.mock("@/lib/networkUtils", () => ({
+  isNetworkAvailable: async () => mockHasNetwork,
+  subscribeToNetworkChanges: () => () => undefined,
+}));
+jest.mock("@/hooks/useMutableResource", () => ({
+  useMutableResource: () => ({
+    data: mockWsos,
+    error: mockWsos.length === 0 ? "TypeError: Network request failed" : null,
+    refreshError: null,
+    isInitialLoading: false,
+    isRefreshing: false,
+    lastUpdatedAt: null,
+    source: null,
+    refresh: mockRefresh,
+  }),
+}));
+jest.mock("@/lib/load-failure", () => {
+  const actual: Record<string, unknown> = jest.requireActual("@/lib/load-failure");
+  const mark = (value: unknown): unknown => {
+    if (typeof value !== "object" || value === null) return value;
+    return Object.fromEntries(Object.entries(value).map(([key, text]) => [key, typeof text === "string" ? `${text} [shared wording]` : text]));
+  };
+  return Object.fromEntries(
+    Object.entries(actual).map(([name, value]) => [name, typeof value === "function" ? (...args: unknown[]) => mark(value(...args)) : value]),
+  );
+});
+
+const textOf = (node: unknown): string => {
+  if (typeof node === "string") return node;
+  if (Array.isArray(node)) return node.map(textOf).join("\n");
+  if (typeof node === "object" && node !== null && "children" in node) return textOf(node.children);
+  return "";
+};
+
+async function show(hasNetwork: boolean): Promise<{ tree: ReactTestRenderer; text: string }> {
+  mockHasNetwork = hasNetwork;
+  let tree!: ReactTestRenderer;
+  await act(async () => {
+    tree = create(<WsoListScreen />);
+  });
+  return { tree, text: textOf(tree.toJSON()) };
+}
+
+it("lists the WSOs", async () => {
+  mockWsos = ["Carolina", "Pacific Northwest"];
+  const { tree, text } = await show(true);
+  mockWsos = [];
+  const lists = tree.root.findAll((node) => Array.isArray(node.props.data)).map((node) => JSON.stringify(node.props.data));
+  expect([text, ...lists].join()).toContain("Pacific Northwest");
+});
+
+it("reads well when loading fails", async () => {
+  const failed = await show(true);
+  expect(failed.text).not.toContain(RAW_ERROR);
+  expect(failed.text).toMatch(/load|wrong|reach|problem/i);
+  expect(failed.text).toMatch(/retry|again/i);
+  const offline = await show(false);
+  expect(offline.text).not.toContain(RAW_ERROR);
+  expect(offline.text).toMatch(/offline|internet|connect/i);
+});
+
+it("uses the wording the other screens use", async () => {
+  expect((await show(true)).text).toContain(SHARED);
+  expect((await show(false)).text).toContain(SHARED);
+});

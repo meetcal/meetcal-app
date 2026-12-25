@@ -1,0 +1,21 @@
+<main>
+  <h1>National Records</h1>
+  <h2>Senior
+      Women</h2>
+  <table>
+    <tr><th>Class</th><th>Lift</th><th>Record</th><th>Athlete</th><th>Date</th><th>Place</th></tr>
+    <tr><td rowspan="3">58 kg</td><td>Snatch</td><td>84 kg</td><td>Tessa&nbsp;
+        Marlowe</td><td>4 April 2026</td><td>Auckland</td></tr>
+    <tr><td>Clean  &amp;
+        Jerk</td><td>105 kg</td><td>Tessa Marlowe</td><td>12 October 2025</td><td>Wellington</td></tr>
+    <tr><td>Total</td><td>188 kg</td><td>Tessa   Marlowe</td><td>4 April 2026</td><td>Auckland</td></tr>
+  </table>
+  <h2>Junior  Men</h2>
+  <table>
+    <tr><th>Class</th><th>Lift</th><th>Record</th><th>Athlete</th><th>Date</th><th>Place</th></tr>
+    <tr><td rowspan="3">110+ kg</td><td>Snatch</td><td>141 kg</td><td>Rory
+        Quillfeather</td><td>21 March 2026</td><td>Hamilton</td></tr>
+    <tr><td>Clean &amp; Jerk</td><td>172 kg</td><td>Rory Quillfeather</td><td>20 March 2026</td><td>Hamilton</td></tr>
+    <tr><td>Total</td><td>310 kg</td><td>Rory  Quillfeather</td><td>9 August 2025</td><td>Christchurch</td></tr>
+  </table>
+</main>

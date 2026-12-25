@@ -82,6 +82,7 @@ pub(crate) async fn upload_meet_submission_file(
 pub(crate) enum MeetSubmissionOutcome {
     Submitted,
     FilesAlreadySubmitted { server_said: String },
+    Refused { server_said: String },
 }
 
 pub(super) const FILE_ALREADY_SUBMITTED_CODE: &str = "already_submitted";
@@ -90,6 +91,8 @@ pub(crate) async fn submit_meet(submission: &MeetSubmission) -> Result<MeetSubmi
     let answer = signed_in_call(Endpoint::Mutation, MEET_SUBMISSION_SUBMIT, submission).await?;
     submission_outcome(answer)
 }
+
+pub(super) const REFUSAL_STATUSES: [u16; 3] = [400, 413, 429];
 
 pub(super) fn submission_outcome(
     answer: Result<SubmissionAnswer, FunctionError>,
@@ -106,7 +109,16 @@ pub(super) fn submission_outcome(
                 server_said: error.sentence(),
             })
         }
-        Err(error) => Err(over_the_daily_limit(error)),
+        Err(error)
+            if error
+                .status
+                .is_some_and(|status| REFUSAL_STATUSES.contains(&status)) =>
+        {
+            Ok(MeetSubmissionOutcome::Refused {
+                server_said: over_the_daily_limit(error).to_string(),
+            })
+        }
+        Err(error) => Err(error.into()),
     }
 }
 

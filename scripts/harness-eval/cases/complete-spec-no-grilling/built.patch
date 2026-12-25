@@ -1,0 +1,235 @@
+diff --git a/src/components/profile/NotificationSettings.tsx b/src/components/profile/NotificationSettings.tsx
+index da1f3da6..70173864 100644
+--- a/src/components/profile/NotificationSettings.tsx
++++ b/src/components/profile/NotificationSettings.tsx
+@@ -7,7 +7,15 @@ import {
+   type ExactAlarmStatus,
+   offerExactAlarmSettingsIfDenied,
+ } from "@/lib/exact-alarms";
+-import { setRemindersEnabled } from "@/lib/reminder-preference";
++import {
++  DEFAULT_REMINDER_LEAD_MINUTES,
++  nextReminderLead,
++  readReminderLeadMinutes,
++  type ReminderLeadMinutes,
++  reminderLeadText,
++  setReminderLeadMinutes,
++  setRemindersEnabled,
++} from "@/lib/reminder-preference";
+ import {
+   ensureReminderChannel,
+   NOTIFICATION_ENABLED_KEY,
+@@ -18,10 +26,11 @@ import * as Notifications from "expo-notifications";
+ import type { useRouter } from "expo-router";
+ import React, { useEffect, useRef, useState } from "react";
+ import { Alert, Linking } from "react-native";
++import { ProfileActionSetting } from "./ProfileActionSetting";
+ import { ProfileSwitchSetting } from "./ProfileSwitchSetting";
+ import { devLog } from "@/lib/logger";
+ 
+-const REMINDERS_DESCRIPTION = "Get notified 1 hour before your sessions";
++const REMINDERS_DESCRIPTION = "Get notified before your sessions";
+ 
+ function remindersDescription(status: ExactAlarmStatus | null): string {
+   if (status === "denied") {
+@@ -50,6 +59,7 @@ export function NotificationSettings({
+ }: NotificationSettingsProps) {
+   const [isEnabled, setIsEnabled] = useState(false);
+   const [isLoading, setIsLoading] = useState(true);
++  const [leadMinutes, setLeadMinutes] = useState<ReminderLeadMinutes>(DEFAULT_REMINDER_LEAD_MINUTES);
+   const [isNeverWritten, setIsNeverWritten] = useState(false);
+   const [autoEnableAttempted, setAutoEnableAttempted] = useState(false);
+   const [isToggling, setIsToggling] = useState(false);
+@@ -64,8 +74,10 @@ export function NotificationSettings({
+     const load = async () => {
+       try {
+         const enabled = await AsyncStorage.getItem(NOTIFICATION_ENABLED_KEY);
++        const storedLead = await readReminderLeadMinutes();
+         if (!isCancelled) {
+           setIsEnabled(enabled === "true");
++          setLeadMinutes(storedLead);
+           setIsNeverWritten(enabled === null);
+         }
+       } catch (error) {
+@@ -222,19 +234,40 @@ export function NotificationSettings({
+     }
+   };
+ 
++  const chooseNextLead = async () => {
++    const next = nextReminderLead(leadMinutes);
++    setLeadMinutes(next);
++    try {
++      await setReminderLeadMinutes(next);
++    } catch (error) {
++      console.error("Error saving the reminder time:", error);
++      setLeadMinutes(leadMinutes);
++      showToast({ type: "error", message: "Failed to update the reminder time. Please try again." });
++    }
++  };
++
+   if (isLoading) {
+     return null;
+   }
+ 
+   return (
+-    <ProfileSwitchSetting
+-      label="Session Reminders"
+-      description={remindersDescription(exactAlarmStatus)}
+-      value={effectiveEnabled && isSubscribed}
+-      onToggle={() => void handleToggle()}
+-      showPremiumBadge={!isSubscribed}
+-      switchDisabled={!isSubscribed}
+-      isLoading={isLoading || isToggling}
+-    />
++    <>
++      <ProfileSwitchSetting
++        label="Session Reminders"
++        description={remindersDescription(exactAlarmStatus)}
++        value={effectiveEnabled && isSubscribed}
++        onToggle={() => void handleToggle()}
++        showPremiumBadge={!isSubscribed}
++        switchDisabled={!isSubscribed}
++        isLoading={isLoading || isToggling}
++      />
++      {effectiveEnabled && isSubscribed && (
++        <ProfileActionSetting
++          label="Reminder Time"
++          value={`${reminderLeadText(leadMinutes)} before`}
++          onPress={() => void chooseNextLead()}
++        />
++      )}
++    </>
+   );
+ }
+diff --git a/src/lib/reminder-preference.ts b/src/lib/reminder-preference.ts
+index dbd5e259..adf8f1c8 100644
+--- a/src/lib/reminder-preference.ts
++++ b/src/lib/reminder-preference.ts
+@@ -17,9 +17,36 @@ export function subscribeToReminderPreference(listener: () => void): () => void
+   };
+ }
+ 
++function tellSubscribers(): void {
++  for (const listener of [...listeners]) listener();
++}
++
+ export async function setRemindersEnabled(enabled: boolean): Promise<void> {
+   await AsyncStorage.setItem(NOTIFICATION_ENABLED_KEY, String(enabled));
+-  for (const listener of [...listeners]) listener();
++  tellSubscribers();
++}
++
++export const REMINDER_LEAD_KEY = '@reminder_lead_minutes';
++export const REMINDER_LEAD_CHOICES = [15, 30, 60, 90] as const;
++export type ReminderLeadMinutes = (typeof REMINDER_LEAD_CHOICES)[number];
++export const DEFAULT_REMINDER_LEAD_MINUTES: ReminderLeadMinutes = 60;
++
++export async function readReminderLeadMinutes(): Promise<ReminderLeadMinutes> {
++  const stored = await AsyncStorage.getItem(REMINDER_LEAD_KEY);
++  return REMINDER_LEAD_CHOICES.find((minutes) => String(minutes) === stored) ?? DEFAULT_REMINDER_LEAD_MINUTES;
++}
++
++export async function setReminderLeadMinutes(minutes: ReminderLeadMinutes): Promise<void> {
++  await AsyncStorage.setItem(REMINDER_LEAD_KEY, String(minutes));
++  tellSubscribers();
++}
++
++export function nextReminderLead(current: ReminderLeadMinutes): ReminderLeadMinutes {
++  return REMINDER_LEAD_CHOICES[(REMINDER_LEAD_CHOICES.indexOf(current) + 1) % REMINDER_LEAD_CHOICES.length] ?? DEFAULT_REMINDER_LEAD_MINUTES;
++}
++
++export function reminderLeadText(minutes: ReminderLeadMinutes): string {
++  return minutes === 60 ? '1 hour' : `${minutes} minutes`;
+ }
+ 
+ export type RemindersPolicy = 'on' | 'off' | 'unknown';
+diff --git a/src/lib/saved-sessions-reminders.ts b/src/lib/saved-sessions-reminders.ts
+index da7247ad..127aeb1e 100644
+--- a/src/lib/saved-sessions-reminders.ts
++++ b/src/lib/saved-sessions-reminders.ts
+@@ -5,7 +5,11 @@ import { exactAlarmsFromStatus, readExactAlarmStatus } from '@/lib/exact-alarms'
+ import { devLog } from '@/lib/logger';
+ import { getMeetSchedule } from '@/lib/database/meet-data-reads';
+ import {
++  DEFAULT_REMINDER_LEAD_MINUTES,
++  readReminderLeadMinutes,
+   readReminderPreference,
++  type ReminderLeadMinutes,
++  reminderLeadText,
+   type RemindersPolicy,
+   resolveRemindersPolicy,
+ } from '@/lib/reminder-preference';
+@@ -21,7 +25,9 @@ import {
+ } from '@/utils/notifications';
+ import { resolvedMeetTimeZone } from '@/utils/timezone';
+ 
+-export const NOTIFICATION_LEAD_MS = 60 * 60 * 1000;
++const MINUTE_MS = 60 * 1000;
++
++export const NOTIFICATION_LEAD_MS = DEFAULT_REMINDER_LEAD_MINUTES * MINUTE_MS;
+ 
+ export const SESSION_REMINDER_KIND = 'session-reminder';
+ 
+@@ -29,8 +35,8 @@ const PAST_DATE_SLACK_DAYS = 1;
+ 
+ export const MAX_PENDING_REMINDERS = 60;
+ 
+-export function reminderTriggerDate(sessionStart: Date): Date {
+-  return new Date(sessionStart.getTime() - NOTIFICATION_LEAD_MS);
++export function reminderTriggerDate(sessionStart: Date, leadMinutes: ReminderLeadMinutes = DEFAULT_REMINDER_LEAD_MINUTES): Date {
++  return new Date(sessionStart.getTime() - leadMinutes * MINUTE_MS);
+ }
+ 
+ const REMINDER_FIRE_TOLERANCE_MS = 60 * 1000;
+@@ -180,6 +186,7 @@ function pastDateCutoff(now: Date): string {
+ export async function resolveDesiredReminders(
+   sessions: readonly SavedSession[],
+   deps: ReminderSyncDeps,
++  leadMinutes: ReminderLeadMinutes = DEFAULT_REMINDER_LEAD_MINUTES,
+ ): Promise<{ desired: Map<string, DesiredReminder>; unresolvedIds: Set<string> }> {
+   const desired = new Map<string, DesiredReminder>();
+   const unresolvedIds = new Set<string>();
+@@ -223,7 +230,7 @@ export async function resolveDesiredReminders(
+         unresolvedIds.add(session.id);
+         continue;
+       }
+-      const triggerAtMs = reminderTriggerDate(new Date(startMs)).getTime();
++      const triggerAtMs = reminderTriggerDate(new Date(startMs), leadMinutes).getTime();
+       if (triggerAtMs > nowMs) {
+         desired.set(session.id, {
+           session,
+@@ -251,10 +258,11 @@ export async function resolveDesiredReminders(
+ async function scheduleReminder(
+   { session, triggerAtMs, fireAtMs }: DesiredReminder,
+   exactAlarms: boolean | null,
++  leadMinutes: ReminderLeadMinutes,
+ ): Promise<void> {
+   await scheduleNotification(
+     'Session Reminder',
+-    `Session ${session.sessionNumber} ${session.platform} starts in 1 hour.`,
++    `Session ${session.sessionNumber} ${session.platform} starts in ${reminderLeadText(leadMinutes)}.`,
+     new Date(fireAtMs),
+     session.id,
+     {
+@@ -283,10 +291,11 @@ export async function syncSessionReminders(
+ ): Promise<void> {
+   try {
+     const policy = resolveRemindersPolicy(await readReminderPreference(), isSubscribed);
++    const leadMinutes = await readReminderLeadMinutes();
+     const scheduled = toScheduledReminders(await listScheduledNotifications());
+     const { desired, unresolvedIds } =
+       policy === 'on'
+-        ? await resolveDesiredReminders(sessions, deps)
++        ? await resolveDesiredReminders(sessions, deps, leadMinutes)
+         : { desired: new Map<string, DesiredReminder>(), unresolvedIds: new Set<string>() };
+     const exactAlarms = policy === 'on' && deps.exactAlarms ? await deps.exactAlarms() : null;
+     const plan = planReminderSync({
+@@ -307,7 +316,7 @@ export async function syncSessionReminders(
+     }
+     for (const reminder of plan.schedule) {
+       try {
+-        await scheduleReminder(reminder, exactAlarms);
++        await scheduleReminder(reminder, exactAlarms, leadMinutes);
+       } catch (error) {
+         console.error(`Session reminders: could not schedule ${reminder.session.id}`, error);
+       }

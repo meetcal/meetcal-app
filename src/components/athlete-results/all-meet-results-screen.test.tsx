@@ -4,10 +4,10 @@ import { act, create } from "react-test-renderer";
 import AllMeetResultsScreen from "@/app/comp-data/all-meet-results";
 import { NAME_SEARCH_DEBOUNCE_MS } from "@/hooks/useNameSearch";
 import { searchAthletesByName } from "@/lib/database/queries";
+import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/networkUtils";
+import { dropAndRestoreConnection, setConnected } from "@/test-support/network";
 
-jest.mock("@/components/ui/SubscriptionGate", () => ({
-  SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
-}));
+jest.mock("@/components/ui/SubscriptionGate", () => jest.requireActual("@/test-support/open-subscription-gate"));
 jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
   useRouter: () => ({ push: jest.fn() }),
@@ -39,6 +39,7 @@ async function advance(ms: number): Promise<void> {
 
 beforeEach(() => {
   jest.useFakeTimers();
+  setConnected(true);
   mockSearch.mockReset();
 });
 
@@ -129,4 +130,54 @@ it("lets the first tap on a result reach the row while the keyboard is up", asyn
   const list = tree.root.findByType(FlatList);
   expect(list.props.keyboardShouldPersistTaps).toBe("handled");
   expect(list.props.keyboardDismissMode).toBe("on-drag");
+});
+
+it("runs a search typed offline once the connection returns, and says nothing was found only then", async () => {
+  mockSearch.mockResolvedValue([]);
+  setConnected(false);
+  await render();
+
+  await type("Smith");
+  await advance(NAME_SEARCH_DEBOUNCE_MS);
+  expect(JSON.stringify(tree.toJSON())).toContain("Offline");
+
+  await act(async () => dropAndRestoreConnection());
+  expect(mockSearch).not.toHaveBeenCalled();
+  expect(JSON.stringify(tree.toJSON())).not.toContain("No Athletes Found");
+
+  await advance(RECONNECT_REFETCH_JITTER_MAX_MS);
+  await advance(NAME_SEARCH_DEBOUNCE_MS);
+  expect(mockSearch).toHaveBeenCalledTimes(1);
+  expect(mockSearch).toHaveBeenCalledWith("Smith");
+  expect(JSON.stringify(tree.toJSON())).toContain("No Athletes Found");
+});
+
+it("tries a failed search again after a lost connection returns", async () => {
+  const error = jest.spyOn(console, "error").mockImplementation(() => {});
+  mockSearch.mockRejectedValueOnce(new Error("network down")).mockResolvedValueOnce(["Jane Smith"]);
+  await render();
+
+  await type("Smith");
+  await advance(NAME_SEARCH_DEBOUNCE_MS);
+  expect(JSON.stringify(tree.toJSON())).toContain("Couldn't Load the Athlete List");
+
+  await act(async () => dropAndRestoreConnection());
+  await advance(RECONNECT_REFETCH_JITTER_MAX_MS);
+  await advance(NAME_SEARCH_DEBOUNCE_MS);
+  expect(JSON.stringify(tree.toJSON())).toContain("Jane Smith");
+  error.mockRestore();
+});
+
+it("does not repeat an answered search when the connection returns", async () => {
+  mockSearch.mockResolvedValue([]);
+  await render();
+
+  await type("Smith");
+  await advance(NAME_SEARCH_DEBOUNCE_MS);
+  await act(async () => dropAndRestoreConnection());
+  await advance(RECONNECT_REFETCH_JITTER_MAX_MS);
+  await advance(NAME_SEARCH_DEBOUNCE_MS);
+
+  expect(mockSearch).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(tree.toJSON())).toContain("No Athletes Found");
 });

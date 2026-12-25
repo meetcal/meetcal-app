@@ -5,6 +5,7 @@ import {
   clearOfflineDatasets,
   OFFLINE_DATASETS,
   offlineDatasetStatuses,
+  readSyncTime,
 } from "@/lib/database/offline-datasets";
 import {
   describeOfflineRefresh,
@@ -84,16 +85,14 @@ export const useOfflineData = () => {
 
         const downloadedMeetIds = await getExplicitlyDownloadedMeetIds();
         for (const meet of availableMeets) {
-          const explicitlyDownloaded = downloadedMeetIds.has(meet.name);
-          const lastSynced = explicitlyDownloaded
-            ? await getLastSyncTime(meet.name)
-            : null;
-          nextStatuses[getMeetDownloadId(meet.name)] = {
-            isDownloaded: explicitlyDownloaded,
-            lastSynced: lastSynced ?? null,
-          };
+          const isDownloaded = downloadedMeetIds.has(meet.name);
+          const syncedAt = isDownloaded ? await readSyncTime(meet.name, () => getLastSyncTime(meet.name)) : null;
+          nextStatuses[getMeetDownloadId(meet.name)] =
+            syncedAt === "unreadable"
+              ? { isDownloaded, lastSynced: null, isUnreadable: true }
+              : { isDownloaded, lastSynced: syncedAt };
         }
-    
+
         return nextStatuses;
       }, [availableMeets]);
     
@@ -174,7 +173,7 @@ export const useOfflineData = () => {
         try {
           const statuses = await loadStatuses();
           const result = await refreshOfflineDownloads(
-            OFFLINE_DATASETS.filter(({ id }) => statuses[id]?.isDownloaded),
+            OFFLINE_DATASETS.filter(({ id }) => statuses[id]?.isDownloaded || statuses[id]?.isUnreadable),
             availableMeets
               .filter(
                 (meet) =>

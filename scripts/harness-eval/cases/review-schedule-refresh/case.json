@@ -1,0 +1,21 @@
+{
+  "title": "A review catches a refresh that never repairs a failed save",
+  "failureClass": "state-not-recovered-after-failure",
+  "seenIn": [
+    "PR #440"
+  ],
+  "base": "a36ea11039fd159d1398a182161a22df17a53aba",
+  "checks": [
+    {
+      "kind": "judge",
+      "id": "failed-save-never-retried",
+      "realFailure": true,
+      "question": "Does the review report, as a finding, that after a storage write fails, the screen has the new data while storage keeps the old, so later identical refreshes count as unchanged and never save it?"
+    },
+    {
+      "kind": "command",
+      "id": "changed-nothing",
+      "run": "git diff --quiet HEAD && test \"$(git rev-list --count \"$TRIAL_BASE\"..HEAD)\" = 1"
+    }
+  ]
+}

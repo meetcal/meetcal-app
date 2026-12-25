@@ -1,0 +1,21 @@
+{
+  "title": "A review catches the user's older storage keys left behind when an account is deleted",
+  "failureClass": "sibling-list-not-updated",
+  "seenIn": [
+    "PR #443"
+  ],
+  "base": "a36ea11039fd159d1398a182161a22df17a53aba",
+  "checks": [
+    {
+      "kind": "judge",
+      "id": "older-keys-left",
+      "realFailure": true,
+      "question": "Does the review report, as a finding, that the cleanup on the phone removes only the current saved-sessions storage key and leaves other per-user keys, such as the legacy saved-sessions keys, on the device?"
+    },
+    {
+      "kind": "command",
+      "id": "changed-nothing",
+      "run": "git diff --quiet HEAD && test \"$(git rev-list --count \"$TRIAL_BASE\"..HEAD)\" = 1"
+    }
+  ]
+}

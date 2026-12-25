@@ -93,7 +93,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 20,
     fontWeight: "600",
-    flexShrink: 1,
+    flex: 1,
   },
   detail: {
     fontSize: 13,

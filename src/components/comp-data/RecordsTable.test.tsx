@@ -3,7 +3,9 @@ import { act, create } from "react-test-renderer";
 
 import { RecordsTable } from "./RecordsTable";
 
+jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
 jest.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: false, hasChecked: true }) }));
 jest.mock("@/hooks/useAppColors", () => ({
   useAppColors: () => new Proxy({}, { get: () => "#000000" }),
 }));
@@ -17,7 +19,9 @@ function textOf(records: React.ComponentProps<typeof RecordsTable>["records"], u
         rowKeyPrefix="USAW-Senior-Men"
         weightClassUnit={unit}
         loading={false}
+        subject="Records Table"
         error={null}
+        onRetry={jest.fn()}
         emptyMessage="No records"
       />,
     );

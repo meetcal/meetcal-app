@@ -80,6 +80,7 @@ impl EditorState {
 
 #[cfg(test)]
 mod tests {
+    use super::super::models::Baseline;
     use super::*;
     use crate::utils::api::{Grouping, SessionOrder};
 
@@ -113,6 +114,7 @@ mod tests {
             },
             built,
             notice: None,
+            baseline: Baseline::default(),
         })
     }
 

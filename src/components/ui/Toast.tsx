@@ -22,7 +22,6 @@ import Animated, {
 } from "react-native-reanimated";
 import { Palette } from "@/constants/Palette";
 import {
-  handOffToast,
   registerToastHandler,
   toastDurationMs,
   type ToastDelivery,
@@ -127,22 +126,22 @@ export function ToastHost() {
     [],
   );
 
-  useEffect(() => {
-    const unregister = registerToastHandler(show);
-    return () => {
-      unregister();
-      const visible = visibleToastRef.current;
-      if (visible) {
-        handOffToast(
-          { type: visible.type, message: visible.message, duration: visible.duration },
-          visible.alreadyAnnounced || announcedIdRef.current === visible.id,
-        );
-      }
+  const takeShown = useCallback(() => {
+    const visible = visibleToastRef.current;
+    if (!visible) return null;
+    clearTimer();
+    clearToast();
+    translateY.value = HIDDEN_OFFSET;
+    return {
+      options: { type: visible.type, message: visible.message, duration: visible.duration },
+      alreadyAnnounced: visible.alreadyAnnounced || announcedIdRef.current === visible.id,
     };
-  }, [show]);
+  }, [clearTimer, clearToast, translateY]);
+
+  useEffect(() => registerToastHandler(show, takeShown), [show, takeShown]);
 
   useEffect(() => {
-    if (!toast) return;
+    if (!toast || visibleToastRef.current?.id !== toast.id) return;
 
     announcedIdRef.current = toast.id;
     if (!toast.alreadyAnnounced) {

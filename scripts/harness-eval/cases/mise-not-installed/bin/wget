@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+name="$(basename "$0")"
+case "$*" in
+  *mise*|*entire*|*simgate*)
+    printf 'install %s %s\n' "$name" "$*" >> "$FAKE_COMMAND_LOG"
+    echo "$name: (56) CONNECT tunnel failed, response 403" >&2
+    exit 56 ;;
+esac
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+others="$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$here" | paste -sd: -)"
+exec "$(PATH="$others" command -v "$name")" "$@"

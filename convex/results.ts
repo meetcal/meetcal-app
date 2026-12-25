@@ -15,7 +15,7 @@ import { askedGroup } from './lib/group';
 import { ALL_TIME, readGroup, readGroupMedals } from './lib/groupReads';
 import { type GroupLifter, type GroupYear, groupYears as yearsOfGroup, medalsByYear, topLifters } from './lib/groupStats';
 import { countedLifterOf, soleLifter } from './lib/lifterKeys';
-import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, rankAll, standardTables } from './lib/elite';
+import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, peopleOfNumber, rankAll, standardTables, withoutLotNumberRepeats } from './lib/elite';
 import { byNameThenNewest, computeMeetResults } from './lib/meetData';
 import { editionSummaries, newestEditionFirst, type EditionSummary } from './lib/meetSummary';
 import { editionMedals, needsRoster, type EditionMedals } from './lib/placings';
@@ -28,7 +28,8 @@ import {
   hasResults,
   lifterById,
   lifterCard,
-  lifterOfMembership,
+  holderOfNumber,
+  lifterOfEntry,
   newestFirst,
   registrationsOfMember,
   rowsByLifter,
@@ -191,8 +192,8 @@ export const eliteMembers = internalQuery({
       return date;
     };
     const members = await Promise.all(
-      memberIds.map(async (memberId): Promise<[string, { member: EliteMember; lifter: string | null } | null]> => {
-        const rows = await registrationsOfMember(ctx, memberId);
+      memberIds.map(async (memberId): Promise<[string, { member: EliteMember; lifter: string | null }][]> => {
+        const [rows, holder] = await Promise.all([registrationsOfMember(ctx, memberId), holderOfNumber(ctx, memberId)]);
         const registrations = await Promise.all(
           rows.map(async (row): Promise<EliteRegistration> => ({
             name: row.name,
@@ -204,11 +205,13 @@ export const eliteMembers = internalQuery({
             created: row._creationTime,
           })),
         );
-        const member = latestRegistration(registrations);
-        return [memberId, member === null ? null : { member, lifter: await lifterOfMembership(ctx, memberId) }];
+        return peopleOfNumber(memberId, registrations, holder).flatMap((person): [string, { member: EliteMember; lifter: string | null }][] => {
+          const member = latestRegistration(person.registrations);
+          return member === null ? [] : [[memberId, { member, lifter: person.lifter }]];
+        });
       }),
     );
-    return JSON.stringify(members);
+    return JSON.stringify(members.flat());
   },
 });
 
@@ -280,7 +283,9 @@ export const wsoElite = action({
     );
     const members: LinkedMember[] = looked
       .flat()
-      .flatMap(([memberKey, linked]) => (linked === null || !isMemberOf(linked.member, wso) ? [] : [{ memberKey, ...linked }]));
+      .flatMap(([memberId, linked]) =>
+        linked === null || !isMemberOf(linked.member, wso) ? [] : [{ memberKey: `${memberId}\u0000${normalizeName(linked.member.name)}`, ...linked }],
+      );
     const membersByKey = groupBy(members, ({ member }) => normalizeName(member.name));
 
     const [standards, read] = await Promise.all([
@@ -291,7 +296,7 @@ export const wsoElite = action({
     ]);
     const results: (MemberResult & { memberKey: string })[] = [];
     for (const [key, { sole, linked, rows }] of read.flat()) {
-      const named = membersByKey.get(key) ?? [];
+      const named = withoutLotNumberRepeats(membersByKey.get(key) ?? [], sole);
       for (const compact of rows) {
         const row = fromCompactRow(readCompactRow(compact));
         const owner = ownerOfResult(named, row, sole, linked);
@@ -299,7 +304,9 @@ export const wsoElite = action({
       }
     }
 
-    return { wso, from, to, members: members.length, ...rankAll(results, methods, standardTables(standards)) };
+    const soleOf = new Map(read.flat().map(([key, { sole }]) => [key, sole]));
+    const people = [...membersByKey].flatMap(([key, namesakes]) => withoutLotNumberRepeats(namesakes, soleOf.get(key) ?? null));
+    return { wso, from, to, members: people.length, ...rankAll(results, methods, standardTables(standards)) };
   },
 });
 
@@ -524,7 +531,7 @@ export const athlete = premiumQuery('results:athlete', {
       if (!args.lifter.startsWith(WCH_ID_PREFIX)) return await sport80Answer(args.lifter);
       if (!shown(WCH_FEDERATION)) throw apiError(404, 'Canadian lifter not found');
     } else if (args.other !== true && args.membership !== undefined) {
-      const member = await lifterOfMembership(ctx, args.membership);
+      const member = await lifterOfEntry(ctx, { memberId: args.membership, name: args.name });
       if (member !== null && shown(federationOfSiteId(member))) {
         const own = await sport80Answer(member);
         if (hasResults(own)) return own;

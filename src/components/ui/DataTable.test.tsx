@@ -1,6 +1,6 @@
 import React from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { act, create } from "react-test-renderer";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DataTable } from "@/components/ui/DataTable";
 import { itemAt } from "@/test-support/checked-access";
 
@@ -15,6 +15,8 @@ type FlashListCall = {
 
 const flashListCalls: FlashListCall[] = [];
 
+jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: false, hasChecked: true }) }));
 jest.mock("@shopify/flash-list", () => ({
   FlashList: (props: FlashListCall) => {
     flashListCalls.push(props);
@@ -36,13 +38,16 @@ function makeRows(count: number): Row[] {
   }));
 }
 
+let tree: ReactTestRenderer;
+
 function renderTable(props: Partial<React.ComponentProps<typeof DataTable<Row>>>) {
   const renderRow = jest.fn((item: Row) => <Text>{item.name}</Text>);
-  let tree!: ReturnType<typeof create>;
   act(() => {
     tree = create(
       <DataTable
         columns={COLUMNS}
+        subject="Rankings Table"
+        onRetry={jest.fn()}
         data={makeRows(50)}
         renderRow={renderRow}
         keyExtractor={(item) => String(item.id)}
@@ -56,6 +61,8 @@ function renderTable(props: Partial<React.ComponentProps<typeof DataTable<Row>>>
 beforeEach(() => {
   flashListCalls.length = 0;
 });
+
+afterEach(() => act(() => tree.unmount()));
 
 describe("DataTable", () => {
   it("mounts every row when not virtualized", () => {
@@ -88,13 +95,14 @@ describe("DataTable", () => {
     const build = () => (
       <DataTable
         columns={COLUMNS}
+        subject="Rankings Table"
+        onRetry={jest.fn()}
         data={rows}
         renderRow={renderRow}
         keyExtractor={keyExtractor}
         virtualized
       />
     );
-    let tree!: ReturnType<typeof create>;
     act(() => {
       tree = create(build());
     });
@@ -120,14 +128,35 @@ describe("DataTable", () => {
   });
 
   it("shows the error instead of a list when the fetch failed", () => {
-    renderTable({ virtualized: true, error: "boom" });
+    const { tree } = renderTable({
+      virtualized: true,
+      error: "TypeError: Network request failed",
+    });
 
     expect(flashListCalls).toHaveLength(0);
+    const text = JSON.stringify(tree.toJSON());
+    expect(text).toContain("Couldn't Load the Rankings Table");
+    expect(text).not.toContain("TypeError");
   });
 
   it("shows loading instead of a list while loading", () => {
     renderTable({ virtualized: true, loading: true });
 
     expect(flashListCalls).toHaveLength(0);
+  });
+
+  it.each([
+    ["loading", { loading: true, error: "boom" }],
+    ["error", { error: "boom", data: [] }],
+    ["empty", { data: [] }],
+    ["rows", {}],
+  ])("names its %s state in its test ID, virtualized or not", (state, props) => {
+    for (const virtualized of [false, true]) {
+      const { tree } = renderTable({ ...props, virtualized });
+      const ids = tree.root
+        .findAll((node) => typeof node.type === "string" && node.props.testID !== undefined)
+        .map((node) => node.props.testID);
+      expect(ids).toEqual([`data-table-${state}`]);
+    }
   });
 });

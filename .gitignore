@@ -58,6 +58,7 @@ push-notification-send.md
 .env.local
 .direnv/
 .mutation/
+.harness-eval/
 reports/
 targets/*/Assets.xcassets/
 .verify-scrapers/

@@ -9,6 +9,7 @@ import {
   createCalendarEventsToCalendar,
   describeCalendarWrite,
   getWritableCalendars,
+  mapCalendarError,
   requestCalendarPermissions,
   resolvePreferredAndroidCalendar,
   setPreferredAndroidCalendarId,
@@ -22,10 +23,6 @@ export interface CalendarExportOptions {
 interface PendingExport {
   sessions: CalendarSession[];
   skipped: number;
-}
-
-function calendarErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Failed to add sessions to calendar.";
 }
 
 export function useCalendarSessionsExport() {
@@ -72,7 +69,7 @@ export function useCalendarSessionsExport() {
         setDestinations(writableCalendars);
         setPending({ sessions, skipped });
       } catch (error) {
-        showToast({ type: "error", message: calendarErrorMessage(error) });
+        showToast({ type: "error", message: mapCalendarError(error).message });
         console.error(error);
       }
     },
@@ -129,7 +126,7 @@ export function useCalendarSessionsExport() {
         );
       } catch (error) {
         console.error("Calendar export: failed to write calendar events", error);
-        showToast({ type: "error", message: calendarErrorMessage(error) });
+        showToast({ type: "error", message: mapCalendarError(error).message });
       } finally {
         setIsLoading(false);
       }

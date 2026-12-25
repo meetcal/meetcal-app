@@ -1,0 +1,38 @@
+import {
+  buildIntlRankingsWidgetPayload,
+  buildLockedDataWidgetPayloads,
+  buildQualifyingTotalsWidgetPayload,
+  buildStandardsWidgetPayload,
+} from '@/utils/dataWidgets';
+
+jest.mock('@react-native-async-storage/async-storage', () => ({ getItem: jest.fn(), setItem: jest.fn() }));
+
+const ranking = {
+  ranking: 1,
+  name: 'Test Lifter',
+  meet: 'Worlds',
+  ageCategory: 'Senior',
+  gender: 'Men' as const,
+  weightClass: '89',
+  total: 300,
+  percentA: 100,
+};
+
+const rankings = () => buildIntlRankingsWidgetPayload([ranking], { meet: 'Worlds', ageCategory: 'Senior', gender: 'Men' });
+const totals = () =>
+  buildQualifyingTotalsWidgetPayload({ Nationals: { Senior: { Men: { '89': 300 }, Women: {} } } }, { event: 'Nationals', gender: 'Men', ageGroup: 'Senior' });
+
+it('shows seven rows in the rankings widget', () => {
+  expect(rankings().maxRows).toBe(7);
+  expect(buildLockedDataWidgetPayloads().intlRankings.maxRows).toBe(7);
+});
+
+it('shows ten rows in the other widgets', () => {
+  expect(totals().maxRows).toBe(10);
+  expect(buildStandardsWidgetPayload({}, { gender: 'men', ageGroup: 'senior' }).maxRows).toBe(10);
+});
+
+it('keeps the space before kg', () => {
+  expect(totals().rows[0]?.trailing).toBe('300 kg');
+  expect(rankings().rows[0]?.subtitle).toBe('89 • 300 kg');
+});

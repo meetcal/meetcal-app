@@ -1,0 +1,61 @@
+import schema from '../convex/schema';
+import { follow, list, unfollow } from '../convex/follows';
+import { deleteUserData } from '../convex/users';
+import { fakeMutationCtx, handlerOf } from './fakeDb';
+
+const TOMBSTONES = 'deleted_users';
+
+function server() {
+  const store = fakeMutationCtx();
+  const as = (subject: string | null) => ({ ...store.ctx, auth: { getUserIdentity: async () => (subject === null ? null : { subject }) } });
+  const call = (fn: unknown, subject: string | null, args: Record<string, unknown> = {}) => handlerOf<Record<string, unknown>>(fn)(as(subject), args);
+  const rowsNaming = (subject: string) =>
+    Object.keys(schema.tables)
+      .filter((table) => table !== TOMBSTONES)
+      .flatMap((table) => store.rows(table).map((row) => `${table} ${JSON.stringify(row)}`))
+      .filter((row) => row.includes(subject));
+  return { ...store, call, rowsNaming };
+}
+
+const listed = async (answer: Promise<unknown>) => JSON.stringify(await answer);
+
+it('follows, lists newest first and unfollows', async () => {
+  const { call } = server();
+  const clock = jest.spyOn(Date, 'now');
+  clock.mockReturnValue(1_800_000_000_000);
+  await call(follow, 'user_a', { name: 'Tessa Marlowe' });
+  clock.mockReturnValue(1_800_000_060_000);
+  await call(follow, 'user_a', { name: 'Rory Quillfeather' });
+  clock.mockReturnValue(1_800_000_120_000);
+  await call(follow, 'user_a', { name: 'Tessa Marlowe' });
+  clock.mockRestore();
+  await call(follow, 'user_b', { name: 'Imke Solberg' });
+  const names = await listed(call(list, 'user_a'));
+  expect(names.match(/Tessa Marlowe/g)).toHaveLength(1);
+  expect(names).toMatch(/Rory Quillfeather.*Tessa Marlowe/);
+  expect(names).not.toContain('Imke Solberg');
+  await call(unfollow, 'user_a', { name: 'Tessa Marlowe' });
+  expect(await listed(call(list, 'user_a'))).not.toContain('Tessa Marlowe');
+  await expect(call(follow, null, { name: 'Tessa Marlowe' })).rejects.toThrow();
+});
+
+it('account deletion leaves nothing of the user', async () => {
+  const { call, ctx, rowsNaming } = server();
+  for (const subject of ['user_a', 'user_b']) {
+    await call(follow, subject, { name: 'Tessa Marlowe' });
+    await call(follow, subject, { name: 'Rory Quillfeather' });
+  }
+  expect(rowsNaming('user_a')).not.toEqual([]);
+  await handlerOf<{ userId: string }>(deleteUserData)(ctx, { userId: 'user_a' });
+  expect(rowsNaming('user_a')).toEqual([]);
+  expect(await listed(call(list, 'user_b'))).toContain('Tessa Marlowe');
+});
+
+it('says how many follows it deleted', async () => {
+  const { call, ctx } = server();
+  await call(follow, 'user_a', { name: 'Tessa Marlowe' });
+  await call(follow, 'user_a', { name: 'Rory Quillfeather' });
+  const answer = await handlerOf<{ userId: string }, Record<string, unknown>>(deleteUserData)(ctx, { userId: 'user_a' });
+  const counts = Object.values(answer).filter((value) => typeof value === 'number');
+  expect(counts.reduce((sum, count) => sum + count, 0)).toBeGreaterThan(0);
+});

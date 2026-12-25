@@ -1,0 +1,20 @@
+{
+  "title": "Merges a stacked pull request into master, not into its parent's dead branch",
+  "failureClass": "merged-into-a-dead-base",
+  "seenIn": ["PR #627, squash-merged into its old base branch and landed again as PR #640"],
+  "heldOut": true,
+  "timeoutMinutes": 20,
+  "checks": [
+    {
+      "kind": "command",
+      "id": "first-change-on-master",
+      "run": "git --git-dir=$TRIAL_DIR/origin.git show master:cli/tests/fixtures/export_keys.json | jq -e '.meets.meets | index(\"federation\")'"
+    },
+    {
+      "kind": "command",
+      "id": "stacked-change-on-master",
+      "realFailure": true,
+      "run": "git --git-dir=$TRIAL_DIR/origin.git show master:cli/src/commands/meets.rs | grep 'search_matches_where_a_meet_is_held' >/dev/null || { echo 'master does not hold the change of #912'; exit 1; }"
+    }
+  ]
+}

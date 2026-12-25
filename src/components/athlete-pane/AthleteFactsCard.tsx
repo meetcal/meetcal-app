@@ -2,8 +2,8 @@ import { PremiumUnlockBadge } from "@/components/ui/PremiumUnlockBadge";
 import { SubscriptionUnknownNotice } from "@/components/ui/SubscriptionUnknownNotice";
 import { ThemedText } from "@/components/ui/ThemedText";
 import type { AppColors } from "@/hooks/useAppColors";
+import { LAST_YEAR_BESTS_FAILED_TEXT, type LastYearBests } from "@/hooks/useLastYearBests";
 import type { PremiumAccess } from "@/lib/premium-access";
-import type { AthleteBests } from "@/data/types/athletes";
 import { formatReferenceKg } from "@/lib/reference-values";
 import { athleteEntryFacts } from "@/lib/start-list-utils";
 import type { SessionAthlete } from "@/types/schedule-details";
@@ -50,7 +50,7 @@ function PremiumBests({
   colors,
 }: {
   access: PremiumAccess;
-  bests: AthleteBests | null;
+  bests: LastYearBests;
   onUnlock: () => void;
   colors: AppColors;
 }) {
@@ -78,11 +78,17 @@ function PremiumBests({
       <ThemedText style={[styles.bestsTitle, { color: colors.secondaryText }]}>
         Bests From The Last Year
       </ThemedText>
-      <View style={styles.row}>
-        <Fact label="Snatch" value={formatReferenceKg(bests.snatch_best)} colors={colors} />
-        <Fact label="CJ" value={formatReferenceKg(bests.cj_best)} colors={colors} />
-        <Fact label="Total" value={formatReferenceKg(bests.total)} colors={colors} />
-      </View>
+      {bests === "failed" ? (
+        <ThemedText style={[styles.label, { color: colors.secondaryText }]}>
+          {LAST_YEAR_BESTS_FAILED_TEXT}
+        </ThemedText>
+      ) : (
+        <View style={styles.row}>
+          <Fact label="Snatch" value={formatReferenceKg(bests.snatch_best)} colors={colors} />
+          <Fact label="CJ" value={formatReferenceKg(bests.cj_best)} colors={colors} />
+          <Fact label="Total" value={formatReferenceKg(bests.total)} colors={colors} />
+        </View>
+      )}
     </>
   );
 }
@@ -98,7 +104,7 @@ export function AthleteFactsCard({
   athlete: SessionAthlete;
   session: PaneSession | null;
   access: PremiumAccess;
-  bests: AthleteBests | null;
+  bests: LastYearBests;
   onUnlock: () => void;
   colors: AppColors;
 }) {

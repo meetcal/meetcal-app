@@ -567,6 +567,21 @@ describe("preloadYearBests", () => {
     await expect(batch).resolves.toEqual({ Jane: jane });
   });
 
+  it("leaves no rejection unhandled when a joined warm-up fails before the batch's own lookup answers", async () => {
+    const warmUp = Promise.withResolvers<never>();
+    const own = Promise.withResolvers<Record<string, { bestSnatch: number; bestCJ: number; bestTotal: number }>>();
+    mockFetchApiYearBestsByNames.mockReturnValueOnce(warmUp.promise).mockReturnValueOnce(own.promise);
+
+    athleteBests.preloadYearBests(["Jane"]);
+    await flushPromises();
+    const batch = athleteBests.loadBests(["Jane", "Amy"]);
+    await flushPromises();
+    warmUp.reject(new Error("offline"));
+    await flushPromises();
+    own.resolve({ Amy: { bestSnatch: 90, bestCJ: 110, bestTotal: 200 } });
+    await expect(batch).resolves.toEqual({ Amy: bests(90, 110, 200) });
+  });
+
   it("lets a row look itself up rather than wait for a roster-sized batch", async () => {
     const names = Array.from({ length: 101 }, (_, i) => `Athlete ${i}`);
     let answerBatch!: (value: unknown) => void;

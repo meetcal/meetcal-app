@@ -1,0 +1,568 @@
+diff --git a/convex-tests/users.test.ts b/convex-tests/users.test.ts
+new file mode 100644
+index 00000000..c4303d86
+--- /dev/null
++++ b/convex-tests/users.test.ts
+@@ -0,0 +1,162 @@
++import { ConvexError } from 'convex/values';
++import {
++  deleteSavedSession,
++  deleteSavedSessions,
++  deleteUserData,
++  MAX_SAVED_SESSIONS_PER_USER,
++  preferences,
++  putSavedSession,
++  savedSessions,
++  setAutoUnsave,
++  USER_DATA_DELETE_BATCH,
++} from '../convex/users';
++import { fakeMutationCtx, handlerOf } from './fakeDb';
++
++/**
++ * `convex/users.ts` is the only code that scopes saved sessions and
++ * preferences to their user (#220): every handler reads the Clerk subject and
++ * touches only that user's rows.
++ */
++
++const A = 'user_a';
++const B = 'user_b';
++type Args = Record<string, unknown>;
++
++const saved = (userId: string, sessionId: string, extra: Args = {}) => ({
++  userId,
++  sessionId,
++  meet: 'Spring Open',
++  sessionNumber: 1,
++  platform: 'Red',
++  athleteNames: [],
++  updatedAt: 1,
++  ...extra,
++});
++
++function server(seed: Record<string, Record<string, unknown>[]> = {}) {
++  const store = fakeMutationCtx(seed);
++  const as = (subject: string | null) => {
++    const ctx = { ...store.ctx, auth: { getUserIdentity: async () => (subject === null ? null : { subject }) } };
++    return (fn: unknown, args: Args = {}) => handlerOf<Args>(fn)(ctx, args) as Promise<Record<string, unknown>>;
++  };
++  return { ...store, as };
++}
++
++async function status(promise: Promise<unknown>): Promise<number | 'ok'> {
++  try {
++    await promise;
++    return 'ok';
++  } catch (error) {
++    if (error instanceof ConvexError) return (error.data as { status: number }).status;
++    throw error;
++  }
++}
++
++const put = (sessionId: string, extra: Args = {}) => ({ sessionId, meet: 'Spring Open', session_number: 1, platform: 'Red', ...extra });
++
++describe('users.ts scoping (#220)', () => {
++  it('refuses every handler without an identity, before reading or writing', async () => {
++    const store = server({ saved_sessions: [saved(A, 's1')], user_preferences: [{ userId: A, autoUnsaveStartedSessions: true, updatedAt: 1 }] });
++    const anonymous = store.as(null);
++    const before = store.reads.count;
++    expect(await status(anonymous(savedSessions))).toBe(401);
++    expect(await status(anonymous(putSavedSession, put('s2')))).toBe(401);
++    expect(await status(anonymous(deleteSavedSession, { sessionId: 's1' }))).toBe(401);
++    expect(await status(anonymous(deleteSavedSessions))).toBe(401);
++    expect(await status(anonymous(preferences))).toBe(401);
++    expect(await status(anonymous(setAutoUnsave, { enabled: false }))).toBe(401);
++    expect(store.reads.count).toBe(before);
++    expect(store.rows('saved_sessions')).toHaveLength(1);
++    expect(store.rows('user_preferences')[0].autoUnsaveStartedSessions).toBe(true);
++  });
++
++  it("lists and deletes only the caller's rows, never another user's with the same session id", async () => {
++    const store = server({
++      saved_sessions: [saved(A, 's1'), saved(B, 's1'), saved(A, 's2', { meet: 'Fall Classic' }), saved(B, 's3', { meet: 'Fall Classic' })],
++    });
++    const a = store.as(A);
++    expect(((await a(savedSessions)).sessions as { session_id: string }[]).map((s) => s.session_id)).toEqual(['s2', 's1']);
++
++    await a(deleteSavedSession, { sessionId: 's1' });
++    expect(store.rows('saved_sessions').map((r) => [r.userId, r.sessionId])).toEqual([
++      [B, 's1'],
++      [A, 's2'],
++      [B, 's3'],
++    ]);
++    expect(await a(deleteSavedSessions, { meet: 'Fall Classic' })).toEqual({ deleted_count: 1 });
++    expect(store.rows('saved_sessions').map((r) => [r.userId, r.sessionId])).toEqual([
++      [B, 's1'],
++      [B, 's3'],
++    ]);
++    await a(putSavedSession, put('s4'));
++    expect(await a(deleteSavedSessions)).toEqual({ deleted_count: 1 });
++    expect(store.rows('saved_sessions').every((r) => r.userId === B)).toBe(true);
++  });
++
++  it("replaces the caller's row, deletes stray duplicates and leaves the other user's alone", async () => {
++    const store = server({ saved_sessions: [saved(A, 's1', { notes: 'old' }), saved(A, 's1', { notes: 'twin' }), saved(B, 's1', { notes: 'theirs' })] });
++    await store.as(A)(putSavedSession, put('s1', { notes: 'new' }));
++    expect(store.rows('saved_sessions').map((r) => [r.userId, r.notes])).toEqual([
++      [A, 'new'],
++      [B, 'theirs'],
++    ]);
++  });
++
++  it('refuses a new session past the cap but still updates one at the cap', async () => {
++    const full = Array.from({ length: MAX_SAVED_SESSIONS_PER_USER }, (_, i) => saved(A, `s${i}`));
++    const store = server({ saved_sessions: [...full, saved(B, 'extra')] });
++    const a = store.as(A);
++    expect(await status(a(putSavedSession, put('one-more')))).toBe(400);
++    expect(await status(a(putSavedSession, put('s0', { notes: 'updated' })))).toBe('ok');
++    expect(store.rows('saved_sessions').find((r) => r.userId === A && r.sessionId === 's0')?.notes).toBe('updated');
++    // Another user's count is their own.
++    expect(await status(store.as(B)(putSavedSession, put('b2')))).toBe('ok');
++  });
++
++  it('keeps preferences per user', async () => {
++    const store = server();
++    await store.as(A)(setAutoUnsave, { enabled: true });
++    expect(await store.as(A)(preferences)).toEqual({ auto_unsave_started_sessions: true });
++    expect(await store.as(B)(preferences)).toEqual({ auto_unsave_started_sessions: false });
++    await store.as(A)(setAutoUnsave, { enabled: false });
++    expect(store.rows('user_preferences')).toEqual([expect.objectContaining({ userId: A, autoUnsaveStartedSessions: false })]);
++  });
++});
++
++describe('deleteUserData (#250)', () => {
++  const seed = () => ({
++    saved_sessions: [saved(A, 's1', { notes: 'private' }), saved(B, 's1')],
++    user_preferences: [
++      { userId: A, autoUnsaveStartedSessions: true, updatedAt: 1 },
++      { userId: B, autoUnsaveStartedSessions: true, updatedAt: 1 },
++    ],
++    saved_session_revisions: [
++      { userId: A, sessionId: 's1', device: 'phone', rev: 3, updatedAt: 1 },
++      { userId: B, sessionId: 's1', device: 'phone', rev: 3, updatedAt: 1 },
++    ],
++    saved_session_resets: [
++      { userId: A, device: 'phone', meet: null, rev: 2, updatedAt: 1 },
++      { userId: B, device: 'phone', meet: null, rev: 2, updatedAt: 1 },
++    ],
++  });
++  const run = handlerOf<{ userId: string }, Record<string, unknown>>(deleteUserData);
++
++  it("deletes every row of the user and nobody else's", async () => {
++    const store = fakeMutationCtx(seed());
++    expect(await run(store.ctx, { userId: A })).toEqual({ sessions: 1, preferences: 1, revisions: 1, resets: 1, more: false });
++    for (const table of ['saved_sessions', 'user_preferences', 'saved_session_revisions', 'saved_session_resets']) {
++      expect(store.rows(table).map((r) => r.userId)).toEqual([B]);
++    }
++    expect(store.scheduled).toEqual([]);
++    expect(await run(store.ctx, { userId: A })).toEqual({ sessions: 0, preferences: 0, revisions: 0, resets: 0, more: false });
++  });
++
++  it('continues in another call past a batch, and refuses a blank id', async () => {
++    const many = Array.from({ length: USER_DATA_DELETE_BATCH + 3 }, (_, i) => ({ userId: A, sessionId: `s${i}`, device: 'phone', rev: 1, updatedAt: i }));
++    const store = fakeMutationCtx({ saved_session_revisions: many });
++    expect(await run(store.ctx, { userId: A })).toMatchObject({ revisions: USER_DATA_DELETE_BATCH, more: true });
++    expect(store.scheduled).toEqual([{ name: 'users:deleteUserData', delayMs: 0, args: { userId: A } }]);
++    expect(await run(store.ctx, { userId: A })).toMatchObject({ revisions: 3, more: false });
++    await expect(run(store.ctx, { userId: ' ' })).rejects.toThrow('userId is required');
++  });
++});
+diff --git a/convex-tests/webhookSignature.test.ts b/convex-tests/webhookSignature.test.ts
+new file mode 100644
+index 00000000..825f51fd
+--- /dev/null
++++ b/convex-tests/webhookSignature.test.ts
+@@ -0,0 +1,72 @@
++import { verifyWebhook, webhookSignature, WEBHOOK_TOLERANCE_S } from '../convex/lib/webhookSignature';
++
++const SECRET = `whsec_${Buffer.from('a test secret of some length').toString('base64')}`;
++const NOW = Date.UTC(2026, 9, 12, 12);
++const body = JSON.stringify({ type: 'user.deleted', data: { id: 'user_a', deleted: true } });
++
++async function headers(timestampS = NOW / 1000, secret = SECRET) {
++  const timestamp = String(timestampS);
++  return { id: 'msg_1', timestamp, signature: `v1,${await webhookSignature(secret, 'msg_1', timestamp, body)}` };
++}
++
++describe('Svix webhook verification (#250)', () => {
++  it('accepts a signature made with the secret, among others', async () => {
++    const signed = await headers();
++    expect(await verifyWebhook(SECRET, signed, body, NOW)).toEqual({ ok: true });
++    expect(await verifyWebhook(SECRET, { ...signed, signature: `v1,bogus ${signed.signature}` }, body, NOW)).toEqual({ ok: true });
++  });
++
++  it('matches the signature Svix documents for its example', async () => {
++    // https://docs.svix.com/receiving/verifying-payloads/how-manual
++    const secret = 'whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw';
++    const payload = '{"test": 2432232314}';
++    expect(await webhookSignature(secret, 'msg_p5jXN8AQM9LWM0D4loKWxJek', '1614265330', payload)).toBe('g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=');
++  });
++
++  it('refuses a changed body, another secret, a stale timestamp and missing headers', async () => {
++    const signed = await headers();
++    expect(await verifyWebhook(SECRET, signed, body.replace('user_a', 'user_b'), NOW)).toEqual({ ok: false, reason: 'no matching signature' });
++    expect(await verifyWebhook(SECRET, await headers(NOW / 1000, `whsec_${Buffer.from('another').toString('base64')}`), body, NOW)).toMatchObject({ ok: false });
++    expect(await verifyWebhook(SECRET, await headers(NOW / 1000 - WEBHOOK_TOLERANCE_S - 1), body, NOW)).toEqual({ ok: false, reason: 'timestamp out of tolerance' });
++    expect(await verifyWebhook(SECRET, { ...signed, signature: null }, body, NOW)).toEqual({ ok: false, reason: 'missing svix headers' });
++    expect(await verifyWebhook(SECRET, { ...signed, signature: signed.signature.replace('v1,', 'v2,') }, body, NOW)).toMatchObject({ ok: false });
++  });
++});
++
++describe('Clerk webhook endpoint (#250)', () => {
++  // Imported here so the module reads the env var set below.
++  const { clerkWebhook } = jest.requireActual('../convex/http') as typeof import('../convex/http');
++  const call = async (request: Request) => {
++    const runMutation = jest.fn().mockResolvedValue({});
++    const handler = (clerkWebhook as unknown as { _handler: (ctx: unknown, request: Request) => Promise<Response> })._handler;
++    return { response: await handler({ runMutation }, request), runMutation };
++  };
++  const post = async (payload: string, secret = SECRET) => {
++    const timestamp = String(Math.floor(Date.now() / 1000));
++    const signature = `v1,${await webhookSignature(secret, 'msg_1', timestamp, payload)}`;
++    return new Request('https://example.convex.site/clerk/webhook', {
++      method: 'POST',
++      body: payload,
++      headers: { 'svix-id': 'msg_1', 'svix-timestamp': timestamp, 'svix-signature': signature },
++    });
++  };
++
++  afterEach(() => {
++    delete process.env.CLERK_WEBHOOK_SECRET;
++  });
++
++  it("deletes a deleted user's data, ignores other events, and refuses unsigned or unconfigured calls", async () => {
++    jest.spyOn(console, 'error').mockImplementation(() => undefined);
++    expect((await call(await post(body))).response.status).toBe(500);
++    process.env.CLERK_WEBHOOK_SECRET = SECRET;
++    const deleted = await call(await post(body));
++    expect(deleted.response.status).toBe(204);
++    expect(deleted.runMutation).toHaveBeenCalledWith(expect.anything(), { userId: 'user_a' });
++    const other = await call(await post(JSON.stringify({ type: 'user.updated', data: { id: 'user_a' } })));
++    expect(other.response.status).toBe(204);
++    expect(other.runMutation).not.toHaveBeenCalled();
++    const forged = await call(await post(body, `whsec_${Buffer.from('forged').toString('base64')}`));
++    expect(forged.response.status).toBe(400);
++    expect(forged.runMutation).not.toHaveBeenCalled();
++  });
++});
+diff --git a/convex/http.ts b/convex/http.ts
+new file mode 100644
+index 00000000..c8cbac1a
+--- /dev/null
++++ b/convex/http.ts
+@@ -0,0 +1,49 @@
++import { httpRouter } from 'convex/server';
++import { internal } from './_generated/api';
++import { httpAction } from './_generated/server';
++import { verifyWebhook } from './lib/webhookSignature';
++
++const http = httpRouter();
++
++/**
++ * Clerk's webhooks (Svix-signed with `CLERK_WEBHOOK_SECRET`). On
++ * `user.deleted`, deletes everything stored under the user's id: their saved
++ * sessions (with notes and athlete names), preferences and saved-session
++ * write-order records (`users.deleteUserData`). Account deletion happens in
++ * Clerk, which the app cannot follow up on once the account is gone (#250).
++ * Other event types are acknowledged and ignored. Configure in the Clerk
++ * dashboard: endpoint `https://<deployment>.convex.site/clerk/webhook`,
++ * event `user.deleted`; then `npx convex env set CLERK_WEBHOOK_SECRET whsec_…`.
++ */
++export const clerkWebhook = httpAction(async (ctx, request) => {
++  const secret = process.env.CLERK_WEBHOOK_SECRET;
++  if (!secret) {
++    console.error('clerk webhook: CLERK_WEBHOOK_SECRET is not set');
++    return new Response('webhook not configured', { status: 500 });
++  }
++  const body = await request.text();
++  const verdict = await verifyWebhook(
++    secret,
++    { id: request.headers.get('svix-id'), timestamp: request.headers.get('svix-timestamp'), signature: request.headers.get('svix-signature') },
++    body,
++    Date.now(),
++  );
++  if (!verdict.ok) return new Response(verdict.reason, { status: 400 });
++  let event: unknown;
++  try {
++    event = JSON.parse(body);
++  } catch {
++    return new Response('body is not JSON', { status: 400 });
++  }
++  const type = typeof event === 'object' && event !== null ? (event as { type?: unknown }).type : undefined;
++  if (type !== 'user.deleted') return new Response(null, { status: 204 });
++  const data = (event as { data?: unknown }).data;
++  const userId = typeof data === 'object' && data !== null ? (data as { id?: unknown }).id : undefined;
++  if (typeof userId !== 'string' || userId.trim() === '') return new Response('user.deleted without a user id', { status: 400 });
++  await ctx.runMutation(internal.users.deleteUserData, { userId });
++  return new Response(null, { status: 204 });
++});
++
++http.route({ path: '/clerk/webhook', method: 'POST', handler: clerkWebhook });
++
++export default http;
+diff --git a/convex/lib/webhookSignature.ts b/convex/lib/webhookSignature.ts
+new file mode 100644
+index 00000000..2ec6a928
+--- /dev/null
++++ b/convex/lib/webhookSignature.ts
+@@ -0,0 +1,67 @@
++/**
++ * Verifies a Svix-signed webhook, as Clerk sends them
++ * (https://docs.svix.com/receiving/verifying-payloads/how-manual): the
++ * `svix-signature` header holds space-separated `v1,<base64>` signatures,
++ * each an HMAC-SHA256 of `${svix-id}.${svix-timestamp}.${body}` keyed with
++ * the base64 secret after `whsec_`. A timestamp further than
++ * WEBHOOK_TOLERANCE_S from now is refused, so a captured request cannot be
++ * replayed later. Web Crypto only, so it runs in Convex's default runtime.
++ */
++
++/** How far a webhook's timestamp may be from the server's clock. */
++export const WEBHOOK_TOLERANCE_S = 5 * 60;
++
++export type WebhookHeaders = { id: string | null; timestamp: string | null; signature: string | null };
++
++export type WebhookVerdict = { ok: true } | { ok: false; reason: string };
++
++function base64ToBytes(text: string): Uint8Array<ArrayBuffer> {
++  const binary = atob(text);
++  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
++  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
++  return bytes;
++}
++
++function bytesToBase64(bytes: Uint8Array): string {
++  let binary = '';
++  for (const byte of bytes) binary += String.fromCharCode(byte);
++  return btoa(binary);
++}
++
++/** Equal strings, compared in time that does not depend on where they differ. */
++function constantTimeEqual(a: string, b: string): boolean {
++  if (a.length !== b.length) return false;
++  let diff = 0;
++  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
++  return diff === 0;
++}
++
++export async function webhookSignature(secret: string, id: string, timestamp: string, body: string): Promise<string> {
++  const key = await crypto.subtle.importKey(
++    'raw',
++    base64ToBytes(secret.startsWith('whsec_') ? secret.slice('whsec_'.length) : secret),
++    { name: 'HMAC', hash: 'SHA-256' },
++    false,
++    ['sign'],
++  );
++  const signed = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${id}.${timestamp}.${body}`));
++  return bytesToBase64(new Uint8Array(signed));
++}
++
++export async function verifyWebhook(secret: string, headers: WebhookHeaders, body: string, nowMs: number): Promise<WebhookVerdict> {
++  const { id, timestamp, signature } = headers;
++  if (!id || !timestamp || !signature) return { ok: false, reason: 'missing svix headers' };
++  const seconds = Number(timestamp);
++  if (!/^\d+$/.test(timestamp) || Math.abs(nowMs / 1000 - seconds) > WEBHOOK_TOLERANCE_S) return { ok: false, reason: 'timestamp out of tolerance' };
++  let expected: string;
++  try {
++    expected = await webhookSignature(secret, id, timestamp, body);
++  } catch {
++    return { ok: false, reason: 'unreadable webhook secret' };
++  }
++  const matches = signature
++    .split(' ')
++    .map((part) => part.split(','))
++    .some(([version, value]) => version === 'v1' && value !== undefined && constantTimeEqual(value, expected));
++  return matches ? { ok: true } : { ok: false, reason: 'no matching signature' };
++}
+diff --git a/convex/users.ts b/convex/users.ts
+index 97f6704b..8da534b7 100644
+--- a/convex/users.ts
++++ b/convex/users.ts
+@@ -1,4 +1,6 @@
+-import { mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
++import { v } from 'convex/values';
++import { internal } from './_generated/api';
++import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
+ import type { Doc } from './_generated/dataModel';
+ import { compareCollated } from './lib/sort';
+ import { apiError, isValidIsoDate, requireNonEmpty } from './lib/validation';
+@@ -446,3 +448,34 @@ export const setAutoUnsave = mutation({
+     return { auto_unsave_started_sessions: enabled };
+   },
+ });
++
++/** A user's rows one `deleteUserData` call deletes per table at most; it reschedules itself for the rest. */
++export const USER_DATA_DELETE_BATCH = 500;
++
++/**
++ * Deletes everything stored under a user id: saved sessions (with their
++ * notes and athlete names), preferences, and the saved-session revisions and
++ * reset markers. Called by Clerk's `user.deleted` webhook (`convex/http.ts`),
++ * so an account deleted in Clerk leaves nothing behind (#250). At most
++ * USER_DATA_DELETE_BATCH rows per table a call; a call that hit the limit
++ * schedules the next. Idempotent: a user with no rows is a no-op.
++ *
++ *   npx convex run users:deleteUserData '{"userId":"user_…"}'
++ */
++export const deleteUserData = internalMutation({
++  args: { userId: v.string() },
++  handler: async (ctx, { userId }) => {
++    if (userId.trim() === '') throw new Error('userId is required');
++    const batches = await Promise.all([
++      ctx.db.query('saved_sessions').withIndex('by_userId', (q) => q.eq('userId', userId)).take(USER_DATA_DELETE_BATCH),
++      ctx.db.query('user_preferences').withIndex('by_userId', (q) => q.eq('userId', userId)).take(USER_DATA_DELETE_BATCH),
++      ctx.db.query('saved_session_revisions').withIndex('by_userId_and_updatedAt', (q) => q.eq('userId', userId)).take(USER_DATA_DELETE_BATCH),
++      ctx.db.query('saved_session_resets').withIndex('by_userId_and_updatedAt', (q) => q.eq('userId', userId)).take(USER_DATA_DELETE_BATCH),
++    ]);
++    for (const rows of batches) for (const row of rows) await ctx.db.delete(row._id);
++    const more = batches.some((rows) => rows.length === USER_DATA_DELETE_BATCH);
++    if (more) await ctx.scheduler.runAfter(0, internal.users.deleteUserData, { userId });
++    const [sessions, preferences, revisions, resets] = batches.map((rows) => rows.length);
++    return { sessions, preferences, revisions, resets, more };
++  },
++});
+diff --git a/src/app/schedule-toolbar/profile.tsx b/src/app/schedule-toolbar/profile.tsx
+index a2c8e0fb..edc2a2ff 100644
+--- a/src/app/schedule-toolbar/profile.tsx
++++ b/src/app/schedule-toolbar/profile.tsx
+@@ -14,6 +14,7 @@ import { useAppColors } from "@/hooks/useAppColors";
+ import {
+   ACCOUNT_DELETION_TITLE,
+   accountDeletionMessage,
++  clearLocalUserData,
+   subscriptionManagementUrl,
+ } from "@/lib/account-deletion";
+ import { clearAuthCache } from "@/lib/authCache";
+@@ -22,7 +23,7 @@ import { resolvePremiumAccess } from "@/lib/premium-access";
+ import { useAuthGuard } from "@/utils/authGuard";
+ import { useClerk, useUser } from "@clerk/expo";
+ import { Stack, usePathname, useRouter } from "expo-router";
+-import React, { useCallback, useEffect, useState } from "react";
++import React, { useCallback, useEffect, useRef, useState } from "react";
+ import {
+   ActivityIndicator,
+   Alert,
+@@ -87,6 +88,9 @@ export default function ProfileScreen() {
+   const router = useRouter();
+   const pathname = usePathname();
+   const [isAccountOpen, setIsAccountOpen] = useState(false);
++  // The user whose account sheet was opened to delete the account (through
++  // the deletion warning), or null when it was opened to edit the profile.
++  const deletingUserId = useRef<string | null>(null);
+   const [isClearingCache, setIsClearingCache] = useState(false);
+   const insets = useSafeAreaInsets();
+   const {
+@@ -135,14 +139,24 @@ export default function ProfileScreen() {
+       {
+         text: "Continue",
+         style: "destructive",
+-        onPress: () => setIsAccountOpen(true),
++        onPress: () => {
++          deletingUserId.current = user?.id ?? null;
++          setIsAccountOpen(true);
++        },
+       },
+     ]);
+   };
+   // Signed out from inside Clerk's account screen: Clerk already ended the
+   // session, so only the app's own auth cache and route are left to reset.
++  // Opened to delete the account, the sign-out is the deletion: the device's
++  // copy of that user's saved sessions and queued writes goes too (#250).
+   const handleSignedOutInAccount = useCallback(() => {
+-    void clearAuthCache().finally(() => router.replace("/(tabs)/(index)"));
++    const deletedUserId = deletingUserId.current;
++    deletingUserId.current = null;
++    const clearLocal = deletedUserId
++      ? clearLocalUserData(deletedUserId).catch((error) => console.error("Error clearing the deleted account's data:", error))
++      : Promise.resolve();
++    void clearLocal.then(clearAuthCache).finally(() => router.replace("/(tabs)/(index)"));
+   }, [router]);
+ 
+   const sendEmailFeedback = () => {
+@@ -218,7 +232,10 @@ export default function ProfileScreen() {
+           <ProfileField
+             label="Edit Profile"
+             value={user?.primaryEmailAddress?.emailAddress || ""}
+-            onPress={() => setIsAccountOpen(true)}
++            onPress={() => {
++              deletingUserId.current = null;
++              setIsAccountOpen(true);
++            }}
+           />
+         </View>
+ 
+diff --git a/src/lib/account-deletion.test.ts b/src/lib/account-deletion.test.ts
+index 392ea98d..89950b4f 100644
+--- a/src/lib/account-deletion.test.ts
++++ b/src/lib/account-deletion.test.ts
+@@ -1,4 +1,5 @@
+-import { accountDeletionMessage, subscriptionManagementUrl } from "@/lib/account-deletion";
++import AsyncStorage from "@react-native-async-storage/async-storage";
++import { accountDeletionMessage, clearLocalUserData, subscriptionManagementUrl } from "@/lib/account-deletion";
+ 
+ describe("account deletion", () => {
+   it.each([
+@@ -17,4 +18,15 @@ describe("account deletion", () => {
+       "https://play.google.com/store/account/subscriptions",
+     );
+   });
++
++  it("clears only the deleted user's saved sessions and outbox from the device", async () => {
++    await AsyncStorage.multiSet([
++      ["@saved_sessions_user_1", "[]"],
++      ["@saved_sessions_outbox_user_1", "[]"],
++      ["@saved_sessions_outbox_seeded_user_1", "1"],
++      ["@saved_sessions_user_2", "[]"],
++    ]);
++    await clearLocalUserData("user_1");
++    expect(await AsyncStorage.getAllKeys()).toEqual(["@saved_sessions_user_2"]);
++  });
+ });
+diff --git a/src/lib/account-deletion.ts b/src/lib/account-deletion.ts
+index 29c5fccd..be0e994b 100644
+--- a/src/lib/account-deletion.ts
++++ b/src/lib/account-deletion.ts
+@@ -1,3 +1,7 @@
++import AsyncStorage from "@react-native-async-storage/async-storage";
++import { getOutboxSeededKey, getSavedSessionsOutboxKey } from "@/lib/saved-sessions-outbox";
++import { getSavedSessionsKey } from "@/utils/session";
++
+ /**
+  * Account deletion starts in the app (App Store guideline 5.1.1(v)), in
+  * Clerk's native account screen (`components/profile/ClerkAccountModal.tsx`),
+@@ -8,6 +12,10 @@
+  * Before that screen opens, the user is told what deletion costs them and
+  * that a store subscription is billed by Apple or Google, not by MeetCal, so
+  * deleting the account does not stop it.
++ *
++ * The account's data on the server (saved sessions, notes, preferences) is
++ * deleted by Clerk's `user.deleted` webhook (`convex/http.ts`); what this
++ * device keeps under the user's id goes with `clearLocalUserData`.
+  */
+ export const ACCOUNT_DELETION_TITLE = "Delete Your Account";
+ 
+@@ -26,3 +34,13 @@ export function subscriptionManagementUrl(os: string): string {
+     ? "https://apps.apple.com/account/subscriptions"
+     : "https://play.google.com/store/account/subscriptions";
+ }
++
++/**
++ * Removes what this device stores under a user's id: their saved sessions,
++ * the outbox of writes not yet sent, and the outbox's seeded flag. Run after
++ * the user signs out of the account screen they opened to delete their
++ * account, when the account (and so every write still queued for it) is gone.
++ */
++export async function clearLocalUserData(userId: string): Promise<void> {
++  await AsyncStorage.multiRemove([getSavedSessionsKey(userId), getSavedSessionsOutboxKey(userId), getOutboxSeededKey(userId)]);
++}
+diff --git a/src/lib/saved-sessions-outbox.ts b/src/lib/saved-sessions-outbox.ts
+index 83936a21..b005cf75 100644
+--- a/src/lib/saved-sessions-outbox.ts
++++ b/src/lib/saved-sessions-outbox.ts
+@@ -140,7 +140,7 @@ export function getSavedSessionsOutboxKey(userId: string): string {
+   return `@saved_sessions_outbox_${userId}`;
+ }
+ 
+-function getOutboxSeededKey(userId: string): string {
++export function getOutboxSeededKey(userId: string): string {
+   return `@saved_sessions_outbox_seeded_${userId}`;
+ }
+ 
