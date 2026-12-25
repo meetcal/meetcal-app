@@ -5,7 +5,7 @@ import { getFunctionName } from 'convex/server';
 import { finalWchFileWithHash, finishWchFiles, settleWchResultFile, upsertLiftingResults, wchFileContext, wchResultFiles } from '../../convex/ingest';
 import { backfill, run } from '../../convex/scrapers/wchResults';
 import { describeFailure } from '../../convex/lib/cronAlerts';
-import { NOT_REACHED } from '../../convex/scrapers/lib/budget';
+import { NOT_REACHED, OUT_OF_TIME, RUN_BUDGET_MS } from '../../convex/scrapers/lib/budget';
 import type { TableLine } from '../../convex/scrapers/parse/owlcms';
 import type { ResultFile } from '../../convex/scrapers/wchListings';
 import { fakeMutationCtx, handlerOf } from '../support/fakeDb';
@@ -16,14 +16,15 @@ jest.mock('../../convex/lib/views', () => ({ bumpVersion: jest.fn() }));
 jest.mock('../../convex/views/shared', () => ({ scheduleRefresh: jest.fn() }));
 
 const mockListFiles = jest.fn<Promise<ResultFile[]>, [string]>();
-jest.mock('../../convex/scrapers/wchListings', () => ({
-  listFiles: (source: string) => mockListFiles(source),
-}));
+jest.mock('../../convex/scrapers/wchListings', () => {
+  const { requested } = jest.requireActual<typeof import('../../convex/scrapers/lib/http')>('../../convex/scrapers/lib/http');
+  return { listFiles: (source: string) => requested(() => mockListFiles(source)) };
+});
 
-const mockBytes = jest.fn<Promise<Uint8Array>, [string]>();
+const mockBytes = jest.fn<Promise<Uint8Array>, [string, { signal?: AbortSignal }?]>();
 jest.mock('../../convex/scrapers/lib/http', () => ({
   ...jest.requireActual('../../convex/scrapers/lib/http'),
-  fetchBytes: (url: string) => mockBytes(url),
+  fetchBytes: (url: string, options?: { signal?: AbortSignal }) => mockBytes(url, options),
   fetchText: jest.fn(),
 }));
 
@@ -232,6 +233,30 @@ describe('wch-results run', () => {
     expect(rows('wch_result_files')).toEqual([expect.objectContaining({ url: SPRING, status: 'stored', results: expect.arrayContaining([expect.anything()]) })]);
     await expect(runJob(ctx, { only: [SPRING], allowShrink: true })).resolves.toEqual({ files: 1, stored: 1 });
     expect(rows('lifting_results').map((row) => row.name)).toHaveLength(5);
+  });
+
+  it('gives up on a listing and a download that hang at 80% of the budget, and cancels the download', async () => {
+    jest.useFakeTimers({ now: Date.parse('2026-12-19T06:55:00Z') });
+    mockListFiles.mockImplementation(async (source) => (source === 'bc' ? [listing('bc', SPRING, '2026 Spring Open', '2026-04-12')] : new Promise<never>(() => {})));
+    mockBytes.mockImplementation(() => new Promise<never>(() => {}));
+    const { ctx, rows } = actionCtx();
+    const downloading = runJob(ctx, { sources: ['bc'] }).catch((error: unknown) => error);
+    const hungListing = runJob(actionCtx().ctx, { sources: ['masters'] }).catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(0.8 * RUN_BUDGET_MS);
+    expect(describeFailure(await downloading).failures).toEqual([expect.objectContaining({ source: SPRING, error: `not downloaded: ${OUT_OF_TIME}` })]);
+    expect(describeFailure(await hungListing).failures).toEqual([expect.objectContaining({ source: 'listing masters', error: OUT_OF_TIME })]);
+    jest.useRealTimers();
+    expect(mockBytes.mock.lastCall?.[1]?.signal?.aborted).toBe(true);
+    expect(rows('wch_result_files')).toEqual([expect.objectContaining({ url: SPRING, status: 'failed' })]);
+  });
+
+  it('fails with the database error itself when the ledger cannot be read', async () => {
+    mockListFiles.mockResolvedValue([listing('bc', SPRING, '2026 Spring Open', '2026-04-12')]);
+    const { ctx } = actionCtx();
+    const failed = new Error('ledger failed');
+    jest.spyOn(ctx, 'runQuery').mockRejectedValue(failed);
+    await expect(runJob(ctx, { sources: ['bc'] })).rejects.toBe(failed);
+    expect(mockBytes).not.toHaveBeenCalled();
   });
 
   it('leaves files for the next link when its time runs out', async () => {
