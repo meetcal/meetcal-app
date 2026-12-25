@@ -20,6 +20,17 @@ describe('the registered Convex functions', () => {
   });
 });
 
+describe('registeredDeclarationsOf', () => {
+  it('knows every wrapper that registers a function, so none goes unchecked', () => {
+    const declared = /^export const (\w+)\s*=\s*\w+\s*\(\s*\{\s*(?:args|returns|handler)\b/gm;
+    const unread = convexSources(ROOT).flatMap(({ module, text }) => {
+      const known = new Set(registeredDeclarationsOf(text).map(({ name }) => name));
+      return [...text.matchAll(declared)].map(([, name = '']) => name).filter((name) => !known.has(name)).map((name) => `${module}:${name}`);
+    });
+    expect(unread).toEqual([]);
+  });
+});
+
 describe('uncalledFunctions', () => {
   it('reports a function nothing names', () => {
     expect(uncalledFunctions(migrations(registered('forgotten')), [], [])).toEqual(['migrations:forgotten']);
@@ -62,8 +73,14 @@ describe('callsIn', () => {
     "export const PREMIUM_QUERY_FUNCTIONS: ReadonlySet<string> = new Set([\n  'reference:unused',\n]);",
     'pub const SUBSCRIPTION_FUNCTIONS: &[&str] = &[\n    "reference:unused",\n];',
     'static let premiumFunctions: Set<String> = [\n    "reference:unused",\n]',
+    "export const ENFORCED_FROM_THE_START: ReadonlySet<string> = new Set(['reference:unused']);",
   ])('leaves out a list of premium functions: %s', (list) => {
     expect(callsIn(`${list}\nrun("reference:used")`)).toEqual(['reference:used']);
+  });
+
+  it('leaves out the tests inside a Rust file, and reads what follows them', () => {
+    const rust = 'fn a() {\n    run("reference:used");\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn b() {\n        run("reference:unused");\n    }\n}\n\nfn c() {\n    run("reference:alsoUsed");\n}\n';
+    expect(callsIn(rust)).toEqual(['reference:alsoUsed', 'reference:used']);
   });
 });
 

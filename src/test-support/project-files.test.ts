@@ -11,12 +11,13 @@ const HOW_TO_READ = 'Read it with readFromProject and list it in APP_TESTS_READ_
 const TEST_TITLE = /\b(?:it|test|describe)\(\s*(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")/g;
 const READS_FILES = /\b(?:readFileSync|readFile|readdirSync|createReadStream|execFileSync|spawnSync)\b/;
 const PATH_IN_A_STRING = /(['"`])(?:[^'"`\s:]*\/)?(?:web|cli)\/[^'"`\s]+\1/;
-const FOLDER_IN_A_JOIN = /\b(?:join|resolve)\([^()]*(['"`])(?:web|cli)\1/;
-const LOADED_MODULE = /(?:\bfrom|\bimport|\brequire\(|\bimport\()\s*(['"])(?:\.{1,2}\/)+(?:web|cli)\/[^'"]+\1/;
+const FOLDER_AS_AN_ARGUMENT = /[(,]\s*(['"`])(?:\.{1,2}\/)*(?:web|cli)\1/;
+const READ_THROUGH_THE_HELPER = /\breadFromProject\(\s*(['"])(?:web|cli)\1/g;
+const LOADED_MODULE = /(?:\bfrom|\bimport|\brequire\(|\bimport\(|\brequireActual\()\s*(['"])(?:\.{1,2}\/)+(?:web|cli)\/[^'"]+\1/;
 
 const readsAnotherProject = (source: string) => {
-  const code = source.replace(TEST_TITLE, '');
-  return LOADED_MODULE.test(code) || (READS_FILES.test(code) && (PATH_IN_A_STRING.test(code) || FOLDER_IN_A_JOIN.test(code)));
+  const code = source.replace(TEST_TITLE, '').replace(READ_THROUGH_THE_HELPER, '');
+  return LOADED_MODULE.test(code) || (READS_FILES.test(code) && (PATH_IN_A_STRING.test(code) || FOLDER_AS_AN_ARGUMENT.test(code)));
 };
 
 const isTestCode = (path: string) => /^(?:convex-tests|src\/test-support)\/.*\.tsx?$/.test(path) || /\.test\.tsx?$/.test(path);
@@ -54,6 +55,10 @@ describe('readFromProject', () => {
     [`readFileSync(ROOT + '/cli/src/main.rs')`, true],
     [`const CLI = join(ROOT, 'cli'); readFileSync(join(CLI, 'src/main.rs'))`, true],
     [`readFileSync(join(ROOT, 'cli', file))`, true],
+    [`readFileSync(join(process.cwd(), 'cli', 'src', 'main.rs'))`, true],
+    [`readFileSync(join(resolve(__dirname, '..'), 'web', 'vercel.json'))`, true],
+    [`readFileSync(join(ROOT, '../cli', 'Cargo.toml'))`, true],
+    [`jest.requireActual('../../web/src/x.json')`, true],
     [`import divisions from '../../web/src/pages/comp_data/ranking_divisions.json'`, true],
     [`const scores = require('../cli/tests/fixtures/scores.json')`, true],
     [`readFileSync(join(__dirname, 'notes.txt')); open('https://meetcal.app/cli/install')`, false],

@@ -8,13 +8,14 @@ import { repositoryFiles } from './repository-files';
 const CLIENT_OR_SCRIPT = /^(?:src|scripts|web\/src|cli\/src|plugins)\/.*\.(?:tsx?|rs|swift)$/;
 const TEST_CODE = /(?:\.test\.tsx?$|^src\/test-support\/|(?:^|\/)tests\/|\/(?:tests|properties)\.rs$)/;
 const FUNCTION_NAME_IN_PROSE = /\b[a-z][\w/]*:\w+/g;
-const PREMIUM_FUNCTION_LIST = /\b(?:(?:PREMIUM|SUBSCRIPTION)_(?:\w+_)?(?:FUNCTIONS|ACTIONS)|premiumFunctions)\b[^=\n]*=\s*(?:new Set\()?&?\[[^\]]*\]/g;
+const INLINE_RUST_TESTS = /^#\[cfg\(test\)\]\n(?:#\[.*\]\n)*(?:pub(?:\([^)]*\))? )?mod \w+ \{[^]*?^\}/gm;
+const PREMIUM_FUNCTION_LIST = /\b(?:ENFORCED_FROM_THE_START|(?:PREMIUM|SUBSCRIPTION)_(?:\w+_)?(?:FUNCTIONS|ACTIONS)|premiumFunctions)\b[^=\n]*=\s*(?:new Set\()?&?\[[^\]]*\]/g;
 
 type CallGraph = { calledFromOutside: ReadonlySet<string>; callsMadeBy: ReadonlyMap<string, readonly string[]> };
 
 export const isCaller = (path: string): boolean => CLIENT_OR_SCRIPT.test(path) && !TEST_CODE.test(path);
 
-export const callsIn = (source: string): string[] => functionsReferencedIn(source.replace(PREMIUM_FUNCTION_LIST, ''));
+export const callsIn = (source: string): string[] => functionsReferencedIn(source.replace(INLINE_RUST_TESTS, '').replace(PREMIUM_FUNCTION_LIST, ''));
 
 const callGraph = (sources: readonly ConvexSource[], callers: readonly string[], docs: readonly string[]): CallGraph => {
   const published = publishedModules(sources);
