@@ -1,5 +1,7 @@
 jest.mock("@react-native-async-storage/async-storage", () => require("./jest/async-storage-mock"));
 
+jest.mock("react-native-reanimated", () => require("./jest/reanimated-mock"));
+
 jest.mock("unpdf", () => ({
   getDocumentProxy: () => {
     throw new Error("unpdf is ESM only and does not load in Jest; parse PDFs with convex-tests/scrapers/pdfRunLines.mjs");

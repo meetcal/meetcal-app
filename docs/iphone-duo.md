@@ -71,7 +71,8 @@ for us — nothing to hand-maintain, as long as `AppDelegate.swift` stays unmodi
   An iOS `pageSheet` is narrower than the unfolded display and stops short of the
   band, so the window's insets would leave a gap inside it. `AppModal` measures a
   page sheet's own safe area with a nested `SafeAreaProvider`: its content gets the
-  band's inset only where the sheet reaches the band.
+  band's inset only where the sheet reaches the band. `AppModal` also holds a `ToastHost`,
+  because the app's own toast is drawn under an open modal.
 
 - **Apply it once per subtree.** Chrome rendered *inside* a screen (for example
   `PageIndicator`) inherits the screen's padding and must not add it again, or it

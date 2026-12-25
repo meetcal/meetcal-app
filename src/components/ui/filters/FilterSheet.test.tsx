@@ -1,8 +1,11 @@
 import React from "react";
 import { Modal, StyleSheet, Text, View } from "react-native";
 import { act, create } from "react-test-renderer";
+import { showToast, ToastHost } from "@/components/ui/Toast";
 import FilterSheet from "@/components/ui/filters/FilterSheet.ios";
 
+jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
+jest.mock("@/lib/haptics", () => ({ successNotification: jest.fn(), errorNotification: jest.fn() }));
 jest.mock("react-native-safe-area-context", () => ({
   SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 84, right: 0 }),
@@ -70,5 +73,32 @@ describe("FilterSheet (Android)", () => {
     )[0];
     const style = StyleSheet.flatten(sheet?.props.style);
     expect({ left: style.left, right: style.right }).toEqual({ left: 84, right: 0 });
+  });
+});
+
+describe.each([
+  ["iOS", FilterSheet],
+  ["Android", AndroidFilterSheet],
+])("a message raised while the %s sheet is open", (_, Sheet) => {
+  it("shows on the sheet, not behind it", () => {
+    jest.useFakeTimers();
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(
+        <>
+          <ToastHost />
+          <Sheet visible onClose={jest.fn()}>
+            <Text>Body</Text>
+          </Sheet>
+        </>,
+      );
+    });
+    act(() => showToast({ type: "error", message: "Couldn't save your starred clubs. Please try again." }));
+
+    const messages = (root: typeof tree.root) => root.findAll((node) => typeof node.type === "string" && node.props?.accessibilityRole === "alert");
+    expect(messages(tree.root.findByType(Modal))).toHaveLength(1);
+    expect(messages(tree.root)).toHaveLength(1);
+    act(() => tree.unmount());
+    jest.useRealTimers();
   });
 });
