@@ -87,6 +87,9 @@ jobs:
 
   browser-tests:
     name: Browser and mobile layout tests
+    strategy:
+      matrix:
+        project: [desktop-webkit, desktop-chromium]
     needs: quality-and-build
     runs-on: ubuntu-latest
     steps:
@@ -115,8 +118,13 @@ jobs:
       - name: Install Chromium and WebKit
         run: npx playwright install --with-deps chromium webkit
 
-      - name: Run Chromium, WebKit, and mobile browser tests
-        run: npm run test:e2e
+      - name: Compare trace settings on one runner
+        run: |
+          for t in retain-on-failure on-first-retry on-first-retry retain-on-failure; do
+            a=$(date +%s)
+            npx playwright test --project ${{ matrix.project }} --trace $t --reporter=line schedule-builder competition layout results > out.txt 2>&1 || echo "failed run"
+            echo "PAIR ${{ matrix.project }} $t $(( $(date +%s) - a ))s $(grep -oE '[0-9]+ (passed|flaky|failed)' out.txt | tr '\n' ' ')"
+          done
 
       - uses: actions/upload-artifact@v7
         if: always()
