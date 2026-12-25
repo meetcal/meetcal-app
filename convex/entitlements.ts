@@ -1,7 +1,12 @@
 import { v } from 'convex/values';
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Result from 'effect/Result';
 import { internal } from './_generated/api';
 import { action, httpAction, internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from './_generated/server';
 import { entitlementIsActive, isMeetCalToken, SUBSCRIPTION_ENTITLEMENT_ID, isDeletedUser } from './lib/access';
+import { attempting, computing, requestSignal, runHandler, thrownError } from './lib/effects';
 import { isRecord } from './lib/json';
 import { apiError } from './lib/validation';
 import { constantTimeEqual } from './lib/webhookSignature';
@@ -83,29 +88,32 @@ export function webhookUserIds(body: unknown): string[] {
   return [...ids];
 }
 
-async function fetchEntitlement(userId: string): Promise<EntitlementState> {
-  const key = process.env.REVENUECAT_SECRET_API_KEY;
-  if (!key) throw new Error('REVENUECAT_SECRET_API_KEY is not set');
-  const abort = new AbortController();
-  const timeout = setTimeout(() => abort.abort(), REVENUECAT_TIMEOUT_MS);
-  try {
-    const response = await fetch(`${REVENUECAT_SUBSCRIBERS_URL}${encodeURIComponent(userId)}`, {
-      headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
-      signal: abort.signal,
-    });
-    if (!response.ok) throw new Error(`RevenueCat answered ${response.status} for a subscriber`);
-    return entitlementFromSubscriber(await response.json(), Date.now(), process.env.REVENUECAT_COUNT_SANDBOX === 'true');
-  } finally {
-    clearTimeout(timeout);
-  }
+class RevenueCatKeyMissing extends Data.TaggedError('RevenueCatKeyMissing')<{ message: string }> {
+  override readonly name = 'Error';
 }
 
-async function syncEntitlement(ctx: Pick<ActionCtx, 'runMutation'>, userId: string): Promise<EntitlementState> {
-  const askedAt = Date.now();
-  const state = await fetchEntitlement(userId);
-  await ctx.runMutation(internal.entitlements.store, { userId, ...state, syncedAt: askedAt });
-  return state;
+class RevenueCatRefused extends Data.TaggedError('RevenueCatRefused')<{ message: string }> {
+  override readonly name = 'Error';
 }
+
+const fetchEntitlement = Effect.fnUntraced(function* (userId: string) {
+  const key = process.env.REVENUECAT_SECRET_API_KEY;
+  if (!key) return yield* new RevenueCatKeyMissing({ message: 'REVENUECAT_SECRET_API_KEY is not set' });
+  const signal = yield* requestSignal(REVENUECAT_TIMEOUT_MS);
+  const response = yield* attempting(() =>
+    fetch(`${REVENUECAT_SUBSCRIBERS_URL}${encodeURIComponent(userId)}`, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal }),
+  );
+  if (!response.ok) return yield* new RevenueCatRefused({ message: `RevenueCat answered ${response.status} for a subscriber` });
+  const body = yield* attempting((): Promise<unknown> => response.json());
+  return yield* computing(() => entitlementFromSubscriber(body, Date.now(), process.env.REVENUECAT_COUNT_SANDBOX === 'true'));
+}, Effect.scoped);
+
+const syncEntitlement = Effect.fnUntraced(function* (ctx: Pick<ActionCtx, 'runMutation'>, userId: string) {
+  const askedAt = Date.now();
+  const state = yield* fetchEntitlement(userId);
+  yield* attempting(() => ctx.runMutation(internal.entitlements.store, { userId, ...state, syncedAt: askedAt }));
+  return state;
+});
 
 const syncRow = (ctx: MutationCtx, userId: string) =>
   ctx.db
@@ -164,59 +172,58 @@ export const releaseRefresh = internalMutation({
   },
 });
 
+const signedInUser = Effect.fnUntraced(function* (ctx: Pick<ActionCtx, 'auth' | 'runQuery'>) {
+  const identity = yield* attempting(() => ctx.auth.getUserIdentity());
+  if (!identity) return yield* Effect.fail(apiError(401, 'unauthorized'));
+  const userId = identity.subject;
+  if (!isMeetCalToken(identity)) return userId;
+  const tokenId = identity.tid;
+  if (typeof tokenId !== 'string') return yield* Effect.fail(apiError(401, 'unauthorized'));
+  const live = yield* attempting(() => ctx.runQuery(internal.apiTokens.isLive, { tokenId, userId }));
+  return live ? userId : yield* Effect.fail(apiError(401, 'unauthorized'));
+});
+
+const refreshCaller = Effect.fnUntraced(function* (ctx: Pick<ActionCtx, 'auth' | 'runQuery' | 'runMutation'>) {
+  const userId = yield* signedInUser(ctx);
+  const claim = yield* attempting(() => ctx.runMutation(internal.entitlements.claimRefresh, { userId, now: Date.now() }));
+  if (!claim.claimed) return { active: claim.active };
+  const { claimedAt } = claim;
+  const state = yield* syncEntitlement(ctx, userId).pipe(
+    Effect.tapError(() => attempting(() => ctx.runMutation(internal.entitlements.releaseRefresh, { userId, claimedAt }))),
+  );
+  return { active: entitlementIsActive(state, Date.now()) };
+});
+
 export const refresh = action({
   args: {},
-  handler: async (ctx): Promise<{ active: boolean }> => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw apiError(401, 'unauthorized');
-    if (isMeetCalToken(identity)) {
-      const tokenId = identity.tid;
-      if (typeof tokenId !== 'string' || !(await ctx.runQuery(internal.apiTokens.isLive, { tokenId, userId: identity.subject }))) {
-        throw apiError(401, 'unauthorized');
-      }
-    }
-    const claim = await ctx.runMutation(internal.entitlements.claimRefresh, { userId: identity.subject, now: Date.now() });
-    if (!claim.claimed) return { active: claim.active };
-    let state: EntitlementState;
-    try {
-      state = await syncEntitlement(ctx, identity.subject);
-    } catch (error) {
-      await ctx.runMutation(internal.entitlements.releaseRefresh, { userId: identity.subject, claimedAt: claim.claimedAt });
-      throw error;
-    }
-    return { active: entitlementIsActive(state, Date.now()) };
-  },
+  handler: (ctx): Promise<{ active: boolean }> => runHandler(refreshCaller(ctx)),
 });
 
 export const sync = internalAction({
   args: { userId: v.string() },
-  handler: async (ctx, { userId }) => await syncEntitlement(ctx, userId),
+  handler: (ctx, { userId }): Promise<EntitlementState> => runHandler(syncEntitlement(ctx, userId)),
 });
 
-export const revenuecatWebhook = httpAction(async (ctx, request) => {
+const updateNamedUsers = Effect.fnUntraced(function* (ctx: Pick<ActionCtx, 'runMutation'>, request: Request) {
   const expected = process.env.REVENUECAT_WEBHOOK_AUTH;
   if (!expected) {
     console.error('revenuecat webhook: REVENUECAT_WEBHOOK_AUTH is not set');
     return new Response('webhook not configured', { status: 500 });
   }
   if (!constantTimeEqual(request.headers.get('authorization') ?? '', expected)) return new Response('unauthorized', { status: 401 });
-  let body: unknown;
-  try {
-    body = JSON.parse(await request.text());
-  } catch {
-    return new Response('body is not JSON', { status: 400 });
-  }
+  const body = yield* Effect.option(attempting(async (): Promise<unknown> => JSON.parse(await request.text())));
+  if (Option.isNone(body)) return new Response('body is not JSON', { status: 400 });
   let failed = false;
-  for (const userId of webhookUserIds(body)) {
-    try {
-      await syncEntitlement(ctx, userId);
-    } catch (error) {
-      failed = true;
-      console.error('revenuecat webhook: could not update an entitlement', error);
-    }
+  for (const userId of webhookUserIds(body.value)) {
+    const answer = yield* Effect.result(syncEntitlement(ctx, userId));
+    if (Result.isSuccess(answer)) continue;
+    failed = true;
+    console.error('revenuecat webhook: could not update an entitlement', thrownError(answer.failure));
   }
   return failed ? new Response('could not update entitlement', { status: 500 }) : new Response(null, { status: 200 });
 });
+
+export const revenuecatWebhook = httpAction((ctx, request) => runHandler(updateNamedUsers(ctx, request)));
 
 export const BACKFILL_BATCH = 50;
 export const BACKFILL_PAUSE_MS = 2_000;
@@ -260,56 +267,66 @@ export const syncedSince = internalQuery({
 
 type BackfillCounts = { synced: number; active: number; failed: number; skipped: number };
 
-async function syncEach(ctx: Pick<ActionCtx, 'runMutation' | 'runQuery'>, userIds: readonly string[], since: number): Promise<BackfillCounts> {
-  const done = new Set<string>(await ctx.runQuery(internal.entitlements.syncedSince, { userIds: [...userIds], since }));
+type BackfillCtx = Pick<ActionCtx, 'runMutation' | 'runQuery' | 'scheduler'>;
+
+const syncEach = Effect.fnUntraced(function* (ctx: BackfillCtx, userIds: readonly string[], since: number) {
+  const done = new Set<string>(yield* attempting(() => ctx.runQuery(internal.entitlements.syncedSince, { userIds: [...userIds], since })));
   const counts: BackfillCounts = { synced: 0, active: 0, failed: 0, skipped: done.size };
   for (const userId of userIds) {
     if (done.has(userId)) continue;
-    try {
-      const state = await syncEntitlement(ctx, userId);
-      counts.synced++;
-      if (entitlementIsActive(state, Date.now())) counts.active++;
-    } catch (error) {
+    const answer = yield* Effect.result(syncEntitlement(ctx, userId));
+    if (Result.isFailure(answer)) {
       counts.failed++;
-      console.error(`entitlements backfill: ${userId}`, error);
+      console.error(`entitlements backfill: ${userId}`, thrownError(answer.failure));
+      continue;
     }
+    counts.synced++;
+    if (entitlementIsActive(answer.success, Date.now())) counts.active++;
   }
   return counts;
-}
+});
 
 const everyAskFailed = (counts: BackfillCounts) => counts.failed > 0 && counts.synced === 0;
 
+type KnownUsersPage = { table?: KnownUserTable; after?: string; since?: number };
+
+const backfillPage = Effect.fnUntraced(function* (ctx: BackfillCtx, page: KnownUsersPage) {
+  const table = page.table ?? 'saved_sessions';
+  const since = page.since ?? Date.now();
+  const after = page.after ?? '';
+  const continueWith = (next: KnownUsersPage) =>
+    attempting(() => ctx.scheduler.runAfter(BACKFILL_PAUSE_MS, internal.entitlements.backfillKnownUsers, { ...next, since }));
+  const userIds = yield* attempting((): Promise<string[]> => ctx.runQuery(internal.entitlements.knownUserIds, { table, after, limit: BACKFILL_BATCH }));
+  const counts = yield* syncEach(ctx, userIds, since);
+  const stopped = everyAskFailed(counts);
+  console.log(`entitlements backfill: ${table} after ${JSON.stringify(after)}: ${JSON.stringify(counts)}${stopped ? ' (every ask failed: stopped)' : ''}`);
+  if (!stopped) {
+    const nextTable = knownUserTables[knownUserTables.indexOf(table) + 1];
+    if (userIds.length === BACKFILL_BATCH) yield* continueWith({ table, after: userIds[userIds.length - 1] });
+    else if (nextTable) yield* continueWith({ table: nextTable });
+  }
+  return { table, users: userIds.length, stopped, ...counts };
+});
+
 export const backfillKnownUsers = internalAction({
   args: { table: v.optional(knownUserTable), after: v.optional(v.string()), since: v.optional(v.number()) },
-  handler: async (ctx, args): Promise<{ table: KnownUserTable; users: number; stopped: boolean } & BackfillCounts> => {
-    const table: KnownUserTable = args.table ?? 'saved_sessions';
-    const since = args.since ?? Date.now();
-    const userIds: string[] = await ctx.runQuery(internal.entitlements.knownUserIds, { table, after: args.after ?? '', limit: BACKFILL_BATCH });
-    const counts = await syncEach(ctx, userIds, since);
-    const stopped = everyAskFailed(counts);
-    console.log(`entitlements backfill: ${table} after ${JSON.stringify(args.after ?? '')}: ${JSON.stringify(counts)}${stopped ? ' (every ask failed: stopped)' : ''}`);
-    if (!stopped) {
-      const next = knownUserTables[knownUserTables.indexOf(table) + 1];
-      if (userIds.length === BACKFILL_BATCH) {
-        await ctx.scheduler.runAfter(BACKFILL_PAUSE_MS, internal.entitlements.backfillKnownUsers, { table, after: userIds[userIds.length - 1], since });
-      } else if (next) {
-        await ctx.scheduler.runAfter(BACKFILL_PAUSE_MS, internal.entitlements.backfillKnownUsers, { table: next, since });
-      }
-    }
-    return { table, users: userIds.length, stopped, ...counts };
-  },
+  handler: (ctx, args): Promise<{ table: KnownUserTable; users: number; stopped: boolean } & BackfillCounts> => runHandler(backfillPage(ctx, args)),
+});
+
+const backfillListed = Effect.fnUntraced(function* (ctx: BackfillCtx, userIds: string[], since: number) {
+  const batch = userIds.slice(0, BACKFILL_BATCH);
+  const rest = userIds.slice(BACKFILL_BATCH);
+  const counts = yield* syncEach(ctx, batch, since);
+  const stopped = everyAskFailed(counts);
+  console.log(`entitlements backfill: ${batch.length} listed users: ${JSON.stringify(counts)}${stopped ? ' (every ask failed: stopped)' : ''}`);
+  if (!stopped && rest.length > 0) {
+    yield* attempting(() => ctx.scheduler.runAfter(BACKFILL_PAUSE_MS, internal.entitlements.backfillUsers, { userIds: rest, since }));
+  }
+  return { remaining: stopped ? userIds.length - counts.synced : rest.length, stopped, ...counts };
 });
 
 export const backfillUsers = internalAction({
   args: { userIds: v.array(v.string()), since: v.optional(v.number()) },
-  handler: async (ctx, args): Promise<{ remaining: number; stopped: boolean } & BackfillCounts> => {
-    const since = args.since ?? Date.now();
-    const batch = args.userIds.slice(0, BACKFILL_BATCH);
-    const rest = args.userIds.slice(BACKFILL_BATCH);
-    const counts = await syncEach(ctx, batch, since);
-    const stopped = everyAskFailed(counts);
-    console.log(`entitlements backfill: ${batch.length} listed users: ${JSON.stringify(counts)}${stopped ? ' (every ask failed: stopped)' : ''}`);
-    if (!stopped && rest.length > 0) await ctx.scheduler.runAfter(BACKFILL_PAUSE_MS, internal.entitlements.backfillUsers, { userIds: rest, since });
-    return { remaining: stopped ? args.userIds.length - counts.synced : rest.length, stopped, ...counts };
-  },
+  handler: (ctx, args): Promise<{ remaining: number; stopped: boolean } & BackfillCounts> =>
+    runHandler(backfillListed(ctx, args.userIds, args.since ?? Date.now())),
 });
