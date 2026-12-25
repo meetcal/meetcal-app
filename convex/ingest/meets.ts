@@ -316,11 +316,11 @@ async function undatedTitles(ctx: MutationCtx, undated: readonly UndatedEvent[],
   return titles;
 }
 
-function mayBeMeetOf({ event, meets }: UndatedTitle, meet: Doc<'meets'>, dated: readonly DatedEvent[]): boolean {
+function mayBeMeetOf({ event, meets }: UndatedTitle, meet: Doc<'meets'>, dated: readonly DatedEvent[], claimed: ReadonlySet<Doc<'meets'>['_id']>): boolean {
   if (!isInYearOf(event, meet.startDate)) return false;
   if (dated.some(({ name, startDate }) => isSameTitle(name, event.name) && sameEditionDates(startDate, meet.startDate))) return false;
   const isEventsOwn = (own: Doc<'meets'>) => (event.year === undefined ? !isAnotherEvent(own, { name: event.name, startDate: meet.startDate }) : isInYearOf(event, own.startDate));
-  return !meets.some((own) => isMeetOfUndated(own, [event], dated) && isEventsOwn(own));
+  return !meets.some((own) => !claimed.has(own._id) && isEventsOwn(own));
 }
 
 export const syncUsamwEvents = internalMutation({
@@ -365,7 +365,7 @@ export const syncUsamwEvents = internalMutation({
       let match = itemAt(byName, i) ?? undefined;
       if (!match) {
         const overlapping = usamw.filter((meet) => !claimed.has(meet._id) && meet.startDate <= event.endDate && meet.endDate >= event.startDate);
-        const mayBeAnotherEvents = overlapping.some((meet) => misprinted.some((title) => mayBeMeetOf(title, meet, events)));
+        const mayBeAnotherEvents = overlapping.some((meet) => misprinted.some((title) => mayBeMeetOf(title, meet, events, claimed)));
         if (overlapping.length > 1 || mayBeAnotherEvents) {
           result.ambiguous.push(`${event.name}: ${overlapping.map((meet) => meet.name).join(' / ')}`);
           result.ambiguousEvents.push({ event: event.name, meets: overlapping.map((meet) => meet.name) });

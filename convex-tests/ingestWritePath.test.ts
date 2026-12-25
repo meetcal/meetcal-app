@@ -630,9 +630,15 @@ describe('meet writes', () => {
           ['the meet of the misprinted event is already over', [ours, stored('C Masters', '2027-01-02', { status: 'completed' })], [{ name: 'C Masters' }]],
           ['the misprinted event is in another year', [ours], [{ name: 'C Masters', year: 2028 }]],
           ['the misprinted event names another year in its title', [ours], [{ name: '2028 C Masters' }]],
+          [
+            'the misprinted event has a meet of its own beside a dated edition',
+            [ours, stored('C Masters', '2027-06-05'), stored('C Masters (USAMW)', '2027-11-20', { sourceName: 'C Masters', venueCity: 'Tulsa', venueState: 'OK' })],
+            [{ name: 'C Masters', year: 2027 }],
+            [on('C Masters', '2027-11-20')],
+          ],
           ['the page lists that event with its dates too', [ours], [{ name: 'B Masters', year: 2027 }]],
-        ])('still takes a retitled event on its days when %s', async (_when, meets, undated) => {
-          const { outcome, listed } = await syncNightly(meets, undated);
+        ])('still takes a retitled event on its days when %s', async (_when, meets, undated, alsoListed: Row[] = []) => {
+          const { outcome, listed } = await syncNightly(meets, undated, alsoListed);
           expect(outcome).toMatchObject({ inserted: [], ambiguousEvents: [] });
           expect(listed[0]).toEqual(['HC Masters', '2027-04-10', 'Tulsa']);
         });
