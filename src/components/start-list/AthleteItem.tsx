@@ -284,6 +284,7 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   athleteName: {
+    flex: 1,
     fontSize: 17,
     fontWeight: "400",
   },

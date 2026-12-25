@@ -7,6 +7,7 @@ import type { LifterPick } from "@/lib/athlete-selection";
 import type { PremiumAccess } from "@/lib/premium-access";
 import type { AthleteBestsLookup } from "@/lib/year-bests";
 import React, { useState } from "react";
+import { StyleSheet } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 let mockAccess: PremiumAccess = "granted";
@@ -170,6 +171,14 @@ describe("AthletePane", () => {
     for (const shown of ["69kg", "220kg", "226kg", "Success Rates", "Abigail Cooper Open", "PR"]) {
       expect(text()).toContain(shown);
     }
+  });
+
+  it("gives a meet's name the row's free width, so its last word is never cut (#901)", async () => {
+    await settle(() => {
+      tree = create(element());
+    });
+    const name = tree.root.find((node) => typeof node.type === "string" && node.props.children === `${ABIGAIL.name} Open`);
+    expect(StyleSheet.flatten(name.props.style)).toMatchObject({ flex: 1 });
   });
 
   it("loads the history and the bests that failed offline once the connection returns", async () => {

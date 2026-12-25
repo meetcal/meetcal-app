@@ -1,5 +1,5 @@
 import React from "react";
-import { Alert } from "react-native";
+import { Alert, StyleSheet } from "react-native";
 import { act, create } from "react-test-renderer";
 
 import SavedScreen from "@/app/(tabs)/(saved)/index";
@@ -127,6 +127,13 @@ describe("Saved tab", () => {
       .flatMap((node) => node.children.filter((child): child is string => typeof child === "string"));
     expect(texts.join(" ")).toContain("71kg");
     expect(tree.root.findAllByProps({ testID: "saved-empty-state" })).toHaveLength(0);
+  });
+
+  it("gives a saved athlete's name the row's free width, so its last word is never cut (#901)", async () => {
+    mockSavedSessions = [{ ...SESSION, athleteNames: ["Avery Novak"] }];
+    const tree = await render();
+    const name = tree.root.find((node) => typeof node.type === "string" && node.props.children === "Avery Novak");
+    expect(StyleSheet.flatten(name.props.style)).toMatchObject({ flex: 1 });
   });
 
   it.each([

@@ -6,7 +6,7 @@ import { getChevronIcon, startListAthleteKey } from "@/lib/start-list-utils";
 import { ExpandedIdProvider } from "@/contexts/ExpandedIdContext";
 import { LAST_YEAR_BESTS_FAILED_TEXT } from "@/hooks/useLastYearBests";
 import { getLastYearBests } from "@/lib/start-list-api";
-import { ActivityIndicator } from "react-native";
+import { ActivityIndicator, StyleSheet } from "react-native";
 import { AthleteItem, type AthleteRowProps } from "./AthleteItem";
 import { itemAt } from "@/test-support/checked-access";
 
@@ -139,6 +139,16 @@ describe("AthleteItem", () => {
     act(() => {
       tree.unmount();
     });
+  });
+
+  it("gives the name the row's free width, so its last word is never cut", () => {
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(<Parent props={makeProps()} />);
+    });
+    const name = tree.root.find((node) => typeof node.type === "string" && node.props.children === ATHLETE.name);
+    expect(StyleSheet.flatten(name.props.style)).toMatchObject({ flex: 1 });
+    act(() => tree.unmount());
   });
 
   it("reports its athlete, not a list position, when it expands", () => {

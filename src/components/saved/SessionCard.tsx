@@ -320,7 +320,7 @@ const styles = StyleSheet.create({
   athleteName: {
     fontSize: 15,
     fontWeight: "600",
-    flexShrink: 1,
+    flex: 1,
   },
   athleteMoreText: {
     fontSize: 14,
