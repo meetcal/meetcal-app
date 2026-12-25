@@ -58,7 +58,12 @@ Clubs are stored as each registrant typed them. A club is every spelling that fo
 - **Every division counts.** A lifter who places in two divisions gives the club both sets of medals. The club's page still lists the lifter once, with their better result and the medals of that result, so the counts can be higher than the medals in the list. A lifter entered for two clubs is listed once for each, with the result and medals of that entry.
 - **Places** (`rankOf`) and **medals** (`medalFor`): equal results share a place, and a lift or total of zero has none.
 
-Two inputs still give different counts. The history ranks each results title apart, while the club page ranks the titles linked to a meet together. And in a division that names no class, the history knows a lifter by name only, so two lifters who share a name share a roster entry there.
+The two still count some inputs differently, since a club's page counts entries and the history counts the lifters it is given by name. None of these differs on a club page checked against production:
+
+- Titles linked to one meet: the history ranks each title apart, the club page ranks them together.
+- A meet across New Year: the history ranks each year apart.
+- A lifter entered for two clubs: each club's page counts its own entry, the history counts both. A WSO holding both clubs lists the lifter once for each, so its PRs and weight lifted count both results; its number of athletes does not.
+- Two lifters who share a name: the history counts both, and in a division that names no class gives them one roster entry.
 
 Club and WSO stats are stored in views, so after a deploy that changes these rules, rebuild them (`views:rebuildAll`).
 

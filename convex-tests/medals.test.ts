@@ -151,13 +151,28 @@ it('a lifter entered for two clubs wins for each club the medals of its own entr
   expect(await clubPageOf('South', tables)).toMatchObject({ gold_medals: 3, total_weight_lifted: 180 });
 });
 
+it('ranks a meet across New Year as one edition', async () => {
+  const meets = [{ name: MEET, startDate: '2025-12-30', endDate: '2026-01-02' }];
+  const lifting_results = [result('Ada', OPEN_64, [90, 0, 0], [110, 0, 0], { date: '2025-12-31' }), result('Bea', OPEN_64, [95, 0, 0], [115, 0, 0], { date: '2026-01-02' })];
+  const tables = { meets, athletes: [entrant('Ada', 'North'), entrant('Bea', 'South')], lifting_results };
+  expect(await clubPageOf('North', tables)).toMatchObject({ gold_medals: 0, silver_medals: 3 });
+  expect(await clubPageOf('South', tables)).toMatchObject({ gold_medals: 3, silver_medals: 0 });
+});
+
+it('lists a lifter once for a club whose name is spelled two ways', async () => {
+  const athletes = [entrant('Ada', 'ONG Weightlifting', '64'), entrant('Ada', 'Ong  weightlifting', '71')].map((entry) => ({ ...entry, memberId: '7' }));
+  const lifting_results = [result('Ada', OPEN_64, [90, 0, 0], [110, 0, 0], { lifterId: 'ada' }), result('Ada', "Open Women's 71kg", [80, 0, 0], [100, 0, 0], { lifterId: 'ada' })];
+  const { db } = fakeDb({ meets: [THIS_YEAR], athletes, lifter_memberships: [{ membership: '7', athleteId: 'ada' }], lifting_results });
+  expect((await computeStats({ db } as never, MEET)).rows.map((row) => row.name)).toEqual(['Ada']);
+});
+
 it('lists a lifter with the result that can be real, and with the later of two equal totals', async () => {
   const typo = result('Ada', JUNIOR_64, [-63, 633, 65], [80, 85, 90]);
-  const [first, second] = [result('Ada', OPEN_64, [60, 0, 0], [80, 0, 0]), result('Ada', "Senior Women's 64kg", [62, 0, 0], [78, 0, 0], { date: '2026-06-21' })];
+  const [first, second] = [result('Ada', OPEN_64, [60, 0, 0], [80, 0, 0]), result('Ada', "Senior Women's 64kg", [58, 0, 0], [82, 0, 0], { date: '2026-06-21' })];
   const shown = async (results: Row[]) => (await clubPageOf('North', { athletes: [entrant('Ada', 'North')], lifting_results: results })).athlete_results.map((row) => row.snatch_best);
   expect(await shown([typo, first])).toEqual([60]);
-  expect(await shown([first, second])).toEqual([62]);
-  expect(await shown([second, first])).toEqual([62]);
+  expect(await shown([first, second])).toEqual([58]);
+  expect(await shown([second, first])).toEqual([58]);
 });
 
 it('a medal history gives the titles of one year their own medals', () => {
