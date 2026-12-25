@@ -1002,6 +1002,16 @@ describe('premium reads and the access pass', () => {
     expect(dataCalls().map((call) => call.args.pass)).toEqual(['old']);
   });
 
+  it("keeps the server's refusal when no other pass can be had", async () => {
+    const passes = [{ pass: 'old', rotatesAt: Date.now() + 60_000 }, null];
+    setAccessPassSource(async () => passes.shift() ?? null);
+    const { dataCalls } = installTransport(() => {
+      throw new TransportRequestError('query failed with 403', 403, '{"status":403,"error":"access pass expired"}');
+    });
+    await expect(fetchApiRecords()).rejects.toMatchObject({ name: 'MeetCalApiError', status: 403, body: '{"status":403,"error":"access pass expired"}' });
+    expect(dataCalls().map((call) => call.args.pass)).toEqual(['old']);
+  });
+
   it('asks for no pass when the read is public', async () => {
     const source = jest.fn(async () => ({ pass: 'p1', rotatesAt: Date.now() + 60_000 }));
     setAccessPassSource(source);
