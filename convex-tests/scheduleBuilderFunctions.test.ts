@@ -330,9 +330,11 @@ describe('load', () => {
     'ingest:recordSport80Entrants': recordSport80Entrants,
   };
 
-  function actionServer(seed: Record<string, Record<string, unknown>[]> = {}, identity: Record<string, unknown> | null = null) {
+  function actionServer(seed: Record<string, Record<string, unknown>[]> = {}, identity: Record<string, unknown> | null = null, broken: Record<string, () => Promise<unknown>> = {}) {
     const store = fakeMutationCtx(seed);
     const run = (fn: unknown, args: Args) => {
+      const instead = broken[getFunctionName(fn as never)];
+      if (instead) return instead();
       const registered = functions[getFunctionName(fn as never)];
       if (!registered) throw new Error(`no test handler for ${getFunctionName(fn as never)}`);
       return handlerOf<Args>(registered)(store.ctx, args);
@@ -508,6 +510,36 @@ describe('load', () => {
       expect(readEntriesMock).not.toHaveBeenCalled();
     });
 
+    it('asks Sport80 for no further page of a search it has answered 504', async () => {
+      withMovingClock();
+      const full = Array.from({ length: 20 }, (_, i) => ({ ...listedRow, id: String(i), is_event: false }));
+      let answerFirstPage: (page: unknown) => void = () => {};
+      fetchWidgetPageMock.mockReset().mockReturnValueOnce(new Promise((resolve) => (answerFirstPage = resolve)));
+      expect(await afterTheBudget(actionServer().search('Turkey Cup'), SEARCH_BUDGET_MS)).toEqual(SLOW);
+      answerFirstPage({ total: 40, data: full });
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(fetchWidgetPageMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers 504, not 502, when its timer fires before the clock shows the budget spent', async () => {
+      withMovingClock();
+      const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      jest.spyOn(Date, 'now').mockReturnValue(NOW);
+      fetchEntriesMeetMock.mockReturnValueOnce(new Promise(() => {}));
+      expect(await afterTheBudget(actionServer().load(URL), LOAD_BUDGET_MS)).toEqual(SLOW);
+      expect(logged).not.toHaveBeenCalled();
+    });
+
+    it('answers 504 when Sport80 fails only after the budget is spent', async () => {
+      const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      fetchEntriesMeetMock.mockImplementationOnce(async () => {
+        (Date.now as jest.Mock).mockReturnValue(NOW + LOAD_BUDGET_MS);
+        throw new Error('timeout');
+      });
+      expect(await failureOf(actionServer().load(URL))).toEqual(SLOW);
+      expect(logged).not.toHaveBeenCalled();
+    });
+
     it(`answers 504 when a search takes ${SEARCH_BUDGET_MS / 1000} seconds`, async () => {
       withMovingClock();
       fetchJsonMock.mockReset().mockReturnValueOnce(new Promise(() => {}));
@@ -537,6 +569,47 @@ describe('load', () => {
     } finally {
       delete process.env.CONVEX_SITE_URL;
     }
+  });
+
+  it.each(['scheduleBuilder:claimLoad', 'scrapers/queries:entriesMeet', 'ingest:upsertMeets', 'scrapers/entryTargets:addFromBuilder', 'ingest:recordSport80Entrants', 'scheduleBuilder:finishLoad'])(
+    'fails with the error of %s itself when that call fails',
+    async (name) => {
+      const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      const failed = new Error(`${name} failed`);
+      const store = actionServer({}, null, { [name]: () => Promise.reject(failed) });
+      await expect(store.load(URL)).rejects.toBe(failed);
+      expect(logged).not.toHaveBeenCalled();
+    },
+  );
+
+  it('fails with an error naming the event when the meet it stored cannot be read back', async () => {
+    const store = actionServer({}, null, { 'scrapers/queries:entriesMeet': async () => null });
+    await expect(store.load(URL)).rejects.toThrow('scheduleBuilder load: event 15084 was stored but cannot be read back');
+  });
+
+  it('reads the listing once for both the entries list and the meet it stores, and neither again after it fails', async () => {
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    fetchWidgetPageMock.mockRejectedValue(new Error('GET widget failed with 500'));
+    expect(await failureOf(actionServer().load(URL))).toEqual({ status: 502, error: 'Sport80 did not answer; try again in a minute' });
+    expect(fetchWidgetPageMock).toHaveBeenCalledTimes(1);
+    expect(logged.mock.calls).toEqual([['scheduleBuilder load: GET widget failed with 500']]);
+  });
+
+  it('stores nothing of the entries, and does not count the load as finished, when they cannot be read', async () => {
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    readEntriesMock.mockRejectedValueOnce(new Error('Turkey Cup: read 90 rows (90 distinct) of 100'));
+    const store = actionServer();
+    expect(await failureOf(store.load(URL))).toEqual({ status: 502, error: 'Sport80 did not answer; try again in a minute' });
+    expect(store.rows('athletes')).toEqual([]);
+    expect(store.rows('schedule_builder_loads').map((row) => row.meet)).toEqual(['']);
+    expect(logged.mock.calls).toEqual([['scheduleBuilder load: Turkey Cup: read 90 rows (90 distinct) of 100']]);
+  });
+
+  it('finishes the load of a meet with no entries yet without touching the stored ones', async () => {
+    readEntriesMock.mockResolvedValueOnce([]);
+    const untouched = () => Promise.reject(new Error('no entries to store'));
+    const store = actionServer({}, null, { 'ingest:upsertEntryAthletes': untouched, 'ingest:recordSport80Entrants': untouched });
+    expect(await store.load(URL)).toMatchObject({ meet: 'Turkey Cup', refreshed: true });
   });
 
   it('answers 502 when Sport80 does not answer, and lets the next try load', async () => {
