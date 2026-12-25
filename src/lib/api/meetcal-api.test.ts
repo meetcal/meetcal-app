@@ -3,8 +3,7 @@ import { deleteSavedSession, deleteSavedSessions, fetchSavedSessions, putSavedSe
 import { fetchApiAdaptiveRecords, fetchApiIntlRankingsTagged, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecords, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged } from '@/lib/api/reference-api';
 import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from '@/lib/api/meets-api';
 import { fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
-import { fetchApiMeetPackageConditional } from '@/lib/api/meet-package-api';
-import { fetchApiRecentResultsByNames, fetchApiResultsByNames, fetchApiYearBestsByNames, NAMES_QUERY_CHUNK_SIZE, SMALL_ROWS_NAMES_CHUNK_SIZE, searchApi } from '@/lib/api/results-api';
+import { fetchApiRecentResultsByNames, fetchApiYearBestsByNames, NAMES_QUERY_CHUNK_SIZE, SMALL_ROWS_NAMES_CHUNK_SIZE, searchApi } from '@/lib/api/results-api';
 import { fetchUserPreferences, patchAutoUnsavePreference } from '@/lib/api/user-preferences-api';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { apiRequestsStarted, MeetCalApiError, MeetCalApiTimeoutError, request } from '@/lib/api/meetcal-api';
@@ -21,6 +20,7 @@ import { SUBSCRIBER_PASS, subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
 import { athleteRow, meetRow, resultRow } from '@/test-support/wire-rows';
 import { deferred } from '@/test-support/async';
+import { fetchApiMeetPackageConditional, fetchApiResultsByNames } from '@/test-support/promised';
 
 beforeEach(subscribeTestUser);
 

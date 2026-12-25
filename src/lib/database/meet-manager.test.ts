@@ -8,6 +8,11 @@ import { readApiLiftingResult } from "@/lib/api/api-athlete-mappers";
 import { itemAt } from "@/test-support/checked-access";
 import { clearStorage, seedStorage } from "@/test-support/stored";
 
+const mockAttempted = <A>(answer: () => A | Promise<A>) => {
+  const Effect = jest.requireActual<typeof import("effect/Effect")>("effect/Effect");
+  return Effect.tryPromise({ try: async () => answer(), catch: (cause) => ({ message: String(cause), cause }) });
+};
+
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
 }));
@@ -72,6 +77,8 @@ const setExplicitlyDownloaded = (predicate: (meet: string) => boolean) => {
   mockIsExplicitlyDownloaded = predicate;
 };
 
+const mockGetMeetData = jest.fn(async (_meet: string): Promise<unknown> => ({ schedule: null, athletes: [], lastSyncTime: 0 }));
+
 const mockGetMeetLiftingResults = jest.fn(async (_meet: string): Promise<any[]> => []);
 
 const mockClearMeetData = jest.fn(
@@ -102,16 +109,14 @@ jest.mock("@/lib/database/schedule-resource", () => ({
 
 jest.mock("@/lib/api/meet-package-api", () => ({
   ...jest.requireActual("@/lib/api/meet-package-api"),
-  fetchApiMeetPackageConditional: (...args: unknown[]) =>
-    mockFetchApiMeetPackageConditional(
-      ...(args as [string, string | undefined, string | null | undefined]),
-    ),
+  freshMeetPackage: (meet: string, cutoff: string) => mockAttempted(() => mockFetchApiMeetPackageConditional(meet, cutoff, null)),
+  meetPackageUnlessUnchanged: (meet: string, cutoff: string, etag: string) =>
+    mockAttempted(() => mockFetchApiMeetPackageConditional(meet, cutoff, etag)),
 }));
 
 jest.mock("@/lib/api/results-api", () => ({
   ...jest.requireActual("@/lib/api/results-api"),
-  fetchApiResultsByNames: (...args: unknown[]) =>
-    mockFetchApiResultsByNames(...(args as [string[]])),
+  resultsByNames: (names: string[]) => mockAttempted(() => mockFetchApiResultsByNames(names)),
 }));
 
 jest.mock("@/lib/api/meets-api", () => ({
@@ -120,23 +125,18 @@ jest.mock("@/lib/api/meets-api", () => ({
 }));
 
 jest.mock("@/lib/database/meet-data-clears", () => ({
-  clearImplicitMeetData: (...args: unknown[]) =>
-    mockClearImplicitMeetData(...(args as [string | undefined])),
-  meetDataCleared: (meet: string) => jest.requireActual<typeof import("effect/Effect")>("effect/Effect").promise(() => mockClearMeetData(meet)),
+  implicitMeetDataCleared: (...args: unknown[]) => mockAttempted(() => mockClearImplicitMeetData(...(args as [string | undefined]))),
+  meetDataCleared: (meet: string) => mockAttempted(() => mockClearMeetData(meet)),
 }));
 
 jest.mock("@/lib/database/athlete-history-clears", () => ({
-  pruneOrphanedAthleteHistory: (...args: unknown[]) =>
-    mockPruneOrphanedAthleteHistory(...(args as [{ keepNames?: readonly string[] } | undefined])),
+  orphanedHistoryPruned: (...args: unknown[]) =>
+    mockAttempted(() => mockPruneOrphanedAthleteHistory(...(args as [{ keepNames?: readonly string[] } | undefined]))),
 }));
 
 jest.mock("@/lib/database/meet-data-reads", () => ({
-  getMeetData: jest.fn(async () => ({
-    schedule: null,
-    athletes: [],
-    lastSyncTime: 0,
-  })),
-  getMeetLiftingResults: (meet: string) => mockGetMeetLiftingResults(meet),
+  storedMeetData: (meet: string) => mockAttempted(() => mockGetMeetData(meet)),
+  storedMeetResults: (meet: string) => mockAttempted(() => mockGetMeetLiftingResults(meet)),
 }));
 
 jest.mock("@/lib/database/meet-downloads-registry", () => ({
@@ -153,20 +153,20 @@ jest.mock("@/lib/database/offline-store-index", () => ({
 }));
 
 jest.mock("@/lib/database/athlete-history-store", () => ({
-  saveAthleteHistoryBatch: (entries: readonly { name: string; results: unknown[] }[]) =>
-    mockSaveAthleteHistoryBatch(entries),
-  findAthleteNamesWithoutHistory: (names: readonly string[]) =>
-    mockFindAthleteNamesWithoutHistory(names),
+  athleteHistoriesSaved: (entries: readonly { name: string; results: unknown[] }[]) =>
+    mockAttempted(() => mockSaveAthleteHistoryBatch(entries)),
+  namesWithoutHistory: (names: readonly string[]) => mockAttempted(() => mockFindAthleteNamesWithoutHistory(names)),
 }));
 
 jest.mock("@/lib/database/athlete-bests-store", () => ({
-  saveAthleteBestsBatch: jest.fn(async () => undefined),
+  athleteBestsSaved: jest.fn(() => mockAttempted(() => undefined)),
 }));
 
 jest.mock("@/lib/database/meet-data-saves", () => ({
   saveMeetAthletes: (...args: unknown[]) =>
     mockSaveMeetAthletes.apply(null, args),
-  saveMeetLiftingResults: jest.fn(async () => undefined),
+  meetAthletesSaved: (...args: unknown[]) => mockAttempted(() => mockSaveMeetAthletes.apply(null, args as [])),
+  meetLiftingResultsSaved: jest.fn(() => mockAttempted(() => undefined)),
   markMeetAthletesCurrent: (meet: string) => mockMarkMeetAthletesCurrent(meet),
 }));
 
@@ -399,8 +399,6 @@ describe("prefetchCriticalMeetData", () => {
 
 describe("package revalidation with ETag", () => {
   const PACKAGE_ETAG_KEY = "@meet_package_etag_v1";
-  const meetDataReads = jest.requireMock("@/lib/database/meet-data-reads");
-  const mockGetMeetData = meetDataReads.getMeetData as jest.Mock;
   const mockSetItem = AsyncStorage.setItem as jest.Mock;
   const emptyMeetData = {
     schedule: null,
@@ -782,7 +780,7 @@ describe("package revalidation with ETag", () => {
     ]);
     const stampWrites = mockSetItem.mock.calls.filter(([key]) => key === "@meet_history_synced_at_v1");
     expect(stampWrites).toHaveLength(0);
-    const { saveMeetLiftingResults } = jest.requireMock("@/lib/database/meet-data-saves");
+    const { meetLiftingResultsSaved } = jest.requireMock("@/lib/database/meet-data-saves");
     const firstPending = mockSetItem.mock.calls.findIndex(([key]) => key === "@meet_history_pending_v1");
     expect(firstPending).toBeGreaterThanOrEqual(0);
     expect(JSON.parse(mockSetItem.mock.calls[firstPending][1] as string)["Etag Meet Live"]).toMatchObject({
@@ -790,7 +788,7 @@ describe("package revalidation with ETag", () => {
       full: false,
     });
     expect(mockSetItem.mock.invocationCallOrder[firstPending]).toBeLessThan(
-      itemAt((saveMeetLiftingResults as jest.Mock).mock.invocationCallOrder, 0),
+      itemAt((meetLiftingResultsSaved as jest.Mock).mock.invocationCallOrder, 0),
     );
     const snapshots = mockSetItem.mock.calls.filter(([key]) => key === "@meet_package_year_bests_v1");
     expect(JSON.parse(snapshots[snapshots.length - 1][1] as string)).toEqual({
@@ -837,7 +835,7 @@ describe("package revalidation with ETag", () => {
   });
 
   it("stores only the package's real year bests, not its zero rows", async () => {
-    const saveBests = jest.requireMock("@/lib/database/athlete-bests-store").saveAthleteBestsBatch as jest.Mock;
+    const saveBests = jest.requireMock("@/lib/database/athlete-bests-store").athleteBestsSaved as jest.Mock;
     saveBests.mockClear();
     mockFetchApiMeetPackageConditional.mockResolvedValueOnce({
       status: "fresh",

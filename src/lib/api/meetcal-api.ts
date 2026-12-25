@@ -133,8 +133,8 @@ const answerBeforeSilence = (call: ApiCall, timeoutMs: number) =>
   Effect.callback<unknown, ApiFailure>((resume) => {
     const abort = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const watchdog = startInactivityTimer(timeoutMs, () => {
-      resume(Effect.fail(new MeetCalApiTimeoutError(methodLabel(call), call.path, timeoutMs)));
       abort?.abort();
+      resume(Effect.fail(new MeetCalApiTimeoutError(methodLabel(call), call.path, timeoutMs)));
     });
     sampleServerClockWhenStale();
     const answer = async () => callApi({ ...call, onProgress: watchdog.touch, ...(abort ? { signal: abort.signal } : {}) });

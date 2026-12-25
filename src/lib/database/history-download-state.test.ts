@@ -1,19 +1,14 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { MeetName } from "@/data/types/meet";
 import {
-  addPendingHistoryNames,
   historyStateForgotten,
   HISTORY_REFRESH_TTL_MS,
-  markHistorySynced,
-  planHistoryDownload,
   pruneHistorySyncedAt,
   prunePendingHistory,
-  readHistorySyncedAt,
-  readPendingHistory,
-  writePendingHistory,
 } from "@/lib/database/history-download-state";
 import { promised } from "@/lib/effects";
 import { clearStorage, storedItems, whileFirstReads } from "@/test-support/stored";
+import { addPendingHistoryNames, markHistorySynced, planHistoryDownload, readHistorySyncedAt, readPendingHistory, writePendingHistory } from "@/test-support/promised";
 
 const MEETS = ["Meet A", "Meet B"] as [MeetName, MeetName];
 
