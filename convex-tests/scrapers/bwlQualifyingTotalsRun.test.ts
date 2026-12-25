@@ -2,7 +2,7 @@ import { run } from '../../convex/scrapers/bwlQualifyingTotals';
 import { fetchPdf, HttpStatusError } from '../../convex/scrapers/lib/http';
 import { pdfLines } from '../../convex/scrapers/lib/pdf';
 import { parseBritishTotals } from '../../convex/scrapers/parse/bwlQualifyingTotals';
-import { handlerOf } from '../fakeDb';
+import { handlerOf } from '../support/fakeDb';
 
 jest.mock('../../convex/scrapers/lib/http', () => ({
   ...jest.requireActual('../../convex/scrapers/lib/http'),

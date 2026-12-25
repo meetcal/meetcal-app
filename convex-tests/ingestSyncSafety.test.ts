@@ -413,6 +413,15 @@ describe('records and standards a source stops listing are deleted (#255)', () =
     expect(names(rows('records'))).toEqual(['USAW Senior Men 70kg', 'USAW U17 Women 45kg', 'IWF Senior Men 71kg']);
   });
 
+  it('drops a Canadian class within the shared limit, but never a British one', async () => {
+    const stored = ['WCH', 'BWL'].flatMap((nation) => [record(nation, 'Senior', 'Men', '71kg'), record(nation, 'Senior', 'Men', '70kg')]);
+    const { db, rows } = fakeDb({ records: stored });
+    const keep = [{ ageCategory: 'Senior', gender: 'Men', weightClass: '70kg' }];
+    expect(await prune({ db }, { recordType: 'WCH', keep })).toEqual({ deleted: ['Senior Men 71kg'] });
+    await expect(prune({ db }, { recordType: 'BWL', keep })).rejects.toThrow('refusing to remove 1 British record classes');
+    expect(names(rows('records'))).toEqual(['WCH Senior Men 70kg', 'BWL Senior Men 71kg', 'BWL Senior Men 70kg']);
+  });
+
   it('prunes only the groups a source read (a UMWF tab that failed keeps its classes)', async () => {
     const stored = [
       record('UMWF', 'Masters 50', 'Men', '94kg'),
