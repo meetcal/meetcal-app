@@ -102,6 +102,7 @@ describe('calculateEstimates', () => {
           expectSaneKg(estimate.snatchEstimates);
           expectSaneKg(estimate.cjEstimates);
           for (const rate of [estimate.snatchMakeRate, estimate.cjMakeRate]) {
+            if (rate === null) continue;
             expect(rate).toBeGreaterThanOrEqual(0);
             expect(rate).toBeLessThanOrEqual(1);
           }

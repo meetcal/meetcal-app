@@ -2,16 +2,13 @@ import { AtlasHook } from "@/components/atlas/AtlasHook";
 import EventInfoScreen from "@/components/info/EventInfoScreen";
 import ListButton from "@/components/info/ListButton";
 import SectionTitle from "@/components/info/SectionTitle";
-import {
-  OnboardingView,
-  resetOnboarding,
-} from "@/components/schedule/OnboardingView";
+import { OnboardingView } from "@/components/schedule/OnboardingView";
 import {
   resetVersionAnnouncement,
   VersionAnnouncement,
 } from "@/components/schedule/VersionAnnouncement";
 import { ThemedView } from "@/components/ui/ThemedView";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import {
   disableMockMeetData,
   enableMockMeetData,
@@ -19,6 +16,7 @@ import {
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
+import { resetOnboarding } from "@/lib/onboarding";
 import { PREMIUM_SIGN_IN_MESSAGE } from "@/lib/premium-access";
 import * as Sentry from '@sentry/react-native';
 import { type Href, Stack, useRouter } from "expo-router";
@@ -39,14 +37,12 @@ export default function InfoScreen() {
 
   const openCompDataScreen = useCallback(
     (pathname: Href & string, feature: string) => {
-      const authResult = requireAuth({
+      const isAllowed = requireAuth({
         feature,
         message: PREMIUM_SIGN_IN_MESSAGE,
         returnPath: pathname,
       });
-      if (authResult === null || authResult === false) {
-        return;
-      }
+      if (!isAllowed) return;
       router.push(pathname);
     },
     [requireAuth, router],

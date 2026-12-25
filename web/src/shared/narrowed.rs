@@ -135,7 +135,13 @@ mod tests {
             queries::QUALIFYING_TOTAL_CATEGORIES,
             wire_fixture!("reference.qualifyingTotalCategories"),
         );
-        assert_eq!(records, [vec![category("USAW", "Women", "Senior")]]);
+        assert_eq!(
+            records,
+            [vec![
+                category("USAW", "Men", "Senior"),
+                category("USAW", "Women", "Senior"),
+            ]]
+        );
         assert_eq!(
             totals,
             [vec![

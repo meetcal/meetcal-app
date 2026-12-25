@@ -1,5 +1,5 @@
 import type { AthleteMeetResult } from '@/data/types/athletes';
-import { wasAttemptMade, wasAttemptTaken } from '@/lib/athletes';
+import { attemptsOf, wasAttemptMade, wasAttemptTaken } from '@/lib/athletes';
 
 export interface AttemptTally {
   makes: number;
@@ -22,11 +22,13 @@ export interface AthleteMakeRates {
   cjAttemptRates: AttemptRates;
 }
 
+type AttemptWeights = ReturnType<typeof attemptsOf>;
+
 function tally(makes: number, total: number): AttemptTally {
   return { makes, total, rate: total > 0 ? (makes / total) * 100 : 0 };
 }
 
-function rateAttemptSlot(attemptsPerResult: (number | null | undefined)[][], slot: number): AttemptTally {
+export function rateAttemptSlot(attemptsPerResult: readonly AttemptWeights[], slot: 0 | 1 | 2): AttemptTally {
   let makes = 0;
   let taken = 0;
   for (const attempts of attemptsPerResult) {
@@ -38,7 +40,7 @@ function rateAttemptSlot(attemptsPerResult: (number | null | undefined)[][], slo
   return tally(makes, taken);
 }
 
-function rateLift(attemptsPerResult: (number | null | undefined)[][]): {
+function rateLift(attemptsPerResult: readonly AttemptWeights[]): {
   overall: AttemptTally;
   byAttempt: AttemptRates;
 } {
@@ -57,8 +59,8 @@ function rateLift(attemptsPerResult: (number | null | undefined)[][]): {
 export function calculateAthleteMakeRates(
   results: readonly AthleteMeetResult[],
 ): AthleteMakeRates {
-  const snatch = rateLift(results.map((r) => [r.snatch1, r.snatch2, r.snatch3]));
-  const cj = rateLift(results.map((r) => [r.cj1, r.cj2, r.cj3]));
+  const snatch = rateLift(results.map((row) => attemptsOf(row, 'snatch')));
+  const cj = rateLift(results.map((row) => attemptsOf(row, 'cj')));
   return {
     snatchMakeRate: snatch.overall.rate,
     cjMakeRate: cj.overall.rate,

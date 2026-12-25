@@ -4,7 +4,6 @@ import { ThemedText } from "@/components/ui/ThemedText";
 import type { AppColors } from "@/hooks/useAppColors";
 import { formatResultDate } from "@/lib/athlete-result-display";
 import type { AthleteChoice } from "@/lib/athlete-results-load";
-import { getChevronIcon } from "@/lib/start-list-utils";
 import type { LifterChoice } from "@/data/types/athletes";
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -49,7 +48,7 @@ function ChoiceRow({
         {label ? <ThemedText style={[choiceStyles.line, { color: colors.secondaryText }]}>{label}</ThemedText> : null}
         <ThemedText style={[choiceStyles.line, { color: colors.secondaryText }]}>{detail}</ThemedText>
       </View>
-      <IconSymbol name={getChevronIcon("right")} size={20} color={colors.secondaryText} />
+      <IconSymbol name="chevron.right" size={20} color={colors.secondaryText} />
     </Pressable>
   );
 }

@@ -164,6 +164,7 @@ enum CompDataDefaults {
         "u15",
         "u17",
         "youth",
+        "collegiate",
         "junior",
         "university",
         "u23",
@@ -171,7 +172,6 @@ enum CompDataDefaults {
         "senior",
     ]
     static let recordType = "USAW"
-    static let recordsAgeCategoryOrder = ageCategoryOrder.filter { !["university", "u23", "u25"].contains($0) }
 
     static func totals(in rows: [APIQualifyingTotalRow], given: CompDataFilters) -> CompDataList<APIQualifyingTotalRow> {
         list(in: rows, given: given, preferred: event(in:)) {
@@ -192,7 +192,7 @@ enum CompDataDefaults {
     }
 
     static func records(in rows: [APIRecordRow], given: CompDataFilters) -> CompDataList<APIRecordRow> {
-        list(in: rows, given: given, preferred: recordType(in:), ageOrder: recordsAgeCategoryOrder) {
+        list(in: rows, given: given, preferred: recordType(in:)) {
             CompDataKey(list: $0.record_type, ageCategory: $0.age_category, gender: $0.gender, weightClass: $0.weight_class)
         }
     }
@@ -201,7 +201,6 @@ enum CompDataDefaults {
         in rows: [Row],
         given: CompDataFilters,
         preferred: ([String]) -> String?,
-        ageOrder: [String] = ageCategoryOrder,
         key: (Row) -> CompDataKey
     ) -> CompDataList<Row> {
         let askedLists = given.list.map { SpokenName.matches($0, in: distinct(rows.map { key($0).list })) }
@@ -223,7 +222,7 @@ enum CompDataDefaults {
         }
         let name = preferred(distinct(matching.map { key($0).list }))
         let listRows = matching.filter { key($0).list == name }
-        let ageCategory = ageCategory(in: distinct(listRows.map { key($0).ageCategory }), order: ageOrder)
+        let ageCategory = ageCategory(in: distinct(listRows.map { key($0).ageCategory }))
         let ageRows = listRows.filter { key($0).ageCategory == ageCategory }
         let gender = gender(in: distinct(ageRows.map { key($0).gender }))
         return CompDataList(
@@ -271,21 +270,21 @@ enum CompDataDefaults {
         return Int(event[prefix].dropLast()) ?? 0
     }
 
-    static func ageCategory(in categories: [String], order: [String]) -> String? {
-        categories.contains(ageCategory) ? ageCategory : categories.min { isYounger($0, $1, order: order) }
+    static func ageCategory(in categories: [String]) -> String? {
+        categories.contains(ageCategory) ? ageCategory : categories.min(by: isYounger)
     }
 
-    private static func isYounger(_ lhs: String, _ rhs: String, order: [String]) -> Bool {
-        let ranks = (ageRank(lhs, order: order), ageRank(rhs, order: order))
+    private static func isYounger(_ lhs: String, _ rhs: String) -> Bool {
+        let ranks = (ageRank(lhs), ageRank(rhs))
         if ranks.0 != ranks.1 { return ranks.0 < ranks.1 }
-        guard ranks.0 > order.count, let lhsAge = firstNumber(in: lhs), let rhsAge = firstNumber(in: rhs)
+        guard ranks.0 > ageCategoryOrder.count, let lhsAge = firstNumber(in: lhs), let rhsAge = firstNumber(in: rhs)
         else { return precedes(lhs, rhs) }
         return lhsAge < rhsAge
     }
 
-    private static func ageRank(_ category: String, order: [String]) -> Int {
+    private static func ageRank(_ category: String) -> Int {
         let name = category.lowercased()
-        return order.firstIndex(of: name) ?? order.count + (name.hasPrefix("masters") ? 1 : 0)
+        return ageCategoryOrder.firstIndex(of: name) ?? ageCategoryOrder.count + (name.hasPrefix("masters") ? 1 : 0)
     }
 
     private static func firstNumber(in text: String) -> Int? {

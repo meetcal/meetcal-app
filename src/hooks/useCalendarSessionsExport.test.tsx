@@ -2,10 +2,10 @@ import React from "react";
 import { Alert, Platform } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import {
   type CalendarSession,
-  createCalendarEvents,
+  addToDefaultIosCalendar,
   createCalendarEventsToCalendar,
   getWritableCalendars,
   requestCalendarPermissions,
@@ -15,7 +15,7 @@ import {
 import { useCalendarSessionsExport } from "./useCalendarSessionsExport";
 import { itemAt } from "@/test-support/checked-access";
 
-jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
+jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/utils/calendar", () => {
   const actual = jest.requireActual("@/utils/calendar");
   const wroteOne = { total: 1, created: 1, updated: 0, failed: 0 };
@@ -23,7 +23,7 @@ jest.mock("@/utils/calendar", () => {
     describeCalendarWrite: actual.describeCalendarWrite,
     mapCalendarError: actual.mapCalendarError,
     requestCalendarPermissions: jest.fn(async () => true),
-    createCalendarEvents: jest.fn(async () => wroteOne),
+    addToDefaultIosCalendar: jest.fn(async () => wroteOne),
     createCalendarEventsToCalendar: jest.fn(async () => wroteOne),
     getWritableCalendars: jest.fn(async () => []),
     resolvePreferredAndroidCalendar: jest.fn(async () => null),
@@ -102,7 +102,7 @@ describe("useCalendarSessionsExport", () => {
     onPlatform("ios");
     await confirmExport([SESSION]);
     expect(itemAt(jest.mocked(Alert.alert).mock.calls, 0)[1]).toBe("Add 1 session to your calendar?");
-    expect(createCalendarEvents).toHaveBeenCalledWith([SESSION]);
+    expect(addToDefaultIosCalendar).toHaveBeenCalledWith([SESSION]);
     expect(showToast).toHaveBeenCalledWith({
       type: "success",
       message: "Added 1 session to your calendar.",
@@ -121,7 +121,7 @@ describe("useCalendarSessionsExport", () => {
   it("stops at a denied permission", async () => {
     jest.mocked(requestCalendarPermissions).mockResolvedValueOnce(false);
     await confirmExport([SESSION]);
-    expect(createCalendarEvents).not.toHaveBeenCalled();
+    expect(addToDefaultIosCalendar).not.toHaveBeenCalled();
     expect(Alert.alert).toHaveBeenLastCalledWith(
       "Permission Required",
       expect.any(String),
@@ -130,7 +130,7 @@ describe("useCalendarSessionsExport", () => {
 
   it("shows the mapped error when nothing could be written, never the SDK's own text", async () => {
     onPlatform("ios");
-    jest.mocked(createCalendarEvents).mockRejectedValueOnce(new Error("EKErrorDomain error 1"));
+    jest.mocked(addToDefaultIosCalendar).mockRejectedValueOnce(new Error("EKErrorDomain error 1"));
     await confirmExport([SESSION]);
     expect(showToast).toHaveBeenCalledWith({
       type: "error",
@@ -191,7 +191,7 @@ describe("useCalendarSessionsExport", () => {
       onPlatform("ios");
       act(() => hook.exportSessions([SESSION], { confirm: false }));
       await settle();
-      expect(createCalendarEvents).toHaveBeenCalledWith([SESSION]);
+      expect(addToDefaultIosCalendar).toHaveBeenCalledWith([SESSION]);
     });
   });
 });

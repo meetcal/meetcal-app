@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { useSavedSessions } from "@/contexts/SavedSessionsContext";
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { useSubscription } from "@/contexts/SubscriptionContext";
@@ -14,6 +14,7 @@ import { useAppColors } from "@/hooks/useAppColors";
 import { useCalendarSessionsExport } from "@/hooks/useCalendarSessionsExport";
 import { useMeetZone } from "@/hooks/useMeetZone";
 import { useRequirePremium } from "@/hooks/useRequirePremium";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useSavedScheduleLookup } from "@/hooks/saved-sessions/useSavedScheduleLookup";
 import { calendarSessionsFromSaved } from "@/lib/calendar-export";
 import { countSessionsOutsideMeet, savedTabMeetNames } from "@/lib/saved-sessions-list";
@@ -38,7 +39,6 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
-import { devLog } from "@/lib/logger";
 
 export default function SavedScreen() {
   const screenInsets = useScreenHorizontalInsets();
@@ -58,7 +58,6 @@ export default function SavedScreen() {
   const router = useRouter();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const [refreshing, setRefreshing] = useState(false);
   const { isSubscribed } = useSubscription();
   const { requireAuth, requireCalendarExport } = useRequirePremium();
   const colors = useAppColors();
@@ -81,14 +80,12 @@ export default function SavedScreen() {
   );
 
   const handleResetSessions = useCallback(() => {
-    const authResult = requireAuth({
+    const isAllowed = requireAuth({
       feature: "delete-sessions",
       message: "Sign in to manage your saved sessions.",
       returnPath: "/(tabs)/(saved)",
     });
-    if (authResult === null || authResult === false) {
-      return;
-    }
+    if (!isAllowed) return;
 
     const scope = selectedMeet ? `for ${selectedMeet}` : "for every meet";
     Alert.alert(
@@ -164,18 +161,7 @@ export default function SavedScreen() {
     exportToCalendar(sessions, { skipped });
   }, [requireCalendarExport, filteredSessions, isSchedulesLoading, scheduleLoadError, sessionLookupByMeet, allowedMeetNames, exportToCalendar]);
 
-  const forceLoadSessions = useCallback(async () => {
-    if (refreshing) return;
-    setRefreshing(true);
-    try {
-      devLog("Force reloading sessions from source...");
-      await loadSavedSessions();
-    } catch (error) {
-      console.error("Error force reloading sessions:", error);
-    } finally {
-      setRefreshing(false);
-    }
-  }, [refreshing, loadSavedSessions]);
+  const { refreshing, onRefresh } = usePullToRefresh(loadSavedSessions);
 
   const handleSessionPress = useCallback(
     (session: SavedSession) => {
@@ -362,7 +348,7 @@ export default function SavedScreen() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={forceLoadSessions}
+            onRefresh={onRefresh}
             colors={[colors.link]}
             tintColor={colors.text}
           />

@@ -9,7 +9,6 @@ import {
   getMeetConfig,
   getMeetVenueLocation,
 } from "@/data/meets/config";
-import { devLog } from "@/lib/logger";
 import { createSessionDetailsDeepLink } from "@/utils/deepLinks";
 import { convertZonedLocalToUTC, resolvedMeetTimeZone } from "@/utils/timezone";
 import { makeLookupKey } from "@/utils/session";
@@ -129,6 +128,10 @@ function toCalendarDestination(
   };
 }
 
+class CalendarError extends Error {
+  override name = "CalendarError";
+}
+
 async function getIosDefaultCalendarId(): Promise<string> {
   try {
     const calendar = await Calendar.getDefaultCalendarAsync();
@@ -142,7 +145,9 @@ async function getIosDefaultCalendarId(): Promise<string> {
   const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
   const fallback = calendars.find((calendar) => calendar.allowsModifications);
   if (!fallback) {
-    throw new Error("no_calendar");
+    throw new CalendarError(
+      "No suitable calendar found. Please make sure you have at least one calendar set up on your device.",
+    );
   }
 
   return fallback.id;
@@ -151,7 +156,11 @@ async function getIosDefaultCalendarId(): Promise<string> {
 async function buildCalendarEventInput(session: CalendarSession) {
   const meetConfig = await getMeetConfig(session.meet);
   const timeZone = resolvedMeetTimeZone(meetConfig);
-  if (timeZone === null) throw new Error("unknown_meet_time_zone");
+  if (timeZone === null) {
+    throw new CalendarError(
+      "This meet's time zone isn't known yet, so its sessions can't be added to your calendar. Try again later.",
+    );
+  }
   const startDate = convertZonedLocalToUTC(session.date, session.startTime, timeZone);
   const endDate = new Date(startDate.getTime() + 2 * 60 * 60 * 1000);
   const deepLinkUrl = createSessionDetailsDeepLink({
@@ -182,33 +191,8 @@ export function calendarEventDetails(
   return { location, notes: withWeighInNote(`Weight Class: ${session.weightClass}`, weighInNote(session)) };
 }
 
-class CalendarError extends Error {
-  override name = "CalendarError";
-}
-
 export function mapCalendarError(error: unknown): CalendarError {
   if (error instanceof CalendarError) return error;
-
-  if (error instanceof Error && error.message === "unknown_meet_time_zone") {
-    return new CalendarError(
-      "This meet's time zone isn't known yet, so its sessions can't be added to your calendar. Try again later.",
-    );
-  }
-
-  if (error instanceof Error && error.message === "no_calendar") {
-    return new CalendarError(
-      "No suitable calendar found. Please make sure you have at least one calendar set up on your device.",
-    );
-  }
-
-  if (
-    error instanceof Error &&
-    error.message === "no_preferred_android_calendar"
-  ) {
-    return new CalendarError(
-      "Choose a default calendar on this device before adding sessions.",
-    );
-  }
 
   const errorMessage = Platform.select({
     ios: "Could not add events to calendar. Please try again.",
@@ -595,31 +579,13 @@ export function describeCalendarWrite(
   };
 }
 
-export async function createCalendarEvents(
+export async function addToDefaultIosCalendar(
   sessions: CalendarSession[],
-  calendarId?: string,
 ): Promise<CalendarWriteResult> {
   try {
-    if (Platform.OS === "ios") {
-      const iosCalendarId = await getIosDefaultCalendarId();
-      return await createCalendarEventsToCalendar(sessions, iosCalendarId);
-    }
-
-    const resolvedCalendarId =
-      calendarId ?? (await resolvePreferredAndroidCalendar())?.id;
-
-    if (!resolvedCalendarId) {
-      throw new Error("no_preferred_android_calendar");
-    }
-
-    devLog("Calendar: writing Android events to selected calendar", {
-      calendarId: resolvedCalendarId,
-      sessionCount: sessions.length,
-    });
-
-    return await createCalendarEventsToCalendar(sessions, resolvedCalendarId);
+    return await createCalendarEventsToCalendar(sessions, await getIosDefaultCalendarId());
   } catch (error) {
-    console.error("Calendar: createCalendarEvents failed", error);
+    console.error("Calendar: writing to the default iOS calendar failed", error);
     throw mapCalendarError(error);
   }
 }

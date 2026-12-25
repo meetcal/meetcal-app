@@ -48,9 +48,6 @@
     "nsExports": "error"
   },
   "ignoreIssues": {
-    "src/lib/start-list-api.ts": [
-      "exports"
-    ],
     "src/utils/notifications.ts": [
       "exports"
     ],

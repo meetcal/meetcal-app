@@ -67,9 +67,9 @@ jest.mock("expo-router", () => ({
   },
 }));
 
-jest.mock("@/app/shared-screens/paywall", () => {
+jest.mock("@/components/paywall/PaywallView", () => {
   const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native");
-  return { __esModule: true, default: () => <MockText>Paywall</MockText> };
+  return { PaywallView: () => <MockText>Paywall</MockText> };
 });
 
 const mockIsNetworkAvailable = jest.requireMock("@/lib/networkUtils")

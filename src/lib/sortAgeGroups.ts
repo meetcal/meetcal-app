@@ -1,19 +1,10 @@
-const BASE_ORDER = [
+const AGE_GROUP_ORDER = [
   "u11",
   "u13",
   "u15",
   "u17",
   "youth",
-  "junior",
-  "senior",
-];
-
-const EXTENDED_ORDER = [
-  "u11",
-  "u13",
-  "u15",
-  "u17",
-  "youth",
+  "collegiate",
   "junior",
   "university",
   "u23",
@@ -21,17 +12,12 @@ const EXTENDED_ORDER = [
   "senior",
 ];
 
-export function sortAgeGroups(
-  ageGroups: string[],
-  options?: { includeExtended?: boolean },
-): string[] {
-  const order = options?.includeExtended ? EXTENDED_ORDER : BASE_ORDER;
-
+export function sortAgeGroups(ageGroups: readonly string[]): string[] {
   return [...ageGroups].sort((a, b) => {
     const aLower = a.toLowerCase();
     const bLower = b.toLowerCase();
-    const aIdx = order.indexOf(aLower);
-    const bIdx = order.indexOf(bLower);
+    const aIdx = AGE_GROUP_ORDER.indexOf(aLower);
+    const bIdx = AGE_GROUP_ORDER.indexOf(bLower);
 
     if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
     if (aIdx !== -1) return -1;
@@ -57,12 +43,10 @@ export function sortAgeGroups(
   });
 }
 
+const NUMBERED_UNDER_GROUP = /^u\d/i;
+
 export function formatAgeGroupLabel(ageGroup: string | undefined): string {
   if (!ageGroup) return "";
-  const isNumberedUnderGroup =
-    ageGroup.startsWith("u") &&
-    ageGroup.length > 1 &&
-    !Number.isNaN(Number(ageGroup.substring(1, 3)));
-  if (isNumberedUnderGroup) return ageGroup.toUpperCase();
+  if (NUMBERED_UNDER_GROUP.test(ageGroup)) return ageGroup.toUpperCase();
   return ageGroup.charAt(0).toUpperCase() + ageGroup.slice(1);
 }

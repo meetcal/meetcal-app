@@ -8,7 +8,7 @@ import { typedKeys } from '../lib/json';
 import { meetByName } from '../lib/meetData';
 import { linkedResultTitles, rosterDocs, sessionDocs, sport80EntrantDocs } from '../lib/meetReads';
 import { DOCUMENTS_BEFORE_THE_OVERFLOW_PROBE } from '../lib/readBudget';
-import { ENTRIES_PAGE, entriesEventId, meetOfEntries } from '../lib/sport80Meets';
+import { ENTRIES_PAGE, entriesEventId, isFinishedNamesake, meetOfEntries } from '../lib/sport80Meets';
 import { requireNonEmpty } from '../lib/validation';
 import { viewChunksWithPrefix, viewHeadersWithPrefix } from '../lib/views';
 import { meetViewsPrefix } from '../lib/viewKeys';
@@ -63,7 +63,7 @@ const NONE_DELETED: Readonly<DeletedCounts> = {
 async function meetOfTarget(ctx: MutationCtx, { label, url }: { label: string; url: string }): Promise<string | null> {
   if (!ENTRIES_PAGE.test(url)) return label;
   const stored = await meetOfEntries(ctx, { sourceId: entriesEventId(url), title: label });
-  if (stored) return stored.meet.name;
+  if (stored) return isFinishedNamesake({ status: stored.meet.status, bySource: stored.bySource }) ? null : stored.meet.name;
   const namesAnotherEvent = (await meetByName(ctx, label)) !== null;
   return namesAnotherEvent ? null : label;
 }

@@ -1,15 +1,20 @@
 import { SLIDE_IN_FROM_RIGHT, stackHeaderOptions } from "@/lib/stack-header-options";
 import { IconSymbol } from "@/components/ui/IconSymbol";
-import { getChevronIcon } from "@/lib/start-list-utils";
-import { EmptyState } from "@/components/ui/EmptyState";
+import { ListRow } from "@/components/ui/ListRow";
+import { LoadFailureState } from "@/components/ui/LoadFailureState";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { GenericFilterModal } from "@/components/ui/filters";
 import { useAppColors } from "@/hooks/useAppColors";
-import { useLoadFailure } from "@/hooks/useLoadFailure";
-import { loadFailureCopy } from "@/lib/load-failure";
+import { useIsOffline } from "@/hooks/useIsOffline";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import {
+  intlRankingsFilterSections,
+  qualifyingTotalsFilterSections,
+  STANDARDS_FILTER_SECTIONS,
+} from "@/lib/comp-data-filters";
+import {
+  categoriesFromTotals,
   EMPTY_QUALIFYING_TOTALS,
   qualifyingTotalsResource,
 } from "@/lib/database/fetch-qualifying-totals";
@@ -22,9 +27,7 @@ import { EMPTY_STANDARDS } from "@/types/standards";
 import {
   applyWidgetFilters,
   buildDataWidgetPayloads,
-  buildIntlRankingsFilterSections,
   buildIntlRankingsWidgetPayload,
-  buildQualifyingTotalsFilterSections,
   buildQualifyingTotalsWidgetPayload,
   buildStandardsWidgetPayload,
   DataWidgetPayloads,
@@ -35,7 +38,6 @@ import {
   normalizeWidgetSettings,
   readWidgetFilters,
   saveWidgetSettings,
-  STANDARDS_FILTER_SECTIONS,
   syncDataWidgets,
   WidgetKind,
   WidgetSettings,
@@ -50,7 +52,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 import { Palette } from "@/constants/Palette";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
@@ -152,11 +154,12 @@ function WidgetSettingsContent() {
 
   const loading = totalsLoading || standardsLoading || rankingsLoading;
   const error = totalsError || standardsError || rankingsError;
-  const dataFailure = useLoadFailure("Widget Data", error);
-  const failure = settingsLoad === "failed" ? loadFailureCopy("Widget Settings", false) : dataFailure;
+  const { isOffline } = useIsOffline();
+  const settingsFailed = settingsLoad === "failed";
+  const hasFailed = settingsFailed || error !== null;
   const isLoadingAnything = loading || settingsLoad === "loading";
   const retryFailed = () => {
-    if (settingsLoad === "failed") setSettingsLoad("loading");
+    if (settingsFailed) setSettingsLoad("loading");
     if (totalsError) void refreshTotals();
     if (standardsError) void refreshStandards();
     if (rankingsError) void refreshRankings();
@@ -289,13 +292,12 @@ function WidgetSettingsContent() {
           </View>
         )}
 
-        {failure && !isLoadingAnything && (
+        {hasFailed && !isLoadingAnything && (
           <View style={[styles.card, { backgroundColor: colors.card }]}>
-            <EmptyState
-              title={failure.title}
-              message={failure.message}
-              actionLabel="Retry"
-              onActionPress={retryFailed}
+            <LoadFailureState
+              subject={settingsFailed ? "Widget Settings" : "Widget Data"}
+              isOffline={isOffline && !settingsFailed}
+              onRetry={retryFailed}
               style={styles.failure}
             />
           </View>
@@ -304,21 +306,20 @@ function WidgetSettingsContent() {
         {settingsLoaded && (
           <>
             <View style={[styles.card, { backgroundColor: colors.card }]}>
-              <WidgetSettingsRow
-                title="Qualifying Totals"
-                subtitle={qualifyingTotals.subtitle}
+              <ListRow
+                label="Qualifying Totals"
+                detail={qualifyingTotals.subtitle}
                 onPress={() => setActiveModal("qualifyingTotals")}
               />
-              <View style={[styles.divider, { backgroundColor: colors.border }]} />
-              <WidgetSettingsRow
-                title="A/B Standards"
-                subtitle={standards.subtitle}
+              <ListRow
+                label="A/B Standards"
+                detail={standards.subtitle}
                 onPress={() => setActiveModal("standards")}
               />
-              <View style={[styles.divider, { backgroundColor: colors.border }]} />
-              <WidgetSettingsRow
-                title="International Rankings"
-                subtitle={rankings.subtitle || "Choose rankings filters"}
+              <ListRow
+                label="International Rankings"
+                detail={rankings.subtitle || "Choose rankings filters"}
+                isLast
                 onPress={() => setActiveModal("intlRankings")}
               />
             </View>
@@ -360,8 +361,8 @@ function WidgetSettingsContent() {
           handleApply("qualifyingTotals", defaultWidgetSettings.qualifyingTotals)
         }
         sections={(tempFilters) =>
-          buildQualifyingTotalsFilterSections(
-            totalsData,
+          qualifyingTotalsFilterSections(
+            categoriesFromTotals(totalsData),
             tempFilters.event || settings.qualifyingTotals.event,
           )
         }
@@ -401,7 +402,7 @@ function WidgetSettingsContent() {
           handleApply("intlRankings", defaultWidgetSettings.intlRankings)
         }
         sections={(tempFilters) =>
-          buildIntlRankingsFilterSections(
+          intlRankingsFilterSections(
             intlRankings,
             tempFilters.meet || settings.intlRankings.meet,
           )
@@ -415,49 +416,6 @@ function WidgetSettingsContent() {
         resultLabel="rankings"
       />
     </ThemedView>
-  );
-
-}
-
-function WidgetSettingsRow({
-  title,
-  subtitle,
-  onPress,
-}: {
-  title: string;
-  subtitle: string;
-  onPress: () => void;
-}) {
-  const colors = useAppColors();
-
-  return (
-    <Pressable
-      style={({ pressed }) => [
-        styles.row,
-        pressed && { backgroundColor: colors.pressed },
-      ]}
-      onPress={onPress}
-    >
-      <View style={styles.rowText}>
-        <ThemedText style={[styles.rowTitle, { color: colors.text }]}>
-          {title}
-        </ThemedText>
-        <ThemedText
-          numberOfLines={1}
-          ellipsizeMode="tail"
-          style={[styles.rowSubtitle, { color: colors.secondaryText }]}
-        >
-          {subtitle}
-        </ThemedText>
-      </View>
-      <View style={styles.rowTrailing}>
-        <IconSymbol
-          name={getChevronIcon("right")}
-          size={20}
-          color={colors.link}
-        />
-      </View>
-    </Pressable>
   );
 }
 
@@ -496,35 +454,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 2,
     elevation: 2,
-  },
-  row: {
-    minHeight: 76,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  rowText: {
-    flex: 1,
-    minWidth: 0,
-    marginRight: 12,
-  },
-  rowTitle: {
-    fontSize: 17,
-    fontWeight: "500",
-    marginBottom: 4,
-  },
-  rowSubtitle: {
-    fontSize: 14,
-  },
-  rowTrailing: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    marginLeft: 16,
   },
   saveButton: {
     minHeight: 52,

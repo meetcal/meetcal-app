@@ -1,11 +1,10 @@
 import { AthletePane } from "@/components/athlete-pane/AthletePane";
 import { ANSWERED_PAGES_LIMIT } from "@/hooks/useAthleteResults";
 import { LAST_YEAR_BESTS_FAILED_TEXT } from "@/hooks/useLastYearBests";
-import type { AthleteLookup, AthleteMeetResult } from "@/data/types/athletes";
+import type { AthleteBests, AthleteLookup, AthleteMeetResult } from "@/data/types/athletes";
 import type { AthleteRequest } from "@/lib/api/results-api";
 import type { LifterPick } from "@/lib/athlete-selection";
 import type { PremiumAccess } from "@/lib/premium-access";
-import type { AthleteBestsLookup } from "@/lib/year-bests";
 import { dropAndRestoreConnection } from "@/test-support/network";
 import React, { useState } from "react";
 import { StyleSheet } from "react-native";
@@ -16,7 +15,7 @@ const mockRequirePremium = jest.fn((_options: { feature: string; returnPath: str
 const mockRecheck = jest.fn();
 const mockSave = jest.fn(async (..._args: unknown[]) => {});
 const mockFetch = jest.fn<Promise<AthleteLookup>, [AthleteRequest]>();
-const mockBestsLookup = jest.fn<Promise<AthleteBestsLookup>, [readonly string[]]>();
+const mockBests = jest.fn<Promise<Record<string, AthleteBests>>, [readonly string[]]>();
 
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "dark" }) }));
 jest.mock("@/contexts/SubscriptionContext", () => ({
@@ -25,13 +24,8 @@ jest.mock("@/contexts/SubscriptionContext", () => ({
 jest.mock("@/hooks/useRequirePremium", () => ({
   useRequirePremium: () => ({ access: mockAccess, requirePremium: mockRequirePremium }),
 }));
-jest.mock("@/lib/year-bests", () => ({
-  ...jest.requireActual("@/lib/year-bests"),
-  lookUpAthleteBests: (names: readonly string[]) => mockBestsLookup(names),
-}));
-jest.mock("@/lib/database/athlete-bests-store", () => ({
-  ...jest.requireActual("@/lib/database/athlete-bests-store"),
-  getStoredAthleteBestsForNames: jest.fn(async () => ({})),
+jest.mock("@/lib/athlete-bests", () => ({
+  loadBests: (names: readonly string[]) => mockBests(names),
 }));
 jest.mock("@/lib/database/queries", () => ({
   fetchAthleteResults: (request: AthleteRequest) => mockFetch(request),
@@ -95,10 +89,8 @@ const resultsFor = (name: string, meet: string): AthleteLookup => ({
   prs: { snatch: 0, cj: 0, total: 0 },
 });
 
-const bestsFor = (names: readonly string[], total: number | null): AthleteBestsLookup => ({
-  answered: Object.fromEntries(names.map((name) => [name, { snatch_best: null, cj_best: null, total }])),
-  unanswered: [],
-});
+const bestsFor = (names: readonly string[], total: number | null): Record<string, AthleteBests> =>
+  Object.fromEntries(names.map((name) => [name, { snatch_best: null, cj_best: null, total }]));
 
 let tree: ReactTestRenderer;
 type PaneProps = Omit<React.ComponentProps<typeof AthletePane>, "lifterPick" | "onPickLifter">;
@@ -141,7 +133,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockAccess = "granted";
   mockFetch.mockImplementation(async (request) => resultsFor(request.name, `${request.name} Open`));
-  mockBestsLookup.mockImplementation(async (names) => bestsFor(names, 226));
+  mockBests.mockImplementation(async (names) => bestsFor(names, 226));
 });
 afterEach(() => act(() => tree.unmount()));
 
@@ -169,7 +161,7 @@ describe("AthletePane", () => {
     const jitter = jest.spyOn(Math, "random").mockReturnValue(0);
     const offline = new TypeError("Network request failed");
     mockFetch.mockRejectedValueOnce(offline);
-    mockBestsLookup.mockRejectedValueOnce(offline);
+    mockBests.mockRejectedValueOnce(offline);
     const athlete = { ...ABIGAIL, memberId: "9", name: "Offline Lifter" };
     await settle(() => {
       tree = create(element({ athlete }));
@@ -180,7 +172,7 @@ describe("AthletePane", () => {
     await settle(dropAndRestoreConnection);
     await settle(() => {});
     expect(text()).toContain("Offline Lifter Open");
-    expect(mockBestsLookup).toHaveBeenCalledTimes(2);
+    expect(mockBests).toHaveBeenCalledTimes(2);
     expect(text()).toContain("226kg");
     expect(text()).not.toContain(LAST_YEAR_BESTS_FAILED_TEXT);
     jitter.mockRestore();
@@ -189,7 +181,7 @@ describe("AthletePane", () => {
 
   it("shows dashes, and asks once, for a lifter with no bests", async () => {
     const jitter = jest.spyOn(Math, "random").mockReturnValue(0);
-    mockBestsLookup.mockImplementation(async (names) => bestsFor(names, null));
+    mockBests.mockImplementation(async (names) => bestsFor(names, null));
     await settle(() => {
       tree = create(element({ athlete: { ...ABIGAIL, memberId: "10", name: "New Lifter" } }));
     });
@@ -197,7 +189,7 @@ describe("AthletePane", () => {
     await settle(() => {});
     expect(text().match(/"—"/g)?.length).toBeGreaterThanOrEqual(3);
     expect(text()).not.toContain(LAST_YEAR_BESTS_FAILED_TEXT);
-    expect(mockBestsLookup).toHaveBeenCalledTimes(1);
+    expect(mockBests).toHaveBeenCalledTimes(1);
     jitter.mockRestore();
   });
 
@@ -252,7 +244,7 @@ describe("AthletePane", () => {
       tree = create(element());
     });
     expect(mockFetch).not.toHaveBeenCalled();
-    expect(mockBestsLookup).not.toHaveBeenCalled();
+    expect(mockBests).not.toHaveBeenCalled();
     expect(text()).toContain("220kg");
 
     await press("Unlock with Premium");

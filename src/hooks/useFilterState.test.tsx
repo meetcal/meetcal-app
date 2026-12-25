@@ -49,7 +49,7 @@ describe("useFilterState with route filters (#358)", () => {
       tree.update(<Screen gender="women" ageGroup="junior" />);
     });
     expect(latest.current!.filters).toEqual({ gender: "women", ageGroup: "junior" });
-    expect(latest.current!.tempFilters).toEqual({ gender: "women", ageGroup: "junior" });
+    expect(latest.current!.filterModalProps.filters).toEqual({ gender: "women", ageGroup: "junior" });
   });
 
   it("goes back to the link's filters when the same link arrives after an in-app change", () => {
@@ -58,7 +58,7 @@ describe("useFilterState with route filters (#358)", () => {
       tree = create(<Screen gender="women" ageGroup="junior" />);
     });
     act(() => {
-      latest.current!.applyFilters({ gender: "men", ageGroup: "youth" });
+      latest.current!.filterModalProps.onApplyFilters({ gender: "men", ageGroup: "youth" });
     });
     expect(latest.current!.filters).toEqual({ gender: "men", ageGroup: "youth" });
 
@@ -68,7 +68,7 @@ describe("useFilterState with route filters (#358)", () => {
     expect(latest.current!.filters).toEqual({ gender: "women", ageGroup: "junior" });
 
     act(() => {
-      latest.current!.applyFilters({ gender: "men", ageGroup: "youth" });
+      latest.current!.filterModalProps.onApplyFilters({ gender: "men", ageGroup: "youth" });
     });
     act(() => {
       urlListener!({ url: "meetcal:///comp-data/rankings?gender=women" });
@@ -98,11 +98,40 @@ describe("useFilterState with route filters (#358)", () => {
       tree = create(<Screen gender="women" ageGroup="junior" />);
     });
     act(() => {
-      latest.current!.applyFilters({ gender: "men", ageGroup: "youth" });
+      latest.current!.filterModalProps.onApplyFilters({ gender: "men", ageGroup: "youth" });
     });
     act(() => {
       tree.update(<Screen gender="women" ageGroup="junior" />);
     });
     expect(latest.current!.filters).toEqual({ gender: "men", ageGroup: "youth" });
+  });
+
+  it("gives the sheet the applied filters each time it opens, and closes it on apply", () => {
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(<Screen />);
+    });
+    act(() => latest.current!.openFilters());
+    expect(latest.current!.filterModalProps).toMatchObject({
+      visible: true,
+      filters: { gender: "men", ageGroup: "senior" },
+    });
+
+    act(() => latest.current!.filterModalProps.onApplyFilters({ ageGroup: "youth" }));
+    expect(latest.current!.filterModalProps).toMatchObject({
+      visible: false,
+      filters: { gender: "men", ageGroup: "youth" },
+    });
+
+    act(() => latest.current!.openFilters());
+    act(() => latest.current!.filterModalProps.onClose());
+    expect(latest.current!.filterModalProps).toMatchObject({
+      visible: false,
+      filters: { gender: "men", ageGroup: "youth" },
+    });
+
+    act(() => latest.current!.filterModalProps.onResetFilters());
+    expect(latest.current!.filters).toEqual({ gender: "men", ageGroup: "senior" });
+    act(() => tree.unmount());
   });
 });

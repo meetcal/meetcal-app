@@ -1,4 +1,4 @@
-import { checkOnboardingComplete } from "@/components/schedule/OnboardingView";
+import { checkOnboardingComplete } from "@/lib/onboarding";
 import { isMaestroE2E } from "@/lib/e2e";
 import { useCallback, useEffect, useState } from "react";
 

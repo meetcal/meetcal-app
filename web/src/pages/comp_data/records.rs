@@ -104,6 +104,14 @@ mod tests {
             .flatten()
             .map(|record| (record.lifts.snatch_by.is_some(), record.lifts.total_record))
             .collect();
-        assert_eq!(holders, [(true, Some(250.0)), (false, Some(260.0))]);
+        assert_eq!(
+            holders,
+            [
+                (true, Some(250.0)),
+                (false, Some(260.0)),
+                (false, Some(353.0)),
+                (false, Some(366.0))
+            ]
+        );
     }
 }

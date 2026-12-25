@@ -1,6 +1,6 @@
 import type { AthleteBests, LiftResult } from "@/data/types/athletes";
 import type { MeetName } from "@/data/types/meet";
-import { getAthleteBestsBatch, getCachedAthleteBestsBatch } from "@/lib/athlete-bests";
+import { loadBests, readStoredBests } from "@/lib/athlete-bests";
 import { devInfo } from "@/lib/logger";
 import { useEffect, useRef, useState } from "react";
 
@@ -51,7 +51,7 @@ export function useSessionAthleteBests(
   useEffect(() => {
     let cancelled = false;
 
-    async function loadBests() {
+    async function showBests() {
       if (!isSubscribed) {
         setAthleteBests({});
         return;
@@ -68,7 +68,7 @@ export function useSessionAthleteBests(
         bestsLoadStartedAtRef.current = performance.now();
         loggedBestsLoadRef.current = false;
 
-        const cachedBestsMap = await getCachedAthleteBestsBatch(athleteNames);
+        const cachedBestsMap = await readStoredBests(athleteNames);
         if (cancelled) return;
 
         setAthleteBests(cachedBestsMap);
@@ -84,7 +84,11 @@ export function useSessionAthleteBests(
           });
         }
 
-        const bestsMap = await getAthleteBestsBatch(athleteNames, meetId);
+        const bestsMap = await loadBests(athleteNames, {
+          onDownloaded: (downloaded) => {
+            if (!cancelled) setAthleteBests((shown) => ({ ...shown, ...downloaded }));
+          },
+        });
         if (cancelled) return;
         setAthleteBests(bestsMap);
 
@@ -104,7 +108,7 @@ export function useSessionAthleteBests(
       }
     }
 
-    void loadBests();
+    void showBests();
 
     return () => {
       cancelled = true;
