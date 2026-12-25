@@ -11,7 +11,7 @@ if [ ! -d /opt/env-runner ]; then
   exit 2
 fi
 
-bun add --global "@jdxcode/mise@$MISE_VERSION"
+BUN_INSTALL_BIN=/usr/local/bin bun add --global --trust "@jdxcode/mise@$MISE_VERSION"
 mise settings set yes true
 mise settings set trusted_config_paths "$PWD"
 mise settings set disable_tools "$SLOW_OR_UNREACHABLE_TOOLS"
