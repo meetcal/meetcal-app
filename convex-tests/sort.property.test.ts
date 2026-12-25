@@ -79,29 +79,28 @@ describe('sortByWeightClass (property)', () => {
     );
   });
 
-  it('puts numbers in numeric order, the + class right after its number, and non-numbers last', () => {
+  it('puts classes in numeric order, the open class right after its number however it is written, and other text last', () => {
     const junkArb = fc.oneof(fc.string(), hostileStringArb).filter((text) => !/\d/.test(text));
     fc.assert(
-      fc.property(fc.integer({ min: -500, max: 500 }), fc.integer({ min: -500, max: 500 }), junkArb, (n, m, junk) => {
+      fc.property(fc.integer({ min: 0, max: 500 }), fc.integer({ min: 0, max: 500 }), junkArb, (n, m, junk) => {
         fc.pre(n < m);
         expect(order(`${n}`, `${m}`)).toBe(-1);
         expect(order(`${n}`, `${n}+`)).toBe(-1);
         expect(order(`${n}+`, `${m}`)).toBe(-1);
         expect(order(`${n}kg`, `${n}`)).toBe(0);
+        expect(order(`+${n}kg`, `${n}+`)).toBe(0);
         expect(order(`${m}+`, junk)).toBe(-1);
       }),
     );
   });
 
-  it('example: published classes, a leading + reads as a sign', () => {
-    expect(sortClasses(['109+', 'Open', '+109', '87', '109', '87+', '61kg'])).toEqual(['61kg', '87', '87+', '+109', '109', '109+', 'Open']);
+  it('example: published classes, a leading + is the open class', () => {
+    expect(sortClasses(['109+', 'Open', '+109', '87', '109', '87+', '61kg'])).toEqual(['61kg', '87', '87+', '109', '109+', '+109', 'Open']);
   });
 
-  it('example (shrunk): only i32 values are numbers, as in the Rust API', () => {
-    expect(order('2147483647', 'Open')).toBe(-1);
-    expect(order('-2147483648', '0')).toBe(-1);
-    expect(order('2147483648', 'Open')).toBe(0);
-    expect(order('-2147483649', 'Open')).toBe(0);
+  it('example (shrunk): a signed number is no class', () => {
+    expect(order('0', '-1')).toBe(-1);
+    expect(order('-1', 'Open')).toBe(0);
   });
 });
 

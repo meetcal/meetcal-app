@@ -33,7 +33,11 @@ pub(crate) const SUBSCRIPTION_FUNCTIONS: &[&str] = &[
     "meets:packageForMeet",
 ];
 
-pub(crate) const SUBSCRIPTION_ACTIONS: &[&str] = &["results:leaderboard", "results:wsoElite"];
+pub(crate) const SUBSCRIPTION_ACTIONS: &[&str] = &[
+    "results:leaderboard",
+    "results:groupYears",
+    "results:wsoElite",
+];
 
 pub(super) const SEARCH_FUNCTION: &str = "results:search";
 pub(super) const SEARCH_DATE_ARGUMENTS: [&str; 2] = ["startDate", "endDate"];

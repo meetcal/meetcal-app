@@ -1,5 +1,6 @@
 import { scheduleRefresh } from '../views/shared';
 import { type MutationCtx } from '../_generated/server';
+import { meetOfResultTitle } from '../lib/meetReads';
 import { mapInBatches } from '../lib/concurrency';
 import { earliestSince } from '../lib/viewKeys';
 import { bumpVersion, type SourceTable } from '../lib/views';
@@ -33,11 +34,6 @@ const LINK_LOOKUP_BATCH = 250;
 
 async function linkedMeetHints(ctx: MutationCtx, hints: readonly WriteHint[]): Promise<WriteHint[]> {
   const titles = [...new Set(hints.filter((hint) => hint.kind === 'meet').map((hint) => hint.key))];
-  const links = await mapInBatches(titles, LINK_LOOKUP_BATCH, (title) =>
-    ctx.db
-      .query('meet_result_titles')
-      .withIndex('by_title', (q) => q.eq('title', title))
-      .first(),
-  );
-  return links.flatMap((link): WriteHint[] => (link ? [{ kind: 'meet', key: link.meet }] : []));
+  const meets = await mapInBatches(titles, LINK_LOOKUP_BATCH, (title) => meetOfResultTitle(ctx, title));
+  return meets.flatMap((meet): WriteHint[] => (meet === null ? [] : [{ kind: 'meet', key: meet }]));
 }

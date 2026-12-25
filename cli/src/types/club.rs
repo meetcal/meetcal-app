@@ -2,16 +2,16 @@ use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct ClubMeetStats {
-    pub(crate) total_athletes: u64,
-    pub(crate) gold_medals: u64,
-    pub(crate) silver_medals: u64,
-    pub(crate) bronze_medals: u64,
-    pub(crate) total_prs: u64,
-    pub(crate) perfect_6_for_6: u64,
+    pub(crate) total_athletes: usize,
+    pub(crate) gold_medals: usize,
+    pub(crate) silver_medals: usize,
+    pub(crate) bronze_medals: usize,
+    pub(crate) total_prs: usize,
+    pub(crate) perfect_6_for_6: usize,
     pub(crate) total_weight_lifted: f64,
-    pub(crate) snatch_make_rate: u64,
-    pub(crate) cj_make_rate: u64,
-    pub(crate) combined_make_rate: u64,
+    pub(crate) snatch_make_rate: usize,
+    pub(crate) cj_make_rate: usize,
+    pub(crate) combined_make_rate: usize,
     pub(crate) athlete_results: Vec<AthleteMeetResult>,
 }
 
