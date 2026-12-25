@@ -1,81 +1,26 @@
-#![cfg(test)]
-mod support {
-    pub(crate) mod failures;
-    pub(crate) mod server;
-}
+use std::process::Output;
 
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-
-use meetcal::utils::credentials::{self, Credentials};
+use crate::support::answers::{failed, pass, text, value};
+use crate::support::login::{FAR_FUTURE, saved_login};
+use crate::support::run::{meetcal, meetcal_in, scratch};
+use crate::support::server::{OK, Reply, reply, serve};
 use serde_json::json;
-use support::failures::FUNCTION_FAILED;
-use support::server::{OK, Reply, reply, serve};
-
-const FAR_FUTURE: i64 = 4_102_444_800_000;
-
-fn text(rows: serde_json::Value) -> Reply {
-    let body = json!({ "status": "success", "value": { "json": rows.to_string() } });
-    reply(OK, None, body.to_string())
-}
-
-fn failed(status: u16, error: &str) -> Reply {
-    let body = json!({
-        "status": "error",
-        "errorMessage": "Server Error",
-        "errorData": { "status": status, "error": error },
-    });
-    reply(FUNCTION_FAILED, None, body.to_string())
-}
 
 fn run(args: &[&str], replies: Vec<Reply>) -> Output {
     let (base_url, _requests) = serve(replies);
-    run_against(&base_url, args)
-}
-
-fn run_against(base_url: &str, args: &[&str]) -> Output {
-    run_in(&config_dir("logged-out"), base_url, args)
+    meetcal(&base_url, args)
 }
 
 fn run_logged_in(test: &str, args: &[&str], answers: Vec<Reply>) -> Output {
-    let pass = json!({
-        "status": "success",
-        "value": { "pass": "fixture-pass", "rotatesAt": FAR_FUTURE },
-    });
-    let replies = [reply(OK, None, pass.to_string())]
-        .into_iter()
-        .chain(answers)
-        .collect();
+    let replies = [pass("fixture-pass")].into_iter().chain(answers).collect();
     let (base_url, _requests) = serve(replies);
-    let config = config_dir(test);
-    let login = Credentials {
-        token: "fixture-token".to_owned(),
-        token_id: "fixture-token-id".to_owned(),
-        expires_at: FAR_FUTURE,
-        deployment: base_url.clone(),
-    };
-    credentials::save(&config.join("meetcal").join("credentials.json"), &login).unwrap();
-    let output = run_in(&config, &base_url, args);
-    std::fs::remove_dir_all(&config).unwrap();
-    output
-}
-
-fn config_dir(test: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "meetcal-failed-lookups-{test}-{}",
-        std::process::id()
-    ))
-}
-
-fn run_in(config: &Path, base_url: &str, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_meetcal"))
-        .args(args)
-        .env("MEETCAL_CONVEX_URL", base_url)
-        .env("XDG_CONFIG_HOME", config)
-        .env("XDG_CACHE_HOME", config)
-        .env("MEETCAL_NO_UPDATE_CHECK", "1")
+    let folder = scratch(&format!("failed-lookups-{test}"));
+    saved_login(&folder.join("meetcal"), &base_url, FAR_FUTURE);
+    let output = meetcal_in(&folder, &base_url, args)
         .output()
-        .expect("run meetcal")
+        .expect("run meetcal");
+    std::fs::remove_dir_all(&folder).unwrap();
+    output
 }
 
 fn stderr(output: &Output) -> String {
@@ -126,7 +71,7 @@ fn wso_suggestions_never_come_from_the_record_sheets_names() {
         failed(503, "try again in a minute"),
         text(json!(["Carolina"])),
     ]);
-    let output = run_against(&base_url, &["wso-wrapped", "Carolin"]);
+    let output = meetcal(&base_url, &["wso-wrapped", "Carolin"]);
     let stderr = stderr(&output);
     assert_eq!(output.status.code(), Some(1), "stderr: {stderr}");
     assert!(
@@ -153,17 +98,12 @@ fn meet_info_knows_an_unknown_meet_by_its_status() {
 
 fn no_results() -> Reply {
     let none = json!({ "snatch": null, "cj": null, "total": null });
-    let value = json!({
+    value(json!({
         "kind": "results",
         "lifter": { "id": "99999999", "name": "", "label": "99999999" },
         "json": "[]",
         "prs": { "set": { "snatch": [], "cj": [], "total": [] }, "current": none },
-    });
-    reply(
-        OK,
-        None,
-        json!({ "status": "success", "value": value }).to_string(),
-    )
+    }))
 }
 
 fn assert_fails_with(output: &Output, message: &str) {

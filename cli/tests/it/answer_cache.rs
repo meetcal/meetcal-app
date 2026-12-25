@@ -1,46 +1,16 @@
-#![cfg(test)]
+use std::path::Path;
 
-mod support {
-    pub(crate) mod bodies;
-    pub(crate) mod server;
-}
-
-use std::path::{Path, PathBuf};
-
+use crate::support::answers::pass_until;
+use crate::support::login::{FAR_FUTURE, saved_login};
+use crate::support::requests::request_bodies;
+use crate::support::run::scratch;
+use crate::support::server::{OK, reply, serve};
 use meetcal::commands::login::logout;
 use meetcal::utils::access::Access;
 use meetcal::utils::backend::{queries, query_from};
 use meetcal::utils::cache::Cache;
 use meetcal::utils::credentials::{self, Credentials};
 use serde_json::{Value, json};
-use support::bodies::request_bodies;
-use support::server::{OK, reply, serve};
-
-const FAR_FUTURE: i64 = 4_102_444_800_000;
-
-fn scratch(test: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "meetcal-answer-cache-{test}-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
-}
-
-fn saved_login(dir: &Path, deployment: &str) -> PathBuf {
-    let path = dir.join("config").join("credentials.json");
-    credentials::save(
-        &path,
-        &Credentials {
-            token: "jwt-1".to_string(),
-            token_id: "tid-1".to_string(),
-            expires_at: FAR_FUTURE,
-            deployment: deployment.to_string(),
-        },
-    )
-    .unwrap();
-    path
-}
 
 fn tagged(etag: &str, rows: &str) -> String {
     json!({"status": "success", "value": {"etag": etag, "json": rows}}).to_string()
@@ -52,11 +22,6 @@ fn unchanged(etag: &str) -> String {
 
 fn in_an_hour() -> i64 {
     chrono::Utc::now().timestamp_millis() + 3_600_000
-}
-
-fn pass_answer(pass: &str, rotates_at: i64) -> String {
-    json!({"status": "success", "value": {"pass": pass, "rotatesAt": rotates_at as f64}})
-        .to_string()
 }
 
 async fn schedule(base_url: &str, access: &Access) -> Value {
@@ -78,7 +43,7 @@ async fn records(base_url: &str, access: &Access) -> Value {
 
 #[tokio::test]
 async fn a_kept_answer_is_revalidated_instead_of_downloaded_again() {
-    let dir = scratch("revalidated");
+    let dir = scratch("answer-cache-revalidated");
     let (base_url, requests) = serve(vec![
         reply(OK, None, tagged("\"e1\"", r#"[{"session":1}]"#)),
         reply(OK, None, unchanged("\"e1\"")),
@@ -110,7 +75,7 @@ async fn a_kept_answer_is_revalidated_instead_of_downloaded_again() {
 
 #[tokio::test]
 async fn a_corrupt_kept_answer_is_downloaded_again() {
-    let dir = scratch("corrupt");
+    let dir = scratch("answer-cache-corrupt");
     let (base_url, requests) = serve(vec![
         reply(OK, None, tagged("\"e1\"", "[1]")),
         reply(OK, None, tagged("\"e1\"", "[1]")),
@@ -132,13 +97,13 @@ async fn a_corrupt_kept_answer_is_downloaded_again() {
 
 #[tokio::test]
 async fn the_pass_is_kept_until_it_rotates_with_the_premium_answers_read_with_it() {
-    let dir = scratch("pass");
+    let dir = scratch("answer-cache-pass");
     let (base_url, requests) = serve(vec![
-        reply(OK, None, pass_answer("p1", in_an_hour())),
+        pass_until("p1", in_an_hour()),
         reply(OK, None, tagged("\"e1\"", "[1]")),
         reply(OK, None, unchanged("\"e1\"")),
     ]);
-    let login = saved_login(&dir, &base_url);
+    let login = saved_login(&dir.join("config"), &base_url, FAR_FUTURE);
     let run = || Access::from_file(login.clone()).with_cache(Cache::at(dir.join("cache")));
 
     assert_eq!(records(&base_url, &run()).await, json!([1]));
@@ -157,14 +122,14 @@ async fn the_pass_is_kept_until_it_rotates_with_the_premium_answers_read_with_it
 
 #[tokio::test]
 async fn a_rotated_pass_drops_the_premium_answers_read_with_the_old_one() {
-    let dir = scratch("rotated");
+    let dir = scratch("answer-cache-rotated");
     let (base_url, requests) = serve(vec![
-        reply(OK, None, pass_answer("p1", 1_000)),
+        pass_until("p1", 1_000),
         reply(OK, None, tagged("\"e1\"", "[1]")),
-        reply(OK, None, pass_answer("p2", in_an_hour())),
+        pass_until("p2", in_an_hour()),
         reply(OK, None, tagged("\"e1\"", "[1]")),
     ]);
-    let login = saved_login(&dir, &base_url);
+    let login = saved_login(&dir.join("config"), &base_url, FAR_FUTURE);
     let run = || Access::from_file(login.clone()).with_cache(Cache::at(dir.join("cache")));
 
     records(&base_url, &run()).await;
@@ -186,13 +151,13 @@ fn hold_expires(cache: &Path) {
 
 #[tokio::test]
 async fn a_pass_whose_rotation_is_already_past_is_held_for_the_minimum() {
-    let dir = scratch("late-rotation");
+    let dir = scratch("answer-cache-late-rotation");
     let (base_url, requests) = serve(vec![
-        reply(OK, None, pass_answer("p1", 1_000)),
+        pass_until("p1", 1_000),
         reply(OK, None, tagged("\"e1\"", "[1]")),
         reply(OK, None, unchanged("\"e1\"")),
     ]);
-    let login = saved_login(&dir, &base_url);
+    let login = saved_login(&dir.join("config"), &base_url, FAR_FUTURE);
     let run = || Access::from_file(login.clone()).with_cache(Cache::at(dir.join("cache")));
 
     records(&base_url, &run()).await;
@@ -209,7 +174,7 @@ async fn a_pass_whose_rotation_is_already_past_is_held_for_the_minimum() {
 
 #[tokio::test]
 async fn a_premium_answer_read_without_a_pass_is_not_kept() {
-    let dir = scratch("passless");
+    let dir = scratch("answer-cache-passless");
     let (base_url, requests) = serve(vec![
         reply(OK, None, tagged("\"e1\"", "[1]")),
         reply(OK, None, tagged("\"e1\"", "[1]")),
@@ -226,13 +191,13 @@ async fn a_premium_answer_read_without_a_pass_is_not_kept() {
 
 #[tokio::test]
 async fn logging_out_drops_the_pass_and_the_premium_answers_but_not_the_public_ones() {
-    let dir = scratch("logout");
+    let dir = scratch("answer-cache-logout");
     let (base_url, _requests) = serve(vec![
-        reply(OK, None, pass_answer("p1", in_an_hour())),
+        pass_until("p1", in_an_hour()),
         reply(OK, None, tagged("\"e1\"", "[1]")),
         reply(OK, None, tagged("\"e2\"", "[2]")),
     ]);
-    let login = saved_login(&dir, &base_url);
+    let login = saved_login(&dir.join("config"), &base_url, FAR_FUTURE);
     let cache = Cache::at(dir.join("cache"));
     let access = Access::from_file(login.clone()).with_cache(cache.clone());
     records(&base_url, &access).await;

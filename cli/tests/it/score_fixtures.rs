@@ -1,5 +1,3 @@
-#![cfg(test)]
-
 use meetcal::types::lifting_results::LiftingResults;
 use meetcal::utils::stats::{Division, plausible, row_qpoints, row_sinclair};
 use serde_json::{Value, json};

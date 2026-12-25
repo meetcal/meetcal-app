@@ -1,8 +1,6 @@
-#![cfg(test)]
-
 #[test]
 fn the_readme_installs_the_version_this_crate_releases() {
-    let readme = include_str!("../README.md");
+    let readme = include_str!("../../README.md");
     let tag = format!("--tag cli-v{} meetcal", env!("CARGO_PKG_VERSION"));
     let install_lines: Vec<&str> = readme
         .lines()

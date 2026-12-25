@@ -1,22 +1,13 @@
-#![cfg(test)]
-mod support {
-    pub(crate) mod bodies;
-    pub(crate) mod headers;
-    pub(crate) mod server;
-}
-
-use std::path::PathBuf;
-
+use crate::support::login::{FAR_FUTURE, saved_login};
+use crate::support::requests::{authorizations, request_bodies, request_paths};
+use crate::support::run::scratch;
+use crate::support::server::{OK, reply, serve};
 use clap::Parser;
 use meetcal::commands::wrapped::{athlete_year, get_wrapped_from};
 use meetcal::parser::{Cli, Commands};
 use meetcal::types::wrapped::WrappedAnswer;
 use meetcal::utils::access::Access;
-use meetcal::utils::credentials::{self, Credentials};
 use serde_json::json;
-use support::bodies::request_bodies;
-use support::headers::{authorizations, request_paths};
-use support::server::{OK, reply, serve};
 
 #[test]
 fn parses_wrapped_with_default_year() {
@@ -49,28 +40,12 @@ fn rejects_wrapped_with_invalid_year() {
 
 const ATHLETE: &str = r#"{"status":"success","value":{"kind":"athlete","name":"Maddisen Mohnsen","stats":{"averageTotal":262.5,"bestCleanJerk":150.0,"bestSnatch":113.0,"bestTotal":263.0,"favoriteAttempt":1.0,"improvementFromFirst":1.0,"longestMakeStreak":8.0,"makePercentage":83.33333333333334,"topMeet":"2024 Carolinas WSO Championships","totalMeets":2.0,"totalWeightLifted":1275.0,"yearRank":"Rising Star"}}}"#;
 
-fn saved_login(base_url: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("meetcal-wrapped-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let path = dir.join("credentials.json");
-    credentials::save(
-        &path,
-        &Credentials {
-            token: "jwt-1".to_string(),
-            token_id: "tid-1".to_string(),
-            expires_at: 4_102_444_800_000,
-            deployment: base_url.to_string(),
-        },
-    )
-    .unwrap();
-    path
-}
-
 #[tokio::test]
 async fn wrapped_is_a_public_read_of_the_exact_name() {
     let (base_url, requests) = serve(vec![reply(OK, None, ATHLETE)]);
-    let login = saved_login(&base_url);
-    let access = Access::from_file(login.clone());
+    let dir = scratch("wrapped");
+    let login = saved_login(&dir, &base_url, FAR_FUTURE);
+    let access = Access::from_file(login);
 
     let answer = get_wrapped_from(&base_url, &access, "maddisen mohnsen", 2024)
         .await
@@ -91,7 +66,7 @@ async fn wrapped_is_a_public_read_of_the_exact_name() {
     );
     assert_eq!(authorizations(&requests), [None]);
     assert_eq!(request_paths(&requests), ["/api/query"]);
-    let _ = std::fs::remove_dir_all(login.parent().unwrap());
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]

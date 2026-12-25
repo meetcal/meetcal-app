@@ -1,30 +1,18 @@
-#![cfg(test)]
-
-mod support {
-    pub(crate) mod bodies;
-    pub(crate) mod failures;
-    pub(crate) mod headers;
-    pub(crate) mod outage;
-    pub(crate) mod retries;
-    pub(crate) mod server;
-}
-
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use crate::support::answers::{failed, pass, refreshed};
+use crate::support::login::FAR_FUTURE;
+use crate::support::outage::serve_around_an_outage;
+use crate::support::requests::{authorizations, request_bodies, request_paths};
+use crate::support::run::scratch;
+use crate::support::server::{OK, RATE_LIMITED, UNAVAILABLE, reply, serve};
 use clap::CommandFactory;
 use meetcal::commands::login::{login, logout};
 use meetcal::parser::Cli;
 use meetcal::utils::credentials::{self, Credentials};
 use serde_json::json;
-use support::bodies::request_bodies;
-use support::failures::FUNCTION_FAILED;
-use support::headers::{authorizations, request_paths};
-use support::outage::serve_around_an_outage;
-use support::retries::{RATE_LIMITED, UNAVAILABLE};
-use support::server::{OK, reply, serve};
 
-const FAR_FUTURE: i64 = 4_102_444_800_000;
 const DEVICE: &str = "meetcal CLI on test-host (Linux)";
 
 fn started(interval: u64) -> String {
@@ -43,19 +31,12 @@ fn approved(token: &str) -> String {
     )
 }
 
-const SUBSCRIBED: &str =
-    r#"{"status":"success","value":{"pass":"p1","rotatesAt":4102444800000.0}}"#;
-const NOT_SUBSCRIBED: &str = r#"{"status":"error","errorMessage":"Server Error","errorData":{"status":403,"error":"subscription required"}}"#;
 const REVOKED: &str = r#"{"status":"success","value":null}"#;
 
-fn refreshed(active: bool) -> String {
-    format!(r#"{{"status":"success","value":{{"active":{active}}}}}"#)
-}
-
-fn scratch(test: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("meetcal-login-{test}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir.join("meetcal").join("credentials.json")
+fn login_path(test: &str) -> PathBuf {
+    scratch(&format!("login-{test}"))
+        .join("meetcal")
+        .join("credentials.json")
 }
 
 fn saved(token: &str, deployment: &str) -> Credentials {
@@ -73,9 +54,9 @@ async fn login_shows_the_code_polls_and_saves_the_token() {
         reply(OK, None, started(1)),
         reply(OK, None, polled("pending")),
         reply(OK, None, approved("new")),
-        reply(OK, None, SUBSCRIBED),
+        pass("p1"),
     ]);
-    let path = scratch("approved");
+    let path = login_path("approved");
     let mut out = Vec::new();
 
     let login = login(&base_url, &path, DEVICE, false, &mut out)
@@ -147,7 +128,7 @@ async fn a_denied_or_expired_login_fails_and_saves_nothing() {
             reply(OK, None, started(1)),
             reply(OK, None, polled(status)),
         ]);
-        let path = scratch(status);
+        let path = login_path(status);
 
         let error = login(&base_url, &path, DEVICE, false, &mut Vec::new())
             .await
@@ -169,17 +150,8 @@ async fn a_refused_start_says_why_plainly() {
         ),
         (429, "slow down", "MeetCal is busy right now"),
     ] {
-        let (base_url, requests) = serve(vec![
-            reply(
-                FUNCTION_FAILED,
-                None,
-                format!(
-                    r#"{{"status":"error","errorMessage":"Server Error","errorData":{{"status":{status},"error":"{error}"}}}}"#
-                ),
-            ),
-            reply(OK, None, started(1)),
-        ]);
-        let path = scratch(&format!("refused-{status}"));
+        let (base_url, requests) = serve(vec![failed(status, error), reply(OK, None, started(1))]);
+        let path = login_path(&format!("refused-{status}"));
 
         let error = login(&base_url, &path, DEVICE, false, &mut Vec::new())
             .await
@@ -201,7 +173,7 @@ async fn a_start_that_is_throttled_is_not_sent_again() {
 
     let error = login(
         &base_url,
-        &scratch("throttled"),
+        &login_path("throttled"),
         DEVICE,
         false,
         &mut Vec::new(),
@@ -223,7 +195,7 @@ async fn an_approval_whose_answer_was_lost_says_so() {
         reply(OK, None, polled("collected")),
         reply(OK, None, polled("expired")),
     ]);
-    let path = scratch("collected");
+    let path = login_path("collected");
 
     let error = login(&base_url, &path, DEVICE, false, &mut Vec::new())
         .await
@@ -238,7 +210,7 @@ async fn an_approval_whose_answer_was_lost_says_so() {
 }
 
 async fn assert_logs_in(base_url: &str, test: &str) {
-    let path = scratch(test);
+    let path = login_path(test);
     login(base_url, &path, DEVICE, false, &mut Vec::new())
         .await
         .unwrap();
@@ -255,7 +227,7 @@ async fn a_poll_that_fails_is_not_resent_but_polled_again_later() {
         reply(OK, None, started(1)),
         reply(UNAVAILABLE, None, ""),
         reply(OK, None, approved("new")),
-        reply(OK, None, SUBSCRIBED),
+        pass("p1"),
     ]);
 
     assert_logs_in(&base_url, "poll-failed").await;
@@ -271,10 +243,7 @@ async fn polls_refused_during_a_short_outage_do_not_end_the_login() {
             reply(OK, None, polled("pending")),
         ],
         Duration::from_millis(2500),
-        vec![
-            reply(OK, None, approved("new")),
-            reply(OK, None, SUBSCRIBED),
-        ],
+        vec![reply(OK, None, approved("new")), pass("p1")],
     );
 
     assert_logs_in(&base_url, "outage").await;
@@ -289,7 +258,7 @@ async fn a_login_whose_polls_are_all_refused_ends_after_five() {
         Duration::from_secs(60),
         Vec::new(),
     );
-    let path = scratch("offline-polls");
+    let path = login_path("offline-polls");
     let began = Instant::now();
 
     let error = login(&base_url, &path, DEVICE, false, &mut Vec::new())
@@ -310,10 +279,10 @@ async fn logging_in_again_replaces_and_ends_the_old_login() {
         reply(OK, None, started(1)),
         reply(OK, None, approved("new")),
         reply(OK, None, REVOKED),
-        reply(FUNCTION_FAILED, None, NOT_SUBSCRIBED),
-        reply(OK, None, refreshed(false)),
+        failed(403, "subscription required"),
+        refreshed(false),
     ]);
-    let path = scratch("again");
+    let path = login_path("again");
     credentials::save(&path, &saved("old", &base_url)).unwrap();
     let mut out = Vec::new();
 
@@ -364,11 +333,11 @@ async fn a_subscription_convex_has_not_heard_of_is_refreshed_after_login() {
     let (base_url, requests) = serve(vec![
         reply(OK, None, started(1)),
         reply(OK, None, approved("new")),
-        reply(FUNCTION_FAILED, None, NOT_SUBSCRIBED),
-        reply(OK, None, refreshed(true)),
-        reply(OK, None, SUBSCRIBED),
+        failed(403, "subscription required"),
+        refreshed(true),
+        pass("p1"),
     ]);
-    let path = scratch("refreshed");
+    let path = login_path("refreshed");
     let mut out = Vec::new();
 
     login(&base_url, &path, DEVICE, false, &mut out)
@@ -404,7 +373,7 @@ async fn a_subscription_convex_has_not_heard_of_is_refreshed_after_login() {
 #[tokio::test]
 async fn logout_ends_the_token_and_deletes_the_login() {
     let (base_url, requests) = serve(vec![reply(OK, None, REVOKED)]);
-    let path = scratch("logout");
+    let path = login_path("logout");
     credentials::save(&path, &saved("jwt", &base_url)).unwrap();
     let mut out = Vec::new();
 
@@ -422,7 +391,7 @@ async fn logout_ends_the_token_and_deletes_the_login() {
 
 #[tokio::test]
 async fn logout_deletes_the_login_when_meetcal_cannot_be_reached() {
-    let path = scratch("offline");
+    let path = login_path("offline");
     credentials::save(&path, &saved("jwt", "http://127.0.0.1:1")).unwrap();
     let mut out = Vec::new();
 

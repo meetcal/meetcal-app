@@ -1,57 +1,13 @@
-#![cfg(test)]
-
-mod support {
-    pub(crate) mod bodies;
-    pub(crate) mod failures;
-    pub(crate) mod headers;
-    pub(crate) mod server;
-}
-
-use std::path::PathBuf;
-
+use crate::support::answers::{failed, pass, refreshed};
+use crate::support::login::{FAR_FUTURE, saved_login};
+use crate::support::requests::{authorizations, request_bodies, request_paths};
+use crate::support::run::scratch;
+use crate::support::server::{OK, reply, serve};
 use meetcal::utils::access::{Access, LOGIN_NEEDED};
 use meetcal::utils::backend::{PassRefused, functions, premium_action_from, queries, query_from};
-use meetcal::utils::credentials::{self, Credentials};
 use serde_json::{Value, json};
-use support::bodies::request_bodies;
-use support::failures::FUNCTION_FAILED;
-use support::headers::{authorizations, request_paths};
-use support::server::{OK, reply, serve};
 
 const ROWS: &str = r#"{"status":"success","value":[{"meet":"Test Meet"}]}"#;
-
-fn pass_answer(pass: &str) -> String {
-    format!(r#"{{"status":"success","value":{{"pass":"{pass}","rotatesAt":4102444800000.0}}}}"#)
-}
-
-fn refreshed(active: bool) -> String {
-    format!(r#"{{"status":"success","value":{{"active":{active}}}}}"#)
-}
-
-fn refused(status: u16, error: &str) -> String {
-    format!(
-        r#"{{"status":"error","errorMessage":"Server Error","errorData":{{"status":{status},"error":"{error}"}}}}"#
-    )
-}
-
-fn saved_login(test: &str, deployment: &str, expires_at: i64) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("meetcal-premium-{test}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let path = dir.join("credentials.json");
-    credentials::save(
-        &path,
-        &Credentials {
-            token: "jwt-1".to_string(),
-            token_id: "tid-1".to_string(),
-            expires_at,
-            deployment: deployment.to_string(),
-        },
-    )
-    .unwrap();
-    path
-}
-
-const FAR_FUTURE: i64 = 4_102_444_800_000;
 
 async fn read_club(base_url: &str, access: &Access) -> anyhow::Result<Value> {
     query_from(
@@ -66,12 +22,16 @@ async fn read_club(base_url: &str, access: &Access) -> anyhow::Result<Value> {
 #[tokio::test]
 async fn a_logged_in_read_fetches_the_pass_once_and_carries_it() {
     let (base_url, requests) = serve(vec![
-        reply(OK, None, pass_answer("p1")),
+        pass("p1"),
         reply(OK, None, ROWS),
         reply(OK, None, ROWS),
         reply(OK, None, r#"{"status":"success","value":{"json":"[]"}}"#),
     ]);
-    let access = Access::from_file(saved_login("once", &base_url, FAR_FUTURE));
+    let access = Access::from_file(saved_login(
+        &scratch(&format!("premium-{}", "once")),
+        &base_url,
+        FAR_FUTURE,
+    ));
 
     read_club(&base_url, &access).await.unwrap();
     read_club(&base_url, &access).await.unwrap();
@@ -106,12 +66,16 @@ async fn a_logged_in_read_fetches_the_pass_once_and_carries_it() {
 #[tokio::test]
 async fn a_refused_pass_is_renewed_and_the_read_tried_once_more() {
     let (base_url, requests) = serve(vec![
-        reply(OK, None, pass_answer("old")),
-        reply(FUNCTION_FAILED, None, refused(403, "access pass expired")),
-        reply(OK, None, pass_answer("new")),
+        pass("old"),
+        failed(403, "access pass expired"),
+        pass("new"),
         reply(OK, None, ROWS),
     ]);
-    let access = Access::from_file(saved_login("renew", &base_url, FAR_FUTURE));
+    let access = Access::from_file(saved_login(
+        &scratch(&format!("premium-{}", "renew")),
+        &base_url,
+        FAR_FUTURE,
+    ));
 
     let rows = read_club(&base_url, &access).await.unwrap();
 
@@ -129,12 +93,16 @@ async fn a_refused_pass_is_renewed_and_the_read_tried_once_more() {
 #[tokio::test]
 async fn a_pass_refused_twice_fails_with_advice() {
     let (base_url, requests) = serve(vec![
-        reply(OK, None, pass_answer("p1")),
-        reply(FUNCTION_FAILED, None, refused(403, "access pass expired")),
-        reply(OK, None, pass_answer("p2")),
-        reply(FUNCTION_FAILED, None, refused(403, "access pass expired")),
+        pass("p1"),
+        failed(403, "access pass expired"),
+        pass("p2"),
+        failed(403, "access pass expired"),
     ]);
-    let access = Access::from_file(saved_login("twice", &base_url, FAR_FUTURE));
+    let access = Access::from_file(saved_login(
+        &scratch(&format!("premium-{}", "twice")),
+        &base_url,
+        FAR_FUTURE,
+    ));
 
     let error = read_club(&base_url, &access).await.unwrap_err();
 
@@ -159,11 +127,7 @@ async fn without_a_login_a_read_goes_without_a_pass() {
 
 #[tokio::test]
 async fn a_refused_read_without_a_login_says_to_log_in() {
-    let (base_url, requests) = serve(vec![reply(
-        FUNCTION_FAILED,
-        None,
-        refused(401, "access pass required"),
-    )]);
+    let (base_url, requests) = serve(vec![failed(401, "access pass required")]);
 
     let error = read_club(&base_url, &Access::anonymous())
         .await
@@ -177,11 +141,15 @@ async fn a_refused_read_without_a_login_says_to_log_in() {
 #[tokio::test]
 async fn a_refused_read_without_a_subscription_says_so() {
     let (base_url, requests) = serve(vec![
-        reply(FUNCTION_FAILED, None, refused(403, "subscription required")),
-        reply(OK, None, refreshed(false)),
-        reply(FUNCTION_FAILED, None, refused(401, "access pass required")),
+        failed(403, "subscription required"),
+        refreshed(false),
+        failed(401, "access pass required"),
     ]);
-    let access = Access::from_file(saved_login("unsubscribed", &base_url, FAR_FUTURE));
+    let access = Access::from_file(saved_login(
+        &scratch(&format!("premium-{}", "unsubscribed")),
+        &base_url,
+        FAR_FUTURE,
+    ));
 
     let error = read_club(&base_url, &access).await.unwrap_err();
 
@@ -202,12 +170,16 @@ async fn a_refused_read_without_a_subscription_says_so() {
 #[tokio::test]
 async fn a_subscription_convex_has_not_heard_of_is_refreshed_and_gets_the_pass() {
     let (base_url, requests) = serve(vec![
-        reply(FUNCTION_FAILED, None, refused(403, "subscription required")),
-        reply(OK, None, refreshed(true)),
-        reply(OK, None, pass_answer("p1")),
+        failed(403, "subscription required"),
+        refreshed(true),
+        pass("p1"),
         reply(OK, None, ROWS),
     ]);
-    let access = Access::from_file(saved_login("refreshed", &base_url, FAR_FUTURE));
+    let access = Access::from_file(saved_login(
+        &scratch(&format!("premium-{}", "refreshed")),
+        &base_url,
+        FAR_FUTURE,
+    ));
 
     read_club(&base_url, &access).await.unwrap();
 
@@ -242,11 +214,15 @@ async fn a_subscription_convex_has_not_heard_of_is_refreshed_and_gets_the_pass()
 #[tokio::test]
 async fn a_failed_refresh_leaves_the_read_without_a_pass() {
     let (base_url, requests) = serve(vec![
-        reply(FUNCTION_FAILED, None, refused(403, "subscription required")),
-        reply(FUNCTION_FAILED, None, refused(429, "try again in a minute")),
+        failed(403, "subscription required"),
+        failed(429, "try again in a minute"),
         reply(OK, None, ROWS),
     ]);
-    let access = Access::from_file(saved_login("refresh-failed", &base_url, FAR_FUTURE));
+    let access = Access::from_file(saved_login(
+        &scratch(&format!("premium-{}", "refresh-failed")),
+        &base_url,
+        FAR_FUTURE,
+    ));
 
     read_club(&base_url, &access).await.unwrap();
 
@@ -267,7 +243,11 @@ async fn an_expired_or_foreign_login_is_not_sent() {
     ] {
         let (base_url, requests) = serve(vec![reply(OK, None, ROWS)]);
         let deployment = deployment.unwrap_or(&base_url);
-        let access = Access::from_file(saved_login(test, deployment, expires_at));
+        let access = Access::from_file(saved_login(
+            &scratch(&format!("premium-{}", test)),
+            deployment,
+            expires_at,
+        ));
 
         read_club(&base_url, &access).await.unwrap();
 
@@ -282,10 +262,14 @@ async fn an_expired_or_foreign_login_is_not_sent() {
 async fn only_a_dated_search_fetches_the_pass() {
     let (base_url, requests) = serve(vec![
         reply(OK, None, r#"{"status":"success","value":{"results":[]}}"#),
-        reply(OK, None, pass_answer("p1")),
+        pass("p1"),
         reply(OK, None, r#"{"status":"success","value":{"results":[]}}"#),
     ]);
-    let access = Access::from_file(saved_login("search", &base_url, FAR_FUTURE));
+    let access = Access::from_file(saved_login(
+        &scratch(&format!("premium-{}", "search")),
+        &base_url,
+        FAR_FUTURE,
+    ));
 
     let _: Value = query_from(
         &base_url,
@@ -313,16 +297,20 @@ async fn only_a_dated_search_fetches_the_pass() {
 #[tokio::test]
 async fn a_premium_action_carries_the_pass_and_renews_it_like_a_query() {
     let (base_url, requests) = serve(vec![
-        reply(OK, None, pass_answer("old")),
-        reply(FUNCTION_FAILED, None, refused(403, "access pass expired")),
-        reply(OK, None, pass_answer("new")),
+        pass("old"),
+        failed(403, "access pass expired"),
+        pass("new"),
         reply(
             OK,
             None,
             r#"{"status":"success","value":{"rows":[],"federations":["USAW"]}}"#,
         ),
     ]);
-    let access = Access::from_file(saved_login("action", &base_url, FAR_FUTURE));
+    let access = Access::from_file(saved_login(
+        &scratch(&format!("premium-{}", "action")),
+        &base_url,
+        FAR_FUTURE,
+    ));
     let args = json!({"from": "2025-01-01", "to": "2025-12-31", "by": "total", "limit": 25});
 
     let answer: Value = premium_action_from(&base_url, &access, functions::LEADERBOARD, &args)
@@ -345,11 +333,7 @@ async fn a_premium_action_carries_the_pass_and_renews_it_like_a_query() {
 
 #[tokio::test]
 async fn a_refused_premium_action_without_a_login_says_to_log_in() {
-    let (base_url, requests) = serve(vec![reply(
-        FUNCTION_FAILED,
-        None,
-        refused(401, "access pass required"),
-    )]);
+    let (base_url, requests) = serve(vec![failed(401, "access pass required")]);
 
     let error = premium_action_from::<Value, _>(
         &base_url,
@@ -370,7 +354,7 @@ const PORT_NO_TEST_CAN_BE_GIVEN: &str = "http://127.0.0.1:1";
 #[tokio::test]
 async fn a_dead_link_fails_the_pass_and_the_read_together() {
     let access = Access::from_file(saved_login(
-        "dead-link",
+        &scratch("premium-dead-link"),
         PORT_NO_TEST_CAN_BE_GIVEN,
         FAR_FUTURE,
     ));

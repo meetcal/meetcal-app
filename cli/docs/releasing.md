@@ -36,7 +36,7 @@ on every pull request against the pull request's base commit. The rule itself is
 
 In `cli/`, run `mise run bump-version -- X.Y.Z`. `cli/Cargo.toml` holds the version; the task writes it there and
 into every copy: `Cargo.lock`, `README.md`'s `cargo install … --tag cli-vX.Y.Z` line, the website's `CARGO_INSTALL` in
-`web/src/pages/home.rs`, and the home page shell in `web/shells/`. Tests fail when a copy differs (`tests/release_version.rs`
+`web/src/pages/home.rs`, and the home page shell in `web/shells/`. Tests fail when a copy differs (`tests/it/release_version.rs`
 for the README, `web/src/pages/home.rs` for the website's line, `web/tests/shells.rs` for the shell). Then rename
 `CHANGELOG.md`'s `## Unreleased` heading to `## X.Y.Z` (its entries are already there: see [The changelog](#the-changelog))
 and run the checks:

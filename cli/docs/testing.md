@@ -17,16 +17,21 @@ every change to `cli/` or `convex/`.
   comparisons and percentage changes), weight-class sorting, meet-name matching, the retry policy,
   and the Convex transport (`src/utils/backend.rs`: both answer forms, function errors, whole-number
   floats).
-- **Integration tests** in `tests/`: `tests/help_options.rs` parses every example in every command's
+- **Integration tests** in `tests/it/`, one crate: `tests/it/help_options.rs` parses every example in every command's
   help, so no command needs a parse test of its own, and pins `--version` to the crate;
-  `tests/arguments.rs` lists the arguments a command must refuse. `tests/api_retry.rs`
+  `tests/it/arguments.rs` lists the arguments a command must refuse. `tests/it/api_retry.rs`
   runs the real HTTP client against a local server that serves scripted Convex answers, to check
-  retries, the request body, the User-Agent, and error messages. `tests/premium_pass.rs` (the
+  retries, the request body, the User-Agent, and error messages. `tests/it/premium_pass.rs` (the
   access pass on premium reads: fetched once with the saved login, renewed once when refused, the
-  messages without a login or a subscription) and `tests/login.rs` (`login` and `logout` against a
-  scripted device login, with a server that stops listening for a while) and `tests/wrapped.rs` (`results:wrapped` is read with neither a pass
-  nor the login, and its float numbers parse) use the same server, in `tests/support/`. They save logins in temporary
-  directories and pass `Access` explicitly, so no test reads your own login.
+  messages without a login or a subscription) and `tests/it/login.rs` (`login` and `logout` against a
+  scripted device login, with a server that stops listening for a while) and `tests/it/wrapped.rs` (`results:wrapped` is read with neither a pass
+  nor the login, and its float numbers parse) use the same server. What they share is in
+  `tests/it/support/`: the scripted server, answers as Convex sends them, saved logins in temporary
+  folders, and `meetcal(base_url, args)`, which runs the binary with a config and a cache folder of
+  its own, so no test reads your own login or cache. `tests/upgrade.rs` is the only other crate: it
+  copies an executable and runs it, which fails when another test in the process starts a program
+  during the copy. `Cargo.toml` sets `autotests = false` and declares both; `tests/it/targets.rs`
+  fails for a crate it does not declare.
 
 No test calls a real deployment. Put report logic in pure functions that take rows, so a test can
 feed fixture rows instead of a network.

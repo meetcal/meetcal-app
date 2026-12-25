@@ -94,8 +94,11 @@ fn run(exe: &Path, base_url: &str, args: &[&str]) -> Output {
     let no_copy_open_for_writing = COPYING_EXCLUDES_SPAWNING
         .read()
         .unwrap_or_else(PoisonError::into_inner);
+    let home = std::env::temp_dir().join(format!("meetcal-upgrade-home-{}", std::process::id()));
     let child = Command::new(exe)
         .args(args)
+        .env("XDG_CONFIG_HOME", &home)
+        .env("XDG_CACHE_HOME", &home)
         .env("MEETCAL_RELEASES_URL", format!("{base_url}/releases"))
         .env("MEETCAL_NO_UPDATE_CHECK", "1")
         .stdin(Stdio::null())

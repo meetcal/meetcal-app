@@ -268,7 +268,7 @@ edition shows the meet's own dates when they fall in its year, else its results'
 3. Any new Convex query in `queries` (`src/utils/backend.rs`), with the answer type beside the
    command or in `src/types/`.
 4. Output through `output::emit(Report::…)`, never `println!`, so `--format` works.
-5. Tests: at least one help example (`tests/help_options.rs` parses every one and fails for a
-   command without any), a line in `tests/arguments.rs` when the command refuses something, and the
+5. Tests: at least one help example (`tests/it/help_options.rs` parses every one and fails for a
+   command without any), a line in `tests/it/arguments.rs` when the command refuses something, and the
    command's pure logic (filtering, report shape) in the module's unit tests.
 6. The command's section in `README.md`, and a `CHANGELOG.md` entry.

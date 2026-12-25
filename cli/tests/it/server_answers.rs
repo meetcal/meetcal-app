@@ -1,40 +1,8 @@
-#![cfg(test)]
-mod support {
-    pub(crate) mod bodies;
-    pub(crate) mod server;
-}
-
-use std::process::{Command, Output};
-
+use crate::support::answers::{text, value};
+use crate::support::requests::request_bodies;
+use crate::support::run::{meetcal, meetcal_in, scratch};
+use crate::support::server::serve;
 use serde_json::{Value, json};
-use support::bodies::request_bodies;
-use support::server::{OK, Reply, reply, serve};
-
-fn text(rows: Value) -> Reply {
-    let body = json!({ "status": "success", "value": { "json": rows.to_string() } });
-    reply(OK, None, body.to_string())
-}
-
-fn value(answer: Value) -> Reply {
-    reply(
-        OK,
-        None,
-        json!({ "status": "success", "value": answer }).to_string(),
-    )
-}
-
-fn run(base_url: &str, args: &[&str]) -> Output {
-    let scratch =
-        std::env::temp_dir().join(format!("meetcal-server-answers-{}", std::process::id()));
-    Command::new(env!("CARGO_BIN_EXE_meetcal"))
-        .args(args)
-        .env("MEETCAL_CONVEX_URL", base_url)
-        .env("XDG_CONFIG_HOME", &scratch)
-        .env("XDG_CACHE_HOME", &scratch)
-        .env("MEETCAL_NO_UPDATE_CHECK", "1")
-        .output()
-        .expect("run meetcal")
-}
 
 fn record(federation: &str, gender: &str, age: &str, class: &str) -> Value {
     json!({
@@ -69,7 +37,7 @@ fn regional_records_opt_into_provinces_without_adding_them_to_registrations() {
             "json",
         ],
     ] {
-        let output = run(&base_url, args);
+        let output = meetcal(&base_url, args);
         assert!(output.status.success(), "{output:?}");
         let printed = String::from_utf8(output.stdout).unwrap();
         if args[0] == "wso-records" {
@@ -108,7 +76,7 @@ fn records_asks_the_server_for_one_table() {
         record("USAW", "Women", "Senior", "48"),
     ]))]);
 
-    let output = run(
+    let output = meetcal(
         &base_url,
         &[
             "records",
@@ -149,7 +117,7 @@ fn records_matching_nothing_name_the_values_from_the_categories() {
         ])),
     ]);
 
-    let output = run(
+    let output = meetcal(
         &base_url,
         &[
             "records",
@@ -187,7 +155,7 @@ fn qualifying_totals_matching_nothing_name_the_values_from_the_categories() {
         ])),
     ]);
 
-    let output = run(
+    let output = meetcal(
         &base_url,
         &[
             "qualifying-totals",
@@ -225,8 +193,8 @@ fn attendance_asks_the_server_for_the_matching_names() {
         value(json!({"meets": ["A", "B"], "count": 120})),
     ]);
 
-    let none = run(&base_url, &["attendance", "ohio", "", "wso", "-x", "open"]);
-    let many = run(&base_url, &["attendance", "national"]);
+    let none = meetcal(&base_url, &["attendance", "ohio", "", "wso", "-x", "open"]);
+    let many = meetcal(&base_url, &["attendance", "national"]);
 
     assert!(
         String::from_utf8_lossy(&none.stderr)
@@ -258,15 +226,10 @@ fn a_start_list_read_again_is_revalidated_with_its_tag() {
         value(json!({ "etag": "\"e1\"", "json": rows.to_string() })),
         value(json!({ "etag": "\"e1\"" })),
     ]);
-    let cache = std::env::temp_dir().join(format!("meetcal-start-list-tag-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&cache);
+    let folder = scratch("start-list-tag");
     let run_cached = || {
-        Command::new(env!("CARGO_BIN_EXE_meetcal"))
-            .args(["meet", "Test Meet", "--no-bests", "--format", "csv"])
-            .env("MEETCAL_CONVEX_URL", &base_url)
-            .env("XDG_CONFIG_HOME", &cache)
-            .env("XDG_CACHE_HOME", &cache)
-            .env("MEETCAL_NO_UPDATE_CHECK", "1")
+        let args = ["meet", "Test Meet", "--no-bests", "--format", "csv"];
+        meetcal_in(&folder, &base_url, &args)
             .output()
             .expect("run meetcal")
     };
@@ -285,5 +248,5 @@ fn a_start_list_read_again_is_revalidated_with_its_tag() {
         bodies[1]["args"],
         json!({"meet": "Test Meet", "ifNoneMatch": "\"e1\""})
     );
-    std::fs::remove_dir_all(cache).unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
 }

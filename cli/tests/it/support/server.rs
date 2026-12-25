@@ -6,6 +6,9 @@ use std::time::Duration;
 
 pub(crate) const OK: &str = "200 OK";
 pub(crate) const NOT_FOUND: &str = "404 Not Found";
+pub(crate) const RATE_LIMITED: &str = "429 Too Many Requests";
+pub(crate) const UNAVAILABLE: &str = "503 Service Unavailable";
+pub(crate) const FUNCTION_FAILED: &str = "560 Function Failed";
 pub(crate) const DROPPED: &str = "dropped";
 
 pub(crate) struct Reply {
@@ -14,6 +17,22 @@ pub(crate) struct Reply {
     pub(crate) encoding: Option<&'static str>,
     pub(crate) body: Vec<u8>,
     pub(crate) cut_after: Option<usize>,
+}
+
+impl Reply {
+    pub(crate) fn gzipped(mut self) -> Self {
+        use flate2::{Compression, write::GzEncoder};
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&self.body).unwrap();
+        self.body = encoder.finish().unwrap();
+        self.encoding = Some("gzip");
+        self
+    }
+
+    pub(crate) fn cut_after(mut self, bytes: usize) -> Self {
+        self.cut_after = Some(bytes);
+        self
+    }
 }
 
 pub(crate) fn reply(
