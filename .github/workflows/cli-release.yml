@@ -9,8 +9,8 @@ permissions:
   contents: write
 
 jobs:
-  verify:
-    name: Test and audit
+  tag:
+    name: Check the tag
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -46,13 +46,19 @@ jobs:
         working-directory: .
         run: bun scripts/check-cli-changelog.ts release "${GITHUB_REF_NAME}"
 
+  verify:
+    name: Test and audit
+    needs: tag
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@v4
+
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.99.1"
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: cli
 
       - uses: taiki-e/install-action@v2
         with:
@@ -66,7 +72,7 @@ jobs:
 
   build:
     name: build-${{ matrix.artifact }}
-    needs: verify
+    needs: tag
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -95,11 +101,6 @@ jobs:
         with:
           toolchain: "1.99.1"
           targets: ${{ matrix.target }}
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: cli
-          key: ${{ matrix.target }}
 
       - if: matrix.glibc
         uses: mlugg/setup-zig@v2
@@ -185,7 +186,7 @@ jobs:
           path: cli/dist/${{ matrix.artifact }}.tar.gz
 
   release:
-    needs: build
+    needs: [verify, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
