@@ -1,4 +1,5 @@
 import { fetchPdf, fetchText } from '../../convex/scrapers/lib/http';
+import { runScraper } from '../../convex/scrapers/lib/sourceError';
 import { WSO_SOURCES } from '../../convex/scrapers/wsoRecords';
 
 jest.mock('../../convex/scrapers/lib/http', () => ({ ...jest.requireActual('../../convex/scrapers/lib/http'), fetchText: jest.fn(), fetchPdf: jest.fn() }));
@@ -33,8 +34,8 @@ it.each([
 ])('%s reads its records page and every PDF the page links', async (wso, page, pdfs) => {
   jest.mocked(fetchText).mockReset().mockResolvedValue('<html></html>');
   jest.mocked(fetchPdf).mockReset().mockResolvedValue(new Uint8Array());
-  const records = await WSO_SOURCES.find((source) => source.wso === wso)?.scrape();
-  expect(records).toEqual((pdfs.length ? pdfs : [page]).map(() => expect.objectContaining({ wso })));
+  const source = WSO_SOURCES.find((listed) => listed.wso === wso);
+  expect(await (source && runScraper(source.scrape))).toEqual((pdfs.length ? pdfs : [page]).map(() => expect.objectContaining({ wso })));
   expect(jest.mocked(fetchText).mock.calls.map(([url]) => url)).toEqual([page]);
   expect(jest.mocked(fetchPdf).mock.calls.map(([url]) => url)).toEqual(pdfs);
 });

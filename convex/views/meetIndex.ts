@@ -1,7 +1,9 @@
+import * as Effect from 'effect/Effect';
 import { isStringList, parsedAs } from '../lib/json';
 import { v } from 'convex/values';
 import { internalMutation, internalQuery, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
+import { attempting, computing, type AttemptFailed } from '../lib/effects';
 import { meetPageBudget, nextMeetRow } from '../lib/meetData';
 import { compareBytes } from '../lib/sort';
 import { MEET_INDEX_VIEW, meetViewsPrefix } from '../lib/viewKeys';
@@ -36,22 +38,25 @@ export const meetRowNamesPage = internalQuery({
   },
 });
 
-export async function discoverMeets(ctx: ActionCtx): Promise<string[]> {
+type MeetRowNames = { names: string[]; cursor: string | null };
+type DistinctMeets = { meets: string[]; after: string | null };
+
+export const discoverMeets = Effect.fnUntraced(function* (ctx: ActionCtx): Effect.fn.Return<string[], AttemptFailed> {
   const names = new Set<string>();
   let cursor: string | null = null;
   do {
-    const page: { names: string[]; cursor: string | null } = await ctx.runQuery(internal.views.meetRowNamesPage, { cursor });
+    const page: MeetRowNames = yield* attempting((): Promise<MeetRowNames> => ctx.runQuery(internal.views.meetRowNamesPage, { cursor }));
     for (const name of page.names) names.add(name);
     cursor = page.cursor;
   } while (cursor !== null);
   let after: string | null = null;
   do {
-    const page: { meets: string[]; after: string | null } = await ctx.runQuery(internal.views.distinctMeetsPage, { table: 'athletes', after });
+    const page: DistinctMeets = yield* attempting((): Promise<DistinctMeets> => ctx.runQuery(internal.views.distinctMeetsPage, { table: 'athletes', after }));
     for (const meet of page.meets) names.add(meet);
     after = page.after;
   } while (after !== null);
   return [...names].sort(compareBytes);
-}
+});
 
 export const storeMeetIndex = internalMutation({
   args: { chunks: v.array(v.string()) },
@@ -72,13 +77,13 @@ export const patchMeetIndex = internalMutation({
   },
 });
 
-export async function loadMeetIndex(ctx: ActionCtx): Promise<string[]> {
-  const text: string | null = await ctx.runQuery(internal.views.jsonViewAnyAge, { key: MEET_INDEX_VIEW });
-  if (text !== null) return parsedAs(text, isStringList, 'the meet index');
-  const meets = await discoverMeets(ctx);
-  await ctx.runMutation(internal.views.storeMeetIndex, { chunks: jsonChunks(meets) });
+export const loadMeetIndex = Effect.fnUntraced(function* (ctx: ActionCtx): Effect.fn.Return<string[], AttemptFailed> {
+  const text = yield* attempting((): Promise<string | null> => ctx.runQuery(internal.views.jsonViewAnyAge, { key: MEET_INDEX_VIEW }));
+  if (text !== null) return yield* computing(() => parsedAs(text, isStringList, 'the meet index'));
+  const meets = yield* discoverMeets(ctx);
+  yield* attempting(() => ctx.runMutation(internal.views.storeMeetIndex, { chunks: jsonChunks(meets) }));
   return meets;
-}
+});
 
 export const meetsWithViews = internalQuery({
   args: { meets: v.array(v.string()) },
