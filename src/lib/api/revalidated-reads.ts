@@ -1,6 +1,9 @@
-import { HTTP_VALIDATOR_CACHE_LIMIT, usableEtag, ValidatorCache } from '@/lib/api/http-cache';
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
+
+import { HTTP_VALIDATOR_CACHE_LIMIT, usableEtag, ValidatorCache, type ValidatorEntry } from '@/lib/api/http-cache';
 import { assertObject } from '@/lib/api/api-validators';
-import { decodeJsonText, request } from '@/lib/api/meetcal-api';
+import { decodeJsonText, promised, reading, requested, type ReadFailure } from '@/lib/api/meetcal-api';
 
 type ConditionalAnswer =
   | { status: 'full'; body: unknown; etag: string | null }
@@ -14,7 +17,7 @@ export function readConditional(value: unknown, path: string): ConditionalAnswer
 }
 
 const validatorCache = new ValidatorCache(HTTP_VALIDATOR_CACHE_LIMIT);
-const revalidationsInFlight = new Map<string, Promise<SharedAnswer>>();
+const revalidationsInFlight = new Map<string, Promise<Result.Result<SharedAnswer, ReadFailure>>>();
 
 let revalidationsStarted = 0;
 
@@ -42,29 +45,38 @@ type RevalidateOptions = {
   knownTag?: string | null;
 };
 
-export function revalidateTagged<T>(
+const revalidated = <T>(
   path: string,
   fn: string,
   args: Record<string, unknown>,
   validate: (json: unknown) => T,
   { keyArgs = args, knownTag = null }: RevalidateOptions = {},
-): Promise<TaggedAnswer<T>> {
-  const key = stableKey(fn, keyArgs);
-  const flightKey = `${key}\u0000${knownTag ?? ''}`;
-  const joined = revalidationsInFlight.get(flightKey);
-  if (joined) return joined.then((shared) => validatedShare(shared, validate));
-  const run = revalidateOnce(key, path, fn, args, validate, knownTag).finally(() => {
-    revalidationsInFlight.delete(flightKey);
+): Effect.Effect<TaggedAnswer<T>, ReadFailure> =>
+  Effect.suspend(() => {
+    const key = stableKey(fn, keyArgs);
+    const flightKey = `${key}\u0000${knownTag ?? ''}`;
+    const joined = revalidationsInFlight.get(flightKey);
+    if (joined) return Effect.promise(() => joined).pipe(Effect.flatMap(Effect.fromResult), Effect.flatMap((shared) => validatedShare(shared, validate)));
+    const run = Effect.runPromise(Effect.result(revalidateOnce(key, path, fn, args, validate, knownTag))).finally(() => {
+      revalidationsInFlight.delete(flightKey);
+    });
+    revalidationsInFlight.set(
+      flightKey,
+      run.then((outcome) => Result.map(outcome, ({ shared }) => shared)),
+    );
+    return Effect.promise(() => run).pipe(
+      Effect.flatMap(Effect.fromResult),
+      Effect.map(({ answer }) => answer),
+    );
   });
-  const shared = run.then((outcome) => outcome.shared);
-  shared.catch(() => undefined);
-  revalidationsInFlight.set(flightKey, shared);
-  return run.then((outcome) => outcome.answer);
+
+export function revalidateTagged<T>(...asked: Parameters<typeof revalidated<T>>): Promise<TaggedAnswer<T>> {
+  return promised(revalidated(...asked));
 }
 
-function validatedShare<T>(shared: SharedAnswer, validate: (json: unknown) => T): TaggedAnswer<T> {
-  if (shared.status === 'unchanged') return shared;
-  return { status: 'fresh', value: validate(shared.body), tag: shared.tag };
+function validatedShare<T>(shared: SharedAnswer, validate: (json: unknown) => T): Effect.Effect<TaggedAnswer<T>, ReadFailure> {
+  if (shared.status === 'unchanged') return Effect.succeed(shared);
+  return reading(() => ({ status: 'fresh', value: validate(shared.body), tag: shared.tag }));
 }
 
 function answered<T>(body: unknown, value: T, tag: string | null, knownTag: string | null): ReadOutcome<T> {
@@ -75,50 +87,55 @@ function answered<T>(body: unknown, value: T, tag: string | null, knownTag: stri
   return { answer: { status: 'fresh', value, tag }, shared: { status: 'fresh', body, tag } };
 }
 
-async function revalidateOnce<T>(
+const revalidateOnce = Effect.fnUntraced(function* <T>(
   key: string,
   path: string,
   fn: string,
   args: Record<string, unknown>,
   validate: (json: unknown) => T,
   knownTag: string | null,
-): Promise<ReadOutcome<T>> {
+) {
   revalidationsStarted += 1;
   const started = revalidationsStarted;
   const held = validatorCache.get(key);
-  const call = (ifNoneMatch: string | undefined): Promise<unknown> =>
-    request({ path, fn, kind: 'query', args: { ...args, ifNoneMatch }, conditional: true });
-  const sentTag = held?.etag ?? knownTag ?? undefined;
-  let answer = readConditional(await call(sentTag), path);
+  const asked = (ifNoneMatch: string | undefined) =>
+    requested({ path, fn, kind: 'query', args: { ...args, ifNoneMatch }, conditional: true }).pipe(
+      Effect.flatMap((body) => reading(() => readConditional(body, path))),
+    );
+  const answeredWith = ({ decoded, etag }: ValidatorEntry) => reading(() => answered(decoded, validate(decoded), etag, knownTag));
+  let answer = yield* asked(held?.etag ?? knownTag ?? undefined);
 
   if (answer.status === 'unchanged') {
     if (held && answer.etag === held.etag) {
       const current = validatorCache.get(key);
-      if (current && current !== held) return answered(current.decoded, validate(current.decoded), current.etag, knownTag);
+      if (current && current !== held) return yield* answeredWith(current);
       if (current === held) validatorCache.set(key, { ...held, started });
-      return answered(held.decoded, validate(held.decoded), held.etag, knownTag);
+      return yield* answeredWith(held);
     }
     if (!held && knownTag !== null && answer.etag === knownTag) {
       const unchanged = { status: 'unchanged', tag: knownTag } as const;
       return { answer: unchanged, shared: unchanged };
     }
     validatorCache.delete(key);
-    answer = readConditional(await call(undefined), path);
-    if (answer.status === 'unchanged') throw new Error(`${path} answered without a body`);
+    answer = yield* asked(undefined);
   }
 
-  const value = validate(answer.body);
+  const { body, etag } = yield* reading(() => fullAnswer(answer, path));
+  const value = yield* reading(() => validate(body));
   const current = validatorCache.get(key);
-  if (current && (current.started ?? 0) > started) {
-    return answered(current.decoded, validate(current.decoded), current.etag, knownTag);
-  }
-  const etag = usableEtag(answer.etag);
-  if (etag) {
-    validatorCache.set(key, { etag, decoded: answer.body, started });
+  if (current && (current.started ?? 0) > started) return yield* answeredWith(current);
+  const tag = usableEtag(etag);
+  if (tag) {
+    validatorCache.set(key, { etag: tag, decoded: body, started });
   } else {
     validatorCache.delete(key);
   }
-  return answered(answer.body, value, etag, knownTag);
+  return answered(body, value, tag, knownTag);
+});
+
+function fullAnswer(answer: ConditionalAnswer, path: string): Extract<ConditionalAnswer, { status: 'full' }> {
+  if (answer.status === 'unchanged') throw new Error(`${path} answered without a body`);
+  return answer;
 }
 
 export function freshValue<T>(answer: TaggedAnswer<T>, path: string): T {

@@ -215,6 +215,16 @@ describe('conditional reads for meet queries', () => {
     expect(dataCalls()).toHaveLength(2);
   });
 
+  it('fails every caller of a merged read whose answer cannot be read, keeps no tag for it, and asks again', async () => {
+    const { dataCalls, sentTag } = queueTransport([taggedAnswer([{ name: 'Meet A' }], '"v1"'), taggedAnswer([meetRow('Meet A')], '"v2"')]);
+
+    const failures = await Promise.all([fetchApiMeets(), fetchApiMeets()].map((read) => read.then(() => null, (error: unknown) => error)));
+    expect(failures).toEqual([new Error('/meets[0] missing fields: status'), new Error('/meets[0] missing fields: status')]);
+    expect(dataCalls()).toHaveLength(1);
+    await expect(fetchApiMeets()).resolves.toHaveLength(1);
+    expect(sentTag(1)).toBeUndefined();
+  });
+
   it('retries without a tag when a bodiless answer names a different tag than was sent', async () => {
     const { sentTag, dataCalls } = queueTransport([
       taggedAnswer([meetRow('Meet A')], '"v1"'),
