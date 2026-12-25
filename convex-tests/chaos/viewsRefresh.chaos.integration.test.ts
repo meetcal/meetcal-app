@@ -97,11 +97,14 @@ const setStatus = fc.record({
   status: fc.constantFrom('upcoming' as const, 'ongoing' as const, 'completed' as const),
 });
 
+const deleteMeet = fc.record({ kind: fc.constant('deleteMeet' as const), meet: fc.nat({ max: MEET_ROWS.length - 1 }), dryRun: fc.boolean() });
+
 const writeCommand = fc.oneof(
   { weight: 6, arbitrary: upsertResult },
   { weight: 3, arbitrary: deleteResult },
   { weight: 2, arbitrary: replaceRoster },
   { weight: 1, arbitrary: setStatus },
+  { weight: 1, arbitrary: deleteMeet },
 );
 type WriteCommand = typeof writeCommand extends fc.Arbitrary<infer T> ? T : never;
 
@@ -262,6 +265,12 @@ const rosterRows = (write: Extract<WriteCommand, { kind: 'replaceRoster' }>) => 
   );
 };
 
+const unlessTheMeetIsGone = async (write: Promise<unknown>) => {
+  await write.catch((error: unknown) => {
+    if (!/no meet named|nothing is stored for a meet named/.test(errorText(error))) throw error;
+  });
+};
+
 const applyWrite = async (t: ChaosBackend, write: WriteCommand) => {
   switch (write.kind) {
     case 'upsertResult':
@@ -281,7 +290,10 @@ const applyWrite = async (t: ChaosBackend, write: WriteCommand) => {
       });
       return;
     case 'setStatus':
-      await t.mutation(internal.ingest.setMeetStatus, { name: MEET_ROWS[write.meet]!.name, status: write.status });
+      await unlessTheMeetIsGone(t.mutation(internal.ingest.setMeetStatus, { name: MEET_ROWS[write.meet]!.name, status: write.status }));
+      return;
+    case 'deleteMeet':
+      await unlessTheMeetIsGone(t.mutation(internal.ingest.deleteMeets, { meets: MEET_ROWS[write.meet]!.name, dryRun: write.dryRun }));
       return;
   }
 };
@@ -328,6 +340,7 @@ const applyCommand = async (t: ChaosBackend, next: Command) => {
     case 'deleteResult':
     case 'replaceRoster':
     case 'setStatus':
+    case 'deleteMeet':
       await applyWrite(t, next);
       return;
     case 'advance': {

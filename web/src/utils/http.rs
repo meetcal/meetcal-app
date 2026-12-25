@@ -1,3 +1,4 @@
+use crate::js::error_message;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -78,11 +79,7 @@ impl<F: FnOnce()> Drop for OnDrop<F> {
 }
 
 fn described(error: JsValue) -> String {
-    js_sys::Reflect::get(&error, &JsValue::from_str("message"))
-        .ok()
-        .and_then(|message| message.as_string())
-        .or_else(|| error.as_string())
-        .unwrap_or_else(|| format!("{error:?}"))
+    error_message(&error, || format!("{error:?}"))
 }
 
 #[expect(

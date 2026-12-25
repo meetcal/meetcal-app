@@ -5,6 +5,7 @@ import casts from './lint-casts.cjs';
 import colors from './lint-colors.cjs';
 import dates from './lint-dates.cjs';
 import commentPolicy from './comment-policy.cjs';
+import labels from './lint-labels.cjs';
 import layers from './lint-layers.cjs';
 import owners from './lint-owners.cjs';
 import requestTimeouts from './lint-request-timeouts.cjs';
@@ -15,6 +16,7 @@ const MEETCAL_RULE_MODULES = [
   'lint-casts.cjs',
   'lint-colors.cjs',
   'lint-dates.cjs',
+  'lint-labels.cjs',
   'lint-layers.cjs',
   'lint-owners.cjs',
   'lint-request-timeouts.cjs',
@@ -169,6 +171,7 @@ const PRODUCTION_SOURCE_OVERRIDES: OxlintOverride[] = [
     excludeFiles: [...TESTS, ...THE_MODULES_THAT_PARSE_DATES],
     rules: { [dates.ONE_DATE_PARSER_RULE]: 'error' },
   },
+  { files: APP_SOURCE, excludeFiles: [...TESTS, ...TEST_SUPPORT], rules: { [labels.TITLE_CASE_LABEL_RULE]: 'error' } },
   { files: TYPED_SOURCES, excludeFiles: TESTS, rules: { [layers.LAYER_ORDER_RULE]: 'error' } },
   { files: CONVEX_SOURCE, excludeFiles: ['convex/_generated/**'], rules: { 'import/no-cycle': ['error', { ignoreTypes: true }] } },
   {

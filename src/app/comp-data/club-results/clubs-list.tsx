@@ -103,7 +103,7 @@ function ShareResultsByClubScreenContent() {
     }
 
     if (error) {
-      const failure = loadFailureCopy("club list", isOffline);
+      const failure = loadFailureCopy("Club List", isOffline);
       return (
         <EmptyState
           title={failure.title}
@@ -130,7 +130,7 @@ function ShareResultsByClubScreenContent() {
       return (
         <View style={styles.centerContainer}>
           <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {isOffline ? "No offline data available" : "No clubs available"}
+            {isOffline ? "No Offline Data Available" : "No Clubs Available"}
           </ThemedText>
           <ThemedText
             style={[styles.emptyText, { color: colors.secondaryText }]}

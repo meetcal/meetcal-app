@@ -207,7 +207,7 @@ function QualifyingTotalsScreenContent() {
         data={totals}
         keyExtractor={(record) => record.bodyweightDivision}
         loading={isInitialLoading}
-        subject="qualifying totals table"
+        subject="Qualifying Totals Table"
         error={fetchError}
         onRetry={filters.event ? retryTotals : retryCategories}
         renderRow={(record, index) => (

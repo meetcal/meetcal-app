@@ -186,7 +186,7 @@ fn results_read_the_servers_answers() {
         .iter()
         .map(|answer| answer.suggestions.len())
         .collect();
-    assert_eq!(suggestions, [0, 2, 2, 0, 0, 0, 1, 1]);
+    assert_eq!(suggestions, [0, 2, 1, 2, 0, 0, 0, 1, 1]);
 }
 
 #[test]
@@ -267,7 +267,12 @@ fn reference_tables_read_the_servers_answers() {
         queries::NATIONAL_RANKINGS,
         wire_fixture!("reference.nationalRankings"),
     );
-    assert_eq!(national.iter().flatten().count(), 3);
+    let tied: Vec<_> = national
+        .iter()
+        .flatten()
+        .map(|row| (row.rank, row.total))
+        .collect();
+    assert_eq!(tied, [(1.0, 184.0); 3]);
     let by_year: Vec<Vec<NatRankingYear>> = read(
         queries::NATIONAL_RANKINGS_BY_YEAR,
         wire_fixture!("reference.nationalRankingsByYear"),
@@ -275,9 +280,9 @@ fn reference_tables_read_the_servers_answers() {
     let dates: Vec<_> = by_year
         .iter()
         .flatten()
-        .map(|row| row.date.clone())
+        .map(|row| (row.rank, row.date.as_str()))
         .collect();
-    assert_eq!(dates, ["2026-03-07", "2026-01-01"]);
+    assert_eq!(dates, [(1.0, "2026-03-07"), (1.0, "2026-01-01")]);
     let wso: Vec<Vec<WSORecord>> =
         read(queries::WSO_RECORDS, wire_fixture!("reference.wsoRecords"));
     let lifts: Vec<_> = wso

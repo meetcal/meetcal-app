@@ -1,0 +1,16 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+
+import { caught, type Caught } from '@/lib/effects';
+
+export class StorageFailed extends Data.TaggedError('StorageFailed')<Caught> {}
+
+const storage = <A>(use: () => Promise<A>): Effect.Effect<A, StorageFailed> =>
+  Effect.tryPromise({ try: use, catch: (cause) => new StorageFailed(caught(cause)) });
+
+export const storedText = (key: string) => storage(() => AsyncStorage.getItem(key));
+
+export const storeJson = (key: string, value: unknown) => storage(() => AsyncStorage.setItem(key, JSON.stringify(value)));
+
+export const removeStored = (key: string) => storage(() => AsyncStorage.removeItem(key));

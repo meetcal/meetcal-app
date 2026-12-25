@@ -15,7 +15,7 @@ type Gender = 'Men' | 'Women';
 const AGE_GROUP_KEY = 'Adaptive';
 
 async function fetchAdaptiveRecordsForGender(gender: Gender): Promise<WeightClassRecord[]> {
-  const rows = await fetchApiAdaptiveRecords(gender, 'BWL');
+  const rows = await fetchApiAdaptiveRecords(gender);
   const records = rows
     .filter((row): row is Readonly<ApiAdaptiveRecordRow> & { weight_class: string } =>
       Boolean(row.weight_class),

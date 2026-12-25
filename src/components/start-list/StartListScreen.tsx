@@ -407,7 +407,7 @@ export default function StartListScreen() {
   }
 
   const loadFailureText =
-    loadFailure && !isFiltering ? loadFailureCopy("start list", loadFailure === "offline") : null;
+    loadFailure && !isFiltering ? loadFailureCopy("Start List", loadFailure === "offline") : null;
 
   return (
     <ThemedView

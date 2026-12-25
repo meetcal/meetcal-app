@@ -1,77 +1,48 @@
 use super::board::alert_line;
 use super::browser::local_date;
-use super::models::{Publications, Work, publication_status_label};
+use super::models::publication_status_label;
 use crate::auth::{AuthContext, AuthState};
-use crate::pages::comp_data::loading::{Load, LoadState, load_error};
+use crate::shared::loading::{Load, LoadState, load_error};
+use crate::shared::send::{Leaving, Send, SendState};
+use crate::shared::ui::DataStatus;
 use crate::utils::api::{
-    self, Basis, BuilderEdit, BuilderOptions, PublishOutcome, PublishStatus, ScheduleBase,
+    self, Basis, Publications, PublishOutcome, PublishStatus, ScheduleBase, Work,
 };
-use futures::future::{AbortHandle, abortable};
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 
 #[derive(Clone, Debug, PartialEq)]
-enum Phase {
-    Ready,
-    Publishing,
-    Published {
-        outcome: PublishOutcome,
-        options: BuilderOptions,
-        edits: Vec<BuilderEdit>,
-        basis: Basis,
-    },
+struct Published {
+    outcome: PublishOutcome,
+    work: Work,
 }
 
-impl Phase {
-    fn outcome_for(
-        &self,
-        options: Option<&BuilderOptions>,
-        edits: &[BuilderEdit],
-        basis: &Basis,
-    ) -> Option<&PublishOutcome> {
-        match self {
-            Phase::Published {
-                outcome,
-                options: published,
-                edits: published_edits,
-                basis: published_basis,
-            } if options == Some(published)
-                && edits == published_edits.as_slice()
-                && basis == published_basis =>
-            {
-                Some(outcome)
-            }
-            Phase::Ready | Phase::Publishing | Phase::Published { .. } => None,
-        }
+impl Published {
+    fn outcome_for(&self, work: Option<&Work>) -> Option<&PublishOutcome> {
+        (work == Some(&self.work)).then_some(&self.outcome)
     }
 }
 
-fn after_publish(
-    basis: Basis,
-    edits: Vec<BuilderEdit>,
-    outcome: &PublishOutcome,
-) -> (Basis, Vec<BuilderEdit>) {
+fn after_publish(work: Work, outcome: &PublishOutcome) -> Work {
     if outcome.status == PublishStatus::Live {
-        (
-            Basis {
+        Work {
+            options: work.options,
+            edits: Vec::new(),
+            basis: Basis {
                 base: ScheduleBase::Published,
                 base_version: outcome.version.clone(),
             },
-            Vec::new(),
-        )
+        }
     } else {
-        (basis, edits)
+        work
     }
 }
 
 #[component]
 pub(crate) fn PublishPanel(
     meet: String,
-    applied: RwSignal<Option<BuilderOptions>>,
-    edits: RwSignal<Vec<BuilderEdit>>,
-    basis: RwSignal<Basis>,
-    publishing: RwSignal<bool>,
+    work: Memo<Option<Work>>,
     on_live: Callback<Work>,
+    publishing: RwSignal<bool>,
 ) -> impl IntoView {
     let auth = expect_context::<AuthContext>();
     let meet = StoredValue::new(meet);
@@ -83,11 +54,11 @@ pub(crate) fn PublishPanel(
             <h2 id="builder-publish-heading">"Publish to MeetCal"</h2>
             {move || match auth.state.get() {
                 AuthState::SignedIn(user) => {
-                    view! { <SignedInPublish meet=meet.get_value() user applied edits basis in_flight_edits=publishing on_live /> }
+                    view! { <SignedInPublish meet=meet.get_value() user work on_live in_flight_edits=publishing /> }
                         .into_any()
                 }
                 AuthState::Loading => {
-                    view! { <p class="data-status">"Checking your sign-in…"</p> }.into_any()
+                    view! { <DataStatus message="Checking your sign-in…" /> }.into_any()
                 }
                 AuthState::SignedOut | AuthState::ConfigurationError(_) => {
                     view! {
@@ -137,105 +108,53 @@ fn published_message(outcome: &PublishOutcome) -> (&'static str, String) {
 fn SignedInPublish(
     meet: String,
     user: String,
-    applied: RwSignal<Option<BuilderOptions>>,
-    edits: RwSignal<Vec<BuilderEdit>>,
-    basis: RwSignal<Basis>,
-    in_flight_edits: RwSignal<bool>,
+    work: Memo<Option<Work>>,
     on_live: Callback<Work>,
+    in_flight_edits: RwSignal<bool>,
 ) -> impl IntoView {
     let refreshes = RwSignal::new(0_u64);
     let meet = StoredValue::new(meet);
     let publications = Load::new(
-        move || (meet.get_value(), user.clone(), refreshes.get()),
-        |(meet, _, _): (String, String, u64)| async move {
-            api::schedule_publications::<Publications>(&meet)
-                .await
-                .map_err(|error| error.to_string())
-        },
+        move || Some((meet.get_value(), user.clone(), refreshes.get())),
+        |(meet, _, _): (String, String, u64)| async move { api::schedule_publications(&meet).await },
     );
-    let email = RwSignal::new(crate::auth::primary_email().unwrap_or_default());
-    let phase = RwSignal::new(Phase::Ready);
-    let error = RwSignal::new(None::<String>);
-    let in_flight = StoredValue::new_local(None::<AbortHandle>);
-    on_cleanup(move || {
-        if let Some(publish) = in_flight.try_update_value(Option::take).flatten() {
-            publish.abort();
-            in_flight_edits.try_set(false);
-        }
-    });
-    let publishing = Memo::new(move |_| phase.get() == Phase::Publishing);
+    let email = RwSignal::new(crate::auth::clerk_primary_email().unwrap_or_default());
+    let untouched = move || {
+        in_flight_edits.try_set(false);
+    };
+    on_cleanup(untouched);
+    let publish = Send::new(
+        move |(sent, contact): (Work, String)| async move {
+            let contact = (!contact.is_empty()).then_some(contact.as_str());
+            let answer = api::publish_schedule(&meet.get_value(), &sent, contact).await;
+            untouched();
+            let outcome = answer?;
+            let work = after_publish(sent, &outcome);
+            if outcome.status == PublishStatus::Live {
+                on_live.run(work.clone());
+            }
+            refreshes.try_update(|count| *count += 1);
+            Ok(Published { outcome, work })
+        },
+        Leaving::Cancel,
+    );
     let shown_outcome = Memo::new(move |_| {
-        phase.with(|phase| {
-            applied.with(|options| {
-                edits.with(|edits| {
-                    basis.with(|basis| phase.outcome_for(options.as_ref(), edits, basis).cloned())
-                })
-            })
+        publish.with(|state| match state {
+            SendState::Done(published) => {
+                work.with(|work| published.outcome_for(work.as_ref()).cloned())
+            }
+            SendState::Idle | SendState::Sending(_) | SendState::Failed { .. } => None,
         })
     });
-    let publish = move || {
-        let Some(options) = applied.get_untracked() else {
+    let send = move || {
+        let Some(work) = work.get_untracked() else {
             return;
         };
-        if publishing.get_untracked() {
+        if untrack(|| publish.is_sending()) {
             return;
         }
-        let contact = email.get_untracked().trim().to_owned();
-        let changes = edits.get_untracked();
-        let sent_basis = basis.get_untracked();
-        error.set(None);
-        phase.set(Phase::Publishing);
         in_flight_edits.set(true);
-        let (task, handle) = abortable(async move {
-            let outcome = api::publish_schedule(
-                &meet.get_value(),
-                &options,
-                &changes,
-                &sent_basis,
-                (!contact.is_empty()).then_some(contact.as_str()),
-            )
-            .await;
-            outcome.map(|outcome| {
-                let (basis, edits) = after_publish(sent_basis, changes, &outcome);
-                Phase::Published {
-                    outcome,
-                    options,
-                    edits,
-                    basis,
-                }
-            })
-        });
-        in_flight.set_value(Some(handle));
-        spawn_local(async move {
-            let Ok(result) = task.await else {
-                return;
-            };
-            in_flight_edits.try_set(false);
-            match result {
-                Ok(published) => {
-                    if let Phase::Published {
-                        outcome,
-                        options,
-                        edits,
-                        basis,
-                    } = &published
-                        && outcome.status == PublishStatus::Live
-                    {
-                        on_live.run(Work {
-                            options: options.clone(),
-                            edits: edits.clone(),
-                            basis: basis.clone(),
-                        });
-                    }
-                    phase.try_set(published);
-                    refreshes.try_update(|count| *count += 1);
-                }
-                Err(message) => {
-                    error.try_set(Some(message.to_string()));
-                    phase.try_set(Phase::Ready);
-                }
-            }
-        });
+        publish.ask((work, email.get_untracked().trim().to_owned()));
     };
     view! {
         {move || match shown_outcome.get() {
@@ -256,7 +175,7 @@ fn SignedInPublish(
                         novalidate=true
                         on:submit=move |event| {
                             event.prevent_default();
-                            publish();
+                            send();
                         }
                     >
                         <label class="builder-field">
@@ -269,13 +188,13 @@ fn SignedInPublish(
                                 on:input=move |event| email.set(event_target_value(&event))
                             />
                         </label>
-                        {move || alert_line(error.get(), "access-inline-error")}
+                        {move || alert_line(publish.failure(), "access-inline-error")}
                         <button
                             class="builder-button"
                             type="submit"
-                            disabled=move || publishing.get() || applied.with(Option::is_none)
+                            disabled=move || publish.is_sending() || work.with(Option::is_none)
                         >
-                            {move || if publishing.get() { "Publishing…" } else { "Publish" }}
+                            {move || if publish.is_sending() { "Publishing…" } else { "Publish" }}
                         </button>
                     </form>
                 }
@@ -285,8 +204,8 @@ fn SignedInPublish(
         {move || {
             publications
                 .with(|state| match state {
-                    LoadState::Loading => {
-                        view! { <p class="data-status">"Loading your publishes…"</p> }.into_any()
+                    LoadState::Idle | LoadState::Loading => {
+                        view! { <DataStatus message="Loading your publishes…" /> }.into_any()
                     }
                     LoadState::Failed(message) => {
                         load_error("your publishes", message, move || publications.retry())
@@ -320,7 +239,7 @@ fn PublicationList(answer: Publications) -> impl IntoView {
                                 view! {
                                     <li class="builder-list-row" data-id=publication.id>
                                         <span class="builder-status-pill">
-                                            {publication_status_label(&publication.status)}
+                                            {publication_status_label(publication.status)}
                                         </span>
                                         <span>{local_date(publication.created_at)}</span>
                                     </li>
@@ -336,6 +255,21 @@ fn PublicationList(answer: Publications) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::api::{BuilderEdit, BuilderOptions, Grouping, SessionOrder};
+
+    fn options() -> BuilderOptions {
+        BuilderOptions {
+            days: Vec::new(),
+            session_minutes: 120,
+            break_minutes: 0,
+            max_athletes_per_platform: 15,
+            max_sessions_per_day: None,
+            platforms: vec!["Red".to_owned()],
+            grouping: Grouping::WeightClass,
+            separate_age_groups: true,
+            order: SessionOrder::WomenThenMen,
+        }
+    }
 
     #[test]
     fn the_answer_says_whether_the_schedule_is_live() {
@@ -369,47 +303,37 @@ mod tests {
             athletes: 3,
             version: Some("p2".to_owned()),
         };
-        let options = BuilderOptions {
-            days: Vec::new(),
-            session_minutes: 120,
-            break_minutes: 0,
-            max_athletes_per_platform: 15,
-            max_sessions_per_day: None,
-            platforms: vec!["Red".to_owned()],
-            grouping: crate::utils::api::Grouping::WeightClass,
-            separate_age_groups: true,
-            order: crate::utils::api::SessionOrder::WomenThenMen,
-        };
-        let entries = Basis::default();
-        let published = Phase::Published {
-            outcome: outcome.clone(),
-            options: options.clone(),
+        let options = options();
+        let work = Work {
+            options,
             edits: Vec::new(),
-            basis: entries.clone(),
+            basis: Basis::default(),
         };
-        assert_eq!(
-            published.outcome_for(Some(&options), &[], &entries),
-            Some(&outcome)
-        );
-        let on_published = Basis {
-            base: ScheduleBase::Published,
-            base_version: None,
+        let published = Published {
+            outcome: outcome.clone(),
+            work: work.clone(),
         };
-        assert_eq!(
-            published.outcome_for(Some(&options), &[], &on_published),
-            None
-        );
-        let edit = BuilderEdit::SwapSessions {
-            session: 1,
-            with_session: 2,
+        assert_eq!(published.outcome_for(Some(&work)), Some(&outcome));
+        let on_published = Work {
+            basis: Basis {
+                base: ScheduleBase::Published,
+                base_version: None,
+            },
+            ..work.clone()
         };
-        assert_eq!(
-            published.outcome_for(Some(&options), &[edit], &entries),
-            None
-        );
-        let mut longer = options.clone();
-        longer.session_minutes = 90;
-        assert_eq!(published.outcome_for(Some(&longer), &[], &entries), None);
+        assert_eq!(published.outcome_for(Some(&on_published)), None);
+        let edited = Work {
+            edits: vec![BuilderEdit::SwapSessions {
+                session: 1,
+                with_session: 2,
+            }],
+            ..work.clone()
+        };
+        assert_eq!(published.outcome_for(Some(&edited)), None);
+        let mut longer = work;
+        longer.options.session_minutes = 90;
+        assert_eq!(published.outcome_for(Some(&longer)), None);
+        assert_eq!(published.outcome_for(None), None);
     }
 
     #[test]
@@ -420,49 +344,45 @@ mod tests {
             athletes: 3,
             version: Some("p2".to_owned()),
         };
-        let opened = Basis {
-            base: ScheduleBase::Published,
-            base_version: Some("p1".to_owned()),
+        let opened = Work {
+            options: options(),
+            edits: vec![BuilderEdit::SwapSessions {
+                session: 1,
+                with_session: 2,
+            }],
+            basis: Basis {
+                base: ScheduleBase::Published,
+                base_version: Some("p1".to_owned()),
+            },
         };
-        let edit = BuilderEdit::SwapSessions {
-            session: 1,
-            with_session: 2,
+        let from_scratch = Work {
+            basis: Basis {
+                base: ScheduleBase::Entries,
+                base_version: Some("p1".to_owned()),
+            },
+            ..opened.clone()
         };
-        assert_eq!(
-            after_publish(opened.clone(), vec![edit.clone()], &live),
-            (
-                Basis {
-                    base: ScheduleBase::Published,
-                    base_version: Some("p2".to_owned())
-                },
-                Vec::new()
-            )
-        );
+        let on_what_went_live = Work {
+            options: options(),
+            edits: Vec::new(),
+            basis: Basis {
+                base: ScheduleBase::Published,
+                base_version: Some("p2".to_owned()),
+            },
+        };
+        for sent in [&opened, &from_scratch] {
+            assert_eq!(after_publish(sent.clone(), &live), on_what_went_live);
+        }
         let pending = PublishOutcome {
             status: PublishStatus::Pending,
-            ..live.clone()
+            ..live
         };
-        assert_eq!(
-            after_publish(opened.clone(), vec![edit.clone()], &pending),
-            (opened, vec![edit.clone()])
-        );
-        let from_scratch = Basis {
-            base: ScheduleBase::Entries,
-            base_version: Some("p1".to_owned()),
+        let first_publish = Work {
+            basis: Basis::default(),
+            ..opened.clone()
         };
-        assert_eq!(
-            after_publish(from_scratch, vec![edit.clone()], &live),
-            (
-                Basis {
-                    base: ScheduleBase::Published,
-                    base_version: Some("p2".to_owned())
-                },
-                Vec::new()
-            )
-        );
-        assert_eq!(
-            after_publish(Basis::default(), vec![edit.clone()], &pending),
-            (Basis::default(), vec![edit])
-        );
+        for sent in [opened, first_publish] {
+            assert_eq!(after_publish(sent.clone(), &pending), sent);
+        }
     }
 }

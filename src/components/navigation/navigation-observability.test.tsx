@@ -73,7 +73,7 @@ describe("ScreenErrorBoundary", () => {
     const renderer = mountScreen();
 
     expect(texts(renderer)).toContain("Tab bar");
-    expect(texts(renderer)).toContain("Something went wrong");
+    expect(texts(renderer)).toContain("Something Went Wrong");
     expect(mockCaptureException).toHaveBeenCalledWith(
       expect.objectContaining({ message: "bad row" }),
       { tags: { errorBoundary: "screen" } },

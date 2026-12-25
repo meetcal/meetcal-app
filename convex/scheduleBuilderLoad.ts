@@ -14,7 +14,7 @@ import { isAnotherEvent, type MeetStatus } from './lib/meetStatus';
 import { entriesTitle, knownEntries } from './scrapers/entries';
 import { fetchJson, requested } from './scrapers/lib/http';
 import { everyListedMeet } from './scrapers/listedMeets';
-import { canonicalEntriesUrl, entriesEventId, meetPageEventId, type Entry } from './scrapers/parse/entries';
+import { canonicalEntriesUrl, meetPageEventId, type Entry } from './scrapers/parse/entries';
 import { OutOfTime, runBudget } from './scrapers/lib/budget';
 import {
   isAdaptiveListing,
@@ -26,6 +26,7 @@ import {
   widgetPageUrl,
   type WidgetRow,
 } from './scrapers/parse/meets';
+import { entriesEventId } from './lib/sport80Meets';
 import { SPORT80_SITES } from './lib/sport80Sites';
 import { knownVenuePart } from './lib/venue';
 

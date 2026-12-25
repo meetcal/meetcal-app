@@ -2,6 +2,13 @@
     --accent: #007aff;
     --accent-deep: #0055cc;
     --accent-ink: #003c8f;
+    --accent-bright: #1a8cff;
+    --accent-glow: rgba(74, 164, 255, 0.55);
+    --accent-band: linear-gradient(115deg, #0049b5, var(--accent-deep) 55%, #003d98);
+    --danger: #c53b35;
+    --warning: #d18a00;
+    --success: #1f9d55;
+    --star: #ffb400;
     --bg: #f7f8fa;
     --card: #ffffff;
     --border: #e3e5e8;
@@ -15,12 +22,16 @@
         0 1px 2px rgba(14, 18, 22, 0.05), 0 3px 10px rgba(14, 18, 22, 0.05);
     --shadow-lg:
         0 2px 4px rgba(14, 18, 22, 0.05), 0 14px 34px rgba(14, 18, 22, 0.11);
+    --shadow-on-accent: 0 20px 42px rgba(0, 31, 82, 0.35);
     --btn-glow:
         0 6px 20px rgba(0, 122, 255, 0.35), 0 1px 2px rgba(0, 60, 143, 0.4);
 }
 
 @media (prefers-color-scheme: dark) {
     :root {
+        --danger: #f2716b;
+        --warning: #f59e0b;
+        --success: #33b66b;
         --bg: #0a0b0d;
         --card: #16181c;
         --border: #26292f;
@@ -67,7 +78,7 @@ body::before {
     background:
         radial-gradient(
             ellipse 85% 60% at 50% -18%,
-            rgba(0, 122, 255, 0.16),
+            color-mix(in srgb, var(--accent) 16%, transparent),
             transparent 65%
         ),
         linear-gradient(var(--grid-line) 1px, transparent 1px),
@@ -224,7 +235,7 @@ a {
 }
 
 ::selection {
-    background: rgba(0, 122, 255, 0.25);
+    background: color-mix(in srgb, var(--accent) 25%, transparent);
 }
 
 .site-header {
@@ -554,10 +565,10 @@ select.data-filter {
 .data-filters .data-sort { margin-left: auto; }
 .data-filters .data-sort .data-filter { width: 220px; }
 .data-status { margin: 22px 0; color: var(--text-secondary); }
-.data-status.error { color: #c43b3b; }
+.data-status.error { color: var(--danger); }
 .data-status.error p { margin: 0; }
 .data-retry-button { margin-top: 10px; min-height: 40px; padding: 8px 15px; border: 1px solid currentColor; border-radius: 9px; background: transparent; color: inherit; font-weight: 700; }
-.data-retry-button:hover { background: rgba(196, 59, 59, 0.08); }
+.data-retry-button:hover { background: color-mix(in srgb, var(--danger) 8%, transparent); }
 .data-help { margin: 10px 0 0; color: var(--text-secondary); font-size: 0.82rem; }
 .atlas-hook { margin: 18px 0 0; color: var(--text-secondary); font-size: 0.82rem; }
 .atlas-hook a { color: var(--accent); font-weight: 650; }
@@ -832,7 +843,7 @@ select.data-filter {
 
 .access-inline-error,
 .access-error p {
-    color: #c53b35;
+    color: var(--danger);
 }
 
 .clerk-sign-in {
@@ -856,90 +867,6 @@ select.data-filter {
     color: var(--text-secondary);
     font-size: 0.84rem;
     font-weight: 650;
-}
-
-.purchase-loading {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    min-height: 160px;
-    color: var(--text-secondary);
-}
-
-.purchase-loading .access-spinner {
-    width: 24px;
-    height: 24px;
-}
-
-.purchase-plans {
-    display: grid;
-    gap: 14px;
-    margin-top: 8px;
-}
-
-.purchase-plan {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    align-items: center;
-    gap: 22px;
-    padding: 20px;
-    border: 1px solid var(--border);
-    border-radius: 18px;
-    background: color-mix(in srgb, var(--card) 92%, var(--accent) 8%);
-    text-align: left;
-    transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
-}
-
-.purchase-plan:hover {
-    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-    box-shadow: var(--shadow-sm);
-    transform: translateY(-1px);
-}
-
-.purchase-plan-copy h2,
-.purchase-empty h2 {
-    margin: 0;
-    color: var(--text);
-    font-size: 1.08rem;
-    letter-spacing: -0.02em;
-}
-
-.purchase-plan-copy p,
-.purchase-empty p {
-    margin: 4px 0 0;
-    color: var(--text-secondary);
-    font-size: 0.9rem;
-}
-
-.purchase-plan-price {
-    display: flex;
-    min-width: 104px;
-    flex-direction: column;
-    text-align: right;
-}
-
-.purchase-plan-price strong {
-    font-size: 1.2rem;
-    letter-spacing: -0.025em;
-}
-
-.purchase-plan-price span {
-    color: var(--text-secondary);
-    font-size: 0.78rem;
-}
-
-.purchase-button {
-    min-width: 118px;
-    margin: 0;
-    box-shadow: none;
-}
-
-.purchase-empty {
-    padding: 30px;
-    border: 1px dashed var(--border);
-    border-radius: 18px;
-    background: color-mix(in srgb, var(--text-secondary) 4%, transparent);
 }
 
 .purchase-disclaimer {
@@ -1023,9 +950,9 @@ select.data-filter {
     max-width: 440px;
     margin: 0 auto 24px;
     padding: 14px 16px;
-    border: 1px solid color-mix(in srgb, #d97706 50%, var(--border));
+    border: 1px solid color-mix(in srgb, var(--warning) 50%, var(--border));
     border-radius: 16px;
-    background: color-mix(in srgb, #f59e0b 12%, var(--card));
+    background: color-mix(in srgb, var(--warning) 12%, var(--card));
     font-size: 0.92rem;
     text-align: left;
 }
@@ -1101,7 +1028,7 @@ select.data-filter {
 }
 
 .link-code-input[aria-invalid="true"] {
-    border-color: #c53b35;
+    border-color: var(--danger);
 }
 
 .link-code-help,
@@ -1170,8 +1097,8 @@ select.data-filter {
 }
 
 .link-revoke-confirm {
-    border-color: color-mix(in srgb, #c53b35 60%, var(--border));
-    background: color-mix(in srgb, #c53b35 10%, var(--card));
+    border-color: color-mix(in srgb, var(--danger) 60%, var(--border));
+    background: color-mix(in srgb, var(--danger) 10%, var(--card));
 }
 
 .link-result-icon {
@@ -1180,8 +1107,8 @@ select.data-filter {
     height: 52px;
     place-items: center;
     border-radius: 50%;
-    background: color-mix(in srgb, #1f9d55 16%, var(--card));
-    color: #1f9d55;
+    background: color-mix(in srgb, var(--success) 16%, var(--card));
+    color: var(--success);
     font-size: 1.6rem;
     font-weight: 800;
 }
@@ -1301,7 +1228,7 @@ select.data-filter {
 }
 
 .submit-file-invalid {
-    background: color-mix(in srgb, #c53b35 6%, transparent);
+    background: color-mix(in srgb, var(--danger) 6%, transparent);
 }
 
 .submit-file-remove {
@@ -1317,7 +1244,7 @@ select.data-filter {
 }
 
 .submit-file-remove:hover:not(:disabled) {
-    background: color-mix(in srgb, #c53b35 10%, var(--card));
+    background: color-mix(in srgb, var(--danger) 10%, var(--card));
 }
 
 .submit-file-remove:disabled {
@@ -1356,52 +1283,6 @@ select.data-filter {
 
 @keyframes access-pulse {
     50% { opacity: 0.45; }
-}
-
-@media (max-width: 680px) {
-    .purchase-plan {
-        grid-template-columns: 1fr auto;
-        gap: 14px;
-    }
-
-    .purchase-plan-copy {
-        grid-column: 1 / -1;
-    }
-
-    .purchase-plan-price {
-        text-align: left;
-    }
-}
-
-.profile-icon {
-    position: relative;
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--text-secondary) 75%, var(--card));
-}
-
-.profile-icon::before,
-.profile-icon::after {
-    content: "";
-    position: absolute;
-    left: 50%;
-    background: var(--card);
-    transform: translateX(-50%);
-}
-
-.profile-icon::before {
-    top: 4px;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-}
-
-.profile-icon::after {
-    bottom: 3px;
-    width: 11px;
-    height: 6px;
-    border-radius: 7px 7px 4px 4px;
 }
 
 .hero-section {
@@ -1459,7 +1340,7 @@ select.data-filter {
     border: 1px solid var(--border);
     border-radius: 22px;
     background:
-        radial-gradient(circle at 90% 0%, rgba(0, 122, 255, 0.13), transparent 42%),
+        radial-gradient(circle at 90% 0%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 42%),
         var(--card);
     box-shadow: var(--shadow-lg);
     text-align: left;
@@ -1505,7 +1386,7 @@ select.data-filter {
 .store-link-primary {
     background: linear-gradient(
         180deg,
-        #1a8cff,
+        var(--accent-bright),
         var(--accent) 45%,
         var(--accent-deep)
     );
@@ -1705,7 +1586,7 @@ select.data-filter {
 }
 
 .copy-command-button .check-icon {
-    color: #33b66b;
+    color: var(--success);
 }
 
 .copy-command-button .is-hidden {
@@ -1873,7 +1754,7 @@ main > div:has(> h4) > p {
 }
 
 .review-stars {
-    color: #ffb400;
+    color: var(--star);
     font-size: 0.95rem;
     letter-spacing: 0.08em;
     line-height: 1;
@@ -1922,8 +1803,8 @@ main > div:has(> h4) > p {
     z-index: -1;
     inset: 0 -100vmax;
     background:
-        radial-gradient(circle at 78% 50%, rgba(74, 164, 255, 0.55), transparent 27%),
-        linear-gradient(115deg, #0049b5, var(--accent-deep) 55%, #003d98);
+        radial-gradient(circle at 78% 50%, var(--accent-glow), transparent 27%),
+        var(--accent-band);
     box-shadow: 0 0 0 100vmax var(--accent-deep);
 }
 
@@ -1995,7 +1876,7 @@ main > div:has(> h4) > p {
     height: auto;
     border: 5px solid rgba(255, 255, 255, 0.18);
     border-radius: 28px;
-    box-shadow: 0 20px 42px rgba(0, 31, 82, 0.35);
+    box-shadow: var(--shadow-on-accent);
 }
 
 .screenshot-marquee:hover .screenshot-track,
@@ -2087,7 +1968,7 @@ main > div:has(> h4) > p {
     justify-content: center;
     padding: 15px 32px;
     border-radius: 14px;
-    background: linear-gradient(180deg, #1a8cff, var(--accent) 45%, var(--accent-deep));
+    background: linear-gradient(180deg, var(--accent-bright), var(--accent) 45%, var(--accent-deep));
     color: #fff;
     font-size: 16.5px;
     font-weight: 650;
@@ -2102,8 +1983,8 @@ main > div:has(> h4) > p {
 }
 
 .footer-cta-secondary {
-    border: 1px solid rgba(242, 244, 246, 0.35);
-    background: rgba(242, 244, 246, 0.08);
+    border: 1px solid color-mix(in srgb, var(--footer-text) 35%, transparent);
+    background: color-mix(in srgb, var(--footer-text) 8%, transparent);
     box-shadow: none;
 }
 
@@ -2271,7 +2152,7 @@ main > div:has(> h4) > p {
     margin: 0;
     margin-left: calc(50% - 50vw);
     padding: clamp(48px, 8vh, 78px) 20px;
-    background: linear-gradient(115deg, #0049b5, var(--accent-deep) 55%, #003d98);
+    background: var(--accent-band);
     color: #fff;
     text-align: center;
 }
@@ -2902,9 +2783,9 @@ main > div:has(> h4) > p {
     justify-content: space-between;
     gap: 12px;
     padding: 14px 18px;
-    border: 1px solid color-mix(in srgb, #c53b35 40%, var(--border));
+    border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--border));
     border-radius: 14px;
-    background: color-mix(in srgb, #c53b35 6%, var(--card));
+    background: color-mix(in srgb, var(--danger) 6%, var(--card));
 }
 
 .builder-confirm p {
@@ -2967,9 +2848,9 @@ main > div:has(> h4) > p {
     gap: 6px;
     margin: 0;
     padding: 12px 16px 12px 34px;
-    border: 1px solid color-mix(in srgb, #d18a00 45%, var(--border));
+    border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border));
     border-radius: 12px;
-    background: color-mix(in srgb, #d18a00 8%, var(--card));
+    background: color-mix(in srgb, var(--warning) 8%, var(--card));
 }
 
 .builder-board {
@@ -2991,7 +2872,7 @@ main > div:has(> h4) > p {
 }
 
 .builder-session-unscheduled {
-    border-color: color-mix(in srgb, #d18a00 55%, var(--border));
+    border-color: color-mix(in srgb, var(--warning) 55%, var(--border));
 }
 
 .builder-session-head {
@@ -3227,7 +3108,7 @@ main > div:has(> h4) > p {
 
 .builder-published h3 {
     margin: 0 0 4px;
-    color: #2e9d57;
+    color: var(--success);
 }
 
 .builder-published p {
@@ -3293,7 +3174,7 @@ main > div:has(> h4) > p {
 }
 
 .builder-withdrawn {
-    background: color-mix(in srgb, #c53b35 12%, var(--card));
+    background: color-mix(in srgb, var(--danger) 12%, var(--card));
 }
 
 @media (max-width: 560px) {

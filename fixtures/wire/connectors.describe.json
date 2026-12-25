@@ -1,0 +1,22 @@
+{
+  "function": "connectors:describe",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "request": "fixture-request"
+      },
+      "body": {
+        "name": "Fixture App",
+        "redirect": "https://example.com/callback",
+        "days": 90
+      }
+    },
+    {
+      "args": {
+        "request": "expired-request"
+      },
+      "body": null
+    }
+  ]
+}

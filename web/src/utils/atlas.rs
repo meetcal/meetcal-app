@@ -20,7 +20,7 @@ pub const ATLAS_HEADER_URL: &str = concat!(
     utm_source!(),
     "&utm_medium=web_header"
 );
-pub const ATLAS_HOOK_ACTION: &str = "Start free";
+pub const ATLAS_HOOK_ACTION: &str = "Start Free";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AtlasHook {

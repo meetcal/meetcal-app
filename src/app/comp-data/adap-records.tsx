@@ -120,7 +120,7 @@ function AdaptiveRecordsScreenContent() {
           `${appliedGender}-${record.weightClass}-${index}`
         }
         loading={isInitialLoading}
-        subject="adaptive records table"
+        subject="Adaptive Records Table"
         error={fetchError}
         onRetry={retry}
         emptyMessage={`No adaptive records available for ${appliedGender === "Men" ? "men" : "women"}.`}

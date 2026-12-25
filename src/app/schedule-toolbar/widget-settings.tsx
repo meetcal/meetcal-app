@@ -152,8 +152,8 @@ function WidgetSettingsContent() {
 
   const loading = totalsLoading || standardsLoading || rankingsLoading;
   const error = totalsError || standardsError || rankingsError;
-  const dataFailure = useLoadFailure("widget data", error);
-  const failure = settingsLoad === "failed" ? loadFailureCopy("widget settings", false) : dataFailure;
+  const dataFailure = useLoadFailure("Widget Data", error);
+  const failure = settingsLoad === "failed" ? loadFailureCopy("Widget Settings", false) : dataFailure;
   const isLoadingAnything = loading || settingsLoad === "loading";
   const retryFailed = () => {
     if (settingsLoad === "failed") setSettingsLoad("loading");

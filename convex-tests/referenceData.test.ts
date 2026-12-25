@@ -104,7 +104,7 @@ describe('computeNationalRankingsForYear', () => {
     federation: 'USAW',
   });
 
-  it("keeps each athlete's heaviest total within the year, with its date, heaviest first", async () => {
+  it("keeps each athlete's heaviest total within the year, with its date, heaviest first, tied totals sharing a rank", async () => {
     const ctx = fakeCtx({
       lifting_results: [
         result('Ada', '2025-12-31', 300),
@@ -114,6 +114,7 @@ describe('computeNationalRankingsForYear', () => {
         result('Bo', '2027-01-01', 400),
         result('Cy', '2026-03-03', 0),
         result('Di', '2026-03-03', undefined),
+        result('Fay', '2026-04-04', 270),
         result('Ed', '2026-03-03', 500, "Open Men's 96kg"),
       ],
     });
@@ -121,8 +122,9 @@ describe('computeNationalRankingsForYear', () => {
     const rankings = await computeNationalRankingsForYear(ctx, 'USAW', "Open Men's 89kg", '2026');
 
     expect(rankings).toEqual([
-      { name: 'Bo', total: 270, date: '2026-12-31' },
-      { name: 'Ada', total: 260, date: '2026-06-01' },
+      { name: 'Bo', total: 270, date: '2026-12-31', rank: 1 },
+      { name: 'Fay', total: 270, date: '2026-04-04', rank: 1 },
+      { name: 'Ada', total: 260, date: '2026-06-01', rank: 3 },
     ]);
   });
 
@@ -142,8 +144,8 @@ describe('computeNationalRankingsForYear', () => {
     });
 
     expect(await computeNationalRankingsForYear(ctx, 'USAW', age, '2026')).toEqual([
-      { name: 'Sidney Porter', total: 253, date: '2026-03-01' },
-      { name: 'Gunner Guillory', total: 166, date: '2026-05-02' },
+      { name: 'Sidney Porter', total: 253, date: '2026-03-01', rank: 1 },
+      { name: 'Gunner Guillory', total: 166, date: '2026-05-02', rank: 2 },
     ]);
   });
 });

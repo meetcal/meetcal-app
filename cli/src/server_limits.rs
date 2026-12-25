@@ -7,6 +7,7 @@ use crate::commands::qualify::{SENIOR_MEN, SENIOR_WOMEN, U15_MEN, U15_WOMEN, U17
 use crate::commands::wrapped::WRAPPED_YEARS;
 use crate::utils::bests::NAMES_PER_BESTS_READ;
 use crate::utils::device_login::MAX_DEVICE_NAME_CHARS;
+use crate::utils::federations::HIDDEN_FEDERATIONS;
 use crate::utils::filters::MAX_YEARS;
 use crate::utils::weight_class::WeightClass;
 
@@ -159,4 +160,15 @@ fn the_classes_qualify_checks_are_the_servers_current_ones() {
             "the CLI's {name} differs from Convex's CLASS_ERAS"
         );
     }
+}
+
+#[test]
+fn the_federations_hidden_unless_asked_for_are_the_servers() {
+    assert_eq!(
+        HIDDEN_FEDERATIONS,
+        list_after(
+            &convex_source(),
+            &["export const HIDDEN_FEDERATIONS: readonly string[] = ["]
+        )
+    );
 }

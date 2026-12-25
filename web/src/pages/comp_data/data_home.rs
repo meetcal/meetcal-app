@@ -1,6 +1,6 @@
-use super::catalog;
-use super::catalog::DATA_PAGES;
-use super::ui::DataPage;
+use crate::routes::catalog;
+use crate::routes::catalog::DATA_PAGES;
+use crate::shared::ui::DataPage;
 use leptos::prelude::*;
 use leptos_router::components::A;
 

@@ -1,9 +1,9 @@
 export const publicRoutes = [
   ["/", "Your Competition Schedule, Simplified"],
-  ["/features", "Everything you need before the bar is loaded"],
+  ["/features", "Everything You Need Before the Bar Is Loaded"],
   ["/privacy", "Privacy Policy"],
   ["/terms", "Terms of Use"],
-  ["/subscription", "Continue in the MeetCal app"],
+  ["/subscription", "Continue in the MeetCal App"],
   ["/wrapped", "Athlete Wrapped"],
   ["/schedule-builder", "Schedule Builder"],
 ] as const;
@@ -24,4 +24,4 @@ export const protectedDataRoutes = [
   "/wso-elite",
 ] as const;
 
-export const signedInRoutes = [["/link", "Sign in to continue"]] as const;
+export const signedInRoutes = [["/link", "Sign In to Continue"]] as const;

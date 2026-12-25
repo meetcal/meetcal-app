@@ -35,7 +35,7 @@ describe("AtlasHook", () => {
     const link = hook(tree, "atlas-hook-app_coach_view");
 
     expect(link.props.accessibilityLabel).toBe(
-      "Coaching athletes at this meet? Program their peak in Atlas. Start free",
+      "Coaching athletes at this meet? Program their peak in Atlas. Start Free",
     );
     act(() => {
       link.props.onPress();

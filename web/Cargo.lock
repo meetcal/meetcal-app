@@ -942,6 +942,7 @@ dependencies = [
  "js-sys",
  "leptos",
  "leptos_router",
+ "proc-macro2",
  "proptest",
  "serde",
  "serde_json",

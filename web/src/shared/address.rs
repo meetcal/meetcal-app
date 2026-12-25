@@ -1,8 +1,10 @@
+use super::loading::Load;
 use leptos::prelude::*;
 use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_location, use_navigate, use_query_map};
 use leptos_router::params::ParamsMap;
 
+use crate::routes::catalog::DataPageLink;
 use crate::utils::url::address;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +39,24 @@ pub(crate) fn query_param(name: &'static str) -> Memo<String> {
     })
 }
 
+pub(crate) fn chosen(value: String) -> Option<String> {
+    (!value.is_empty()).then_some(value)
+}
+
+pub(crate) fn draft_of<F>(shown: impl Fn() -> F + Send + Sync + 'static) -> RwSignal<F>
+where
+    F: Send + Sync + 'static,
+{
+    let fields = RwSignal::new(untrack(&shown));
+    Effect::new(move |earlier: Option<()>| {
+        let shown = shown();
+        if earlier.is_some() {
+            fields.set(shown);
+        }
+    });
+    fields
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct PageAddress {
     path: &'static str,
@@ -47,6 +67,18 @@ pub(crate) struct PageAddress {
 impl PageAddress {
     pub(crate) fn show(&self, params: &[(&str, &str)], entry: HistoryEntry) {
         self.go.run((address(self.path, params), entry));
+    }
+
+    pub(crate) fn ask<K, T>(&self, load: Load<K, T>, asked: &K, params: &[(&str, &str)])
+    where
+        K: Clone + PartialEq + Send + Sync + 'static,
+        T: Send + Sync + 'static,
+    {
+        if load.asks(asked) {
+            load.retry();
+        } else {
+            self.show(params, HistoryEntry::Push);
+        }
     }
 
     pub(crate) fn change(&self, changes: &[(&str, &str)], entry: HistoryEntry) {
@@ -99,11 +131,11 @@ fn write_to_history(to: &str, entry: HistoryEntry) {
     };
 }
 
-pub(crate) fn use_page_address(path: &'static str) -> PageAddress {
+pub(crate) fn use_page_address(page: DataPageLink) -> PageAddress {
     let navigate = use_navigate();
     let location = use_location();
     PageAddress {
-        path,
+        path: page.path,
         query: use_query_map(),
         go: Callback::new(move |(to, entry): (String, HistoryEntry)| {
             let browser_before = browser_address();

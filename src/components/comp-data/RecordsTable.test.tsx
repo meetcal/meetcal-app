@@ -19,7 +19,7 @@ function textOf(records: React.ComponentProps<typeof RecordsTable>["records"], u
         rowKeyPrefix="USAW-Senior-Men"
         weightClassUnit={unit}
         loading={false}
-        subject="records table"
+        subject="Records Table"
         error={null}
         onRetry={jest.fn()}
         emptyMessage="No records"

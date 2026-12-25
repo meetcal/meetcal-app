@@ -137,7 +137,7 @@ function MeetResultsByClubScreenContent() {
   }
 
   if (error || !clubStats) {
-    const failure = loadFailureCopy("meet recap", isOffline);
+    const failure = loadFailureCopy("Meet Recap", isOffline);
     return (
       <ThemedView style={[styles.container, { backgroundColor: colors.background }, screenInsets]}>
         <Stack.Screen options={{ headerShown: false }} />

@@ -1,6 +1,6 @@
 use super::format::{NO_VALUE, format_us_date};
+use crate::utils::api::sent_or_null;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Meet {
@@ -14,7 +14,9 @@ pub(crate) struct Meet {
     pub venue_street: String,
     pub venue_zip: String,
     pub status: String,
+    #[serde(deserialize_with = "sent_or_null")]
     pub venue_map_pdf_url: Option<String>,
+    #[serde(deserialize_with = "sent_or_null")]
     pub venue_map_apple_url: Option<String>,
 }
 
@@ -33,15 +35,17 @@ pub(crate) struct Athlete {
     pub name: String,
     pub age: f64,
     pub club: String,
+    #[serde(deserialize_with = "sent_or_null")]
     pub wso: Option<String>,
     pub gender: String,
     pub weight_class: String,
     pub entry_total: f64,
     pub adaptive: bool,
+    #[serde(deserialize_with = "sent_or_null")]
     pub session_number: Option<f64>,
+    #[serde(deserialize_with = "sent_or_null")]
     pub session_platform: Option<String>,
-    #[serde(default)]
-    pub member_id: Option<String>,
+    pub member_id: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -109,10 +113,19 @@ impl AthleteSearchQuery {
 
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct AthleteSearchResponse {
-    pub matched_name: Option<String>,
     pub suggestions: Vec<String>,
     pub results: Vec<LiftingResult>,
     pub truncated: bool,
+    #[serde(deserialize_with = "sent_or_null")]
+    pub choice: Option<AthleteChoice>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum AthleteChoice {
+    Athlete { name: String },
+    Ambiguous { names: Vec<String>, truncated: bool },
+    None,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -151,6 +164,7 @@ pub(crate) struct LifterChoice {
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub(crate) enum AthleteAnswer {
     Results {
+        #[serde(deserialize_with = "sent_or_null")]
         lifter: Option<LifterCard>,
         json: String,
     },
@@ -185,10 +199,28 @@ impl UpcomingMeetsQuery {
     }
 }
 
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct RecordLifts {
+    #[serde(deserialize_with = "sent_or_null")]
+    pub snatch_record: Option<f64>,
+    #[serde(deserialize_with = "sent_or_null")]
+    pub cj_record: Option<f64>,
+    #[serde(deserialize_with = "sent_or_null")]
+    pub total_record: Option<f64>,
+    #[serde(deserialize_with = "sent_or_null")]
+    pub snatch_by: Option<RecordHolder>,
+    #[serde(deserialize_with = "sent_or_null")]
+    pub cj_by: Option<RecordHolder>,
+    #[serde(deserialize_with = "sent_or_null")]
+    pub total_by: Option<RecordHolder>,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub(crate) struct RecordHolder {
     pub name: String,
+    #[serde(deserialize_with = "sent_or_null")]
     pub date: Option<String>,
+    #[serde(deserialize_with = "sent_or_null")]
     pub location: Option<String>,
 }
 
@@ -213,28 +245,6 @@ pub(crate) fn normalize(value: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase()
-}
-
-pub(crate) const MAX_ATHLETE_CHOICES: usize = 8;
-
-pub(crate) fn distinct_athletes(rows: &[LiftingResult]) -> BTreeMap<String, String> {
-    let mut newest: BTreeMap<String, &LiftingResult> = BTreeMap::new();
-    for row in rows {
-        let key = normalize(&row.name);
-        if key.is_empty() {
-            continue;
-        }
-        match newest.get(&key) {
-            Some(kept) if kept.date > row.date => {}
-            _ => {
-                newest.insert(key, row);
-            }
-        }
-    }
-    newest
-        .into_iter()
-        .map(|(key, row)| (key, row.name.trim().to_owned()))
-        .collect()
 }
 
 pub(crate) fn attempt(value: f64) -> String {
@@ -393,13 +403,29 @@ mod tests {
     fn a_search_reads_the_servers_answers() {
         let answers: Vec<AthleteSearchResponse> =
             wire::read(queries::SEARCH, wire_fixture!("results.search"));
-        let shapes: Vec<_> = answers
-            .iter()
-            .map(|answer| (answer.matched_name.is_some(), answer.results.len()))
+        let choices: Vec<_> = answers
+            .into_iter()
+            .map(|answer| (answer.choice, answer.results.len()))
             .collect();
+        let avery = || AthleteChoice::Athlete {
+            name: "Avery Fixture".to_owned(),
+        };
         assert_eq!(
-            shapes,
-            [(true, 1), (false, 2), (false, 0), (false, 0), (false, 0)]
+            choices,
+            [
+                (Some(avery()), 1),
+                (
+                    Some(AthleteChoice::Ambiguous {
+                        names: vec!["Avery Fixture".to_owned(), "Blake Fixture".to_owned()],
+                        truncated: false,
+                    }),
+                    2
+                ),
+                (Some(avery()), 1),
+                (None, 0),
+                (Some(AthleteChoice::None), 0),
+                (None, 0),
+            ]
         );
     }
 }
@@ -410,22 +436,6 @@ mod properties {
     use crate::fuzz_config::fuzz_config;
     use proptest::prelude::*;
 
-    fn named(name: &str, date: &str) -> LiftingResult {
-        serde_json::from_value(serde_json::json!({
-            "name": name, "meet": "Meet", "date": date, "age": "Senior", "body_weight": 70.0,
-            "snatch1": 0.0, "snatch2": 0.0, "snatch3": 0.0, "snatch_best": 0.0,
-            "cj1": 0.0, "cj2": 0.0, "cj3": 0.0, "cj_best": 0.0, "total": 0.0, "adaptive": false
-        }))
-        .unwrap()
-    }
-
-    fn spelling() -> impl Strategy<Value = String> {
-        prop_oneof![
-            "[ ]{0,2}(Ann|ANN|ann|Jos\u{e9}|Jose\u{301}|JOS\u{c9})[ ]{1,2}(Lee|LEE|lee)[ ]{0,2}",
-            ".{0,10}",
-        ]
-    }
-
     proptest! {
         #![proptest_config(fuzz_config())]
 
@@ -435,34 +445,6 @@ mod properties {
             prop_assert_eq!(normalize(&normalized), normalized.clone());
             prop_assert_eq!(normalized.trim(), normalized.as_str());
             prop_assert!(!normalized.contains("  "));
-        }
-
-        #[test]
-        fn each_athlete_is_listed_once_under_a_spelling_from_their_newest_row(
-            rows in prop::collection::vec((spelling(), "2026-0[1-9]-[12][0-9]"), 0..12),
-        ) {
-            let results: Vec<LiftingResult> =
-                rows.iter().map(|(name, date)| named(name, date)).collect();
-            let athletes = distinct_athletes(&results);
-            let mut expected: Vec<String> = rows
-                .iter()
-                .map(|(name, _)| normalize(name))
-                .filter(|key| !key.is_empty())
-                .collect();
-            expected.sort();
-            expected.dedup();
-            prop_assert_eq!(athletes.keys().cloned().collect::<Vec<_>>(), expected);
-            for (key, shown) in athletes {
-                let newest = rows
-                    .iter()
-                    .filter(|(name, _)| normalize(name) == key)
-                    .map(|(_, date)| date.as_str())
-                    .max();
-                let from_newest = rows.iter().any(|(name, date)| {
-                    normalize(name) == key && Some(date.as_str()) == newest && name.trim() == shown
-                });
-                prop_assert!(from_newest, "{shown:?} for {key:?}");
-            }
         }
 
         #[test]

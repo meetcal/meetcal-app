@@ -1,6 +1,7 @@
-use super::catalog::{DataPageLink, SearchField};
 use super::filters::SortOrder;
-use super::models::RecordHolder;
+use super::format::reference_value;
+use super::models::{RecordHolder, RecordLifts};
+use crate::routes::catalog::{DataPageLink, SearchField};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
@@ -20,9 +21,30 @@ pub(crate) fn DataPage(
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum StatusTone {
+    #[default]
+    Prompt,
+    Announced,
+    Error,
+}
+
 #[component]
-pub(crate) fn DataStatus(message: &'static str) -> impl IntoView {
-    view! { <p class="data-status">{message}</p> }
+pub(crate) fn DataStatus(
+    #[prop(optional, into)] message: String,
+    #[prop(optional)] tone: StatusTone,
+    #[prop(optional)] children: Option<Children>,
+) -> impl IntoView {
+    let (class, role) = match tone {
+        StatusTone::Prompt => ("data-status", None),
+        StatusTone::Announced => ("data-status", Some("status")),
+        StatusTone::Error => ("data-status error", Some("alert")),
+    };
+    let content = match children {
+        Some(children) => children(),
+        None => message.into_any(),
+    };
+    view! { <p class=class role=role>{content}</p> }
 }
 
 #[component]
@@ -36,19 +58,23 @@ pub(crate) fn SearchFieldLoading(field: SearchField) -> impl IntoView {
 }
 
 #[component]
-pub(crate) fn SelectOptions(values: Vec<String>, selected: Option<String>) -> impl IntoView {
-    values
+pub(crate) fn LabeledOptions(options: Vec<(String, String)>, selected: String) -> impl IntoView {
+    options
         .into_iter()
-        .map(|value| {
-            let is_selected = selected.as_ref().is_some_and(|selected| selected == &value);
-
-            view! {
-                <option value=value.clone() selected=is_selected>
-                    {value.clone()}
-                </option>
-            }
+        .map(|(value, label)| {
+            let is_selected = value == selected;
+            view! { <option value=value selected=is_selected>{label}</option> }
         })
         .collect_view()
+}
+
+#[component]
+pub(crate) fn SelectOptions(values: Vec<String>, selected: String) -> impl IntoView {
+    let options = values
+        .into_iter()
+        .map(|value| (value.clone(), value))
+        .collect();
+    view! { <LabeledOptions options selected /> }
 }
 
 pub(crate) const SELECT_STEP_SETTLE: std::time::Duration = std::time::Duration::from_millis(350);
@@ -68,25 +94,21 @@ pub(crate) fn steps_the_choice(key: &str) -> bool {
 }
 
 #[component]
-pub(crate) fn FilterSelect(
-    label: &'static str,
-    placeholder: &'static str,
-    values: Vec<String>,
+pub(crate) fn ChoiceSelect(
+    #[prop(into)] label: String,
     #[prop(into)] selected: Signal<String>,
-    #[prop(into)] on_select: Callback<String>,
-    #[prop(optional)] wide: bool,
+    #[prop(into)] on_choose: Callback<String>,
+    #[prop(default = "data-filter")] class: &'static str,
+    #[prop(optional)] label_class: Option<&'static str>,
+    #[prop(optional)] required: bool,
+    children: Children,
 ) -> impl IntoView {
-    let class = if wide {
-        "data-filter data-filter-wide"
-    } else {
-        "data-filter"
-    };
     let stepping = StoredValue::new(false);
     let pending = StoredValue::new_local(None::<(TimeoutHandle, String)>);
     let commit_pending = move || {
         if let Some((timer, value)) = pending.try_update_value(Option::take).flatten() {
             timer.clear();
-            on_select.run(value);
+            on_choose.run(value);
         }
     };
     let choose = move |value: String| {
@@ -94,7 +116,7 @@ pub(crate) fn FilterSelect(
             timer.clear();
         }
         if !stepping.get_value() {
-            on_select.run(value);
+            on_choose.run(value);
             return;
         }
         if let Ok(timer) = set_timeout_with_handle(commit_pending, SELECT_STEP_SETTLE) {
@@ -108,20 +130,42 @@ pub(crate) fn FilterSelect(
     });
 
     view! {
-        <label>
+        <label class=label_class>
             {label}
             <select
                 class=class
+                required=required
                 prop:value=move || selected.get()
                 on:keydown=move |event| stepping.set_value(steps_the_choice(&event.key()))
                 on:pointerdown=move |_| stepping.set_value(false)
                 on:blur=move |_| commit_pending()
                 on:change=move |event| choose(event_target_value(&event))
             >
-                <option value="">{placeholder}</option>
-                <SelectOptions values selected=Some(selected.get_untracked()) />
+                {children()}
             </select>
         </label>
+    }
+}
+
+#[component]
+pub(crate) fn FilterSelect(
+    label: &'static str,
+    placeholder: &'static str,
+    values: Vec<String>,
+    #[prop(into)] selected: Signal<String>,
+    #[prop(into)] on_select: Callback<String>,
+    #[prop(optional)] wide: bool,
+) -> impl IntoView {
+    let class = if wide {
+        "data-filter data-filter-wide"
+    } else {
+        "data-filter"
+    };
+    view! {
+        <ChoiceSelect label selected on_choose=on_select class>
+            <option value="">{placeholder}</option>
+            <SelectOptions values selected=selected.get_untracked() />
+        </ChoiceSelect>
     }
 }
 
@@ -130,31 +174,23 @@ pub(crate) fn SortSelect<S: SortOrder>(
     #[prop(into)] sort: Signal<S>,
     #[prop(into)] on_sort: Callback<S>,
 ) -> impl IntoView {
-    let initial = sort.get_untracked();
+    let options = S::ALL
+        .iter()
+        .map(|order| (order.value().to_owned(), order.label().to_owned()))
+        .collect();
     view! {
-        <label class="data-sort">
-            "Sort"
-            <select
-                class="data-filter"
-                prop:value=move || sort.get().value()
-                on:change=move |event| {
-                    if let Some(order) = S::parse(&event_target_value(&event)) {
-                        on_sort.run(order);
-                    }
+        <ChoiceSelect
+            label="Sort"
+            label_class="data-sort"
+            selected=Signal::derive(move || sort.get().value().to_owned())
+            on_choose=move |value: String| {
+                if let Some(order) = S::parse(&value) {
+                    on_sort.run(order);
                 }
-            >
-                {S::ALL
-                    .iter()
-                    .map(|order| {
-                        view! {
-                            <option value=order.value() selected=*order == initial>
-                                {order.label()}
-                            </option>
-                        }
-                    })
-                    .collect_view()}
-            </select>
-        </label>
+            }
+        >
+            <LabeledOptions options selected=sort.get_untracked().value().to_owned() />
+        </ChoiceSelect>
     }
 }
 
@@ -164,7 +200,16 @@ pub(crate) fn DataMetric(label: &'static str, value: String) -> impl IntoView {
 }
 
 #[component]
-pub(crate) fn RecordLift(value: String, holder: Option<RecordHolder>) -> impl IntoView {
+pub(crate) fn RecordLiftCells(lifts: RecordLifts) -> impl IntoView {
+    view! {
+        <RecordLift value=reference_value(lifts.snatch_record) holder=lifts.snatch_by />
+        <RecordLift value=reference_value(lifts.cj_record) holder=lifts.cj_by />
+        <RecordLift value=reference_value(lifts.total_record) holder=lifts.total_by />
+    }
+}
+
+#[component]
+fn RecordLift(value: String, holder: Option<RecordHolder>) -> impl IntoView {
     let holder = holder.map(|holder| {
         let detail = holder.detail();
         view! {
@@ -337,20 +382,50 @@ mod tests {
             ("wso_elite.rs", "the top 20 of each list"),
         ];
         for (name, page) in [
-            ("adaptive_records.rs", include_str!("adaptive_records.rs")),
-            ("club_dashboard.rs", include_str!("club_dashboard.rs")),
-            ("meet_center.rs", include_str!("meet_center.rs")),
-            ("national_rankings.rs", include_str!("national_rankings.rs")),
-            ("qual_totals.rs", include_str!("qual_totals.rs")),
-            ("rankings.rs", include_str!("rankings.rs")),
-            ("records.rs", include_str!("records.rs")),
+            (
+                "adaptive_records.rs",
+                include_str!("../pages/comp_data/adaptive_records.rs"),
+            ),
+            (
+                "club_dashboard.rs",
+                include_str!("../pages/comp_data/club_dashboard.rs"),
+            ),
+            (
+                "meet_center.rs",
+                include_str!("../pages/comp_data/meet_center.rs"),
+            ),
+            (
+                "national_rankings.rs",
+                include_str!("../pages/comp_data/national_rankings.rs"),
+            ),
+            (
+                "qual_totals.rs",
+                include_str!("../pages/comp_data/qual_totals.rs"),
+            ),
+            (
+                "rankings.rs",
+                include_str!("../pages/comp_data/rankings.rs"),
+            ),
+            ("records.rs", include_str!("../pages/comp_data/records.rs")),
             ("reference_table.rs", include_str!("reference_table.rs")),
-            ("results.rs", include_str!("results.rs")),
-            ("standards.rs", include_str!("standards.rs")),
-            ("wrapped.rs", include_str!("wrapped.rs")),
-            ("wso_dashboard.rs", include_str!("wso_dashboard.rs")),
-            ("wso_elite.rs", include_str!("wso_elite.rs")),
-            ("wso_records.rs", include_str!("wso_records.rs")),
+            ("results.rs", include_str!("../pages/comp_data/results.rs")),
+            (
+                "standards.rs",
+                include_str!("../pages/comp_data/standards.rs"),
+            ),
+            ("wrapped.rs", include_str!("../pages/comp_data/wrapped.rs")),
+            (
+                "wso_dashboard.rs",
+                include_str!("../pages/comp_data/wso_dashboard.rs"),
+            ),
+            (
+                "wso_elite.rs",
+                include_str!("../pages/comp_data/wso_elite.rs"),
+            ),
+            (
+                "wso_records.rs",
+                include_str!("../pages/comp_data/wso_records.rs"),
+            ),
         ] {
             let own_rows = page.contains("<tbody>");
             let allowed = bounded.iter().any(|(bounded, _)| *bounded == name);

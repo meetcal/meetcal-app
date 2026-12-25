@@ -15,7 +15,7 @@ import { askedGroup } from './lib/group';
 import { ALL_TIME, readGroup, readGroupMedals } from './lib/groupReads';
 import { type GroupLifter, type GroupYear, groupYears as yearsOfGroup, medalsByYear, topLifters } from './lib/groupStats';
 import { countedLifterOf, soleLifter } from './lib/lifterKeys';
-import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, rankAll, standardTables, withoutLotNumberRepeats } from './lib/elite';
+import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, peopleOfNumber, rankAll, standardTables, withoutLotNumberRepeats } from './lib/elite';
 import { byNameThenNewest, computeMeetResults } from './lib/meetData';
 import { editionSummaries, newestEditionFirst, type EditionSummary } from './lib/meetSummary';
 import { editionMedals, needsRoster, type EditionMedals } from './lib/placings';
@@ -28,6 +28,7 @@ import {
   hasResults,
   lifterById,
   lifterCard,
+  holderOfNumber,
   lifterOfEntry,
   newestFirst,
   registrationsOfMember,
@@ -52,6 +53,7 @@ import { compareBytes } from './lib/sort';
 import { datedSearch, readShownHistories, suggestedNames, type Histories, type SearchAnswer } from './lib/nameSearch';
 import { DEFAULT_FEDERATION, federationFilter, federationOfRow, filterFor, includeFederationsArg, isShownByDefault } from './lib/federations';
 import { federationOfSiteId } from './lib/sport80Sites';
+import { athleteChoice, type AthleteChoice } from './lib/athleteChoice';
 import { selectWrapped, type WrappedAnswer } from './lib/wrapped';
 import { meetKey } from './lib/viewKeys';
 import { readFreshView } from './lib/views';
@@ -190,8 +192,8 @@ export const eliteMembers = internalQuery({
       return date;
     };
     const members = await Promise.all(
-      memberIds.map(async (memberId): Promise<[string, { member: EliteMember; lifter: string | null } | null]> => {
-        const rows = await registrationsOfMember(ctx, memberId);
+      memberIds.map(async (memberId): Promise<[string, { member: EliteMember; lifter: string | null }][]> => {
+        const [rows, holder] = await Promise.all([registrationsOfMember(ctx, memberId), holderOfNumber(ctx, memberId)]);
         const registrations = await Promise.all(
           rows.map(async (row): Promise<EliteRegistration> => ({
             name: row.name,
@@ -203,11 +205,13 @@ export const eliteMembers = internalQuery({
             created: row._creationTime,
           })),
         );
-        const member = latestRegistration(registrations);
-        return [memberId, member === null ? null : { member, lifter: await lifterOfEntry(ctx, { memberId, name: member.name }) }];
+        return peopleOfNumber(memberId, registrations, holder).flatMap((person): [string, { member: EliteMember; lifter: string | null }][] => {
+          const member = latestRegistration(person.registrations);
+          return member === null ? [] : [[memberId, { member, lifter: person.lifter }]];
+        });
       }),
     );
-    return JSON.stringify(members);
+    return JSON.stringify(members.flat());
   },
 });
 
@@ -279,7 +283,9 @@ export const wsoElite = action({
     );
     const members: LinkedMember[] = looked
       .flat()
-      .flatMap(([memberKey, linked]) => (linked === null || !isMemberOf(linked.member, wso) ? [] : [{ memberKey, ...linked }]));
+      .flatMap(([memberId, linked]) =>
+        linked === null || !isMemberOf(linked.member, wso) ? [] : [{ memberKey: `${memberId}\u0000${normalizeName(linked.member.name)}`, ...linked }],
+      );
     const membersByKey = groupBy(members, ({ member }) => normalizeName(member.name));
 
     const [standards, read] = await Promise.all([
@@ -298,7 +304,9 @@ export const wsoElite = action({
       }
     }
 
-    return { wso, from, to, members: members.length, ...rankAll(results, methods, standardTables(standards)) };
+    const soleOf = new Map(read.flat().map(([key, { sole }]) => [key, sole]));
+    const people = [...membersByKey].flatMap(([key, namesakes]) => withoutLotNumberRepeats(namesakes, soleOf.get(key) ?? null));
+    return { wso, from, to, members: people.length, ...rankAll(results, methods, standardTables(standards)) };
   },
 });
 
@@ -570,18 +578,19 @@ export const search = query({
     pass: v.optional(v.string()),
     includeFederations: includeFederationsArg,
   },
-  handler: async (ctx, args): Promise<SearchAnswer> => {
+  handler: async (ctx, args): Promise<SearchAnswer & { choice: AthleteChoice | null }> => {
     requireNonEmpty('query', args.query);
     requireIsoDate('start_date', args.startDate);
     requireIsoDate('end_date', args.endDate);
     const shown = filterFor(args.includeFederations);
 
     if (args.startDate === undefined || args.endDate === undefined) {
-      return { matched_name: null, suggestions: await suggestedNames(ctx, args.query, shown), results: [], truncated: false };
+      return { matched_name: null, suggestions: await suggestedNames(ctx, args.query, shown), results: [], truncated: false, choice: null };
     }
     await premiumRead(ctx, 'results:search', args.pass);
     if (args.endDate < args.startDate) throw apiError(400, 'end_date must not be before start_date');
-    return await datedSearch(ctx, args.query, args.startDate, args.endDate, { shown });
+    const answer = await datedSearch(ctx, args.query, args.startDate, args.endDate, { shown });
+    return { ...answer, choice: athleteChoice(answer) };
   },
 });
 

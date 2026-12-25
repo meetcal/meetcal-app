@@ -1,0 +1,77 @@
+{
+  "function": "schedulePublications:publish",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "meet": "2026 Wire Fixture Builder Open",
+        "options": {
+          "days": [
+            {
+              "date": "2026-11-14",
+              "firstStart": "09:00"
+            },
+            {
+              "date": "2026-11-15",
+              "firstStart": "09:00"
+            }
+          ],
+          "sessionMinutes": 120,
+          "breakMinutes": 0,
+          "maxAthletesPerPlatform": 15,
+          "maxSessionsPerDay": null,
+          "platforms": [
+            "Red",
+            "Blue"
+          ],
+          "grouping": "weightClass",
+          "separateAgeGroups": true,
+          "order": "womenThenMen"
+        },
+        "edits": [],
+        "base": "published",
+        "baseVersion": "3",
+        "contactEmail": null
+      },
+      "body": {
+        "status": "pending",
+        "sessions": 2,
+        "athletes": 4,
+        "version": "3"
+      }
+    },
+    {
+      "args": {
+        "meet": "2026 Wire Fixture Builder Classic",
+        "options": {
+          "days": [
+            {
+              "date": "2026-12-05",
+              "firstStart": "09:00"
+            }
+          ],
+          "sessionMinutes": 120,
+          "breakMinutes": 0,
+          "maxAthletesPerPlatform": 15,
+          "maxSessionsPerDay": null,
+          "platforms": [
+            "Red"
+          ],
+          "grouping": "weightClass",
+          "separateAgeGroups": true,
+          "order": "womenThenMen"
+        },
+        "edits": [],
+        "base": "entries",
+        "baseVersion": null,
+        "contactEmail": null
+      },
+      "body": {
+        "status": "live",
+        "sessions": 2,
+        "athletes": 2,
+        "version": "1"
+      }
+    }
+  ]
+}
