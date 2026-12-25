@@ -93,7 +93,7 @@ struct AthleteQuery: EntityStringQuery {
             var best: [String: AthleteEntity] = [:]
             var order: [String] = []
             for match in matches {
-                let key = match.name.lowercased()
+                let key = match.id
                 if let existing = best[key] {
                     if existing.sessionNumber == nil, match.sessionNumber != nil {
                         best[key] = match
@@ -104,7 +104,7 @@ struct AthleteQuery: EntityStringQuery {
                 }
             }
             let deduped = order.compactMap { best[$0] }
-            if !deduped.isEmpty { return deduped }
+            if !deduped.isEmpty { return exactNamesFirst(deduped, for: string) }
         }
 
         guard !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
@@ -114,10 +114,15 @@ struct AthleteQuery: EntityStringQuery {
             + (response.suggestions ?? [])
             + (response.results?.compactMap { $0.name } ?? [])
         var seen = Set<String>()
-        return names.compactMap { name -> AthleteEntity? in
+        let found = names.compactMap { name -> AthleteEntity? in
             guard seen.insert(name.lowercased()).inserted else { return nil }
             return AthleteEntity(named: name)
         }
+        return exactNamesFirst(found, for: string)
+    }
+
+    static func exactNamesFirst(_ athletes: [AthleteEntity], for name: String) -> [AthleteEntity] {
+        athletes.filter { sameName($0.name, name) } + athletes.filter { !sameName($0.name, name) }
     }
 
     func suggestedEntities() async throws -> [AthleteEntity] {

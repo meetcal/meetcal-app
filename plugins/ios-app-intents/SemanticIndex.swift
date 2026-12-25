@@ -31,7 +31,7 @@ private func spotlightLine(_ parts: [String?]) -> String {
 
 extension SavedSessionEntity: SpotlightItem {
     var spotlightTitle: String { "Session \(sessionNumber) — \(meet)" }
-    var spotlightDetail: String { spotlightLine([platform, weightClass, startTime]) }
+    var spotlightDetail: String { scheduleLine }
     var spotlightKeywords: [String] { ["session", "saved", meet, platform, weightClass] }
 }
 
