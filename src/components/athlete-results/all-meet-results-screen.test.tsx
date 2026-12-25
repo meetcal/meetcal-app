@@ -93,7 +93,7 @@ it("drops the previous results when the query is shortened below 3 characters", 
 
   const rendered = JSON.stringify(tree.toJSON());
   expect(rendered).not.toContain("Jane Smith");
-  expect(rendered).toContain("Type at least");
+  expect(rendered).toContain("Type at Least");
   expect(mockSearch).toHaveBeenCalledTimes(1);
 });
 

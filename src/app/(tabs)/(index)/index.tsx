@@ -340,7 +340,7 @@ export default function ScheduleScreen() {
         >
           {loadError ? (
             <LoadFailureState
-              subject="schedule"
+              subject="Schedule"
               isOffline={isOffline}
               image={require("@/assets/images/MeetCal-no-bg.png")}
               imageSize={144}

@@ -141,7 +141,7 @@ export default function SessionAthletes({
         <SessionAthletesFrame colors={colors}>
           <View style={styles.loadingContainer} testID="session-athletes-load-error">
             <LoadFailureState
-              subject="athlete list"
+              subject="Athlete List"
               isOffline={isOffline}
               onRetry={() => {
                 void refreshAthletes();

@@ -90,12 +90,12 @@ function ClubMeetsListScreenContent() {
   const renderEmptyState = () => {
     if (isLoading) return <CenteredLoading label="Loading meets..." />;
     if (allMeets.length > 0) {
-      return <EmptyState title={`No meets match "${meetQuery}"`} message="Try a different search." />;
+      return <EmptyState title={`No Meets Match "${meetQuery}"`} message="Try a different search." />;
     }
     if (error || isOffline) {
-      return <LoadFailureState subject="meet list" isOffline={isOffline} onRetry={loadMeets} />;
+      return <LoadFailureState subject="Meet List" isOffline={isOffline} onRetry={loadMeets} />;
     }
-    return <EmptyState title={`No meets found for ${club}`} />;
+    return <EmptyState title={`No Meets Found for ${club}`} />;
   };
 
   const renderMeetItem = ({ item }: { item: ClubMeet }) => {

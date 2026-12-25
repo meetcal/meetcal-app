@@ -127,7 +127,7 @@ function MeetResultsByClubScreenContent() {
         {isLoading ? (
           <CenteredLoading label="Loading statistics..." />
         ) : (
-          <LoadFailureState subject="meet recap" isOffline={isOffline} onRetry={loadStats} />
+          <LoadFailureState subject="Meet Recap" isOffline={isOffline} onRetry={loadStats} />
         )}
       </ThemedView>
     );

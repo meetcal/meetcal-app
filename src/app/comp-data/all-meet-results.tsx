@@ -81,7 +81,7 @@ function AllMeetResultsScreenContent() {
         return (
           <LoadFailureState
             style={styles.aboveKeyboard}
-            subject="athlete list"
+            subject="Athlete List"
             isOffline={status === "offline"}
             onRetry={() => onQueryChange(searchText)}
           />
@@ -90,7 +90,7 @@ function AllMeetResultsScreenContent() {
         return (
           <EmptyState
             icon={searchIcon}
-            title="Search for an athlete"
+            title="Search for an Athlete"
             message="Enter a name to view their meet history"
           />
         );
@@ -98,11 +98,11 @@ function AllMeetResultsScreenContent() {
         return (
           <EmptyState
             icon={searchIcon}
-            title={`Type at least ${NAME_SEARCH_MIN_LENGTH} characters to search`}
+            title={`Type at Least ${NAME_SEARCH_MIN_LENGTH} Characters to Search`}
           />
         );
       case "results":
-        return <EmptyState title="No athletes found" />;
+        return <EmptyState title="No Athletes Found" />;
     }
   };
 

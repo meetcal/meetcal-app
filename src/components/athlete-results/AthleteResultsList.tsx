@@ -39,7 +39,7 @@ function ResultsPlaceholder({
           <LoadingLabel label="" style={[styles.loadingLabel, { color: colors.secondaryText }]} />
         </View>
       ) : results.loadFailed ? (
-        <LoadFailureState subject="results list" isOffline={isOffline} onRetry={results.retryLoad} />
+        <LoadFailureState subject="Results List" isOffline={isOffline} onRetry={results.retryLoad} />
       ) : (
         <View style={styles.emptyStateContainer}>
           <ThemedText style={[styles.emptyStateText, { color: colors.secondaryText }]}>

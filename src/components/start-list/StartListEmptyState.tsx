@@ -23,7 +23,7 @@ export function StartListEmptyState({
     return (
       <LoadFailureState
         style={styles.listEmpty}
-        subject="start list"
+        subject="Start List"
         isOffline={loadFailure === "offline"}
         onRetry={onRetry}
         icon={

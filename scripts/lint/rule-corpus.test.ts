@@ -335,6 +335,12 @@ export const time = new RegExp('^\\d{2}:\\d{2}$');`,
   },
   {
     rule: 'meetcal-labels/title-case',
+    file: 'src/components/corpus/failure.tsx',
+    violation: 'import { LoadFailureState } from "@/components/ui/LoadFailureState";\nexport const Failed = () => <LoadFailureState subject="club list" isOffline onRetry={() => {}} />;\n',
+    clean: 'import { LoadFailureState } from "@/components/ui/LoadFailureState";\nexport const Failed = () => <LoadFailureState subject="Club List" isOffline onRetry={() => {}} />;\n',
+  },
+  {
+    rule: 'meetcal-labels/title-case',
     file: 'src/components/corpus/alert.ts',
     violation: 'import { Alert } from "react-native";\nexport const ask = () => Alert.alert("Leave Now", "Your changes are kept.", [{ text: "Not now" }]);\n',
     clean: 'import { Alert } from "react-native";\nexport const ask = () => Alert.alert("Leave This Page?", "your changes are kept", [{ text: "Not Now" }]);\n',

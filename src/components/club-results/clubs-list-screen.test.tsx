@@ -55,7 +55,7 @@ describe("Clubs list search", () => {
 
   it("names the trimmed query when nothing matches", () => {
     search("Nowhere  ");
-    expect(JSON.stringify(tree.toJSON())).toContain('No clubs found matching \\"Nowhere\\"');
+    expect(JSON.stringify(tree.toJSON())).toContain('No Clubs Match \\"Nowhere\\"');
   });
 
   it("lets the first tap on a club reach the row while the keyboard is up", () => {

@@ -17,6 +17,7 @@ const oxlintLintedPaths = [
   'lint-colors.cjs',
   'lint-dates.cjs',
   'lint-errors.cjs',
+  'lint-labels.cjs',
   'lint-layers.cjs',
   'lint-owners.cjs',
   'lint-request-timeouts.cjs',
