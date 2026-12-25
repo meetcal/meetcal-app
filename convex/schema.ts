@@ -498,6 +498,7 @@ export default defineSchema({
     rebuildHeartbeat: v.optional(v.number()),
     rebuildRestarts: v.optional(v.number()),
     rebuildFailures: v.optional(v.number()),
+    rebuildRequested: v.optional(v.boolean()),
     rebuildPosition: v.optional(
       v.object({
         stage: v.string(),

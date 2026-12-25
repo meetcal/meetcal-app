@@ -1,6 +1,7 @@
 import { syncMeetNames } from '../meetNames';
 import { isStringList, isTextPair, parsedAs } from '../lib/json';
 import { chunks } from '../lib/concurrency';
+import type { FunctionReference } from 'convex/server';
 import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
@@ -262,17 +263,17 @@ export const refreshJob = internalAction({
   },
 });
 
-async function beginOrRetry(ctx: ActionCtx): Promise<RefreshBegin> {
+export async function beginOrRetry(ctx: ActionCtx, job: FunctionReference<'action', 'internal'>, options: { retry?: boolean } = {}): Promise<RefreshBegin> {
   try {
-    return await ctx.runMutation(internal.views.beginRefresh, { lease: true });
+    return await ctx.runMutation(internal.views.beginRefresh, { lease: true, ...options });
   } catch (error) {
-    await ctx.scheduler.runAfter(REFRESH_BUSY_RETRY_MS, internal.views.refresh, {});
+    await ctx.scheduler.runAfter(REFRESH_BUSY_RETRY_MS, job, {});
     throw error;
   }
 }
 
 async function runRefresh(ctx: ActionCtx, after?: number): Promise<Record<string, number>> {
-  const begin = await beginOrRetry(ctx);
+  const begin = await beginOrRetry(ctx, internal.views.refresh);
   if (begin.busy) return { busy: 1 };
   try {
     return await refreshWith(ctx, begin, after);
@@ -407,7 +408,7 @@ async function refreshTargets(ctx: ActionCtx, hints: readonly Hint[]): Promise<R
         }
         const stats = listing.keys.some((key) => athleteChangeAffects('stats', since.get(key), listing.statsMeta ?? undefined));
         const ok = await build(`${stats ? 'timelines and stats' : 'timelines'} of ${listing.meet}`, async () => {
-          await ctx.runMutation(internal.views.buildMeetTimelines, { meet: listing.meet });
+          await ctx.runMutation(internal.views.buildMeetTimelines, { meet: listing.meet, changed: listing.keys });
           if (stats) await buildStats(ctx, listing.meet);
         });
         if (!ok) listing.keys.forEach((key) => blocked.add(key));
