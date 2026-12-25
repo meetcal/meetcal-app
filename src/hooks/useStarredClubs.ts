@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 
 export const STARRED_CLUBS_KEY = "starredClubs";
 

@@ -1,16 +1,13 @@
 import { stackHeaderOptions } from "@/lib/stack-header-options";
 import { AndroidCalendarSetting } from "@/components/profile/AndroidCalendarSetting";
-import { getChevronIcon } from "@/lib/start-list-utils";
 import { AutoUnsaveSetting } from "@/components/profile/AutoUnsaveSetting";
 import { ClerkAccountModal } from "@/components/profile/ClerkAccountModal";
 import { NotificationSettings } from "@/components/profile/NotificationSettings";
-import { ProfileActionSetting } from "@/components/profile/ProfileActionSetting";
-import { IconSymbol } from "@/components/ui/IconSymbol";
+import { ListRow } from "@/components/ui/ListRow";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
-import { useSubscription } from "@/contexts/SubscriptionContext";
 import { useAccountSheetCleanup } from "@/hooks/useAccountSheetCleanup";
 import { useAppColors } from "@/hooks/useAppColors";
 import {
@@ -20,8 +17,6 @@ import {
 } from "@/lib/account-deletion";
 import { clearAuthCache } from "@/lib/authCache";
 import { clearCachedMeetData, clearCacheToast } from "@/lib/database/clear-cache";
-import { resolvePremiumAccess } from "@/lib/premium-access";
-import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { openWebLink } from "@/utils/openWebLink";
 import { SUBMIT_MEET_ROUTE } from "@/lib/meet-submission";
 import {
@@ -50,44 +45,17 @@ import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 import { devLog } from "@/lib/logger";
 import { Palette } from "@/constants/Palette";
 
-export type SubscriptionStatus = "free" | "quarterly" | "lifetime" | "unknown";
-
-function ProfileField({
-  label,
-  value,
-  onPress,
-}: {
-  label: string;
-  value: string;
-  onPress: () => void;
-}) {
-  const colors = useAppColors();
-  return (
-    <Pressable
-      style={({ pressed }) => [
-        styles.section,
-        { backgroundColor: colors.card },
-        pressed && { backgroundColor: colors.pressed },
-      ]}
-      onPress={onPress}
-    >
-      <View style={styles.fieldRow}>
-        <View>
-          <ThemedText style={[styles.label, { color: colors.text }]}>
-            {label}
-          </ThemedText>
-          <ThemedText style={[styles.value, { color: colors.secondaryText }]}>
-            {value || "Not set"}
-          </ThemedText>
-        </View>
-        <IconSymbol
-          name={getChevronIcon("right")}
-          size={20}
-          color={colors.link}
-        />
-      </View>
-    </Pressable>
-  );
+async function openCustomerCenter(): Promise<void> {
+  try {
+    const { default: RevenueCatUI } = await import("react-native-purchases-ui");
+    await RevenueCatUI.presentCustomerCenter();
+  } catch (error) {
+    console.error("Error opening Customer Center:", error);
+    showToast({
+      type: "error",
+      message: "Unable to open Customer Center. Please try again later.",
+    });
+  }
 }
 
 export default function ProfileScreen() {
@@ -103,16 +71,6 @@ export default function ProfileScreen() {
   const [isSigningOut, setIsSigningOut] = useState(false);
   const signOutInFlight = useRef(false);
   const insets = useSafeAreaInsets();
-  const {
-    isSubscribed,
-    subscriptionType,
-    isLoading: isSubscriptionLoading,
-  } = useSubscription();
-  const premiumAccess = resolvePremiumAccess({
-    isSubscribed,
-    isLoading: isSubscriptionLoading,
-  });
-  const { requireAuth } = useAuthGuard();
   const { forceSync, refreshAvailableMeets } = useSelectedMeet();
 
   useEffect(() => {
@@ -200,6 +158,23 @@ export default function ProfileScreen() {
     }
   };
 
+  const confirmClearCache = () => {
+    Alert.alert(
+      "Clear Cache",
+      "This will clear cached meet data on this device and immediately re-sync it.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Clear Cache",
+          style: "destructive",
+          onPress: () => {
+            void handleClearCache();
+          },
+        },
+      ],
+    );
+  };
+
   return (
     <ThemedView
       style={[styles.container, { backgroundColor: colors.background }, screenInsets]}
@@ -224,9 +199,10 @@ export default function ProfileScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={[styles.card, { backgroundColor: colors.card }]}>
-          <ProfileField
+          <ListRow
             label="Edit Profile"
-            value={user?.primaryEmailAddress?.emailAddress || ""}
+            detail={user?.primaryEmailAddress?.emailAddress || "Not set"}
+            isLast
             onPress={() => {
               accountSheet.opened(user?.id);
               setIsAccountOpen(true);
@@ -235,23 +211,16 @@ export default function ProfileScreen() {
         </View>
 
         <View style={[styles.card, { backgroundColor: colors.card }]}>
-          <NotificationSettings
-            subscriptionStatus={subscriptionType ?? "unknown"}
-            requireAuth={requireAuth}
-            router={router}
-          />
-          <AutoUnsaveSetting
-            premiumAccess={premiumAccess}
-            requireAuth={requireAuth}
-            router={router}
-          />
-          <ProfileActionSetting
+          <NotificationSettings />
+          <AutoUnsaveSetting />
+          <ListRow
             label="Widget Settings"
-            description={
+            detail={
               Platform.OS === "ios"
                 ? "Set filters for large Apple widgets."
                 : "Set filters for home screen widgets."
             }
+            isLast={Platform.OS !== "android"}
             onPress={() => router.push("/schedule-toolbar/widget-settings")}
           />
           {Platform.OS === "android" && (
@@ -260,129 +229,19 @@ export default function ProfileScreen() {
         </View>
 
         <View style={[styles.card, { backgroundColor: colors.card }]}>
-          <Pressable
-            style={({ pressed }) => [
-              styles.section,
-              {
-                borderBottomWidth: StyleSheet.hairlineWidth,
-                borderBottomColor: colors.border,
-              },
-              pressed && { backgroundColor: colors.pressed },
-            ]}
-            onPress={async () => {
-              try {
-                const { default: RevenueCatUI } = await import(
-                  "react-native-purchases-ui"
-                );
-                await RevenueCatUI.presentCustomerCenter();
-              } catch (error) {
-                console.error("Error opening Customer Center:", error);
-                showToast({
-                  type: "error",
-                  message: "Unable to open Customer Center. Please try again later.",
-                });
-              }
-            }}
-          >
-            <View style={styles.fieldRow}>
-              <ThemedText style={[styles.label, { color: colors.text }]}>
-                Customer Support
-              </ThemedText>
-              <IconSymbol
-                name={getChevronIcon("right")}
-                size={20}
-                color={colors.link}
-              />
-            </View>
-          </Pressable>
-
-          <Pressable
+          <ListRow label="Customer Support" onPress={() => void openCustomerCenter()} />
+          <ListRow
             testID="profile-submit-meet"
-            style={({ pressed }) => [
-              styles.section,
-              {
-                borderBottomWidth: StyleSheet.hairlineWidth,
-                borderBottomColor: colors.border,
-              },
-              pressed && { backgroundColor: colors.pressed },
-            ]}
+            label="Submit a Meet"
             onPress={() => router.push(SUBMIT_MEET_ROUTE)}
-          >
-            <View style={styles.fieldRow}>
-              <ThemedText style={[styles.label, { color: colors.text }]}>
-                Submit a Meet
-              </ThemedText>
-              <IconSymbol
-                name={getChevronIcon("right")}
-                size={20}
-                color={colors.link}
-              />
-            </View>
-          </Pressable>
-
-          <Pressable
-            style={({ pressed }) => [
-              styles.section,
-              {
-                borderBottomWidth: StyleSheet.hairlineWidth,
-                borderBottomColor: colors.border,
-              },
-              pressed && { backgroundColor: colors.pressed },
-            ]}
-            onPress={sendEmailFeedback}
-          >
-            <View style={styles.fieldRow}>
-              <ThemedText style={[styles.label, { color: colors.text }]}>
-                Submit Feedback
-              </ThemedText>
-              <IconSymbol
-                name={getChevronIcon("right")}
-                size={20}
-                color={colors.link}
-              />
-            </View>
-          </Pressable>
-
-          <Pressable
-            disabled={isClearingCache}
-            style={({ pressed }) => [
-              styles.section,
-              isClearingCache && styles.disabledSection,
-              pressed && !isClearingCache && { backgroundColor: colors.pressed },
-            ]}
-            onPress={() => {
-              if (isClearingCache) return;
-              Alert.alert(
-                "Clear Cache",
-                "This will clear cached meet data on this device and immediately re-sync it.",
-                [
-                  { text: "Cancel", style: "cancel" },
-                  {
-                    text: "Clear Cache",
-                    style: "destructive",
-                    onPress: () => {
-                      void handleClearCache();
-                    },
-                  },
-                ],
-              );
-            }}
-          >
-            <View style={styles.fieldRow}>
-              <ThemedText style={[styles.label, { color: colors.text }]}> 
-                {isClearingCache ? "Clearing Cache..." : "Clear Cache"}
-              </ThemedText>
-              {isClearingCache ? (
-                <ActivityIndicator size="small" color={colors.link} />
-              ) : (
-                <IconSymbol
-                  name={getChevronIcon("right")}
-                  size={20}
-                  color={colors.link}
-                />
-              )}
-            </View>
-          </Pressable>
+          />
+          <ListRow label="Submit Feedback" onPress={sendEmailFeedback} />
+          <ListRow
+            label={isClearingCache ? "Clearing Cache..." : "Clear Cache"}
+            busy={isClearingCache}
+            isLast
+            onPress={confirmClearCache}
+          />
         </View>
 
         <View style={styles.legalLinks}>
@@ -439,7 +298,7 @@ export default function ProfileScreen() {
         </Pressable>
 
         <TouchableOpacity
-          style={[styles.signOutButton, isSigningOut && styles.disabledSection]}
+          style={[styles.signOutButton, isSigningOut && styles.disabledButton]}
           onPress={handleSignOut}
           disabled={isSigningOut}
           accessibilityRole="button"
@@ -485,25 +344,8 @@ const styles = StyleSheet.create({
     elevation: 2,
     overflow: "hidden",
   },
-  section: {
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-  },
-  disabledSection: {
+  disabledButton: {
     opacity: 0.65,
-  },
-  fieldRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  label: {
-    fontSize: 16,
-    fontWeight: "500",
-    marginBottom: 4,
-  },
-  value: {
-    fontSize: 15,
   },
   signOutButton: {
     backgroundColor: Palette.systemRed,

@@ -1,47 +1,41 @@
-import { Ionicons } from "@expo/vector-icons";
+import type { Ionicons } from "@expo/vector-icons";
+import type { SymbolViewProps } from "expo-symbols";
 import type React from "react";
 
 type IoniconName = React.ComponentProps<typeof Ionicons>["name"];
 
-const ioniconForSfSymbol: Record<string, IoniconName> = {
+export const ioniconForSfSymbol = {
+  "arrow.clockwise": "refresh",
+  "arrow.down.circle": "arrow-down-circle",
+  "arrow.up.arrow.down": "swap-vertical",
+  bookmark: "bookmark",
+  "bookmark.fill": "bookmark",
+  calendar: "calendar",
+  "chart.bar.fill": "stats-chart",
+  checkmark: "checkmark",
+  "checkmark.circle.fill": "checkmark-circle",
   "chevron.down": "chevron-down",
   "chevron.left": "chevron-back",
   "chevron.right": "chevron-forward",
-  "chevron.up": "chevron-up",
-  "arrow.back": "arrow-back",
-  calendar: "calendar",
-  "bookmark.fill": "bookmark",
-  "line.3.horizontal.decrease": "filter",
+  "crown.fill": "diamond",
   "info.circle.fill": "information-circle",
   "list.bullet": "list",
-  checkmark: "checkmark",
-  "checkmark.circle.fill": "checkmark-circle",
-  "xmark.circle.fill": "close-circle",
-  plus: "add",
-  magnifyingglass: "search",
-  "arrow.down.circle": "arrow-down-circle",
-  "arrow.clockwise": "refresh",
-  "arrow.up.arrow.down": "swap-vertical",
   lock: "lock-closed",
-  xmark: "close",
-  close: "close",
-  download: "download",
+  "lock.fill": "lock-closed",
+  magnifyingglass: "search",
+  "person.3.fill": "people",
+  "person.circle.fill": "person-circle-sharp",
+  photo: "image",
+  plus: "add",
+  "scalemass.fill": "barbell",
   "square.and.arrow.down": "download",
   "square.and.arrow.up": "share-outline",
-  "wifi.slash": "cloud-offline",
-  "chart.bar.fill": "stats-chart",
-  bookmark: "bookmark",
-  trash: "trash",
+  star: "star-outline",
   "star.fill": "star",
-  "crown.fill": "diamond",
-};
+  trash: "trash",
+  "wifi.slash": "cloud-offline",
+  xmark: "close",
+  "xmark.circle.fill": "close-circle",
+} as const satisfies Partial<Record<Extract<SymbolViewProps["name"], string>, IoniconName>>;
 
-function isIoniconName(name: string): name is IoniconName {
-  return Object.hasOwn(Ionicons.glyphMap, name);
-}
-
-export function ioniconFor(sfSymbolName: string): IoniconName | null {
-  const mapped = ioniconForSfSymbol[sfSymbolName];
-  if (mapped !== undefined) return mapped;
-  return isIoniconName(sfSymbolName) ? sfSymbolName : null;
-}
+export type AppIconName = keyof typeof ioniconForSfSymbol;

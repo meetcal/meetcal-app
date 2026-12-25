@@ -15,9 +15,7 @@ import {
   View,
 } from "react-native";
 import { Palette } from "@/constants/Palette";
-import { AppModal } from "@/components/ui/AppModal";
-
-const OVERLAY_PADDING = 20;
+import { ModalCard } from "@/components/ui/ModalCard";
 
 export default function EventInfoScreen() {
   const colors = useAppColors();
@@ -170,93 +168,74 @@ export default function EventInfoScreen() {
         )}
       </View>
 
-      <AppModal
+      <ModalCard
+        testID="venue-map-chooser"
         visible={showVenueMapModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowVenueMapModal(false)}
-      >
-        {(screenInsets) => (
+        onClose={() => setShowVenueMapModal(false)}
+        header={
+          <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
+            <ThemedText style={[styles.modalTitle, { color: colors.text }]}>
+              Venue Map
+            </ThemedText>
+          </View>
+        }
+        footer={
           <Pressable
-            testID="venue-map-overlay"
-            style={[
-              styles.modalOverlay,
-              {
-                backgroundColor: colors.modalBackground,
-                paddingLeft: OVERLAY_PADDING + screenInsets.paddingLeft,
-                paddingRight: OVERLAY_PADDING + screenInsets.paddingRight,
-              },
+            accessibilityRole="button"
+            accessibilityLabel="Cancel"
+            style={({ pressed }) => [
+              styles.modalOption,
+              styles.modalCancel,
+              pressed && { backgroundColor: colors.pressed },
             ]}
             onPress={() => setShowVenueMapModal(false)}
           >
-            <Pressable
-              style={[styles.modalContent, { backgroundColor: colors.card }]}
-              onPress={(event) => event.stopPropagation()}
+            <ThemedText
+              style={[styles.modalOptionText, { color: colors.secondaryText }]}
             >
-              <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
-                <ThemedText style={[styles.modalTitle, { color: colors.text }]}>
-                  Venue Map
-                </ThemedText>
-              </View>
-
-              <Pressable
-                testID="venue-map-pdf-option"
-                accessibilityRole="button"
-                accessibilityLabel="PDF"
-                style={({ pressed }) => [
-                  styles.modalOption,
-                  { borderBottomColor: colors.border },
-                  pressed && { backgroundColor: colors.pressed },
-                ]}
-                onPress={() => {
-                  setShowVenueMapModal(false);
-                  void openVenueMapPdf();
-                }}
-              >
-                <ThemedText style={[styles.modalOptionText, { color: colors.link }]}>
-                  PDF
-                </ThemedText>
-              </Pressable>
-
-              <Pressable
-                testID="venue-map-apple-option"
-                accessibilityRole="button"
-                accessibilityLabel="Apple Maps"
-                style={({ pressed }) => [
-                  styles.modalOption,
-                  { borderBottomColor: colors.border },
-                  pressed && { backgroundColor: colors.pressed },
-                ]}
-                onPress={() => {
-                  setShowVenueMapModal(false);
-                  void openVenueMapApple();
-                }}
-              >
-                <ThemedText style={[styles.modalOptionText, { color: colors.link }]}>
-                  Apple Maps
-                </ThemedText>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Cancel"
-                style={({ pressed }) => [
-                  styles.modalOption,
-                  styles.modalCancel,
-                  pressed && { backgroundColor: colors.pressed },
-                ]}
-                onPress={() => setShowVenueMapModal(false)}
-              >
-                <ThemedText
-                  style={[styles.modalOptionText, { color: colors.secondaryText }]}
-                >
-                  Cancel
-                </ThemedText>
-              </Pressable>
-            </Pressable>
+              Cancel
+            </ThemedText>
           </Pressable>
-        )}
-      </AppModal>
+        }
+      >
+        <Pressable
+          testID="venue-map-pdf-option"
+          accessibilityRole="button"
+          accessibilityLabel="PDF"
+          style={({ pressed }) => [
+            styles.modalOption,
+            { borderBottomColor: colors.border },
+            pressed && { backgroundColor: colors.pressed },
+          ]}
+          onPress={() => {
+            setShowVenueMapModal(false);
+            void openVenueMapPdf();
+          }}
+        >
+          <ThemedText style={[styles.modalOptionText, { color: colors.link }]}>
+            PDF
+          </ThemedText>
+        </Pressable>
+
+        <Pressable
+          testID="venue-map-apple-option"
+          accessibilityRole="button"
+          accessibilityLabel="Apple Maps"
+          style={({ pressed }) => [
+            styles.modalOption,
+            { borderBottomColor: colors.border },
+            pressed && { backgroundColor: colors.pressed },
+          ]}
+          onPress={() => {
+            setShowVenueMapModal(false);
+            void openVenueMapApple();
+          }}
+        >
+          <ThemedText style={[styles.modalOptionText, { color: colors.link }]}>
+            Apple Maps
+          </ThemedText>
+        </Pressable>
+      </ModalCard>
     </ThemedView>
   );
 }
@@ -311,15 +290,6 @@ const styles = StyleSheet.create({
   divider: {
     height: StyleSheet.hairlineWidth,
     marginHorizontal: 16,
-  },
-  modalOverlay: {
-    flex: 1,
-    justifyContent: "center",
-    paddingVertical: OVERLAY_PADDING,
-  },
-  modalContent: {
-    borderRadius: 16,
-    overflow: "hidden",
   },
   modalHeader: {
     paddingHorizontal: 16,

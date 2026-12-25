@@ -15,7 +15,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ViewShot from "react-native-view-shot";
 import { IconSymbol } from "@/components/ui/IconSymbol";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { PulsingDot, SLIDE_DOT_SIZE } from "@/components/wrapped/PulsingDot";
 import { SLIDE_COUNT, WrappedSlide } from "@/components/wrapped/WrappedSlide";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";
@@ -54,7 +54,8 @@ async function shareWrappedAsTextOrWarn(wrapped: WrappedYear) {
 
 export function WrappedStory({ wrapped, onClose }: { wrapped: WrappedYear; onClose: () => void }) {
   const insets = useSafeAreaInsets();
-  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const { width: screenWidth, height: windowHeight } = useWindowDimensions();
+  const [slideHeight, setSlideHeight] = useState(windowHeight);
   const [currentSlide, setCurrentSlide] = useState(0);
   const flatListRef = useRef<FlatList>(null);
   const viewShotRef = useRef<React.ComponentRef<typeof ViewShot>>(null);
@@ -104,11 +105,11 @@ export function WrappedStory({ wrapped, onClose }: { wrapped: WrappedYear; onClo
       athleteName={wrapped.athleteName}
       year={wrapped.yearSearched}
       width={screenWidth}
-      height={screenHeight}
+      height={slideHeight}
       insets={insets}
       onTapAtScreenX={handleTapAtScreenX}
     />
-  ), [wrapped, currentSlide, screenWidth, screenHeight, insets, handleTapAtScreenX]);
+  ), [wrapped, currentSlide, screenWidth, slideHeight, insets, handleTapAtScreenX]);
 
   return (
     <View style={wrappedStyles.storyContainer}>
@@ -116,6 +117,8 @@ export function WrappedStory({ wrapped, onClose }: { wrapped: WrappedYear; onClo
       <ViewShot ref={viewShotRef} style={StyleSheet.absoluteFill} options={{ format: "png", quality: 1 }}>
         <FlatList
           ref={flatListRef}
+          testID="wrapped-slides"
+          onLayout={({ nativeEvent }) => setSlideHeight(nativeEvent.layout.height)}
           data={Array.from(SLIDE_INDEXES)}
           renderItem={renderSlide}
           keyExtractor={(item) => item.toString()}

@@ -1,33 +1,30 @@
 import { athleteResultsHref } from "@/lib/athlete-results-route";
 import { SLIDE_IN_FROM_RIGHT, stackHeaderOptions } from "@/lib/stack-header-options";
+import { CenteredLoading } from "@/components/ui/CenteredLoading";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { IconSymbol } from "@/components/ui/IconSymbol";
-import { getChevronIcon } from "@/lib/start-list-utils";
-import { useIsOffline } from "@/hooks/useIsOffline";
-import { useRetryOnReconnect } from "@/hooks/useRetryOnReconnect";
+import { LoadFailureState } from "@/components/ui/LoadFailureState";
+import { SearchField } from "@/components/ui/SearchField";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { useAppColors } from "@/hooks/useAppColors";
-import { searchAthletesByName } from "@/lib/database/queries";
-import { isNetworkAvailable } from "@/lib/networkUtils";
+import { NAME_SEARCH_MIN_LENGTH, useNameSearch } from "@/hooks/useNameSearch";
 import { posthog } from "@/lib/posthog";
 import { Stack, useRouter } from "expo-router";
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
-  ActivityIndicator,
   FlatList,
-  Platform,
   Pressable,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 
-const MIN_SEARCH_QUERY_LENGTH = 3;
-
-const SEARCH_DEBOUNCE_MS = 500;
+function captureSearch(query: string, names: string[]): void {
+  posthog.capture("athlete_history_searched", { query, results_count: names.length });
+}
 
 export default function AllMeetResultsScreen() {
   return (
@@ -44,13 +41,7 @@ function AllMeetResultsScreenContent() {
   const insets = useSafeAreaInsets();
 
   const [searchText, setSearchText] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-  const [searchResults, setSearchResults] = useState<string[]>([]);
-  const [answeredQuery, setAnsweredQuery] = useState<string | null>(null);
-  const [retryCount, setRetryCount] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const { isOffline } = useIsOffline();
-  const searchRequestVersion = useRef(0);
+  const { status, names, onQueryChange } = useNameSearch({ onAnswer: captureSearch });
 
   useEffect(() => {
     posthog.capture("screen_viewed", {
@@ -58,67 +49,13 @@ function AllMeetResultsScreenContent() {
     });
   }, []);
 
-  const performSearch = useEffectEvent(async (query: string) => {
-    const requestVersion = ++searchRequestVersion.current;
-    setSearchResults([]);
-    setIsLoading(true);
-    setError(null);
-    const hasNetwork = await isNetworkAvailable();
-    if (!hasNetwork) {
-      if (requestVersion !== searchRequestVersion.current) return;
-      setError(null);
-      setSearchResults([]);
-      setIsLoading(false);
-      return;
-    }
-
-    try {
-      const results = await searchAthletesByName(query);
-      if (requestVersion !== searchRequestVersion.current) return;
-      setSearchResults(results);
-      setAnsweredQuery(query);
-
-      posthog.capture("athlete_history_searched", {
-        query: query,
-        results_count: results.length,
-      });
-    } catch (err) {
-      if (requestVersion !== searchRequestVersion.current) return;
-      console.error("Error searching athletes:", err);
-      setError("Failed to search athletes");
-      setSearchResults([]);
-    } finally {
-      if (requestVersion !== searchRequestVersion.current) return;
-      setIsLoading(false);
-    }
-  });
-
-  const handleSearchTextChange = useCallback((text: string) => {
-    searchRequestVersion.current += 1;
-    setSearchText(text);
-    setSearchResults([]);
-    setAnsweredQuery(null);
-    setError(null);
-    setIsLoading(text.trim().length >= MIN_SEARCH_QUERY_LENGTH);
-  }, []);
-
-  useEffect(() => {
-    const query = searchText.trim();
-    if (query.length < MIN_SEARCH_QUERY_LENGTH) return;
-    const timer = setTimeout(() => {
-      void performSearch(query);
-    }, SEARCH_DEBOUNCE_MS);
-
-    return () => clearTimeout(timer);
-  }, [searchText, retryCount]);
-
-  const query = searchText.trim();
-  const isUnanswered =
-    query.length >= MIN_SEARCH_QUERY_LENGTH && !isLoading && answeredQuery !== query;
-  useRetryOnReconnect(isUnanswered, () => {
-    setIsLoading(true);
-    setRetryCount((count) => count + 1);
-  });
+  const handleSearchTextChange = useCallback(
+    (text: string) => {
+      setSearchText(text);
+      onQueryChange(text);
+    },
+    [onQueryChange],
+  );
 
   const handleAthletePress = useCallback(
     (athleteName: string) => {
@@ -131,111 +68,42 @@ function AllMeetResultsScreenContent() {
     [router],
   );
 
+  const searchIcon = (
+    <IconSymbol name="magnifyingglass" size={48} color={colors.secondaryText} />
+  );
+
   const renderEmptyState = () => {
-    if (isLoading) {
-      return (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={colors.link} />
-          <ThemedText
-            style={[
-              styles.emptyText,
-              { color: colors.secondaryText, marginTop: 16 },
-            ]}
-          >
-            Searching...
-          </ThemedText>
-        </View>
-      );
-    }
-
-    if (error) {
-      return (
-        <View style={styles.centerContainer}>
-          <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            Error Loading Athletes
-          </ThemedText>
-          <ThemedText
-            style={[styles.emptyText, { color: colors.secondaryText }]}
-          >
-            Try searching again
-          </ThemedText>
-        </View>
-      );
-    }
-
-    if (isOffline || isUnanswered) {
-      return (
-        <View style={styles.centerContainer}>
-          <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            Offline
-          </ThemedText>
-          <ThemedText
-            style={[styles.emptyText, { color: colors.secondaryText }]}
-          >
-            Meet results search is not available without an internet connection
-          </ThemedText>
-        </View>
-      );
-    }
-
-    if (searchText.trim().length === 0) {
-      return (
-        <View style={styles.centerContainer}>
-          <IconSymbol
-            name={Platform.OS === "ios" ? "magnifyingglass" : "search"}
-            size={48}
-            color={colors.secondaryText}
+    switch (status) {
+      case "loading":
+        return <CenteredLoading label="Searching..." />;
+      case "failed":
+      case "offline":
+        return (
+          <LoadFailureState
+            style={styles.aboveKeyboard}
+            subject="Athlete List"
+            isOffline={status === "offline"}
+            onRetry={() => onQueryChange(searchText)}
           />
-          <ThemedText
-            style={[styles.emptyTitle, { color: colors.text, marginTop: 16 }]}
-          >
-            Search for an Athlete
-          </ThemedText>
-          <ThemedText
-            style={[styles.emptyText, { color: colors.secondaryText }]}
-          >
-            Enter a name to view their meet history
-          </ThemedText>
-        </View>
-      );
-    }
-
-    if (
-      searchText.trim().length > 0 &&
-      searchText.trim().length < MIN_SEARCH_QUERY_LENGTH
-    ) {
-      return (
-        <View style={styles.centerContainer}>
-          <IconSymbol
-            name={Platform.OS === "ios" ? "magnifyingglass" : "search"}
-            size={48}
-            color={colors.secondaryText}
+        );
+      case "idle":
+        return (
+          <EmptyState
+            icon={searchIcon}
+            title="Search for an Athlete"
+            message="Enter a name to view their meet history"
           />
-          <ThemedText
-            style={[
-              styles.emptyText,
-              { color: colors.secondaryText, marginTop: 16 },
-            ]}
-          >
-            Type at least {MIN_SEARCH_QUERY_LENGTH} characters to search
-          </ThemedText>
-        </View>
-      );
+        );
+      case "too-short":
+        return (
+          <EmptyState
+            icon={searchIcon}
+            title={`Type at Least ${NAME_SEARCH_MIN_LENGTH} Characters to Search`}
+          />
+        );
+      case "results":
+        return <EmptyState title="No Athletes Found" />;
     }
-
-    if (searchResults.length === 0) {
-      return (
-        <View style={styles.centerContainer}>
-          <ThemedText
-            style={[styles.emptyText, { color: colors.secondaryText }]}
-          >
-            No athletes found
-          </ThemedText>
-        </View>
-      );
-    }
-
-    return null;
   };
 
   const renderAthleteItem = ({ item }: { item: string }) => (
@@ -257,7 +125,7 @@ function AllMeetResultsScreenContent() {
         {item}
       </ThemedText>
       <IconSymbol
-        name={getChevronIcon("right")}
+        name="chevron.right"
         size={20}
         color={colors.link}
       />
@@ -281,55 +149,22 @@ function AllMeetResultsScreenContent() {
           styles.searchContainer,
           {
             backgroundColor: colors.background,
-            paddingTop: Platform.OS === "android" ? 12 : 12,
+            paddingTop: 12,
           },
         ]}
       >
-        <View
-          style={[
-            styles.searchInputContainer,
-            {
-              backgroundColor: colors.card,
-              borderColor: colors.border,
-            },
-          ]}
-        >
-          <IconSymbol
-            name={Platform.OS === "ios" ? "magnifyingglass" : "search"}
-            size={20}
-            color={colors.secondaryText}
-          />
-          <TextInput
-            style={[styles.searchInput, { color: colors.text }]}
-            placeholder="Search for an athlete"
-            placeholderTextColor={colors.placeholder}
-            value={searchText}
-            onChangeText={handleSearchTextChange}
-            autoCapitalize="words"
-            autoCorrect={false}
-            spellCheck={false}
-            returnKeyType="search"
-          />
-          {searchText.length > 0 && (
-            <Pressable
-              onPress={() => handleSearchTextChange("")}
-              style={styles.clearButton}
-            >
-              <IconSymbol
-                name={
-                  Platform.OS === "ios" ? "xmark.circle.fill" : "close-circle"
-                }
-                size={20}
-                color={colors.secondaryText}
-              />
-            </Pressable>
-          )}
-        </View>
+        <SearchField
+          value={searchText}
+          onChangeText={handleSearchTextChange}
+          placeholder="Search for an athlete"
+          autoCapitalize="words"
+          returnKeyType="search"
+        />
       </View>
 
-      {searchResults.length > 0 ? (
+      {status === "results" && names.length > 0 ? (
         <FlatList
-          data={searchResults}
+          data={names}
           renderItem={renderAthleteItem}
           keyExtractor={(item) => item}
           keyboardShouldPersistTaps="handled"
@@ -353,36 +188,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
-  searchInputContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderRadius: 10,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    height: 44,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 17,
-    paddingVertical: 0,
-  },
-  clearButton: {
-    padding: 4,
-  },
-  centerContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: "600",
-    marginBottom: 8,
-  },
-  emptyText: {
-    fontSize: 14,
-    textAlign: "center",
+  aboveKeyboard: {
+    justifyContent: "flex-start",
+    paddingTop: 64,
   },
   athleteItem: {
     flexDirection: "row",

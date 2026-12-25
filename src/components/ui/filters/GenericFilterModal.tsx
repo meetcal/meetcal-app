@@ -1,6 +1,5 @@
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
-import { getChevronIcon } from "@/lib/start-list-utils";
 import { lightImpact } from "@/lib/haptics";
 import React, { useCallback, useRef, useState } from "react";
 import {
@@ -219,9 +218,7 @@ const GenericFilterModalBody: React.FC<GenericFilterModalProps> = ({
                   title={section.title}
                   value={getDisplayValue(section)}
                   onPress={() => handleExpandSection(section.id)}
-                  icon={getChevronIcon(
-                    expandedSection === section.id ? "down" : "right",
-                  )}
+                  icon={expandedSection === section.id ? "chevron.down" : "chevron.right"}
                 />
 
                 {expandedSection === section.id &&

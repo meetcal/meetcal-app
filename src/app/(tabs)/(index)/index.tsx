@@ -22,22 +22,23 @@ import { ScheduleSkeleton } from "@/components/schedule/ScheduleSkeleton";
 import { VersionAnnouncement } from "@/components/schedule/VersionAnnouncement";
 import { NextSessionCard } from "@/components/saved/NextSessionCard";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { LoadFailureState } from "@/components/ui/LoadFailureState";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { useSavedSessions } from "@/contexts/SavedSessionsContext";
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useIsOffline } from "@/hooks/useIsOffline";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useOnboardingStatus } from "@/hooks/useOnboardingStatus";
 import { usePaginatedSchedule } from "@/hooks/usePaginatedSchedule";
 import { useScheduleData } from "@/hooks/useScheduleData";
-import { useScheduleHeaderButtons } from "@/hooks/useScheduleHeaderButtons";
+import { useScheduleHeaderButtons } from "@/components/schedule/useScheduleHeaderButtons";
 import { useInitialScheduleScroll, useMeetStartDateTitle } from "@/hooks/useScheduleOpeningView";
 import { useStartupScreenReport } from "@/hooks/useStartupScreenReport";
 import { useUpcomingMeets } from "@/hooks/useUpcomingMeets";
 import { initStore } from "@/lib/database/offline-store-index";
-import { loadFailureCopy } from "@/lib/load-failure";
 import { noMeetState } from "@/lib/schedule-empty-state";
 import { DaySchedule } from "@/types/schedule";
 import { formatDayTitle } from "@/utils/dateTime";
@@ -67,19 +68,18 @@ export default function ScheduleScreen() {
   const { isOffline } = useIsOffline();
   const { onboardingStatus, completeOnboarding } = useOnboardingStatus();
   const [showFilterModal, setShowFilterModal] = useState(false);
-  const [isRefreshingMeets, setIsRefreshingMeets] = useState(false);
   const [isChangingMeet, setIsChangingMeet] = useState(false);
 
   const {
     schedule,
     isLoading,
-    isRefreshing,
     loadError,
     initialScrollIndex,
     source: scheduleSource,
     refreshSchedule,
   } = useScheduleData(selectedMeet, resolvedMeetTimeZone(meetDetails) ?? undefined);
-  const scheduleFailure = loadError ? loadFailureCopy("Schedule", isOffline) : null;
+
+  const { refreshing, onRefresh } = usePullToRefresh(refreshSchedule, selectedMeet);
 
   const onScheduleLayout = useStartupScreenReport(
     {
@@ -90,7 +90,7 @@ export default function ScheduleScreen() {
       scheduleLoading: isLoading,
       changingMeet: isChangingMeet,
       scheduleDays: schedule.length,
-      loadFailed: scheduleFailure !== null,
+      loadFailed: loadError !== null,
     },
     scheduleSource,
   );
@@ -148,8 +148,7 @@ export default function ScheduleScreen() {
     setHeaderTitle,
   });
 
-  const handleRefreshMeets = useCallback(async () => {
-    setIsRefreshingMeets(true);
+  const refreshMeetsOrWarn = useCallback(async () => {
     try {
       await refreshAvailableMeets();
     } catch (error) {
@@ -158,16 +157,15 @@ export default function ScheduleScreen() {
         type: "error",
         message: "Couldn't load meets. Check your connection and try again.",
       });
-    } finally {
-      setIsRefreshingMeets(false);
     }
   }, [refreshAvailableMeets]);
+  const { refreshing: isRefreshingMeets, onRefresh: handleRefreshMeets } =
+    usePullToRefresh(refreshMeetsOrWarn);
 
   const handleSelectMeet = useCallback(
     async (meetName: string) => {
       setShowFilterModal(false);
-      if (meetName === selectedMeet) return;
-      setIsChangingMeet(true);
+      setIsChangingMeet(meetName !== selectedMeet);
       try {
         await setSelectedMeet(meetName);
       } catch (error) {
@@ -187,12 +185,12 @@ export default function ScheduleScreen() {
           day={item}
           timeZone={meetTimeZoneLabel(meetZone, item.fullDate)}
           meet={selectedMeet || ""}
-          onRefreshComplete={refreshSchedule}
-          refreshing={isRefreshing}
+          onRefresh={onRefresh}
+          refreshing={refreshing}
         />
       </View>
     ),
-    [pageWidth, meetZone, refreshSchedule, isRefreshing, selectedMeet],
+    [pageWidth, meetZone, onRefresh, refreshing, selectedMeet],
   );
 
   const onboarding = (
@@ -333,20 +331,19 @@ export default function ScheduleScreen() {
           contentContainerStyle={styles.emptyStateContainer}
           refreshControl={
             <RefreshControl
-              refreshing={isRefreshing}
-              onRefresh={refreshSchedule}
+              refreshing={refreshing}
+              onRefresh={onRefresh}
               tintColor={colors.text}
             />
           }
         >
-          {scheduleFailure ? (
-            <EmptyState
+          {loadError ? (
+            <LoadFailureState
+              subject="Schedule"
+              isOffline={isOffline}
               image={require("@/assets/images/MeetCal-no-bg.png")}
               imageSize={144}
-              title={scheduleFailure.title}
-              message={scheduleFailure.message}
-              actionLabel="Retry"
-              onActionPress={() => {
+              onRetry={() => {
                 void refreshSchedule();
               }}
             />

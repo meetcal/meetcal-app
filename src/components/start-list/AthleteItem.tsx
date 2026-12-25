@@ -9,7 +9,6 @@ import {
   athleteEntryFacts,
   athleteSessionDateLabel,
   athleteSessionHref,
-  getChevronIcon,
   startListAthleteKey,
 } from "@/lib/start-list-utils";
 import type { MeetZone } from "@/utils/timezone";
@@ -84,7 +83,7 @@ export const AthleteItem = React.memo(function AthleteItem({
       >
         <ThemedText style={styles.athleteName}>{athlete.name}</ThemedText>
         <IconSymbol
-          name={getChevronIcon(isExpanded ? "down" : "right")}
+          name={isExpanded ? "chevron.down" : "chevron.right"}
           size={20}
           color={colors.secondaryText}
         />
@@ -122,7 +121,7 @@ export const AthleteItem = React.memo(function AthleteItem({
                     Platform
                   </ThemedText>
                   <IconSymbol
-                    name={getChevronIcon("right")}
+                    name="chevron.right"
                     size={13}
                     color={colors.link}
                   />
@@ -211,7 +210,7 @@ export const AthleteItem = React.memo(function AthleteItem({
                         Snatch
                       </ThemedText>
                       <ThemedText style={styles.statValue}>
-                        {formatReferenceKg(yearBests.bestSnatch)}
+                        {formatReferenceKg(yearBests.snatch_best)}
                       </ThemedText>
                     </View>
                     <View style={styles.statItem}>
@@ -224,7 +223,7 @@ export const AthleteItem = React.memo(function AthleteItem({
                         CJ
                       </ThemedText>
                       <ThemedText style={styles.statValue}>
-                        {formatReferenceKg(yearBests.bestCJ)}
+                        {formatReferenceKg(yearBests.cj_best)}
                       </ThemedText>
                     </View>
                     <View style={styles.statItem}>
@@ -237,7 +236,7 @@ export const AthleteItem = React.memo(function AthleteItem({
                         Total
                       </ThemedText>
                       <ThemedText style={styles.statValue}>
-                        {formatReferenceKg(yearBests.bestTotal)}
+                        {formatReferenceKg(yearBests.total)}
                       </ThemedText>
                     </View>
                   </>
@@ -256,7 +255,7 @@ export const AthleteItem = React.memo(function AthleteItem({
               See All Meet Results
             </ThemedText>
             <IconSymbol
-              name={getChevronIcon("right")}
+              name="chevron.right"
               size={13}
               color={colors.link}
             />

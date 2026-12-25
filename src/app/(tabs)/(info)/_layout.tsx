@@ -1,19 +1,6 @@
-import { useAppColors } from "@/hooks/useAppColors";
+import { useTabStackOptions } from "@/hooks/useStackScreenOptions";
 import { Stack } from "expo-router";
 
 export default function InfoLayout() {
-  const colors = useAppColors();
-  return (
-    <Stack
-      screenOptions={{
-        title: "Info",
-        headerStyle: {
-          backgroundColor: colors.headerBackground,
-        },
-        headerTitleStyle: {
-          color: colors.headerTitle,
-        }
-      }}
-    />
-  );
+  return <Stack screenOptions={{ ...useTabStackOptions(), title: "Info" }} />;
 }

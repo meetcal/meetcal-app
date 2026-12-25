@@ -13,6 +13,13 @@ export const wrappedStyles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: 20,
   },
+  inputLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: WhiteAlpha[50],
+    letterSpacing: 2,
+    marginBottom: 10,
+  },
   slideTopLabel: {
     fontSize: 13,
     fontWeight: "700",

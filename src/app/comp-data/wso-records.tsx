@@ -16,6 +16,7 @@ import {
   wsoRecordsResource,
   wsoToShow,
 } from "@/lib/database/fetch-wso-records";
+import { ageGroupOptions, GENDER_SECTION, pickOption } from "@/lib/comp-data-filters";
 import { filterSummary } from "@/lib/filter-summary";
 import { formatAgeGroupLabel, sortAgeGroups } from "@/lib/sortAgeGroups";
 import {
@@ -47,7 +48,6 @@ function WSORecordsScreenContent() {
   const {
     filters,
     setFilters,
-    setTempFilters,
     openFilters,
     filterModalProps,
   } = useFilterState<WsoRecordsFilters>({
@@ -110,8 +110,7 @@ function WSORecordsScreenContent() {
     if (!nextWSO || nextWSO === filters.wso) return;
     if (rememberedIsUnread.current) pickedInItsPlace.current = nextWSO;
     setFilters((prev) => ({ ...prev, wso: nextWSO }));
-    setTempFilters((prev) => ({ ...prev, wso: nextWSO }));
-  }, [availableWSOs, filters.wso, remembered, setFilters, setTempFilters]);
+  }, [availableWSOs, filters.wso, remembered, setFilters]);
 
   useEffect(() => {
     if (!filters.wso || filters.wso === pickedInItsPlace.current) return;
@@ -123,12 +122,10 @@ function WSORecordsScreenContent() {
   const loadedAgeGroups: string[] | undefined = ageGroupsByWSO[filters.wso];
 
   useEffect(() => {
-    const nextAgeGroup = loadedAgeGroups?.[0];
-    if (!loadedAgeGroups || nextAgeGroup === undefined) return;
-    if (loadedAgeGroups.includes(filters.ageGroup)) return;
-    setFilters((prev) => ({ ...prev, ageGroup: nextAgeGroup }));
-    setTempFilters((prev) => ({ ...prev, ageGroup: nextAgeGroup }));
-  }, [loadedAgeGroups, filters.ageGroup, setFilters, setTempFilters]);
+    const ageGroup = pickOption(filters.ageGroup, loadedAgeGroups ?? []);
+    if (ageGroup === filters.ageGroup) return;
+    setFilters((prev) => ({ ...prev, ageGroup }));
+  }, [loadedAgeGroups, filters.ageGroup, setFilters]);
 
   const currentRecords = useMemo<WeightClassRecord[]>(() => {
     return (
@@ -159,21 +156,11 @@ function WSORecordsScreenContent() {
           title: "WSO",
           options: availableWSOs.map((wso: string) => ({ value: wso, label: wso })),
         },
-        {
-          id: "gender",
-          title: "Gender",
-          options: [
-            { value: "Men", label: "Men" },
-            { value: "Women", label: "Women" },
-          ],
-        },
+        GENDER_SECTION,
         {
           id: "ageGroup",
           title: "Age Group",
-          options: modalAgeGroups.map((ageGroup: string) => ({
-            value: ageGroup,
-            label: formatAgeGroupLabel(ageGroup),
-          })),
+          options: ageGroupOptions(modalAgeGroups),
           dependsOn: ["wso"],
         },
       ];

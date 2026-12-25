@@ -3,7 +3,6 @@ import { currentNetworkType, deviceFacts } from "@/lib/device-facts";
 import { setScreenTimingSender } from "@/lib/screen-timing";
 import { ClerkProvider, useUser } from "@clerk/expo";
 import { tokenCache } from "@clerk/expo/token-cache";
-import { configure as configureNetInfo } from "@react-native-community/netinfo";
 import {
   DarkTheme,
   DefaultTheme,
@@ -29,7 +28,8 @@ import {
   RootErrorBoundary,
   ScreenErrorBoundary,
 } from "@/components/navigation/ScreenErrorBoundary";
-import { OfflineIndicator } from "@/components/offline/OfflineIndicator";
+import { OfflineFrame } from "@/components/offline/OfflineFrame";
+import { useHeaderInsetOptions } from "@/hooks/useStackScreenOptions";
 import { ToastProvider } from "@/components/ui/Toast";
 import { UpdateNotification } from "@/components/schedule/UpdateNotification";
 import { SavedSessionsProvider } from "@/contexts/SavedSessionsContext";
@@ -51,11 +51,10 @@ import {
 } from "@/utils/deepLinks";
 import { tagOneSignalUserAsMeetCal } from "@/utils/oneSignalAppTag";
 import * as Sentry from '@sentry/react-native';
-import { refreshAuthCacheForVerifiedUser } from "@/lib/authCache";
 import { useDataWidgetRefresh } from "@/hooks/useDataWidgetRefresh";
 import { useServerDataAccess } from "@/hooks/useServerDataAccess";
 import { useSiriToken } from "@/hooks/useSiriToken";
-import { isNetworkAvailable } from "@/lib/networkUtils";
+import { useVerifiedAuthCache } from "@/hooks/useVerifiedAuthCache";
 import { checkOnboardingComplete } from "@/lib/onboarding";
 import { isMaestroE2E } from "@/lib/e2e";
 import { ROOT_STACK_SETTINGS } from "@/lib/root-navigation";
@@ -177,16 +176,7 @@ setScreenTimingSender((event, properties) => {
 
 if (isMaestroE2E()) LogBox.ignoreAllLogs();
 
-const REACHABILITY_TIMEOUT_MS = 3000;
-
 const PUSH_PERMISSION_PROMPT_DELAY_MS = 8000;
-
-configureNetInfo({
-  reachabilityUrl: "https://clients3.google.com/generate_204",
-  reachabilityRequestTimeout: REACHABILITY_TIMEOUT_MS,
-  reachabilityShortTimeout: REACHABILITY_TIMEOUT_MS,
-  useNativeReachability: true,
-});
 
 const ONESIGNAL_APP_ID =
   process.env.EXPO_PUBLIC_ONESIGNAL_APP_ID ??
@@ -250,17 +240,7 @@ function RootLayoutContent() {
 
   useSiriToken();
 
-  useEffect(() => {
-    if (!isUserLoaded || !user?.id) return;
-    const userId = user.id;
-    void refreshAuthCacheForVerifiedUser(userId, isNetworkAvailable);
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") {
-        void refreshAuthCacheForVerifiedUser(userId, isNetworkAvailable);
-      }
-    });
-    return () => subscription.remove();
-  }, [isUserLoaded, user?.id]);
+  useVerifiedAuthCache();
 
   const openDeepLink = useCallback((value: string | null) => {
     if (!value) return;
@@ -412,23 +392,30 @@ function RootLayoutContent() {
     <ThemeProvider value={currentTheme === "dark" ? DarkTheme : DefaultTheme}>
       <ToastProvider>
         <UpdateNotification />
-        <OfflineIndicator />
         <PostHogScreenTracker />
         <SplashRouteReporter />
         <WatchSync />
-        <Stack
-          screenOptions={{ headerShown: false }}
-          unstable_screenErrorBoundary={ScreenErrorBoundary}
-        >
-          <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
-          <Stack.Screen name="(auth)" />
-          <Stack.Screen name="schedule-toolbar/offline-data" />
-          <Stack.Screen name="schedule-toolbar/profile" />
-          <Stack.Screen name="schedule-toolbar/widget-settings" />
-          <Stack.Screen name="schedule-toolbar/submit-meet" />
-        </Stack>
+        <OfflineFrame>
+          <RootStack />
+        </OfflineFrame>
         <StatusBar style={currentTheme === "dark" ? "light" : "dark"} />
       </ToastProvider>
     </ThemeProvider>
+  );
+}
+
+function RootStack() {
+  return (
+    <Stack
+      screenOptions={{ ...useHeaderInsetOptions(), headerShown: false }}
+      unstable_screenErrorBoundary={ScreenErrorBoundary}
+    >
+      <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
+      <Stack.Screen name="(auth)" />
+      <Stack.Screen name="schedule-toolbar/offline-data" />
+      <Stack.Screen name="schedule-toolbar/profile" />
+      <Stack.Screen name="schedule-toolbar/widget-settings" />
+      <Stack.Screen name="schedule-toolbar/submit-meet" />
+    </Stack>
   );
 }

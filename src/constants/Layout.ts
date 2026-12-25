@@ -16,6 +16,8 @@ export const Radius = {
   pill: 9999,
 } as const;
 
+export const MODAL_CARD_MAX_WIDTH = 440;
+
 export const Shadows = {
   card: {
     shadowColor: "#000",

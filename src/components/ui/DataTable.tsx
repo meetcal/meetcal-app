@@ -1,8 +1,8 @@
-import { EmptyState } from "@/components/ui/EmptyState";
+import { LoadFailureState } from "@/components/ui/LoadFailureState";
 import { LoadingLabel } from "@/components/ui/LoadingLabel";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
-import { useLoadFailure } from "@/hooks/useLoadFailure";
+import { useIsOffline } from "@/hooks/useIsOffline";
 import { FlashList } from "@shopify/flash-list";
 import React, { useCallback } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -47,8 +47,9 @@ export function DataTable<T>({
   virtualized = false,
 }: DataTableProps<T>) {
   const colors = useAppColors();
-  const failure = useLoadFailure(subject, error);
-  const state = loading ? "loading" : failure ? "error" : data.length > 0 ? "rows" : "empty";
+  const { isOffline } = useIsOffline();
+  const hasFailed = error !== null;
+  const state = loading ? "loading" : hasFailed ? "error" : data.length > 0 ? "rows" : "empty";
   const hasRows = state === "rows";
   const stateTestID = `${testID}-${state}`;
 
@@ -84,17 +85,16 @@ export function DataTable<T>({
           <LoadingLabel style={styles.loadingText} />
         ))}
 
-      {failure && !loading && (
-        <EmptyState
-          title={failure.title}
-          message={failure.message}
-          actionLabel="Retry"
-          onActionPress={onRetry}
+      {hasFailed && !loading && (
+        <LoadFailureState
+          subject={subject}
+          isOffline={isOffline}
+          onRetry={onRetry}
           style={styles.failure}
         />
       )}
 
-      {!loading && !failure && data.length === 0 && (
+      {!loading && !hasFailed && data.length === 0 && (
         <ThemedText style={[styles.emptyText, { color: colors.secondaryText }]}>
           {emptyMessage}
         </ThemedText>

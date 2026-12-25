@@ -1,5 +1,6 @@
-import { SymbolView, SymbolViewProps, SymbolWeight } from 'expo-symbols';
+import { SymbolView, type SymbolWeight } from 'expo-symbols';
 import { StyleProp, ViewStyle } from 'react-native';
+import type { AppIconName } from './ionicon-for-sf-symbol';
 
 export function IconSymbol({
   name,
@@ -8,7 +9,7 @@ export function IconSymbol({
   style,
   weight = 'regular',
 }: {
-  name: SymbolViewProps['name'];
+  name: AppIconName;
   size?: number;
   color: string;
   style?: StyleProp<ViewStyle>;

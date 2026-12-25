@@ -1,16 +1,9 @@
 import { useAppColors } from "@/hooks/useAppColors";
+import type { FilterOption } from "@/types/filters";
 import React from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { IconSymbol } from "../IconSymbol";
 import { ThemedText } from "../ThemedText";
-
-interface FilterOption {
-  value: string;
-  label: string;
-  icon?: string;
-  iconColor?: string;
-  group?: string;
-}
 
 interface FilterModalOptionsProps {
   options: FilterOption[];
@@ -91,40 +84,18 @@ const FilterModalOptions = ({
             accessibilityRole="button"
             accessibilityState={{ selected: selectedValue === option.value }}
           >
-            {option.icon ? (
-              <View style={styles.filterOptionContent}>
-                <ThemedText
-                  style={[
-                    styles.filterOptionText,
-                    { color: colors.text },
-                    selectedValue === option.value && {
-                      color: colors.link,
-                    },
-                  ]}
-                  numberOfLines={2}
-                >
-                  {option.label}
-                </ThemedText>
-                <IconSymbol
-                  name={option.icon}
-                  size={22}
-                  color={option.iconColor || colors.secondaryText}
-                />
-              </View>
-            ) : (
-              <ThemedText
-                style={[
-                  styles.filterOptionText,
-                  { color: colors.text },
-                  selectedValue === option.value && {
-                    color: colors.link,
-                  },
-                ]}
-                numberOfLines={2}
-              >
-                {option.label}
-              </ThemedText>
-            )}
+            <ThemedText
+              style={[
+                styles.filterOptionText,
+                { color: colors.text },
+                selectedValue === option.value && {
+                  color: colors.link,
+                },
+              ]}
+              numberOfLines={2}
+            >
+              {option.label}
+            </ThemedText>
             {selectedValue === option.value && (
               <IconSymbol name="checkmark" size={16} color={colors.link} />
             )}
@@ -163,11 +134,5 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "600",
     textTransform: "uppercase",
-  },
-  filterOptionContent: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    flex: 1,
   },
 });

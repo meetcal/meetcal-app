@@ -243,7 +243,7 @@ describe("useAuthGuard offline behavior", () => {
       await flushEffects();
 
       expect(captured?.authState).toBeNull();
-      expect(captured?.requireAuth({ feature: "save-session" })).toBeNull();
+      expect(captured?.requireAuth({ feature: "save-session" })).toBe(false);
       expect(alertSpy).not.toHaveBeenCalled();
       expect(push).not.toHaveBeenCalled();
       expect(mockShowToast).toHaveBeenCalledWith({
@@ -262,7 +262,7 @@ describe("useAuthGuard offline behavior", () => {
       });
       await flushEffects();
 
-      expect(captured?.requireAuth({ feature: "save-session" })).toBeNull();
+      expect(captured?.requireAuth({ feature: "save-session" })).toBe(false);
       expect(mockShowToast).toHaveBeenCalledWith({
         type: "info",
         message: "Still checking your sign-in. Try again in a moment.",

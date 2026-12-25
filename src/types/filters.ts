@@ -3,8 +3,6 @@ import type React from "react";
 export interface FilterOption {
   value: string;
   label: string;
-  icon?: string;
-  iconColor?: string;
   group?: string;
 }
 

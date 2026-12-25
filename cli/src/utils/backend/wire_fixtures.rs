@@ -236,7 +236,7 @@ fn reference_tables_read_the_servers_answers() {
         .flatten()
         .map(|row| row.total_record)
         .collect();
-    assert_eq!(totals, [250.0, 260.0, 355.0]);
+    assert_eq!(totals, [250.0, 260.0, 353.0, 366.0, 355.0]);
     let standards: Vec<Vec<Standards>> =
         read(queries::STANDARDS, wire_fixture!("reference.standards"));
     let without_b: Vec<_> = standards
@@ -244,7 +244,7 @@ fn reference_tables_read_the_servers_answers() {
         .flatten()
         .map(|row| row.standard_b.is_none())
         .collect();
-    assert_eq!(without_b, [false, false, true]);
+    assert_eq!(without_b, [false, false, false, false, true]);
     let totals: Vec<Vec<QualifyingTotal>> = read(
         queries::QUALIFYING_TOTALS,
         wire_fixture!("reference.qualifyingTotals"),
@@ -290,7 +290,15 @@ fn reference_tables_read_the_servers_answers() {
         .flatten()
         .map(|row| (row.cj_record, row.total_by.is_some()))
         .collect();
-    assert_eq!(lifts, [(Some(118.0), true), (None, false)]);
+    assert_eq!(
+        lifts,
+        [
+            (Some(118.0), true),
+            (None, false),
+            (Some(155.0), false),
+            (Some(160.0), false)
+        ]
+    );
     let adaptive: Vec<Vec<AdaptiveRecord>> = read(
         queries::ADAPTIVE_RECORDS,
         wire_fixture!("reference.adaptiveRecords"),
@@ -380,8 +388,10 @@ fn the_categories_read_the_servers_answers() {
     assert_eq!(
         federations,
         [
+            ("USAW", "Men", "Senior"),
             ("USAW", "Women", "Senior"),
             ("BWL", "Men", "Senior"),
+            ("USAW", "Men", "Senior"),
             ("USAW", "Women", "Senior"),
             ("WCH", "Men", "Senior")
         ]

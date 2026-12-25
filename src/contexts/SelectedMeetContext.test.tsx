@@ -426,6 +426,20 @@ describe("SelectedMeetProvider persisted selection", () => {
     act(() => tree.unmount());
   });
 
+  it("remembers the meet the launch opened once the user picks it", async () => {
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
+    const tree = await mount();
+    expect(captured!.selectedMeet).toBe("Window Meet");
+    await expect(AsyncStorage.getItem(SELECTED_MEET_KEY)).resolves.toBeNull();
+
+    await act(async () => {
+      await captured!.setSelectedMeet("Window Meet" as MeetName);
+    });
+
+    await expect(AsyncStorage.getItem(SELECTED_MEET_KEY)).resolves.toBe("Window Meet");
+    act(() => tree.unmount());
+  });
+
   it("clears the selection when the meet definitively does not exist", async () => {
     mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
     const tree = await mount();

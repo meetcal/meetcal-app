@@ -105,7 +105,7 @@ it("retries a failed load and shows the results once it succeeds", async () => {
     .mockResolvedValueOnce([]);
   let tree!: ReturnType<typeof create>;
   await act(async () => { tree = create(<AthleteResultsScreen />); });
-  expect(JSON.stringify(tree.toJSON())).toContain("Couldn't Load the Results");
+  expect(JSON.stringify(tree.toJSON())).toContain("Couldn't Load the Results List");
 
   await act(async () => {
     tree.root.findByProps({ testID: "empty-state-action" }).props.onPress();

@@ -3,10 +3,10 @@ const { relative } = require('node:path');
 const ONE_OWNER_RULE = 'meetcal-owners/one-owner';
 
 const RENDER_APP_MODAL =
-  'Render AppModal from @/components/ui/AppModal: it hands its content the iPhone Duo side band to clear (useScreenHorizontalInsets).';
+  'Render ModalCard from @/components/ui/ModalCard, or AppModal for a menu, sheet or full-screen view: it hands its content the iPhone Duo side band to clear (useScreenHorizontalInsets).';
 
 const TEST_SUPPORT = 'convex-tests/support/';
-const NETINFO_CONFIGURATION_AND_CONNECTION_TYPE = ['src/app/_layout.tsx', 'src/lib/device-facts.ts'];
+const NETINFO_CONNECTION_TYPE = 'src/lib/device-facts.ts';
 
 const MEETS_LIST_RESOURCE = 'src/lib/database/meets-list-resource.ts';
 const READ_THE_MEETS_LIST =
@@ -15,6 +15,8 @@ const READ_THE_MEETS_LIST =
 const REQUIRED_CONTEXT = 'src/contexts/createRequiredContext.ts';
 const MAKE_A_REQUIRED_CONTEXT =
   'Call createRequiredContext from @/contexts/createRequiredContext: it has no default value, and its hook throws outside the provider.';
+
+const PAYWALL_ROUTE = '/shared-screens/paywall';
 
 const OWNED_NAMES = [
   {
@@ -34,10 +36,44 @@ const OWNED_NAMES = [
   },
   {
     kind: 'import',
+    names: ['AppModal'],
+    in: 'src/',
+    owners: [
+      'src/components/ui/ModalCard.tsx',
+      'src/components/ui/filters/FilterSheet.tsx',
+      'src/components/ui/filters/FilterSheet.ios.tsx',
+      'src/components/ui/filters/FilterPillBar.tsx',
+      'src/components/schedule-details/sessionSort/SessionSortControl.tsx',
+      'src/components/share/PreviewModalShell.tsx',
+      'src/components/profile/ClerkAccountModal.tsx',
+    ],
+    instead: 'Render ModalCard from @/components/ui/ModalCard for a card or a bottom sheet: it caps the width, clears the iPhone Duo side band, scrolls its content between a fixed header and footer, and closes from the backdrop. A new menu, sheet or full-screen view adds its file here.',
+  },
+  {
+    kind: 'import',
+    names: ['ToastHost'],
+    in: 'src/',
+    owners: ['src/components/ui/AppModal.tsx'],
+    instead: 'Render the content in AppModal or ModalCard, which already holds a ToastHost: a second one shows a toast again as the dialog opens and closes.',
+  },
+  {
+    kind: 'import',
+    names: ['TextInput'],
+    source: 'react-native',
+    in: 'src/',
+    owners: [
+      'src/components/ui/SearchField.tsx',
+      'src/components/submit-meet/SubmitMeetForm.tsx',
+      'src/components/wrapped/WrappedNameField.tsx',
+    ],
+    instead: 'Render SearchField from @/components/ui/SearchField: its clear button has a role and a label. A new form field adds its file here.',
+  },
+  {
+    kind: 'import',
     source: '@react-native-community/netinfo',
     in: 'src/',
-    owners: ['src/lib/networkUtils.ts', ...NETINFO_CONFIGURATION_AND_CONNECTION_TYPE],
-    instead: 'Call isNetworkAvailable, watchNetworkStatus or onReconnect from @/lib/networkUtils, or useIsOffline or useRetryOnReconnect in a component.',
+    owners: ['src/lib/networkUtils.ts', NETINFO_CONNECTION_TYPE],
+    instead: 'Call isNetworkAvailable, watchNetworkStatus or onReconnect from @/lib/networkUtils, or useIsOffline or useRetryOnReconnect in a component. Configuring NetInfo drops every subscription made before it, so networkUtils does it once.',
   },
   {
     kind: 'import',
@@ -67,6 +103,20 @@ const OWNED_NAMES = [
     in: 'src/',
     owners: [REQUIRED_CONTEXT],
     instead: MAKE_A_REQUIRED_CONTEXT,
+  },
+  {
+    kind: 'import',
+    names: ['loadFailureCopy'],
+    in: 'src/',
+    owners: ['src/components/ui/LoadFailureState.tsx'],
+    instead: 'Render LoadFailureState from @/components/ui/LoadFailureState with a singular subject: it words the failure and offers Retry.',
+  },
+  {
+    kind: 'literal',
+    names: [PAYWALL_ROUTE],
+    in: 'src/',
+    owners: ['src/hooks/useRequirePremium.ts', 'src/lib/premium-intent.ts'],
+    instead: 'Call requirePremium from @/hooks/useRequirePremium: it asks for the sign-in, opens the paywall, and says so while the subscription is still being checked.',
   },
   {
     kind: 'member',
