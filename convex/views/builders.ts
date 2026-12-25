@@ -11,6 +11,7 @@ import { countedRowKey } from '../lib/lifterKeys';
 import { ADAPTIVE_RECORDS_SEASON_START, computeAdaptiveRecords, clubNamesPage, computeIntlRankings, bestTotalPerAthlete, type LinkedTotal, nationalRankingPage, rankedTotalOf, type RankedTotal, computeStandards, computeWsoList, computeWsoRows } from '../lib/referenceData';
 import { writeQualifyingTotalsViews, writeRecordsViews } from '../lib/referenceViews';
 import { compareBytes } from '../lib/sort';
+import { sourceVersions } from '../schema';
 import { everyFederation } from '../lib/federations';
 import { adaptiveKey, ADAPTIVE_VIEW_ARGS, MEET_PART_SOURCES, meetKey, meetSessionKey, meetSessionPrefix, natKey, REF_VIEWS, VIEW_SOURCES, wsoKey } from '../lib/viewKeys';
 import { deleteView, deleteViewsWithPrefix, jsonChunks, snapshotVersions, textChunks, writeView, type SourceTable, type SourceVersion, viewKeysWithPrefix as keysWithPrefix } from '../lib/views';
@@ -19,8 +20,6 @@ import { clubLabels, clubSpellingGroups } from '../lib/clubs';
 const TIMELINE_YEARS = 3;
 
 const natArgs = { federation: v.string(), ageCategory: v.string() };
-
-const sourceVersions = v.array(v.object({ table: v.string(), version: v.number() }));
 
 const rankedTotals = v.array(v.object({ name: v.string(), total: v.number(), lifter_id: v.optional(v.string()), sole_lifter_id: v.optional(v.string()) }));
 
@@ -137,7 +136,7 @@ export const buildMeetTimelines = internalMutation({
 export const buildMeetStats = internalMutation({
   args: {
     meet: v.string(),
-    sources: v.optional(v.array(v.object({ table: v.string(), version: v.number() }))),
+    sources: v.optional(sourceVersions),
     known: v.optional(v.array(v.object({ key: v.string(), before: v.string(), lifter: v.optional(v.union(v.string(), v.null())), best: v.union(v.number(), v.null()) }))),
   },
   handler: async (ctx, { meet, sources, known }) => {
@@ -203,7 +202,7 @@ export const clubsPage = internalQuery({
   returns: v.object({
     clubs: v.array(v.string()),
     after: v.union(v.string(), v.null()),
-    sources: v.array(v.object({ table: v.string(), version: v.number() })),
+    sources: sourceVersions,
   }),
   handler: async (ctx, { after }) => {
     const sources = await snapshotVersions(ctx, VIEW_SOURCES.clubs);
@@ -212,7 +211,7 @@ export const clubsPage = internalQuery({
 });
 
 export const storeClubs = internalMutation({
-  args: { clubs: v.array(v.string()), sources: v.array(v.object({ table: v.string(), version: v.number() })) },
+  args: { clubs: v.array(v.string()), sources: sourceVersions },
   returns: v.null(),
   handler: async (ctx, { clubs, sources }) => {
     await writeView(ctx, REF_VIEWS.clubs, jsonChunks(clubLabels(clubs)), sources);

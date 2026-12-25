@@ -1,10 +1,9 @@
 import { isRecord, itemAt } from '../../lib/json';
-import { classKey } from '../../lib/normalize';
+import { classKey, squash } from '../../lib/normalize';
 import { isValidIsoDate } from '../../lib/validation';
 import { bareWeightClass, IWF_SENIOR_CLASSES_2026 } from '../../lib/weightClass';
 import { parseHtml, unescapeHtml } from '../lib/html';
 import { recordsPageHtml } from './bwlRecords';
-import { squash } from './wchRecords';
 
 const EVENTS = [
   { slug: 'english-age-group-championships', title: 'English Age Group Championships' },

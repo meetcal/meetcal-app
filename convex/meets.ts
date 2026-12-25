@@ -52,12 +52,12 @@ import { MEET_NAMES_VIEW, meetKey, meetSessionKey } from './lib/viewKeys';
 import { readFreshView, readViewJsonAnyAge } from './lib/views';
 import { apiError, requireCountUpTo, requireIsoDate, requireNonEmpty, requireTextList } from './lib/validation';
 import { isShownByDefault } from './lib/federations';
+import { DAY_MS, HOUR_MS } from './lib/dates';
 
 const UPCOMING_WINDOW_MONTHS = 3;
 
-const MAX_CLIENT_CLOCK_SKEW_MS = 24 * 60 * 60 * 1000;
+const MAX_CLIENT_CLOCK_SKEW_MS = DAY_MS;
 
-const HOUR_MS = 60 * 60 * 1000;
 
 export function upcomingWindowNow(clientNow: number, serverNow: number): number {
   if (!Number.isFinite(clientNow) || clientNow % HOUR_MS !== 0) {

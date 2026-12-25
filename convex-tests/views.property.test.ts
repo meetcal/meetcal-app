@@ -38,39 +38,6 @@ const wideItemArb: fc.Arbitrary<unknown> = fc.oneof(
 );
 const wideItemsArb = fc.array(wideItemArb, { maxLength: 5 });
 
-const OLD_MAX_CHUNK_CHARS = 700 * 1024;
-
-function oldJsonChunks(items: readonly unknown[]): string[] {
-  const chunks: string[] = [];
-  let current: string[] = [];
-  let chars = 2;
-  for (const item of items) {
-    const text = JSON.stringify(item) ?? 'null';
-    if (current.length > 0 && chars + text.length + 1 > OLD_MAX_CHUNK_CHARS) {
-      chunks.push(`[${current.join(',')}]`);
-      current = [];
-      chars = 2;
-    }
-    current.push(text);
-    chars += text.length + 1;
-  }
-  chunks.push(`[${current.join(',')}]`);
-  return chunks;
-}
-
-function oldTextChunks(text: string): string[] {
-  const chunks: string[] = [];
-  for (let i = 0; i < text.length; ) {
-    let end = Math.min(i + OLD_MAX_CHUNK_CHARS, text.length);
-    if (end < text.length && /[\uD800-\uDBFF]/.test(text.charAt(end - 1))) end -= 1;
-    chunks.push(text.slice(i, end));
-    i = end;
-  }
-  return chunks.length > 0 ? chunks : [''];
-}
-
-const withinBytes = (chunks: readonly string[]) => chunks.every((chunk) => utf8Bytes(chunk) <= MAX_CHUNK_BYTES);
-
 const shortTextArb = fc.oneof(
   fc.string({ unit: 'grapheme', maxLength: 20 }),
   fc.string({ unit: 'binary', maxLength: 20 }),
@@ -103,7 +70,7 @@ const isLow = (unit: string | undefined) => unit !== undefined && /^[\uDC00-\uDF
 
 describe('the byte cap', () => {
   it('leaves room in a Convex document for the rest of a view_chunks row', () => {
-    expect(MAX).toBe(OLD_MAX_CHUNK_CHARS);
+    expect(MAX).toBe(700 * 1024);
     expect(CONVEX_DOCUMENT_BYTES - MAX_CHUNK_BYTES).toBeGreaterThanOrEqual(32 * 1024);
   });
 
@@ -213,30 +180,8 @@ describe('jsonChunks (property)', () => {
     );
   });
 
-  it('make the same chunks as before the byte cap whenever those all fit it (ASCII always does)', () => {
-    fc.assert(
-      fc.property(fc.oneof(itemsArb, wideItemsArb), (items) => {
-        const old = oldJsonChunks(items);
-        if (withinBytes(old)) expect(jsonChunks(items)).toEqual(old);
-      }),
-    );
-  });
-
-  it('make exactly the chunks it made before the byte cap, for ASCII items', () => {
-    const asciiItemArb = fc.oneof(
-      { weight: 3, arbitrary: fc.jsonValue({ maxDepth: 2, stringUnit: 'grapheme-ascii' }) },
-      { weight: 1, arbitrary: boundaryRunArb },
-    );
-    fc.assert(
-      fc.property(fc.array(asciiItemArb, { maxLength: 8 }), (items) => {
-        expect(jsonChunks(items)).toEqual(oldJsonChunks(items));
-      }),
-    );
-  });
-
-  it('example: 400,000 three-byte characters in two items no longer share a chunk', () => {
+  it('example: 400,000 three-byte characters in two items do not share a chunk', () => {
     const items = ['中'.repeat(200_000), '中'.repeat(200_000)];
-    expect(oldJsonChunks(items)).toHaveLength(1);
     const chunks = jsonChunks(items);
     expect(chunks).toEqual(items.map((item) => JSON.stringify([item])));
     for (const chunk of chunks) expect(utf8Bytes(chunk)).toBeLessThanOrEqual(CONVEX_DOCUMENT_BYTES);
@@ -302,7 +247,6 @@ describe('textChunks (property)', () => {
 
   it('example: 400,000 three-byte characters fit in one document', () => {
     const text = '中'.repeat(400_000);
-    expect(oldTextChunks(text)).toHaveLength(1);
     const chunks = textChunks(text);
     expect(chunks.map((chunk) => chunk.length)).toEqual([333_333, 66_667]);
     for (const chunk of chunks) expect(utf8Bytes(chunk)).toBeLessThanOrEqual(CONVEX_DOCUMENT_BYTES);
@@ -326,26 +270,6 @@ describe('textChunks (property)', () => {
           const bytesFull = utf8Bytes(before) + utf8Bytes(next) > MAX_CHUNK_BYTES;
           expect(bytesFull || before.length >= MAX - 1).toBe(true);
         }
-      }),
-    );
-  });
-
-  it('make the same chunks as before the byte cap whenever those all fit it (ASCII always does)', () => {
-    fc.assert(
-      fc.property(fc.oneof(textArb, wideTextArb), (text) => {
-        const old = oldTextChunks(text);
-        if (withinBytes(old)) expect(textChunks(text)).toEqual(old);
-      }),
-    );
-  });
-
-  it('make exactly the chunks it made before the byte cap, for ASCII text', () => {
-    const asciiTextArb = fc
-      .array(fc.oneof(boundaryRunArb, fc.string({ unit: 'grapheme-ascii', maxLength: 20 })), { maxLength: 6 })
-      .map((parts) => parts.join(''));
-    fc.assert(
-      fc.property(asciiTextArb, (text) => {
-        expect(textChunks(text)).toEqual(oldTextChunks(text));
       }),
     );
   });

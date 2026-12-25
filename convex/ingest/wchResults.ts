@@ -14,6 +14,7 @@ import { liftingResultsFields, wchResultFileStatus } from '../schema';
 import type { WriteHint } from './hints';
 import { cjWasSnatchRank, deleteResultRows, eventResultsByKey, resultHints, resultKey, sameResultEntry, writeResults } from './results';
 import { filesOfEvent, filesWithHash, storedEdition } from './wchFiles';
+import { groupBy } from '../lib/groupBy';
 
 export const WCH_LEDGER_LOOKUP_MAX = 500;
 
@@ -189,10 +190,8 @@ export const wchFileContext = internalQuery({
 });
 
 async function deleteDropped(ctx: MutationCtx, dropped: readonly FileKey[]): Promise<number> {
-  const byEvent = new Map<string, FileKey[]>();
-  for (const key of dropped) byEvent.set(key.eventId, [...(byEvent.get(key.eventId) ?? []), key]);
   let deleted = 0;
-  for (const [eventId, keys] of byEvent) {
+  for (const [eventId, keys] of groupBy(dropped, (key) => key.eventId)) {
     const stored = await eventResultsByKey(ctx, eventId);
     const rows = keys.flatMap((key) => (stored.get(resultKey(key)) ?? []).filter((row) => row.federation === WCH_FEDERATION));
     deleted += await deleteResultRows(ctx, rows);

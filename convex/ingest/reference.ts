@@ -1,24 +1,15 @@
 import { INTL_RANKINGS_MAX, QUALIFYING_TOTALS_MAX, STANDARDS_MAX, readAll } from '../lib/boundedRead';
 import { v } from 'convex/values';
 import { internalMutation, type QueryCtx } from '../_generated/server';
-import { WCH_FEDERATION } from '../lib/wch';
-import { classKey, normalizeAgeCategory, normalizeFederation, normalizeGender } from '../lib/normalize';
+import { classKey, normalizeAgeCategory, normalizeGender } from '../lib/normalize';
 import { exceedsShrink } from '../lib/shrinkGuard';
+import { qualifyingTotalsFields, standardsFields } from '../schema';
 import { recordWrite } from './hints';
-import { DEFAULT_FEDERATION, federationOfRow } from '../lib/federations';
+import { DEFAULT_FEDERATION, federationOfRow, federationToStore, neverShrinks } from '../lib/federations';
 import { replaceExactSet } from './records';
 import { type UpsertOutcome, bySpellingOf, classArg, droppedClasses, onePerKey } from './shared';
 
 const storedGender = (gender: string | undefined) => (gender === undefined ? null : normalizeGender(gender));
-
-const DEFAULT_STANDARDS_FEDERATION = 'USAW';
-
-const standardsFederation = (federation: string | undefined) => normalizeFederation(federation ?? DEFAULT_STANDARDS_FEDERATION);
-
-const storedStandardsFederation = (federation: string | undefined) => {
-  const normalized = standardsFederation(federation);
-  return normalized === DEFAULT_STANDARDS_FEDERATION ? undefined : normalized;
-};
 
 async function storedStandardsOf(ctx: QueryCtx, federation: string) {
   const read = (stored: string | undefined) =>
@@ -27,29 +18,20 @@ async function storedStandardsOf(ctx: QueryCtx, federation: string) {
       STANDARDS_MAX,
       'standards',
     );
-  if (federation !== DEFAULT_STANDARDS_FEDERATION) return read(federation);
-  return [...(await read(undefined)), ...(await read(DEFAULT_STANDARDS_FEDERATION))];
+  if (federation !== DEFAULT_FEDERATION) return read(federation);
+  return [...(await read(undefined)), ...(await read(DEFAULT_FEDERATION))];
 }
 
 export const upsertStandards = internalMutation({
   args: {
-    rows: v.array(
-      v.object({
-        federation: v.optional(v.string()),
-        ageCategory: v.string(),
-        gender: v.string(),
-        weightClass: v.string(),
-        standardA: v.number(),
-        standardB: v.optional(v.number()),
-      }),
-    ),
+    rows: v.array(v.object(standardsFields)),
   },
   handler: async (ctx, { rows }): Promise<UpsertOutcome[]> => {
     const outcomes: UpsertOutcome[] = [];
     for (const row of rows) {
-      const federation = standardsFederation(row.federation);
+      const federation = federationOfRow(row.federation);
       const doc = {
-        federation: storedStandardsFederation(row.federation),
+        federation: federationToStore(row.federation),
         ageCategory: normalizeAgeCategory(row.ageCategory),
         gender: normalizeGender(row.gender),
         weightClass: row.weightClass,
@@ -66,7 +48,7 @@ export const upsertStandards = internalMutation({
             'standards',
           ),
         )
-      ).find((s) => s.weightClass === doc.weightClass && standardsFederation(s.federation) === federation);
+      ).find((s) => s.weightClass === doc.weightClass && federationOfRow(s.federation) === federation);
       if (!existing) {
         await ctx.db.insert('standards', doc);
         outcomes.push({ wasInsert: true, wasChanged: true });
@@ -90,7 +72,7 @@ export const upsertStandards = internalMutation({
 export const pruneStandards = internalMutation({
   args: { federation: v.optional(v.string()), keep: v.array(classArg), allowShrink: v.optional(v.boolean()), dryRun: v.optional(v.boolean()) },
   handler: async (ctx, { federation, keep, allowShrink, dryRun }) => {
-    const scope = standardsFederation(federation);
+    const scope = federationOfRow(federation);
     const dropped = droppedClasses(`${scope} standards`, await storedStandardsOf(ctx, scope), keep, allowShrink);
     if (dryRun) return { deleted: dropped.map((r) => `${r.ageCategory} ${r.gender} ${r.weightClass}`) };
     for (const row of dropped) await ctx.db.delete(row._id);
@@ -99,18 +81,13 @@ export const pruneStandards = internalMutation({
   },
 });
 
-const qualifyingTotalRow = v.object({
-  ageCategory: v.string(),
-  gender: v.string(),
-  weightClass: v.string(),
-  qualifyingTotal: v.number(),
-  invitationTotal: v.optional(v.number()),
-});
+const { eventName: _eventName, federation: _federation, ...totalOfAnEventFields } = qualifyingTotalsFields;
+const qualifyingTotalRow = v.object(totalOfAnEventFields);
 
 export const replaceQualifyingTotalSet = internalMutation({
   args: { eventName: v.string(), federation: v.optional(v.string()), rows: v.array(qualifyingTotalRow), onlyIfAbsent: v.optional(v.boolean()) },
   handler: async (ctx, { eventName, federation, rows, onlyIfAbsent }) => {
-    const storedFederation = federation === undefined || federationOfRow(federation) === DEFAULT_FEDERATION ? undefined : federationOfRow(federation);
+    const storedFederation = federationToStore(federation);
     if (!eventName.trim()) throw new Error('eventName is required');
     if (!rows.length) throw new Error(`refusing to replace ${eventName} qualifying totals with an empty payload`);
     const stored = (
@@ -120,13 +97,13 @@ export const replaceQualifyingTotalSet = internalMutation({
         'qualifying totals',
       )
     ).filter((row) => federationOfRow(row.federation) === federationOfRow(storedFederation));
-    if (storedFederation === WCH_FEDERATION || storedFederation === 'BWL') {
+    const nation = neverShrinks('qualifyingTotals', federationOfRow(federation));
+    if (nation) {
       const incoming = new Map(rows.map((row) => [classKey(row), row]));
       const existing = new Set(stored.map(classKey));
-      const nation = storedFederation === 'BWL' ? 'British' : 'Canadian';
       if (existing.size !== stored.length || stored.some((row) => !incoming.has(classKey(row)))) throw new Error(`refusing to remove ${nation} qualifying totals`);
-      if (storedFederation === 'BWL' && stored.some((row) => row.invitationTotal !== undefined && incoming.get(classKey(row))?.invitationTotal === undefined))
-        throw new Error('refusing to remove British invitation totals');
+      if (stored.some((row) => row.invitationTotal !== undefined && incoming.get(classKey(row))?.invitationTotal === undefined))
+        throw new Error(`refusing to remove ${nation} invitation totals`);
       if (onlyIfAbsent && stored.length) {
         if (existing.size !== incoming.size) throw new Error(`incomplete ${nation} qualifying totals already stored`);
         return { inserted: 0, updated: 0, deleted: 0, unchanged: stored.length };

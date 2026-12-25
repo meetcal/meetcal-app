@@ -20,7 +20,3 @@ export const USER_ROWS = {
   schedule_builder_loads: (ctx, userId) => ctx.db.query('schedule_builder_loads').withIndex('by_userId_and_loadedAt', (q) => q.eq('userId', userId)),
   schedule_builder_searches: (ctx, userId) => ctx.db.query('schedule_builder_searches').withIndex('by_userId_and_searchedAt', (q) => q.eq('userId', userId)),
 } satisfies Partial<Record<TableNames, RowsOfUser>>;
-
-export const USER_ROWS_KEPT = {
-  deleted_users: 'the id refuses a request still carrying a valid token for the deleted account',
-} satisfies Partial<Record<TableNames, string>>;

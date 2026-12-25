@@ -3,6 +3,7 @@ import { genderWordPattern } from '../../../lib/gender';
 import { parseCsv } from '../../lib/csv';
 import { recordHolder, recordLift } from '../holder';
 import { plusLast, type SheetTab } from './common';
+import { squash } from '../../../lib/normalize';
 
 export const TNKY_SHEET_ID = '1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r';
 
@@ -21,7 +22,7 @@ const MEN = genderWordPattern('Men', 'label');
 const WOMEN = genderWordPattern('Women', 'label');
 
 export function tnkyTabGroup(title: string): Group | null {
-  const text = title.replace(/\s+/g, ' ').trim().toLowerCase();
+  const text = squash(title).toLowerCase();
   const gender = WOMEN.test(text) ? 'Women' : MEN.test(text) ? 'Men' : null;
   if (!gender) return null;
   if (/\byouth\b/.test(text)) {

@@ -4,7 +4,8 @@ import { internal } from './_generated/api';
 import { action, internalMutation, mutation, query, type QueryCtx } from './_generated/server';
 import { isMeetCalToken, refuseDeletedUser } from './lib/access';
 import { apiError } from './lib/validation';
-import { recordTokenEvictingTheOldest, signApiToken, tokenRow, tokensConfigured, type IssuedToken } from './apiTokens';
+import { recordTokenEvictingTheOldest, signApiToken, tokensConfigured, type IssuedToken } from './apiTokens';
+import { apiTokenFields } from './schema';
 
 export const DEVICE_LOGIN_TTL_MS = 10 * 60 * 1000;
 export const DEVICE_LOGIN_POLL_INTERVAL_S = 5;
@@ -142,7 +143,7 @@ export const claim = internalMutation({
 });
 
 export const collectWithToken = internalMutation({
-  args: { deviceCodeHash: v.string(), now: v.number(), token: v.object(tokenRow) },
+  args: { deviceCodeHash: v.string(), now: v.number(), token: v.object(apiTokenFields) },
   handler: async (ctx, { deviceCodeHash, now, token }): Promise<'approved' | 'denied' | 'expired' | 'collected'> => {
     const row = await loginByDeviceCodeHash(ctx, deviceCodeHash);
     if (!row || row.expiresAt <= now) return 'expired';

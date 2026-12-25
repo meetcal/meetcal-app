@@ -8,13 +8,14 @@ import { hasNoMemberId, ONE_OFF_MEMBER_ID, placeholderMemberId } from '../lib/me
 import { normalizeName } from '../lib/names';
 import { exceedsShrink } from '../lib/shrinkGuard';
 import { acceptedEntries, halfSession, hasSession, rosterProblems, sameNameAndGender, sameUnnumberedLifter } from '../lib/roster';
-import { athletesFields, sessionScheduleFields } from '../schema';
+import { athletesFields, sessionScheduleFields, sport80EntrantFields } from '../schema';
 import { recordWrite } from './hints';
 import { apiError } from '../lib/validation';
 import type { PublishedSchedule } from '../lib/schedulePublishing';
 import { athleteKey, type Sport80Entrant } from '../lib/scheduleBuilderTypes';
 import { NO_ROSTER_CHANGES, type RosterChanges } from '../lib/scheduleRosterDiff';
 import type { BuilderOptions } from '../lib/scheduleBuilderOptions';
+import { groupBy } from '../lib/groupBy';
 
 function refuseEmptyReplace(what: string, meet: string, rows: readonly unknown[], allowEmpty: boolean | undefined): void {
   if (rows.length === 0 && !allowEmpty) {
@@ -67,17 +68,7 @@ export const replaceMeetSchedule = internalMutation({
   },
 });
 
-const entryRow = v.object({
-  memberId: v.string(),
-  name: v.string(),
-  age: v.number(),
-  club: v.string(),
-  gender: v.string(),
-  weightClass: v.string(),
-  entryTotal: v.number(),
-  meet: v.string(),
-  wso: v.optional(v.string()),
-});
+const entryRow = v.object(sport80EntrantFields);
 
 const ENTRY_PRUNE_LIMIT = { share: 0.25, min: 5 };
 
@@ -242,8 +233,7 @@ export async function writeBuiltSchedule(
   const roster = await rosterDocs(ctx, meet);
   const byId = new Map(roster.map((row) => [String(row._id), row]));
   const taken = new Set<string>();
-  const rowsByKey = new Map<string, Doc<'athletes'>[]>();
-  for (const row of roster) rowsByKey.set(athleteKey(row), [...(rowsByKey.get(athleteKey(row)) ?? []), row]);
+  const rowsByKey = groupBy(roster, athleteKey);
   const addable = new Map(changes.add.map((entrant) => [athleteKey(entrant), entrant]));
   const placed = new Map<string, { sessionNumber: number; platform: string }>();
   const additions: { entrant: Sport80Entrant; sessionNumber: number; platform: string }[] = [];

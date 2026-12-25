@@ -8,6 +8,7 @@ import { parseHtml } from '../lib/html';
 import { recordHolder } from './holder';
 import { formatWeightClass } from './records';
 import { documentDay } from './wchDates';
+import { squash } from '../../lib/normalize';
 
 export const WCH_RECORDS_PAGE = 'https://weightliftingcanada.ca/events-results/';
 export const WCH_RECORDS_MEDIA_API =
@@ -17,7 +18,6 @@ export type ParsedWchRecords = { records: RecordClass[]; failures: SourceFailure
 
 export type LabelledLift = ReadLift & { lift: LiftName };
 
-export const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 const XLSX = /\.xlsx(?:$|[?#])/i;
 

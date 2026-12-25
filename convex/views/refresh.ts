@@ -12,6 +12,7 @@ import { loadMeetIndex } from './meetIndex';
 import { rebuildMeet, startRebuild } from './rebuild';
 import { applyPendingShardChanges } from './searchDirectory';
 import { type Hint, type HintPage, REBUILD_STAGES, REFRESH_DELAY_MS, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RefreshBegin, STAGE_BUDGET_MS, deleteHandled, refreshState } from './shared';
+import { HOUR_MS } from '../lib/dates';
 
 const MAX_TARGETED_HINTS = 2000;
 
@@ -153,7 +154,7 @@ export const refresh = internalAction({
   handler: async (ctx, { after }): Promise<Record<string, number>> => await runRefresh(ctx, after),
 });
 
-const HINT_BACKLOG_ALERT_MS = 2 * 60 * 60 * 1000;
+const HINT_BACKLOG_ALERT_MS = 2 * HOUR_MS;
 
 const REBUILD_RESTART_ALERT = 2;
 

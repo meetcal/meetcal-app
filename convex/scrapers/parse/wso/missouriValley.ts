@@ -2,6 +2,7 @@ import { liftNamed, recordClass, setLift, type LiftName, type WsoRecord } from '
 import { itemAt } from '../../../lib/json';
 import { parseHtml } from '../../lib/html';
 import { recordHolder } from '../holder';
+import { squash } from '../../../lib/normalize';
 
 export const MISSOURI_VALLEY_URL = 'https://missourivalleyweightlifting.org/records/';
 
@@ -38,7 +39,7 @@ export function missouriValleyLines(html: string): string[] {
   const text = parseHtml(html.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|h[1-6]|li|span|strong)>/gi, '$&\n')).text;
   return text
     .split('\n')
-    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .map(squash)
     .filter(Boolean);
 }
 

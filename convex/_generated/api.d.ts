@@ -46,6 +46,7 @@ import type * as lib_errors from "../lib/errors.js";
 import type * as lib_etag from "../lib/etag.js";
 import type * as lib_federations from "../lib/federations.js";
 import type * as lib_gender from "../lib/gender.js";
+import type * as lib_groupBy from "../lib/groupBy.js";
 import type * as lib_heartbeat from "../lib/heartbeat.js";
 import type * as lib_history from "../lib/history.js";
 import type * as lib_json from "../lib/json.js";
@@ -286,6 +287,7 @@ declare const fullApi: ApiFromModules<{
   "lib/etag": typeof lib_etag;
   "lib/federations": typeof lib_federations;
   "lib/gender": typeof lib_gender;
+  "lib/groupBy": typeof lib_groupBy;
   "lib/heartbeat": typeof lib_heartbeat;
   "lib/history": typeof lib_history;
   "lib/json": typeof lib_json;

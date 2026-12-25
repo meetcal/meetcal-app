@@ -26,16 +26,16 @@ import {
   type BuilderOptions,
   type ScheduleBase,
 } from './lib/scheduleBuilderOptions';
+import { DAY_MS, HOUR_MS } from './lib/dates';
 
 export const MAX_DRAFTS_PER_USER = 50;
 export const LOAD_COOLDOWN_MS = 10 * 60 * 1000;
 export const SIGNED_OUT_LOADS_PER_HOUR = 30;
 export const USER_LOADS_PER_HOUR = 10;
-export const LOAD_LOG_RETENTION_MS = 24 * 60 * 60 * 1000;
+export const LOAD_LOG_RETENTION_MS = DAY_MS;
 export const SIGNED_OUT_SEARCHES_PER_HOUR = 60;
 export const USER_SEARCHES_PER_HOUR = 20;
 const COOLDOWN_CLAIMS_READ = 50;
-const HOUR_MS = 60 * 60 * 1000;
 const LOAD_LOG_PRUNE_BATCH = 20;
 
 export const NOT_PUBLISHED = "This meet's schedule is no longer published. Open it again to start from what's on MeetCal now.";

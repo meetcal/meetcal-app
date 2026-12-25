@@ -4,6 +4,7 @@ import { isRecord } from '../../lib/json';
 import { botChallengeOf } from './botChallenge';
 import { HttpStatusError, requested, requestSignal } from './http';
 import { SourceUnreadable } from './sourceError';
+import { squash } from '../../lib/normalize';
 
 export const UNBLOCK_URL = 'https://production-sfo.browserless.io/unblock';
 
@@ -44,7 +45,7 @@ export class ChallengeError extends Error {
 }
 
 const refusal = (status: number, text: string): HttpStatusError => {
-  const detail = text.replace(/\s+/g, ' ').trim().slice(0, 200);
+  const detail = squash(text).slice(0, 200);
   if (isQuotaRefusal(status, detail)) return new BrowserlessQuotaError(status, detail);
   if (status === 401 || status === 403) return new BrowserlessKeyError(status, detail);
   return new HttpStatusError(UNBLOCK_URL, status);

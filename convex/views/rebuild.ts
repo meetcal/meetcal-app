@@ -6,6 +6,7 @@ import { internal } from '../_generated/api';
 import { HISTORY_READY, writeHistories } from '../lib/history';
 import { normalizeName } from '../lib/names';
 import { compareBytes, compareCollated } from '../lib/sort';
+import { sourceVersions } from '../schema';
 import { INTERNAL_VIEW_PREFIXES, natKey, RESULT_NAMES_VIEW, viewDependencies } from '../lib/viewKeys';
 import { deleteHeaderAndChunks, jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeView } from '../lib/views';
 import { directoryNames, directoryText } from '../lib/directory';
@@ -74,15 +75,13 @@ const SCAN_NAMES_VIEW = 'rebuild|scan-names';
 
 const SCAN_CLASSES_VIEW = 'rebuild|scan-classes';
 
-const sourceVersion = v.object({ table: v.string(), version: v.number() });
-
 const rebuildStageArgs = {
   stage: v.union(...REBUILD_STAGES.map((stage) => v.literal(stage))),
   offset: v.number(),
   after: v.optional(v.string()),
   cursor: v.optional(v.string()),
   hints: v.optional(v.array(v.object({ id: v.string(), seq: v.number() }))),
-  versions: v.optional(v.array(sourceVersion)),
+  versions: v.optional(sourceVersions),
   again: v.boolean(),
   startedAt: v.optional(v.number()),
 };

@@ -26,6 +26,7 @@ import {
   sameResultEntry,
   type WriteHint,
 } from './ingest';
+import { groupBy } from './lib/groupBy';
 
 const BACKFILL_PAGE_SIZE = 500;
 export const NAMESPACE_PAGE_SIZE = 100;
@@ -166,13 +167,12 @@ export const dedupeLiftingResults = internalMutation({
 export const duplicateMeetNames = internalQuery({
   args: {},
   handler: async (ctx) => {
-    const byName = new Map<string, Doc<'meets'>[]>();
-    for (const meet of await readAll(ctx.db.query('meets'), MEETS_MAX, 'meets')) byName.set(meet.name, [...(byName.get(meet.name) ?? []), meet]);
-    return [...byName]
-      .filter(([, meets]) => meets.length > 1)
-      .map(([name, meets]) => ({
+    const meets = await readAll(ctx.db.query('meets'), MEETS_MAX, 'meets');
+    return [...groupBy(meets, (meet) => meet.name)]
+      .filter(([, named]) => named.length > 1)
+      .map(([name, named]) => ({
         name,
-        meets: meets
+        meets: named
           .sort((a, b) => a._creationTime - b._creationTime)
           .map((meet) => ({ id: meet._id, federation: meet.federation ?? null, startDate: meet.startDate, endDate: meet.endDate, status: meet.status })),
       }));

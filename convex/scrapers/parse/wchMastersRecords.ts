@@ -3,7 +3,9 @@ import { errorMessage } from '../../lib/errors';
 import type { SourceFailure } from '../../lib/cronAlerts';
 import { parseHtml, type HTMLElement } from '../lib/html';
 import { recordHolder } from './holder';
-import { GENDERS, squash, wchRecordClass, wchRecordDate, wchWeightClass, type LabelledLift, type ParsedWchRecords } from './wchRecords';
+import { GENDERS, wchRecordClass, wchRecordDate, wchWeightClass, type LabelledLift, type ParsedWchRecords } from './wchRecords';
+import { squash } from '../../lib/normalize';
+import { groupBy } from '../../lib/groupBy';
 
 export const WCHM_RECORDS_PAGE = 'https://wchm.ca/wchm-weightlifting-records/';
 
@@ -33,7 +35,9 @@ function recordsTable(html: string): { columns: Map<Column, number>; width: numb
   return { columns, width: found.headers.length, rows: found.table.querySelectorAll('tbody tr') };
 }
 
-function readRow(cell: (name: Column) => string, group: RecordGroup): { weightClass: string; lift: LabelledLift } {
+type ReadRow = { weightClass: string; lift: LabelledLift };
+
+function readRow(cell: (name: Column) => string, group: RecordGroup): ReadRow {
   if (GENDER_CODES[cell('gender').toUpperCase()] !== group.gender) throw new Error(`a ${cell('agegroup')} row has gender ${JSON.stringify(cell('gender'))}`);
   const weightClass = wchWeightClass(cell('weightclass'));
   const lift = liftNamed(cell('lift'));
@@ -49,7 +53,7 @@ export function parseWchMastersRecords(html: string): ParsedWchRecords {
   const { columns, width, rows } = recordsTable(html);
   const failures: SourceFailure[] = [];
   const unknown = new Set<string>();
-  const sections = new Map<string, { group: RecordGroup; classes: Map<string, LabelledLift[]>; error?: string }>();
+  const sections = new Map<string, { group: RecordGroup; reads: ReadRow[]; error?: string }>();
   for (const row of rows) {
     const cells = row.querySelectorAll('td').map((td) => squash(td.text));
     const cell = (name: Column) => cells[columns.get(name) ?? -1] ?? '';
@@ -59,13 +63,13 @@ export function parseWchMastersRecords(html: string): ParsedWchRecords {
       continue;
     }
     const source = `${group.ageCategory} ${group.gender}`;
-    const section = sections.get(source) ?? { group, classes: new Map<string, LabelledLift[]>() };
+    const section = sections.get(source) ?? { group, reads: [] };
     sections.set(source, section);
     if (section.error !== undefined) continue;
     try {
       if (cells.length !== width) throw new Error(`a row has ${cells.length} cells where the header has ${width}`);
       const read = readRow(cell, group);
-      section.classes.set(read.weightClass, [...(section.classes.get(read.weightClass) ?? []), read.lift]);
+      section.reads.push(read);
     } catch (error) {
       section.error = errorMessage(error);
     }
@@ -74,10 +78,10 @@ export function parseWchMastersRecords(html: string): ParsedWchRecords {
     failures.push({ source: `age group ${ageGroup}`, error: `${JSON.stringify(ageGroup)} is not an age group the parser knows (parse/wchMastersRecords.ts mastersGroup); its rows were not stored` });
   }
   const records: RecordClass[] = [];
-  for (const [source, { group, classes, error }] of sections) {
+  for (const [source, { group, reads, error }] of sections) {
     try {
       if (error !== undefined) throw new Error(error);
-      records.push(...[...classes].flatMap(([weightClass, lifts]) => wchRecordClass({ ...group, weightClass }, lifts, { allowMissing: true }) ?? []));
+      records.push(...[...groupBy(reads, (read) => read.weightClass)].flatMap(([weightClass, read]) => wchRecordClass({ ...group, weightClass }, read.map(({ lift }) => lift), { allowMissing: true }) ?? []));
     } catch (failure) {
       failures.push({ source, error: errorMessage(failure) });
     }

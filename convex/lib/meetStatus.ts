@@ -1,7 +1,7 @@
-import { groupOf } from './json';
 import type { Doc } from '../_generated/dataModel';
-import { isoDateOf } from './dates';
+import { HOUR_MS, isoDateOf } from './dates';
 import { meetLocalDate, zoneFormatter, type ZoneFormatters } from './meetData';
+import { canonicalMeetDate } from './validation';
 
 export type MeetStatus = Doc<'meets'>['status'];
 
@@ -16,8 +16,7 @@ export function nextMeetStatus(stored: MeetStatus | undefined, dated: MeetStatus
 }
 
 export function paddedDate(date: string): string {
-  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(date);
-  return match ? `${groupOf(match, 1)}-${groupOf(match, 2).padStart(2, '0')}-${groupOf(match, 3).padStart(2, '0')}` : date;
+  return canonicalMeetDate(date) ?? date;
 }
 
 export function meetStatusAt(
@@ -30,7 +29,7 @@ export function meetStatusAt(
   return meetStatusOn(meet, today);
 }
 
-const ANYWHERE_ON_EARTH_OFFSET_MS = 12 * 60 * 60 * 1000;
+const ANYWHERE_ON_EARTH_OFFSET_MS = 12 * HOUR_MS;
 
 export function earliestLocalDate(instant: number): string {
   return isoDateOf(instant - ANYWHERE_ON_EARTH_OFFSET_MS);

@@ -1,6 +1,6 @@
-export type Schedule = { minute: number; hour: number | null; weekday: number | null };
+import { DAY_MS } from './dates';
 
-const DAY_MS = 24 * 60 * 60_000;
+export type Schedule = { minute: number; hour: number | null; weekday: number | null };
 
 export function parseSchedule(schedule: string): Schedule {
   const fields = schedule.trim().split(/\s+/);

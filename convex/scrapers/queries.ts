@@ -5,12 +5,12 @@ import { v } from 'convex/values';
 import { internalQuery, type QueryCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { meetByName, oldestMeet } from '../lib/meetData';
-import { normalizeFederation } from '../lib/normalize';
+import { DEFAULT_FEDERATION, federationOfRow } from '../lib/federations';
 import { canonicalMeetDate, isMeetTimeZone } from '../lib/validation';
 import { oneClockCountryZone, usTerritoryTimeZone } from './lib/countries';
 import { usTimeZone } from './lib/states';
 
-const isUsaw = (meet: Doc<'meets'>) => normalizeFederation(meet.federation ?? 'USAW') === 'USAW';
+const isUsaw = (meet: Doc<'meets'>) => federationOfRow(meet.federation) === DEFAULT_FEDERATION;
 
 async function sport80Meet(ctx: QueryCtx, sourceId: string): Promise<Doc<'meets'> | null> {
   const rows = await readAll(

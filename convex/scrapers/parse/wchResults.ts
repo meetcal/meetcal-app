@@ -7,6 +7,7 @@ import type { ResultFile } from './wchListings';
 import { normalizeName } from '../../lib/names';
 import { clearConflictingAffiliations, sharedAffiliation, WCH_FEDERATION, wchEventId, wchPerformanceGroups } from '../../lib/wch';
 import { categoryLabel, type OwlcmsResult, type OwlcmsResults } from './owlcms';
+import { squash } from '../../lib/normalize';
 
 export const RECHECK_DAYS = 21;
 
@@ -45,7 +46,7 @@ const FILE_NAME_PARTS = /\.(?:xlsx?|pdf)$|\s*\(\d{1,2}\)$|\s\d{4}-\d{2}-\d{2}\s\
 
 export function meetTitle(title: string): string {
   const named = title.replace(FILE_NAME_PARTS, '').trim();
-  let cleaned = (/\s/.test(named) ? named : named.replace(/-+/g, ' ')).replace(/_+/g, ' ').replace(/\s+/g, ' ').trim().replace(RESULTS_PART, '').replace(RESULTS_PREFIX, '');
+  let cleaned = squash((/\s/.test(named) ? named : named.replace(/-+/g, ' ')).replace(/_+/g, ' ')).replace(RESULTS_PART, '').replace(RESULTS_PREFIX, '');
   for (let previous = ''; previous !== cleaned;) {
     previous = cleaned;
     cleaned = cleaned

@@ -1,18 +1,17 @@
-import { v } from 'convex/values';
+import { v, type ObjectType } from 'convex/values';
 import { internal } from './_generated/api';
 import { action, httpAction, internalMutation, internalQuery, mutation, type ActionCtx, type MutationCtx } from './_generated/server';
 import { isMeetCalToken, meetcalTokenIssuer, refuseDeletedUser } from './lib/access';
 import { parseSigningJwk, publicJwk, signJwt } from './lib/jwt';
 import { apiError } from './lib/validation';
+import { apiTokenFields } from './schema';
+import { DAY_MS } from './lib/dates';
 
-export const API_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+export const API_TOKEN_TTL_MS = 90 * DAY_MS;
 export const API_TOKEN_AUDIENCE = 'meetcal';
 export const MAX_API_TOKENS_PER_USER = 20;
 
-const client = v.union(v.literal('cli'), v.literal('siri'));
-
-export const tokenRow = { tokenId: v.string(), userId: v.string(), client, createdAt: v.number(), expiresAt: v.number() };
-type TokenRow = { tokenId: string; userId: string; client: 'cli' | 'siri'; createdAt: number; expiresAt: number };
+type TokenRow = ObjectType<typeof apiTokenFields>;
 
 export async function recordTokenEvictingTheOldest(ctx: MutationCtx, row: TokenRow): Promise<void> {
   await refuseDeletedUser(ctx, row.userId);
@@ -26,7 +25,7 @@ export async function recordTokenEvictingTheOldest(ctx: MutationCtx, row: TokenR
 }
 
 export const record = internalMutation({
-  args: tokenRow,
+  args: apiTokenFields,
   handler: async (ctx, row) => await recordTokenEvictingTheOldest(ctx, row),
 });
 
@@ -38,7 +37,7 @@ export function tokensConfigured(): boolean {
 
 export type SignedToken = IssuedToken & { row: TokenRow };
 
-export async function signApiToken(userId: string, client: 'cli' | 'siri'): Promise<SignedToken> {
+export async function signApiToken(userId: string, client: TokenRow['client']): Promise<SignedToken> {
   const key = parseSigningJwk(process.env.MEETCAL_TOKEN_SIGNING_KEY);
   const issuer = meetcalTokenIssuer();
   if (!key || !issuer) {
@@ -59,14 +58,14 @@ export async function signApiToken(userId: string, client: 'cli' | 'siri'): Prom
   return { token, tokenId, expiresAt, row: { tokenId, userId, client, createdAt, expiresAt } };
 }
 
-export async function mintApiToken(ctx: Pick<ActionCtx, 'runMutation'>, userId: string, client: 'cli' | 'siri'): Promise<IssuedToken> {
+export async function mintApiToken(ctx: Pick<ActionCtx, 'runMutation'>, userId: string, client: TokenRow['client']): Promise<IssuedToken> {
   const { row, ...issued } = await signApiToken(userId, client);
   await ctx.runMutation(internal.apiTokens.record, row);
   return issued;
 }
 
 export const issue = action({
-  args: { client },
+  args: { client: apiTokenFields.client },
   handler: async (ctx, args): Promise<IssuedToken> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity || isMeetCalToken(identity)) throw apiError(401, 'unauthorized');

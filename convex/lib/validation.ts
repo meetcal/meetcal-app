@@ -1,5 +1,6 @@
 import { groupOf } from './json';
 import { ConvexError } from 'convex/values';
+import { plusYears } from './dates';
 
 export type ApiErrorData = { status: number; error: string; max?: number; code?: string };
 
@@ -30,6 +31,13 @@ export function isValidIsoDate(value: string): boolean {
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
   return days !== undefined && day >= 1 && day <= days;
+}
+
+export function requireDateRange({ from, to }: { from: string; to: string }, longest: { years: number; subject: string }): void {
+  if (!isValidIsoDate(from)) throw apiError(400, 'from must be a valid YYYY-MM-DD date');
+  if (!isValidIsoDate(to)) throw apiError(400, 'to must be a valid YYYY-MM-DD date');
+  if (to < from) throw apiError(400, 'to must not be before from');
+  if (to >= plusYears(from, longest.years)) throw apiError(400, `${longest.subject} at most ${longest.years} years: narrow the range`);
 }
 
 export function canonicalMeetDate(value: string): string | null {

@@ -12,7 +12,7 @@ import {
 } from '../convex/users';
 import { fakeMutationCtx, handlerOf } from './fakeDb';
 import { itemAt } from '../convex/lib/json';
-import { USER_ROWS, USER_ROWS_KEPT } from '../convex/lib/userRows';
+import { USER_ROWS } from '../convex/lib/userRows';
 import schema from '../convex/schema';
 
 const A = 'user_a';
@@ -136,17 +136,18 @@ describe('users.ts scoping (#220)', () => {
 });
 
 describe('deleteUserData (#250)', () => {
+  const KEPT_WITH_REASON: Record<string, string> = { deleted_users: 'its id refuses a request still carrying a valid token for the deleted account' };
   const USER_ID_FIELDS = ['userId', 'approvedBy'];
   const userTables = Object.entries(schema.tables).flatMap(([table, { validator }]) => {
     const field = USER_ID_FIELDS.find((name) => name in validator.fields);
     return field ? [{ table, field }] : [];
   });
-  const erasedTables = userTables.filter(({ table }) => !(table in USER_ROWS_KEPT));
+  const erasedTables = userTables.filter(({ table }) => !(table in KEPT_WITH_REASON));
   const seed = () => Object.fromEntries(erasedTables.map(({ table, field }) => [table, [A, B].map((userId) => ({ [field]: userId }))]));
   const run = handlerOf<{ userId: string }, { deleted: Record<string, number>; more: boolean }>(deleteUserData);
 
   it('lists every table that holds a user id, as erased or as kept for a reason', () => {
-    expect([...Object.keys(USER_ROWS), 'meet_submissions', ...Object.keys(USER_ROWS_KEPT)].sort()).toEqual(userTables.map(({ table }) => table).sort());
+    expect([...Object.keys(USER_ROWS), 'meet_submissions', ...Object.keys(KEPT_WITH_REASON)].sort()).toEqual(userTables.map(({ table }) => table).sort());
   });
 
   it("deletes every row of the user and nobody else's", async () => {

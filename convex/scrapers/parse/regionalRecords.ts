@@ -1,12 +1,12 @@
 import { liftNamed, recordClass, setLift, type RecordGroup, type WsoRecord } from '../lib/recordClass';
-import { classKey } from '../../lib/normalize';
+import { classKey, squash } from '../../lib/normalize';
 import { wchFullName } from '../../lib/wch';
 import { isValidIsoDate } from '../../lib/validation';
 import type { Cell } from '../../lib/xlsx';
 import { recordDate, recordHolder } from './holder';
 import { mastersGroup } from './wchMastersRecords';
 import { documentDay } from './wchDates';
-import { squash, wchRecordDate, wchWeightClass } from './wchRecords';
+import { wchRecordDate, wchWeightClass } from './wchRecords';
 
 type Mark = RecordGroup & { weightClass: string; lift: string; value: Cell | undefined; name: string; date?: Cell | undefined; location?: string };
 

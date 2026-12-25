@@ -16,6 +16,7 @@ import { normalizeName } from '../lib/names';
 import { clearedColumns, exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuard';
 import { liftingResultsFields } from '../schema';
 import { type WriteHint, recordWrite } from './hints';
+import { groupBy } from '../lib/groupBy';
 
 type ResultFields = Pick<Doc<'lifting_results'>, 'federation' | 'age' | 'meet' | 'name' | 'adaptive' | 'date'>;
 
@@ -342,8 +343,6 @@ const lifterSightingArg = v.object({
   date: v.string(),
 });
 
-type LifterSightingArg = Infer<typeof lifterSightingArg>;
-
 function lifterFieldsOf(doc: Doc<'lifters'>): LifterFields {
   const { _id, _creationTime, ...fields } = doc;
   return fields;
@@ -403,8 +402,7 @@ export const upsertLifters = internalMutation({
   args: { sightings: v.array(lifterSightingArg), queueRelinks: v.optional(v.boolean()) },
   handler: async (ctx, { sightings, queueRelinks }) => {
     if (sightings.length > MAX_LIFTER_SIGHTINGS) throw new Error(`at most ${MAX_LIFTER_SIGHTINGS} sightings a call, got ${sightings.length}`);
-    const byAthlete = new Map<string, LifterSightingArg[]>();
-    for (const sighting of sightings) byAthlete.set(sighting.athleteId, [...(byAthlete.get(sighting.athleteId) ?? []), sighting]);
+    const byAthlete = groupBy(sightings, (sighting) => sighting.athleteId);
     let inserted = 0;
     let updated = 0;
     let unchanged = 0;

@@ -3,6 +3,7 @@ import { ONTARIO_MASTERS, ONTARIO_SENIORS } from '../../lib/wch';
 import { parseHtml } from '../lib/html';
 import { sheetWorkbookUrl, uniqueByUrl, type ResultFile } from './wchListings';
 import { WCH_RECORDS_PAGE } from './wchRecords';
+import { squash } from '../../lib/normalize';
 
 export const ON_NATIONAL_PAGES = ['https://www.onweightlifting.ca/national-results', 'https://www.onweightlifting.ca/canadian-juniors', ONTARIO_SENIORS, ONTARIO_MASTERS];
 export const ON_CHALLENGES = 'https://www.onweightlifting.ca/clubchallenge-results';
@@ -14,7 +15,6 @@ const ARCHIVE_SUPPLEMENTS = [
   ['2020/09/Final-Results-Package.pdf', '2024 Canadian Youth Championships', null],
 ] as const;
 
-const clean = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 function checkedPdf(href: string, base: string): string | null {
   if (!URL.canParse(href, base)) return null;
@@ -27,8 +27,8 @@ function checkedPdf(href: string, base: string): string | null {
 export function parseWchArchive(html: string): ResultFile[] {
   const files: ResultFile[] = [];
   for (const event of parseHtml(html).querySelectorAll('.events__month-event')) {
-    const name = clean(event.querySelector('.events__month-event--title')?.text ?? '');
-    const when = clean(event.querySelector('.events__month-event--date')?.text ?? '');
+    const name = squash(event.querySelector('.events__month-event--title')?.text ?? '');
+    const when = squash(event.querySelector('.events__month-event--date')?.text ?? '');
     if (!name || /international|elite|pan american|world championships/i.test(`${name} ${when}`)) continue;
     const date = findDate(when, () => null)?.date ?? null;
     const title = name.replace(/\s*\/\s*Championnats?.*$/i, '');
@@ -51,10 +51,10 @@ const NATIONAL_EVENT = /\b(20\d{2})\s+Canadian\s+(Junior|Senior|Masters?)\b/i;
 export function parseOnArchive(html: string, page: string): ResultFile[] {
   const files: ResultFile[] = [];
   for (const link of parseHtml(html).querySelectorAll('a[href]')) {
-    if (!/^(current )?results$/i.test(clean(link.text))) continue;
+    if (!/^(current )?results$/i.test(squash(link.text))) continue;
     const url = checkedPdf(link.getAttribute('href') ?? '', page);
     if (!url) continue;
-    const lines = link.parentNode?.parentNode?.querySelectorAll('p, h2, h3').map((p) => clean(p.text)) ?? [];
+    const lines = link.parentNode?.parentNode?.querySelectorAll('p, h2, h3').map((p) => squash(p.text)) ?? [];
     const match = NATIONAL_EVENT.exec(lines.join(' '));
     if (!match) continue;
     const group = /^masters?$/i.test(match[2] ?? '') ? 'Masters' : match[2];
@@ -68,7 +68,7 @@ export function parseOnChallenges(html: string): ResultFile[] {
   const files: ResultFile[] = [];
   for (const link of parseHtml(html).querySelectorAll('a[href]')) {
     const url = checkedPdf(link.getAttribute('href') ?? '', ON_CHALLENGES);
-    const label = clean(link.text);
+    const label = squash(link.text);
     if (!url || !/club challenge/i.test(label)) continue;
     files.push({ source: 'clubChallenge', title: 'Ontario Club Challenge', date: null, url, format: 'pdf' });
   }

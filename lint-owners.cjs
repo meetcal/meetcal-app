@@ -36,6 +36,27 @@ const OWNED_NAMES = [
     instead: 'Read a whole roster, schedule or event through rosterDocs, sessionDocs, eventResultDocs or sport80EntrantDocs.',
   },
   {
+    kind: 'import',
+    names: ['normalizeFederation'],
+    in: 'convex/',
+    owners: ['convex/lib/federations.ts', 'convex/ingest/results.ts'],
+    instead: 'Call federationOfRow, which reads a row with no federation as the default one, or federationToStore.',
+  },
+  {
+    kind: 'declaration',
+    names: ['DAY_MS', 'HOUR_MS'],
+    in: 'convex/',
+    owners: ['convex/lib/dates.ts'],
+    instead: 'Import it from convex/lib/dates.ts.',
+  },
+  {
+    kind: 'declaration',
+    names: ['squash'],
+    in: 'convex/',
+    owners: ['convex/lib/normalize.ts'],
+    instead: 'Import it from convex/lib/normalize.ts.',
+  },
+  {
     kind: 'literal',
     names: ['deleted_users'],
     in: 'convex/',

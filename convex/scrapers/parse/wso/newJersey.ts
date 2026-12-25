@@ -2,6 +2,7 @@ import { LIFT_NAMES, liftOf, recordClass, setLift, type ReadLift, type WsoRecord
 import { itemAt } from '../../../lib/json';
 import { parseCsv } from '../../lib/csv';
 import { recordHolder, recordLift } from '../holder';
+import { squash } from '../../../lib/normalize';
 
 export const NEW_JERSEY_TABS: readonly [name: string, age: string][] = [
   ['Open Records (all ages)', 'Senior'],
@@ -37,7 +38,7 @@ const NUMERIC_DATE = /\d{1,2}\/\d{1,2}\/\d{2,4}/;
 const WORDY_DATE = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}/i;
 
 export function splitDateLocation(raw: string): { date?: string; location?: string } {
-  const text = raw.replace(/\s+/g, ' ').trim();
+  const text = squash(raw);
   const match = NUMERIC_DATE.exec(text) ?? WORDY_DATE.exec(text);
   if (!match) return text ? { location: text } : {};
   const rest = `${text.slice(0, match.index)} ${text.slice(match.index + match[0].length)}`.replace(/\s+/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '');
