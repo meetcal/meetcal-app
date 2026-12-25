@@ -67,17 +67,13 @@ const storedHistory = Effect.fnUntraced(function* (athleteName: string) {
   return yield* storedLiftingResults(getAthleteHistoryKey(legacyName));
 });
 
-type MeetRowsMatch = { rows: AthleteMeetResult[]; seen: Set<string>; unidentifiedRows: number };
+type MeetRowsMatch = { rows: AthleteMeetResult[]; seen: Set<string> };
 
 function addMatchingRows(matchesByName: ReadonlyMap<string, MeetRowsMatch>, meetResults: readonly AthleteMeetResult[]): void {
   for (const result of meetResults) {
     const match = matchesByName.get(normalizeAthleteName(result.name));
     if (!match) continue;
-    let dedupeKey = `${result.event_id || result.meet}-${result.date}-${result.name}`;
-    if (dedupeKey === 'undefined-undefined-undefined') {
-      dedupeKey = `${dedupeKey}-${match.unidentifiedRows}`;
-      match.unidentifiedRows += 1;
-    }
+    const dedupeKey = `${result.event_id || result.meet}-${result.date}-${result.name}`;
     if (match.seen.has(dedupeKey)) continue;
     match.seen.add(dedupeKey);
     match.rows.push(result);
@@ -88,7 +84,7 @@ const newestFirst = (rows: readonly AthleteMeetResult[]) => [...rows].sort((a, b
 
 const resultsFromSavedMeets = Effect.fnUntraced(function* (athleteNames: readonly string[]) {
   const matchesByName = new Map<string, MeetRowsMatch>();
-  for (const name of athleteNames) matchesByName.set(normalizeAthleteName(name), { rows: [], seen: new Set(), unidentifiedRows: 0 });
+  for (const name of athleteNames) matchesByName.set(normalizeAthleteName(name), { rows: [], seen: new Set() });
 
   const store = yield* offlineStore;
   for (const meetId of Object.keys(store.meets)) {
