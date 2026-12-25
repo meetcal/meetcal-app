@@ -24,7 +24,7 @@ describe('computeDefaultRankingFilters', () => {
 
     expect(filters).toEqual({
       meet: 'World Championships',
-      age_category: 'Senior',
+      ageCategory: 'Senior',
       gender: 'Men',
     });
   });
@@ -38,7 +38,7 @@ describe('computeDefaultRankingFilters', () => {
 
     expect(filters).toEqual({
       meet: 'Youth Worlds',
-      age_category: 'U17',
+      ageCategory: 'U17',
       gender: 'Women',
     });
   });
@@ -51,7 +51,7 @@ describe('computeDefaultRankingFilters', () => {
 
     expect(filters).toEqual({
       meet: 'World Championships',
-      age_category: 'Senior',
+      ageCategory: 'Senior',
       gender: 'Women',
     });
   });
@@ -59,7 +59,7 @@ describe('computeDefaultRankingFilters', () => {
   it('is empty for no rankings', () => {
     expect(computeDefaultRankingFilters([])).toEqual({
       meet: '',
-      age_category: '',
+      ageCategory: '',
       gender: '',
     });
   });
@@ -78,13 +78,13 @@ describe('filterIntlRankings', () => {
     expect(
       filterIntlRankings(rows, {
         meet: 'World Championships',
-        age_category: 'Senior',
+        ageCategory: 'Senior',
         gender: 'Men',
       }).map((r) => r.name),
     ).toEqual(['A', 'B']);
   });
 
   it('treats an empty filter value as matching every row', () => {
-    expect(filterIntlRankings(rows, { meet: '', age_category: '', gender: '' })).toHaveLength(5);
+    expect(filterIntlRankings(rows, { meet: '', ageCategory: '', gender: '' })).toHaveLength(5);
   });
 });

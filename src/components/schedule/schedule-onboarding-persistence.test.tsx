@@ -10,7 +10,6 @@ jest.mock("@/components/schedule/OnboardingView", () => {
   const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native");
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
   return {
-    checkOnboardingComplete: jest.fn(async () => false),
     OnboardingView: ({ visible }: { visible: boolean }) => {
       useEffect(() => {
         mockOnboardingMounts += 1;
@@ -22,6 +21,10 @@ jest.mock("@/components/schedule/OnboardingView", () => {
     },
   };
 });
+jest.mock("@/lib/onboarding", () => ({
+  ...jest.requireActual<typeof import("@/lib/onboarding")>("@/lib/onboarding"),
+  checkOnboardingComplete: jest.fn(async () => false),
+}));
 jest.mock("@/components/schedule/ScheduleSkeleton", () => {
   const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native");
   return { ScheduleSkeleton: ({ label }: { label: string }) => <MockText>{label}</MockText> };
@@ -31,7 +34,7 @@ jest.mock("@/components/schedule/MeetSelectionModal", () => ({ MeetSelectionModa
 jest.mock("@/components/schedule/PageIndicator", () => ({ PageIndicator: () => null }));
 jest.mock("@/components/schedule/VersionAnnouncement", () => ({ VersionAnnouncement: () => null }));
 jest.mock("@/components/saved/NextSessionCard", () => ({ NextSessionCard: () => null }));
-jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
+jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/components/ui/EmptyState", () => {
   const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native");
   return { EmptyState: ({ title }: { title: string }) => <MockText>{title}</MockText> };
@@ -58,7 +61,6 @@ let mockSchedule: { schedule: unknown[]; isLoading: boolean } = { schedule: [], 
 jest.mock("@/hooks/useScheduleData", () => ({
   useScheduleData: () => ({
     ...mockSchedule,
-    isRefreshing: false,
     loadError: null,
     initialScrollIndex: 0,
     refreshSchedule: jest.fn(async () => {}),

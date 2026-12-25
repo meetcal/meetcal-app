@@ -1,7 +1,6 @@
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
-import { getChevronIcon } from "@/lib/start-list-utils";
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { PillFilterConfig } from "./FilterPillTypes";
@@ -48,7 +47,7 @@ export const PillContent: React.FC<PillContentProps> = ({ config }) => {
         {getPillLabel(config)}
       </ThemedText>
       <IconSymbol
-        name={getChevronIcon("down")}
+        name="chevron.down"
         size={12}
         color={isActive ? Palette.white : colors.secondaryText}
       />
@@ -91,8 +90,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    height: 34,
+    minHeight: 34,
     paddingHorizontal: 12,
+    paddingVertical: 4,
     borderRadius: 17,
     borderWidth: 1,
   },

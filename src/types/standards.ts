@@ -1,6 +1,3 @@
-export type StandardsGender = "men" | "women";
-export type StandardsAgeGroup = "senior" | "junior" | "youth" | "u15";
-
 export interface StandardsFilters {
   [key: string]: string;
   gender: string;

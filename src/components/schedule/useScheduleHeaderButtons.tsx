@@ -71,7 +71,7 @@ export function useScheduleHeaderButtons(): void {
             accessibilityRole="button"
             accessibilityLabel={profileLabel}
           >
-            <IconSymbol name="person-circle-sharp" size={24} color={colors.text} />
+            <IconSymbol name="person.circle.fill" size={24} color={colors.text} />
           </Pressable>
         </View>
       ),

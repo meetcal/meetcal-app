@@ -8,7 +8,6 @@ import {
 } from './offline-cache';
 import { fetchApiAdaptiveRecords, type ApiAdaptiveRecordRow } from '@/lib/api/reference-api';
 import { requireNetwork, resourceEntry } from './tagged-read';
-import { weightClassSort } from './weight-class-sort';
 
 type Gender = 'Men' | 'Women';
 
@@ -16,7 +15,7 @@ const AGE_GROUP_KEY = 'Adaptive';
 
 async function fetchAdaptiveRecordsForGender(gender: Gender): Promise<WeightClassRecord[]> {
   const rows = await fetchApiAdaptiveRecords(gender);
-  const records = rows
+  return rows
     .filter((row): row is Readonly<ApiAdaptiveRecordRow> & { weight_class: string } =>
       Boolean(row.weight_class),
     )
@@ -28,9 +27,6 @@ async function fetchAdaptiveRecordsForGender(gender: Gender): Promise<WeightClas
       cjRecord: row.cj,
       totalRecord: row.total,
     }));
-
-  records.sort((a, b) => weightClassSort(a.weightClass, b.weightClass));
-  return records;
 }
 
 export function adaptiveRecordsFor(data: RecordsData, gender: Gender): WeightClassRecord[] {

@@ -37,12 +37,12 @@ describe("adaptiveRecordsResource", () => {
     mockGetOfflineCache.mockResolvedValue(null);
   });
 
-  it("drops rows without a weight class, normalizes the unit and nulls, and sorts", async () => {
+  it("drops rows without a weight class, normalizes the unit and nulls, and keeps the server's order", async () => {
     mockGetJsonArray.mockImplementation(async (_path: string, query: { gender: string }) =>
       query.gender === "Men"
         ? [
-            { weight_class: "102", snatch: 100, cj: 120, total: 220 },
             { weight_class: "67kg", snatch: null, cj: null, total: null },
+            { weight_class: "102", snatch: 100, cj: 120, total: 220 },
             { weight_class: null, snatch: 1, cj: 1, total: 1 },
             null,
           ]

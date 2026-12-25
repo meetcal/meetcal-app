@@ -4,7 +4,7 @@ import { FilterBar } from "@/components/ui/FilterBar";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
-import { FilterSection, GenericFilterModal } from "@/components/ui/filters";
+import { GenericFilterModal } from "@/components/ui/filters";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useFilterState } from "@/hooks/useFilterState";
 import { useRouteFilterKey } from "@/hooks/useRouteFilterKey";
@@ -14,12 +14,12 @@ import {
   IntlRanking,
   intlRankingsResource,
 } from "@/lib/database/fetchIntlRankings";
+import { intlRankingsFilterSections } from "@/lib/comp-data-filters";
 import {
   computeDefaultRankingFilters,
   filterIntlRankings,
 } from "@/lib/rankings-filters";
 import { filterSummary } from "@/lib/filter-summary";
-import { sortAgeGroups } from "@/lib/sortAgeGroups";
 import { RankingsFilters } from "@/types/rankings";
 import { Stack, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
@@ -47,30 +47,19 @@ function IntlRankingsScreenContent() {
   const defaultFilters = useMemo<RankingsFilters>(
     () => ({
       meet: routeParams.meet || "",
-      age_category: routeParams.age_category || "",
+      ageCategory: routeParams.age_category || "",
       gender: routeParams.gender || "",
     }),
     [routeParams.age_category, routeParams.gender, routeParams.meet],
   );
   const hasRouteFilters = Boolean(
-    defaultFilters.meet || defaultFilters.age_category || defaultFilters.gender,
+    defaultFilters.meet || defaultFilters.ageCategory || defaultFilters.gender,
   );
   const filterResetKey = useRouteFilterKey(DEEP_LINKS.intlRankings, [
     routeParams.meet,
     routeParams.age_category,
     routeParams.gender,
   ]);
-  const {
-    filters,
-    setFilters,
-    setTempFilters,
-    openFilters,
-    filterModalProps,
-  } = useFilterState<RankingsFilters>({
-    defaultFilters,
-    resetKey: filterResetKey,
-  });
-
   const {
     data: intlRankings,
     isInitialLoading: loading,
@@ -83,14 +72,18 @@ function IntlRankingsScreenContent() {
     initialData: EMPTY_INTL_RANKINGS,
   });
 
+  const { filters, setFilters, openFilters, filterModalProps } = useFilterState<RankingsFilters>({
+    defaultFilters,
+    onReset: () => computeDefaultRankingFilters(intlRankings),
+    resetKey: filterResetKey,
+  });
+
   const [hasSetDefaultFilters, setHasSetDefaultFilters] = useState(hasRouteFilters);
   const [defaultsResetKey, setDefaultsResetKey] = useState(filterResetKey);
   if (defaultsResetKey !== filterResetKey) {
     setDefaultsResetKey(filterResetKey);
     if (!hasRouteFilters && intlRankings.length > 0) {
-      const defaults = computeDefaultRankingFilters(intlRankings);
-      setFilters(defaults);
-      setTempFilters(defaults);
+      setFilters(computeDefaultRankingFilters(intlRankings));
       setHasSetDefaultFilters(true);
     } else {
       setHasSetDefaultFilters(hasRouteFilters);
@@ -98,39 +91,11 @@ function IntlRankingsScreenContent() {
   }
   useEffect(() => {
     if (!hasSetDefaultFilters && intlRankings.length > 0) {
-      const defaults = computeDefaultRankingFilters(intlRankings);
-      setFilters(defaults);
-      setTempFilters(defaults);
+      setFilters(computeDefaultRankingFilters(intlRankings));
       setHasSetDefaultFilters(true);
     }
     // oxlint-disable-next-line react/exhaustive-deps -- sets the default filters once, when the rankings first arrive
   }, [intlRankings.length, hasSetDefaultFilters]);
-
-  const meetOptions = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          intlRankings.map((r) => (typeof r.meet === "string" ? r.meet : "")),
-        ),
-      )
-        .filter(Boolean)
-        .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" })),
-    [intlRankings],
-  );
-
-  const genderOptions = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          intlRankings.map((r) =>
-            typeof r.gender === "string" ? r.gender : "",
-          ),
-        ),
-      )
-        .filter(Boolean)
-        .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" })),
-    [intlRankings],
-  );
 
   const filteredRankings = useMemo(
     () => filterIntlRankings(intlRankings, filters),
@@ -139,64 +104,9 @@ function IntlRankingsScreenContent() {
 
   const getFilterDisplayText = () =>
     filterSummary(
-      [filters.meet, filters.age_category, filters.gender],
+      [filters.meet, filters.ageCategory, filters.gender],
       "All rankings",
     );
-
-  const handleResetFilters = () => {
-    const resetFilters = computeDefaultRankingFilters(intlRankings);
-    setFilters(resetFilters);
-    setTempFilters(resetFilters);
-  };
-
-  const buildFilterSections = (
-    modalTempFilters: Record<string, string>,
-  ): FilterSection[] => {
-    const selectedMeet = modalTempFilters.meet || filters.meet;
-    const modalAgeCategoryOptions = sortAgeGroups(
-      Array.from(
-        new Set(
-          (selectedMeet
-            ? intlRankings.filter((ranking) => ranking.meet === selectedMeet)
-            : intlRankings
-          ).map((ranking) =>
-            typeof ranking.ageCategory === "string"
-              ? ranking.ageCategory
-              : "",
-          ),
-        ),
-      ).filter(Boolean),
-      { includeExtended: true },
-    );
-
-    return [
-      {
-        id: "meet",
-        title: "Meet",
-        options: meetOptions.map((meet) => ({
-          value: meet,
-          label: meet,
-        })),
-      },
-      {
-        id: "age_category",
-        title: "Age Category",
-        options: modalAgeCategoryOptions.map((age) => ({
-          value: age,
-          label: age,
-        })),
-        dependsOn: ["meet"],
-      },
-      {
-        id: "gender",
-        title: "Gender",
-        options: genderOptions.map((gender) => ({
-          value: gender,
-          label: gender,
-        })),
-      },
-    ];
-  };
 
   return (
     <ThemedView
@@ -252,8 +162,9 @@ function IntlRankingsScreenContent() {
 
       <GenericFilterModal
         {...filterModalProps}
-        sections={buildFilterSections}
-        onResetFilters={handleResetFilters}
+        sections={(modalTempFilters) =>
+          intlRankingsFilterSections(intlRankings, modalTempFilters.meet || filters.meet)
+        }
         resultCount={(modalTempFilters) =>
           filterIntlRankings(intlRankings, modalTempFilters).length
         }

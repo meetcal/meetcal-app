@@ -3,12 +3,18 @@ import { Switch } from "react-native";
 import { act, type ReactTestRenderer } from "react-test-renderer";
 import { AutoUnsaveSetting } from "@/components/profile/AutoUnsaveSetting";
 import { fetchUserPreferences, patchAutoUnsavePreference } from "@/lib/api/user-preferences-api";
-import type { PremiumAccess } from "@/lib/premium-access";
+import { type SubscriptionAnswer, subscriptionAnswer } from "@/test-support/subscription-answer";
 import { itemAt } from "@/test-support/checked-access";
 import { flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
 
-jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
+jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
+const mockRequireAuth = jest.fn(() => true);
+jest.mock("@/hooks/useAuthGuard", () => ({ useAuthGuard: () => ({ requireAuth: mockRequireAuth }) }));
+const mockPush = jest.fn();
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
+let mockSubscription: SubscriptionAnswer;
+jest.mock("@/contexts/SubscriptionContext", () => ({ useSubscription: () => mockSubscription }));
 jest.mock("@clerk/expo", () => {
   const user = { id: "user_1" };
   const getToken = async () => "token";
@@ -29,18 +35,10 @@ const mockPatch = patchAutoUnsavePreference as jest.MockedFunction<
   typeof patchAutoUnsavePreference
 >;
 
-const requireAuth = jest.fn((): boolean | null => true);
-const router = { push: jest.fn() };
-
-async function mount(premiumAccess: PremiumAccess, stored: boolean): Promise<ReactTestRenderer> {
+async function mount(access: Parameters<typeof subscriptionAnswer>[0], stored: boolean): Promise<ReactTestRenderer> {
   mockFetchPreferences.mockResolvedValue({ auto_unsave_started_sessions: stored } as never);
-  const renderer = renderTree(
-    <AutoUnsaveSetting
-      premiumAccess={premiumAccess}
-      requireAuth={requireAuth}
-      router={router as never}
-    />,
-  );
+  mockSubscription = subscriptionAnswer(access);
+  const renderer = renderTree(<AutoUnsaveSetting />);
   await flushEffects();
   return renderer;
 }
@@ -67,7 +65,7 @@ describe("AutoUnsaveSetting", () => {
     });
     await flushEffects();
 
-    expect(router.push).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
     expect(mockPatch).toHaveBeenCalledWith("token", false);
     expect(theSwitch(renderer).props.value).toBe(false);
   });
@@ -96,7 +94,7 @@ describe("AutoUnsaveSetting", () => {
     });
     await flushEffects();
 
-    expect(router.push).toHaveBeenCalledWith(
+    expect(mockPush).toHaveBeenCalledWith(
       expect.objectContaining({ pathname: "/shared-screens/paywall" }),
     );
     expect(mockPatch).not.toHaveBeenCalled();

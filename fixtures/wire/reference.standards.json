@@ -20,6 +20,22 @@
           "standard_a": 300,
           "standard_b": 280,
           "weight_class": "88kg"
+        },
+        {
+          "federation": "USAW",
+          "age_category": "Junior",
+          "gender": "Men",
+          "standard_a": 305,
+          "standard_b": 285,
+          "weight_class": "88+kg"
+        },
+        {
+          "federation": "USAW",
+          "age_category": "Junior",
+          "gender": "Men",
+          "standard_a": 312,
+          "standard_b": 291,
+          "weight_class": "94kg"
         }
       ]
     },

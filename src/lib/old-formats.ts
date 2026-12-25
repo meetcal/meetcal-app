@@ -46,7 +46,7 @@ export const OLD_FORMATS = {
   rankingsWithoutRank: {
     stored: 'National rankings without the rank Convex answers',
     shippedWithoutWriterOn: '2026-12-25',
-    writerRemovedBy: 'issue 788',
+    writerRemovedBy: '49753494',
     readUntil: '2027-06-25',
   },
 } as const satisfies Record<string, OldFormat>;

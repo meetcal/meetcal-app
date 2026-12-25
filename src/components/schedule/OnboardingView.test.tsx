@@ -16,6 +16,7 @@ jest.mock("expo-notifications", () => ({
   AndroidImportance: { MAX: 5 },
   setNotificationHandler: jest.fn(),
   setNotificationChannelAsync: jest.fn(async () => undefined),
+  getPermissionsAsync: jest.fn(async () => ({ status: "undetermined" })),
   requestPermissionsAsync: jest.fn(async () => ({ status: "granted" })),
 }));
 

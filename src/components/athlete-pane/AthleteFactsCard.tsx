@@ -84,9 +84,9 @@ function PremiumBests({
         </ThemedText>
       ) : (
         <View style={styles.row}>
-          <Fact label="Snatch" value={formatReferenceKg(bests.bestSnatch)} colors={colors} />
-          <Fact label="CJ" value={formatReferenceKg(bests.bestCJ)} colors={colors} />
-          <Fact label="Total" value={formatReferenceKg(bests.bestTotal)} colors={colors} />
+          <Fact label="Snatch" value={formatReferenceKg(bests.snatch_best)} colors={colors} />
+          <Fact label="CJ" value={formatReferenceKg(bests.cj_best)} colors={colors} />
+          <Fact label="Total" value={formatReferenceKg(bests.total)} colors={colors} />
         </View>
       )}
     </>

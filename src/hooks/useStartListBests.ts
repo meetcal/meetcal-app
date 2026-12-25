@@ -1,12 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { LiftResult } from "@/data/types/athletes";
+import type { AthleteBests, LiftResult } from "@/data/types/athletes";
+import { loadBests, preloadYearBests } from "@/lib/athlete-bests";
 import { uniqueAthleteNames } from "@/lib/athletes";
-import {
-  getLastYearBestsBatch,
-  preloadYearBests,
-  type YearBests,
-} from "@/lib/start-list-api";
 
 export const YEAR_BESTS_PREFETCH_NAME_CAP = 80;
 
@@ -29,7 +25,7 @@ export function usePreloadYearBests(athletes: readonly LiftResult[], enabled: bo
   }, [athletes, enabled]);
 }
 
-type SortBests = Record<string, YearBests>;
+type SortBests = Record<string, AthleteBests>;
 type SortResult = { rows: ReadonlySet<LiftResult>; bests: SortBests };
 type LoadedSort = SortResult & { selection: readonly LiftResult[] };
 type SortLookup = { rows: ReadonlySet<LiftResult>; result: Promise<SortBests> };
@@ -57,9 +53,9 @@ function startSortLookup(athletes: readonly LiftResult[], previous: SortResult[]
     }
   }
   const missing = previous.length === 0 ? names : names.filter((name) => !Object.hasOwn(shared, name));
-  if (missing.length === names.length) return { rows, result: getLastYearBestsBatch(names) };
+  if (missing.length === names.length) return { rows, result: loadBests(names) };
   if (missing.length === 0) return { rows, result: Promise.resolve(shared) };
-  const result = getLastYearBestsBatch(missing).then(
+  const result = loadBests(missing).then(
     (values) => ({ ...shared, ...values }),
     () => shared,
   );

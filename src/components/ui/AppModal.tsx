@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { Modal, type ModalProps, Platform } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SafeAreaInsetsContext, SafeAreaProvider } from "react-native-safe-area-context";
 import { ToastHost } from "@/components/ui/Toast";
+import { useWindowInsets } from "@/contexts/WindowInsetsContext";
 import { type HorizontalInsets, useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 
 type ModalContent = (screenInsets: HorizontalInsets) => React.ReactNode;
@@ -11,6 +12,7 @@ export type AppModalProps = Omit<ModalProps, "children"> & {
 };
 
 export function AppModal({ children, onShow, ...modalProps }: AppModalProps) {
+  const windowInsets = useWindowInsets();
   const [isOnScreen, setIsOnScreen] = useState(false);
   if (isOnScreen && !modalProps.visible) setIsOnScreen(false);
   const isNativeSheet = Platform.OS === "ios" && modalProps.presentationStyle === "pageSheet";
@@ -28,7 +30,11 @@ export function AppModal({ children, onShow, ...modalProps }: AppModalProps) {
         void onShow?.(event);
       }}
     >
-      {isNativeSheet ? <SafeAreaProvider>{content}</SafeAreaProvider> : content}
+      {isNativeSheet ? (
+        <SafeAreaProvider>{content}</SafeAreaProvider>
+      ) : (
+        <SafeAreaInsetsContext.Provider value={windowInsets}>{content}</SafeAreaInsetsContext.Provider>
+      )}
     </Modal>
   );
 }

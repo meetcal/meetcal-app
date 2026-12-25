@@ -1,5 +1,4 @@
 import { IconSymbol } from "@/components/ui/IconSymbol";
-import { getCloseIcon } from "@/lib/start-list-utils";
 import {
   CURRENT_VERSION,
   getAnnouncementForVersion,
@@ -12,22 +11,18 @@ import { markVersionAnnouncementSeen } from "@/lib/onboarding";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useEffect, useState } from "react";
 import {
-  Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Palette } from "@/constants/Palette";
-import { AppModal } from "@/components/ui/AppModal";
+import { ModalCard } from "@/components/ui/ModalCard";
 
 let announcementClaimedThisSession = false;
 
 export function VersionAnnouncement() {
   const [isVisible, setIsVisible] = useState(false);
-  const insets = useSafeAreaInsets();
   const colors = useAppColors();
 
   const announcement = getAnnouncementForVersion(CURRENT_VERSION);
@@ -72,115 +67,79 @@ export function VersionAnnouncement() {
   }
 
   return (
-    <AppModal
+    <ModalCard
+      testID="version-announcement"
       visible={isVisible}
-      transparent
-      animationType="slide"
-      onRequestClose={handleDismiss}
-    >
-      {(screenInsets) => (
-        <Pressable
-          style={[
-            styles.modalOverlay,
-            { backgroundColor: colors.modalBackground },
-            screenInsets,
-          ]}
+      onClose={() => void handleDismiss()}
+      placement="bottom"
+      header={
+        <View style={styles.header}>
+          <View style={styles.headerContent}>
+            <Text style={[styles.title, { color: colors.text }]}>
+              {announcement.title}
+            </Text>
+            <Text style={[styles.version, { color: colors.secondaryText }]}>
+              Version{" "}
+              {CURRENT_VERSION}
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={styles.closeButton}
+            onPress={handleDismiss}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+          >
+            <IconSymbol
+              name="xmark"
+              size={20}
+              color={colors.secondaryText}
+            />
+          </TouchableOpacity>
+        </View>
+      }
+      footer={
+        <TouchableOpacity
+          style={[styles.dismissButton, { backgroundColor: colors.link }]}
           onPress={handleDismiss}
         >
-          <Pressable
-            style={[
-              styles.modalContent,
-              {
-                backgroundColor: colors.card,
-                paddingBottom: Math.max(insets.bottom, 20),
-              },
-            ]}
-            onPress={(e) => e.stopPropagation()}
-          >
-            <View style={styles.header}>
-              <View style={styles.headerContent}>
-                <Text style={[styles.title, { color: colors.text }]}>
-                  {announcement.title}
-                </Text>
-                <Text style={[styles.version, { color: colors.secondaryText }]}>
-                  Version{" "}
-                  {CURRENT_VERSION}
+          <Text style={styles.dismissButtonText}>Got It</Text>
+        </TouchableOpacity>
+      }
+    >
+      <View style={styles.content}>
+        <Text style={[styles.message, { color: colors.text }]}>
+          {announcement.message}
+        </Text>
+
+        {announcement.features && announcement.features.length > 0 && (
+          <View style={styles.featuresContainer}>
+            {announcement.features.map((feature) => (
+              <View key={feature} style={styles.featureItem}>
+                <IconSymbol
+                  name="checkmark.circle.fill"
+                  size={18}
+                  color={colors.link}
+                />
+                <Text style={[styles.featureText, { color: colors.text }]}>
+                  {feature}
                 </Text>
               </View>
-              <TouchableOpacity
-                style={styles.closeButton}
-                onPress={handleDismiss}
-                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                accessibilityRole="button"
-                accessibilityLabel="Close"
-              >
-                <IconSymbol
-                  name={getCloseIcon()}
-                  size={20}
-                  color={colors.secondaryText}
-                />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView
-              style={styles.scrollContent}
-              showsVerticalScrollIndicator={false}
-            >
-              <Text style={[styles.message, { color: colors.text }]}>
-                {announcement.message}
-              </Text>
-
-              {announcement.features && announcement.features.length > 0 && (
-                <View style={styles.featuresContainer}>
-                  {announcement.features.map((feature) => (
-                    <View key={feature} style={styles.featureItem}>
-                      <IconSymbol
-                        name="checkmark.circle.fill"
-                        size={18}
-                        color={colors.link}
-                      />
-                      <Text style={[styles.featureText, { color: colors.text }]}>
-                        {feature}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-              )}
-            </ScrollView>
-
-            <TouchableOpacity
-              style={[styles.dismissButton, { backgroundColor: colors.link }]}
-              onPress={handleDismiss}
-            >
-              <Text style={styles.dismissButtonText}>Got It</Text>
-            </TouchableOpacity>
-          </Pressable>
-        </Pressable>
-      )}
-    </AppModal>
+            ))}
+          </View>
+        )}
+      </View>
+    </ModalCard>
   );
 }
 
 const styles = StyleSheet.create({
-  modalOverlay: {
-    flex: 1,
-    justifyContent: "flex-end",
-  },
-  modalContent: {
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 20,
-    maxHeight: "80%",
-    shadowColor: Palette.shadow,
-    shadowOffset: {
-      width: 0,
-      height: -2,
-    },
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-    elevation: 10,
+  content: {
+    paddingHorizontal: 20,
   },
   header: {
+    paddingHorizontal: 20,
+    paddingTop: 20,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-start",
@@ -202,9 +161,6 @@ const styles = StyleSheet.create({
   },
   closeButton: {
     padding: 4,
-  },
-  scrollContent: {
-    flexGrow: 0,
   },
   message: {
     fontSize: 16,
@@ -228,6 +184,7 @@ const styles = StyleSheet.create({
   },
   dismissButton: {
     marginTop: 20,
+    marginHorizontal: 20,
     paddingVertical: 16,
     borderRadius: 12,
     alignItems: "center",

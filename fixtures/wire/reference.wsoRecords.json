@@ -34,6 +34,30 @@
           "snatch_by": null,
           "cj_by": null,
           "total_by": null
+        },
+        {
+          "age_category": "Senior",
+          "cj_record": 155,
+          "gender": "Men",
+          "snatch_record": 126,
+          "total_record": 280,
+          "weight_class": "88+kg",
+          "wso": "Carolina",
+          "snatch_by": null,
+          "cj_by": null,
+          "total_by": null
+        },
+        {
+          "age_category": "Senior",
+          "cj_record": 160,
+          "gender": "Men",
+          "snatch_record": 130,
+          "total_record": 288,
+          "weight_class": "94kg",
+          "wso": "Carolina",
+          "snatch_by": null,
+          "cj_by": null,
+          "total_by": null
         }
       ]
     }
