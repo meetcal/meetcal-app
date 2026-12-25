@@ -81,14 +81,12 @@ export default function SavedScreen() {
   );
 
   const handleResetSessions = useCallback(() => {
-    const authResult = requireAuth({
+    const isAllowed = requireAuth({
       feature: "delete-sessions",
       message: "Sign in to manage your saved sessions.",
       returnPath: "/(tabs)/(saved)",
     });
-    if (authResult === null || authResult === false) {
-      return;
-    }
+    if (!isAllowed) return;
 
     const scope = selectedMeet ? `for ${selectedMeet}` : "for every meet";
     Alert.alert(

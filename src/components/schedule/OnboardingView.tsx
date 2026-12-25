@@ -1,13 +1,8 @@
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
 import { OnboardingViewProps } from "@/types/schedule";
-import {
-  ensureReminderChannel,
-  NOTIFICATION_PROMPT_SHOWN_KEY,
-} from "@/utils/notifications";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { requestReminderPermission } from "@/lib/reminder-preference";
 import * as Calendar from "expo-calendar/legacy";
-import * as Notifications from "expo-notifications";
 import React, { useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { devLog } from "@/lib/logger";
@@ -174,14 +169,7 @@ export function OnboardingView({ visible, onComplete }: OnboardingViewProps) {
 
   const requestNotificationAccess = async () => {
     try {
-      await ensureReminderChannel();
-
-      const { status } = await Notifications.requestPermissionsAsync();
-      const granted = status === "granted";
-      devLog(
-        granted ? "Notification access granted" : "Notification access denied",
-      );
-      await AsyncStorage.setItem(NOTIFICATION_PROMPT_SHOWN_KEY, "true");
+      devLog(`Notification access ${await requestReminderPermission()}`);
     } catch (error) {
       if (__DEV__) {
         console.error("Notification permission error:", error);

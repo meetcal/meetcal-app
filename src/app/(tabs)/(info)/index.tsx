@@ -39,14 +39,12 @@ export default function InfoScreen() {
 
   const openCompDataScreen = useCallback(
     (pathname: Href & string, feature: string) => {
-      const authResult = requireAuth({
+      const isAllowed = requireAuth({
         feature,
         message: PREMIUM_SIGN_IN_MESSAGE,
         returnPath: pathname,
       });
-      if (authResult === null || authResult === false) {
-        return;
-      }
+      if (!isAllowed) return;
       router.push(pathname);
     },
     [requireAuth, router],

@@ -27,7 +27,7 @@ export function useRequirePremium() {
 
   const requirePremium = useCallback(
     (options: RequirePremiumOptions): boolean => {
-      if (requireAuth(options) !== true) return false;
+      if (!requireAuth(options)) return false;
 
       const action = premiumActionFor(access);
       if (action.kind === "proceed") return true;

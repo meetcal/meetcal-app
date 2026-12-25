@@ -9,7 +9,6 @@ import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { showToast } from "@/components/ui/Toast";
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
-import { useSubscription } from "@/contexts/SubscriptionContext";
 import { useAccountSheetCleanup } from "@/hooks/useAccountSheetCleanup";
 import { useAppColors } from "@/hooks/useAppColors";
 import {
@@ -19,8 +18,6 @@ import {
 } from "@/lib/account-deletion";
 import { clearAuthCache } from "@/lib/authCache";
 import { clearCachedMeetData, clearCacheToast } from "@/lib/database/clear-cache";
-import { resolvePremiumAccess } from "@/lib/premium-access";
-import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { openWebLink } from "@/utils/openWebLink";
 import { SUBMIT_MEET_ROUTE } from "@/lib/meet-submission";
 import {
@@ -48,8 +45,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 import { devLog } from "@/lib/logger";
 import { Palette } from "@/constants/Palette";
-
-export type SubscriptionStatus = "free" | "quarterly" | "lifetime" | "unknown";
 
 function ProfileField({
   label,
@@ -102,16 +97,6 @@ export default function ProfileScreen() {
   const [isSigningOut, setIsSigningOut] = useState(false);
   const signOutInFlight = useRef(false);
   const insets = useSafeAreaInsets();
-  const {
-    isSubscribed,
-    subscriptionType,
-    isLoading: isSubscriptionLoading,
-  } = useSubscription();
-  const premiumAccess = resolvePremiumAccess({
-    isSubscribed,
-    isLoading: isSubscriptionLoading,
-  });
-  const { requireAuth } = useAuthGuard();
   const { forceSync, refreshAvailableMeets } = useSelectedMeet();
 
   useEffect(() => {
@@ -234,16 +219,8 @@ export default function ProfileScreen() {
         </View>
 
         <View style={[styles.card, { backgroundColor: colors.card }]}>
-          <NotificationSettings
-            subscriptionStatus={subscriptionType ?? "unknown"}
-            requireAuth={requireAuth}
-            router={router}
-          />
-          <AutoUnsaveSetting
-            premiumAccess={premiumAccess}
-            requireAuth={requireAuth}
-            router={router}
-          />
+          <NotificationSettings />
+          <AutoUnsaveSetting />
           <ProfileActionSetting
             label="Widget Settings"
             description={

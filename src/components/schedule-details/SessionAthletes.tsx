@@ -101,14 +101,12 @@ export default function SessionAthletes({
   };
 
   const handleSeeAllResults = (request: AthleteRequest) => {
-    const authResult = requireAuth({
+    const isAllowed = requireAuth({
       feature: "athlete-results",
       message: PREMIUM_SIGN_IN_MESSAGE,
       returnPath,
     });
-    if (authResult === null || authResult === false) {
-      return;
-    }
+    if (!isAllowed) return;
     router.push(athleteResultsHref(request));
   };
 

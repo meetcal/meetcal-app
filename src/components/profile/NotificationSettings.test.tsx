@@ -3,16 +3,23 @@ import { Alert, AppState, Platform, Switch } from "react-native";
 import { act, type ReactTestRenderer } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Notifications from "expo-notifications";
-import type { SubscriptionStatus } from "@/app/schedule-toolbar/profile";
+import type { PremiumAccess } from "@/lib/premium-access";
 import { NOTIFICATION_ENABLED_KEY } from "@/utils/notifications";
 import { subscribeToReminderPreference } from "@/lib/reminder-preference";
 import { NotificationSettings } from "@/components/profile/NotificationSettings";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { itemAt } from "@/test-support/checked-access";
 import { flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
+import { type SubscriptionAnswer, subscriptionAnswer } from "@/test-support/subscription-answer";
 
-jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
+jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
+const mockRequireAuth = jest.fn(() => true);
+jest.mock("@/hooks/useAuthGuard", () => ({ useAuthGuard: () => ({ requireAuth: mockRequireAuth }) }));
+const mockPush = jest.fn();
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
+let mockSubscription: SubscriptionAnswer;
+jest.mock("@/contexts/SubscriptionContext", () => ({ useSubscription: () => mockSubscription }));
 jest.mock("expo-notifications", () => ({
   AndroidImportance: { MAX: 5 },
   setNotificationHandler: jest.fn(),
@@ -27,17 +34,9 @@ const mockGetPermissions = Notifications.getPermissionsAsync as jest.Mock;
 const mockRequestPermissions = Notifications.requestPermissionsAsync as jest.Mock;
 const mockGetExactAlarms = Notifications.getExactAlarmPermissionsAsync as jest.Mock;
 
-const requireAuth = jest.fn(() => true);
-const router = { push: jest.fn() };
-
-async function mount(status: SubscriptionStatus): Promise<ReactTestRenderer> {
-  const renderer = renderTree(
-    <NotificationSettings
-      subscriptionStatus={status}
-      requireAuth={requireAuth}
-      router={router as never}
-    />,
-  );
+async function mount(access: PremiumAccess): Promise<ReactTestRenderer> {
+  mockSubscription = subscriptionAnswer(access);
+  const renderer = renderTree(<NotificationSettings />);
   await flushEffects();
   return renderer;
 }
@@ -71,7 +70,7 @@ describe("NotificationSettings", () => {
   }
 
   it("auto-enables once for a subscriber who has never chosen", async () => {
-    const renderer = await mount("quarterly");
+    const renderer = await mount("granted");
 
     expect(reminderWrites()).toEqual(["true"]);
     expect(theSwitch(renderer).props.value).toBe(true);
@@ -80,7 +79,7 @@ describe("NotificationSettings", () => {
   it("keeps reminders off after the user turns them off on the same visit", async () => {
     await AsyncStorage.setItem(NOTIFICATION_ENABLED_KEY, "true");
     setItemSpy.mockClear();
-    const renderer = await mount("lifetime");
+    const renderer = await mount("granted");
     expect(theSwitch(renderer).props.value).toBe(true);
     const onPreferenceChange = jest.fn();
     const unsubscribe = subscribeToReminderPreference(onPreferenceChange);
@@ -101,7 +100,7 @@ describe("NotificationSettings", () => {
     await AsyncStorage.setItem(NOTIFICATION_ENABLED_KEY, "false");
     setItemSpy.mockClear();
 
-    const renderer = await mount("quarterly");
+    const renderer = await mount("granted");
 
     expect(reminderWrites()).toEqual([]);
     expect(mockGetPermissions).not.toHaveBeenCalled();
@@ -121,7 +120,8 @@ describe("NotificationSettings", () => {
     expect(mockRequestPermissions).not.toHaveBeenCalled();
     expect(setItemSpy).not.toHaveBeenCalled();
   });
-  it("tells a tap on an unknown subscription it can't confirm it, without the upgrade prompt", async () => {
+
+  it("tells a tap on an unknown subscription it can't confirm it, without the paywall", async () => {
     const renderer = await mount("unknown");
     const row = itemAt(renderer.root.findAll(
       (node) => typeof node.props.onPress === "function" && node.props.disabled === false,
@@ -132,10 +132,8 @@ describe("NotificationSettings", () => {
     });
     await flushEffects();
 
-    expect((Alert.alert as jest.Mock).mock.calls.map(([title]) => title)).not.toContain(
-      "Premium Feature",
-    );
-    expect(router.push).not.toHaveBeenCalled();
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledWith(
       expect.objectContaining({ message: expect.stringMatching(/confirm your subscription/) }),
     );
@@ -153,7 +151,7 @@ describe("NotificationSettings", () => {
       return realSetItem ? realSetItem(key, value) : undefined;
     });
 
-    const renderer = await mount("quarterly");
+    const renderer = await mount("granted");
 
     expect(failed).toBe(true);
     expect(theSwitch(renderer).props.value).toBe(true);
@@ -161,15 +159,15 @@ describe("NotificationSettings", () => {
   });
 
   it("auto-enables while the sign-in check is still resolving, without a toast", async () => {
-    requireAuth.mockReturnValue(null as never);
+    mockRequireAuth.mockReturnValue(false);
     try {
-      const renderer = await mount("quarterly");
+      const renderer = await mount("granted");
 
       expect(reminderWrites()).toEqual(["true"]);
       expect(theSwitch(renderer).props.value).toBe(true);
       expect(showToast).not.toHaveBeenCalled();
     } finally {
-      requireAuth.mockReturnValue(true);
+      mockRequireAuth.mockReturnValue(true);
     }
   });
 
@@ -180,7 +178,7 @@ describe("NotificationSettings", () => {
         answer = resolve;
       }),
     );
-    const renderer = await mount("quarterly");
+    const renderer = await mount("granted");
 
     expect(reminderWrites()).toEqual([]);
     expect(theSwitch(renderer).props.value).toBe(true);
@@ -240,7 +238,7 @@ describe("NotificationSettings", () => {
       mockGetExactAlarms.mockResolvedValue({ granted: false });
       await AsyncStorage.setItem(NOTIFICATION_ENABLED_KEY, "false");
       setItemSpy.mockClear();
-      const renderer = await mount("quarterly");
+      const renderer = await mount("granted");
 
       for (let i = 0; i < 3; i += 1) await tap(renderer);
 
@@ -252,7 +250,7 @@ describe("NotificationSettings", () => {
       mockGetExactAlarms.mockResolvedValue({ granted: true });
       await AsyncStorage.setItem(NOTIFICATION_ENABLED_KEY, "false");
       setItemSpy.mockClear();
-      const renderer = await mount("quarterly");
+      const renderer = await mount("granted");
 
       await tap(renderer);
 
@@ -262,7 +260,7 @@ describe("NotificationSettings", () => {
 
     it("says reminders may arrive late only while denied, and pops nothing for the first-run default", async () => {
       mockGetExactAlarms.mockResolvedValue({ granted: false });
-      const renderer = await mount("quarterly");
+      const renderer = await mount("granted");
 
       expect(reminderWrites()).toEqual(["true"]);
       expect(exactAlarmAlerts()).toHaveLength(0);
@@ -271,7 +269,7 @@ describe("NotificationSettings", () => {
 
     it("drops the note when the user comes back from settings with it allowed", async () => {
       mockGetExactAlarms.mockResolvedValue({ granted: false });
-      const renderer = await mount("quarterly");
+      const renderer = await mount("granted");
       expect(text(renderer)).toContain("may arrive late");
 
       mockGetExactAlarms.mockResolvedValue({ granted: true });
@@ -287,7 +285,7 @@ describe("NotificationSettings", () => {
       jest.spyOn(console, "warn").mockImplementation(() => {});
       mockGetExactAlarms.mockRejectedValue(new Error("UnavailabilityError"));
       await AsyncStorage.setItem(NOTIFICATION_ENABLED_KEY, "false");
-      const renderer = await mount("quarterly");
+      const renderer = await mount("granted");
 
       await tap(renderer);
 
@@ -307,9 +305,9 @@ describe("NotificationSettings", () => {
       mockGetPermissions.mockResolvedValue({ status: "denied" });
       mockRequestPermissions.mockResolvedValue({ status: "denied" });
 
-      const first = await mount("quarterly");
+      const first = await mount("granted");
       await act(async () => first.unmount());
-      const second = await mount("quarterly");
+      const second = await mount("granted");
 
       expect(permissionAlerts()).toHaveLength(0);
       expect(mockRequestPermissions).toHaveBeenCalledTimes(1);
@@ -320,9 +318,9 @@ describe("NotificationSettings", () => {
     it("does not alert on an auto-enable after the prompt was already shown", async () => {
       mockGetPermissions.mockResolvedValue({ status: "denied" });
 
-      const first = await mount("lifetime");
+      const first = await mount("granted");
       await act(async () => first.unmount());
-      await mount("lifetime");
+      await mount("granted");
 
       expect(permissionAlerts()).toHaveLength(0);
       expect(mockGetPermissions).toHaveBeenCalledTimes(1);
@@ -334,7 +332,7 @@ describe("NotificationSettings", () => {
       await AsyncStorage.setItem(NOTIFICATION_ENABLED_KEY, "false");
       mockGetPermissions.mockResolvedValue({ status: "denied" });
       setItemSpy.mockClear();
-      const renderer = await mount("quarterly");
+      const renderer = await mount("granted");
 
       await act(async () => {
         theSwitch(renderer).props.onValueChange(true);

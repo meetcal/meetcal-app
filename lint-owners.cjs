@@ -16,6 +16,8 @@ const REQUIRED_CONTEXT = 'src/contexts/createRequiredContext.ts';
 const MAKE_A_REQUIRED_CONTEXT =
   'Call createRequiredContext from @/contexts/createRequiredContext: it has no default value, and its hook throws outside the provider.';
 
+const PAYWALL_ROUTE = '/shared-screens/paywall';
+
 const OWNED_NAMES = [
   {
     kind: 'import',
@@ -67,6 +69,13 @@ const OWNED_NAMES = [
     in: 'src/',
     owners: [REQUIRED_CONTEXT],
     instead: MAKE_A_REQUIRED_CONTEXT,
+  },
+  {
+    kind: 'literal',
+    names: [PAYWALL_ROUTE],
+    in: 'src/',
+    owners: ['src/hooks/useRequirePremium.ts', 'src/lib/premium-intent.ts'],
+    instead: 'Call requirePremium from @/hooks/useRequirePremium: it asks for the sign-in, opens the paywall, and says so while the subscription is still being checked.',
   },
   {
     kind: 'member',

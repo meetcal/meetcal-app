@@ -69,14 +69,12 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
   });
 
   const handleSavePress = async () => {
-    const authResult = requireAuth({
+    const isAllowed = requireAuth({
       feature: "save-session",
       message: "Sign in to save sessions and sync them across your devices.",
       returnPath,
     });
-    if (authResult === null || authResult === false) {
-      return;
-    }
+    if (!isAllowed) return;
 
     if (isSaved) {
       const removed = await removeSession(sessionId);

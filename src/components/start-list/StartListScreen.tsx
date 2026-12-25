@@ -287,12 +287,12 @@ export default function StartListScreen() {
   useDownloadOptionsHeaderButton(openSaveModal);
 
   const handleSaveAll = () => {
-    const authResult = requireAuth({
+    const isAllowed = requireAuth({
       feature: "save-session",
       message: "Sign in to save sessions and sync them across your devices.",
       returnPath: START_LIST_PATH,
     });
-    if (authResult !== true) return;
+    if (!isAllowed) return;
 
     if (!selectedMeetName) {
       showToast({ type: "error", message: "Please select a meet before saving sessions." });
