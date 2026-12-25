@@ -3,51 +3,14 @@ import { fetchApiAdaptiveRecords, fetchApiIntlRankingsTagged, fetchApiNationalRa
 import { fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from '@/lib/api/meets-api';
 import { fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
-import { callQuery, isClockCall } from '@/test-support/json-transport-stub';
-import { setApiTransportForTests, TransportRequestError, type ApiCall } from './transport';
+import { callQuery, taggedAnswer } from '@/test-support/json-transport-stub';
+import { installTransport, queueTransport } from '@/test-support/recording-transport';
+import { setApiTransportForTests, type ApiCall } from './transport';
 import { itemAt } from '@/test-support/checked-access';
 import { subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
 
 beforeEach(subscribeTestUser);
-
-type Responder = (call: ApiCall) => unknown;
-
-function installTransport(respond: Responder, clock: Responder = () => Date.now()) {
-  const transport = jest.fn(
-    async (call: ApiCall): Promise<unknown> => (isClockCall(call) ? clock(call) : respond(call)),
-  );
-  setApiTransportForTests(transport);
-  const allCalls = (): ApiCall[] => transport.mock.calls.map(([{ signal: _signal, ...call }]) => call);
-  const dataCalls = (): ApiCall[] => allCalls().filter((call) => !isClockCall(call));
-  const clockCalls = (): ApiCall[] => allCalls().filter((call) => isClockCall(call));
-  const lastCall = (): ApiCall => {
-    const calls = dataCalls();
-    if (calls.length === 0) throw new Error('no data call was made');
-    return itemAt(calls, -1);
-  };
-  return { transport, dataCalls, clockCalls, lastCall };
-}
-
-function apiFailure(status: number, data: Record<string, unknown> = { error: 'failed' }) {
-  return new TransportRequestError(
-    `query failed with ${status}`,
-    status,
-    JSON.stringify({ status, ...data }),
-  );
-}
-
-type Reply = { etag?: string | null; body?: unknown; json?: unknown } | { fail: number };
-
-function queueTransport(replies: Reply[]) {
-  const fake = installTransport(() => {
-    const reply = replies.shift();
-    if (!reply) throw new Error('unexpected call');
-    if ('fail' in reply) throw apiFailure(reply.fail);
-    return reply;
-  });
-  return { ...fake, sentTag: (index: number) => itemAt(fake.dataCalls(), index).args.ifNoneMatch };
-}
 
 beforeEach(() => {
   resetServerClockForTests();
@@ -75,9 +38,24 @@ describe('conditional reads for reference data', () => {
     ...overrides,
   });
 
+  it('answers a bodiless reply with the stored rows, checked again', async () => {
+    const { sentTag } = queueTransport([
+      taggedAnswer([recordRow()], '"r1"'),
+      { etag: '"r1"' },
+    ]);
+
+    const first = await fetchApiRecords();
+    const second = await fetchApiRecords();
+
+    expect(sentTag(0)).toBeUndefined();
+    expect(sentTag(1)).toBe('"r1"');
+    expect(second).toEqual(first);
+    expect(second).toEqual([recordRow()]);
+  });
+
   it('hands out frozen rows, so a caller cannot rewrite what the next unchanged answer returns', async () => {
     queueTransport([
-      { etag: '"r1"', body: [recordRow()] },
+      taggedAnswer([recordRow()], '"r1"'),
       { etag: '"r1"' },
     ]);
 
@@ -110,7 +88,7 @@ describe('conditional reads for reference data', () => {
 
   it('returns a fresh copy of a cached string list on every call', async () => {
     queueTransport([
-      { etag: '"w1"', body: ['Ohio', 'Carolina'] },
+      taggedAnswer(['Ohio', 'Carolina'], '"w1"'),
       { etag: '"w1"' },
     ]);
 
@@ -122,8 +100,8 @@ describe('conditional reads for reference data', () => {
 
   it('replaces the remembered rows when the etag changes', async () => {
     const { sentTag } = queueTransport([
-      { etag: '"s1"', body: [{ age_category: 'Senior', gender: 'Men', weight_class: '89kg', standard_a: 300, standard_b: 280 }] },
-      { etag: '"s2"', body: [{ age_category: 'Senior', gender: 'Men', weight_class: '89kg', standard_a: 310, standard_b: 290 }] },
+      taggedAnswer([{ age_category: 'Senior', gender: 'Men', weight_class: '89kg', standard_a: 300, standard_b: 280 }], '"s1"'),
+      taggedAnswer([{ age_category: 'Senior', gender: 'Men', weight_class: '89kg', standard_a: 310, standard_b: 290 }], '"s2"'),
       { etag: '"s2"' },
     ]);
 
@@ -146,8 +124,8 @@ describe('conditional reads for reference data', () => {
       age_category: 'Senior',
     };
     const { sentTag } = queueTransport([
-      { etag: null, body: [row] },
-      { etag: null, body: [{ ...row, total: 385 }] },
+      taggedAnswer([row], ''),
+      taggedAnswer([{ ...row, total: 385 }], ''),
     ]);
 
     await expect(freshAnswer(fetchApiIntlRankingsTagged(null))).resolves.toEqual([row]);
@@ -158,10 +136,10 @@ describe('conditional reads for reference data', () => {
 
   it('throws on a body that fails validation and caches nothing', async () => {
     const { sentTag } = queueTransport([
-      { etag: '"bad"', body: { error: 'wrapped' } },
-      { etag: '"q1"', body: [] },
-      { etag: '"c-bad"', body: ['Club A', 7] },
-      { etag: '"c1"', body: ['Club A'] },
+      taggedAnswer({ error: 'wrapped' }, '"bad"'),
+      taggedAnswer([], '"q1"'),
+      taggedAnswer(['Club A', 7], '"c-bad"'),
+      taggedAnswer(['Club A'], '"c1"'),
     ]);
 
     await expect(freshAnswer(fetchApiQualifyingTotalsTagged(null))).rejects.toThrow(
@@ -177,15 +155,12 @@ describe('conditional reads for reference data', () => {
 
   it('reads a wrong-typed column as null and skips a non-object row', async () => {
     queueTransport([
-      {
-        etag: '"q1"',
-        body: [
+      taggedAnswer([
           { event_name: 'Nationals', age_category: 'Senior', gender: 'Men', weight_class: '89kg', qualifying_total: '300', extra: 1 },
           null,
           'row',
           [1, 2],
-        ],
-      },
+        ], '"q1"'),
     ]);
 
     await expect(freshAnswer(fetchApiQualifyingTotalsTagged(null))).resolves.toEqual([
@@ -204,7 +179,7 @@ describe('conditional reads for reference data', () => {
       const key = [call.args.ageCategory ?? '', call.args.gender ?? '', call.args.wso ?? ''].join('|');
       const tag = `"${key}"`;
       if (call.args.ifNoneMatch === tag) return { etag: tag };
-      return { etag: tag, body: [{ name: key, total: 1, weight_class: '71kg', snatch: 1, cj: 1 }] };
+      return taggedAnswer([{ name: key, total: 1, weight_class: '71kg', snatch: 1, cj: 1 }], tag);
     });
 
     for (let pass = 0; pass < 2; pass += 1) {
@@ -228,7 +203,7 @@ describe('conditional reads for reference data', () => {
 
   it('treats an omitted optional argument like an absent one', async () => {
     const { sentTag } = queueTransport([
-      { etag: '"o1"', body: [] },
+      taggedAnswer([], '"o1"'),
       { etag: '"o1"' },
     ]);
 
@@ -248,7 +223,7 @@ describe('conditional reads for reference data', () => {
       if (call.fn === 'meets:list') body = [];
       else if (call.fn === 'meets:details') body = { name: 'M', start_date: '2026-06-20', end_date: '2026-06-21', time_zone: 'America/New_York' };
       else if (call.fn === 'reference:wsoList' || call.fn === 'reference:clubs') body = ['A'];
-      return { etag: tag, body };
+      return taggedAnswer(body, tag);
     });
 
     await fetchApiMeets();

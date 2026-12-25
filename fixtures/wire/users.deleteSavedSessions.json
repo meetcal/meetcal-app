@@ -1,0 +1,22 @@
+{
+  "function": "users:deleteSavedSessions",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "meet": "2026 Wire Fixture Open",
+        "device": "fixture-device",
+        "rev": 3
+      },
+      "body": {
+        "deleted_count": 2
+      }
+    },
+    {
+      "args": {},
+      "body": {
+        "deleted_count": 2
+      }
+    }
+  ]
+}

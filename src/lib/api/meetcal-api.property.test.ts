@@ -15,7 +15,7 @@ import { formatApiTime, mapApiMeet, mapApiSchedule, normalizePlatform, readApiMe
 import { readApiAthlete, readApiAthletes, readApiLiftingResult, mapApiYearBests, type ApiAthleteWithSession, type ApiLiftingResult, type ApiYearBests } from '@/lib/api/api-athlete-mappers';
 import { MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
-import { callQuery, isClockCall, jsonTransportStub, type JsonResponder } from '@/test-support/json-transport-stub';
+import { isClockCall, jsonTransportStub, type JsonResponder } from '@/test-support/json-transport-stub';
 import { setApiTransportForTests } from './transport';
 import { isLiftResult } from '@/lib/athletes';
 import {
@@ -235,21 +235,17 @@ async function rejectsOrSatisfies<T>(invoke: () => Promise<T>, check: (value: T)
   check(value);
 }
 
-type AnswerForm = 'text' | 'structured';
-
-function serve(respond: JsonResponder, form: AnswerForm = 'text'): void {
-  if (form === 'text') {
-    setApiTransportForTests(jsonTransportStub(respond));
-    return;
-  }
-  setApiTransportForTests(async (call) => {
-    if (isClockCall(call)) return Date.now();
-    const body = await respond(call.path, callQuery(call));
-    return call.conditional ? { etag: '"v1"', body } : body;
-  });
+function serve(respond: JsonResponder): void {
+  setApiTransportForTests(jsonTransportStub(respond));
 }
 
-const answerFormArb = fc.constantFrom<AnswerForm>('text', 'structured');
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const item of Object.values(value)) deepFreeze(item);
+  }
+  return value;
+}
 
 beforeEach(() => {
   resetServerClockForTests();
@@ -413,9 +409,9 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
 
   it('rejects a corrupted meets list or maps every meet completely', async () => {
     await fc.assert(
-      fc.asyncProperty(corrupt(fc.array(apiMeetArb, { minLength: 1, maxLength: 3 })), answerFormArb, async (payload, form) => {
+      fc.asyncProperty(corrupt(fc.array(apiMeetArb, { minLength: 1, maxLength: 3 })), async (payload) => {
         clearHttpValidatorCache();
-        serve(() => payload, form);
+        serve(() => payload);
         await rejectsOrSatisfies(fetchApiMeets, (meets) => meets.forEach(expectMappedMeet));
       }),
     );
@@ -423,9 +419,9 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
 
   it('rejects corrupted meet details or maps the meet completely', async () => {
     await fc.assert(
-      fc.asyncProperty(corrupt(apiMeetArb), answerFormArb, async (payload, form) => {
+      fc.asyncProperty(corrupt(apiMeetArb), async (payload) => {
         clearHttpValidatorCache();
-        serve(() => payload, form);
+        serve(() => payload);
         await rejectsOrSatisfies(
           () => fetchApiMeetByName('Meet'),
           (meet) => {
@@ -441,10 +437,9 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
       fc.asyncProperty(
         corrupt(fc.array(apiScheduleRowArb, { minLength: 1, maxLength: 4 })),
         nonBlankArb,
-        answerFormArb,
-        async (payload, meetName, form) => {
+        async (payload, meetName) => {
           clearHttpValidatorCache();
-          serve(() => payload, form);
+          serve(() => payload);
           await rejectsOrSatisfies(() => fetchApiSchedule(meetName), expectSchedule);
         },
       ),
@@ -456,9 +451,8 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
       fc.asyncProperty(
         corrupt(fc.array(apiAthleteArb, { minLength: 1, maxLength: 3 })),
         fc.boolean(),
-        answerFormArb,
-        async (payload, withSession, form) => {
-          serve(() => payload, form);
+        async (payload, withSession) => {
+          serve(() => payload);
           const invoke = withSession ? () => fetchApiAthletesWithSession('Meet') : () => fetchApiAthletes('Meet');
           await rejectsOrSatisfies(invoke, (athletes) => athletes.forEach((athlete) => expect(isLiftResult(athlete)).toBe(true)));
         },
@@ -471,9 +465,8 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
       fc.asyncProperty(
         corrupt(fc.array(apiLiftingResultArb, { minLength: 1, maxLength: 3 })),
         fc.constantFrom(fetchApiResultsByNames, fetchApiRecentResultsByNames),
-        answerFormArb,
-        async (payload, fetchResults, form) => {
-          serve(() => payload, form);
+        async (payload, fetchResults) => {
+          serve(() => payload);
           await rejectsOrSatisfies(() => fetchResults(['Athlete A']), (rows) => rows.forEach(expectLiftingResult));
         },
       ),
@@ -487,8 +480,8 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
       results: fc.array(apiLiftingResultArb, { maxLength: 2 }),
     });
     await fc.assert(
-      fc.asyncProperty(corrupt(searchArb), answerFormArb, async (payload, form) => {
-        serve(() => payload, form);
+      fc.asyncProperty(corrupt(searchArb), async (payload) => {
+        serve(() => payload);
         await rejectsOrSatisfies(
           () => searchApi('Athlete'),
           (answer) => {
@@ -501,10 +494,22 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
     );
   });
 
+  it('rejects corrupted year bests or answers finite numbers', async () => {
+    await fc.assert(
+      fc.asyncProperty(corrupt(namedBestsArb.filter((rows) => rows.length > 0)), async (payload) => {
+        serve(() => payload);
+        await rejectsOrSatisfies(
+          () => fetchApiYearBestsByNames(['Athlete A']),
+          (byName) => Object.values(byName).forEach(expectBests),
+        );
+      }),
+    );
+  });
+
   it('rejects a corrupted meet package, or everything the offline download maps from it is valid', async () => {
     await fc.assert(
-      fc.asyncProperty(corrupt(apiPackageArb), answerFormArb, async (payload, form) => {
-        serve(() => payload, form);
+      fc.asyncProperty(corrupt(apiPackageArb), async (payload) => {
+        serve(() => payload);
         await rejectsOrSatisfies(
           async () => {
             const fetched = await fetchApiMeetPackageConditional('Meet');
@@ -543,9 +548,9 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
       total_record: fc.nat(500),
     });
     await fc.assert(
-      fc.asyncProperty(corrupt(fc.array(recordRowArb, { minLength: 1, maxLength: 3 })), answerFormArb, async (payload, form) => {
+      fc.asyncProperty(corrupt(fc.array(recordRowArb, { minLength: 1, maxLength: 3 })), async (payload) => {
         clearHttpValidatorCache();
-        serve(() => payload, form);
+        serve(() => payload);
         await rejectsOrSatisfies(fetchApiRecords, (rows) =>
           rows.forEach((row) => {
             for (const text of [row.age_category, row.gender, row.weight_class, row.record_type]) {
@@ -563,11 +568,25 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
       fc.asyncProperty(
         corrupt(fc.array(nonBlankArb, { minLength: 1, maxLength: 4 })),
         fc.constantFrom(() => freshAnswer(fetchApiClubNamesTagged(null)), () => fetchApiWsoAgeGroups('Carolina')),
-        answerFormArb,
-        async (payload, fetchList, form) => {
+        async (payload, fetchList) => {
           clearHttpValidatorCache();
-          serve(() => payload, form);
+          serve(() => payload);
           await rejectsOrSatisfies(fetchList, (list) => expect(list.every(isString)).toBe(true));
+        },
+      ),
+    );
+  });
+
+  it('rejects corrupted club stats unless they are an object', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        corrupt(fc.record({ club: nonBlankArb, athletes: fc.array(apiAthleteArb, { maxLength: 2 }) })),
+        async (payload) => {
+          serve(() => payload);
+          await rejectsOrSatisfies(
+            () => fetchApiClubMeetStats('Club', 'Meet'),
+            (stats) => expect(stats !== null && typeof stats === 'object' && !Array.isArray(stats)).toBe(true),
+          );
         },
       ),
     );
@@ -577,9 +596,8 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
     await fc.assert(
       fc.asyncProperty(
         corrupt(fc.record({ sessions: fc.array(savedSessionArb, { minLength: 1, maxLength: 3 }) })),
-        answerFormArb,
-        async (payload, form) => {
-          serve(() => payload, form);
+        async (payload) => {
+          serve(() => payload);
           await rejectsOrSatisfies(
             () => fetchSavedSessions('token'),
             (rows) =>
@@ -596,6 +614,18 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
           );
         },
       ),
+    );
+  });
+
+  it('rejects corrupted preferences or answers a boolean', async () => {
+    await fc.assert(
+      fc.asyncProperty(corruptedArb({ auto_unsave_started_sessions: true }), async (payload) => {
+        serve(() => payload);
+        await rejectsOrSatisfies(
+          () => fetchUserPreferences('token'),
+          (prefs) => expect(typeof prefs.auto_unsave_started_sessions).toBe('boolean'),
+        );
+      }),
     );
   });
 });

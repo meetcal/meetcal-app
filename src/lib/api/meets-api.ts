@@ -53,7 +53,7 @@ export async function fetchApiRosterTagged(meet: MeetName, knownTag: string | nu
     'meets:athletesSessions',
     { meet },
     validateApiAthletesWithSession,
-    { knownTag, acceptsBareValue: true },
+    { knownTag },
   );
   if (answer.status === 'unchanged') return answer;
   return { status: 'fresh', value: readApiAthletes(answer.value, '/meets/athletes-sessions'), tag: answer.tag };
@@ -74,8 +74,6 @@ export async function fetchApiAthletesWithSession(
       platform: filterLocally ? undefined : platform,
     },
     validateApiAthletesWithSession,
-    undefined,
-    true,
   );
   const athletes = readApiAthletes(rows, '/meets/athletes-sessions');
   return filterLocally ? filterSessionAthletes(athletes, sessionNumber, platform) : athletes;

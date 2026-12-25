@@ -155,12 +155,9 @@ function parseJsonText(text: string, path: string): unknown {
 }
 
 export function decodeJsonText(value: unknown, path: string): unknown {
-  if (isRecord(value) && 'json' in value) {
-    const { json } = value;
-    if (typeof json !== 'string') throw new Error(`${path} returned a non-text json field`);
-    return parseJsonText(json, path);
-  }
-  return value;
+  const json = isRecord(value) ? value.json : undefined;
+  if (typeof json !== 'string') throw new Error(`${path} returned a non-text json field`);
+  return parseJsonText(json, path);
 }
 
 export function userCall(

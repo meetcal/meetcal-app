@@ -1,0 +1,16 @@
+{
+  "function": "apiTokens:issue",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "client": "siri"
+      },
+      "body": {
+        "token": "made-up.siri.token",
+        "tokenId": "00000000-0000-4000-8000-000000000001",
+        "expiresAt": 1798632000000
+      }
+    }
+  ]
+}

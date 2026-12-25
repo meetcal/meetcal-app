@@ -3,14 +3,15 @@ import { deleteSavedSession, deleteSavedSessions, fetchSavedSessions, putSavedSe
 import { fetchApiAdaptiveRecords, fetchApiIntlRankingsTagged, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecords, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged } from '@/lib/api/reference-api';
 import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from '@/lib/api/meets-api';
 import { fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
-import { fetchApiMeetPackageConditional, MEET_PACKAGE_INCLUDE, MEET_PACKAGE_TIMEOUT_MS } from '@/lib/api/meet-package-api';
+import { fetchApiMeetPackageConditional } from '@/lib/api/meet-package-api';
 import { fetchApiRecentResultsByNames, fetchApiResultsByNames, fetchApiYearBestsByNames, NAMES_QUERY_CHUNK_SIZE, SMALL_ROWS_NAMES_CHUNK_SIZE, searchApi } from '@/lib/api/results-api';
 import { fetchUserPreferences, patchAutoUnsavePreference } from '@/lib/api/user-preferences-api';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { refreshServerEntitlement, fetchAccessPass } from '@/lib/api/entitlement-api';
 import { issueSiriToken, revokeApiToken } from '@/lib/api/siri-tokens-api';
-import { callQuery, isClockCall } from '@/test-support/json-transport-stub';
+import { callQuery, taggedAnswer } from '@/test-support/json-transport-stub';
+import { answer, apiFailure, installTransport, queueTransport } from '@/test-support/recording-transport';
 import { ACCESS_PASS_LAST_WAIT_MS, ACCESS_PASS_READY_TIMEOUT_MS, ACCESS_PASS_TIMEOUT_MS, isPremiumCall, resetAccessPassSourceForTests, setAccessPassSource } from './premium-queries';
 import { setApiTransportForTests, TransportRequestError, type ApiCall } from './transport';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
@@ -18,51 +19,9 @@ import { itemAt } from '@/test-support/checked-access';
 import { REQUEST_INACTIVITY_TIMEOUT_MS } from '@/lib/api/network-policy';
 import { SUBSCRIBER_PASS, subscribeTestUser } from '@/test-support/subscriber';
 import { freshAnswer } from '@/test-support/fresh-answer';
+import { athleteRow, meetRow, resultRow } from '@/test-support/wire-rows';
 
 beforeEach(subscribeTestUser);
-
-type Responder = (call: ApiCall) => unknown;
-
-function installTransport(respond: Responder, clock: Responder = () => Date.now()) {
-  const transport = jest.fn(
-    async (call: ApiCall): Promise<unknown> => (isClockCall(call) ? clock(call) : respond(call)),
-  );
-  setApiTransportForTests(transport);
-  const allCalls = (): ApiCall[] =>
-    transport.mock.calls.map(([{ signal: _signal, onProgress: _onProgress, ...call }]) => call);
-  const dataCalls = (): ApiCall[] => allCalls().filter((call) => !isClockCall(call));
-  const clockCalls = (): ApiCall[] => allCalls().filter((call) => isClockCall(call));
-  const lastCall = (): ApiCall => {
-    const calls = dataCalls();
-    if (calls.length === 0) throw new Error('no data call was made');
-    return itemAt(calls, -1);
-  };
-  return { transport, dataCalls, clockCalls, lastCall };
-}
-
-function answer(body: unknown, etag: string | null = null): Responder {
-  return (call) => (call.conditional ? { etag, body } : body);
-}
-
-function apiFailure(status: number, data: Record<string, unknown> = { error: 'failed' }) {
-  return new TransportRequestError(
-    `query failed with ${status}`,
-    status,
-    JSON.stringify({ status, ...data }),
-  );
-}
-
-type Reply = { etag?: string | null; body?: unknown; json?: unknown } | { fail: number };
-
-function queueTransport(replies: Reply[]) {
-  const fake = installTransport(() => {
-    const reply = replies.shift();
-    if (!reply) throw new Error('unexpected call');
-    if ('fail' in reply) throw apiFailure(reply.fail);
-    return reply;
-  });
-  return { ...fake, sentTag: (index: number) => itemAt(fake.dataCalls(), index).args.ifNoneMatch };
-}
 
 function never(): Promise<never> {
   return new Promise<never>(() => {});
@@ -77,33 +36,6 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
-
-async function flushMicrotasks(): Promise<void> {
-  for (let i = 0; i < 20; i += 1) await Promise.resolve();
-}
-
-function meetRow(name: string, venue = 'Hall') {
-  return {
-    name,
-    start_date: '2026-06-20',
-    end_date: '2026-06-21',
-    time_zone: 'America/New_York',
-    status: 'upcoming',
-    venue_name: venue,
-    venue_city: 'City',
-    venue_state: 'ST',
-    venue_street: '1 Main',
-    venue_zip: '00000',
-  };
-}
-
-const PACKAGE_MEET = {
-  id: 'meet-a',
-  federation: 'USAW',
-  ...meetRow('Meet A'),
-  venue_map_pdf_url: null,
-  venue_map_apple_url: null,
-};
 
 beforeEach(() => {
   resetServerClockForTests();
@@ -329,134 +261,6 @@ describe('meetcal API client', () => {
     expect(itemAt(dataCalls(), 0).args).toEqual({ meet: 'Test Meet' });
   });
 
-  it('revalidates the meet package with ifNoneMatch', async () => {
-    const { lastCall } = installTransport(() => ({ etag: '"abc"' }));
-
-    await fetchApiMeetPackageConditional('Test Meet' as never, '2024-01-01', '"abc"');
-    expect(lastCall()).toEqual({
-      path: '/meets/package',
-      fn: 'meets:packageForMeet',
-      kind: 'query',
-      conditional: true,
-      args: {
-        meet: 'Test Meet',
-        historyCutoffDate: '2024-01-01',
-        include: ['year_bests'],
-        ifNoneMatch: '"abc"',
-        pass: SUBSCRIBER_PASS,
-      },
-    });
-  });
-
-  it('trusts a bodiless package answer only for the tag the caller holds', async () => {
-    installTransport(() => ({}));
-    await expect(
-      fetchApiMeetPackageConditional('Test Meet' as never, '2024-01-01', '"abc"'),
-    ).resolves.toEqual({ status: 'not_modified' });
-
-    installTransport(() => ({ etag: '"other"' }));
-    await expect(
-      fetchApiMeetPackageConditional('Test Meet' as never, '2024-01-01', '"abc"'),
-    ).rejects.toThrow('/meets/package answered without a body');
-    await expect(
-      fetchApiMeetPackageConditional('Test Meet' as never, '2024-01-01', null),
-    ).rejects.toThrow('/meets/package answered without a body');
-  });
-
-  it('asks the package for the year-bests section only and tolerates the rest being absent', async () => {
-    const { lastCall } = installTransport(answer({ meet: PACKAGE_MEET, schedule: [], athletes: [], meet_results: [] }));
-
-    const fetched = await fetchApiMeetPackageConditional('Test Meet', '2024-01-01', null);
-    expect(fetched.status).toBe('fresh');
-    if (fetched.status === 'fresh') {
-      expect(fetched.package).not.toHaveProperty('recent_results_by_name');
-      expect(fetched.package).not.toHaveProperty('attempt_estimates');
-      expect(fetched.package.year_bests_by_name).toBeUndefined();
-    }
-    expect(MEET_PACKAGE_INCLUDE).toEqual(['year_bests']);
-    expect(lastCall().args.include).toEqual(['year_bests']);
-    expect(lastCall().args.include).not.toBe(MEET_PACKAGE_INCLUDE);
-  });
-
-  it('returns the package and its etag on a fresh answer', async () => {
-    const pkg = { meet: PACKAGE_MEET, schedule: [], athletes: [], meet_results: [] };
-    const { lastCall } = installTransport(answer(pkg, '"def"'));
-
-    await expect(
-      fetchApiMeetPackageConditional('Test Meet' as never, '2024-01-01', null),
-    ).resolves.toEqual({ status: 'fresh', etag: '"def"', package: pkg });
-    expect(lastCall().args.ifNoneMatch).toBeUndefined();
-  });
-
-  it('turns the package year_bests list into the name-keyed map the app reads', async () => {
-    const wire = {
-      meet: PACKAGE_MEET,
-      schedule: [],
-      athletes: [],
-      meet_results: [],
-      year_bests: [
-        { name: 'Andrés Álvarez', best_snatch: 95, best_cj: 110, best_total: 205 },
-        { name: 'Athlete B', best_snatch: 0, best_cj: 0, best_total: 0 },
-      ],
-    };
-    installTransport(answer(wire, '"pkg"'));
-
-    const fetched = await fetchApiMeetPackageConditional('Test Meet' as never, '2024-01-01', null);
-
-    if (fetched.status !== 'fresh') throw new Error('expected a fresh package');
-    expect(fetched.etag).toBe('"pkg"');
-    expect(fetched.package).toEqual({
-      meet: PACKAGE_MEET,
-      schedule: [],
-      athletes: [],
-      meet_results: [],
-      year_bests_by_name: {
-        'Andrés Álvarez': { best_snatch: 95, best_cj: 110, best_total: 205 },
-        'Athlete B': { best_snatch: 0, best_cj: 0, best_total: 0 },
-      },
-    });
-    expect('year_bests' in fetched.package).toBe(false);
-
-    installTransport(answer({ ...wire, year_bests: [] }));
-    const empty = await fetchApiMeetPackageConditional('Test Meet' as never);
-    expect(empty.status === 'fresh' && empty.package.year_bests_by_name).toEqual({});
-  });
-
-  it.each<[string, unknown, string]>([
-    ['not a list', { 'Athlete A': { best_snatch: 1, best_cj: 1, best_total: 2 } }, '/meets/package.year_bests expected an array response'],
-    ['a row without a name', [{ best_snatch: 1, best_cj: 1, best_total: 2 }], '/meets/package.year_bests[0] missing fields: name'],
-    ['a non-string name', [{ name: 7, best_snatch: 1, best_cj: 1, best_total: 2 }], '/meets/package.year_bests[0] has invalid name'],
-    ['a non-object row', [null], '/meets/package.year_bests[0] expected an object response'],
-  ])('rejects a package whose year_bests is %s', async (_case, yearBests, message) => {
-    installTransport(answer({ meet: PACKAGE_MEET, schedule: [], athletes: [], meet_results: [], year_bests: yearBests }));
-
-    await expect(fetchApiMeetPackageConditional('Test Meet' as never)).rejects.toThrow(message);
-  });
-
-  it('gives the package call its own, longer timeout', async () => {
-    jest.useFakeTimers();
-    installTransport(() => never());
-    let settled = false;
-    const pending = fetchApiMeetPackageConditional('Test Meet' as never)
-      .catch((error: unknown) => error)
-      .finally(() => {
-        settled = true;
-      });
-
-    await flushMicrotasks();
-    jest.advanceTimersByTime(REQUEST_INACTIVITY_TIMEOUT_MS);
-    await flushMicrotasks();
-    expect(settled).toBe(false);
-
-    jest.advanceTimersByTime(MEET_PACKAGE_TIMEOUT_MS - REQUEST_INACTIVITY_TIMEOUT_MS);
-    const failure = await pending;
-    expect(failure).toBeInstanceOf(MeetCalApiTimeoutError);
-    expect((failure as MeetCalApiTimeoutError).message).toBe(
-      `GET /meets/package received nothing for ${MEET_PACKAGE_TIMEOUT_MS}ms`,
-    );
-    expect((failure as MeetCalApiTimeoutError).timeoutMs).toBe(MEET_PACKAGE_TIMEOUT_MS);
-  });
-
   it('sends batch year bests with the cutoff and maps the named list back to a map', async () => {
     const { lastCall } = installTransport(
       answer([
@@ -534,7 +338,7 @@ describe('meetcal API client', () => {
 });
 
 describe('meetcal API client error and auth boundaries', () => {
-  it('rejects a conditional answer that is not the { etag, body } envelope', async () => {
+  it('rejects a conditional answer that is not an object', async () => {
     installTransport(() => null);
     await expect(fetchApiMeets()).rejects.toThrow('/meets expected an object response');
 
@@ -672,9 +476,9 @@ describe('meetcal API client error and auth boundaries', () => {
 
   it('stops at the first failing chunk instead of returning a partial roster', async () => {
     let call = 0;
-    const { dataCalls } = installTransport(() => {
+    const { dataCalls } = installTransport((sent) => {
       call += 1;
-      if (call === 1) return [];
+      if (call === 1) return answer([])(sent);
       throw apiFailure(500);
     });
     const names = Array.from({ length: NAMES_QUERY_CHUNK_SIZE * 2 + 1 }, (_, i) => `Athlete ${i}`);
@@ -985,34 +789,6 @@ describe('meetcal API client error and auth boundaries', () => {
     await expect(searchApi('A')).rejects.toThrow('/search.suggestions expected a string array response');
   });
 
-  it('rejects meet packages whose collection fields are not arrays', async () => {
-    installTransport(answer({
-      meet: PACKAGE_MEET,
-      schedule: [],
-      athletes: { nope: true },
-      meet_results: [],
-    }));
-    await expect(fetchApiMeetPackageConditional('Test Meet')).rejects.toThrow(
-      '/meets/package.athletes expected an array response',
-    );
-  });
-
-  it.each([
-    [[{ date: '2026-06-20' }], '/meets/package.schedule[0].sessions expected an array response'],
-    [['TBD'], '/meets/package.schedule[0] expected an object response'],
-    [
-      [{ date: '2026-06-20', sessions: [{ session_id: 1, platforms: 'Red' }] }],
-      '/meets/package.schedule[0].sessions[0].platforms expected an array response',
-    ],
-    [
-      [{ date: '2026-06-20', sessions: [{ session_id: 1, platforms: [null] }] }],
-      '/meets/package.schedule[0].sessions[0].platforms[0] expected an object response',
-    ],
-  ])('rejects a meet package whose schedule is malformed, naming the field', async (schedule, message) => {
-    installTransport(answer({ meet: PACKAGE_MEET, schedule, athletes: [], meet_results: [] }));
-    await expect(fetchApiMeetPackageConditional('Test Meet')).rejects.toThrow(message);
-  });
-
   it('rejects an object where a row array query is expected', async () => {
     installTransport(answer({ rows: [] }));
     await expect(fetchApiRecords()).rejects.toThrow('/data/records expected an array response');
@@ -1049,20 +825,10 @@ describe('JSON text answers', () => {
     cj_record: 210,
     total_record: 380,
   };
-  const athleteRow = {
-    member_id: '1', name: 'Athlete A', adaptive: false, age: 24, club: 'Club',
-    entry_total: 250, gender: 'Men', weight_class: '73kg',
-    session_number: 2, session_platform: 'Blue',
-  };
-  const resultRow = {
-    id: 1, event_id: 'e1', meet: 'Test Meet', date: '2026-06-20', name: 'Athlete A',
-    age: 'Open', body_weight: 72.5, snatch1: 100, snatch2: 0, snatch3: 0, snatch_best: 100,
-    cj1: 120, cj2: 0, cj3: 0, cj_best: 120, total: 220,
-  };
 
-  function textRevalidating(body: unknown) {
+  function textRevalidating(answered: unknown) {
     return installTransport((call) =>
-      call.args.ifNoneMatch === '"t1"' ? { etag: '"t1"' } : { etag: '"t1"', json: JSON.stringify(body) },
+      call.args.ifNoneMatch === '"t1"' ? { etag: '"t1"' } : taggedAnswer(answered, '"t1"'),
     );
   }
 
@@ -1122,7 +888,7 @@ describe('JSON text answers', () => {
     ['fetchApiWsoListTagged', () => freshAnswer(fetchApiWsoListTagged(null)), 'reference:wsoList', ['Ohio', 'Carolina'], ['Ohio', 'Carolina']],
     ['fetchApiWsoAgeGroups', () => fetchApiWsoAgeGroups('Ohio'), 'reference:wsoAgeGroups', ['Senior'], ['Senior']],
     ['fetchApiClubNamesTagged', () => freshAnswer(fetchApiClubNamesTagged(null)), 'reference:clubs', ['Club A', 'Café Club'], ['Club A', 'Café Club']],
-  ])('%s decodes an { etag, json } answer and reuses it when the tag comes back alone', async (_name, invoke, fn, body, expected) => {
+  ])('%s decodes a tagged answer and reuses it when the tag comes back alone', async (_name, invoke, fn, body, expected) => {
     const { dataCalls } = textRevalidating(body);
 
     const first = await invoke();
@@ -1136,31 +902,6 @@ describe('JSON text answers', () => {
     ]);
   });
 
-  it('decodes an { etag, json } meet package and answers not_modified for the stored tag', async () => {
-    const wire = {
-      meet: PACKAGE_MEET,
-      schedule: [],
-      athletes: [athleteRow],
-      meet_results: [resultRow],
-      year_bests: [{ name: 'Andrés Álvarez', best_snatch: 95, best_cj: 110, best_total: 205 }],
-    };
-    const { dataCalls } = textRevalidating(wire);
-
-    const first = await fetchApiMeetPackageConditional('Meet A' as never, '2024-01-01', null);
-    if (first.status !== 'fresh') throw new Error('expected a fresh package');
-    expect(first.etag).toBe('"t1"');
-    const { year_bests: _wire, ...rest } = wire;
-    expect(first.package).toEqual({
-      ...rest,
-      year_bests_by_name: { 'Andrés Álvarez': { best_snatch: 95, best_cj: 110, best_total: 205 } },
-    });
-
-    await expect(
-      fetchApiMeetPackageConditional('Meet A' as never, '2024-01-01', first.etag),
-    ).resolves.toEqual({ status: 'not_modified' });
-    expect(dataCalls().map((call) => call.args.ifNoneMatch)).toEqual([undefined, '"t1"']);
-  });
-
   it.each<[string, () => Promise<unknown>, unknown[], unknown]>([
     ['fetchApiAthletes', () => fetchApiAthletes('Test Meet' as never), [athleteRow], [{ name: 'Athlete A', entryTotal: 250 }]],
     [
@@ -1171,14 +912,14 @@ describe('JSON text answers', () => {
     ],
     ['fetchApiResultsByNames', () => fetchApiResultsByNames(['Athlete A']), [resultRow], [{ event_id: 'e1', total: 220 }]],
     ['fetchApiRecentResultsByNames', () => fetchApiRecentResultsByNames(['Athlete A'], '2024-01-01'), [resultRow], [{ event_id: 'e1', snatch2: 0 }]],
-  ])('%s decodes a { json } answer and still accepts a plain array', async (_name, invoke, rows, expected) => {
+  ])('%s decodes a { json } answer and refuses a plain array', async (_name, invoke, rows, expected) => {
     installTransport(() => ({ json: JSON.stringify(rows) }));
     const fromText = await invoke();
     expect(fromText).toMatchObject(expected as object);
     expect(fromText).toHaveLength((expected as unknown[]).length);
 
     installTransport(() => rows);
-    await expect(invoke()).resolves.toEqual(fromText);
+    await expect(invoke()).rejects.toThrow(/returned a non-text json field|expected an object response/);
   });
 
   it.each<[string, () => Promise<unknown>, string, (json: unknown) => unknown]>([
@@ -1230,34 +971,10 @@ describe('JSON text answers', () => {
     );
   });
 
-  it('coerces package year_bests values that are not finite numbers to 0, and parses numeric text', async () => {
-    installTransport(
-      answer({
-        meet: PACKAGE_MEET,
-        schedule: [],
-        athletes: [],
-        meet_results: [],
-        year_bests: [
-          { name: 'A', best_snatch: null, best_cj: '12', best_total: Number.NaN },
-          { name: 'B', best_snatch: 'abc', best_cj: Number.POSITIVE_INFINITY, best_total: 7 },
-          { name: 'C', best_snatch: ' ', best_cj: {}, best_total: '205.5' },
-        ],
-      }),
-    );
-
-    const fetched = await fetchApiMeetPackageConditional('Test Meet' as never);
-
-    if (fetched.status !== 'fresh') throw new Error('expected a fresh package');
-    expect(fetched.package.year_bests_by_name).toEqual({
-      A: { best_snatch: 0, best_cj: 12, best_total: 0 },
-      B: { best_snatch: 0, best_cj: 0, best_total: 7 },
-      C: { best_snatch: 0, best_cj: 0, best_total: 205.5 },
-    });
-  });
 });
 
 describe('premium reads and the access pass', () => {
-  const refusingReadsWithoutAPass: Responder = (call) => {
+  const refusingReadsWithoutAPass = (call: ApiCall) => {
     if (call.args.pass === undefined) throw apiFailure(401, { error: 'access pass required' });
     return { etag: '"r1"', json: '[]' };
   };

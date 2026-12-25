@@ -2,6 +2,7 @@ import { MeetName } from '@/data/types/meet';
 import { parseNamedBests, type ApiYearBests } from '@/lib/api/api-athlete-mappers';
 import { readApiMeet, readPackageSchedule, type ApiMeet, type ApiScheduleRow } from '@/lib/api/api-meet-mappers';
 import { assertArray, assertHasFields } from '@/lib/api/api-validators';
+import { usableEtag } from '@/lib/api/http-cache';
 import { readConditional } from '@/lib/api/revalidated-reads';
 import { request } from '@/lib/api/meetcal-api';
 
@@ -46,8 +47,8 @@ export async function fetchApiMeetPackageConditional(
     ),
     '/meets/package',
   );
-  if (!answer.hasBody) {
-    if (ifNoneMatch && (answer.etag == null || answer.etag === ifNoneMatch)) {
+  if (answer.status === 'unchanged') {
+    if (ifNoneMatch && answer.etag === ifNoneMatch) {
       return { status: 'not_modified' };
     }
     throw new Error('/meets/package answered without a body');
@@ -67,5 +68,5 @@ export async function fetchApiMeetPackageConditional(
     }
     built.year_bests_by_name = byName;
   }
-  return { status: 'fresh', etag: answer.etag, package: built };
+  return { status: 'fresh', etag: usableEtag(answer.etag), package: built };
 }

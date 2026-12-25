@@ -2,43 +2,12 @@ import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { fetchApiMeets } from '@/lib/api/meets-api';
 import { awaitServerClock, getServerClockSample, getTrustedNow, MAX_PLAUSIBLE_CLOCK_SKEW_MS, SERVER_CLOCK_DECISION_GRACE_MS, resetServerClockForTests, SERVER_CLOCK_RESAMPLE_MS } from '@/lib/api/server-clock';
 import { MeetCalApiError, readQuery } from '@/lib/api/meetcal-api';
-import { isClockCall } from '@/test-support/json-transport-stub';
-import { setApiTransportForTests, TransportRequestError, type ApiCall } from './transport';
-import { itemAt } from '@/test-support/checked-access';
+import { answer, apiFailure, installTransport } from '@/test-support/recording-transport';
+import { setApiTransportForTests } from './transport';
 
 const readPublicNames = () => readQuery('/names', 'meets:names');
 
 const HOUR_MS = 60 * 60 * 1000;
-
-type Responder = (call: ApiCall) => unknown;
-
-function installTransport(respond: Responder, clock: Responder = () => Date.now()) {
-  const transport = jest.fn(
-    async (call: ApiCall): Promise<unknown> => (isClockCall(call) ? clock(call) : respond(call)),
-  );
-  setApiTransportForTests(transport);
-  const allCalls = (): ApiCall[] => transport.mock.calls.map(([{ signal: _signal, ...call }]) => call);
-  const dataCalls = (): ApiCall[] => allCalls().filter((call) => !isClockCall(call));
-  const clockCalls = (): ApiCall[] => allCalls().filter((call) => isClockCall(call));
-  const lastCall = (): ApiCall => {
-    const calls = dataCalls();
-    if (calls.length === 0) throw new Error('no data call was made');
-    return itemAt(calls, -1);
-  };
-  return { transport, dataCalls, clockCalls, lastCall };
-}
-
-function answer(body: unknown, etag: string | null = null): Responder {
-  return (call) => (call.conditional ? { etag, body } : body);
-}
-
-function apiFailure(status: number, data: Record<string, unknown> = { error: 'failed' }) {
-  return new TransportRequestError(
-    `query failed with ${status}`,
-    status,
-    JSON.stringify({ status, ...data }),
-  );
-}
 
 function never(): Promise<never> {
   return new Promise<never>(() => {});
