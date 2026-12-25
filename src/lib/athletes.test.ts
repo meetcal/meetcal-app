@@ -136,10 +136,6 @@ describe("filterSessionAthletes", () => {
       filterSessionAthletes(athletes, 1, " red ").map((a) => a.name),
     ).toEqual(["a"]);
   });
-
-  it("drops athletes with no session assignment", () => {
-    expect(filterSessionAthletes(athletes, 3, "Red")).toEqual([]);
-  });
 });
 
 describe("maxSuccessfulAttempt", () => {

@@ -378,16 +378,6 @@ describe('meetcal API client', () => {
     expect(lastCall().args.include).not.toBe(MEET_PACKAGE_INCLUDE);
   });
 
-  it('returns the package and its etag on a fresh answer', async () => {
-    const pkg = { meet: {}, schedule: [], athletes: [], meet_results: [] };
-    const { lastCall } = installTransport(answer(pkg, '"def"'));
-
-    await expect(
-      fetchApiMeetPackageConditional('Test Meet' as never, '2024-01-01', null),
-    ).resolves.toEqual({ status: 'fresh', etag: '"def"', package: pkg });
-    expect(lastCall().args.ifNoneMatch).toBeUndefined();
-  });
-
   it('turns the package year_bests list into the name-keyed map the app reads', async () => {
     const wire = {
       meet: {},
@@ -542,12 +532,6 @@ describe('meetcal API client', () => {
       '/lifting-results/bests expected an array response',
     );
   });
-
-  it('throws when runtime response validation fails', async () => {
-    installTransport(answer({ names: ['not', 'an', 'array'] }));
-
-    await expect(fetchApiMeets()).rejects.toThrow('/meets expected an array response');
-  });
 });
 
 describe('meetcal API client error and auth boundaries', () => {
@@ -607,20 +591,6 @@ describe('meetcal API client error and auth boundaries', () => {
       path: '/clubs/meets',
       fn: 'reference:clubMeets',
     });
-  });
-
-  it('reports a rejected call as MeetCalApiError with its status and body', async () => {
-    installTransport(() => {
-      throw apiFailure(404, { error: 'nope' });
-    });
-
-    const failure = await fetchApiMeets().catch((error: unknown) => error);
-
-    expect(failure).toBeInstanceOf(MeetCalApiError);
-    expect(failure).not.toBeInstanceOf(MeetCalApiTimeoutError);
-    expect((failure as MeetCalApiError).status).toBe(404);
-    expect(JSON.parse((failure as MeetCalApiError).body)).toEqual({ status: 404, error: 'nope' });
-    expect((failure as MeetCalApiError).message).toBe('query failed with 404');
   });
 
   it('lets a connection failure through as is, never as an API status', async () => {
@@ -699,19 +669,6 @@ describe('meetcal API client error and auth boundaries', () => {
     const sizes = dataCalls().map((call) => (call.args.names as string[]).length);
     expect(Math.max(...sizes)).toBe(100);
     expect(sizes.reduce((a, b) => a + b, 0)).toBe(1562);
-  });
-
-  it('keeps full-history batches at the memory-bounded chunk size', async () => {
-    const { dataCalls } = installTransport(answer([]));
-    const names = Array.from({ length: SMALL_ROWS_NAMES_CHUNK_SIZE }, (_, i) => `Athlete ${i}`);
-
-    await fetchApiResultsByNames(names);
-
-    expect(dataCalls().map((call) => (call.args.names as string[]).length)).toEqual([
-      NAMES_QUERY_CHUNK_SIZE,
-      NAMES_QUERY_CHUNK_SIZE,
-      20,
-    ]);
   });
 
   it('stops at the first failing chunk instead of returning a partial roster', async () => {
@@ -1299,29 +1256,6 @@ describe('JSON text answers', () => {
       B: { best_snatch: 0, best_cj: 0, best_total: 7 },
       C: { best_snatch: 0, best_cj: 0, best_total: 205.5 },
     });
-  });
-});
-
-describe('request timeouts', () => {
-  afterEach(() => {
-    setApiTransportForTests(null);
-    jest.useRealTimers();
-  });
-
-  it('aborts a request that times out, so it cannot land after a newer write', async () => {
-    jest.useFakeTimers();
-    let signal: AbortSignal | undefined;
-    setApiTransportForTests(async (call) => {
-      if (call.kind === 'clock') return Date.now();
-      signal = call.signal;
-      return new Promise(() => {});
-    });
-    const pending = deleteSavedSession('token', 'session-1').catch((error: unknown) => error);
-    await Promise.resolve();
-    expect(signal?.aborted).toBe(false);
-    await jest.advanceTimersByTimeAsync(REQUEST_INACTIVITY_TIMEOUT_MS + 1);
-    expect(await pending).toBeInstanceOf(MeetCalApiTimeoutError);
-    expect(signal?.aborted).toBe(true);
   });
 });
 

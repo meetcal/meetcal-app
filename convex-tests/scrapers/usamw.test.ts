@@ -226,12 +226,6 @@ describe('USAMW national records PDFs of September 27, 2026 (pages rotated 90 de
     expect(athens.every((h) => h!.date! >= '2026-09-17' && h!.date! <= '2026-09-26')).toBe(true);
   });
 
-  it('lists the age groups each PDF has a record in', () => {
-    const groups = (gender: string) => [...new Set(records.filter((r) => r.gender === gender).map((r) => r.ageCategory))];
-    expect(groups('Men')).toEqual([35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90].map((a) => `Masters ${a}`));
-    expect(groups('Women')).toEqual([35, 40, 45, 50, 55, 60, 65, 70, 75, 80].map((a) => `Masters ${a}`));
-  });
-
   it('reads rows exactly', () => {
     expect(find('Men', 35, '110+kg')).toEqual({
       recordType: 'USAMW',

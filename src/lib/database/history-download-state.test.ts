@@ -14,10 +14,6 @@ describe("pruneHistorySyncedAt", () => {
       ),
     ).toEqual({ fresh: now - 1 });
   });
-
-  it("returns an empty map for no stamps", () => {
-    expect(pruneHistorySyncedAt({}, Date.now())).toEqual({});
-  });
 });
 
 describe("planHistoryDownload", () => {

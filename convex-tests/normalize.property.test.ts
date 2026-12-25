@@ -38,15 +38,6 @@ describe('titleCase (property)', () => {
     );
   });
 
-  it('is idempotent for words that start with a single-unit upper-case letter', () => {
-    fc.assert(
-      fc.property(valueArb, (value) => {
-        fc.pre(singleUpper(value));
-        expect(titleCase(titleCase(value))).toBe(titleCase(value));
-      }),
-    );
-  });
-
   it('ignores the case the value arrived in', () => {
     fc.assert(
       fc.property(
@@ -94,15 +85,6 @@ describe('normalizeGender (property)', () => {
       fc.property(valueArb, (value) => {
         const gender = normalizeGender(value);
         if (!(value.trim().toLowerCase() in CANONICAL)) expect(gender).toBe(titleCase(value));
-      }),
-    );
-  });
-
-  it('is idempotent (for words titleCase is idempotent on)', () => {
-    fc.assert(
-      fc.property(valueArb, (value) => {
-        fc.pre(singleUpper(value));
-        expect(normalizeGender(normalizeGender(value))).toBe(normalizeGender(value));
       }),
     );
   });

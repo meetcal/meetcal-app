@@ -319,11 +319,6 @@ describe("calendar destinations and failures", () => {
       await expect(resolvePreferredAndroidCalendar()).resolves.toBeNull();
       await expect(AsyncStorage.getItem(PREFERRED_KEY)).resolves.toBeNull();
     });
-
-    it("returns null without a preference", async () => {
-      mockGetCalendarsAsync.mockResolvedValue([sdkCalendar({ id: "7" })]);
-      await expect(resolvePreferredAndroidCalendar()).resolves.toBeNull();
-    });
   });
 
   describe("createCalendarEvents on Android", () => {

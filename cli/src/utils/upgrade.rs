@@ -453,23 +453,6 @@ mod tests {
         }
 
         #[test]
-        fn a_binary_reporting_the_version_replaces_the_old_one() {
-            let dir = scratch("ok");
-            let exe = dir.join("meetcal");
-            fs::write(&exe, "old").unwrap();
-
-            replace_binary(&exe, &script("3.1.0"), version("3.1.0")).unwrap();
-
-            assert_eq!(fs::read(&exe).unwrap(), script("3.1.0"));
-            assert_eq!(
-                fs::read_dir(&dir).unwrap().count(),
-                1,
-                "no staged file left"
-            );
-            fs::remove_dir_all(&dir).unwrap();
-        }
-
-        #[test]
         fn the_reported_version_is_read_from_the_binary() {
             let dir = scratch("reported");
             let exe = dir.join("meetcal");

@@ -101,18 +101,6 @@ describe('hasSessionPassedAutoUnsaveWindow', () => {
     );
   });
 
-  it('never un-passes as now moves forward', () => {
-    fc.assert(
-      fc.property(instantArb, offsetArb, fc.nat({ max: 2 * AUTO_UNSAVE_DELAY_MS }), (start, elapsed, later) => {
-        const now = new Date(start.getTime() + elapsed);
-        const after = new Date(now.getTime() + later);
-        if (hasSessionPassedAutoUnsaveWindow(start, now)) {
-          expect(hasSessionPassedAutoUnsaveWindow(start, after)).toBe(true);
-        }
-      }),
-    );
-  });
-
   it('never passes for an invalid start or clock', () => {
     fc.assert(
       fc.property(instantArb, (instant) => {

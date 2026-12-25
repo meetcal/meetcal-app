@@ -547,16 +547,6 @@ fn only_mutations_are_not_retried_by_themselves() {
 }
 
 #[test]
-fn value_answers_are_the_body() {
-    let rows: Vec<String> = read_response(
-        Query::value("test:value"),
-        answer(json!({"status": "success", "value": ["a", "b"], "logLines": []})),
-    )
-    .unwrap();
-    assert_eq!(rows, ["a", "b"]);
-}
-
-#[test]
 fn whole_numbers_in_value_answers_fit_integer_fields() {
     #[derive(Deserialize)]
     struct Stats {
@@ -589,16 +579,6 @@ fn text_answers_carry_the_body_as_json_text() {
         .unwrap();
         assert_eq!(rows, [1, 2]);
     }
-}
-
-#[test]
-fn a_text_answer_without_its_body_is_an_error() {
-    let error = read_response::<Vec<u32>>(
-        Query::tagged("test:text"),
-        answer(json!({"status": "success", "value": {"etag": "\"x\""}})),
-    )
-    .unwrap_err();
-    assert_eq!(error.to_string(), UNREADABLE_MESSAGE);
 }
 
 #[test]

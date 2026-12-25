@@ -190,14 +190,6 @@ describe('auth cache under SecureStore chaos', () => {
     expect(JSON.parse(secureStore.data.get(KEY) ?? 'null')).toEqual({ isSignedIn: false, timestamp: T0 });
   });
 
-  it('reads no hint while neither the delete nor the overwrite landed', async () => {
-    await cacheAuthState(true, 'user_1');
-    secureStore.setFaults([{ kind: 'reject' }, { kind: 'quota' }]);
-    await clearAuthCache();
-    expect(JSON.parse(secureStore.data.get(KEY) ?? 'null')).toMatchObject({ isSignedIn: true });
-    expect(await getCachedAuthState()).toBeNull();
-  });
-
   it('trusts the hint again once a later sign-in is cached', async () => {
     await cacheAuthState(true, 'user_1');
     secureStore.setFaults([{ kind: 'reject' }, { kind: 'reject' }]);

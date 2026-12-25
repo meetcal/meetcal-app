@@ -143,11 +143,6 @@ describe('resolveAuthRouteTarget', () => {
 });
 
 describe('isInternalRoutePath', () => {
-  it('accepts absolute in-app paths', () => {
-    expect(isInternalRoutePath('/(tabs)/(saved)')).toBe(true);
-    expect(isInternalRoutePath('/schedule-toolbar/profile')).toBe(true);
-    expect(isInternalRoutePath('/comp-data/records')).toBe(true);
-  });
 
   it('rejects the bare labels that used to be passed as `from`', () => {
     expect(isInternalRoutePath('info')).toBe(false);

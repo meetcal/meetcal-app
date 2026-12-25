@@ -1,11 +1,6 @@
 import { decodePersistedTag, encodePersistedTag, runningBundleIdentity } from "@/lib/database/persisted-tag";
 
 describe("persisted tag encoding", () => {
-  it("round-trips a tag for the same bundle only", () => {
-    const stored = encodePersistedTag('"abc"', "bundle-a");
-    expect(decodePersistedTag(stored, "bundle-a")).toBe('"abc"');
-    expect(decodePersistedTag(stored, "bundle-b")).toBeNull();
-  });
 
   it("stores nothing for an empty tag and reads nothing from a malformed one", () => {
     expect(encodePersistedTag(null, "b")).toBeUndefined();

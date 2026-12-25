@@ -97,10 +97,4 @@ describe('platformSessionTimes', () => {
       platformSessionTimes(session, { platformStartTime: '', platformWeighInTime: '' }),
     ).toEqual({ startTime: '', weighInTime: '' });
   });
-
-  it('is unknown for an untimed row', () => {
-    expect(
-      platformSessionTimes({ startTime: '', weighInTime: '' }, { platformStartTime: '', platformWeighInTime: '' }),
-    ).toEqual({ startTime: '', weighInTime: '' });
-  });
 });

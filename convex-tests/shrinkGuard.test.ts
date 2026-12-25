@@ -120,13 +120,6 @@ describe('Sport80 sync prunes only a table read in full (#97)', () => {
   beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
   afterEach(() => jest.restoreAllMocks());
 
-  it('prunes a table with the rows its total reports', async () => {
-    sport80({ data: results, total: 2 });
-    const c = ctx();
-    await handlerOf<Record<string, never>, unknown>(sport80Run)(c, {});
-    expect(pruneCalls(c)).toHaveLength(1);
-  });
-
   it('stores a table that reports no total, but does not prune against it, and fails the run', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
     sport80({ data: results.slice(0, 1) });

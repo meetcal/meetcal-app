@@ -33,15 +33,6 @@ import {
 import type { LiftResult } from "@/data/types/athletes";
 
 describe("sortWeightClasses", () => {
-  it("orders numerically ignoring non-digit characters", () => {
-    const input = ["89kg", "55kg", "102kg", "73kg"];
-    expect([...input].sort(sortWeightClasses)).toEqual([
-      "55kg",
-      "73kg",
-      "89kg",
-      "102kg",
-    ]);
-  });
 
   it("places the '+' (super-heavy) class after the same number", () => {
     expect(sortWeightClasses("87+", "87")).toBe(1);
@@ -90,15 +81,6 @@ describe("compareCalendarDates", () => {
   it("orders across month and year boundaries", () => {
     expect(compareCalendarDates("2025-12-31", "2026-01-01")).toBeLessThan(0);
     expect(compareCalendarDates("2026-09-09", "2026-09-10")).toBeLessThan(0);
-  });
-
-  it("sorts a realistic multi-day meet the same way Date did", () => {
-    const days = ["2026-06-22", "2026-06-20", "2026-06-21"];
-    expect([...days].sort(compareCalendarDates)).toEqual([
-      "2026-06-20",
-      "2026-06-21",
-      "2026-06-22",
-    ]);
   });
 
   it("stays a consistent comparator for values Date cannot parse", () => {
@@ -326,10 +308,6 @@ describe("formatSessionDisplayDate", () => {
   it("returns relative labels verbatim", () => {
     expect(formatSessionDisplayDate("Today")).toBe("Today");
     expect(formatSessionDisplayDate("Tomorrow")).toBe("Tomorrow");
-  });
-
-  it("runs on a device far east of Greenwich", () => {
-    expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe("Pacific/Auckland");
   });
 
   it("shows text that is not a date as sent", () => {

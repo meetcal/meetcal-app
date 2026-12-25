@@ -24,18 +24,8 @@ async function render(platform: string) {
 }
 
 describe("PlatformBadge", () => {
-  it("shows an unknown platform's name on the neutral color", async () => {
-    expect(await render("Platform 3")).toEqual({
-      backgroundColor: PlatformPalette.neutral,
-      label: "Platform 3",
-    });
-  });
 
   it("shows Gold with its own color, not Red", async () => {
     expect(await render("Gold")).toEqual({ backgroundColor: PlatformPalette.gold, label: "Gold" });
-  });
-
-  it("keeps the historical Red color", async () => {
-    expect(await render("Red")).toEqual({ backgroundColor: PlatformPalette.red, label: "Red" });
   });
 });

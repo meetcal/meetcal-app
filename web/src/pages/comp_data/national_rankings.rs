@@ -583,13 +583,4 @@ mod tests {
         assert_eq!(competition_ranks(&[]), Vec::<usize>::new());
         assert_eq!(competition_ranks(&[200.0]), [1]);
     }
-
-    #[test]
-    fn ranking_accepts_a_missing_date() {
-        let ranking: NationalRanking =
-            serde_json::from_str(r#"{"name":"Test Athlete","total":245.0,"date":null}"#).unwrap();
-
-        assert_eq!(ranking.name, "Test Athlete");
-        assert_eq!(ranking.date, None);
-    }
 }

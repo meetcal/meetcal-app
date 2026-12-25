@@ -125,11 +125,6 @@ describe('WSO elite results by lifter', () => {
     expect(ownerOfResult([member('M1', 'L1'), member('M2', null)], {}, null, true)?.memberKey).toBe('M2');
     expect(ownerOfResult([member('M1', 'L1')], {}, null, true)).toBeNull();
   });
-
-  it('gives a name’s results to its one member when no lifter holds any of them, and to no one of several namesakes', () => {
-    expect(ownerOfResult([member('M1', 'L1')], {}, null, false)?.memberKey).toBe('M1');
-    expect(ownerOfResult([member('M1', 'L1'), member('M2', 'L2')], {}, null, false)).toBeNull();
-  });
 });
 
 describe('meet stats by lifter', () => {

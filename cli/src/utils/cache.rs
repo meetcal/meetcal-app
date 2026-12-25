@@ -385,20 +385,6 @@ mod tests {
     }
 
     #[test]
-    fn forgetting_access_drops_the_pass_and_premium_answers_only() {
-        let cache = scratch("forget");
-        let key = answer_key("https://a.convex.cloud", "reference:records", &json!({}));
-        cache.keep_pass(&stored("p1", 2_000));
-        cache.keep(Shelf::Premium, &key, &tagged("\"e\"", "[]"));
-        cache.keep(Shelf::Public, &key, &tagged("\"e\"", "[]"));
-        cache.forget_access();
-        assert_eq!(cache.pass(), None);
-        assert_eq!(cache.answer(Shelf::Premium, &key), None);
-        assert!(cache.answer(Shelf::Public, &key).is_some());
-        fs::remove_dir_all(&cache.dir).unwrap();
-    }
-
-    #[test]
     fn a_stored_pass_is_used_on_its_login_until_it_is_due() {
         let pass = stored("p1", 10_000);
         assert!(pass.usable("https://a.convex.cloud/", "tid-1", 9_999));

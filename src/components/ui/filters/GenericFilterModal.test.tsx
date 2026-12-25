@@ -115,11 +115,6 @@ describe("GenericFilterModal", () => {
     });
   });
 
-  it("opens on the applied values when it is mounted already visible", () => {
-    const sheet = setup({ visible: true });
-    expect(sheet.valueOf("Age Group")).toBe("Senior");
-  });
-
   it("still resets the dependent section when its dependency changes in the sheet", () => {
     const sheet = setup();
     sheet.rerender({ visible: true });

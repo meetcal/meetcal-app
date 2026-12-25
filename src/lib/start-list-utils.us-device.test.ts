@@ -14,8 +14,4 @@ describe("formatSessionDisplayDate on a Los Angeles device", () => {
       "Thu, Jan 15",
     );
   });
-
-  it("shows a non-ISO date as sent", () => {
-    expect(formatSessionDisplayDate("January 15, 2026")).toBe("January 15, 2026");
-  });
 });

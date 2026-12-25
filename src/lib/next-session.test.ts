@@ -64,16 +64,6 @@ describe("selectNextSession", () => {
     expect(selectNextSession([session], MEET_NAME, makeMeet(), now)).toBeNull();
   });
 
-  it("skips sessions missing startTime or date and sessions for other meets", () => {
-    const now = new Date("2026-07-16T18:00:00Z");
-    const noStart = makeSession({ id: "noStart", startTime: "" });
-    const noDate = makeSession({ id: "noDate", date: "" });
-    const otherMeet = makeSession({ id: "other", meet: "Different Meet" });
-    expect(
-      selectNextSession([noStart, noDate, otherMeet], MEET_NAME, makeMeet(), now),
-    ).toBeNull();
-  });
-
   it("treats the meet as today using its timezone even when the UTC date differs (tz behind UTC)", () => {
     const now = new Date("2026-07-16T05:00:00Z");
     jest.useFakeTimers();

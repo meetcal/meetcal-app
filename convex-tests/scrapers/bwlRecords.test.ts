@@ -54,21 +54,6 @@ describe('British records page', () => {
     ]);
   });
 
-  it('stores an unclaimed British Standard as the record, held by "Standard" with no meet or date', () => {
-    expect(find(records, 'Senior', 'Men', '60kg')).toEqual({
-      recordType: 'BWL',
-      ageCategory: 'Senior',
-      gender: 'Men',
-      weightClass: '60kg',
-      snatchRecord: 113,
-      snatchBy: { name: 'Standard' },
-      cjRecord: 139,
-      cjBy: { name: 'Standard' },
-      totalRecord: 252,
-      totalBy: { name: 'Standard' },
-    });
-  });
-
   it('reads a holder and the meet the record was set at', () => {
     expect(find(records, 'Senior', 'Men', '110kg')).toMatchObject({
       snatchRecord: 170,

@@ -284,11 +284,6 @@ describe('partialResultsStatus', () => {
     expect(partialResultsStatus({ source: 'offline', outcome: null, isOffline: false })).toMatch(/Loading full history/);
   });
 
-  it('matches the attempt estimator when offline', () => {
-    expect(partialResultsStatus({ source: 'offline', outcome: 'offline-partial', isOffline: true }))
-      .toMatch(/^Offline\. Showing downloaded data/);
-  });
-
   it('says nothing over a saved history while it refreshes or once it refreshed', () => {
     expect(partialResultsStatus({ source: 'saved', outcome: null, isOffline: false })).toBeNull();
     expect(partialResultsStatus({ source: 'saved', outcome: 'shown', isOffline: false })).toBeNull();

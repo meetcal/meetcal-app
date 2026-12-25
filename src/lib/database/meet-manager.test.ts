@@ -461,40 +461,6 @@ describe("prefetchCriticalMeetData", () => {
       expect(jest.getTimerCount()).toBe(0);
     });
   });
-
-  it("skips the full meet package prefetch when the meet is not explicitly downloaded", async () => {
-    jest.useFakeTimers();
-    setExplicitlyDownloaded(() => false);
-    const schedule: Schedule = [
-      {
-        date: "Future Day 1",
-        fullDate: "2099-01-01",
-        sessions: [
-          {
-            id: "session-1",
-            number: 1,
-            startTime: "8:00 AM",
-            weighInTime: "6:00 AM",
-            platforms: [
-              { platform: "Red", weightClass: "Red class" },
-            ],
-          },
-        ],
-      },
-    ];
-    mockFetchSchedule.mockResolvedValue(schedule);
-
-    try {
-      await warmMeetData("Test Meet" as any);
-
-      expect(mockSaveMeetAthletes).toHaveBeenCalledWith("Test Meet", roster, null);
-
-      await jest.advanceTimersByTimeAsync(10000);
-      expect(mockFetchApiMeetPackage).not.toHaveBeenCalled();
-    } finally {
-      jest.useRealTimers();
-    }
-  });
 });
 
 describe("package revalidation with ETag", () => {

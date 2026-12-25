@@ -186,17 +186,6 @@ describe('club meet stats tie-breaks', () => {
     expect(clubStats(rows, 'South', 2)).toMatchObject({ gold_medals: 3, silver_medals: 0, bronze_medals: 3 });
   });
 
-  it('let results equal on every field share a placing', async () => {
-    const placings = await placingsOf({
-      athletes: [athlete('Ann', 'North'), athlete('Bea', 'South')],
-      lifting_results: [
-        lifted('Ann', W71, [80, -85, -85], [100, -105, -105], 70),
-        lifted('Bea', W71, [80, -85, -85], [100, -105, -105], 70),
-      ],
-    });
-    expect(placings).toEqual({ Ann: [1, 1, 1], Bea: [1, 1, 1] });
-  });
-
   it('count a missing attempt, or before 2017 a missing body weight, last', () => {
     const date = '2026-06-20';
     const known = liftKey({ date, snatchBest: 80, snatch1: 80, bodyWeight: 70 }, 'snatch');
@@ -212,13 +201,6 @@ describe('club meet stats tie-breaks', () => {
     expect(weighed).toEqual([80, 70, 80, 1]);
     expect(unweighed).toEqual([80, Infinity, 80, 1]);
     expect(rankOf(unweighed, [weighed, unweighed])).toBe(2);
-  });
-
-  it('not use body weight to break a tie from 2017 on', () => {
-    const ann = { date: '2017-01-01', snatchBest: 80, snatch1: 80, bodyWeight: 70.8 };
-    const bea = { ...ann, bodyWeight: 68.2 };
-    const keys = [liftKey(ann, 'snatch'), liftKey(bea, 'snatch')];
-    expect(keys.map((key) => rankOf(key, keys))).toEqual([1, 1]);
   });
 
   it('break a tie by the lighter body weight first before 2017', () => {

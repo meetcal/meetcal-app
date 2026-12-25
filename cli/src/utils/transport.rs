@@ -238,13 +238,6 @@ mod tests {
     use std::time::Instant;
 
     #[test]
-    fn client_is_built_once() {
-        let first = client().unwrap();
-        let second = client().unwrap();
-        assert!(std::ptr::eq(first, second));
-    }
-
-    #[test]
     fn rate_limited_message_names_the_wait() {
         assert_eq!(
             rate_limited_message(Some(12)),

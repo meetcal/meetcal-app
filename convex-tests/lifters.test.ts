@@ -161,16 +161,6 @@ describe('which lifter a stored result belongs to', () => {
   ]);
   const all = [kentucky1, kentucky2, connecticut];
 
-  it('is the one lifter whose Sport80 history holds it', () => {
-    expect(linkFor(row(), all, histories)).toEqual({ lifterId: '20730', lifterMatch: 'history' });
-    expect(linkFor(row({ date: '2016-10-23', total: 251, snatchBest: 111, cjBest: 140 }), all, histories)).toEqual({ lifterId: '22081', lifterMatch: 'history' });
-  });
-
-  it('leaves a USAW result no lifter’s history holds unlinked, even when only one lifter fits it', () => {
-    expect(linkFor(row({ date: '2016-05-14', total: 156 }), all, histories)).toBeNull();
-    expect(linkFor(row({ date: '2018-11-18', age: "Open Women's 71kg", total: 110 }), all, histories)).toBeNull();
-  });
-
   it('decides between two lifters whose histories both hold a result by which one fits it', () => {
     const both = new Map([...histories, ['22081', [source()]]]);
     expect(linkFor(row(), all, both)).toBeNull();

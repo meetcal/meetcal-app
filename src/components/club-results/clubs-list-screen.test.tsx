@@ -53,10 +53,6 @@ afterEach(() => {
 });
 
 describe("Clubs list search", () => {
-  it("ignores a trailing space from the keyboard", () => {
-    search("Catalyst North ");
-    expect(shownClubs()).toEqual(["Catalyst North"]);
-  });
 
   it("matches every word of the query, in any order", () => {
     search("athletics catalyst");

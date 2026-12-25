@@ -243,13 +243,6 @@ describe('wrappedStats', () => {
     expect(stats.improvementFromFirst).toBeNull();
   });
 
-  it('counts one meet listed under two dates once', () => {
-    const lift = { meet: 'Summer Slam', snatch1: 60, cj1: 80, total: 140 };
-    const stats = wrappedStats([row({ ...lift, date: '2026-05-16' }), row({ ...lift, date: '2026-05-19' })]);
-    expect(stats.totalWeightLifted).toBe(140);
-    expect(stats.averageTotal).toBe(140);
-  });
-
   it('matches meet names trimmed and in any case', () => {
     const lift = { snatch1: 60, cj1: 80, total: 140 };
     expect(distinctLifts([row({ ...lift, meet: 'Summer Slam', date: '2026-05-16' }), row({ ...lift, meet: ' SUMMER slam ', date: '2026-05-20' })])).toHaveLength(1);

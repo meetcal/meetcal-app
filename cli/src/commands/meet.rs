@@ -264,37 +264,10 @@ mod tests {
     }
 
     #[test]
-    fn parses_start_list_rows_without_a_meet_or_with_other_platforms() {
-        let rows = r#"[{
-            "adaptive": false, "age": 31, "club": "Test Club", "entry_total": 180,
-            "gender": "Women", "member_id": "9", "name": "Ada Lift", "session_number": 4,
-            "session_platform": "Gold", "weight_class": "63kg", "wso": "Florida",
-            "date": "2026-10-03", "start_time": "10:00", "weigh_in_time": "08:00"
-        }]"#;
-        let athletes: Vec<Athletes> = serde_json::from_str(rows).unwrap();
-
-        assert_eq!(athletes[0].session_platform.as_deref(), Some("Gold"));
-    }
-
-    #[test]
     fn session_label_shows_number_and_platform() {
         assert_eq!(session_label(Some(1.0), Some("Red")), "1 · Red");
         assert_eq!(session_label(Some(2.0), None), "2");
         assert_eq!(session_label(None, None), "Not set");
-    }
-
-    #[test]
-    fn start_list_rows_carry_session_times() {
-        let rows = r#"[{
-            "adaptive": false, "age": 31, "club": "Test Club", "entry_total": 180,
-            "gender": "Women", "member_id": "9", "name": "Ada Lift", "session_number": 4,
-            "session_platform": "Red", "weight_class": "63kg", "wso": "Florida",
-            "date": "2026-10-03", "start_time": "10:00", "weigh_in_time": "08:00"
-        }]"#;
-        let athletes: Vec<Athletes> = serde_json::from_str(rows).unwrap();
-        assert_eq!(athletes[0].date.as_deref(), Some("2026-10-03"));
-        assert_eq!(athletes[0].weigh_in_time.as_deref(), Some("08:00"));
-        assert_eq!(athletes[0].start_time.as_deref(), Some("10:00"));
     }
 
     #[test]

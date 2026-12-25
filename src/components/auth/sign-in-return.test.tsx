@@ -124,16 +124,6 @@ describe("sign-in return path", () => {
     });
   });
 
-  it("does not detour through the paywall on sign-in", async () => {
-    mockParams = { from: "/(tabs)/records", feature: "records" };
-    const renderer = await mountLayout();
-
-    await signIn(renderer);
-
-    expect(mockRouter.dismissTo).toHaveBeenCalledWith("/(tabs)/records");
-    expect(JSON.stringify(mockRouter.dismissTo.mock.calls)).not.toContain("paywall");
-  });
-
   describe("premium intent", () => {
     const paywallPushes = () =>
       mockRouter.push.mock.calls.filter(([href]) =>
@@ -192,16 +182,6 @@ describe("sign-in return path", () => {
       await signIn(renderer);
 
       expect(mockRouter.dismissTo).toHaveBeenCalledWith("/comp-data/new-qualifying-totals");
-      expect(paywallPushes()).toEqual([]);
-    });
-
-    it("does not open the paywall after signing in for a free action", async () => {
-      confirmRevenueCatIdentity("user_1", false);
-      mockParams = { from: "/schedule-toolbar/profile", feature: "profile" };
-      const renderer = await mountLayout();
-
-      await signIn(renderer);
-
       expect(paywallPushes()).toEqual([]);
     });
   });

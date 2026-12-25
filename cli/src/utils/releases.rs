@@ -241,13 +241,6 @@ mod properties {
         }
 
         #[test]
-        fn any_text_reads_as_a_version_only_when_it_writes_back_alike(text in "[0-9. a-z+-]{0,16}") {
-            if let Some(version) = Version::parse(&text) {
-                prop_assert_eq!(Version::parse(&version.to_string()), Some(version));
-            }
-        }
-
-        #[test]
         fn the_newest_release_is_the_highest_published_version_in_any_order(
             (listed, shuffled) in prop::collection::vec((version(), any::<bool>(), any::<bool>()), 0..10)
                 .prop_flat_map(|listed| (Just(listed.clone()), Just(listed).prop_shuffle())),

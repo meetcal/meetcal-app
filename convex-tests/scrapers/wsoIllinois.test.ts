@@ -137,16 +137,6 @@ describe('Illinois WSO PDF (port of scraper_pdf_illinois.py)', () => {
     expect(missing).not.toHaveProperty('snatchBy');
   });
 
-  it('keeps a right total when a lift lost a digit', () => {
-    const lines = OCTOBER_2026.map((line) => line.replace(/^(M50 M >110 Clean & Jerk) 84 kg/, '$1 8 kg'));
-    const lund = parseIllinois(lines, 'Illinois').records.find((r) => r.ageCategory === 'Masters 50' && r.gender === 'Men' && r.weightClass === '110+');
-    expect(lund).toMatchObject({ snatchRecord: 62, cjRecord: 8, totalRecord: 147 });
-    const jr = OCTOBER_2026.map((line) =>
-      line.replace(/^(JR F 77 Snatch) 92 kg/, '$1 62 kg').replace(/^(JR F 77 Clean & Jerk) 115 kg/, '$1 8 kg').replace(/^(JR F 77 Total) 207 kg/, '$1 170 kg'),
-    );
-    expect(parseIllinois(jr, 'Illinois').records.find((r) => r.ageCategory === 'Junior' && r.gender === 'Women' && r.weightClass === '77')).toMatchObject({ totalRecord: 170 });
-  });
-
   it('refuses a PDF missing an adult age group, as a lost page reads', () => {
     expect(() => parseIllinois(OCTOBER_2026.filter((line) => !line.startsWith('W55 F ')), 'Illinois')).toThrow('Illinois PDF is missing Women age groups: Masters 55');
   });

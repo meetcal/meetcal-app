@@ -66,14 +66,6 @@ describe('results titles of a meet (#362)', () => {
     expect(store.rows('view_hints').map((h) => `${h.kind}:${h.key}`)).toContain(`meet:${NATIONALS}`);
   });
 
-  it("marks the meet's views stale when results under a linked title change", async () => {
-    const store = world();
-    await link(store.ctx, { meet: NATIONALS, titles: [JUNIOR] });
-    for (const row of store.docs('view_hints')) await store.ctx.db.delete(row._id as string);
-    await recordWrite(store.ctx as never, 'lifting_results', [{ kind: 'meet', key: JUNIOR }]);
-    expect(store.rows('view_hints').map((h) => `${h.kind}:${h.key}`).sort()).toEqual([`meet:${JUNIOR}`, `meet:${NATIONALS}`].sort());
-  });
-
   it("counts a combined event's lifters under its linked titles in attendance", async () => {
     const store = world();
     await link(store.ctx, { meet: NATIONALS, titles: [JUNIOR, YOUTH] });

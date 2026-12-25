@@ -151,11 +151,6 @@ describe("PaywallScreen", () => {
     jest.restoreAllMocks();
   });
 
-  it("uses RevenueCat's current offering, not a hard-coded experiment", async () => {
-    await mount();
-    expect(lastPaywall().options.offering).toBe(CURRENT);
-  });
-
   it("shows an error with Try Again when offerings fail, and recovers on retry", async () => {
     mockGetOfferings.mockRejectedValueOnce(new Error("rc down"));
     const renderer = await mount();

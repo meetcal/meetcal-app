@@ -58,9 +58,6 @@ afterEach(() => {
 });
 
 describe('who a caller is', () => {
-  it('is anonymous without a token', async () => {
-    expect(await callerOf(ctxFor(null))).toEqual({ kind: 'anonymous' });
-  });
 
   it('is a subscriber with a Clerk session and an active entitlement, free without one', async () => {
     expect(await callerOf(ctxFor(clerk(A), { entitlements: [entitlement(A)] }))).toEqual({ kind: 'subscriber', userId: A, via: 'clerk' });

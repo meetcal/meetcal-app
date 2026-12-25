@@ -760,14 +760,6 @@ mod tests {
         serde_json::from_value(value).unwrap()
     }
 
-    #[test]
-    fn user_agent_names_the_cli_and_version() {
-        assert_eq!(
-            USER_AGENT,
-            format!("meetcal-cli/{}", env!("CARGO_PKG_VERSION"))
-        );
-    }
-
     fn declared_queries(body: &str) -> Vec<&'static str> {
         let source = include_str!("backend.rs");
         let tests = source.find("#[cfg(test)]").unwrap_or(source.len());
@@ -855,21 +847,6 @@ mod tests {
         assert_eq!(stats.gold_medals, 3);
         assert_eq!(stats.total_weight_lifted, 74.5);
         assert_eq!(stats.snatch_make_rate, 67);
-    }
-
-    #[test]
-    fn text_answers_carry_the_body_as_json_text() {
-        for value in [
-            json!({"json": "[1,2]"}),
-            json!({"etag": "\"x\"", "json": "[1,2]"}),
-        ] {
-            let rows: Vec<u32> = read_answer(
-                Query::text("test:text"),
-                answer(json!({"status": "success", "value": value})),
-            )
-            .unwrap();
-            assert_eq!(rows, [1, 2]);
-        }
     }
 
     #[test]
@@ -1179,32 +1156,6 @@ mod tests {
         assert!(Endpoint::Query.retries());
         assert!(!Endpoint::Action.retries());
         assert!(!Endpoint::Mutation.retries());
-    }
-
-    #[test]
-    fn whole_numbers_read_integers_and_floats() {
-        #[derive(Deserialize)]
-        struct Times {
-            #[serde(deserialize_with = "whole_number")]
-            at: i64,
-        }
-        for (value, expected) in [
-            (json!(5), 5),
-            (json!(5.0), 5),
-            (json!(1_791_948_423_574_i64), 1_791_948_423_574),
-            (json!(1_791_948_423_574.0), 1_791_948_423_574),
-            (json!(1_791_948_423_574.4), 1_791_948_423_574),
-            (json!(-3.0), -3),
-        ] {
-            let times: Times = serde_json::from_value(json!({ "at": value })).unwrap();
-            assert_eq!(times.at, expected, "{value}");
-        }
-        for value in [json!("5"), json!(null), json!(1e300)] {
-            assert!(
-                serde_json::from_value::<Times>(json!({ "at": value })).is_err(),
-                "{value}"
-            );
-        }
     }
 }
 

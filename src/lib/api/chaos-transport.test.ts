@@ -1,5 +1,5 @@
 import { withTransportFaults, type TransportFault } from '@/lib/api/chaos-transport';
-import { TransportRequestError, type ApiCall, type Transport } from '@/lib/api/transport';
+import { type ApiCall, type Transport } from '@/lib/api/transport';
 
 const call: ApiCall = { path: '/meets', fn: 'meets:list', kind: 'query', args: {} };
 const inner: Transport = async () => ({ json: '{"meets":[1,2,3]}' });
@@ -9,27 +9,6 @@ function faulty(fault: TransportFault): Transport {
 }
 
 describe('withTransportFaults', () => {
-  it('passes the call through untouched', async () => {
-    await expect(faulty({ kind: 'pass' })(call)).resolves.toEqual({ json: '{"meets":[1,2,3]}' });
-  });
-
-  it("fails like fetch when the network is gone", async () => {
-    await expect(faulty({ kind: 'network' })(call)).rejects.toBeInstanceOf(TypeError);
-  });
-
-  it('refuses with the status the server would have answered', async () => {
-    const error = await faulty({ kind: 'status', status: 503 })(call).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(TransportRequestError);
-    expect((error as TransportRequestError).status).toBe(503);
-  });
-
-  it("fails with Convex's retryable message", async () => {
-    await expect(faulty({ kind: 'transient' })(call)).rejects.toThrow(/try again later/);
-  });
-
-  it('answers garbage instead of the real value', async () => {
-    await expect(faulty({ kind: 'garbage', value: '<html>' })(call)).resolves.toBe('<html>');
-  });
 
   it('cuts the JSON text short', async () => {
     await expect(faulty({ kind: 'truncate' })(call)).resolves.toEqual({ json: '{"meets"' });

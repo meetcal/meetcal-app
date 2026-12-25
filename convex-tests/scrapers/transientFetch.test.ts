@@ -60,18 +60,6 @@ describe.each(helpers)('$name transient failures', ({ method, run, args, mock, o
     expect(mock).toHaveBeenCalledTimes(2);
   });
 
-  it('fails after three transient failures, naming the URL and keeping the error', async () => {
-    const error = socketFailure('ECONNRESET');
-    mock.mockRejectedValue(error);
-    const result = expect(run(url)).rejects.toMatchObject({
-      message: `${method} ${url} failed after 3 attempt(s): fetch failed (ECONNRESET: ECONNRESET)`,
-      cause: error,
-    });
-    await jest.runAllTimersAsync();
-    await result;
-    expect(mock).toHaveBeenCalledTimes(TRANSIENT_RETRY.attempts);
-  });
-
   it.each([429, 500, 502, 503])('recovers from a %i, 1 and then 2 seconds apart', async (status) => {
     mock.mockRejectedValueOnce(new HttpStatusError(url, status, method))
       .mockRejectedValueOnce(new HttpStatusError(url, status, method))

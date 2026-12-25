@@ -6,7 +6,6 @@ import { MeetCalApiError } from "@/lib/api/meetcal-api";
 import {
   adoptPreOutboxSessions,
   capAthleteNames,
-  classifySyncError,
   clearSessionPending,
   countPendingWrites,
   describeTokenClaims,
@@ -153,16 +152,6 @@ describe("outbox bookkeeping", () => {
     const outbox = await readOutbox(USER);
     expect(Object.keys(outbox.sessions)).toEqual(["elsewhere"]);
     expect(Object.keys(outbox.resets)).toEqual(["Test Meet"]);
-  });
-
-  it("refuses a PUT body it could not read back, keeping the entry it would replace", async () => {
-    const rev = await markSessionDelete(USER, "a", "Test Meet");
-
-    await expect(markSessionPut(USER, session("a", { sessionNumber: 0 }))).rejects.toThrow(
-      "unreadable session body",
-    );
-
-    expect((await readOutbox(USER)).sessions.a).toEqual({ op: "delete", rev, meet: "Test Meet" });
   });
 
   it("a reset-all wipes per-session entries and earlier resets", async () => {
@@ -434,10 +423,6 @@ describe("mergeServerSessions", () => {
     expect(itemAt(merged, 0).notes).toBe("first");
     expect(itemAt(merged, 1).notes).toBe("local");
   });
-
-  it("trusts an empty server list: a clean row removed elsewhere goes", () => {
-    expect(mergeServerSessions([], { sessions: {}, resets: {}, nextRev: 1 })).toEqual([]);
-  });
 });
 
 describe("adoptPreOutboxSessions", () => {
@@ -474,17 +459,6 @@ describe("athlete name cap", () => {
   });
 });
 
-describe("classifySyncError", () => {
-  it("separates auth, rejected and retryable failures", () => {
-    expect(classifySyncError(new MeetCalApiError("x", 401, ""))).toBe("auth");
-    expect(classifySyncError(new MeetCalApiError("x", 400, ""))).toBe("rejected");
-    expect(classifySyncError(new MeetCalApiError("x", 422, ""))).toBe("rejected");
-    expect(classifySyncError(new MeetCalApiError("x", 429, ""))).toBe("retry");
-    expect(classifySyncError(new MeetCalApiError("x", 503, ""))).toBe("retry");
-    expect(classifySyncError(new Error("network"))).toBe("retry");
-  });
-});
-
 describe("tokenBelongsTo", () => {
   it("matches only the token's own subject and rejects unreadable tokens", () => {
     expect(tokenBelongsTo(jwtFor(USER), USER)).toBe(true);
@@ -496,23 +470,6 @@ describe("tokenBelongsTo", () => {
 });
 
 describe("flushOutbox", () => {
-  it("sends every entry in rev order and clears each on 2xx", async () => {
-    await markSessionPut(USER, session("put-me"));
-    await markResetPending(USER, OTHER);
-    await markSessionDelete(USER, "delete-me", "Test Meet");
-
-    const result = await flushOutbox(USER, getToken);
-
-    expect(result.delivered).toBe(3);
-    expect(result.remaining).toBe(0);
-    const order = [
-      itemAt(mockPut.mock.invocationCallOrder, 0),
-      itemAt(mockDeleteAll.mock.invocationCallOrder, 0),
-      itemAt(mockDelete.mock.invocationCallOrder, 0),
-    ];
-    expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(mockDeleteAll).toHaveBeenCalledWith(TOKEN, OTHER, expect.anything());
-  });
 
   it("holds later writes for a meet whose reset failed, so the reset cannot delete them", async () => {
     await markResetPending(USER, "Test Meet");

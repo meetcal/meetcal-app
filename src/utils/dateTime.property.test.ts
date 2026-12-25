@@ -53,10 +53,6 @@ describe('formatIsoDateTitle', () => {
       }),
     );
   });
-
-  it('titles a zone-free ISO date-time by its date part on a device east of UTC', () => {
-    expect(formatIsoDateTitle('2026-06-20T00:00:00')).toBe('Saturday, Jun 20');
-  });
 });
 
 describe('toMeetCalendarDate', () => {

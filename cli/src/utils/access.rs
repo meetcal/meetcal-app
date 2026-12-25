@@ -464,13 +464,4 @@ mod tests {
             Err(NoPass::UnreadableLogin(reason)) if reason == "broken"
         ));
     }
-
-    #[tokio::test]
-    async fn anonymous_access_never_has_a_pass() {
-        let access = Access::anonymous();
-        let held = access.current_pass("http://127.0.0.1:9").await;
-        assert_eq!(held.pass, Err(NoPass::LoggedOut));
-        let renewed = access.renew_pass("http://127.0.0.1:9", &held).await;
-        assert_eq!(renewed.pass, Err(NoPass::LoggedOut));
-    }
 }

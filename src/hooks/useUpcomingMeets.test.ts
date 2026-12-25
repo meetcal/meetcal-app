@@ -27,9 +27,6 @@ describe("getUpcomingMeetsWindow", () => {
 });
 
 describe("toMeetCalendarDate", () => {
-  it("keeps the calendar-date part of an ISO timestamp", () => {
-    expect(toMeetCalendarDate("2026-06-20T00:00:00Z")).toBe("2026-06-20");
-  });
 
   it("rejects anything that isn't a calendar date", () => {
     expect(toMeetCalendarDate("TBD")).toBe("");

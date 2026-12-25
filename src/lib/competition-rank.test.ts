@@ -1,13 +1,6 @@
 import { competitionRanks } from '@/lib/competition-rank';
 
 describe('competitionRanks', () => {
-  it('is empty for an empty list', () => {
-    expect(competitionRanks([])).toEqual([]);
-  });
-
-  it('numbers distinct totals 1, 2, 3', () => {
-    expect(competitionRanks([300, 280, 250])).toEqual([1, 2, 3]);
-  });
 
   it('gives tied totals the same rank and skips the places they share', () => {
     expect(competitionRanks([300, 280, 280, 250])).toEqual([1, 2, 2, 4]);

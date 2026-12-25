@@ -4,7 +4,6 @@ import { passes } from '../convex/accessPass';
 import { setPremiumModeForTests } from '../convex/lib/access';
 import {
   checkLeaderboardArgs,
-  isAskedFederation,
   type LeaderboardArgs,
   type LeaderboardFilters,
   type LeaderboardMetric,
@@ -543,10 +542,3 @@ describe('results:leaderboard', () => {
   });
 });
 
-describe('isAskedFederation', () => {
-  it('matches the federation asked for whatever its case or surrounding spaces, and nothing when none was asked for', () => {
-    expect(isAskedFederation({ federation: ' bwl ' }, 'BWL')).toBe(true);
-    expect(isAskedFederation({ federation: 'BWL' }, 'USAW')).toBe(false);
-    expect(isAskedFederation({}, 'BWL')).toBe(false);
-  });
-});

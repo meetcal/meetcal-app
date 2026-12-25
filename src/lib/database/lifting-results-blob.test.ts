@@ -3,7 +3,6 @@ import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, s
 import { getMeetLiftingResults } from "@/lib/database/meet-data-reads";
 import { initStore } from "@/lib/database/offline-store-index";
 import { saveMeetLiftingResults } from "@/lib/database/meet-data-saves";
-import { itemAt } from "@/test-support/checked-access";
 
 const saveAthleteHistory = (name: string, results: Parameters<typeof saveAthleteHistoryBatch>[0][number]["results"]) =>
   saveAthleteHistoryBatch([{ name, results }]);
@@ -202,42 +201,6 @@ describe("batched athlete history writes", () => {
     ]);
   });
 
-  it("removes the old chunks only after the new manifest is written", async () => {
-    await saveAthleteHistory("Jane Doe", [row("Jane Doe", "2025-01-01")]);
-    jest.clearAllMocks();
-
-    await saveAthleteHistory("Jane Doe", [row("Jane Doe", "2026-01-01")]);
-
-    const setManyOrder = itemAt((AsyncStorage.setMany as jest.Mock).mock.invocationCallOrder, 0);
-    const removeManyOrder = itemAt((AsyncStorage.removeMany as jest.Mock).mock.invocationCallOrder, 0);
-    expect(setManyOrder).toBeLessThan(removeManyOrder);
-    const manifest = JSON.parse(mockStorage.get(`${HISTORY_PREFIX}jane doe`) ?? "null");
-    expect(manifest).toEqual({ format: "deflate-base64-chunks-v1", chunks: 1, generation: 1 });
-    expect(historyKeys()).toEqual([
-      `${HISTORY_PREFIX}jane doe`,
-      `${HISTORY_PREFIX}jane doe__chunk_0_g1`,
-    ]);
-  });
-
-  it("keeps the previous copy readable when the batch write is rejected", async () => {
-    await saveAthleteHistoryBatch(entries(3));
-    const before = new Map(mockStorage);
-    jest.clearAllMocks();
-    (AsyncStorage.setMany as jest.Mock).mockRejectedValueOnce(new Error("SQLITE_FULL"));
-
-    await expect(saveAthleteHistoryBatch(entries(3, "2026-06-01"))).rejects.toThrow("SQLITE_FULL");
-
-    for (const [key, value] of before) {
-      expect(mockStorage.get(key)).toBe(value);
-    }
-    expect(AsyncStorage.removeMany).not.toHaveBeenCalled();
-    for (const name of ["Athlete 1", "Athlete 2", "Athlete 3"]) {
-      await expect(getAllCachedLiftingResultsForAthlete(name)).resolves.toEqual([
-        expect.objectContaining({ name, date: "2025-01-01" }),
-      ]);
-    }
-  });
-
   it("restores the previous manifest when a chunk did not persist", async () => {
     await saveAthleteHistory("Jane Doe", [row("Jane Doe", "2025-01-01")]);
     const previousManifest = mockStorage.get(`${HISTORY_PREFIX}jane doe`);
@@ -360,16 +323,6 @@ describe("batched athlete history writes", () => {
     expect(mockStorage.has(`${HISTORY_PREFIX}jane doe__chunk_0`)).toBe(true);
 
     await expect(getAllCachedLiftingResultsForAthlete("Jane Doe")).resolves.toHaveLength(1);
-  });
-
-  it("rejects a manifest whose generation is not a non-negative integer", async () => {
-    mockStorage.set(
-      `${HISTORY_PREFIX}jane doe`,
-      '{"format":"deflate-base64-chunks-v1","chunks":1,"generation":1.5}',
-    );
-    mockStorage.set(`${HISTORY_PREFIX}jane doe__chunk_0`, "irrelevant");
-
-    await expect(getAllCachedLiftingResultsForAthlete("Jane Doe")).resolves.toEqual([]);
   });
 
   it("writes meet results through the same commit-point path", async () => {

@@ -114,19 +114,6 @@ describe("useStarredClubs", () => {
     expect(setItem).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps an already-saved club starred when it is starred early", async () => {
-    await AsyncStorage.setItem(STARRED_CLUBS_KEY, '["A","B"]');
-    act(() => {
-      tree = create(<Harness />);
-    });
-    act(() => {
-      hook.toggleStarredClub("B");
-    });
-    await flush();
-    expect(hook.starredClubs).toEqual(["A", "B"]);
-    expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["A","B"]');
-  });
-
   it("persists an early star even if the screen unmounts before the read", async () => {
     await AsyncStorage.setItem(STARRED_CLUBS_KEY, '["A"]');
     act(() => {

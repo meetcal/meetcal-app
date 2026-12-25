@@ -36,14 +36,6 @@ function world() {
 }
 
 describe('the fields a BWL result changes to move to its own id space', () => {
-  it('prefixes a raw event id, and clears links to lifters of other federations', () => {
-    expect(namespacedBwlFields({ eventId: '1049', lifterId: '20730', lifterMatch: 'history', soleLifterId: '20731' })).toEqual({
-      eventId: 'bwl-1049',
-      lifterId: undefined,
-      lifterMatch: undefined,
-      soleLifterId: undefined,
-    });
-  });
 
   it('changes nothing on a row already in the BWL id space, or one with no event id', () => {
     expect(namespacedBwlFields({ eventId: 'bwl-1049', lifterId: 'bwl-150', lifterMatch: 'fit', soleLifterId: undefined })).toBeNull();

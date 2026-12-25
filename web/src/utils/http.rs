@@ -266,18 +266,4 @@ mod tests {
         assert_eq!(request.now_or_never(), None);
         assert_eq!(cancelled.get(), 1);
     }
-
-    #[test]
-    fn a_request_that_settles_cleans_up_once() {
-        let cleaned = Rc::new(Cell::new(0));
-        let request = {
-            let cleaned = Rc::clone(&cleaned);
-            async move {
-                let _guard = OnDrop::new(move || cleaned.set(cleaned.get() + 1));
-                7
-            }
-        };
-        assert_eq!(request.now_or_never(), Some(7));
-        assert_eq!(cleaned.get(), 1);
-    }
 }

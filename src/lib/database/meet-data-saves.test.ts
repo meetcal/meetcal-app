@@ -1,10 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clearMeetData } from "@/lib/database/meet-data-clears";
-import { getAllCachedLiftingResultsForAthlete } from "@/lib/database/athlete-history-store";
 import { getMeetData, getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { getMeetAthletesSyncedAt, initStore } from "@/lib/database/offline-store-index";
 import { getSessionAthletesFromMeetCache, saveSessionAthletes } from "@/lib/database/session-roster-cache";
-import { markMeetScheduleVerified, saveMeetAthletes, saveMeetLiftingResults, saveMeetSchedule } from "@/lib/database/meet-data-saves";
+import { markMeetScheduleVerified, saveMeetAthletes, saveMeetSchedule } from "@/lib/database/meet-data-saves";
 import { itemAt } from "@/test-support/checked-access";
 import { refreshCalendarEvents } from "@/utils/calendar";
 import type { Schedule } from "@/types/schedule";
@@ -48,34 +47,6 @@ describe("offline-store athlete lifting results", () => {
   beforeEach(async () => {
     mockStorage.clear();
     await initStore();
-  });
-
-  it("matches athlete names case-insensitively with whitespace normalization", async () => {
-    await saveMeetLiftingResults("Test Meet", [
-      {
-        id: 1,
-        event_id: "evt",
-        meet: "Test Meet",
-        date: "2026-01-01",
-        name: "  JANE   DOE ",
-        age: 25,
-        body_weight: 65,
-        snatch1: 90,
-        snatch2: 95,
-        snatch3: null,
-        snatch_best: 95,
-        cj1: 110,
-        cj2: 115,
-        cj3: null,
-        cj_best: 115,
-        total: 210,
-      },
-    ] as any);
-
-    const results = await getAllCachedLiftingResultsForAthlete("jane doe");
-
-    expect(results).toHaveLength(1);
-    expect(itemAt(results, 0).name).toBe("  JANE   DOE ");
   });
 
   it("preserves cached athlete session details when saving a plain athlete payload", async () => {

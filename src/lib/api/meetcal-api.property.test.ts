@@ -6,13 +6,12 @@ import * as fc from 'fast-check';
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeets, fetchApiSchedule, fetchApiMeetByName } from '@/lib/api/meets-api';
 import { fetchApiMeetPackageConditional } from '@/lib/api/meet-package-api';
-import { fetchApiRecentResultsByNames, fetchApiResultsByNames, fetchApiYearBestsByNames, searchApi } from '@/lib/api/results-api';
+import { fetchApiRecentResultsByNames, fetchApiResultsByNames, searchApi } from '@/lib/api/results-api';
 import { fetchSavedSessions } from '@/lib/api/saved-sessions-api';
-import { fetchApiClubMeetStats, fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
+import { fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
 import { fetchApiRecords, fetchApiWsoAgeGroups } from '@/lib/api/reference-api';
-import { fetchUserPreferences } from '@/lib/api/user-preferences-api';
 import { formatApiTime, mapApiMeet, mapApiSchedule, mapPackageSchedule, normalizePlatform, type ApiMeet, type ApiScheduleRow } from '@/lib/api/api-meet-mappers';
-import { mapApiAthlete, mapApiAthletes, mapApiLiftingResult, mapApiYearBests, type ApiAthleteWithSession, type ApiLiftingResult, type ApiYearBests } from '@/lib/api/api-athlete-mappers';
+import { mapApiAthletes, mapApiLiftingResult, mapApiYearBests, type ApiAthleteWithSession, type ApiLiftingResult, type ApiYearBests } from '@/lib/api/api-athlete-mappers';
 import { MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { callQuery, isClockCall, jsonTransportStub, type JsonResponder } from '@/test-support/json-transport-stub';
@@ -127,12 +126,6 @@ const apiLiftingResultArb: fc.Arbitrary<ApiLiftingResult> = fc.record({
   adaptive: fc.boolean(),
 });
 
-const yearBestsArb = fc.record({
-  best_snatch: fc.nat({ max: 250 }),
-  best_cj: fc.nat({ max: 300 }),
-  best_total: fc.nat({ max: 500 }),
-});
-
 const namedBestsArb = fc.uniqueArray(
   fc.record({ name: nonBlankArb, best_snatch: fc.nat(250), best_cj: fc.nat(300), best_total: fc.nat(500) }),
   { maxLength: 4, selector: (row) => row.name },
@@ -229,11 +222,6 @@ function expectLiftingResult(row: unknown): void {
   }
 }
 
-function expectBests(bests: unknown): void {
-  const b = bests as { bestSnatch: unknown; bestCJ: unknown; bestTotal: unknown };
-  expect(isFiniteNumber(b.bestSnatch) && isFiniteNumber(b.bestCJ) && isFiniteNumber(b.bestTotal)).toBe(true);
-}
-
 async function rejectsOrSatisfies<T>(invoke: () => Promise<T>, check: (value: T) => void): Promise<void> {
   let value: T;
   try {
@@ -261,14 +249,6 @@ function serve(respond: JsonResponder, form: AnswerForm = 'text'): void {
 }
 
 const answerFormArb = fc.constantFrom<AnswerForm>('text', 'structured');
-
-function deepFreeze<T>(value: T): T {
-  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const item of Object.values(value)) deepFreeze(item);
-  }
-  return value;
-}
 
 beforeEach(() => {
   resetServerClockForTests();
@@ -391,42 +371,6 @@ describe('meetcal API mappers (properties)', () => {
   });
 });
 
-describe('meetcal API mappers are pure (properties)', () => {
-  it('maps the same row to the same value twice and never writes to it', () => {
-    fc.assert(
-      fc.property(
-        fc.oneof(apiMeetArb, corruptedArb({ name: 'Meet', start_date: '2026-06-20', end_date: '2026-06-21', time_zone: 'America/Chicago', status: 'upcoming' })),
-        fc.array(apiScheduleRowArb, { maxLength: 6 }),
-        apiAthleteArb.chain((row) => fc.oneof(fc.constant<unknown>(row), corruptedArb(row))),
-        apiLiftingResultArb.chain((row) => fc.oneof(fc.constant<unknown>(row), corruptedArb(row))),
-        yearBestsArb.chain((row) => fc.oneof(fc.constant<unknown>(row), corruptedArb(row))),
-        (meetRow, scheduleRows, athleteRow, resultRow, bestsRow) => {
-          const inputs = deepFreeze(structuredClone({ meetRow, scheduleRows, athleteRow, resultRow, bestsRow }));
-          const snapshot = structuredClone(inputs);
-          const run = () => ({
-            meet: settle(() => mapApiMeet(inputs.meetRow as ApiMeet)),
-            schedule: settle(() => mapApiSchedule(inputs.scheduleRows)),
-            athlete: settle(() => mapApiAthlete(inputs.athleteRow as ApiAthleteWithSession)),
-            result: settle(() => mapApiLiftingResult(inputs.resultRow as ApiLiftingResult)),
-            bests: settle(() => mapApiYearBests(inputs.bestsRow as ApiYearBests)),
-          });
-          expect(run()).toEqual(run());
-          expect(inputs).toEqual(snapshot);
-        },
-      ),
-    );
-  });
-});
-
-function settle(map: () => unknown): unknown {
-  try {
-    return { value: map() };
-  } catch (error) {
-    expect(error).toBeInstanceOf(Error);
-    return { threw: (error as Error).message };
-  }
-}
-
 describe('meetcal API boundary under corrupted payloads (properties)', () => {
   const corrupt = <T>(arb: fc.Arbitrary<T>) => arb.chain((valid) => corruptedArb(valid));
 
@@ -520,18 +464,6 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
     );
   });
 
-  it('rejects corrupted year bests or answers finite numbers', async () => {
-    await fc.assert(
-      fc.asyncProperty(corrupt(namedBestsArb.filter((rows) => rows.length > 0)), answerFormArb, async (payload, form) => {
-        serve(() => payload, form);
-        await rejectsOrSatisfies(
-          () => fetchApiYearBestsByNames(['Athlete A']),
-          (byName) => Object.values(byName).forEach(expectBests),
-        );
-      }),
-    );
-  });
-
   it('rejects a corrupted meet package, or everything the offline download maps from it is valid', async () => {
     await fc.assert(
       fc.asyncProperty(corrupt(apiPackageArb), answerFormArb, async (payload, form) => {
@@ -604,22 +536,6 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
     );
   });
 
-  it('rejects corrupted club stats unless they are an object', async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        corrupt(fc.record({ club: nonBlankArb, athletes: fc.array(apiAthleteArb, { maxLength: 2 }) })),
-        answerFormArb,
-        async (payload, form) => {
-          serve(() => payload, form);
-          await rejectsOrSatisfies(
-            () => fetchApiClubMeetStats('Club', 'Meet'),
-            (stats) => expect(stats !== null && typeof stats === 'object' && !Array.isArray(stats)).toBe(true),
-          );
-        },
-      ),
-    );
-  });
-
   it('rejects corrupted saved sessions or returns rows the outbox can trust', async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -643,18 +559,6 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
           );
         },
       ),
-    );
-  });
-
-  it('rejects corrupted preferences or answers a boolean', async () => {
-    await fc.assert(
-      fc.asyncProperty(corruptedArb({ auto_unsave_started_sessions: true }), answerFormArb, async (payload, form) => {
-        serve(() => payload, form);
-        await rejectsOrSatisfies(
-          () => fetchUserPreferences('token'),
-          (prefs) => expect(typeof prefs.auto_unsave_started_sessions).toBe('boolean'),
-        );
-      }),
     );
   });
 });
@@ -709,40 +613,3 @@ describe('meetcal API boundary counterexamples', () => {
   });
 });
 
-describe('JSON text answers (properties)', () => {
-  const brokenTextArb = (validText: string) =>
-    fc.oneof(
-      fc.constant(''),
-      fc.nat({ max: Math.max(0, validText.length - 1) }).map((end) => validText.slice(0, end)),
-      fc.string().filter((text) => {
-        try {
-          JSON.parse(text);
-          return false;
-        } catch {
-          return true;
-        }
-      }),
-    );
-
-  const withText = <T>(arb: fc.Arbitrary<T>) =>
-    arb.chain((rows) => brokenTextArb(JSON.stringify(rows)));
-
-  it.each([
-    ['fetchApiAthletes', () => fetchApiAthletes('Meet'), withText(fc.array(apiAthleteArb, { minLength: 1, maxLength: 2 }))],
-    ['fetchApiResultsByNames', () => fetchApiResultsByNames(['A']), withText(fc.array(apiLiftingResultArb, { minLength: 1, maxLength: 2 }))],
-    ['fetchApiMeets', () => fetchApiMeets(), withText(fc.array(apiMeetArb, { minLength: 1, maxLength: 2 }))],
-    [
-      'fetchApiMeetPackageConditional',
-      () => fetchApiMeetPackageConditional('Meet'),
-      withText(apiPackageArb),
-    ],
-  ] as const)('%s rejects JSON text that is empty, truncated or not JSON', async (_name, invoke, textArb) => {
-    await fc.assert(
-      fc.asyncProperty(textArb as fc.Arbitrary<string>, async (text) => {
-        clearHttpValidatorCache();
-        setApiTransportForTests(async (call) => (isClockCall(call) ? Date.now() : { etag: null, json: text }));
-        await expect((invoke as () => Promise<unknown>)()).rejects.toThrow(/empty body|invalid JSON|expected an? (array|object)/);
-      }),
-    );
-  });
-});

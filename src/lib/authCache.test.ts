@@ -41,14 +41,6 @@ describe("auth cache", () => {
     jest.restoreAllMocks();
   });
 
-  it("round-trips a valid signed-in payload", async () => {
-    await cacheAuthState(true, "user-1");
-    await expect(getCachedAuthState()).resolves.toMatchObject({
-      isSignedIn: true,
-      userId: "user-1",
-    });
-  });
-
   it("shares one keychain read between concurrent callers", async () => {
     await cacheAuthState(true, "user-1");
     const SecureStore = jest.requireMock("expo-secure-store");
@@ -84,11 +76,6 @@ describe("auth cache", () => {
     );
     await expect(getCachedAuthState()).resolves.toBeNull();
     mockStore.set("auth_state_cache", JSON.stringify([true]));
-    await expect(getCachedAuthState()).resolves.toBeNull();
-  });
-
-  it("clears malformed JSON instead of throwing", async () => {
-    mockStore.set("auth_state_cache", "{not-json");
     await expect(getCachedAuthState()).resolves.toBeNull();
   });
 

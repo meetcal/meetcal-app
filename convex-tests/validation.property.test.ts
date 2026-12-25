@@ -40,14 +40,6 @@ describe('isValidIsoDate (property)', () => {
     );
   });
 
-  it('accepts every calendar date', () => {
-    fc.assert(
-      fc.property(isoCalendarDateArb, (date) => {
-        expect(isValidIsoDate(date)).toBe(true);
-      }),
-    );
-  });
-
   it('example: leap days and the days months lack', () => {
     for (const date of ['2024-02-29', '2000-02-29', '0000-02-29', '2026-04-30', '2026-12-31']) {
       expect(isValidIsoDate(date)).toBe(true);

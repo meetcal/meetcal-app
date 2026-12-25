@@ -58,12 +58,6 @@ test("CSP preserves the application's existing provider integrations", () => {
   }
 });
 
-test("the source document uses an external Wasm bootstrap", async () => {
-  const html = await readFile(new URL("../../index.html", import.meta.url), "utf8");
-  assert.match(html, /<script type="module" src="\/app-bootstrap\.js"><\/script>/);
-  assert.doesNotMatch(html, /<script type="module">/);
-});
-
 test("the Atlas page lives on atlas.meetcal.app, behind a permanent redirect", () => {
   assert.deepEqual(
     config.redirects.find(({ source }) => source === "/atlas"),

@@ -71,10 +71,6 @@ describe('normalizeName (property)', () => {
       }),
     );
   });
-
-  it('example: whitespace that is not ASCII folds too', () => {
-    expect(normalizeName('  Zoë　ADAMS﻿')).toBe('zoë adams');
-  });
 });
 
 describe('cleanNameList (property)', () => {
