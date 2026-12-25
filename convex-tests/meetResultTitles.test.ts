@@ -116,6 +116,29 @@ describe('results titles of a meet (#362)', () => {
       ]);
     });
 
+    describe('leaving out entries stored under a name without its sponsor', () => {
+      const SPONSORED = `${NATIONALS}, Powered by Rogue Fitness`;
+      const entered = (more: Record<string, Record<string, unknown>[]> = {}) =>
+        fakeMutationCtx({
+          lifting_results: [result('Ann Senior', SPONSORED, "Open Women's 64kg", 200)],
+          athletes: [athlete('Bo Stray', 'Club A'), athlete('Ann Senior', 'Club A', SPONSORED)],
+          ...more,
+        });
+
+      it('when no meet has that name', async () => {
+        expect(await byYear(entered(), [NATIONALS, SPONSORED])).toMatchObject([{ meet: SPONSORED, lifters: 1, registrations: 1 }]);
+      });
+
+      it('but keeping a meet of that name, one with results, and one with no sponsored twin', async () => {
+        const scheduled = entered({ meets: [{ name: NATIONALS, startDate: '2026-06-18', endDate: '2026-06-28', status: 'upcoming' }] });
+        expect(await byYear(scheduled, [NATIONALS])).toMatchObject([{ meet: NATIONALS, registrations: 1 }]);
+        const lifted = entered({ lifting_results: [result('Bo Stray', NATIONALS, "Open Women's 64kg", 180)] });
+        expect(await byYear(lifted, [NATIONALS])).toMatchObject([{ meet: NATIONALS, lifters: 1, registrations: 1 }]);
+        const alone = entered({ athletes: [athlete('Bo Stray', 'Club A'), athlete('Cy Other', 'Club A', `${NATIONALS} Qualifier`)] });
+        expect(await byYear(alone, [NATIONALS])).toMatchObject([{ meet: NATIONALS, registrations: 1 }]);
+      });
+    });
+
     it('while a client that does not ask reads one row a name, with the fields it always had', async () => {
       const answer = await handlerOf<{ meets: string[] }, { json: string }>(attendance)(spring().ctx, { meets: [EVERY_YEAR] });
       expect(JSON.parse(answer.json)).toEqual([

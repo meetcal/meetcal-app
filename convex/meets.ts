@@ -199,6 +199,12 @@ export const namesPage = query({
   },
 });
 
+const entriesUnderSponsoredName = (ctx: QueryCtx, meet: string, limit: number) =>
+  ctx.db
+    .query('athletes')
+    .withIndex('by_meet', (q) => q.gte('meet', `${meet}, `).lt('meet', `${meet},!`))
+    .take(Math.min(limit, 1));
+
 async function attendanceFacts(ctx: QueryCtx, meet: string, budget: DocumentBudget): Promise<AttendanceFacts | null> {
   const meetRows = await takeWithinBudget(budget, (limit) => meetsNamed(ctx, meet, Math.min(limit, MEET_ROWS_READ_PER_NAME)));
   if (meetRows === null) return null;
@@ -223,12 +229,17 @@ async function attendanceFacts(ctx: QueryCtx, meet: string, budget: DocumentBudg
       .take(limit),
   );
   if (registrations === null) return null;
+  const scheduled = oldestMeetNamed(meet, meetRows);
+  const nothingButEntries = scheduled === null && results.length === 0 && registrations.length > 0;
+  const sponsored = nothingButEntries ? await takeWithinBudget(budget, (limit) => entriesUnderSponsoredName(ctx, meet, limit)) : [];
+  if (sponsored === null) return null;
   return {
     meet,
     titles: titles.slice(1),
     results: results.map((row) => ({ ...apiRowOf(row), date: row.date })),
     registrations: new Set(registrations.map(rosterPersonKey)).size,
-    scheduled: oldestMeetNamed(meet, meetRows),
+    scheduled,
+    lacksItsSponsor: sponsored.length > 0,
   };
 }
 

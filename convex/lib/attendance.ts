@@ -8,6 +8,7 @@ export type AttendanceFacts = {
   results: readonly (CountedRow & { name: string; date: string })[];
   registrations: number;
   scheduled: { startDate: string; endDate: string; status: string } | null;
+  lacksItsSponsor: boolean;
 };
 
 export type Attendance = {
@@ -50,7 +51,8 @@ function enteredYear(scheduled: AttendanceFacts['scheduled'], held: readonly str
 }
 
 export function attendanceByYear(facts: AttendanceFacts): YearAttendance[] {
-  const { meet, results, registrations, scheduled } = facts;
+  const { meet, results, registrations, scheduled, lacksItsSponsor } = facts;
+  if (lacksItsSponsor) return [];
   const years = [...new Set(results.map((row) => yearOf(row.date)))].sort(compareBytes);
   const entered = enteredYear(scheduled, years);
   const held = years.map((year) => ({
