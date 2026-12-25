@@ -313,7 +313,7 @@ struct UpcomingEntryAnswer {
                 .compactMap { $0 }
                 .filter { !$0.isEmpty }
             return SnippetRow(
-                leading: session?.platform ?? "",
+                platform: session?.platform ?? "",
                 title: entry.meet,
                 subtitle: detail.isEmpty ? nil : detail.joined(separator: " • "),
                 trailing: session == nil ? "Not Posted" : session?.spokenStart
@@ -375,7 +375,7 @@ struct GetSessionScheduleIntent: AppIntent {
                 .compactMap { $0 }
                 .filter { !$0.isEmpty }
             return SnippetRow(
-                leading: session.platform,
+                platform: session.platform,
                 title: "Session \(session.sessionNumber)",
                 subtitle: subtitleParts.isEmpty ? nil : subtitleParts.joined(separator: " • "),
                 trailing: session.startTime
@@ -414,7 +414,7 @@ struct ShowSavedSessionsIntent: AppIntent {
             var subtitleParts: [String] = []
             if !session.weightClass.isEmpty { subtitleParts.append(session.weightClass) }
             return SnippetRow(
-                leading: session.platform,
+                platform: session.platform,
                 title: "Session \(session.sessionNumber)",
                 subtitle: subtitleParts.isEmpty ? nil : subtitleParts.joined(separator: " • "),
                 trailing: session.startTime

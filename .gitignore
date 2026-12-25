@@ -60,3 +60,4 @@ push-notification-send.md
 .mutation/
 .harness-eval/
 reports/
+targets/*/Assets.xcassets/
