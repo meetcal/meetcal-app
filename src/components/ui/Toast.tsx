@@ -139,7 +139,7 @@ export function ToastHost() {
   useEffect(() => registerToastHandler(show, takeShown), [show, takeShown]);
 
   useEffect(() => {
-    if (!toast) return;
+    if (!toast || visibleToastRef.current?.id !== toast.id) return;
 
     announcedIdRef.current = toast.id;
     if (!toast.alreadyAnnounced) {
