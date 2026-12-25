@@ -238,6 +238,31 @@ export const day = /^(\d{4}-\d{2}-\d{2})T/;
 export const time = new RegExp('^\\d{2}:\\d{2}$');`,
   },
   {
+    rule: 'meetcal-dates/one-date-parser',
+    file: 'src/lib/corpus/splitDay.ts',
+    violation: "export const parts = (date: string) => date.split('-').map(Number);\n",
+    clean:
+      "export const words = (slug: string) => slug.split('-').map((word) => word.toUpperCase());\nexport const seat = (id: string) => Number(id.split('-')[1]);\n",
+  },
+  {
+    rule: 'meetcal-dates/one-date-parser',
+    file: 'src/lib/corpus/mappedDay.ts',
+    violation: 'export const parts = (date: string) => date.split(/-/).map((part) => Number.parseInt(part, 10));\n',
+    clean: "export const clock = (time: string) => time.split(' ').map(Number);\n",
+  },
+  {
+    rule: 'meetcal-dates/one-date-parser',
+    file: 'src/lib/corpus/destructuredDay.ts',
+    violation: "export function label(date: string) {\n  const [, month, day] = date.split('-');\n  return `${month}/${day}`;\n}\n",
+    clean: "export function label(key: string) {\n  const [club, meet] = key.split('-');\n  return `${club}/${meet}`;\n}\n",
+  },
+  {
+    rule: 'meetcal-tests/no-async-storage-mock',
+    file: 'src/lib/corpus/templateMock.test.ts',
+    violation: 'jest.mock(`@react-native-async-storage/async-storage`, () => ({ getItem: jest.fn() }));\n',
+    clean: 'jest.doMock(`@/lib/api/meets-api`, () => ({ fetchApiMeets: jest.fn() }));\n',
+  },
+  {
     rule: 'meetcal-tests/no-async-storage-mock',
     file: 'src/lib/corpus/storage.test.ts',
     violation: 'jest.mock("@react-native-async-storage/async-storage", () => ({ getItem: jest.fn() }));\n',

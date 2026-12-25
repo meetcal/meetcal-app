@@ -2,6 +2,7 @@ import {
   toMeetCalendarDate,
   utcCalendarDate,
 } from "@/utils/dateTime";
+import { parseMeetCalendarDay } from "@/utils/timezone";
 import {
   formatDistanceToNow,
 } from "date-fns";
@@ -16,7 +17,9 @@ export type DownloadStatusesLoad = "loading" | "loaded" | "failed";
 const DOWNLOADABLE_MEET_WINDOW_DAYS = 21;
 
 function shiftCalendarDate(from: string, days: number): string {
-  const [year = NaN, month = NaN, day = NaN] = from.split("-").map(Number);
+  const calendarDay = parseMeetCalendarDay(from);
+  if (!calendarDay) throw new Error(`Invalid date: ${from}`);
+  const { year, month, day } = calendarDay;
   return utcCalendarDate(new Date(Date.UTC(year, month - 1, day + days)));
 }
 

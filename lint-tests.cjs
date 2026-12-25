@@ -14,6 +14,11 @@ const isJestMockCall = (node) =>
   node.callee.property.type === 'Identifier' &&
   MOCK_CALLS.has(node.callee.property.name);
 
+const writtenString = (node) => {
+  if (node?.type === 'Literal') return node.value;
+  return node?.type === 'TemplateLiteral' && node.expressions.length === 0 ? node.quasis[0].value.cooked : undefined;
+};
+
 const isFunction = (node) => node?.type === 'ArrowFunctionExpression' || node?.type === 'FunctionExpression';
 
 const noAsyncStorageMock = {
@@ -29,7 +34,7 @@ const noAsyncStorageMock = {
   create(context) {
     return {
       CallExpression(node) {
-        if (isJestMockCall(node) && node.arguments[0]?.value === ASYNC_STORAGE) {
+        if (isJestMockCall(node) && writtenString(node.arguments[0]) === ASYNC_STORAGE) {
           context.report({ node, messageId: 'sharedMock' });
         }
       },

@@ -24,6 +24,33 @@ const writtenPattern = (node) => {
   return node && isStringRaw(node) ? templateText(node.quasi, 'raw') : undefined;
 };
 
+const NUMBER_READERS = new Set(['Number', 'parseInt', 'parseFloat']);
+const DAY_PART_NAME = /year|month|day/i;
+
+const isNumberReader = (node) =>
+  (node?.type === 'Identifier' && NUMBER_READERS.has(node.name)) ||
+  (node?.type === 'MemberExpression' && node.object.name === 'Number' && NUMBER_READERS.has(node.property.name));
+
+const readsNumber = (node) => {
+  if (isNumberReader(node)) return true;
+  if (node?.type !== 'ArrowFunctionExpression') return false;
+  const { body } = node;
+  return (body.type === 'CallExpression' && isNumberReader(body.callee)) || (body.type === 'UnaryExpression' && body.operator === '+');
+};
+
+const isMethodCall = (node, name) =>
+  node?.type === 'CallExpression' && node.callee.type === 'MemberExpression' && node.callee.property.name === name;
+
+const splitsOnHyphen = (node) =>
+  isMethodCall(node, 'split') && (writtenPattern(node.arguments[0]) === '-' || node.arguments[0]?.regex?.pattern === '-');
+
+const mapsPiecesToNumbers = (node) =>
+  isMethodCall(node, 'map') && splitsOnHyphen(node.callee.object) && readsNumber(node.arguments[0]);
+
+const namesDayParts = (pattern) =>
+  pattern.type === 'ArrayPattern' &&
+  pattern.elements.some((element) => DAY_PART_NAME.test((element?.type === 'AssignmentPattern' ? element.left : element)?.name));
+
 const oneDateParser = {
   meta: {
     type: 'problem',
@@ -48,7 +75,13 @@ const oneDateParser = {
     return {
       Literal: (node) => checkPattern(node, node.regex?.pattern),
       NewExpression: checkConstructor,
-      CallExpression: checkConstructor,
+      CallExpression: (node) => {
+        checkConstructor(node);
+        if (mapsPiecesToNumbers(node)) context.report({ node, messageId: 'calendarDay' });
+      },
+      VariableDeclarator: (node) => {
+        if (splitsOnHyphen(node.init) && namesDayParts(node.id)) context.report({ node, messageId: 'calendarDay' });
+      },
     };
   },
 };
