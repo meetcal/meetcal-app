@@ -2,7 +2,11 @@
 
 MeetCal Web uses complementary Rust and browser test layers. Run every command
 below from `web/`. CI (`.github/workflows/web.yml` at the repository root) runs
-all of them on every change to `web/` or `convex/`.
+all of them on every change to `web/`. A pull request that changes only what the
+Rust tests read from elsewhere (`convex/`, the wire fixtures) runs the Rust checks
+and the audits, and skips the site build, the config tests and the browser tests: the site is built and
+tested in the browser from `web/` alone, which CI enforces by checking out no other
+folder for those two jobs. Pushes to `master` always run everything.
 
 ## Rust checks
 
@@ -134,8 +138,17 @@ route metadata, mobile navigation, text zoom, landscape layouts, viewport
 overflow, touch-target sizing, semantic HTML, and serious or critical WCAG
 issues.
 
-Failed CI runs upload Playwright screenshots, traces, and the HTML report as a
-workflow artifact.
+CI splits the suite across six runners by project, with each WebKit project in two
+shards (the `browser-tests` matrix in `.github/workflows/web.yml`). Every runner tests the
+one site the `build` job made. A project added to `playwright.config.ts` runs in CI only
+once the matrix names it; `tests/config/browser-matrix.test.mjs` fails until it does.
+
+Each runner uploads its Playwright screenshots, traces, and HTML report as its own
+workflow artifact, `playwright-report-<shard>`.
+Recording a trace slows every test, so only a test's first retry records one: CI retries a
+failure, and a local run does not. A test that fails once and passes on retry leaves the
+first failure's error and screenshot, and a trace of the passing run only. To trace a local
+failure, run that test again with `--trace on`.
 
 Run one project while iterating (`npm run test:e2e:desktop`,
 `npm run test:e2e:mobile`, or `npx playwright test --project=desktop-chromium`).

@@ -40,8 +40,28 @@ jobs:
       - name: Convex callers
         run: bun scripts/check/convex-callers.ts
 
-  quality-and-build:
-    name: Rust quality and production build
+  changes:
+    name: Site changes
+    runs-on: ubuntu-latest
+    outputs:
+      site: ${{ steps.detect.outputs.site }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Detect whether the pull request can change the built site or its browser tests
+        id: detect
+        working-directory: .
+        run: |
+          site=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- web .github/workflows/web.yml; then
+            site=false
+          fi
+          echo "site=$site" | tee -a "$GITHUB_OUTPUT"
+
+  quality:
+    name: Rust quality
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -49,7 +69,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.99.1"
-          targets: wasm32-unknown-unknown
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
@@ -72,6 +91,25 @@ jobs:
           bash -n scripts/generate-bootstrap.sh
           shellcheck scripts/vercel-build.sh scripts/generate-bootstrap.sh
 
+  build:
+    name: Production build
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.site != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: web
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: web
+
       - name: Install Trunk
         run: cargo install trunk --version 0.22.1 --locked
 
@@ -88,9 +126,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  browser-tests:
-    name: Browser and mobile layout tests
-    needs: quality-and-build
+  site-configuration:
+    name: Site configuration and test types
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -115,16 +153,67 @@ jobs:
       - name: Validate deployment and security configuration
         run: npm run test:config
 
-      - name: Install Chromium and WebKit
-        run: npx playwright install --with-deps chromium webkit
+  browser-tests:
+    name: Browser tests (${{ matrix.name }})
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: desktop and small phone Chromium
+            artifact: desktop-chromium
+            browser: chromium
+            select: --project=desktop-chromium --project=small-mobile-chromium
+          - name: phone Chromium
+            artifact: mobile-chromium
+            browser: chromium
+            select: --project=mobile-chromium
+          - name: desktop WebKit 1/2
+            artifact: desktop-webkit-1
+            browser: webkit
+            select: --project=desktop-webkit --shard=1/2
+          - name: desktop WebKit 2/2
+            artifact: desktop-webkit-2
+            browser: webkit
+            select: --project=desktop-webkit --shard=2/2
+          - name: phone WebKit 1/2
+            artifact: mobile-webkit-1
+            browser: webkit
+            select: --project=mobile-webkit --shard=1/2
+          - name: phone WebKit 2/2
+            artifact: mobile-webkit-2
+            browser: webkit
+            select: --project=mobile-webkit --shard=2/2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: web
 
-      - name: Run Chromium, WebKit, and mobile browser tests
-        run: npm run test:e2e
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: meetcal-web-dist
+          path: web/dist
+
+      - name: Install test dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install the browser
+        run: npx playwright install --with-deps --only-shell ${{ matrix.browser }}
+
+      - name: Run browser tests
+        run: npm run test:e2e -- ${{ matrix.select }}
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.artifact }}
           path: |
             web/playwright-report
             web/test-results
