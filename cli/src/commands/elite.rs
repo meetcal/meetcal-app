@@ -195,7 +195,7 @@ pub(crate) fn report(
         })?;
         for (gender, rows) in [("women", &ranking.women), ("men", &ranking.men)] {
             let heading = format!(
-                "{} — {} ({method_label})",
+                "{} — {}: {method_label}",
                 list.label().to_uppercase(),
                 gender.to_uppercase(),
             );
@@ -330,8 +330,8 @@ pub(crate) mod tests {
         assert_eq!(exported["senior_women"][0]["class"], "63kg");
         assert_eq!(exported["senior_women"][1]["class"], "87+kg");
         let shown = report.to_text();
-        assert!(shown.contains("MASTERS — WOMEN (Q-masters)"));
-        assert!(shown.contains("OVERALL — WOMEN (% of A Standard)"));
+        assert!(shown.contains("MASTERS — WOMEN: Q-masters"));
+        assert!(shown.contains("OVERALL — WOMEN: % of A Standard"));
         assert!(shown.contains("| 87+kg "));
         assert!(shown.contains("90.0%"));
     }

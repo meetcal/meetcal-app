@@ -38,7 +38,8 @@
   event has none, instead of only for some events.
 - Asking for a club or WSO nobody has registered with gives one message in every club and WSO report.
 - `elite`'s headings name its scores in full, as meetcal.app does: "% of A Standard", "% of Senior A
-  Standard" for the Masters list, and "Q-points (Masters: Q-masters)" for the Overall list.
+  Standard" for the Masters list, and "Q-points (Masters: Q-masters)" for the Overall list. The score follows a colon instead of standing in
+  brackets.
 
 ### Fixed
 
