@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
+const SCRIPT_TIMEOUT_MS = 20_000;
 const buildScript = fileURLToPath(new URL("../../scripts/vercel-build.sh", import.meta.url));
 
 async function writeCommand(directory, name, body) {
@@ -31,16 +32,19 @@ test("the deploy never runs a Trunk whose archive has another SHA-256", async (t
   await writeCommand(
     bin,
     "curl",
-    `echo "$@" >> "${downloads}"\nwhile [ "$1" != "-o" ]; do shift; done\ncp "${archive}" "$2"`,
+    `echo "$@" >> "${downloads}"\nwhile [ "$#" -gt 0 ] && [ "$1" != "-o" ]; do shift; done\ncp "${archive}" "$2"`,
   );
 
   const result = spawnSync("bash", [buildScript], {
     cwd: scratch,
     encoding: "utf8",
-    env: { ...process.env, HOME: scratch, TMPDIR: scratch, PATH: `${bin}:${process.env.PATH}` },
+    timeout: SCRIPT_TIMEOUT_MS,
+    env: { ...process.env, LC_ALL: "C", HOME: scratch, TMPDIR: scratch, PATH: `${bin}:${process.env.PATH}` },
   });
 
+  assert.equal(result.error, undefined);
   assert.match(await readFile(downloads, "utf8"), /trunk-x86_64-unknown-linux-musl\.tar\.gz/);
+  assert.match(result.stdout, /trunk\.tar\.gz: FAILED/, result.stderr);
   assert.notEqual(result.status, 0);
   assert.equal(await readFile(trunkCalls, "utf8").catch(() => ""), "");
 });
