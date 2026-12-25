@@ -320,7 +320,7 @@ function mayBeMeetOf({ event, meets }: UndatedTitle, meet: Doc<'meets'>, dated: 
   if (!isInYearOf(event, meet.startDate)) return false;
   if (dated.some(({ name, startDate }) => isSameTitle(name, event.name) && sameEditionDates(startDate, meet.startDate))) return false;
   const isEventsOwn = (own: Doc<'meets'>) => (event.year === undefined ? !isAnotherEvent(own, { name: event.name, startDate: meet.startDate }) : isInYearOf(event, own.startDate));
-  return !meets.some(isEventsOwn);
+  return !meets.some((own) => isMeetOfUndated(own, [event], dated) && isEventsOwn(own));
 }
 
 export const syncUsamwEvents = internalMutation({

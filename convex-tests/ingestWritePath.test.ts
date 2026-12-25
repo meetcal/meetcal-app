@@ -602,10 +602,16 @@ describe('meet writes', () => {
       describe('and whose meet is stored under a title of our own (#921)', () => {
         const ours = stored('HC Masters');
         const onItsDays = on('B Masters', '2027-04-10');
-        const syncOnce = async (meets: Row[], undated: Row[], alsoListed: Row[] = []) => {
+        const syncNightly = async (meets: Row[], undated: Row[], alsoListed: Row[] = []) => {
           const { ctx, rows } = fakeMutationCtx({ meets });
-          const outcome = await sync(ctx, { events: [onItsDays, ...alsoListed], undated });
-          return { outcome, listed: rows('meets').map((m) => [m.name, m.startDate, m.venueCity]) };
+          const page = { events: [onItsDays, ...alsoListed], undated };
+          const outcome = await sync(ctx, page);
+          const listed = () => rows('meets').map((m) => [m.name, m.startDate, m.venueCity]);
+          const afterTheFirstNight = listed();
+          const laterNights = [await sync(ctx, page), await sync(ctx, page)];
+          expect(laterNights).toMatchObject(laterNights.map(() => ({ inserted: [], updated: [], ambiguousEvents: outcome.ambiguousEvents })));
+          expect(listed()).toEqual(afterTheFirstNight);
+          return { outcome, listed: afterTheFirstNight };
         };
 
         it.each([
@@ -613,7 +619,7 @@ describe('meet writes', () => {
           ['its year in its title', { name: '2027 Howard Cohen Masters' }],
           ['no year', { name: 'Howard Cohen Masters' }],
         ])('keeps the meet from an event on the same days, and names both, when it names %s', async (_how, undated) => {
-          const { outcome, listed } = await syncOnce([ours], [undated]);
+          const { outcome, listed } = await syncNightly([ours], [undated]);
           expect(listed).toEqual([['HC Masters', '2027-04-10', 'Reno']]);
           expect(outcome).toMatchObject({ inserted: [], updated: [], ambiguousEvents: [{ event: 'B Masters', meets: ['HC Masters'] }] });
         });
@@ -626,14 +632,14 @@ describe('meet writes', () => {
           ['the misprinted event names another year in its title', [ours], [{ name: '2028 C Masters' }]],
           ['the page lists that event with its dates too', [ours], [{ name: 'B Masters', year: 2027 }]],
         ])('still takes a retitled event on its days when %s', async (_when, meets, undated) => {
-          const { outcome, listed } = await syncOnce(meets, undated);
+          const { outcome, listed } = await syncNightly(meets, undated);
           expect(outcome).toMatchObject({ inserted: [], ambiguousEvents: [] });
           expect(listed[0]).toEqual(['HC Masters', '2027-04-10', 'Tulsa']);
         });
 
         it.each(['2026-04-11', '2026-10-10'])("is not fooled by last year's edition of %s, stored under the page's title", async (startDate) => {
           const lastYear = stored('Howard Cohen Masters', startDate, { status: 'completed' });
-          const { outcome, listed } = await syncOnce([lastYear, ours], [{ name: 'Howard Cohen Masters' }]);
+          const { outcome, listed } = await syncNightly([lastYear, ours], [{ name: 'Howard Cohen Masters' }]);
           expect(listed).toContainEqual(['HC Masters', '2027-04-10', 'Reno']);
           expect(outcome).toMatchObject({ updated: [], ambiguousEvents: [{ event: 'B Masters', meets: ['HC Masters'] }] });
         });
@@ -642,13 +648,13 @@ describe('meet writes', () => {
           ['the next year', '2028-04-08', { name: 'Howard Cohen Masters' }],
           ['later that year', '2027-10-09', { name: 'Howard Cohen Masters', year: 2027 }],
         ])('is not fooled by an edition the page dates %s', async (_when, startDate, undated) => {
-          const { outcome, listed } = await syncOnce([ours], [undated], [on('Howard Cohen Masters', startDate)]);
+          const { outcome, listed } = await syncNightly([ours], [undated], [on('Howard Cohen Masters', startDate)]);
           expect(listed).toContainEqual(['HC Masters', '2027-04-10', 'Reno']);
           expect(outcome).toMatchObject({ updated: [], ambiguousEvents: [{ event: 'B Masters', meets: ['HC Masters'] }] });
         });
 
         it('stores an event on days no meet has', async () => {
-          const { outcome } = await syncOnce([stored('HC Masters', '2027-06-05')], [{ name: 'Howard Cohen Masters' }]);
+          const { outcome } = await syncNightly([stored('HC Masters', '2027-06-05')], [{ name: 'Howard Cohen Masters' }]);
           expect(outcome).toMatchObject({ inserted: ['B Masters'], ambiguousEvents: [] });
         });
       });
