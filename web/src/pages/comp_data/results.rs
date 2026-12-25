@@ -1,6 +1,6 @@
 use crate::routes::{catalog, lifter_url, other_results_url, results_url};
 use crate::shared::{
-    address::{HistoryEntry, chosen, query_param, use_page_address},
+    address::{chosen, draft_of, query_param, use_page_address},
     athlete_autocomplete::AthleteAutocomplete,
     filters::{SortDirection, sort_numeric, sort_orders, sort_text},
     format::{display_body_weight, format_us_date, yes_no},
@@ -176,6 +176,7 @@ async fn search_answer(name: String) -> Result<ResultsAnswer> {
 
 #[component]
 pub fn Results() -> impl IntoView {
+    let page = use_page_address("/results");
     let athlete = query_param("athlete");
     let lifter = query_param("lifter");
     let membership = query_param("membership");
@@ -189,16 +190,7 @@ pub fn Results() -> impl IntoView {
             other: other.get() == "1",
         })
     });
-    let narrowed = Memo::new(move |_| {
-        request.with(|query| query.as_ref().is_some_and(AthleteQuery::names_one_lifter))
-    });
-    let (name, set_name) = signal(athlete.get_untracked());
-    Effect::new(move |previous: Option<()>| {
-        let athlete = athlete.get();
-        if previous.is_some() {
-            set_name.set(athlete);
-        }
-    });
+    let typed = draft_of(move || athlete.get());
     let (sort, set_sort) = signal(ResultSort::DateDesc);
 
     let results = Load::new(
@@ -212,9 +204,17 @@ pub fn Results() -> impl IntoView {
         },
     );
 
+    let search = Callback::new(move |name: String| {
+        let asked = AthleteQuery {
+            name: name.clone(),
+            ..AthleteQuery::default()
+        };
+        page.ask(results, &asked, &[("athlete", &name)]);
+    });
+
     view! {
         <DataPage page=catalog::RESULTS>
-            <ResultsSearchForm name set_name current=athlete narrowed search_again=Callback::new(move |()| results.retry()) />
+            <ResultsSearchForm typed search />
 
             {move || results.with(|state| match state {
                 LoadState::Idle => view! { <DataStatus message="Enter an athlete name to search." /> }.into_any(),
@@ -269,28 +269,16 @@ pub fn Results() -> impl IntoView {
 }
 
 #[component]
-fn ResultsSearchForm(
-    name: ReadSignal<String>,
-    set_name: WriteSignal<String>,
-    current: Memo<String>,
-    narrowed: Memo<bool>,
-    search_again: Callback<()>,
-) -> impl IntoView {
-    let page = use_page_address("/results");
+fn ResultsSearchForm(typed: RwSignal<String>, search: Callback<String>) -> impl IntoView {
     view! {
         <form class="result-search" on:submit=move |event| {
             event.prevent_default();
-            let athlete = name.get();
-            if athlete.trim().is_empty() {
-                return;
-            }
-            if athlete.trim() == current.get_untracked() && !narrowed.get_untracked() {
-                search_again.run(());
-            } else {
-                page.show(&[("athlete", &athlete)], HistoryEntry::Push);
+            let name = typed.with_untracked(|typed| typed.trim().to_owned());
+            if !name.is_empty() {
+                search.run(name);
             }
         }>
-            <AthleteAutocomplete value=name set_value=set_name input_id="results-athlete" />
+            <AthleteAutocomplete value=typed on_change=move |name| typed.set(name) input_id="results-athlete" />
             <button class="data-search-button" type="submit">"Search"</button>
         </form>
     }

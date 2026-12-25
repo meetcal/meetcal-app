@@ -57,19 +57,23 @@ pub(crate) fn SearchFieldLoading(field: SearchField) -> impl IntoView {
 }
 
 #[component]
-pub(crate) fn SelectOptions(values: Vec<String>, selected: Option<String>) -> impl IntoView {
-    values
+pub(crate) fn LabeledOptions(options: Vec<(String, String)>, selected: String) -> impl IntoView {
+    options
         .into_iter()
-        .map(|value| {
-            let is_selected = selected.as_ref().is_some_and(|selected| selected == &value);
-
-            view! {
-                <option value=value.clone() selected=is_selected>
-                    {value.clone()}
-                </option>
-            }
+        .map(|(value, label)| {
+            let is_selected = value == selected;
+            view! { <option value=value selected=is_selected>{label}</option> }
         })
         .collect_view()
+}
+
+#[component]
+pub(crate) fn SelectOptions(values: Vec<String>, selected: String) -> impl IntoView {
+    let options = values
+        .into_iter()
+        .map(|value| (value.clone(), value))
+        .collect();
+    view! { <LabeledOptions options selected /> }
 }
 
 pub(crate) const SELECT_STEP_SETTLE: std::time::Duration = std::time::Duration::from_millis(350);
@@ -89,25 +93,21 @@ pub(crate) fn steps_the_choice(key: &str) -> bool {
 }
 
 #[component]
-pub(crate) fn FilterSelect(
-    label: &'static str,
-    placeholder: &'static str,
-    values: Vec<String>,
+pub(crate) fn ChoiceSelect(
+    #[prop(into)] label: String,
     #[prop(into)] selected: Signal<String>,
-    #[prop(into)] on_select: Callback<String>,
-    #[prop(optional)] wide: bool,
+    #[prop(into)] on_choose: Callback<String>,
+    #[prop(default = "data-filter")] class: &'static str,
+    #[prop(optional)] label_class: Option<&'static str>,
+    #[prop(optional)] required: bool,
+    children: Children,
 ) -> impl IntoView {
-    let class = if wide {
-        "data-filter data-filter-wide"
-    } else {
-        "data-filter"
-    };
     let stepping = StoredValue::new(false);
     let pending = StoredValue::new_local(None::<(TimeoutHandle, String)>);
     let commit_pending = move || {
         if let Some((timer, value)) = pending.try_update_value(Option::take).flatten() {
             timer.clear();
-            on_select.run(value);
+            on_choose.run(value);
         }
     };
     let choose = move |value: String| {
@@ -115,7 +115,7 @@ pub(crate) fn FilterSelect(
             timer.clear();
         }
         if !stepping.get_value() {
-            on_select.run(value);
+            on_choose.run(value);
             return;
         }
         if let Ok(timer) = set_timeout_with_handle(commit_pending, SELECT_STEP_SETTLE) {
@@ -129,20 +129,42 @@ pub(crate) fn FilterSelect(
     });
 
     view! {
-        <label>
+        <label class=label_class>
             {label}
             <select
                 class=class
+                required=required
                 prop:value=move || selected.get()
                 on:keydown=move |event| stepping.set_value(steps_the_choice(&event.key()))
                 on:pointerdown=move |_| stepping.set_value(false)
                 on:blur=move |_| commit_pending()
                 on:change=move |event| choose(event_target_value(&event))
             >
-                <option value="">{placeholder}</option>
-                <SelectOptions values selected=Some(selected.get_untracked()) />
+                {children()}
             </select>
         </label>
+    }
+}
+
+#[component]
+pub(crate) fn FilterSelect(
+    label: &'static str,
+    placeholder: &'static str,
+    values: Vec<String>,
+    #[prop(into)] selected: Signal<String>,
+    #[prop(into)] on_select: Callback<String>,
+    #[prop(optional)] wide: bool,
+) -> impl IntoView {
+    let class = if wide {
+        "data-filter data-filter-wide"
+    } else {
+        "data-filter"
+    };
+    view! {
+        <ChoiceSelect label selected on_choose=on_select class>
+            <option value="">{placeholder}</option>
+            <SelectOptions values selected=selected.get_untracked() />
+        </ChoiceSelect>
     }
 }
 
@@ -151,31 +173,23 @@ pub(crate) fn SortSelect<S: SortOrder>(
     #[prop(into)] sort: Signal<S>,
     #[prop(into)] on_sort: Callback<S>,
 ) -> impl IntoView {
-    let initial = sort.get_untracked();
+    let options = S::ALL
+        .iter()
+        .map(|order| (order.value().to_owned(), order.label().to_owned()))
+        .collect();
     view! {
-        <label class="data-sort">
-            "Sort"
-            <select
-                class="data-filter"
-                prop:value=move || sort.get().value()
-                on:change=move |event| {
-                    if let Some(order) = S::parse(&event_target_value(&event)) {
-                        on_sort.run(order);
-                    }
+        <ChoiceSelect
+            label="Sort"
+            label_class="data-sort"
+            selected=Signal::derive(move || sort.get().value().to_owned())
+            on_choose=move |value: String| {
+                if let Some(order) = S::parse(&value) {
+                    on_sort.run(order);
                 }
-            >
-                {S::ALL
-                    .iter()
-                    .map(|order| {
-                        view! {
-                            <option value=order.value() selected=*order == initial>
-                                {order.label()}
-                            </option>
-                        }
-                    })
-                    .collect_view()}
-            </select>
-        </label>
+            }
+        >
+            <LabeledOptions options selected=sort.get_untracked().value().to_owned() />
+        </ChoiceSelect>
     }
 }
 

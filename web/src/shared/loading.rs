@@ -73,6 +73,11 @@ where
             .with(|answer| read(current_state(answer.as_ref(), key.as_ref())))
     }
 
+    pub(crate) fn asks(&self, request: &K) -> bool {
+        self.key
+            .with_untracked(|current| current.as_ref() == Some(request))
+    }
+
     pub(crate) fn retry(&self) {
         self.attempts.try_update(|count| *count += 1);
     }

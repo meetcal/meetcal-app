@@ -1,9 +1,12 @@
 use crate::routes::catalog;
 use crate::shared::{
-    address::{HistoryEntry, query_param, use_page_address},
+    address::{draft_of, query_param, use_page_address},
     format::{GENDERS, NO_VALUE, format_us_date},
     loading::{Load, LoadState, load_error},
-    ui::{DataPage, DataStatus, SelectOptions, StaticRowsTable, StatusTone, TableSkeleton},
+    ui::{
+        ChoiceSelect, DataPage, DataStatus, SelectOptions, StaticRowsTable, StatusTone,
+        TableSkeleton,
+    },
 };
 use crate::utils::api::{Query, queries, query_with};
 use anyhow::Result;
@@ -218,7 +221,7 @@ fn DivisionOptions(groups: Vec<DivisionGroup>, selected: String) -> impl IntoVie
         .map(|group| {
             view! {
                 <optgroup label=group.label>
-                    <SelectOptions values=group.divisions selected=Some(selected.clone()) />
+                    <SelectOptions values=group.divisions selected=selected.clone() />
                 </optgroup>
             }
         })
@@ -257,18 +260,15 @@ pub fn NationalRankings() -> impl IntoView {
             <NationalRankingsForm
                 shown=request
                 submit=Callback::new(move |query: NationalRankingQuery| {
-                    if request.get_untracked().as_ref() == Some(&query) {
-                        rankings.retry();
-                    } else {
-                        page.show(
-                            &[
-                                ("federation", &query.federation),
-                                ("division", &query.age_category),
-                                ("year", query.year.as_deref().unwrap_or_default()),
-                            ],
-                            HistoryEntry::Push,
-                        );
-                    }
+                    page.ask(
+                        rankings,
+                        &query,
+                        &[
+                            ("federation", &query.federation),
+                            ("division", &query.age_category),
+                            ("year", query.year.as_deref().unwrap_or_default()),
+                        ],
+                    );
                 })
             />
             <p class="data-help">"Division choices match the gender, age group, and weight classes used in the MeetCal app."</p>
@@ -341,6 +341,40 @@ struct FormChoices {
     age_group: String,
     division: String,
     year: String,
+    year_problem: Option<&'static str>,
+}
+
+impl FormChoices {
+    fn choose_gender(&mut self, gender: String) {
+        self.gender = gender;
+        self.choose_first_division();
+    }
+
+    fn choose_age_group(&mut self, age_group: String) {
+        self.age_group = age_group;
+        self.choose_first_division();
+    }
+
+    fn choose_first_division(&mut self) {
+        self.division = division_options(&self.gender, &self.age_group)
+            .into_iter()
+            .next()
+            .unwrap_or_default();
+    }
+
+    fn query(&mut self) -> Option<NationalRankingQuery> {
+        let year = ranking_year(&self.year);
+        self.year_problem = year.as_ref().err().copied();
+        let division = self.division.trim();
+        if division.is_empty() {
+            return None;
+        }
+        Some(NationalRankingQuery {
+            federation: self.federation.clone(),
+            age_category: division.to_owned(),
+            year: year.ok()?,
+        })
+    }
 }
 
 fn form_choices(shown: Option<&NationalRankingQuery>) -> FormChoices {
@@ -351,6 +385,7 @@ fn form_choices(shown: Option<&NationalRankingQuery>) -> FormChoices {
             age_group: DEFAULT_AGE_GROUP.to_owned(),
             division: DEFAULT_DIVISION.to_owned(),
             year: String::new(),
+            year_problem: None,
         };
     };
     let (gender, age_group) =
@@ -361,6 +396,7 @@ fn form_choices(shown: Option<&NationalRankingQuery>) -> FormChoices {
         age_group: age_group.to_owned(),
         division: shown.age_category.clone(),
         year: shown.year.clone().unwrap_or_default(),
+        year_problem: None,
     }
 }
 
@@ -369,47 +405,35 @@ fn NationalRankingsForm(
     shown: Memo<Option<NationalRankingQuery>>,
     submit: Callback<NationalRankingQuery>,
 ) -> impl IntoView {
-    let first = shown.with_untracked(|shown| form_choices(shown.as_ref()));
-    let first_federation = Some(first.federation.clone());
-    let first_gender = Some(first.gender.clone());
-    let first_age_group = Some(first.age_group.clone());
-    let (federation, set_federation) = signal(first.federation);
-    let (gender, set_gender) = signal(first.gender);
-    let (age_group, set_age_group) = signal(first.age_group);
-    let (division, set_division) = signal(first.division);
-    let (year, set_year) = signal(first.year);
-    let (year_problem, set_year_problem) = signal(None::<&'static str>);
-    Effect::new(move |earlier: Option<()>| {
-        let choices = shown.with(|shown| form_choices(shown.as_ref()));
-        if earlier.is_some() {
-            set_federation.set(choices.federation);
-            set_gender.set(choices.gender);
-            set_age_group.set(choices.age_group);
-            set_division.set(choices.division);
-            set_year.set(choices.year);
-            set_year_problem.set(None);
-        }
-    });
+    let form = draft_of(move || shown.with(|shown| form_choices(shown.as_ref())));
+    let field = move |read: fn(&FormChoices) -> String| Memo::new(move |_| form.with(read));
+    let federation = field(|form| form.federation.clone());
+    let gender = field(|form| form.gender.clone());
+    let age_group = field(|form| form.age_group.clone());
+    let division = field(|form| form.division.clone());
+    let year = field(|form| form.year.clone());
+    let year_problem = Memo::new(move |_| form.with(|form| form.year_problem));
 
     view! {
         <form class="data-query-form" on:submit=move |event| {
             event.prevent_default();
-            let age_category = division.get().trim().to_owned();
-            if !age_category.is_empty() {
-                match ranking_year(&year.get()) {
-                    Ok(year) => {
-                        set_year_problem.set(None);
-                        submit.run(NationalRankingQuery { federation: federation.get(), age_category, year });
-                    }
-                    Err(problem) => set_year_problem.set(Some(problem)),
-                }
+            if let Some(query) = form.try_update(FormChoices::query).flatten() {
+                submit.run(query);
             }
         }>
-            <label>"Federation"<select class="data-filter" prop:value=move || federation.get() on:change=move |event| set_federation.set(event_target_value(&event))><SelectOptions values=owned(&FEDERATIONS) selected=first_federation /></select></label>
-            <label>"Gender"<select class="data-filter" prop:value=move || gender.get() on:change=move |event| { let selected = event_target_value(&event); let next = division_options(&selected, &age_group.get()).into_iter().next().unwrap_or_default(); set_gender.set(selected); set_division.set(next); }><SelectOptions values=owned(&GENDERS) selected=first_gender /></select></label>
-            <label>"Age group"<select class="data-filter" prop:value=move || age_group.get() on:change=move |event| { let selected = event_target_value(&event); let next = division_options(&gender.get(), &selected).into_iter().next().unwrap_or_default(); set_age_group.set(selected); set_division.set(next); }><SelectOptions values=owned(AGE_GROUPS) selected=first_age_group /></select></label>
-            <label class="data-query-grow">"Division"<select class="data-filter" required=true prop:value=move || division.get() on:change=move |event| set_division.set(event_target_value(&event))>{move || view! { <DivisionOptions groups=division_groups(&gender.get(), &age_group.get()) selected=division.get() /> }}</select></label>
-            <label>"Year (optional)"<input class="data-filter data-year-input" inputmode="numeric" maxlength="4" placeholder="All time" prop:value=move || year.get() aria-invalid=move || year_problem.get().map(|_| "true") aria-describedby="national-rankings-year-problem" on:input=move |event| { set_year.set(event_target_value(&event)); set_year_problem.set(None); } /></label>
+            <ChoiceSelect label="Federation" selected=federation on_choose=move |federation| form.update(|form| form.federation = federation)>
+                <SelectOptions values=owned(&FEDERATIONS) selected=federation.get_untracked() />
+            </ChoiceSelect>
+            <ChoiceSelect label="Gender" selected=gender on_choose=move |gender| form.update(|form| form.choose_gender(gender))>
+                <SelectOptions values=owned(&GENDERS) selected=gender.get_untracked() />
+            </ChoiceSelect>
+            <ChoiceSelect label="Age group" selected=age_group on_choose=move |age_group| form.update(|form| form.choose_age_group(age_group))>
+                <SelectOptions values=owned(AGE_GROUPS) selected=age_group.get_untracked() />
+            </ChoiceSelect>
+            <ChoiceSelect label="Division" label_class="data-query-grow" required=true selected=division on_choose=move |division| form.update(|form| form.division = division)>
+                {move || view! { <DivisionOptions groups=division_groups(&gender.get(), &age_group.get()) selected=division.get() /> }}
+            </ChoiceSelect>
+            <label>"Year (optional)"<input class="data-filter data-year-input" inputmode="numeric" maxlength="4" placeholder="All time" prop:value=move || year.get() aria-invalid=move || year_problem.get().map(|_| "true") aria-describedby="national-rankings-year-problem" on:input=move |event| form.update(|form| { form.year = event_target_value(&event); form.year_problem = None; }) /></label>
             <button class="data-search-button" type="submit">"View rankings"</button>
         </form>
         <div id="national-rankings-year-problem">

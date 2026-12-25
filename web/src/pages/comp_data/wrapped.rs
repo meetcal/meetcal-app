@@ -1,6 +1,6 @@
 use crate::routes::catalog;
 use crate::shared::{
-    address::{HistoryEntry, query_param, use_page_address},
+    address::{HistoryEntry, draft_of, query_param, use_page_address},
     athlete_autocomplete::AthleteAutocomplete,
     format::NO_VALUE,
     loading::{Load, LoadState, load_error},
@@ -96,6 +96,27 @@ fn wrapped_request(
     })
 }
 
+struct WrappedFields {
+    athlete: String,
+    year: String,
+    year_problem: Option<String>,
+}
+
+impl WrappedFields {
+    fn of(athlete: String, year_in_address: String, current_year: i32) -> Self {
+        let year = if year_in_address.is_empty() {
+            current_year.to_string()
+        } else {
+            year_in_address
+        };
+        Self {
+            athlete,
+            year_problem: wrapped_year(&year).err(),
+            year,
+        }
+    }
+}
+
 #[component]
 pub fn Wrapped() -> impl IntoView {
     let current_year = crate::utils::page::this_year();
@@ -111,26 +132,12 @@ pub fn Wrapped() -> impl IntoView {
             current_year,
         )
     });
-    let year_shown = move || {
-        let year = year_in_address.get();
-        if year.is_empty() {
-            current_year.to_string()
-        } else {
-            year
-        }
-    };
-    let (athlete_name, set_athlete_name) = signal(athlete_in_address.get_untracked());
-    let (year, set_year) = signal(untrack(year_shown));
-    let (year_error, set_year_error) = signal(None::<String>);
-    Effect::new(move |earlier: Option<()>| {
-        let athlete = athlete_in_address.get();
-        let year = year_shown();
-        let year_problem = wrapped_year(&year).err();
-        if earlier.is_some() {
-            set_athlete_name.set(athlete);
-            set_year.set(year);
-        }
-        set_year_error.set(year_problem);
+    let fields = draft_of(move || {
+        WrappedFields::of(
+            athlete_in_address.get(),
+            year_in_address.get(),
+            current_year,
+        )
     });
     let wrapped = Load::new(
         move || request.get(),
@@ -141,31 +148,26 @@ pub fn Wrapped() -> impl IntoView {
         },
     );
     let build = move || {
-        let athlete = athlete_name.get().trim().to_owned();
+        let (athlete, year) = fields.with_untracked(|fields| {
+            (fields.athlete.trim().to_owned(), wrapped_year(&fields.year))
+        });
         if athlete.is_empty() {
             return;
         }
-        let selected_year = match wrapped_year(&year.get()) {
-            Ok(year) => year,
-            Err(message) => {
-                set_year_error.set(Some(message));
-                return;
-            }
+        fields.update(|fields| fields.year_problem = year.clone().err());
+        let Ok(year) = year else {
+            return;
         };
-        set_year_error.set(None);
         let asked = WrappedRequest {
             query: athlete.clone(),
-            year: selected_year,
+            year,
             picked: false,
         };
-        if request.get_untracked().as_ref() == Some(&asked) {
-            wrapped.retry();
-        } else {
-            page.show(
-                &[("athlete", &athlete), ("year", &selected_year.to_string())],
-                HistoryEntry::Push,
-            );
-        }
+        page.ask(
+            wrapped,
+            &asked,
+            &[("athlete", &athlete), ("year", &year.to_string())],
+        );
     };
     let pick = Callback::new(move |(athlete, year): (String, i32)| {
         page.show(
@@ -179,11 +181,16 @@ pub fn Wrapped() -> impl IntoView {
     });
     view! { <DataPage page=catalog::WRAPPED>
         <form class="data-query-form" on:submit=move |event| { event.prevent_default(); build(); }>
-            <AthleteAutocomplete value=athlete_name set_value=set_athlete_name input_id="wrapped-athlete" wrapper_class="data-query-grow" />
-            <label>"Year"<input class="data-filter data-year-input" inputmode="numeric" maxlength="4" prop:value=move || year.get() on:input=move |event| { set_year.set(event_target_value(&event)); set_year_error.set(None); } /></label>
+            <AthleteAutocomplete
+                value=Signal::derive(move || fields.with(|fields| fields.athlete.clone()))
+                on_change=move |athlete| fields.update(|fields| fields.athlete = athlete)
+                input_id="wrapped-athlete"
+                wrapper_class="data-query-grow"
+            />
+            <label>"Year"<input class="data-filter data-year-input" inputmode="numeric" maxlength="4" prop:value=move || fields.with(|fields| fields.year.clone()) on:input=move |event| fields.update(|fields| { fields.year = event_target_value(&event); fields.year_problem = None; }) /></label>
             <button class="data-search-button" type="submit">"Build wrapped"</button>
         </form>
-        {move || year_error.get().map(|message| view! { <DataStatus message tone=StatusTone::Error /> })}
+        {move || fields.with(|fields| fields.year_problem.clone()).map(|message| view! { <DataStatus message tone=StatusTone::Error /> })}
         {move || wrapped.with(|state| match state {
             LoadState::Idle => view! { <DataStatus message="Enter an athlete to build their yearly recap." /> }.into_any(),
             LoadState::Loading => view! { <TableSkeleton columns=3 /> }.into_any(),
@@ -325,6 +332,18 @@ mod tests {
             year: 2026,
             picked: false,
         }
+    }
+
+    #[test]
+    fn the_form_starts_from_the_address_and_says_when_its_year_cannot_be_built() {
+        let blank = WrappedFields::of(String::new(), String::new(), 2027);
+        assert_eq!((blank.year.as_str(), blank.year_problem), ("2027", None));
+        let bad = WrappedFields::of("Ann Lee".to_owned(), "1066".to_owned(), 2027);
+        assert_eq!(
+            (bad.athlete.as_str(), bad.year.as_str()),
+            ("Ann Lee", "1066")
+        );
+        assert!(bad.year_problem.is_some());
     }
 
     #[test]

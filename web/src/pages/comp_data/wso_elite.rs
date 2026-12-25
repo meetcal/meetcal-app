@@ -1,9 +1,12 @@
 use crate::routes::catalog;
 use crate::shared::{
-    address::{HistoryEntry, query_param, use_page_address},
+    address::{draft_of, query_param, use_page_address},
     format::{NO_VALUE, display_weight_class, format_us_date},
     loading::{Load, LoadState, load_error, load_query},
-    ui::{DataMetric, DataPage, DataStatus, DataTable, EmptyTableRow, FilterSelect, TableSkeleton},
+    ui::{
+        ChoiceSelect, DataMetric, DataPage, DataStatus, DataTable, EmptyTableRow, FilterSelect,
+        LabeledOptions, TableSkeleton,
+    },
 };
 use crate::utils::api::{actions, premium_action, queries, sent_or_null};
 use crate::utils::text::{capitalize_first, slug};
@@ -282,14 +285,11 @@ pub fn WsoElite() -> impl IntoView {
                         wsos=wsos.clone()
                         shown=request
                         submit=Callback::new(move |query: EliteQuery| {
-                            if request.get_untracked().as_ref() == Some(&query) {
-                                answer.retry();
-                            } else {
-                                page.show(
-                                    &[("wso", &query.wso), ("from", &query.from), ("to", &query.to)],
-                                    HistoryEntry::Push,
-                                );
-                            }
+                            page.ask(
+                                answer,
+                                &query,
+                                &[("wso", &query.wso), ("from", &query.from), ("to", &query.to)],
+                            );
                         })
                         methods
                     />
@@ -348,14 +348,15 @@ fn elite_request(
     })
 }
 
-fn form_range(shown: Option<&EliteQuery>) -> (String, String, String) {
-    match shown {
-        Some(shown) => (shown.wso.clone(), shown.from.clone(), shown.to.clone()),
-        None => {
-            let (from, to) = this_year();
-            (String::new(), from, to)
+fn elite_fields(shown: Option<&EliteQuery>, default_range: (String, String)) -> EliteQuery {
+    shown.cloned().unwrap_or_else(|| {
+        let (from, to) = default_range;
+        EliteQuery {
+            wso: String::new(),
+            from,
+            to,
         }
-    }
+    })
 }
 
 #[component]
@@ -365,44 +366,27 @@ fn EliteForm(
     submit: Callback<EliteQuery>,
     methods: RwSignal<Methods>,
 ) -> impl IntoView {
-    let (first_wso, first_from, first_to) =
-        shown.with_untracked(|shown| form_range(shown.as_ref()));
-    let (wso, set_wso) = signal(first_wso);
-    let (from, set_from) = signal(first_from);
-    let (to, set_to) = signal(first_to);
-    Effect::new(move |earlier: Option<()>| {
-        let (shown_wso, shown_from, shown_to) = shown.with(|shown| form_range(shown.as_ref()));
-        if earlier.is_some() {
-            set_wso.set(shown_wso);
-            set_from.set(shown_from);
-            set_to.set(shown_to);
-        }
-    });
+    let fields = draft_of(move || shown.with(|shown| elite_fields(shown.as_ref(), this_year())));
 
     let pickers = EliteList::IN_PAGE_ORDER
         .into_iter()
         .map(|list| {
             let options = list
                 .methods_default_first()
-                .map(|method| {
-                    view! { <option value=method.value() selected=method == list.default_method()>{choice_label(list, method)}</option> }
-                })
-                .collect_view();
+                .map(|method| (method.value().to_owned(), choice_label(list, method).to_owned()))
+                .collect();
             view! {
-                <label>
-                    {format!("{} score", list.label())}
-                    <select
-                        class="data-filter"
-                        prop:value=move || methods.with(|methods| methods.get(list).value())
-                        on:change=move |event| {
-                            if let Some(method) = Method::parse(&event_target_value(&event)) {
-                                methods.update(|methods| methods.set(list, method));
-                            }
+                <ChoiceSelect
+                    label=format!("{} score", list.label())
+                    selected=Signal::derive(move || methods.with(|methods| methods.get(list).value().to_owned()))
+                    on_choose=move |value: String| {
+                        if let Some(method) = Method::parse(&value) {
+                            methods.update(|methods| methods.set(list, method));
                         }
-                    >
-                        {options}
-                    </select>
-                </label>
+                    }
+                >
+                    <LabeledOptions options selected=list.default_method().value().to_owned() />
+                </ChoiceSelect>
             }
         })
         .collect_view();
@@ -410,16 +394,16 @@ fn EliteForm(
     view! {
         <form class="data-query-form" on:submit=move |event| {
             event.prevent_default();
-            let chosen = wso.get();
-            if !chosen.is_empty() {
-                submit.run(EliteQuery { wso: chosen, from: from.get(), to: to.get() });
+            let query = fields.get_untracked();
+            if !query.wso.is_empty() {
+                submit.run(query);
             }
         }>
             <div class="data-filters">
-                <FilterSelect label="WSO" placeholder="Choose a WSO" values=wsos selected=wso wide=true on_select=move |value| set_wso.set(value) />
+                <FilterSelect label="WSO" placeholder="Choose a WSO" values=wsos selected=Signal::derive(move || fields.with(|fields| fields.wso.clone())) wide=true on_select=move |wso| fields.update(|fields| fields.wso = wso) />
             </div>
-            <label>"From"<input class="data-filter" type="date" required=true prop:value=move || from.get() on:input=move |event| set_from.set(event_target_value(&event)) /></label>
-            <label>"To"<input class="data-filter" type="date" required=true prop:value=move || to.get() on:input=move |event| set_to.set(event_target_value(&event)) /></label>
+            <label>"From"<input class="data-filter" type="date" required=true prop:value=move || fields.with(|fields| fields.from.clone()) on:input=move |event| fields.update(|fields| fields.from = event_target_value(&event)) /></label>
+            <label>"To"<input class="data-filter" type="date" required=true prop:value=move || fields.with(|fields| fields.to.clone()) on:input=move |event| fields.update(|fields| fields.to = event_target_value(&event)) /></label>
             <button class="data-search-button" type="submit">"View elite lists"</button>
         </form>
         <div class="data-query-form elite-scores">{pickers}</div>

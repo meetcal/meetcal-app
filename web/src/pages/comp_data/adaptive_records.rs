@@ -5,7 +5,7 @@ use crate::shared::{
     format::{GENDERS, display_weight_class, reference_value},
     loading::{Load, table_response},
     reference_table::{Filter, OptionOrder, ReferenceTable, TableSort, filters_cleared},
-    ui::DataPage,
+    ui::{ChoiceSelect, DataPage, SelectOptions},
 };
 use crate::utils::api::{queries, query_with};
 use leptos::prelude::*;
@@ -121,21 +121,17 @@ pub fn AdaptiveRecords() -> impl IntoView {
             page=catalog::ADAPTIVE_RECORDS
         >
             <div class="data-filters">
-                <label>
-                    "Gender"
-                    <select
-                        class="data-filter"
-                        prop:value=move || gender.get()
-                        on:change=move |event| {
-                            let chosen = event_target_value(&event);
-                            let mut changes = filters_cleared(FILTERS);
-                            changes.push(("gender", if chosen == DEFAULT_GENDER { "" } else { chosen.as_str() }));
-                            page.change(&changes, HistoryEntry::Push);
-                        }
-                    >
-                        {GENDERS.map(|choice| view! { <option value=choice selected=move || gender.with(|gender| gender == choice)>{choice}</option> })}
-                    </select>
-                </label>
+                <ChoiceSelect
+                    label="Gender"
+                    selected=gender
+                    on_choose=move |gender: String| {
+                        let mut changes = filters_cleared(FILTERS);
+                        changes.push(("gender", if gender == DEFAULT_GENDER { "" } else { gender.as_str() }));
+                        page.change(&changes, HistoryEntry::Push);
+                    }
+                >
+                    <SelectOptions values=GENDERS.map(str::to_owned).to_vec() selected=gender.get_untracked() />
+                </ChoiceSelect>
             </div>
             {move || table_response(records, None, HEADERS.len(), "adaptive records", |records| {
                 view! {

@@ -1,3 +1,4 @@
+use super::loading::Load;
 use leptos::prelude::*;
 use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_location, use_navigate, use_query_map};
@@ -41,6 +42,20 @@ pub(crate) fn chosen(value: String) -> Option<String> {
     (!value.is_empty()).then_some(value)
 }
 
+pub(crate) fn draft_of<F>(shown: impl Fn() -> F + Send + Sync + 'static) -> RwSignal<F>
+where
+    F: Send + Sync + 'static,
+{
+    let fields = RwSignal::new(untrack(&shown));
+    Effect::new(move |earlier: Option<()>| {
+        let shown = shown();
+        if earlier.is_some() {
+            fields.set(shown);
+        }
+    });
+    fields
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct PageAddress {
     path: &'static str,
@@ -51,6 +66,18 @@ pub(crate) struct PageAddress {
 impl PageAddress {
     pub(crate) fn show(&self, params: &[(&str, &str)], entry: HistoryEntry) {
         self.go.run((address(self.path, params), entry));
+    }
+
+    pub(crate) fn ask<K, T>(&self, load: Load<K, T>, asked: &K, params: &[(&str, &str)])
+    where
+        K: Clone + PartialEq + Send + Sync + 'static,
+        T: Send + Sync + 'static,
+    {
+        if load.asks(asked) {
+            load.retry();
+        } else {
+            self.show(params, HistoryEntry::Push);
+        }
     }
 
     pub(crate) fn change(&self, changes: &[(&str, &str)], entry: HistoryEntry) {
