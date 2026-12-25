@@ -27,6 +27,6 @@ export const requestSignal = (timeoutMs: number): Effect.Effect<AbortSignal, nev
     ({ controller, timer }) =>
       Effect.sync(() => {
         clearTimeout(timer);
-        controller.abort();
+        if (!controller.signal.aborted) controller.abort();
       }),
   ).pipe(Effect.map(({ controller }) => controller.signal));

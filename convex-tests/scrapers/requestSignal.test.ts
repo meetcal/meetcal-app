@@ -35,6 +35,14 @@ it('fails a read whose body stalls with a timeout that is tried again', async ()
   expect(retryable(await failure)).toBe(true);
 });
 
+it('aborts a timed-out request once, because a second abort ends a function in the Convex runtime', async () => {
+  const abort = jest.spyOn(AbortController.prototype, 'abort');
+  const failure = Effect.runPromise(Effect.flip(pageWhoseBodyStalls(1_000).read));
+  await jest.advanceTimersByTimeAsync(1_000);
+  await failure;
+  expect(abort).toHaveBeenCalledTimes(1);
+});
+
 it('cancels the request when the job stops while the body is arriving', async () => {
   const { read, seen } = pageWhoseBodyStalls(60_000);
   const job = Effect.runFork(read);

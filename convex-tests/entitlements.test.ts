@@ -320,6 +320,32 @@ describe('RevenueCat calls', () => {
     }
   });
 
+  it('rejects with the release error when giving back a failed refresh fails too', async () => {
+    fetchMock.mockImplementation(async () => answer(503, {}));
+    const releaseLost = new Error('release failed');
+    const ctx = actionCtx(fakeMutationCtx(), { subject: A, issuer: 'https://clerk.example.com' });
+    const runMutation = async (ref: unknown, args: unknown) => (getFunctionName(ref as never) === 'entitlements:releaseRefresh' ? Promise.reject(releaseLost) : ctx.runMutation(ref, args));
+    await expect(handlerOf(refresh)({ ...ctx, runMutation }, {})).rejects.toBe(releaseLost);
+  });
+
+  it('dates an answer from when RevenueCat was asked, and counts a sandbox purchase only when told to', async () => {
+    const sandbox = { subscriber: { ...subscriber({ Subscriptions: { expires_date: null, product_identifier: 'annual' } }).subscriber, subscriptions: { annual: { is_sandbox: true } } } };
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(1_000);
+    fetchMock.mockImplementation(async () => {
+      clock.mockReturnValue(9_000);
+      return answer(200, sandbox);
+    });
+    const db = fakeMutationCtx();
+    expect(await handlerOf(sync)(actionCtx(db), { userId: A })).toMatchObject({ active: false });
+    expect(db.rows('entitlement_syncs')).toEqual([{ userId: A, syncedAt: 1_000 }]);
+    process.env.REVENUECAT_COUNT_SANDBOX = 'true';
+    try {
+      expect(await handlerOf(sync)(actionCtx(db), { userId: A })).toMatchObject({ active: true });
+    } finally {
+      delete process.env.REVENUECAT_COUNT_SANDBOX;
+    }
+  });
+
   it('refuses without a key, and keeps the error a failed store throws', async () => {
     const lost = new Error('store failed');
     const failingStore = { runMutation: async () => Promise.reject(lost) };
@@ -416,6 +442,21 @@ describe('the backfill before enforcement', () => {
     const { ctx, scheduled } = backfillCtx(fakeMutationCtx({ saved_sessions: [session(A), session('user_b', 1)] }));
     expect(await handlerOf(backfillKnownUsers)(ctx, {})).toMatchObject({ failed: 2, synced: 0, stopped: true });
     expect(scheduled).toEqual([]);
+  });
+
+  it('counts an unreachable or unreadable answer as one failure, logs it, and rejects when the next run cannot be scheduled', async () => {
+    const reset = new Error('socket hang up');
+    const unreadable = { ok: true, status: 200, json: async () => ({ subscriber: { entitlements: { Subscriptions: { expires_date: 'soon' } } } }) };
+    global.fetch = jest.fn(async (url: string) => {
+      if (url.endsWith('u0')) throw reset;
+      return url.endsWith('u1') ? unreadable : subscriberAnswer;
+    }) as never;
+    const { ctx } = backfillCtx(fakeMutationCtx());
+    expect(await handlerOf(backfillUsers)(ctx, { userIds: ['u0', 'u1', 'u2'], since: 1 })).toMatchObject({ synced: 1, failed: 2, stopped: false });
+    expect(jest.mocked(console.error).mock.calls[0]?.[1]).toBe(reset);
+    const full = new Error('scheduler is full');
+    const ids = Array.from({ length: BACKFILL_BATCH + 1 }, (_, i) => `v${i}`);
+    await expect(handlerOf(backfillUsers)({ ...ctx, scheduler: { runAfter: async () => Promise.reject(full) } }, { userIds: ids, since: 1 })).rejects.toBe(full);
   });
 
   it('works through a list of any length, a batch a run', async () => {
