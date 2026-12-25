@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { clearHttpValidatorCache } from "@/lib/api/revalidated-reads";
-import { jsonTransportStub } from "@/lib/api/json-transport-stub";
+import { jsonTransportStub } from "@/test-support/json-transport-stub";
 import { setApiTransportForTests } from "@/lib/api/transport";
 import {
   categoriesFromRows,

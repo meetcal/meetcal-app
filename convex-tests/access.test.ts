@@ -6,6 +6,7 @@ import * as reference from '../convex/reference';
 import * as results from '../convex/results';
 import { callerOf, entitlementIsActive, PREMIUM_ACTIONS, PREMIUM_FUNCTIONS, PREMIUM_MODE, premiumRead, setPremiumModeForTests } from '../convex/lib/access';
 import { ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
+import { readFromProject } from '@/test-support/project-files';
 
 const SITE = 'https://example.convex.site';
 const NOW = Date.UTC(2026, 9, 13);
@@ -162,14 +163,14 @@ describe('the premium queries', () => {
   });
 
   it("are the ones the website sends the pass to (`SUBSCRIPTION_FUNCTIONS` in `web/src/utils/api/catalog.rs`)", () => {
-    const source = readFileSync(join(__dirname, '..', 'web', 'src', 'utils', 'api', 'catalog.rs'), 'utf8');
+    const source = readFromProject('web', 'src/utils/api/catalog.rs');
     const list = /SUBSCRIPTION_FUNCTIONS: &\[&str\] = &\[([^\]]*)\]/.exec(source)?.[1] ?? '';
     const web = [...list.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
     expect(web.sort()).toEqual([...PREMIUM_FUNCTIONS].sort());
   });
 
   it('are the ones the CLI sends the pass to (`PREMIUM_FUNCTIONS` in `cli/src/utils/access.rs`)', () => {
-    const source = readFileSync(join(__dirname, '..', 'cli', 'src', 'utils', 'access.rs'), 'utf8');
+    const source = readFromProject('cli', 'src/utils/access.rs');
     const list = /PREMIUM_FUNCTIONS: &\[&str\] = &\[([^\]]*)\]/.exec(source)?.[1] ?? '';
     const cli = [...list.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
     expect(cli.sort()).toEqual([...PREMIUM_FUNCTIONS].sort());
@@ -182,14 +183,14 @@ describe('the premium queries', () => {
       expect([name, registered?.isAction, registered?.isPublic]).toEqual([name, true, true]);
       expect(PREMIUM_FUNCTIONS).not.toContain(name);
     }
-    const source = readFileSync(join(__dirname, '..', 'cli', 'src', 'utils', 'access.rs'), 'utf8');
+    const source = readFromProject('cli', 'src/utils/access.rs');
     const list = /PREMIUM_ACTIONS: &\[&str\] = &\[([^\]]*)\]/.exec(source)?.[1] ?? '';
     const cli = [...list.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
     expect(cli.sort()).toEqual([...PREMIUM_ACTIONS].sort());
   });
 
   it("are the actions the website sends the pass to (`SUBSCRIPTION_ACTIONS` in `web/src/utils/api/catalog.rs`)", () => {
-    const source = readFileSync(join(__dirname, '..', 'web', 'src', 'utils', 'api', 'catalog.rs'), 'utf8');
+    const source = readFromProject('web', 'src/utils/api/catalog.rs');
     const list = /SUBSCRIPTION_ACTIONS: &\[&str\] = &\[([^\]]*)\]/.exec(source)?.[1] ?? '';
     const web = [...list.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
     expect(web.sort()).toEqual([...PREMIUM_ACTIONS].sort());
