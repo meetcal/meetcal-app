@@ -1,0 +1,32 @@
+{
+  "job": "wch-standards",
+  "only": null,
+  "recordedAt": "2026-12-25T06:23:18.078Z",
+  "seed": {},
+  "exchanges": [
+    {
+      "method": "GET",
+      "url": "https://weightliftingcanada.ca/resources/qualifying-standards-for-international-events/",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html; charset=UTF-8",
+      "file": "01.html.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://weightliftingcanada.ca/wp-content/uploads/2026/04/2026-Markers-Final-Men-v2.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "02.pdf.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://weightliftingcanada.ca/wp-content/uploads/2026/04/2026-Markers-Final-Women-v2.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "03.pdf.gz"
+    }
+  ]
+}

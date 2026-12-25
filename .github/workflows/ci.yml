@@ -57,6 +57,9 @@ jobs:
       - name: Convex simulation
         run: bun run test:simulation
 
+      - name: Golden scraper snapshots
+        run: bun run test:scrapers
+
   test:
     name: Unit tests
     runs-on: ubuntu-latest
