@@ -237,6 +237,10 @@ is the page the link opens. It needs a signed-in user but no subscription, so it
   approved ("Done — you can return to your terminal."), denied, expired or used (a `null`
   describe or a 404 approve: run `meetcal login` again; a 404 deny: it could not be denied), and
   an error with Try again, which repeats the call that failed.
+- `?connector=<request>` approves an app that asks to read MeetCal reports (`connectors:describe` and
+  `connectors:decide`), and `?connector=manage` ends every connection (`connectors:revoke`). A CLI
+  login and a connector are one `Consent` card with the same states; only the wording, the details
+  and the calls differ.
 - Recovery: below the card, whenever the user is signed in (done and denied included), "Sign out
   all CLI logins" asks "Sign out every computer signed in with meetcal login?", then calls the
   mutation `apiTokens:revokeAllCli` (`POST /api/mutation`, args `{}`, the same bearer token), which

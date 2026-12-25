@@ -84,6 +84,10 @@ impl AccessContext {
         }
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "one access check serves every gated page, so it outlives the page that started it"
+    )]
     fn check(self, user_id: String, show_checking: bool) {
         let Some(check) = self.latest_check.try_update_value(|latest| {
             *latest += 1;

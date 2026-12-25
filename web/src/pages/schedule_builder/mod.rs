@@ -9,6 +9,7 @@ mod publish;
 
 use crate::auth::{AuthContext, AuthState};
 use crate::shared::loading::{Load, LoadState, load_error};
+use crate::shared::send::{Leaving, Send, SendState};
 use crate::shared::ui::{DataStatus, StatusTone};
 use crate::utils::api::{
     self, BuilderEdit, BuilderOptions, BuiltSchedule, Defaults, ExportFormat, MeetMatches,
@@ -22,9 +23,7 @@ use changes::sport80_panel;
 use drafts::{SavedSchedules, builder_path};
 use editor_state::EditorState;
 use form::{BUILD_BUTTON_ID, OptionsPanel};
-use futures::future::{AbortHandle, abortable};
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_query_map};
 use models::{
@@ -77,89 +76,44 @@ pub fn ScheduleBuilderPage() -> impl IntoView {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Finding {
-    Idle,
-    Searching,
-    Loading,
-}
-
 #[component]
 fn LoadForm() -> impl IntoView {
     let navigate = StoredValue::new_local(use_navigate());
     let typed = RwSignal::new(String::new());
-    let finding = RwSignal::new(Finding::Idle);
-    let error = RwSignal::new(None::<String>);
-    let found = RwSignal::new(None::<(String, MeetMatches)>);
-    let in_flight = StoredValue::new_local(None::<AbortHandle>);
-    let cancel = move || {
-        if let Some(request) = in_flight.try_update_value(Option::take).flatten() {
-            request.abort();
-        }
-    };
-    on_cleanup(cancel);
-    let loading = move || finding.get() == Finding::Loading;
-    let load = move |link: String| {
-        cancel();
-        error.set(None);
-        finding.set(Finding::Loading);
-        let (task, handle) = abortable(async move { api::load_builder_meet(&link).await });
-        in_flight.set_value(Some(handle));
-        spawn_local(async move {
-            let Ok(result) = task.await else {
-                return;
-            };
-            finding.try_set(Finding::Idle);
-            match result {
-                Ok(loaded) => navigate.with_value(|navigate| {
-                    navigate(&builder_path(&loaded.meet), Default::default());
-                }),
-                Err(message) => {
-                    error.try_set(Some(message.to_string()));
-                }
-            }
-        });
-    };
-    let search = move |query: String| {
-        cancel();
-        error.set(None);
-        found.set(None);
-        finding.set(Finding::Searching);
-        let (task, handle) = abortable(async move {
-            let answer = api::search_builder_meets(&query).await;
-            (query, answer)
-        });
-        in_flight.set_value(Some(handle));
-        spawn_local(async move {
-            let Ok((query, answer)) = task.await else {
-                return;
-            };
-            finding.try_set(Finding::Idle);
-            match answer {
-                Ok(matches) => {
-                    found.try_set(Some((query, matches)));
-                }
-                Err(message) => {
-                    error.try_set(Some(message.to_string()));
-                }
-            }
-        });
-    };
+    let untyped = RwSignal::new(None::<String>);
+    let load = Send::new(
+        move |link: String| async move {
+            let loaded = api::load_builder_meet(&link).await?;
+            navigate.with_value(|navigate| {
+                navigate(&builder_path(&loaded.meet), Default::default());
+            });
+            Ok(())
+        },
+        Leaving::Cancel,
+    );
+    let search = Send::new(
+        |query: String| async move {
+            let matches = api::search_builder_meets(&query).await?;
+            Ok((query, matches))
+        },
+        Leaving::Cancel,
+    );
+    let loading = move || load.is_sending();
     let submit = move || {
-        if finding.get_untracked() == Finding::Loading {
+        if untrack(loading) {
             return;
         }
         let text = typed.get_untracked().trim().to_owned();
-        if text.is_empty() {
-            found.set(None);
-            error.set(Some(
-                "Type the meet’s name or paste its Sport80 link.".to_owned(),
-            ));
-        } else if is_sport80_link(&text) {
-            found.set(None);
-            load(text);
-        } else {
-            search(text);
+        load.reset();
+        search.reset();
+        untyped.set(
+            text.is_empty()
+                .then(|| "Type the meet’s name or paste its Sport80 link.".to_owned()),
+        );
+        if is_sport80_link(&text) {
+            load.ask(text);
+        } else if !text.is_empty() {
+            search.ask(text);
         }
     };
     view! {
@@ -168,7 +122,7 @@ fn LoadForm() -> impl IntoView {
             <form
                 class="builder-load-form"
                 novalidate=true
-                aria-busy=move || (finding.get() != Finding::Idle).then_some("true")
+                aria-busy=move || (loading() || search.is_sending()).then_some("true")
                 on:submit=move |event| {
                     event.prevent_default();
                     submit();
@@ -200,18 +154,36 @@ fn LoadForm() -> impl IntoView {
                 </button>
             </form>
             <p class="builder-progress" role="status" aria-live="polite">
-                {move || match finding.get() {
-                    Finding::Searching => "Searching Sport80’s upcoming meets…",
-                    Finding::Loading => "Reading the meet’s entries from Sport80…",
-                    Finding::Idle => "",
+                {move || {
+                    if loading() {
+                        "Reading the meet’s entries from Sport80…"
+                    } else if search.is_sending() {
+                        "Searching Sport80’s upcoming meets…"
+                    } else {
+                        ""
+                    }
                 }}
             </p>
-            {move || alert_line(error.get(), "access-inline-error builder-error")}
             {move || {
-                found
-                    .get()
-                    .map(|(query, matches)| {
-                        view! { <MeetMatchList query matches loading=Signal::derive(loading) on_load=load /> }
+                alert_line(
+                    untyped.get().or_else(|| load.failure()).or_else(|| search.failure()),
+                    "access-inline-error builder-error",
+                )
+            }}
+            {move || {
+                search
+                    .with(|state| match state {
+                        SendState::Done((query, matches)) => {
+                            Some(view! {
+                                <MeetMatchList
+                                    query=query.clone()
+                                    matches=matches.clone()
+                                    loading=Signal::derive(loading)
+                                    on_load=move |link| load.ask(link)
+                                />
+                            })
+                        }
+                        SendState::Idle | SendState::Sending(_) | SendState::Failed { .. } => None,
                     })
             }}
         </section>
@@ -727,13 +699,6 @@ fn Warnings(schedule: BuiltSchedule) -> impl IntoView {
     })
 }
 
-#[derive(Clone, Debug, PartialEq)]
-enum DraftSave {
-    Idle,
-    Saving,
-    Saved(Work),
-}
-
 const EXPORT_BUTTON_ID: &str = "builder-export";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -779,55 +744,31 @@ fn Toolbar(
     open_menu: RwSignal<Option<MenuId>>,
 ) -> impl IntoView {
     let auth = expect_context::<AuthContext>();
-    let exporting = RwSignal::new(None::<ExportFormat>);
-    let problem = RwSignal::new(None::<String>);
-    let draft = RwSignal::new(DraftSave::Idle);
-    let download = move |format: ExportFormat| {
-        let Some(work) = work.get_untracked() else {
-            return;
-        };
-        if exporting.with_untracked(Option::is_some) {
-            return;
-        }
-        problem.set(None);
-        exporting.set(Some(format));
-        spawn_local(async move {
-            let saved = match api::builder_export(&meet.get_value(), &work, format).await {
-                Ok(file) => save_download(&file),
-                Err(error) => Err(error.to_string()),
-            };
-            if let Err(message) = saved {
-                problem.try_set(Some(message));
-            }
-            exporting.try_set(None);
-        });
-    };
+    let export = Send::new(
+        move |(work, format): (Work, ExportFormat)| async move {
+            let file = api::builder_export(&meet.get_value(), &work, format).await?;
+            save_download(&file)
+        },
+        Leaving::Finish,
+    );
+    let save = Send::new(
+        move |work: Work| async move {
+            api::save_builder_draft(&meet.get_value(), &work).await?;
+            Ok(work)
+        },
+        Leaving::Finish,
+    );
     let is_saved = Memo::new(move |_| {
-        draft.with(|draft| match draft {
-            DraftSave::Saved(saved) => work.with(|work| work.as_ref() == Some(saved)),
-            DraftSave::Idle | DraftSave::Saving => false,
+        save.with(|state| match state {
+            SendState::Done(saved) => work.with(|work| work.as_ref() == Some(saved)),
+            SendState::Idle | SendState::Sending(_) | SendState::Failed { .. } => false,
         })
     });
-    let save_draft = move || {
-        let Some(work) = work.get_untracked() else {
-            return;
-        };
-        if draft.with_untracked(|draft| *draft == DraftSave::Saving) {
-            return;
-        }
-        problem.set(None);
-        draft.set(DraftSave::Saving);
-        spawn_local(async move {
-            match api::save_builder_draft(&meet.get_value(), &work).await {
-                Ok(()) => {
-                    draft.try_set(DraftSave::Saved(work));
-                }
-                Err(error) => {
-                    problem.try_set(Some(error.to_string()));
-                    draft.try_set(DraftSave::Idle);
-                }
-            }
-        });
+    let preparing = move || {
+        export.with(|state| match state {
+            SendState::Sending((_, format)) => Some(preparing_label(*format)),
+            SendState::Idle | SendState::Failed { .. } | SendState::Done(()) => None,
+        })
     };
     view! {
         <div class="builder-toolbar no-print" role="toolbar" aria-label="Schedule actions">
@@ -850,14 +791,15 @@ fn Toolbar(
                             <button
                                 class="builder-button-quiet"
                                 type="button"
-                                disabled=move || {
-                                    is_saved.get()
-                                        || draft.with(|draft| *draft == DraftSave::Saving)
+                                disabled=move || is_saved.get() || save.is_sending()
+                                on:click=move |_| {
+                                    if let Some(work) = work.get_untracked() {
+                                        save.ask(work);
+                                    }
                                 }
-                                on:click=move |_| save_draft()
                             >
                                 {move || {
-                                    if draft.with(|draft| *draft == DraftSave::Saving) {
+                                    if save.is_sending() {
                                         "Saving…"
                                     } else if is_saved.get() {
                                         "Saved"
@@ -871,7 +813,7 @@ fn Toolbar(
             }}
             <span class="builder-toolbar-spacer"></span>
             <span class="builder-toolbar-status" role="status">
-                {move || exporting.get().map(preparing_label)}
+                {preparing}
             </span>
             <div class="builder-export">
                 <Menu
@@ -893,13 +835,17 @@ fn Toolbar(
                                             class="builder-menu-item"
                                             disabled=move || {
                                                 choice.file_format().is_some()
-                                                    && exporting.with(Option::is_some)
+                                                    && export.is_sending()
                                             }
                                             on:click=move |_| {
                                                 open_menu.set(None);
                                                 focus_element(EXPORT_BUTTON_ID);
                                                 match choice.file_format() {
-                                                    Some(format) => download(format),
+                                                    Some(format) => {
+                                                        if let Some(work) = work.get_untracked() {
+                                                            export.ask((work, format));
+                                                        }
+                                                    }
                                                     None => print_page(),
                                                 }
                                             }
@@ -914,6 +860,7 @@ fn Toolbar(
                 </Menu>
             </div>
         </div>
-        {move || alert_line(problem.get(), "access-inline-error no-print")}
+        {move || alert_line(export.failure(), "access-inline-error no-print")}
+        {move || alert_line(save.failure(), "access-inline-error no-print")}
     }
 }

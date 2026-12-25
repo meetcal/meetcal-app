@@ -63,6 +63,10 @@ impl AuthContext {
         auth
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Clerk starts once for the whole site, whatever page asked for it"
+    )]
     pub fn require_sign_in(self) {
         if self.started.get_value() {
             return;
@@ -104,6 +108,10 @@ impl AuthContext {
         self.set_state.set(next);
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Clerk opens its own window, which no page owns"
+    )]
     pub fn open_sign_in(self) {
         self.require_sign_in();
         let opening = open_clerk_sign_in();

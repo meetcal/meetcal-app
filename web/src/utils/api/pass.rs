@@ -358,6 +358,10 @@ pub(super) async fn renewed_pass(refused: Option<&str>) -> Result<String, PassRe
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a pass being fetched is shared by every read that waits for it, so no page owns it"
+)]
 pub(super) fn start_pass_fetch() -> (PassFetch, f64) {
     let started_at = js_sys::Date::now();
     let generation = ACCESS_PASS_STATE.with_borrow(|state| state.generation);

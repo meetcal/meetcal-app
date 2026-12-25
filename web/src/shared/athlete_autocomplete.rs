@@ -38,6 +38,10 @@ impl RequestSequence {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "suggestions are searched as the user types, and only the latest search is shown"
+)]
 #[component]
 pub(crate) fn AthleteAutocomplete(
     value: ReadSignal<String>,

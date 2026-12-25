@@ -3,30 +3,22 @@ use super::browser::local_date;
 use super::models::publication_status_label;
 use crate::auth::{AuthContext, AuthState};
 use crate::shared::loading::{Load, LoadState, load_error};
+use crate::shared::send::{Leaving, Send, SendState};
 use crate::shared::ui::DataStatus;
 use crate::utils::api::{
     self, Basis, Publications, PublishOutcome, PublishStatus, ScheduleBase, Work,
 };
-use futures::future::{AbortHandle, abortable};
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 
 #[derive(Clone, Debug, PartialEq)]
-enum Phase {
-    Ready,
-    Publishing,
-    Published { outcome: PublishOutcome, work: Work },
+struct Published {
+    outcome: PublishOutcome,
+    work: Work,
 }
 
-impl Phase {
+impl Published {
     fn outcome_for(&self, work: Option<&Work>) -> Option<&PublishOutcome> {
-        match self {
-            Phase::Published {
-                outcome,
-                work: published,
-            } if work == Some(published) => Some(outcome),
-            Phase::Ready | Phase::Publishing | Phase::Published { .. } => None,
-        }
+        (work == Some(&self.work)).then_some(&self.outcome)
     }
 }
 
@@ -127,59 +119,40 @@ fn SignedInPublish(
         |(meet, _, _): (String, String, u64)| async move { api::schedule_publications(&meet).await },
     );
     let email = RwSignal::new(crate::auth::clerk_primary_email().unwrap_or_default());
-    let phase = RwSignal::new(Phase::Ready);
-    let error = RwSignal::new(None::<String>);
-    let in_flight = StoredValue::new_local(None::<AbortHandle>);
-    on_cleanup(move || {
-        if let Some(publish) = in_flight.try_update_value(Option::take).flatten() {
-            publish.abort();
-            in_flight_edits.try_set(false);
-        }
-    });
-    let publishing = Memo::new(move |_| phase.get() == Phase::Publishing);
+    let untouched = move || {
+        in_flight_edits.try_set(false);
+    };
+    on_cleanup(untouched);
+    let publish = Send::new(
+        move |(sent, contact): (Work, String)| async move {
+            let contact = (!contact.is_empty()).then_some(contact.as_str());
+            let answer = api::publish_schedule(&meet.get_value(), &sent, contact).await;
+            untouched();
+            let outcome = answer?;
+            let work = after_publish(sent, &outcome);
+            on_published.run(work.clone());
+            refreshes.try_update(|count| *count += 1);
+            Ok(Published { outcome, work })
+        },
+        Leaving::Cancel,
+    );
     let shown_outcome = Memo::new(move |_| {
-        phase.with(|phase| work.with(|work| phase.outcome_for(work.as_ref()).cloned()))
+        publish.with(|state| match state {
+            SendState::Done(published) => {
+                work.with(|work| published.outcome_for(work.as_ref()).cloned())
+            }
+            SendState::Idle | SendState::Sending(_) | SendState::Failed { .. } => None,
+        })
     });
-    let publish = move || {
-        let Some(sent) = work.get_untracked() else {
+    let send = move || {
+        let Some(work) = work.get_untracked() else {
             return;
         };
-        if publishing.get_untracked() {
+        if untrack(|| publish.is_sending()) {
             return;
         }
-        let contact = email.get_untracked().trim().to_owned();
-        error.set(None);
-        phase.set(Phase::Publishing);
         in_flight_edits.set(true);
-        let (task, handle) = abortable(async move {
-            let contact = (!contact.is_empty()).then_some(contact.as_str());
-            let outcome = api::publish_schedule(&meet.get_value(), &sent, contact).await?;
-            let work = after_publish(sent, &outcome);
-            anyhow::Ok((outcome, work))
-        });
-        in_flight.set_value(Some(handle));
-        spawn_local(async move {
-            let Ok(result) = task.await else {
-                return;
-            };
-            in_flight_edits.try_set(false);
-            match result {
-                Ok((outcome, published)) => {
-                    if work.with_untracked(|work| work.as_ref() != Some(&published)) {
-                        on_published.run(published.clone());
-                    }
-                    phase.try_set(Phase::Published {
-                        outcome,
-                        work: published,
-                    });
-                    refreshes.try_update(|count| *count += 1);
-                }
-                Err(message) => {
-                    error.try_set(Some(message.to_string()));
-                    phase.try_set(Phase::Ready);
-                }
-            }
-        });
+        publish.ask((work, email.get_untracked().trim().to_owned()));
     };
     view! {
         {move || match shown_outcome.get() {
@@ -200,7 +173,7 @@ fn SignedInPublish(
                         novalidate=true
                         on:submit=move |event| {
                             event.prevent_default();
-                            publish();
+                            send();
                         }
                     >
                         <label class="builder-field">
@@ -213,13 +186,13 @@ fn SignedInPublish(
                                 on:input=move |event| email.set(event_target_value(&event))
                             />
                         </label>
-                        {move || alert_line(error.get(), "access-inline-error")}
+                        {move || alert_line(publish.failure(), "access-inline-error")}
                         <button
                             class="builder-button"
                             type="submit"
-                            disabled=move || publishing.get() || work.with(Option::is_none)
+                            disabled=move || publish.is_sending() || work.with(Option::is_none)
                         >
-                            {move || if publishing.get() { "Publishing…" } else { "Publish" }}
+                            {move || if publish.is_sending() { "Publishing…" } else { "Publish" }}
                         </button>
                     </form>
                 }
@@ -334,7 +307,7 @@ mod tests {
             edits: Vec::new(),
             basis: Basis::default(),
         };
-        let published = Phase::Published {
+        let published = Published {
             outcome: outcome.clone(),
             work: work.clone(),
         };

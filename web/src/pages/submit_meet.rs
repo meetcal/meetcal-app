@@ -1,8 +1,8 @@
 use crate::components::signed_in::SignedInOnly;
+use crate::shared::send::{Leaving, Send, SendState};
 use crate::utils::api::{self, MeetSubmission, MeetSubmissionFile, MeetSubmissionOutcome};
-use futures::future::{AbortHandle, abortable};
+use anyhow::{Result, anyhow};
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use std::collections::HashMap;
 use wasm_bindgen_futures::JsFuture;
 
@@ -193,13 +193,6 @@ struct PickedFile {
     info: FileInfo,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-enum Phase {
-    Editing,
-    Working(String),
-    Sent,
-}
-
 #[component]
 fn SubmitMeetForm() -> impl IntoView {
     let meet_name = RwSignal::new(String::new());
@@ -208,16 +201,22 @@ fn SubmitMeetForm() -> impl IntoView {
     let files = RwSignal::new_local(Vec::<PickedFile>::new());
     let next_id = StoredValue::new(0_u64);
     let storage_ids_of_uploaded_files = StoredValue::new(HashMap::<u64, String>::new());
-    let send_in_flight = StoredValue::new_local(None::<AbortHandle>);
-    on_cleanup(move || {
-        if let Some(send) = send_in_flight.try_update_value(Option::take).flatten() {
-            send.abort();
-        }
-    });
-    let phase = RwSignal::new(Phase::Editing);
-    let error = RwSignal::new(None::<String>);
-    let working = Memo::new(move |_| matches!(phase.get(), Phase::Working(_)));
-    let sent = Memo::new(move |_| phase.get() == Phase::Sent);
+    let progress = RwSignal::new(String::new());
+    let unchecked = RwSignal::new(None::<String>);
+    let send = Send::new(
+        move |(checked, picked): (CheckedSubmission, Vec<PickedFile>)| async move {
+            send_submission(checked, picked, progress, storage_ids_of_uploaded_files).await?;
+            storage_ids_of_uploaded_files.try_update_value(HashMap::clear);
+            Ok(())
+        },
+        Leaving::Cancel,
+    );
+    let working = Memo::new(move |_| send.is_sending());
+    let sent = Memo::new(move |_| send.with(|state| matches!(state, SendState::Done(()))));
+    let clear_error = move || {
+        unchecked.set(None);
+        send.reset();
+    };
 
     let add_files = move |input: web_sys::HtmlInputElement| {
         if let Some(list) = input.files() {
@@ -237,7 +236,7 @@ fn SubmitMeetForm() -> impl IntoView {
             });
         }
         input.set_value("");
-        error.set(None);
+        clear_error();
     };
 
     let submit = move || {
@@ -257,34 +256,14 @@ fn SubmitMeetForm() -> impl IntoView {
         ) {
             Ok(checked) => checked,
             Err(message) => {
-                error.set(Some(message));
+                clear_error();
+                unchecked.set(Some(message));
                 return;
             }
         };
-        error.set(None);
-        phase.set(Phase::Working(upload_progress(1, picked.len())));
-        let (send, abort_send) = abortable(send_submission(
-            checked,
-            picked,
-            phase,
-            storage_ids_of_uploaded_files,
-        ));
-        send_in_flight.set_value(Some(abort_send));
-        spawn_local(async move {
-            let Ok(sent) = send.await else {
-                return;
-            };
-            match sent {
-                Ok(()) => {
-                    storage_ids_of_uploaded_files.try_update_value(HashMap::clear);
-                    phase.try_set(Phase::Sent);
-                }
-                Err(message) => {
-                    error.try_set(Some(message));
-                    phase.try_set(Phase::Editing);
-                }
-            }
-        });
+        unchecked.set(None);
+        progress.set(upload_progress(1, picked.len()));
+        send.ask((checked, picked));
     };
 
     let reset = move || {
@@ -292,8 +271,7 @@ fn SubmitMeetForm() -> impl IntoView {
         start_date.set(String::new());
         end_date.set(String::new());
         files.set(Vec::new());
-        error.set(None);
-        phase.set(Phase::Editing);
+        clear_error();
     };
 
     view! {
@@ -411,7 +389,7 @@ fn SubmitMeetForm() -> impl IntoView {
                                                             disabled=move || working.get()
                                                             on:click=move |_| {
                                                                 files.update(|files| files.retain(|file| file.id != id));
-                                                                error.set(None);
+                                                                clear_error();
                                                             }
                                                         >
                                                             "Remove"
@@ -425,8 +403,9 @@ fn SubmitMeetForm() -> impl IntoView {
                             </Show>
                         </div>
                         {move || {
-                            error
+                            unchecked
                                 .get()
+                                .or_else(|| send.failure())
                                 .map(|message| {
                                     view! {
                                         <p class="access-inline-error submit-error" role="alert">
@@ -436,10 +415,7 @@ fn SubmitMeetForm() -> impl IntoView {
                                 })
                         }}
                         <p class="submit-progress" role="status" aria-live="polite">
-                            {move || match phase.get() {
-                                Phase::Working(progress) => progress,
-                                Phase::Editing | Phase::Sent => String::new(),
-                            }}
+                            {move || working.get().then(|| progress.get())}
                         </p>
                         <button class="access-button submit-button" type="submit" disabled=move || working.get()>
                             {move || if working.get() { "Sending…" } else { "Submit meet" }}
@@ -465,14 +441,14 @@ fn SubmitMeetForm() -> impl IntoView {
 async fn send_submission(
     checked: CheckedSubmission,
     picked: Vec<PickedFile>,
-    phase: RwSignal<Phase>,
+    progress: RwSignal<String>,
     storage_ids_of_uploaded_files: StoredValue<HashMap<u64, String>>,
-) -> Result<(), String> {
+) -> Result<()> {
     let total = picked.len();
     let mut files = Vec::with_capacity(total);
     let mut reused = false;
     for (index, (picked, name)) in picked.into_iter().zip(checked.file_names).enumerate() {
-        phase.try_set(Phase::Working(upload_progress(index + 1, total)));
+        progress.try_set(upload_progress(index + 1, total));
         if let Some(storage_id) = storage_ids_of_uploaded_files
             .try_with_value(|uploaded| uploaded.get(&picked.id).cloned())
             .flatten()
@@ -481,23 +457,21 @@ async fn send_submission(
             files.push(MeetSubmissionFile { storage_id, name });
             continue;
         }
-        let upload_url = api::meet_submission_upload_url()
-            .await
-            .map_err(|error| error.to_string())?;
+        let upload_url = api::meet_submission_upload_url().await?;
         let buffer = JsFuture::from(picked.file.array_buffer())
             .await
-            .map_err(|_| format!("{name} couldn’t be read. Choose it again and retry."))?;
+            .map_err(|_| anyhow!("{name} couldn’t be read. Choose it again and retry."))?;
         let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
         let content_type = upload_content_type(&name, &picked.file.type_());
         let storage_id = api::upload_meet_submission_file(&upload_url, &content_type, bytes)
             .await
-            .map_err(|error| format!("{name} couldn’t be uploaded. {error}"))?;
+            .map_err(|error| anyhow!("{name} couldn’t be uploaded. {error}"))?;
         storage_ids_of_uploaded_files.try_update_value(|uploaded| {
             uploaded.insert(picked.id, storage_id.clone());
         });
         files.push(MeetSubmissionFile { storage_id, name });
     }
-    phase.try_set(Phase::Working("Sending the meet…".to_owned()));
+    progress.try_set("Sending the meet…".to_owned());
     let submission = MeetSubmission {
         meet_name: checked.meet_name,
         start_date: checked.start_date,
@@ -505,10 +479,8 @@ async fn send_submission(
         contact_email: crate::auth::clerk_primary_email(),
         files,
     };
-    let outcome = api::submit_meet(&submission)
-        .await
-        .map_err(|error| error.to_string())?;
-    sent_or_why_not(outcome, reused)
+    let outcome = api::submit_meet(&submission).await?;
+    sent_or_why_not(outcome, reused).map_err(anyhow::Error::msg)
 }
 
 fn sent_or_why_not(

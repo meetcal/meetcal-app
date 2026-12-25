@@ -3,9 +3,9 @@ use super::board::{
 };
 use super::browser::local_date_time;
 use super::models::{MoveTarget, cooldown_note, place_targets};
+use crate::shared::send::{Leaving, Send, SendState};
 use crate::utils::api::{self, AddedEntrant, BuilderEdit, BuiltSchedule};
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 
 pub(crate) fn checked_label(checked_at: Option<f64>) -> String {
     checked_at.map_or_else(
@@ -22,38 +22,16 @@ pub(crate) fn sport80_panel(
     publishing: RwSignal<bool>,
     actions: BoardActions,
 ) -> AnyView {
-    let checking = RwSignal::new(false);
-    let problem = RwSignal::new(None::<String>);
-    let cooldown = RwSignal::new(None::<String>);
     let no_link = sport80_link.is_none();
     let link = StoredValue::new(sport80_link.unwrap_or_default());
-    let check = move |_| {
-        if checking.get_untracked() {
-            return;
-        }
-        checking.set(true);
-        problem.set(None);
-        cooldown.set(None);
-        spawn_local(async move {
-            match api::load_builder_meet(&link.get_value()).await {
-                Err(error) => {
-                    problem.try_set(Some(error.to_string()));
-                }
-                Ok(loaded) => {
-                    if let (false, Some(checked_at), Some(next_check_at)) =
-                        (loaded.refreshed, loaded.checked_at, loaded.next_check_at)
-                    {
-                        cooldown.try_set(Some(cooldown_note(
-                            &local_date_time(checked_at),
-                            &local_date_time(next_check_at),
-                        )));
-                    }
-                    checks.try_update(|count| *count += 1);
-                }
-            }
-            checking.try_set(false);
-        });
-    };
+    let check = Send::new(
+        move |()| async move {
+            let loaded = api::load_builder_meet(&link.get_value()).await?;
+            checks.try_update(|count| *count += 1);
+            Ok(loaded.cooldown())
+        },
+        Leaving::Cancel,
+    );
     view! {
         <section
             class="builder-panel builder-changes no-print"
@@ -80,15 +58,31 @@ pub(crate) fn sport80_panel(
                     class="builder-button-quiet"
                     type="button"
                     hidden=no_link
-                    disabled=move || checking.get()
-                    on:click=check
+                    disabled=move || check.is_sending()
+                    on:click=move |_| check.ask(())
                 >
-                    {move || if checking.get() { "Checking…" } else { "Check Sport80 Now" }}
+                    {move || if check.is_sending() { "Checking…" } else { "Check Sport80 Now" }}
                 </button>
             </div>
-            {move || alert_line(problem.get(), "access-inline-error")}
+            {move || alert_line(check.failure(), "access-inline-error")}
             <p class="builder-help" role="status">
-                {move || cooldown.get()}
+                {move || {
+                    check
+                        .with(|state| match state {
+                            SendState::Done(Some((checked_at, next_check_at))) => {
+                                Some(
+                                    cooldown_note(
+                                        &local_date_time(*checked_at),
+                                        &local_date_time(*next_check_at),
+                                    ),
+                                )
+                            }
+                            SendState::Done(None)
+                            | SendState::Idle
+                            | SendState::Sending(())
+                            | SendState::Failed { .. } => None,
+                        })
+                }}
             </p>
             {move || board.with(|board| change_lists(board.as_ref(), platforms, actions))}
         </section>

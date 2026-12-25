@@ -162,6 +162,14 @@ pub(crate) struct LoadedMeet {
     pub next_check_at: Option<f64>,
 }
 
+impl LoadedMeet {
+    pub(crate) fn cooldown(&self) -> Option<(f64, f64)> {
+        (!self.refreshed)
+            .then_some(self.checked_at.zip(self.next_check_at))
+            .flatten()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MeetMatch {

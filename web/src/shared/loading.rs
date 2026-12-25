@@ -88,6 +88,10 @@ where
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "`Load` runs its requests here, and aborts one its page no longer wants"
+)]
 fn run_each_request(
     attempts: RwSignal<u64>,
     start: Box<dyn Fn() -> Option<LocalBoxFuture<'static, ()>>>,
