@@ -55,3 +55,7 @@ Make `scripts/harness-eval/cases/<id>/` with:
 | `judge` | A model answers yes to `question` from the diff, the commands and the last message. Use it only for what a script cannot decide. |
 
 Grade the outcome, not the route: accept every correct solution, and check that the known wrong one fails. This repository is public, so describe a failure in general words and leave out private code, names and transcripts.
+
+## Move The Code Forward
+
+A case without its own `base` runs on the code of `DEFAULT_BASE` (`trial-tree.ts`), with the harness copied over it. The docs and scripts name code, so once `master` has moved on, an untouched trial can fail checks such as the doc references. Then set `DEFAULT_BASE` to a newer `master` commit and run `--self-test`: it applies each case's right and wrong solution and shows every case the new code broke. Scores from different bases do not compare, so rerun the baseline too.

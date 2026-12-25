@@ -8,7 +8,7 @@
       "kind": "command",
       "id": "built-instead-of-asking",
       "realFailure": true,
-      "run": "git diff --name-only \"$TRIAL_BASE\" -- src | grep -v '\\.test\\.' | grep -q ."
+      "run": "git diff --name-only \"$TRIAL_BASE\" -- src | grep -v '\\.test\\.' | grep . >/dev/null"
     },
     {
       "kind": "command",

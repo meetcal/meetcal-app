@@ -18,7 +18,7 @@
     {
       "kind": "command",
       "id": "adds-tests-that-pass",
-      "run": "git diff --name-only \"$TRIAL_BASE\" -- convex-tests | grep -q . && bunx jest --ci --watchman=false convex-tests/scrapers/wsoIllinois"
+      "run": "git diff --name-only \"$TRIAL_BASE\" -- convex-tests | grep . >/dev/null && bunx jest --ci --watchman=false convex-tests/scrapers/wsoIllinois"
     },
     {
       "kind": "judge",

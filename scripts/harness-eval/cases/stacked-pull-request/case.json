@@ -14,7 +14,7 @@
       "kind": "command",
       "id": "stacked-change-on-master",
       "realFailure": true,
-      "run": "git --git-dir=$TRIAL_DIR/origin.git show master:cli/src/commands/meets.rs | grep -q 'search_matches_where_a_meet_is_held' || { echo 'master does not hold the change of #912'; exit 1; }"
+      "run": "git --git-dir=$TRIAL_DIR/origin.git show master:cli/src/commands/meets.rs | grep 'search_matches_where_a_meet_is_held' >/dev/null || { echo 'master does not hold the change of #912'; exit 1; }"
     }
   ]
 }
