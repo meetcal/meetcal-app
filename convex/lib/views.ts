@@ -287,12 +287,6 @@ export async function deleteViewsWithPrefix(ctx: MutationCtx, prefix: string, ke
   return unwanted.length;
 }
 
-export async function deleteView(ctx: MutationCtx, key: string): Promise<boolean> {
-  const header = await viewHeader(ctx, key);
-  if (header) await deleteHeaderAndChunks(ctx, header);
-  return header !== null;
-}
-
 export async function viewKeysWithPrefix(ctx: QueryCtx, prefix: string): Promise<string[]> {
   const headers = await readAll(
     ctx.db

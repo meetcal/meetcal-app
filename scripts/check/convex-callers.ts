@@ -50,12 +50,26 @@ export const repositoryUncalledFunctions = (root: string): string[] => {
   return uncalledFunctions(convexSources(root), files.filter(isCaller).map(textOf), files.filter(isScannedDoc).map(textOf));
 };
 
+export const undocumentedMigrations = (sources: readonly ConvexSource[], backendDoc: string): string[] => {
+  const named = new Set(backendDoc.match(FUNCTION_NAME_IN_PROSE) ?? []);
+  return sources
+    .filter(({ module }) => module === 'migrations')
+    .flatMap(({ text }) => registeredDeclarationsOf(text).map(({ name }) => `migrations:${name}`))
+    .filter((name) => !named.has(name));
+};
+
+const BACKEND_DOC = 'docs/backend.md';
+
 const runAsScript = () => {
   const uncalled = repositoryUncalledFunctions(process.cwd());
   for (const name of uncalled) {
     console.error(`${name} has no caller in the app, the website, the CLI, Siri, a script or Convex. Delete it, or say in docs/backend.md when to run it by hand.`);
   }
-  if (uncalled.length > 0) process.exit(1);
+  const undocumented = undocumentedMigrations(convexSources(process.cwd()), readFileSync(join(process.cwd(), BACKEND_DOC), 'utf8'));
+  for (const name of undocumented) {
+    console.error(`${name} is not named in ${BACKEND_DOC}. Say there when to run it, and for a migration of one run, that it is deleted after it.`);
+  }
+  if (uncalled.length + undocumented.length > 0) process.exit(1);
   console.log('Every registered Convex function has a caller, or a doc that says when to run it.');
 };
 

@@ -32,6 +32,13 @@ const OWNED_NAMES = [
   },
   {
     kind: 'import',
+    names: ['WCH_FEDERATION'],
+    in: 'convex/ingest/',
+    owners: ['convex/ingest/wchResults.ts', 'convex/ingest/wchEditionRepair.ts'],
+    instead: 'Keep a rule for Canadian results in convex/ingest/wchResults.ts, and pass it to writeResults as storedMatches or merge.',
+  },
+  {
+    kind: 'import',
     names: ['MEET_ROSTER_MAX', 'MEET_SESSIONS_MAX', 'EVENT_RESULTS_MAX'],
     in: 'convex/',
     owners: ['convex/lib/meetReads.ts'],

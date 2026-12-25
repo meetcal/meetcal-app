@@ -18,7 +18,6 @@ import {
   upsertEntryAthletes,
   upsertLiftingResults,
   upsertMeets,
-  upsertStandards,
 } from '../convex/ingest';
 import { itemAt } from '../convex/lib/json';
 import { parseUsamwEvents } from '../convex/scrapers/parse/usamwEvents';
@@ -761,27 +760,7 @@ describe('athletes and schedules', () => {
   });
 });
 
-describe('reference writers tolerate the old gender spelling until the migration (#165)', () => {
-  it('updates a standard stored as Male instead of adding a second row', async () => {
-    const upsert = handlerOf<{ rows: Row[] }, unknown[]>(upsertStandards);
-    const { ctx, rows } = fakeMutationCtx({ standards: [{ ageCategory: 'Senior', gender: 'Male', weightClass: '89', standardA: 300, standardB: 280 }] });
-    expect(await upsert(ctx, { rows: [{ ageCategory: 'senior', gender: 'men', weightClass: '89', standardA: 300, standardB: 280 }] })).toEqual([
-      { wasInsert: false, wasChanged: true },
-    ]);
-    expect(rows('standards')).toEqual([{ ageCategory: 'Senior', gender: 'Men', weightClass: '89', standardA: 300, standardB: 280 }]);
-  });
-
-  it('does not count WSO classes stored as Female as dropped', async () => {
-    const replace = handlerOf<{ wso: string; rows: Row[]; allowShrink?: boolean }, Record<string, number>>(replaceWsoRecordSet);
-    const classes = Array.from({ length: 30 }, (_, i) => String(50 + i));
-    const { ctx, rows } = fakeMutationCtx({
-      wso_records: classes.map((weightClass) => ({ wso: 'Florida', ageCategory: 'Senior', gender: 'Female', weightClass, snatchRecord: 80 })),
-    });
-    const counts = await replace(ctx, { wso: 'Florida', rows: classes.map((weightClass) => ({ wso: 'Florida', ageCategory: 'Senior', gender: 'Women', weightClass, snatchRecord: 80 })) });
-    expect(counts).toEqual({ inserted: 0, updated: 30, deleted: 0, unchanged: 0 });
-    expect(new Set(rows('wso_records').map((r) => r.gender))).toEqual(new Set(['Women']));
-  });
-
+describe('reference writers', () => {
   describe('a stored class spelled in an older way is the same class (#573)', () => {
     const oldSpelling = (weightClass: string) => ({ wso: 'Florida', ageCategory: 'senior', gender: 'Male', weightClass, snatchRecord: 80 });
     const sent = (weightClass: string) => ({ wso: 'Florida', ageCategory: 'Senior', gender: 'Men', weightClass, snatchRecord: 80 });

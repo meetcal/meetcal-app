@@ -1,16 +1,10 @@
 import { v } from 'convex/values';
 import { type MutationCtx } from '../_generated/server';
 import type { Id, TableNames } from '../_generated/dataModel';
-import { classKey, normalizeAgeCategory, normalizeGender, storedGenderSpellings } from '../lib/normalize';
+import { classKey, normalizeAgeCategory, normalizeGender } from '../lib/normalize';
 import { exceedsShrink } from '../lib/shrinkGuard';
 
 export type UpsertOutcome = { wasInsert: boolean; wasChanged: boolean; storedAs?: string; retitledFrom?: string };
-
-export async function bySpellingOf<T>(gender: string, read: (spelling: string) => Promise<T[]>): Promise<T[]> {
-  const rows: T[] = [];
-  for (const spelling of storedGenderSpellings(gender)) rows.push(...(await read(spelling)));
-  return rows;
-}
 
 export const groupKey = (r: { ageCategory: string; gender: string }) => JSON.stringify([normalizeAgeCategory(r.ageCategory), normalizeGender(r.gender)]);
 

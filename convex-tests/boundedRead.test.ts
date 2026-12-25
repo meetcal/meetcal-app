@@ -122,7 +122,6 @@ describe('values are narrowed where they are read', () => {
     expect(() => readTimelinesView([['names', ['A']], ['a', [['2026-01-01', '100', 120, 220]]]])).toThrow();
     const stats = { key: 'a', name: 'A', club: 'C' };
     expect(readStatsViewItems([['club_counts', [['C', 2]]], stats])).toEqual({ rows: [stats], club_counts: [['C', 2]] });
-    expect(readStatsViewItems([{ rows: [stats], club_counts: [['C', 2]] }])).toEqual({ rows: [stats], club_counts: [['C', 2]] });
     expect(() => readStatsViewItems([['club_counts', [['C', '2']]], stats])).toThrow('malformed stats view');
   });
 });
