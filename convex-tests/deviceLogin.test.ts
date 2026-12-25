@@ -256,4 +256,27 @@ describe('a device login', () => {
     process.env.DEVICE_LOGIN_URL = 'http://localhost:4173/link';
     expect((await startLogin(fakeMutationCtx())).verificationUrl).toBe('http://localhost:4173/link');
   });
+
+  it('draws another code when one is taken, gives up after five, and stops at once when a login cannot be stored', async () => {
+    const starting = (create: () => Promise<unknown>) => {
+      const runMutation = jest.fn((_ref: unknown, _args: { userCode: string }) => create());
+      return { runMutation, answer: handlerOf<{ deviceName: string }, Started>(start)({ runMutation }, { deviceName: 'box' }) };
+    };
+    const taken = [false, true];
+    const second = starting(async () => taken.shift());
+    const { userCode } = await second.answer;
+    expect(second.runMutation.mock.calls.map(([, args]) => formatUserCode(args.userCode)).indexOf(userCode)).toBe(1);
+    const allTaken = starting(async () => false);
+    expect(await statusOf(allTaken.answer)).toBe(503);
+    expect(allTaken.runMutation).toHaveBeenCalledTimes(5);
+    const busy = new Error('too many writes');
+    const failing = starting(async () => Promise.reject(busy));
+    await expect(failing.answer).rejects.toBe(busy);
+    expect(failing.runMutation).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a poll it could not look up, instead of calling it pending', async () => {
+    const busy = new Error('too many reads');
+    await expect(handlerOf(poll)({ runMutation: async () => Promise.reject(busy) }, { deviceCode: 'code' })).rejects.toBe(busy);
+  });
 });
