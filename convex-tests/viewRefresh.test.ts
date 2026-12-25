@@ -9,6 +9,7 @@ import { search } from '../convex/results';
 import { live } from '../convex/parity';
 import { jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeView } from '../convex/lib/views';
 import { fakeDb, handlerOf } from './support/fakeDb';
+import { runHandler } from '../convex/lib/effects';
 import { itemAt } from '../convex/lib/json';
 import { normalizeName } from '../convex/lib/names';
 import { entrant, result } from './support/timelineWorld';
@@ -227,7 +228,7 @@ describe('targeted refresh', () => {
     };
     const [first, second, third] = [30, 20, 10].map((days) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10)) as [string, string, string];
     await writeView(h.ctx as never, MEET_INDEX_VIEW, jsonChunks(['June Open']), []);
-    await rebuildMeet(h.ctx as never, 'June Open');
+    await runHandler(rebuildMeet(h.ctx as never, 'June Open'));
     await add('Ada', first, 100);
     const { buildMeetTimelines: build } = views;
     live.buildMeetTimelines = async (args) => {
@@ -251,7 +252,7 @@ describe('targeted refresh', () => {
   it('gives a meet whose roster changed the timelines of its new entrant, though a result of another entrant changed too', async () => {
     const h = harness({ meets: [JUNE_OPEN], athletes: [entrant('Ada', 'June Open')], lifting_results: [] });
     await writeView(h.ctx as never, MEET_INDEX_VIEW, jsonChunks(['June Open']), []);
-    await rebuildMeet(h.ctx as never, 'June Open');
+    await runHandler(rebuildMeet(h.ctx as never, 'June Open'));
     await h.fake.db.insert('athletes', entrant('Bo', 'June Open'));
     for (const row of [hint('meet', 'June Open'), hint('athlete', 'ada')]) await h.fake.db.insert('view_hints', row);
     await refresh(h);
@@ -459,6 +460,62 @@ describe('a refresh racing bulk writes (OCC conflicts on view_hints, 2026-12-20)
   });
 });
 
+describe('the lease one refresh or rebuild holds at a time', () => {
+  const failed = new Error('the database is down');
+  const failing = (name: string) => harness({ view_hints: [hint('table', 'records')] }, builders({ [name]: () => Promise.reject(failed) }));
+  const lease = (h: ReturnType<typeof harness>) => h.fake.rows('view_state').map((state) => state.refreshLease);
+
+  it('is held while a refresh builds, and released when it ends', async () => {
+    const held: unknown[] = [];
+    const h = harness({ view_hints: [hint('table', 'records')] }, builders({ buildReferenceTables: () => held.push(...lease(h)) }));
+    expect(await refresh(h)).toMatchObject({ handled: 1 });
+    expect(held).toEqual([expect.any(Number)]);
+    expect(lease(h)).toEqual([undefined]);
+  });
+
+  it.each(['pendingHints', 'clearRebuildFailures'])('is released when a refresh ends in the failure of %s, which it passes on unchanged', async (name) => {
+    const h = failing(name);
+    await expect(refresh(h)).rejects.toBe(failed);
+    expect(h.called('releaseRefresh')).toHaveLength(1);
+    expect(lease(h)).toEqual([undefined]);
+  });
+
+  it('is released when a full rebuild cannot start, and when one already runs', async () => {
+    const h = failing('queueRefresh');
+    await expect(handlerOf(views.rebuildAll)(h.ctx, {})).rejects.toBe(failed);
+    expect(lease(h)).toEqual([undefined]);
+    expect(await handlerOf(views.rebuildAll)(h.ctx, {})).toContain('already running');
+    expect(lease(h)).toEqual([undefined]);
+  });
+
+  it('fails the refresh when it cannot be released, so the failure is seen', async () => {
+    await expect(refresh(failing('releaseRefresh'))).rejects.toBe(failed);
+  });
+
+  it('makes a second refresh wait its turn, without releasing it for the first', async () => {
+    const h = harness({ view_state: [{ name: 'refresh', scheduled: false, baseline: [], refreshLease: Date.now() }], view_hints: [hint('table', 'records')] }, builders());
+    expect(await refresh(h)).toEqual({ busy: 1 });
+    expect(await handlerOf(views.rebuildAll)(h.ctx, {})).toContain('a refresh is running');
+    expect(h.called('releaseRefresh')).toEqual([]);
+    expect(h.scheduled.map((s) => s.name)).toEqual(['views:refresh', 'views:rebuildAll']);
+  });
+});
+
+it('logs the error a view build failed with, in a refresh and in a full rebuild', async () => {
+  const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  const failed = new Error('too many reads');
+  const h = harness({ view_hints: [hint('table', 'records')] }, builders({ buildReferenceTables: () => Promise.reject(failed) }));
+  expect(await refresh(h)).toMatchObject({ failed: 1, handled: 0 });
+  await handlerOf(views.rebuildStage)(h.ctx, { stage: 'reference', offset: 0, again: false, startedAt: 1 });
+  const logged = error.mock.calls;
+  error.mockRestore();
+  expect(logged.map(([message]) => message)).toEqual([
+    'views: could not rebuild reference tables; its changes stay pending',
+    'views: the full rebuild could not build reference tables; left pending for the refresh',
+  ]);
+  for (const call of logged) expect(call[1]).toBe(failed);
+});
+
 describe('full rebuild', () => {
   it('prunes the histories of names gone from the directory', async () => {
     const h = harness(
@@ -535,7 +592,7 @@ describe('full rebuild', () => {
         athletes: [entrant('Ada', 'June Open')],
         lifting_results: [{ ...result('Ada', date, 100), nameKey: 'an old key' }],
       });
-      await rebuildMeet(h.ctx as never, 'June Open');
+      await runHandler(rebuildMeet(h.ctx as never, 'June Open'));
       await h.fake.db.insert('view_state', runningPastTheMeets());
       await handlerOf(backfillNameKeys)(h.ctx, {});
       expect(h.scheduled.map((s) => s.name)).toEqual(['views:rebuildAll']);

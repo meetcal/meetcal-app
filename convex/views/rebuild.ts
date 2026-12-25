@@ -1,5 +1,7 @@
+import * as Effect from 'effect/Effect';
 import { isStringList, isTextPair, parsedAs, itemAt, last } from '../lib/json';
 import { chunks } from '../lib/concurrency';
+import { attempting, computing, rejectionOf, runHandler, type AttemptFailed } from '../lib/effects';
 import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type QueryCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
@@ -12,7 +14,7 @@ import { directoryNames, directoryText } from '../lib/directory';
 import { buildStats } from './builders';
 import { discoverMeets, loadMeetIndex } from './meetIndex';
 import { rebuildSearchShards } from './searchDirectory';
-import { HINT_DELETE_BATCH, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RebuildStage, STAGE_BUDGET_MS, beginOrRetry, refreshState, scheduleRefresh } from './shared';
+import { HINT_DELETE_BATCH, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RebuildStage, type RefreshBegin, STAGE_BUDGET_MS, beginOrRetry, holdingLease, refreshState, scheduleRefresh } from './shared';
 
 const PAGE_SIZE = 8000;
 
@@ -62,11 +64,11 @@ export const markHistoriesReady = internalMutation({
 
 const HISTORY_BATCH = 250;
 
-export async function rebuildMeet(ctx: ActionCtx, meet: string): Promise<void> {
-  await ctx.runMutation(internal.views.buildMeet, { meet });
-  await ctx.runMutation(internal.views.buildMeetTimelines, { meet });
-  await buildStats(ctx, meet);
-}
+export const rebuildMeet = Effect.fnUntraced(function* (ctx: ActionCtx, meet: string): Effect.fn.Return<void, AttemptFailed> {
+  yield* attempting(() => ctx.runMutation(internal.views.buildMeet, { meet }));
+  yield* attempting(() => ctx.runMutation(internal.views.buildMeetTimelines, { meet }));
+  yield* buildStats(ctx, meet);
+});
 
 const REBUILD_CLASSES_VIEW = 'rebuild|classes';
 
@@ -198,175 +200,162 @@ export const requestAnotherRebuild = internalMutation({
   },
 });
 
-async function rebuildTarget(ctx: ActionCtx, label: string, hints: { kind: string; key: string }[], build: () => Promise<unknown>): Promise<void> {
-  try {
-    await build();
-  } catch (error) {
-    console.error(`views: the full rebuild could not build ${label}; left pending for the refresh`, error);
-    await ctx.runMutation(internal.views.requeueHints, { hints });
-  }
-}
+const rebuildTarget = <E>(ctx: ActionCtx, label: string, hints: { kind: string; key: string }[], build: Effect.Effect<unknown, E>) =>
+  Effect.catchCause(build, (cause) => {
+    console.error(`views: the full rebuild could not build ${label}; left pending for the refresh`, rejectionOf(cause));
+    return attempting(() => ctx.runMutation(internal.views.requeueHints, { hints }));
+  });
 
 const REFERENCE_TABLE_HINTS = ['records', 'standards', 'qualifying_totals', 'intl_rankings'].map((key) => ({ kind: 'table', key }));
 
-export const rebuildStage = internalAction({
-  args: rebuildStageArgs,
-  handler: async (ctx, args): Promise<string> => {
-    const startedAt = Date.now();
-    const overBudget = () => Date.now() - startedAt > STAGE_BUDGET_MS;
-    await ctx.runMutation(internal.views.setRebuilding, { rebuilding: true, position: args });
-    const next = async (stage: RebuildStage, offset: number, at: { after?: string; cursor?: string } = {}) => {
-      await ctx.scheduler.runAfter(0, internal.views.rebuildStage, { ...args, stage, offset, after: at.after, cursor: at.cursor });
-      return `${args.stage} -> ${stage}@${offset}`;
-    };
+type ScannedPage = { names: string[]; classes: string[]; cursor: string; isDone: boolean };
+type SweptPage = { after: string | null; deleted: number };
 
-    switch (args.stage) {
-      case 'scan': {
-        const resumed = args.cursor !== undefined;
-        const names = new Set<string>(
-          resumed ? directoryNames((await ctx.runQuery(internal.views.textViewAnyAge, { key: SCAN_NAMES_VIEW })) ?? '') : [],
-        );
-        const classes = new Set<string>(
-          resumed ? parsedAs((await ctx.runQuery(internal.views.jsonViewAnyAge, { key: SCAN_CLASSES_VIEW })) ?? '[]', isStringList, 'the scanned classes') : [],
-        );
-        let cursor: string | null = args.cursor ?? null;
-        for (;;) {
-          const page: { names: string[]; classes: string[]; cursor: string; isDone: boolean } = await ctx.runQuery(
-            internal.views.scanResultsPage,
-            { cursor },
-          );
-          page.names.forEach((n) => names.add(n));
-          page.classes.forEach((c) => classes.add(c));
-          if (page.isDone) break;
-          cursor = page.cursor;
-          if (overBudget()) {
-            await ctx.runMutation(internal.views.storeScratchText, { key: SCAN_NAMES_VIEW, chunks: textChunks(directoryText([...names].sort(compareCollated))) });
-            await ctx.runMutation(internal.views.storeScratchJson, { key: SCAN_CLASSES_VIEW, chunks: jsonChunks([...classes]) });
-            return await next('scan', 0, { cursor });
-          }
-        }
-        const sortedNames = [...names].sort(compareCollated);
-        await ctx.runMutation(internal.views.storeResultNames, { chunks: textChunks(directoryText(sortedNames)) });
-        await rebuildSearchShards(ctx, sortedNames);
-        await ctx.runMutation(internal.views.storeScratchJson, {
-          key: REBUILD_CLASSES_VIEW,
-          chunks: jsonChunks([...classes].sort()),
-        });
-        return await next('histories', 0);
-      }
-      case 'histories': {
-        const text: string | null = await ctx.runQuery(internal.views.textViewAnyAge, { key: RESULT_NAMES_VIEW });
-        const keys = [...new Set(directoryNames(text ?? '').map(normalizeName))].sort(compareBytes);
-        let i = args.offset;
-        for (; i < keys.length && !overBudget(); i += HISTORY_BATCH) {
-          await ctx.runMutation(internal.views.buildHistories, { keys: keys.slice(i, i + HISTORY_BATCH) });
-        }
-        if (i < keys.length) return await next('histories', i);
-        await ctx.runMutation(internal.views.markHistoriesReady, {});
-        return await next('prune', 0);
-      }
-      case 'prune': {
-        const text: string | null = await ctx.runQuery(internal.views.textViewAnyAge, { key: RESULT_NAMES_VIEW });
-        const current = new Set(directoryNames(text ?? '').map(normalizeName));
-        let after = args.after ?? '';
-        for (;;) {
-          const keys: string[] = await ctx.runQuery(internal.views.summaryKeysAfter, { after, limit: PRUNE_PAGE });
-          const orphans = keys.filter((key) => !current.has(key));
-          for (const batch of chunks(orphans, HISTORY_BATCH)) {
-            await ctx.runMutation(internal.views.buildHistories, { keys: batch });
-          }
-          if (keys.length < PRUNE_PAGE) return await next('nat', 0);
-          after = last(keys);
-          if (overBudget()) return await next('prune', 0, { after });
+const runStage = Effect.fnUntraced(function* (ctx: ActionCtx, args: RebuildPosition) {
+  const startedAt = Date.now();
+  const overBudget = () => Date.now() - startedAt > STAGE_BUDGET_MS;
+  yield* attempting(() => ctx.runMutation(internal.views.setRebuilding, { rebuilding: true, position: args }));
+  const next = (stage: RebuildStage, offset: number, at: { after?: string; cursor?: string } = {}) =>
+    attempting(() => ctx.scheduler.runAfter(0, internal.views.rebuildStage, { ...args, stage, offset, after: at.after, cursor: at.cursor })).pipe(
+      Effect.as(`${args.stage} -> ${stage}@${offset}`),
+    );
+  const textView = (key: string) => attempting((): Promise<string | null> => ctx.runQuery(internal.views.textViewAnyAge, { key }));
+  const jsonView = (key: string) => attempting((): Promise<string | null> => ctx.runQuery(internal.views.jsonViewAnyAge, { key }));
+
+  switch (args.stage) {
+    case 'scan': {
+      const resumed = args.cursor !== undefined;
+      const scannedNames = resumed ? yield* textView(SCAN_NAMES_VIEW) : null;
+      const names = new Set<string>(directoryNames(scannedNames ?? ''));
+      const scannedClasses = resumed ? yield* jsonView(SCAN_CLASSES_VIEW) : null;
+      const classes = new Set<string>(yield* computing(() => parsedAs(scannedClasses ?? '[]', isStringList, 'the scanned classes')));
+      let cursor: string | null = args.cursor ?? null;
+      for (;;) {
+        const page: ScannedPage = yield* attempting((): Promise<ScannedPage> => ctx.runQuery(internal.views.scanResultsPage, { cursor }));
+        page.names.forEach((n) => names.add(n));
+        page.classes.forEach((c) => classes.add(c));
+        if (page.isDone) break;
+        cursor = page.cursor;
+        if (overBudget()) {
+          yield* attempting(() => ctx.runMutation(internal.views.storeScratchText, { key: SCAN_NAMES_VIEW, chunks: textChunks(directoryText([...names].sort(compareCollated))) }));
+          yield* attempting(() => ctx.runMutation(internal.views.storeScratchJson, { key: SCAN_CLASSES_VIEW, chunks: jsonChunks([...classes]) }));
+          return yield* next('scan', 0, { cursor });
         }
       }
-      case 'nat': {
-        const text: string | null = await ctx.runQuery(internal.views.jsonViewAnyAge, { key: REBUILD_CLASSES_VIEW });
-        const classes = parsedAs(text ?? '[]', isStringList, 'the classes to rebuild');
-        let i = args.offset;
-        for (; i < classes.length && !overBudget(); i += 1) {
-          const key = itemAt(classes, i);
-          const [federation, ageCategory] = parsedAs(key, isTextPair, 'a class to rebuild');
-          await rebuildTarget(ctx, natKey(federation, ageCategory), [{ kind: 'nat', key }], () =>
-            ctx.runAction(internal.views.buildNat, { federation, ageCategory }),
-          );
-        }
-        return i < classes.length ? await next('nat', i) : await next('meets', 0);
+      const sortedNames = [...names].sort(compareCollated);
+      yield* attempting(() => ctx.runMutation(internal.views.storeResultNames, { chunks: textChunks(directoryText(sortedNames)) }));
+      yield* rebuildSearchShards(ctx, sortedNames);
+      yield* attempting(() => ctx.runMutation(internal.views.storeScratchJson, { key: REBUILD_CLASSES_VIEW, chunks: jsonChunks([...classes].sort()) }));
+      return yield* next('histories', 0);
+    }
+    case 'histories': {
+      const text = yield* textView(RESULT_NAMES_VIEW);
+      const keys = [...new Set(directoryNames(text ?? '').map(normalizeName))].sort(compareBytes);
+      let i = args.offset;
+      for (; i < keys.length && !overBudget(); i += HISTORY_BATCH) {
+        yield* attempting(() => ctx.runMutation(internal.views.buildHistories, { keys: keys.slice(i, i + HISTORY_BATCH) }));
       }
-      case 'meets': {
-        let meets: string[];
-        if (args.offset === 0) {
-          meets = await discoverMeets(ctx);
-          await ctx.runMutation(internal.views.storeMeetIndex, { chunks: jsonChunks(meets) });
-        } else {
-          meets = await loadMeetIndex(ctx);
+      if (i < keys.length) return yield* next('histories', i);
+      yield* attempting(() => ctx.runMutation(internal.views.markHistoriesReady, {}));
+      return yield* next('prune', 0);
+    }
+    case 'prune': {
+      const text = yield* textView(RESULT_NAMES_VIEW);
+      const current = new Set(directoryNames(text ?? '').map(normalizeName));
+      let after = args.after ?? '';
+      for (;;) {
+        const keys: string[] = yield* attempting((): Promise<string[]> => ctx.runQuery(internal.views.summaryKeysAfter, { after, limit: PRUNE_PAGE }));
+        const orphans = keys.filter((key) => !current.has(key));
+        for (const batch of chunks(orphans, HISTORY_BATCH)) {
+          yield* attempting(() => ctx.runMutation(internal.views.buildHistories, { keys: batch }));
         }
-        let i = args.offset;
-        for (; i < meets.length && !overBudget(); i += 1) {
-          const meet = itemAt(meets, i);
-          await rebuildTarget(ctx, `meet ${meet}`, [{ kind: 'meet', key: meet }], () => rebuildMeet(ctx, meet));
-        }
-        return i < meets.length ? await next('meets', i) : await next('reference', 0);
-      }
-      case 'reference': {
-        await rebuildTarget(ctx, 'reference tables', [...REFERENCE_TABLE_HINTS, { kind: 'adaptive', key: '1' }], () =>
-          ctx.runMutation(internal.views.buildReferenceTables, {}),
-        );
-        await rebuildTarget(ctx, 'club list', [{ kind: 'table', key: 'athletes' }], () => ctx.runAction(internal.views.buildClubs, {}));
-        await rebuildTarget(ctx, 'WSO records', [{ kind: 'table', key: 'wso_records' }], () => ctx.runMutation(internal.views.buildWso, {}));
-        await rebuildTarget(ctx, 'meet name index', [], () => ctx.runAction(internal.meetNames.buildMeetNames, {}));
-        return await next('sweep', 0);
-      }
-      case 'sweep': {
-        let after = args.after ?? '';
-        for (;;) {
-          const page: { after: string | null; deleted: number } = await ctx.runMutation(internal.views.sweepViewsPage, {
-            after,
-            before: args.startedAt,
-          });
-          if (page.after === null) break;
-          after = page.after;
-          if (overBudget()) return await next('sweep', 0, { after });
-        }
-        while ((await ctx.runMutation(internal.views.deleteHintsUpdatedBefore, { before: args.startedAt })) === HINT_DELETE_BATCH) {
-        }
-        await ctx.runMutation(internal.views.setRebuilding, { rebuilding: false });
-        await ctx.scheduler.runAfter(0, internal.views.refresh, {});
-        return 'done';
+        if (keys.length < PRUNE_PAGE) return yield* next('nat', 0);
+        after = last(keys);
+        if (overBudget()) return yield* next('prune', 0, { after });
       }
     }
-  },
+    case 'nat': {
+      const text = yield* jsonView(REBUILD_CLASSES_VIEW);
+      const classes = yield* computing(() => parsedAs(text ?? '[]', isStringList, 'the classes to rebuild'));
+      let i = args.offset;
+      for (; i < classes.length && !overBudget(); i += 1) {
+        const key = itemAt(classes, i);
+        const [federation, ageCategory] = yield* computing(() => parsedAs(key, isTextPair, 'a class to rebuild'));
+        yield* rebuildTarget(ctx, natKey(federation, ageCategory), [{ kind: 'nat', key }], attempting(() => ctx.runAction(internal.views.buildNat, { federation, ageCategory })));
+      }
+      return i < classes.length ? yield* next('nat', i) : yield* next('meets', 0);
+    }
+    case 'meets': {
+      const meets = yield* (args.offset === 0 ? discoverMeets(ctx) : loadMeetIndex(ctx));
+      if (args.offset === 0) yield* attempting(() => ctx.runMutation(internal.views.storeMeetIndex, { chunks: jsonChunks(meets) }));
+      let i = args.offset;
+      for (; i < meets.length && !overBudget(); i += 1) {
+        const meet = itemAt(meets, i);
+        yield* rebuildTarget(ctx, `meet ${meet}`, [{ kind: 'meet', key: meet }], rebuildMeet(ctx, meet));
+      }
+      return i < meets.length ? yield* next('meets', i) : yield* next('reference', 0);
+    }
+    case 'reference': {
+      yield* rebuildTarget(ctx, 'reference tables', [...REFERENCE_TABLE_HINTS, { kind: 'adaptive', key: '1' }], attempting(() => ctx.runMutation(internal.views.buildReferenceTables, {})));
+      yield* rebuildTarget(ctx, 'club list', [{ kind: 'table', key: 'athletes' }], attempting(() => ctx.runAction(internal.views.buildClubs, {})));
+      yield* rebuildTarget(ctx, 'WSO records', [{ kind: 'table', key: 'wso_records' }], attempting(() => ctx.runMutation(internal.views.buildWso, {})));
+      yield* rebuildTarget(ctx, 'meet name index', [], attempting(() => ctx.runAction(internal.meetNames.buildMeetNames, {})));
+      return yield* next('sweep', 0);
+    }
+    case 'sweep': {
+      let after = args.after ?? '';
+      for (;;) {
+        const page: SweptPage = yield* attempting((): Promise<SweptPage> => ctx.runMutation(internal.views.sweepViewsPage, { after, before: args.startedAt }));
+        if (page.after === null) break;
+        after = page.after;
+        if (overBudget()) return yield* next('sweep', 0, { after });
+      }
+      const deleteOldHints = attempting((): Promise<number> => ctx.runMutation(internal.views.deleteHintsUpdatedBefore, { before: args.startedAt }));
+      while ((yield* deleteOldHints) === HINT_DELETE_BATCH) {
+      }
+      yield* attempting(() => ctx.runMutation(internal.views.setRebuilding, { rebuilding: false }));
+      yield* attempting(() => ctx.scheduler.runAfter(0, internal.views.refresh, {}));
+      return 'done';
+    }
+  }
+});
+
+export const rebuildStage = internalAction({
+  args: rebuildStageArgs,
+  handler: (ctx, args): Promise<string> => runHandler(runStage(ctx, args)),
 });
 
 const REBUILD_HINT_MARGIN_MS = 60 * 1000;
 
-export async function startRebuild(ctx: ActionCtx, options: { again: boolean; restarted?: boolean; from?: RebuildPosition | null }): Promise<void> {
-  await ctx.runMutation(internal.views.setRebuilding, { rebuilding: true, restarted: options.restarted, fresh: !options.from });
-  await ctx.runMutation(internal.views.queueRefresh, { delayMs: REBUILD_WAIT_MS });
+export const startRebuild = Effect.fnUntraced(function* (ctx: ActionCtx, options: { again: boolean; restarted?: boolean; from?: RebuildPosition | null }): Effect.fn.Return<void, AttemptFailed> {
+  yield* attempting(() => ctx.runMutation(internal.views.setRebuilding, { rebuilding: true, restarted: options.restarted, fresh: !options.from }));
+  yield* attempting(() => ctx.runMutation(internal.views.queueRefresh, { delayMs: REBUILD_WAIT_MS }));
   const from = options.from ?? null;
   const position = from
     ? { ...from, again: from.again || options.again }
     : { stage: 'scan' as const, offset: 0, again: options.again, startedAt: Date.now() - REBUILD_HINT_MARGIN_MS };
-  await ctx.scheduler.runAfter(0, internal.views.rebuildStage, position);
-}
+  yield* attempting(() => ctx.scheduler.runAfter(0, internal.views.rebuildStage, position));
+});
+
+const startUnlessRunning = Effect.fnUntraced(function* (ctx: ActionCtx, begin: RefreshBegin) {
+  if (begin.rebuilding && begin.rebuildHeartbeat !== null && Date.now() - begin.rebuildHeartbeat < REBUILD_STALE_MS) {
+    yield* attempting(() => ctx.runMutation(internal.views.requestAnotherRebuild, {}));
+    return 'already running; another rebuild starts when it ends';
+  }
+  yield* startRebuild(ctx, { again: false });
+  return 'scheduled';
+});
+
+const rebuildEverything = Effect.fnUntraced(function* (ctx: ActionCtx) {
+  const begin = yield* beginOrRetry(ctx, internal.views.rebuildAll, { retry: false });
+  if (begin.busy) {
+    yield* attempting(() => ctx.scheduler.runAfter(REFRESH_BUSY_RETRY_MS, internal.views.rebuildAll, {}));
+    return 'a refresh is running; the rebuild starts when it ends';
+  }
+  return yield* holdingLease(ctx, begin, startUnlessRunning(ctx, begin));
+});
 
 export const rebuildAll = internalAction({
   args: {},
-  handler: async (ctx): Promise<string> => {
-    const begin = await beginOrRetry(ctx, internal.views.rebuildAll, { retry: false });
-    if (begin.busy) {
-      await ctx.scheduler.runAfter(REFRESH_BUSY_RETRY_MS, internal.views.rebuildAll, {});
-      return 'a refresh is running; the rebuild starts when it ends';
-    }
-    try {
-      if (begin.rebuilding && begin.rebuildHeartbeat !== null && Date.now() - begin.rebuildHeartbeat < REBUILD_STALE_MS) {
-        await ctx.runMutation(internal.views.requestAnotherRebuild, {});
-        return 'already running; another rebuild starts when it ends';
-      }
-      await startRebuild(ctx, { again: false });
-      return 'scheduled';
-    } finally {
-      if (begin.lease !== null) await ctx.runMutation(internal.views.releaseRefresh, { lease: begin.lease });
-    }
-  },
+  handler: (ctx): Promise<string> => runHandler(rebuildEverything(ctx)),
 });
