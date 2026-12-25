@@ -1,4 +1,4 @@
-import { escapeHtml } from '../../convex/lib/email';
+import { escapeHtml } from '../../convex/lib/escapeHtml';
 import type { Check, DocumentLine, DocumentReport, JobReport, RecordChange, Report } from './report';
 
 const SHOWN_CHANGES = 400;
