@@ -431,6 +431,7 @@ describe("readWidgetSource", () => {
         lastUpdatedAt: now,
         source: "network" as const,
       })),
+      publishFresh: jest.fn(),
       subscribe: jest.fn(() => () => {}),
       isEqual: (left, right) => left === right,
     };

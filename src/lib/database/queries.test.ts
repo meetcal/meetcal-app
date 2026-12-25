@@ -2,11 +2,9 @@ import {
   fetchAthleteResults,
   fetchAthletesWithSession,
   fetchRecentAthleteHistoryForNames,
-  fetchSchedule,
   searchAthletesByName,
 } from "@/lib/database/queries";
 
-const mockFetchApiSchedule = jest.fn();
 const mockFetchApiAthletesWithSession = jest.fn();
 const mockFetchApiAthletes = jest.fn();
 const mockFetchApiRecentResultsByNames = jest.fn();
@@ -14,7 +12,6 @@ const mockFetchAthlete = jest.fn();
 const mockSearchApi = jest.fn();
 
 jest.mock("@/lib/api/meets-api", () => ({
-  fetchApiSchedule: (...args: unknown[]) => mockFetchApiSchedule(...args),
   fetchApiAthletesWithSession: (...args: unknown[]) =>
     mockFetchApiAthletesWithSession(...args),
   fetchApiAthletes: (...args: unknown[]) => mockFetchApiAthletes(...args),
@@ -45,51 +42,6 @@ const deferred = <T,>() => {
   });
   return { promise, resolve, reject };
 };
-
-describe("fetchSchedule", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    jest.spyOn(console, "error").mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    jest.restoreAllMocks();
-  });
-
-  it("asks the API for the schedule alone", async () => {
-    mockFetchApiSchedule.mockResolvedValue([]);
-
-    await fetchSchedule("Test Meet");
-
-    expect(mockFetchApiSchedule).toHaveBeenCalledWith("Test Meet");
-  });
-
-  it("joins an in-flight request for the same meet and releases it afterwards", async () => {
-    const pending = deferred<unknown[]>();
-    mockFetchApiSchedule.mockReturnValueOnce(pending.promise);
-
-    const first = fetchSchedule("Test Meet");
-    const second = fetchSchedule("Test Meet");
-    await tick();
-    expect(mockFetchApiSchedule).toHaveBeenCalledTimes(1);
-
-    pending.resolve([]);
-    await expect(first).resolves.toEqual([]);
-    await expect(second).resolves.toEqual([]);
-
-    mockFetchApiSchedule.mockResolvedValueOnce([]);
-    await fetchSchedule("Test Meet");
-    expect(mockFetchApiSchedule).toHaveBeenCalledTimes(2);
-  });
-
-  it("rethrows a failed fetch and does not keep it in flight", async () => {
-    mockFetchApiSchedule.mockRejectedValueOnce(new Error("boom"));
-    await expect(fetchSchedule("Test Meet")).rejects.toThrow("boom");
-
-    mockFetchApiSchedule.mockResolvedValueOnce([]);
-    await expect(fetchSchedule("Test Meet")).resolves.toEqual([]);
-  });
-});
 
 describe("fetchAthletesWithSession", () => {
   beforeEach(() => {

@@ -5,23 +5,21 @@ import type { Schedule } from "@/types/schedule";
 import { useScheduleData } from "@/hooks/useScheduleData";
 import { useStartupScreenReport } from "@/hooks/useStartupScreenReport";
 import { createStartupTiming, scheduleScreenOutcome } from "@/lib/startup-timing";
-import { primeScheduleCache, resetSchedulePrimeForTests } from "@/lib/database/schedule-resource";
+import {
+  primeScheduleCache,
+  resetSchedulePrimeForTests,
+  scheduleResource,
+} from "@/lib/database/schedule-resource";
+import { rawStoredSchedule } from "@/test-support/stored-schedule";
 
 const mockGetMeetSchedule = jest.fn<Promise<Schedule>, [string]>();
-const mockSaveMeetSchedule = jest.fn<Promise<void>, [string, Schedule]>();
 const mockFetchSchedule = jest.fn<Promise<Schedule>, [string]>();
 
 jest.mock("@/lib/database/meet-data-reads", () => ({
   getMeetSchedule: (meet: string) => mockGetMeetSchedule(meet),
 }));
-jest.mock("@/lib/database/meet-data-saves", () => ({
-  saveMeetSchedule: (meet: string, schedule: unknown) =>
-    mockSaveMeetSchedule(meet, schedule as never),
-}));
-jest.mock("@/lib/database/offline-store-index", () => ({ getMeetWriteGeneration: () => 0 }));
-
-jest.mock("@/lib/database/queries", () => ({
-  fetchSchedule: (meet: string) => mockFetchSchedule(meet),
+jest.mock("@/lib/api/meets-api", () => ({
+  fetchApiSchedule: (meet: string) => mockFetchSchedule(meet),
 }));
 
 jest.mock("@/lib/networkUtils", () => ({
@@ -46,7 +44,7 @@ const DAY: Schedule[number] = {
 
 const flush = async () => {
   await act(async () => {
-    for (let i = 0; i < 8; i += 1) await Promise.resolve();
+    for (let i = 0; i < 40; i += 1) await Promise.resolve();
   });
 };
 
@@ -73,7 +71,6 @@ describe("useScheduleData", () => {
     jest.clearAllMocks();
     resetSchedulePrimeForTests();
     captured = null;
-    mockSaveMeetSchedule.mockResolvedValue(undefined);
   });
 
   it("paints a primed schedule from the cache while the fetch is pending", async () => {
@@ -178,7 +175,8 @@ describe("useScheduleData", () => {
     });
     await flush();
 
-    expect(mockSaveMeetSchedule).not.toHaveBeenCalled();
+    expect(captured!.schedule).toEqual([DAY]);
+    await expect(rawStoredSchedule("Empty Response Meet")).resolves.toBeNull();
 
     act(() => {
       tree.unmount();
@@ -195,9 +193,7 @@ describe("useScheduleData", () => {
     });
     await flush();
 
-    expect(mockSaveMeetSchedule).toHaveBeenCalledWith("Fresh Schedule Meet", [
-      DAY,
-    ]);
+    await expect(rawStoredSchedule("Fresh Schedule Meet")).resolves.toEqual([DAY]);
     expect(captured!.schedule).toEqual([DAY]);
 
     act(() => {

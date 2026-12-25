@@ -2,13 +2,14 @@ import { MeetName } from '@/data/types/meet';
 import { normalizeAthleteName, uniqueAthleteNames } from '@/lib/athletes';
 import { getMeetData, getMeetLiftingResults } from '@/lib/database/meet-data-reads';
 import { saveAthleteBestsBatch } from '@/lib/database/athlete-bests-store';
-import { saveMeetAthletes, saveMeetLiftingResults, saveMeetSchedule } from '@/lib/database/meet-data-saves';
+import { saveMeetAthletes, saveMeetLiftingResults } from '@/lib/database/meet-data-saves';
 import { type ApiMeetPackage, fetchApiMeetPackageConditional } from '@/lib/api/meet-package-api';
 import { mapApiAthletes, mapApiLiftingResult } from '@/lib/api/api-athlete-mappers';
 import { mapPackageSchedule } from '@/lib/api/api-meet-mappers';
 import { clearPackageEtag, getStoredPackageEtag } from './package-etags';
 import { namesWithChangedPackageData, packageYearBests, readPackageBestsSnapshot, writePackageBestsSnapshot } from './package-bests-snapshot';
 import { addPendingHistoryNames } from './history-download-state';
+import { requireStored, scheduleResource } from './schedule-resource';
 
 export function validatePrefetchedLiftingResults(
   meet: MeetName,
@@ -92,9 +93,7 @@ export async function ingestMeetPackage(
     }
   }
 
-  if (schedule.length > 0) {
-    await saveMeetSchedule(meet, schedule);
-  }
+  requireStored(await scheduleResource.publishFresh(schedule, meet));
   const rosterSaved = await saveMeetAthletes(meet, athletes);
 
   if (liftingResults.length > 0) {

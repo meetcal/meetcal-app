@@ -4,9 +4,10 @@ import { showToast } from "@/components/ui/Toast";
 import type { LiftResult } from "@/data/types/athletes";
 import { isMeetName, type MeetName } from "@/data/types/meet";
 import { getMeetData } from "@/lib/database/meet-data-reads";
-import { markMeetAthletesCurrent, saveMeetAthletes, saveMeetSchedule } from "@/lib/database/meet-data-saves";
+import { markMeetAthletesCurrent, saveMeetAthletes } from "@/lib/database/meet-data-saves";
 import { getMeetAthletesTag } from "@/lib/database/offline-store-index";
-import { fetchRosterTagged, fetchSchedule } from "@/lib/database/queries";
+import { fetchRosterTagged } from "@/lib/database/queries";
+import { scheduleResource } from "@/lib/database/schedule-resource";
 import { useRetryOnReconnect } from "@/hooks/useRetryOnReconnect";
 import {
   freshRosterReplacesShown,
@@ -20,10 +21,13 @@ import type { Schedule } from "@/types/schedule";
 const REFRESH_FAILED_MESSAGE = "Failed to refresh start list data. Please try again.";
 
 async function loadMeetSnapshot(meet: MeetName) {
-  const cachedMeetData = await getMeetData(meet).catch(() => null);
+  const [cachedMeetData, cachedSchedule] = await Promise.all([
+    getMeetData(meet).catch(() => null),
+    scheduleResource.loadCached(meet),
+  ]);
   return {
     cachedAthletes: cachedMeetData?.athletes ?? [],
-    cachedSchedule: cachedMeetData?.schedule ?? [],
+    cachedSchedule: cachedSchedule?.data ?? [],
     athletesSyncedAt: cachedMeetData?.athletesSyncedAt ?? 0,
   };
 }
@@ -98,7 +102,7 @@ export function useStartListData(selectedMeet: string | null) {
       if (isStale()) return;
       const [rosterResult, scheduleResult] = await Promise.allSettled([
         fetchRosterTagged(validMeet, rosterTag),
-        fetchSchedule(validMeet),
+        scheduleResource.revalidate(validMeet),
       ]);
 
       if (isStale()) return;
@@ -122,10 +126,7 @@ export function useStartListData(selectedMeet: string | null) {
       }
 
       if (scheduleResult.status === "fulfilled") {
-        nextSchedule = scheduleResult.value;
-        if (nextSchedule.length > 0) {
-          saveMeetSchedule(validMeet, nextSchedule).catch(() => {});
-        }
+        nextSchedule = scheduleResult.value.data;
       }
 
       if (rosterResult.status === "rejected" && forceRefresh) {

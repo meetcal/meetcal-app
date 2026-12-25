@@ -1,7 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { prefetchCriticalMeetData, prefetchMeetData } from "@/lib/database/meet-manager";
 import { touchMeetAccess } from "@/lib/database/meet-cache-eviction";
-import type { Schedule } from "@/types/schedule";
 
 jest.mock("@react-native-async-storage/async-storage", () => ({
   __esModule: true,
@@ -18,8 +17,6 @@ jest.mock("@react-native-async-storage/async-storage", () => ({
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
 }));
-
-const mockFetchSchedule = jest.fn();
 
 const mockFetchAthletesWithSession = jest.fn();
 
@@ -64,7 +61,10 @@ const mockPruneOrphanedAthleteHistory = jest.fn(
 
 const mockClearImplicitMeetData = jest.fn(async (_meet?: string): Promise<void> => undefined);
 
-const mockSaveMeetSchedule = jest.fn(async () => undefined);
+const mockScheduleResource = {
+  revalidate: jest.fn(async (_meet: string) => ({ stored: true })),
+  publishFresh: jest.fn(async (_schedule: unknown[], _meet: string) => ({ stored: true })),
+};
 
 const mockSaveMeetAthletes = jest.fn(async (): Promise<boolean> => true);
 
@@ -93,8 +93,15 @@ const mockFetchRosterTagged = jest.fn(async (meet: string, _knownTag: string | n
 }));
 
 jest.mock("@/lib/database/queries", () => ({
-  fetchSchedule: (...args: unknown[]) => mockFetchSchedule(...args),
   fetchRosterTagged: (meet: string, knownTag: string | null) => mockFetchRosterTagged(meet, knownTag),
+}));
+
+jest.mock("@/lib/database/schedule-resource", () => ({
+  ...jest.requireActual("@/lib/database/schedule-resource"),
+  scheduleResource: {
+    revalidate: (meet: string) => mockScheduleResource.revalidate(meet),
+    publishFresh: (schedule: unknown[], meet: string) => mockScheduleResource.publishFresh(schedule, meet),
+  },
 }));
 
 jest.mock("@/lib/api/meet-package-api", () => ({
@@ -168,8 +175,6 @@ jest.mock("@/lib/database/meet-data-saves", () => ({
     mockSaveMeetAthletes.apply(null, args),
   saveMeetLiftingResults: jest.fn(async () => undefined),
   markMeetAthletesCurrent: jest.fn(async () => undefined),
-  saveMeetSchedule: (...args: unknown[]) =>
-    mockSaveMeetSchedule.apply(null, args),
 }));
 
 const mockGetItem = AsyncStorage.getItem as jest.Mock;
@@ -202,21 +207,6 @@ describe("cache eviction during prefetch", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockFetchAthletesWithSession.mockResolvedValue([]);
-    mockFetchSchedule.mockResolvedValue([
-      {
-        date: "Future Day 1",
-        fullDate: "2099-01-01",
-        sessions: [
-          {
-            id: "session-1",
-            number: 1,
-            startTime: "8:00 AM",
-            weighInTime: "6:00 AM",
-            platforms: [{ platform: "Red", weightClass: "Red class" }],
-          },
-        ],
-      },
-    ] as Schedule);
   });
 
   afterEach(() => {
@@ -454,7 +444,6 @@ describe("eviction during a full prefetch", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockFetchAthletesWithSession.mockResolvedValue([]);
-    mockFetchSchedule.mockResolvedValue([]);
     setExplicitlyDownloaded(() => false);
   });
 

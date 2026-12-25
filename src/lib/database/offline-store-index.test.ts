@@ -2,7 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clearAllMeetData, clearMeetData, listStoredMeets } from "@/lib/database/meet-data-clears";
 import { getMeetData, getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { getMeetWriteGeneration, initStore } from "@/lib/database/offline-store-index";
-import { saveMeetAthletes, saveMeetSchedule } from "@/lib/database/meet-data-saves";
+import { saveMeetAthletes } from "@/lib/database/meet-data-saves";
+import { storeSchedule } from "@/test-support/stored-schedule";
 
 const mockStorage = new Map<string, string>();
 
@@ -51,7 +52,7 @@ describe("meet write generation", () => {
 
   it("changes when a write to the meet is queued and again when it lands", async () => {
     const before = getMeetWriteGeneration("Gen Meet");
-    const saving = saveMeetSchedule("Gen Meet", schedule);
+    const saving = storeSchedule("Gen Meet", schedule);
     const queued = getMeetWriteGeneration("Gen Meet");
     expect(queued).not.toBe(before);
 
@@ -77,7 +78,7 @@ describe("meet write generation", () => {
   });
 
   it("is left alone by reads", async () => {
-    await saveMeetSchedule("Gen Meet", schedule);
+    await storeSchedule("Gen Meet", schedule);
     await Promise.resolve();
     const settled = getMeetWriteGeneration("Gen Meet");
     await getMeetSchedule("Gen Meet");

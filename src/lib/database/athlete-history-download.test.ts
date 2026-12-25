@@ -19,8 +19,6 @@ jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
 }));
 
-const mockFetchSchedule = jest.fn();
-
 const mockFetchAthletesWithSession = jest.fn();
 
 const mockFetchApiMeetPackage = jest.fn();
@@ -64,7 +62,10 @@ const mockPruneOrphanedAthleteHistory = jest.fn(
 
 const mockClearImplicitMeetData = jest.fn(async (_meet?: string): Promise<void> => undefined);
 
-const mockSaveMeetSchedule = jest.fn(async () => undefined);
+const mockScheduleResource = {
+  revalidate: jest.fn(async (_meet: string) => ({ stored: true })),
+  publishFresh: jest.fn(async (_schedule: unknown[], _meet: string) => ({ stored: true })),
+};
 
 const mockSaveMeetAthletes = jest.fn(async (): Promise<boolean> => true);
 
@@ -83,9 +84,16 @@ const mockClearMeetData = jest.fn(
 const mockGetMeetAthletesSyncedAt = jest.fn(async (_meet: string): Promise<number> => 0);
 
 jest.mock("@/lib/database/queries", () => ({
-  fetchSchedule: (...args: unknown[]) => mockFetchSchedule(...args),
   fetchAthletesWithSession: (...args: unknown[]) =>
     mockFetchAthletesWithSession(...args),
+}));
+
+jest.mock("@/lib/database/schedule-resource", () => ({
+  ...jest.requireActual("@/lib/database/schedule-resource"),
+  scheduleResource: {
+    revalidate: (meet: string) => mockScheduleResource.revalidate(meet),
+    publishFresh: (schedule: unknown[], meet: string) => mockScheduleResource.publishFresh(schedule, meet),
+  },
 }));
 
 jest.mock("@/lib/api/meet-package-api", () => ({
@@ -157,8 +165,6 @@ jest.mock("@/lib/database/meet-data-saves", () => ({
   saveMeetAthletes: (...args: unknown[]) =>
     mockSaveMeetAthletes.apply(null, args),
   saveMeetLiftingResults: jest.fn(async () => undefined),
-  saveMeetSchedule: (...args: unknown[]) =>
-    mockSaveMeetSchedule.apply(null, args),
 }));
 
 

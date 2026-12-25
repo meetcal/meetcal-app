@@ -1,81 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { Schedule } from '@/types/schedule';
 import type { LiftResult, AthleteMeetResult } from '@/data/types/athletes';
 import { devLog } from '@/lib/logger';
-import { isSchedule, scheduleShapeProblem } from '@/lib/schedule-shape';
 import { normalizeLiftResults } from '@/lib/athletes';
 import { emptyMeetEntry, getStore, meetDataWrites, updateStore } from './offline-store-index';
-import { ATHLETES_KEY_PREFIX, LIFTING_RESULTS_KEY_PREFIX, SCHEDULE_KEY_PREFIX } from './offline-storage-keys';
+import { ATHLETES_KEY_PREFIX, LIFTING_RESULTS_KEY_PREFIX } from './offline-storage-keys';
 import { saveSessionAthleteCaches } from './session-roster-cache';
 import { writeStoredLiftingResults } from './lifting-results-blob';
 import { encodePersistedTag } from './persisted-tag';
-import { refreshCalendarEvents } from '@/utils/calendar';
-
-function storedSchedule(raw: string | null): Schedule | null {
-  if (!raw) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return isSchedule(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-function moveCalendarEvents(meetId: string, previousRaw: string | null, next: Schedule): void {
-  const previous = storedSchedule(previousRaw);
-  if (!previous) return;
-  refreshCalendarEvents(meetId, previous, next).catch((error: unknown) => {
-    console.warn('Calendar: could not move events to the new schedule', error);
-  });
-}
-
-export async function saveMeetSchedule(meetId: string, schedule: Schedule): Promise<void> {
-  return meetDataWrites(meetId, async () => {
-    try {
-    
-      const problem = scheduleShapeProblem(schedule);
-      if (problem) {
-        console.error(problem);
-        throw new Error(problem);
-      }
-      if (schedule.length === 0) {
-        console.error('Invalid schedule: empty array');
-        throw new Error('Empty schedule');
-      }
-
-      const scheduleKey = `${SCHEDULE_KEY_PREFIX}${meetId}`;
-      const scheduleString = JSON.stringify(schedule);
-      const existingSchedule = await AsyncStorage.getItem(scheduleKey);
-      if (existingSchedule !== scheduleString) {
-        await AsyncStorage.setItem(scheduleKey, scheduleString);
-        moveCalendarEvents(meetId, existingSchedule, schedule);
-      }
-
-      try {
-        await updateStore((store) => {
-          const currentAthletesKey = store.meets[meetId]?.athletesKey || `${ATHLETES_KEY_PREFIX}${meetId}`;
-          const currentLiftingResultsKey = store.meets[meetId]?.liftingResultsKey || `${LIFTING_RESULTS_KEY_PREFIX}${meetId}`;
-          store.meets[meetId] = {
-            schedule: null,
-            scheduleKey: scheduleKey,
-            athletesKey: currentAthletesKey,
-            athletes: [],
-            liftingResultsKey: currentLiftingResultsKey,
-            lastSyncTime: Date.now(),
-            athletesSyncedAt: store.meets[meetId]?.athletesSyncedAt ?? 0,
-            ...(store.meets[meetId]?.athletesTag ? { athletesTag: store.meets[meetId]?.athletesTag } : {}),
-          };
-        });
-      } catch (metadataError) {
-        console.warn('Saved schedule payload but failed to update store metadata:', metadataError);
-      }
-
-    } catch (error) {
-      console.error('Error saving meet schedule:', error);
-      throw error;
-    }
-  });
-}
 
 export const UNCHANGED_SYNC_STAMP_INTERVAL_MS = 15 * 60 * 1000;
 

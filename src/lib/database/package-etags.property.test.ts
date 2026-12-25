@@ -5,11 +5,6 @@ import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
 
 jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true) }));
 
-jest.mock('@/lib/database/queries', () => ({
-  fetchSchedule: jest.fn(async () => []),
-  fetchAthletesWithSession: jest.fn(async () => []),
-}));
-
 const ETAG_KEY = '@meet_package_etag_v1';
 
 const meetNameArb = fc.oneof(

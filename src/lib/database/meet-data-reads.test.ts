@@ -1,7 +1,8 @@
 import { clearMeetData } from "@/lib/database/meet-data-clears";
 import { getMeetData, getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { initStore } from "@/lib/database/offline-store-index";
-import { saveMeetSchedule } from "@/lib/database/meet-data-saves";
+import { saveMeetLiftingResults } from "@/lib/database/meet-data-saves";
+import { storeSchedule } from "@/test-support/stored-schedule";
 
 const mockStorage = new Map<string, string>();
 
@@ -46,7 +47,7 @@ describe("offline-store corrupt payload handling", () => {
     ["a day with no sessions list", "[{\"date\":\"2026-06-20\",\"fullDate\":\"2026-06-20\"}]"],
     ["a session with no platforms list", "[{\"date\":\"2026-06-20\",\"fullDate\":\"2026-06-20\",\"sessions\":[{\"id\":\"1\",\"number\":1}]}]"],
   ])("reads no cached schedule when the payload is %s", async (_label, payload) => {
-    await saveMeetSchedule("Test Meet", [
+    await storeSchedule("Test Meet", [
       {
         date: "2026-06-20",
         fullDate: "2026-06-20",

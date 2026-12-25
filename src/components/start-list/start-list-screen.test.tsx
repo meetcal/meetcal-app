@@ -142,11 +142,12 @@ jest.mock("react-native-safe-area-context", () => ({
 jest.mock("@/lib/database/meet-data-reads", () => ({ getMeetData: jest.fn() }));
 jest.mock("@/lib/database/meet-data-saves", () => ({
   saveMeetAthletes: jest.fn(async () => {}),
-  saveMeetSchedule: jest.fn(async () => {}),
 }));
 jest.mock("@/lib/database/queries", () => ({
   fetchAthletesWithSession: jest.fn(async () => []),
-  fetchSchedule: jest.fn(async () => []),
+}));
+jest.mock("@/lib/database/schedule-resource", () => ({
+  scheduleResource: { loadCached: jest.fn(async () => null), revalidate: jest.fn(async () => ({ data: [] })) },
 }));
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => false),

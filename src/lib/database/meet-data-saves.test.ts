@@ -3,14 +3,9 @@ import { clearMeetData } from "@/lib/database/meet-data-clears";
 import { getMeetData, getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { getMeetAthletesSyncedAt, initStore } from "@/lib/database/offline-store-index";
 import { getSessionAthletesFromMeetCache, saveSessionAthletes } from "@/lib/database/session-roster-cache";
-import { markMeetScheduleVerified, saveMeetAthletes, saveMeetSchedule } from "@/lib/database/meet-data-saves";
+import { markMeetScheduleVerified, saveMeetAthletes, saveMeetLiftingResults } from "@/lib/database/meet-data-saves";
 import { itemAt } from "@/test-support/checked-access";
-import { refreshCalendarEvents } from "@/utils/calendar";
-import type { Schedule } from "@/types/schedule";
-
-jest.mock("@/utils/calendar", () => ({
-  refreshCalendarEvents: jest.fn(async () => 0),
-}));
+import { storeSchedule } from "@/test-support/stored-schedule";
 
 const mockStorage = new Map<string, string>();
 
@@ -213,7 +208,7 @@ describe("offline-store athlete lifting results", () => {
       },
     ] as any;
 
-    await saveMeetSchedule("Test Meet", schedule);
+    await storeSchedule("Test Meet", schedule);
 
     const meetData = await getMeetData("Test Meet" as any);
     expect(meetData.scheduleKey).toBe("meetcal_schedule_Test Meet");
@@ -221,7 +216,7 @@ describe("offline-store athlete lifting results", () => {
   });
 
   it("reads a schedule without touching the roster or writing the index", async () => {
-    await saveMeetSchedule("Test Meet", [
+    await storeSchedule("Test Meet", [
       {
         date: "2026-06-20",
         fullDate: "2026-06-20",
@@ -240,57 +235,7 @@ describe("offline-store athlete lifting results", () => {
     expect(setItem).not.toHaveBeenCalled();
   });
 
-  it("does not rewrite an unchanged schedule payload", async () => {
-    const schedule = [
-      {
-        date: "2026-06-20",
-        fullDate: "2026-06-20",
-        sessions: [
-          {
-            id: "Test Meet-1-Red",
-            number: 1,
-            startTime: "10:00 AM",
-            weighInTime: "8:00 AM",
-            platforms: [
-              {
-                platform: "Red",
-                weightClass: "71kg",
-                platformStartTime: "10:00 AM",
-              },
-            ],
-          },
-        ],
-      },
-    ] as any;
-
-    await saveMeetSchedule("Test Meet", schedule);
-
-    const setItem = AsyncStorage.setItem as jest.Mock;
-    setItem.mockClear();
-    await saveMeetSchedule("Test Meet", schedule);
-
-    expect(
-      setItem.mock.calls.filter(([key]) =>
-        String(key).startsWith("meetcal_schedule_"),
-      ),
-    ).toHaveLength(0);
-    expect(
-      setItem.mock.calls.some(([key]) => String(key) === "meetcal_offline_store"),
-    ).toBe(true);
-    await expect(getMeetSchedule("Test Meet")).resolves.toEqual(schedule);
-
-    const changed = [{ ...schedule[0], fullDate: "2026-06-21" }] as any;
-    setItem.mockClear();
-    await saveMeetSchedule("Test Meet", changed);
-    expect(
-      setItem.mock.calls.filter(([key]) =>
-        String(key).startsWith("meetcal_schedule_"),
-      ),
-    ).toHaveLength(1);
-    await expect(getMeetSchedule("Test Meet")).resolves.toEqual(changed);
-  });
-
-  it.each(["{invalid-json", "[null]"])(
+  it.each([null, "[]", "{invalid-json", "[null]", '[{"name":123,"session":{"platform":42}}]'])(
     "reads and clears session athletes with session cache %s", async (sessionPayload) => {
     await saveMeetAthletes("Test Meet", [
       {
@@ -360,7 +305,7 @@ describe("roster freshness stamp", () => {
     nowSpy.mockReturnValue(1_000);
     await saveMeetAthletes("Test Meet", [{ name: "A", meet: "Test Meet" }] as any);
     nowSpy.mockReturnValue(9_000);
-    await saveMeetSchedule("Test Meet", [
+    await storeSchedule("Test Meet", [
       {
         date: "2026-06-20",
         fullDate: "2026-06-20",
@@ -374,115 +319,6 @@ describe("roster freshness stamp", () => {
     expect(meetData.athletesSyncedAt).toBe(1_000);
     await expect(getMeetAthletesSyncedAt("Test Meet")).resolves.toBe(1_000);
     await expect(getMeetAthletesSyncedAt("Other Meet")).resolves.toBe(0);
-  });
-});
-
-describe("saveMeetSchedule moves calendar events", () => {
-  const scheduleAt = (startTime: string): Schedule => [
-    {
-      date: "Saturday, June 20",
-      fullDate: "2026-06-20",
-      sessions: [
-        {
-          id: "Test Meet-1-Red",
-          number: 1,
-          startTime,
-          weighInTime: "",
-          platforms: [{ platform: "Red", weightClass: "71kg" }],
-        },
-      ],
-    },
-  ] as unknown as Schedule;
-
-  beforeEach(async () => {
-    mockStorage.clear();
-    await initStore();
-    jest.mocked(refreshCalendarEvents).mockClear();
-  });
-
-  it("hands the stored and the new schedule over when the schedule changes", async () => {
-    await saveMeetSchedule("Test Meet", scheduleAt("10:00 AM"));
-    await saveMeetSchedule("Test Meet", scheduleAt("1:00 PM"));
-
-    expect(refreshCalendarEvents).toHaveBeenCalledTimes(1);
-    expect(refreshCalendarEvents).toHaveBeenCalledWith("Test Meet", scheduleAt("10:00 AM"), scheduleAt("1:00 PM"));
-  });
-
-  it("moves nothing for a meet's first schedule or an unchanged one", async () => {
-    await saveMeetSchedule("Test Meet", scheduleAt("10:00 AM"));
-    await saveMeetSchedule("Test Meet", scheduleAt("10:00 AM"));
-
-    expect(refreshCalendarEvents).not.toHaveBeenCalled();
-  });
-
-  it("still saves the schedule when moving calendar events fails", async () => {
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-    jest.mocked(refreshCalendarEvents).mockRejectedValueOnce(new Error("calendar busy"));
-    await saveMeetSchedule("Test Meet", scheduleAt("10:00 AM"));
-    await saveMeetSchedule("Test Meet", scheduleAt("1:00 PM"));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    await expect(getMeetSchedule("Test Meet")).resolves.toEqual(scheduleAt("1:00 PM"));
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
-  });
-});
-
-describe("saveMeetSchedule validation", () => {
-  beforeEach(async () => {
-    mockStorage.clear();
-    await initStore();
-  });
-
-  it("keeps a schedule whose session has a blank or unparseable time", async () => {
-    const schedule = [
-      {
-        date: "June 20, 2026",
-        fullDate: "2026-06-20",
-        sessions: [
-          {
-            id: "1",
-            number: 1,
-            startTime: "",
-            weighInTime: "",
-            platforms: [{ platform: "Red", weightClass: "60kg" }],
-          },
-          {
-            id: "2",
-            number: 2,
-            startTime: "1:00 PM",
-            weighInTime: "11:00 AM",
-            platforms: [{ platform: "Blue", weightClass: "71kg" }],
-          },
-        ],
-      },
-    ] as any;
-
-    await expect(saveMeetSchedule("Blank Time Meet", schedule)).resolves.toBeUndefined();
-    await expect(getMeetSchedule("Blank Time Meet")).resolves.toEqual(schedule);
-  });
-
-  it("still rejects a session that is not addressable", async () => {
-    const error = jest.spyOn(console, "error").mockImplementation(() => {});
-    await expect(
-      saveMeetSchedule("Bad Meet", [
-        {
-          date: "June 20, 2026",
-          fullDate: "2026-06-20",
-          sessions: [{ id: "", number: 1, startTime: "9:00 AM", weighInTime: "7:00 AM", platforms: [] }],
-        },
-      ] as any),
-    ).rejects.toThrow("Invalid session structure");
-    await expect(
-      saveMeetSchedule("Bad Meet", [
-        {
-          date: "June 20, 2026",
-          fullDate: "2026-06-20",
-          sessions: [{ id: "1", number: 1, startTime: "9:00 AM", weighInTime: "7:00 AM", platforms: "Red" }],
-        },
-      ] as any),
-    ).rejects.toThrow("Invalid session structure");
-    error.mockRestore();
   });
 });
 
@@ -503,7 +339,7 @@ describe("schedule sync stamp (#397)", () => {
   });
 
   it("restamps a checked, unchanged schedule only once the stamp is old enough", async () => {
-    await saveMeetSchedule("Stamp Meet", SCHEDULE);
+    await storeSchedule("Stamp Meet", SCHEDULE);
     const savedAt = (await getMeetData("Stamp Meet" as never)).lastSyncTime;
 
     await expect(markMeetScheduleVerified("Stamp Meet", savedAt + 60_000, 15 * 60_000)).resolves.toBe(false);
@@ -514,7 +350,7 @@ describe("schedule sync stamp (#397)", () => {
   });
 
   it("does not rewind a newer stamp a save wrote while the check waited", async () => {
-    await saveMeetSchedule("Stamp Meet", SCHEDULE);
+    await storeSchedule("Stamp Meet", SCHEDULE);
     const index = JSON.parse(mockStorage.get("meetcal_offline_store")!);
     const savedAt: number = index.meets["Stamp Meet"].lastSyncTime;
     const stale = JSON.parse(JSON.stringify(index));
@@ -531,7 +367,7 @@ describe("schedule sync stamp (#397)", () => {
   });
 
   it("reads the schedule without the roster", async () => {
-    await saveMeetSchedule("Stamp Meet", SCHEDULE);
+    await storeSchedule("Stamp Meet", SCHEDULE);
     const getItem = jest.mocked(AsyncStorage.getItem);
     getItem.mockClear();
     await getMeetSchedule("Stamp Meet");

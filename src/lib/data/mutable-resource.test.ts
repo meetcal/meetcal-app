@@ -112,6 +112,49 @@ describe("createMutableResource", () => {
     expect(result.changed).toBe(true);
   });
 
+  describe("data that arrived by another route", () => {
+    function resourceHolding(cached: { value: number }) {
+      const persist = jest.fn(async (_data: { value: number }) => null);
+      const markVerified = jest.fn(async (_key: string) => undefined);
+      const resource = createMutableResource<{ value: number }, [string]>({
+        getKey: (key) => key,
+        loadCached: async () => ({ data: cached, lastUpdatedAt: 10 }),
+        source: { kind: "plain", fetch: async () => cached, persist },
+        markVerified,
+      });
+      const listener = jest.fn();
+      resource.subscribe("key", listener);
+      return { resource, persist, markVerified, listener };
+    }
+
+    it("is stored and handed to every subscriber when it changed", async () => {
+      const { resource, persist, markVerified, listener } = resourceHolding({ value: 1 });
+
+      await expect(resource.publishFresh({ value: 2 }, "key")).resolves.toMatchObject({ changed: true, stored: true });
+
+      expect(persist).toHaveBeenCalledWith({ value: 2 }, "key");
+      expect(markVerified).not.toHaveBeenCalled();
+      expect(listener).toHaveBeenCalledWith(expect.objectContaining({ data: { value: 2 }, changed: true }));
+    });
+
+    it("only marks the stored copy current when it is the same", async () => {
+      const { resource, persist, markVerified } = resourceHolding({ value: 1 });
+
+      await expect(resource.publishFresh({ value: 1 }, "key")).resolves.toMatchObject({ changed: false });
+
+      expect(persist).not.toHaveBeenCalled();
+      expect(markVerified).toHaveBeenCalledWith("key");
+    });
+
+    it("still answers when the mark cannot be written", async () => {
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+      const { resource, markVerified } = resourceHolding({ value: 1 });
+      markVerified.mockRejectedValueOnce(new Error("SQLITE_FULL"));
+      await expect(resource.revalidate("key")).resolves.toMatchObject({ changed: false, data: { value: 1 } });
+      warn.mockRestore();
+    });
+  });
+
   it("dedupes concurrent revalidations by resource key", async () => {
     const fetch = jest.fn(
       async () =>

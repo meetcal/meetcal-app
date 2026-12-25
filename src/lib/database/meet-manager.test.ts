@@ -4,7 +4,6 @@ import { HISTORY_DEFERRED_RETRY_DELAY_MS } from "@/lib/database/athlete-history-
 import { HISTORY_REFRESH_TTL_MS } from "@/lib/database/history-download-state";
 import { PrefetchCancelledError } from "@/lib/database/prefetch-requests";
 import { runHistoryClear, runMeetClear } from "@/lib/database/offline-clears";
-import type { Schedule } from "@/types/schedule";
 import { mapApiLiftingResult } from "@/lib/api/api-athlete-mappers";
 import { itemAt } from "@/test-support/checked-access";
 
@@ -23,8 +22,6 @@ jest.mock("@react-native-async-storage/async-storage", () => ({
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
 }));
-
-const mockFetchSchedule = jest.fn();
 
 const mockFetchAthletesWithSession = jest.fn();
 
@@ -69,7 +66,10 @@ const mockPruneOrphanedAthleteHistory = jest.fn(
 
 const mockClearImplicitMeetData = jest.fn(async (_meet?: string): Promise<void> => undefined);
 
-const mockSaveMeetSchedule = jest.fn(async () => undefined);
+const mockScheduleResource = {
+  revalidate: jest.fn(async (_meet: string) => ({ stored: true })),
+  publishFresh: jest.fn(async (_schedule: unknown[], _meet: string) => ({ stored: true })),
+};
 
 const mockSaveMeetAthletes = jest.fn(async (): Promise<boolean> => true);
 
@@ -100,8 +100,15 @@ const mockFetchRosterTagged = jest.fn(async (meet: string, _knownTag: string | n
 }));
 
 jest.mock("@/lib/database/queries", () => ({
-  fetchSchedule: (...args: unknown[]) => mockFetchSchedule(...args),
   fetchRosterTagged: (meet: string, knownTag: string | null) => mockFetchRosterTagged(meet, knownTag),
+}));
+
+jest.mock("@/lib/database/schedule-resource", () => ({
+  ...jest.requireActual("@/lib/database/schedule-resource"),
+  scheduleResource: {
+    revalidate: (meet: string) => mockScheduleResource.revalidate(meet),
+    publishFresh: (schedule: unknown[], meet: string) => mockScheduleResource.publishFresh(schedule, meet),
+  },
 }));
 
 jest.mock("@/lib/api/meet-package-api", () => ({
@@ -175,8 +182,6 @@ jest.mock("@/lib/database/meet-data-saves", () => ({
     mockSaveMeetAthletes.apply(null, args),
   saveMeetLiftingResults: jest.fn(async () => undefined),
   markMeetAthletesCurrent: (meet: string) => mockMarkMeetAthletesCurrent(meet),
-  saveMeetSchedule: (...args: unknown[]) =>
-    mockSaveMeetSchedule.apply(null, args),
 }));
 
 const mockGetItem = AsyncStorage.getItem as jest.Mock;
@@ -209,35 +214,16 @@ describe("prefetchCriticalMeetData", () => {
   });
 
   it("issues one roster request and no per-session duplicates of it", async () => {
-    const schedule: Schedule = [
-      {
-        date: "Future Day 1",
-        fullDate: "2099-01-01",
-        sessions: Array.from({ length: 3 }, (_, sessionIndex) => ({
-          id: `session-${sessionIndex + 1}`,
-          number: sessionIndex + 1,
-          startTime: "8:00 AM",
-          weighInTime: "6:00 AM",
-          platforms: ["Red", "White", "Blue"].map((platform) => ({
-            platform: platform as "Red" | "White" | "Blue",
-            weightClass: `${platform} class`,
-          })),
-        })),
-      },
-    ];
-    mockFetchSchedule.mockResolvedValue(schedule);
 
     await prefetchCriticalMeetData("Test Meet" as any);
 
-    expect(mockFetchSchedule).toHaveBeenCalledWith("Test Meet");
-    expect(mockSaveMeetSchedule).toHaveBeenCalledWith("Test Meet", schedule);
+    expect(mockScheduleResource.revalidate).toHaveBeenCalledWith("Test Meet");
     expect(mockFetchAthletesWithSession).toHaveBeenCalledTimes(1);
     expect(mockFetchAthletesWithSession).toHaveBeenCalledWith("Test Meet");
     expect(mockSaveMeetAthletes).toHaveBeenCalledWith("Test Meet", roster, null);
   });
 
   it("revalidates the stored roster with its tag and keeps it when the server says it is unchanged", async () => {
-    mockFetchSchedule.mockResolvedValue([]);
     mockGetMeetAthletesTag.mockResolvedValueOnce('"r1"');
     mockFetchRosterTagged.mockResolvedValueOnce({ status: "unchanged", tag: '"r1"' } as never);
 
@@ -249,7 +235,6 @@ describe("prefetchCriticalMeetData", () => {
   });
 
   it("stores a changed roster with the tag it came with", async () => {
-    mockFetchSchedule.mockResolvedValue([]);
     mockGetMeetAthletesTag.mockResolvedValueOnce('"r1"');
     const roster = [{ name: "A Lifter" }];
     mockFetchRosterTagged.mockResolvedValueOnce({ status: "fresh", value: roster, tag: '"r2"' } as never);
@@ -263,24 +248,6 @@ describe("prefetchCriticalMeetData", () => {
   it("defers full meet package prefetch for explicitly downloaded meets", async () => {
     jest.useFakeTimers();
     setExplicitlyDownloaded(() => true);
-    const schedule: Schedule = [
-      {
-        date: "Future Day 1",
-        fullDate: "2099-01-01",
-        sessions: [
-          {
-            id: "session-1",
-            number: 1,
-            startTime: "8:00 AM",
-            weighInTime: "6:00 AM",
-            platforms: [
-              { platform: "Red", weightClass: "Red class" },
-            ],
-          },
-        ],
-      },
-    ];
-    mockFetchSchedule.mockResolvedValue(schedule);
 
     try {
       await warmMeetData("Test Meet" as any);
@@ -301,7 +268,6 @@ describe("prefetchCriticalMeetData", () => {
   it("does not start the deferred prefetch for a meet un-marked before it fires", async () => {
     jest.useFakeTimers();
     setExplicitlyDownloaded(() => true);
-    mockFetchSchedule.mockResolvedValue([]);
 
     try {
       await warmMeetData("Removed Meet" as any);
@@ -315,21 +281,6 @@ describe("prefetchCriticalMeetData", () => {
   });
 
   describe("the launch's deferred roster", () => {
-    const schedule: Schedule = [
-      {
-        date: "Future Day 1",
-        fullDate: "2099-01-01",
-        sessions: [
-          {
-            id: "session-1",
-            number: 1,
-            startTime: "8:00 AM",
-            weighInTime: "6:00 AM",
-            platforms: [{ platform: "Red", weightClass: "Red class" }],
-          },
-        ],
-      },
-    ];
 
     function gate() {
       let open!: () => void;
@@ -342,7 +293,6 @@ describe("prefetchCriticalMeetData", () => {
     beforeEach(() => {
       jest.useFakeTimers();
       setExplicitlyDownloaded(() => false);
-      mockFetchSchedule.mockResolvedValue(schedule);
       mockGetMeetAthletesSyncedAt.mockResolvedValue(0);
     });
 
@@ -358,7 +308,7 @@ describe("prefetchCriticalMeetData", () => {
       });
 
       await jest.advanceTimersByTimeAsync(0);
-      expect(mockSaveMeetSchedule).toHaveBeenCalledWith("Launch Meet", schedule);
+      expect(mockScheduleResource.revalidate).toHaveBeenCalledWith("Launch Meet");
       expect(mockFetchAthletesWithSession).not.toHaveBeenCalled();
 
       await jest.advanceTimersByTimeAsync(1000);
@@ -417,7 +367,7 @@ describe("prefetchCriticalMeetData", () => {
       await jest.advanceTimersByTimeAsync(ROSTER_PREFETCH_AFTER_FIRST_SCREEN_MS);
       await warming;
       expect(mockFetchAthletesWithSession).not.toHaveBeenCalled();
-      expect(mockSaveMeetSchedule).toHaveBeenCalledTimes(1);
+      expect(mockScheduleResource.revalidate).toHaveBeenCalledTimes(1);
     });
 
     it("does not write back a roster cleared while it waited or downloaded", async () => {
@@ -457,9 +407,25 @@ describe("prefetchCriticalMeetData", () => {
       };
       isNetworkAvailable.mockResolvedValueOnce(false);
       await warmMeetData("Offline Meet" as any, { rosterAfter: new Promise<void>(() => {}) });
-      expect(mockFetchSchedule).not.toHaveBeenCalled();
+      expect(mockScheduleResource.revalidate).not.toHaveBeenCalled();
       expect(jest.getTimerCount()).toBe(0);
     });
+  });
+
+  it("skips the full meet package prefetch when the meet is not explicitly downloaded", async () => {
+    jest.useFakeTimers();
+    setExplicitlyDownloaded(() => false);
+
+    try {
+      await warmMeetData("Test Meet" as any);
+
+      expect(mockSaveMeetAthletes).toHaveBeenCalledWith("Test Meet", roster, null);
+
+      await jest.advanceTimersByTimeAsync(10000);
+      expect(mockFetchApiMeetPackage).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 
@@ -535,7 +501,7 @@ describe("package revalidation with ETag", () => {
     expect(mockFetchApiMeetPackageConditional).toHaveBeenCalledTimes(1);
     expect(itemAt(mockFetchApiMeetPackageConditional.mock.calls, 0)[2]).toBe('"abc"');
     expect(mockSaveMeetAthletes).not.toHaveBeenCalled();
-    expect(mockSaveMeetSchedule).not.toHaveBeenCalled();
+    expect(mockScheduleResource.publishFresh).not.toHaveBeenCalled();
     expect(mockFetchApiResultsByNames).not.toHaveBeenCalled();
     expect(mockSaveAthleteHistory).not.toHaveBeenCalled();
   });
@@ -615,7 +581,7 @@ describe("package revalidation with ETag", () => {
     expect(mockFindAthleteNamesWithoutHistory).not.toHaveBeenCalled();
     expect(mockFetchApiResultsByNames).toHaveBeenCalledWith(["Athlete A", "Athlete B"]);
     expect(mockSaveMeetAthletes).not.toHaveBeenCalled();
-    expect(mockSaveMeetSchedule).not.toHaveBeenCalled();
+    expect(mockScheduleResource.publishFresh).not.toHaveBeenCalled();
   });
 
   const untilCalled = async (mock: jest.Mock, times: number) => {
@@ -689,7 +655,7 @@ describe("package revalidation with ETag", () => {
     ).rejects.toThrow(/meet_package/);
 
     expect(mockSaveMeetAthletes).not.toHaveBeenCalled();
-    expect(mockSaveMeetSchedule).not.toHaveBeenCalled();
+    expect(mockScheduleResource.publishFresh).not.toHaveBeenCalled();
     expect(mockSaveAthleteHistory).not.toHaveBeenCalled();
     expect(mockClearMeetData).not.toHaveBeenCalled();
   });
@@ -1244,7 +1210,6 @@ describe("downloads and the clears that remove their data", () => {
     jest.useFakeTimers();
     let downloaded = true;
     setExplicitlyDownloaded(() => downloaded);
-    mockFetchSchedule.mockResolvedValue([]);
     try {
       await warmMeetData("Warm Removed" as any);
       let finishClear!: () => void;

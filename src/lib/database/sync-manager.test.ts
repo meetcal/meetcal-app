@@ -1,22 +1,22 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, type AppStateStatus } from "react-native";
 import { SyncManager } from "@/lib/database/sync-manager";
 import { scheduleResource } from "@/lib/database/schedule-resource";
+import { rawStoredSchedule } from "@/test-support/stored-schedule";
 
-const mockSaveMeetSchedule = jest.fn(async () => undefined);
 const mockGetMeetSchedule = jest.fn(async (): Promise<unknown[]> => []);
 const mockFetchSchedule = jest.fn();
 const mockMarkVerified = jest.fn(async () => true);
 const mockIsNetworkAvailable = jest.fn(async () => true);
 
 jest.mock("@/lib/database/meet-data-saves", () => ({
-  saveMeetSchedule: (...args: unknown[]) => mockSaveMeetSchedule(...(args as [])),
   markMeetScheduleVerified: (...args: unknown[]) => mockMarkVerified(...(args as [])),
 }));
 jest.mock("@/lib/database/meet-data-reads", () => ({
   getMeetSchedule: () => mockGetMeetSchedule(),
 }));
-jest.mock("@/lib/database/queries", () => ({
-  fetchSchedule: (...args: unknown[]) => mockFetchSchedule(...args),
+jest.mock("@/lib/api/meets-api", () => ({
+  fetchApiSchedule: (...args: unknown[]) => mockFetchSchedule(...args),
 }));
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: () => mockIsNetworkAvailable(),
@@ -26,8 +26,9 @@ jest.mock("@/lib/logger", () => ({ devLog: jest.fn() }));
 const SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
 describe("SyncManager", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
+    await AsyncStorage.clear();
     mockGetMeetSchedule.mockResolvedValue([]);
     mockIsNetworkAvailable.mockResolvedValue(true);
     jest.spyOn(console, "error").mockImplementation(() => {});
@@ -45,13 +46,13 @@ describe("SyncManager", () => {
     await new SyncManager("Test Meet").syncIfNeeded();
 
     expect(mockFetchSchedule).toHaveBeenCalledWith("Test Meet");
-    expect(mockSaveMeetSchedule).toHaveBeenCalledWith("Test Meet", schedule);
+    await expect(rawStoredSchedule("Test Meet")).resolves.toEqual(schedule);
   });
 
   it("does not overwrite the offline schedule with an empty response", async () => {
     mockFetchSchedule.mockResolvedValue([]);
     await new SyncManager("Test Meet").syncIfNeeded();
-    expect(mockSaveMeetSchedule).not.toHaveBeenCalled();
+    await expect(rawStoredSchedule("Test Meet")).resolves.toBeNull();
   });
 
   it("does not rewrite an unchanged schedule, but records that it was checked", async () => {
@@ -59,7 +60,7 @@ describe("SyncManager", () => {
     mockGetMeetSchedule.mockResolvedValue(schedule);
     mockFetchSchedule.mockResolvedValue(schedule);
     await new SyncManager("Test Meet").syncIfNeeded();
-    expect(mockSaveMeetSchedule).not.toHaveBeenCalled();
+    await expect(rawStoredSchedule("Test Meet")).resolves.toBeNull();
     expect(mockMarkVerified).toHaveBeenCalledWith("Test Meet");
   });
 
@@ -67,13 +68,13 @@ describe("SyncManager", () => {
     mockGetMeetSchedule.mockResolvedValue([]);
     mockFetchSchedule.mockResolvedValue([{ date: "d", fullDate: "2099-01-01", sessions: [] }]);
     await new SyncManager("Test Meet").syncIfNeeded();
-    expect(mockSaveMeetSchedule).toHaveBeenCalled();
+    await expect(rawStoredSchedule("Test Meet")).resolves.not.toBeNull();
     expect(mockMarkVerified).not.toHaveBeenCalled();
   });
 
   it("hands a changed schedule to every screen subscribed to it (#397)", async () => {
-    const before = [{ date: "d", fullDate: "2099-01-01", sessions: [{ number: 12, startTime: "9:00 AM" }] }];
-    const after = [{ date: "d", fullDate: "2099-01-01", sessions: [{ number: 12, startTime: "11:00 AM" }] }];
+    const before = [{ date: "d", fullDate: "2099-01-01", sessions: [{ id: "s-12", number: 12, startTime: "9:00 AM", platforms: [] }] }];
+    const after = [{ date: "d", fullDate: "2099-01-01", sessions: [{ id: "s-12", number: 12, startTime: "11:00 AM", platforms: [] }] }];
     mockGetMeetSchedule.mockResolvedValue(before);
     mockFetchSchedule.mockResolvedValue(after);
     const seen: unknown[] = [];
@@ -206,8 +207,7 @@ describe("SyncManager", () => {
     const manager = new SyncManager("Test Meet");
 
     const first = manager.syncIfNeeded();
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     await manager.syncIfNeeded();
     expect(mockFetchSchedule).toHaveBeenCalledTimes(1);
 
@@ -225,6 +225,7 @@ describe("SyncManager", () => {
 
     manager.start();
     await jest.advanceTimersByTimeAsync(SYNC_INTERVAL_MS);
+    await jest.advanceTimersByTimeAsync(0);
     expect(mockFetchSchedule).toHaveBeenCalledTimes(1);
 
     manager.stopSync();
@@ -239,6 +240,7 @@ describe("SyncManager", () => {
     manager.start();
 
     await jest.advanceTimersByTimeAsync(SYNC_INTERVAL_MS);
+    await jest.advanceTimersByTimeAsync(0);
 
     expect(console.error).toHaveBeenCalledWith("Periodic sync failed:", expect.any(Error));
     manager.stopSync();

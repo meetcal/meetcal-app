@@ -5,11 +5,6 @@ import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
 
 jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true) }));
 
-jest.mock('@/lib/database/queries', () => ({
-  fetchSchedule: jest.fn(async () => []),
-  fetchAthletesWithSession: jest.fn(async () => []),
-}));
-
 const CACHE_INFO_KEY = '@meet_cache_info';
 
 function bytesAround(valid: unknown): fc.Arbitrary<string> {

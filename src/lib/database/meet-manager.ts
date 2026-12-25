@@ -4,11 +4,12 @@ import { clearImplicitMeetData } from '@/lib/database/meet-data-clears';
 import { isMeetExplicitlyDownloaded } from '@/lib/database/meet-downloads-registry';
 import { getMeetAthletesSyncedAt, getMeetAthletesTag } from '@/lib/database/offline-store-index';
 import { pruneOrphanedAthleteHistory } from '@/lib/database/athlete-history-clears';
-import { markMeetAthletesCurrent, saveMeetAthletes, saveMeetSchedule } from '@/lib/database/meet-data-saves';
+import { markMeetAthletesCurrent, saveMeetAthletes } from '@/lib/database/meet-data-saves';
 import { isNetworkAvailable } from '@/lib/networkUtils';
 import { fetchApiMeetPackageConditional } from '@/lib/api/meet-package-api';
 import { mapApiAthletes } from '@/lib/api/api-athlete-mappers';
-import { fetchRosterTagged, fetchSchedule } from './queries';
+import { fetchRosterTagged } from './queries';
+import { requireStored, scheduleResource } from './schedule-resource';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate } from '@/utils/dateTime';
 import { devLog } from '@/lib/logger';
 import { savePackageEtag } from './package-etags';
@@ -198,12 +199,7 @@ export async function prefetchCriticalMeetData(meet: MeetName, options: WarmMeet
     const hasNetwork = await isNetworkAvailable();
     if (!hasNetwork) return;
 
-    const scheduleRequest = fetchSchedule(meet).then(async (schedule) => {
-      if (schedule.length > 0) {
-        await saveMeetSchedule(meet, schedule);
-      }
-      return schedule;
-    });
+    const scheduleRequest = scheduleResource.revalidate(meet).then(requireStored);
 
     const startedAt = captureClearEpoch();
     const syncRosterUnlessCleared = async () => {

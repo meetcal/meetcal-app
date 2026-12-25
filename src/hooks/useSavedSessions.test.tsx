@@ -5,7 +5,7 @@ import { AppState, type AppStateStatus } from "react-native";
 import { useSavedSessions } from "@/hooks/useSavedSessions";
 import { clearLocalUserData } from "@/lib/account-deletion";
 import { clearAccountDeleted } from "@/lib/deleted-accounts";
-import { fetchSchedule } from "@/lib/database/queries";
+import { fetchApiSchedule } from "@/lib/api/meets-api";
 import {
   NOTIFICATION_ENABLED_KEY,
   cancelNotification,
@@ -16,7 +16,7 @@ import { setRemindersEnabled } from "@/lib/reminder-preference";
 import { deleteSavedSession, deleteSavedSessions, fetchSavedSessions, putSavedSession } from "@/lib/api/saved-sessions-api";
 import { fetchUserPreferences } from "@/lib/api/user-preferences-api";
 import { MeetCalApiError } from "@/lib/api/meetcal-api";
-import { getMeetData } from "@/lib/database/meet-data-reads";
+import { getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { convertToUTC, getMeetConfig } from "@/data/meets/config";
 import { clearSavedWidget, syncSavedWidget } from "@/utils/savedWidget";
 import { reindexAppEntities } from "@/utils/appIntents";
@@ -90,12 +90,11 @@ jest.mock("@/contexts/SelectedMeetContext", () => ({
   }),
 }));
 
-jest.mock("@/lib/database/queries", () => ({
-  fetchSchedule: jest.fn(),
+jest.mock("@/lib/api/meets-api", () => ({
+  fetchApiSchedule: jest.fn(),
 }));
 
 jest.mock("@/lib/database/meet-data-reads", () => ({
-  getMeetData: jest.fn(async () => ({ schedule: null })),
   getMeetSchedule: jest.fn(async () => []),
 }));
 
@@ -178,7 +177,7 @@ const mockDeleteSavedSession = deleteSavedSession as jest.MockedFunction<
 const mockDeleteSavedSessions = deleteSavedSessions as jest.MockedFunction<
   typeof deleteSavedSessions
 >;
-const mockGetMeetData = getMeetData as jest.MockedFunction<typeof getMeetData>;
+const mockGetMeetSchedule = jest.mocked(getMeetSchedule);
 const mockConvertToUTC = convertToUTC as jest.MockedFunction<typeof convertToUTC>;
 
 beforeEach(() => {
@@ -196,9 +195,7 @@ const mockListScheduled = listScheduledNotifications as jest.MockedFunction<
   typeof listScheduledNotifications
 >;
 
-const mockFetchSchedule = fetchSchedule as jest.MockedFunction<
-  typeof fetchSchedule
->;
+const mockFetchSchedule = jest.mocked(fetchApiSchedule);
 
 const SCHEDULE: Schedule = [
   {
@@ -1076,8 +1073,8 @@ describe("destructive writes: resets, removals and batch saves", () => {
     mockFetchSavedSessions.mockResolvedValue([]);
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: false });
     mockFetchSchedule.mockReset();
-    mockGetMeetData.mockReset();
-    mockGetMeetData.mockResolvedValue({ schedule: null } as never);
+    mockGetMeetSchedule.mockReset();
+    mockGetMeetSchedule.mockResolvedValue([]);
     await AsyncStorage.clear();
   });
 
@@ -1191,7 +1188,7 @@ describe("destructive writes: resets, removals and batch saves", () => {
 
   it("falls back to the downloaded schedule when the schedule fetch fails", async () => {
     mockFetchSchedule.mockRejectedValue(new Error("offline"));
-    mockGetMeetData.mockResolvedValue({ schedule: SCHEDULE } as never);
+    mockGetMeetSchedule.mockResolvedValue(SCHEDULE);
     const hook = await mountHook();
 
     let ok = false;
@@ -1200,7 +1197,7 @@ describe("destructive writes: resets, removals and batch saves", () => {
     });
 
     expect(ok).toBe(true);
-    expect(mockGetMeetData).toHaveBeenCalledWith("Test Meet");
+    expect(mockGetMeetSchedule).toHaveBeenCalledWith("Test Meet");
     expect(hook.current.savedSessions.map((s) => [s.sessionNumber, s.date, s.startTime])).toEqual([
       [1, "2099-06-20", "10:00 AM"],
       [2, "2099-06-20", "10:00 AM"],

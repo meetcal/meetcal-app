@@ -29,10 +29,7 @@ beforeEach(subscribeTestUser);
 
 jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true) }));
 
-jest.mock('@/lib/database/queries', () => ({
-  fetchSchedule: jest.fn(async () => []),
-  fetchAthletesWithSession: jest.fn(async () => []),
-}));
+jest.mock('@/lib/api/meets-api', () => ({ fetchApiSchedule: jest.fn(async () => []) }));
 
 jest.setTimeout(Math.max(60_000, (fc.readConfigureGlobal().numRuns ?? 100) * 250));
 

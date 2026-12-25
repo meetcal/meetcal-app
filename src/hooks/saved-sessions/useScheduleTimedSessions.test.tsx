@@ -13,12 +13,8 @@ const mockFetchSchedule = jest.fn<Promise<Schedule>, [string]>();
 jest.mock("@/lib/database/meet-data-reads", () => ({
   getMeetSchedule: (meet: string) => mockGetMeetSchedule(meet),
 }));
-jest.mock("@/lib/database/meet-data-saves", () => ({
-  saveMeetSchedule: jest.fn(async () => undefined),
-  markMeetScheduleVerified: jest.fn(async () => false),
-}));
-jest.mock("@/lib/database/queries", () => ({
-  fetchSchedule: (meet: string) => mockFetchSchedule(meet),
+jest.mock("@/lib/api/meets-api", () => ({
+  fetchApiSchedule: (meet: string) => mockFetchSchedule(meet),
 }));
 jest.mock("@/lib/networkUtils", () => ({
   onReconnect: jest.fn(() => () => {}),
