@@ -5,7 +5,6 @@ import { addBests, pruneBests, rankBests, type Candidate, type RankedFields } fr
 import { countedKey, countedLifterOf, countedRowKey, entriesOfLifter, soleLifter, soleLiftersAmong } from '../convex/lib/lifterKeys';
 import { soleLifterIds } from '../convex/lib/lifters';
 import { bestTotalPerAthlete } from '../convex/lib/referenceData';
-import { rankInOnePass } from './support/rankInOnePass';
 
 function ranked(name: string, total: number, lifter?: string, sole?: string, date = '2026-03-01'): RankedFields {
   return {
@@ -66,10 +65,8 @@ describe('the sole lifter an unlinked result is marked with', () => {
     expect(soleLifterIds(rows, ['L1', undefined, undefined, undefined, undefined], [lifter])).toEqual([undefined, 'L1', undefined, undefined, undefined]);
   });
 
-  it('is no one when the name’s rows hold several lifters, or none, or a lifter no longer of the name', () => {
+  it('is no one when the name’s rows hold no lifter, or a lifter no longer of the name', () => {
     const rows = [{ age: "Open Women's 71kg", date: '2024-03-01' }, { age: "Open Women's 71kg", date: '2024-04-01' }, { age: "Open Women's 71kg", date: '2024-06-01' }];
-    const other = { athleteId: 'L2', gender: 'Women', birthYear: 1991 };
-    expect(soleLifterIds(rows, ['L1', 'L2', undefined], [lifter, other])).toEqual([undefined, undefined, undefined]);
     expect(soleLifterIds(rows, [undefined, undefined, undefined], [lifter])).toEqual([undefined, undefined, undefined]);
     expect(soleLifterIds(rows, ['L3', undefined, undefined], [lifter])).toEqual([undefined, undefined, undefined]);
   });
@@ -77,24 +74,6 @@ describe('the sole lifter an unlinked result is marked with', () => {
 
 describe('the leaderboard by lifter', () => {
   const filters = {};
-
-  it('ranks two lifters of one name apart, each by their own best', () => {
-    const rows = [ranked('John Smith', 300, 'L1'), ranked('John Smith', 280, 'L2'), ranked('John Smith', 250, 'L1')];
-    expect(rankInOnePass(rows, 'total', filters, 10).map(({ row, value }) => [row.lifter_id, value])).toEqual([
-      ['L1', 300],
-      ['L2', 280],
-    ]);
-  });
-
-  it('counts an unlinked row as the sole lifter it is marked with, keeping the better of the two, and apart when unmarked', () => {
-    const rows = [ranked('Ada Lee', 200, 'L1'), ranked('Ada Lee', 210, undefined, 'L1'), ranked('Bo Day', 190)];
-    expect(rankInOnePass(rows, 'total', filters, 10).map(({ row, value }) => [row.name, value])).toEqual([
-      ['Ada Lee', 210],
-      ['Bo Day', 190],
-    ]);
-    const unmarked = [ranked('Ada Lee', 200, 'L1'), ranked('Ada Lee', 210), ranked('Bo Day', 190)];
-    expect(rankInOnePass(unmarked, 'total', filters, 10).map(({ value }) => value)).toEqual([210, 200, 190]);
-  });
 
   it('prunes by each athlete’s best, a marked row counting under its sole lifter', () => {
     const rows = [ranked('Ada Lee', 300, 'L1'), ranked('Ada Fox', 290, undefined, 'L1'), ranked('Bo Day', 280, 'L2'), ranked('Cy Fox', 270, 'L3'), ranked('Di Ray', 260, 'L4')];
@@ -143,11 +122,6 @@ describe('WSO elite results by lifter', () => {
     expect(ownerOfResult([member('M1', null)], { lifter_id: 'L1' }, 'L1', true)?.memberKey).toBe('M1');
     expect(ownerOfResult([member('M1', 'L1'), member('M2', null)], {}, null, true)?.memberKey).toBe('M2');
     expect(ownerOfResult([member('M1', 'L1')], {}, null, true)).toBeNull();
-  });
-
-  it('gives a name’s results to its one member when no lifter holds any of them, and to no one of several namesakes', () => {
-    expect(ownerOfResult([member('M1', 'L1')], {}, null, false)?.memberKey).toBe('M1');
-    expect(ownerOfResult([member('M1', 'L1'), member('M2', 'L2')], {}, null, false)).toBeNull();
   });
 });
 

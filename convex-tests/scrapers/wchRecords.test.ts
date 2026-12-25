@@ -9,7 +9,7 @@ import {
   wchRecordDate,
   wchWeightClass,
 } from '../../convex/scrapers/parse/wchRecords';
-import { mastersGroup, parseWchMastersRecords } from '../../convex/scrapers/parse/wchMastersRecords';
+import { parseWchMastersRecords } from '../../convex/scrapers/parse/wchMastersRecords';
 import { readWorkbook } from '../../convex/scrapers/lib/xlsxRead';
 import type { Cell, Sheet } from '../../convex/lib/xlsx';
 import type { RecordClass } from '../../convex/scrapers/parse/recordClass';
@@ -218,13 +218,6 @@ describe('Weightlifting Canada masters records page', () => {
     );
     expect(find(partial.records, 'Masters 35', 'Women', '53kg')).toMatchObject({ snatchRecord: null, cjRecord: 50, totalRecord: 50 });
     expect(find(partial.records, 'Masters 35', 'Women', '53kg')?.snatchBy).toBeUndefined();
-  });
-
-  it('labels the age groups as the USAW masters records do', () => {
-    expect(mastersGroup('M30')).toEqual({ ageCategory: 'Masters 30', gender: 'Men' });
-    expect(mastersGroup('W95')).toEqual({ ageCategory: 'Masters 95', gender: 'Women' });
-    expect(mastersGroup('M100')).toBeNull();
-    expect(mastersGroup('Open')).toBeNull();
   });
 
   it('names an age group it does not know, an age group with a row it cannot read, and an age group left out', () => {

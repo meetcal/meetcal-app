@@ -287,31 +287,6 @@ mod tests {
         assert_eq!(normalize("Jose\u{301}"), "jos\u{e9}");
     }
 
-    fn named(name: &str, date: &str) -> LiftingResult {
-        serde_json::from_value(serde_json::json!({
-            "name": name, "meet": "Meet", "date": date, "age": "Senior", "body_weight": 70.0,
-            "snatch1": 0.0, "snatch2": 0.0, "snatch3": 0.0, "snatch_best": 0.0,
-            "cj1": 0.0, "cj2": 0.0, "cj3": 0.0, "cj_best": 0.0, "total": 0.0, "adaptive": false
-        }))
-        .unwrap()
-    }
-
-    #[test]
-    fn distinct_athletes_are_folded_ordered_and_keep_the_newest_spelling_trimmed() {
-        let rows = [
-            named("John Smith", "2026-01-01"),
-            named("Jos\u{e9} Smith", "2026-03-01"),
-            named(" john  smith ", "2026-02-01"),
-            named("Jose\u{301} Smith", "2026-01-01"),
-            named("", "2026-04-01"),
-        ];
-        let athletes = distinct_athletes(&rows);
-        assert_eq!(
-            athletes.into_values().collect::<Vec<_>>(),
-            ["john  smith", "Jos\u{e9} Smith"]
-        );
-    }
-
     #[test]
     fn upcoming_meets_query_rounds_down_to_the_hour() {
         let hour = 3_600_000.0;

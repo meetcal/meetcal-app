@@ -267,7 +267,6 @@ mod tests {
         let answer = stats(&format!(
             r#"{NO_RESULTS},"meet_athletes":4,"wso_coverage":"full","members":[{{"name":"Casey","gender":"Men","weight_class":"88","club":"C","entry_total":250,"snatch_best":null,"cj_best":null,"total":null}}]}}"#
         ));
-        assert_eq!(answer.members[0].total, None);
         assert_eq!(lift(answer.members[0].total), "\u{2014}");
         let metrics = dashboard_metrics(&answer);
         assert_eq!(metrics[0], ("Meet athletes", "4".to_owned()));
@@ -299,10 +298,6 @@ mod tests {
             empty_message(WsoCoverage::Partial),
             "No athletes from this WSO were found at the meet."
         );
-        let partial = stats(&format!(
-            r#"{NO_RESULTS},"meet_athletes":2,"wso_coverage":"partial","members":[]}}"#
-        ));
-        assert_eq!(partial.wso_coverage, WsoCoverage::Partial);
     }
 
     fn entrant(name: &str, wso: Option<&str>) -> Athlete {

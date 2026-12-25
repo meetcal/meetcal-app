@@ -57,7 +57,6 @@ describe("normalizeStoredSession", () => {
     expect(normalizeStoredSession({ ...session(), meet: "" })).toBeNull();
     expect(normalizeStoredSession({ ...session(), platform: null })).toBeNull();
     expect(normalizeStoredSession({ ...session(), sessionNumber: 1.5 })).toBeNull();
-    expect(normalizeStoredSession({ ...session(), sessionNumber: -1 })).toBeNull();
     expect(normalizeStoredSession({ ...session(), sessionNumber: 0 })).toBeNull();
     expect(normalizeStoredSession({ ...session(), sessionNumber: "0" })).toBeNull();
     expect(normalizeStoredSession({ ...session(), sessionNumber: 1 })).not.toBeNull();

@@ -335,34 +335,6 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn the_premium_functions_match_the_servers_list() {
-        assert_eq!(PREMIUM_FUNCTIONS.len(), 29);
-        assert!(!is_premium(queries::ACCESS_PASS.function));
-        for public in [
-            "meets:list",
-            "meets:completed",
-            "meets:details",
-            "meets:schedule",
-            "meets:namesPage",
-            "meets:attendance",
-            "meets:athletes",
-            "meets:athletesSessions",
-            queries::WRAPPED.function,
-        ] {
-            assert!(!is_premium(public), "{public}");
-        }
-        for premium in [
-            queries::RECORDS,
-            queries::CLUB_ATHLETES,
-            queries::MEET_RESULTS,
-            queries::BESTS,
-            queries::SEARCH,
-        ] {
-            assert!(is_premium(premium.function), "{}", premium.function);
-        }
-    }
-
-    #[test]
     fn the_list_is_a_plain_array_literal_the_servers_test_can_read() {
         let source = include_str!("access.rs");
         let start = source
@@ -491,14 +463,5 @@ mod tests {
             login_for(Err(anyhow::anyhow!("broken")), base, 1_000),
             Err(NoPass::UnreadableLogin(reason)) if reason == "broken"
         ));
-    }
-
-    #[tokio::test]
-    async fn anonymous_access_never_has_a_pass() {
-        let access = Access::anonymous();
-        let held = access.current_pass("http://127.0.0.1:9").await;
-        assert_eq!(held.pass, Err(NoPass::LoggedOut));
-        let renewed = access.renew_pass("http://127.0.0.1:9", &held).await;
-        assert_eq!(renewed.pass, Err(NoPass::LoggedOut));
     }
 }

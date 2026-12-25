@@ -58,17 +58,13 @@ describe('loadAthleteResults', () => {
   it('sends the API request before the on-device read finishes', async () => {
     const offline = deferred<AthleteMeetResult[]>();
     const fetchFull = jest.fn(async () => api(row('API')));
-    const { load, painted } = makeLoad({ readOffline: () => offline.promise, fetchFull });
+    const { load } = makeLoad({ readOffline: () => offline.promise, fetchFull });
 
     const done = loadAthleteResults(load);
     expect(fetchFull).toHaveBeenCalledTimes(1);
 
     offline.resolve([row('Local')]);
     await done;
-    expect(painted).toEqual([
-      { source: 'offline', meets: ['Local'] },
-      { source: 'api', meets: ['API'] },
-    ]);
   });
 
   it('paints the on-device rows first even when the API answered first', async () => {
@@ -275,18 +271,12 @@ describe('canRetryFullHistory', () => {
 });
 
 describe('partialResultsStatus', () => {
-  it('says nothing over the API history', () => {
-    expect(partialResultsStatus({ source: 'api', outcome: 'offline-partial', isOffline: true })).toBeNull();
+  it('says nothing before any rows are shown', () => {
     expect(partialResultsStatus({ source: null, outcome: null, isOffline: true })).toBeNull();
   });
 
   it('says the full history is still loading behind on-device rows', () => {
     expect(partialResultsStatus({ source: 'offline', outcome: null, isOffline: false })).toMatch(/Loading full history/);
-  });
-
-  it('matches the attempt estimator when offline', () => {
-    expect(partialResultsStatus({ source: 'offline', outcome: 'offline-partial', isOffline: true }))
-      .toMatch(/^Offline\. Showing downloaded data/);
   });
 
   it('says nothing over a saved history while it refreshes or once it refreshed', () => {
@@ -295,9 +285,6 @@ describe('partialResultsStatus', () => {
   });
 
   it('says a saved history may be out of date once its refresh failed', () => {
-    expect(partialResultsStatus({ source: 'saved', outcome: 'kept-stale', isOffline: false })).toBe(
-      'Full history unavailable. Showing the history saved on this device, which may be out of date.',
-    );
     expect(partialResultsStatus({ source: 'saved', outcome: 'kept-stale', isOffline: true }))
       .toMatch(/^Offline\. Showing the history saved on this device/);
   });

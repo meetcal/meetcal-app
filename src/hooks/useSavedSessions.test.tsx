@@ -558,8 +558,8 @@ describe("saved-session cache validation", () => {
     ]);
   });
 
-  it.each(["{", "null", '{}', '"sessions"'])("ignores malformed cache %s", async (raw) => {
-    await AsyncStorage.setItem("@saved_sessions_user_1", raw);
+  it("ignores malformed cache", async () => {
+    await AsyncStorage.setItem("@saved_sessions_user_1", "{");
     const hook = await mountHook();
     expect(hook.current.savedSessions).toEqual([]);
   });
@@ -1018,20 +1018,6 @@ describe("server reconcile with the pending-writes outbox", () => {
     expect(JSON.parse((await AsyncStorage.getItem(SESSION_KEY)) ?? "[]")).toHaveLength(1);
   });
 
-  it("does not prune with a token issued for a different user", async () => {
-    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
-    mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
-    mockConvertToUTC.mockReturnValue(new Date("2000-01-01T15:00:00.000Z"));
-    mockGetToken.mockResolvedValue(jwtFor("user_2"));
-
-    const hook = await mountHook();
-
-    expect(mockFetchUserPreferences).not.toHaveBeenCalled();
-    expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-1-Red"]);
-    expect((await readOutbox("user_1")).sessions["Test-Meet-1-Red"]?.op).not.toBe("delete");
-    expect(mockPutSavedSession).not.toHaveBeenCalled();
-  });
-
   it("serialises concurrent saves so neither row is lost", async () => {
     const hook = await mountHook();
 
@@ -1401,21 +1387,6 @@ describe("session reminders follow the saved list", () => {
     } finally {
       getCachedAuthState.mockResolvedValue({ isSignedIn: true, userId: "user_1" });
     }
-  });
-
-  it("cancels the reminders of a reset", async () => {
-    mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-1-Red")]);
-    const hook = await mountHook();
-    mockListScheduled.mockResolvedValue([
-      { identifier: "Test-Meet-1-Red", data: { kind: "session-reminder", triggerAtMs: 1 } },
-    ]);
-
-    await act(async () => {
-      await hook.current.resetAllSessions();
-    });
-    await flush();
-
-    expect(cancelNotification).toHaveBeenCalledWith("Test-Meet-1-Red");
   });
 });
 

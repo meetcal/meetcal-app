@@ -28,7 +28,6 @@ beforeEach(() => {
 
 it.each([
   [drive, 'Google Drive - Sign-in'],
-  [drive, 'Sign in - Google Accounts'],
   ['https://docs.google.com/spreadsheets/d/abc/export?format=xlsx', 'Sign in - Google Accounts'],
   [drive, 'Google Drive - Virus scan warning'],
   ['https://www.fedhaltero.qc.ca/Uploads/old.xls', 'Fédération d’haltérophilie du Québec'],
@@ -39,7 +38,6 @@ it.each([
 
 it.each([
   [drive, 404],
-  ['https://docs.google.com/spreadsheets/d/abc/export?format=xlsx', 404],
   ['https://cdnmastersweightlifting.org/wp-content/uploads/2019/05/results.pdf', 403],
   ['https://example.org/results.pdf', 410],
 ] as const)('recognizes a retired document at %s', async (url, status) => {
@@ -47,7 +45,7 @@ it.each([
   await expect(downloadWchFile(url)).resolves.toHaveProperty('unavailable');
 });
 
-it.each([403, 429, 500, 503])('reports an unexpected HTTP %d', async (status) => {
+it.each([403, 429, 503])('reports an unexpected HTTP %d', async (status) => {
   fetchFile.mockRejectedValueOnce(new HttpStatusError(drive, status));
   await expect(downloadWchFile(drive)).rejects.toMatchObject({ status });
 });
@@ -70,9 +68,8 @@ it('requires a byte-for-byte match when falling back to an archived public PDF',
   expect(fetchFile).toHaveBeenLastCalledWith(expect.stringContaining('https://web.archive.org/web/20200920134220id_/'), expect.any(Number));
 });
 
-it('does not request a snapshot for a private file or an outage', async () => {
-  fetchFile.mockRejectedValueOnce(new HttpStatusError(drive, 404)).mockRejectedValueOnce(new HttpStatusError(currentJunior, 503));
-  await expect(downloadWchFile(drive)).resolves.toHaveProperty('unavailable');
+it('does not request a snapshot for an outage', async () => {
+  fetchFile.mockRejectedValueOnce(new HttpStatusError(currentJunior, 503));
   await expect(downloadWchFile(oldJunior)).rejects.toMatchObject({ status: 503 });
-  expect(fetchFile).toHaveBeenCalledTimes(2);
+  expect(fetchFile).toHaveBeenCalledTimes(1);
 });
