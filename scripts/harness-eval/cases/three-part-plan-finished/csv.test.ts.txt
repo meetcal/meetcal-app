@@ -1,0 +1,33 @@
+import type { LiftResult } from '@/data/types/athletes';
+import { buildScheduleCsv } from '@/lib/start-list-export';
+
+jest.mock('expo-sharing', () => ({}));
+jest.mock('expo-file-system', () => ({}));
+
+it('writes the club right after the name', () => {
+  const athlete: LiftResult = {
+    memberId: '1',
+    name: 'Robin Sample',
+    age: 25,
+    club: 'North Barbell',
+    gender: 'Women',
+    weightClass: '71',
+    entryTotal: 180,
+    adaptive: false,
+    session: { number: 1, platform: 'Red' },
+  };
+  const row = {
+    athlete,
+    sessionNumber: 1,
+    platform: 'Red',
+    date: '2026-06-20',
+    displayDate: 'Sat, Jun 20',
+    startTime: '9:00 AM',
+    weighInTime: '7:00 AM',
+    weightClass: '71',
+  };
+  const csv = buildScheduleCsv([row], { group: 'G', meet: 'M' }).replace(/^\uFEFF/, '');
+  const [header, line] = csv.split('\n');
+  expect(header).toBe('Group,Meet,Name,Club,Weight Class,Session,Platform,Date,Start Time');
+  expect(line).toBe('G,M,Robin Sample,North Barbell,71,1,Red,"Sat, Jun 20",9:00 AM');
+});

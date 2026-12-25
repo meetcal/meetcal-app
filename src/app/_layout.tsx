@@ -42,6 +42,7 @@ import {
   useTheme,
 } from "@/contexts/ThemeContext";
 import { posthog } from "@/lib/posthog";
+import { signInToPurchases, signOutOfPurchases } from "@/lib/purchases-account";
 import {
   getNotificationDeepLink,
   getOneSignalDeepLink,
@@ -312,14 +313,13 @@ function RootLayoutContent() {
         forgetRevenueCatIdentity();
         if (user?.id) {
           const userId = user.id;
-          const { customerInfo } = await Purchases.logIn(userId);
-          if (!cancelled) {
-            const paywall = confirmRevenueCatIdentity(
-              userId,
-              hasSubscriptionEntitlement(customerInfo),
-            );
-            if (paywall) router.push(paywallRouteFor(paywall));
-          }
+          const customerInfo = await signInToPurchases(userId, () => !cancelled);
+          if (customerInfo === null) return;
+          const paywall = confirmRevenueCatIdentity(
+            userId,
+            hasSubscriptionEntitlement(customerInfo),
+          );
+          if (paywall) router.push(paywallRouteFor(paywall));
 
           const email = user.primaryEmailAddress?.emailAddress;
           if (email) {
@@ -339,7 +339,7 @@ function RootLayoutContent() {
         } else {
           OneSignal.logout();
           tagOneSignalUserAsMeetCal();
-          if (!(await Purchases.isAnonymous())) await Purchases.logOut();
+          await signOutOfPurchases(() => !cancelled);
         }
       } catch (error) {
         console.error("Error syncing authenticated user services:", error);

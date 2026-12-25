@@ -1,3 +1,5 @@
+import { isRecord } from './is-record';
+
 const METADATA_URL = 'https://www.meetcal.app/.well-known/oauth-protected-resource/mcp';
 const RELEASES_URL = 'https://api.github.com/repos/meetcal/meetcal-app/releases?per_page=100';
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -6,8 +8,6 @@ const CLI_RELEASE_TAG = /^cli-v(\d+\.\d+\.\d+)$/;
 
 type Release = { version: string; hasWorker: boolean };
 type Verdict = { ok: boolean; message: string };
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const parts = (version: string): number[] => version.split('.').map(Number);
 

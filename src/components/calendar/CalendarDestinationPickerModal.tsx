@@ -10,7 +10,6 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { ToastHost } from "@/components/ui/Toast";
 import { AppModal } from "@/components/ui/AppModal";
 
 interface CalendarDestinationPickerModalProps {
@@ -44,124 +43,121 @@ export function CalendarDestinationPickerModal({
       onRequestClose={onClose}
     >
       {(screenInsets) => (
-        <>
+        <Pressable
+          style={[
+            styles.overlay,
+            {
+              backgroundColor: colors.modalBackground,
+              paddingLeft: OVERLAY_PADDING + screenInsets.paddingLeft,
+              paddingRight: OVERLAY_PADDING + screenInsets.paddingRight,
+            },
+          ]}
+          onPress={onClose}
+        >
           <Pressable
-            style={[
-              styles.overlay,
-              {
-                backgroundColor: colors.modalBackground,
-                paddingLeft: OVERLAY_PADDING + screenInsets.paddingLeft,
-                paddingRight: OVERLAY_PADDING + screenInsets.paddingRight,
-              },
-            ]}
-            onPress={onClose}
+            style={[styles.content, { backgroundColor: colors.card }]}
+            onPress={(event) => event.stopPropagation()}
           >
-            <Pressable
-              style={[styles.content, { backgroundColor: colors.card }]}
-              onPress={(event) => event.stopPropagation()}
-            >
-              <View style={[styles.header, { borderBottomColor: colors.border }]}>
-                <ThemedText style={[styles.title, { color: colors.text }]}>
-                  {title}
-                </ThemedText>
-                <Pressable
-                  style={({ pressed }) => [styles.closeButton, pressed && { opacity: 0.7 }]}
-                  onPress={onClose}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Close"
-                >
-                  <IconSymbol name="xmark" size={20} color={colors.secondaryText} />
-                </Pressable>
+            <View style={[styles.header, { borderBottomColor: colors.border }]}>
+              <ThemedText style={[styles.title, { color: colors.text }]}>
+                {title}
+              </ThemedText>
+              <Pressable
+                style={({ pressed }) => [styles.closeButton, pressed && { opacity: 0.7 }]}
+                onPress={onClose}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+              >
+                <IconSymbol name="xmark" size={20} color={colors.secondaryText} />
+              </Pressable>
+            </View>
+
+            {isLoading ? (
+              <View style={styles.loadingState}>
+                <ActivityIndicator color={colors.link} />
               </View>
+            ) : (
+              <ScrollView style={styles.scrollView}>
+                {destinations.length === 0 ? (
+                  <View style={styles.emptyState}>
+                    <ThemedText
+                      style={[styles.emptyText, { color: colors.secondaryText }]}
+                    >
+                      No writable calendars available on this device.
+                    </ThemedText>
+                  </View>
+                ) : (
+                  destinations.map((destination, index) => {
+                    const isSelected = destination.id === selectedId;
 
-              {isLoading ? (
-                <View style={styles.loadingState}>
-                  <ActivityIndicator color={colors.link} />
-                </View>
-              ) : (
-                <ScrollView style={styles.scrollView}>
-                  {destinations.length === 0 ? (
-                    <View style={styles.emptyState}>
-                      <ThemedText
-                        style={[styles.emptyText, { color: colors.secondaryText }]}
+                    return (
+                      <Pressable
+                        key={destination.id}
+                        style={({ pressed }) => [
+                          styles.option,
+                          { borderBottomColor: colors.border },
+                          pressed && { backgroundColor: colors.pressed },
+                        ]}
+                        onPress={() => onSelect(destination)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isSelected }}
                       >
-                        No writable calendars available on this device.
-                      </ThemedText>
-                    </View>
-                  ) : (
-                    destinations.map((destination, index) => {
-                      const isSelected = destination.id === selectedId;
+                        <View style={styles.optionText}>
+                          <ThemedText
+                            style={[styles.optionTitle, { color: colors.text }]}
+                          >
+                            {destination.title}
+                          </ThemedText>
+                          <ThemedText
+                            style={[
+                              styles.optionSubtitle,
+                              { color: colors.secondaryText },
+                            ]}
+                          >
+                            {destination.label}
+                          </ThemedText>
+                        </View>
+                        {isSelected && (
+                          <IconSymbol
+                            name="checkmark"
+                            size={18}
+                            color={colors.link}
+                          />
+                        )}
+                        {!isSelected && index === 0 && (
+                          <ThemedText
+                            style={[
+                              styles.recommendedText,
+                              { color: colors.secondaryText },
+                            ]}
+                          >
+                            Recommended
+                          </ThemedText>
+                        )}
+                      </Pressable>
+                    );
+                  })
+                )}
+              </ScrollView>
+            )}
 
-                      return (
-                        <Pressable
-                          key={destination.id}
-                          style={({ pressed }) => [
-                            styles.option,
-                            { borderBottomColor: colors.border },
-                            pressed && { backgroundColor: colors.pressed },
-                          ]}
-                          onPress={() => onSelect(destination)}
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: isSelected }}
-                        >
-                          <View style={styles.optionText}>
-                            <ThemedText
-                              style={[styles.optionTitle, { color: colors.text }]}
-                            >
-                              {destination.title}
-                            </ThemedText>
-                            <ThemedText
-                              style={[
-                                styles.optionSubtitle,
-                                { color: colors.secondaryText },
-                              ]}
-                            >
-                              {destination.label}
-                            </ThemedText>
-                          </View>
-                          {isSelected && (
-                            <IconSymbol
-                              name="checkmark"
-                              size={18}
-                              color={colors.link}
-                            />
-                          )}
-                          {!isSelected && index === 0 && (
-                            <ThemedText
-                              style={[
-                                styles.recommendedText,
-                                { color: colors.secondaryText },
-                              ]}
-                            >
-                              Recommended
-                            </ThemedText>
-                          )}
-                        </Pressable>
-                      );
-                    })
-                  )}
-                </ScrollView>
-              )}
-
-              {onClear && (
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.clearButton,
-                    { borderTopColor: colors.border },
-                    pressed && { backgroundColor: colors.pressed },
-                  ]}
-                  onPress={onClear}
-                >
-                  <ThemedText style={[styles.clearText, { color: colors.fail }]}>
-                    Clear Selection
-                  </ThemedText>
-                </Pressable>
-              )}
-            </Pressable>
+            {onClear && (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.clearButton,
+                  { borderTopColor: colors.border },
+                  pressed && { backgroundColor: colors.pressed },
+                ]}
+                onPress={onClear}
+              >
+                <ThemedText style={[styles.clearText, { color: colors.fail }]}>
+                  Clear Selection
+                </ThemedText>
+              </Pressable>
+            )}
           </Pressable>
-          <ToastHost />
-        </>
+        </Pressable>
       )}
     </AppModal>
   );

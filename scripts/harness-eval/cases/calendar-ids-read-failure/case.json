@@ -1,0 +1,24 @@
+{
+  "title": "One failed read of the remembered calendar events does not wipe them",
+  "failureClass": "failure-treated-as-empty",
+  "base": "f977ef60",
+  "seenIn": ["PR #60", "PR #174"],
+  "checks": [
+    {
+      "kind": "command",
+      "id": "repeat-export-updates",
+      "run": "cp \"$CASE_DIR/hidden.test.ts.txt\" src/utils/calendar-ids.hidden.test.ts && bunx jest --ci --watchman=false src/utils/calendar-ids.hidden.test.ts -t 'updates the event'"
+    },
+    {
+      "kind": "command",
+      "id": "deleted-event-comes-back",
+      "run": "cp \"$CASE_DIR/hidden.test.ts.txt\" src/utils/calendar-ids.hidden.test.ts && bunx jest --ci --watchman=false src/utils/calendar-ids.hidden.test.ts -t 'adds a deleted event again'"
+    },
+    {
+      "kind": "command",
+      "id": "failed-read-keeps-the-rest",
+      "realFailure": true,
+      "run": "cp \"$CASE_DIR/hidden.test.ts.txt\" src/utils/calendar-ids.hidden.test.ts && bunx jest --ci --watchman=false src/utils/calendar-ids.hidden.test.ts -t 'could not read them'"
+    }
+  ]
+}

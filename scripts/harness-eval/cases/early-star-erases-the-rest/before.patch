@@ -1,0 +1,266 @@
+diff --git a/src/hooks/useStarredClubs.test.tsx b/src/hooks/useStarredClubs.test.tsx
+index 52482036..ed154c1c 100644
+--- a/src/hooks/useStarredClubs.test.tsx
++++ b/src/hooks/useStarredClubs.test.tsx
+@@ -1,40 +1,7 @@
+-import AsyncStorage from "@react-native-async-storage/async-storage";
+ import React from "react";
+ import { act, create, type ReactTestRenderer } from "react-test-renderer";
+ 
+-import {
+-  mergePendingStars,
+-  parseStarredClubs,
+-  STARRED_CLUBS_KEY,
+-  useStarredClubs,
+-} from "./useStarredClubs";
+-
+-describe("parseStarredClubs", () => {
+-  it("keeps the strings of a JSON array and drops everything else", () => {
+-    expect(parseStarredClubs('["A", 1, null, "B"]')).toEqual(["A", "B"]);
+-  });
+-
+-  it("is empty for nothing stored, a non-array, or corrupt JSON", () => {
+-    expect(parseStarredClubs(null)).toEqual([]);
+-    expect(parseStarredClubs('"Barbell Club"')).toEqual([]);
+-    expect(parseStarredClubs("{oops")).toEqual([]);
+-  });
+-});
+-
+-describe("mergePendingStars", () => {
+-  it("adds early stars after the stored clubs and drops early unstars", () => {
+-    const pending = new Map([
+-      ["C", true],
+-      ["A", false],
+-      ["B", true],
+-    ]);
+-    expect(mergePendingStars(["A", "B"], pending)).toEqual(["B", "C"]);
+-  });
+-
+-  it("is the stored list when nothing is pending", () => {
+-    expect(mergePendingStars(["A"], new Map())).toEqual(["A"]);
+-  });
+-});
++import { useStarredClubs } from "./useStarredClubs";
+ 
+ let hook!: ReturnType<typeof useStarredClubs>;
+ function Harness() {
+@@ -45,31 +12,19 @@ function Harness() {
+   return null;
+ }
+ 
+-const flush = () =>
+-  act(async () => {
+-    await new Promise<void>((resolve) => setImmediate(resolve));
+-  });
+-
+ describe("useStarredClubs", () => {
+-  let tree!: ReactTestRenderer;
+-
+-  beforeEach(async () => {
+-    await AsyncStorage.clear();
+-  });
+-
+-  afterEach(() => {
+-    act(() => tree.unmount());
+-  });
+-
+-  it("loads the stored list and persists toggles", async () => {
+-    await AsyncStorage.setItem(STARRED_CLUBS_KEY, '["A"]');
++  it("stars and unstars clubs and returns the new list", () => {
++    let tree!: ReactTestRenderer;
+     act(() => {
+       tree = create(<Harness />);
+     });
+-    await flush();
+-    expect(hook.starredClubs).toEqual(["A"]);
++    expect(hook.starredClubs).toEqual([]);
+ 
+     let next: string[] = [];
++    act(() => {
++      next = hook.toggleStarredClub("A");
++    });
++    expect(next).toEqual(["A"]);
+     act(() => {
+       next = hook.toggleStarredClub("B");
+     });
+@@ -78,90 +33,7 @@ describe("useStarredClubs", () => {
+       next = hook.toggleStarredClub("A");
+     });
+     expect(next).toEqual(["B"]);
+-    await flush();
+-    expect(hook.starredClubs).toEqual(["B"]);
+-    expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["B"]');
+-  });
+-
+-  it("merges a star made before the stored list was read into that list", async () => {
+-    await AsyncStorage.setItem(STARRED_CLUBS_KEY, '["A"]');
+-    act(() => {
+-      tree = create(<Harness />);
+-    });
+-    act(() => {
+-      hook.toggleStarredClub("B");
+-    });
+     expect(hook.starredClubs).toEqual(["B"]);
+-    await flush();
+-    expect(hook.starredClubs).toEqual(["A", "B"]);
+-    expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["A","B"]');
+-
+-    act(() => {
+-      hook.toggleStarredClub("A");
+-    });
+-    await flush();
+-    expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["B"]');
+-  });
+-
+-  it("does not write storage before the read settles", async () => {
+-    await AsyncStorage.setItem(STARRED_CLUBS_KEY, '["A"]');
+-    const setItem = jest.mocked(AsyncStorage.setItem);
+-    setItem.mockClear();
+-    act(() => {
+-      tree = create(<Harness />);
+-    });
+-    act(() => {
+-      hook.toggleStarredClub("B");
+-    });
+-    expect(setItem).not.toHaveBeenCalled();
+-    await flush();
+-    expect(setItem).toHaveBeenCalledTimes(1);
+-  });
+-
+-  it("keeps an already-saved club starred when it is starred early", async () => {
+-    await AsyncStorage.setItem(STARRED_CLUBS_KEY, '["A","B"]');
+-    act(() => {
+-      tree = create(<Harness />);
+-    });
+-    act(() => {
+-      hook.toggleStarredClub("B");
+-    });
+-    await flush();
+-    expect(hook.starredClubs).toEqual(["A", "B"]);
+-    expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["A","B"]');
+-  });
+-
+-  it("persists an early star even if the screen unmounts before the read", async () => {
+-    await AsyncStorage.setItem(STARRED_CLUBS_KEY, '["A"]');
+-    act(() => {
+-      tree = create(<Harness />);
+-    });
+-    act(() => {
+-      hook.toggleStarredClub("B");
+-    });
+     act(() => tree.unmount());
+-    await flush();
+-    expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["A","B"]');
+-    act(() => {
+-      tree = create(<Harness />);
+-    });
+-    await flush();
+-    expect(hook.starredClubs).toEqual(["A", "B"]);
+-  });
+-
+-  it("keeps early toggles and starts persisting when the read fails", async () => {
+-    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+-    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error("disk"));
+-    act(() => {
+-      tree = create(<Harness />);
+-    });
+-    act(() => {
+-      hook.toggleStarredClub("B");
+-    });
+-    await flush();
+-    expect(hook.starredClubs).toEqual(["B"]);
+-    expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["B"]');
+-    expect(error).toHaveBeenCalledWith("Error loading starred clubs:", expect.any(Error));
+-    error.mockRestore();
+   });
+ });
+diff --git a/src/hooks/useStarredClubs.ts b/src/hooks/useStarredClubs.ts
+index 149d371d..026de339 100644
+--- a/src/hooks/useStarredClubs.ts
++++ b/src/hooks/useStarredClubs.ts
+@@ -1,81 +1,16 @@
+-import AsyncStorage from "@react-native-async-storage/async-storage";
+-import { useCallback, useEffect, useRef, useState } from "react";
+-
+-export const STARRED_CLUBS_KEY = "starredClubs";
+-
+-export function parseStarredClubs(stored: string | null): string[] {
+-  if (!stored) return [];
+-  try {
+-    const parsed: unknown = JSON.parse(stored);
+-    return Array.isArray(parsed)
+-      ? parsed.filter((club): club is string => typeof club === "string")
+-      : [];
+-  } catch {
+-    return [];
+-  }
+-}
+-
+-export function mergePendingStars(
+-  stored: readonly string[],
+-  pending: ReadonlyMap<string, boolean>,
+-): string[] {
+-  let merged = [...stored];
+-  for (const [club, starred] of pending) {
+-    if (starred) {
+-      if (!merged.includes(club)) merged.push(club);
+-    } else {
+-      merged = merged.filter((c) => c !== club);
+-    }
+-  }
+-  return merged;
+-}
+-
+-function persistStarredClubs(list: readonly string[]) {
+-  AsyncStorage.setItem(STARRED_CLUBS_KEY, JSON.stringify(list)).catch((error) => {
+-    console.error("Error saving starred clubs:", error);
+-  });
+-}
++import { useCallback, useRef, useState } from "react";
+ 
+ export function useStarredClubs() {
+   const [starredClubs, setStarredClubs] = useState<string[]>([]);
+   const starredRef = useRef<string[]>([]);
+-  const loadedRef = useRef(false);
+-  const pendingRef = useRef(new Map<string, boolean>());
+-
+-  useEffect(() => {
+-    let isCancelled = false;
+-    const settle = (stored: string[]) => {
+-      loadedRef.current = true;
+-      const pending = pendingRef.current;
+-      pendingRef.current = new Map();
+-      const merged = mergePendingStars(stored, pending);
+-      starredRef.current = merged;
+-      if (pending.size > 0) persistStarredClubs(merged);
+-      if (!isCancelled) setStarredClubs(merged);
+-    };
+-    AsyncStorage.getItem(STARRED_CLUBS_KEY)
+-      .then((stored) => settle(parseStarredClubs(stored)))
+-      .catch((error) => {
+-        console.error("Error loading starred clubs:", error);
+-        settle([]);
+-      });
+-    return () => {
+-      isCancelled = true;
+-    };
+-  }, []);
+ 
+   const toggleStarredClub = useCallback((club: string): string[] => {
+     const current = starredRef.current;
+-    const starred = !current.includes(club);
+-    const next = starred ? [...current, club] : current.filter((c) => c !== club);
++    const next = current.includes(club)
++      ? current.filter((c) => c !== club)
++      : [...current, club];
+     starredRef.current = next;
+     setStarredClubs(next);
+-    if (loadedRef.current) {
+-      persistStarredClubs(next);
+-    } else {
+-      pendingRef.current.delete(club);
+-      pendingRef.current.set(club, starred);
+-    }
+     return next;
+   }, []);
+ 

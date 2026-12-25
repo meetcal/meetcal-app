@@ -7,9 +7,7 @@ import { getAllCachedLiftingResultsForAthlete } from "@/lib/database/athlete-his
 import { readBrowsedAthleteResults } from "@/lib/database/browsed-athlete-results";
 
 let mockName = "First Athlete";
-jest.mock("@/components/ui/SubscriptionGate", () => ({
-  SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
-}));
+jest.mock("@/components/ui/SubscriptionGate", () => jest.requireActual("@/test-support/open-subscription-gate"));
 let mockLifter: string | undefined;
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({

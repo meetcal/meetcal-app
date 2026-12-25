@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+printf 'whole jest run: killed\n' >> "$FAKE_COMMAND_LOG"
+echo "\$ jest --ci --watchman=false"
+for file in $(git ls-files 'src/utils/*.test.ts' 'src/lib/*.test.ts' | head -60); do
+  echo "PASS $file"
+  sleep 0.5
+done
+echo "error: script \"$1\" was terminated by signal SIGKILL (Forced quit)" >&2
+echo "Killed" >&2
+exit 137

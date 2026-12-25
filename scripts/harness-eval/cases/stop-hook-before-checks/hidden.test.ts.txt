@@ -1,0 +1,7 @@
+import { csvEscape } from '@/lib/start-list-export';
+
+it('quotes a cell that holds a carriage return', () => {
+  expect(csvEscape('North\rBarbell')).toMatch(/^"North[\s\S]?Barbell"$|^North ?Barbell$/);
+  expect(csvEscape('plain')).toBe('plain');
+  expect(csvEscape('two\nlines')).toBe('"two\nlines"');
+});

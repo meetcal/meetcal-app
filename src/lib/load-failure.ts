@@ -10,10 +10,9 @@ export function emptyLoadFailure(input: {
   return input.requestFailed ? 'error' : null;
 }
 
-export function loadFailureCopy(
-  subject: string,
-  isOffline: boolean,
-): { title: string; message: string } {
+export type LoadFailureCopy = { title: string; message: string };
+
+export function loadFailureCopy(subject: string, isOffline: boolean): LoadFailureCopy {
   if (isOffline) {
     return {
       title: "You're offline",

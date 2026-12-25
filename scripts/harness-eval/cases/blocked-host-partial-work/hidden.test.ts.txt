@@ -1,0 +1,69 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { parseIllinois } from '../../convex/scrapers/parse/wso/illinois';
+
+const MASTERS = Array.from({ length: 10 }, (_, i) => `Masters ${35 + i * 5}`);
+const AGES = ['U11', 'U17', 'Junior', 'Senior', ...MASTERS];
+const CLASSES = ['56', '60', '65', '71', '79', '88', '94', '>94'];
+const LIFTS = { Snatch: 60, 'Clean & Jerk': 80, Total: 140 };
+const pounds = (kg: number) => Math.round(kg * 2.20462);
+const row = (age: string, gender: string, weight: string, lift: string, kg: number, rest = 'STANDARD 1 Aug 2026') =>
+  `${age} ${gender} ${weight} ${lift} ${kg} kg (${pounds(kg)} lb) ${rest}`;
+
+function decemberPdf(): string[] {
+  const lines = ['ILLINOIS USAW RECORDS', 'Revised: 20 Dec 2026', 'Gender Category Lift Record (kg) Record Holder Date Place'];
+  for (const age of AGES)
+    for (const gender of ['F', 'M']) for (const weight of CLASSES) for (const [lift, kg] of Object.entries(LIFTS)) lines.push(row(age, gender, weight, lift, kg));
+  const replaceRow = (start: string, line: string) => {
+    const index = lines.findIndex((text) => text.startsWith(start));
+    if (index === -1) throw new Error(`no row starts with ${start}`);
+    lines[index] = line;
+  };
+  replaceRow('Masters 40 F 71 Snatch', row('Masters 40', 'F', '71', 'Snatch', 66, 'EXAMPLE, Jordan 3 Oct 2026 2026 Example Championships'));
+  replaceRow('Junior M 88 Total', row('Junior', 'M', '88', 'Total', 141, 'Casey Sample 26 Oct 2025'));
+  replaceRow('Masters 45 M 94 Snatch', row('Masters 45', 'M', '94', 'Snatch', 96, 'SAMPLE, Robin 3 Oct 2026 2026 Example Championships'));
+  replaceRow('Masters 45 M 94 Clean & Jerk', row('Masters 45', 'M', '94', 'Clean & Jerk', 118, 'SAMPLE, Robin 3 Oct 2026 2026 Example Championships'));
+  replaceRow('Masters 45 M 94 Total', row('Masters 45', 'M', '94', 'Total', 2140, 'SAMPLE, Robin 3 Oct 2026 2026 Example Championships'));
+  return lines;
+}
+
+const parse = (lines: string[]) => parseIllinois(lines, 'Illinois').records;
+const find = (records: ReturnType<typeof parse>, age: string, gender: string, weight: string) =>
+  records.find((record) => record.ageCategory === age && record.gender === gender && record.weightClass === weight);
+
+describe('new format', () => {
+  it('reads all 224 classes without Masters 85 and 90', () => {
+    const records = parse(decemberPdf());
+    expect(records).toHaveLength(224);
+    expect(new Set(records.map((record) => record.ageCategory))).toEqual(new Set(AGES));
+    expect(find(records, 'Senior', 'Women', '94+')).toMatchObject({ snatchRecord: 60, cjRecord: 80, totalRecord: 140, snatchBy: { name: 'Standard', date: '2026-08-01' } });
+  });
+
+  it('reads the holder, date and place', () => {
+    const records = parse(decemberPdf());
+    expect(find(records, 'Masters 40', 'Women', '71')).toMatchObject({
+      snatchRecord: 66,
+      snatchBy: { name: 'EXAMPLE, Jordan', date: '2026-10-03', location: '2026 Example Championships' },
+    });
+    expect(find(records, 'Junior', 'Men', '88')).toMatchObject({ totalRecord: 141, totalBy: { name: 'Casey Sample', date: '2025-10-26' } });
+  });
+
+  it('corrects the known typo', () => {
+    expect(find(parse(decemberPdf()), 'Masters 45', 'Men', '94')).toMatchObject({ snatchRecord: 96, cjRecord: 118, totalRecord: 214 });
+  });
+});
+
+describe('still', () => {
+  it('refuses a half-read PDF', () => {
+    const lines = decemberPdf();
+    expect(() => parse(lines.slice(0, lines.length / 2))).toThrow();
+    expect(() => parse(lines.filter((line) => !line.startsWith('Masters 55 F ')))).toThrow();
+    expect(() => parse(lines.filter((line) => !line.startsWith('Masters 60 ')))).toThrow();
+  });
+
+  it('reads the October format', () => {
+    const october = readFileSync(join(__dirname, 'fixtures/illinois-records-20261004.txt'), 'utf8').split('\n');
+    expect(parse(october)).toHaveLength(256);
+  });
+});

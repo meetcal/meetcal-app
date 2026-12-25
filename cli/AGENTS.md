@@ -67,7 +67,7 @@ Development builds keep file and line numbers in backtraces but leave out variab
 
 | Gate | Command | Pass when |
 |---|---|---|
-| Format, lint, tests | `mise run check-all` | Exit 0 |
+| Format, lint, tests | `mise run check-all` (without `mise`, `bun run verify` from the root runs the same Cargo checks) | Exit 0 |
 | Local run of every new or changed command | See below | Every one exits 0 with the expected output in all three formats |
 
 **Before opening or updating a PR, run every command that is new or that the change touches, locally, against a real deployment** (production for reads, or the dev deployment with `MEETCAL_CONVEX_URL`). "Touches" includes commands that share code you changed: a change to `utils/output.rs`, `utils/backend.rs`, `utils/stats.rs` or a shared report module (`group_*.rs`, `utils/comparison.rs`) means every command using it. For each command:

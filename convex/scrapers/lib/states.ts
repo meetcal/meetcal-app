@@ -1,4 +1,4 @@
-import { squash } from '../../lib/normalize';
+import { foldedText } from '../../lib/normalize';
 
 const EASTERN = 'America/New_York';
 const CENTRAL = 'America/Chicago';
@@ -43,10 +43,8 @@ const BY_CODE = new Map(Object.values(STATES).map(([code, zone]) => [code, zone]
 const BY_NAME = new Map(Object.entries(STATES).map(([name, entry]) => [name.toLowerCase(), entry]));
 const OTHER_ZONE = new Map(Object.entries(OTHER_ZONE_CITIES).map(([code, [zone, cities]]) => [code, { zone, cities: new Set(cities) }]));
 
-const fold = (text: string) => squash(text).toLowerCase();
-
 export function stateCode(state: string): string | null {
-  const folded = fold(state);
+  const folded = foldedText(state);
   const code = folded.toUpperCase();
   if (BY_CODE.has(code)) return code;
   return BY_NAME.get(folded)?.[0] ?? null;
@@ -56,6 +54,6 @@ export function usTimeZone(state: string, city = ''): string | null {
   const code = stateCode(state);
   if (code === null) return null;
   const other = OTHER_ZONE.get(code);
-  if (other?.cities.has(fold(city))) return other.zone;
+  if (other?.cities.has(foldedText(city))) return other.zone;
   return BY_CODE.get(code)!;
 }

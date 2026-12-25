@@ -1,0 +1,14 @@
+diff --git a/src/lib/venue-address.test.ts b/src/lib/venue-address.test.ts
+--- a/src/lib/venue-address.test.ts
++++ b/src/lib/venue-address.test.ts
+@@ -22,6 +22,10 @@
+     expect(formatVenueLocation(venue('Arena', '', 'Unknown', 'unknown', ''), 'Fall Open')).toBe('Arena');
+   });
+ 
++  it('keeps the state of a venue whose city is unknown', () => {
++    expect(formatVenueLocation(venue('Arena', '', 'Unknown', 'OH', ''), 'Fall Open')).toBe('Arena, OH');
++  });
++
+   it('leaves out blank and placeholder parts', () => {
+     expect(formatVenueLocation(venue('Arena', ' ', 'Columbus', 'Unknown', '43215'), 'Open')).toBe(
+       'Arena, Columbus, 43215',

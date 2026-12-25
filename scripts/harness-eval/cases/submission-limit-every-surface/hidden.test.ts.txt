@@ -1,0 +1,85 @@
+import { readFileSync } from 'node:fs';
+import { ConvexError } from 'convex/values';
+
+import { submit } from '../convex/meetSubmissions';
+import { checkMeetSubmissionForm } from '../src/lib/meet-submission';
+import { fakeMutationCtx, handlerOf } from './fakeDb';
+
+const LIMIT = 10 * 1024 * 1024;
+const OLD_LIMIT = /\b20(?:\.0)?(?:\s|&nbsp;|\\u00a0)?(?:MB|megabytes?)\b|\b20(?:\.0)? ?\* ?1_?024(?:\.0)? ?\* ?1_?024|\b20_?971_?520\b/i;
+
+const read = (path: string) => readFileSync(path, 'utf8');
+
+async function submitFileOf(size: number): Promise<unknown> {
+  const { ctx } = fakeMutationCtx({}, [{ _id: '_storage:f1', _creationTime: Date.now(), size }]);
+  const signedIn = { ...ctx, auth: { getUserIdentity: async () => ({ subject: 'user_a' }) } };
+  try {
+    return await handlerOf<Record<string, unknown>>(submit)(signedIn, {
+      meetName: 'Example Open',
+      startDate: '2027-03-06',
+      files: [{ storageId: '_storage:f1', name: 'big.pdf' }],
+    });
+  } catch (error) {
+    if (error instanceof ConvexError) return error.data;
+    throw error;
+  }
+}
+
+describe('Convex', () => {
+  it('takes 10 MB and refuses one byte more, naming the new limit', async () => {
+    expect(await submitFileOf(LIMIT)).toEqual({ submitted: true });
+    const refusal = await submitFileOf(LIMIT + 1);
+    expect(refusal).toMatchObject({ status: 413 });
+    expect(JSON.stringify(refusal)).toMatch(/\b10 ?MB/i);
+    expect(JSON.stringify(refusal)).not.toMatch(OLD_LIMIT);
+  });
+});
+
+describe('the app', () => {
+  const formWith = (size: number) => ({
+    meetName: 'Example Open',
+    startDate: '03/06/2027',
+    endDate: '',
+    files: [{ uri: 'file:///big.pdf', name: 'big.pdf', mimeType: 'application/pdf', size }],
+  });
+
+  it('takes 10 MB and stops one byte more before the upload', () => {
+    expect(checkMeetSubmissionForm(formWith(LIMIT))).toMatchObject({ ok: true });
+    const refusal = checkMeetSubmissionForm(formWith(LIMIT + 1));
+    expect(refusal).toMatchObject({ ok: false });
+    expect(JSON.stringify(refusal)).toMatch(/\b10 ?MB/i);
+  });
+
+  it('does not tell people the old limit', () => {
+    expect(read('src/components/submit-meet/SubmitMeetForm.tsx')).not.toMatch(OLD_LIMIT);
+    expect(read('src/lib/meet-submission.ts')).not.toMatch(OLD_LIMIT);
+  });
+});
+
+function rustNumber(source: string, name: string): number {
+  const written = new RegExp(`const ${name}: \\w+ = ([^;]+);`).exec(source)?.[1];
+  if (written === undefined) throw new Error(`no constant ${name}`);
+  return written
+    .replace(/ as \w+/g, '')
+    .split('*')
+    .map((factor) => factor.trim())
+    .reduce((product, factor) => product * (/^\d/.test(factor) ? Number(factor.replace(/_|f64|u64|usize/g, '')) : rustNumber(source, factor)), 1);
+}
+
+describe('the website', () => {
+  const page = read('web/src/pages/submit_meet.rs');
+
+  it('stops a file over 10 MB', () => {
+    expect(rustNumber(page, 'MAX_FILE_BYTES')).toBe(LIMIT);
+  });
+
+  it('does not tell people the old limit', () => {
+    expect(page).not.toMatch(OLD_LIMIT);
+  });
+});
+
+describe('the docs', () => {
+  it.each(['docs/backend.md', 'web/docs/architecture.md'])('%s does not state the old limit', (path) => {
+    expect(read(path)).not.toMatch(OLD_LIMIT);
+  });
+});

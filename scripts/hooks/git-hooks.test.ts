@@ -37,6 +37,7 @@ describe('the hook steps', () => {
       'Convex API types',
       'Convex typecheck',
       'Unused exports',
+      'Twin functions',
       'Chaos coverage',
     ]);
   });

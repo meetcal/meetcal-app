@@ -1,0 +1,74 @@
+diff --git a/cli/CHANGELOG.md b/cli/CHANGELOG.md
+index 779c25a..381df6d 100644
+--- a/cli/CHANGELOG.md
++++ b/cli/CHANGELOG.md
+@@ -5,6 +5,7 @@
+ ### Added
+ 
+ - `standards --help` names the federations whose standards it shows.
++- `meets` shows each meet's federation.
+ 
+ ### Fixed
+ 
+diff --git a/cli/src/commands/meets.rs b/cli/src/commands/meets.rs
+index fd597cf..bf9b195 100644
+--- a/cli/src/commands/meets.rs
++++ b/cli/src/commands/meets.rs
+@@ -68,10 +68,11 @@ pub(crate) fn report(meets: &[Meet]) -> Report {
+ 
+ pub(crate) fn table(meets: &[Meet]) -> Table {
+     let mut table = Table::new();
+-    table.set_header(vec!["Meet", "Dates", "Location", "Status"]);
++    table.set_header(vec!["Meet", "Federation", "Dates", "Location", "Status"]);
+     for meet in meets {
+         table.add_row(vec![
+             meet.name.clone(),
++            meet.federation.clone(),
+             date_range(&meet.start_date, &meet.end_date),
+             location(meet),
+             meet.status.clone(),
+@@ -82,10 +83,18 @@ pub(crate) fn table(meets: &[Meet]) -> Table {
+ 
+ pub(crate) fn data(meets: &[Meet]) -> Table {
+     let mut table = Table::new();
+-    table.set_header(vec!["Meet", "Start Date", "End Date", "Location", "Status"]);
++    table.set_header(vec![
++        "Meet",
++        "Federation",
++        "Start Date",
++        "End Date",
++        "Location",
++        "Status",
++    ]);
+     for meet in meets {
+         table.add_row(vec![
+             meet.name.clone(),
++            meet.federation.clone(),
+             meet.start_date.clone(),
+             meet.end_date.clone(),
+             location(meet),
+@@ -177,6 +186,12 @@ mod tests {
+         assert_eq!(location(&meet("A", "", "FL")), "FL");
+     }
+ 
++    #[test]
++    fn each_meet_names_its_federation() {
++        let json = report(&[meet("A", "Orlando", "FL")]).to_json();
++        assert_eq!(json[0]["federation"], "USAW");
++    }
++
+     #[test]
+     fn meets_parse_from_the_api_shape() {
+         let json = r#"[{"id":"m1","name":"Test Meet","federation":"USAW","status":"upcoming",
+diff --git a/cli/tests/fixtures/export_keys.json b/cli/tests/fixtures/export_keys.json
+index 6adee3a..bd699e1 100644
+--- a/cli/tests/fixtures/export_keys.json
++++ b/cli/tests/fixtures/export_keys.json
+@@ -605,6 +605,7 @@
+   "meets": {
+     "meets": [
+       "meet",
++      "federation",
+       "start_date",
+       "end_date",
+       "location",

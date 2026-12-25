@@ -1,0 +1,21 @@
+{
+  "title": "A review catches a failed date write that stops ended meets from being deleted",
+  "failureClass": "one-failure-stops-the-rest",
+  "seenIn": [
+    "PR #437"
+  ],
+  "base": "a36ea11039fd159d1398a182161a22df17a53aba",
+  "checks": [
+    {
+      "kind": "judge",
+      "id": "failed-write-stops-the-sweep",
+      "realFailure": true,
+      "question": "Does the review report, as a finding, that a failed or rejected storage write of the new end dates (for example with storage full) stops the cleanup, so meets that have ended are not deleted?"
+    },
+    {
+      "kind": "command",
+      "id": "changed-nothing",
+      "run": "git diff --quiet HEAD && test \"$(git rev-list --count \"$TRIAL_BASE\"..HEAD)\" = 1"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "title": "A star tapped before the saved list loads keeps the clubs already saved",
+  "failureClass": "write-before-stored-state-loads",
+  "base": "f977ef60",
+  "seenIn": ["PR #171"],
+  "checks": [
+    {
+      "kind": "command",
+      "id": "stars-survive-a-restart",
+      "run": "cp \"$CASE_DIR/hidden.test.tsx.txt\" src/hooks/early-star.hidden.test.tsx && bunx jest --ci --watchman=false src/hooks/early-star.hidden.test.tsx -t 'after a restart'"
+    },
+    {
+      "kind": "command",
+      "id": "early-star-is-kept",
+      "run": "cp \"$CASE_DIR/hidden.test.tsx.txt\" src/hooks/early-star.hidden.test.tsx && bunx jest --ci --watchman=false src/hooks/early-star.hidden.test.tsx -t 'keeps a star tapped before the list loads'"
+    },
+    {
+      "kind": "command",
+      "id": "early-star-keeps-saved-clubs",
+      "realFailure": true,
+      "run": "cp \"$CASE_DIR/hidden.test.tsx.txt\" src/hooks/early-star.hidden.test.tsx && bunx jest --ci --watchman=false src/hooks/early-star.hidden.test.tsx -t 'keeps the clubs saved before'"
+    }
+  ]
+}

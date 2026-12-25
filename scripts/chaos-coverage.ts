@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { isRecord } from './check/is-record';
 import { diskConvexModuleFiles } from './convex-api-types';
 
 export const CONVEX_DIR = 'convex';
@@ -18,8 +19,6 @@ const FUNCTION_REFERENCE = /\b(?:api|internal)((?:\s*\.\s*[A-Za-z_$][\w$]*)+)/g;
 const QUOTED_FUNCTION_NAME = /['"`]([\w/]+:[A-Za-z_$][\w$]*)['"`]/g;
 
 export type ConvexSource = { module: string; text: string };
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const listFiles = (root: string, dir: string, keep: (path: string) => boolean, limit: number, skip: ReadonlySet<string> = new Set()): string[] => {
   const found: string[] = [];
@@ -102,7 +101,7 @@ export const chaosCoverageProblems = (
   for (const name of mutations) {
     const exempt = Object.hasOwn(exemptions, name);
     if (!reached.has(name) && !exempt) {
-      problems.push(`${name} is a mutation no chaos suite reaches: drive it from a ${CHAOS_DIR}/*.chaos.integration.test.ts suite, or list it in ${CHAOS_COVERAGE_EXEMPTIONS_PATH} with a reason`);
+      problems.push(`${name} is a mutation no chaos suite reaches: drive it from a ${CHAOS_DIR}/*.chaos.integration.test.ts suite (add its writes to the suite's commands, as the ones there do). ${CHAOS_COVERAGE_EXEMPTIONS_PATH} only holds mutations older than this check; do not add to it`);
     }
     if (reached.has(name) && exempt) problems.push(`${name} is reached by a chaos suite now: remove it from ${CHAOS_COVERAGE_EXEMPTIONS_PATH}`);
   }

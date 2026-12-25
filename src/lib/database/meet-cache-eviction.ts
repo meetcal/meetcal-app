@@ -31,8 +31,8 @@ export async function clearCachedMeetsList(): Promise<void> {
 }
 
 async function getCacheInfo(): Promise<CacheInfo> {
+  const info = await AsyncStorage.getItem(MEET_CACHE_KEY);
   try {
-    const info = await AsyncStorage.getItem(MEET_CACHE_KEY);
     if (info) {
       const parsed: unknown = JSON.parse(info);
       if (isRecord(parsed)) {
@@ -93,13 +93,29 @@ export async function touchMeetAccess(meet: MeetName) {
   });
 }
 
+async function evictUnlessUsed(meet: MeetName, snapshot: MeetInfo): Promise<boolean> {
+  const latest = (await getCacheInfo()).meets[meet];
+  if (latest && latest.lastAccessed !== snapshot.lastAccessed) return false;
+  if (isMeetBeingOpened(meet)) return false;
+  await clearPackageEtag(meet);
+  if (isMeetBeingOpened(meet)) return false;
+  await clearMeetData(meet);
+  return true;
+}
+
 export async function cleanupOldMeetData() {
-  const info = await getCacheInfo();
+  let info: CacheInfo;
+  let explicitlyDownloaded: Set<string>;
+  try {
+    info = await getCacheInfo();
+    explicitlyDownloaded = await getExplicitlyDownloadedMeetIds();
+  } catch (error) {
+    console.warn('Could not read which meets are cached or downloaded; evicting none:', error);
+    return;
+  }
+
   const meets = Object.entries(info.meets) as [MeetName, MeetInfo][];
-
   meets.sort(([, a], [, b]) => b.lastAccessed - a.lastAccessed);
-
-  const explicitlyDownloaded = await getExplicitlyDownloadedMeetIds();
 
   let implicitKept = 0;
   const evicted: { meet: MeetName; lastAccessed: number }[] = [];
@@ -114,19 +130,11 @@ export async function cleanupOldMeetData() {
     if (implicitKept <= MAX_CACHED_MEETS) {
       continue;
     }
-    const latest = (await getCacheInfo()).meets[meet];
-    if (latest && latest.lastAccessed !== snapshot.lastAccessed) {
-      continue;
+    try {
+      if (await evictUnlessUsed(meet, snapshot)) evicted.push({ meet, lastAccessed: snapshot.lastAccessed });
+    } catch (error) {
+      console.warn(`Could not evict ${meet}; it is tried again after the next download:`, error);
     }
-    if (isMeetBeingOpened(meet)) {
-      continue;
-    }
-    await clearPackageEtag(meet);
-    if (isMeetBeingOpened(meet)) {
-      continue;
-    }
-    await clearMeetData(meet);
-    evicted.push({ meet, lastAccessed: snapshot.lastAccessed });
   }
 
   if (evicted.length === 0) return;

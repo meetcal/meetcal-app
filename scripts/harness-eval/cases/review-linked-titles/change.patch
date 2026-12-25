@@ -1,0 +1,247 @@
+diff --git a/convex-tests/meetResultTitles.test.ts b/convex-tests/meetResultTitles.test.ts
+new file mode 100644
+index 00000000..fc751b63
+--- /dev/null
++++ b/convex-tests/meetResultTitles.test.ts
+@@ -0,0 +1,89 @@
++import { recordWrite, setMeetResultTitles } from '../convex/ingest';
++import { computeStatsRows } from '../convex/lib/meetData';
++import { byMeet } from '../convex/results';
++import { fakeMutationCtx, handlerOf } from './fakeDb';
++
++/**
++ * A combined national event (#362): one entries event, listed as the meet,
++ * whose results Sport80 publishes under several titles.
++ */
++const NATIONALS = '2026 USA Weightlifting National Championships';
++const JUNIOR = 'The 2026 National Junior Championships';
++const YOUTH = 'The 2026 National Youth Championships';
++
++const result = (name: string, meet: string, age: string, total: number) => ({
++  eventId: meet,
++  meet,
++  date: '2026-06-20',
++  name,
++  nameKey: name.toLowerCase(),
++  age,
++  snatchBest: total / 2,
++  cjBest: total / 2,
++  total,
++  adaptive: false,
++  federation: 'USAW',
++});
++const athlete = (name: string, club: string) => ({ memberId: name, name, age: 17, club, gender: 'Women', weightClass: '64', entryTotal: 1, meet: NATIONALS, adaptive: false });
++
++function world() {
++  return fakeMutationCtx({
++    meets: [{ name: NATIONALS, startDate: '2026-06-18', endDate: '2026-06-28' }, { name: 'Other Meet' }],
++    athletes: [athlete('Ann Senior', 'Club A'), athlete('Bo Junior', 'Club A'), athlete('Cy Youth', 'Club B')],
++    lifting_results: [
++      result('Ann Senior', NATIONALS, "Open Women's 64kg", 200),
++      result('Bo Junior', JUNIOR, "Junior Women's 64kg", 180),
++      result('Cy Youth', YOUTH, "16-17 Age Group Women's 64kg", 150),
++      result('Di Elsewhere', 'Unrelated Title', "Open Women's 64kg", 170),
++    ],
++  });
++}
++
++type Link = { meet: string; titles: string[] };
++const link = handlerOf<Link, { titles: string[]; results: Record<string, number> }>(setMeetResultTitles);
++
++describe('results titles of a meet (#362)', () => {
++  it("shows a combined event's results under every linked title with the meet", async () => {
++    const store = world();
++    const before = JSON.parse((await handlerOf<{ meet: string }, { json: string }>(byMeet)(store.ctx, { meet: NATIONALS })).json) as unknown[];
++    expect(before).toHaveLength(1);
++
++    expect(await link(store.ctx, { meet: NATIONALS, titles: [JUNIOR, ` ${YOUTH} `, JUNIOR] })).toMatchObject({
++      titles: [JUNIOR, YOUTH],
++      results: { [JUNIOR]: 1, [YOUTH]: 1 },
++    });
++    const after = JSON.parse((await handlerOf<{ meet: string }, { json: string }>(byMeet)(store.ctx, { meet: NATIONALS })).json) as { name: string }[];
++    expect(after.map((row) => row.name).sort()).toEqual(['Ann Senior', 'Bo Junior', 'Cy Youth']);
++
++    // Club stats see the junior and youth lifters' results too.
++    const stats = await computeStatsRows(store.ctx as never, NATIONALS);
++    expect(stats.map((row) => [row.name, row.club, row.total]).sort()).toEqual([
++      ['Ann Senior', 'Club A', 200],
++      ['Bo Junior', 'Club A', 180],
++      ['Cy Youth', 'Club B', 150],
++    ]);
++    // The meet's views are rebuilt.
++    expect(store.rows('view_hints').map((h) => `${h.kind}:${h.key}`)).toContain(`meet:${NATIONALS}`);
++  });
++
++  it("marks the meet's views stale when results under a linked title change", async () => {
++    const store = world();
++    await link(store.ctx, { meet: NATIONALS, titles: [JUNIOR] });
++    for (const row of store.docs('view_hints')) await store.ctx.db.delete(row._id as string);
++    await recordWrite(store.ctx as never, 'lifting_results', [{ kind: 'meet', key: JUNIOR }]);
++    expect(store.rows('view_hints').map((h) => `${h.kind}:${h.key}`).sort()).toEqual([`meet:${JUNIOR}`, `meet:${NATIONALS}`].sort());
++  });
++
++  it('refuses a title of another meet, a meet name, the meet itself or an unknown meet, and unlinks with []', async () => {
++    const store = world();
++    await link(store.ctx, { meet: NATIONALS, titles: [JUNIOR] });
++    await expect(link(store.ctx, { meet: 'Other Meet', titles: [JUNIOR] })).rejects.toThrow('already linked');
++    await expect(link(store.ctx, { meet: NATIONALS, titles: ['Other Meet'] })).rejects.toThrow('a meet of its own');
++    await expect(link(store.ctx, { meet: NATIONALS, titles: [NATIONALS] })).rejects.toThrow("not the meet's own name");
++    await expect(link(store.ctx, { meet: 'Nowhere', titles: [JUNIOR] })).rejects.toThrow('no meet named');
++    await link(store.ctx, { meet: NATIONALS, titles: [] });
++    expect(store.rows('meet_result_titles')).toEqual([]);
++    const rows = JSON.parse((await handlerOf<{ meet: string }, { json: string }>(byMeet)(store.ctx, { meet: NATIONALS })).json) as unknown[];
++    expect(rows).toHaveLength(1);
++  });
++});
+diff --git a/convex/ingest.ts b/convex/ingest.ts
+index 623ba0e1..0d856427 100644
+--- a/convex/ingest.ts
++++ b/convex/ingest.ts
+@@ -33,7 +33,7 @@ type WriteHint = { kind: string; key: string; since?: string };
+ export async function recordWrite(ctx: MutationCtx, table: SourceTable, hints: WriteHint[]): Promise<void> {
+   await bumpVersion(ctx, table);
+   const unique = new Map<string, WriteHint>();
+-  for (const hint of hints) {
++  for (const hint of [...hints, ...(await linkedMeetHints(ctx, hints))]) {
+     const id = `${hint.kind}\u0000${hint.key}`;
+     const seen = unique.get(id);
+     unique.set(id, seen ? { ...hint, since: earliestSince(seen.since, hint.since) } : hint);
+@@ -52,6 +52,81 @@ export async function recordWrite(ctx: MutationCtx, table: SourceTable, hints: W
+   await scheduleRefresh(ctx);
+ }
+ 
++/**
++ * A change under a results title linked to a meet (`meet_result_titles`)
++ * changes that meet's views too: its hint, for each `meet` hint naming one.
++ */
++async function linkedMeetHints(ctx: MutationCtx, hints: readonly WriteHint[]): Promise<WriteHint[]> {
++  const titles = [...new Set(hints.filter((hint) => hint.kind === 'meet').map((hint) => hint.key))];
++  // A title is linked to one meet at most (`setMeetResultTitles`).
++  const links = await Promise.all(
++    titles.map((title) =>
++      ctx.db
++        .query('meet_result_titles')
++        .withIndex('by_title', (q) => q.eq('title', title))
++        .first(),
++    ),
++  );
++  return links.flatMap((link) => (link ? [{ kind: 'meet', key: link.meet }] : []));
++}
++
++/**
++ * Links results titles to a meet (#362), replacing the ones it had: a
++ * combined national event is one Sport80 entries event, listed as the meet,
++ * and several results events with their own titles, which then show with
++ * it (its results, package, stats and club stats). A title belongs to one
++ * meet at most. `titles: []` unlinks them all. Leaves the meet's hint, so
++ * its views are rebuilt.
++ *
++ *   npx convex run ingest:setMeetResultTitles '{"meet":"2026 USA Weightlifting National Championships, Powered by Rogue Fitness","titles":["The 2026 National Junior Championships, Powered by Rogue Fitness","The 2026 National Youth Championships, Powered by Rogue Fitness"]}'
++ */
++export const setMeetResultTitles = internalMutation({
++  args: { meet: v.string(), titles: v.array(v.string()) },
++  handler: async (ctx, { meet, titles }) => {
++    const meetRow = await ctx.db
++      .query('meets')
++      .withIndex('by_name', (q) => q.eq('name', meet))
++      .first();
++    if (!meetRow) throw new Error(`no meet named ${JSON.stringify(meet)}`);
++    const wanted = [...new Set(titles.map((title) => title.trim()))];
++    if (wanted.some((title) => title === '' || title === meet)) throw new Error("a results title must be non-empty and not the meet's own name");
++    for (const title of wanted) {
++      const other = (
++        await ctx.db
++          .query('meet_result_titles')
++          .withIndex('by_title', (q) => q.eq('title', title))
++          .collect()
++      ).find((link) => link.meet !== meet);
++      if (other) throw new Error(`${JSON.stringify(title)} is already linked to ${JSON.stringify(other.meet)}`);
++      if ((await ctx.db.query('meets').withIndex('by_name', (q) => q.eq('name', title)).first()) !== null) {
++        throw new Error(`${JSON.stringify(title)} is a meet of its own, not a results title`);
++      }
++    }
++    const existing = await ctx.db
++      .query('meet_result_titles')
++      .withIndex('by_meet', (q) => q.eq('meet', meet))
++      .collect();
++    for (const link of existing) await ctx.db.delete(link._id);
++    for (const title of wanted) await ctx.db.insert('meet_result_titles', { meet, title });
++    await recordWrite(ctx, 'lifting_results', [{ kind: 'meet', key: meet }]);
++    return { meet, titles: wanted, results: await resultCounts(ctx, wanted) };
++  },
++});
++
++/** Stored results under each title, for checking a link by its numbers. */
++async function resultCounts(ctx: MutationCtx, titles: readonly string[]): Promise<Record<string, number>> {
++  const counts: Record<string, number> = {};
++  for (const title of titles) {
++    counts[title] = (
++      await ctx.db
++        .query('lifting_results')
++        .withIndex('by_meet', (q) => q.eq('meet', title))
++        .collect()
++    ).length;
++  }
++  return counts;
++}
++
+ type ResultFields = Pick<Doc<'lifting_results'>, 'federation' | 'age' | 'meet' | 'name' | 'adaptive' | 'date'>;
+ 
+ /** Everything a result row feeds: its ranking class, meet, athlete, name. */
+diff --git a/convex/lib/meetData.ts b/convex/lib/meetData.ts
+index 31a906b7..89e17f73 100644
+--- a/convex/lib/meetData.ts
++++ b/convex/lib/meetData.ts
+@@ -383,11 +383,29 @@ export function narrowSessions(rows: readonly SessionRow[], sessionNumber?: numb
+ // Results, bests
+ // ---------------------------------------------------------------------------
+ 
+-async function meetResultDocs(ctx: QueryCtx, meet: string): Promise<Doc<'lifting_results'>[]> {
+-  return await ctx.db
+-    .query('lifting_results')
++/**
++ * The titles a meet's results are stored under: its own name, then the
++ * results titles linked to it (`meet_result_titles`, #362).
++ */
++export async function meetResultTitles(ctx: QueryCtx, meet: string): Promise<string[]> {
++  const linked = await ctx.db
++    .query('meet_result_titles')
+     .withIndex('by_meet', (q) => q.eq('meet', meet))
+     .collect();
++  return [meet, ...linked.map((row) => row.title).filter((title) => title !== meet)];
++}
++
++async function meetResultDocs(ctx: QueryCtx, meet: string): Promise<Doc<'lifting_results'>[]> {
++  const titles = await meetResultTitles(ctx, meet);
++  const groups = await Promise.all(
++    titles.map((title) =>
++      ctx.db
++        .query('lifting_results')
++        .withIndex('by_meet', (q) => q.eq('meet', title))
++        .collect(),
++    ),
++  );
++  return groups.flat();
+ }
+ 
+ /** The package's `meet_results`: by name (SQL text order), newest first within a name. */
+diff --git a/convex/schema.ts b/convex/schema.ts
+index caddec25..a5b4f841 100644
+--- a/convex/schema.ts
++++ b/convex/schema.ts
+@@ -238,6 +238,15 @@ export default defineSchema({
+     .index('by_userId_and_device_and_meet', ['userId', 'device', 'meet'])
+     .index('by_userId_and_updatedAt', ['userId', 'updatedAt']),
+ 
++  // The results titles a meet's results are also stored under (#362): a
++  // combined national event is one Sport80 entries event (the meet) and
++  // several results events, each with its own title. Set by hand
++  // (`ingest:setMeetResultTitles`); every reader of a meet's results reads
++  // its own title and these.
++  meet_result_titles: defineTable({ meet: v.string(), title: v.string() })
++    .index('by_meet', ['meet'])
++    .index('by_title', ['title']),
++
+   session_schedule: defineTable(sessionScheduleFields).index('by_meet', ['meet']),
+ 
+   standards: defineTable(standardsFields).index('by_age_gender', ['ageCategory', 'gender']),

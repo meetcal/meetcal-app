@@ -102,6 +102,7 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
         return true;
       } catch (caughtError) {
         if (isStale()) return true;
+        console.warn("Failed to load resource", { key: requestKey, error: caughtError });
         const message =
           caughtError instanceof Error
             ? caughtError.message
@@ -197,6 +198,7 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
 
     loadResource().catch((loadError) => {
       if (cancelled) return;
+      console.warn("Failed to load resource", { key, error: loadError });
       setError(
         loadError instanceof Error ? loadError.message : "An error occurred",
       );

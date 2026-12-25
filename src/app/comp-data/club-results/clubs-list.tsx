@@ -2,11 +2,13 @@ import { IconSymbol } from "@/components/ui/IconSymbol";
 import { getChevronIcon } from "@/lib/start-list-utils";
 import { useIsOffline } from "@/hooks/useIsOffline";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import { clubsResource } from "@/lib/database/fetch-club-stats";
+import { loadFailureCopy } from "@/lib/load-failure";
 import { nameMatchesSearchWords, searchWords } from "@/lib/name-search";
 import { posthog } from "@/lib/posthog";
 import { Stack, useRouter } from "expo-router";
@@ -101,24 +103,14 @@ function ShareResultsByClubScreenContent() {
     }
 
     if (error) {
+      const failure = loadFailureCopy("club list", isOffline);
       return (
-        <View style={styles.centerContainer}>
-          <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {isOffline ? "You're offline" : "Error loading clubs"}
-          </ThemedText>
-          <ThemedText
-            style={[styles.emptyText, { color: colors.secondaryText }]}
-          >
-            {error}
-          </ThemedText>
-          <Pressable
-            style={[styles.retryButton, { backgroundColor: colors.link }]}
-            onPress={loadClubs}
-            accessibilityRole="button"
-          >
-            <ThemedText style={styles.retryButtonText}>Retry</ThemedText>
-          </Pressable>
-        </View>
+        <EmptyState
+          title={failure.title}
+          message={failure.message}
+          actionLabel="Retry"
+          onActionPress={loadClubs}
+        />
       );
     }
 
@@ -381,16 +373,5 @@ const styles = StyleSheet.create({
   clubName: {
     fontSize: 17,
     flex: 1,
-  },
-  retryButton: {
-    marginTop: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 8,
-  },
-  retryButtonText: {
-    color: Palette.white,
-    fontSize: 16,
-    fontWeight: "600",
   },
 });

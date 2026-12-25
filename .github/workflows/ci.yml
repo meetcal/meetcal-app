@@ -51,6 +51,9 @@ jobs:
       - name: Unused exports
         run: bun run test:exports
 
+      - name: Twin functions
+        run: bun run test:twins
+
       - name: Chaos coverage
         run: bun scripts/chaos-coverage.ts
 

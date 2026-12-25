@@ -1,6 +1,8 @@
+import { EmptyState } from "@/components/ui/EmptyState";
 import { LoadingLabel } from "@/components/ui/LoadingLabel";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
+import { useLoadFailure } from "@/hooks/useLoadFailure";
 import { FlashList } from "@shopify/flash-list";
 import React, { useCallback } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -19,7 +21,9 @@ interface DataTableProps<T> {
   renderRow: (item: T, index: number) => React.ReactNode;
   keyExtractor: (item: T, index: number) => string;
   loading?: boolean;
+  subject: string;
   error?: string | null;
+  onRetry: () => void;
   emptyMessage?: string;
   loadingContent?: React.ReactNode;
   scrollViewProps?: object;
@@ -33,7 +37,9 @@ export function DataTable<T>({
   renderRow,
   keyExtractor,
   loading,
-  error,
+  subject,
+  error = null,
+  onRetry,
   emptyMessage = "No data available.",
   loadingContent,
   scrollViewProps,
@@ -41,7 +47,8 @@ export function DataTable<T>({
   virtualized = false,
 }: DataTableProps<T>) {
   const colors = useAppColors();
-  const state = loading ? "loading" : error ? "error" : data.length > 0 ? "rows" : "empty";
+  const failure = useLoadFailure(subject, error);
+  const state = loading ? "loading" : failure ? "error" : data.length > 0 ? "rows" : "empty";
   const hasRows = state === "rows";
   const stateTestID = `${testID}-${state}`;
 
@@ -77,13 +84,17 @@ export function DataTable<T>({
           <LoadingLabel style={styles.loadingText} />
         ))}
 
-      {error && !loading && (
-        <ThemedText style={[styles.errorText, { color: colors.fail }]}>
-          {error}
-        </ThemedText>
+      {failure && !loading && (
+        <EmptyState
+          title={failure.title}
+          message={failure.message}
+          actionLabel="Retry"
+          onActionPress={onRetry}
+          style={styles.failure}
+        />
       )}
 
-      {!loading && !error && data.length === 0 && (
+      {!loading && !failure && data.length === 0 && (
         <ThemedText style={[styles.emptyText, { color: colors.secondaryText }]}>
           {emptyMessage}
         </ThemedText>
@@ -195,10 +206,8 @@ const styles = StyleSheet.create({
     marginTop: 16,
     marginBottom: 16,
   },
-  errorText: {
-    textAlign: "center",
-    marginTop: 16,
-    marginBottom: 16,
+  failure: {
+    flex: 0,
   },
   emptyText: {
     textAlign: "center",

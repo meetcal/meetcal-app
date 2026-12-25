@@ -57,6 +57,7 @@ export function entitlementFromSubscriber(body: unknown, now: number, countSandb
   if (entitlement === undefined) return { active: false, expiresAt: null, productId: null };
   if (!isRecord(entitlement)) throw new Error(`RevenueCat ${SUBSCRIPTION_ENTITLEMENT_ID} is not an object`);
   const productId = typeof entitlement.product_identifier === 'string' ? entitlement.product_identifier : null;
+  if (entitlement.expires_date === undefined) throw new Error(`RevenueCat ${SUBSCRIPTION_ENTITLEMENT_ID} has no expires_date`);
   const expires = dateMs(entitlement.expires_date, 'expires_date');
   const grace = dateMs(entitlement.grace_period_expires_date, 'grace_period_expires_date');
   const expiresAt = expires === null ? null : grace === null ? expires : Math.max(expires, grace);
@@ -212,15 +213,14 @@ const updateNamedUsers = Effect.fnUntraced(function* (ctx: Pick<ActionCtx, 'runM
   if (!constantTimeEqual(request.headers.get('authorization') ?? '', expected)) return new Response('unauthorized', { status: 401 });
   const body = yield* Effect.option(attempting(async (): Promise<unknown> => JSON.parse(await request.text())));
   if (Option.isNone(body)) return new Response('body is not JSON', { status: 400 });
-  return yield* Effect.forEach(webhookUserIds(body.value), (userId) => syncEntitlement(ctx, userId), { discard: true }).pipe(
-    Effect.match({
-      onSuccess: () => new Response(null, { status: 200 }),
-      onFailure: (failure) => {
-        console.error('revenuecat webhook: could not update an entitlement', thrownError(failure));
-        return new Response('could not update entitlement', { status: 500 });
-      },
-    }),
-  );
+  let failed = false;
+  for (const userId of webhookUserIds(body.value)) {
+    const answer = yield* Effect.result(syncEntitlement(ctx, userId));
+    if (Result.isSuccess(answer)) continue;
+    failed = true;
+    console.error('revenuecat webhook: could not update an entitlement', thrownError(answer.failure));
+  }
+  return failed ? new Response('could not update entitlement', { status: 500 }) : new Response(null, { status: 200 });
 });
 
 export const revenuecatWebhook = httpAction((ctx, request) => runHandler(updateNamedUsers(ctx, request)));

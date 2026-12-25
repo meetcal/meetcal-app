@@ -1,0 +1,37 @@
+import { recentForm } from '../convex/lib/recentForm';
+import type { ApiLiftingResult } from '../convex/lib/results';
+
+const row = (date: string, total: number): ApiLiftingResult => ({
+  id: 1,
+  event_id: 'e1',
+  federation: 'USAW',
+  meet: `Meet ${date}`,
+  date,
+  name: 'Test Lifter',
+  age: 'Open',
+  body_weight: 70,
+  snatch1: 0,
+  snatch2: 0,
+  snatch3: 0,
+  snatch_best: 0,
+  cj1: 0,
+  cj2: 0,
+  cj3: 0,
+  cj_best: 0,
+  total,
+  adaptive: false,
+});
+
+it('takes the newest row with a total and the three heaviest totals', () => {
+  const rows = [row('2026-01-01', 0), row('2024-01-01', 180), row('2024-06-01', 95), row('2025-06-01', 205), row('2025-01-01', 210)];
+  const before = structuredClone(rows);
+  const form = recentForm(rows);
+  expect(form.latest).toEqual(rows[3]);
+  expect(form.topTotals).toEqual([210, 205, 180]);
+  expect(rows).toEqual(before);
+});
+
+it('has nothing to show without a total', () => {
+  expect(recentForm([])).toEqual({ latest: null, topTotals: [] });
+  expect(recentForm([row('2026-01-01', 0)])).toEqual({ latest: null, topTotals: [] });
+});

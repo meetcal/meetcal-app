@@ -98,13 +98,7 @@ export async function getMeetAthletesTag(meetId: string): Promise<string | null>
 }
 
 export async function getLastSyncTime(meet: MeetName): Promise<number | null> {
-  try {
-    const data = await getStore();
-    return data.meets[meet]?.lastSyncTime || null;
-  } catch (error) {
-    console.error('Error getting last sync time:', error);
-    return null;
-  }
+  return (await getStore()).meets[meet]?.lastSyncTime || null;
 }
 
 function toMeetIndexEntry(value: unknown): MeetIndexEntry | null {

@@ -1,0 +1,461 @@
+diff --git a/src/app/schedule-toolbar/offline-data.tsx b/src/app/schedule-toolbar/offline-data.tsx
+index 4dbf57ba..f00fbdd0 100644
+--- a/src/app/schedule-toolbar/offline-data.tsx
++++ b/src/app/schedule-toolbar/offline-data.tsx
+@@ -47,6 +47,7 @@ function OfflineDataContent() {
+     filteredMeets,
+     downloadingItems,
+     downloadStatuses,
++    statusesLoad,
+     isRefreshingAll,
+     isDeletingAll,
+     competitionItems,
+@@ -56,6 +57,9 @@ function OfflineDataContent() {
+     confirmRefreshAll,
+     confirmDeleteAll,
+   } = useOfflineData();
++  // A row cannot say whether it is downloaded until the statuses are read,
++  // so its tap (download or remove) waits for them, and so does Refresh All.
++  const rowsDisabled = isRefreshingAll || isDeletingAll || statusesLoad !== "loaded";
+ 
+   if (isMeetLoading) {
+     return (
+@@ -109,7 +113,7 @@ function OfflineDataContent() {
+                       name: "arrow.clockwise" as const,
+                     },
+                     tintColor: colors.link,
+-                    disabled: isRefreshingAll || isDeletingAll,
++                    disabled: rowsDisabled,
+                     onPress: confirmRefreshAll,
+                   },
+                   {
+@@ -127,7 +131,7 @@ function OfflineDataContent() {
+                   <View style={styles.headerActions}>
+                     <Pressable
+                       onPress={confirmRefreshAll}
+-                      disabled={isRefreshingAll || isDeletingAll}
++                      disabled={rowsDisabled}
+                       style={({ pressed }) => [
+                         styles.headerButton,
+                         pressed && { opacity: 0.7 },
+@@ -201,7 +205,7 @@ function OfflineDataContent() {
+                   subtitle={formatLastSynced(status?.lastSynced)}
+                   isDownloaded={status?.isDownloaded ?? false}
+                   isDownloading={isDownloading}
+-                  disabled={isRefreshingAll || isDeletingAll}
++                  disabled={rowsDisabled}
+                   colors={colors}
+                   onDownload={() =>
+                     handleDownload(id, () => prefetchMeetData(meet.name))
+@@ -235,7 +239,7 @@ function OfflineDataContent() {
+                   subtitle={formatLastSynced(status?.lastSynced)}
+                   isDownloaded={status?.isDownloaded ?? false}
+                   isDownloading={isDownloading}
+-                  disabled={isRefreshingAll || isDeletingAll}
++                  disabled={rowsDisabled}
+                   colors={colors}
+                   onDownload={() => handleDownload(item.id, item.onDownload)}
+                   onDelete={() =>
+diff --git a/src/components/offline/offline-data-screen.test.tsx b/src/components/offline/offline-data-screen.test.tsx
+index 6f53593f..8af736b2 100644
+--- a/src/components/offline/offline-data-screen.test.tsx
++++ b/src/components/offline/offline-data-screen.test.tsx
+@@ -106,6 +106,7 @@ jest.mock("@/lib/database/meet-manager", () => ({
+ }));
+ 
+ let mockDownloadedMeets = new Set<string>();
++const mockGetExplicitlyDownloadedMeetIds = jest.fn(async () => new Set(mockDownloadedMeets));
+ const mockClearMeetData = jest.fn(async (meet: string, _options?: unknown) => {
+   mockDownloadedMeets.delete(meet);
+ });
+@@ -117,7 +118,7 @@ const mockMarkMeetExplicitlyDownloaded = jest.fn(
+ jest.mock("@/lib/database/offline-store", () => ({
+   clearAllAthleteHistory: jest.fn(async () => {}),
+   clearMeetData: (meet: string, options?: unknown) => mockClearMeetData(meet, options),
+-  getExplicitlyDownloadedMeetIds: async () => new Set(mockDownloadedMeets),
++  getExplicitlyDownloadedMeetIds: () => mockGetExplicitlyDownloadedMeetIds(),
+   getLastSyncTime: async () => Date.UTC(2099, 5, 1),
+   markMeetExplicitlyDownloaded: (meet: string, downloaded: boolean, options?: unknown) =>
+     mockMarkMeetExplicitlyDownloaded(meet, downloaded, options),
+@@ -197,6 +198,7 @@ beforeEach(async () => {
+   mockIsSubscriptionLoading = false;
+   mockScreenOptions = {};
+   mockDownloadedMeets = new Set(["Meet A"]);
++  mockGetExplicitlyDownloadedMeetIds.mockImplementation(async () => new Set(mockDownloadedMeets));
+   mockPrefetchMeetData.mockImplementation(async () => {});
+   jest.spyOn(console, "error").mockImplementation(() => {});
+   alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+@@ -212,6 +214,33 @@ afterEach(() => {
+ });
+ 
+ describe("OfflineDataScreen", () => {
++  // Until the statuses landed every row read "Not downloaded yet", so tapping
++  // a downloaded meet re-downloaded it instead of offering Remove.
++  it("holds row taps and Refresh All until it knows what is downloaded", async () => {
++    const gate = deferred();
++    mockGetExplicitlyDownloadedMeetIds.mockImplementationOnce(async () => {
++      await gate.promise;
++      return new Set(mockDownloadedMeets);
++    });
++    let tree!: ReactTestRenderer;
++    await act(async () => {
++      tree = create(<OfflineDataScreen />);
++    });
++
++    expect(row(tree, "Meet A").props.subtitle).toBe("Checking…");
++    expect(rowPressable(tree, "Meet A").props.disabled).toBe(true);
++    expect(headerItem("Refresh all offline data").disabled).toBe(true);
++    await pressRow(tree, "Meet A");
++    expect(mockPrefetchMeetData).not.toHaveBeenCalled();
++
++    gate.resolve();
++    await flush();
++    expect(row(tree, "Meet A").props.isDownloaded).toBe(true);
++    expect(rowPressable(tree, "Meet A").props.disabled).toBe(false);
++    expect(headerItem("Refresh all offline data").disabled).toBe(false);
++    act(() => tree.unmount());
++  });
++
+   it("lists the meets in the download window and every competition table", async () => {
+     const tree = await mount();
+     const titles = rows(tree).map((r) => r.props.title);
+diff --git a/src/lib/database/offline-store.test.ts b/src/lib/database/offline-store.test.ts
+index 8a0588aa..0a076458 100644
+--- a/src/lib/database/offline-store.test.ts
++++ b/src/lib/database/offline-store.test.ts
+@@ -1939,6 +1939,47 @@ describe("downloaded meet expiry on the server's clock", () => {
+     jest.restoreAllMocks();
+   });
+ 
++  const listMeets = (meets: { name: string; end: string }[]) =>
++    mockStorage.set(
++      "@meets_list_cache_v1",
++      JSON.stringify(
++        meets.map(({ name, end }) => ({
++          name,
++          dates: { start: end, end },
++          time: { timeZoneIdentifier: "America/New_York" },
++        })),
++      ),
++    );
++
++  // Downloaded for Oct 10-12, then postponed to the 17th-19th: the date
++  // captured at download time deleted the meet's offline data before it ran.
++  it("expires a postponed meet on its current end date from the meets list, and remembers it", async () => {
++    await saveMeetAthletes("Postponed", [athlete("Postponed")] as never);
++    await markMeetExplicitlyDownloaded("Postponed" as never, true, { endDate: "2020-01-01" });
++    listMeets([{ name: "Postponed", end: "2099-06-20" }]);
++
++    await clearExpiredDownloadedMeets();
++
++    await expect(isMeetExplicitlyDownloadedFor("Postponed")).resolves.toBe(true);
++    const downloads = JSON.parse(mockStorage.get("meetcal_explicit_meet_downloads") ?? "{}");
++    expect(downloads.Postponed.endDate).toBe("2099-06-20");
++
++    // Off the list later, the remembered date still applies.
++    mockStorage.delete("@meets_list_cache_v1");
++    await clearExpiredDownloadedMeets();
++    await expect(isMeetExplicitlyDownloadedFor("Postponed")).resolves.toBe(true);
++  });
++
++  it("expires a meet the list says has ended even though the stored date is later", async () => {
++    await saveMeetAthletes("Moved Up", [athlete("Moved Up")] as never);
++    await markMeetExplicitlyDownloaded("Moved Up" as never, true, { endDate: "2099-06-20" });
++    listMeets([{ name: "Moved Up", end: "2020-01-01" }]);
++
++    await clearExpiredDownloadedMeets();
++
++    await expect(isMeetExplicitlyDownloadedFor("Moved Up")).resolves.toBe(false);
++  });
++
+   async function isMeetExplicitlyDownloadedFor(meet: string): Promise<boolean> {
+     return (await getExplicitlyDownloadedMeetIds()).has(meet);
+   }
+diff --git a/src/lib/database/offline-store.ts b/src/lib/database/offline-store.ts
+index da1bff11..bef5c040 100644
+--- a/src/lib/database/offline-store.ts
++++ b/src/lib/database/offline-store.ts
+@@ -6,6 +6,7 @@ import { meetCalendarDateAnchor } from '@/utils/dateTime';
+ import { getTrustedNow } from '@/lib/api/meetcal-api';
+ import { devLog } from '@/lib/logger';
+ import { createKeyedWriteChain, createWriteChain } from '@/lib/data/write-chain';
++import { getCachedMeets } from './meets-list-cache';
+ import { Buffer } from 'buffer';
+ import { deflate, inflate } from 'pako';
+ import {
+@@ -155,6 +156,29 @@ export async function markMeetExplicitlyDownloaded(
+   await write;
+ }
+ 
++/**
++ * Writes each downloaded meet's current end date over the one stored when it
++ * was downloaded, for meets in `endDates` that are still marked downloaded.
++ * No write when nothing changed.
++ */
++async function updateDownloadEndDates(endDates: ReadonlyMap<string, string>): Promise<void> {
++  const write = explicitDownloadsWriteChain
++    .catch(() => undefined)
++    .then(async () => {
++      const downloads = await getExplicitMeetDownloads();
++      let changed = false;
++      for (const [meetId, endDate] of endDates) {
++        const entry = downloads[meetId];
++        if (!entry || entry.endDate === endDate) continue;
++        downloads[meetId] = { ...entry, endDate };
++        changed = true;
++      }
++      if (changed) await saveExplicitMeetDownloads(downloads);
++    });
++  explicitDownloadsWriteChain = write;
++  await write;
++}
++
+ export async function isMeetExplicitlyDownloaded(meetId: MeetName): Promise<boolean> {
+   const downloads = await getExplicitMeetDownloads();
+   return Boolean(downloads[meetId]);
+@@ -196,7 +220,14 @@ export function hasMeetEnded(endDate: string, now: number): boolean {
+ 
+ /**
+  * Clears every downloaded meet whose end date has passed — on the server's
+- * clock. This runs from every meets refresh, offline included, so a device
++ * clock.
++ *
++ * The end date is the meets list's (the cached `/meets` answer, refreshed
++ * every few minutes) whenever the meet is on it, and is saved over the one
++ * captured at download time; the stored date only applies to a meet no
++ * longer listed. Only the date from the download used to count, so a meet
++ * postponed by a week lost its offline data the day after its old end date.
++ * This runs from every meets refresh, offline included, so a device
+  * clock a day ahead used to wipe the meet the user was standing at. With no
+  * server sample yet (a cold start offline) nothing is cleared: expiring a
+  * meet late is harmless, expiring it early is data loss. One meet failing
+@@ -211,8 +242,16 @@ export async function clearExpiredDownloadedMeets(): Promise<void> {
+     }
+     const now = trustedNow.getTime();
+     const downloads = await getExplicitMeetDownloads();
+-    const expiredMeetIds = Object.keys(downloads).filter((meetId) => {
+-      const endDate = downloads[meetId]?.endDate;
++    const downloadedIds = Object.keys(downloads);
++    // Nothing downloaded is the common case: no meets list read at all.
++    if (downloadedIds.length === 0) return;
++    const listedEndDates = new Map<string, string>();
++    for (const meet of await getCachedMeets()) {
++      if (downloads[meet.name] && meet.dates.end) listedEndDates.set(meet.name, meet.dates.end);
++    }
++    await updateDownloadEndDates(listedEndDates);
++    const expiredMeetIds = downloadedIds.filter((meetId) => {
++      const endDate = listedEndDates.get(meetId) ?? downloads[meetId]?.endDate;
+       return endDate ? hasMeetEnded(endDate, now) : false;
+     });
+     // This runs on every meets refresh — app start, every five minutes, and
+diff --git a/src/utils/offline.test.tsx b/src/utils/offline.test.tsx
+index 3ff9c0f8..a1268cd7 100644
+--- a/src/utils/offline.test.tsx
++++ b/src/utils/offline.test.tsx
+@@ -4,7 +4,7 @@ import { act, create } from "react-test-renderer";
+ import AsyncStorage from "@react-native-async-storage/async-storage";
+ import { BROWSE_CACHE_KEYS, OFFLINE_CACHE_KEYS } from "@/lib/database/offline-cache";
+ import { resetOfflineActivityForTests } from "@/lib/database/offline-activity";
+-import { useOfflineData } from "@/utils/offline";
++import { describeDownloadStatus, useOfflineData } from "@/utils/offline";
+ 
+ const mockIsNetworkAvailable = jest.fn<Promise<boolean>, []>(async () => true);
+ jest.mock("@/lib/networkUtils", () => ({
+@@ -50,6 +50,7 @@ jest.mock("@/lib/database/meet-manager", () => ({
+   prefetchMeetData: (meet: string, options?: unknown) => mockPrefetchMeetData(meet, options),
+ }));
+ 
++const mockGetExplicitlyDownloadedMeetIds = jest.fn(async () => new Set(["Meet A"]));
+ const mockClearMeetData = jest.fn(async (_meet: string, _options?: unknown) => {});
+ const mockClearAllAthleteHistory = jest.fn(async () => {});
+ const mockMarkMeetExplicitlyDownloaded = jest.fn(async (..._args: unknown[]) => {});
+@@ -61,7 +62,7 @@ const mockListStoredMeets = jest.fn(async (extra: readonly string[] = []) => ({
+ jest.mock("@/lib/database/offline-store", () => ({
+   clearAllAthleteHistory: () => mockClearAllAthleteHistory(),
+   clearMeetData: (meet: string, options?: unknown) => mockClearMeetData(meet, options),
+-  getExplicitlyDownloadedMeetIds: async () => new Set(["Meet A"]),
++  getExplicitlyDownloadedMeetIds: () => mockGetExplicitlyDownloadedMeetIds(),
+   getLastSyncTime: async () => 1,
+   markMeetExplicitlyDownloaded: (...args: unknown[]) => mockMarkMeetExplicitlyDownloaded(...args),
+   listStoredMeets: (extra?: readonly string[]) => mockListStoredMeets(extra),
+@@ -117,6 +118,7 @@ const freshEntry = JSON.stringify({ data: { any: "fresh rows" }, lastSynced: 2 }
+ beforeEach(async () => {
+   resetOfflineActivityForTests();
+   jest.clearAllMocks();
++  mockGetExplicitlyDownloadedMeetIds.mockImplementation(async () => new Set(["Meet A"]));
+   captured = null;
+   mockIsNetworkAvailable.mockReset();
+   mockIsNetworkAvailable.mockResolvedValue(true);
+@@ -136,6 +138,56 @@ afterEach(() => {
+   jest.restoreAllMocks();
+ });
+ 
++describe("useOfflineData download statuses", () => {
++  it("says the statuses are loading until they are read, then loaded", async () => {
++    let tree!: ReturnType<typeof create>;
++    act(() => {
++      tree = create(<Harness />);
++    });
++    expect(captured!.statusesLoad).toBe("loading");
++    expect(captured!.formatLastSynced(null)).toBe("Checking…");
++
++    await flush();
++    expect(captured!.statusesLoad).toBe("loaded");
++    expect(captured!.downloadStatuses.standards?.isDownloaded).toBe(true);
++    act(() => tree.unmount());
++  });
++
++  // The read failing used to be logged only: every row said "Not downloaded
++  // yet" for good, and Refresh All said there was nothing to refresh.
++  it("reports a failed read and does not offer Refresh All on it", async () => {
++    mockGetExplicitlyDownloadedMeetIds.mockRejectedValueOnce(new Error("I/O error"));
++    const tree = await mount();
++
++    expect(captured!.statusesLoad).toBe("failed");
++    expect(captured!.formatLastSynced(null)).toBe("Couldn't read offline data");
++    const alerts = alertSpy.mock.calls.length;
++    act(() => captured!.confirmRefreshAll());
++    expect(alertSpy.mock.calls.length).toBe(alerts);
++    act(() => tree.unmount());
++  });
++
++  // Refresh All filtered on the statuses of the render that opened its
++  // confirmation, so an item whose status changed meanwhile was skipped.
++  it("refreshes what is downloaded when it runs, not when its confirmation opened", async () => {
++    const tree = await mount();
++    act(() => captured!.confirmRefreshAll());
++    await AsyncStorage.setItem(OFFLINE_CACHE_KEYS.qualifyingTotals, cacheEntry);
++
++    await tap("Refresh All");
++
++    expect(mockFetchQualifyingTotals).toHaveBeenCalledTimes(1);
++    act(() => tree.unmount());
++  });
++});
++
++describe("describeDownloadStatus", () => {
++  it("names the last sync once statuses are loaded", () => {
++    expect(describeDownloadStatus("loaded", null)).toBe("Not downloaded yet");
++    expect(describeDownloadStatus("loaded", Date.now() - 60_000)).toMatch(/^Last synced /);
++  });
++});
++
+ describe("useOfflineData refresh all", () => {
+   it("keeps every download when Refresh All is tapped offline", async () => {
+     mockIsNetworkAvailable.mockResolvedValue(false);
+diff --git a/src/utils/offline.ts b/src/utils/offline.ts
+index e5884c07..6dd54b42 100644
+--- a/src/utils/offline.ts
++++ b/src/utils/offline.ts
+@@ -51,6 +51,14 @@ type DownloadStatus = {
+   lastSynced: number | null;
+ };
+ 
++/**
++ * Whether the stored statuses have been read. Until they are, a row cannot
++ * say whether its item is downloaded: every row used to read "Not downloaded
++ * yet" meanwhile (or for good, when the read failed), so a tap re-downloaded
++ * a downloaded item instead of offering Remove, and Refresh All found nothing.
++ */
++export type DownloadStatusesLoad = "loading" | "loaded" | "failed";
++
+ type DownloadItem = {
+   id: string;
+   title: string;
+@@ -99,6 +107,17 @@ export function selectDownloadableMeets<
+   });
+ }
+ 
++/** A row's subtitle: its last sync, or why its status is not known yet. */
++export function describeDownloadStatus(
++  load: DownloadStatusesLoad,
++  lastSynced: number | null | undefined,
++): string {
++  if (load === "loading") return "Checking…";
++  if (load === "failed") return "Couldn't read offline data";
++  if (!lastSynced) return "Not downloaded yet";
++  return `Last synced ${formatDistanceToNow(new Date(lastSynced), { addSuffix: true })}`;
++}
++
+ const getMeetDownloadId = (meetName: string) => `meet:${meetName}`;
+ 
+ const getMeetNameFromDownloadId = (
+@@ -119,6 +138,8 @@ export const useOfflineData = () => {
+   const [downloadStatuses, setDownloadStatuses] = useState<
+     Record<string, DownloadStatus>
+   >({});
++  const [statusesLoad, setStatusesLoad] =
++    useState<DownloadStatusesLoad>("loading");
+   // Busy flags live in `offline-activity`, not in this hook: they are read
+   // synchronously (an alert's button holds the closure of the render that
+   // opened it, so render-time state still said "not busy"), and they outlive
+@@ -144,11 +165,9 @@ export const useOfflineData = () => {
+   );
+ 
+   const formatLastSynced = useCallback(
+-    (lastSynced: number | null | undefined) => {
+-      if (!lastSynced) return "Not downloaded yet";
+-      return `Last synced ${formatDistanceToNow(new Date(lastSynced), { addSuffix: true })}`;
+-    },
+-    []
++    (lastSynced: number | null | undefined) =>
++      describeDownloadStatus(statusesLoad, lastSynced),
++    [statusesLoad],
+   );
+ 
+   const competitionItems: Omit<DownloadItem, "status" | "isDownloading">[] =
+@@ -285,9 +304,12 @@ export const useOfflineData = () => {
+           .then((nextStatuses) => {
+             if (cancelled) return;
+             setDownloadStatuses(nextStatuses);
++            setStatusesLoad("loaded");
+           })
+           .catch((error) => {
+             console.error("Failed to load offline download statuses:", error);
++            if (cancelled) return;
++            setStatusesLoad("failed");
+           });
+         return () => {
+           cancelled = true;
+@@ -366,11 +388,14 @@ export const useOfflineData = () => {
+         if (!claimBulkAction("refresh")) return;
+ 
+         try {
++          // Read now, not from the render that opened the confirmation: the
++          // statuses may have landed (or changed) since.
++          const statuses = await loadStatuses();
+           // Download-then-swap (see `refreshOfflineDownloads`): nothing is
+           // deleted, so a failed item keeps its previous copy.
+           const result = await refreshOfflineDownloads(
+             competitionItems
+-              .filter((item) => downloadStatuses[item.id]?.isDownloaded)
++              .filter((item) => statuses[item.id]?.isDownloaded)
+               .map((item) => ({
+                 id: item.id,
+                 title: item.title,
+@@ -379,7 +404,7 @@ export const useOfflineData = () => {
+             availableMeets
+               .filter(
+                 (meet) =>
+-                  downloadStatuses[getMeetDownloadId(meet.name)]?.isDownloaded,
++                  statuses[getMeetDownloadId(meet.name)]?.isDownloaded,
+               )
+               .map((meet) => ({ name: meet.name, endDate: meet.dates?.end })),
+           );
+@@ -439,7 +464,7 @@ export const useOfflineData = () => {
+       };
+     
+       const confirmRefreshAll = () => {
+-        if (isRefreshingAll || isDeletingAll) return;
++        if (isRefreshingAll || isDeletingAll || statusesLoad !== "loaded") return;
+         Alert.alert(
+           "Refresh All Downloads",
+           "This will re-download everything you already saved for offline use.",
+@@ -471,6 +496,7 @@ export const useOfflineData = () => {
+     filteredMeets,
+     downloadingItems,
+     downloadStatuses,
++    statusesLoad,
+     isRefreshingAll,
+     isDeletingAll,
+     competitionItems,

@@ -21,6 +21,7 @@ jest.mock("@/utils/calendar", () => {
   const wroteOne = { total: 1, created: 1, updated: 0, failed: 0 };
   return {
     describeCalendarWrite: actual.describeCalendarWrite,
+    mapCalendarError: actual.mapCalendarError,
     requestCalendarPermissions: jest.fn(async () => true),
     createCalendarEvents: jest.fn(async () => wroteOne),
     createCalendarEventsToCalendar: jest.fn(async () => wroteOne),
@@ -127,11 +128,14 @@ describe("useCalendarSessionsExport", () => {
     );
   });
 
-  it("shows the mapped error when nothing could be written", async () => {
+  it("shows the mapped error when nothing could be written, never the SDK's own text", async () => {
     onPlatform("ios");
-    jest.mocked(createCalendarEvents).mockRejectedValueOnce(new Error("Could not add events"));
+    jest.mocked(createCalendarEvents).mockRejectedValueOnce(new Error("EKErrorDomain error 1"));
     await confirmExport([SESSION]);
-    expect(showToast).toHaveBeenCalledWith({ type: "error", message: "Could not add events" });
+    expect(showToast).toHaveBeenCalledWith({
+      type: "error",
+      message: "Could not add events to calendar. Please try again.",
+    });
   });
 
   it("on Android writes to the remembered calendar and names it", async () => {

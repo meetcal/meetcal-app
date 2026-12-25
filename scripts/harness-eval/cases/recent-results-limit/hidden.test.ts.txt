@@ -1,0 +1,86 @@
+import { makeFunctionReference } from 'convex/server';
+import { expect, it } from 'vitest';
+import { chaosBackend } from './world';
+
+const MS_PER_DAY = 86_400_000;
+const daysAgo = (days: number) => new Date(Date.now() - days * MS_PER_DAY).toISOString().slice(0, 10);
+
+type Stored = { name: string; date: string; federation?: string };
+
+const stored = ({ name, date, federation }: Stored) => ({
+  eventId: `${federation ?? 'none'}|${date}`,
+  meet: `Meet Of ${date}`,
+  date,
+  name,
+  nameKey: name.toLowerCase(),
+  age: "Open Women's 71kg",
+  bodyWeight: 70,
+  snatch1: 90,
+  snatchBest: 90,
+  cj1: 110,
+  cjBest: 110,
+  total: 200,
+  adaptive: false,
+  ...(federation === undefined ? {} : { federation }),
+});
+
+const parsed = (value: unknown): unknown => {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+};
+
+const listIn = (answer: unknown): unknown[] | null => {
+  const value = parsed(answer);
+  if (Array.isArray(value)) return value;
+  if (typeof value !== 'object' || value === null) return null;
+  for (const inner of Object.values(value)) {
+    const list = listIn(inner);
+    if (list !== null) return list;
+  }
+  return null;
+};
+
+const latestNames = async (rows: readonly Stored[]) => {
+  const t = chaosBackend();
+  await t.run(async (ctx) => {
+    for (const row of rows) await ctx.db.insert('lifting_results', stored(row));
+  });
+  const list = listIn(await t.query(makeFunctionReference<'query'>('results:latest'), {}));
+  if (list === null) throw new Error('results:latest answered no list');
+  return list.map((row) => (row as { name?: unknown }).name);
+};
+
+const shown = (count: number, firstDaysAgo: number): Stored[] =>
+  Array.from({ length: count }, (_, index) => ({ name: `Shown Lifter ${index}`, date: daysAgo(firstDaysAgo + index), federation: 'USAW' }));
+
+const namesOf = (rows: readonly Stored[]) => rows.map((row) => row.name);
+
+const shuffled = (rows: readonly Stored[]) => [...rows.filter((_, index) => index % 2 === 1), ...rows.filter((_, index) => index % 2 === 0).reverse()];
+
+it('newest first: the 20 most recent results, whatever order they were stored in', async () => {
+  const rows = shown(25, 1);
+  expect(await latestNames(shuffled(rows))).toEqual(namesOf(rows.slice(0, 20)));
+});
+
+it('hidden federations: never answers their results', async () => {
+  const rows = shown(6, 3);
+  const hidden = [
+    { name: 'Hidden British', date: daysAgo(1), federation: 'BWL' },
+    { name: 'Hidden Canadian', date: daysAgo(4), federation: 'WCH' },
+  ];
+  expect(await latestNames([...hidden, ...rows])).toEqual(namesOf(rows));
+});
+
+it('full list: a weekend of hidden championships does not use up the 20', async () => {
+  const hidden = Array.from({ length: 600 }, (_, index) => ({
+    name: `Hidden Lifter ${index}`,
+    date: daysAgo(1 + (index % 4)),
+    federation: index % 2 === 0 ? 'BWL' : 'WCH',
+  }));
+  const rows = shown(25, 5);
+  expect(await latestNames([...hidden, ...rows])).toEqual(namesOf(rows.slice(0, 20)));
+});

@@ -34,10 +34,20 @@ function coversEveryDataset(statuses: Partial<DatasetStatuses>): statuses is Dat
   return OFFLINE_DATASETS.every(({ id }) => statuses[id] !== undefined);
 }
 
+export async function readSyncTime(name: string, read: () => Promise<number | null>): Promise<number | null | 'unreadable'> {
+  try {
+    return await read();
+  } catch (error) {
+    console.error(`Could not read when ${name} was downloaded:`, error);
+    return 'unreadable';
+  }
+}
+
 export async function offlineDatasetStatuses(): Promise<DatasetStatuses> {
   const entries = await Promise.all(
     OFFLINE_DATASETS.map(async ({ id, cacheKey }): Promise<[OfflineDatasetId, DownloadStatus]> => {
-      const lastSynced = await getOfflineCacheSyncedAt(cacheKey);
+      const lastSynced = await readSyncTime(id, () => getOfflineCacheSyncedAt(cacheKey));
+      if (lastSynced === 'unreadable') return [id, { isDownloaded: false, lastSynced: null, isUnreadable: true }];
       return [id, { isDownloaded: lastSynced !== null, lastSynced }];
     }),
   );

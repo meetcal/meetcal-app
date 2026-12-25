@@ -1,0 +1,872 @@
+diff --git a/convex-tests/migrations.test.ts b/convex-tests/migrations.test.ts
+index f575c95d..9cb9c056 100644
+--- a/convex-tests/migrations.test.ts
++++ b/convex-tests/migrations.test.ts
+@@ -5,6 +5,9 @@ import {
+   duplicateMeetNames,
+   normalizeAthleteGenders,
+   normalizeReferenceCasing,
++  redateEventResults,
++  resultDatePage,
++  suspectResultDates,
+ } from '../convex/migrations';
+ 
+ type Row = Record<string, unknown>;
+@@ -188,3 +191,59 @@ describe('duplicateMeetNames (#159)', () => {
+     ]);
+   });
+ });
++
++describe('redateEventResults and resultDateProblems (#402)', () => {
++  // Event 6959: the lifters' birth dates as result dates; another edition's
++  // rows under the same id and another title are left alone.
++  const seed = () => [
++    result('Ann Lee', '6959', { meet: 'Summer Open', date: '1963-05-25', total: 150 }),
++    result('Bo Kim', '6959', { meet: 'Summer Open', date: '2001-02-03', total: 160 }),
++    result('Cy Day', '6959', { meet: 'Summer Open', date: '2025-07-12', total: 170 }),
++    result('Di Ray', '6959', { meet: 'Summer Open 2019', date: '2019-07-13', total: 140 }),
++  ];
++  type Redate = { eventId: string; meet: string; date?: string; dryRun?: boolean };
++
++  it('dry-runs by default, then re-dates only the named rows through the write path', async () => {
++    const store = fakeMutationCtx({ lifting_results: seed() });
++    const redate = handlerOf<Redate, { redated: number; remaining: number; wrong: number; dates: Record<string, number> }>(redateEventResults);
++    const dry = await redate(store.ctx, { eventId: '6959', meet: 'Summer Open', date: '2025-07-12' });
++    expect(dry).toMatchObject({ wrong: 2, redated: 0, remaining: 2, dates: { '1963-05-25': 1, '2001-02-03': 1 } });
++    expect(store.rows('view_hints')).toHaveLength(0);
++
++    const done = await redate(store.ctx, { eventId: '6959', meet: 'Summer Open', date: '2025-07-12', dryRun: false });
++    expect(done).toMatchObject({ redated: 2, remaining: 0 });
++    expect(store.rows('lifting_results').map((r) => [r.name, r.date])).toEqual([
++      ['Ann Lee', '2025-07-12'],
++      ['Bo Kim', '2025-07-12'],
++      ['Cy Day', '2025-07-12'],
++      ['Di Ray', '2019-07-13'],
++    ]);
++    expect(JSON.parse(store.rows('athlete_history').find((h) => h.nameKey === 'ann lee')!.json as string)[0].date).toBe('2025-07-12');
++    expect(store.rows('view_hints').find((h) => h.kind === 'athlete' && h.key === 'ann lee')?.since).toBe('1963-05-25');
++    expect(store.scheduled.map((s) => s.name)).toContain('views:refresh');
++    expect(await redate(store.ctx, { eventId: '6959', meet: 'Summer Open', date: '2025-07-12', dryRun: false })).toMatchObject({ redated: 0, remaining: 0 });
++  });
++
++  it('takes the stored meet date when none is given, and refuses a bad one', async () => {
++    const store = fakeMutationCtx({ lifting_results: seed(), meets: [{ name: 'Summer Open', startDate: '2025-07-12', endDate: '2025-07-13' }] });
++    const redate = handlerOf<Redate, { date: string; wrong: number }>(redateEventResults);
++    expect(await redate(store.ctx, { eventId: '6959', meet: 'Summer Open' })).toMatchObject({ date: '2025-07-12', wrong: 2 });
++    await expect(redate(store.ctx, { eventId: '6959', meet: 'Summer Open 2019' })).rejects.toThrow('pass the event');
++    await expect(redate(store.ctx, { eventId: '6959', meet: 'Summer Open', date: '2025-7-12' })).rejects.toThrow('not a YYYY-MM-DD');
++  });
++
++  it('flags one date per lifter, not a meet\'s days or an event\'s editions', async () => {
++    expect(suspectResultDates({ '2022-10-08': 1, '2022-10-09': 1, '2022-10-10': 1, '2022-10-11': 1, '2022-10-12': 1, '2022-10-13': 1 })).toBe(true);
++    expect(suspectResultDates({ '2026-06-20': 300, '2026-06-21': 280, '2026-06-22': 310, '2026-06-23': 250, '2026-06-24': 200 })).toBe(false);
++    expect(suspectResultDates({ '2020-03-01': 40, '2021-03-06': 45 })).toBe(false);
++    const store = fakeMutationCtx({ lifting_results: seed() });
++    const page = await handlerOf<{ cursor: null }, { groups: unknown[]; isDone: boolean }>(resultDatePage)(store.ctx, { cursor: null });
++    expect(page).toMatchObject({
++      isDone: true,
++      groups: [
++        { eventId: '6959', meet: 'Summer Open', dates: { '1963-05-25': 1, '2001-02-03': 1, '2025-07-12': 1 } },
++        { eventId: '6959', meet: 'Summer Open 2019', dates: { '2019-07-13': 1 } },
++      ],
++    });
++  });
++});
+diff --git a/convex-tests/nationalRankingBuild.test.ts b/convex-tests/nationalRankingBuild.test.ts
+index 3caca0d1..41ab49fe 100644
+--- a/convex-tests/nationalRankingBuild.test.ts
++++ b/convex-tests/nationalRankingBuild.test.ts
+@@ -26,7 +26,7 @@ describe('paged national ranking computation', () => {
+   it('keeps the best total across page boundaries and sorts ties by name', async () => {
+     const rows: Row[] = [
+       { name: 'Ada', total: 300 },
+-      ...Array.from({ length: 1100 }, (_, i) => ({ name: `Lifter ${i % 20}`, total: i + 1 })),
++      ...Array.from({ length: 1100 }, (_, i) => ({ name: `Lifter ${i % 20}`, total: (i % 300) + 1 })),
+       { name: 'Ada', total: 400 }, { name: 'Bo', total: 400 },
+       { name: 'No total' }, { name: 'Bombout', total: 0 },
+     ];
+@@ -41,6 +41,43 @@ describe('paged national ranking computation', () => {
+     expect(runQuery).toHaveBeenCalledTimes(2);
+   });
+ 
++  it('ranks one athlete once across pages whatever the spelling, under their best row (#217)', async () => {
++    const rows: Row[] = [
++      { name: 'Maria Lopez', total: 180 },
++      ...Array.from({ length: 999 }, (_, i) => ({ name: `Lifter ${i}`, total: 100 })),
++      { name: 'maria  lopez', total: 185 },
++      { name: 'MARIA LOPEZ', total: 170 },
++    ];
++    const { ctx } = pageCtx(rows);
++    const runQuery = jest.fn(async (_fn, { cursor }: { cursor: string | null }) => ({
++      ...(await nationalRankingPage(ctx, 'USAW', 'Open', cursor)), sources: [{ table: 'lifting_results', version: 4 }],
++    }));
++    const result = await runHandler(computeNat, { runQuery });
++    const ranked = JSON.parse(result.chunks.join('')) as Row[];
++    expect(ranked.filter((r) => r.name.toLowerCase().includes('lopez'))).toEqual([{ name: 'maria  lopez', total: 185 }]);
++    expect(ranked).toHaveLength(1000);
++  });
++
++  it('leaves out rows whose numbers cannot be real (#400)', async () => {
++    const rows = [
++      // Missouri Valley Championships 2018: a `223` typed for `22`.
++      { name: 'Danielle King', snatch1: 19, snatch2: 21, snatch3: -23, snatchBest: 21, cj1: 223, cj2: 27, cj3: -30, cjBest: 223, total: 244 },
++      { name: 'Danielle King', snatch1: 18, snatch2: 20, snatch3: 21, snatchBest: 21, cj1: 20, cj2: 22, cj3: -24, cjBest: 22, total: 43 },
++      // Stored twice, once with `201` for `20`.
++      { name: 'McKynzie Chuna', snatch1: 16, snatch2: 18, snatch3: -19, snatchBest: 18, cj1: 201, cj2: 21, cj3: 23, cjBest: 201, total: 219 },
++      { name: 'Mia Rhodes', snatch1: 60, snatch2: 63, snatch3: -65, snatchBest: 63, cj1: 75, cj2: 78, cj3: -80, cjBest: 78, total: 141 },
++      // Total not the sum of the bests (a shifted column).
++      { name: 'Shifted', snatchBest: 69, cjBest: 48, total: 51 },
++      // Over any world record.
++      { name: 'Christian Green', total: 1184 },
++    ];
++    const { ctx } = pageCtx(rows as Row[]);
++    expect((await nationalRankingPage(ctx, 'USAW', 'Open', null)).rows).toEqual([
++      { name: 'Mia Rhodes', total: 141 },
++      { name: 'Danielle King', total: 43 },
++    ]);
++  });
++
+   it('handles a zero-total page without stopping before later valid results', async () => {
+     const rows = [...Array.from({ length: 1000 }, () => ({ name: 'Bombout', total: 0 })), { name: 'Ada', total: 200 }];
+     const { ctx } = pageCtx(rows);
+@@ -77,7 +114,7 @@ describe('paged national ranking computation', () => {
+   });
+ 
+   it('transfers more than 8192 ranked athletes as JSON chunks instead of a Convex array', async () => {
+-    const rows = Array.from({ length: 8200 }, (_, i) => ({ name: `Lifter ${i}`, total: i + 1 }));
++    const rows = Array.from({ length: 8200 }, (_, i) => ({ name: `Lifter ${i}`, total: 100 + (i % 400) }));
+     const { ctx } = pageCtx(rows);
+     const runQuery = jest.fn(async (_fn, { cursor }: { cursor: string | null }) => ({
+       ...(await nationalRankingPage(ctx, 'USAW', 'Open', cursor)), sources: [{ table: 'lifting_results', version: 4 }],
+diff --git a/convex-tests/plausible.test.ts b/convex-tests/plausible.test.ts
+new file mode 100644
+index 00000000..5388fa04
+--- /dev/null
++++ b/convex-tests/plausible.test.ts
+@@ -0,0 +1,26 @@
++import { isPlausibleResult, resultProblems } from '../convex/lib/plausible';
++
++describe('resultProblems', () => {
++  it('accepts real results, bomb-outs and rows with only a total', () => {
++    expect(resultProblems({ snatch1: 100, snatch2: -105, snatch3: 105, snatchBest: 105, cj1: 130, cj2: 135, cj3: -140, cjBest: 135, total: 240 })).toEqual([]);
++    expect(resultProblems({ snatch1: -100, snatch2: -100, snatch3: -100, snatchBest: 0, cj1: 130, cjBest: 130, total: 0 })).toEqual([]);
++    expect(resultProblems({ total: 300 })).toEqual([]);
++    expect(resultProblems({})).toEqual([]);
++    // A big real jump at light weights: under JUMP_MIN_KG.
++    expect(isPlausibleResult({ snatch1: 10, snatch2: 16, snatchBest: 16, cj1: 14, cjBest: 14, total: 30 })).toBe(true);
++    // Rounding in a decimal total.
++    expect(isPlausibleResult({ snatchBest: 52.5, cjBest: 70, total: 122.5 })).toBe(true);
++  });
++
++  it('finds a ten-times typo, a total that is not the sum, and lifts over the records', () => {
++    expect(resultProblems({ snatch1: -63, snatch2: 633, snatch3: 65, snatchBest: 633, cj1: 83, cj2: 86, cj3: 90, cjBest: 90, total: 723 })).toEqual([
++      'snatch 633 is over 240',
++      'snatch attempt 633 against 65 (a typo?)',
++      'total 723 is over 520',
++    ]);
++    expect(resultProblems({ cj1: 223, cj2: 27, cj3: -30, cjBest: 223, snatchBest: 21, total: 244 })).toEqual(['clean & jerk attempt 223 against 30 (a typo?)']);
++    expect(resultProblems({ snatchBest: 137, cjBest: 176, total: 307 })).toEqual(['total 307 is not snatch 137 + clean & jerk 176']);
++    expect(resultProblems({ snatchBest: 0, cjBest: 90, total: 90 })).toEqual(['total 90 is not snatch 0 + clean & jerk 90']);
++    expect(isPlausibleResult({ total: 1184 })).toBe(false);
++  });
++});
+diff --git a/convex-tests/referenceData.test.ts b/convex-tests/referenceData.test.ts
+index ed1e2165..7f5dc864 100644
+--- a/convex-tests/referenceData.test.ts
++++ b/convex-tests/referenceData.test.ts
+@@ -114,4 +114,26 @@ describe('computeNationalRankingsForYear', () => {
+       { name: 'Ada', total: 260, date: '2026-06-01' },
+     ]);
+   });
++
++  it('leaves out a typo row, ranking the athlete by their real best (#400), and folds spellings (#217)', async () => {
++    const lifts = (sn: number[], cj: number[], total: number) => ({
++      snatch1: sn[0], snatch2: sn[1], snatch3: sn[2], snatchBest: Math.max(0, ...sn),
++      cj1: cj[0], cj2: cj[1], cj3: cj[2], cjBest: Math.max(0, ...cj), total,
++    });
++    const age = "Men's 14-15 Age Group 79+kg";
++    const ctx = fakeCtx({
++      lifting_results: [
++        // 2026 Texas Barbell Spring Showdown: a `633` typed for `63`.
++        { ...result('Gunner Guillory', '2026-04-04', 723, age), ...lifts([-63, 633, 65], [83, 86, 90], 723) },
++        { ...result('Gunner Guillory', '2026-05-02', 166, age), ...lifts([65, 68, 71], [88, 92, 95], 166) },
++        { ...result('Sidney Porter', '2026-03-01', 253, age), ...lifts([105, 110, -113], [135, 140, 143], 253) },
++        { ...result('sidney  porter', '2026-06-01', 250, age), ...lifts([105, 108, -113], [135, 142, -146], 250) },
++      ],
++    });
++
++    expect(await computeNationalRankingsForYear(ctx, 'USAW', age, '2026')).toEqual([
++      { name: 'Sidney Porter', total: 253, date: '2026-03-01' },
++      { name: 'Gunner Guillory', total: 166, date: '2026-05-02' },
++    ]);
++  });
+ });
+diff --git a/convex-tests/scrapers/usamwResults.test.ts b/convex-tests/scrapers/usamwResults.test.ts
+index f2cbbcc6..96dceae7 100644
+--- a/convex-tests/scrapers/usamwResults.test.ts
++++ b/convex-tests/scrapers/usamwResults.test.ts
+@@ -1,4 +1,13 @@
+-import { inferWeightCategory, normalizeResultName, parseUsamwResults, slugEventId, type PdfWord } from '../../convex/scrapers/parse/usamwResults';
++import {
++  checkUsamwRows,
++  inferWeightCategory,
++  normalizeResultName,
++  parseUsamwResults,
++  parseUsamwRows,
++  slugEventId,
++  usamwRowProblems,
++  type PdfWord,
++} from '../../convex/scrapers/parse/usamwResults';
+ 
+ /** A line of words at `y`, spaced out left to right; `*` marks a red (missed) attempt. */
+ function line(y: number, texts: string[], xs?: number[]): PdfWord[] {
+@@ -10,6 +19,12 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
+     expect(normalizeResultName('GUNTHER Susan')).toBe('Susan Gunther');
+     expect(normalizeResultName("O'NEIL MARY Anne (ADT2)")).toBe("Anne O'neil Mary");
+     expect(normalizeResultName('SOLO')).toBeNull();
++    // A bare adaptive marker, before or after the name (#404).
++    expect(normalizeResultName('FARROW Jason ADT2')).toBe('Jason Farrow');
++    expect(normalizeResultName('ADT2 FARROW Jason')).toBe('Jason Farrow');
++    expect(normalizeResultName('GILLSON Susan ADT')).toBe('Susan Gillson');
++    expect(normalizeResultName('LOVE Samantha [ADT2]')).toBe('Samantha Love');
++    expect(normalizeResultName('ADTKINS Mary')).toBe('Mary Adtkins');
+     expect(inferWeightCategory('W70', 66.2, '2026-07-09')).toBe('69');
+     expect(inferWeightCategory('M40', 72.1, '2026-08-01')).toBe('75');
+     expect(inferWeightCategory('M40', 120, '2026-07-09')).toBe('110+');
+@@ -39,4 +54,56 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
+     const rows = parseUsamwResults([page], 'Meet', '2026-03-29');
+     expect(rows.map((r) => [r.name, r.age, r.snatch2, r.snatchBest, r.cj3, r.cjBest, r.total])).toEqual([['John Smith', "Men's Masters (40-44) 88kg", -105, 105, -140, 135, 240]]);
+   });
++
++  it('anchors the class table on the body weight past a stray lot or club number (#385)', () => {
++    const page = [
++      ...line(10, ['Age', 'Group', 'W65', 'Weight', 'Category', '77']),
++      // `5150` before the body weight: read by position, the age became the first snatch.
++      ...line(20, ['1', '9', 'TRIVIZ', 'Dolores', 'USA', '5150', '74.50', '69', '40', '43', '46*', '48', '51*', '51*', '91']),
++    ];
++    const rows = parseUsamwResults([page], '2026 USA Masters Nationals', '2026-03-29');
++    expect(rows.map((r) => [r.name, r.bodyWeight, r.snatch1, r.snatch3, r.snatchBest, r.cj1, r.cjBest, r.total])).toEqual([
++      ['Dolores Triviz', 74.5, 40, -46, 43, 48, 48, 91],
++    ]);
++    expect(checkUsamwRows(parseUsamwRows([page], 'Meet', '2026-03-29')).rejected).toEqual([]);
++  });
++
++  it('rejects impossible rows with their PDF line, and refuses a PDF whose misses were not read (#385)', () => {
++    const page = [
++      ...line(10, ['Age', 'Group', 'M45', 'Weight', 'Category', '88']),
++      // A whole-number body weight with nothing to anchor on: every column read one place out.
++      ...line(20, ['1', '3', 'MACARAEG', 'Frederick', 'USA', '12', '84', '48', '50', '53', '55', '65', '68', '70', '117']),
++      ...line(30, ['2', '4', 'SMITH', 'John', 'USA', '87.5', '41', '100', '105*', '105', '130', '135', '140*', '240']),
++    ];
++    const anchored = checkUsamwRows(parseUsamwRows([page], 'Meet', '2026-03-29'));
++    expect(anchored.rows.map((r) => r.name)).toEqual(['John Smith']);
++    expect(anchored.rejected).toEqual([
++      {
++        name: 'Frederick Macaraeg',
++        line: '1 3 MACARAEG Frederick USA 12 84 48 50 53 55 65 68 70 117',
++        problems: ['body weight 12', 'total 70 is not snatch 53 + clean & jerk 68'],
++      },
++    ]);
++    expect(anchored.missesUndetected).toBe(false);
++
++    // 2026 Pan American Masters: misses not printed red, so every attempt reads as made.
++    const panAm = [
++      ...line(10, ['Age', 'Group', 'M35', 'Weight', 'Category', '94']),
++      ...line(20, ['1', '5', 'DIROCHE', 'Neiky', 'DOM', '93.20', '36', '125', '130', '137', '160', '170', '176', '307']),
++      ...line(30, ['2', '6', 'ALVAREZ', 'Anibal', 'ARG', '92.00', '38', '90', '95', '100', '115', '115', '115', '210']),
++      ...line(40, ['3', '7', 'ROE', 'Sam', 'USA', '90.00', '39', '80', '85', '90', '100', '105', '110', '200']),
++    ];
++    const check = checkUsamwRows(parseUsamwRows([panAm], 'Pan Am', '2026-05-28'));
++    expect(check.missesUndetected).toBe(true);
++    expect(check.rejected.map((r) => r.name)).toEqual(['Neiky Diroche', 'Anibal Alvarez']);
++  });
++
++  it('finds body weights out of range and attempts that go down', () => {
++    const row = parseUsamwResults(
++      [[...line(10, ['Age', 'Group', 'W70', 'Weight', 'Category', '69']), ...line(20, ['1', '2', 'DOWNS', 'Jane', 'USA', '970', '71', '40', '38', '42', '50', '52', '55', '97'])]],
++      'Meet',
++      '2026-03-29',
++    )[0];
++    expect(usamwRowProblems(row)).toEqual(['body weight 970', 'snatch attempts 40, 38, 42 go down']);
++  });
+ });
+diff --git a/convex/ingest.ts b/convex/ingest.ts
+index 623ba0e1..9b054477 100644
+--- a/convex/ingest.ts
++++ b/convex/ingest.ts
+@@ -28,7 +28,7 @@ import { scheduleRefresh } from './views';
+  */
+ 
+ /** `since`: the earliest date of the results an `athlete` hint's write changed. */
+-type WriteHint = { kind: string; key: string; since?: string };
++export type WriteHint = { kind: string; key: string; since?: string };
+ 
+ export async function recordWrite(ctx: MutationCtx, table: SourceTable, hints: WriteHint[]): Promise<void> {
+   await bumpVersion(ctx, table);
+@@ -55,7 +55,7 @@ export async function recordWrite(ctx: MutationCtx, table: SourceTable, hints: W
+ type ResultFields = Pick<Doc<'lifting_results'>, 'federation' | 'age' | 'meet' | 'name' | 'adaptive' | 'date'>;
+ 
+ /** Everything a result row feeds: its ranking class, meet, athlete, name. */
+-function resultHints(row: ResultFields): WriteHint[] {
++export function resultHints(row: ResultFields): WriteHint[] {
+   const hints: WriteHint[] = [
+     { kind: 'meet', key: row.meet },
+     { kind: 'athlete', key: normalizeName(row.name), since: row.date },
+@@ -69,7 +69,7 @@ function resultHints(row: ResultFields): WriteHint[] {
+ }
+ 
+ /** The athletes a batch of result hints touched; their histories are rewritten in the same transaction. */
+-function athleteKeys(hints: WriteHint[]): string[] {
++export function athleteKeys(hints: WriteHint[]): string[] {
+   return hints.filter((h) => h.kind === 'athlete').map((h) => h.key);
+ }
+ 
+diff --git a/convex/lib/plausible.ts b/convex/lib/plausible.ts
+new file mode 100644
+index 00000000..19e6c5d4
+--- /dev/null
++++ b/convex/lib/plausible.ts
+@@ -0,0 +1,74 @@
++/**
++ * Whether a stored result's numbers can be real. Sources make typos (`633`
++ * for `63` in one attempt) and parsers can shift a column; such a row still
++ * has a total, and ranked by it would come first above every real lifter
++ * (#400). Rankings (and the USA Masters PDF loader) leave out a row this
++ * finds a problem with.
++ */
++
++/** The numbers of a result, as stored (`lifting_results`); absent is not taken. */
++export type ResultNumbers = {
++  snatch1?: number | null;
++  snatch2?: number | null;
++  snatch3?: number | null;
++  snatchBest?: number | null;
++  cj1?: number | null;
++  cj2?: number | null;
++  cj3?: number | null;
++  cjBest?: number | null;
++  total?: number | null;
++};
++
++/**
++ * A little over the senior world records (snatch 225, clean & jerk 267,
++ * total 492 kg in 2026): no lift or total above these is real.
++ */
++export const RESULT_CEILING = { snatch: 240, cj: 290, total: 520 } as const;
++
++/**
++ * A made attempt this many times the athlete's heaviest other attempt in
++ * the same lift, and at least JUMP_MIN_KG heavier, is a typo (`633` after
++ * `63`), not a jump a lifter makes between attempts.
++ */
++export const JUMP_RATIO = 1.5;
++export const JUMP_MIN_KG = 20;
++
++/** A total may differ from snatch + clean & jerk by rounding, no more. */
++const TOTAL_TOLERANCE_KG = 0.5;
++
++const num = (value: number | null | undefined): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
++
++function liftProblems(label: string, attempts: readonly (number | null | undefined)[], best: number | undefined, ceiling: number): string[] {
++  const problems: string[] = [];
++  const taken = attempts.map(num).filter((value): value is number => value !== undefined && value !== 0);
++  const heaviest = Math.max(best ?? 0, ...taken.map(Math.abs));
++  if (heaviest > ceiling) problems.push(`${label} ${heaviest} is over ${ceiling}`);
++  taken.forEach((value, index) => {
++    if (value <= 0) return;
++    const others = taken.filter((_, other) => other !== index).map(Math.abs);
++    if (others.length === 0) return;
++    const next = Math.max(...others);
++    if (value > next * JUMP_RATIO && value - next >= JUMP_MIN_KG) problems.push(`${label} attempt ${value} against ${next} (a typo?)`);
++  });
++  return problems;
++}
++
++/** What makes a result's numbers impossible; empty for a believable row. */
++export function resultProblems(row: ResultNumbers): string[] {
++  const snatchBest = num(row.snatchBest);
++  const cjBest = num(row.cjBest);
++  const total = num(row.total);
++  const problems = [
++    ...liftProblems('snatch', [row.snatch1, row.snatch2, row.snatch3], snatchBest, RESULT_CEILING.snatch),
++    ...liftProblems('clean & jerk', [row.cj1, row.cj2, row.cj3], cjBest, RESULT_CEILING.cj),
++  ];
++  if (total !== undefined && total > RESULT_CEILING.total) problems.push(`total ${total} is over ${RESULT_CEILING.total}`);
++  if (total !== undefined && snatchBest !== undefined && cjBest !== undefined) {
++    // A bomb-out in either lift is no total.
++    const expected = snatchBest > 0 && cjBest > 0 ? snatchBest + cjBest : 0;
++    if (Math.abs(total - expected) > TOTAL_TOLERANCE_KG) problems.push(`total ${total} is not snatch ${snatchBest} + clean & jerk ${cjBest}`);
++  }
++  return problems;
++}
++
++export const isPlausibleResult = (row: ResultNumbers): boolean => resultProblems(row).length === 0;
+diff --git a/convex/lib/referenceData.ts b/convex/lib/referenceData.ts
+index 3b5f7536..b55526e4 100644
+--- a/convex/lib/referenceData.ts
++++ b/convex/lib/referenceData.ts
+@@ -1,7 +1,9 @@
+ import type { Infer } from 'convex/values';
+ import type { QueryCtx } from '../_generated/server';
+ import type { recordHolder } from '../schema';
++import { normalizeName } from './names';
+ import { normalizeGender } from './normalize';
++import { isPlausibleResult } from './plausible';
+ import { compareBytes, compareCollated, sortByWeightClass } from './sort';
+ import { apiError } from './validation';
+ 
+@@ -102,20 +104,31 @@ export async function nationalRankingPage(ctx: QueryCtx, federation: string, age
+   const page = await ctx.db.query('lifting_results')
+     .withIndex('by_federation_and_age', (q) => q.eq('federation', federation).eq('age', ageCategory))
+     .paginate({ cursor, numItems: NATIONAL_RANKING_PAGE_SIZE });
+-  const rows = page.page.flatMap((row) => row.total === undefined || row.total === 0 ? [] : [{ name: row.name, total: row.total }]);
++  const rows = page.page.flatMap((row) => (rankable(row) ? [{ name: row.name, total: row.total }] : []));
+   return { rows: bestTotalPerAthlete(rows), cursor: page.continueCursor, isDone: page.isDone };
+ }
+ 
+ /**
+- * One row per athlete, their heaviest total; heaviest first, equal totals in
+- * name order (`best_total_per_athlete`).
++ * Whether a result is ranked: it has a total, and its numbers can be real
++ * (`isPlausibleResult`), so a typo such as a `633` snatch is not ranked
++ * first, nor hides the athlete's real best.
++ */
++function rankable<T extends Parameters<typeof isPlausibleResult>[0]>(row: T): row is T & { total: number } {
++  return typeof row.total === 'number' && row.total > 0 && isPlausibleResult(row);
++}
++
++/**
++ * One row per athlete (folded name, `normalizeName`, as their history is),
++ * their heaviest total under the spelling it was lifted under; heaviest
++ * first, equal totals in name order (`best_total_per_athlete`).
+  */
+ export function bestTotalPerAthlete<T extends RankedTotal>(rows: Iterable<T>): T[] {
+   const best = new Map<string, T>();
+   for (const row of rows) {
+-    const existing = best.get(row.name);
++    const key = normalizeName(row.name);
++    const existing = best.get(key);
+     if (existing && existing.total >= row.total) continue;
+-    best.set(row.name, row);
++    best.set(key, row);
+   }
+   return Array.from(best.values()).sort((a, b) => b.total - a.total || compareBytes(a.name, b.name));
+ }
+@@ -141,8 +154,7 @@ export async function computeNationalRankingsForYear(
+     .collect();
+   const ranked: DatedTotal[] = [];
+   for (const row of rows) {
+-    if (row.total === undefined || row.total === 0) continue;
+-    ranked.push({ name: row.name, total: row.total, date: row.date });
++    if (rankable(row)) ranked.push({ name: row.name, total: row.total, date: row.date });
+   }
+   return bestTotalPerAthlete(ranked);
+ }
+diff --git a/convex/migrations.ts b/convex/migrations.ts
+index 9d893747..4af9cbe8 100644
+--- a/convex/migrations.ts
++++ b/convex/migrations.ts
+@@ -1,11 +1,21 @@
+ import { v } from 'convex/values';
+-import { internalMutation, internalQuery } from './_generated/server';
++import { internalAction, internalMutation, internalQuery } from './_generated/server';
+ import { internal } from './_generated/api';
+ import type { Doc } from './_generated/dataModel';
+ import { normalizeName } from './lib/names';
+ import { normalizeAgeCategory, normalizeGender } from './lib/normalize';
+-import { canonicalMeetDate } from './lib/validation';
+-import { deleteResultRows, eventResultsByKey, recordWrite, sameEditionDates, sameResultValues } from './ingest';
++import { canonicalMeetDate, isValidIsoDate } from './lib/validation';
++import { writeHistories } from './lib/history';
++import {
++  athleteKeys,
++  deleteResultRows,
++  eventResultsByKey,
++  recordWrite,
++  resultHints,
++  sameEditionDates,
++  sameResultValues,
++  type WriteHint,
++} from './ingest';
+ 
+ const BACKFILL_PAGE_SIZE = 500;
+ /**
+@@ -347,3 +357,137 @@ export const padMeetDates = internalMutation({
+     return { padded: hints.map((hint) => hint.key), unreadable };
+   },
+ });
++
++/**
++ * Rows one re-date mutation patches at most: each rewrites its athlete's
++ * history, as a batch of upserts does.
++ */
++const REDATE_BATCH = 200;
++
++/**
++ * Gives an event's results stored under a wrong date the meet's date (#402):
++ * an earlier loader stamped some events' rows with each lifter's birth date,
++ * or with one day per lifter. `meet` names the rows (an event id the
++ * pre-Convex import reused can hold another edition's rows under another
++ * title, which are left alone); `date` defaults to the start date of the meet
++ * stored under that name. Dry run by default: returns how many rows would
++ * move and the dates they hold now. Patches at most REDATE_BATCH rows a call
++ * (rerun until `remaining` is 0) through the write path, so histories,
++ * summaries, rankings, views and search follow. Idempotent. Find the events
++ * with `migrations:resultDateProblems`; afterwards, run
++ * `migrations:dedupeLiftingResults` in case the current sync had also stored
++ * the rows under the right date.
++ *
++ *   npx convex run migrations:redateEventResults '{"eventId":"6959","meet":"4th Annual Steve Sakoulas Summer Open","date":"2025-07-12"}'
++ *   npx convex run migrations:redateEventResults '{"eventId":"6959","meet":"4th Annual Steve Sakoulas Summer Open","date":"2025-07-12","dryRun":false}'
++ */
++export const redateEventResults = internalMutation({
++  args: { eventId: v.string(), meet: v.string(), date: v.optional(v.string()), dryRun: v.optional(v.boolean()) },
++  handler: async (ctx, { eventId, meet, date, dryRun = true }) => {
++    const target =
++      date ??
++      (
++        await ctx.db
++          .query('meets')
++          .withIndex('by_name', (q) => q.eq('name', meet))
++          .first()
++      )?.startDate;
++    if (target === undefined) throw new Error(`no meet named ${JSON.stringify(meet)}: pass the event's "date"`);
++    if (!isValidIsoDate(target)) throw new Error(`not a YYYY-MM-DD date: ${JSON.stringify(target)}`);
++    const rows = (
++      await ctx.db
++        .query('lifting_results')
++        .withIndex('by_event_and_name', (q) => q.eq('eventId', eventId))
++        .collect()
++    ).filter((row) => row.meet === meet);
++    if (rows.length === 0) throw new Error(`event ${eventId} holds no results of ${JSON.stringify(meet)}`);
++    const wrong = rows.filter((row) => row.date !== target);
++    const dates: Record<string, number> = {};
++    for (const row of wrong) dates[row.date] = (dates[row.date] ?? 0) + 1;
++    const summary = { date: target, rows: rows.length, wrong: wrong.length, dates };
++    if (dryRun) return { ...summary, redated: 0, remaining: wrong.length };
++    const batch = wrong.slice(0, REDATE_BATCH);
++    const hints: WriteHint[] = [];
++    for (const row of batch) {
++      hints.push(...resultHints(row), ...resultHints({ ...row, date: target }));
++      await ctx.db.patch(row._id, { date: target });
++    }
++    if (batch.length > 0) {
++      await writeHistories(ctx, athleteKeys(hints));
++      await recordWrite(ctx, 'lifting_results', hints);
++    }
++    return { ...summary, redated: batch.length, remaining: wrong.length - batch.length };
++  },
++});
++
++/** One event's rows under one meet title on one page of `resultDatePage`, counted by date. */
++type EventDates = { eventId: string; meet: string; dates: Record<string, number> };
++
++/** Rows `resultDatePage` reads per query. */
++const RESULT_DATE_PAGE = 4000;
++
++export const resultDatePage = internalQuery({
++  args: { cursor: v.union(v.string(), v.null()) },
++  handler: async (ctx, { cursor }): Promise<{ groups: EventDates[]; cursor: string; isDone: boolean }> => {
++    const page = await ctx.db
++      .query('lifting_results')
++      .withIndex('by_event_and_name')
++      .paginate({ cursor, numItems: RESULT_DATE_PAGE });
++    const groups = new Map<string, EventDates>();
++    for (const row of page.page) {
++      const id = JSON.stringify([row.eventId, row.meet]);
++      const group = groups.get(id) ?? { eventId: row.eventId, meet: row.meet, dates: {} };
++      group.dates[row.date] = (group.dates[row.date] ?? 0) + 1;
++      groups.set(id, group);
++    }
++    return { groups: [...groups.values()], cursor: page.continueCursor, isDone: page.isDone };
++  },
++});
++
++/** An event's distinct result dates past which they look like one per lifter, not a meet's days or editions. */
++const MANY_DATES = 5;
++
++/**
++ * Whether an event's results under one title carry dates no meet has (#402):
++ * nearly one date per lifter (birth dates, or a spreadsheet's dragged date
++ * column), where a meet's rows share its date (a multi-day meet a few, an
++ * event id the pre-Convex import reused across editions one per edition).
++ */
++export function suspectResultDates(dates: Record<string, number>): boolean {
++  const counts = Object.values(dates);
++  const rows = counts.reduce((sum, n) => sum + n, 0);
++  return counts.length >= MANY_DATES && counts.length * 3 >= rows;
++}
++
++/**
++ * Read-only: the events whose results carry suspect dates
++ * (`suspectResultDates`), with their row count and date range, to repair
++ * with `migrations:redateEventResults`. Reads every result a page per query.
++ *
++ *   npx convex run migrations:resultDateProblems
++ */
++export const resultDateProblems = internalAction({
++  args: {},
++  handler: async (ctx): Promise<{ eventId: string; meet: string; rows: number; dates: number; first: string; last: string }[]> => {
++    const merged = new Map<string, EventDates>();
++    let cursor: string | null = null;
++    for (;;) {
++      const page: { groups: EventDates[]; cursor: string; isDone: boolean } = await ctx.runQuery(internal.migrations.resultDatePage, { cursor });
++      for (const group of page.groups) {
++        const id = JSON.stringify([group.eventId, group.meet]);
++        const into = merged.get(id);
++        if (!into) merged.set(id, group);
++        else for (const [date, n] of Object.entries(group.dates)) into.dates[date] = (into.dates[date] ?? 0) + n;
++      }
++      if (page.isDone) break;
++      cursor = page.cursor;
++    }
++    return [...merged.values()]
++      .filter((group) => suspectResultDates(group.dates))
++      .map(({ eventId, meet, dates }) => {
++        const sorted = Object.keys(dates).sort();
++        return { eventId, meet, rows: Object.values(dates).reduce((sum, n) => sum + n, 0), dates: sorted.length, first: sorted[0], last: sorted[sorted.length - 1] };
++      })
++      .sort((a, b) => (a.eventId < b.eventId ? -1 : a.eventId > b.eventId ? 1 : 0));
++  },
++});
+diff --git a/convex/scrapers/parse/usamwResults.ts b/convex/scrapers/parse/usamwResults.ts
+index 49c91550..31a7c9ad 100644
+--- a/convex/scrapers/parse/usamwResults.ts
++++ b/convex/scrapers/parse/usamwResults.ts
+@@ -6,6 +6,7 @@
+ // QMasters attempt table (age group only; the class is inferred from body
+ // weight), and a looser word-by-word reading.
+ 
++import { resultProblems } from '../../lib/plausible';
+ import { pyInt } from '../lib/numbers';
+ 
+ /** One word on a page: its text, left edge and top (points), and whether any of it is red. */
+@@ -50,9 +51,16 @@ export function inferWeightCategory(ageCode: string, bodyWeight: number, date: s
+   return fits === undefined ? `${classes[classes.length - 1]}+` : String(fits);
+ }
+ 
++/**
++ * Adaptive markers: in brackets (`(ADT2)`, `[ADT]`, `(adaptive)`, any case),
++ * or a bare capitalised word (`FARROW Jason ADT2`, #404).
++ */
++const ADAPTIVE_MARKER = /\s*\(ADT\d*\)\s*|\s*\[ADT\d*\]\s*|\s*\(adaptive\)\s*/gi;
++const BARE_ADAPTIVE_MARKER = /(^|\s)ADT\d*(?=\s|$)/g;
++
+ /** "GUNTHER Susan" -> "Susan Gunther" (surname in capitals first); adaptive markers dropped. */
+ export function normalizeResultName(raw: string): string | null {
+-  const clean = raw.replace(/\s*\(ADT\d*\)|\[ADT\]\s*|\s*\(adaptive\)/gi, ' ').trim();
++  const clean = raw.replace(ADAPTIVE_MARKER, ' ').replace(BARE_ADAPTIVE_MARKER, ' ').trim();
+   const parts = clean.split(/\s+/).filter(Boolean);
+   if (parts.length < 2) return null;
+   let firstNameIndex = parts.findIndex((part) => part !== part.toUpperCase());
+@@ -96,6 +104,25 @@ export function groupLines(words: readonly PdfWord[]): PdfWord[][] {
+ 
+ type Context = { meet: string; date: string; adaptive: boolean };
+ 
++/** A parsed row and the PDF line it was read from, to report a row that fails `usamwRowProblems`. */
++export type ParsedRow = { row: UsamwResult; line: string };
++
++const wordsText = (words: readonly PdfWord[]) => words.map((word) => (word.isRed ? `${word.text}*` : word.text)).join(' ');
++
++/** A body weight cell: a number with a decimal point (`74.50`), as every layout prints it. */
++const BODY_WEIGHT = /^\d+\.\d+$/;
++
++/**
++ * Where the body weight is among a line's numbers: the first, unless that is
++ * a whole number (a lot or club number, `12`, `5150`) right before one with a
++ * decimal point (#385). Read by position, the stray number shifted every
++ * later column: the age taken as the first snatch, the last clean & jerk as
++ * the total.
++ */
++function bodyWeightIndex(texts: readonly string[]): number {
++  return !BODY_WEIGHT.test(texts[0] ?? '') && /^\d+$/.test(texts[0] ?? '') && BODY_WEIGHT.test(texts[1] ?? '') ? 1 : 0;
++}
++
+ function result(ctx: Context, age: string, name: string, bodyWeight: number, lifts: number[], total: number): UsamwResult {
+   const [snatch1, snatch2, snatch3, cj1, cj2, cj3] = lifts;
+   return {
+@@ -120,8 +147,8 @@ function result(ctx: Context, age: string, name: string, bodyWeight: number, lif
+ }
+ 
+ /** Per-class tables: "Age Group W70 Weight Category 69", then rank, lot, name, NAT, body weight, age, six attempts, total. */
+-function parseClassTables(pages: readonly PdfWord[][], ctx: Context): UsamwResult[] {
+-  const results: UsamwResult[] = [];
++function parseClassTables(pages: readonly PdfWord[][], ctx: Context): ParsedRow[] {
++  const results: ParsedRow[] = [];
+   for (const words of pages) {
+     let age: string | null = null;
+     for (const line of groupLines(words)) {
+@@ -135,10 +162,11 @@ function parseClassTables(pages: readonly PdfWord[][], ctx: Context): UsamwResul
+       const natIndex = texts.findIndex((text, index) => index >= 2 && /^[A-Z]{3}$/.test(text));
+       if (natIndex <= 2) continue;
+       const name = normalizeResultName(texts.slice(2, natIndex).join(' '));
+-      const data = line.slice(natIndex + 1);
++      const after = line.slice(natIndex + 1);
++      const data = after.slice(bodyWeightIndex(after.map((word) => word.text)));
+       if (!name || data.length < 9 || !/^\d+\.?\d*$/.test(data[0].text)) continue;
+       try {
+-        results.push(result(ctx, age, name, Number(data[0].text), data.slice(2, 8).map(attemptWord), whole(data[8].text)));
++        results.push({ row: result(ctx, age, name, Number(data[0].text), data.slice(2, 8).map(attemptWord), whole(data[8].text)), line: wordsText(line) });
+       } catch {
+         continue;
+       }
+@@ -148,8 +176,8 @@ function parseClassTables(pages: readonly PdfWord[][], ctx: Context): UsamwResul
+ }
+ 
+ /** The QMasters attempt table: "Age Group W70" headings, body weight right of x=275, the class inferred from it. */
+-function parseQMasters(pages: readonly PdfWord[][], ctx: Context): UsamwResult[] {
+-  const results: UsamwResult[] = [];
++function parseQMasters(pages: readonly PdfWord[][], ctx: Context): ParsedRow[] {
++  const results: ParsedRow[] = [];
+   for (const words of pages) {
+     let ageCode: string | null = null;
+     let age: string | null = null;
+@@ -180,7 +208,7 @@ function parseQMasters(pages: readonly PdfWord[][], ctx: Context): UsamwResult[]
+         const lifts = data.slice(2, 8).map(attemptWord);
+         const total = whole(data[8].text);
+         const weightCategory = inferWeightCategory(ageCode, bodyWeight, ctx.date);
+-        results.push(result(ctx, weightCategory ? masters(ageCode, weightCategory)! : age, name, bodyWeight, lifts, total));
++        results.push({ row: result(ctx, weightCategory ? masters(ageCode, weightCategory)! : age, name, bodyWeight, lifts, total), line: wordsText(line) });
+       } catch {
+         continue;
+       }
+@@ -189,9 +217,13 @@ function parseQMasters(pages: readonly PdfWord[][], ctx: Context): UsamwResult[]
+   return results;
+ }
+ 
+-/** The loose reading: a number then a capitalised name, then up to twelve numbers until the next lifter or heading. */
+-function parseLoose(pages: readonly PdfWord[][], ctx: Context): UsamwResult[] {
+-  const results: UsamwResult[] = [];
++/**
++ * The loose reading: a number then a capitalised name, then up to twelve
++ * numbers until the next lifter or heading. Only words that are a number
++ * whole are values: digits inside a word (a club, `5150Barbell`) are not.
++ */
++function parseLoose(pages: readonly PdfWord[][], ctx: Context): ParsedRow[] {
++  const results: ParsedRow[] = [];
+   for (const unsorted of pages) {
+     const items = [...unsorted].sort((a, b) => a.y - b.y || a.x - b.x);
+     let age: string | null = null;
+@@ -213,17 +245,12 @@ function parseLoose(pages: readonly PdfWord[][], ctx: Context): UsamwResult[] {
+         i += 1;
+         continue;
+       }
+-      const values: { value: string; isRed: boolean }[] = [];
++      const read: { value: string; isRed: boolean }[] = [];
+       let j = i + 2;
+-      while (j < items.length && values.length < 12) {
++      while (j < items.length && read.length < 12) {
+         const valueText = items[j].text;
+-        if (valueText === '-') values.push({ value: '0', isRed: false });
+-        else if (/^\d+\.?\d*$/.test(valueText)) values.push({ value: valueText, isRed: items[j].isRed });
+-        else if (/\d+\.?\d*/.test(valueText)) {
+-          for (const number of valueText.match(/\d+\.?\d*/g) ?? []) {
+-            if (number.includes('.') || number.length >= 2) values.push({ value: number, isRed: items[j].isRed });
+-          }
+-        }
++        if (valueText === '-') read.push({ value: '0', isRed: false });
++        else if (/^\d+\.?\d*$/.test(valueText)) read.push({ value: valueText, isRed: items[j].isRed });
+         j += 1;
+         if (j < items.length) {
+           const nextText = items[j].text;
+@@ -232,20 +259,21 @@ function parseLoose(pages: readonly PdfWord[][], ctx: Context): UsamwResult[] {
+           if (nextText.includes('Age Group')) break;
+         }
+       }
++      const values = read.slice(bodyWeightIndex(read.map((v) => v.value)));
+       if (values.length < 9) {
+         i += 1;
+         continue;
+       }
+       const lifts = values.slice(2, 8).map((v) => attempt(v.value, v.isRed));
+-      results.push(result(ctx, age, name, Number(values[0].value), lifts, whole(values[8].value)));
++      results.push({ row: result(ctx, age, name, Number(values[0].value), lifts, whole(values[8].value)), line: wordsText(items.slice(i, j)) });
+       i = j;
+     }
+   }
+   return results;
+ }
+ 
+-/** Results from one PDF's pages: the first layout that yields rows wins. */
+-export function parseUsamwResults(pages: readonly PdfWord[][], meet: string, date: string, adaptive = false): UsamwResult[] {
++/** Every row read from one PDF's pages, with its line: the first layout that yields rows wins. */
++export function parseUsamwRows(pages: readonly PdfWord[][], meet: string, date: string, adaptive = false): ParsedRow[] {
+   const ctx = { meet, date, adaptive };
+   const tables = parseClassTables(pages, ctx);
+   if (tables.length) return tables;
+@@ -253,3 +281,59 @@ export function parseUsamwResults(pages: readonly PdfWord[][], meet: string, dat
+   if (qmasters.length) return qmasters;
+   return parseLoose(pages, ctx);
+ }
++
++/** Results from one PDF's pages, unchecked (`checkUsamwRows` checks them). */
++export function parseUsamwResults(pages: readonly PdfWord[][], meet: string, date: string, adaptive = false): UsamwResult[] {
++  return parseUsamwRows(pages, meet, date, adaptive).map(({ row }) => row);
++}
++
++/** A body weight no lifter weighs in at: a column read out of place. */
++export const BODY_WEIGHT_RANGE = { min: 20, max: 250 } as const;
++
++/**
++ * What makes a parsed row impossible (#385): a body weight out of range, a
++ * total that is not the bests' sum (`total` is read from the PDF, the bests
++ * from the attempts, so a shifted column or a miss read as a make disagrees),
++ * an attempt lighter than the one before it in the same lift (the bar never
++ * goes down), and the checks every ranking makes (`resultProblems`).
++ */
++export function usamwRowProblems(row: UsamwResult): string[] {
++  const problems: string[] = [];
++  if (!(row.bodyWeight >= BODY_WEIGHT_RANGE.min && row.bodyWeight <= BODY_WEIGHT_RANGE.max)) problems.push(`body weight ${row.bodyWeight}`);
++  for (const [label, attempts] of [
++    ['snatch', [row.snatch1, row.snatch2, row.snatch3]],
++    ['clean & jerk', [row.cj1, row.cj2, row.cj3]],
++  ] as const) {
++    const taken = attempts.filter((value) => value !== 0).map(Math.abs);
++    if (taken.some((value, index) => index > 0 && value < taken[index - 1])) problems.push(`${label} attempts ${attempts.join(', ')} go down`);
++  }
++  return [...problems, ...resultProblems(row)];
++}
++
++export type UsamwCheck = {
++  rows: UsamwResult[];
++  rejected: { line: string; name: string; problems: string[] }[];
++  /**
++   * No attempt in the file is a miss, yet most totals disagree with the
++   * bests: the PDF marks misses some way other than red text, so every
++   * attempt was read as made. Nothing from such a file is right to store.
++   */
++  missesUndetected: boolean;
++};
++
++/** Splits parsed rows into those that pass `usamwRowProblems` and those that do not, with their PDF lines. */
++export function checkUsamwRows(parsed: readonly ParsedRow[]): UsamwCheck {
++  const rows: UsamwResult[] = [];
++  const rejected: UsamwCheck['rejected'] = [];
++  let totalMismatches = 0;
++  let misses = 0;
++  for (const { row, line } of parsed) {
++    const lifts = [row.snatch1, row.snatch2, row.snatch3, row.cj1, row.cj2, row.cj3];
++    misses += lifts.filter((value) => value < 0).length;
++    const problems = usamwRowProblems(row);
++    if (problems.some((problem) => problem.startsWith('total ') && problem.includes(' is not '))) totalMismatches += 1;
++    if (problems.length) rejected.push({ line, name: row.name, problems });
++    else rows.push(row);
++  }
++  return { rows, rejected, missesUndetected: parsed.length > 0 && misses === 0 && totalMismatches * 2 > parsed.length };
++}
+diff --git a/convex/views.ts b/convex/views.ts
+index 4ebc4799..85c9a6ba 100644
+--- a/convex/views.ts
++++ b/convex/views.ts
+@@ -138,8 +138,10 @@ async function readNat(ctx: ActionCtx, args: { federation: string; ageCategory:
+     const page: { rows: RankedTotal[]; cursor: string; isDone: boolean; sources: SourceVersion[] } =
+       await ctx.runQuery(internal.views.natPage, { ...args, cursor });
+     sources ??= page.sources;
++    // One athlete under two spellings across pages is one ranking row (#217).
+     for (const row of page.rows) {
+-      if ((best.get(row.name)?.total ?? -Infinity) < row.total) best.set(row.name, row);
++      const key = normalizeName(row.name);
++      if ((best.get(key)?.total ?? -Infinity) < row.total) best.set(key, row);
+     }
+     if (page.isDone) return { rows: bestTotalPerAthlete(best.values()), sources };
+     cursor = page.cursor;
