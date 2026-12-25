@@ -6,6 +6,9 @@
 
 - `login` keeps waiting for approval when the connection drops for a moment. One refused connection
   used to end it; now it takes five failed checks in a row.
+- `search`, `progress`, `qualify` and `h2h` fail and name the lifter when a `--lifter` id has no
+  results, and `--other` fails when the name has no such results, instead of printing a report about
+  nobody.
 
 ## 4.1.0
 
