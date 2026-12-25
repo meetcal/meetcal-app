@@ -135,7 +135,8 @@ Maestro is optional in CI. Run it when a change touches navigation, auth gates, 
 
 In a Claude cloud session (`CLAUDE_CODE_REMOTE=true`), these rules replace the machine rules in this file:
 
-- **Setup.** The environment's setup script finds this checkout and runs `scripts/cloud-setup.sh`, which installs the pinned toolchain, the dependencies and the Git hooks. If `mise` or `node_modules` is missing, run `bash scripts/cloud-setup.sh` yourself before anything else.
+- **Set up first.** Start every session with `bash scripts/cloud-setup.sh`. It installs the pinned toolchain, the dependencies and the Git hooks, and is quick when they are already current. The environment runs it too, but caches the result for days, so a session can start with an old or failed setup.
+- **Work in the clone.** It belongs to this session alone, so make a branch in it, not a worktree.
 - **Checks run in the session's own VM** (4 CPUs, 16 GB), scoped to the files you touched. There is no SSH to the MacBook and no simulator. `web/` and `cli/` have Rust, but not the other tools their `mise.toml` pins (Trunk, `cargo-audit`): their GitHub checks cover those.
 - **Take only work the VM can prove:** Convex, app logic with Jest tests, the CLI, website Rust, scripts, reviews and audits. Anything that must run on a device needs a local session: leave it out, and name it in the pull request.
 - **Never run a scraper, a Convex write or a deploy**, and stop at a draft pull request. Never mark it ready, merge it or release from a cloud session.
