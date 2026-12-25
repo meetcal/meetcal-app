@@ -40,4 +40,11 @@ The bugs reviews miss sit in paths the author never ran. Go through the diff hun
 
 List only findings you confirmed by reading the code or running a focused test, most severe first. Give each one the file and line, what goes wrong, the input or state that triggers it, and the fix you would make. Write "No findings" when nothing survived confirmation.
 
-Then give the trace, so the author knows the review's reach: a table with one row for each `await` or write, fallback, limit, comparison and ordering the diff adds or changes, holding its line and your answer to its question ("rejects: the loop stops, so the meets after it are never cleaned up: finding 2"). Fill it in before you write the findings; a row whose answer is a failure belongs in them. Close with what else you checked and found sound, and what you could not run.
+Then give the trace, so the author knows the review's reach. Fill it in before you write the findings, one row for each `await` or write, fallback, limit, comparison and ordering the diff adds or changes:
+
+| Line | It goes wrong when | What is then lost, hidden or wrong | Stopped by |
+| --- | --- | --- | --- |
+| `sync.ts:40` `await save(row)` | One save rejects | The rows after it are never saved | Nothing: finding 2 |
+| `sync.ts:52` `.take(50)` | More than 50 rows match | The wanted row is not read | `schema.ts:88`: the index holds one row per lifter |
+
+"Stopped by" names the line of code that makes the failure impossible. How rare it is, that it was like that before, that the next run may repair it, and that a comment or the author accepts it are not lines of code: they lower a finding's severity. So every row without such a line is a finding, in the list above with its number here. Close with what else you checked and found sound, and what you could not run.
