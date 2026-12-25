@@ -1,11 +1,12 @@
 import { IconSymbol } from "@/components/ui/IconSymbol";
+import { SearchField } from "@/components/ui/SearchField";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { LiftResult } from "@/data/types/athletes";
 import { useAppColors } from "@/hooks/useAppColors";
 import { createNameComparator, STARRED_CLUBS_FILTER } from "@/lib/start-list-utils";
 import { FlashList } from "@shopify/flash-list";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import FilterSheet from "./FilterSheet";
 import { Palette } from "@/constants/Palette";
@@ -237,45 +238,12 @@ const ClubFilterModal: React.FC<ClubFilterModalProps> = ({
           { borderBottomColor: colors.border },
         ]}
       >
-        <View
-          style={[
-            styles.searchBar,
-            {
-              backgroundColor: colors.pressed,
-              borderColor: colors.border,
-            },
-          ]}
-        >
-          <IconSymbol
-            name="magnifyingglass"
-            size={16}
-            color={colors.secondaryText}
-          />
-          <TextInput
-            style={[styles.searchInput, { color: colors.text }]}
-            placeholder="Search clubs..."
-            placeholderTextColor={colors.secondaryText}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            autoCorrect={false}
-            spellCheck={false}
-          />
-          {searchQuery.length > 0 && (
-            <Pressable
-              onPress={() => setSearchQuery("")}
-              style={({ pressed }) => [
-                styles.clearButton,
-                pressed && { opacity: 0.7 },
-              ]}
-            >
-              <IconSymbol
-                name="xmark.circle.fill"
-                size={16}
-                color={colors.secondaryText}
-              />
-            </Pressable>
-          )}
-        </View>
+        <SearchField
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Search clubs..."
+          backgroundColor={colors.pressed}
+        />
       </View>
 
       <FlashList
@@ -316,25 +284,6 @@ const styles = StyleSheet.create({
   searchContainer: {
     padding: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  searchBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-    gap: 8,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 16,
-    padding: 0,
-    height: 24,
-    marginRight: 8,
-  },
-  clearButton: {
-    padding: 4,
-    marginRight: -4,
   },
   option: {
     flexDirection: "row",

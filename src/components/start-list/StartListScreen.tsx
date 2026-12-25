@@ -11,10 +11,10 @@ import { ShareScheduleCaptureViews } from "@/components/start-list/ShareSchedule
 import { StartListAthletePane } from "@/components/start-list/StartListAthletePane";
 import { StartListAthleteRow } from "@/components/start-list/StartListAthleteRow";
 import { StartListEmptyState } from "@/components/start-list/StartListEmptyState";
-import { StartListSearchBar } from "@/components/start-list/StartListSearchBar";
 import { StartListSkeleton } from "@/components/start-list/StartListSkeleton";
 import { buildStartListPillConfigs } from "@/components/start-list/startListPills";
 import { ClubFilterModal, FilterPillBar } from "@/components/ui/filters";
+import { SearchField } from "@/components/ui/SearchField";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { showToast } from "@/lib/toast";
 import { ExpandedIdProvider } from "@/contexts/ExpandedIdContext";
@@ -440,7 +440,14 @@ export default function StartListScreen() {
               },
             ]}
           >
-            <StartListSearchBar value={filters.search} onChangeText={setSearch} colors={colors} />
+            <View style={styles.search}>
+              <SearchField
+                testID="start-list-search"
+                value={filters.search}
+                onChangeText={setSearch}
+                placeholder="Search athletes..."
+              />
+            </View>
 
             <View style={styles.pillBarContainer}>
               <FilterPillBar
@@ -569,6 +576,9 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingHorizontal: 16,
     paddingBottom: 8,
+  },
+  search: {
+    marginBottom: 2,
   },
   pillBarContainer: {
     marginTop: 12,

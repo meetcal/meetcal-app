@@ -2,6 +2,7 @@ import { athleteResultsHref } from "@/lib/athlete-results-route";
 import { SLIDE_IN_FROM_RIGHT, stackHeaderOptions } from "@/lib/stack-header-options";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { useIsOffline } from "@/hooks/useIsOffline";
+import { SearchField } from "@/components/ui/SearchField";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
@@ -16,7 +17,6 @@ import {
   FlatList,
   Pressable,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -270,44 +270,13 @@ function AllMeetResultsScreenContent() {
           },
         ]}
       >
-        <View
-          style={[
-            styles.searchInputContainer,
-            {
-              backgroundColor: colors.card,
-              borderColor: colors.border,
-            },
-          ]}
-        >
-          <IconSymbol
-            name="magnifyingglass"
-            size={20}
-            color={colors.secondaryText}
-          />
-          <TextInput
-            style={[styles.searchInput, { color: colors.text }]}
-            placeholder="Search for an athlete"
-            placeholderTextColor={colors.placeholder}
-            value={searchText}
-            onChangeText={handleSearchTextChange}
-            autoCapitalize="words"
-            autoCorrect={false}
-            spellCheck={false}
-            returnKeyType="search"
-          />
-          {searchText.length > 0 && (
-            <Pressable
-              onPress={() => handleSearchTextChange("")}
-              style={styles.clearButton}
-            >
-              <IconSymbol
-                name="xmark.circle.fill"
-                size={20}
-                color={colors.secondaryText}
-              />
-            </Pressable>
-          )}
-        </View>
+        <SearchField
+          value={searchText}
+          onChangeText={handleSearchTextChange}
+          placeholder="Search for an athlete"
+          autoCapitalize="words"
+          returnKeyType="search"
+        />
       </View>
 
       {searchResults.length > 0 ? (
@@ -335,22 +304,6 @@ const styles = StyleSheet.create({
   searchContainer: {
     paddingHorizontal: 16,
     paddingVertical: 12,
-  },
-  searchInputContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderRadius: 10,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    height: 44,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 17,
-    paddingVertical: 0,
-  },
-  clearButton: {
-    padding: 4,
   },
   centerContainer: {
     flex: 1,

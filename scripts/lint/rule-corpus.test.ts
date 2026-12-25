@@ -64,6 +64,12 @@ const CORPUS: CorpusEntry[] = [
   },
   {
     rule: 'meetcal-owners/one-owner',
+    file: 'src/components/corpus/searchBar.tsx',
+    violation: 'import { TextInput } from "react-native";\nexport { TextInput };\n',
+    clean: 'import { SearchField } from "@/components/ui/SearchField";\nexport { SearchField };\n',
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
     file: 'src/hooks/corpus/connection.ts',
     violation: "import { addEventListener } from '@react-native-community/netinfo';\nexport { addEventListener };\n",
     clean: "import { onReconnect } from '@/lib/networkUtils';\nexport { onReconnect };\n",

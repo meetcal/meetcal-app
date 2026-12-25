@@ -1,3 +1,4 @@
+import { ClubScreenHeader } from "@/components/club-results/ClubScreenHeader";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { useIsOffline } from "@/hooks/useIsOffline";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
@@ -15,7 +16,6 @@ import {
   FlatList,
   Pressable,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -202,73 +202,11 @@ function ClubMeetsListScreenContent() {
         }}
       />
 
-      <View
-        style={[
-          styles.searchWrapper,
-          {
-            backgroundColor: colors.background,
-            borderBottomColor: colors.border,
-            paddingTop: insets.top + 12,
-          },
-        ]}
-      >
-        <View style={styles.searchRow}>
-          <Pressable
-            onPress={() => router.back()}
-            style={({ pressed }) => [
-              styles.backButton,
-              pressed && { opacity: 0.7 },
-            ]}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-          >
-            <IconSymbol
-              name="chevron.left"
-              size={24}
-              color={colors.text}
-            />
-          </Pressable>
-          <View style={[styles.searchContainer, { flex: 1 }]}>
-            <View
-              style={[
-                styles.searchInputContainer,
-                { backgroundColor: colors.card },
-              ]}
-            >
-              <IconSymbol
-                name="magnifyingglass"
-                size={18}
-                color={colors.secondaryText}
-              />
-              <TextInput
-                style={[styles.searchInput, { color: colors.text }]}
-                placeholder="Search meets..."
-                placeholderTextColor={colors.secondaryText}
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                autoCapitalize="none"
-                autoCorrect={false}
-                spellCheck={false}
-              />
-              {searchQuery.length > 0 && (
-                <Pressable
-                  onPress={() => setSearchQuery("")}
-                  hitSlop={13}
-                  accessibilityRole="button"
-                  accessibilityLabel="Clear search"
-                >
-                  <IconSymbol
-                    name="xmark.circle.fill"
-                    size={18}
-                    color={colors.secondaryText}
-                  />
-                </Pressable>
-              )}
-            </View>
-          </View>
-        </View>
-      </View>
+      <ClubScreenHeader
+        search={searchQuery}
+        onChangeSearch={setSearchQuery}
+        placeholder="Search meets..."
+      />
 
       {uniqueMeets.length > 0 ? (
         <FlatList
@@ -296,36 +234,6 @@ function ClubMeetsListScreenContent() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-  },
-  searchWrapper: {
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-  },
-  searchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  backButton: {
-    paddingVertical: 8,
-    paddingRight: 4,
-  },
-  searchContainer: {
-    marginBottom: 0,
-  },
-  searchInputContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 10,
-    gap: 8,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 16,
-    paddingVertical: 0,
   },
   listContent: {
     padding: 16,

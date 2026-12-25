@@ -1,3 +1,4 @@
+import { ClubScreenHeader } from "@/components/club-results/ClubScreenHeader";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { useIsOffline } from "@/hooks/useIsOffline";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
@@ -15,7 +16,6 @@ import {
   FlatList,
   Pressable,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -188,80 +188,11 @@ function ShareResultsByClubScreenContent() {
         }}
       />
 
-      <View
-        style={[
-          styles.filterContainer,
-          {
-            backgroundColor: colors.background,
-            borderBottomColor: colors.borderBottom,
-            borderBottomWidth: 1,
-            paddingTop: insets.top + 16,
-          },
-        ]}
-      >
-        <View style={styles.searchRow}>
-          <Pressable
-            onPress={() => router.back()}
-            style={({ pressed }) => [
-              styles.backButton,
-              pressed && { opacity: 0.7 },
-            ]}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-          >
-            <IconSymbol
-              name="chevron.left"
-              size={24}
-              color={colors.text}
-            />
-          </Pressable>
-          <View style={[styles.searchContainer, { flex: 1 }]}>
-            <View
-              style={[
-                styles.searchBar,
-                {
-                  backgroundColor: colors.card,
-                  borderColor: colors.border,
-                },
-              ]}
-            >
-              <IconSymbol
-                name="magnifyingglass"
-                size={16}
-                color={colors.secondaryText}
-              />
-              <TextInput
-                style={[styles.searchInput, { color: colors.text }]}
-                placeholder="Search clubs..."
-                placeholderTextColor={colors.secondaryText}
-                value={searchText}
-                onChangeText={setSearchText}
-                autoCorrect={false}
-                spellCheck={false}
-              />
-              {searchText.length > 0 && (
-                <Pressable
-                  onPress={() => setSearchText("")}
-                  style={({ pressed }) => [
-                    styles.clearButton,
-                    pressed && { opacity: 0.7 },
-                  ]}
-                  hitSlop={10}
-                  accessibilityRole="button"
-                  accessibilityLabel="Clear search"
-                >
-                  <IconSymbol
-                    name="xmark.circle.fill"
-                    size={16}
-                    color={colors.secondaryText}
-                  />
-                </Pressable>
-              )}
-            </View>
-          </View>
-        </View>
-      </View>
+      <ClubScreenHeader
+        search={searchText}
+        onChangeSearch={setSearchText}
+        placeholder="Search clubs..."
+      />
 
       {filteredClubs.length > 0 ? (
         <FlatList
@@ -286,50 +217,6 @@ function ShareResultsByClubScreenContent() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-  },
-  filterContainer: {
-    paddingHorizontal: 16,
-    paddingBottom: 16,
-  },
-  searchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  backButton: {
-    paddingVertical: 8,
-    paddingRight: 4,
-  },
-  searchContainer: {
-    marginBottom: 0,
-  },
-  searchBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-    borderWidth: StyleSheet.hairlineWidth,
-    gap: 8,
-    shadowColor: Palette.shadow,
-    shadowOffset: {
-      width: 0,
-      height: 1,
-    },
-    shadowOpacity: 0.05,
-    shadowRadius: 1,
-    elevation: 1,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 16,
-    padding: 0,
-    height: 24,
-    marginRight: 8,
-  },
-  clearButton: {
-    padding: 4,
-    marginRight: -4,
   },
   listContent: {
     padding: 16,

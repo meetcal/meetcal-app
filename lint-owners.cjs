@@ -36,6 +36,18 @@ const OWNED_NAMES = [
   },
   {
     kind: 'import',
+    names: ['TextInput'],
+    source: 'react-native',
+    in: 'src/',
+    owners: [
+      'src/components/ui/SearchField.tsx',
+      'src/components/submit-meet/SubmitMeetForm.tsx',
+      'src/components/wrapped/WrappedSearchPage.tsx',
+    ],
+    instead: 'Render SearchField from @/components/ui/SearchField: its clear button has a role and a label. A new form field adds its file here.',
+  },
+  {
+    kind: 'import',
     source: '@react-native-community/netinfo',
     in: 'src/',
     owners: ['src/lib/networkUtils.ts', ...NETINFO_CONFIGURATION_AND_CONNECTION_TYPE],
