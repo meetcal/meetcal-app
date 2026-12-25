@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 
 import { convexSources, registeredDeclarationsOf } from '../chaos-coverage';
-import { callsIn, isCaller, repositoryUncalledFunctions, uncalledFunctions } from './convex-callers';
+import { callsIn, isCaller, repositoryUncalledFunctions, uncalledFunctions, undocumentedMigrations } from './convex-callers';
 
 const ROOT = join(__dirname, '..', '..');
 
@@ -95,5 +95,12 @@ describe('isCaller', () => {
     ['convex-tests/meets.test.ts', false],
   ])('%s: %s', (path, expected) => {
     expect(isCaller(path)).toBe(expected);
+  });
+});
+
+describe('undocumentedMigrations', () => {
+  it('reports a migration docs/backend.md does not name, though a script calls it', () => {
+    const sources = [...migrations(registered('kept'), registered('finished')), { module: 'ingest/meets', text: registered('upsertMeets') }];
+    expect(undocumentedMigrations(sources, 'Run `npx convex run migrations:kept` by hand.')).toEqual(['migrations:finished']);
   });
 });

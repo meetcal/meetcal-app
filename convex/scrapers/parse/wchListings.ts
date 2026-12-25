@@ -13,7 +13,6 @@ export type ResultFile = {
   title: string;
   date: string | null;
   format: FileFormat;
-  expectedHash?: string;
   alternatives?: { title: string; date: string | null }[];
 };
 

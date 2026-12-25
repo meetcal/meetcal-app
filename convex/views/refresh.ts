@@ -26,10 +26,10 @@ const MEETS_PER_EXISTENCE_CHECK = 200;
 
 const REFRESH_LEASE_MS = 11 * 60 * 1000;
 
-function storedPosition(position: { stage: string; offset: number; after?: string; cursor?: string; startedAt?: number; again: boolean } | undefined): RebuildPosition | null {
-  if (!position || position.startedAt === undefined) return null;
+function storedPosition(position: { stage: string; offset: number; after?: string; cursor?: string; startedAt: number; again: boolean } | undefined): RebuildPosition | null {
+  if (!position) return null;
   const stage = REBUILD_STAGES.find((s) => s === position.stage);
-  return stage === undefined ? null : { ...position, stage, startedAt: position.startedAt };
+  return stage === undefined ? null : { ...position, stage };
 }
 
 export const beginRefresh = internalMutation({
@@ -161,18 +161,10 @@ const REBUILD_RESTART_ALERT = 2;
 export const refreshHealth = internalQuery({
   args: {},
   handler: async (ctx) => {
-    const legacy = await ctx.db
-      .query('view_hints')
-      .withIndex('by_updatedAt', (q) => q.eq('updatedAt', undefined))
-      .first();
-    const dated = await ctx.db
-      .query('view_hints')
-      .withIndex('by_updatedAt', (q) => q.gte('updatedAt', 0))
-      .first();
-    const oldest = [legacy?._creationTime, dated?.updatedAt].filter((t): t is number => t !== undefined);
+    const oldest = await ctx.db.query('view_hints').withIndex('by_updatedAt').first();
     const state = await refreshState(ctx);
     return {
-      oldestHintAt: oldest.length ? Math.min(...oldest) : null,
+      oldestHintAt: oldest?.updatedAt ?? null,
       rebuildRestarts: state?.rebuildRestarts ?? 0,
       rebuildFailures: state?.rebuildFailures ?? 0,
     };
