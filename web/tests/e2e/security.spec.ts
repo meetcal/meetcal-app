@@ -56,6 +56,7 @@ test("production CSP allows the Wasm app and authentication bootstrap", async ({
     () => (window as typeof window & { __meetcalCspViolations: string[] }).__meetcalCspViolations,
   );
   expect(violations).toEqual([]);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("an auth SDK file that fails its integrity check never runs", async ({ page }) => {
@@ -116,4 +117,5 @@ test("an auth SDK file that fails its integrity check never runs", async ({ page
     () => (window as typeof window & { __meetcalCspViolations: string[] }).__meetcalCspViolations,
   );
   expect(violations).toEqual([]);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });

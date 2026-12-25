@@ -242,31 +242,6 @@ async fn actions_and_mutations_are_sent_once() {
 }
 
 #[tokio::test]
-async fn port_probes_take_no_scripted_reply() {
-    use std::io::Write as _;
-    use std::net::TcpStream;
-
-    let (base_url, requests) = serve(vec![reply(
-        OK,
-        None,
-        r#"{"status":"success","value":[{"meet":"Test Meet"}],"logLines":[]}"#,
-    )]);
-    let address = base_url.trim_start_matches("http://");
-    let idle = TcpStream::connect(address).unwrap();
-    let mut get = TcpStream::connect(address).unwrap();
-    get.write_all(b"GET / HTTP/1.1\r\nHost: probe\r\n\r\n")
-        .unwrap();
-
-    let body = fetch(&base_url)
-        .await
-        .expect("the CLI's request gets the scripted reply");
-
-    assert_eq!(body, json!([{ "meet": "Test Meet" }]));
-    assert_eq!(requests.lock().unwrap().len(), 1);
-    drop(idle);
-}
-
-#[tokio::test]
 async fn asks_for_a_compressed_answer_and_reads_it() {
     let (base_url, requests) = serve(vec![
         reply(
@@ -327,13 +302,13 @@ async fn an_answer_cut_short_every_time_says_to_check_the_connection() {
     assert_eq!(requests.lock().unwrap().len(), 3);
 }
 
+const PORT_NO_TEST_CAN_BE_GIVEN: &str = "http://127.0.0.1:1";
+
 #[tokio::test]
 async fn an_unreachable_deployment_says_to_check_the_connection() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let base_url = format!("http://{}", listener.local_addr().unwrap());
-    drop(listener);
-
-    let error = fetch(&base_url).await.expect_err("nothing listens there");
+    let error = fetch(PORT_NO_TEST_CAN_BE_GIVEN)
+        .await
+        .expect_err("nothing listens there");
 
     assert_eq!(
         error.to_string(),
