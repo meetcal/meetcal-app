@@ -26,6 +26,7 @@ import {
   seasonYear,
   type ResultFile,
 } from '../../convex/scrapers/parse/wchListings';
+import { ON_NATIONAL_PAGES } from '../../convex/scrapers/parse/wchArchives';
 import { requested } from '../../convex/scrapers/lib/http';
 import { runScraper } from '../../convex/scrapers/lib/sourceError';
 import { BC_PAGE_PAUSE_MS, listFiles, MAX_DRIVE_FOLDERS, type ReadText } from '../../convex/scrapers/wchListings';
@@ -351,6 +352,28 @@ describe('listFiles', () => {
     expect(files).toHaveLength(13);
     expect(files[0]?.title).toBe('Other Comps without Dedicated Files');
     expect(titlesAndDates(files)).toBe(true);
+  });
+
+  it('asks for every page of the Ontario archive at the same time, and lists none when one fails', async () => {
+    let open = 0;
+    let most = 0;
+    const archive = (broken?: string): ReadText => (url) =>
+      requested(async () => {
+        most = Math.max(most, (open += 1));
+        await new Promise((resolve) => setImmediate(resolve));
+        open -= 1;
+        if (url === broken) throw new Error('HTTP 503');
+        return `<div><h3>2024 Canadian Senior Championships</h3><p><a href="/${url.split('/').at(-1)}.pdf">Results</a></p></div>`;
+      });
+    const files = await runScraper(listFiles('ontarioArchive', archive()));
+    expect(most).toBe(ON_NATIONAL_PAGES.length);
+    expect(files.map(({ url }) => url)).toEqual(ON_NATIONAL_PAGES.map((page) => `${page}.pdf`));
+    await expect(runScraper(listFiles('ontarioArchive', archive(ON_NATIONAL_PAGES[1])))).rejects.toThrow('HTTP 503');
+  });
+
+  it('answers a listing it cannot parse with a failure its caller can carry on from', async () => {
+    const listed = await runScraper(Effect.result(listFiles('ns', () => Effect.succeed('Date,Event\n2026-01-01,Kaos\n'))));
+    expect(listed).toMatchObject({ failure: { message: expect.stringContaining('no Meet or link column') } });
   });
 
   it('stops walking Drive folders past the limit', async () => {
