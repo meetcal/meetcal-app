@@ -1,5 +1,6 @@
 'use node';
 
+import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 import { itemAt } from '../lib/json';
@@ -41,9 +42,13 @@ const readPage = Effect.fnUntraced(function* (page: (typeof WATCHED_PAGES)[numbe
   return text;
 });
 
+class AddressMissing extends Data.TaggedError('AddressMissing')<{ message: string }> {
+  override readonly name = 'Error';
+}
+
 const deliver = Effect.fnUntraced(function* (report: PageResult[]) {
   const delivery = reportDelivery({ URLWATCH_EMAIL: process.env.URLWATCH_EMAIL, ALERT_EMAIL: process.env.ALERT_EMAIL });
-  if (delivery === 'fail') return yield* Effect.fail(new Error('urlwatch: URLWATCH_EMAIL is not set; not saving, so the changes are reported once it is'));
+  if (delivery === 'fail') return yield* new AddressMissing({ message: 'urlwatch: URLWATCH_EMAIL is not set; not saving, so the changes are reported once it is' });
   const changed = report.filter((r) => r.status === 'changed').length;
   const subject = changed ? `urlwatch: ${report.map((r) => r.name.replace('USA Masters Weightlifting ', '')).join(', ')} changed` : `urlwatch: ${itemAt(report, 0).name} failed`;
   if (delivery === 'send') yield* requested(() => sendEmail(process.env.URLWATCH_EMAIL!, subject, emailBody(report)));

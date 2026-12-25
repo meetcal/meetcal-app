@@ -1,3 +1,6 @@
+import { fetchBytes } from '../../convex/scrapers/lib/http';
+import { pdfLines } from '../../convex/scrapers/lib/pdf';
+import { parseMeetInfo } from '../../convex/scrapers/parse/intlRankings';
 import { run } from '../../convex/scrapers/intlRankings';
 import { describeFailure } from '../../convex/lib/cronAlerts';
 import { handlerOf } from '../fakeDb';
@@ -17,11 +20,11 @@ jest.mock('../../convex/scrapers/parse/intlRankings', () => ({
     { title: 'Worlds - Men', url: 'https://cdn.test/men.pdf' },
     { title: 'Pan Ams - Men', url: 'https://cdn.test/panams.pdf' },
   ],
-  parseMeetInfo: (_lines: string[], title: string) => ({
+  parseMeetInfo: jest.fn((_lines: string[], title: string) => ({
     meet_name: title.split(' - ')[0],
     gender: title.split(' - ')[1],
     age_category: 'Senior',
-  }),
+  })),
   parseRankingsTable: (lines: string[]) => [{ ranking: 1, name: lines[0], weight_class: '71', total: 200, percent_a: 99 }],
 }));
 
@@ -41,6 +44,25 @@ describe('intl-rankings run (#218)', () => {
     const described = describeFailure(failure);
     expect(described.failedSources).toEqual(['Worlds - Men']);
     expect(described.error).toContain('Duplicate intl ranking in payload');
+  });
+
+  const failsOnTheSecondCall = (mock: unknown) => {
+    const real = (mock as jest.Mock).getMockImplementation() as (...args: unknown[]) => unknown;
+    (mock as jest.Mock).mockImplementationOnce(real).mockImplementationOnce(() => {
+      throw new Error('cannot be read');
+    });
+  };
+
+  it.each([
+    ['fetched', fetchBytes],
+    ['decoded', pdfLines],
+    ['parsed', parseMeetInfo],
+  ])('stores the other groups, skips the prune and names the PDF when one cannot be %s', async (_step, mock) => {
+    failsOnTheSecondCall(mock);
+    const runMutation = jest.fn(async (_ref: unknown, _args: { meet?: string; gender?: string }) => ({ inserted: 1, updated: 0, unchanged: 0, deleted: 0 }));
+    const failure = await handlerOf<Args>(run)({ runMutation }, {}).catch((error: unknown) => error);
+    expect(runMutation.mock.calls.map(([, args]) => `${args.meet} ${args.gender}`)).toEqual(['Worlds Women', 'Pan Ams Men']);
+    expect(describeFailure(failure)).toMatchObject({ failedSources: ['Worlds - Men'], error: expect.stringContaining('https://cdn.test/men.pdf: cannot be read') });
   });
 
   it('prunes when every group was stored', async () => {

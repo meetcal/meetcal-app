@@ -271,6 +271,26 @@ describe('WCH Masters qualifying totals', () => {
   });
 });
 
+it('rejects with the original error when the Masters page, its PDF or the write fails', async () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-20T18:00:00Z'));
+  try {
+    const failed = new Error('fetch failed');
+    const runMutation = jest.fn().mockRejectedValue(failed);
+    const load = handlerOf<{ dryRun?: boolean }, unknown>(masters);
+    mockText.mockRejectedValueOnce(failed);
+    await expect(load({ runMutation }, {})).rejects.toBe(failed);
+    mockText.mockImplementation(async (url) => (url === 'https://wchm.ca/' ? home : totalsLink));
+    mockPdf.mockRejectedValueOnce(failed);
+    await expect(load({ runMutation }, {})).rejects.toBe(failed);
+    expect(runMutation).not.toHaveBeenCalled();
+    mockPdf.mockResolvedValue(mastersPages);
+    await expect(load({ runMutation }, {})).rejects.toBe(failed);
+    expect(runMutation).toHaveBeenCalledTimes(1);
+  } finally {
+    now.mockRestore();
+  }
+});
+
 it('protects the official Canadian set from missing classes or a later marker fallback', async () => {
   const eventName = '2027 Canadian Senior Championships';
   const cls = { ageCategory: 'Senior', gender: 'Men', weightClass: '60kg', qualifyingTotal: 213 };

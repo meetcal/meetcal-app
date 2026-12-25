@@ -61,6 +61,13 @@ describe('British qualifying totals run', () => {
     expect(runMutation).not.toHaveBeenCalled();
   });
 
+  it('stops at the write that fails and rejects with its error', async () => {
+    const refused = new Error('refusing to remove 9 of 10 classes');
+    const runMutation = store().mockRejectedValueOnce(refused);
+    await expect(runWith(runMutation)).rejects.toBe(refused);
+    expect(runMutation).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses two documents for one event', async () => {
     (parseBritishTotals as jest.Mock).mockReturnValueOnce({ eventName: 'British Seniors', rows: [] }).mockReturnValueOnce({ eventName: 'British Seniors', rows: [] });
     const runMutation = store();
