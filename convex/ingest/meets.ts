@@ -9,6 +9,7 @@ import { sameEditionDates } from '../lib/dates';
 import { meetOfResultTitle } from '../lib/meetReads';
 import { isAnotherEvent, matchNearest, meetStatusAt, nextMeetStatus, type DatedEvent, type ListedEvent, type MeetStatus } from '../lib/meetStatus';
 import { normalizeName } from '../lib/names';
+import { meetOfSource } from '../lib/sport80Meets';
 import { isMeetTimeZone } from '../lib/validation';
 import { knownVenuePart } from '../lib/venue';
 import { type WriteHint, recordWrite } from './hints';
@@ -159,17 +160,6 @@ async function namesakesOf(ctx: MutationCtx, event: ListedEvent, federation: str
     if (rows.length === 0) freeName = candidate;
   }
   return { namesakes, taken: plain.length > 0, freeName };
-}
-
-async function meetOfSource(ctx: MutationCtx, sourceId: string, federation: string): Promise<Doc<'meets'> | null> {
-  const rows = await readAll(
-    ctx.db
-      .query('meets')
-      .withIndex('by_source_id', (q) => q.eq('sourceId', sourceId)),
-    MEETS_MAX,
-    'meets',
-  );
-  return oldestMeet(rows.filter((meet) => federationOfRow(meet.federation) === federation));
 }
 
 function newMeetName(name: string, federation: string, { taken, freeName }: NameUse): string {

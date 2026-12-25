@@ -1,16 +1,9 @@
 import { placeholderMemberId } from '../../lib/memberIds';
 import { isRecord, kindOf, rowCount } from '../../lib/json';
+import { ENTRIES_PAGE, entriesPage } from '../../lib/sport80Meets';
 import { SPORT80_SITES } from '../../lib/sport80Sites';
 
 export const SPORT80 = SPORT80_SITES.USAW.origin;
-
-const ENTRIES_PAGE = /\/public\/events\/(\d+)\/entries\/(\d+)/;
-
-function entriesPage(pageUrl: string): { event: string; stage: string } {
-  const match = ENTRIES_PAGE.exec(pageUrl);
-  if (!match) throw new Error(`not a Sport80 entries page: ${pageUrl}`);
-  return { event: match[1] ?? '', stage: match[2] ?? '' };
-}
 
 export function entriesEndpoint(pageUrl: string): string {
   const { event, stage } = entriesPage(pageUrl);
@@ -24,10 +17,6 @@ export function meetPageUrl(eventId: string): string | null {
 export function canonicalEntriesUrl(pageUrl: string): string {
   const { event, stage } = entriesPage(pageUrl);
   return `${SPORT80}/public/events/${event}/entries/${stage}`;
-}
-
-export function entriesEventId(pageUrl: string): string {
-  return entriesPage(pageUrl).event;
 }
 
 const MEET_PAGE_PATHS = [/^\/public\/events\/(\d+)\/?$/, /^\/public\/wizard\/e\/(\d+)\/?$/];

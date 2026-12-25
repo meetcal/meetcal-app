@@ -17,6 +17,7 @@ export const MEET_SESSIONS_MAX = 2_000;
 export const MEETS_MAX = 5_000;
 export const MEETS_OF_ONE_NAME_MAX = 100;
 export const MEET_RESULT_TITLES_MAX = 200;
+export const MEET_USER_ROWS_MAX = 10_000;
 export const RECORDS_MAX = 10_000;
 export const STANDARDS_MAX = 2_000;
 export const QUALIFYING_TOTALS_MAX = 20_000;
