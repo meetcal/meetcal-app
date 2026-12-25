@@ -1,11 +1,11 @@
 import type { AppColors } from "@/constants/Colors";
 import { Palette } from "@/constants/Palette";
+import { MISSING_REFERENCE_VALUE } from "@/lib/reference-values";
 import type { AthleteMeetResult } from "@/types/athlete-results";
 
 const MIDDLING_RATE_COLOR = Palette.systemOrange;
 const GOOD_RATE_MIN = 80;
 const POOR_RATE_BELOW = 70;
-const NO_RATE = "—";
 
 export function formatResultDate(date: string | null | undefined): string {
   if (!date) return "";
@@ -15,7 +15,7 @@ export function formatResultDate(date: string | null | undefined): string {
 }
 
 export function formatRate(rate: number | null): string {
-  return rate === null ? NO_RATE : `${rate.toFixed(1)}%`;
+  return rate === null ? MISSING_REFERENCE_VALUE : `${rate.toFixed(1)}%`;
 }
 
 export function getRateColor(

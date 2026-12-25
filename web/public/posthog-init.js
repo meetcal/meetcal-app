@@ -79,29 +79,47 @@
   }
 
   var KEPT_ELEMENT_FIELDS = ["tag_name", "classes", "attr__class", "nth_child", "nth_of_type"];
+  var KEPT_CHAIN_ATTRIBUTES = ["attr__class", "nth-child", "nth-of-type"];
+  var CHAIN_ATTRIBUTE = /([^\s"=:;]+)="(?:\\"|[^"])*"/g;
+  var CHAIN_OF_TAGS_CLASSES_AND_PLACES =
+    /^(?:[\w-]+(?:\.[\w-]+)*(?::(?:(?:attr__class|nth-child|nth-of-type)="[\w -]*")*)?(?:;|$))+$/;
+
+  function elementsWithoutContent(elements) {
+    return elements.map(function (element) {
+      return Object.fromEntries(Object.entries(element).filter(function (entry) {
+        return KEPT_ELEMENT_FIELDS.includes(entry[0]);
+      }));
+    });
+  }
+
+  function chainWithoutContent(chain) {
+    var kept = chain.replace(CHAIN_ATTRIBUTE, function (attribute, name) {
+      return KEPT_CHAIN_ATTRIBUTES.includes(name) ? attribute : "";
+    });
+    return CHAIN_OF_TAGS_CLASSES_AND_PLACES.test(kept) ? kept : null;
+  }
 
   function withoutElementContent(event) {
-    var properties = event && event.properties;
-    if (!properties || !properties.$elements) return event;
-    var kept = Object.assign({}, properties, {
-      $elements: properties.$elements.map(function (element) {
-        return Object.fromEntries(Object.entries(element).filter(function (entry) {
-          return KEPT_ELEMENT_FIELDS.includes(entry[0]);
-        }));
-      })
-    });
-    delete kept.$elements_chain;
+    if (!event || !event.properties) return event;
+    var kept = Object.assign({}, event.properties);
     delete kept.$el_text;
+    if (kept.$elements) kept.$elements = elementsWithoutContent(kept.$elements);
+    if (kept.$elements_chain) {
+      kept.$elements_chain = chainWithoutContent(kept.$elements_chain);
+      if (kept.$elements_chain === null) delete kept.$elements_chain;
+    }
     return Object.assign({}, event, { properties: kept });
   }
 
   window.posthog.init(apiKey, {
     api_host: apiHost,
+    advanced_disable_flags: true,
     autocapture: true,
     before_send: [withoutElementContent, withoutPageQueries],
     capture_pageview: "history_change",
     capture_performance: { web_vitals: true, network_timing: false },
     capture_dead_clicks: false,
+    disable_session_recording: true,
     disable_surveys: true,
     person_profiles: "identified_only",
   });

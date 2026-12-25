@@ -133,6 +133,55 @@ describe('USAMW result PDFs (port of usamw_results.py)', () => {
     expect(looseRows.unread).toEqual([{ line: '13 ROE Sam 86.1 42 90 95', problem: 'numbers after the name: 4, not 9' }]);
   });
 
+  it('names a placed line it cannot tie to a class, a lot or a full name, instead of guessing or skipping it', () => {
+    const heading = line(10, ['Age', 'Group', 'M40', 'Weight', 'Category', '88']);
+    const numbers = ['86.1', '42', '90', '95', '100', '120', '125', '130', '230'];
+    const john = line(20, ['1', '7', 'SMITH', 'John', 'USA', ...numbers]);
+    const read = (...pages: PdfWord[][]) => {
+      const { rows, unread } = parseUsamwRows(pages, 'Meet', '2026-03-29');
+      return { names: rows.map(({ row }) => row.name), problems: unread.map(({ problem }) => problem) };
+    };
+    const noHeading = 'no age group heading above it on its page';
+
+    expect(read([...heading, ...john], line(20, ['2', '8', 'ROE', 'Sam', 'USA', ...numbers]))).toEqual({ names: ['John Smith'], problems: [noHeading] });
+    expect(read([...heading, ...john, ...line(30, ['Age', 'Group', 'M40', 'Weight', 'Category', '>110']), ...line(40, ['1', '8', 'ROE', 'Sam', 'USA', ...numbers])])).toEqual({
+      names: ['John Smith'],
+      problems: [noHeading],
+    });
+    expect(read([...heading, ...john, ...line(30, ['2', 'VAN', 'ROE', 'Sam', 'USA', ...numbers])])).toEqual({ names: ['John Smith'], problems: ['no lot number after the place'] });
+    expect(read([...heading, ...john, ...line(30, ['2.', '10234', 'ROE', 'Sam', 'USA', ...numbers])])).toEqual({ names: ['John Smith', 'Sam Roe'], problems: [] });
+    expect(read([...heading, ...john, ...line(30, ['Rank', 'Lot', 'Name', 'Weight', 'Category']), ...line(40, ['2', '8', 'ROE', 'Sam', 'USA', ...numbers])])).toEqual({
+      names: ['John Smith', 'Sam Roe'],
+      problems: [],
+    });
+    expect(read([...Q_MASTERS_WITH_ONE_LIFTER], line(20, ['2', '8', 'ROE', 'Sam', 'Unattached', '66.20', '70', '38', '40', '41', '48', '50', '52', '93', '266.6'], Q_MASTERS_COLUMNS))).toEqual({
+      names: ['Lynn Paskiewicz'],
+      problems: [noHeading],
+    });
+  });
+
+  it('names a loose line without a full name or a heading, and stops a row at the next lot whatever its length', () => {
+    const numbers = ['87.5', '41', '100', '105', '110', '130', '135', '140', '250'];
+    const read = (page: PdfWord[]) => {
+      const { rows, unread } = parseUsamwRows([page], 'Meet', '2026-03-29');
+      return { names: rows.map(({ row }) => row.name), unread };
+    };
+    const heading = line(10, ['Age Group M40 Weight Category 88']);
+    expect(read([...heading, ...line(20, ['12', 'SMITH John', ...numbers]), ...line(30, ['13', 'ROE', ...numbers])])).toEqual({
+      names: ['John Smith'],
+      unread: [{ line: `13 ROE ${numbers.join(' ')}`, problem: 'no first and last name' }],
+    });
+    expect(read([...line(5, ['7', 'ROE Sam', ...numbers]), ...heading, ...line(20, ['12', 'SMITH John', ...numbers])])).toEqual({
+      names: ['John Smith'],
+      unread: [{ line: `7 ROE Sam ${numbers.join(' ')}`, problem: 'no age group heading above it on its page' }],
+    });
+    expect(read([...heading, ...line(20, ['7', 'SMITH John', ...numbers]), ...line(30, ['8', 'ROE Sam', ...numbers]), ...line(40, ['10234', 'POE Eli', ...numbers])]).names).toEqual([
+      'John Smith',
+      'Sam Roe',
+      'Eli Poe',
+    ]);
+  });
+
   it('names the lines of a PDF in which it could read none', () => {
     const page = [...line(10, ['Age', 'Group', 'M40', 'Weight', 'Category', '88']), ...line(20, ['1', '7', 'SMITH', 'John', 'USA', '87.5'])];
     expect(parseUsamwRows([page], 'Meet', '2026-03-29')).toEqual({ rows: [], unread: [{ line: '1 7 SMITH John USA 87.5', problem: 'columns after the name: 1, not 9' }] });

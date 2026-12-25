@@ -96,26 +96,36 @@ test("the CLI card's Cargo command installs a release from this repository", asy
   );
 });
 
-async function answerCopies(page: Page, isAllowed: boolean) {
+async function answerCopies(page: Page, copiesAllowed: number) {
   await page.addInitScript((allowed) => {
-    const writeText = () => (allowed ? Promise.resolve() : Promise.reject(new DOMException("denied", "NotAllowedError")));
+    let asked = 0;
+    const writeText = () => (asked++ < allowed ? Promise.resolve() : Promise.reject(new DOMException("denied", "NotAllowedError")));
     Object.defineProperty(Clipboard.prototype, "writeText", { value: writeText });
-  }, isAllowed);
+  }, copiesAllowed);
 }
 
 test("a copy button says copied only when the command reached the clipboard", async ({ page }) => {
-  await answerCopies(page, true);
+  await answerCopies(page, 1);
   await openApp(page, "/");
   await page.getByRole("button", { name: "Copy Homebrew install command" }).click();
   await expect(page.getByRole("button", { name: "Homebrew install command copied" })).toBeVisible();
 });
 
 test("a refused copy selects the command instead of saying copied", async ({ page }) => {
-  await answerCopies(page, false);
+  await answerCopies(page, 0);
   await openApp(page, "/");
   await page.getByRole("button", { name: "Copy Homebrew install command" }).click();
   await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe("brew tap meetcal/tap && brew install meetcal");
   await expect(page.getByRole("button", { name: "Homebrew install command copied" })).toHaveCount(0);
+});
+
+test("a copy refused right after a successful one takes the copied state back", async ({ page }) => {
+  await page.clock.install();
+  await answerCopies(page, 1);
+  await openApp(page, "/");
+  await page.getByRole("button", { name: "Copy Homebrew install command" }).click();
+  await page.getByRole("button", { name: "Homebrew install command copied" }).click();
+  await expect(page.getByRole("button", { name: "Copy Homebrew install command" })).toBeVisible();
 });
 
 test("legal pages expose the declared privacy services and cross-link", async ({ page }) => {

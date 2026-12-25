@@ -72,6 +72,7 @@ class SavedWidgetProvider : AppWidgetProvider() {
     private const val ACTION_REFRESH = "__PACKAGE_NAME__.widget.SAVED_WIDGET_REFRESH"
     private const val REFRESH_REQUEST_CODE = 7301
     private const val REFRESH_DELAY_AFTER_START_MS = 1_000L
+    private val WHITESPACE = Regex("\\s+")
 
     fun updateAllWidgets(context: Context) {
       val appWidgetManager = AppWidgetManager.getInstance(context)
@@ -231,13 +232,28 @@ class SavedWidgetProvider : AppWidgetProvider() {
     }
 
     private fun colorOfRowStoredWithoutOne(context: Context, platform: String): Int? =
-      when (platform.trim().lowercase(Locale.ROOT)) {
+      when (platform.trim().split(WHITESPACE).first().lowercase(Locale.ROOT)) {
         "red" -> R.color.platform_red
         "white" -> R.color.platform_white
         "blue" -> R.color.platform_blue
         "stars" -> R.color.platform_stars
         "stripes" -> R.color.platform_stripes
         "rogue" -> R.color.platform_rogue
+        "green" -> R.color.platform_green
+        "yellow" -> R.color.platform_yellow
+        "gold" -> R.color.platform_gold
+        "silver" -> R.color.platform_silver
+        "bronze" -> R.color.platform_bronze
+        "orange" -> R.color.platform_orange
+        "purple" -> R.color.platform_purple
+        "pink" -> R.color.platform_pink
+        "black" -> R.color.platform_black
+        "gray" -> R.color.platform_gray
+        "grey" -> R.color.platform_gray
+        "brown" -> R.color.platform_brown
+        "teal" -> R.color.platform_teal
+        "navy" -> R.color.platform_navy
+        "maroon" -> R.color.platform_maroon
         else -> null
       }?.let(context::getColor)
 

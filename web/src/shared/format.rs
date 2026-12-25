@@ -4,6 +4,10 @@ pub(crate) use meetcal_wire::format::{NO_VALUE, recorded_or_dash, us_time};
 pub(crate) const MONTHS: MonthStyle = MonthStyle::Long;
 pub(crate) const GENDERS: [&str; 2] = ["Men", "Women"];
 
+pub(crate) fn percent_or_dash(value: Option<usize>) -> String {
+    value.map_or_else(|| NO_VALUE.to_owned(), |value| format!("{value}%"))
+}
+
 pub(crate) fn us_date(value: &str) -> String {
     meetcal_wire::format::us_date(value, MONTHS)
 }

@@ -14,7 +14,7 @@ export interface ClubMeetStats {
   totalPRs: number;
   perfect6for6: number;
   totalWeightLifted: number;
-  snatchMakeRate: number;
-  cjMakeRate: number;
-  combinedMakeRate: number;
+  snatchMakeRate: number | null;
+  cjMakeRate: number | null;
+  combinedMakeRate: number | null;
 }

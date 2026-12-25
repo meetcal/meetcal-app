@@ -145,9 +145,12 @@ describe("saved-session row contract", () => {
     const resourceOf = pairs(KOTLIN_SAVED, /"(\w+)" -> R\.color\.(platform_\w+)/g);
     const hexOf = pairs(read("widget/res/values/platform_colors.xml"), /<color name="(platform_\w+)">(#[0-9A-F]{6})<\/color>/g);
     const drawn = pairsThrough(resourceOf, hexOf);
-    expect(Object.keys(drawn)).toEqual(["red", "white", "blue", "stars", "stripes", "rogue"]);
+    const named = Object.keys(PlatformPalette).filter((name) => name !== "neutral");
+    expect(Object.keys(drawn).sort()).toEqual([...named, "grey"].sort());
     for (const [platform, hex] of Object.entries(drawn)) expect(hex).toBe(platformColor(platform));
-    expect(Object.keys(hexOf)).toHaveLength(Object.keys(drawn).length);
+    expect(Object.keys(hexOf)).toHaveLength(named.length);
+    expect(KOTLIN_SAVED).toContain("when (platform.trim().split(WHITESPACE).first().lowercase(Locale.ROOT)) {");
+    expect(platformColor("Red 2")).toBe(platformColor("red"));
   });
 
   it("the Android chip of a row without a color, on a platform it does not know, is the app's neutral one", () => {

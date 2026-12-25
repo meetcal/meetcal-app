@@ -465,7 +465,9 @@ Analytics: once the app has mounted, the bootstrap loads `public/posthog-env.js`
 wrote: autocapture, pageviews and web vitals, without surveys or dead-click capture. A page's address can hold a
 lifter's name (`?athlete=`) or a login code (`/link?code=`), so `before_send` drops the query and
 the fragment of every MeetCal address in an event, and a captured click names its element by
-tag, class and place only. `tests/config/analytics.test.mjs` holds both.
+tag, class and place only, in both forms PostHog sends it (a list, or the one string its server asks
+for). `before_send` does not see PostHog's feature-flag request, which also carries the first address,
+so that request is off, as is session recording. `tests/config/analytics.test.mjs` holds all of it.
 
 Caching (`vercel.json`): every content-hashed file (both apps' glue and Wasm, which
 `/meetcal-web-(.*)` covers, the stylesheet, the bootstraps and everything under `/snippets/`) is `immutable` for a year, and a config test checks

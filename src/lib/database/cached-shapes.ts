@@ -132,8 +132,7 @@ export const readClubMeetStats = (value: unknown) => {
   const combinedMakeRate = finiteNumber(value.combinedMakeRate);
   if (
     totalAthletes === null || goldMedals === null || silverMedals === null || bronzeMedals === null ||
-    totalPRs === null || perfect6for6 === null || totalWeightLifted === null ||
-    snatchMakeRate === null || cjMakeRate === null || combinedMakeRate === null
+    totalPRs === null || perfect6for6 === null || totalWeightLifted === null
   ) {
     return undefined;
   }

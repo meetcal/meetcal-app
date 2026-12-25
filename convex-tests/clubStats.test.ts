@@ -49,6 +49,10 @@ describe('club meet stats placings', () => {
 
     const north = clubStats(rows, 'North', 2);
     expect([north.gold_medals, north.silver_medals, north.bronze_medals]).toEqual([2, 0, 0]);
+    const attempts = rows.filter((row) => row.club === 'North').map((row) => row.attempts);
+    const taken = (lifts: number[][]) => lifts.flat().filter((attempt) => attempt !== 0).length;
+    expect([north.snatch_attempts, north.cj_attempts]).toEqual([taken(attempts.map((six) => six.slice(0, 3))), taken(attempts.map((six) => six.slice(3)))]);
+    expect(clubStats(rows, 'Nobody Lifted', 1)).toMatchObject({ snatch_attempts: 0, cj_attempts: 0 });
     expect(north.athlete_results.map((r) => [r.name, r.snatch_medal, r.cj_medal, r.total_medal, r.medal])).toEqual([
       ['Ann', 'gold', null, null, null],
       ['Bea', null, 'gold', null, null],

@@ -118,6 +118,7 @@ fn CopyCommand(label: &'static str, command: &'static str) -> impl IntoView {
     let shown_command = NodeRef::<html::Code>::new();
     let copy = Send::new(
         move |()| async move {
+            set_copied.set(false);
             if copy_text(command).await.is_err() {
                 if let Some(shown) = shown_command.get_untracked() {
                     select_text(&shown);

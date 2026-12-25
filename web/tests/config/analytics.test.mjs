@@ -76,6 +76,31 @@ test("a captured click names its element by tag, class and place, never by what 
   assert.deepEqual(event.properties, {
     $event_type: "click",
     $elements: [{ tag_name: "a", classes: ["result-row"], attr__class: "result-row", nth_child: 1, nth_of_type: 1 }],
+    $elements_chain: "a.result-row:",
     $external_click_url: "https://apps.apple.com/app/id1",
   });
+});
+
+const clicked = (chain) => sent({ event: "$autocapture", properties: { $el_text: "Jane Doe", $elements_chain: chain } }).properties;
+
+test("a click sent as one string, as PostHog's server asks, holds the same tags, classes and places and nothing else", () => {
+  assert.deepEqual(
+    clicked(
+      'a.result-row:attr__aria-label="Results of \\"Jane; Doe\\""attr__class="result-row"attr__href="/results?athlete=Jane+Doe"href="/results?athlete=Jane+Doe"nth-child="2"nth-of-type="1"text="Jane Doe";main:attr_id="Jane"nth-child="1"nth-of-type="1"',
+    ),
+    { $elements_chain: 'a.result-row:attr__class="result-row"nth-child="2"nth-of-type="1";main:nth-child="1"nth-of-type="1"' },
+  );
+});
+
+test("a clicked element that cannot be cleaned is not described at all", () => {
+  for (const chain of ['a:nth-child="1"text="Jane Doe\\"zone="x"', 'a:attr__xlink:href="/results?athlete=Jane"nth-child="1"', "Jane Doe"]) {
+    assert.deepEqual(clicked(chain), {});
+  }
+});
+
+test("nothing that before_send does not see is sent: no feature-flag request, recording or survey", () => {
+  const config = analyticsConfig();
+  assert.equal(config.advanced_disable_flags, true);
+  assert.equal(config.disable_session_recording, true);
+  assert.equal(config.disable_surveys, true);
 });
