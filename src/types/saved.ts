@@ -2,10 +2,6 @@ import { MeetName } from "@/data/types/meet";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import type { MeetZone } from "@/utils/timezone";
 
-export interface LegacySavedSession extends SavedSession {
-    athleteName?: string;
-  }
-  
 export type SessionScheduleLookup = {
     displayDate: string;
     fullDate: string;
@@ -15,9 +11,9 @@ export type SessionScheduleLookup = {
 };
 
 export interface SessionCardProps {
-  item: LegacySavedSession;
+  item: SavedSession;
   selectedMeet: MeetName | null;
-  onPress: (session: LegacySavedSession) => void;
+  onPress: (session: SavedSession) => void;
   sessionLookupByMeet: Map<MeetName, Map<string, SessionScheduleLookup>>;
   allowedMeetNames: ReadonlySet<string>;
   meetZone: MeetZone | null;

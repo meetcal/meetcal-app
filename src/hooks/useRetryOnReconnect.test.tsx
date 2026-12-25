@@ -1,20 +1,9 @@
 import React from "react";
 import { act, create } from "react-test-renderer";
 
-import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/data/mutable-resource";
+import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/networkUtils";
 import { useRetryOnReconnect } from "@/hooks/useRetryOnReconnect";
-
-let mockListener: ((isConnected: boolean) => void) | null = null;
-const mockUnsubscribe = jest.fn();
-jest.mock("@/lib/networkUtils", () => ({
-  subscribeToNetworkChanges: (listener: (isConnected: boolean) => void) => {
-    mockListener = listener;
-    return () => {
-      mockListener = null;
-      mockUnsubscribe();
-    };
-  },
-}));
+import { networkListenerCount, setConnected } from "@/test-support/network";
 
 function Harness({ active, retry }: { active: boolean; retry: () => void }) {
   useRetryOnReconnect(active, retry);
@@ -23,7 +12,7 @@ function Harness({ active, retry }: { active: boolean; retry: () => void }) {
 
 const notify = (isConnected: boolean) => {
   act(() => {
-    mockListener?.(isConnected);
+    setConnected(isConnected);
   });
 };
 const passJitter = () => {
@@ -35,8 +24,6 @@ const passJitter = () => {
 describe("useRetryOnReconnect", () => {
   beforeEach(() => {
     jest.useFakeTimers();
-    mockListener = null;
-    mockUnsubscribe.mockClear();
   });
 
   afterEach(() => {
@@ -44,6 +31,7 @@ describe("useRetryOnReconnect", () => {
   });
 
   it("retries once on an offline -> online edge, after the jitter", () => {
+    const listenersBefore = networkListenerCount();
     const retry = jest.fn();
     let tree!: ReturnType<typeof create>;
     act(() => {
@@ -59,7 +47,7 @@ describe("useRetryOnReconnect", () => {
     expect(retry).toHaveBeenCalledTimes(1);
 
     act(() => tree.unmount());
-    expect(mockUnsubscribe).toHaveBeenCalledTimes(1);
+    expect(networkListenerCount()).toBe(listenersBefore);
   });
 
   it("does nothing for an online report that was never preceded by offline", () => {
@@ -76,12 +64,13 @@ describe("useRetryOnReconnect", () => {
   });
 
   it("does not listen while inactive, and drops a pending retry when it stops", () => {
+    const listenersBefore = networkListenerCount();
     const retry = jest.fn();
     let tree!: ReturnType<typeof create>;
     act(() => {
       tree = create(<Harness active={false} retry={retry} />);
     });
-    expect(mockListener).toBeNull();
+    expect(networkListenerCount()).toBe(listenersBefore);
 
     act(() => tree.update(<Harness active retry={retry} />));
     notify(false);

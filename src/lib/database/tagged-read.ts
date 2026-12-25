@@ -14,12 +14,32 @@ export async function untagged<T>(fresh: Promise<TaggedFresh<T>>, label: string)
   return answer.data;
 }
 
+class OfflineError extends Error {
+  constructor() {
+    super('Offline');
+    this.name = 'OfflineError';
+  }
+}
+
+export function isOfflineError(error: unknown): boolean {
+  return error instanceof OfflineError;
+}
+
 export async function requireNetwork(): Promise<void> {
-  if (!(await isNetworkAvailable())) throw new Error('Offline');
+  if (!(await isNetworkAvailable())) throw new OfflineError();
 }
 
 export function resourceEntry<T>(stored: OfflineCacheEntry<T> | null): ResourceCacheEntry<T> | null {
   if (!stored) return null;
   const entry = { data: stored.data, lastUpdatedAt: stored.lastSynced };
   return stored.tag ? { ...entry, tag: stored.tag } : entry;
+}
+
+export async function readNewestOffline<T>(
+  downloadedRead: Promise<ResourceCacheEntry<T> | null>,
+  browsedRead: Promise<ResourceCacheEntry<T> | null>,
+): Promise<ResourceCacheEntry<T> | null> {
+  const [downloaded, browsed] = await Promise.all([downloadedRead, browsedRead]);
+  if (!downloaded || !browsed) return downloaded ?? browsed;
+  return (browsed.lastUpdatedAt ?? 0) > (downloaded.lastUpdatedAt ?? 0) ? browsed : downloaded;
 }

@@ -1,35 +1,18 @@
 import { useEffect, useState } from "react";
 
-import {
-  isNetworkAvailable,
-  subscribeToNetworkChanges,
-} from "@/lib/networkUtils";
+import { watchNetworkStatus } from "@/lib/networkUtils";
 
-export function useIsOffline(): [boolean, (isOffline: boolean) => void] {
-  const [isOffline, setIsOffline] = useState(false);
+export type OfflineStatus = { isOffline: boolean; hasChecked: boolean };
 
-  useEffect(() => {
-    let mounted = true;
-    let receivedNetworkEvent = false;
+const NOT_CHECKED_YET: OfflineStatus = { isOffline: false, hasChecked: false };
 
-    isNetworkAvailable()
-      .then((hasNetwork) => {
-        if (mounted && !receivedNetworkEvent) setIsOffline(!hasNetwork);
-      })
-      .catch(() => {
-        if (mounted && !receivedNetworkEvent) setIsOffline(false);
-      });
+export function useIsOffline(): OfflineStatus {
+  const [status, setStatus] = useState(NOT_CHECKED_YET);
 
-    const unsubscribe = subscribeToNetworkChanges((isConnected) => {
-      receivedNetworkEvent = true;
-      if (mounted) setIsOffline(!isConnected);
-    });
+  useEffect(
+    () => watchNetworkStatus((isConnected) => setStatus({ isOffline: !isConnected, hasChecked: true })),
+    [],
+  );
 
-    return () => {
-      mounted = false;
-      unsubscribe();
-    };
-  }, []);
-
-  return [isOffline, setIsOffline];
+  return status;
 }

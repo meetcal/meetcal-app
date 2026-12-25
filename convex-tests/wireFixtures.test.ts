@@ -1,4 +1,4 @@
-import { readdirSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getFunctionName } from 'convex/server';
 import * as accessPass from '../convex/accessPass';
@@ -17,20 +17,31 @@ import * as meetSubmissions from '../convex/meetSubmissions';
 import * as meets from '../convex/meets';
 import * as reference from '../convex/reference';
 import * as results from '../convex/results';
+import * as system from '../convex/system';
+import * as users from '../convex/users';
 import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { asksForHiddenFederations, readWireFixture, WIRE_FIXTURE_DIR, wireFixtureFile, type WireEncoding } from './wireFixture';
 
 const NOW = Date.UTC(2026, 9, 1, 12);
 const PASS = 'fixture-pass';
 const USER = 'user_fixture';
+const MADE_UP_TOKEN = 'made-up.siri.token';
+const MADE_UP_TOKEN_ID = '00000000-0000-4000-8000-000000000001';
 const CLERK_IDENTITY = { subject: USER, issuer: 'https://clerk.example.com' };
 
-const MODULES: Record<string, Record<string, unknown>> = { accessPass, apiTokens, deviceLogin, entitlements, groupResults, meetSubmissions, meets, reference, results };
+jest.mock('../convex/lib/jwt', () => ({
+  ...jest.requireActual<object>('../convex/lib/jwt'),
+  parseSigningJwk: () => ({}),
+  signJwt: async () => MADE_UP_TOKEN,
+}));
+
+const MODULES: Record<string, Record<string, unknown>> = { accessPass, apiTokens, deviceLogin, entitlements, groupResults, meetSubmissions, meets, reference, results, system, users };
 
 type Kind = 'query' | 'mutation' | 'action';
 
-const SHARED_FUNCTIONS: Record<string, Kind> = {
+const RECORDED_FUNCTIONS: Record<string, Kind> = {
   'accessPass:pass': 'query',
+  'apiTokens:issue': 'action',
   'apiTokens:revoke': 'mutation',
   'deviceLogin:poll': 'action',
   'deviceLogin:start': 'action',
@@ -45,6 +56,7 @@ const SHARED_FUNCTIONS: Record<string, Kind> = {
   'meets:list': 'query',
   'meets:namesMatching': 'query',
   'meets:namesPage': 'query',
+  'meets:packageForMeet': 'query',
   'meets:schedule': 'query',
   'meets:upcomingEntry': 'query',
   'reference:adaptiveRecords': 'query',
@@ -78,6 +90,14 @@ const SHARED_FUNCTIONS: Record<string, Kind> = {
   'results:search': 'query',
   'results:wrapped': 'query',
   'results:wsoElite': 'action',
+  'system:ping': 'query',
+  'system:serverTime': 'mutation',
+  'users:deleteSavedSession': 'mutation',
+  'users:deleteSavedSessions': 'mutation',
+  'users:preferences': 'query',
+  'users:putSavedSession': 'mutation',
+  'users:savedSessions': 'query',
+  'users:setAutoUnsave': 'mutation',
 };
 
 const UPCOMING = '2026 Wire Fixture Open';
@@ -87,6 +107,7 @@ const YEARLY = 'Wire Fixture Yearly Open';
 const CLUB = 'Wire Fixture Barbell';
 const ONGOING_CLUB = 'Wire Fixture Games Club';
 const WSO = 'Carolina';
+const SAVED_SESSION_ID = 'fixture-session-1-red';
 
 function meet(name: string, status: 'upcoming' | 'ongoing' | 'completed', startDate: string, endDate: string, extra: Record<string, unknown> = {}) {
   return {
@@ -321,6 +342,23 @@ function seed() {
       },
       { wso: WSO, ageCategory: 'Youth 16-17', gender: 'Men', weightClass: '73kg', snatchRecord: 100 },
     ],
+    saved_sessions: [
+      {
+        userId: USER,
+        sessionId: SAVED_SESSION_ID,
+        meet: UPCOMING,
+        sessionNumber: 1,
+        platform: 'Red',
+        weightClass: '63',
+        startTime: '09:00:00',
+        date: '2026-11-14',
+        notes: 'Bring chalk',
+        athleteNames: [LIFTER],
+        updatedAt: NOW - 60_000,
+      },
+      { userId: USER, sessionId: `${SAVED_SESSION_ID}-bare`, meet: UPCOMING, sessionNumber: 2, platform: 'Blue', athleteNames: [], updatedAt: NOW - 30_000 },
+    ],
+    user_preferences: [{ userId: USER, autoUnsaveStartedSessions: true, updatedAt: NOW - 60_000 }],
   };
 }
 
@@ -389,7 +427,7 @@ async function answer(fn: string, args: Record<string, unknown>): Promise<unknow
   const auth = { getUserIdentity: async () => CLERK_IDENTITY };
   const ctx = { ...store.ctx, auth };
   const run = (ref: unknown, runArgs: unknown) => handlerOf(registered(getFunctionName(ref as never)))(ctx, runArgs);
-  const kind = SHARED_FUNCTIONS[fn];
+  const kind = RECORDED_FUNCTIONS[fn];
   const called = PREMIUM.has(fn) ? { ...args, pass: PASS } : args;
   if (kind === 'action') return await handlerOf(registered(fn))({ auth, runQuery: run, runMutation: run }, called);
   return await handlerOf(registered(fn))(ctx, called);
@@ -426,20 +464,43 @@ afterAll(() => {
 const updating = process.env.MEETCAL_UPDATE_FIXTURES === '1';
 const files = readdirSync(WIRE_FIXTURE_DIR).filter((file) => file.endsWith('.json')).sort();
 
+const siteUrl = process.env.CONVEX_SITE_URL;
+
 beforeEach(() => {
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
+  jest.spyOn(crypto, 'randomUUID').mockReturnValue(MADE_UP_TOKEN_ID);
+  process.env.CONVEX_SITE_URL = 'https://fixture.convex.site';
 });
 
 afterEach(() => {
   jest.restoreAllMocks();
+  if (siteUrl === undefined) delete process.env.CONVEX_SITE_URL;
+  else process.env.CONVEX_SITE_URL = siteUrl;
 });
 
+const APP_API = join(__dirname, '..', 'src', 'lib', 'api');
+const PREMIUM_NAME_LIST = 'premium-queries.ts';
+
+function functionsTheAppCalls(): string[] {
+  const modules = readdirSync(APP_API).filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts') && file !== PREMIUM_NAME_LIST);
+  const called = modules.flatMap((file) =>
+    [...readFileSync(join(APP_API, file), 'utf8').matchAll(/'([A-Za-z]\w*:[A-Za-z]\w*)'/g)].map(([, name]) => name ?? ''),
+  );
+  return [...new Set(called)].sort();
+}
+
 describe('wire fixtures', () => {
-  it('cover every function a client reads, one file each', () => {
-    expect(files).toEqual(Object.keys(SHARED_FUNCTIONS).map(wireFixtureFile).sort());
+  it('are one file for each recorded function', () => {
+    expect(files).toEqual(Object.keys(RECORDED_FUNCTIONS).map(wireFixtureFile).sort());
   });
 
-  it.each(Object.keys(SHARED_FUNCTIONS))('%s answers what its fixture holds', async (fn) => {
+  it('cover every function the app calls', () => {
+    const called = functionsTheAppCalls();
+    expect(called).toContain('meets:packageForMeet');
+    expect(called.filter((fn) => !files.includes(wireFixtureFile(fn)))).toEqual([]);
+  });
+
+  it.each(Object.keys(RECORDED_FUNCTIONS))('%s answers what its fixture holds', async (fn) => {
     const fixture = readWireFixture(fn);
     const answers = [];
     const encodings = new Set<WireEncoding>();

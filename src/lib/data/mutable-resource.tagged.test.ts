@@ -9,30 +9,25 @@ function taggedResource(options: {
 }) {
   const fetch = jest.fn(async (_knownTag: string | null) => options.answer);
   const persist = jest.fn(async (data: Rows, tag: string | null) => ({ data, lastUpdatedAt: 99, tag }));
-  const fetchFresh = jest.fn(async () => ({ rows: [] }));
-  const persistFresh = jest.fn();
   const isEqual = jest.fn(options.isEqual ?? (() => false));
   const resource = createMutableResource<Rows, []>({
     getKey: () => `tagged-${Math.random()}`,
     loadCached: async () => options.cached,
-    fetchFresh,
-    persistFresh,
+    source: { kind: "tagged", fetch, persist },
     isEqual,
-    tagged: { fetch, persist },
   });
-  return { resource, fetch, persist, fetchFresh, persistFresh, isEqual };
+  return { resource, fetch, persist, isEqual };
 }
 
 describe("tagged revalidation", () => {
   it("sends the tag stored with the cached body and keeps that body when the server says unchanged", async () => {
     const cached = { data: { rows: [1] }, lastUpdatedAt: 10, tag: '"v1"' };
-    const { resource, fetch, persist, isEqual, fetchFresh } = taggedResource({
+    const { resource, fetch, persist, isEqual } = taggedResource({
       cached,
       answer: { status: "unchanged" },
     });
     const result = await resource.revalidate();
     expect(fetch).toHaveBeenCalledWith('"v1"');
-    expect(fetchFresh).not.toHaveBeenCalled();
     expect(result).toEqual({ data: { rows: [1] }, changed: false, lastUpdatedAt: 10, source: "network", tag: '"v1"' });
     expect(result.data).toBe(cached.data);
     expect(persist).not.toHaveBeenCalled();
@@ -92,9 +87,7 @@ describe("tagged revalidation", () => {
     const resource = createMutableResource<Rows, []>({
       getKey: () => "tagged-subscribed",
       loadCached: async () => cached,
-      fetchFresh: async () => ({ rows: [] }),
-      persistFresh: async () => null,
-      tagged: { fetch: async () => ({ status: "unchanged" }), persist: async () => null },
+      source: { kind: "tagged", fetch: async () => ({ status: "unchanged" }), persist: async () => null },
     });
     const listener = jest.fn();
     resource.subscribe("tagged-subscribed", listener);

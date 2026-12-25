@@ -5,7 +5,7 @@ import type { WsoRecord } from './lib/recordClass';
 import { itemAt } from '../lib/json';
 import { v } from 'convex/values';
 import { internalAction } from '../_generated/server';
-import { absoluteUrl, fetchText, throttledOrTransient, withRetries, type RetryPolicy } from './lib/http';
+import { absoluteUrl, fetchJson, fetchPdf, fetchText, postJson, SLOW_SITE_TIMEOUT_MS, THROTTLED_RETRY } from './lib/http';
 import { mapLimited } from '../lib/concurrency';
 import { unescapeHtml } from './lib/html';
 import { pdfLines, pdfRunLines } from './lib/pdf';
@@ -40,19 +40,13 @@ import {
   parseNewEngland,
 } from './parse/wso/newEngland';
 import { MISSOURI_VALLEY_URL, missouriValleyLines, parseMissouriValley } from './parse/wso/missouriValley';
-import { fetchJsonRetrying, fetchPdfRetrying, fetchTextRetrying, postJsonRetrying } from './lib/transientFetch';
 import { parseUsawTemplate } from './parse/wso/usawTemplate';
 import { FLAT_COLUMNS, parseFlatSheet, type FlatColumns } from './parse/wso/flat';
 import { runBudget } from './lib/budget';
 
-export const SHEET_RETRY: RetryPolicy = { attempts: 4, delayMs: (attempt) => 2 ** attempt * 1000, retryIf: throttledOrTransient };
 export const SHEET_CONCURRENCY = 4;
-const SHEET_TIMEOUT_MS = 60_000;
 
-const PDF_TIMEOUT_MS = 60_000;
-const MISSOURI_VALLEY_TIMEOUT_MS = 45_000;
-
-export const fetchSheetText = (url: string) => withRetries(() => fetchText(url, SHEET_TIMEOUT_MS), SHEET_RETRY);
+export const fetchSheetText = (url: string) => fetchText(url, { timeoutMs: SLOW_SITE_TIMEOUT_MS, retry: THROTTLED_RETRY });
 
 async function fetchTabList(sheetId: string): Promise<SheetTab[]> {
   return sheetTabList(await fetchSheetText(sheetHtmlViewUrl(sheetId)));
@@ -132,7 +126,7 @@ function usawTemplate(csv: string, wso: string): WsoRecord[] {
 async function newEnglandRows(token: string): Promise<unknown[]> {
   const rows: unknown[] = [];
   for (let page = 0; page < NEW_ENGLAND_MAX_PAGES; page++) {
-    const json = await postJsonRetrying(NEW_ENGLAND_ITEMS_QUERY_URL, newEnglandItemsQuery(rows.length), { headers: { authorization: `Bearer ${token}` } });
+    const json = await postJson(NEW_ENGLAND_ITEMS_QUERY_URL, newEnglandItemsQuery(rows.length), { headers: { authorization: `Bearer ${token}` } });
     const items = newEnglandItemsPage(json);
     rows.push(...items);
     if (items.length < NEW_ENGLAND_PAGE_SIZE) return rows;
@@ -206,8 +200,8 @@ export const WSO_SOURCES: WsoSource[] = [
     wso: 'Illinois',
     scrape: async () => {
       const page = 'https://www.illinoisweightlifting.com/';
-      const pdfUrl = absoluteUrl(illinoisPdfHref(unescapeHtml(await fetchTextRetrying(page))), page);
-      const lines = (await pdfLines(await fetchPdfRetrying(pdfUrl))).flat();
+      const pdfUrl = absoluteUrl(illinoisPdfHref(unescapeHtml(await fetchText(page))), page);
+      const lines = (await pdfLines(await fetchPdf(pdfUrl))).flat();
       const { records, warnings } = parseIllinois(lines, 'Illinois');
       for (const warning of warnings) console.log(`wso records (Illinois): ${warning}`);
       return records;
@@ -216,31 +210,31 @@ export const WSO_SOURCES: WsoSource[] = [
   {
     wso: 'Mountain South',
     scrape: async () => {
-      const urls = mountainSouthPdfUrls(await fetchTextRetrying('https://mountainsouth.org/records/'));
+      const urls = mountainSouthPdfUrls(await fetchText('https://mountainsouth.org/records/'));
       if (!urls.length) throw new Error('No records PDFs found on the Mountain South records page');
-      const pdfs = await Promise.all(urls.map(async (url) => pdfRunLines(await fetchPdfRetrying(url, PDF_TIMEOUT_MS))));
+      const pdfs = await Promise.all(urls.map(async (url) => pdfRunLines(await fetchPdf(url, { timeoutMs: SLOW_SITE_TIMEOUT_MS }))));
       return everyPart('Mountain South', pdfs.map((pages) => parseMountainSouth(pages, 'Mountain South')), (i) => urls[i] ?? '');
     },
   },
   {
     wso: 'New York',
     scrape: async () => {
-      const urls = newYorkPdfUrls(await fetchTextRetrying('https://www.nywso.com/state-records'));
+      const urls = newYorkPdfUrls(await fetchText('https://www.nywso.com/state-records'));
       if (!urls.length) throw new Error('No records PDFs found on the New York records page');
-      const pdfs = await Promise.all(urls.map(async (url) => pdfLines(await fetchPdfRetrying(url, PDF_TIMEOUT_MS))));
+      const pdfs = await Promise.all(urls.map(async (url) => pdfLines(await fetchPdf(url, { timeoutMs: SLOW_SITE_TIMEOUT_MS }))));
       return everyPart('New York', pdfs.map((pages) => parseNewYork(pages, 'New York')), (i) => urls[i] ?? '');
     },
   },
   {
     wso: 'New England',
     scrape: async () => {
-      const token = newEnglandAccessToken(await fetchJsonRetrying(NEW_ENGLAND_ACCESS_TOKENS_URL));
+      const token = newEnglandAccessToken(await fetchJson(NEW_ENGLAND_ACCESS_TOKENS_URL));
       return parseNewEngland(await newEnglandRows(token), 'New England');
     },
   },
   {
     wso: 'Missouri Valley',
-    scrape: async () => parseMissouriValley(missouriValleyLines(await fetchTextRetrying(MISSOURI_VALLEY_URL, MISSOURI_VALLEY_TIMEOUT_MS))),
+    scrape: async () => parseMissouriValley(missouriValleyLines(await fetchText(MISSOURI_VALLEY_URL, { timeoutMs: SLOW_SITE_TIMEOUT_MS }))),
   },
   californiaSouth('https://docs.google.com/spreadsheets/d/1PHYJ-lhkXYMrQIIo6YaipePFxruSfbRw1TEUtIoknR0/edit?usp=sharing'),
   {

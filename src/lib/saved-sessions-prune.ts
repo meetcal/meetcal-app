@@ -1,4 +1,4 @@
-import { convertToUTC, getMeetConfig } from '@/data/meets/config';
+import { meetTimeZoneOrNull } from '@/data/meets/config';
 import { MeetName } from '@/data/types/meet';
 import { fetchUserPreferences } from '@/lib/api/user-preferences-api';
 import { refreshServerClock, MAX_PLAUSIBLE_CLOCK_SKEW_MS } from '@/lib/api/server-clock';
@@ -9,7 +9,7 @@ import type { SavedSession } from '@/lib/saved-sessions-store';
 import type { SessionScheduleLookup } from '@/types/saved';
 import type { Schedule } from '@/types/schedule';
 import { hasSessionPassedAutoUnsaveWindow } from '@/utils/time';
-import { resolvedMeetTimeZone } from '@/utils/timezone';
+import { sessionStartMs } from '@/utils/timezone';
 
 export async function findExpiredSessionIds(
   sessions: SavedSession[],
@@ -20,32 +20,18 @@ export async function findExpiredSessionIds(
   const lookupByMeet = new Map<MeetName, Map<string, SessionScheduleLookup> | null>();
   const expiredIds: string[] = [];
 
-  const startOf = (session: SavedSession, timeZone: string): number | null => {
-    if (!session.startTime || !session.date) return null;
-    try {
-      const startMs = convertToUTC(session.startTime, session.date, timeZone).getTime();
-      return Number.isNaN(startMs) ? null : startMs;
-    } catch {
-      return null;
-    }
-  };
-
   for (const session of sessions) {
     const hasSavedStart = Boolean(session.startTime && session.date);
     if (!hasSavedStart && !readSchedule) continue;
 
     let timeZone = timeZoneByMeet.get(session.meet);
     if (timeZone === undefined) {
-      try {
-        timeZone = resolvedMeetTimeZone(await getMeetConfig(session.meet));
-      } catch {
-        timeZone = null;
-      }
+      timeZone = await meetTimeZoneOrNull(session.meet);
       timeZoneByMeet.set(session.meet, timeZone);
     }
     if (timeZone === null) continue;
 
-    const savedStart = hasSavedStart ? startOf(session, timeZone) : null;
+    const savedStart = sessionStartMs(session, timeZone);
     if (hasSavedStart && savedStart === null) continue;
 
     let lookup = lookupByMeet.get(session.meet);
@@ -57,7 +43,7 @@ export async function findExpiredSessionIds(
       lookupByMeet.set(session.meet, lookup);
     }
     const scheduled = withScheduleTimes(session, lookup);
-    const scheduleStart = scheduled === session ? null : startOf(scheduled, timeZone);
+    const scheduleStart = scheduled === session ? null : sessionStartMs(scheduled, timeZone);
     const latestStart =
       savedStart === null ? scheduleStart : Math.max(savedStart, scheduleStart ?? savedStart);
     if (latestStart === null) continue;

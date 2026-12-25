@@ -2,7 +2,7 @@ import { MeetConfig, MeetName } from '../types/meet';
 import { fetchMeetByName } from '@/lib/database/meets-fetch';
 import { formatTo12Hour } from '@/utils/time';
 import { formatVenueLocation } from '@/lib/venue-address';
-import { convertZonedLocalToUTC, knownMeetZone, meetTimeZoneLabel } from '@/utils/timezone';
+import { knownMeetZone, meetTimeZoneLabel, resolvedMeetTimeZone } from '@/utils/timezone';
 
 const MEET_CONFIG_TTL_MS = 5 * 60 * 1000;
 
@@ -42,12 +42,12 @@ export async function getMeetConfig(meetName: MeetName): Promise<MeetConfig> {
   return config;
 }
 
-export function convertToUTC(
-  timeStr: string,
-  dateStr: string,
-  timeZoneIdentifier: string,
-): Date {
-  return convertZonedLocalToUTC(dateStr, timeStr, timeZoneIdentifier);
+export async function meetTimeZoneOrNull(meetName: MeetName): Promise<string | null> {
+  try {
+    return resolvedMeetTimeZone(await getMeetConfig(meetName));
+  } catch {
+    return null;
+  }
 }
 
 export function formatTimeWithZone(timeStr: string, meet: MeetName, dateYmd: string): string {

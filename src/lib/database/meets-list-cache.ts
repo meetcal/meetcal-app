@@ -34,11 +34,7 @@ export async function getCachedMeets(): Promise<Meet[]> {
 }
 
 export async function setCachedMeets(meets: Meet[]): Promise<void> {
-  try {
-    await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, JSON.stringify(meets));
-  } catch (error) {
-    console.error('Error saving cached meets list:', error);
-  }
+  await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, JSON.stringify(meets));
 }
 
 export async function getCachedMeetByName(name: string): Promise<Meet | null> {

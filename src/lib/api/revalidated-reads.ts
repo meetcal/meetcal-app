@@ -2,17 +2,15 @@ import { HTTP_VALIDATOR_CACHE_LIMIT, usableEtag, ValidatorCache } from '@/lib/ap
 import { assertObject } from '@/lib/api/api-validators';
 import { decodeJsonText, request } from '@/lib/api/meetcal-api';
 
-type ConditionalAnswer = { etag: string | null; body: unknown; hasBody: boolean };
+type ConditionalAnswer =
+  | { status: 'full'; body: unknown; etag: string | null }
+  | { status: 'unchanged'; etag: string | null };
 
-export function readConditional(value: unknown, path: string, acceptsBareValue = false): ConditionalAnswer {
-  if (acceptsBareValue && Array.isArray(value)) return { etag: null, body: value, hasBody: true };
+export function readConditional(value: unknown, path: string): ConditionalAnswer {
   assertObject(value, path);
   const etag = typeof value.etag === 'string' ? value.etag : null;
-  if ('json' in value && value.json !== undefined) {
-    return { etag, body: decodeJsonText({ json: value.json }, path), hasBody: true };
-  }
-  const hasBody = 'body' in value && value.body !== undefined;
-  return { etag, body: value.body, hasBody };
+  if (value.json === undefined) return { status: 'unchanged', etag };
+  return { status: 'full', body: decodeJsonText(value, path), etag };
 }
 
 const validatorCache = new ValidatorCache(HTTP_VALIDATOR_CACHE_LIMIT);
@@ -42,7 +40,6 @@ type ReadOutcome<T> = { answer: TaggedAnswer<T>; shared: SharedAnswer };
 type RevalidateOptions = {
   keyArgs?: Record<string, unknown>;
   knownTag?: string | null;
-  acceptsBareValue?: boolean;
 };
 
 export function revalidateTagged<T>(
@@ -50,13 +47,13 @@ export function revalidateTagged<T>(
   fn: string,
   args: Record<string, unknown>,
   validate: (json: unknown) => T,
-  { keyArgs = args, knownTag = null, acceptsBareValue = false }: RevalidateOptions = {},
+  { keyArgs = args, knownTag = null }: RevalidateOptions = {},
 ): Promise<TaggedAnswer<T>> {
   const key = stableKey(fn, keyArgs);
   const flightKey = `${key}\u0000${knownTag ?? ''}`;
   const joined = revalidationsInFlight.get(flightKey);
   if (joined) return joined.then((shared) => validatedShare(shared, validate));
-  const run = revalidateOnce(key, path, fn, args, validate, knownTag, acceptsBareValue).finally(() => {
+  const run = revalidateOnce(key, path, fn, args, validate, knownTag).finally(() => {
     revalidationsInFlight.delete(flightKey);
   });
   const shared = run.then((outcome) => outcome.shared);
@@ -85,7 +82,6 @@ async function revalidateOnce<T>(
   args: Record<string, unknown>,
   validate: (json: unknown) => T,
   knownTag: string | null,
-  acceptsBareValue: boolean,
 ): Promise<ReadOutcome<T>> {
   revalidationsStarted += 1;
   const started = revalidationsStarted;
@@ -93,32 +89,32 @@ async function revalidateOnce<T>(
   const call = (ifNoneMatch: string | undefined): Promise<unknown> =>
     request({ path, fn, kind: 'query', args: { ...args, ifNoneMatch }, conditional: true });
   const sentTag = held?.etag ?? knownTag ?? undefined;
-  let answer = readConditional(await call(sentTag), path, acceptsBareValue);
+  let answer = readConditional(await call(sentTag), path);
 
-  if (!answer.hasBody) {
-    if (held && (answer.etag == null || answer.etag === held.etag)) {
+  if (answer.status === 'unchanged') {
+    if (held && answer.etag === held.etag) {
       const current = validatorCache.get(key);
-      if (current && current !== held) return answered(current.body, validate(current.body), current.etag, knownTag);
+      if (current && current !== held) return answered(current.decoded, validate(current.decoded), current.etag, knownTag);
       if (current === held) validatorCache.set(key, { ...held, started });
-      return answered(held.body, validate(held.body), held.etag, knownTag);
+      return answered(held.decoded, validate(held.decoded), held.etag, knownTag);
     }
-    if (!held && knownTag !== null && (answer.etag == null || answer.etag === knownTag)) {
+    if (!held && knownTag !== null && answer.etag === knownTag) {
       const unchanged = { status: 'unchanged', tag: knownTag } as const;
       return { answer: unchanged, shared: unchanged };
     }
     validatorCache.delete(key);
-    answer = readConditional(await call(undefined), path, acceptsBareValue);
-    if (!answer.hasBody) throw new Error(`${path} answered without a body`);
+    answer = readConditional(await call(undefined), path);
+    if (answer.status === 'unchanged') throw new Error(`${path} answered without a body`);
   }
 
   const value = validate(answer.body);
   const current = validatorCache.get(key);
   if (current && (current.started ?? 0) > started) {
-    return answered(current.body, validate(current.body), current.etag, knownTag);
+    return answered(current.decoded, validate(current.decoded), current.etag, knownTag);
   }
   const etag = usableEtag(answer.etag);
   if (etag) {
-    validatorCache.set(key, { etag, body: answer.body, started });
+    validatorCache.set(key, { etag, decoded: answer.body, started });
   } else {
     validatorCache.delete(key);
   }
@@ -140,7 +136,6 @@ export async function getRevalidated<T>(
   args: Record<string, unknown>,
   validate: (json: unknown) => T,
   keyArgs: Record<string, unknown> = args,
-  acceptsBareValue = false,
 ): Promise<T> {
-  return freshValue(await revalidateTagged(path, fn, args, validate, { keyArgs, acceptsBareValue }), path);
+  return freshValue(await revalidateTagged(path, fn, args, validate, { keyArgs }), path);
 }

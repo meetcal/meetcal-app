@@ -13,15 +13,6 @@ export function generateSessionId(
   return `${meet}-${sessionNumber}-${canonicalizePlatform(platform)}`.replace(/\s+/g, "-");
 }
 
-export function getAllSavedSessionsKeys(userId: string): string[] {
-  return [
-    getSavedSessionsKey(userId),
-    `savedSessions_${userId}`,
-    `@savedSessions_${userId}`,
-    `sessions_${userId}`,
-  ];
-}
-
 export function makeLookupKey(
   sessionNumber: number | string,
   platform: string,

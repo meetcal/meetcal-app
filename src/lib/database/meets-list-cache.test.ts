@@ -77,10 +77,8 @@ describe("meets list cache", () => {
     expect(error).toHaveBeenCalled();
   });
 
-  it("swallows a storage write failure: the list is a cache, the fetch already succeeded", async () => {
-    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+  it("reports a storage write failure, so the resource writes the list again on the next refresh", async () => {
     jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(new Error("SQLITE_FULL"));
-    await expect(setCachedMeets([meet("Nationals")])).resolves.toBeUndefined();
-    expect(error).toHaveBeenCalled();
+    await expect(setCachedMeets([meet("Nationals")])).rejects.toThrow("SQLITE_FULL");
   });
 });

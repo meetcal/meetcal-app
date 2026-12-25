@@ -1,18 +1,14 @@
 import React from "react";
-import { act, create } from "react-test-renderer";
+import { create } from "react-test-renderer";
 
 import EventInfoScreen from "@/components/info/EventInfoScreen";
+import { renderTree } from "@/test-support/render";
 
 let mockMeet: unknown = null;
 jest.mock("@/contexts/SelectedMeetContext", () => ({
   useSelectedMeet: () => ({ meetDetails: mockMeet, isLoading: false }),
 }));
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
 
 const chevrons = (tree: ReturnType<typeof create>) =>
   tree.root.findAll((node) => node.props.name === "chevron.right" && typeof node.type !== "string");
@@ -25,11 +21,7 @@ const meet = (venue: unknown) => ({
 });
 
 function render() {
-  let tree!: ReturnType<typeof create>;
-  act(() => {
-    tree = create(<EventInfoScreen />);
-  });
-  return tree;
+  return renderTree(<EventInfoScreen />);
 }
 
 describe("EventInfoScreen venue", () => {

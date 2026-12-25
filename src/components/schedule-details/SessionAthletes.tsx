@@ -60,7 +60,7 @@ export default function SessionAthletes({
     loadError,
     refreshAthletes,
   } = athletesState;
-  const [isOffline] = useIsOffline();
+  const { isOffline } = useIsOffline();
   const [sortKey, setSortKey] = useState<SessionAthleteSortKey>("entryTotal");
   const [sortDirection, setSortDirection] = useState<SessionAthleteSortDirection>("desc");
   const { requirePremium, requireAuth, access } = useRequirePremium();

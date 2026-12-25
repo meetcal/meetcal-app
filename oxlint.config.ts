@@ -3,18 +3,22 @@ import { join } from 'node:path';
 import { defineConfig, type DummyRuleMap, type OxlintOverride } from 'oxlint';
 import casts from './lint-casts.cjs';
 import colors from './lint-colors.cjs';
+import dates from './lint-dates.cjs';
 import commentPolicy from './comment-policy.cjs';
 import layers from './lint-layers.cjs';
 import owners from './lint-owners.cjs';
 import requestTimeouts from './lint-request-timeouts.cjs';
+import testRules from './lint-tests.cjs';
 
 const MEETCAL_RULE_MODULES = [
   'comment-policy.cjs',
   'lint-casts.cjs',
   'lint-colors.cjs',
+  'lint-dates.cjs',
   'lint-layers.cjs',
   'lint-owners.cjs',
   'lint-request-timeouts.cjs',
+  'lint-tests.cjs',
 ].map((module) => join(import.meta.dirname, module));
 const installedPackage = createRequire(import.meta.url).resolve;
 const THIRD_PARTY_PLUGINS = [
@@ -114,6 +118,7 @@ const EFFECT_MODULES_LOAD_BY_PATH = {
 const COLLECT_IS_UNBOUNDED = 'Bound the read: use take(n) or paginate, and say when the answer was cut.';
 
 const TESTS = ['**/*.test.{ts,tsx,js,jsx}'];
+const APP_TESTS = ['src/**/*.test.{ts,tsx}'];
 const TEST_SUPPORT = ['src/test-support/**'];
 const MODULES_THAT_LOAD_AFTER_JEST_RESETS_OR_MOCKS = [...TESTS, ...TEST_SUPPORT];
 const APP_SOURCE = ['src/**/*.{ts,tsx}'];
@@ -121,6 +126,7 @@ const CONVEX_SOURCE = ['convex/**/*.ts'];
 const TYPED_SOURCES = ['src/**/*.{ts,tsx}', 'convex/**/*.ts', 'convex-tests/**/*.ts', 'scripts/**/*.ts'];
 const THE_TRANSPORT_THAT_RUNS_THE_INACTIVITY_TIMER = ['src/lib/api/network-policy.ts', 'src/lib/api/transport.ts'];
 const THE_MODULES_THAT_NAME_COLORS = ['src/constants/**'];
+const THE_MODULES_THAT_PARSE_DATES = ['src/utils/timezone.ts', 'src/utils/dateTime.ts'];
 const NODE_FILES = ['plugins/**/*.js', 'metro/**/*.js', 'jest/**/*.js', 'targets/**/*.js', '*.config.js', '*.cjs', '.prettierrc.js', 'jest.setup.js'];
 const JEST_FILES = ['jest.setup.js', 'jest/**/*.js', ...TESTS];
 
@@ -158,6 +164,11 @@ const PRODUCTION_SOURCE_OVERRIDES: OxlintOverride[] = [
     excludeFiles: [...TESTS, ...TEST_SUPPORT, ...THE_MODULES_THAT_NAME_COLORS],
     rules: { [colors.NO_COLOR_LITERAL_RULE]: 'error' },
   },
+  {
+    files: APP_SOURCE,
+    excludeFiles: [...TESTS, ...THE_MODULES_THAT_PARSE_DATES],
+    rules: { [dates.ONE_DATE_PARSER_RULE]: 'error' },
+  },
   { files: TYPED_SOURCES, excludeFiles: TESTS, rules: { [layers.LAYER_ORDER_RULE]: 'error' } },
   { files: CONVEX_SOURCE, excludeFiles: ['convex/_generated/**'], rules: { 'import/no-cycle': ['error', { ignoreTypes: true }] } },
   {
@@ -183,6 +194,8 @@ export default defineConfig({
     { files: JEST_FILES, env: { jest: true } },
     { files: MODULES_THAT_LOAD_AFTER_JEST_RESETS_OR_MOCKS, rules: { 'typescript/no-require-imports': 'off' } },
     ...PRODUCTION_SOURCE_OVERRIDES,
+    { files: TESTS, rules: { [testRules.NO_ASYNC_STORAGE_MOCK_RULE]: 'error' } },
+    { files: APP_TESTS, rules: { [testRules.SHARED_WAITING_RULE]: 'error' } },
     commentPolicy.noCommentsOverride(),
   ],
 });

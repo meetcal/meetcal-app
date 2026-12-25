@@ -1,13 +1,12 @@
 import { readRecordsData, readRecordsDataByKey } from './cached-shapes';
 import { createMutableResource } from '@/lib/data/mutable-resource';
 import { RecordsData } from '@/types/records';
-import { isNetworkAvailable } from '@/lib/networkUtils';
 import {
   getOfflineCache,
   OFFLINE_CACHE_KEYS,
   readBoundedCacheEntry,
   readBoundedCacheKeys,
-  replaceOfflineCache,
+  setOfflineCache,
   writeBoundedCacheEntry,
 } from './offline-cache';
 import {
@@ -16,7 +15,7 @@ import {
   fetchApiRecordsTagged,
   type ApiRecordRow,
 } from '@/lib/api/reference-api';
-import { mapTagged, requireNetwork, untagged } from './tagged-read';
+import { mapTagged, readNewestOffline, requireNetwork } from './tagged-read';
 import { weightClassSort } from './weight-class-sort';
 
 type RecordsCache = Record<string, RecordsData>;
@@ -94,16 +93,17 @@ async function readRecordsCache() {
   return await getOfflineCache(OFFLINE_CACHE_KEYS.records, readRecordsDataByKey);
 }
 
-async function readFederationRecordsCache(federation: string) {
-  const [downloaded, browsed] = await Promise.all([
-    readRecordsCache(),
+async function readDownloadedFederationRecords(federation: string) {
+  const downloaded = await readRecordsCache();
+  const data = downloaded?.data[federation];
+  return data ? { data, lastUpdatedAt: downloaded.lastSynced } : null;
+}
+
+function readFederationRecordsCache(federation: string) {
+  return readNewestOffline(
+    readDownloadedFederationRecords(federation),
     readBoundedCacheEntry(OFFLINE_CACHE_KEYS.recordsBrowse, federation, readRecordsData),
-  ]);
-  const data = downloaded?.data?.[federation];
-  const fromDownload = data ? { data, lastUpdatedAt: downloaded.lastSynced } : null;
-  if (!browsed) return fromDownload;
-  if (!fromDownload) return browsed;
-  return browsed.lastUpdatedAt > fromDownload.lastUpdatedAt ? browsed : fromDownload;
+  );
 }
 
 async function fetchRecordsTagged(knownTag: string | null, federation: string) {
@@ -111,10 +111,6 @@ async function fetchRecordsTagged(knownTag: string | null, federation: string) {
   return mapTagged(await fetchApiRecordsTagged(knownTag, { federation }), (rows) =>
     mapRowsToRecordsData(rows.filter(isCompleteRecordsRow).filter((row) => row.record_type === federation)),
   );
-}
-
-function fetchRecordsFresh(federation: string): Promise<RecordsData> {
-  return untagged(fetchRecordsTagged(null, federation), '/data/records');
 }
 
 function persistFederationRecords(federation: string, result: RecordsData, tag: string | null) {
@@ -128,10 +124,7 @@ function persistFederationRecords(federation: string, result: RecordsData, tag: 
 }
 
 export async function downloadRecordsForOffline(): Promise<void> {
-  const hasNetwork = await isNetworkAvailable();
-  if (!hasNetwork) {
-    throw new Error('Offline');
-  }
+  await requireNetwork();
 
   const rowsByFederation = new Map<string, CompleteRecordsRow[]>();
   for (const row of await fetchApiRecords()) {
@@ -151,7 +144,7 @@ export async function downloadRecordsForOffline(): Promise<void> {
   for (const [federation, rows] of rowsByFederation) {
     nextCache[federation] = mapRowsToRecordsData(rows);
   }
-  await replaceOfflineCache(OFFLINE_CACHE_KEYS.records, nextCache);
+  await setOfflineCache(OFFLINE_CACHE_KEYS.records, nextCache);
 }
 
 export const federationRecordsResource = createMutableResource<
@@ -160,9 +153,8 @@ export const federationRecordsResource = createMutableResource<
 >({
   getKey: (federation) => `${OFFLINE_CACHE_KEYS.records}:${federation}`,
   loadCached: (federation) => readFederationRecordsCache(federation),
-  fetchFresh: (federation) => fetchRecordsFresh(federation),
-  persistFresh: (data, federation) => persistFederationRecords(federation, data, null),
-  tagged: {
+  source: {
+    kind: 'tagged',
     fetch: (knownTag, federation) => fetchRecordsTagged(knownTag, federation),
     persist: (data, tag, federation) => persistFederationRecords(federation, data, tag),
   },
@@ -199,7 +191,7 @@ function sortRecordFederations(federations: Iterable<string>): string[] {
 
 export async function fetchRecordFederations(): Promise<string[]> {
   try {
-    if (!(await isNetworkAvailable())) throw new Error('Offline');
+    await requireNetwork();
     const federations = new Set<string>();
     for (const category of await fetchApiRecordCategories()) federations.add(category.record_type);
     if (federations.size === 0) throw new Error('Records table returned no federations');

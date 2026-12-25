@@ -1,6 +1,5 @@
 import { packageSchedule } from '../convex/lib/meetData';
-import { mapApiSchedule, mapPackageSchedule } from '../src/lib/api/api-meet-mappers';
-import type { ApiMeetPackage } from '../src/lib/api/meet-package-api';
+import { mapApiSchedule, readPackageSchedule } from '../src/lib/api/api-meet-mappers';
 import { itemAt } from '../convex/lib/json';
 
 const rows = [
@@ -9,21 +8,11 @@ const rows = [
   { date: '2026-10-10', meet: 'Test Meet', platform: 'Red', session_id: 4, start_time: '11:00:00', weigh_in_time: '09:00:00', weight_class: '71kg' },
 ];
 
-function packageWith(schedule: ApiMeetPackage['schedule']): ApiMeetPackage {
-  return {
-    meet: { name: 'Test Meet' },
-    schedule,
-    athletes: [],
-    meet_results: [],
-    attempt_estimates: [],
-    year_bests_by_name: {},
-    recent_results_by_name: {},
-  } as unknown as ApiMeetPackage;
-}
+const mapped = (schedule: unknown) => mapApiSchedule(readPackageSchedule(schedule, 'schedule'));
 
 describe('package schedule', () => {
   it('maps to the same schedule as /meets/schedule, each platform at its own time', () => {
-    const fromPackage = mapPackageSchedule(packageWith(packageSchedule(rows as never)));
+    const fromPackage = mapped(packageSchedule(rows as never));
 
     expect(fromPackage).toEqual(mapApiSchedule(rows));
     const session3 = itemAt(fromPackage, 0).sessions.find((s) => s.number === 3);
@@ -42,7 +31,7 @@ describe('package schedule', () => {
       })),
     }));
 
-    const fromPackage = mapPackageSchedule(packageWith(legacy));
+    const fromPackage = mapped(legacy);
 
     const session3 = itemAt(fromPackage, 0).sessions.find((s) => s.number === 3);
     expect(session3?.platforms.every((p) => p.platformStartTime === itemAt(session3.platforms, 0).platformStartTime)).toBe(true);

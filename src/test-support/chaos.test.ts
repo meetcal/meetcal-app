@@ -9,12 +9,12 @@ import {
   createChaosSecureStore,
   installChaosTransport,
   installStorageChaos,
-  setNetInfoState,
   settlingTransportFaultArb,
   storageFaultArb,
   tokenFaultArb,
 } from '@/test-support/chaos';
 import { itemAt } from '@/test-support/checked-access';
+import { setNetInfoState } from '@/test-support/network';
 
 describe('installChaosTransport', () => {
   it('applies the plan in order, then passes every call through', async () => {

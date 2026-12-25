@@ -1,5 +1,5 @@
 import React from "react";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, type ReactTestRenderer } from "react-test-renderer";
 
 import WidgetSettingsScreen from "@/app/schedule-toolbar/widget-settings";
 import { showToast } from "@/components/ui/Toast";
@@ -10,6 +10,8 @@ import {
   type WidgetSettings,
 } from "@/utils/dataWidgets";
 import { itemAt } from "@/test-support/checked-access";
+import { flushEffects } from "@/test-support/async";
+import { renderTree } from "@/test-support/render";
 
 type ResourceState = {
   data: unknown;
@@ -102,23 +104,14 @@ jest.mock("@/components/ui/filters", () => ({
     return null;
   },
 }));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
-jest.mock("@/contexts/ThemeContext", () => ({
-  useTheme: () => ({ currentTheme: "light" }),
-}));
 jest.mock("@/hooks/useScreenInsets", () => ({
   useScreenHorizontalInsets: () => ({}),
 }));
 jest.mock("expo-router", () => ({ Stack: { Screen: () => null } }));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
 
 async function render(): Promise<ReactTestRenderer> {
-  let tree!: ReactTestRenderer;
-  await act(async () => {
-    tree = create(<WidgetSettingsScreen />);
-  });
+  const tree = renderTree(<WidgetSettingsScreen />);
+  await flushEffects();
   return tree;
 }
 

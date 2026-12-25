@@ -1,4 +1,5 @@
 import { DaySchedule, Schedule } from "@/types/schedule";
+import { parseMeetCalendarDay } from "@/utils/timezone";
 
 export { getTimeZoneAbbreviation } from "@/utils/timezone";
 
@@ -27,16 +28,9 @@ export function formatDayTitle(day: DaySchedule): string {
 export function meetCalendarDateAnchor(
   dateIso: string | null | undefined,
 ): Date | null {
-  if (typeof dateIso !== "string") return null;
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateIso.trim());
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (month < 1 || month > 12) return null;
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  if (day < 1 || day > daysInMonth) return null;
-  return new Date(Date.UTC(year, month - 1, day, 12));
+  const calendarDay = parseMeetCalendarDay(dateIso);
+  if (!calendarDay) return null;
+  return new Date(Date.UTC(calendarDay.year, calendarDay.month - 1, calendarDay.day, 12));
 }
 
 export function calculateInitialPage(
@@ -101,7 +95,7 @@ const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 export function toMeetCalendarDate(value: string | null | undefined): string {
   if (typeof value !== "string") return "";
   const [datePart = ""] = value.split("T");
-  return ISO_DATE_REGEX.test(datePart) && meetCalendarDateAnchor(datePart)
+  return ISO_DATE_REGEX.test(datePart) && parseMeetCalendarDay(datePart)
     ? datePart
     : "";
 }

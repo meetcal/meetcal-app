@@ -126,9 +126,19 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Looks like:** a re-export file with no importers, a field nothing reads (a result `id` that is always 0), public items only tests use, a comment describing code that was replaced.
 
-**Do instead:** delete what the change orphans, in the same pull request.
+A feature moves to another tool and its options stay behind (the simulator lease left in the gate's lock after simgate took over). A client keeps handling an answer the server stopped sending (`Retry-After`, from the retired Rust API).
 
-**Search:** `entire graph neighbors --repo . --head --format agent --symbol <Name> --direction in` for each export you stop using; `rg "allow\(dead_code\)" web/src cli/src`.
+**Do instead:** delete what the change orphans, in the same pull request. When a feature moves, read every caller of the function it used: an option none of them passes goes with the feature.
+
+**Search:** `entire graph neighbors --repo . --head --format agent --symbol <Name> --direction in` for each export you stop using; `rg "allow\(dead_code\)" web/src cli/src`; `rg "runLocked\("` (the callers of the function a moved feature used, for options none of them passes); `rg "Retry-After|retryAfter" src web cli` for what remains of the Rust API.
+
+## A Reader For A Format Nobody Wrote
+
+**Looks like:** a migration from keys or shapes no build ever stored (three saved-session keys were read on every launch of the Saved tab for 21 months), or a reader of a real old format that nothing says when to delete.
+
+**Do instead:** before writing a migration, name the commit that wrote the old format (`git log -S'<key>' -- .`) and the day the first build without its writer shipped (`docs/testing.md`, Old stored formats). No commit, no migration. Then add the format to `OLD_FORMATS` in `src/lib/old-formats.ts` with that day and the day its reader goes, and read it through `readOldFormat`: six months for what the app can download again, a year for what the user made.
+
+**Search:** `rg -i "legacy|migrat|older build" src --glob '!*.test.*'`; every hit that reads storage names its `OLD_FORMATS` entry.
 
 ## A Test That Our Code Cannot Fail
 

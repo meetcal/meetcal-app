@@ -28,7 +28,7 @@ function finiteNumber(value: unknown, label: string): number {
   return value;
 }
 
-function mapWrappedStats(value: unknown): ApiWrappedStats {
+function readWrappedStats(value: unknown): ApiWrappedStats {
   const stats = assertHasFields(value, '/wrapped.stats', [
     'totalWeightLifted',
     'totalMeets',
@@ -69,7 +69,7 @@ export async function fetchWrapped(query: string, year: number, picked = false):
   switch (answer.kind) {
     case 'athlete':
       if (typeof answer.name !== 'string') throw new Error('/wrapped.name expected a string');
-      return { kind: 'athlete', name: answer.name, stats: mapWrappedStats(answer.stats) };
+      return { kind: 'athlete', name: answer.name, stats: readWrappedStats(answer.stats) };
     case 'ambiguous':
       return { kind: 'ambiguous', names: assertStringArray(answer.names, '/wrapped.names'), truncated: answer.truncated === true };
     case 'narrow':

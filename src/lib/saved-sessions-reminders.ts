@@ -1,4 +1,4 @@
-import { convertToUTC, getMeetConfig } from '@/data/meets/config';
+import { meetTimeZoneOrNull } from '@/data/meets/config';
 import type { MeetName } from '@/data/types/meet';
 import { getServerClockSample, MAX_PLAUSIBLE_CLOCK_SKEW_MS, type ServerClockSample } from '@/lib/api/server-clock';
 import { exactAlarmsFromStatus, readExactAlarmStatus } from '@/lib/exact-alarms';
@@ -19,7 +19,7 @@ import {
   scheduleNotification,
   type ScheduledNotificationSummary,
 } from '@/utils/notifications';
-import { resolvedMeetTimeZone } from '@/utils/timezone';
+import { sessionStartMs } from '@/utils/timezone';
 
 export const NOTIFICATION_LEAD_MS = 60 * 60 * 1000;
 
@@ -162,13 +162,7 @@ export interface ReminderSyncDeps {
 export const defaultReminderSyncDeps: ReminderSyncDeps = {
   now: () => new Date(),
   clockSkewMs: () => reminderClockSkewMs(getServerClockSample()),
-  timeZoneFor: async (meet) => {
-    try {
-      return resolvedMeetTimeZone(await getMeetConfig(meet));
-    } catch {
-      return null;
-    }
-  },
+  timeZoneFor: meetTimeZoneOrNull,
   readSchedule: (meet) => getMeetSchedule(meet),
   exactAlarms: async () => exactAlarmsFromStatus(await readExactAlarmStatus()),
 };
@@ -208,18 +202,8 @@ export async function resolveDesiredReminders(
     const timeZone = await deps.timeZoneFor(meet);
 
     for (const session of timedSessions) {
-      if (!timeZone || !session.date || !session.startTime) {
-        unresolvedIds.add(session.id);
-        continue;
-      }
-      let startMs: number;
-      try {
-        startMs = convertToUTC(session.startTime, session.date, timeZone).getTime();
-      } catch {
-        unresolvedIds.add(session.id);
-        continue;
-      }
-      if (Number.isNaN(startMs)) {
+      const startMs = sessionStartMs(session, timeZone);
+      if (startMs === null) {
         unresolvedIds.add(session.id);
         continue;
       }
