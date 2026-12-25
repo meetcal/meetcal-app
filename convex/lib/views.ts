@@ -1,6 +1,6 @@
 import { isListOf, isStringList, parsedAs } from './json';
 import { VIEW_CHUNKS_MAX, VIEW_HEADERS_MAX, readAll } from './boundedRead';
-import type { Id } from '../_generated/dataModel';
+import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { etagOf } from './etag';
 import { athleteChangeAffects, meetKey, viewDependencies, type HintId, type ViewDependencies } from './viewKeys';
@@ -274,26 +274,32 @@ export async function deleteHeaderAndChunks(ctx: MutationCtx, header: { _id: Id<
   await ctx.db.delete(header._id);
 }
 
-export async function deleteViewsWithPrefix(ctx: MutationCtx, prefix: string, kept: ReadonlySet<string> = new Set()): Promise<number> {
-  const headers = await readAll(
+export async function viewHeadersWithPrefix(ctx: QueryCtx, prefix: string): Promise<Doc<'views'>[]> {
+  return await readAll(
     ctx.db
       .query('views')
       .withIndex('by_key', (q) => q.gte('key', prefix).lt('key', `${prefix}\uffff`)),
     VIEW_HEADERS_MAX,
     'views',
   );
-  const unwanted = headers.filter((header) => !kept.has(header.key));
+}
+
+export async function viewChunksWithPrefix(ctx: QueryCtx, prefix: string): Promise<Doc<'view_chunks'>[]> {
+  return await readAll(
+    ctx.db
+      .query('view_chunks')
+      .withIndex('by_key_index', (q) => q.gte('key', prefix).lt('key', `${prefix}\uffff`)),
+    VIEW_CHUNKS_MAX,
+    'chunks of the views under one prefix',
+  );
+}
+
+export async function deleteViewsWithPrefix(ctx: MutationCtx, prefix: string, kept: ReadonlySet<string> = new Set()): Promise<number> {
+  const unwanted = (await viewHeadersWithPrefix(ctx, prefix)).filter((header) => !kept.has(header.key));
   for (const header of unwanted) await deleteHeaderAndChunks(ctx, header);
   return unwanted.length;
 }
 
 export async function viewKeysWithPrefix(ctx: QueryCtx, prefix: string): Promise<string[]> {
-  const headers = await readAll(
-    ctx.db
-      .query('views')
-      .withIndex('by_key', (q) => q.gte('key', prefix).lt('key', `${prefix}\uffff`)),
-    VIEW_HEADERS_MAX,
-    'views',
-  );
-  return headers.map((h) => h.key);
+  return (await viewHeadersWithPrefix(ctx, prefix)).map((header) => header.key);
 }

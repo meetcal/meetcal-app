@@ -10,9 +10,10 @@ import type { AttemptFailed } from '../lib/effects';
 import { paddedDate } from '../lib/meetStatus';
 import { everyListedMeet } from './listedMeets';
 import { fetchJson, requested, SLOW_SITE_TIMEOUT_MS, type RequestError, type RequestOptions } from './lib/http';
-import { entriesEndpoint, entriesEventId, entryFromRow, meetFromTitle, readEntriesTable, unstoredEntriesMessage, type Entry, type EntryRow } from './parse/entries';
+import { entriesEndpoint, entryFromRow, meetFromTitle, readEntriesTable, unstoredEntriesMessage, type Entry, type EntryRow } from './parse/entries';
 import { parseDateRange, type WidgetRow } from './parse/meets';
 import { sourcesFailed } from '../lib/cronAlerts';
+import { entriesEventId } from '../lib/sport80Meets';
 import { NOT_REACHED, runBudget, type RunBudget } from './lib/budget';
 import { parsing, runScraper, SourceUnreadable, storing } from './lib/sourceError';
 
