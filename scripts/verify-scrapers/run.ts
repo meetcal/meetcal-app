@@ -147,7 +147,7 @@ export async function verifyJob(job: string, { seed, transport, federations, onl
   const run = await runJob(job, { seed, transport, only });
   const { rows, exchanges, refused, result, failure } = run;
   const readChecks = failure ? failureChecks(failure.error) : [...(rows.watched_pages ? [] : unavailableChecks(exchanges)), ...unreadChecks(result, exchanges, only)];
-  const checks = [...readChecks, ...emptiedStartListChecks(result, rows.athletes?.before ?? []), ...missingFileChecks(result, rows.qualifying_totals?.before.length ?? 0), ...refusedRequestChecks(refused), ...fallbackChecks(job, exchanges)];
+  const checks = [...readChecks, ...emptiedStartListChecks(result, rows.athletes?.before ?? []), ...missingFileChecks(job, result, rows.qualifying_totals?.before ?? []), ...refusedRequestChecks(refused), ...fallbackChecks(job, exchanges)];
   const allowedRows = wasRefused(checks) ? await rowsWithoutRefusal(job, run, { seed, transport, only }) : null;
   const comparedRows = allowedRows ?? rows;
   const changes: RecordChange[] = [];

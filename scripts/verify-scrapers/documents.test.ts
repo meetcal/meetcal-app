@@ -70,9 +70,9 @@ it('names the documents a run no longer reads', () => {
   expect(noLongerRead([page, document('https://a.test/new.pdf')], [page, pdf])).toEqual([]);
 });
 
-it('reads an address with a stray percent sign, hides email addresses, and leaves out a site token', async () => {
-  const documents = await documentsOf([read('https://a.test/Totals%202027%.csv', 'Ask jo@club.org or (514) 555-0100'), read(NEW_ENGLAND_ACCESS_TOKENS_URL, '{"token":"secret"}')]);
-  expect(documents.map(({ title, lines }) => [title, lines])).toEqual([['a.test, Totals%202027%.csv', ['Ask (email address) or (phone number)']]]);
+it('reads an address with a stray percent sign, hides email addresses and phone numbers but not lifts, and leaves out a site token', async () => {
+  const documents = await documentsOf([read('https://a.test/Totals%202027%.csv', 'Ask jo@club.org or (514) 555-0100, tel:+15145550100\nSmith 100 120 2025'), read(NEW_ENGLAND_ACCESS_TOKENS_URL, '{"token":"secret"}')]);
+  expect(documents.map(({ title, lines }) => [title, lines])).toEqual([['a.test, Totals%202027%.csv', ['Ask (email address) or (phone number), tel:(phone number)', 'Smith 100 120 2025']]]);
 });
 
 it('keeps every page read through the one Browserless address', async () => {

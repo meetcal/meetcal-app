@@ -52,7 +52,7 @@ async function bodyLines(body: Uint8Array): Promise<string[]> {
 }
 
 const EMAIL_ADDRESS = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
-const PHONE_NUMBER = /(?<![\w/.-])(?:\+?1[ .-]?)?(?:\(\d{3}\) ?|\d{3}[ .-])\d{3}[ .-]\d{4}(?![\w/-])/g;
+const PHONE_NUMBER = /(?<=tel:|"phone":")\+?[\d ().-]{7,}|(?<![\w/.-])(?:\+?1[ .-]?)?(?:\(\d{3}\) ?\d{3}[ .-]|\d{3}([.-])\d{3}\1)\d{4}(?![\w/-])/gi;
 
 export const withoutContacts = (text: string, email: string, phone: string) => text.replace(EMAIL_ADDRESS, email).replace(PHONE_NUMBER, phone);
 const WRAPPED_LINE = new RegExp(`.{1,${MAX_LINE_LENGTH}}(?:\\s|$)|.{${MAX_LINE_LENGTH}}`, 'g');

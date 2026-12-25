@@ -133,9 +133,11 @@ export function unreadChecks(result: unknown, exchanges: readonly Exchange[], on
   return exchanges.length === 0 ? [warning('nothing-read', 'the scraper requested no page')] : [];
 }
 
-export function missingFileChecks(result: unknown, stored: number): Check[] {
-  const foundNoFile = isRecord(result) && result.fileUrl === null && Array.isArray(result.sets) && result.sets.length === 0;
-  return foundNoFile && stored > 0 ? [error('nothing-read', `the scraper found no file to read, but Convex holds ${stored} rows, which the sync keeps`)] : [];
+export function missingFileChecks(job: string, result: unknown, totals: readonly Row[]): Check[] {
+  if (!isRecord(result) || result.fileUrl !== null || !Array.isArray(result.sets) || result.sets.length > 0) return [];
+  const isMastersJob = job === 'wch-masters-totals';
+  const stored = totals.filter(({ eventName, ageCategory }) => String(eventName).startsWith(`${result.year} `) && String(ageCategory).startsWith('Masters') === isMastersJob).length;
+  return stored > 0 ? [error('nothing-read', `the scraper found no file for ${result.year}, but Convex holds ${stored} of its rows, which the sync keeps`)] : [];
 }
 
 export function emptiedStartListChecks(result: unknown, athletes: readonly Row[]): Check[] {

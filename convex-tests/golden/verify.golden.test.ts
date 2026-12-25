@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { WATCHED_PAGES } from '../../convex/scrapers/parse/watchedPages';
 import { documentsOf } from '../../scripts/verify-scrapers/documents';
@@ -67,10 +67,12 @@ describe('a run that read less than it should', () => {
   });
 
   it('is not clean when the page that links the qualifying totals file has moved', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(loadGolden('wch-masters-totals').recordedAt) });
+    onTestFinished(() => void vi.useRealTimers());
     const { rows } = await goldenRows('wch-masters-totals');
     const moved: Transport = async () => ({ status: 200, contentType: 'text/html', body: new TextEncoder().encode('<html><body>We have moved</body></html>') });
     const { report } = await verifyJob('wch-masters-totals', verifyOptions({ qualifying_totals: rows.qualifying_totals?.after }, moved));
-    expect(report.checks).toContainEqual(expect.objectContaining({ severity: 'error', kind: 'nothing-read', message: expect.stringContaining('208 rows') }));
+    expect(report.checks).toContainEqual(expect.objectContaining({ severity: 'error', kind: 'nothing-read', message: expect.stringContaining('holds 208 of its rows') }));
   });
 
   it('is not clean when a stored start list is empty at the source', async () => {

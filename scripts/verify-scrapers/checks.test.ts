@@ -1,4 +1,4 @@
-import { brokenPdfChecks, failureChecks, fallbackChecks, rowChecks, unavailableChecks } from './checks';
+import { brokenPdfChecks, failureChecks, fallbackChecks, missingFileChecks, rowChecks, unavailableChecks } from './checks';
 import type { StoredRow } from './memory-convex';
 import type { Exchange } from './network';
 
@@ -90,4 +90,18 @@ it('tells a source that did not answer from one that no longer parses and from a
 it('says when the IWF records came from Wikipedia', () => {
   expect(fallbackChecks('iwf-world-records', [exchange('https://en.wikipedia.org/w/api.php', '')])).toHaveLength(1);
   expect(fallbackChecks('iwf-world-records', [exchange('https://iwf.sport/', '')])).toEqual([]);
+});
+
+describe('missingFileChecks', () => {
+  const notFound = { year: 2028, fileUrl: null, sets: [] };
+  const total = (eventName: string, ageCategory: string) => ({ eventName, ageCategory });
+
+  it('reports a missing file only when the job already stored rows for that year', () => {
+    const masters = total('2028 Canadian Masters Championships', 'Masters 30');
+    const national = total('2028 Canadian Junior Championships', 'Junior');
+    expect(missingFileChecks('wch-masters-totals', notFound, [masters, national])).toMatchObject([{ severity: 'error', kind: 'nothing-read' }]);
+    expect(missingFileChecks('wch-masters-totals', notFound, [national])).toEqual([]);
+    expect(missingFileChecks('wch-qualifying-totals', notFound, [masters])).toEqual([]);
+    expect(missingFileChecks('wch-qualifying-totals', notFound, [total('2027 Canadian Junior Championships', 'Junior')])).toEqual([]);
+  });
 });
