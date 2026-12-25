@@ -8,7 +8,7 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Do instead:** search by what the code does before writing it, and import what you find. When the existing one is too narrow, widen it and move its callers in the same pull request.
 
-**Search:** `rg "export (const|function) (format|parse|sort|compare|normalize|chunk|is[A-Z])\w*" src convex`, then the same verbs in `web/src cli/src`; `rg "fn (format|parse|sort|normalize)_\w+" web/src cli/src`.
+**Search:** `rg "export (const|function) (format|parse|sort|compare|normalize|chunk|is[A-Z])\w*" src convex`, then the same verbs in `crates web/src cli/src`; `rg "fn (format|parse|sort|normalize)_\w+" crates web/src cli/src`.
 
 ## A Client Re-Implements A Server Rule
 
@@ -16,7 +16,7 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Do instead:** put the rule in `convex/lib/`, answer it from a query, and have every surface show the answer (AGENTS.md, One Source Across Surfaces).
 
-**Search:** arithmetic on lifts outside `convex/`: `rg "snatch|cj_best|make_rate|sinclair" web/src cli/src src --glob '!*test*' -l`.
+**Search:** arithmetic on lifts outside `convex/`: `rg "snatch|cj_best|make_rate|sinclair" crates web/src cli/src src --glob '!*test*' -l`.
 
 ## A Cast Where A Check Belongs
 
@@ -24,7 +24,7 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Do instead:** treat API answers, scraped pages, AsyncStorage, SecureStore, URL parameters and deep links as `unknown`, and build the typed value field by field. A value that does not fit is "nothing stored" or an error naming the field, decided at the read.
 
-**Search:** `rg "as unknown as|JSON\.parse\([^)]*\) as |\) as [A-Z]\w+(\[\])?;" src convex --glob '!*test*'`; `rg "serde\(default" web/src cli/src`.
+**Search:** `rg "as unknown as|JSON\.parse\([^)]*\) as |\) as [A-Z]\w+(\[\])?;" src convex --glob '!*test*'`; `rg "serde\(default" crates web/src cli/src`.
 
 ## A Type That Says More Than Is True
 
@@ -40,7 +40,7 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Do instead:** when a change adds a second job to a file, put it in its own module. Screens and pages orchestrate; policy lives in `src/lib/`, `convex/lib/`, or a module the page imports, where it can be tested without rendering.
 
-**Search:** `git ls-files src convex web/src cli/src | grep -vE "test|_generated" | xargs wc -l | sort -rn | head -20`.
+**Search:** `git ls-files src convex crates web/src cli/src | grep -vE "test|_generated" | xargs wc -l | sort -rn | head -20`.
 
 ## A Read With No Bound
 
@@ -72,7 +72,7 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Do instead:** decide what the user sees for each failure. A rejected promise is caught and reported; a partial answer says it is partial; "nothing found" and "could not load" are different states with different text.
 
-**Search:** `rg "\.catch\(\(\) => (\{\}|undefined|null)\)|catch \{\s*\}" src convex --glob '!*test*'`; `rg "unwrap_or_default\(\)|\.ok\(\)\?" web/src cli/src`.
+**Search:** `rg "\.catch\(\(\) => (\{\}|undefined|null)\)|catch \{\s*\}" src convex --glob '!*test*'`; `rg "unwrap_or_default\(\)|\.ok\(\)\?" crates web/src cli/src`.
 
 ## A Failed Or Partial Read Treated As Empty
 
@@ -152,7 +152,7 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Do instead:** carry the decision in a type: an error class or status, an enum the compiler checks for exhaustiveness, one parser per argument used by every command.
 
-**Search:** `rg "message\.(includes|contains)|\.to_string\(\)\.contains\(|_ =>" src web/src cli/src --glob '!*test*'`.
+**Search:** `rg "message\.(includes|contains)|\.to_string\(\)\.contains\(|_ =>" src crates web/src cli/src --glob '!*test*'`.
 
 ## Output Whose Shape Depends On The Data
 
@@ -186,7 +186,7 @@ A feature moves to another tool and its options stay behind (the simulator lease
 
 **Do instead:** delete what the change orphans, in the same pull request. When a feature moves, read every caller of the function it used: an option none of them passes goes with the feature.
 
-**Search:** `entire graph neighbors --repo . --head --format agent --symbol <Name> --direction in` for each export you stop using; `rg "allow\(dead_code\)" web/src cli/src`; `rg "runLocked\("` (the callers of the function a moved feature used, for options none of them passes); `rg "Retry-After|retryAfter" src web cli` for what remains of the Rust API.
+**Search:** `entire graph neighbors --repo . --head --format agent --symbol <Name> --direction in` for each export you stop using; `rg "allow\(dead_code\)" crates web/src cli/src`; `rg "runLocked\("` (the callers of the function a moved feature used, for options none of them passes); `rg "Retry-After|retryAfter" src web cli` for what remains of the Rust API.
 
 ## A Reader For A Format Nobody Wrote
 
