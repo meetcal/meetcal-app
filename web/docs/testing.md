@@ -132,10 +132,13 @@ joins that list. The suite also checks deep links, subscription handoffs, route
 metadata, mobile navigation, text zoom, landscape layouts, viewport overflow,
 touch-target sizing, semantic HTML, and serious or critical WCAG issues.
 
-In CI (`.github/workflows/web.yml`) the browser tests wait only for the production
-build, not for the Rust checks, and run as six jobs: two Chromium shards and four of
-WebKit, which is about three times slower. A failed job uploads its screenshots, traces,
-and HTML report as a workflow artifact named after its engine and shard.
+CI splits the suite across six runners: two for Chromium and four WebKit shards, since
+WebKit is about three times slower (the `browser-tests` matrix in `.github/workflows/web.yml`). Every runner tests the
+one site the `build` job made. A project added to `playwright.config.ts` runs in CI only
+once the matrix names it; `tests/config/browser-matrix.test.mjs` fails until it does.
+
+Each runner uploads its Playwright screenshots, traces, and HTML report as its own
+workflow artifact, `playwright-report-<shard>`.
 
 Run one project while iterating (`npm run test:e2e:desktop`,
 `npm run test:e2e:mobile`, or `npx playwright test --project=desktop-chromium`).

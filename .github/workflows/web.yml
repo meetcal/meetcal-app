@@ -102,7 +102,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  site-checks:
+  site-configuration:
     name: Site configuration and test types
     needs: build
     runs-on: ubuntu-latest
@@ -130,19 +130,37 @@ jobs:
         run: npm run test:config
 
   browser-tests:
-    name: Browser tests (${{ matrix.engine }} ${{ matrix.shard }})
+    name: Browser tests (${{ matrix.name }})
     needs: build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { engine: chromium, shard: 1/2 }
-          - { engine: chromium, shard: 2/2 }
-          - { engine: webkit, shard: 1/4 }
-          - { engine: webkit, shard: 2/4 }
-          - { engine: webkit, shard: 3/4 }
-          - { engine: webkit, shard: 4/4 }
+          - name: desktop Chromium
+            artifact: desktop-chromium
+            browser: chromium
+            select: --project=desktop-chromium
+          - name: phone Chromium
+            artifact: mobile-chromium
+            browser: chromium
+            select: --project=mobile-chromium --project=small-mobile-chromium
+          - name: WebKit 1/4
+            artifact: webkit-1
+            browser: webkit
+            select: --project=desktop-webkit --project=mobile-webkit --shard=1/4
+          - name: WebKit 2/4
+            artifact: webkit-2
+            browser: webkit
+            select: --project=desktop-webkit --project=mobile-webkit --shard=2/4
+          - name: WebKit 3/4
+            artifact: webkit-3
+            browser: webkit
+            select: --project=desktop-webkit --project=mobile-webkit --shard=3/4
+          - name: WebKit 4/4
+            artifact: webkit-4
+            browser: webkit
+            select: --project=desktop-webkit --project=mobile-webkit --shard=4/4
     steps:
       - uses: actions/checkout@v7
 
@@ -161,15 +179,15 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Install the browser
-        run: npx playwright install --with-deps ${{ matrix.engine }} || npx playwright install --with-deps ${{ matrix.engine }}
+        run: npx playwright install --with-deps --only-shell ${{ matrix.browser }} || npx playwright install --with-deps --only-shell ${{ matrix.browser }}
 
       - name: Run browser tests
-        run: npm run test:e2e -- --project='*-${{ matrix.engine }}' --shard=${{ matrix.shard }}
+        run: npm run test:e2e -- ${{ matrix.select }}
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: playwright-report-${{ matrix.engine }}-${{ strategy.job-index }}
+          name: playwright-report-${{ matrix.artifact }}
           path: |
             web/playwright-report
             web/test-results
