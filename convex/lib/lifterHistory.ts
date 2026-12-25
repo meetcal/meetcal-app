@@ -76,6 +76,8 @@ export function athleteResults(lifter: LifterCard | null, rows: readonly ApiLift
   };
 }
 
+export const hasResults = (answer: AthleteResults) => answer.json !== '[]';
+
 export const unlinked = (row: ApiLiftingResult) => row.lifter_id === undefined;
 
 export function rowsByLifter(history: readonly ApiLiftingResult[]): Map<string, ApiLiftingResult[]> {

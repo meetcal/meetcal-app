@@ -1,7 +1,7 @@
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { DAY_MS, isoDateOf } from './dates';
-import { escapeHtml } from './email';
+import { escapeHtml } from './escapeHtml';
 import { apiError, isValidIsoDate } from './validation';
 
 export const MAX_MEET_SUBMISSION_FILES = 10;

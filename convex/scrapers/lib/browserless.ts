@@ -2,7 +2,8 @@ import * as Effect from 'effect/Effect';
 
 import { isRecord } from '../../lib/json';
 import { botChallengeOf } from './botChallenge';
-import { HttpStatusError, requested, requestSignal } from './http';
+import { requestSignal } from '../../lib/effects';
+import { HttpStatusError, requested } from './http';
 import { SourceUnreadable } from './sourceError';
 import { squash } from '../../lib/normalize';
 
