@@ -9,6 +9,7 @@ import {
 export type DownloadStatus = {
   isDownloaded: boolean;
   lastSynced: number | null;
+  isUnreadable?: boolean;
 };
 
 export type DownloadStatusesLoad = "loading" | "loaded" | "failed";
@@ -50,7 +51,7 @@ export function describeDownloadStatus(
   load: DownloadStatusesLoad,
   status: DownloadStatus | undefined,
 ): string {
-  if (load === "failed") return "Couldn't read offline data";
+  if (load === "failed" || (load === "loaded" && status?.isUnreadable)) return "Couldn't read offline data";
   if (load === "loading" || !status) return "Checking…";
   if (!status.lastSynced) return "Not downloaded yet";
   return `Last synced ${formatDistanceToNow(new Date(status.lastSynced), { addSuffix: true })}`;

@@ -35,9 +35,12 @@ export const whatWasChecked = (): string => {
 
 const READ_AS_TEXT = /\.(?:rs|swift|kt)$|^(?:web|cli)\/.*\.json$/;
 
+const nativeFolder = (path: string): string[] => /^(?:plugins|targets)\/([^/]+)\//.exec(path)?.slice(1) ?? [];
+
 export const testsThatReadAsText = (paths: readonly string[]): string[] => {
-  const names = new Set(paths.filter((path) => READ_AS_TEXT.test(path)).map((path) => basename(path)));
-  return [...names].flatMap((name) =>
+  const names = new Set(paths.filter((path) => READ_AS_TEXT.test(path)).flatMap((path) => [basename(path), ...nativeFolder(path)]));
+  const found = [...names].flatMap((name) =>
     spawnSync('git', ['grep', '-lwF', '--untracked', '-e', name, '--', '*.test.ts', '*.test.tsx'], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean),
   );
+  return [...new Set(found)];
 };

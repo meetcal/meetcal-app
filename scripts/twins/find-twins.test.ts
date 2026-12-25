@@ -34,6 +34,12 @@ describe('findTwins', () => {
     expect(namesOf({ path: 'convex/a.ts', text }, { path: 'convex/b.ts', text: text.replace('first', 'top') })).toEqual([['first', 'top']]);
   });
 
+  it('still finds copies whose shared list differs only in quotes and layout', () => {
+    const list = "const KINDS = ['a', 'b'];\nconst first = (list: string[]) => list.filter((kind) => KINDS.includes(kind)).length;";
+    const reformatted = list.replace("['a', 'b']", '[\n  "a",\n  "b",\n]').replace('first', 'top');
+    expect(namesOf({ path: 'src/a.ts', text: list }, { path: 'src/b.ts', text: reformatted })).toEqual([['first', 'top']]);
+  });
+
   it('does not ask the app and Convex to share a function they cannot import from each other', () => {
     expect(namesOf(squash, { ...squash, path: 'src/lib/a.ts' })).toEqual([]);
   });

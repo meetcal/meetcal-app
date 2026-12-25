@@ -158,14 +158,20 @@ describe("useOfflineData download statuses", () => {
     act(() => tree.unmount());
   });
 
-  it("does not show a download as missing when its copy cannot be read", async () => {
+  it("marks only the download it could not read, and lets it be downloaded again", async () => {
     const getItem = jest.mocked(AsyncStorage.getItem);
     const read = getItem.getMockImplementation();
-    getItem.mockImplementation(async () => {
-      throw new Error("I/O error");
+    getItem.mockImplementation(async (key: string) => {
+      if (key === OFFLINE_CACHE_KEYS.wsoRecords) throw new Error("I/O error");
+      return read?.(key) ?? null;
     });
     const tree = await mount();
-    expect(captured!.statusesLoad).toBe("failed");
+    const { wsoRecords, standards, records } = captured!.downloadStatuses;
+    expect(captured!.statusesLoad).toBe("loaded");
+    expect(captured!.formatLastSynced(wsoRecords)).toBe("Couldn't read offline data");
+    expect(captured!.isRowReady(wsoRecords)).toBe(true);
+    expect(captured!.formatLastSynced(standards)).toMatch(/^Last synced/);
+    expect(captured!.formatLastSynced(records)).toBe("Not downloaded yet");
     getItem.mockImplementation(read);
     act(() => tree.unmount());
   });

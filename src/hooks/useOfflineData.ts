@@ -66,6 +66,17 @@ import {
   type DownloadStatusesLoad,
 } from "@/utils/offline";
 
+const COMPETITION_CACHES = ["standards", "qualifyingTotals", "intlRankings", "records", "wsoRecords", "adaptiveRecords"] as const;
+
+async function readSyncTime(name: string, read: () => Promise<number | null>): Promise<number | null | "unreadable"> {
+  try {
+    return await read();
+  } catch (error) {
+    console.error(`Could not read when ${name} was downloaded:`, error);
+    return "unreadable";
+  }
+}
+
 export const useOfflineData = () => {
   const { availableMeets, isLoading: isMeetLoading } = useSelectedMeet();
   const availableMeetNames = useMemo(
@@ -172,60 +183,27 @@ export const useOfflineData = () => {
     
       const loadStatuses = useCallback(async () => {
         const nextStatuses: Record<string, DownloadStatus> = {};
-    
-        const [
-          standardsCache,
-          totalsCache,
-          rankingsCache,
-          recordsCache,
-          wsoCache,
-          adaptiveCache,
-        ] = await Promise.all([
-          getOfflineCacheSyncedAt(OFFLINE_CACHE_KEYS.standards),
-          getOfflineCacheSyncedAt(OFFLINE_CACHE_KEYS.qualifyingTotals),
-          getOfflineCacheSyncedAt(OFFLINE_CACHE_KEYS.intlRankings),
-          getOfflineCacheSyncedAt(OFFLINE_CACHE_KEYS.records),
-          getOfflineCacheSyncedAt(OFFLINE_CACHE_KEYS.wsoRecords),
-          getOfflineCacheSyncedAt(OFFLINE_CACHE_KEYS.adaptiveRecords),
-        ]);
 
-        nextStatuses.standards = {
-          isDownloaded: standardsCache !== null,
-          lastSynced: standardsCache,
-        };
-        nextStatuses.qualifyingTotals = {
-          isDownloaded: totalsCache !== null,
-          lastSynced: totalsCache,
-        };
-        nextStatuses.intlRankings = {
-          isDownloaded: rankingsCache !== null,
-          lastSynced: rankingsCache,
-        };
-        nextStatuses.records = {
-          isDownloaded: recordsCache !== null,
-          lastSynced: recordsCache,
-        };
-        nextStatuses.wsoRecords = {
-          isDownloaded: wsoCache !== null,
-          lastSynced: wsoCache,
-        };
-        nextStatuses.adaptiveRecords = {
-          isDownloaded: adaptiveCache !== null,
-          lastSynced: adaptiveCache,
-        };
-    
+        await Promise.all(
+          COMPETITION_CACHES.map(async (id) => {
+            const syncedAt = await readSyncTime(id, () => getOfflineCacheSyncedAt(OFFLINE_CACHE_KEYS[id]));
+            nextStatuses[id] =
+              syncedAt === "unreadable"
+                ? { isDownloaded: false, lastSynced: null, isUnreadable: true }
+                : { isDownloaded: syncedAt !== null, lastSynced: syncedAt };
+          }),
+        );
+
         const downloadedMeetIds = await getExplicitlyDownloadedMeetIds();
         for (const meet of availableMeets) {
-          const explicitlyDownloaded = downloadedMeetIds.has(meet.name);
-          const lastSynced = explicitlyDownloaded
-            ? await getLastSyncTime(meet.name)
-            : null;
-          nextStatuses[getMeetDownloadId(meet.name)] = {
-            isDownloaded: explicitlyDownloaded,
-            lastSynced: lastSynced ?? null,
-          };
+          const isDownloaded = downloadedMeetIds.has(meet.name);
+          const syncedAt = isDownloaded ? await readSyncTime(meet.name, () => getLastSyncTime(meet.name)) : null;
+          nextStatuses[getMeetDownloadId(meet.name)] =
+            syncedAt === "unreadable"
+              ? { isDownloaded, lastSynced: null, isUnreadable: true }
+              : { isDownloaded, lastSynced: syncedAt };
         }
-    
+
         return nextStatuses;
       }, [availableMeets]);
     
@@ -317,7 +295,7 @@ export const useOfflineData = () => {
           const statuses = await loadStatuses();
           const result = await refreshOfflineDownloads(
             competitionItems
-              .filter((item) => statuses[item.id]?.isDownloaded)
+              .filter((item) => statuses[item.id]?.isDownloaded || statuses[item.id]?.isUnreadable)
               .map((item) => ({
                 id: item.id,
                 title: item.title,

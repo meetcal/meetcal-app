@@ -75,7 +75,15 @@ describe("bounded browse caches", () => {
     expect(mockMemory.has(KEY)).toBe(false);
   });
 
-  it("keeps the stored entries when they cannot be read, and still answers the new one", async () => {
+  it("replaces a cache that can never be read, so it works again", async () => {
+    await writeBoundedCacheEntry(KEY, "a", "A", 5);
+    const getItem = jest.mocked(AsyncStorage.getItem);
+    getItem.mockRejectedValueOnce(new Error("disk")).mockRejectedValueOnce(new Error("disk"));
+    await writeBoundedCacheEntry(KEY, "b", "B", 5);
+    await expect(readBoundedCacheEntry(KEY, "b", readUnknown)).resolves.toMatchObject({ data: "B" });
+  });
+
+  it("keeps the stored entries when one read of them fails", async () => {
     await writeBoundedCacheEntry(KEY, "a", "A", 5);
     jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error("disk"));
     await expect(writeBoundedCacheEntry(KEY, "b", "B", 5)).resolves.toMatchObject({ data: "B" });

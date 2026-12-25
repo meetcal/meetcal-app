@@ -4,6 +4,7 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
 import { attempt, UsageError } from '../effects/script-error';
+import { hashOfFolder } from './content-hash';
 
 const CASES_DIRECTORY = resolve(__dirname, 'cases');
 
@@ -36,7 +37,7 @@ const CaseFile = Schema.Struct({
 });
 
 export type CaseCheck = typeof Check.Type;
-export type EvalCase = typeof CaseFile.Type & { id: string; directory: string; prompt: string };
+export type EvalCase = typeof CaseFile.Type & { id: string; directory: string; prompt: string; version: string };
 
 const decodeCaseFile = Schema.decodeUnknownEffect(Schema.fromJsonString(CaseFile));
 
@@ -51,8 +52,9 @@ export const readCase = Effect.fnUntraced(function* (id: string) {
   if (!existsSync(join(directory, 'case.json'))) {
     return yield* new UsageError({ message: `No case named ${id}. Cases: ${allCaseIds().join(', ')}` });
   }
+  const version = yield* attempt(() => hashOfFolder(directory));
   const file = yield* decodeCaseFile(yield* attempt(() => readFileSync(join(directory, 'case.json'), 'utf8')));
   const prompt = yield* attempt(() => readFileSync(join(directory, 'prompt.md'), 'utf8').trim());
-  const evalCase: EvalCase = { ...file, id, directory, prompt };
+  const evalCase: EvalCase = { ...file, id, directory, prompt, version };
   return evalCase;
 });

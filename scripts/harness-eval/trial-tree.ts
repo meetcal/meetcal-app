@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 import type { EvalCase } from './case-file';
+import { hashOfFiles } from './content-hash';
 
 export const ROOT = resolve(__dirname, '..', '..');
 const EVAL_PATH = 'scripts/harness-eval';
@@ -55,22 +56,10 @@ export const commitOf = (harness: string): string => (harness === WORKTREE_HARNE
 const worktreeHarnessFiles = (): string[] =>
   lines(git(ROOT, ['ls-files', '--cached', '--others', '--exclude-standard', '--', ...HARNESS_PATHS])).filter((path) => existsSync(join(ROOT, path)));
 
-const hashOf = (files: readonly { name: string; path: string }[], start = ''): string => {
-  const content = createHash('sha256').update(start);
-  for (const { name, path } of files) if (lstatSync(path).isFile()) content.update(`${name}\0`).update(readFileSync(path));
-  return content.digest('hex').slice(0, 12);
-};
-
-export const gradingVersion = ({ directory }: EvalCase, judge: string): string =>
-  hashOf(
-    readdirSync(directory, { recursive: true, encoding: 'utf8' }).sort().map((name) => ({ name, path: join(directory, name) })),
-    judge,
-  );
-
 export const harnessName = (harness: string): string => {
   if (harness !== WORKTREE_HARNESS) return harness;
   const files = worktreeHarnessFiles().filter((file) => !file.startsWith(`${EVAL_PATH}/cases/`));
-  return `${WORKTREE_HARNESS}@${hashOf(files.map((name) => ({ name, path: join(ROOT, name) })))}`;
+  return `${WORKTREE_HARNESS}@${hashOfFiles(ROOT, files)}`;
 };
 
 const copyHarness = (work: string, harness: string) => {

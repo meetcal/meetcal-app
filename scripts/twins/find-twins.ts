@@ -70,21 +70,24 @@ const isLiteral = (node: ts.Expression) => ts.isLiteralExpression(node) || (ts.i
 
 const withoutTypes = (node: ts.Node, file: ts.SourceFile): string => {
   if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return '';
+  if (ts.isStringLiteralLike(node)) return JSON.stringify(node.text);
   const children = node.getChildren(file);
-  return children.length === 0 ? node.getText(file) : children.map((child) => withoutTypes(child, file)).join(' ');
+  if (children.length === 0) return node.getText(file);
+  const isTrailingComma = (child: ts.Node) => child.kind === ts.SyntaxKind.CommaToken && child === children.at(-1);
+  return children.filter((child) => !isTrailingComma(child)).map((child) => withoutTypes(child, file)).join(' ');
 };
 
 const valueOf = (node: ts.Expression): ts.Expression => (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node) ? valueOf(node.expression) : node);
 
 const meaningOf = (name: string, initializer: ts.Expression, file: ts.SourceFile): string => {
   const value = valueOf(initializer);
-  return isLiteral(value) || isFunctionNode(value) ? value.getText(file) : `${name}=${withoutTypes(value, file)}`;
+  return isLiteral(value) || isFunctionNode(value) ? withoutTypes(value, file) : `${name}=${withoutTypes(value, file)}`;
 };
 
 const fileLevelMeanings = (file: ts.SourceFile): Map<string, string> => {
   const meanings = new Map<string, string>();
   for (const statement of file.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name) meanings.set(statement.name.text, statement.getText(file));
+    if (ts.isFunctionDeclaration(statement) && statement.name) meanings.set(statement.name.text, withoutTypes(statement, file));
     if (!ts.isVariableStatement(statement)) continue;
     for (const { name, initializer } of statement.declarationList.declarations) {
       if (ts.isIdentifier(name) && initializer) meanings.set(name.text, meaningOf(name.text, initializer, file));

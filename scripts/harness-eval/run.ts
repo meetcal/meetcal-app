@@ -12,7 +12,7 @@ import { runClaude, transcriptPath } from './claude';
 import { gradeTrial, type CheckResult } from './grade';
 import { renderComparison, renderScores, sameSetup, trialGraded, trialPassed, withRerunTrials, type RunSummary, type Setup, type TrialResult } from './report';
 import { callLines, parseTranscript, type Transcript } from './transcript';
-import { buildTrialTree, commitOf, finalDiff, gradingVersion, harnessName, nameThatHidesTheCase, openTrialTree, relinkDependenciesAnAgentRemoved, ROOT, writeSystemPrompt, type TrialTree } from './trial-tree';
+import { buildTrialTree, commitOf, finalDiff, harnessName, nameThatHidesTheCase, openTrialTree, relinkDependenciesAnAgentRemoved, ROOT, writeSystemPrompt, type TrialTree } from './trial-tree';
 
 const RUNS_DIRECTORY = join(ROOT, '.harness-eval');
 const TREES_DIRECTORY = join(tmpdir(), 't3code');
@@ -107,6 +107,7 @@ const withoutTheAnswers = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({ ...e
 const askTheAgent = Effect.fnUntraced(function* ({ evalCase, trial }: Trial, options: Options) {
   const settings = caseFile(evalCase, 'settings.json');
   const directory = treeDirectory({ evalCase, trial }, options.label);
+  yield* attempt(() => rmSync(resultPath({ evalCase, trial }, options.label), { force: true }));
   const tree = yield* attempt(() => buildTrialTree(directory, evalCase, options.harness));
   if ((yield* attempt(() => harnessName(options.harness))) !== options.setup.harness) return yield* new ScriptError({ message: 'the harness files changed after this run started: run this case again' });
   const transcript = yield* runClaude({
@@ -153,8 +154,12 @@ const selfTest = Effect.fnUntraced(function* (evalCase: EvalCase, options: Optio
   return verdicts.every(Boolean);
 });
 
+const gradedWith = ({ evalCase }: Trial, judge: string) => `${evalCase.version} ${judge}`;
+
+const resultPath = (trial: Trial, label: string) => join(resultsDirectory(trial, label), 'result.json');
+
 const recordedResult = (trial: Trial, label: string): TrialResult | null => {
-  const path = join(resultsDirectory(trial, label), 'result.json');
+  const path = resultPath(trial, label);
   return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as TrialResult) : null;
 };
 
@@ -182,7 +187,6 @@ const trialThatNeverRan = ({ evalCase, trial }: Trial, setup: Setup, failure: st
 
 const runTrial = Effect.fnUntraced(function* (trial: Trial, options: Options) {
   const startedAt = Date.now();
-  const gradedWith = yield* attempt(() => gradingVersion(trial.evalCase, options.judge));
   const { tree, transcript, diff } = yield* options.regrade ? reopenTrial(trial, options) : askTheAgent(trial, options);
   const minutes = (Date.now() - startedAt) / 60_000;
   yield* attempt(() => relinkDependenciesAnAgentRemoved(tree.work));
@@ -198,9 +202,9 @@ const runTrial = Effect.fnUntraced(function* (trial: Trial, options: Options) {
     turns: transcript.turns,
     costUsd: transcript.costUsd,
     setup: options.setup,
-    gradedWith,
+    gradedWith: gradedWith(trial, options.judge),
   };
-  yield* attempt(() => writeFileSync(join(resultsDirectory(trial, options.label), 'result.json'), JSON.stringify(result, null, 2)));
+  yield* attempt(() => writeFileSync(resultPath(trial, options.label), JSON.stringify(result, null, 2)));
   if (!options.keep && !options.regrade) yield* attempt(() => rmSync(tree.directory, { recursive: true, force: true }));
   console.log(describeTrial(result));
   return result;
@@ -209,7 +213,7 @@ const runTrial = Effect.fnUntraced(function* (trial: Trial, options: Options) {
 const gradedBefore = (trial: Trial, { label, setup, judge }: Options) =>
   attempt((): TrialResult | null => {
     const result = recordedResult(trial, label);
-    if (result === null || result.gradedWith !== gradingVersion(trial.evalCase, judge)) return null;
+    if (result === null || result.gradedWith !== gradedWith(trial, judge)) return null;
     return trialGraded(result) && sameSetup(result, setup) ? result : null;
   });
 
@@ -252,8 +256,8 @@ const main = Effect.gen(function* () {
       ),
     { concurrency },
   );
-  if (!finished.flat().some(trialGraded)) return yield* new ScriptError({ message: `No trial was graded, so ${options.label} keeps its earlier scores` });
   const earlier = existsSync(summaryPath(options.label)) ? (yield* readSummary(options.label)).trials : [];
+  if (earlier.some(trialGraded) && !finished.flat().some(trialGraded)) return yield* new ScriptError({ message: `No trial was graded, so ${options.label} keeps its earlier scores` });
   const caseIds = cases.map(({ id }) => id);
   const summary: RunSummary = { label: options.label, ...setup, trials: withRerunTrials(earlier, { setup, caseIds, trials: finished.flat() }) };
   const leftOut = earlier.filter((trial) => !caseIds.includes(trial.caseId) && !sameSetup(trial, setup)).length;
