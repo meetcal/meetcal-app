@@ -1,0 +1,196 @@
+import type { TableNames } from '../../convex/_generated/dataModel';
+import { DAY_MS, isoDateOf } from '../../convex/lib/dates';
+import { errorMessage } from '../../convex/lib/errors';
+import { WATCHED_PAGES } from '../../convex/scrapers/parse/watchedPages';
+import { brokenLinkCheck, brokenPdfChecks, emptiedStartListChecks, failureChecks, fallbackChecks, refusedRequestChecks, rowChecks, unavailableChecks, unreadChecks, type VerifiedRows } from './checks';
+import { documentReport, documentsOf, noLongerRead, pairedWithOld, type SourceDocument } from './documents';
+import { cronRunOf, VERIFIED_JOBS, type Federation, type VerifiedTable } from './jobs';
+import { memoryConvex, type StoredRow, type TableRows } from './memory-convex';
+import { installSourceNetwork, replayTransport, type Exchange, type Transport } from './network';
+import { recordChanges } from './record-diff';
+import { verdictOf, type Check, type DocumentReport, type JobReport, type RecordChange } from './report';
+
+const RECENT_CHANGE_DAYS = 7;
+const LINK_CHECKS_AT_ONCE = 6;
+const LINK_TIMEOUT_MS = 30_000;
+const SETTINGS_THAT_SEND_EMAIL = ['URLWATCH_EMAIL', 'ALERT_EMAIL'];
+const DATED_TABLES: ReadonlySet<TableNames> = new Set(['meets']);
+
+const verifiedJob = (job: string) => {
+  const found = VERIFIED_JOBS[job];
+  if (!found) throw new Error(`no verified job ${job}`);
+  return found;
+};
+
+const writtenTables = (job: string) => Object.keys(verifiedJob(job).writes) as VerifiedTable[];
+
+export function tablesFor(jobs: readonly string[]): TableNames[] {
+  const tables = jobs.flatMap((job) => [...writtenTables(job), ...(verifiedJob(job).reads ?? [])]);
+  return [...new Set<TableNames>([...tables, ...(tables.some((table) => DATED_TABLES.has(table)) ? (['meet_result_titles'] as const) : [])])];
+}
+
+export type JobRun = { rows: VerifiedRows; exchanges: Exchange[]; refused: string[]; result: unknown; failure: { error: unknown } | null };
+
+type RunOptions = { seed: TableRows; transport: Transport; only?: readonly string[] | null; allowShrink?: boolean };
+
+export async function runJob(job: string, { seed, transport, only = null, allowShrink = false }: RunOptions): Promise<JobRun> {
+  const run = cronRunOf(job, only);
+  const needed = Object.fromEntries(tablesFor([job]).map((table) => [table, seed[table] ?? []]));
+  for (const setting of SETTINGS_THAT_SEND_EMAIL) delete process.env[setting];
+  const convex = await memoryConvex(needed, allowShrink ? { allowShrink } : {});
+  const { writes } = verifiedJob(job);
+  const scopedRows = async () => {
+    const scoped = new Map<VerifiedTable, StoredRow[]>();
+    for (const [table, isOurs] of Object.entries(writes) as [VerifiedTable, (row: StoredRow) => boolean][]) scoped.set(table, (await convex.rows(table)).filter(isOurs));
+    return scoped;
+  };
+  const before = await scopedRows();
+  const network = installSourceNetwork(transport);
+  let result: unknown;
+  let failure: JobRun['failure'] = null;
+  try {
+    result = await run(convex.runAction);
+  } catch (error) {
+    failure = { error };
+  } finally {
+    network.restore();
+  }
+  const after = await scopedRows();
+  const rows: VerifiedRows = {};
+  for (const table of writtenTables(job)) rows[table] = { before: before.get(table) ?? [], after: after.get(table) ?? [] };
+  return { rows, exchanges: network.exchanges, refused: network.refused, result, failure };
+}
+
+const textOf = (row: StoredRow | undefined, field: string) => (typeof row?.[field] === 'string' ? row[field] : '');
+
+function watchedPageReports({ before, after }: { before: StoredRow[]; after: StoredRow[] }, federations: readonly Federation[], now: number): { documents: DocumentReport[]; checks: Check[] } {
+  const documents: DocumentReport[] = [];
+  const checks: Check[] = [];
+  for (const { name, url, federation } of WATCHED_PAGES) {
+    if (federations.length && !federations.includes(federation)) continue;
+    const stored = before.find((row) => row.url === url);
+    const read = after.find((row) => row.url === url);
+    const failure = textOf(read, 'error');
+    if (failure) {
+      checks.push(...failureChecks(new Error(`${name}: ${failure}`)));
+      continue;
+    }
+    const document = (text: string): SourceDocument => ({ url, title: name, lines: text.split('\n') });
+    const [storedText, liveText, previousText] = [textOf(stored, 'text'), textOf(read, 'text'), textOf(stored, 'previousText')];
+    const changedAt = Number(stored?.changedAt ?? 0);
+    const alreadyAlerted = storedText === liveText && previousText !== '' && changedAt > now - RECENT_CHANGE_DAYS * DAY_MS;
+    if (alreadyAlerted) documents.push(documentReport(document(liveText), document(previousText), `Before the change on ${isoDateOf(changedAt)}`));
+    else documents.push(documentReport(document(liveText), storedText ? document(storedText) : null, 'Stored in Convex'));
+  }
+  return { documents, checks };
+}
+
+const PDF_LINK = /^PDF: (.+)$/gm;
+
+function watchedPdfLinks(pages: readonly StoredRow[], federations: readonly Federation[]): { links: string[]; checks: Check[] } {
+  const found = WATCHED_PAGES.filter((page) => federations.length === 0 || federations.includes(page.federation)).flatMap(({ url }) => {
+    const page = pages.find((row) => row.url === url);
+    return page?.error ? [] : [...textOf(page, 'text').matchAll(PDF_LINK)].map(([, href = '']) => ({ href, page: url, address: URL.parse(href, url)?.toString() ?? null }));
+  });
+  const links = found.flatMap(({ address }) => (address === null ? [] : [address]));
+  return { links: [...new Set(links)], checks: found.filter(({ address }) => address === null).map(({ href, page }) => brokenLinkCheck(href, page)) };
+}
+
+async function linkExchanges(urls: readonly string[], transport: Transport): Promise<Exchange[]> {
+  const waiting = [...urls];
+  const exchanges: Exchange[] = [];
+  const network = installSourceNetwork(transport);
+  const worker = async () => {
+    for (let url = waiting.shift(); url !== undefined; url = waiting.shift()) {
+      await fetch(url, { signal: AbortSignal.timeout(LINK_TIMEOUT_MS) }).then((response) => response.arrayBuffer()).catch(() => null);
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: LINK_CHECKS_AT_ONCE }, worker));
+    exchanges.push(...network.exchanges);
+  } finally {
+    network.restore();
+  }
+  return exchanges;
+}
+
+const wasRefused = (checks: readonly Check[]) => checks.some((check) => check.kind === 'write-refused');
+
+async function rowsWithoutRefusal(job: string, first: JobRun, options: RunOptions): Promise<VerifiedRows | null> {
+  const again = await runJob(job, { ...options, transport: replayTransport(first.exchanges), allowShrink: true });
+  const stillFails = again.failure !== null && /ArgumentValidationError|Validator error/.test(errorMessage(again.failure.error));
+  return stillFails ? null : again.rows;
+}
+
+export type Baseline = { label: string; documents: readonly SourceDocument[] };
+
+export type VerifyOptions = {
+  seed: TableRows;
+  transport: Transport;
+  federations: readonly Federation[];
+  only?: readonly string[] | null;
+  baseline: Baseline | null;
+  now?: number;
+};
+
+export type VerifiedJobRun = { report: JobReport; documents: SourceDocument[] };
+
+export function jobNotVerified(job: string, error: unknown): JobReport {
+  const { label, federations } = verifiedJob(job);
+  const checks = failureChecks(error).map((check): Check => ({ ...check, severity: 'error' }));
+  return { job, label, federations: [...federations], verdict: 'problems', durationMs: 0, checks, tables: [], showsRefusedChanges: false, changes: [], documents: [] };
+}
+
+export async function verifyJob(job: string, { seed, transport, federations, only = null, baseline, now = Date.now() }: VerifyOptions): Promise<VerifiedJobRun> {
+  const started = performance.now();
+  const { label, federations: jobFederations } = verifiedJob(job);
+  const run = await runJob(job, { seed, transport, only });
+  const { rows, exchanges, refused, result, failure } = run;
+  const readChecks = failure ? failureChecks(failure.error) : [...(rows.watched_pages ? [] : unavailableChecks(exchanges)), ...unreadChecks(result, exchanges, only)];
+  const checks = [...readChecks, ...emptiedStartListChecks(result, rows.athletes?.before ?? []), ...refusedRequestChecks(refused), ...fallbackChecks(job, exchanges)];
+  const allowedRows = wasRefused(checks) ? await rowsWithoutRefusal(job, run, { seed, transport, only }) : null;
+  const comparedRows = allowedRows ?? rows;
+  const changes: RecordChange[] = [];
+  const documents: SourceDocument[] = [];
+  const documentReports: DocumentReport[] = [];
+  if (rows.watched_pages) {
+    const pages = watchedPageReports(rows.watched_pages, federations, now);
+    const pdfs = watchedPdfLinks(rows.watched_pages.after, federations);
+    checks.push(...pages.checks, ...pdfs.checks, ...brokenPdfChecks(await linkExchanges(pdfs.links, transport)));
+    documentReports.push(...pages.documents);
+  } else {
+    checks.push(...rowChecks(rows, now), ...brokenPdfChecks(exchanges));
+    for (const table of writtenTables(job)) changes.push(...recordChanges(table, comparedRows[table]?.before ?? [], comparedRows[table]?.after ?? []));
+    documents.push(...(await documentsOf(exchanges)));
+    documentReports.push(...pairedWithOld(documents, baseline?.documents ?? []).map((pair) => documentReport(pair.now, pair.before, baseline?.label ?? null)));
+    if (only === null && readChecks.length === 0) {
+      documentReports.push(...noLongerRead(documents, baseline?.documents ?? []).map((gone) => documentReport({ ...gone, title: `${gone.title} (no longer read)`, lines: [] }, gone, baseline?.label ?? null)));
+    }
+  }
+  const countOf = (table: string, kind: 'add' | 'update' | 'remove') => changes.filter((change) => change.table === table && change.kind === kind).length;
+  const tables = rows.watched_pages
+    ? []
+    : writtenTables(job).map((table) => ({
+        table,
+        before: comparedRows[table]?.before.length ?? 0,
+        after: comparedRows[table]?.after.length ?? 0,
+        added: countOf(table, 'add'),
+        updated: countOf(table, 'update'),
+        removed: countOf(table, 'remove'),
+      }));
+  return {
+    documents,
+    report: {
+      job,
+      label,
+      federations: [...jobFederations],
+      verdict: verdictOf(checks, changes, documentReports),
+      durationMs: Math.round(performance.now() - started),
+      checks,
+      tables,
+      showsRefusedChanges: allowedRows !== null,
+      changes,
+      documents: documentReports,
+    },
+  };
+}

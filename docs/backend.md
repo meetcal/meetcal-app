@@ -280,6 +280,22 @@ The watchdog's own runs are recorded in `cron_status` under `cron-watchdog`, and
 npx convex env set HEARTBEAT_URL https://hc-ping.com/<uuid> --prod
 ```
 
+### Checking a source before a sync writes
+
+`bun run verify-scrapers` runs the scrapers above against the live pages and PDFs and shows what each would change in Convex, without writing to it. Use it on a `urlwatch` alert, after a parser change, or before overriding a refused deletion:
+
+```sh
+bun run verify-scrapers --federation WCH          # against dev, read with DEV_CONVEX_DEPLOY_KEY
+bun run verify-scrapers --job usamw-events --prod # against production, read with PROD_CONVEX_DEPLOY_KEY
+bun run verify-scrapers:view                      # the side-by-side page of the last run
+```
+
+It copies the job's tables into convex-test's in-memory backend, runs the job's real action there, and compares the rows before and after, so the diff holds what the ingest mutations and the deletion limits would really do. Nothing can reach Convex but the first read: rows are read through `/api/query`, which runs no mutation, and while a scraper runs, `scripts/verify-scrapers/network.ts` refuses any request to a Convex host and any request that is not a read, email included.
+
+It prints the rows to add, update and remove, and checks for invalid dates, missing time zones and places, unsound totals, large record drops, links to PDFs that do not open, and sources that did not answer or no longer parse. It exits 1 when a check found an error, or when a source did not answer and its rows were not compared ("not fully read"). When the deletion limits refuse a sync, it shows what that sync would have written. A problem in a row Convex already stores the same way is only a warning. `.verify-scrapers/` (not committed) holds the last run as `report.json` and `report.html`.
+
+The page shows the source text beside its earlier copy: a watched page against the text Convex stores, or against the text before its last change when `urlwatch` has already reported it (`previousText` in `watched_pages`, for the seven days after the change); any other source against the last run accepted with `--accept`, or its [golden snapshot](testing.md#golden-scraper-snapshots). The jobs left out, each with its reason, are in `UNVERIFIED_JOBS` (`scripts/verify-scrapers/jobs.ts`): the results and lifter jobs compare with their whole history.
+
 ### When a sync refuses to delete
 
 The syncs that delete what a source no longer lists refuse to delete more than a share of it at once, because a source that partly broke looks the same as data that went away. The run fails and the email says which limit was hit and the command to run once you have checked the source by hand:

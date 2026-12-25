@@ -1,0 +1,24 @@
+{
+  "job": "bwl-standards",
+  "only": null,
+  "recordedAt": "2026-12-25T06:23:18.327Z",
+  "seed": {},
+  "exchanges": [
+    {
+      "method": "GET",
+      "url": "https://britishweightlifting.org/wp-json/wp/v2/media?search=minimum-qualification-standards&mime_type=application/pdf&orderby=date&order=desc&per_page=20&_fields=date,source_url,title",
+      "body": null,
+      "status": 200,
+      "contentType": "application/json; charset=UTF-8",
+      "file": "01.json.gz"
+    },
+    {
+      "method": "GET",
+      "url": "https://britishweightlifting.org/wp-content/uploads/2026/10/2027-minimum-qualification-standards-090926002920.pdf",
+      "body": null,
+      "status": 200,
+      "contentType": "application/pdf",
+      "file": "02.pdf.gz"
+    }
+  ]
+}
