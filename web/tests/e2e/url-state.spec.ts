@@ -1,36 +1,41 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mockAuth, mockSubscribedUser, routeAction, routeNarrowedTable, routeQuery, textAnswer, valueAnswer } from "./support/api";
+import {
+  clubMeets,
+  eliteLists,
+  entrantRow,
+  meetRow,
+  nameSuggestions,
+  recordRow,
+  resultRow,
+  resultsOf,
+  scheduleRow,
+  wrappedChoice,
+  wrappedOf,
+} from "./support/answers";
+import { mockAuth, mockSubscribedUser, routeAction, routeNarrowedTable, routeQuery } from "./support/api";
 import { openApp } from "./support/app";
-
-const stats = {
-  totalWeightLifted: 1234, totalMeets: 3, makePercentage: 83.3, bestSnatch: 100, bestCleanJerk: 125, bestTotal: 225,
-  averageTotal: 212.5, topMeet: "Spring Open", improvementFromFirst: 5, longestMakeStreak: 7, favoriteAttempt: 2, yearRank: "Meet Regular",
-};
+import { type Fields, wireRow } from "./support/wire";
 
 async function routeWrapped(page: Page) {
   const asked: Record<string, unknown>[] = [];
-  await routeQuery(page, "results:search", (route) => route.fulfill(valueAnswer({ matched_name: null, suggestions: [], results: [], truncated: false })));
-  await routeQuery(page, "results:wrapped", (route, args) => {
+  await routeQuery(page, "results:search", () => nameSuggestions([]));
+  await routeQuery(page, "results:wrapped", (args) => {
     asked.push(args);
-    if (args.query === "Smith") return route.fulfill(valueAnswer({ kind: "ambiguous", names: ["Ann Smith", "Dee Smith"], truncated: false }));
-    return route.fulfill(valueAnswer({ kind: "athlete", name: String(args.query), stats }));
+    if (args.query === "Smith") return wrappedChoice(["Ann Smith", "Dee Smith"]);
+    return wrappedOf(String(args.query));
   });
   return asked;
 }
 
-const meet = (name: string, start: string) => ({
-  name, start_date: start, end_date: start, time_zone: "America/Los_Angeles", venue_city: "Oakland", venue_name: `${name} Arena`,
-  venue_state: "CA", venue_street: "100 Main St", venue_zip: "94612", status: "completed", venue_map_pdf_url: null, venue_map_apple_url: null,
-});
+const meetOn = (name: string, day: string) => meetRow(name, { start_date: day, end_date: day });
 const ODD_NAME = "A&B + José #1 100% Master's";
-const entrant = { member_id: "1", meet: "Meet Alpha", name: "Test Athlete", age: 27, club: "Test Barbell", wso: "Carolina", gender: "Female", weight_class: "69", entry_total: 220, adaptive: false, session_number: 1, session_platform: "Red" };
 
 async function routeMeets(page: Page) {
-  await routeQuery(page, "meets:list", (route) => route.fulfill(textAnswer([])));
-  await routeQuery(page, "meets:completed", (route) => route.fulfill(textAnswer([meet("Meet Alpha", "2026-06-20"), meet("Meet Bravo", "2026-05-20"), meet(ODD_NAME, "2026-04-20")])));
-  await routeQuery(page, "meets:schedule", (route, args) => route.fulfill(textAnswer([{ date: "2026-06-20", meet: args.meet, platform: `${String(args.meet)} Platform`, session_id: 1, start_time: "10:00", weigh_in_time: "08:00", weight_class: "69kg" }])));
-  await routeQuery(page, "meets:athletes", (route, args) => route.fulfill(textAnswer(args.meet === "Meet Alpha" ? [entrant] : [])));
-  await routeQuery(page, "results:byMeet", (route) => route.fulfill(textAnswer([])));
+  await routeQuery(page, "meets:list", () => []);
+  await routeQuery(page, "meets:completed", () => [meetOn("Meet Alpha", "2026-06-20"), meetOn("Meet Bravo", "2026-05-20"), meetOn(ODD_NAME, "2026-04-20")]);
+  await routeQuery(page, "meets:schedule", (args) => [scheduleRow(args.meet, { platform: `${String(args.meet)} Platform` })]);
+  await routeQuery(page, "meets:athletes", (args) => args.meet === "Meet Alpha" ? [entrantRow("Meet Alpha", "Test Athlete")] : []);
+  await routeQuery(page, "results:byMeet", () => []);
 }
 
 test("a Wrapped address opens that athlete's year for a signed-out visitor, and survives a reload", async ({ page }) => {
@@ -142,12 +147,12 @@ test("a meet whose name has marks and separators survives its address and a relo
 test("an athlete link from a meet's results comes back to the same meet", async ({ page }) => {
   await mockSubscribedUser(page);
   await routeMeets(page);
-  const result = { name: "Test Athlete", meet: "Meet Alpha", date: "2026-06-20", age: "Senior", body_weight: 70.5, snatch1: 95, snatch2: 100, snatch3: -103, snatch_best: 100, cj1: 120, cj2: 125, cj3: 0, cj_best: 125, total: 225, adaptive: false };
-  await routeQuery(page, "results:byMeet", (route) => route.fulfill(textAnswer([result])));
-  await routeQuery(page, "results:search", (route) => route.fulfill(valueAnswer({ matched_name: "Test Athlete", suggestions: [], results: [result], truncated: false })));
+  const result = resultRow("Test Athlete", "Meet Alpha");
+  await routeQuery(page, "results:byMeet", () => [result]);
+  await routeQuery(page, "results:search", () => resultsOf("Test Athlete", [result]));
   await openApp(page, "/meet-center?meet=Meet%20Alpha&section=results");
   await page.getByRole("link", { name: "Test Athlete" }).click();
-  await expect(page).toHaveURL(/\/results\?athlete=Test%20Athlete$/);
+  await expect(page).toHaveURL(/\/results\?athlete=Test%20Athlete&lifter=\d+$/);
   await page.goBack();
   await expect(page).toHaveURL(/\/meet-center\?meet=Meet%20Alpha&section=results$/);
   await expect(page.getByRole("button", { name: "Full Results", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -157,12 +162,12 @@ test("an athlete link from a meet's results comes back to the same meet", async 
 test("the dashboards open from their addresses and write their picks to them", async ({ page }) => {
   await mockSubscribedUser(page);
   await routeMeets(page);
-  await routeQuery(page, "reference:clubs", (route) => route.fulfill(textAnswer(["Other Club", "Test Barbell"])));
-  await routeQuery(page, "reference:clubMeets", (route) => route.fulfill(valueAnswer({ meets: [{ meet: "Meet Alpha", date: "2026-06-20", status: "completed", has_results: true }], truncated: false })));
+  await routeQuery(page, "reference:clubs", () => ["Other Club", "Test Barbell"]);
+  await routeQuery(page, "reference:clubMeets", () => clubMeets({ meet: "Meet Alpha", status: "completed", has_results: true }));
   const statsAsked: unknown[] = [];
-  await routeQuery(page, "reference:clubMeetStats", (route, args) => {
+  await routeQuery(page, "reference:clubMeetStats", (args) => {
     statsAsked.push([args.club, args.meet]);
-    return route.fulfill(valueAnswer({ total_athletes: 1, gold_medals: 1, silver_medals: 0, bronze_medals: 0, total_prs: 1, perfect_6_for_6: 0, total_weight_lifted: 225, snatch_make_rate: 67, cj_make_rate: 67, combined_make_rate: 67, athlete_results: [] }));
+    return wireRow("reference:clubMeetStats");
   });
   const meetSelect = page.locator("select").and(page.getByRole("combobox", { name: "Meet" }));
 
@@ -178,9 +183,9 @@ test("the dashboards open from their addresses and write their picks to them", a
   await expect(page.getByText("Gold medals")).toBeVisible();
 
   const wsoStatsAsked: unknown[] = [];
-  await routeQuery(page, "reference:wsoMeetStats", (route, args) => {
+  await routeQuery(page, "reference:wsoMeetStats", (args) => {
     wsoStatsAsked.push([args.wso, args.meet]);
-    return route.fulfill(valueAnswer({ total_athletes: 0, gold_medals: 0, silver_medals: 0, bronze_medals: 0, total_prs: 0, perfect_6_for_6: 0, total_weight_lifted: 0, snatch_make_rate: 0, cj_make_rate: 0, combined_make_rate: 0, athlete_results: [], meet_athletes: 1, wso_coverage: "full", members: [] }));
+    return wireRow("reference:wsoMeetStats");
   });
   await page.goto("/wso-dashboard?meet=Meet%20Alpha&wso=Carolina");
   await expect(page.getByText("WSO athletes")).toBeVisible();
@@ -199,9 +204,9 @@ test("a National Rankings address opens that ranking with the form showing it", 
   await mockSubscribedUser(page);
   const asked: Record<string, unknown>[] = [];
   for (const fn of ["reference:nationalRankings", "reference:nationalRankingsByYear"]) {
-    await routeQuery(page, fn, (route, args) => {
+    await routeQuery(page, fn, (args) => {
       asked.push(args);
-      return route.fulfill(textAnswer([{ name: "First Athlete", total: 260, date: "2026-03-01" }]));
+      return [wireRow(fn, { name: "First Athlete" })];
     });
   }
   await page.goto("/national-rankings?federation=USAMW&division=Women%27s%20Masters%20%2840-44%29%2069kg&year=2026");
@@ -225,15 +230,11 @@ test("a National Rankings address opens that ranking with the form showing it", 
 
 test("a WSO Elite address asks for that WSO and range", async ({ page }) => {
   await mockSubscribedUser(page);
-  await routeQuery(page, "reference:registrationWsos", (route) => route.fulfill(valueAnswer(["Carolina", "Florida"])));
+  await routeQuery(page, "reference:registrationWsos", () => ["Carolina", "Florida"]);
   const asked: Record<string, unknown>[] = [];
-  const empty = { men: [], women: [] };
-  await routeAction(page, "results:wsoElite", (route, args) => {
+  await routeAction(page, "results:wsoElite", (args) => {
     asked.push(args);
-    return route.fulfill(valueAnswer({ wso: args.wso, from: args.from, to: args.to, members: 54, rankings: {
-      overall: { percentA: empty, sinclair: empty, qpoints: empty }, youth: { percentA: empty, sinclair: empty },
-      junior: { percentA: empty, qpoints: empty, sinclair: empty }, senior: { percentA: empty, qpoints: empty, sinclair: empty },
-      masters: { qmasters: empty, percentA: empty, sinclair: empty } } }));
+    return { ...eliteLists({}), wso: args.wso, from: args.from, to: args.to };
   });
   await page.goto("/wso-elite?wso=Carolina&from=2024-02-01&to=2024-11-30");
   await expect(page.getByRole("heading", { name: "Overall — % of A standard" })).toBeVisible();
@@ -262,14 +263,12 @@ test("the header's link to a data page opens it empty again", async ({ page, isM
   await expect(page.getByText("Search for and select a meet to load its competition data.")).toBeVisible();
 });
 
-const recordRow = (gender: string, weight_class: string, total_record: number) => ({
-  age_category: "Senior", gender, weight_class, record_type: "USAW", snatch_record: total_record - 150, cj_record: 150, total_record,
-  snatch_by: null, cj_by: null, total_by: null,
-});
+const totalRecord = (gender: string, weight_class: string, total_record: number, overrides: Fields = {}) =>
+  recordRow({ gender, weight_class, total_record, ...overrides });
 
 async function routeRecords(page: Page) {
   return await routeNarrowedTable(page, "records", [
-    recordRow("Women", "77kg", 280), recordRow("Women", "69kg", 260), recordRow("Men", "89kg", 380),
+    totalRecord("Women", "77kg", 280), totalRecord("Women", "69kg", 260), totalRecord("Men", "89kg", 380),
   ]);
 }
 
@@ -305,9 +304,9 @@ test("arrowing through a closed select asks for the choice it settles on, once",
   test.skip(browserName !== "chromium", "Only Chromium steps a closed select's choice with the arrow keys.");
   await mockSubscribedUser(page);
   const asked = await routeNarrowedTable(page, "records", [
-    { ...recordRow("Women", "77kg", 280), record_type: "IWF" },
-    { ...recordRow("Women", "69kg", 260), record_type: "USAMW" },
-    recordRow("Men", "89kg", 380),
+    totalRecord("Women", "77kg", 280, { record_type: "IWF" }),
+    totalRecord("Women", "69kg", 260, { record_type: "USAMW" }),
+    totalRecord("Men", "89kg", 380),
   ]);
   await page.goto("/records");
   await expect(page.locator("tbody tr")).toHaveCount(3);
@@ -323,6 +322,39 @@ test("arrowing through a closed select asks for the choice it settles on, once",
   expect(asked.slice(before).map((args) => args.federation)).toEqual(["USAW"]);
 });
 
+test("arrowing through the sort menu adds one entry for the order it settles on", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Only Chromium steps a closed select's choice with the arrow keys.");
+  await mockSubscribedUser(page);
+  const asked = await routeRecords(page);
+  await page.goto("/records");
+  await expect(page.locator("tbody tr")).toHaveCount(3);
+  const before = asked.length;
+  const entries = await page.evaluate(() => history.length);
+  await page.getByLabel("Sort").focus();
+  for (let step = 0; step < 3; step += 1) await page.keyboard.press("ArrowDown");
+  await expect(page).toHaveURL(/\/records\?sort=snatch_asc$/);
+  expect(await page.evaluate(() => history.length)).toBe(entries + 1);
+  expect(asked).toHaveLength(before);
+});
+
+test("arrowing through Adaptive Records' genders adds one entry and asks once", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Only Chromium steps a closed select's choice with the arrow keys.");
+  await mockSubscribedUser(page);
+  const asked: unknown[] = [];
+  await routeQuery(page, "reference:adaptiveRecords", (args) => {
+    asked.push(args.gender);
+    return [wireRow("reference:adaptiveRecords")];
+  });
+  await page.goto("/adaptive-records");
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  const entries = await page.evaluate(() => history.length);
+  await page.getByRole("combobox", { name: "Gender", exact: true }).focus();
+  for (const key of ["ArrowDown", "ArrowUp", "ArrowDown"]) await page.keyboard.press(key);
+  await expect(page).toHaveURL(/\/adaptive-records\?gender=Women$/);
+  await expect.poll(() => asked).toEqual(["Men", "Women"]);
+  expect(await page.evaluate(() => history.length)).toBe(entries + 1);
+});
+
 test("a reference table address naming a choice the table does not offer shows every row", async ({ page }) => {
   await mockSubscribedUser(page);
   const asked = await routeRecords(page);
@@ -335,11 +367,11 @@ test("a reference table address naming a choice the table does not offer shows e
 
 test("WSO Records keeps its organization and filters in the address, and a new organization clears the filters", async ({ page }) => {
   await mockSubscribedUser(page);
-  await routeQuery(page, "reference:wsoList", (route) => route.fulfill(textAnswer(["Carolina", "Florida"])));
-  await routeQuery(page, "reference:wsoRecords", (route, args) => route.fulfill(textAnswer([
-    { ...recordRow("Women", "69kg", 200), wso: String(args.wso) },
-    { ...recordRow("Men", "89kg", 300), wso: String(args.wso) },
-  ])));
+  await routeQuery(page, "reference:wsoList", () => ["Carolina", "Florida"]);
+  await routeQuery(page, "reference:wsoRecords", (args) => [
+    wireRow("reference:wsoRecords", { gender: "Women", weight_class: "69kg", total_record: 200, wso: args.wso }),
+    wireRow("reference:wsoRecords", { gender: "Men", weight_class: "89kg", total_record: 300, wso: args.wso }),
+  ]);
   await page.goto("/wso-records?wso=Carolina&gender=Men");
   await expect(page.getByRole("combobox", { name: "Organization", exact: true })).toHaveValue("Carolina");
   await expect(page.locator("tbody tr")).toHaveCount(1);
@@ -356,9 +388,9 @@ test("WSO Records keeps its organization and filters in the address, and a new o
 test("Adaptive Records keeps its gender in the address", async ({ page }) => {
   await mockSubscribedUser(page);
   const asked: unknown[] = [];
-  await routeQuery(page, "reference:adaptiveRecords", (route, args) => {
+  await routeQuery(page, "reference:adaptiveRecords", (args) => {
     asked.push(args.gender);
-    return route.fulfill(textAnswer([{ weight_class: "69kg", snatch: 60, cj: 80, total: 140 }]));
+    return [wireRow("reference:adaptiveRecords")];
   });
   await page.goto("/adaptive-records?gender=Women");
   await expect(page.getByRole("combobox", { name: "Gender", exact: true })).toHaveValue("Women");

@@ -1,11 +1,6 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { errorAnswer, mockAuth, routeMutation, routeQuery, valueAnswer } from "./support/api";
-
-type AuthMockState = {
-  signInMounts: Array<Record<string, unknown>>;
-  setUser: (id: string | null) => void;
-};
+import { expectAccessible } from "./support/accessibility";
+import { errorAnswer, mockAuth, routeMutation, routeQuery } from "./support/api";
 
 type Call = { args: Record<string, unknown>; authorization: string | undefined };
 
@@ -24,48 +19,42 @@ async function mockDeviceLogin(
   const record = (list: Call[], args: Record<string, unknown>, authorization: string | undefined) =>
     list.push({ args, authorization });
 
-  await routeQuery(page, "deviceLogin:describe", (route, args) => {
+  await routeQuery(page, "deviceLogin:describe", (args, route) => {
     record(calls.describe, args, route.request().headers().authorization);
-    return route.fulfill(valueAnswer(describe));
+    return describe;
   });
-  await routeMutation(page, "deviceLogin:approve", (route, args) => {
+  await routeMutation(page, "deviceLogin:approve", (args, route) => {
     record(calls.approve, args, route.request().headers().authorization);
     if (approve !== 200) {
-      return route.fulfill(errorAnswer("Server Error", { status: approve, error: "no pending login has that code" }));
+      return errorAnswer("Server Error", { status: approve, error: "no pending login has that code" });
     }
-    return route.fulfill(valueAnswer({ ok: true }));
+    return { ok: true };
   });
-  await routeMutation(page, "deviceLogin:deny", (route, args) => {
+  await routeMutation(page, "deviceLogin:deny", (args, route) => {
     record(calls.deny, args, route.request().headers().authorization);
     if (deny !== 200) {
-      return route.fulfill(errorAnswer("Server Error", { status: deny, error: "this code has expired or was already used" }));
+      return errorAnswer("Server Error", { status: deny, error: "this code has expired or was already used" });
     }
-    return route.fulfill(valueAnswer({ ok: true }));
+    return { ok: true };
   });
   return calls;
 }
 
-const authMock = (page: Page) =>
-  page.evaluate(() => {
-    const mock = (window as unknown as { __authMock: AuthMockState }).__authMock;
-    return { signInMounts: mock.signInMounts };
-  });
-
 const prompt = (page: Page) => page.getByRole("heading", { level: 1, name: "Sign in the MeetCal CLI?" });
 
 test("signed out, the code waits behind the sign-in, which returns to it", async ({ page }) => {
-  const { passRequests } = await mockAuth(page, { signedIn: false });
+  const { passRequests, setUser, signInMounts } = await mockAuth(page, { signedIn: false });
   const calls = await mockDeviceLogin(page);
 
   await page.goto("/link?code=WXYZ-BCDF");
   await expect(page.getByRole("heading", { level: 1, name: "Sign in to continue" })).toBeVisible();
-  await expect.poll(async () => (await authMock(page)).signInMounts.length).toBeGreaterThan(0);
-  const [options] = (await authMock(page)).signInMounts;
+  await expect.poll(async () => (await signInMounts()).length).toBeGreaterThan(0);
+  const [options] = await signInMounts();
   expect(String(options.fallbackRedirectUrl)).toMatch(/\/link\?code=WXYZ-BCDF$/);
   expect(String(options.signUpFallbackRedirectUrl)).toMatch(/\/link\?code=WXYZ-BCDF$/);
   expect(calls.describe).toEqual([]);
 
-  await page.evaluate(() => (window as unknown as { __authMock: AuthMockState }).__authMock.setUser("user_ci"));
+  await setUser("user_ci");
   await expect(prompt(page)).toBeVisible();
   await expect(page.locator(".link-device")).toHaveText("Maddisen’s MacBook Pro");
   expect(calls.describe).toEqual([{ args: { userCode: "WXYZ-BCDF" }, authorization: "Bearer token_user_ci" }]);
@@ -194,9 +183,9 @@ test("part of a code in the link is put in the field to finish", async ({ page }
 test("a failed lookup explains itself, and Try again looks again", async ({ page }) => {
   await mockAuth(page);
   let attempts = 0;
-  await routeQuery(page, "deviceLogin:describe", (route) => {
+  await routeQuery(page, "deviceLogin:describe", (_args, route) => {
     attempts += 1;
-    return attempts === 1 ? route.abort("failed") : route.fulfill(valueAnswer(pendingLogin()));
+    return attempts === 1 ? route.abort("failed") : pendingLogin();
   });
 
   await page.goto("/link?code=WXYZ-BCDF");
@@ -211,7 +200,7 @@ test("a failed lookup explains itself, and Try again looks again", async ({ page
 
 test("a session the server refuses says to sign in again", async ({ page }) => {
   await mockAuth(page);
-  await routeQuery(page, "deviceLogin:describe", (route) => route.fulfill(errorAnswer("Server Error", { status: 401, error: "unauthorized" })));
+  await routeQuery(page, "deviceLogin:describe", () => errorAnswer("Server Error", { status: 401, error: "unauthorized" }));
   await page.goto("/link?code=WXYZ-BCDF");
   await expect(page.getByRole("heading", { level: 1, name: "Something went wrong" })).toBeVisible();
   await expect(page.getByRole("alert")).toContainText("MeetCal couldn't confirm you're signed in; please sign in again");
@@ -219,11 +208,11 @@ test("a session the server refuses says to sign in again", async ({ page }) => {
 
 test("a failed approval keeps the request, and Try again approves again", async ({ page }) => {
   await mockAuth(page);
-  await routeQuery(page, "deviceLogin:describe", (route) => route.fulfill(valueAnswer(pendingLogin())));
+  await routeQuery(page, "deviceLogin:describe", () => pendingLogin());
   let approvals = 0;
-  await routeMutation(page, "deviceLogin:approve", (route) => {
+  await routeMutation(page, "deviceLogin:approve", (_args, route) => {
     approvals += 1;
-    return approvals === 1 ? route.abort("failed") : route.fulfill(valueAnswer({ ok: true }));
+    return approvals === 1 ? route.abort("failed") : { ok: true };
   });
 
   await page.goto("/link?code=WXYZ-BCDF");
@@ -262,18 +251,16 @@ test("the request and the code entry have no serious accessibility violations", 
   ] as const) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
-    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
-    const material = results.violations.filter(({ impact }) => impact === "serious" || impact === "critical");
-    expect(material, `${path} accessibility violations`).toEqual([]);
+    await expectAccessible(page);
   }
 });
 
 async function mockRevokeAll(page: Page, answer?: (call: number) => "fail" | number) {
   const calls: Call[] = [];
-  await routeMutation(page, "apiTokens:revokeAllCli", (route, args) => {
+  await routeMutation(page, "apiTokens:revokeAllCli", (args, route) => {
     calls.push({ args, authorization: route.request().headers().authorization });
     const result = answer ? answer(calls.length) : 2;
-    return result === "fail" ? route.abort("failed") : route.fulfill(valueAnswer({ ended: result }));
+    return result === "fail" ? route.abort("failed") : { ended: result };
   });
   return calls;
 }
@@ -324,11 +311,11 @@ test("signed out, there is no sign-out of CLI logins to offer", async ({ page })
 test("a connector requires explicit approval and shows its return address", async ({ page }) => {
   await mockAuth(page, { signedIn: true });
   const redirect = "https://example.com/callback";
-  await routeQuery(page, "connectors:describe", (route) => route.fulfill(valueAnswer({ name: "Example", redirect, days: 90 })));
+  await routeQuery(page, "connectors:describe", () => ({ name: "Example", redirect, days: 90 }));
   const decisions: unknown[] = [];
-  await routeMutation(page, "connectors:decide", (route, args) => {
+  await routeMutation(page, "connectors:decide", (args) => {
     decisions.push(args);
-    return route.fulfill(valueAnswer(null));
+    return null;
   });
   await page.goto("/link?connector=test");
   await expect(page.getByText(redirect)).toBeVisible();
@@ -341,11 +328,11 @@ test("a connector requires explicit approval and shows its return address", asyn
 test("a failed connector lookup explains itself, and Try again looks again", async ({ page }) => {
   await mockAuth(page, { signedIn: true });
   let lookups = 0;
-  await routeQuery(page, "connectors:describe", (route) => {
+  await routeQuery(page, "connectors:describe", (_args, route) => {
     lookups += 1;
     return lookups === 1
       ? route.abort("failed")
-      : route.fulfill(valueAnswer({ name: "Example", redirect: "https://example.com/callback", days: 90 }));
+      : { name: "Example", redirect: "https://example.com/callback", days: 90 };
   });
 
   await page.goto("/link?connector=test");
@@ -359,7 +346,7 @@ test("a failed connector lookup explains itself, and Try again looks again", asy
 
 test("an expired connector request offers no retry", async ({ page }) => {
   await mockAuth(page, { signedIn: true });
-  await routeQuery(page, "connectors:describe", (route) => route.fulfill(valueAnswer(null)));
+  await routeQuery(page, "connectors:describe", () => null);
   await page.goto("/link?connector=test");
   await expect(page.getByRole("status")).toContainText("This request has expired. Reconnect from your app.");
   await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
@@ -367,13 +354,11 @@ test("an expired connector request offers no retry", async ({ page }) => {
 
 test("a failed connector decision keeps the request, and Try again sends it again", async ({ page }) => {
   await mockAuth(page, { signedIn: true });
-  await routeQuery(page, "connectors:describe", (route) =>
-    route.fulfill(valueAnswer({ name: "Example", redirect: "https://example.com/callback", days: 90 })),
-  );
+  await routeQuery(page, "connectors:describe", () => ({ name: "Example", redirect: "https://example.com/callback", days: 90 }));
   const decisions: unknown[] = [];
-  await routeMutation(page, "connectors:decide", (route, args) => {
+  await routeMutation(page, "connectors:decide", (args, route) => {
     decisions.push(args);
-    return decisions.length === 1 ? route.abort("failed") : route.fulfill(valueAnswer(null));
+    return decisions.length === 1 ? route.abort("failed") : null;
   });
 
   await page.goto("/link?connector=test");

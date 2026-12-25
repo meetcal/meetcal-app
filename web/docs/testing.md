@@ -3,10 +3,10 @@
 MeetCal Web uses complementary Rust and browser test layers. Run every command
 below from `web/`. CI (`.github/workflows/web.yml` at the repository root) runs
 all of them on every change to `web/`. A pull request that changes only what the
-Rust tests read from elsewhere (`convex/`, the wire fixtures) runs the Rust checks
-and the audits, and skips the site build, the config tests and the browser tests: the site is built and
-tested in the browser from `web/` alone, which CI enforces by checking out no other
-folder for those two jobs. Pushes to `master` always run everything, and a newer
+Rust tests read from elsewhere (`convex/`) runs the Rust checks and the audits, and
+skips the site build, the config tests and the browser tests: the site is built from
+`web/` alone and tested in the browser from `web/` and `fixtures/wire/`, which CI
+enforces by checking out no other folder for those two jobs. Pushes to `master` always run everything, and a newer
 push waits for the run in progress instead of cancelling it.
 
 ## Rust checks
@@ -175,29 +175,34 @@ No browser test reaches a real deployment. Every read is a `POST` to
 tests answer by function name with the helpers in `tests/e2e/support/api.ts`:
 
 ```ts
-await routeQuery(page, "reference:records", (route) => route.fulfill(textAnswer(rows)));
-await routeQuery(page, "results:search", (route, args) =>
-  route.fulfill(valueAnswer({ matched_name: null, suggestions: [String(args.query)], results: [], truncated: false })),
-);
+await routeQuery(page, "reference:records", () => [recordRow({ gender: "Women" })]);
+await routeQuery(page, "results:search", (args) => nameSuggestions([String(args.query)]));
 ```
 
-- `routeQuery(page, fn, handler)` handles one function and passes its `args`
-  to the handler; other functions fall through to earlier routes. It also
-  answers the CORS preflight every JSON `POST` triggers.
-- Answer the way the real query does: `textAnswer(body)` for `Body::JsonText`
-  queries, `valueAnswer(body)` for `Body::Value` ones (see `queries` in
-  `src/utils/api/`). `errorAnswer(message)` is a function that ran and failed.
-- `routeMutation(page, fn, handler)` does the same for a mutation (`POST /api/mutation`):
-  `deviceLogin:approve`, `deviceLogin:deny`, `apiTokens:revokeAllCli` and `meetSubmissions:*`.
+- `routeQuery(page, fn, answer)` answers one function with the value `answer(args, route)`
+  returns; other functions fall through to earlier routes. It encodes the value the way the
+  function's fixture says it travels, and answers the CORS preflight every JSON `POST`
+  triggers. An `answer` that returns nothing has handled the route itself (`route.abort()`,
+  `route.fallback()`) or leaves the request open.
+- `routeMutation(page, fn, answer)` and `routeAction(page, fn, answer)` do the same for
+  mutations and actions.
+- Every value is compared with the function's recorded answers in `fixtures/wire/`
+  (`assertRecordedKeys` in `support/wire.ts`): a key all of them have and the value lacks, or
+  one none of them has, fails the test with the function's name, at any depth. A function
+  without a fixture cannot be mocked. So start from a recorded row: `wireRow(fn, overrides)`
+  and `wireAnswer(fn, args)`, or the rows built from them in `support/answers.ts` (`meetRow`,
+  `resultRow`, `resultsOf`), and write only the values the test checks.
+- `errorAnswer(message)` is a function that ran and failed. It, `retryableResponse`,
+  `malformedAnswer(value)` (a shape Convex never sends) and `unreadableAnswer()` are not compared.
 - `retryableResponse(429 | 503, retryAfter?)` exercises the retries.
 - `mockSubscribedUser(page)` puts a stand-in for Clerk's SDK on the page
   (through `page.addInitScript`) as a signed-in user Convex counts as a
   subscriber, so gated pages render. The auth bridge uses an SDK already on
   the page instead of loading it. Don't mock the CDN files with `page.route`:
   they load with Subresource Integrity, so the browser refuses any other body.
-  The stand-in records `mountSignIn` options on `window.__authMock`;
-  `notify()` calls Clerk's listeners again and `setUser(id | null)` switches or
-  signs out the user. A signed-in stand-in's session token is `token_<user id>`.
+  `mockAuth` returns the stand-in's controls: `signInMounts()` gives the options of
+  each `mountSignIn`, `notify()` calls Clerk's listeners again, `setUser(id | null)`
+  switches or signs out the user, and `loseTokens()` makes its next tokens unreachable. A signed-in stand-in's session token is `token_<user id>`.
   `mockAuth(page, { signedIn, serverEntitled, refreshGrants })` also answers
   Convex's `accessPass:pass`, which decides who sees the data pages: the pass
   `pass_test` for `Bearer token_user_ci` while `server.entitled`, 503 while
@@ -212,6 +217,17 @@ await routeQuery(page, "results:search", (route, args) =>
   not route fails with an `errorAnswer` naming the function, instead of
   reaching production (gated pages read only after `mockAuth`, so this covers
   every read).
+
+Four things a spec never writes itself (`tests/config/browser-tests.test.mjs` refuses the last three):
+
+- `heldAnswer()` (`support/timing.ts`) returns `{ held, release }`, to keep an answer waiting.
+- `expectStays(page, assertion)` checks that nothing changed: it waits until every mocked answer
+  is delivered and two frames have passed. Where the page has a timer, drive it with `page.clock`.
+  `measureFor(page, ms)` is the one real measuring window.
+- `expectAccessible(page, { include? })` and `expectLandmarks(page)` (`support/accessibility.ts`)
+  run axe. `enforceProductionCsp(page)` (`support/csp.ts`) serves the page with `vercel.json`'s
+  CSP and returns its `violations()`; call it before `mockAuth`.
+- The Clerk stand-in is changed through what `mockAuth` returns, never through `window`.
 
 Assert on what a user sees, and on the arguments a page sends when they
 matter (`expect(args).toEqual({ federation: "USAMW", ... })`).

@@ -1,7 +1,9 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { errorAnswer, mockAuth, routeAction, routeMutation, routeQuery, valueAnswer } from "./support/api";
+import { expectAccessible } from "./support/accessibility";
+import { errorAnswer, mockAuth, routeAction, routeMutation, routeQuery } from "./support/api";
 import { openApp } from "./support/app";
+import { expectStays, heldAnswer } from "./support/timing";
+import { type Fields, wireRow } from "./support/wire";
 
 const MEET = "Turkey Cup";
 const ENTRIES_URL = "https://usaweightlifting.sport80.com/public/events/15084/entries/21962";
@@ -23,16 +25,10 @@ const defaultOptions: Options = {
   order: "womenThenMen",
 };
 
-const athlete = (key: string, name: string, weightClass: string, entryTotal: number) => ({
-  key,
-  memberId: key.split("|")[0],
-  name,
-  age: 15,
-  club: "Lion Chaser Barbell",
-  gender: "Female",
-  weightClass,
-  entryTotal,
-});
+const previewPart = (at: string, overrides: Fields = {}) => wireRow("scheduleBuilder:preview", overrides, at, { base: "entries" });
+
+const athlete = (key: string, name: string, weightClass: string, entryTotal: number) =>
+  previewPart("sessions.groups.athletes", { key, memberId: key.split("|")[0], name, weightClass, entryTotal });
 
 type Shape = { secondDay?: string; twins?: boolean };
 
@@ -56,7 +52,7 @@ function schedule(edits: Edit[], { secondDay, twins = false }: Shape = {}) {
         date: "2026-11-21",
         startTime: retimed ? `${retimed.startTime}:00` : "09:00:00",
         weighInTime: "07:00:00",
-        groups: [{ platform: "Red", gender: "Female", ageGroup: "youth", split: "", label: "W 45, 53 (Youth)", weightClasses: ["45", "53"], athletes: first }],
+        groups: [{ ...previewPart("sessions.groups"), ageGroup: "youth", label: "W 45, 53 (Youth)", weightClasses: ["45", "53"], athletes: first }],
       },
       {
         id: 2,
@@ -64,7 +60,7 @@ function schedule(edits: Edit[], { secondDay, twins = false }: Shape = {}) {
         date: secondDay ?? "",
         startTime: secondDay ? "09:00:00" : "",
         weighInTime: secondDay ? "07:00:00" : "",
-        groups: [{ platform: "Red", gender: "Female", ageGroup: "masters", split: "", label: "W 77 (Masters)", weightClasses: ["77"], athletes: second }],
+        groups: [{ ...previewPart("sessions.groups"), ageGroup: "masters", label: "W 77 (Masters)", weightClasses: ["77"], athletes: second }],
       },
     ],
     warnings: [{ code: "unscheduled", message: "1 session did not fit in the meet's days." }],
@@ -76,18 +72,19 @@ const FLIGHT_TIMES = "W 77 · Weigh-In 9:00 AM · Start 11:00 AM\nW 87 · Weigh-
 type Match = { eventId: string; name: string; startDate: string; endDate: string; place: string; entriesUrl: string | null };
 function publishedBoard(edits: Edit[], checkedAt: number, locked = false) {
   const board = schedule(edits.filter((edit) => edit.kind === "moveAthlete"));
-  const newcomer = athlete("9|ella late", "Ella Late", "53", 110);
-  const add = edits.find((edit) => edit.kind === "addAthlete" && edit.athlete === newcomer.key);
+  const placed = athlete("9|ella late", "Ella Late", "53", 110);
+  const { rosterId: _unplaced, ...newcomer } = placed;
+  const add = edits.find((edit) => edit.kind === "addAthlete" && edit.athlete === placed.key);
   const removed = edits.some((edit) => edit.kind === "removeAthlete" && edit.athlete === "2|ava smith");
   const sessions = board.sessions.map((session) => {
     const groups = session.groups.map((group) => {
       const kept = group.athletes.filter((a) => !(removed && a.key === "2|ava smith")).map((a) => (a.key === "2|ava smith" ? { ...a, withdrawn: true } : a));
       const ownTimes = session.id === 2 ? FLIGHT_TIMES : null;
-      return { ...group, ownTimes, locked: locked && session.id === 2, athletes: add?.toSession === session.id ? [...kept, newcomer] : kept };
+      return { ...group, ownTimes, locked: locked && session.id === 2, athletes: add?.toSession === session.id ? [...kept, placed] : kept };
     });
     return { ...session, lockedPlatforms: locked && session.id === 2 ? ["Red"] : [], date: "2026-11-21", startTime: session.startTime || "11:00:00", weighInTime: session.weighInTime || "09:00:00", groups };
   });
-  const withdrawn = removed ? [] : [{ athlete: { ...athlete("2|ava smith", "Ava Smith", "53", 90), withdrawn: true }, place: { session: 1, number: 1, platform: "Red" }, occurrence: 0 }];
+  const withdrawn = removed ? [] : [{ athlete: { ...athlete("2|ava smith", "Ava Smith", "53", 90), seat: { session: 1, platform: "Red" }, withdrawn: true }, place: { session: 1, number: 1, platform: "Red" }, occurrence: 0 }];
   return {
     athletes: 3,
     sessions,
@@ -121,71 +118,67 @@ async function mockBuilder(page: Page, { published = false, locked = false, sign
   };
   const record = (list: Call[], route: { request(): { headers(): Record<string, string> } }, args: Record<string, unknown>) =>
     list.push({ args, authorization: route.request().headers().authorization });
-  await routeAction(page, "scheduleBuilderLoad:load", (route, args) => {
+  await routeAction(page, "scheduleBuilderLoad:load", (args, route) => {
     record(calls.loads, route, args);
-    if (loadError) return route.fulfill(errorAnswer("Server Error", { status: 422, error: loadError }));
-    return route.fulfill(valueAnswer({ meet: MEET, refreshed: true }));
+    if (loadError) return errorAnswer("Server Error", { status: 422, error: loadError });
+    return wireRow("scheduleBuilderLoad:load", { meet: MEET, refreshed: true });
   });
-  await routeAction(page, "scheduleBuilderLoad:search", (route, args) => {
+  await routeAction(page, "scheduleBuilderLoad:search", (args, route) => {
     record(calls.searches, route, args);
-    return route.fulfill(valueAnswer({ results: matches, truncated }));
+    return { results: matches, truncated };
   });
-  await routeQuery(page, "scheduleBuilder:defaults", (route) =>
-    route.fulfill(
-      valueAnswer({
-        meet: MEET,
-        startDate: "2026-11-21",
-        endDate: meetDays.at(-1),
-        timeZone: "America/Chicago",
-        status: "upcoming",
-        options,
-        sport80Link: MEET_PAGE_URL,
-        published: published ? { version: "pub_1", options } : null,
-      }),
-    ),
+  await routeQuery(page, "scheduleBuilder:defaults", () =>
+    wireRow("scheduleBuilder:defaults", {
+      meet: MEET,
+      startDate: "2026-11-21",
+      endDate: meetDays.at(-1),
+      timeZone: "America/Chicago",
+      options,
+      sport80Link: MEET_PAGE_URL,
+      version: published ? "pub_1" : null,
+      published: published ? { version: "pub_1", options } : null,
+    }),
   );
-  await routeQuery(page, "scheduleBuilder:preview", (route, args) => {
+  await routeQuery(page, "scheduleBuilder:preview", (args, route) => {
     record(calls.previews, route, args);
     if (refuseSessionMinutes.includes((args.options as Options).sessionMinutes)) {
-      return route.fulfill(errorAnswer("Server Error", { status: 400, error: "the first session on 2026-11-21 would end after midnight" }));
+      return errorAnswer("Server Error", { status: 400, error: "the first session on 2026-11-21 would end after midnight" });
     }
-    if (args.base === "published") return route.fulfill(valueAnswer(publishedBoard(args.edits as Edit[], calls.sport80.checkedAt, locked)));
-    return route.fulfill(valueAnswer(schedule(args.edits as Edit[], shape)));
+    if (args.base === "published") return publishedBoard(args.edits as Edit[], calls.sport80.checkedAt, locked);
+    return schedule(args.edits as Edit[], shape);
   });
-  await routeQuery(page, "scheduleBuilder:exportFile", (route, args) => {
+  await routeQuery(page, "scheduleBuilder:exportFile", (args, route) => {
     record(calls.exports, route, args);
     if (args.format === "csv") {
-      return route.fulfill(valueAnswer({ fileName: "turkey-cup-schedule.csv", contentType: "text/csv; charset=utf-8", encoding: "utf8", content: "Session,Platform\r\n1,Red" }));
+      return { fileName: "turkey-cup-schedule.csv", contentType: "text/csv; charset=utf-8", encoding: "utf8", content: "Session,Platform\r\n1,Red" };
     }
-    return route.fulfill(
-      valueAnswer({
+    return {
         fileName: "turkey-cup-schedule.xlsx",
         contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         encoding: "base64",
         content: Buffer.from("PK\u0003\u0004workbook").toString("base64"),
-      }),
-    );
+      };
   });
-  await routeQuery(page, "scheduleBuilder:draft", (route) => route.fulfill(valueAnswer(null)));
-  await routeQuery(page, "scheduleBuilder:drafts", (route) =>
-    route.fulfill(valueAnswer(calls.deletes.length > 0 ? [] : [{ meet: MEET, updatedAt: Date.UTC(2026, 10, 10) }])),
+  await routeQuery(page, "scheduleBuilder:draft", () => null);
+  await routeQuery(page, "scheduleBuilder:drafts", () =>
+    calls.deletes.length > 0 ? [] : [{ meet: MEET, updatedAt: Date.UTC(2026, 10, 10) }],
   );
-  await routeMutation(page, "scheduleBuilder:saveDraft", (route, args) => {
+  await routeMutation(page, "scheduleBuilder:saveDraft", (args, route) => {
     record(calls.saves, route, args);
-    return route.fulfill(valueAnswer({ meet: MEET, updatedAt: Date.now() }));
+    return { meet: MEET, updatedAt: Date.now() };
   });
-  await routeMutation(page, "scheduleBuilder:deleteDraft", (route, args) => {
+  await routeMutation(page, "scheduleBuilder:deleteDraft", (args, route) => {
     record(calls.deletes, route, args);
-    return route.fulfill(valueAnswer({ deleted: true }));
+    return { deleted: true };
   });
-  await routeMutation(page, "schedulePublications:publish", (route, args) => {
+  await routeMutation(page, "schedulePublications:publish", (args, route) => {
     record(calls.publishes, route, args);
-    return route.fulfill(valueAnswer({ status: "pending", sessions: 2, athletes: 3 }));
+    return { status: "pending", sessions: 2, athletes: 3, version: "pub_1" };
   });
-  await routeQuery(page, "schedulePublications:publications", (route, args) => {
+  await routeQuery(page, "schedulePublications:publications", (args, route) => {
     record(calls.publications, route, args);
     const publications = calls.publishes.map((_, i) => ({ id: `pub_${i}`, status: "pending", createdAt: Date.UTC(2026, 10, 12), decidedAt: null }));
-    return route.fulfill(valueAnswer({ organizer: false, publications }));
+    return { organizer: false, publications };
   });
   return calls;
 }
@@ -380,11 +373,8 @@ test("the board's menus open, choose and close from the keyboard, and focus foll
 test("the board is inert while the next answer loads", async ({ page }) => {
   await mockBuilder(page);
   await loadAndBuild(page);
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await routeQuery(page, "scheduleBuilder:preview", async (route) => {
+  const { held, release } = heldAnswer();
+  await routeQuery(page, "scheduleBuilder:preview", async (_args, route) => {
     await held;
     await route.fallback();
   });
@@ -497,7 +487,7 @@ test("a search with no matches says so, and a long one says there are more", asy
   await expect(page.getByText("No upcoming Sport80 meets match “Nowhere Open”.")).toBeVisible();
   await expect(page.getByRole("list", { name: "Matching Meets" })).toHaveCount(0);
 
-  await routeAction(page, "scheduleBuilderLoad:search", (route) => route.fulfill(valueAnswer({ results: [TURKEY_CUP], truncated: true })));
+  await routeAction(page, "scheduleBuilderLoad:search", () => ({ results: [TURKEY_CUP], truncated: true }));
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByRole("list", { name: "Matching Meets" }).getByRole("listitem")).toHaveCount(1);
   await expect(page.getByText("Sport80 has more matches than these. Add more of the name to narrow them.")).toBeVisible();
@@ -505,16 +495,11 @@ test("a search with no matches says so, and a long one says there are more", asy
 
 test("only the latest search's answer is shown", async ({ page }) => {
   const calls = await mockBuilder(page, { matches: [TURKEY_CUP] });
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  let staleAnswered = false;
-  await routeAction(page, "scheduleBuilderLoad:search", async (route, args) => {
+  const { held, release } = heldAnswer();
+  await routeAction(page, "scheduleBuilderLoad:search", async (args, route) => {
     if (args.query !== "Turkey") return route.fallback();
     await held;
-    await route.fulfill(valueAnswer({ results: [UNLISTED], truncated: false })).catch(() => {});
-    staleAnswered = true;
+    return { results: [UNLISTED], truncated: false };
   });
   await openApp(page, "/schedule-builder");
   const field = page.getByLabel("Sport80 Link or Meet Name");
@@ -527,10 +512,11 @@ test("only the latest search's answer is shown", async ({ page }) => {
   const matches = page.getByRole("list", { name: "Matching Meets" });
   await expect(matches).toContainText(MEET);
   release();
-  await expect.poll(() => staleAnswered).toBe(true);
-  expect(calls.searches.map((call) => call.args.query)).toEqual(["Turkey Cup"]);
-  await expect(matches.getByRole("listitem")).toHaveCount(1);
-  await expect(matches).not.toContainText("Turkey Open");
+  await expectStays(page, async () => {
+    expect(calls.searches.map((call) => call.args.query)).toEqual(["Turkey Cup"]);
+    await expect(matches.getByRole("listitem")).toHaveCount(1);
+    await expect(matches).not.toContainText("Turkey Open");
+  });
 });
 
 test("Build Again's options are kept on reload once its schedule is built", async ({ page }) => {
@@ -577,16 +563,11 @@ test("a second build while a rebuild loads still keeps the first edits when it i
   await page.getByRole("group", { name: "Move To…" }).getByRole("button", { name: "Session 2 · Red" }).click();
   await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
 
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  let heldAnswered = false;
-  await routeQuery(page, "scheduleBuilder:preview", async (route, args) => {
+  const { held, release } = heldAnswer();
+  await routeQuery(page, "scheduleBuilder:preview", async (args, route) => {
     if ((args.options as Options).sessionMinutes !== 100) return route.fallback();
     await held;
-    await route.fallback().catch(() => {});
-    heldAnswered = true;
+    await route.fallback();
   });
   await page.getByLabel("Session Length (Minutes)").fill("100");
   await page.getByRole("button", { name: "Build Again" }).click();
@@ -605,9 +586,10 @@ test("a second build while a rebuild loads still keeps the first edits when it i
   await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
   await expect(page.getByRole("button", { name: "Undo" })).toBeEnabled();
   release();
-  await expect.poll(() => heldAnswered).toBe(true);
-  await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
-  await expect(page.getByLabel("Session Length (Minutes)")).toHaveValue("110");
+  await expectStays(page, async () => {
+    await expect(sessionCard(page, 2)).toContainText("Laney Johnson");
+    await expect(page.getByLabel("Session Length (Minutes)")).toHaveValue("110");
+  });
 });
 
 test("a refused build without edits doesn't claim to keep any", async ({ page }) => {
@@ -625,11 +607,8 @@ test("the board takes no edits while a publish is on its way", async ({ page }) 
   await page.getByRole("button", { name: "Ava Smith: Move To…" }).click();
   await page.getByRole("group", { name: "Move To…" }).getByRole("button", { name: "Session 2 · Red" }).click();
   await expect(sessionCard(page, 2)).toContainText("Ava Smith");
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await routeMutation(page, "schedulePublications:publish", async (route) => {
+  const { held, release } = heldAnswer();
+  await routeMutation(page, "schedulePublications:publish", async (_args, route) => {
     await held;
     await route.fallback();
   });
@@ -684,11 +663,8 @@ test("a publish on its way holds Rebuild From Scratch and the Sport80 changes to
   const confirm = page.getByRole("alertdialog", { name: "Rebuild from scratch?" });
   const confirmRebuild = confirm.getByRole("button", { name: "Rebuild From Scratch" });
   await expect(confirmRebuild).toBeEnabled();
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await routeMutation(page, "schedulePublications:publish", async (route) => {
+  const { held, release } = heldAnswer();
+  await routeMutation(page, "schedulePublications:publish", async (_args, route) => {
     await held;
     await route.fallback();
   });
@@ -778,9 +754,14 @@ test("a published meet opens on its schedule, folds in Sport80's changes, and as
   await expect(changes.getByRole("button", { name: "Check Sport80 Now" })).toBeEnabled();
   const previewsAfterCheck = calls.previews.length;
   const lastChecked = await changes.getByText(/^Last Checked/).innerText();
-  await routeAction(page, "scheduleBuilderLoad:load", (route) => {
+  await routeAction(page, "scheduleBuilderLoad:load", () => {
     calls.sport80.checkedAt = Date.UTC(2026, 10, 12, 17, 30);
-    return route.fulfill(valueAnswer({ meet: MEET, refreshed: false, checkedAt: calls.sport80.checkedAt, nextCheckAt: calls.sport80.checkedAt + 10 * 60 * 1000 }));
+    return wireRow("scheduleBuilderLoad:load", {
+      meet: MEET,
+      refreshed: false,
+      checkedAt: calls.sport80.checkedAt,
+      nextCheckAt: calls.sport80.checkedAt + 10 * 60 * 1000,
+    });
   });
   await changes.getByRole("button", { name: "Check Sport80 Now" }).click();
   await expect(changes.getByRole("status")).toContainText("a few minutes ago. Check again after");
@@ -810,8 +791,7 @@ test("the built schedule has no detectable accessibility violations", async ({ p
   await mockBuilder(page);
   await loadAndBuild(page);
   await page.getByRole("button", { name: "Laney Johnson: Move To…" }).click();
-  const results = await new AxeBuilder({ page }).include(".builder-page").analyze();
-  expect(results.violations.map((violation) => violation.id)).toEqual([]);
+  await expectAccessible(page, { include: ".builder-page" });
 });
 
 test("the header links to the Schedule Builder for everyone", async ({ page }) => {

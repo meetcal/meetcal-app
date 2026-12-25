@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Browser, type CDPSession, type Page, type TestInfo } from "@playwright/test";
-import { mockAuth, routeNarrowedTable, routeQuery, textAnswer } from "./support/api";
+import { meetRow, recordRow, scheduleRow } from "./support/answers";
+import { mockAuth, routeNarrowedTable, routeQuery } from "./support/api";
+import { measureFor } from "./support/timing";
+import { wireRow } from "./support/wire";
 
 const SLOW_4G = {
   offline: false,
@@ -49,37 +52,36 @@ const holder = { name: "Test Lifter", date: "2025-06-01", location: "Columbus, O
 
 const recordRows = everyCategory(RECORD_TYPES, AGES, (record_type, gender, age_category, weight_class, step) => {
   const total_record = (gender === "Men" ? 250 : 170) + step * 12;
-  return {
+  return recordRow({
     record_type, gender, age_category, weight_class,
     snatch_record: Math.round(total_record * 0.45), cj_record: total_record - Math.round(total_record * 0.45), total_record,
     snatch_by: holder, cj_by: holder, total_by: holder,
-  };
+  });
 });
 
-const qualifyingTotalRows = everyCategory(EVENTS, AGES.slice(0, 8), (event_name, gender, age_category, weight_class, step) => ({
-  event_name, gender, age_category, weight_class, qualifying_total: (gender === "Men" ? 200 : 140) + step * 9,
-}));
+const qualifyingTotalRows = everyCategory(EVENTS, AGES.slice(0, 8), (event_name, gender, age_category, weight_class, step) =>
+  wireRow("reference:qualifyingTotals", { event_name, gender, age_category, weight_class, qualifying_total: (gender === "Men" ? 200 : 140) + step * 9 }),
+);
 
-const meet = {
-  federation: "USAW", name: "Test Meet", start_date: "2026-06-20", end_date: "2026-06-21", time_zone: "America/Los_Angeles",
-  venue_city: "Oakland", venue_name: "Test Arena", venue_state: "CA", venue_street: "100 Main St", venue_zip: "94612",
-  status: "scheduled", venue_map_pdf_url: null, venue_map_apple_url: null,
-};
+const meet = meetRow("Test Meet", { status: "scheduled", start_date: "2026-06-20", end_date: "2026-06-21" });
 
-const scheduleRows = Array.from({ length: 48 }, (_, index) => ({
-  date: index < 24 ? "2026-06-20" : "2026-06-21", meet: "Test Meet", platform: index % 2 === 0 ? "Red" : "Blue",
-  session_id: index + 1, start_time: `${String(8 + (index % 12)).padStart(2, "0")}:00`, weigh_in_time: "07:00",
-  weight_class: WOMEN_CLASSES[index % WOMEN_CLASSES.length],
-}));
+const scheduleRows = Array.from({ length: 48 }, (_, index) =>
+  scheduleRow("Test Meet", {
+    date: index < 24 ? "2026-06-20" : "2026-06-21",
+    platform: index % 2 === 0 ? "Red" : "Blue",
+    session_id: index + 1,
+    start_time: `${String(8 + (index % 12)).padStart(2, "0")}:00:00`,
+    weight_class: WOMEN_CLASSES[index % WOMEN_CLASSES.length].replace("kg", ""),
+  }),
+);
 
 async function routeMeets(page: Page) {
   await mockAuth(page);
-  await routeQuery(page, "meets:list", (route) => route.fulfill(textAnswer([meet])));
-  await routeQuery(page, "meets:completed", (route) => route.fulfill(textAnswer([])));
-  await routeQuery(page, "meets:schedule", (route) => route.fulfill(textAnswer(scheduleRows)));
-  await routeQuery(page, "meets:athletes", (route) => route.fulfill(textAnswer([])));
-  await routeQuery(page, "meets:athletesSessions", (route) => route.fulfill(textAnswer([])));
-  await routeQuery(page, "results:byMeet", (route) => route.fulfill(textAnswer([])));
+  await routeQuery(page, "meets:list", () => [meet]);
+  await routeQuery(page, "meets:completed", () => []);
+  await routeQuery(page, "meets:schedule", () => scheduleRows);
+  await routeQuery(page, "meets:athletes", () => []);
+  await routeQuery(page, "results:byMeet", () => []);
 }
 
 type Measured = {
@@ -189,7 +191,7 @@ async function blockingTimesOf(page: Page, steps: FilterStep[], testInfo: TestIn
     const startedAt = await page.evaluate(() => performance.now());
     await step.pick(page);
     await step.settled(page);
-    await page.waitForTimeout(1_000);
+    await measureFor(page, 1_000);
     const { longTasks } = await vitalsOf(page);
     const blockingMs = Math.round(
       longTasks.filter(([start]) => start >= startedAt).reduce((sum, [, duration]) => sum + Math.max(0, duration - 50), 0),

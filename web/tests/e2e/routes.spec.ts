@@ -1,5 +1,5 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { expectAccessible, expectLandmarks } from "./support/accessibility";
 import { mockAuth } from "./support/api";
 import { expectLiveApp, openApp } from "./support/app";
 import { protectedDataRoutes, publicRoutes, signedInRoutes } from "./support/routes";
@@ -153,9 +153,7 @@ test("public pages have no serious or critical accessibility violations", async 
   test.slow();
   for (const [path] of publicRoutes) {
     await page.goto(path);
-    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
-    const materialViolations = results.violations.filter(({ impact }) => impact === "serious" || impact === "critical");
-    expect(materialViolations, `${path} accessibility violations`).toEqual([]);
+    await expectAccessible(page);
   }
 });
 
@@ -168,18 +166,7 @@ test("every page has one top-level banner, main and contentinfo landmark", async
     await expect(page.locator("main header, main footer, main main")).toHaveCount(0);
     await expect(page.getByRole("banner")).toHaveCount(1);
     await expect(page.getByRole("contentinfo")).toHaveCount(1);
-    const results = await new AxeBuilder({ page })
-      .withRules([
-        "landmark-main-is-top-level",
-        "landmark-no-duplicate-main",
-        "landmark-one-main",
-        "landmark-banner-is-top-level",
-        "landmark-contentinfo-is-top-level",
-        "landmark-no-duplicate-banner",
-        "landmark-no-duplicate-contentinfo",
-      ])
-      .analyze();
-    expect(results.violations, `${path} landmark violations`).toEqual([]);
+    await expectLandmarks(page);
   }
 });
 

@@ -1,4 +1,19 @@
 import type { Page, Route } from "@playwright/test";
+import { untilReceivedOrGivenUp, whileOnItsWay } from "./timing";
+import { assertRecordedKeys, type Fields, isJsonText, wireAnswer } from "./wire";
+
+export type AuthMockState = {
+  signInMounts: Fields[];
+  tokenUnreachable: boolean;
+  notify: () => void;
+  setUser: (id: string | null) => void;
+};
+
+declare global {
+  interface Window {
+    __authMock: AuthMockState;
+  }
+}
 
 export type AuthMock = {
   signedIn?: boolean;
@@ -22,12 +37,12 @@ export async function mockAuth(
     type Listener = () => void;
     type ClerkUser = { id: string; primaryEmailAddress: { emailAddress: string } };
     const clerkUser = (id: string): ClerkUser => ({ id, primaryEmailAddress: { emailAddress: `${id}@example.com` } });
-    const mock = {
-      signInMounts: [] as unknown[],
+    const listeners: Listener[] = [];
+    const mock: AuthMockState = {
+      signInMounts: [],
       tokenUnreachable: false,
-      listeners: [] as Listener[],
-      notify: () => mock.listeners.forEach((listener) => listener()),
-      setUser: (id: string | null) => {
+      notify: () => listeners.forEach((listener) => listener()),
+      setUser: (id) => {
         clerk.isSignedIn = id !== null;
         clerk.user = id === null ? null : clerkUser(id);
         mock.notify();
@@ -38,14 +53,14 @@ export async function mockAuth(
       user: signedIn ? (clerkUser("user_ci") as ClerkUser | null) : null,
       load: async () => {},
       addListener: (listener: Listener) => {
-        mock.listeners.push(listener);
+        listeners.push(listener);
       },
       mountUserButton: (element: HTMLElement, options: unknown) => {
         element.textContent = "Test User";
         Object.assign(window, { __userButtonOptions: options });
       },
       unmountUserButton: () => {},
-      mountSignIn: (_element: HTMLElement, options: unknown) => {
+      mountSignIn: (_element: HTMLElement, options: Record<string, unknown>) => {
         mock.signInMounts.push(options);
       },
       unmountSignIn: () => {},
@@ -69,11 +84,11 @@ export async function mockAuth(
       return;
     }
     const body = route.request().postDataJSON() as { path?: string } | null;
-    await route.fulfill(errorAnswer(`${body?.path ?? "a Convex function"} is not mocked in this test`));
+    await route.fulfill(errorAnswer(`${body?.path ?? "a Convex function"} is not mocked in this test`).response);
   });
 
   for (const categories of ["reference:recordCategories", "reference:qualifyingTotalCategories"]) {
-    await routeQuery(page, categories, (route) => route.fulfill(textAnswer([])));
+    await routeQuery(page, categories, () => []);
   }
 
   const server: PassServer = {
@@ -85,55 +100,54 @@ export async function mockAuth(
   };
   const passRequests: Array<string | undefined> = [];
   const accessCalls: Array<"pass" | "refresh"> = [];
-  await routeQuery(page, "accessPass:pass", (route) => {
+  await routeQuery(page, "accessPass:pass", (_args, route) => {
     const authorization = route.request().headers().authorization;
     passRequests.push(authorization);
     accessCalls.push("pass");
-    if (!authorization) return route.fulfill(errorAnswer("Server Error", { status: 401, error: "unauthorized" }));
-    if (server.unavailable) return route.fulfill(errorAnswer("Server Error", { status: 503, error: "no access pass yet" }));
+    if (!authorization) return errorAnswer("Server Error", { status: 401, error: "unauthorized" });
+    if (server.unavailable) return errorAnswer("Server Error", { status: 503, error: "no access pass yet" });
     if (authorization !== "Bearer token_user_ci" || !server.entitled) {
-      return route.fulfill(errorAnswer("Server Error", { status: 403, error: "subscription required" }));
+      return errorAnswer("Server Error", { status: 403, error: "subscription required" });
     }
-    return route.fulfill(valueAnswer({ pass: server.pass, rotatesAt: Date.now() + server.rotatesInMs }));
+    return { pass: server.pass, rotatesAt: Date.now() + server.rotatesInMs };
   });
 
-  await routeQuery(page, "results:athlete", (route) => route.fulfill(valueAnswer(NAME_WITHOUT_LIFTERS)));
+  await routeQuery(page, "results:athlete", () => wireAnswer("results:athlete", { name: "Rhys Fixture" }));
 
   const entitlementRefreshes: Array<string | undefined> = [];
-  await page.route(CONVEX_ACTION_URL, async (route) => {
-    const request = route.request();
-    if (request.method() === "OPTIONS") {
-      await route.fulfill({ status: 204, headers: CORS_HEADERS });
-      return;
-    }
-    const body = request.postDataJSON() as { path?: string } | null;
-    if (body?.path !== "entitlements:refresh") {
-      await route.fallback();
-      return;
-    }
-    const authorization = request.headers().authorization;
+  await routeAction(page, "entitlements:refresh", (_args, route) => {
+    const authorization = route.request().headers().authorization;
     entitlementRefreshes.push(authorization);
     accessCalls.push("refresh");
     const active = server.refreshGrants && authorization === "Bearer token_user_ci";
     if (active) server.entitled = true;
-    await route.fulfill(valueAnswer({ active }));
+    return { active };
   });
-  return { server, passRequests, entitlementRefreshes, accessCalls, revenueCatRequests };
+  return {
+    server,
+    passRequests,
+    entitlementRefreshes,
+    accessCalls,
+    revenueCatRequests,
+    notify: () => page.evaluate(() => window.__authMock.notify()),
+    setUser: (id: string | null) => page.evaluate((id) => window.__authMock.setUser(id), id),
+    signInMounts: () => page.evaluate(() => window.__authMock.signInMounts),
+    loseTokens: () =>
+      page.evaluate(() => {
+        window.__authMock.tokenUnreachable = true;
+      }),
+  };
 }
-
-export const NAME_WITHOUT_LIFTERS = {
-  kind: "results",
-  lifter: null,
-  json: "[]",
-  prs: { set: { snatch: [], cj: [], total: [] }, current: { snatch: null, cj: null, total: null } },
-  year_bests: null,
-};
 
 export async function mockSubscribedUser(page: Page) {
   await mockAuth(page);
 }
 
-export function jsonResponse(body: unknown) {
+class UncomparedAnswer {
+  constructor(readonly response: { status?: number; contentType: string; headers: Record<string, string>; body: string }) {}
+}
+
+function jsonResponse(body: unknown) {
   return {
     contentType: "application/json",
     headers: { "access-control-allow-origin": "*" },
@@ -143,7 +157,7 @@ export function jsonResponse(body: unknown) {
 
 export function retryableResponse(status: 429 | 503, retryAfter?: string) {
   const response = jsonResponse({ error: status === 429 ? "rate limited" : "overloaded" });
-  return {
+  return new UncomparedAnswer({
     ...response,
     status,
     headers: {
@@ -151,8 +165,19 @@ export function retryableResponse(status: 429 | 503, retryAfter?: string) {
       "access-control-expose-headers": "retry-after",
       ...(retryAfter === undefined ? {} : { "retry-after": retryAfter }),
     },
-  };
+  });
 }
+
+export function errorAnswer(message: string, errorData?: { status: number; error: string; code?: string }) {
+  const body = { status: "error", errorMessage: message, ...(errorData ? { errorData } : {}), logLines: [] };
+  return new UncomparedAnswer({ status: 560, ...jsonResponse(body) });
+}
+
+const successBody = (value: unknown) => jsonResponse({ status: "success", value, logLines: [] });
+
+export const malformedAnswer = (value: unknown) => new UncomparedAnswer(successBody(value));
+
+export const unreadableAnswer = () => new UncomparedAnswer({ ...jsonResponse(null), body: "{not json" });
 
 const CONVEX_QUERY_URL = "https://disciplined-hare-790.convex.cloud/api/query";
 const CONVEX_MUTATION_URL = "https://disciplined-hare-790.convex.cloud/api/mutation";
@@ -165,48 +190,40 @@ const CORS_HEADERS = {
   "access-control-allow-headers": "authorization, content-type",
 };
 
-export async function routeQuery(
-  page: Page,
-  fn: string,
-  handler: (route: Route, args: Record<string, unknown>) => Promise<void> | void,
-) {
-  await routeFunction(page, CONVEX_QUERY_URL, fn, handler);
+type Answer = (args: Fields, route: Route) => unknown;
+
+export const routeQuery = (page: Page, fn: string, answer: Answer) => routeFunction(page, CONVEX_QUERY_URL, fn, answer);
+
+export const routeMutation = (page: Page, fn: string, answer: Answer) =>
+  routeFunction(page, CONVEX_MUTATION_URL, fn, answer);
+
+export const routeAction = (page: Page, fn: string, answer: Answer) => routeFunction(page, CONVEX_ACTION_URL, fn, answer);
+
+function responseOf(fn: string, value: unknown) {
+  if (value instanceof UncomparedAnswer) return value.response;
+  assertRecordedKeys(fn, value);
+  return successBody(isJsonText(fn) ? { etag: '"test"', json: JSON.stringify(value) } : value);
 }
 
-export async function routeMutation(
-  page: Page,
-  fn: string,
-  handler: (route: Route, args: Record<string, unknown>) => Promise<void> | void,
-) {
-  await routeFunction(page, CONVEX_MUTATION_URL, fn, handler);
-}
-
-export async function routeAction(
-  page: Page,
-  fn: string,
-  handler: (route: Route, args: Record<string, unknown>) => Promise<void> | void,
-) {
-  await routeFunction(page, CONVEX_ACTION_URL, fn, handler);
-}
-
-async function routeFunction(
-  page: Page,
-  url: string,
-  fn: string,
-  handler: (route: Route, args: Record<string, unknown>) => Promise<void> | void,
-) {
+async function routeFunction(page: Page, url: string, fn: string, answer: Answer) {
+  isJsonText(fn);
   await page.route(url, async (route) => {
     const request = route.request();
     if (request.method() === "OPTIONS") {
       await route.fulfill({ status: 204, headers: CORS_HEADERS });
       return;
     }
-    const body = request.postDataJSON() as { path?: string; args?: Record<string, unknown> } | null;
+    const body: { path?: string; args?: Fields } | null = request.postDataJSON();
     if (body?.path !== fn) {
       await route.fallback();
       return;
     }
-    await handler(route, body.args ?? {});
+    await whileOnItsWay(page, async () => {
+      const value = await answer(body.args ?? {}, route);
+      if (value === undefined || page.isClosed()) return;
+      await route.fulfill(responseOf(fn, value));
+      await untilReceivedOrGivenUp(request);
+    });
   });
 }
 
@@ -217,35 +234,22 @@ const NARROWED: Record<NarrowedTable, { categories: string; kind: string; argume
   qualifyingTotals: { categories: "reference:qualifyingTotalCategories", kind: "event_name", argument: "event" },
 };
 
-export async function routeNarrowedTable(page: Page, table: NarrowedTable, rows: Array<Record<string, unknown>>) {
+export async function routeNarrowedTable(page: Page, table: NarrowedTable, rows: Fields[]) {
   const { categories, kind, argument } = NARROWED[table];
-  const distinct = new Map<string, Record<string, unknown>>();
+  const distinct = new Map<string, Fields>();
   for (const row of rows) {
     const category = { [kind]: row[kind], gender: row.gender, age_category: row.age_category };
     distinct.set(JSON.stringify(category), category);
   }
-  await routeQuery(page, categories, (route) => route.fulfill(textAnswer([...distinct.values()])));
-  const asked: Array<Record<string, unknown>> = [];
+  await routeQuery(page, categories, () => [...distinct.values()]);
+  const asked: Fields[] = [];
   const same = (value: unknown, filter: unknown) =>
     filter === undefined || String(value).trim().toLowerCase() === String(filter).trim().toLowerCase();
-  await routeQuery(page, `reference:${table}`, (route, args) => {
+  await routeQuery(page, `reference:${table}`, (args) => {
     asked.push(args);
-    return route.fulfill(
-      textAnswer(rows.filter((row) => same(row[kind], args[argument]) && same(row.gender, args.gender) && same(row.age_category, args.ageCategory))),
+    return rows.filter(
+      (row) => same(row[kind], args[argument]) && same(row.gender, args.gender) && same(row.age_category, args.ageCategory),
     );
   });
   return asked;
-}
-
-export function valueAnswer(value: unknown) {
-  return jsonResponse({ status: "success", value, logLines: [] });
-}
-
-export function textAnswer(body: unknown) {
-  return valueAnswer({ etag: '"test"', json: JSON.stringify(body) });
-}
-
-export function errorAnswer(message: string, errorData?: { status: number; error: string; code?: string }) {
-  const body = { status: "error", errorMessage: message, ...(errorData ? { errorData } : {}), logLines: [] };
-  return { status: 560, ...jsonResponse(body) };
 }

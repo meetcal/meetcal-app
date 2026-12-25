@@ -55,7 +55,7 @@ jobs:
         working-directory: .
         run: |
           site=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- web .github/workflows/web.yml; then
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- web fixtures/wire .github/workflows/web.yml; then
             site=false
           fi
           echo "site=$site" | tee -a "$GITHUB_OUTPUT"
@@ -188,7 +188,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: web
+          sparse-checkout: |
+            web
+            fixtures/wire
 
       - uses: actions/setup-node@v7
         with:

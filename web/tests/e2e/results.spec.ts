@@ -1,30 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mockSubscribedUser, routeQuery, valueAnswer } from "./support/api";
-
-const result = (name: string, meet: string) => ({
-  name,
-  meet,
-  date: "2026-06-20",
-  age: "Senior",
-  body_weight: 70.5,
-  snatch1: 95,
-  snatch2: 100,
-  snatch3: -103,
-  snatch_best: 100,
-  cj1: 120,
-  cj2: 125,
-  cj3: 0,
-  cj_best: 125,
-  total: 225,
-  adaptive: false,
-});
+import { nameSuggestions, noResults, resultRow, resultsOf, resultsOfSeveral } from "./support/answers";
+import { mockSubscribedUser, routeQuery } from "./support/api";
+import { expectStays } from "./support/timing";
+import { type Fields, wireRow } from "./support/wire";
 
 async function routeSearch(page: Page) {
-  await routeQuery(page, "results:search", (route, args) => {
+  await routeQuery(page, "results:search", (args) => {
     const query = String(args.query ?? "");
-    if (!("startDate" in args)) {
-      return route.fulfill(valueAnswer({ matched_name: null, suggestions: [], results: [], truncated: false }));
-    }
+    if (!("startDate" in args)) return nameSuggestions([]);
     const exact: Record<string, string> = {
       "ann lee": "Ann Lee",
       "bo kim": "Bo Kim",
@@ -33,18 +16,12 @@ async function routeSearch(page: Page) {
       "jane smith": "Jane Smith",
     };
     const stored = exact[query.toLowerCase()];
-    if (stored) {
-      return route.fulfill(valueAnswer({ matched_name: stored, suggestions: [], results: [result(stored, `${stored} Open`)], truncated: false }));
-    }
+    if (stored) return resultsOf(stored, [resultRow(stored, `${stored} Open`)]);
     if (query === "Smith") {
-      return route.fulfill(valueAnswer({
-        matched_name: null,
-        suggestions: ["John Smith", "Jane Smith"],
-        results: [result("John Smith", "John Smith Open"), result("Jane Smith", "Jane Smith Open")],
-        truncated: false,
-      }));
+      const names = ["Jane Smith", "John Smith"];
+      return resultsOfSeveral(names, names.map((name) => resultRow(name, `${name} Open`)));
     }
-    return route.fulfill(valueAnswer({ matched_name: null, suggestions: ["Ann Lee"], results: [], truncated: false }));
+    return noResults(["Ann Lee"]);
   });
 }
 
@@ -156,34 +133,35 @@ for (const [path, prompt] of [
 
     await page.goto(path);
     await expect(page.getByText(prompt)).toBeVisible();
-    await page.waitForTimeout(200);
-    expect(await page.evaluate(() => (window as unknown as { __seen: { skeleton: boolean } }).__seen.skeleton)).toBe(false);
+    await expectStays(page, async () => {
+      expect(await page.evaluate(() => (window as unknown as { __seen: { skeleton: boolean } }).__seen.skeleton)).toBe(false);
+    });
   });
 }
 
 test("a name two lifters share offers each, and a pick shows that lifter's results", async ({ page }) => {
   await mockSubscribedUser(page);
   await routeSearch(page);
-  const card = { id: "20730", name: "Taylor Johnson", label: "Age 37 · Tennessee-Kentucky" };
-  await routeQuery(page, "results:athlete", (route, args) => {
-    if (args.lifter === card.id) {
-      return route.fulfill(valueAnswer({
-        kind: "results",
-        lifter: card,
-        json: JSON.stringify([{ ...result("Taylor Johnson", "Kentucky Open"), lifter_id: card.id }]),
-        prs: { set: { snatch: [], cj: [], total: [] }, current: { snatch: 0, cj: 0, total: 0 } },
-        year_bests: null,
-      }));
+  const lifter = (field: string, overrides: Fields, args: Fields) => wireRow("results:athlete", overrides, field, args);
+  const shared = { name: "Jordan Twin" };
+  const older = { id: "20730", name: "Taylor Johnson", label: "Age 37 · Tennessee-Kentucky" };
+  const younger = { id: "24655", name: "Taylor Johnson", label: "Age 18 · Barbell Club" };
+  await routeQuery(page, "results:athlete", (args) => {
+    if (args.lifter === older.id) {
+      const picked = { name: "jordan twin", lifter: "30003" };
+      return lifter("", {
+        lifter: lifter("lifter", older, picked),
+        json: JSON.stringify([resultRow("Taylor Johnson", "Kentucky Open", { lifter_id: older.id })]),
+      }, picked);
     }
-    return route.fulfill(valueAnswer({
-      kind: "choose",
+    return lifter("", {
       name: "Taylor Johnson",
       lifters: [
-        { ...card, results: 1, latest_date: "2016-03-19" },
-        { id: "24655", name: "Taylor Johnson", label: "Age 18 · Barbell Club", results: 2, latest_date: "2025-06-01" },
+        lifter("lifters", { ...older, results: 1 }, shared),
+        lifter("lifters", { ...younger, results: 2 }, shared),
       ],
       other_results: 3,
-    }));
+    }, shared);
   });
 
   await page.goto("/results?athlete=Taylor%20Johnson");
