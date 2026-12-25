@@ -10,6 +10,7 @@ import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area
 import { Palette } from '@/constants/Palette';
 
 const BANNER_MIN_DELAY_MS = 8000;
+const BANNER_VERTICAL_PADDING = 4;
 
 export function OfflineFrame({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
@@ -27,7 +28,7 @@ export function OfflineFrame({ children }: { children: React.ReactNode }) {
           testID="offline-banner"
           style={[
             styles.banner,
-            { paddingTop: insets.top, paddingLeft: insets.left + 16, paddingRight: insets.right + 16 },
+            { paddingTop: Math.max(insets.top, BANNER_VERTICAL_PADDING), paddingLeft: insets.left + 16, paddingRight: insets.right + 16 },
           ]}
         >
           <IconSymbol name="wifi.slash" size={16} color={Palette.white} />
@@ -81,7 +82,7 @@ const styles = StyleSheet.create({
   },
   banner: {
     backgroundColor: Palette.systemOrange,
-    paddingBottom: 4,
+    paddingBottom: BANNER_VERTICAL_PADDING,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

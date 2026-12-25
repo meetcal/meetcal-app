@@ -106,6 +106,27 @@ describe("OfflineFrame", () => {
     });
   });
 
+  it("keeps its text off the top edge where the window has no top inset", async () => {
+    setConnected(false);
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(
+        <SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 34, left: 0, right: 84 }}>
+          <OfflineFrame><Screen /></OfflineFrame>
+        </SafeAreaInsetsContext.Provider>,
+      );
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(WELL_PAST_BANNER_DELAY_MS);
+    });
+    const style = StyleSheet.flatten(tree.root.findByProps({ testID: "offline-banner" }).props.style);
+    expect(style.paddingTop).toBeGreaterThan(0);
+    expect(style.paddingTop).toBe(style.paddingBottom);
+    act(() => {
+      tree.unmount();
+    });
+  });
+
   it("shows how old the selected meet's data is", async () => {
     setConnected(false);
     mockGetLastSyncTime.mockResolvedValue(Date.now() - 3 * 60 * 60 * 1000);
