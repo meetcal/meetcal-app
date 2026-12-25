@@ -69,14 +69,13 @@ struct SnippetListView: View {
                     Text(title)
                         .font(.headline)
                         .foregroundStyle(.blue)
-                        .lineLimit(1)
                     if let subtitle, !subtitle.isEmpty {
                         Text(subtitle)
                             .font(.caption)
                             .foregroundStyle(.primary.opacity(0.7))
-                            .lineLimit(2)
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 Spacer()
             }
 
@@ -103,21 +102,20 @@ struct SnippetListView: View {
                                 .font(.subheadline)
                                 .bold()
                                 .foregroundStyle(.primary)
-                                .lineLimit(1)
                             if let subtitle = row.subtitle, !subtitle.isEmpty {
                                 Text(subtitle)
                                     .font(.caption)
                                     .foregroundStyle(.primary.opacity(0.7))
-                                    .lineLimit(1)
                             }
                         }
+                        .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 4)
                         if let trailing = row.trailing, !trailing.isEmpty {
                             Text(trailing)
                                 .font(.subheadline)
                                 .bold()
                                 .foregroundStyle(.primary)
-                                .lineLimit(1)
+                                .fixedSize()
                         }
                     }
                 }

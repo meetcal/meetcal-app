@@ -197,6 +197,7 @@ struct SearchAthleteIntent: AppIntent {
     var name: String
 
     func perform() async throws -> some IntentResult & ReturnsValue<[AthleteEntity]> & ProvidesDialog & ShowsSnippetView {
+        guard let name = CompDataFilters.clean(name) else { throw $name.needsValueError("Which athlete?") }
         let matches: [AthleteEntity]
         do {
             matches = try await AthleteQuery.matches(name)
@@ -228,6 +229,9 @@ struct SearchAthleteIntent: AppIntent {
         let dialog: IntentDialog
         if matches.isEmpty {
             dialog = "I couldn't find an athlete named \(name)."
+        } else if matches.count > 1 {
+            let listed = limited.count < matches.count ? "Here are the first \(limited.count)." : "They're listed here."
+            dialog = "I found \(matches.count) athletes matching \(name). \(listed)"
         } else if let first = matches.first, let session = first.sessionNumber, let platform = first.platform {
             dialog = "\(first.name) is in session \(session) on the \(platform) platform at \(first.meet ?? SharedStore.selectedMeet)."
         } else {
@@ -567,6 +571,7 @@ struct GetAthleteResultsIntent: AppIntent {
             let (dialog, view) = PremiumGate.lockedAnswer(.athleteResults)
             return .result(dialog: dialog, view: view)
         }
+        guard let name = CompDataFilters.clean(name) else { throw $name.needsValueError("Whose results do you want?") }
 
         var answer: APIAthleteAnswer
         do {
@@ -1042,7 +1047,7 @@ struct OpenSessionDetailsIntent: AppIntent {
     static var description = IntentDescription("Open a saved session's details in MeetCal.")
     static var openAppWhenRun = true
 
-    @Parameter(title: "Session")
+    @Parameter(title: "Session", requestValueDialog: "Which session?")
     var session: SavedSessionEntity
 
     func perform() async throws -> some IntentResult {

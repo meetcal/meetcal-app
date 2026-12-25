@@ -409,6 +409,14 @@ struct AthleteEntity: AppEntity, Identifiable {
     }
 }
 
+enum SessionLine {
+    static func text(platform: String, day: String?, startTime: String?, weightClass: String?) -> String {
+        let knownStart = startTime.flatMap { APITimeFormat.parse($0) == nil ? nil : APITimeFormat.display($0) }
+        let when = [day, knownStart].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+        return [platform, when, weightClass ?? ""].filter { !$0.isEmpty }.joined(separator: " • ")
+    }
+}
+
 struct SessionEntity: AppEntity, Identifiable {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Session")
     static var defaultQuery = SessionQuery()
@@ -493,17 +501,8 @@ struct SessionEntity: AppEntity, Identifiable {
         )
     }
 
-    var whenLine: String {
-        [APIDayFormat.short(date), startTime]
-            .compactMap { $0 }
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-    }
-
     var scheduleLine: String {
-        [platform, whenLine, weightClass ?? ""]
-            .filter { !$0.isEmpty }
-            .joined(separator: " • ")
+        SessionLine.text(platform: platform, day: APIDayFormat.short(date), startTime: startTime, weightClass: weightClass)
     }
 
     var displayRepresentation: DisplayRepresentation {
@@ -526,6 +525,7 @@ struct SavedSessionEntity: AppEntity, Identifiable {
     var startTime: String
     var weighInTime: String?
     var date: String
+    var dayLabel: String?
     var detailLine: String
     var url: String?
 
@@ -546,7 +546,7 @@ struct SavedSessionEntity: AppEntity, Identifiable {
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(
             title: "Session \(sessionNumber)",
-            subtitle: "\([platform, detailLine].filter { !$0.isEmpty }.joined(separator: " • "))"
+            subtitle: "\(SessionLine.text(platform: platform, day: dayLabel, startTime: startTime, weightClass: weightClass))"
         )
     }
 
@@ -559,6 +559,7 @@ struct SavedSessionEntity: AppEntity, Identifiable {
         self.startTime = session.startTime
         self.weighInTime = session.weighInTime
         self.date = session.date
+        self.dayLabel = session.dayLabel
         self.detailLine = session.detailLine
         self.url = session.url
     }

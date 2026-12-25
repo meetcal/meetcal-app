@@ -205,7 +205,41 @@ describe("what each Siri answer carries", () => {
 
   it("names a saved session's day in the snippet and in the picker", () => {
     expect(intent("ShowSavedSessionsIntent")).toContain("subtitle: session.detailLine,");
-    expect(declaration("Entities.swift", "struct SavedSessionEntity")).toContain("[platform, detailLine]");
+    expect(declaration("Entities.swift", "struct SavedSessionEntity")).toContain("day: dayLabel,");
+  });
+
+  it.each(["struct SavedSessionEntity", "struct SessionEntity"])("gives %s its start time in the picker, through the one line both share", (entity) => {
+    expect(declaration("Entities.swift", entity)).toMatch(/SessionLine\.text\(platform: platform, day: [^\n]+, startTime: startTime, weightClass: weightClass\)/);
+  });
+
+  it("formats a session's start with the shared time helper, and leaves out one that is no time", () => {
+    expect(declaration("Entities.swift", "enum SessionLine")).toContain(
+      "startTime.flatMap { APITimeFormat.parse($0) == nil ? nil : APITimeFormat.display($0) }",
+    );
+  });
+
+  it("counts several matching athletes, and speaks one athlete's session only when it is the one match", () => {
+    const search = intent("SearchAthleteIntent");
+    const branches = Array.from(search.matchAll(/if ([^{\n]+) \{\n(?:\s+let [^\n]+\n)?\s+dialog = "([^\n]{0,17})/g), ([, when, says]) => [when, says]);
+    expect(branches).toEqual([
+      ["matches.isEmpty", "I couldn't find a"],
+      ["matches.count > 1", "I found \\(matches"],
+      ["let first = matches.first, let session = first.sessionNumber, let platform = first.platform", "\\(first.name) is "],
+    ]);
+    expect(search).toContain(
+      `limited.count < matches.count ? "Here are the first \\(limited.count)." : "They're listed here."`,
+    );
+  });
+
+  it.each([
+    ["SearchAthleteIntent", "AthleteQuery.matches"],
+    ["GetAthleteResultsIntent", "MeetCalAPI.shared.athlete("],
+  ])("asks for a blank name in %s before it reads anything", (name, read) => {
+    const perform = capture(intent(name), /( {4}func perform\(\)[\s\S]*)/);
+    const dialog = capture(intent(name), /requestValueDialog: ("[^"]+")/);
+    const guard = perform.indexOf(`guard let name = CompDataFilters.clean(name) else { throw $name.needsValueError(${dialog}) }`);
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(perform.indexOf(read));
   });
 
   it("names the meet an athlete was found in", () => {
@@ -216,6 +250,19 @@ describe("what each Siri answer carries", () => {
     const body = declaration("Intents.swift", `func ${name}`);
     expect(body).toContain("rowLimit: rows.count\n");
     expect(body).not.toContain(".prefix(");
+  });
+});
+
+describe("the card Siri draws", () => {
+  const list = capture(readIntentSource("SnippetViews.swift"), /^struct SnippetListView: View \{\n([\s\S]*?)^\}/m);
+
+  it("wraps its title and its rows' text instead of cutting them", () => {
+    expect(list).not.toContain("lineLimit");
+    expect(list.match(/\.fixedSize\(horizontal: false, vertical: true\)/g)).toHaveLength(2);
+  });
+
+  it("keeps the value on the right whole, on one line", () => {
+    expect(list).toMatch(/Text\(trailing\)(?:\n\s+\.(?!fixedSize)[^\n]+)*\n\s+\.fixedSize\(\)\n/);
   });
 });
 
