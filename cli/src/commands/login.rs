@@ -5,11 +5,12 @@ use anyhow::{Context, Result, anyhow, bail};
 use clap::Parser;
 use serde_json::json;
 
+use crate::types::login::{Issued, PollAnswer, Started};
 use crate::utils::access::{self, NoPass};
 use crate::utils::backend::{self, Endpoint, FunctionError, functions};
 use crate::utils::cache::{self, Cache};
 use crate::utils::credentials::{self, Credentials};
-use crate::utils::device_login::{self, PollAnswer, Poller, Started, Step};
+use crate::utils::device_login::{self, Poller, Step};
 
 #[derive(Parser)]
 #[command(
@@ -179,7 +180,7 @@ fn start_failure(error: anyhow::Error) -> anyhow::Error {
     }
 }
 
-async fn wait_for_approval(base_url: &str, started: &Started) -> Result<device_login::Issued> {
+async fn wait_for_approval(base_url: &str, started: &Started) -> Result<Issued> {
     let mut poller = Poller::new(started);
     let mut wait = poller.interval();
     loop {

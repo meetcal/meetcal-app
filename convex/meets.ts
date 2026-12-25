@@ -45,7 +45,8 @@ import {
   upcomingEntryOf,
   type EntrantIdentity,
 } from './lib/upcomingEntry';
-import { apiRowOf, countedRowKey, rosterPersonKey } from './lib/lifterKeys';
+import { type Attendance, attendanceByYear, type AttendanceFacts, attendanceOf, type YearAttendance } from './lib/attendance';
+import { apiRowOf, rosterPersonKey } from './lib/lifterKeys';
 import { DOCUMENTS_BEFORE_THE_OVERFLOW_PROBE, takeWithinBudget, tooLargeToRead, type DocumentBudget } from './lib/readBudget';
 import { compareBytes } from './lib/sort';
 import { matchingMeetNames, MAX_MATCHING_WORDS, parseMeetNames } from './lib/meetNameMatch';
@@ -198,7 +199,7 @@ export const namesPage = query({
   },
 });
 
-async function meetAttendance(ctx: QueryCtx, meet: string, budget: DocumentBudget) {
+async function attendanceFacts(ctx: QueryCtx, meet: string, budget: DocumentBudget): Promise<AttendanceFacts | null> {
   const meetRows = await takeWithinBudget(budget, (limit) => meetsNamed(ctx, meet, Math.min(limit, MEET_ROWS_READ_PER_NAME)));
   if (meetRows === null) return null;
   const linked = await takeWithinBudget(budget, (limit) => linkedResultTitles(ctx, meet).take(limit));
@@ -222,41 +223,41 @@ async function meetAttendance(ctx: QueryCtx, meet: string, budget: DocumentBudge
       .take(limit),
   );
   if (registrations === null) return null;
-  const meetRow = oldestMeetNamed(meet, meetRows);
-  const dates = results.map((r) => r.date).sort(compareBytes);
   return {
     meet,
-    lifters: new Set(results.map((r) => countedRowKey(apiRowOf(r)))).size,
+    titles: titles.slice(1),
+    results: results.map((row) => ({ ...apiRowOf(row), date: row.date })),
     registrations: new Set(registrations.map(rosterPersonKey)).size,
-    first_date: dates[0] ?? null,
-    last_date: dates[dates.length - 1] ?? null,
-    start_date: meetRow?.startDate ?? null,
-    end_date: meetRow?.endDate ?? null,
-    status: meetRow?.status ?? null,
-    results_titles: titles.slice(1),
+    scheduled: oldestMeetNamed(meet, meetRows),
   };
 }
 
-export async function attendanceRows(ctx: QueryCtx, meets: readonly string[], documentBudget = DOCUMENTS_BEFORE_THE_OVERFLOW_PROBE) {
+async function eachAttendance<Row>(ctx: QueryCtx, meets: readonly string[], documentBudget: number, rowsOf: (facts: AttendanceFacts) => Row[]): Promise<Row[]> {
   const budget: DocumentBudget = { left: documentBudget };
-  const rows = [];
+  const rows: Row[] = [];
   for (const meet of meets) {
-    const row = await meetAttendance(ctx, meet, budget);
-    if (row === null) {
+    const facts = await attendanceFacts(ctx, meet, budget);
+    if (facts === null) {
       throw apiError(413, tooLargeToRead(meets.length === 1 ? [meet] : meets), { max: documentBudget });
     }
-    rows.push(row);
+    rows.push(...rowsOf(facts));
   }
   return rows;
 }
 
+export const attendanceRows = (ctx: QueryCtx, meets: readonly string[], documentBudget = DOCUMENTS_BEFORE_THE_OVERFLOW_PROBE): Promise<Attendance[]> =>
+  eachAttendance(ctx, meets, documentBudget, (facts) => [attendanceOf(facts)]);
+
+const attendanceYears = (ctx: QueryCtx, meets: readonly string[]): Promise<YearAttendance[]> =>
+  eachAttendance(ctx, meets, DOCUMENTS_BEFORE_THE_OVERFLOW_PROBE, attendanceByYear);
+
 export const attendance = query({
-  args: { meets: v.array(v.string()) },
-  handler: async (ctx, { meets }) => {
+  args: { meets: v.array(v.string()), byYear: v.optional(v.boolean()) },
+  handler: async (ctx, { meets, byYear }) => {
     if (meets.length > MAX_ATTENDANCE_MEETS) {
       throw apiError(400, `meets exceeds the ${MAX_ATTENDANCE_MEETS}-meet limit`);
     }
-    return { json: JSON.stringify(await attendanceRows(ctx, meets)) };
+    return { json: JSON.stringify(byYear === true ? await attendanceYears(ctx, meets) : await attendanceRows(ctx, meets)) };
   },
 });
 

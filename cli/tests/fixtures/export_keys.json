@@ -687,7 +687,9 @@
   "qualifying-totals": {
     "qualifying_totals": [
       "class",
-      "total"
+      "total",
+      "invitation",
+      "federation"
     ]
   },
   "records": {
