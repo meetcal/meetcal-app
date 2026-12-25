@@ -12,7 +12,7 @@ const targets = ['A', 'B', 'C'].map((label, i) => ({ label: `Meet ${label}`, url
 const entrant = { id: 1, member_id: '1000001', first_name: 'Ann', last_name: 'Lee', weightlifting_age: 30, club: 'Club', gender: 'Female', weight_class: '63', entry_total: 150 };
 const meetOf = (url: string) => targets.find((target) => url.includes(`/datatable/${/events\/(\d+)/.exec(target.url)![1]}/`))!.label;
 
-function deployment(afterStoring: (meet: string) => void = () => {}) {
+function deployment(afterStoring: (meet: string) => void = () => {}, memberWsos: () => Promise<Record<string, string>> = async () => ({})) {
   const stored: string[] = [];
   const listed: [string, number][] = [];
   const ctx = {
@@ -20,7 +20,7 @@ function deployment(afterStoring: (meet: string) => void = () => {}) {
       const name = getFunctionName(ref as never);
       if (name === 'scrapers/entryTargets:list') return targets;
       if (name === 'scrapers/queries:entriesMeet') return { name: args.title, status: 'upcoming', endDate: '2099-01-01' };
-      return {};
+      return await memberWsos();
     },
     runMutation: async (ref: unknown, args: { meet: string; rows?: unknown[] }) => {
       if (getFunctionName(ref as never) === 'ingest:recordSport80Entrants') {
@@ -145,6 +145,14 @@ describe("the entries run's time budget (#574)", () => {
     expect(stored).toEqual([]);
     expect(jest.mocked(fetchJson).mock.lastCall?.[1]?.signal?.aborted).toBe(true);
   });
+});
+
+it("names a target whose members' WSOs could not be looked up, and stores the others", async () => {
+  const memberWsos = jest.fn(async () => ({})).mockRejectedValueOnce(new Error('lookup failed'));
+  const { stored, failedSources } = deployment(undefined, memberWsos);
+  expect(await failedSources()).toEqual(['Meet A']);
+  expect(stored).toEqual(['Meet B', 'Meet C']);
+  expect(console.error).toHaveBeenCalledWith('entries (Meet A): lookup failed');
 });
 
 describe('the reads the schedule builder waits for', () => {

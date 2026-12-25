@@ -447,7 +447,7 @@ describe('load', () => {
       async (link) => {
         const store = actionServer();
         expect(await store.load(link)).toMatchObject({ meet: 'Turkey Cup', refreshed: true });
-        expect(fetchJsonMock.mock.calls.map(([url]) => url)).toEqual([UPCOMING]);
+        expect(fetchJsonMock.mock.calls).toEqual([[UPCOMING, { signal: expect.any(AbortSignal) }]]);
         expect(mockReadTitle.mock.calls).toEqual([[URL, 'none']]);
         expect(mockReadEntries.mock.calls.map(([, ...asked]) => asked)).toEqual([[URL, 'Turkey Cup', 'none']]);
         expect(store.rows('entry_targets').map((t) => t.url)).toEqual([URL]);
@@ -573,6 +573,18 @@ describe('load', () => {
       expect(await answer).toEqual(SLOW);
     });
 
+    it('counts the listing toward the same budget as the reads after it', async () => {
+      withMovingClock();
+      const entryList = { type: 'internal', url: `${URL}?bl=`, text: 'Entry List' };
+      fetchJsonMock.mockReset().mockImplementation(answersAfter(0.6 * LOAD_BUDGET_MS, { total: 1, data: [{ ...listedRow, is_event: true, actions: [entryList] }] }));
+      mockReadTitle.mockImplementation(answersAfter(0.6 * LOAD_BUDGET_MS, 'Turkey Cup'));
+      const answer = failureOf(actionServer().load('https://usaweightlifting.sport80.com/public/events/15084'));
+      await jest.advanceTimersByTimeAsync(2 * LOAD_BUDGET_MS);
+      expect(await answer).toEqual(SLOW);
+      expect(mockReadTitle).toHaveBeenCalledTimes(1);
+      expect(mockReadEntries).not.toHaveBeenCalled();
+    });
+
     it('shares one budget between the pages of a search', async () => {
       withMovingClock();
       const full = Array.from({ length: 20 }, (_, i) => ({ ...listedRow, id: String(i) }));
@@ -626,7 +638,8 @@ describe('load', () => {
 
   it('fails with an error naming the event when the meet it stored cannot be read back', async () => {
     const store = actionServer({}, null, { 'scrapers/queries:entriesMeet': async () => null });
-    await expect(store.load(URL)).rejects.toThrow('scheduleBuilder load: event 15084 was stored but cannot be read back');
+    const failure: unknown = await store.load(URL).catch((error: unknown) => error);
+    expect(String(failure)).toBe('Error: scheduleBuilder load: event 15084 was stored but cannot be read back');
   });
 
   it('reads the listing once for both the entries list and the meet it stores, and neither again after it fails', async () => {
@@ -764,7 +777,7 @@ describe('search', () => {
       ],
       truncated: false,
     });
-    expect(fetchJsonMock.mock.calls.map(([url]) => url)).toEqual([`${LISTING}?p=0&i=20&l=&d=10&f=&s=Turkey%20Cup`]);
+    expect(fetchJsonMock.mock.calls).toEqual([[`${LISTING}?p=0&i=20&l=&d=10&f=&s=Turkey%20Cup`, { signal: expect.any(AbortSignal) }]]);
   });
 
   it(`answers at most ${MAX_SEARCH_RESULTS} events from ${MAX_SEARCH_PAGES} pages, and says when there were more`, async () => {
