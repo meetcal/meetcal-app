@@ -82,15 +82,7 @@ export function WrappedSearchPage({ search }: { search: WrappedSearch }) {
           pageOffset.current = nativeEvent.contentOffset.y;
         }}
         scrollEventThrottle={16}
-        contentContainerStyle={[
-          styles.searchScrollContent,
-          {
-            paddingTop: insets.top + 40,
-            paddingBottom: insets.bottom + 40,
-            paddingLeft: insets.left + SEARCH_PAGE_SIDE_PADDING,
-            paddingRight: insets.right + SEARCH_PAGE_SIDE_PADDING,
-          },
-        ]}
+        contentContainerStyle={styles.searchScrollContent}
         keyboardShouldPersistTaps="handled"
       >
         <Pressable
@@ -98,7 +90,15 @@ export function WrappedSearchPage({ search }: { search: WrappedSearch }) {
           accessible={false}
           focusable={false}
           onPress={leaveSearchField}
-          style={styles.searchPage}
+          style={[
+            styles.searchPage,
+            {
+              paddingTop: insets.top + 40,
+              paddingBottom: insets.bottom + 40,
+              paddingLeft: insets.left + SEARCH_PAGE_SIDE_PADDING,
+              paddingRight: insets.right + SEARCH_PAGE_SIDE_PADDING,
+            },
+          ]}
         >
           {isOffline && (
             <View style={styles.offlineBanner}>

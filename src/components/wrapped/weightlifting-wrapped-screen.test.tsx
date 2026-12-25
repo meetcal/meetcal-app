@@ -3,7 +3,6 @@ import {
   FlatList,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
-  ScrollView,
   Share,
   StyleSheet,
   Text,
@@ -463,11 +462,7 @@ describe("WeightliftingWrappedScreen slide pager", () => {
 
 describe("WeightliftingWrappedScreen search page padding", () => {
   it("keeps its side padding when the side insets are zero", () => {
-    const page = tree.root
-      .findAllByType(ScrollView)
-      .find((n) => n.props.keyboardShouldPersistTaps === "handled");
-    expect(page).toBeDefined();
-    const style = StyleSheet.flatten(page!.props.contentContainerStyle);
+    const style = StyleSheet.flatten(tree.root.findByProps({ testID: "wrapped-page" }).props.style);
     expect(style.paddingLeft).toBe(28);
     expect(style.paddingRight).toBe(28);
   });

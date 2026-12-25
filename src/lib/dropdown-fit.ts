@@ -1,5 +1,5 @@
 export const DROPDOWN_GAP = 6;
-export const DROPDOWN_MIN_HEIGHT = 112;
+export const DROPDOWN_MIN_HEIGHT = 100;
 
 export function dropdownFit({ fieldBottom, visibleBottom }: { fieldBottom: number; visibleBottom: number }): {
   maxHeight: number;
