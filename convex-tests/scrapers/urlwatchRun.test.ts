@@ -52,7 +52,7 @@ afterEach(() => {
 describe('urlwatch run (#576)', () => {
   it.each([
     ['retries a page', 0, {}],
-    ['asks once, so the run ends in time,', RUN_BUDGET_MS / 2, { retry: 'none' }],
+    ['asks once, so the run ends in time,', RUN_BUDGET_MS * 0.35, { retry: 'none' }],
   ])('%s when %i ms of its budget are gone', async (_does, elapsed, options) => {
     const started = Date.now();
     const clock = jest.spyOn(Date, 'now').mockReturnValue(started);

@@ -107,6 +107,15 @@ it('sends no more requests, and drops the open one, once the work that asked is 
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
+it('sends nothing more when it is stopped between two tries', async () => {
+  fetchMock.mockImplementation(async () => new Response('', { status: 503 }));
+  const stopped = Effect.runPromise(requested((signal) => fetchText(URL_ASKED, { signal })).pipe(Effect.timeoutOrElse({ duration: 500, orElse: () => Effect.succeed('stopped') })));
+  await jest.advanceTimersByTimeAsync(500);
+  await expect(stopped).resolves.toBe('stopped');
+  await jest.runAllTimersAsync();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
 it('asks once, and says why, when a certificate is for another host', async () => {
   const error = socketFailure('ERR_TLS_CERT_ALTNAME_INVALID');
   fetchMock.mockRejectedValue(error);

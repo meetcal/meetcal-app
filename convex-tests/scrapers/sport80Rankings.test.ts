@@ -219,3 +219,20 @@ describe('a connection Sport80 drops part way through an answer', () => {
     expect(requests).toHaveLength(1);
   });
 });
+
+describe('connecting to Sport80', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('asks for the rankings page again after a dropped connection and a server error', async () => {
+    const answers = jest
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new TypeError('fetch failed', { cause: Object.assign(new Error('reset'), { code: 'ECONNRESET' }) }))
+      .mockResolvedValueOnce(new Response('', { status: 503 }))
+      .mockResolvedValueOnce(new Response('window.env = {"SERVICES_API_PUBLIC_KEY":"k","RANKINGS_DOMAIN_URL":"https://api.test"};'));
+    const connected = Sport80.connect('USAW');
+    await jest.runAllTimersAsync();
+    await expect(connected).resolves.toBeInstanceOf(Sport80);
+    expect(answers).toHaveBeenCalledTimes(TRANSIENT_RETRY.attempts);
+  });
+});

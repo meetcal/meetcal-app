@@ -3,7 +3,7 @@ import { daysBetween, isoDaysAfter } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { rowCount } from '../../lib/json';
 import { SPORT80_SITES, type Sport80Federation } from '../../lib/sport80Sites';
-import { gaveUp, retryable, SLOW_SITE_TIMEOUT_MS, TRANSIENT_RETRY, withRetries, type RetryPolicy } from './http';
+import { fetchText, gaveUp, retryable, SLOW_SITE_TIMEOUT_MS, TRANSIENT_RETRY, withRetries, type RetryPolicy } from './http';
 
 type Dict = Record<string, unknown>;
 
@@ -75,9 +75,7 @@ export class Sport80 {
   private constructor(private readonly env: Sport80Env) {}
 
   static async connect(federation: Sport80Federation): Promise<Sport80> {
-    const response = await fetch(`${SPORT80_SITES[federation].origin}/public/rankings/`, { signal: AbortSignal.timeout(SLOW_SITE_TIMEOUT_MS) });
-    if (!response.ok) throw new Error(`sport80: rankings page failed with ${response.status}`);
-    const page = await response.text();
+    const page = await fetchText(`${SPORT80_SITES[federation].origin}/public/rankings/`, { timeoutMs: SLOW_SITE_TIMEOUT_MS });
     const match = /window\.env = ({.*?});/s.exec(page);
     if (!match) throw new Error('sport80: window.env not found on the rankings page');
     return new Sport80(readSport80Env(match[1] ?? ''));
