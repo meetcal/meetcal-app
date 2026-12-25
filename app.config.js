@@ -4,7 +4,7 @@ const CALENDAR_PERMISSION =
 export default ({ config }) => ({
   name: 'MeetCal',
   slug: 'meetcal',
-  version: '6.5.0',
+  version: '6.4.0',
   orientation: 'portrait',
   userInterfaceStyle: 'automatic',
   splash: {
