@@ -27,6 +27,18 @@ const CORPUS: CorpusEntry[] = [
     clean: 'export const parsed: unknown = JSON.parse("{}");\n',
   },
   {
+    rule: 'meetcal-errors/no-message-compare',
+    file: 'src/lib/corpus/messageCompare.ts',
+    violation: 'export const isMissing = (error: unknown) => error instanceof Error && error.message === "no_calendar";\n',
+    clean: 'class MissingError extends Error {}\nexport const isMissing = (error: unknown) => error instanceof MissingError;\n',
+  },
+  {
+    rule: 'meetcal-errors/no-message-compare',
+    file: 'convex/lib/corpus/messageSearch.ts',
+    violation: 'export const isTimeout = (failure: { cause?: Error }) => Boolean(failure.cause?.message.includes("timeout"));\n',
+    clean: 'export const mentionsTimeout = (toast: { message: string }) => toast.message.includes("timeout");\n',
+  },
+  {
     rule: 'meetcal-network/no-whole-request-timeout',
     file: 'src/lib/corpus/timeout.ts',
     violation: 'export const signal = AbortSignal.timeout(5000);\n',

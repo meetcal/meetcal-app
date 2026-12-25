@@ -154,7 +154,7 @@ jest.mock("@/lib/haptics", () => ({
 }));
 jest.mock("@/utils/calendar", () => ({
   requestCalendarPermissions: jest.fn(),
-  createCalendarEvents: jest.fn(),
+  addToDefaultIosCalendar: jest.fn(),
   createCalendarEventsToCalendar: jest.fn(),
   getWritableCalendars: jest.fn(),
   resolvePreferredAndroidCalendar: jest.fn(),

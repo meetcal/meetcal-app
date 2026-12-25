@@ -5,7 +5,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { showToast } from "@/lib/toast";
 import {
   type CalendarSession,
-  createCalendarEvents,
+  addToDefaultIosCalendar,
   createCalendarEventsToCalendar,
   getWritableCalendars,
   requestCalendarPermissions,
@@ -22,7 +22,7 @@ jest.mock("@/utils/calendar", () => {
   return {
     describeCalendarWrite: actual.describeCalendarWrite,
     requestCalendarPermissions: jest.fn(async () => true),
-    createCalendarEvents: jest.fn(async () => wroteOne),
+    addToDefaultIosCalendar: jest.fn(async () => wroteOne),
     createCalendarEventsToCalendar: jest.fn(async () => wroteOne),
     getWritableCalendars: jest.fn(async () => []),
     resolvePreferredAndroidCalendar: jest.fn(async () => null),
@@ -101,7 +101,7 @@ describe("useCalendarSessionsExport", () => {
     onPlatform("ios");
     await confirmExport([SESSION]);
     expect(itemAt(jest.mocked(Alert.alert).mock.calls, 0)[1]).toBe("Add 1 session to your calendar?");
-    expect(createCalendarEvents).toHaveBeenCalledWith([SESSION]);
+    expect(addToDefaultIosCalendar).toHaveBeenCalledWith([SESSION]);
     expect(showToast).toHaveBeenCalledWith({
       type: "success",
       message: "Added 1 session to your calendar.",
@@ -120,7 +120,7 @@ describe("useCalendarSessionsExport", () => {
   it("stops at a denied permission", async () => {
     jest.mocked(requestCalendarPermissions).mockResolvedValueOnce(false);
     await confirmExport([SESSION]);
-    expect(createCalendarEvents).not.toHaveBeenCalled();
+    expect(addToDefaultIosCalendar).not.toHaveBeenCalled();
     expect(Alert.alert).toHaveBeenLastCalledWith(
       "Permission Required",
       expect.any(String),
@@ -129,7 +129,7 @@ describe("useCalendarSessionsExport", () => {
 
   it("shows the mapped error when nothing could be written", async () => {
     onPlatform("ios");
-    jest.mocked(createCalendarEvents).mockRejectedValueOnce(new Error("Could not add events"));
+    jest.mocked(addToDefaultIosCalendar).mockRejectedValueOnce(new Error("Could not add events"));
     await confirmExport([SESSION]);
     expect(showToast).toHaveBeenCalledWith({ type: "error", message: "Could not add events" });
   });
@@ -187,7 +187,7 @@ describe("useCalendarSessionsExport", () => {
       onPlatform("ios");
       act(() => hook.exportSessions([SESSION], { confirm: false }));
       await settle();
-      expect(createCalendarEvents).toHaveBeenCalledWith([SESSION]);
+      expect(addToDefaultIosCalendar).toHaveBeenCalledWith([SESSION]);
     });
   });
 });
