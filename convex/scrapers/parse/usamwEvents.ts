@@ -43,8 +43,10 @@ export function parseDates(text: string, fallbackYear: number | null): { startDa
 
 const MONTH = `(?:${Object.keys(MONTHS).join('|')})[a-z]*`;
 const UNREAD_DATE = new RegExp(`\\b${MONTH}\\.?\\s+\\d|\\b\\d{1,2}\\w*\\s+${MONTH}\\b|\\bTB[AD]\\b`, 'i');
-const DATE_WORD = `(?:${MONTH}|\\d{1,2}(?:st|nd|rd|th)?|\\d{4}|(?:mon|tues|wednes|thurs|fri|satur|sun)day|dates|to|through|and|tb[ad])\\b`;
-const ONLY_A_DATE = new RegExp(`^(?:${DATE_WORD}|[\\s,.:&*!–—-])+(?:\\([^)]*\\))?$`, 'i');
+const MONTH_NAME = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
+const WEEKDAY = '(?:mon|tue|tues|wed|wednes|thu|thur|thurs|fri|sat|satur|sun)(?:day)?';
+const DATE_WORD = `(?:${MONTH_NAME}|${WEEKDAY}|\\d{1,2}(?:st|nd|rd|th)?|\\d{4}|dates?|to|through|till|until|and|tb[acd]|tentative)\\b`;
+const ONLY_A_DATE = new RegExp(`^(?!to\\b|through\\b|till\\b|until\\b)(?:${DATE_WORD}|[\\s,.:;&*!()/–—-])+$`, 'i');
 
 const UNKNOWN = 'TBD';
 const MAX_ADDRESS_LINE_LENGTH = 60;
