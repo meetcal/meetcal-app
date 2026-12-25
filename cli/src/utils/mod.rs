@@ -3,6 +3,7 @@ pub mod athletes;
 pub mod backend;
 pub mod bests;
 pub mod cache;
+pub(crate) mod cell;
 pub(crate) mod comparison;
 pub mod connections;
 pub mod credentials;

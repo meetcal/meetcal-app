@@ -1,17 +1,17 @@
 use anyhow::{Result, bail};
 use clap::{Parser, ValueEnum};
-use comfy_table::Table;
 use serde_json::{Map, Value};
 
 use crate::types::leaderboard::{LeaderboardAnswer, LeaderboardRow};
 use crate::utils::backend::{functions, premium_action};
+use crate::utils::cell::Cell;
 use crate::utils::federations::HIDDEN_FEDERATIONS;
 use crate::utils::filters::{
     CATEGORY_HELP, DateRange, MAX_YEARS, category, spans_too_many_years, unknown_federation,
 };
-use crate::utils::format::{display_body_weight, number, points, us_date};
+use crate::utils::format::us_date;
 use crate::utils::groups::Group;
-use crate::utils::output::{self, Report};
+use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::progress::Progress;
 use crate::utils::stats::{Gender, QPOINTS_LABEL, SINCLAIR_LABEL, SINCLAIR_WITH_COEFFICIENTS};
 
@@ -243,44 +243,35 @@ pub async fn run(args: LeaderboardArgs) -> Result<()> {
 }
 
 pub(crate) fn report(ranked: &[LeaderboardRow]) -> Report {
-    Report::new().table_with_data(
-        "leaderboard",
-        table(ranked, us_date),
-        table(ranked, str::to_string),
-    )
-}
-
-pub(crate) fn table(ranked: &[LeaderboardRow], date: fn(&str) -> String) -> Table {
-    let mut table = Table::new();
-    table.set_header(vec![
-        "Rank",
-        "Athlete",
-        "Division",
-        "BW",
-        "Snatch",
-        "C&J",
-        "Total",
-        SINCLAIR_LABEL,
-        QPOINTS_LABEL,
-        "Date",
-        "Meet",
-    ]);
-    for (rank, row) in (1..).zip(ranked) {
-        table.add_row(vec![
-            rank.to_string(),
-            row.name.clone(),
-            row.age.clone(),
-            display_body_weight(row.body_weight),
-            number(row.snatch_best),
-            number(row.cj_best),
-            number(row.total),
-            points(row.sinclair),
-            points(row.qpoints),
-            date(&row.date),
-            row.meet.clone(),
-        ]);
-    }
-    table
+    let columns = [
+        column("rank", "Rank"),
+        column("athlete", "Athlete"),
+        column("division", "Division"),
+        column("bw", "BW"),
+        column("snatch", "Snatch"),
+        column("cj", "C&J"),
+        column("total", "Total"),
+        column("sinclair", SINCLAIR_LABEL),
+        column("q_points", QPOINTS_LABEL),
+        column("date", "Date"),
+        column("meet", "Meet"),
+    ];
+    let rows = (1..).zip(ranked).map(|(rank, row)| {
+        [
+            Cell::count(rank),
+            Cell::text(&row.name),
+            Cell::text(&row.age),
+            Cell::body_weight(row.body_weight),
+            Cell::number(row.snatch_best),
+            Cell::number(row.cj_best),
+            Cell::number(row.total),
+            Cell::points(row.sinclair),
+            Cell::points(row.qpoints),
+            Cell::date(&row.date),
+            Cell::text(&row.meet),
+        ]
+    });
+    Report::single("leaderboard", Rows::new(columns, rows))
 }
 
 #[cfg(test)]

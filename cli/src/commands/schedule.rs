@@ -2,15 +2,14 @@ use std::collections::BTreeMap;
 
 use anyhow::Result;
 use clap::Parser;
-use comfy_table::Table;
 use serde_json::json;
 
 use crate::types::meets::ScheduleRow;
 use crate::utils::backend::{queries, query};
+use crate::utils::cell::Cell;
 use crate::utils::filters::{Criterion, narrow, parse_date};
-use crate::utils::format::{time_24h, us_date, us_time};
 use crate::utils::names::{NameKind, not_found};
-use crate::utils::output::{self, Report};
+use crate::utils::output::{self, Report, Rows, column};
 
 #[derive(Parser)]
 #[command(
@@ -81,38 +80,25 @@ pub async fn run(args: ScheduleArgs) -> Result<()> {
 }
 
 pub(crate) fn report(sessions: &[Session]) -> Report {
-    Report::new().table_with_data(
-        "sessions",
-        table(sessions, us_date, us_time),
-        table(sessions, str::to_string, time_24h),
-    )
-}
-
-pub(crate) fn table(
-    sessions: &[Session],
-    date: fn(&str) -> String,
-    time: fn(&str) -> String,
-) -> Table {
-    let mut table = Table::new();
-    table.set_header(vec![
-        "Date",
-        "Session",
-        "Platform",
-        "Weigh-in",
-        "Start",
-        "Weight classes",
-    ]);
-    for session in sessions {
-        table.add_row(vec![
-            date(&session.date),
-            session.session.to_string(),
-            session.platform.clone(),
-            time(&session.weigh_in_time),
-            time(&session.start_time),
-            session.weight_classes.join(", "),
-        ]);
-    }
-    table
+    let columns = [
+        column("date", "Date"),
+        column("session", "Session"),
+        column("platform", "Platform"),
+        column("weigh_in", "Weigh-in"),
+        column("start", "Start"),
+        column("weight_classes", "Weight classes"),
+    ];
+    let rows = sessions.iter().map(|session| {
+        [
+            Cell::date(&session.date),
+            Cell::number(session.session.into()),
+            Cell::text(&session.platform),
+            Cell::time(&session.weigh_in_time),
+            Cell::time(&session.start_time),
+            Cell::text(session.weight_classes.join(", ")),
+        ]
+    });
+    Report::single("sessions", Rows::new(columns, rows))
 }
 
 pub(crate) fn sessions(rows: Vec<ScheduleRow>) -> Vec<Session> {

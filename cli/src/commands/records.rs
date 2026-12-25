@@ -3,7 +3,7 @@ use crate::types::records::RecordCategory;
 use crate::utils::backend::{queries, query};
 use crate::utils::federations::HIDDEN_FEDERATIONS;
 use crate::utils::filters::{Criterion, gender_as_matched, no_match};
-use crate::utils::format::{RecordRow, record_tables};
+use crate::utils::format::{RecordRow, record_rows};
 use crate::utils::output::{self, Report};
 use crate::utils::stats::Gender;
 use crate::utils::weight_class::sort_by_class;
@@ -84,13 +84,13 @@ fn criteria<'a>(
 }
 
 pub(crate) fn report(records: &[Record]) -> Report {
-    let (table, data) = record_tables(records.iter().map(|record| RecordRow {
+    let rows = record_rows(records.iter().map(|record| RecordRow {
         weight_class: &record.weight_class,
         snatch: (Some(record.snatch_record), record.snatch_by.as_ref()),
         cj: (Some(record.cj_record), record.cj_by.as_ref()),
         total: (Some(record.total_record), record.total_by.as_ref()),
     }));
-    Report::new().table_with_data("records", table, data)
+    Report::single("records", rows)
 }
 
 #[cfg(test)]

@@ -16,6 +16,10 @@
   subscription for one.
 - `records`, `standards`, `qualifying-totals` and `intl-rankings` refuse a blank `--age`, and `records`
   and `standards` a blank `--federation`, instead of asking the server about nothing.
+- `--format json` and `csv` carry numbers in full precision, such as a make rate of 83.33333333333334
+  or a Sinclair of 240.612093, instead of rounded as the tables show them.
+- `qualifying-totals --format json` and `csv` always have `invitation` and `federation`, null when an
+  event has none, instead of only for some events.
 - Asking for a club or WSO nobody has registered with gives one message in every club and WSO report.
 
 ### Fixed
@@ -29,6 +33,8 @@
   the dates on its results, which can all be the last day. Meets of one year are listed by those dates.
 - `nat-rankings` and `nat-ranking-year` fail and name the division, federation and year when nobody is
   ranked, instead of printing an empty table.
+- `--format json` and `csv` keep a name as text whatever it looks like: a club named "No" or a platform
+  named "42" is no longer exported as `false` or a number.
 - Club and WSO reports and leaderboards count meets whose results are published under another name,
   such as the 2026 New Jersey WSO Championship.
 - Record and standard tables list an open class after the closed one however its label is written:

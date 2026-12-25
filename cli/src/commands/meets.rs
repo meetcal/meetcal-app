@@ -1,12 +1,12 @@
 use anyhow::Result;
 use clap::Parser;
-use comfy_table::Table;
 
 use crate::types::meets::Meet;
+use crate::utils::cell::Cell;
 use crate::utils::filters::parse_date;
 use crate::utils::format::date_range;
 use crate::utils::names::{completed_meets, completed_meets_since, upcoming_meets};
-use crate::utils::output::{self, Report};
+use crate::utils::output::{self, Report, Rows, column, export_only};
 
 #[derive(Parser)]
 #[command(
@@ -63,36 +63,23 @@ pub async fn run(args: MeetsArgs) -> Result<()> {
 }
 
 pub(crate) fn report(meets: &[Meet]) -> Report {
-    Report::new().table_with_data("meets", table(meets), data(meets))
-}
-
-pub(crate) fn table(meets: &[Meet]) -> Table {
-    let mut table = Table::new();
-    table.set_header(vec!["Meet", "Dates", "Location", "Status"]);
-    for meet in meets {
-        table.add_row(vec![
-            meet.name.clone(),
-            date_range(&meet.start_date, &meet.end_date),
-            location(meet),
-            meet.status.clone(),
-        ]);
-    }
-    table
-}
-
-pub(crate) fn data(meets: &[Meet]) -> Table {
-    let mut table = Table::new();
-    table.set_header(vec!["Meet", "Start Date", "End Date", "Location", "Status"]);
-    for meet in meets {
-        table.add_row(vec![
-            meet.name.clone(),
-            meet.start_date.clone(),
-            meet.end_date.clone(),
-            location(meet),
-            meet.status.clone(),
-        ]);
-    }
-    table
+    let columns = [
+        column("meet", "Meet"),
+        column("start_date", "Dates"),
+        export_only("end_date"),
+        column("location", "Location"),
+        column("status", "Status"),
+    ];
+    let rows = meets.iter().map(|meet| {
+        [
+            Cell::text(&meet.name),
+            Cell::text(&meet.start_date).shown_as(date_range(&meet.start_date, &meet.end_date)),
+            Cell::text(&meet.end_date),
+            Cell::text(location(meet)),
+            Cell::text(&meet.status),
+        ]
+    });
+    Report::single("meets", Rows::new(columns, rows))
 }
 
 pub(crate) fn matching(meets: Vec<Meet>, search: Option<&str>) -> Vec<Meet> {

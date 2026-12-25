@@ -1,8 +1,8 @@
-use comfy_table::Table;
-
 use crate::types::group::GroupYear;
 use crate::types::wrapped::WrappedStats;
+use crate::utils::cell::Cell;
 use crate::utils::format::number;
+use crate::utils::output::{Rows, column, export_only};
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct MetricComparison {
@@ -108,71 +108,44 @@ pub(crate) fn percent_change(current: f64, previous: f64) -> Option<f64> {
     }
 }
 
-pub(crate) fn printed(metrics: Vec<MetricComparison>) -> Vec<[String; 4]> {
-    metrics
-        .into_iter()
-        .map(|metric| {
-            [
-                metric.label.to_string(),
-                format_metric(metric.previous, metric.unit),
-                format_metric(metric.current, metric.unit),
+pub(crate) struct ComparedYear {
+    pub(crate) year: i32,
+    pub(crate) has_results: bool,
+}
+
+pub(crate) fn comparison_rows(
+    previous: &ComparedYear,
+    current: &ComparedYear,
+    metrics: Vec<MetricComparison>,
+) -> Rows {
+    let columns = [
+        column("metric", "Metric"),
+        export_only("previous_year"),
+        column("previous", "Previous").headed(previous.year.to_string()),
+        export_only("current_year"),
+        column("current", "Current").headed(current.year.to_string()),
+        column("difference", "% Difference"),
+    ];
+    let figure = |value: f64, unit: MetricUnit, has_results: bool| {
+        Cell::optional(has_results.then_some(value)).shown_as(format_metric(value, unit))
+    };
+    let year = |compared: &ComparedYear| Cell::year(&compared.year.to_string());
+    let both = previous.has_results && current.has_results;
+    let rows = metrics.into_iter().map(|metric| {
+        [
+            Cell::text(metric.label),
+            year(previous),
+            figure(metric.previous, metric.unit, previous.has_results),
+            year(current),
+            figure(metric.current, metric.unit, current.has_results),
+            Cell::optional(metric.percent_change.filter(|_| both)).shown_as(
                 metric
                     .percent_change
-                    .map(|value| format!("{value:+.1}%"))
-                    .unwrap_or_else(|| "N/A".to_string()),
-            ]
-        })
-        .collect()
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct YearsWithResults {
-    pub(crate) previous: bool,
-    pub(crate) current: bool,
-}
-
-pub(crate) fn comparison_tables(
-    previous_year: i32,
-    current_year: i32,
-    rows: Vec<[String; 4]>,
-    with_results: YearsWithResults,
-) -> (Table, Table) {
-    let exported = |value: String, has_results: bool| {
-        if has_results { value } else { String::new() }
-    };
-    let mut table = Table::new();
-    table.set_header(vec![
-        "Metric".to_string(),
-        previous_year.to_string(),
-        current_year.to_string(),
-        "% Difference".to_string(),
-    ]);
-    let mut data = Table::new();
-    data.set_header(vec![
-        "Metric",
-        "Previous Year",
-        "Previous",
-        "Current Year",
-        "Current",
-        "% Difference",
-    ]);
-    for [label, previous, current, difference] in rows {
-        table.add_row(vec![
-            label.clone(),
-            previous.clone(),
-            current.clone(),
-            difference.clone(),
-        ]);
-        data.add_row(vec![
-            label,
-            previous_year.to_string(),
-            exported(previous, with_results.previous),
-            current_year.to_string(),
-            exported(current, with_results.current),
-            exported(difference, with_results.previous && with_results.current),
-        ]);
-    }
-    (table, data)
+                    .map_or_else(|| "N/A".to_string(), |change| format!("{change:+.1}%")),
+            ),
+        ]
+    });
+    Rows::new(columns, rows)
 }
 
 pub(crate) fn format_metric(value: f64, unit: MetricUnit) -> String {

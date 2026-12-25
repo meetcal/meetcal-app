@@ -1,12 +1,11 @@
 use anyhow::{Result, bail};
 use clap::Parser;
-use comfy_table::Table;
 
 use crate::types::group::GroupYear;
+use crate::utils::cell::Cell;
 use crate::utils::filters::current_year;
-use crate::utils::format::number;
 use crate::utils::groups::{Group, year_of, years};
-use crate::utils::output::{self, Report};
+use crate::utils::output::{self, Report, Rows, column};
 
 #[derive(Parser)]
 #[command(
@@ -72,34 +71,39 @@ pub(crate) fn group_wrapped_report(
     year: i32,
     stats: &GroupYear,
 ) -> Report {
-    let mut overview = Table::new();
-    overview.set_header(vec!["Athletes", "Meets", "Make Rate", "Average Total"]);
-    overview.add_row(vec![
-        stats.athletes.to_string(),
-        stats.meets.to_string(),
-        format!("{:.1}%", stats.make_rate),
-        format!("{}kg", number(stats.average_total)),
-    ]);
-
-    let mut lifts = Table::new();
-    lifts.set_header(vec![
-        "Total Weight Lifted",
-        "Best Snatch",
-        "Best C&J",
-        "Best Total",
-    ]);
-    lifts.add_row(vec![
-        format!("{}kg", number(stats.weight_lifted)),
-        format!("{}kg", number(stats.best_snatch)),
-        format!("{}kg", number(stats.best_cj)),
-        format!("{}kg", number(stats.best_total)),
-    ]);
-
-    let mut top = Table::new();
-    top.set_header(vec!["Top Meet (Best Total)"]);
-    top.add_row(vec![
-        stats.top_meet.clone().unwrap_or_else(|| "N/A".to_string()),
-    ]);
+    let overview = Rows::one(
+        [
+            column("athletes", "Athletes"),
+            column("meets", "Meets"),
+            column("make_rate", "Make Rate"),
+            column("average_total", "Average Total"),
+        ],
+        [
+            Cell::count(stats.athletes),
+            Cell::count(stats.meets),
+            Cell::percent(Some(stats.make_rate)),
+            Cell::kilograms(stats.average_total),
+        ],
+    );
+    let lifts = Rows::one(
+        [
+            column("total_weight_lifted", "Total Weight Lifted"),
+            column("best_snatch", "Best Snatch"),
+            column("best_cj", "Best C&J"),
+            column("best_total", "Best Total"),
+        ],
+        [
+            stats.weight_lifted,
+            stats.best_snatch,
+            stats.best_cj,
+            stats.best_total,
+        ]
+        .map(Cell::kilograms),
+    );
+    let top = Rows::one(
+        [column("top_meet", "Top Meet (Best Total)")],
+        [Cell::text_or_na(stats.top_meet.as_deref())],
+    );
 
     Report::new()
         .titled(format!(

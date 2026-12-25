@@ -1,15 +1,15 @@
 use anyhow::{Result, bail};
 use chrono::Utc;
 use clap::Parser;
-use comfy_table::Table;
 
 use crate::types::lifting_results::LiftingResults;
 use crate::utils::athletes::{LifterPick, history};
 use crate::utils::bests::{YEAR_BESTS_YEARS, cutoff_date};
+use crate::utils::cell::Cell;
 use crate::utils::folding::fold;
-use crate::utils::format::{number, points, us_date};
+use crate::utils::format::number;
 use crate::utils::meet_names::result_year;
-use crate::utils::output::{self, Report};
+use crate::utils::output::{self, Report, Rows, column, export_only};
 use crate::utils::stats::{
     Lift, SINCLAIR_LABEL, chronological, row_qpoints, row_sinclair, valid_lift, valid_total,
 };
@@ -108,29 +108,8 @@ pub(crate) fn report(first: &[LiftingResults], second: &[LiftingResults], cutoff
     let second_name = name_of(second);
     let meetings = meetings(first, second);
 
-    let mut table = Table::new();
-    table.set_header(vec![
-        "Date",
-        "Meet",
-        first_name.as_str(),
-        second_name.as_str(),
-        "Higher Total",
-        "Margin",
-    ]);
-    let mut data = Table::new();
-    data.set_header(vec![
-        "Date",
-        "Meet",
-        "First Athlete",
-        "First Total",
-        "First Division",
-        "Second Athlete",
-        "Second Total",
-        "Second Division",
-        "Higher Total",
-        "Margin",
-    ]);
     let (mut first_wins, mut second_wins) = (0, 0);
+    let mut compared = Vec::new();
     for meeting in &meetings {
         let (a, b) = (meeting.first.total, meeting.second.total);
         let winner = match (valid_total(meeting.first), valid_total(meeting.second)) {
@@ -146,40 +125,39 @@ pub(crate) fn report(first: &[LiftingResults], second: &[LiftingResults], cutoff
             }
             _ => "Tie".into(),
         };
-        table.add_row(vec![
-            us_date(&meeting.first.date),
-            meeting.first.meet.clone(),
-            format!("{} ({})", number(a), meeting.first.age),
-            format!("{} ({})", number(b), meeting.second.age),
-            winner.clone(),
-            number((a - b).abs()),
-        ]);
-        data.add_row(vec![
-            meeting.first.date.clone(),
-            meeting.first.meet.clone(),
-            first_name.clone(),
-            number(a),
-            meeting.first.age.clone(),
-            second_name.clone(),
-            number(b),
-            meeting.second.age.clone(),
-            winner,
-            number((a - b).abs()),
+        let total_in = |lift: &LiftingResults| {
+            Cell::number(lift.total).shown_as(format!("{} ({})", number(lift.total), lift.age))
+        };
+        compared.push([
+            Cell::date(&meeting.first.date),
+            Cell::text(&meeting.first.meet),
+            Cell::text(&first_name),
+            total_in(meeting.first),
+            Cell::text(&meeting.first.age),
+            Cell::text(&second_name),
+            total_in(meeting.second),
+            Cell::text(&meeting.second.age),
+            Cell::text(winner),
+            Cell::number((a - b).abs()),
         ]);
     }
+    let compared = Rows::new(
+        [
+            column("date", "Date"),
+            column("meet", "Meet"),
+            export_only("first_athlete"),
+            column("first_total", "First Total").headed(&first_name),
+            export_only("first_division"),
+            export_only("second_athlete"),
+            column("second_total", "Second Total").headed(&second_name),
+            export_only("second_division"),
+            column("higher_total", "Higher Total"),
+            column("margin", "Margin"),
+        ],
+        compared,
+    );
 
-    let mut summary = Table::new();
-    summary.set_header(vec![
-        "Athlete",
-        "Higher Total In",
-        "Meets Entered By Both",
-        "Best Snatch",
-        "Best C&J",
-        "Best Total",
-        &format!("Best {SINCLAIR_LABEL}"),
-        "Best Q-points",
-        "Past-Year Best Total",
-    ]);
+    let mut summary = Vec::new();
     for (name, rows, wins) in [
         (&first_name, first, first_wins),
         (&second_name, second, second_wins),
@@ -203,22 +181,36 @@ pub(crate) fn report(first: &[LiftingResults], second: &[LiftingResults], cutoff
             .filter(|row| row.date.as_str() >= cutoff)
             .filter_map(valid_total)
             .fold(0.0, f64::max);
-        summary.add_row(vec![
-            name.clone(),
-            wins.to_string(),
-            meetings.len().to_string(),
-            number(max(|r| valid_lift(r, Lift::Snatch))),
-            number(max(|r| valid_lift(r, Lift::CleanAndJerk))),
-            number(max(valid_total)),
-            points(best_sinclair),
-            points(best_qpoints),
-            number(recent),
+        summary.push([
+            Cell::text(name),
+            Cell::count(wins),
+            Cell::count(meetings.len()),
+            Cell::number(max(|r| valid_lift(r, Lift::Snatch))),
+            Cell::number(max(|r| valid_lift(r, Lift::CleanAndJerk))),
+            Cell::number(max(valid_total)),
+            Cell::points(best_sinclair),
+            Cell::points(best_qpoints),
+            Cell::number(recent),
         ]);
     }
+    let summary = Rows::new(
+        [
+            column("athlete", "Athlete"),
+            column("higher_total_in", "Higher Total In"),
+            column("meets_entered_by_both", "Meets Entered By Both"),
+            column("best_snatch", "Best Snatch"),
+            column("best_cj", "Best C&J"),
+            column("best_total", "Best Total"),
+            column("best_sinclair", "Best Sinclair").headed(format!("Best {SINCLAIR_LABEL}")),
+            column("best_q_points", "Best Q-points"),
+            column("past_year_best_total", "Past-Year Best Total"),
+        ],
+        summary,
+    );
 
     Report::new()
         .titled(format!("HEAD TO HEAD — {first_name} vs {second_name}"))
-        .headed_with_data("meetings", "MEETS ENTERED BY BOTH", table, data)
+        .headed("meetings", "MEETS ENTERED BY BOTH", compared)
         .headed("summary", "SUMMARY", summary)
 }
 

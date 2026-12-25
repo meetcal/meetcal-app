@@ -1,13 +1,13 @@
 use anyhow::Result;
 use clap::Parser;
-use comfy_table::Table;
 use serde_json::json;
 
 use crate::types::standards::Standards;
 use crate::utils::backend::{queries, query};
+use crate::utils::cell::Cell;
 use crate::utils::filters::{Criterion, gender_as_matched, narrow};
-use crate::utils::format::{NO_VALUE, display_weight_class, number};
-use crate::utils::output::{self, Report};
+use crate::utils::format::NO_VALUE;
+use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::stats::Gender;
 use crate::utils::weight_class::sort_by_class;
 
@@ -52,8 +52,16 @@ pub async fn run(args: StandardsArgs) -> Result<()> {
 }
 
 pub(crate) fn report(standards: &[Standards]) -> Report {
-    let (table, data) = tables(standards);
-    Report::new().table_with_data("standards", table, data)
+    let columns = [column("class", "Class"), column("a", "A"), column("b", "B")];
+    let level = |total: f64| Cell::if_lifted(total, NO_VALUE);
+    let rows = standards.iter().map(|row| {
+        [
+            Cell::weight_class(&row.weight_class),
+            level(row.standard_a),
+            level(row.standard_b.unwrap_or_default()),
+        ]
+    });
+    Report::single("standards", Rows::new(columns, rows))
 }
 
 fn criteria<'a>(age: &'a str, gender: Gender) -> [Criterion<'a, Standards>; 2] {
@@ -74,31 +82,6 @@ fn criteria<'a>(age: &'a str, gender: Gender) -> [Criterion<'a, Standards>; 2] {
 fn lightest_first(mut standards: Vec<Standards>) -> Vec<Standards> {
     standards.sort_by(|a, b| a.standard_a.total_cmp(&b.standard_a));
     sort_by_class(standards, |row| &row.weight_class)
-}
-
-fn tables(standards: &[Standards]) -> (Table, Table) {
-    let mut table = Table::new();
-    let mut data = Table::new();
-    table.set_header(vec!["Class", "A", "B"]);
-    data.set_header(vec!["Class", "A", "B"]);
-    let level = |value: Option<f64>, missing: &str| match value {
-        Some(value) if value > 0.0 => number(value),
-        _ => missing.to_string(),
-    };
-    for row in standards {
-        let weight_class = display_weight_class(&row.weight_class);
-        table.add_row(vec![
-            weight_class.clone(),
-            level(Some(row.standard_a), NO_VALUE),
-            level(row.standard_b, NO_VALUE),
-        ]);
-        data.add_row(vec![
-            weight_class,
-            level(Some(row.standard_a), ""),
-            level(row.standard_b, ""),
-        ]);
-    }
-    (table, data)
 }
 
 #[cfg(test)]

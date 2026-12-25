@@ -2,13 +2,13 @@ use std::collections::{BTreeMap, HashSet};
 
 use anyhow::{Result, bail};
 use clap::Parser;
-use comfy_table::Table;
 use serde_json::json;
 
 use crate::types::attendance::{Edition, MatchingNames};
 use crate::utils::backend::{FunctionError, queries, query};
+use crate::utils::cell::Cell;
 use crate::utils::format::{NO_VALUE, date_range, us_date};
-use crate::utils::output::{self, Report};
+use crate::utils::output::{self, Report, Rows, column, export_only};
 
 pub(crate) const ATTENDANCE_BATCH: usize = 8;
 pub(crate) const MAX_MATCHES: usize = 80;
@@ -115,15 +115,35 @@ fn halves(batch: &[String]) -> (&[String], &[String]) {
 }
 
 fn dates(edition: &Edition) -> (&str, &str) {
-    let meet = edition
-        .start_date
-        .as_deref()
-        .zip(edition.end_date.as_deref());
-    let results = edition
-        .first_date
-        .as_deref()
-        .zip(edition.last_date.as_deref());
-    meet.or(results).unwrap_or_default()
+    let meets_then_results = [
+        (&edition.start_date, &edition.end_date),
+        (&edition.first_date, &edition.last_date),
+    ];
+    meets_then_results
+        .into_iter()
+        .find_map(|(start, end)| start.as_deref().zip(end.as_deref()))
+        .unwrap_or_default()
+}
+
+fn status(edition: &Edition) -> String {
+    match (edition.lifters > 0, edition.registrations > 0) {
+        (true, _) => "Results in".to_string(),
+        (false, true) => format!(
+            "Registrations only{}",
+            edition
+                .status
+                .as_deref()
+                .map(|status| format!(" ({status})"))
+                .unwrap_or_default()
+        ),
+        (false, false) => "No entries".to_string(),
+    }
+}
+
+fn change_since(previous: Option<usize>, athletes: usize) -> Option<String> {
+    let previous = previous.filter(|previous| *previous > 0)? as f64;
+    let delta = athletes as f64 - previous;
+    Some(format!("{delta:+} ({:+.1}%)", delta * 100.0 / previous))
 }
 
 pub(crate) fn report(search: &str, editions: &[Edition]) -> Report {
@@ -135,57 +155,27 @@ pub(crate) fn report(search: &str, editions: &[Edition]) -> Report {
             .then_with(|| a.meet.cmp(&b.meet))
     });
 
-    let mut meets = Table::new();
-    meets.set_header(vec![
-        "Year",
-        "Meet",
-        "Dates",
-        "Registered",
-        "Lifters With Results",
-        "Status",
-    ]);
-    let mut meets_data = Table::new();
-    meets_data.set_header(vec![
-        "Year",
-        "Meet",
-        "Start Date",
-        "End Date",
-        "Registered",
-        "Lifters With Results",
-        "Status",
-    ]);
-    for edition in &sorted {
+    let editions_columns = [
+        column("year", "Year"),
+        column("meet", "Meet"),
+        column("start_date", "Dates"),
+        export_only("end_date"),
+        column("registered", "Registered"),
+        column("lifters_with_results", "Lifters With Results"),
+        column("status", "Status"),
+    ];
+    let edition_rows = sorted.iter().map(|edition| {
         let (start, end) = dates(edition);
-        let status = match (edition.lifters > 0, edition.registrations > 0) {
-            (true, _) => "Results in".to_string(),
-            (false, true) => format!(
-                "Registrations only{}",
-                edition
-                    .status
-                    .as_deref()
-                    .map(|status| format!(" ({status})"))
-                    .unwrap_or_default()
-            ),
-            (false, false) => "No entries".to_string(),
-        };
-        meets.add_row(vec![
-            edition.year.clone().unwrap_or_default(),
-            edition.meet.clone(),
-            date_range(start, end),
-            count(edition.registrations),
-            count(edition.lifters),
-            status.clone(),
-        ]);
-        meets_data.add_row(vec![
-            edition.year.clone().unwrap_or_default(),
-            edition.meet.clone(),
-            start.to_string(),
-            end.to_string(),
-            count(edition.registrations),
-            count(edition.lifters),
-            status,
-        ]);
-    }
+        [
+            Cell::year(edition.year.as_deref().unwrap_or_default()),
+            Cell::text(&edition.meet),
+            Cell::text(start).shown_as(date_range(start, end)),
+            Cell::text(end),
+            count_or_dash(edition.registrations),
+            count_or_dash(edition.lifters),
+            Cell::text(status(edition)),
+        ]
+    });
 
     let mut years: BTreeMap<String, (usize, usize, usize, bool)> = BTreeMap::new();
     let counted_with_meet: HashSet<&str> = sorted
@@ -208,38 +198,31 @@ pub(crate) fn report(search: &str, editions: &[Edition]) -> Report {
             entry.3 |= edition.registrations > 0;
         }
     }
-    let mut by_year = Table::new();
-    by_year.set_header(vec![
-        "Year",
-        "Meets",
-        "Registered",
-        "Athletes",
-        "Change",
-        "Counted From",
-    ]);
     let mut previous: Option<usize> = None;
+    let mut by_year = Vec::new();
     for (year, (meets_count, registered, athletes, from_registrations)) in &years {
-        let change = previous
-            .filter(|previous| *previous > 0)
-            .map(|previous| {
-                let delta = *athletes as f64 - previous as f64;
-                format!("{:+} ({:+.1}%)", delta, delta * 100.0 / previous as f64)
-            })
-            .unwrap_or_else(|| "N/A".into());
-        by_year.add_row(vec![
-            year.clone(),
-            meets_count.to_string(),
-            count(*registered),
-            athletes.to_string(),
-            change,
-            if *from_registrations {
-                "Registrations (results not in yet)".to_string()
+        by_year.push([
+            Cell::year(year),
+            Cell::count(*meets_count),
+            count_or_dash(*registered),
+            Cell::count(*athletes),
+            Cell::text_or_na(change_since(previous, *athletes).as_deref()),
+            Cell::text(if *from_registrations {
+                "Registrations (results not in yet)"
             } else {
-                "Results".to_string()
-            },
+                "Results"
+            }),
         ]);
         previous = Some(*athletes);
     }
+    let by_year_columns = [
+        column("year", "Year"),
+        column("meets", "Meets"),
+        column("registered", "Registered"),
+        column("athletes", "Athletes"),
+        column("change", "Change"),
+        column("counted_from", "Counted From"),
+    ];
 
     let latest = sorted
         .last()
@@ -252,15 +235,19 @@ pub(crate) fn report(search: &str, editions: &[Edition]) -> Report {
                 .map(|date| format!(" (latest {})", us_date(date)))
                 .unwrap_or_default()
         ))
-        .headed("by_year", "BY YEAR", by_year)
-        .headed_with_data("editions", "EDITIONS", meets, meets_data)
+        .headed("by_year", "BY YEAR", Rows::new(by_year_columns, by_year))
+        .headed(
+            "editions",
+            "EDITIONS",
+            Rows::new(editions_columns, edition_rows),
+        )
 }
 
-fn count(value: usize) -> String {
+fn count_or_dash(value: usize) -> Cell {
     if value == 0 {
-        NO_VALUE.into()
+        Cell::missing().shown_as(NO_VALUE)
     } else {
-        value.to_string()
+        Cell::count(value)
     }
 }
 
@@ -270,10 +257,8 @@ mod tests {
 
     #[test]
     fn no_registrations_show_the_no_value_dash_and_export_as_null() {
-        assert_eq!(count(0), NO_VALUE);
-        assert_eq!(count(12), "12");
-        assert_eq!(output::value(&count(0)), serde_json::Value::Null);
-        assert_eq!(output::value(&count(12)), serde_json::json!(12));
+        assert_eq!(count_or_dash(0), Cell::missing().shown_as("—"));
+        assert_eq!(count_or_dash(12), Cell::count(12));
     }
 
     fn refused(status: u16) -> anyhow::Error {

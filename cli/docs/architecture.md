@@ -223,9 +223,15 @@ earlier, as the app's start list does (`src/utils/bests.rs`, `results:bests`, 10
 
 Commands print through `src/utils/output.rs`: they build a `Report` of named tables (with an
 optional title, headings, and a message for when there are no rows) and call `output::emit`. The
-global `--format` flag picks tables, JSON or CSV. A table whose display packs several values into
-one cell (a record's holder under its weight) carries a flat `data` table for the machine formats.
-Keep `println!` out of commands, or `--format` stops working for them.
+global `--format` flag picks tables, JSON or CSV. A table is `Rows`: its columns, each a key and a
+heading, and a `Cell` per column and row (`src/utils/cell.rs`). A cell holds the value that is
+exported and the text a table shows, and its constructors say what it is (`Cell::text`,
+`Cell::kilograms`, `Cell::date`), so nothing reads a type back out of display text: a club named
+"No" exports as text. What a table packs into one cell (a record's holder under its weight) is
+also a column of its own, `export_only`. A column shown only when some row needs it (`shown_if`)
+is always exported, so the keys never depend on the data. `clippy.toml` refuses
+`comfy_table::Table` outside `output.rs`. Keep `println!` out of commands, or `--format` stops
+working for them.
 
 ### Statistics
 
@@ -259,7 +265,8 @@ edition shows the meet's own dates when they fall in its year, else its results'
 2. The subcommand in `src/parser.rs` and its arm in `src/lib.rs`.
 3. Any new Convex query in `queries` (`src/utils/backend/catalog.rs`), with the answer type in `src/types/`. What
    two commands share goes in `src/utils/`; a command never imports another command.
-4. Output through `output::emit(Report::…)`, never `println!`, so `--format` works.
+4. Output through `output::emit(Report::…)`, with rows of typed `Cell`s, never `println!`, so
+   `--format` works.
 5. Tests: at least one help example (`tests/it/help_options.rs` parses every one and fails for a
    command without any), a line in `tests/it/arguments.rs` when the command refuses something, and the
    command's pure logic (filtering, report shape) in the module's unit tests.

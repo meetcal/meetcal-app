@@ -23,7 +23,7 @@ The repository root's `AGENTS.md` applies here too: its hard rules (worktrees, n
 | `src/utils/credentials.rs`, `device_login.rs` | The saved login (`~/.config/meetcal/credentials.json`, 0600), and the device-code login's answers, polling policy and QR code; `src/commands/login.rs` runs `login` and `logout` |
 | `src/utils/retry.rs` | The retry policy for throttled and overloaded answers and for requests that got no answer, free of I/O |
 | `src/utils/releases.rs`, `upgrade.rs`, `update_notice.rs` | `meetcal upgrade` and the daily new-release notice: the newest `cli-v*` release on GitHub, how this copy was installed and how to replace it (checked against the release's `SHA256SUMS`), and the notice's cache; `src/commands/upgrade.rs` runs `upgrade` |
-| `src/utils/output.rs` | How results print: tables, or `--format json` / `csv` from the same `Report` |
+| `src/utils/output.rs`, `cell.rs` | How results print: tables, or `--format json` / `csv` from the same `Report` of `Rows`. A `Cell` holds the value an export carries and the text a table shows; `clippy.toml` refuses a raw `comfy_table::Table` anywhere else |
 | `src/utils/federations.rs` | The federations hidden unless asked for (`HIDDEN_FEDERATIONS`) |
 | `src/utils/folding.rs` | `fold`, the one rule for when two names are the same, and `folded_words` |
 | `src/utils/stats.rs` | Scoring only: divisions, Sinclair (and its coefficients), attempt habits, source-error guards |
@@ -80,7 +80,7 @@ CI (`.github/workflows/cli.yml` at the root) runs `cargo fmt --check`, `clippy -
 
 ## Code Quality
 
-- Commands print through `src/utils/output.rs` (`output::emit(Report::…)`), never `println!`: that is what makes `--format json|csv` work for every command.
+- Commands print through `src/utils/output.rs` (`output::emit(Report::…)`), never `println!`: that is what makes `--format json|csv` work for every command. Build a cell with the constructor that says what it is (`Cell::text`, `Cell::kilograms`, `Cell::date`), and give a column shown only sometimes `shown_if`, which keeps its key in every export.
 - Every data call goes through `src/utils/backend.rs`: add a query to `queries` (`src/utils/backend/catalog.rs`), never build a Convex URL in a command. A read times out when no answer comes or its bytes stop (`Sending` in `src/utils/transport.rs`); `clippy.toml`'s `disallowed-methods` refuses reqwest's whole-request `timeout` outside the transport and the upgrade download. Arguments are the query's own, camelCase (`serde_json::json!({ "ageCategory": age })`).
 - A limit copied from Convex gets a row in `src/server_limits.rs`, which fails when either side changes alone. Released CLIs keep the value they were built with: lowering a limit on the server breaks them.
 - Name lists travel as JSON arrays, in batches of at most 100 names (the queries' limit).

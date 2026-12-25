@@ -1,12 +1,11 @@
 use anyhow::Result;
 use clap::Parser;
-use comfy_table::Table;
 
 use crate::types::rankings::Rankings;
 use crate::utils::backend::{NoArgs, queries, query};
+use crate::utils::cell::Cell;
 use crate::utils::filters::{Criterion, gender_as_matched, narrow};
-use crate::utils::format::display_weight_class;
-use crate::utils::output::{self, Report};
+use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::stats::Gender;
 
 #[derive(Parser)]
@@ -64,18 +63,23 @@ fn criteria<'a>(age: &'a str, gender: Gender, meet: &'a str) -> [Criterion<'a, R
 }
 
 pub(crate) fn report(rankings: Vec<Rankings>) -> Report {
-    let mut table = Table::new();
-    table.set_header(vec!["Rank", "Name", "Class", "Percent A", "Total"]);
-    for total in best_first(rankings) {
-        table.add_row(vec![
-            total.ranking.to_string(),
-            total.name,
-            display_weight_class(&total.weight_class),
-            total.percent_a.to_string(),
-            total.total.to_string(),
-        ]);
-    }
-    Report::single("intl_rankings", table)
+    let columns = [
+        column("rank", "Rank"),
+        column("name", "Name"),
+        column("class", "Class"),
+        column("percent_a", "Percent A"),
+        column("total", "Total"),
+    ];
+    let rows = best_first(rankings).into_iter().map(|row| {
+        [
+            Cell::number(row.ranking),
+            Cell::text(row.name),
+            Cell::weight_class(&row.weight_class),
+            Cell::number(row.percent_a).shown_as(row.percent_a.to_string()),
+            Cell::number(row.total),
+        ]
+    });
+    Report::single("intl_rankings", Rows::new(columns, rows))
 }
 
 pub(crate) fn best_first(mut rows: Vec<Rankings>) -> Vec<Rankings> {

@@ -2,7 +2,7 @@ use anyhow::{Result, bail};
 use clap::Parser;
 
 use crate::types::wrapped::{WrappedAnswer, WrappedStats};
-use crate::utils::comparison::{YearsWithResults, comparison_tables, comparisons, printed};
+use crate::utils::comparison::{ComparedYear, comparison_rows, comparisons};
 use crate::utils::filters::current_year;
 use crate::utils::output::{self, Report};
 use crate::utils::wrapped::{get_wrapped, other_names, unscored};
@@ -111,17 +111,18 @@ pub(crate) fn comparison_report(
     previous: &WrappedStats,
     current: &WrappedStats,
 ) -> Report {
-    let rows = printed(comparisons(&previous.into(), &current.into()));
-    let with_results = YearsWithResults {
-        previous: previous.total_meets > 0,
-        current: current.total_meets > 0,
+    let compared = |year: i32, results: usize| ComparedYear {
+        year,
+        has_results: results > 0,
     };
-    let (table, data) = comparison_tables(previous_year, current_year, rows, with_results);
-    Report::new()
-        .table_with_data("comparison", table, data)
-        .titled(format!(
-            "{name} — {previous_year} VS {current_year} CALENDAR YEAR"
-        ))
+    let rows = comparison_rows(
+        &compared(previous_year, previous.total_meets),
+        &compared(current_year, current.total_meets),
+        comparisons(&previous.into(), &current.into()),
+    );
+    Report::single("comparison", rows).titled(format!(
+        "{name} — {previous_year} VS {current_year} CALENDAR YEAR"
+    ))
 }
 
 #[cfg(test)]

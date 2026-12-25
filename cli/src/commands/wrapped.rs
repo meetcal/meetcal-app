@@ -1,11 +1,10 @@
 use anyhow::{Result, bail};
 use clap::Parser;
-use comfy_table::Table;
 
 use crate::types::wrapped::{WrappedAnswer, WrappedStats};
+use crate::utils::cell::Cell;
 use crate::utils::filters::current_year;
-use crate::utils::format::{number, signed_kg};
-use crate::utils::output::{self, Report};
+use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::wrapped::{get_wrapped, other_names, unscored};
 
 pub(crate) const WRAPPED_YEARS: std::ops::RangeInclusive<i64> = 1900..=2100;
@@ -65,45 +64,48 @@ fn render_wrapped_report(name: &str, year: i32, stats: &WrappedStats) -> String 
 }
 
 pub(crate) fn wrapped_report(name: &str, year: i32, stats: &WrappedStats) -> Report {
-    let mut headline = Table::new();
-    headline.set_header(vec!["Meets", "Make Rate", "Best Total", "Status"]);
-    headline.add_row(vec![
-        stats.total_meets.to_string(),
-        format!("{:.1}%", stats.make_percentage),
-        format!("{}kg", number(stats.best_total)),
-        stats.year_rank.clone(),
-    ]);
-
-    let mut volume = Table::new();
-    volume.set_header(vec![
-        "Total Weight Lifted",
-        "Best Snatch",
-        "Best C&J",
-        "Average Total",
-    ]);
-    volume.add_row(vec![
-        format!("{}kg", number(stats.total_weight_lifted)),
-        format!("{}kg", number(stats.best_snatch)),
-        format!("{}kg", number(stats.best_clean_jerk)),
-        format!("{}kg", number(stats.average_total)),
-    ]);
-
-    let mut journey = Table::new();
-    journey.set_header(vec![
-        "Top Meet",
-        "First-to-Last Total",
-        "Longest Make Streak",
-        "Favorite Attempt",
-    ]);
-    journey.add_row(vec![
-        stats.top_meet.clone().unwrap_or_else(|| "N/A".to_string()),
-        signed_kg(stats.improvement_from_first),
-        stats.longest_make_streak.to_string(),
-        stats
-            .favorite_attempt
-            .map(ordinal)
-            .unwrap_or_else(|| "N/A".to_string()),
-    ]);
+    let headline = Rows::one(
+        [
+            column("meets", "Meets"),
+            column("make_rate", "Make Rate"),
+            column("best_total", "Best Total"),
+            column("status", "Status"),
+        ],
+        [
+            Cell::count(stats.total_meets),
+            Cell::percent(Some(stats.make_percentage)),
+            Cell::kilograms(stats.best_total),
+            Cell::text(&stats.year_rank),
+        ],
+    );
+    let volume = Rows::one(
+        [
+            column("total_weight_lifted", "Total Weight Lifted"),
+            column("best_snatch", "Best Snatch"),
+            column("best_cj", "Best C&J"),
+            column("average_total", "Average Total"),
+        ],
+        [
+            Cell::kilograms(stats.total_weight_lifted),
+            Cell::kilograms(stats.best_snatch),
+            Cell::kilograms(stats.best_clean_jerk),
+            Cell::kilograms(stats.average_total),
+        ],
+    );
+    let journey = Rows::one(
+        [
+            column("top_meet", "Top Meet"),
+            column("first_to_last_total", "First-to-Last Total"),
+            column("longest_make_streak", "Longest Make Streak"),
+            column("favorite_attempt", "Favorite Attempt"),
+        ],
+        [
+            Cell::text_or_na(stats.top_meet.as_deref()),
+            Cell::kilograms_changed(stats.improvement_from_first),
+            Cell::count(stats.longest_make_streak),
+            Cell::text_or_na(stats.favorite_attempt.map(ordinal).as_deref()),
+        ],
+    );
 
     Report::new()
         .titled(format!("{year} WEIGHTLIFTING WRAPPED — {name}"))

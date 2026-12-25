@@ -12,6 +12,7 @@ use crate::types::elite::EliteLists;
 use crate::types::group::GroupYear;
 use crate::types::meets::Meet;
 use crate::types::wrapped::WrappedStats;
+use crate::utils::groups::Group;
 use crate::utils::output::Report;
 use crate::utils::stats::Gender;
 use crate::utils::stats::tests::row;
@@ -108,7 +109,7 @@ fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str,
         ),
         (
             "club-results",
-            group_results::report("Club", "C", "Open", &club_meet_stats()),
+            group_results::report(Group::Club("C"), "Open", &club_meet_stats()),
         ),
         (
             "club-trends",
@@ -152,7 +153,7 @@ fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str,
             "progress",
             progress::report("Ada", &rows[..1], &Default::default(), None),
         ),
-        ("qualifying-totals", qual_totals::report(Vec::new())),
+        ("qualifying-totals", qual_totals::report(&[])),
         (
             "qualify",
             qualify::report(&rows[0], &target, (80.0, 100.0, 180.0), &[], &[]),
@@ -164,7 +165,7 @@ fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str,
         ("wrapped", wrapped::wrapped_report("Ada", 2026, &no_stats)),
         (
             "wso",
-            group_results::report("WSO", "W", "Open", &club_meet_stats()),
+            group_results::report(Group::Wso("W"), "Open", &club_meet_stats()),
         ),
         (
             "wso-compare",

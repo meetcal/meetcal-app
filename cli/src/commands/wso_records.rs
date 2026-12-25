@@ -6,7 +6,7 @@ use crate::{
     utils::{
         backend::{queries, query},
         federations::HIDDEN_FEDERATIONS,
-        format::{RecordRow, record_tables},
+        format::{RecordRow, record_rows},
         names::{RECORD_REGION_HELP, unknown_record_region, wso_age_groups},
         output::{self, Report},
         stats::Gender,
@@ -66,11 +66,11 @@ pub async fn run(args: WsoRecordsArgs) -> Result<()> {
 }
 
 pub(crate) fn report(records: &[WSORecord]) -> Report {
-    let (table, data) = record_tables(records.iter().map(|record| RecordRow {
+    let rows = record_rows(records.iter().map(|record| RecordRow {
         weight_class: &record.weight_class,
         snatch: (record.snatch_record, record.snatch_by.as_ref()),
         cj: (record.cj_record, record.cj_by.as_ref()),
         total: (record.total_record, record.total_by.as_ref()),
     }));
-    Report::new().table_with_data("wso_records", table, data)
+    Report::single("wso_records", rows)
 }

@@ -20,6 +20,19 @@ pub struct LiftingResults {
     pub(crate) adaptive: bool,
 }
 
+impl LiftingResults {
+    pub(crate) fn attempts(&self) -> [f64; 6] {
+        [
+            self.snatch1,
+            self.snatch2,
+            self.snatch3,
+            self.cj1,
+            self.cj2,
+            self.cj3,
+        ]
+    }
+}
+
 #[derive(Debug, Deserialize, Clone)]
 pub(crate) struct AdaptiveRecord {
     pub(crate) weight_class: String,

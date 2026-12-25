@@ -1,18 +1,17 @@
 use anyhow::{Result, anyhow, bail};
 use clap::Parser;
-use comfy_table::Table;
 use serde::de::IgnoredAny;
 use serde_json::json;
 
 use crate::types::athletes::Athletes;
 use crate::types::club::ClubMeetStats;
 use crate::utils::backend::{queries, query};
+use crate::utils::cell::Cell;
 use crate::utils::folding::fold;
-use crate::utils::format::{
-    NO_VALUE, capitalized, display_body_weight, display_weight_class, number,
-};
+use crate::utils::format::{NO_VALUE, capitalized};
+use crate::utils::groups::Group;
 use crate::utils::names::{NameKind, clubs, not_found, not_found_message};
-use crate::utils::output::{self, Report};
+use crate::utils::output::{self, Report, Rows, column};
 
 #[derive(Parser)]
 #[command(
@@ -63,7 +62,7 @@ pub async fn run_club(args: ClubResultsArgs) -> Result<()> {
         }
         return Err(not_found(NameKind::ResultsMeet, meet, message).await);
     }
-    output::emit(report("Club", club, meet, &stats));
+    output::emit(report(Group::Club(club), meet, &stats));
     Ok(())
 }
 
@@ -76,7 +75,7 @@ pub async fn run_wso(args: WsoResultsArgs) -> Result<()> {
     if stats.total_athletes == 0 {
         return Err(nobody_registered(&args.wso, &args.meet).await?);
     }
-    output::emit(report("WSO", &args.wso, &args.meet, &stats));
+    output::emit(report(Group::Wso(&args.wso), &args.meet, &stats));
     Ok(())
 }
 
@@ -148,97 +147,99 @@ pub(crate) fn validate_stats(stats: &ClubMeetStats, club: &str, meet: &str) -> R
 
 #[cfg(test)]
 fn render_report(club: &str, meet: &str, stats: &ClubMeetStats) -> String {
-    report("Club", club, meet, stats).to_text()
+    report(Group::Club(club), meet, stats).to_text()
 }
 
-pub(crate) fn report(group: &str, name: &str, meet: &str, stats: &ClubMeetStats) -> Report {
-    let mut summary = Table::new();
-    summary.set_header(vec![group, "Meet", "Athletes", "Results"]);
-    summary.add_row(vec![
-        name.to_string(),
-        meet.to_string(),
-        stats.total_athletes.to_string(),
-        stats.athlete_results.len().to_string(),
-    ]);
+pub(crate) fn report(group: Group<'_>, meet: &str, stats: &ClubMeetStats) -> Report {
+    let summary = Rows::one(
+        [
+            column(group.argument(), group.label()),
+            column("meet", "Meet"),
+            column("athletes", "Athletes"),
+            column("results", "Results"),
+        ],
+        [
+            Cell::text(group.name()),
+            Cell::text(meet),
+            Cell::count(stats.total_athletes),
+            Cell::count(stats.athlete_results.len()),
+        ],
+    );
+    let whole_percent = |rate: usize| Cell::count(rate).shown_as(format!("{rate}%"));
+    let performance = Rows::one(
+        [
+            column("total_weight_lifted", "Total Weight Lifted"),
+            column("snatch_make_rate", "Snatch Make Rate"),
+            column("cj_make_rate", "C&J Make Rate"),
+            column("overall_make_rate", "Overall Make Rate"),
+            column("total_prs", "Total PRs"),
+            column("6_for_6", "6 for 6"),
+        ],
+        [
+            Cell::kilograms(stats.total_weight_lifted),
+            whole_percent(stats.snatch_make_rate),
+            whole_percent(stats.cj_make_rate),
+            whole_percent(stats.combined_make_rate),
+            Cell::count(stats.total_prs),
+            Cell::count(stats.perfect_6_for_6),
+        ],
+    );
+    let medals = Rows::one(
+        [
+            column("gold", "Gold"),
+            column("silver", "Silver"),
+            column("bronze", "Bronze"),
+            column("total", "Total"),
+        ],
+        [
+            stats.gold_medals,
+            stats.silver_medals,
+            stats.bronze_medals,
+            stats.gold_medals + stats.silver_medals + stats.bronze_medals,
+        ]
+        .map(Cell::count),
+    );
+    let columns = [
+        column("athlete", "Athlete"),
+        column("class", "Class"),
+        column("bw", "BW"),
+        column("snatch", "Snatch"),
+        column("cj", "C&J"),
+        column("total", "Total"),
+        column("pr", "PR"),
+        column("6_for_6", "6 for 6"),
+        column("snatch_medal", "Snatch Medal"),
+        column("cj_medal", "C&J Medal"),
+        column("total_medal", "Total Medal"),
+    ];
+    let athletes = stats.athlete_results.iter().map(|result| {
+        [
+            Cell::text(&result.name),
+            Cell::weight_class(&result.weight_class),
+            Cell::body_weight(result.body_weight),
+            Cell::number(result.snatch_best),
+            Cell::number(result.cj_best),
+            Cell::number(result.total),
+            Cell::yes_no(result.is_pr),
+            Cell::yes_no(result.perfect_lifts),
+            medal(result.snatch_medal.as_deref()),
+            medal(result.cj_medal.as_deref()),
+            medal(result.total_medal.as_deref()),
+        ]
+    });
 
-    let mut performance = Table::new();
-    performance.set_header(vec![
-        "Total Weight Lifted",
-        "Snatch Make Rate",
-        "C&J Make Rate",
-        "Overall Make Rate",
-        "Total PRs",
-        "6 for 6",
-    ]);
-    performance.add_row(vec![
-        format!("{}kg", number(stats.total_weight_lifted)),
-        format!("{}%", stats.snatch_make_rate),
-        format!("{}%", stats.cj_make_rate),
-        format!("{}%", stats.combined_make_rate),
-        stats.total_prs.to_string(),
-        stats.perfect_6_for_6.to_string(),
-    ]);
-
-    let mut medals = Table::new();
-    medals.set_header(vec!["Gold", "Silver", "Bronze", "Total"]);
-    medals.add_row(vec![
-        stats.gold_medals,
-        stats.silver_medals,
-        stats.bronze_medals,
-        stats.gold_medals + stats.silver_medals + stats.bronze_medals,
-    ]);
-
-    let mut report = Report::new()
+    Report::new()
         .headed("summary", "PERFORMANCE STATISTICS", summary)
         .headed("results", "RESULTS", performance)
-        .headed("medals", "MEDALS", medals);
-
-    {
-        let mut athletes = Table::new();
-        athletes.set_header(vec![
-            "Athlete",
-            "Class",
-            "BW",
-            "Snatch",
-            "C&J",
-            "Total",
-            "PR",
-            "6 for 6",
-            "Snatch Medal",
-            "C&J Medal",
-            "Total Medal",
-        ]);
-
-        for result in &stats.athlete_results {
-            athletes.add_row(vec![
-                result.name.clone(),
-                display_weight_class(&result.weight_class),
-                display_body_weight(result.body_weight),
-                number(result.snatch_best),
-                number(result.cj_best),
-                number(result.total),
-                yes_no(result.is_pr),
-                yes_no(result.perfect_lifts),
-                medal_name(result.snatch_medal.as_deref()),
-                medal_name(result.cj_medal.as_deref()),
-                medal_name(result.total_medal.as_deref()),
-            ]);
-        }
-
-        report = report.headed_if_any("athletes", "ATHLETE RESULTS", athletes);
-    }
-
-    report
+        .headed("medals", "MEDALS", medals)
+        .headed_if_any("athletes", "ATHLETE RESULTS", Rows::new(columns, athletes))
 }
 
-fn yes_no(value: bool) -> String {
-    if value { "Yes" } else { "No" }.to_string()
-}
-
-fn medal_name(medal: Option<&str>) -> String {
-    medal
-        .map(capitalized)
-        .unwrap_or_else(|| NO_VALUE.to_string())
+fn medal(won: Option<&str>) -> Cell {
+    won.map_or_else(
+        || Cell::missing().shown_as(NO_VALUE),
+        |medal| Cell::text(capitalized(medal)),
+    )
 }
 
 #[cfg(test)]
@@ -330,7 +331,7 @@ mod tests {
         unweighed.athlete_results[0].body_weight = 0.0;
         unweighed.athlete_results[0].weight_class = "+110".to_string();
         unweighed.athlete_results.push(athlete_result());
-        let json = report("Club", "Test Club", "Test Meet", &unweighed).to_json();
+        let json = report(Group::Club("Test Club"), "Test Meet", &unweighed).to_json();
         assert_eq!(json["athletes"][0]["class"], "110+kg");
         assert_eq!(json["athletes"][0]["bw"], serde_json::Value::Null);
         assert_eq!(json["athletes"][1]["class"], "69kg");
@@ -342,8 +343,8 @@ mod tests {
 
     #[test]
     fn a_wso_report_is_the_club_report_under_a_wso_column() {
-        let club = report("Club", "Test Club", "Test Meet", &stats()).to_json();
-        let wso = report("WSO", "Carolina", "Test Meet", &stats()).to_json();
+        let club = report(Group::Club("Test Club"), "Test Meet", &stats()).to_json();
+        let wso = report(Group::Wso("Carolina"), "Test Meet", &stats()).to_json();
         assert_eq!(club["summary"][0]["club"], "Test Club");
         assert_eq!(wso["summary"][0]["wso"], "Carolina");
         assert!(wso["summary"][0].get("club").is_none());
@@ -364,15 +365,9 @@ mod tests {
     }
 
     #[test]
-    fn formats_negative_zero_as_plain_zero() {
-        assert_eq!(number(-0.0), "0");
-    }
-
-    #[test]
     fn formats_missing_and_present_medals() {
-        assert_eq!(medal_name(None), NO_VALUE);
-        assert_eq!(medal_name(Some("bronze")), "Bronze");
-        assert_eq!(medal_name(Some("")), "");
+        assert_eq!(medal(None), Cell::missing().shown_as("—"));
+        assert_eq!(medal(Some("bronze")), Cell::text("Bronze"));
     }
 
     fn athlete(name: &str, wso: Option<&str>) -> Athletes {

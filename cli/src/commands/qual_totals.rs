@@ -1,14 +1,13 @@
 use anyhow::Result;
 use clap::Parser;
-use comfy_table::Table;
 use serde_json::json;
 
 use crate::types::standards::{QualifyingTotal, QualifyingTotalCategory};
 use crate::utils::backend::{queries, query};
+use crate::utils::cell::Cell;
 use crate::utils::federations::HIDDEN_FEDERATIONS;
 use crate::utils::filters::{Criterion, gender_as_matched, no_match};
-use crate::utils::format::display_weight_class;
-use crate::utils::output::{self, Report};
+use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::stats::Gender;
 
 #[derive(Parser)]
@@ -57,7 +56,7 @@ pub async fn run(args: QualTotalsArgs) -> Result<()> {
         return Err(no_match("qualifying totals", &categories, &criteria));
     }
 
-    output::emit(report(totals));
+    output::emit(report(&totals));
 
     Ok(())
 }
@@ -86,39 +85,26 @@ fn criteria<'a>(
     ]
 }
 
-pub(crate) fn report(totals: Vec<QualifyingTotal>) -> Report {
-    let invitations = totals.iter().any(|total| total.invitation_total.is_some());
+pub(crate) fn report(totals: &[QualifyingTotal]) -> Report {
+    let invites = totals.iter().any(|total| total.invitation_total.is_some());
     let shared = totals
         .first()
         .is_some_and(|first| totals.iter().any(|row| row.federation != first.federation));
-    let mut table = Table::new();
-    let mut headers = vec!["Class", "Total"];
-    if invitations {
-        headers.push("Invitation");
-    }
-    if shared {
-        headers.push("Federation");
-    }
-    table.set_header(headers);
-    for total in totals {
-        let mut row = vec![
-            display_weight_class(&total.weight_class),
-            total.qualifying_total.to_string(),
-        ];
-        if invitations {
-            row.push(
-                total
-                    .invitation_total
-                    .map(|value| value.to_string())
-                    .unwrap_or_default(),
-            );
-        }
-        if shared {
-            row.push(total.federation.unwrap_or_default());
-        }
-        table.add_row(row);
-    }
-    Report::single("qualifying_totals", table)
+    let columns = [
+        column("class", "Class"),
+        column("total", "Total"),
+        column("invitation", "Invitation").shown_if(invites),
+        column("federation", "Federation").shown_if(shared),
+    ];
+    let rows = totals.iter().map(|total| {
+        [
+            Cell::weight_class(&total.weight_class),
+            Cell::number(total.qualifying_total),
+            Cell::optional(total.invitation_total),
+            Cell::text(total.federation.as_deref().unwrap_or_default()),
+        ]
+    });
+    Report::single("qualifying_totals", Rows::new(columns, rows))
 }
 
 #[cfg(test)]
@@ -147,7 +133,7 @@ mod tests {
 
     #[test]
     fn classes_show_with_their_unit() {
-        let json = report(vec![
+        let json = report(&[
             total("Junior", "Men", "2027 Nationals", "60"),
             total("Junior", "Men", "2027 Nationals", "+110"),
         ])
@@ -157,26 +143,31 @@ mod tests {
     }
 
     #[test]
-    fn only_same_named_events_from_different_federations_need_a_federation_column() {
+    fn only_same_named_events_from_different_federations_show_a_federation_column() {
         let us = total("Senior", "Women", "Shared Open", "61");
         let mut canada = total("Senior", "Women", "Shared Open", "61");
         canada.federation = Some("WCH".into());
         canada.qualifying_total = 187.0;
-        let json = report(vec![us, canada]).to_json();
-        assert_eq!(json[0]["federation"], "USAW");
-        assert_eq!(json[1]["federation"], "WCH");
-        assert_eq!(json[1]["total"], 187);
-        assert_eq!(report(totals()).to_json()[0].get("federation"), None);
+        let shared = report(&[us, canada]);
+        assert!(shared.to_text().contains("Federation"));
+        assert_eq!(shared.to_json()[1]["federation"], "WCH");
+        assert_eq!(shared.to_json()[1]["total"], 187);
+        let one_federation = report(&totals());
+        assert!(!one_federation.to_text().contains("Federation"));
+        assert_eq!(one_federation.to_json()[0]["federation"], "USAW");
     }
 
     #[test]
-    fn invitation_totals_show_only_when_an_event_has_them() {
+    fn invitation_totals_show_only_when_an_event_has_them_and_always_export() {
         let mut invited = total("U20", "Men", "2027 English Age Group Championships", "94");
         invited.invitation_total = Some(289.0);
-        let json = report(vec![invited]).to_json();
-        assert_eq!(json[0]["invitation"], 289);
-        let json = report(totals()).to_json();
-        assert_eq!(json[0].get("invitation"), None);
+        let with_invitations = report(&[invited]);
+        assert!(with_invitations.to_text().contains("Invitation"));
+        assert_eq!(with_invitations.to_json()[0]["invitation"], 289);
+        let without = report(&totals());
+        assert!(!without.to_text().contains("Invitation"));
+        assert!(without.to_json()[0]["invitation"].is_null());
+        assert_eq!(without.export_keys(), with_invitations.export_keys());
     }
 
     #[test]

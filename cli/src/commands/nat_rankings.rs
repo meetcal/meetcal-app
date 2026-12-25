@@ -1,10 +1,10 @@
 use anyhow::{Result, bail};
 use clap::Parser;
-use comfy_table::Table;
 
 use crate::types::rankings::NatRanking;
 use crate::utils::backend::{queries, query};
-use crate::utils::output::{self, Report};
+use crate::utils::cell::Cell;
+use crate::utils::output::{self, Report, Rows, column};
 use serde_json::json;
 
 #[derive(Parser)]
@@ -40,10 +40,17 @@ pub async fn run(args: NatRankingsArgs) -> Result<()> {
 }
 
 pub(crate) fn report(rankings: Vec<NatRanking>) -> Report {
-    let mut table = Table::new();
-    table.set_header(vec!["Rank", "Name", "Total"]);
-    for (rank, row) in (1..).zip(rankings) {
-        table.add_row(vec![rank.to_string(), row.name, row.total.to_string()]);
-    }
-    Report::single("national_rankings", table)
+    let columns = [
+        column("rank", "Rank"),
+        column("name", "Name"),
+        column("total", "Total"),
+    ];
+    let rows = (1..).zip(rankings).map(|(rank, row)| {
+        [
+            Cell::count(rank),
+            Cell::text(row.name),
+            Cell::number(row.total),
+        ]
+    });
+    Report::single("national_rankings", Rows::new(columns, rows))
 }

@@ -1,17 +1,15 @@
 use anyhow::{Result, bail};
 use clap::{Parser, ValueEnum};
-use comfy_table::Table;
 use serde_json::json;
 
 use crate::types::elite::{EliteAnswer, EliteLists, EliteRanking, EliteRow};
 use crate::utils::backend::{functions, premium_action};
+use crate::utils::cell::Cell;
 use crate::utils::filters::{DateRange, MAX_YEARS, spans_too_many_years};
 use crate::utils::folding::fold;
-use crate::utils::format::{
-    capitalized, display_body_weight, display_weight_class, number, percent, points, us_date,
-};
+use crate::utils::format::{capitalized, us_date};
 use crate::utils::names::{NameKind, not_found, registration_wsos};
-use crate::utils::output::{self, Report};
+use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::progress::Progress;
 use crate::utils::stats::SINCLAIR_WITH_COEFFICIENTS;
 
@@ -47,10 +45,10 @@ impl Method {
         }
     }
 
-    fn score(self, value: f64) -> String {
+    fn score(self, value: f64) -> Cell {
         match self {
-            Method::PercentA => percent(Some(value)),
-            Method::Qpoints | Method::Qmasters | Method::Sinclair => points(Some(value)),
+            Method::PercentA => Cell::percent(Some(value)),
+            Method::Qpoints | Method::Qmasters | Method::Sinclair => Cell::points(Some(value)),
         }
     }
 }
@@ -270,57 +268,52 @@ pub(crate) fn report(lists: &EliteLists, methods: &[(EliteList, Method)]) -> Rep
                 gender.to_uppercase(),
                 method.label()
             );
-            report = report.headed_with_data(
+            report = report.headed(
                 &format!("{}_{gender}", list.key()),
                 heading,
-                table(rows, method, us_date),
-                table(rows, method, str::to_string),
+                elite_rows(rows, method),
             );
         }
     }
     report
 }
 
-pub(crate) fn table(rows: &[EliteRow], method: Method, date: fn(&str) -> String) -> Table {
-    let mut table = Table::new();
-    table.set_header(vec![
-        "Rank",
-        "Athlete",
-        "Age",
-        "Group",
-        "Division",
-        "BW",
-        "Snatch",
-        "C&J",
-        "Total",
-        "Score",
-        "Class",
-        "A Standard",
-        "Date",
-        "Meet",
-    ]);
-    for (rank, row) in (1..).zip(rows) {
-        table.add_row(vec![
-            rank.to_string(),
-            row.name.clone(),
-            row.age.to_string(),
-            capitalized(&row.group),
-            row.division.clone(),
-            display_body_weight(row.body_weight),
-            number(row.snatch_best),
-            number(row.cj_best),
-            number(row.total),
+fn elite_rows(rows: &[EliteRow], method: Method) -> Rows {
+    let columns = [
+        column("rank", "Rank"),
+        column("athlete", "Athlete"),
+        column("age", "Age"),
+        column("group", "Group"),
+        column("division", "Division"),
+        column("bw", "BW"),
+        column("snatch", "Snatch"),
+        column("cj", "C&J"),
+        column("total", "Total"),
+        column("score", "Score"),
+        column("class", "Class"),
+        column("a_standard", "A Standard"),
+        column("date", "Date"),
+        column("meet", "Meet"),
+    ];
+    let cells = (1..).zip(rows).map(|(rank, row)| {
+        [
+            Cell::count(rank),
+            Cell::text(&row.name),
+            Cell::number(row.age as f64),
+            Cell::text(capitalized(&row.group)),
+            Cell::text(&row.division),
+            Cell::body_weight(row.body_weight),
+            Cell::number(row.snatch_best),
+            Cell::number(row.cj_best),
+            Cell::number(row.total),
             method.score(row.score),
-            row.weight_class
-                .as_deref()
-                .map(display_weight_class)
-                .unwrap_or_default(),
-            row.standard_a.map(number).unwrap_or_default(),
-            date(&row.date),
-            row.meet.clone(),
-        ]);
-    }
-    table
+            Cell::weight_class(row.weight_class.as_deref().unwrap_or_default()),
+            Cell::optional(row.standard_a),
+            Cell::date(&row.date),
+            Cell::text(&row.meet),
+        ]
+    });
+    Rows::new(columns, cells)
 }
 
 #[cfg(test)]

@@ -1,13 +1,13 @@
 use anyhow::Result;
 use clap::Parser;
-use comfy_table::Table;
 use serde_json::json;
 
 use crate::types::meets::Meet;
 use crate::utils::backend::{FunctionError, queries, query};
+use crate::utils::cell::Cell;
 use crate::utils::format::date_range;
 use crate::utils::names::{NameKind, not_found};
-use crate::utils::output::{self, Report};
+use crate::utils::output::{self, Report, Rows, column, export_only};
 
 #[derive(Parser)]
 #[command(
@@ -38,65 +38,35 @@ pub async fn run(args: MeetInfoArgs) -> Result<()> {
 }
 
 pub(crate) fn report(meet: &Meet) -> Report {
-    Report::new().table_with_data("meet", render(meet), data(meet))
+    let columns = [
+        column("meet", "Meet"),
+        column("start_date", "Dates"),
+        export_only("end_date"),
+        column("status", "Status"),
+        column("federation", "Federation"),
+        column("venue", "Venue"),
+        column("address", "Address"),
+        column("time_zone", "Time zone"),
+        column("apple_maps", "Apple Maps"),
+        column("venue_map", "Venue map"),
+    ];
+    let cells = [
+        Cell::text(&meet.name),
+        Cell::text(&meet.start_date).shown_as(date_range(&meet.start_date, &meet.end_date)),
+        Cell::text(&meet.end_date),
+        Cell::text(&meet.status),
+        Cell::text(&meet.federation),
+        Cell::text(&meet.venue_name),
+        Cell::text(address(meet)),
+        Cell::text(&meet.time_zone),
+        Cell::text(meet.venue_map_apple_url.as_deref().unwrap_or_default()),
+        Cell::text(meet.venue_map_pdf_url.as_deref().unwrap_or_default()),
+    ];
+    Report::new().list("meet", Rows::one(columns, cells))
 }
 
 pub(crate) fn is_unknown_meet(error: &anyhow::Error) -> bool {
     FunctionError::status_of(error) == Some(404)
-}
-
-pub(crate) fn render(meet: &Meet) -> Table {
-    let mut table = Table::new();
-    table.set_header(vec!["Meet", meet.name.as_str()]);
-    let mut rows = vec![
-        ("Dates", date_range(&meet.start_date, &meet.end_date)),
-        ("Status", meet.status.clone()),
-        ("Federation", meet.federation.clone()),
-        ("Venue", meet.venue_name.clone()),
-        ("Address", address(meet)),
-        ("Time zone", meet.time_zone.clone()),
-    ];
-    if let Some(url) = &meet.venue_map_apple_url {
-        rows.push(("Apple Maps", url.clone()));
-    }
-    if let Some(url) = &meet.venue_map_pdf_url {
-        rows.push(("Venue map", url.clone()));
-    }
-    for (label, value) in rows {
-        if !value.trim().is_empty() {
-            table.add_row(vec![label.to_string(), value]);
-        }
-    }
-    table
-}
-
-pub(crate) fn data(meet: &Meet) -> Table {
-    let mut table = Table::new();
-    table.set_header(vec![
-        "Meet",
-        "Start Date",
-        "End Date",
-        "Status",
-        "Federation",
-        "Venue",
-        "Address",
-        "Time Zone",
-        "Apple Maps",
-        "Venue Map",
-    ]);
-    table.add_row(vec![
-        meet.name.clone(),
-        meet.start_date.clone(),
-        meet.end_date.clone(),
-        meet.status.clone(),
-        meet.federation.clone(),
-        meet.venue_name.clone(),
-        address(meet),
-        meet.time_zone.clone(),
-        meet.venue_map_apple_url.clone().unwrap_or_default(),
-        meet.venue_map_pdf_url.clone().unwrap_or_default(),
-    ]);
-    table
 }
 
 pub(crate) fn address(meet: &Meet) -> String {
@@ -158,12 +128,10 @@ mod tests {
         meet.venue_street.clear();
         meet.venue_zip.clear();
         assert_eq!(address(&meet), "Orlando, FL");
-        let table = render(&meet).to_string();
+        let table = report(&meet).to_text();
         assert!(table.contains("Oct 3, 2026"));
         assert!(!table.contains("Venue map"));
-        let json = Report::new()
-            .table_with_data("meet", render(&meet), data(&meet))
-            .to_json();
+        let json = report(&meet).to_json();
         assert_eq!(json[0]["meet"], "Test Meet");
         assert_eq!(json[0]["start_date"], "2026-10-03");
         assert_eq!(json[0]["venue_map"], serde_json::Value::Null);

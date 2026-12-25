@@ -109,9 +109,10 @@ closest ones it does; `meets`, `clubs` and `wsos` list them.
 ### Output formats
 
 Every command prints tables by default. `--format json` or `--format csv` prints the same data for
-other tools: each table's rows keyed by its column headers in snake_case, numbers as numbers (a
-`kg` or `%` unit dropped; weight classes stay text, `60kg` and `110+kg`), and empty or `N/A` cells
-as null. A table's keys are the same whatever flags the command was given. A command with several
+other tools: each table's rows keyed by its column headers in snake_case, numbers as numbers in full
+precision (tables round them and add `kg` or `%`), text as text (weight classes too, `60kg` and
+`110+kg`), dates as `2026-06-20` and values nobody has as null. A table's keys are the same whatever
+flags the command was given and whatever rows it found. A command with several
 tables prints a JSON object keyed by table, or CSV sections headed `# <table>`.
 
 A key is its column header in snake_case, without a parenthesised note (`Sinclair (2021-24)` is

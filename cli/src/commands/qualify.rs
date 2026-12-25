@@ -1,6 +1,5 @@
 use anyhow::{Result, bail};
 use clap::Parser;
-use comfy_table::Table;
 
 use chrono::Utc;
 
@@ -9,10 +8,11 @@ use crate::types::standards::{QualifyingTotal, Standards};
 use crate::utils::athletes::{LifterPick, history};
 use crate::utils::backend::{NoArgs, queries, query};
 use crate::utils::bests::{YEAR_BESTS_YEARS, cutoff_date};
+use crate::utils::cell::Cell;
 use crate::utils::federations::is_hidden_federation;
 use crate::utils::filters;
 use crate::utils::format::{NO_VALUE, number, us_date};
-use crate::utils::output::{self, Report};
+use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::stats::{
     Division, Gender, Lift, PLAUSIBLE_BODY_WEIGHT, chronological, valid_lift, valid_total,
 };
@@ -216,46 +216,44 @@ pub(crate) fn report(
 ) -> Report {
     let name = latest.name.clone();
     let limit = target.class.limit();
-    let mut athlete = Table::new();
-    athlete.set_header(vec![
-        "Athlete",
-        "Latest Division",
-        "Checked As",
-        "Past-Year Snatch",
-        "Past-Year C&J",
-        "Past-Year Total",
-        "Counted Results",
-        "Note",
-    ]);
-    athlete.add_row(vec![
-        name.clone(),
-        latest.age.clone(),
+    let class = target.class;
+    let counted = if limit.is_infinite() {
+        "Any bodyweight".to_string()
+    } else {
+        format!("Bodyweight at or under {class}kg")
+    };
+    let note = target.retired.map(|old| {
         format!(
-            "{} {} {}kg",
-            target.gender.label(),
-            target.categories.join(" / "),
-            target.class
-        ),
-        number(snatch),
-        number(cj),
-        number(total),
-        if limit.is_infinite() {
-            "Any bodyweight".to_string()
-        } else {
-            format!("Bodyweight at or under {}kg", target.class)
-        },
-        target
-            .retired
-            .as_ref()
-            .map(|old| {
-                format!(
-                    "Checked as {}kg: the {old}kg class was retired on {}",
-                    target.class,
-                    us_date(CLASS_CHANGE)
-                )
-            })
-            .unwrap_or_default(),
-    ]);
+            "Checked as {class}kg: the {old}kg class was retired on {}",
+            us_date(CLASS_CHANGE)
+        )
+    });
+    let athlete = Rows::one(
+        [
+            column("athlete", "Athlete"),
+            column("latest_division", "Latest Division"),
+            column("checked_as", "Checked As"),
+            column("past_year_snatch", "Past-Year Snatch"),
+            column("past_year_cj", "Past-Year C&J"),
+            column("past_year_total", "Past-Year Total"),
+            column("counted_results", "Counted Results"),
+            column("note", "Note"),
+        ],
+        [
+            Cell::text(&name),
+            Cell::text(&latest.age),
+            Cell::text(format!(
+                "{} {} {class}kg",
+                target.gender.label(),
+                target.categories.join(" / ")
+            )),
+            Cell::number(snatch),
+            Cell::number(cj),
+            Cell::number(total),
+            Cell::text(counted),
+            Cell::text(note.unwrap_or_default()),
+        ],
+    );
 
     Report::new()
         .titled(format!("QUALIFYING — {name}"))
@@ -328,44 +326,53 @@ fn standards_category(category: &str) -> &str {
     }
 }
 
-fn gap_cells(needed: f64, best: f64) -> (String, String) {
+fn gap_cells(needed: f64, best: f64) -> [Cell; 2] {
     if needed <= 0.0 {
-        return (NO_VALUE.into(), "No standard".into());
+        return [
+            Cell::missing().shown_as(NO_VALUE),
+            Cell::text("No standard"),
+        ];
     }
     let gap = needed - best;
-    if gap <= 0.0 {
-        (number(needed), "Met".into())
+    let status = if gap <= 0.0 {
+        "Met".to_string()
     } else {
-        (number(needed), format!("{} to go", number(gap)))
-    }
+        format!("{} to go", number(gap))
+    };
+    [Cell::number(needed), Cell::text(status)]
 }
 
-pub(crate) fn standards_table(standards: &[Standards], target: &Target, total: f64) -> Table {
-    let mut table = Table::new();
-    table.set_header(vec!["Category", "Level", "Needed Total", "Status"]);
-    for category in &target.categories {
+pub(crate) fn standards_table(standards: &[Standards], target: &Target, total: f64) -> Rows {
+    let columns = [
+        column("category", "Category"),
+        column("level", "Level"),
+        column("needed_total", "Needed Total"),
+        column("status", "Status"),
+    ];
+    let of_category = |category: &String| {
         let wanted = standards_category(category);
-        let Some(standard) = standards.iter().find(|s| {
-            s.age_category.eq_ignore_ascii_case(wanted)
-                && filters::is_gender(&s.gender, target.gender)
-                && WeightClass::parse(&s.weight_class) == Some(target.class)
-        }) else {
-            continue;
-        };
-        let levels = [("A", Some(standard.standard_a)), ("B", standard.standard_b)];
-        for (level, needed) in levels
-            .into_iter()
-            .filter_map(|(level, needed)| Some((level, needed?)))
-        {
-            let (needed, status) = gap_cells(needed, total);
-            table.add_row(vec![category.clone(), level.to_string(), needed, status]);
-        }
-    }
-    table
+        standards.iter().find(|standard| {
+            standard.age_category.eq_ignore_ascii_case(wanted)
+                && filters::is_gender(&standard.gender, target.gender)
+                && WeightClass::parse(&standard.weight_class) == Some(target.class)
+        })
+    };
+    let rows = target.categories.iter().flat_map(|category| {
+        let standard = of_category(category);
+        let levels = [
+            ("A", standard.map(|standard| standard.standard_a)),
+            ("B", standard.and_then(|standard| standard.standard_b)),
+        ];
+        levels.into_iter().filter_map(move |(level, needed)| {
+            let [needed, status] = gap_cells(needed?, total);
+            Some([Cell::text(category), Cell::text(level), needed, status])
+        })
+    });
+    Rows::new(columns, rows)
 }
 
-pub(crate) fn totals_table(totals: &[QualifyingTotal], target: &Target, total: f64) -> Table {
-    let mut rows: Vec<&QualifyingTotal> = totals
+pub(crate) fn totals_table(totals: &[QualifyingTotal], target: &Target, total: f64) -> Rows {
+    let mut matching: Vec<&QualifyingTotal> = totals
         .iter()
         .filter(|t| {
             target
@@ -376,34 +383,40 @@ pub(crate) fn totals_table(totals: &[QualifyingTotal], target: &Target, total: f
                 && WeightClass::parse(&t.weight_class) == Some(target.class)
         })
         .collect();
-    rows.sort_by(|a, b| {
+    matching.sort_by(|a, b| {
         a.event_name
             .cmp(&b.event_name)
             .then(a.age_category.cmp(&b.age_category))
     });
-    let mut table = Table::new();
-    table.set_header(vec!["Event", "Category", "Needed Total", "Status"]);
-    if rows.is_empty() {
-        table.add_row(vec![
-            NO_VALUE.to_string(),
-            target.categories.join(" / "),
-            NO_VALUE.to_string(),
-            format!(
+    let no_event = matching.is_empty().then(|| {
+        [
+            Cell::missing().shown_as(NO_VALUE),
+            Cell::text(target.categories.join(" / ")),
+            Cell::missing().shown_as(NO_VALUE),
+            Cell::text(format!(
                 "No event lists a {}kg total for this category",
                 target.class
-            ),
-        ]);
-    }
-    for t in rows {
-        let (needed, status) = gap_cells(t.qualifying_total, total);
-        table.add_row(vec![
-            t.event_name.clone(),
-            t.age_category.clone(),
+            )),
+        ]
+    });
+    let rows = matching.into_iter().map(|t| {
+        let [needed, status] = gap_cells(t.qualifying_total, total);
+        [
+            Cell::text(&t.event_name),
+            Cell::text(&t.age_category),
             needed,
             status,
-        ]);
-    }
-    table
+        ]
+    });
+    Rows::new(
+        [
+            column("event", "Event"),
+            column("category", "Category"),
+            column("needed_total", "Needed Total"),
+            column("status", "Status"),
+        ],
+        rows.chain(no_event),
+    )
 }
 
 #[cfg(test)]

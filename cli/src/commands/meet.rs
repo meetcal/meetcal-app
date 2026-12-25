@@ -1,13 +1,13 @@
-use crate::utils::output::{self, Report};
+use crate::utils::cell::Cell;
+use crate::utils::output::{self, Report, Rows, column, export_only};
 use crate::utils::progress;
 use crate::{
     types::athletes::Athletes,
     types::meets::NamedBests,
     utils::{
         backend::{PassRefused, queries, query},
-        bests::{bests_cell, year_bests},
+        bests::{bests_shown, year_bests},
         filters::gender_as_matched,
-        format::{display_weight_class, kg, time_24h, us_date, us_time},
         names::{NameKind, not_found},
     },
 };
@@ -15,7 +15,6 @@ use std::collections::HashMap;
 
 use anyhow::{Result, bail};
 use clap::Parser;
-use comfy_table::Table;
 
 #[derive(Parser)]
 #[command(
@@ -115,94 +114,51 @@ pub(crate) fn session_platform(platform: Option<&str>) -> Result<Option<String>>
 }
 
 pub(crate) fn report(athletes: &[Athletes], bests: Option<&HashMap<String, NamedBests>>) -> Report {
-    let mut table = Table::new();
-    let mut header = vec![
-        "Name",
-        "Age",
-        "Gender",
-        "Adaptive",
-        "Club",
-        "Class",
-        "Entry Total",
-        "Session",
-        "Date",
-        "Weigh-in",
-        "Start",
+    let columns = [
+        column("name", "Name"),
+        column("age", "Age"),
+        column("gender", "Gender"),
+        column("adaptive", "Adaptive"),
+        column("club", "Club"),
+        column("class", "Class"),
+        column("entry_total", "Entry Total"),
+        column("session", "Session"),
+        export_only("platform"),
+        column("date", "Date"),
+        column("weigh_in", "Weigh-in"),
+        column("start", "Start"),
+        column(
+            "past_year_best_snatch",
+            "Past-year bests\n(Sn / CJ / Total)",
+        )
+        .shown_if(bests.is_some()),
+        export_only("past_year_best_cj"),
+        export_only("past_year_best_total"),
     ];
-    if bests.is_some() {
-        header.push("Past-year bests\n(Sn / CJ / Total)");
-    }
-    table.set_header(header);
-
-    let mut data = Table::new();
-    let data_header = vec![
-        "Name",
-        "Age",
-        "Gender",
-        "Adaptive",
-        "Club",
-        "Class",
-        "Entry Total",
-        "Session",
-        "Platform",
-        "Date",
-        "Weigh-in",
-        "Start",
-        "Past-Year Best Snatch",
-        "Past-Year Best CJ",
-        "Past-Year Best Total",
-    ];
-    data.set_header(data_header);
-
-    for athlete in athletes {
-        let date = athlete.date.clone().unwrap_or_default();
-        let weigh_in = athlete.weigh_in_time.clone().unwrap_or_default();
-        let start = athlete.start_time.clone().unwrap_or_default();
-        let common = vec![
-            athlete.name.clone(),
-            athlete.age.to_string(),
-            gender_as_matched(&athlete.gender).to_string(),
-            athlete.adaptive.to_string(),
-            athlete.club.clone(),
-            display_weight_class(&athlete.weight_class),
-            athlete.entry_total.to_string(),
-        ];
-
-        let mut row = common.clone();
-        row.extend([
-            session_label(athlete.session_number, athlete.session_platform.as_deref()),
-            us_date(&date),
-            us_time(&weigh_in),
-            us_time(&start),
-        ]);
-        let mut data_row = common;
-        data_row.extend([
-            athlete
-                .session_number
-                .map(|number| number.to_string())
-                .unwrap_or_default(),
-            athlete.session_platform.clone().unwrap_or_default(),
-            date,
-            time_24h(&weigh_in),
-            time_24h(&start),
-        ]);
+    let rows = athletes.iter().map(|athlete| {
+        let platform = athlete.session_platform.as_deref();
         let best = bests.and_then(|bests| bests.get(&athlete.name));
-        if bests.is_some() {
-            row.push(bests_cell(best));
-        }
-        data_row.extend(
-            [
-                best.map(|best| best.best_snatch),
-                best.map(|best| best.best_cj),
-                best.map(|best| best.best_total),
-            ]
-            .map(|lift| lift.map(kg).unwrap_or_default()),
-        );
-        table.add_row(row);
-        data.add_row(data_row);
-    }
-
-    Report::new().table_with_data("start_list", table, data)
+        let lift = |of: fn(&NamedBests) -> f64| Cell::if_lifted(best.map_or(0.0, of), "");
+        [
+            Cell::text(&athlete.name),
+            Cell::number(athlete.age),
+            Cell::text(gender_as_matched(&athlete.gender)),
+            Cell::flag(athlete.adaptive),
+            Cell::text(&athlete.club),
+            Cell::weight_class(&athlete.weight_class),
+            Cell::number(athlete.entry_total),
+            Cell::optional(athlete.session_number)
+                .shown_as(session_label(athlete.session_number, platform)),
+            Cell::text(platform.unwrap_or_default()),
+            Cell::date(athlete.date.as_deref().unwrap_or_default()),
+            Cell::time(athlete.weigh_in_time.as_deref().unwrap_or_default()),
+            Cell::time(athlete.start_time.as_deref().unwrap_or_default()),
+            lift(|best| best.best_snatch).shown_as(bests_shown(best)),
+            lift(|best| best.best_cj),
+            lift(|best| best.best_total),
+        ]
+    });
+    Report::single("start_list", Rows::new(columns, rows))
 }
 
 pub(crate) fn empty_session_message(meet: &str, roster: &[Athletes]) -> String {

@@ -2,20 +2,20 @@ use std::collections::HashMap;
 
 use anyhow::{Result, anyhow, bail};
 use clap::Parser;
-use comfy_table::Table;
 use tokio::task::JoinSet;
 
-use crate::types::editions::{EditionAnswer, EditionSummary};
+use crate::types::editions::{EditionAnswer, EditionSummary, MeetSummary};
 use crate::{
     types::lifting_results::LiftingResults,
     utils::{
         backend::{queries, query, query_each},
+        cell::Cell,
         folding::fold,
-        format::{capitalized, display_body_weight, number, percent, points},
+        format::capitalized,
         make_rate::make_rate_tables,
         meet_names::{SPONSOR_WORDS, editions_by_year, series_name},
         names::{MAX_NAME_PAGES, NameKind, just_before, meet_names_between, not_found},
-        output::{self, Report},
+        output::{self, Column, Report, Rows, column},
         stats::{
             Division, Gender, Lift, QPOINTS_LABEL, SINCLAIR_LABEL, row_qpoints, row_sinclair,
             valid_lift, valid_total,
@@ -266,12 +266,9 @@ fn one_row_per_performance(rows: &[LiftingResults]) -> Vec<&LiftingResults> {
         .collect()
 }
 
-fn top_table(
-    results: &[LiftingResults],
-    score: fn(&LiftingResults) -> Option<f64>,
-    label: &str,
-    gender: Gender,
-) -> Table {
+type Score = fn(&LiftingResults) -> Option<f64>;
+
+fn top_table(results: &[LiftingResults], score: Score, label: Column, gender: Gender) -> Rows {
     let mut ranked: Vec<(&LiftingResults, f64)> = performances(results)
         .into_iter()
         .filter_map(|group| {
@@ -283,19 +280,171 @@ fn top_table(
         })
         .collect();
     ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let mut top = Table::new();
-    top.set_header(vec!["Rank", "Athlete", "Division", "BW", "Total", label]);
-    for (rank, (row, value)) in (1..).zip(ranked.into_iter().take(TOP_SINCLAIR)) {
-        top.add_row(vec![
-            rank.to_string(),
-            row.name.clone(),
-            row.age.clone(),
-            display_body_weight(row.body_weight),
-            number(row.total),
-            format!("{value:.2}"),
-        ]);
-    }
-    top
+    let columns = [
+        column("rank", "Rank"),
+        column("athlete", "Athlete"),
+        column("division", "Division"),
+        column("bw", "BW"),
+        column("total", "Total"),
+        label,
+    ];
+    let top = (1..).zip(ranked.into_iter().take(TOP_SINCLAIR));
+    let rows = top.map(|(rank, (row, value))| {
+        [
+            Cell::count(rank),
+            Cell::text(&row.name),
+            Cell::text(&row.age),
+            Cell::body_weight(row.body_weight),
+            Cell::number(row.total),
+            Cell::points(Some(value)),
+        ]
+    });
+    Rows::new(columns, rows)
+}
+
+fn result_rows(results: &[LiftingResults]) -> Rows {
+    let columns = [
+        column("name", "Name"),
+        column("class", "Class"),
+        column("bw", "BW"),
+        column("adaptive", "Adaptive"),
+        column("sn1", "Sn1"),
+        column("sn2", "Sn2"),
+        column("sn3", "Sn3"),
+        column("cj1", "CJ1"),
+        column("cj2", "CJ2"),
+        column("cj3", "CJ3"),
+        column("total", "Total"),
+        column("sinclair", SINCLAIR_LABEL),
+        column("q_points", QPOINTS_LABEL),
+    ];
+    let mut sorted: Vec<&LiftingResults> = results.iter().collect();
+    sorted.sort_by(|a, b| b.total.total_cmp(&a.total));
+    let rows = sorted.into_iter().map(|result| {
+        let [sn1, sn2, sn3, cj1, cj2, cj3] = result.attempts().map(Cell::number);
+        [
+            Cell::text(&result.name),
+            Cell::text(&result.age),
+            Cell::body_weight(result.body_weight),
+            Cell::flag(result.adaptive),
+            sn1,
+            sn2,
+            sn3,
+            cj1,
+            cj2,
+            cj3,
+            Cell::number(result.total),
+            Cell::points(row_sinclair(result)),
+            Cell::points(row_qpoints(result)),
+        ]
+    });
+    Rows::new(columns, rows)
+}
+
+fn average_total(summary: &MeetSummary) -> Cell {
+    let average = summary.average_total;
+    let shown = average.map(|average| format!("{average:.1}"));
+    Cell::optional(average).shown_as(shown.unwrap_or_default())
+}
+
+fn summary_rows(summary: &MeetSummary) -> Rows {
+    let bomb_out_rate =
+        (summary.athletes > 0).then(|| summary.bomb_outs as f64 * 100.0 / summary.athletes as f64);
+    Rows::one(
+        [
+            column("athletes", "Athletes"),
+            column("bomb_outs", "Bomb-outs"),
+            column("bomb_out_rate", "Bomb-out Rate"),
+            column("average_total", "Average Total"),
+            column("make_rate", "Make Rate"),
+        ],
+        [
+            Cell::count(summary.athletes),
+            Cell::count(summary.bomb_outs),
+            Cell::percent(bomb_out_rate),
+            average_total(summary),
+            Cell::percent(summary.make_rate),
+        ],
+    )
+}
+
+fn heaviest_lifts(results: &[LiftingResults]) -> Rows {
+    let columns = [
+        column("lift", "Lift"),
+        column("weight", "Weight"),
+        column("athlete", "Athlete"),
+        column("division", "Division"),
+    ];
+    let lifts: [(&str, Score); 3] = [
+        ("Snatch", |row| valid_lift(row, Lift::Snatch)),
+        ("C&J", |row| valid_lift(row, Lift::CleanAndJerk)),
+        ("Total", valid_total),
+    ];
+    let rows = lifts.into_iter().filter_map(|(label, value)| {
+        let (row, weight) = results
+            .iter()
+            .filter_map(|row| value(row).map(|weight| (row, weight)))
+            .max_by(|a, b| a.1.total_cmp(&b.1))?;
+        Some([
+            Cell::text(label),
+            Cell::number(weight),
+            Cell::text(&row.name),
+            Cell::text(&row.age),
+        ])
+    });
+    Rows::new(columns, rows)
+}
+
+fn edition_rows<'a>(editions: impl Iterator<Item = &'a EditionSummary>) -> Rows {
+    let columns = [
+        column("year", "Year"),
+        column("meet", "Meet"),
+        column("athletes", "Athletes"),
+        column("average_total", "Average Total"),
+        column("make_rate", "Make Rate"),
+        column("bomb_outs", "Bomb-outs"),
+        column("best_sinclair_men", "Best Sinclair Men"),
+        column("best_sinclair_men_athlete", "Best Sinclair Men Athlete"),
+        column("best_sinclair_women", "Best Sinclair Women"),
+        column("best_sinclair_women_athlete", "Best Sinclair Women Athlete"),
+        column("best_q_points_men", "Best Q-points Men"),
+        column("best_q_points_men_athlete", "Best Q-points Men Athlete"),
+        column("best_q_points_women", "Best Q-points Women"),
+        column("best_q_points_women_athlete", "Best Q-points Women Athlete"),
+    ];
+    let best = |best: &Option<(f64, String)>| {
+        let (score, name) = best.as_ref().map(|(score, name)| (*score, name)).unzip();
+        [
+            Cell::points(score),
+            Cell::text(name.map_or("", String::as_str)),
+        ]
+    };
+    let rows = editions.map(|edition| {
+        let summary = &edition.summary;
+        let [sinclair_men, sinclair_women] = summary.best_sinclair.each_ref().map(best);
+        let [qpoints_men, qpoints_women] = summary.best_qpoints.each_ref().map(best);
+        let [sinclair_man_score, sinclair_man] = sinclair_men;
+        let [sinclair_woman_score, sinclair_woman] = sinclair_women;
+        let [qpoints_man_score, qpoints_man] = qpoints_men;
+        let [qpoints_woman_score, qpoints_woman] = qpoints_women;
+        [
+            Cell::year(&edition.year),
+            Cell::text(&edition.meet),
+            Cell::count(summary.athletes),
+            average_total(summary),
+            Cell::percent(summary.make_rate),
+            Cell::count(summary.bomb_outs),
+            sinclair_man_score,
+            sinclair_man,
+            sinclair_woman_score,
+            sinclair_woman,
+            qpoints_man_score,
+            qpoints_man,
+            qpoints_woman_score,
+            qpoints_woman,
+        ]
+    });
+    Rows::new(columns, rows)
 }
 
 pub(crate) fn report(
@@ -305,106 +454,24 @@ pub(crate) fn report(
     other_years: &[String],
     history: bool,
 ) -> Report {
-    let mut sorted: Vec<&LiftingResults> = results.iter().collect();
-    sorted.sort_by(|a, b| b.total.total_cmp(&a.total));
-
-    let mut meet_table = Table::new();
-    meet_table.set_header(vec![
-        "Name",
-        "Class",
-        "BW",
-        "Adaptive",
-        "Sn1",
-        "Sn2",
-        "Sn3",
-        "CJ1",
-        "CJ2",
-        "CJ3",
-        "Total",
-        SINCLAIR_LABEL,
-        QPOINTS_LABEL,
-    ]);
-    for result in &sorted {
-        meet_table.add_row(vec![
-            result.name.to_string(),
-            result.age.to_string(),
-            display_body_weight(result.body_weight),
-            result.adaptive.to_string(),
-            result.snatch1.to_string(),
-            result.snatch2.to_string(),
-            result.snatch3.to_string(),
-            result.cj1.to_string(),
-            result.cj2.to_string(),
-            result.cj3.to_string(),
-            result.total.to_string(),
-            points(row_sinclair(result)),
-            points(row_qpoints(result)),
-        ]);
-    }
-
-    let summary = &this_edition.summary;
-    let mut summary_table = Table::new();
-    summary_table.set_header(vec![
-        "Athletes",
-        "Bomb-outs",
-        "Bomb-out Rate",
-        "Average Total",
-        "Make Rate",
-    ]);
-    summary_table.add_row(vec![
-        summary.athletes.to_string(),
-        summary.bomb_outs.to_string(),
-        percent(
-            (summary.athletes > 0)
-                .then(|| summary.bomb_outs as f64 * 100.0 / summary.athletes as f64),
-        ),
-        summary
-            .average_total
-            .map(|v| format!("{v:.1}"))
-            .unwrap_or_default(),
-        percent(summary.make_rate),
-    ]);
-
-    let mut heaviest = Table::new();
-    heaviest.set_header(vec!["Lift", "Weight", "Athlete", "Division"]);
-    for (label, value) in [
-        (
-            "Snatch",
-            (|r: &LiftingResults| valid_lift(r, Lift::Snatch))
-                as fn(&LiftingResults) -> Option<f64>,
-        ),
-        ("C&J", |r: &LiftingResults| {
-            valid_lift(r, Lift::CleanAndJerk)
-        }),
-        ("Total", valid_total),
-    ] {
-        if let Some((row, weight)) = results
-            .iter()
-            .filter_map(|r| value(r).map(|weight| (r, weight)))
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-        {
-            heaviest.add_row(vec![
-                label.to_string(),
-                number(weight),
-                row.name.clone(),
-                row.age.clone(),
-            ]);
-        }
-    }
-
     let (by_attempt, by_lift) = make_rate_tables(&one_row_per_performance(results));
     let mut report = Report::new()
-        .table("results", meet_table)
-        .headed("summary", "SUMMARY", summary_table)
-        .headed("heaviest_lifts", "HEAVIEST LIFTS", heaviest);
+        .table("results", result_rows(results))
+        .headed("summary", "SUMMARY", summary_rows(&this_edition.summary))
+        .headed("heaviest_lifts", "HEAVIEST LIFTS", heaviest_lifts(results));
     for (score, label, key, heading) in [
         (
             row_qpoints as fn(&LiftingResults) -> Option<f64>,
-            QPOINTS_LABEL,
+            column("q_points", QPOINTS_LABEL),
             "top_qpoints",
             "TOP Q-POINTS",
         ),
-        (row_sinclair, SINCLAIR_LABEL, "top_sinclair", "TOP SINCLAIR"),
+        (
+            row_sinclair,
+            column("sinclair", SINCLAIR_LABEL),
+            "top_sinclair",
+            "TOP SINCLAIR",
+        ),
     ] {
         for gender in GENDERS {
             let note = if key == "top_qpoints" {
@@ -415,7 +482,7 @@ pub(crate) fn report(
             report = report.headed(
                 &format!("{key}_{}", gender.label().to_lowercase()),
                 format!("{heading} — {}{note}", gender.label().to_uppercase()),
-                top_table(results, score, label, gender),
+                top_table(results, score, label.clone(), gender),
             );
         }
     }
@@ -423,57 +490,12 @@ pub(crate) fn report(
         .headed("make_rate_by_attempt", "MAKE RATES", by_attempt)
         .table("make_rate", by_lift);
 
-    {
-        let mut table = Table::new();
-        table.set_header(vec![
-            "Year",
-            "Meet",
-            "Athletes",
-            "Average Total",
-            "Make Rate",
-            "Bomb-outs",
-            "Best Sinclair Men",
-            "Best Sinclair Men Athlete",
-            "Best Sinclair Women",
-            "Best Sinclair Women Athlete",
-            "Best Q-points Men",
-            "Best Q-points Men Athlete",
-            "Best Q-points Women",
-            "Best Q-points Women Athlete",
-        ]);
-        for EditionSummary {
-            meet,
-            year,
-            summary,
-        } in std::iter::once(this_edition).chain(earlier)
-        {
-            let mut cells = vec![
-                year.clone(),
-                meet.clone(),
-                summary.athletes.to_string(),
-                summary
-                    .average_total
-                    .map(|v| format!("{v:.1}"))
-                    .unwrap_or_default(),
-                percent(summary.make_rate),
-                summary.bomb_outs.to_string(),
-            ];
-            for best in summary.best_sinclair.iter().chain(&summary.best_qpoints) {
-                cells.push(points(best.as_ref().map(|(score, _)| *score)));
-                cells.push(
-                    best.as_ref()
-                        .map(|(_, name)| name.clone())
-                        .unwrap_or_default(),
-                );
-            }
-            table.add_row(cells);
-        }
-        report = if history && !earlier.is_empty() {
-            report.headed("editions", "THIS MEET IN EARLIER YEARS", table)
-        } else {
-            report.exported("editions", table)
-        };
-    }
+    let editions = edition_rows(std::iter::once(this_edition).chain(earlier));
+    report = if history && !earlier.is_empty() {
+        report.headed("editions", "THIS MEET IN EARLIER YEARS", editions)
+    } else {
+        report.exported("editions", editions)
+    };
     let mut notes = Vec::new();
     if !other_years.is_empty() {
         notes.push(format!(

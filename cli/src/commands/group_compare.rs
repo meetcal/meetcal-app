@@ -3,8 +3,7 @@ use clap::Parser;
 
 use crate::types::group::GroupYear;
 use crate::utils::comparison::{
-    MetricComparison, MetricUnit, YearsWithResults, comparison_tables, comparisons, percent_change,
-    printed,
+    ComparedYear, MetricComparison, MetricUnit, comparison_rows, comparisons, percent_change,
 };
 use crate::utils::filters::current_year;
 use crate::utils::groups::{Group, year_of, years};
@@ -86,18 +85,19 @@ pub(crate) fn group_comparison_report(
     (previous_year, previous): (i32, &GroupYear),
     (current_year, current): (i32, &GroupYear),
 ) -> Report {
-    let rows = printed(group_comparisons(previous, current));
-    let with_results = YearsWithResults {
-        previous: previous.athletes > 0,
-        current: current.athletes > 0,
+    let compared = |year: i32, results: usize| ComparedYear {
+        year,
+        has_results: results > 0,
     };
-    let (table, data) = comparison_tables(previous_year, current_year, rows, with_results);
-    Report::new()
-        .table_with_data("comparison", table, data)
-        .titled(format!(
-            "{} — {group_name}\n{previous_year} VS {current_year} CALENDAR YEAR",
-            group_kind.to_uppercase()
-        ))
+    let rows = comparison_rows(
+        &compared(previous_year, previous.athletes),
+        &compared(current_year, current.athletes),
+        group_comparisons(previous, current),
+    );
+    Report::single("comparison", rows).titled(format!(
+        "{} — {group_name}\n{previous_year} VS {current_year} CALENDAR YEAR",
+        group_kind.to_uppercase()
+    ))
 }
 
 #[cfg(test)]

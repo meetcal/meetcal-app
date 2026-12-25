@@ -1,13 +1,12 @@
 use anyhow::Result;
 use clap::Parser;
-use comfy_table::Table;
 use serde_json::Map;
 
-use crate::types::group::{GroupLifter, GroupYear, GroupYears};
+use crate::types::group::{GroupLifter, GroupYear, GroupYears, Medals};
 use crate::utils::backend::functions;
-use crate::utils::format::{number, percent, points, us_date};
+use crate::utils::cell::Cell;
 use crate::utils::groups::Group;
-use crate::utils::output::{self, Report};
+use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::stats::SINCLAIR_LABEL;
 
 #[derive(Parser)]
@@ -77,80 +76,71 @@ async fn run(group: Group<'_>, with_medals: bool) -> Result<()> {
     Ok(())
 }
 
-fn year_tables(years: &[GroupYear], with_medals: bool) -> (Table, Table) {
-    let figures = [
-        "Year",
-        "Athletes",
-        "Meets",
-        "Results",
-        "Make Rate",
-        "Total Lifted",
-        "Best Total",
-        "Total PRs",
+fn year_rows(years: &[GroupYear], with_medals: bool) -> Rows {
+    let columns = [
+        column("year", "Year"),
+        column("athletes", "Athletes"),
+        column("meets", "Meets"),
+        column("results", "Results"),
+        column("make_rate", "Make Rate"),
+        column("total_lifted", "Total Lifted"),
+        column("best_total", "Best Total"),
+        column("total_prs", "Total PRs"),
+        column("gold", "Gold").shown_if(with_medals),
+        column("silver", "Silver").shown_if(with_medals),
+        column("bronze", "Bronze").shown_if(with_medals),
     ];
-    let every_column = || figures.into_iter().chain(["Gold", "Silver", "Bronze"]);
-    let mut shown = Table::new();
-    if with_medals {
-        shown.set_header(every_column());
-    } else {
-        shown.set_header(figures);
-    }
-    let mut data = Table::new();
-    data.set_header(every_column());
-    for year in years {
-        let cells = [
-            year.year.clone(),
-            year.athletes.to_string(),
-            year.meets.to_string(),
-            year.results.to_string(),
-            percent(Some(year.make_rate)),
-            format!("{}kg", number(year.weight_lifted)),
-            number(year.best_total),
-            year.total_prs.to_string(),
-        ];
-        let medals = match year.medals {
-            Some(won) => [won.gold, won.silver, won.bronze].map(|count| count.to_string()),
-            None => [const { String::new() }; 3],
+    let rows = years.iter().map(|year| {
+        let medals = |of: fn(&Medals) -> usize| {
+            year.medals
+                .as_ref()
+                .map_or_else(Cell::missing, |won| Cell::count(of(won)))
         };
-        if with_medals {
-            shown.add_row(cells.iter().chain(&medals));
-        } else {
-            shown.add_row(&cells);
-        }
-        data.add_row(cells.iter().chain(&medals));
-    }
-    (shown, data)
+        [
+            Cell::year(&year.year),
+            Cell::count(year.athletes),
+            Cell::count(year.meets),
+            Cell::count(year.results),
+            Cell::percent(Some(year.make_rate)),
+            Cell::kilograms(year.weight_lifted),
+            Cell::number(year.best_total),
+            Cell::count(year.total_prs),
+            medals(|won| won.gold),
+            medals(|won| won.silver),
+            medals(|won| won.bronze),
+        ]
+    });
+    Rows::new(columns, rows)
 }
 
-fn lifters_table(lifters: &[GroupLifter], date: fn(&str) -> String) -> Table {
-    let mut table = Table::new();
-    table.set_header(vec![
-        "Rank".to_string(),
-        "Athlete".to_string(),
-        "Best Total".to_string(),
-        "Division".to_string(),
-        "Date".to_string(),
-        format!("Best {SINCLAIR_LABEL}"),
-        "Best Q-points".to_string(),
-        "Results".to_string(),
-        "First".to_string(),
-        "Latest".to_string(),
-    ]);
-    for (rank, lifter) in (1..).zip(lifters) {
-        table.add_row(vec![
-            rank.to_string(),
-            lifter.name.clone(),
-            number(lifter.best_total),
-            lifter.age.clone(),
-            date(&lifter.date),
-            points(lifter.best_sinclair),
-            points(lifter.best_qpoints),
-            lifter.results.to_string(),
-            date(&lifter.first),
-            date(&lifter.latest),
-        ]);
-    }
-    table
+fn lifter_rows(lifters: &[GroupLifter]) -> Rows {
+    let columns = [
+        column("rank", "Rank"),
+        column("athlete", "Athlete"),
+        column("best_total", "Best Total"),
+        column("division", "Division"),
+        column("date", "Date"),
+        column("best_sinclair", "Best Sinclair").headed(format!("Best {SINCLAIR_LABEL}")),
+        column("best_q_points", "Best Q-points"),
+        column("results", "Results"),
+        column("first", "First"),
+        column("latest", "Latest"),
+    ];
+    let rows = (1..).zip(lifters).map(|(rank, lifter)| {
+        [
+            Cell::count(rank),
+            Cell::text(&lifter.name),
+            Cell::number(lifter.best_total),
+            Cell::text(&lifter.age),
+            Cell::date(&lifter.date),
+            Cell::points(lifter.best_sinclair),
+            Cell::points(lifter.best_qpoints),
+            Cell::count(lifter.results),
+            Cell::date(&lifter.first),
+            Cell::date(&lifter.latest),
+        ]
+    });
+    Rows::new(columns, rows)
 }
 
 pub(crate) fn report(
@@ -159,15 +149,13 @@ pub(crate) fn report(
     top_lifters: &[GroupLifter],
     with_medals: bool,
 ) -> Report {
-    let (by_year, by_year_data) = year_tables(years, with_medals);
     Report::new()
         .titled(format!("TRENDS — {title}"))
-        .headed_with_data("by_year", "BY YEAR", by_year, by_year_data)
-        .headed_with_data(
+        .headed("by_year", "BY YEAR", year_rows(years, with_medals))
+        .headed(
             "top_lifters",
             "TOP LIFTERS (ALL TIME)",
-            lifters_table(top_lifters, us_date),
-            lifters_table(top_lifters, str::to_string),
+            lifter_rows(top_lifters),
         )
         .when_empty("No results found at meets where these athletes were registered.")
 }
@@ -175,7 +163,6 @@ pub(crate) fn report(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::types::group::Medals;
 
     pub(crate) fn year(label: &str, medals: Option<Medals>) -> GroupYear {
         GroupYear {

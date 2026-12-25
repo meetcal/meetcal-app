@@ -37,7 +37,7 @@ impl Group<'_> {
         }
     }
 
-    fn argument(&self) -> &'static str {
+    pub(crate) fn argument(&self) -> &'static str {
         match self {
             Group::Club(_) => "club",
             Group::Wso(_) => "wso",

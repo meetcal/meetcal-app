@@ -1,11 +1,11 @@
 use anyhow::Result;
 use clap::Parser;
-use comfy_table::Table;
 
+use crate::utils::cell::Cell;
 use crate::utils::names::{
     RECORD_REGION_HELP, registration_wsos, unknown_record_region, wso_age_groups, wsos,
 };
-use crate::utils::output::{self, Report};
+use crate::utils::output::{self, Report, Rows, column};
 
 #[derive(Parser)]
 #[command(
@@ -42,33 +42,34 @@ pub async fn run(args: WsosArgs) -> Result<()> {
 }
 
 pub(crate) fn report(registrations: &[String], records: &[String]) -> Report {
-    Report::single("wsos", table(registrations, records))
-}
-
-pub(crate) fn age_groups_report(groups: Vec<String>) -> Report {
-    Report::single("age_groups", output::list("Age Group", groups))
-}
-
-pub(crate) fn table(registrations: &[String], records: &[String]) -> Table {
     let mut names: Vec<&String> = records.iter().chain(registrations).collect();
     names.sort_by_key(|name| name.to_lowercase());
     names.dedup();
-    let mut table = Table::new();
-    table.set_header(vec!["WSO", "Registrations", "Records"]);
-    for name in names {
-        table.add_row(vec![
-            name.clone(),
-            registrations.contains(name).to_string(),
-            records.contains(name).to_string(),
-        ]);
-    }
-    table
+    let columns = [
+        column("wso", "WSO"),
+        column("registrations", "Registrations"),
+        column("records", "Records"),
+    ];
+    let rows = names.into_iter().map(|name| {
+        [
+            Cell::text(name),
+            Cell::flag(registrations.contains(name)),
+            Cell::flag(records.contains(name)),
+        ]
+    });
+    Report::single("wsos", Rows::new(columns, rows))
+}
+
+pub(crate) fn age_groups_report(groups: Vec<String>) -> Report {
+    Report::single(
+        "age_groups",
+        Rows::names(column("age_group", "Age Group"), groups),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::output::Report;
     use serde_json::json;
 
     fn names(values: &[&str]) -> Vec<String> {
@@ -79,7 +80,7 @@ mod tests {
     fn lists_registration_and_record_names_side_by_side() {
         let registrations = names(&["California North Central", "Florida", "Mountain North"]);
         let records = names(&["California North", "Florida"]);
-        let json = Report::single("wsos", table(&registrations, &records)).to_json();
+        let json = report(&registrations, &records).to_json();
         assert_eq!(
             json,
             json!([
