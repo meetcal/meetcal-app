@@ -1,4 +1,3 @@
-import { ConvexError } from 'convex/values';
 import { HISTORY_READY } from '../convex/lib/history';
 import type { ApiLiftingResult } from '../convex/lib/results';
 import { RESULT_NAMES_VIEW } from '../convex/lib/viewKeys';
@@ -6,8 +5,9 @@ import { textChunks, writeView } from '../convex/lib/views';
 import { distinctLifts, MAX_WRAPPED_NAME_CHOICES, selectWrapped, type WrappedAnswer, wrappedStats } from '../convex/lib/wrapped';
 import { WRAPPED_FALLBACK_NAMES, wrapped } from '../convex/results';
 import { MAX_SEARCH_RESULT_ROWS } from '../convex/lib/nameSearch';
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { itemAt } from '../convex/lib/json';
+import { statusOf } from './support/errors';
 
 function row(overrides: Partial<ApiLiftingResult> = {}): ApiLiftingResult {
   const lifts: Partial<ApiLiftingResult> = {};
@@ -416,16 +416,6 @@ async function harness() {
 const ask = async (args: { query: string; year: number; picked?: boolean }) =>
   await handlerOf<typeof args, WrappedAnswer>(wrapped)(await harness(), args);
 
-async function statusOf(promise: Promise<unknown>): Promise<unknown> {
-  try {
-    await promise;
-    return 'resolved';
-  } catch (error) {
-    if (error instanceof ConvexError) return (error.data as { status: number }).status;
-    throw error;
-  }
-}
-
 describe('results:wrapped', () => {
   beforeEach(() => getUserIdentity.mockClear());
   afterEach(() => expect(getUserIdentity).not.toHaveBeenCalled());
@@ -437,8 +427,8 @@ describe('results:wrapped', () => {
     expect(await statusOf(ask({ query: 'Ann Lee', year: 2101 }))).toBe(400);
     expect(await statusOf(ask({ query: 'Ann Lee', year: Number.NaN }))).toBe(400);
     expect(await statusOf(ask({ query: '  ', year: 2026 }))).toBe(400);
-    expect(await statusOf(ask({ query: 'Ann Lee', year: 1900 }))).toBe('resolved');
-    expect(await statusOf(ask({ query: 'Ann Lee', year: 2100 }))).toBe('resolved');
+    expect(await statusOf(ask({ query: 'Ann Lee', year: 1900 }))).toBe('ok');
+    expect(await statusOf(ask({ query: 'Ann Lee', year: 2100 }))).toBe('ok');
   });
 
   it("scores an exact name's calendar year only, under the athlete's spelling, with no pass or sign-in", async () => {

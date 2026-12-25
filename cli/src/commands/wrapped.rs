@@ -176,6 +176,20 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[test]
+    fn the_years_are_the_servers() {
+        let server = include_str!("../../../convex/lib/requestLimits.ts");
+        for (name, year) in [
+            ("FIRST_WRAPPED_YEAR", WRAPPED_YEARS.start()),
+            ("LAST_WRAPPED_YEAR", WRAPPED_YEARS.end()),
+        ] {
+            assert!(
+                server.contains(&format!("export const {name} = {year};")),
+                "{name} differs"
+            );
+        }
+    }
+
     fn stats() -> WrappedStats {
         WrappedStats {
             total_weight_lifted: 1275.0,

@@ -20,10 +20,11 @@ import {
   sinclair,
 } from '../convex/lib/leaderboard';
 import { LEADERBOARD_MAX_PAGES, LEADERBOARD_PAGE_SIZE, leaderboard, leaderboardPage, type LeaderboardAnswer } from '../convex/results';
-import { fakeDb, handlerOf } from './fakeDb';
+import { fakeDb, handlerOf } from './support/fakeDb';
 import { rankInOnePass } from './support/rankInOnePass';
 import { itemAt } from '../convex/lib/json';
 import { readFromProject } from '@/test-support/project-files';
+import { statusOf } from './support/errors';
 
 function row(name: string, date: string, meet: string, age: string, bw: number, snatch: number[], cj: number[]): RankedFields {
   const best = (lifts: number[]) => lifts.reduce((max, lift) => Math.max(max, lift), 0);
@@ -345,16 +346,6 @@ describe('results:leaderboard', () => {
 
   const run = (ctx: unknown, args: Record<string, unknown>) =>
     handlerOf<Record<string, unknown>, LeaderboardAnswer>(leaderboard)(ctx, { from: '2026-01-01', to: '2026-12-31', by: 'total', ...args });
-
-  async function statusOf(promise: Promise<unknown>): Promise<number | 'ok'> {
-    try {
-      await promise;
-      return 'ok';
-    } catch (error) {
-      if (error instanceof ConvexError) return (error.data as { status: number }).status;
-      throw error;
-    }
-  }
 
   it('answers the ranked rows with the table’s fields, and the range’s federations', async () => {
     const { ctx } = actionCtx({

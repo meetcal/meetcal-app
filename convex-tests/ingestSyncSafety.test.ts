@@ -1,4 +1,4 @@
-import { fakeDb, handlerOf } from './fakeDb';
+import { fakeDb, handlerOf } from './support/fakeDb';
 import {
   deleteLiftingResults,
   deleteMissingIntlRankingGroups,

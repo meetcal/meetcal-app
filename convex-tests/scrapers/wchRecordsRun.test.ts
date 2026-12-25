@@ -4,7 +4,7 @@ import { run } from '../../convex/scrapers/wchRecords';
 import { WCH_RECORDS_MEDIA_API, WCH_RECORDS_PAGE } from '../../convex/scrapers/parse/wchRecords';
 import { WCHM_RECORDS_PAGE } from '../../convex/scrapers/parse/wchMastersRecords';
 import { describeFailure } from '../../convex/lib/cronAlerts';
-import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from '../fakeDb';
+import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from '../support/fakeDb';
 import { recordCategories, records } from '../../convex/reference';
 
 answerPremiumReadsWithoutAPass();

@@ -4,7 +4,7 @@ import { upcomingEntry } from '../convex/meets';
 import { UPCOMING_ENTRY_MAX_DAYS, UPCOMING_ENTRY_MEETS_MAX } from '../convex/lib/upcomingEntry';
 import { meetKey } from '../convex/lib/viewKeys';
 import { jsonChunks, writeView } from '../convex/lib/views';
-import { fakeDb, handlerOf } from './fakeDb';
+import { fakeDb, handlerOf } from './support/fakeDb';
 
 const NOW = Date.UTC(2026, 11, 17, 15);
 const LIFTER_ID = '40001';

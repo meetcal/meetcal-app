@@ -10,16 +10,18 @@ import { compareCollated } from './lib/sort';
 import { USER_ROWS } from './lib/userRows';
 import { apiError, isValidIsoDate, requireNonEmpty } from './lib/validation';
 import { DAY_MS } from './lib/dates';
+import {
+  MAX_SAVED_SESSION_ID_LEN,
+  MAX_SAVED_SESSION_MEET_LEN,
+  MAX_SAVED_SESSION_FIELD_LEN,
+  MAX_SAVED_SESSION_NOTES_LEN,
+  MAX_SAVED_SESSION_ATHLETE_NAME_LEN,
+  MAX_SAVED_SESSION_ATHLETE_NAMES,
+  MAX_SAVED_SESSIONS_PER_USER,
+  MAX_SAVED_SESSION_DEVICE_LEN,
+} from './lib/requestLimits';
 
-export const MAX_SAVED_SESSION_ID_LEN = 256;
-export const MAX_SAVED_SESSION_MEET_LEN = 256;
-export const MAX_SAVED_SESSION_FIELD_LEN = 64;
-export const MAX_SAVED_SESSION_NOTES_LEN = 2000;
-export const MAX_SAVED_SESSION_ATHLETE_NAME_LEN = 128;
-export const MAX_SAVED_SESSION_ATHLETE_NAMES = 64;
-export const MAX_SAVED_SESSIONS_PER_USER = 500;
 export const USER_SAVED_SESSIONS_MAX = 2 * MAX_SAVED_SESSIONS_PER_USER;
-export const MAX_SAVED_SESSION_DEVICE_LEN = 64;
 export const SAVED_SESSION_WRITE_ORDER_TTL_MS = 7 * DAY_MS;
 export const SAVED_SESSION_WRITE_ORDER_PRUNE_BATCH = 32;
 

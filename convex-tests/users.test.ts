@@ -1,19 +1,11 @@
-import { ConvexError } from 'convex/values';
-import {
-  deleteSavedSession,
-  deleteSavedSessions,
-  deleteUserData,
-  MAX_SAVED_SESSIONS_PER_USER,
-  preferences,
-  putSavedSession,
-  savedSessions,
-  setAutoUnsave,
-  USER_DATA_DELETE_BATCH,
-} from '../convex/users';
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { deleteSavedSession, deleteSavedSessions, deleteUserData, preferences, putSavedSession, savedSessions, setAutoUnsave, USER_DATA_DELETE_BATCH } from '../convex/users';
+import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { itemAt } from '../convex/lib/json';
 import { USER_ROWS } from '../convex/lib/userRows';
 import schema from '../convex/schema';
+import { statusOf } from './support/errors';
+import { fakeServer } from './support/server';
+import { MAX_SAVED_SESSIONS_PER_USER } from '../convex/lib/requestLimits';
 
 const A = 'user_a';
 const B = 'user_b';
@@ -30,24 +22,7 @@ const saved = (userId: string, sessionId: string, extra: Args = {}) => ({
   ...extra,
 });
 
-function server(seed: Record<string, Record<string, unknown>[]> = {}) {
-  const store = fakeMutationCtx(seed);
-  const as = (subject: string | null) => {
-    const ctx = { ...store.ctx, auth: { getUserIdentity: async () => (subject === null ? null : { subject }) } };
-    return (fn: unknown, args: Args = {}) => handlerOf<Args>(fn)(ctx, args) as Promise<Record<string, unknown>>;
-  };
-  return { ...store, as };
-}
-
-async function status(promise: Promise<unknown>): Promise<number | 'ok'> {
-  try {
-    await promise;
-    return 'ok';
-  } catch (error) {
-    if (error instanceof ConvexError) return (error.data as { status: number }).status;
-    throw error;
-  }
-}
+const server = fakeServer<Record<string, unknown>>;
 
 const put = (sessionId: string, extra: Args = {}) => ({ sessionId, meet: 'Spring Open', session_number: 1, platform: 'Red', ...extra });
 
@@ -59,8 +34,8 @@ describe('users.ts scoping (#220)', () => {
     try {
       const store = server({ saved_sessions: [saved(A, 's1')], api_tokens: [{ tokenId: 't1', userId: A, client: 'cli', createdAt: 1, expiresAt: 2 }] });
       const ctx = { ...store.ctx, auth: { getUserIdentity: async () => ({ subject: A, issuer: site, tid: 't1' }) } };
-      expect(await status(handlerOf<Args>(savedSessions)(ctx, {}))).toBe(401);
-      expect(await status(handlerOf<Args>(putSavedSession)(ctx, put('s2')))).toBe(401);
+      expect(await statusOf(handlerOf<Args>(savedSessions)(ctx, {}))).toBe(401);
+      expect(await statusOf(handlerOf<Args>(putSavedSession)(ctx, put('s2')))).toBe(401);
       expect(store.rows('saved_sessions')).toHaveLength(1);
     } finally {
       if (previous === undefined) delete process.env.CONVEX_SITE_URL;
@@ -72,12 +47,12 @@ describe('users.ts scoping (#220)', () => {
     const store = server({ saved_sessions: [saved(A, 's1')], user_preferences: [{ userId: A, autoUnsaveStartedSessions: true, updatedAt: 1 }] });
     const anonymous = store.as(null);
     const before = store.reads.count;
-    expect(await status(anonymous(savedSessions))).toBe(401);
-    expect(await status(anonymous(putSavedSession, put('s2')))).toBe(401);
-    expect(await status(anonymous(deleteSavedSession, { sessionId: 's1' }))).toBe(401);
-    expect(await status(anonymous(deleteSavedSessions))).toBe(401);
-    expect(await status(anonymous(preferences))).toBe(401);
-    expect(await status(anonymous(setAutoUnsave, { enabled: false }))).toBe(401);
+    expect(await statusOf(anonymous(savedSessions))).toBe(401);
+    expect(await statusOf(anonymous(putSavedSession, put('s2')))).toBe(401);
+    expect(await statusOf(anonymous(deleteSavedSession, { sessionId: 's1' }))).toBe(401);
+    expect(await statusOf(anonymous(deleteSavedSessions))).toBe(401);
+    expect(await statusOf(anonymous(preferences))).toBe(401);
+    expect(await statusOf(anonymous(setAutoUnsave, { enabled: false }))).toBe(401);
     expect(store.reads.count).toBe(before);
     expect(store.rows('saved_sessions')).toHaveLength(1);
     expect(itemAt(store.rows('user_preferences'), 0).autoUnsaveStartedSessions).toBe(true);
@@ -119,10 +94,10 @@ describe('users.ts scoping (#220)', () => {
     const full = Array.from({ length: MAX_SAVED_SESSIONS_PER_USER }, (_, i) => saved(A, `s${i}`));
     const store = server({ saved_sessions: [...full, saved(B, 'extra')] });
     const a = store.as(A);
-    expect(await status(a(putSavedSession, put('one-more')))).toBe(400);
-    expect(await status(a(putSavedSession, put('s0', { notes: 'updated' })))).toBe('ok');
+    expect(await statusOf(a(putSavedSession, put('one-more')))).toBe(400);
+    expect(await statusOf(a(putSavedSession, put('s0', { notes: 'updated' })))).toBe('ok');
     expect(store.rows('saved_sessions').find((r) => r.userId === A && r.sessionId === 's0')?.notes).toBe('updated');
-    expect(await status(store.as(B)(putSavedSession, put('b2')))).toBe('ok');
+    expect(await statusOf(store.as(B)(putSavedSession, put('b2')))).toBe('ok');
   });
 
   it('keeps preferences per user', async () => {
@@ -186,12 +161,12 @@ describe('deleteUserData (#250)', () => {
   it("refuses a deleted account's requests still carrying a valid token, so nothing is stored again", async () => {
     const store = server({ saved_sessions: [saved(A, 's1', { notes: 'private' }), saved(B, 's1')] });
     await run(store.ctx, { userId: A });
-    expect(await status(store.as(A)(putSavedSession, put('s9', { notes: 'late' })))).toBe(403);
-    expect(await status(store.as(A)(savedSessions))).toBe(403);
-    expect(await status(store.as(A)(setAutoUnsave, { enabled: true }))).toBe(403);
+    expect(await statusOf(store.as(A)(putSavedSession, put('s9', { notes: 'late' })))).toBe(403);
+    expect(await statusOf(store.as(A)(savedSessions))).toBe(403);
+    expect(await statusOf(store.as(A)(setAutoUnsave, { enabled: true }))).toBe(403);
     expect(store.rows('saved_sessions').map((r) => r.userId)).toEqual([B]);
     expect(store.rows('deleted_users')).toEqual([expect.objectContaining({ userId: A })]);
-    expect(await status(store.as(B)(putSavedSession, put('s10')))).toBe('ok');
+    expect(await statusOf(store.as(B)(putSavedSession, put('s10')))).toBe('ok');
     await run(store.ctx, { userId: A });
     expect(store.rows('deleted_users')).toHaveLength(1);
   });

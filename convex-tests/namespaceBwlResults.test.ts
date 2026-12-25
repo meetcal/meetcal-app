@@ -1,4 +1,4 @@
-import { fakeMutationCtx, handlerOf } from './fakeDb';
+import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { federationEventCounts, NAMESPACE_PAGE_SIZE, namespaceBwlResults, namespacedBwlFields } from '../convex/migrations';
 
 type Row = Record<string, unknown>;

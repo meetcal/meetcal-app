@@ -5,7 +5,7 @@ import { LEGACY_SEARCH_SHARD_SIZES_VIEWS, MEET_INDEX_VIEW, meetKey, natKey, RESU
 import { search } from '../convex/results';
 import { live } from '../convex/parity';
 import { jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeView } from '../convex/lib/views';
-import { fakeDb, handlerOf } from './fakeDb';
+import { fakeDb, handlerOf } from './support/fakeDb';
 import { itemAt } from '../convex/lib/json';
 import { normalizeName } from '../convex/lib/names';
 

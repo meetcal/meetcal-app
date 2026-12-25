@@ -1,6 +1,7 @@
 import { groupOf } from './json';
 import { ConvexError } from 'convex/values';
 import { plusYears } from './dates';
+import { MAX_NAME_LIST_LEN, MAX_NAME_LEN } from './requestLimits';
 
 export type ApiErrorData = { status: number; error: string; max?: number; code?: string };
 
@@ -75,8 +76,6 @@ export function requirePresentIsoDate(field: string, value: string | undefined):
   return value;
 }
 
-export const MAX_NAME_LIST_LEN = 100;
-export const MAX_NAME_LEN = 400;
 
 export function requireTextList(field: string, values: readonly string[], maxItems: number): void {
   if (values.length === 0) throw apiError(400, `${field} is required`);

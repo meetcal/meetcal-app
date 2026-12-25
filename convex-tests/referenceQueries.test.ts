@@ -4,7 +4,7 @@ import { jsonChunks, writeView } from '../convex/lib/views';
 import { clubAthletes, clubMeets, clubMeetStats, clubs, MAX_CLUB_MEETS, nationalRankings, registrationWsos, wsoAgeGroups, wsoAthletes, wsoList, wsoRecords } from '../convex/reference';
 import { buildWso, storeClubs } from '../convex/views';
 import { clubKey, clubLabels } from '../convex/lib/clubs';
-import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, ANONYMOUS_AUTH, fakeDb, handlerOf } from './support/fakeDb';
 import { itemAt } from '../convex/lib/json';
 
 answerPremiumReadsWithoutAPass();

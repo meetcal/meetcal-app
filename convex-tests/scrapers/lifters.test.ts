@@ -19,7 +19,7 @@ import {
   SPORT80_CONCURRENCY,
 } from '../../convex/scrapers/lifters';
 import { Sport80, Sport80HttpError } from '../../convex/scrapers/lib/sport80Api';
-import { handlerOf } from '../fakeDb';
+import { handlerOf } from '../support/fakeDb';
 
 type Dict = Record<string, unknown>;
 

@@ -5,6 +5,8 @@ const ONE_OWNER_RULE = 'meetcal-owners/one-owner';
 const RENDER_APP_MODAL =
   'Render AppModal from @/components/ui/AppModal: it hands its content the iPhone Duo side band to clear (useScreenHorizontalInsets).';
 
+const TEST_SUPPORT = 'convex-tests/support/';
+
 const OWNED_NAMES = [
   {
     kind: 'import',
@@ -62,6 +64,34 @@ const OWNED_NAMES = [
     in: 'convex/',
     owners: ['convex/lib/access.ts', 'convex/users.ts'],
     instead: 'Call isDeletedUser or refuseDeletedUser.',
+  },
+  {
+    kind: 'declaration',
+    names: ['statusOf', 'failureOf'],
+    in: 'convex-tests/',
+    owners: [`${TEST_SUPPORT}errors.ts`],
+    instead: 'Import it from convex-tests/support/errors.ts.',
+  },
+  {
+    kind: 'declaration',
+    names: ['clerk', 'meetcal'],
+    in: 'convex-tests/',
+    owners: [`${TEST_SUPPORT}identity.ts`],
+    instead: 'Import it from convex-tests/support/identity.ts, which holds every field Convex passes.',
+  },
+  {
+    kind: 'declaration',
+    names: ['handlerOf'],
+    in: 'convex-tests/',
+    owners: [`${TEST_SUPPORT}fakeDb.ts`],
+    instead: 'Import it from convex-tests/support/fakeDb.ts.',
+  },
+  {
+    kind: 'member',
+    names: ['_handler'],
+    in: 'convex-tests/',
+    owners: [`${TEST_SUPPORT}fakeDb.ts`, 'convex-tests/chaos/world.ts'],
+    instead: 'Call handlerOf from convex-tests/support/fakeDb.ts.',
   },
   {
     kind: 'literal',

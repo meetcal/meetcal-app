@@ -1,5 +1,5 @@
 import { directoryNames, directoryText, nameMatcher, searchDirectory } from '../convex/lib/directory';
-import { fakeDb } from './fakeDb';
+import { fakeDb } from './support/fakeDb';
 import { disambiguatedMeetName, joinRoster, meetByName, oldestMeet } from '../convex/lib/meetData';
 import { earliestLocalDate, meetStatusAt, meetStatusOn, nextMeetStatus } from '../convex/lib/meetStatus';
 import { distinctNameKeys, normalizeName } from '../convex/lib/names';

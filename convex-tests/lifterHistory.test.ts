@@ -1,5 +1,5 @@
 import { athlete } from '../convex/results';
-import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { lifterLabel, type AthleteAnswer } from '../convex/lib/lifterHistory';
 import { prMarks } from '../convex/lib/prs';
 import type { ApiLiftingResult } from '../convex/lib/results';

@@ -2,8 +2,9 @@ import * as fc from 'fast-check';
 
 import { hostileStringArb, isoCalendarDateArb } from '@/test-support/arbitraries';
 
-import { isValidIsoDate, MAX_NAME_LEN, MAX_NAME_LIST_LEN, requireNameList } from '../convex/lib/validation';
+import { isValidIsoDate, requireNameList } from '../convex/lib/validation';
 import { itemAt } from '../convex/lib/json';
+import { MAX_NAME_LEN, MAX_NAME_LIST_LEN } from '../convex/lib/requestLimits';
 
 function referenceIsValid(value: string): boolean {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);

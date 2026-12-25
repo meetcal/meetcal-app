@@ -7,7 +7,7 @@ import { meetsWithRows } from '../convex/meetNames';
 import { attendance, namesPage } from '../convex/meets';
 import { qualifyingTotals } from '../convex/reference';
 import { athlete, byNames, eliteResults, recent } from '../convex/results';
-import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { distinctMeetsPage } from '../convex/views/meetIndex';
 
 answerPremiumReadsWithoutAPass();

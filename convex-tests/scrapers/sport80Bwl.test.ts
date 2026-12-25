@@ -4,7 +4,7 @@ import { pruneEventResults } from '../../convex/ingest';
 import { eventName, formatAthleteResults, formatResults, lifterSighting } from '../../convex/scrapers/parse/sport80';
 import { BACKFILL_ATTEMPTS, BACKFILL_RETRY_DELAY_MS } from '../../convex/scrapers/lib/backfill';
 import { backfill, backfillEvents, indexYears, MAX_INDEX_YEARS, run } from '../../convex/scrapers/sport80';
-import { fakeMutationCtx, handlerOf } from '../fakeDb';
+import { fakeMutationCtx, handlerOf } from '../support/fakeDb';
 
 const API = 'https://rankings.example.test';
 const NOW = Date.UTC(2026, 10, 11, 6, 5);

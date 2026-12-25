@@ -16,7 +16,7 @@ import {
 } from '../convex/scrapers/parse/wchResults';
 import type { OwlcmsResult } from '../convex/scrapers/parse/owlcms';
 import { wchEventId } from '../convex/lib/wch';
-import { fakeDb, handlerOf } from './fakeDb';
+import { fakeDb, handlerOf } from './support/fakeDb';
 
 jest.mock('../convex/lib/history', () => ({ writeHistories: jest.fn() }));
 jest.mock('../convex/lib/views', () => ({ bumpVersion: jest.fn() }));

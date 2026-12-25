@@ -2,7 +2,7 @@ import { getFunctionName } from 'convex/server';
 import { JOBS, run } from '../convex/cronJobs';
 import { chainOutcome, describeFailure, latestPerSource, MAX_CONTINUATIONS, nextLink, sourcesFailed } from '../convex/lib/cronAlerts';
 import { NOT_REACHED } from '../convex/scrapers/lib/budget';
-import { handlerOf } from './fakeDb';
+import { handlerOf } from './support/fakeDb';
 
 const failed = (failures: Parameters<typeof sourcesFailed>[1]) => describeFailure(sourcesFailed('wso records', failures));
 const unreached = (source: string) => ({ source, error: NOT_REACHED, notReached: true });

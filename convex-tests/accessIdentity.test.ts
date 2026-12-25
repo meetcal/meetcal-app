@@ -1,8 +1,8 @@
-import { ConvexError } from 'convex/values';
 import { checkPass, isMeetCalToken, requireUserId, setPremiumModeForTests } from '../convex/lib/access';
-import { fakeDb } from './fakeDb';
+import { fakeDb } from './support/fakeDb';
+import { failureOf } from './support/errors';
+import { clerk, meetcal, SITE } from './support/identity';
 
-const SITE = 'https://example.convex.site';
 const A = 'user_a';
 
 type Identity = Record<string, unknown> | null;
@@ -12,27 +12,6 @@ function ctxFor(identity: Identity, seed: Record<string, Record<string, unknown>
   return { db, auth: { getUserIdentity: async () => identity } } as never;
 }
 
-const clerk = (subject: string) => ({ subject, issuer: 'https://clerk.example.com', tokenIdentifier: `clerk|${subject}` });
-const meetcal = (subject: string) => ({ subject, issuer: SITE, tid: 't1', tokenIdentifier: `${SITE}|${subject}` });
-
-function refusalOf(attempt: () => unknown): unknown {
-  try {
-    attempt();
-  } catch (error) {
-    if (error instanceof ConvexError) return error.data;
-    throw error;
-  }
-  return 'ok';
-}
-
-async function asyncRefusalOf(promise: Promise<unknown>): Promise<unknown> {
-  try {
-    return await promise;
-  } catch (error) {
-    if (error instanceof ConvexError) return error.data;
-    throw error;
-  }
-}
 
 let previousSite: string | undefined;
 
@@ -53,13 +32,13 @@ describe('a signed-in write', () => {
   });
 
   it('is refused with 401 without a session, or with a MeetCal-issued token', async () => {
-    expect(await asyncRefusalOf(requireUserId(ctxFor(null)))).toEqual({ status: 401, error: 'unauthorized' });
-    expect(await asyncRefusalOf(requireUserId(ctxFor(meetcal(A))))).toEqual({ status: 401, error: 'unauthorized' });
+    expect(await failureOf(requireUserId(ctxFor(null)))).toEqual({ status: 401, error: 'unauthorized' });
+    expect(await failureOf(requireUserId(ctxFor(meetcal(A))))).toEqual({ status: 401, error: 'unauthorized' });
   });
 
   it('is refused with 403 once the account is deleted, and only for that account', async () => {
     const seed = { deleted_users: [{ userId: A, deletedAt: 1 }] };
-    expect(await asyncRefusalOf(requireUserId(ctxFor(clerk(A), seed)))).toEqual({ status: 403, error: 'account deleted' });
+    expect(await failureOf(requireUserId(ctxFor(clerk(A), seed)))).toEqual({ status: 403, error: 'account deleted' });
     expect(await requireUserId(ctxFor(clerk('user_b'), seed))).toBe('user_b');
   });
 });
@@ -80,20 +59,20 @@ describe('a MeetCal-issued token', () => {
 describe('a refused premium read', () => {
   const passes = { current: 'today', previous: null };
 
-  it('says whether the pass was missing or stale', () => {
+  it('says whether the pass was missing or stale', async () => {
     setPremiumModeForTests('enforce');
-    expect(refusalOf(() => checkPass('results:byNames', undefined, passes))).toEqual({ status: 401, error: 'access pass required' });
-    expect(refusalOf(() => checkPass('results:byNames', 'last-week', passes))).toEqual({ status: 403, error: 'access pass expired' });
-    expect(refusalOf(() => checkPass('results:byNames', 'today', passes))).toBe('ok');
+    expect(await failureOf(() => checkPass('results:byNames', undefined, passes))).toEqual({ status: 401, error: 'access pass required' });
+    expect(await failureOf(() => checkPass('results:byNames', 'last-week', passes))).toEqual({ status: 403, error: 'access pass expired' });
+    expect(await failureOf(() => checkPass('results:byNames', 'today', passes))).toBe('ok');
   });
 
-  it('is refused for the leaderboard even in log mode, which only logs the other reads', () => {
+  it('is refused for the leaderboard even in log mode, which only logs the other reads', async () => {
     setPremiumModeForTests('log');
     const log = jest.spyOn(console, 'log').mockImplementation(() => {});
     try {
-      expect(refusalOf(() => checkPass('results:leaderboard', undefined, passes))).toEqual({ status: 401, error: 'access pass required' });
-      expect(refusalOf(() => checkPass('results:wsoElite', 'last-week', passes))).toEqual({ status: 403, error: 'access pass expired' });
-      expect(refusalOf(() => checkPass('results:byNames', undefined, passes))).toBe('ok');
+      expect(await failureOf(() => checkPass('results:leaderboard', undefined, passes))).toEqual({ status: 401, error: 'access pass required' });
+      expect(await failureOf(() => checkPass('results:wsoElite', 'last-week', passes))).toEqual({ status: 403, error: 'access pass expired' });
+      expect(await failureOf(() => checkPass('results:byNames', undefined, passes))).toBe('ok');
       expect(log).toHaveBeenCalledWith('[premium] results:byNames without a pass');
     } finally {
       log.mockRestore();

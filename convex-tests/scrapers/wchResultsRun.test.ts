@@ -9,7 +9,7 @@ import { NOT_REACHED } from '../../convex/scrapers/lib/budget';
 import type { TableLine } from '../../convex/scrapers/parse/owlcms';
 import * as books from '../../convex/scrapers/parse/wchBooks';
 import type { ResultFile } from '../../convex/scrapers/wchListings';
-import { fakeMutationCtx, handlerOf } from '../fakeDb';
+import { fakeMutationCtx, handlerOf } from '../support/fakeDb';
 import { JOBS } from '../../convex/cronJobs';
 
 jest.mock('../../convex/lib/history', () => ({ writeHistories: jest.fn() }));

@@ -4,39 +4,14 @@ import { join } from 'node:path';
 import { formatResults } from '../convex/scrapers/parse/sport80';
 import { clubKey } from '../convex/lib/clubs';
 import { itemAt } from '../convex/lib/json';
+import { fakeDb } from './support/fakeDb';
 
 type Row = Record<string, unknown>;
 
-function fakeCtx(tables: Record<string, Row[]>) {
-  return {
-    db: {
-      query: (table: string) => ({
-        withIndex: (_index: string, build: (q: unknown) => unknown) => {
-          const filters: ((row: Row) => boolean)[] = [];
-          const q = {
-            eq: (field: string, value: unknown) => {
-              filters.push((row) => row[field] === value);
-              return q;
-            },
-            lt: (field: string, value: string) => {
-              filters.push((row) => String(row[field]) < value);
-              return q;
-            },
-          };
-          build(q);
-          const matching = () => (tables[table] ?? []).filter((row) => filters.every((f) => f(row)));
-          return { take: async (count: number) => matching().slice(0, count), first: async () => matching()[0] ?? null, unique: async () => matching()[0] ?? null };
-        },
-      }),
-    },
-  } as never;
-}
+const fakeCtx = (tables: Record<string, Row[]>) => ({ db: fakeDb(tables).db }) as never;
 
-let created = 0;
 function result(name: string, snatch: number, cj: number): Row {
-  created += 1;
   return {
-    _creationTime: created,
     name,
     nameKey: name.toLowerCase(),
     meet: 'Open',
@@ -111,12 +86,10 @@ describe('club meet stats placings', () => {
 });
 
 function lifted(name: string, age: string | undefined, snatches: number[], cjs: number[], bodyWeight?: number): Row {
-  created += 1;
   const best = (attempts: number[]) => Math.max(0, ...attempts);
   const snatchBest = best(snatches);
   const cjBest = best(cjs);
   return {
-    _creationTime: created,
     name,
     nameKey: name.toLowerCase(),
     meet: 'Open',
@@ -315,8 +288,7 @@ describe('club meet stats from Sport80 rows', () => {
       ].sort(),
     );
     const results = formatResults('USAW', '7507', 'Open', Date.UTC(2026, 8, 20), DMV_95.data).map((row) => {
-      created += 1;
-      return { ...row, _creationTime: created, age: row.age ?? undefined, bodyWeight: row.bodyWeight ?? undefined };
+          return { ...row, age: row.age ?? undefined, bodyWeight: row.bodyWeight ?? undefined };
     });
     const rows = await computeStatsRows(
       fakeCtx({
