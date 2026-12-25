@@ -70,9 +70,9 @@ fn group_comparisons(previous: &GroupYear, current: &GroupYear) -> Vec<MetricCom
     let (before, now) = (previous.athletes as f64, current.athletes as f64);
     let mut metrics = vec![MetricComparison {
         label: "Athletes",
-        previous: before,
-        current: now,
-        percent_change: percent_change(now, before),
+        previous: Some(before),
+        current: Some(now),
+        percent_change: percent_change(Some(now), Some(before)),
         unit: MetricUnit::Count,
     }];
     metrics.extend(comparisons(&previous.into(), &current.into()));
@@ -110,7 +110,7 @@ mod tests {
             athletes,
             meets: 2,
             results: 3,
-            make_rate: 75.0,
+            make_rate: Some(75.0),
             weight_lifted: 900.0,
             best_snatch: 80.0,
             best_cj: 100.0,
@@ -139,6 +139,30 @@ mod tests {
             assert_eq!(metric["current"], serde_json::Value::Null, "{metric}");
             assert_eq!(metric["difference"], serde_json::Value::Null, "{metric}");
         }
+    }
+
+    #[test]
+    fn a_year_without_a_recorded_attempt_has_no_make_rate_to_compare() {
+        let mut unrecorded = year("2026", 1);
+        unrecorded.make_rate = None;
+        let report =
+            group_comparison_report("Club", "C", (2025, &year("2025", 1)), (2026, &unrecorded));
+        let exported = report.to_json();
+        let rate = exported
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|metric| metric["metric"] == "Make Rate")
+            .unwrap();
+        assert_eq!(rate["previous"], 75);
+        assert_eq!(rate["current"], serde_json::Value::Null);
+        assert_eq!(rate["difference"], serde_json::Value::Null);
+        let text = report.to_text();
+        let shown = text.lines().find(|line| line.contains("Make Rate"));
+        assert!(
+            shown.is_some_and(|line| line.contains("75.0%") && line.matches("N/A").count() == 2),
+            "{text}"
+        );
     }
 
     #[test]

@@ -13,7 +13,7 @@ pub(crate) struct GroupYear {
     pub(crate) athletes: usize,
     pub(crate) meets: usize,
     pub(crate) results: usize,
-    pub(crate) make_rate: f64,
+    pub(crate) make_rate: Option<f64>,
     pub(crate) weight_lifted: f64,
     pub(crate) best_snatch: f64,
     pub(crate) best_cj: f64,

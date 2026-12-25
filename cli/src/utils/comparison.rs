@@ -7,8 +7,8 @@ use crate::utils::output::{Rows, column, export_only};
 #[derive(Debug, PartialEq)]
 pub(crate) struct MetricComparison {
     pub(crate) label: &'static str,
-    pub(crate) previous: f64,
-    pub(crate) current: f64,
+    pub(crate) previous: Option<f64>,
+    pub(crate) current: Option<f64>,
     pub(crate) percent_change: Option<f64>,
     pub(crate) unit: MetricUnit,
 }
@@ -23,7 +23,7 @@ pub(crate) enum MetricUnit {
 pub(crate) struct YearFigures {
     pub(crate) weight_lifted: f64,
     pub(crate) meets: usize,
-    pub(crate) make_rate: f64,
+    pub(crate) make_rate: Option<f64>,
     pub(crate) best_snatch: f64,
     pub(crate) best_cj: f64,
     pub(crate) best_total: f64,
@@ -35,7 +35,7 @@ impl From<&WrappedStats> for YearFigures {
         Self {
             weight_lifted: stats.total_weight_lifted,
             meets: stats.total_meets,
-            make_rate: stats.make_percentage,
+            make_rate: Some(stats.make_percentage),
             best_snatch: stats.best_snatch,
             best_cj: stats.best_clean_jerk,
             best_total: stats.best_total,
@@ -48,14 +48,14 @@ pub(crate) fn comparisons(previous: &YearFigures, current: &YearFigures) -> Vec<
     [
         (
             "Total Weight Lifted",
-            previous.weight_lifted,
-            current.weight_lifted,
+            Some(previous.weight_lifted),
+            Some(current.weight_lifted),
             MetricUnit::Kilograms,
         ),
         (
             "Meets",
-            previous.meets as f64,
-            current.meets as f64,
+            Some(previous.meets as f64),
+            Some(current.meets as f64),
             MetricUnit::Count,
         ),
         (
@@ -66,26 +66,26 @@ pub(crate) fn comparisons(previous: &YearFigures, current: &YearFigures) -> Vec<
         ),
         (
             "Best Snatch",
-            previous.best_snatch,
-            current.best_snatch,
+            Some(previous.best_snatch),
+            Some(current.best_snatch),
             MetricUnit::Kilograms,
         ),
         (
             "Best C&J",
-            previous.best_cj,
-            current.best_cj,
+            Some(previous.best_cj),
+            Some(current.best_cj),
             MetricUnit::Kilograms,
         ),
         (
             "Best Total",
-            previous.best_total,
-            current.best_total,
+            Some(previous.best_total),
+            Some(current.best_total),
             MetricUnit::Kilograms,
         ),
         (
             "Average Total",
-            previous.average_total,
-            current.average_total,
+            Some(previous.average_total),
+            Some(current.average_total),
             MetricUnit::Kilograms,
         ),
     ]
@@ -100,12 +100,10 @@ pub(crate) fn comparisons(previous: &YearFigures, current: &YearFigures) -> Vec<
     .collect()
 }
 
-pub(crate) fn percent_change(current: f64, previous: f64) -> Option<f64> {
-    if !current.is_finite() || !previous.is_finite() || previous == 0.0 {
-        None
-    } else {
-        Some((current - previous) / previous * 100.0)
-    }
+pub(crate) fn percent_change(current: Option<f64>, previous: Option<f64>) -> Option<f64> {
+    let (current, previous) = (current?, previous?);
+    (current.is_finite() && previous.is_finite() && previous != 0.0)
+        .then(|| (current - previous) / previous * 100.0)
 }
 
 pub(crate) struct ComparedYear {
@@ -126,8 +124,9 @@ pub(crate) fn comparison_rows(
         column("current", "Current").headed(current.year.to_string()),
         column("difference", "% Difference"),
     ];
-    let figure = |value: f64, unit: MetricUnit, has_results: bool| {
-        Cell::optional(has_results.then_some(value)).shown_as(format_metric(value, unit))
+    let figure = |value: Option<f64>, unit: MetricUnit, has_results: bool| {
+        let shown = value.map_or_else(|| "N/A".to_string(), |value| format_metric(value, unit));
+        Cell::optional(value.filter(|_| has_results)).shown_as(shown)
     };
     let year = |compared: &ComparedYear| Cell::year(&compared.year.to_string());
     let both = previous.has_results && current.has_results;
@@ -176,15 +175,17 @@ mod tests {
 
     #[test]
     fn calculates_positive_negative_and_unchanged_percent_changes() {
-        assert_eq!(percent_change(120.0, 100.0), Some(20.0));
-        assert_eq!(percent_change(80.0, 100.0), Some(-20.0));
-        assert_eq!(percent_change(100.0, 100.0), Some(0.0));
+        assert_eq!(percent_change(Some(120.0), Some(100.0)), Some(20.0));
+        assert_eq!(percent_change(Some(80.0), Some(100.0)), Some(-20.0));
+        assert_eq!(percent_change(Some(100.0), Some(100.0)), Some(0.0));
     }
 
     #[test]
     fn zero_or_invalid_baseline_has_no_percent_change() {
-        assert_eq!(percent_change(100.0, 0.0), None);
-        assert_eq!(percent_change(f64::NAN, 100.0), None);
-        assert_eq!(percent_change(100.0, f64::INFINITY), None);
+        assert_eq!(percent_change(Some(100.0), Some(0.0)), None);
+        assert_eq!(percent_change(None, Some(100.0)), None);
+        assert_eq!(percent_change(Some(100.0), None), None);
+        assert_eq!(percent_change(Some(f64::NAN), Some(100.0)), None);
+        assert_eq!(percent_change(Some(100.0), Some(f64::INFINITY)), None);
     }
 }

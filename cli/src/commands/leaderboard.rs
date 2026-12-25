@@ -289,16 +289,21 @@ mod tests {
         assert!(!help.contains("-c,"), "{help}");
     }
 
+    fn help() -> String {
+        use clap::CommandFactory;
+        let help = LeaderboardArgs::command().render_help().to_string();
+        help.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
     #[test]
     fn the_category_help_names_the_accepted_categories() {
-        use clap::CommandFactory;
-        let help = LeaderboardArgs::command()
-            .render_help()
-            .to_string()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        assert!(help.contains(CATEGORIES), "{help}");
+        assert!(help().contains(CATEGORIES), "{}", help());
+    }
+
+    #[test]
+    fn the_range_help_leaves_a_clubs_or_wsos_leaderboard_out_of_the_five_year_limit() {
+        let limit = "less than five years after --from, except for a club's or WSO's leaderboard";
+        assert!(help().contains(limit), "{}", help());
     }
 
     #[test]

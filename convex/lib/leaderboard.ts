@@ -12,8 +12,6 @@ export type LeaderboardMetric = 'total' | 'snatch' | 'cj' | 'sinclair' | 'qpoint
 export const DEFAULT_LEADERBOARD_LIMIT = 50;
 export const MAX_LEADERBOARD_LIMIT = 500;
 export const MAX_LEADERBOARD_YEARS = 5;
-export const MAX_ROWS_IN_AN_ANSWER = 8192;
-
 
 export const SINCLAIR_MEN = [0.722762521, 193.609] as const;
 export const SINCLAIR_WOMEN = [0.787004341, 153.757] as const;
@@ -159,21 +157,24 @@ export const plausible = (row: RankedFields): boolean =>
     LEADERBOARD_GUARD,
   );
 
-export function rowSinclair(row: RankedFields): number | null {
-  if (!plausible(row)) return null;
+export function sinclairOf(row: RankedFields): number | null {
   const gender = parseDivision(row.age).gender;
   return gender === null ? null : sinclair(row.total, row.body_weight, gender);
 }
+
+export const rowSinclair = (row: RankedFields): number | null => (plausible(row) ? sinclairOf(row) : null);
 
 export function qpointsApply(division: Division): boolean {
   return !['U17', 'U15', 'U13', 'U11'].includes(division.category ?? '');
 }
 
-export function rowQpoints(row: RankedFields): number | null {
+export function qpointsOf(row: RankedFields): number | null {
   const division = parseDivision(row.age);
-  if (!plausible(row) || !qpointsApply(division) || division.gender === null) return null;
+  if (!qpointsApply(division) || division.gender === null) return null;
   return qpoints(row.total, row.body_weight, division.gender);
 }
+
+export const rowQpoints = (row: RankedFields): number | null => (plausible(row) ? qpointsOf(row) : null);
 
 export function metricValue(metric: LeaderboardMetric, row: RankedFields): number | null {
   if (!plausible(row)) return null;
@@ -224,7 +225,7 @@ export function keeps(filters: LeaderboardFilters, row: RankedFields): boolean {
 
 export type Candidate = { row: RankedFields; value: number };
 
-const beats = (next: Candidate, current: Candidate) => next.value > current.value || (next.value === current.value && next.row.date < current.row.date);
+export const beats = (next: Candidate, current: Candidate) => next.value > current.value || (next.value === current.value && next.row.date < current.row.date);
 
 export function addBests(best: Map<string, Candidate>, rows: Iterable<RankedFields>, metric: LeaderboardMetric, filters: LeaderboardFilters): void {
   for (const row of rows) {
@@ -379,8 +380,7 @@ export type CheckedLeaderboardArgs = { from: string; to: string; by: Leaderboard
 export function checkLeaderboardArgs(args: LeaderboardArgs): CheckedLeaderboardArgs {
   const group = askedGroup(args);
   requireDateRange(args, group === null ? { years: MAX_LEADERBOARD_YEARS, subject: 'a leaderboard covers' } : null);
-  const asked = requireCountUpTo('limit', args.limit ?? DEFAULT_LEADERBOARD_LIMIT, group === null ? MAX_LEADERBOARD_LIMIT : Number.MAX_SAFE_INTEGER);
-  const limit = Math.min(asked, MAX_ROWS_IN_AN_ANSWER);
+  const limit = requireCountUpTo('limit', args.limit ?? DEFAULT_LEADERBOARD_LIMIT, group === null ? MAX_LEADERBOARD_LIMIT : Number.MAX_SAFE_INTEGER);
   if ((args.by === 'sinclair' || args.by === 'qpoints') && args.gender === undefined) {
     throw apiError(400, 'Sinclair and Q-points score men and women on separate scales: add a gender');
   }

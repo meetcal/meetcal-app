@@ -6,11 +6,20 @@
 
 - `club-wrapped`, `club-compare`, `club-trends` and the `wso-` commands print figures MeetCal's
   servers score by the rules of an athlete's own Wrapped. A result published twice (under a youth and
-  a senior division) counts once and a result with a source error does not count, so results, weight
-  lifted, make rate, average total and meets change for groups with such rows. When two meets tie for
-  the top meet, the later one is shown.
+  a senior division) counts once, in Total PRs too, and a result with a source error does not count,
+  so results, weight lifted, make rate, average total, meets and Total PRs change for groups with such
+  rows. An athlete whose results are all source errors is no longer counted, and a year holding only
+  such results is no longer listed. When two meets tie for the top meet, the later one is shown.
+- What counts as a source error in those reports changed, and their best lifts with it. Snatches of
+  230 to 240 kg, clean & jerks of 275 to 290 kg, totals of 500 to 520 kg and jumps of less than 20 kg
+  between attempts now count. A result with any attempt above 240 kg in the snatch or 290 kg in the
+  clean & jerk, made or missed, no longer counts, nor does one with both lifts made and no total, or a
+  total from one lift.
+- Those reports count results under one meet name more than 10 days apart as separate meets.
+- `club-compare`, `wso-compare`, `club-wrapped` and `wso-wrapped` show N/A for the make rate of a year
+  with no recorded attempts, as `club-trends` and `wso-trends` do, instead of 0%.
 - `leaderboard --club` and `--wso` are ranked on the servers by the same rules as every other
-  leaderboard, still with no limit on the range or the rows.
+  leaderboard, still with no limit on the range or the rows; `--to`'s help now says so.
 - `club-trends` and `wso-trends` list lifters tied on their best total by who set it first.
 - `attendance` counts a name used every year without downloading its results, so it no longer needs a
   subscription for one.

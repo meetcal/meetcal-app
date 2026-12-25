@@ -85,6 +85,8 @@ export const leaderboardPage = internalQuery({
 
 export type LeaderboardAnswer = { rows: LeaderboardRow[]; federations: string[] };
 
+export type GroupLeaderboardAnswer = { rows: string; federations: string[] };
+
 export const leaderboard = action({
   args: {
     from: v.string(),
@@ -100,7 +102,7 @@ export const leaderboard = action({
     wso: v.optional(v.string()),
     pass: v.optional(v.string()),
   },
-  handler: async (ctx, { pass, ...args }): Promise<LeaderboardAnswer> => {
+  handler: async (ctx, { pass, ...args }): Promise<LeaderboardAnswer | GroupLeaderboardAnswer> => {
     checkPass('results:leaderboard', pass, await ctx.runQuery(internal.accessPass.passes, {}));
     const { from, to, by, limit, group, filters } = checkLeaderboardArgs(args);
     const best = new Map<string, Candidate>();
@@ -122,10 +124,9 @@ export const leaderboard = action({
     };
     if (group === null) await mapLimited(monthSlices(from, to), LEADERBOARD_CONCURRENCY, readSlice);
     else rank((await readGroup(ctx, group, { from, to })).results.map(({ row }) => row));
-    return {
-      rows: rankBests(best.values(), limit).map(leaderboardRow),
-      federations: [...federations].filter((federation) => federation.trim() !== '' && (isShownByDefault(federation) || isAskedFederation(filters, federation))).sort(compareBytes),
-    };
+    const rows = rankBests(best.values(), limit).map(leaderboardRow);
+    const shown = [...federations].filter((federation) => federation.trim() !== '' && (isShownByDefault(federation) || isAskedFederation(filters, federation))).sort(compareBytes);
+    return group === null ? { rows, federations: shown } : { rows: JSON.stringify(rows), federations: shown };
   },
 });
 

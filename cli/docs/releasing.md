@@ -63,7 +63,7 @@ version and that `CHANGELOG.md` has a `## X.Y.Z` section with at least one entry
 A release is therefore always of a commit of `master`: a fix for an older line cannot be
 released from a maintenance branch, and ships in the next release from `master` instead.
 
-The tests and `cargo audit` then run beside the four builds, and nothing is published unless all
+The tests and `cargo audit` then run beside the four builds and the report worker's, and nothing is published unless all
 of them pass. The builds are `darwin-arm64`, `darwin-x64`, `linux-arm64` and
 `linux-x64`, each a `.tar.gz` holding one `meetcal` binary (built stripped, with LTO and one
 codegen unit, by `[profile.release]` in `Cargo.toml`: about 3.2 MB instead of 4.5). The workflow

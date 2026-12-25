@@ -81,7 +81,7 @@ pub(crate) fn group_wrapped_report(
         [
             Cell::count(stats.athletes),
             Cell::count(stats.meets),
-            Cell::percent(Some(stats.make_rate)),
+            Cell::percent(stats.make_rate),
             Cell::kilograms(stats.average_total),
         ],
     );
@@ -125,7 +125,7 @@ mod tests {
             athletes,
             meets: 2,
             results: 3,
-            make_rate: 75.0,
+            make_rate: Some(75.0),
             weight_lifted: 900.0,
             best_snatch: 80.0,
             best_cj: 100.0,

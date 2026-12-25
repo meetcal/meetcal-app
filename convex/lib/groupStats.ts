@@ -1,12 +1,12 @@
 import { itemAt } from './json';
-import { addBests, type Candidate, rankBests, type RankedFields, rowQpoints, rowSinclair } from './leaderboard';
+import { beats, type Candidate, qpointsOf, rankBests, type RankedFields, sinclairOf } from './leaderboard';
 import { countedRowKey, type LifterKey } from './lifterKeys';
 import { foldedWords } from './meetNameMatch';
 import { normalizeName } from './names';
 import type { EditionMedals } from './placings';
 import { prMarks } from './prs';
 import { compareBytes } from './sort';
-import { countedLifts, inDateOrder, liftStats, numbersLifted } from './wrapped';
+import { countedLifts, inDateOrder, isCounted, liftStats, numbersLifted, tookAnyAttempt } from './wrapped';
 
 export const TOP_GROUP_LIFTERS = 15;
 
@@ -102,7 +102,7 @@ export type GroupYear = {
   athletes: number;
   meets: number;
   results: number;
-  make_rate: number;
+  make_rate: number | null;
   weight_lifted: number;
   best_snatch: number;
   best_cj: number;
@@ -142,7 +142,7 @@ export function groupYears(results: readonly GroupResult[], medals: ReadonlyMap<
           athletes: lifters,
           meets: stats.totalMeets,
           results: lifts.length,
-          make_rate: stats.makePercentage,
+          make_rate: tookAnyAttempt(lifts) ? stats.makePercentage : null,
           weight_lifted: stats.totalWeightLifted,
           best_snatch: stats.bestSnatch,
           best_cj: stats.bestCleanJerk,
@@ -171,20 +171,27 @@ export type GroupLifter = {
 const highest = (scores: readonly (number | null)[]): number | null =>
   scores.reduce<number | null>((best, score) => (score !== null && (best === null || score > best) ? score : best), null);
 
+function bestTotal(counted: readonly RankedFields[]): Candidate | null {
+  return counted
+    .filter((row) => row.total > 0)
+    .map((row): Candidate => ({ row, value: row.total }))
+    .reduce<Candidate | null>((best, next) => (best === null || beats(next, best) ? next : best), null);
+}
+
 export function topLifters(results: readonly GroupResult[]): GroupLifter[] {
-  const rows = results.map(({ row }) => row);
-  const own = byLifter(rows, (row) => row);
-  const bests = new Map<string, Candidate>();
-  addBests(bests, rows, 'total', { adaptive: true });
-  return rankBests(bests.values(), TOP_GROUP_LIFTERS).map(({ row }) => {
-    const lifts = countedLifts(inDateOrder(own.get(countedRowKey(row)) ?? []));
+  const counted = results.map(({ row }) => row).filter(isCounted);
+  const own = byLifter(counted, (row) => row);
+  const bests = [...own.values()].map(bestTotal).filter((best) => best !== null);
+  return rankBests(bests, TOP_GROUP_LIFTERS).map(({ row }) => {
+    const rows = own.get(countedRowKey(row)) ?? [];
+    const lifts = countedLifts(inDateOrder(rows));
     return {
       name: row.name,
       best_total: row.total,
       age: row.age,
       date: row.date,
-      best_sinclair: highest(lifts.map(rowSinclair)),
-      best_qpoints: highest(lifts.map(rowQpoints)),
+      best_sinclair: highest(rows.map(sinclairOf)),
+      best_qpoints: highest(rows.map(qpointsOf)),
       results: lifts.length,
       first: lifts.at(0)?.date ?? row.date,
       latest: lifts.at(-1)?.date ?? row.date,

@@ -77,7 +77,9 @@ pub struct DateRange {
     #[arg(long, requires = "to", value_parser = parse_date)]
     pub from: Option<String>,
 
-    #[arg(help = "End of the range, YYYY-MM-DD (with --from); less than five years after --from")]
+    #[arg(
+        help = "End of the range, YYYY-MM-DD (with --from); less than five years after --from, except for a club's or WSO's leaderboard"
+    )]
     #[arg(long, requires = "from", value_parser = parse_date)]
     pub to: Option<String>,
 }

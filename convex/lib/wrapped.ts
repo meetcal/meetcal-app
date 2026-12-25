@@ -64,7 +64,7 @@ export function distinctLifts<Row extends LiftedRow>(rows: readonly Row[]): Row[
   return kept;
 }
 
-function plausible(row: LiftedRow): boolean {
+export function isCounted(row: LiftedRow): boolean {
   return isPlausibleResult({
     snatch1: row.snatch1,
     snatch2: row.snatch2,
@@ -77,6 +77,8 @@ function plausible(row: LiftedRow): boolean {
     total: row.total,
   });
 }
+
+export const tookAnyAttempt = (rows: readonly LiftedRow[]): boolean => rows.some((row) => attemptsOf(row).some(wasTaken));
 
 function meetEditions(rows: readonly LiftedRow[]): string[] {
   const firstDays = new Map<string, string[]>();
@@ -93,7 +95,7 @@ function meetEditions(rows: readonly LiftedRow[]): string[] {
   });
 }
 
-export const countedLifts = <Row extends LiftedRow>(rows: readonly Row[]): Row[] => distinctLifts(rows.filter(plausible));
+export const countedLifts = <Row extends LiftedRow>(rows: readonly Row[]): Row[] => distinctLifts(rows.filter(isCounted));
 
 export const wrappedStats = (rows: readonly LiftedRow[]): WrappedStats => liftStats(countedLifts(rows));
 

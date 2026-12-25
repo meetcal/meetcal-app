@@ -5,7 +5,7 @@ import { GROUP_HISTORY_BATCH } from '../convex/lib/groupReads';
 import { itemAt } from '../convex/lib/json';
 import { toApiLiftingResult } from '../convex/lib/results';
 import { inDateOrder, wrappedStats } from '../convex/lib/wrapped';
-import { groupMedals, groupYears, type GroupYearsAnswer, leaderboard, type LeaderboardAnswer } from '../convex/results';
+import { groupMedals, groupYears, type GroupYearsAnswer, type GroupLeaderboardAnswer, leaderboard, type LeaderboardAnswer } from '../convex/results';
 import { fakeDb, handlerOf } from './fakeDb';
 import { statusOf } from './support/errors';
 
@@ -68,8 +68,11 @@ function world(seed: Record<string, Record<string, unknown>[]>) {
   return {
     calls,
     years: (args: Record<string, unknown>) => handlerOf<Record<string, unknown>, GroupYearsAnswer>(groupYears)({ runQuery }, { pass: 'today', ...args }),
-    ranked: (args: Record<string, unknown>) =>
-      handlerOf<Record<string, unknown>, LeaderboardAnswer>(leaderboard)({ runQuery }, { from: '2026-01-01', to: '2026-12-31', by: 'total', pass: 'today', ...args }),
+    ranked: async (args: Record<string, unknown>): Promise<LeaderboardAnswer> => {
+      const answer = await handlerOf<Record<string, unknown>, LeaderboardAnswer | GroupLeaderboardAnswer>(leaderboard)({ runQuery }, { from: '2026-01-01', to: '2026-12-31', by: 'total', pass: 'today', ...args });
+      if (typeof answer.rows !== 'string') throw new Error('a group leaderboard answers its rows as text');
+      return { ...answer, rows: JSON.parse(answer.rows) as LeaderboardAnswer['rows'] };
+    },
   };
 }
 
@@ -191,6 +194,54 @@ describe('results:groupYears', () => {
     ]);
   });
 
+  it.each([
+    ['the open copy first', ["Open Women's 63kg", "Women's 16-17 Age Group 63kg"]],
+    ['the youth copy first', ["Women's 16-17 Age Group 63kg", "Open Women's 63kg"]],
+    ['the open copy after one that names no gender', ['Exhibition', "Open Women's 63kg"]],
+    ['the open copy before one that names no gender', ["Open Women's 63kg", 'Exhibition']],
+  ])('scores a result published under two divisions by the one that scores, %s', async (_, ages) => {
+    const { years } = world({
+      athletes: [entered('Ada', 'Open')],
+      lifting_results: ages.map((age) => lifted('Ada', 'Open', '2026-03-01', [80, 0, 0], [100, 0, 0], { age })),
+    });
+    const [ada] = (await years({ club: CLUB, topLifters: true })).top_lifters ?? [];
+    expect(ada).toMatchObject({ name: 'Ada', best_total: 180, results: 1, first: '2026-03-01', latest: '2026-03-01' });
+    expect(ada?.best_sinclair).toBeCloseTo(238.4, 0);
+    expect(ada?.best_qpoints).toBeCloseTo(247.34, 1);
+  });
+
+  it('ranks the top lifters by the results the years count, and by no others', async () => {
+    const { years } = world({
+      athletes: [entered('Ada', 'Open'), entered('Bea', 'Open'), entered('Mo', 'Open', { gender: 'Men' })],
+      lifting_results: [
+        lifted('Ada', 'Open', '2026-03-01', [80, 0, 0], [100, 0, 0]),
+        lifted('Bea', 'Open', '2026-03-01', [90, 0, 0], [-110, -110, -110], { total: 90 }),
+        lifted('Mo', 'Open', '2026-03-01', [235, 0, 0], [280, 0, 0], { age: "Open Men's +110kg", bodyWeight: 170 }),
+      ],
+    });
+    const answer = await years({ club: CLUB, topLifters: true });
+    expect(answer.years).toMatchObject([{ athletes: 2, results: 2, best_total: 515 }]);
+    expect(answer.top_lifters?.map((lifter) => [lifter.name, lifter.best_total, lifter.results])).toEqual([
+      ['Mo', 515, 1],
+      ['Ada', 180, 1],
+    ]);
+    expect(answer.top_lifters?.[0]).toMatchObject({ best_sinclair: expect.any(Number), best_qpoints: expect.any(Number) });
+  });
+
+  it('answers no make rate for a year in which no attempt was recorded, and 0 when every attempt was missed', async () => {
+    const { years } = world({
+      athletes: [entered('Ada', 'Open')],
+      lifting_results: [
+        lifted('Ada', 'Open', '2025-03-01', [0, 0, 0], [0, 0, 0], { snatchBest: 80, cjBest: 100, total: 180 }),
+        lifted('Ada', 'Open', '2026-03-01', [-80, -80, -80], [-100, -100, -100]),
+      ],
+    });
+    expect((await years({ club: CLUB })).years.map(({ year, make_rate }) => [year, make_rate])).toEqual([
+      ['2025', null],
+      ['2026', 0],
+    ]);
+  });
+
   it('reads every page of registrations and every batch of names', async () => {
     const LIFTERS = GROUP_HISTORY_BATCH + 10;
     const { years, calls } = world({
@@ -229,6 +280,15 @@ describe('results:leaderboard for a group', () => {
     expect(everyone.federations).toEqual(['USAW']);
     expect((await ranked({ club: CLUB, from: '2010-01-01', gender: 'Men' })).rows.map((row) => row.name)).toEqual(['Mo']);
     expect((await ranked({ wso: 'Carolina', from: '2010-01-01', limit: 2 })).rows).toHaveLength(2);
+  });
+
+  it('answers every lifter of a group larger than one Convex list may hold', async () => {
+    const LIFTERS = 8200;
+    const { ranked } = world({
+      athletes: Array.from({ length: LIFTERS }, (_, i) => entered(`Lifter ${i}`, 'Open')),
+      lifting_results: Array.from({ length: LIFTERS }, (_, i) => lifted(`Lifter ${i}`, 'Open', '2026-03-01', [50 + (i % 40), 0, 0], [90, 0, 0])),
+    });
+    expect((await ranked({ club: CLUB, limit: LIFTERS + 1 })).rows).toHaveLength(LIFTERS);
   });
 
   it('refuses a club with a WSO, a range that ends before it starts, and a group nobody entered for', async () => {
