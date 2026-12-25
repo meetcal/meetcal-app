@@ -97,17 +97,15 @@ MeetCal's backend also holds British Weightlifting's (`BWL`) data, for Atlas. Th
 - **Standards.** The nightly `bwl-standards` job (`scrapers/bwlStandards:run`) reads BWL's newest International Minimum Qualification Standards PDF into `standards` under federation `BWL`: at Senior, A is the World Championships standard and B the European; U23 down to U15 have one standard each, stored as A with no B. USAW's rows have no `federation` or `USAW`.
 - **Qualifying totals.** At 07:25 UTC `bwl-qualifying-totals` follows upcoming championship pages and their qualification PDFs. `scrapers/bwlQualifyingTotals:run` checks the event, year, age groups, class cycle and any invitation column before writing complete sets under `BWL`. Invitation totals and minimums stay distinct. The previous table stays available when the event has no new document or a replacement would drop a class or invitation. Preview with `{"dryRun":true}`. The page watcher also tracks changes to the British Championships and Age Group Championships links.
 
-Moving the BWL rows stored before the prefix (whose raw event ids collide with old USAW ones) and filling every BWL event is a one-time production run, in this order:
+To read every BWL event again, for example after a parser fix, run in this order:
 
 ```sh
-npx convex run migrations:namespaceBwlResults '{"dryRun":true}' --prod
-npx convex run migrations:namespaceBwlResults '{}' --prod
 npx convex run scrapers/sport80:backfill '{"federation":"BWL","fromYear":2010}' --prod
 npx convex run scrapers/lifters:backfill '{"federation":"BWL"}' --prod
 npx convex run migrations:federationEventCounts '{"federation":"BWL"}' --prod
 ```
 
-`namespaceBwlResults` renames each BWL row's event id to its `bwl-` form, unlinks BWL rows linked to a USAW lifter and queues their names for relinking, and rewrites the history and summary of every BWL name, a page of 100 rows a run (`NAMESPACE_PAGE_SIZE`), each run scheduling the next. `scrapers/sport80:backfill` reads every event of each year from `fromYear` to this one, oldest first, storing each as the nightly job does; a step that fails is tried twice more a minute apart, and the run fails at the end naming the events it could not store. Within an event Sport80 lists, its table replaces the rows stored before (the prune's limits and refusals apply, as for `results-sport80`); the events stored before that Sport80 no longer lists are kept, and `migrations:federationEventCounts` counts them. Rows stored with no event id are never matched or pruned, so the dry run's `withoutEvent` count says how many may now be stored twice.
+`scrapers/sport80:backfill` reads every event of each year from `fromYear` to this one, oldest first, storing each as the nightly job does; a step that fails is tried twice more a minute apart, and the run fails at the end naming the events it could not store. Within an event Sport80 lists, its table replaces the rows stored before (the prune's limits and refusals apply, as for `results-sport80`); the events stored before that Sport80 no longer lists are kept, and `migrations:federationEventCounts` counts them. Rows stored with no event id are never matched or pruned.
 
 ### Lifters
 

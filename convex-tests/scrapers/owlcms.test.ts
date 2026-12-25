@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { categoryLabel, owlcmsResults, owlcmsXlsxResults, type OwlcmsResult, type TableLine } from '../../convex/scrapers/parse/owlcms';
+import { categoryLabel, owlcmsPdfResults, owlcmsResults, owlcmsXlsxResults, type OwlcmsResult, type TableLine } from '../../convex/scrapers/parse/owlcms';
 import type { Cell } from '../../convex/lib/xlsx';
 
 const PDF_TOLERANCE = 14;
@@ -131,6 +131,16 @@ describe('owlcmsResults', () => {
     expect(owlcmsResults(lines, PDF_TOLERANCE).results).toEqual([
       expect.objectContaining({ name: 'Heather Amundrud', category: 'F 49', snatch3: -50, snatchBest: 47, cjBest: 65, total: 112 }),
     ]);
+  });
+
+  it('splits a surname that runs into the first name column at the word nearest to it', () => {
+    const run = (text: string, x: number, end = x + text.length * 4.5) => ({ text, x, end });
+    const page = [
+      [run('SNATCH', 400), run('CLEAN & JERK', 540), run('TOTAL', 700)],
+      [run('Lot', 32), run('Last Name', 49), run('First Name', 139), run('Cat.', 205), run('B.W.', 248), run('Team', 292), run('Born', 344), run('1', 380), run('2', 410), run('3', 440), run('Best', 466), run('Rank', 492), run('1', 524), run('2', 556), run('3', 588), run('Best', 620), run('Rank', 650), run('Total', 700), run('Rank', 740)],
+      [run('57', 32), run('Aspenbrook Tamsinfield Ivo-Merle', 49.4, 179), run('SR F 45', 205), run('44,91', 248), run('GÉANTS', 292), run('2010', 344), run('59', 380), run('(61)', 406), run('(62)', 435), run('59', 466), run('1', 496), run('70', 524), run('74', 556), run('(76)', 584), run('74', 620), run('1', 652), run('133', 700), run('1', 742)],
+    ].map((runs, y) => ({ y, text: runs.map(({ text }) => text).join(' '), runs }));
+    expect(owlcmsPdfResults([page]).results).toEqual([expect.objectContaining({ name: 'Ivo-Merle Aspenbrook Tamsinfield', category: 'SR F 45', cj1: 70, total: 133 })]);
   });
 
   it('keeps one row per lifter and category when a book repeats a lifter', () => {

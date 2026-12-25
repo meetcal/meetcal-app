@@ -45,7 +45,7 @@ export function pdfCells(run: { text: string; x: number; end: number }): TableCe
   const text = run.text.trim();
   if (!text) return [];
   const parts = HEADER_PARTS.test(text) ? COLUMN_PARTS : JOINED_MISSES.test(text) || ATTEMPT_AND_BLANK.test(text) ? /\S+/g : null;
-  if (!parts) return [{ text, x: run.x }];
+  if (!parts) return [{ text, x: run.x, end: run.end }];
   return [...text.matchAll(parts)].map((part) => ({ text: part[0], x: run.x + ((run.end - run.x) * part.index) / text.length }));
 }
 

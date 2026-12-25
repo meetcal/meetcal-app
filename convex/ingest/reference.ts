@@ -7,7 +7,7 @@ import { qualifyingTotalsFields, standardsFields } from '../schema';
 import { recordWrite } from './hints';
 import { DEFAULT_FEDERATION, federationOfRow, federationToStore, neverShrinks } from '../lib/federations';
 import { replaceExactSet } from './records';
-import { type UpsertOutcome, bySpellingOf, classArg, droppedClasses, onePerKey } from './shared';
+import { type UpsertOutcome, classArg, droppedClasses, onePerKey } from './shared';
 
 const storedGender = (gender: string | undefined) => (gender === undefined ? null : normalizeGender(gender));
 
@@ -39,14 +39,12 @@ export const upsertStandards = internalMutation({
         standardB: row.standardB,
       };
       const existing = (
-        await bySpellingOf(doc.gender, (gender) =>
-          readAll(
-            ctx.db
-              .query('standards')
-              .withIndex('by_age_gender', (q) => q.eq('ageCategory', doc.ageCategory).eq('gender', gender)),
-            STANDARDS_MAX,
-            'standards',
-          ),
+        await readAll(
+          ctx.db
+            .query('standards')
+            .withIndex('by_age_gender', (q) => q.eq('ageCategory', doc.ageCategory).eq('gender', doc.gender)),
+          STANDARDS_MAX,
+          'standards',
         )
       ).find((s) => s.weightClass === doc.weightClass && federationOfRow(s.federation) === federation);
       if (!existing) {
@@ -201,14 +199,12 @@ export const replaceIntlRankingsGroup = internalMutation({
       throw new Error(`refusing to replace intl rankings for ${meet}/${gender}/${ageCategory} with an empty payload`);
     }
     const existing = (
-      await bySpellingOf(gender, (spelling) =>
-        readAll(
-          ctx.db
-            .query('intl_rankings')
-            .withIndex('by_gender_age', (q) => q.eq('gender', spelling).eq('ageCategory', ageCategory)),
-          INTL_RANKINGS_MAX,
-          'international rankings',
-        ),
+      await readAll(
+        ctx.db
+          .query('intl_rankings')
+          .withIndex('by_gender_age', (q) => q.eq('gender', gender).eq('ageCategory', ageCategory)),
+        INTL_RANKINGS_MAX,
+        'international rankings',
       )
     ).filter((row) => row.meet === meet);
     const keyOf = (ranking: number | undefined, name: string | undefined) => JSON.stringify([ranking, name]);

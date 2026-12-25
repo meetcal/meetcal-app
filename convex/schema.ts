@@ -489,7 +489,7 @@ export default defineSchema({
     kind: v.string(),
     key: v.string(),
     seq: v.optional(v.number()),
-    updatedAt: v.optional(v.number()),
+    updatedAt: v.number(),
     since: v.optional(v.string()),
     retry: v.optional(v.boolean()),
   })
@@ -511,7 +511,7 @@ export default defineSchema({
         offset: v.number(),
         after: v.optional(v.string()),
         cursor: v.optional(v.string()),
-        startedAt: v.optional(v.number()),
+        startedAt: v.number(),
         again: v.boolean(),
       }),
     ),

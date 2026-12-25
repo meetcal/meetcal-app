@@ -80,10 +80,8 @@ const rebuildStageArgs = {
   offset: v.number(),
   after: v.optional(v.string()),
   cursor: v.optional(v.string()),
-  hints: v.optional(v.array(v.object({ id: v.string(), seq: v.number() }))),
-  versions: v.optional(sourceVersions),
   again: v.boolean(),
-  startedAt: v.optional(v.number()),
+  startedAt: v.number(),
 };
 
 export const deleteHintsUpdatedBefore = internalMutation({
@@ -108,7 +106,7 @@ async function changedSince(ctx: QueryCtx, key: string, since: number): Promise<
       .query('view_hints')
       .withIndex('by_kind_key', (q) => q.eq('kind', kind).eq('key', hintKey))
       .first();
-    if (hint && (hint.updatedAt ?? 0) >= since) return true;
+    if (hint && hint.updatedAt >= since) return true;
   }
   return false;
 }
@@ -170,7 +168,7 @@ export const rebuildPosition = v.object({
   offset: v.number(),
   after: v.optional(v.string()),
   cursor: v.optional(v.string()),
-  startedAt: v.optional(v.number()),
+  startedAt: v.number(),
   again: v.boolean(),
 });
 
@@ -217,11 +215,7 @@ export const rebuildStage = internalAction({
   handler: async (ctx, args): Promise<string> => {
     const startedAt = Date.now();
     const overBudget = () => Date.now() - startedAt > STAGE_BUDGET_MS;
-    const position =
-      args.startedAt === undefined
-        ? undefined
-        : { stage: args.stage, offset: args.offset, after: args.after, cursor: args.cursor, startedAt: args.startedAt, again: args.again };
-    await ctx.runMutation(internal.views.setRebuilding, { rebuilding: true, position });
+    await ctx.runMutation(internal.views.setRebuilding, { rebuilding: true, position: args });
     const next = async (stage: RebuildStage, offset: number, at: { after?: string; cursor?: string } = {}) => {
       await ctx.scheduler.runAfter(0, internal.views.rebuildStage, { ...args, stage, offset, after: at.after, cursor: at.cursor });
       return `${args.stage} -> ${stage}@${offset}`;
@@ -325,21 +319,17 @@ export const rebuildStage = internalAction({
         return await next('sweep', 0);
       }
       case 'sweep': {
-        if (args.startedAt !== undefined) {
-          let after = args.after ?? '';
-          for (;;) {
-            const page: { after: string | null; deleted: number } = await ctx.runMutation(internal.views.sweepViewsPage, {
-              after,
-              before: args.startedAt,
-            });
-            if (page.after === null) break;
-            after = page.after;
-            if (overBudget()) return await next('sweep', 0, { after });
-          }
-          while ((await ctx.runMutation(internal.views.deleteHintsUpdatedBefore, { before: args.startedAt })) === HINT_DELETE_BATCH) {
-          }
-        } else if (args.hints) {
-          await deleteHandled(ctx, args.hints);
+        let after = args.after ?? '';
+        for (;;) {
+          const page: { after: string | null; deleted: number } = await ctx.runMutation(internal.views.sweepViewsPage, {
+            after,
+            before: args.startedAt,
+          });
+          if (page.after === null) break;
+          after = page.after;
+          if (overBudget()) return await next('sweep', 0, { after });
+        }
+        while ((await ctx.runMutation(internal.views.deleteHintsUpdatedBefore, { before: args.startedAt })) === HINT_DELETE_BATCH) {
         }
         await ctx.runMutation(internal.views.setRebuilding, { rebuilding: false });
         await ctx.scheduler.runAfter(0, internal.views.refresh, {});
