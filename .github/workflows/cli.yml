@@ -13,6 +13,9 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 concurrency:
   group: cli-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
