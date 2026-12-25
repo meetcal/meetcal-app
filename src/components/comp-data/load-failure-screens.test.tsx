@@ -42,7 +42,7 @@ jest.mock("@/lib/share-image", () => ({ captureViewAsPng: jest.fn(), shareImageF
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 jest.mock("@/hooks/useScreenInsets", () => ({ useScreenHorizontalInsets: () => ({}) }));
-jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => [mockIsOffline, jest.fn()] }));
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: mockIsOffline, hasChecked: true }) }));
 jest.mock("@/hooks/useAgeGroupsByKey", () => ({
   useAgeGroupsByKey: () => ({ ageGroupsByKey: {}, requestAgeGroups: jest.fn() }),
 }));

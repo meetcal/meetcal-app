@@ -5,7 +5,7 @@ import { RecordsTable } from "./RecordsTable";
 
 jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
 jest.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
-jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => [false, jest.fn()] }));
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: false, hasChecked: true }) }));
 jest.mock("@/hooks/useAppColors", () => ({
   useAppColors: () => new Proxy({}, { get: () => "#000000" }),
 }));
