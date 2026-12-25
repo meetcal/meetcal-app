@@ -1,5 +1,5 @@
 import type { AthleteBests, AthleteMeetResult } from "@/data/types/athletes";
-import { maxSuccessfulAttempt } from "@/lib/athletes";
+import { attemptsOf, maxSuccessfulAttempt } from "@/lib/athletes";
 import {
   getHistoryCutoffDate,
   toMeetCalendarDate,
@@ -16,8 +16,8 @@ export function emptyBests(): AthleteBests {
 }
 
 export function deriveRowBests(row: Partial<ResultRowLifts>): AthleteBests {
-  const snatch = maxSuccessfulAttempt([row.snatch_best, row.snatch1, row.snatch2, row.snatch3]);
-  const cj = maxSuccessfulAttempt([row.cj_best, row.cj1, row.cj2, row.cj3]);
+  const snatch = maxSuccessfulAttempt([row.snatch_best, ...attemptsOf(row, "snatch")]);
+  const cj = maxSuccessfulAttempt([row.cj_best, ...attemptsOf(row, "cj")]);
   let total: number | null;
   if (typeof row.total === "number") {
     total = row.total > 0 ? row.total : null;

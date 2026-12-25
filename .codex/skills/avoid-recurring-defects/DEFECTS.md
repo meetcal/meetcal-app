@@ -106,6 +106,14 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Search:** `rg "retryButton|emptyTitle|centerContainer" src --glob '!*.test.*'`.
 
+## A Snatch Function With A Clean & Jerk Copy
+
+**Looks like:** two functions, or two halves of one, that differ only in `snatch1` and `cj1`. The attempt estimator had four such pairs, and its two lifts used different default jumps without anyone deciding it.
+
+**Do instead:** take the lift as an argument and read the attempts with `attemptsOf(row, lift)` (`src/lib/athletes.ts`). Name each lift's numbers in one table, as `LIFT_POLICY` in `src/lib/attempt-estimator.ts` does.
+
+**Search:** `rg "snatch1.*snatch2" src --glob '!*.test.*'`.
+
 ## A Decision Made From Text
 
 **Looks like:** branching on an error message, a sort key or list key compared as a string with a wildcard default, a flag parsed differently by sibling commands.
