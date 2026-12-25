@@ -7,9 +7,13 @@ import { DAY_MS, isoDateOf } from '../lib/dates';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 import type { AttemptFailed } from '../lib/effects';
+import { paddedDate } from '../lib/meetStatus';
+import { everyListedMeet } from './listedMeets';
 import { fetchJson, requested, SLOW_SITE_TIMEOUT_MS, type RequestError, type RequestOptions } from './lib/http';
-import { entriesEndpoint, entriesEventId, entryFromRow, meetFromTitle, readEntriesTable, unstoredEntriesMessage, type Entry, type EntryRow } from './parse/entries';
+import { entriesEndpoint, entryFromRow, meetFromTitle, readEntriesTable, unstoredEntriesMessage, type Entry, type EntryRow } from './parse/entries';
+import { parseDateRange, type WidgetRow } from './parse/meets';
 import { sourcesFailed } from '../lib/cronAlerts';
+import { entriesEventId, isFinishedNamesake } from '../lib/sport80Meets';
 import { NOT_REACHED, runBudget, type RunBudget } from './lib/budget';
 import { parsing, runScraper, SourceUnreadable, storing } from './lib/sourceError';
 
@@ -57,13 +61,34 @@ const withKnownWsos = Effect.fnUntraced(function* (ctx: ActionCtx, entries: Entr
 });
 
 type StoredTarget = { meet: string; title: string; completedOn?: string };
-type StoredMeet = { name: string; status: string; endDate: string };
+type StoredMeet = { name: string; status: string; endDate: string; bySource: boolean };
+type Listing = Effect.Effect<WidgetRow[], RequestError | SourceUnreadable>;
 
-const storedTarget = Effect.fnUntraced(function* (ctx: ActionCtx, url: string) {
+export const LISTING_BUDGET_MS = 60_000;
+
+const someListedMeets: Listing = everyListedMeet.pipe(
+  Effect.filterOrFail((rows) => rows.length > 0, () => new SourceUnreadable({ message: "Sport80's upcoming listing has no events" })),
+);
+
+const listingWithinItsBudget: Listing = Effect.timeoutOrElse(someListedMeets, {
+  duration: LISTING_BUDGET_MS,
+  orElse: () => Effect.fail(new SourceUnreadable({ message: `Sport80's upcoming listing took more than ${LISTING_BUDGET_MS / 1000} seconds` })),
+});
+
+const isListedForLater = Effect.fnUntraced(function* (meet: StoredMeet, eventId: string, listing: Listing) {
+  const row = (yield* listing).find(({ id }) => id === eventId);
+  if (!row) return false;
+  const dates = parseDateRange(row.subtitle ?? '');
+  return dates === null || dates.startDate > paddedDate(meet.endDate);
+});
+
+const storedTarget = Effect.fnUntraced(function* (ctx: ActionCtx, url: string, listing: Listing) {
   const title = yield* entriesTitle(url);
   const eventId = yield* parsing(() => entriesEventId(url));
   const stored = yield* storing((): Promise<StoredMeet | null> => ctx.runQuery(internal.scrapers.queries.entriesMeet, { sourceId: eventId, title }));
-  if (!stored) return yield* new SourceUnreadable({ message: unstoredEntriesMessage(title, eventId, url) });
+  if (!stored || (isFinishedNamesake(stored) && (yield* isListedForLater(stored, eventId, listing)))) {
+    return yield* new SourceUnreadable({ message: unstoredEntriesMessage(title, eventId, url) });
+  }
   const target: StoredTarget = { meet: stored.name, title, ...(stored.status === 'completed' ? { completedOn: stored.endDate } : {}) };
   return target;
 });
@@ -94,8 +119,8 @@ type Options = { dryRun?: boolean; only?: string[]; allowShrink?: boolean };
 type Target = { label: string; url: string };
 type EntryCounts = Required<Pick<MeetResult, 'inserted' | 'updated' | 'unchanged' | 'sessionSkipped' | 'notOnStartList' | 'rejected' | 'deleted'>>;
 
-const syncTarget = Effect.fnUntraced(function* (ctx: ActionCtx, target: Target, result: MeetResult, budget: RunBudget, { dryRun, allowShrink }: Options) {
-  const stored = yield* budget.beforeHardStop(storedTarget(ctx, target.url));
+const syncTarget = Effect.fnUntraced(function* (ctx: ActionCtx, target: Target, result: MeetResult, budget: RunBudget, listing: Listing, { dryRun, allowShrink }: Options) {
+  const stored = yield* budget.beforeHardStop(storedTarget(ctx, target.url, listing));
   result.meet = stored.meet;
   if (stored.title !== stored.meet) result.title = stored.title;
   if (stored.completedOn !== undefined) {
@@ -125,6 +150,7 @@ const syncEntries = Effect.fnUntraced(function* (ctx: ActionCtx, options: Option
   const targets = listed.filter((t) => !only || only.includes(t.label) || only.includes(t.url));
   const results: MeetResult[] = [];
   const budget = runBudget();
+  const listing = yield* Effect.cached(listingWithinItsBudget);
   for (const target of targets) {
     const result: MeetResult = { label: target.label };
     results.push(result);
@@ -133,7 +159,7 @@ const syncEntries = Effect.fnUntraced(function* (ctx: ActionCtx, options: Option
       result.notReached = true;
       continue;
     }
-    const synced = yield* Effect.result(syncTarget(ctx, target, result, budget, options));
+    const synced = yield* Effect.result(syncTarget(ctx, target, result, budget, listing, options));
     if (Result.isFailure(synced)) {
       result.error = synced.failure.message;
       console.error(`entries (${target.label}): ${result.error}`);

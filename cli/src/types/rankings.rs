@@ -14,12 +14,14 @@ pub(crate) struct Rankings {
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct NatRanking {
+    pub(crate) rank: f64,
     pub(crate) name: String,
     pub(crate) total: f64,
 }
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct NatRankingYear {
+    pub(crate) rank: f64,
     pub(crate) name: String,
     pub(crate) date: String,
     pub(crate) total: f64,

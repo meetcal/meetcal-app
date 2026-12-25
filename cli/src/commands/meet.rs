@@ -125,11 +125,11 @@ pub(crate) fn report(athletes: &[Athletes], bests: Option<&HashMap<String, Named
         column("session", "Session"),
         export_only("platform"),
         column("date", "Date"),
-        column("weigh_in", "Weigh-in"),
+        column("weigh_in", "Weigh-In"),
         column("start", "Start"),
         column(
             "past_year_best_snatch",
-            "Past-year bests\n(Sn / CJ / Total)",
+            "Past-Year Bests\n(Sn / CJ / Total)",
         )
         .shown_if(bests.is_some()),
         export_only("past_year_best_cj"),

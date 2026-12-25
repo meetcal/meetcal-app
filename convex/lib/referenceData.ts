@@ -99,7 +99,19 @@ export type RankedTotal = { name: string; total: number };
 
 export type LinkedTotal = RankedTotal & CountedRow;
 
-export const rankedTotalOf = ({ name, total }: RankedTotal): RankedTotal => ({ name, total });
+export type Ranked<T> = T & { rank: number };
+
+export function rankedByTotal<T extends { total: number }>(rows: readonly T[]): Ranked<T>[] {
+  let rank = 0;
+  let above: number | undefined;
+  return rows.map((row, index) => {
+    if (row.total !== above) rank = index + 1;
+    above = row.total;
+    return { ...row, rank };
+  });
+}
+
+export const nationalRankingOf = (rows: Iterable<LinkedTotal>): Ranked<RankedTotal>[] => rankedByTotal(bestTotalPerAthlete(rows).map(({ name, total }) => ({ name, total })));
 
 const linkedRow = (row: { name: string; total: number; lifterId?: string; soleLifterId?: string }): LinkedTotal => ({ ...apiRowOf(row), total: row.total });
 
@@ -137,7 +149,7 @@ export async function computeNationalRankingsForYear(
   federation: string,
   ageCategory: string,
   year: string,
-): Promise<DatedTotal[]> {
+): Promise<Ranked<DatedTotal>[]> {
   const rows = await readAll(
     ctx.db
       .query('lifting_results')
@@ -151,7 +163,7 @@ export async function computeNationalRankingsForYear(
   for (const row of rows) {
     if (rankable(row)) ranked.push({ ...linkedRow(row), date: row.date });
   }
-  return bestTotalPerAthlete(ranked).map(({ name, total, date }) => ({ name, total, date }));
+  return rankedByTotal(bestTotalPerAthlete(ranked).map(({ name, total, date }) => ({ name, total, date })));
 }
 
 type RankingGender = 'Men' | 'Women';
@@ -340,7 +352,6 @@ export type AdaptiveRecord = { weight_class: string; snatch: number; cj: number;
 export async function computeAdaptiveRecords(
   ctx: QueryCtx,
   gender: AdaptiveGender,
-  excludeFederation: string,
   season: string,
 ): Promise<AdaptiveRecord[]> {
   const rows = await readAll(
@@ -353,7 +364,7 @@ export async function computeAdaptiveRecords(
 
   const byClass = new Map<string, AdaptiveRecord>();
   for (const row of rows) {
-    if (row.federation !== undefined && row.federation === excludeFederation) continue;
+    if (!isShownByDefault(row.federation)) continue;
     const age = row.age ?? '';
     if (!matchesGender(age, gender)) continue;
     const weightClass = classNamedIn(age, 'firstOutsideParentheses');

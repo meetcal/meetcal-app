@@ -1,7 +1,10 @@
 #![recursion_limit = "256"]
 
 use leptos::prelude::*;
-use meetcal_web::{app::ScheduleBuilderRoutes, auth::provide_auth};
+use meetcal_web::{
+    app::ScheduleBuilderRoutes, auth::provide_auth, routes::opened_route_needs_sign_in,
+    utils::api::forget_kept_for_user,
+};
 
 fn main() {
     leptos::mount::mount_to_body(App)
@@ -9,10 +12,7 @@ fn main() {
 
 #[component]
 fn App() -> impl IntoView {
-    let path = web_sys::window()
-        .and_then(|window| window.location().pathname().ok())
-        .unwrap_or_default();
-    provide_auth(&path);
+    provide_auth(opened_route_needs_sign_in(), forget_kept_for_user);
 
     view! { <ScheduleBuilderRoutes /> }
 }

@@ -5,10 +5,11 @@ import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { federationOfRow } from '../lib/federations';
 import { disambiguatedMeetName, MAX_DISAMBIGUATED_NAMES, oldestMeet, type ZoneFormatters } from '../lib/meetData';
-import { sameEditionDates } from '../lib/dates';
+import { sameEditionDates, YEAR_NAMED } from '../lib/dates';
 import { meetOfResultTitle } from '../lib/meetReads';
 import { isAnotherEvent, matchNearest, meetStatusAt, nextMeetStatus, type DatedEvent, type ListedEvent, type MeetStatus } from '../lib/meetStatus';
 import { normalizeName } from '../lib/names';
+import { meetOfSource } from '../lib/sport80Meets';
 import { isMeetTimeZone } from '../lib/validation';
 import { knownVenuePart } from '../lib/venue';
 import { type WriteHint, recordWrite } from './hints';
@@ -161,17 +162,6 @@ async function namesakesOf(ctx: MutationCtx, event: ListedEvent, federation: str
   return { namesakes, taken: plain.length > 0, freeName };
 }
 
-async function meetOfSource(ctx: MutationCtx, sourceId: string, federation: string): Promise<Doc<'meets'> | null> {
-  const rows = await readAll(
-    ctx.db
-      .query('meets')
-      .withIndex('by_source_id', (q) => q.eq('sourceId', sourceId)),
-    MEETS_MAX,
-    'meets',
-  );
-  return oldestMeet(rows.filter((meet) => federationOfRow(meet.federation) === federation));
-}
-
 function newMeetName(name: string, federation: string, { taken, freeName }: NameUse): string {
   if (!taken) return name;
   if (freeName === null) throw new Error(`no free name for the ${federation} meet ${JSON.stringify(name)}: ${MAX_DISAMBIGUATED_NAMES} disambiguated names are taken`);
@@ -290,13 +280,50 @@ export const setMeetStatus = internalMutation({
 
 const isSameTitle = (a: string, b: string) => normalizeName(a) === normalizeName(b);
 
-function isMeetOfUndated(meet: Doc<'meets'>, undated: readonly { name: string; year?: number }[], dated: readonly DatedEvent[]): boolean {
-  return undated.some(({ name, year }) => {
-    const isInYear = (date: string) => year === undefined || date.startsWith(`${year}-`);
+type UndatedEvent = { name: string; year?: number };
+
+const isInYearOf = ({ year }: UndatedEvent, date: string) => year === undefined || date.startsWith(`${year}-`);
+
+function isMeetOfUndated(meet: Doc<'meets'>, undated: readonly UndatedEvent[], dated: readonly DatedEvent[]): boolean {
+  return undated.some((listed) => {
+    const { name } = listed;
+    const isInYear = (date: string) => isInYearOf(listed, date);
     const isOwnMeetOf = (event: DatedEvent) => !isInYear(meet.startDate) || (isInYear(event.startDate) && sameEditionDates(meet.startDate, event.startDate));
     return isSameTitle(titleOf(meet), name) && !dated.some((event) => isSameTitle(event.name, name) && isOwnMeetOf(event));
   });
 }
+
+const withTitleYear = ({ name, year = Number(YEAR_NAMED.exec(name)?.[0]) || undefined }: UndatedEvent): UndatedEvent => ({ name, year });
+
+type UndatedTitle = { event: UndatedEvent; meets: Doc<'meets'>[] };
+
+async function undatedTitles(ctx: MutationCtx, undated: readonly UndatedEvent[], stored: readonly Doc<'meets'>[]): Promise<UndatedTitle[]> {
+  const titles: UndatedTitle[] = [];
+  for (const event of undated.map(withTitleYear)) {
+    const { namesakes } = await namesakesOf(ctx, { name: event.name, startDate: '' }, 'USAMW');
+    titles.push({ event, meets: [...stored, ...namesakes].filter((meet) => isSameTitle(titleOf(meet), event.name)) });
+  }
+  return titles;
+}
+
+function mayBeMeetOf({ event, meets }: UndatedTitle, meet: Doc<'meets'>, dated: readonly DatedEvent[], claimed: ReadonlySet<Doc<'meets'>['_id']>): boolean {
+  if (!isInYearOf(event, meet.startDate)) return false;
+  if (dated.some(({ name, startDate }) => isSameTitle(name, event.name) && sameEditionDates(startDate, meet.startDate))) return false;
+  const isEventsOwn = (own: Doc<'meets'>) => isInYearOf(event, own.startDate) && (YEAR_NAMED.test(event.name) || sameEditionDates(own.startDate, meet.startDate));
+  return !meets.some((own) => !claimed.has(own._id) && isEventsOwn(own));
+}
+
+const sharesDays = (meet: Doc<'meets'>, event: DatedEvent) => meet.startDate <= event.endDate && meet.endDate >= event.startDate;
+
+type LocatedEvent = DatedEvent & { venueCity: string; venueState: string };
+
+const isSamePlace = (stored: string, listed: string) => knownVenuePart(listed) !== '' && normalizeName(stored) === normalizeName(listed);
+const sharesDaysAndCity = (meet: Doc<'meets'>, event: LocatedEvent) => sharesDays(meet, event) && isSamePlace(meet.venueCity, event.venueCity);
+const mayShareDaysAndCity = (meet: Doc<'meets'>, event: LocatedEvent) => sharesDays(meet, event) && (knownVenuePart(event.venueCity) === '' || isSamePlace(meet.venueCity, event.venueCity));
+const isHeldAs = (meet: Doc<'meets'>, event: LocatedEvent) =>
+  meet.startDate === event.startDate && meet.endDate === event.endDate && isSamePlace(meet.venueCity, event.venueCity) && isSamePlace(meet.venueState, event.venueState);
+
+const onlyOne = <T>(items: readonly T[]): T | undefined => (items.length === 1 ? items[0] : undefined);
 
 export const syncUsamwEvents = internalMutation({
   args: {
@@ -317,7 +344,7 @@ export const syncUsamwEvents = internalMutation({
       renamedEvents: [] as { event: string; storedAs: string }[],
     };
     const earliest = events.reduce((min, e) => (e.startDate < min ? e.startDate : min), '9999-12-31');
-    const usamw = (
+    const stored = (
       await readAll(
         ctx.db
           .query('meets')
@@ -325,7 +352,9 @@ export const syncUsamwEvents = internalMutation({
         MEETS_MAX,
         'meets',
       )
-    ).filter((meet) => federationOfRow(meet.federation) === 'USAMW' && !isMeetOfUndated(meet, undated, events));
+    ).filter((meet) => federationOfRow(meet.federation) === 'USAMW');
+    const usamw = stored.filter((meet) => !isMeetOfUndated(meet, undated, events));
+    const misprinted = await undatedTitles(ctx, undated, stored);
     const listings: { event: DatedEvent; namesakes: Doc<'meets'>[] }[] = [];
     for (const event of events) {
       const namesakes = (await namesakesOf(ctx, event, 'USAMW')).namesakes.filter((meet) => !isMeetOfUndated(meet, undated, events));
@@ -334,11 +363,23 @@ export const syncUsamwEvents = internalMutation({
     }
     const byName = matchNearest(listings, now);
     const claimed = new Set(byName.flatMap((meet) => (meet === null ? [] : [meet._id])));
+    const untitled = events.filter((_, i) => itemAt(byName, i) === null);
+    const unclaimed = usamw.filter((meet) => !claimed.has(meet._id));
+    const isMisprintedEvents = (meet: Doc<'meets'>) => misprinted.some((title) => mayBeMeetOf(title, meet, events, claimed));
+    const byDaysAndCity = new Map<DatedEvent, Doc<'meets'>>();
+    for (const event of untitled) {
+      const meet = onlyOne(unclaimed.filter((held) => sharesDaysAndCity(held, event)));
+      const isOnlyEventThere = meet !== undefined && untitled.every((other) => other === event || !mayShareDaysAndCity(meet, other));
+      if (isOnlyEventThere && isHeldAs(meet, event) && !isMisprintedEvents(meet)) byDaysAndCity.set(event, meet);
+    }
+    const unmatched = untitled.filter((event) => !byDaysAndCity.has(event));
+    for (const meet of byDaysAndCity.values()) claimed.add(meet._id);
     for (const [i, event] of events.entries()) {
-      let match = itemAt(byName, i) ?? undefined;
+      let match = itemAt(byName, i) ?? byDaysAndCity.get(event);
       if (!match) {
-        const overlapping = usamw.filter((meet) => !claimed.has(meet._id) && meet.startDate <= event.endDate && meet.endDate >= event.startDate);
-        if (overlapping.length > 1) {
+        const overlapping = usamw.filter((meet) => !claimed.has(meet._id) && sharesDays(meet, event));
+        const mayBeAnotherEvents = overlapping.some((meet) => isMisprintedEvents(meet) || unmatched.some((other) => other !== event && sharesDays(meet, other)));
+        if (overlapping.length > 1 || mayBeAnotherEvents) {
           result.ambiguous.push(`${event.name}: ${overlapping.map((meet) => meet.name).join(' / ')}`);
           result.ambiguousEvents.push({ event: event.name, meets: overlapping.map((meet) => meet.name) });
           continue;

@@ -12,12 +12,14 @@
         {
           "name": "Avery Fixture",
           "total": 184,
-          "date": "2026-03-07"
+          "date": "2026-03-07",
+          "rank": 1
         },
         {
           "name": "Tess Toomany",
           "total": 184,
-          "date": "2026-01-01"
+          "date": "2026-01-01",
+          "rank": 1
         }
       ]
     }

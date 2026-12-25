@@ -48,13 +48,13 @@ export function StartListEmptyState({
           color={colors.secondaryText}
         />
       }
-      title={isFiltering ? "No athletes match your filters" : "No athletes yet"}
+      title={isFiltering ? "No Athletes Match Your Filters" : "No Athletes Yet"}
       message={
         isFiltering
           ? "Try adjusting or clearing your filters to see more athletes."
           : "Athletes will appear here once the start list is published."
       }
-      actionLabel={isFiltering ? "Clear filters" : undefined}
+      actionLabel={isFiltering ? "Clear Filters" : undefined}
       onActionPress={isFiltering ? onClearFilters : undefined}
     />
   );

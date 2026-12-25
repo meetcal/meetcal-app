@@ -1,4 +1,5 @@
 pub mod atlas_hook;
+mod clerk_mount;
 pub mod feature;
 pub mod footer;
 pub mod header;

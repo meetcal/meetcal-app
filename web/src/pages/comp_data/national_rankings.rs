@@ -1,14 +1,17 @@
-use super::{
-    address::{HistoryEntry, query_param, use_page_address},
-    catalog,
-    filters::{SortDirection, sort_numeric},
+use crate::routes::catalog;
+use crate::shared::{
+    address::{draft_of, query_param, use_page_address},
     format::{GENDERS, NO_VALUE, format_us_date},
     loading::{Load, LoadState, load_error},
-    ui::{DataPage, DataStatus, SelectOptions, StaticRowsTable, TableSkeleton},
+    ui::{
+        ChoiceSelect, DataPage, DataStatus, SelectOptions, StaticRowsTable, StatusTone,
+        TableSkeleton,
+    },
 };
-use crate::utils::api::{queries, query_with};
+use crate::utils::api::{Query, queries, query_with};
+use anyhow::Result;
 use leptos::prelude::*;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,9 +24,51 @@ struct NationalRankingQuery {
 
 #[derive(Clone, Debug, Deserialize)]
 struct NationalRanking {
+    rank: u32,
     name: String,
     total: f64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct RankingInAYear {
+    #[serde(flatten)]
+    ranking: NationalRanking,
+    date: String,
+}
+
+#[derive(Clone)]
+struct RankingRow {
+    ranking: NationalRanking,
     date: Option<String>,
+}
+
+impl From<NationalRanking> for RankingRow {
+    fn from(ranking: NationalRanking) -> Self {
+        Self {
+            ranking,
+            date: None,
+        }
+    }
+}
+
+impl From<RankingInAYear> for RankingRow {
+    fn from(RankingInAYear { ranking, date }: RankingInAYear) -> Self {
+        Self {
+            ranking,
+            date: Some(date),
+        }
+    }
+}
+
+async fn ranking_rows<T>(
+    convex_query: Query,
+    query: &NationalRankingQuery,
+) -> Result<Vec<RankingRow>>
+where
+    T: DeserializeOwned + Into<RankingRow>,
+{
+    let rankings = query_with::<Vec<T>, _>(convex_query, query).await?;
+    Ok(rankings.into_iter().map(Into::into).collect())
 }
 
 const AGE_GROUPS: &[&str] = &[
@@ -57,7 +102,7 @@ struct ClassEra {
 
 const CLASS_ERAS: &[ClassEra] = &[
     ClassEra {
-        label: "Current classes",
+        label: "Current Classes",
         senior: (
             &["60", "65", "70", "75", "85", "95", "110", "110+"],
             &["49", "53", "57", "61", "69", "77", "86", "86+"],
@@ -76,7 +121,7 @@ const CLASS_ERAS: &[ClassEra] = &[
         ),
     },
     ClassEra {
-        label: "2025 classes (before Aug 1, 2026)",
+        label: "2025 Classes (Before Aug 1, 2026)",
         senior: (
             &["60", "65", "71", "79", "88", "94", "110", "110+"],
             &["48", "53", "58", "63", "69", "77", "86", "86+"],
@@ -176,7 +221,7 @@ fn DivisionOptions(groups: Vec<DivisionGroup>, selected: String) -> impl IntoVie
         .map(|group| {
             view! {
                 <optgroup label=group.label>
-                    <SelectOptions values=group.divisions selected=Some(selected.clone()) />
+                    <SelectOptions values=group.divisions selected=selected.clone() />
                 </optgroup>
             }
         })
@@ -185,7 +230,7 @@ fn DivisionOptions(groups: Vec<DivisionGroup>, selected: String) -> impl IntoVie
 
 #[component]
 pub fn NationalRankings() -> impl IntoView {
-    let page = use_page_address("/national-rankings");
+    let page = use_page_address(catalog::NATIONAL_RANKINGS);
     let federation_in_address = query_param("federation");
     let division_in_address = query_param("division");
     let year_in_address = query_param("year");
@@ -199,18 +244,12 @@ pub fn NationalRankings() -> impl IntoView {
 
     let rankings = Load::new(
         move || request.get(),
-        |request| async move {
-            let Some(query) = request else {
-                return Ok(Vec::new());
-            };
-            let convex_query = if query.year.is_some() {
-                queries::NATIONAL_RANKINGS_BY_YEAR
+        |query| async move {
+            if query.year.is_some() {
+                ranking_rows::<RankingInAYear>(queries::NATIONAL_RANKINGS_BY_YEAR, &query).await
             } else {
-                queries::NATIONAL_RANKINGS
-            };
-            query_with::<Vec<NationalRanking>, _>(convex_query, &query)
-                .await
-                .map_err(|error| error.to_string())
+                ranking_rows::<NationalRanking>(queries::NATIONAL_RANKINGS, &query).await
+            }
         },
     );
 
@@ -221,31 +260,25 @@ pub fn NationalRankings() -> impl IntoView {
             <NationalRankingsForm
                 shown=request
                 submit=Callback::new(move |query: NationalRankingQuery| {
-                    if request.get_untracked().as_ref() == Some(&query) {
-                        rankings.retry();
-                    } else {
-                        page.show(
-                            &[
-                                ("federation", &query.federation),
-                                ("division", &query.age_category),
-                                ("year", query.year.as_deref().unwrap_or_default()),
-                            ],
-                            HistoryEntry::Push,
-                        );
-                    }
+                    page.ask(
+                        rankings,
+                        &query,
+                        &[
+                            ("federation", &query.federation),
+                            ("division", &query.age_category),
+                            ("year", query.year.as_deref().unwrap_or_default()),
+                        ],
+                    );
                 })
             />
             <p class="data-help">"Division choices match the gender, age group, and weight classes used in the MeetCal app."</p>
 
-            {move || if request.with(Option::is_none) {
-                view! { <DataStatus message="Enter a division to view its national rankings." /> }.into_any()
-            } else {
-                rankings.with(|state| match state {
+            {move || rankings.with(|state| match state {
+                    LoadState::Idle => view! { <DataStatus message="Enter a division to view its national rankings." /> }.into_any(),
                     LoadState::Loading => view! { <TableSkeleton columns=4 /> }.into_any(),
                     LoadState::Failed(error) => load_error("national rankings", error, move || rankings.retry()),
-                    LoadState::Ready(rankings) => view! { <NationalRankingsTable rankings=rankings.clone() /> }.into_any(),
-                })
-            }}
+                    LoadState::Ready(rankings) => view! { <StaticRowsTable headers=RANKING_HEADERS rows=rankings.clone() row=ranking_row empty_message="No rankings matched this federation and division." /> }.into_any(),
+            })}
         </DataPage>
     }
 }
@@ -253,7 +286,7 @@ pub fn NationalRankings() -> impl IntoView {
 const YEAR_DIGITS: usize = 4;
 const YEAR_PROBLEM: &str = "Enter a four-digit year, or leave it blank for all-time rankings.";
 
-fn ranking_year(typed: &str) -> Result<Option<String>, &'static str> {
+fn ranking_year(typed: &str) -> std::result::Result<Option<String>, &'static str> {
     let year = typed.trim();
     if year.is_empty() {
         Ok(None)
@@ -308,6 +341,40 @@ struct FormChoices {
     age_group: String,
     division: String,
     year: String,
+    year_problem: Option<&'static str>,
+}
+
+impl FormChoices {
+    fn choose_gender(&mut self, gender: String) {
+        self.gender = gender;
+        self.choose_first_division();
+    }
+
+    fn choose_age_group(&mut self, age_group: String) {
+        self.age_group = age_group;
+        self.choose_first_division();
+    }
+
+    fn choose_first_division(&mut self) {
+        self.division = division_options(&self.gender, &self.age_group)
+            .into_iter()
+            .next()
+            .unwrap_or_default();
+    }
+
+    fn query(&mut self) -> Option<NationalRankingQuery> {
+        let year = ranking_year(&self.year);
+        self.year_problem = year.as_ref().err().copied();
+        let division = self.division.trim();
+        if division.is_empty() {
+            return None;
+        }
+        Some(NationalRankingQuery {
+            federation: self.federation.clone(),
+            age_category: division.to_owned(),
+            year: year.ok()?,
+        })
+    }
 }
 
 fn form_choices(shown: Option<&NationalRankingQuery>) -> FormChoices {
@@ -318,6 +385,7 @@ fn form_choices(shown: Option<&NationalRankingQuery>) -> FormChoices {
             age_group: DEFAULT_AGE_GROUP.to_owned(),
             division: DEFAULT_DIVISION.to_owned(),
             year: String::new(),
+            year_problem: None,
         };
     };
     let (gender, age_group) =
@@ -328,6 +396,7 @@ fn form_choices(shown: Option<&NationalRankingQuery>) -> FormChoices {
         age_group: age_group.to_owned(),
         division: shown.age_category.clone(),
         year: shown.year.clone().unwrap_or_default(),
+        year_problem: None,
     }
 }
 
@@ -336,85 +405,47 @@ fn NationalRankingsForm(
     shown: Memo<Option<NationalRankingQuery>>,
     submit: Callback<NationalRankingQuery>,
 ) -> impl IntoView {
-    let first = shown.with_untracked(|shown| form_choices(shown.as_ref()));
-    let first_federation = Some(first.federation.clone());
-    let first_gender = Some(first.gender.clone());
-    let first_age_group = Some(first.age_group.clone());
-    let (federation, set_federation) = signal(first.federation);
-    let (gender, set_gender) = signal(first.gender);
-    let (age_group, set_age_group) = signal(first.age_group);
-    let (division, set_division) = signal(first.division);
-    let (year, set_year) = signal(first.year);
-    let (year_problem, set_year_problem) = signal(None::<&'static str>);
-    Effect::new(move |earlier: Option<()>| {
-        let choices = shown.with(|shown| form_choices(shown.as_ref()));
-        if earlier.is_some() {
-            set_federation.set(choices.federation);
-            set_gender.set(choices.gender);
-            set_age_group.set(choices.age_group);
-            set_division.set(choices.division);
-            set_year.set(choices.year);
-            set_year_problem.set(None);
-        }
-    });
+    let form = draft_of(move || shown.with(|shown| form_choices(shown.as_ref())));
+    let field = move |read: fn(&FormChoices) -> String| Memo::new(move |_| form.with(read));
+    let federation = field(|form| form.federation.clone());
+    let gender = field(|form| form.gender.clone());
+    let age_group = field(|form| form.age_group.clone());
+    let division = field(|form| form.division.clone());
+    let year = field(|form| form.year.clone());
+    let year_problem = Memo::new(move |_| form.with(|form| form.year_problem));
 
     view! {
         <form class="data-query-form" on:submit=move |event| {
             event.prevent_default();
-            let age_category = division.get().trim().to_owned();
-            if !age_category.is_empty() {
-                match ranking_year(&year.get()) {
-                    Ok(year) => {
-                        set_year_problem.set(None);
-                        submit.run(NationalRankingQuery { federation: federation.get(), age_category, year });
-                    }
-                    Err(problem) => set_year_problem.set(Some(problem)),
-                }
+            if let Some(query) = form.try_update(FormChoices::query).flatten() {
+                submit.run(query);
             }
         }>
-            <label>"Federation"<select class="data-filter" prop:value=move || federation.get() on:change=move |event| set_federation.set(event_target_value(&event))><SelectOptions values=owned(&FEDERATIONS) selected=first_federation /></select></label>
-            <label>"Gender"<select class="data-filter" prop:value=move || gender.get() on:change=move |event| { let selected = event_target_value(&event); let next = division_options(&selected, &age_group.get()).into_iter().next().unwrap_or_default(); set_gender.set(selected); set_division.set(next); }><SelectOptions values=owned(&GENDERS) selected=first_gender /></select></label>
-            <label>"Age group"<select class="data-filter" prop:value=move || age_group.get() on:change=move |event| { let selected = event_target_value(&event); let next = division_options(&gender.get(), &selected).into_iter().next().unwrap_or_default(); set_age_group.set(selected); set_division.set(next); }><SelectOptions values=owned(AGE_GROUPS) selected=first_age_group /></select></label>
-            <label class="data-query-grow">"Division"<select class="data-filter" required=true prop:value=move || division.get() on:change=move |event| set_division.set(event_target_value(&event))>{move || view! { <DivisionOptions groups=division_groups(&gender.get(), &age_group.get()) selected=division.get() /> }}</select></label>
-            <label>"Year (optional)"<input class="data-filter data-year-input" inputmode="numeric" maxlength="4" placeholder="All time" prop:value=move || year.get() aria-invalid=move || year_problem.get().map(|_| "true") aria-describedby="national-rankings-year-problem" on:input=move |event| { set_year.set(event_target_value(&event)); set_year_problem.set(None); } /></label>
-            <button class="data-search-button" type="submit">"View rankings"</button>
+            <ChoiceSelect label="Federation" selected=federation on_choose=move |federation| form.update(|form| form.federation = federation)>
+                <SelectOptions values=owned(&FEDERATIONS) selected=federation.get_untracked() />
+            </ChoiceSelect>
+            <ChoiceSelect label="Gender" selected=gender on_choose=move |gender| form.update(|form| form.choose_gender(gender))>
+                <SelectOptions values=owned(&GENDERS) selected=gender.get_untracked() />
+            </ChoiceSelect>
+            <ChoiceSelect label="Age Group" selected=age_group on_choose=move |age_group| form.update(|form| form.choose_age_group(age_group))>
+                <SelectOptions values=owned(AGE_GROUPS) selected=age_group.get_untracked() />
+            </ChoiceSelect>
+            <ChoiceSelect label="Division" label_class="data-query-grow" required=true selected=division on_choose=move |division| form.update(|form| form.division = division)>
+                {move || view! { <DivisionOptions groups=division_groups(&gender.get(), &age_group.get()) selected=division.get() /> }}
+            </ChoiceSelect>
+            <label>"Year (Optional)"<input class="data-filter data-year-input" inputmode="numeric" maxlength="4" placeholder="All time" prop:value=move || year.get() aria-invalid=move || year_problem.get().map(|_| "true") aria-describedby="national-rankings-year-problem" on:input=move |event| form.update(|form| { form.year = event_target_value(&event); form.year_problem = None; }) /></label>
+            <button class="data-search-button" type="submit">"View Rankings"</button>
         </form>
-        <p id="national-rankings-year-problem" class="data-status error" role="alert" hidden=move || year_problem.get().is_none()>
-            {move || year_problem.get()}
-        </p>
+        <div id="national-rankings-year-problem">
+            {move || year_problem.get().map(|message| view! { <DataStatus message tone=StatusTone::Error /> })}
+        </div>
     }
-}
-
-fn competition_ranks(totals: &[f64]) -> Vec<usize> {
-    let mut ranks = Vec::with_capacity(totals.len());
-    let mut total_and_rank_before = None::<(f64, usize)>;
-    for (index, total) in totals.iter().enumerate() {
-        let rank = match total_and_rank_before {
-            Some((total_before, rank_before)) if total_before == *total => rank_before,
-            Some(_) | None => index + 1,
-        };
-        ranks.push(rank);
-        total_and_rank_before = Some((*total, rank));
-    }
-    ranks
-}
-
-#[component]
-fn NationalRankingsTable(rankings: Vec<NationalRanking>) -> impl IntoView {
-    let mut ranked = rankings.iter().collect::<Vec<_>>();
-    sort_numeric(&mut ranked, |row| row.total, SortDirection::Descending);
-    let ranks = competition_ranks(&ranked.iter().map(|row| row.total).collect::<Vec<_>>());
-    let rows = ranks
-        .into_iter()
-        .zip(ranked.into_iter().cloned())
-        .collect::<Vec<_>>();
-    view! { <StaticRowsTable headers=RANKING_HEADERS rows row=ranking_row empty_message="No rankings matched this federation and division." /> }
 }
 
 const RANKING_HEADERS: &[&str] = &["Rank", "Athlete", "Total", "Date"];
 
-fn ranking_row((rank, row): &(usize, NationalRanking)) -> AnyView {
-    view! { <tr><td>{*rank}</td><td>{row.name.clone()}</td><td>{row.total}</td><td>{row.date.as_deref().map_or_else(|| NO_VALUE.to_owned(), format_us_date)}</td></tr> }.into_any()
+fn ranking_row(RankingRow { ranking, date }: &RankingRow) -> AnyView {
+    view! { <tr><td>{ranking.rank}</td><td>{ranking.name.clone()}</td><td>{ranking.total}</td><td>{date.as_deref().map_or_else(|| NO_VALUE.to_owned(), format_us_date)}</td></tr> }.into_any()
 }
 
 #[cfg(test)]
@@ -428,12 +459,24 @@ mod tests {
             queries::NATIONAL_RANKINGS,
             wire_fixture!("reference.nationalRankings"),
         );
-        assert!(all_time.iter().flatten().all(|row| row.date.is_none()));
-        let by_year: Vec<Vec<NationalRanking>> = wire::read(
+        let ranks = |rankings: &[NationalRanking]| {
+            rankings
+                .iter()
+                .map(|ranking| (ranking.rank, ranking.total))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ranks(&all_time.concat()), [(1, 184.0); 3]);
+        let by_year: Vec<Vec<RankingInAYear>> = wire::read(
             queries::NATIONAL_RANKINGS_BY_YEAR,
             wire_fixture!("reference.nationalRankingsByYear"),
         );
-        assert!(by_year.iter().flatten().all(|row| row.date.is_some()));
+        let by_year = by_year.concat();
+        assert_eq!(by_year[0].date, "2026-03-07");
+        let in_the_year = by_year
+            .into_iter()
+            .map(|row| row.ranking)
+            .collect::<Vec<_>>();
+        assert_eq!(ranks(&in_the_year), [(1, 184.0); 2]);
     }
 
     #[test]
@@ -556,15 +599,5 @@ mod tests {
             Some("Open Men's 60kg")
         );
         assert!(division_groups("Men", "Masters 37").is_empty());
-    }
-
-    #[test]
-    fn tied_totals_share_a_rank() {
-        assert_eq!(
-            competition_ranks(&[330.0, 325.0, 325.0, 306.0, 305.0, 305.0, 305.0, 302.0]),
-            [1, 2, 2, 4, 5, 5, 5, 8]
-        );
-        assert_eq!(competition_ranks(&[]), Vec::<usize>::new());
-        assert_eq!(competition_ranks(&[200.0]), [1]);
     }
 }

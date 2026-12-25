@@ -1,8 +1,7 @@
 use super::*;
-use crate::utils::text::capitalize_first;
-use anyhow::{Result, anyhow};
-use serde::Serialize;
-use serde_json::{Map, Value};
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::time::Duration;
 
 pub(super) const MEET_SUBMISSION_UPLOAD_URL: &str = "meetSubmissions:generateUploadUrl";
@@ -27,17 +26,33 @@ pub(crate) struct MeetSubmission {
     pub files: Vec<MeetSubmissionFile>,
 }
 
-pub(super) async fn post_meet_submission(function: &str, args: &Value) -> Result<QueryResponse> {
-    let token = crate::auth::session_token()
-        .await
-        .ok_or_else(|| anyhow!(SESSION_MESSAGE))?;
-    post(Endpoint::Mutation, function, args, Some(&token)).await
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct UploadTarget {
+    upload_url: String,
+}
+
+#[derive(Deserialize)]
+pub(super) struct SubmissionAnswer {
+    submitted: bool,
 }
 
 pub(crate) async fn meet_submission_upload_url() -> Result<String> {
-    let response =
-        post_meet_submission(MEET_SUBMISSION_UPLOAD_URL, &Value::Object(Map::new())).await?;
-    read_upload_url(response)
+    let answer = signed_in_call(Endpoint::Mutation, MEET_SUBMISSION_UPLOAD_URL, NoArgs {}).await?;
+    upload_url(answer)
+}
+
+pub(super) fn upload_url(answer: Result<UploadTarget, FunctionError>) -> Result<String> {
+    let UploadTarget { upload_url } = answer.map_err(over_the_daily_limit)?;
+    if upload_url.starts_with("https://") {
+        Ok(upload_url)
+    } else {
+        Err(user_error(
+            MEET_SUBMISSION_UPLOAD_URL,
+            UNREADABLE_MESSAGE,
+            "the upload URL is not https",
+        ))
+    }
 }
 
 pub(crate) async fn upload_meet_submission_file(
@@ -75,51 +90,43 @@ pub(super) const FILE_ALREADY_SUBMITTED_CODE: &str = "already_submitted";
 pub(super) const FILE_NOT_UPLOADED_CODE: &str = "not_uploaded";
 
 pub(crate) async fn submit_meet(submission: &MeetSubmission) -> Result<MeetSubmissionOutcome> {
-    let args = serde_json::to_value(submission)
-        .map_err(|error| user_error(MEET_SUBMISSION_SUBMIT, UNREACHABLE_MESSAGE, error))?;
-    let response = post_meet_submission(MEET_SUBMISSION_SUBMIT, &args).await?;
-    read_submitted(response)
+    let answer = signed_in_call(Endpoint::Mutation, MEET_SUBMISSION_SUBMIT, submission).await?;
+    submission_outcome(answer)
 }
 
 pub(super) const REFUSAL_STATUSES: [u16; 3] = [400, 413, 429];
 
-fn is_refusal(status: u16) -> bool {
-    REFUSAL_STATUSES.contains(&status)
-}
-
-pub(super) fn meet_submission_value(response: QueryResponse) -> Result<Value> {
-    let status = function_error_status(&response);
-    if status == Some(401) {
-        return Err(anyhow!(SESSION_MESSAGE));
+pub(super) fn submission_outcome(
+    answer: Result<SubmissionAnswer, FunctionError>,
+) -> Result<MeetSubmissionOutcome> {
+    match answer {
+        Ok(SubmissionAnswer { submitted: true }) => Ok(MeetSubmissionOutcome::Submitted),
+        Ok(SubmissionAnswer { submitted: false }) => Err(user_error(
+            MEET_SUBMISSION_SUBMIT,
+            UNREADABLE_MESSAGE,
+            "not submitted",
+        )),
+        Err(error) if error.code.as_deref() == Some(FILE_ALREADY_SUBMITTED_CODE) => {
+            Ok(MeetSubmissionOutcome::FilesAlreadySubmitted {
+                server_said: error.sentence(),
+            })
+        }
+        Err(error) if error.code.as_deref() == Some(FILE_NOT_UPLOADED_CODE) => {
+            Ok(MeetSubmissionOutcome::FilesNotUploaded {
+                server_said: error.sentence(),
+            })
+        }
+        Err(error)
+            if error
+                .status
+                .is_some_and(|status| REFUSAL_STATUSES.contains(&status)) =>
+        {
+            Ok(MeetSubmissionOutcome::Refused {
+                server_said: over_the_daily_limit(error).to_string(),
+            })
+        }
+        Err(error) => Err(error.into()),
     }
-    if let (
-        Some(status),
-        QueryResponse::Error {
-            error_data: Some(data),
-            ..
-        },
-    ) = (status, &response)
-        && is_refusal(status)
-        && let Some(error) = data.get("error").and_then(Value::as_str)
-    {
-        let sentence = capitalize_first(error);
-        return Err(anyhow!(if status == 429 {
-            format!("{sentence}. Please try again tomorrow.")
-        } else {
-            sentence
-        }));
-    }
-    answer_json(response)
-}
-
-pub(super) fn read_upload_url(response: QueryResponse) -> Result<String> {
-    let value = meet_submission_value(response)?;
-    value
-        .get("uploadUrl")
-        .and_then(Value::as_str)
-        .filter(|url| url.starts_with("https://"))
-        .map(str::to_owned)
-        .ok_or_else(|| user_error(MEET_SUBMISSION_UPLOAD_URL, UNREADABLE_MESSAGE, value))
 }
 
 pub(super) fn read_storage_id(body: &[u8]) -> Result<String> {
@@ -134,48 +141,4 @@ pub(super) fn read_storage_id(body: &[u8]) -> Result<String> {
                 String::from_utf8_lossy(body),
             )
         })
-}
-
-fn refusal_coded(response: &QueryResponse, code: &str) -> Option<String> {
-    let QueryResponse::Error {
-        error_data: Some(data),
-        ..
-    } = response
-    else {
-        return None;
-    };
-    (data.get("code").and_then(Value::as_str) == Some(code)).then(|| {
-        capitalize_first(
-            data.get("error")
-                .and_then(Value::as_str)
-                .unwrap_or_default(),
-        )
-    })
-}
-
-pub(super) fn read_submitted(response: QueryResponse) -> Result<MeetSubmissionOutcome> {
-    if let Some(server_said) = refusal_coded(&response, FILE_ALREADY_SUBMITTED_CODE) {
-        return Ok(MeetSubmissionOutcome::FilesAlreadySubmitted { server_said });
-    }
-    if let Some(server_said) = refusal_coded(&response, FILE_NOT_UPLOADED_CODE) {
-        return Ok(MeetSubmissionOutcome::FilesNotUploaded { server_said });
-    }
-    let refused = function_error_status(&response).is_some_and(is_refusal);
-    let value = match meet_submission_value(response) {
-        Err(error) if refused => {
-            return Ok(MeetSubmissionOutcome::Refused {
-                server_said: error.to_string(),
-            });
-        }
-        answer => answer?,
-    };
-    if value.get("submitted").and_then(Value::as_bool) == Some(true) {
-        Ok(MeetSubmissionOutcome::Submitted)
-    } else {
-        Err(user_error(
-            MEET_SUBMISSION_SUBMIT,
-            UNREADABLE_MESSAGE,
-            value,
-        ))
-    }
 }

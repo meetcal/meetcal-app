@@ -289,6 +289,19 @@ export const time = new RegExp('^\\d{2}:\\d{2}$');`,
       "import { deferred, flushEffects } from '@/test-support/async';\ndeclare const flushOutbox: () => Promise<void>;\nconst flushing = flushOutbox();\nexport { deferred, flushEffects, flushing };\n",
   },
   {
+    rule: 'meetcal-labels/title-case',
+    file: 'src/components/corpus/title.tsx',
+    violation: 'import { EmptyState } from "@/components/ui/EmptyState";\nexport const Empty = () => <EmptyState title="No meets yet" />;\n',
+    clean:
+      'import { EmptyState } from "@/components/ui/EmptyState";\nexport const Empty = () => <EmptyState title="No Meets Yet" message="Check back soon" />;\nexport const button = { label: "Refresh", accessibilityLabel: "Refresh every meet" };\n',
+  },
+  {
+    rule: 'meetcal-labels/title-case',
+    file: 'src/components/corpus/alert.ts',
+    violation: 'import { Alert } from "react-native";\nexport const ask = () => Alert.alert("Leave Now", "Your changes are kept.", [{ text: "Not now" }]);\n',
+    clean: 'import { Alert } from "react-native";\nexport const ask = () => Alert.alert("Leave This Page?", "your changes are kept", [{ text: "Not Now" }]);\n',
+  },
+  {
     rule: 'meetcal-layers/layer-order',
     file: 'src/utils/corpus/layer.ts',
     violation: "export { thing } from '@/components/ui/Button';\n",

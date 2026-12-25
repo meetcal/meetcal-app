@@ -1,16 +1,16 @@
 use std::collections::HashSet;
 
-use super::{
-    address::{HistoryEntry, query_param, use_page_address},
-    catalog,
+use crate::components::atlas_hook::AtlasHook;
+use crate::routes::catalog;
+use crate::shared::{
+    address::{HistoryEntry, chosen, query_param, use_page_address},
     format::{NO_VALUE, display_gender, display_weight_class},
     loading::{Load, LoadState, load_error, load_meet_data, select_response},
     meets::load_meet_catalog,
     models::{Athlete, normalize},
     ui::{DataMetric, DataPage, DataStatus, FilterSelect, StaticRowsTable, TableSkeleton},
 };
-use crate::components::atlas_hook::AtlasHook;
-use crate::utils::api::{queries, query_with};
+use crate::utils::api::{queries, query_with, sent_or_null};
 use crate::utils::atlas::AtlasSurface;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize, de::IgnoredAny};
@@ -29,11 +29,9 @@ struct WsoMeetStats {
     cj_make_rate: i64,
     combined_make_rate: i64,
     athlete_results: Vec<IgnoredAny>,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     meet_athletes: Option<usize>,
-    #[serde(default)]
     wso_coverage: WsoCoverage,
-    #[serde(default)]
     members: Vec<WsoMember>,
 }
 
@@ -44,59 +42,55 @@ struct WsoMember {
     weight_class: String,
     club: String,
     entry_total: f64,
+    #[serde(deserialize_with = "sent_or_null")]
     snatch_best: Option<f64>,
+    #[serde(deserialize_with = "sent_or_null")]
     cj_best: Option<f64>,
+    #[serde(deserialize_with = "sent_or_null")]
     total: Option<f64>,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 enum WsoCoverage {
     None,
     Partial,
-    #[default]
     Full,
 }
 
 #[component]
 pub fn WsoDashboard() -> impl IntoView {
-    let page = use_page_address("/wso-dashboard");
+    let page = use_page_address(catalog::WSO_DASHBOARD);
     let meet = query_param("meet");
     let wso = query_param("wso");
     let meets = load_meet_catalog();
     let athletes = Load::new(
-        move || meet.get(),
+        move || chosen(meet.get()),
         |meet| load_meet_data::<Athlete>(meet, queries::MEET_ATHLETES),
     );
     let stats = Load::new(
-        move || StatsQuery {
-            wso: wso.get(),
-            meet: meet.get(),
+        move || {
+            Some(StatsQuery {
+                wso: chosen(wso.get())?,
+                meet: chosen(meet.get())?,
+            })
         },
-        |query| async move {
-            if query.wso.is_empty() || query.meet.is_empty() {
-                return Ok(None);
-            }
-            query_with::<WsoMeetStats, _>(queries::WSO_MEET_STATS, &query)
-                .await
-                .map(Some)
-                .map_err(|error| error.to_string())
-        },
+        |query| async move { query_with::<WsoMeetStats, _>(queries::WSO_MEET_STATS, &query).await },
     );
     view! { <DataPage page=catalog::WSO_DASHBOARD>
-        {move || select_response(meets, "Loading meets…", "meets", |meets| {
+        {move || select_response(meets, None, "Loading meets…", "meets", |meets| {
                 let meets = meets.iter().map(|row| row.name.clone()).collect::<Vec<_>>();
                 view! { <div class="data-filters">
                     <FilterSelect
                         label="Meet"
-                        placeholder="Choose a meet"
+                        placeholder="Choose a Meet"
                         values=meets
                         selected=meet
                         wide=true
                         on_select=move |meet: String| page.show(&[("meet", &meet)], HistoryEntry::Push)
                     />
-                    {move || if meet.with(String::is_empty) { ().into_any() } else {
-                        athletes.with(|state| match state {
+                    {move || athletes.with(|state| match state {
+                            LoadState::Idle => ().into_any(),
                             LoadState::Ready(rows) => {
                                 let options = roster_wsos(rows);
                                 if options.is_empty() {
@@ -107,20 +101,15 @@ pub fn WsoDashboard() -> impl IntoView {
                             }
                             LoadState::Failed(error) => load_error("the meet’s WSOs", error, move || athletes.retry()),
                             LoadState::Loading => view! { <DataStatus message="Loading the meet’s WSOs…" /> }.into_any(),
-                        })
-                    }}
+                    })}
                 </div> }.into_any()
         })}
-        {move || if meet.with(String::is_empty) || wso.with(String::is_empty) {
-            view! { <DataStatus message="Choose a meet and WSO to view its dashboard." /> }.into_any()
-        } else {
-            stats.with(|state| match state {
+        {move || stats.with(|state| match state {
+                LoadState::Idle => view! { <DataStatus message="Choose a meet and WSO to view its dashboard." /> }.into_any(),
                 LoadState::Loading => view! { <TableSkeleton columns=ATHLETE_HEADERS.len() /> }.into_any(),
                 LoadState::Failed(error) => load_error("WSO dashboard", error, move || stats.retry()),
-                LoadState::Ready(Some(stats)) => view! { {dashboard(stats)} <AtlasHook surface=AtlasSurface::CoachView meet=meet.get() /> }.into_any(),
-                LoadState::Ready(None) => view! { <DataStatus message="Choose a meet and WSO to view its dashboard." /> }.into_any(),
-            })
-        }}
+                LoadState::Ready(stats) => view! { {dashboard(stats)} <AtlasHook surface=AtlasSurface::CoachView meet=meet.get() /> }.into_any(),
+        })}
     </DataPage> }
 }
 
@@ -172,20 +161,20 @@ fn dashboard_metrics(stats: &WsoMeetStats) -> Vec<(&'static str, String)> {
     };
     vec![
         (
-            "Meet athletes",
+            "Meet Athletes",
             stats
                 .meet_athletes
                 .map_or_else(|| NO_VALUE.to_owned(), |count| count.to_string()),
         ),
         (
-            "WSO athletes",
+            "WSO Athletes",
             wso_count(stats.total_athletes, stats.wso_coverage),
         ),
-        ("Snatch makes", rate(stats.snatch_make_rate)),
-        ("C&J makes", rate(stats.cj_make_rate)),
-        ("Combined makes", rate(stats.combined_make_rate)),
+        ("Snatch Makes", rate(stats.snatch_make_rate)),
+        ("C&J Makes", rate(stats.cj_make_rate)),
+        ("Combined Makes", rate(stats.combined_make_rate)),
         (
-            "Weight lifted",
+            "Weight Lifted",
             if lifted {
                 format!("{}kg", stats.total_weight_lifted)
             } else {
@@ -209,7 +198,7 @@ const ATHLETE_HEADERS: &[&str] = &[
     "Gender",
     "Class",
     "Club",
-    "Entry total",
+    "Entry Total",
     "Snatch",
     "C&J",
     "Total",
@@ -252,12 +241,12 @@ mod tests {
         assert_eq!(
             metrics,
             [
-                ("Meet athletes", "3".to_owned()),
-                ("WSO athletes", "2+".to_owned()),
-                ("Snatch makes", "80%".to_owned()),
-                ("C&J makes", "80%".to_owned()),
-                ("Combined makes", "80%".to_owned()),
-                ("Weight lifted", "384kg".to_owned()),
+                ("Meet Athletes", "3".to_owned()),
+                ("WSO Athletes", "2+".to_owned()),
+                ("Snatch Makes", "80%".to_owned()),
+                ("C&J Makes", "80%".to_owned()),
+                ("Combined Makes", "80%".to_owned()),
+                ("Weight Lifted", "384kg".to_owned()),
             ]
         );
     }
@@ -269,18 +258,21 @@ mod tests {
         ));
         assert_eq!(lift(answer.members[0].total), "\u{2014}");
         let metrics = dashboard_metrics(&answer);
-        assert_eq!(metrics[0], ("Meet athletes", "4".to_owned()));
-        assert_eq!(metrics[1], ("WSO athletes", "1".to_owned()));
+        assert_eq!(metrics[0], ("Meet Athletes", "4".to_owned()));
+        assert_eq!(metrics[1], ("WSO Athletes", "1".to_owned()));
         assert!(metrics[2..].iter().all(|(_, value)| value == NO_VALUE));
     }
 
     #[test]
-    fn an_answer_from_before_the_members_were_sent_still_reads() {
-        let answer = stats(&format!("{NO_RESULTS}}}"));
-        assert!(answer.members.is_empty());
-        assert_eq!(answer.meet_athletes, None);
-        assert_eq!(answer.wso_coverage, WsoCoverage::Full);
-        assert_eq!(dashboard_metrics(&answer)[0].1, NO_VALUE);
+    fn an_answer_without_its_coverage_or_members_is_unreadable() {
+        let answer = |rest: &str| {
+            serde_json::from_str::<WsoMeetStats>(&format!("{NO_RESULTS},{rest}}}")).is_ok()
+        };
+        assert!(answer(
+            r#""meet_athletes":null,"wso_coverage":"full","members":[]"#
+        ));
+        assert!(!answer(r#""meet_athletes":null,"members":[]"#));
+        assert!(!answer(r#""meet_athletes":null,"wso_coverage":"full""#));
     }
 
     #[test]
@@ -302,7 +294,7 @@ mod tests {
 
     fn entrant(name: &str, wso: Option<&str>) -> Athlete {
         Athlete {
-            member_id: None,
+            member_id: String::new(),
             name: name.to_owned(),
             age: 25.0,
             club: "Club".to_owned(),

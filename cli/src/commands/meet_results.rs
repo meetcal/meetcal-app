@@ -353,8 +353,8 @@ fn summary_rows(summary: &MeetSummary) -> Rows {
     Rows::one(
         [
             column("athletes", "Athletes"),
-            column("bomb_outs", "Bomb-outs"),
-            column("bomb_out_rate", "Bomb-out Rate"),
+            column("bomb_outs", "Bomb-Outs"),
+            column("bomb_out_rate", "Bomb-Out Rate"),
             column("average_total", "Average Total"),
             column("make_rate", "Make Rate"),
         ],
@@ -402,7 +402,7 @@ fn edition_rows<'a>(editions: impl Iterator<Item = &'a EditionSummary>) -> Rows 
         column("athletes", "Athletes"),
         column("average_total", "Average Total"),
         column("make_rate", "Make Rate"),
-        column("bomb_outs", "Bomb-outs"),
+        column("bomb_outs", "Bomb-Outs"),
         column("best_sinclair_men", "Best Sinclair Men"),
         column("best_sinclair_men_athlete", "Best Sinclair Men Athlete"),
         column("best_sinclair_women", "Best Sinclair Women"),

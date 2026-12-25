@@ -11,12 +11,12 @@ import { athletesWithSessions, computeMeetResults, computeRoster, computeSchedul
 import { storedTimelinesWithChanges } from '../lib/changedTimelines';
 import { normalizeName } from '../lib/names';
 import { countedRowKey } from '../lib/lifterKeys';
-import { ADAPTIVE_RECORDS_SEASON_START, computeAdaptiveRecords, clubNamesPage, computeIntlRankings, bestTotalPerAthlete, type LinkedTotal, nationalRankingPage, rankedTotalOf, computeStandards, computeWsoList, computeWsoRows } from '../lib/referenceData';
+import { ADAPTIVE_RECORDS_SEASON_START, computeAdaptiveRecords, clubNamesPage, computeIntlRankings, type LinkedTotal, nationalRankingOf, nationalRankingPage, computeStandards, computeWsoList, computeWsoRows } from '../lib/referenceData';
 import { writeQualifyingTotalsViews, writeRecordsViews } from '../lib/referenceViews';
 import { compareBytes } from '../lib/sort';
 import { sourceVersions } from '../schema';
 import { everyFederation } from '../lib/federations';
-import { adaptiveKey, ADAPTIVE_VIEW_ARGS, MEET_PART_SOURCES, meetKey, meetSessionKey, meetSessionPrefix, natKey, REF_VIEWS, VIEW_SOURCES, wsoKey } from '../lib/viewKeys';
+import { adaptiveKey, ADAPTIVE_VIEW_GENDERS, MEET_PART_SOURCES, meetKey, meetSessionKey, meetSessionPrefix, natKey, REF_VIEWS, VIEW_SOURCES, wsoKey } from '../lib/viewKeys';
 import { deleteViewsWithPrefix, jsonChunks, snapshotVersions, textChunks, writeView, type SourceTable, type SourceVersion } from '../lib/views';
 import { clubLabels, clubSpellingGroups } from '../lib/clubs';
 
@@ -48,7 +48,7 @@ const readNat = Effect.fnUntraced(function* (ctx: ActionCtx, args: { federation:
       const key = countedRowKey(row);
       if ((best.get(key)?.total ?? -Infinity) < row.total) best.set(key, row);
     }
-    if (page.isDone) return { rows: bestTotalPerAthlete(best.values()).map(rankedTotalOf), sources };
+    if (page.isDone) return { rows: nationalRankingOf(best.values()), sources };
     cursor = page.cursor;
   }
 });
@@ -202,9 +202,9 @@ export const buildReferenceTables = internalMutation({
     await writeComputed(ctx, REF_VIEWS.standards, VIEW_SOURCES.standards, () => computeStandards(ctx));
     await writeQualifyingTotalsViews(ctx);
     await writeComputed(ctx, REF_VIEWS.intl_rankings, VIEW_SOURCES.intl_rankings, () => computeIntlRankings(ctx));
-    for (const { gender, excludeFederation } of ADAPTIVE_VIEW_ARGS) {
-      await writeComputed(ctx, adaptiveKey(gender, excludeFederation, ADAPTIVE_RECORDS_SEASON_START), VIEW_SOURCES.adaptive, () =>
-        computeAdaptiveRecords(ctx, gender, excludeFederation, ADAPTIVE_RECORDS_SEASON_START),
+    for (const gender of ADAPTIVE_VIEW_GENDERS) {
+      await writeComputed(ctx, adaptiveKey(gender, ADAPTIVE_RECORDS_SEASON_START), VIEW_SOURCES.adaptive, () =>
+        computeAdaptiveRecords(ctx, gender, ADAPTIVE_RECORDS_SEASON_START),
       );
     }
   },

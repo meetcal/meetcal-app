@@ -1,12 +1,12 @@
 use super::board::alert_line;
 use super::browser::{focus_element, local_date, read_local_work, remove_local_work};
 use super::confirm::{Question, confirm_panel};
-use super::models::{DraftSummary, delete_unsaved_message};
+use super::models::delete_unsaved_message;
 use crate::auth::{AuthContext, AuthState};
-use crate::pages::comp_data::loading::{Load, select_response};
+use crate::shared::loading::{Load, select_response};
+use crate::shared::send::{Leaving, Send, SendState};
 use crate::utils::api;
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 
 pub(crate) fn builder_path(meet: &str) -> String {
     let encoded = js_sys::encode_uri_component(meet)
@@ -28,36 +28,23 @@ pub(crate) fn SavedSchedules() -> impl IntoView {
 fn DraftList(user: String) -> impl IntoView {
     let refreshes = RwSignal::new(0_u64);
     let drafts = Load::new(
-        move || (user.clone(), refreshes.get()),
-        |_: (String, u64)| async move {
-            api::builder_drafts::<Vec<DraftSummary>>()
-                .await
-                .map_err(|error| error.to_string())
-        },
+        move || Some((user.clone(), refreshes.get())),
+        |_: (String, u64)| api::builder_drafts(),
     );
-    let deleting = RwSignal::new(None::<String>);
-    let error = RwSignal::new(None::<String>);
+    let delete = Send::new(
+        move |meet: String| async move {
+            api::delete_builder_draft(&meet).await?;
+            remove_local_work(&meet);
+            refreshes.try_update(|count| *count += 1);
+            Ok(())
+        },
+        Leaving::Finish,
+    );
     let unsaved_delete = RwSignal::new(None::<String>);
     let pressed_delete = StoredValue::new(String::new());
-    let delete = move |meet: String| {
+    let delete_now = move |meet: String| {
         unsaved_delete.set(None);
-        if deleting.with_untracked(Option::is_some) {
-            return;
-        }
-        error.set(None);
-        deleting.set(Some(meet.clone()));
-        spawn_local(async move {
-            match api::delete_builder_draft(&meet).await {
-                Ok(()) => {
-                    remove_local_work(&meet);
-                    refreshes.try_update(|count| *count += 1);
-                }
-                Err(message) => {
-                    error.try_set(Some(message.to_string()));
-                }
-            }
-            deleting.try_set(None);
-        });
+        delete.ask(meet);
     };
     view! {
         {move || {
@@ -67,13 +54,13 @@ fn DraftList(user: String) -> impl IntoView {
                     confirm_panel(
                         Question {
                             message_id: "builder-delete-message",
-                            title: "Delete your unsaved edits too?",
+                            title: "Delete Your Unsaved Edits Too?",
                             message: delete_unsaved_message(&meet),
                             confirm: "Delete Schedule and Edits",
                             keep: "Keep Schedule",
                         },
                         Signal::stored(false),
-                        Callback::new(move |()| delete(meet.clone())),
+                        Callback::new(move |()| delete_now(meet.clone())),
                         Callback::new(move |()| {
                             unsaved_delete.set(None);
                             focus_element(&pressed_delete.get_value());
@@ -83,10 +70,11 @@ fn DraftList(user: String) -> impl IntoView {
         }}
         <section class="builder-panel builder-drafts" aria-labelledby="builder-drafts-heading">
             <h2 id="builder-drafts-heading">"Saved Schedules"</h2>
-            {move || alert_line(error.get(), "access-inline-error")}
+            {move || alert_line(delete.failure(), "access-inline-error")}
             {move || {
                 select_response(
                     drafts,
+                    None,
                     "Loading your saved schedules…",
                     "your saved schedules",
                     |rows| {
@@ -119,15 +107,15 @@ fn DraftList(user: String) -> impl IntoView {
                                                     class="builder-button-quiet"
                                                     aria-label=format!("Delete the saved schedule for {label}")
                                                     disabled=move || {
-                                                        deleting
-                                                            .with(|deleting| deleting.as_deref() == Some(busy.as_str()))
+                                                        delete
+                                                            .with(|state| state == SendState::Sending(&busy))
                                                     }
                                                     on:click=move |_| {
                                                         if read_local_work(&meet).is_some_and(|work| work.unsaved) {
                                                             pressed_delete.set_value(pressed.clone());
                                                             unsaved_delete.set(Some(meet.clone()));
                                                         } else {
-                                                            delete(meet.clone());
+                                                            delete_now(meet.clone());
                                                         }
                                                     }
                                                 >

@@ -46,9 +46,9 @@ pub(crate) fn report(meet: &Meet) -> Report {
         column("federation", "Federation"),
         column("venue", "Venue"),
         column("address", "Address"),
-        column("time_zone", "Time zone"),
+        column("time_zone", "Time Zone"),
         column("apple_maps", "Apple Maps"),
-        column("venue_map", "Venue map"),
+        column("venue_map", "Venue Map"),
     ];
     let cells = [
         Cell::text(&meet.name),
@@ -130,7 +130,7 @@ mod tests {
         assert_eq!(address(&meet), "Orlando, FL");
         let table = report(&meet).to_text();
         assert!(table.contains("Oct 3, 2026"));
-        assert!(!table.contains("Venue map"));
+        assert!(!table.contains("Venue Map"));
         let json = report(&meet).to_json();
         assert_eq!(json[0]["meet"], "Test Meet");
         assert_eq!(json[0]["start_date"], "2026-10-03");

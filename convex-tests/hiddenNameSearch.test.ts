@@ -73,8 +73,8 @@ const BOTH_HIDDEN = ['BWL', 'WCH'];
 describe('hidden lifters whose names match a search first (#877)', () => {
   it.each([0, 31, 32, 99, 500])('change nothing a default search finds: %i of them', async (count) => {
     const { suggest, dated, wrapped: ask } = await searching([...numbered('Aa', count, 'WCH'), ZOE]);
-    expect(await suggest()).toEqual({ matched_name: null, suggestions: ['Zoe Quillfeather'], results: [], truncated: false });
-    expect(await dated()).toMatchObject({ suggestions: ['Zoe Quillfeather'], results: [{ name: 'Zoe Quillfeather' }], truncated: false });
+    expect(await suggest()).toEqual({ matched_name: null, suggestions: ['Zoe Quillfeather'], results: [], truncated: false, choice: null });
+    expect(await dated()).toMatchObject({ suggestions: ['Zoe Quillfeather'], results: [{ name: 'Zoe Quillfeather' }], truncated: false, choice: { kind: 'athlete', name: 'Zoe Quillfeather' } });
     expect(await ask()).toMatchObject({ kind: 'athlete', name: 'Zoe Quillfeather' });
   });
 

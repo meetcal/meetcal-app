@@ -15,7 +15,7 @@ name: Search, wrapped, and club results entry points
 - extendedWaitUntil:
     visible: "Meet Results"
     timeout: 30000
-- assertVisible: "Search for an athlete"
+- assertVisible: "Search for an Athlete"
 - tapOn:
     point: "10%,10%"
 - extendedWaitUntil:

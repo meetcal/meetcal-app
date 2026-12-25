@@ -11,19 +11,19 @@ describe("emptyLoadFailure", () => {
 
 describe("loadFailureCopy", () => {
   it("tells offline apart from a failed request", () => {
-    expect(loadFailureCopy("schedule", true)).toEqual({
-      title: "You're offline",
+    expect(loadFailureCopy("Schedule", true)).toEqual({
+      title: "You're Offline",
       message: "The schedule isn't saved on this device yet. Connect to the internet and try again.",
     });
-    expect(loadFailureCopy("schedule", false)).toEqual({
-      title: "Couldn't load the schedule",
+    expect(loadFailureCopy("Schedule", false)).toEqual({
+      title: "Couldn't Load the Schedule",
       message: "Something went wrong while loading. Check your connection and try again.",
     });
   });
 
   it("never reads as \"nothing published\"", () => {
     for (const isOffline of [true, false]) {
-      const { title, message } = loadFailureCopy("start list", isOffline);
+      const { title, message } = loadFailureCopy("Start List", isOffline);
       expect(`${title} ${message}`).not.toMatch(/published|no results|check back soon/i);
     }
   });

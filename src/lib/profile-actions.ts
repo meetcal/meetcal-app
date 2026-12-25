@@ -58,6 +58,6 @@ export function feedbackMailtoUrl(context: FeedbackContext): string {
 }
 
 export const NO_MAIL_APP_ALERT = {
-  title: "Couldn't open Mail",
+  title: "Couldn't Open Mail",
   message: `No email app is set up on this device. Send your feedback to ${FEEDBACK_EMAIL}.`,
 } as const;

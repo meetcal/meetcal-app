@@ -38,7 +38,7 @@ describe('reference:adaptiveRecords gender', () => {
 
   it.each(['male', 'M', 'F', '', ' men'])('rejects %p with a 400 instead of answering women', async (gender) => {
     expect(await statusOf(() => requireAdaptiveGender(gender))).toBe(400);
-    expect(await statusOf(handlerOf(adaptiveRecords)(NO_DB, { gender, excludeFederation: 'BWL' }))).toBe(400);
+    expect(await statusOf(handlerOf(adaptiveRecords)(NO_DB, { gender }))).toBe(400);
   });
 });
 

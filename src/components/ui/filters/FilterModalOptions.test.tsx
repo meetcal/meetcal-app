@@ -27,15 +27,15 @@ function texts(tree: ReactTestRenderer): string[] {
 describe("FilterModalOptions", () => {
   it("heads each run of options that share a group, once", () => {
     const tree = render([
-      { value: "a", label: "Open Men's 85kg", group: "Current classes" },
-      { value: "b", label: "Open Men's 95kg", group: "Current classes" },
-      { value: "c", label: "Open Men's 88kg", group: "2025 classes" },
+      { value: "a", label: "Open Men's 85kg", group: "Current Classes" },
+      { value: "b", label: "Open Men's 95kg", group: "Current Classes" },
+      { value: "c", label: "Open Men's 88kg", group: "2025 Classes" },
     ]);
     expect(texts(tree)).toEqual([
-      "Current classes",
+      "Current Classes",
       "Open Men's 85kg",
       "Open Men's 95kg",
-      "2025 classes",
+      "2025 Classes",
       "Open Men's 88kg",
     ]);
     expect(tree.root.findAll((node) => node.props.accessibilityRole === "header" && node.type === View)).toHaveLength(2);

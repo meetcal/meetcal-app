@@ -119,7 +119,7 @@ describe("openExactAlarmSettings", () => {
 
 describe("offerExactAlarmSettingsIfDenied", () => {
   function offers(): unknown[][] {
-    return (Alert.alert as jest.Mock).mock.calls.filter(([title]) => title === "Get reminders on time");
+    return (Alert.alert as jest.Mock).mock.calls.filter(([title]) => title === "Get Reminders on Time");
   }
 
   beforeEach(() => {

@@ -121,12 +121,16 @@ deploy.
 
 ## Tables
 
-Every long table renders through `RowsTable` (`src/pages/comp_data/ui.rs`): the first
+Every long table renders through `RowsTable` (`src/shared/ui.rs`): the first
 `ROWS_SHOWN_FIRST` (100) rows of the current filter and sort, and a Show More button that adds
 `ROWS_ADDED_BY_SHOW_MORE` (100) more; a new filter or sort starts again from the first rows. Rows
 are keyed by their place in the answer (`<For>`), so a new sort moves the rows already drawn
-instead of rewriting each cell. The reference tables (`reference_table.rs`) build their filter
-selects once per answer, outside the rows' reactive closure. A filter select commits a choice made
+instead of rewriting each cell. A reference table declares its filters as `Filter` values (`filter_row.rs`: the label, the
+address parameter, the first item and the field it reads) and its sorts with `sort_orders!`
+(`filters.rs`: the address value, the label, the direction and the field), and `reference_table.rs`
+draws the selects, reads the choices from the address and orders the rows. It builds the filter
+selects once per answer, outside the rows' reactive closure. A weight class is a `WeightClass`
+(`format.rs`) wherever a row holds one, so it is ordered by weight and written one way. A filter select commits a choice made
 with the keyboard (arrow keys, Home, End, typing) once the keys pause (`SELECT_STEP_SETTLE`), so
 stepping through a closed select is one query or one re-render, not one per step; a pick with the
 mouse or a tap commits at once. Records and Qualifying Totals ask Convex for the rows of the chosen organization (or event), gender
@@ -143,8 +147,8 @@ names for search once per catalog, not per keystroke.
 `src/auth.rs` loads Clerk's web SDK through `src/auth_bridge.js`, from pinned versions on
 jsDelivr. Clerk loads only when it is needed: on a route that needs an
 account (the data routes behind the gate, `/link`, `/submit-meet`), when Clerk's `__client_uat`
-cookie says this browser has a session, or when the visitor taps Sign in; its two files download
-in parallel. Every other visitor sees a plain Sign in button and downloads no Clerk at all. The
+cookie says this browser has a session, or when the visitor taps Sign In; its two files download
+in parallel. Every other visitor sees a plain Sign In button and downloads no Clerk at all. The
 sign-in card's container keeps its height before Clerk draws into it, so the page does not shift. Each file loads with a Subresource Integrity hash, and the CSP
 allows only those versions' directories. The chunks Clerk loads later from those directories
 carry no integrity hash (Clerk's chunk loader doesn't set one), so only the CSP pin covers them.
@@ -163,7 +167,7 @@ answer decides what the gate shows:
 | A pass | The page |
 | 403 after `entitlements:refresh` finds no subscription | The subscription handoff (Continue in the MeetCal app) |
 | 401 | Clerk's sign-in |
-| 503, a network error, or a malformed answer | The error card, with Try again |
+| 503, a network error, or a malformed answer | The error card, with Try Again |
 
 The site makes no entitlement decision of its own. Purchases happen in the mobile app only
 (`/subscription` sends users there); when the tab is shown again over the handoff, the gate asks
@@ -230,13 +234,17 @@ is the page the link opens. It needs a signed-in user but no subscription, so it
   this user approved whose token the CLI has not collected yet (second thoughts in another tab),
   and answers 404 when nothing is left to turn down (expired, or the CLI already has its token):
   the page then shows the code as expired or used, never "denied", since the CLI may be signed in. All three carry `Authorization: Bearer <Clerk session token>`, and a 401 shows "MeetCal
-  couldn't confirm you're signed in; please sign in again", with a Try again button that asks again
+  couldn't confirm you're signed in; please sign in again", with a Try Again button that asks again
   with a fresh token. The calls are in `utils/api` (`describe_device_login`,
   `approve_device_login`, `deny_device_login`, `revoke_all_cli_logins`).
 - States: checking sign-in, sign-in, code entry, looking up, the request (Approve / Deny),
   approved ("Done — you can return to your terminal."), denied, expired or used (a `null`
   describe or a 404 approve: run `meetcal login` again; a 404 deny: it could not be denied), and
-  an error with Try again, which repeats the call that failed.
+  an error with Try Again, which repeats the call that failed.
+- `?connector=<request>` approves an app that asks to read MeetCal reports (`connectors:describe` and
+  `connectors:decide`), and `?connector=manage` ends every connection (`connectors:revoke`). A CLI
+  login and a connector are one `Consent` card with the same states; only the wording, the details
+  and the calls differ.
 - Recovery: below the card, whenever the user is signed in (done and denied included), "Sign out
   all CLI logins" asks "Sign out every computer signed in with meetcal login?", then calls the
   mutation `apiTokens:revokeAllCli` (`POST /api/mutation`, args `{}`, the same bearer token), which
@@ -288,7 +296,7 @@ calls in `src/utils/api/schedule_builder.rs`, backend in `../convex/scheduleBuil
 indexable, in the sitemap, and linked as "Schedule Builder" in the header; signing in adds drafts
 and publishing. It is its own Wasm app ([Two apps](#two-apps-the-site-and-the-schedule-builder)),
 downloaded only when someone opens `/schedule-builder`, with its own size budget. Like every public page, it loads Clerk only when the browser has a Clerk session or
-the visitor taps Sign in, and its shell is the empty Load a Meet form. The page computes nothing about a schedule: it sends options and edits and shows
+the visitor taps Sign In, and its shell is the empty Load a Meet form. The page computes nothing about a schedule: it sends options and edits and shows
 Convex's answer.
 
 - Pasting the meet's Sport80 link (its entries list, public page or registration link; Convex
@@ -331,7 +339,7 @@ Convex's answer.
   line saying so (`NEWER_DRAFT_NOTICE`, `UNPUBLISHED_CHANGES_NOTICE`). A draft that
   would open over options typed but not built waits, with a line saying so, until they are built or
   changed back. Save Draft waits for the draft to be read and that choice made, and a draft that
-  could not be read shows an error with Try again.
+  could not be read shows an error with Try Again.
 - Export opens a list of CSV, Excel and PDF. CSV and Excel save `scheduleBuilder:exportFile`'s
   answer as a file (an Excel workbook arrives as base64). PDF prints the page: the print styles in
   `styles.css` hide the header, footer, options and every control (`.no-print`) and keep each
@@ -404,7 +412,7 @@ Each route needs a document that search engines and link previews can read befor
 - `vercel.json` rewrites each route to its shell (`/records` to `/seo/records.html`).
 - Once the app runs, `RouteMetadata` (`src/components/seo.rs`) keeps the title and meta tags in
   step as the user navigates. Data pages take theirs from `DATA_PAGES` in
-  `src/pages/comp_data/catalog.rs`.
+  `src/routes/catalog.rs`.
 
 ### Adding a page
 
@@ -412,7 +420,7 @@ For a new competition data page, all of these change together:
 
 1. `src/pages/comp_data/<page>.rs` (and `mod.rs`).
 2. `src/app.rs`: the route, inside `SubscriptionGate page=catalog::<PAGE>`.
-3. `src/pages/comp_data/catalog.rs`: a `const` for the page (its label, heading, intro,
+3. `src/routes/catalog.rs`: a `const` for the page (its label, heading, intro,
    description and SEO title, `access: Access::Subscription`) listed in `DATA_PAGES`. The page
    reads its heading and intro from it (`<DataPage page=catalog::<PAGE>>`), and so do the gate and
    the page's prerendered shell; it also adds the page to the header menu, the data home and the

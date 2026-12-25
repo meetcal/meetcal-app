@@ -4,11 +4,10 @@ import { mapInBatches } from '../lib/concurrency';
 import { v } from 'convex/values';
 import { internalQuery, type QueryCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
-import { meetByName, oldestMeet } from '../lib/meetData';
-import { isAnotherEvent } from '../lib/meetStatus';
-import { isoDateOf } from '../lib/dates';
+import { meetByName } from '../lib/meetData';
 import { holderOfNumber } from '../lib/lifterHistory';
 import { memberIdNamesLifter } from '../lib/memberIds';
+import { meetOfEntries, meetOfSource } from '../lib/sport80Meets';
 import { DEFAULT_FEDERATION, federationOfRow } from '../lib/federations';
 import { canonicalMeetDate, isMeetTimeZone } from '../lib/validation';
 import { oneClockCountryZone, usTerritoryTimeZone } from './lib/countries';
@@ -16,23 +15,12 @@ import { usTimeZone } from './lib/states';
 
 const isUsaw = (meet: Doc<'meets'>) => federationOfRow(meet.federation) === DEFAULT_FEDERATION;
 
-async function sport80Meet(ctx: QueryCtx, sourceId: string): Promise<Doc<'meets'> | null> {
-  const rows = await readAll(
-    ctx.db
-      .query('meets')
-      .withIndex('by_source_id', (q) => q.eq('sourceId', sourceId)),
-    MEETS_MAX,
-    'meets',
-  );
-  return oldestMeet(rows.filter(isUsaw));
-}
-
 export const meetsForSync = internalQuery({
   args: { rows: v.array(v.object({ name: v.string(), sourceId: v.union(v.string(), v.null()) })), today: v.string() },
   handler: async (ctx, { rows, today }) => {
     const stored = [];
     for (const row of rows) {
-      const bySource = row.sourceId ? await sport80Meet(ctx, row.sourceId) : null;
+      const bySource = row.sourceId ? await meetOfSource(ctx, row.sourceId) : null;
       const meet = bySource ?? (await meetByName(ctx, row.name));
       stored.push(meet ? { name: meet.name, status: meet.status, bySource: bySource !== null } : null);
     }
@@ -54,14 +42,11 @@ export const meetsForSync = internalQuery({
 
 export const entriesMeet = internalQuery({
   args: { sourceId: v.string(), title: v.string() },
-  handler: async (ctx, { sourceId, title }) => {
-    const byName = async () => {
-      const meet = await meetByName(ctx, title);
-      return meet && !isAnotherEvent(meet, { name: title, sourceId, startDate: isoDateOf(Date.now()) }) ? meet : null;
-    };
-    const bySource = await sport80Meet(ctx, sourceId);
-    const meet = bySource ?? (await byName());
-    return meet ? { name: meet.name, status: meet.status, startDate: meet.startDate, endDate: meet.endDate, bySource: bySource !== null } : null;
+  handler: async (ctx, event) => {
+    const stored = await meetOfEntries(ctx, event);
+    if (!stored) return null;
+    const { name, status, startDate, endDate } = stored.meet;
+    return { name, status, startDate, endDate, bySource: stored.bySource };
   },
 });
 

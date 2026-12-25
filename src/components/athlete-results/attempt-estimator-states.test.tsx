@@ -99,7 +99,7 @@ describe("attempt estimator states", () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
 
     const tree = await render();
-    expect(textOf(tree)).toContain("Couldn't load estimates");
+    expect(textOf(tree)).toContain("Couldn't Load Estimates");
 
     jest.mocked(fetchAthletesWithSession).mockResolvedValueOnce([athlete("Fresh Lifter")]);
     const retry = tree.root.findByProps({ accessibilityLabel: "Retry loading estimates" });
@@ -114,7 +114,7 @@ describe("attempt estimator states", () => {
       expect.any(String),
     );
     expect(textOf(tree)).toContain("Fresh Lifter");
-    expect(textOf(tree)).not.toContain("Couldn't load estimates");
+    expect(textOf(tree)).not.toContain("Couldn't Load Estimates");
     act(() => tree.unmount());
   });
 
@@ -123,7 +123,7 @@ describe("attempt estimator states", () => {
 
     const tree = await render();
 
-    expect(textOf(tree)).toContain("No athletes in this session");
+    expect(textOf(tree)).toContain("No Athletes in This Session");
     expect(tree.root.findAllByProps({ accessibilityLabel: "Retry loading estimates" }).length)
       .toBeGreaterThan(0);
     act(() => tree.unmount());
@@ -136,7 +136,7 @@ describe("attempt estimator states", () => {
     const tree = await render();
 
     expect(textOf(tree)).toContain("Cached Lifter");
-    expect(textOf(tree)).not.toContain("No athletes in this session");
+    expect(textOf(tree)).not.toContain("No Athletes in This Session");
     expect(textOf(tree)).not.toContain("Refreshing");
     expect(fetchRecentAthleteHistoryForNames).toHaveBeenCalledTimes(1);
     expect(jest.mocked(fetchRecentAthleteHistoryForNames)).toHaveBeenCalledWith(["Cached Lifter"], expect.any(String));
@@ -148,7 +148,7 @@ describe("attempt estimator states", () => {
 
     const tree = await render();
 
-    expect(textOf(tree)).toContain("You're offline");
+    expect(textOf(tree)).toContain("You're Offline");
     expect(fetchAthletesWithSession).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });

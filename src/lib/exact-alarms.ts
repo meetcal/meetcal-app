@@ -50,10 +50,10 @@ export function openExactAlarmSettings(): void {
 export async function offerExactAlarmSettingsIfDenied(): Promise<void> {
   if ((await readExactAlarmStatus()) !== 'denied') return;
   Alert.alert(
-    'Get reminders on time',
+    'Get Reminders on Time',
     'Android may deliver session reminders late unless MeetCal is allowed to set alarms and reminders. Turn on MeetCal under Alarms & reminders.',
     [
-      { text: 'Not now', style: 'cancel' },
+      { text: 'Not Now', style: 'cancel' },
       { text: 'Open Settings', onPress: () => openExactAlarmSettings() },
     ],
   );

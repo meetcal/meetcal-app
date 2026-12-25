@@ -5,18 +5,18 @@ export type NoEstimatesCopy = { title: string; message: string };
 export function noEstimatesCopy(loadIssue: EstimatesLoadIssue): NoEstimatesCopy {
   if (loadIssue === "offline") {
     return {
-      title: "You're offline",
+      title: "You're Offline",
       message: "This session isn't downloaded. Connect to the internet and try again.",
     };
   }
   if (loadIssue === "failed") {
     return {
-      title: "Couldn't load estimates",
+      title: "Couldn't Load Estimates",
       message: "Check your connection and try again.",
     };
   }
   return {
-    title: "No athletes in this session",
+    title: "No Athletes in This Session",
     message: "The start list has no athletes for this session and platform yet.",
   };
 }

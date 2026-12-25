@@ -1,10 +1,34 @@
 use super::*;
 use crate::utils::http::{OK, SERVICE_UNAVAILABLE, TOO_MANY_REQUESTS};
+use crate::utils::sources::quoted_list;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::json;
 use std::{cell::RefCell, time::Duration};
+
+fn refused(data: Value) -> QueryResponse {
+    answer(json!({"status": "error", "errorMessage": "Server Error", "errorData": data}))
+}
+
+fn read<T: serde::de::DeserializeOwned>(response: QueryResponse) -> Result<T> {
+    Ok(signed_in_answer("test:signedIn", response)??)
+}
+
+fn read_upload_url(response: QueryResponse) -> Result<String> {
+    upload_url(signed_in_answer(MEET_SUBMISSION_UPLOAD_URL, response)?)
+}
+
+fn read_submitted(response: QueryResponse) -> Result<MeetSubmissionOutcome> {
+    submission_outcome(signed_in_answer(MEET_SUBMISSION_SUBMIT, response)?)
+}
+
+fn read_device_login_outcome(
+    function: &'static str,
+    response: QueryResponse,
+) -> Result<DeviceLoginOutcome> {
+    device_login_outcome(function, signed_in_answer(function, response)?)
+}
 
 fn answer(value: Value) -> QueryResponse {
     serde_json::from_str(&value.to_string()).unwrap()
@@ -28,6 +52,8 @@ fn the_name_lists_read_the_servers_answers() {
 
 #[test]
 fn the_pass_and_the_entitlement_read_the_servers_answers() {
+    wire::read_function::<AccessPass>(ACCESS_PASS, wire_fixture!("accessPass.pass"));
+    wire::read_function::<Entitlement>(REFRESH_ENTITLEMENT, wire_fixture!("entitlements.refresh"));
     for response in wire::responses(ACCESS_PASS, wire_fixture!("accessPass.pass")) {
         assert!(matches!(
             read_pass_answer(response).unwrap(),
@@ -41,6 +67,14 @@ fn the_pass_and_the_entitlement_read_the_servers_answers() {
 
 #[test]
 fn a_meet_submission_reads_the_servers_answers() {
+    wire::read_function::<UploadTarget>(
+        MEET_SUBMISSION_UPLOAD_URL,
+        wire_fixture!("meetSubmissions.generateUploadUrl"),
+    );
+    wire::read_function::<SubmissionAnswer>(
+        MEET_SUBMISSION_SUBMIT,
+        wire_fixture!("meetSubmissions.submit"),
+    );
     for response in wire::responses(
         MEET_SUBMISSION_UPLOAD_URL,
         wire_fixture!("meetSubmissions.generateUploadUrl"),
@@ -66,10 +100,12 @@ fn production_builds_read_the_production_deployment() {
 }
 
 #[test]
-fn the_premium_actions_carry_the_pass_and_wait_longer_than_a_query() {
-    assert!(SUBSCRIPTION_ACTIONS.contains(&actions::WSO_ELITE.function));
-    assert!(!SUBSCRIPTION_FUNCTIONS.contains(&actions::WSO_ELITE.function));
-    assert!(actions::WSO_ELITE.timeout > REQUEST_TIMEOUT);
+fn the_premium_actions_wait_longer_than_a_query() {
+    for action in actions::ALL {
+        assert!(SUBSCRIPTION_ACTIONS.contains(&action.function));
+        assert!(!SUBSCRIPTION_FUNCTIONS.contains(&action.function));
+        assert!(action.timeout > REQUEST_TIMEOUT);
+    }
 }
 
 #[test]
@@ -95,41 +131,20 @@ fn requests_name_the_function_and_its_arguments_as_json() {
 }
 
 #[test]
-fn premium_queries_carry_the_pass_and_the_rest_do_not() {
-    let args = json!({"meet": "Test Meet"});
-    for query in [
-        queries::MEET_RESULTS,
-        queries::RECORDS,
-        queries::STANDARDS,
-        queries::QUALIFYING_TOTALS,
-        queries::INTL_RANKINGS,
-        queries::NATIONAL_RANKINGS,
-        queries::NATIONAL_RANKINGS_BY_YEAR,
-        queries::WSO_LIST,
-        queries::WSO_RECORDS,
-        queries::RECORD_CATEGORIES,
-        queries::QUALIFYING_TOTAL_CATEGORIES,
-        queries::ADAPTIVE_RECORDS,
-        queries::CLUBS,
-        queries::CLUB_MEETS,
-        queries::CLUB_MEET_STATS,
-        queries::ATHLETE,
-    ] {
-        assert!(query.is_premium(), "{}", query.function);
-        assert!(carries_pass(query, &args), "{}", query.function);
+fn the_queries_convex_gates_carry_the_pass_and_the_rest_do_not() {
+    let gated = quoted_list(
+        include_str!("../../../../convex/lib/access.ts"),
+        "PREMIUM_FUNCTIONS",
+    );
+    let args = json!({"startDate": "2026-01-01", "endDate": "2026-12-31"});
+    for query in queries::ALL {
+        let is_gated = gated.contains(&query.function);
+        assert_eq!(query.is_premium(), is_gated, "{}", query.function);
+        assert_eq!(carries_pass(*query, &args), is_gated, "{}", query.function);
     }
-    for query in [
-        queries::UPCOMING_MEETS,
-        queries::COMPLETED_MEETS,
-        queries::MEET_SCHEDULE,
-        queries::MEET_ATHLETES,
-        queries::WRAPPED,
-    ] {
-        assert!(!query.is_premium(), "{}", query.function);
-        assert!(!carries_pass(query, &args), "{}", query.function);
+    for ungated in [ACCESS_PASS, REFRESH_ENTITLEMENT] {
+        assert!(!gated.contains(&ungated), "{ungated}");
     }
-    assert!(!SUBSCRIPTION_FUNCTIONS.contains(&ACCESS_PASS));
-    assert!(!SUBSCRIPTION_FUNCTIONS.contains(&REFRESH_ENTITLEMENT));
 }
 
 #[test]
@@ -284,7 +299,7 @@ fn read_and_record(
 #[test]
 fn a_read_without_a_pass_waits_for_one_and_is_sent_once_with_it() {
     let (response, sent, renewals) = read_and_record(None, Ok("late"), None);
-    assert_eq!(answer_json(response.unwrap()).unwrap(), json!("read"));
+    assert_eq!(read::<Value>(response.unwrap()).unwrap(), json!("read"));
     assert_eq!(sent, ["late"]);
     assert_eq!(renewals, [None]);
 }
@@ -297,7 +312,7 @@ fn a_read_of_someone_without_an_entitlement_is_never_sent_and_fails_as_convex_wo
         assert_eq!(function_error_status(&response), Some(401));
         assert_eq!(
             answer_value(response).unwrap_err().to_string(),
-            "MeetCal could not answer: access pass required"
+            "Access pass required"
         );
         assert!(sent.is_empty());
     }
@@ -317,7 +332,7 @@ fn a_read_whose_pass_could_not_be_fetched_is_never_sent_and_says_so() {
 #[test]
 fn a_read_refused_for_a_stale_pass_is_sent_once_more_with_a_fresh_one() {
     let (response, sent, renewals) = read_and_record(Some("old"), Ok("new"), Some("old"));
-    assert_eq!(answer_json(response.unwrap()).unwrap(), json!("read"));
+    assert_eq!(read::<Value>(response.unwrap()).unwrap(), json!("read"));
     assert_eq!(sent, ["old", "new"]);
     assert_eq!(renewals, [Some("old".to_owned())]);
 
@@ -411,24 +426,64 @@ fn device_login_calls_send_the_user_code_in_camel_case() {
 }
 
 #[test]
-fn a_described_login_is_the_pending_one_or_none() {
-    assert_eq!(
-        read_pending_device_login(answer(json!({"status": "success", "value": {
-            "deviceName": "maddisen-laptop",
-            "createdAt": 1_800_000_000_000.0,
-            "expiresAt": 1_800_000_600_000.0
-        }})))
-        .unwrap(),
-        Some(PendingDeviceLogin {
-            device_name: "maddisen-laptop".to_owned(),
-            created_at: 1_800_000_000_000.0,
-            expires_at: 1_800_000_600_000.0,
-        })
+fn device_logins_read_the_servers_answers() {
+    let described = wire::read_function::<Option<PendingDeviceLogin>>(
+        DEVICE_LOGIN_DESCRIBE,
+        wire_fixture!("deviceLogin.describe"),
     );
     assert_eq!(
-        read_pending_device_login(answer(json!({"status": "success", "value": null}))).unwrap(),
-        None
+        described,
+        [
+            Some(PendingDeviceLogin {
+                device_name: "Fixture Laptop".to_owned(),
+                created_at: 1_790_855_940_000.0,
+                expires_at: 1_790_856_060_000.0,
+            }),
+            None
+        ]
     );
+    for (function, fixture) in [
+        (DEVICE_LOGIN_APPROVE, wire_fixture!("deviceLogin.approve")),
+        (DEVICE_LOGIN_DENY, wire_fixture!("deviceLogin.deny")),
+    ] {
+        wire::read_function::<Decided>(function, fixture);
+        for response in wire::responses(function, fixture) {
+            assert_eq!(
+                read_device_login_outcome(function, response).unwrap(),
+                DeviceLoginOutcome::Done
+            );
+        }
+    }
+    let revoked =
+        wire::read_function::<Revoked>(REVOKE_ALL_CLI, wire_fixture!("apiTokens.revokeAllCli"));
+    assert_eq!(revoked[0].ended, 1);
+}
+
+#[test]
+fn connectors_read_the_servers_answers() {
+    let described = wire::read_function::<Option<Connector>>(
+        CONNECTOR_DESCRIBE,
+        wire_fixture!("connectors.describe"),
+    );
+    assert_eq!(
+        described,
+        [
+            Some(Connector {
+                name: "Fixture App".to_owned(),
+                redirect: "https://example.com/callback".to_owned(),
+                days: 90.0,
+            }),
+            None
+        ]
+    );
+    let decided =
+        wire::read_function::<Option<String>>(CONNECTOR_DECIDE, wire_fixture!("connectors.decide"));
+    assert_eq!(
+        decided.iter().map(Option::is_some).collect::<Vec<_>>(),
+        [true, false]
+    );
+    let revoked = wire::read_function::<u64>(CONNECTORS_REVOKE, wire_fixture!("connectors.revoke"));
+    assert_eq!(revoked, [1]);
 }
 
 #[test]
@@ -439,11 +494,13 @@ fn a_malformed_or_refused_description_is_an_error() {
         json!([]),
         json!("WXYZ-BCDF"),
     ] {
-        let error = read_pending_device_login(answer(json!({"status": "success", "value": value})))
-            .unwrap_err();
+        let error = read::<Option<PendingDeviceLogin>>(answer(
+            json!({"status": "success", "value": value}),
+        ))
+        .unwrap_err();
         assert_eq!(error.to_string(), UNREADABLE_MESSAGE, "{value}");
     }
-    let error = read_pending_device_login(answer(json!({
+    let error = read::<Option<PendingDeviceLogin>>(answer(json!({
         "status": "error",
         "errorMessage": "Server Error",
         "errorData": {"status": 401.0, "error": "unauthorized"}
@@ -511,7 +568,7 @@ fn approving_or_denying_is_done_or_finds_the_code_gone() {
 fn signing_out_cli_logins_answers_how_many_ended() {
     for (ended, count) in [(json!(0), 0), (json!(2.0), 2), (json!(3), 3)] {
         let response = answer(json!({"status": "success", "value": {"ended": ended}}));
-        assert_eq!(read_revoked_count(response).unwrap(), count);
+        assert_eq!(read::<Revoked>(response).unwrap().ended, count);
     }
     for value in [
         json!({}),
@@ -520,7 +577,7 @@ fn signing_out_cli_logins_answers_how_many_ended() {
         json!({"ended": "2"}),
     ] {
         assert_eq!(
-            read_revoked_count(answer(json!({"status": "success", "value": value})))
+            read::<Revoked>(answer(json!({"status": "success", "value": value})))
                 .unwrap_err()
                 .to_string(),
             UNREADABLE_MESSAGE,
@@ -533,9 +590,36 @@ fn signing_out_cli_logins_answers_how_many_ended() {
         "errorData": {"status": 401, "error": "unauthorized"}
     }));
     assert_eq!(
-        read_revoked_count(signed_out).unwrap_err().to_string(),
+        read::<Revoked>(signed_out).unwrap_err().to_string(),
         SESSION_MESSAGE
     );
+}
+
+#[test]
+fn only_a_daily_limit_tells_the_user_to_come_back_tomorrow() {
+    let refusal = |said: &str| FunctionError {
+        status: Some(429),
+        code: None,
+        message: said.to_owned(),
+    };
+    assert_eq!(
+        over_the_daily_limit(refusal("at most 10 schedule publishes a day")).to_string(),
+        "At most 10 schedule publishes a day. Please try again tomorrow."
+    );
+    assert_eq!(
+        read::<Value>(refused(
+            json!({"status": 429, "error": "at most 50 saved schedules; delete one first"})
+        ))
+        .unwrap_err()
+        .to_string(),
+        "At most 50 saved schedules; delete one first"
+    );
+}
+
+#[test]
+fn a_signed_in_call_convex_does_not_recognize_asks_for_a_sign_in() {
+    let error = read::<Value>(refused(json!({"status": 401, "error": "unauthorized"})));
+    assert_eq!(error.unwrap_err().to_string(), SESSION_MESSAGE);
 }
 
 #[test]
@@ -554,7 +638,7 @@ fn whole_numbers_in_value_answers_fit_integer_fields() {
         snatch_make_rate: i64,
     }
     let stats: Stats = read_response(
-        Query::value("reference:clubMeetStats"),
+        queries::CLUB_MEET_STATS,
         answer(json!({"status": "success", "value": {
             "gold_medals": 3.0, "total_weight_lifted": 74.5, "snatch_make_rate": 67.0
         }})),
@@ -569,7 +653,7 @@ fn whole_numbers_in_value_answers_fit_integer_fields() {
 fn text_answers_carry_the_body_as_json_text() {
     let value = json!({"json": "[1,2]"});
     let rows: Vec<u32> = read_response(
-        Query::tagged("test:text"),
+        queries::RECORDS,
         answer(json!({"status": "success", "value": value})),
     )
     .unwrap();
@@ -579,7 +663,7 @@ fn text_answers_carry_the_body_as_json_text() {
 #[test]
 fn a_text_answer_without_its_body_is_an_error() {
     let error = read_response::<Vec<u32>>(
-        Query::tagged("test:text"),
+        queries::RECORDS,
         answer(json!({"status": "success", "value": {"etag": "\"x\""}})),
     )
     .unwrap_err();
@@ -589,7 +673,7 @@ fn a_text_answer_without_its_body_is_an_error() {
 #[test]
 fn function_errors_explain_themselves() {
     let error = read_response::<Value>(
-        Query::value("test:value"),
+        queries::REGISTRATION_WSOS,
         answer(json!({
             "status": "error",
             "errorMessage": "[Request ID: 1] Server Error\nUncaught ConvexError: {\"status\":400}",
@@ -597,13 +681,10 @@ fn function_errors_explain_themselves() {
         })),
     )
     .unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "MeetCal could not answer: year must be a four-digit year"
-    );
+    assert_eq!(error.to_string(), "Year must be a four-digit year");
 
     let error = read_response::<Value>(
-        Query::value("test:value"),
+        queries::REGISTRATION_WSOS,
         answer(json!({"status": "error", "errorMessage": "Server Error"})),
     )
     .unwrap_err();
@@ -667,14 +748,14 @@ fn missing_or_invalid_retry_after_falls_back_to_one_second() {
 #[test]
 fn unreadable_answers_never_name_the_function() {
     let error = read_response::<Vec<u32>>(
-        Query::value("reference:standards"),
+        queries::ATHLETE,
         answer(json!({"status": "success", "value": {"not": "a list"}})),
     )
     .unwrap_err();
     assert_eq!(error.to_string(), UNREADABLE_MESSAGE);
 
     let error = read_response::<Vec<u32>>(
-        Query::tagged("reference:records"),
+        queries::RECORDS,
         answer(json!({"status": "success", "value": {"json": "not json"}})),
     )
     .unwrap_err();
@@ -743,40 +824,22 @@ fn an_unchanged_answer_reads_the_text_kept_under_its_tag() {
 
 #[test]
 fn only_queries_whose_convex_function_takes_a_tag_are_sent_one() {
-    let convex = [
-        include_str!("../../../../convex/reference.ts"),
-        include_str!("../../../../convex/meets.ts"),
-        include_str!("../../../../convex/results.ts"),
-    ]
-    .concat();
-    for query in [
-        queries::UPCOMING_MEETS,
-        queries::COMPLETED_MEETS,
-        queries::MEET_SCHEDULE,
-        queries::MEET_ATHLETES,
-        queries::MEET_RESULTS,
-        queries::SEARCH,
-        queries::RECORDS,
-        queries::STANDARDS,
-        queries::QUALIFYING_TOTALS,
-        queries::INTL_RANKINGS,
-        queries::NATIONAL_RANKINGS,
-        queries::NATIONAL_RANKINGS_BY_YEAR,
-        queries::WSO_LIST,
-        queries::REGISTRATION_WSOS,
-        queries::WSO_RECORDS,
-        queries::ADAPTIVE_RECORDS,
-        queries::CLUBS,
-        queries::CLUB_MEETS,
-        queries::CLUB_MEET_STATS,
-        queries::WRAPPED,
-    ] {
-        let name = query.function.split(':').nth(1).unwrap();
-        let start = convex
-            .find(&format!("export const {name} = "))
+    let sources = [
+        ("reference", include_str!("../../../../convex/reference.ts")),
+        ("meets", include_str!("../../../../convex/meets.ts")),
+        ("results", include_str!("../../../../convex/results.ts")),
+    ];
+    for query in queries::ALL {
+        let (module, name) = query.function.split_once(':').unwrap();
+        let (_, source) = sources
+            .iter()
+            .find(|(file, _)| *file == module)
+            .unwrap_or_else(|| panic!("this test does not read convex/{module}.ts"));
+        let args = source
+            .split_once(&format!("export const {name} = "))
+            .and_then(|(_, declared)| declared.split_once("handler"))
+            .map(|(args, _)| args)
             .unwrap_or_else(|| panic!("{} is not in convex/", query.function));
-        let args = &convex[start..];
-        let args = &args[..args.find("handler").unwrap()];
         assert_eq!(
             query.revalidates,
             args.contains("ifNoneMatch"),
@@ -995,10 +1058,7 @@ fn submission_errors_read_as_sentences_a_user_can_act_on() {
             .to_string(),
         SESSION_MESSAGE
     );
-    assert_eq!(
-        message(submission_error(500.0, "boom")),
-        "MeetCal could not answer: boom"
-    );
+    assert_eq!(message(submission_error(500.0, "boom")), "Boom");
 }
 
 #[test]
@@ -1023,11 +1083,7 @@ fn builder_error(status: f64, error: &str) -> QueryResponse {
 
 #[test]
 fn schedule_builder_errors_show_the_servers_sentence() {
-    let message = |response| {
-        read_builder_answer::<Value>(BUILDER_LOAD, response)
-            .unwrap_err()
-            .to_string()
-    };
+    let message = |response| read::<Value>(response).unwrap_err().to_string();
     assert_eq!(
         message(builder_error(
             422.0,
@@ -1046,26 +1102,6 @@ fn schedule_builder_errors_show_the_servers_sentence() {
     assert_eq!(
         message(answer(json!({ "status": "error", "errorMessage": "boom" }))),
         "MeetCal could not answer: boom"
-    );
-    let loaded: LoadedMeet = read_builder_answer(
-        BUILDER_LOAD,
-        answer(
-            json!({ "status": "success", "value": { "meet": "Turkey Cup", "refreshed": true } }),
-        ),
-    )
-    .unwrap();
-    assert_eq!(loaded.meet, "Turkey Cup");
-    assert!(loaded.refreshed);
-    let reused: LoadedMeet = read_builder_answer(
-        BUILDER_LOAD,
-        answer(json!({ "status": "success", "value": {
-            "meet": "Turkey Cup", "refreshed": false, "checkedAt": 1_794_539_803_443_u64, "nextCheckAt": 1_794_540_403_443_u64
-        } })),
-    )
-    .unwrap();
-    assert_eq!(
-        (reused.refreshed, reused.checked_at, reused.next_check_at),
-        (false, Some(1_794_539_803_443.0), Some(1_794_540_403_443.0))
     );
 }
 
@@ -1151,28 +1187,35 @@ fn schedule_options_and_edits_are_sent_as_convex_validates_them() {
 }
 
 #[test]
-fn meet_searches_read_each_match_and_its_entries_list() {
-    let found: MeetMatches = read_builder_answer(
-        BUILDER_SEARCH,
-        answer(json!({ "status": "success", "value": {
-            "results": [
-                { "eventId": "15084", "name": "Turkey Cup", "startDate": "2026-11-21", "endDate": "2026-11-21", "place": "Saint Joseph, Missouri", "entriesUrl": "https://usaweightlifting.sport80.com/public/events/15084/entries/21962" },
-                { "eventId": "15090", "name": "Turkey Open", "startDate": "", "endDate": "", "place": "", "entriesUrl": null }
-            ],
-            "truncated": true
-        } })),
-    )
-    .unwrap();
-    assert!(found.truncated);
+fn a_sport80_load_says_when_it_may_be_asked_again_only_when_it_was_too_soon() {
+    let loaded =
+        wire::read_function::<LoadedMeet>(BUILDER_LOAD, wire_fixture!("scheduleBuilderLoad.load"));
+    let [reused] = loaded.as_slice() else {
+        panic!("one load is recorded");
+    };
     assert_eq!(
-        found
-            .results
-            .iter()
-            .map(|found| found.entries_url.is_some())
-            .collect::<Vec<_>>(),
-        [true, false]
+        reused.cooldown(),
+        Some((1_790_855_940_000.0, 1_790_856_540_000.0))
     );
-    assert_eq!(found.results[0].event_id, "15084");
+    let refreshed = LoadedMeet {
+        refreshed: true,
+        ..reused.clone()
+    };
+    assert_eq!(refreshed.cooldown(), None);
+}
+
+#[test]
+fn meet_searches_read_each_match_and_its_entries_list() {
+    let found = wire::read_function::<MeetMatches>(
+        BUILDER_SEARCH,
+        wire_fixture!("scheduleBuilderLoad.search"),
+    );
+    let entries = found
+        .iter()
+        .flat_map(|found| &found.results)
+        .map(|found| (found.event_id.as_str(), found.entries_url.is_some()))
+        .collect::<Vec<_>>();
+    assert_eq!(entries, [("15084", true), ("15090", false)]);
 }
 
 #[test]

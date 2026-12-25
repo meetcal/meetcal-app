@@ -1,0 +1,14 @@
+{
+  "function": "deviceLogin:deny",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "userCode": "WXYZ-BCDF"
+      },
+      "body": {
+        "ok": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "function": "scheduleBuilderLoad:search",
+  "encoding": "value",
+  "answers": [
+    {
+      "args": {
+        "query": "Wire Fixture"
+      },
+      "body": {
+        "results": [
+          {
+            "eventId": "15084",
+            "name": "2026 Wire Fixture Builder Open",
+            "startDate": "2026-11-14",
+            "endDate": "2026-11-15",
+            "place": "Austin, Texas",
+            "entriesUrl": "https://usaweightlifting.sport80.com/public/events/15084/entries/19000"
+          },
+          {
+            "eventId": "15090",
+            "name": "2027 Wire Fixture Builder Cup",
+            "startDate": "",
+            "endDate": "",
+            "place": "",
+            "entriesUrl": null
+          }
+        ],
+        "truncated": false
+      }
+    }
+  ]
+}

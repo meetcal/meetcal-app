@@ -1,8 +1,7 @@
 use super::*;
-use crate::utils::text::capitalize_first;
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::time::Duration;
 
 pub(super) const BUILDER_LOAD: &str = "scheduleBuilderLoad:load";
@@ -49,6 +48,7 @@ pub(crate) struct BuilderOptions {
     pub session_minutes: u32,
     pub break_minutes: u32,
     pub max_athletes_per_platform: u32,
+    #[serde(deserialize_with = "sent_or_null")]
     pub max_sessions_per_day: Option<u32>,
     pub platforms: Vec<String>,
     pub grouping: Grouping,
@@ -114,10 +114,16 @@ pub(crate) enum ScheduleBase {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Basis {
-    #[serde(default)]
     pub base: ScheduleBase,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     pub base_version: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Work {
+    pub options: BuilderOptions,
+    pub edits: Vec<BuilderEdit>,
+    pub basis: Basis,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -147,12 +153,15 @@ pub(crate) struct ExportFile {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LoadedMeet {
     pub meet: String,
-    #[serde(default)]
     pub refreshed: bool,
-    #[serde(default)]
-    pub checked_at: Option<f64>,
-    #[serde(default)]
-    pub next_check_at: Option<f64>,
+    pub checked_at: f64,
+    pub next_check_at: f64,
+}
+
+impl LoadedMeet {
+    pub(crate) fn cooldown(&self) -> Option<(f64, f64)> {
+        (!self.refreshed).then_some((self.checked_at, self.next_check_at))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -163,6 +172,7 @@ pub(crate) struct MeetMatch {
     pub start_date: String,
     pub end_date: String,
     pub place: String,
+    #[serde(deserialize_with = "sent_or_null")]
     pub entries_url: Option<String>,
 }
 
@@ -184,7 +194,7 @@ pub(crate) struct PublishOutcome {
     pub status: PublishStatus,
     pub sessions: u32,
     pub athletes: u32,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     pub version: Option<String>,
 }
 
@@ -201,42 +211,32 @@ struct ScheduleArgs<'a> {
     base: ScheduleBase,
 }
 
+impl<'a> ScheduleArgs<'a> {
+    fn new(meet: &'a str, work: &'a Work) -> Self {
+        Self {
+            meet,
+            options: &work.options,
+            edits: &work.edits,
+            base: work.basis.base,
+        }
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DraftArgs<'a> {
-    meet: &'a str,
-    options: &'a BuilderOptions,
-    edits: &'a [BuilderEdit],
-    base: ScheduleBase,
+    #[serde(flatten)]
+    schedule: ScheduleArgs<'a>,
     base_version: Option<&'a str>,
 }
 
-pub(super) fn builder_value(response: QueryResponse) -> Result<Value> {
-    if function_error_status(&response) == Some(401) {
-        return Err(anyhow!(SESSION_MESSAGE));
+impl<'a> DraftArgs<'a> {
+    fn new(meet: &'a str, work: &'a Work) -> Self {
+        Self {
+            schedule: ScheduleArgs::new(meet, work),
+            base_version: work.basis.base_version.as_deref(),
+        }
     }
-    if let QueryResponse::Error {
-        error_data: Some(data),
-        ..
-    } = &response
-        && let Some(error) = data.get("error").and_then(Value::as_str)
-    {
-        return Err(anyhow!(capitalize_first(error)));
-    }
-    answer_json(response)
-}
-
-pub(super) fn read_builder_answer<T: DeserializeOwned>(
-    function: &str,
-    response: QueryResponse,
-) -> Result<T> {
-    let value = builder_value(response)?;
-    serde_json::from_value(whole_numbers_as_integers(value))
-        .map_err(|error| user_error(function, UNREADABLE_MESSAGE, error))
-}
-
-fn args_of(function: &str, args: impl Serialize) -> Result<Value> {
-    serde_json::to_value(args).map_err(|error| user_error(function, UNREACHABLE_MESSAGE, error))
 }
 
 async fn public_call<T: DeserializeOwned>(
@@ -247,9 +247,13 @@ async fn public_call<T: DeserializeOwned>(
 ) -> Result<T> {
     let args = args_of(function, args)?;
     let response = post_within(endpoint, function, &args, None, timeout).await?;
-    read_builder_answer(function, response)
+    Ok(answered(function, response)??)
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a signed-in user has an allowance of their own, and a visitor needs no account"
+)]
 async fn sport80_call<T: DeserializeOwned>(
     function: &str,
     args: Value,
@@ -258,20 +262,7 @@ async fn sport80_call<T: DeserializeOwned>(
     let token = crate::auth::session_token().await;
     let response =
         post_within(Endpoint::Action, function, &args, token.as_deref(), timeout).await?;
-    read_builder_answer(function, response)
-}
-
-async fn signed_in_call<T: DeserializeOwned>(
-    endpoint: Endpoint,
-    function: &str,
-    args: impl Serialize,
-) -> Result<T> {
-    let token = crate::auth::session_token()
-        .await
-        .ok_or_else(|| anyhow!(SESSION_MESSAGE))?;
-    let args = args_of(function, args)?;
-    let response = post(endpoint, function, &args, Some(&token)).await?;
-    read_builder_answer(function, response)
+    Ok(signed_in_answer(function, response)??)
 }
 
 pub(crate) async fn load_builder_meet(url: &str) -> Result<LoadedMeet> {
@@ -287,7 +278,7 @@ pub(crate) async fn search_builder_meets(query: &str) -> Result<MeetMatches> {
     .await
 }
 
-pub(crate) async fn builder_defaults<T: DeserializeOwned>(meet: &str) -> Result<T> {
+pub(crate) async fn builder_defaults(meet: &str) -> Result<Defaults> {
     public_call(
         Endpoint::Query,
         BUILDER_DEFAULTS,
@@ -297,21 +288,11 @@ pub(crate) async fn builder_defaults<T: DeserializeOwned>(meet: &str) -> Result<
     .await
 }
 
-pub(crate) async fn builder_preview<T: DeserializeOwned>(
-    meet: &str,
-    options: &BuilderOptions,
-    edits: &[BuilderEdit],
-    base: ScheduleBase,
-) -> Result<T> {
+pub(crate) async fn builder_preview(meet: &str, work: &Work) -> Result<BuiltSchedule> {
     public_call(
         Endpoint::Query,
         BUILDER_PREVIEW,
-        ScheduleArgs {
-            meet,
-            options,
-            edits,
-            base,
-        },
+        ScheduleArgs::new(meet, work),
         REQUEST_TIMEOUT,
     )
     .await
@@ -319,28 +300,21 @@ pub(crate) async fn builder_preview<T: DeserializeOwned>(
 
 #[derive(Serialize)]
 struct ExportArgs<'a> {
-    meet: &'a str,
-    options: &'a BuilderOptions,
-    edits: &'a [BuilderEdit],
-    base: ScheduleBase,
+    #[serde(flatten)]
+    schedule: ScheduleArgs<'a>,
     format: ExportFormat,
 }
 
 pub(crate) async fn builder_export(
     meet: &str,
-    options: &BuilderOptions,
-    edits: &[BuilderEdit],
-    base: ScheduleBase,
+    work: &Work,
     format: ExportFormat,
 ) -> Result<ExportFile> {
     public_call(
         Endpoint::Query,
         BUILDER_EXPORT,
         ExportArgs {
-            meet,
-            options,
-            edits,
-            base,
+            schedule: ScheduleArgs::new(meet, work),
             format,
         },
         REQUEST_TIMEOUT,
@@ -348,12 +322,12 @@ pub(crate) async fn builder_export(
     .await
 }
 
-pub(crate) async fn builder_drafts<T: DeserializeOwned>() -> Result<T> {
-    signed_in_call(Endpoint::Query, BUILDER_DRAFTS, Map::new()).await
+pub(crate) async fn builder_drafts() -> Result<Vec<DraftSummary>> {
+    Ok(signed_in_call(Endpoint::Query, BUILDER_DRAFTS, NoArgs {}).await??)
 }
 
-pub(crate) async fn builder_draft<T: DeserializeOwned>(meet: &str) -> Result<T> {
-    signed_in_call(Endpoint::Query, BUILDER_DRAFT, MeetArgs { meet }).await
+pub(crate) async fn builder_draft(meet: &str) -> Result<Option<SavedDraft>> {
+    Ok(signed_in_call(Endpoint::Query, BUILDER_DRAFT, MeetArgs { meet }).await??)
 }
 
 #[derive(Deserialize)]
@@ -362,68 +336,41 @@ struct DraftSaved {
     updated_at: f64,
 }
 
-pub(crate) async fn save_builder_draft(
-    meet: &str,
-    options: &BuilderOptions,
-    edits: &[BuilderEdit],
-    basis: &Basis,
-) -> Result<f64> {
-    signed_in_call::<DraftSaved>(
-        Endpoint::Mutation,
-        BUILDER_SAVE_DRAFT,
-        DraftArgs {
-            meet,
-            options,
-            edits,
-            base: basis.base,
-            base_version: basis.base_version.as_deref(),
-        },
-    )
-    .await
-    .map(|saved| saved.updated_at)
+pub(crate) async fn save_builder_draft(meet: &str, work: &Work) -> Result<f64> {
+    let args = DraftArgs::new(meet, work);
+    let saved: DraftSaved = signed_in_call(Endpoint::Mutation, BUILDER_SAVE_DRAFT, args).await??;
+    Ok(saved.updated_at)
 }
 
 pub(crate) async fn delete_builder_draft(meet: &str) -> Result<()> {
-    signed_in_call::<Value>(Endpoint::Mutation, BUILDER_DELETE_DRAFT, MeetArgs { meet })
-        .await
-        .map(drop)
+    signed_in_call::<Value>(Endpoint::Mutation, BUILDER_DELETE_DRAFT, MeetArgs { meet }).await??;
+    Ok(())
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PublishArgs<'a> {
-    meet: &'a str,
-    options: &'a BuilderOptions,
-    edits: &'a [BuilderEdit],
-    base: ScheduleBase,
-    base_version: Option<&'a str>,
+    #[serde(flatten)]
+    draft: DraftArgs<'a>,
     contact_email: Option<&'a str>,
 }
 
 pub(crate) async fn publish_schedule(
     meet: &str,
-    options: &BuilderOptions,
-    edits: &[BuilderEdit],
-    basis: &Basis,
+    work: &Work,
     contact_email: Option<&str>,
 ) -> Result<PublishOutcome> {
-    signed_in_call(
-        Endpoint::Mutation,
-        SCHEDULE_PUBLISH,
-        PublishArgs {
-            meet,
-            options,
-            edits,
-            base: basis.base,
-            base_version: basis.base_version.as_deref(),
-            contact_email,
-        },
-    )
-    .await
+    let args = PublishArgs {
+        draft: DraftArgs::new(meet, work),
+        contact_email,
+    };
+    signed_in_call(Endpoint::Mutation, SCHEDULE_PUBLISH, args)
+        .await?
+        .map_err(over_the_daily_limit)
 }
 
-pub(crate) async fn schedule_publications<T: DeserializeOwned>(meet: &str) -> Result<T> {
-    signed_in_call(Endpoint::Query, SCHEDULE_PUBLICATIONS, MeetArgs { meet }).await
+pub(crate) async fn schedule_publications(meet: &str) -> Result<Publications> {
+    Ok(signed_in_call(Endpoint::Query, SCHEDULE_PUBLICATIONS, MeetArgs { meet }).await??)
 }
 
 const BASE64_ALPHABET: &[u8; 64] =
@@ -477,5 +424,61 @@ impl ExportFile {
             ExportEncoding::Base64 => decode_base64(&self.content)
                 .ok_or_else(|| user_error(BUILDER_EXPORT, UNREADABLE_MESSAGE, "bad base64")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_call_sends_only_the_parts_of_the_work_convex_takes() {
+        let work = Work {
+            options: BuilderOptions {
+                days: Vec::new(),
+                session_minutes: 120,
+                break_minutes: 0,
+                max_athletes_per_platform: 15,
+                max_sessions_per_day: None,
+                platforms: vec!["Red".to_owned()],
+                grouping: Grouping::WeightClass,
+                separate_age_groups: true,
+                order: SessionOrder::WomenThenMen,
+            },
+            edits: vec![BuilderEdit::SwapSessions {
+                session: 1,
+                with_session: 2,
+            }],
+            basis: Basis {
+                base: ScheduleBase::Published,
+                base_version: Some("p2".to_owned()),
+            },
+        };
+        let options = serde_json::to_value(&work.options).unwrap();
+        let edits = json!([{ "kind": "swapSessions", "session": 1, "withSession": 2 }]);
+        assert_eq!(
+            serde_json::to_value(ScheduleArgs::new("Turkey Cup", &work)).unwrap(),
+            json!({ "meet": "Turkey Cup", "options": options, "edits": edits, "base": "published" })
+        );
+        assert_eq!(
+            serde_json::to_value(ExportArgs {
+                schedule: ScheduleArgs::new("Turkey Cup", &work),
+                format: ExportFormat::Csv,
+            })
+            .unwrap(),
+            json!({ "meet": "Turkey Cup", "options": options, "edits": edits, "base": "published", "format": "csv" })
+        );
+        assert_eq!(
+            serde_json::to_value(DraftArgs::new("Turkey Cup", &work)).unwrap(),
+            json!({ "meet": "Turkey Cup", "options": options, "edits": edits, "base": "published", "baseVersion": "p2" })
+        );
+        assert_eq!(
+            serde_json::to_value(PublishArgs {
+                draft: DraftArgs::new("Turkey Cup", &work),
+                contact_email: None,
+            })
+            .unwrap(),
+            json!({ "meet": "Turkey Cup", "options": options, "edits": edits, "base": "published", "baseVersion": "p2", "contactEmail": null })
+        );
     }
 }

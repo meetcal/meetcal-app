@@ -60,7 +60,7 @@ describe("Club meets list empty state", () => {
     });
 
     const shown = texts(tree);
-    expect(shown).toContain('No meets match "nationals"');
+    expect(shown).toContain('No Meets Match "nationals"');
     act(() => tree.unmount());
   });
 });

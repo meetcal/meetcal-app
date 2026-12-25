@@ -1,18 +1,18 @@
-use super::{
-    address::{HistoryEntry, query_param, use_page_address},
-    catalog::{self, MEET_SEARCH, MEET_SEARCH_PROMPT},
+use crate::components::atlas_hook::AtlasHook;
+use crate::routes::catalog::{self, MEET_SEARCH, MEET_SEARCH_PROMPT};
+use crate::routes::{lifter_url, member_url, results_url};
+use crate::shared::{
+    address::{HistoryEntry, chosen, query_param, use_page_address},
     combobox::{Combobox, SuggestionCopy, Suggestions},
     format::{
-        NO_VALUE, display_body_weight, display_gender, display_weight_class, format_us_date,
-        format_us_time, yes_no,
+        NO_VALUE, display_gender, display_weight_class, format_us_date, format_us_time,
+        reference_value, yes_no,
     },
     loading::{Load, LoadState, load_error, load_meet_data, table_response},
     meets::load_meet_catalog,
     models::{Athlete, LiftingResult, Meet, ScheduleRow, attempt},
-    results::{lifter_url, member_url, results_url},
     ui::{DataPage, DataStatus, SearchFieldLoading, StaticRowsTable},
 };
-use crate::components::atlas_hook::AtlasHook;
 use crate::utils::api::queries;
 use crate::utils::atlas::AtlasSurface;
 use leptos::prelude::*;
@@ -106,7 +106,7 @@ impl MeetSection {
 
 #[component]
 pub fn MeetCenter() -> impl IntoView {
-    let page = use_page_address("/meet-center");
+    let page = use_page_address(catalog::MEET_CENTER);
     let meet = query_param("meet");
     let section_in_address = query_param(SECTION_PARAM);
     let section =
@@ -134,15 +134,15 @@ pub fn MeetCenter() -> impl IntoView {
     });
     let meets = load_meet_catalog();
     let schedule = Load::new(
-        move || meet.get(),
+        move || chosen(meet.get()),
         |meet| load_meet_data::<ScheduleRow>(meet, queries::MEET_SCHEDULE),
     );
     let athletes = Load::new(
-        move || meet.get(),
+        move || chosen(meet.get()),
         |meet| load_meet_data::<Athlete>(meet, queries::MEET_ATHLETES),
     );
     let results = Load::new(
-        move || meet.get(),
+        move || chosen(meet.get()),
         |meet| load_meet_data::<LiftingResult>(meet, queries::MEET_RESULTS),
     );
 
@@ -151,7 +151,7 @@ pub fn MeetCenter() -> impl IntoView {
             page=catalog::MEET_CENTER
         >
             {move || meets.with(|state| match state {
-                LoadState::Loading => view! { <SearchFieldLoading field=MEET_SEARCH /> }.into_any(),
+                LoadState::Idle | LoadState::Loading => view! { <SearchFieldLoading field=MEET_SEARCH /> }.into_any(),
                 LoadState::Failed(error) => load_error("meets", error, move || meets.retry()),
                 LoadState::Ready(meets) => view! { <MeetPicker meets=meets.to_vec() meet show_meet meet_search set_meet_search /> }.into_any(),
             })}
@@ -171,9 +171,9 @@ pub fn MeetCenter() -> impl IntoView {
                 </div>
                 <div role="region" aria-label=move || section.get().label()>
                     {move || match section.get() {
-                        MeetSection::Schedule => table_response(schedule, SCHEDULE_HEADERS.len(), "schedule", table_schedule),
-                        MeetSection::StartList => table_response(athletes, START_LIST_HEADERS.len(), "start list", table_athletes),
-                        MeetSection::Results => table_response(results, RESULTS_HEADERS.len(), "meet results", table_results),
+                        MeetSection::Schedule => table_response(schedule, None, SCHEDULE_HEADERS.len(), "schedule", table_schedule),
+                        MeetSection::StartList => table_response(athletes, None, START_LIST_HEADERS.len(), "start list", table_athletes),
+                        MeetSection::Results => table_response(results, None, RESULTS_HEADERS.len(), "meet results", table_results),
                     }}
                 </div>
                 <AtlasHook surface=AtlasSurface::MeetPage meet=meet.get() />
@@ -269,8 +269,8 @@ const SCHEDULE_HEADERS: &[&str] = &[
     "Date",
     "Session",
     "Platform",
-    "Weight class",
-    "Weigh-in",
+    "Weight Class",
+    "Weigh-In",
     "Start",
 ];
 
@@ -278,8 +278,8 @@ const START_LIST_HEADERS: &[&str] = &[
     "Athlete",
     "Gender",
     "Age",
-    "Weight class",
-    "Entry total",
+    "Weight Class",
+    "Entry Total",
     "Club",
     "WSO",
     "Session",
@@ -295,7 +295,7 @@ const RESULTS_HEADERS: &[&str] = &[
     "S1",
     "S2",
     "S3",
-    "Best snatch",
+    "Best Snatch",
     "C&J 1",
     "C&J 2",
     "C&J 3",
@@ -308,10 +308,7 @@ fn schedule_row(row: &ScheduleRow) -> AnyView {
 }
 
 fn athlete_row(row: &Athlete) -> AnyView {
-    let athlete_url = row.member_id.as_deref().map_or_else(
-        || results_url(&row.name),
-        |member| member_url(&row.name, member),
-    );
+    let athlete_url = member_url(&row.name, &row.member_id);
     view! { <tr><td><a class="data-athlete-link" href=athlete_url>{row.name.clone()}</a></td><td>{display_gender(&row.gender)}</td><td>{row.age}</td><td>{display_weight_class(&row.weight_class)}</td><td>{row.entry_total}</td><td>{row.club.clone()}</td><td>{row.wso.clone().unwrap_or_else(|| NO_VALUE.to_owned())}</td><td>{session(row.session_number)}</td><td>{row.session_platform.clone().unwrap_or_else(|| NO_VALUE.to_owned())}</td><td>{yes_no(row.adaptive)}</td></tr> }.into_any()
 }
 
@@ -320,7 +317,7 @@ fn result_row(row: &LiftingResult) -> AnyView {
         || results_url(&row.name),
         |lifter| lifter_url(&row.name, lifter),
     );
-    view! { <tr><td><a class="data-athlete-link" href=athlete_url>{row.name.clone()}</a></td><td><strong>{row.total}</strong></td><td>{row.age.clone()}</td><td>{display_body_weight(row.body_weight)}</td><td>{attempt(row.snatch1)}</td><td>{attempt(row.snatch2)}</td><td>{attempt(row.snatch3)}</td><td>{row.snatch_best}</td><td>{attempt(row.cj1)}</td><td>{attempt(row.cj2)}</td><td>{attempt(row.cj3)}</td><td>{row.cj_best}</td><td>{yes_no(row.adaptive)}</td></tr> }.into_any()
+    view! { <tr><td><a class="data-athlete-link" href=athlete_url>{row.name.clone()}</a></td><td><strong>{row.total}</strong></td><td>{row.age.clone()}</td><td>{reference_value(row.body_weight)}</td><td>{attempt(row.snatch1)}</td><td>{attempt(row.snatch2)}</td><td>{attempt(row.snatch3)}</td><td>{row.snatch_best}</td><td>{attempt(row.cj1)}</td><td>{attempt(row.cj2)}</td><td>{attempt(row.cj3)}</td><td>{row.cj_best}</td><td>{yes_no(row.adaptive)}</td></tr> }.into_any()
 }
 
 fn table_schedule(rows: &[ScheduleRow]) -> AnyView {
