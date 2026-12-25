@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import { internalAction, type ActionCtx } from './_generated/server';
-import { attempting, computing, runHandler, type AttemptFailed } from './lib/attempt';
+import { attempting, computing, runHandler, type AttemptFailed } from './lib/effects';
 import type { ReportAnswer } from './lib/mcp';
 
 const MAX_OUTPUT_BYTES = 2_000_000;

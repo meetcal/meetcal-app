@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { chmod, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { runHandler } from '../convex/lib/attempt';
+import { runHandler } from '../convex/lib/effects';
 import * as mcpWorker from '../convex/mcpWorker';
 import { WORKER_DOWNLOAD_TIMEOUT_MS, type WorkerSource } from '../convex/mcpWorker';
 
@@ -94,6 +94,16 @@ test('a new worker file replaces the kept copy', async () => {
   const pinned = source('after', next, sha256(next));
   await install(pinned.worker);
   expect(pinned.read).not.toHaveBeenCalled();
+});
+
+test('a call still checking the kept copy is not handed it once a newer worker has replaced it', async () => {
+  const kept = source('kept-while-replaced', executable(undefined, 7));
+  await install(kept.worker);
+  const newer = source('replaces-kept', executable(undefined, 8));
+  let removedWhenAnswered = true;
+  await Promise.all([install(kept.worker).then(async (path) => { removedWhenAnswered = await stat(path).then(() => false, () => true); }), install(newer.worker)]);
+  expect(removedWhenAnswered).toBe(false);
+  expect(kept.read).toHaveBeenCalledTimes(2);
 });
 
 test('a new checksum for the same worker file downloads it again and refuses bytes that no longer match', async () => {

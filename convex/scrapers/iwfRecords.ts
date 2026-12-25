@@ -4,7 +4,7 @@ import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import { typedKeys } from '../lib/json';
 import { v } from 'convex/values';
-import type { AttemptFailed } from '../lib/attempt';
+import type { AttemptFailed } from '../lib/effects';
 import { errorMessage } from '../lib/errors';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';

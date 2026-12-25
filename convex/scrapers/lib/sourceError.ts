@@ -1,7 +1,7 @@
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
-import { AttemptFailed, attempting, thrownError } from '../../lib/attempt';
+import { AttemptFailed, attempting, thrownError } from '../../lib/effects';
 import { errorMessage } from '../../lib/errors';
 import { originalError } from './http';
 

@@ -1,7 +1,7 @@
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 import { connectorIssuer, ACCESS_SECONDS } from './connectors';
-import { attempting, computing, runHandler } from './lib/attempt';
+import { attempting, computing, runHandler } from './lib/effects';
 import { base64Url } from './lib/jwt';
 import { randomHex, sha256Hex } from './lib/tokens';
 import { isRecord } from './lib/json';

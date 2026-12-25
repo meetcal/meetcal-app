@@ -1,6 +1,6 @@
 import * as Effect from 'effect/Effect';
 
-import type { AttemptFailed } from '../../lib/attempt';
+import type { AttemptFailed } from '../../lib/effects';
 
 export type SyncOptions = { dryRun?: boolean; allowShrink?: boolean };
 

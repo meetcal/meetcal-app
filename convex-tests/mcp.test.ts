@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { fakeMutationCtx, handlerOf } from './fakeDb';
 import { worker } from '../convex/mcpAccess';
-import { attempting, runHandler } from '../convex/lib/attempt';
+import { attempting, runHandler } from '../convex/lib/effects';
 import * as protocol from '../convex/lib/mcp';
 import { isRecord } from '../convex/lib/json';
 import { readFromProject } from '@/test-support/project-files';

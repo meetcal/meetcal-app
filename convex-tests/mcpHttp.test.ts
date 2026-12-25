@@ -75,6 +75,11 @@ describe('the MCP endpoint', () => {
     expect(answer).toEqual({ status: 503, body: { jsonrpc: '2.0', id: null, error: { code: -32603, message: 'MeetCal is temporarily unavailable' } } });
   });
 
+  test('says MeetCal is unavailable when the worker answers a catalog request with nothing', async () => {
+    const ctx = context({ 'mcpWorker:run': null });
+    expect(await read(await send(mcp, ctx, mcpRequest(JSON.stringify({ ...CALL, method: 'tools/list' }))))).toMatchObject({ status: 503, body: { id: null, error: { message: 'MeetCal is temporarily unavailable' } } });
+  });
+
   test('says the tool catalog is unavailable when the worker refuses it', async () => {
     const ctx = context({ 'mcpWorker:run': { ok: false, text: 'no' } });
     expect(await read(await send(mcp, ctx, mcpRequest(JSON.stringify({ ...CALL, method: 'tools/list' }))))).toMatchObject({ status: 503, body: { id: 7, error: { message: 'Tool catalog unavailable' } } });

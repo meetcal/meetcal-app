@@ -1,6 +1,6 @@
 import * as Effect from 'effect/Effect';
 
-import { computing, type AttemptFailed } from './attempt';
+import { computing, type AttemptFailed } from './effects';
 import { isRecord } from './json';
 
 const LEGACY = ['2025-11-25', '2025-06-18', '2025-03-26'];
