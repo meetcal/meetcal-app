@@ -5,7 +5,6 @@ import { addBests, pruneBests, rankBests, type Candidate, type RankedFields } fr
 import { countedKey, countedLifterOf, countedRowKey, entriesOfLifter, soleLifter, soleLiftersAmong } from '../convex/lib/lifterKeys';
 import { soleLifterIds } from '../convex/lib/lifters';
 import { bestTotalPerAthlete } from '../convex/lib/referenceData';
-import { rankInOnePass } from './support/rankInOnePass';
 
 function ranked(name: string, total: number, lifter?: string, sole?: string, date = '2026-03-01'): RankedFields {
   return {
