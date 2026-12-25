@@ -3,12 +3,19 @@ import type { LiftResult, AthleteMeetResult } from '@/data/types/athletes';
 import { devLog } from '@/lib/logger';
 import { normalizeLiftResults } from '@/lib/athletes';
 import { getStore, meetDataWrites, updateMeetEntry } from './offline-store-index';
-import { athletesStorageKey, liftingResultsStorageKey } from './offline-storage-keys';
+import { athletesStorageKey, liftingResultsStorageKey, scheduleStorageKey } from './offline-storage-keys';
 import { saveSessionAthleteCaches } from './session-roster-cache';
 import { writeStoredLiftingResults } from './lifting-results-blob';
 import { encodePersistedTag } from './persisted-tag';
 
 export const UNCHANGED_SYNC_STAMP_INTERVAL_MS = 15 * 60 * 1000;
+
+function listStoredSchedule(meetId: string, now: number): Promise<boolean> {
+  return meetDataWrites(meetId, async () => {
+    if ((await AsyncStorage.getItem(scheduleStorageKey(meetId))) === null) return false;
+    return updateMeetEntry(meetId, (current) => (current ? null : { lastSyncTime: now }));
+  });
+}
 
 export async function markMeetScheduleVerified(
   meetId: string,
@@ -16,7 +23,7 @@ export async function markMeetScheduleVerified(
   minIntervalMs: number = UNCHANGED_SYNC_STAMP_INTERVAL_MS,
 ): Promise<boolean> {
   const entry = (await getStore()).meets[meetId];
-  if (!entry) return false;
+  if (!entry) return listStoredSchedule(meetId, now);
   const age = now - (entry.lastSyncTime);
   if (age >= 0 && age < minIntervalMs) return false;
   return updateMeetEntry(meetId, (current) =>

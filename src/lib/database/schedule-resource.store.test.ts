@@ -5,6 +5,7 @@ import { UNCHANGED_SYNC_STAMP_INTERVAL_MS } from "@/lib/database/meet-data-saves
 import { getLastSyncTime } from "@/lib/database/offline-store-index";
 import { requireStored, scheduleResource } from "@/lib/database/schedule-resource";
 import { scheduleShapeProblem } from "@/lib/schedule-shape";
+import { failNextWriteOf } from "@/test-support/stored";
 import { rawStoredSchedule, storeSchedule } from "@/test-support/stored-schedule";
 import type { Schedule } from "@/types/schedule";
 import { refreshCalendarEvents } from "@/utils/calendar";
@@ -53,6 +54,18 @@ describe("storing a schedule", () => {
     await storeSchedule("Test Meet", saturday("10:00 AM"));
     now.mockRestore();
     await expect(getLastSyncTime("Test Meet")).resolves.toBe(1_000 + UNCHANGED_SYNC_STAMP_INTERVAL_MS);
+  });
+
+  it("lists the meet again when an unchanged check finds its index entry was never written", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    failNextWriteOf("meetcal_offline_store");
+    await storeSchedule("Test Meet", saturday("10:00 AM"));
+    await expect(getLastSyncTime("Test Meet")).resolves.toBeNull();
+
+    await storeSchedule("Test Meet", saturday("10:00 AM"));
+
+    await expect(getLastSyncTime("Test Meet")).resolves.toEqual(expect.any(Number));
+    warn.mockRestore();
   });
 });
 
