@@ -7,7 +7,7 @@
         "request": "fixture-request",
         "approve": false
       },
-      "body": "https://example.com/callback?iss=https%3A%2F%2Fexample.convex.site&state=fixture-state&error=access_denied"
+      "body": "https://example.com/callback?iss=https%3A%2F%2Ffixture.convex.site&state=fixture-state&error=access_denied"
     },
     {
       "args": {

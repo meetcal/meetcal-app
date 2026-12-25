@@ -352,6 +352,7 @@ fn csv_field(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::title_case::is_title_case;
     use serde_json::json;
 
     const MEET: [Column; 1] = [column("meet", "Meet")];
@@ -362,6 +363,49 @@ mod tests {
 
     fn athletes() -> Rows {
         Rows::one([column("athletes", "Athletes")], [Cell::count(3)])
+    }
+
+    fn headings(source: &str) -> Vec<String> {
+        source
+            .split("column(")
+            .skip(1)
+            .filter_map(|call| {
+                let (_, rest) = call.trim_start().strip_prefix('"')?.split_once('"')?;
+                let heading = rest.strip_prefix(',')?.trim_start().strip_prefix('"')?;
+                Some(heading.split_once('"')?.0.replace("\\n", " "))
+            })
+            .collect()
+    }
+
+    fn sources(folder: &std::path::Path, found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, found);
+            } else {
+                found.push(std::fs::read_to_string(path).unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn every_table_heading_is_in_title_case() {
+        let mut files = Vec::new();
+        sources(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
+        let headings = files
+            .iter()
+            .flat_map(|file| headings(file))
+            .collect::<Vec<_>>();
+        assert!(headings.len() > 100, "read only {}", headings.len());
+        let sentence_case = headings
+            .iter()
+            .filter(|heading| !is_title_case(heading))
+            .collect::<Vec<_>>();
+        assert!(sentence_case.is_empty(), "{sentence_case:?}");
+        assert!(!is_title_case("Weight classes"));
     }
 
     #[test]

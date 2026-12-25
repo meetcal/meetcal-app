@@ -21,16 +21,15 @@ import * as results from '../convex/results';
 import * as scheduleBuilder from '../convex/scheduleBuilder';
 import * as scheduleBuilderLoad from '../convex/scheduleBuilderLoad';
 import * as schedulePublications from '../convex/schedulePublications';
-import { fetchWidgetPage } from '../convex/scrapers/meets';
+import { fetchJson } from '../convex/scrapers/lib/http';
 import * as system from '../convex/system';
 import * as users from '../convex/users';
 import { fakeMutationCtx, handlerOf } from './support/fakeDb';
-import { SITE } from './support/identity';
 import { SPORT80_LISTING, websiteSeed } from './support/websiteWorld';
 import { asksForHiddenFederations, readWireFixture, WIRE_FIXTURE_DIR, wireFixtureFile, type WireEncoding } from './wireFixture';
 
-jest.mock('../convex/scrapers/meets', () => ({ ...jest.requireActual('../convex/scrapers/meets'), fetchWidgetPage: jest.fn() }));
-const fetchWidgetPageMock = fetchWidgetPage as jest.MockedFunction<typeof fetchWidgetPage>;
+jest.mock('../convex/scrapers/lib/http', () => ({ ...jest.requireActual<object>('../convex/scrapers/lib/http'), fetchJson: jest.fn() }));
+const fetchJsonMock = jest.mocked(fetchJson);
 
 const NOW = Date.UTC(2026, 9, 1, 12);
 const PASS = 'fixture-pass';
@@ -520,7 +519,7 @@ beforeEach(() => {
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
   jest.spyOn(crypto, 'randomUUID').mockReturnValue(MADE_UP_TOKEN_ID);
   process.env.CONVEX_SITE_URL = 'https://fixture.convex.site';
-  fetchWidgetPageMock.mockResolvedValue(SPORT80_LISTING);
+  fetchJsonMock.mockResolvedValue(SPORT80_LISTING);
 });
 
 afterEach(() => {

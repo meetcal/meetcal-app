@@ -214,7 +214,7 @@ The candidates depend on what the command reads (`NameKind`):
   Central" registers athletes), so `wso-records` suggests from `reference:wsoList` instead.
   `meetcal wsos` lists both.
 
-### Past-year bests
+### Past-Year Bests
 
 `meet` shows each athlete's best snatch, clean & jerk and total since the same UTC date a year
 earlier, as the app's start list does (`src/utils/bests.rs`, `results:bests`, 100 names per call).

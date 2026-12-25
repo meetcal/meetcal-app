@@ -56,7 +56,7 @@ export const SUITE_INPUTS: Readonly<Record<Suite, readonly string[]>> = {
     ...APP_TESTS_READ_FROM_THE_WEBSITE_AND_CLI,
   ],
   web: ['web/**', ...RUST_TESTS_READ_FROM_THE_APP, 'fixtures/atlas-links.json', 'fixtures/title-case.json', 'src/lib/meet-submission.ts', 'cli/README.md', 'cli/src/fuzz_config.rs', 'cli/src/title_case.rs'],
-  cli: ['cli/**', ...RUST_TESTS_READ_FROM_THE_APP, ...THE_CLI_CHANGELOG_CHECK],
+  cli: ['cli/**', 'fixtures/title-case.json', ...RUST_TESTS_READ_FROM_THE_APP, ...THE_CLI_CHANGELOG_CHECK],
 };
 
 const escapeRegExp = (text: string) => text.replace(/[.+?^${}()|[\]\\]/g, '\\$&');

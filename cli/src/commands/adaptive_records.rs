@@ -22,7 +22,7 @@ pub struct AdaptiveArgs {
 }
 
 pub async fn run(args: AdaptiveArgs) -> Result<()> {
-    let query_args = json!({ "excludeFederation": "BWL", "gender": args.gender.label() });
+    let query_args = json!({ "gender": args.gender.label() });
     let records: Vec<AdaptiveRecord> = query(queries::ADAPTIVE_RECORDS, &query_args).await?;
     output::emit(report(&records));
     Ok(())
