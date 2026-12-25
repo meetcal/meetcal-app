@@ -1,12 +1,12 @@
 import * as Effect from 'effect/Effect';
 
-import type { StoreFailed } from './sourceError';
+import type { AttemptFailed } from '../../lib/effects';
 
 export type SyncOptions = { dryRun?: boolean; allowShrink?: boolean };
 
 export type PruneOptions = { allowShrink: boolean; dryRun: boolean };
 type Pruned = { deleted: string[] };
-type Prune = (options: PruneOptions) => Effect.Effect<Pruned, StoreFailed>;
+type Prune = (options: PruneOptions) => Effect.Effect<Pruned, AttemptFailed>;
 
 export const previewPrune = Effect.fnUntraced(function* (prune: Prune, allowShrink: boolean) {
   const { deleted } = yield* prune({ allowShrink: true, dryRun: true });
@@ -18,7 +18,7 @@ export const previewPrune = Effect.fnUntraced(function* (prune: Prune, allowShri
   );
 });
 
-export const writeThenPrune = Effect.fnUntraced(function* <T>(prune: Prune, allowShrink: boolean, write: Effect.Effect<T, StoreFailed>) {
+export const writeThenPrune = Effect.fnUntraced(function* <T>(prune: Prune, allowShrink: boolean, write: Effect.Effect<T, AttemptFailed>) {
   yield* prune({ allowShrink, dryRun: true });
   const written = yield* write;
   const { deleted } = yield* prune({ allowShrink, dryRun: false });

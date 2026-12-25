@@ -1,7 +1,7 @@
+import { LIFT_NAMES, liftNamed, recordClass, setLift, type LiftName, type WsoRecord } from '../../lib/recordClass';
 import { isRecord } from '../../../lib/json';
 import { recordHolder } from '../holder';
-import { LIFT_NAMES, liftNamed, recordClass, setLift, type LiftName } from '../recordClass';
-import { plusLast, type WsoRecord } from './common';
+import { plusLast } from './common';
 
 export const NEW_ENGLAND_SITE = 'https://www.newenglandweightlifting.com';
 export const NEW_ENGLAND_ACCESS_TOKENS_URL = `${NEW_ENGLAND_SITE}/_api/v1/access-tokens`;

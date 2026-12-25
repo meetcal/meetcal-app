@@ -1,3 +1,5 @@
+import { verifiedEdition } from '../lib/wchEditions';
+import { MATCH_SAMPLE, MAX_FILE_ATTEMPTS, enoughMatched, narrowerCategory, type MatchSample } from '../lib/wchMatch';
 import { v, type Infer } from 'convex/values';
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
@@ -7,13 +9,12 @@ import { isValidIsoDate } from '../lib/validation';
 import { canadianRegion } from '../lib/wsoSources';
 import { readAll } from '../lib/boundedRead';
 import { exceedsShrink, RESULT_COLUMNS } from '../lib/shrinkGuard';
-import { enoughMatched, MATCH_SAMPLE, MAX_FILE_ATTEMPTS, narrowerCategory, type MatchSample } from '../scrapers/parse/wchResults';
-import { verifiedEdition } from '../scrapers/parse/wchEditions';
 import { agreedWchWeight, contradictsWchBest, WCH_FEDERATION, WCH_ID_PREFIX, wchEventId, wchPerformanceKey, withoutWchNotes } from '../lib/wch';
 import { liftingResultsFields, wchResultFileStatus } from '../schema';
 import type { WriteHint } from './hints';
 import { cjWasSnatchRank, deleteResultRows, eventResultsByKey, resultHints, resultKey, sameResultEntry, writeResults } from './results';
 import { filesOfEvent, filesWithHash, storedEdition } from './wchFiles';
+import { groupBy } from '../lib/groupBy';
 
 export const WCH_LEDGER_LOOKUP_MAX = 500;
 
@@ -189,10 +190,8 @@ export const wchFileContext = internalQuery({
 });
 
 async function deleteDropped(ctx: MutationCtx, dropped: readonly FileKey[]): Promise<number> {
-  const byEvent = new Map<string, FileKey[]>();
-  for (const key of dropped) byEvent.set(key.eventId, [...(byEvent.get(key.eventId) ?? []), key]);
   let deleted = 0;
-  for (const [eventId, keys] of byEvent) {
+  for (const [eventId, keys] of groupBy(dropped, (key) => key.eventId)) {
     const stored = await eventResultsByKey(ctx, eventId);
     const rows = keys.flatMap((key) => (stored.get(resultKey(key)) ?? []).filter((row) => row.federation === WCH_FEDERATION));
     deleted += await deleteResultRows(ctx, rows);

@@ -1,3 +1,4 @@
+import type { FileFormat } from '../lib/fileFormat';
 import { isRecord } from '../../lib/json';
 import { NOVA_SCOTIA_SHEET, ON_RESULTS_URL, QC_EVENTS_URL, SK_RESULTS_URL, type WchSource } from '../../lib/wch';
 import { parseCsv } from '../lib/csv';
@@ -5,10 +6,6 @@ import { parseHtml, type HTMLElement } from '../lib/html';
 import { sheetExportCsvByGid } from './wso/common';
 
 import { findDate, isoDate, yearOf, QC_MONTHS, type FoundDate, type YearFor } from './wchDates';
-import type { FileFormat } from './wchResults';
-
-export { ON_RESULTS_URL, QC_EVENTS_URL, SK_RESULTS_URL, type WchSource };
-export { findDate } from './wchDates';
 
 export type ResultFile = {
   source: WchSource;

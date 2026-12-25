@@ -1,6 +1,6 @@
 import { v } from 'convex/values';
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
-import { requireUserId } from './lib/access';
+import { requireUserId, isDeletedUser } from './lib/access';
 import { scheduledJobsEnabled } from './lib/cronGate';
 import { randomHex, sha256Hex } from './lib/tokens';
 
@@ -119,9 +119,7 @@ export const owner = internalQuery({
   handler: async (ctx, { key }) => {
     const grant = await lookup(ctx, key);
     if (grant?.stage !== 'active' || !grant.userId) return null;
-    const userId = grant.userId;
-    const deleted = await ctx.db.query('deleted_users').withIndex('by_userId', (q) => q.eq('userId', userId)).first();
-    return deleted ? null : userId;
+    return (await isDeletedUser(ctx, grant.userId)) ? null : grant.userId;
   },
 });
 

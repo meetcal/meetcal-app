@@ -1,5 +1,5 @@
+import { recordClass } from '../../convex/scrapers/lib/recordClass';
 import { recordRow, syncSummary, tally } from '../../convex/scrapers/lib/recordRows';
-import { recordClass } from '../../convex/scrapers/parse/recordClass';
 
 const senior = { ageCategory: 'Senior', gender: 'Women', weightClass: '63kg' };
 

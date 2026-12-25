@@ -8,7 +8,7 @@ import { readViewJsonAnyAge } from '../convex/lib/views';
 import { live } from '../convex/parity';
 import { packageForMeet } from '../convex/meets';
 import { buildMeetTimelines } from '../convex/views';
-import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './fakeDb';
+import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from './support/fakeDb';
 
 type Row = Record<string, unknown>;
 

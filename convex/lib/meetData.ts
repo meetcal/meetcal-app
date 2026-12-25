@@ -1,5 +1,6 @@
 import { isListOf, isPairOf, isRecord, isString, isStringList } from './json';
-import { ATHLETE_RESULTS_MAX, MEET_RESULTS_MAX, MEET_RESULT_TITLES_MAX, MEET_ROSTER_MAX, MEET_SESSIONS_MAX, readAll } from './boundedRead';
+import { ATHLETE_RESULTS_MAX, readAll } from './boundedRead';
+import { meetResultDocs, rosterDocs, sessionDocs, TIMELINE_READ_BATCH } from './meetReads';
 import type { QueryCtx } from '../_generated/server';
 import { isoDateOf } from './dates';
 import type { Doc } from '../_generated/dataModel';
@@ -126,16 +127,6 @@ export type ApiScheduleRow = {
   weight_class: string;
 };
 
-async function scheduleDocs(ctx: QueryCtx, meet: string): Promise<Doc<'session_schedule'>[]> {
-  return await readAll(
-    ctx.db
-      .query('session_schedule')
-      .withIndex('by_meet', (q) => q.eq('meet', meet)),
-    MEET_SESSIONS_MAX,
-    'sessions of one meet',
-  );
-}
-
 function toApiScheduleRow(row: Doc<'session_schedule'>): ApiScheduleRow {
   return {
     date: row.date,
@@ -149,7 +140,7 @@ function toApiScheduleRow(row: Doc<'session_schedule'>): ApiScheduleRow {
 }
 
 export async function computeScheduleRows(ctx: QueryCtx, meet: string): Promise<ApiScheduleRow[]> {
-  return (await scheduleDocs(ctx, meet))
+  return (await sessionDocs(ctx, meet))
     .map(toApiScheduleRow)
     .sort((a, b) => compareBytes(a.date, b.date) || a.session_id - b.session_id || compareBytes(a.platform, b.platform));
 }
@@ -210,16 +201,6 @@ export type RosterItem = {
   } | null;
   j: number;
 };
-
-export async function rosterDocs(ctx: QueryCtx, meet: string): Promise<Doc<'athletes'>[]> {
-  return await readAll(
-    ctx.db
-      .query('athletes')
-      .withIndex('by_meet', (q) => q.eq('meet', meet)),
-    MEET_ROSTER_MAX,
-    'athletes of one meet',
-  );
-}
 
 export async function rosterNames(ctx: QueryCtx, meet: string): Promise<string[]> {
   return (await rosterDocs(ctx, meet)).map((athlete) => athlete.name);
@@ -440,34 +421,6 @@ export async function meetHasRows(ctx: QueryCtx, table: MeetRowTable, meet: stri
   );
 }
 
-export function linkedResultTitles(ctx: QueryCtx, meet: string) {
-  return ctx.db.query('meet_result_titles').withIndex('by_meet', (q) => q.eq('meet', meet));
-}
-
-export function resultTitlesOf(meet: string, linked: readonly { title: string }[]): string[] {
-  return [meet, ...linked.map((row) => row.title).filter((title) => title !== meet)];
-}
-
-export async function meetResultTitles(ctx: QueryCtx, meet: string): Promise<string[]> {
-  return resultTitlesOf(meet, await readAll(linkedResultTitles(ctx, meet), MEET_RESULT_TITLES_MAX, 'results titles linked to one meet'));
-}
-
-export async function meetResultDocs(ctx: QueryCtx, meet: string): Promise<Doc<'lifting_results'>[]> {
-  const titles = await meetResultTitles(ctx, meet);
-  const groups = await Promise.all(
-    titles.map((title) =>
-      readAll(
-        ctx.db
-          .query('lifting_results')
-          .withIndex('by_meet', (q) => q.eq('meet', title)),
-        MEET_RESULTS_MAX,
-        'results of one meet',
-      ),
-    ),
-  );
-  return groups.flat().filter((row) => isShownByDefault(row.federation));
-}
-
 export function byNameThenNewest(a: { name: string; date: string }, b: { name: string; date: string }): number {
   return compareCollated(a.name, b.name) || compareBytes(b.date, a.date);
 }
@@ -497,8 +450,6 @@ function timelinePoint(row: Doc<'lifting_results'>): TimelinePoint {
   const bests = accumulateBests(ZERO_BESTS, row);
   return [row.date, bests.best_snatch, bests.best_cj, bests.best_total];
 }
-
-export const TIMELINE_READ_BATCH = 250;
 
 const timelineKeys = (names: readonly string[]) => Array.from(new Set(names.map(normalizeName))).sort(compareBytes);
 
@@ -544,5 +495,3 @@ export function packageStaticText(
     `"athletes":${JSON.stringify(athletes)},"meet_results":${JSON.stringify(results)}`
   );
 }
-
-export * from './clubStats';

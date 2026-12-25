@@ -8,7 +8,7 @@ export const MUTATION_FLOORS_PATH = 'scripts/mutation/floors.json';
 export const MUTATION_ISSUE_LABEL = 'mutation';
 export const MAX_SURVIVORS_PER_ISSUE = 25;
 export const MAX_REGRESSIONS_PER_RUN = 10;
-export const MAX_OPEN_ISSUES_READ = 200;
+const MAX_OPEN_ISSUES_READ = 200;
 const MAX_MODULES = 500;
 const MAX_MUTANTS_PER_MODULE = 20_000;
 const MAX_REPLACEMENT_CHARS = 120;
@@ -104,7 +104,7 @@ export const parseFloors = Effect.fnUntraced(function* (value: unknown) {
   return floors;
 });
 
-export const fingerprintOf = (...parts: readonly string[]): string =>
+const fingerprintOf = (...parts: readonly string[]): string =>
   createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16);
 
 export const regressionsBelowFloors = (scores: readonly ModuleScore[], floors: MutationFloors): Regression[] =>
@@ -157,7 +157,7 @@ export const fenced = (body: string, language: string): string => {
   return `${fence}${language}\n${body}\n${fence}`;
 };
 
-export const survivorLine = (survivor: Survivor): string => {
+const survivorLine = (survivor: Survivor): string => {
   const uncovered = survivor.covered ? '' : ' (no test runs this line)';
   const replacement = survivor.replacement === null ? '' : `: \`${survivor.replacement.replaceAll('`', "'")}\``;
   return `- \`${survivor.file}:${survivor.line}\` ${survivor.mutator}${uncovered}${replacement}`;

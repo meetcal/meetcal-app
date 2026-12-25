@@ -1,5 +1,7 @@
 import { genderOfWord } from './gender';
 
+export const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
+
 export function titleCase(value: string): string {
   const stripped = value.trim();
   if (!stripped) return stripped;

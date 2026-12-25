@@ -177,6 +177,28 @@ export const wsoRecordsFields = {
     ...holders,
 };
 
+export const sport80EntrantFields = {
+    meet: v.string(),
+    memberId: v.string(),
+    name: v.string(),
+    age: v.number(),
+    club: v.string(),
+    gender: v.string(),
+    weightClass: v.string(),
+    entryTotal: v.number(),
+    wso: v.optional(v.string()),
+};
+
+export const apiTokenFields = {
+    tokenId: v.string(),
+    userId: v.string(),
+    client: v.union(v.literal('cli'), v.literal('siri')),
+    createdAt: v.number(),
+    expiresAt: v.number(),
+};
+
+export const sourceVersions = v.array(v.object({ table: v.string(), version: v.number() }));
+
 export default defineSchema({
   athletes: defineTable(athletesFields)
     .index('by_meet', ['meet'])
@@ -344,17 +366,7 @@ export default defineSchema({
     .index('by_searchedAt', ['searchedAt'])
     .index('by_userId_and_searchedAt', ['userId', 'searchedAt']),
 
-  sport80_entrants: defineTable({
-    meet: v.string(),
-    memberId: v.string(),
-    name: v.string(),
-    age: v.number(),
-    club: v.string(),
-    gender: v.string(),
-    weightClass: v.string(),
-    entryTotal: v.number(),
-    wso: v.optional(v.string()),
-  }).index('by_meet', ['meet']),
+  sport80_entrants: defineTable(sport80EntrantFields).index('by_meet', ['meet']),
 
   sport80_entrant_checks: defineTable({ meet: v.string(), checkedAt: v.number(), count: v.number() }).index('by_meet', ['meet']),
 
@@ -403,13 +415,7 @@ export default defineSchema({
     .index('by_expiresAt', ['expiresAt'])
     .index('by_approvedBy', ['approvedBy']),
 
-  api_tokens: defineTable({
-    tokenId: v.string(),
-    userId: v.string(),
-    client: v.union(v.literal('cli'), v.literal('siri')),
-    createdAt: v.number(),
-    expiresAt: v.number(),
-  })
+  api_tokens: defineTable(apiTokenFields)
     .index('by_tokenId', ['tokenId'])
     .index('by_userId', ['userId']),
 
@@ -424,7 +430,7 @@ export default defineSchema({
     etag: v.string(),
     chunk_count: v.number(),
     built_at: v.number(),
-    sources: v.optional(v.array(v.object({ table: v.string(), version: v.number() }))),
+    sources: v.optional(sourceVersions),
     meta: v.optional(v.string()),
   }).index('by_key', ['key']),
 
@@ -493,7 +499,7 @@ export default defineSchema({
   view_state: defineTable({
     name: v.string(),
     scheduled: v.boolean(),
-    baseline: v.array(v.object({ table: v.string(), version: v.number() })),
+    baseline: sourceVersions,
     rebuilding: v.optional(v.boolean()),
     rebuildHeartbeat: v.optional(v.number()),
     rebuildRestarts: v.optional(v.number()),

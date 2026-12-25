@@ -1,7 +1,8 @@
+import { liftNamed, recordClass, type LiftName, type ReadLifts, type RecordClass } from '../lib/recordClass';
 import { recordHolder } from './holder';
-import { liftNamed, recordClass, type LiftName, type ReadLifts, type RecordClass } from './recordClass';
 import { unescapeHtml } from '../lib/html';
 import { isRecord, itemAt, kindOf } from '../../lib/json';
+import { squash } from '../../lib/normalize';
 
 export const IWF_PAGES = {
   Senior: 'List_of_world_records_in_Olympic_weightlifting',
@@ -61,7 +62,7 @@ export function wikiText(markup: string): string {
     .replace(/'{2,}/g, '')
     .replace(/<[^>]+>/g, '')
     .replaceAll('&nbsp;', ' ');
-  return unescapeHtml(text).replace(/\s+/g, ' ').trim();
+  return squash(unescapeHtml(text));
 }
 
 type HolderColumns = { athlete: number; date: number; meet: number; place: number };

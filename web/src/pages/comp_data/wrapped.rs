@@ -264,6 +264,20 @@ fn choices(
 #[cfg(test)]
 mod tests {
     #[test]
+    fn the_years_are_the_servers() {
+        let server = include_str!("../../../../convex/lib/requestLimits.ts");
+        for (name, year) in [
+            ("FIRST_WRAPPED_YEAR", WRAPPED_YEARS.start()),
+            ("LAST_WRAPPED_YEAR", WRAPPED_YEARS.end()),
+        ] {
+            assert!(
+                server.contains(&format!("export const {name} = {year};")),
+                "{name} differs"
+            );
+        }
+    }
+
+    #[test]
     fn the_year_must_be_one_the_server_answers_for() {
         assert_eq!(wrapped_year(" 2026 "), Ok(2026));
         assert_eq!(wrapped_year("1900"), Ok(1900));
