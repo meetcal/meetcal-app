@@ -1,12 +1,13 @@
 import { v } from 'convex/values';
 import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Id, TableNames } from '../_generated/dataModel';
-import { ENTRY_TARGETS_MAX, MEET_RESULT_TITLES_MAX, MEET_USER_ROWS_MAX, MEETS_OF_ONE_NAME_MAX, readAll } from '../lib/boundedRead';
+import { ENTRY_TARGETS_MAX, MEET_RESULT_TITLES_MAX, MEETS_OF_ONE_NAME_MAX, readAll } from '../lib/boundedRead';
 import { mapInBatches } from '../lib/concurrency';
 import { groupBy } from '../lib/groupBy';
 import { typedKeys } from '../lib/json';
 import { meetByName } from '../lib/meetData';
 import { linkedResultTitles, rosterDocs, sessionDocs, sport80EntrantDocs } from '../lib/meetReads';
+import { DOCUMENTS_BEFORE_THE_OVERFLOW_PROBE } from '../lib/readBudget';
 import { ENTRIES_PAGE, entriesEventId, meetOfEntries } from '../lib/sport80Meets';
 import { viewChunksWithPrefix, viewHeadersWithPrefix } from '../lib/views';
 import { meetViewsPrefix } from '../lib/viewKeys';
@@ -16,7 +17,7 @@ type StoredRow = { _id: Id<TableNames> };
 
 const TARGET_LOOKUP_BATCH = 50;
 
-const rowsOfOneMeet = <Row>(rows: { take(count: number): Promise<Row[]> }, what: string): Promise<Row[]> => readAll(rows, MEET_USER_ROWS_MAX, `${what} of one meet`);
+const rowsOfOneMeet = <Row>(rows: { take(count: number): Promise<Row[]> }, what: string): Promise<Row[]> => readAll(rows, DOCUMENTS_BEFORE_THE_OVERFLOW_PROBE, `${what} of one meet`);
 
 type TargetsByMeet = ReadonlyMap<string | null, StoredRow[]>;
 
