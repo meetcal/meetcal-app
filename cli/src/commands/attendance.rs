@@ -256,13 +256,28 @@ pub(crate) fn merge_registrations(editions: &[Edition]) -> Vec<Edition> {
     merged
 }
 
+fn dates(edition: &Edition) -> (&str, &str) {
+    let year = edition.year();
+    let falls_in_its_year = |date: &str| date.get(..4) == year.as_deref();
+    let meet = edition
+        .start_date
+        .as_deref()
+        .zip(edition.end_date.as_deref())
+        .filter(|(start, end)| falls_in_its_year(start) || falls_in_its_year(end));
+    let results = edition
+        .first_date
+        .as_deref()
+        .zip(edition.last_date.as_deref());
+    meet.or(results).unwrap_or_default()
+}
+
 pub(crate) fn report(search: &str, editions: &[Edition]) -> Report {
     let editions = merge_registrations(editions);
     let mut sorted: Vec<&Edition> = editions.iter().collect();
     sorted.sort_by(|a, b| {
         a.year()
             .cmp(&b.year())
-            .then_with(|| a.first_date.cmp(&b.first_date))
+            .then_with(|| dates(a).cmp(&dates(b)))
             .then_with(|| a.meet.cmp(&b.meet))
     });
 
@@ -286,16 +301,7 @@ pub(crate) fn report(search: &str, editions: &[Edition]) -> Report {
         "Status",
     ]);
     for edition in &sorted {
-        let (start, end) = match (
-            &edition.first_date,
-            &edition.last_date,
-            &edition.start_date,
-            &edition.end_date,
-        ) {
-            (Some(first), Some(last), _, _) => (first.clone(), last.clone()),
-            (_, _, Some(start), Some(end)) => (start.clone(), end.clone()),
-            _ => (String::new(), String::new()),
-        };
+        let (start, end) = dates(edition);
         let status = match (edition.lifters > 0, edition.registrations > 0) {
             (true, _) => "Results in".to_string(),
             (false, true) => format!(
@@ -311,7 +317,7 @@ pub(crate) fn report(search: &str, editions: &[Edition]) -> Report {
         meets.add_row(vec![
             edition.year().unwrap_or_default(),
             edition.meet.clone(),
-            date_range(&start, &end),
+            date_range(start, end),
             count(edition.registrations),
             count(edition.lifters),
             status.clone(),
@@ -319,8 +325,8 @@ pub(crate) fn report(search: &str, editions: &[Edition]) -> Report {
         meets_data.add_row(vec![
             edition.year().unwrap_or_default(),
             edition.meet.clone(),
-            start,
-            end,
+            start.to_string(),
+            end.to_string(),
             count(edition.registrations),
             count(edition.lifters),
             status,
@@ -383,12 +389,13 @@ pub(crate) fn report(search: &str, editions: &[Edition]) -> Report {
 
     let latest = sorted
         .last()
-        .and_then(|e| e.first_date.clone().or(e.start_date.clone()));
+        .map(|edition| dates(edition).0)
+        .filter(|start| !start.is_empty());
     Report::new()
         .titled(format!(
             "ATTENDANCE — meets named like \"{search}\"{}",
             latest
-                .map(|date| format!(" (latest {})", us_date(&date)))
+                .map(|date| format!(" (latest {})", us_date(date)))
                 .unwrap_or_default()
         ))
         .headed("by_year", "BY YEAR", by_year)
@@ -563,9 +570,116 @@ mod tests {
         assert_eq!(editions[2]["status"], "Registrations only (upcoming)");
         assert_eq!(editions[0]["registered"], serde_json::Value::Null);
         assert_eq!(editions[0]["lifters_with_results"], 174);
-        assert_eq!(editions[1]["start_date"], "2025-08-17");
+        assert_eq!(editions[1]["start_date"], "2025-08-16");
         assert_eq!(editions[2]["start_date"], "2026-10-10");
         assert_eq!(editions[2]["end_date"], "2026-10-10");
+    }
+
+    fn dated(meet: &str, results: (&str, &str), meet_dates: Option<(&str, &str)>) -> Edition {
+        Edition {
+            last_date: Some(results.1.into()),
+            start_date: meet_dates.map(|(start, _)| start.into()),
+            end_date: meet_dates.map(|(_, end)| end.into()),
+            ..edition(meet, 300, 0, Some(results.0), None)
+        }
+    }
+
+    fn exported_dates(editions: &[Edition]) -> Vec<(String, String, String)> {
+        let json = report("nationals", editions).to_json();
+        let text = |value: &serde_json::Value| value.as_str().unwrap_or_default().to_string();
+        json["editions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                (
+                    text(&row["meet"]),
+                    text(&row["start_date"]),
+                    text(&row["end_date"]),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_edition_shows_its_meets_dates_and_without_them_its_results_dates() {
+        let editions = [
+            dated(
+                "2026 Nationals",
+                ("2026-06-28", "2026-06-28"),
+                Some(("2026-06-20", "2026-06-28")),
+            ),
+            dated("2025 Nationals", ("2025-06-21", "2025-06-22"), None),
+        ];
+        assert_eq!(
+            exported_dates(&editions),
+            [
+                (
+                    "2025 Nationals".into(),
+                    "2025-06-21".into(),
+                    "2025-06-22".into()
+                ),
+                (
+                    "2026 Nationals".into(),
+                    "2026-06-20".into(),
+                    "2026-06-28".into()
+                ),
+            ]
+        );
+        let text = report("nationals", &editions).to_text();
+        assert!(text.contains("Jun 20 – 28, 2026"), "{text}");
+        assert!(text.contains("(latest Jun 20, 2026)"), "{text}");
+    }
+
+    #[test]
+    fn a_meets_dates_in_another_year_never_date_older_results() {
+        let editions = [dated(
+            "Spring Nationals",
+            ("2024-03-16", "2024-03-17"),
+            Some(("2026-03-10", "2026-03-11")),
+        )];
+        assert_eq!(
+            exported_dates(&editions),
+            [(
+                "Spring Nationals".into(),
+                "2024-03-16".into(),
+                "2024-03-17".into()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_meet_over_new_year_keeps_its_own_dates() {
+        let editions = [dated(
+            "New Year Nationals",
+            ("2026-01-01", "2026-01-01"),
+            Some(("2025-12-30", "2026-01-01")),
+        )];
+        assert_eq!(
+            exported_dates(&editions),
+            [(
+                "New Year Nationals".into(),
+                "2025-12-30".into(),
+                "2026-01-01".into()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_years_editions_are_listed_by_the_dates_they_show() {
+        let editions = [
+            dated("Spring Nationals", ("2026-03-27", "2026-03-27"), None),
+            dated(
+                "Masters Nationals",
+                ("2026-03-29", "2026-03-29"),
+                Some(("2026-03-25", "2026-03-29")),
+            ),
+        ];
+        let meets: Vec<String> = exported_dates(&editions)
+            .into_iter()
+            .map(|(meet, _, _)| meet)
+            .collect();
+        assert_eq!(meets, ["Masters Nationals", "Spring Nationals"]);
     }
 
     #[test]
@@ -655,6 +769,11 @@ mod tests {
         assert_eq!(editions[2].lifters, 0);
         assert_eq!(editions[2].registrations, 100);
         assert_eq!(editions[2].status.as_deref(), Some("upcoming"));
+        let starts: Vec<String> = exported_dates(&editions)
+            .into_iter()
+            .map(|(_, start, _)| start)
+            .collect();
+        assert_eq!(starts, ["2023-03-11", "2024-03-16", "2026-03-10"]);
 
         let undated = Edition {
             start_date: None,

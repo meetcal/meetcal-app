@@ -9,6 +9,8 @@
 - `search`, `progress`, `qualify` and `h2h` fail and name the lifter when a `--lifter` id has no
   results, and `--other` fails when the name has no such results, instead of printing a report about
   nobody.
+- `attendance` shows a meet's own dates, in the table and in `--format json` and `csv`, instead of
+  the dates on its results, which can all be the last day. Meets of one year are listed by those dates.
 
 ## 4.1.0
 

@@ -257,7 +257,8 @@ names in the results or the registrations by skipping along the meet index, one 
 `attendance` asks `meets:namesMatching` for the names holding every word (the server folds names
 and words, `convex/lib/meetNameMatch.ts`), then counts each matched edition with
 `meets:attendance` (eight meets per call; a batch the server refuses as too many rows for one
-call, status 413, is asked for again as two halves, and one meet refused alone is an error).
+call, status 413, is asked for again as two halves, and one meet refused alone is an error). An
+edition shows the meet's own dates when they fall in its year, else its results' first and last.
 
 ## Adding a command
 
