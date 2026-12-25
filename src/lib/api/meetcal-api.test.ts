@@ -7,7 +7,7 @@ import { fetchApiMeetPackageConditional, MEET_PACKAGE_INCLUDE, MEET_PACKAGE_TIME
 import { fetchApiRecentResultsByNames, fetchApiResultsByNames, fetchApiYearBestsByNames, NAMES_QUERY_CHUNK_SIZE, SMALL_ROWS_NAMES_CHUNK_SIZE, searchApi } from '@/lib/api/results-api';
 import { fetchUserPreferences, patchAutoUnsavePreference } from '@/lib/api/user-preferences-api';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
-import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
+import { apiRequestsStarted, MeetCalApiError, MeetCalApiTimeoutError, request } from '@/lib/api/meetcal-api';
 import { refreshServerEntitlement, fetchAccessPass } from '@/lib/api/entitlement-api';
 import { issueSiriToken, revokeApiToken } from '@/lib/api/siri-tokens-api';
 import { callQuery, isClockCall } from '@/test-support/json-transport-stub';
@@ -1238,6 +1238,36 @@ describe('premium reads and the access pass', () => {
     });
     await expect(fetchApiRecords()).resolves.toEqual([]);
     expect(dataCalls().map((call) => call.args.pass)).toEqual(['old', 'new']);
+  });
+
+  it('fails a refused read without sending it again when the source gives the refused pass back', async () => {
+    setAccessPassSource(async () => ({ pass: 'old', rotatesAt: Date.now() + 60_000 }));
+    const { dataCalls } = installTransport(() => {
+      throw new TransportRequestError('query failed with 403', 403, '{"status":403,"error":"access pass expired"}');
+    });
+    await expect(fetchApiRecords()).rejects.toMatchObject({ name: 'MeetCalApiError', status: 403 });
+    expect(dataCalls().map((call) => call.args.pass)).toEqual(['old']);
+  });
+
+  it("asks for no pass when a premium query carries the caller's own token", async () => {
+    const source = jest.fn(async () => ({ pass: 'p1', rotatesAt: Date.now() + 60_000 }));
+    setAccessPassSource(source);
+    const { dataCalls } = installTransport(() => ({ etag: '"r1"', json: '[]' }));
+    await request({ path: '/records', fn: 'reference:records', kind: 'query', args: {}, token: 'clerk-token' });
+    expect(source).not.toHaveBeenCalled();
+    expect(dataCalls().map((call) => [call.args.pass, call.token])).toEqual([[undefined, 'clerk-token']]);
+  });
+
+  it('counts every request it sends, a read sent again included', async () => {
+    const passes = ['old', 'new'];
+    setAccessPassSource(async () => ({ pass: passes.shift() ?? 'none', rotatesAt: Date.now() + 60_000 }));
+    installTransport((call) => {
+      if (call.args.pass === 'old') throw new TransportRequestError('query failed with 403', 403, '{"status":403,"error":"access pass expired"}');
+      return { etag: '"r1"', json: '[]' };
+    });
+    const before = apiRequestsStarted();
+    await fetchApiRecords();
+    expect(apiRequestsStarted() - before).toBe(2);
   });
 
   it.each([7_000, 10_000])('waits %i ms for a slow first pass and sends the read once, with it', async (passTakesMs) => {

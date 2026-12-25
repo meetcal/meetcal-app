@@ -52,16 +52,17 @@ function methodLabel(call: ApiCall): string {
   return call.kind === 'mutation' || call.kind === 'action' ? 'POST' : 'GET';
 }
 
-class RequestDropped extends Data.TaggedError('RequestDropped')<{ cause: unknown }> {}
+class RequestDropped extends Data.TaggedError('RequestDropped')<{ message: string; cause: unknown }> {}
 
 type ApiFailure = MeetCalApiError | MeetCalApiTimeoutError | RequestDropped;
 
-const connectionFailure = () => new RequestDropped({ cause: new TypeError('Network request failed') });
+const requestDropped = (cause: unknown) => new RequestDropped({ message: cause instanceof Error ? cause.message : String(cause), cause });
+
+const connectionFailure = () => requestDropped(new TypeError('Network request failed'));
 
 function apiFailure(error: unknown): ApiFailure {
   if (error instanceof TransportRequestError) return new MeetCalApiError(error.message, error.status, error.body);
-  if (error instanceof MeetCalApiError || error instanceof MeetCalApiTimeoutError) return error;
-  return new RequestDropped({ cause: error });
+  return requestDropped(error);
 }
 
 function accessPassRequired(call: ApiCall): MeetCalApiError {
@@ -135,10 +136,6 @@ const answerBeforeSilence = (call: ApiCall, timeoutMs: number) =>
         (value) => resume(Effect.succeed(value)),
         (error: unknown) => resume(Effect.fail(apiFailure(error))),
       );
-    return Effect.sync(() => {
-      watchdog.stop();
-      abort?.abort();
-    });
   });
 
 function logWhenSlow(call: ApiCall, startedAt: number): void {
