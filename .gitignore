@@ -29,7 +29,10 @@ android/
 .expo/
 .idea/
 .vscode/
-.agents/
+**/.agents/*
+!/.agents/setup
+.amp/portals/
+/.mise/conf.d/amp.toml
 
 playstore.json
 .metro-health-check*

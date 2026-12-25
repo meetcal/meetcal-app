@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ ${AMP_ORB:-} != 1 ]]; then
+  echo 'Run this setup in an Amp orb. On your own machine, run: mise run setup' >&2
+  exit 2
+fi
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+export PATH="$HOME/.local/bin:$PATH"
+scripts/cloud-setup.sh
+
+for project in crates/meetcal-wire cli web; do
+  echo "Fetching locked dependencies for $project"
+  host=$(mise -C "$project" exec -- rustc --print host-tuple)
+  time mise -C "$project" exec -- cargo fetch --locked --target "$host" --quiet
+done
+
+echo 'Installing website test dependencies'
+time mise exec -- npm --prefix web ci --prefer-offline --no-audit --no-fund
+
+for program in bun bunx node; do
+  binary=$(mise which "$program")
+  ln -sfn "$binary" "$HOME/.local/bin/$program"
+done
+rust_root=$(mise -C crates/meetcal-wire exec -- rustc --print sysroot)
+for program in cargo rustc rustdoc rustfmt cargo-fmt cargo-clippy clippy-driver; do
+  ln -sfn "$rust_root/bin/$program" "$HOME/.local/bin/$program"
+done

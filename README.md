@@ -24,6 +24,20 @@ query's answer reaches all three. How the backend keeps its derived data current
 
 For agent and contributor workflow, see [AGENTS.md](AGENTS.md). Tool versions and local tasks are in [mise.toml](mise.toml): `mise run setup`, `mise run app:start`, and `mise run check` cover the usual setup, development, and verification path for the app. The website and the CLI have their own toolchains; see their sections below.
 
+## Development in Amp Orbs
+
+Amp runs [`.agents/setup`](.agents/setup) when it creates or refreshes a project snapshot. An exact
+snapshot or a paused orb reuses the installed tools and dependencies. Run `.agents/setup` again
+inside the orb for each new worktree or when a branch changes pins or lockfiles. Setup skips
+build and audit tools only in this checkout, leaving your global mise settings alone.
+
+The [cloud setup script](scripts/cloud-setup.sh) installs mise, reads Bun and Node from the root
+`mise.toml` and Rust and mr-boxington from each Rust project's `mise.toml`, then runs `mise run setup`
+for the frozen Bun install and Git hooks. Amp also installs the website test packages from
+`web/package-lock.json` and fetches the host dependencies from all three Cargo lockfiles. Run
+`mise exec -- bun run verify` at the root or `mise exec -- cargo test --locked` in `crates/meetcal-wire/`,
+`cli/` or `web/`. Native app builds, browser binaries, Trunk and cargo-audit are outside this setup.
+
 ## CI and releases
 
 | Workflow | Runs on | Does |
