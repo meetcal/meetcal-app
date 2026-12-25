@@ -24,7 +24,7 @@ every change to `cli/` or `convex/`.
   retries, the request body, the User-Agent, and error messages. `tests/premium_pass.rs` (the
   access pass on premium reads: fetched once with the saved login, renewed once when refused, the
   messages without a login or a subscription) and `tests/login.rs` (`login` and `logout` against a
-  scripted device login) and `tests/wrapped.rs` (`results:wrapped` is read with neither a pass
+  scripted device login, with a server that stops listening for a while) and `tests/wrapped.rs` (`results:wrapped` is read with neither a pass
   nor the login, and its float numbers parse) use the same server, in `tests/support/`. They save logins in temporary
   directories and pass `Access` explicitly, so no test reads your own login.
 
