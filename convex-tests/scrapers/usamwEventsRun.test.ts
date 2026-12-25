@@ -23,9 +23,12 @@ describe('USA Masters events run', () => {
   });
 
   it('fails naming an event that matches more than one meet', async () => {
-    const runMutation = jest.fn(async () => ({ ...SYNCED, ambiguousEvents: [{ event: 'American Masters', meets: ['A', 'B'] }] }));
-    const failure = await runWith(runMutation).catch((error: unknown) => error);
-    expect(describeFailure(failure).failedSources).toEqual(['event American Masters']);
+    const failureFor = async (meets: string[]) => {
+      const runMutation = jest.fn(async () => ({ ...SYNCED, ambiguousEvents: [{ event: 'American Masters', meets }] }));
+      return describeFailure(await runWith(runMutation).catch((error: unknown) => error));
+    };
+    expect(await failureFor(['A', 'B'])).toMatchObject({ failedSources: ['event American Masters'], error: expect.stringContaining('matches more than one meet, not updated: American Masters: A / B') });
+    expect((await failureFor(['A'])).error).toContain("shares its days with a meet that may be another event's, not updated: American Masters: A");
   });
 
   it('stores the dated events, then fails naming one whose dates it could not read', async () => {
