@@ -16,9 +16,9 @@ describe('records parser (port of usaw/records_scraper)', () => {
       'Open Championships',
     ];
     expect(parseRecordsReport([lines]).records).toMatchObject([
-      { recordType: 'USAW', ageCategory: 'senior', gender: 'women', weightClass: '49kg', snatchRecord: 91, cjRecord: 115, totalRecord: 206 },
-      { recordType: 'USAW', ageCategory: 'junior', gender: 'men', weightClass: '109+kg', snatchRecord: 180, cjRecord: 0, totalRecord: 0 },
-      { recordType: 'USAW', ageCategory: 'Masters 40', gender: 'women', weightClass: '59kg', snatchRecord: 70, cjRecord: 0, totalRecord: 0 },
+      { ageCategory: 'senior', gender: 'Women', weightClass: '49kg', snatchRecord: 91, cjRecord: 115, totalRecord: 206 },
+      { ageCategory: 'junior', gender: 'Men', weightClass: '109+kg', snatchRecord: 180, cjRecord: null, totalRecord: null },
+      { ageCategory: 'Masters 40', gender: 'Women', weightClass: '59kg', snatchRecord: 70, cjRecord: null, totalRecord: null },
     ]);
   });
 
@@ -44,7 +44,7 @@ describe('records parser (port of usaw/records_scraper)', () => {
     });
     expect(men60.cjBy).toEqual({ name: 'ROE, Rick', date: '2026-05-01', location: 'Local Open' });
     expect(men60).not.toHaveProperty('totalBy');
-    expect(women80).toEqual({ recordType: 'USAW', ageCategory: 'Masters 80', gender: 'women', weightClass: '49kg', snatchRecord: 0, cjRecord: 0, totalRecord: 0 });
+    expect(women80).toEqual({ ageCategory: 'Masters 80', gender: 'Women', weightClass: '49kg', snatchRecord: null, cjRecord: null, totalRecord: null });
   });
 
   it('maps age codes and weight classes like the Python scraper', () => {
@@ -78,11 +78,11 @@ describe('records parser (port of usaw/records_scraper)', () => {
     ];
     const { records, unknownAgeGroups } = parseRecordsReport([lines]);
     expect(records.map((r) => [r.ageCategory, r.gender, r.weightClass, r.snatchRecord, r.cjRecord, r.totalRecord])).toEqual([
-      ['u11', 'women', '37kg', 34, 40, 74],
-      ['u13', 'men', '55kg', 0, 0, 144],
-      ['u15', 'men', '70kg', 0, 0, 225],
-      ['u17', 'men', '85kg', 130, 0, 0],
-      ['university', 'men', '110kg', 0, 0, 369],
+      ['u11', 'Women', '37kg', 34, 40, 74],
+      ['u13', 'Men', '55kg', null, null, 144],
+      ['u15', 'Men', '70kg', null, null, 225],
+      ['u17', 'Men', '85kg', 130, null, null],
+      ['university', 'Men', '110kg', null, null, 369],
     ]);
     expect(itemAt(records, 0).snatchBy).toEqual({ name: 'AOKI BLANCHARD, Charlotte', date: '2026-09-12', location: '2026 Virus Weightlifting Series 2, Fort Worth, TX' });
     expect(unknownAgeGroups).toEqual([]);

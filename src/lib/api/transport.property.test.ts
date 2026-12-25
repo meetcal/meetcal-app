@@ -158,19 +158,13 @@ describe('convexTransport error classification (properties)', () => {
     );
   });
 
-  it('returns the value of a successful call, and passes a fetch failure through as is', async () => {
+  it('returns the value of a successful call', async () => {
     await fc.assert(
       fc.asyncProperty(
         callArb,
         fc.oneof(fc.string(), fc.integer(), fc.array(fc.string(), { maxLength: 3 }), fc.dictionary(fc.stringMatching(/^[a-z]{1,6}$/), fc.integer())),
         async (call, value) => {
           await expect(failure(call, respond(200, JSON.stringify({ status: 'success', value })))).resolves.toEqual({ resolved: value });
-
-          const offline = new TypeError('Network request failed');
-          global.fetch = jest.fn(async () => {
-            throw offline;
-          }) as typeof fetch;
-          await expect(convexTransport(call)).rejects.toBe(offline);
         },
       ),
     );

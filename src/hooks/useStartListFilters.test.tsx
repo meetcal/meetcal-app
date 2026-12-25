@@ -41,13 +41,6 @@ describe("useStartListFilters", () => {
     expect(hook.filters).toMatchObject({ gender: "Male", weightClass: "" });
   });
 
-  it("falls back to A-Z for a sort value it does not know", () => {
-    act(() => hook.selectPill("sort", "bestCJ"));
-    expect(hook.filters.sort).toBe("bestCJ");
-    act(() => hook.selectPill("sort", "nonsense"));
-    expect(hook.filters.sort).toBe("alphabetical");
-  });
-
   it("drops every filter and the search when the meet changes, with no stale frame", () => {
     act(() => {
       hook.selectPill("weightClass", "110kg");

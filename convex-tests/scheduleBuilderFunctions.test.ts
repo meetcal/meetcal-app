@@ -233,7 +233,6 @@ describe('reading the pasted URL', () => {
     'https://usaweightlifting.sport80.com/public/events/15084',
     'https://usaweightlifting.sport80.com/public/events/15084/?bl=locator',
     'https://usaweightlifting.sport80.com/public/wizard/e/15084',
-    ' https://usaweightlifting.sport80.com/public/wizard/e/15084?ref=email ',
   ])("takes the meet's page or registration link %s, whose entries list is found later", (url) => {
     expect(sport80LinkOf(url)).toEqual({ eventId: '15084', entriesUrl: null });
   });

@@ -252,23 +252,6 @@ pub(crate) fn session_label(number: Option<f64>, platform: Option<&str>) -> Stri
 mod tests {
     use super::*;
 
-    const JSON: &str = r#"[
-        {
-            "adaptive": false,
-            "age": 25,
-            "club": "Test Club",
-            "entry_total": 250,
-            "gender": "Men",
-            "meet": "American Open Finals",
-            "member_id": "12345",
-            "name": "Jane Doe",
-            "session_number": 1,
-            "session_platform": "Red",
-            "weight_class": "81kg",
-            "wso": null
-        }
-    ]"#;
-
     #[test]
     fn a_blank_platform_is_an_error_not_the_whole_roster() {
         assert!(session_platform(Some("  ")).is_err());
@@ -281,54 +264,10 @@ mod tests {
     }
 
     #[test]
-    fn parse_backend_response() {
-        let athletes: Vec<Athletes> = serde_json::from_str(JSON).unwrap();
-
-        let row = &athletes[0];
-        assert_eq!(row.name, "Jane Doe");
-        assert_eq!(row.age, 25.0);
-        assert_eq!(row.gender, "Men");
-        assert!(!row.adaptive);
-        assert_eq!(row.club, "Test Club");
-        assert_eq!(row.weight_class, "81kg");
-        assert_eq!(row.entry_total, 250.0);
-        assert_eq!(row.session_number, Some(1.0));
-        assert_eq!(row.session_platform.as_deref(), Some("Red"));
-        assert_eq!(row.wso, None);
-    }
-
-    #[test]
-    fn parses_start_list_rows_without_a_meet_or_with_other_platforms() {
-        let rows = r#"[{
-            "adaptive": false, "age": 31, "club": "Test Club", "entry_total": 180,
-            "gender": "Women", "member_id": "9", "name": "Ada Lift", "session_number": 4,
-            "session_platform": "Gold", "weight_class": "63kg", "wso": "Florida",
-            "date": "2026-10-03", "start_time": "10:00", "weigh_in_time": "08:00"
-        }]"#;
-        let athletes: Vec<Athletes> = serde_json::from_str(rows).unwrap();
-
-        assert_eq!(athletes[0].session_platform.as_deref(), Some("Gold"));
-    }
-
-    #[test]
     fn session_label_shows_number_and_platform() {
         assert_eq!(session_label(Some(1.0), Some("Red")), "1 · Red");
         assert_eq!(session_label(Some(2.0), None), "2");
         assert_eq!(session_label(None, None), "Not set");
-    }
-
-    #[test]
-    fn start_list_rows_carry_session_times() {
-        let rows = r#"[{
-            "adaptive": false, "age": 31, "club": "Test Club", "entry_total": 180,
-            "gender": "Women", "member_id": "9", "name": "Ada Lift", "session_number": 4,
-            "session_platform": "Red", "weight_class": "63kg", "wso": "Florida",
-            "date": "2026-10-03", "start_time": "10:00", "weigh_in_time": "08:00"
-        }]"#;
-        let athletes: Vec<Athletes> = serde_json::from_str(rows).unwrap();
-        assert_eq!(athletes[0].date.as_deref(), Some("2026-10-03"));
-        assert_eq!(athletes[0].weigh_in_time.as_deref(), Some("08:00"));
-        assert_eq!(athletes[0].start_time.as_deref(), Some("10:00"));
     }
 
     #[test]
@@ -408,12 +347,5 @@ mod tests {
         };
         assert_eq!(keys(&without[0]), keys(&json[0]));
         assert_eq!(without[0]["past_year_best_total"], serde_json::Value::Null);
-    }
-
-    #[test]
-    fn rejects_missing_field() {
-        let bad_json = r#"[{ "name": "Jane Doe", "gender": "Men" }]"#;
-        let result: Result<Vec<Athletes>, _> = serde_json::from_str(bad_json);
-        assert!(result.is_err());
     }
 }

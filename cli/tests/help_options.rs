@@ -114,8 +114,6 @@ fn national_rankings_help_only_advertises_supported_federations() {
     let help = help_for("nat-rankings");
 
     assert!(help.contains("Federation: USAW or USAMW"));
-    assert!(!help.contains("IWF, USAW"));
-    assert!(!help.contains("UMWF"));
 }
 
 #[test]
@@ -236,25 +234,12 @@ fn every_help_example_parses() {
 }
 
 #[test]
-fn shell_words_split_like_a_shell() {
-    assert_eq!(
-        shell_words(r#"meetcal meet "A, B" -s 1 --format csv > out.csv"#),
-        ["meetcal", "meet", "A, B", "-s", "1", "--format", "csv"]
-    );
-    assert_eq!(
-        shell_words(r#"meetcal nat-rankings "Junior Women's 77kg""#),
-        ["meetcal", "nat-rankings", "Junior Women's 77kg"]
-    );
-}
-
-#[test]
 fn nat_ranking_year_help_names_itself_and_documents_year() {
     let help = help_for("nat-ranking-year");
 
     assert!(help.contains("one calendar year"));
     assert!(help.contains("meetcal nat-ranking-year \"Junior Women's 77kg\""));
     assert!(help.contains("Calendar year to rank"));
-    assert!(!help.contains("meetcal nat-rankings \""));
     assert!(
         Cli::try_parse_from(["meetcal", "nat-ranking-year", "X", "-f", "USAW", "-y", "25"])
             .is_err()

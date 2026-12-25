@@ -105,4 +105,19 @@ describe('urlwatch run (#576)', () => {
     ]);
     expect(page.saves).toEqual([{ url: 'https://example.test/events', error: 'the site answered with a SiteGround bot challenge instead of the page' }]);
   });
+
+  it('saves an error, not empty text, when the selector matches nothing', async () => {
+    jest.mocked(fetchPageText).mockResolvedValue('<div class="renamed"><p>Nationals</p></div>');
+    const page = deployment({ text: 'Nationals, April 20' });
+    expect((await page.runOnce()).map(({ status }) => status)).toEqual(['error']);
+    expect(page.saves).toEqual([{ url: 'https://example.test/events', error: '".content" matched nothing' }]);
+  });
+
+  it('rejects with the original error when the stored page cannot be read or saved', async () => {
+    const failed = new Error('Server Error');
+    const reject = async () => Promise.reject(failed);
+    const load = handlerOf<Record<string, never>>(run);
+    await expect(load({ runQuery: reject, runMutation: async () => null }, {})).rejects.toBe(failed);
+    await expect(load({ runQuery: async () => null, runMutation: reject }, {})).rejects.toBe(failed);
+  });
 });

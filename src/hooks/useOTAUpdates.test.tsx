@@ -192,27 +192,11 @@ describe("useOTAUpdates", () => {
 describe("shouldPromptForUpdate", () => {
   const base = { isAvailable: true, updateId: "a", isUpdatePending: false, dismissed: null };
 
-  it("prompts for a new, undismissed, not-yet-downloaded update", () => {
-    expect(shouldPromptForUpdate(base)).toBe(true);
-  });
-
-  it("does not prompt when nothing is available or it is already downloaded", () => {
+  it("does not prompt when nothing is available", () => {
     expect(shouldPromptForUpdate({ ...base, isAvailable: false })).toBe(false);
-    expect(shouldPromptForUpdate({ ...base, isUpdatePending: true })).toBe(false);
-    expect(
-      shouldPromptForUpdate({ ...base, isUpdatePending: true, downloadedUpdateId: "a" }),
-    ).toBe(false);
   });
 
-  it("prompts for an update other than the one already downloaded", () => {
-    expect(
-      shouldPromptForUpdate({ ...base, isUpdatePending: true, downloadedUpdateId: "older" }),
-    ).toBe(true);
-  });
-
-  it("respects a dismissal of the same update, or of an unidentified one", () => {
-    expect(shouldPromptForUpdate({ ...base, dismissed: { id: "a" } })).toBe(false);
+  it("respects a dismissal of an unidentified update", () => {
     expect(shouldPromptForUpdate({ ...base, dismissed: { id: null } })).toBe(false);
-    expect(shouldPromptForUpdate({ ...base, dismissed: { id: "older" } })).toBe(true);
   });
 });

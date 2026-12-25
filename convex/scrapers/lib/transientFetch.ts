@@ -21,15 +21,19 @@ export function gaveUp(url: string, method = 'GET') {
   };
 }
 
-const retryingRequest = <A>(send: () => Promise<A>, url: string, method?: string): Promise<A> =>
-  Effect.runPromise(retrying(requested(send), TRANSIENT_RETRY, gaveUp(url, method)));
+type JsonOptions = { timeoutMs?: number; headers?: Record<string, string> };
 
-export const fetchTextRetrying = (url: string, timeoutMs?: number): Promise<string> => retryingRequest(() => fetchText(url, timeoutMs), url);
+const retried = <A>(send: () => Promise<A>, url: string, method?: string) => retrying(requested(send), TRANSIENT_RETRY, gaveUp(url, method));
 
-export const fetchPdfRetrying = (url: string, timeoutMs?: number): Promise<Uint8Array> => retryingRequest(() => fetchPdf(url, timeoutMs), url);
+export const jsonRetried = (url: string, options?: JsonOptions) => retried(() => fetchJson(url, options), url);
 
-export const fetchJsonRetrying = (url: string, options?: { timeoutMs?: number; headers?: Record<string, string> }): Promise<unknown> =>
-  retryingRequest(() => fetchJson(url, options), url);
+export const pdfRetried = (url: string, timeoutMs?: number) => retried(() => fetchPdf(url, timeoutMs), url);
 
-export const postJsonRetrying = (url: string, body: unknown, options?: { timeoutMs?: number; headers?: Record<string, string> }): Promise<unknown> =>
-  retryingRequest(() => postJson(url, body, options), url, 'POST');
+export const fetchTextRetrying = (url: string, timeoutMs?: number): Promise<string> => Effect.runPromise(retried(() => fetchText(url, timeoutMs), url));
+
+export const fetchPdfRetrying = (url: string, timeoutMs?: number): Promise<Uint8Array> => Effect.runPromise(pdfRetried(url, timeoutMs));
+
+export const fetchJsonRetrying = (url: string, options?: JsonOptions): Promise<unknown> => Effect.runPromise(jsonRetried(url, options));
+
+export const postJsonRetrying = (url: string, body: unknown, options?: JsonOptions): Promise<unknown> =>
+  Effect.runPromise(retried(() => postJson(url, body, options), url, 'POST'));

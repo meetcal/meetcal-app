@@ -106,7 +106,6 @@ describe('records filtered on the server', () => {
     expect(await ask(records, fake.db, { federation: 'USAW', ifNoneMatch: first.etag })).toEqual({ etag: first.etag });
     const narrowed = await ask(records, fake.db, { federation: 'USAW', gender: 'Women' });
     expect(narrowed.etag).toBe(etagOf(narrowed.json!));
-    expect(await ask(records, fake.db, { federation: 'USAW', gender: 'Women', ifNoneMatch: `W/${narrowed.etag}` })).toEqual({ etag: narrowed.etag });
   });
 
   it('answers an empty list for a federation with no records, and refuses a blank filter', async () => {

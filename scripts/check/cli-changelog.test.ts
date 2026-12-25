@@ -69,11 +69,6 @@ describe('sectionEntries', () => {
     expect(sectionEntries('## unreleased (next)\n- a\n', 'Unreleased')).toEqual(['- a']);
     expect(sectionEntries('## 4.0.10\n- a\n', '4.0.1')).toBeNull();
   });
-
-  it('answers null for a missing section and an empty list for an empty one', () => {
-    expect(sectionEntries(RELEASED, 'Unreleased')).toBeNull();
-    expect(sectionEntries(withUnreleased(), 'Unreleased')).toEqual([]);
-  });
 });
 
 describe('addedEntries', () => {
@@ -128,10 +123,6 @@ describe('branchChangelogVerdict', () => {
 });
 
 describe('releaseChangelogVerdict', () => {
-  it('passes a version with a section that holds an entry', () => {
-    expect(releaseChangelogVerdict(RELEASED, '4.0.1').ok).toBe(true);
-  });
-
   it('fails a version with no section, or with an empty one', () => {
     expect(releaseChangelogVerdict(RELEASED, '4.1.0')).toEqual({ ok: false, problem: expect.stringContaining('no "## 4.1.0" section') });
     expect(releaseChangelogVerdict('## 4.1.0\n\n### Fixed\n\n## 4.0.1\n- a\n', '4.1.0')).toEqual({

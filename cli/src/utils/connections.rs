@@ -153,7 +153,7 @@ mod tests {
             let origin = origin.clone();
             async move { wait_for_connection(&origin).await.is_none() }
         });
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::task::yield_now().await;
         assert!(!waiting.is_finished());
         connections_made().send_modify(|made| *made += 1);
         let released = tokio::time::timeout(Duration::from_secs(2), waiting)
@@ -174,7 +174,8 @@ mod tests {
             let origin = origin.clone();
             async move { wait_for_connection(&origin).await }
         });
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::task::yield_now().await;
+        assert!(!waiting.is_finished());
         drop(first);
         let next = tokio::time::timeout(Duration::from_secs(2), waiting)
             .await

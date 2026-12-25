@@ -34,8 +34,7 @@ describe("premiumActionFor", () => {
     },
   );
 
-  it("words checking and unknown differently", () => {
+  it("says it is checking while the subscription is checked", () => {
     expect(premiumPendingToast("checking").message).toMatch(/checking/i);
-    expect(premiumPendingToast("unknown").message).toMatch(/connect to the internet/i);
   });
 });

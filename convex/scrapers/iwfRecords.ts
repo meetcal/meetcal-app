@@ -9,10 +9,11 @@ import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 import { fetchJson, requested, retrying, throttledOrTransient, type RetryPolicy } from './lib/http';
 import { BrowserlessKeyError, BrowserlessQuotaError, ChallengeError, unblockedHtml } from './lib/browserless';
-import { parsing, runScraper, SourceUnreadable } from './lib/sourceError';
+import { parsing, runScraper, SourceUnreadable, storing, type StoreFailed } from './lib/sourceError';
 import { sourcesFailed } from '../lib/cronAlerts';
 import { classKey } from '../lib/normalize';
-import type { RecordHolder } from './parse/holder';
+import { LIFT_NAMES, liftOf, setLift, type RecordClassName } from './parse/recordClass';
+import { recordRow } from './lib/recordRows';
 import { IWF_PAGES, parseIwfWikitext, wikitextOf, wikitextUrl, type IwfRecord } from './parse/iwfRecords';
 import { iwfSiteUrl, parseIwfSiteHtml } from './parse/iwfSite';
 
@@ -64,14 +65,7 @@ const fromWikipedia = Effect.fnUntraced(function* () {
   return records;
 });
 
-type StoredRecord = Partial<Record<'snatchRecord' | 'cjRecord' | 'totalRecord', number>> &
-  Partial<Record<'snatchBy' | 'cjBy' | 'totalBy', RecordHolder>> & { ageCategory: string; gender: string; weightClass: string };
-
-const LIFT_HOLDERS = [
-  ['snatchRecord', 'snatchBy'],
-  ['cjRecord', 'cjBy'],
-  ['totalRecord', 'totalBy'],
-] as const;
+type StoredRecord = RecordClassName & Partial<Omit<ReturnType<typeof recordRow>, 'recordType' | 'wso'>>;
 
 export function keepStoredHolders(records: readonly IwfRecord[], stored: readonly StoredRecord[]): IwfRecord[] {
   const byKey = new Map(stored.map((r) => [classKey(r), r]));
@@ -79,9 +73,10 @@ export function keepStoredHolders(records: readonly IwfRecord[], stored: readonl
     const before = byKey.get(classKey(record));
     if (!before) return record;
     const kept = { ...record };
-    for (const [lift, holder] of LIFT_HOLDERS) {
-      const storedHolder = before[holder];
-      if (before[lift] === record[lift] && storedHolder) kept[holder] = storedHolder;
+    for (const lift of LIFT_NAMES) {
+      const { value } = liftOf(record, lift);
+      const holder = before[`${lift}By`];
+      if (before[`${lift}Record`] === value && holder) setLift(kept, lift, value, holder);
     }
     return kept;
   });
@@ -117,12 +112,12 @@ const readIwfSite = (token: string): Effect.Effect<SiteRead> =>
 const store = Effect.fnUntraced(function* (ctx: ActionCtx, token: string | undefined, { source, records: read }: Found, dryRun: boolean | undefined) {
   let records = read;
   if (token && source === 'wikipedia') {
-    const stored: StoredRecord[] = yield* Effect.promise(() => ctx.runQuery(internal.scrapers.queries.storedRecords, { recordType: 'IWF' }));
+    const stored: StoredRecord[] = yield* storing(() => ctx.runQuery(internal.scrapers.queries.storedRecords, { recordType: 'IWF' }));
     records = keepStoredHolders(records, stored);
   }
   if (dryRun) return { source, records, ...NOTHING };
-  const rows = records.map((r) => ({ recordType: 'IWF', ...r }));
-  const result: Omit<RunResult, 'source' | 'records'> = yield* Effect.promise(() => ctx.runMutation(internal.ingest.replaceRecordSet, { recordType: 'IWF', rows }));
+  const rows = records.map((record) => recordRow({ recordType: 'IWF' }, record));
+  const result: Omit<RunResult, 'source' | 'records'> = yield* storing(() => ctx.runMutation(internal.ingest.replaceRecordSet, { recordType: 'IWF', rows }));
   return { source, records, ...result };
 });
 
@@ -135,7 +130,7 @@ const storeWikipedia = (ctx: ActionCtx, token: string | undefined, dryRun: boole
         return undefined;
       }),
     ),
-    Effect.flatMap((found): Effect.Effect<RunResult> => (found ? store(ctx, token, found, dryRun) : Effect.succeed(SKIPPED))),
+    Effect.flatMap((found): Effect.Effect<RunResult, StoreFailed> => (found ? store(ctx, token, found, dryRun) : Effect.succeed(SKIPPED))),
   );
 
 const syncWorldRecords = Effect.fnUntraced(function* (ctx: ActionCtx, dryRun: boolean | undefined) {

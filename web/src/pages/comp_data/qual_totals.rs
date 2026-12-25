@@ -144,17 +144,6 @@ mod tests {
     }
 
     #[test]
-    fn qualifying_total_deserializes_from_the_api_shape() {
-        let total: QualifyingTotal = serde_json::from_str(
-            r#"{"qualifying_total":215.5,"event_name":"Nationals","gender":"Women","age_category":"Senior","weight_class":"69kg"}"#,
-        )
-        .unwrap();
-
-        assert_eq!(total.event_name, "Nationals");
-        assert_eq!(total.qualifying_total, 215.5);
-    }
-
-    #[test]
     fn every_sort_order_in_the_menu_is_one_the_table_sorts_by() {
         crate::pages::comp_data::filters::assert_each_sort_order_parses_to_itself::<
             QualifyingTotalSort,

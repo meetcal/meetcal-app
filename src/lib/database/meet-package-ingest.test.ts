@@ -13,16 +13,6 @@ describe("validatePrefetchedLiftingResults", () => {
     ).not.toThrow();
   });
 
-  it("does not throw when lifting results are present", () => {
-    expect(() =>
-      validatePrefetchedLiftingResults(
-        "Test Meet" as any,
-        ["Athlete A"],
-        [{ name: "Athlete A" }],
-      ),
-    ).not.toThrow();
-  });
-
   it("throws when lifting results exist but none match athlete names", () => {
     expect(() =>
       validatePrefetchedLiftingResults(

@@ -1,67 +1,34 @@
 'use node';
 
+import * as Effect from 'effect/Effect';
 import { v } from 'convex/values';
-import { internalAction } from '../_generated/server';
-import { internal } from '../_generated/api';
-import { fetchBytes, fetchText } from './lib/http';
+import { internalAction, type ActionCtx } from '../_generated/server';
+import { fetchBytes, fetchText, requested } from './lib/http';
 import { pdfLines } from './lib/pdf';
-import { findRecordsPdfUrl, parseRecordsReport, type UsawRecord } from './parse/records';
-import { sourcesFailed } from '../lib/cronAlerts';
-import { previewPrune, writeThenPrune } from './lib/prune';
-import { recordRow, type RowOutcome as Outcome, tally } from './lib/recordRows';
+import type { SyncOptions } from './lib/prune';
+import { syncRecordType, type RecordSyncResult } from './lib/recordSync';
+import { decoding, parsing, runScraper, SourceUnreadable } from './lib/sourceError';
+import { findRecordsPdfUrl, parseRecordsReport } from './parse/records';
 
 const PAGE_URL = 'https://www.usaweightlifting.org/american-records';
 
+const unknownAgeFailure = (code: string) => ({
+  source: `age group ${code}`,
+  error: `${JSON.stringify(code)} is not an age group the parser knows (parse/records.ts ageCategory); its rows were not stored`,
+});
 
-type RunResult = {
-  pdfUrl: string;
-  records: UsawRecord[];
-  inserted: number;
-  updated: number;
-  deleted: string[];
-  unknownAgeGroups: string[];
-  pruneRefused?: string;
-};
-
-const unknownAgeFailures = (codes: readonly string[]) =>
-  codes.map((code) => ({ source: `age group ${code}`, error: `${JSON.stringify(code)} is not an age group the parser knows (parse/records.ts ageCategory); its rows were not stored` }));
+const syncUsawRecords = Effect.fnUntraced(function* (ctx: ActionCtx, { dryRun, allowShrink }: SyncOptions) {
+  const page = yield* requested(() => fetchText(PAGE_URL));
+  const pdfUrl = yield* parsing(() => findRecordsPdfUrl(page, PAGE_URL));
+  if (!pdfUrl) return yield* new SourceUnreadable({ message: 'records: no current American Records PDF on the page' });
+  const bytes = yield* requested(() => fetchBytes(pdfUrl, 120_000));
+  const lines = yield* decoding(() => pdfLines(bytes));
+  const { records, unknownAgeGroups } = yield* parsing(() => parseRecordsReport(lines));
+  const failures = unknownAgeGroups.map(unknownAgeFailure);
+  return { pdfUrl, ...(yield* syncRecordType(ctx, { job: 'records', recordType: 'USAW', source: pdfUrl, records, failures, dryRun, allowShrink })) };
+});
 
 export const run = internalAction({
   args: { dryRun: v.optional(v.boolean()), allowShrink: v.optional(v.boolean()) },
-  handler: async (ctx, { dryRun, allowShrink }): Promise<RunResult> => {
-    const pdfUrl = findRecordsPdfUrl(await fetchText(PAGE_URL), PAGE_URL);
-    if (!pdfUrl) throw new Error('records: no current American Records PDF on the page');
-    const { records, unknownAgeGroups } = parseRecordsReport(await pdfLines(await fetchBytes(pdfUrl, 120_000)));
-    if (records.length === 0) {
-      if (unknownAgeGroups.length) throw sourcesFailed(`records: nothing read from ${pdfUrl}`, unknownAgeFailures(unknownAgeGroups));
-      throw new Error(`records: nothing parsed from ${pdfUrl}`);
-    }
-    const prune = (options: { allowShrink: boolean; dryRun: boolean }): Promise<{ deleted: string[] }> =>
-      ctx.runMutation(internal.ingest.pruneRecords, {
-        recordType: 'USAW',
-        keep: records.map((r) => ({ ageCategory: r.ageCategory, gender: r.gender, weightClass: r.weightClass })),
-        ...options,
-      });
-    if (dryRun) {
-      const preview = unknownAgeGroups.length ? { deleted: [] } : await previewPrune(prune, allowShrink ?? false);
-      return { pdfUrl, records, inserted: 0, updated: 0, unknownAgeGroups, ...preview };
-    }
-
-    const upsert = (): Promise<Outcome[]> =>
-      ctx.runMutation(internal.ingest.upsertRecords, {
-        allowShrink: allowShrink ?? false,
-        rows: records.map((r) => recordRow({ recordType: r.recordType }, r)),
-      });
-    const log = (outcomes: Outcome[], deleted: string[]) => {
-      const { inserted, updated } = tally(outcomes);
-      console.log(`records: ${records.length} parsed, ${inserted} inserted, ${updated} updated, ${deleted.length} deleted${deleted.length ? ` (${deleted.join(', ')})` : ''}`);
-      return { inserted, updated };
-    };
-    if (unknownAgeGroups.length) {
-      log(await upsert(), []);
-      throw sourcesFailed('records: age groups not read, stale classes not pruned', unknownAgeFailures(unknownAgeGroups));
-    }
-    const { written, deleted } = await writeThenPrune(prune, allowShrink ?? false, upsert);
-    return { pdfUrl, records, ...log(written, deleted), deleted, unknownAgeGroups };
-  },
+  handler: async (ctx, options): Promise<RecordSyncResult & { pdfUrl: string }> => await runScraper(syncUsawRecords(ctx, options)),
 });

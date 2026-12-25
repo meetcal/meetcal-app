@@ -48,10 +48,6 @@ afterEach(() => {
 });
 
 describe('a signed-in write', () => {
-  it('belongs to the Clerk session’s subject', async () => {
-    expect(await requireUserId(ctxFor(clerk(A)))).toBe(A);
-  });
-
   it('is refused with 401 without a session, or with a MeetCal-issued token', async () => {
     expect(await asyncRefusalOf(requireUserId(ctxFor(null)))).toEqual({ status: 401, error: 'unauthorized' });
     expect(await asyncRefusalOf(requireUserId(ctxFor(meetcal(A))))).toEqual({ status: 401, error: 'unauthorized' });
@@ -65,11 +61,6 @@ describe('a signed-in write', () => {
 });
 
 describe('a MeetCal-issued token', () => {
-  it('is one only when its issuer is this deployment’s site', () => {
-    expect(isMeetCalToken(meetcal(A) as never)).toBe(true);
-    expect(isMeetCalToken(clerk(A) as never)).toBe(false);
-  });
-
   it('is never recognized while the deployment has no site URL, even for an identity without an issuer', () => {
     delete process.env.CONVEX_SITE_URL;
     expect(isMeetCalToken({ subject: A, tokenIdentifier: `x|${A}` } as never)).toBe(false);

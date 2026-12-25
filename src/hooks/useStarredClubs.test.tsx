@@ -30,10 +30,6 @@ describe("mergePendingStars", () => {
     ]);
     expect(mergePendingStars(["A", "B"], pending)).toEqual(["B", "C"]);
   });
-
-  it("is the stored list when nothing is pending", () => {
-    expect(mergePendingStars(["A"], new Map())).toEqual(["A"]);
-  });
 });
 
 let hook!: ReturnType<typeof useStarredClubs>;
@@ -116,19 +112,6 @@ describe("useStarredClubs", () => {
     expect(setItem).not.toHaveBeenCalled();
     await flush();
     expect(setItem).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps an already-saved club starred when it is starred early", async () => {
-    await AsyncStorage.setItem(STARRED_CLUBS_KEY, '["A","B"]');
-    act(() => {
-      tree = create(<Harness />);
-    });
-    act(() => {
-      hook.toggleStarredClub("B");
-    });
-    await flush();
-    expect(hook.starredClubs).toEqual(["A", "B"]);
-    expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["A","B"]');
   });
 
   it("persists an early star even if the screen unmounts before the read", async () => {

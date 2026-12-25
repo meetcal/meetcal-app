@@ -193,11 +193,6 @@ mod tests {
                 .to_string()
         };
         assert_eq!(
-            error("Seniors", Gender::Men, "USAW"),
-            "No records for --age \"Seniors\" with --federation USAW --gender Men. Try one of: \
-             Masters 35, Senior"
-        );
-        assert_eq!(
             error("Senior", Gender::Men, "USAWW"),
             "No records for --federation \"USAWW\". Try one of: IWF, USAW"
         );

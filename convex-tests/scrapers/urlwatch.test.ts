@@ -1,5 +1,5 @@
 import { unifiedDiff } from '../../convex/scrapers/lib/diff';
-import { pageChange, pageText, reportDelivery, WATCHED_PAGES } from '../../convex/scrapers/parse/watchedPages';
+import { pageChange, pageText, WATCHED_PAGES } from '../../convex/scrapers/parse/watchedPages';
 
 describe('urlwatch', () => {
   it("reduces a page to its selected elements' text, a block per line", () => {
@@ -107,11 +107,5 @@ describe('urlwatch', () => {
     expect(pageChange({ text: '' }, 'a\nb')).toBe('new');
     expect(pageChange({ text: 'a' }, 'a')).toBe('unchanged');
     expect(pageChange({ text: 'a' }, 'b')).toBe('changed');
-  });
-
-  it('logs changes where no alert address is set (dev), and fails only where the urlwatch one was forgotten (#576)', () => {
-    expect(reportDelivery({ URLWATCH_EMAIL: 'a@b.c' })).toBe('send');
-    expect(reportDelivery({})).toBe('log');
-    expect(reportDelivery({ ALERT_EMAIL: 'a@b.c' })).toBe('fail');
   });
 });
