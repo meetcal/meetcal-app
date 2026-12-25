@@ -82,16 +82,13 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
         return current === null || resource.getKey(...current) !== requestKey;
       };
 
-      const compareWith =
-        preloadedCache !== undefined
-          ? preloadedCache
-          : sourceRef.current !== null && shownIsStoredRef.current
-            ? shownRef.current
-            : undefined;
+      const revalidate = () => {
+        if (preloadedCache !== undefined) return resource.revalidateWithCached(preloadedCache, ...activeParams);
+        if (sourceRef.current !== null && shownIsStoredRef.current) return resource.revalidateShown(shownRef.current, ...activeParams);
+        return resource.revalidate(...activeParams);
+      };
       try {
-        const result = compareWith === undefined
-          ? await resource.revalidate(...activeParams)
-          : await resource.revalidateWithCached(compareWith, ...activeParams);
+        const result = await revalidate();
         if (isStale()) return true;
         shownIsStoredRef.current = result.stored !== false;
         shownTagRef.current = result.tag;

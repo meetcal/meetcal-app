@@ -12,6 +12,8 @@ export type TaggedFresh<T> = { status: "unchanged" } | { status: "fresh"; data: 
 
 type Stored<T> = ResourceCacheEntry<T> | null | void;
 
+type ComparisonOrigin = "disk" | "screen";
+
 type StoreOutcome = { stored: true } | { stored: false; storeError: unknown };
 
 export type ResourceFeed<T, TParams extends readonly unknown[]> =
@@ -54,6 +56,7 @@ export type MutableResource<T, TParams extends readonly unknown[]> = {
     cached: ResourceCacheEntry<T> | null,
     ...params: TParams
   ): Promise<ResourceRevalidation<T>>;
+  revalidateShown(shown: ResourceCacheEntry<T>, ...params: TParams): Promise<ResourceRevalidation<T>>;
   publishFresh(data: T, ...params: TParams): Promise<ResourceRevalidation<T>>;
   subscribe: (key: string, listener: (result: ResourceRevalidation<T>) => void) => () => void;
   isEqual(left: T, right: T): boolean;
@@ -144,11 +147,28 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
     console.warn("Failed to persist fresh resource data; serving it uncached", { key, error: storeError });
     return { stored: false, storeError };
   };
+  const isMissingFromDisk = async (params: TParams): Promise<boolean> => {
+    try {
+      return (await config.loadCached(...params)) === null;
+    } catch {
+      return false;
+    }
+  };
+  const storeAgainIfMissing = async (shown: ResourceCacheEntry<T>, params: TParams): Promise<StoreOutcome> => {
+    if (!(await isMissingFromDisk(params))) return { stored: true };
+    try {
+      await source.persist(shown.data, shown.tag ?? null, ...params);
+      return { stored: true };
+    } catch (storeError) {
+      return reportFailedStore(config.getKey(...params), storeError);
+    }
+  };
   const acceptFresh = async (
     cacheEntry: ResourceCacheEntry<T> | null,
     fresh: T,
     tag: string | null,
     params: TParams,
+    origin: ComparisonOrigin = "disk",
   ): Promise<ResourceRevalidation<T>> => {
     const key = config.getKey(...params);
     const knownTag = cacheEntry?.tag ?? null;
@@ -173,6 +193,8 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
         const failed = reportFailedStore(key, persistError);
         if (changed) outcome = failed;
       }
+    } else if (origin === "screen") {
+      outcome = await storeAgainIfMissing({ ...cacheEntry, tag }, params);
     }
     if (!changed) await markVerified(key, params);
 
@@ -188,9 +210,10 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
     publish(key, result);
     return result;
   };
-  const revalidateWithCached = async (
+  const revalidateAgainst = async (
     cached: ResourceCacheEntry<T> | null | undefined,
-    ...params: TParams
+    origin: ComparisonOrigin,
+    params: TParams,
   ) => {
     const key = config.getKey(...params);
     const existingRequest = inFlightRequests.get(key);
@@ -204,18 +227,20 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
       const answer = await source.fetch(knownTag, ...params);
       if (answer.status === "unchanged") {
         if (!cacheEntry) throw new Error(`${key} answered unchanged with nothing cached`);
+        const outcome = origin === "screen" ? await storeAgainIfMissing(cacheEntry, params) : null;
         const result: ResourceRevalidation<T> = {
           data: cacheEntry.data,
           changed: false,
           lastUpdatedAt: cacheEntry.lastUpdatedAt ?? Date.now(),
           source: "network",
+          ...outcome,
           tag: knownTag,
         };
         await markVerified(key, params);
         publish(key, result);
         return result;
       }
-      return acceptFresh(cacheEntry, answer.data, answer.tag, params);
+      return acceptFresh(cacheEntry, answer.data, answer.tag, params, origin);
     })().finally(() => inFlightRequests.delete(key));
 
     inFlightRequests.set(key, request);
@@ -225,9 +250,9 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
   return {
     getKey: (...params) => config.getKey(...params),
     loadCached: (...params) => config.loadCached(...params),
-    revalidate: async (...params) => revalidateWithCached(undefined, ...params),
-    revalidateWithCached: async (cached, ...params) =>
-      revalidateWithCached(cached, ...params),
+    revalidate: async (...params) => revalidateAgainst(undefined, "disk", params),
+    revalidateWithCached: async (cached, ...params) => revalidateAgainst(cached, "disk", params),
+    revalidateShown: async (shown, ...params) => revalidateAgainst(shown, "screen", params),
     publishFresh: async (data, ...params) =>
       acceptFresh(await config.loadCached(...params), data, null, params),
     subscribe: (key, listener) => {

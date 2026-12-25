@@ -48,28 +48,88 @@ describe("useMutableResource", () => {
   });
 
   it("compares a refresh with what is on screen and keeps its identity when unchanged", async () => {
-    const loadCached = jest.fn(async () => ({ data: [{ id: "same" }], lastUpdatedAt: 1 }));
+    const persist = jest.fn(async () => null);
     const resource = createMutableResource<Row[], [string]>({
       getKey: (param) => `identity:${param}`,
-      loadCached,
-      source: {
-        kind: "plain",
-        fetch: async () => [{ id: "same" }],
-        persist: async (data) => ({ data, lastUpdatedAt: 2 }),
-      },
+      loadCached: async () => ({ data: [{ id: "same" }], lastUpdatedAt: 1 }),
+      source: { kind: "plain", fetch: async () => [{ id: "same" }], persist },
     });
     harness(resource, "a");
     await flushEffects();
     await flushEffects();
     const shown = captured!.data;
-    loadCached.mockClear();
 
     await act(async () => {
       await captured!.refresh();
     });
 
-    expect(loadCached).not.toHaveBeenCalled();
     expect(captured!.data).toBe(shown);
+    expect(persist).not.toHaveBeenCalled();
+  });
+
+  describe("when Clear Cache removed the stored copy under a mounted screen", () => {
+    type StoredRows = ResourceCacheEntry<Row[]> | null;
+    const rows = [{ id: "same" }];
+
+    function resourceOverDisk(kind: "plain" | "tagged") {
+      const disk: { entry: StoredRows } = { entry: { data: rows, lastUpdatedAt: 1, tag: kind === "tagged" ? '"v1"' : null } };
+      const persist = jest.fn(async (data: Row[], tag: string | null) => (disk.entry = { data, lastUpdatedAt: 2, tag }));
+      const resource = createMutableResource<Row[], [string]>({
+        getKey: (param) => `cleared-${kind}:${param}`,
+        loadCached: async () => disk.entry,
+        source:
+          kind === "plain"
+            ? { kind, fetch: async () => [...rows], persist: (data) => persist(data, null) }
+            : {
+                kind,
+                fetch: async (knownTag) =>
+                  knownTag === '"v1"' ? { status: "unchanged" } : { status: "fresh", data: [...rows], tag: '"v1"' },
+                persist: (data, tag) => persist(data, tag),
+              },
+      });
+      return { disk, persist, resource };
+    }
+
+    async function showThenClear(kind: "plain" | "tagged") {
+      const over = resourceOverDisk(kind);
+      harness(over.resource, "a");
+      await flushEffects();
+      await flushEffects();
+      over.disk.entry = null;
+      return { ...over, shown: captured!.data };
+    }
+
+    it.each(["plain", "tagged"] as const)("a refresh that finds nothing new writes a %s resource back once", async (kind) => {
+      const { disk, persist, shown } = await showThenClear(kind);
+
+      await act(async () => {
+        await captured!.refresh();
+      });
+      expect(disk.entry).toEqual({ data: rows, lastUpdatedAt: 2, tag: kind === "tagged" ? '"v1"' : null });
+      expect(captured!.data).toBe(shown);
+
+      await act(async () => {
+        await captured!.refresh();
+      });
+      expect(persist).toHaveBeenCalledTimes(1);
+    });
+
+    it("tries again on the next refresh when that write fails", async () => {
+      jest.spyOn(console, "warn").mockImplementation(() => {});
+      const { disk, persist } = await showThenClear("tagged");
+      persist.mockRejectedValueOnce(new Error("SQLITE_FULL"));
+
+      await act(async () => {
+        await captured!.refresh();
+      });
+      expect(disk.entry).toBeNull();
+      await act(async () => {
+        await captured!.refresh();
+      });
+
+      expect(disk.entry).toMatchObject({ data: rows, tag: '"v1"' });
+      jest.restoreAllMocks();
+    });
   });
 
   it("writes an answer again after its earlier write failed", async () => {

@@ -64,6 +64,30 @@ describe("meetsListResource", () => {
     expect((await getCachedMeets()).map((m) => m.name)).toEqual(["Meet A"]);
   });
 
+  it("stores the list again when a refresh of the list on screen finds nothing new and Clear Cache removed the stored one", async () => {
+    jest.mocked(fetchApiMeets).mockResolvedValue([meet("Meet A")]);
+    const shown = await meetsListResource.revalidate();
+    await AsyncStorage.removeItem(MEETS_LIST_CACHE_KEY);
+
+    const answer = await meetsListResource.revalidateShown(shown);
+
+    expect(answer.changed).toBe(false);
+    expect((await getCachedMeets()).map((m) => m.name)).toEqual(["Meet A"]);
+  });
+
+  it("says a list the phone refused to store is not stored, so the next refresh writes it", async () => {
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const diskFull = new Error("SQLITE_FULL");
+    jest.mocked(fetchApiMeets).mockResolvedValue([meet("Meet A")]);
+    jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(diskFull);
+
+    await expect(meetsListResource.revalidate()).resolves.toMatchObject({ stored: false, storeError: diskFull });
+    await expect(meetsListResource.revalidate()).resolves.toMatchObject({ stored: true });
+
+    expect((await getCachedMeets()).map((m) => m.name)).toEqual(["Meet A"]);
+    warned.mockRestore();
+  });
+
   it("asks nothing offline and does not report the missing connection as an error", async () => {
     const reported = jest.spyOn(console, "error").mockImplementation(() => {});
     jest.mocked(isNetworkAvailable).mockResolvedValue(false);
