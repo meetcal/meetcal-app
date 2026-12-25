@@ -1294,20 +1294,6 @@ mod properties {
             let reason = data.get("error").and_then(Value::as_str).unwrap_or(&message);
             prop_assert!(error.to_string().ends_with(reason), "{error}");
         }
-
-",
-            is_done in any::<bool>(),
-        ) {
-            let page: Page = serde_json::from_value(json!({
-                "json": serde_json::to_string(&rows).unwrap(),
-                "cursor": cursor,
-                "isDone": is_done,
-            }))
-            .unwrap();
-            prop_assert_eq!(serde_json::from_str::<Vec<u32>>(&page.json).unwrap(), rows);
-            prop_assert_eq!(page.cursor, cursor);
-            prop_assert_eq!(page.is_done, is_done);
-        }
     }
 
     fn answer(value: Value) -> QueryResponse {

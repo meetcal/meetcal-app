@@ -327,13 +327,13 @@ async fn an_answer_cut_short_every_time_says_to_check_the_connection() {
     assert_eq!(requests.lock().unwrap().len(), 3);
 }
 
+const PORT_NO_TEST_CAN_BE_GIVEN: &str = "http://127.0.0.1:1";
+
 #[tokio::test]
 async fn an_unreachable_deployment_says_to_check_the_connection() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let base_url = format!("http://{}", listener.local_addr().unwrap());
-    drop(listener);
-
-    let error = fetch(&base_url).await.expect_err("nothing listens there");
+    let error = fetch(PORT_NO_TEST_CAN_BE_GIVEN)
+        .await
+        .expect_err("nothing listens there");
 
     assert_eq!(
         error.to_string(),

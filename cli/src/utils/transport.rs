@@ -364,16 +364,18 @@ mod tests {
         assert_eq!(*served.lock().unwrap(), 1);
     }
 
+    const PORT_NO_TEST_CAN_BE_GIVEN: &str = "http://127.0.0.1:1";
+
     #[tokio::test]
     async fn an_unreachable_deployment_fails_every_later_read_at_once() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base_url = format!("http://{}", listener.local_addr().unwrap());
-        drop(listener);
-
         let started = Instant::now();
-        let error = send(request(&base_url), "test:first", Sending::READ)
-            .await
-            .unwrap_err();
+        let error = send(
+            request(PORT_NO_TEST_CAN_BE_GIVEN),
+            "test:first",
+            Sending::READ,
+        )
+        .await
+        .unwrap_err();
         assert_eq!(
             error.to_string(),
             "Could not reach MeetCal. Check your internet connection and try again."
@@ -381,9 +383,13 @@ mod tests {
         assert!(started.elapsed() >= Duration::from_secs(1));
 
         let started = Instant::now();
-        let error = send(request(&base_url), "test:second", Sending::READ)
-            .await
-            .unwrap_err();
+        let error = send(
+            request(PORT_NO_TEST_CAN_BE_GIVEN),
+            "test:second",
+            Sending::READ,
+        )
+        .await
+        .unwrap_err();
         assert_eq!(
             error.to_string(),
             "Could not reach MeetCal. Check your internet connection and try again."
