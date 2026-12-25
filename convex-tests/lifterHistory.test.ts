@@ -208,6 +208,13 @@ describe('one athlete’s results', () => {
       expect(onlyOthers).toMatchObject({ kind: 'results', lifter: { id: '77' }, json: '[]' });
     });
 
+    it('never gets an unlinked result that counts as a different lifter’s', async () => {
+      const marked = result({ eventId: '700', meet: 'Marked Meet', date: '2015-01-01', soleLifterId: '20730' });
+      expect(rowsOf(await ask(unlinkedMember([old, others, marked]), { name: 'Taylor Johnson', membership: '900' }))).toEqual([['Old Meet', undefined]]);
+      expect(await ask(unlinkedMember([others, marked]), { name: 'Taylor Johnson', membership: '900' })).toMatchObject({ lifter: { id: '77' }, json: '[]' });
+      expect(rowsOf(await ask(unlinkedMember([old, others, marked]), { name: 'Taylor Johnson', other: true }))).toEqual([['Marked Meet', undefined], ['Old Meet', undefined]]);
+    });
+
     it('gets only their own results once one is linked, and a lifter asked for by id is answered as before', async () => {
       const own = result({ eventId: '600', meet: 'Own Meet', date: '2024-01-01', lifterId: '77', lifterMatch: 'history' });
       expect(rowsOf(await ask(unlinkedMember([old, own]), { name: 'Taylor Johnson', membership: '900' }))).toEqual([['Own Meet', '77']]);

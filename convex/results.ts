@@ -10,7 +10,7 @@ import { canadianLifters } from './lib/wchLifters';
 import { WCH_FEDERATION, WCH_ID_PREFIX } from './lib/wch';
 import { historyRows, latestMeetBests, readSummaries, type Mark, type Summary } from './lib/history';
 import { addBests, type Candidate, checkLeaderboardArgs, fromCompactRow, isAskedFederation, type LeaderboardRow, leaderboardRow, monthSlices, parseCompactRows, pruneBests, rankBests, toCompactRow, readCompactRow } from './lib/leaderboard';
-import { soleLifter } from './lib/lifterKeys';
+import { countedLifterOf, soleLifter } from './lib/lifterKeys';
 import { checkEliteArgs, type EliteAnswer, type EliteMember, type EliteRegistration, type EliteStandard, isLinkedMemberOrNull, isMemberOf, latestRegistration, type LinkedMember, type MemberResult, ownerOfResult, rankAll, standardTables } from './lib/elite';
 import { byNameThenNewest, computeMeetResults, meetResultTitles } from './lib/meetData';
 import { editionSummaries, newestEditionFirst, type EditionSummary } from './lib/meetSummary';
@@ -489,7 +489,7 @@ export const athlete = premiumQuery('results:athlete', {
       const [lifter, rows] = await Promise.all([lifterById(ctx, athleteId), rowsOfLifter(ctx, athleteId, [nameKey])]);
       return athleteResults(lifterCard(athleteId, lifter, rows, year), rows, args.cutoffDate);
     };
-    let memberWithoutResults: AthleteResults | null = null;
+    let memberWithoutResults: { id: string; answer: AthleteResults } | null = null;
     if (args.lifter !== undefined) {
       requireNonEmpty('lifter', args.lifter);
       if (!args.lifter.startsWith(WCH_ID_PREFIX)) return await sport80Answer(args.lifter);
@@ -499,7 +499,7 @@ export const athlete = premiumQuery('results:athlete', {
       if (member !== null && shown(federationOfSiteId(member))) {
         const own = await sport80Answer(member);
         if (hasResults(own)) return own;
-        memberWithoutResults = own;
+        memberWithoutResults = { id: member, answer: own };
       }
     }
     const cached = args.lifter === undefined ? (await readShownHistories(ctx, [nameKey], shown)).get(nameKey) ?? [] : [];
@@ -507,10 +507,12 @@ export const athlete = premiumQuery('results:athlete', {
       ? await canadianLifters(await historyRows(ctx, nameKey))
       : null;
     const history = canada ? newestFirst([...cached.filter((row) => row.federation !== WCH_FEDERATION), ...canada.results]) : cached;
-    if (memberWithoutResults !== null || (args.other === true && args.lifter === undefined)) {
-      const others = athleteResults(null, history.filter(unlinked), args.cutoffDate);
-      return memberWithoutResults !== null && !hasResults(others) ? memberWithoutResults : others;
+    if (memberWithoutResults !== null) {
+      const { id, answer } = memberWithoutResults;
+      const unclaimed = history.filter((row) => (countedLifterOf(row) ?? id) === id);
+      return unclaimed.length > 0 ? athleteResults(null, unclaimed, args.cutoffDate) : answer;
     }
+    if (args.other === true && args.lifter === undefined) return athleteResults(null, history.filter(unlinked), args.cutoffDate);
     const byLifter = rowsByLifter(history);
     const answer = async (id: string) => {
       if (!id.startsWith(WCH_ID_PREFIX)) return await sport80Answer(id);
