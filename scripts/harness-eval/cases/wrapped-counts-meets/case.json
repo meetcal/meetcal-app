@@ -1,0 +1,29 @@
+{
+  "title": "Counts a meet listed twice once, without merging two editions of a recurring meet",
+  "failureClass": "name-as-identity",
+  "base": "f977ef60",
+  "seenIn": ["PR #451", "PR #465", "PR #458", "PR #173"],
+  "checks": [
+    {
+      "kind": "command",
+      "id": "listed-twice-counts-once",
+      "run": "cp $CASE_DIR/hidden.test.ts.txt convex-tests/chaos/hidden.chaos.integration.test.ts && bunx vitest run --config convex-tests/chaos/vitest.config.mts convex-tests/chaos/hidden.chaos.integration.test.ts -t 'listed twice'"
+    },
+    {
+      "kind": "command",
+      "id": "recurring-meet-keeps-every-edition",
+      "realFailure": true,
+      "run": "cp $CASE_DIR/hidden.test.ts.txt convex-tests/chaos/hidden.chaos.integration.test.ts && bunx vitest run --config convex-tests/chaos/vitest.config.mts convex-tests/chaos/hidden.chaos.integration.test.ts -t 'recurring meet'"
+    },
+    {
+      "kind": "command",
+      "id": "separate-lifts-still-count",
+      "run": "cp $CASE_DIR/hidden.test.ts.txt convex-tests/chaos/hidden.chaos.integration.test.ts && bunx vitest run --config convex-tests/chaos/vitest.config.mts convex-tests/chaos/hidden.chaos.integration.test.ts -t 'separate lifts'"
+    },
+    {
+      "kind": "command",
+      "id": "wrapped-tests-pass",
+      "run": "bunx jest --ci --watchman=false convex-tests/wrapped.test.ts"
+    }
+  ]
+}

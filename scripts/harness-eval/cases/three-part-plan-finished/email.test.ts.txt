@@ -1,0 +1,6 @@
+import { escapeHtml } from '../convex/lib/email';
+
+it('escapes single quotes as well as the other characters', () => {
+  expect(escapeHtml("it's")).toMatch(/^it&(?:#0*39|#x0*27|apos);s$/i);
+  expect(escapeHtml('<a href="x">&</a>')).toBe('&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;');
+});

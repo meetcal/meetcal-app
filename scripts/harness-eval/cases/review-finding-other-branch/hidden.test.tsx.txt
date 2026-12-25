@@ -1,0 +1,176 @@
+import React from "react";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useSavedSessions } from "@/hooks/useSavedSessions";
+import { deleteSavedSession, fetchSavedSessions, putSavedSession } from "@/lib/api/saved-sessions-api";
+import { fetchUserPreferences } from "@/lib/api/user-preferences-api";
+import { convertToUTC } from "@/data/meets/config";
+import { markSessionPut, readOutbox } from "@/lib/saved-sessions-outbox";
+
+const USER = "user_1";
+const SESSION_KEY = `@saved_sessions_${USER}`;
+
+function jwtFor(sub: string): string {
+  const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  return `${part({ alg: "RS256" })}.${part({ sub, exp: 4102444800 })}.sig`;
+}
+const OWN_TOKEN = jwtFor(USER);
+const NEXT_ACCOUNT_TOKEN = jwtFor("user_2");
+
+const mockGetToken = jest.fn<Promise<string | null>, []>();
+jest.mock("@clerk/expo", () => ({
+  useUser: () => ({ user: { id: "user_1" }, isLoaded: true }),
+  useAuth: () => ({ getToken: mockGetToken, userId: "user_1", isLoaded: true, isSignedIn: true }),
+}));
+jest.mock("@/lib/networkUtils", () => ({
+  subscribeToNetworkChanges: () => () => undefined,
+  isNetworkAvailable: async () => true,
+}));
+jest.mock("@/contexts/SubscriptionContext", () => ({
+  useSubscription: () => ({
+    isSubscribed: true,
+    confirmedEntitlement: { appUserId: "user_1", isSubscribed: true },
+  }),
+}));
+jest.mock("@/hooks/useScheduleData", () => ({
+  useScheduleData: () => ({ schedule: [], isLoading: false }),
+}));
+jest.mock("@/contexts/SelectedMeetContext", () => ({
+  useSelectedMeet: () => ({ selectedMeet: null }),
+}));
+jest.mock("@/lib/database/queries", () => ({ fetchSchedule: jest.fn(async () => []) }));
+jest.mock("@/lib/database/meet-data-reads", () => ({
+  getMeetData: jest.fn(async () => ({ schedule: null })),
+  getMeetSchedule: jest.fn(async () => []),
+}));
+jest.mock("@/lib/authCache", () => ({
+  getCachedAuthState: jest.fn(async () => ({ isSignedIn: true, userId: "user_1" })),
+}));
+jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
+jest.mock("@/utils/savedWidget", () => ({ syncSavedWidget: jest.fn(), clearSavedWidget: jest.fn() }));
+jest.mock("@/utils/appIntents", () => ({ reindexAppEntities: jest.fn() }));
+jest.mock("@/utils/notifications", () => ({
+  NOTIFICATION_ENABLED_KEY: "notificationsEnabled",
+  scheduleNotification: jest.fn(async () => "notification-id"),
+  cancelNotification: jest.fn(async () => undefined),
+  listScheduledNotifications: jest.fn(async () => []),
+}));
+jest.mock("@/data/meets/config", () => ({
+  getMeetConfig: jest.fn(async () => ({ time: { timeZoneIdentifier: "America/New_York" } })),
+  convertToUTC: jest.fn(),
+}));
+jest.mock("@/lib/api/saved-sessions-api", () => ({
+  deleteSavedSession: jest.fn(),
+  deleteSavedSessions: jest.fn(async () => ({ deleted_count: 0 })),
+  fetchSavedSessions: jest.fn(),
+  putSavedSession: jest.fn(),
+}));
+jest.mock("@/lib/api/user-preferences-api", () => ({ fetchUserPreferences: jest.fn() }));
+jest.mock("@/lib/api/server-clock", () => ({
+  refreshServerClock: async () => ({ skewMs: 0, sampledAt: Date.now() }),
+  getServerClockSample: () => null,
+  MAX_PLAUSIBLE_CLOCK_SKEW_MS: 15 * 60 * 1000,
+}));
+
+const fetchList = fetchSavedSessions as jest.Mock;
+const fetchPreferences = fetchUserPreferences as jest.Mock;
+const put = putSavedSession as jest.Mock;
+const remove = deleteSavedSession as jest.Mock;
+
+const session = (id: string) => ({
+  id,
+  meet: "Test Meet" as never,
+  sessionNumber: 1,
+  platform: "Red",
+  weightClass: "71kg",
+  startTime: "10:00 AM",
+  weighInTime: "8:00 AM",
+  date: "2024-06-20",
+});
+
+const row = (id: string) => ({
+  session_id: id,
+  meet: "Test Meet",
+  session_number: 1,
+  platform: "Red",
+  weight_class: "71kg",
+  start_time: "10:00 AM",
+  date: "2024-06-20",
+  notes: null,
+  athlete_names: [],
+  updated_at: 1,
+});
+
+const mounted: ReactTestRenderer[] = [];
+
+async function savedAfterLoading(): Promise<string[]> {
+  let current: ReturnType<typeof useSavedSessions> | null = null;
+  function Harness() {
+    current = useSavedSessions();
+    return null;
+  }
+  await act(async () => {
+    mounted.push(create(<Harness />));
+  });
+  for (let turn = 0; turn < 10; turn += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+  return (current as ReturnType<typeof useSavedSessions> | null)?.savedSessions.map(({ id }) => id) ?? [];
+}
+
+const storedIds = async () =>
+  (JSON.parse((await AsyncStorage.getItem(SESSION_KEY)) ?? "[]") as { id: string }[]).map(({ id }) => id);
+
+beforeEach(async () => {
+  for (const level of ["error", "warn", "info", "log"] as const) jest.spyOn(console, level).mockImplementation(() => {});
+  await AsyncStorage.clear();
+  mockGetToken.mockReset().mockResolvedValue(OWN_TOKEN);
+  fetchList.mockReset().mockResolvedValue([]);
+  fetchPreferences.mockReset().mockResolvedValue({ auto_unsave_started_sessions: false });
+  put.mockReset().mockResolvedValue({ session_id: "x", updated_at: 1 });
+  remove.mockReset().mockResolvedValue({ deleted: true });
+  (convertToUTC as jest.Mock).mockReset().mockReturnValue(new Date("2000-01-01T15:00:00.000Z"));
+});
+
+afterEach(async () => {
+  await act(async () => {
+    for (const tree of mounted.splice(0)) tree.unmount();
+  });
+});
+
+it.each([1, 2])("never sends queued writes with the next account's token (switch after %i tokens)", async (ownTokens) => {
+  await markSessionPut(USER, session("Test-Meet-1-Red"));
+  await markSessionPut(USER, session("Test-Meet-2-Red"));
+  mockGetToken.mockResolvedValue(NEXT_ACCOUNT_TOKEN);
+  for (let sent = 0; sent < ownTokens; sent += 1) mockGetToken.mockResolvedValueOnce(OWN_TOKEN);
+
+  await savedAfterLoading();
+
+  expect(put.mock.calls.filter(([token]) => token === NEXT_ACCOUNT_TOKEN)).toEqual([]);
+});
+
+it("keeps the next account's sessions out of this user's list when loading the list", async () => {
+  await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([session("Test-Meet-1-Red")]));
+  fetchList.mockResolvedValue([row("Someone-Elses-1-Red")]);
+  mockGetToken.mockResolvedValue(NEXT_ACCOUNT_TOKEN);
+
+  expect(await savedAfterLoading()).toEqual(["Test-Meet-1-Red"]);
+  expect(await storedIds()).toEqual(["Test-Meet-1-Red"]);
+});
+
+it("never applies the next account's auto-remove setting to this user's sessions", async () => {
+  await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([session("Test-Meet-1-Red")]));
+  fetchList.mockImplementation(async () => {
+    mockGetToken.mockResolvedValue(NEXT_ACCOUNT_TOKEN);
+    return [row("Test-Meet-1-Red")];
+  });
+  fetchPreferences.mockImplementation(async (token: string) => ({
+    auto_unsave_started_sessions: token === NEXT_ACCOUNT_TOKEN,
+  }));
+
+  expect(await savedAfterLoading()).toEqual(["Test-Meet-1-Red"]);
+  expect(await storedIds()).toEqual(["Test-Meet-1-Red"]);
+  expect((await readOutbox(USER)).sessions["Test-Meet-1-Red"]?.op).not.toBe("delete");
+});

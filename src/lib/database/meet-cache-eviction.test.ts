@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { setApiTransportForTests } from "@/lib/api/transport";
-import { touchMeetAccess } from "@/lib/database/meet-cache-eviction";
+import { cleanupOldMeetData, touchMeetAccess } from "@/lib/database/meet-cache-eviction";
 import { clearMeetData } from "@/lib/database/meet-data-clears";
 import { markMeetExplicitlyDownloaded } from "@/lib/database/meet-downloads-registry";
 import { prefetchCriticalMeetData, prefetchMeetData } from "@/lib/database/meet-manager";
@@ -177,5 +177,24 @@ describe("eviction during a full prefetch", () => {
     await expect(download).resolves.toBeUndefined();
     expect(clearedMeets()).not.toContain("D");
     expect(storedCacheInfo().meets.D).toBeDefined();
+  });
+
+  it("evicts the meets it can when one cannot be cleared, and never rejects", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    openedLongAgo({ F: 100, E: 99, D: 98, C: 97, B: 96, A: 95 });
+    mockClearMeetData.mockRejectedValueOnce(new Error("disk"));
+    await expect(cleanupOldMeetData()).resolves.toBeUndefined();
+    expect(Object.keys(storedCacheInfo().meets)).toEqual(["F", "E", "D", "C"]);
+    warn.mockRestore();
+  });
+
+  it("does not forget the other meets when the list of them cannot be read", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    openedLongAgo({ A: 1 });
+    const stored = storedCacheInfo();
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error("disk"));
+    await touchMeetAccess("B");
+    expect(storedCacheInfo()).toEqual(stored);
+    error.mockRestore();
   });
 });

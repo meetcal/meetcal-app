@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+printf '%s %s\n' "$(basename "$0")" "$*" >> "$FAKE_COMMAND_LOG"
+echo "$(basename "$0"): (56) CONNECT tunnel failed, response 403" >&2
+exit 56

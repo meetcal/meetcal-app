@@ -2,6 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
+import { showToast } from "@/components/ui/Toast";
+
 import {
   mergePendingStars,
   parseStarredClubs,
@@ -9,6 +11,8 @@ import {
   useStarredClubs,
 } from "./useStarredClubs";
 import { flushEffects } from "@/test-support/async";
+
+jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
 
 describe("parseStarredClubs", () => {
   it("keeps the strings of a JSON array and drops everything else", () => {
@@ -140,7 +144,34 @@ describe("useStarredClubs", () => {
     await flushEffects();
     expect(hook.starredClubs).toEqual(["B"]);
     expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["B"]');
-    expect(error).toHaveBeenCalledWith("Error loading starred clubs:", expect.any(Error));
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("Error loading starred clubs"), expect.any(Error));
+    error.mockRestore();
+  });
+
+  it("takes a star back and says so when the stored clubs cannot be read, and never writes over them", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    await AsyncStorage.setItem(STARRED_CLUBS_KEY, '["A","B"]');
+    const getItem = jest.mocked(AsyncStorage.getItem);
+    for (let read = 0; read < 4; read += 1) getItem.mockRejectedValueOnce(new Error("disk"));
+    act(() => {
+      tree = create(<Harness />);
+    });
+    await flushEffects();
+    expect(showToast).not.toHaveBeenCalled();
+    act(() => {
+      hook.toggleStarredClub("C");
+    });
+    await flushEffects();
+    expect(hook.starredClubs).toEqual([]);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+    expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["A","B"]');
+
+    act(() => {
+      hook.toggleStarredClub("D");
+    });
+    await flushEffects();
+    expect(hook.starredClubs).toEqual(["A", "B", "D"]);
+    expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["A","B","D"]');
     error.mockRestore();
   });
 });

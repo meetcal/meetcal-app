@@ -4,7 +4,7 @@ import type { SourceFailure } from '../../lib/cronAlerts';
 import { parseHtml, type HTMLElement } from '../lib/html';
 import { recordHolder } from './holder';
 import { GENDERS, wchRecordClass, wchRecordDate, wchWeightClass, type LabelledLift, type ParsedWchRecords } from './wchRecords';
-import { squash } from '../../lib/normalize';
+import { foldedText, squash } from '../../lib/normalize';
 import { groupBy } from '../../lib/groupBy';
 
 export const WCHM_RECORDS_PAGE = 'https://wchm.ca/wchm-weightlifting-records/';
@@ -27,7 +27,7 @@ export function mastersGroup(ageGroup: string): RecordGroup | null {
 function recordsTable(html: string): { columns: Map<Column, number>; width: number; rows: HTMLElement[] } {
   const tables = parseHtml(html)
     .querySelectorAll('table')
-    .map((table) => ({ table, headers: table.querySelectorAll('thead th').map((th) => squash(th.text).toLowerCase()) }))
+    .map((table) => ({ table, headers: table.querySelectorAll('thead th').map((th) => foldedText(th.text)) }))
     .filter(({ headers }) => COLUMNS.every((column) => headers.includes(column)));
   const [found, ...others] = tables;
   if (!found || others.length) throw new Error(`wch-records: expected one masters records table on the page, found ${tables.length}`);

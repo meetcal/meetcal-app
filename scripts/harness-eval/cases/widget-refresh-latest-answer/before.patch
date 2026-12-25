@@ -1,0 +1,535 @@
+diff --git a/src/hooks/useDataWidgetRefresh.test.tsx b/src/hooks/useDataWidgetRefresh.test.tsx
+index cd885313..01ed4a3e 100644
+--- a/src/hooks/useDataWidgetRefresh.test.tsx
++++ b/src/hooks/useDataWidgetRefresh.test.tsx
+@@ -44,7 +44,6 @@ it('refreshes at mount and on each return to the foreground, and stops at unmoun
+     tree = create(<Harness />);
+   });
+   expect(refreshDataWidgets).toHaveBeenCalledTimes(1);
+-  expect(refreshDataWidgets).toHaveBeenLastCalledWith(true);
+ 
+   act(() => listener?.('background'));
+   expect(refreshDataWidgets).toHaveBeenCalledTimes(1);
+@@ -55,7 +54,7 @@ it('refreshes at mount and on each return to the foreground, and stops at unmoun
+   expect(remove).toHaveBeenCalledTimes(1);
+ });
+ 
+-it('mirrors the entitlement and refreshes the widgets as soon as RevenueCat answers', () => {
++it('mirrors the entitlement as soon as RevenueCat answers', () => {
+   mockIsSubscribed = null;
+   mockIsLoading = true;
+   let tree!: ReturnType<typeof create>;
+@@ -63,25 +62,19 @@ it('mirrors the entitlement and refreshes the widgets as soon as RevenueCat answ
+     tree = create(<Harness />);
+   });
+   expect(syncPremiumEntitlementHint).toHaveBeenLastCalledWith(null);
+-  expect(refreshDataWidgets).toHaveBeenLastCalledWith(null);
+   mockIsLoading = false;
+ 
+   mockIsSubscribed = false;
+   act(() => tree.update(<Harness />));
+   expect(syncPremiumEntitlementHint).toHaveBeenLastCalledWith(false);
+-  expect(refreshDataWidgets).toHaveBeenLastCalledWith(false);
+ 
+   mockIsSubscribed = true;
+   act(() => tree.update(<Harness />));
+   expect(syncPremiumEntitlementHint).toHaveBeenLastCalledWith(true);
+-  expect(refreshDataWidgets).toHaveBeenLastCalledWith(true);
+-
+-  act(() => listener?.('active'));
+-  expect(refreshDataWidgets).toHaveBeenLastCalledWith(true);
+   act(() => tree.unmount());
+ });
+ 
+-it('locks the widgets and Siri when the entitlement stays unknown after loading', () => {
++it('locks Siri when the entitlement stays unknown after loading', () => {
+   mockIsSubscribed = null;
+   mockIsLoading = false;
+   let tree!: ReturnType<typeof create>;
+@@ -89,6 +82,5 @@ it('locks the widgets and Siri when the entitlement stays unknown after loading'
+     tree = create(<Harness />);
+   });
+   expect(syncPremiumEntitlementHint).toHaveBeenLastCalledWith(false);
+-  expect(refreshDataWidgets).toHaveBeenLastCalledWith(false);
+   act(() => tree.unmount());
+ });
+diff --git a/src/hooks/useDataWidgetRefresh.ts b/src/hooks/useDataWidgetRefresh.ts
+index 85cfc5cf..e1779ded 100644
+--- a/src/hooks/useDataWidgetRefresh.ts
++++ b/src/hooks/useDataWidgetRefresh.ts
+@@ -1,4 +1,4 @@
+-import { useEffect, useEffectEvent } from 'react';
++import { useEffect } from 'react';
+ import { AppState } from 'react-native';
+ 
+ import { useSubscription } from '@/contexts/SubscriptionContext';
+@@ -11,16 +11,12 @@ export function useDataWidgetRefresh(): void {
+ 
+   useEffect(() => {
+     syncPremiumEntitlementHint(isSubscribed);
+-    void refreshDataWidgets(isSubscribed);
+   }, [isSubscribed]);
+ 
+-  const onForeground = useEffectEvent(() => {
+-    void refreshDataWidgets(isSubscribed);
+-  });
+-
+   useEffect(() => {
++    void refreshDataWidgets();
+     const subscription = AppState.addEventListener('change', (state) => {
+-      if (state === 'active') onForeground();
++      if (state === 'active') void refreshDataWidgets();
+     });
+     return () => subscription.remove();
+   }, []);
+diff --git a/src/lib/data-widgets-refresh.test.ts b/src/lib/data-widgets-refresh.test.ts
+index e798ae23..6fa48fa3 100644
+--- a/src/lib/data-widgets-refresh.test.ts
++++ b/src/lib/data-widgets-refresh.test.ts
+@@ -11,7 +11,6 @@ import {
+ } from "@/lib/data-widgets-refresh";
+ import type { MutableResource } from "@/lib/data/mutable-resource";
+ import {
+-  buildLockedDataWidgetPayloads,
+   defaultWidgetSettings,
+   type DataWidgetPayloads,
+   type DataWidgetSourceData,
+@@ -102,7 +101,7 @@ describe("createDataWidgetRefresher", () => {
+   it("builds the payloads from the stored settings and writes them", async () => {
+     const { deps, refresher } = setup();
+ 
+-    await expect(refresher.refresh(true)).resolves.toBe("synced");
++    await expect(refresher.refresh()).resolves.toBe("synced");
+ 
+     expect(deps.sync).toHaveBeenCalledTimes(1);
+     const payloads = writtenPayloads(deps.sync, 0);
+@@ -115,7 +114,7 @@ describe("createDataWidgetRefresher", () => {
+ 
+   it("does nothing, and fetches nothing, without the native module", async () => {
+     const { deps, refresher } = setup({ isAvailable: () => false });
+-    await expect(refresher.refresh(true)).resolves.toBe("unavailable");
++    await expect(refresher.refresh()).resolves.toBe("unavailable");
+     expect(deps.loadSource).not.toHaveBeenCalled();
+   });
+ 
+@@ -130,8 +129,8 @@ describe("createDataWidgetRefresher", () => {
+       ),
+     });
+ 
+-    const first = refresher.refresh(true);
+-    const second = refresher.refresh(true);
++    const first = refresher.refresh();
++    const second = refresher.refresh();
+     await untilSourceRequested();
+     release(source);
+ 
+@@ -144,13 +143,13 @@ describe("createDataWidgetRefresher", () => {
+   it("throttles repeat refreshes (foregrounds) inside the minimum interval", async () => {
+     const { deps, refresher, advance } = setup();
+ 
+-    await refresher.refresh(true);
++    await refresher.refresh();
+     advance(DATA_WIDGET_REFRESH_MIN_INTERVAL_MS - 1);
+-    await expect(refresher.refresh(true)).resolves.toBe("throttled");
++    await expect(refresher.refresh()).resolves.toBe("throttled");
+     expect(deps.loadSource).toHaveBeenCalledTimes(1);
+ 
+     advance(1);
+-    await expect(refresher.refresh(true)).resolves.toBe("unchanged");
++    await expect(refresher.refresh()).resolves.toBe("unchanged");
+     expect(deps.loadSource).toHaveBeenCalledTimes(2);
+     expect(deps.sync).toHaveBeenCalledTimes(1);
+   });
+@@ -158,17 +157,17 @@ describe("createDataWidgetRefresher", () => {
+   it("rewrites identical payloads after another writer touched the widgets", async () => {
+     const { deps, refresher, advance, simulateScreenWrite } = setup();
+ 
+-    await refresher.refresh(true);
++    await refresher.refresh();
+     simulateScreenWrite();
+     advance(DATA_WIDGET_REFRESH_MIN_INTERVAL_MS);
+ 
+-    await expect(refresher.refresh(true)).resolves.toBe("synced");
++    await expect(refresher.refresh()).resolves.toBe("synced");
+     expect(deps.sync).toHaveBeenCalledTimes(2);
+   });
+ 
+   it("leaves the widgets alone when a source cannot be read", async () => {
+     const { deps, refresher } = setup({ loadSource: jest.fn(async () => null) });
+-    await expect(refresher.refresh(true)).resolves.toBe("no-data");
++    await expect(refresher.refresh()).resolves.toBe("no-data");
+     expect(deps.sync).not.toHaveBeenCalled();
+   });
+ 
+@@ -176,7 +175,7 @@ describe("createDataWidgetRefresher", () => {
+     const { deps, refresher } = setup({
+       loadSource: jest.fn(async () => ({ ...source, intlRankings: [] })),
+     });
+-    await expect(refresher.refresh(true)).resolves.toBe("unresolved");
++    await expect(refresher.refresh()).resolves.toBe("unresolved");
+     expect(deps.sync).not.toHaveBeenCalled();
+   });
+ 
+@@ -195,7 +194,7 @@ describe("createDataWidgetRefresher", () => {
+       order.push("sync");
+     });
+ 
+-    await expect(refresher.refresh(true)).resolves.toBe("synced");
++    await expect(refresher.refresh()).resolves.toBe("synced");
+     expect(deps.saveSettings).toHaveBeenCalledWith(
+       expect.objectContaining({
+         intlRankings: expect.objectContaining({ meet: "Worlds" }),
+@@ -215,7 +214,7 @@ describe("createDataWidgetRefresher", () => {
+       ),
+     });
+ 
+-    const pending = refresher.refresh(true);
++    const pending = refresher.refresh();
+     simulateScreenWrite();
+     await untilSourceRequested();
+     release(source);
+@@ -238,13 +237,13 @@ describe("createDataWidgetRefresher", () => {
+         .mockResolvedValue(source),
+     });
+ 
+-    const pending = refresher.refresh(true);
++    const pending = refresher.refresh();
+     simulateScreenWrite();
+     await untilSourceRequested();
+     release(source);
+     await expect(pending).resolves.toBe("superseded");
+ 
+-    await expect(refresher.refresh(true)).resolves.toBe("synced");
++    await expect(refresher.refresh()).resolves.toBe("synced");
+     expect(deps.sync).toHaveBeenCalledTimes(1);
+   });
+ 
+@@ -263,7 +262,7 @@ describe("createDataWidgetRefresher", () => {
+       })),
+     });
+ 
+-    const pending = refresher.refresh(true);
++    const pending = refresher.refresh();
+     simulateScreenWrite();
+     await untilSourceRequested();
+     release(source);
+@@ -284,7 +283,7 @@ describe("createDataWidgetRefresher", () => {
+       }),
+     });
+ 
+-    await expect(refresher.refresh(true)).resolves.toBe("superseded");
++    await expect(refresher.refresh()).resolves.toBe("superseded");
+     expect(deps.sync).not.toHaveBeenCalled();
+   });
+ 
+@@ -296,8 +295,8 @@ describe("createDataWidgetRefresher", () => {
+         .mockResolvedValue(storedSettings),
+     });
+ 
+-    await expect(refresher.refresh(true)).resolves.toBe("no-data");
+-    await expect(refresher.refresh(true)).resolves.toBe("synced");
++    await expect(refresher.refresh()).resolves.toBe("no-data");
++    await expect(refresher.refresh()).resolves.toBe("synced");
+     expect(deps.sync).toHaveBeenCalledTimes(1);
+   });
+ 
+@@ -308,110 +307,10 @@ describe("createDataWidgetRefresher", () => {
+       .mockResolvedValue(source);
+     const { refresher } = setup({ loadSource });
+ 
+-    await expect(refresher.refresh(true)).resolves.toBe("no-data");
+-    await expect(refresher.refresh(true)).resolves.toBe("synced");
++    await expect(refresher.refresh()).resolves.toBe("no-data");
++    await expect(refresher.refresh()).resolves.toBe("synced");
+     expect(loadSource).toHaveBeenCalledTimes(2);
+   });
+-
+-  describe("premium entitlement", () => {
+-    it("writes the subscribe payloads, and fetches nothing, without the entitlement", async () => {
+-      const { deps, refresher } = setup();
+-
+-      await expect(refresher.refresh(false)).resolves.toBe("locked");
+-
+-      expect(deps.loadSource).not.toHaveBeenCalled();
+-      expect(deps.sync).toHaveBeenCalledTimes(1);
+-      const payloads = writtenPayloads(deps.sync, 0);
+-      expect(payloads).toEqual(buildLockedDataWidgetPayloads());
+-      for (const payload of Object.values(payloads)) {
+-        expect(payload.rows).toEqual([]);
+-        expect(payload.emptyMessage).toMatch(/^Subscribe in MeetCal/);
+-      }
+-    });
+-
+-    it("leaves the widgets alone while the entitlement is unknown", async () => {
+-      const { deps, refresher } = setup();
+-
+-      await expect(refresher.refresh(null)).resolves.toBe("entitlement-unknown");
+-      expect(deps.loadSource).not.toHaveBeenCalled();
+-      expect(deps.sync).not.toHaveBeenCalled();
+-      await expect(refresher.refresh(true)).resolves.toBe("synced");
+-    });
+-
+-    it("writes the data at once after a purchase, inside the throttle window", async () => {
+-      const { deps, refresher, advance } = setup();
+-
+-      await expect(refresher.refresh(false)).resolves.toBe("locked");
+-      advance(1);
+-      await expect(refresher.refresh(true)).resolves.toBe("synced");
+-      expect(writtenPayloads(deps.sync, 1).qualifyingTotals.rows).toHaveLength(1);
+-    });
+-
+-    it("locks the widgets at once when the entitlement ends", async () => {
+-      const { deps, refresher, advance } = setup();
+-
+-      await refresher.refresh(true);
+-      advance(1);
+-      await expect(refresher.refresh(false)).resolves.toBe("locked");
+-      expect(itemAt(jest.mocked(deps.sync).mock.calls, 1)[0]).toEqual(buildLockedDataWidgetPayloads());
+-    });
+-
+-    it("runs a changed answer after the run in flight instead of sharing it", async () => {
+-      let release: (value: DataWidgetSourceData) => void = () => {};
+-      const { deps, refresher } = setup({
+-        loadSource: jest.fn(
+-          () =>
+-            new Promise<DataWidgetSourceData>((resolve) => {
+-              release = resolve;
+-            }),
+-        ),
+-      });
+-
+-      const subscribed = refresher.refresh(true);
+-      const expired = refresher.refresh(false);
+-      await untilSourceRequested();
+-      release(source);
+-
+-      await expect(subscribed).resolves.toBe("synced");
+-      await expect(expired).resolves.toBe("locked");
+-      expect(jest.mocked(deps.sync).mock.calls.at(-1)?.[0]).toEqual(
+-        buildLockedDataWidgetPayloads(),
+-      );
+-    });
+-
+-    it("drops a queued answer the entitlement changed back from (true, false, true)", async () => {
+-      let release: (value: DataWidgetSourceData) => void = () => {};
+-      const { deps, refresher } = setup({
+-        loadSource: jest.fn(
+-          () =>
+-            new Promise<DataWidgetSourceData>((resolve) => {
+-              release = resolve;
+-            }),
+-        ),
+-      });
+-
+-      const first = refresher.refresh(true);
+-      const lapsed = refresher.refresh(false);
+-      const back = refresher.refresh(true);
+-      await untilSourceRequested();
+-      release(source);
+-
+-      await expect(first).resolves.toBe("synced");
+-      await expect(back).resolves.toBe("synced");
+-      await expect(lapsed).resolves.toBe("superseded");
+-      expect(deps.sync).toHaveBeenCalledTimes(1);
+-      expect(jest.mocked(deps.sync).mock.calls.at(-1)?.[0]).not.toEqual(buildLockedDataWidgetPayloads());
+-    });
+-
+-    it("does not rewrite the subscribe payloads it already wrote", async () => {
+-      const { deps, refresher, advance } = setup();
+-
+-      await refresher.refresh(false);
+-      advance(DATA_WIDGET_REFRESH_MIN_INTERVAL_MS);
+-      await expect(refresher.refresh(false)).resolves.toBe("unchanged");
+-      expect(deps.sync).toHaveBeenCalledTimes(1);
+-    });
+-  });
+ });
+ 
+ describe("readWidgetSource", () => {
+@@ -491,23 +390,23 @@ describe("data widget refresh at launch", () => {
+   it("fetches nothing for a subscriber with no data widget installed, and checks again next time", async () => {
+     const installedWidgets = jest.fn<Promise<"some" | "none" | "unknown">, []>(async () => "none");
+     const { deps, refresher } = setup({ installedWidgets });
+-    await expect(refresher.refresh(true)).resolves.toBe("no-widgets");
++    await expect(refresher.refresh()).resolves.toBe("no-widgets");
+     expect(deps.loadSource).not.toHaveBeenCalled();
+     expect(deps.sync).toHaveBeenCalledTimes(1);
+ 
+     installedWidgets.mockResolvedValueOnce("some");
+-    await expect(refresher.refresh(true)).resolves.toBe("synced");
++    await expect(refresher.refresh()).resolves.toBe("synced");
+     expect(deps.loadSource).toHaveBeenCalledTimes(1);
+   });
+ 
+   it("clears every data widget snapshot once no data widget is installed, so Siri asks live", async () => {
+     const installedWidgets = jest.fn<Promise<"some" | "none" | "unknown">, []>(async () => "some");
+     const { deps, refresher, advance } = setup({ installedWidgets });
+-    await expect(refresher.refresh(true)).resolves.toBe("synced");
++    await expect(refresher.refresh()).resolves.toBe("synced");
+ 
+     installedWidgets.mockResolvedValue("none");
+     advance(DATA_WIDGET_REFRESH_MIN_INTERVAL_MS);
+-    await expect(refresher.refresh(true)).resolves.toBe("no-widgets");
++    await expect(refresher.refresh()).resolves.toBe("no-widgets");
+     expect(deps.sync).toHaveBeenCalledTimes(2);
+     expect(itemAt(jest.mocked(deps.sync).mock.calls, 1)[0]).toEqual({
+       qualifyingTotals: null,
+@@ -518,12 +417,12 @@ describe("data widget refresh at launch", () => {
+ 
+   it("does not clear the snapshots again while they are still cleared", async () => {
+     const { deps, refresher, simulateScreenWrite } = setup({ installedWidgets: async () => "none" });
+-    await expect(refresher.refresh(true)).resolves.toBe("no-widgets");
+-    await expect(refresher.refresh(true)).resolves.toBe("no-widgets");
++    await expect(refresher.refresh()).resolves.toBe("no-widgets");
++    await expect(refresher.refresh()).resolves.toBe("no-widgets");
+     expect(deps.sync).toHaveBeenCalledTimes(1);
+ 
+     simulateScreenWrite();
+-    await expect(refresher.refresh(true)).resolves.toBe("no-widgets");
++    await expect(refresher.refresh()).resolves.toBe("no-widgets");
+     expect(deps.sync).toHaveBeenCalledTimes(2);
+   });
+ 
+@@ -536,13 +435,13 @@ describe("data widget refresh at launch", () => {
+       },
+     });
+     screen.write = simulateScreenWrite;
+-    await expect(refresher.refresh(true)).resolves.toBe("superseded");
++    await expect(refresher.refresh()).resolves.toBe("superseded");
+     expect(deps.sync).not.toHaveBeenCalled();
+   });
+ 
+   it("refreshes when the installed widgets cannot be listed (a build without the method)", async () => {
+     const { deps, refresher } = setup({ installedWidgets: async () => "unknown" });
+-    await expect(refresher.refresh(true)).resolves.toBe("synced");
++    await expect(refresher.refresh()).resolves.toBe("synced");
+     expect(deps.loadSource).toHaveBeenCalledTimes(1);
+   });
+ 
+@@ -555,19 +454,12 @@ describe("data widget refresh at launch", () => {
+         }),
+     );
+     const { deps, refresher } = setup({ launchSettled });
+-    const pending = refresher.refresh(true);
++    const pending = refresher.refresh();
+     await Promise.resolve();
+     expect(deps.loadSource).not.toHaveBeenCalled();
+     settle();
+     await expect(pending).resolves.toBe("synced");
+   });
+-
+-  it("writes the locked payloads without waiting for the launch", async () => {
+-    const launchSettled = jest.fn(() => new Promise<void>(() => {}));
+-    const { deps, refresher } = setup({ launchSettled });
+-    await expect(refresher.refresh(false)).resolves.toBe("locked");
+-    expect(deps.sync).toHaveBeenCalledTimes(1);
+-  });
+ });
+ 
+ describe("afterLaunchSettles", () => {
+diff --git a/src/lib/data-widgets-refresh.ts b/src/lib/data-widgets-refresh.ts
+index 6fc648a8..0f4a655d 100644
+--- a/src/lib/data-widgets-refresh.ts
++++ b/src/lib/data-widgets-refresh.ts
+@@ -7,7 +7,6 @@ import { startupTiming } from '@/lib/startup-timing';
+ import {
+   buildClearedDataWidgetPayloads,
+   buildDataWidgetPayloads,
+-  buildLockedDataWidgetPayloads,
+   getDataWidgetWriteCount,
+   hasResolvedWidgetFilters,
+   isDataWidgetModuleAvailable,
+@@ -31,8 +30,6 @@ export const DATA_WIDGET_REFRESH_MAX_LAUNCH_DEFER_MS = 10_000;
+ 
+ export type DataWidgetRefreshOutcome =
+   | 'unavailable'
+-  | 'entitlement-unknown'
+-  | 'locked'
+   | 'throttled'
+   | 'no-data'
+   | 'no-widgets'
+@@ -115,10 +112,7 @@ export function resetLaunchWaitForTests(): void {
+ 
+ export function createDataWidgetRefresher(deps: DataWidgetRefreshDeps) {
+   let inFlight: Promise<DataWidgetRefreshOutcome> | null = null;
+-  let inFlightEntitlement: boolean | null = null;
+   let lastStartedAt: number | null = null;
+-  let lastEntitlement: boolean | null = null;
+-  let latestEntitlement: boolean | null = null;
+   let lastWrite: { signature: string; writeCount: number } | null = null;
+ 
+   const isLastWrite = (signature: string) =>
+@@ -131,14 +125,6 @@ export function createDataWidgetRefresher(deps: DataWidgetRefreshDeps) {
+     lastWrite = { signature, writeCount: deps.getWriteCount() };
+   };
+ 
+-  const runLocked = async (): Promise<DataWidgetRefreshOutcome> => {
+-    const payloads = buildLockedDataWidgetPayloads();
+-    const signature = JSON.stringify(payloads);
+-    if (isLastWrite(signature)) return 'unchanged';
+-    write(payloads, signature);
+-    return 'locked';
+-  };
+-
+   const clearWithoutWidgets = (writeCountAtStart: number): DataWidgetRefreshOutcome => {
+     if (deps.getWriteCount() !== writeCountAtStart) return 'superseded';
+     const payloads = buildClearedDataWidgetPayloads();
+@@ -184,28 +170,15 @@ export function createDataWidgetRefresher(deps: DataWidgetRefreshDeps) {
+     return 'synced';
+   };
+ 
+-  const refresh = (isSubscribed: boolean | null): Promise<DataWidgetRefreshOutcome> => {
++  const refresh = (): Promise<DataWidgetRefreshOutcome> => {
+     if (!deps.isAvailable()) return Promise.resolve('unavailable');
+-    if (isSubscribed === null) return Promise.resolve('entitlement-unknown');
+-    latestEntitlement = isSubscribed;
+-    if (inFlight) {
+-      if (inFlightEntitlement === isSubscribed) return inFlight;
+-      return inFlight.then(() =>
+-        latestEntitlement === isSubscribed ? refresh(isSubscribed) : ('superseded' as const),
+-      );
+-    }
++    if (inFlight) return inFlight;
+     const now = deps.now();
+-    if (
+-      lastEntitlement === isSubscribed &&
+-      lastStartedAt !== null &&
+-      now - lastStartedAt < DATA_WIDGET_REFRESH_MIN_INTERVAL_MS
+-    ) {
++    if (lastStartedAt !== null && now - lastStartedAt < DATA_WIDGET_REFRESH_MIN_INTERVAL_MS) {
+       return Promise.resolve('throttled');
+     }
+     lastStartedAt = now;
+-    lastEntitlement = isSubscribed;
+-    inFlightEntitlement = isSubscribed;
+-    inFlight = (isSubscribed ? run() : runLocked())
++    inFlight = run()
+       .catch((error: unknown) => {
+         console.warn('[Widget] Data widget refresh failed', error);
+         return 'no-data' as const;
+@@ -236,8 +209,6 @@ const defaultRefresher = createDataWidgetRefresher({
+   getWriteCount: getDataWidgetWriteCount,
+ });
+ 
+-export function refreshDataWidgets(
+-  isSubscribed: boolean | null,
+-): Promise<DataWidgetRefreshOutcome> {
+-  return defaultRefresher.refresh(isSubscribed);
++export function refreshDataWidgets(): Promise<DataWidgetRefreshOutcome> {
++  return defaultRefresher.refresh();
+ }
+diff --git a/src/lib/premium-surfaces.test.ts b/src/lib/premium-surfaces.test.ts
+index cbd10d24..1e649fc7 100644
+--- a/src/lib/premium-surfaces.test.ts
++++ b/src/lib/premium-surfaces.test.ts
+@@ -118,10 +118,4 @@ describe("premium surfaces", () => {
+       "defaults.bool(forKey: Key.entitlementHint)",
+     );
+   });
+-
+-  it("the data widgets refresh with the app's entitlement answer", () => {
+-    const hook = read("src/hooks/useDataWidgetRefresh.ts");
+-    expect(hook).toContain("useSubscription()");
+-    expect(hook).toContain("refreshDataWidgets(isSubscribed)");
+-  });
+ });

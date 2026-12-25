@@ -49,26 +49,6 @@ export function readWidgetPage(body: unknown): { total: number; rows: WidgetRow[
   return { total: count, rows };
 }
 
-export async function readAllWidgetPages(fetchPage: (page: number) => Promise<unknown>): Promise<WidgetRow[]> {
-  const rows: WidgetRow[] = [];
-  const seen = new Set<string>();
-  let total = 0;
-  for (let page = 0; page < MAX_WIDGET_PAGES; page++) {
-    const result = readWidgetPage(await fetchPage(page));
-    total = result.total;
-    for (const row of result.rows) {
-      if (row.id !== null) {
-        if (seen.has(row.id)) continue;
-        seen.add(row.id);
-      }
-      rows.push(row);
-    }
-    if (rows.length >= total || result.rows.length < WIDGET_PAGE_SIZE) break;
-  }
-  if (rows.length < total) throw new Error(`widget: read ${rows.length} distinct meets of ${total} (${MAX_WIDGET_PAGES} pages of ${WIDGET_PAGE_SIZE} at most)`);
-  return rows;
-}
-
 type ScrapedVenue = { venueName: string; venueStreet: string; venueCity: string; venueState: string; venueZip: string };
 
 export type ScrapedMeet = Partial<ScrapedVenue> & {

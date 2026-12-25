@@ -5,21 +5,32 @@ import { createWriteChain } from '@/lib/data/write-chain';
 
 export const PACKAGE_ETAG_STORAGE_KEY = '@meet_package_etag_v1';
 
-export async function readPackageEtags(): Promise<Record<string, string>> {
+function parsePackageEtags(raw: string): Record<string, string> {
+  const etags: Record<string, string> = {};
   try {
-    const raw = await AsyncStorage.getItem(PACKAGE_ETAG_STORAGE_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : null;
-    if (isRecord(parsed)) {
-      const etags: Record<string, string> = {};
-      for (const [meet, etag] of Object.entries(parsed)) {
-        if (typeof etag === 'string' && etag.length > 0) etags[meet] = etag;
-      }
-      return etags;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return etags;
+    for (const [meet, etag] of Object.entries(parsed)) {
+      if (typeof etag === 'string' && etag.length > 0) etags[meet] = etag;
     }
   } catch (error) {
-    console.error('Error reading package etags:', error);
+    console.error('Stored package etags are not valid JSON:', error);
   }
-  return {};
+  return etags;
+}
+
+export async function readStoredPackageEtags(): Promise<Record<string, string>> {
+  const raw = await AsyncStorage.getItem(PACKAGE_ETAG_STORAGE_KEY);
+  return raw ? parsePackageEtags(raw) : {};
+}
+
+async function readPackageEtags(): Promise<Record<string, string>> {
+  try {
+    return await readStoredPackageEtags();
+  } catch (error) {
+    console.error('Error reading package etags:', error);
+    return {};
+  }
 }
 
 async function writePackageEtags(etags: Record<string, string>): Promise<void> {
@@ -40,7 +51,14 @@ const packageEtagWrites = createWriteChain();
 
 export async function savePackageEtag(meet: MeetName, etag: string | null): Promise<void> {
   await packageEtagWrites(async () => {
-    const etags = await readPackageEtags();
+    let etags: Record<string, string>;
+    try {
+      etags = await readStoredPackageEtags();
+    } catch (error) {
+      console.error('Could not read the package etags before changing one:', error);
+      if (!etag) await AsyncStorage.removeItem(PACKAGE_ETAG_STORAGE_KEY);
+      return;
+    }
     if (etag) {
       etags[meet] = etag;
     } else {

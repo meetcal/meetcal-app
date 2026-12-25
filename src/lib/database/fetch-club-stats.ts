@@ -8,6 +8,7 @@ import {
   getOfflineCache,
   OFFLINE_CACHE_KEYS,
   readBoundedCacheEntry,
+  readBoundedCacheKeys,
   removeBoundedCacheEntry,
   setOfflineCache,
   writeBoundedCacheEntry,
@@ -151,7 +152,7 @@ async function dropAthleteListOfEarlierVersion(club: string): Promise<void> {
 
 async function persistClubMeets(club: string, meets: ClubMeet[]) {
   const stored = await writeBoundedCacheEntry(OFFLINE_CACHE_KEYS.clubMeets, club, meets, MAX_CACHED_CLUB_MEET_LISTS);
-  await dropAthleteListOfEarlierVersion(club);
+  if ((await readBoundedCacheKeys(OFFLINE_CACHE_KEYS.clubMeets)).includes(club)) await dropAthleteListOfEarlierVersion(club);
   return stored;
 }
 

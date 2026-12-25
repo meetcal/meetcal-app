@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 
+import { isRecord } from './is-record';
 import { matchesGlob } from './plan';
 import { repositoryFiles } from './repository-files';
 
@@ -32,8 +33,6 @@ export const DUPLICATE_SCOPE_FILES: Readonly<Record<DuplicateScope, ScopeFiles>>
     skips: ['**/__snapshots__/**', '**/fixtures/**'],
   },
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const isLineCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 

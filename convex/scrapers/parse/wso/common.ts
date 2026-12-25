@@ -1,6 +1,6 @@
 import { recordHolder, recordLift } from '../holder';
 import type { ReadLift } from '../../lib/recordClass';
-import { squash } from '../../../lib/normalize';
+import { foldedText } from '../../../lib/normalize';
 
 export function sheetIdOf(url: string): string {
   return (url.split('/d/')[1] ?? '').split('/')[0] ?? '';
@@ -31,8 +31,6 @@ export function sheetTabList(html: string): SheetTab[] {
 
 export type TabRef = { gid: string } | { name: string };
 
-const tabKey = (name: string) => squash(name).toLowerCase();
-
 export function resolveTabs(list: readonly SheetTab[], refs: readonly TabRef[]): string[] {
   if (!list.length) throw new Error("the sheet's tab list is empty (its HTML view changed?)");
   const problems: string[] = [];
@@ -41,7 +39,7 @@ export function resolveTabs(list: readonly SheetTab[], refs: readonly TabRef[]):
       if (!list.some((tab) => tab.gid === ref.gid)) problems.push(`tab gid ${ref.gid} is not one of the sheet's visible tabs (hidden or deleted?)`);
       return ref.gid;
     }
-    const matches = list.filter((tab) => tabKey(tab.name) === tabKey(ref.name));
+    const matches = list.filter((tab) => foldedText(tab.name) === foldedText(ref.name));
     if (matches.length !== 1) problems.push(`${matches.length ? 'several tabs are' : 'no visible tab is'} named ${JSON.stringify(ref.name)}`);
     return matches[0]?.gid ?? '';
   });

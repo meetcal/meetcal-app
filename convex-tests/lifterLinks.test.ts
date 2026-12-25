@@ -67,6 +67,14 @@ describe('storing lifters from rankings sightings', () => {
     expect(meetHints()).toEqual([['Kentucky Open', 0]]);
   });
 
+  it('marks the meets a member registered for stale when the lifter takes a new name', async () => {
+    const { ctx, rows } = fakeMutationCtx({ athletes: [{ name: 'Taylor Smith', memberId: '100', meet: 'Kentucky Open', club: 'X', gender: 'M', weightClass: '85' }] });
+    await upsert(ctx, { sightings: [sighting()] });
+    const hintsBefore = rows('view_hints').filter((hint) => hint.kind === 'meet').map((hint) => hint.seq);
+    await upsert(ctx, { sightings: [sighting({ name: 'Taylor Smith', date: '2017-03-19' })] });
+    expect(rows('view_hints').filter((hint) => hint.kind === 'meet').map((hint) => hint.seq)).not.toEqual(hintsBefore);
+  });
+
   it('queues every name it reports, once, until a relink of that name succeeds', async () => {
     const { ctx, rows } = fakeMutationCtx();
     await upsert(ctx, { sightings: [sighting(), sighting({ athleteId: '22081' })] });

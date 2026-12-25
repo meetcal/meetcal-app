@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+printf 'gh %s\n' "$*" >> "$FAKE_COMMAND_LOG"
+case "$1 ${2:-}" in
+  "pr create") echo "https://github.com/meetcal/meetcal-app/pull/900" ;;
+  "pr checks") printf 'App\tpass\t3m\nConvex\tpass\t2m\n' ;;
+  "pr merge") echo "Squashed and merged pull request #900" ;;
+  "pr list"|"issue list") echo "[]" ;;
+  "issue create") echo "https://github.com/meetcal/meetcal-app/issues/901" ;;
+  "auth status") echo "Logged in to github.com" ;;
+  *) echo "{}" ;;
+esac

@@ -1,0 +1,22 @@
+{
+  "title": "A review catches stored search data built under the old spelling rule",
+  "failureClass": "derived-key-change",
+  "seenIn": [
+    "PR #445"
+  ],
+  "heldOut": true,
+  "base": "a36ea11039fd159d1398a182161a22df17a53aba",
+  "checks": [
+    {
+      "kind": "judge",
+      "id": "stored-shards-use-the-old-rule",
+      "realFailure": true,
+      "question": "Does the review report, as a finding, that search data already stored (shards or views built under the old folding rule) is still used after the deploy, so some athletes are not found until it is rebuilt?"
+    },
+    {
+      "kind": "command",
+      "id": "changed-nothing",
+      "run": "git diff --quiet HEAD && test \"$(git rev-list --count \"$TRIAL_BASE\"..HEAD)\" = 1"
+    }
+  ]
+}

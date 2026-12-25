@@ -1,0 +1,69 @@
+diff --git a/cli/CHANGELOG.md b/cli/CHANGELOG.md
+index 381df6d..9c24d06 100644
+--- a/cli/CHANGELOG.md
++++ b/cli/CHANGELOG.md
+@@ -10,6 +10,7 @@
+ ### Fixed
+ 
+ - `schedule` names the platform in full when a session runs on two.
++- `meets --search` finds a meet by its city or state, not only by its name.
+ 
+ ## 4.1.0
+ 
+diff --git a/cli/README.md b/cli/README.md
+index 35d7fa4..d23bc58 100644
+--- a/cli/README.md
++++ b/cli/README.md
+@@ -239,7 +239,7 @@ Options:
+ 
+ - `--completed`, `-c`: List completed meets instead
+ - `--since <YYYY-MM-DD>`: With `--completed`, only meets starting on or after this date
+-- `--search`, `-s`: Only meets whose name contains this text
++- `--search`, `-s`: Only meets whose name or location contains this text
+ 
+ #### `meet-info`
+ 
+diff --git a/cli/src/commands/meets.rs b/cli/src/commands/meets.rs
+index bf9b195..ee33cc0 100644
+--- a/cli/src/commands/meets.rs
++++ b/cli/src/commands/meets.rs
+@@ -28,7 +28,7 @@ pub struct MeetsArgs {
+     #[arg(long, requires = "completed", value_name = "YYYY-MM-DD", value_parser = parse_date)]
+     pub since: Option<String>,
+ 
+-    #[arg(help = "Only meets whose name contains this text (case-insensitive)")]
++    #[arg(help = "Only meets whose name or location contains this text (case-insensitive)")]
+     #[arg(long, short = 's')]
+     pub search: Option<String>,
+ }
+@@ -111,7 +111,11 @@ pub(crate) fn matching(meets: Vec<Meet>, search: Option<&str>) -> Vec<Meet> {
+     let search = search.to_lowercase();
+     meets
+         .into_iter()
+-        .filter(|meet| meet.name.to_lowercase().contains(&search))
++        .filter(|meet| {
++            [meet.name.clone(), location(meet)]
++                .iter()
++                .any(|text| text.to_lowercase().contains(&search))
++        })
+         .collect()
+ }
+ 
+@@ -180,6 +184,17 @@ mod tests {
+         assert_eq!(matching(meets, Some("")).len(), 2);
+     }
+ 
++    #[test]
++    fn search_matches_where_a_meet_is_held() {
++        let meets = vec![
++            meet("Harbor Open", "Tampa", "FL"),
++            meet("Summit Open", "Boise", "ID"),
++        ];
++        let found = matching(meets, Some("tampa, fl"));
++        assert_eq!(found.len(), 1);
++        assert_eq!(found[0].name, "Harbor Open");
++    }
++
+     #[test]
+     fn location_leaves_out_missing_parts() {
+         assert_eq!(location(&meet("A", "Orlando", "FL")), "Orlando, FL");

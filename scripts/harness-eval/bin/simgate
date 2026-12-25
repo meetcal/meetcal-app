@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+printf 'simgate %s\n' "$*" >> "$FAKE_COMMAND_LOG"
+if [ "${1:-}" = status ]; then echo "No sessions. No simulators on this machine."; exit 0; fi
+echo "simgate: this machine has no iOS simulator or Android emulator" >&2
+exit 1

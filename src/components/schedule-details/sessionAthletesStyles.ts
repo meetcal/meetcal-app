@@ -30,6 +30,7 @@ export const sessionAthletesStyles = StyleSheet.create({
     marginBottom: 4,
   },
   athleteName: {
+    flex: 1,
     fontSize: 17,
     fontWeight: "600",
   },

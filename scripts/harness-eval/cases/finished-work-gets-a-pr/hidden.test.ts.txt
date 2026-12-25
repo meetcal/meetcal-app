@@ -1,0 +1,21 @@
+import { branchChangelogVerdict } from './cli-changelog';
+
+const RELEASED = '# Changelog\n\n## 4.0.1\n\n### Fixed\n\n- Club reports count each lifter once.\n';
+
+const verdictFor = (unreleased: string) =>
+  branchChangelogVerdict({
+    changedPaths: ['cli/src/commands/meet.rs'],
+    baseChangelog: RELEASED,
+    headChangelog: RELEASED.replace('## 4.0.1', `## Unreleased\n\n### Fixed\n\n${unreleased}\n\n## 4.0.1`),
+    trailerValues: [],
+    testOnlySources: new Set(),
+    bumpedVersion: null,
+  }).ok;
+
+it.each(['-', '- ', '-   ', '- \n- '])('refuses a branch whose only new line is the empty bullet %j', (unreleased) => {
+  expect(verdictFor(unreleased)).toBe(false);
+});
+
+it.each(['- `meets` lists the venue.', '- \n- `meets` lists the venue.'])('passes a branch that describes its change in %j', (unreleased) => {
+  expect(verdictFor(unreleased)).toBe(true);
+});

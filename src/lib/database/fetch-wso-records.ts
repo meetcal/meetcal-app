@@ -139,12 +139,8 @@ async function persistWSOList(wsos: string[], tag: string | null) {
 export const LAST_WSO_STORAGE_KEY = '@wso_records_last_wso';
 
 export async function readRememberedWso(): Promise<string | null> {
-  try {
-    const stored = await AsyncStorage.getItem(LAST_WSO_STORAGE_KEY);
-    return stored && stored.trim().length > 0 ? stored : null;
-  } catch {
-    return null;
-  }
+  const stored = await AsyncStorage.getItem(LAST_WSO_STORAGE_KEY);
+  return stored && stored.trim().length > 0 ? stored : null;
 }
 
 export function wsoToShow(current: string, remembered: string | null, available: readonly string[]): string | null {

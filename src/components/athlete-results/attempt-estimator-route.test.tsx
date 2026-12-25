@@ -14,9 +14,7 @@ import { flushEffects } from "@/test-support/async";
 
 void [Animated, Pressable, ScrollView];
 
-jest.mock("@/components/ui/SubscriptionGate", () => ({
-  SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
-}));
+jest.mock("@/components/ui/SubscriptionGate", () => jest.requireActual("@/test-support/open-subscription-gate"));
 jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
   useLocalSearchParams: () => ({ meet: "test-meet", sessionNumber: "1", platform: "Red" }),

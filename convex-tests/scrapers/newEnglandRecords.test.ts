@@ -1,4 +1,5 @@
 import { fetchJson, fetchPdf, fetchText, postJson } from '../../convex/scrapers/lib/http';
+import { runScraper } from '../../convex/scrapers/lib/sourceError';
 import { WSO_SOURCES } from '../../convex/scrapers/wsoRecords';
 
 jest.mock('../../convex/scrapers/lib/http', () => ({
@@ -26,7 +27,7 @@ const source = (wso: string) => {
 };
 
 async function scrape(wso: string) {
-  const settled = source(wso).scrape().then((value) => ({ value }), (error: unknown) => ({ error }));
+  const settled = runScraper(source(wso).scrape).then((value) => ({ value }), (error: unknown) => ({ error }));
   await jest.runAllTimersAsync();
   return await settled;
 }
@@ -50,12 +51,12 @@ describe('New England reads its records collection', () => {
     const result = await scrape('New England');
     expect(result).toEqual({ value: expect.any(Array) });
     expect((result as { value: unknown[] }).value).toHaveLength(407);
-    expect(jsonMock).toHaveBeenCalledWith(tokensUrl);
+    expect(jsonMock.mock.calls.map(([url]) => url)).toEqual([tokensUrl]);
     expect(postMock.mock.calls.map(([url, body, options]) => [url, body, options])).toEqual(
       [0, 200, 400].map((offset) => [
         queryUrl,
         { dataCollectionId: 'NewEnglandWeightliftingRecords', query: { paging: { limit: 200, offset } } },
-        { headers: { authorization: 'Bearer visitor-token' } },
+        expect.objectContaining({ headers: { authorization: 'Bearer visitor-token' } }),
       ]),
     );
     expect(textMock).not.toHaveBeenCalled();

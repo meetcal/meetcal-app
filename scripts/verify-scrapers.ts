@@ -4,8 +4,7 @@ import { parseArgs } from 'node:util';
 import * as Effect from 'effect/Effect';
 
 import { errorMessage } from '../convex/lib/errors';
-import { fetchJson } from '../convex/scrapers/lib/http';
-import { readAllWidgetPages, widgetPageUrl } from '../convex/scrapers/parse/meets';
+import { everyListedMeet } from '../convex/scrapers/listedMeets';
 import { runScript } from './effects/run-script';
 import { attempt, ScriptError, UsageError } from './effects/script-error';
 import { acceptLatest, baselineOf, saveLatest } from './verify-scrapers/baselines';
@@ -82,10 +81,10 @@ const LISTED_BEFORE_ITS_DETAILS = {
   updatedAt: 0,
 };
 
-const everyListedMeet = async (): Promise<TableRows> => {
-  const listed = await readAllWidgetPages((page) => fetchJson(widgetPageUrl('', page)));
-  return { meets: listed.flatMap(({ id, name }) => (id === null ? [] : [{ name, sourceId: id, ...LISTED_BEFORE_ITS_DETAILS }])) };
-};
+const everyMeetListed = everyListedMeet.pipe(
+  Effect.map((listed): TableRows => ({ meets: listed.flatMap(({ id, name }) => (id === null ? [] : [{ name, sourceId: id, ...LISTED_BEFORE_ITS_DETAILS }])) })),
+  Effect.mapError((cause) => new ScriptError({ message: cause.message, cause })),
+);
 
 const withoutSystemFields = ({ _id, _creationTime, ...row }: Row) => row;
 
@@ -98,7 +97,7 @@ const startListSeed = Effect.fnUntraced(function* ({ meets = [] }: TableRows, ur
 
 const record = Effect.fnUntraced(function* (job: string, only: readonly string[] | null, stored: TableRows) {
   const recordedAt = new Date().toISOString();
-  const seed = job === 'entries' ? yield* startListSeed(stored, only?.[0]) : job === 'meet-sync' ? yield* Effect.tryPromise({ try: everyListedMeet, catch: (cause) => new ScriptError({ message: errorMessage(cause), cause }) }) : {};
+  const seed = job === 'entries' ? yield* startListSeed(stored, only?.[0]) : job === 'meet-sync' ? yield* everyMeetListed : {};
   const sources = job === 'entries' ? null : only;
   const run = yield* Effect.tryPromise({ try: () => runJob(job, { seed, transport: liveTransport, only: sources }), catch: (cause) => new ScriptError({ message: errorMessage(cause), cause }) });
   if (run.failure) return yield* new ScriptError({ message: `${job} did not finish, so nothing was recorded: ${errorMessage(run.failure.error)}` });

@@ -27,6 +27,10 @@ run = "FC_SEED=${FC_SEED:-random} FC_NUM_RUNS=${FC_NUM_RUNS:-200} bun scripts/ch
 description = "Mutate the access, time, API and backend modules and fail on any score below its floor in scripts/mutation/floors.json (name an area to run one)"
 run = "bun scripts/check-lock.ts bun scripts/mutation/run.ts"
 
+[tasks."harness:eval"]
+description = "Replay real agent failures against the agent harness with Claude Code (name a case to run one; --compare to put two runs side by side)"
+run = "bun scripts/harness-eval/run.ts"
+
 [tasks.check]
 description = "Run the checks this branch's changes need, one worktree at a time (--all for every suite; --plan to inspect)"
 run = "bun scripts/check-lock.ts bun scripts/check.ts"

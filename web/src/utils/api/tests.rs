@@ -901,10 +901,10 @@ fn files_already_in_a_submission_are_known_by_the_servers_code_not_its_words() {
     ));
     let same_words_without_the_code = submission_error(400.0, "file already submitted: a.pdf");
     assert_eq!(
-        read_submitted(same_words_without_the_code)
-            .unwrap_err()
-            .to_string(),
-        "File already submitted: a.pdf"
+        read_submitted(same_words_without_the_code).unwrap(),
+        MeetSubmissionOutcome::Refused {
+            server_said: "File already submitted: a.pdf".to_owned()
+        }
     );
 }
 
@@ -922,6 +922,15 @@ fn an_upload_is_cancelled_after_the_same_silence_as_the_apps() {
 }
 
 #[test]
+fn a_submission_is_refused_by_the_same_statuses_as_in_the_app() {
+    let app = include_str!("../../../../src/lib/meet-submission.ts");
+    assert!(
+        app.contains(&format!("REFUSAL_STATUSES = {REFUSAL_STATUSES:?};")),
+        "REFUSAL_STATUSES differs from the app's"
+    );
+}
+
+#[test]
 fn the_already_submitted_code_is_the_servers() {
     let server = include_str!("../../../../convex/lib/meetSubmissions.ts");
     assert!(server.contains(&format!(
@@ -932,19 +941,23 @@ fn the_already_submitted_code_is_the_servers() {
 #[test]
 fn submission_errors_read_as_sentences_a_user_can_act_on() {
     let message = |response| read_submitted(response).unwrap_err().to_string();
+    let refusal = |response| match read_submitted(response) {
+        Ok(MeetSubmissionOutcome::Refused { server_said }) => server_said,
+        other => panic!("not a refusal: {other:?}"),
+    };
     assert_eq!(
-        message(submission_error(400.0, "end date is before the start date")),
+        refusal(submission_error(400.0, "end date is before the start date")),
         "End date is before the start date"
     );
     assert_eq!(
-        message(submission_error(
+        refusal(submission_error(
             413.0,
             "file is larger than 20 MB: big.pdf"
         )),
         "File is larger than 20 MB: big.pdf"
     );
     assert_eq!(
-        message(submission_error(429.0, "at most 5 meet submissions a day")),
+        refusal(submission_error(429.0, "at most 5 meet submissions a day")),
         "At most 5 meet submissions a day. Please try again tomorrow."
     );
     assert_eq!(

@@ -2,10 +2,8 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
   listedMeetTitle,
-  MAX_WIDGET_PAGES,
   parseAddress,
   parseDateRange,
-  readAllWidgetPages,
   readWidgetPage,
   transformMeets,
   WIDGET_PAGE_SIZE,
@@ -200,55 +198,6 @@ describe('meet sync (port of sync-meets.js / sync-nat-meets.js / sync-virus-meet
       ['No address', '15078'],
       ['No id', undefined],
     ]);
-  });
-
-  describe('paging', () => {
-    const meet = (i: number) => ({ id: String(i), name: `Meet ${i}`, address: '', subtitle: '10/01/2026' });
-    const widget = (total: number, count = total) => {
-      const pages: number[] = [];
-      const fetchPage = async (page: number) => {
-        pages.push(page);
-        const ids = Array.from({ length: count }, (_, i) => i).slice(page * WIDGET_PAGE_SIZE, (page + 1) * WIDGET_PAGE_SIZE);
-        return { total: String(total), data: ids.map(meet) };
-      };
-      return { pages, fetchPage };
-    };
-
-    it('reads one page when the search fits on it', async () => {
-      const { pages, fetchPage } = widget(10);
-      expect(await readAllWidgetPages(fetchPage)).toHaveLength(10);
-      expect(pages).toEqual([0]);
-    });
-
-    it('reads every page of a search past the first 20', async () => {
-      const { pages, fetchPage } = widget(45);
-      const rows = await readAllWidgetPages(fetchPage);
-      expect(rows.map((r) => r.id)).toEqual(Array.from({ length: 45 }, (_, i) => String(i)));
-      expect(pages).toEqual([0, 1, 2]);
-    });
-
-    it('stops at an empty page and fails when it read fewer meets than the count', async () => {
-      const { pages, fetchPage } = widget(45, 40);
-      await expect(readAllWidgetPages(fetchPage)).rejects.toThrow('read 40 distinct meets of 45');
-      expect(pages).toEqual([0, 1, 2]);
-    });
-
-    it('fails rather than drop meets past the page cap', async () => {
-      const { pages, fetchPage } = widget(MAX_WIDGET_PAGES * WIDGET_PAGE_SIZE + 1);
-      await expect(readAllWidgetPages(fetchPage)).rejects.toThrow(`of ${MAX_WIDGET_PAGES * WIDGET_PAGE_SIZE + 1}`);
-      expect(pages).toHaveLength(MAX_WIDGET_PAGES);
-    });
-
-    it('fails when pages repeat meets', async () => {
-      const fetchPage = async (page: number) => ({ total: 25, data: Array.from({ length: page === 0 ? 20 : 5 }, (_, i) => meet(i)) });
-      await expect(readAllWidgetPages(fetchPage)).rejects.toThrow('read 20 distinct meets of 25');
-    });
-
-    it('keeps a meet once when the listing shifts between pages', async () => {
-      const fetchPage = async (page: number) => ({ total: 25, data: Array.from({ length: page === 0 ? 20 : 10 }, (_, i) => meet(page === 0 ? i + 1 : i + 16)) });
-      const rows = await readAllWidgetPages(fetchPage);
-      expect(rows.map((r) => r.id)).toEqual(Array.from({ length: 25 }, (_, i) => String(i + 1)));
-    });
   });
 });
 

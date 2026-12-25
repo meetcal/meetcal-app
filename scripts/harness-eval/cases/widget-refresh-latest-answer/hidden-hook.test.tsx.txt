@@ -1,0 +1,29 @@
+import React from "react";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+
+import { useDataWidgetRefresh } from "./useDataWidgetRefresh";
+import { refreshDataWidgets } from "@/lib/data-widgets-refresh";
+
+const mockSubscription: { isSubscribed: boolean | null; isLoading: boolean } = { isSubscribed: null, isLoading: true };
+
+jest.mock("@/contexts/SubscriptionContext", () => ({ useSubscription: () => ({ ...mockSubscription }) }));
+jest.mock("@/lib/data-widgets-refresh", () => ({ refreshDataWidgets: jest.fn(async () => "synced") }));
+jest.mock("@/utils/dataWidgets", () => ({ syncPremiumEntitlementHint: jest.fn() }));
+
+function Harness() {
+  useDataWidgetRefresh();
+  return null;
+}
+
+it("hands every new subscription answer to the widgets", () => {
+  let tree!: ReactTestRenderer;
+  act(() => {
+    tree = create(<Harness />);
+  });
+  for (const isSubscribed of [false, true, false]) {
+    Object.assign(mockSubscription, { isSubscribed, isLoading: false });
+    act(() => tree.update(<Harness />));
+    expect(jest.mocked(refreshDataWidgets).mock.lastCall?.[0]).toBe(isSubscribed);
+  }
+  act(() => tree.unmount());
+});

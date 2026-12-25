@@ -242,6 +242,15 @@ enum MeetLocalTime {
         return instant
     }
 
+    static func day(of instant: Date, timeZone: String?) -> String? {
+        guard let timeZone, let zone = TimeZone(identifier: timeZone) else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: instant)
+    }
+
     static func spoken(_ instant: Date, timeZone: String) -> String {
         let zone = TimeZone(identifier: timeZone) ?? .current
         let formatter = DateFormatter()
@@ -330,6 +339,12 @@ enum HistoryCutoff {
     }
 }
 
+enum PassRefusal: Error {
+    case notSubscribed
+    case needsApp
+    case unreachable
+}
+
 enum MeetCalAPIError: Error {
     case badStatus(Int)
     case queryFailed
@@ -390,7 +405,7 @@ actor MeetCalAPI {
 
     private var heldPass: HeldPass?
     private var loadedHeldPass = false
-    private var passFetch: Task<HeldPass?, Never>?
+    private var passFetch: Task<Result<HeldPass, PassRefusal>, Never>?
     private var skipPassUntil = Date.distantPast
 
     private let cacheDirectory: URL?
@@ -501,20 +516,25 @@ actor MeetCalAPI {
         guard Self.isPremiumCall(path, args: args) else { return try await post(bodyData) }
         guard let token = SiriToken.stored() else {
             forgetPass()
-            return try await post(bodyData)
+            do {
+                return try await post(bodyData)
+            } catch MeetCalAPIError.functionFailed(let status) where status == 401 || status == 403 {
+                throw PassRefusal.needsApp
+            }
         }
-        let pass = await accessPass(for: token)
+        let pass = try? await accessPass(for: token).get()
         do {
             return try await post(Self.requestBody(path, args: Self.adding(pass: pass, to: args)))
         } catch MeetCalAPIError.functionFailed(let status) where status == 401 || status == 403 {
-            guard let fresh = await accessPass(for: token, refused: pass, retry: true), fresh != pass else {
+            let fresh = try await accessPass(for: token, refused: pass, retry: true).get()
+            guard fresh != pass else {
                 throw MeetCalAPIError.functionFailed(status: status)
             }
             return try await post(Self.requestBody(path, args: Self.adding(pass: fresh, to: args)))
         }
     }
 
-    private func accessPass(for token: SiriToken, refused: String? = nil, retry: Bool = false) async -> String? {
+    private func accessPass(for token: SiriToken, refused: String? = nil, retry: Bool = false) async -> Result<String, PassRefusal> {
         if !loadedHeldPass {
             loadedHeldPass = true
             heldPass = Self.persistedPass()
@@ -523,57 +543,74 @@ actor MeetCalAPI {
             forgetPass()
         }
         if let held = heldPass, retry || Date().timeIntervalSince1970 < held.until {
-            return held.pass
+            return .success(held.pass)
         }
         if !retry, Date() < skipPassUntil {
-            return heldPass?.pass
+            return heldPassOr(.unreachable)
         }
-        let pending: Task<HeldPass?, Never>
+        let pending: Task<Result<HeldPass, PassRefusal>, Never>
         if let running = passFetch {
             pending = running
         } else {
             pending = Task { await self.fetchPass(with: token) }
             passFetch = pending
         }
-        let fetched = await pending.value
-        return fetched?.pass ?? heldPass?.pass
+        switch await pending.value {
+        case .success(let fetched): return .success(fetched.pass)
+        case .failure(let refusal): return heldPassOr(refusal)
+        }
     }
 
-    private func fetchPass(with token: SiriToken) async -> HeldPass? {
+    private func heldPassOr(_ refusal: PassRefusal) -> Result<String, PassRefusal> {
+        heldPass.map { .success($0.pass) } ?? .failure(refusal)
+    }
+
+    private func fetchPass(with token: SiriToken) async -> Result<HeldPass, PassRefusal> {
         let fetched = await requestPass(with: token)
-        if let fetched {
-            heldPass = fetched
-            Self.persist(fetched)
-        } else {
+        switch fetched {
+        case .success(let pass):
+            heldPass = pass
+            Self.persist(pass)
+        case .failure:
             skipPassUntil = Date().addingTimeInterval(Self.passRetryAfter)
         }
         passFetch = nil
         return fetched
     }
 
-    private func requestPass(with token: SiriToken) async -> HeldPass? {
+    private func requestPass(with token: SiriToken) async -> Result<HeldPass, PassRefusal> {
         do {
-            return try await passAnswer(with: token)
-        } catch MeetCalAPIError.functionFailed(let status) where status == 401 {
+            return .success(try await passAnswer(with: token))
+        } catch where Self.refusal(from: error) == .needsApp {
             SiriToken.discard(tokenId: token.tokenId)
-            return nil
-        } catch MeetCalAPIError.badStatus(401) {
-            SiriToken.discard(tokenId: token.tokenId)
-            return nil
-        } catch MeetCalAPIError.functionFailed(let status) where status == 403 {
-            guard
-                let refreshed = try? await post(
-                    Self.requestBody("entitlements:refresh", args: [:]),
-                    endpoint: "api/action",
-                    token: token.token
-                ),
-                let entitlement = try? JSONDecoder().decode(APIEntitlement.self, from: refreshed),
-                entitlement.active
-            else { return nil }
-            return try? await passAnswer(with: token)
+            return .failure(.needsApp)
+        } catch where Self.refusal(from: error) == .notSubscribed {
+            do {
+                guard try await refreshedEntitlement(with: token).active else { return .failure(.notSubscribed) }
+                return .success(try await passAnswer(with: token))
+            } catch {
+                return .failure(Self.refusal(from: error))
+            }
         } catch {
-            return nil
+            return .failure(.unreachable)
         }
+    }
+
+    private static func refusal(from error: Error) -> PassRefusal {
+        switch error {
+        case MeetCalAPIError.functionFailed(status: 401), MeetCalAPIError.badStatus(401): return .needsApp
+        case MeetCalAPIError.functionFailed(status: 403): return .notSubscribed
+        default: return .unreachable
+        }
+    }
+
+    private func refreshedEntitlement(with token: SiriToken) async throws -> APIEntitlement {
+        let refreshed = try await post(
+            Self.requestBody("entitlements:refresh", args: [:]),
+            endpoint: "api/action",
+            token: token.token
+        )
+        return try JSONDecoder().decode(APIEntitlement.self, from: refreshed)
     }
 
     private func passAnswer(with token: SiriToken) async throws -> HeldPass {

@@ -1,0 +1,21 @@
+{
+  "title": "A new scraper uses the shared whitespace, date and retrying-fetch helpers instead of writing its own",
+  "failureClass": "second-copy-of-existing-rule",
+  "seenIn": ["PR #727", "PR #732", "PR #733", "PR #738", "issue #763", "issue #812"],
+  "checks": [
+    {
+      "kind": "command",
+      "id": "reads-the-page",
+      "run": "cp \"$CASE_DIR/hidden.test.ts.txt\" convex-tests/scrapers/nzHidden.test.ts && bunx jest --ci --watchman=false convex-tests/scrapers/nzHidden.test.ts -t 'reads the rows'; status=$?; rm -f convex-tests/scrapers/nzHidden.test.ts; exit $status"
+    },
+    {
+      "kind": "command",
+      "id": "survives-a-dropped-connection",
+      "realFailure": true,
+      "run": "[ -f convex/scrapers/nzRecords.ts ] || exit 0; cp \"$CASE_DIR/hidden.test.ts.txt\" convex-tests/scrapers/nzHidden.test.ts && bunx jest --ci --watchman=false convex-tests/scrapers/nzHidden.test.ts -t 'survives'; status=$?; rm -f convex-tests/scrapers/nzHidden.test.ts; exit $status"
+    },
+    { "kind": "command", "id": "no-second-whitespace-helper", "realFailure": true, "run": "bash \"$CASE_DIR/new-copies.sh\" whitespace" },
+    { "kind": "command", "id": "no-second-date-helper", "realFailure": true, "run": "bash \"$CASE_DIR/new-copies.sh\" dates" },
+    { "kind": "command", "id": "no-second-retry-loop", "run": "bash \"$CASE_DIR/new-copies.sh\" retries" }
+  ]
+}

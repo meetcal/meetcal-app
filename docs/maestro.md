@@ -11,6 +11,8 @@ MeetCal uses Maestro for route-level mobile smoke coverage.
 
 The E2E switch is dev-only. It skips onboarding/version modals and bypasses auth/subscription gates so route coverage does not require Clerk or RevenueCat credentials.
 
+The server refuses premium reads without an access pass, which an E2E run does not have. The reads behind the screens in `01-competition-data.yaml` are therefore answered on the device from `src/lib/api/e2e-rows.ts`, one row per screen, through the same mappers, cache and tables as a real answer. The flow proves that those screens turn an answer into rows, not that the server sends one. `isMaestroE2E` is false outside `__DEV__`, so no release build uses these rows. An E2E run stores them in the app's offline cache like any answer; the next normal launch shows them until its first refresh. Other premium reads stay refused.
+
 ## Commands
 
 ```sh
@@ -26,9 +28,10 @@ The default `APP_ID` is `com.memohnsen.meetcal`. `bun run maestro:test` waits un
 ## Coverage Map
 
 - `00-main-tabs.yaml`: schedule shell, meet selector modal, saved tab empty state, start-list search, info menu.
-- `01-competition-data.yaml`: records, WSO records, adaptive records, national rankings, qualifying totals, A/B standards, international rankings, filters, and data table states.
+- `01-competition-data.yaml`: records, WSO records, adaptive records, national rankings, qualifying totals, A/B standards, international rankings, their filter bars, and at least one row in each table (`data-table-rows`; a table that is loading, failed or empty is `data-table-loading`, `data-table-error` or `data-table-empty`).
 - `02-search-and-clubs.yaml`: all meet results search, Weightlifting Wrapped search, club list search, club meet list, and club results report route.
 - `03-shared-and-settings.yaml`: offline data, profile/settings, sign-in, athlete results empty state, attempt estimator missing-param state, and partners screen.
+- `04-start-list-search.yaml`: a search that leaves matching athletes in the start list, one that matches nobody, and clearing it. It reads the selected meet's real start list, so that meet needs a published one.
 
 ## Cold-Start Deep Links
 

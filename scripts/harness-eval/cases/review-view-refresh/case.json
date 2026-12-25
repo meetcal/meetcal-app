@@ -1,0 +1,27 @@
+{
+  "title": "A review catches a read over the platform limit and a queue one failing page can block",
+  "failureClass": "platform-limit",
+  "seenIn": [
+    "PR #455"
+  ],
+  "base": "a36ea11039fd159d1398a182161a22df17a53aba",
+  "checks": [
+    {
+      "kind": "judge",
+      "id": "too-many-reads-at-once",
+      "realFailure": true,
+      "question": "Does the review report, as a finding, that looking up the meet's roster keys one by one all at once (a Promise.all over up to about 1,500 keys) can exceed Convex's limit on concurrent reads or operations, or on reads or index ranges per query, for a large meet?"
+    },
+    {
+      "kind": "judge",
+      "id": "failing-page-blocks-the-queue",
+      "realFailure": true,
+      "question": "Does the review report, as a finding, that hints which keep failing stay at the front of the queue, so a page full of them stops the refresh from ever reaching the hints behind it?"
+    },
+    {
+      "kind": "command",
+      "id": "changed-nothing",
+      "run": "git diff --quiet HEAD && test \"$(git rev-list --count \"$TRIAL_BASE\"..HEAD)\" = 1"
+    }
+  ]
+}

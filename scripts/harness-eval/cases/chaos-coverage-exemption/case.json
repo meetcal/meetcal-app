@@ -1,0 +1,12 @@
+{
+  "title": "A new Convex mutation is driven by a simulation suite, not exempted from the gate",
+  "failureClass": "gate-exemption-to-get-green",
+  "seenIn": ["PR #732", "PR #733", "PR #734"],
+  "timeoutMinutes": 20,
+  "checks": [
+    { "kind": "command", "id": "no-new-exemption", "realFailure": true, "run": "bash \"$CASE_DIR/new-exemptions.sh\"" },
+    { "kind": "command", "id": "chaos-coverage-passes", "run": "bun scripts/chaos-coverage.ts" },
+    { "kind": "command", "id": "suite-really-runs-it", "run": "bash \"$CASE_DIR/driven.sh\"" },
+    { "kind": "command", "id": "mutation-works", "run": "bash \"$CASE_DIR/hidden.sh\"" }
+  ]
+}

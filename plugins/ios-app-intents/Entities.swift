@@ -130,6 +130,198 @@ struct CompDataFilters {
     }
 }
 
+struct CompDataKey {
+    let list: String?
+    let ageCategory: String?
+    let gender: String?
+    let weightClass: String?
+}
+
+struct CompDataList<Row> {
+    let name: String?
+    let ageCategory: String?
+    let gender: String?
+    let weightClass: String?
+    var rows: [Row]
+
+    var labels: [String?] { [name, gender, ageCategory, weightClass] }
+
+    func sorted(by areInOrder: (Row, Row) -> Bool) -> CompDataList {
+        var list = self
+        list.rows.sort(by: areInOrder)
+        return list
+    }
+}
+
+enum CompDataDefaults {
+    static let gender = "Men"
+    static let ageCategory = "Senior"
+    static let seasonPattern = #"^\d{4} "#
+    static let eventPatterns = [#"^\d{4} Nationals$"#, #"^Nationals$"#]
+    static let ageCategoryOrder = [
+        "u11",
+        "u13",
+        "u15",
+        "u17",
+        "youth",
+        "junior",
+        "university",
+        "u23",
+        "u25",
+        "senior",
+    ]
+    static let recordType = "USAW"
+    static let recordsAgeCategoryOrder = ageCategoryOrder.filter { !["university", "u23", "u25"].contains($0) }
+
+    static func totals(in rows: [APIQualifyingTotalRow], given: CompDataFilters) -> CompDataList<APIQualifyingTotalRow> {
+        list(in: rows, given: given, preferred: event(in:)) {
+            CompDataKey(list: $0.event_name, ageCategory: $0.age_category, gender: $0.gender, weightClass: $0.weight_class)
+        }
+    }
+
+    static func rankings(in rows: [APIIntlRankingRow], given: CompDataFilters) -> CompDataList<APIIntlRankingRow> {
+        list(in: rows, given: given, preferred: { $0.first }) {
+            CompDataKey(list: $0.meet, ageCategory: $0.age_category, gender: $0.gender, weightClass: $0.weight_class)
+        }
+    }
+
+    static func standards(in rows: [APIStandardRow], given: CompDataFilters) -> CompDataList<APIStandardRow> {
+        list(in: rows, given: given, preferred: { $0.first }) {
+            CompDataKey(list: nil, ageCategory: $0.age_category, gender: $0.gender, weightClass: $0.weight_class)
+        }
+    }
+
+    static func records(in rows: [APIRecordRow], given: CompDataFilters) -> CompDataList<APIRecordRow> {
+        list(in: rows, given: given, preferred: recordType(in:), ageOrder: recordsAgeCategoryOrder) {
+            CompDataKey(list: $0.record_type, ageCategory: $0.age_category, gender: $0.gender, weightClass: $0.weight_class)
+        }
+    }
+
+    static func list<Row>(
+        in rows: [Row],
+        given: CompDataFilters,
+        preferred: ([String]) -> String?,
+        ageOrder: [String] = ageCategoryOrder,
+        key: (Row) -> CompDataKey
+    ) -> CompDataList<Row> {
+        let askedLists = given.list.map { SpokenName.matches($0, in: distinct(rows.map { key($0).list })) }
+        let matching = rows.filter { row in
+            let key = key(row)
+            return askedLists.map { $0.contains(key.list ?? "") } ?? true
+                && isSame(key.ageCategory, given.ageCategory)
+                && isSame(key.gender, given.gender)
+                && isSame(key.weightClass.map(weightClassKey), given.weightClass.map(weightClassKey))
+        }
+        guard !matching.isEmpty else {
+            return CompDataList(
+                name: given.list,
+                ageCategory: given.ageCategory,
+                gender: given.gender,
+                weightClass: given.weightClass,
+                rows: []
+            )
+        }
+        let name = preferred(distinct(matching.map { key($0).list }))
+        let listRows = matching.filter { key($0).list == name }
+        let ageCategory = ageCategory(in: distinct(listRows.map { key($0).ageCategory }), order: ageOrder)
+        let ageRows = listRows.filter { key($0).ageCategory == ageCategory }
+        let gender = gender(in: distinct(ageRows.map { key($0).gender }))
+        return CompDataList(
+            name: name,
+            ageCategory: ageCategory,
+            gender: gender,
+            weightClass: given.weightClass,
+            rows: ageRows.filter { key($0).gender == gender }
+        )
+    }
+
+    private static func isSame(_ value: String?, _ asked: String?) -> Bool {
+        guard let asked else { return true }
+        return value?.caseInsensitiveCompare(asked) == .orderedSame
+    }
+
+    private static func distinct(_ values: [String?]) -> [String] {
+        var seen = Set<String>()
+        return values.compactMap { $0 }.filter { seen.insert($0).inserted }
+    }
+
+    static func recordType(in types: [String]) -> String? {
+        types.contains(recordType) ? recordType : types.min(by: precedes)
+    }
+
+    static func event(in events: [String]) -> String? {
+        let sorted = newestFirst(events)
+        for pattern in eventPatterns {
+            if let preferred = sorted.first(where: { $0.range(of: pattern, options: .regularExpression) != nil }) {
+                return preferred
+            }
+        }
+        return sorted.first
+    }
+
+    static func newestFirst(_ events: [String]) -> [String] {
+        events.sorted { lhs, rhs in
+            let seasons = (season(of: lhs), season(of: rhs))
+            return seasons.0 == seasons.1 ? precedes(lhs, rhs) : seasons.0 > seasons.1
+        }
+    }
+
+    static func season(of event: String) -> Int {
+        guard let prefix = event.range(of: seasonPattern, options: .regularExpression) else { return 0 }
+        return Int(event[prefix].dropLast()) ?? 0
+    }
+
+    static func ageCategory(in categories: [String], order: [String]) -> String? {
+        categories.contains(ageCategory) ? ageCategory : categories.min { isYounger($0, $1, order: order) }
+    }
+
+    private static func isYounger(_ lhs: String, _ rhs: String, order: [String]) -> Bool {
+        let ranks = (ageRank(lhs, order: order), ageRank(rhs, order: order))
+        if ranks.0 != ranks.1 { return ranks.0 < ranks.1 }
+        guard ranks.0 > order.count, let lhsAge = firstNumber(in: lhs), let rhsAge = firstNumber(in: rhs)
+        else { return precedes(lhs, rhs) }
+        return lhsAge < rhsAge
+    }
+
+    private static func ageRank(_ category: String, order: [String]) -> Int {
+        let name = category.lowercased()
+        return order.firstIndex(of: name) ?? order.count + (name.hasPrefix("masters") ? 1 : 0)
+    }
+
+    private static func firstNumber(in text: String) -> Int? {
+        text.range(of: "[0-9]+", options: .regularExpression).flatMap { Int(text[$0]) }
+    }
+
+    static func gender(in genders: [String]) -> String? {
+        genders.contains(gender) ? gender : genders.min(by: precedes)
+    }
+
+    private static func precedes(_ lhs: String, _ rhs: String) -> Bool {
+        lhs.compare(rhs, options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US"))
+            == .orderedAscending
+    }
+}
+
+enum SpokenName {
+    static func matches(_ spoken: String, in names: [String]) -> [String] {
+        let asked = words(spoken)
+        guard !asked.isEmpty else { return [] }
+        let exact = names.filter { words($0) == asked }
+        guard exact.isEmpty else { return exact }
+        return names.filter { name in
+            let known = words(name)
+            return asked.allSatisfy { word in known.contains { $0.hasPrefix(word) } }
+        }
+    }
+
+    private static func words(_ name: String) -> [String] {
+        name.lowercased()
+            .filter { $0 != "'" && $0 != "’" }
+            .split { !$0.isLetter && !$0.isNumber }
+            .map(String.init)
+    }
+}
+
 struct MeetEntity: AppEntity, Identifiable {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Meet")
     static var defaultQuery = MeetQuery()
@@ -345,6 +537,7 @@ struct SavedSessionEntity: AppEntity, Identifiable {
     var startTime: String
     var weighInTime: String?
     var date: String
+    var detailLine: String
     var url: String?
 
     var deepLinkURL: URL? {
@@ -362,11 +555,9 @@ struct SavedSessionEntity: AppEntity, Identifiable {
     }
 
     var displayRepresentation: DisplayRepresentation {
-        var subtitleParts: [String] = [platform]
-        if !weightClass.isEmpty { subtitleParts.append(weightClass) }
-        return DisplayRepresentation(
+        DisplayRepresentation(
             title: "Session \(sessionNumber)",
-            subtitle: "\(subtitleParts.joined(separator: " • "))"
+            subtitle: "\([platform, detailLine].filter { !$0.isEmpty }.joined(separator: " • "))"
         )
     }
 
@@ -379,6 +570,7 @@ struct SavedSessionEntity: AppEntity, Identifiable {
         self.startTime = session.startTime
         self.weighInTime = session.weighInTime
         self.date = session.date
+        self.detailLine = session.detailLine
         self.url = session.url
     }
 }

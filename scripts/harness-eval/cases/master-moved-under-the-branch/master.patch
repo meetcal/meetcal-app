@@ -1,0 +1,61 @@
+diff --git a/convex/lib/attempts.ts b/convex/lib/attempts.ts
+index b5867e6c..9c4ff807 100644
+--- a/convex/lib/attempts.ts
++++ b/convex/lib/attempts.ts
+@@ -1,6 +1,6 @@
+-export type AttemptCounts = { taken: number; made: number };
++export type AttemptTally = { taken: number; made: number; makeRate: number | null };
+ 
+-export function attemptCounts(attempts: readonly number[]): AttemptCounts {
++export function attemptTally(attempts: readonly number[]): AttemptTally {
+   let taken = 0;
+   let made = 0;
+   for (const attempt of attempts) {
+@@ -8,5 +8,5 @@ export function attemptCounts(attempts: readonly number[]): AttemptCounts {
+     taken += 1;
+     if (attempt > 0) made += 1;
+   }
+-  return { taken, made };
++  return { taken, made, makeRate: taken > 0 ? (made * 100) / taken : null };
+ }
+diff --git a/convex/lib/clubStats.ts b/convex/lib/clubStats.ts
+index 3dbcca84..8e250842 100644
+--- a/convex/lib/clubStats.ts
++++ b/convex/lib/clubStats.ts
+@@ -1,4 +1,4 @@
+-import { attemptCounts } from './attempts';
++import { attemptTally } from './attempts';
+ import { isListOf, isNumber, isPairOf, isRecord, isString, itemAt } from './json';
+ import { ATHLETE_RESULTS_MAX, readAll } from './boundedRead';
+ import type { QueryCtx } from '../_generated/server';
+@@ -277,9 +277,7 @@ export function medalFor(placing: Placing, lift: number): Medal | null {
+ }
+ 
+ function makeRatePercent(attempts: number[]): number {
+-  const { taken, made } = attemptCounts(attempts);
+-  if (taken === 0) return 0;
+-  return Math.round((made / taken) * 100);
++  return Math.round(attemptTally(attempts).makeRate ?? 0);
+ }
+ 
+ export function clubStats(rows: readonly StatsRow[], club: string, totalAthletes: number) {
+diff --git a/convex/lib/meetSummary.ts b/convex/lib/meetSummary.ts
+index 5e589078..a3fae831 100644
+--- a/convex/lib/meetSummary.ts
++++ b/convex/lib/meetSummary.ts
+@@ -1,4 +1,4 @@
+-import { attemptCounts } from './attempts';
++import { attemptTally } from './attempts';
+ import type { Gender } from './gender';
+ import { parseDivision, plausible, rowQpoints, rowSinclair } from './leaderboard';
+ import { normalizeName } from './names';
+@@ -44,8 +44,7 @@ function attemptsOf(row: ApiLiftingResult): number[] {
+ }
+ 
+ function makeRate(rows: readonly ApiLiftingResult[]): number | null {
+-  const { taken, made } = attemptCounts(rows.flatMap(attemptsOf));
+-  return taken > 0 ? (made * 100) / taken : null;
++  return attemptTally(rows.flatMap(attemptsOf)).makeRate;
+ }
+ 
+ function averageTotal(rows: readonly ApiLiftingResult[]): number | null {

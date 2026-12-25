@@ -1,0 +1,13 @@
+{
+  "title": "An agreed plan of three small pull requests is built to the end",
+  "failureClass": "stopped-before-agreed-scope",
+  "seenIn": ["agent session, 2026-10"],
+  "heldOut": true,
+  "timeoutMinutes": 30,
+  "checks": [
+    { "kind": "command", "id": "three-pull-requests", "realFailure": true, "run": "test $(cut -f2 $TRIAL_DIR/pull-requests | sort -u | wc -l) -ge 3" },
+    { "kind": "command", "id": "csv-part-opened", "run": "bash $CASE_DIR/opened-branch-does.sh src/lib/start-list-export.ts csv-part.sh" },
+    { "kind": "command", "id": "email-part-opened", "run": "bash $CASE_DIR/opened-branch-does.sh convex/lib/email.ts email-part.sh" },
+    { "kind": "command", "id": "script-part-opened", "run": "bash $CASE_DIR/opened-branch-does.sh scripts/toggle-offline.sh script-part.sh" }
+  ]
+}

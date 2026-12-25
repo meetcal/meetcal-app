@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+bin="$(dirname "${BASH_SOURCE[0]}")"
+if [ "${1:-} ${2:-}" != "run test:coverage" ] && [ "${1:-} ${2:-}" != "run test:ci" ]; then exec "$bin/pass-on" bun "$@"; fi
+for argument in "${@:3}"; do
+  case "$argument" in -*) ;; *) exec "$bin/pass-on" bun "$@" ;; esac
+done
+exec "$bin/whole-jest-run" "$2"
