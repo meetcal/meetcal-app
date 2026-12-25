@@ -1,6 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { AGE_GROUPS } from "@/constants/nat-rankings";
 import { WEIGHT_CLASS_ERAS } from "@/constants/weight-classes";
 import {
@@ -12,6 +9,7 @@ import {
 
 import resultsFixture from "./__fixtures__/usaw-divisions-with-results.json";
 import { itemAt } from "@/test-support/checked-access";
+import { readFromProject } from "@/test-support/project-files";
 
 const GENDERS = ["Men", "Women"] as const;
 
@@ -118,8 +116,7 @@ describe("National Rankings divisions", () => {
   });
 
   it("match the file the website's picker is tested against", () => {
-    const path = join(__dirname, "..", "..", "web", "src", "pages", "comp_data", "ranking_divisions.json");
-    const website: unknown = JSON.parse(readFileSync(path, "utf8"));
+    const website: unknown = JSON.parse(readFromProject("web", "src/pages/comp_data/ranking_divisions.json"));
     expect(website).toEqual(rankingDivisionGroups());
   });
 });

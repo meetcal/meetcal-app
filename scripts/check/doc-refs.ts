@@ -1,6 +1,7 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
+
+import { repositoryFiles, trackedFiles } from './repository-files';
 
 const PROJECTS = ['web', 'cli'] as const;
 type Project = '' | (typeof PROJECTS)[number];
@@ -176,17 +177,8 @@ const packageScriptNames = (json: string): Set<string> => {
 
 const readIfPresent = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
 
-const listedFiles = (root: string, which: readonly string[]): Set<string> => {
-  const listed = execFileSync('git', ['ls-files', '-z', ...which], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  return new Set(listed.split('\0').filter((path) => path !== '' && existsSync(join(root, path))));
-};
-
-const repositoryFiles = (root: string) => listedFiles(root, ['--cached', '--others', '--exclude-standard']);
-
-const trackedFiles = (root: string) => listedFiles(root, ['--cached']);
-
 export const repositoryIndex = (root: string): DocIndex => {
-  const files = repositoryFiles(root);
+  const files = new Set(repositoryFiles(root));
   const directories = new Set<string>();
   for (const path of files) for (let at = path.indexOf('/'); at >= 0; at = path.indexOf('/', at + 1)) directories.add(path.slice(0, at));
   const perProject = <T>(read: (folder: string) => T): Record<Project, T> => ({ '': read(root), web: read(join(root, 'web')), cli: read(join(root, 'cli')) });
@@ -208,7 +200,7 @@ export const repositoryIndex = (root: string): DocIndex => {
 
 export const repositoryDocProblems = (root: string): string[] => {
   const index = repositoryIndex(root);
-  return [...trackedFiles(root)]
+  return trackedFiles(root)
     .filter(isScannedDoc)
     .sort()
     .flatMap((doc) => docProblems(doc, readFileSync(join(root, doc), 'utf8'), index));

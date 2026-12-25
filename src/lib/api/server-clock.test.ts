@@ -1,8 +1,8 @@
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { fetchApiMeets } from '@/lib/api/meets-api';
-import { awaitServerClock, getServerClockSample, getServerClockSkewMs, getTrustedNow, MAX_PLAUSIBLE_CLOCK_SKEW_MS, SERVER_CLOCK_DECISION_GRACE_MS, resetServerClockForTests, SERVER_CLOCK_RESAMPLE_MS } from '@/lib/api/server-clock';
+import { awaitServerClock, getServerClockSample, getTrustedNow, MAX_PLAUSIBLE_CLOCK_SKEW_MS, SERVER_CLOCK_DECISION_GRACE_MS, resetServerClockForTests, SERVER_CLOCK_RESAMPLE_MS } from '@/lib/api/server-clock';
 import { MeetCalApiError, readQuery } from '@/lib/api/meetcal-api';
-import { isClockCall } from './json-transport-stub';
+import { isClockCall } from '@/test-support/json-transport-stub';
 import { setApiTransportForTests, TransportRequestError, type ApiCall } from './transport';
 import { itemAt } from '@/test-support/checked-access';
 
@@ -77,7 +77,6 @@ describe('server clock', () => {
 
   it('has no trusted clock before the first response', () => {
     expect(getServerClockSample()).toBeNull();
-    expect(getServerClockSkewMs()).toBeNull();
     expect(getTrustedNow()).toBeNull();
   });
 
@@ -91,13 +90,13 @@ describe('server clock', () => {
     expect(clockCalls()).toEqual([
       { path: '/clock', fn: 'system:ping', kind: 'clock', args: {} },
     ]);
-    expect(getServerClockSkewMs()).toBe(-3 * HOUR_MS);
+    expect(getServerClockSample()?.skewMs).toBe(-3 * HOUR_MS);
     expect(getServerClockSample()).toEqual({
       skewMs: -3 * HOUR_MS,
       sampledAt: Date.now(),
     });
     expect(getTrustedNow()?.getTime()).toBe(serverNow);
-    expect(Math.abs(getServerClockSkewMs() ?? 0)).toBeGreaterThan(MAX_PLAUSIBLE_CLOCK_SKEW_MS);
+    expect(Math.abs(getServerClockSample()?.skewMs ?? 0)).toBeGreaterThan(MAX_PLAUSIBLE_CLOCK_SKEW_MS);
   });
 
   it('sends the clock call without holding the request back, and measures skew from the round-trip midpoint', async () => {
@@ -136,7 +135,7 @@ describe('server clock', () => {
     const { clockCalls } = installTransport(answer([]), () => clockAnswer());
 
     await readPublicNames();
-    expect(getServerClockSkewMs()).toBe(5000);
+    expect(getServerClockSample()?.skewMs).toBe(5000);
     expect(clockCalls()).toHaveLength(1);
 
     jest.setSystemTime(T0 + SERVER_CLOCK_RESAMPLE_MS);
@@ -150,7 +149,7 @@ describe('server clock', () => {
     expect(clockCalls()).toHaveLength(2);
     await readPublicNames();
     expect(clockCalls()).toHaveLength(2);
-    expect(getServerClockSkewMs()).toBe(5000);
+    expect(getServerClockSample()?.skewMs).toBe(5000);
 
     refresh.resolve(Date.now() + 7000);
     await flushMicrotasks();
@@ -182,7 +181,7 @@ describe('server clock', () => {
     await flushMicrotasks();
 
     expect(clockCalls()).toHaveLength(4);
-    expect(getServerClockSkewMs()).toBe(30_000);
+    expect(getServerClockSample()?.skewMs).toBe(30_000);
   });
 
   it('samples the clock even when the request it rides alongside fails', async () => {
@@ -196,7 +195,7 @@ describe('server clock', () => {
 
     await expect(fetchApiMeets()).rejects.toBeInstanceOf(MeetCalApiError);
     await flushMicrotasks();
-    expect(getServerClockSkewMs()).toBe(60_000);
+    expect(getServerClockSample()?.skewMs).toBe(60_000);
   });
 
   it('does not hold the first request for a clock call that never answers', async () => {
@@ -224,7 +223,7 @@ describe('server clock', () => {
 
     clock.resolve(T0 + 30_000);
     await flushMicrotasks();
-    expect(getServerClockSkewMs()).toBe(30_000);
+    expect(getServerClockSample()?.skewMs).toBe(30_000);
   });
 
   it('does not hold later requests for a clock call that is still stuck', async () => {

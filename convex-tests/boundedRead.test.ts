@@ -41,7 +41,6 @@ describe('reads that used to collect are bounded', () => {
     QUALIFYING_TOTALS_MAX: 3838,
     INTL_RANKINGS_MAX: 74,
     WSO_RECORDS_MAX: 4780,
-    REFERENCE_TABLE_ROWS_MAX: 4780,
     VIEW_CHUNKS_MAX: 2,
     VIEW_HEADERS_MAX: 3449,
     CRON_JOBS_MAX: 18,
