@@ -57,6 +57,22 @@ afterEach(() => {
 });
 
 describe("the Sport80 results run's time budget (#574)", () => {
+  it('cancels the event read still running when its time is up', async () => {
+    let request: AbortSignal | null | undefined;
+    sport80((eventId) => (eventId === '2' ? undefined : new Promise(() => {})));
+    const answer = global.fetch;
+    global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/events/1/')) request = init?.signal;
+      return await answer(url, init);
+    }) as never;
+    const { storedMeets, failure } = deployment();
+    const outcome = failure();
+    await jest.advanceTimersByTimeAsync(RUN_BUDGET_MS);
+    expect((await outcome).failedSources).toEqual(['Meet 1 (event 1)']);
+    expect(storedMeets).toEqual(['Meet 2']);
+    expect(request?.aborted).toBe(true);
+  });
+
   it('stores and prunes every event when the run stays inside its budget', async () => {
     sport80();
     const { storedMeets, prunedEvents, failure } = deployment();

@@ -16,7 +16,6 @@ const outOfTime = () => new OutOfTime({ message: OUT_OF_TIME });
 export type RunBudget = {
   spent: (share?: number) => boolean;
   beforeHardStop: <A, E>(work: Effect.Effect<A, E>, budgetShare?: number) => Effect.Effect<A, E | OutOfTime>;
-  orStop: <T>(work: Promise<T>, budgetShare?: number) => Promise<T>;
   writeOnlyBeforeTheHardStop: () => void;
 };
 
@@ -35,22 +34,6 @@ export function runBudget(
       }),
     writeOnlyBeforeTheHardStop: () => {
       if (now() - started >= hardStopMs) throw outOfTime();
-    },
-    orStop: async <T>(work: Promise<T>, budgetShare?: number): Promise<T> => {
-      const timeLeftMs = timeLeft(budgetShare);
-      if (timeLeftMs <= 0) {
-        work.catch(() => {});
-        throw outOfTime();
-      }
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const stop = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(outOfTime()), timeLeftMs);
-      });
-      try {
-        return await Promise.race([work, stop]);
-      } finally {
-        clearTimeout(timer);
-      }
     },
   };
 }
