@@ -12,6 +12,8 @@ import {
 } from '../convex/users';
 import { fakeMutationCtx, handlerOf } from './fakeDb';
 import { itemAt } from '../convex/lib/json';
+import { USER_ROWS, USER_ROWS_KEPT } from '../convex/lib/userRows';
+import schema from '../convex/schema';
 
 const A = 'user_a';
 const B = 'user_b';
@@ -134,106 +136,54 @@ describe('users.ts scoping (#220)', () => {
 });
 
 describe('deleteUserData (#250)', () => {
-  const seed = () => ({
-    saved_sessions: [saved(A, 's1', { notes: 'private' }), saved(B, 's1')],
-    user_preferences: [
-      { userId: A, autoUnsaveStartedSessions: true, updatedAt: 1 },
-      { userId: B, autoUnsaveStartedSessions: true, updatedAt: 1 },
-    ],
-    saved_session_revisions: [
-      { userId: A, sessionId: 's1', device: 'phone', rev: 3, updatedAt: 1 },
-      { userId: B, sessionId: 's1', device: 'phone', rev: 3, updatedAt: 1 },
-    ],
-    saved_session_resets: [
-      { userId: A, device: 'phone', meet: null, rev: 2, updatedAt: 1 },
-      { userId: B, device: 'phone', meet: null, rev: 2, updatedAt: 1 },
-    ],
-    entitlements: [
-      { userId: A, active: true, expiresAt: null, productId: 'lifetime' },
-      { userId: B, active: true, expiresAt: null, productId: 'lifetime' },
-    ],
-    entitlement_syncs: [
-      { userId: A, syncedAt: 1 },
-      { userId: B, syncedAt: 1 },
-    ],
-    api_tokens: [
-      { tokenId: 't_a', userId: A, client: 'cli', createdAt: 1, expiresAt: 2 },
-      { tokenId: 't_b', userId: B, client: 'cli', createdAt: 1, expiresAt: 2 },
-    ],
-    schedule_drafts: [
-      { userId: A, meet: 'Open', options: {}, edits: [], updatedAt: 1 },
-      { userId: B, meet: 'Open', options: {}, edits: [], updatedAt: 1 },
-    ],
-    schedule_publications: [
-      { userId: A, meet: 'Open', options: {}, edits: [], status: 'pending', createdAt: 1 },
-      { userId: B, meet: 'Open', options: {}, edits: [], status: 'pending', createdAt: 1 },
-    ],
-    meet_organizers: [
-      { userId: A, meet: 'Open', approvedAt: 1 },
-      { userId: B, meet: 'Open', approvedAt: 1 },
-    ],
+  const USER_ID_FIELDS = ['userId', 'approvedBy'];
+  const userTables = Object.entries(schema.tables).flatMap(([table, { validator }]) => {
+    const field = USER_ID_FIELDS.find((name) => name in validator.fields);
+    return field ? [{ table, field }] : [];
   });
-  const run = handlerOf<{ userId: string }, Record<string, unknown>>(deleteUserData);
+  const erasedTables = userTables.filter(({ table }) => !(table in USER_ROWS_KEPT));
+  const seed = () => Object.fromEntries(erasedTables.map(({ table, field }) => [table, [A, B].map((userId) => ({ [field]: userId }))]));
+  const run = handlerOf<{ userId: string }, { deleted: Record<string, number>; more: boolean }>(deleteUserData);
+
+  it('lists every table that holds a user id, as erased or as kept for a reason', () => {
+    expect([...Object.keys(USER_ROWS), 'meet_submissions', ...Object.keys(USER_ROWS_KEPT)].sort()).toEqual(userTables.map(({ table }) => table).sort());
+  });
 
   it("deletes every row of the user and nobody else's", async () => {
-    const store = fakeMutationCtx(seed(), [
+    const store = fakeMutationCtx(seed());
+    const once = Object.fromEntries(erasedTables.map(({ table }) => [table, 1]));
+    expect(await run(store.ctx, { userId: A })).toEqual({ deleted: once, more: false });
+    for (const { table, field } of erasedTables) expect({ table, left: store.rows(table).map((row) => row[field]) }).toEqual({ table, left: [B] });
+    expect(store.scheduled).toEqual([]);
+    expect(await run(store.ctx, { userId: A })).toEqual({ deleted: Object.fromEntries(erasedTables.map(({ table }) => [table, 0])), more: false });
+  });
+
+  it("deletes the files of the user's meet submissions", async () => {
+    const store = fakeMutationCtx({}, [
       { _id: '_storage:a', _creationTime: 1, size: 10 },
       { _id: '_storage:b', _creationTime: 1, size: 10 },
     ]);
     for (const [userId, storageId] of [[A, '_storage:a'], [B, '_storage:b']]) {
       const submissionId = await store.db.insert('meet_submissions', { userId, contactEmail: 'x@example.com', meetName: 'Open', startDate: '2027-01-01', createdAt: 1 });
       await store.db.insert('meet_submission_files', { submissionId, storageId, name: 'schedule.pdf', size: 10 });
-      await store.db.insert('meet_submission_upload_urls', { userId, createdAt: 1 });
     }
-    expect(await run(store.ctx, { userId: A })).toEqual({
-      sessions: 1,
-      preferences: 1,
-      revisions: 1,
-      resets: 1,
-      entitlements: 1,
-      entitlementSyncs: 1,
-      apiTokens: 1,
-      meetSubmissions: 1,
-      meetSubmissionUploadUrls: 1,
-      scheduleDrafts: 1,
-      schedulePublications: 1,
-      meetOrganizers: 1,
-      more: false,
-    });
-    for (const table of ['saved_sessions', 'user_preferences', 'saved_session_revisions', 'saved_session_resets', 'entitlements', 'entitlement_syncs', 'api_tokens', 'meet_submissions', 'meet_submission_upload_urls', 'schedule_drafts', 'schedule_publications', 'meet_organizers']) {
-      expect(store.rows(table).map((r) => r.userId)).toEqual([B]);
-    }
-    expect(store.rows('meet_submission_files').map((r) => r.storageId)).toEqual(['_storage:b']);
+    await run(store.ctx, { userId: A });
+    expect(store.rows('meet_submissions').map((row) => row.userId)).toEqual([B]);
+    expect(store.rows('meet_submission_files').map((row) => row.storageId)).toEqual(['_storage:b']);
     expect(store.storedIds()).toEqual(['_storage:b']);
-    expect(store.scheduled).toEqual([]);
-    expect(await run(store.ctx, { userId: A })).toEqual({
-      sessions: 0,
-      preferences: 0,
-      revisions: 0,
-      resets: 0,
-      entitlements: 0,
-      entitlementSyncs: 0,
-      apiTokens: 0,
-      meetSubmissions: 0,
-      meetSubmissionUploadUrls: 0,
-      scheduleDrafts: 0,
-      schedulePublications: 0,
-      meetOrganizers: 0,
-      more: false,
-    });
   });
 
   it('continues in another call past a batch, and refuses a blank id', async () => {
     const many = Array.from({ length: USER_DATA_DELETE_BATCH + 3 }, (_, i) => ({ userId: A, sessionId: `s${i}`, device: 'phone', rev: 1, updatedAt: i }));
     const store = fakeMutationCtx({ saved_session_revisions: many });
-    expect(await run(store.ctx, { userId: A })).toMatchObject({ revisions: USER_DATA_DELETE_BATCH, more: true });
+    expect(await run(store.ctx, { userId: A })).toMatchObject({ deleted: { saved_session_revisions: USER_DATA_DELETE_BATCH }, more: true });
     expect(store.scheduled).toEqual([{ name: 'users:deleteUserData', delayMs: 0, args: { userId: A } }]);
-    expect(await run(store.ctx, { userId: A })).toMatchObject({ revisions: 3, more: false });
+    expect(await run(store.ctx, { userId: A })).toMatchObject({ deleted: { saved_session_revisions: 3 }, more: false });
     await expect(run(store.ctx, { userId: ' ' })).rejects.toThrow('userId is required');
   });
 
   it("refuses a deleted account's requests still carrying a valid token, so nothing is stored again", async () => {
-    const store = server(seed());
+    const store = server({ saved_sessions: [saved(A, 's1', { notes: 'private' }), saved(B, 's1')] });
     await run(store.ctx, { userId: A });
     expect(await status(store.as(A)(putSavedSession, put('s9', { notes: 'late' })))).toBe(403);
     expect(await status(store.as(A)(savedSessions))).toBe(403);
