@@ -50,16 +50,22 @@ pub(crate) fn reply(
 }
 
 pub(crate) fn serve(replies: Vec<Reply>) -> (String, Arc<Mutex<Vec<String>>>) {
+    let mut replies = replies.into_iter();
+    serve_with(move |_| replies.next())
+}
+
+pub(crate) fn serve_with(
+    mut reply_to: impl FnMut(&str) -> Option<Reply> + Send + 'static,
+) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind local test server");
     let base_url = format!("http://{}", listener.local_addr().unwrap());
     let requests = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&requests);
 
     thread::spawn(move || {
-        let mut replies = replies.into_iter();
         for stream in listener.incoming() {
             let Ok(stream) = stream else { break };
-            answer(stream, &seen, &mut replies);
+            answer(stream, &seen, &mut reply_to);
         }
     });
 
@@ -69,7 +75,7 @@ pub(crate) fn serve(replies: Vec<Reply>) -> (String, Arc<Mutex<Vec<String>>>) {
 pub(crate) fn answer(
     mut stream: TcpStream,
     seen: &Mutex<Vec<String>>,
-    replies: &mut impl Iterator<Item = Reply>,
+    reply_to: &mut impl FnMut(&str) -> Option<Reply>,
 ) {
     let _ = stream.set_read_timeout(Some(PROBE_READ_TIMEOUT));
 
@@ -92,12 +98,13 @@ pub(crate) fn answer(
     head.push_str(&String::from_utf8_lossy(&body));
 
     let reply = if !is_probe(&head) {
-        seen.lock().unwrap().push(head);
-        replies.next().unwrap_or(reply(
+        let reply = reply_to(&head).unwrap_or(reply(
             "500 Internal Server Error",
             None,
             r#"{"error":"unexpected request"}"#,
-        ))
+        ));
+        seen.lock().unwrap().push(head);
+        reply
     } else {
         reply(NOT_FOUND, None, r#"{"error":"not a test request"}"#)
     };

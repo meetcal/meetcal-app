@@ -23,6 +23,9 @@
 - `club-trends` and `wso-trends` list lifters tied on their best total by who set it first.
 - `attendance` counts a name used every year without downloading its results, so it no longer needs a
   subscription for one.
+- `attendance` no longer joins a start list and results whose names differ only in case or punctuation,
+  such as "2026 VIRUS Weightlifting Series 1" and "2026 Virus Weightlifting Series 1", unless MeetCal
+  has linked them. Unlinked, they are listed as two meets.
 - `records`, `standards`, `qualifying-totals` and `intl-rankings` refuse a blank `--age`, and `records`
   and `standards` a blank `--federation`, instead of asking the server about nothing.
 - `--format json` and `csv` carry numbers in full precision, such as a make rate of 83.33333333333334
@@ -46,6 +49,8 @@
   named "42" is no longer exported as `false` or a number.
 - Club and WSO reports and leaderboards count meets whose results are published under another name,
   such as the 2026 New Jersey WSO Championship.
+- When a name finds nothing and the names to suggest cannot be read, the error says so. A misspelled
+  meet used to be told that no meet is named like it.
 - Record and standard tables list an open class after the closed one however its label is written:
   `+87kg` comes after `87kg`, and `48KG` beside `48kg`.
 - `leaderboard --help` names every age category it accepts, Masters 30 to Masters 95.

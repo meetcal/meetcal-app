@@ -31,6 +31,6 @@ fn answer_all(listener: TcpListener, replies: Vec<Reply>, seen: &Mutex<Vec<Strin
         let Ok((stream, _)) = listener.accept() else {
             break;
         };
-        answer(stream, seen, &mut replies);
+        answer(stream, seen, &mut |_| replies.next());
     }
 }

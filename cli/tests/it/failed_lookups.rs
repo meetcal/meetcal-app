@@ -3,7 +3,7 @@ use std::process::Output;
 use crate::support::answers::{failed, pass, text, value};
 use crate::support::login::{FAR_FUTURE, saved_login};
 use crate::support::run::{meetcal, meetcal_in, scratch};
-use crate::support::server::{Reply, serve};
+use crate::support::server::{Reply, serve, serve_with};
 use serde_json::json;
 
 fn run(args: &[&str], replies: Vec<Reply>) -> Output {
@@ -78,6 +78,33 @@ fn wso_suggestions_never_come_from_the_record_sheets_names() {
     );
     assert!(!stderr.contains("Did you mean"), "{stderr}");
     assert_eq!(requests.lock().unwrap().len(), 2, "{stderr}");
+}
+
+#[test]
+fn a_misspelled_meet_is_not_called_unknown_when_the_results_names_cannot_be_read() {
+    let meet = "2019 Testify Leprechan Lift-off";
+    let (base_url, _requests) = serve_with(|request| {
+        let asked = |function: &str| request.contains(&format!("\"{function}\""));
+        Some(if asked("accessPass:pass") {
+            pass("fixture-pass")
+        } else if asked("results:meetSummaries") {
+            value(json!([]))
+        } else if asked("meets:namesPage") {
+            failed(503, "try again in a minute")
+        } else {
+            text(json!([]))
+        })
+    });
+    let folder = scratch("failed-lookups-results-names");
+    saved_login(&folder.join("meetcal"), &base_url, FAR_FUTURE);
+    let output = meetcal_in(&folder, &base_url, &["meet-results", meet])
+        .output()
+        .expect("run meetcal");
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_fails_with(&output, &format!("No results found for meet \"{meet}\""));
+    let stderr = stderr(&output);
+    assert!(stderr.contains("meets:namesPage"), "{stderr}");
+    assert!(!stderr.contains("is named like"), "{stderr}");
 }
 
 #[test]

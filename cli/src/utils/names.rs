@@ -164,7 +164,7 @@ pub(crate) fn meet_prefixes(input: &str) -> Vec<String> {
     prefixes
 }
 
-async fn results_meets_with_prefixes(prefixes: Vec<String>) -> Vec<String> {
+async fn results_meets_with_prefixes(prefixes: Vec<String>) -> Result<Vec<String>> {
     let mut tasks = JoinSet::new();
     for prefix in prefixes {
         tasks.spawn(meet_names_between(
@@ -177,11 +177,9 @@ async fn results_meets_with_prefixes(prefixes: Vec<String>) -> Vec<String> {
     }
     let mut names = Vec::new();
     while let Some(result) = tasks.join_next().await {
-        if let Ok(Ok(found)) = result {
-            names.extend(found);
-        }
+        names.extend(result??);
     }
-    names
+    Ok(names)
 }
 
 pub(crate) const RECORD_REGION_HELP: &str =
@@ -208,7 +206,7 @@ pub(crate) async fn known_names(kind: NameKind, input: &str) -> Result<Vec<Strin
                 if kind == NameKind::ResultsMeet {
                     results_meets_with_prefixes(meet_prefixes(input)).await
                 } else {
-                    Vec::new()
+                    Ok(Vec::new())
                 }
             };
             let (upcoming, completed, results_meets) =
@@ -217,7 +215,7 @@ pub(crate) async fn known_names(kind: NameKind, input: &str) -> Result<Vec<Strin
                 .into_iter()
                 .chain(completed?)
                 .map(|meet| meet.name)
-                .chain(results_meets)
+                .chain(results_meets?)
                 .collect();
             names.sort();
             names.dedup();
@@ -230,10 +228,13 @@ pub(crate) async fn known_names(kind: NameKind, input: &str) -> Result<Vec<Strin
 }
 
 pub(crate) async fn not_found(kind: NameKind, input: &str, message: String) -> Error {
-    let Ok(candidates) = known_names(kind, input).await else {
-        return anyhow!(message);
-    };
-    anyhow!(not_found_message(kind, input, &candidates, message))
+    match known_names(kind, input).await {
+        Ok(candidates) => anyhow!(not_found_message(kind, input, &candidates, message)),
+        Err(error) => anyhow!(
+            "{message}\nThe {} names could not be read to suggest one: {error}",
+            kind.label()
+        ),
+    }
 }
 
 pub(crate) fn not_found_message(
