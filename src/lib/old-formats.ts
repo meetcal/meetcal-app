@@ -37,6 +37,12 @@ export const OLD_FORMATS = {
     writerRemovedBy: '89523c75',
     readUntil: '2027-05-12',
   },
+  unknownVenueParts: {
+    stored: "A meet's venue with the word Unknown for a part nobody knows",
+    shippedWithoutWriterOn: '2026-12-25',
+    writerRemovedBy: 'a5a2f0c2',
+    readUntil: '2027-06-25',
+  },
 } as const satisfies Record<string, OldFormat>;
 
 export function readOldFormat<T>(_name: keyof typeof OLD_FORMATS, read: () => T): T {
