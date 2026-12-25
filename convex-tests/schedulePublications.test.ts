@@ -230,6 +230,8 @@ describe('review', () => {
     const page = await handlerOf<Request, Response>(reviewPageHttp)(failing, new Request('https://x.convex.site/schedule-builder/review?id=p1&token=secret'));
     expect(page.status).toBe(409);
     expect(await page.text()).toContain("This schedule can't be reviewed: the platform name is too long");
+    const unrenderable = await handlerOf<Request, Response>(reviewPageHttp)({ runQuery: async () => ({}) }, new Request('https://x.convex.site/schedule-builder/review?id=p1&token=secret'));
+    expect(unrenderable.status).toBe(409);
   });
 
   it('explains a decision that cannot be made: none chosen, an expired link, or a schedule that cannot go live', async () => {
@@ -329,10 +331,13 @@ describe('email', () => {
     const store = server();
     await store.as('user_a')(publish, { meet: MEET, options: options(), edits: [] });
     const [row] = store.docs('schedule_publications');
-    sendEmailMock.mockRejectedValueOnce(new Error('OneSignal down'));
+    const down = new Error('OneSignal down');
+    sendEmailMock.mockRejectedValueOnce(down);
     jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     await store.action(email, { publicationId: row?._id, attempt: 0 });
-    expect(store.scheduled.at(-1)).toMatchObject({ name: 'schedulePublications:email', delayMs: EMAIL_RETRY_DELAYS_MS[0] });
+    expect(store.scheduled.at(-1)).toMatchObject({ name: 'schedulePublications:email', delayMs: EMAIL_RETRY_DELAYS_MS[0], args: { publicationId: row?._id, attempt: 1 } });
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('retrying in 60s'), expect.anything());
+    expect(jest.mocked(console.warn).mock.calls.at(-1)?.[1]).toBe(down);
     process.env = { ...env, MEET_SUBMISSION_EMAIL: '' };
     sendEmailMock.mockClear();
     await store.action(email, { publicationId: row?._id, attempt: 1 });
@@ -348,6 +353,14 @@ describe('email', () => {
     await expect(store.action(email, { publicationId, attempt: EMAIL_RETRY_DELAYS_MS.length })).rejects.toBe(down);
     process.env = { ...env, MEET_SUBMISSION_EMAIL: 'review@example.com', CONVEX_SITE_URL: '' };
     await expect(store.action(email, { publicationId, attempt: 0 })).rejects.toThrow('CONVEX_SITE_URL is not set');
+  });
+
+  it('sends nothing when the publication was decided before its review link was stored', async () => {
+    const pendingEmail = { meet: MEET, status: 'pending', userId: 'user_a', schedule: buildSchedule(roster(), options()), changes: { added: [], removed: [] }, lastLiveAt: null, hasSchedule: false };
+    const decided = { runQuery: async () => pendingEmail, runMutation: jest.fn(async () => false) };
+    await handlerOf<{ publicationId: string; attempt: number }>(email)(decided, { publicationId: 'p1', attempt: 0 });
+    expect(decided.runMutation).toHaveBeenCalledTimes(1);
+    expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
   it('builds review links on the deployment site', () => {

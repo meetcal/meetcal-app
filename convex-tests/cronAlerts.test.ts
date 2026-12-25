@@ -83,6 +83,7 @@ describe('watching the watchdog (#168)', () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
     expect(await pingHeartbeat('https://hc-ping.com/abc', jest.fn(async () => new Response('', { status: 500 })))).toBe(false);
     expect(await pingHeartbeat('https://hc-ping.com/abc', jest.fn(async () => Promise.reject(new Error('offline'))))).toBe(false);
+    expect(jest.mocked(console.error).mock.calls).toEqual([['heartbeat ping failed with 500'], ['heartbeat ping failed: offline']]);
     expect(HEARTBEAT_TIMEOUT_MS).toBeGreaterThan(0);
   });
 
@@ -148,6 +149,7 @@ describe('watching the watchdog (#168)', () => {
     }
     expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('onesignal'), expect.anything());
     expect(fetchSpy).not.toHaveBeenCalledWith('https://hc-ping.com/abc', expect.anything());
+    expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/^cron alert for cron-watchdog could not be sent: OneSignal email failed \(500\)/));
     expect(ctx.runMutation.mock.calls.map(([, args]) => args)).not.toContainEqual(expect.objectContaining({ sent: expect.anything() }));
   });
 
@@ -173,6 +175,7 @@ describe('watching the watchdog (#168)', () => {
     const fallback = ctx.runMutation.getMockImplementation()!;
     ctx.runMutation.mockImplementation(async (fn, args) => ('due' in args ? Promise.reject(new Error('busy')) : fallback(fn, args)));
     await handlerOf<{ job: string }, unknown>(run)(ctx, { job: 'complete-ended-meets' });
+    expect(console.error).toHaveBeenCalledWith('watchdog check from complete-ended-meets failed: busy');
     expect(ctx.runMutation.mock.calls.at(-1)?.[1]).toEqual({ job: 'complete-ended-meets', error: undefined, failedSources: undefined });
   });
 });

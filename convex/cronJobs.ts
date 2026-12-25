@@ -9,7 +9,8 @@ import { scheduledJobsEnabled } from './lib/cronGate';
 import { lastScheduled } from './lib/cronSchedule';
 import { chainOutcome, describeFailure, latestPerSource, nextLink, queuedNotices, START_MARGIN_MS, type Notice, type RunFailure, type SourceFailure } from './lib/cronAlerts';
 import { attempting, computing, runHandler, thrownError } from './lib/effects';
-import { escapeHtml, sendEmail } from './lib/email';
+import { sendEmail } from './lib/email';
+import { escapeHtml } from './lib/escapeHtml';
 import { pingHeartbeat } from './lib/heartbeat';
 import { SPORT80_SITES } from './lib/sport80Sites';
 import { WCH_SOURCES } from './lib/wch';
@@ -90,11 +91,7 @@ const SUBJECTS: Record<Notice['kind'], string> = {
   recovered: 'is running again',
 };
 
-const alert = Effect.fnUntraced(function* (notices: readonly Notice[]) {
-  if (!notices.length) return;
-  for (const n of notices) console.warn(`cron alert: ${n.job} ${SUBJECTS[n.kind]}: ${n.detail}`);
-  const to = process.env.ALERT_EMAIL;
-  if (!to) return;
+function alertEmail(notices: readonly Notice[]): { subject: string; html: string } {
   const deployment = process.env.CONVEX_CLOUD_URL ?? '';
   const [only] = notices;
   const subject =
@@ -102,7 +99,16 @@ const alert = Effect.fnUntraced(function* (notices: readonly Notice[]) {
   const items = notices
     .map((n) => `<li><b>${escapeHtml(n.job)}</b> ${SUBJECTS[n.kind]}<pre style="white-space:pre-wrap;margin:4px 0 12px">${escapeHtml(n.detail.slice(0, 4000))}</pre></li>`)
     .join('');
-  yield* attempting(() => sendEmail(to, subject, `<div style="font-family:-apple-system,Helvetica,Arial,sans-serif"><ul>${items}</ul><p style="color:#6e7781">${escapeHtml(deployment)} · Convex dashboard → Logs for the full run</p></div>`));
+  return { subject, html: `<div style="font-family:-apple-system,Helvetica,Arial,sans-serif"><ul>${items}</ul><p style="color:#6e7781">${escapeHtml(deployment)} · Convex dashboard → Logs for the full run</p></div>` };
+}
+
+const alert = Effect.fnUntraced(function* (notices: readonly Notice[]) {
+  if (!notices.length) return;
+  for (const n of notices) console.warn(`cron alert: ${n.job} ${SUBJECTS[n.kind]}: ${n.detail}`);
+  const to = process.env.ALERT_EMAIL;
+  if (!to) return;
+  const { subject, html } = yield* computing(() => alertEmail(notices));
+  yield* attempting(() => sendEmail(to, subject, html));
 });
 
 const markAllSent = Effect.fnUntraced(function* (ctx: ActionCtx, notices: readonly Notice[]) {

@@ -43,7 +43,3 @@ export const sentOrRescheduled = Effect.fnUntraced(function* ({ of, attempt, sen
   yield* attempting(() => retryAfter(delay));
   return false;
 });
-
-export function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}

@@ -45,6 +45,7 @@ import type * as lib_effects from "../lib/effects.js";
 import type * as lib_elite from "../lib/elite.js";
 import type * as lib_email from "../lib/email.js";
 import type * as lib_errors from "../lib/errors.js";
+import type * as lib_escapeHtml from "../lib/escapeHtml.js";
 import type * as lib_etag from "../lib/etag.js";
 import type * as lib_federations from "../lib/federations.js";
 import type * as lib_gender from "../lib/gender.js";
@@ -289,6 +290,7 @@ declare const fullApi: ApiFromModules<{
   "lib/elite": typeof lib_elite;
   "lib/email": typeof lib_email;
   "lib/errors": typeof lib_errors;
+  "lib/escapeHtml": typeof lib_escapeHtml;
   "lib/etag": typeof lib_etag;
   "lib/federations": typeof lib_federations;
   "lib/gender": typeof lib_gender;
