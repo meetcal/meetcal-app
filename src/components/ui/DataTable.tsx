@@ -165,6 +165,7 @@ export const dataTableStyles = StyleSheet.create({
   cell: {
     flex: 1,
     fontSize: 17,
+    paddingRight: 4,
   },
 });
 /* oxlint-enable react-native/no-unused-styles -- the rest of the file uses its own styles */
@@ -200,6 +201,7 @@ const styles = StyleSheet.create({
   headerCell: {
     flex: 1,
     fontSize: 15,
+    paddingRight: 4,
     fontWeight: "600",
   },
   loadingText: {

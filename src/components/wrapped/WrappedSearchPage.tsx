@@ -25,6 +25,7 @@ const YEARS = Array.from(
 );
 
 const SEARCH_PAGE_SIDE_PADDING = 28;
+const TITLE_MAX_FONT_SCALE = 1.3;
 
 export function WrappedSearchPage({ search }: { search: WrappedSearch }) {
   const router = useRouter();
@@ -110,7 +111,7 @@ export function WrappedSearchPage({ search }: { search: WrappedSearch }) {
           )}
           <Animated.View entering={FadeInDown.duration(600).delay(100)}>
             <Text style={styles.searchPreTitle}>YOUR</Text>
-            <Text numberOfLines={2} adjustsFontSizeToFit style={styles.searchTitle}>
+            <Text maxFontSizeMultiplier={TITLE_MAX_FONT_SCALE} style={styles.searchTitle}>
 YEAR IN
 {"\n"}
 LIFTING

@@ -16,8 +16,10 @@ function textProps(element: React.ReactElement): React.ComponentProps<typeof Tex
 }
 
 describe("table text at the largest text sizes", () => {
-  it("shrinks a value to its column instead of breaking it over two lines", () => {
-    expect(textProps(<TableValue>120kg</TableValue>)).toMatchObject({ numberOfLines: 1, adjustsFontSizeToFit: true });
+  it("keeps a value on one line, no larger than its column holds", () => {
+    const props = textProps(<TableValue>120kg</TableValue>);
+    expect(props).toMatchObject({ numberOfLines: 1, adjustsFontSizeToFit: true });
+    expect(props.maxFontSizeMultiplier).toBeLessThan(1.5);
   });
 
   it("wraps a name, and stops growing before a surname outgrows its column", () => {
