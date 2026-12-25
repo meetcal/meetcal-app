@@ -1,10 +1,11 @@
 import { clubKey } from '../convex/lib/clubs';
 import { clubAthleteCount, clubAthleteCounts, sameLifterRows } from '../convex/lib/clubStats';
 import { ownerOfResult, type LinkedMember } from '../convex/lib/elite';
-import { addBests, pruneBests, rank, rankBests, type Candidate, type RankedFields } from '../convex/lib/leaderboard';
+import { addBests, pruneBests, rankBests, type Candidate, type RankedFields } from '../convex/lib/leaderboard';
 import { countedKey, countedLifterOf, countedRowKey, entriesOfLifter, soleLifter, soleLiftersAmong } from '../convex/lib/lifterKeys';
 import { soleLifterIds } from '../convex/lib/lifters';
 import { bestTotalPerAthlete } from '../convex/lib/referenceData';
+import { rankInOnePass } from './support/rankInOnePass';
 
 function ranked(name: string, total: number, lifter?: string, sole?: string, date = '2026-03-01'): RankedFields {
   return {
@@ -79,7 +80,7 @@ describe('the leaderboard by lifter', () => {
 
   it('ranks two lifters of one name apart, each by their own best', () => {
     const rows = [ranked('John Smith', 300, 'L1'), ranked('John Smith', 280, 'L2'), ranked('John Smith', 250, 'L1')];
-    expect(rank(rows, 'total', filters, 10).map(({ row, value }) => [row.lifter_id, value])).toEqual([
+    expect(rankInOnePass(rows, 'total', filters, 10).map(({ row, value }) => [row.lifter_id, value])).toEqual([
       ['L1', 300],
       ['L2', 280],
     ]);
@@ -87,12 +88,12 @@ describe('the leaderboard by lifter', () => {
 
   it('counts an unlinked row as the sole lifter it is marked with, keeping the better of the two, and apart when unmarked', () => {
     const rows = [ranked('Ada Lee', 200, 'L1'), ranked('Ada Lee', 210, undefined, 'L1'), ranked('Bo Day', 190)];
-    expect(rank(rows, 'total', filters, 10).map(({ row, value }) => [row.name, value])).toEqual([
+    expect(rankInOnePass(rows, 'total', filters, 10).map(({ row, value }) => [row.name, value])).toEqual([
       ['Ada Lee', 210],
       ['Bo Day', 190],
     ]);
     const unmarked = [ranked('Ada Lee', 200, 'L1'), ranked('Ada Lee', 210), ranked('Bo Day', 190)];
-    expect(rank(unmarked, 'total', filters, 10).map(({ value }) => value)).toEqual([210, 200, 190]);
+    expect(rankInOnePass(unmarked, 'total', filters, 10).map(({ value }) => value)).toEqual([210, 200, 190]);
   });
 
   it('prunes by each athlete’s best, a marked row counting under its sole lifter', () => {

@@ -199,10 +199,6 @@ export function fetchApiStandardsTagged(knownTag: string | null): Promise<Tagged
   return revalidateTagged('/data/standards', 'reference:standards', {}, validateApiStandards, { knownTag });
 }
 
-export async function fetchApiStandards(): Promise<Rows<ApiStandardRow>> {
-  return freshValue(await fetchApiStandardsTagged(null), '/data/standards');
-}
-
 export type QualifyingTotalsFilter = { event?: string; ageCategory?: string; gender?: string };
 
 export function fetchApiQualifyingTotalsTagged(
@@ -218,16 +214,8 @@ export function fetchApiQualifyingTotalsTagged(
   );
 }
 
-export async function fetchApiQualifyingTotals(): Promise<Rows<ApiQualifyingTotalRow>> {
-  return freshValue(await fetchApiQualifyingTotalsTagged(null), '/data/qualifying-totals');
-}
-
 export function fetchApiIntlRankingsTagged(knownTag: string | null): Promise<TaggedAnswer<Rows<ApiIntlRankingRow>>> {
   return revalidateTagged('/data/intl-rankings', 'reference:intlRankings', {}, validateApiIntlRankings, { knownTag });
-}
-
-export async function fetchApiIntlRankings(): Promise<Rows<ApiIntlRankingRow>> {
-  return freshValue(await fetchApiIntlRankingsTagged(null), '/data/intl-rankings');
 }
 
 export function fetchApiNationalRankingsTagged(
@@ -244,13 +232,6 @@ export function fetchApiNationalRankingsTagged(
   );
 }
 
-export async function fetchApiNationalRankings(
-  federation: string,
-  ageCategory: string,
-): Promise<Rows<ApiNationalRankingRow>> {
-  return freshValue(await fetchApiNationalRankingsTagged(null, federation, ageCategory), '/data/nat-rankings');
-}
-
 export function fetchApiWsoRecordsTagged(
   knownTag: string | null,
   wso: string,
@@ -264,14 +245,6 @@ export function fetchApiWsoRecordsTagged(
     validateApiWsoRecords,
     { knownTag },
   );
-}
-
-export async function fetchApiWsoRecords(
-  wso: string,
-  ageCategory?: string,
-  gender?: string,
-): Promise<Rows<ApiWsoRecordRow>> {
-  return freshValue(await fetchApiWsoRecordsTagged(null, wso, ageCategory, gender), '/data/wso/records');
 }
 
 function fetchApiAdaptiveRecordsTagged(
@@ -301,10 +274,6 @@ export async function fetchApiWsoListTagged(knownTag: string | null): Promise<Ta
       knownTag,
     }),
   );
-}
-
-export async function fetchApiWsoList(): Promise<string[]> {
-  return freshValue(await fetchApiWsoListTagged(null), '/data/wso/');
 }
 
 export async function fetchApiWsoAgeGroups(wso: string): Promise<string[]> {
