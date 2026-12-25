@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clearAllAthleteHistory } from "@/lib/database/athlete-history-clears";
 import { ATHLETE_BESTS_EMPTY_TTL_MS, ATHLETE_BESTS_TTL_MS, getStoredAthleteBestsForNames, isAthleteBestsFresh, saveAthleteBestsBatch } from "@/lib/database/athlete-bests-store";
-import { clearStorage, isStored, storeItem, storedKeys } from "@/test-support/stored";
+import { clearStorage, failNextWriteOf, isStored, storeItem, storedKeys } from "@/test-support/stored";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
@@ -164,6 +164,23 @@ describe("cached athlete bests", () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     (AsyncStorage.getMany as jest.Mock).mockRejectedValueOnce(new Error("storage unavailable"));
     await expect(getStoredAthleteBestsForNames(["Jane Doe"])).resolves.toEqual({});
+  });
+
+  it("rejects a save with the storage's own error and logs it", async () => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    failNextWriteOf("meetcal_athlete_bests_");
+    const full = expect.objectContaining({ message: "SQLITE_FULL" });
+
+    await expect(saveAthleteBestsBatch({ "Jane Doe": { snatch_best: 90, cj_best: 110, total: 200 } }, NOW)).rejects.toEqual(full);
+    expect(logged).toHaveBeenCalledWith("Error saving athlete bests:", full);
+    logged.mockRestore();
+  });
+
+  it("finds bests an older build stored under the decomposed spelling", async () => {
+    const decomposed = "Jos\u00e9 N\u00fa\u00f1ez".normalize("NFD");
+    storeItem(`meetcal_athlete_bests_${decomposed.toLowerCase()}`, JSON.stringify({ total: 200 }));
+
+    await expect(getStoredAthleteBestsForNames([decomposed], NOW)).resolves.toEqual({ [decomposed]: expect.objectContaining({ isFresh: false }) });
   });
 
   it("is removed by clearAllAthleteHistory along with the history", async () => {

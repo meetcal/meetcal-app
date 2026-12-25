@@ -1,9 +1,13 @@
+import * as Effect from 'effect/Effect';
+
+import { logged } from '@/lib/device-storage';
+import { promised } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 import type { AthleteBests } from '@/data/types/athletes';
 import { normalizeAthleteName, uniqueAthleteNames } from '@/lib/athletes';
 import { readOldFormat } from '@/lib/old-formats';
 import { getAthleteBestsKey, legacyAthleteKeyName } from './offline-storage-keys';
-import { getManyBatched, setManyBatched } from './storage-batches';
+import { storedTexts, storeTexts } from './storage-batches';
 
 export const ATHLETE_BESTS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -66,62 +70,54 @@ function parseStoredAthleteBests(payload: string): { bests: AthleteBests; fetche
   return unversioned ? { bests: unversioned, fetchedAt: 0 } : null;
 }
 
-export async function saveAthleteBestsBatch(
+export function saveAthleteBestsBatch(
   bestsByName: Record<string, AthleteBests>,
   fetchedAt: number = Date.now(),
 ): Promise<void> {
-  try {
-    const entries = Object.entries(bestsByName)
-      .filter(([athleteName]) => normalizeAthleteName(athleteName).length > 0)
-      .map(([athleteName, bests]) => [
-        getAthleteBestsKey(normalizeAthleteName(athleteName)),
-        JSON.stringify({ v: ATHLETE_BESTS_FORMAT_VERSION, fetchedAt, bests }),
-      ] as [string, string]);
-
-    await setManyBatched(entries);
-  } catch (error) {
-    console.error('Error saving athlete bests:', error);
-    throw error;
-  }
+  const entries = Object.entries(bestsByName)
+    .filter(([athleteName]) => normalizeAthleteName(athleteName).length > 0)
+    .map(([athleteName, bests]): [string, string] => [
+      getAthleteBestsKey(normalizeAthleteName(athleteName)),
+      JSON.stringify({ v: ATHLETE_BESTS_FORMAT_VERSION, fetchedAt, bests }),
+    ]);
+  return promised(storeTexts(entries).pipe(Effect.tapError(logged('Error saving athlete bests:'))));
 }
 
-export async function getStoredAthleteBestsForNames(
-  athleteNames: readonly string[],
-  now: number = Date.now(),
-): Promise<Record<string, StoredAthleteBests>> {
-  const uniqueNames = uniqueAthleteNames(athleteNames);
-  const keysByName = uniqueNames
+const storedBests = Effect.fnUntraced(function* (athleteNames: readonly string[], now: number) {
+  const keysByName = uniqueAthleteNames(athleteNames)
     .map((name) => ({ name, normalized: normalizeAthleteName(name) }))
     .filter(({ normalized }) => normalized.length > 0)
     .map(({ name, normalized }) => ({ name, key: getAthleteBestsKey(normalized) }));
-
-  try {
-    const payloads = await getManyBatched(keysByName.map(({ key }) => key));
-    const legacyKeys = new Map<string, string>();
-    for (const { name, key } of keysByName) {
-      if (payloads.get(key)) continue;
-      const legacyName = legacyAthleteKeyName(name);
-      if (legacyName) legacyKeys.set(name, getAthleteBestsKey(legacyName));
-    }
-    const legacyPayloads =
-      legacyKeys.size > 0
-        ? await getManyBatched(Array.from(legacyKeys.values()))
-        : new Map<string, string | null>();
-    const byName: Record<string, StoredAthleteBests> = {};
-    for (const { name, key } of keysByName) {
-      const legacyKey = legacyKeys.get(name);
-      const payload = payloads.get(key) ?? (legacyKey ? legacyPayloads.get(legacyKey) : undefined);
-      if (!payload) continue;
-      const stored = parseStoredAthleteBests(payload);
-      if (!stored) continue;
-      byName[name] = {
-        ...stored,
-        isFresh: isAthleteBestsFresh(stored.bests, stored.fetchedAt, now),
-      };
-    }
-    return byName;
-  } catch (error) {
-    console.error('Error getting cached athlete bests:', error);
-    return {};
+  const payloads = yield* storedTexts(keysByName.map(({ key }) => key));
+  const legacyKeys = new Map<string, string>();
+  for (const { name, key } of keysByName) {
+    if (payloads.get(key)) continue;
+    const legacyName = legacyAthleteKeyName(name);
+    if (legacyName) legacyKeys.set(name, getAthleteBestsKey(legacyName));
   }
+  const legacyPayloads = yield* storedTexts(Array.from(legacyKeys.values()));
+  const byName: Record<string, StoredAthleteBests> = {};
+  for (const { name, key } of keysByName) {
+    const legacyKey = legacyKeys.get(name);
+    const payload = payloads.get(key) ?? (legacyKey ? legacyPayloads.get(legacyKey) : undefined);
+    if (!payload) continue;
+    const stored = parseStoredAthleteBests(payload);
+    if (!stored) continue;
+    byName[name] = {
+      ...stored,
+      isFresh: isAthleteBestsFresh(stored.bests, stored.fetchedAt, now),
+    };
+  }
+  return byName;
+});
+
+export function getStoredAthleteBestsForNames(
+  athleteNames: readonly string[],
+  now: number = Date.now(),
+): Promise<Record<string, StoredAthleteBests>> {
+  return promised(
+    storedBests(athleteNames, now).pipe(
+      Effect.catch((failure) => logged('Error getting cached athlete bests:')(failure).pipe(Effect.as({}))),
+    ),
+  );
 }

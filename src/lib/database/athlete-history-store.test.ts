@@ -1,8 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { getAllCachedLiftingResultsForAthlete, getAllCachedLiftingResultsForAthletes, saveAthleteHistoryBatch } from "@/lib/database/athlete-history-store";
+import { findAthleteNamesWithoutHistory, getAllCachedLiftingResultsForAthlete, getAllCachedLiftingResultsForAthletes, saveAthleteHistoryBatch } from "@/lib/database/athlete-history-store";
 import { initStore } from "@/lib/database/offline-store-index";
 import { saveMeetLiftingResults } from "@/lib/database/meet-data-saves";
-import { clearStorage } from "@/test-support/stored";
+import { clearStorage, failNextWriteOf, storeItem } from "@/test-support/stored";
 
 const saveAthleteHistory = (name: string, results: Parameters<typeof saveAthleteHistoryBatch>[0][number]["results"]) =>
   saveAthleteHistoryBatch([{ name, results }]);
@@ -155,5 +155,91 @@ describe("getAllCachedLiftingResultsForAthletes", () => {
     jest.clearAllMocks();
     await expect(getAllCachedLiftingResultsForAthletes([])).resolves.toEqual({});
     expect(AsyncStorage.getItem).not.toHaveBeenCalled();
+  });
+
+  it("finds a history an older build stored under the decomposed spelling", async () => {
+    const decomposed = "Jos\u00e9 N\u00fa\u00f1ez".normalize("NFD");
+    storeItem(`meetcal_athlete_history_${decomposed.toLowerCase()}`, JSON.stringify([row({ name: decomposed })]));
+
+    await expect(findAthleteNamesWithoutHistory([decomposed, "Ann One"])).resolves.toEqual(["Ann One"]);
+    await expect(getAllCachedLiftingResultsForAthlete(decomposed)).resolves.toEqual([expect.objectContaining({ name: decomposed })]);
+  });
+
+  it("reads one athlete at a time, so only one history is unpacked in memory", async () => {
+    const names = ["Ann One", "Bea Two", "Cat Three"];
+    await saveAthleteHistoryBatch(names.map((name) => ({ name, results: [row({ name })] })));
+    let reading = 0;
+    let mostAtOnce = 0;
+    const getItem = jest.mocked(AsyncStorage.getItem);
+    const readOne = getItem.getMockImplementation()!;
+    getItem.mockImplementation(async (key) => {
+      reading += 1;
+      mostAtOnce = Math.max(mostAtOnce, reading);
+      await Promise.resolve();
+      reading -= 1;
+      return readOne(key);
+    });
+
+    await getAllCachedLiftingResultsForAthletes(names);
+    getItem.mockImplementation(readOne);
+
+    expect(mostAtOnce).toBe(1);
+  });
+
+  describe("when storage fails", () => {
+    const disk = new Error("disk I/O error");
+    let logged: jest.SpyInstance;
+
+    beforeEach(() => {
+      logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    afterEach(() => logged.mockRestore());
+
+    it("leaves out only the athlete whose history could not be read, without searching the meets for them", async () => {
+      await saveMeetLiftingResults("Meet A", [row({ name: "Ann One" })]);
+      await saveAthleteHistory("Bea Two", [row({ name: "Bea Two" })]);
+      jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(disk);
+
+      const byName = await getAllCachedLiftingResultsForAthletes(["Ann One", "Bea Two"]);
+
+      expect(byName).toEqual({ "Ann One": [], "Bea Two": [expect.objectContaining({ name: "Bea Two" })] });
+      expect(logged).toHaveBeenCalledWith("Error getting cached lifting results for athlete:", disk);
+    });
+
+    it.each([
+      ["put in order", [row({ event_id: "a", date: 1 }), row({ event_id: "b", date: 2 })]],
+      ["told apart", [row({ event_id: { toString: 1, valueOf: 1 } })]],
+    ])("answers with nothing, not an error, when saved meet rows cannot be %s", async (_, damaged) => {
+      await saveMeetLiftingResults("Meet A", damaged);
+      await saveAthleteHistory("Bea Two", [row({ name: "Bea Two" })]);
+
+      const byName = await getAllCachedLiftingResultsForAthletes(["Jane Doe", "Bea Two"]);
+
+      expect(byName).toEqual({ "Jane Doe": [], "Bea Two": [expect.objectContaining({ name: "Bea Two" })] });
+      expect(logged).toHaveBeenCalledWith("Error getting cached lifting results for athlete:", expect.any(TypeError));
+    });
+
+    it("reads a damaged history as none and logs what was wrong", async () => {
+      storeItem("meetcal_athlete_history_jane doe", "{damaged");
+
+      await expect(getAllCachedLiftingResultsForAthlete("Jane Doe")).resolves.toEqual([]);
+      expect(logged).toHaveBeenCalledWith("Error reading stored lifting results:", expect.any(SyntaxError));
+    });
+
+    it("rejects a save with the storage's own error and logs it", async () => {
+      failNextWriteOf("meetcal_athlete_history_");
+
+      await expect(saveAthleteHistory("Jane Doe", [row({})])).rejects.toThrow("SQLITE_FULL");
+      expect(logged).toHaveBeenCalledWith("Error saving athlete history:", expect.objectContaining({ message: "SQLITE_FULL" }));
+    });
+
+    it("logs why a save was refused when the rows did not stay stored", async () => {
+      jest.mocked(AsyncStorage.setMany).mockResolvedValueOnce(undefined);
+
+      const refusal = { name: "Error", message: "Chunk 0 failed to persist for meetcal_athlete_history_jane doe" };
+      await expect(saveAthleteHistory("Jane Doe", [row({})])).rejects.toMatchObject(refusal);
+      expect(logged).toHaveBeenCalledWith("Error saving athlete history:", expect.objectContaining(refusal));
+    });
   });
 });
