@@ -1,6 +1,7 @@
 import { itemAt } from '../../../lib/json';
 import { parseCsv } from '../../lib/csv';
-import { columnDLift, liftsRecord, NO_LIFT, type Lift, type WsoRecord } from './common';
+import { liftNamed, NO_LIFTS, recordClass, type ReadLifts } from '../recordClass';
+import { columnDLift, type WsoRecord } from './common';
 
 export const OHIO_SHEET_ID = '1fX-Ft3PuLn8BCE2thhwPEXFTEUTN7yJGxWi7LMajAD8';
 
@@ -20,7 +21,6 @@ export const OHIO_TAB_GIDS: Record<OhioTab, string> = {
 };
 
 const HEADER_WORDS = new Set(['lift', 'athlete', 'team', 'weight', 'date', 'meet', 'location']);
-const LIFTS = new Set(['snatch', 'clean & jerk', 'clean and jerk', 'c&j', 'total']);
 
 function ageSubdivision(raw: string, category: string): string {
   const text = raw.trim();
@@ -41,14 +41,14 @@ export function parseOhioTab(csv: string, wso: string, tab: OhioTab): WsoRecord[
   const seen = new Set<string>();
   let age: string | null = category === 'Junior' || category === 'Senior' ? category : null;
   let weightClass: string | null = null;
-  let lifts: { snatch: Lift; cj: Lift; total: Lift } = { snatch: NO_LIFT, cj: NO_LIFT, total: NO_LIFT };
+  let lifts: ReadLifts = NO_LIFTS;
 
   const save = () => {
     if (!weightClass || !age) return;
     const key = JSON.stringify([age, weightClass]);
     if (seen.has(key)) return;
     seen.add(key);
-    records.push(liftsRecord(wso, age, gender, weightClass, lifts));
+    records.push(recordClass({ wso, ageCategory: age, gender, weightClass }, lifts));
   };
 
   parseCsv(csv).forEach((row, i) => {
@@ -70,19 +70,18 @@ export function parseOhioTab(csv: string, wso: string, tab: OhioTab): WsoRecord[
     }
     if (HEADER_WORDS.has(lower)) return;
 
-    if (LIFTS.has(lower)) {
-      const lift = columnDLift(row);
-      if (lower === 'snatch') lifts.snatch = lift;
-      else if (lower === 'total') {
-        lifts.total = lift;
+    const lift = liftNamed(first);
+    if (lift) {
+      lifts = { ...lifts, [lift]: columnDLift(row) };
+      if (lift === 'total') {
         save();
         weightClass = null;
-        lifts = { snatch: NO_LIFT, cj: NO_LIFT, total: NO_LIFT };
-      } else lifts.cj = lift;
+        lifts = NO_LIFTS;
+      }
     } else if (lower.includes('kg')) {
       save();
       weightClass = first.replaceAll(' kg', '').replaceAll('kg', '').trim();
-      lifts = { snatch: NO_LIFT, cj: NO_LIFT, total: NO_LIFT };
+      lifts = NO_LIFTS;
     } else if (!second) {
       const parsed = ageSubdivision(first, category);
       if (parsed && parsed !== first) {

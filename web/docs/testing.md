@@ -6,7 +6,8 @@ all of them on every change to `web/`. A pull request that changes only what the
 Rust tests read from elsewhere (`convex/`, the wire fixtures) runs the Rust checks
 and the audits, and skips the site build, the config tests and the browser tests: the site is built and
 tested in the browser from `web/` alone, which CI enforces by checking out no other
-folder for those two jobs. Pushes to `master` always run everything.
+folder for those two jobs. Pushes to `master` always run everything, and a newer
+push waits for the run in progress instead of cancelling it.
 
 ## Rust checks
 
@@ -149,6 +150,10 @@ project added to `playwright.config.ts` runs in CI only once the matrix names it
 
 Each runner uploads its Playwright screenshots, traces, and HTML report as its own
 workflow artifact, `playwright-report-<shard>`.
+Recording a trace slows every test, so only a test's first retry records one: CI retries a
+failure, and a local run does not. A test that fails once and passes on retry leaves the
+first failure's error and screenshot, and a trace of the passing run only. To trace a local
+failure, run that test again with `--trace on`.
 
 Run one project while iterating (`npm run test:e2e:desktop`,
 `npm run test:e2e:mobile`, or `npx playwright test --project=desktop-chromium`).

@@ -113,7 +113,8 @@ mod tests {
         assert_eq!(
             next_failure_retry_delay(Failure::Unreachable, CONNECT_RETRIES),
             None
-        );        assert_eq!(next_failure_retry_delay(Failure::NoAnswer, 0), None);
+        );
+        assert_eq!(next_failure_retry_delay(Failure::NoAnswer, 0), None);
     }
 
     #[test]

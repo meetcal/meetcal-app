@@ -1,7 +1,8 @@
 import { genderWordPattern } from '../../../lib/gender';
 import { parseCsv } from '../../lib/csv';
-import { recordHolder } from '../holder';
-import { blankRecord, intOrNull, plusLast, setLift, type LiftName, type SheetTab, type WsoRecord } from './common';
+import { recordHolder, recordLift } from '../holder';
+import { liftNamed, recordClass, setLift } from '../recordClass';
+import { plusLast, type SheetTab, type WsoRecord } from './common';
 
 export const TNKY_SHEET_ID = '1LojCwOI-D3SrCYQ8GDMV3rZ7OGOwNY7r';
 
@@ -55,8 +56,6 @@ export function tnkyTabs(list: readonly SheetTab[]): TnkyTab[] {
   return tabs;
 }
 
-const LIFTS: Record<string, LiftName> = { snatch: 'snatch', 'c&j': 'cj', cleanandjerk: 'cj', 'clean&jerk': 'cj', total: 'total' };
-
 const classOf = (cell: string) => {
   const match = /^(\+?\d+\+?)\s*kg\b/i.exec(cell.trim());
   return match ? plusLast(match[1] ?? '') : null;
@@ -69,14 +68,14 @@ export function parseTnkyTab(csv: string, wso: string, age: string, gender: 'Men
     const cell = (column: number) => (row[column] ?? '').trim();
     const weightClass = cell(0) ? null : classOf(cell(1));
     if (weightClass) {
-      current = blankRecord(wso, age, gender, weightClass);
+      current = recordClass({ wso, ageCategory: age, gender, weightClass });
       byClass.set(weightClass, current);
       continue;
     }
-    const lift = LIFTS[cell(0).toLowerCase().replace(/\s+/g, '')];
+    const lift = liftNamed(cell(0));
     if (!lift) continue;
     if (!current) throw new Error(`${wso} ${age} ${gender}: a ${cell(0)} row before any class`);
-    const value = intOrNull(cell(2));
+    const value = recordLift(cell(2));
     setLift(current, lift, value, recordHolder(value, cell(1), cell(3), cell(4)));
   }
   return [...byClass.values()];

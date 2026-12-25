@@ -17,7 +17,7 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:4173",
     screenshot: "only-on-failure",
-    trace: "retain-on-failure",
+    trace: "on-first-retry",
   },
   webServer: {
     command: "npx serve dist -l 4173 -c ../tests/serve.json",

@@ -1,9 +1,9 @@
+import { BACKFILL_ATTEMPTS, BACKFILL_RETRY_DELAY_MS } from '../../convex/scrapers/lib/backfill';
 import { itemAt } from '../../convex/lib/json';
 import { getFunctionName } from 'convex/server';
 import { describeFailure } from '../../convex/lib/cronAlerts';
 import {
   backfill,
-  BACKFILL_ATTEMPTS,
   BACKFILL_CLASSES_PER_RUN,
   BACKFILL_READ_STOP_MS,
   BACKFILL_RUN_BUDGET_MS,
@@ -13,7 +13,6 @@ import {
   byAthleteBatches,
   NIGHTLY_LINK_BUDGET_MS,
   NIGHTLY_READ_BUDGET_MS,
-  BACKFILL_RETRY_DELAY_MS,
   classesOfResults,
   rankingsWindows,
   run,

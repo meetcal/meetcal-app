@@ -28,9 +28,9 @@ describe('UMWF sheet parser (port of umwf_records.py)', () => {
   ].join('\n');
 
   it('opens a class per "kg Category" row and fills its lifts', () => {
-    expect(parseUmwfSheet(csv, 'Masters 30', 'men')).toMatchObject([
-      { recordType: 'UMWF', ageCategory: 'Masters 30', gender: 'men', weightClass: '60kg', snatchRecord: 104, cjRecord: 128, totalRecord: 232 },
-      { recordType: 'UMWF', ageCategory: 'Masters 30', gender: 'men', weightClass: '110+kg', snatchRecord: 0, cjRecord: 0, totalRecord: 210 },
+    expect(parseUmwfSheet(csv, 'Masters 30', 'Men')).toMatchObject([
+      { ageCategory: 'Masters 30', gender: 'Men', weightClass: '60kg', snatchRecord: 104, cjRecord: 128, totalRecord: 232 },
+      { ageCategory: 'Masters 30', gender: 'Men', weightClass: '110+kg', snatchRecord: null, cjRecord: null, totalRecord: 210 },
     ]);
   });
 
@@ -45,9 +45,9 @@ describe('UMWF sheet parser (port of umwf_records.py)', () => {
       ',110 kg Category,Weight,Name,Year Born,Nation,Date,Where,Age',
       ',Total,250,"DOE, John",1971,USA,13-June-2025,Singapore,54',
     ].join('\n');
-    expect(parseUmwfSheet(sheet, 'Masters 50', 'men').map((r) => [r.weightClass, r.snatchRecord, r.totalRecord])).toEqual([
-      ['94kg', 100, 0],
-      ['110kg', 0, 250],
+    expect(parseUmwfSheet(sheet, 'Masters 50', 'Men').map((r) => [r.weightClass, r.snatchRecord, r.totalRecord])).toEqual([
+      ['94kg', 100, null],
+      ['110kg', null, 250],
     ]);
   });
 
@@ -63,7 +63,7 @@ describe('UMWF sheet parser (port of umwf_records.py)', () => {
       ',Clean & Jerk,Standard,,,,,,,x',
       ',Total,210,"CASSIDY, Wes",1969,AUS,10-June-0206,"Adelaide, SA",57,',
     ].join('\n');
-    const classes = parseUmwfSheet(sheet, 'Masters 35', 'men');
+    const classes = parseUmwfSheet(sheet, 'Masters 35', 'Men');
     const [light, heavy] = [itemAt(classes, 0), itemAt(classes, 1)];
     expect(light.snatchBy).toEqual({ name: 'PUFF, Derick', date: '2025-12-07', location: 'Daytona Beach, FL' });
     expect(light.cjBy).toEqual({ name: 'Standard' });
@@ -73,8 +73,8 @@ describe('UMWF sheet parser (port of umwf_records.py)', () => {
     expect(heavy.totalBy).toEqual({ name: 'CASSIDY, Wes', date: '2026-06-10', location: 'Adelaide, SA' });
   });
 
-  it('fails the tab on a lift it cannot read instead of reading it as 0', () => {
-    expect(() => parseUmwfSheet([',60 kg Category,,', ',Snatch,125*,DOE Jan'].join('\n'), 'Masters 30', 'men')).toThrow('unreadable lift value "125*"');
+  it('fails the tab on a lift it cannot read instead of leaving it unset', () => {
+    expect(() => parseUmwfSheet([',60 kg Category,,', ',Snatch,125*,DOE Jan'].join('\n'), 'Masters 30', 'Men')).toThrow('unreadable lift value "125*"');
   });
 
   it('formats weight classes like the Python scraper', () => {

@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import type { PdfLine, PdfLineOptions } from '../../convex/scrapers/lib/pdf';
-import { ageCategory, discoverRecordPdfs, parseRecordPages, PDF_OPTIONS, type UsamwRecord } from '../../convex/scrapers/parse/usamw';
+import { ageCategory, discoverRecordPdfs, parseRecordPages, PDF_OPTIONS } from '../../convex/scrapers/parse/usamw';
+import type { RecordClass } from '../../convex/scrapers/parse/recordClass';
 import { itemAt } from '../../convex/lib/json';
 
 const STORAGE = 'https://storage.googleapis.com/production-ipower-v1-0-4/354/1018354/vixoE8Rk';
@@ -32,9 +33,9 @@ describe('USAMW national records (port of national_records.py)', () => {
       ['cover page with no age group'],
     ];
     expect(parseRecordPages(pages, 'Women')).toMatchObject([
-      { recordType: 'USAMW', ageCategory: 'Masters 35', gender: 'Women', weightClass: '48kg', snatchRecord: 60, cjRecord: 75, totalRecord: 135 },
-      { recordType: 'USAMW', ageCategory: 'Masters 40', gender: 'Women', weightClass: '63kg', snatchRecord: 70, cjRecord: 88, totalRecord: null },
-      { recordType: 'USAMW', ageCategory: 'Masters 40', gender: 'Women', weightClass: '63+kg', snatchRecord: null, cjRecord: null, totalRecord: 180 },
+      { ageCategory: 'Masters 35', gender: 'Women', weightClass: '48kg', snatchRecord: 60, cjRecord: 75, totalRecord: 135 },
+      { ageCategory: 'Masters 40', gender: 'Women', weightClass: '63kg', snatchRecord: 70, cjRecord: 88, totalRecord: null },
+      { ageCategory: 'Masters 40', gender: 'Women', weightClass: '63+kg', snatchRecord: null, cjRecord: null, totalRecord: 180 },
     ]);
   });
 
@@ -59,7 +60,6 @@ describe('USAMW national records (port of national_records.py)', () => {
     expect(middle.cjBy).toEqual({ name: 'DECRISTOFARO Anthony', date: '2025-09-12', location: 'World Masters, Las Vegas, NV' });
     expect(middle.totalBy).toEqual({ name: 'ELAM II Onzy', date: '2026-03-28', location: 'Somewhere Open' });
     expect(heavy).toEqual({
-      recordType: 'USAMW',
       ageCategory: 'Masters 35',
       gender: 'Men',
       weightClass: '110+kg',
@@ -130,11 +130,11 @@ describe('USAMW national records (port of national_records.py)', () => {
 
   it('corrects only the listed lifts, and only while the PDF prints the wrong value', () => {
     const page = (age: string, weightClass: string, ...lines: string[]) => [['USA National Masters Records - Women', age, ...lines.map((l) => `${weightClass} ${l} Athens, Greece World Masters`)]];
-    const lifts = (records: UsamwRecord[]) => records.map((r) => [r.snatchRecord, r.cjRecord, r.totalRecord]);
+    const lifts = (records: RecordClass[]) => records.map((r) => [r.snatchRecord, r.cjRecord, r.totalRecord]);
     const corrections: string[] = [];
     const ong = (total: number) => page('W 40 - 44', '86', 'SNA 79 ONG Jaquelin 24-Sep-26', 'CnJ 95 ONG Jaquelin 24-Sep-26', `TOT ${total} ONG Jaquelin 24-Sep-26`);
     expect(lifts(parseRecordPages(ong(1744), 'Women', corrections))).toEqual([[79, 95, 174]]);
-    expect(corrections).toEqual(['Women Masters 40 86kg totalRecord: printed 1744, stored 174']);
+    expect(corrections).toEqual(['Women Masters 40 86kg total: printed 1744, stored 174']);
     const nichols = page('W 55 - 59', '69', 'SNA 488 NICHOLS Stacy 19-Sep-26', 'CnJ 65 NICHOLS Stacy 19-Sep-26', 'TOT 113 NICHOLS Stacy 19-Sep-26');
     expect(lifts(parseRecordPages(nichols, 'Women'))).toEqual([[48, 65, 113]]);
     const none: string[] = [];
@@ -173,7 +173,7 @@ function fixtureLines(name: string, options: PdfLineOptions = PDF_OPTIONS): PdfL
 describe('USAMW national records PDFs of September 27, 2026 (pages rotated 90 degrees)', () => {
   let men: PdfLine[][] = [];
   let women: PdfLine[][] = [];
-  let records: UsamwRecord[] = [];
+  let records: RecordClass[] = [];
   const corrections: string[] = [];
   beforeAll(() => {
     men = fixtureLines('usamw-national-records-men-20260927.pdf');
@@ -217,7 +217,7 @@ describe('USAMW national records PDFs of September 27, 2026 (pages rotated 90 de
       { gender: 'Women', age: 'Masters 40', weightClass: '86kg', lift: 'TOT', value: 1744, stored: 174 },
       { gender: 'Women', age: 'Masters 55', weightClass: '69kg', lift: 'SNA', value: 488, stored: 48 },
     ]);
-    expect(corrections).toEqual(['Women Masters 40 86kg totalRecord: printed 1744, stored 174', 'Women Masters 55 69kg snatchRecord: printed 488, stored 48']);
+    expect(corrections).toEqual(['Women Masters 40 86kg total: printed 1744, stored 174', 'Women Masters 55 69kg snatch: printed 488, stored 48']);
     const liftCount = records.reduce((n, r) => n + [r.snatchRecord, r.cjRecord, r.totalRecord].filter((v) => v !== null).length, 0);
     expect(liftCount).toBe(232 + 192);
     expect(records).toHaveLength(142);
@@ -228,7 +228,6 @@ describe('USAMW national records PDFs of September 27, 2026 (pages rotated 90 de
 
   it('reads rows exactly', () => {
     expect(find('Men', 35, '110+kg')).toEqual({
-      recordType: 'USAMW',
       ageCategory: 'Masters 35',
       gender: 'Men',
       weightClass: '110+kg',

@@ -2,7 +2,8 @@ import { getFunctionName } from 'convex/server';
 import { describeFailure } from '../../convex/lib/cronAlerts';
 import { pruneEventResults } from '../../convex/ingest';
 import { eventName, formatAthleteResults, formatResults, lifterSighting } from '../../convex/scrapers/parse/sport80';
-import { BACKFILL_ATTEMPTS, BACKFILL_RETRY_DELAY_MS, backfill, backfillEvents, indexYears, MAX_INDEX_YEARS, run } from '../../convex/scrapers/sport80';
+import { BACKFILL_ATTEMPTS, BACKFILL_RETRY_DELAY_MS } from '../../convex/scrapers/lib/backfill';
+import { backfill, backfillEvents, indexYears, MAX_INDEX_YEARS, run } from '../../convex/scrapers/sport80';
 import { fakeMutationCtx, handlerOf } from '../fakeDb';
 
 const API = 'https://rankings.example.test';

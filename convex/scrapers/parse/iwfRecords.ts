@@ -1,6 +1,7 @@
-import { recordHolder, type RecordHolder } from './holder';
+import { recordHolder } from './holder';
+import { liftNamed, recordClass, type LiftName, type ReadLifts, type RecordClass } from './recordClass';
 import { unescapeHtml } from '../lib/html';
-import { isRecord, itemAt, kindOf, typedKeys } from '../../lib/json';
+import { isRecord, itemAt, kindOf } from '../../lib/json';
 
 export const IWF_PAGES = {
   Senior: 'List_of_world_records_in_Olympic_weightlifting',
@@ -23,26 +24,22 @@ export function wikitextOf(body: unknown, page: string): string {
   throw new Error(`Wikipedia ${page}: ${typeof info === 'string' ? info : wikitext === undefined ? 'no wikitext' : `wikitext is ${wikitext === '' ? 'empty' : kindOf(wikitext)}`}`);
 }
 
-export type IwfRecord = {
-  ageCategory: IwfAge;
-  gender: 'Men' | 'Women';
-  weightClass: string;
-  snatchRecord: number;
-  cjRecord: number;
-  totalRecord: number;
-  snatchBy?: RecordHolder;
-  cjBy?: RecordHolder;
-  totalBy?: RecordHolder;
-};
+export type IwfGender = 'Men' | 'Women';
 
-type Lift = 'snatchRecord' | 'cjRecord' | 'totalRecord';
+export type IwfRecord = RecordClass & { ageCategory: IwfAge; gender: IwfGender };
 
-const LIFTS: Record<string, Lift> = {
-  snatch: 'snatchRecord',
-  'clean & jerk': 'cjRecord',
-  'clean and jerk': 'cjRecord',
-  total: 'totalRecord',
-};
+export type IwfClass = { weightClass: string; lifts: Partial<ReadLifts> };
+
+const IWF_CLASSES = 8;
+
+export function iwfRecords(where: string, group: { ageCategory: IwfAge; gender: IwfGender }, classes: readonly IwfClass[]): IwfRecord[] {
+  if (classes.length !== IWF_CLASSES) throw new Error(`${where}: ${classes.length} weight classes, expected ${IWF_CLASSES}`);
+  return classes.map(({ weightClass, lifts: { snatch, cj, total } }) => {
+    if (!/^\+?\d+kg$/.test(weightClass)) throw new Error(`${where}: unexpected class "${weightClass}"`);
+    if (!snatch || !cj || !total) throw new Error(`${where} ${weightClass}: missing a lift`);
+    return recordClass({ ...group, weightClass }, { snatch, cj, total });
+  });
+}
 
 function cellText(line: string): string {
   return line.replace(/^\|(?:[^|[{]*\|)?/, '').trim();
@@ -67,8 +64,6 @@ export function wikiText(markup: string): string {
   return unescapeHtml(text).replace(/\s+/g, ' ').trim();
 }
 
-const HOLDER_KEYS: Record<Lift, 'snatchBy' | 'cjBy' | 'totalBy'> = { snatchRecord: 'snatchBy', cjRecord: 'cjBy', totalRecord: 'totalBy' };
-
 type HolderColumns = { athlete: number; date: number; meet: number; place: number };
 const DEFAULT_COLUMNS: HolderColumns = { athlete: 2, date: 4, meet: 5, place: 6 };
 
@@ -87,10 +82,9 @@ export function parseIwfWikitext(wikitext: string, ageCategory: IwfAge): IwfReco
     const named = /^(Men|Women)\s*===/.exec(section)?.[1];
     if (named !== 'Men' && named !== 'Women') continue;
     const gender = named;
-    type ClassRow = { weightClass: string; lifts: Partial<Record<Lift, number>>; holders: Partial<Record<Lift, RecordHolder>> };
-    const classes: ClassRow[] = [];
-    let current: ClassRow | null = null;
-    let lift: Lift | null = null;
+    const classes: IwfClass[] = [];
+    let current: IwfClass | null = null;
+    let lift: LiftName | null = null;
     let rowStatus = '';
     let cells: string[] = [];
     const headers: string[] = [];
@@ -114,18 +108,17 @@ export function parseIwfWikitext(wikitext: string, ageCategory: IwfAge): IwfReco
     const endRow = () => {
       if (!current || cells.length === 0) return;
       const row = columns();
-      const first = LIFTS[cellText(cells[0] ?? '').toLowerCase()];
+      const first = liftNamed(cellText(cells[0] ?? ''));
       if (first) {
         lift = first;
         cells = cells.slice(1);
       }
       const value = /(\d+(?:\.\d+)?)\s*(?:&nbsp;)?\s*kg/.exec(cells[0] ?? '');
       if (lift && value && rowStatus === 'ratified' && current.lifts[lift] === undefined) {
-        current.lifts[lift] = Math.trunc(Number(value[1]));
+        const kilos = Math.trunc(Number(value[1]));
         const at = holderColumns(headers);
         const text = (column: number) => wikiText(cellText(row[column] ?? ''));
-        const holder = recordHolder(current.lifts[lift], text(at.athlete), text(at.date), text(at.meet), text(at.place));
-        if (holder) current.holders[lift] = holder;
+        current.lifts[lift] = { value: kilos, by: recordHolder(kilos, text(at.athlete), text(at.date), text(at.meet), text(at.place)) };
       }
       cells = [];
     };
@@ -139,7 +132,7 @@ export function parseIwfWikitext(wikitext: string, ageCategory: IwfAge): IwfReco
       const header = /^!\s*colspan\s*=\s*"?\d+"?\s*\|(.*)$/.exec(line);
       if (header) {
         endRow();
-        current = { weightClass: itemAt(header, 1).replaceAll('&nbsp;', '').replace(/\s+/g, ''), lifts: {}, holders: {} };
+        current = { weightClass: itemAt(header, 1).replaceAll('&nbsp;', '').replace(/\s+/g, ''), lifts: {} };
         classes.push(current);
         lift = null;
         spans = [];
@@ -152,18 +145,7 @@ export function parseIwfWikitext(wikitext: string, ageCategory: IwfAge): IwfReco
       if (line.startsWith('|')) cells.push(line);
     }
     endRow();
-    if (classes.length !== 8) throw new Error(`${ageCategory} ${gender}: ${classes.length} weight classes, expected 8`);
-    for (const { weightClass, lifts, holders } of classes) {
-      if (!/^\+?\d+kg$/.test(weightClass)) throw new Error(`${ageCategory} ${gender}: unexpected class "${weightClass}"`);
-      const { snatchRecord, cjRecord, totalRecord } = lifts;
-      if (snatchRecord === undefined || cjRecord === undefined || totalRecord === undefined) throw new Error(`${ageCategory} ${gender} ${weightClass}: missing a lift`);
-      const record: IwfRecord = { ageCategory, gender, weightClass, snatchRecord, cjRecord, totalRecord };
-      for (const key of typedKeys(HOLDER_KEYS)) {
-        const holder = holders[key];
-        if (holder) record[HOLDER_KEYS[key]] = holder;
-      }
-      records.push(record);
-    }
+    records.push(...iwfRecords(`${ageCategory} ${gender}`, { ageCategory, gender }, classes));
   }
   const genders = new Set(records.map((r) => r.gender));
   if (!genders.has('Men') || !genders.has('Women')) throw new Error(`${ageCategory}: expected men's and women's tables`);

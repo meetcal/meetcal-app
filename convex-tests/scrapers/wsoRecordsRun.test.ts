@@ -1,15 +1,10 @@
-import { blankRecord, setLift } from '../../convex/scrapers/parse/wso/common';
+import { recordClass } from '../../convex/scrapers/parse/recordClass';
 import { describeFailure } from '../../convex/lib/cronAlerts';
 import { NOT_REACHED, OUT_OF_TIME, runBudget } from '../../convex/scrapers/lib/budget';
 import { syncWsoSources, type WsoSource } from '../../convex/scrapers/wsoRecords';
 
-const record = (wso: string) => {
-  const senior = blankRecord(wso, 'Senior', 'Men', '94kg');
-  setLift(senior, 'snatch', 100, undefined);
-  setLift(senior, 'cj', 120, undefined);
-  setLift(senior, 'total', 220, undefined);
-  return senior;
-};
+const record = (wso: string) =>
+  recordClass({ wso, ageCategory: 'Senior', gender: 'Men', weightClass: '94kg' }, { snatch: { value: 100 }, cj: { value: 120 }, total: { value: 220 } });
 const stored = () => {
   const wsos: string[] = [];
   return { wsos, store: async (wso: string) => (wsos.push(wso), { inserted: 1 }) };

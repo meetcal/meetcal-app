@@ -242,6 +242,36 @@ async fn actions_and_mutations_are_sent_once() {
 }
 
 #[tokio::test]
+async fn port_probes_take_no_scripted_reply() {
+    use std::io::{Read as _, Write as _};
+    use std::net::{Shutdown, TcpStream};
+
+    let (base_url, requests) = serve(vec![reply(
+        OK,
+        None,
+        r#"{"status":"success","value":[{"meet":"Test Meet"}],"logLines":[]}"#,
+    )]);
+    let address = base_url.trim_start_matches("http://");
+    let mut silent = TcpStream::connect(address).unwrap();
+    silent.shutdown(Shutdown::Write).unwrap();
+    let mut get = TcpStream::connect(address).unwrap();
+    get.write_all(b"GET / HTTP/1.1\r\nHost: probe\r\n\r\n")
+        .unwrap();
+    for probe in [&mut silent, &mut get] {
+        let mut answer = String::new();
+        probe.read_to_string(&mut answer).unwrap();
+        assert!(answer.contains(NOT_FOUND), "{answer}");
+    }
+
+    let body = fetch(&base_url)
+        .await
+        .expect("the CLI's request gets the scripted reply");
+
+    assert_eq!(body, json!([{ "meet": "Test Meet" }]));
+    assert_eq!(requests.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn asks_for_a_compressed_answer_and_reads_it() {
     let (base_url, requests) = serve(vec![
         reply(
