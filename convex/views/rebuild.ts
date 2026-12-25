@@ -185,10 +185,21 @@ export const setRebuilding = internalMutation({
       rebuildHeartbeat: rebuilding ? Date.now() : undefined,
       ...(restarted ? { rebuildRestarts: (state?.rebuildRestarts ?? 0) + 1 } : rebuilding ? {} : { rebuildRestarts: undefined }),
       ...(fresh ? { rebuildFailures: undefined } : {}),
+      ...(fresh || !rebuilding ? { rebuildRequested: undefined } : {}),
       ...(position ? { rebuildPosition: position } : rebuilding ? {} : { rebuildPosition: undefined }),
     };
     if (state) await ctx.db.patch(state._id, fields);
     else await ctx.db.insert('view_state', { name: 'refresh', scheduled: false, baseline: [], ...fields });
+    if (!rebuilding && state?.rebuildRequested) await ctx.scheduler.runAfter(0, internal.views.rebuildAll, {});
+  },
+});
+
+export const requestAnotherRebuild = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const state = await refreshState(ctx);
+    if (state?.rebuilding) await ctx.db.patch(state._id, { rebuildRequested: true });
+    else await ctx.scheduler.runAfter(0, internal.views.rebuildAll, {});
   },
 });
 
@@ -362,7 +373,8 @@ export const rebuildAll = internalAction({
     }
     try {
       if (begin.rebuilding && begin.rebuildHeartbeat !== null && Date.now() - begin.rebuildHeartbeat < REBUILD_STALE_MS) {
-        return 'already running';
+        await ctx.runMutation(internal.views.requestAnotherRebuild, {});
+        return 'already running; another rebuild starts when it ends';
       }
       await startRebuild(ctx, { again: false });
       return 'scheduled';
