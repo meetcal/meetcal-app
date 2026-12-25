@@ -35,11 +35,29 @@ export const whatWasChecked = (): string => {
 
 const READ_AS_TEXT = /\.(?:rs|swift|kt)$|^(?:web|cli|fixtures|scripts)\/.*\.json$|\/fixtures\/|\.mjs$/;
 
-const WIRE_FIXTURE_TESTS = ['convex-tests/wireFixtures.test.ts', 'src/lib/api/meetcal-api.wire.test.ts'];
+const testsNaming = (text: string, ...within: readonly string[]): string[] =>
+  spawnSync('git', ['grep', '-lwF', '--untracked', '-e', text, '--', ...within], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
+
+const TESTS_THAT_BUILD_THE_PATH = [
+  [/^fixtures\/wire\//, ['convex-tests/wireFixtures.test.ts', 'src/lib/api/meetcal-api.wire.test.ts']],
+  [/^scripts\/mutation\/floors\.json$/, ['scripts/mutation/ratchet.test.ts']],
+] as const;
+
+const SCRAPER_TESTS = 'convex-tests/scrapers/*.test.ts';
+
+const testsOfScraperFixture = (path: string): string[] => {
+  const words = basename(path).split('-');
+  const namings = words.map((_, dropped) => words.slice(0, words.length - dropped).join('-')).filter((start) => start.includes('-'));
+  for (const start of [basename(path), ...namings]) {
+    const found = testsNaming(start, 'convex-tests/*.test.ts');
+    if (found.length > 0) return found;
+  }
+  return globSync(SCRAPER_TESTS);
+};
 
 const testsOfFixtures = (paths: readonly string[]): string[] => [
-  ...(paths.some((path) => path.startsWith('fixtures/wire/')) ? WIRE_FIXTURE_TESTS : []),
-  ...(paths.some((path) => path.startsWith('convex-tests/scrapers/fixtures/')) ? globSync('convex-tests/scrapers/*.test.ts') : []),
+  ...TESTS_THAT_BUILD_THE_PATH.flatMap(([pattern, tests]) => (paths.some((path) => pattern.test(path)) ? tests : [])),
+  ...paths.filter((path) => path.startsWith('convex-tests/scrapers/fixtures/')).flatMap(testsOfScraperFixture),
 ];
 
 const nativeFolder = (path: string): string[] => /^(?:plugins|targets)\/([^/]+)\//.exec(path)?.slice(1) ?? [];
@@ -50,8 +68,6 @@ export const lintRuleTests = (paths: readonly string[]): string[] => (paths.some
 
 export const testsThatReadAsText = (paths: readonly string[]): string[] => {
   const names = new Set(paths.filter((path) => READ_AS_TEXT.test(path)).flatMap((path) => [basename(path), ...nativeFolder(path)]));
-  const found = [...names].flatMap((name) =>
-    spawnSync('git', ['grep', '-lwF', '--untracked', '-e', name, '--', '*.test.ts', '*.test.tsx'], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean),
-  );
+  const found = [...names].flatMap((name) => testsNaming(name, '*.test.ts', '*.test.tsx'));
   return [...new Set([...testsOfFixtures(paths), ...found])];
 };
