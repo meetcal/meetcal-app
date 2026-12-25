@@ -94,6 +94,14 @@ const CORPUS: CorpusEntry[] = [
   },
   {
     rule: 'meetcal-owners/one-owner',
+    file: 'src/components/corpus/upgradeRow.tsx',
+    violation:
+      "import { useRouter } from 'expo-router';\nexport function useUpgrade() {\n  const router = useRouter();\n  return () => router.push('/shared-screens/paywall');\n}\n",
+    clean:
+      "import { useRequirePremium } from '@/hooks/useRequirePremium';\nexport function useUpgrade() {\n  const { requirePremium } = useRequirePremium();\n  return () => requirePremium({ feature: 'athlete-bests' });\n}\n",
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
     file: 'src/hooks/corpus/connection.ts',
     violation: "import { addEventListener } from '@react-native-community/netinfo';\nexport { addEventListener };\n",
     clean: "import { onReconnect } from '@/lib/networkUtils';\nexport { onReconnect };\n",
