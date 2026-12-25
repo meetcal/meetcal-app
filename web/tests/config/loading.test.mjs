@@ -17,7 +17,27 @@ function headersFor(source) {
 }
 
 const IMMUTABLE = "public, max-age=31536000, immutable";
-const CONTENT_HASH = /[-_.][0-9a-f]{15,16}(?:_bg)?(?:[./]|$)/;
+const UNPADDED_TRUNK_HASH = "[0-9a-f]{1,16}";
+const CONTENT_HASH = new RegExp(
+  `[-_.](?:[0-9a-f]{16}(?:[./]|$)|${UNPADDED_TRUNK_HASH}(?:_bg\\.wasm|\\.css)$)`,
+);
+
+test("a file whose Trunk hash lost its leading zeros still counts as hashed, and an unhashed name does not", () => {
+  for (const file of [
+    "/meetcal-web-b1832a9a6a65a32d_bg.wasm",
+    "/meetcal-web-schedule-builder-6a56e798790abbe_bg.wasm",
+    "/meetcal-web-f3787e5aaf64f7_bg.wasm",
+    "/styles-420bf70fb35274.css",
+  ]) assert.match(file, CONTENT_HASH);
+  for (const file of [
+    "/meetcal-web_bg.wasm",
+    "/meetcal-web-schedule-builder_bg.wasm",
+    "/styles.css",
+    "/meetcal-web-4d3747a3b140.js",
+    "/favicon-16x16.png",
+    "/404.html",
+  ]) assert.doesNotMatch(file, CONTENT_HASH);
+});
 
 function cacheControlFor(path) {
   for (const { source, headers } of config.headers) {
@@ -41,7 +61,7 @@ async function filesUnder(directory, prefix = "") {
 test("every content-hashed file in the build is cached for a year, and nothing else is", async () => {
   const files = await filesUnder("../../dist/");
   const hashed = files.filter((path) => CONTENT_HASH.test(path));
-  for (const required of [/^\/meetcal-web-[0-9a-f]{16}\.js$/, /^\/meetcal-web-[0-9a-f]{15,16}_bg\.wasm$/, /^\/meetcal-web-schedule-builder-[0-9a-f]{16}\.js$/, /^\/meetcal-web-schedule-builder-[0-9a-f]{15,16}_bg\.wasm$/, /^\/styles-.*\.css$/, /^\/snippets\/.*auth_bridge\.js$/, /^\/app-bootstrap-.*\.js$/]) {
+  for (const required of [/^\/meetcal-web-[0-9a-f]{16}\.js$/, new RegExp(`^/meetcal-web-${UNPADDED_TRUNK_HASH}_bg\\.wasm$`), /^\/meetcal-web-schedule-builder-[0-9a-f]{16}\.js$/, new RegExp(`^/meetcal-web-schedule-builder-${UNPADDED_TRUNK_HASH}_bg\\.wasm$`), /^\/styles-.*\.css$/, /^\/snippets\/.*auth_bridge\.js$/, /^\/app-bootstrap-.*\.js$/]) {
     assert.ok(hashed.some((path) => required.test(path)), `no hashed file matches ${required}`);
   }
   for (const path of files) {
@@ -105,7 +125,7 @@ test("every page starts its own app's downloads with the HTML", async () => {
     for (const snippet of ["auth_bridge.js", "answer_store.js"]) {
       assert.match(head, new RegExp(`<link rel="modulepreload" href="/snippets/meetcal-web-[0-9a-f]+-[0-9a-f]{16}/src/${snippet.replace(".", "\\.")}"`), `${file}: no ${snippet} modulepreload`);
     }
-    assert.match(head, new RegExp(`<link rel="preload" href="/${app}-[0-9a-f]{15,16}_bg\\.wasm" as="fetch" type="application/wasm" crossorigin`), `${file}: no ${app} wasm preload`);
+    assert.match(head, new RegExp(`<link rel="preload" href="/${app}-${UNPADDED_TRUNK_HASH}_bg\\.wasm" as="fetch" type="application/wasm" crossorigin`), `${file}: no ${app} wasm preload`);
     const otherApp = app === APPS.site ? APPS.scheduleBuilder : APPS.site;
     assert.doesNotMatch(head, new RegExp(`href="/${otherApp}-[0-9a-f]`), `${file}: preloads the ${otherApp} app`);
     assert.doesNotMatch(head, /<script src=/, `${file}: a classic script in <head> blocks the first paint`);
@@ -134,7 +154,7 @@ const REQUESTS_BEFORE_WASM_BUDGET = budgets.requestsBeforeWasm;
 
 async function builtWasm(app) {
   const dist = new URL("../../dist/", import.meta.url);
-  const names = (await readdir(dist)).filter((file) => new RegExp(`^${app}-[0-9a-f]{15,16}_bg\\.wasm$`).test(file));
+  const names = (await readdir(dist)).filter((file) => new RegExp(`^${app}-${UNPADDED_TRUNK_HASH}_bg\\.wasm$`).test(file));
   assert.equal(names.length, 1, `expected one content-hashed ${app} Wasm binary in dist/`);
   return readFile(new URL(names[0], dist));
 }
@@ -225,7 +245,7 @@ test("each app's bootstrap loads its own Wasm and reports a failed load instead 
     const bootstrap = await readFile(new URL(name, dist), "utf8");
     assert.doesNotMatch(bootstrap, /^import /m);
     assert.match(bootstrap, new RegExp(`await import\\("/${app}-[0-9a-f]{16}\\.js"\\)`));
-    assert.match(bootstrap, new RegExp(`module_or_path: "/${app}-[0-9a-f]{15,16}_bg\\.wasm"`));
+    assert.match(bootstrap, new RegExp(`module_or_path: "/${app}-${UNPADDED_TRUNK_HASH}_bg\\.wasm"`));
     assert.match(bootstrap, /catch \(error\)/);
     assert.match(bootstrap, /couldn\\u2019t load/);
     assert.match(bootstrap, /location\.reload\(\)/);
