@@ -57,6 +57,9 @@ jobs:
   test:
     name: Unit tests
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        pair: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
 
@@ -67,6 +70,9 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Cold
+        run: bun run test:coverage --cacheDirectory="$HOME/.cache/jest-cold"
 
       - name: Restore Jest's transform cache
         id: jest_cache
