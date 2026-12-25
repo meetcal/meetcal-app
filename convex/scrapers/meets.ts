@@ -6,14 +6,11 @@ import { v } from 'convex/values';
 import { isoDateOf } from '../lib/dates';
 import { internalAction } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { fetchJson, withRetries } from './lib/http';
+import { fetchJson } from './lib/http';
 import { listedMeetTitle, readAllWidgetPages, renamedMeetMessage, transformMeets, widgetPageUrl, type ScrapedMeet, type TransformedMeets } from './parse/meets';
 import { sourcesFailed, type SourceFailure } from '../lib/cronAlerts';
 import type { ZoneFormatters } from '../lib/meetData';
 import { meetStatusAt } from '../lib/meetStatus';
-
-export const fetchWidgetPage = (url: string): Promise<unknown> =>
-  withRetries(() => fetchJson(url, { timeoutMs: 30_000 }), { attempts: 3, delayMs: (attempt) => 2 ** attempt * 1000 });
 
 const LISTING = 'widget';
 
@@ -41,7 +38,7 @@ export const run = internalAction({
     const result: SyncResult = { fetched: 0, meets: [], rejected: [], undated: [], unknownZone: [], skippedCompleted: [], inserted: [], updated: 0, unlisted: [] };
     let rows;
     try {
-      rows = await readAllWidgetPages((page) => fetchWidgetPage(widgetPageUrl('', page)));
+      rows = await readAllWidgetPages((page) => fetchJson(widgetPageUrl('', page)));
     } catch (error) {
       result.error = errorMessage(error);
       console.error(`meets: fetch failed: ${result.error}`);

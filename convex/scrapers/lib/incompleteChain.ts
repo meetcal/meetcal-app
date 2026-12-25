@@ -2,7 +2,7 @@
 
 import https from 'node:https';
 import { rootCertificates } from 'node:tls';
-import { fetchText, HttpStatusError, USER_AGENT } from './http';
+import { answered, deadline, fetchText, HttpStatusError, PAGE_TIMEOUT_MS, USER_AGENT, type RequestOptions } from './http';
 
 const MISSING_INTERMEDIATES: Record<string, string> = {
   'usamasters.net': `-----BEGIN CERTIFICATE-----
@@ -40,11 +40,16 @@ export function missingIntermediate(url: string): string | undefined {
   return MISSING_INTERMEDIATES[new URL(url).hostname.replace(/^www\./, '')];
 }
 
-export async function fetchPageText(url: string, timeoutMs: number): Promise<string> {
+export async function fetchPageText(url: string, options: RequestOptions = {}): Promise<string> {
   const intermediate = missingIntermediate(url);
-  if (!intermediate) return await fetchText(url, timeoutMs);
-  return await new Promise<string>((resolve, reject) => {
-    const req = https.request(url, { headers: { 'User-Agent': USER_AGENT }, ca: [...rootCertificates, intermediate], signal: AbortSignal.timeout(timeoutMs) }, (response) => {
+  if (!intermediate) return await fetchText(url, options);
+  return await answered(url, options, () => readWithIntermediate(url, intermediate, deadline(options.timeoutMs ?? PAGE_TIMEOUT_MS, options.signal)));
+}
+
+function readWithIntermediate(url: string, intermediate: string, signal: AbortSignal): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const failed = (error: Error) => reject(signal.aborted ? signal.reason : error);
+    const req = https.request(url, { headers: { 'User-Agent': USER_AGENT }, ca: [...rootCertificates, intermediate], signal }, (response) => {
       const status = response.statusCode ?? 0;
       if (status < 200 || status > 299) {
         response.resume();
@@ -54,9 +59,9 @@ export async function fetchPageText(url: string, timeoutMs: number): Promise<str
       const chunks: Buffer[] = [];
       response.on('data', (chunk: Buffer) => chunks.push(chunk));
       response.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-      response.on('error', reject);
+      response.on('error', failed);
     });
-    req.on('error', reject);
+    req.on('error', failed);
     req.end();
   });
 }

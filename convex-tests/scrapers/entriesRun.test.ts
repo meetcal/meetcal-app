@@ -142,6 +142,7 @@ describe("the entries run's time budget (#574)", () => {
     expect(text).toContain(`Meet B: ${NOT_REACHED}`);
     expect(text).toContain(`Meet C: ${NOT_REACHED}`);
     expect(stored).toEqual([]);
+    expect(jest.mocked(fetchJson).mock.lastCall?.[1]?.signal?.aborted).toBe(true);
   });
 });
 
@@ -149,6 +150,17 @@ describe('the reads the schedule builder waits for', () => {
   const url = 'https://usaweightlifting.sport80.com/public/events/100/entries/200';
   const failed = new TypeError('fetch failed');
   const contextWith = (runQuery: () => Promise<unknown>) => ({ runQuery }) as unknown as Parameters<typeof readEntries>[0];
+
+  it('ask once, since a person is waiting, while the nightly run retries', async () => {
+    const retries = () => jest.mocked(fetchJson).mock.calls.map(([, options]) => options?.retry);
+    jest.mocked(fetchJson).mockClear();
+    await fetchEntriesMeet(url);
+    await readEntries(contextWith(async () => ({})), url, 'Meet A');
+    expect(retries()).toEqual(['none', 'none']);
+    jest.mocked(fetchJson).mockClear();
+    await deployment().failedSources();
+    expect(new Set(retries())).toEqual(new Set([undefined]));
+  });
 
   it('reject with the original error when Sport80 or the database fails', async () => {
     const query = jest.fn().mockRejectedValue(failed);

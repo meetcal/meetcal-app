@@ -3,9 +3,8 @@
 import { fileFormat, type FileFormat } from './fileFormat';
 import { createHash } from 'node:crypto';
 import type { Sheet } from '../../lib/xlsx';
-import { fetchBytes, HttpStatusError } from './http';
+import { fetchBytes, HttpStatusError, SLOW_SITE_TIMEOUT_MS } from './http';
 
-const FILE_TIMEOUT_MS = 60_000;
 const HTML_PROBE_BYTES = 96 * 1024;
 
 const REPLACEMENTS = new Map([
@@ -92,7 +91,7 @@ async function download(url: string): Promise<Download> {
   const target = new URL(url);
   let bytes: Uint8Array;
   try {
-    bytes = await fetchBytes(url, FILE_TIMEOUT_MS);
+    bytes = await fetchBytes(url, { timeoutMs: SLOW_SITE_TIMEOUT_MS });
   } catch (error) {
     if (error instanceof HttpStatusError) {
       if (error.status === 410 || (error.status === 404 && (googleDocument(target.hostname) || [...PUBLIC_COPIES.values()].some((copy) => copy.official === url))))

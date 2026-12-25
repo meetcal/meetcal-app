@@ -10,7 +10,7 @@ import { LOAD_COOLDOWN_MS } from './scheduleBuilder';
 import { errorMessage } from './lib/errors';
 import { isAnotherEvent, type MeetStatus } from './lib/meetStatus';
 import { fetchEntriesMeet, readEntries } from './scrapers/entries';
-import { fetchWidgetPage } from './scrapers/meets';
+import { fetchJson } from './scrapers/lib/http';
 import { canonicalEntriesUrl, entriesEventId, meetPageEventId } from './scrapers/parse/entries';
 import { runBudget } from './scrapers/lib/budget';
 import {
@@ -94,7 +94,7 @@ type Listing = () => Promise<WidgetRow[]>;
 
 function upcomingListing(fromSport80: Sport80Read): Listing {
   let rows: Promise<WidgetRow[]> | null = null;
-  return () => (rows ??= fromSport80(readAllWidgetPages((page) => fetchWidgetPage(widgetPageUrl('', page)))));
+  return () => (rows ??= fromSport80(readAllWidgetPages((page) => fetchJson(widgetPageUrl('', page)))));
 }
 
 async function entriesUrlOf(link: Sport80Link, listing: Listing): Promise<string> {
@@ -215,6 +215,6 @@ export const search = action({
     const name = searchQueryOf(query);
     await ctx.runMutation(internal.scheduleBuilder.claimSearch, { userId: await clerkUserId(ctx) });
     const fromSport80 = sport80Within(SEARCH_BUDGET_MS, 'search');
-    return await fromSport80(upcomingMatches((page) => fetchWidgetPage(widgetPageUrl(name, page))));
+    return await fromSport80(upcomingMatches((page) => fetchJson(widgetPageUrl(name, page))));
   },
 });
