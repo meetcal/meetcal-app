@@ -28,14 +28,7 @@ describe('the statistics view', () => {
     expect(readStatsViewItems(JSON.parse(joinJsonChunks(chunks)) as unknown[])).toEqual({ rows, club_counts: clubCounts });
   });
 
-  it('still read a stats view built as one `{ rows, club_counts }` item', () => {
-    const rows = [statsRow(1), statsRow(2)];
-    const legacy = JSON.parse(joinJsonChunks(jsonChunks([{ rows, club_counts: [['Club 1', 1]] }]))) as unknown[];
-    expect(readStatsViewItems(legacy)).toEqual({ rows, club_counts: [['Club 1', 1]] });
-    expect(readStatsViewItems(statsViewItems([], []))).toEqual({ rows: [], club_counts: [] });
-  });
-
-  it('reject a stats view of neither form', () => {
+  it('reject a stats view of another form', () => {
     expect(() => readStatsViewItems([])).toThrow('malformed stats view');
     expect(() => readStatsViewItems([{ rows: 'no' }])).toThrow('malformed stats view');
   });

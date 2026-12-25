@@ -15,11 +15,9 @@ import { isMaintainedWso } from './lib/wsoSources';
 import { writeHistories } from './lib/history';
 import { hasSession, isJunkEntrant, isJunkMeetName } from './lib/roster';
 import { bareWeightClass } from './lib/weightClass';
-import { federationOfSiteId, siteIdOf } from './lib/sport80Sites';
 import {
   athleteKeys,
   deleteResultRows,
-  queueRelink,
   eventResultsByKey,
   recordWrite,
   resultHints,
@@ -29,7 +27,6 @@ import {
 import { groupBy } from './lib/groupBy';
 
 const BACKFILL_PAGE_SIZE = 500;
-export const NAMESPACE_PAGE_SIZE = 100;
 const DEDUPE_BATCH = 200;
 
 export const backfillNameKeys = internalMutation({
@@ -355,62 +352,6 @@ export const deleteUnmaintainedWsoRecords = internalMutation({
     if (!dryRun && Object.keys(deleted).length > 0) await recordWrite(ctx, 'wso_records', [{ kind: 'table', key: 'wso_records' }]);
     console.log(`deleteUnmaintainedWsoRecords${dryRun ? ' (dry run)' : ''}: ${JSON.stringify(deleted)}`);
     return deleted;
-  },
-});
-
-export function namespacedBwlFields(row: Pick<Doc<'lifting_results'>, 'eventId' | 'lifterId' | 'lifterMatch' | 'soleLifterId'>): Partial<Doc<'lifting_results'>> | null {
-  const changes: Partial<Doc<'lifting_results'>> = {};
-  if (row.eventId !== '' && federationOfSiteId(row.eventId) !== 'BWL') changes.eventId = siteIdOf('BWL', row.eventId);
-  if (row.lifterId !== undefined && federationOfSiteId(row.lifterId) !== 'BWL') {
-    changes.lifterId = undefined;
-    changes.lifterMatch = undefined;
-  }
-  if (row.soleLifterId !== undefined && federationOfSiteId(row.soleLifterId) !== 'BWL') changes.soleLifterId = undefined;
-  return Object.keys(changes).length === 0 ? null : changes;
-}
-
-export const namespaceBwlResults = internalMutation({
-  args: {
-    cursor: v.optional(v.union(v.string(), v.null())),
-    renamed: v.optional(v.number()),
-    unlinked: v.optional(v.number()),
-    withoutEvent: v.optional(v.number()),
-    dryRun: v.optional(v.boolean()),
-  },
-  handler: async (ctx, { cursor, renamed = 0, unlinked = 0, withoutEvent = 0, dryRun = false }) => {
-    const page = await ctx.db
-      .query('lifting_results')
-      .withIndex('by_federation_age_and_date', (q) => q.eq('federation', 'BWL'))
-      .paginate({ cursor: cursor ?? null, numItems: NAMESPACE_PAGE_SIZE });
-    const relinked = new Set<string>();
-    const hints: WriteHint[] = [];
-    const counts = { renamed, unlinked, withoutEvent };
-    for (const row of page.page) {
-      if (row.eventId === '') counts.withoutEvent += 1;
-      hints.push(...resultHints(row));
-      const changes = namespacedBwlFields(row);
-      if (changes === null) continue;
-      if (changes.eventId !== undefined) counts.renamed += 1;
-      if ('lifterId' in changes || 'soleLifterId' in changes) {
-        counts.unlinked += 1;
-        relinked.add(row.nameKey ?? normalizeName(row.name));
-      }
-      if (!dryRun) await ctx.db.patch(row._id, changes);
-    }
-    if (!dryRun && hints.length > 0) {
-      for (const nameKey of relinked) await queueRelink(ctx, nameKey);
-      await writeHistories(ctx, athleteKeys(hints));
-      await recordWrite(ctx, 'lifting_results', hints);
-    }
-    if (page.isDone) {
-      console.log(
-        `namespaceBwlResults: done${dryRun ? ' (dry run)' : ''}, ${counts.renamed} results moved to bwl- event ids, ` +
-          `${counts.unlinked} unlinked from other federations' lifters and queued for relinking, ${counts.withoutEvent} with no event id`,
-      );
-      return counts;
-    }
-    await ctx.scheduler.runAfter(0, internal.migrations.namespaceBwlResults, { cursor: page.continueCursor, ...counts, ...(dryRun ? { dryRun } : {}) });
-    return counts;
   },
 });
 

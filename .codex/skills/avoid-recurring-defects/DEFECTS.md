@@ -106,6 +106,14 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Search:** `rg "skip_serializing_if" cli/src web/src`.
 
+## A Parser Fix That Patches Old Rows On Every Write
+
+**Looks like:** a writer that recognises rows an earlier version of its parser misread and corrects them as it writes, for ever. Seen four times in the Canadian results import: a snatch rank read as the first clean and jerk, a note such as "guest" left in a name, a Masters age stored as an open weight class, a weight class stored without its division.
+
+**Do instead:** ship the parser fix with a migration, or a re-read of the stored files, that changes the rows once. The writer knows only what the parser reads today.
+
+**Search:** `rg "\b(previous|original|old|was)[A-Z]\w+" convex/ingest convex/lib` for helpers that rebuild a value an old parser wrote.
+
 ## Dead Code Left Behind
 
 **Looks like:** a re-export file with no importers, a field nothing reads (a result `id` that is always 0), public items only tests use, a comment describing code that was replaced.
