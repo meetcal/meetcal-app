@@ -8,5 +8,5 @@ class StandardsWidgetProvider : DataWidgetProvider() {
   override val fallbackTitle = "A/B Standards"
   override val fallbackSubtitle = "Open MeetCal to choose filters"
   override val fallbackEmpty = "No standards"
-  override val layoutRes = R.layout.widget_standards_large
+  override val rowLayoutRes = R.layout.widget_row_standards
 }
