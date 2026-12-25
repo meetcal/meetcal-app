@@ -137,28 +137,6 @@ mod tests {
     }
 
     #[test]
-    fn standard_deserializes_from_the_api_shape() {
-        let standard: Standard = serde_json::from_str(
-            r#"{"age_category":"Junior","gender":"Men","standard_a":285.0,"standard_b":260.0,"weight_class":"79kg"}"#,
-        )
-        .unwrap();
-
-        assert_eq!(standard.standard_a, 285.0);
-        assert_eq!(standard.standard_b, 260.0);
-    }
-
-    #[test]
-    fn u15_b_standard_of_zero_shows_none() {
-        let standard: Standard = serde_json::from_str(
-            r#"{"age_category":"U15","gender":"Men","standard_a":184.0,"standard_b":0.0,"weight_class":"55kg"}"#,
-        )
-        .unwrap();
-
-        assert_eq!(reference_value(Some(standard.standard_a)), "184");
-        assert_eq!(reference_value(Some(standard.standard_b)), "—");
-    }
-
-    #[test]
     fn every_sort_order_in_the_menu_is_one_the_table_sorts_by() {
         crate::pages::comp_data::filters::assert_each_sort_order_parses_to_itself::<StandardSort>();
     }

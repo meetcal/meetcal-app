@@ -39,7 +39,9 @@ POST https://disciplined-hare-790.convex.cloud/api/query
   and the read after it fail together; a request dropped before its answer, an answer that stops
   arriving (20 seconds without a byte) or one cut short is sent again twice; a read with no answer
   within 60 seconds is not. Other actions and mutations are sent once (`Endpoint::retries`): one
-  may have done its work before its answer was lost.
+  may have done its work before its answer was lost. A request sent once neither marks the
+  deployment unreachable nor heeds the mark (`Sending::shares_unreachable_mark`), so every poll of a
+  waiting `login` is really sent.
 - The first request to a deployment goes alone: requests started beside it wait until its
   connection is made (`src/utils/connections.rs` counts the connections reqwest's connector
   completes), not for its answer, then share that HTTP/2 connection instead of each opening one.
@@ -173,7 +175,7 @@ another release list (the tests' local server).
 or `reference:qualifyingTotalCategories` (every federation, gender and age group; every event,
 gender and age group) names the values to try. `wso-records`, `nat-rankings` and
 `adaptive-records` take their filters the same way; `standards` and `intl-rankings` read the whole
-table and filter it here.
+table and filter it here. A division with no national rankings is an error that names the filters.
 
 ### Club and WSO reports
 
@@ -255,16 +257,18 @@ names in the results or the registrations by skipping along the meet index, one 
 `attendance` asks `meets:namesMatching` for the names holding every word (the server folds names
 and words, `convex/lib/meetNameMatch.ts`), then counts each matched edition with
 `meets:attendance` (eight meets per call; a batch the server refuses as too many rows for one
-call, status 413, is asked for again as two halves, and one meet refused alone is an error).
+call, status 413, is asked for again as two halves, and one meet refused alone is an error). An
+edition shows the meet's own dates when they fall in its year, else its results' first and last.
 
 ## Adding a command
 
 1. A module in `src/commands/` with an `Args` struct (clap `Parser`, with doc comments; they are
    the help text) and `pub async fn run(args) -> Result<()>`.
-2. The subcommand in `src/parser.rs` and its arm in `src/main.rs`.
+2. The subcommand in `src/parser.rs` and its arm in `src/lib.rs`.
 3. Any new Convex query in `queries` (`src/utils/backend.rs`), with the answer type beside the
    command or in `src/types/`.
 4. Output through `output::emit(Report::…)`, never `println!`, so `--format` works.
-5. Tests: argument parsing in `tests/<command>.rs`, and the command's pure logic (stats,
-   filtering) in the module's unit tests.
+5. Tests: the command's pure logic (stats, filtering) in the module's unit tests, and a row in
+   `tests/arguments.rs` for each argument the command refuses on purpose. Accepted arguments need
+   no test: `tests/help_options.rs` parses every example in every command's help.
 6. The command's section in `README.md`, and a `CHANGELOG.md` entry.

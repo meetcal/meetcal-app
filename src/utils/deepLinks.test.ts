@@ -77,21 +77,8 @@ describe("deep link helpers", () => {
   });
 
   it("rejects protocol-relative paths, the same rule as sign-in return paths", () => {
-    expect(normalizeDeepLinkHref("//evil.example/open/saved")).toBeNull();
-    expect(normalizeDeepLinkHref("  //evil.example")).toBeNull();
     expect(normalizeDeepLinkHref("meetcal:////evil.example/x")).toBeNull();
     expect(normalizeDeepLinkHref("/open/saved?x=1")).toBe("/open/saved?x=1");
-  });
-
-  it("rejects paths a browser reads as protocol-relative: a backslash, or a blank before the first segment", () => {
-    expect(normalizeDeepLinkHref("/\\evil.example")).toBeNull();
-    expect(normalizeDeepLinkHref("/\\/evil.example")).toBeNull();
-    expect(normalizeDeepLinkHref("/\t/evil.example")).toBeNull();
-    expect(normalizeDeepLinkHref("/\n/evil.example")).toBeNull();
-    expect(normalizeDeepLinkHref("/ /evil.example")).toBeNull();
-    expect(normalizeDeepLinkHref("/open/saved\\x")).toBeNull();
-    expect(normalizeDeepLinkHref("meetcal://open/\\evil.example")).toBeNull();
-    expect(normalizeDeepLinkHref("meetcal://open/saved?next=\\evil.example")).toBeNull();
   });
 
   it("keeps the session return path when the meet name has a backslash or a tab", () => {

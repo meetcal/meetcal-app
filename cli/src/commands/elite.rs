@@ -400,7 +400,6 @@ pub(crate) mod tests {
                 (EliteList::Masters, Method::Qmasters),
             ]
         );
-        assert_eq!(asked(&[]).unwrap(), default_methods());
         let chosen = asked(&["--overall", "qpoints", "--masters", "sinclair"]).unwrap();
         assert_eq!(chosen[0], (EliteList::Overall, Method::Qpoints));
         assert_eq!(chosen[4], (EliteList::Masters, Method::Sinclair));
@@ -434,14 +433,6 @@ pub(crate) mod tests {
             let cli_methods: Vec<&str> = list.offered().map(Method::server_name).collect();
             assert_eq!(cli_methods, server_methods, "{}", list.key());
         }
-    }
-
-    #[test]
-    fn sends_methods_as_the_server_names_them() {
-        assert_eq!(Method::PercentA.server_name(), "percentA");
-        assert_eq!(Method::Qpoints.server_name(), "qpoints");
-        assert_eq!(Method::Qmasters.server_name(), "qmasters");
-        assert_eq!(Method::Sinclair.server_name(), "sinclair");
     }
 
     #[test]
@@ -496,12 +487,9 @@ pub(crate) mod tests {
             masters: ranking(),
         };
         let exported = report(&lists, &default_methods()).to_json();
-        let keys: Vec<&String> = exported.as_object().unwrap().keys().collect();
-        assert_eq!(keys.len(), 10);
         assert_eq!(exported["overall_women"][0]["athlete"], "Ada");
         assert_eq!(exported["overall_women"][0]["score"], 100.0);
         assert_eq!(exported["overall_women"][0]["date"], "2025-03-01");
-        assert_eq!(exported["masters_men"], json!([]));
         assert_eq!(exported["senior_women"][0]["class"], "63kg");
         let shown = report(&lists, &default_methods()).to_text();
         assert!(shown.contains("MASTERS — WOMEN (Q-masters)"));

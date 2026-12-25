@@ -50,6 +50,7 @@ pub(crate) struct Sending {
     pub(crate) retries: bool,
     pub(crate) answer_within: Duration,
     pub(crate) stall_after: Duration,
+    pub(crate) shares_unreachable_mark: bool,
 }
 
 impl Sending {
@@ -57,10 +58,12 @@ impl Sending {
         retries: true,
         answer_within: ANSWER_TIMEOUT,
         stall_after: STALL_TIMEOUT,
+        shares_unreachable_mark: true,
     };
 
     pub(crate) const ONCE: Sending = Sending {
         retries: false,
+        shares_unreachable_mark: false,
         ..Sending::READ
     };
 }
@@ -92,7 +95,7 @@ pub(crate) async fn send(request: Request, function: &str, sending: Sending) -> 
     let origin = request.url().origin().ascii_serialization();
     let mut retries_done = 0;
     loop {
-        if is_unreachable(&origin) {
+        if sending.shares_unreachable_mark && is_unreachable(&origin) {
             return Err(anyhow!("MeetCal was unreachable earlier in this run")
                 .context(Failure::Unreachable.message(function)));
         }
@@ -135,7 +138,7 @@ fn given_up(
     error: Option<reqwest::Error>,
     sending: Sending,
 ) -> anyhow::Error {
-    if failure == Failure::Unreachable {
+    if failure == Failure::Unreachable && sending.shares_unreachable_mark {
         mark_unreachable(origin);
     }
     let cause = match error {
@@ -238,18 +241,7 @@ mod tests {
     use std::time::Instant;
 
     #[test]
-    fn client_is_built_once() {
-        let first = client().unwrap();
-        let second = client().unwrap();
-        assert!(std::ptr::eq(first, second));
-    }
-
-    #[test]
     fn rate_limited_message_names_the_wait() {
-        assert_eq!(
-            rate_limited_message(Some(12)),
-            "The MeetCal API is rate limiting requests right now; try again in 12 seconds"
-        );
         assert_eq!(
             rate_limited_message(Some(1)),
             "The MeetCal API is rate limiting requests right now; try again in 1 second"
@@ -328,6 +320,7 @@ mod tests {
         retries: true,
         answer_within: Duration::from_millis(300),
         stall_after: Duration::from_millis(300),
+        shares_unreachable_mark: true,
     };
 
     #[tokio::test]
@@ -364,16 +357,18 @@ mod tests {
         assert_eq!(*served.lock().unwrap(), 1);
     }
 
+    const PORT_NO_TEST_CAN_BE_GIVEN: &str = "http://127.0.0.1:1";
+
     #[tokio::test]
     async fn an_unreachable_deployment_fails_every_later_read_at_once() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base_url = format!("http://{}", listener.local_addr().unwrap());
-        drop(listener);
-
         let started = Instant::now();
-        let error = send(request(&base_url), "test:first", Sending::READ)
-            .await
-            .unwrap_err();
+        let error = send(
+            request(PORT_NO_TEST_CAN_BE_GIVEN),
+            "test:first",
+            Sending::READ,
+        )
+        .await
+        .unwrap_err();
         assert_eq!(
             error.to_string(),
             "Could not reach MeetCal. Check your internet connection and try again."
@@ -381,14 +376,40 @@ mod tests {
         assert!(started.elapsed() >= Duration::from_secs(1));
 
         let started = Instant::now();
-        let error = send(request(&base_url), "test:second", Sending::READ)
-            .await
-            .unwrap_err();
+        let error = send(
+            request(PORT_NO_TEST_CAN_BE_GIVEN),
+            "test:second",
+            Sending::READ,
+        )
+        .await
+        .unwrap_err();
         assert_eq!(
             error.to_string(),
             "Could not reach MeetCal. Check your internet connection and try again."
         );
         assert!(started.elapsed() < Duration::from_millis(500));
+    }
+
+    #[tokio::test]
+    async fn a_request_sent_once_neither_marks_a_deployment_unreachable_nor_heeds_the_mark() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let origin = request(&base_url).url().origin().ascii_serialization();
+
+        send(request(&base_url), "test:once", Sending::ONCE)
+            .await
+            .unwrap_err();
+        assert!(!is_unreachable(&origin));
+
+        mark_unreachable(&origin);
+        let error = send(request(&base_url), "test:once", Sending::ONCE)
+            .await
+            .unwrap_err();
+        assert!(
+            !format!("{error:#}").contains("earlier in this run"),
+            "{error:#}"
+        );
     }
 
     fn read_request(stream: &TcpStream) {

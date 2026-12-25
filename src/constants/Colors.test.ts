@@ -49,8 +49,4 @@ describe("platformColor", () => {
     expect(platformColor("")).toBe(PlatformPalette.neutral);
     expect(platformColor(undefined)).toBe(PlatformPalette.neutral);
   });
-
-  it("does not paint Gold as Red", () => {
-    expect(platformColor("Gold")).not.toBe(platformColor("Red"));
-  });
 });

@@ -5,6 +5,7 @@ import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 import { athletesWithSessions, clubAthleteCounts, computeMeetResults, computeRoster, computeScheduleRows, computeStats, computeTimelines, meetByName, packageAthlete, packageStaticText, plainRoster, previousBests, statsPreviousBestKeys, statsViewItems, toApiMeet, type PreviousBest, type TimelinesView } from '../lib/meetData';
+import { storedTimelinesWithChanges } from '../lib/changedTimelines';
 import { normalizeName } from '../lib/names';
 import { countedRowKey } from '../lib/lifterKeys';
 import { ADAPTIVE_RECORDS_SEASON_START, computeAdaptiveRecords, clubNamesPage, computeIntlRankings, bestTotalPerAthlete, type LinkedTotal, nationalRankingPage, rankedTotalOf, type RankedTotal, computeStandards, computeWsoList, computeWsoRows } from '../lib/referenceData';
@@ -12,7 +13,7 @@ import { writeQualifyingTotalsViews, writeRecordsViews } from '../lib/referenceV
 import { compareBytes } from '../lib/sort';
 import { everyFederation } from '../lib/federations';
 import { adaptiveKey, ADAPTIVE_VIEW_ARGS, MEET_PART_SOURCES, meetKey, meetSessionKey, meetSessionPrefix, natKey, REF_VIEWS, VIEW_SOURCES, wsoKey } from '../lib/viewKeys';
-import { deleteView, deleteViewsWithPrefix, jsonChunks, snapshotVersions, textChunks, writeView, type SourceTable, type SourceVersion, viewKeysWithPrefix as keysWithPrefix } from '../lib/views';
+import { deleteViewsWithPrefix, jsonChunks, snapshotVersions, textChunks, writeView, type SourceTable, type SourceVersion } from '../lib/views';
 import { clubLabels, clubSpellingGroups } from '../lib/clubs';
 
 const TIMELINE_YEARS = 3;
@@ -98,7 +99,6 @@ export const buildMeet = internalMutation({
     } else {
       await deleteViewsWithPrefix(ctx, meetKey(meet, 'package_static'));
     }
-    await deleteViewsWithPrefix(ctx, meetSessionPrefix(meet));
     const bySession = new Map<number, ReturnType<typeof athletesWithSessions>>();
     for (const row of athletesWithSessions(roster)) {
       if (row.session_number === null || row.date === null) continue;
@@ -106,9 +106,13 @@ export const buildMeet = internalMutation({
       list.push(row);
       bySession.set(row.session_number, list);
     }
+    const written = new Set<string>();
     for (const [sessionNumber, rows] of bySession) {
-      await writeView(ctx, meetSessionKey(meet, sessionNumber), jsonChunks(rows), pick('sessions'));
+      const key = meetSessionKey(meet, sessionNumber);
+      await writeView(ctx, key, jsonChunks(rows), pick('sessions'));
+      written.add(key);
     }
+    await deleteViewsWithPrefix(ctx, meetSessionPrefix(meet), written);
     return { athletes: roster.length, results: results.length, sessions: bySession.size };
   },
 });
@@ -119,23 +123,27 @@ function yearsAgo(years: number): string {
   return isoDateOf(now.getTime());
 }
 
+async function timelinesOfRoster(ctx: MutationCtx, meet: string, horizon: string): Promise<TimelinesView> {
+  const roster = await readAll(
+    ctx.db
+      .query('athletes')
+      .withIndex('by_meet', (q) => q.eq('meet', meet)),
+    MEET_ROSTER_MAX,
+    'athletes of one meet',
+  );
+  const names = [...new Set(roster.map((a) => a.name))].sort(compareBytes);
+  return [['names', names], ...(await computeTimelines(ctx, names, horizon))];
+}
+
 export const buildMeetTimelines = internalMutation({
-  args: { meet: v.string() },
-  handler: async (ctx, { meet }) => {
+  args: { meet: v.string(), changed: v.optional(v.array(v.string())) },
+  handler: async (ctx, { meet, changed }) => {
     const sources = await snapshotVersions(ctx, VIEW_SOURCES.meetTimelines);
-    const roster = await readAll(
-      ctx.db
-        .query('athletes')
-        .withIndex('by_meet', (q) => q.eq('meet', meet)),
-      MEET_ROSTER_MAX,
-      'athletes of one meet',
-    );
     const horizon = yearsAgo(TIMELINE_YEARS);
-    const names = [...new Set(roster.map((a) => a.name))].sort(compareBytes);
-    const timelines = await computeTimelines(ctx, names, horizon);
-    const view: TimelinesView = [['names', names], ...timelines];
+    const updated = changed === undefined ? null : await storedTimelinesWithChanges(ctx, meet, changed, horizon);
+    const view = updated ?? (await timelinesOfRoster(ctx, meet, horizon));
     await writeView(ctx, meetKey(meet, 'timelines'), jsonChunks(view), sources, { meta: horizon });
-    return timelines.length;
+    return view.length - 1;
   },
 });
 
@@ -271,10 +279,7 @@ export const buildWso = internalMutation({
     for (const wso of wsos) {
       await writeView(ctx, wsoKey(wso), jsonChunks(await computeWsoRows(ctx, wso, everyFederation)), sources);
     }
-    const current = new Set(wsos.map(wsoKey));
-    for (const key of await keysWithPrefix(ctx, 'wso|')) {
-      if (!current.has(key)) await deleteView(ctx, key);
-    }
+    await deleteViewsWithPrefix(ctx, 'wso|', new Set(wsos.map(wsoKey)));
     return wsos.length;
   },
 });

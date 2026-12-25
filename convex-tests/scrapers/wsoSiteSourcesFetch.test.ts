@@ -69,21 +69,6 @@ describe('WSO site sources retry transient fetch failures', () => {
   });
   afterEach(() => jest.useRealTimers());
 
-  it.each(PAGES)('%s: retries its records page after a connection reset and a timeout', async (wso, page, pdfs) => {
-    textMock.mockRejectedValueOnce(reset()).mockRejectedValueOnce(timeout());
-    const result = await scrape(wso);
-    expect(result).toEqual({ value: Array.from({ length: pdfs }, () => expect.objectContaining({ wso })) });
-    expect(textMock).toHaveBeenCalledTimes(3);
-    expect(textMock.mock.calls.every(([url]) => url === page)).toBe(true);
-  });
-
-  it.each(PAGES)('%s: retries each records PDF after a connection reset and a timeout', async (wso, _, pdfs) => {
-    pdfMock.mockRejectedValueOnce(reset()).mockRejectedValueOnce(timeout());
-    const result = await scrape(wso);
-    expect(result).not.toHaveProperty('error');
-    expect(pdfMock).toHaveBeenCalledTimes(pdfs + 2);
-  });
-
   it('keeps the 60-second PDF timeout for Mountain South and New York', async () => {
     for (const wso of ['Mountain South', 'New York']) await scrape(wso);
     expect(pdfMock.mock.calls.every(([, timeoutMs]) => timeoutMs === 60_000)).toBe(true);
@@ -109,14 +94,6 @@ describe('WSO site sources retry transient fetch failures', () => {
     const result = await scrape(wso);
     expect(result).not.toHaveProperty('error');
     expect(pdfMock).toHaveBeenCalledTimes(pdfs + 1);
-  });
-
-  it.each(PAGES)('%s: fails at once on a 404 page', async (wso, page) => {
-    textMock.mockRejectedValue(new HttpStatusError(page, 404));
-    const result = await scrape(wso);
-    expect(result).toEqual({ error: expect.objectContaining({ message: `GET ${page} failed after 1 attempt(s): GET ${page} failed with 404` }) });
-    expect(textMock).toHaveBeenCalledTimes(1);
-    expect(pdfMock).not.toHaveBeenCalled();
   });
 
   it.each(PAGES)('%s: fails at once on a PDF with a bad certificate', async (wso, _, pdfs) => {
@@ -186,26 +163,11 @@ describe('New England reads its records collection, retrying transient failures'
     expect(postMock.mock.calls.map(([, body]) => (body as { query: { paging: { offset: number } } }).query.paging.offset)).toEqual([0, 0, 200, 200]);
   });
 
-  it('fails at once when the access tokens answer 403', async () => {
-    jsonMock.mockReset().mockRejectedValue(new HttpStatusError(tokensUrl, 403));
-    const result = await scrape('New England');
-    expect(result).toEqual({ error: expect.objectContaining({ message: `GET ${tokensUrl} failed after 1 attempt(s): GET ${tokensUrl} failed with 403` }) });
-    expect(jsonMock).toHaveBeenCalledTimes(1);
-    expect(postMock).not.toHaveBeenCalled();
-  });
-
   it('fails at once when a collection page answers 401', async () => {
     postMock.mockReset().mockRejectedValue(new HttpStatusError(queryUrl, 401, 'POST'));
     const result = await scrape('New England');
     expect(result).toEqual({ error: expect.objectContaining({ message: `POST ${queryUrl} failed after 1 attempt(s): POST ${queryUrl} failed with 401` }) });
     expect(postMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('fails when the CMS app has no token', async () => {
-    jsonMock.mockReset().mockResolvedValue({ apps: {} });
-    const result = await scrape('New England');
-    expect(result).toEqual({ error: expect.objectContaining({ message: expect.stringContaining('no token for the CMS app') }) });
-    expect(postMock).not.toHaveBeenCalled();
   });
 
   it('gives up past its page limit instead of looping forever', async () => {

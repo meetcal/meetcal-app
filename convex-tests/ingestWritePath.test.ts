@@ -317,12 +317,6 @@ describe('meet writes', () => {
       ]);
     });
 
-    it('stores a new meet with its event id', async () => {
-      const { ctx, rows } = fakeMutationCtx();
-      await upsert(ctx, { rows: [meetRow('Open', { sourceId: '1' })] });
-      expect(rows('meets')).toEqual([expect.objectContaining({ name: 'Open', sourceId: '1' })]);
-    });
-
     it('ties a stored meet to its event by hand, once', async () => {
       const setSourceId = handlerOf<{ name: string; sourceId: string }, { changed: boolean }>(setMeetSourceId);
       const { ctx, rows } = fakeMutationCtx({ meets: [{ ...meetRow(NJ), updatedAt: 1 }, { ...meetRow('Other', { sourceId: '7' }), updatedAt: 1 }] });

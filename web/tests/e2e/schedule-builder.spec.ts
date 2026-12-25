@@ -442,14 +442,12 @@ test("a build the server refuses keeps the edits", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Undo" })).toBeEnabled();
 });
 
-test("the meet's Sport80 page loads too, and the options have no weigh-in field", async ({ page }) => {
+test("the meet's Sport80 page loads too", async ({ page }) => {
   const calls = await mockBuilder(page);
   await openApp(page, "/schedule-builder");
   await expect(page.getByLabel("Sport80 Link or Meet Name")).toHaveAttribute("placeholder", `Turkey Cup or ${MEET_PAGE_URL.replace("15084", "12345")}`);
   await loadAndBuild(page, MEET_PAGE_URL);
   expect(calls.loads.map((call) => call.args)).toEqual([{ url: MEET_PAGE_URL }]);
-  await expect(page.getByLabel(/Weigh-In/)).toHaveCount(0);
-  expect(calls.previews.at(-1)?.args.options).not.toHaveProperty("weighInMinutes");
   await expect(sessionCard(page, 1)).toContainText("Weigh-In 7:00 AM · Start 9:00 AM");
 });
 

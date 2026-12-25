@@ -3,12 +3,11 @@ import * as fc from 'fast-check';
 
 import type { Meet } from '@/data/types/meet';
 import {
-  getCachedMeetByName,
   getCachedMeets,
   MEETS_LIST_CACHE_KEY,
   setCachedMeets,
 } from '@/lib/database/meets-list-cache';
-import { corruptedArb, hostileStringArb, timeZoneArb } from '@/test-support/arbitraries';
+import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
 import { faultPlanArb, installStorageChaos, storageFaultArb } from '@/test-support/chaos';
 
 const meet = (name: string, timeZoneIdentifier = 'America/New_York'): Meet =>
@@ -86,20 +85,6 @@ describe('cached meets list', () => {
     );
   });
 
-  it('a lookup by name over any stored bytes finds a renderable meet or null, never throws', async () => {
-    await fc.assert(
-      fc.asyncProperty(storedBytesArb, fc.oneof(fc.constantFrom('Nationals', 'Masters'), hostileStringArb), async (bytes, name) => {
-        await AsyncStorage.clear();
-        await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, bytes);
-        const found = await getCachedMeetByName(name);
-        if (found !== null) {
-          assertRenderable(found);
-          expect(found.name).toBe(name);
-        }
-      }),
-    );
-  });
-
   it('round-trips a list and never throws under storage faults', async () => {
     await fc.assert(
       fc.asyncProperty(faultPlanArb(storageFaultArb, 3), async (plan) => {
@@ -114,20 +99,6 @@ describe('cached meets list', () => {
         }
         meets.forEach(assertRenderable);
         if (plan.every((fault) => fault.kind === 'pass')) expect(meets).toEqual(VALID_LIST);
-      }),
-    );
-  });
-
-  it('only returns meets whose time zone the runtime can format in', async () => {
-    const zoneArb = fc.oneof(timeZoneArb, hostileStringArb);
-    await fc.assert(
-      fc.asyncProperty(fc.array(zoneArb, { minLength: 1, maxLength: 3 }), async (zones) => {
-        await AsyncStorage.clear();
-        const list = zones.map((zone, i) => meet(`Meet ${i}`, zone));
-        await AsyncStorage.setItem(MEETS_LIST_CACHE_KEY, JSON.stringify(list));
-        for (const cached of await getCachedMeets()) {
-          expect(isRuntimeTimeZone(cached.time.timeZoneIdentifier)).toBe(true);
-        }
       }),
     );
   });

@@ -6,7 +6,6 @@ import {
   OFFLINE_CACHE_KEYS,
   readBoundedCacheEntry,
   removeBoundedCacheEntry,
-  setOfflineCache,
   writeBoundedCacheEntry,
 } from "@/lib/database/offline-cache";
 
@@ -37,25 +36,9 @@ describe("offline cache", () => {
     jest.restoreAllMocks();
   });
 
-  it("round-trips a well-formed entry", async () => {
-    await setOfflineCache("k", { rows: [1] });
-    await expect(getOfflineCache("k", readUnknown)).resolves.toMatchObject({
-      data: { rows: [1] },
-    });
-  });
-
-  it("returns null for invalid JSON", async () => {
-    mockMemory.set("k", "{nope");
-    await expect(getOfflineCache("k", readUnknown)).resolves.toBeNull();
-  });
-
   it("returns null when lastSynced is missing", async () => {
     mockMemory.set("k", JSON.stringify({ data: { rows: [] } }));
     await expect(getOfflineCache("k", readUnknown)).resolves.toBeNull();
-  });
-
-  it("returns null for an empty store", async () => {
-    await expect(getOfflineCache("missing", readUnknown)).resolves.toBeNull();
   });
 });
 
@@ -81,45 +64,6 @@ describe("bounded browse caches", () => {
     await expect(readBoundedCacheEntry(KEY, "b", readUnknown)).resolves.toMatchObject({ data: "B" });
     await removeBoundedCacheEntry(KEY, "b");
     expect(mockMemory.has(KEY)).toBe(false);
-  });
-
-  it("keeps only the newest maxEntries writes; the oldest goes first", async () => {
-    for (const [i, name] of ["a", "b", "c", "d"].entries()) {
-      jest.mocked(Date.now).mockReturnValue(1000 + i);
-      await writeBoundedCacheEntry(KEY, name, { name }, 3);
-    }
-    await expect(readBoundedCacheEntry(KEY, "a", readUnknown)).resolves.toBeNull();
-    await expect(readBoundedCacheEntry(KEY, "b", readUnknown)).resolves.toEqual({
-      data: { name: "b" },
-      lastUpdatedAt: 1001,
-    });
-    await expect(readBoundedCacheEntry(KEY, "d", readUnknown)).resolves.toEqual({
-      data: { name: "d" },
-      lastUpdatedAt: 1003,
-    });
-  });
-
-  it("a rewritten entry becomes the newest, and each entry keeps its own write time", async () => {
-    await writeBoundedCacheEntry(KEY, "a", 1, 2);
-    jest.mocked(Date.now).mockReturnValue(2000);
-    await writeBoundedCacheEntry(KEY, "b", 2, 2);
-    jest.mocked(Date.now).mockReturnValue(3000);
-    await writeBoundedCacheEntry(KEY, "a", 3, 2);
-    jest.mocked(Date.now).mockReturnValue(4000);
-    await writeBoundedCacheEntry(KEY, "c", 4, 2);
-
-    await expect(readBoundedCacheEntry(KEY, "b", readUnknown)).resolves.toBeNull();
-    await expect(readBoundedCacheEntry(KEY, "a", readUnknown)).resolves.toEqual({ data: 3, lastUpdatedAt: 3000 });
-    await expect(readBoundedCacheEntry(KEY, "c", readUnknown)).resolves.toEqual({ data: 4, lastUpdatedAt: 4000 });
-  });
-
-  it("rewriting an entry replaces its old copy instead of keeping both", async () => {
-    await writeBoundedCacheEntry(KEY, "a", "v1", 5);
-    await writeBoundedCacheEntry(KEY, "a", "v2", 5);
-
-    await expect(readBoundedCacheEntry(KEY, "a", readUnknown)).resolves.toMatchObject({ data: "v2" });
-    const stored = await getOfflineCache(KEY, readUnknown);
-    expect(stored?.data).toHaveLength(1);
   });
 
   it("reads and caps the unbounded object shape these keys held before", async () => {

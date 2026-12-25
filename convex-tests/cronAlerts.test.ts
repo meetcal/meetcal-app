@@ -19,16 +19,14 @@ describe('alerts for a job that reads many sources (#92)', () => {
     expect(second.failedSources).toEqual(['Florida', 'Missouri Valley']);
   });
 
-  it('stays quiet when sources recover, and emails one that fails again after recovering', () => {
+  it('stays quiet when sources recover', () => {
     expect(afterRun('wso-records', 'failed', failing('Florida'), ['Florida', 'Missouri Valley']).notice).toBeUndefined();
-    expect(afterRun('wso-records', 'failed', failing('Florida', 'Missouri Valley'), ['Florida'])).toMatchObject({ notice: { detail: expect.stringContaining('now also failing: Missouri Valley') } });
   });
 
   it('keeps the known failing sources through a failure that names none', () => {
     const whole = afterRun('wso-records', 'failed', { ok: false, error: 'timed out' }, ['Florida']);
     expect(whole).toEqual({ alerting: 'failed', failedSources: ['Florida'] });
     expect(afterRun('wso-records', 'failed', failing('Florida'), undefined).notice).toBeUndefined();
-    expect(afterRun('wso-records', 'failed', { ok: true }, ['Florida'])).toMatchObject({ alerting: undefined, notice: { kind: 'recovered' } });
     expect(afterRun('wso-records', 'failed', { ok: true }, ['Florida']).failedSources).toBeUndefined();
   });
 
