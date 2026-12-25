@@ -367,20 +367,25 @@ struct ScheduleAnswer {
     let sessions: [SessionEntity]
     let shown: [SessionEntity]
     private let hasUpcoming: Bool
-    private let knowsStarts: Bool
+    private let knowsToday: Bool
 
     init(meet: String, sessions: [SessionEntity], now: Date) {
-        let upcoming = sessions.filter { session in session.startsAt.map { $0 > now } ?? true }
+        let today = MeetLocalTime.day(of: now, timeZone: sessions.first?.timeZone)
+        let upcoming = sessions.filter { session in
+            if let startsAt = session.startsAt { return startsAt > now }
+            guard let today, let date = session.date else { return true }
+            return date >= today
+        }
         self.meet = meet
         self.sessions = sessions
         self.shown = Array((upcoming.isEmpty ? sessions : upcoming).prefix(SnippetListView.defaultRowLimit))
         self.hasUpcoming = !upcoming.isEmpty
-        self.knowsStarts = sessions.contains { $0.startsAt != nil }
+        self.knowsToday = today != nil
     }
 
     private var isPartial: Bool { shown.count < sessions.count }
 
-    private var showsNext: Bool { hasUpcoming && knowsStarts }
+    private var showsNext: Bool { hasUpcoming && knowsToday }
 
     var subtitle: String {
         isPartial ? "Schedule • \(showsNext ? "Next" : "First") \(shown.count) of \(sessions.count)" : "Schedule"

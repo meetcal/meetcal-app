@@ -242,6 +242,15 @@ enum MeetLocalTime {
         return instant
     }
 
+    static func day(of instant: Date, timeZone: String?) -> String? {
+        guard let timeZone, let zone = TimeZone(identifier: timeZone) else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: instant)
+    }
+
     static func spoken(_ instant: Date, timeZone: String) -> String {
         let zone = TimeZone(identifier: timeZone) ?? .current
         let formatter = DateFormatter()

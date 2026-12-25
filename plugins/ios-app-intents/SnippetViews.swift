@@ -42,7 +42,7 @@ struct SnippetRow: Identifiable {
 }
 
 struct SnippetListView: View {
-    static let defaultRowLimit = 8
+    nonisolated static let defaultRowLimit = 8
 
     let title: String
     let subtitle: String?
