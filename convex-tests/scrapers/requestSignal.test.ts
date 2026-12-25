@@ -2,7 +2,8 @@ import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 
 import { unblockedHtml } from '../../convex/scrapers/lib/browserless';
-import { requested, requestSignal, retryable } from '../../convex/scrapers/lib/http';
+import { requestSignal } from '../../convex/lib/effects';
+import { requested, retryable } from '../../convex/scrapers/lib/http';
 
 const neverAnswers = (signal: AbortSignal) =>
   new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason instanceof Error ? signal.reason : new Error('cancelled'))));
@@ -32,6 +33,14 @@ it('fails a read whose body stalls with a timeout that is tried again', async ()
   await jest.advanceTimersByTimeAsync(1_000);
   expect(await failure).toMatchObject({ _tag: 'RequestFailed', message: 'The operation was aborted due to timeout' });
   expect(retryable(await failure)).toBe(true);
+});
+
+it('aborts a timed-out request once, because a second abort ends a function in the Convex runtime', async () => {
+  const abort = jest.spyOn(AbortController.prototype, 'abort');
+  const failure = Effect.runPromise(Effect.flip(pageWhoseBodyStalls(1_000).read));
+  await jest.advanceTimersByTimeAsync(1_000);
+  await failure;
+  expect(abort).toHaveBeenCalledTimes(1);
 });
 
 it('cancels the request when the job stops while the body is arriving', async () => {
