@@ -148,15 +148,15 @@ const newEnglandRows = Effect.fnUntraced(function* (token: string) {
   return yield* new SourceUnreadable({ message: `New England records run past ${NEW_ENGLAND_MAX_PAGES} pages of ${NEW_ENGLAND_PAGE_SIZE}` });
 });
 
-type LinkedPdfs = { page: string; site: string; links: (html: string) => string[]; read: (bytes: Uint8Array) => Promise<WsoRecord[]> };
+type LinkedPdfs<Lines> = { page: string; links: (html: string) => string[]; read: (bytes: Uint8Array) => Promise<Lines>; parse: (lines: Lines, wso: string) => WsoRecord[] };
 
-const everyLinkedPdf = (wso: string, { page, site, links, read }: LinkedPdfs): RegionScrape =>
+const everyLinkedPdf = <Lines>(wso: string, { page, links, read, parse }: LinkedPdfs<Lines>): RegionScrape =>
   Effect.gen(function* () {
     const html = yield* pageText(page);
     const urls = yield* parsing(() => links(html));
-    if (!urls.length) return yield* new SourceUnreadable({ message: `No records PDFs found on the ${site} records page` });
+    if (!urls.length) return yield* new SourceUnreadable({ message: `No records PDFs found on the ${wso} records page` });
     const pdfs = yield* Effect.forEach(urls, (url) => pdfBytes(url, { timeoutMs: SLOW_SITE_TIMEOUT_MS }).pipe(Effect.flatMap((bytes) => decoding(() => read(bytes)))), { concurrency: 'unbounded' });
-    return yield* parsing(() => everyPart(wso, pdfs, (i) => urls[i] ?? ''));
+    return yield* parsing(() => everyPart(wso, pdfs.map((lines) => parse(lines, wso)), (i) => urls[i] ?? ''));
   });
 
 const DMV_COLUMNS: FlatColumns = { age: 'Age Group', gender: 'Gender', min: 'bodyWeightMin', max: 'Weight Class', lift: 'Lift', record: 'Record', name: 'Name', date: 'Date', location: 'Event' };
@@ -241,18 +241,18 @@ export const WSO_SOURCES: WsoSource[] = [
     wso: 'Mountain South',
     scrape: everyLinkedPdf('Mountain South', {
       page: 'https://mountainsouth.org/records/',
-      site: 'Mountain South',
       links: mountainSouthPdfUrls,
-      read: async (bytes) => parseMountainSouth(await pdfRunLines(bytes), 'Mountain South'),
+      read: (bytes) => pdfRunLines(bytes),
+      parse: parseMountainSouth,
     }),
   },
   {
     wso: 'New York',
     scrape: everyLinkedPdf('New York', {
       page: 'https://www.nywso.com/state-records',
-      site: 'New York',
       links: newYorkPdfUrls,
-      read: async (bytes) => parseNewYork(await pdfLines(bytes), 'New York'),
+      read: (bytes) => pdfLines(bytes),
+      parse: parseNewYork,
     }),
   },
   {
