@@ -12,6 +12,7 @@
     "scripts/hooks/run-git-hook.ts",
     "scripts/maestro-session.ts",
     "scripts/usamw-results.ts",
+    "scripts/verify.ts",
     "scripts/write-ranking-divisions.ts",
     "plugins/**/*.{js,ts}",
     "targets/**/*.{js,ts}",
