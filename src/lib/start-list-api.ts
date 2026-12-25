@@ -145,31 +145,33 @@ export async function getLastYearBestsBatch(names: string[]): Promise<Record<str
     if (stale) staleByName[name] = stale;
   });
 
-  const joined = new Map<string, Promise<YearBests>>();
+  const joined: Promise<void>[] = [];
+  const join = (name: string, pending: Promise<YearBests>) => {
+    joined.push(
+      pending.then(
+        (bests) => {
+          byName[name] = bests;
+        },
+        () => undefined,
+      ),
+    );
+  };
   const missing = uniqueNames.filter((name) => {
     if (byName[name] != null) return false;
     const single = inFlight.get(name);
     if (single) {
-      joined.set(name, single);
+      join(name, single);
       return false;
     }
     const batch = lookupsInFlight.get(name);
     if (batch) {
-      joined.set(name, settleFromLookup(name, batch.stored, batch.lookup));
+      join(name, settleFromLookup(name, batch.stored, batch.lookup));
       return false;
     }
     return true;
   });
-  const settleJoined = async () => {
-    for (const [name, pending] of joined) {
-      try {
-        byName[name] = await pending;
-      } catch {
-      }
-    }
-  };
   if (missing.length === 0) {
-    await settleJoined();
+    await Promise.all(joined);
     return byName;
   }
 
@@ -188,7 +190,7 @@ export async function getLastYearBestsBatch(names: string[]): Promise<Record<str
   try {
     result = await lookup;
   } catch (error) {
-    await settleJoined();
+    await Promise.all(joined);
     missing.forEach((name) => {
       const stale = staleByName[name];
       if (stale) byName[name] = stale;
@@ -196,7 +198,7 @@ export async function getLastYearBestsBatch(names: string[]): Promise<Record<str
     if (Object.keys(byName).length === 0) throw error;
     return byName;
   }
-  await settleJoined();
+  await Promise.all(joined);
 
   missing.forEach((name) => {
     const answer = result.answered[name];

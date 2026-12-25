@@ -455,6 +455,31 @@ describe("preloadYearBests", () => {
     await expect(batch).resolves.toEqual({ Jane: jane });
   });
 
+  it("leaves no rejection unhandled when a joined warm-up fails before the batch's own lookup answers", async () => {
+    const warmUp = Promise.withResolvers<Record<string, YearBests>>();
+    const own = Promise.withResolvers<Record<string, YearBests>>();
+    mockFetchApiYearBestsByNames.mockReturnValueOnce(warmUp.promise).mockReturnValueOnce(own.promise);
+    const unhandled = jest.fn();
+    process.on("unhandledRejection", unhandled);
+
+    try {
+      startListApi.preloadYearBests(["Jane"]);
+      await flush();
+      const batch = startListApi.getLastYearBestsBatch(["Jane", "Amy"]);
+      await flush();
+      warmUp.reject(new Error("offline"));
+      await flush();
+      await flush();
+      const amy = { bestSnatch: 90, bestCJ: 110, bestTotal: 200 };
+      own.resolve({ Amy: amy });
+
+      await expect(batch).resolves.toEqual({ Amy: amy });
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+
   it("lets a row look itself up rather than wait for a roster-sized batch", async () => {
     const names = Array.from({ length: 101 }, (_, i) => `Athlete ${i}`);
     let answerBatch!: (value: unknown) => void;
