@@ -113,6 +113,15 @@ describe("calculateEstimates", () => {
   });
 });
 
+describe("best lift", () => {
+  it("is the higher of the stored best and the attempts made, as Convex counts it", () => {
+    const history = [
+      result({ snatch_best: 100, snatch1: 100, snatch2: 105, snatch3: -110, cj_best: 140, cj1: 130 }),
+    ];
+    expect(onlyEstimate([athlete({})], history)).toMatchObject({ bestSnatch: 105, bestCJ: 140 });
+  });
+});
+
 describe("default jumps", () => {
   it("are 3 kg for the snatch and 4 kg for the clean & jerk when a lifter has a best and no measured jump", () => {
     const estimate = onlyEstimate([athlete({})], [result({ snatch_best: 100, cj_best: 100 })]);
