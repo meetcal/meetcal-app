@@ -16,6 +16,10 @@ describe('questionsFor', () => {
     expect(asked(added(line('src/lib/ids.ts', '  } catch {', 7)))).toContain('src/lib/ids.ts:7');
   });
 
+  it('asks who approved an exemption from a check', () => {
+    expect(asked(added(line('scripts/chaos-coverage-exemptions.json', '  "meets:reject": "No chaos suite drives it yet",', 9)))).toContain('scripts/chaos-coverage-exemptions.json:9');
+  });
+
   it('asks nothing about tests or documentation', () => {
     expect(questionsFor(added(line('src/lib/ids.test.ts', '  } catch {'), line('docs/testing.md', 'catch')), nowhere)).toEqual([]);
   });
