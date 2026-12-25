@@ -5,6 +5,7 @@ import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 import { athletesWithSessions, clubAthleteCounts, computeMeetResults, computeRoster, computeScheduleRows, computeStats, computeTimelines, meetByName, packageAthlete, packageStaticText, plainRoster, previousBests, statsPreviousBestKeys, statsViewItems, toApiMeet, type PreviousBest, type TimelinesView } from '../lib/meetData';
+import { storedTimelinesWithChanges } from '../lib/changedTimelines';
 import { normalizeName } from '../lib/names';
 import { countedRowKey } from '../lib/lifterKeys';
 import { ADAPTIVE_RECORDS_SEASON_START, computeAdaptiveRecords, clubNamesPage, computeIntlRankings, bestTotalPerAthlete, type LinkedTotal, nationalRankingPage, rankedTotalOf, type RankedTotal, computeStandards, computeWsoList, computeWsoRows } from '../lib/referenceData';
@@ -122,23 +123,27 @@ function yearsAgo(years: number): string {
   return isoDateOf(now.getTime());
 }
 
+async function timelinesOfRoster(ctx: MutationCtx, meet: string, horizon: string): Promise<TimelinesView> {
+  const roster = await readAll(
+    ctx.db
+      .query('athletes')
+      .withIndex('by_meet', (q) => q.eq('meet', meet)),
+    MEET_ROSTER_MAX,
+    'athletes of one meet',
+  );
+  const names = [...new Set(roster.map((a) => a.name))].sort(compareBytes);
+  return [['names', names], ...(await computeTimelines(ctx, names, horizon))];
+}
+
 export const buildMeetTimelines = internalMutation({
-  args: { meet: v.string() },
-  handler: async (ctx, { meet }) => {
+  args: { meet: v.string(), changed: v.optional(v.array(v.string())) },
+  handler: async (ctx, { meet, changed }) => {
     const sources = await snapshotVersions(ctx, VIEW_SOURCES.meetTimelines);
-    const roster = await readAll(
-      ctx.db
-        .query('athletes')
-        .withIndex('by_meet', (q) => q.eq('meet', meet)),
-      MEET_ROSTER_MAX,
-      'athletes of one meet',
-    );
     const horizon = yearsAgo(TIMELINE_YEARS);
-    const names = [...new Set(roster.map((a) => a.name))].sort(compareBytes);
-    const timelines = await computeTimelines(ctx, names, horizon);
-    const view: TimelinesView = [['names', names], ...timelines];
+    const updated = changed === undefined ? null : await storedTimelinesWithChanges(ctx, meet, changed, horizon);
+    const view = updated ?? (await timelinesOfRoster(ctx, meet, horizon));
     await writeView(ctx, meetKey(meet, 'timelines'), jsonChunks(view), sources, { meta: horizon });
-    return timelines.length;
+    return view.length - 1;
   },
 });
 
