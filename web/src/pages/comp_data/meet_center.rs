@@ -4,18 +4,17 @@ use crate::routes::{lifter_url, member_url, results_url};
 use crate::shared::{
     address::{HistoryEntry, chosen, query_param, use_page_address},
     combobox::{Combobox, SuggestionCopy, Suggestions},
-    format::{
-        NO_VALUE, display_gender, display_weight_class, format_us_date, format_us_time,
-        reference_value, yes_no,
-    },
+    format::{NO_VALUE, display_gender, recorded_or_dash, us_date, us_time, yes_no},
     loading::{Load, LoadState, load_error, load_meet_data, table_response},
     meets::load_meet_catalog,
-    models::{Athlete, LiftingResult, Meet, ScheduleRow, attempt},
+    models::attempt,
     ui::{DataPage, DataStatus, SearchFieldLoading, StaticRowsTable},
 };
 use crate::utils::api::queries;
 use crate::utils::atlas::AtlasSurface;
 use leptos::prelude::*;
+use meetcal_wire::answers::{Athlete, LiftingResult, Meet, ScheduleRow};
+use meetcal_wire::names::fold;
 
 fn session(value: Option<f64>) -> String {
     value
@@ -34,14 +33,7 @@ const APOSTROPHES: [char; 7] = [
 ];
 
 fn fold_meet_search(value: &str) -> String {
-    value
-        .chars()
-        .filter(|ch| !APOSTROPHES.contains(ch))
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
+    fold(&value.replace(APOSTROPHES, ""))
 }
 
 fn folded_names(meets: &[Meet]) -> Vec<String> {
@@ -135,15 +127,15 @@ pub fn MeetCenter() -> impl IntoView {
     let meets = load_meet_catalog();
     let schedule = Load::new(
         move || chosen(meet.get()),
-        |meet| load_meet_data::<ScheduleRow>(meet, queries::MEET_SCHEDULE),
+        |meet| load_meet_data(meet, queries::MEET_SCHEDULE),
     );
     let athletes = Load::new(
         move || chosen(meet.get()),
-        |meet| load_meet_data::<Athlete>(meet, queries::MEET_ATHLETES),
+        |meet| load_meet_data(meet, queries::MEET_ATHLETES),
     );
     let results = Load::new(
         move || chosen(meet.get()),
-        |meet| load_meet_data::<LiftingResult>(meet, queries::MEET_RESULTS),
+        |meet| load_meet_data(meet, queries::MEET_RESULTS),
     );
 
     view! {
@@ -252,11 +244,7 @@ fn meet_venue_line(row: &Meet) -> Option<String> {
 }
 
 fn meet_dates_line(row: &Meet) -> String {
-    let dates = format!(
-        "{} – {}",
-        format_us_date(&row.start_date),
-        format_us_date(&row.end_date)
-    );
+    let dates = format!("{} – {}", us_date(&row.start_date), us_date(&row.end_date));
     let time_zone = row.time_zone.trim();
     if time_zone.is_empty() {
         dates
@@ -304,12 +292,12 @@ const RESULTS_HEADERS: &[&str] = &[
 ];
 
 fn schedule_row(row: &ScheduleRow) -> AnyView {
-    view! { <tr><td>{format_us_date(&row.date)}</td><td>{session(Some(row.session_id))}</td><td>{row.platform.clone()}</td><td>{row.weight_class.clone()}</td><td>{format_us_time(&row.weigh_in_time)}</td><td>{format_us_time(&row.start_time)}</td></tr> }.into_any()
+    view! { <tr><td>{us_date(&row.date)}</td><td>{session(Some(row.session_id))}</td><td>{row.platform.clone()}</td><td>{row.weight_class.clone()}</td><td>{us_time(&row.weigh_in_time)}</td><td>{us_time(&row.start_time)}</td></tr> }.into_any()
 }
 
 fn athlete_row(row: &Athlete) -> AnyView {
     let athlete_url = member_url(&row.name, &row.member_id);
-    view! { <tr><td><a class="data-athlete-link" href=athlete_url>{row.name.clone()}</a></td><td>{display_gender(&row.gender)}</td><td>{row.age}</td><td>{display_weight_class(&row.weight_class)}</td><td>{row.entry_total}</td><td>{row.club.clone()}</td><td>{row.wso.clone().unwrap_or_else(|| NO_VALUE.to_owned())}</td><td>{session(row.session_number)}</td><td>{row.session_platform.clone().unwrap_or_else(|| NO_VALUE.to_owned())}</td><td>{yes_no(row.adaptive)}</td></tr> }.into_any()
+    view! { <tr><td><a class="data-athlete-link" href=athlete_url>{row.name.clone()}</a></td><td>{display_gender(&row.gender)}</td><td>{row.age}</td><td>{row.weight_class.to_string()}</td><td>{row.entry_total}</td><td>{row.club.clone()}</td><td>{row.wso.clone().unwrap_or_else(|| NO_VALUE.to_owned())}</td><td>{session(row.session_number)}</td><td>{row.session_platform.clone().unwrap_or_else(|| NO_VALUE.to_owned())}</td><td>{yes_no(row.adaptive)}</td></tr> }.into_any()
 }
 
 fn result_row(row: &LiftingResult) -> AnyView {
@@ -317,7 +305,7 @@ fn result_row(row: &LiftingResult) -> AnyView {
         || results_url(&row.name),
         |lifter| lifter_url(&row.name, lifter),
     );
-    view! { <tr><td><a class="data-athlete-link" href=athlete_url>{row.name.clone()}</a></td><td><strong>{row.total}</strong></td><td>{row.age.clone()}</td><td>{reference_value(row.body_weight)}</td><td>{attempt(row.snatch1)}</td><td>{attempt(row.snatch2)}</td><td>{attempt(row.snatch3)}</td><td>{row.snatch_best}</td><td>{attempt(row.cj1)}</td><td>{attempt(row.cj2)}</td><td>{attempt(row.cj3)}</td><td>{row.cj_best}</td><td>{yes_no(row.adaptive)}</td></tr> }.into_any()
+    view! { <tr><td><a class="data-athlete-link" href=athlete_url>{row.name.clone()}</a></td><td><strong>{row.total}</strong></td><td>{row.age.clone()}</td><td>{recorded_or_dash(row.body_weight)}</td><td>{attempt(row.snatch1)}</td><td>{attempt(row.snatch2)}</td><td>{attempt(row.snatch3)}</td><td>{row.snatch_best}</td><td>{attempt(row.cj1)}</td><td>{attempt(row.cj2)}</td><td>{attempt(row.cj3)}</td><td>{row.cj_best}</td><td>{yes_no(row.adaptive)}</td></tr> }.into_any()
 }
 
 fn table_schedule(rows: &[ScheduleRow]) -> AnyView {
@@ -344,14 +332,7 @@ mod tests {
             start_date: start_date.to_owned(),
             end_date: start_date.to_owned(),
             time_zone: "America/Los_Angeles".to_owned(),
-            venue_city: String::new(),
-            venue_name: String::new(),
-            venue_state: String::new(),
-            venue_street: String::new(),
-            venue_zip: String::new(),
-            status: "Published".to_owned(),
-            venue_map_pdf_url: None,
-            venue_map_apple_url: None,
+            ..Meet::default()
         }
     }
 

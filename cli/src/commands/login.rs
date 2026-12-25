@@ -7,7 +7,9 @@ use serde_json::json;
 
 use crate::types::login::{Issued, PollAnswer, Started};
 use crate::utils::access::{self, NoPass};
-use crate::utils::backend::{self, Endpoint, FunctionError, functions};
+use crate::utils::backend::{
+    self, Endpoint, FunctionError, POLL_DEVICE_LOGIN, REVOKE_TOKEN, START_DEVICE_LOGIN,
+};
 use crate::utils::cache::{self, Cache};
 use crate::utils::credentials::{self, Credentials};
 use crate::utils::device_login::{self, Poller, Step};
@@ -89,7 +91,7 @@ pub async fn login<W: Write>(
     let started: Started = backend::call_function(
         base_url,
         Endpoint::Action,
-        functions::START_DEVICE_LOGIN,
+        START_DEVICE_LOGIN,
         &json!({ "deviceName": device }),
         None,
     )
@@ -188,7 +190,7 @@ async fn wait_for_approval(base_url: &str, started: &Started) -> Result<Issued> 
         let answer = backend::call_function::<PollAnswer>(
             base_url,
             Endpoint::Action,
-            functions::POLL_DEVICE_LOGIN,
+            POLL_DEVICE_LOGIN,
             &json!({ "deviceCode": started.device_code }),
             None,
         )
@@ -206,7 +208,7 @@ async fn revoke(login: &Credentials) -> Result<()> {
     backend::call_function::<serde_json::Value>(
         &login.deployment,
         Endpoint::Mutation,
-        functions::REVOKE_TOKEN,
+        REVOKE_TOKEN,
         &json!({}),
         Some(&login.token),
     )

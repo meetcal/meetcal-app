@@ -1,12 +1,11 @@
 use super::browser::focus_element;
 use super::models::{MoveTarget, is_clock, move_targets, session_when};
-use crate::shared::format::{
-    display_weight_class, format_us_date, format_us_time, reference_value,
-};
+use crate::shared::format::{recorded_or_dash, us_date, us_time};
 use crate::utils::api::{
     BuilderEdit, BuilderOptions, BuiltAthlete, BuiltGroup, BuiltSchedule, BuiltSession, place_label,
 };
 use leptos::prelude::*;
+use meetcal_wire::weight_class::display_weight_class;
 
 pub(crate) const UNDO_BUTTON_ID: &str = "builder-undo";
 
@@ -265,9 +264,9 @@ fn session_times(session: &BuiltSession) -> String {
     }
     format!(
         "{} · Weigh-In {} · Start {}",
-        format_us_date(&session.date),
-        format_us_time(&session.weigh_in_time),
-        format_us_time(&session.start_time)
+        us_date(&session.date),
+        us_time(&session.weigh_in_time),
+        us_time(&session.start_time)
     )
 }
 
@@ -430,7 +429,7 @@ fn TimeForm(
                     {days
                         .into_iter()
                         .map(|day| {
-                            let label = format_us_date(&day.date);
+                            let label = us_date(&day.date);
                             let selected = day.date == shown_date;
                             view! {
                                 <option value=day.date selected=selected>
@@ -595,7 +594,7 @@ pub(crate) fn athlete_details(athlete: &BuiltAthlete) -> String {
     let mut details = vec![
         format!("Age {}", athlete.age),
         display_weight_class(&athlete.weight_class),
-        format!("Total {}", reference_value(Some(athlete.entry_total))),
+        format!("Total {}", recorded_or_dash(Some(athlete.entry_total))),
     ];
     if !athlete.club.trim().is_empty() {
         details.push(athlete.club.trim().to_owned());

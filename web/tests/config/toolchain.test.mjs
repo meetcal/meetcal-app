@@ -44,6 +44,14 @@ test("local builds use the Rust that CI and the deploy install", () => {
   assert.equal(miseTools.rust, deployed);
 });
 
+test("the shared crate is checked with the Rust the site is built with", async () => {
+  const versions = [
+    only(await read("../../../crates/meetcal-wire/mise.toml"), /^rust = \{ version = "([^"]+)"/gm, "Rust in the shared crate's mise.toml"),
+    only(await read("../../../.github/workflows/wire.yml"), /toolchain: "([^"]+)"/g, "Rust toolchain in wire.yml"),
+  ];
+  assert.deepEqual(versions, [miseTools.rust, miseTools.rust]);
+});
+
 test("every tool in mise.toml is pinned to an exact version, except Node's major", () => {
   const exact = /^\d+\.\d+\.\d+$/;
   const tools = Object.entries(miseTools);

@@ -71,6 +71,7 @@ export const verifySteps = (paths: readonly string[], tests: readonly string[]):
     CONVEX_CALLERS_STEP,
     ...(plan.suites.includes('app') ? appSteps(paths, tests) : []),
     ...(plan.suites.length > 0 ? [DUPLICATE_CODE_STEP] : []),
+    ...(plan.suites.includes('wire') ? rustSteps('Shared crate', 'crates/meetcal-wire', paths) : []),
     ...(plan.suites.includes('web') ? rustSteps('Website', 'web', paths) : []),
     ...(plan.suites.includes('cli') ? [CLI_CHANGELOG_STEP, ...rustSteps('CLI', 'cli', paths)] : []),
   ];

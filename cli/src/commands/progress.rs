@@ -3,16 +3,16 @@ use std::collections::HashSet;
 use anyhow::Result;
 use clap::Parser;
 
-use crate::types::lifting_results::LiftingResults;
-use crate::types::lifting_results::PrMarks;
 use crate::utils::athletes::{LifterPick, history};
 use crate::utils::cell::Cell;
-use crate::utils::folding::fold;
 use crate::utils::output::{self, Report, Rows, column};
 use crate::utils::stats::{
     Lift, QPOINTS_LABEL, SINCLAIR_LABEL, attempt_habits, bombed_out, chronological_indexes,
     pr_flags_at, row_qpoints, row_sinclair, valid_total,
 };
+use meetcal_wire::answers::LiftingResult;
+use meetcal_wire::answers::PrMarks;
+use meetcal_wire::names::fold;
 
 #[derive(Parser)]
 #[command(
@@ -51,17 +51,17 @@ pub async fn run(args: ProgressArgs) -> Result<()> {
 
 pub(crate) fn report(
     name: &str,
-    rows: &[LiftingResults],
+    rows: &[LiftingResult],
     prs: &PrMarks,
     since: Option<i32>,
 ) -> Report {
     let from = since.map(|year| format!("{year:04}-01-01"));
-    let shown: Vec<(&LiftingResults, _)> = chronological_indexes(rows)
+    let shown: Vec<(&LiftingResult, _)> = chronological_indexes(rows)
         .into_iter()
         .map(|(index, row)| (row, pr_flags_at(prs, index)))
         .filter(|(row, _)| from.as_deref().is_none_or(|from| row.date.as_str() >= from))
         .collect();
-    let rows: Vec<&LiftingResults> = shown.iter().map(|(row, _)| *row).collect();
+    let rows: Vec<&LiftingResult> = shown.iter().map(|(row, _)| *row).collect();
 
     let columns = [
         column("date", "Date"),
@@ -98,14 +98,14 @@ pub(crate) fn report(
         .when_empty(format!("No results for {name} in that range."))
 }
 
-fn trend(rows: &[&LiftingResults]) -> Rows {
-    let totals: Vec<&&LiftingResults> = rows
+fn trend(rows: &[&LiftingResult]) -> Rows {
+    let totals: Vec<&&LiftingResult> = rows
         .iter()
         .filter(|row| valid_total(row).is_some())
         .collect();
     let best = totals
         .iter()
-        .fold(None::<&&&LiftingResults>, |best, row| match best {
+        .fold(None::<&&&LiftingResult>, |best, row| match best {
             Some(kept) if row.total <= kept.total => Some(kept),
             _ => Some(row),
         });
@@ -127,8 +127,8 @@ fn trend(rows: &[&LiftingResults]) -> Rows {
         .map(|row| (fold(&row.meet), row.date.as_str()))
         .collect();
 
-    let total = |row: Option<&&LiftingResults>| Cell::optional(row.map(|row| row.total));
-    let date = |row: Option<&&LiftingResults>| Cell::date(row.map_or("", |row| &row.date));
+    let total = |row: Option<&&LiftingResult>| Cell::optional(row.map(|row| row.total));
+    let date = |row: Option<&&LiftingResult>| Cell::date(row.map_or("", |row| &row.date));
     let columns = [
         column("meets", "Meets"),
         column("first_meet", "First Meet"),
@@ -156,7 +156,7 @@ fn trend(rows: &[&LiftingResults]) -> Rows {
     Rows::new(columns, row)
 }
 
-pub(crate) fn attempts(rows: &[&LiftingResults]) -> Rows {
+pub(crate) fn attempts(rows: &[&LiftingResult]) -> Rows {
     let columns = [
         column("lift", "Lift"),
         column("1st_make_rate", "1st Make Rate"),
@@ -189,8 +189,8 @@ pub(crate) fn attempts(rows: &[&LiftingResults]) -> Rows {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::lifting_results::ByLift;
     use crate::utils::stats::tests::row;
+    use meetcal_wire::answers::ByLift;
 
     #[test]
     fn report_marks_prs_and_cuts_to_since() {

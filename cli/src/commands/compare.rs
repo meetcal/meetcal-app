@@ -1,11 +1,11 @@
 use anyhow::{Result, bail};
 use clap::Parser;
 
-use crate::types::wrapped::{WrappedAnswer, WrappedStats};
 use crate::utils::comparison::{ComparedYear, comparison_rows, comparisons};
 use crate::utils::filters::current_year;
 use crate::utils::output::{self, Report};
 use crate::utils::wrapped::{get_wrapped, other_names, unscored};
+use meetcal_wire::answers::{WrappedAnswer, WrappedStats};
 
 #[derive(Parser)]
 #[command(

@@ -1,10 +1,11 @@
 use std::path::PathBuf;
 
+use meetcal_wire::answers::{AccessPass, Entitlement};
+use meetcal_wire::query::REFRESH_ENTITLEMENT;
 use serde_json::Value;
 use tokio::sync::Mutex;
 
-use crate::types::login::{AccessPass, Refreshed};
-use crate::utils::backend::{self, Endpoint, FunctionError, functions, queries};
+use crate::utils::backend::{self, Endpoint, FunctionError, queries};
 use crate::utils::cache::{Cache, StoredPass, held_until};
 use crate::utils::credentials::{self, Credentials};
 use crate::utils::progress;
@@ -135,10 +136,10 @@ pub(crate) async fn fetch_pass(base_url: &str, token: &str) -> Result<AccessPass
 }
 
 async fn refreshed_active(base_url: &str, token: &str) -> bool {
-    backend::call_function::<Refreshed>(
+    backend::call_function::<Entitlement>(
         base_url,
         Endpoint::Action,
-        functions::REFRESH_ENTITLEMENT,
+        REFRESH_ENTITLEMENT,
         &serde_json::json!({}),
         Some(token),
     )
@@ -323,6 +324,7 @@ pub(crate) fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::backend::actions;
     use serde_json::json;
 
     #[test]
@@ -346,9 +348,9 @@ mod tests {
         assert_eq!(
             PREMIUM_ACTIONS,
             [
-                functions::LEADERBOARD.function,
-                functions::GROUP_YEARS.function,
-                functions::WSO_ELITE.function
+                actions::LEADERBOARD.function,
+                actions::GROUP_YEARS.function,
+                actions::WSO_ELITE.function
             ]
         );
         for action in PREMIUM_ACTIONS {

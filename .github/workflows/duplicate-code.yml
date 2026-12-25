@@ -3,9 +3,9 @@ name: Duplicate Code
 on:
   push:
     branches: [main, master]
-    paths: ["src/**", "convex/**", "convex-tests/**", "web/src/**", "web/tests/**", "cli/src/**", "cli/tests/**", "plugins/**", "targets/**", "widget/**", "scripts/check/**", "package.json", "bun.lock", ".github/workflows/duplicate-code.yml"]
+    paths: ["src/**", "convex/**", "convex-tests/**", "web/src/**", "web/tests/**", "cli/src/**", "cli/tests/**", "crates/**", "plugins/**", "targets/**", "widget/**", "scripts/check/**", "package.json", "bun.lock", ".github/workflows/duplicate-code.yml"]
   pull_request:
-    paths: ["src/**", "convex/**", "convex-tests/**", "web/src/**", "web/tests/**", "cli/src/**", "cli/tests/**", "plugins/**", "targets/**", "widget/**", "scripts/check/**", "package.json", "bun.lock", ".github/workflows/duplicate-code.yml"]
+    paths: ["src/**", "convex/**", "convex-tests/**", "web/src/**", "web/tests/**", "cli/src/**", "cli/tests/**", "crates/**", "plugins/**", "targets/**", "widget/**", "scripts/check/**", "package.json", "bun.lock", ".github/workflows/duplicate-code.yml"]
   workflow_dispatch:
 
 permissions:

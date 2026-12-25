@@ -3,12 +3,9 @@ use crate::shared::{
     address::{chosen, draft_of, query_param, use_page_address},
     athlete_autocomplete::AthleteAutocomplete,
     filters::sort_orders,
-    format::{format_us_date, reference_value, yes_no},
+    format::{recorded_or_dash, us_date, yes_no},
     loading::{Load, LoadState, load_error},
-    models::{
-        AthleteAnswer, AthleteChoice, AthleteQuery, AthleteSearchQuery, AthleteSearchResponse,
-        LifterChoice, LiftingResult, attempt,
-    },
+    models::{AthleteQuery, AthleteSearchQuery, attempt},
     reference_table::order_shown,
     ui::{DataPage, DataStatus, RowsTable, SortSelect, StatusTone, TableSkeleton},
 };
@@ -17,6 +14,9 @@ use anyhow::Result;
 use js_sys::Date;
 use leptos::prelude::*;
 use leptos_router::components::A;
+use meetcal_wire::answers::{
+    AthleteAnswer, AthleteChoice, AthleteSearchResponse, LifterChoice, LiftingResult,
+};
 
 const SEARCH_YEARS: u32 = 20;
 
@@ -45,8 +45,8 @@ sort_orders!(ResultSort for LiftingResult {
     TotalAsc => ("total_asc", "Total (Low to High)", Ascending by total),
 });
 
-fn results_count(count: f64) -> String {
-    if count == 1.0 {
+fn results_count(count: usize) -> String {
+    if count == 1 {
         "1 Result".to_owned()
     } else {
         format!("{count} Results")
@@ -60,7 +60,7 @@ fn lifter_choice_text(choice: &LifterChoice) -> String {
     }
     parts.push(results_count(choice.results));
     if !choice.latest_date.is_empty() {
-        parts.push(format!("Latest {}", format_us_date(&choice.latest_date)));
+        parts.push(format!("Latest {}", us_date(&choice.latest_date)));
     }
     parts.join(" · ")
 }
@@ -83,7 +83,7 @@ enum ResultsAnswer {
         name: String,
         searched: String,
         lifters: Vec<LifterChoice>,
-        other_results: f64,
+        other_results: usize,
     },
     Choose {
         query: String,
@@ -130,22 +130,21 @@ fn results_answer(query: &str, response: AthleteSearchResponse) -> ResultsAnswer
     }
 }
 
-fn athlete_answer(query: &AthleteQuery, answer: AthleteAnswer) -> Result<Option<ResultsAnswer>> {
+fn athlete_answer(query: &AthleteQuery, answer: AthleteAnswer) -> Option<ResultsAnswer> {
     match answer {
         AthleteAnswer::Choose {
             name,
             lifters,
             other_results,
-        } => Ok(Some(ResultsAnswer::Lifters {
+        } => Some(ResultsAnswer::Lifters {
             name,
             searched: query.name.clone(),
             lifters,
             other_results,
-        })),
-        AthleteAnswer::Results { lifter, json } => {
-            let rows: Vec<LiftingResult> = serde_json::from_str(&json)?;
+        }),
+        AthleteAnswer::Results { lifter, rows, .. } => {
             if rows.is_empty() && lifter.is_none() && !query.names_one_lifter() {
-                return Ok(None);
+                return None;
             }
             let (name, label) = match lifter {
                 Some(lifter) => (lifter.name, lifter.label),
@@ -155,13 +154,13 @@ fn athlete_answer(query: &AthleteQuery, answer: AthleteAnswer) -> Result<Option<
                     String::new(),
                 ),
             };
-            Ok(Some(ResultsAnswer::Athlete {
+            Some(ResultsAnswer::Athlete {
                 name,
                 label,
                 rows,
                 truncated: false,
                 suggestions: Vec::new(),
-            }))
+            })
         }
     }
 }
@@ -169,7 +168,7 @@ fn athlete_answer(query: &AthleteQuery, answer: AthleteAnswer) -> Result<Option<
 async fn search_answer(name: String) -> Result<ResultsAnswer> {
     let (start_date, end_date) = search_date_range();
     let search = AthleteSearchQuery::between(name, start_date, end_date);
-    query_with::<AthleteSearchResponse, _>(queries::SEARCH, &search)
+    query_with(queries::SEARCH, &search)
         .await
         .map(|response| results_answer(&search.query, response))
 }
@@ -196,8 +195,8 @@ pub fn Results() -> impl IntoView {
     let results = Load::new(
         move || request.get(),
         |query| async move {
-            let answer = query_with::<AthleteAnswer, _>(queries::ATHLETE, &query).await?;
-            match athlete_answer(&query, answer)? {
+            let answer = query_with(queries::ATHLETE, &query).await?;
+            match athlete_answer(&query, answer) {
                 Some(shown) => Ok(shown),
                 None => search_answer(query.name).await,
             }
@@ -242,7 +241,7 @@ pub fn Results() -> impl IntoView {
                 LoadState::Ready(ResultsAnswer::Lifters { name, searched, lifters, other_results }) => {
                     let message = format!("Pick which {name} you mean.");
                     let other_url = other_results_url(searched);
-                    let other = (*other_results > 0.0).then(|| {
+                    let other = (*other_results > 0).then(|| {
                         let text = format!("Other Results For This Name · {}", results_count(*other_results));
                         view! { <A href=other_url>{text}</A> }
                     });
@@ -319,7 +318,7 @@ const RESULT_HEADERS: &[&str] = &[
 ];
 
 fn result_row(row: &LiftingResult) -> AnyView {
-    view! { <tr><td>{format_us_date(&row.date)}</td><td>{row.meet.clone()}</td><td>{row.age.clone()}</td><td>{reference_value(row.body_weight)}</td><td>{attempt(row.snatch1)}</td><td>{attempt(row.snatch2)}</td><td>{attempt(row.snatch3)}</td><td>{row.snatch_best}</td><td>{attempt(row.cj1)}</td><td>{attempt(row.cj2)}</td><td>{attempt(row.cj3)}</td><td>{row.cj_best}</td><td>{row.total}</td><td>{yes_no(row.adaptive)}</td></tr> }.into_any()
+    view! { <tr><td>{us_date(&row.date)}</td><td>{row.meet.clone()}</td><td>{row.age.clone()}</td><td>{recorded_or_dash(row.body_weight)}</td><td>{attempt(row.snatch1)}</td><td>{attempt(row.snatch2)}</td><td>{attempt(row.snatch3)}</td><td>{row.snatch_best}</td><td>{attempt(row.cj1)}</td><td>{attempt(row.cj2)}</td><td>{attempt(row.cj3)}</td><td>{row.cj_best}</td><td>{row.total}</td><td>{yes_no(row.adaptive)}</td></tr> }.into_any()
 }
 
 #[component]
@@ -357,7 +356,8 @@ fn ResultsTable(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::api::{wire, wire_fixture};
+    use crate::utils::api::wire;
+    use meetcal_wire::answers::{LifterCard, PrMarks};
 
     fn lookup(name: &str) -> AthleteQuery {
         AthleteQuery {
@@ -366,18 +366,31 @@ mod tests {
         }
     }
 
+    fn lifter(id: &str, label: &str) -> LifterCard {
+        LifterCard {
+            id: id.to_owned(),
+            name: "Taylor Johnson".to_owned(),
+            label: label.to_owned(),
+        }
+    }
+
     #[test]
     fn a_shared_name_offers_its_lifters_with_their_labels() {
-        let answer: AthleteAnswer = serde_json::from_str(
-            r#"{"kind":"choose","name":"Taylor Johnson","lifters":[{"id":"24655","name":"Taylor Johnson","label":"Age 18 · Barbell Club","results":2,"latest_date":"2025-06-01"}],"other_results":1}"#,
-        )
-        .unwrap();
-        let Ok(Some(ResultsAnswer::Lifters {
+        let answer = AthleteAnswer::Choose {
+            name: "Taylor Johnson".to_owned(),
+            lifters: vec![LifterChoice {
+                lifter: lifter("24655", "Age 18 · Barbell Club"),
+                results: 2,
+                latest_date: "2025-06-01".to_owned(),
+            }],
+            other_results: 1,
+        };
+        let Some(ResultsAnswer::Lifters {
             searched,
             lifters,
             other_results,
             ..
-        })) = athlete_answer(&lookup("taylor  johnson"), answer)
+        }) = athlete_answer(&lookup("taylor  johnson"), answer)
         else {
             panic!("a shared name is a choice");
         };
@@ -386,18 +399,22 @@ mod tests {
             lifter_choice_text(&lifters[0]),
             "Taylor Johnson · Age 18 · Barbell Club · 2 Results · Latest June 1, 2025"
         );
-        assert_eq!(other_results, 1.0);
+        assert_eq!(other_results, 1);
     }
 
     #[test]
     fn one_lifters_results_show_under_their_name_and_label() {
-        let answer: AthleteAnswer = serde_json::from_str(
-            r#"{"kind":"results","lifter":{"id":"20730","name":"Taylor Johnson","label":"Age 37"},"json":"[{\"name\":\"Taylor Johnson\",\"lifter_id\":\"20730\",\"meet\":\"Open\",\"date\":\"2016-03-19\",\"age\":\"Open\",\"body_weight\":84.0,\"snatch1\":70.0,\"snatch2\":0.0,\"snatch3\":0.0,\"snatch_best\":70.0,\"cj1\":93.0,\"cj2\":0.0,\"cj3\":0.0,\"cj_best\":93.0,\"total\":163.0,\"adaptive\":false}]","prs":{}}"#,
-        )
-        .unwrap();
-        let Ok(Some(ResultsAnswer::Athlete {
+        let answer = AthleteAnswer::Results {
+            lifter: Some(lifter("20730", "Age 37")),
+            rows: vec![LiftingResult {
+                lifter_id: Some("20730".to_owned()),
+                ..LiftingResult::default()
+            }],
+            prs: PrMarks::default(),
+        };
+        let Some(ResultsAnswer::Athlete {
             name, label, rows, ..
-        })) = athlete_answer(&lookup("taylor johnson"), answer)
+        }) = athlete_answer(&lookup("taylor johnson"), answer)
         else {
             panic!("one lifter is their results");
         };
@@ -410,20 +427,19 @@ mod tests {
 
     #[test]
     fn a_name_with_no_results_falls_back_to_the_search_unless_a_lifter_was_asked_for() {
-        let empty = || -> AthleteAnswer {
-            serde_json::from_str(r#"{"kind":"results","lifter":null,"json":"[]"}"#).unwrap()
+        let empty = || AthleteAnswer::Results {
+            lifter: None,
+            rows: Vec::new(),
+            prs: PrMarks::default(),
         };
-        assert!(matches!(
-            athlete_answer(&lookup("Smith"), empty()),
-            Ok(None)
-        ));
+        assert!(athlete_answer(&lookup("Smith"), empty()).is_none());
         let others = AthleteQuery {
             other: true,
             ..lookup("Smith")
         };
         assert!(matches!(
             athlete_answer(&others, empty()),
-            Ok(Some(ResultsAnswer::Athlete { .. }))
+            Some(ResultsAnswer::Athlete { .. })
         ));
     }
 
@@ -438,8 +454,7 @@ mod tests {
 
     #[test]
     fn a_search_shows_the_athlete_the_server_chose_with_every_row() {
-        let answers: Vec<AthleteSearchResponse> =
-            wire::read(queries::SEARCH, wire_fixture!("results.search"));
+        let answers = wire::read(queries::SEARCH);
         let ResultsAnswer::Athlete { name, rows, .. } =
             results_answer("avery fixture", answers[0].clone())
         else {

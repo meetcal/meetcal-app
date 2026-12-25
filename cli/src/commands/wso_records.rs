@@ -1,17 +1,15 @@
 use anyhow::{Result, bail};
 use clap::Parser;
+use meetcal_wire::answers::WsoRecord;
+use meetcal_wire::weight_class::sort_by_class;
 
-use crate::{
-    types::wso::WSORecord,
-    utils::{
-        backend::{queries, query},
-        federations::HIDDEN_FEDERATIONS,
-        format::{RecordRow, record_rows},
-        names::{RECORD_REGION_HELP, unknown_record_region, wso_age_groups},
-        output::{self, Report},
-        stats::Gender,
-        weight_class::sort_by_class,
-    },
+use crate::utils::{
+    backend::{queries, query},
+    federations::HIDDEN_FEDERATIONS,
+    format::record_rows,
+    names::{RECORD_REGION_HELP, unknown_record_region, wso_age_groups},
+    output::{self, Report},
+    stats::Gender,
 };
 
 #[derive(Parser)]
@@ -47,7 +45,7 @@ pub async fn run(args: WsoRecordsArgs) -> Result<()> {
     let wso = args.wso;
 
     let query_args = serde_json::json!({ "ageCategory": age, "gender": gender, "wso": wso, "includeFederations": HIDDEN_FEDERATIONS });
-    let records: Vec<WSORecord> = query(queries::WSO_RECORDS, &query_args).await?;
+    let records = query(queries::WSO_RECORDS, &query_args).await?;
     if records.is_empty() {
         let groups = wso_age_groups(&wso).await?;
         if groups.is_empty() {
@@ -58,19 +56,18 @@ pub async fn run(args: WsoRecordsArgs) -> Result<()> {
             groups.join(", ")
         );
     }
-    let sorted = sort_by_class(records, |r| r.weight_class.as_str());
+    let sorted = sort_by_class(records, |r| &r.weight_class);
 
     output::emit(report(&sorted));
 
     Ok(())
 }
 
-pub(crate) fn report(records: &[WSORecord]) -> Report {
-    let rows = record_rows(records.iter().map(|record| RecordRow {
-        weight_class: &record.weight_class,
-        snatch: (record.snatch_record, record.snatch_by.as_ref()),
-        cj: (record.cj_record, record.cj_by.as_ref()),
-        total: (record.total_record, record.total_by.as_ref()),
-    }));
+pub(crate) fn report(records: &[WsoRecord]) -> Report {
+    let rows = record_rows(
+        records
+            .iter()
+            .map(|record| (&*record.weight_class, &record.lifts)),
+    );
     Report::single("wso_records", rows)
 }

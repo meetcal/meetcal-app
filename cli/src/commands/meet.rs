@@ -2,8 +2,7 @@ use crate::utils::cell::Cell;
 use crate::utils::output::{self, Report, Rows, column, export_only};
 use crate::utils::progress;
 use crate::{
-    types::athletes::Athletes,
-    types::meets::NamedBests,
+    types::{athletes::SeatedAthlete, meets::NamedBests},
     utils::{
         backend::{PassRefused, queries, query},
         bests::{bests_shown, year_bests},
@@ -59,9 +58,9 @@ pub async fn run(args: MeetArgs) -> Result<()> {
         query_args.insert("platform".to_string(), platform.into());
     }
 
-    let response: Vec<Athletes> = query(queries::MEET_ATHLETES_SESSIONS, &query_args).await?;
+    let response = query(queries::MEET_ATHLETES_SESSIONS, &query_args).await?;
     if response.is_empty() {
-        let roster: Vec<Athletes> = if narrowed {
+        let roster = if narrowed {
             query(
                 queries::MEET_ATHLETES_SESSIONS,
                 &serde_json::json!({ "meet": meet_name }),
@@ -82,7 +81,7 @@ pub async fn run(args: MeetArgs) -> Result<()> {
     } else {
         let names: Vec<String> = response
             .iter()
-            .map(|athlete| athlete.name.clone())
+            .map(|entry| entry.athlete.name.clone())
             .collect();
         match year_bests(&names).await {
             Ok(bests) => Some(bests),
@@ -113,7 +112,10 @@ pub(crate) fn session_platform(platform: Option<&str>) -> Result<Option<String>>
     Ok(Some(platform.to_string()))
 }
 
-pub(crate) fn report(athletes: &[Athletes], bests: Option<&HashMap<String, NamedBests>>) -> Report {
+pub(crate) fn report(
+    athletes: &[SeatedAthlete],
+    bests: Option<&HashMap<String, NamedBests>>,
+) -> Report {
     let columns = [
         column("name", "Name"),
         column("age", "Age"),
@@ -135,7 +137,8 @@ pub(crate) fn report(athletes: &[Athletes], bests: Option<&HashMap<String, Named
         export_only("past_year_best_cj"),
         export_only("past_year_best_total"),
     ];
-    let rows = athletes.iter().map(|athlete| {
+    let rows = athletes.iter().map(|entry| {
+        let athlete = &entry.athlete;
         let platform = athlete.session_platform.as_deref();
         let best = bests.and_then(|bests| bests.get(&athlete.name));
         let lift = |of: fn(&NamedBests) -> f64| Cell::if_lifted(best.map_or(0.0, of), "");
@@ -150,9 +153,9 @@ pub(crate) fn report(athletes: &[Athletes], bests: Option<&HashMap<String, Named
             Cell::optional(athlete.session_number)
                 .shown_as(session_label(athlete.session_number, platform)),
             Cell::text(platform.unwrap_or_default()),
-            Cell::date(athlete.date.as_deref().unwrap_or_default()),
-            Cell::time(athlete.weigh_in_time.as_deref().unwrap_or_default()),
-            Cell::time(athlete.start_time.as_deref().unwrap_or_default()),
+            Cell::date(entry.date.as_deref().unwrap_or_default()),
+            Cell::time(entry.weigh_in_time.as_deref().unwrap_or_default()),
+            Cell::time(entry.start_time.as_deref().unwrap_or_default()),
             lift(|best| best.best_snatch).shown_as(bests_shown(best)),
             lift(|best| best.best_cj),
             lift(|best| best.best_total),
@@ -161,9 +164,9 @@ pub(crate) fn report(athletes: &[Athletes], bests: Option<&HashMap<String, Named
     Report::single("start_list", Rows::new(columns, rows))
 }
 
-pub(crate) fn empty_session_message(meet: &str, roster: &[Athletes]) -> String {
+pub(crate) fn empty_session_message(meet: &str, roster: &[SeatedAthlete]) -> String {
     let mut sessions: std::collections::BTreeMap<u64, Vec<String>> = Default::default();
-    for athlete in roster {
+    for SeatedAthlete { athlete, .. } in roster {
         let Some(number) = athlete.session_number else {
             continue;
         };
@@ -207,19 +210,21 @@ pub(crate) fn session_label(number: Option<f64>, platform: Option<&str>) -> Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+    use meetcal_wire::answers::Athlete;
 
-    fn seated(name: &str, session: Option<f64>, platform: Option<&str>) -> Athletes {
-        Athletes {
-            adaptive: false,
-            age: 31.0,
-            club: "Test Club".into(),
-            entry_total: 180.0,
-            gender: "Women".into(),
-            name: name.into(),
-            session_number: session,
-            session_platform: platform.map(Into::into),
-            weight_class: "63kg".into(),
-            wso: None,
+    fn seated(name: &str, session: Option<f64>, platform: Option<&str>) -> SeatedAthlete {
+        SeatedAthlete {
+            athlete: Athlete {
+                name: name.into(),
+                age: 31.0,
+                club: "Test Club".into(),
+                entry_total: 180.0,
+                gender: "Women".into(),
+                weight_class: "63kg".into(),
+                session_number: session,
+                session_platform: platform.map(Into::into),
+                ..Athlete::default()
+            },
             date: None,
             weigh_in_time: None,
             start_time: None,
@@ -265,14 +270,14 @@ mod tests {
     #[test]
     fn exports_dates_times_session_platform_and_bests_apart() {
         let mut ada = seated("Ada Lift", Some(4.0), Some("Red"));
-        ada.gender = "Female".into();
+        ada.athlete.gender = "Female".into();
         ada.date = Some("2026-10-03".into());
         ada.start_time = Some("10:00:00".into());
         ada.weigh_in_time = Some("08:00".into());
         let mut bo = seated("Bo Lift", None, None);
-        bo.adaptive = true;
-        bo.gender = "Male".into();
-        bo.weight_class = "+87".into();
+        bo.athlete.adaptive = true;
+        bo.athlete.gender = "Male".into();
+        bo.athlete.weight_class = "+87".into();
         let athletes = [ada, bo];
         let mut bests = HashMap::new();
         bests.insert(

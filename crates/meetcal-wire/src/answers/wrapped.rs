@@ -1,0 +1,77 @@
+use serde::Deserialize;
+
+use crate::envelope::sent_or_null;
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WrappedStats {
+    pub total_weight_lifted: f64,
+    pub total_meets: usize,
+    pub make_percentage: f64,
+    pub best_snatch: f64,
+    pub best_clean_jerk: f64,
+    pub best_total: f64,
+    pub average_total: f64,
+    #[serde(deserialize_with = "sent_or_null")]
+    pub top_meet: Option<String>,
+    #[serde(deserialize_with = "sent_or_null")]
+    pub improvement_from_first: Option<f64>,
+    pub longest_make_streak: usize,
+    #[serde(deserialize_with = "sent_or_null")]
+    pub favorite_attempt: Option<usize>,
+    pub year_rank: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum WrappedAnswer {
+    Athlete {
+        name: String,
+        stats: WrappedStats,
+    },
+    Ambiguous {
+        names: Vec<String>,
+        truncated: bool,
+    },
+    Narrow,
+    TooManyResults {
+        name: String,
+    },
+    #[serde(rename = "none")]
+    NoResults {
+        suggestions: Vec<String>,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::query::queries;
+    use crate::testing::fixture;
+
+    #[test]
+    fn every_kind_of_wrapped_answer_reads_the_servers_answer() {
+        let answers = fixture("results:wrapped").read(queries::WRAPPED);
+        let kinds: Vec<_> = answers
+            .iter()
+            .map(|answer| match answer {
+                WrappedAnswer::Athlete { .. } => "athlete",
+                WrappedAnswer::Ambiguous { .. } => "ambiguous",
+                WrappedAnswer::Narrow => "narrow",
+                WrappedAnswer::TooManyResults { .. } => "tooManyResults",
+                WrappedAnswer::NoResults { .. } => "none",
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                "athlete",
+                "ambiguous",
+                "athlete",
+                "none",
+                "tooManyResults",
+                "narrow"
+            ]
+        );
+    }
+}

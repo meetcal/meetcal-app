@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 fn record(federation: &str, gender: &str, age: &str, class: &str) -> Value {
     json!({
         "weight_class": class, "snatch_record": 100, "cj_record": 120, "total_record": 220,
-        "gender": gender, "age_category": age, "record_type": federation
+        "gender": gender, "age_category": age, "record_type": federation,
+        "snatch_by": null, "cj_by": null, "total_by": null
     })
 }
 
@@ -19,7 +20,8 @@ fn regional_records_opt_into_provinces_without_adding_them_to_registrations() {
         text(json!(["Senior"])),
         text(json!([{
             "wso":"Québec","age_category":"Senior","gender":"Women","weight_class":"86+",
-            "snatch_record":112.5,"cj_record":null,"total_record":null,"snatch_by":{"name":"Standard"}
+            "snatch_record":112.5,"cj_record":null,"total_record":null,
+            "snatch_by":{"name":"Standard","date":null,"location":null},"cj_by":null,"total_by":null
         }])),
     ]);
     for args in [
@@ -219,8 +221,9 @@ fn attendance_asks_the_server_for_the_matching_names() {
 fn a_start_list_read_again_is_revalidated_with_its_tag() {
     let rows = json!([{
         "adaptive": false, "age": 30, "club": "Test Barbell", "entry_total": 200,
-        "gender": "Women", "name": "Ada", "session_number": 1, "session_platform": "Red",
-        "weight_class": "64", "wso": "Florida"
+        "gender": "Women", "member_id": "1001", "name": "Ada", "session_number": 1, "session_platform": "Red",
+        "weight_class": "64", "wso": "Florida",
+        "date": "2026-03-07", "weigh_in_time": "07:00:00", "start_time": "09:00:00"
     }]);
     let (base_url, requests) = serve(vec![
         value(json!({ "etag": "\"e1\"", "json": rows.to_string() })),

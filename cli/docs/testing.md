@@ -8,17 +8,19 @@ cargo test            # tests only
 ```
 
 CI (`.github/workflows/cli.yml` at the repository root) runs the same checks with `--locked` on
-every change to `cli/` or `convex/`.
+every change to `cli/`, `convex/` or the shared crate (`crates/`).
 
 ## What the suites cover
 
 - **Unit tests**, in a `#[cfg(test)] mod tests` at the bottom of each module: report arithmetic (make
-  rates, comparisons and percentage changes), what a cell exports and shows, weight classes, meet-name
-  matching, the retry policy, and the Convex transport (`src/utils/backend/`: both answer forms,
-  function errors, whole-number floats). Club and WSO figures are scored in Convex and tested there
+  rates, comparisons and percentage changes), what a cell exports and shows, meet-name
+  matching, the retry policy, and paged reads (`src/utils/backend/`). Both answer forms, function
+  errors, whole-number floats, weight classes and dates are tested in the shared crate
+  (`cargo test --locked` from `../crates/meetcal-wire/`). Club and WSO figures are scored in Convex and tested there
   (`../convex-tests/groupResults.test.ts`).
 - **Recorded answers**: `src/utils/backend/wire_fixtures.rs` parses the answer `../fixtures/wire/` holds
-  for every function in the catalog, and fails for a function without one. Only malformed answers are
+  for every function only the CLI reads, and the shared crate's tests those the website reads too. A
+  function in the catalog without one fails. Only malformed answers are
   written by hand.
 - **Integration tests** in `tests/it/`, one crate: `tests/it/help_options.rs` parses every example in every command's
   help, so no command needs a parse test of its own, and pins `--version` to the crate;

@@ -1,6 +1,5 @@
 use super::*;
-use anyhow::Result;
-use serde::Deserialize;
+use meetcal_wire::envelope::{AnswerText, TAG_ARGUMENT, TextAnswer};
 use serde_json::Value;
 use std::{
     cell::{Cell, RefCell},
@@ -12,18 +11,9 @@ use std::{
 use wasm_bindgen::{JsValue, prelude::wasm_bindgen};
 use wasm_bindgen_futures::JsFuture;
 
-pub(super) const IF_NONE_MATCH_ARGUMENT: &str = "ifNoneMatch";
 pub(super) const MAX_ANSWERS_KEPT_IN_MEMORY: usize = 16;
 pub(super) const STORE_READ_WAIT: Duration = Duration::from_millis(300);
 pub(super) const STORE_RETRY_AFTER_MS: f64 = 60.0 * 1000.0;
-
-#[derive(Deserialize)]
-pub(super) struct TextAnswer {
-    #[serde(default)]
-    pub(super) etag: Option<String>,
-    #[serde(default)]
-    pub(super) json: Option<String>,
-}
 
 #[derive(Clone)]
 pub(super) struct KeptAnswer {
@@ -149,7 +139,7 @@ pub(crate) fn answer_key(function: &str, args: &Value) -> String {
                 .filter(|(name, value)| {
                     !value.is_null()
                         && name.as_str() != PASS_ARGUMENT
-                        && name.as_str() != IF_NONE_MATCH_ARGUMENT
+                        && name.as_str() != TAG_ARGUMENT
                 })
                 .collect::<Vec<_>>()
         })
@@ -213,25 +203,18 @@ pub(super) fn with_argument(args: &Value, name: &str, value: &str) -> Value {
 }
 
 pub(super) fn text_of(
-    query: Query,
     answer: TextAnswer,
     kept: Option<KeptAnswer>,
-) -> Result<(Rc<str>, Option<KeptAnswer>)> {
-    let TextAnswer { etag, json } = answer;
-    if let Some(json) = json {
-        let json: Rc<str> = Rc::from(json);
-        let fresh = etag.filter(|_| query.revalidates).map(|etag| KeptAnswer {
-            etag,
-            json: Rc::clone(&json),
-        });
-        return Ok((json, fresh));
-    }
-    match (etag, kept) {
-        (Some(etag), Some(kept)) if kept.etag == etag => Ok((kept.json, None)),
-        (Some(_) | None, Some(_) | None) => Err(user_error(
-            query.function,
-            UNREADABLE_MESSAGE,
-            "answer has no json body",
-        )),
+) -> Option<(Rc<str>, Option<KeptAnswer>)> {
+    match answer.text(kept.as_ref().map(|kept| kept.etag.as_str()))? {
+        AnswerText::New { json, etag } => {
+            let json: Rc<str> = Rc::from(json);
+            let fresh = etag.map(|etag| KeptAnswer {
+                etag,
+                json: Rc::clone(&json),
+            });
+            Some((json, fresh))
+        }
+        AnswerText::AsKept => kept.map(|kept| (kept.json, None)),
     }
 }

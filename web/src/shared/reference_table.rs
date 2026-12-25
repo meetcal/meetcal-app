@@ -98,11 +98,11 @@ pub(crate) fn ReferenceTable<S: SortOrder>(
 mod tests {
     use super::*;
     use crate::shared::filters::sort_orders;
-    use crate::shared::format::WeightClass;
+    use meetcal_wire::weight_class::ClassLabel;
 
     struct Lift {
         gender: &'static str,
-        class: WeightClass,
+        class: ClassLabel,
         total: f64,
     }
 
@@ -152,7 +152,7 @@ mod tests {
         .into_iter()
         .map(|(gender, class, total)| Lift {
             gender,
-            class: WeightClass::from(class.to_owned()),
+            class: ClassLabel::from(class),
             total,
         })
         .collect()

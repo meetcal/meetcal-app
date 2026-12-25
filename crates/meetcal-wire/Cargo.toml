@@ -1,0 +1,33 @@
+[package]
+name = "meetcal-wire"
+version = "0.1.0"
+edition = "2024"
+description = "What the MeetCal website and CLI read from Convex, and how both show it"
+license = "MIT"
+publish = false
+
+[features]
+testing = ["dep:proptest"]
+
+[dependencies]
+icu_normalizer = { version = "2.2", default-features = false, features = ["compiled_data"] }
+proptest = { version = "1.11.0", default-features = false, features = ["std"], optional = true }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+
+[dev-dependencies]
+proptest = { version = "1.11.0", default-features = false, features = ["std"] }
+
+[lints.rust]
+unreachable_pub = "deny"
+dead_code = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+wildcard_enum_match_arm = "deny"
+
+[profile.dev]
+debug = "line-tables-only"

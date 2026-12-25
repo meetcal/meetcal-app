@@ -2,18 +2,19 @@ use crate::components::atlas_hook::AtlasHook;
 use crate::routes::catalog;
 use crate::shared::{
     address::{HistoryEntry, chosen, query_param, use_page_address},
-    format::{NO_VALUE, display_weight_class, reference_value, yes_no},
+    format::{NO_VALUE, recorded_or_dash, yes_no},
     loading::{Load, LoadState, load_error, load_query, select_response},
     ui::{
         DataMetric, DataPage, DataStatus, DataTable, EmptyTableRow, FilterSelect, TableHead,
         TableSkeleton,
     },
 };
-use crate::utils::api::{queries, query_with, sent_or_null};
+use crate::utils::api::{ClubMeets, queries, query_with};
 use crate::utils::atlas::AtlasSurface;
-use crate::utils::text::capitalize_first;
 use leptos::prelude::*;
-use serde::{Deserialize, Serialize};
+use meetcal_wire::answers::{AthleteMeetResult, MeetStats};
+use meetcal_wire::format::capitalized;
+use serde::Serialize;
 
 #[derive(Clone, Serialize)]
 struct ClubQuery {
@@ -24,63 +25,21 @@ struct StatsQuery {
     club: String,
     meet: String,
 }
-#[derive(Clone, Deserialize)]
-struct ClubMeets {
-    meets: Vec<ClubMeet>,
-    truncated: bool,
-}
-#[derive(Clone, Deserialize)]
-struct ClubMeet {
-    meet: String,
-    has_results: bool,
-}
 #[derive(Default)]
 struct MeetChoices {
     meets: Vec<String>,
     truncated: bool,
 }
-#[derive(Clone, Deserialize)]
-struct MeetStats {
-    total_athletes: i64,
-    gold_medals: i64,
-    silver_medals: i64,
-    bronze_medals: i64,
-    total_prs: i64,
-    perfect_6_for_6: i64,
-    total_weight_lifted: f64,
-    snatch_make_rate: i64,
-    cj_make_rate: i64,
-    combined_make_rate: i64,
-    athlete_results: Vec<AthleteResult>,
-}
-#[derive(Clone, Deserialize)]
-struct AthleteResult {
-    name: String,
-    weight_class: String,
-    snatch_best: f64,
-    cj_best: f64,
-    total: f64,
-    body_weight: f64,
-    #[serde(deserialize_with = "sent_or_null")]
-    snatch_medal: Option<String>,
-    #[serde(deserialize_with = "sent_or_null")]
-    cj_medal: Option<String>,
-    #[serde(deserialize_with = "sent_or_null")]
-    total_medal: Option<String>,
-    is_pr: bool,
-    perfect_lifts: bool,
-}
-
 #[component]
 pub fn ClubDashboard() -> impl IntoView {
     let page = use_page_address(catalog::CLUB_DASHBOARD);
     let club = query_param("club");
     let meet = query_param("meet");
-    let clubs = load_query::<Vec<String>>(queries::CLUBS);
+    let clubs = load_query(queries::CLUBS);
     let club_meets = Load::new(
         move || chosen(club.get()),
         |club| async move {
-            query_with::<ClubMeets, _>(queries::CLUB_MEETS, &ClubQuery { club })
+            query_with(queries::CLUB_MEETS, &ClubQuery { club })
                 .await
                 .map(club_meet_choices)
         },
@@ -92,7 +51,7 @@ pub fn ClubDashboard() -> impl IntoView {
                 meet: chosen(meet.get())?,
             })
         },
-        |query| async move { query_with::<MeetStats, _>(queries::CLUB_MEET_STATS, &query).await },
+        |query| async move { query_with(queries::CLUB_MEET_STATS, &query).await },
     );
     view! {
         <DataPage
@@ -149,7 +108,7 @@ fn club_meet_choices(answer: ClubMeets) -> MeetChoices {
 fn medal(value: &Option<String>) -> String {
     value
         .as_deref()
-        .map_or_else(|| NO_VALUE.to_owned(), capitalize_first)
+        .map_or_else(|| NO_VALUE.to_owned(), capitalized)
 }
 
 fn dashboard_metrics(stats: &MeetStats) -> Vec<(&'static str, String)> {
@@ -204,11 +163,11 @@ const ATHLETE_HEADERS: [&str; ATHLETE_COLUMNS] = [
     "6 for 6",
 ];
 
-fn athlete_cells(row: &AthleteResult) -> [String; ATHLETE_COLUMNS] {
+fn athlete_cells(row: &AthleteMeetResult) -> [String; ATHLETE_COLUMNS] {
     [
         row.name.clone(),
-        display_weight_class(&row.weight_class),
-        reference_value(row.body_weight),
+        row.weight_class.to_string(),
+        recorded_or_dash(row.body_weight),
         row.snatch_best.to_string(),
         medal(&row.snatch_medal),
         row.cj_best.to_string(),
@@ -223,29 +182,22 @@ fn athlete_cells(row: &AthleteResult) -> [String; ATHLETE_COLUMNS] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::api::{queries, wire, wire_fixture};
+    use crate::utils::api::{queries, wire};
 
     #[test]
-    fn a_clubs_meets_and_stats_read_the_servers_answers() {
-        let meets: Vec<ClubMeets> =
-            wire::read(queries::CLUB_MEETS, wire_fixture!("reference.clubMeets"));
+    fn a_clubs_meets_read_the_servers_answers() {
+        let meets = wire::fixture("reference:clubMeets").read(queries::CLUB_MEETS);
         let results: Vec<_> = meets
             .iter()
             .flat_map(|answer| answer.meets.iter().map(|meet| meet.has_results))
             .collect();
         assert_eq!(results, [false, true]);
-        let stats: Vec<MeetStats> = wire::read(
-            queries::CLUB_MEET_STATS,
-            wire_fixture!("reference.clubMeetStats"),
-        );
-        let athletes: Vec<_> = stats.iter().map(|stats| stats.total_athletes).collect();
-        assert_eq!(athletes, [3]);
     }
 
-    fn athlete(weight_class: &str, body_weight: f64) -> AthleteResult {
-        AthleteResult {
+    fn athlete(weight_class: &str, body_weight: f64) -> AthleteMeetResult {
+        AthleteMeetResult {
             name: "Test Athlete".to_owned(),
-            weight_class: weight_class.to_owned(),
+            weight_class: weight_class.into(),
             snatch_best: 100.0,
             cj_best: 125.0,
             total: 225.0,
@@ -294,10 +246,7 @@ mod tests {
 
     #[test]
     fn dashboard_metrics_have_stable_labels_and_units() {
-        let stats: Vec<MeetStats> = wire::read(
-            queries::CLUB_MEET_STATS,
-            wire_fixture!("reference.clubMeetStats"),
-        );
+        let stats = wire::read(queries::CLUB_MEET_STATS);
         let metrics = dashboard_metrics(&stats[0]);
         assert_eq!(metrics.first(), Some(&("Athletes", "3".to_owned())));
         assert!(metrics.contains(&("Weight Lifted", "384kg".to_owned())));

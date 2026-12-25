@@ -1,0 +1,19 @@
+min_version = "2026.9.2"
+
+[tools]
+rust = { version = "1.99.1", mr_boxington = true }
+"mr-boxington" = "1.28.0"
+"cargo:cargo-audit" = "latest"
+
+[tasks.lint]
+description = "Check formatting and run clippy"
+run = "cargo fmt --all -- --check && cargo clippy --all-targets --locked -- -D warnings"
+[tasks.test]
+description = "Check formatting and run the tests"
+run = "cargo fmt --all -- --check && cargo test --locked"
+[tasks.audit]
+description = "Audit third-party dependencies for known vulnerabilities"
+run = "cargo audit"
+[tasks.check-all]
+description = "Check formatting, run clippy, and run the tests"
+run = "cargo fmt --all -- --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked"

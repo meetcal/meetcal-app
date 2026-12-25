@@ -1,9 +1,9 @@
-use crate::types::lifting_results::LiftingResults;
 use crate::utils::cell::Cell;
 use crate::utils::output::{Rows, column};
 use crate::utils::stats::{Lift, attempt_habits};
+use meetcal_wire::answers::LiftingResult;
 
-pub(crate) fn make_rate_tables(rows: &[&LiftingResults]) -> (Rows, Rows) {
+pub(crate) fn make_rate_tables(rows: &[&LiftingResult]) -> (Rows, Rows) {
     let snatch = attempt_habits(rows, Lift::Snatch);
     let cj = attempt_habits(rows, Lift::CleanAndJerk);
 
