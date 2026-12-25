@@ -115,12 +115,31 @@ struct CompDataFilters {
             && event == nil && recordType == nil && meet == nil
     }
 
+    var list: String? { event ?? recordType ?? meet }
+
     static func clean(_ value: String?) -> String? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
             return nil
         }
         return trimmed
     }
+}
+
+struct CompDataKey {
+    let list: String?
+    let ageCategory: String?
+    let gender: String?
+    let weightClass: String?
+}
+
+struct CompDataList<Row> {
+    let name: String?
+    let ageCategory: String?
+    let gender: String?
+    let weightClass: String?
+    let rows: [Row]
+
+    var labels: [String?] { [name, gender, ageCategory, weightClass] }
 }
 
 enum CompDataDefaults {
@@ -140,6 +159,84 @@ enum CompDataDefaults {
         "u25",
         "senior",
     ]
+    static let recordType = "USAW"
+    static let recordsAgeCategoryOrder = ageCategoryOrder.filter { !["university", "u23", "u25"].contains($0) }
+
+    static func totals(in rows: [APIQualifyingTotalRow], given: CompDataFilters) -> CompDataList<APIQualifyingTotalRow> {
+        list(in: rows, given: given, preferred: event(in:)) {
+            CompDataKey(list: $0.event_name, ageCategory: $0.age_category, gender: $0.gender, weightClass: $0.weight_class)
+        }
+    }
+
+    static func rankings(in rows: [APIIntlRankingRow], given: CompDataFilters) -> CompDataList<APIIntlRankingRow> {
+        list(in: rows, given: given, preferred: { $0.first }) {
+            CompDataKey(list: $0.meet, ageCategory: $0.age_category, gender: $0.gender, weightClass: $0.weight_class)
+        }
+    }
+
+    static func standards(in rows: [APIStandardRow], given: CompDataFilters) -> CompDataList<APIStandardRow> {
+        list(in: rows, given: given, preferred: { $0.first }) {
+            CompDataKey(list: nil, ageCategory: $0.age_category, gender: $0.gender, weightClass: $0.weight_class)
+        }
+    }
+
+    static func records(in rows: [APIRecordRow], given: CompDataFilters) -> CompDataList<APIRecordRow> {
+        list(in: rows, given: given, preferred: recordType(in:), ageOrder: recordsAgeCategoryOrder) {
+            CompDataKey(list: $0.record_type, ageCategory: $0.age_category, gender: $0.gender, weightClass: $0.weight_class)
+        }
+    }
+
+    static func list<Row>(
+        in rows: [Row],
+        given: CompDataFilters,
+        preferred: ([String]) -> String?,
+        ageOrder: [String] = ageCategoryOrder,
+        key: (Row) -> CompDataKey
+    ) -> CompDataList<Row> {
+        let askedLists = given.list.map { SpokenName.matches($0, in: distinct(rows.map { key($0).list })) }
+        let matching = rows.filter { row in
+            let key = key(row)
+            return askedLists.map { $0.contains(key.list ?? "") } ?? true
+                && isSame(key.ageCategory, given.ageCategory)
+                && isSame(key.gender, given.gender)
+                && isSame(key.weightClass.map(weightClassKey), given.weightClass.map(weightClassKey))
+        }
+        guard !matching.isEmpty else {
+            return CompDataList(
+                name: given.list,
+                ageCategory: given.ageCategory,
+                gender: given.gender,
+                weightClass: given.weightClass,
+                rows: []
+            )
+        }
+        let name = preferred(distinct(matching.map { key($0).list }))
+        let listRows = matching.filter { key($0).list == name }
+        let ageCategory = ageCategory(in: distinct(listRows.map { key($0).ageCategory }), order: ageOrder)
+        let ageRows = listRows.filter { key($0).ageCategory == ageCategory }
+        let gender = gender(in: distinct(ageRows.map { key($0).gender }))
+        return CompDataList(
+            name: name,
+            ageCategory: ageCategory,
+            gender: gender,
+            weightClass: given.weightClass,
+            rows: ageRows.filter { key($0).gender == gender }
+        )
+    }
+
+    private static func isSame(_ value: String?, _ asked: String?) -> Bool {
+        guard let asked else { return true }
+        return value?.caseInsensitiveCompare(asked) == .orderedSame
+    }
+
+    private static func distinct(_ values: [String?]) -> [String] {
+        var seen = Set<String>()
+        return values.compactMap { $0 }.filter { seen.insert($0).inserted }
+    }
+
+    static func recordType(in types: [String]) -> String? {
+        types.contains(recordType) ? recordType : types.min(by: precedes)
+    }
 
     static func event(in events: [String]) -> String? {
         let sorted = newestFirst(events)
@@ -163,27 +260,21 @@ enum CompDataDefaults {
         return Int(event[prefix].dropLast()) ?? 0
     }
 
-    static func ageCategory(in categories: [String]) -> String? {
-        categories.contains(ageCategory) ? ageCategory : categories.min(by: isYounger)
+    static func ageCategory(in categories: [String], order: [String]) -> String? {
+        categories.contains(ageCategory) ? ageCategory : categories.min { isYounger($0, $1, order: order) }
     }
 
-    static func isYounger(_ lhs: String, _ rhs: String) -> Bool {
-        let ranks = (ageRank(lhs), ageRank(rhs))
+    private static func isYounger(_ lhs: String, _ rhs: String, order: [String]) -> Bool {
+        let ranks = (ageRank(lhs, order: order), ageRank(rhs, order: order))
         if ranks.0 != ranks.1 { return ranks.0 < ranks.1 }
-        guard let ages = mastersAges(lhs, rhs) else { return precedes(lhs, rhs) }
-        return ages.0 < ages.1
+        guard ranks.0 > order.count, let lhsAge = firstNumber(in: lhs), let rhsAge = firstNumber(in: rhs)
+        else { return precedes(lhs, rhs) }
+        return lhsAge < rhsAge
     }
 
-    static func ageRank(_ category: String) -> Int {
+    private static func ageRank(_ category: String, order: [String]) -> Int {
         let name = category.lowercased()
-        if let known = ageCategoryOrder.firstIndex(of: name) { return known }
-        return ageCategoryOrder.count + (name.hasPrefix("masters") ? 1 : 0)
-    }
-
-    static func mastersAges(_ lhs: String, _ rhs: String) -> (Int, Int)? {
-        guard ageRank(lhs) > ageCategoryOrder.count, let lhsAge = firstNumber(in: lhs), let rhsAge = firstNumber(in: rhs)
-        else { return nil }
-        return (lhsAge, rhsAge)
+        return order.firstIndex(of: name) ?? order.count + (name.hasPrefix("masters") ? 1 : 0)
     }
 
     private static func firstNumber(in text: String) -> Int? {
