@@ -463,7 +463,7 @@ fn Editor(opened: Opened, open_menu: RwSignal<Option<MenuId>>) -> impl IntoView 
             apply(options);
         }
     };
-    let build_label = Signal::derive(move || {
+    let build_label = Memo::new(move |_| {
         if on_published.get() {
             "Rebuild From Scratch"
         } else if work.with(Option::is_none) {
