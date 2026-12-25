@@ -1,7 +1,7 @@
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { fetchApiClubMeets } from '@/lib/api/clubs-api';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
-import { isClockCall } from './json-transport-stub';
+import { isClockCall } from '@/test-support/json-transport-stub';
 import { setApiTransportForTests, type ApiCall } from './transport';
 import { itemAt } from '@/test-support/checked-access';
 import { SUBSCRIBER_PASS, subscribeTestUser } from '@/test-support/subscriber';

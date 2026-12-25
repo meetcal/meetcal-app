@@ -3,7 +3,7 @@ import { normalizeAthleteName } from '@/lib/athletes';
 
 type ApiBests = { bestSnatch: number; bestCJ: number; bestTotal: number };
 type WindowLookup = (names: string[], cutoffDate?: string) => Promise<Record<string, ApiBests | undefined>>;
-type LatestRowsLookup = (names: string[], options: { latestOnly: true }) => Promise<AthleteMeetResult[]>;
+type LatestRowsLookup = (names: string[]) => Promise<AthleteMeetResult[]>;
 
 const ZERO: ApiBests = { bestSnatch: 0, bestCJ: 0, bestTotal: 0 };
 
@@ -39,7 +39,7 @@ export async function answerBestsOrLatest(
   if (!options?.latestWhenEmpty) return answer;
   const empty = names.filter((name) => !hasBest(window[name]));
   if (empty.length === 0) return answer;
-  const rows = await latestRowsLookup(empty, { latestOnly: true });
+  const rows = await latestRowsLookup(empty);
   const byName = new Map<string, AthleteMeetResult[]>();
   for (const row of rows) {
     const key = normalizeAthleteName(row.name);

@@ -9,7 +9,8 @@ import { getMeetAthletesTag } from "@/lib/database/offline-store-index";
 import { fetchAthletesWithSession, fetchRosterTagged, fetchSchedule } from "@/lib/database/queries";
 import { isNetworkAvailable, subscribeToNetworkChanges } from "@/lib/networkUtils";
 import type { Schedule } from "@/types/schedule";
-import { FRESH_SNAPSHOT_TTL_MS, isSnapshotFresh, useStartListData } from "./useStartListData";
+import { FRESH_SNAPSHOT_TTL_MS, isSnapshotFresh } from "@/lib/athletes";
+import { useStartListData } from "./useStartListData";
 
 jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/lib/database/meet-data-reads", () => ({ getMeetData: jest.fn() }));

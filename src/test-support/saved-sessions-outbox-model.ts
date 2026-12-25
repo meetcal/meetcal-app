@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { NetInfoState } from '@react-native-community/netinfo';
 import * as fc from 'fast-check';
 
-import { isClockCall } from '@/lib/api/json-transport-stub';
+import { isClockCall } from '@/test-support/json-transport-stub';
 import * as api from '@/lib/api/meetcal-api';
 import * as savedSessionsApi from '@/lib/api/saved-sessions-api';
 import { resetServerClockForTests } from '@/lib/api/server-clock';

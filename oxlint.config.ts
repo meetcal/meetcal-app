@@ -5,11 +5,17 @@ import casts from './lint-casts.cjs';
 import colors from './lint-colors.cjs';
 import commentPolicy from './comment-policy.cjs';
 import layers from './lint-layers.cjs';
+import owners from './lint-owners.cjs';
 import requestTimeouts from './lint-request-timeouts.cjs';
 
-const MEETCAL_RULE_MODULES = ['comment-policy.cjs', 'lint-casts.cjs', 'lint-colors.cjs', 'lint-layers.cjs', 'lint-request-timeouts.cjs'].map((module) =>
-  join(import.meta.dirname, module),
-);
+const MEETCAL_RULE_MODULES = [
+  'comment-policy.cjs',
+  'lint-casts.cjs',
+  'lint-colors.cjs',
+  'lint-layers.cjs',
+  'lint-owners.cjs',
+  'lint-request-timeouts.cjs',
+].map((module) => join(import.meta.dirname, module));
 const installedPackage = createRequire(import.meta.url).resolve;
 const THIRD_PARTY_PLUGINS = [
   { name: 'convex', specifier: installedPackage('@convex-dev/eslint-plugin') },
@@ -98,9 +104,6 @@ const TYPE_AWARE_RULES: DummyRuleMap = {
   'typescript/switch-exhaustiveness-check': 'error',
 };
 
-const MODAL_CLEARS_THE_DUO_BAND =
-  'Render AppModal from @/components/ui/AppModal: it hands its content the iPhone Duo side band to clear (useScreenHorizontalInsets).';
-
 const EFFECT_MODULES_LOAD_BY_PATH = {
   paths: ['effect', '@effect/atom-react'].map((name) => ({
     name,
@@ -117,7 +120,6 @@ const APP_SOURCE = ['src/**/*.{ts,tsx}'];
 const CONVEX_SOURCE = ['convex/**/*.ts'];
 const TYPED_SOURCES = ['src/**/*.{ts,tsx}', 'convex/**/*.ts', 'convex-tests/**/*.ts', 'scripts/**/*.ts'];
 const THE_TRANSPORT_THAT_RUNS_THE_INACTIVITY_TIMER = ['src/lib/api/network-policy.ts', 'src/lib/api/transport.ts'];
-const THE_MODAL_THAT_CLEARS_THE_DUO_BAND = 'src/components/ui/AppModal.tsx';
 const THE_MODULES_THAT_NAME_COLORS = ['src/constants/**'];
 const APP_LAYERS_BELOW_THE_UI = ['src/lib/**/*.{ts,tsx}', 'src/utils/**/*.{ts,tsx}'];
 const NODE_FILES = ['plugins/**/*.js', 'metro/**/*.js', 'jest/**/*.js', 'targets/**/*.js', '*.config.js', '*.cjs', '.prettierrc.js', 'jest.setup.js'];
@@ -132,6 +134,7 @@ const CONVEX_PLUGIN_RULES: DummyRuleMap = {
 };
 
 const PRODUCTION_SOURCE_OVERRIDES: OxlintOverride[] = [
+  { files: TYPED_SOURCES, rules: { [owners.ONE_OWNER_RULE]: ['error', owners.OWNED_NAMES] } },
   { files: TYPED_SOURCES, rules: { 'no-restricted-imports': ['error', EFFECT_MODULES_LOAD_BY_PATH] } },
   { files: CONVEX_SOURCE, excludeFiles: ['convex/_generated/**'], rules: CONVEX_PLUGIN_RULES },
   {
@@ -150,19 +153,6 @@ const PRODUCTION_SOURCE_OVERRIDES: OxlintOverride[] = [
     files: APP_SOURCE,
     excludeFiles: [...TESTS, ...TEST_SUPPORT, ...THE_TRANSPORT_THAT_RUNS_THE_INACTIVITY_TIMER],
     rules: { [requestTimeouts.WHOLE_REQUEST_TIMEOUT_RULE]: 'error' },
-  },
-  {
-    files: APP_SOURCE,
-    excludeFiles: [...TESTS, ...TEST_SUPPORT, THE_MODAL_THAT_CLEARS_THE_DUO_BAND],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: [...EFFECT_MODULES_LOAD_BY_PATH.paths, { name: 'react-native', importNames: ['Modal', 'default'], message: MODAL_CLEARS_THE_DUO_BAND }],
-          patterns: [{ group: ['react-native/Libraries/Modal/*'], message: MODAL_CLEARS_THE_DUO_BAND }],
-        },
-      ],
-    },
   },
   {
     files: APP_SOURCE,

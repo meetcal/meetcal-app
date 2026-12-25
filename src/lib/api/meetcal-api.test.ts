@@ -1,8 +1,8 @@
 import { clearHttpValidatorCache } from '@/lib/api/revalidated-reads';
 import { deleteSavedSession, deleteSavedSessions, fetchSavedSessions, putSavedSession } from '@/lib/api/saved-sessions-api';
-import { fetchApiAdaptiveRecords, fetchApiIntlRankings, fetchApiNationalRankings, fetchApiQualifyingTotals, fetchApiRecords, fetchApiStandards, fetchApiWsoAgeGroups, fetchApiWsoList, fetchApiWsoRecords } from '@/lib/api/reference-api';
+import { fetchApiAdaptiveRecords, fetchApiIntlRankingsTagged, fetchApiNationalRankingsTagged, fetchApiQualifyingTotalsTagged, fetchApiRecords, fetchApiStandardsTagged, fetchApiWsoAgeGroups, fetchApiWsoListTagged, fetchApiWsoRecordsTagged } from '@/lib/api/reference-api';
 import { fetchApiAthletes, fetchApiAthletesWithSession, fetchApiMeetByName, fetchApiMeets, fetchApiSchedule } from '@/lib/api/meets-api';
-import { fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNames } from '@/lib/api/clubs-api';
+import { fetchApiClubMeets, fetchApiClubMeetStats, fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
 import { fetchApiMeetPackageConditional, MEET_PACKAGE_INCLUDE, MEET_PACKAGE_TIMEOUT_MS } from '@/lib/api/meet-package-api';
 import { fetchApiRecentResultsByNames, fetchApiResultsByNames, fetchApiYearBestsByNames, NAMES_QUERY_CHUNK_SIZE, SMALL_ROWS_NAMES_CHUNK_SIZE, searchApi } from '@/lib/api/results-api';
 import { fetchUserPreferences, patchAutoUnsavePreference } from '@/lib/api/user-preferences-api';
@@ -10,13 +10,14 @@ import { resetServerClockForTests } from '@/lib/api/server-clock';
 import { MeetCalApiError, MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { refreshServerEntitlement, fetchAccessPass } from '@/lib/api/entitlement-api';
 import { issueSiriToken, revokeApiToken } from '@/lib/api/siri-tokens-api';
-import { callQuery, isClockCall } from './json-transport-stub';
+import { callQuery, isClockCall } from '@/test-support/json-transport-stub';
 import { ACCESS_PASS_LAST_WAIT_MS, ACCESS_PASS_READY_TIMEOUT_MS, ACCESS_PASS_TIMEOUT_MS, isPremiumCall, resetAccessPassSourceForTests, setAccessPassSource } from './premium-queries';
 import { setApiTransportForTests, TransportRequestError, type ApiCall } from './transport';
 import { ATTEMPT_HISTORY_YEARS, getHistoryCutoffDate, YEAR_BESTS_YEARS } from '@/utils/dateTime';
 import { itemAt } from '@/test-support/checked-access';
 import { REQUEST_INACTIVITY_TIMEOUT_MS } from '@/lib/api/network-policy';
 import { SUBSCRIBER_PASS, subscribeTestUser } from '@/test-support/subscriber';
+import { freshAnswer } from '@/test-support/fresh-answer';
 
 beforeEach(subscribeTestUser);
 
@@ -127,7 +128,7 @@ describe('meetcal API client', () => {
       token: 'clerk-token',
     });
 
-    await fetchApiClubNames();
+    await freshAnswer(fetchApiClubNamesTagged(null));
     expect(lastCall().fn).toBe('reference:clubs');
     expect(lastCall().token).toBeUndefined();
     expect(clockCalls().length).toBeGreaterThan(0);
@@ -137,9 +138,9 @@ describe('meetcal API client', () => {
   it('reads plain array list endpoints', async () => {
     const { dataCalls } = installTransport(answer(['Carolina', 'Ohio']));
 
-    await expect(fetchApiWsoList()).resolves.toEqual(['Carolina', 'Ohio']);
+    await expect(freshAnswer(fetchApiWsoListTagged(null))).resolves.toEqual(['Carolina', 'Ohio']);
     await expect(fetchApiWsoAgeGroups('Carolina')).resolves.toEqual(['Carolina', 'Ohio']);
-    await expect(fetchApiClubNames()).resolves.toEqual(['Carolina', 'Ohio']);
+    await expect(freshAnswer(fetchApiClubNamesTagged(null))).resolves.toEqual(['Carolina', 'Ohio']);
 
     expect(dataCalls().map(({ fn, args }) => [fn, args])).toEqual([
       ['reference:wsoList', { pass: SUBSCRIBER_PASS }],
@@ -152,7 +153,7 @@ describe('meetcal API client', () => {
   it('rejects the retired wrapped WSO list shape', async () => {
     installTransport(answer({ wsos: ['Carolina', 'Ohio'] }));
 
-    await expect(fetchApiWsoList()).rejects.toThrow('/data/wso/ expected an array response');
+    await expect(freshAnswer(fetchApiWsoListTagged(null))).rejects.toThrow('/data/wso/ expected an array response');
   });
 
   it('sends name lists as one array argument, so a comma inside a name stays one name', async () => {
@@ -166,7 +167,6 @@ describe('meetcal API client', () => {
       kind: 'query',
     });
     expect(lastCall().args.names).toEqual(['Nordstrom, Alexander', 'Athlete B']);
-    expect(lastCall().args.latestOnly).toBeUndefined();
   });
 
   it('always sends a cutoff for recent results, defaulting to the shared history window', async () => {
@@ -219,26 +219,26 @@ describe('meetcal API client', () => {
       [],
     ],
     [
-      'fetchApiStandards',
-      () => fetchApiStandards(),
+      'fetchApiStandardsTagged',
+      () => freshAnswer(fetchApiStandardsTagged(null)),
       { path: '/data/standards', fn: 'reference:standards', args: {}, conditional: true },
       [],
     ],
     [
-      'fetchApiQualifyingTotals',
-      () => fetchApiQualifyingTotals(),
+      'fetchApiQualifyingTotalsTagged',
+      () => freshAnswer(fetchApiQualifyingTotalsTagged(null)),
       { path: '/data/qualifying-totals', fn: 'reference:qualifyingTotals', args: {}, conditional: true },
       [],
     ],
     [
-      'fetchApiIntlRankings',
-      () => fetchApiIntlRankings(),
+      'fetchApiIntlRankingsTagged',
+      () => freshAnswer(fetchApiIntlRankingsTagged(null)),
       { path: '/data/intl-rankings', fn: 'reference:intlRankings', args: {}, conditional: true },
       [],
     ],
     [
-      'fetchApiNationalRankings',
-      () => fetchApiNationalRankings('USAW', 'Senior 89'),
+      'fetchApiNationalRankingsTagged',
+      () => freshAnswer(fetchApiNationalRankingsTagged(null, 'USAW', 'Senior 89')),
       {
         path: '/data/nat-rankings',
         fn: 'reference:nationalRankings',
@@ -248,8 +248,8 @@ describe('meetcal API client', () => {
       [],
     ],
     [
-      'fetchApiWsoRecords',
-      () => fetchApiWsoRecords('Ohio', 'Senior', 'Men'),
+      'fetchApiWsoRecordsTagged',
+      () => freshAnswer(fetchApiWsoRecordsTagged(null, 'Ohio', 'Senior', 'Men')),
       {
         path: '/data/wso/records',
         fn: 'reference:wsoRecords',
@@ -1122,36 +1122,36 @@ describe('JSON text answers', () => {
     ],
     ['fetchApiRecords', () => fetchApiRecords(), 'reference:records', [recordRow], [recordRow]],
     [
-      'fetchApiStandards',
-      () => fetchApiStandards(),
+      'fetchApiStandardsTagged',
+      () => freshAnswer(fetchApiStandardsTagged(null)),
       'reference:standards',
       [{ age_category: 'Senior', gender: 'Men', weight_class: '89kg', standard_a: 300, standard_b: 280 }],
       [{ standard_a: 300, standard_b: 280 }],
     ],
     [
-      'fetchApiQualifyingTotals',
-      () => fetchApiQualifyingTotals(),
+      'fetchApiQualifyingTotalsTagged',
+      () => freshAnswer(fetchApiQualifyingTotalsTagged(null)),
       'reference:qualifyingTotals',
       [{ event_name: 'Nationals', age_category: 'Senior', gender: 'Men', weight_class: '89kg', qualifying_total: 300 }],
       [{ event_name: 'Nationals', qualifying_total: 300 }],
     ],
     [
-      'fetchApiIntlRankings',
-      () => fetchApiIntlRankings(),
+      'fetchApiIntlRankingsTagged',
+      () => freshAnswer(fetchApiIntlRankingsTagged(null)),
       'reference:intlRankings',
       [{ meet: 'Worlds', ranking: 1, name: 'Athlete A', weight_class: '89kg', total: 380, percent_a: 101.5, gender: 'Men', age_category: 'Senior' }],
       [{ meet: 'Worlds', total: 380 }],
     ],
     [
-      'fetchApiNationalRankings',
-      () => fetchApiNationalRankings('USAW', 'Senior 89'),
+      'fetchApiNationalRankingsTagged',
+      () => freshAnswer(fetchApiNationalRankingsTagged(null, 'USAW', 'Senior 89')),
       'reference:nationalRankings',
       [{ name: 'Athlete A', total: 380 }],
       [{ name: 'Athlete A', total: 380 }],
     ],
     [
-      'fetchApiWsoRecords',
-      () => fetchApiWsoRecords('Ohio', 'Senior', 'Men'),
+      'fetchApiWsoRecordsTagged',
+      () => freshAnswer(fetchApiWsoRecordsTagged(null, 'Ohio', 'Senior', 'Men')),
       'reference:wsoRecords',
       [{ wso: 'Ohio', age_category: 'Senior', gender: 'Men', weight_class: '89kg', snatch_record: 150, cj_record: 190, total_record: 340 }],
       [{ wso: 'Ohio', total_record: 340 }],
@@ -1163,9 +1163,9 @@ describe('JSON text answers', () => {
       [{ weight_class: '71kg', snatch: 60, cj: 80, total: 140 }],
       [{ weight_class: '71kg', total: 140 }],
     ],
-    ['fetchApiWsoList', () => fetchApiWsoList(), 'reference:wsoList', ['Ohio', 'Carolina'], ['Ohio', 'Carolina']],
+    ['fetchApiWsoListTagged', () => freshAnswer(fetchApiWsoListTagged(null)), 'reference:wsoList', ['Ohio', 'Carolina'], ['Ohio', 'Carolina']],
     ['fetchApiWsoAgeGroups', () => fetchApiWsoAgeGroups('Ohio'), 'reference:wsoAgeGroups', ['Senior'], ['Senior']],
-    ['fetchApiClubNames', () => fetchApiClubNames(), 'reference:clubs', ['Club A', 'Café Club'], ['Club A', 'Café Club']],
+    ['fetchApiClubNamesTagged', () => freshAnswer(fetchApiClubNamesTagged(null)), 'reference:clubs', ['Club A', 'Café Club'], ['Club A', 'Café Club']],
   ])('%s decodes an { etag, json } answer and reuses it when the tag comes back alone', async (_name, invoke, fn, body, expected) => {
     const { dataCalls } = textRevalidating(body);
 
@@ -1477,11 +1477,9 @@ describe('premium reads and the access pass', () => {
     await expect(issueSiriToken('')).rejects.toThrow('requires an auth token');
   });
 
-  it('ends a token with the token itself, or with a Clerk session and its id', async () => {
+  it('ends a token with the token itself', async () => {
     const { lastCall } = installTransport(() => null);
     await revokeApiToken('jwt');
     expect(lastCall()).toMatchObject({ fn: 'apiTokens:revoke', kind: 'mutation', token: 'jwt', args: {} });
-    await revokeApiToken('clerk-token', 't1');
-    expect(lastCall()).toMatchObject({ token: 'clerk-token', args: { tokenId: 't1' } });
   });
 });

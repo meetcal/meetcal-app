@@ -11,6 +11,8 @@ export const CHAOS_COVERAGE_BACKLOG_REASON = 'No chaos suite drives it yet';
 export const MAX_CHAOS_SOURCES = 200;
 
 const MUTATION_EXPORT = /^export const ([A-Za-z_$][\w$]*)\s*=\s*(?:internalMutation|mutation)\s*\(/gm;
+const REGISTERED_EXPORT =
+  /^export const ([A-Za-z_$][\w$]*)\s*=\s*(?:query|mutation|action|internalQuery|internalMutation|internalAction|premiumQuery|regionalRecordsAction)\s*\((?:.*;$|[^]*?\n\S.*$)/gm;
 const MODULE_REEXPORT = /^export \* from ['"]\.\/([\w/.-]+?)(?:\.ts)?['"];?$/gm;
 const FUNCTION_REFERENCE = /\b(?:api|internal)((?:\s*\.\s*[A-Za-z_$][\w$]*)+)/g;
 const QUOTED_FUNCTION_NAME = /['"`]([\w/]+:[A-Za-z_$][\w$]*)['"`]/g;
@@ -44,18 +46,25 @@ const reexportedModules = (source: ConvexSource): string[] => {
   return [...source.text.matchAll(MODULE_REEXPORT)].map(([, target]) => `${dir}${target}`);
 };
 
-export const mutationsOf = (sources: readonly ConvexSource[]): string[] => {
+export const publishedModules = (sources: readonly ConvexSource[]): ReadonlyMap<string, string> => {
   const publishedAs = new Map<string, string>();
   for (const source of sources) {
     for (const target of reexportedModules(source)) publishedAs.set(target, publishedAs.get(source.module) ?? source.module);
   }
+  return publishedAs;
+};
+
+export const mutationsOf = (sources: readonly ConvexSource[]): string[] => {
+  const published = publishedModules(sources);
   const names = new Set<string>();
-  for (const source of sources) {
-    const module = publishedAs.get(source.module) ?? source.module;
-    for (const [, name] of source.text.matchAll(MUTATION_EXPORT)) names.add(`${module}:${name}`);
+  for (const { module, text } of sources) {
+    for (const [, name] of text.matchAll(MUTATION_EXPORT)) names.add(`${published.get(module) ?? module}:${name}`);
   }
   return [...names].sort();
 };
+
+export const registeredDeclarationsOf = (text: string): { name: string; declaration: string }[] =>
+  [...text.matchAll(REGISTERED_EXPORT)].map(([declaration, name = '']) => ({ name, declaration }));
 
 export const functionsReferencedIn = (source: string): string[] => {
   const found = new Set<string>();

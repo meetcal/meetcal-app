@@ -31,12 +31,6 @@ export async function isMockedMeet(meet: MeetName): Promise<boolean> {
   return mockedMeet === meet;
 }
 
-export async function getMockedMeet(): Promise<string | null> {
-  if (!__DEV__) return null;
-  await hydrate();
-  return mockedMeet;
-}
-
 export async function enableMockMeetData(meet: MeetName): Promise<void> {
   if (!__DEV__) return;
   hydrated = true;
