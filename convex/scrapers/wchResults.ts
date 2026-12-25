@@ -1,5 +1,6 @@
 'use node';
 
+import type { FileFormat } from './lib/fileFormat';
 import { v } from 'convex/values';
 import { internalAction, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
@@ -12,9 +13,9 @@ import { pdfRunLines } from './lib/pdf';
 import { readLegacyWorkbook } from './lib/wchLegacyWorkbook';
 import { readWorkbook } from './lib/xlsxRead';
 import { readWchBook, readWchWorkbook, type ParsedFile } from './parse/wchBooks';
-import { isDue, matchSample, matchWindow, meetIdentity, meetTitle, storedResults, type FileFormat, type LedgerEntry } from './parse/wchResults';
-import { listFiles, type ResultFile, type WchSource } from './wchListings';
-import { WCH_SOURCES } from '../lib/wch';
+import { isDue, matchSample, matchWindow, meetIdentity, meetTitle, storedResults, type LedgerEntry } from './parse/wchResults';
+import { listFiles, type ResultFile } from './wchListings';
+import { WCH_SOURCES, type WchSource } from '../lib/wch';
 
 const READ_SHARE = 0.6;
 const READ_DEADLINE_SHARE = 0.8;

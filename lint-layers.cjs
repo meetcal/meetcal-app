@@ -1,31 +1,63 @@
-const LIB_BELOW_UI_RULE = 'meetcal-layers/lib-below-ui';
+const { posix, relative } = require('node:path');
 
-const UI_LAYER_PREFIXES = ['@/components/', '@/app/', '@/hooks/', '@/contexts/'];
+const LAYER_ORDER_RULE = 'meetcal-layers/layer-order';
 
-const isUiLayer = (specifier) => typeof specifier === 'string' && UI_LAYER_PREFIXES.some((prefix) => specifier.startsWith(prefix));
+const ABOVE_THE_APPS_LOGIC = ['src/components/', 'src/app/', 'src/hooks/', 'src/contexts/'];
+const CONVEX_FOUNDATION = ['convex/lib/', 'convex/_generated/', 'convex/schema'];
 
-const libBelowUi = {
+const LAYERS = [
+  { in: 'src/lib/', refuses: ABOVE_THE_APPS_LOGIC, instead: 'src/lib and src/utils sit below components, screens, hooks and contexts.' },
+  { in: 'src/utils/', refuses: ABOVE_THE_APPS_LOGIC, instead: 'src/lib and src/utils sit below components, screens, hooks and contexts.' },
+  { in: 'convex/lib/', allows: CONVEX_FOUNDATION, instead: 'convex/lib is what every other Convex folder builds on: move what both need into convex/lib.' },
+  { in: 'convex/ingest/', refuses: ['convex/scrapers/'], instead: 'The write path does not depend on a scraper: a rule both need belongs in convex/lib.' },
+  { in: 'convex/views/', refuses: ['convex/scrapers/'], instead: 'Views do not depend on a scraper: a rule both need belongs in convex/lib.' },
+  {
+    in: 'convex/scrapers/lib/',
+    allows: ['convex/scrapers/lib/', ...CONVEX_FOUNDATION],
+    instead: 'convex/scrapers/lib sits below the parsers and the jobs: move what both need into convex/scrapers/lib.',
+  },
+];
+
+const APP_ALIAS = '@/';
+
+const targetOf = (importer, specifier) => {
+  if (specifier.startsWith(APP_ALIAS)) return `src/${specifier.slice(APP_ALIAS.length)}`;
+  return specifier.startsWith('.') ? posix.join(posix.dirname(importer), specifier) : null;
+};
+
+const isIn = (target, folders) => folders.some((folder) => target.startsWith(folder));
+
+const isRefused = (layer, target) => (layer.allows ? !isIn(target, layer.allows) : isIn(target, layer.refuses));
+
+const layerOrder = {
   meta: {
     type: 'problem',
-    docs: { description: 'Keep src/lib and src/utils from importing components, screens, hooks or contexts' },
+    docs: { description: 'Keep a lower layer from importing the layers built on it' },
     schema: [],
-    messages: { libBelowUi: 'src/lib and src/utils sit below components, screens, hooks and contexts.' },
+    messages: { layerOrder: '{{layer}} may not import {{target}}. {{instead}}' },
   },
   create(context) {
+    const importer = relative(context.cwd, context.filename).replaceAll('\\', '/');
+    const layers = LAYERS.filter((layer) => importer.startsWith(layer.in));
+    if (layers.length === 0) return {};
     const check = (source) => {
-      if (source?.type === 'Literal' && isUiLayer(source.value)) context.report({ node: source, messageId: 'libBelowUi' });
+      if (source?.type !== 'Literal' || typeof source.value !== 'string') return;
+      const target = targetOf(importer, source.value);
+      const layer = target === null ? undefined : layers.find((candidate) => isRefused(candidate, target));
+      if (layer) context.report({ node: source, messageId: 'layerOrder', data: { layer: layer.in, target, instead: layer.instead } });
     };
     return {
       ImportDeclaration: (node) => check(node.source),
       ExportNamedDeclaration: (node) => check(node.source),
       ExportAllDeclaration: (node) => check(node.source),
       ImportExpression: (node) => check(node.source),
+      TSImportType: (node) => check(node.source ?? node.argument?.literal ?? node.argument),
     };
   },
 };
 
 module.exports = {
   meta: { name: 'meetcal-layers' },
-  rules: { 'lib-below-ui': libBelowUi },
-  LIB_BELOW_UI_RULE,
+  rules: { 'layer-order': layerOrder },
+  LAYER_ORDER_RULE,
 };

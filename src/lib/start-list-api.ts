@@ -1,5 +1,6 @@
 import type { AthleteBests } from '@/data/types/athletes';
 import { uniqueAthleteNames } from '@/lib/athletes';
+import { SMALL_ROWS_NAMES_CHUNK_SIZE } from '@/lib/api/results-api';
 import { setWithinLimit } from '@/lib/bounded-map';
 import { getAllCachedLiftingResultsForAthlete } from '@/lib/database/athlete-history-store';
 import { getStoredAthleteBestsForNames, isAthleteBestsFresh, type StoredAthleteBests } from '@/lib/database/athlete-bests-store';
@@ -71,8 +72,6 @@ const lookupsInFlight = new Map<
   string,
   { lookup: Promise<AthleteBestsLookup>; stored: StoredAthleteBests | undefined }
 >();
-
-const JOINABLE_LOOKUP_MAX_NAMES = 100;
 
 async function settleFromLookup(
   athleteName: string,
@@ -176,7 +175,7 @@ export async function getLastYearBestsBatch(names: string[]): Promise<Record<str
   }
 
   const lookup = lookUpAthleteBests(missing);
-  if (missing.length <= JOINABLE_LOOKUP_MAX_NAMES) {
+  if (missing.length <= SMALL_ROWS_NAMES_CHUNK_SIZE) {
     missing.forEach((name) => lookupsInFlight.set(name, { lookup, stored: stored[name] }));
     const forget = () => {
       missing.forEach((name) => {

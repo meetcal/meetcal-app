@@ -1,4 +1,4 @@
-import { fakeDb, handlerOf } from './fakeDb';
+import { fakeDb, handlerOf } from './support/fakeDb';
 import {
   deleteLiftingResults,
   deleteMissingIntlRankingGroups,
@@ -17,7 +17,7 @@ import { itemAt } from '../convex/lib/json';
 
 jest.mock('../convex/lib/history', () => ({ writeHistories: jest.fn() }));
 jest.mock('../convex/lib/views', () => ({ bumpVersion: jest.fn() }));
-jest.mock('../convex/views', () => ({ scheduleRefresh: jest.fn() }));
+jest.mock('../convex/views/shared', () => ({ scheduleRefresh: jest.fn() }));
 
 const entry = (name: string, memberId: string, extra: Partial<Record<string, unknown>> = {}) => ({
   memberId,
@@ -411,6 +411,15 @@ describe('records and standards a source stops listing are deleted (#255)', () =
     const keep = [{ ageCategory: 'senior', gender: 'men', weightClass: '70kg' }, { ageCategory: 'u17', gender: 'women', weightClass: '45kg' }];
     expect(await prune({ db }, { recordType: 'USAW', keep })).toEqual({ deleted: ['Senior Men 71kg'] });
     expect(names(rows('records'))).toEqual(['USAW Senior Men 70kg', 'USAW U17 Women 45kg', 'IWF Senior Men 71kg']);
+  });
+
+  it('drops a Canadian class within the shared limit, but never a British one', async () => {
+    const stored = ['WCH', 'BWL'].flatMap((nation) => [record(nation, 'Senior', 'Men', '71kg'), record(nation, 'Senior', 'Men', '70kg')]);
+    const { db, rows } = fakeDb({ records: stored });
+    const keep = [{ ageCategory: 'Senior', gender: 'Men', weightClass: '70kg' }];
+    expect(await prune({ db }, { recordType: 'WCH', keep })).toEqual({ deleted: ['Senior Men 71kg'] });
+    await expect(prune({ db }, { recordType: 'BWL', keep })).rejects.toThrow('refusing to remove 1 British record classes');
+    expect(names(rows('records'))).toEqual(['WCH Senior Men 70kg', 'BWL Senior Men 71kg', 'BWL Senior Men 70kg']);
   });
 
   it('prunes only the groups a source read (a UMWF tab that failed keeps its classes)', async () => {

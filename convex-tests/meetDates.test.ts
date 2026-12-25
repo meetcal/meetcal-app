@@ -1,17 +1,10 @@
 import { scrapedMeetValues, setMeetStatus, setMeetTimeZone, updateMeetStatuses, upsertMeets } from '../convex/ingest';
-import { fakeMutationCtx } from './fakeDb';
+import { fakeMutationCtx, handlerOf } from './support/fakeDb';
 import { padMeetDates } from '../convex/migrations';
 import { canonicalMeetDate, isMeetTimeZone } from '../convex/lib/validation';
 import { meetDataProblems } from '../convex/scrapers/queries';
 import type { Doc, Id } from '../convex/_generated/dataModel';
 import { itemAt } from '../convex/lib/json';
-
-function handlerOf(registered: unknown): (ctx: unknown, args: unknown) => Promise<unknown> {
-  if (typeof registered !== 'function' || !('_handler' in registered) || typeof registered._handler !== 'function') {
-    throw new Error('Missing Convex handler');
-  }
-  return registered._handler as (ctx: unknown, args: unknown) => Promise<unknown>;
-}
 
 function meet(overrides: Partial<Doc<'meets'>> = {}): Doc<'meets'> {
   return {

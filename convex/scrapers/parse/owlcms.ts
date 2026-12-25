@@ -20,6 +20,7 @@ import { resultPages } from './wchPages';
 import { performance, weight, type Performance } from './wchPerformance';
 import type { Cell } from '../../lib/xlsx';
 import type { PdfLine } from '../lib/pdf';
+import { squash } from '../../lib/normalize';
 
 export type TableCell = { text: string; x: number };
 export type TableLine = readonly TableCell[];
@@ -160,7 +161,7 @@ function mastersDivision(sex: string, weight: string, start?: string, end?: stri
 }
 
 function division(text: string, sex: string, age: string): string | null {
-  text = text.trim().replace(/\s+/g, ' ').replace(/^Junnior/i, 'Junior').replace(/kg\+/i, '+kg');
+  text = squash(text).replace(/^Junnior/i, 'Junior').replace(/kg\+/i, '+kg');
   const written = WRITTEN_DIVISION.exec(text);
   if (written) {
     const gender = sexOf(written[2] ?? '');
@@ -275,7 +276,7 @@ function nameOf(line: TableLine, header: Header, tolerance: number): string | nu
     const split = parts.length === names.length ? parts.findIndex((part) => part.x >= boundary) : 1;
     names.push(...names.splice(0, Math.max(1, split)));
   }
-  return names.join(' ').replace(/\s+/g, ' ').trim();
+  return squash(names.join(' '));
 }
 
 function categoryAt(line: TableLine, header: Header, tolerance: number): string | undefined {

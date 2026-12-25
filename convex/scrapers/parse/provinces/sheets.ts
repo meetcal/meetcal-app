@@ -2,8 +2,9 @@ import type { Gender } from '../../../lib/gender';
 import { RECORD_PROVINCES } from '../../../lib/wsoSources';
 import type { Sheet } from '../../../lib/xlsx';
 import { mastersGroup } from '../wchMastersRecords';
-import { GENDERS, NATIONAL_AGES, squash } from '../wchRecords';
+import { GENDERS, NATIONAL_AGES } from '../wchRecords';
 import { provincialMasters, regionalTable, requireSections } from '../regionalRecords';
+import { squash } from '../../../lib/normalize';
 
 const SK = RECORD_PROVINCES.SK;
 const QC = RECORD_PROVINCES.QC;

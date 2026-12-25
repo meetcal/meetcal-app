@@ -3,7 +3,7 @@ import { meetSessionKey, meetSessionPrefix, wsoKey } from '../convex/lib/viewKey
 import { readViewJsonAnyAge, viewHeader } from '../convex/lib/views';
 import { athletesSessions } from '../convex/meets';
 import { buildMeet, buildWso } from '../convex/views';
-import { ANONYMOUS_AUTH, fakeDb, handlerOf } from './fakeDb';
+import { ANONYMOUS_AUTH, fakeDb, handlerOf } from './support/fakeDb';
 
 const MEET = 'Spring Open';
 const LONG_CLUB = 'x'.repeat(400_000);

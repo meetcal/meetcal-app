@@ -36,7 +36,7 @@ struct APIScheduleRow: Decodable {
     let weight_class: String
 }
 
-struct APIAthlete: Decodable {
+struct APIAthlete: Codable, Hashable {
     let member_id: String?
     let name: String
     let age: Int?
@@ -447,6 +447,13 @@ actor MeetCalAPI {
 
     func athletes(meet: String) async throws -> [APIAthlete] {
         try await query("meets:athletes", args: ["meet": meet])
+    }
+
+    func sessionAthletes(meet: String, sessionNumber: Int, platform: String) async throws -> [APIAthlete] {
+        try await query(
+            "meets:athletesSessions",
+            args: ["meet": meet, "sessionNumber": sessionNumber, "platform": platform]
+        )
     }
 
     func search(_ query: String) async throws -> APISearchResponse {

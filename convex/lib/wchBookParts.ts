@@ -1,4 +1,4 @@
-import { ON_JUNIOR_2015 } from './wchRegionalArchive';
+import { ON_JUNIOR_2015 } from './wchRegionalBooks';
 
 type Part = { title: string; date: string | null; ranges: [number, number][]; menStart?: [number, number]; equivalentHashes?: string[] };
 

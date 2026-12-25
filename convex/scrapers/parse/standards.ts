@@ -1,7 +1,7 @@
+import type { RecordClassName } from '../lib/recordClass';
 import { parseHtml } from '../lib/html';
 import { absoluteUrl } from '../lib/http';
 import { recordDate } from './holder';
-import type { RecordClassName } from './recordClass';
 
 export type Standard = RecordClassName & { standardA: number; standardB: number; validFrom?: string; validUntil?: string };
 

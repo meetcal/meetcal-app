@@ -1,14 +1,7 @@
-import { ConvexError } from 'convex/values';
-import {
-  deleteSavedSession,
-  deleteSavedSessions,
-  MAX_SAVED_SESSIONS_PER_USER,
-  putSavedSession,
-  SAVED_SESSION_WRITE_ORDER_PRUNE_BATCH,
-  SAVED_SESSION_WRITE_ORDER_TTL_MS,
-  savedSessions,
-} from '../convex/users';
-import { fakeDb, handlerOf } from './fakeDb';
+import { deleteSavedSession, deleteSavedSessions, putSavedSession, SAVED_SESSION_WRITE_ORDER_PRUNE_BATCH, SAVED_SESSION_WRITE_ORDER_TTL_MS, savedSessions } from '../convex/users';
+import { fakeDb, handlerOf } from './support/fakeDb';
+import { statusOf } from './support/errors';
+import { MAX_SAVED_SESSIONS_PER_USER } from '../convex/lib/requestLimits';
 
 const USER = 'user_1';
 const MEET = 'Spring Open';
@@ -43,16 +36,6 @@ function server(seed: Record<string, Record<string, unknown>[]> = {}) {
 }
 
 const at = (device: string, rev: number) => ({ device, rev });
-
-async function statusOf(promise: Promise<unknown>): Promise<number | 'ok'> {
-  try {
-    await promise;
-    return 'ok';
-  } catch (error) {
-    if (error instanceof ConvexError) return (error.data as { status: number }).status;
-    throw error;
-  }
-}
 
 afterEach(() => {
   jest.restoreAllMocks();

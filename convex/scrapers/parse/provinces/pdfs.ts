@@ -3,8 +3,9 @@ import { RECORD_PROVINCES } from '../../../lib/wsoSources';
 import { type PdfLine } from '../../lib/pdf';
 import { isoDate } from '../wchDates';
 import { mastersGroup } from '../wchMastersRecords';
-import { GENDERS, NATIONAL_AGES, squash } from '../wchRecords';
+import { GENDERS, NATIONAL_AGES } from '../wchRecords';
 import { regionalTable, provincialMasters, requireSections } from '../regionalRecords';
+import { squash } from '../../../lib/normalize';
 
 const { ON, QC, MB } = RECORD_PROVINCES;
 const ON_DIVISIONS: Record<string, string> = { JUVI: 'U15', YOUTH: 'Youth', JUNIOR: 'Junior', SENIOR: 'Senior' };

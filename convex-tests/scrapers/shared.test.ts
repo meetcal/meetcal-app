@@ -1,7 +1,7 @@
+import { setHolder, type RecordHolder } from '../../convex/scrapers/lib/recordClass';
 import { mapLimited } from '../../convex/lib/concurrency';
 import { fetchJson, fetchPdf, fetchText, HttpStatusError, throttledOrTransient, USER_AGENT, withRetries } from '../../convex/scrapers/lib/http';
 import { pyFloat, pyInt } from '../../convex/scrapers/lib/numbers';
-import { setHolder, type RecordHolder } from '../../convex/scrapers/parse/holder';
 import { columnDLift, plusLast } from '../../convex/scrapers/parse/wso/common';
 
 describe('shared scraper helpers', () => {

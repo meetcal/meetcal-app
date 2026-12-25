@@ -82,14 +82,22 @@ export async function signedInUser(ctx: QueryCtx): Promise<{ userId: string; via
   return { userId: identity.subject, via: 'meetcal' };
 }
 
+export async function isDeletedUser(ctx: QueryCtx, userId: string): Promise<boolean> {
+  const marker = await ctx.db
+    .query('deleted_users')
+    .withIndex('by_userId', (q) => q.eq('userId', userId))
+    .first();
+  return marker !== null;
+}
+
+export async function refuseDeletedUser(ctx: QueryCtx, userId: string): Promise<void> {
+  if (await isDeletedUser(ctx, userId)) throw apiError(403, 'account deleted');
+}
+
 export async function requireUserId(ctx: QueryCtx): Promise<string> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity || isMeetCalToken(identity)) throw apiError(401, 'unauthorized');
-  const deleted = await ctx.db
-    .query('deleted_users')
-    .withIndex('by_userId', (q) => q.eq('userId', identity.subject))
-    .first();
-  if (deleted) throw apiError(403, 'account deleted');
+  await refuseDeletedUser(ctx, identity.subject);
   return identity.subject;
 }
 

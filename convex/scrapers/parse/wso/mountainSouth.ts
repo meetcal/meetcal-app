@@ -1,8 +1,8 @@
+import { liftNamed, recordClass, setLift, type RecordHolder, type WsoRecord } from '../../lib/recordClass';
 import { itemAt } from '../../../lib/json';
 import type { PdfLine } from '../../lib/pdf';
-import { recordHolder, recordLift, type RecordHolder } from '../holder';
-import { liftNamed, recordClass, setLift } from '../recordClass';
-import { plusLast, type WsoRecord } from './common';
+import { recordHolder, recordLift } from '../holder';
+import { plusLast } from './common';
 
 export function mountainSouthPdfUrls(html: string): string[] {
   const start = html.indexOf('MOUNTAIN SOUTH WSO RECORDS');

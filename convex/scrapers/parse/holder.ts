@@ -1,8 +1,8 @@
 import { DAY_MS, isoDateOf, MONTH_NUMBERS as MONTHS, pad2 as pad } from '../../lib/dates';
 import { itemAt, groupOf } from '../../lib/json';
 import { pyInt } from '../lib/numbers';
-
-export type RecordHolder = { name: string; date?: string; location?: string };
+import type { RecordHolder } from '../lib/recordClass';
+import { squash } from '../../lib/normalize';
 
 const STANDARD = /^(?:(?:world|record|wso|state|american|national)\s+)?standard$/i;
 const EMPTY = /^(?:-+|–|—|#?n\/?a|none|tbd|vacant|open)?$/i;
@@ -13,7 +13,7 @@ function iso(year: number, month: number, day: number): string | null {
 }
 
 export function recordDate(raw: string | null | undefined): string | undefined {
-  const text = (raw ?? '').replace(/\s+/g, ' ').trim();
+  const text = squash(raw ?? '');
   if (EMPTY.test(text)) return undefined;
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(text);
   if (m) return iso(Number(m[1]), Number(m[2]), Number(m[3])) ?? text;
@@ -55,7 +55,7 @@ export function correctRecordDate(name: string, date: string | undefined, today:
 }
 
 export function recordLocation(...parts: (string | null | undefined)[]): string | undefined {
-  const kept = parts.map((part) => (part ?? '').replace(/\s+/g, ' ').trim()).filter((part) => !EMPTY.test(part));
+  const kept = parts.map((part) => squash(part ?? '')).filter((part) => !EMPTY.test(part));
   return kept.length ? [...new Set(kept)].join(', ') : undefined;
 }
 
@@ -66,7 +66,7 @@ export function recordHolder(
   ...location: (string | null | undefined)[]
 ): RecordHolder | undefined {
   if (value === null || value === undefined || value <= 0) return undefined;
-  const cleaned = (name ?? '').replace(/\s+/g, ' ').trim();
+  const cleaned = squash(name ?? '');
   const holder: RecordHolder = { name: EMPTY.test(cleaned) || STANDARD.test(cleaned) ? 'Standard' : cleaned };
   const when = correctRecordDate(holder.name, recordDate(date), new Date());
   if (when) holder.date = when;
@@ -75,15 +75,10 @@ export function recordHolder(
   return holder;
 }
 
-export function setHolder<K extends string>(record: { [key in K]?: RecordHolder }, key: K, holder: RecordHolder | undefined): void {
-  if (holder) record[key] = holder;
-  else delete record[key];
-}
-
 const WHOLE_KG = /^(\d+) ?kg$/i;
 
 export function recordLift(raw: string): number | null {
-  const text = raw.replace(/\s+/g, ' ').trim();
+  const text = squash(raw);
   if (EMPTY.test(text) || STANDARD.test(text)) return null;
   const kg = WHOLE_KG.exec(text);
   if (kg) return Number(kg[1]);

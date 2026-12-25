@@ -1,7 +1,7 @@
 import { keepStoredHolders, run } from '../../convex/scrapers/iwfRecords';
 import { isQuotaRefusal, UNBLOCK_URL } from '../../convex/scrapers/lib/browserless';
 import { describeFailure } from '../../convex/lib/cronAlerts';
-import { handlerOf } from '../fakeDb';
+import { handlerOf } from '../support/fakeDb';
 import { itemAt } from '../../convex/lib/json';
 
 jest.mock('../../convex/scrapers/parse/iwfRecords', () => ({

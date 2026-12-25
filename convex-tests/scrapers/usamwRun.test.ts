@@ -2,7 +2,7 @@ import { describeFailure } from '../../convex/lib/cronAlerts';
 import { fetchBytes } from '../../convex/scrapers/lib/http';
 import { pdfRunLines } from '../../convex/scrapers/lib/pdf';
 import { run } from '../../convex/scrapers/usamw';
-import { handlerOf } from '../fakeDb';
+import { handlerOf } from '../support/fakeDb';
 
 const STORAGE = 'https://storage.googleapis.com/bucket';
 

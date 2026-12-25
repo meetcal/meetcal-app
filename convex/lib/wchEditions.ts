@@ -1,5 +1,5 @@
-import { ALBERTA_RANKINGS, BC_RECORDS_URL, NOVA_SCOTIA_RECORDS, ON_RECORDS_URL, ON_RESULTS_URL, ONTARIO_MASTERS, ONTARIO_SENIORS, QC_EVENTS_URL, SK_RESULTS_URL } from '../../lib/wch';
-import { REGIONAL_BOOKS } from './wchRegionalArchive';
+import { ALBERTA_RANKINGS, BC_RECORDS_URL, NOVA_SCOTIA_RECORDS, ON_RECORDS_URL, ON_RESULTS_URL, ONTARIO_MASTERS, ONTARIO_SENIORS, QC_EVENTS_URL, SK_RESULTS_URL } from './wch';
+import { REGIONAL_BOOKS } from './wchRegionalBooks';
 import { ALBERTA_SHEETS, ALBERTA_WORKBOOK, WCH_BOOKS } from './wchBookParts';
 
 type DatedEdition = { title: string; date: string; evidence: string; hashes: string[] };
