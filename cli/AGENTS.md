@@ -31,10 +31,12 @@ The repository root's `AGENTS.md` applies here too: its hard rules (worktrees, n
 | `src/utils/groups.rs` | A club or WSO as a question to a server action, its years, and its not-found message |
 | `src/utils/comparison.rs` | The year-over-year table `compare`, `club-compare` and `wso-compare` print |
 | `src/utils/wrapped.rs` | Asking for one athlete's scored year, and why a year has no score |
-| `src/utils/filters.rs` | Shared options and how they are read: names, genders, dates, `DateRange` (`--year`, `--from`, `--to`), age categories, and the message when filters match nothing |
+| `src/utils/filters.rs` | Shared options and how they are read: names, genders, dates, `DateRange` (`--year`, `--from`, `--to`), age categories, and `Criterion`, which joins an option to the column it filters: `narrow` keeps the rows every criterion fits, `no_match` names the option at fault and its values |
 | `src/utils/names.rs`, `bests.rs`, `format.rs` | Known names and suggestions, past-year bests, display formats |
 | `src/utils/meet_names.rs` | A meet's series name (its name without year or sponsor) and its editions by year |
-| `src/utils/make_rate.rs`, `sort.rs` | Make-rate tables, weight-class ordering |
+| `src/utils/make_rate.rs` | Make-rate tables |
+| `src/utils/weight_class.rs` | `WeightClass`, the one reading of a class label ("+110kg", "110+", "48 KG"): its limit, whether it is open, how it prints and `sort_by_class`. `tests/fixtures/weight_classes.json` holds the labels it and `convex/lib/weightClass.ts` must read alike |
+| `src/server_limits.rs` | Tests only: every limit and class list the CLI copies from Convex, compared with the constant in `../convex/` |
 | `src/types/` | Every type parsed from a Convex answer |
 | `tests/it/` | Integration tests, one crate with a module per subject: help examples and refused arguments, and, against a local HTTP server, the retry policy, the access pass, the answer cache and `login`/`logout`. `support/` holds what they share: the scripted server, answers as Convex sends them, a saved login, and `meetcal`, which runs the binary with its own config and cache folders |
 | `tests/upgrade.rs` | `upgrade`, a crate of its own because it copies an executable and runs it |
@@ -72,7 +74,7 @@ Development builds keep file and line numbers in backtraces but leave out variab
 - run it with real names and its main flags, in `--format table`, `json` and `csv`: it exits 0, the table reads right, the JSON parses, and the CSV has its header;
 - run it with a misspelled meet, club, WSO or athlete name where it takes one, and check the suggestion.
 
-List what you ran in the PR's test plan, and anything you could not run and why. Unit tests use answer shapes written by hand, and CI never calls a deployment, so this local run is the only check that a command still works against live data.
+List what you ran in the PR's test plan, and anything you could not run and why. Tests parse recorded answers (`../fixtures/wire/`), and CI never calls a deployment, so this local run is the only check that a command still works against live data.
 
 CI (`.github/workflows/cli.yml` at the root) runs `cargo fmt --check`, `clippy -D warnings`, `cargo test --locked` and the changelog check on pull requests; the Dependency Audit workflow (`.github/workflows/dependency-audit.yml`) runs `cargo audit` on a pull request that changes `Cargo.toml`, `Cargo.lock` or `mise.toml` and every day, since advisories arrive without a change here, and keeps an issue open while the daily run fails; and the CLI Size workflow (`.github/workflows/cli-size.yml`, on changes to `cli/`) builds the release binary to check it against `scripts/check-size.sh`'s budgets (`cargo build --release` then `scripts/check-size.sh target/release/meetcal` runs the same check locally). The release workflow checks the changelog's section for the tagged version, runs the tests and the audit again beside the builds, before it publishes, and runs the size check on the Linux x64 archive before it uploads.
 
@@ -80,7 +82,8 @@ CI (`.github/workflows/cli.yml` at the root) runs `cargo fmt --check`, `clippy -
 
 - Commands print through `src/utils/output.rs` (`output::emit(Report::…)`), never `println!`: that is what makes `--format json|csv` work for every command.
 - Every data call goes through `src/utils/backend.rs`: add a query to `queries` (`src/utils/backend/catalog.rs`), never build a Convex URL in a command. A read times out when no answer comes or its bytes stop (`Sending` in `src/utils/transport.rs`); `clippy.toml`'s `disallowed-methods` refuses reqwest's whole-request `timeout` outside the transport and the upgrade download. Arguments are the query's own, camelCase (`serde_json::json!({ "ageCategory": age })`).
-- Name lists travel as JSON arrays, in batches of at most 100 names (the queries' limit); the commands batch 50.
+- A limit copied from Convex gets a row in `src/server_limits.rs`, which fails when either side changes alone. Released CLIs keep the value they were built with: lowering a limit on the server breaks them.
+- Name lists travel as JSON arrays, in batches of at most 100 names (the queries' limit).
 - Answer types are `serde` structs. A field that some answers lack (start-list rows carry no meet) is `#[serde(default)]` or an `Option`; free-form values from the data (platform names) are `String`, not enums.
 - Keep network code out of report logic: commands fetch, then call pure functions (stats, comparisons, meet matching) that tests can drive with fixture rows.
 - Errors are `anyhow` with context naming the query or the input; a user-facing failure says what to try (`bail!("No athletes found for WSO ...")`).

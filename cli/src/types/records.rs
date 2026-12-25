@@ -6,9 +6,6 @@ pub(crate) struct Record {
     pub(crate) snatch_record: f64,
     pub(crate) cj_record: f64,
     pub(crate) total_record: f64,
-    pub(crate) gender: String,
-    pub(crate) age_category: String,
-    pub(crate) record_type: String,
     #[serde(default)]
     pub(crate) snatch_by: Option<RecordHolder>,
     #[serde(default)]

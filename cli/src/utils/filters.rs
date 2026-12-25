@@ -149,65 +149,63 @@ pub(crate) fn category(value: &str) -> Result<String> {
     }
 }
 
-pub(crate) struct Filter<'a> {
-    pub(crate) option: &'a str,
-    pub(crate) value: &'a str,
-}
-
-pub(crate) fn same_ignoring_case_and_surrounding_space(a: &str, b: &str) -> bool {
+fn same_ignoring_case_and_surrounding_space(a: &str, b: &str) -> bool {
     a.trim().eq_ignore_ascii_case(b.trim())
 }
 
-pub(crate) fn server_filters<const N: usize>(
-    filters: [(&str, &str); N],
-) -> serde_json::Map<String, serde_json::Value> {
-    filters
-        .into_iter()
-        .filter(|(_, value)| !value.trim().is_empty())
-        .map(|(name, value)| (name.to_string(), serde_json::Value::from(value)))
-        .collect()
+pub(crate) struct Criterion<'a, T> {
+    pub(crate) option: &'static str,
+    pub(crate) wanted: &'a str,
+    pub(crate) of: fn(&T) -> &str,
 }
 
-pub(crate) fn no_match(what: &str, filters: &[Filter], rows: &[Vec<&str>]) -> Error {
-    let same = same_ignoring_case_and_surrounding_space;
-    let mut remaining: Vec<&Vec<&str>> = rows.iter().collect();
-    for (index, filter) in filters.iter().enumerate() {
-        let matching: Vec<&Vec<&str>> = remaining
-            .iter()
-            .copied()
-            .filter(|row| {
-                row.get(index)
-                    .is_some_and(|value| same(value, filter.value))
-            })
-            .collect();
-        if !matching.is_empty() {
-            remaining = matching;
+impl<T> Criterion<'_, T> {
+    fn matches(&self, row: &T) -> bool {
+        same_ignoring_case_and_surrounding_space((self.of)(row), self.wanted)
+    }
+}
+
+pub(crate) fn narrow<T>(what: &str, mut rows: Vec<T>, criteria: &[Criterion<T>]) -> Result<Vec<T>> {
+    let fits = |row: &T| criteria.iter().all(|criterion| criterion.matches(row));
+    if !rows.iter().any(fits) {
+        return Err(no_match(what, &rows, criteria));
+    }
+    rows.retain(fits);
+    Ok(rows)
+}
+
+pub(crate) fn no_match<T>(what: &str, rows: &[T], criteria: &[Criterion<T>]) -> Error {
+    let mut remaining: Vec<&T> = rows.iter().collect();
+    let mut given = String::new();
+    for criterion in criteria {
+        if remaining.iter().any(|row| criterion.matches(row)) {
+            remaining.retain(|row| criterion.matches(row));
+            given.push_str(&format!(
+                " {} {}",
+                criterion.option,
+                criterion.wanted.trim()
+            ));
             continue;
         }
         let mut available: Vec<&str> = remaining
             .iter()
-            .filter_map(|row| row.get(index).copied())
+            .map(|row| (criterion.of)(row))
             .filter(|value| !value.trim().is_empty())
             .collect();
         available.sort_by_key(|value| value.to_lowercase());
-        available.dedup_by(|a, b| same(a, b));
-        let given: Vec<String> = filters
-            .iter()
-            .take(index)
-            .map(|earlier| format!("{} {}", earlier.option, earlier.value))
-            .collect();
+        available.dedup_by(|a, b| same_ignoring_case_and_surrounding_space(a, b));
         let scope = if given.is_empty() {
             String::new()
         } else {
-            format!(" with {}", given.join(" "))
+            format!(" with{given}")
         };
         if available.is_empty() {
             return anyhow!("No {what} found{scope}.");
         }
         return anyhow!(
             "No {what} for {} \"{}\"{scope}. Try one of: {}",
-            filter.option,
-            filter.value,
+            criterion.option,
+            criterion.wanted,
             available.join(", ")
         );
     }
@@ -320,35 +318,58 @@ mod tests {
         assert!(error.starts_with("Unknown age category \"Junk\"; use Senior, Junior"));
     }
 
-    fn rows() -> Vec<Vec<&'static str>> {
-        vec![
-            vec!["Senior", "Men", "Nationals"],
-            vec!["Junior", "Men", "Nationals"],
-            vec!["Senior", "Women", "American Open Finals"],
-            vec!["Senior", "Men", "American Open Finals"],
-        ]
-    }
+    type Row = [&'static str; 3];
 
-    fn filters<'a>(age: &'a str, gender: &'a str, event: &'a str) -> Vec<Filter<'a>> {
-        vec![
-            Filter {
+    const ROWS: [Row; 4] = [
+        ["Senior", "Men", "Nationals"],
+        ["Junior", "Men", "Nationals"],
+        ["Senior", "Women", "American Open Finals"],
+        ["Senior", "Men", "American Open Finals"],
+    ];
+
+    fn criteria<'a>(age: &'a str, gender: &'a str, event: &'a str) -> [Criterion<'a, Row>; 3] {
+        [
+            Criterion {
                 option: "--age",
-                value: age,
+                wanted: age,
+                of: |row| row[0],
             },
-            Filter {
+            Criterion {
                 option: "--gender",
-                value: gender,
+                wanted: gender,
+                of: |row| row[1],
             },
-            Filter {
+            Criterion {
                 option: "--event",
-                value: event,
+                wanted: event,
+                of: |row| row[2],
             },
         ]
     }
 
     #[test]
+    fn rows_narrow_to_the_ones_every_criterion_fits() {
+        let narrowed = narrow(
+            "totals",
+            ROWS.to_vec(),
+            &criteria(" senior", "MEN", "nationals "),
+        );
+        assert_eq!(narrowed.unwrap(), [ROWS[0]]);
+        assert_eq!(narrow("totals", ROWS.to_vec(), &[]).unwrap(), ROWS);
+        let error = narrow(
+            "totals",
+            ROWS.to_vec(),
+            &criteria("U99", "Men", "Nationals"),
+        );
+        assert_eq!(
+            error.unwrap_err().to_string(),
+            "No totals for --age \"U99\". Try one of: Junior, Senior"
+        );
+    }
+
+    #[test]
     fn lists_what_the_earlier_filters_leave() {
-        let error = no_match("totals", &filters("senior", "Women", "Nationals"), &rows());
+        let error = no_match("totals", &ROWS, &criteria("senior", "Women", "Nationals"));
         assert_eq!(
             error.to_string(),
             "No totals for --event \"Nationals\" with --age senior --gender Women. Try one of: \
@@ -358,7 +379,7 @@ mod tests {
 
     #[test]
     fn says_when_there_is_nothing_at_all() {
-        let error = no_match("totals", &filters("Senior", "Men", "Nationals"), &[]);
+        let error = no_match("totals", &[], &criteria("Senior", "Men", "Nationals"));
         assert_eq!(error.to_string(), "No totals found.");
     }
 }

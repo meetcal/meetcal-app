@@ -1,7 +1,7 @@
 use comfy_table::Table;
 
 use crate::types::records::RecordHolder;
-use crate::utils::stats::weight_class;
+use crate::utils::weight_class::WeightClass;
 
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -126,7 +126,7 @@ pub(crate) fn display_body_weight(kilograms: f64) -> String {
 }
 
 pub(crate) fn display_weight_class(value: &str) -> String {
-    weight_class(value).map_or_else(|| value.trim().to_string(), |class| format!("{class}kg"))
+    WeightClass::parse(value).map_or_else(|| value.trim().to_string(), |class| format!("{class}kg"))
 }
 
 fn record_weight(value: Option<f64>) -> String {

@@ -6,10 +6,7 @@ use serde_json::json;
 use crate::types::standards::{QualifyingTotal, QualifyingTotalCategory};
 use crate::utils::backend::{queries, query};
 use crate::utils::federations::HIDDEN_FEDERATIONS;
-use crate::utils::filters::{
-    Filter, gender_as_matched, is_gender, no_match, same_ignoring_case_and_surrounding_space,
-    server_filters,
-};
+use crate::utils::filters::{Criterion, gender_as_matched, no_match};
 use crate::utils::format::display_weight_class;
 use crate::utils::output::{self, Report};
 use crate::utils::stats::Gender;
@@ -27,7 +24,7 @@ pub struct QualTotalsArgs {
     #[arg(
         help = "Age groups include U11, U13, U15, U17, U20, U23, U25, Junior, University, Senior, Masters 30, Masters 35, Masters 40, Masters 45, Masters 50, Masters 55, Masters 60, Masters 65, Masters 70, Masters 75, Masters 80, Masters 85, or Masters 90"
     )]
-    #[arg(long, short = 'a')]
+    #[arg(long, short = 'a', value_parser = crate::utils::filters::parse_name)]
     pub age: String,
 
     #[arg(help = "Gender: Men or Women (m, f, male and female work too)")]
@@ -40,38 +37,53 @@ pub struct QualTotalsArgs {
 }
 
 pub async fn run(args: QualTotalsArgs) -> Result<()> {
-    let mut filters = server_filters([
-        ("event", args.event.as_str()),
-        ("ageCategory", args.age.as_str()),
-        ("gender", args.gender.label()),
-    ]);
-    filters.insert("includeFederations".into(), json!(HIDDEN_FEDERATIONS));
-    let totals: Vec<QualifyingTotal> = query(queries::QUALIFYING_TOTALS, &filters).await?;
-    let matching = match selected(totals, &args.age, args.gender, &args.event) {
-        Ok(matching) => matching,
-        Err(_) => {
-            let categories: Vec<QualifyingTotalCategory> = query(
-                queries::QUALIFYING_TOTAL_CATEGORIES,
-                &json!({ "includeFederations": HIDDEN_FEDERATIONS }),
-            )
-            .await?;
-            let rows: Vec<Vec<&str>> = categories
-                .iter()
-                .map(|row| {
-                    vec![
-                        row.age_category.as_str(),
-                        gender_as_matched(&row.gender),
-                        row.event_name.as_str(),
-                    ]
-                })
-                .collect();
-            return Err(unmatched(&args.age, args.gender, &args.event, &rows));
-        }
-    };
+    let totals: Vec<QualifyingTotal> = query(
+        queries::QUALIFYING_TOTALS,
+        &json!({
+            "event": args.event,
+            "ageCategory": args.age,
+            "gender": args.gender.label(),
+            "includeFederations": HIDDEN_FEDERATIONS,
+        }),
+    )
+    .await?;
+    if totals.is_empty() {
+        let categories: Vec<QualifyingTotalCategory> = query(
+            queries::QUALIFYING_TOTAL_CATEGORIES,
+            &json!({ "includeFederations": HIDDEN_FEDERATIONS }),
+        )
+        .await?;
+        let criteria = criteria(&args.age, args.gender, &args.event);
+        return Err(no_match("qualifying totals", &categories, &criteria));
+    }
 
-    output::emit(report(matching));
+    output::emit(report(totals));
 
     Ok(())
+}
+
+fn criteria<'a>(
+    age: &'a str,
+    gender: Gender,
+    event: &'a str,
+) -> [Criterion<'a, QualifyingTotalCategory>; 3] {
+    [
+        Criterion {
+            option: "--age",
+            wanted: age,
+            of: |row| &row.age_category,
+        },
+        Criterion {
+            option: "--gender",
+            wanted: gender.label(),
+            of: |row| gender_as_matched(&row.gender),
+        },
+        Criterion {
+            option: "--event",
+            wanted: event,
+            of: |row| &row.event_name,
+        },
+    ]
 }
 
 pub(crate) fn report(totals: Vec<QualifyingTotal>) -> Report {
@@ -107,53 +119,6 @@ pub(crate) fn report(totals: Vec<QualifyingTotal>) -> Report {
         table.add_row(row);
     }
     Report::single("qualifying_totals", table)
-}
-
-pub(crate) fn selected(
-    totals: Vec<QualifyingTotal>,
-    age: &str,
-    gender: Gender,
-    event: &str,
-) -> Result<Vec<QualifyingTotal>> {
-    let same = same_ignoring_case_and_surrounding_space;
-    let (matching, others): (Vec<QualifyingTotal>, Vec<QualifyingTotal>) =
-        totals.into_iter().partition(|row| {
-            same(&row.age_category, age)
-                && is_gender(&row.gender, gender)
-                && same(&row.event_name, event)
-        });
-    if matching.is_empty() {
-        let rows: Vec<Vec<&str>> = others
-            .iter()
-            .map(|row| {
-                vec![
-                    row.age_category.as_str(),
-                    gender_as_matched(&row.gender),
-                    row.event_name.as_str(),
-                ]
-            })
-            .collect();
-        return Err(unmatched(age, gender, event, &rows));
-    }
-    Ok(matching)
-}
-
-fn unmatched(age: &str, gender: Gender, event: &str, rows: &[Vec<&str>]) -> anyhow::Error {
-    let filters = [
-        Filter {
-            option: "--age",
-            value: age,
-        },
-        Filter {
-            option: "--gender",
-            value: gender.label(),
-        },
-        Filter {
-            option: "--event",
-            value: event,
-        },
-    ];
-    no_match("qualifying totals", &filters, rows)
 }
 
 #[cfg(test)]
@@ -215,28 +180,29 @@ mod tests {
     }
 
     #[test]
-    fn totals_match_ignoring_case_and_space_for_either_gender() {
-        let classes = |age: &str, gender: Gender, event: &str| -> Vec<String> {
-            selected(totals(), age, gender, event)
-                .unwrap()
-                .into_iter()
-                .map(|row| row.weight_class)
-                .collect()
+    fn no_totals_names_the_filter_at_fault_from_the_categories() {
+        let category = |age: &str, gender: &str, event: &str| QualifyingTotalCategory {
+            event_name: event.into(),
+            gender: gender.into(),
+            age_category: age.into(),
         };
-        assert_eq!(classes(" junior", Gender::Men, "2027 nationals "), ["60"]);
-        assert_eq!(classes("Junior", Gender::Women, "2027 Nationals"), ["48"]);
-        assert_eq!(classes("Senior", Gender::Men, "2027 Finals"), ["65"]);
-    }
-
-    #[test]
-    fn a_total_filter_that_matches_nothing_names_the_filter_at_fault() {
-        let error = selected(totals(), "Junior", Gender::Men, "2027 Nationls")
-            .expect_err("matched nothing")
-            .to_string();
+        let categories = [
+            category("Junior", "Men", "2027 Nationals"),
+            category("Senior ", "Men", "2027 Finals"),
+        ];
+        let error = |age: &str, event: &str| {
+            let criteria = criteria(age, Gender::Men, event);
+            no_match("qualifying totals", &categories, &criteria).to_string()
+        };
         assert_eq!(
-            error,
+            error("Junior", "2027 Nationls"),
             "No qualifying totals for --event \"2027 Nationls\" with --age Junior --gender Men. \
              Try one of: 2027 Nationals"
+        );
+        assert_eq!(
+            error("senior", "2027 Nationals"),
+            "No qualifying totals for --event \"2027 Nationals\" with --age senior --gender Men. \
+             Try one of: 2027 Finals"
         );
     }
 }

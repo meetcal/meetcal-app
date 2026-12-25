@@ -15,8 +15,8 @@ use crate::utils::format::{NO_VALUE, number, us_date};
 use crate::utils::output::{self, Report};
 use crate::utils::stats::{
     Division, Gender, Lift, PLAUSIBLE_BODY_WEIGHT, chronological, valid_lift, valid_total,
-    weight_class,
 };
+use crate::utils::weight_class::WeightClass;
 
 #[derive(Parser)]
 #[command(
@@ -49,14 +49,77 @@ pub struct QualifyArgs {
 }
 
 pub(crate) const CLASS_CHANGE: &str = "2026-08-01";
-const SENIOR_MEN: &[&str] = &["60", "65", "70", "75", "85", "95", "110", "110+"];
-const SENIOR_WOMEN: &[&str] = &["49", "53", "57", "61", "69", "77", "86", "86+"];
-const U17_MEN: &[&str] = &["55", "60", "65", "70", "75", "85", "95", "95+"];
-const U17_WOMEN: &[&str] = &["45", "49", "53", "57", "61", "69", "77", "77+"];
-const U15_MEN: &[&str] = &["50", "55", "60", "65", "70", "75", "85", "95", "95+"];
-const U15_WOMEN: &[&str] = &["45", "49", "53", "57", "61", "69", "77", "77+"];
+const fn up_to(kilograms: f64) -> WeightClass {
+    WeightClass::up_to(kilograms)
+}
 
-fn current_classes(gender: Gender, category: Option<&str>) -> Option<&'static [&'static str]> {
+const fn over(kilograms: f64) -> WeightClass {
+    WeightClass::over(kilograms)
+}
+
+pub(crate) const SENIOR_MEN: &[WeightClass] = &[
+    up_to(60.0),
+    up_to(65.0),
+    up_to(70.0),
+    up_to(75.0),
+    up_to(85.0),
+    up_to(95.0),
+    up_to(110.0),
+    over(110.0),
+];
+pub(crate) const SENIOR_WOMEN: &[WeightClass] = &[
+    up_to(49.0),
+    up_to(53.0),
+    up_to(57.0),
+    up_to(61.0),
+    up_to(69.0),
+    up_to(77.0),
+    up_to(86.0),
+    over(86.0),
+];
+pub(crate) const U17_MEN: &[WeightClass] = &[
+    up_to(55.0),
+    up_to(60.0),
+    up_to(65.0),
+    up_to(70.0),
+    up_to(75.0),
+    up_to(85.0),
+    up_to(95.0),
+    over(95.0),
+];
+pub(crate) const U17_WOMEN: &[WeightClass] = &[
+    up_to(45.0),
+    up_to(49.0),
+    up_to(53.0),
+    up_to(57.0),
+    up_to(61.0),
+    up_to(69.0),
+    up_to(77.0),
+    over(77.0),
+];
+pub(crate) const U15_MEN: &[WeightClass] = &[
+    up_to(50.0),
+    up_to(55.0),
+    up_to(60.0),
+    up_to(65.0),
+    up_to(70.0),
+    up_to(75.0),
+    up_to(85.0),
+    up_to(95.0),
+    over(95.0),
+];
+pub(crate) const U15_WOMEN: &[WeightClass] = &[
+    up_to(45.0),
+    up_to(49.0),
+    up_to(53.0),
+    up_to(57.0),
+    up_to(61.0),
+    up_to(69.0),
+    up_to(77.0),
+    over(77.0),
+];
+
+fn current_classes(gender: Gender, category: Option<&str>) -> Option<&'static [WeightClass]> {
     let is = |name: &str| category.is_some_and(|category| category.eq_ignore_ascii_case(name));
     if is("U13") || is("U11") {
         return None;
@@ -71,19 +134,11 @@ fn current_classes(gender: Gender, category: Option<&str>) -> Option<&'static [&
     })
 }
 
-fn class_for(body_weight: f64, classes: &[&str]) -> Option<String> {
+fn class_for(body_weight: f64, classes: &[WeightClass]) -> Option<WeightClass> {
     classes
         .iter()
-        .find(|class| class.ends_with('+') || class_limit(class) >= body_weight)
-        .map(|class| class.to_string())
-}
-
-pub(crate) fn class_limit(class: &str) -> f64 {
-    if class.ends_with('+') {
-        f64::INFINITY
-    } else {
-        class.parse().unwrap_or(f64::INFINITY)
-    }
+        .copied()
+        .find(|class| class.limit() >= body_weight)
 }
 
 pub(crate) fn bests_within(rows: &[LiftingResults], cutoff: &str, limit: f64) -> (f64, f64, f64) {
@@ -107,8 +162,8 @@ pub(crate) fn bests_within(rows: &[LiftingResults], cutoff: &str, limit: f64) ->
 pub(crate) struct Target {
     pub(crate) gender: Gender,
     pub(crate) categories: Vec<String>,
-    pub(crate) class: String,
-    pub(crate) retired: Option<String>,
+    pub(crate) class: WeightClass,
+    pub(crate) retired: Option<WeightClass>,
 }
 
 fn usa_results(rows: Vec<LiftingResults>) -> Vec<LiftingResults> {
@@ -139,7 +194,7 @@ pub async fn run(args: QualifyArgs) -> Result<()> {
     )?;
 
     let cutoff = cutoff_date(Utc::now().date_naive(), YEAR_BESTS_YEARS);
-    let limit = class_limit(&target.class);
+    let limit = target.class.limit();
     let (snatch, cj, total) = bests_within(&rows, &cutoff, limit);
 
     output::emit(report(
@@ -160,7 +215,7 @@ pub(crate) fn report(
     totals: &[QualifyingTotal],
 ) -> Report {
     let name = latest.name.clone();
-    let limit = class_limit(&target.class);
+    let limit = target.class.limit();
     let mut athlete = Table::new();
     athlete.set_header(vec![
         "Athlete",
@@ -231,24 +286,24 @@ pub(crate) fn target(
         None => division.category.clone(),
     };
     let (class, retired) = match class {
-        Some(class) => match weight_class(class) {
+        Some(class) => match WeightClass::parse(class) {
             Some(class) => (class, None),
             None => bail!(
                 "Weight class (--class, -c) must look like 89 or 110+, not \"{class}\"; \
                  the age category is --category (-a)"
             ),
         },
-        None => match &division.weight_class {
+        None => match division.weight_class {
             Some(class) => match current_classes(gender, primary.as_deref()) {
-                Some(current) if !current.contains(&class.as_str()) => {
+                Some(current) if !current.contains(&class) => {
                     match class_for(body_weight, current)
                         .filter(|_| PLAUSIBLE_BODY_WEIGHT.contains(&body_weight))
                     {
-                        Some(replacement) => (replacement, Some(class.clone())),
-                        None => (class.clone(), None),
+                        Some(replacement) => (replacement, Some(class)),
+                        None => (class, None),
                     }
                 }
-                _ => (class.clone(), None),
+                _ => (class, None),
             },
             None => bail!("Could not tell the weight class from the latest result; pass --class"),
         },
@@ -293,7 +348,7 @@ pub(crate) fn standards_table(standards: &[Standards], target: &Target, total: f
         let Some(standard) = standards.iter().find(|s| {
             s.age_category.eq_ignore_ascii_case(wanted)
                 && filters::is_gender(&s.gender, target.gender)
-                && weight_class(&s.weight_class).as_deref() == Some(target.class.as_str())
+                && WeightClass::parse(&s.weight_class) == Some(target.class)
         }) else {
             continue;
         };
@@ -318,7 +373,7 @@ pub(crate) fn totals_table(totals: &[QualifyingTotal], target: &Target, total: f
                 .iter()
                 .any(|c| t.age_category.eq_ignore_ascii_case(c))
                 && filters::is_gender(&t.gender, target.gender)
-                && weight_class(&t.weight_class).as_deref() == Some(target.class.as_str())
+                && WeightClass::parse(&t.weight_class) == Some(target.class)
         })
         .collect();
     rows.sort_by(|a, b| {
@@ -361,11 +416,11 @@ mod tests {
         let target = target(&division, 84.0, None, None).unwrap();
         assert_eq!(target.gender, Gender::Men);
         assert_eq!(target.categories, ["Junior", "Senior"]);
-        assert_eq!(target.class, "85");
+        assert_eq!(target.class, up_to(85.0));
         assert_eq!(target.retired, None);
         let target = super::target(&division, 84.0, Some("Senior"), Some("+110kg")).unwrap();
         assert_eq!(target.categories, ["Senior"]);
-        assert_eq!(target.class, "110+");
+        assert_eq!(target.class, over(110.0));
         assert!(super::target(&division, 84.0, None, Some("heavy")).is_err());
         let mixed = Division::parse("Men's/Women's Youth Under 12 40kg");
         assert!(super::target(&mixed, 40.0, None, None).is_err());
@@ -375,21 +430,21 @@ mod tests {
     fn a_retired_class_is_checked_as_the_current_class_holding_the_bodyweight() {
         let division = Division::parse("Open Men's 79kg");
         let target = target(&division, 78.3, None, None).unwrap();
-        assert_eq!(target.class, "85");
-        assert_eq!(target.retired.as_deref(), Some("79"));
+        assert_eq!(target.class, up_to(85.0));
+        assert_eq!(target.retired, Some(up_to(79.0)));
         let heavy = target_for("Open Men's +110kg", 140.0);
-        assert_eq!((heavy.class.as_str(), heavy.retired), ("110+", None));
+        assert_eq!((heavy.class, heavy.retired), (over(110.0), None));
         let women = target_for("Junior Women's 63kg", 62.5);
-        assert_eq!(women.class, "69");
+        assert_eq!(women.class, up_to(69.0));
         let youth = target_for("Men's 16-17 Age Group 56kg", 55.5);
-        assert_eq!(youth.class, "60");
+        assert_eq!(youth.class, up_to(60.0));
         let youth = target_for("Women's 16-17 Age Group 44kg", 43.0);
-        assert_eq!(youth.class, "45");
+        assert_eq!(youth.class, up_to(45.0));
         let u13 = target_for("Men's 13 Under Age Group 44kg", 43.0);
-        assert_eq!((u13.class.as_str(), u13.retired), ("44", None));
+        assert_eq!((u13.class, u13.retired), (up_to(44.0), None));
         for body_weight in [0.9, 12.0] {
             let error = target_for("Open Men's 79kg", body_weight);
-            assert_eq!((error.class.as_str(), error.retired), ("79", None));
+            assert_eq!((error.class, error.retired), (up_to(79.0), None));
         }
     }
 
@@ -397,19 +452,19 @@ mod tests {
     fn a_fourteen_to_fifteen_lifter_is_checked_against_the_u15_classes() {
         let current = target_for("Men's 14-15 Age Group 50kg", 49.6);
         assert_eq!(current.categories, ["U15", "Senior"]);
-        assert_eq!((current.class.as_str(), current.retired), ("50", None));
+        assert_eq!((current.class, current.retired), (up_to(50.0), None));
         let retired = target_for("Men's 14-15 Age Group 52kg", 49.6);
-        assert_eq!(retired.class, "50");
-        assert_eq!(retired.retired.as_deref(), Some("52"));
+        assert_eq!(retired.class, up_to(50.0));
+        assert_eq!(retired.retired, Some(up_to(52.0)));
         let retired = target_for("Men's 14-15 Age Group 48kg", 47.0);
-        assert_eq!(retired.class, "50");
-        assert_eq!(retired.retired.as_deref(), Some("48"));
+        assert_eq!(retired.class, up_to(50.0));
+        assert_eq!(retired.retired, Some(up_to(48.0)));
         let girls = target_for("Women's 14-15 Age Group 44kg", 43.0);
-        assert_eq!(girls.class, "45");
-        assert_eq!(girls.retired.as_deref(), Some("44"));
+        assert_eq!(girls.class, up_to(45.0));
+        assert_eq!(girls.retired, Some(up_to(44.0)));
         let youth = target_for("Men's 16-17 Age Group 56kg", 50.0);
-        assert_eq!(youth.class, "55");
-        assert_eq!(youth.retired.as_deref(), Some("56"));
+        assert_eq!(youth.class, up_to(55.0));
+        assert_eq!(youth.retired, Some(up_to(56.0)));
     }
 
     #[test]
@@ -429,7 +484,7 @@ mod tests {
         let target = target_for("Men's 14-15 Age Group 50kg", 49.6);
         let rows = vec![lift(49.6, 70.0, 90.0), lift(53.0, 80.0, 100.0)];
         assert_eq!(
-            bests_within(&rows, "2025-10-12", class_limit(&target.class)),
+            bests_within(&rows, "2025-10-12", target.class.limit()),
             (70.0, 90.0, 160.0)
         );
         let standard = |weight_class: &str, standard_a: f64| Standards {
@@ -489,7 +544,7 @@ mod tests {
             (130.0, 163.0, 290.0)
         );
         assert_eq!(
-            bests_within(&rows, "2025-10-12", class_limit("85")),
+            bests_within(&rows, "2025-10-12", 85.0),
             (130.0, 163.0, 290.0)
         );
     }
@@ -569,7 +624,7 @@ mod tests {
         let target = Target {
             gender: Gender::Men,
             categories: vec!["U17".into()],
-            class: "94+".into(),
+            class: over(94.0),
             retired: None,
         };
         let json = Report::single("s", standards_table(&standards, &target, 250.0)).to_json();

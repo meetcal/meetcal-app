@@ -2,6 +2,8 @@ pub mod commands;
 #[cfg(test)]
 mod fuzz_config;
 pub mod parser;
+#[cfg(test)]
+mod server_limits;
 pub mod types;
 pub mod utils;
 

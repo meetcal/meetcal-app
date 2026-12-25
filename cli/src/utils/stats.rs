@@ -1,4 +1,5 @@
 use crate::types::lifting_results::{LiftingResults, PrMarks};
+use crate::utils::weight_class::WeightClass;
 
 pub(crate) const SINCLAIR_MEN: (f64, f64) = (0.722_762_521, 193.609);
 pub(crate) const SINCLAIR_WOMEN: (f64, f64) = (0.787_004_341, 153.757);
@@ -41,7 +42,7 @@ impl Gender {
 pub struct Division {
     pub gender: Option<Gender>,
     pub category: Option<String>,
-    pub(crate) weight_class: Option<String>,
+    pub(crate) weight_class: Option<WeightClass>,
 }
 
 impl Division {
@@ -50,7 +51,10 @@ impl Division {
         Division {
             gender: gender(&lower),
             category: category(&lower),
-            weight_class: division.split_whitespace().last().and_then(weight_class),
+            weight_class: division
+                .split_whitespace()
+                .last()
+                .and_then(WeightClass::parse),
         }
     }
 }
@@ -106,28 +110,6 @@ fn category(lower: &str) -> Option<String> {
         }
     }
     None
-}
-
-pub(crate) fn weight_class(value: &str) -> Option<String> {
-    let trimmed = value.trim();
-    let number = ["kg", "KG", "Kg"]
-        .into_iter()
-        .find_map(|unit| trimmed.strip_suffix(unit))
-        .unwrap_or(trimmed)
-        .trim();
-    let (open, digits) = match (number.strip_prefix('+'), number.strip_suffix('+')) {
-        (Some(rest), _) | (None, Some(rest)) => (true, rest),
-        (None, None) => (false, number),
-    };
-    let is_class = digits.starts_with(|character: char| character.is_ascii_digit())
-        && digits
-            .chars()
-            .all(|character| character.is_ascii_digit() || character == '.');
-    match (is_class, open) {
-        (true, true) => Some(format!("{digits}+")),
-        (true, false) => Some(digits.to_string()),
-        (false, _) => None,
-    }
 }
 
 pub(crate) const PLAUSIBLE_BODY_WEIGHT: std::ops::RangeInclusive<f64> = 15.0..=250.0;
@@ -412,11 +394,11 @@ pub(crate) mod tests {
         let open = Division::parse("Open Men's 89kg");
         assert_eq!(open.gender, Some(Gender::Men));
         assert_eq!(open.category.as_deref(), Some("Senior"));
-        assert_eq!(open.weight_class.as_deref(), Some("89"));
+        assert_eq!(open.weight_class, Some(WeightClass::up_to(89.0)));
         let masters = Division::parse("Women's Masters (40-44) +87kg");
         assert_eq!(masters.gender, Some(Gender::Women));
         assert_eq!(masters.category.as_deref(), Some("Masters 40"));
-        assert_eq!(masters.weight_class.as_deref(), Some("87+"));
+        assert_eq!(masters.weight_class, Some(WeightClass::over(87.0)));
         assert_eq!(
             Division::parse("Men's 16-17 Age Group 81kg")
                 .category
@@ -439,33 +421,6 @@ pub(crate) mod tests {
             Division::parse("Junior Women's 64kg").category.as_deref(),
             Some("Junior")
         );
-        assert_eq!(weight_class("110+kg").as_deref(), Some("110+"));
-        assert_eq!(weight_class("+110kg").as_deref(), Some("110+"));
-        assert_eq!(weight_class("Open"), None);
-    }
-
-    #[test]
-    fn weight_classes_parse_as_the_website_reads_them() {
-        for (raw, class) in [
-            ("69", Some("69")),
-            ("86+", Some("86+")),
-            ("+86", Some("86+")),
-            ("110+", Some("110+")),
-            ("+110", Some("110+")),
-            ("71kg", Some("71")),
-            ("+86kg", Some("86+")),
-            ("86+kg", Some("86+")),
-            ("+110KG", Some("110+")),
-            ("45Kg", Some("45")),
-            (" 63 ", Some("63")),
-            ("+110+", None),
-            (".5", None),
-            ("69kgkg", None),
-            ("", None),
-            ("Open", None),
-        ] {
-            assert_eq!(weight_class(raw).as_deref(), class, "{raw:?}");
-        }
     }
 
     #[test]
@@ -699,7 +654,7 @@ mod properties {
         fn any_division_parses_without_failing(division in ".{0,40}") {
             let parsed = Division::parse(&division);
             if let Some(class) = parsed.weight_class {
-                prop_assert_eq!(weight_class(&class), Some(class));
+                prop_assert_eq!(WeightClass::parse(&class.to_string()), Some(class));
             }
         }
 
@@ -721,7 +676,7 @@ mod properties {
             let parsed = Division::parse(&format!("{} {label} {class}{plus}kg", age.0));
             prop_assert_eq!(parsed.gender, Some(gender));
             prop_assert_eq!(parsed.category.as_deref(), Some(age.1));
-            prop_assert_eq!(parsed.weight_class, Some(format!("{class}{plus}")));
+            prop_assert_eq!(parsed.weight_class.map(|class| class.to_string()), Some(format!("{class}{plus}")));
         }
 
         #[test]

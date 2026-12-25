@@ -9,8 +9,8 @@ use crate::{
         format::{RecordRow, record_tables},
         names::{RECORD_REGION_HELP, unknown_record_region, wso_age_groups},
         output::{self, Report},
-        sort::sort_by_class,
         stats::Gender,
+        weight_class::sort_by_class,
     },
 };
 

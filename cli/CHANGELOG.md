@@ -14,6 +14,8 @@
 - `club-trends` and `wso-trends` list lifters tied on their best total by who set it first.
 - `attendance` counts a name used every year without downloading its results, so it no longer needs a
   subscription for one.
+- `records`, `standards`, `qualifying-totals` and `intl-rankings` refuse a blank `--age`, and `records`
+  and `standards` a blank `--federation`, instead of asking the server about nothing.
 - Asking for a club or WSO nobody has registered with gives one message in every club and WSO report.
 
 ### Fixed
@@ -29,6 +31,8 @@
   ranked, instead of printing an empty table.
 - Club and WSO reports and leaderboards count meets whose results are published under another name,
   such as the 2026 New Jersey WSO Championship.
+- Record and standard tables list an open class after the closed one however its label is written:
+  `+87kg` comes after `87kg`, and `48KG` beside `48kg`.
 - `leaderboard --help` names every age category it accepts, Masters 30 to Masters 95.
 - `club-results` and `wso` show a failed read as the failure it is, instead of reporting that the meet
   has no athletes.

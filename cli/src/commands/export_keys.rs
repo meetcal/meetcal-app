@@ -15,6 +15,7 @@ use crate::types::wrapped::WrappedStats;
 use crate::utils::output::Report;
 use crate::utils::stats::Gender;
 use crate::utils::stats::tests::row;
+use crate::utils::weight_class::WeightClass;
 
 const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -90,7 +91,7 @@ fn every_commands_report_under_every_flag_that_shapes_it() -> Vec<(&'static str,
     let target = qualify::Target {
         gender: Gender::Women,
         categories: vec!["Senior".into()],
-        class: "71".into(),
+        class: WeightClass::up_to(71.0),
         retired: None,
     };
     vec![
