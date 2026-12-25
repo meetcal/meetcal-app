@@ -4,7 +4,7 @@ const namesFor = (...paths: string[]) => verifySteps(paths, []).map(({ name }) =
 
 describe('verifySteps', () => {
   it('checks documentation by its references alone', () => {
-    expect(namesFor('docs/testing.md')).toEqual(['Doc references']);
+    expect(namesFor('docs/testing.md')).toEqual(['Doc references', 'Convex callers']);
   });
 
   it('typechecks Convex with its own project for any app change', () => {
