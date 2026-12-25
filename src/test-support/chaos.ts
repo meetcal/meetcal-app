@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { addEventListener, fetch as fetchNetInfo, type NetInfoState } from '@react-native-community/netinfo';
+import type { NetInfoState } from '@react-native-community/netinfo';
 import * as fc from 'fast-check';
 
 import { withTransportFaults, type TransportFault } from '@/lib/api/chaos-transport';
@@ -211,8 +211,3 @@ export const netInfoStateArb: fc.Arbitrary<NetInfoState> = fc
     type: fc.constantFrom('wifi', 'cellular', 'none', 'unknown'),
   })
   .map((state) => ({ details: null, ...state }) as unknown as NetInfoState);
-
-export function setNetInfoState(state: NetInfoState): void {
-  (fetchNetInfo as jest.Mock).mockResolvedValue(state);
-  for (const [listener] of (addEventListener as jest.Mock).mock.calls) listener(state);
-}

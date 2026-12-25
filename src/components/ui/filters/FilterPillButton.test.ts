@@ -1,8 +1,6 @@
 import { getPillAccessibilityLabel } from "./FilterPillButton";
 import type { PillFilterConfig } from "./FilterPillTypes";
 
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
-
 const gender: PillFilterConfig = {
   id: "gender",
   label: "Gender",

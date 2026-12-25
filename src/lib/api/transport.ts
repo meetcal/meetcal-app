@@ -51,6 +51,7 @@ function httpClient(facts: ResponseFacts, call: ApiCall): ConvexHttpClient {
 const SERVER_TIME_MUTATION = 'system:serverTime';
 
 const HTTP_DATE =
+  // oxlint-disable-next-line meetcal-dates/one-date-parser -- an HTTP Date header is a UTC instant in its own fixed format, not a meet's clock time
   /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), (\d{2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT$/;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 

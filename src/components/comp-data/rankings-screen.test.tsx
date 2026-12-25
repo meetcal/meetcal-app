@@ -34,7 +34,6 @@ jest.mock("@/components/ui/DataTable", () => ({
 }));
 jest.mock("@/components/ui/FilterBar", () => ({ FilterBar: () => null }));
 jest.mock("@/components/ui/filters", () => ({ GenericFilterModal: () => null }));
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 jest.mock("@/hooks/useScreenInsets", () => ({ useScreenHorizontalInsets: () => ({}) }));
 jest.mock("@/hooks/useMutableResource", () => ({
   useMutableResource: () => ({ data: mockRankings, isInitialLoading: false, error: null }),

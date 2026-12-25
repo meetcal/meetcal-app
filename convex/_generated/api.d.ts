@@ -166,7 +166,6 @@ import type * as scrapers_lib_sourceError from "../scrapers/lib/sourceError.js";
 import type * as scrapers_lib_sport80Api from "../scrapers/lib/sport80Api.js";
 import type * as scrapers_lib_sport80Pages from "../scrapers/lib/sport80Pages.js";
 import type * as scrapers_lib_states from "../scrapers/lib/states.js";
-import type * as scrapers_lib_transientFetch from "../scrapers/lib/transientFetch.js";
 import type * as scrapers_lib_wchDownload from "../scrapers/lib/wchDownload.js";
 import type * as scrapers_lib_wchLegacyWorkbook from "../scrapers/lib/wchLegacyWorkbook.js";
 import type * as scrapers_lib_xlsxRead from "../scrapers/lib/xlsxRead.js";
@@ -415,7 +414,6 @@ declare const fullApi: ApiFromModules<{
   "scrapers/lib/sport80Api": typeof scrapers_lib_sport80Api;
   "scrapers/lib/sport80Pages": typeof scrapers_lib_sport80Pages;
   "scrapers/lib/states": typeof scrapers_lib_states;
-  "scrapers/lib/transientFetch": typeof scrapers_lib_transientFetch;
   "scrapers/lib/wchDownload": typeof scrapers_lib_wchDownload;
   "scrapers/lib/wchLegacyWorkbook": typeof scrapers_lib_wchLegacyWorkbook;
   "scrapers/lib/xlsxRead": typeof scrapers_lib_xlsxRead;

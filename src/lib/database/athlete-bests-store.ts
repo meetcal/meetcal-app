@@ -1,6 +1,7 @@
 import { isRecord } from '@/lib/is-record';
 import type { AthleteBests } from '@/data/types/athletes';
 import { normalizeAthleteName, uniqueAthleteNames } from '@/lib/athletes';
+import { readOldFormat } from '@/lib/old-formats';
 import { getAthleteBestsKey, legacyAthleteKeyName } from './offline-storage-keys';
 import { getManyBatched, setManyBatched } from './storage-batches';
 
@@ -61,8 +62,8 @@ function parseStoredAthleteBests(payload: string): { bests: AthleteBests; fetche
         : 0;
     return bests ? { bests, fetchedAt } : null;
   }
-  const legacy = toStoredBestsValue(parsed);
-  return legacy ? { bests: legacy, fetchedAt: 0 } : null;
+  const unversioned = readOldFormat('athleteBestsWithoutVersion', () => toStoredBestsValue(parsed));
+  return unversioned ? { bests: unversioned, fetchedAt: 0 } : null;
 }
 
 export async function saveAthleteBestsBatch(

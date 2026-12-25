@@ -1,5 +1,6 @@
-import { createContext, useContext, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useColorScheme } from 'react-native';
+import { createRequiredContext } from '@/contexts/createRequiredContext';
 
 type ThemeType = 'light' | 'dark';
 
@@ -7,7 +8,9 @@ type ThemeContextType = {
   currentTheme: ThemeType;
 };
 
-const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
+const [ThemeContextProvider, useTheme] = createRequiredContext<ThemeContextType>('Theme');
+
+export { useTheme };
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const colorScheme = useColorScheme();
@@ -16,16 +19,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo(() => ({ currentTheme }), [currentTheme]);
 
   return (
-    <ThemeContext.Provider value={value}>
+    <ThemeContextProvider value={value}>
       {children}
-    </ThemeContext.Provider>
+    </ThemeContextProvider>
   );
 }
-
-export function useTheme() {
-  const context = useContext(ThemeContext);
-  if (context === undefined) {
-    throw new Error('useTheme must be used within a ThemeProvider');
-  }
-  return context;
-} 

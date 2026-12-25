@@ -16,7 +16,7 @@ beforeEach(subscribeTestUser);
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
-  subscribeToNetworkChanges: () => () => {},
+  onReconnect: () => () => {},
 }));
 
 const respond = jest.fn();

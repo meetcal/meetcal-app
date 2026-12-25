@@ -35,7 +35,6 @@ import {
 } from '@/lib/saved-sessions-load';
 import { pruneStartedSessions as pruneStartedSessionsFor } from '@/lib/saved-sessions-prune';
 import {
-  migrateLegacySessions as migrateLegacySessionsFor,
   removeSession as removeSessionFor,
   resetAllSessions as resetAllSessionsFor,
   saveAllFromAthletes as saveAllFromAthletesFor,
@@ -346,11 +345,6 @@ export function useSavedSessions() {
     [actionDeps],
   );
 
-  const migrateLegacySessions = useCallback(
-    (currentMeet: MeetName) => migrateLegacySessionsFor(actionDeps, currentMeet),
-    [actionDeps],
-  );
-
   return useMemo(() => ({
     userId: activeUserId,
     isUserConfirmed,
@@ -364,7 +358,6 @@ export function useSavedSessions() {
     removeSession,
     isSessionSaved,
     resetAllSessions,
-    migrateLegacySessions,
   }), [
     activeUserId,
     isUserConfirmed,
@@ -378,6 +371,5 @@ export function useSavedSessions() {
     removeSession,
     isSessionSaved,
     resetAllSessions,
-    migrateLegacySessions,
   ]);
 }

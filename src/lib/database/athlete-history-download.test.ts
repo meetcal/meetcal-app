@@ -1,496 +1,208 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { readApiLiftingResult } from "@/lib/api/api-athlete-mappers";
+import { READ_MAX_ATTEMPTS, READ_RETRY_MAX_DELAY_MS } from "@/lib/api/network-policy";
+import { setApiTransportForTests } from "@/lib/api/transport";
+import { clearAllAthleteHistory, pruneOrphanedAthleteHistory } from "@/lib/database/athlete-history-clears";
+import { HISTORY_DEFERRED_RETRY_DELAY_MS } from "@/lib/database/athlete-history-download";
+import {
+  findAthleteNamesWithoutHistory,
+  getAllCachedLiftingResultsForAthlete,
+} from "@/lib/database/athlete-history-store";
+import { clearImplicitMeetData } from "@/lib/database/meet-data-clears";
 import { prefetchMeetData } from "@/lib/database/meet-manager";
-import { HISTORY_DEFERRED_RETRY_DELAY_MS, HISTORY_RETRY_AFTER_DEFAULT_MS, HISTORY_RETRY_AFTER_MAX_MS, historyRetryDelayMs } from "@/lib/database/athlete-history-download";
+import { ATHLETE_HISTORY_KEY_PREFIX, athletesStorageKey, scheduleStorageKey } from "@/lib/database/offline-storage-keys";
+import { initStore } from "@/lib/database/offline-store-index";
+import { PACKAGE_ETAG_STORAGE_KEY } from "@/lib/database/package-etags";
 import { itemAt } from "@/test-support/checked-access";
+import { installMeetServer, taggedPackage } from "@/test-support/meet-server";
+import { apiFailure } from "@/test-support/recording-transport";
+import { clearStorage, failNextWriteOf, storedJson } from "@/test-support/stored";
+import { subscribeTestUser } from "@/test-support/subscriber";
+import { resultRow } from "@/test-support/wire-rows";
 
-jest.mock("@react-native-async-storage/async-storage", () => ({
-  __esModule: true,
-  default: {
-    getItem: jest.fn(async () => null),
-    setItem: jest.fn(async () => undefined),
-    removeItem: jest.fn(async () => undefined),
-    setMany: jest.fn(async () => undefined),
-    getMany: jest.fn(async () => ({})),
-    removeMany: jest.fn(async () => undefined),
-  },
-}));
+jest.mock("@/lib/database/meet-data-clears", () => {
+  const actual = jest.requireActual("@/lib/database/meet-data-clears");
+  return { ...actual, clearImplicitMeetData: jest.fn(actual.clearImplicitMeetData) };
+});
 
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(async () => true),
-}));
+jest.mock("@/lib/database/athlete-history-clears", () => {
+  const actual = jest.requireActual("@/lib/database/athlete-history-clears");
+  return { ...actual, pruneOrphanedAthleteHistory: jest.fn(actual.pruneOrphanedAthleteHistory) };
+});
 
-const mockFetchSchedule = jest.fn();
+const lifted = (name: string, date: string) => ({ ...resultRow, event_id: `${name} ${date}`, name, date });
 
-const mockFetchAthletesWithSession = jest.fn();
+const storedHistory = (name: string) => getAllCachedLiftingResultsForAthlete(name);
 
-const mockFetchApiMeetPackage = jest.fn();
+const HISTORY_PENDING_KEY = "@meet_history_pending_v1";
 
-type MockPackageFetch =
-  | { status: "fresh"; etag: string | null; package: unknown }
-  | { status: "not_modified" };
-
-const mockFetchApiMeetPackageConditional = jest.fn(
-  async (
-    meet: string,
-    cutoff?: string,
-    _ifNoneMatch?: string | null,
-  ): Promise<MockPackageFetch> => ({
-    status: "fresh",
-    etag: null,
-    package: await mockFetchApiMeetPackage(meet, cutoff),
-  }),
-);
-
-const mockFetchApiResultsByNames = jest.fn(
-  async (_names: string[]): Promise<any[]> => [],
-);
-
-const mockFetchApiMeets = jest.fn(async (): Promise<unknown[]> => []);
-
-const mockSaveAthleteHistory = jest.fn(async () => undefined);
-
-const mockSaveAthleteHistoryBatch = jest.fn(
-  async (entries: readonly { name: string; results: unknown[] }[]): Promise<number> => {
-    for (const entry of entries) {
-      await (mockSaveAthleteHistory as jest.Mock)(entry.name, entry.results);
-    }
-    return entries.length;
-  },
-);
-
-const mockPruneOrphanedAthleteHistory = jest.fn(
-  async (_options?: { keepNames?: readonly string[] }): Promise<number> => 0,
-);
-
-const mockClearImplicitMeetData = jest.fn(async (_meet?: string): Promise<void> => undefined);
-
-const mockSaveMeetSchedule = jest.fn(async () => undefined);
-
-const mockSaveMeetAthletes = jest.fn(async (): Promise<boolean> => true);
-
-const mockFindAthleteNamesWithoutHistory = jest.fn(
-  async (_names: readonly string[]): Promise<string[]> => [],
-);
-
-let mockIsExplicitlyDownloaded: (meet: string) => boolean = () => true;
-
-const mockGetMeetLiftingResults = jest.fn(async (_meet: string): Promise<any[]> => []);
-
-const mockClearMeetData = jest.fn(
-  async (_meet: string): Promise<void> => undefined,
-);
-
-const mockGetMeetAthletesSyncedAt = jest.fn(async (_meet: string): Promise<number> => 0);
-
-jest.mock("@/lib/database/queries", () => ({
-  fetchSchedule: (...args: unknown[]) => mockFetchSchedule(...args),
-  fetchAthletesWithSession: (...args: unknown[]) =>
-    mockFetchAthletesWithSession(...args),
-}));
-
-jest.mock("@/lib/api/meet-package-api", () => ({
-  ...jest.requireActual("@/lib/api/meet-package-api"),
-  fetchApiMeetPackageConditional: (...args: unknown[]) =>
-    mockFetchApiMeetPackageConditional(
-      ...(args as [string, string | undefined, string | null | undefined]),
-    ),
-}));
-
-jest.mock("@/lib/api/results-api", () => ({
-  ...jest.requireActual("@/lib/api/results-api"),
-  fetchApiResultsByNames: (...args: unknown[]) =>
-    mockFetchApiResultsByNames(...(args as [string[]])),
-}));
-
-jest.mock("@/lib/api/meets-api", () => ({
-  ...jest.requireActual("@/lib/api/meets-api"),
-  fetchApiMeets: () => mockFetchApiMeets(),
-}));
-
-jest.mock("@/lib/database/meet-data-clears", () => ({
-  clearImplicitMeetData: (...args: unknown[]) =>
-    mockClearImplicitMeetData(...(args as [string | undefined])),
-  clearMeetData: (...args: unknown[]) => mockClearMeetData.apply(null, args),
-}));
-
-jest.mock("@/lib/database/athlete-history-clears", () => ({
-  pruneOrphanedAthleteHistory: (...args: unknown[]) =>
-    mockPruneOrphanedAthleteHistory(...(args as [{ keepNames?: readonly string[] } | undefined])),
-}));
-
-jest.mock("@/lib/database/meet-data-reads", () => ({
-  getMeetData: jest.fn(async () => ({
-    schedule: null,
-    scheduleKey: "",
-    athletesKey: "",
-    athletes: [],
-    liftingResultsKey: "",
-    lastSyncTime: 0,
-  })),
-  getMeetLiftingResults: (meet: string) => mockGetMeetLiftingResults(meet),
-}));
-
-jest.mock("@/lib/database/meet-downloads-registry", () => ({
-  isMeetExplicitlyDownloaded: async (meet: string) =>
-    mockIsExplicitlyDownloaded(meet),
-  getExplicitlyDownloadedMeetIds: async () => ({
-    has: (meet: string) => mockIsExplicitlyDownloaded(meet),
-  }),
-}));
-
-jest.mock("@/lib/database/offline-store-index", () => ({
-  getMeetAthletesSyncedAt: (meet: string) => mockGetMeetAthletesSyncedAt(meet),
-}));
-
-jest.mock("@/lib/database/athlete-history-store", () => ({
-  saveAthleteHistoryBatch: (entries: readonly { name: string; results: unknown[] }[]) =>
-    mockSaveAthleteHistoryBatch(entries),
-  findAthleteNamesWithoutHistory: (names: readonly string[]) =>
-    mockFindAthleteNamesWithoutHistory(names),
-}));
-
-jest.mock("@/lib/database/athlete-bests-store", () => ({
-  saveAthleteBestsBatch: jest.fn(async () => undefined),
-}));
-
-jest.mock("@/lib/database/meet-data-saves", () => ({
-  saveMeetAthletes: (...args: unknown[]) =>
-    mockSaveMeetAthletes.apply(null, args),
-  saveMeetLiftingResults: jest.fn(async () => undefined),
-  saveMeetSchedule: (...args: unknown[]) =>
-    mockSaveMeetSchedule.apply(null, args),
-}));
-
+const ALL_RETRIES_MS = READ_MAX_ATTEMPTS * READ_RETRY_MAX_DELAY_MS;
 
 describe("full athlete history download", () => {
-  const buildAthlete = (name: string) => ({
-    member_id: name,
-    name,
-    age: 25,
-    club: "Club",
-    wso: null,
-    gender: "Male",
-    weight_class: "81",
-    entry_total: 0,
-    adaptive: false,
-    session: null,
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    clearStorage();
+    await clearAllAthleteHistory();
+    await initStore();
+    subscribeTestUser();
   });
 
-  beforeEach(() => {
-    jest.clearAllMocks();
-    mockFetchApiResultsByNames.mockResolvedValue([]);
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+    setApiTransportForTests(null);
   });
 
   it("caches each athlete's full history from /by-names, not the capped recent window", async () => {
-    mockFetchApiMeetPackage.mockResolvedValue({
-      meet: {},
-      schedule: [],
-      athletes: [buildAthlete("Athlete A"), buildAthlete("Athlete B"), buildAthlete("Athlete C")],
-      meet_results: [{ name: "Athlete A" }],
-      recent_results_by_name: {
-        "Athlete A": [{ name: "Athlete A", date: "2025-01-01" }],
-      },
-      year_bests_by_name: {},
+    const recent = lifted("Athlete A", "2025-06-01");
+    const old = lifted("Athlete A", "2014-06-01");
+    const other = lifted("Athlete B", "2010-06-01");
+    const { historyBatches } = installMeetServer({
+      packageForMeet: () => taggedPackage(["Athlete A", "Athlete B", "Athlete C"]),
+      history: () => [recent, old, other],
     });
-    mockFetchApiResultsByNames.mockResolvedValue([
-      { name: "Athlete A", date: "2025-06-01" },
-      { name: "Athlete A", date: "2014-06-01" },
-      { name: "Athlete B", date: "2010-06-01" },
-    ]);
 
-    await prefetchMeetData("History Meet A" as any);
+    await prefetchMeetData("History Meet A");
 
-    expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(1);
-    expect(mockFetchApiResultsByNames).toHaveBeenCalledWith([
-      "Athlete A",
-      "Athlete B",
-      "Athlete C",
-    ]);
-
-    expect(mockSaveAthleteHistory).toHaveBeenCalledWith("Athlete A", [
-      { name: "Athlete A", date: "2025-06-01" },
-      { name: "Athlete A", date: "2014-06-01" },
-    ]);
-    expect(mockSaveAthleteHistory).toHaveBeenCalledWith("Athlete B", [
-      { name: "Athlete B", date: "2010-06-01" },
-    ]);
-    expect(mockSaveAthleteHistory).toHaveBeenCalledWith("Athlete C", []);
+    expect(historyBatches()).toEqual([["Athlete A", "Athlete B", "Athlete C"]]);
+    await expect(storedHistory("Athlete A")).resolves.toEqual([recent, old].map(readApiLiftingResult));
+    await expect(storedHistory("Athlete B")).resolves.toEqual([readApiLiftingResult(other)]);
+    await expect(findAthleteNamesWithoutHistory(["Athlete C"])).resolves.toEqual([]);
   });
 
   it("files result rows in another Unicode form under the roster's name (#268)", async () => {
     const nfc = "José Núñez".normalize("NFC");
     const nfd = nfc.normalize("NFD");
-    mockFetchApiMeetPackage.mockResolvedValue({
-      meet: {},
-      schedule: [],
-      athletes: [buildAthlete(nfd)],
-      meet_results: [],
-      recent_results_by_name: {},
-      year_bests_by_name: {},
-    });
-    mockFetchApiResultsByNames.mockResolvedValue([
-      { name: nfc, date: "2025-06-01" },
-      { name: nfc, date: "2024-06-01" },
-    ]);
+    const rows = [lifted(nfc, "2025-06-01"), lifted(nfc, "2024-06-01")];
+    installMeetServer({ packageForMeet: () => taggedPackage([nfd]), history: () => rows });
 
-    await prefetchMeetData("History Meet NFC" as any);
+    await prefetchMeetData("History Meet NFC");
 
-    expect(mockSaveAthleteHistory).toHaveBeenCalledTimes(1);
-    expect(mockSaveAthleteHistory).toHaveBeenCalledWith(nfd, [
-      { name: nfc, date: "2025-06-01" },
-      { name: nfc, date: "2024-06-01" },
-    ]);
+    await expect(storedHistory(nfd)).resolves.toEqual(rows.map(readApiLiftingResult));
   });
 
   it("fetches history in sequential batches to keep peak memory bounded", async () => {
-    const athleteNames = Array.from({ length: 50 }, (_, i) => `Athlete ${i + 1}`);
-    mockFetchApiMeetPackage.mockResolvedValue({
-      meet: {},
-      schedule: [],
-      athletes: athleteNames.map(buildAthlete),
-      meet_results: [{ name: "Athlete 1" }],
-      recent_results_by_name: {},
-      year_bests_by_name: {},
+    const names = Array.from({ length: 50 }, (_, i) => `Athlete ${i + 1}`);
+    const missingAtRequest: number[] = [];
+    const { historyBatches } = installMeetServer({
+      packageForMeet: () => taggedPackage(names),
+      history: async () => {
+        missingAtRequest.push((await findAthleteNamesWithoutHistory(names)).length);
+        return [];
+      },
     });
 
-    await prefetchMeetData("History Meet B" as any);
+    await prefetchMeetData("History Meet B");
 
-    expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(2);
-    expect(itemAt(mockFetchApiResultsByNames.mock.calls, 0)[0]).toHaveLength(40);
-    expect(itemAt(mockFetchApiResultsByNames.mock.calls, 1)[0]).toHaveLength(10);
-    expect(mockSaveAthleteHistory).toHaveBeenCalledTimes(50);
-    expect(mockSaveAthleteHistoryBatch).toHaveBeenCalledTimes(2);
-    expect(itemAt(mockSaveAthleteHistoryBatch.mock.calls, 0)[0]).toHaveLength(40);
-    expect(itemAt(mockSaveAthleteHistoryBatch.mock.calls, 1)[0]).toHaveLength(10);
+    expect(historyBatches().map((batch) => batch.length)).toEqual([40, 10]);
+    expect(missingAtRequest).toEqual([50, 10]);
+    await expect(findAthleteNamesWithoutHistory(names)).resolves.toEqual([]);
   });
 
-  it("waits once for Retry-After on a 429 mid-download and then completes", async () => {
+  it("marks history incomplete after a 429, which the read policy has already retried", async () => {
     jest.useFakeTimers();
-    try {
-      const { MeetCalApiError } = jest.requireActual("@/lib/api/meetcal-api");
-      const athleteNames = Array.from({ length: 100 }, (_, i) => `Athlete ${i + 1}`);
-      mockFetchApiMeetPackage.mockResolvedValue({
-        meet: {},
-        schedule: [],
-        athletes: athleteNames.map(buildAthlete),
-        meet_results: [{ name: "Athlete 1" }],
-        recent_results_by_name: {},
-        year_bests_by_name: {},
-      });
-      const limited = new MeetCalApiError("POST /lifting-results/by-names failed with 429", 429, "");
-      (limited as { retryAfterSeconds?: number }).retryAfterSeconds = 1;
-      mockFetchApiResultsByNames
-        .mockResolvedValueOnce([])
-        .mockRejectedValueOnce(limited)
-        .mockResolvedValueOnce([{ name: "Athlete 41", date: "2025-01-01" }])
-        .mockResolvedValueOnce([]);
+    const { historyBatches } = installMeetServer({
+      packageForMeet: () => taggedPackage(["Athlete A"]),
+      history: () => {
+        throw apiFailure(429);
+      },
+    });
 
-      const prefetch = prefetchMeetData("History Meet Retry" as any);
-      await jest.advanceTimersByTimeAsync(0);
-      expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(2);
-      await jest.advanceTimersByTimeAsync(999);
-      expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(2);
-      await jest.advanceTimersByTimeAsync(1);
-      await expect(prefetch).resolves.toBeUndefined();
+    const failure = expect(prefetchMeetData("History Meet Limited")).rejects.toThrow(/athlete_history/);
+    await jest.advanceTimersByTimeAsync(ALL_RETRIES_MS + HISTORY_DEFERRED_RETRY_DELAY_MS);
+    await failure;
 
-      expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(4);
-      expect(itemAt(mockFetchApiResultsByNames.mock.calls, 1)[0]).toEqual(
-        itemAt(mockFetchApiResultsByNames.mock.calls, 2)[0],
-      );
-      expect(mockSaveAthleteHistory).toHaveBeenCalledWith("Athlete 41", [
-        { name: "Athlete 41", date: "2025-01-01" },
-      ]);
-      expect(mockSaveAthleteHistoryBatch).toHaveBeenCalledTimes(3);
-    } finally {
-      jest.useRealTimers();
-    }
+    expect(historyBatches()).toHaveLength(READ_MAX_ATTEMPTS);
+    await expect(findAthleteNamesWithoutHistory(["Athlete A"])).resolves.toEqual(["Athlete A"]);
   });
 
-  it("marks history incomplete after a second 429 instead of retrying again", async () => {
+  describe("when the phone runs out of storage while the package is stored", () => {
+    function serveTwoPackages(failingKey: string, history: () => ReturnType<typeof lifted>[]) {
+      const packages = [taggedPackage(["Athlete A"], '"first"'), taggedPackage(["Athlete A"], '"retry"')];
+      installMeetServer({ packageForMeet: () => itemAt(packages.splice(0, 1), 0), history });
+      failNextWriteOf(failingKey);
+    }
+
+    it.each([
+      ["roster", athletesStorageKey("Recovery Meet A")],
+      ["schedule", scheduleStorageKey("Recovery Meet A")],
+    ])("re-runs the whole ingest, history included, after a SQLITE_FULL cleanup for the %s", async (_name, failingKey) => {
+      const row = lifted("Athlete A", "2025-01-01");
+      const steps: string[] = [];
+      jest.mocked(clearImplicitMeetData).mockImplementationOnce(async () => void steps.push("clear"));
+      jest.mocked(pruneOrphanedAthleteHistory).mockImplementationOnce(async () => steps.push("prune"));
+      serveTwoPackages(failingKey, () => {
+        steps.push("history");
+        return [row];
+      });
+
+      await prefetchMeetData("Recovery Meet A");
+
+      expect(steps).toEqual(["clear", "prune", "history"]);
+      expect(pruneOrphanedAthleteHistory).toHaveBeenCalledWith({ keepNames: ["Athlete A"] });
+      expect(storedJson(athletesStorageKey("Recovery Meet A"))).toMatchObject([{ name: "Athlete A" }]);
+      expect(storedJson(scheduleStorageKey("Recovery Meet A"))).toHaveLength(1);
+      await expect(storedHistory("Athlete A")).resolves.toEqual([readApiLiftingResult(row)]);
+      expect(storedJson(PACKAGE_ETAG_STORAGE_KEY)).toEqual({ "Recovery Meet A": '"retry"' });
+    });
+
+    it("keeps the re-ingested package's ETag but reports failure when history fails too", async () => {
+      serveTwoPackages(athletesStorageKey("Recovery Meet B"), () => {
+        failNextWriteOf(ATHLETE_HISTORY_KEY_PREFIX);
+        return [lifted("Athlete A", "2025-01-01")];
+      });
+
+      await expect(prefetchMeetData("Recovery Meet B")).rejects.toThrow(/athlete_history/);
+
+      expect(storedJson(PACKAGE_ETAG_STORAGE_KEY)).toEqual({ "Recovery Meet B": '"retry"' });
+      expect(storedJson(HISTORY_PENDING_KEY)).toEqual({
+        "Recovery Meet B": { names: ["Athlete A"], since: expect.any(Number) },
+      });
+    });
+  });
+
+  it("retries a batch that lost its connection once, after the rest of the pass, and completes", async () => {
     jest.useFakeTimers();
-    try {
-      const { MeetCalApiError } = jest.requireActual("@/lib/api/meetcal-api");
-      mockFetchApiMeetPackage.mockResolvedValue({
-        meet: {},
-        schedule: [],
-        athletes: [buildAthlete("Athlete A")],
-        meet_results: [{ name: "Athlete A" }],
-        recent_results_by_name: {},
-        year_bests_by_name: {},
-      });
-      const limited = new MeetCalApiError("POST /lifting-results/by-names failed with 429", 429, "");
-      mockFetchApiResultsByNames.mockRejectedValue(limited);
+    const names = Array.from({ length: 100 }, (_, i) => `Athlete ${i + 1}`);
+    const row = lifted("Athlete 41", "2025-01-01");
+    let failuresLeft = READ_MAX_ATTEMPTS;
+    const { historyBatches } = installMeetServer({
+      packageForMeet: () => taggedPackage(names),
+      history: (batch) => {
+        if (!batch.includes("Athlete 41")) return [];
+        if (failuresLeft === 0) return [row];
+        failuresLeft -= 1;
+        throw new Error("Network request failed");
+      },
+    });
 
-      const prefetch = prefetchMeetData("History Meet Retry Twice" as any);
-      prefetch.catch(() => undefined);
-      await jest.advanceTimersByTimeAsync(HISTORY_RETRY_AFTER_MAX_MS * 2);
-      await expect(prefetch).rejects.toThrow(/athlete_history/);
+    const download = expect(prefetchMeetData("History Meet Timeout")).resolves.toBeUndefined();
+    await jest.advanceTimersByTimeAsync(ALL_RETRIES_MS + HISTORY_DEFERRED_RETRY_DELAY_MS);
+    await download;
 
-      expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(2);
-      expect(mockSaveAthleteHistoryBatch).not.toHaveBeenCalled();
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  it("re-runs the whole ingest, history included, after a SQLITE_FULL cleanup", async () => {
-    const pkg = {
-      meet: {},
-      schedule: [],
-      athletes: [buildAthlete("Athlete A")],
-      meet_results: [{ name: "Athlete A" }],
-      recent_results_by_name: {},
-      year_bests_by_name: {},
-    };
-    mockFetchApiMeetPackageConditional
-      .mockResolvedValueOnce({ status: "fresh", etag: '"first"', package: pkg })
-      .mockResolvedValueOnce({ status: "fresh", etag: '"retry"', package: pkg });
-    mockSaveMeetAthletes.mockRejectedValueOnce(new Error("SQLITE_FULL"));
-    mockFetchApiResultsByNames.mockResolvedValue([{ name: "Athlete A", date: "2025-01-01" }]);
-
-    await prefetchMeetData("Recovery Meet A" as any);
-
-    expect(mockSaveMeetAthletes).toHaveBeenCalledTimes(2);
-    expect(mockPruneOrphanedAthleteHistory).toHaveBeenCalledTimes(1);
-    expect(mockPruneOrphanedAthleteHistory).toHaveBeenCalledWith({ keepNames: ["Athlete A"] });
-    const order = [
-      ...mockClearImplicitMeetData.mock.invocationCallOrder.map((n) => [n, "clear"] as const),
-      ...mockPruneOrphanedAthleteHistory.mock.invocationCallOrder.map((n) => [n, "prune"] as const),
-      ...mockSaveMeetAthletes.mock.invocationCallOrder.map((n) => [n, "ingest"] as const),
-    ]
-      .sort(([a], [b]) => a - b)
-      .map(([, step]) => step);
-    expect(order).toEqual(["ingest", "clear", "prune", "ingest"]);
-    expect(mockSaveAthleteHistory).toHaveBeenCalledWith("Athlete A", [
-      { name: "Athlete A", date: "2025-01-01" },
+    const firstNames = historyBatches().map((batch) => batch[0]);
+    expect(firstNames).toEqual([
+      "Athlete 1",
+      ...Array.from({ length: READ_MAX_ATTEMPTS }, () => "Athlete 41"),
+      "Athlete 81",
+      "Athlete 41",
     ]);
-    const etagWrites = (AsyncStorage.setItem as jest.Mock).mock.calls
-      .filter(([key]) => key === "@meet_package_etag_v1")
-      .map(([, value]) => JSON.parse(value as string));
-    expect(etagWrites[etagWrites.length - 1]).toEqual({ "Recovery Meet A": '"retry"' });
+    await expect(storedHistory("Athlete 41")).resolves.toEqual([readApiLiftingResult(row)]);
   });
 
-  it("keeps the re-ingested package's ETag but reports failure when history fails after SQLITE_FULL recovery", async () => {
-    const pkg = {
-      meet: {},
-      schedule: [],
-      athletes: [buildAthlete("Athlete A")],
-      meet_results: [{ name: "Athlete A" }],
-      recent_results_by_name: {},
-      year_bests_by_name: {},
-    };
-    mockFetchApiMeetPackageConditional
-      .mockResolvedValueOnce({ status: "fresh", etag: '"first"', package: pkg })
-      .mockResolvedValueOnce({ status: "fresh", etag: '"retry"', package: pkg });
-    mockSaveMeetAthletes.mockRejectedValueOnce(new Error("SQLITE_FULL"));
-    mockSaveAthleteHistory.mockRejectedValueOnce(new Error("SQLITE_FULL"));
-
-    await expect(prefetchMeetData("Recovery Meet B" as any)).rejects.toThrow(
-      /athlete_history/,
-    );
-
-    const etagWrites = (AsyncStorage.setItem as jest.Mock).mock.calls
-      .filter(([key]) => key === "@meet_package_etag_v1")
-      .map(([, value]) => JSON.parse(value as string));
-    expect(etagWrites[etagWrites.length - 1]).toEqual({ "Recovery Meet B": '"retry"' });
-    const pendingWrites = (AsyncStorage.setItem as jest.Mock).mock.calls
-      .filter(([key]) => key === "@meet_history_pending_v1")
-      .map(([, value]) => JSON.parse(value as string));
-    expect(pendingWrites[pendingWrites.length - 1]).toEqual({
-      "Recovery Meet B": { names: ["Athlete A"], since: expect.any(Number) },
+  it("reports a failed history write instead of silently succeeding, and does not ask for the batch again", async () => {
+    const { historyBatches } = installMeetServer({
+      packageForMeet: () => taggedPackage(["Athlete A"]),
+      history: () => {
+        failNextWriteOf(ATHLETE_HISTORY_KEY_PREFIX);
+        return [lifted("Athlete A", "2025-01-01")];
+      },
     });
-  });
 
-  it("retries a batch that timed out once, after the rest of the pass, and completes", async () => {
-    jest.useFakeTimers();
-    try {
-      const { MeetCalApiTimeoutError } = jest.requireActual("@/lib/api/meetcal-api");
-      const athleteNames = Array.from({ length: 100 }, (_, i) => `Athlete ${i + 1}`);
-      mockFetchApiMeetPackage.mockResolvedValue({
-        meet: {},
-        schedule: [],
-        athletes: athleteNames.map(buildAthlete),
-        meet_results: [{ name: "Athlete 1" }],
-        recent_results_by_name: {},
-        year_bests_by_name: {},
-      });
-      mockFetchApiResultsByNames
-        .mockResolvedValueOnce([])
-        .mockRejectedValueOnce(new MeetCalApiTimeoutError("POST", "/lifting-results/by-names", 15000))
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([{ name: "Athlete 41", date: "2025-01-01" }]);
+    await expect(prefetchMeetData("History Meet Write")).rejects.toThrow(/athlete_history/);
 
-      const prefetch = prefetchMeetData("History Meet Timeout" as any);
-      await jest.advanceTimersByTimeAsync(0);
-      expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(3);
-      await jest.advanceTimersByTimeAsync(HISTORY_DEFERRED_RETRY_DELAY_MS);
-      await expect(prefetch).resolves.toBeUndefined();
-
-      expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(4);
-      expect(itemAt(mockFetchApiResultsByNames.mock.calls, 3)[0]).toEqual(
-        itemAt(mockFetchApiResultsByNames.mock.calls, 1)[0],
-      );
-      expect(mockSaveAthleteHistory).toHaveBeenCalledWith("Athlete 41", [
-        { name: "Athlete 41", date: "2025-01-01" },
-      ]);
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  it("does not retry a batch whose history write failed", async () => {
-    mockFetchApiMeetPackage.mockResolvedValue({
-      meet: {},
-      schedule: [],
-      athletes: [buildAthlete("Athlete A")],
-      meet_results: [{ name: "Athlete A" }],
-      recent_results_by_name: {},
-      year_bests_by_name: {},
-    });
-    mockFetchApiResultsByNames.mockResolvedValue([{ name: "Athlete A", date: "2025-01-01" }]);
-    mockSaveAthleteHistory.mockRejectedValueOnce(new Error("SQLITE_FULL"));
-
-    await expect(prefetchMeetData("History Meet Write" as any)).rejects.toThrow(/athlete_history/);
-    expect(mockFetchApiResultsByNames).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("historyRetryDelayMs", () => {
-  const { MeetCalApiError } = jest.requireActual("@/lib/api/meetcal-api");
-  const apiError = (status: number, retryAfterSeconds?: unknown) => {
-    const error = new MeetCalApiError(`failed with ${status}`, status, "");
-    if (retryAfterSeconds !== undefined) {
-      (error as { retryAfterSeconds?: unknown }).retryAfterSeconds = retryAfterSeconds;
-    }
-    return error;
-  };
-
-  it("honors Retry-After seconds on a 429 or 503, capped", () => {
-    expect(historyRetryDelayMs(apiError(429, 2))).toBe(2000);
-    expect(historyRetryDelayMs(apiError(503, "3"))).toBe(3000);
-    expect(historyRetryDelayMs(apiError(429, 120))).toBe(HISTORY_RETRY_AFTER_MAX_MS);
-    expect(HISTORY_RETRY_AFTER_MAX_MS).toBeLessThanOrEqual(5000);
-  });
-
-  it("falls back to the default wait without a usable header", () => {
-    expect(historyRetryDelayMs(apiError(429))).toBe(HISTORY_RETRY_AFTER_DEFAULT_MS);
-    expect(historyRetryDelayMs(apiError(429, "Wed, 21 Oct 2026 07:28:00 GMT"))).toBe(
-      HISTORY_RETRY_AFTER_DEFAULT_MS,
-    );
-    expect(historyRetryDelayMs(apiError(503, -1))).toBe(HISTORY_RETRY_AFTER_DEFAULT_MS);
-  });
-
-  it("does not retry other failures", () => {
-    expect(historyRetryDelayMs(apiError(500, 1))).toBeNull();
-    expect(historyRetryDelayMs(apiError(404))).toBeNull();
-    expect(historyRetryDelayMs(new Error("network"))).toBeNull();
-    expect(historyRetryDelayMs(new Error("[Request ID: 1] Server Error\nUncaught Error: bad name"))).toBeNull();
-  });
-
-  it("retries Convex's own overload failures once, after the default wait", () => {
-    expect(historyRetryDelayMs(new Error("Your request couldn't be completed. Try again later."))).toBe(
-      HISTORY_RETRY_AFTER_DEFAULT_MS,
-    );
-    expect(historyRetryDelayMs(new Error("Too many concurrent requests"))).toBe(HISTORY_RETRY_AFTER_DEFAULT_MS);
+    expect(historyBatches()).toHaveLength(1);
+    expect(AsyncStorage.setMany).toHaveBeenCalled();
   });
 });

@@ -6,6 +6,7 @@ import { saveMeetLiftingResults } from '@/lib/database/meet-data-saves';
 import { corruptedArb, hostileStringArb } from '@/test-support/arbitraries';
 import { bulkyLiftResults, liftResultsArb } from '@/test-support/lift-result-arbitraries';
 import { itemAt, valueAt } from '@/test-support/checked-access';
+import { storedItems, storedKeys } from '@/test-support/stored';
 
 jest.mock('@/lib/api/server-clock', () => ({ getTrustedNow: () => null }));
 
@@ -14,12 +15,8 @@ jest.setTimeout(Math.max(30_000, (fc.readConfigureGlobal().numRuns ?? 100) * 100
 const MEET = 'Property Test Meet';
 const RESULTS_KEY = `meetcal_lifting_results_${MEET}`;
 
-function storage(): Record<string, string> {
-  return (AsyncStorage as unknown as { __INTERNAL_MOCK_STORAGE__: Record<string, string> }).__INTERNAL_MOCK_STORAGE__;
-}
-
 function chunkKeys(): string[] {
-  return Object.keys(storage())
+  return storedKeys()
     .filter((key) => key.startsWith(`${RESULTS_KEY}__chunk_`))
     .sort((a, b) => Number(itemAt(a.split('__chunk_'), 1).split('_')[0]) - Number(itemAt(b.split('__chunk_'), 1).split('_')[0]));
 }
@@ -53,7 +50,7 @@ describe('meet lifting results encoding', () => {
         await saveMeetLiftingResults(MEET, second);
         const expected = second.length === 0 ? first : second;
         expect(await getMeetLiftingResults(MEET)).toEqual(expected);
-        const manifest = JSON.parse(valueAt(storage(), RESULTS_KEY)) as { chunks: number };
+        const manifest = JSON.parse(valueAt(storedItems(), RESULTS_KEY)) as { chunks: number };
         expect(chunkKeys()).toHaveLength(manifest.chunks);
       }),
     );
@@ -75,8 +72,8 @@ describe('corrupted lifting results on disk', () => {
   it('a broken manifest reads as all the rows or none', async () => {
     const rows = bulkyLiftResults(11, 900);
     await saveMeetLiftingResults(MEET, rows);
-    const manifest: unknown = JSON.parse(valueAt(storage(), RESULTS_KEY));
-    const pristine = { ...storage() };
+    const manifest: unknown = JSON.parse(valueAt(storedItems(), RESULTS_KEY));
+    const pristine = { ...storedItems() };
 
     await fc.assert(
       fc.asyncProperty(corruptedArb(manifest), async (broken) => {
@@ -94,7 +91,7 @@ describe('corrupted lifting results on disk', () => {
     await saveMeetLiftingResults(MEET, rows);
     const keys = chunkKeys();
     expect(keys.length).toBeGreaterThan(1);
-    const pristine = { ...storage() };
+    const pristine = { ...storedItems() };
 
     const damageArb = fc.oneof(
       fc.record({ kind: fc.constant('replace' as const), value: hostileStringArb }),

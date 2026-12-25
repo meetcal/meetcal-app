@@ -5,6 +5,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { SelectedMeetProvider } from "@/contexts/SelectedMeetContext";
 import type { Meet } from "@/data/types/meet";
 import { useSavedSessions } from "@/hooks/useSavedSessions";
+import { flushEffects } from "@/test-support/async";
 
 let mockUser: { id: string } | null = null;
 jest.mock("@clerk/expo", () => {
@@ -23,7 +24,8 @@ jest.mock("@/hooks/useScheduleData", () => {
 });
 jest.mock("@/hooks/saved-sessions/useReminderSync", () => ({ useReminderSync: () => {} }));
 jest.mock("@/lib/networkUtils", () => ({
-  subscribeToNetworkChanges: () => () => {},
+  onReconnect: () => () => {},
+  watchNetworkStatus: () => () => {},
   isNetworkAvailable: async () => true,
 }));
 jest.mock("@/lib/authCache", () => ({ getCachedAuthState: async () => null }));
@@ -34,11 +36,15 @@ jest.mock("@/data/meets/config", () => ({
 }));
 
 const mockGetCachedMeets = jest.fn<Promise<Meet[]>, []>();
-const mockFetchMeetsFresh = jest.fn<Promise<Meet[]>, []>();
+const mockFetchApiMeets = jest.fn<Promise<Meet[]>, []>();
 const mockFetchApiMeetByName = jest.fn<Promise<Meet | null>, [string]>();
-jest.mock("@/lib/database/meets-list-cache", () => ({ getCachedMeets: () => mockGetCachedMeets() }));
-jest.mock("@/lib/database/meets-fetch", () => ({ fetchMeetsFresh: () => mockFetchMeetsFresh() }));
+jest.mock("@/lib/database/meets-list-cache", () => ({
+  getCachedMeets: () => mockGetCachedMeets(),
+  setCachedMeets: async () => {},
+  getCachedMeetByName: async () => null,
+}));
 jest.mock("@/lib/api/meets-api", () => ({
+  fetchApiMeets: () => mockFetchApiMeets(),
   fetchApiMeetByName: (name: string) => mockFetchApiMeetByName(name),
 }));
 jest.mock("@/lib/api/server-clock", () => ({
@@ -101,12 +107,6 @@ function SavedSessionsHost() {
 
 let app: ReactTestRenderer | null = null;
 
-async function settle(): Promise<void> {
-  await act(async () => {
-    for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-}
-
 async function launch(): Promise<void> {
   await act(async () => {
     app = create(
@@ -115,7 +115,7 @@ async function launch(): Promise<void> {
       </SelectedMeetProvider>,
     );
   });
-  await settle();
+  await flushEffects();
 }
 
 async function closeApp(): Promise<void> {
@@ -138,7 +138,7 @@ describe("native widget writes per launch", () => {
     };
     mockUser = { id: "user_1" };
     mockGetCachedMeets.mockReset().mockResolvedValue([makeMeet(STORED_MEET)]);
-    mockFetchMeetsFresh.mockReset().mockResolvedValue([makeMeet(STORED_MEET)]);
+    mockFetchApiMeets.mockReset().mockResolvedValue([makeMeet(STORED_MEET)]);
     mockFetchApiMeetByName.mockReset().mockResolvedValue(null);
     await AsyncStorage.clear();
     await AsyncStorage.setItem("@selected_meet", STORED_MEET);
@@ -183,7 +183,7 @@ describe("native widget writes per launch", () => {
   it("writes nothing blank while a stored meet missing from the list is looked up", async () => {
     let answerLookup: (meet: Meet) => void = () => {};
     mockGetCachedMeets.mockResolvedValue([makeMeet("Listed Meet")]);
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Listed Meet")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Listed Meet")]);
     mockFetchApiMeetByName.mockReturnValue(
       new Promise((resolve) => {
         answerLookup = resolve;
@@ -193,7 +193,7 @@ describe("native widget writes per launch", () => {
     await launch();
     expect(nativeWrites).toEqual([]);
     answerLookup(makeMeet(STORED_MEET));
-    await settle();
+    await flushEffects();
 
     expect(nativeWrites).toEqual([SESSIONS]);
   });
@@ -208,7 +208,7 @@ describe("native widget writes per launch", () => {
 
   it("writes the empty state once when there are no meets at all", async () => {
     mockGetCachedMeets.mockResolvedValue([]);
-    mockFetchMeetsFresh.mockResolvedValue([]);
+    mockFetchApiMeets.mockResolvedValue([]);
     await AsyncStorage.removeItem("@selected_meet");
 
     await launch();

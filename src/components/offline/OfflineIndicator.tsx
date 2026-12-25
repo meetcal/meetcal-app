@@ -1,7 +1,7 @@
 import { IconSymbol } from '@/components/ui/IconSymbol';
 import { useSelectedMeet } from '@/contexts/SelectedMeetContext';
+import { useIsOffline } from '@/hooks/useIsOffline';
 import { getLastSyncTime } from '@/lib/database/offline-store-index';
-import { isNetworkAvailable, subscribeToNetworkChanges } from '@/lib/networkUtils';
 import { offlineBannerText } from '@/utils/offlineBanner';
 import React, { useEffect, useState } from 'react';
 import { Animated, StyleSheet, Text } from 'react-native';
@@ -13,40 +13,10 @@ const BANNER_MIN_DELAY_MS = 8000;
 export function OfflineIndicator() {
   const insets = useSafeAreaInsets();
   const { selectedMeet } = useSelectedMeet();
-  const [isOffline, setIsOffline] = useState(false);
+  const { isOffline, hasChecked } = useIsOffline();
   const [meetSyncedAt, setMeetSyncedAt] = useState<number | null>(null);
   const [slideAnim] = useState(new Animated.Value(-100));
-  const [hasCheckedNetwork, setHasCheckedNetwork] = useState(false);
   const [minDelayPassed, setMinDelayPassed] = useState(false);
-
-  useEffect(() => {
-    let mounted = true;
-    let receivedNetworkEvent = false;
-
-    isNetworkAvailable()
-      .then((hasNetwork) => {
-        if (!mounted) return;
-        if (!receivedNetworkEvent) setIsOffline(!hasNetwork);
-        setHasCheckedNetwork(true);
-      })
-      .catch(() => {
-        if (!mounted) return;
-        if (!receivedNetworkEvent) setIsOffline(false);
-        setHasCheckedNetwork(true);
-      });
-
-    const unsubscribe = subscribeToNetworkChanges((isConnected) => {
-      receivedNetworkEvent = true;
-      if (!mounted) return;
-      setIsOffline(!isConnected);
-      setHasCheckedNetwork(true);
-    });
-
-    return () => {
-      mounted = false;
-      unsubscribe();
-    };
-  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => setMinDelayPassed(true), BANNER_MIN_DELAY_MS);
@@ -93,7 +63,7 @@ export function OfflineIndicator() {
     text: Palette.white,
   };
 
-  if (!hasCheckedNetwork || !minDelayPassed) {
+  if (!hasChecked || !minDelayPassed) {
     return null;
   }
 

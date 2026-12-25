@@ -1,4 +1,5 @@
 import {
+  clockMinutes,
   convertZonedLocalToUTC,
   formatGmtOffset,
   getOffsetMinutesAtInstant,
@@ -9,8 +10,10 @@ import {
   parseClockTime,
   parseMeetCalendarDay,
   resolvedMeetTimeZone,
+  sessionStartMs,
 } from "@/utils/timezone";
 import { itemAt } from '@/test-support/checked-access';
+import { UNUSABLE_SESSION_STARTS } from "@/test-support/unusable-session-starts";
 
 describe("timezone utilities", () => {
   describe("parseClockTime", () => {
@@ -20,19 +23,30 @@ describe("timezone utilities", () => {
     });
 
   it("rejects invalid clock strings", () => {
-    expect(() => parseClockTime("not-a-time")).toThrow("Invalid time");
+    expect(parseClockTime("not-a-time")).toBeNull();
   });
 
   it.each(["13:00 PM", "12:30:60 PM", "x3:00 PM", "3:00 PMx", "x13:30", "13:30x"])(
     "rejects %p",
     (time) => {
-      expect(() => parseClockTime(time)).toThrow("Invalid time");
+      expect(parseClockTime(time)).toBeNull();
     },
   );
 
   it("reads a lowercase period and ignores surrounding whitespace", () => {
     expect(parseClockTime("  3:05 pm ")).toEqual({ hour: 15, minute: 5 });
     expect(parseClockTime("11:59PM")).toEqual({ hour: 23, minute: 59 });
+  });
+
+  it.each([undefined, null, "", "  "])("reads the missing time %p as null", (time) => {
+    expect(parseClockTime(time)).toBeNull();
+    expect(clockMinutes(time)).toBeNull();
+  });
+
+  it("counts the minutes since midnight", () => {
+    expect(clockMinutes("12:00 AM")).toBe(0);
+    expect(clockMinutes("9:30 AM")).toBe(9 * 60 + 30);
+    expect(clockMinutes("14:45:00")).toBe(14 * 60 + 45);
   });
   });
 
@@ -455,5 +469,22 @@ describe("getTimeZoneAbbreviation", () => {
 
   it("is Local for a zone Intl does not know", () => {
     expect(getTimeZoneAbbreviation("Mars/Olympus", new Date("2026-07-15T12:00:00Z"))).toBe("Local");
+  });
+});
+
+describe("sessionStartMs", () => {
+  const SESSION = { date: "2026-06-20", startTime: "9:00 AM" };
+
+  it("reads the wall-clock time in the meet's zone, not the device's", () => {
+    expect(sessionStartMs(SESSION, "America/Los_Angeles")).toBe(Date.UTC(2026, 5, 20, 16, 0));
+    expect(sessionStartMs(SESSION, "Asia/Kolkata")).toBe(Date.UTC(2026, 5, 20, 3, 30));
+  });
+
+  it("is null without a zone", () => {
+    expect(sessionStartMs(SESSION, null)).toBeNull();
+  });
+
+  it.each(UNUSABLE_SESSION_STARTS)("is null for %s", (_name, overrides, timeZone) => {
+    expect(sessionStartMs({ ...SESSION, ...overrides }, timeZone)).toBeNull();
   });
 });

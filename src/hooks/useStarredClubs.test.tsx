@@ -8,6 +8,7 @@ import {
   STARRED_CLUBS_KEY,
   useStarredClubs,
 } from "./useStarredClubs";
+import { flushEffects } from "@/test-support/async";
 
 describe("parseStarredClubs", () => {
   it("keeps the strings of a JSON array and drops everything else", () => {
@@ -41,11 +42,6 @@ function Harness() {
   return null;
 }
 
-const flush = () =>
-  act(async () => {
-    await new Promise<void>((resolve) => setImmediate(resolve));
-  });
-
 describe("useStarredClubs", () => {
   let tree!: ReactTestRenderer;
 
@@ -62,7 +58,7 @@ describe("useStarredClubs", () => {
     act(() => {
       tree = create(<Harness />);
     });
-    await flush();
+    await flushEffects();
     expect(hook.starredClubs).toEqual(["A"]);
 
     let next: string[] = [];
@@ -74,7 +70,7 @@ describe("useStarredClubs", () => {
       next = hook.toggleStarredClub("A");
     });
     expect(next).toEqual(["B"]);
-    await flush();
+    await flushEffects();
     expect(hook.starredClubs).toEqual(["B"]);
     expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["B"]');
   });
@@ -88,14 +84,14 @@ describe("useStarredClubs", () => {
       hook.toggleStarredClub("B");
     });
     expect(hook.starredClubs).toEqual(["B"]);
-    await flush();
+    await flushEffects();
     expect(hook.starredClubs).toEqual(["A", "B"]);
     expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["A","B"]');
 
     act(() => {
       hook.toggleStarredClub("A");
     });
-    await flush();
+    await flushEffects();
     expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["B"]');
   });
 
@@ -110,7 +106,7 @@ describe("useStarredClubs", () => {
       hook.toggleStarredClub("B");
     });
     expect(setItem).not.toHaveBeenCalled();
-    await flush();
+    await flushEffects();
     expect(setItem).toHaveBeenCalledTimes(1);
   });
 
@@ -123,12 +119,12 @@ describe("useStarredClubs", () => {
       hook.toggleStarredClub("B");
     });
     act(() => tree.unmount());
-    await flush();
+    await flushEffects();
     expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["A","B"]');
     act(() => {
       tree = create(<Harness />);
     });
-    await flush();
+    await flushEffects();
     expect(hook.starredClubs).toEqual(["A", "B"]);
   });
 
@@ -141,7 +137,7 @@ describe("useStarredClubs", () => {
     act(() => {
       hook.toggleStarredClub("B");
     });
-    await flush();
+    await flushEffects();
     expect(hook.starredClubs).toEqual(["B"]);
     expect(await AsyncStorage.getItem(STARRED_CLUBS_KEY)).toBe('["B"]');
     expect(error).toHaveBeenCalledWith("Error loading starred clubs:", expect.any(Error));

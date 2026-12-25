@@ -49,7 +49,7 @@ export default function PaywallScreen({
   const feature = featureProp ?? params.feature;
   const { user, isLoaded } = useUser();
   const userId = user?.id ?? null;
-  const [isOffline] = useIsOffline();
+  const { isOffline } = useIsOffline();
   const { recheckSubscription } = useSubscription();
   const [offeringState, setOfferingState] = useState<OfferingState>({ status: 'loading' });
   const [loadAttempt, setLoadAttempt] = useState(0);

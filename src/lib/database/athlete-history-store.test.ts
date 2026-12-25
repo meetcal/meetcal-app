@@ -2,39 +2,15 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getAllCachedLiftingResultsForAthlete, getAllCachedLiftingResultsForAthletes, saveAthleteHistoryBatch } from "@/lib/database/athlete-history-store";
 import { initStore } from "@/lib/database/offline-store-index";
 import { saveMeetLiftingResults } from "@/lib/database/meet-data-saves";
+import { clearStorage } from "@/test-support/stored";
 
 const saveAthleteHistory = (name: string, results: Parameters<typeof saveAthleteHistoryBatch>[0][number]["results"]) =>
   saveAthleteHistoryBatch([{ name, results }]);
-
-const mockStorage = new Map<string, string>();
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
 jest.mock("@/lib/api/server-clock", () => ({
   getTrustedNow: () => mockTrustedNow(),
-}));
-
-jest.mock("@react-native-async-storage/async-storage", () => ({
-  __esModule: true,
-  default: {
-    getItem: jest.fn(async (key: string) => mockStorage.get(key) ?? null),
-    setItem: jest.fn(async (key: string, value: string) => {
-      mockStorage.set(key, value);
-    }),
-    removeItem: jest.fn(async (key: string) => {
-      mockStorage.delete(key);
-    }),
-    setMany: jest.fn(async (entries: Record<string, string>) => {
-      Object.entries(entries).forEach(([key, value]) => mockStorage.set(key, value));
-    }),
-    getMany: jest.fn(async (keys: string[]) =>
-      Object.fromEntries(keys.map((key) => [key, mockStorage.get(key) ?? null])),
-    ),
-    removeMany: jest.fn(async (keys: string[]) => {
-      keys.forEach((key) => mockStorage.delete(key));
-    }),
-    getAllKeys: jest.fn(async () => Array.from(mockStorage.keys())),
-  },
 }));
 
 describe("getAllCachedLiftingResultsForAthletes", () => {
@@ -60,7 +36,7 @@ describe("getAllCachedLiftingResultsForAthletes", () => {
     }) as any;
 
   beforeEach(async () => {
-    mockStorage.clear();
+    clearStorage();
     jest.clearAllMocks();
     await initStore();
   });

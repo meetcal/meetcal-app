@@ -4,7 +4,6 @@ import { StandardsData } from '@/types/standards';
 import {
   getOfflineCache,
   OFFLINE_CACHE_KEYS,
-  replaceOfflineCache,
   setOfflineCache,
 } from './offline-cache';
 import { fetchApiStandardsTagged, type ApiStandardRow } from '@/lib/api/reference-api';
@@ -77,15 +76,14 @@ export async function downloadStandardsForOffline(): Promise<void> {
   if (isStandardsDataEmpty(data)) {
     throw new Error('Standards download returned no rows');
   }
-  await replaceOfflineCache(OFFLINE_CACHE_KEYS.standards, data);
+  await setOfflineCache(OFFLINE_CACHE_KEYS.standards, data);
 }
 
 export const standardsResource = createMutableResource<StandardsData, []>({
   getKey: () => OFFLINE_CACHE_KEYS.standards,
   loadCached: () => readStandardsCache(),
-  fetchFresh: () => fetchStandardsFresh(),
-  persistFresh: (data) => persistStandards(data, null),
-  tagged: {
+  source: {
+    kind: 'tagged',
     fetch: (knownTag) => fetchStandardsTagged(knownTag),
     persist: (data, tag) => persistStandards(data, tag),
   },

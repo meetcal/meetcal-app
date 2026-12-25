@@ -1,10 +1,10 @@
 import React from "react";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, type ReactTestRenderer } from "react-test-renderer";
 import { DayView } from "@/components/schedule/DayView";
 import type { Session } from "@/types/schedule";
+import { renderTree } from "@/test-support/render";
 
 jest.mock("@/components/schedule/SessionView", () => ({ SessionView: () => null }));
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
 
 const SESSION: Session = {
@@ -16,18 +16,14 @@ const SESSION: Session = {
 };
 
 function renderDay(sessions: Session[]): ReactTestRenderer {
-  let tree!: ReactTestRenderer;
-  act(() => {
-    tree = create(
-      <DayView
-        day={{ date: "Dec 21", fullDate: "2026-12-21", sessions }}
-        timeZone="CST"
-        meet="Meet A"
-        refreshing={false}
-      />,
-    );
-  });
-  return tree;
+  return renderTree(
+    <DayView
+      day={{ date: "Dec 21", fullDate: "2026-12-21", sessions }}
+      timeZone="CST"
+      meet="Meet A"
+      refreshing={false}
+    />,
+  );
 }
 
 function dayListFooter(tree: ReactTestRenderer): unknown {

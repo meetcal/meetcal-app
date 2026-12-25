@@ -2,6 +2,7 @@ import React from "react";
 import { Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import ScheduleScreen from "@/app/(tabs)/(index)/index";
+import { flushEffects } from "@/test-support/async";
 
 let mockOnboardingMounts = 0;
 let mockOnboardingUnmounts = 0;
@@ -30,13 +31,11 @@ jest.mock("@/components/schedule/MeetSelectionModal", () => ({ MeetSelectionModa
 jest.mock("@/components/schedule/PageIndicator", () => ({ PageIndicator: () => null }));
 jest.mock("@/components/schedule/VersionAnnouncement", () => ({ VersionAnnouncement: () => null }));
 jest.mock("@/components/saved/NextSessionCard", () => ({ NextSessionCard: () => null }));
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/components/ui/EmptyState", () => {
   const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native");
   return { EmptyState: ({ title }: { title: string }) => <MockText>{title}</MockText> };
 });
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 jest.mock("@/contexts/SavedSessionsContext", () => ({
   useSavedSessions: () => ({ savedSessions: [] }),
 }));
@@ -77,12 +76,9 @@ jest.mock("@/hooks/usePaginatedSchedule", () => ({
     viewabilityConfig: {},
   }),
 }));
-jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => [false, () => {}] }));
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: false, hasChecked: true }) }));
 jest.mock("@/hooks/useScreenInsets", () => ({
   useScreenHorizontalInsets: () => ({ paddingLeft: 0, paddingRight: 0 }),
-}));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock("@/lib/database/offline-store-index", () => ({ initStore: jest.fn() }));
 jest.mock("@/lib/e2e", () => ({ isMaestroE2E: () => false }));
@@ -99,17 +95,11 @@ function texts(renderer: ReactTestRenderer): string[] {
   return renderer.root.findAllByType(Text).map((node) => String(node.props.children));
 }
 
-async function flush(): Promise<void> {
-  await act(async () => {
-    for (let i = 0; i < 10; i += 1) await Promise.resolve();
-  });
-}
-
 async function rerender(renderer: ReactTestRenderer): Promise<void> {
   await act(async () => {
     renderer.update(<ScheduleScreen />);
   });
-  await flush();
+  await flushEffects();
 }
 
 describe("Schedule onboarding", () => {
@@ -125,7 +115,7 @@ describe("Schedule onboarding", () => {
     await act(async () => {
       renderer = create(<ScheduleScreen />);
     });
-    await flush();
+    await flushEffects();
     expect(texts(renderer)).toContain("Onboarding");
 
     mockMeet = { ...mockMeet, isLoading: true };

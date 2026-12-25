@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../../convex/scrapers/wchRecords';
 import { WCH_RECORDS_MEDIA_API, WCH_RECORDS_PAGE } from '../../convex/scrapers/parse/wchRecords';
+import { fetchText } from '../../convex/scrapers/lib/http';
 import { WCHM_RECORDS_PAGE } from '../../convex/scrapers/parse/wchMastersRecords';
 import { describeFailure } from '../../convex/lib/cronAlerts';
 import { answerPremiumReadsWithoutAPass, fakeMutationCtx, handlerOf } from '../support/fakeDb';
@@ -62,6 +63,13 @@ describe('wch-records run', () => {
     const prune = runMutation.mock.calls.find(([, args]) => 'keep' in args)?.[1];
     expect(prune).toMatchObject({ recordType: 'WCH', allowShrink: false });
     expect(prune?.keep).toHaveLength(232);
+  });
+
+  it('asks both sites at once, so one that hangs does not use up the time of the other', async () => {
+    jest.mocked(fetchText).mockClear().mockImplementationOnce(() => new Promise(() => {}));
+    void handlerOf<Record<string, never>, Result>(run)({ runMutation: mutations() }, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(jest.mocked(fetchText).mock.calls.map(([url]) => url)).toEqual([WCH_RECORDS_PAGE, WCHM_RECORDS_PAGE]);
   });
 
   it('finds the workbook through the media API when the page has no RECORDS link', async () => {

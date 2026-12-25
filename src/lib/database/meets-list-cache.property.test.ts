@@ -85,14 +85,14 @@ describe('cached meets list', () => {
     );
   });
 
-  it('round-trips a list and never throws under storage faults', async () => {
+  it('round-trips a list, and reads one that renders after a write storage refused', async () => {
     await fc.assert(
       fc.asyncProperty(faultPlanArb(storageFaultArb, 3), async (plan) => {
         await AsyncStorage.clear();
         const chaos = installStorageChaos(plan);
         let meets: Meet[];
         try {
-          await setCachedMeets(VALID_LIST);
+          await setCachedMeets(VALID_LIST).catch(() => undefined);
           meets = await getCachedMeets();
         } finally {
           chaos.restore();

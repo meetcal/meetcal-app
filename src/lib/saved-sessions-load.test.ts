@@ -5,6 +5,7 @@ import {
   sessionsFromApi,
 } from "@/lib/saved-sessions-load";
 import { itemAt } from '@/test-support/checked-access';
+import { deferred } from "@/test-support/async";
 
 describe("sessionsFromApi", () => {
   it("maps API rows and defaults nullable fields", () => {
@@ -70,14 +71,6 @@ describe("savedSessionsLoadKey", () => {
 });
 
 describe("createLoadChain", () => {
-  function deferred() {
-    let resolve!: () => void;
-    const promise = new Promise<void>((r) => {
-      resolve = r;
-    });
-    return { promise, resolve };
-  }
-
   it("shares a running task with callers for the same key", async () => {
     const chain = createLoadChain();
     const gate = deferred();
