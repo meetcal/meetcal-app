@@ -8,6 +8,8 @@ import { runCommand } from './effects/child-process';
 import { runScript } from './effects/run-script';
 import { attempt, ScriptError } from './effects/script-error';
 import { temporaryDirectory } from './effects/temporary-directory';
+import { askToRead, questionsFor } from './verify/questions';
+import { linesChangedSinceMaster, linesThatRead } from './verify/read-diff';
 import { chooseTests, isTestFile, verdict, verifySteps, type StepResult, type VerifyStep } from './verify/steps';
 
 const CHECKS_AT_ONCE = 3;
@@ -49,6 +51,8 @@ const main = Effect.gen(function* () {
   if (leftToGitHub > 0) console.log(`${leftToGitHub} more test files reach this change; GitHub runs them.`);
   const outputs = yield* temporaryDirectory('meetcal-verify-');
   const results = yield* Effect.forEach(verifySteps(paths, files), (step, index) => runStep(step, join(outputs, String(index))), { concurrency: CHECKS_AT_ONCE });
+  const questions = yield* attempt(() => questionsFor(linesChangedSinceMaster(), linesThatRead));
+  if (questions.length > 0) console.log(askToRead(questions));
   console.log(verdict(results));
   return results.some(({ outcome }) => outcome === 'failed') ? 1 : 0;
 }).pipe(Effect.scoped);
