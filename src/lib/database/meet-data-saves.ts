@@ -1,108 +1,97 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Effect from 'effect/Effect';
+
 import type { LiftResult, AthleteMeetResult } from '@/data/types/athletes';
 import { devLog } from '@/lib/logger';
-import { normalizeLiftResults } from '@/lib/athletes';
-import { getStore, meetDataWrites, updateMeetEntry } from './offline-store-index';
+import { logged, loggedAs, storage, storedText } from '@/lib/device-storage';
+import { promised } from '@/lib/effects';
+import { inMeetTurn, meetEntryUpdated, offlineStore, type MeetIndexEntry } from './offline-store-index';
 import { athletesStorageKey, liftingResultsStorageKey, scheduleStorageKey } from './offline-storage-keys';
-import { saveSessionAthleteCaches } from './session-roster-cache';
-import { writeStoredLiftingResults } from './lifting-results-blob';
+import { sessionAthletesStored } from './session-roster-cache';
+import { athletesFromPayload } from './meet-data-reads';
+import { liftingResultsStored } from './lifting-results-blob';
 import { encodePersistedTag } from './persisted-tag';
 
 export const UNCHANGED_SYNC_STAMP_INTERVAL_MS = 15 * 60 * 1000;
 
-function listStoredSchedule(meetId: string, now: number): Promise<boolean> {
-  return meetDataWrites(meetId, async () => {
-    if ((await AsyncStorage.getItem(scheduleStorageKey(meetId))) === null) return false;
-    return updateMeetEntry(meetId, (current) => (current ? null : { lastSyncTime: now }));
-  });
-}
+const storedScheduleListed = Effect.fnUntraced(function* (meetId: string, now: number) {
+  if ((yield* storedText(scheduleStorageKey(meetId))) === null) return false;
+  return yield* meetEntryUpdated(meetId, (current) => (current ? null : { lastSyncTime: now }));
+});
 
-export async function markMeetScheduleVerified(
+const scheduleVerified = Effect.fnUntraced(function* (meetId: string, now: number, minIntervalMs: number) {
+  const entry = (yield* offlineStore).meets[meetId];
+  if (!entry) return yield* inMeetTurn(meetId, storedScheduleListed(meetId, now));
+  const age = now - entry.lastSyncTime;
+  if (age >= 0 && age < minIntervalMs) return false;
+  return yield* meetEntryUpdated(meetId, (current) =>
+    current && now - current.lastSyncTime >= minIntervalMs ? { lastSyncTime: now } : null,
+  );
+});
+
+export function markMeetScheduleVerified(
   meetId: string,
   now: number = Date.now(),
   minIntervalMs: number = UNCHANGED_SYNC_STAMP_INTERVAL_MS,
 ): Promise<boolean> {
-  const entry = (await getStore()).meets[meetId];
-  if (!entry) return listStoredSchedule(meetId, now);
-  const age = now - (entry.lastSyncTime);
-  if (age >= 0 && age < minIntervalMs) return false;
-  return updateMeetEntry(meetId, (current) =>
-    current && now - current.lastSyncTime >= minIntervalMs ? { lastSyncTime: now } : null,
+  return promised(scheduleVerified(meetId, now, minIntervalMs));
+}
+
+export function markMeetAthletesCurrent(meetId: string): Promise<void> {
+  const marked = meetEntryUpdated(meetId, (current) =>
+    current ? { lastSyncTime: Date.now(), athletesSyncedAt: Date.now() } : null,
+  );
+  return promised(inMeetTurn(meetId, Effect.asVoid(marked)));
+}
+
+const meetSaveRecorded = (meetId: string, saved: string, entry: () => Partial<MeetIndexEntry>) =>
+  meetEntryUpdated(meetId, entry).pipe(
+    Effect.catch(logged(`Saved ${saved} payload but failed to update store metadata:`, 'warn')),
+  );
+
+const meetAthletesSaved = Effect.fnUntraced(function* (meetId: string, athletes: LiftResult[], tag: string | null) {
+  const athletesKey = athletesStorageKey(meetId);
+  const existingPayload = yield* storedText(athletesKey);
+  const existingAthletes = existingPayload
+    ? yield* athletesFromPayload(existingPayload).pipe(
+        Effect.catch(loggedAs<LiftResult[]>([], 'Ignoring invalid cached athlete payload:', 'warn')),
+      )
+    : [];
+  if (athletes.length === 0 && existingAthletes.length > 0) {
+    devLog('Roster answered with no athletes; keeping the stored roster', { meetId });
+    return false;
+  }
+  const payload = JSON.stringify(athletes);
+  if (payload !== existingPayload) {
+    yield* storage(() => AsyncStorage.setItem(athletesKey, payload));
+    yield* sessionAthletesStored(meetId, athletes);
+  }
+  yield* meetSaveRecorded(meetId, 'athletes', () => ({
+    lastSyncTime: Date.now(),
+    athletesSyncedAt: Date.now(),
+    athletesTag: encodePersistedTag(tag) ?? undefined,
+  }));
+  return true;
+});
+
+export function saveMeetAthletes(meetId: string, athletes: LiftResult[], tag: string | null = null): Promise<boolean> {
+  return promised(
+    inMeetTurn(meetId, meetAthletesSaved(meetId, athletes, tag).pipe(Effect.tapError(logged('Error saving meet athletes:')))),
   );
 }
 
-export async function markMeetAthletesCurrent(meetId: string): Promise<void> {
-  await meetDataWrites(meetId, () =>
-    updateMeetEntry(meetId, (current) =>
-      current ? { lastSyncTime: Date.now(), athletesSyncedAt: Date.now() } : null,
+const meetLiftingResultsSaved = Effect.fnUntraced(function* (meetId: string, results: AthleteMeetResult[]) {
+  const key = liftingResultsStorageKey(meetId);
+  if (results.length === 0 && (yield* storedText(key))) return;
+  yield* liftingResultsStored([{ key, results }]);
+  yield* meetSaveRecorded(meetId, 'lifting results', () => ({ lastSyncTime: Date.now() }));
+});
+
+export function saveMeetLiftingResults(meetId: string, liftingResults: AthleteMeetResult[]): Promise<void> {
+  return promised(
+    inMeetTurn(
+      meetId,
+      meetLiftingResultsSaved(meetId, liftingResults).pipe(Effect.tapError(logged('Error saving meet lifting results:'))),
     ),
   );
-}
-
-export async function saveMeetAthletes(meetId: string, athletes: LiftResult[], tag: string | null = null): Promise<boolean> {
-  return meetDataWrites(meetId, async () => {
-    try {
-      const athletesKey = athletesStorageKey(meetId);
-      const existingPayload = await AsyncStorage.getItem(athletesKey);
-      let existingAthletes: LiftResult[] = [];
-      if (existingPayload) {
-        try {
-          const parsed: unknown = JSON.parse(existingPayload);
-          existingAthletes = Array.isArray(parsed) ? normalizeLiftResults(parsed) : [];
-        } catch (parseError) {
-          console.warn('Ignoring invalid cached athlete payload:', parseError);
-        }
-      }
-      if (athletes.length === 0 && existingAthletes.length > 0) {
-        devLog('Roster answered with no athletes; keeping the stored roster', { meetId });
-        return false;
-      }
-      const payload = JSON.stringify(athletes);
-      const payloadUnchanged = payload === existingPayload;
-      if (!payloadUnchanged) {
-        await AsyncStorage.setItem(athletesKey, payload);
-        await saveSessionAthleteCaches(meetId, athletes);
-      }
-
-      try {
-        await updateMeetEntry(meetId, () => ({
-          lastSyncTime: Date.now(),
-          athletesSyncedAt: Date.now(),
-          athletesTag: encodePersistedTag(tag) ?? undefined,
-        }));
-      } catch (metadataError) {
-        console.warn('Saved athletes payload but failed to update store metadata:', metadataError);
-      }
-      return true;
-    } catch (error) {
-      console.error('Error saving meet athletes:', error);
-      throw error;
-    }
-  });
-}
-
-export async function saveMeetLiftingResults(meetId: string, liftingResults: AthleteMeetResult[]): Promise<void> {
-  return meetDataWrites(meetId, async () => {
-    try {
-      const liftingResultsKey = liftingResultsStorageKey(meetId);
-
-      if (liftingResults.length === 0) {
-        const existing = await AsyncStorage.getItem(liftingResultsKey);
-        if (existing) {
-          return;
-        }
-      }
-
-      await writeStoredLiftingResults(liftingResultsKey, liftingResults);
-    
-      try {
-        await updateMeetEntry(meetId, () => ({ lastSyncTime: Date.now() }));
-      } catch (metadataError) {
-        console.warn('Saved lifting results payload but failed to update store metadata:', metadataError);
-      }
-    } catch (error) {
-      console.error('Error saving meet lifting results:', error);
-      throw error;
-    }
-  });
 }

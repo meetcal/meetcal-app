@@ -1,6 +1,6 @@
 import * as Effect from 'effect/Effect';
 
-import { logged } from '@/lib/device-storage';
+import { logged, loggedAs } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 import type { AthleteBests } from '@/data/types/athletes';
@@ -117,7 +117,7 @@ export function getStoredAthleteBestsForNames(
 ): Promise<Record<string, StoredAthleteBests>> {
   return promised(
     storedBests(athleteNames, now).pipe(
-      Effect.catch((failure) => logged('Error getting cached athlete bests:')(failure).pipe(Effect.as({}))),
+      Effect.catch(loggedAs({}, 'Error getting cached athlete bests:')),
     ),
   );
 }

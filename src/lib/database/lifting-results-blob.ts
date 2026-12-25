@@ -3,7 +3,7 @@ import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
 import type { AthleteMeetResult } from '@/data/types/athletes';
-import { logged, removeStored, storage, storedText } from '@/lib/device-storage';
+import { decoding, logged, loggedAs, removeStored, storage, storedText } from '@/lib/device-storage';
 import { caught, promised, type Caught } from '@/lib/effects';
 import { readOldFormat } from '@/lib/old-formats';
 import { Buffer } from 'buffer';
@@ -16,8 +16,6 @@ const LIFTING_RESULTS_CHUNK_SIZE = 180_000;
 const MAX_LIFTING_RESULTS_CHUNKS = 256;
 
 const LIFTING_RESULTS_FORMAT = 'deflate-base64-chunks-v1';
-
-class ResultsUnreadable extends Data.TaggedError('ResultsUnreadable')<Caught> {}
 
 class ResultsUnencodable extends Data.TaggedError('ResultsUnencodable')<Caught> {}
 
@@ -143,8 +141,6 @@ export function clearStoredLiftingResultsValue(liftingResultsKey: string): Promi
   return promised(liftingResultsCleared(liftingResultsKey));
 }
 
-const decoding = <A>(read: () => A) => Effect.try({ try: read, catch: (cause) => new ResultsUnreadable(caught(cause)) });
-
 const payloadRead = Effect.fnUntraced(function* (liftingResultsKey: string, payload: string) {
   const parsed = yield* decoding((): unknown => JSON.parse(payload));
   if (Array.isArray(parsed)) return yield* decoding(() => toCachedLiftResults(parsed));
@@ -161,13 +157,9 @@ export const storedLiftingResults = Effect.fnUntraced(function* (liftingResultsK
   const payload = yield* storedText(liftingResultsKey);
   if (!payload) return [];
   return yield* payloadRead(liftingResultsKey, payload).pipe(
-    Effect.catch((failure) => logged('Error reading stored lifting results:')(failure).pipe(Effect.map((): AthleteMeetResult[] => []))),
+    Effect.catch(loggedAs<AthleteMeetResult[]>([], 'Error reading stored lifting results:')),
   );
 });
-
-export function readStoredLiftingResults(liftingResultsKey: string): Promise<AthleteMeetResult[]> {
-  return promised(storedLiftingResults(liftingResultsKey));
-}
 
 export type LiftingResultsWrite = {
   key: string;
@@ -365,7 +357,3 @@ const unverifiedRewritesToUndo = Effect.fnUntraced(function* (planned: readonly 
     )
     .map(({ plan, payload }): [string, string] => [plan.key, payload]);
 });
-
-export async function writeStoredLiftingResults(liftingResultsKey: string, liftingResults: AthleteMeetResult[]): Promise<void> {
-  await promised(liftingResultsStored([{ key: liftingResultsKey, results: liftingResults }]));
-}
