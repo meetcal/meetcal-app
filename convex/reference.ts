@@ -1,4 +1,4 @@
-import { clubAthleteCount, computeStatsRows, computeStatsRowsOfWso, readStatsViewItems, wsoStats, clubStats } from './lib/clubStats';
+import { clubAthleteCount, computeStats, readStatsViewItems, registeredWithWso, wsoStats, clubStats } from './lib/clubStats';
 import { rosterDocs, meetResultTitles } from './lib/meetReads';
 import { isAnything, isString, isListOf, isPairOf, isStringList, isStringOrNull, parsedAs } from './lib/json';
 import { v } from 'convex/values';
@@ -6,7 +6,7 @@ import { premiumQuery } from './lib/access';
 import type { QueryCtx } from './_generated/server';
 import { revalidated, revalidatedText, type Revalidated } from './lib/etag';
 import type { Doc } from './_generated/dataModel';
-import { clubKey, clubLabels } from './lib/clubs';
+import { clubKey, clubLabels, sameClub } from './lib/clubs';
 import {
   isPlaceholderMeet,
   meetByName,
@@ -534,8 +534,8 @@ export const clubMeetStats = premiumQuery('reference:clubMeetStats', {
       const count = club_counts.filter(([name]) => clubKey(name) === key).reduce((sum, [, n]) => sum + n, 0);
       return clubStats(rows, club, count);
     }
-    const [rows, roster] = await Promise.all([
-      computeStatsRows(ctx, meet, club),
+    const [{ rows }, roster] = await Promise.all([
+      computeStats(ctx, meet, (entry) => sameClub(entry.club, club)),
       rosterDocs(ctx, meet),
     ]);
     return clubStats(rows, club, clubAthleteCount(roster, club));
@@ -549,7 +549,7 @@ export const wsoMeetStats = premiumQuery('reference:wsoMeetStats', {
     requireNonEmpty('meet', meet);
     const roster = await rosterDocs(ctx, meet);
     const statsView = await readFreshView(ctx, meetKey(meet, 'stats'));
-    const rows = statsView ? readStatsViewItems(await statsView.items(isAnything)).rows : await computeStatsRowsOfWso(ctx, meet, wso);
+    const rows = statsView ? readStatsViewItems(await statsView.items(isAnything)).rows : (await computeStats(ctx, meet, (entry) => registeredWithWso(entry, wso))).rows;
     return wsoStats(rows, roster, wso);
   },
 });

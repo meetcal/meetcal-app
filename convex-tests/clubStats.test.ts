@@ -1,4 +1,5 @@
-import { computeStatsRows, liftKey, medalFor, rankOf, rankingGroup, type StatsRow, clubStats } from '../convex/lib/clubStats';
+import { computeStats, type StatsRow, clubStats } from '../convex/lib/clubStats';
+import { liftKey, medalFor, medalGroupOf, rankOf } from '../convex/lib/medals';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { formatResults } from '../convex/scrapers/parse/sport80';
@@ -38,7 +39,7 @@ describe('club meet stats placings', () => {
         result('Cat', 90, 100),
       ],
     });
-    const rows = await computeStatsRows(ctx, 'Open');
+    const rows = (await computeStats(ctx, 'Open')).rows;
     const placings = Object.fromEntries(rows.map((row) => [row.name, row.placings]));
     expect(placings).toEqual({
       Ann: [1, null, null],
@@ -77,9 +78,9 @@ describe('club meet stats placings', () => {
     const key = (lift: number): readonly [number, number, number, number] => [lift, lift, 1, 80];
     expect(rankOf(key(90), [key(100), key(100), key(90)])).toBe(3);
     expect(rankOf(key(-5), [key(10)])).toBeNull();
-    expect(medalFor(3, 1)).toBe('bronze');
-    expect(medalFor(4, 1)).toBeNull();
-    expect(medalFor(null, 100)).toBeNull();
+    expect(medalFor(3)).toBe('bronze');
+    expect(medalFor(4)).toBeNull();
+    expect(medalFor(null)).toBeNull();
   });
 });
 
@@ -110,7 +111,7 @@ function lifted(name: string, age: string | undefined, snatches: number[], cjs: 
 const W71 = "Open Women's 71kg";
 
 async function placingsOf(tables: Record<string, Row[]>): Promise<Record<string, StatsRow['placings']>> {
-  const rows = await computeStatsRows(fakeCtx(tables), 'Open');
+  const rows = (await computeStats(fakeCtx(tables), 'Open')).rows;
   return Object.fromEntries(rows.map((row) => [row.name, row.placings]));
 }
 
@@ -139,7 +140,7 @@ describe('club meet stats tie-breaks', () => {
   });
 
   it('give every lifter sharing gold a gold medal, and the next lifter bronze', async () => {
-    const rows = await computeStatsRows(
+    const rows = (await computeStats(
       fakeCtx({
         athletes: [athlete('Ann', 'North'), athlete('Bea', 'South'), athlete('Cat', 'South')],
         lifting_results: [
@@ -149,7 +150,7 @@ describe('club meet stats tie-breaks', () => {
         ],
       }),
       'Open',
-    );
+    )).rows;
     expect(Object.fromEntries(rows.map((row) => [row.name, row.placings]))).toEqual({
       Ann: [1, 1, 1],
       Bea: [1, 1, 1],
@@ -191,7 +192,7 @@ describe('club meet stats tie-breaks', () => {
 
 describe('club meet stats ranking groups', () => {
   it('rank a finisher missing from the roster without giving them a row', async () => {
-    const rows = await computeStatsRows(
+    const rows = (await computeStats(
       fakeCtx({
         athletes: [athlete('Ann', 'North'), athlete('Bea', 'North')],
         lifting_results: [
@@ -202,7 +203,7 @@ describe('club meet stats ranking groups', () => {
         ],
       }),
       'Open',
-    );
+    )).rows;
     expect(Object.fromEntries(rows.map((row) => [row.name, row.placings]))).toEqual({ Ann: [2, 3, 2], Bea: [3, 4, 3] });
     const north = clubStats(rows, 'North', 2);
     expect([north.gold_medals, north.silver_medals, north.bronze_medals]).toEqual([0, 2, 3]);
@@ -246,12 +247,12 @@ describe('club meet stats ranking groups', () => {
   });
 
   it('fall back to the roster gender and weight class for a division with no class', () => {
-    expect(rankingGroup("Open Men's 110+kg", undefined)).toBe("Open Men's 110+kg");
-    expect(rankingGroup("Women's Masters (35-39) 86 kg", undefined)).toBe("Women's Masters (35-39) 86 kg");
-    expect(rankingGroup('Open Women', { gender: 'F', weightClass: '58' })).toBe('Women\u000058\u0000Open Women');
-    expect(rankingGroup(undefined, { gender: 'F', weightClass: '58' })).toBe('Women\u000058\u0000');
-    expect(rankingGroup('Open Women', undefined)).toBeNull();
-    expect(rankingGroup(undefined, undefined)).toBeNull();
+    expect(medalGroupOf("Open Men's 110+kg", undefined)).toBe("open men's 110+kg");
+    expect(medalGroupOf("Women's Masters (35-39) 86 kg", undefined)).toBe("women's masters (35-39) 86 kg");
+    expect(medalGroupOf('Open Women', { gender: 'F', weightClass: '58' })).toBe('Women\u000058\u0000open women');
+    expect(medalGroupOf(undefined, { gender: 'F', weightClass: '58' })).toBe('Women\u000058\u0000');
+    expect(medalGroupOf('Open Women', undefined)).toBeNull();
+    expect(medalGroupOf(undefined, undefined)).toBeNull();
   });
 });
 
@@ -264,7 +265,7 @@ describe('club meet stats from Sport80 rows', () => {
     const results = formatResults('USAW', '7507', 'Open', Date.UTC(2026, 8, 20), DMV_95.data).map((row) => {
       return { ...row, age: row.age ?? undefined, bodyWeight: row.bodyWeight ?? undefined };
     });
-    const rows = await computeStatsRows(
+    const rows = (await computeStats(
       fakeCtx({
         athletes: [
           athlete('Grant Miller', 'North', '95'),
@@ -275,7 +276,7 @@ describe('club meet stats from Sport80 rows', () => {
         lifting_results: results,
       }),
       'Open',
-    );
+    )).rows;
     expect(Object.fromEntries(rows.map((row) => [row.name, row.placings]))).toEqual({
       'Grant Miller': [2, 2, 2],
       'Alfred Westley': [3, 3, 3],
@@ -297,7 +298,7 @@ describe('club meet stats for two lifters of one name (#247)', () => {
     const [x, xResult] = lifter('Club X', '61', "Open Men's 61kg", 110, 140);
     const [y, yResult] = lifter('Club Y', '89', "Open Men's 89kg", 130, 170);
     const ctx = fakeCtx({ athletes: [x, y], lifting_results: [xResult, yResult] });
-    const rows = await computeStatsRows(ctx, 'Open');
+    const rows = (await computeStats(ctx, 'Open')).rows;
     expect(rows.map((r) => [r.club, r.weight_class, r.total]).sort()).toEqual([
       ['Club X', '61', 250],
       ['Club Y', '89', 300],
@@ -310,7 +311,7 @@ describe('club meet stats for two lifters of one name (#247)', () => {
     const [x] = lifter('Club X', '61', "Open Men's 61kg", 0, 0);
     const [y, yResult] = lifter('ONG Weightlifting', '89', "Open Men's 89kg", 130, 170);
     const yAgain = { ...y, club: 'Ong  Weightlifting' };
-    const rows = await computeStatsRows(fakeCtx({ athletes: [x, y, yAgain], lifting_results: [yResult] }), 'Open');
+    const rows = (await computeStats(fakeCtx({ athletes: [x, y, yAgain], lifting_results: [yResult] }), 'Open')).rows;
     expect(rows.map((r) => [r.weight_class, r.total])).toEqual([['89', 300]]);
     expect(clubKey(itemAt(rows, 0).club)).toBe(clubKey('Ong Weightlifting'));
   });
@@ -324,7 +325,7 @@ describe('club meet stats for two lifters of one name (#247)', () => {
       { membership: 'M1', athleteId: 'L1' },
       { membership: 'M2', athleteId: 'L2' },
     ];
-    const rows = await computeStatsRows(fakeCtx({ athletes: [x, y], lifting_results: [yResult, xResult], lifter_memberships: memberships }), 'Open');
+    const rows = (await computeStats(fakeCtx({ athletes: [x, y], lifting_results: [yResult, xResult], lifter_memberships: memberships }), 'Open')).rows;
     expect(rows.map((r) => [r.club, r.total, r.placings[2]]).sort()).toEqual([
       ['Club X', 300, 1],
       ['Club Y', 270, 2],
@@ -336,7 +337,7 @@ describe('club meet stats for two lifters of one name (#247)', () => {
     const y = { ...x, club: 'Club Y', memberId: 'M2' };
     const xResult = { ...result('John Smith', 130, 170), age: "Open Men's 89kg", lifterId: 'L1' };
     const yResult = { ...result('John Smith', 120, 150), age: "Open Men's 89kg", lifterId: 'L2' };
-    const rows = await computeStatsRows(fakeCtx({ athletes: [x, y], lifting_results: [xResult, yResult] }), 'Open');
+    const rows = (await computeStats(fakeCtx({ athletes: [x, y], lifting_results: [xResult, yResult] }), 'Open')).rows;
     expect(rows).toEqual([]);
   });
 
@@ -345,14 +346,14 @@ describe('club meet stats for two lifters of one name (#247)', () => {
     const today = { ...result('John Smith', 130, 170), age: "Open Men's 89kg", lifterId: 'L1' };
     const ownEarlier = { ...result('John Smith', 120, 160), meet: 'Earlier', date: '2026-01-10', lifterId: 'L1' };
     const othersEarlier = { ...result('John Smith', 160, 200), meet: 'Earlier', date: '2026-02-10', lifterId: 'L2' };
-    const rows = await computeStatsRows(
+    const rows = (await computeStats(
       fakeCtx({
         athletes: [x],
         lifting_results: [today, ownEarlier, othersEarlier],
         lifter_memberships: [{ membership: 'M1', athleteId: 'L1' }],
       }),
       'Open',
-    );
+    )).rows;
     expect(rows.map((r) => [r.total, r.previous_best])).toEqual([[300, 280]]);
     expect(clubStats(rows, 'Club X', 1).total_prs).toBe(1);
   });
@@ -361,7 +362,7 @@ describe('club meet stats for two lifters of one name (#247)', () => {
     const [x] = lifter('Club X', '+109', "Open Men's 109+kg", 150, 190);
     const [y] = lifter('Club Y', '89', "Open Men's 89kg", 0, 0);
     const [, other] = lifter('Club Z', '96', "Open Men's 96kg", 140, 170);
-    expect((await computeStatsRows(fakeCtx({ athletes: [x, y], lifting_results: [other] }), 'Open')).map((r) => r.club)).toEqual(['Club X']);
+    expect(((await computeStats(fakeCtx({ athletes: [x, y], lifting_results: [other] }), 'Open')).rows).map((r) => r.club)).toEqual(['Club X']);
   });
 });
 
