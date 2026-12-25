@@ -1002,6 +1002,14 @@ describe('premium reads and the access pass', () => {
     expect(dataCalls().map((call) => call.args.pass)).toEqual(['old']);
   });
 
+  it('asks for no pass when the read is public', async () => {
+    const source = jest.fn(async () => ({ pass: 'p1', rotatesAt: Date.now() + 60_000 }));
+    setAccessPassSource(source);
+    installTransport(() => []);
+    await request({ path: '/schedule', fn: 'meets:schedule', kind: 'query', args: {} });
+    expect(source).not.toHaveBeenCalled();
+  });
+
   it("asks for no pass when a premium query carries the caller's own token", async () => {
     const source = jest.fn(async () => ({ pass: 'p1', rotatesAt: Date.now() + 60_000 }));
     setAccessPassSource(source);
