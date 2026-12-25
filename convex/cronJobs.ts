@@ -20,7 +20,7 @@ type Job = {
   schedule: string;
   run:
     | { kind: 'action'; fn: FunctionReference<'action', 'internal', { dryRun?: boolean }> }
-    | { kind: 'sources'; runLink: (ctx: ActionCtx, pending: readonly string[] | null) => Promise<unknown> }
+    | { kind: 'sources'; runLink: (ctx: Pick<ActionCtx, 'runAction'>, pending: readonly string[] | null) => Promise<unknown> }
     | { kind: 'mutation'; fn: FunctionReference<'mutation', 'internal', Record<string, never>> };
 };
 

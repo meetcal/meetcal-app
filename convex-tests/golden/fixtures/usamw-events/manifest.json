@@ -1,0 +1,16 @@
+{
+  "job": "usamw-events",
+  "only": null,
+  "recordedAt": "2026-12-25T06:23:18.288Z",
+  "seed": {},
+  "exchanges": [
+    {
+      "method": "GET",
+      "url": "https://usamasters.net/events",
+      "body": null,
+      "status": 200,
+      "contentType": "text/html",
+      "file": "01.html.gz"
+    }
+  ]
+}

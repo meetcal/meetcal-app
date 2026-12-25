@@ -1,6 +1,6 @@
 'use node';
 
-import { request } from 'node:https';
+import https from 'node:https';
 import { rootCertificates } from 'node:tls';
 import { fetchText, HttpStatusError, USER_AGENT } from './http';
 
@@ -44,7 +44,7 @@ export async function fetchPageText(url: string, timeoutMs: number): Promise<str
   const intermediate = missingIntermediate(url);
   if (!intermediate) return await fetchText(url, timeoutMs);
   return await new Promise<string>((resolve, reject) => {
-    const req = request(url, { headers: { 'User-Agent': USER_AGENT }, ca: [...rootCertificates, intermediate], signal: AbortSignal.timeout(timeoutMs) }, (response) => {
+    const req = https.request(url, { headers: { 'User-Agent': USER_AGENT }, ca: [...rootCertificates, intermediate], signal: AbortSignal.timeout(timeoutMs) }, (response) => {
       const status = response.statusCode ?? 0;
       if (status < 200 || status > 299) {
         response.resume();
