@@ -2,7 +2,7 @@ import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
 import { createKeyedWriteChain, inTurn } from '@/lib/data/write-chain';
-import { removeStored, storedText, storeJson, type StorageFailed } from '@/lib/device-storage';
+import { logged, removeStored, storedText, storeJson } from '@/lib/device-storage';
 import { promised } from '@/lib/effects';
 import { isRecord } from '@/lib/is-record';
 import { decodePersistedTag, encodePersistedTag } from '@/lib/database/persisted-tag';
@@ -72,8 +72,6 @@ const readRaw = (key: string) =>
       }),
     ),
   );
-
-const logged = (message: string) => (failure: StorageFailed) => Effect.sync(() => console.error(message, failure.cause));
 
 function parseStoredEntry(stored: string): OfflineCacheEntry<unknown> | null {
   try {

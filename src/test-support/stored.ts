@@ -1,5 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+import { deferred, flushPromises } from "@/test-support/async";
+
 type InMemoryStorage = { __INTERNAL_MOCK_STORAGE__: Record<string, string> };
 
 export function storedItems(): Record<string, string> {
@@ -58,4 +60,22 @@ export function failNextWriteOf(keyPrefix: string, message = "SQLITE_FULL"): voi
     failFor(Object.keys(entries));
     return writeMany(entries);
   });
+}
+
+export function holdNextRead(): () => void {
+  const gate = deferred<void>();
+  jest.mocked(AsyncStorage.getItem).mockImplementationOnce(async (key) => {
+    const value = storedItem(key) ?? null;
+    await gate.promise;
+    return value;
+  });
+  return () => gate.resolve();
+}
+
+export async function whileFirstReads(first: () => Promise<unknown>, second: () => Promise<unknown>): Promise<void> {
+  const release = holdNextRead();
+  const both = Promise.all([first(), second()]);
+  await flushPromises();
+  release();
+  await both;
 }

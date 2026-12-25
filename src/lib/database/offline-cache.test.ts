@@ -13,18 +13,7 @@ import {
   setOfflineCache,
   writeBoundedCacheEntry,
 } from "@/lib/database/offline-cache";
-import { deferred } from "@/test-support/async";
-import { clearStorage, isStored, storeItem, storedItem, storedKeys } from "@/test-support/stored";
-
-function holdNextRead(): () => void {
-  const gate = deferred<void>();
-  jest.mocked(AsyncStorage.getItem).mockImplementationOnce(async (key) => {
-    const value = storedItem(key) ?? null;
-    await gate.promise;
-    return value;
-  });
-  return () => gate.resolve();
-}
+import { clearStorage, holdNextRead, isStored, storeItem, storedKeys } from "@/test-support/stored";
 
 describe("offline cache", () => {
   beforeEach(() => {

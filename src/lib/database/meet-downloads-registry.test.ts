@@ -1,8 +1,16 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { getExplicitlyDownloadedMeetIds, markMeetExplicitlyDownloaded } from "@/lib/database/meet-downloads-registry";
+import type { MeetName } from "@/data/types/meet";
+import {
+  forgetAllMeetDownloads,
+  getExplicitlyDownloadedMeetIds,
+  getExplicitMeetDownloadEntries,
+  isMeetExplicitlyDownloaded,
+  markMeetExplicitlyDownloaded,
+  updateDownloadEndDates,
+} from "@/lib/database/meet-downloads-registry";
 import { initStore } from "@/lib/database/offline-store-index";
-import { clearStorage, storeItem } from "@/test-support/stored";
+import { clearStorage, storeItem, whileFirstReads } from "@/test-support/stored";
 
 let mockTrustedNow: () => Date | null = () => new Date();
 
@@ -38,6 +46,31 @@ describe("explicit meet downloads", () => {
     await markMeetExplicitlyDownloaded("Meet C" as any, true);
 
     await expect(getExplicitlyDownloadedMeetIds()).resolves.toEqual(new Set(["Meet A", "Meet C"]));
+  });
+
+  it("keeps a download marked while end dates are updated", async () => {
+    await markMeetExplicitlyDownloaded("Meet A" as MeetName, true);
+    await whileFirstReads(
+      () => updateDownloadEndDates(new Map([["Meet A", "2026-06-21"]])),
+      () => markMeetExplicitlyDownloaded("Meet B" as MeetName, true),
+    );
+    await expect(getExplicitMeetDownloadEntries()).resolves.toEqual([{ meet: "Meet A", endDate: "2026-06-21" }, { meet: "Meet B" }]);
+  });
+
+  it("forgets every download, along with one being marked", async () => {
+    await whileFirstReads(() => markMeetExplicitlyDownloaded("Meet A" as MeetName, true), forgetAllMeetDownloads);
+    await expect(getExplicitlyDownloadedMeetIds()).resolves.toEqual(new Set());
+  });
+
+  it("counts a meet as not downloaded while the list cannot be read, and logs why", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    await markMeetExplicitlyDownloaded("Meet A" as MeetName, true);
+    const disk = new Error("disk");
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(disk);
+    await expect(isMeetExplicitlyDownloaded("Meet A" as MeetName)).resolves.toBe(false);
+    expect(warn.mock.lastCall?.[1]).toBe(disk);
+    await expect(isMeetExplicitlyDownloaded("Meet A" as MeetName)).resolves.toBe(true);
+    warn.mockRestore();
   });
 
   it("treats a damaged list as empty so downloads can be recorded again", async () => {
