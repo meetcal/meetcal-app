@@ -1,12 +1,13 @@
 import React from "react";
 import { Switch } from "react-native";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, type ReactTestRenderer } from "react-test-renderer";
 import { AutoUnsaveSetting } from "@/components/profile/AutoUnsaveSetting";
 import { fetchUserPreferences, patchAutoUnsavePreference } from "@/lib/api/user-preferences-api";
 import type { PremiumAccess } from "@/lib/premium-access";
 import { itemAt } from "@/test-support/checked-access";
+import { flushEffects } from "@/test-support/async";
+import { renderTree } from "@/test-support/render";
 
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
 jest.mock("@clerk/expo", () => {
   const user = { id: "user_1" };
@@ -31,25 +32,16 @@ const mockPatch = patchAutoUnsavePreference as jest.MockedFunction<
 const requireAuth = jest.fn((): boolean | null => true);
 const router = { push: jest.fn() };
 
-async function flush(): Promise<void> {
-  await act(async () => {
-    for (let i = 0; i < 20; i += 1) await Promise.resolve();
-  });
-}
-
 async function mount(premiumAccess: PremiumAccess, stored: boolean): Promise<ReactTestRenderer> {
   mockFetchPreferences.mockResolvedValue({ auto_unsave_started_sessions: stored } as never);
-  let renderer!: ReactTestRenderer;
-  await act(async () => {
-    renderer = create(
-      <AutoUnsaveSetting
-        premiumAccess={premiumAccess}
-        requireAuth={requireAuth}
-        router={router as never}
-      />,
-    );
-  });
-  await flush();
+  const renderer = renderTree(
+    <AutoUnsaveSetting
+      premiumAccess={premiumAccess}
+      requireAuth={requireAuth}
+      router={router as never}
+    />,
+  );
+  await flushEffects();
   return renderer;
 }
 
@@ -73,7 +65,7 @@ describe("AutoUnsaveSetting", () => {
     await act(async () => {
       theSwitch(renderer).props.onValueChange(false);
     });
-    await flush();
+    await flushEffects();
 
     expect(router.push).not.toHaveBeenCalled();
     expect(mockPatch).toHaveBeenCalledWith("token", false);
@@ -86,7 +78,7 @@ describe("AutoUnsaveSetting", () => {
     await act(async () => {
       theSwitch(renderer).props.onValueChange(false);
     });
-    await flush();
+    await flushEffects();
 
     expect(mockPatch).toHaveBeenCalledWith("token", false);
   });
@@ -102,7 +94,7 @@ describe("AutoUnsaveSetting", () => {
     await act(async () => {
       row.props.onPress();
     });
-    await flush();
+    await flushEffects();
 
     expect(router.push).toHaveBeenCalledWith(
       expect.objectContaining({ pathname: "/shared-screens/paywall" }),
@@ -123,7 +115,7 @@ describe("AutoUnsaveSetting", () => {
       theSwitch(renderer).props.onValueChange(true);
       theSwitch(renderer).props.onValueChange(false);
     });
-    await flush();
+    await flushEffects();
 
     expect(mockPatch).toHaveBeenCalledTimes(1);
     expect(theSwitch(renderer).props.disabled).toBe(true);
@@ -131,7 +123,7 @@ describe("AutoUnsaveSetting", () => {
     await act(async () => {
       answer({ auto_unsave_started_sessions: true } as never);
     });
-    await flush();
+    await flushEffects();
 
     expect(theSwitch(renderer).props.value).toBe(true);
     expect(theSwitch(renderer).props.disabled).toBe(false);

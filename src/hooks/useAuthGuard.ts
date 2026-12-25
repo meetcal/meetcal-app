@@ -27,7 +27,7 @@ export function useAuthGuard() {
     async function loadCachedAuthAndNetwork() {
       const [cachedState, networkAvailable] = await Promise.all([
         getCachedAuthState().catch(() => null),
-        isNetworkAvailable().catch(() => true),
+        isNetworkAvailable(),
       ]);
       if (cancelled) return;
       setCachedIsSignedIn(cachedState?.isSignedIn ?? null);
@@ -48,11 +48,8 @@ export function useAuthGuard() {
     async function persistResolvedAuthState() {
       if (!isLoaded) return;
 
-      const networkAvailable = await isNetworkAvailable().catch(() => null);
-      if (networkAvailable !== true) {
-        if (!cancelled && networkAvailable !== null) {
-          setHasNetwork(networkAvailable);
-        }
+      if (!(await isNetworkAvailable())) {
+        if (!cancelled) setHasNetwork(false);
         return;
       }
 

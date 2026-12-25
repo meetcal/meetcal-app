@@ -10,11 +10,11 @@ import { fetchApiRecentResultsByNames, fetchApiResultsByNames, searchApi } from 
 import { fetchSavedSessions } from '@/lib/api/saved-sessions-api';
 import { fetchApiClubNamesTagged } from '@/lib/api/clubs-api';
 import { fetchApiRecords, fetchApiWsoAgeGroups } from '@/lib/api/reference-api';
-import { formatApiTime, mapApiMeet, mapApiSchedule, mapPackageSchedule, normalizePlatform, type ApiMeet, type ApiScheduleRow } from '@/lib/api/api-meet-mappers';
-import { mapApiAthletes, mapApiLiftingResult, mapApiYearBests, type ApiAthleteWithSession, type ApiLiftingResult, type ApiYearBests } from '@/lib/api/api-athlete-mappers';
+import { formatApiTime, mapApiMeet, mapApiSchedule, normalizePlatform, readApiMeet, validateApiSchedule, type ApiMeet, type ApiScheduleRow } from '@/lib/api/api-meet-mappers';
+import { readApiAthlete, readApiAthletes, readApiLiftingResult, mapApiYearBests, type ApiAthleteWithSession, type ApiLiftingResult, type ApiYearBests } from '@/lib/api/api-athlete-mappers';
 import { MeetCalApiTimeoutError } from '@/lib/api/meetcal-api';
 import { resetServerClockForTests } from '@/lib/api/server-clock';
-import { callQuery, isClockCall, jsonTransportStub, type JsonResponder } from '@/test-support/json-transport-stub';
+import { jsonTransportStub, type JsonResponder } from '@/test-support/json-transport-stub';
 import { setApiTransportForTests } from './transport';
 import { isLiftResult } from '@/lib/athletes';
 import {
@@ -126,6 +126,12 @@ const apiLiftingResultArb: fc.Arbitrary<ApiLiftingResult> = fc.record({
   adaptive: fc.boolean(),
 });
 
+const yearBestsArb = fc.record({
+  best_snatch: fc.nat({ max: 250 }),
+  best_cj: fc.nat({ max: 300 }),
+  best_total: fc.nat({ max: 500 }),
+});
+
 const namedBestsArb = fc.uniqueArray(
   fc.record({ name: nonBlankArb, best_snatch: fc.nat(250), best_cj: fc.nat(300), best_total: fc.nat(500) }),
   { maxLength: 4, selector: (row) => row.name },
@@ -212,7 +218,7 @@ function expectSchedule(schedule: unknown): void {
 }
 
 function expectLiftingResult(row: unknown): void {
-  const r = row as ReturnType<typeof mapApiLiftingResult>;
+  const r = row as ReturnType<typeof readApiLiftingResult>;
   expect(isString(r.event_id) && r.event_id.length > 0).toBe(true);
   expect(isString(r.meet) && isString(r.date) && isString(r.name)).toBe(true);
   expect(isString(r.age) || isFiniteNumber(r.age)).toBe(true);
@@ -234,21 +240,17 @@ async function rejectsOrSatisfies<T>(invoke: () => Promise<T>, check: (value: T)
   check(value);
 }
 
-type AnswerForm = 'text' | 'structured';
-
-function serve(respond: JsonResponder, form: AnswerForm = 'text'): void {
-  if (form === 'text') {
-    setApiTransportForTests(jsonTransportStub(respond));
-    return;
-  }
-  setApiTransportForTests(async (call) => {
-    if (isClockCall(call)) return Date.now();
-    const body = await respond(call.path, callQuery(call));
-    return call.conditional ? { etag: '"v1"', body } : body;
-  });
+function serve(respond: JsonResponder): void {
+  setApiTransportForTests(jsonTransportStub(respond));
 }
 
-const answerFormArb = fc.constantFrom<AnswerForm>('text', 'structured');
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const item of Object.values(value)) deepFreeze(item);
+  }
+  return value;
+}
 
 beforeEach(() => {
   resetServerClockForTests();
@@ -311,7 +313,7 @@ describe('meetcal API mappers (properties)', () => {
   it('keeps every valid athlete row as a LiftResult with its name and session', () => {
     fc.assert(
       fc.property(fc.array(apiAthleteArb, { maxLength: 6 }), (rows) => {
-        const athletes = mapApiAthletes(rows, 'property');
+        const athletes = readApiAthletes(rows, 'property');
         expect(athletes).toHaveLength(rows.length);
         athletes.forEach((athlete, index) => {
           const row = itemAt(rows, index);
@@ -327,7 +329,7 @@ describe('meetcal API mappers (properties)', () => {
   it('maps a valid lifting result field for field', () => {
     fc.assert(
       fc.property(apiLiftingResultArb, (row) => {
-        const result = mapApiLiftingResult(row);
+        const result = readApiLiftingResult(row);
         expectLiftingResult(result);
         const { id: _serverId, federation: _federation, adaptive: _adaptive, ...kept } = row;
         expect(result).toEqual(kept);
@@ -371,14 +373,50 @@ describe('meetcal API mappers (properties)', () => {
   });
 });
 
+describe('meetcal API readers and mappers are pure (properties)', () => {
+  it('maps the same row to the same value twice and never writes to it', () => {
+    fc.assert(
+      fc.property(
+        fc.oneof(apiMeetArb, corruptedArb({ name: 'Meet', start_date: '2026-06-20', end_date: '2026-06-21', time_zone: 'America/Chicago', status: 'upcoming' })),
+        fc.array(apiScheduleRowArb, { maxLength: 6 }),
+        apiAthleteArb.chain((row) => fc.oneof(fc.constant<unknown>(row), corruptedArb(row))),
+        apiLiftingResultArb.chain((row) => fc.oneof(fc.constant<unknown>(row), corruptedArb(row))),
+        yearBestsArb.chain((row) => fc.oneof(fc.constant<unknown>(row), corruptedArb(row))),
+        (meetRow, scheduleRows, athleteRow, resultRow, bestsRow) => {
+          const inputs = deepFreeze(structuredClone({ meetRow, scheduleRows, athleteRow, resultRow, bestsRow }));
+          const snapshot = structuredClone(inputs);
+          const run = () => ({
+            meet: settle(() => mapApiMeet(readApiMeet(inputs.meetRow, 'meet'))),
+            schedule: settle(() => mapApiSchedule(validateApiSchedule(inputs.scheduleRows))),
+            athlete: settle(() => readApiAthlete(inputs.athleteRow)),
+            result: settle(() => readApiLiftingResult(inputs.resultRow)),
+            bests: settle(() => mapApiYearBests(inputs.bestsRow as ApiYearBests)),
+          });
+          expect(run()).toEqual(run());
+          expect(inputs).toEqual(snapshot);
+        },
+      ),
+    );
+  });
+});
+
+function settle(map: () => unknown): unknown {
+  try {
+    return { value: map() };
+  } catch (error) {
+    expect(error).toBeInstanceOf(Error);
+    return { threw: (error as Error).message };
+  }
+}
+
 describe('meetcal API boundary under corrupted payloads (properties)', () => {
   const corrupt = <T>(arb: fc.Arbitrary<T>) => arb.chain((valid) => corruptedArb(valid));
 
   it('rejects a corrupted meets list or maps every meet completely', async () => {
     await fc.assert(
-      fc.asyncProperty(corrupt(fc.array(apiMeetArb, { minLength: 1, maxLength: 3 })), answerFormArb, async (payload, form) => {
+      fc.asyncProperty(corrupt(fc.array(apiMeetArb, { minLength: 1, maxLength: 3 })), async (payload) => {
         clearHttpValidatorCache();
-        serve(() => payload, form);
+        serve(() => payload);
         await rejectsOrSatisfies(fetchApiMeets, (meets) => meets.forEach(expectMappedMeet));
       }),
     );
@@ -386,9 +424,9 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
 
   it('rejects corrupted meet details or maps the meet completely', async () => {
     await fc.assert(
-      fc.asyncProperty(corrupt(apiMeetArb), answerFormArb, async (payload, form) => {
+      fc.asyncProperty(corrupt(apiMeetArb), async (payload) => {
         clearHttpValidatorCache();
-        serve(() => payload, form);
+        serve(() => payload);
         await rejectsOrSatisfies(
           () => fetchApiMeetByName('Meet'),
           (meet) => {
@@ -404,10 +442,9 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
       fc.asyncProperty(
         corrupt(fc.array(apiScheduleRowArb, { minLength: 1, maxLength: 4 })),
         nonBlankArb,
-        answerFormArb,
-        async (payload, meetName, form) => {
+        async (payload, meetName) => {
           clearHttpValidatorCache();
-          serve(() => payload, form);
+          serve(() => payload);
           await rejectsOrSatisfies(() => fetchApiSchedule(meetName), expectSchedule);
         },
       ),
@@ -419,9 +456,8 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
       fc.asyncProperty(
         corrupt(fc.array(apiAthleteArb, { minLength: 1, maxLength: 3 })),
         fc.boolean(),
-        answerFormArb,
-        async (payload, withSession, form) => {
-          serve(() => payload, form);
+        async (payload, withSession) => {
+          serve(() => payload);
           const invoke = withSession ? () => fetchApiAthletesWithSession('Meet') : () => fetchApiAthletes('Meet');
           await rejectsOrSatisfies(invoke, (athletes) => athletes.forEach((athlete) => expect(isLiftResult(athlete)).toBe(true)));
         },
@@ -434,9 +470,8 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
       fc.asyncProperty(
         corrupt(fc.array(apiLiftingResultArb, { minLength: 1, maxLength: 3 })),
         fc.constantFrom(fetchApiResultsByNames, fetchApiRecentResultsByNames),
-        answerFormArb,
-        async (payload, fetchResults, form) => {
-          serve(() => payload, form);
+        async (payload, fetchResults) => {
+          serve(() => payload);
           await rejectsOrSatisfies(() => fetchResults(['Athlete A']), (rows) => rows.forEach(expectLiftingResult));
         },
       ),
@@ -450,8 +485,8 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
       results: fc.array(apiLiftingResultArb, { maxLength: 2 }),
     });
     await fc.assert(
-      fc.asyncProperty(corrupt(searchArb), answerFormArb, async (payload, form) => {
-        serve(() => payload, form);
+      fc.asyncProperty(corrupt(searchArb), async (payload) => {
+        serve(() => payload);
         await rejectsOrSatisfies(
           () => searchApi('Athlete'),
           (answer) => {
@@ -466,8 +501,8 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
 
   it('rejects a corrupted meet package, or everything the offline download maps from it is valid', async () => {
     await fc.assert(
-      fc.asyncProperty(corrupt(apiPackageArb), answerFormArb, async (payload, form) => {
-        serve(() => payload, form);
+      fc.asyncProperty(corrupt(apiPackageArb), async (payload) => {
+        serve(() => payload);
         await rejectsOrSatisfies(
           async () => {
             const fetched = await fetchApiMeetPackageConditional('Meet');
@@ -475,9 +510,9 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
             const pkg = fetched.package;
             return {
               meet: mapApiMeet(pkg.meet),
-              schedule: mapPackageSchedule(pkg),
-              athletes: mapApiAthletes(pkg.athletes, 'property'),
-              results: pkg.meet_results.map(mapApiLiftingResult),
+              schedule: mapApiSchedule(pkg.schedule),
+              athletes: readApiAthletes(pkg.athletes, 'property'),
+              results: pkg.meet_results.map(readApiLiftingResult),
               bests: Object.values(pkg.year_bests_by_name ?? {}),
             };
           },
@@ -506,9 +541,9 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
       total_record: fc.nat(500),
     });
     await fc.assert(
-      fc.asyncProperty(corrupt(fc.array(recordRowArb, { minLength: 1, maxLength: 3 })), answerFormArb, async (payload, form) => {
+      fc.asyncProperty(corrupt(fc.array(recordRowArb, { minLength: 1, maxLength: 3 })), async (payload) => {
         clearHttpValidatorCache();
-        serve(() => payload, form);
+        serve(() => payload);
         await rejectsOrSatisfies(fetchApiRecords, (rows) =>
           rows.forEach((row) => {
             for (const text of [row.age_category, row.gender, row.weight_class, row.record_type]) {
@@ -526,10 +561,9 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
       fc.asyncProperty(
         corrupt(fc.array(nonBlankArb, { minLength: 1, maxLength: 4 })),
         fc.constantFrom(() => freshAnswer(fetchApiClubNamesTagged(null)), () => fetchApiWsoAgeGroups('Carolina')),
-        answerFormArb,
-        async (payload, fetchList, form) => {
+        async (payload, fetchList) => {
           clearHttpValidatorCache();
-          serve(() => payload, form);
+          serve(() => payload);
           await rejectsOrSatisfies(fetchList, (list) => expect(list.every(isString)).toBe(true));
         },
       ),
@@ -540,9 +574,8 @@ describe('meetcal API boundary under corrupted payloads (properties)', () => {
     await fc.assert(
       fc.asyncProperty(
         corrupt(fc.record({ sessions: fc.array(savedSessionArb, { minLength: 1, maxLength: 3 }) })),
-        answerFormArb,
-        async (payload, form) => {
-          serve(() => payload, form);
+        async (payload) => {
+          serve(() => payload);
           await rejectsOrSatisfies(
             () => fetchSavedSessions('token'),
             (rows) =>
@@ -582,24 +615,22 @@ describe('meetcal API boundary counterexamples', () => {
     await expect(fetchApiMeets()).rejects.toThrow('/meets[0] has invalid fields: name');
   });
 
-  it('reads a package meet whose name is not text as blank, and its missing venue as blank', () => {
+  it('rejects a package meet whose name is not text, and reads its missing venue as blank', () => {
     const { venue_name: _venueName, ...withoutVenue } = MEET;
-    const meet = mapApiMeet({ ...withoutVenue, name: {} } as unknown as ApiMeet);
-    expect(meet.name).toBe('');
-    expect(meet.id).toBe('');
-    expect(meet.venue.name).toBe('');
+    expect(() => readApiMeet({ ...withoutVenue, name: {} }, 'meet')).toThrow('meet has invalid fields: name');
+    expect(mapApiMeet(readApiMeet(withoutVenue, 'meet')).venue.name).toBe('');
   });
 
   it('rejects a schedule row that is not an object instead of making a day titled undefined', () => {
     const row = { date: '1990-01-01', platform: 'Red', session_id: 1, start_time: '00:00', weigh_in_time: '00:00:00', weight_class: '60kg' };
-    expect(() => mapApiSchedule([[row]] as unknown as ApiScheduleRow[])).toThrow('schedule[0] expected an object response');
-    expect(() => mapApiSchedule([{ ...row, session_id: '1' }] as unknown as ApiScheduleRow[])).toThrow(
-      'schedule[0] has an invalid date or session_id',
+    expect(() => validateApiSchedule([[row]])).toThrow('/meets/schedule[0] expected an object response');
+    expect(() => validateApiSchedule([{ ...row, session_id: '1' }])).toThrow(
+      '/meets/schedule[0] has an invalid date or session_id',
     );
   });
 
   it('reads a text lift as null', () => {
-    const result = mapApiLiftingResult({ id: 7, meet: 'M', date: '1990-01-01', name: 'A', snatch1: '100' } as unknown as ApiLiftingResult);
+    const result = readApiLiftingResult({ id: 7, meet: 'M', date: '1990-01-01', name: 'A', snatch1: '100' } as unknown as ApiLiftingResult);
     expect(result.snatch1).toBeNull();
   });
 
@@ -611,4 +642,3 @@ describe('meetcal API boundary counterexamples', () => {
     });
   });
 });
-

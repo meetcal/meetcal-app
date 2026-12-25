@@ -4,10 +4,11 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import SessionAthletes from "@/components/schedule-details/SessionAthletes";
 import type { LiftResult } from "@/data/types/athletes";
 import type { UseMeetAthletesReturn } from "@/hooks/useMeetAthletes";
+import { flushEffects } from "@/test-support/async";
+import { renderTree } from "@/test-support/render";
 
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
-jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => [false, jest.fn()] }));
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: false, hasChecked: true }) }));
 let mockAccess = "denied";
 jest.mock("@/hooks/useRequirePremium", () => ({
   useRequirePremium: () => ({
@@ -17,7 +18,6 @@ jest.mock("@/hooks/useRequirePremium", () => ({
   }),
 }));
 jest.mock("@/components/schedule-details/sessionSort/SessionSortControl", () => () => null);
-jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/components/ui/Button", () => ({ Button: () => null }));
 jest.mock("@/lib/athlete-bests", () => ({
   getAthleteBestsBatch: jest.fn(async () => ({})),
@@ -37,17 +37,15 @@ function state(overrides: Partial<UseMeetAthletesReturn> = {}): UseMeetAthletesR
 }
 
 async function render(athletesState: UseMeetAthletesReturn): Promise<ReactTestRenderer> {
-  let tree!: ReactTestRenderer;
-  await act(async () => {
-    tree = create(
-      <SessionAthletes
-        sessionNumber={4}
-        platform="Red"
-        meetId="Test Meet"
-        athletesState={athletesState}
-      />,
-    );
-  });
+  const tree = renderTree(
+    <SessionAthletes
+      sessionNumber={4}
+      platform="Red"
+      meetId="Test Meet"
+      athletesState={athletesState}
+    />,
+  );
+  await flushEffects();
   return tree;
 }
 

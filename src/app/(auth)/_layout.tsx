@@ -2,7 +2,7 @@ import { Stack } from 'expo-router'
 import { useAuth } from '@clerk/expo'
 import { useEffect, useState } from 'react'
 import { getCachedAuthState } from '@/lib/authCache'
-import { isNetworkAvailable, subscribeToNetworkChanges } from '@/lib/networkUtils'
+import { useIsOffline } from '@/hooks/useIsOffline'
 import { resolveAuthRouteTarget } from '@/utils/authGuard'
 import { DismissToRedirect } from '@/components/navigation/DismissToRedirect'
 
@@ -10,33 +10,8 @@ export default function AuthRoutesLayout() {
   const { isSignedIn, isLoaded: isClerkLoaded } = useAuth()
   const [isCacheLoading, setIsCacheLoading] = useState(true)
   const [cachedIsSignedIn, setCachedIsSignedIn] = useState<boolean | null>(null)
-  const [isOffline, setIsOffline] = useState(false)
+  const { isOffline } = useIsOffline()
   const [error, setError] = useState<Error | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-
-    async function recheckNetwork() {
-      try {
-        const hasNetwork = await isNetworkAvailable()
-        if (!cancelled) setIsOffline(!hasNetwork)
-      } catch (err) {
-        console.error('[AuthLayout] Error checking network availability:', err)
-        if (!cancelled) setIsOffline(true)
-      }
-    }
-
-    void recheckNetwork()
-
-    const unsubscribe = subscribeToNetworkChanges(isConnected => {
-      if (!cancelled) setIsOffline(!isConnected)
-    })
-
-    return () => {
-      cancelled = true
-      unsubscribe()
-    }
-  }, [])
 
   useEffect(() => {
     let cancelled = false

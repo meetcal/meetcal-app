@@ -3,7 +3,7 @@ import * as fc from 'fast-check';
 
 import type { AthleteMeetResult } from '@/data/types/athletes';
 import { jsonTransportStub } from '@/test-support/json-transport-stub';
-import { mapApiAthletes, mapApiLiftingResult } from '@/lib/api/api-athlete-mappers';
+import { readApiAthletes, readApiLiftingResult } from '@/lib/api/api-athlete-mappers';
 import { NAMES_QUERY_CHUNK_SIZE } from '@/lib/api/results-api';
 import type { ApiCall, Transport } from '@/lib/api/transport';
 import { prefetchMeetData, warmMeetData } from '@/lib/database/meet-manager';
@@ -23,16 +23,14 @@ import {
 } from '@/test-support/chaos';
 import { itemAt, valueAt } from '@/test-support/checked-access';
 import { isPremiumCall, setAccessPassSource } from '@/lib/api/premium-queries';
+import { storedItem } from '@/test-support/stored';
 import { subscribeTestUser } from '@/test-support/subscriber';
 
 beforeEach(subscribeTestUser);
 
 jest.mock('@/lib/networkUtils', () => ({ isNetworkAvailable: jest.fn(async () => true) }));
 
-jest.mock('@/lib/database/queries', () => ({
-  fetchSchedule: jest.fn(async () => []),
-  fetchAthletesWithSession: jest.fn(async () => []),
-}));
+jest.mock('@/lib/api/meets-api', () => ({ fetchApiSchedule: jest.fn(async () => []) }));
 
 jest.setTimeout(Math.max(60_000, (fc.readConfigureGlobal().numRuns ?? 100) * 250));
 
@@ -71,7 +69,7 @@ function serverRows(name: string): Record<string, unknown>[] {
 }
 
 function expectedHistory(name: string): AthleteMeetResult[] {
-  return serverRows(name).map((row) => mapApiLiftingResult(row as never));
+  return serverRows(name).map((row) => readApiLiftingResult(row as never));
 }
 
 function packageFor(names: readonly string[]) {
@@ -179,10 +177,6 @@ function latency(signal: AbortSignal | undefined): Promise<void> {
   });
 }
 
-function isRetryable(fault: TransportFault): boolean {
-  return fault.kind === 'transient' || (fault.kind === 'status' && (fault.status === 429 || fault.status === 503));
-}
-
 function getsNoAnswer(fault: TransportFault): boolean {
   return fault.kind === 'network' || fault.kind === 'hang';
 }
@@ -199,32 +193,20 @@ function assertRetryPolicy(chaos: ChaosTransport): void {
   for (const request of requests) {
     byBatch.set(request.batch, [...(byBatch.get(request.batch) ?? []), request]);
   }
-  let lastFirstPhaseIndex = -1;
+  let lastFirstAttemptIndex = -1;
   const deferredStarts: number[] = [];
   for (const attempts of byBatch.values()) {
-    const phases: (typeof requests)[] = [];
-    let i = 0;
-    while (i < attempts.length) {
-      const attempt = itemAt(attempts, i);
-      const phase = [attempt];
-      if (isRetryable(attempt.fault)) {
-        expect(attempts[i + 1]?.index).toBe(attempt.index + 1);
-        phase.push(itemAt(attempts, i + 1));
-      }
-      phases.push(phase);
-      i += phase.length;
-    }
-    expect(phases.length).toBeLessThanOrEqual(2);
-    const firstEnd = itemAt(itemAt(phases, 0), -1);
-    lastFirstPhaseIndex = Math.max(lastFirstPhaseIndex, firstEnd.index);
-    if (phases.length === 2) {
-      expect(mayDefer(firstEnd.fault)).toBe(true);
-      deferredStarts.push(itemAt(itemAt(phases, 1), 0).index);
+    expect(attempts.length).toBeLessThanOrEqual(2);
+    const first = itemAt(attempts, 0);
+    lastFirstAttemptIndex = Math.max(lastFirstAttemptIndex, first.index);
+    if (attempts.length === 2) {
+      expect(mayDefer(first.fault)).toBe(true);
+      deferredStarts.push(itemAt(attempts, 1).index);
     } else {
-      expect(getsNoAnswer(firstEnd.fault)).toBe(false);
+      expect(getsNoAnswer(first.fault)).toBe(false);
     }
   }
-  for (const start of deferredStarts) expect(start).toBeGreaterThan(lastFirstPhaseIndex);
+  for (const start of deferredStarts) expect(start).toBeGreaterThan(lastFirstAttemptIndex);
 }
 
 function pendingNames(): unknown {
@@ -232,8 +214,7 @@ function pendingNames(): unknown {
 }
 
 function storedJson(key: string): Record<string, unknown> {
-  const raw = (AsyncStorage as unknown as { __INTERNAL_MOCK_STORAGE__: Record<string, string> })
-    .__INTERNAL_MOCK_STORAGE__[key];
+  const raw = storedItem(key);
   try {
     const parsed: unknown = raw ? JSON.parse(raw) : {};
     return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
@@ -301,7 +282,7 @@ async function checkDownloadUnderChaos(
 ): Promise<void> {
     await AsyncStorage.clear();
     const names = Array.from({ length: athleteCount }, (_, i) => athleteName(i));
-    expect(mapApiAthletes(packageFor(names).athletes as never, 'test')).toHaveLength(athleteCount);
+    expect(readApiAthletes(packageFor(names).athletes as never, 'test')).toHaveLength(athleteCount);
     if (entry === 'warm') await markMeetExplicitlyDownloaded(MEET, true);
 
     const state: ServerState = { chaos: null, inFlight: 0, maxInFlight: 0, overlapped: false };
@@ -319,13 +300,10 @@ async function checkDownloadUnderChaos(
     expect(state.overlapped).toBe(false);
     assertRetryPolicy(state.chaos);
 
-    const plausibleWrongAnswer = transportPlan.some(
-      (fault) => fault.kind === 'garbage' && Array.isArray(fault.value),
-    );
     const claimed = outcome === 'resolved' || storedJson(HISTORY_SYNCED_AT_KEY)[MEET] !== undefined;
     if (claimed) {
       expect(await findAthleteNamesWithoutHistory(names)).toEqual([]);
-      if (!plausibleWrongAnswer) expect(await historyComplete(names)).toBe(true);
+      expect(await historyComplete(names)).toBe(true);
     }
 
     const healthy: ServerState = { chaos: null, inFlight: 0, maxInFlight: 0, overlapped: false };
@@ -337,12 +315,12 @@ async function checkDownloadUnderChaos(
     }
     expect(healthy.maxInFlight).toBeLessThanOrEqual(1);
     expect(await findAthleteNamesWithoutHistory(names)).toEqual([]);
-    if (!plausibleWrongAnswer) expect(await historyComplete(names)).toBe(true);
+    expect(await historyComplete(names)).toBe(true);
     expect(storedJson(ETAG_KEY)[MEET]).toBe(ETAG);
 }
 
 describe('offline meet download under transport and storage chaos', () => {
-  it('keeps history batches sequential, retries only as allowed, marks only complete downloads, and recovers', async () => {
+  it('keeps history batches sequential, defers only batches that got no answer, marks only complete downloads, and recovers', async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.integer({ min: 1, max: NAMES_QUERY_CHUNK_SIZE * 2 + 5 }),
@@ -397,7 +375,7 @@ describe('offline meet download under transport and storage chaos', () => {
     const state: ServerState = { chaos: null, inFlight: 0, maxInFlight: 0, overlapped: false };
     state.chaos = installChaosTransport(backend(names, state), [
       { kind: 'pass' },
-      { kind: 'garbage', value: [] },
+      { kind: 'garbage', value: { json: '[]' } },
     ]);
     try {
       expect(await runDownload('prefetch')).toBe('resolved');
@@ -488,12 +466,11 @@ describe('offline meet download under transport and storage chaos', () => {
     expect(pendingNames()).toEqual(names);
   });
 
-  it('retries a batch once after a 429, then gives up on a second', async () => {
+  it('leaves a refused batch to the read policy and carries on with the next one', async () => {
     const names = Array.from({ length: NAMES_QUERY_CHUNK_SIZE + 1 }, (_, i) => athleteName(i));
     const state: ServerState = { chaos: null, inFlight: 0, maxInFlight: 0, overlapped: false };
     state.chaos = installChaosTransport(backend(names, state), [
       { kind: 'pass' },
-      { kind: 'status', status: 429 },
       { kind: 'status', status: 429 },
     ]);
     try {
@@ -502,7 +479,7 @@ describe('offline meet download under transport and storage chaos', () => {
       state.chaos.restore();
     }
     const byNames = state.chaos.calls.filter(({ call }) => call.fn === BY_NAMES);
-    expect(byNames.map(({ fault }) => fault.kind)).toEqual(['status', 'status', 'pass']);
+    expect(byNames.map(({ fault }) => fault.kind)).toEqual(['status', 'pass']);
     assertRetryPolicy(state.chaos);
     expect(storedJson(ETAG_KEY)[MEET]).toBe(ETAG);
     expect(storedJson(HISTORY_SYNCED_AT_KEY)[MEET]).toBeUndefined();

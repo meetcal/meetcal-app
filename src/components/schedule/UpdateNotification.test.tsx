@@ -1,7 +1,8 @@
 import React from "react";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, type ReactTestRenderer } from "react-test-renderer";
 
 import { UpdateNotification } from "@/components/schedule/UpdateNotification";
+import { renderTree } from "@/test-support/render";
 
 const mockShowOverlay = jest.fn();
 jest.mock("@/lib/startup-splash", () => ({
@@ -18,17 +19,9 @@ let mockOta = {
 jest.mock("@/hooks/useOTAUpdates", () => ({
   useOTAUpdates: () => mockOta,
 }));
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
-jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 
 function render(): ReactTestRenderer {
-  let tree!: ReactTestRenderer;
-  act(() => {
-    tree = create(<UpdateNotification />);
-  });
-  return tree;
+  return renderTree(<UpdateNotification />);
 }
 
 describe("UpdateNotification and the launch splash", () => {

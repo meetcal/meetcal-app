@@ -7,11 +7,12 @@ import {
   SelectedMeetProvider,
   useSelectedMeet,
 } from "@/contexts/SelectedMeetContext";
-import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/data/mutable-resource";
-import { refreshedMeetDetails } from "@/lib/launch-meet";
+import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/networkUtils";
+import { dropAndRestoreConnection } from "@/test-support/network";
+import { deferred, flushEffects, flushPromises } from "@/test-support/async";
 
 const mockGetCachedMeets = jest.fn<Promise<Meet[]>, []>();
-const mockFetchMeetsFresh = jest.fn<Promise<Meet[]>, []>();
+const mockFetchApiMeets = jest.fn<Promise<Meet[]>, []>();
 const mockWarmMeetData = jest.fn<Promise<void>, [string]>(async () => {});
 const mockPrefetchMeetData = jest.fn<Promise<void>, [string]>(async () => {});
 const mockPrefetchCriticalMeetData = jest.fn<Promise<void>, [string]>(async () => {});
@@ -25,10 +26,8 @@ const mockSyncManagerStarts: MeetName[] = [];
 const mockSyncManagerStops: MeetName[] = [];
 
 jest.mock("@/lib/database/meets-list-cache", () => ({
-  getCachedMeets: (...args: []) => mockGetCachedMeets(...args),
-}));
-jest.mock("@/lib/database/meets-fetch", () => ({
-  fetchMeetsFresh: (...args: []) => mockFetchMeetsFresh(...args),
+  getCachedMeets: () => mockGetCachedMeets(),
+  setCachedMeets: async () => {},
 }));
 jest.mock("@/lib/database/meet-manager", () => ({
   warmMeetData: (...args: [string]) => mockWarmMeetData(...args),
@@ -45,6 +44,7 @@ jest.mock("@/lib/database/meet-downloads-registry", () => ({
 
 const mockAwaitServerClock = jest.fn(async () => null);
 jest.mock("@/lib/api/meets-api", () => ({
+  fetchApiMeets: () => mockFetchApiMeets(),
   fetchApiMeetByName: (name: string) => mockFetchApiMeetByName(name),
 }));
 jest.mock("@/lib/api/server-clock", () => ({
@@ -61,16 +61,6 @@ jest.mock("@/lib/database/schedule-resource", () => ({
 
 jest.mock("@/utils/appIntents", () => ({
   reindexAppEntities: () => mockReindexAppEntities(),
-}));
-
-let mockNetworkListener: ((isConnected: boolean) => void) | null = null;
-jest.mock("@/lib/networkUtils", () => ({
-  subscribeToNetworkChanges: (callback: (isConnected: boolean) => void) => {
-    mockNetworkListener = callback;
-    return () => {
-      mockNetworkListener = null;
-    };
-  },
 }));
 
 jest.mock("@/lib/database/sync-manager", () => ({
@@ -114,20 +104,6 @@ function makeEndedMeet(name: string): Meet {
   return { ...makeMeet(name), dates: { start: "2026-05-29", end: "2026-05-31" } };
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-}
-
-const flush = async () => {
-  await act(async () => {
-    for (let i = 0; i < 16; i += 1) await Promise.resolve();
-  });
-};
-
 let captured: ReturnType<typeof useSelectedMeet> | null = null;
 
 function Harness() {
@@ -145,17 +121,17 @@ const passReconnectJitter = () => {
 };
 
 describe("SelectedMeetProvider", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.useFakeTimers();
     jest.setSystemTime(BEFORE_MEETS);
     jest.clearAllMocks();
     mockSyncManagerBuilds.length = 0;
     mockSyncManagerStarts.length = 0;
     mockSyncManagerStops.length = 0;
-    mockNetworkListener = null;
     captured = null;
     jest.spyOn(console, "log").mockImplementation(() => {});
     jest.spyOn(console, "error").mockImplementation(() => {});
+    await AsyncStorage.clear();
     mockGetCachedMeets.mockResolvedValue([]);
     mockFetchApiMeetByName.mockResolvedValue(null);
   });
@@ -165,11 +141,12 @@ describe("SelectedMeetProvider", () => {
     jest.useRealTimers();
   });
 
-  it("does not let a superseded loadMeets run overwrite a newer selection", async () => {
-    const slow = deferred<Meet[]>();
-    mockFetchMeetsFresh
-      .mockReturnValueOnce(slow.promise)
-      .mockResolvedValue([makeMeet("Newer Meet")]);
+  it("does not let the launch's lookup replace a meet picked while it ran", async () => {
+    await AsyncStorage.setItem("@selected_meet", "Archived Meet");
+    const lookup = deferred<Meet | null>();
+    mockGetCachedMeets.mockResolvedValue([makeMeet("Window Meet")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
+    mockFetchApiMeetByName.mockReturnValue(lookup.promise);
 
     let tree!: ReturnType<typeof create>;
     act(() => {
@@ -179,28 +156,19 @@ describe("SelectedMeetProvider", () => {
         </SelectedMeetProvider>,
       );
     });
-    await flush();
-
+    await flushEffects();
     expect(captured!.selectedMeet).toBeNull();
 
-    act(() => {
-      mockNetworkListener?.(false);
-      mockNetworkListener?.(true);
-    });
-    passReconnectJitter();
-    await flush();
-    expect(captured!.selectedMeet).toBe("Newer Meet");
-
     await act(async () => {
-      slow.resolve([makeMeet("Stale Meet")]);
-      await Promise.resolve();
+      await captured!.setSelectedMeet("Window Meet");
     });
-    await flush();
+    await act(async () => {
+      lookup.resolve(makeMeet("Archived Meet"));
+    });
+    await flushEffects();
 
-    expect(captured!.selectedMeet).toBe("Newer Meet");
-    expect(captured!.availableMeets.map((meet) => meet.name)).toEqual([
-      "Newer Meet",
-    ]);
+    expect(captured!.selectedMeet).toBe("Window Meet");
+    await expect(AsyncStorage.getItem("@selected_meet")).resolves.toBe("Window Meet");
 
     act(() => {
       tree.unmount();
@@ -208,7 +176,7 @@ describe("SelectedMeetProvider", () => {
   });
 
   it("starts exactly one SyncManager per selected meet and stops it on unmount", async () => {
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Meet A")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Meet A")]);
 
     let tree!: ReturnType<typeof create>;
     act(() => {
@@ -220,7 +188,7 @@ describe("SelectedMeetProvider", () => {
         </React.StrictMode>,
       );
     });
-    await flush();
+    await flushEffects();
 
     expect(captured!.selectedMeet).toBe("Meet A");
     expect(mockSyncManagerBuilds).toEqual(["Meet A"]);
@@ -246,7 +214,7 @@ describe("SelectedMeetProvider", () => {
       venueMapPdfUrl: "https://example.com/map.pdf",
     };
     mockGetCachedMeets.mockResolvedValue([cached]);
-    mockFetchMeetsFresh.mockResolvedValue([corrected]);
+    mockFetchApiMeets.mockResolvedValue([corrected]);
 
     let tree!: ReturnType<typeof create>;
     act(() => {
@@ -256,8 +224,8 @@ describe("SelectedMeetProvider", () => {
         </SelectedMeetProvider>,
       );
     });
-    await flush();
-    await flush();
+    await flushEffects();
+    await flushEffects();
 
     expect(captured!.selectedMeet).toBe("Meet A");
     expect(captured!.meetDetails).toEqual(corrected);
@@ -265,12 +233,12 @@ describe("SelectedMeetProvider", () => {
     expect(mockWarmMeetData).toHaveBeenCalledTimes(1);
 
     const moved: Meet = { ...corrected, dates: { start: "2026-06-21", end: "2026-06-23" } };
-    mockFetchMeetsFresh.mockResolvedValue([moved]);
+    mockFetchApiMeets.mockResolvedValue([moved]);
     await act(async () => {
       jest.advanceTimersByTime(5 * 60 * 1000);
     });
-    await flush();
-    await flush();
+    await flushEffects();
+    await flushEffects();
     expect(captured!.meetDetails).toEqual(moved);
     expect(mockSyncManagerBuilds).toEqual(["Meet A"]);
     expect(mockWarmMeetData).toHaveBeenCalledTimes(1);
@@ -280,17 +248,8 @@ describe("SelectedMeetProvider", () => {
     });
   });
 
-  it("keeps the same details object when the fresh copy is unchanged", () => {
-    const meet = makeMeet("Meet A");
-    expect(refreshedMeetDetails(meet, [{ ...meet }])).toBeNull();
-    expect(refreshedMeetDetails(meet, [makeMeet("Meet B")])).toBeNull();
-    expect(refreshedMeetDetails(null, [meet])).toBeNull();
-    const changed = { ...meet, venue: { ...meet.venue, name: "New venue" } };
-    expect(refreshedMeetDetails(meet, [changed])).toBe(changed);
-  });
-
   it("keeps the context value identity across unrelated re-renders", async () => {
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Meet A")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Meet A")]);
 
     let rerender: () => void = () => {};
     function Parent() {
@@ -309,7 +268,7 @@ describe("SelectedMeetProvider", () => {
     act(() => {
       tree = create(<Parent />);
     });
-    await flush();
+    await flushEffects();
     expect(captured!.selectedMeet).toBe("Meet A");
 
     const settled = captured!;
@@ -331,7 +290,7 @@ describe("SelectedMeetProvider", () => {
   });
 
   it("coalesces flapping reconnect edges into one jittered refetch", async () => {
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Meet A")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Meet A")]);
 
     let tree!: ReturnType<typeof create>;
     act(() => {
@@ -341,29 +300,27 @@ describe("SelectedMeetProvider", () => {
         </SelectedMeetProvider>,
       );
     });
-    await flush();
+    await flushEffects();
     expect(captured!.selectedMeet).toBe("Meet A");
-    const baseline = mockFetchMeetsFresh.mock.calls.length;
+    const baseline = mockFetchApiMeets.mock.calls.length;
 
     act(() => {
       for (let i = 0; i < 4; i += 1) {
-        mockNetworkListener?.(false);
-        mockNetworkListener?.(true);
+        dropAndRestoreConnection();
       }
     });
-    expect(mockFetchMeetsFresh).toHaveBeenCalledTimes(baseline);
+    expect(mockFetchApiMeets).toHaveBeenCalledTimes(baseline);
 
     passReconnectJitter();
-    await flush();
-    expect(mockFetchMeetsFresh).toHaveBeenCalledTimes(baseline + 1);
+    await flushEffects();
+    expect(mockFetchApiMeets).toHaveBeenCalledTimes(baseline + 1);
 
     act(() => {
-      mockNetworkListener?.(false);
-      mockNetworkListener?.(true);
+      dropAndRestoreConnection();
     });
     passReconnectJitter();
-    await flush();
-    expect(mockFetchMeetsFresh).toHaveBeenCalledTimes(baseline + 2);
+    await flushEffects();
+    expect(mockFetchApiMeets).toHaveBeenCalledTimes(baseline + 2);
 
     act(() => {
       tree.unmount();
@@ -401,8 +358,8 @@ describe("SelectedMeetProvider persisted selection", () => {
         </SelectedMeetProvider>,
       );
     });
-    await flush();
-    await flush();
+    await flushEffects();
+    await flushEffects();
     return tree;
   }
 
@@ -411,7 +368,7 @@ describe("SelectedMeetProvider persisted selection", () => {
     await AsyncStorage.setItem(SELECTED_MEET_KEY, "Archived Meet");
     await AsyncStorage.setItem(SELECTED_MEET_DETAILS_KEY, JSON.stringify(outOfWindow));
     mockFetchApiMeetByName.mockRejectedValue(new Error("Network request failed"));
-    mockFetchMeetsFresh.mockRejectedValue(new Error("Network request failed"));
+    mockFetchApiMeets.mockRejectedValue(new Error("Network request failed"));
 
     const tree = await mount();
 
@@ -428,7 +385,7 @@ describe("SelectedMeetProvider persisted selection", () => {
     await AsyncStorage.setItem(SELECTED_MEET_KEY, "Archived Meet");
     await AsyncStorage.setItem(SELECTED_MEET_DETAILS_KEY, raw);
     mockFetchApiMeetByName.mockRejectedValue(new Error("Network request failed"));
-    mockFetchMeetsFresh.mockRejectedValue(new Error("Network request failed"));
+    mockFetchApiMeets.mockRejectedValue(new Error("Network request failed"));
 
     const tree = await mount();
 
@@ -442,7 +399,7 @@ describe("SelectedMeetProvider persisted selection", () => {
     await AsyncStorage.setItem(SELECTED_MEET_KEY, "Deleted Meet");
     await AsyncStorage.setItem(SELECTED_MEET_DETAILS_KEY, JSON.stringify(makeMeet("Deleted Meet")));
     mockFetchApiMeetByName.mockResolvedValue(null);
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
 
     const tree = await mount();
 
@@ -452,7 +409,7 @@ describe("SelectedMeetProvider persisted selection", () => {
   });
 
   it("keeps the current meet and storage when selecting an unknown meet fails on the network", async () => {
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
     const tree = await mount();
     expect(captured!.selectedMeet).toBe("Window Meet");
     await AsyncStorage.setItem(SELECTED_MEET_KEY, "Window Meet");
@@ -470,7 +427,7 @@ describe("SelectedMeetProvider persisted selection", () => {
   });
 
   it("clears the selection when the meet definitively does not exist", async () => {
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
     const tree = await mount();
     await AsyncStorage.setItem(SELECTED_MEET_KEY, "Window Meet");
 
@@ -491,7 +448,7 @@ describe("SelectedMeetProvider persisted selection", () => {
     const corrected = { ...stale, venue: { ...stale.venue, name: "Moved venue" } };
     await AsyncStorage.setItem(SELECTED_MEET_KEY, "Window Meet");
     await AsyncStorage.setItem(SELECTED_MEET_DETAILS_KEY, JSON.stringify(stale));
-    mockFetchMeetsFresh.mockResolvedValue([corrected]);
+    mockFetchApiMeets.mockResolvedValue([corrected]);
 
     const tree = await mount();
 
@@ -503,14 +460,14 @@ describe("SelectedMeetProvider persisted selection", () => {
   });
 
   it("persists an out-of-window selection's details for the next offline start", async () => {
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
     const tree = await mount();
 
     mockFetchApiMeetByName.mockResolvedValue(makeMeet("Deep Link Meet"));
     await act(async () => {
       await captured!.setSelectedMeet("Deep Link Meet" as MeetName);
     });
-    await flush();
+    await flushEffects();
 
     expect(captured!.selectedMeet).toBe("Deep Link Meet");
     await expect(AsyncStorage.getItem(SELECTED_MEET_KEY)).resolves.toBe("Deep Link Meet");
@@ -523,7 +480,10 @@ describe("SelectedMeetProvider persisted selection", () => {
     beforeEach(async () => {
       await AsyncStorage.setItem(SELECTED_MEET_KEY, "Old Meet");
       mockGetCachedMeets.mockResolvedValue([makeMeet("Old Meet"), makeMeet("Window Meet")]);
-      mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
+      mockFetchApiMeets.mockImplementation(async () => {
+        await flushPromises();
+        return [makeMeet("Window Meet")];
+      });
     });
 
     it("keeps the selection and its storage when the by-name lookup fails", async () => {
@@ -556,7 +516,7 @@ describe("SelectedMeetProvider persisted selection", () => {
       await AsyncStorage.setItem(SELECTED_MEET_DETAILS_KEY, JSON.stringify(makeMeet("Old Meet")));
       mockFetchApiMeetByName.mockResolvedValue({ ...makeMeet("Old Meet"), status: "completed" });
       const tree = await mount();
-      await flush();
+      await flushEffects();
 
       expect(captured!.selectedMeet).toBe("Window Meet");
       expect(captured!.meetDetails?.name).toBe("Window Meet");
@@ -569,7 +529,7 @@ describe("SelectedMeetProvider persisted selection", () => {
       await AsyncStorage.setItem(SELECTED_MEET_DETAILS_KEY, JSON.stringify(makeMeet("Old Meet")));
       mockFetchApiMeetByName.mockResolvedValue(null);
       const tree = await mount();
-      await flush();
+      await flushEffects();
 
       expect(captured!.selectedMeet).toBe("Window Meet");
       expect(captured!.meetDetails?.name).toBe("Window Meet");
@@ -589,7 +549,7 @@ describe("SelectedMeetProvider persisted selection", () => {
         makeMeet("Later Meet"),
       ]);
       const fresh = deferred<Meet[]>();
-      mockFetchMeetsFresh.mockReturnValue(fresh.promise);
+      mockFetchApiMeets.mockReturnValue(fresh.promise);
 
       const tree = await mount();
 
@@ -599,7 +559,7 @@ describe("SelectedMeetProvider persisted selection", () => {
       await act(async () => {
         fresh.resolve([makeMeet("Window Meet"), makeMeet("Later Meet")]);
       });
-      await flush();
+      await flushEffects();
       expect(captured!.selectedMeet).toBe("Window Meet");
       act(() => tree.unmount());
     });
@@ -607,7 +567,7 @@ describe("SelectedMeetProvider persisted selection", () => {
     it("keeps a stored meet that is not over", async () => {
       await AsyncStorage.setItem(SELECTED_MEET_KEY, "Later Meet");
       mockGetCachedMeets.mockResolvedValue([makeMeet("Window Meet"), makeMeet("Later Meet")]);
-      mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet"), makeMeet("Later Meet")]);
+      mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet"), makeMeet("Later Meet")]);
 
       const tree = await mount();
 
@@ -620,7 +580,7 @@ describe("SelectedMeetProvider persisted selection", () => {
       await AsyncStorage.setItem(SELECTED_MEET_KEY, "Archived Meet");
       await AsyncStorage.setItem(SELECTED_MEET_DETAILS_KEY, JSON.stringify(makeMeet("Archived Meet")));
       mockFetchApiMeetByName.mockResolvedValue({ ...makeMeet("Archived Meet"), status: "completed" });
-      mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
+      mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
 
       const tree = await mount();
 
@@ -634,7 +594,7 @@ describe("SelectedMeetProvider persisted selection", () => {
       await AsyncStorage.setItem(SELECTED_MEET_KEY, "Archived Meet");
       await AsyncStorage.setItem(SELECTED_MEET_DETAILS_KEY, JSON.stringify(makeEndedMeet("Archived Meet")));
       mockFetchApiMeetByName.mockRejectedValue(new Error("Network request failed"));
-      mockFetchMeetsFresh.mockRejectedValue(new Error("Network request failed"));
+      mockFetchApiMeets.mockRejectedValue(new Error("Network request failed"));
 
       const tree = await mount();
 
@@ -648,7 +608,7 @@ describe("SelectedMeetProvider persisted selection", () => {
       await AsyncStorage.setItem(SELECTED_MEET_DETAILS_KEY, JSON.stringify(makeEndedMeet("Archived Meet")));
       mockGetCachedMeets.mockResolvedValue([makeEndedMeet("Window Meet")]);
       mockFetchApiMeetByName.mockRejectedValue(new Error("Network request failed"));
-      mockFetchMeetsFresh.mockRejectedValue(new Error("Network request failed"));
+      mockFetchApiMeets.mockRejectedValue(new Error("Network request failed"));
 
       const tree = await mount();
 
@@ -657,7 +617,7 @@ describe("SelectedMeetProvider persisted selection", () => {
     });
 
     it("keeps an ended meet selected this session through a list refresh", async () => {
-      mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
+      mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
       const tree = await mount();
 
       const ended = { ...makeEndedMeet("Deep Link Meet"), status: "completed" as const };
@@ -665,8 +625,8 @@ describe("SelectedMeetProvider persisted selection", () => {
       await act(async () => {
         await captured!.setSelectedMeet("Deep Link Meet" as MeetName);
       });
-      await flush();
-      await flush();
+      await flushEffects();
+      await flushEffects();
 
       expect(captured!.selectedMeet).toBe("Deep Link Meet");
       act(() => tree.unmount());
@@ -674,13 +634,13 @@ describe("SelectedMeetProvider persisted selection", () => {
   });
 
   it("restores the previous meet and rethrows when saving a new selection fails", async () => {
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet"), makeMeet("Other Meet")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet"), makeMeet("Other Meet")]);
     const tree = await mount();
     mockFetchApiMeetByName.mockResolvedValueOnce(makeMeet("Deep Link Meet"));
     await act(async () => {
       await captured!.setSelectedMeet("Deep Link Meet" as MeetName);
     });
-    await flush();
+    await flushEffects();
     expect(captured!.selectedMeet).toBe("Deep Link Meet");
 
     const diskFull = new Error("disk full");
@@ -689,7 +649,7 @@ describe("SelectedMeetProvider persisted selection", () => {
     await act(async () => {
       failure = await captured!.setSelectedMeet("Other Meet" as MeetName).catch((e: unknown) => e);
     });
-    await flush();
+    await flushEffects();
 
     expect(failure).toBe(diskFull);
     expect(captured!.selectedMeet).toBe("Deep Link Meet");
@@ -699,11 +659,11 @@ describe("SelectedMeetProvider persisted selection", () => {
   });
 
   it("refreshAvailableMeets rejects when the fresh list cannot be fetched, keeping the list", async () => {
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
     const tree = await mount();
 
     const down = new Error("Network request failed");
-    mockFetchMeetsFresh.mockRejectedValueOnce(down);
+    mockFetchApiMeets.mockRejectedValueOnce(down);
     let failure: unknown = null;
     await act(async () => {
       failure = await captured!.refreshAvailableMeets().catch((e: unknown) => e);
@@ -716,7 +676,7 @@ describe("SelectedMeetProvider persisted selection", () => {
 
   it("runs the expiry sweep only once the fresh meets list has settled", async () => {
     let answer!: (meets: Meet[]) => void;
-    mockFetchMeetsFresh.mockImplementation(
+    mockFetchApiMeets.mockImplementation(
       () =>
         new Promise<Meet[]>((resolve) => {
           answer = resolve;
@@ -730,18 +690,18 @@ describe("SelectedMeetProvider persisted selection", () => {
         </SelectedMeetProvider>,
       );
     });
-    await flush();
-    expect(mockFetchMeetsFresh).toHaveBeenCalled();
+    await flushEffects();
+    expect(mockFetchApiMeets).toHaveBeenCalled();
     expect(mockClearExpiredDownloadedMeets).not.toHaveBeenCalled();
 
     await act(async () => {
       answer([makeMeet("Window Meet")]);
     });
-    await flush();
+    await flushEffects();
     expect(mockClearExpiredDownloadedMeets).toHaveBeenCalledTimes(1);
 
     mockClearExpiredDownloadedMeets.mockClear();
-    mockFetchMeetsFresh.mockImplementation(async () => {
+    mockFetchApiMeets.mockImplementation(async () => {
       expect(mockClearExpiredDownloadedMeets).not.toHaveBeenCalled();
       return [makeMeet("Window Meet")];
     });
@@ -752,60 +712,102 @@ describe("SelectedMeetProvider persisted selection", () => {
     act(() => tree.unmount());
   });
 
-  it("runs the expiry sweep once the server clock sample is in", async () => {
-    const clock = deferred<null>();
-    mockAwaitServerClock.mockImplementation(() => clock.promise);
-    try {
-      mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
-      const tree = await mount();
-      expect(mockAwaitServerClock).toHaveBeenCalled();
-      expect(mockClearExpiredDownloadedMeets).not.toHaveBeenCalled();
+  it("finishes a refresh only once its expiry sweep has", async () => {
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
+    const tree = await mount();
+    const sweep = deferred<void>();
+    mockClearExpiredDownloadedMeets.mockImplementationOnce(() => sweep.promise);
 
-      await act(async () => {
-        clock.resolve(null);
+    let refreshed = false;
+    let refreshing!: Promise<void>;
+    await act(async () => {
+      refreshing = captured!.refreshAvailableMeets().then(() => {
+        refreshed = true;
       });
-      await flush();
-      expect(mockClearExpiredDownloadedMeets).toHaveBeenCalled();
-      act(() => tree.unmount());
-    } finally {
-      mockAwaitServerClock.mockImplementation(async () => null);
-    }
+    });
+    await flushEffects();
+    expect(refreshed).toBe(false);
+
+    await act(async () => {
+      sweep.resolve();
+      await refreshing;
+    });
+    expect(refreshed).toBe(true);
+    act(() => tree.unmount());
   });
 
-  it("waits for the server clock before the refresh's expiry sweep too", async () => {
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
+  it("leaves the context value as it was when a refresh finds the same list", async () => {
+    mockFetchApiMeets.mockImplementation(async () => [makeMeet("Window Meet")]);
     const tree = await mount();
-    mockClearExpiredDownloadedMeets.mockClear();
+    const settled = captured!;
+    const reads = mockFetchApiMeets.mock.calls.length;
 
-    const clock = deferred<null>();
-    mockAwaitServerClock.mockImplementation(() => clock.promise);
-    try {
-      let refreshed = false;
-      let refreshing!: Promise<void>;
-      await act(async () => {
-        refreshing = captured!.refreshAvailableMeets().then(() => {
-          refreshed = true;
-        });
-      });
-      await flush();
-      expect(refreshed).toBe(false);
-      expect(mockClearExpiredDownloadedMeets).not.toHaveBeenCalled();
+    await act(async () => {
+      jest.advanceTimersByTime(5 * 60 * 1000);
+    });
+    await flushEffects();
+    expect(mockFetchApiMeets).toHaveBeenCalledTimes(reads + 1);
+    expect(captured).toBe(settled);
 
-      await act(async () => {
-        clock.resolve(null);
-        await refreshing;
-      });
-      expect(mockClearExpiredDownloadedMeets).toHaveBeenCalledTimes(1);
-    } finally {
-      mockAwaitServerClock.mockImplementation(async () => null);
-    }
+    await act(async () => {
+      await captured!.refreshAvailableMeets();
+    });
+    await flushEffects();
+    expect(mockFetchApiMeets).toHaveBeenCalledTimes(reads + 2);
+    expect(captured).toBe(settled);
+    act(() => tree.unmount());
+  });
+
+  it("does not ask for the meets list again when the user picks a meet", async () => {
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet"), makeMeet("Later Meet")]);
+    const tree = await mount();
+    expect(mockFetchApiMeets).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await captured!.setSelectedMeet("Later Meet" as MeetName);
+    });
+    await flushEffects();
+
+    expect(captured!.selectedMeet).toBe("Later Meet");
+    expect(mockFetchApiMeets).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it("keeps the meets on screen when /meets answers with none", async () => {
+    mockFetchApiMeets.mockResolvedValue([]);
+    const tree = await mount();
+    expect(captured!.availableMeets.map((m) => m.name)).toEqual(["Window Meet"]);
+
+    await act(async () => {
+      await captured!.refreshAvailableMeets();
+    });
+    expect(captured!.availableMeets.map((m) => m.name)).toEqual(["Window Meet"]);
+    expect(captured!.selectedMeet).toBe("Window Meet");
+    act(() => tree.unmount());
+  });
+
+  it("opens a meet once the list arrives after a launch with no connection and nothing stored", async () => {
+    mockGetCachedMeets.mockResolvedValue([]);
+    mockFetchApiMeets.mockRejectedValueOnce(new Error("Network request failed"));
+    const tree = await mount();
+    expect(captured!.selectedMeet).toBeNull();
+    expect(captured!.isLoading).toBe(false);
+
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
+    act(() => {
+      dropAndRestoreConnection();
+    });
+    passReconnectJitter();
+    await flushEffects();
+    await flushEffects();
+    expect(captured!.selectedMeet).toBe("Window Meet");
     act(() => tree.unmount());
   });
 
   it("reports a launch on an out-of-window meet as pending until its lookup settles", async () => {
     await AsyncStorage.setItem(SELECTED_MEET_KEY, "Archived Meet");
     mockGetCachedMeets.mockResolvedValue([makeMeet("Window Meet")]);
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
     const lookup = deferred<Meet | null>();
     mockFetchApiMeetByName.mockReturnValue(lookup.promise);
 
@@ -817,16 +819,98 @@ describe("SelectedMeetProvider persisted selection", () => {
     await act(async () => {
       lookup.resolve(makeMeet("Archived Meet"));
     });
-    await flush();
+    await flushEffects();
     expect(captured!.selectedMeet).toBe("Archived Meet");
     expect(captured!.isResolvingStoredMeet).toBe(false);
     act(() => tree.unmount());
   });
 
+  describe("with no stored list and a connection that hangs", () => {
+    let list = deferred<Meet[]>();
+
+    beforeEach(async () => {
+      list = deferred<Meet[]>();
+      mockFetchApiMeets.mockReturnValue(list.promise);
+      mockGetCachedMeets.mockResolvedValue([]);
+      await AsyncStorage.setItem(SELECTED_MEET_KEY, "Old Meet");
+      await AsyncStorage.setItem(SELECTED_MEET_DETAILS_KEY, JSON.stringify(makeMeet("Old Meet")));
+    });
+
+    afterEach(async () => {
+      list.resolve([]);
+      await flushEffects();
+    });
+
+    it("opens the stored details once the lookup gives up, without waiting for the list to give up too", async () => {
+      mockFetchApiMeetByName.mockRejectedValue(new Error("timed out"));
+
+      const tree = await mount();
+
+      expect(captured!.selectedMeet).toBe("Old Meet");
+      expect(captured!.isLoading).toBe(false);
+      await expect(AsyncStorage.getItem(SELECTED_MEET_KEY)).resolves.toBe("Old Meet");
+      act(() => tree.unmount());
+    });
+
+    it("asks for the stored meet once, and opens it when the list fails first", async () => {
+      const lookup = deferred<Meet | null>();
+      mockFetchApiMeets.mockRejectedValue(new Error("timed out"));
+      mockFetchApiMeetByName.mockReturnValue(lookup.promise);
+      const tree = await mount();
+      expect(captured!.selectedMeet).toBeNull();
+
+      await act(async () => lookup.reject(new Error("timed out")));
+      await flushEffects();
+
+      expect(captured!.selectedMeet).toBe("Old Meet");
+      expect(mockFetchApiMeetByName).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+    });
+
+    it("asks again when the lookup failed but the list arrived without the stored meet", async () => {
+      await AsyncStorage.setItem(SELECTED_MEET_DETAILS_KEY, JSON.stringify(makeEndedMeet("Old Meet")));
+      mockFetchApiMeetByName.mockRejectedValueOnce(new Error("timed out")).mockResolvedValue(makeMeet("Old Meet"));
+      const tree = await mount();
+      expect(captured!.selectedMeet).toBeNull();
+
+      await act(async () => list.resolve([makeMeet("Window Meet")]));
+      await flushEffects();
+
+      expect(captured!.selectedMeet).toBe("Old Meet");
+      act(() => tree.unmount());
+    });
+
+    it("leaves an ended stored meet to the list, which has the meet to open instead", async () => {
+      await AsyncStorage.setItem(SELECTED_MEET_DETAILS_KEY, JSON.stringify(makeEndedMeet("Old Meet")));
+      mockFetchApiMeetByName.mockResolvedValue(makeEndedMeet("Old Meet"));
+      const tree = await mount();
+      expect(captured!.selectedMeet).toBeNull();
+
+      await act(async () => list.resolve([makeMeet("Window Meet")]));
+      await flushEffects();
+
+      expect(captured!.selectedMeet).toBe("Window Meet");
+      act(() => tree.unmount());
+    });
+
+    it("keeps the meet the user picked while the lookup was out", async () => {
+      const lookup = deferred<Meet | null>();
+      mockFetchApiMeetByName.mockImplementation((name) => (name === "Old Meet" ? lookup.promise : Promise.resolve(makeMeet(name))));
+      const tree = await mount();
+      await act(async () => captured!.setSelectedMeet("Deep Link Meet" as MeetName));
+
+      await act(async () => lookup.resolve(makeMeet("Old Meet")));
+      await flushEffects();
+
+      expect(captured!.selectedMeet).toBe("Deep Link Meet");
+      act(() => tree.unmount());
+    });
+  });
+
   it("stops resolving when the lookup fails and nothing can stand in", async () => {
     await AsyncStorage.setItem(SELECTED_MEET_KEY, "Archived Meet");
     mockGetCachedMeets.mockResolvedValue([makeMeet("Window Meet")]);
-    mockFetchMeetsFresh.mockRejectedValue(new Error("Network request failed"));
+    mockFetchApiMeets.mockRejectedValue(new Error("Network request failed"));
     mockFetchApiMeetByName.mockRejectedValue(new Error("Network request failed"));
 
     const tree = await mount();
@@ -837,7 +921,7 @@ describe("SelectedMeetProvider persisted selection", () => {
   it("reads the stored meet's schedule alongside the meets list on a launch only", async () => {
     await AsyncStorage.setItem(SELECTED_MEET_KEY, "Window Meet");
     mockGetCachedMeets.mockResolvedValue([makeMeet("Window Meet")]);
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
     const tree = await mount();
 
     expect(mockPrimeScheduleCache).toHaveBeenCalledTimes(1);
@@ -848,8 +932,8 @@ describe("SelectedMeetProvider persisted selection", () => {
     await act(async () => {
       jest.advanceTimersByTime(5 * 60 * 1000);
     });
-    await flush();
-    expect(mockGetCachedMeets.mock.calls.length).toBeGreaterThan(1);
+    await flushEffects();
+    expect(mockFetchApiMeets).toHaveBeenCalledTimes(2);
     expect(mockPrimeScheduleCache).toHaveBeenCalledTimes(1);
     expect(mockPrimeScheduleFetch).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
@@ -858,7 +942,7 @@ describe("SelectedMeetProvider persisted selection", () => {
   it("opens a stored meet the lookup found without waiting for the server clock", async () => {
     await AsyncStorage.setItem(SELECTED_MEET_KEY, "Archived Meet");
     mockGetCachedMeets.mockResolvedValue([makeMeet("Window Meet")]);
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
     mockFetchApiMeetByName.mockResolvedValue(makeMeet("Archived Meet"));
     mockAwaitServerClock.mockImplementation(() => new Promise<null>(() => {}));
 
@@ -872,7 +956,7 @@ describe("SelectedMeetProvider persisted selection", () => {
   it("asks the server clock before forgetting a stored meet the device clock says is over", async () => {
     await AsyncStorage.setItem(SELECTED_MEET_KEY, "Ended Meet");
     mockGetCachedMeets.mockResolvedValue([makeMeet("Window Meet")]);
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
     mockFetchApiMeetByName.mockResolvedValue(makeEndedMeet("Ended Meet"));
     let lookupsBeforeClock = 0;
     mockAwaitServerClock.mockImplementation(async () => {
@@ -888,7 +972,7 @@ describe("SelectedMeetProvider persisted selection", () => {
   });
 
   it("does not prime a schedule when no meet is stored", async () => {
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
     const tree = await mount();
     expect(mockPrimeScheduleCache).not.toHaveBeenCalled();
     act(() => tree.unmount());
@@ -897,7 +981,7 @@ describe("SelectedMeetProvider persisted selection", () => {
   it("holds the launch meet's roster for the first screen, but not a meet the user picks", async () => {
     await AsyncStorage.setItem(SELECTED_MEET_KEY, "Window Meet");
     mockGetCachedMeets.mockResolvedValue([makeMeet("Window Meet"), makeMeet("Later Meet")]);
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet"), makeMeet("Later Meet")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet"), makeMeet("Later Meet")]);
     const tree = await mount();
 
     expect(mockWarmMeetData).toHaveBeenCalledTimes(1);
@@ -921,7 +1005,7 @@ describe("SelectedMeetProvider persisted selection", () => {
   });
 
   it("forceSync rejects when the selected meet cannot be re-downloaded", async () => {
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
     const tree = await mount();
     expect(captured!.selectedMeet).toBe("Window Meet");
 
@@ -938,7 +1022,7 @@ describe("SelectedMeetProvider persisted selection", () => {
   });
 
   it("forceSync re-syncs a meet that is not downloaded without the full package and history", async () => {
-    mockFetchMeetsFresh.mockResolvedValue([makeMeet("Window Meet")]);
+    mockFetchApiMeets.mockResolvedValue([makeMeet("Window Meet")]);
     const tree = await mount();
     mockIsMeetExplicitlyDownloaded.mockResolvedValueOnce(false);
     mockPrefetchMeetData.mockClear();

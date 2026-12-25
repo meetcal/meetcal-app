@@ -6,6 +6,7 @@ import { SyncManager } from "@/lib/database/sync-manager";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import type { Schedule } from "@/types/schedule";
 import { itemAt } from "@/test-support/checked-access";
+import { flushEffects } from "@/test-support/async";
 
 const mockGetMeetSchedule = jest.fn<Promise<Schedule>, [string]>();
 const mockFetchSchedule = jest.fn<Promise<Schedule>, [string]>();
@@ -13,15 +14,11 @@ const mockFetchSchedule = jest.fn<Promise<Schedule>, [string]>();
 jest.mock("@/lib/database/meet-data-reads", () => ({
   getMeetSchedule: (meet: string) => mockGetMeetSchedule(meet),
 }));
-jest.mock("@/lib/database/meet-data-saves", () => ({
-  saveMeetSchedule: jest.fn(async () => undefined),
-  markMeetScheduleVerified: jest.fn(async () => false),
-}));
-jest.mock("@/lib/database/queries", () => ({
-  fetchSchedule: (meet: string) => mockFetchSchedule(meet),
+jest.mock("@/lib/api/meets-api", () => ({
+  fetchApiSchedule: (meet: string) => mockFetchSchedule(meet),
 }));
 jest.mock("@/lib/networkUtils", () => ({
-  subscribeToNetworkChanges: jest.fn(() => () => {}),
+  onReconnect: jest.fn(() => () => {}),
   isNetworkAvailable: async () => true,
 }));
 
@@ -58,12 +55,6 @@ const SAVED: SavedSession[] = [
   },
 ];
 
-const flush = async () => {
-  await act(async () => {
-    for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-};
-
 let captured: SavedSession[] = [];
 function Harness() {
   const value = useScheduleTimedSessions(SAVED, MEET);
@@ -81,14 +72,14 @@ describe("useScheduleTimedSessions follows the background schedule sync (#397)",
     await act(async () => {
       tree = create(<Harness />);
     });
-    await flush();
+    await flushEffects();
     expect(itemAt(captured, 0).startTime).toBe("9:00 AM");
 
     mockFetchSchedule.mockResolvedValue(scheduleAt("11:00 AM"));
     await act(async () => {
       await new SyncManager(MEET).syncIfNeeded();
     });
-    await flush();
+    await flushEffects();
     expect(itemAt(captured, 0).startTime).toBe("11:00 AM");
 
     await act(async () => {

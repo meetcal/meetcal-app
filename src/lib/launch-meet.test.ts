@@ -1,10 +1,11 @@
 import type { Meet } from '@/data/types/meet';
 import {
   chooseLaunchMeet,
-  decideAfterActiveMeetLookup,
   decideAfterFreshList,
+  decideAfterShownMeetLookup,
   decideAfterStoredMeetLookup,
-  decideFromCachedList,
+  decideBeforeAnyList,
+  decideFromFirstList,
   isMeetCompleted,
 } from '@/lib/launch-meet';
 
@@ -85,119 +86,114 @@ describe('the launch decisions', () => {
   const ongoing = meet('Ongoing', { start: '2026-06-24', end: '2026-06-26' });
   const later = meet('Later', { start: '2026-07-10', end: '2026-07-12' });
   const archived = meet('Archived', { start: '2026-08-01', end: '2026-08-02' });
-  const freshListInput = {
-    freshMeets: [ongoing, later],
-    activeMeet: null,
-    selectedMeet: null,
-    shownMeetName: null,
-    keepsStoredMeet: false,
-    choseFromCache: false,
-    stored: null,
-    storedDetailsRaw: null,
-    now,
-  };
+  describe('decideFromFirstList', () => {
+    const first = { fromCache: true, stored: null, storedDetailsRaw: null, now };
 
-  describe('decideFromCachedList', () => {
-    it('opens the cached choice at launch', () => {
-      const decision = decideFromCachedList({ cachedMeets: [ended, ongoing], stored: 'Ended', selectedMeet: null, now });
-      expect(decision).toMatchObject({ select: ongoing, activeMeet: 'Ongoing', paintCachedList: true, lookUpStoredMeet: false });
+    it('opens the choice from the list', () => {
+      expect(decideFromFirstList({ ...first, meets: [ended, ongoing], stored: 'Ended' })).toEqual({
+        select: ongoing,
+        lookUpStoredMeet: null,
+        persistDetails: null,
+      });
     });
 
-    it('keeps a meet selected this session without selecting it again', () => {
-      const decision = decideFromCachedList({ cachedMeets: [ongoing, later], stored: null, selectedMeet: 'Later', now });
-      expect(decision).toMatchObject({ select: null, activeMeet: 'Later' });
+    it('waits for the lookup of a stored meet the list does not have', () => {
+      const waiting = { select: null, lookUpStoredMeet: 'Archived', persistDetails: null };
+      expect(decideFromFirstList({ ...first, meets: [ongoing], stored: 'Archived' })).toEqual(waiting);
+      expect(decideFromFirstList({ ...first, meets: [], stored: 'Archived' })).toEqual(waiting);
     });
 
-    it('waits for the lookup of a stored meet the cached list does not have', () => {
-      const decision = decideFromCachedList({ cachedMeets: [ongoing], stored: 'Archived', selectedMeet: null, now });
-      expect(decision).toMatchObject({ select: null, activeMeet: null, lookUpStoredMeet: true, resolving: true });
+    it('opens nothing with no meets and nothing stored', () => {
+      expect(decideFromFirstList({ ...first, meets: [] })).toEqual({ select: null, lookUpStoredMeet: null, persistDetails: null });
     });
 
-    it('looks up the stored meet with no cached list, without showing it as resolving', () => {
-      const decision = decideFromCachedList({ cachedMeets: [], stored: 'Archived', selectedMeet: null, now });
-      expect(decision).toMatchObject({ paintCachedList: false, lookUpStoredMeet: true, resolving: false });
+    it('rewrites the stored details only when a fresh list corrects them', () => {
+      const listed = { ...later, venueMapPdfUrl: null, venueMapAppleUrl: null };
+      const outdated = JSON.stringify({ ...listed, venue: { ...listed.venue, name: 'Old Hall' } });
+      const input = { ...first, meets: [listed], stored: 'Later', storedDetailsRaw: outdated };
+      expect(decideFromFirstList({ ...input, fromCache: false }).persistDetails).toBe(listed);
+      expect(decideFromFirstList(input).persistDetails).toBeNull();
+      expect(decideFromFirstList({ ...input, fromCache: false, storedDetailsRaw: JSON.stringify(listed) }).persistDetails).toBeNull();
     });
   });
 
   describe('decideAfterStoredMeetLookup', () => {
     it('opens a stored meet the lookup found, and keeps its details', () => {
-      const decision = decideAfterStoredMeetLookup({ stored: 'Archived', found: archived, lookupFailed: false, cachedMeets: [ongoing], now });
-      expect(decision).toEqual({ select: archived, persistDetails: archived, clearStored: false, keepsStoredMeet: true });
+      const decision = decideAfterStoredMeetLookup({ stored: 'Archived', found: archived, lookupFailed: false, meets: [ongoing], now });
+      expect(decision).toEqual({ select: archived, persistDetails: archived, clearStored: false });
     });
 
     it('forgets a stored meet the lookup says is gone and opens the cached choice', () => {
-      const decision = decideAfterStoredMeetLookup({ stored: 'Archived', found: null, lookupFailed: false, cachedMeets: [ended, ongoing], now });
-      expect(decision).toEqual({ select: ongoing, persistDetails: null, clearStored: true, keepsStoredMeet: false });
+      const decision = decideAfterStoredMeetLookup({ stored: 'Archived', found: null, lookupFailed: false, meets: [ended, ongoing], now });
+      expect(decision).toEqual({ select: ongoing, persistDetails: null, clearStored: true });
     });
 
     it('passes over an ended stored meet the lookup found', () => {
-      const decision = decideAfterStoredMeetLookup({ stored: 'Ended', found: ended, lookupFailed: false, cachedMeets: [ongoing], now });
-      expect(decision).toMatchObject({ select: ongoing, clearStored: true, keepsStoredMeet: false });
+      const decision = decideAfterStoredMeetLookup({ stored: 'Ended', found: ended, lookupFailed: false, meets: [ongoing], now });
+      expect(decision).toMatchObject({ select: ongoing, clearStored: true });
     });
 
     it('offline, keeps the stored keys and opens an ended persisted copy only when every cached meet is over too', () => {
-      const allOver = decideAfterStoredMeetLookup({ stored: 'Ended', found: ended, lookupFailed: true, cachedMeets: [meet('Old', JUNE)], now });
-      expect(allOver).toMatchObject({ select: ended, clearStored: false, keepsStoredMeet: true });
-      const oneLeft = decideAfterStoredMeetLookup({ stored: 'Ended', found: ended, lookupFailed: true, cachedMeets: [ongoing], now });
-      expect(oneLeft).toMatchObject({ select: ongoing, clearStored: false, keepsStoredMeet: false });
+      const allOver = decideAfterStoredMeetLookup({ stored: 'Ended', found: ended, lookupFailed: true, meets: [meet('Old', JUNE)], now });
+      expect(allOver).toMatchObject({ select: ended, clearStored: false });
+      const oneLeft = decideAfterStoredMeetLookup({ stored: 'Ended', found: ended, lookupFailed: true, meets: [ongoing], now });
+      expect(oneLeft).toMatchObject({ select: ongoing, clearStored: false });
+    });
+  });
+
+  describe('decideBeforeAnyList', () => {
+    it('opens the stored meet while no list has answered, when it is not over', () => {
+      expect(decideBeforeAnyList(archived, now)).toEqual({ select: archived, persistDetails: archived, clearStored: false });
+    });
+
+    it('waits for the list when the stored meet is over or gone, since the list has the meet to open instead', () => {
+      expect(decideBeforeAnyList(ended, now)).toBeNull();
+      expect(decideBeforeAnyList(null, now)).toBeNull();
     });
   });
 
   describe('decideAfterFreshList', () => {
-    it('stops with no meets', () => {
-      expect(decideAfterFreshList({ ...freshListInput, freshMeets: [] })).toEqual({ kind: 'noMeets' });
+    const listed = { ...later, venueMapPdfUrl: null, venueMapAppleUrl: null };
+    const moved = { ...listed, venue: { ...listed.venue, name: 'New Hall' } };
+    const input = { freshMeets: [ongoing, moved], shown: listed, launchedFromCachedList: false, storedDetailsRaw: null };
+
+    it('keeps an unlisted meet that was picked or looked up', () => {
+      expect(decideAfterFreshList({ ...input, shown: archived })).toEqual({ kind: 'keepShownMeet' });
     });
 
-    it('keeps a stored meet this run already found by name', () => {
-      expect(decideAfterFreshList({ ...freshListInput, activeMeet: 'Archived', keepsStoredMeet: true })).toEqual({ kind: 'keepSelection' });
+    it('looks up a meet the launch opened from the cached list and the fresh one no longer has', () => {
+      expect(decideAfterFreshList({ ...input, shown: ended, launchedFromCachedList: true })).toEqual({ kind: 'lookUpShownMeet' });
     });
 
-    it('keeps an unlisted meet selected this session whose details are shown', () => {
-      const input = { ...freshListInput, activeMeet: 'Archived', selectedMeet: 'Archived', shownMeetName: 'Archived' };
-      expect(decideAfterFreshList(input)).toEqual({ kind: 'keepSelection' });
-    });
-
-    it('looks up an active meet the fresh list no longer has', () => {
-      expect(decideAfterFreshList({ ...freshListInput, activeMeet: 'Ended' })).toEqual({ kind: 'lookUpActiveMeet', meet: 'Ended' });
-    });
-
-    it('refreshes a listed meet and rewrites its persisted details only when they changed', () => {
-      const listed = { ...later, venueMapPdfUrl: null, venueMapAppleUrl: null };
-      const moved = { ...listed, venue: { ...listed.venue, name: 'New Hall' } };
-      const input = { ...freshListInput, freshMeets: [ongoing, moved], activeMeet: 'Later' };
-      expect(decideAfterFreshList({ ...input, storedDetailsRaw: JSON.stringify(listed) })).toMatchObject({
+    it('shows and stores the new details of a listed meet only when they changed', () => {
+      expect(decideAfterFreshList({ ...input, storedDetailsRaw: JSON.stringify(listed) })).toEqual({
         kind: 'listed',
-        refreshShownDetails: true,
+        newDetails: moved,
         persistDetails: moved,
-        select: null,
       });
-      expect(decideAfterFreshList({ ...input, storedDetailsRaw: JSON.stringify(moved) })).toMatchObject({ persistDetails: null });
-      expect(decideAfterFreshList(input)).toMatchObject({ persistDetails: null });
+      expect(decideAfterFreshList({ ...input, shown: { ...moved }, storedDetailsRaw: JSON.stringify(moved) })).toEqual({
+        kind: 'listed',
+        newDetails: null,
+        persistDetails: null,
+      });
     });
 
-    it('chooses from the fresh list only when nothing was chosen yet', () => {
-      expect(decideAfterFreshList(freshListInput)).toMatchObject({ kind: 'listed', refreshShownDetails: false, select: ongoing });
-      expect(decideAfterFreshList({ ...freshListInput, choseFromCache: true })).toMatchObject({ select: null });
+    it('stores no details for a listed meet that had none stored', () => {
+      expect(decideAfterFreshList(input)).toMatchObject({ newDetails: moved, persistDetails: null });
     });
   });
 
-  describe('decideAfterActiveMeetLookup', () => {
+  describe('decideAfterShownMeetLookup', () => {
     it('keeps a found meet and persists its details', () => {
-      const decision = decideAfterActiveMeetLookup({ found: archived, selectedMeet: null, freshMeets: [ongoing], now });
+      const decision = decideAfterShownMeetLookup({ found: archived, freshMeets: [ongoing], now });
       expect(decision).toEqual({ select: archived, persistDetails: archived, clearStored: false });
     });
 
-    it('keeps an ended meet only when it was selected this session', () => {
-      expect(decideAfterActiveMeetLookup({ found: ended, selectedMeet: 'Ended', freshMeets: [ongoing], now })).toMatchObject({ select: ended });
-      expect(decideAfterActiveMeetLookup({ found: ended, selectedMeet: null, freshMeets: [ongoing], now })).toEqual({
-        select: ongoing,
-        persistDetails: null,
-        clearStored: true,
-      });
-    });
-
-    it('forgets a meet that is gone and opens the first meet that is not over', () => {
-      const decision = decideAfterActiveMeetLookup({ found: null, selectedMeet: 'Archived', freshMeets: [ended, later], now });
+    it.each([
+      ['is gone', null],
+      ['has ended', ended],
+    ])('forgets a meet that %s and opens the first meet that is not over', (_label, found) => {
+      const decision = decideAfterShownMeetLookup({ found, freshMeets: [ended, later], now });
       expect(decision).toEqual({ select: later, persistDetails: null, clearStored: true });
     });
   });

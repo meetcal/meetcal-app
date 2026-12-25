@@ -1,6 +1,7 @@
 import type { AthleteMeetResult } from "@/data/types/athletes";
 import type { YearBests } from "@/lib/start-list-api";
 import { itemAt } from "@/test-support/checked-access";
+import { flushPromises } from "@/test-support/async";
 
 const mockFetchApiYearBestsByNames = jest.fn();
 const mockLatestRows = jest.fn();
@@ -383,14 +384,12 @@ describe("getLastYearBestsBatch", () => {
 });
 
 describe("preloadYearBests", () => {
-  const flush = () => new Promise((resolve) => setImmediate(resolve));
-
   it("fetches the warmed names in one batched request, so expanded rows send none", async () => {
     const names = Array.from({ length: 80 }, (_, i) => `Athlete ${i}`);
     answerWindow({ bestSnatch: 100, bestCJ: 120, bestTotal: 220 });
 
     startListApi.preloadYearBests(names);
-    await flush();
+    await flushPromises();
 
     expect(mockFetchApiYearBestsByNames).toHaveBeenCalledTimes(1);
     expect(mockFetchApiYearBestsByNames).toHaveBeenCalledWith(names, expect.any(String));
@@ -408,7 +407,7 @@ describe("preloadYearBests", () => {
     mockFetchApiYearBestsByNames.mockReturnValue(new Promise((resolve) => (answer = resolve)));
 
     startListApi.preloadYearBests(["A", "B"]);
-    await flush();
+    await flushPromises();
     const row = startListApi.getLastYearBests("B");
     answer({
       A: { bestSnatch: 1, bestCJ: 2, bestTotal: 3 },
@@ -428,9 +427,9 @@ describe("preloadYearBests", () => {
       );
 
     const row = startListApi.getLastYearBests("B");
-    await flush();
+    await flushPromises();
     const batch = startListApi.getLastYearBestsBatch(["A", "B"]);
-    await flush();
+    await flushPromises();
     expect(mockFetchApiYearBestsByNames).toHaveBeenCalledTimes(2);
     expect(mockFetchApiYearBestsByNames.mock.calls[1][0]).toEqual(["A"]);
 
@@ -449,9 +448,9 @@ describe("preloadYearBests", () => {
       .mockRejectedValueOnce(new Error("offline"));
 
     const row = startListApi.getLastYearBests("Jane");
-    await flush();
+    await flushPromises();
     const batch = startListApi.getLastYearBestsBatch(["Jane", "Amy"]);
-    await flush();
+    await flushPromises();
     const jane = { bestSnatch: 120, bestCJ: 160, bestTotal: 280 };
     pending.resolve({ Jane: jane });
     await expect(row).resolves.toEqual(jane);
@@ -466,7 +465,7 @@ describe("preloadYearBests", () => {
       .mockResolvedValueOnce({ "Athlete 3": { bestSnatch: 90, bestCJ: 110, bestTotal: 200 } });
 
     const batch = startListApi.getLastYearBestsBatch(names);
-    await flush();
+    await flushPromises();
     await expect(startListApi.getLastYearBests("Athlete 3")).resolves.toEqual({
       bestSnatch: 90,
       bestCJ: 110,
@@ -481,7 +480,7 @@ describe("preloadYearBests", () => {
     mockFetchApiYearBestsByNames.mockRejectedValueOnce(new Error("offline"));
 
     startListApi.preloadYearBests(["A"]);
-    await flush();
+    await flushPromises();
     answerWindow({ bestSnatch: 90, bestCJ: 110, bestTotal: 200 });
 
     await expect(startListApi.getLastYearBests("A")).resolves.toEqual({

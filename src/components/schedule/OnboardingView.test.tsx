@@ -1,15 +1,14 @@
 import React from "react";
 import { Modal, Text } from "react-native";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, type ReactTestRenderer } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Calendar from "expo-calendar/legacy";
 import { OnboardingView } from "@/components/schedule/OnboardingView";
 import { CURRENT_VERSION, VERSION_ANNOUNCEMENT_KEY } from "@/config/version-announcements";
 import { checkOnboardingComplete } from "@/lib/onboarding";
+import { flushEffects } from "@/test-support/async";
+import { renderTree } from "@/test-support/render";
 
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
 jest.mock("expo-calendar/legacy", () => ({
   requestCalendarPermissionsAsync: jest.fn(async () => ({ status: "granted" })),
 }));
@@ -20,17 +19,9 @@ jest.mock("expo-notifications", () => ({
   requestPermissionsAsync: jest.fn(async () => ({ status: "granted" })),
 }));
 
-async function flush(): Promise<void> {
-  await act(async () => {
-    for (let i = 0; i < 10; i += 1) await Promise.resolve();
-  });
-}
-
 async function mount(onComplete: () => void): Promise<ReactTestRenderer> {
-  let renderer!: ReactTestRenderer;
-  await act(async () => {
-    renderer = create(<OnboardingView visible onComplete={onComplete} />);
-  });
+  const renderer = renderTree(<OnboardingView visible onComplete={onComplete} />);
+  await flushEffects();
   return renderer;
 }
 
@@ -89,7 +80,7 @@ describe("OnboardingView", () => {
     await act(async () => {
       pressable(renderer, "Done")!.props.onPress();
     });
-    await flush();
+    await flushEffects();
 
     expect(Calendar.requestCalendarPermissionsAsync).toHaveBeenCalledTimes(1);
     expect(onComplete).toHaveBeenCalledTimes(1);
@@ -112,7 +103,7 @@ describe("OnboardingView", () => {
     await act(async () => {
       back();
     });
-    await flush();
+    await flushEffects();
 
     expect(onComplete).toHaveBeenCalledTimes(1);
     expect(Calendar.requestCalendarPermissionsAsync).not.toHaveBeenCalled();

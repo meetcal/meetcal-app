@@ -4,7 +4,6 @@
 import {
   athleteEntryFacts,
   sortWeightClasses,
-  parseStartTimeToMinutes,
   compareStartTimes,
   compareCalendarDates,
   getAgeCategory,
@@ -48,27 +47,6 @@ describe("sortWeightClasses", () => {
   });
 });
 
-describe("parseStartTimeToMinutes", () => {
-  it("parses 12-hour AM/PM times", () => {
-    expect(parseStartTimeToMinutes("9:30 AM")).toBe(9 * 60 + 30);
-    expect(parseStartTimeToMinutes("1:00 PM")).toBe(13 * 60);
-    expect(parseStartTimeToMinutes("12:00 AM")).toBe(0);
-    expect(parseStartTimeToMinutes("12:00 PM")).toBe(12 * 60);
-  });
-
-  it("parses 24-hour times", () => {
-    expect(parseStartTimeToMinutes("14:45")).toBe(14 * 60 + 45);
-    expect(parseStartTimeToMinutes("00:00")).toBe(0);
-  });
-
-  it("returns null for malformed or out-of-range input", () => {
-    expect(parseStartTimeToMinutes("13:00 PM")).toBeNull();
-    expect(parseStartTimeToMinutes("9:60 AM")).toBeNull();
-    expect(parseStartTimeToMinutes("25:00")).toBeNull();
-    expect(parseStartTimeToMinutes("noon")).toBeNull();
-  });
-});
-
 describe("compareCalendarDates", () => {
   it("orders ISO calendar dates chronologically", () => {
     expect(compareCalendarDates("2026-06-20", "2026-06-21")).toBeLessThan(0);
@@ -91,6 +69,7 @@ describe("compareStartTimes", () => {
   it("orders parseable times chronologically", () => {
     expect(compareStartTimes("9:00 AM", "10:00 AM")).toBeLessThan(0);
     expect(compareStartTimes("2:00 PM", "9:00 AM")).toBeGreaterThan(0);
+    expect(compareStartTimes("09:00:00", "10:00 AM")).toBeLessThan(0);
   });
 
   it("sorts parseable times ahead of unparseable ones", () => {

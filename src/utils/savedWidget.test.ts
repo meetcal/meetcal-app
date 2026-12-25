@@ -9,10 +9,11 @@ import {
   formatWidgetDayLabel,
   MAX_WIDGET_SESSIONS,
   syncSavedWidget,
-  widgetSessionStartAtMs,
 } from "@/utils/savedWidget";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import { itemAt } from "@/test-support/checked-access";
+import { UNUSABLE_SESSION_TIMES } from "@/test-support/unusable-session-starts";
+import { sessionStartMs } from "@/utils/timezone";
 
 function session(
   overrides: Partial<SavedSession> & { id: string },
@@ -117,30 +118,6 @@ describe("capWidgetSessions", () => {
   });
 });
 
-describe("widgetSessionStartAtMs", () => {
-  it("reads the wall-clock time in the meet's zone, not the device's", () => {
-    expect(widgetSessionStartAtMs(session({ id: "a" }), "America/Los_Angeles")).toBe(
-      Date.UTC(2026, 5, 20, 16, 0),
-    );
-  });
-
-  it("is undefined without a zone, so the widget keeps the row", () => {
-    expect(widgetSessionStartAtMs(session({ id: "a" }), null)).toBeUndefined();
-  });
-
-  it("is undefined for a time or date that does not convert", () => {
-    expect(
-      widgetSessionStartAtMs(session({ id: "a", startTime: "TBD" }), "America/Denver"),
-    ).toBeUndefined();
-    expect(
-      widgetSessionStartAtMs(session({ id: "a", date: "2026-02-30" }), "America/Denver"),
-    ).toBeUndefined();
-    expect(
-      widgetSessionStartAtMs(session({ id: "a", startTime: "" }), "America/Denver"),
-    ).toBeUndefined();
-  });
-});
-
 describe("formatWidgetDayLabel", () => {
   it("formats the calendar date without shifting it through the device zone", () => {
     expect(formatWidgetDayLabel("2026-06-20")).toBe("Sat, Jun 20");
@@ -183,11 +160,17 @@ describe("buildSavedWidgetRows", () => {
     }
   });
 
+  it.each(UNUSABLE_SESSION_TIMES)("sends no start instant for a session with %s", (_name, overrides) => {
+    const [row] = buildSavedWidgetRows([session({ id: "a", ...overrides })], "America/New_York");
+    expect(row).toBeDefined();
+    expect(row).not.toHaveProperty("start_at_ms");
+  });
+
   it("puts the unknown-zone start no earlier than the session starts in any zone", () => {
     const [row] = buildSavedWidgetRows([session({ id: "a" })], null);
     for (const zone of ["Pacific/Kiritimati", "America/New_York", "Pacific/Pago_Pago"]) {
       expect(row?.start_at_ms).toBeGreaterThanOrEqual(
-        widgetSessionStartAtMs(session({ id: "a" }), zone) ?? Number.POSITIVE_INFINITY,
+        sessionStartMs(session({ id: "a" }), zone) ?? Number.POSITIVE_INFINITY,
       );
     }
   });

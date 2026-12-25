@@ -77,7 +77,7 @@ describe('getOfflineCache', () => {
     );
   });
 
-  it('never throws to the caller under storage faults', async () => {
+  it('reports a write that storage refused, and leaves the cache readable', async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.jsonValue({ maxDepth: 2 }),
@@ -86,8 +86,9 @@ describe('getOfflineCache', () => {
           await AsyncStorage.clear();
           const chaos = installStorageChaos(plan);
           try {
-            await setOfflineCache(KEY, data);
+            const written = await setOfflineCache(KEY, data).catch(() => null);
             const entry = await getOfflineCache(KEY, readUnknown);
+            if (written === null) expect(entry).toBeNull();
             if (entry !== null) expect(Number.isFinite(entry.lastSynced)).toBe(true);
           } finally {
             chaos.restore();
@@ -152,7 +153,7 @@ describe('bounded browse caches', () => {
     );
   });
 
-  it('under storage faults never throws, stays bounded, and keeps only records it wrote', async () => {
+  it('under storage faults never fails a read, stays bounded, and keeps only records it wrote', async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.integer({ min: 1, max: 4 }),
@@ -164,7 +165,7 @@ describe('bounded browse caches', () => {
           try {
             for (const write of writes) {
               jest.setSystemTime(write.now);
-              await writeBoundedCacheEntry(KEY, write.key, write.data, max);
+              await writeBoundedCacheEntry(KEY, write.key, write.data, max).catch(() => null);
               await readBoundedCacheEntry(KEY, write.key, readUnknown);
             }
           } finally {

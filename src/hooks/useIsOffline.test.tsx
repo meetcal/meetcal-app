@@ -1,35 +1,29 @@
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { useIsOffline } from './useIsOffline';
-import { isNetworkAvailable, subscribeToNetworkChanges } from '@/lib/networkUtils';
+import { useIsOffline, type OfflineStatus } from './useIsOffline';
+import { watchNetworkStatus } from '@/lib/networkUtils';
 
-jest.mock('@/lib/networkUtils', () => ({
-  isNetworkAvailable: jest.fn(),
-  subscribeToNetworkChanges: jest.fn(),
-}));
+jest.mock('@/lib/networkUtils', () => ({ watchNetworkStatus: jest.fn() }));
 
-it.each([true, false])('keeps the latest network event when the initial probe resolves %s', async (probeResult) => {
-  let finishProbe!: (connected: boolean) => void;
+it('reports online until the first check, then follows every status, and stops watching on unmount', () => {
   let notify!: (connected: boolean) => void;
-  let offline = false;
-  const unsubscribe = jest.fn();
-  jest.mocked(isNetworkAvailable).mockReturnValue(new Promise((resolve) => {
-    finishProbe = resolve;
-  }));
-  jest.mocked(subscribeToNetworkChanges).mockImplementation((listener) => {
+  const stop = jest.fn();
+  jest.mocked(watchNetworkStatus).mockImplementation((listener) => {
     notify = listener;
-    return unsubscribe;
+    return stop;
   });
+  let status!: OfflineStatus;
   function Harness() {
-    [offline] = useIsOffline();
+    status = useIsOffline();
     return null;
   }
   let tree!: ReturnType<typeof create>;
   act(() => { tree = create(<Harness />); });
-  act(() => { notify(!probeResult); });
-  expect(offline).toBe(probeResult);
-  await act(async () => { finishProbe(probeResult); });
-  expect(offline).toBe(probeResult);
+  expect(status).toEqual({ isOffline: false, hasChecked: false });
+  act(() => { notify(false); });
+  expect(status).toEqual({ isOffline: true, hasChecked: true });
+  act(() => { notify(true); });
+  expect(status).toEqual({ isOffline: false, hasChecked: true });
   act(() => { tree.unmount(); });
-  expect(unsubscribe).toHaveBeenCalledTimes(1);
+  expect(stop).toHaveBeenCalledTimes(1);
 });

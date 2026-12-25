@@ -5,7 +5,7 @@ import { AppState, type AppStateStatus } from "react-native";
 import { useSavedSessions } from "@/hooks/useSavedSessions";
 import { clearLocalUserData } from "@/lib/account-deletion";
 import { clearAccountDeleted } from "@/lib/deleted-accounts";
-import { fetchSchedule } from "@/lib/database/queries";
+import { fetchApiSchedule } from "@/lib/api/meets-api";
 import {
   NOTIFICATION_ENABLED_KEY,
   cancelNotification,
@@ -16,8 +16,9 @@ import { setRemindersEnabled } from "@/lib/reminder-preference";
 import { deleteSavedSession, deleteSavedSessions, fetchSavedSessions, putSavedSession } from "@/lib/api/saved-sessions-api";
 import { fetchUserPreferences } from "@/lib/api/user-preferences-api";
 import { MeetCalApiError } from "@/lib/api/meetcal-api";
-import { getMeetData } from "@/lib/database/meet-data-reads";
-import { convertToUTC, getMeetConfig } from "@/data/meets/config";
+import { getMeetSchedule } from "@/lib/database/meet-data-reads";
+import { clearMeetConfigCache } from "@/data/meets/config";
+import { fetchMeetByName } from "@/lib/database/meets-fetch";
 import { clearSavedWidget, syncSavedWidget } from "@/utils/savedWidget";
 import { reindexAppEntities } from "@/utils/appIntents";
 import {
@@ -31,6 +32,8 @@ import { MAX_RECONCILE_FETCHES } from "@/lib/saved-sessions-load";
 import type { LiftResult } from "@/data/types/athletes";
 import type { Schedule } from "@/types/schedule";
 import { itemAt } from "@/test-support/checked-access";
+import { dropAndRestoreConnection, setConnected } from "@/test-support/network";
+import { flushEffects } from "@/test-support/async";
 
 let mockClerkUser: { id: string } | null = null;
 let mockClerkLoaded = false;
@@ -48,20 +51,14 @@ jest.mock("@clerk/expo", () => ({
   useAuth: () => ({ getToken: mockGetToken }),
 }));
 
-const mockNetworkListeners = new Set<(isConnected: boolean) => void>();
-const mockNetworkListener = (isConnected: boolean) => {
-  for (const listener of [...mockNetworkListeners]) listener(isConnected);
-};
 let mockIsNetworkAvailable = true;
-jest.mock("@/lib/networkUtils", () => ({
-  subscribeToNetworkChanges: (callback: (isConnected: boolean) => void) => {
-    mockNetworkListeners.add(callback);
-    return () => {
-      mockNetworkListeners.delete(callback);
-    };
-  },
-  isNetworkAvailable: async () => mockIsNetworkAvailable,
-}));
+jest.mock("@/lib/networkUtils", () => {
+  const { onReconnect } = jest.requireActual<typeof import("@/lib/networkUtils")>("@/lib/networkUtils");
+  return {
+    onReconnect: (listener: () => void) => onReconnect(listener, { jitter: false }),
+    isNetworkAvailable: async () => mockIsNetworkAvailable,
+  };
+});
 
 let mockIsSubscribed: boolean | null = true;
 let mockConfirmedIsSubscribed: boolean | null = true;
@@ -84,10 +81,6 @@ jest.mock("@/hooks/useScheduleData", () => ({
   }),
 }));
 
-jest.mock("@/lib/data/mutable-resource", () => ({
-  reconnectRefetchDelayMs: () => 0,
-}));
-
 let mockSelectedMeet: string | null = null;
 let mockIsLoadingMeets = false;
 let mockIsResolvingStoredMeet = false;
@@ -99,12 +92,11 @@ jest.mock("@/contexts/SelectedMeetContext", () => ({
   }),
 }));
 
-jest.mock("@/lib/database/queries", () => ({
-  fetchSchedule: jest.fn(),
+jest.mock("@/lib/api/meets-api", () => ({
+  fetchApiSchedule: jest.fn(),
 }));
 
 jest.mock("@/lib/database/meet-data-reads", () => ({
-  getMeetData: jest.fn(async () => ({ schedule: null })),
   getMeetSchedule: jest.fn(async () => []),
 }));
 
@@ -131,11 +123,8 @@ jest.mock("@/utils/notifications", () => ({
   listScheduledNotifications: jest.fn(async () => []),
 }));
 
-jest.mock("@/data/meets/config", () => ({
-  getMeetConfig: jest.fn(async () => ({
-    time: { timeZoneIdentifier: "America/New_York" },
-  })),
-  convertToUTC: jest.fn(() => new Date("2099-01-01T15:00:00.000Z")),
+jest.mock("@/lib/database/meets-fetch", () => ({
+  fetchMeetByName: jest.fn(async () => ({ time: { timeZoneIdentifier: "America/New_York" } })),
 }));
 
 jest.mock("@/lib/api/meetcal-api", () => {
@@ -187,11 +176,10 @@ const mockDeleteSavedSession = deleteSavedSession as jest.MockedFunction<
 const mockDeleteSavedSessions = deleteSavedSessions as jest.MockedFunction<
   typeof deleteSavedSessions
 >;
-const mockGetMeetData = getMeetData as jest.MockedFunction<typeof getMeetData>;
-const mockConvertToUTC = convertToUTC as jest.MockedFunction<typeof convertToUTC>;
+const mockGetMeetSchedule = jest.mocked(getMeetSchedule);
 
 beforeEach(() => {
-  mockConvertToUTC.mockReturnValue(new Date("2099-01-01T15:00:00.000Z"));
+  clearMeetConfigCache();
   mockClerkLoaded = false;
   mockIsNetworkAvailable = true;
   mockIsSubscribed = true;
@@ -205,9 +193,7 @@ const mockListScheduled = listScheduledNotifications as jest.MockedFunction<
   typeof listScheduledNotifications
 >;
 
-const mockFetchSchedule = fetchSchedule as jest.MockedFunction<
-  typeof fetchSchedule
->;
+const mockFetchSchedule = jest.mocked(fetchApiSchedule);
 
 const SCHEDULE: Schedule = [
   {
@@ -243,14 +229,6 @@ const ATHLETES: LiftResult[] = [1, 2, 3].map((number) => ({
 
 type Hook = ReturnType<typeof useSavedSessions>;
 
-async function flush(): Promise<void> {
-  await act(async () => {
-    for (let i = 0; i < 3; i += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
-  });
-}
-
 const mountedRenderers: ReturnType<typeof create>[] = [];
 afterEach(async () => {
   const renderers = mountedRenderers.splice(0);
@@ -283,9 +261,9 @@ async function mountHook(): Promise<{
     await act(async () => {
       renderer.update(<Harness />);
     });
-    await flush();
+    await flushEffects();
   };
-  await flush();
+  await flushEffects();
   return ref;
 }
 
@@ -304,6 +282,8 @@ function makeSession(id: string, overrides: Partial<Hook["savedSessions"][number
     ...overrides,
   };
 }
+
+const STARTED = { date: "2000-01-01" };
 
 function apiRow(id: string) {
   return {
@@ -395,7 +375,7 @@ describe("saveAllFromAthletes", () => {
     await act(async () => {
       await hook.current.saveAllFromAthletes(ATHLETES, "Test Meet" as never, SCHEDULE);
     });
-    await flush();
+    await flushEffects();
 
     expect(scheduleNotification).toHaveBeenCalledTimes(3);
     expect(hook.current.savedSessions).toHaveLength(3);
@@ -427,7 +407,7 @@ describe("saveAllFromAthletes", () => {
       await act(async () => {
         batch = hook.current.saveAllFromAthletes(ATHLETES, "Test Meet" as never);
       });
-      await flush();
+      await flushEffects();
       expect(mockFetchSchedule).toHaveBeenCalledTimes(1);
       return {
         hook,
@@ -486,7 +466,6 @@ describe("saveAllFromAthletes", () => {
     });
   });
 });
-
 
 describe("saved-session cache validation", () => {
   const validSession = {
@@ -580,7 +559,6 @@ describe("server reconcile with the pending-writes outbox", () => {
     mockFetchSavedSessions.mockReset();
     mockFetchSavedSessions.mockResolvedValue([]);
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: false });
-    mockConvertToUTC.mockReturnValue(new Date("2099-01-01T15:00:00.000Z"));
     await AsyncStorage.clear();
   });
 
@@ -826,7 +804,7 @@ describe("server reconcile with the pending-writes outbox", () => {
     await act(async () => {
       resolveFetch([apiRow("Test-Meet-1-Red")]);
     });
-    await flush();
+    await flushEffects();
 
     expect(hook.current.savedSessions).toEqual([]);
   });
@@ -841,16 +819,15 @@ describe("server reconcile with the pending-writes outbox", () => {
     mockPutSavedSession.mockClear();
 
     await act(async () => {
-      mockNetworkListener?.(true);
+      setConnected(true);
     });
-    await flush();
+    await flushEffects();
     expect(mockPutSavedSession).not.toHaveBeenCalled();
 
     await act(async () => {
-      mockNetworkListener?.(false);
-      mockNetworkListener?.(true);
+      dropAndRestoreConnection();
     });
-    await flush();
+    await flushEffects();
 
     expect(mockPutSavedSession).toHaveBeenCalledWith(TOKEN, "Test-Meet-1-Red", expect.anything(), WRITE_REVISION);
     expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
@@ -915,9 +892,8 @@ describe("server reconcile with the pending-writes outbox", () => {
     mockListScheduled.mockResolvedValue([
       { identifier: "Test-Meet-1-Red", data: { identifier: "Test-Meet-1-Red" } },
     ]);
-    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red", STARTED)]));
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
-    mockConvertToUTC.mockReturnValue(new Date("2000-01-01T15:00:00.000Z"));
 
     const hook = await mountHook();
 
@@ -926,9 +902,8 @@ describe("server reconcile with the pending-writes outbox", () => {
   });
 
   it("prunes only once RevenueCat confirms the subscription, not on the cached hint", async () => {
-    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red", STARTED)]));
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
-    mockConvertToUTC.mockReturnValue(new Date("2000-01-01T15:00:00.000Z"));
     mockConfirmedIsSubscribed = null;
 
     const hook = await mountHook();
@@ -942,9 +917,8 @@ describe("server reconcile with the pending-writes outbox", () => {
   });
 
   it("never prunes on the previous account's confirmed subscription after a switch", async () => {
-    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red", STARTED)]));
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
-    mockConvertToUTC.mockReturnValue(new Date("2000-01-01T15:00:00.000Z"));
     mockConfirmedFor = "user_0";
 
     const hook = await mountHook();
@@ -967,15 +941,14 @@ describe("server reconcile with the pending-writes outbox", () => {
     mockConfirmedIsSubscribed = true;
     await hook.rerender();
     await act(async () => release());
-    await flush();
+    await flushEffects();
 
     expect(mockFetchSavedSessions).toHaveBeenCalledTimes(2);
   });
 
   it("never prunes for a lapse RevenueCat reports, though the cache says subscribed", async () => {
-    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red")]));
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify([makeSession("Test-Meet-1-Red", STARTED)]));
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: true });
-    mockConvertToUTC.mockReturnValue(new Date("2000-01-01T15:00:00.000Z"));
     mockConfirmedIsSubscribed = false;
 
     const hook = await mountHook();
@@ -1048,22 +1021,6 @@ describe("server reconcile with the pending-writes outbox", () => {
     expect(hook.current.saveSession).toBe(first.saveSession);
     expect(hook.current.removeSession).toBe(first.removeSession);
   });
-
-  it("folds legacy rows into the list once, then drops the legacy key", async () => {
-    await AsyncStorage.setItem(
-      "savedSessions_user_1",
-      JSON.stringify([{ ...makeSession("old"), meet: undefined }]),
-    );
-    const hook = await mountHook();
-
-    await act(async () => {
-      await hook.current.migrateLegacySessions("Test Meet" as never);
-    });
-
-    expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-1-Red"]);
-    await expect(AsyncStorage.getItem("savedSessions_user_1")).resolves.toBeNull();
-    expect(mockPutSavedSession).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe("destructive writes: resets, removals and batch saves", () => {
@@ -1086,8 +1043,8 @@ describe("destructive writes: resets, removals and batch saves", () => {
     mockFetchSavedSessions.mockResolvedValue([]);
     mockFetchUserPreferences.mockResolvedValue({ auto_unsave_started_sessions: false });
     mockFetchSchedule.mockReset();
-    mockGetMeetData.mockReset();
-    mockGetMeetData.mockResolvedValue({ schedule: null } as never);
+    mockGetMeetSchedule.mockReset();
+    mockGetMeetSchedule.mockResolvedValue([]);
     await AsyncStorage.clear();
   });
 
@@ -1107,13 +1064,8 @@ describe("destructive writes: resets, removals and batch saves", () => {
     return hook;
   }
 
-  it("resets one meet: only that meet's rows go, locally, on the server and in legacy storage", async () => {
+  it("resets one meet: only that meet's rows go, locally and on the server", async () => {
     const hook = await mountWithTwoMeets();
-    await AsyncStorage.setItem(
-      "savedSessions_user_1",
-      JSON.stringify([makeSession("legacy-a"), { ...makeSession("legacy-b"), meet: OTHER_MEET }]),
-    );
-
     let ok = false;
     await act(async () => {
       ok = await hook.current.resetAllSessions("Test Meet" as never);
@@ -1124,8 +1076,6 @@ describe("destructive writes: resets, removals and batch saves", () => {
     expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Other-Meet-1-Red"]);
     const stored = JSON.parse((await AsyncStorage.getItem(SESSION_KEY)) ?? "[]");
     expect(stored.map((s: { id: string }) => s.id)).toEqual(["Other-Meet-1-Red"]);
-    const legacy = JSON.parse((await AsyncStorage.getItem("savedSessions_user_1")) ?? "[]");
-    expect(legacy.map((s: { id: string }) => s.id)).toEqual(["legacy-b"]);
     expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
   });
 
@@ -1201,7 +1151,7 @@ describe("destructive writes: resets, removals and batch saves", () => {
 
   it("falls back to the downloaded schedule when the schedule fetch fails", async () => {
     mockFetchSchedule.mockRejectedValue(new Error("offline"));
-    mockGetMeetData.mockResolvedValue({ schedule: SCHEDULE } as never);
+    mockGetMeetSchedule.mockResolvedValue(SCHEDULE);
     const hook = await mountHook();
 
     let ok = false;
@@ -1210,7 +1160,7 @@ describe("destructive writes: resets, removals and batch saves", () => {
     });
 
     expect(ok).toBe(true);
-    expect(mockGetMeetData).toHaveBeenCalledWith("Test Meet");
+    expect(mockGetMeetSchedule).toHaveBeenCalledWith("Test Meet");
     expect(hook.current.savedSessions.map((s) => [s.sessionNumber, s.date, s.startTime])).toEqual([
       [1, "2099-06-20", "10:00 AM"],
       [2, "2099-06-20", "10:00 AM"],
@@ -1266,10 +1216,9 @@ describe("signed-out Clerk and the cached user", () => {
 
     mockIsNetworkAvailable = true;
     await act(async () => {
-      mockNetworkListener(false);
-      mockNetworkListener(true);
+      dropAndRestoreConnection();
     });
-    await flush();
+    await flushEffects();
 
     expect(hook.current.savedSessions).toEqual([]);
   });
@@ -1284,7 +1233,7 @@ describe("signed-out Clerk and the cached user", () => {
     await act(async () => {
       await clearLocalUserData("user_1");
     });
-    await flush();
+    await flushEffects();
 
     expect(hook.current.savedSessions).toEqual([]);
     expect(clearSavedWidget).toHaveBeenCalled();
@@ -1338,7 +1287,7 @@ describe("session reminders follow the saved list", () => {
     await act(async () => {
       await setRemindersEnabled(true);
     });
-    await flush();
+    await flushEffects();
 
     expect(mockScheduleNotification).toHaveBeenCalledTimes(1);
   });
@@ -1482,7 +1431,7 @@ describe("sync failures", () => {
 });
 
 describe("saved widget sync", () => {
-  const mockGetMeetConfig = getMeetConfig as jest.MockedFunction<typeof getMeetConfig>;
+  const mockFetchMeetByName = jest.mocked(fetchMeetByName);
   const mockSyncSavedWidget = syncSavedWidget as jest.MockedFunction<typeof syncSavedWidget>;
 
   beforeEach(async () => {
@@ -1494,14 +1443,14 @@ describe("saved widget sync", () => {
 
   afterEach(() => {
     mockSelectedMeet = null;
-    mockGetMeetConfig.mockImplementation((async () => ({
+    mockFetchMeetByName.mockImplementation((async () => ({
       time: { timeZoneIdentifier: "America/New_York" },
     })) as never);
   });
 
   it("does not let a slow config lookup for the previous meet repaint the widget", async () => {
     let resolveMeetA: (value: unknown) => void = () => {};
-    mockGetMeetConfig.mockImplementation(((meet: string) =>
+    mockFetchMeetByName.mockImplementation(((meet: string) =>
       meet === "Meet A"
         ? new Promise((resolve) => {
             resolveMeetA = resolve;
@@ -1518,7 +1467,7 @@ describe("saved widget sync", () => {
     await act(async () => {
       resolveMeetA({ time: { timeZoneIdentifier: "America/New_York" } });
     });
-    await flush();
+    await flushEffects();
 
     expect(mockSyncSavedWidget.mock.calls.some(([meet]) => meet === "Meet A")).toBe(false);
     expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet B", expect.any(Array), "America/Denver");
@@ -1526,7 +1475,7 @@ describe("saved widget sync", () => {
 
   it("still updates the widget with no zone when the meet config cannot be read", async () => {
     const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
-    mockGetMeetConfig.mockRejectedValue(new Error("Meet not found"));
+    mockFetchMeetByName.mockRejectedValue(new Error("Meet not found"));
     mockSelectedMeet = "Meet C";
     await mountHook();
 
@@ -1537,24 +1486,25 @@ describe("saved widget sync", () => {
 
   it("keeps the meet's last known zone when a later config lookup fails", async () => {
     const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
-    mockGetMeetConfig.mockResolvedValue({ time: { timeZoneIdentifier: "America/Denver" } } as never);
+    mockFetchMeetByName.mockResolvedValue({ time: { timeZoneIdentifier: "America/Denver" } } as never);
     mockSelectedMeet = "Meet F";
     const hook = await mountHook();
     expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet F", expect.any(Array), "America/Denver");
 
     mockSelectedMeet = "Meet G";
     await hook.rerender();
-    mockGetMeetConfig.mockRejectedValue(new Error("offline"));
+    clearMeetConfigCache();
+    mockFetchMeetByName.mockRejectedValue(new Error("offline"));
     mockSelectedMeet = "Meet F";
     await hook.rerender();
-    await flush();
+    await flushEffects();
 
     expect(mockSyncSavedWidget).toHaveBeenLastCalledWith("Meet F", expect.any(Array), "America/Denver");
     warnSpy.mockRestore();
   });
 
   it("passes no zone when the meet config has none", async () => {
-    mockGetMeetConfig.mockResolvedValue({ time: { timeZoneIdentifier: "" } } as never);
+    mockFetchMeetByName.mockResolvedValue({ time: { timeZoneIdentifier: "" } } as never);
     mockSelectedMeet = "Meet D";
     await mountHook();
 
@@ -1562,7 +1512,7 @@ describe("saved widget sync", () => {
   });
 
   it("passes no zone for a meet whose zone is unknown, not the Eastern fallback", async () => {
-    mockGetMeetConfig.mockResolvedValue({
+    mockFetchMeetByName.mockResolvedValue({
       time: { timeZone: "", timeZoneIdentifier: "America/New_York" },
       timeZoneUnknown: true,
     } as never);
@@ -1600,7 +1550,7 @@ describe("saved widget at launch", () => {
     restoreStorage = () => getItem.mockImplementation(readStorage);
     return async () => {
       release();
-      await flush();
+      await flushEffects();
     };
   }
   let restoreStorage = () => {};
@@ -1621,7 +1571,7 @@ describe("saved widget at launch", () => {
     restoreStorage = () => {};
     releaseToken();
     releaseToken = () => {};
-    await flush();
+    await flushEffects();
     mockSelectedMeet = null;
     mockIsLoadingMeets = false;
     mockIsResolvingStoredMeet = false;
@@ -1686,7 +1636,7 @@ describe("saved widget at launch", () => {
     await act(async () => {
       void hook.current.removeSession("Test-Meet-1-Red");
     });
-    await flush();
+    await flushEffects();
 
     expect(hook.current.isLoading).toBe(true);
     expect(widgetWrites().at(-1)).toEqual({ meet: "Test Meet", sessionIds: [] });
@@ -1769,7 +1719,7 @@ describe("other devices' changes reach the list on resume (#399)", () => {
       now += ms;
       for (const listener of appStateListeners) listener("active");
     });
-    await flush();
+    await flushEffects();
   }
 
   beforeEach(async () => {
@@ -1838,10 +1788,9 @@ describe("other devices' changes reach the list on resume (#399)", () => {
     mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-14-Red")]);
     now += 10_000;
     await act(async () => {
-      mockNetworkListener(false);
-      mockNetworkListener(true);
+      dropAndRestoreConnection();
     });
-    await flush();
+    await flushEffects();
     expect(mockFetchSavedSessions).toHaveBeenCalledTimes(3);
     expect(hook.current.syncFailed).toBe(false);
     expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-14-Red"]);
@@ -1860,13 +1809,12 @@ describe("other devices' changes reach the list on resume (#399)", () => {
     await resumeAfter(5 * 60_000);
     mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-14-Red")]);
     await act(async () => {
-      mockNetworkListener(false);
-      mockNetworkListener(true);
+      dropAndRestoreConnection();
     });
-    await flush();
+    await flushEffects();
     expect(mockFetchSavedSessions).toHaveBeenCalledTimes(2);
     await act(async () => fail());
-    await flush();
+    await flushEffects();
 
     expect(mockFetchSavedSessions).toHaveBeenCalledTimes(3);
     expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-14-Red"]);
@@ -1889,12 +1837,11 @@ describe("other devices' changes reach the list on resume (#399)", () => {
     });
     expect(countPendingWrites(await readOutbox("user_1"))).toBe(1);
     await act(async () => {
-      mockNetworkListener(false);
-      mockNetworkListener(true);
+      dropAndRestoreConnection();
     });
-    await flush();
+    await flushEffects();
     await act(async () => fail());
-    await flush();
+    await flushEffects();
 
     expect(countPendingWrites(await readOutbox("user_1"))).toBe(0);
   });
@@ -1905,10 +1852,9 @@ describe("other devices' changes reach the list on resume (#399)", () => {
     mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-14-Red")]);
     now += 5 * 60_000;
     await act(async () => {
-      mockNetworkListener(false);
-      mockNetworkListener(true);
+      dropAndRestoreConnection();
     });
-    await flush();
+    await flushEffects();
     expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-14-Red"]);
   });
 });

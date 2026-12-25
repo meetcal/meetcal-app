@@ -14,8 +14,7 @@ import { hasEditSince, readSessionEditTimes, recordSessionEdits } from "@/lib/se
 import type { Schedule } from "@/types/schedule";
 
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
-jest.mock("@/lib/database/queries", () => ({ fetchSchedule: jest.fn() }));
-jest.mock("@/lib/database/meet-data-reads", () => ({ getMeetData: jest.fn() }));
+jest.mock("@/lib/database/schedule-resource", () => ({ scheduleResource: {} }));
 
 jest.mock("@/utils/watchBridge", () => ({ hasWatchBridge: () => true }));
 
