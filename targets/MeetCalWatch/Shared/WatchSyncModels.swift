@@ -7,6 +7,10 @@ struct WatchSnapshot: Codable, Equatable {
     let time_zone: String?
     let saved_sessions: [MeetCalSharedSavedSessionRow]
     let handled_changes: [String]
+
+    func wasSentAfter(_ now: Date) -> Bool {
+        sent_at_ms > now.timeIntervalSince1970 * 1000
+    }
 }
 
 struct WatchChange: Codable, Equatable {
@@ -110,8 +114,8 @@ struct WatchState: Codable, Equatable {
         pending.contains { $0.key == key }
     }
 
-    mutating func apply(_ received: WatchSnapshot) {
-        if let snapshot, received.sent_at_ms < snapshot.sent_at_ms { return }
+    mutating func apply(_ received: WatchSnapshot, at now: Date) {
+        if let snapshot, received.sent_at_ms < snapshot.sent_at_ms, !snapshot.wasSentAfter(now) { return }
         snapshot = received
         let handled = Set(received.handled_changes)
         pending.removeAll { handled.contains($0.change.id) || $0.change.user_id != received.user_id }

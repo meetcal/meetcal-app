@@ -29,7 +29,7 @@ final class WatchStore: NSObject, ObservableObject {
               let snapshot = try? JSONDecoder().decode(WatchSnapshot.self, from: Data(message.utf8))
         else { return }
         let hadPending = !state.pending.isEmpty
-        update { $0.apply(snapshot) }
+        update { $0.apply(snapshot, at: Date()) }
         if hadPending { sendPendingChanges() }
     }
 

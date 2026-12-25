@@ -7,6 +7,8 @@ struct MeetScheduleView: View {
         case shown(WatchAnswer<[ScheduledSession]>)
     }
 
+    private static let anywhereOnEarth = TimeZone(secondsFromGMT: -12 * 60 * 60) ?? .gmt
+
     let meet: String
     let timeZone: String?
     @EnvironmentObject private var store: WatchStore
@@ -61,17 +63,17 @@ struct MeetScheduleView: View {
                 }
             }
             .onAppear {
-                if let today = openingDate(dates) { proxy.scrollTo(today, anchor: .top) }
+                if let day = openingDate(dates), day != dates.first { proxy.scrollTo(day, anchor: .top) }
             }
         }
     }
 
     private func openingDate(_ dates: [String]) -> String? {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone.flatMap { TimeZone(identifier: $0) } ?? .current
+        calendar.timeZone = timeZone.flatMap { TimeZone(identifier: $0) } ?? Self.anywhereOnEarth
         let today = calendar.dateComponents([.year, .month, .day], from: Date())
         let key = HistoryCutoff.format(year: today.year ?? 1970, month: today.month ?? 1, day: today.day ?? 1)
-        return dates.contains(key) && key != dates.first ? key : nil
+        return dates.first { $0 >= key } ?? dates.last
     }
 
     private func load() async {
