@@ -131,7 +131,7 @@ export function peopleOfNumber(memberId: string, registrations: readonly EliteRe
   for (const registration of registrations) {
     const known = people.find(({ names }) => memberIdNamesLifter({ memberId, name: registration.name }, names));
     if (known) {
-      known.names.push(registration.name);
+      if (known.lifter === null) known.names.push(registration.name);
       known.registrations.push(registration);
     } else {
       people.push({ lifter: null, names: [registration.name], registrations: [registration] });
@@ -184,8 +184,8 @@ const mayBeOnePerson = (a: EliteMember, b: EliteMember) =>
 
 export function withoutLotNumberRepeats(namesakes: readonly LinkedMember[], soleLifter: string | null): LinkedMember[] {
   const known = namesakes.filter(({ lifter }) => lifter !== null && (soleLifter === null || lifter === soleLifter));
-  return namesakes.filter((namesake) => {
-    if (namesake.lifter !== null) return true;
+  return namesakes.filter((namesake, index) => {
+    if (namesake.lifter !== null) return namesakes.findIndex(({ lifter }) => lifter === namesake.lifter) === index;
     if (known.some((other) => mayBeOnePerson(namesake.member, other.member))) return false;
     known.push(namesake);
     return true;

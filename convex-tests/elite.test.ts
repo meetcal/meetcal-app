@@ -456,6 +456,21 @@ describe('results:wsoElite', () => {
     expect(peopleOf('365', null)).toEqual([[null, [maiden]], [null, [stranger]], [null, [married]]]);
   });
 
+  it('groups a number’s registrations the same way in any order, by its holder’s stored names', () => {
+    const at = (name: string) => ({ name, wso: 'Carolina', gender: 'Women', age: 25, meet: 'Open 2026', meetDate: '2026-02-01', created: 1 });
+    const [renamed, stranger] = [at('Kay Sheridan'), at('Tom Sheridan')];
+    const holder = { athleteId: 'L1', nameKeys: ['kay farr'] };
+    for (const rows of [[renamed, stranger], [stranger, renamed]]) {
+      expect(peopleOfNumber('1082917', rows, holder)).toEqual([{ lifter: 'L1', registrations: [renamed] }, { lifter: null, registrations: [stranger] }]);
+    }
+  });
+
+  it('keeps one of two membership numbers of one lifter', () => {
+    const member = { name: 'Ada', wso: 'Carolina', gender: 'Women' as const, birthYear: 2000 };
+    const [first, second] = [{ memberKey: '1000001', member, lifter: 'L1' }, { memberKey: '1000002', member, lifter: 'L1' }];
+    expect(withoutLotNumberRepeats([first, second], 'L1')).toEqual([first]);
+  });
+
   it('ranks a lifter once whose short membership number carries both their names', async () => {
     const more = {
       athletes: [registration('12345', 'Kay Farr', 'Carolina', 'Nationals 2025', 25), registration('12345', 'Kay Sheridan', 'Carolina', 'Open 2026', 26)],
