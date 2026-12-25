@@ -150,7 +150,6 @@ function IntlRankingsScreenContent() {
           ),
         ),
       ).filter(Boolean),
-      { includeExtended: true },
     );
 
     return [

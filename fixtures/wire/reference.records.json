@@ -36,6 +36,30 @@
           "snatch_by": null,
           "cj_by": null,
           "total_by": null
+        },
+        {
+          "age_category": "Senior",
+          "cj_record": 195,
+          "snatch_record": 158,
+          "total_record": 353,
+          "weight_class": "88+kg",
+          "gender": "Men",
+          "record_type": "USAW",
+          "snatch_by": null,
+          "cj_by": null,
+          "total_by": null
+        },
+        {
+          "age_category": "Senior",
+          "cj_record": 201,
+          "snatch_record": 165,
+          "total_record": 366,
+          "weight_class": "94kg",
+          "gender": "Men",
+          "record_type": "USAW",
+          "snatch_by": null,
+          "cj_by": null,
+          "total_by": null
         }
       ]
     },

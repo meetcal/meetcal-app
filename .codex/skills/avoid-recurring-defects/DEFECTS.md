@@ -16,7 +16,7 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Do instead:** put the rule in `convex/lib/`, answer it from a query, and have every surface show the answer (AGENTS.md, One Source Across Surfaces).
 
-**Search:** arithmetic on lifts outside `convex/`: `rg "snatch|cj_best|make_rate|sinclair" web/src cli/src src --glob '!*test*' -l`.
+**Search:** arithmetic on lifts outside `convex/`: `rg "snatch|cj_best|make_rate|sinclair" web/src cli/src src --glob '!*test*' -l`. A client that sorts a server answer again: `rg "\.sort\(" src/lib/database src/lib/api`, asking of each "does the query already return this order?" (the app put `88+` after `94` where every other surface follows Convex).
 
 ## A Cast Where A Check Belongs
 

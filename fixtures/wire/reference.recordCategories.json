@@ -7,6 +7,11 @@
       "body": [
         {
           "record_type": "USAW",
+          "gender": "Men",
+          "age_category": "Senior"
+        },
+        {
+          "record_type": "USAW",
           "gender": "Women",
           "age_category": "Senior"
         }
@@ -23,6 +28,11 @@
       "body": [
         {
           "record_type": "BWL",
+          "gender": "Men",
+          "age_category": "Senior"
+        },
+        {
+          "record_type": "USAW",
           "gender": "Men",
           "age_category": "Senior"
         },

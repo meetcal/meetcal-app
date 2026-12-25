@@ -15,10 +15,7 @@ export function computeDefaultRankingFilters(
   const meet = rankings[0]?.meet ?? '';
   const meetRows = rankings.filter((ranking) => ranking.meet === meet);
 
-  const ageCategories = sortAgeGroups(
-    distinct(meetRows.map((ranking) => ranking.ageCategory)),
-    { includeExtended: true },
-  );
+  const ageCategories = sortAgeGroups(distinct(meetRows.map((ranking) => ranking.ageCategory)));
   const ageCategory = ageCategories.includes(PREFERRED_AGE_CATEGORY)
     ? PREFERRED_AGE_CATEGORY
     : ageCategories[0] ?? '';

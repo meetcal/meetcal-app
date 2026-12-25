@@ -7,7 +7,7 @@ import type { FilterSection } from "@/types/filters";
 import { defaultQualifyingEvent, sortQualifyingEvents } from "@/lib/comp-data-filters";
 import { QualifyingTotalsData } from "@/lib/database/fetch-qualifying-totals";
 import { IntlRanking } from "@/lib/database/fetchIntlRankings";
-import { sortAgeGroups } from "@/lib/sortAgeGroups";
+import { formatAgeGroupLabel, sortAgeGroups } from "@/lib/sortAgeGroups";
 import { formatReferenceKg } from "@/lib/reference-values";
 import { StandardsData } from "@/types/standards";
 import {
@@ -213,7 +213,7 @@ export function buildQualifyingTotalsWidgetPayload(
   return {
     title: "Qualifying Totals",
     subtitle: filterSummary(
-      [settings.event, settings.gender, formatAgeGroup(settings.ageGroup)],
+      [settings.event, settings.gender, formatAgeGroupLabel(settings.ageGroup)],
       "",
     ),
     emptyMessage: "No qualifying totals",
@@ -238,7 +238,7 @@ export function buildStandardsWidgetPayload(
   return {
     title: "A/B Standards",
     subtitle: filterSummary(
-      [formatGender(settings.gender), formatAgeGroup(settings.ageGroup)],
+      [formatGender(settings.gender), formatAgeGroupLabel(settings.ageGroup)],
       "",
     ),
     emptyMessage: "No standards",
@@ -402,13 +402,6 @@ export function syncPremiumEntitlementHint(isSubscribed: boolean | null): void {
   }
 }
 
-export function formatAgeGroup(ageGroup: string) {
-  if (!ageGroup) return "";
-  const upper = ageGroup.toUpperCase();
-  if (upper.startsWith("U")) return upper;
-  return ageGroup.charAt(0).toUpperCase() + ageGroup.slice(1);
-}
-
 function formatGender(gender: string) {
   return gender === "men" ? "Men" : "Women";
 }
@@ -447,9 +440,7 @@ export function buildTotalsAgeGroupOptions(
   event: string,
 ): string[] {
   if (!event) return [];
-  return sortAgeGroups(Object.keys(totalsData[event] ?? {}), {
-    includeExtended: true,
-  });
+  return sortAgeGroups(Object.keys(totalsData[event] ?? {}));
 }
 
 export function buildRankingAgeCategoryOptions(
@@ -460,9 +451,7 @@ export function buildRankingAgeCategoryOptions(
     .filter((ranking) => !meet || ranking.meet === meet)
     .map((ranking) => ranking.ageCategory)
     .filter(Boolean);
-  return sortAgeGroups(Array.from(new Set(ageCategories)), {
-    includeExtended: true,
-  });
+  return sortAgeGroups(Array.from(new Set(ageCategories)));
 }
 
 export function areWidgetSettingsEqual(
@@ -598,7 +587,7 @@ export function buildQualifyingTotalsFilterSections(
       title: "Age Group",
       options: toFilterOptions(
         buildTotalsAgeGroupOptions(totalsData, selectedEvent),
-        formatAgeGroup,
+        formatAgeGroupLabel,
       ),
       dependsOn: ["event"],
     },

@@ -22,7 +22,7 @@ import {
   sortQualifyingEvents,
 } from "@/lib/comp-data-filters";
 import { filterSummary } from "@/lib/filter-summary";
-import { sortAgeGroups } from "@/lib/sortAgeGroups";
+import { formatAgeGroupLabel, sortAgeGroups } from "@/lib/sortAgeGroups";
 import { QualifyingTotalsFilters } from "@/types/qual_totals";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo } from "react";
@@ -90,17 +90,13 @@ function QualifyingTotalsScreenContent() {
   const isInitialLoading = filters.event ? areTotalsLoading : areCategoriesLoading;
   const fetchError = filters.event ? totalsError : categoriesError;
   const ageGroupsOf = (event: string) =>
-    sortAgeGroups(categories.ageGroupsByEvent[event] ?? [], { includeExtended: true });
+    sortAgeGroups(categories.ageGroupsByEvent[event] ?? []);
 
-  const getFilterDisplayText = () => {
-    const ageGroup = filters.ageGroup
-      ? filters.ageGroup.charAt(0).toUpperCase() + filters.ageGroup.slice(1)
-      : "";
-    return filterSummary(
-      [filters.event, filters.gender, ageGroup],
+  const getFilterDisplayText = () =>
+    filterSummary(
+      [filters.event, filters.gender, formatAgeGroupLabel(filters.ageGroup)],
       "All qualifying totals",
     );
-  };
 
   const totals = useMemo(
     () => selectQualifyingTotals(totalsData, filters),
@@ -118,7 +114,7 @@ function QualifyingTotalsScreenContent() {
       ? filters.event
       : defaultQualifyingEvent(eventOptions);
     const nextAgeGroups = nextEvent
-      ? sortAgeGroups(categories.ageGroupsByEvent[nextEvent] ?? [], { includeExtended: true })
+      ? sortAgeGroups(categories.ageGroupsByEvent[nextEvent] ?? [])
       : [];
     const nextAgeGroup = nextAgeGroups.includes(filters.ageGroup)
       ? filters.ageGroup
@@ -166,7 +162,7 @@ function QualifyingTotalsScreenContent() {
         title: "Age Group",
         options: modalAgeGroupOptions.map((age) => ({
           value: age,
-          label: age.charAt(0).toUpperCase() + age.slice(1),
+          label: formatAgeGroupLabel(age),
         })),
         dependsOn: ["event"],
       },
