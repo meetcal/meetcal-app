@@ -3,6 +3,7 @@ mod connectors;
 mod device_login;
 mod kept_answers;
 mod meet_submissions;
+mod nullable;
 mod pass;
 #[cfg(test)]
 mod properties;
@@ -19,6 +20,7 @@ pub(crate) use connectors::*;
 pub(crate) use device_login::*;
 pub(crate) use kept_answers::*;
 pub(crate) use meet_submissions::*;
+pub(crate) use nullable::*;
 pub use pass::forget_kept_for_user;
 pub(crate) use pass::*;
 pub(crate) use schedule_answers::*;
@@ -99,18 +101,14 @@ where
     read
 }
 
-pub(crate) async fn premium_action<T, A>(action: Action, args: &A) -> Result<T>
+pub(crate) async fn premium_action<T, A>(action: PremiumAction, args: &A) -> Result<T>
 where
     T: DeserializeOwned,
     A: Serialize + ?Sized,
 {
     let function = action.function;
     let args = args_of(function, args)?;
-    let response = if SUBSCRIPTION_ACTIONS.contains(&function) {
-        send_with_pass(Endpoint::Action, function, &args, action.timeout).await?
-    } else {
-        post_within(Endpoint::Action, function, &args, None, action.timeout).await?
-    };
+    let response = send_with_pass(Endpoint::Action, function, &args, action.timeout).await?;
     Ok(answered(function, response)??)
 }
 

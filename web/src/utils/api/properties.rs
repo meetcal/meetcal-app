@@ -5,8 +5,8 @@ use proptest::prelude::*;
 use serde_json::{Value, json};
 use std::rc::Rc;
 
-const READ: Query = Query::value("properties:read");
-const READ_TEXT: Query = Query::tagged("properties:readText");
+const READ: Query = queries::ATHLETE;
+const READ_TEXT: Query = queries::RECORDS;
 
 fn answer(value: Value) -> QueryResponse {
     serde_json::from_str(&value.to_string()).unwrap()

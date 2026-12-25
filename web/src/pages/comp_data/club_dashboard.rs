@@ -9,7 +9,7 @@ use crate::shared::{
         TableSkeleton,
     },
 };
-use crate::utils::api::{queries, query_with};
+use crate::utils::api::{queries, query_with, sent_or_null};
 use crate::utils::atlas::AtlasSurface;
 use crate::utils::text::capitalize_first;
 use leptos::prelude::*;
@@ -61,8 +61,11 @@ struct AthleteResult {
     cj_best: f64,
     total: f64,
     body_weight: f64,
+    #[serde(deserialize_with = "sent_or_null")]
     snatch_medal: Option<String>,
+    #[serde(deserialize_with = "sent_or_null")]
     cj_medal: Option<String>,
+    #[serde(deserialize_with = "sent_or_null")]
     total_medal: Option<String>,
     is_pr: bool,
     perfect_lifts: bool,
@@ -291,10 +294,13 @@ mod tests {
 
     #[test]
     fn dashboard_metrics_have_stable_labels_and_units() {
-        let stats: MeetStats = serde_json::from_str(r#"{"total_athletes":1,"gold_medals":1,"silver_medals":0,"bronze_medals":0,"total_prs":1,"perfect_6_for_6":0,"total_weight_lifted":225.0,"snatch_make_rate":67,"cj_make_rate":67,"combined_make_rate":67,"athlete_results":[]}"#).unwrap();
-        let metrics = dashboard_metrics(&stats);
-        assert_eq!(metrics.first(), Some(&("Athletes", "1".to_owned())));
-        assert!(metrics.contains(&("Weight lifted", "225kg".to_owned())));
+        let stats: Vec<MeetStats> = wire::read(
+            queries::CLUB_MEET_STATS,
+            wire_fixture!("reference.clubMeetStats"),
+        );
+        let metrics = dashboard_metrics(&stats[0]);
+        assert_eq!(metrics.first(), Some(&("Athletes", "3".to_owned())));
+        assert!(metrics.contains(&("Weight lifted", "384kg".to_owned())));
     }
 
     #[test]

@@ -48,6 +48,7 @@ pub(crate) struct BuilderOptions {
     pub session_minutes: u32,
     pub break_minutes: u32,
     pub max_athletes_per_platform: u32,
+    #[serde(deserialize_with = "sent_or_null")]
     pub max_sessions_per_day: Option<u32>,
     pub platforms: Vec<String>,
     pub grouping: Grouping,
@@ -113,9 +114,8 @@ pub(crate) enum ScheduleBase {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Basis {
-    #[serde(default)]
     pub base: ScheduleBase,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     pub base_version: Option<String>,
 }
 
@@ -123,7 +123,6 @@ pub(crate) struct Basis {
 pub(crate) struct Work {
     pub options: BuilderOptions,
     pub edits: Vec<BuilderEdit>,
-    #[serde(default)]
     pub basis: Basis,
 }
 
@@ -154,19 +153,14 @@ pub(crate) struct ExportFile {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LoadedMeet {
     pub meet: String,
-    #[serde(default)]
     pub refreshed: bool,
-    #[serde(default)]
-    pub checked_at: Option<f64>,
-    #[serde(default)]
-    pub next_check_at: Option<f64>,
+    pub checked_at: f64,
+    pub next_check_at: f64,
 }
 
 impl LoadedMeet {
     pub(crate) fn cooldown(&self) -> Option<(f64, f64)> {
-        (!self.refreshed)
-            .then_some(self.checked_at.zip(self.next_check_at))
-            .flatten()
+        (!self.refreshed).then_some((self.checked_at, self.next_check_at))
     }
 }
 
@@ -178,6 +172,7 @@ pub(crate) struct MeetMatch {
     pub start_date: String,
     pub end_date: String,
     pub place: String,
+    #[serde(deserialize_with = "sent_or_null")]
     pub entries_url: Option<String>,
 }
 
@@ -199,7 +194,7 @@ pub(crate) struct PublishOutcome {
     pub status: PublishStatus,
     pub sessions: u32,
     pub athletes: u32,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     pub version: Option<String>,
 }
 

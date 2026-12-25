@@ -4,6 +4,7 @@ use serde::Deserialize;
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PublishedSchedule {
+    #[serde(deserialize_with = "sent_or_null")]
     pub version: Option<String>,
     pub options: BuilderOptions,
 }
@@ -13,11 +14,11 @@ pub(crate) struct PublishedSchedule {
 pub(crate) struct Defaults {
     pub meet: String,
     pub options: BuilderOptions,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     pub sport80_link: Option<String>,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     pub version: Option<String>,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     pub published: Option<PublishedSchedule>,
 }
 
@@ -60,17 +61,17 @@ pub(crate) fn place_label(number: u32, place: &str) -> String {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub(crate) struct AddedEntrant {
     pub athlete: BuiltAthlete,
+    #[serde(deserialize_with = "sent_or_null")]
     pub suggestion: Option<BoardPlace>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Sport80Changes {
+    #[serde(deserialize_with = "sent_or_null")]
     pub checked_at: Option<f64>,
     pub added: Vec<AddedEntrant>,
-    #[serde(default)]
     pub added_note: String,
-    #[serde(default)]
     pub withdrawn_note: String,
 }
 
@@ -81,7 +82,7 @@ pub(crate) struct BuiltGroup {
     pub label: String,
     pub weight_classes: Vec<String>,
     pub athletes: Vec<BuiltAthlete>,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     pub own_times: Option<String>,
     #[serde(default)]
     pub locked: bool,
@@ -191,6 +192,158 @@ pub(crate) struct Publications {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_meets_defaults_read_the_servers_answers() {
+        let answers = wire::read_function::<Defaults>(
+            BUILDER_DEFAULTS,
+            wire_fixture!("scheduleBuilder.defaults"),
+        );
+        let shapes = answers
+            .iter()
+            .map(|defaults| {
+                (
+                    defaults.sport80_link.is_some(),
+                    defaults.version.as_deref(),
+                    defaults
+                        .published
+                        .as_ref()
+                        .map(|published| published.options.platforms.len()),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(shapes, [(true, Some("3"), Some(2)), (false, None, None)]);
+    }
+
+    #[test]
+    fn a_built_schedule_reads_the_servers_answers() {
+        let answers = wire::read_function::<BuiltSchedule>(
+            BUILDER_PREVIEW,
+            wire_fixture!("scheduleBuilder.preview"),
+        );
+        let [published, unpublished] = answers.as_slice() else {
+            panic!("two schedules are recorded");
+        };
+        let [own_times, red_locked] = published.sessions.as_slice() else {
+            panic!("the published schedule has two sessions");
+        };
+        assert_eq!(
+            own_times
+                .groups
+                .iter()
+                .map(|group| group.own_times.as_deref())
+                .collect::<Vec<_>>(),
+            [None, Some("Weigh-In 7:30 AM · Start 9:30 AM")]
+        );
+        assert!(!own_times.is_locked());
+        assert_eq!(red_locked.locked_platforms, ["Red"]);
+        assert!(red_locked.groups[0].locked);
+        let marked = published
+            .sessions
+            .iter()
+            .flat_map(|session| &session.groups)
+            .flat_map(|group| &group.athletes)
+            .filter(|athlete| athlete.withdrawn)
+            .map(|athlete| athlete.name.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(marked, ["Dee Builder"]);
+        let changes = published.changes.as_ref().unwrap();
+        assert_eq!(
+            changes.added[0]
+                .suggestion
+                .as_ref()
+                .map(BoardPlace::label)
+                .as_deref(),
+            Some("Session 1 · Red")
+        );
+        assert!(!changes.added_note.is_empty() && !changes.withdrawn_note.is_empty());
+        assert!(unpublished.changes.is_none());
+        assert_eq!(unpublished.sessions.len(), 2);
+    }
+
+    #[test]
+    fn drafts_read_the_servers_answers() {
+        let answers = wire::read_function::<Option<SavedDraft>>(
+            BUILDER_DRAFT,
+            wire_fixture!("scheduleBuilder.draft"),
+        );
+        let bases = answers
+            .iter()
+            .map(|draft| draft.as_ref().map(|draft| draft.work.basis.base))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            bases,
+            [
+                Some(ScheduleBase::Published),
+                Some(ScheduleBase::Entries),
+                None
+            ]
+        );
+        let listed = wire::read_function::<Vec<DraftSummary>>(
+            BUILDER_DRAFTS,
+            wire_fixture!("scheduleBuilder.drafts"),
+        );
+        assert_eq!(listed[0].len(), 2);
+    }
+
+    #[test]
+    fn publishing_reads_the_servers_answers() {
+        let listed = wire::read_function::<Publications>(
+            SCHEDULE_PUBLICATIONS,
+            wire_fixture!("schedulePublications.publications"),
+        );
+        let statuses = listed
+            .iter()
+            .map(|answer| {
+                let statuses = answer.publications.iter().map(|one| one.status);
+                (answer.organizer, statuses.collect::<Vec<_>>())
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            statuses,
+            [
+                (
+                    false,
+                    vec![PublicationStatus::Pending, PublicationStatus::Live]
+                ),
+                (true, Vec::new())
+            ]
+        );
+        let published = wire::read_function::<PublishOutcome>(
+            SCHEDULE_PUBLISH,
+            wire_fixture!("schedulePublications.publish"),
+        );
+        let outcomes = published
+            .iter()
+            .map(|outcome| (outcome.status, outcome.version.as_deref()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            outcomes,
+            [
+                (PublishStatus::Pending, Some("3")),
+                (PublishStatus::Live, Some("1"))
+            ]
+        );
+    }
+
+    #[test]
+    fn exported_files_read_the_servers_answers() {
+        let files = wire::read_function::<ExportFile>(
+            BUILDER_EXPORT,
+            wire_fixture!("scheduleBuilder.exportFile"),
+        );
+        let starts = files
+            .iter()
+            .map(|file| {
+                file.bytes()
+                    .unwrap()
+                    .into_iter()
+                    .take(3)
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(starts, [b"\xEF\xBB\xBF".to_vec(), b"PK\x03".to_vec()]);
+    }
 
     #[test]
     fn the_publication_statuses_are_the_servers() {

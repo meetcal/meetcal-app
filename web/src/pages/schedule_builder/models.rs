@@ -1,5 +1,5 @@
 use crate::utils::api::{
-    Basis, BuilderDay, BuilderOptions, BuiltSession, Defaults, Grouping, MeetMatch,
+    Basis, BuilderDay, BuilderEdit, BuilderOptions, BuiltSession, Defaults, Grouping, MeetMatch,
     PublicationStatus, PublishedSchedule, SavedDraft, ScheduleBase, SessionOrder, Work,
     place_label,
 };
@@ -85,11 +85,34 @@ pub(crate) fn publication_status_label(status: PublicationStatus) -> &'static st
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "StoredWork")]
 pub(crate) struct LocalWork {
     #[serde(flatten)]
     pub work: Work,
     pub saved_at: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredWork {
+    options: BuilderOptions,
+    edits: Vec<BuilderEdit>,
+    #[serde(default)]
+    basis: Basis,
+    saved_at: f64,
+}
+
+impl From<StoredWork> for LocalWork {
+    fn from(stored: StoredWork) -> Self {
+        Self {
+            work: Work {
+                options: stored.options,
+                edits: stored.edits,
+                basis: stored.basis,
+            },
+            saved_at: stored.saved_at,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -427,7 +450,6 @@ pub(crate) fn session_when(session: &BuiltSession) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::api::{BoardPlace, BuilderEdit, BuiltGroup, BuiltSchedule, Publications};
 
     #[test]
     fn links_load_and_anything_else_searches_by_name() {
@@ -879,52 +901,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_published_base_answer_parses_with_its_sport80_changes() {
-        let preview: BuiltSchedule = serde_json::from_value(serde_json::json!({
-            "athletes": 1,
-            "sessions": [{
-                "id": 3, "number": 1, "date": "2026-11-14", "startTime": "09:00:00", "weighInTime": "07:00:00",
-                "groups": [{
-                    "platform": "Red", "gender": "Female", "ageGroup": "open", "split": "", "label": "W 48",
-                    "weightClasses": ["48"],
-                    "athletes": [{ "key": "1|ann", "memberId": "1", "name": "Ann", "age": 25, "club": "Club", "gender": "Female", "weightClass": "48", "entryTotal": 100, "withdrawn": true }]
-                }]
-            }],
-            "warnings": [],
-            "changes": {
-                "checkedAt": 1700000000000_u64,
-                "added": [{
-                    "athlete": { "key": "2|bea", "memberId": "2", "name": "Bea", "age": 22, "club": "", "gender": "Female", "weightClass": "48", "entryTotal": 90 },
-                    "suggestion": { "session": 3, "number": 1, "platform": "Red" }
-                }],
-                "withdrawn": [{
-                    "athlete": { "key": "1|ann", "memberId": "1", "name": "Ann", "age": 25, "club": "Club", "gender": "Female", "weightClass": "48", "entryTotal": 100, "withdrawn": true },
-                    "place": { "session": 3, "number": 1, "platform": "Red" },
-                    "occurrence": 0
-                }],
-                "addedNote": "1 new lifter isn’t placed, so they stay off the start list when you publish.",
-                "withdrawnNote": "1 lifter is marked on the board. Remove takes them off the start list when you publish."
-            }
-        }))
-        .unwrap();
-        let athlete = &preview.sessions[0].groups[0].athletes[0];
-        assert!(athlete.withdrawn);
-        let changes = preview.changes.unwrap();
-        assert_eq!(
-            changes.added[0]
-                .suggestion
-                .as_ref()
-                .map(BoardPlace::label)
-                .as_deref(),
-            Some("Session 1 · Red")
-        );
-        assert_eq!(
-            changes.withdrawn_note,
-            "1 lifter is marked on the board. Remove takes them off the start list when you publish."
-        );
-    }
-
     fn session(id: u32, number: u32) -> BuiltSession {
         BuiltSession {
             id,
@@ -971,59 +947,11 @@ mod tests {
     }
 
     #[test]
-    fn a_platform_reads_its_own_times_from_the_answer() {
-        let answer: BuiltGroup = serde_json::from_value(serde_json::json!({
-            "platform": "Blue", "label": "M 89", "weightClasses": ["89"], "athletes": [],
-            "ownTimes": "Weigh-In 8:00 AM · Start 9:30 AM"
-        }))
-        .unwrap();
-        assert_eq!(
-            answer.own_times.as_deref(),
-            Some("Weigh-In 8:00 AM · Start 9:30 AM")
-        );
-        let same: BuiltGroup = serde_json::from_value(serde_json::json!({
-            "platform": "Red", "label": "W 58", "weightClasses": ["58"], "athletes": [], "ownTimes": null
-        }))
-        .unwrap();
-        assert_eq!(same.own_times, None);
-    }
-
-    #[test]
     fn an_unscheduled_session_says_so() {
         let mut unscheduled = session(1, 1);
         unscheduled.start_time = String::new();
         unscheduled.date = String::new();
         assert_eq!(session_when(&unscheduled), "No Time");
         assert_eq!(session_when(&session(1, 1)), "November 14, 2026 · 9:00 AM");
-    }
-
-    #[test]
-    fn the_servers_answers_parse() {
-        let preview: BuiltSchedule = serde_json::from_value(serde_json::json!({
-            "athletes": 1,
-            "sessions": [{
-                "id": 3, "number": 1, "date": "2026-11-14", "startTime": "09:00:00", "weighInTime": "07:00:00",
-                "groups": [{
-                    "platform": "Red", "gender": "Female", "ageGroup": "youth", "split": "", "label": "W 48 (Youth)",
-                    "weightClasses": ["48"],
-                    "athletes": [{ "key": "1|ann", "memberId": "1", "name": "Ann", "age": 15, "club": "Club", "gender": "Female", "weightClass": "48", "entryTotal": 100 }]
-                }]
-            }],
-            "warnings": [{ "code": "unscheduled", "message": "1 session did not fit." }]
-        }))
-        .unwrap();
-        assert_eq!(preview.sessions.len(), 1);
-        let publications: Publications = serde_json::from_value(serde_json::json!({
-            "organizer": false,
-            "publications": [{ "id": "p1", "status": "pending", "createdAt": 1, "decidedAt": null }]
-        }))
-        .unwrap();
-        assert_eq!(
-            publications
-                .publications
-                .first()
-                .map(|publication| publication_status_label(publication.status)),
-            Some("In Review")
-        );
     }
 }

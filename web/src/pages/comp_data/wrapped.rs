@@ -6,7 +6,7 @@ use crate::shared::{
     loading::{Load, LoadState, load_error},
     ui::{DataMetric, DataPage, DataStatus, StatusTone, TableSkeleton},
 };
-use crate::utils::api::{queries, query_with};
+use crate::utils::api::{queries, query_with, sent_or_null};
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -50,12 +50,12 @@ struct WrappedStats {
     best_clean_jerk: f64,
     best_total: f64,
     average_total: f64,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     top_meet: Option<String>,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     improvement_from_first: Option<f64>,
     longest_make_streak: u32,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     favorite_attempt: Option<u8>,
 }
 

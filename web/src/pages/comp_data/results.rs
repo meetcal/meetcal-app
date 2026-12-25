@@ -6,8 +6,8 @@ use crate::shared::{
     format::{display_body_weight, format_us_date, yes_no},
     loading::{Load, LoadState, load_error},
     models::{
-        AthleteAnswer, AthleteQuery, AthleteSearchQuery, AthleteSearchResponse, LifterChoice,
-        LiftingResult, MAX_ATHLETE_CHOICES, attempt, distinct_athletes, normalize,
+        AthleteAnswer, AthleteChoice, AthleteQuery, AthleteSearchQuery, AthleteSearchResponse,
+        LifterChoice, LiftingResult, attempt,
     },
     reference_table::position_in,
     ui::{DataPage, DataStatus, RowsTable, SortSelect, StatusTone, TableSkeleton},
@@ -18,9 +18,11 @@ use js_sys::Date;
 use leptos::prelude::*;
 use leptos_router::components::A;
 
+const SEARCH_YEARS: u32 = 20;
+
 fn search_date_range() -> (String, String) {
     let start = Date::new_0();
-    start.set_full_year(start.get_full_year() - 20);
+    start.set_full_year(start.get_full_year() - SEARCH_YEARS);
 
     let end = Date::new_0();
 
@@ -102,57 +104,29 @@ fn empty_message(query: &str, cut: bool) -> String {
 
 fn results_answer(query: &str, response: AthleteSearchResponse) -> ResultsAnswer {
     let AthleteSearchResponse {
-        matched_name,
         suggestions,
         results,
         truncated,
+        choice,
     } = response;
-    if results.is_empty() {
-        return ResultsAnswer::Empty {
-            query: query.to_owned(),
-            suggestions,
-            cut: truncated,
-        };
-    }
-    if let Some(matched) = matched_name {
-        return ResultsAnswer::Athlete {
-            name: matched,
+    match choice {
+        Some(AthleteChoice::Athlete { name }) => ResultsAnswer::Athlete {
+            name,
             label: String::new(),
             rows: results,
             truncated,
             suggestions,
-        };
-    }
-
-    let mut athletes = distinct_athletes(&results);
-    if athletes.len() == 1
-        && !truncated
-        && let Some((key, name)) = athletes.pop_first()
-    {
-        let rows = results
-            .into_iter()
-            .filter(|row| normalize(&row.name) == key)
-            .collect();
-        return ResultsAnswer::Athlete {
-            name,
-            label: String::new(),
-            rows,
-            truncated,
-            suggestions,
-        };
-    }
-    if athletes.is_empty() {
-        return ResultsAnswer::Empty {
+        },
+        Some(AthleteChoice::Ambiguous { names, truncated }) => ResultsAnswer::Choose {
+            query: query.to_owned(),
+            names,
+            more_than_shown: truncated,
+        },
+        Some(AthleteChoice::None) | None => ResultsAnswer::Empty {
             query: query.to_owned(),
             suggestions,
             cut: truncated,
-        };
-    }
-    let more_than_shown = truncated || athletes.len() > MAX_ATHLETE_CHOICES;
-    ResultsAnswer::Choose {
-        query: query.to_owned(),
-        names: athletes.into_values().take(MAX_ATHLETE_CHOICES).collect(),
-        more_than_shown,
+        },
     }
 }
 
@@ -414,6 +388,7 @@ fn ResultsTable(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::api::{wire, wire_fixture};
 
     fn lookup(name: &str) -> AthleteQuery {
         AthleteQuery {
@@ -483,137 +458,57 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn a_search_answer_that_does_not_say_whether_it_was_cut_is_unreadable() {
-        let answer_without_truncated =
-            r#"{"matched_name":null,"suggestions":["Ann Smith"],"results":[]}"#;
-        assert!(serde_json::from_str::<AthleteSearchResponse>(answer_without_truncated).is_err());
+    fn search_answer(choice: Option<AthleteChoice>, truncated: bool) -> AthleteSearchResponse {
+        AthleteSearchResponse {
+            suggestions: vec!["Ann Lee".to_owned()],
+            results: Vec::new(),
+            truncated,
+            choice,
+        }
     }
 
     #[test]
-    fn search_response_reads_truncated() {
-        let response: AthleteSearchResponse = serde_json::from_str(
-            r#"{"matched_name":null,"suggestions":["Ann Smith"],"results":[],"truncated":true}"#,
-        )
-        .unwrap();
-
-        assert!(response.truncated);
-    }
-
-    fn row(name: &str, date: &str) -> String {
-        format!(
-            r#"{{"name":"{name}","meet":"Meet {date}","date":"{date}","age":"Senior","body_weight":70.5,"snatch1":95.0,"snatch2":100.0,"snatch3":-103.0,"snatch_best":100.0,"cj1":120.0,"cj2":125.0,"cj3":0.0,"cj_best":125.0,"total":225.0,"adaptive":false}}"#
-        )
-    }
-
-    fn answer(
-        matched_name: Option<&str>,
-        rows: &[String],
-        truncated: bool,
-    ) -> AthleteSearchResponse {
-        let matched_name = matched_name.map_or("null".to_owned(), |name| format!(r#""{name}""#));
-        serde_json::from_str(&format!(
-            r#"{{"matched_name":{matched_name},"suggestions":["Ann Lee"],"results":[{}],"truncated":{truncated}}}"#,
-            rows.join(",")
-        ))
-        .unwrap()
-    }
-
-    #[test]
-    fn an_exact_match_is_headed_with_the_matched_name_whatever_its_rows_spell() {
-        let response = answer(
-            Some("Amelia Phillips"),
-            &[
-                row("AMELIA PHILLIPS", "2025-03-01"),
-                row("Amelia Phillips", "2026-03-01"),
-            ],
-            false,
-        );
+    fn a_search_shows_the_athlete_the_server_chose_with_every_row() {
+        let answers: Vec<AthleteSearchResponse> =
+            wire::read(queries::SEARCH, wire_fixture!("results.search"));
         let ResultsAnswer::Athlete { name, rows, .. } =
-            results_answer("amelia  PHILLIPS", response)
+            results_answer("avery fixture", answers[0].clone())
         else {
             panic!("expected one athlete");
         };
-        assert_eq!(name, "Amelia Phillips");
-        assert_eq!(rows.len(), 2);
+        assert_eq!((name.as_str(), rows.len()), ("Avery Fixture", 1));
     }
 
     #[test]
-    fn one_athlete_in_a_fallback_is_headed_with_the_newest_spelling() {
-        let response = answer(
-            None,
-            &[
-                row("AMELIA PHILLIPS", "2025-03-01"),
-                row(" Amelia Phillips ", "2026-03-01"),
-            ],
-            false,
-        );
-        let ResultsAnswer::Athlete { name, rows, .. } = results_answer("phillips", response) else {
-            panic!("expected one athlete");
-        };
-        assert_eq!(name, "Amelia Phillips");
-        assert_eq!(rows.len(), 2);
+    fn several_athletes_are_offered_as_the_server_lists_them() {
+        let sent = ["Zoe", "Yan", "Xi", "Wes", "Val", "Uma", "Tom", "Sam", "Rae"]
+            .map(str::to_owned)
+            .to_vec();
+        for cut in [false, true] {
+            let choice = AthleteChoice::Ambiguous {
+                names: sent.clone(),
+                truncated: cut,
+            };
+            let ResultsAnswer::Choose {
+                names,
+                more_than_shown,
+                ..
+            } = results_answer("a", search_answer(Some(choice), !cut))
+            else {
+                panic!("several athletes must not be shown as one history");
+            };
+            assert_eq!(names, sent);
+            assert_eq!(more_than_shown, cut);
+        }
     }
 
     #[test]
-    fn several_athletes_in_a_fallback_are_offered_by_their_newest_spelling_not_merged() {
-        let response = answer(
-            None,
-            &[
-                row("john  smith", "2026-02-01"),
-                row("Ann Smith", "2026-03-01"),
-                row("John Smith", "2026-05-01"),
-            ],
-            false,
-        );
-        let ResultsAnswer::Choose {
-            names,
-            more_than_shown,
-            ..
-        } = results_answer("Smith", response)
-        else {
-            panic!("two athletes must not be shown as one history");
-        };
-        assert_eq!(names, ["Ann Smith", "John Smith"]);
-        assert!(!more_than_shown);
-    }
-
-    #[test]
-    fn a_fallback_with_one_athlete_in_two_unicode_forms_is_their_history() {
-        let response = answer(
-            None,
-            &[
-                row("Jos\u{e9} Cruz", "2026-02-01"),
-                row("Jose\u{301} Cruz", "2026-03-01"),
-            ],
-            false,
-        );
-        let ResultsAnswer::Athlete { name, rows, .. } = results_answer("Cruz", response) else {
-            panic!("one athlete in two spellings is one athlete");
-        };
-        assert_eq!(name, "Jose\u{301} Cruz");
-        assert_eq!(rows.len(), 2);
-    }
-
-    #[test]
-    fn a_cut_fallback_is_a_pick_list_that_says_so() {
-        let response = answer(None, &[row("Ann Lee", "2026-02-01")], true);
-        let ResultsAnswer::Choose {
-            more_than_shown, ..
-        } = results_answer("an", response)
-        else {
-            panic!("a cut fallback may hide other athletes");
-        };
-        assert!(more_than_shown);
-    }
-
-    #[test]
-    fn no_rows_is_an_empty_answer_with_suggestions() {
+    fn no_athlete_is_an_empty_answer_with_suggestions() {
         let ResultsAnswer::Empty {
             query,
             suggestions,
             cut,
-        } = results_answer("zzqx", answer(None, &[], false))
+        } = results_answer("zzqx", search_answer(Some(AthleteChoice::None), false))
         else {
             panic!("expected an empty answer");
         };
@@ -625,7 +520,8 @@ mod tests {
 
     #[test]
     fn a_cut_empty_answer_asks_to_narrow_the_search() {
-        let ResultsAnswer::Empty { query, cut, .. } = results_answer("an", answer(None, &[], true))
+        let ResultsAnswer::Empty { query, cut, .. } =
+            results_answer("an", search_answer(Some(AthleteChoice::None), true))
         else {
             panic!("expected an empty answer");
         };

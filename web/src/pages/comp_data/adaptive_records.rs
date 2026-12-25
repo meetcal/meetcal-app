@@ -12,9 +12,7 @@ use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 struct AdaptiveQuery {
-    exclude_federation: &'static str,
     gender: String,
 }
 
@@ -109,13 +107,12 @@ pub fn AdaptiveRecords() -> impl IntoView {
     let records = Load::new(
         move || Some(gender.get()),
         |gender| async move {
-            let query = AdaptiveQuery {
-                exclude_federation: "BWL",
-                gender,
-            };
-            query_with::<Vec<AdaptiveRecord>, _>(queries::ADAPTIVE_RECORDS, &query)
-                .await
-                .map(|records| records.into_iter().map(AdaptiveRecord::shown).collect())
+            query_with::<Vec<AdaptiveRecord>, _>(
+                queries::ADAPTIVE_RECORDS,
+                &AdaptiveQuery { gender },
+            )
+            .await
+            .map(|records| records.into_iter().map(AdaptiveRecord::shown).collect())
         },
     );
 
@@ -176,24 +173,11 @@ mod tests {
     #[test]
     fn adaptive_query_matches_the_backend_contract() {
         let query = serde_json::to_value(AdaptiveQuery {
-            exclude_federation: "BWL",
             gender: "Women".to_owned(),
         })
         .unwrap();
 
-        assert_eq!(
-            query,
-            serde_json::json!({"excludeFederation": "BWL", "gender": "Women"})
-        );
-    }
-
-    #[test]
-    fn adaptive_record_shows_its_weight_class_with_the_unit() {
-        let record: AdaptiveRecord =
-            serde_json::from_str(r#"{"weight_class":"71","snatch":84.0,"cj":106.0,"total":190.0}"#)
-                .unwrap();
-
-        assert_eq!(record.shown().weight_class, "71kg");
+        assert_eq!(query, serde_json::json!({"gender": "Women"}));
     }
 
     #[test]

@@ -5,7 +5,7 @@ use crate::shared::{
     loading::{Load, LoadState, load_error, load_query},
     ui::{DataMetric, DataPage, DataStatus, DataTable, EmptyTableRow, FilterSelect, TableSkeleton},
 };
-use crate::utils::api::{actions, premium_action, queries};
+use crate::utils::api::{actions, premium_action, queries, sent_or_null};
 use crate::utils::text::{capitalize_first, slug};
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -185,9 +185,9 @@ struct EliteRow {
     cj_best: f64,
     total: f64,
     score: f64,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     weight_class: Option<String>,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     standard_a: Option<f64>,
 }
 
@@ -579,16 +579,14 @@ fn elite_csv(shown: &[ShownList<'_>]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::api::{Body, wire, wire_fixture};
+    use crate::utils::api::{wire, wire_fixture};
 
     #[test]
     fn elite_lists_read_the_servers_answer() {
-        for value in wire::answers(
+        for answer in wire::read_function::<EliteAnswer>(
             actions::WSO_ELITE.function,
-            Body::Value,
             wire_fixture!("results.wsoElite"),
         ) {
-            let answer: EliteAnswer = wire::read_value(actions::WSO_ELITE.function, value);
             assert_eq!(answer.members, 2);
             let women = answer
                 .rankings
@@ -692,42 +690,6 @@ mod tests {
         assert_eq!(
             serde_json::to_value(query).unwrap(),
             serde_json::json!({ "wso": "Carolina", "from": "2025-01-01", "to": "2025-12-31" })
-        );
-    }
-
-    #[test]
-    fn reads_the_actions_rankings() {
-        let ada = serde_json::json!({
-            "name": "Ada", "date": "2025-03-01", "meet": "M", "division": "Open Women's 63kg", "gender": "Women",
-            "group": "senior", "age": 26, "body_weight": 62.4, "snatch_best": 90, "cj_best": 110, "total": 200,
-            "score": 100, "weight_class": "63kg", "standard_a": 200
-        });
-        let bea = serde_json::json!({
-            "name": "Bea", "date": "2025-04-01", "meet": "M", "division": "Masters", "gender": "Women",
-            "group": "masters", "age": 46, "body_weight": 62, "snatch_best": 60, "cj_best": 80, "total": 140,
-            "score": 260.5, "weight_class": null, "standard_a": null
-        });
-        let empty = serde_json::json!({ "men": [], "women": [] });
-        let value = serde_json::json!({
-            "wso": "Carolina", "from": "2025-01-01", "to": "2025-12-31", "members": 1,
-            "lists": { "overall": { "method": "percentA", "men": [], "women": [ada] } },
-            "rankings": {
-                "overall": { "percentA": { "men": [], "women": [ada] }, "sinclair": empty, "qpoints": empty },
-                "youth": { "percentA": empty, "sinclair": empty },
-                "junior": { "percentA": empty, "qpoints": empty, "sinclair": empty },
-                "senior": { "percentA": empty, "qpoints": empty, "sinclair": empty },
-                "masters": { "qmasters": { "men": [], "women": [bea] }, "percentA": empty, "sinclair": empty }
-            }
-        });
-        let answer: EliteAnswer = serde_json::from_value(value).unwrap();
-        assert_eq!(answer.rankings.overall.len(), 3);
-        assert_eq!(
-            answer.rankings.overall["percentA"].women[0].standard_a,
-            Some(200.0)
-        );
-        assert_eq!(
-            answer.rankings.masters["qmasters"].women[0].weight_class,
-            None
         );
     }
 

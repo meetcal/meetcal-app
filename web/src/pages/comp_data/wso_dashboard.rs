@@ -10,7 +10,7 @@ use crate::shared::{
     models::{Athlete, normalize},
     ui::{DataMetric, DataPage, DataStatus, FilterSelect, StaticRowsTable, TableSkeleton},
 };
-use crate::utils::api::{queries, query_with};
+use crate::utils::api::{queries, query_with, sent_or_null};
 use crate::utils::atlas::AtlasSurface;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize, de::IgnoredAny};
@@ -29,11 +29,9 @@ struct WsoMeetStats {
     cj_make_rate: i64,
     combined_make_rate: i64,
     athlete_results: Vec<IgnoredAny>,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     meet_athletes: Option<usize>,
-    #[serde(default)]
     wso_coverage: WsoCoverage,
-    #[serde(default)]
     members: Vec<WsoMember>,
 }
 
@@ -44,17 +42,19 @@ struct WsoMember {
     weight_class: String,
     club: String,
     entry_total: f64,
+    #[serde(deserialize_with = "sent_or_null")]
     snatch_best: Option<f64>,
+    #[serde(deserialize_with = "sent_or_null")]
     cj_best: Option<f64>,
+    #[serde(deserialize_with = "sent_or_null")]
     total: Option<f64>,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 enum WsoCoverage {
     None,
     Partial,
-    #[default]
     Full,
 }
 
@@ -264,12 +264,15 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_from_before_the_members_were_sent_still_reads() {
-        let answer = stats(&format!("{NO_RESULTS}}}"));
-        assert!(answer.members.is_empty());
-        assert_eq!(answer.meet_athletes, None);
-        assert_eq!(answer.wso_coverage, WsoCoverage::Full);
-        assert_eq!(dashboard_metrics(&answer)[0].1, NO_VALUE);
+    fn an_answer_without_its_coverage_or_members_is_unreadable() {
+        let answer = |rest: &str| {
+            serde_json::from_str::<WsoMeetStats>(&format!("{NO_RESULTS},{rest}}}")).is_ok()
+        };
+        assert!(answer(
+            r#""meet_athletes":null,"wso_coverage":"full","members":[]"#
+        ));
+        assert!(!answer(r#""meet_athletes":null,"members":[]"#));
+        assert!(!answer(r#""meet_athletes":null,"wso_coverage":"full""#));
     }
 
     #[test]
@@ -291,7 +294,7 @@ mod tests {
 
     fn entrant(name: &str, wso: Option<&str>) -> Athlete {
         Athlete {
-            member_id: None,
+            member_id: String::new(),
             name: name.to_owned(),
             age: 25.0,
             club: "Club".to_owned(),

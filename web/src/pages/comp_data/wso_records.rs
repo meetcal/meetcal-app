@@ -8,7 +8,7 @@ use crate::shared::{
     reference_table::{Filter, OptionOrder, ReferenceTable, TableSort, filters_cleared},
     ui::{DataPage, FilterSelect, RecordLift},
 };
-use crate::utils::api::{queries, query_with};
+use crate::utils::api::{queries, query_with, sent_or_null};
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -20,16 +20,19 @@ struct WsoRecordsQuery {
 #[derive(Clone, Debug, Deserialize)]
 struct WsoRecord {
     age_category: String,
+    #[serde(deserialize_with = "sent_or_null")]
     cj_record: Option<f64>,
     gender: String,
+    #[serde(deserialize_with = "sent_or_null")]
     snatch_record: Option<f64>,
+    #[serde(deserialize_with = "sent_or_null")]
     total_record: Option<f64>,
     weight_class: String,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     snatch_by: Option<RecordHolder>,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     cj_by: Option<RecordHolder>,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     total_by: Option<RecordHolder>,
 }
 
@@ -219,32 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn wso_record_accepts_nullable_lifts() {
-        let record: WsoRecord = serde_json::from_str(
-            r#"{"age_category":"Senior","cj_record":null,"gender":"Women","snatch_record":80.0,"total_record":null,"weight_class":"58kg","wso":"Carolina","snatch_by":{"name":"Ada Lift","date":"2024-03-02","location":"Raleigh, NC"},"cj_by":null,"total_by":null}"#,
-        )
-        .unwrap();
-
-        assert_eq!(record.snatch_record, Some(80.0));
-        assert_eq!(record.cj_record, None);
-        assert_eq!(record.total_record, None);
-        assert_eq!(record.cj_by, None);
-    }
-
-    #[test]
     fn every_sort_order_in_the_menu_is_one_the_table_sorts_by() {
         crate::shared::filters::assert_each_sort_order_parses_to_itself::<WsoRecordSort>();
-    }
-
-    #[test]
-    fn a_class_without_its_unit_reads_as_the_other_tables_write_it() {
-        let record = |class: &str| -> WsoRecord {
-            serde_json::from_value(serde_json::json!({
-                "age_category": "Senior", "cj_record": 100.0, "gender": "Men", "snatch_record": 80.0,
-                "total_record": 180.0, "weight_class": class
-            }))
-            .unwrap()
-        };
-        assert_eq!(record("110").shown().weight_class, "110kg");
     }
 }

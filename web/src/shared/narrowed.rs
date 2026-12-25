@@ -20,7 +20,6 @@ pub(crate) struct Narrowing {
     pub kind_param: &'static str,
     pub kind_placeholder: &'static str,
     pub kind_argument: &'static str,
-    pub kinds_left_out: &'static [&'static str],
 }
 
 pub(crate) const GENDER_PARAM: &str = "gender";
@@ -33,15 +32,15 @@ impl Narrowing {
         [self.kind_param, GENDER_PARAM, AGE_PARAM]
     }
 
-    pub(crate) fn options(self, categories: &[Category]) -> [Vec<String>; 3] {
-        let listed = categories
-            .iter()
-            .filter(|category| !self.kinds_left_out.contains(&category.kind.as_str()))
-            .collect::<Vec<_>>();
+    pub(crate) fn options(categories: &[Category]) -> [Vec<String>; 3] {
         [
-            filter_options(listed.iter().map(|category| category.kind.as_str())),
-            filter_options(listed.iter().map(|category| category.gender.as_str())),
-            filter_options(listed.iter().map(|category| category.age_category.as_str())),
+            filter_options(categories.iter().map(|category| category.kind.as_str())),
+            filter_options(categories.iter().map(|category| category.gender.as_str())),
+            filter_options(
+                categories
+                    .iter()
+                    .map(|category| category.age_category.as_str()),
+            ),
         ]
     }
 
@@ -81,7 +80,7 @@ pub(crate) fn narrowed_choices(
         let in_address = [kind.get(), gender.get(), age.get()];
         categories.with(|state| match state {
             LoadState::Ready(categories) => {
-                offered(in_address, Some(&narrowing.options(categories)))
+                offered(in_address, Some(&Narrowing::options(categories)))
             }
             LoadState::Idle | LoadState::Loading | LoadState::Failed(_) => in_address,
         })
@@ -97,7 +96,7 @@ pub(crate) fn narrowing_row(
 ) -> AnyView {
     categories.with(|state| match state {
         LoadState::Ready(categories) => view! {
-            <NarrowingSelects narrowing options=narrowing.options(categories) chosen page />
+            <NarrowingSelects narrowing options=Narrowing::options(categories) chosen page />
         }
         .into_any(),
         LoadState::Idle | LoadState::Loading => view! {
@@ -151,7 +150,6 @@ mod tests {
         kind_param: "organization",
         kind_placeholder: "All organizations",
         kind_argument: "federation",
-        kinds_left_out: &["BWL"],
     };
 
     fn category(kind: &str, gender: &str, age: &str) -> Category {
@@ -184,11 +182,10 @@ mod tests {
 
     #[test]
     fn the_options_are_the_listed_categories_values_once_each() {
-        let options = RECORDS.options(&[
+        let options = Narrowing::options(&[
             category("USAW", "Women", "Senior"),
             category("IWF", "Men", "Junior"),
             category("USAW", "Men", "Senior"),
-            category("BWL", "Women", "U13"),
         ]);
         assert_eq!(options[0], ["IWF", "USAW"]);
         assert_eq!(options[1], ["Men", "Women"]);

@@ -291,10 +291,7 @@ fn schedule_row(row: &ScheduleRow) -> AnyView {
 }
 
 fn athlete_row(row: &Athlete) -> AnyView {
-    let athlete_url = row.member_id.as_deref().map_or_else(
-        || results_url(&row.name),
-        |member| member_url(&row.name, member),
-    );
+    let athlete_url = member_url(&row.name, &row.member_id);
     view! { <tr><td><a class="data-athlete-link" href=athlete_url>{row.name.clone()}</a></td><td>{display_gender(&row.gender)}</td><td>{row.age}</td><td>{display_weight_class(&row.weight_class)}</td><td>{row.entry_total}</td><td>{row.club.clone()}</td><td>{row.wso.clone().unwrap_or_else(|| NO_VALUE.to_owned())}</td><td>{session(row.session_number)}</td><td>{row.session_platform.clone().unwrap_or_else(|| NO_VALUE.to_owned())}</td><td>{yes_no(row.adaptive)}</td></tr> }.into_any()
 }
 

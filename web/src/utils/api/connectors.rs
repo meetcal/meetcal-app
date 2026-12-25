@@ -3,9 +3,9 @@ use anyhow::Result;
 use serde::Deserialize;
 use serde_json::json;
 
-const CONNECTOR_DESCRIBE: &str = "connectors:describe";
-const CONNECTOR_DECIDE: &str = "connectors:decide";
-const CONNECTORS_REVOKE: &str = "connectors:revoke";
+pub(super) const CONNECTOR_DESCRIBE: &str = "connectors:describe";
+pub(super) const CONNECTOR_DECIDE: &str = "connectors:decide";
+pub(super) const CONNECTORS_REVOKE: &str = "connectors:revoke";
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub(crate) struct Connector {

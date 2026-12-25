@@ -47,7 +47,6 @@ const NARROWING: Narrowing = Narrowing {
     kind_param: "event",
     kind_placeholder: "All events",
     kind_argument: "event",
-    kinds_left_out: &[],
 };
 
 const PATH: &str = "/qualifying-totals";
@@ -146,14 +145,5 @@ mod tests {
     #[test]
     fn every_sort_order_in_the_menu_is_one_the_table_sorts_by() {
         crate::shared::filters::assert_each_sort_order_parses_to_itself::<QualifyingTotalSort>();
-    }
-
-    #[test]
-    fn a_class_without_its_unit_reads_as_the_other_tables_write_it() {
-        let total: QualifyingTotal = serde_json::from_str(
-            r#"{"qualifying_total":215.5,"event_name":"Nationals","gender":"Women","age_category":"Senior","weight_class":"+86"}"#,
-        )
-        .unwrap();
-        assert_eq!(total.shown().weight_class, "86+kg");
     }
 }

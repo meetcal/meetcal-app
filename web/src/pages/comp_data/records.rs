@@ -9,7 +9,7 @@ use crate::shared::{
     reference_table::{Filter, OptionOrder, ReferenceTable, TableSort},
     ui::{DataPage, RecordLift},
 };
-use crate::utils::api::{queries, query_with};
+use crate::utils::api::{queries, query_with, sent_or_null};
 use leptos::prelude::*;
 use serde::Deserialize;
 
@@ -19,25 +19,18 @@ struct Record {
     gender: String,
     weight_class: String,
     record_type: String,
-    #[serde(deserialize_with = "lift_that_must_be_sent")]
+    #[serde(deserialize_with = "sent_or_null")]
     snatch_record: Option<f64>,
-    #[serde(deserialize_with = "lift_that_must_be_sent")]
+    #[serde(deserialize_with = "sent_or_null")]
     cj_record: Option<f64>,
-    #[serde(deserialize_with = "lift_that_must_be_sent")]
+    #[serde(deserialize_with = "sent_or_null")]
     total_record: Option<f64>,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     snatch_by: Option<RecordHolder>,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     cj_by: Option<RecordHolder>,
-    #[serde(default)]
+    #[serde(deserialize_with = "sent_or_null")]
     total_by: Option<RecordHolder>,
-}
-
-fn lift_that_must_be_sent<'de, D>(deserializer: D) -> Result<Option<f64>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Option::<f64>::deserialize(deserializer)
 }
 
 impl Record {
@@ -49,17 +42,7 @@ impl Record {
     }
 }
 
-const FEDERATIONS_NOT_LISTED: &[&str] = &["BWL", "WCH"];
-
 const PATH: &str = "/records";
-
-fn listed(records: &[Record]) -> Vec<Record> {
-    records
-        .iter()
-        .filter(|record| !FEDERATIONS_NOT_LISTED.contains(&record.record_type.as_str()))
-        .cloned()
-        .collect()
-}
 
 fn weight_class(record: &Record) -> &str {
     &record.weight_class
@@ -78,7 +61,6 @@ const NARROWING: Narrowing = Narrowing {
     kind_param: "organization",
     kind_placeholder: "All organizations",
     kind_argument: "federation",
-    kinds_left_out: FEDERATIONS_NOT_LISTED,
 };
 
 const HEADERS: &[&str; catalog::RECORDS_COLUMNS] = &[
@@ -171,7 +153,7 @@ pub fn Records() -> impl IntoView {
             {move || narrowing_row(NARROWING, categories, chosen, page, "record lists")}
             {move || table_response(records, None, HEADERS.len(), "records", |records| {
                 view! {
-                    <ReferenceTable rows=listed(records) filters=FILTERS headers=HEADERS row=record_row path=PATH default_sort=RecordSort::TotalDesc empty_message="No records match these filters." below_another_filter_row=true />
+                    <ReferenceTable rows=records.to_vec() filters=FILTERS headers=HEADERS row=record_row path=PATH default_sort=RecordSort::TotalDesc empty_message="No records match these filters." below_another_filter_row=true />
                 }
                 .into_any()
             })}
@@ -194,42 +176,6 @@ mod tests {
             .map(|record| (record.snatch_by.is_some(), record.total_record))
             .collect();
         assert_eq!(holders, [(true, Some(250.0)), (false, Some(260.0))]);
-    }
-
-    #[test]
-    fn a_record_without_one_of_its_lifts_is_unreadable() {
-        let missing_total = r#"{"age_category":"Senior","gender":"Women","weight_class":"77kg","record_type":"USAW","snatch_record":130.0,"cj_record":160.0}"#;
-        assert!(serde_json::from_str::<Record>(missing_total).is_err());
-    }
-
-    fn record(record_type: &str, age: &str, weight_class: &str) -> Record {
-        serde_json::from_value(serde_json::json!({
-            "age_category": age, "gender": "Women", "weight_class": weight_class,
-            "record_type": record_type, "snatch_record": 100.0, "cj_record": 120.0, "total_record": 220.0
-        }))
-        .unwrap()
-    }
-
-    #[test]
-    fn the_class_filter_offers_only_what_the_listed_records_hold_in_one_class_form() {
-        let records = [
-            record("USAW", "Senior", "86+kg"),
-            record("IWF", "Senior", "+86kg"),
-            record("BWL", "U20", "88+kg"),
-            record("WCH", "Senior", "87+kg"),
-        ]
-        .map(Record::shown);
-        assert_eq!(FILTERS[0].options(&listed(&records)), ["86+kg"]);
-    }
-
-    #[test]
-    fn record_with_an_unset_lift_deserializes_as_none() {
-        let record: Record = serde_json::from_str(
-            r#"{"age_category":"Masters 60","gender":"Women","weight_class":"58kg","record_type":"UMWF","snatch_record":40.0,"cj_record":0.0,"total_record":null,"snatch_by":{"name":"Ada Lift","date":null,"location":null},"cj_by":null,"total_by":null}"#,
-        )
-        .unwrap();
-
-        assert_eq!(record.total_record, None);
     }
 
     #[test]

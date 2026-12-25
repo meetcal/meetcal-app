@@ -149,7 +149,7 @@ pub(super) async fn refresh_entitlement(token: &str) -> Result<bool> {
 }
 
 #[derive(Deserialize)]
-struct Entitlement {
+pub(super) struct Entitlement {
     active: bool,
 }
 

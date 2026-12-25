@@ -1,14 +1,14 @@
 use crate::routes::catalog;
 use crate::shared::{
     address::{HistoryEntry, query_param, use_page_address},
-    filters::{SortDirection, sort_numeric},
     format::{GENDERS, NO_VALUE, format_us_date},
     loading::{Load, LoadState, load_error},
     ui::{DataPage, DataStatus, SelectOptions, StaticRowsTable, StatusTone, TableSkeleton},
 };
-use crate::utils::api::{queries, query_with};
+use crate::utils::api::{Query, queries, query_with};
+use anyhow::Result;
 use leptos::prelude::*;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,9 +21,51 @@ struct NationalRankingQuery {
 
 #[derive(Clone, Debug, Deserialize)]
 struct NationalRanking {
+    rank: u32,
     name: String,
     total: f64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct RankingInAYear {
+    #[serde(flatten)]
+    ranking: NationalRanking,
+    date: String,
+}
+
+#[derive(Clone)]
+struct RankingRow {
+    ranking: NationalRanking,
     date: Option<String>,
+}
+
+impl From<NationalRanking> for RankingRow {
+    fn from(ranking: NationalRanking) -> Self {
+        Self {
+            ranking,
+            date: None,
+        }
+    }
+}
+
+impl From<RankingInAYear> for RankingRow {
+    fn from(RankingInAYear { ranking, date }: RankingInAYear) -> Self {
+        Self {
+            ranking,
+            date: Some(date),
+        }
+    }
+}
+
+async fn ranking_rows<T>(
+    convex_query: Query,
+    query: &NationalRankingQuery,
+) -> Result<Vec<RankingRow>>
+where
+    T: DeserializeOwned + Into<RankingRow>,
+{
+    let rankings = query_with::<Vec<T>, _>(convex_query, query).await?;
+    Ok(rankings.into_iter().map(Into::into).collect())
 }
 
 const AGE_GROUPS: &[&str] = &[
@@ -200,12 +242,11 @@ pub fn NationalRankings() -> impl IntoView {
     let rankings = Load::new(
         move || request.get(),
         |query| async move {
-            let convex_query = if query.year.is_some() {
-                queries::NATIONAL_RANKINGS_BY_YEAR
+            if query.year.is_some() {
+                ranking_rows::<RankingInAYear>(queries::NATIONAL_RANKINGS_BY_YEAR, &query).await
             } else {
-                queries::NATIONAL_RANKINGS
-            };
-            query_with::<Vec<NationalRanking>, _>(convex_query, &query).await
+                ranking_rows::<NationalRanking>(queries::NATIONAL_RANKINGS, &query).await
+            }
         },
     );
 
@@ -236,7 +277,7 @@ pub fn NationalRankings() -> impl IntoView {
                     LoadState::Idle => view! { <DataStatus message="Enter a division to view its national rankings." /> }.into_any(),
                     LoadState::Loading => view! { <TableSkeleton columns=4 /> }.into_any(),
                     LoadState::Failed(error) => load_error("national rankings", error, move || rankings.retry()),
-                    LoadState::Ready(rankings) => view! { <NationalRankingsTable rankings=rankings.clone() /> }.into_any(),
+                    LoadState::Ready(rankings) => view! { <StaticRowsTable headers=RANKING_HEADERS rows=rankings.clone() row=ranking_row empty_message="No rankings matched this federation and division." /> }.into_any(),
             })}
         </DataPage>
     }
@@ -245,7 +286,7 @@ pub fn NationalRankings() -> impl IntoView {
 const YEAR_DIGITS: usize = 4;
 const YEAR_PROBLEM: &str = "Enter a four-digit year, or leave it blank for all-time rankings.";
 
-fn ranking_year(typed: &str) -> Result<Option<String>, &'static str> {
+fn ranking_year(typed: &str) -> std::result::Result<Option<String>, &'static str> {
     let year = typed.trim();
     if year.is_empty() {
         Ok(None)
@@ -377,36 +418,10 @@ fn NationalRankingsForm(
     }
 }
 
-fn competition_ranks(totals: &[f64]) -> Vec<usize> {
-    let mut ranks = Vec::with_capacity(totals.len());
-    let mut total_and_rank_before = None::<(f64, usize)>;
-    for (index, total) in totals.iter().enumerate() {
-        let rank = match total_and_rank_before {
-            Some((total_before, rank_before)) if total_before == *total => rank_before,
-            Some(_) | None => index + 1,
-        };
-        ranks.push(rank);
-        total_and_rank_before = Some((*total, rank));
-    }
-    ranks
-}
-
-#[component]
-fn NationalRankingsTable(rankings: Vec<NationalRanking>) -> impl IntoView {
-    let mut ranked = rankings.iter().collect::<Vec<_>>();
-    sort_numeric(&mut ranked, |row| row.total, SortDirection::Descending);
-    let ranks = competition_ranks(&ranked.iter().map(|row| row.total).collect::<Vec<_>>());
-    let rows = ranks
-        .into_iter()
-        .zip(ranked.into_iter().cloned())
-        .collect::<Vec<_>>();
-    view! { <StaticRowsTable headers=RANKING_HEADERS rows row=ranking_row empty_message="No rankings matched this federation and division." /> }
-}
-
 const RANKING_HEADERS: &[&str] = &["Rank", "Athlete", "Total", "Date"];
 
-fn ranking_row((rank, row): &(usize, NationalRanking)) -> AnyView {
-    view! { <tr><td>{*rank}</td><td>{row.name.clone()}</td><td>{row.total}</td><td>{row.date.as_deref().map_or_else(|| NO_VALUE.to_owned(), format_us_date)}</td></tr> }.into_any()
+fn ranking_row(RankingRow { ranking, date }: &RankingRow) -> AnyView {
+    view! { <tr><td>{ranking.rank}</td><td>{ranking.name.clone()}</td><td>{ranking.total}</td><td>{date.as_deref().map_or_else(|| NO_VALUE.to_owned(), format_us_date)}</td></tr> }.into_any()
 }
 
 #[cfg(test)]
@@ -420,12 +435,24 @@ mod tests {
             queries::NATIONAL_RANKINGS,
             wire_fixture!("reference.nationalRankings"),
         );
-        assert!(all_time.iter().flatten().all(|row| row.date.is_none()));
-        let by_year: Vec<Vec<NationalRanking>> = wire::read(
+        let ranks = |rankings: &[NationalRanking]| {
+            rankings
+                .iter()
+                .map(|ranking| (ranking.rank, ranking.total))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ranks(&all_time.concat()), [(1, 184.0); 3]);
+        let by_year: Vec<Vec<RankingInAYear>> = wire::read(
             queries::NATIONAL_RANKINGS_BY_YEAR,
             wire_fixture!("reference.nationalRankingsByYear"),
         );
-        assert!(by_year.iter().flatten().all(|row| row.date.is_some()));
+        let by_year = by_year.concat();
+        assert_eq!(by_year[0].date, "2026-03-07");
+        let in_the_year = by_year
+            .into_iter()
+            .map(|row| row.ranking)
+            .collect::<Vec<_>>();
+        assert_eq!(ranks(&in_the_year), [(1, 184.0); 2]);
     }
 
     #[test]
@@ -548,15 +575,5 @@ mod tests {
             Some("Open Men's 60kg")
         );
         assert!(division_groups("Men", "Masters 37").is_empty());
-    }
-
-    #[test]
-    fn tied_totals_share_a_rank() {
-        assert_eq!(
-            competition_ranks(&[330.0, 325.0, 325.0, 306.0, 305.0, 305.0, 305.0, 302.0]),
-            [1, 2, 2, 4, 5, 5, 5, 8]
-        );
-        assert_eq!(competition_ranks(&[]), Vec::<usize>::new());
-        assert_eq!(competition_ranks(&[200.0]), [1]);
     }
 }
