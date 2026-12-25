@@ -1,6 +1,9 @@
 import { getFunctionName } from 'convex/server';
 import * as meetNames from '../convex/meetNames';
 import * as views from '../convex/views';
+import { rebuildMeet } from '../convex/views/rebuild';
+import { upsertLiftingResults } from '../convex/ingest';
+import { backfillNameKeys } from '../convex/migrations';
 import { LEGACY_SEARCH_SHARD_SIZES_VIEWS, MEET_INDEX_VIEW, meetKey, natKey, RESULT_NAMES_VIEW, SEARCH_SHARD_SIZES_VIEW, searchShardKey } from '../convex/lib/viewKeys';
 import { search } from '../convex/results';
 import { live } from '../convex/parity';
@@ -8,6 +11,7 @@ import { jsonChunks, readViewJsonAnyAge, readViewTextAnyAge, textChunks, writeVi
 import { fakeDb, handlerOf } from './support/fakeDb';
 import { itemAt } from '../convex/lib/json';
 import { normalizeName } from '../convex/lib/names';
+import { entrant, result } from './support/timelineWorld';
 
 const STAMP = [{ table: 'lifting_results', version: 1 }];
 type Stub = (args: Record<string, unknown>) => unknown;
@@ -195,6 +199,62 @@ describe('targeted refresh', () => {
     expect(h.called('buildMeetTimelines').map((a) => a.meet).sort()).toEqual(['April Open', 'June Open']);
     expect(h.called('statsBuildPlan').map((a) => a.meet)).toEqual(['June Open']);
     expect(h.hints()).toEqual([]);
+  });
+
+  it('rebuilds the timelines of only the changed athletes each meet lists, and a hinted meet’s from its whole roster', async () => {
+    const h = harness(
+      {
+        meets: [{ name: 'Hinted Open' }],
+        view_hints: [hint('meet', 'Hinted Open'), hint('athlete', 'ada', '2026-05-01'), hint('athlete', 'bo', '2026-05-02'), hint('athlete', 'not entered')],
+      },
+      builders(),
+    );
+    await seedMeets(h, { 'April Open': { keys: ['ada', 'bo', 'cy'] }, 'Bo Only': { keys: ['bo', 'cy'] }, 'Cy Only': { keys: ['cy'] }, 'Hinted Open': { keys: ['ada', 'cy'] } });
+    await refresh(h);
+    expect(h.called('buildMeetTimelines')).toEqual([{ meet: 'Hinted Open' }, { meet: 'April Open', changed: ['ada', 'bo'] }, { meet: 'Bo Only', changed: ['bo'] }]);
+    expect(h.hints()).toEqual([]);
+  });
+
+  it('keeps an athlete’s hint a result renewed while the timelines were being built, and the next refresh adds that result', async () => {
+    const live: Record<string, Stub> = {};
+    const h = harness({ athletes: ['Ada', 'Bo'].map((name) => entrant(name, 'June Open')) }, live);
+    const add = (name: string, date: string, total: number) => handlerOf(upsertLiftingResults)(h.ctx, { rows: [{ eventId: date, meet: `Meet of ${date}`, name, date, federation: 'USAW', adaptive: false, total }] });
+    const pointsStored = async () => {
+      const [, ...timelines] = JSON.parse((await readViewJsonAnyAge(h.ctx as never, meetKey('June Open', 'timelines'))) ?? '[]') as [string, [string, number, number, number][]][];
+      return timelines.map(([key, points]) => [key, points.map(([, , , total]) => total)]);
+    };
+    const [first, second, third] = [30, 20, 10].map((days) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10)) as [string, string, string];
+    await writeView(h.ctx as never, MEET_INDEX_VIEW, jsonChunks(['June Open']), []);
+    await rebuildMeet(h.ctx as never, 'June Open');
+    await add('Ada', first, 100);
+    const { buildMeetTimelines: build } = views;
+    live.buildMeetTimelines = async (args) => {
+      const built = await handlerOf(build)(h.ctx, args);
+      if (args.meet === 'June Open' && h.called('buildMeetTimelines').length === 2) {
+        await add('Ada', second, 110);
+        await add('Bo', third, 120);
+      }
+      return built;
+    };
+    await refresh(h);
+    expect(h.called('buildMeetTimelines')).toEqual([{ meet: 'June Open' }, { meet: 'June Open', changed: ['ada'] }]);
+    expect(await pointsStored()).toEqual([['ada', [100]], ['bo', []]]);
+    expect(h.hints()).toEqual(expect.arrayContaining(['athlete:ada', 'athlete:bo']));
+    await refresh(h);
+    expect(h.called('buildMeetTimelines')).toHaveLength(3);
+    expect(await pointsStored()).toEqual([['ada', [100, 110]], ['bo', [120]]]);
+    expect(h.hints()).toEqual([]);
+  });
+
+  it('gives a meet whose roster changed the timelines of its new entrant, though a result of another entrant changed too', async () => {
+    const h = harness({ meets: [{ name: 'June Open' }], athletes: [entrant('Ada', 'June Open')], lifting_results: [] });
+    await writeView(h.ctx as never, MEET_INDEX_VIEW, jsonChunks(['June Open']), []);
+    await rebuildMeet(h.ctx as never, 'June Open');
+    await h.fake.db.insert('athletes', entrant('Bo', 'June Open'));
+    for (const row of [hint('meet', 'June Open'), hint('athlete', 'ada')]) await h.fake.db.insert('view_hints', row);
+    await refresh(h);
+    expect(h.called('buildMeetTimelines')).toEqual([{ meet: 'June Open' }, { meet: 'June Open' }]);
+    expect(JSON.parse((await readViewJsonAnyAge(h.ctx as never, meetKey('June Open', 'timelines'))) ?? '[]')).toEqual([['names', ['Ada', 'Bo']], ['ada', []], ['bo', []]]);
   });
 
   it('keeps the hints of athletes on a roster whose rebuild failed', async () => {
@@ -448,6 +508,115 @@ describe('full rebuild', () => {
     error.mockRestore();
     expect(h.scheduled.find((s) => s.name === 'views:rebuildStage')?.args).toEqual({ stage: 'meets', offset: 40, startedAt: 5, again: true });
     expect(itemAt(h.fake.rows('view_state'), 0).rebuildRestarts).toBe(1);
+  });
+
+  describe('asked for while another one is running', () => {
+    const MAX_JOBS = 100;
+    const runningPastTheMeets = () => ({ name: 'refresh', scheduled: false, baseline: [], rebuilding: true, rebuildHeartbeat: Date.now() });
+
+    async function runScheduledJobs(h: ReturnType<typeof harness>) {
+      const ran: { name: string; args: Record<string, unknown> }[] = [];
+      for (let job = h.scheduled.shift(); job !== undefined; job = h.scheduled.shift()) {
+        ran.push(job);
+        if (ran.length > MAX_JOBS) throw new Error(`jobs were still scheduled after ${MAX_JOBS}`);
+        await handlerOf<Record<string, unknown>>((views as Record<string, unknown>)[job.name.replace(/^views:/, '')])(h.ctx, job.args);
+      }
+      return ran;
+    }
+    const rebuildsStarted = (ran: Awaited<ReturnType<typeof runScheduledJobs>>) => ran.filter(({ name, args }) => name === 'views:rebuildStage' && args.stage === 'scan').length;
+
+    it('starts when that one ends, so results rekeyed after it passed their meets still reach the timelines', async () => {
+      const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const date = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+      const h = harness({
+        meets: [{ name: 'June Open' }],
+        athletes: [entrant('Ada', 'June Open')],
+        lifting_results: [{ ...result('Ada', date, 100), nameKey: 'an old key' }],
+      });
+      await rebuildMeet(h.ctx as never, 'June Open');
+      await h.fake.db.insert('view_state', runningPastTheMeets());
+      await handlerOf(backfillNameKeys)(h.ctx, {});
+      expect(h.scheduled.map((s) => s.name)).toEqual(['views:rebuildAll']);
+      h.scheduled.push({ name: 'views:rebuildStage', args: { stage: 'sweep', offset: 0, again: false, startedAt: 1 } });
+      expect(rebuildsStarted(await runScheduledJobs(h))).toBe(1);
+      log.mockRestore();
+      expect(JSON.parse((await readViewJsonAnyAge(h.ctx as never, meetKey('June Open', 'timelines'))) ?? '[]')).toEqual([['names', ['Ada']], ['ada', [[date, 40, 60, 100]]]]);
+    });
+
+    it('starts once however many times it was asked for, and does not ask for another', async () => {
+      const h = harness({ view_state: [runningPastTheMeets()] });
+      for (let request = 0; request < 5; request += 1) {
+        expect(await handlerOf(views.rebuildAll)(h.ctx, {})).toContain('already running');
+      }
+      expect(h.scheduled).toEqual([]);
+      await handlerOf(views.rebuildStage)(h.ctx, { stage: 'sweep', offset: 0, again: false, startedAt: 1 });
+      expect(h.scheduled.filter((s) => s.name === 'views:rebuildAll')).toHaveLength(1);
+      expect(itemAt(h.fake.rows('view_state'), 0).rebuildRequested).toBeUndefined();
+      expect(rebuildsStarted(await runScheduledJobs(h))).toBe(1);
+      expect(itemAt(h.fake.rows('view_state'), 0)).toMatchObject({ rebuilding: false });
+      expect(itemAt(h.fake.rows('view_state'), 0).rebuildRequested).toBeUndefined();
+    });
+
+    it.each([
+      {
+        what: 'the one asked for during another rebuild',
+        request: async (h: ReturnType<typeof harness>) => {
+          await handlerOf(views.requestAnotherRebuild)(h.ctx, {});
+          await handlerOf(views.setRebuilding)(h.ctx, { rebuilding: false });
+        },
+        rebuilding: true,
+      },
+      { what: 'the one backfillNameKeys schedules', request: (h: ReturnType<typeof harness>) => handlerOf(backfillNameKeys)(h.ctx, {}), rebuilding: false },
+    ])('is tried again when beginning it fails: $what', async ({ request, rebuilding }) => {
+      const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const stubs: Record<string, Stub> = {
+        beginRefresh: () => {
+          throw new Error('view_state changed while this mutation was being run');
+        },
+      };
+      const h = harness({ view_state: [{ ...runningPastTheMeets(), rebuilding }] }, stubs);
+      await request(h);
+      log.mockRestore();
+      expect(h.scheduled).toEqual([{ name: 'views:rebuildAll', args: {} }]);
+      h.scheduled.length = 0;
+      await expect(handlerOf(views.rebuildAll)(h.ctx, {})).rejects.toThrow('view_state changed');
+      expect(h.scheduled).toEqual([{ name: 'views:rebuildAll', args: {} }]);
+      delete stubs.beginRefresh;
+      expect(rebuildsStarted(await runScheduledJobs(h))).toBe(1);
+    });
+
+    it('is answered by any rebuild that starts from the beginning, but not by one that resumes', async () => {
+      const position = { stage: 'meets', offset: 40, startedAt: 5, again: false };
+      const stateAfterRefresh = async (rebuildPosition?: typeof position) => {
+        const h = harness({ view_state: [{ ...runningPastTheMeets(), rebuildHeartbeat: 1, rebuildRequested: true, ...(rebuildPosition ? { rebuildPosition } : {}) }] });
+        const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+        expect(await refresh(h)).toEqual({ restarted: 1 });
+        error.mockRestore();
+        return itemAt(h.fake.rows('view_state'), 0).rebuildRequested;
+      };
+      expect(await stateAfterRefresh()).toBeUndefined();
+      expect(await stateAfterRefresh(position)).toBe(true);
+    });
+
+    it('starts at once when that one ended before the request was stored', async () => {
+      const h = harness({ view_state: [{ name: 'refresh', scheduled: false, baseline: [], rebuilding: false }] });
+      await handlerOf(views.requestAnotherRebuild)(h.ctx, {});
+      expect(h.scheduled).toEqual([{ name: 'views:rebuildAll', args: {} }]);
+    });
+  });
+
+  it('forgets where an earlier rebuild stopped when one starts from the beginning, so losing its first stage cannot resume there', async () => {
+    const h = harness({
+      view_state: [{ name: 'refresh', scheduled: false, baseline: [], rebuilding: true, rebuildHeartbeat: 1, rebuildPosition: { stage: 'reference', offset: 0, startedAt: 5, again: false } }],
+    });
+    expect(await handlerOf(views.rebuildAll)(h.ctx, {})).toBe('scheduled');
+    expect(itemAt(h.fake.rows('view_state'), 0).rebuildPosition).toBeUndefined();
+    await h.fake.db.patch(itemAt(h.fake.docs('view_state'), 0)._id, { rebuildHeartbeat: 1 });
+    h.scheduled.length = 0;
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await refresh(h)).toEqual({ restarted: 1 });
+    error.mockRestore();
+    expect(h.scheduled.find((s) => s.name === 'views:rebuildStage')?.args).toMatchObject({ stage: 'scan', offset: 0 });
   });
 
   it('counts the builds a rebuild left pending', async () => {

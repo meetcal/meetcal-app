@@ -7,6 +7,7 @@ import {
   draft,
   drafts,
   finishLoad,
+  isPublished,
   LOAD_COOLDOWN_MS,
   MAX_DRAFTS_PER_USER,
   preview,
@@ -103,6 +104,44 @@ describe('defaults and preview', () => {
       error: 'platforms must name 1 to 6 platforms',
       max: 6,
     });
+  });
+});
+
+describe('whether a schedule is published', () => {
+  type Seat = { sessionNumber?: number; sessionPlatform?: string };
+  const entrant = (seat: Seat = {}, meet = MEET) => ({ ...athlete('Ann', 'Women', '58', 80), meet, ...seat });
+  const askedOf = async (athletes: ReturnType<typeof entrant>[]) => {
+    const store = fakeMutationCtx({ athletes });
+    const published = await isPublished(store.ctx as unknown as Parameters<typeof isPublished>[0], MEET);
+    return { published, athletesRead: store.reads.count };
+  };
+
+  it.each([
+    ['an empty roster', []],
+    ['a roster without sessions', [entrant(), entrant()]],
+    ['sessions whose platforms are blank or missing', [entrant({ sessionNumber: 1 }), entrant({ sessionNumber: 1, sessionPlatform: '' }), entrant({ sessionNumber: 2, sessionPlatform: '  ' })]],
+    ['platforms without a session number', [entrant({ sessionPlatform: 'Red' })]],
+    ["other meets' sessions", [entrant(), entrant({ sessionNumber: 1, sessionPlatform: 'Red' }, '2026 Turkey Cup'), entrant({ sessionNumber: 1, sessionPlatform: 'Red' }, '2028 Turkey Cup')]],
+  ])('is not published with %s', async (_what, athletes) => {
+    expect((await askedOf(athletes)).published).toBe(false);
+  });
+
+  it.each([
+    ['a missing platform', {}],
+    ['an empty platform', { sessionPlatform: '' }],
+    ['a platform of spaces', { sessionPlatform: '  ' }],
+  ])('is published when a session with %s sorts before a complete one', async (_what, platform) => {
+    expect((await askedOf([entrant(), entrant({ sessionNumber: 1, ...platform }), entrant({ sessionNumber: 1, sessionPlatform: 'Red' })])).published).toBe(true);
+  });
+
+  it('reads one athlete of a published meet, however long its roster', async () => {
+    const waiting = Array.from({ length: 40 }, () => entrant());
+    const seated = Array.from({ length: 60 }, (_, i) => entrant({ sessionNumber: 1 + (i % 6), sessionPlatform: 'Red' }));
+    expect(await askedOf([...waiting, ...seated])).toEqual({ published: true, athletesRead: 1 });
+  });
+
+  it('reads no athlete of a meet without sessions', async () => {
+    expect(await askedOf(Array.from({ length: 40 }, () => entrant()))).toEqual({ published: false, athletesRead: 0 });
   });
 });
 

@@ -6,6 +6,7 @@ import { isoDateOf } from './dates';
 import type { Doc } from '../_generated/dataModel';
 import { mapInBatches } from './concurrency';
 import { normalizeName } from './names';
+import { readSummaries } from './history';
 import { hasSession } from './roster';
 import { athleteGenderLabel } from './normalize';
 import { accumulateBests, bestsSince, namedBests, toApiLiftingResult, ZERO_BESTS, type ApiLiftingResult, type NamedBests, type YearBests } from './results';
@@ -450,9 +451,15 @@ function timelinePoint(row: Doc<'lifting_results'>): TimelinePoint {
   return [row.date, bests.best_snatch, bests.best_cj, bests.best_total];
 }
 
+const timelineKeys = (names: readonly string[]) => Array.from(new Set(names.map(normalizeName))).sort(compareBytes);
+
 export async function computeTimelines(ctx: QueryCtx, names: readonly string[], horizon: string): Promise<Timeline[]> {
-  const keys = Array.from(new Set(names.map(normalizeName))).sort(compareBytes);
-  return mapInBatches(keys, TIMELINE_READ_BATCH, async (key): Promise<Timeline> => {
+  const summaries = await readSummaries(ctx, timelineKeys(names));
+  return Array.from(summaries, ([key, { marks }]): Timeline => [key, marks.filter(([date]) => date >= horizon).reverse()]);
+}
+
+export async function timelinesFromResults(ctx: QueryCtx, names: readonly string[], horizon: string): Promise<Timeline[]> {
+  return mapInBatches(timelineKeys(names), TIMELINE_READ_BATCH, async (key): Promise<Timeline> => {
     const rows = await readAll(
       ctx.db
         .query('lifting_results')

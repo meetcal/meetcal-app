@@ -13,6 +13,7 @@ import {
   computeMeetResults,
   computeScheduleRows,
   meetByName,
+  timelinesFromResults,
   toApiMeet,
 } from './lib/meetData';
 import { directoryNames } from './lib/directory';
@@ -61,7 +62,7 @@ export const live = internalQuery({
         const meetRow = await meetByName(ctx, a.meet);
         if (!meetRow) return 'null';
         const since = a.historyCutoffDate === undefined ? undefined : addMonths(a.historyCutoffDate, 12);
-        return await livePackageJson(ctx, a.meet, toApiMeet(meetRow), since, true);
+        return await livePackageJson(ctx, a.meet, toApiMeet(meetRow), since, true, timelinesFromResults);
       }
       case 'records':
         return JSON.stringify(await computeRecords(ctx));

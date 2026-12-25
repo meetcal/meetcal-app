@@ -11,7 +11,7 @@ import { buildStats } from './builders';
 import { loadMeetIndex } from './meetIndex';
 import { rebuildMeet, startRebuild } from './rebuild';
 import { applyPendingShardChanges } from './searchDirectory';
-import { type Hint, type HintPage, REBUILD_STAGES, REFRESH_DELAY_MS, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RefreshBegin, STAGE_BUDGET_MS, deleteHandled, refreshState } from './shared';
+import { type Hint, type HintPage, REBUILD_STAGES, REFRESH_DELAY_MS, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RefreshBegin, STAGE_BUDGET_MS, beginOrRetry, deleteHandled, refreshState } from './shared';
 import { HOUR_MS } from '../lib/dates';
 
 const MAX_TARGETED_HINTS = 2000;
@@ -208,17 +208,8 @@ export const refreshJob = internalAction({
   },
 });
 
-async function beginOrRetry(ctx: ActionCtx): Promise<RefreshBegin> {
-  try {
-    return await ctx.runMutation(internal.views.beginRefresh, { lease: true });
-  } catch (error) {
-    await ctx.scheduler.runAfter(REFRESH_BUSY_RETRY_MS, internal.views.refresh, {});
-    throw error;
-  }
-}
-
 async function runRefresh(ctx: ActionCtx, after?: number): Promise<Record<string, number>> {
-  const begin = await beginOrRetry(ctx);
+  const begin = await beginOrRetry(ctx, internal.views.refresh);
   if (begin.busy) return { busy: 1 };
   try {
     return await refreshWith(ctx, begin, after);
@@ -353,7 +344,7 @@ async function refreshTargets(ctx: ActionCtx, hints: readonly Hint[]): Promise<R
         }
         const stats = listing.keys.some((key) => athleteChangeAffects('stats', since.get(key), listing.statsMeta ?? undefined));
         const ok = await build(`${stats ? 'timelines and stats' : 'timelines'} of ${listing.meet}`, async () => {
-          await ctx.runMutation(internal.views.buildMeetTimelines, { meet: listing.meet });
+          await ctx.runMutation(internal.views.buildMeetTimelines, { meet: listing.meet, changed: listing.keys });
           if (stats) await buildStats(ctx, listing.meet);
         });
         if (!ok) listing.keys.forEach((key) => blocked.add(key));

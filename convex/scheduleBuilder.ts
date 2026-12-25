@@ -85,7 +85,12 @@ async function publishedMeetFrom(ctx: QueryCtx, meet: MeetDates, roster: RosterA
 }
 
 export async function isPublished(ctx: QueryCtx, meet: string): Promise<boolean> {
-  return (await rosterDocs(ctx, meet)).some(hasSession);
+  const seated = await ctx.db
+    .query('athletes')
+    .withIndex('by_meet_and_session', (q) => q.eq('meet', meet).gt('sessionNumber', undefined))
+    .first();
+  if (seated === null) return false;
+  return hasSession(seated) || (await rosterDocs(ctx, meet)).some(hasSession);
 }
 
 async function publishedPlatformsOf(ctx: QueryCtx, meet: string): Promise<Set<string>> {

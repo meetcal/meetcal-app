@@ -1,3 +1,4 @@
+import type { FunctionReference } from 'convex/server';
 import { internal } from '../_generated/api';
 import type { ActionCtx, MutationCtx, QueryCtx } from '../_generated/server';
 import { chunks } from '../lib/concurrency';
@@ -43,6 +44,15 @@ export const HINT_DELETE_BATCH = 1000;
 export const STAGE_BUDGET_MS = 3 * 60 * 1000;
 
 export const REFRESH_DELAY_MS = 5000;
+
+export async function beginOrRetry(ctx: ActionCtx, job: FunctionReference<'action', 'internal'>, options: { retry?: boolean } = {}): Promise<RefreshBegin> {
+  try {
+    return await ctx.runMutation(internal.views.beginRefresh, { lease: true, ...options });
+  } catch (error) {
+    await ctx.scheduler.runAfter(REFRESH_BUSY_RETRY_MS, job, {});
+    throw error;
+  }
+}
 
 export async function refreshState(ctx: QueryCtx) {
   return await ctx.db

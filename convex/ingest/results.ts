@@ -3,10 +3,10 @@ import { candidateLifters, namesOfLifter, recordLifterName, rowsOfName } from '.
 import { isSport80Result, linkFor, mergeSighting, needsSourceHistories, sameLifterFields, sameLink, soleLifterIds, type LifterFields, type SourceHistories } from '../lib/lifters';
 import { v, type Infer } from 'convex/values';
 import { itemAt } from '../lib/json';
-import { MEMBER_REGISTRATIONS_MAX, readAll } from '../lib/boundedRead';
 import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { writeHistories } from '../lib/history';
+import { registrationsOfMember } from '../lib/lifterHistory';
 import { isPlausibleResult } from '../lib/plausible';
 import { agreedWchWeight, contradictsWchBest, sharedAffiliation, WCH_FEDERATION } from '../lib/wch';
 import { normalizeFederation } from '../lib/normalize';
@@ -362,12 +362,7 @@ async function recordMembership(ctx: MutationCtx, membership: string, athleteId:
 async function memberMeetHints(ctx: MutationCtx, memberships: Iterable<string>): Promise<WriteHint[]> {
   const meets = new Set<string>();
   for (const memberId of memberships) {
-    const registrations = await readAll(
-      ctx.db.query('athletes').withIndex('by_memberId', (q) => q.eq('memberId', memberId)),
-      MEMBER_REGISTRATIONS_MAX,
-      'registrations of one member',
-    );
-    for (const registration of registrations) meets.add(registration.meet);
+    for (const registration of await registrationsOfMember(ctx, memberId)) meets.add(registration.meet);
   }
   return [...meets].map((meet) => ({ kind: 'meet', key: meet }));
 }

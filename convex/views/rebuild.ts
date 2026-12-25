@@ -13,7 +13,7 @@ import { directoryNames, directoryText } from '../lib/directory';
 import { buildStats } from './builders';
 import { discoverMeets, loadMeetIndex } from './meetIndex';
 import { rebuildSearchShards } from './searchDirectory';
-import { HINT_DELETE_BATCH, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RebuildStage, type RefreshBegin, STAGE_BUDGET_MS, deleteHandled, refreshState, scheduleRefresh } from './shared';
+import { HINT_DELETE_BATCH, REBUILD_STAGES, REBUILD_STALE_MS, REBUILD_WAIT_MS, REFRESH_BUSY_RETRY_MS, type RebuildPosition, type RebuildStage, STAGE_BUDGET_MS, beginOrRetry, deleteHandled, refreshState, scheduleRefresh } from './shared';
 
 const PAGE_SIZE = 8000;
 
@@ -183,10 +183,21 @@ export const setRebuilding = internalMutation({
       rebuildHeartbeat: rebuilding ? Date.now() : undefined,
       ...(restarted ? { rebuildRestarts: (state?.rebuildRestarts ?? 0) + 1 } : rebuilding ? {} : { rebuildRestarts: undefined }),
       ...(fresh ? { rebuildFailures: undefined } : {}),
-      ...(position ? { rebuildPosition: position } : rebuilding ? {} : { rebuildPosition: undefined }),
+      ...(fresh || !rebuilding ? { rebuildRequested: undefined } : {}),
+      ...(position ? { rebuildPosition: position } : rebuilding && !fresh ? {} : { rebuildPosition: undefined }),
     };
     if (state) await ctx.db.patch(state._id, fields);
     else await ctx.db.insert('view_state', { name: 'refresh', scheduled: false, baseline: [], ...fields });
+    if (!rebuilding && state?.rebuildRequested) await ctx.scheduler.runAfter(0, internal.views.rebuildAll, {});
+  },
+});
+
+export const requestAnotherRebuild = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const state = await refreshState(ctx);
+    if (state?.rebuilding) await ctx.db.patch(state._id, { rebuildRequested: true });
+    else await ctx.scheduler.runAfter(0, internal.views.rebuildAll, {});
   },
 });
 
@@ -353,14 +364,15 @@ export async function startRebuild(ctx: ActionCtx, options: { again: boolean; re
 export const rebuildAll = internalAction({
   args: {},
   handler: async (ctx): Promise<string> => {
-    const begin: RefreshBegin = await ctx.runMutation(internal.views.beginRefresh, { lease: true, retry: false });
+    const begin = await beginOrRetry(ctx, internal.views.rebuildAll, { retry: false });
     if (begin.busy) {
       await ctx.scheduler.runAfter(REFRESH_BUSY_RETRY_MS, internal.views.rebuildAll, {});
       return 'a refresh is running; the rebuild starts when it ends';
     }
     try {
       if (begin.rebuilding && begin.rebuildHeartbeat !== null && Date.now() - begin.rebuildHeartbeat < REBUILD_STALE_MS) {
-        return 'already running';
+        await ctx.runMutation(internal.views.requestAnotherRebuild, {});
+        return 'already running; another rebuild starts when it ends';
       }
       await startRebuild(ctx, { again: false });
       return 'scheduled';
