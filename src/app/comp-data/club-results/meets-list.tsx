@@ -8,6 +8,7 @@ import { useAppColors } from "@/hooks/useAppColors";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import { formatClubMeetDate, type ClubMeet } from "@/lib/club-meets";
 import { clubMeetsResource } from "@/lib/database/fetch-club-stats";
+import { loadFailureCopy } from "@/lib/load-failure";
 import { posthog } from "@/lib/posthog";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -105,17 +106,16 @@ function ClubMeetsListScreenContent() {
     }
 
     if (error) {
+      const failure = loadFailureCopy("meet list", isOffline);
       return (
         <View style={styles.centerContainer}>
           <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {isOffline ? "Offline" : "Error loading meets"}
+            {failure.title}
           </ThemedText>
           <ThemedText
             style={[styles.emptyText, { color: colors.secondaryText }]}
           >
-            {isOffline
-              ? "Meet results are not available without an internet connection"
-              : error}
+            {failure.message}
           </ThemedText>
           {!isOffline && (
             <Pressable

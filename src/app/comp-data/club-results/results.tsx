@@ -12,6 +12,7 @@ import { useAppColors } from "@/hooks/useAppColors";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import { useRecapEntryAnimation } from "@/hooks/useRecapEntryAnimation";
 import { clubMeetStatsResource } from "@/lib/database/fetch-club-stats";
+import { loadFailureCopy } from "@/lib/load-failure";
 import { posthog } from "@/lib/posthog";
 import { captureViewAsPng, shareImageFile } from "@/lib/share-image";
 import { showToast } from "@/components/ui/Toast";
@@ -135,18 +136,17 @@ function MeetResultsByClubScreenContent() {
   }
 
   if (error || !clubStats) {
+    const failure = loadFailureCopy("meet recap", isOffline);
     return (
       <ThemedView style={[styles.container, { backgroundColor: colors.background }, screenInsets]}>
         <Stack.Screen options={{ headerShown: false }} />
         <ClubRecapTopBar />
         <View style={styles.centerContainer}>
           <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-            {isOffline ? "Offline" : "Error loading statistics"}
+            {failure.title}
           </ThemedText>
           <ThemedText style={[styles.emptyText, { color: colors.secondaryText }]}>
-            {isOffline
-              ? "Meet results are not available without an internet connection"
-              : error || "Unknown error"}
+            {failure.message}
           </ThemedText>
           {!isOffline && (
             <Pressable

@@ -103,6 +103,7 @@ describe("RevenueCat's subscriber answer", () => {
     expect(() => entitlementFromSubscriber({ subscriber: { entitlements: [] } }, NOW)).toThrow('not an object');
     expect(() => entitlementFromSubscriber(subscriber({ Subscriptions: 'yes' }), NOW)).toThrow('not an object');
     expect(() => entitlementFromSubscriber(subscriber({ Subscriptions: { expires_date: 'soon' } }), NOW)).toThrow('not a date');
+    expect(() => entitlementFromSubscriber(subscriber({ Subscriptions: { product_identifier: 'quarterly' } }), NOW)).toThrow('no expires_date');
   });
 });
 

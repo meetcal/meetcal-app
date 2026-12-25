@@ -6,6 +6,7 @@ import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { EMPTY_RECORDS_DATA } from "@/constants/adapative";
 import { useAppColors } from "@/hooks/useAppColors";
+import { useLoadFailure } from "@/hooks/useLoadFailure";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import { adaptiveRecordsFor, adaptiveRecordsResource } from "@/lib/database/fetch-adaptive-records";
 import { RecordsData } from "@/types/records";
@@ -46,6 +47,7 @@ function AdaptiveRecordsScreenContent() {
     params: [] as const,
     initialData: EMPTY_RECORDS_DATA as RecordsData,
   });
+  const failure = useLoadFailure("adaptive records table", fetchError);
 
   const filteredRecords = useMemo(
     () => adaptiveRecordsFor(recordsData, appliedGender),
@@ -119,7 +121,7 @@ function AdaptiveRecordsScreenContent() {
           `${appliedGender}-${record.weightClass}-${index}`
         }
         loading={isInitialLoading}
-        error={fetchError}
+        failure={failure}
         emptyMessage={`No adaptive records available for ${appliedGender === "Men" ? "men" : "women"}.`}
         loadingContent={
           <View style={styles.loadingContainer}>

@@ -11,18 +11,18 @@ import { FilterSection, GenericFilterModal } from "@/components/ui/filters";
 import { AGE_GROUPS } from "@/constants/nat-rankings";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useFilterState } from "@/hooks/useFilterState";
+import { useLoadFailure } from "@/hooks/useLoadFailure";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import {
   NationalRanking,
   nationalRankingsResource,
 } from "@/lib/database/fetch-national-rankings";
 import { competitionRanks } from "@/lib/competition-rank";
-import { isNetworkAvailable } from "@/lib/networkUtils";
 import { FilterState } from "@/types/nat-rankings";
 import { Gender } from "@/types/records";
 import { getWeightClasses, getWeightClassOptions } from "@/utils/nat-rankings";
 import { Stack } from "expo-router";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 
@@ -58,8 +58,7 @@ function NationalRankingsScreenContent() {
     }),
   });
 
-  const [fetchError, setFetchError] = useState<string | null>(null);
-  const [isOffline, setIsOffline] = useIsOffline();
+  const [isOffline] = useIsOffline();
 
   useEffect(() => {
     const classes = getWeightClasses(genderOr(filters.gender, "Men"), filters.ageGroup);
@@ -87,29 +86,7 @@ function NationalRankingsScreenContent() {
     () => competitionRanks(rankings.map((athlete) => athlete.total)),
     [rankings],
   );
-  useEffect(() => {
-    if (!error) {
-      setFetchError(null);
-      return;
-    }
-    let isCancelled = false;
-    isNetworkAvailable()
-      .then((hasNetwork) => {
-        if (isCancelled) return;
-        setIsOffline(!hasNetwork);
-        setFetchError(
-          hasNetwork
-            ? error
-            : "You're offline. Connect to refresh rankings.",
-        );
-      })
-      .catch(() => {
-        if (!isCancelled) setFetchError(error);
-      });
-    return () => {
-      isCancelled = true;
-    };
-  }, [error, setIsOffline]);
+  const failure = useLoadFailure("rankings table", error);
 
   const buildFilterSections = (
     tempFilters: Record<string, string>,
@@ -168,7 +145,7 @@ function NationalRankingsScreenContent() {
         virtualized
         keyExtractor={(athlete, index) => `${athlete.id}-${index}`}
         loading={loading}
-        error={fetchError}
+        failure={failure}
         emptyMessage={
           isOffline
             ? "You're offline. Connect to refresh rankings."

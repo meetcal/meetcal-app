@@ -1,6 +1,7 @@
 import { LoadingLabel } from "@/components/ui/LoadingLabel";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useAppColors } from "@/hooks/useAppColors";
+import type { LoadFailureCopy } from "@/lib/load-failure";
 import { FlashList } from "@shopify/flash-list";
 import React, { useCallback } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -19,7 +20,7 @@ interface DataTableProps<T> {
   renderRow: (item: T, index: number) => React.ReactNode;
   keyExtractor: (item: T, index: number) => string;
   loading?: boolean;
-  error?: string | null;
+  failure?: LoadFailureCopy | null;
   emptyMessage?: string;
   loadingContent?: React.ReactNode;
   scrollViewProps?: object;
@@ -33,7 +34,7 @@ export function DataTable<T>({
   renderRow,
   keyExtractor,
   loading,
-  error,
+  failure,
   emptyMessage = "No data available.",
   loadingContent,
   scrollViewProps,
@@ -41,7 +42,7 @@ export function DataTable<T>({
   virtualized = false,
 }: DataTableProps<T>) {
   const colors = useAppColors();
-  const hasRows = !loading && !error && data.length > 0;
+  const hasRows = !loading && !failure && data.length > 0;
 
   const renderItem = useCallback(
     ({ item, index }: { item: T; index: number }) => (
@@ -75,13 +76,18 @@ export function DataTable<T>({
           <LoadingLabel style={styles.loadingText} />
         ))}
 
-      {error && !loading && (
-        <ThemedText style={[styles.errorText, { color: colors.fail }]}>
-          {error}
-        </ThemedText>
+      {failure && !loading && (
+        <>
+          <ThemedText style={[styles.errorText, { color: colors.fail }]}>
+            {failure.title}
+          </ThemedText>
+          <ThemedText style={[styles.emptyText, { color: colors.secondaryText }]}>
+            {failure.message}
+          </ThemedText>
+        </>
       )}
 
-      {!loading && !error && data.length === 0 && (
+      {!loading && !failure && data.length === 0 && (
         <ThemedText style={[styles.emptyText, { color: colors.secondaryText }]}>
           {emptyMessage}
         </ThemedText>

@@ -52,6 +52,7 @@ export function entitlementFromSubscriber(body: unknown, now: number, countSandb
   if (entitlement === undefined) return { active: false, expiresAt: null, productId: null };
   if (!isRecord(entitlement)) throw new Error(`RevenueCat ${SUBSCRIPTION_ENTITLEMENT_ID} is not an object`);
   const productId = typeof entitlement.product_identifier === 'string' ? entitlement.product_identifier : null;
+  if (entitlement.expires_date === undefined) throw new Error(`RevenueCat ${SUBSCRIPTION_ENTITLEMENT_ID} has no expires_date`);
   const expires = dateMs(entitlement.expires_date, 'expires_date');
   const grace = dateMs(entitlement.grace_period_expires_date, 'grace_period_expires_date');
   const expiresAt = expires === null ? null : grace === null ? expires : Math.max(expires, grace);

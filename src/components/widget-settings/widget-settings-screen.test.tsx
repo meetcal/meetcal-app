@@ -168,12 +168,15 @@ describe("when the widget data failed to load", () => {
   beforeEach(() => {
     mockResources = {
       ...mockLoaded,
-      totals: { data: {}, isInitialLoading: false, error: "Couldn't load qualifying totals" },
+      totals: { data: {}, isInitialLoading: false, error: "TypeError: Network request failed" },
     };
   });
 
-  it("disables Update Widgets", async () => {
+  it("disables Update Widgets and says why in plain words", async () => {
     const tree = await render();
+    const text = JSON.stringify(tree.toJSON());
+    expect(text).toContain("Something went wrong while loading.");
+    expect(text).not.toContain("TypeError");
     expect(updateButton(tree).props.disabled).toBe(true);
     act(() => tree.unmount());
   });

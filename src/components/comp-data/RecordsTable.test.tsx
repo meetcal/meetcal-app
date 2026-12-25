@@ -17,7 +17,7 @@ function textOf(records: React.ComponentProps<typeof RecordsTable>["records"], u
         rowKeyPrefix="USAW-Senior-Men"
         weightClassUnit={unit}
         loading={false}
-        error={null}
+        failure={null}
         emptyMessage="No records"
       />,
     );

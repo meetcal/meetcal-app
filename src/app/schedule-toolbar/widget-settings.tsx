@@ -5,6 +5,7 @@ import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { GenericFilterModal } from "@/components/ui/filters";
 import { useAppColors } from "@/hooks/useAppColors";
+import { useLoadFailure } from "@/hooks/useLoadFailure";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import {
   EMPTY_QUALIFYING_TOTALS,
@@ -144,6 +145,7 @@ function WidgetSettingsContent() {
 
   const loading = totalsLoading || standardsLoading || rankingsLoading;
   const error = totalsError || standardsError || rankingsError;
+  const failure = useLoadFailure("widget data", error);
 
   const commitWidgets = useCallback(
     async (next: WidgetSettings, options: CommitOptions = {}) => {
@@ -272,10 +274,10 @@ function WidgetSettingsContent() {
           </View>
         )}
 
-        {!!error && (
+        {failure && (
           <View style={[styles.statusRow, { backgroundColor: colors.card }]}>
             <ThemedText style={[styles.statusText, { color: colors.danger }]}>
-              {error}
+              {failure.message}
             </ThemedText>
           </View>
         )}

@@ -187,7 +187,7 @@ class CalendarError extends Error {
   override name = "CalendarError";
 }
 
-function mapCalendarError(error: unknown): CalendarError {
+export function mapCalendarError(error: unknown): CalendarError {
   if (error instanceof CalendarError) return error;
 
   if (error instanceof Error && error.message === "unknown_meet_time_zone") {
@@ -320,23 +320,24 @@ export function clearUnpersistedCalendarEventIds(): void {
   unpersistedEventIds = {};
 }
 
-async function readCalendarEventIds(): Promise<Record<string, string>> {
+function parseCalendarEventIds(raw: string): Record<string, string> {
   try {
-    const raw = await AsyncStorage.getItem(CALENDAR_EVENT_IDS_KEY);
-    if (!raw) return { ...unpersistedEventIds };
     const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) {
-      return { ...unpersistedEventIds };
-    }
+    if (!isRecord(parsed)) return {};
     const ids: Record<string, string> = {};
     for (const [key, value] of Object.entries(parsed)) {
       if (typeof value === "string" && value) ids[key] = value;
     }
-    return { ...ids, ...unpersistedEventIds };
+    return ids;
   } catch (error) {
-    console.warn("Calendar: could not read stored event ids", error);
-    return { ...unpersistedEventIds };
+    console.warn("Calendar: stored event ids are not valid JSON", error);
+    return {};
   }
+}
+
+async function readCalendarEventIds(): Promise<Record<string, string>> {
+  const raw = await AsyncStorage.getItem(CALENDAR_EVENT_IDS_KEY);
+  return { ...(raw ? parseCalendarEventIds(raw) : {}), ...unpersistedEventIds };
 }
 
 async function writeCalendarEventIds(ids: Record<string, string>): Promise<void> {
@@ -349,12 +350,22 @@ async function writeCalendarEventIds(ids: Record<string, string>): Promise<void>
   }
 }
 
+const EVENT_NOT_FOUND_CODES: ReadonlySet<unknown> = new Set([
+  "ERR_EVENT_NOT_FOUND",
+  "E_EVENT_NOT_FOUND",
+]);
+
+function isEventNotFound(error: unknown): boolean {
+  return isRecord(error) && EVENT_NOT_FOUND_CODES.has(error.code);
+}
+
 async function calendarEventExists(eventId: string): Promise<boolean> {
   try {
     const event = await Calendar.getEventAsync(eventId);
     return Boolean(event?.id);
-  } catch {
-    return false;
+  } catch (error) {
+    if (isEventNotFound(error)) return false;
+    throw error;
   }
 }
 

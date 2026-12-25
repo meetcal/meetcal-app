@@ -7,6 +7,7 @@ import { ThemedView } from "@/components/ui/ThemedView";
 import { FilterSection, GenericFilterModal } from "@/components/ui/filters";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useFilterState } from "@/hooks/useFilterState";
+import { useLoadFailure } from "@/hooks/useLoadFailure";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import { useWSOAgeGroups } from "@/hooks/useWSOAgeGroups";
 import {
@@ -81,6 +82,7 @@ function WSORecordsScreenContent() {
     params: wsoParams,
     initialData: EMPTY_RECORDS_DATA,
   });
+  const failure = useLoadFailure("WSO records table", filters.wso ? recordsError : wsoListError);
 
   const [remembered, setRemembered] = useState<{ wso: string | null } | null>(null);
   useEffect(() => {
@@ -189,7 +191,7 @@ function WSORecordsScreenContent() {
         rowKeyPrefix={`${filters.wso}-${filters.ageGroup}-${filters.gender}`}
         weightClassUnit="kg"
         loading={filters.wso ? isRecordsLoading : isWSOLoading || remembered === null}
-        error={filters.wso ? recordsError : wsoListError}
+        failure={failure}
         emptyMessage={`No ${filters.wso} records available for ${filters.gender} in the ${formatAgeGroupLabel(filters.ageGroup)} age group.`}
       />
 

@@ -9,6 +9,7 @@ import { useAppColors } from "@/hooks/useAppColors";
 import { useFilterState } from "@/hooks/useFilterState";
 import { useRouteFilterKey } from "@/hooks/useRouteFilterKey";
 import { DEEP_LINKS } from "@/utils/deepLinks";
+import { useLoadFailure } from "@/hooks/useLoadFailure";
 import { useMutableResource } from "@/hooks/useMutableResource";
 import { selectStandards } from "@/lib/comp-data-filters";
 import { standardsResource } from "@/lib/database/fetch-standards";
@@ -68,6 +69,7 @@ function NewStandardsScreenContent() {
     params: [] as const,
     initialData: EMPTY_STANDARDS,
   });
+  const failure = useLoadFailure("standards table", fetchError);
 
   const standardsData = useMemo(
     () => selectStandards(allStandards, filters),
@@ -133,7 +135,7 @@ function NewStandardsScreenContent() {
         data={standardsData}
         keyExtractor={(record) => record.weightClass}
         loading={isInitialLoading}
-        error={fetchError}
+        failure={failure}
         emptyMessage="No standards found for the selected filters."
         renderRow={(record, index) => (
           <View

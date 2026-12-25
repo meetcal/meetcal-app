@@ -120,9 +120,15 @@ describe("DataTable", () => {
   });
 
   it("shows the error instead of a list when the fetch failed", () => {
-    renderTable({ virtualized: true, error: "boom" });
+    const { tree } = renderTable({
+      virtualized: true,
+      failure: { title: "Couldn't load the rankings table", message: "Check your connection." },
+    });
 
     expect(flashListCalls).toHaveLength(0);
+    const text = JSON.stringify(tree.toJSON());
+    expect(text).toContain("Couldn't load the rankings table");
+    expect(text).toContain("Check your connection.");
   });
 
   it("shows loading instead of a list while loading", () => {
