@@ -4,7 +4,6 @@ import { RecordsData, WeightClassRecord } from '@/types/records';
 import {
   getOfflineCache,
   OFFLINE_CACHE_KEYS,
-  replaceOfflineCache,
   setOfflineCache,
 } from './offline-cache';
 import { fetchApiAdaptiveRecords, type ApiAdaptiveRecordRow } from '@/lib/api/reference-api';
@@ -67,7 +66,7 @@ export async function downloadAdaptiveRecordsForOffline(): Promise<void> {
   if (isAdaptiveRecordsDataEmpty(data)) {
     throw new Error('Adaptive records download returned no rows');
   }
-  await replaceOfflineCache(OFFLINE_CACHE_KEYS.adaptiveRecords, data);
+  await setOfflineCache(OFFLINE_CACHE_KEYS.adaptiveRecords, data);
 }
 
 export const adaptiveRecordsResource = createMutableResource<RecordsData, []>({

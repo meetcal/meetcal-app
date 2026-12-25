@@ -6,7 +6,6 @@ import {
   getOfflineCache,
   OFFLINE_CACHE_KEYS,
   readBoundedCacheEntry,
-  replaceOfflineCache,
   setOfflineCache,
   writeBoundedCacheEntry,
 } from './offline-cache';
@@ -195,7 +194,7 @@ export async function downloadWSORecordsForOffline(): Promise<void> {
   for (const wso of wsos) {
     nextCache[wso] = await fetchWSORecordsFresh(wso);
   }
-  await replaceOfflineCache(OFFLINE_CACHE_KEYS.wsoRecords, nextCache);
+  await setOfflineCache(OFFLINE_CACHE_KEYS.wsoRecords, nextCache);
 }
 
 export const wsoRecordsResource = createMutableResource<RecordsData, [string, string, 'Men' | 'Women']>({

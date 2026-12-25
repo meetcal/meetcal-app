@@ -12,6 +12,8 @@ export type TaggedFresh<T> = { status: "unchanged" } | { status: "fresh"; data: 
 
 type Stored<T> = ResourceCacheEntry<T> | null | void;
 
+type StoreOutcome = { stored: true } | { stored: false; storeError: unknown };
+
 export type ResourceFeed<T, TParams extends readonly unknown[]> =
   | {
       kind: "plain";
@@ -40,6 +42,7 @@ export type ResourceRevalidation<T> = {
   lastUpdatedAt: number | null;
   source: "network";
   stored?: boolean;
+  storeError?: unknown;
   tag?: string | null;
 };
 
@@ -137,6 +140,10 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
       console.warn("Failed to record that the stored resource is current", { key, error });
     }
   };
+  const reportFailedStore = (key: string, storeError: unknown): StoreOutcome => {
+    console.warn("Failed to persist fresh resource data; serving it uncached", { key, error: storeError });
+    return { stored: false, storeError };
+  };
   const acceptFresh = async (
     cacheEntry: ResourceCacheEntry<T> | null,
     fresh: T,
@@ -158,16 +165,13 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
     const changed = !cacheEntry || (!sameVersion && !isEqual(cacheEntry.data, fresh));
     const retag = !changed && tag !== knownTag;
     let persisted: Stored<T> = null;
-    let stored = true;
+    let outcome: StoreOutcome = { stored: true };
     if (changed || retag) {
       try {
         persisted = await source.persist(fresh, tag, ...params);
       } catch (persistError) {
-        stored = !changed;
-        console.warn("Failed to persist fresh resource data; serving it uncached", {
-          key,
-          error: persistError,
-        });
+        const failed = reportFailedStore(key, persistError);
+        if (changed) outcome = failed;
       }
     }
     if (!changed) await markVerified(key, params);
@@ -178,7 +182,7 @@ export function createMutableResource<T, TParams extends readonly unknown[]>(
       lastUpdatedAt:
         persisted?.lastUpdatedAt ?? cacheEntry?.lastUpdatedAt ?? Date.now(),
       source: "network",
-      stored,
+      ...outcome,
       tag,
     };
     publish(key, result);

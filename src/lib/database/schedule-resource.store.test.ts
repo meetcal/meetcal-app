@@ -4,6 +4,7 @@ import { getMeetSchedule } from "@/lib/database/meet-data-reads";
 import { UNCHANGED_SYNC_STAMP_INTERVAL_MS } from "@/lib/database/meet-data-saves";
 import { getLastSyncTime } from "@/lib/database/offline-store-index";
 import { requireStored, scheduleResource } from "@/lib/database/schedule-resource";
+import { scheduleShapeProblem } from "@/lib/schedule-shape";
 import { rawStoredSchedule, storeSchedule } from "@/test-support/stored-schedule";
 import type { Schedule } from "@/types/schedule";
 import { refreshCalendarEvents } from "@/utils/calendar";
@@ -125,7 +126,7 @@ describe("a stored schedule's shape", () => {
   it.each([
     ["a session with no id", { id: "", platforms: [] }],
     ["a session whose platforms are not a list", { id: "1", platforms: "Red" }],
-  ])("shows but does not store %s", async (_label, session) => {
+  ])("shows but does not store %s, and says what is wrong with it", async (_label, session) => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     const schedule = [
       {
@@ -138,7 +139,7 @@ describe("a stored schedule's shape", () => {
     const result = await scheduleResource.publishFresh(schedule, "Bad Meet");
 
     expect(result.stored).toBe(false);
-    expect(() => requireStored(result)).toThrow("could not be stored");
+    expect(() => requireStored(result)).toThrow(scheduleShapeProblem(schedule) ?? "no problem");
     expect(rawStoredSchedule("Bad Meet")).toBeNull();
     warn.mockRestore();
   });

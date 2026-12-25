@@ -33,6 +33,19 @@ beforeEach(async () => {
   await AsyncStorage.clear();
 });
 
+it("says a club's meets the phone refused to store are not stored, so the next refresh writes them", async () => {
+  const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+  const diskFull = new Error("SQLITE_FULL");
+  mockFetchApiClubMeets.mockResolvedValue([{ meet: "Nationals", date: "2026-06-20" }]);
+  jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(diskFull);
+
+  await expect(clubMeetsResource.revalidate("Club")).resolves.toMatchObject({ stored: false, storeError: diskFull });
+  await expect(clubMeetsResource.revalidate("Club")).resolves.toMatchObject({ stored: true });
+
+  await expect(clubMeetsResource.loadCached("Club")).resolves.toMatchObject({ data: [{ meet: "Nationals" }] });
+  warned.mockRestore();
+});
+
 const STORED_STATS = {
   totalAthletes: 1,
   goldMedals: 1,

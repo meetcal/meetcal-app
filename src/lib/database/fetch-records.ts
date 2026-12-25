@@ -6,7 +6,7 @@ import {
   OFFLINE_CACHE_KEYS,
   readBoundedCacheEntry,
   readBoundedCacheKeys,
-  replaceOfflineCache,
+  setOfflineCache,
   writeBoundedCacheEntry,
 } from './offline-cache';
 import {
@@ -144,7 +144,7 @@ export async function downloadRecordsForOffline(): Promise<void> {
   for (const [federation, rows] of rowsByFederation) {
     nextCache[federation] = mapRowsToRecordsData(rows);
   }
-  await replaceOfflineCache(OFFLINE_CACHE_KEYS.records, nextCache);
+  await setOfflineCache(OFFLINE_CACHE_KEYS.records, nextCache);
 }
 
 export const federationRecordsResource = createMutableResource<

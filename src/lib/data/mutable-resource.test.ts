@@ -50,6 +50,7 @@ describe("createMutableResource", () => {
 
   it("serves the fresh data when the cache write fails", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const diskFull = new Error("SQLITE_FULL");
     const resource = createMutableResource({
       getKey: () => "unpersistable",
       loadCached: async () => ({ data: { value: 1 }, lastUpdatedAt: 10 }),
@@ -57,12 +58,14 @@ describe("createMutableResource", () => {
         kind: "plain",
         fetch: async () => ({ value: 2 }),
         persist: async () => {
-          throw new Error("SQLITE_FULL");
+          throw diskFull;
         },
       },
     });
 
     const result = await resource.revalidate();
+
+    expect(result).toMatchObject({ stored: false, storeError: diskFull });
 
     expect(result.data).toEqual({ value: 2 });
     expect(result.changed).toBe(true);

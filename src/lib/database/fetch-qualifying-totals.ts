@@ -4,7 +4,6 @@ import {
   getOfflineCache,
   OFFLINE_CACHE_KEYS,
   readBoundedCacheEntry,
-  replaceOfflineCache,
   setOfflineCache,
   writeBoundedCacheEntry,
 } from './offline-cache';
@@ -75,7 +74,7 @@ export async function downloadQualifyingTotalsForOffline(): Promise<void> {
   if (isQualifyingTotalsDataEmpty(data)) {
     throw new Error('Qualifying totals download returned no rows');
   }
-  await replaceOfflineCache(OFFLINE_CACHE_KEYS.qualifyingTotals, data);
+  await setOfflineCache(OFFLINE_CACHE_KEYS.qualifyingTotals, data);
 }
 
 export const qualifyingTotalsResource = createMutableResource<

@@ -128,7 +128,7 @@ export const scheduleResource = createMutableResource<Schedule, [MeetName]>({
 });
 
 export function requireStored(result: ResourceRevalidation<Schedule>): void {
-  if (result.stored === false) throw new Error("The schedule could not be stored");
+  if (result.stored === false) throw result.storeError;
 }
 
 export function primeScheduleFetch(meet: string): void {
