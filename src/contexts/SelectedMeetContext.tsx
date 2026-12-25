@@ -20,10 +20,7 @@ import {
   refreshedMeetDetails,
   type LaunchDecision,
 } from '@/lib/launch-meet';
-import { subscribeToNetworkChanges } from '@/lib/networkUtils';
-import {
-  reconnectRefetchDelayMs,
-} from '@/lib/data/mutable-resource';
+import { onReconnect } from '@/lib/networkUtils';
 import { reindexAppEntities } from '@/utils/appIntents';
 import { devLog } from '@/lib/logger';
 import { parseStoredMeetNamed } from '@/lib/stored-meet';
@@ -62,11 +59,7 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
   const [isLoading, setIsLoading] = useState(true);
   const [isResolvingStoredMeet, setIsResolvingStoredMeet] = useState(false);
   const [syncManager, setSyncManager] = useState<SyncManager | null>(null);
-  const lastNetworkStateRef = useRef<boolean | null>(null);
-  const reconnectRefetchRef = useRef<{
-    timer: ReturnType<typeof setTimeout> | null;
-    inFlight: boolean;
-  }>({ timer: null, inFlight: false });
+  const reconnectRefetchInFlightRef = useRef(false);
   const loadRunRef = useRef(0);
   const isMountedRef = useRef(true);
   useEffect(() => {
@@ -339,31 +332,17 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
     return () => clearInterval(refreshInterval);
   }, [loadMeets]);
 
-  useEffect(() => {
-    const pending = reconnectRefetchRef.current;
-    const unsubscribe = subscribeToNetworkChanges((isConnected) => {
-      const wasConnected = lastNetworkStateRef.current;
-      lastNetworkStateRef.current = isConnected;
-      if (!isConnected || wasConnected !== false) return;
-
-      if (pending.timer !== null || pending.inFlight) return;
-
-      pending.timer = setTimeout(() => {
-        pending.timer = null;
-        pending.inFlight = true;
+  useEffect(
+    () =>
+      onReconnect(() => {
+        if (reconnectRefetchInFlightRef.current) return;
+        reconnectRefetchInFlightRef.current = true;
         void loadMeets().finally(() => {
-          pending.inFlight = false;
+          reconnectRefetchInFlightRef.current = false;
         });
-      }, reconnectRefetchDelayMs());
-    });
-    return () => {
-      unsubscribe();
-      if (pending.timer !== null) {
-        clearTimeout(pending.timer);
-        pending.timer = null;
-      }
-    };
-  }, [loadMeets]);
+      }),
+    [loadMeets],
+  );
 
   const forceSync = useCallback(async () => {
     if (!syncManager || !selectedMeet) return;

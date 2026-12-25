@@ -4,9 +4,8 @@ import {
   MutableResource,
   ResourceCacheEntry,
   ResourceSource,
-  reconnectRefetchDelayMs,
 } from "@/lib/data/mutable-resource";
-import { subscribeToNetworkChanges } from "@/lib/networkUtils";
+import { useRetryOnReconnect } from "@/hooks/useRetryOnReconnect";
 import { useScreenTiming } from "@/hooks/useScreenTiming";
 
 export type MutableResourceState<T> = {
@@ -39,7 +38,6 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
   );
   const paramsRef = useRef(params);
   const sourceRef = useRef<ResourceSource | null>(null);
-  const lastReconnectStateRef = useRef<boolean | null>(null);
   const previousKeyRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
   const initialDataRef = useRef(initialData);
@@ -225,31 +223,14 @@ export function useMutableResource<T, TParams extends readonly unknown[]>(
     });
   }, [enabled, key, resource]);
 
-  useEffect(() => {
-    if (!enabled) return;
-
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-    const unsubscribe = subscribeToNetworkChanges((isConnected) => {
-      const previous = lastReconnectStateRef.current;
-      lastReconnectStateRef.current = isConnected;
-      if (isConnected && previous === false && reconnectTimer === null) {
-        reconnectTimer = setTimeout(() => {
-          reconnectTimer = null;
-          refresh(true).catch((refreshError) => {
-            console.error("Failed to revalidate resource after reconnect", {
-              key,
-              error: refreshError,
-            });
-          });
-        }, reconnectRefetchDelayMs());
-      }
+  useRetryOnReconnect(enabled, () => {
+    refresh(true).catch((refreshError) => {
+      console.error("Failed to revalidate resource after reconnect", {
+        key,
+        error: refreshError,
+      });
     });
-
-    return () => {
-      if (reconnectTimer !== null) clearTimeout(reconnectTimer);
-      unsubscribe();
-    };
-  }, [enabled, key, refresh]);
+  });
 
   const reportedInitialLoading = isInitialLoading || (key !== null && key !== loadStartedForKey);
   useScreenTiming(screen ?? null, { source, failed: error !== null });

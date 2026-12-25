@@ -16,7 +16,7 @@ jest.mock("@/components/ui/SubscriptionGate", () => ({
 }));
 jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
-jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => [false, jest.fn()] }));
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: false, hasChecked: true }) }));
 jest.mock("@/hooks/useMutableResource", () => ({
   useMutableResource: () => ({
     data: mockClubMeets,

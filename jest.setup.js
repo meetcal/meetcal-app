@@ -6,9 +6,7 @@ jest.mock("unpdf", () => ({
   },
 }));
 
-jest.mock("@react-native-community/netinfo", () =>
-  require("@react-native-community/netinfo/jest/netinfo-mock.js"),
-);
+jest.mock("@react-native-community/netinfo", () => require("./jest/netinfo-mock"));
 
 const fastCheckParameters = require("./jest/fast-check-config").fastCheckParameters(process.env);
 require("fast-check").configureGlobal(fastCheckParameters);

@@ -51,7 +51,7 @@ jest.mock("@/config/development", () => ({
 
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(async () => true),
-  subscribeToNetworkChanges: () => () => {},
+  onReconnect: () => () => {},
 }));
 jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("react-native-reanimated", () => ({

@@ -53,13 +53,6 @@ export type MutableResource<T, TParams extends readonly unknown[]> = {
   isEqual(left: T, right: T): boolean;
 };
 
-export const RECONNECT_REFETCH_JITTER_MAX_MS = 1500;
-
-export function reconnectRefetchDelayMs(random: () => number = Math.random): number {
-  const value = Math.floor(random() * RECONNECT_REFETCH_JITTER_MAX_MS);
-  return Math.min(Math.max(value, 0), RECONNECT_REFETCH_JITTER_MAX_MS - 1);
-}
-
 function sortObjectKeys(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(sortObjectKeys);

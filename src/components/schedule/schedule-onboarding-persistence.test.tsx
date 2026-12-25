@@ -77,7 +77,7 @@ jest.mock("@/hooks/usePaginatedSchedule", () => ({
     viewabilityConfig: {},
   }),
 }));
-jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => [false, () => {}] }));
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: false, hasChecked: true }) }));
 jest.mock("@/hooks/useScreenInsets", () => ({
   useScreenHorizontalInsets: () => ({ paddingLeft: 0, paddingRight: 0 }),
 }));

@@ -7,7 +7,8 @@ import {
   SelectedMeetProvider,
   useSelectedMeet,
 } from "@/contexts/SelectedMeetContext";
-import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/data/mutable-resource";
+import { RECONNECT_REFETCH_JITTER_MAX_MS } from "@/lib/networkUtils";
+import { dropAndRestoreConnection } from "@/test-support/network";
 import { refreshedMeetDetails } from "@/lib/launch-meet";
 
 const mockGetCachedMeets = jest.fn<Promise<Meet[]>, []>();
@@ -61,16 +62,6 @@ jest.mock("@/lib/database/schedule-resource", () => ({
 
 jest.mock("@/utils/appIntents", () => ({
   reindexAppEntities: () => mockReindexAppEntities(),
-}));
-
-let mockNetworkListener: ((isConnected: boolean) => void) | null = null;
-jest.mock("@/lib/networkUtils", () => ({
-  subscribeToNetworkChanges: (callback: (isConnected: boolean) => void) => {
-    mockNetworkListener = callback;
-    return () => {
-      mockNetworkListener = null;
-    };
-  },
 }));
 
 jest.mock("@/lib/database/sync-manager", () => ({
@@ -152,7 +143,6 @@ describe("SelectedMeetProvider", () => {
     mockSyncManagerBuilds.length = 0;
     mockSyncManagerStarts.length = 0;
     mockSyncManagerStops.length = 0;
-    mockNetworkListener = null;
     captured = null;
     jest.spyOn(console, "log").mockImplementation(() => {});
     jest.spyOn(console, "error").mockImplementation(() => {});
@@ -184,8 +174,7 @@ describe("SelectedMeetProvider", () => {
     expect(captured!.selectedMeet).toBeNull();
 
     act(() => {
-      mockNetworkListener?.(false);
-      mockNetworkListener?.(true);
+      dropAndRestoreConnection();
     });
     passReconnectJitter();
     await flush();
@@ -347,8 +336,7 @@ describe("SelectedMeetProvider", () => {
 
     act(() => {
       for (let i = 0; i < 4; i += 1) {
-        mockNetworkListener?.(false);
-        mockNetworkListener?.(true);
+        dropAndRestoreConnection();
       }
     });
     expect(mockFetchMeetsFresh).toHaveBeenCalledTimes(baseline);
@@ -358,8 +346,7 @@ describe("SelectedMeetProvider", () => {
     expect(mockFetchMeetsFresh).toHaveBeenCalledTimes(baseline + 1);
 
     act(() => {
-      mockNetworkListener?.(false);
-      mockNetworkListener?.(true);
+      dropAndRestoreConnection();
     });
     passReconnectJitter();
     await flush();

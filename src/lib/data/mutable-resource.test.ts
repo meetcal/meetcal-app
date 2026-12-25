@@ -1,7 +1,5 @@
 import {
   createMutableResource,
-  RECONNECT_REFETCH_JITTER_MAX_MS,
-  reconnectRefetchDelayMs,
 } from "@/lib/data/mutable-resource";
 
 describe("createMutableResource", () => {
@@ -129,17 +127,3 @@ describe("createMutableResource", () => {
   });
 });
 
-describe("reconnectRefetchDelayMs", () => {
-  it("spreads reconnect refetches over a bounded window", () => {
-    expect(reconnectRefetchDelayMs(() => 0)).toBe(0);
-    expect(reconnectRefetchDelayMs(() => 0.5)).toBe(
-      Math.floor(RECONNECT_REFETCH_JITTER_MAX_MS / 2),
-    );
-    expect(reconnectRefetchDelayMs(() => 1)).toBe(RECONNECT_REFETCH_JITTER_MAX_MS - 1);
-    for (let i = 0; i < 50; i += 1) {
-      const delay = reconnectRefetchDelayMs();
-      expect(delay).toBeGreaterThanOrEqual(0);
-      expect(delay).toBeLessThan(RECONNECT_REFETCH_JITTER_MAX_MS);
-    }
-  });
-});

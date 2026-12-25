@@ -5,7 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 import Purchases, { CustomerInfo } from 'react-native-purchases';
 import { OneSignal } from 'react-native-onesignal';
 import { getSimulatedSubscriptionStatus } from '@/config/development';
-import { isNetworkAvailable, subscribeToNetworkChanges } from '@/lib/networkUtils';
+import { isNetworkAvailable, watchNetworkStatus } from '@/lib/networkUtils';
 import { devLog, devWarn } from '@/lib/logger';
 import { SUBSCRIPTION_ENTITLEMENT_ID } from '@/lib/premium-intent';
 import type { ConfirmedEntitlement } from '@/lib/confirmed-entitlement';
@@ -463,27 +463,21 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
     };
   }, [recordConfirmedMembership, beginAnswer, isCurrentAnswer, saveSubscriptionCache]);
 
-  const lastConnectedRef = useRef<boolean | null>(null);
-  const onNetworkChange = useEffectEvent(async (isConnected: boolean) => {
-    devLog('Network state changed:', isConnected);
-    const wasConnected = lastConnectedRef.current;
-    lastConnectedRef.current = isConnected;
-    if (!isConnected || wasConnected === true || isLoading) return;
-
+  const refreshUnsettledSubscription = useEffectEvent(async () => {
+    if (isLoading) return;
     if (isUsingStaleCache || isSubscribed === null) {
-      devLog('Network restored with a stale or unknown entitlement, refreshing subscription...');
+      devLog('Online with a stale or unknown entitlement, refreshing subscription...');
       await checkSubscriptionStatus();
     }
   });
-  useEffect(() => {
-    const unsubscribe = subscribeToNetworkChanges((isConnected) => {
-      void onNetworkChange(isConnected);
-    });
-
-    return () => {
-      unsubscribe();
-    };
-  }, []);
+  useEffect(
+    () =>
+      watchNetworkStatus((isConnected) => {
+        devLog('Network state changed:', isConnected);
+        if (isConnected) void refreshUnsettledSubscription();
+      }),
+    [],
+  );
 
   const [recheckRequest, setRecheckRequest] = useState(0);
   useEffect(() => {

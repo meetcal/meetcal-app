@@ -8,7 +8,7 @@ import {
 import { itemAt } from "@/test-support/checked-access";
 
 jest.mock("@/lib/networkUtils", () => ({
-  subscribeToNetworkChanges: jest.fn(() => () => {}),
+  onReconnect: jest.fn(() => () => {}),
 }));
 
 type Row = { id: string };

@@ -7,7 +7,7 @@ import { getMeetData } from "@/lib/database/meet-data-reads";
 import { markMeetAthletesCurrent, saveMeetAthletes, saveMeetSchedule } from "@/lib/database/meet-data-saves";
 import { getMeetAthletesTag } from "@/lib/database/offline-store-index";
 import { fetchAthletesWithSession, fetchRosterTagged, fetchSchedule } from "@/lib/database/queries";
-import { isNetworkAvailable, subscribeToNetworkChanges } from "@/lib/networkUtils";
+import { isNetworkAvailable, onReconnect } from "@/lib/networkUtils";
 import type { Schedule } from "@/types/schedule";
 import { FRESH_SNAPSHOT_TTL_MS, isSnapshotFresh } from "@/lib/athletes";
 import { useStartListData } from "./useStartListData";
@@ -36,7 +36,7 @@ jest.mock("@/lib/database/queries", () => {
 });
 jest.mock("@/lib/networkUtils", () => ({
   isNetworkAvailable: jest.fn(),
-  subscribeToNetworkChanges: jest.fn(() => () => {}),
+  onReconnect: jest.fn(() => () => {}),
 }));
 
 const lifter = (name: string) => ({ name }) as unknown as LiftResult;
@@ -111,7 +111,7 @@ describe("useStartListData", () => {
     await mount();
     expect(hook.athletes).toEqual([]);
     expect(hook.loadFailure).toBe("offline");
-    expect(subscribeToNetworkChanges).toHaveBeenCalled();
+    expect(onReconnect).toHaveBeenCalled();
   });
 
   it("reports a failed roster request with nothing cached as an error, not an unpublished list", async () => {

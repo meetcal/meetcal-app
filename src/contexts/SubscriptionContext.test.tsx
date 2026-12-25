@@ -1,8 +1,8 @@
 import React from "react";
-import { act, create } from "react-test-renderer";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Purchases from "react-native-purchases";
-import { isNetworkAvailable } from "@/lib/networkUtils";
+import { networkListenerCount, setConnected } from "@/test-support/network";
 import {
   SubscriptionProvider,
   useSubscription,
@@ -43,30 +43,12 @@ jest.mock("react-native-onesignal", () => ({
 
 jest.mock("@/config/development", () => ({
   getSimulatedSubscriptionStatus: () => null,
-}));
-
-let mockNetworkListener: ((isConnected: boolean) => void) | null = null;
-let mockConnectedOnSubscribe: boolean | null = null;
-let mockNetworkSubscriptions = 0;
-jest.mock("@/lib/networkUtils", () => ({
-  isNetworkAvailable: jest.fn(async () => true),
-  subscribeToNetworkChanges: (callback: (isConnected: boolean) => void) => {
-    mockNetworkSubscriptions += 1;
-    mockNetworkListener = callback;
-    if (mockConnectedOnSubscribe !== null) callback(mockConnectedOnSubscribe);
-    return () => {
-      mockNetworkListener = null;
-    };
-  },
+  isOfflineModeSimulated: () => false,
 }));
 
 const mockGetCustomerInfo = Purchases.getCustomerInfo as jest.MockedFunction<
   typeof Purchases.getCustomerInfo
 >;
-const mockIsNetworkAvailable = isNetworkAvailable as jest.MockedFunction<
-  typeof isNetworkAvailable
->;
-
 const SECURE_KEY = "subscription_cache_v3";
 const LEGACY_KEY = "subscription_cache_v2";
 const REFRESH_DELAY_MS = 8000;
@@ -88,6 +70,8 @@ async function flush(): Promise<void> {
   });
 }
 
+let mountedProvider: ReactTestRenderer | null = null;
+
 async function mountProvider(): Promise<{ current: Value }> {
   const ref = { current: null as unknown as Value };
   function Consumer() {
@@ -95,7 +79,7 @@ async function mountProvider(): Promise<{ current: Value }> {
     return null;
   }
   await act(async () => {
-    create(
+    mountedProvider = create(
       <SubscriptionProvider>
         <Consumer />
       </SubscriptionProvider>,
@@ -120,15 +104,14 @@ describe("SubscriptionProvider", () => {
     jest.spyOn(console, "warn").mockImplementation(() => {});
     jest.spyOn(console, "log").mockImplementation(() => {});
     mockSecureStore.clear();
-    mockNetworkListener = null;
-    mockConnectedOnSubscribe = null;
-    mockNetworkSubscriptions = 0;
     await AsyncStorage.clear();
-    mockIsNetworkAvailable.mockResolvedValue(true);
+    setConnected(true);
     mockGetCustomerInfo.mockResolvedValue(customerInfo(null));
   });
 
   afterEach(() => {
+    act(() => mountedProvider?.unmount());
+    mountedProvider = null;
     jest.useRealTimers();
     jest.restoreAllMocks();
   });
@@ -189,7 +172,7 @@ describe("SubscriptionProvider", () => {
   );
 
   it("keeps an expired cache offline and marks it stale", async () => {
-    mockIsNetworkAvailable.mockResolvedValue(false);
+    setConnected(false);
     mockSecureStore.set(
       SECURE_KEY,
       JSON.stringify({
@@ -287,7 +270,7 @@ describe("SubscriptionProvider", () => {
   });
 
   it("offline with no cache, is unknown (not loading) and re-checks on reconnect", async () => {
-    mockIsNetworkAvailable.mockResolvedValue(false);
+    setConnected(false);
 
     const value = await mountProvider();
     expect(value.current.isSubscribed).toBeNull();
@@ -295,10 +278,9 @@ describe("SubscriptionProvider", () => {
     expect(value.current.isLoading).toBe(false);
     expect(mockGetCustomerInfo).not.toHaveBeenCalled();
 
-    mockIsNetworkAvailable.mockResolvedValue(true);
     mockGetCustomerInfo.mockResolvedValue(customerInfo("meetcal_quarterly"));
     await act(async () => {
-      mockNetworkListener?.(true);
+      setConnected(true);
     });
     await flush();
 
@@ -307,7 +289,7 @@ describe("SubscriptionProvider", () => {
   });
 
   it("does not loop checks when RevenueCat fails while online", async () => {
-    mockConnectedOnSubscribe = true;
+    const listenersBefore = networkListenerCount();
     mockGetCustomerInfo.mockImplementation(() =>
       mockGetCustomerInfo.mock.calls.length > 5
         ? new Promise(() => {})
@@ -321,18 +303,21 @@ describe("SubscriptionProvider", () => {
     await flush();
 
     expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
-    expect(mockNetworkSubscriptions).toBe(1);
+    expect(networkListenerCount()).toBe(listenersBefore + 1);
     expect(value.current.isSubscribed).toBeNull();
     expect(value.current.isLoading).toBe(false);
   });
 
   it("recheckSubscription asks RevenueCat again", async () => {
-    mockIsNetworkAvailable.mockResolvedValue(false);
+    setConnected(false);
     const value = await mountProvider();
     expect(value.current.isSubscribed).toBeNull();
 
-    mockIsNetworkAvailable.mockResolvedValue(true);
-    mockGetCustomerInfo.mockResolvedValue(customerInfo(null));
+    await act(async () => {
+      setConnected(true);
+    });
+    await flush();
+    mockGetCustomerInfo.mockClear();
     await act(async () => {
       value.current.recheckSubscription();
     });
@@ -343,7 +328,7 @@ describe("SubscriptionProvider", () => {
   });
 
   it("re-checks on reconnect only while running on a stale cache", async () => {
-    mockIsNetworkAvailable.mockResolvedValue(false);
+    setConnected(false);
     mockSecureStore.set(
       SECURE_KEY,
       JSON.stringify({
@@ -359,10 +344,9 @@ describe("SubscriptionProvider", () => {
     expect(value.current.isUsingStaleCache).toBe(true);
     expect(mockGetCustomerInfo).not.toHaveBeenCalled();
 
-    mockIsNetworkAvailable.mockResolvedValue(true);
     mockGetCustomerInfo.mockResolvedValue(customerInfo("meetcal_quarterly"));
     await act(async () => {
-      mockNetworkListener?.(true);
+      setConnected(true);
     });
     await flush();
 
@@ -371,7 +355,7 @@ describe("SubscriptionProvider", () => {
     expect(value.current.isSubscribed).toBe(true);
 
     await act(async () => {
-      mockNetworkListener?.(true);
+      setConnected(true);
     });
     await flush();
     expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
@@ -689,7 +673,7 @@ describe("SubscriptionProvider", () => {
 
   it("reports a failed restore as not subscribed and keeps the current state", async () => {
     (Purchases.restorePurchases as jest.Mock).mockRejectedValue(new Error("store down"));
-    mockIsNetworkAvailable.mockResolvedValue(false);
+    setConnected(false);
     const value = await mountProvider();
 
     let restored: boolean | undefined;

@@ -20,7 +20,7 @@ jest.mock("@/lib/database/meet-data-saves", () => ({
 }));
 
 jest.mock("@/lib/networkUtils", () => ({
-  subscribeToNetworkChanges: jest.fn(() => () => {}),
+  onReconnect: jest.fn(() => () => {}),
 }));
 
 jest.mock("@/config/dev-mock-meet", () => ({

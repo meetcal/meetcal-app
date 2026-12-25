@@ -30,7 +30,7 @@ jest.mock("@/contexts/SubscriptionContext", () => ({
 
 let mockIsOffline = false;
 jest.mock("@/hooks/useIsOffline", () => ({
-  useIsOffline: () => [mockIsOffline, () => {}],
+  useIsOffline: () => ({ isOffline: mockIsOffline, hasChecked: true }),
 }));
 
 let mockUser: { user: { id: string } | null; isLoaded: boolean } = {

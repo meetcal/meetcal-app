@@ -21,7 +21,7 @@ jest.mock("@/lib/database/queries", () => ({
   fetchSchedule: (meet: string) => mockFetchSchedule(meet),
 }));
 jest.mock("@/lib/networkUtils", () => ({
-  subscribeToNetworkChanges: jest.fn(() => () => {}),
+  onReconnect: jest.fn(() => () => {}),
   isNetworkAvailable: async () => true,
 }));
 

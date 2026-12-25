@@ -67,7 +67,7 @@ jest.mock("@/lib/share-image", () => ({
   captureViewAsPng: jest.fn(),
   shareImageFile: jest.fn(),
 }));
-jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => [false, jest.fn()] }));
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: false, hasChecked: true }) }));
 jest.mock("@/lib/api/results-api", () => ({ searchApi: jest.fn() }));
 jest.mock("@/lib/api/wrapped-api", () => ({ fetchWrapped: jest.fn() }));
 

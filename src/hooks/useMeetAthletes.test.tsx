@@ -7,7 +7,7 @@ import { fetchAthletesWithSession } from '@/lib/database/queries';
 import type { LiftResult } from '@/data/types/athletes';
 
 jest.mock('@/lib/networkUtils', () => ({
-  subscribeToNetworkChanges: jest.fn(() => () => {}),
+  onReconnect: jest.fn(() => () => {}),
 }));
 jest.mock('@/lib/database/meet-data-reads', () => ({ getMeetData: jest.fn() }));
 jest.mock('@/lib/database/session-roster-cache', () => ({

@@ -7,7 +7,7 @@ import type { UseMeetAthletesReturn } from "@/hooks/useMeetAthletes";
 
 jest.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ currentTheme: "light" }) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
-jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => [false, jest.fn()] }));
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: false, hasChecked: true }) }));
 let mockAccess = "denied";
 jest.mock("@/hooks/useRequirePremium", () => ({
   useRequirePremium: () => ({

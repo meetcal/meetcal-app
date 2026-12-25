@@ -21,7 +21,7 @@ jest.mock("@/contexts/SubscriptionContext", () => ({
 jest.mock("@/hooks/useRequirePremium", () => ({
   useRequirePremium: () => ({ access: mockAccess, requirePremium: mockRequirePremium }),
 }));
-jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => [false, jest.fn()] }));
+jest.mock("@/hooks/useIsOffline", () => ({ useIsOffline: () => ({ isOffline: false, hasChecked: true }) }));
 jest.mock("@/hooks/useRetryOnReconnect", () => ({ useRetryOnReconnect: jest.fn() }));
 jest.mock("@/lib/start-list-api", () => ({ getLastYearBests: (name: string) => mockBests(name) }));
 jest.mock("@/lib/database/queries", () => ({

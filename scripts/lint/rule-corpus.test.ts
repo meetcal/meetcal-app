@@ -64,6 +64,12 @@ const CORPUS: CorpusEntry[] = [
   },
   {
     rule: 'meetcal-owners/one-owner',
+    file: 'src/hooks/corpus/connection.ts',
+    violation: "import { addEventListener } from '@react-native-community/netinfo';\nexport { addEventListener };\n",
+    clean: "import { onReconnect } from '@/lib/networkUtils';\nexport { onReconnect };\n",
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
     file: 'convex/scrapers/corpus/directSync.ts',
     violation: "import { internal } from '../../_generated/api';\nexport const upsert = internal.ingest.upsertRecords;\n",
     clean: "import { syncRecordType } from '../lib/recordSync';\nexport const sync = syncRecordType;\n",

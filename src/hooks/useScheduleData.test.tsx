@@ -25,7 +25,7 @@ jest.mock("@/lib/database/queries", () => ({
 }));
 
 jest.mock("@/lib/networkUtils", () => ({
-  subscribeToNetworkChanges: jest.fn(() => () => {}),
+  onReconnect: jest.fn(() => () => {}),
 }));
 
 const DAY: Schedule[number] = {

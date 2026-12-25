@@ -31,6 +31,7 @@ import { MAX_RECONCILE_FETCHES } from "@/lib/saved-sessions-load";
 import type { LiftResult } from "@/data/types/athletes";
 import type { Schedule } from "@/types/schedule";
 import { itemAt } from "@/test-support/checked-access";
+import { dropAndRestoreConnection, setConnected } from "@/test-support/network";
 
 let mockClerkUser: { id: string } | null = null;
 let mockClerkLoaded = false;
@@ -48,20 +49,14 @@ jest.mock("@clerk/expo", () => ({
   useAuth: () => ({ getToken: mockGetToken }),
 }));
 
-const mockNetworkListeners = new Set<(isConnected: boolean) => void>();
-const mockNetworkListener = (isConnected: boolean) => {
-  for (const listener of [...mockNetworkListeners]) listener(isConnected);
-};
 let mockIsNetworkAvailable = true;
-jest.mock("@/lib/networkUtils", () => ({
-  subscribeToNetworkChanges: (callback: (isConnected: boolean) => void) => {
-    mockNetworkListeners.add(callback);
-    return () => {
-      mockNetworkListeners.delete(callback);
-    };
-  },
-  isNetworkAvailable: async () => mockIsNetworkAvailable,
-}));
+jest.mock("@/lib/networkUtils", () => {
+  const { onReconnect } = jest.requireActual<typeof import("@/lib/networkUtils")>("@/lib/networkUtils");
+  return {
+    onReconnect: (listener: () => void) => onReconnect(listener, { jitter: false }),
+    isNetworkAvailable: async () => mockIsNetworkAvailable,
+  };
+});
 
 let mockIsSubscribed: boolean | null = true;
 let mockConfirmedIsSubscribed: boolean | null = true;
@@ -82,10 +77,6 @@ jest.mock("@/hooks/useScheduleData", () => ({
     schedule: meet ? mockSelectedMeetSchedule : [],
     isLoading: false,
   }),
-}));
-
-jest.mock("@/lib/data/mutable-resource", () => ({
-  reconnectRefetchDelayMs: () => 0,
 }));
 
 let mockSelectedMeet: string | null = null;
@@ -841,14 +832,13 @@ describe("server reconcile with the pending-writes outbox", () => {
     mockPutSavedSession.mockClear();
 
     await act(async () => {
-      mockNetworkListener?.(true);
+      setConnected(true);
     });
     await flush();
     expect(mockPutSavedSession).not.toHaveBeenCalled();
 
     await act(async () => {
-      mockNetworkListener?.(false);
-      mockNetworkListener?.(true);
+      dropAndRestoreConnection();
     });
     await flush();
 
@@ -1266,8 +1256,7 @@ describe("signed-out Clerk and the cached user", () => {
 
     mockIsNetworkAvailable = true;
     await act(async () => {
-      mockNetworkListener(false);
-      mockNetworkListener(true);
+      dropAndRestoreConnection();
     });
     await flush();
 
@@ -1838,8 +1827,7 @@ describe("other devices' changes reach the list on resume (#399)", () => {
     mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-14-Red")]);
     now += 10_000;
     await act(async () => {
-      mockNetworkListener(false);
-      mockNetworkListener(true);
+      dropAndRestoreConnection();
     });
     await flush();
     expect(mockFetchSavedSessions).toHaveBeenCalledTimes(3);
@@ -1860,8 +1848,7 @@ describe("other devices' changes reach the list on resume (#399)", () => {
     await resumeAfter(5 * 60_000);
     mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-14-Red")]);
     await act(async () => {
-      mockNetworkListener(false);
-      mockNetworkListener(true);
+      dropAndRestoreConnection();
     });
     await flush();
     expect(mockFetchSavedSessions).toHaveBeenCalledTimes(2);
@@ -1889,8 +1876,7 @@ describe("other devices' changes reach the list on resume (#399)", () => {
     });
     expect(countPendingWrites(await readOutbox("user_1"))).toBe(1);
     await act(async () => {
-      mockNetworkListener(false);
-      mockNetworkListener(true);
+      dropAndRestoreConnection();
     });
     await flush();
     await act(async () => fail());
@@ -1905,8 +1891,7 @@ describe("other devices' changes reach the list on resume (#399)", () => {
     mockFetchSavedSessions.mockResolvedValue([apiRow("Test-Meet-14-Red")]);
     now += 5 * 60_000;
     await act(async () => {
-      mockNetworkListener(false);
-      mockNetworkListener(true);
+      dropAndRestoreConnection();
     });
     await flush();
     expect(hook.current.savedSessions.map((s) => s.id)).toEqual(["Test-Meet-14-Red"]);

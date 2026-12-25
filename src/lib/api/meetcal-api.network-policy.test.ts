@@ -13,7 +13,7 @@ beforeEach(subscribeTestUser);
 const mockIsNetworkAvailable = jest.fn(async () => true);
 jest.mock('@/lib/networkUtils', () => ({
   isNetworkAvailable: () => mockIsNetworkAvailable(),
-  subscribeToNetworkChanges: () => () => {},
+  onReconnect: () => () => {},
 }));
 
 type Step = (call: ApiCall) => Promise<unknown>;

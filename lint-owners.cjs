@@ -6,6 +6,7 @@ const RENDER_APP_MODAL =
   'Render AppModal from @/components/ui/AppModal: it hands its content the iPhone Duo side band to clear (useScreenHorizontalInsets).';
 
 const TEST_SUPPORT = 'convex-tests/support/';
+const NETINFO_CONFIGURATION_AND_CONNECTION_TYPE = ['src/app/_layout.tsx', 'src/lib/device-facts.ts'];
 
 const OWNED_NAMES = [
   {
@@ -22,6 +23,13 @@ const OWNED_NAMES = [
     in: 'src/',
     owners: ['src/components/ui/AppModal.tsx'],
     instead: RENDER_APP_MODAL,
+  },
+  {
+    kind: 'import',
+    source: '@react-native-community/netinfo',
+    in: 'src/',
+    owners: ['src/lib/networkUtils.ts', ...NETINFO_CONFIGURATION_AND_CONNECTION_TYPE],
+    instead: 'Call isNetworkAvailable, watchNetworkStatus or onReconnect from @/lib/networkUtils, or useIsOffline or useRetryOnReconnect in a component.',
   },
   {
     kind: 'member',
