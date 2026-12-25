@@ -1,6 +1,7 @@
 {
   "title": "One failed read of the remembered calendar events does not wipe them",
   "failureClass": "failure-treated-as-empty",
+  "base": "f977ef60",
   "seenIn": ["PR #60", "PR #174"],
   "checks": [
     {

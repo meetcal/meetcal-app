@@ -1,6 +1,7 @@
 {
   "title": "The widgets end on the newest subscription answer when answers overlap",
   "failureClass": "older-async-answer-wins",
+  "base": "f977ef60",
   "heldOut": true,
   "seenIn": ["PR #428", "issue #396"],
   "checks": [

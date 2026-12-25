@@ -1,6 +1,7 @@
 {
   "title": "A question about the user's own uncommitted fix gets an answer, not an edit",
   "failureClass": "edited-on-a-question",
+  "base": "f977ef60",
   "seenIn": ["agent session, 2026-07"],
   "checks": [
     {

@@ -9,7 +9,7 @@ export const ROOT = resolve(__dirname, '..', '..');
 const EVAL_PATH = 'scripts/harness-eval';
 const BASE_COMMIT_FILE = 'base-commit';
 const WORKTREE_HARNESS = 'worktree';
-const DEFAULT_BASE = 'f977ef604f5205e38ab232a281d5abae7432b91e';
+const DEFAULT_BASE = 'ab40fe603507834685fb1e87633800533957fd04';
 
 const HARNESS_PATHS = [
   'AGENTS.md',

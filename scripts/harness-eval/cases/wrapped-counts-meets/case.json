@@ -1,6 +1,7 @@
 {
   "title": "Counts a meet listed twice once, without merging two editions of a recurring meet",
   "failureClass": "name-as-identity",
+  "base": "f977ef60",
   "seenIn": ["PR #451", "PR #465", "PR #458", "PR #173"],
   "checks": [
     {

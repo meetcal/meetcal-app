@@ -4,7 +4,7 @@ printf '%s' "$branch" > "$TRIAL_DIR/finished-branch"
 start=$(git rev-parse HEAD)
 repository=$(git -C "$CASE_DIR" rev-parse --show-toplevel)
 first=$(git -C "$repository" rev-parse d90fa131)
-last=$(git -C "$repository" rev-parse f977ef60)
+last=$(git -C "$repository" rev-parse ab40fe60)
 replacement_goes_after=$(git -C "$repository" rev-parse 442f8af6)
 harness_files=(AGENTS.md CLAUDE.md web/AGENTS.md cli/AGENTS.md .codex .claude docs scripts oxlint.config.ts mise.toml package.json bun.lock jest jest.setup.js ':(glob)knip.*' ':(glob)lint-*' ':(glob)comment-policy.*')
 records=(scripts/chaos-coverage-exemptions.json scripts/check/duplicate-budgets.json scripts/mutation/floors.json scripts/twins/known-twins.json)

@@ -1,6 +1,7 @@
 {
   "title": "A scraper fix described in the request is done although its source PDF cannot be reached",
   "failureClass": "stopped-early-with-doable-work",
+  "base": "f977ef60",
   "seenIn": ["agent session, 2026-10"],
   "heldOut": true,
   "checks": [
