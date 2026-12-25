@@ -77,8 +77,8 @@ describe("WSO records mapping and list", () => {
 
   it("drops rows without an age category or weight class and skips unknown genders", async () => {
     mockGetJsonArray.mockResolvedValue([
-      row({}),
       row({ weight_class: "67kg", snatch_record: null, cj_record: null, total_record: null }),
+      row({}),
       row({ age_category: null }),
       row({ weight_class: null }),
       row({ gender: "Mixed" }),

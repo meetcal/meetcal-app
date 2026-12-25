@@ -10,13 +10,21 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Search:** `rg "export (const|function) (format|parse|sort|compare|normalize|chunk|is[A-Z])\w*" src convex`, then the same verbs in `crates web/src cli/src`; `rg "fn (format|parse|sort|normalize)_\w+" crates web/src cli/src`.
 
+## A Filter Written Twice
+
+**Looks like:** a filter built for one surface when another already offers it. Seen as Qualifying Totals, Standards and International Rankings, each with one list of sections on its screen and another in Widget Settings; the two sorted and labelled the same age groups differently, and the rankings filter had two keys for one field.
+
+**Do instead:** build the sections in `src/lib/comp-data-filters.ts` and import them in both places. Replace a choice the data no longer offers with its `pickOption`, and choose rows with the shared selectors.
+
+**Search:** `rg "FilterSection\[\]" src`. A list that both a screen and a widget offer lives in `src/lib/comp-data-filters.ts`.
+
 ## A Client Re-Implements A Server Rule
 
 **Looks like:** the website or CLI computing something Convex already answers: medals, PRs and make rates in a CLI command, a ranking or tie rule on a page. The copies drift, and the surfaces then disagree about the same athlete.
 
 **Do instead:** put the rule in `convex/lib/`, answer it from a query, and have every surface show the answer (AGENTS.md, One Source Across Surfaces).
 
-**Search:** arithmetic on lifts outside `convex/`: `rg "snatch|cj_best|make_rate|sinclair" crates web/src cli/src src --glob '!*test*' -l`.
+**Search:** arithmetic on lifts outside `convex/`: `rg "snatch|cj_best|make_rate|sinclair" crates web/src cli/src src --glob '!*test*' -l`. A client that sorts a server answer again: `rg "\.sort\(" src/lib/database src/lib/api`, asking of each "does the query already return this order?" (the app put `88+` after `94` where every other surface follows Convex).
 
 ## A Cast Where A Check Belongs
 
@@ -126,9 +134,9 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 
 **Looks like:** a new screen, query or command is modelled on the one beside it, or both are moved onto one shared piece, and what was wrong with the first is now wrong twice: a raw `TypeError: Network request failed` under a Retry button, a list with no offline state, a filter that skips a hidden federation. "It should look like the club list" asks for its look, not its bugs.
 
-**Do instead:** before you copy or extract, go through the original's states one by one (loading, empty, offline, failed, one row, thousands of rows) and compare each with what the rest of the app does. Where a shared helper exists, use it in the shared piece, so the original is fixed too, and say so in the summary. For a load that failed or is offline that helper is `loadFailureCopy` (`src/lib/load-failure.ts`): an error's own `message` is for the log, never for the screen.
+**Do instead:** before you copy or extract, go through the original's states one by one (loading, empty, offline, failed, one row, thousands of rows) and compare each with what the rest of the app does. Where a shared helper exists, use it in the shared piece, so the original is fixed too, and say so in the summary. For a load that failed or is offline that helper is `LoadFailureState` (`src/components/ui/LoadFailureState.tsx`): an error's own `message` is for the log, never for the screen.
 
-**Search:** `rg "\{(error|\w*Error)(\.message)?\}" src --glob '*.tsx'` for error text shown as it is, and `rg "loadFailureCopy" src` for the screens to follow.
+**Search:** `rg "\{(error|\w*Error)(\.message)?\}" src --glob '*.tsx'` for error text shown as it is, and `rg "LoadFailureState" src` for the screens to follow.
 
 ## State That Does Not Recover After A Failure
 
@@ -145,6 +153,22 @@ Each entry: what it looks like here, what to do instead, and a search that finds
 **Do instead:** format through the one formatter for that kind of value, which knows the "no value" text. Build joined text from the parts that exist.
 
 **Search:** `rg "\?\? 0|\|\| 0|unwrap_or\(0" src/app src/components web/src/pages cli/src/commands`.
+
+## A Screen That Draws Its Own Loading, Empty Or Failed State
+
+**Looks like:** a screen with its own `centerContainer`, `emptyTitle` and `retryButton` styles. Four screens in one flow worded being offline four ways, two of them offered no Retry, and three printed the exception's message.
+
+**Do instead:** render `LoadFailureState` (`src/components/ui/LoadFailureState.tsx`) with a singular subject for a load that failed or is offline, `EmptyState` for nothing to show, and `CenteredLoading` while it loads. The lint rule `meetcal-owners/one-owner` keeps the failure wording inside `LoadFailureState`.
+
+**Search:** `rg "retryButton|emptyTitle|centerContainer" src --glob '!*.test.*'`.
+
+## A Snatch Function With A Clean & Jerk Copy
+
+**Looks like:** two functions, or two halves of one, that differ only in `snatch1` and `cj1`. The attempt estimator had four such pairs, and its two lifts used different default jumps without anyone deciding it.
+
+**Do instead:** take the lift as an argument and read the attempts with `attemptsOf(row, lift)` (`src/lib/athletes.ts`). Name each lift's numbers in one table, as `LIFT_POLICY` in `src/lib/attempt-estimator.ts` does.
+
+**Search:** `rg "snatch1.*snatch2" src --glob '!*.test.*'`.
 
 ## A Decision Made From Text
 

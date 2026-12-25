@@ -1,7 +1,5 @@
 import type { AthleteBests, AthleteMeetResult } from "@/data/types/athletes";
-import { fetchApiYearBestsByNames } from "@/lib/api/results-api";
-import { maxSuccessfulAttempt, uniqueAthleteNames } from "@/lib/athletes";
-import { saveAthleteBestsBatch } from "@/lib/database/athlete-bests-store";
+import { attemptsOf, maxSuccessfulAttempt } from "@/lib/athletes";
 import {
   getHistoryCutoffDate,
   toMeetCalendarDate,
@@ -18,8 +16,8 @@ export function emptyBests(): AthleteBests {
 }
 
 export function deriveRowBests(row: Partial<ResultRowLifts>): AthleteBests {
-  const snatch = maxSuccessfulAttempt([row.snatch_best, row.snatch1, row.snatch2, row.snatch3]);
-  const cj = maxSuccessfulAttempt([row.cj_best, row.cj1, row.cj2, row.cj3]);
+  const snatch = maxSuccessfulAttempt([row.snatch_best, ...attemptsOf(row, "snatch")]);
+  const cj = maxSuccessfulAttempt([row.cj_best, ...attemptsOf(row, "cj")]);
   let total: number | null;
   if (typeof row.total === "number") {
     total = row.total > 0 ? row.total : null;
@@ -65,42 +63,4 @@ export function deriveDownloadedBests(
     return !day || day >= cutoffDate;
   });
   return recent.length > 0 ? deriveBestsFromResults(recent) : deriveMostRecentMeetBests(rows);
-}
-
-function fromApiBests(row: { bestSnatch: number; bestCJ: number; bestTotal: number }): AthleteBests {
-  return {
-    snatch_best: row.bestSnatch > 0 ? row.bestSnatch : null,
-    cj_best: row.bestCJ > 0 ? row.bestCJ : null,
-    total: row.bestTotal > 0 ? row.bestTotal : null,
-  };
-}
-
-export type AthleteBestsLookup = {
-  answered: Record<string, AthleteBests>;
-  unanswered: string[];
-};
-
-export async function lookUpAthleteBests(names: readonly string[]): Promise<AthleteBestsLookup> {
-  const uniqueNames = uniqueAthleteNames(names);
-  const answered: Record<string, AthleteBests> = {};
-  if (uniqueNames.length === 0) return { answered, unanswered: [] };
-
-  const bestsOrLatest = await fetchApiYearBestsByNames(uniqueNames, getHistoryCutoffDate(YEAR_BESTS_YEARS), {
-    latestWhenEmpty: true,
-  });
-  const unanswered: string[] = [];
-  for (const name of uniqueNames) {
-    const row = bestsOrLatest[name];
-    if (row) answered[name] = fromApiBests(row);
-    else unanswered.push(name);
-  }
-
-  if (Object.keys(answered).length > 0) {
-    try {
-      await saveAthleteBestsBatch(answered);
-    } catch (error) {
-      console.warn("Could not store athlete bests:", error);
-    }
-  }
-  return { answered, unanswered };
 }

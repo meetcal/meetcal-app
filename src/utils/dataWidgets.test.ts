@@ -2,14 +2,9 @@ import { NativeModules, Platform } from "react-native";
 
 import {
   buildDataWidgetPayloads,
-  buildIntlRankingsFilterSections,
   buildIntlRankingsWidgetPayload,
-  buildQualifyingTotalsFilterSections,
   buildQualifyingTotalsWidgetPayload,
-  buildRankingAgeCategoryOptions,
   buildStandardsWidgetPayload,
-  buildTotalsAgeGroupOptions,
-  buildWidgetFilterOptions,
   defaultWidgetSettings,
   getDataWidgetWriteCount,
   hasResolvedWidgetFilters,
@@ -21,6 +16,7 @@ import {
   WIDGET_PAYLOAD_ROW_LIMIT,
   WidgetSettings,
 } from "@/utils/dataWidgets";
+import { rankingMeets } from "@/lib/comp-data-filters";
 import type { IntlRanking } from "@/lib/database/fetchIntlRankings";
 import { computeDefaultRankingFilters } from "@/lib/rankings-filters";
 import type { QualifyingTotalsData } from "@/lib/database/fetch-qualifying-totals";
@@ -189,6 +185,13 @@ describe("data widget payloads", () => {
     ).toHaveLength(WIDGET_PAYLOAD_ROW_LIMIT);
   });
 
+  it("names a university group the way its screen does", () => {
+    const totals = { Nationals: { University: { Men: { "60kg": 200 }, Women: {} } } };
+    expect(
+      buildQualifyingTotalsWidgetPayload(totals, { event: "Nationals", gender: "Men", ageGroup: "University" }).subtitle,
+    ).toContain("University");
+  });
+
   it("renders an empty payload rather than throwing on empty data", () => {
     expect(
       buildQualifyingTotalsWidgetPayload(
@@ -239,39 +242,6 @@ describe("widget filter policy", () => {
     ranking({ meet: "Pan Ams", ageCategory: "Senior", gender: "Women" }),
   ];
 
-  it("derives sorted, de-duplicated, non-empty option lists", () => {
-    expect(buildWidgetFilterOptions(totalsData, rankings)).toEqual({
-      events: ["American Open", "Nationals"],
-      rankingMeets: ["Pan Ams", "Worlds"],
-      rankingGenders: ["Men", "Women"],
-    });
-  });
-
-  it("returns empty option lists for empty data rather than throwing", () => {
-    expect(buildWidgetFilterOptions({}, [])).toEqual({
-      events: [],
-      rankingMeets: [],
-      rankingGenders: [],
-    });
-    expect(buildTotalsAgeGroupOptions({}, "Nationals")).toEqual([]);
-    expect(buildTotalsAgeGroupOptions(totalsData, "")).toEqual([]);
-    expect(buildRankingAgeCategoryOptions([], "Worlds")).toEqual([]);
-  });
-
-  it("orders age options by age-group rank, not alphabetically", () => {
-    expect(buildTotalsAgeGroupOptions(totalsData, "Nationals")).toEqual([
-      "Junior",
-      "Senior",
-    ]);
-    expect(buildRankingAgeCategoryOptions(rankings, "")).toEqual([
-      "Junior",
-      "Senior",
-    ]);
-    expect(buildRankingAgeCategoryOptions(rankings, "Pan Ams")).toEqual([
-      "Senior",
-    ]);
-  });
-
   describe("normalizeWidgetSettings", () => {
     it("returns the same object when every stored filter still resolves", () => {
       const settings: WidgetSettings = {
@@ -304,9 +274,7 @@ describe("widget filter policy", () => {
         normalizeWidgetSettings(defaultWidgetSettings, totalsData, rankings)
           .intlRankings.meet,
       ).toBe(computeDefaultRankingFilters(rankings).meet);
-      expect(buildWidgetFilterOptions(totalsData, rankings).rankingMeets[0]).toBe(
-        "Pan Ams",
-      );
+      expect(rankingMeets(rankings)[0]).toBe("Pan Ams");
     });
 
     it("keeps a meet the user chose that is not the default", () => {
@@ -320,17 +288,12 @@ describe("widget filter policy", () => {
       ).toEqual({ meet: "Pan Ams", ageCategory: "Senior", gender: "Women" });
     });
 
-    it("heals a retired event to the newest season's Nationals and lists newest first", () => {
+    it("heals a retired event to the newest season's Nationals", () => {
       const seasons: QualifyingTotalsData = {
         "2026 Virus Finals": { Senior: { Men: { "60kg": 183 }, Women: {} } },
         "2027 Nationals": { Senior: { Men: { "60kg": 209 }, Women: {} } },
         "2027 Nationals (Adaptive)": { Senior: { Men: { "60kg": 105 }, Women: {} } },
       };
-      expect(buildWidgetFilterOptions(seasons, []).events).toEqual([
-        "2027 Nationals",
-        "2027 Nationals (Adaptive)",
-        "2026 Virus Finals",
-      ]);
       expect(
         normalizeWidgetSettings(defaultWidgetSettings, seasons, rankings)
           .qualifyingTotals.event,
@@ -426,51 +389,6 @@ describe("widget filter policy", () => {
           rankings,
         ),
       ).toBe(false);
-    });
-  });
-
-  describe("filter sections", () => {
-    it("labels total age groups and depends on the selected event", () => {
-      const sections = buildQualifyingTotalsFilterSections(
-        totalsData,
-        "American Open",
-      );
-      expect(sections.map((section) => section.id)).toEqual([
-        "event",
-        "gender",
-        "ageGroup",
-      ]);
-      expect(itemAt(sections, 0).options.map((option) => option.value)).toEqual([
-        "American Open",
-        "Nationals",
-      ]);
-      expect(itemAt(sections, 2).dependsOn).toEqual(["event"]);
-      expect(itemAt(sections, 2).options).toEqual([
-        { value: "Senior", label: "Senior" },
-      ]);
-    });
-
-    it("narrows ranking age categories to the selected meet", () => {
-      const sections = buildIntlRankingsFilterSections(rankings, "Pan Ams");
-      expect(sections.map((section) => section.id)).toEqual([
-        "meet",
-        "ageCategory",
-        "gender",
-      ]);
-      expect(itemAt(sections, 1).options).toEqual([
-        { value: "Senior", label: "Senior" },
-      ]);
-      expect(itemAt(sections, 2).options.map((option) => option.value)).toEqual([
-        "Men",
-        "Women",
-      ]);
-    });
-
-    it("renders empty option lists rather than throwing with no data", () => {
-      expect(
-        itemAt(buildQualifyingTotalsFilterSections({}, ""), 0).options,
-      ).toEqual([]);
-      expect(itemAt(buildIntlRankingsFilterSections([], ""), 0).options).toEqual([]);
     });
   });
 });

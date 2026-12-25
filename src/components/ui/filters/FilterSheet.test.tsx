@@ -1,12 +1,15 @@
 import React from "react";
 import { Modal, StyleSheet, Text, View } from "react-native";
 import { act, create, type ReactTestInstance } from "react-test-renderer";
-import { showToast, ToastHost } from "@/components/ui/Toast";
+import { ToastHost } from "@/components/ui/Toast";
 import FilterSheet from "@/components/ui/filters/FilterSheet.ios";
+import { WindowInsetsProvider } from "@/contexts/WindowInsetsContext";
+import { showToast } from "@/lib/toast";
 
 jest.mock("@/components/ui/IconSymbol", () => ({ IconSymbol: () => null }));
 jest.mock("@/lib/haptics", () => ({ successNotification: jest.fn(), errorNotification: jest.fn() }));
 jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual<object>("react-native-safe-area-context"),
   SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 84, right: 0 }),
 }));
@@ -58,13 +61,15 @@ const AndroidFilterSheet = jest.requireActual<{ default: typeof FilterSheet }>(
 ).default;
 
 describe("FilterSheet (Android)", () => {
-  it("offsets the sheet from the side band rather than running under it", () => {
+  it("keeps the sheet below the window's top inset and off the side band", () => {
     let tree!: ReturnType<typeof create>;
     act(() => {
       tree = create(
-        <AndroidFilterSheet visible onClose={jest.fn()} header={<Text>Club</Text>}>
-          <Text>Body</Text>
-        </AndroidFilterSheet>,
+        <WindowInsetsProvider value={{ top: 24, bottom: 0, left: 84, right: 0 }}>
+          <AndroidFilterSheet visible onClose={jest.fn()} header={<Text>Club</Text>}>
+            <Text>Body</Text>
+          </AndroidFilterSheet>
+        </WindowInsetsProvider>,
       );
     });
 
@@ -72,7 +77,7 @@ describe("FilterSheet (Android)", () => {
       (node) => StyleSheet.flatten(node.props.style)?.borderTopLeftRadius === 16,
     )[0];
     const style = StyleSheet.flatten(sheet?.props.style);
-    expect({ left: style.left, right: style.right }).toEqual({ left: 84, right: 0 });
+    expect({ left: style.left, right: style.right, top: style.top }).toEqual({ left: 84, right: 0, top: 34 });
   });
 });
 

@@ -2,7 +2,7 @@ import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Purchases from "react-native-purchases";
-import { networkListenerCount, setConnected } from "@/test-support/network";
+import { dropAndRestoreConnection, networkListenerCount, setConnected } from "@/test-support/network";
 import {
   SubscriptionProvider,
   useSubscription,
@@ -91,6 +91,13 @@ async function runInitialRefresh(): Promise<void> {
   await flushEffects();
 }
 
+async function reconnect(): Promise<void> {
+  await act(async () => {
+    dropAndRestoreConnection();
+  });
+  await flushEffects();
+}
+
 describe("SubscriptionProvider", () => {
   beforeEach(async () => {
     jest.useFakeTimers();
@@ -122,7 +129,7 @@ describe("SubscriptionProvider", () => {
     expect(value.current.isLoading).toBe(false);
     expect(value.current.isSubscribed).toBe(true);
     expect(value.current.subscriptionType).toBe("quarterly");
-    expect(value.current.isUsingStaleCache).toBe(false);
+    await reconnect();
     expect(mockGetCustomerInfo).not.toHaveBeenCalled();
   });
 
@@ -166,7 +173,7 @@ describe("SubscriptionProvider", () => {
     },
   );
 
-  it("keeps an expired cache offline and marks it stale", async () => {
+  it("keeps an expired cache offline", async () => {
     setConnected(false);
     mockSecureStore.set(
       SECURE_KEY,
@@ -180,13 +187,11 @@ describe("SubscriptionProvider", () => {
 
     const value = await mountProvider();
     expect(value.current.isSubscribed).toBe(true);
-    expect(value.current.isUsingStaleCache).toBe(true);
 
     await runInitialRefresh();
 
     expect(mockGetCustomerInfo).not.toHaveBeenCalled();
     expect(value.current.isSubscribed).toBe(true);
-    expect(value.current.isUsingStaleCache).toBe(true);
     expect(value.current.isLoading).toBe(false);
   });
 
@@ -203,12 +208,12 @@ describe("SubscriptionProvider", () => {
     expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
     expect(value.current.isSubscribed).toBe(true);
     expect(value.current.subscriptionType).toBe("lifetime");
-    expect(value.current.isUsingStaleCache).toBe(false);
     expect(JSON.parse(mockSecureStore.get(SECURE_KEY) ?? "null")).toMatchObject({
       isSubscribed: true,
       subscriptionType: "lifetime",
     });
-    expect(value.current.lastSyncTimestamp).not.toBeNull();
+    await reconnect();
+    expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
   });
 
   it("reports an inactive entitlement as free, overriding a stale subscribed cache", async () => {
@@ -224,16 +229,15 @@ describe("SubscriptionProvider", () => {
     mockGetCustomerInfo.mockResolvedValue(customerInfo(null));
 
     const value = await mountProvider();
-    expect(value.current.isUsingStaleCache).toBe(true);
+    expect(value.current.isSubscribed).toBe(true);
 
     await runInitialRefresh();
 
     expect(value.current.isSubscribed).toBe(false);
     expect(value.current.subscriptionType).toBe("free");
-    expect(value.current.isUsingStaleCache).toBe(false);
   });
 
-  it("falls back to the cache when RevenueCat fails and keeps the stale flag honest", async () => {
+  it("falls back to an expired cache when RevenueCat fails, and asks again on reconnect", async () => {
     mockSecureStore.set(
       SECURE_KEY,
       JSON.stringify({
@@ -249,8 +253,11 @@ describe("SubscriptionProvider", () => {
     await runInitialRefresh();
 
     expect(value.current.isSubscribed).toBe(true);
-    expect(value.current.isUsingStaleCache).toBe(true);
     expect(value.current.isLoading).toBe(false);
+
+    expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
+    await reconnect();
+    expect(mockGetCustomerInfo).toHaveBeenCalledTimes(2);
   });
 
   it("goes to unknown when RevenueCat fails and there is no cache", async () => {
@@ -261,7 +268,6 @@ describe("SubscriptionProvider", () => {
 
     expect(value.current.isSubscribed).toBeNull();
     expect(value.current.subscriptionType).toBe("unknown");
-    expect(value.current.isUsingStaleCache).toBe(false);
   });
 
   it("offline with no cache, is unknown (not loading) and re-checks on reconnect", async () => {
@@ -336,23 +342,15 @@ describe("SubscriptionProvider", () => {
 
     const value = await mountProvider();
     await runInitialRefresh();
-    expect(value.current.isUsingStaleCache).toBe(true);
     expect(mockGetCustomerInfo).not.toHaveBeenCalled();
 
     mockGetCustomerInfo.mockResolvedValue(customerInfo("meetcal_quarterly"));
-    await act(async () => {
-      setConnected(true);
-    });
-    await flushEffects();
+    await reconnect();
 
     expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
-    expect(value.current.isUsingStaleCache).toBe(false);
     expect(value.current.isSubscribed).toBe(true);
 
-    await act(async () => {
-      setConnected(true);
-    });
-    await flushEffects();
+    await reconnect();
     expect(mockGetCustomerInfo).toHaveBeenCalledTimes(1);
   });
 

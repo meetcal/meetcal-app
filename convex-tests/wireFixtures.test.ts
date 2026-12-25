@@ -358,12 +358,16 @@ function seed() {
         cjBy: { name: 'Record Holder Two' },
       },
       { recordType: 'USAW', ageCategory: 'Senior', gender: 'Women', weightClass: '71kg', totalRecord: 260 },
+      { recordType: 'USAW', ageCategory: 'Senior', gender: 'Men', weightClass: '94kg', snatchRecord: 165, cjRecord: 201, totalRecord: 366 },
+      { recordType: 'USAW', ageCategory: 'Senior', gender: 'Men', weightClass: '88+kg', snatchRecord: 158, cjRecord: 195, totalRecord: 353 },
       { recordType: 'BWL', ageCategory: 'Senior', gender: 'Men', weightClass: '94kg', snatchRecord: 160, cjRecord: 200, totalRecord: 355, totalBy: { name: 'Standard' } },
       { recordType: 'WCH', ageCategory: 'Senior', gender: 'Men', weightClass: '94kg', snatchRecord: 170, cjRecord: 205, totalRecord: 372, totalBy: { name: 'Canadian Holder', date: '2025-05-18' } },
     ],
     standards: [
       { ageCategory: 'Senior', gender: 'Women', weightClass: '64kg', standardA: 210, standardB: 190 },
       { ageCategory: 'Junior', gender: 'Men', weightClass: '88kg', standardA: 300, standardB: 280 },
+      { ageCategory: 'Junior', gender: 'Men', weightClass: '94kg', standardA: 312, standardB: 291 },
+      { ageCategory: 'Junior', gender: 'Men', weightClass: '88+kg', standardA: 305, standardB: 285 },
       { federation: 'BWL', ageCategory: 'U20', gender: 'Men', weightClass: '94kg', standardA: 300 },
       { federation: 'WCH', ageCategory: 'Junior', gender: 'Men', weightClass: '94kg', standardA: 297, standardB: 282 },
     ],
@@ -389,6 +393,8 @@ function seed() {
         totalBy: { name: 'Wso Holder', date: '2025-05-05', location: 'Raleigh' },
       },
       { wso: WSO, ageCategory: 'Youth 16-17', gender: 'Men', weightClass: '73kg', snatchRecord: 100 },
+      { wso: WSO, ageCategory: 'Senior', gender: 'Men', weightClass: '94kg', snatchRecord: 130, cjRecord: 160, totalRecord: 288 },
+      { wso: WSO, ageCategory: 'Senior', gender: 'Men', weightClass: '88+kg', snatchRecord: 126, cjRecord: 155, totalRecord: 280 },
     ],
     saved_sessions: [
       {

@@ -27,7 +27,7 @@ export interface DayViewProps {
   day: DaySchedule;
   timeZone: string;
   meet: string;
-  onRefreshComplete?: () => Promise<void>;
+  onRefresh: () => Promise<void>;
   refreshing: boolean;
 }
 

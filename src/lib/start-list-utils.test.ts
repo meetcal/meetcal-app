@@ -341,8 +341,8 @@ describe("Start List filtering and sorting", () => {
 
   it("sorts A-Z, by entry total, and by bests with no bests last", () => {
     const bests = {
-      "Jane Doe": { bestSnatch: 70, bestCJ: 90, bestTotal: 160 },
-      "John Smith": { bestSnatch: 120, bestCJ: 150, bestTotal: 270 },
+      "Jane Doe": { snatch_best: 70, cj_best: 90, total: 160 },
+      "John Smith": { snatch_best: 120, cj_best: 150, total: 270 },
     };
     const sorted = (sort: AthleteSortOption) =>
       names([...roster].sort(compareStartListAthletes(sort, bests)));

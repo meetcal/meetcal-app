@@ -1,28 +1,30 @@
+import type { AthleteBests } from "@/data/types/athletes";
 import { useRetryOnReconnect } from "@/hooks/useRetryOnReconnect";
-import { loadFailureCopy } from "@/lib/load-failure";
-import { getLastYearBests, type YearBests } from "@/lib/start-list-api";
+import { loadBests } from "@/lib/athlete-bests";
+import { loadFailureTitle } from "@/lib/load-failure";
+import { emptyBests } from "@/lib/year-bests";
 import { useEffect, useState } from "react";
 
 const IDLE_TIMEOUT_MS = 500;
 
-export const LAST_YEAR_BESTS_FAILED_TEXT = loadFailureCopy("Bests", false).title;
+export const LAST_YEAR_BESTS_FAILED_TEXT = loadFailureTitle("Bests");
 
-export type LastYearBests = YearBests | "failed" | null;
+export type LastYearBests = AthleteBests | "failed" | null;
 
 export function useLastYearBests(name: string, enabled: boolean): LastYearBests {
-  const [loaded, setLoaded] = useState<{ name: string; bests: YearBests | "failed" } | null>(null);
+  const [loaded, setLoaded] = useState<{ name: string; bests: AthleteBests | "failed" } | null>(null);
   const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    const show = (bests: YearBests | "failed") => {
+    const show = (bests: AthleteBests | "failed") => {
       if (!cancelled) setLoaded({ name, bests });
     };
     const handle = requestIdleCallback(
       () => {
         if (cancelled) return;
-        getLastYearBests(name).then(show, (error: unknown) => {
+        loadBests([name]).then((byName) => show(byName[name] ?? emptyBests()), (error: unknown) => {
           if (__DEV__ && !cancelled) console.warn("Could not load last-year bests", error);
           show("failed");
         });

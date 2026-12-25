@@ -3,7 +3,7 @@ const { lowercaseNames, smallWords } = require('./fixtures/title-case.json');
 
 const TITLE_CASE_LABEL_RULE = 'meetcal-labels/title-case';
 
-const LABEL_KEYS = new Set(['title', 'headerTitle', 'label', 'actionLabel']);
+const LABEL_KEYS = new Set(['title', 'headerTitle', 'label', 'actionLabel', 'subject']);
 const ENDS_AS_A_SENTENCE = /[.!…]$/;
 const STARTS_LOWERCASE = /^\p{Ll}/u;
 const AROUND_A_WORD = /^[^\p{L}\p{N}%]+|[^\p{L}\p{N}%]+$/gu;

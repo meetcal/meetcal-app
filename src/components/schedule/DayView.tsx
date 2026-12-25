@@ -10,18 +10,10 @@ export function DayView({
   day,
   timeZone,
   meet,
-  onRefreshComplete,
+  onRefresh,
   refreshing,
 }: DayViewProps) {
   const colors = useAppColors();
-
-  const onRefresh = useCallback(async () => {
-    try {
-      await onRefreshComplete?.();
-    } catch (error) {
-      console.error("Refresh failed:", error);
-    }
-  }, [onRefreshComplete]);
 
   const renderSession = useCallback(
     ({ item }: { item: DayViewProps["day"]["sessions"][number] }) => (

@@ -2,6 +2,7 @@ import { AttemptDisplay, PRBadge, type MeetResultCardProps } from "@/components/
 import { ThemedText } from "@/components/ui/ThemedText";
 import type { AppColors } from "@/hooks/useAppColors";
 import { formatResultDate } from "@/lib/athlete-result-display";
+import { attemptsOf } from "@/lib/athletes";
 import React from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -50,14 +51,14 @@ export const CompactMeetResultCard = React.memo(function CompactMeetResultCard({
       </ThemedText>
       <CompactLiftRow
         label="Snatch"
-        attempts={[result.snatch1, result.snatch2, result.snatch3]}
+        attempts={attemptsOf(result, 'snatch')}
         best={result.snatch_best}
         isPR={isSnatchPR}
         colors={colors}
       />
       <CompactLiftRow
         label="CJ"
-        attempts={[result.cj1, result.cj2, result.cj3]}
+        attempts={attemptsOf(result, 'cj')}
         best={result.cj_best}
         isPR={isCJPR}
         colors={colors}

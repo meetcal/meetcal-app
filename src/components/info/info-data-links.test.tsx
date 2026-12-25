@@ -20,15 +20,13 @@ jest.mock("@/components/info/EventInfoScreen", () => ({
   __esModule: true,
   default: () => null,
 }));
-jest.mock("@/components/schedule/OnboardingView", () => ({
-  OnboardingView: () => null,
-  resetOnboarding: jest.fn(),
-}));
+jest.mock("@/components/schedule/OnboardingView", () => ({ OnboardingView: () => null }));
+jest.mock("@/lib/onboarding", () => ({ resetOnboarding: jest.fn() }));
 jest.mock("@/components/schedule/VersionAnnouncement", () => ({
   VersionAnnouncement: () => null,
   resetVersionAnnouncement: jest.fn(),
 }));
-jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
+jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/config/dev-mock-meet", () => ({
   enableMockMeetData: jest.fn(),
   disableMockMeetData: jest.fn(),

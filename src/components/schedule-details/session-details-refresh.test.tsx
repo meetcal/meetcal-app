@@ -4,14 +4,14 @@ import { act, type ReactTestRenderer } from "react-test-renderer";
 
 import SessionDetailsScreen from "@/app/shared-screens/schedule-details";
 import type { SessionAthleteSelection } from "@/components/schedule-details/SessionAthletes";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { deferred, flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
 
 const mockRefreshSchedule = jest.fn<Promise<void>, []>();
 const mockRefreshAthletes = jest.fn<Promise<boolean>, []>();
 
-jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
+jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
 jest.mock("@/components/schedule-details/HeaderSection", () => () => null);
 const mockSessionAthletes = jest.fn((_props: { selection: SessionAthleteSelection | null }) => null);

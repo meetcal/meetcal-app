@@ -48,8 +48,8 @@ describe("standardsResource", () => {
 
   it("drops malformed rows instead of failing the whole payload", async () => {
     mockGetJsonArray.mockResolvedValue([
-      row({}),
       row({ weight_class: "67kg", standard_a: null, standard_b: null }),
+      row({}),
       row({ age_category: null }),
       row({ gender: null }),
       row({ weight_class: null }),

@@ -1,4 +1,5 @@
 import { useAppColors } from "@/hooks/useAppColors";
+import type { AppIconName } from "@/components/ui/ionicon-for-sf-symbol";
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { IconSymbol } from "../IconSymbol";
@@ -8,7 +9,7 @@ interface FilterModalTitleProps {
   title: string;
   value: string;
   onPress: () => void;
-  icon: string;
+  icon: AppIconName;
 }
 
 const FilterModalTitle = ({

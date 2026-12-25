@@ -132,6 +132,8 @@ mod tests {
             [
                 (true, Some(250.0)),
                 (false, Some(260.0)),
+                (false, Some(353.0)),
+                (false, Some(366.0)),
                 (false, Some(355.0))
             ]
         );
@@ -141,7 +143,15 @@ mod tests {
             .flatten()
             .map(|record| (record.lifts.cj_record, record.lifts.total_by.is_some()))
             .collect();
-        assert_eq!(lifts, [(Some(118.0), true), (None, false)]);
+        assert_eq!(
+            lifts,
+            [
+                (Some(118.0), true),
+                (None, false),
+                (Some(155.0), false),
+                (Some(160.0), false)
+            ]
+        );
         let adaptive = fixture("reference:adaptiveRecords").read(queries::ADAPTIVE_RECORDS);
         let totals: Vec<_> = adaptive.iter().flatten().map(|row| row.total).collect();
         assert_eq!(totals, [200.0]);

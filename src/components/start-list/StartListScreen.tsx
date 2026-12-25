@@ -11,12 +11,12 @@ import { ShareScheduleCaptureViews } from "@/components/start-list/ShareSchedule
 import { StartListAthletePane } from "@/components/start-list/StartListAthletePane";
 import { StartListAthleteRow } from "@/components/start-list/StartListAthleteRow";
 import { StartListEmptyState } from "@/components/start-list/StartListEmptyState";
-import { StartListSearchBar } from "@/components/start-list/StartListSearchBar";
 import { StartListSkeleton } from "@/components/start-list/StartListSkeleton";
 import { buildStartListPillConfigs } from "@/components/start-list/startListPills";
 import { ClubFilterModal, FilterPillBar } from "@/components/ui/filters";
+import { SearchField } from "@/components/ui/SearchField";
 import { ThemedView } from "@/components/ui/ThemedView";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { ExpandedIdProvider } from "@/contexts/ExpandedIdContext";
 import { useSavedSessions } from "@/contexts/SavedSessionsContext";
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
@@ -26,7 +26,7 @@ import type { LiftResult } from "@/data/types/athletes";
 import { isMeetName } from "@/data/types/meet";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useCalendarSessionsExport } from "@/hooks/useCalendarSessionsExport";
-import { useDownloadOptionsHeaderButton } from "@/hooks/useDownloadOptionsHeaderButton";
+import { useDownloadOptionsHeaderButton } from "./useDownloadOptionsHeaderButton";
 import { useFilterApplyReviewPrompt } from "@/hooks/useFilterApplyReviewPrompt";
 import { useMeetZone } from "@/hooks/useMeetZone";
 import { useRequirePremium } from "@/hooks/useRequirePremium";
@@ -38,7 +38,6 @@ import { usePreloadYearBests, useYearBestsForSort } from "@/hooks/useStartListBe
 import { useStartListFilters } from "@/hooks/useStartListFilters";
 import { groupCalendarSessions } from "@/lib/calendar-export";
 import { successNotification } from "@/lib/haptics";
-import { loadFailureCopy } from "@/lib/load-failure";
 import { PREMIUM_SIGN_IN_MESSAGE } from "@/lib/premium-access";
 import { describeSaveSessionsFailure } from "@/lib/saved-sessions-actions";
 import {
@@ -287,12 +286,12 @@ export default function StartListScreen() {
   useDownloadOptionsHeaderButton(openSaveModal);
 
   const handleSaveAll = () => {
-    const authResult = requireAuth({
+    const isAllowed = requireAuth({
       feature: "save-session",
       message: "Sign in to save sessions and sync them across your devices.",
       returnPath: START_LIST_PATH,
     });
-    if (authResult !== true) return;
+    if (!isAllowed) return;
 
     if (!selectedMeetName) {
       showToast({ type: "error", message: "Please select a meet before saving sessions." });
@@ -406,9 +405,6 @@ export default function StartListScreen() {
     return <StartListSkeleton />;
   }
 
-  const loadFailureText =
-    loadFailure && !isFiltering ? loadFailureCopy("Start List", loadFailure === "offline") : null;
-
   return (
     <ThemedView
       testID="start-list-screen"
@@ -440,7 +436,14 @@ export default function StartListScreen() {
               },
             ]}
           >
-            <StartListSearchBar value={filters.search} onChangeText={setSearch} colors={colors} />
+            <View style={styles.search}>
+              <SearchField
+                testID="start-list-search"
+                value={filters.search}
+                onChangeText={setSearch}
+                placeholder="Search athletes..."
+              />
+            </View>
 
             <View style={styles.pillBarContainer}>
               <FilterPillBar
@@ -477,8 +480,7 @@ export default function StartListScreen() {
               }
               ListEmptyComponent={
                 <StartListEmptyState
-                  loadFailureText={loadFailureText}
-                  isOfflineFailure={loadFailure === "offline"}
+                  loadFailure={loadFailure}
                   isFiltering={isFiltering}
                   onRetry={() => {
                     void refresh();
@@ -569,6 +571,9 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingHorizontal: 16,
     paddingBottom: 8,
+  },
+  search: {
+    marginBottom: 2,
   },
   pillBarContainer: {
     marginTop: 12,

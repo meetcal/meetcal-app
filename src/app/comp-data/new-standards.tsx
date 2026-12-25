@@ -4,22 +4,17 @@ import { FilterBar } from "@/components/ui/FilterBar";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
-import { FilterSection, GenericFilterModal } from "@/components/ui/filters";
+import { GenericFilterModal } from "@/components/ui/filters";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useFilterState } from "@/hooks/useFilterState";
 import { useRouteFilterKey } from "@/hooks/useRouteFilterKey";
 import { DEEP_LINKS } from "@/utils/deepLinks";
 import { useMutableResource } from "@/hooks/useMutableResource";
-import { selectStandards } from "@/lib/comp-data-filters";
+import { selectStandards, STANDARDS_FILTER_SECTIONS } from "@/lib/comp-data-filters";
 import { standardsResource } from "@/lib/database/fetch-standards";
 import { filterSummary } from "@/lib/filter-summary";
 import { formatAgeGroupLabel } from "@/lib/sortAgeGroups";
-import {
-  EMPTY_STANDARDS,
-  StandardsAgeGroup,
-  StandardsFilters,
-  StandardsGender,
-} from "@/types/standards";
+import { EMPTY_STANDARDS, StandardsFilters } from "@/types/standards";
 import { Stack, useLocalSearchParams } from "expo-router";
 import React, { useMemo } from "react";
 import { StyleSheet, View } from "react-native";
@@ -83,31 +78,6 @@ function NewStandardsScreenContent() {
     );
   };
 
-  const genderOptions: { id: StandardsGender; label: string }[] = [
-    { id: "men", label: "Men" },
-    { id: "women", label: "Women" },
-  ];
-
-  const ageGroupOptions: { id: StandardsAgeGroup; label: string }[] = [
-    { id: "u15", label: "U15" },
-    { id: "youth", label: "Youth" },
-    { id: "junior", label: "Junior" },
-    { id: "senior", label: "Senior" },
-  ];
-
-  const filterSections: FilterSection[] = [
-    {
-      id: "gender",
-      title: "Gender",
-      options: genderOptions.map((g) => ({ value: g.id, label: g.label })),
-    },
-    {
-      id: "ageGroup",
-      title: "Age Group",
-      options: ageGroupOptions.map((a) => ({ value: a.id, label: a.label })),
-    },
-  ];
-
   return (
     <ThemedView
       style={[styles.container, { backgroundColor: colors.background }, screenInsets]}
@@ -163,7 +133,7 @@ function NewStandardsScreenContent() {
 
       <GenericFilterModal
         {...filterModalProps}
-        sections={filterSections}
+        sections={STANDARDS_FILTER_SECTIONS}
         resultCount={(modalTempFilters) =>
           selectStandards(allStandards, modalTempFilters).length
         }

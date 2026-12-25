@@ -9,7 +9,6 @@ import type { ResourceSource } from "@/lib/data/mutable-resource";
 interface UseScheduleDataReturn {
   schedule: Schedule;
   isLoading: boolean;
-  isRefreshing: boolean;
   loadError: string | null;
   refreshError: string | null;
   initialScrollIndex: number;
@@ -31,7 +30,6 @@ export function useScheduleData(
     error,
     refreshError,
     isInitialLoading,
-    isRefreshing,
     source,
     refresh,
   } = useMutableResource({
@@ -52,7 +50,6 @@ export function useScheduleData(
   return {
     schedule,
     isLoading: isInitialLoading,
-    isRefreshing,
     loadError: schedule.length === 0 ? (error ?? refreshError) : null,
     refreshError,
     initialScrollIndex,

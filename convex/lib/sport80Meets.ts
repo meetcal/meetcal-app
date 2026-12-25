@@ -29,6 +29,8 @@ export async function meetOfSource(ctx: QueryCtx, sourceId: string, federation: 
   return oldestMeet(rows.filter((meet) => federationOfRow(meet.federation) === federation));
 }
 
+export const isFinishedNamesake = ({ status, bySource }: { status: string; bySource: boolean }): boolean => status === 'completed' && !bySource;
+
 export async function meetOfEntries(ctx: QueryCtx, { sourceId, title }: { sourceId: string; title: string }): Promise<{ meet: Doc<'meets'>; bySource: boolean } | null> {
   const bySource = await meetOfSource(ctx, sourceId);
   if (bySource) return { meet: bySource, bySource: true };

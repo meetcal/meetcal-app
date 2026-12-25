@@ -73,7 +73,16 @@ mod tests {
             .flatten()
             .map(|row| (row.standard_a > 0.0, row.standard_b.is_some()))
             .collect();
-        assert_eq!(read, [(true, true), (true, true), (true, false)]);
+        assert_eq!(
+            read,
+            [
+                (true, true),
+                (true, true),
+                (true, true),
+                (true, true),
+                (true, false)
+            ]
+        );
         let totals = fixture("reference:qualifyingTotals").read(queries::QUALIFYING_TOTALS);
         let invitations: Vec<_> = totals
             .iter()
@@ -94,7 +103,7 @@ mod tests {
             .flatten()
             .map(|row| row.record_type.as_str())
             .collect();
-        assert_eq!(types, ["USAW", "BWL", "USAW", "WCH"]);
+        assert_eq!(types, ["USAW", "USAW", "BWL", "USAW", "USAW", "WCH"]);
         let totals = fixture("reference:qualifyingTotalCategories")
             .read(queries::QUALIFYING_TOTAL_CATEGORIES);
         let named = |events: &[_]| events.iter().all(|name: &String| !name.is_empty());

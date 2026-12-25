@@ -4,12 +4,13 @@ import { AthletePane } from "@/components/athlete-pane/AthletePane";
 import { AthleteSplitView } from "@/components/athlete-pane/AthleteSplitView";
 import HeaderSection from "@/components/schedule-details/HeaderSection";
 import SessionAthletes from "@/components/schedule-details/SessionAthletes";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { MeetName } from "@/data/types/meet";
 import { useAppColors } from "@/hooks/useAppColors";
 import { useSessionAthletes } from "@/hooks/useMeetAthletes";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useScheduleData } from "@/hooks/useScheduleData";
 import { tappedSelection, type AthleteSelection } from "@/lib/athlete-selection";
 import { findSessionPlatform, platformSessionTimes } from "@/lib/schedule-lookup";
@@ -31,7 +32,6 @@ export default function SessionDetailsScreen() {
   const insets = useSafeAreaInsets();
   const colors = useAppColors();
   const { selectedMeet } = useSelectedMeet();
-  const [refreshing, setRefreshing] = useState(false);
 
   const rawParams = useLocalSearchParams<{
     id?: string;
@@ -114,20 +114,13 @@ export default function SessionDetailsScreen() {
   }, [sessionMatch, params.startTime, params.weighInTime]);
   const sessionFullDate = sessionMatch?.day.fullDate || params.date;
 
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      const [, athletesRefreshed] = await Promise.all([
-        refreshSchedule(),
-        refreshAthletes(),
-      ]);
-      if (!athletesRefreshed) {
-        showToast({ type: "error", message: REFRESH_FAILED_MESSAGE });
-      }
-    } finally {
-      setRefreshing(false);
+  const refreshSession = useCallback(async () => {
+    const [, athletesRefreshed] = await Promise.all([refreshSchedule(), refreshAthletes()]);
+    if (!athletesRefreshed) {
+      showToast({ type: "error", message: REFRESH_FAILED_MESSAGE });
     }
   }, [refreshAthletes, refreshSchedule]);
+  const { refreshing, onRefresh } = usePullToRefresh(refreshSession);
 
   return (
     <ThemedView

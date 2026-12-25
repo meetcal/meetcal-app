@@ -166,7 +166,10 @@ mod tests {
         }
         assert_eq!(
             categories(wire::read(queries::RECORD_CATEGORIES)),
-            [category("USAW", "Women", "Senior")]
+            [
+                category("USAW", "Men", "Senior"),
+                category("USAW", "Women", "Senior")
+            ]
         );
         assert_eq!(
             categories(wire::read(queries::QUALIFYING_TOTAL_CATEGORIES)),

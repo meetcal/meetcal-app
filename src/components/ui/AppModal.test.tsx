@@ -1,7 +1,8 @@
 import React from "react";
 import { type ModalProps, Platform, View } from "react-native";
 import { act, type ReactTestRenderer } from "react-test-renderer";
-import { SafeAreaInsetsContext } from "react-native-safe-area-context";
+import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
+import { WindowInsetsProvider } from "@/contexts/WindowInsetsContext";
 import { AppModal } from "@/components/ui/AppModal";
 import { renderTree } from "@/test-support/render";
 
@@ -60,6 +61,22 @@ describe("AppModal", () => {
     const tree = open();
     expect(measuredAreas(tree)).toHaveLength(0);
     expect(contentInsets(tree)).toEqual({ paddingLeft: 0, paddingRight: 84 });
+  });
+
+  it("clears the status bar in a modal opened while the offline banner covers its screen's top", () => {
+    const seenTops: number[] = [];
+    function Content() {
+      seenTops.push(useSafeAreaInsets().top);
+      return null;
+    }
+    renderTree(
+      <WindowInsetsProvider value={{ ...WINDOW_INSETS, top: 62 }}>
+        <SafeAreaInsetsContext.Provider value={WINDOW_INSETS}>
+          <AppModal visible>{() => <Content />}</AppModal>
+        </SafeAreaInsetsContext.Provider>
+      </WindowInsetsProvider>,
+    );
+    expect(seenTops).toEqual([62]);
   });
 
   it("keeps the window's insets on Android, where a page sheet covers the window", () => {

@@ -88,7 +88,7 @@ export function useAuthGuard() {
     showToast(authPendingToast(authPendingReason(hasNetwork)));
   }, [hasNetwork]);
 
-  const requireAuth = useCallback((options: AuthGuardOptions): boolean | null => {
+  const requireAuth = useCallback((options: AuthGuardOptions): boolean => {
     if (isMaestroE2E()) {
       return true;
     }
@@ -96,7 +96,7 @@ export function useAuthGuard() {
     if (authState === true) return true;
     if (authState === null) {
       notifyAuthPending();
-      return null;
+      return false;
     }
 
     const defaultMessage = 'You need to sign in to use this feature.';

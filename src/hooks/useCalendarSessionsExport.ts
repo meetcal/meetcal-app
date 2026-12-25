@@ -1,11 +1,11 @@
 import { useCallback, useState } from "react";
 import { Alert, Platform } from "react-native";
 
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import {
   type CalendarDestination,
   type CalendarSession,
-  createCalendarEvents,
+  addToDefaultIosCalendar,
   createCalendarEventsToCalendar,
   describeCalendarWrite,
   getWritableCalendars,
@@ -43,7 +43,7 @@ export function useCalendarSessionsExport() {
         }
 
         if (Platform.OS !== "android") {
-          const result = await createCalendarEvents(sessions);
+          const result = await addToDefaultIosCalendar(sessions);
           showToast(describeCalendarWrite(result, { skipped }));
           return;
         }

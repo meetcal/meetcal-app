@@ -1,10 +1,8 @@
-import { Platform } from 'react-native';
-import { LiftResult } from '@/data/types/athletes';
+import type { AthleteBests, LiftResult } from '@/data/types/athletes';
 import { isSamePlatform } from '@/lib/athletes';
 import { foldForNameSearch, lowerNameMatchesSearchWords, searchWords } from '@/lib/name-search';
 import { formatReferenceKg, MISSING_REFERENCE_VALUE } from '@/lib/reference-values';
 import { platformSessionTimes } from '@/lib/schedule-lookup';
-import type { YearBests } from '@/lib/start-list-api';
 import type { Schedule } from '@/types/schedule';
 import type { SessionDetails } from '@/types/start-list';
 import { meetCalendarDateAnchor, toMeetCalendarDate } from '@/utils/dateTime';
@@ -48,27 +46,6 @@ export const STARRED_CLUBS_FILTER = 'Favorites';
 
 export function startListAthleteKey(athlete: Pick<LiftResult, 'memberId' | 'name'>): string {
   return `${athlete.memberId}_${athlete.name}`;
-}
-
-export function getChevronIcon(direction: 'down' | 'right'): string {
-  return Platform.select({
-    ios: `chevron.${direction}`,
-    android: direction === 'right' ? 'chevron-forward' : 'chevron-down'
-  }) || `chevron.${direction}`;
-}
-
-export function getSaveIcon(): string {
-  return Platform.select({
-    ios: "square.and.arrow.down",
-    android: "download"
-  }) || "square.and.arrow.down";
-}
-
-export function getCloseIcon(): string {
-  return Platform.select({
-    ios: "xmark",
-    android: "close"
-  }) || "xmark";
 }
 
 export function formatSessionDisplayDate(
@@ -356,7 +333,7 @@ export function filterStartListAthletes(
 
 export function compareStartListAthletes(
   sort: AthleteSortOption,
-  bestsByName: Readonly<Record<string, YearBests | undefined>>,
+  bestsByName: Readonly<Record<string, AthleteBests | undefined>>,
 ): (left: LiftResult, right: LiftResult) => number {
   const compareNames = createNameComparator();
   const byName = (a: LiftResult, b: LiftResult) => compareNames(a.name, b.name);
@@ -364,9 +341,9 @@ export function compareStartListAthletes(
   const valueOf = (athlete: LiftResult): number => {
     if (sort === 'entryTotal') return athlete.entryTotal || 0;
     const bests = bestsByName[athlete.name];
-    if (sort === 'bestTotal') return bests?.bestTotal || 0;
-    if (sort === 'bestSnatch') return bests?.bestSnatch || 0;
-    return bests?.bestCJ || 0;
+    if (sort === 'bestTotal') return bests?.total ?? 0;
+    if (sort === 'bestSnatch') return bests?.snatch_best ?? 0;
+    return bests?.cj_best ?? 0;
   };
   return (left, right) => {
     const difference = valueOf(right) - valueOf(left);
