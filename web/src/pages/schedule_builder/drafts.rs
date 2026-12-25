@@ -54,7 +54,7 @@ fn DraftList(user: String) -> impl IntoView {
                     confirm_panel(
                         Question {
                             message_id: "builder-delete-message",
-                            title: "Delete your unsaved edits too?",
+                            title: "Delete Your Unsaved Edits Too?",
                             message: delete_unsaved_message(&meet),
                             confirm: "Delete Schedule and Edits",
                             keep: "Keep Schedule",

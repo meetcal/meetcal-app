@@ -657,7 +657,7 @@ fn Editor(
                     confirm_panel(
                         Question {
                             message_id: "builder-keep-message",
-                            title: "Which schedule do you want to keep?",
+                            title: "Which Schedule Do You Want to Keep?",
                             message,
                             confirm: "Open Saved Draft",
                             keep: "Keep This Schedule",
@@ -693,19 +693,28 @@ fn Editor(
                         });
                         let published = on_published.get_untracked();
                         let options = StoredValue::new(options);
-                        let (title, confirm) = if published {
-                            ("Rebuild from scratch?", "Rebuild From Scratch")
+                        let message_id = "builder-rebuild-message";
+                        let message = rebuild_warning(published, count);
+                        let keep = "Keep Editing";
+                        let question = if published {
+                            Question {
+                                message_id,
+                                title: "Rebuild From Scratch?",
+                                message,
+                                confirm: "Rebuild From Scratch",
+                                keep,
+                            }
                         } else {
-                            ("Discard your edits?", "Discard Edits and Build")
+                            Question {
+                                message_id,
+                                title: "Discard Your Edits?",
+                                message,
+                                confirm: "Discard Edits and Build",
+                                keep,
+                            }
                         };
                         confirm_panel(
-                            Question {
-                                message_id: "builder-rebuild-message",
-                                title,
-                                message: rebuild_warning(published, count),
-                                confirm,
-                                keep: "Keep Editing",
-                            },
+                            question,
                             publishing.into(),
                             Callback::new(move |()| {
                                 if publishing.get_untracked() {
