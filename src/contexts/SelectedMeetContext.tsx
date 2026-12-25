@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { createRequiredContext } from '@/contexts/createRequiredContext';
 import { MeetName, Meet } from '@/data/types/meet';
 import { launchNow, useLaunchMeet } from '@/hooks/useLaunchMeet';
 import { useMutableResource } from '@/hooks/useMutableResource';
@@ -42,7 +43,9 @@ async function refreshAvailableMeets(): Promise<void> {
   }
 }
 
-const SelectedMeetContext = createContext<SelectedMeetContextType | undefined>(undefined);
+const [SelectedMeetContextProvider, useSelectedMeet] = createRequiredContext<SelectedMeetContextType>('SelectedMeet');
+
+export { useSelectedMeet };
 
 export function SelectedMeetProvider({ children }: { children: React.ReactNode }) {
   const [meetDetails, setMeetDetails] = useState<Meet | null>(null);
@@ -168,16 +171,8 @@ export function SelectedMeetProvider({ children }: { children: React.ReactNode }
   );
 
   return (
-    <SelectedMeetContext.Provider value={value}>
+    <SelectedMeetContextProvider value={value}>
       {children}
-    </SelectedMeetContext.Provider>
+    </SelectedMeetContextProvider>
   );
 }
-
-export function useSelectedMeet() {
-  const context = useContext(SelectedMeetContext);
-  if (context === undefined) {
-    throw new Error('useSelectedMeet must be used within a SelectedMeetProvider');
-  }
-  return context;
-} 

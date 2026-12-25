@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useEffect } from 'react';
+import React from 'react';
+import { createRequiredContext } from '@/contexts/createRequiredContext';
 import { useSavedSessions as useHook } from '@/hooks/useSavedSessions';
 import type { SavedSession } from '@/lib/saved-sessions-store';
 import { LiftResult } from '@/data/types/athletes';
@@ -21,42 +22,16 @@ interface SavedSessionsContextType {
   resetAllSessions: (meet?: MeetName) => Promise<boolean>;
 }
 
-const SavedSessionsContext = createContext<SavedSessionsContextType | undefined>(undefined);
-let hasWarnedMissingProvider = false;
+const [SavedSessionsContextProvider, useSavedSessions] = createRequiredContext<SavedSessionsContextType>('SavedSessions');
 
-const fallbackContext: SavedSessionsContextType = {
-  userId: null,
-  isUserConfirmed: false,
-  savedSessions: [],
-  isLoading: false,
-  authExpired: false,
-  syncFailed: false,
-  loadSavedSessions: async () => {},
-  saveAllFromAthletes: async () => ({ total: 0, saved: 0 }),
-  saveSession: async () => false,
-  removeSession: async () => false,
-  isSessionSaved: () => false,
-  resetAllSessions: async () => false,
-};
+export { useSavedSessions };
 
 export function SavedSessionsProvider({ children }: { children: React.ReactNode }) {
   const hook = useHook();
 
   return (
-    <SavedSessionsContext.Provider value={hook}>
+    <SavedSessionsContextProvider value={hook}>
       {children}
-    </SavedSessionsContext.Provider>
+    </SavedSessionsContextProvider>
   );
-}
-
-export function useSavedSessions() {
-  const context = useContext(SavedSessionsContext);
-  const isMissingProvider = context === undefined;
-  useEffect(() => {
-    if (isMissingProvider && !hasWarnedMissingProvider) {
-      console.error('[SavedSessionsContext] useSavedSessions called outside SavedSessionsProvider');
-      hasWarnedMissingProvider = true;
-    }
-  }, [isMissingProvider]);
-  return context ?? fallbackContext;
 }

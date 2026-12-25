@@ -1,5 +1,6 @@
 import { tappedSelection, type AthleteSelection } from '@/lib/athlete-selection';
-import React, { createContext, useCallback, useContext, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useState, useSyncExternalStore } from 'react';
+import { createRequiredContext } from '@/contexts/createRequiredContext';
 
 type ExpandedStore = {
   get: () => AthleteSelection | null;
@@ -26,24 +27,16 @@ function createExpandedStore(): ExpandedStore {
   };
 }
 
-const ExpandedIdContext = createContext<ExpandedStore | undefined>(undefined);
+const [ExpandedIdContextProvider, useExpandedStore] = createRequiredContext<ExpandedStore>('ExpandedId');
 
 export function ExpandedIdProvider({ children }: { children: React.ReactNode }) {
   const [store] = useState(createExpandedStore);
 
   return (
-    <ExpandedIdContext.Provider value={store}>
+    <ExpandedIdContextProvider value={store}>
       {children}
-    </ExpandedIdContext.Provider>
+    </ExpandedIdContextProvider>
   );
-}
-
-function useExpandedStore(): ExpandedStore {
-  const store = useContext(ExpandedIdContext);
-  if (store === undefined) {
-    throw new Error('Expanded rows must be used within an ExpandedIdProvider');
-  }
-  return store;
 }
 
 export function useExpandedId(): string | null {

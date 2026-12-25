@@ -12,6 +12,10 @@ const MEETS_LIST_RESOURCE = 'src/lib/database/meets-list-resource.ts';
 const READ_THE_MEETS_LIST =
   'Read availableMeets from useSelectedMeet, or meetsListResource, which keeps the stored list, shares one request and ignores an empty answer.';
 
+const REQUIRED_CONTEXT = 'src/contexts/createRequiredContext.ts';
+const MAKE_A_REQUIRED_CONTEXT =
+  'Call createRequiredContext from @/contexts/createRequiredContext: it has no default value, and its hook throws outside the provider.';
+
 const OWNED_NAMES = [
   {
     kind: 'import',
@@ -55,6 +59,21 @@ const OWNED_NAMES = [
     in: 'src/',
     owners: [MEETS_LIST_RESOURCE],
     instead: READ_THE_MEETS_LIST,
+  },
+  {
+    kind: 'import',
+    names: ['createContext'],
+    source: 'react',
+    in: 'src/',
+    owners: [REQUIRED_CONTEXT],
+    instead: MAKE_A_REQUIRED_CONTEXT,
+  },
+  {
+    kind: 'member',
+    names: ['createContext'],
+    in: 'src/',
+    owners: [REQUIRED_CONTEXT],
+    instead: MAKE_A_REQUIRED_CONTEXT,
   },
   {
     kind: 'member',

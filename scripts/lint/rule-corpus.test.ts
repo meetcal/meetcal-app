@@ -76,6 +76,19 @@ const CORPUS: CorpusEntry[] = [
   },
   {
     rule: 'meetcal-owners/one-owner',
+    file: 'src/hooks/corpus/meetsList.ts',
+    violation: "import { getCachedMeets } from '@/lib/database/meets-list-cache';\nexport { getCachedMeets };\n",
+    clean: "import { meetsListResource } from '@/lib/database/meets-list-resource';\nexport { meetsListResource };\n",
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
+    file: 'src/contexts/corpus/requiredContext.ts',
+    violation: "import { createContext } from 'react';\nexport const Lift = createContext<string | undefined>(undefined);\n",
+    clean:
+      "import { createRequiredContext } from '@/contexts/createRequiredContext';\nexport const [LiftProvider, useLift] = createRequiredContext<string>('Lift');\n",
+  },
+  {
+    rule: 'meetcal-owners/one-owner',
     file: 'convex/scrapers/corpus/directSync.ts',
     violation: "import { internal } from '../../_generated/api';\nexport const upsert = internal.ingest.upsertRecords;\n",
     clean: "import { syncRecordType } from '../lib/recordSync';\nexport const sync = syncRecordType;\n",

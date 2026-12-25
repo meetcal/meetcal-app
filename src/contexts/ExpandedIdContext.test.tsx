@@ -76,7 +76,7 @@ describe("ExpandedIdProvider", () => {
       act(() => {
         create(<Row id="orphan" />);
       }),
-    ).toThrow("Expanded rows must be used within an ExpandedIdProvider");
+    ).toThrow("useExpandedId must be used within a ExpandedIdProvider");
     jest.restoreAllMocks();
   });
 });

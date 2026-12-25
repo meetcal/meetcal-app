@@ -1,8 +1,9 @@
 import { isRecord } from '@/lib/is-record';
-import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import Purchases, { CustomerInfo } from 'react-native-purchases';
+import { createRequiredContext } from '@/contexts/createRequiredContext';
 import { OneSignal } from 'react-native-onesignal';
 import { getSimulatedSubscriptionStatus } from '@/config/development';
 import { isNetworkAvailable, watchNetworkStatus } from '@/lib/networkUtils';
@@ -130,7 +131,9 @@ async function checkEntitlementStatus(customerInfo: CustomerInfo): Promise<[bool
   return [hasActiveEntitlement, subscriptionType];
 }
 
-const SubscriptionContext = createContext<SubscriptionContextType | undefined>(undefined);
+const [SubscriptionContextProvider, useSubscription] = createRequiredContext<SubscriptionContextType>('Subscription');
+
+export { useSubscription };
 
 export function SubscriptionProvider({ children }: { children: React.ReactNode }) {
   const [isSubscribed, setIsSubscribed] = useState<boolean | null>(null);
@@ -548,16 +551,8 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
   );
 
   return (
-    <SubscriptionContext.Provider value={value}>
+    <SubscriptionContextProvider value={value}>
       {children}
-    </SubscriptionContext.Provider>
+    </SubscriptionContextProvider>
   );
 }
-
-export function useSubscription() {
-  const context = useContext(SubscriptionContext);
-  if (context === undefined) {
-    throw new Error('useSubscription must be used within a SubscriptionProvider');
-  }
-  return context;
-} 
