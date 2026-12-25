@@ -8,6 +8,7 @@ import { apiError } from './lib/validation';
 import { isMeetCalToken } from './lib/access';
 import { LOAD_COOLDOWN_MS } from './scheduleBuilder';
 import { errorMessage } from './lib/errors';
+import { isAnotherEvent, type MeetStatus } from './lib/meetStatus';
 import { fetchEntriesMeet, readEntries } from './scrapers/entries';
 import { fetchWidgetPage } from './scrapers/meets';
 import { canonicalEntriesUrl, entriesEventId, meetPageEventId } from './scrapers/parse/entries';
@@ -36,7 +37,7 @@ export const MAX_SEARCH_LENGTH = 80;
 export const MAX_SEARCH_RESULTS = 20;
 export const MAX_SEARCH_PAGES = 2;
 
-type StoredMeet = { name: string; status: string; endDate: string };
+type StoredMeet = { name: string; status: MeetStatus; startDate: string; endDate: string; bySource: boolean };
 
 export type Sport80Link = { eventId: string; entriesUrl: string | null };
 
@@ -106,10 +107,15 @@ async function entriesUrlOf(link: Sport80Link, listing: Listing): Promise<string
 
 async function storeMeet(ctx: ActionCtx, eventId: string, title: string, listing: Listing): Promise<StoredMeet> {
   const known: StoredMeet | null = await ctx.runQuery(internal.scrapers.queries.entriesMeet, { sourceId: eventId, title });
-  if (known) return known;
+  if (known && (known.bySource || known.status !== 'completed')) return known;
   const listed = listedMeetProblem(await listing(), eventId);
-  if ('problem' in listed) throw apiError(422, listed.problem);
-  await ctx.runMutation(internal.ingest.upsertMeets, { rows: transformMeets([listed.row]).meets });
+  if ('problem' in listed) {
+    if (known && listed.problem === NOT_UPCOMING) return known;
+    throw apiError(422, listed.problem);
+  }
+  const { meets } = transformMeets([listed.row]);
+  if (known && meets.every((event) => !isAnotherEvent(known, event))) return known;
+  await ctx.runMutation(internal.ingest.upsertMeets, { rows: meets });
   const stored: StoredMeet | null = await ctx.runQuery(internal.scrapers.queries.entriesMeet, { sourceId: eventId, title });
   if (!stored) throw new Error(`scheduleBuilder load: event ${eventId} was stored but cannot be read back`);
   return stored;
