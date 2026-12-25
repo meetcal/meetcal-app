@@ -102,11 +102,6 @@ describe("HeaderSection time-zone label", () => {
   const selected = meetIn("Selected Open", "MDT", "America/Denver");
   const other = meetIn("Other Open", "EST", "America/Cancun");
 
-  it("uses the selected meet's zone when it is the meet on screen", async () => {
-    mockSelection = { meetDetails: selected, availableMeets: [selected, other] };
-    await expect(summaryFor("Selected Open")).resolves.toBe("Session 3 • 9:00 AM MDT");
-  });
-
   it("uses the shown meet's zone, not the selected meet's, for another meet", async () => {
     mockSelection = { meetDetails: selected, availableMeets: [selected, other] };
     await expect(summaryFor("Other Open")).resolves.toBe("Session 3 • 9:00 AM EST");

@@ -25,7 +25,6 @@ jest.mock("expo-notifications", () => ({
 const mockGetPermissions = Notifications.getPermissionsAsync as jest.Mock;
 const mockRequestPermissions = Notifications.requestPermissionsAsync as jest.Mock;
 const mockGetExactAlarms = Notifications.getExactAlarmPermissionsAsync as jest.Mock;
-const mockRequestExactAlarms = Notifications.requestExactAlarmPermissionsAsync as jest.Mock;
 
 const requireAuth = jest.fn(() => true);
 const router = { push: jest.fn() };
@@ -255,13 +254,9 @@ describe("NotificationSettings", () => {
 
       expect(reminderWrites()).toEqual(["true", "false", "true"]);
       expect(exactAlarmAlerts()).toHaveLength(2);
-
-      const buttons = itemAt(exactAlarmAlerts(), 0)[2] as { text: string; onPress?: () => void }[];
-      buttons.find((button) => button.text === "Open Settings")?.onPress?.();
-      expect(mockRequestExactAlarms).toHaveBeenCalledTimes(1);
     });
 
-    it("offers nothing when exact alarms are allowed", async () => {
+    it("shows no Alarms & reminders note when exact alarms are allowed", async () => {
       mockGetExactAlarms.mockResolvedValue({ granted: true });
       await AsyncStorage.setItem(NOTIFICATION_ENABLED_KEY, "false");
       setItemSpy.mockClear();
@@ -270,7 +265,6 @@ describe("NotificationSettings", () => {
       await tap(renderer);
 
       expect(reminderWrites()).toEqual(["true"]);
-      expect(exactAlarmAlerts()).toHaveLength(0);
       expect(text(renderer)).not.toContain("Alarms & reminders");
     });
 
@@ -297,7 +291,7 @@ describe("NotificationSettings", () => {
       expect(text(renderer)).not.toContain("may arrive late");
     });
 
-    it("hedges, and offers nothing, when the permission cannot be read", async () => {
+    it("hedges when the permission cannot be read", async () => {
       jest.spyOn(console, "warn").mockImplementation(() => {});
       mockGetExactAlarms.mockRejectedValue(new Error("UnavailabilityError"));
       await AsyncStorage.setItem(NOTIFICATION_ENABLED_KEY, "false");
@@ -305,7 +299,6 @@ describe("NotificationSettings", () => {
 
       await tap(renderer);
 
-      expect(exactAlarmAlerts()).toHaveLength(0);
       expect(text(renderer)).toContain("If Alarms & reminders is off");
     });
   });

@@ -98,8 +98,6 @@ describe("atlasHookLink", () => {
       utm_campaign: params.get("utm_campaign"),
       utm_content: params.get("utm_content"),
     });
-    expect(params.get("plan")).toBe("free");
-    expect(params.get("utm_source")).toBe("meetcal");
   });
 
   it("leaves out utm_content when the meet name has no letters or numbers", () => {

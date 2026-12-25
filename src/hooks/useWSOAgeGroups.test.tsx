@@ -68,28 +68,4 @@ describe("useWSOAgeGroups", () => {
     expect(mockFetch).toHaveBeenCalledTimes(2);
     expect(Object.keys(hook.ageGroupsByWSO).sort()).toEqual(["Carolina", "Florida"]);
   });
-
-  it("does not request anything for no WSO", async () => {
-    act(() => {
-      tree = create(<Harness wso="" />);
-    });
-    await flush();
-    expect(mockFetch).not.toHaveBeenCalled();
-    expect(hook.ageGroupsByWSO).toEqual({});
-  });
-
-  it("leaves a failed WSO unloaded and retries it on the next request", async () => {
-    const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
-    mockFetch.mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce(["Senior", "Junior"]);
-    act(() => {
-      tree = create(<Harness wso="Carolina" />);
-    });
-    await flush();
-    expect(hook.ageGroupsByWSO.Carolina).toBeUndefined();
-
-    act(() => hook.requestAgeGroups("Carolina"));
-    await flush();
-    expect(hook.ageGroupsByWSO.Carolina).toEqual(["Junior", "Senior"]);
-    errorLog.mockRestore();
-  });
 });

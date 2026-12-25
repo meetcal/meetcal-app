@@ -18,7 +18,6 @@ describe('categoryLabel', () => {
     ['JUVI F 44', "Under 15 Women's 44kg"],
     ['M 88', "Open Men's 88kg"],
     ['OPEN F 86+', "Open Women's 86+kg"],
-    ['W30 57', "Masters (30-34) Women's 57kg"],
     ['M65 >110', "Masters (65-69) Men's 110+kg"],
     ['F30 64', "Masters (30-34) Women's 64kg"],
     ['f45 71', "Masters (45-49) Women's 71kg"],

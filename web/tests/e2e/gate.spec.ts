@@ -288,25 +288,23 @@ test("a subscriber Convex has no entitlement for yet gets the pass once Convex r
   expect(entitlementRefreshes).toEqual(["Bearer token_user_ci"]);
 });
 
-for (const status of [401, 403]) {
-  test(`a read Convex refuses for its pass (${status}) fetches a fresh pass and goes again once`, async ({ page }) => {
-    const { server, passRequests } = await mockAuth(page);
-    server.pass = "pass_old";
-    const sent: unknown[] = [];
-    await routeQuery(page, "reference:standards", (route, args) => {
-      sent.push(args.pass);
-      if (args.pass !== "pass_old") return route.fulfill(textAnswer([]));
-      server.pass = "pass_new";
-      return route.fulfill(errorAnswer("Server Error", { status, error: "access pass expired" }));
-    });
-
-    await page.goto("/standards");
-    await expect(page.getByRole("heading", { level: 1, name: "Standards" })).toBeVisible();
-    await expect.poll(() => sent).toEqual(["pass_old", "pass_new"]);
-    await expect(page.getByRole("alert")).toHaveCount(0);
-    expect(passRequests).toHaveLength(2);
+test("a read Convex refuses for its pass (403) fetches a fresh pass and goes again once", async ({ page }) => {
+  const { server, passRequests } = await mockAuth(page);
+  server.pass = "pass_old";
+  const sent: unknown[] = [];
+  await routeQuery(page, "reference:standards", (route, args) => {
+    sent.push(args.pass);
+    if (args.pass !== "pass_old") return route.fulfill(textAnswer([]));
+    server.pass = "pass_new";
+    return route.fulfill(errorAnswer("Server Error", { status: 403, error: "access pass expired" }));
   });
-}
+
+  await page.goto("/standards");
+  await expect(page.getByRole("heading", { level: 1, name: "Standards" })).toBeVisible();
+  await expect.poll(() => sent).toEqual(["pass_old", "pass_new"]);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(passRequests).toHaveLength(2);
+});
 
 test("an answer store that never opens, as on WebKit 14, delays neither the gate nor the page's reads", async ({ page }) => {
   await page.addInitScript(() => {

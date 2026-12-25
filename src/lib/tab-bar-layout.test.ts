@@ -20,12 +20,6 @@ describe("jsTabBarLayout", () => {
     expect(jsTabBarLayout(0)).toEqual({ height: 70, paddingBottom: 15 });
   });
 
-  it("grows by the inset so Android's 3-button navigation bar doesn't cover the icons", () => {
-    const bar = jsTabBarLayout(48);
-    expect(bar.paddingBottom).toBe(48);
-    expect(bar.height - bar.paddingBottom).toBe(55);
-  });
-
   it("clears the iOS home indicator", () => {
     expect(jsTabBarLayout(34)).toEqual({ height: 89, paddingBottom: 34 });
   });

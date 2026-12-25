@@ -1,5 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const SCREEN_SPECS = ["**/layout.spec.ts", "**/marquee.spec.ts", "**/visual.spec.ts"];
+const SLOW_4G_PHONE_SPEC = "**/performance.spec.ts";
+
 export default defineConfig({
   testDir: "./tests/e2e",
   fullyParallel: true,
@@ -25,22 +28,27 @@ export default defineConfig({
   projects: [
     {
       name: "desktop-chromium",
+      testIgnore: SLOW_4G_PHONE_SPEC,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "desktop-webkit",
+      testMatch: SCREEN_SPECS,
       use: { ...devices["Desktop Safari"] },
     },
     {
       name: "mobile-chromium",
+      testMatch: [...SCREEN_SPECS, SLOW_4G_PHONE_SPEC],
       use: { ...devices["Pixel 7"] },
     },
     {
       name: "small-mobile-chromium",
+      testMatch: SCREEN_SPECS,
       use: { ...devices["iPhone SE"], browserName: "chromium" },
     },
     {
       name: "mobile-webkit",
+      testIgnore: SLOW_4G_PHONE_SPEC,
       use: { ...devices["iPhone 13"] },
     },
   ],

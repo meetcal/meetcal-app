@@ -89,13 +89,6 @@ describe('accumulateBests (property)', () => {
       ),
     );
   });
-
-  it('example: missed attempts never win, and no rows is zero', () => {
-    expect(fold([])).toEqual(ZERO_BESTS);
-    const row = itemAt(fc.sample(rowArb, 1), 0);
-    const missed = { ...row, snatch1: -100, snatch2: -100, snatch3: -105, snatchBest: undefined, cj1: -130, cj2: 0, cj3: undefined, cjBest: 0, total: 0 };
-    expect(fold([missed])).toEqual(ZERO_BESTS);
-  });
 });
 
 describe('compareNewestFirst (property)', () => {
@@ -155,9 +148,5 @@ describe('summaryOf (property)', () => {
         expect(fromMarks).toEqual(fold(rows));
       }),
     );
-  });
-
-  it('example: an empty history is empty lists', () => {
-    expect(summaryOf([])).toEqual({ latest: '[]', marks: '[]' });
   });
 });

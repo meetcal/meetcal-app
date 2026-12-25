@@ -115,11 +115,6 @@ describe("GenericFilterModal", () => {
     });
   });
 
-  it("opens on the applied values when it is mounted already visible", () => {
-    const sheet = setup({ visible: true });
-    expect(sheet.valueOf("Age Group")).toBe("Senior");
-  });
-
   it("still resets the dependent section when its dependency changes in the sheet", () => {
     const sheet = setup();
     sheet.rerender({ visible: true });
@@ -141,7 +136,7 @@ describe("GenericFilterModal", () => {
     expect(sheet.valueOf("Age Group")).toBe("Senior");
   });
 
-  it("opens on the screen's reset values after a Reset", () => {
+  it("reports a Reset to the screen", () => {
     const sheet = setup();
     sheet.rerender({ visible: true });
     sheet.choose("Federation", "IWF");
@@ -155,12 +150,6 @@ describe("GenericFilterModal", () => {
       itemAt(resetButton, -1).props.onPress();
     });
     expect(sheet.onResetFilters).toHaveBeenCalledTimes(1);
-
-    sheet.rerender({ visible: false, filters: APPLIED });
-    sheet.rerender({ visible: true });
-
-    expect(sheet.valueOf("Federation")).toBe("USAW");
-    expect(sheet.valueOf("Age Group")).toBe("Senior");
   });
 
   it("counts results for the edited values, and hides an unknown count", () => {

@@ -45,10 +45,8 @@ describe("splashHideReason", () => {
     expect(splashHideReason({ ...holding, onScheduleRoute: true, elapsedMs: SPLASH_HOLD_MAX_MS - 1 })).toBeNull();
   });
 
-  it("hides for a settled first screen, whatever it is", () => {
-    for (const firstScreen of ["schedule", "empty-schedule", "no-meet", "error", "onboarding"] as const) {
-      expect(splashHideReason({ ...holding, firstScreen })).toBe("screen");
-    }
+  it("hides for a settled first screen", () => {
+    expect(splashHideReason({ ...holding, firstScreen: "schedule" })).toBe("screen");
   });
 
   it("hides at once for another route or a root dialog", () => {

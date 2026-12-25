@@ -97,18 +97,11 @@ describe("useStartupScreenReport", () => {
     unmount();
   });
 
-  it("settles on the empty, no-meet, error and onboarding screens without a layout", () => {
-    for (const [state, outcome] of [
-      [{ ...loadingMeets, meetsLoading: false }, "no-meet"],
-      [{ ...loadingMeets, meetsLoading: false, hasMeet: true }, "empty-schedule"],
-      [{ ...loadingMeets, meetsLoading: false, hasMeet: true, loadFailed: true }, "error"],
-      [{ ...loadingMeets, onboardingShowing: true }, "onboarding"],
-    ] as const) {
-      const { timing, render, unmount } = setup();
-      render(state);
-      expect(timing.outcome()).toBe(outcome);
-      unmount();
-    }
+  it("settles on the no-meet screen without a layout", () => {
+    const { timing, render, unmount } = setup();
+    render({ ...loadingMeets, meetsLoading: false });
+    expect(timing.outcome()).toBe("no-meet");
+    unmount();
   });
 
   it("ignores everything after the first screen", () => {

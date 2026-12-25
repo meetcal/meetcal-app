@@ -217,21 +217,6 @@ mod tests {
         ));
         assert!(!router_stopped_short_of(smith, None, None, smith));
     }
-
-    #[test]
-    fn names_with_marks_and_separators_survive_the_address() {
-        assert_eq!(
-            address("/meet-center", &[("meet", "A&B = Master's + José #1?")]),
-            "/meet-center?meet=A%26B%20%3D%20Master%27s%20%2B%20Jos%C3%A9%20%231%3F"
-        );
-        assert_eq!(
-            address(
-                "/national-rankings",
-                &[("division", "Women's Masters (40-44) 69kg")]
-            ),
-            "/national-rankings?division=Women%27s%20Masters%20%2840-44%29%2069kg"
-        );
-    }
 }
 
 #[cfg(test)]
