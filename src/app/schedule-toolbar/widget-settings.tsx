@@ -49,7 +49,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { useScreenHorizontalInsets } from "@/hooks/useScreenInsets";
 import { Palette } from "@/constants/Palette";
 import { SubscriptionGate } from "@/components/ui/SubscriptionGate";

@@ -1,7 +1,7 @@
 import { PlatformBadge } from "@/components/schedule-details/PlatformBadge";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { ThemedText } from "@/components/ui/ThemedText";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { useSavedSessions } from "@/contexts/SavedSessionsContext";
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { useAppColors } from "@/hooks/useAppColors";

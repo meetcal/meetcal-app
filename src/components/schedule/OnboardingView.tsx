@@ -14,8 +14,6 @@ import {
 import { BlackAlpha, Palette } from "@/constants/Palette";
 import { AppModal } from "@/components/ui/AppModal";
 
-export { checkOnboardingComplete, resetOnboarding } from "@/lib/onboarding";
-
 function OnboardingPage({ pageCounter }: { pageCounter: number }) {
   const colors = useAppColors();
   switch (pageCounter) {

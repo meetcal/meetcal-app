@@ -15,7 +15,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ViewShot from "react-native-view-shot";
 import { IconSymbol } from "@/components/ui/IconSymbol";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { PulsingDot, SLIDE_DOT_SIZE } from "@/components/wrapped/PulsingDot";
 import { SLIDE_COUNT, WrappedSlide } from "@/components/wrapped/WrappedSlide";
 import { wrappedStyles } from "@/components/wrapped/wrapped-styles";

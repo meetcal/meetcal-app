@@ -14,7 +14,7 @@ import { useRecapEntryAnimation } from "@/hooks/useRecapEntryAnimation";
 import { clubMeetStatsResource } from "@/lib/database/fetch-club-stats";
 import { posthog } from "@/lib/posthog";
 import { captureViewAsPng, shareImageFile } from "@/lib/share-image";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import type { ClubMeetStats } from "@/types/club";
 import { Stack, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";

@@ -10,7 +10,7 @@ let mockSyncable = false;
 jest.mock("@/components/ui/SubscriptionGate", () => ({
   SubscriptionGate: ({ children }: { children: React.ReactNode }) => children,
 }));
-jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
+jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("expo-router", () => ({ Stack: { Screen: () => null } }));
 jest.mock("@/components/ui/filters", () => ({ GenericFilterModal: () => null }));
 jest.mock("@/hooks/useMutableResource", () => ({

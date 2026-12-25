@@ -30,8 +30,6 @@ import {
   type ToastType,
 } from "@/lib/toast";
 
-export { showToast, type ToastOptions, type ToastType } from "@/lib/toast";
-
 interface ToastData extends ToastOptions {
   id: number;
   alreadyAnnounced: boolean;

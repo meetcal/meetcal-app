@@ -5,7 +5,7 @@ import { useSubscription } from "@/contexts/SubscriptionContext";
 import { useAppColors } from "@/hooks/useAppColors";
 import React from "react";
 import { ActivityIndicator, StyleSheet } from "react-native";
-import PaywallScreen from "@/app/shared-screens/paywall";
+import { PaywallView } from "@/components/paywall/PaywallView";
 import { isMaestroE2E } from "@/lib/e2e";
 import { resolvePremiumAccess } from "@/lib/premium-access";
 import { useLocalSearchParams, usePathname } from "expo-router";
@@ -89,7 +89,7 @@ export function SubscriptionGate({
 
   if (access === "denied") {
     return (
-      <PaywallScreen
+      <PaywallView
         from={from}
         feature={featureProp ?? featureNameFromPathname(from)}
         inline

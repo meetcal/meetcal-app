@@ -9,7 +9,7 @@ import type { LiftResult } from "@/data/types/athletes";
 import { getMeetData } from "@/lib/database/meet-data-reads";
 import { loadBests } from "@/lib/athlete-bests";
 import { startListAthleteKey } from "@/lib/start-list-utils";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { itemAt } from "@/test-support/checked-access";
 import { flushEffects } from "@/test-support/async";
 
@@ -111,9 +111,6 @@ jest.mock("@/components/share/ShareScheduleView", () => ({
 }));
 jest.mock("@/components/ui/EmptyState", () => ({ EmptyState: () => null }));
 jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
-jest.mock("@/components/ui/Toast", () => ({
-  showToast: jest.requireMock("@/lib/toast").showToast,
-}));
 jest.mock("@/contexts/SelectedMeetContext", () => ({
   useSelectedMeet: () => ({
     selectedMeet: mockMeet.selectedMeet,

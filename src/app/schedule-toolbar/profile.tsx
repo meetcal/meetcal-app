@@ -7,7 +7,7 @@ import { ProfileActionSetting } from "@/components/profile/ProfileActionSetting"
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ThemedView } from "@/components/ui/ThemedView";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { useAccountSheetCleanup } from "@/hooks/useAccountSheetCleanup";
 import { useAppColors } from "@/hooks/useAppColors";

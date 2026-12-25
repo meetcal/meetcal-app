@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { useIsOffline } from "@/hooks/useIsOffline";
 import { useNameSuggestions } from "@/hooks/useNameSuggestions";
 import { fetchWrapped } from "@/lib/api/wrapped-api";

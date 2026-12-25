@@ -2,7 +2,7 @@ import React from "react";
 import { Alert, Platform } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import {
   type CalendarSession,
   createCalendarEvents,
@@ -15,7 +15,7 @@ import {
 import { useCalendarSessionsExport } from "./useCalendarSessionsExport";
 import { itemAt } from "@/test-support/checked-access";
 
-jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
+jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/utils/calendar", () => {
   const actual = jest.requireActual("@/utils/calendar");
   const wroteOne = { total: 1, created: 1, updated: 0, failed: 0 };

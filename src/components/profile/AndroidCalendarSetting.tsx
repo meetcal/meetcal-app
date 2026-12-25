@@ -7,7 +7,7 @@ import {
   setPreferredAndroidCalendarId,
   type CalendarDestination,
 } from "@/utils/calendar";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import React, { useCallback, useEffect, useState } from "react";
 import { Alert } from "react-native";
 import { ProfileActionSetting } from "./ProfileActionSetting";

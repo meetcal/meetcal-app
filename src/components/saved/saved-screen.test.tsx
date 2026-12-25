@@ -5,7 +5,7 @@ import { act, create } from "react-test-renderer";
 import SavedScreen from "@/app/(tabs)/(saved)/index";
 import type { SavedSession } from "@/lib/saved-sessions-store";
 import { itemAt } from "@/test-support/checked-access";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
 
@@ -67,7 +67,7 @@ jest.mock("@/components/calendar/CalendarDestinationPickerModal", () => ({
 }));
 jest.mock("@/lib/posthog", () => ({ posthog: { capture: jest.fn() } }));
 jest.mock("@/components/ui/EmptyState", () => ({ EmptyState: () => null }));
-jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
+jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 
 const SESSION: SavedSession = {
   id: "Ended-Meet-1-Red",

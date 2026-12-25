@@ -1,7 +1,7 @@
 import { PreviewModalShell } from "@/components/share/PreviewModalShell";
 import { IconSymbol } from "@/components/ui/IconSymbol";
 import { ThemedText } from "@/components/ui/ThemedText";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { shareImageFile } from "@/lib/share-image";
 import { useAppColors } from "@/hooks/useAppColors";
 import { ImagePreviewModalProps } from "@/types/start-list";

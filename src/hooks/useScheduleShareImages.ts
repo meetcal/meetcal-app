@@ -1,4 +1,4 @@
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { lightImpact } from "@/lib/haptics";
 import { captureViewAsPng } from "@/lib/share-image";
 import type React from "react";

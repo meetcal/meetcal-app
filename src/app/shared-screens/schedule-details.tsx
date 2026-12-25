@@ -4,7 +4,7 @@ import { AthletePane } from "@/components/athlete-pane/AthletePane";
 import { AthleteSplitView } from "@/components/athlete-pane/AthleteSplitView";
 import HeaderSection from "@/components/schedule-details/HeaderSection";
 import SessionAthletes from "@/components/schedule-details/SessionAthletes";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { ThemedView } from "@/components/ui/ThemedView";
 import { useSelectedMeet } from "@/contexts/SelectedMeetContext";
 import { MeetName } from "@/data/types/meet";

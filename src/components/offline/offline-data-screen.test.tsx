@@ -11,11 +11,10 @@ import { deferred, flushEffects } from "@/test-support/async";
 import { renderTree } from "@/test-support/render";
 
 const mockPaywallProps: unknown[] = [];
-jest.mock("@/app/shared-screens/paywall", () => {
+jest.mock("@/components/paywall/PaywallView", () => {
   const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
   return {
-    __esModule: true,
-    default: (props: unknown) => {
+    PaywallView: (props: unknown) => {
       mockPaywallProps.push(props);
       return <Text>Paywall</Text>;
     },

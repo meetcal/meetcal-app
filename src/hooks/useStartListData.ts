@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import type { LiftResult } from "@/data/types/athletes";
 import { isMeetName, type MeetName } from "@/data/types/meet";
 import { getMeetData } from "@/lib/database/meet-data-reads";

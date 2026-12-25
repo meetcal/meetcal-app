@@ -15,7 +15,7 @@ import WeightliftingWrappedScreen from "@/app/comp-data/weightlifting-wrapped";
 import { fetchWrapped, type ApiWrappedStats } from "@/lib/api/wrapped-api";
 import { searchApi } from "@/lib/api/results-api";
 import { SUGGESTION_DEBOUNCE_MS } from "@/hooks/useNameSuggestions";
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import { itemAt } from "@/test-support/checked-access";
 
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
@@ -37,7 +37,7 @@ jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
   useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
 }));
-jest.mock("@/components/ui/Toast", () => ({ showToast: jest.fn() }));
+jest.mock("@/lib/toast", () => ({ showToast: jest.fn() }));
 jest.mock("@/lib/share-image", () => ({
   captureViewAsPng: jest.fn(),
   shareImageFile: jest.fn(),

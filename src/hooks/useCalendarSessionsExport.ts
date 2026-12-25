@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { Alert, Platform } from "react-native";
 
-import { showToast } from "@/components/ui/Toast";
+import { showToast } from "@/lib/toast";
 import {
   type CalendarDestination,
   type CalendarSession,

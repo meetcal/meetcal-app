@@ -2,12 +2,22 @@ const { posix, relative } = require('node:path');
 
 const LAYER_ORDER_RULE = 'meetcal-layers/layer-order';
 
-const ABOVE_THE_APPS_LOGIC = ['src/components/', 'src/app/', 'src/hooks/', 'src/contexts/'];
+const APP_LAYERS_LOWEST_FIRST = [
+  ['src/lib/', 'src/utils/'],
+  ['src/contexts/', 'src/hooks/'],
+  ['src/components/'],
+  ['src/app/'],
+];
+const APP_ORDER = "The app's layers, lowest first: src/lib and src/utils, src/contexts and src/hooks, src/components, src/app. Move what both need to the lower one.";
+
+const appLayers = APP_LAYERS_LOWEST_FIRST.flatMap((folders, level) =>
+  folders.map((folder) => ({ in: folder, refuses: APP_LAYERS_LOWEST_FIRST.slice(level + 1).flat(), instead: APP_ORDER })),
+);
+
 const CONVEX_FOUNDATION = ['convex/lib/', 'convex/_generated/', 'convex/schema'];
 
 const LAYERS = [
-  { in: 'src/lib/', refuses: ABOVE_THE_APPS_LOGIC, instead: 'src/lib and src/utils sit below components, screens, hooks and contexts.' },
-  { in: 'src/utils/', refuses: ABOVE_THE_APPS_LOGIC, instead: 'src/lib and src/utils sit below components, screens, hooks and contexts.' },
+  ...appLayers,
   { in: 'convex/lib/', allows: CONVEX_FOUNDATION, instead: 'convex/lib is what every other Convex folder builds on: move what both need into convex/lib.' },
   { in: 'convex/ingest/', refuses: ['convex/scrapers/'], instead: 'The write path does not depend on a scraper: a rule both need belongs in convex/lib.' },
   { in: 'convex/views/', refuses: ['convex/scrapers/'], instead: 'Views do not depend on a scraper: a rule both need belongs in convex/lib.' },

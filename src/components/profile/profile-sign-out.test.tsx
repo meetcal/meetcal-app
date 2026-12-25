@@ -35,7 +35,7 @@ jest.mock("@/hooks/useScreenInsets", () => ({ useScreenHorizontalInsets: () => (
 jest.mock("@/lib/authCache", () => ({
   clearAuthCache: () => mockClearAuthCache(),
 }));
-jest.mock("@/components/ui/Toast", () => ({
+jest.mock("@/lib/toast", () => ({
   showToast: (toast: unknown) => mockShowToast(toast),
 }));
 jest.mock("@/contexts/SubscriptionContext", () => ({
