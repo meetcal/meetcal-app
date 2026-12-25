@@ -189,6 +189,8 @@ jobs:
     name: Build the hosted MCP server's report worker
     needs: tag
     runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
