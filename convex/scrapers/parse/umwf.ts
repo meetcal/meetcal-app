@@ -1,5 +1,6 @@
 import { itemAt } from '../../lib/json';
-import { recordHolder, recordLift, setHolder, type RecordHolder } from './holder';
+import { recordHolder, recordLift } from './holder';
+import { liftNamed, recordClass, setLift, type RecordClass } from './recordClass';
 import { parseCsv } from '../lib/csv';
 
 export const MEN_BASE_URL =
@@ -36,19 +37,6 @@ export const WOMEN_SHEETS: [string, number][] = [
 
 export const sheetCsvUrl = (baseUrl: string, gid: number) => `${baseUrl}?gid=${gid}&single=true&output=csv`;
 
-export type UmwfRecord = {
-  recordType: 'UMWF';
-  ageCategory: string;
-  gender: string;
-  weightClass: string;
-  snatchRecord: number;
-  cjRecord: number;
-  totalRecord: number;
-  snatchBy?: RecordHolder;
-  cjBy?: RecordHolder;
-  totalBy?: RecordHolder;
-};
-
 export function formatWeightClass(text: string): string | null {
   const match = /(\d+)(\+)?\s*kg/i.exec(text);
   return match ? `${match[1]}${match[2] ?? ''}kg` : null;
@@ -72,9 +60,9 @@ function sheetDate(text: string): string {
   return match ? `${match[1]} ${match[2]} ${match[3]}` : text;
 }
 
-export function parseUmwfSheet(csv: string, ageCategory: string, gender: string): UmwfRecord[] {
-  const records: UmwfRecord[] = [];
-  let current: UmwfRecord | null = null;
+export function parseUmwfSheet(csv: string, ageCategory: string, gender: string): RecordClass[] {
+  const records: RecordClass[] = [];
+  let current: RecordClass | null = null;
   let columns = DEFAULT_COLUMNS;
   for (const row of parseCsv(csv)) {
     if (row.length < 3) continue;
@@ -82,28 +70,17 @@ export function parseUmwfSheet(csv: string, ageCategory: string, gender: string)
       columns = holderColumns(row, columns);
       if (current) records.push(current);
       const weightClass = /\(\s*retired\b/i.test(row[1] ?? '') ? null : formatWeightClass(row[1] ?? '');
-      current = weightClass
-        ? { recordType: 'UMWF', ageCategory: ageCategory, gender, weightClass: weightClass, snatchRecord: 0, cjRecord: 0, totalRecord: 0 }
-        : null;
+      current = weightClass ? recordClass({ ageCategory, gender, weightClass }) : null;
       continue;
     }
     if (!current) continue;
-    const lift = itemAt(row, 1).trim();
-    if (lift !== 'Snatch' && lift !== 'Clean & Jerk' && lift !== 'Total') continue;
-    const weight = recordLift(row[2] ?? '');
-    if (weight === null) continue;
+    const lift = liftNamed(itemAt(row, 1));
+    if (!lift) continue;
+    const written = recordLift(row[2] ?? '');
+    if (written === null) continue;
+    const weight = written === 0 ? null : written;
     const cell = (index: number) => row[index] ?? '';
-    const holder = weight === 0 ? undefined : recordHolder(weight, cell(columns.name), sheetDate(cell(columns.date)), cell(columns.where));
-    if (lift === 'Snatch') {
-      current.snatchRecord = weight;
-      setHolder(current, 'snatchBy', holder);
-    } else if (lift === 'Clean & Jerk') {
-      current.cjRecord = weight;
-      setHolder(current, 'cjBy', holder);
-    } else if (lift === 'Total') {
-      current.totalRecord = weight;
-      setHolder(current, 'totalBy', holder);
-    }
+    setLift(current, lift, weight, recordHolder(weight, cell(columns.name), sheetDate(cell(columns.date)), cell(columns.where)));
   }
   if (current) records.push(current);
   return records;

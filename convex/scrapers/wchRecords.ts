@@ -11,7 +11,6 @@ import {
   parseWchNationalRecords,
   recordsWorkbookLink,
   type ParsedWchRecords,
-  type WchRecord,
 } from './parse/wchRecords';
 import { WCHM_RECORDS_PAGE, parseWchMastersRecords } from './parse/wchMastersRecords';
 import { WCH_FEDERATION } from '../lib/wch';
@@ -34,7 +33,7 @@ async function readSource(source: string, read: () => Promise<ParsedWchRecords>)
 
 export const run = internalAction({
   args: { dryRun: v.optional(v.boolean()), allowShrink: v.optional(v.boolean()) },
-  handler: async (ctx, { dryRun, allowShrink }): Promise<RecordSyncResult<WchRecord>> => {
+  handler: async (ctx, { dryRun, allowShrink }): Promise<RecordSyncResult> => {
     const sources = [
       await readSource('national records', async () => parseWchNationalRecords(readWorkbook(await fetchBytes(await recordsWorkbookUrl(), SOURCE_TIMEOUT_MS)))),
       await readSource('masters records', async () => parseWchMastersRecords(await fetchText(WCHM_RECORDS_PAGE, SOURCE_TIMEOUT_MS))),

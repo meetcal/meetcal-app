@@ -1,20 +1,8 @@
-import { recordHolder, setHolder, type RecordHolder } from './holder';
+import { recordHolder, type RecordHolder } from './holder';
+import { liftNamed, recordClass, setLift, type RecordClass } from './recordClass';
 import { pyInt } from '../lib/numbers';
 import { parseHtml, type HTMLElement } from '../lib/html';
 import { absoluteUrl } from '../lib/http';
-
-export type UsawRecord = {
-  recordType: 'USAW';
-  ageCategory: string;
-  gender: string;
-  weightClass: string;
-  snatchRecord: number;
-  cjRecord: number;
-  totalRecord: number;
-  snatchBy?: RecordHolder;
-  cjBy?: RecordHolder;
-  totalBy?: RecordHolder;
-};
 
 function isCurrentRecordsText(text: string): boolean {
   return text.includes('American Records') && !text.includes('Former') && !text.includes('Prior');
@@ -95,7 +83,7 @@ export function ageCategory(code: string): string | null {
 
 function genderOf(code: string): string | null {
   const upper = code.trim().toUpperCase();
-  return upper === 'M' ? 'men' : upper === 'F' ? 'women' : null;
+  return upper === 'M' ? 'Men' : upper === 'F' ? 'Women' : null;
 }
 
 const DATE = /^(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2}\/\d{2,4})$/;
@@ -114,19 +102,19 @@ const RECORD_ROW = /^(.+?) ([MF]) (\S+) (\S*(?:SNATCH|CLEAN|JERK|TOTAL)\S*) (\S+
 const ADAPTIVE = /^ADAP\b/i;
 
 export type ParsedRecords = {
-  records: UsawRecord[];
+  records: RecordClass[];
   unknownAgeGroups: string[];
 };
 
 export function parseRecordsReport(pages: string[][]): ParsedRecords {
-  const byKey = new Map<string, UsawRecord>();
+  const byKey = new Map<string, RecordClass>();
   const unknown = new Set<string>();
   for (const lines of pages) {
     for (const line of lines) {
       const text = line.replace(/\s+/g, ' ').trim();
       const row = ADAPTIVE.test(text) ? null : RECORD_ROW.exec(text);
       if (!row) continue;
-      const [, code = '', genderCode = '', bodyweight = '', lift = '', value = '', rest] = row;
+      const [, code = '', genderCode = '', bodyweight = '', liftLabel = '', value = '', rest] = row;
       const gender = genderOf(genderCode);
       if (!gender) continue;
       const age = ageCategory(code);
@@ -137,30 +125,13 @@ export function parseRecordsReport(pages: string[][]): ParsedRecords {
       const weightClass = formatWeightClass(bodyweight);
       if (!weightClass) continue;
       if (!value || value.toUpperCase() === 'STANDARD') continue;
-      const weight = pyInt(value);
-      if (weight === null) continue;
+      const written = pyInt(value);
+      if (written === null) continue;
+      const weight = written === 0 ? null : written;
       const key = `${age}|${gender}|${weightClass}`;
-      const record = byKey.get(key) ?? {
-        recordType: 'USAW' as const,
-        ageCategory: age,
-        gender,
-        weightClass: weightClass,
-        snatchRecord: 0,
-        cjRecord: 0,
-        totalRecord: 0,
-      };
-      const liftUpper = lift.toUpperCase();
-      const holder = weight === 0 ? undefined : rowHolder(weight, rest ? rest.split(' ') : []);
-      if (liftUpper.includes('SNATCH')) {
-        record.snatchRecord = weight;
-        setHolder(record, 'snatchBy', holder);
-      } else if (liftUpper.includes('CLEAN') && liftUpper.includes('JERK')) {
-        record.cjRecord = weight;
-        setHolder(record, 'cjBy', holder);
-      } else if (liftUpper.includes('TOTAL')) {
-        record.totalRecord = weight;
-        setHolder(record, 'totalBy', holder);
-      }
+      const record = byKey.get(key) ?? recordClass({ ageCategory: age, gender, weightClass });
+      const lift = liftNamed(liftLabel);
+      if (lift) setLift(record, lift, weight, weight === null ? undefined : rowHolder(weight, rest ? rest.split(' ') : []));
       byKey.set(key, record);
     }
   }
